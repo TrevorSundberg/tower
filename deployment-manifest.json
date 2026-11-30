@@ -195,7 +195,9 @@
     "tower.wasm": "3d0301d6a1ecc3ce7d2d01bbcf40042dc241d6d94f11704f912e94194125dd5a",
     "types.tower": "7683478fa002ecec079f1ddf2d7232bacdda249307ba6951b60a831f68e9acc9",
     "worker.js": "d2ae0c4817397f7a31cfaa93c24395421f9d814aa29fa7352f1e96ae1ef271cb",
-    "worker.js.map": "36a71813ca94157aca877dd2db2a1fb811de5ba0cd15266dc6ff0668063cc9bd"
+    "worker.js.map": "36a71813ca94157aca877dd2db2a1fb811de5ba0cd15266dc6ff0668063cc9bd",
+    "downloads/tower-linux-x64-013adc5c.tar.gz": "16576854382bb60952c43d9dd0b382b3d7e764db9a775a06a1c72f3d7c86556e",
+    "downloads/tower-paired-watch-013adc5c.tar.gz": "a644b7a0a852701c8ec533becd3c688d7f46c65ca7dc2151a0506bf8e66ebfc3"
   },
   "provenance": {
     "bootstrapSha256": "45cf8ad49f7f419825f096068183ea3b49ed9b865b6a8373621264d739926f3e",
@@ -620,6 +622,26 @@
         "evidenceSha256": "00e530b3fb60f9cc252a754c80ab046f9f884e842d572c54284cd2d00c382f32",
         "archiveSha256": "1448e04120b9b3e6918282878556b77f4a6cd9d8d541a1085c56b36079c3fe07",
         "executableSha256": "19878dc2e406d6f1e963df400f7163c77280d3a6acc421116c3667391f0f0dbb"
+      },
+      "downloads/tower-linux-x64-013adc5c.tar.gz": {
+        "sourceCommit": "013adc5c4f79112af9c08af88356315986e77a79",
+        "sourceTree": "7283ab2da5f546d8f02602959bfcd5f035ee210d",
+        "target": "x86_64-pc-linux-gnu",
+        "toolchain": "Debian LLVM 19.1.7",
+        "qualification": "7928cb64-33c1-4ac0-9a2d-815163f09d55",
+        "evidenceSha256": "0192f5260225848660edf28c891b3ae3ae1761173da45c4607ad5ea50dd731a4",
+        "archiveSha256": "16576854382bb60952c43d9dd0b382b3d7e764db9a775a06a1c72f3d7c86556e",
+        "compilerSha256": "0ecb64d9ad4a2f0939c89dbd349235af07b4289d40c148e2047c263e5884ef5e"
+      },
+      "downloads/tower-paired-watch-013adc5c.tar.gz": {
+        "sourceCommit": "013adc5c4f79112af9c08af88356315986e77a79",
+        "sourceTree": "7283ab2da5f546d8f02602959bfcd5f035ee210d",
+        "target": "x86_64-pc-linux-gnu",
+        "toolchain": "Debian LLVM 19.1.7",
+        "qualification": "7928cb64-33c1-4ac0-9a2d-815163f09d55",
+        "evidenceSha256": "0192f5260225848660edf28c891b3ae3ae1761173da45c4607ad5ea50dd731a4",
+        "archiveSha256": "a644b7a0a852701c8ec533becd3c688d7f46c65ca7dc2151a0506bf8e66ebfc3",
+        "executableSha256": "5321c14f97af3a659563f120506e22d3059c5520c4bd336da32b0f41d3052f58"
       }
     },
     "exampleDelivery": {
