@@ -1,0 +1,38 @@
+import tower;
+import library.script_import;
+import library.script_native_watch;
+import score_consumer;
+
+extern fn getchar(): i32;
+extern fn printf(format: u8*, a: usize, b: usize, c: usize, d: usize): i32;
+extern fn fflush(stream: void*): i32;
+extern fn exit(code: i32): void;
+
+fn watch_score(): i32 {
+    script import "scripts/score.tower" as score;
+    var watch = script_native_watch_open(&score, 1);
+    if watch == null { return 1; }
+    defer script_native_watch_close(watch);
+    var consumer: ScoreConsumer = default;
+    var rejected = false;
+    loop {
+        var event = script_native_watch_service(watch, 0, -1);
+        if event == ScriptNativeEvent.Wake {
+            var c = getchar();
+            if c < 0 || c == convert(i32, *"q") { return rejected ? 1 : 0; }
+            continue;
+        }
+        if event == ScriptNativeEvent.Idle { continue; }
+        if event == ScriptNativeEvent.Failed { return 1; }
+        rejected = event == ScriptNativeEvent.Rejected;
+        if !rejected { update_score(&consumer, watch.value); }
+        var label = rejected ? "rejected score=%zu" : "score=%zu";
+        if printf(label, consumer.score, 0, 0, 0) < 0
+            || printf(" compiles=%zu generation=%zu entries=%zu repairs=%zu", watch.compilations,
+                convert(usize, watch.generation), watch.entries, watch.repairs) < 0
+            || printf(" retained=%zu consumer_calls=%zu\n", watch.retained, consumer.calls, 0, 0) < 0
+            || fflush(null) != 0 { return 1; }
+    }
+    return 0;
+}
+exit(watch_score());

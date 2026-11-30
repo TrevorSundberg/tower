@@ -125,7 +125,12 @@ function(tower_driver_integrate)
       tower-compiler-entities tower-compiler-utilities tower-compiler-interpreter)
     set_target_properties(tower-script-service PROPERTIES LINKER_LANGUAGE C PREFIX "" OUTPUT_NAME "script-linux-x64"
       ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/share/tower")
-    add_dependencies(towerc tower-script-service)
+    tower_runtime_object(script-native-session "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/compiler/units/script_native_linux_x64.tower" "${triple}")
+    get_property(registry GLOBAL PROPERTY TOWER_TARGET_REGISTRY_RUNTIME)
+    add_library(tower-script-native-service STATIC "${script-native-session_OBJECT}" "${CMAKE_CURRENT_BINARY_DIR}/tower-backend-native.o" "${registry}")
+    set_target_properties(tower-script-native-service PROPERTIES LINKER_LANGUAGE C PREFIX "" OUTPUT_NAME "script-native-linux-x64"
+      ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/share/tower")
+    add_dependencies(towerc tower-script-service tower-script-native-service)
     # ScriptWatch imports the byte implementation. Supply both utility modules
     # in the client unit so the link has exactly one provider of each symbol.
     set(script_libraries ${client_libraries})
@@ -158,6 +163,17 @@ function(tower_driver_integrate)
       endforeach()
     endforeach()
     if(TOWER_DRIVER_TESTS OR TOWER_EXECUTION_TESTS)
+      set(watch_project "${CMAKE_CURRENT_BINARY_DIR}/native_watch_app")
+      file(MAKE_DIRECTORY "${watch_project}/install")
+      configure_file(scaffolding/tests/script_native_watch_app.tower "${watch_project}/program.tower" COPYONLY)
+      foreach(asset IN ITEMS scripts/score.tower scripts/offset.tower scripts/score.tower.input)
+        configure_file("${script_root}/${asset}" "${watch_project}/${asset}" COPYONLY)
+      endforeach()
+      add_test(NAME tower-script-native-app-package COMMAND "$<TARGET_FILE:towerc>" "${watch_project}/program.tower"
+        --cc "${CMAKE_C_COMPILER}" --sysroot "${CMAKE_SYSROOT}" -o "${watch_project}/install/app")
+      set_tests_properties(tower-script-native-app-package PROPERTIES FIXTURES_REQUIRED script-import-watch FIXTURES_SETUP native-watch-app)
+      add_test(NAME tower-script-native-app COMMAND "${watch_project}/install/app")
+      set_tests_properties(tower-script-native-app PROPERTIES FIXTURES_REQUIRED native-watch-app TIMEOUT 30 LABELS "native;focused;script-package")
       add_test(NAME tower-script-package-rollback COMMAND "$<TARGET_FILE:tower-script-checks>" --package
         "$<TARGET_FILE:towerc>" "${CMAKE_C_COMPILER}" "${CMAKE_SYSROOT}")
       set_tests_properties(tower-script-package-rollback PROPERTIES FIXTURES_REQUIRED script-import-watch LABELS "native;focused;script-package")

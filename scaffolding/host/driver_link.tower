@@ -23,7 +23,7 @@ struct DriverLink {
     windows: bool;
     timing: DriverTiming*;
     timings: bool;
-    script_service: bool;
+    script_export_count: usize;
     program: ByteBuffer;
     runtime: ByteBuffer;
     allowed: ByteBuffer;
@@ -208,9 +208,8 @@ fn driver_link_arguments(link: DriverLink*, args: DriverArguments*): void {
             driver_argument(args, prefix, link.exports.values.data[i]);
         }
     } else {
-        if link.script_service {
-            driver_argument(args, "", "-Wl,--export-dynamic-symbol=script_resolve_worker");
-            driver_argument(args, "", "-Wl,--export-dynamic-symbol=work_thread_entry");
+        for (var i: usize = 0; i < link.script_export_count; i++) {
+            driver_argument(args, "-Wl,--export-dynamic-symbol=", link.exports.values.data[i]);
         }
         if link.sysroot[0] != 0 && !driver_link_uses_tower(link) {
             driver_argument(args, "--sysroot=", link.sysroot);

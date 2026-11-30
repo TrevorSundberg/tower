@@ -9,6 +9,7 @@ import driver_paths;
 import driver_types;
 import driver_platform;
 import package_paths_posix;
+import driver_linux_libraries;
 import .tools.tool_file_identity_linux;
 import .compiler.module_read_status;
 import .library.bytes_interface;
@@ -93,6 +94,23 @@ fn collect_asset(assets: vector(ScriptAsset)*, file: ScriptProbe*, project: u8*,
     file.path = default; file.bytes = default; dest = default;
     return true;
 }
+// Snapshot the watcher's two-byte application input into the same install
+// transaction as the script. Read one extra byte to reject a longer file.
+fn collect_watch_input(assets: vector(ScriptAsset)*, entry: u8*, project: u8*, resources: u8*, install: u8*): bool {
+    var input: ScriptProbe = default;
+    defer bytes_dispose(&input.path); defer bytes_dispose(&input.bytes);
+    if !driver_text(&input.path, entry) || !driver_text(&input.path, ".input") || !host_text_terminate(&input.path) { return false; }
+    var file = driver_platform_regular(input.path.data) ? fopen(input.path.data, "rb") : null;
+    if file == null { driver_error("Cannot open native script input: ", input.path.data); return false; }
+    var buffer: u8[3];
+    var count = fread(&buffer[0], 1, sizeof(decltype(buffer)), file);
+    var ok = feof(file) != 0 && count == sizeof(decltype(buffer)) - 1;
+    if fclose(file) != 0 || !ok { driver_error("Expected two input bytes in ", input.path.data); return false; }
+    return bytes_append(&input.bytes, &buffer[0], count) && collect_asset(assets, &input, project, resources, install);
+}
+extern fn fread(data: u8*, size: usize, count: usize, file: void*): usize;
+extern fn feof(file: void*): i32;
+
 export fn driver_platform_package_scripts(request: DriverRequest*, entries: vector(u8*)*, output: u8*, package: ScriptPackage*): bool {
     var project: ByteBuffer = default; defer bytes_dispose(&project);
     var resources: ByteBuffer = default; defer bytes_dispose(&resources);
@@ -113,10 +131,20 @@ export fn driver_platform_package_scripts(request: DriverRequest*, entries: vect
     }
     driver_arguments_init(&package.directories);
     var inputs = &package.inputs;
-    driver_argument(inputs, resources.data, "/script-linux-x64.a");
-    if !inputs.ok || !driver_platform_regular(inputs.values.data[0]) {
-        driver_error("Missing Linux x64 script service archive in ", resources.data); return false;
+    if package.native_watch {
+        driver_argument(inputs, resources.data, "/script-native-linux-x64.a");
     }
+    driver_argument(inputs, resources.data, "/script-linux-x64.a");
+    if !inputs.ok { return false; }
+    foreach (var archive in &inputs.values) {
+        if !driver_platform_regular(archive) { driver_error("Missing Linux x64 script service archive: ", archive); return false; }
+    }
+    if package.native_watch {
+        if !driver_linux_library(request.options.target, request.options.sysroot, "libLLVM.so.19.1", &path) { return false; }
+        driver_argument(inputs, "", path.data);
+        if !inputs.ok { return false; }
+    }
+    package.link_count = inputs.values.length;
     var assets: vector(ScriptAsset) = default;
     defer {
         foreach (var &asset in &assets) { free(asset.input); bytes_dispose(&asset.destination); bytes_dispose(&asset.data); }
@@ -136,6 +164,7 @@ export fn driver_platform_package_scripts(request: DriverRequest*, entries: vect
             if load.diagnostic.length != 0 { driver_platform_write(2, load.diagnostic.data, load.diagnostic.length); }
             return false;
         }
+        if package.native_watch && !collect_watch_input(&assets, load.path, project.data, resources.data, install.data) { return false; }
         foreach (var &file in &g.inputs.files) {
             if file.status == ModuleMissing && !script_missing_stays_absent(file.path.data, project.data, resources.data, install.data) { return false; }
             if file.status == ModuleReady && !collect_asset(&assets, file, project.data, resources.data, install.data) { return false; }

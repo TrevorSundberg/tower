@@ -201,6 +201,14 @@ fn script_join(r: ScriptResolver*): void {
     if r.load.compiled { r.compilations++; }
 }
 
+fn script_repair_counted(r: ScriptResolver*, bytes: u8*, size: usize): bool {
+    var image = &r.active.image;
+    var before = image.native_invocations;
+    var ok = temporal_guest_repair(&r.owner, r.owner.revision, bytes, size);
+    r.load.calls = image.native != null ? image.native_invocations - before : r.owner.history.reruns;
+    return ok;
+}
+
 // First publication seeds the registered region. Replacement records from
 // the committed pre-call input. A visitor may defer publication by calling
 // finish while it holds the old owner. Its coordinator retries after return.
@@ -235,8 +243,7 @@ fn script_finish_input(r: ScriptResolver*, seed: u8*, size: usize, replace_input
     script_clear_rejection(&r.rejected);
     if r.load.unchanged {
         if replace_input {
-            var ok = temporal_guest_repair(&r.owner, r.owner.revision, seed, size);
-            r.load.calls = r.owner.history.reruns;
+            var ok = script_repair_counted(r, seed, size);
             return ok ? TemporalGuestChange.Reused : TemporalGuestChange.Refused;
         }
         return seed == null && size == 0 ? TemporalGuestChange.Reused : TemporalGuestChange.Refused;
