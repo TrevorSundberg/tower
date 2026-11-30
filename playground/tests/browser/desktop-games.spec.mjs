@@ -12,7 +12,7 @@ test('desktop game links deliver the packaged archives', async ({ page, request 
   const { assets } = await manifest.json();
 
   await expect(page.getByText('"Tower Vulkan Window.app/Contents/MacOS/TowerVulkanWindow" --bound-vertex --perspective --adapter 0', { exact: false })).toBeVisible();
-  for (const name of ['Download the macOS shader window', 'Download the Linux x86-64 castle', 'Download the Windows x64 castle', 'Download the macOS perspective triangle']) {
+  for (const name of ['Download the macOS shader window', 'Download the Linux x86-64 castle', 'Download the Windows x64 castle', 'Download the macOS perspective triangle', 'Download the Linux x86-64 vertex-color sample']) {
     const link = page.getByRole('link', { name });
     await expect(link).toBeInViewport();
     const received = page.waitForEvent('download');
@@ -33,10 +33,16 @@ test('desktop game links deliver the packaged archives', async ({ page, request 
       expect(bytes.length).toBe(6380079);
       expect(sha256).toBe('693e47adf8fbc480812487f4459791e931c6cc065476712fe98940da2db09035');
     }
-    if (name.includes('Linux')) {
+    if (name.includes('Linux x86-64 castle')) {
       expect(download.suggestedFilename()).toBe('tower-vulkan-window-ad2b4b0f-linux-x64.tar.gz');
       expect(bytes.length).toBe(1298305);
       expect(sha256).toBe('d8f6b937095c1863dcd9948394d6e15b3f85f3140a14c9ca11e32d98978cd51b');
+    }
+    if (name.includes('vertex-color sample')) {
+      expect(path).toBe('downloads/tower-vertex-color-b4f16158-linux-x64.tar.gz');
+      expect(download.suggestedFilename()).toBe('tower-vertex-color-b4f16158-linux-x64.tar.gz');
+      expect(bytes.length).toBe(1300623);
+      expect(sha256).toBe('a4224b17192a11e506b2e4c0f48c7162b0006dcde655414e017857937a8384ec');
     }
     if (name.includes('Windows')) {
       expect(download.suggestedFilename()).toBe('tower-vulkan-window-60c00e53-win64.zip');

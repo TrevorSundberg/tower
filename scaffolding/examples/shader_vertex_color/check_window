@@ -5,19 +5,22 @@ if [[ $# != 2 && ! ( $# == 3 && ( $3 == --perspective || $3 == --three-quarter )
     echo 'usage: check_window WINDOW_PACKAGE NEW_CAPTURE_DIRECTORY [--perspective|--three-quarter]' >&2; exit 2
 fi
 mode=${3:-}
-scene=(--bound-vertex)
+package=$(realpath "$1")
+launcher=("$package/run" --bound-vertex)
+if [[ -n ${PACKAGED_OPEN:-} ]]; then
+    launcher=("$(realpath -e -- "$PACKAGED_OPEN")")
+fi
 states=(original swapped)
 receipt=presented_swapped_colors
 oracle_args=()
 source_file=webgpu/fixture
 if [[ -n $mode ]]; then
-    scene+=("$mode")
+    launcher+=("$mode")
     states=(original edited resized)
     receipt=presented_edited_value
     source_file=window_pixels
     if [[ $mode == --three-quarter ]]; then oracle_args+=("$mode"); fi
 fi
-package=$(realpath "$1")
 out=$(realpath -m "$2")
 source "$(dirname "$0")/../vulkan_generated_draw/build_env"
 mkdir "$out"
@@ -36,9 +39,9 @@ khronos_validation.enables = VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDA
 khronos_validation.report_flags = error,warn,perf,info
 khronos_validation.debug_action = VK_DBG_LAYER_ACTION_LOG_MSG
 SETTINGS
-(cd "$package" && export SDL_VIDEO_DRIVER=x11 VK_LOADER_DEBUG=layer VK_LAYER_SETTINGS_PATH="$out"
+(export SDL_VIDEO_DRIVER=x11 VK_LOADER_DEBUG=layer VK_LAYER_SETTINGS_PATH="$out"
     export VK_INSTANCE_LAYERS="VK_LAYER_KHRONOS_validation${VK_INSTANCE_LAYERS:+:$VK_INSTANCE_LAYERS}"
-    exec ./run "${scene[@]}" --adapter "${ADAPTER:-0}") >window.log 2>loader.log &
+    exec "${launcher[@]}" --adapter "${ADAPTER:-0}") >window.log 2>loader.log &
 pid=$!
 trap 'if kill -0 "$pid" 2>/dev/null; then kill "$pid"; wait "$pid" || :; fi' EXIT
 wait_for_receipt() {
