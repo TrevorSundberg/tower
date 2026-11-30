@@ -2,6 +2,17 @@ name: Native Windows display mode listing
 
 on:
   workflow_dispatch:
+    inputs:
+      suite:
+        description: Display check to run
+        type: choice
+        options: [listing, monitor-selection]
+        default: listing
+      renderer:
+        description: Vulkan driver for monitor selection
+        type: choice
+        options: [swiftshader, installed]
+        default: swiftshader
   push:
     branches: [main]
     paths:
@@ -20,6 +31,7 @@ jobs:
         with:
           persist-credentials: false
       - name: List modes, present at a listed timing and check desktop restoration
+        if: inputs.suite != 'monitor-selection'
         shell: pwsh
         run: |
           $archive = 'docs/evidence/windows-display-modes.zip'
@@ -28,6 +40,13 @@ jobs:
           }
           Expand-Archive $archive -DestinationPath display-test
           ./display-test/recipe/run_windows.ps1 -Renderer swiftshader -Report display-report
+      - name: Check explicit monitor placement on the Windows console
+        if: inputs.suite == 'monitor-selection'
+        shell: pwsh
+        env:
+          PLACEMENT_RENDERER: ${{ inputs.renderer }}
+        run: |
+          ./scaffolding/examples/windows_window/check_placement.ps1 -Report display-report -Renderer $env:PLACEMENT_RENDERER
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:

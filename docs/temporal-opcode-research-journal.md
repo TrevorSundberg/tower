@@ -163324,3 +163324,108 @@ matched all 22 controller depfile sources to the integrated tree.
 Follow-up `7898c5cb-498a-4c41-b0ba-34b99fb3bbb1` measures per-edit
 latency and retained memory over repeated valid, rejected and restored
 saves through the ordinary import-driven Linux compiler build.
+### Win64 startup display selection on rendering host 2
+
+Job `73fea1a7-faaa-5baa-9fbf-20d5a763f32b` started from `9ad1d03f`,
+a descendant of the published selection implementation at `b63a32f8`.
+Both input archives matched their SHA-256 receipts. All 294 entries in the
+Linux selection manifest and 195 in the previous Windows mode-list manifest
+verified. The former had two Sway outputs. The latter's game was built from
+`a4586805` and its native console run predates the display-ID option. Its
+13 offers, 800×600 exclusive grant, castle pixels and restored 1024×768
+Hyper-V desktop at 64 Hz qualified the earlier binary with SwiftShader.
+[Historical console run](https://github.com/TrevorSundberg/tower/actions/runs/46404290429)
+
+The new manual selection suite retains the sealed SDL DLL, independent
+mode oracle and SwiftShader staging recipe. A second small package supplies
+the ordinary game and updated Tower observer. The observer maps SDL IDs to
+Win32 devices, chooses a listed timing on the requested output, and samples
+the PID-owned foreground HWND, client geometry, native timing and two castle
+colors. The recipe prefers a non-primary output when available. It compares
+native output snapshots and every ordered SDL listing row after each case.
+The native report includes dxdiag's driver model, Vulkan identity and loaded
+module paths and hashes. The old listing suite keeps its original inputs.
+
+Using the checked-in Linux x64 bootstrap, LLVM 19.1.7, MinGW's x64 GNU
+target libraries and one compiler job, the ordinary and observer-enabled
+builds at the starting revision produced the same game PE, SHA-256
+`72a51afbaecbb6dc21013f220a572df7def54c81bd49a862ea7fe60120e5584c`.
+A private TigerVNC/Openbox session on the Ryzen 5 3600 exposed one output.
+Wine 8 identified it as SDL ID 1, Display1, Win32 device `\\.\DISPLAY1`,
+HMONITOR 1, at (0,0), 1440×900, 32 bpp, 60/1 Hz. No second display
+was advertised. Desktop fullscreen used 1440×900 and the selected exclusive
+offer was 1360×768 at 60/1. Automatic decorated placement used a 720×450
+client on the original timing. Each presented 480 frames on adapter 0,
+NVIDIA GeForce RTX 3060, NVIDIA Linux driver 615.71.09. All three HWND
+observations found the expected white tile boundary and alternating teal
+and orange desktop pixels. Missing ID 4294967295 returned 1 before the
+first frame. Native settings, XRandR and SDL listing matched the originals
+after each launch. These observations used Wine's Windows ABI on Linux.
+The matching native Windows/WDDM result awaits manager dispatch.
+
+Public integration at `60c00e53bf841b1c3af6bfd334359398e73c47a8`
+included a change to the ordinary game entry for an optional triangle path.
+The merged-source rebuild changed the game PE to 88,064 bytes, SHA-256
+`faa8c583edd404d3a7c5c137ffab319ae9e5e2a99420243c834d294e369eda40`.
+The 73,216-byte observer is
+`7ade40a0af5661747b464362a0568ba799b1e748a5b8592bc8d54b0d476a2598`.
+The frozen ZIP is
+`bba967df2435a0894e7c717a793b12017582f912569f86c7d3521dad66f01356`.
+Two fresh builds agreed byte for byte. The merged pair build took 3.65 s
+wall, 3.25 s user, 0.40 s system and 204,104 KiB peak RSS.
+
+The repeated four-case Wine run on the merged pair passed. Before and after
+each case the observer recorded no game HWND. During desktop, exclusive and
+automatic placement it recorded HWNDs E0050, C005E and 1E004E respectively,
+each on HMONITOR 1. The separate foreground/PID checks sampled the same
+handles. The X server output was VNC-0 and the SDL list contained 28 offers,
+including duplicates. The exclusive run changed the Win32 device timing from
+1440×900 to 1360×768 and back. Each visible case sampled GDI COLORREFs
+bf9f20 and 2060df with the required white edge. The Vulkan vendor/device was
+10de:2504, driver ID 4, UUID `4c27900576da6475d3ee6f88f8a0699a`.
+Wine loader maps and the app identify NVIDIA's Linux ICD. Linux PowerShell
+7.4.19 ran the native recipe's receipt checks on these records and rejected
+a substituted HWND device, a wrong native timing and labeling the hardware
+receipt as SwiftShader.
+
+The host's private Wine setup initially failed on an overlong RFB socket
+path, a missing prefix directory, then an absent zlib1.dll in the new
+prefix. A relative socket, a private initialized win64 prefix and Debian's
+target zlib DLL in system32 allowed the replay. The packet retains the failed
+startup logs. The observer allocated one transient display list per output
+snapshot and released it on return. No worker pool or game logic changed
+in the qualification. With a live Wine server, one warm-up and five alternating
+samples on the same display, the median wall seconds / client CPU seconds /
+peak KiB for primary planning on CPU 2 were 0.88 / 0.78 / 159228 for the
+old probe and 0.88 / 0.78 / 159272 for the new probe. Explicit-ID planning
+was 0.88 / 0.78 / 159324. With CPUs 2–5 available to the client these were
+0.90 / 0.82 / 158560, 0.93 / 0.85 / 158796 and 0.89 / 0.84 / 158724.
+The timings include Wine client startup and identical checked plan output
+fields. The observer runs serially. No game speedup is claimed. The Linux
+LLVM installation provides Linux sanitizer runtimes only. Windows memory
+and thread sanitizer coverage is open.
+
+Native acceptance is pending on the matching PEs. The standing public run
+used the earlier ZIP. This worker has a read-only remote and a Linux host.
+After publication dispatch `windows_display_modes.yml` on `main` with
+`suite=monitor-selection` and `renderer=swiftshader`; record the run SHA,
+topology, driver model, Vulkan ICD, all four case receipts, and artifact
+digest. A one-output console can qualify explicit selection of its only
+monitor. A vendor WDDM driver, physical scanout and native secondary-output
+selection require corresponding hardware/topology observations.
+[Commands and required results](../scaffolding/examples/windows_window/README.md)
+
+The pinned SwiftShader staging script also verified the 127,879,225-byte
+Chrome archive and extracted its loader, ICD, manifest and license. In a
+second Wine-only rehearsal the environment-only driver selection failed:
+SDL reported no VK_KHR_surface and there were zero frames. Repeating with
+the Windows DLL in C:\placement still lacked a driver. Registering that
+same ICD JSON in the private Wine prefix's 64-bit Khronos Drivers key let
+the native Windows loader map vk_swiftshader.dll. All four cases then passed
+on the same single virtual display. SwiftShader Device (Subzero) reported
+CPU, 1ae0:c0de, driver ID 10 and UUID 53776966745368616465725555494400.
+All three visible runs presented 480 frames and passed the HWND, castle
+and restoration checks. PowerShell verified these software receipts and
+the secondary-output preference against a two-output fixture. The Windows
+workflow retains the staging procedure previously run on Windows Server
+2022. Its first matching native run remains the acceptance check.
