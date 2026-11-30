@@ -115,6 +115,9 @@ test('deployment bundles remove stale backends, require complete packs and check
       'byte_inspector/byte_inspector.wasm'];
     for (const name of retired) await assert.rejects(readFile(path.join(dist, name)), {code:'ENOENT'});
     for (const download of [
+      'index.html',
+      'tower-shader-window-a4586805-macos-universal.tar.gz',
+      'tower-vulkan-window-b111f81d-linux-x64.tar.gz',
       'temporal_fare_meter.html',
       'f6229d1e-script-import-linux-x64.tar.gz',
       '50863cd6-script-watch-linux-x64.tar.gz',

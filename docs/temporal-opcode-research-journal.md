@@ -162609,3 +162609,30 @@ failed during startup. Source-level Tower UBSan, native Windows and physical
 arm64 remain unverified for these changes. Worker receipts 73cf067c and
 0cddf9af contain the original traps, diagnostics, per-callback counts and
 cold comparisons. The hosted check for the shared editor remains open.
+### Universal macOS shader window in Playground desktop downloads
+
+The acceptance check for assignment `a8824a7a-c14c-47db-9ab3-8aa7ec711927`
+was a browser download of the ordinary source-built archive from both desktop
+and mobile. Host 10 received producer packet `3e33d8f8-4065-4b1f-b3aa-4d7c6e6a9f78`
+(6,750,747 bytes, SHA-256 `7b9c91ac17b2847d64fd6002ade2ac04b0e4d3a302a2d9ab7be19426f457c276`).
+The registered manifest had no per-member entries. Listing the tar located
+`./transport/Tower-Shader-Window-macOS-universal.tar.gz`. Streaming that member
+with `tar xOzf` gave the exact 6,373,626-byte download, SHA-256
+`b561ce0cebdbda65f76bc2762782b185afc8523d5d0abf5a08536c9b73dcf837`.
+The producer's transport receipt names app source
+`a4586805f2574d8410c9ad5fda48f6c2287c2f05`. The inner executable matched
+`1af05eb233928fd2579120c6e2d8bd48932caa99e2f74089a8d705a678354b9f`.
+The 154 original tar entries include the signed bundle, its framework links,
+component inventory and licenses. The HTTP path includes the short source
+revision. The link supplies the original transport filename for Terminal.
+
+The initial local candidate used source `e4e7bcb7` and all 202 verified
+assets of Pages `d5670089`. The Tower asset packager reproduced the parent
+asset map. Its output contains hashes, so the candidate separately carried
+forward the parent's provenance and its Jenkins receipt. Desktop Chrome and
+emulated Pixel 7 each followed the sidebar link and downloaded both the Mac
+archive and the existing Linux castle. The Linux download matched
+`811fca8f1d3d118c1fd9646460ae22fcb64358e4298e7297cff8aa1a99b4114d`
+(1,295,842 bytes). The Apple silicon CI evidence recorded above used
+another archive hash. Device checks of these exact bytes belong to the
+rendering manager.
