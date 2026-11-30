@@ -122,6 +122,12 @@ TOWERC="$PWD/build/smooth-compiler/towerc" \
 sha256sum build/smooth-check/{smooth_vertex.spv,smooth_fragment.spv,smooth.rgba,capture.rgba}
 ```
 
+To use the tested Linux x86-64 compiler, extract the development package
+and point `TOWERC` at its `towerc` executable. Keep `share/tower` beside
+the executable and use the LLVM 19 and Vulkan tools listed above. The
+archive SHA-256 is `0e8073097e1736c36c250d783c8c88f4ac6d5b0528638ba905d6d2320821fdf5`.
+[Download the compiler](../../../playground/examples/downloads/f623ce4d-linux-x64.tar.gz)
+
 The check uses the same Vulkan device for the flat regression and the smooth
 pair. The smooth draw uses the first three XY vertices, one sample per pixel,
 clip z=0 and w=4. Two draws share the modules and pipeline. The second upload
@@ -155,6 +161,11 @@ The flat capture matched the digest above. The malformed entries exercise
 a u32 vertex attribute with f32 return, a u32 fragment pointer with f32
 return and unsupported f32 arithmetic. Each rejection preserves the
 accepted module and depfile. [Rejection fixtures](smooth_controls.tower)
+
+Across both captures, 304 of the 320 covered pixels had the exact red
+code predicted by ideal interpolation and nearest-integer rounding.
+The other 16 were one red code lower. Their ideal values fell within
+3/64 of a half-code. All 3,776 clear pixels matched.
 
 The measured numeric profile covers finite dyadic inputs, constant w, a
 single-sample linear RGBA8 UNORM target and the listed sample centers.

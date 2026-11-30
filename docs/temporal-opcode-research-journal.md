@@ -160068,3 +160068,34 @@ device log, SPIR-V and disassembly, tool hashes, per-process measurements,
 link maps and separate sanitizer startup and execution records. Publication,
 hosted verification and Jenkins for the accepted revision belong to the
 rendering manager's publisher.
+
+#### Manager replay of the Vulkan smooth scalar release
+
+The manager verified all 128 indexed files in the worker archive (SHA-256
+`491355b68d04eddccbdf20935d1b10e71c4bce8c5fdbe11fd483308463f0949d`).
+The source bundle fast-forwarded canonical main from `1793810e` to
+`268c722a`. The worker used a separate checkout for this bundle. Its
+shared checkout's unstaged readback documentation was outside the bundle.
+
+From the relocated Linux package, the ordinary compiler at jobs 1
+regenerated both smooth and both flat modules byte for byte. SPIRV-Tools
+validated all four for Vulkan 1.1. The smooth vertex stores the f32 input
+from location 1 to output location 0 without a Flat decoration. The
+fragment loads that f32 and constructs (red, 0, 0, 1). All three malformed
+entries returned 1 while preserving the accepted SPIR-V and depfile.
+The WebGPU profile refused both smooth entries. The versioned download
+contains the worker's verified executable and adjacent resources, built
+from `f623ce4d`.
+
+The manager compared every captured pixel to an independent rational
+screen-space triangle calculation. All 4,096 flat pixels, 3,776 smooth
+background pixels and all green, blue and alpha channels agreed. At the
+four designated interior points the red codes matched in both frames.
+Among the 160 covered pixels per frame, 150 original and 154 edited
+red codes agreed with ideal nearest-integer rounding. The other 10 and
+6 respectively were one code lower, with ideal values between 1/128
+and 3/64 of a code above the half-integer. These data establish the
+observed difference on the RTX 3090; they do not distinguish rasterizer
+interpolation precision from color conversion. No further GPU run was
+needed to obtain these counts. Job `f61b8701` tests unequal clip-space
+w against both affine and perspective-correct predictions.
