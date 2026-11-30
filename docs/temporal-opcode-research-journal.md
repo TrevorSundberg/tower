@@ -167512,3 +167512,103 @@ The receipt is job `21b9b8e9-5165-404c-9fb1-0a62c4e10fcb`, evidence SHA-256
 `278b1b3f9720f18a6bb5b4d4663bf936e475dbb2d23997c812abf8c4b62533e0`.
 This qualification records browser file delivery. The Wayland presentation
 and software device are documented in the preceding entry.
+
+### An indirect call reuses its argument type check after a sibling edit
+
+Host 10, assignment `b46c2a89`, November 30. A function-valued argument gave
+the ordinary indirect-call checker a complete structural comparison to reuse.
+With one and four frontend lanes, the sibling edit reduced actual entries
+to recursive `semantic_type_equal` from three to zero. The enclosing
+`sem_call_check` still entered twice in the selected body, for the initializer
+and the indirect call. Keep the comparator private. Copying the signature
+and repairing a 512-byte input cost more than repeating this check at one
+lane.
+
+The public compiler sources are `1793810e` and the Linux x64 bootstrap hash
+begins `45cf8ad4`. All nine required members, the fc255fd7 archive and its
+1,532 indexed files verified. Private comparator `dd7cf248` extends its
+`07610098` provider. The client opens a fresh frontend world on a sibling
+edit. In that world it resolves the local call target, reads the imported
+signature, compares arity and resolves the callback argument. The frame runs
+the compiler's equality body on owned copies of the actual and expected
+function records, their results and ordered primitive parameter types. The
+region's internal pointers stay valid until the session destroys it. The
+producer preserves the two records' same-entity relation within the current
+world. No name, prior-world address or recurring slot selects a reusable
+binding. The history consumes generated loads. A session gate protects the
+history while the workers are live.
+
+The matching callback executed 240 byte reads, including repeated reads.
+Changing its imported parameter from i32 to u32 caused one rerun, three
+definition entries, 176 reads and rejection. Changing its return type to
+i32 caused one rerun, two entries and 76 reads. A repeated mismatch with a
+source edit reused the false result and placed the diagnostic at 8:11
+instead of 7:11. A nested callback fell back to ordinary checking on both
+rejection and successful recovery. The packet retains the original actual
+record and arity anchors, the recompiled framed LLVM, definition counts and
+the observed byte offsets.
+
+The next missing borrow for a whole checked call is the operand's declaration
+binding. Both `echoing` and `another` were in scope with identical types.
+Changing just the argument left its span and the type result unchanged.
+The replacement world's Foundation referred to `another` and the linked
+guest printed 101, 25, 102, 6, 4, 7, where it previously printed 15
+between the markers. In a separate edit, exposing a second unaliased
+`echoing` failed at 9:11 before equality ran. Hiding the first module then
+selected the second and reused the comparison. A native probe checked the
+world owning the call, target, argument, bindings and function records.
+Relocation moved the call span from [20345, 20359) to [20362, 20376) and
+the argument from [20351, 20358) to [20368, 20375).
+
+Each width ran 54 saves across three sessions. All 42 successful rows matched
+fresh Foundation, object, depfile, diagnostics and linked stdout. All 12
+failures matched the fresh diagnostics and withdrew the object, depfile and
+observed Foundation. The original 32 rows matched the fc255fd7 products
+after translating the old worktree prefix in diagnostics and depfiles.
+The 141-byte provider edit changed the actual loaded arity from one to two.
+The retained scope control again reached module slot 3 only after the alias
+byte changed from 111 to zero.
+
+On the AMD EPYC 7302 with CPUs 0–3 and a 15.36-CPU quota, 280 timed requests
+covered four arms, one warm-up and four counterbalanced blocks at each width.
+The first and fifth requests used identical sibling bytes. The inline observer
+held 488 bytes. Adding the signature history brought that to 31,233 bytes.
+The mixed correctness run also held the earlier lexical observations and
+reached 38,916 bytes. Each warm one-lane pair took longer inside the indirect
+call with the cache enabled. The candidate won two of four paired full-request
+wall samples at each width. There is no repeatable end-to-end speedup here.
+
+| Build of the sibling input | Lanes | Wall ms, ordinary / retained | Process CPU ms | Peak KiB | Indirect call µs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| First in process | 1 | 319.64 / 308.88 | 285 / 290 | 83,508 / 84,076 | 11.06 / 29.07 |
+| Edited | 1 | 294.40 / 289.75 | 270 / 270 | 86,340 / 86,806 | 10.83 / 20.96 |
+| First in process | 4 | 458.35 / 443.14 | 500 / 495 | 88,762 / 89,132 | 25.41 / 70.01 |
+| Edited | 4 | 425.15 / 417.01 | 485 / 480 | 92,414 / 93,676 | 32.97 / 34.17 |
+
+The public source rebuild matched 27 of the 28 native objects byte for byte.
+The remaining entity object has three local symbols qualified by the lexical
+source root. Its source dependency blobs, machine text and path-normalized
+optimized IR matched. The independently linked public compiler reproduced
+the seven selected cold controls at both widths. ASan with leak detection
+and TSan completed the 44-save primary replay at each width, plus 26 saves
+each at four lanes covering binding changes, nested refusal and recovery.
+Three four-lane TSan starts failed the host personality check before the first
+reply. The successful subsequent processes have separate logs. Maps identify
+the ordinary uninstrumented allocator and worker transport. The generated-IR
+instrumenter has no UBSan mode. These checks did not measure actual worker
+overlap.
+
+The assignment archive separates the private candidate Git bundle, probe
+source, report, commands, raw replies, cold products, sanitizer maps and
+individual timing rows. From the assignment checkout,
+`bash PACKET/commands/reproduce PACKET` describes the host-10 replay.
+Only this research record is proposed for integration. A future whole-call
+trial needs an owned binding and executed visibility dependencies before
+it can bypass the target and operand checkers.
+
+The manager verified all 1,995 indexed files in evidence archive
+`ce2bbb4cc32946bab70dfcc0a069aaf5d95911bbfba5ac2dc2e15ad2b0a1723d`
+and recomputed the edited-call time, retained bytes and wall medians from
+the four measured blocks at each width. The subsequent experiment and
+published rebinding regression are recorded in [Rebinding an indirect call
+from a live predecessor](#rebinding-an-indirect-call-from-a-live-predecessor).
