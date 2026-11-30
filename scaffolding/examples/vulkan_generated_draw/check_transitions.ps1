@@ -192,7 +192,7 @@ try {
         if ($PerspectiveOnly) {
             $archiveName = 'perspective-window-win64.zip'
             $expected = 'fe9b2dee47770bc37be97e2070d0f373c4c4e21eedd8cf4767da9da23afdcf66'
-            $sources = 'game_and_observer_source=04b39768902bd2fa28c40d02e4d2ad2b7d0a347c'
+            $sources = 'game_and_observer_source=043f679295886f8fc350234eea422799186412b5'
         }
         $archive = Join-Path $evidence $archiveName
         $archiveHash = (Get-FileHash $archive).Hash

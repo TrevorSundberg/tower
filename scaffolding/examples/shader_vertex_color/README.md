@@ -491,3 +491,34 @@ and queue family 0. The same window displayed both 64×32 frames and the
 192×96 resized frame. All 22,528 client RGB pixels matched in the captured
 desktop profile. The trace recorded one C press, 52 draws and 52 presents.
 [Apple silicon run and captures](https://github.com/TrevorSundberg/tower/actions/runs/46335214967)
+
+### Win64 unequal-w capture
+
+With the Win64 SDK inputs above and the published f623ce4d shader compiler
+on the Linux host, build the game, observer and two Vulkan 1.1 modules.
+
+```sh
+scaffolding/examples/build_vulkan_window_win64.sh build/perspective-win64 --perspective
+```
+
+From the resulting directory on Windows, launch
+`tower_vulkan_window.exe --bound-vertex --perspective --undecorated --adapter 0`.
+C changes the middle scalar from 0.5 to 0.75. The sealed console test
+uses the existing app-local SwiftShader stage and detailed Vulkan layer.
+Run it on a visible x64 Windows console with PowerShell 7.4, or select
+the single `perspective_only` input on **Native Windows live window transitions**.
+
+```powershell
+./scaffolding/examples/vulkan_generated_draw/check_transitions.ps1 -PerspectiveOnly -Report windows-perspective
+```
+
+The observer targets a 64×32 client for the first two captures and a 192×96
+client for the third. It records one HWND across all phases and checks each
+desktop RGB triplet against the shared rational verifier. In sample order
+(13,6), (17,7), (10,11), (13,13) the original reds must be 29,60,34,58.
+After C they must be 39,81,38,68 at the same normalized centers, including
+after resize. The report retains original.bgrx, edited.bgrx, resized.bgrx,
+the actual PE digests, process exits and Vulkan calls. The post-exit check
+compares the full dumped shader words and follows both module handles to
+the bound graphics pipeline. The ZIP and the Wine results are identified
+in the [qualification journal](../../../docs/temporal-opcode-research-journal.md#win64-perspective-vertex-colors-on-host-11).
