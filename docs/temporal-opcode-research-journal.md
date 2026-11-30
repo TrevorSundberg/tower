@@ -161023,3 +161023,44 @@ Pages change at `42407d2f` preserved the versioned compiler download.
 Assignment `77a3f8b1` has the matching published Pages artifact and the
 hosted Chromium checks. [Successful publication](https://github.com/TrevorSundberg/tower/actions/runs/46401757092)
 · [Live compiler download](https://tower-lang.org/downloads/f623ce4d-linux-x64.tar.gz)
+
+### Native SDL two-triangle presentation on NVIDIA Wayland
+
+On November 30, job `c05b6977-25dc-4545-b2a1-596bca623a74`
+launched the published Linux archive from a separate working directory.
+Its SDL 3.2.24 window used `VK_KHR_wayland_surface` on a GeForce RTX 3060
+Laptop GPU with driver 615.71.09 and graphics/present queue family 0.
+Sway 1.10.1 used its GLES2 renderer and NVIDIA GBM on renderD129. Xwayland
+was disabled. The 640×400 headless output used scale 1. The earlier
+RTX 3090 setup returned `VK_ERROR_OUT_OF_HOST_MEMORY` during SDL surface
+creation. This qualification is specific to the working laptop GPU setup.
+
+The manager checked all 76 indexed files in evidence archive
+`21160e6992e54e1cff04555e9a20449b301503fce2bad9481b71b529c127cc0a`.
+The 1,295,630-byte GitHub package matched the earlier producer archive
+and all 18 payload hashes. For each run, Sway recorded the same focused
+xdg-shell window and PID through the original draw, C keypress and resize.
+The manager decoded all six full-output PNGs, cropped them using each
+recorded client rectangle and checked them against the three Tower CPU
+images from the earlier package qualification.
+
+| State | Client origin | Extent | Reference RGB pixels matched per run |
+| --- | --- | --- | ---: |
+| Original | (80, 80) | 64×32 | 2,048 |
+| Swapped | (80, 80) | 64×32 | 2,048 |
+| Resized, still swapped | (16, 48) | 192×96 | 18,432 |
+
+The trace paired all 98 acquisitions, six-vertex draws, successful submits
+and presents on the acquired indices. Both fence waits for each frame
+succeeded. The first 64×32 FIFO swapchain had two successful presents and
+one suboptimal present. Its 64×32 replacement had 65 successful presents,
+and the resized chain had 30. The run without observation layers reproduced
+all three images. Both processes exited 0.
+
+GFXReconstruct omitted an unrecognized extension structure and the
+validation layer warned about FIFO latest-ready support. Sway logged
+a backend DRM FD error on both runs. The captures establish compositor
+output; physical scanout and replay of that extension remain unverified.
+This documentation change reuses the existing package and adds no
+performance measurements.
+[Versioned Linux download](https://raw.githubusercontent.com/TrevorSundberg/tower/c69e7aa84274517059c2f3ef67b27a6cf031be97/playground/examples/downloads/tower-vertex-color-19f80510-linux-x64.tar.gz)
