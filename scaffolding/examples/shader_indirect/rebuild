@@ -7,7 +7,7 @@ out=${1:?usage: rebuild OUTPUT_DIRECTORY}
 mkdir -p "$out"/{shaders,data}
 out=$(cd "$out" && pwd)
 cd "$out"
-for spec in count:compute:vertex_count triangle:vertex:vertex draw_color:fragment:pixel; do
+for spec in count:compute:vertex_count triangle:vertex:vertex draw_color:fragment:pixel flat_vertex:vertex:vertex flat_fragment:fragment:pixel; do
     IFS=: read -r file stage entry <<< "$spec"
     "$TOWERC" "$here/shaders/$file.tower" --target webgpu-spirv --shader-stage "$stage" \
         --entry "$entry" --jobs "${JOBS:-1}" -o "shaders/$file.spv" --depfile "$file.d"
@@ -22,6 +22,6 @@ opt-19 -passes=internalize,globaldce -internalize-public-api-list=tower_allocate
     "$runtime" -o runtime.bc
 llc-19 -relocation-model=pic -filetype=obj runtime.bc -o runtime.o
 "$TOWERC" --link-executable fixture.o draw_color.o runtime.o --sysroot "${TOWER_SYSROOT:-/}" -o fixture
-for mode in initial inputs color zero three; do
+for mode in initial inputs color zero three flat_inputs zero_four three_four; do
     ./fixture "$mode" > "data/$mode.bin"
 done

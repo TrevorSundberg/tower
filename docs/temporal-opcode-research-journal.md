@@ -148303,3 +148303,13 @@ The two native report ZIPs have SHA-256
 The extra CI launches use the same application, shader inputs, packet checker
 and time limits. They measure functional outcomes. Timing and peak-memory
 measurements for these diagnostic modes are recorded in the Linux worker entry.
+### Flat u32 inter-stage values in the WebGPU indirect sample
+
+Host 11 started from public 10784206 and the published fafc398a Linux
+distribution. Translating its existing Vulkan vertex SPIR-V with the
+pinned naga-wasi-cli 0.1.0 produced unsigned WGSL
+`extractBits((_e14 - 1u), 0u, 16u)`. At index zero that yields 65535.
+The WebGPU lowering now expresses the i16-to-u32 conversion by extracting
+from signed i32 bits before reinterpreting the extended word as unsigned.
+The coordinator still borrows the checked program for one synchronous
+emission. The public Vulkan encoding is the byte-for-byte control.

@@ -20,7 +20,7 @@ fn put_word(data: u8*, word: u32): void {
     }
 }
 
-fn packet(count: u32): bool {
+fn packet(count: u32, first: u32): bool {
     var prefix: u8[256] = default;
     var command: u8[16] = default;
     var suffix: u8[12] = default;
@@ -28,6 +28,7 @@ fn packet(count: u32): bool {
     for (var i: usize = 0; i < sizeof(decltype(suffix)); i++) { suffix[i] = 90; }
     put_word(&command[0], count);
     put_word(&command[sizeof(u32)], 1);
+    put_word(&command[2 * sizeof(u32)], first);
     return emit(&prefix[0], sizeof(decltype(prefix))) && emit(&command[0], sizeof(decltype(command))) &&
         emit(&suffix[0], sizeof(decltype(suffix)));
 }
@@ -41,9 +42,17 @@ fn extent(text: u8*): u32 {
 
 export fn main(argc: i32, argv: u8**): i32 {
     if argc == 2 {
-        if strcmp(argv[1], "initial") == 0 { return packet(1) ? 0 : 1; }
-        if strcmp(argv[1], "zero") == 0 { return packet(0) ? 0 : 1; }
-        if strcmp(argv[1], "three") == 0 { return packet(3) ? 0 : 1; }
+        if strcmp(argv[1], "initial") == 0 { return packet(1, 0) ? 0 : 1; }
+        if strcmp(argv[1], "zero") == 0 { return packet(0, 0) ? 0 : 1; }
+        if strcmp(argv[1], "three") == 0 { return packet(3, 0) ? 0 : 1; }
+        if strcmp(argv[1], "zero_four") == 0 { return packet(0, 4) ? 0 : 1; }
+        if strcmp(argv[1], "three_four") == 0 { return packet(3, 4) ? 0 : 1; }
+        if strcmp(argv[1], "flat_inputs") == 0 {
+            var words: u8[3 * sizeof(u32)] = default;
+            put_word(&words[sizeof(u32)], 1);
+            put_word(&words[2 * sizeof(u32)], 4);
+            return emit(&words[0], sizeof(decltype(words))) ? 0 : 1;
+        }
         if strcmp(argv[1], "inputs") == 0 {
             var words: u8[8] = default;
             put_word(&words[sizeof(u32)], 1);
@@ -62,7 +71,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     var flat_zero = strcmp(argv[1], "flat-zero") == 0;
     var flat_four = strcmp(argv[1], "flat-four") == 0;
     triangle ||= flat_zero || flat_four;
-    // Triangle-list provoking indices are 0 (indirect) and 4 (direct).
+    // The first vertex of the triangle supplies the flat word.
     var first: u32 = flat_four ? 4 : 0;
     var flat_color = opaque | ((first - 1) * 2365747 + 5942056);
     if w == 0 || h == 0 || (!triangle && strcmp(argv[1], "clear") != 0) { return 2; }

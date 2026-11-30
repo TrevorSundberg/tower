@@ -73,6 +73,11 @@ at pipeline creation to check producer and consumer compatibility.
 [Linux build, CPU oracle and device run](../vulkan_generated_draw/README.md#flat-vertex-to-fragment-draw)
 
 
+For `--target webgpu-spirv` the same entries translate offline to a WGSL
+flat u32 at location zero. The WebGPU vertex uses signed i32 extraction
+before reinterpreting the widened result as u32. Pipeline creation checks
+both stages. [WebGPU generated indirect draw and pixel oracle](../shader_indirect/README.md)
+
 ### Try the two-coordinate fragment
 
 Use a writable extraction of the Linux window shader kit. From the repository
