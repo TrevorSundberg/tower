@@ -1,19 +1,123 @@
 import tower;
+<<<<<<< HEAD
 import frame_comparison;
+=======
+import library.graphics.vulkan.readback_device;
+
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fclose(file: void*): i32;
+extern fn fread(data: u8*, size: usize, count: usize, file: void*): usize;
+extern fn ferror(file: void*): i32;
+extern fn strcmp(a: u8*, b: u8*): i32;
+extern fn memcmp(a: u8*, b: u8*, size: usize): i32;
+extern fn pow(base: f64, exponent: f64): f64;
+
+
+var RgbaUnorm: u32 = 37;
+var BgraUnorm: u32 = 44;
+var RgbaSrgb: u32 = 43;
+var BgraSrgb: u32 = 50;
+var MapPixelsOffset: usize = 512;
+var WebGpuRowAlignment: usize = 256;
+
+fn read_all(file: void*, bytes: u8*, count: usize): bool { return fread(bytes, 1, count, file) == count; }
+fn ended(file: void*): bool {
+    var extra: u8;
+    return fread(&extra, 1, 1, file) == 0 && ferror(file) == 0;
+}
+
+// The shader returns normalized linear channels. sRGB attachments encode RGB on store.
+// Alpha remains linear. The independent fixture emits the original linear UNORM values.
+fn encode(linear: u8): u8 {
+    var l = convert(f64, linear) / 255.0;
+    var encoded = l * 12.92;
+    if l > 0.0031308 { encoded = 1.055 * pow(l, 1.0 / 2.4) - 0.055; }
+    return convert(u8, encoded * 255.0 + 0.5);
+}
+
+fn compare_frame(file: void*, frame: u32, browser: bool, flat_draw: bool): bool {
+    var large = frame < 6;
+    var w: u32 = large ? 720 : 511;
+    var h: u32 = large ? 450 : 293;
+    var format = RgbaUnorm;
+    var phase = frame % 6;
+    var triangle = phase == 1 || phase == 2 || phase == 5;
+    if !browser {
+        var header: u32[4];
+        if !read_all(file, bits(u8*, &header[0]), sizeof(decltype(header))) || header[0] != frame
+            || header[2] != w || header[3] != h { return false; }
+        format = header[1];
+    }
+    if format != BgraUnorm && format != RgbaUnorm && format != BgraSrgb && format != RgbaSrgb { return false; }
+    var packet = fopen(triangle ? "three.bin" : "zero.bin", "rb");
+    if packet == null { return false; }
+    defer fclose(packet);
+    var reference_packet: u8[284]; var observed: u8[284];
+    var size = sizeof(decltype(reference_packet));
+    if !read_all(packet, &reference_packet[0], size) || !ended(packet) || !read_all(file, &observed[0], size)
+        || memcmp(&reference_packet[0], &observed[0], size) != 0 { readback_number("packet_mismatch_frame", frame); return false; }
+    var row_bytes = convert(usize, w) * sizeof(u32);
+    var pitch = row_bytes;
+    if browser {
+        var padding: u8[512];
+        if !read_all(file, &padding[0], MapPixelsOffset - size) { return false; }
+        pitch = ((row_bytes + WebGpuRowAlignment - 1) / WebGpuRowAlignment) * WebGpuRowAlignment;
+    }
+    var reference = large ? (triangle ? "large-triangle.rgba" : "large-clear.rgba") : (triangle ? "small-triangle.rgba" : "small-clear.rgba");
+    if flat_draw && triangle {
+        if phase == 5 { reference = large ? "large-flat-four.rgba" : "small-flat-four.rgba"; }
+        else { reference = large ? "large-flat-zero.rgba" : "small-flat-zero.rgba"; }
+    }
+    var oracle = fopen(reference, "rb");
+    if oracle == null { return false; }
+    defer fclose(oracle);
+    var input = alloc(u8, pitch);
+    if input == null { return false; }
+    defer free(input);
+    var row = alloc(u8, row_bytes);
+    if row == null { return false; }
+    defer free(row);
+    var lookup: u8[256];
+    for (var i: usize = 0; i < sizeof(decltype(lookup)); i++) {
+        lookup[i] = (format == BgraSrgb || format == RgbaSrgb) ? encode(convert(u8, i)) : convert(u8, i);
+    }
+    for (var y: u32 = 0; y < h; y++) {
+        if !read_all(file, input, pitch) || !read_all(oracle, row, row_bytes) { return false; }
+        for (var x: u32 = 0; x < w; x++) {
+            var p = convert(usize, x) * sizeof(u32);
+            var bgra = format == BgraUnorm || format == BgraSrgb;
+            if input[p] != lookup[row[p + (bgra ? 2 : 0)]] || input[p+1] != lookup[row[p+1]]
+                || input[p+2] != lookup[row[p + (bgra ? 0 : 2)]] || input[p+3] != row[p+3] {
+                readback_number("pixel_mismatch_frame", frame); readback_number("x", x); readback_number("y", y); return false;
+            }
+        }
+    }
+    readback_number("checked_frame", frame); readback_number("packet_count", convert(u32, observed[256]));
+    readback_number("matching_pixels", w*h);
+    return ended(oracle);
+}
+>>>>>>> 11a17571 (Carry a flat u32 between checked Vulkan shader stages and verify two draw inputs)
 
 fn check_capture(path: u8*, sibling_index: u8*): i32 {
     var file = fopen(path, "rb");
     if file == null { return 1; }
     defer fclose(file);
-    if sibling_index != null {
+    var flat_draw = sibling_index != null && strcmp(sibling_index, "--flat-draw") == 0;
+    if sibling_index != null && !flat_draw {
         // Sibling .map files have one frame per file, four per extent.
         var digit = sibling_index[0];
         if digit < 48 || digit > 55 || sibling_index[1] != 0 { return 2; }
         var frame = convert(u32, digit - 48);
         if frame >= 4 { frame += 2; }
-        if !compare_frame(file, frame, true) { return 1; }
+        if !compare_frame(file, frame, true, false) { return 1; }
     } else {
+<<<<<<< HEAD
         return check_capture_stream(file) ? 0 : 1;
+=======
+        for (var frame: u32 = 0; frame < 12; frame++) {
+            if !compare_frame(file, frame, false, flat_draw) { return 1; }
+        }
+>>>>>>> 11a17571 (Carry a flat u32 between checked Vulkan shader stages and verify two draw inputs)
     }
     return ended(file) ? 0 : 1;
 }
