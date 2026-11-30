@@ -166907,3 +166907,72 @@ The web compiler recipe includes the modified backend source. Assignment
 of the matching native SDK and browser compiler. Assignment
 `8c3653fa-eb7d-5d63-9596-0c7bb928b521` owns the private pointer lifetime
 case and the next ordinary body-entry measurement.
+
+### Windows x64 perspective triangle in Playground downloads
+
+Host 4, assignment c1fa31cb. The acceptance check follows the Playground home
+link to Desktop game downloads on desktop and Pixel 7 Chromium, saves
+`perspective-window-win64.zip` and compares its bytes to the native Windows
+package. Main `cd475b73196d415257aa1ae5bde2946a13391df2` includes `b4f16158`.
+The initial Pages parent was `3fc36ed3d3baf4d1589c89ac6c89b7cf34ff78be`.
+A concurrent Linux vertex-color release advanced main to
+`626fba0abf7656525744d9dbb415d89b81b47602` and Pages to
+`5b009b6eff419df9e383459a91f0f9d86bbf449b`. Both revisions are the parents
+of the integrated candidates. The Linux link and packaging checks are included.
+
+The ZIP comes from `docs/evidence/perspective-window-win64.zip` at native
+checkout `e0f2fd1205d5137d2288b6740715d36129d943e9`. It contains 1,246,470
+bytes, SHA-256 `f513f68831b5309311c49d8237684a6af568c8f64767ffe8692abf82673e6f4a`.
+The game came from `043f679295886f8fc350234eea422799186412b5` and the
+observer from `b0235f876166235ad663948236266c0b8a698ced`. The launch line
+in the downloads page matches the retained native command, including the
+12,000-frame limit. The page describes the C edit and resizing.
+
+The GitHub artifact API and downloaded report 15401737908 agreed on SHA-256
+`68b366bcdef24f53cd07623a18cd0407c94a6b64b924b787d8b2a8670b31e1a7`.
+All six extracted files passed `sha256sum -c` against the perspective
+case's `inputs.csv`. The two PE digests were `420831ff68b3bab2a4961385655ef459ae28e6d0046ffe8e39f839516aa137b6`
+(game) and `ed9c360084efb69073dbb0adba08739889438c0f6514d8918badecb689f15432`
+(observer). The vertex and fragment modules matched `fc6e7255aec78c1d23dd93e13ae3cacd6e9cb5eac28a314650df3fee690f8ad7`
+and `42b2c8e137924f509b020c2133fcd9133a2542c00d205c6ad6179aee269f4094`.
+
+The native run selected SwiftShader Device (Subzero), CPU adapter 0, driver
+ID 10 on Windows Server 2022. The observer checked the original and C-edited
+136×39 frames and the edited 264×103 frame after resize. Both processes
+exited 0. Worker 9d6401e7's 1,373,047-byte Wine evidence packet matched
+its receipt `462d795d16e94a8ad4e0e3abd5f26c1ffb72547f83fef91c58c9c9a163cb01f7`.
+The manifest specified no required members. Its shaders match the native
+pair, but its game (`9ca17e17`) and observer (`de6c3fbc`) differ. This
+distribution change reuses the native observations. Runtime performance
+and memory measurements do not apply to the static download.
+[Native Windows run](https://github.com/TrevorSundberg/tower/actions/runs/46469070948)
+
+**Staged verification.** Packaging source `97e220176836120ec8cfe65d7c2d0f6c9fa2b475`
+and Pages candidate `9fe8dffc413c0042807c78f13bc4cb0b5485b552` include the
+concurrent Linux sample. The public bootstrap built the Tower packager with
+`TOWER_BUILD_JOBS=1 bash playground/scripts/build-bootstrap.sh --tools package_playground_assets`.
+Its SHA-256 was `fa5806b45a42128c5b75559d6d241cefb85412a957329a8c42700dd42cea17fd`.
+With the Jenkins receipt set aside, `package_playground_assets playground/dist`
+reproduced all 203 checksums on the Pages parent. A second invocation after
+staging the page and ZIP produced 204. The page is the only changed prior
+asset. Its new SHA-256 is `bdaffd0062c4ecfc7a57b0aa719ad2c4c6f7c91845685f217df990dbf9f3de95`.
+The candidate manifest SHA-256 is `d681bb074da042ad57f268b3641202faaee86c80b0d3f6e567d8d2aaaa82782f`.
+Removing the new download receipt and asset and excluding the page digest
+gave exact parent JSON equality. The restored `kinmen-build.json` matched
+the parent blob. The distribution leaves the runtime build at `8279c1da`.
+
+On host 4 (Ryzen 7 5800H, Linux x86-64, Node 24.22.3), the final
+`node --test playground/tests/build-packaging.test.mjs` checked 163 full
+and 151 reduced fixture hashes, 19 catalog examples and missing inputs.
+From `playground`, the staged `playwright test tests/browser/desktop-games.spec.mjs
+--workers=1 --retries=0` passed both Desktop Chrome (1440×1000) and Pixel 7
+emulation (393×851) on Chromium 159.0.8154.6. Each followed the link from
+the home page and downloaded all six archives. Both saved Windows triangle
+files had the suggested name `perspective-window-win64.zip`, compared equal
+to the checked-in ZIP, passed `unzip -t` and passed all six native member
+checks after extraction. The retained report, both saved archives, browser
+receipts, manifest checks and incremental Git bundles are in the assignment
+packet. The rendering manager owns remote publication, hosted verification
+and the resulting Jenkins check.
+
+Manager review verified all 45 indexed evidence files, 204 site asset digests and six browser download receipts for each of desktop Chromium and emulated Pixel 7. Both saved Windows ZIPs matched the original package from e0f2fd12. Replaying the recorded native Windows desktop captures matched 37,800 pixels across the edit and resize on the same window. The trace identified both packaged SPIR-V modules and 28 successful presents, including a successful present after an out-of-date result during resize. This publication reuses the recorded SwiftShader run on the Hyper-V display.
