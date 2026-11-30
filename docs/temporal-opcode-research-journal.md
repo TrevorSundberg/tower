@@ -124016,3 +124016,45 @@ profiles rejected eight invalid signatures, four unsupported bodies and
 a missing return at each frontend width, preserving prior output and depfile.
 The WebGPU profile also rejects compute. Serial and four-worker Vulkan
 compute, vertex and legacy fragment controls matched retained bytes.
+
+A fresh serial 51-action build at the publication milestone produced the
+same towerc executable (ddc034b7abd5aea548ee7fe970857c6269e5f38e1a00bae33ddf17511972467d).
+Nine bundled runtime LLVM files differ only in the build path on their
+ModuleID comment. All remaining resource bytes matched. Both clean driver
+profiles reproduced their expected modules at jobs 1/4. Four rounds of
+two concurrent publishers per target with four frontend workers each
+produced the same modules and depfile source entries. The default rebase
+flattened the local merge history. After comparing the tree hashes, the
+original merge ancestry was restored. Both named parents and the initial
+local commit remain reachable, with upstream still at a580e70a.
+
+On dual Xeon E5-2699 v4, Linux x64, 88 logical CPUs and 10.56-CPU quota,
+the same four-CPU affinity, pinned source, prior driver and new driver
+were compared with one warmup and three fresh-process samples. Small
+Vulkan median wall seconds at jobs 1/4 were .36/.44 before and .36/.44
+after. With compiler.units.entities imported they were 1.72/1.69 and
+1.74/1.83. Six alternating larger four-job pairs gave medians of 1.81
+and 1.80 s. The small and larger uniform input took .43/.45 and
+1.76/1.92 s. These cases did not establish a parallel speedup. Serial
+libc heap peaks dropped by 28 bytes to 20,329,730 and 209,915,526 bytes.
+The packet records CPU, RSS and context-switch data for every sample.
+
+The browser color-switch comparison checked both complete 720×450 images
+on the Quadro in each process first. A batch of 60 alternating selections
+waited for submission and queue completion each time. One warmup and three
+samples on CPUs 18–21 yielded median 1113.7 ms for the static pipelines
+and 1096.7 ms for the uniform. Whole-process wall/user/system seconds and
+peak KiB were 6.91/1.88/.51/227296 and 6.85/1.94/.53/228364 respectively.
+This measures browser frame pacing and queue completion. Device allocation
+counts and isolated GPU execution times were unmeasured.
+
+Stock ASan with leak detection and TSan each completed four ordinary
+WebGPU CLI checks (valid and rejected shader, jobs 1/4) with correct
+bytes, intact negative-case destinations and no findings. The maps select
+runtime-allocate.o and the pthread worker host. Instrumented word_shader
+and fragment_module accesses are in the packet. TSan encountered 31
+personality startup failures before its four completed cases. The native
+build supports address and thread instrumentation; source UBSan and browser
+driver instrumentation remain open. The self-contained ZIP was extracted,
+checksummed, served on loopback and used for the hardware run. Review and
+publication belong to the rendering manager.
