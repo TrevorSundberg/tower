@@ -221,9 +221,14 @@ validation warnings or errors. [Qualification journal](../../../docs/temporal-op
 
 ## Halve the interpolated red in the fragment
 
-Build the driver from this revision with LLVM 19 and SPIRV-Tools. The example
-keeps the unequal-w vertex shader, vertex streams and second draw’s vertex edit
-from the preceding check. The additional pipeline binds this fragment.
+The Linux x86-64 development driver from `f55396ed` requires LLVM 19 and
+SPIRV-Tools. The archive includes the matching runtime resources. Extract it,
+run `sha256sum -c SHA256SUMS` there, and set `TOWERC` to the extracted
+`towerc` when running the sample check.
+[Download the checked Linux compiler](../../../playground/examples/downloads/f55396ed-linux-x64.tar.gz)
+
+The example keeps the unequal-w vertex shader, vertex streams and second
+draw’s vertex edit from the preceding check. The additional pipeline binds this fragment.
 [Scaled Tower source](scaled_fragment.tower)
 
 ```tower

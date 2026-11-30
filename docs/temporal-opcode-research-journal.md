@@ -163801,3 +163801,25 @@ ordinary top-level execution and a u32 trap code exercised all three CPU paths.
 Worker evidence includes the diagnostics, exact streams, SPIR-V, readbacks,
 compiler package, raw timings, sanitizer logs/maps and a Git bundle for manager
 review. Publication, hosted verification and Jenkins are manager-owned.
+
+#### Release review of the scaled fragment
+
+The manager verified all 313 indexed files in the worker archive
+`f9def66a4cfe35cd758761e55057f7b3adaa2de3d6ac9155a9dd88ede377899c`.
+Using exact rational barycentric weights and the three clip w values, the
+manager independently checked 4,096 pixels in two fenced Vulkan frames.
+Of the 160 covered red values per frame, 156 and 155 were nearest. The
+remaining four and five fell one code below nearest, within 5/8 code of
+the rational prediction. All clear pixels and covered GBA bytes matched.
+The three earlier image pairs also matched the separate perspective packet.
+
+The Linux x86-64 download contains the driver and resources built from
+`f55396ed4cf8e3c8f16841c8dba674942514d885`. The 3,048,234-byte archive
+has SHA-256 `75cbd5e7c82d71640ee0823d98c3494de4c9bd9ce0a1f78da230d6cde6483ca3`.
+From a fresh extraction the manager verified 74 checksums, compiled both
+fragments on both profiles at one and four jobs, validated all eight modules
+and reproduced the submitted bytes. All 32 refusals preserved their accepted
+modules and depfiles. Diagnostics matched after normalizing checkout paths.
+Compiler sanitizer checks, device sanitizer findings and timings above apply
+to this build. Browser execution of the scaled shader is assigned to shared
+pool job `274cf953-f193-4093-aa4c-78ddf3801f65`.
