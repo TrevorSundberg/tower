@@ -1,0 +1,10 @@
+import tower;
+
+export fn brighten(value: f32*): f32 {
+    return *value + 0.125;
+}
+
+export fn neutral(value: f32*): f32 {
+    var input = *value;
+    return input + 0.0;
+}

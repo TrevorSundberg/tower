@@ -242,7 +242,7 @@ The `vulkan1.1` and `webgpu-spirv` fragment profiles accept one smooth scalar
 f32 at location 0. Its pointer and loaded value may pass through local copies.
 The right operand accepts a checked normal binary32 constant or positive
 zero. The left operand must resolve to the original input load.
-The result becomes `(red, 0, 0, 1)` at location 0. Addition, a dynamic
+The result becomes `(red, 0, 0, 1)` at location 0. Adding two inputs, a dynamic
 factor, a second multiply of the product, and compute-stage f32
 entries produce diagnostics.
 
@@ -315,6 +315,29 @@ On a Quadro RTX 6000, each three-quarter frame had 156 covered red values
 at the nearest code and four one code lower. All clear pixels and covered
 green, blue and alpha bytes matched. Both new factors passed offline
 WebGPU-profile validation. [Tower fragment entries](literal_factors.tower)
+
+### Offset the interpolated red in Vulkan
+
+For a Vulkan 1.1 fragment returning `*value + 0.125`, the driver emits one
+`OpFAdd` of the smooth input and the checked binary32 constant. The offset
+has the same operand and numeric restrictions as the scale above. The
+qualification uses finite vertex values from 0 to 0.75, so adding 1/8
+keeps every result within the RGBA8 target range. The WebGPU SPIR-V
+profile continues to accept the scale and diagnose the addition.
+
+Build the current Linux driver, then run the offscreen check with LLVM and
+SPIRV-Tools on PATH and a Vulkan device with the Khronos validation layer.
+
+```sh
+bash playground/scripts/build_linux_x64.sh build/offset-driver
+TOWERC="$PWD/build/offset-driver/towerc" scaffolding/examples/shader_vertex_color/check build/offset-check --offsets
+```
+
+The check validates and disassembles each emitted module. In `offset.rgba`,
+the CPU reference adds 255/8 to the exact perspective red code before
+rounding and checks every covered sample using the 5/8-code tolerance.
+Both frames in `zero_offset.rgba` must also match the corresponding
+pass-through frames byte for byte. [Tower offset entries](literal_offsets.tower)
 
 <a id="display-the-two-configurations-on-linux"></a>
 

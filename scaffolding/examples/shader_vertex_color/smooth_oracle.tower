@@ -42,18 +42,19 @@ fn perspective_red(T: type, b: T, c: T, weight_sum: T, v: T): u32 {
 
 struct RedCounts { nearest: u32; adjacent: u32; }
 
-fn check_scaled_red(x: u32, y: u32, edited: bool, observed: u32, quarters: u32, counts: RedCounts*): bool {
+fn check_fragment_red(x: u32, y: u32, edited: bool, observed: u32, scale_quarters: u32, offset_eighths: u32, counts: RedCounts*): bool {
     var ratio = perspective_ratio(u32, 5 * (2*x - 15), 4 * (2*y - 7), 160, edited ? 3 : 2);
-    ratio.numerator *= quarters;
-    ratio.denominator *= 4; // Scale the interpolant before UNORM conversion.
+    // Apply the fragment operation to the exact ratio before UNORM rounding.
+    ratio.numerator = 2 * scale_quarters * ratio.numerator + 255 * offset_eighths * ratio.denominator;
+    ratio.denominator *= 8;
     var nearest = (ratio.numerator + ratio.denominator / 2) / ratio.denominator;
     var measured = observed * ratio.denominator;
     var error = measured > ratio.numerator ? measured - ratio.numerator : ratio.numerator - measured;
     // Allow the neighboring code only within 1/8 code of a rounding boundary.
     if 8 * error > 5 * ratio.denominator {
         readback_number("x", x); readback_number("y", y);
-        readback_number("scaled_red", nearest); readback_number("observed_red", observed);
-        return vk_failure("scaled perspective red");
+        readback_number("expected_red", nearest); readback_number("observed_red", observed);
+        return vk_failure("perspective fragment red");
     }
     if observed == nearest { counts.nearest++; } else { counts.adjacent++; }
     return true;

@@ -166976,3 +166976,18 @@ packet. The rendering manager owns remote publication, hosted verification
 and the resulting Jenkins check.
 
 Manager review verified all 45 indexed evidence files, 204 site asset digests and six browser download receipts for each of desktop Chromium and emulated Pixel 7. Both saved Windows ZIPs matched the original package from e0f2fd12. Replaying the recorded native Windows desktop captures matched 37,800 pixels across the edit and resize on the same window. The trace identified both packaged SPIR-V modules and 28 successful presents, including a successful present after an out-of-date result during resize. This publication reuses the recorded SwiftShader run on the Hyper-V display.
+
+### Checked Vulkan smooth fragment with a binary32 offset
+
+Host 12, assignment `90f75e0a-0e90-4667-b710-a2188fed0d58`. Public input
+`fc2329c8e6e4ccadbb3e8070ff640df6cd818618` descends from `626fba0a`.
+The shared checkout has unrelated unpublished commits and a modified
+readback document. The initial pull stopped before rebasing. A separate
+local main checkout tracks public Tower for this work.
+
+The existing scale guard admits a checked KBinary with an input-derived
+left ID and a constant scalar SF32 right operand. The Vulkan driver stages
+assembly, runs spirv-as and spirv-val and publishes after validation. The
+offscreen fixture verifies the binary digest before pipeline creation.
+The planned addition uses the same typed operands and literal filter,
+then compares both frames of an unequal-w draw with an integer reference.
