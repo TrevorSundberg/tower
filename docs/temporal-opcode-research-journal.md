@@ -164566,3 +164566,68 @@ a Google fallback adapter. That leaves the hardware CI failure open.
 Continuation `4fd43eae-79c6-446e-bbc9-61f4faf273ff` has the verified
 hardware and software evidence to qualify a CI launch with a real GPU,
 the existing pixel assertions and an immediate adapter diagnostic.
+
+### Reusing a native script object at the LLVM emitter input
+
+The Linux x64 two-script watcher retains the object for an eligible optimized
+frame-v1 module. Comparison happens inside one resolver in one process after
+frontend checking, lowering, profile admission and optimization. The CPU,
+target, features and emission settings are fixed by that provider. Both
+length and every serialized bitcode byte must match. Each candidate owns
+its object bytes, including on a hit, so a sibling can reject or an old
+image can retire safely. The existing linked-image comparison and recorded
+byte readers decide whether to run the guest. The accepted lookup snapshot
+and public generation still advance when the execution owner survives.
+
+Host 2 used Debian LLVM 19.1.7 on a Ryzen 5 3600, a warm OS cache, one
+compiler worker per side and one linker thread. Four interleaved pairs
+followed warmup. Event 05 changed only comments in both scripts and
+published generations 4/3 at score 90. The manager verified the real
+frontend, optimizer, object emitter, loader, frame, join, score and
+observer breakpoints against all 21 rows per build. Both builds compiled
+and optimized twice, linked twice and loaded twice. Actual object emits
+fell from two to zero. Both retained the two guests and host join, and
+the printing observer wrote one line. Moving a read at equal score ran
+the changed guest and updated its subscription. Later edits to the old
+and new byte produced zero and one guest entries respectively.
+
+| Measured quantity | Combined reference 5c6dbb2e | Object reuse c13cf316 |
+| --- | ---: | ---: |
+| Two-comment service median, including the 10 ms quiet interval | 440.840 ms | 437.268 ms |
+| Same service, zero quiet interval, three pairs | 432.102 ms | 426.925 ms |
+| Total object emissions across 20 saves | 23 | 16 |
+| Complete replay median wall / CPU | 11.880 / 11.200 s | 11.890 / 11.200 s |
+| Complete replay median peak RSS | 92,416 KiB | 92,358 KiB |
+
+The additional identifiable storage was 6,636 bytes per pair before LLVM
+wrapper and allocator overhead. Three of four paired comment edits were
+faster. The complete replay showed no net speedup. Two independent tests
+explain why the external link remains observable. Removing the linker's
+requested output directory or changing one of its dynamically loaded
+libraries made an otherwise identical edit fail. Each refusal retained
+the prior pair, and restoring the external input allowed recovery. A
+guest observing its region address executed again. Scoped ASan with leak
+detection and TSan completed for replay and repeated linker refusals.
+LLVM, libc and newly emitted guests were outside those runs. This target
+has no Tower source-level UBSan mode.
+
+The receiver verified the 1,826 indexed evidence files, package inventories,
+all 23 object pairs and 110 per-phase output files across the two arms'
+debugger and syscall runs. It independently recomputed the medians from
+the raw trials. The deployed downloads were built from c13cf3168d1c3de3edb23d4ca0af8de71218478c.
+The repository's normal source replay previously expected two entries on
+its shared-comment save. With its assertion corrected to zero, both it
+and the ordinary input replay completed against the extracted application
+and cold oracle. The receiver's first oracle invocation printed no result.
+The earlier two-mode oracle requires TOWER_PAIR_COLD=1 for its cold entry.
+Scoping that setting to the oracle preserved the watched application's
+ordinary entry and allowed the independent comparisons to run.
+
+Worker 2876806e-d837-472b-91b6-95e5d3d7a18d retains both exact builds,
+runnable reference packages, source deltas and raw traces. Its archive
+SHA-256 is 22ac5bdbc9f87e7cd7293717f5a6add90d8c3420e6394f3e554938a7ca226941.
+The new [Linux SDK](../playground/examples/downloads/tower-linux-x64-c13cf316.tar.gz)
+and [editable paired application](../playground/examples/downloads/tower-paired-watch-c13cf316.tar.gz)
+are versioned independently of the browser compiler. Assignment
+7928cb64-33c1-4ac0-9a2d-815163f09d55 covers the clean combined-source
+build and testing whether it pays to stop before optimization.

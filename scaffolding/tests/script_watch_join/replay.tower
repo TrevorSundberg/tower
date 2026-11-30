@@ -11,7 +11,7 @@ save(bonus, "import tower;\nfn bonus(): usize { return 6; }\n");
 record(&a, "private", start, "pair=2/1 values=21/25 sum=46 score=92 independent=14 compiles=2/1 guests=1/0 host=1/1/0 last_join=2/1\n", false);
 start = now_us();
 save(shared, "import tower;\nfn offset(): usize { return 5; } // same\n");
-record(&a, "comment", start, "pair=3/2 values=21/25 sum=46 score=92 independent=14 compiles=3/2 guests=1/1 host=0/0/0 last_join=2/1\n", false);
+record(&a, "comment", start, "pair=3/2 values=21/25 sum=46 score=92 independent=14 compiles=3/2 guests=0/0 host=0/0/0 last_join=2/1\n", false);
 start = now_us();
 save(shared, "import tower;\nfn offset(): usize { return 8; } // same\n");
 record(&a, "expression", start, "pair=4/3 values=24/28 sum=52 score=104 independent=14 compiles=4/3 guests=1/1 host=1/1/0 last_join=4/3\n", false);

@@ -1,0 +1,66 @@
+// Conservative witness for reusing a registered region at its old address.
+// Inspect the optimized definition before target emission. Integer SSA can
+// depend on constants and traced values. Only a recording hook may consume
+// a region-derived address. Everything outside this subset records afresh.
+import context;
+import bindings;
+import import_bindings;
+import temporal_scalar;
+
+extern fn LLVMIsAConstantInt(value: void*): void*;
+
+fn frame_integer_value(value: void*): bool {
+    return LLVMGetTypeKind(LLVMTypeOf(value)) == TemporalIntegerType
+        && (LLVMIsAConstantInt(value) != null || LLVMIsAInstruction(value) != null);
+}
+
+fn frame_region_address(value: void*, region: void*): bool {
+    while value != region {
+        if LLVMIsAInstruction(value) == null || LLVMGetInstructionOpcode(value) != TemporalGEP { return false; }
+        value = LLVMGetOperand(value, 0);
+    }
+    return true;
+}
+
+export fn backend_frame_region_value(b: Backend*): bool {
+    var entry = LLVMGetNamedFunction(b.module, "tower_history_v1_script_entry");
+    if entry == null || LLVMCountParams(entry) != 2 { return false; }
+    var region = LLVMGetParam(entry, 0);
+    var frame = LLVMGetParam(entry, 1);
+    var load = LLVMGetNamedFunction(b.module, "temporal_record_load");
+    var store = LLVMGetNamedFunction(b.module, "temporal_record_store");
+    var sign_extend: u32 = 32;
+    var compare_integers: u32 = 42;
+    for (var block = LLVMGetFirstBasicBlock(entry); block != null; block = LLVMGetNextBasicBlock(block)) {
+        for (var v = LLVMGetFirstInstruction(block); v != null; v = LLVMGetNextInstruction(v)) {
+            var op = LLVMGetInstructionOpcode(v);
+            var n = convert(u32, LLVMGetNumOperands(v));
+            var first: u32 = 0;
+            if op == TemporalCall {
+                var callee = LLVMGetCalledValue(v);
+                if (callee != load && callee != store) || LLVMGetOperand(v, 0) != frame
+                    || !frame_region_address(LLVMGetOperand(v, 1), region) { return false; }
+                first = 2;
+                n = LLVMGetNumArgOperands(v);
+            } else { if op == TemporalGEP {
+                if !frame_region_address(v, region) { return false; }
+                first = 1;
+            } else { if !(op == TemporalReturn || (op >= TemporalAdd && op <= TemporalXor)
+                || (op >= TemporalTrunc && op <= sign_extend) || op == compare_integers || op == TemporalSelect) {
+                return false;
+            } } }
+            for (var i = first; i < n; i++) {
+                if !frame_integer_value(LLVMGetOperand(v, i)) { return false; }
+            }
+        }
+    }
+    return LLVMGetFirstBasicBlock(entry) != null;
+}
+
+// Capture the module that LLVMTargetMachineEmitToMemoryBuffer consumes.
+// The caller owns the returned LLVM memory buffer until disposal.
+extern fn LLVMWriteBitcodeToMemoryBuffer(module: void*): void*;
+
+export fn backend_frame_bitcode(b: Backend*): void* {
+    return LLVMWriteBitcodeToMemoryBuffer(b.module);
+}
