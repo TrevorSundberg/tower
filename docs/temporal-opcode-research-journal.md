@@ -155246,3 +155246,58 @@ staged reads outside this receipt. In particular the session cannot rebind
 an arbitrary such operand or validate its transitive executed-call inputs
 after the old world closes. The existing early rejection remains in effect.
 The small-fixture result gives no real-interpreter speedup measurement.
+
+**Frozen qualification.** Implementation `fb4f28d6` also bounds the source
+spans against the joined text, discards that text borrow at join, and validates
+the formerly untaken call's provider ordinal, spelling and scalar signature
+against the replacement program. Substituting the wrong callee in the receipt
+gave six Body entries. Only `independent` transferred. Substituting the wrong
+width gave seven. In a separate pair both callers named `price`. The changed
+ready callee executed once from `reached`, while `cold` skipped Body and still
+returned 7. All fourteen states matched across widths. An independent
+post-Lower walk counted two real operands, verified that each and the parameter
+belonged to the replacement world, and checked the parameter in the function's
+locals. At one worker the numeric parameter ID repeated at 111745 in different
+worlds. On the longer edit its read offsets moved from 19970/19981 to
+19972/19983. The client receipt storage was 3,072 bytes outside the frontend
+budget.
+
+The host was Linux x64 on an AMD EPYC 7282, 32 visible CPUs, quota 15.36 CPUs,
+LLVM/Clang 19.1.7. Matched timings used affinity 0–3, a warm filesystem,
+one process at a time, one warm-up and two counterbalanced blocks. All
+objects and depfiles matched. The following two samples are for the longer
+leaf edit. Live times are measured inside the synchronous build request.
+CPU comes from user plus system process ticks at 100 Hz. RSS is the process
+high water through the reply.
+
+| Workers | Live client | Request wall ms | CPU s | Peak RSS KiB |
+| ---: | --- | --- | --- | --- |
+| 1 | Predecessor | 253.85 / 252.54 | 0.25 / 0.25 | 90,044 / 90,532 |
+| 1 | Rebinding | 251.76 / 249.23 | 0.25 / 0.25 | 90,964 / 91,016 |
+| 4 | Predecessor | 288.10 / 294.10 | 0.31 / 0.32 | 95,404 / 95,956 |
+| 4 | Rebinding | 290.58 / 298.24 | 0.32 / 0.32 | 96,132 / 96,656 |
+
+Startup through the first reply took 301.29/302.41 ms for the serial candidate
+and 376.89/359.95 ms at four workers. Ordinary fresh CLI object builds on the
+long edit took 0.29 s at one and 0.33 s at four. Both live arms reuse session
+setup. The two missing Body kernels gave no consistent wall-time advantage
+over the retained predecessor. In the named control and candidate, peak
+simultaneous frontend charge was 19,186,116 bytes at one worker and 23,169,529
+at four. Joined charge fell by 45,268 bytes at both widths. Those ledger
+figures exclude session buffers, backend products and the rest of the process.
+
+The native build used the checked-in Linux bootstrap `45cf8ad4`, Debian
+SDK paths and three CRT bindings. Query-smoke passed serial/threaded staging
+at 32 and 64 bits. A repeated build was clean. ASan with leak detection and
+TSan each completed the normal edit/invalid/repair and partial-allocation
+refusal/repair sequences at both widths. Nine TSan startup attempts failed
+the container's personality call before four TSan runs completed. A separate
+four-worker ASan session verified thirty requests against cold object/depfile
+bytes, including five invalid edits and five repairs. Maps identify
+`runtime-allocate.o` and `tower_work_host.o` in the actual linked archive.
+The changed client, semantic provider and entity/world IR had address/thread
+instrumentation. The archive and remaining providers used Release objects.
+The Tower IR tool has no source-level undefined-behavior mode. The indexed
+job packet includes hook excerpts, maps, failed attempts, commands, receipts
+and artifacts. Browser release and whole-compiler import qualification belong
+to the manager's other assignments.
