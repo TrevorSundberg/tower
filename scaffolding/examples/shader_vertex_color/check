@@ -3,9 +3,9 @@ set -euo pipefail
 src=$(cd "$(dirname "$0")/../.." && pwd)
 tc=$(realpath "${TOWERC:-$src/../build/native/towerc}")
 export PATH="$("${LLVM_CONFIG:-llvm-config-19}" --bindir):$PATH"
-out=${1:?usage: check OUTPUT_DIRECTORY [--smooth|--perspective]}
-if [[ $# -gt 2 || ($# -eq 2 && $2 != --smooth && $2 != --perspective) ]]; then
-    echo 'usage: check OUTPUT_DIRECTORY [--smooth|--perspective]' >&2; exit 2
+out=${1:?usage: check OUTPUT_DIRECTORY [--smooth|--perspective|--scaled]}
+if [[ $# -gt 2 || ($# -eq 2 && $2 != --smooth && $2 != --perspective && $2 != --scaled) ]]; then
+    echo 'usage: check OUTPUT_DIRECTORY [--smooth|--perspective|--scaled]' >&2; exit 2
 fi
 mkdir -p "$out"
 cd "$out"
@@ -37,22 +37,35 @@ if [[ $# == 2 ]]; then
     compile_stage "$sample/smooth_vertex.tower" vertex vertex smooth_vertex
     compile_stage "$sample/smooth_fragment.tower" fragment pixel smooth_fragment
     sha256sum smooth_{vertex,fragment}.{spv,d} > smooth.sha256
-    for spec in 'vertex:wrong_attribute:expected vertex attributes (x: i16, y: i16, value: f32, position*): f32' \
-                'fragment:wrong_pointer:expected fragment (value: f32*): f32' \
-                'fragment:arithmetic:smooth f32 supports only input loads and binding copies'; do
+    fragment_error='expected smooth fragment input or input multiplied by f32 literal 0.5'
+    controls=('vertex:wrong_attribute:expected vertex attributes (x: i16, y: i16, value: f32, position*): f32'
+              'fragment:wrong_pointer:expected fragment (value: f32*): f32' "fragment:arithmetic:$fragment_error")
+    if [[ $2 == --scaled ]]; then
+        controls+=("fragment:other_factor:$fragment_error" "fragment:dynamic_factor:$fragment_error" "fragment:repeated_scale:$fragment_error")
+    fi
+    for spec in "${controls[@]}"; do
         IFS=: read -r stage entry diagnostic <<<"$spec"
         status=0
         "$tc" "$sample/smooth_controls.tower" --target vulkan1.1 --shader-stage "$stage" --entry "$entry" \
             -o "smooth_$stage.spv" --depfile "smooth_$stage.d" >"$entry.log" 2>&1 || status=$?
         cat "$entry.log"
         if [[ $status != 1 ]]; then echo "Expected lowering refusal for $entry, got $status" >&2; exit 1; fi
-        grep -Fq "$diagnostic" "$entry.log"
+        if [[ $entry == arithmetic && $2 != --scaled ]]; then
+            # The published pass-through compiler also runs the historical controls.
+            grep -Fq -e "$diagnostic" -e 'smooth f32 supports only input loads and binding copies' "$entry.log"
+        else
+            grep -Fq "$diagnostic" "$entry.log"
+        fi
         sha256sum -c smooth.sha256
     done
     captures+=(smooth.rgba)
-    if [[ $2 == --perspective ]]; then
+    if [[ $2 == --perspective || $2 == --scaled ]]; then
         compile_stage "$sample/smooth_vertex.tower" vertex perspective perspective_vertex
         captures+=(perspective.rgba)
+    fi
+    if [[ $2 == --scaled ]]; then
+        compile_stage "$sample/scaled_fragment.tower" fragment attenuate scaled_fragment
+        captures+=(scaled.rgba)
     fi
 fi
 
