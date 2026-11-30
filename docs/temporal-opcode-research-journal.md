@@ -165145,3 +165145,56 @@ unmeasured. The 242,011-byte evidence archive had SHA-256
 `90eafac709f76e103ecaf9037d23bf7d44977c694c07c4cc761ca9acda7b49fc`.
 All 76 indexed members verified and the offline replay passed. There was no
 runtime change to profile or sanitize.
+
+### Which compiler work a comment edit spared in the native self-build
+
+Worker `0380db03-2656-4810-9928-23162b98ae0f` repeated the imported
+`host/driver_options.tower` experiment on source `524e01b0`. The Linux
+import-driven build used `playground/scripts/build_linux_x64.sh --edit retained`
+and the ordinary `host_linux_driver.tower` unit. Both resident sessions ran
+the same quoted-string decoder. The experimental session retained the bytes
+each call actually read and the output it wrote. On the next request it checked
+the body identity, input length and observed bytes before reusing that output.
+
+| Save | Decoder entries, direct → retained | Body checks | Lowerings | Object emits | ELF links | Median wall time, direct → retained |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Insert a comment line before the return | 108 → 0 | 156 | 129 | 1 | 1 | 1034 → 1022 ms |
+| Edit a comment byte at the same width | 108 → 0 | 156 | 129 | 0 | 1 | 782 → 790 ms |
+| Change the returned version string | 108 → 1 | 156 | 129 | 1 | 1 | 1019 → 1010 ms |
+
+We recounted entries at the 108 call sites from the individual execution
+records. Only site 25 reran on the changed string, and the linked compiler
+printed the new version. Both comment states matched all 74 files in the
+cold SDK. Moving the return shifted 19 trap locations in raw LLVM IR by 57
+bytes. Changing the same-width comment preserved the raw IR. The rejected
+edits produced the cold diagnostic at line 30, column 12 and then line 31,
+column 14. The trial checked withdrawal of six products on rejection and
+matched the cold linked consumer after repair.
+
+Wall times are medians of five warm, untraced saves per case on an AMD EPYC
+7302 with Debian LLVM 19.1.7, Linux x86-64, four setup lanes and one edit
+lane. Direct and retained median CPU times in row order were 1032/1021,
+781/788 and 1018/1009 ms. Retaining the decoder observations added 30,032
+live bytes for the comment. Service peak RSS was 144,332 KiB direct and
+145,680 KiB retained. The separate one-lane address and thread sanitizer
+runs covered the service and semantic units. Shared-history concurrency
+remains outside that coverage.
+
+The measured savings end at the decoder. On a changed import,
+`disk_session.refresh` still closes the joined frontend unit. The new
+world checks the return, lowers its body and enters the backend.
+The prototype explicitly routes one decoder's loads and stores through
+callbacks. It also introduces a flat compiler library import absent from
+the builtin inventory required by the browser compiler project packager.
+We accepted the measurements and kept candidate `9349daab` in the
+worker bundle. The mixed end-to-end timings and the explicit decoder hook
+give insufficient grounds to enable it in the distributed compiler.
+
+The receiver verified all 1,048 indexed members of the evidence archive
+(SHA-256 `454c8469b18427b80e4def3099af6f72472d1cd4ce6f3cf0e5da9173e2429ab1`),
+recomputed the untraced medians, compared the cold object and SDK manifests,
+and counted the successful ELF linker executions within the traced requests.
+`proof/replay.md` and `ev/inputs/` preserve the commands and exact edits.
+Follow-up `11e3107e-dcaf-56da-99d5-794f91789b2f` uses this corpus to
+trace the ordinary compiler reads needed to reuse an enclosing body across
+the import edit.
