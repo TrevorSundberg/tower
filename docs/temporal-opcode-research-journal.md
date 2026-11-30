@@ -162967,3 +162967,41 @@ desktop and mobile editor checks, and exited zero. Both existing game-download
 browser tests passed on the same assembly. GPU commands,
 measurements and raw captures are in the worker packet.
 [Reproduction instructions](../scaffolding/examples/shader_vertex_color/webgpu/README.md#check-the-packaged-playground)
+
+### Native Wayland scale changes and packaged WebGPU perspective frames
+
+The manager reviewed the complete archives for `3989ab37` (154 hashes),
+`69515bd6` (330) and `a3d4b4dc` (64). The native scale test used the
+published two-triangle package at `c69e7aa8` on an RTX 3060 Laptop.
+The manager decoded the full-output PNGs, located the client using Sway's
+rectangles and scale, and compared each crop to the Tower raster reference.
+The same Wayland window (container 7, PID 3530756) moved from 1× to 1.5×,
+resized, and returned to 1×. All 133,120 RGB pixels across both color
+orders matched; four additional nearest-filter crops matched all 92,160.
+The Vulkan trace contained 325 successful acquisitions and submissions,
+324 successful presentations and one suboptimal presentation. These are
+compositor-visible pixels on virtual outputs. Evidence archive SHA-256
+`b93ba096afde8547a607f448acdc2a47ec8f62a1c8c83e829563e38ba169bd09`.
+
+For the Playground, the manager replayed the asset collector on the
+integrated example inputs. The perspective and flat directories matched
+the qualified assembly. All seven perspective files also matched the
+original shader producer. The manager checked the uploaded vertex bytes
+and bound WGSL, decoded both 64×32 frames from the desktop browser, X11
+desktop and both emulated mobile scales, and compared every pixel with
+the retained native pair. The four rational-control red samples were
+29/60/34/58 before the edit and 39/81/38/68 after it. The installed
+compiler's one- and four-worker modules passed Vulkan 1.1 SPIR-V validation
+and matched the packaged inputs. No shader or per-frame arithmetic changed.
+Packaging and browser evidence SHA-256 is
+`2916ececdad3dd315b1278c190473f992bebeb55cd9dc610af30ef16991b440e`.
+
+Before publication, the public receipt still reported Jenkins source
+`6cb0f6b1`. Both the perspective page and the `e21eb196` compiler download
+returned HTTP 404. The live editable backend and flat-page script matched
+the older bytes recorded in archive
+`c70395e0baebe66d13dd3bf6622f037381af6744e10550af3e518fc18382425c`.
+The tested site overlay is based on Pages `84f650fa`. It preserves the
+prior compiler and download identities. Jenkins writes its delivery receipt
+after packaging, so the release inventory covers the example files and index
+while preserving the existing ownership of that receipt.
