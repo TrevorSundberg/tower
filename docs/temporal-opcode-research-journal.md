@@ -167706,3 +167706,133 @@ from the published distribution. Later executor evidence for #171 reports
 that adding libegl1 let the Jenkins build account enumerate the RTX 4060
 Ti with Chromium's Vulkan loader. The browser verdict for the reported
 same-source #172 retry is a separate CI result.
+
+### WebGPU companion to the checked Vulkan fragment offset
+
+Host 12, assignment 47207158, public main `fde8fbb6cbdc2c7af6d5164cf03f27e6a7c9b4d1`.
+The base compiler refused both WebGPU entries. Its checked Foundation matched
+the Vulkan packet byte for byte, including the input load, binding copies
+and add with binary32 words 1040187392 and 0. Driver preparation selects
+the fragment stage and the SPIR-V driver selects the WebGPU profile before
+calling the shared emitter. Only the smooth fragment binary-op guard and
+its diagnostic distinguished add from multiply by profile. The change admits
+the existing checked add there. Operand identity, literal classification,
+assembly validation and publication use the existing path.
+
+Implementation `ecb530647bdd1de72269fc21d5fc6813aa78d2a7` is based on
+`e1fd613bfb26ba780f7914b157e82332b4fb7fe2`. Intervening public work
+changed castle packaging, the editor's graphics diagnostics, browser tests
+and the journal. The shader compiler inputs, assets and standalone runner
+on those public revisions matched the assigned input. After rebase, the
+two ordinary WebGPU compilations and four CPU pair replays passed again.
+
+**Inputs and compilation.** The contract-v1 oracle and row copy retrieved
+from Tower `3dd5f11f` (parent `a580e70a`) matched the full SHA-256 receipts
+in packet 90f75e0a (`eafff14f…` and `18284e64…`). The earlier Vulkan
+packet matched SHA-256 `12db689f8859dd6893cb81567aa82983a90253c06aba2b49e87d9cdd33e49ea3`
+and its file manifest. The ordinary Linux x64 build used the repository
+bootstrap (`45cf8ad4…`), Debian LLVM 19.1.7 and three build lanes in a
+fresh directory for each build. Because the shared checkout contained
+unpublished work and the root filesystem had less than 100 MiB free, the
+local main checkout and evidence used tmpfs. The executable build filesystem
+held a byte-identical copy of the build script and pin with a link to the
+checkout's scaffolding. Base and candidate towerc SHA-256 were
+`1cb69207de001ba28edcc1eedd335f58ee6a83b9797b3edfa005e1644b5ef018`
+and `a38af749d7f7fc0fd2fb6e490e902c3a7ae1623f7c1c867d6932779a73921ce7`.
+
+| Fragment entry | SPIR-V SHA-256 | Bound WGSL SHA-256 |
+| --- | --- | --- |
+| brighten | `881cb2cfc4e44bb6b685afde279dd95cc429bfa7dbd1c4a3c06310594f98efe5` | `4ee890113934b35bea2893a1adcb6aa872087a2901aab306d9cc8c8348e74b51` |
+| neutral | `ef4f4ec29dd7d853138861a19735f37bf354b33a8b5bb59bb0b75fb2a0cf1729` | `407d076f24f37aa1f57b7b5ee0e3d64c1d7eeac899833fadd896a65438147c09` |
+
+At one and four jobs both profiles produced the reviewed 384-byte fragments,
+each with one scalar OpFAdd feeding the output red. The 880-byte vertex
+module was `fc6e7255aec78c1d23dd93e13ae3cacd6e9cb5eac28a314650df3fee690f8ad7`.
+SPIRV-Tools validated every module for Vulkan 1.1. Offline naga-wasi-cli
+0.1.0 produced the WGSL directly from these modules and validated the
+two generated fragments. Signed normal and rounded 0.1 controls matched
+the prior modules. Reversed addition, dynamic RHS, nesting, mixed scale
+and offset, subtraction, wrong input type, negative zero, subnormal, NaN and
+infinity failed with the expected diagnostics. Failed compiles preserved
+the accepted module and depfile. Flat, pass-through and scale controls
+matched the corresponding base compiler outputs.
+
+**Submitted and visible pixels.** Chrome for Testing 159.0.8154.6 on
+1440×900 X11 selected a discrete NVIDIA GeForce RTX 3090 (10de:2204),
+NVIDIA 565.57.01, Vulkan, `isFallbackAdapter=false`, ANGLE Vulkan,
+GaneshVulkan and an rgba8unorm target. Both stages reported empty browser
+compilation messages. The traced bound WGSL and mapped uploads matched
+the staged files. Each document drew three vertices twice with the same
+pipeline. The GPU copied four bytes to replace the second vertex's 0.5
+with 0.75 between draws. Queue completion preceded mapping. Both browser
+surface and independent X11 crops matched every mapped RGBA byte on all
+eight offset frames (40,960 pixels). The runner resized the browser window
+and loaded a new instance of the same sample with twice the backing extent.
+This exercised fresh rendering and resources at the larger size.
+
+| Offset | Extent | Nearest / adjacent reds, original | Nearest / adjacent reds, edited | Clear pixels per frame |
+| --- | --- | ---: | ---: | ---: |
+| +0.125 | 64×32 | 157 / 3 | 156 / 4 | 1,888 |
+| +0.0 | 64×32 | 154 / 6 | 156 / 4 | 1,888 |
+| +0.125 | 128×64 | 631 / 9 | 615 / 25 | 7,552 |
+| +0.0 | 128×64 | 619 / 21 | 620 / 20 | 7,552 |
+
+The Tower oracle shares window-space weights, perspective ratios and the
+5/8-code acceptance test with the native fixtures. Clear RGBA and covered
+GBA matched exactly. A second binary64 Tower replay from the Vulkan packet
+checked both 64×32 pairs independently. At both extents the neutral pair
+also matched a separate pass-through WebGPU draw. The flat control,
+including an incomplete color swap, passed the existing desktop and mobile
+checks. A fresh native Vulkan run reproduced ten SPIR-V modules and all seven
+capture pairs byte for byte with seven signaled fences and zero validation
+warnings/errors. The new hardware checks used the loopback sample.
+[Reproduction commands](../scaffolding/examples/shader_vertex_color/webgpu/README.md#checked-fragment-offsets-on-the-perspective-canvas)
+
+**Performance.** AMD EPYC 7282, 16 cores/32 threads, same host, warm files,
+one warm-up and three fresh measured processes per cell. Shader jobs 1
+used CPU 0 and jobs 4 used CPUs 0–3. Existing-path comparisons alternated
+run order and checked every output. The browser rows include startup, X11
+and mobile capture, CPU comparison and shutdown. The native rows include
+device setup, both frames for each mode and teardown on queue 0:0. Both
+used CPUs 0–3. Values are median wall / user+system seconds and largest
+GNU time process peak RSS in KiB.
+
+| Work | Base | Candidate |
+| --- | ---: | ---: |
+| WebGPU three-quarter, 1 job | 0.28 / 0.27 / 72284 | 0.29 / 0.29 / 72492 |
+| WebGPU three-quarter, 4 jobs | 0.35 / 0.36 / 76864 | 0.34 / 0.36 / 76852 |
+| WebGPU region selection, 1 job | 0.29 / 0.29 / 71644 | 0.29 / 0.28 / 72800 |
+| WebGPU region selection, 4 jobs | 0.34 / 0.37 / 77640 | 0.34 / 0.35 / 77380 |
+| WebGPU brighten, 1 job | refused | 0.29 / 0.28 / 72036 |
+| WebGPU brighten, 4 jobs | refused | 0.34 / 0.36 / 77408 |
+| Native seven-pair replay | 0.28 / 0.28 / 79796 | 0.29 / 0.28 / 79544 |
+| Headed flat browser checks | 4.87 / 4.18 / 267420 | 4.83 / 4.05 / 268172 |
+
+Single clean build observations were 52.83 / 108.42 / 795528 and
+52.42 / 107.76 / 791152. Four jobs cost more on these small shader inputs.
+Per-allocation counters, worker idle/contended time, aggregate browser memory
+and device timestamps were unmeasured.
+
+**Instrumentation and limits.** ASan and TSan instrumented the changed
+compute_expression and work transport. Link maps identify runtime-allocate.o
+and tower_work_host.o in host.a. Both compilers emitted identical expected
+modules at one and four jobs. One TSan startup failed at the container's
+ADDR_NO_RANDOMIZE personality check. Its retry completed. Four concurrent
+jobs-4 compiler processes also produced the expected bytes. The ASan Tower
+replay accepted all eight offset frames and refused a wrong shader, exchanged
+frames, a damaged red, a short capture and trailing data. Touching the
+replay object and its selected runtime separately relinked once per touch,
+followed by clean make invocations. Source-level Tower UBSan, other browser
+engines, other GPUs and physical scanout remain unqualified.
+
+As an extra independent check, Naga's standalone WGSL reader refused the
+unchanged vertex text (`bb1498c8ee8c8c8830f8db700a30a456328074b53ab57a1f1b4fb1287d93706e`)
+at the constant expression `0u - 3u`. The same refusal reproduced directly
+on the existing perspective fixture. Chromium compiled and ran those exact
+bytes. Early attempts used an unsupported compiler check flag, an unsupported
+else-if spelling, an indirect import and a mismatched generic argument. The
+first native incomplete-swap control copy lacked its raster-oracle import.
+Corrected compilation and control runs, original diagnostics, raw traces,
+PNGs, timing samples, sanitizer maps and the source bundle are in
+assignment 47207158-4f5a-4c1b-9daf-a1b123b37c99. Manager integration,
+publication and Jenkins verification follow worker handoff.
