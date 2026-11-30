@@ -162700,3 +162700,52 @@ uses the native-tested archive for the Mac download. The checksum on the
 downloads page, in the source README and in the browser test tracks those
 bytes. There are no new runtime or performance measurements for the
 archive substitution.
+
+### Rebinding an indirect call from a live predecessor
+
+Host 2 tested the b46c2a89 private comparator as a control and kept a joined
+frontend unit live across a sibling edit. Public source was 1793810e, provider
+07610098, comparator dd7cf248 and private trial 747a7d84. The allocator,
+pthread transport, native target and bootstrap were held fixed. The old
+lowered KCall supplied a routing hint. The replacement looked up a simple
+target through its own lexical scopes, requested the declaration type and
+installed its own Foundation operand. Its argument went through the ordinary
+resolver. The same-span change from `echoing` to `another` left the signature
+equal and changed the middle linked output from 15 to 25. The callable
+resolver consulted neither aliased dependency on an owning-module hit.
+Exposing both imported callbacks diagnosed ambiguity. Hiding the first
+selected the second module.
+
+The unchanged production body in `compiler/grammar_observer.tower` calls
+`observer.event(observer.context, phase, entering, rules, tokens)`. The
+lowered predecessor had a temporary operand. The replacement needed the
+field declaration, its callable record, the context field and four current
+parameter bindings. Both arms entered the enclosing checker twice, checked
+the indirect target and five arguments and ran the selected body and
+lowering once each. Unit totals were 55 bodies and 52 lowerings. The
+smaller callback case replaced one ordinary target operand with one lexical
+reconstruction. Both arms still ran eight bodies and nine lowerings.
+
+On a Ryzen 5 3600 pinned to four physical cores, the edited production
+request took 290.66 / 303.48 ms wall and 285 / 300 ms CPU ordinary / repair
+at one lane. At four lanes it took 334.30 / 363.82 ms wall and 375 / 420 ms
+CPU. Four counterbalanced pairs followed warmup. Retaining the predecessor
+raised one-lane peak frontend charge from 24,289,540 to 42,469,380 bytes
+and process peak RSS from 95,062 to 114,432 KiB. Both arms issued 495,189
+observed successful allocator grants. At four lanes both issued 504,102.
+The older copied-signature history alone had added 30,745 bytes. Neither
+experiment established a repeatable end-to-end benefit. The compiler
+candidate stays private. No worker overlap was measured.
+
+Assignment `7cfdda44-151d-44f3-87e9-90e4ccca728b` preserves the source,
+timing rows, per-request allocation counts, maps, commands and failed
+experiments. Thirty saves matched the supplied corpus across the two widths.
+Six new saves exercised the real compiler module. Fresh processes checked
+Foundation, spans, objects, depfiles, rejection, withdrawal and linked stdout.
+The one- and four-lane ASan and TSan clients completed all 17
+saves per suite and width. Coverage includes the changed driver and semantic
+provider; LLVM, the allocator and the pthread transport were outside
+instrumentation. UBSan is unavailable in this Tower instrumenter. The normal
+live-edits controller now accepts `TOWER_SIGNATURE_EDITS=callback` for the
+five-save regression. Direct and retained both passed it at one and four
+lanes. No production binary or browser asset changed.

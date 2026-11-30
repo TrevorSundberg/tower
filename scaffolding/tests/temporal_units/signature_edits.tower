@@ -10,9 +10,27 @@ import ..library.testing;
 
 extern fn getenv(name:u8*):u8*;
 extern fn strlen(text:u8*):usize;
+extern fn strcmp(left:u8*, right:u8*):i32;
 extern fn memcmp(a:u8*, b:u8*, count:usize):i32;
 
+// Both producers remain in the same two modules across these saves. Only
+// the name at the use or the import aliases change.
+fn callback_binding_edits(visit:function(void, UnitEdit)):void {
+    var left = "import tower; fn echoing():i32 { return 15; } fn another():i32 { return 25; }";
+    var right = "import tower; fn echoing():i32 { return 35; }";
+    var original = "import edit_rules; import neighbor as other; fn apply(f:function(i32)):i32 { return f(); } var call = apply; print(call(echoing));";
+    var switched = "import edit_rules; import neighbor as other; fn apply(f:function(i32)):i32 { return f(); } var call = apply; print(call(another));";
+    var ambiguous = "import edit_rules; import neighbor; fn apply(f:function(i32)):i32 { return f(); } var call = apply; print(call(echoing));";
+    var visible = "import edit_rules as other; import neighbor; fn apply(f:function(i32)):i32 { return f(); } var call = apply; print(call(echoing));";
+    visit({label:"original", entry:original, grammar:left, library:right, output:"15\n", ..default});
+    visit({label:"switched", entry:switched, output:"25\n", ..default});
+    visit({label:"ambiguous", entry:ambiguous, ..default});
+    visit({label:"visible", entry:visible, output:"35\n", ..default});
+    visit({label:"restore", entry:original, output:"15\n", restore:"original", ..default});
+}
+
 fn signature_edits(visit:function(void, UnitEdit)):void {
+    if strcmp(getenv("TOWER_SIGNATURE_EDITS"), "callback") == 0 { callback_binding_edits(visit); return; }
     var original = "import tower;\nexport fn price(x:i32):i32 { return x+2; }\n";
     var added = "import tower;\nexport fn price(x:i32, fee:i32):i32 { return x*fee; }\n";
     var floating = "import tower;\nexport fn price(x:i32, fee:i32):f64 { return convert(f64,x*fee)+0.5; }\n";
