@@ -157774,3 +157774,36 @@ watching, packaging changes and release qualification were outside this run.
 The initial fixture attempts exposed a reserved parameter name and
 incompatible declarations of libc printf. Using the existing signature passed
 the focused object check. No compiler change was required.
+
+#### Publisher replay of the two native script imports
+
+The coordinator packet for `75831e06` has SHA-256
+`0fea4bdd3be3cb670e6e16eb3e1ef1ebc8a00b798fd53a1eb3dfe10f63996e92`.
+All 221 indexed members matched. The Git bundle advertised an explicit main
+and an original build tag. Importing those named refs recovered the handoff
+after the coordinator fetch helper requested an absent HEAD. The publisher
+ran the supplied check ELF with `--pair-native` and `--pair-checked` in
+separate invocations. Both reproduced every retained stdout row and the two
+expected missing-local diagnostics. All 24 fresh stdout values in the
+worker oracle matched the corresponding retained scores. The debugger's
+machine-entry and byte-load records independently showed eight left and six
+right invocations. Its host update breakpoints counted six left, four right
+and two independent score updates.
+
+The byte-input repair uses recorded loads. The host calls `update_score`
+after each accepted submission, and that helper explicitly compares the
+guest value before calling `host_score`. The counts for score updates
+therefore measure the guarded calculation. Both guests entered on a shared
+comment edit. The trial leaves open whether an instrumented downstream
+Tower function can get the same skips solely from its executed reads.
+The two resolver submissions are independent, so the left value switched
+to 24 while the right still returned 25. A host needing a coherent pair
+must account for the publication boundary when consuming both results.
+
+The worker measured the same one-import host machine code on both source
+revisions. This publication adds a native development check. The public
+Pages package keeps its existing build provenance. At review time the fare
+meter's HTML, JavaScript, stylesheet and Wasm all matched the manifest
+served at tower-lang.org. That manifest differed from the current Pages
+Git manifest. This HTTP check did not exercise a browser or establish
+delivery of newer script or compiler builds.
