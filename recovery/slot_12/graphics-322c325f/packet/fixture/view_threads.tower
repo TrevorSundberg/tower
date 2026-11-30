@@ -1,0 +1,29 @@
+import tower;
+
+extern fn pthread_create(thread: usize*, attributes: void*, start: function(void*, void*), arg: void*): i32;
+extern fn pthread_join(thread: usize, result: void**): i32;
+extern fn osd_view_suite(): i32;
+
+fn run_suite(arg: void*): void* {
+    var result = bits(i32*, arg);
+    *result = osd_view_suite();
+    return null;
+}
+
+export fn main(): i32 {
+    var handles: usize[4];
+    var results: i32[4];
+    var started: usize = 0;
+    var width = sizeof(decltype(handles)) / sizeof(usize);
+    while started < width {
+        results[started] = -1;
+        if pthread_create(&handles[started], null, run_suite, bits(void*, &results[started])) != 0 { break; }
+        started++;
+    }
+    var ok = started == width;
+    for (var i: usize = 0; i < started; i++) {
+        if pthread_join(handles[i], null) != 0 || results[i] != 0 { ok = false; }
+    }
+    if ok { return 0; }
+    return 1;
+}
