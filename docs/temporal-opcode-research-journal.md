@@ -153612,3 +153612,96 @@ higher and 28 pixels taller after leaving desktop fullscreen, with colors
 and key repeat passing. The repaired app at `303ea05e` already passed the
 native geometry check. The remaining work is to exercise that repaired
 artifact in the standing transitions workflow. [Borderless run](https://github.com/TrevorSundberg/tower/actions/runs/46320463415/job/141527132967)
+
+### Native Win32 decorated minimize observer, assignment 408c3e8c
+
+Host 10 starts at 69a7e243, a published descendant of ec56ac47. The local
+worker has a Linux kernel and no native Windows console. The prior native
+V receipt (run 46313528582, artifact 15329949994, SHA-256
+d085dfa931af9ee313d26dfb51007f75722d3c8b06188bcf2bc7a00e3538b7f4)
+passed its ZIP checks. Its 720×450 format 44 FIFO surface, graphics and
+present family 0, SwiftShader CPU 1ae0:c0de, driver version 20971520
+and two packaged shader digests are the controls for this trial.
+Rebuilding the previous probe reproduced 3ec130f6. The sealed game prints
+a flushed color pulse every 90 successful presentations. Silence between
+pulses cannot resolve individual Vulkan calls. Trial design uses the x64
+LunarG API dump layer with flushed text and the same packaged game, and
+samples completed API records after Win32 and SDL both acknowledge minimize.
+The manager owns the native runner and publication.
+
+**Worker implementation and controls.** The native case obtains
+WM_GETTITLEBARINFOEX for the PID-owned decorated window, verifies the
+button, cursor hit and active input queue and sends one mouse down/up.
+It keeps the cursor there while the system processes the click. During
+the dwell, it checks the original HWND's owner, IsIconic and foreground,
+and reads the same game process's SDL window ID and minimize state.
+SC_RESTORE targets that HWND. The saved monitor, style, full client and
+outer rectangles and two post-dwell presentation pulses gate WM_CLOSE.
+The staged layer writes complete call and return records to its own
+flushed file. Monotonic timestamps and byte prefixes delimit the settled
+dwell. The drained checker independently recounts the prefixes, checks
+the baseline surface and shader identities and requires SDL close, quit
+and destruction. The supervisor compares the post-exit native display
+mode to its prelaunch snapshot. The failing missing-trace replay uses
+copies of the actual successful game and observer streams on the runner.
+[Focused command and artifact guide](live_window_vsync.md#decorated-minimize-on-the-windows-console)
+
+The x64 Bin archive at bytes 34765651–204402530 of LunarG SDK 1.4.363.1
+matched the same bytes in the full published installer (SHA-256
+c02932bd9a968b22d404536108adaacac908c081cd6b0113f5bfefc523dd0a6a).
+A ranged GET returned 206 and SHA-256
+be84bcae0417f0379a80d356c50e6154822754084ce9b03e49d4aa8f4e4c3226.
+The PowerShell staging rehearsal extracted and verified the DLL and JSON
+on Linux. The first rehearsal's local 7z executable alias lacked its
+adjacent codec library and correctly failed. Restoring the library made
+the same range and script pass. The native trial requires that exact DLL
+mapped in the game process. It uses the existing Win64 game ZIP
+1066318e84bd22f7ed93372cd7e6b132bfee524fddb8555088fa92e8b2a87734
+and game PE 994c599dccf1fa3910b2f70a6c78a024574adc9eb4fb705d0cc45e34eddd813c.
+
+On Debian 12 x86-64, EPYC 7302, 32 logical processors, CPU quota 15.36,
+the bootstrap manifest passed. The documented LLVM/LLD 19.1.7 Win64
+build used one compiler job, timestamp 0, SDL 3.4.20 VC and MinGW target
+libraries. The previous source reproduced the 55,296-byte observer in
+1.65 s wall, 1.46 s user, 0.24 s system, 140524 KiB peak RSS. Two
+successive frozen builds reproduced the 67,584-byte successor PE
+4f012edfa0f3efd404ace6b7664aa9e58a01530986971406f8a483986c3fb509.
+They took 1.92/1.89 s wall, 1.70/1.67 s user, 0.23/0.24 s system and
+156672/156704 KiB peak RSS. The additional report/parser code runs in the
+external observer. It uses bounded stack buffers, scans short game logs
+while polling, and reads the growing trace only at phase boundaries and
+during final replay. These are development build costs. Native runtime
+overhead of the trace layer is unmeasured.
+
+The Tower test command below passed six selected tests. The preserved
+baseline Windows V streams replayed successfully with the current V
+checker. A Linux native harness called the live minimize observer with
+scripted Win32, SDL and Vulkan operations. It accepted the positive
+case and refused 15 faults across the live and drained checks, including
+a short click with button release, an obscured button, missing SDL or
+native minimize, wrong PID or SDL ID, changed restored origin, stalled
+colors, stalled calls and failed close. A single additional hidden submit
+was retained through restore and close and failed the drained checker.
+Eight more damaged transcript cases tested missing trace, wrong count,
+short dwell, missing driver or shader, wrong mode, malformed ID and
+missing quit. All controls also passed with LLVM AddressSanitizer. The
+first sanitizer link ran the ASan pass twice and crashed in the old V
+replay. Compiling the already-instrumented IR to an object before linking
+the ASan runtime fixed the harness. Initial probe builds exposed a missing
+direct Tower import and a CRT stack-probe dependency from a 4 KiB local
+array. A direct import and 2 KiB length-checked buffers fixed those builds.
+PowerShell 7.4.13 parsed the scripts, the native supervisor refused Linux
+with exit 1 and actionlint 1.7.9 accepted the workflow. The observer is
+serial. Native Windows sanitizer and source-level UBSan coverage are open.
+
+```sh
+bootstrap/linux-x64/towerc --test scaffolding/examples/vulkan_generated_draw/minimize_report.tower \
+  --foundation scaffolding/foundation.tower --jobs 1 --test-details
+```
+
+Worker packet 408c3e8c contains the native baseline ZIP and API receipt,
+hashes, commands, local control sources, synthetic transcripts and timings.
+Native Windows minimize has no result from this worker. The Windows
+console trial, its raw call counts and physical pixels on the virtual
+desktop, and manager publication remain open. The Wine and macOS trials
+were not repeated.

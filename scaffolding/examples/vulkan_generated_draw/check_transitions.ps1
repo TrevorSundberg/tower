@@ -1,6 +1,6 @@
 #requires -Version 7.4
 [CmdletBinding()]
-param([string]$Report = 'windows-transitions', [switch]$VSyncOnly)
+param([string]$Report = 'windows-transitions', [switch]$VSyncOnly, [switch]$MinimizeOnly)
 
 $ErrorActionPreference = 'Stop'
 $dir = (New-Item -ItemType Directory -Path $Report).FullName
@@ -10,11 +10,11 @@ function Start-WindowProbe([string]$Argument, [string]$Name, [string]$Directory)
     Start-Process $observer -ArgumentList $Argument -Environment $environment -WorkingDirectory $Directory -NoNewWindow -PassThru -RedirectStandardOutput "$Directory/$Name.stdout" -RedirectStandardError "$Directory/$Name.stderr"
 }
 
-function Wait-WindowProbe($probe, [string]$Name, [int]$Seconds, [string]$Directory) {
+function Wait-WindowProbe($probe, [string]$Name, [int]$Seconds, [string]$Directory, [int]$ExpectedExit = 0) {
     if (!$probe.WaitForExit(1000 * $Seconds)) { throw "$Name exceeded $Seconds seconds" }
     $probe.WaitForExit()
     "$($Name)_exit=$($probe.ExitCode)" | Add-Content "$Directory/status.txt"
-    if ($probe.ExitCode -ne 0) { throw "$Name exited $($probe.ExitCode). See $Name.stdout" }
+    if ($probe.ExitCode -ne $ExpectedExit) { throw "$Name exited $($probe.ExitCode), expected $ExpectedExit. See $Name.stdout" }
 }
 
 function Stop-WindowProbe($probe) {
@@ -25,15 +25,16 @@ function Stop-WindowProbe($probe) {
     $probe.WaitForExit()
 }
 
-function Invoke-WindowProbe([string]$Argument, [string]$Name, [int]$Seconds, [string]$Directory = $dir) {
+function Invoke-WindowProbe([string]$Argument, [string]$Name, [int]$Seconds, [string]$Directory = $dir, [int]$ExpectedExit = 0) {
     $probe = Start-WindowProbe $Argument $Name $Directory
-    try { Wait-WindowProbe $probe $Name $Seconds $Directory }
+    try { Wait-WindowProbe $probe $Name $Seconds $Directory $ExpectedExit }
     finally { Stop-WindowProbe $probe; $probe.Dispose() }
 }
 
 function Confirm-Runtime($app) {
     $deadline = [Diagnostics.Stopwatch]::StartNew()
     $names = 'SDL3.dll','vulkan-1.dll','vk_swiftshader.dll'
+    if ($Minimize) { $names += 'VkLayer_api_dump.dll' }
     do {
         if ($app.HasExited) { throw "Game exited during startup ($($app.ExitCode))" }
         $app.Refresh()
@@ -50,12 +51,13 @@ function Confirm-Runtime($app) {
     $runtime = Import-Csv "$dir/runtime.csv"
     foreach ($name in $names) {
         $module = @($runtime | Where-Object ModuleName -eq $name)
-        if ($module.Count -ne 1 -or $module[0].FileName -ne (Join-Path $package $name) -or
+        $base = if ($name -eq 'VkLayer_api_dump.dll') { $environment.VK_LAYER_PATH } else { $package }
+        if ($module.Count -ne 1 -or $module[0].FileName -ne (Join-Path $base $name) -or
             $module[0].SHA256 -ne $hashes[$name]) { throw "Missing or wrong mapped $name" }
     }
 }
 
-function Invoke-Game([string]$dir, [string]$Arguments, [switch]$Exclusive, [Diagnostics.Process]$FocusProbe, [switch]$Negative, [switch]$VSync) {
+function Invoke-Game([string]$dir, [string]$Arguments, [switch]$Exclusive, [Diagnostics.Process]$FocusProbe, [switch]$Negative, [switch]$VSync, [switch]$Minimize) {
     "tower_vulkan_window.exe $Arguments" | Set-Content "$dir/command.txt"
     $app = Start-Process "$package/tower_vulkan_window.exe" -ArgumentList $Arguments -NoNewWindow -PassThru -WorkingDirectory $package -Environment $environment -RedirectStandardOutput "$dir/app.stdout" -RedirectStandardError "$dir/app.stderr"
     try {
@@ -69,6 +71,7 @@ function Invoke-Game([string]$dir, [string]$Arguments, [switch]$Exclusive, [Diag
             Confirm-Runtime $app
             $arg = [string]$app.Id
             if ($Exclusive) { $arg = "--exclusive $arg" }
+            if ($Minimize) { $arg = "--minimize $arg" }
             if ($VSync) { $arg = "--vsync $arg" }
             if ($FocusProbe) { Wait-WindowProbe $FocusProbe probe 80 $dir }
             else { Invoke-WindowProbe $arg probe 80 -Directory $dir }
@@ -97,21 +100,53 @@ function Invoke-Game([string]$dir, [string]$Arguments, [switch]$Exclusive, [Diag
     } elseif ($gameExit -ne 0) { throw "Game exit $gameExit" }
 }
 
-function Invoke-VSyncCase([string]$reportRoot) {
-    $vsync = (New-Item -ItemType Directory -Path "$reportRoot/vsync").FullName
+function Invoke-ShaderCase([string]$reportRoot, [switch]$Minimize) {
+    $name = if ($Minimize) { 'minimize' } else { 'vsync' }
+    $case = (New-Item -ItemType Directory -Path "$reportRoot/$name").FullName
     $sources = @("$PSScriptRoot/window_probe.tower", "$PSScriptRoot/vsync_report.tower",
         "$PSScriptRoot/transition_report.tower", "$PSScriptRoot/exclusive_display.tower",
         "$PSScriptRoot/check_transitions.ps1", "$PSScriptRoot/stage_swiftshader.ps1",
         "$PSScriptRoot/../../../.github/workflows/windows_transitions.yml")
+    if ($Minimize) {
+        $sources += "$PSScriptRoot/minimize_report.tower", "$PSScriptRoot/stage_api_dump.ps1"
+        $environment = $environment.Clone()
+        $hashes = $hashes.Clone()
+        $environment.VK_LAYER_PATH = & "$PSScriptRoot/stage_api_dump.ps1" -Package $package -Report $case
+        $hashes['VkLayer_api_dump.dll'] = '4f0431432e2491353dedfb6d652182b4bb199111abc6c23ca632337cd54c1a3b'
+        $environment.VK_INSTANCE_LAYERS = 'VK_LAYER_LUNARG_api_dump'
+        $environment.VK_APIDUMP_LOG_FILENAME = Join-Path $case vulkan.txt
+        $environment.VK_APIDUMP_FLUSH = 'true'
+        $environment.VK_APIDUMP_DETAILED = 'false'
+        $environment.VK_APIDUMP_OUTPUT_RANGE = '0-0'
+        $environment.VK_APIDUMP_OUTPUT_FORMAT = 'text'
+        $environment | Out-File "$case/api_dump.txt" -Append -Width 512
+    }
     Get-FileHash -LiteralPath ($sources + @($archive, $observer, "$package/tower_vulkan_window.exe",
-        "$package/triangle.spv", "$package/draw_color.spv")) | Export-Csv "$vsync/inputs.csv" -NoTypeInformation
+        "$package/triangle.spv", "$package/draw_color.spv")) | Export-Csv "$case/inputs.csv" -NoTypeInformation
     $gameHash = (Get-FileHash -LiteralPath "$package/tower_vulkan_window.exe").Hash
     if ($gameHash -ne '994c599dccf1fa3910b2f70a6c78a024574adc9eb4fb705d0cc45e34eddd813c') { throw 'Unexpected game PE' }
     $environment['SDL_EVENT_LOGGING'] = '1'
     $shaders = '--shaders triangle.spv 820 5a694b3ee348be8f3a2957845acf0976c7564601f500e7c934a2fb9766f030d1 draw_color.spv 876 419e5fbe9b1d0b6c1a9ba05efd5fadc231d6667d0e762133beaa3707dd8bad70'
-    Invoke-Game $vsync "--adapter 0 --frames 12000 $shaders --push-colors 2643169 5941784" -VSync
-    Invoke-WindowProbe '--check-vsync' decisions 5 -Directory $vsync
-    'Native Win32 SwiftShader V decisions and close passed' | Tee-Object "$vsync/status.txt" -Append
+    $arguments = "--adapter 0 --frames 12000 $shaders --push-colors 2643169 5941784"
+    if ($Minimize) {
+        Invoke-WindowProbe '--save-desktop' desktop-before 10 -Directory $case
+        try { Invoke-Game $case $arguments -Minimize }
+        finally { Invoke-WindowProbe '--after' after-close 10 -Directory $case }
+        Invoke-WindowProbe '--check-minimize' decisions 10 -Directory $case
+        $refusal = (New-Item -ItemType Directory -Path "$case/missing-trace").FullName
+        foreach ($file in 'app.stdout','app.stderr','probe.stdout') {
+            Copy-Item -LiteralPath "$case/$file" -Destination $refusal
+        }
+        Invoke-WindowProbe '--check-minimize' refusal 5 -Directory $refusal -ExpectedExit 1
+        if (!(Select-String -LiteralPath "$refusal/refusal.stdout" -SimpleMatch 'missing flushed API dump vulkan.txt' -Quiet)) {
+            throw 'Missing-trace control exited without the required diagnosis'
+        }
+        'Decorated minimize, Vulkan call counts, restored shader pixels and close passed' | Tee-Object "$case/status.txt" -Append
+        return
+    }
+    Invoke-Game $case $arguments -VSync
+    Invoke-WindowProbe '--check-vsync' decisions 5 -Directory $case
+    'Native Win32 SwiftShader V decisions and close passed' | Tee-Object "$case/status.txt" -Append
 }
 
 try {
@@ -126,6 +161,7 @@ try {
         "checkout=$env:GITHUB_SHA image=$env:ImageOS $env:ImageVersion"
         "os=$([Environment]::OSVersion.Version) session=$((Get-Process -Id $PID).SessionId) session_name=$env:SESSIONNAME"
         "game_source=9a370c5a546fd163319a29d7677a70f8e557eb00 baseline_run=46309030167"
+        "shader_baseline_run=46313528582 artifact=15329949994"
         "logical_processors=$([Environment]::ProcessorCount) compiler=sealed app renderer=SwiftShader"
         "tower_vulkan_window.exe --adapter 0 --frames 12000"
         "$archiveHash  generated-draw-win64.zip"
@@ -134,7 +170,7 @@ try {
         Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion,CurrentHorizontalResolution,CurrentVerticalResolution | Out-String
     ) | Set-Content "$dir/host.txt"
     if ($archiveHash -ne '1066318e84bd22f7ed93372cd7e6b132bfee524fddb8555088fa92e8b2a87734' -or
-        $probeHash -ne '3ec130f64f6dc383f24d77d8835c45557e43c94fc91b7d608f87f7bd614f59f2') { throw 'Unexpected game archive or window probe digest' }
+        $probeHash -ne '4f012edfa0f3efd404ace6b7664aa9e58a01530986971406f8a483986c3fb509') { throw 'Unexpected game archive or window probe digest' }
     Expand-Archive -LiteralPath $archive -DestinationPath $package
     Copy-Item -LiteralPath $observer -Destination $package
     $observer = Join-Path $package win64_window_probe.exe
@@ -150,7 +186,9 @@ try {
         VK_LOADER_DRIVERS_DISABLE = $null
     }
     $environment | Out-File "$dir/swiftshader.txt" -Append -Width 512
-    if ($VSyncOnly) { Invoke-VSyncCase $dir; return }
+    if ($VSyncOnly -and $MinimizeOnly) { throw 'Select a single focused case' }
+    if ($MinimizeOnly) { Invoke-ShaderCase $dir -Minimize; return }
+    if ($VSyncOnly) { Invoke-ShaderCase $dir; return }
     $reportRoot = $dir
     Invoke-Game $dir '--adapter 0 --frames 12000'
     Invoke-WindowProbe '--check-report' drawables 5
@@ -194,7 +232,8 @@ try {
     }
     'Native Win32 SDL exclusive timing and restoration checks passed' | Tee-Object "$dir/status.txt" -Append
     $dir = $reportRoot
-    Invoke-VSyncCase $dir
+    Invoke-ShaderCase $dir
+    Invoke-ShaderCase $dir -Minimize
 } catch {
     $_ | Out-File "$dir/failure.txt"
     throw
