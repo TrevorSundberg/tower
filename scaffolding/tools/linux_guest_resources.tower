@@ -1,0 +1,57 @@
+import tower;
+import linux_build_commands;
+import tool_files_posix;
+import .host.driver_files;
+import .library.bytes;
+import .library.bytes_types;
+
+// Native runtime resources have their own target ABI, independent of the builder's host.
+enum GuestAbi: u8 { Posix, Windows, LinuxX64, LinuxArm64 }
+struct GuestResource { file: u8*; target: u8*; abi: GuestAbi; }
+
+fn build_guest_resource(b: Build*, resource: GuestResource*, directory: u8*): bool {
+    var source: ByteBuffer = default; defer bytes_dispose(&source);
+    var output: ByteBuffer = default; defer bytes_dispose(&output);
+    var imports = "import tower;\nimport host.guest_runtime;\n";
+    var platform = "import host.guest_libc;\nimport host.guest_posix;\n";
+    if resource.abi == GuestAbi.Windows { platform = "import host.guest_windows;\nimport host.guest_bytes;\n"; }
+    if resource.abi == GuestAbi.LinuxX64 { platform = "import host.guest_linux;\nimport host.guest_linux_x64;\nimport host.guest_bytes;\n"; }
+    if resource.abi == GuestAbi.LinuxArm64 { platform = "import host.guest_linux;\nimport host.guest_linux_arm64;\nimport host.guest_bytes;\n"; }
+    var entry = "import host.guest_output;\nimport host.guest_entry;\n";
+    if !bytes_append(&source, imports, strlen(imports)) || !bytes_append(&source, platform, strlen(platform))
+        || !bytes_append(&source, entry, strlen(entry)) || !driver_write_file("guest_resource.tower", source.data, source.length)
+        || !tool_join(&output, directory, resource.file) { return false; }
+    var target = *b;
+    target.target = resource.target;
+    if compile_path(&target, "./guest_resource.tower", "guest-unbound.ll", "llvm", false, null) != 0 { return false; }
+
+    var common: u8*[27] = {"./runtime_bind", "guest-unbound.ll", output.data,
+        "guest_runtime_allocate", "tower_allocate", "guest_runtime_reallocate", "tower_reallocate",
+        "guest_runtime_deallocate", "tower_deallocate", "guest_runtime_float_binary", "tower_strict_float_binary",
+        "guest_runtime_float_convert", "tower_strict_float_convert", "guest_runtime_float_from_integer", "tower_strict_float_from_integer",
+        "guest_runtime_float_to_integer", "tower_strict_float_to_integer", "guest_runtime_float_print", "tower_strict_float_print",
+        "--declare", "guest_runtime_output", "tower_print", "guest_runtime_print", "tower_print", "guest_runtime_trap", "tower_trap", null};
+    var hosted: u8*[8] = {"--declare", "guest_program_main", "tower_main", "guest_runtime_main", "main", "--exports", "private", null};
+    if resource.abi == GuestAbi.Posix { return run(&common[0], &hosted[0]); }
+    var startup = resource.abi == GuestAbi.Windows ? "mainCRTStartup" : "tower_start";
+    var platform_option: u8* = resource.abi == GuestAbi.Windows ? null : "--platform";
+    var profile = resource.abi == GuestAbi.LinuxX64 ? "linux-x64" : "linux-arm64";
+    var freestanding: u8*[16] = {"guest_runtime_copy", "memcpy", "guest_runtime_move", "memmove", "guest_runtime_fill", "memset",
+        "--declare", "guest_program_main", "tower_main", "guest_runtime_start", startup, "--exports", "private", platform_option, profile, null};
+    return run(&common[0], &freestanding[0]);
+}
+
+fn build_native_resources(b: Build*, directory: u8*): bool {
+    var resources: GuestResource[8] = {
+        {"runtime-linux-x64.ll", "x86_64-unknown-linux-gnu", GuestAbi.LinuxX64},
+        {"runtime-linux-arm64.ll", "aarch64-unknown-linux-gnu", GuestAbi.LinuxArm64},
+        {"runtime-host-linux-x64.ll", "x86_64-unknown-linux-gnu", GuestAbi.Posix},
+        {"runtime-host-linux-arm64.ll", "aarch64-unknown-linux-gnu", GuestAbi.Posix},
+        {"runtime-windows-x64.ll", "x86_64-pc-windows-msvc", GuestAbi.Windows},
+        {"runtime-windows-arm64.ll", "aarch64-pc-windows-msvc", GuestAbi.Windows},
+        {"runtime-macos-x64.ll", "x86_64-apple-macos11", GuestAbi.Posix},
+        {"runtime-macos-arm64.ll", "arm64-apple-macos11", GuestAbi.Posix}
+    };
+    foreach (var &resource in &resources) { if !build_guest_resource(b, resource, directory) { return false; } }
+    return true;
+}

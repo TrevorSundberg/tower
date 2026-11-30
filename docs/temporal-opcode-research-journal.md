@@ -159185,3 +159185,18 @@ The host 2 evidence packet contains the entry breakpoint counts, raw timings,
 checksums, source bundle, build commands, failed attempts and link maps.
 The public marker still identified 2b20c284 and both script Wasm URLs returned
 404. Local qualification is complete; publication belongs to the manager.
+
+### Host 10 native editor release qualification
+
+The unmodified import-driven build of 95a18afa completed with the verified
+45cf8ad4 Linux pin, Debian LLVM 19.1.7 and four build lanes. Its ordinary
+driver could compile the stdin example but the executable link reported
+`undefined ELF symbol: platform_read`. The builder copied all nine runtime
+IR files from the predecessor. The script archives and compiler were current.
+
+The Linux builder now compiles the eight native guest profiles from ordinary
+imports and binds their target ABI with the existing Tower runtime binder. It
+copies the unchanged Wasm IR from the verified pin. A fresh build generated
+the same compiler ELF. Each native IR body matched the production CMake
+recipe byte for byte after its first, path-bearing ModuleID comment. The
+qualification packet retains the original link refusal and both builds.
