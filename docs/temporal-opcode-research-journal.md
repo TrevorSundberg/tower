@@ -151577,3 +151577,50 @@ builder owns the link order and the host archive. A session freezes all other
 units and the toolchain. Its fresh service starts a new executable on every
 request. Its resident service owns the same DiskUnit until EOF. The ordinary
 arm invokes the CLI directly. All three issue the same archive and ELF link.
+
+Implementation 55cd4269 passed 84 request comparisons across the traced
+sessions and three untraced rotated blocks. The cold controls used deleted
+outputs for each object and a complete new one-shot package for each valid
+revision. Changing the version string changed both object and ELF, the
+comment preserved both, rejection withdrew the executable, object and
+depfile, and undo restored the baseline. The valid guest printed 7 and the
+invalid guest reported missing_guest_value at 2:7 in every runnable revision.
+The original import-probe client also matched at one and four workers.
+
+The ordinary CLI observer and fresh client entered 156 Body and 129 Lower
+kernels and emitted once on each valid request. Each valid save linked once.
+In one resident process the first build and undo had the same counts.
+The changed expression and comment entered 307/253 and emitted once each.
+Of those, 151/124 belonged to the projection. It omitted five sibling
+definitions and used 56362410 of the 228314605 remaining bytes for the
+expression. It then reported executed-consumer-reads-unavailable. The
+outside-closure and identical saves entered 0/0 and emitted zero. Invalid
+source entered 297/0 (146 projected) and skipped both emit and link.
+The separate ordinary rejection entered 151/0. The ordinary world has no
+charge ledger. Successful service frontends charged 40120851 bytes.
+Rejection dropped the live frontend and histories and kept 514398 bytes
+of product capacity.
+
+On the Ryzen 5 3600 (affinity 0–11, quota 11.52 CPUs), LLVM 19.1.7 and the
+original generation-two producer, median expression save-to-link wall time
+was 751.9/783.4/1198.0 ms for ordinary/fresh/retained. CPU was
+720.9/779.8/1165.9 ms. The retained process held 185920 KiB after this
+save. Ordinary and fresh largest waited-for child peaks through the same
+point were 139752 and 149848 KiB. The outside-closure save took
+721.8/788.5/110.2 ms wall. These numbers use four setup lanes, one worker
+per compile and the shared host timing lock. Launcher-to-ready medians
+were 27.728/27.717/27.695 s. Stock and candidate matched on all 67
+one-shot package files, at 24.53 and 24.95 s with the matched producer.
+The public pin also completed a fresh default build and reproduced its
+cold object, depfile and executable in the resident entry.
+
+The changed builder and edit driver passed the seven-request sequence
+under separate LLVM address and thread instrumentation. Other compiler
+providers were uninstrumented. General source UBSan remains unsupported.
+Development failures included duplicate byte providers in an early client
+link, a CLI observer dereferencing an absent world budget, and an incomplete
+runtime for the instrumentation tool. The bounded packet includes the
+observer correction, original source bundle, cold controls, all timing
+samples and link maps. Host 12's larger projection failed its byte budget.
+This smaller projection finished, but transferring its result still needs
+executed-consumer evidence. Job 11777dc3 retains the interpreter memory work.
