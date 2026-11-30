@@ -136,7 +136,9 @@ fn pair_record(r: ScriptResolver*, input_path: u8*, status: ScriptNativeResult*,
     if g == null { return false; }
     if trial.load.diagnostic.length != 0 { driver_platform_write(2, trial.load.diagnostic.data, trial.load.diagnostic.length); }
     var revision: TemporalGuestRevision;
-    var installed = trial.load.ready && trial.install(&r.catalog, g, &revision);
+    var previous: ScriptNativeModule* = null;
+    if r.active != null { previous = bits(ScriptNativeModule*, r.active.image.resource); }
+    var installed = trial.load.ready && script_native_install_frame(&r.catalog, g, &revision, true, previous);
     // The frame borrows only native code. Release the compiler world before
     // opening the sibling, including when frame admission failed.
     execution_session_close(&g.program);
@@ -248,8 +250,8 @@ export fn script_native_pair_open(left: ScriptModule*, left_id: u64, right: Scri
     *c = default;
     c.quiet_ns = convert(u64, quiet_ms) * 1000000;
     var b = &c.directory;
-    if script_open_with(&b.resolver, *left, left_id, script_pair_install)
-        && script_open_with(&c.right, *right, right_id, script_pair_install)
+    if script_open_with(&b.resolver, *left, left_id, script_native_install)
+        && script_open_with(&c.right, *right, right_id, script_native_install)
         && driver_text(&b.input, b.resolver.source.data) && driver_text(&b.input, ".input") && host_text_terminate(&b.input)
         && driver_text(&c.right_input, c.right.source.data) && driver_text(&c.right_input, ".input") && host_text_terminate(&c.right_input)
         && bytes_reserve(&b.scratch, ModuleMaximumSourceBytes + 1) && pair_rearm(c) {

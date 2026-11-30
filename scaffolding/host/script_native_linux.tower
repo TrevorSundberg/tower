@@ -11,7 +11,12 @@ import .library.bytes_types;
 import .library.bytes_interface;
 import .library.temporal_guest;
 
+extern fn memcmp(a: u8*, b: u8*, length: usize): i32;
 extern fn backend_frame_region_value(backend: void*): bool;
+extern fn backend_frame_bitcode(backend: void*): void*;
+extern fn LLVMGetBufferStart(buffer: void*): u8*;
+extern fn LLVMGetBufferSize(buffer: void*): usize;
+extern fn LLVMDisposeMemoryBuffer(buffer: void*): void;
 extern fn mkdtemp(template: u8*): u8*;
 extern fn unlink(path: u8*): i32;
 extern fn driver_errno(): i32*;
@@ -27,6 +32,8 @@ struct ScriptNativeModule {
     handle: void*;
     symbol: void*;
     artifact: ByteBuffer;
+    bitcode: void*; // Owned LLVM memory buffer, frozen before emission.
+    object: ByteBuffer;
 }
 
 fn script_native_path(out: ByteBuffer*, base: u8*, suffix: u8*): bool {
@@ -53,12 +60,14 @@ fn script_native_release(resource: void*): bool {
     if m.handle != null && dlclose(m.handle) != 0 {
         driver_error("Cannot close script module: ", dlerror()); return false;
     }
+    if m.bitcode != null { LLVMDisposeMemoryBuffer(m.bitcode); }
+    bytes_dispose(&m.object);
     bytes_dispose(&m.artifact);
     free(m);
     return true;
 }
 
-fn script_native_object(g: ScriptGeneration*, path: u8*, framed: bool, compare: bool, eligible: bool*): bool {
+fn script_native_object(g: ScriptGeneration*, path: u8*, framed: bool, compare: bool, m: ScriptNativeModule*, previous: ScriptNativeModule*): bool {
     var b = backend_open("x86_64-pc-linux-gnu");
     if b == null { driver_error("Cannot allocate script backend", ""); return false; }
     defer backend_close(b);
@@ -74,11 +83,32 @@ fn script_native_object(g: ScriptGeneration*, path: u8*, framed: bool, compare: 
         driver_report(reason, backend_error_offset(b), source.data, source.length, g.request.source_path.data, g.request.modules);
         return false;
     }
-    *eligible = compare && framed && backend_frame_region_value(b);
+    // Only this provider constructs these entries. Every machine uses the same
+    // process LLVM, x86_64-pc-linux-gnu, generic CPU, no features, default
+    // codegen/model and PIC. The frame-v1 export and lowering are fixed above.
+    if compare && framed && backend_frame_region_value(b) {
+        m.bitcode = backend_frame_bitcode(b);
+        if m.bitcode == null { driver_error("Cannot serialize frame module: ", path); return false; }
+        if previous != null && previous.bitcode != null
+            && LLVMGetBufferSize(m.bitcode) == LLVMGetBufferSize(previous.bitcode)
+            && memcmp(LLVMGetBufferStart(m.bitcode), LLVMGetBufferStart(previous.bitcode), LLVMGetBufferSize(m.bitcode)) == 0 {
+            // The candidate may outlive its incumbent after a mixed edit.
+            if !bytes_append(&m.object, previous.object.data, previous.object.length) {
+                driver_error("Cannot copy retained script object: ", path); return false;
+            }
+            if !driver_write_file(path, m.object.data, m.object.length) {
+                driver_error("Cannot write retained script object: ", path); return false;
+            }
+            return true;
+        }
+    }
     if !backend_emit(b) {
         var source = &g.request.text[DriverSourceText];
         driver_report(backend_error(b), backend_error_offset(b), source.data, source.length, g.request.source_path.data, g.request.modules);
         return false;
+    }
+    if m.bitcode != null && !bytes_append(&m.object, backend_bytes(b), backend_size(b)) {
+        driver_error("Cannot retain emitted script object: ", path); return false;
     }
     if !driver_write_file(path, backend_bytes(b), backend_size(b)) {
         driver_error("Cannot write script object: ", path); return false;
@@ -87,7 +117,7 @@ fn script_native_object(g: ScriptGeneration*, path: u8*, framed: bool, compare: 
 }
 
 
-fn script_native_load(g: ScriptGeneration*, framed: bool, compare: bool): ScriptNativeModule* {
+fn script_native_load(g: ScriptGeneration*, framed: bool, compare: bool, previous: ScriptNativeModule*): ScriptNativeModule* {
     var m = alloc(ScriptNativeModule, 1);
     if m == null { driver_error("Cannot allocate script module", ""); return null; }
     *m = default;
@@ -104,11 +134,10 @@ fn script_native_load(g: ScriptGeneration*, framed: bool, compare: bool): Script
         bytes_dispose(&m.path); driver_error("Cannot allocate script artifact paths", ""); return null;
     }
     defer { if !script_native_unlink(object.data) { trap("Script object cleanup failed", 0); } }
-    var eligible = false;
-    if !script_native_object(g, object.data, framed, compare, &eligible) { return null; }
+    if !script_native_object(g, object.data, framed, compare, m, previous) { return null; }
     var args: u8*[7] = { "ld.lld", "--threads=1", "-shared", "-o", m.path.data, object.data, null };
     if driver_platform_run(&args[0]) != 0 { driver_error("Cannot link native script: ", g.request.source_path.data); return null; }
-    if eligible && !driver_read_file(m.path.data, &m.artifact) {
+    if m.bitcode != null && !driver_read_file(m.path.data, &m.artifact) {
         driver_error("Cannot read linked frame image: ", m.path.data); return null;
     }
     var resolve_now: i32 = 2;
@@ -121,15 +150,11 @@ fn script_native_load(g: ScriptGeneration*, framed: bool, compare: bool): Script
 }
 
 fn script_native_install(catalog: TemporalGuestCatalog*, g: ScriptGeneration*, revision: TemporalGuestRevision*): bool {
-    return script_native_install_frame(catalog, g, revision, false);
+    return script_native_install_frame(catalog, g, revision, false, null);
 }
 
-fn script_pair_install(catalog: TemporalGuestCatalog*, g: ScriptGeneration*, revision: TemporalGuestRevision*): bool {
-    return script_native_install_frame(catalog, g, revision, true);
-}
-
-fn script_native_install_frame(catalog: TemporalGuestCatalog*, g: ScriptGeneration*, revision: TemporalGuestRevision*, compare: bool): bool {
-    var m = script_native_load(g, true, compare);
+fn script_native_install_frame(catalog: TemporalGuestCatalog*, g: ScriptGeneration*, revision: TemporalGuestRevision*, compare: bool, previous: ScriptNativeModule*): bool {
+    var m = script_native_load(g, true, compare, previous);
     if m == null { return false; }
     if !temporal_guest_native(catalog, &g.image, bits(void*, m), bits(TemporalFramedEntry, m.symbol), script_native_release) {
         if !script_native_release(bits(void*, m)) { trap("Script module release failed", 0); }
@@ -154,7 +179,7 @@ fn script_native_once(r: ScriptResolver*, input: u8*, result: usize*): bool {
         if r.load.diagnostic.length != 0 { driver_platform_write(2, r.load.diagnostic.data, r.load.diagnostic.length); }
         return false;
     }
-    var m = script_native_load(g, false, false);
+    var m = script_native_load(g, false, false, null);
     if m == null { return false; }
     defer { if !script_native_release(bits(void*, m)) { trap("Script module release failed", 0); } }
     var ordinary = bits(function(usize, u8*), m.symbol);

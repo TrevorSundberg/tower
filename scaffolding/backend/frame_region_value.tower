@@ -56,3 +56,11 @@ export fn backend_frame_region_value(b: Backend*): bool {
     }
     return LLVMGetFirstBasicBlock(entry) != null;
 }
+
+// Capture the module that LLVMTargetMachineEmitToMemoryBuffer consumes.
+// The caller owns the returned LLVM memory buffer until disposal.
+extern fn LLVMWriteBitcodeToMemoryBuffer(module: void*): void*;
+
+export fn backend_frame_bitcode(b: Backend*): void* {
+    return LLVMWriteBitcodeToMemoryBuffer(b.module);
+}
