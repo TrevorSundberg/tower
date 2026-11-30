@@ -1,6 +1,13 @@
 # Tower Vulkan Window for Linux x86-64
 
+[Download the Linux x86-64 game (1.3 MB)](https://raw.githubusercontent.com/TrevorSundberg/tower/6c6b5e80bb2d364323cd10c2c24c30c2442ab0ae/downloads/tower-vulkan-window-5824adeb-linux-x64.tar.gz)
+
 Extract the archive, open a terminal in the extracted directory and run `./open`. A white castle appears in a resizable window. Its background changes color every 1.6 seconds. Close the window to quit. Use `./open --frames 120` for a bounded run.
+
+Press **Alt+Enter** to toggle fullscreen. In a focused floating window,
+press **B** to toggle its border. The download requires glibc 2.34 or
+later and GBM. The packaged launcher returned exit status 1 when Weston
+disconnected after presentation.
 
 The package includes SDL 3.2.24 with native Wayland and X11 support. It uses the desktop's Vulkan loader, installed graphics driver and display libraries. The device must support Vulkan 1.3, dynamic rendering and presentation on the active display. See `DEPENDENCIES.txt` for the Linux ABI and libraries. Run `sha256sum -c SHA256SUMS` to check the extracted files.
 

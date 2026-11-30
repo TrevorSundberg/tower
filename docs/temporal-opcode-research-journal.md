@@ -158741,3 +158741,31 @@ the executable command and its mapped SDL verified the final runs.
 Hardware Wayland and physical scanout remain open. Job 191ce3a0 holds
 the raw failure matrix, and job 60aa6996 owns the separate historical
 Jammy Cairo restore test.
+
+#### Linux window download and independent package review
+
+The manager verified all 147 evidence hashes in packet
+`d4a4420a4aa09b5d1aa7f67215bc9295476f1075b6013f3749788a6592785f32`,
+all 16 inner files and the 44 Tower source inputs at `5824adeb`. Building
+from the two producer packets reproduced the complete 1,297,681-byte
+archive. In both the initial capture and the final replay, independent
+decodes of the X11 XWD and the scene-graph crop of the Weston PNG matched
+all 324,000 RGB pixels per image. The two positive launcher exits and the
+disconnect exit matched in both trials.
+
+During review, a dangling output symlink exposed a packaging edge case.
+Resolving the destination with `realpath -m` created the missing target
+through the existing link. The packaging command now preserves the final
+path component for the exclusive hard-link operation. The corrected
+command returned 1 for both an occupied filename and a dangling link,
+preserved the existing archive and left the missing target absent. A fresh
+relative destination produced the same verified bytes. This shell boundary
+change affects filename resolution before compression. The packaging timings
+above apply to the identical tar and gzip workload.
+
+The ordinary Playground build copies the checked archive from
+`playground/examples/downloads/tower-vulkan-window-5824adeb-linux-x64.tar.gz`.
+Pages commit `6c6b5e80bb2d364323cd10c2c24c30c2442ab0ae` adds the
+same archive and its provenance to parent `289815c9`. All 197 asset hashes
+in its deployment manifest matched their Git blobs. The example README
+links directly to the immutable download.

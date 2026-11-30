@@ -7,7 +7,10 @@ if [[ $# != 3 ]]; then
 fi
 fix=$(realpath -e -- "$1")
 desktop=$(realpath -e -- "$2")
-out=$(realpath -m -- "$3")
+out=$3
+if [[ $out != /* ]]; then
+    out="$PWD/$out"
+fi
 umask 022
 stage=$(mktemp -d -- "$(dirname -- "$out")/.tower-window.XXXXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
