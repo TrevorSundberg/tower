@@ -159515,3 +159515,36 @@ complete distribution against the published Pages base fc1d1f70. The
 current public browser self-build package retains its source identity.
 59837ce3 covers executing the already linked Windows x64 and Linux arm64
 stdin guests. This journal entry changes no program or distribution asset.
+### Public delivery of the Linux Vulkan window archive
+
+On 2026-11-30 the Linux download at tower-lang.org returned the 1,297,681-byte
+archive from Tower source distribution commit `1add1bde`. The manager downloaded
+both the custom-domain and commit-pinned copies and compared them with the
+tracked package. All bytes matched, including the SHA-256
+`b6ea92cce51b12a91f20e74f3f84d36283c25564ac6009deb7c943945b03b5f5`.
+All 16 hashes inside the archive passed and both launcher and game retained
+their execute bits. The Linux instructions now link directly to the hosted
+archive and retain the pinned Git copy for reproduction.
+
+The workflow triggered by `1add1bde` finished with upload and publication
+skipped. The later push of `a1e6a4e7` triggered the successful upload and
+deployment of the verified Jenkins **build of 1add1bde** at 08:12 UTC. Its
+hosted receipt named site archive SHA-256
+`c30ad41c54f0ed0e6df6d775729916d7eb6d94ecb9ad2d16db4fbfbf4ca147b9`.
+[Initial run](https://github.com/TrevorSundberg/tower/actions/runs/46373010273)
+and [publishing run](https://github.com/TrevorSundberg/tower/actions/runs/46379660245).
+
+Worker receipt `f6fd2cad-c8dd-49fa-a58f-260d980a315f` checked GitHub Pages
+artifact 15358625139 against its GitHub digest and ran the source revision's
+deployment verifier against the hosted Playground. The manager matched all
+169 served asset hashes in the verifier report to the live manifest and its
+own digest. The opening and closing receipts and manifests matched. Desktop
+Chromium 159 and Pixel 7 emulation reported no page errors. The Linux x64
+browser selected Wasm and Linux by default. HTTP apex, HTTPS www and the old
+GitHub Pages URL each redirected once to the HTTPS apex. Worker packet SHA-256
+was `10a67a409f8cb19c4f78935b9def203f5e69e10450676e59279705a88801530d`.
+
+This change updates the download instructions. It has no runtime performance,
+memory or sanitizer impact. The archive opens the castle window. Shared-pool
+job `32d65ea0` covers a separate standalone Linux package for the two-triangle
+sample using its qualified Tower vertex and fragment shaders.
