@@ -526,3 +526,9 @@ With `scalar.tower` as `widths.tower`, the first guest line is 7. Replacing
 it with `callable.tower` produces a diagnostic on the argument at line 6,
 column 11. In both cases the callee name still resolves to the builtin.
 [Completed-call measurements](../../../docs/temporal-opcode-research-journal.md#checking-the-completed-call-after-a-sibling-edit)
+
+Run the five callback binding edits through the live-edits controller above
+with `TOWER_SIGNATURE_EDITS=callback`. Run direct then retained in the same
+fresh directory. The equal-length operand switch changes stdout from 15 to
+25. Exposing both declarations rejects the call. Hiding the first module
+selects the second callback and prints 35. Undo restores the original products.
