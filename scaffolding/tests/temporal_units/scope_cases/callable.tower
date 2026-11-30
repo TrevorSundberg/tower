@@ -1,0 +1,4 @@
+import tower;
+var Choice: type = function(void, i32);
+fn selected(x: i32): void { print(x + 100); }
+fn supply(): Choice { return selected; }

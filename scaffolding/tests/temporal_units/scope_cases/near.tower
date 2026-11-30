@@ -1,0 +1,11 @@
+import tower;
+import widths as origin;
+var LocalChoice: type = origin.Choice;
+fn echoing(x: i32): void { print(x + 10); }
+export fn independent(x: i32): i32 {
+    var print: LocalChoice = origin.supply();
+    print(x);
+    return x + 1;
+}
+export fn reached(x: i32): i32 { return 4; }
+export fn cold(x: i32): i32 { return 7; }

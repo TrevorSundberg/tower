@@ -159548,3 +159548,166 @@ This change updates the download instructions. It has no runtime performance,
 memory or sanitizer impact. The archive opens the castle window. Shared-pool
 job `32d65ea0` covers a separate standalone Linux package for the two-triangle
 sample using its qualified Tower vertex and fragment shaders.
+
+### Owned scope reads inside sem_call_uses_value
+
+Host 11 assignment `7913c044-cf55-5347-b728-37bef3d92e0d` started at
+published main `5a980a23732edc06418bf7029f87f51780088eee`. Its acceptance
+check was the actual binding selected for an unqualified call in
+`independent` after disposing its previous world. The input was the
+3,321,159-byte operand receipt with SHA-256
+`6de522000ed3d13085f61a56ab7463ae7b1ac9960fdd6a34f7e341be6241c225`.
+All four required members and all 1,850 internal hashes matched. The
+two-commit source bundle ending at `2066ca51` verified against `16d127ba`.
+The long edit's original trace says `call_value_lookup=print owner=independent
+bound=0`. At either width the operand experiment skipped six operand checks
+and entered seven body and eight lowering kernels.
+
+The innermost lexical scope was empty. Production `sem_find` first read
+the eight bytes of `SemanticTable.capacity` at offset 8 and returned.
+The lookup then probed the parameter table, the owner module and its
+unaliased import. A lexical-only history missed a module edit that changed
+the result from absent to a callable. With zero lexical reentries, the
+live `sem_owned(c.globals, owner, name)` query saw capacity grow from zero
+to 16 and selected the new declaration. The guest's first line went
+from 5 to 105. This supplies a counterexample to transferring an entire
+negative result after validating only lexical inputs.
+
+The bounded successor retains each reached lexical and module table
+probe. The compiler continues to walk the current parent chain and import
+edges, validates the current type and applies its ordinary call and
+diagnostic rules. Before the probe, a body worker copies the table's
+occupied slots and spellings into an image owned by the session. Interior
+pointers address the history's stable region. Values encode one-based
+slots that decode against the current table. For a module table of
+capacity 16, the low four owner bits participate in hashing. Two disjoint
+tokens encode equality and inequality to the queried owner while preserving
+those hash bits for the query. The retained read set covers the probed slots,
+key comparisons and selected token, including empty slots. No compiler world,
+type entity or declaration pointer is needed to replay it.
+
+The private native frame uses the published `sem_owned`, `sem_find`,
+`sem_hash` and `sem_equal` bodies. Two bounded arithmetic specializations
+were needed. Only named probes enter, so the no-text hash branch is dead.
+For the admitted nonempty capacity, a mask implements remainder. The
+unspecialized frame build rejected the compiler's division trap. Widths
+are lowered to little-endian byte reads at the generated load ABI to use
+`temporal_allow_variable_reads`. The gate serializes updates to the
+session's private sites across body workers. Its owner outlives the joined
+request and destroys every history at session close. The image admits four
+occupied names per table, spellings through 31 bytes, four lexical levels
+and four module query positions. Unsupported shapes fail the research
+assertion. This representation and its test observer are confined to the
+worker's source packet.
+
+The full probe commit is `f59deea1040d48eb61e213bb14c79d58ce982469`.
+A second observer inserted an entry event at the start of the generated
+`sem_find` definition. It counted four actual invocations on the first
+receipt and zero after the longer edit, when both lexical and both module
+queries kept their misses. Body and Lower still entered seven and eight
+times. The lexical-only control read eight individual capacity bytes in
+the empty scope. The full image first loads its extra eight-byte query
+key. Its empty lexical, parameter, owner-module and import probes recorded
+16, 51, 16 and 16 byte loads respectively. Adding the local callable
+required one invocation, read 117 bytes counting repeated reads, and
+decoded slot 9 against the current world's table. The first guest line
+became 105. Changing only the imported alias to i32 retained that slot and
+reported `Call requires a function value` at the call. Undo restored
+105. Inserting an unrelated local moved the selected declaration's local
+index from 1 to 2 without changing its lookup slot. Renaming the
+unrelated local took zero lookup entries.
+
+With the spelling `echoing`, the local callable occupied slot 5. Changing
+its type to i32 selected the same value binding in the probe. The ordinary
+call-position rule then selected the named function, visible as the direct
+call in Foundation. Its output was 15. In a separate edit, adding a
+module binding took one module-table invocation and produced 105.
+Moving it to an aliased import hid it, removing the alias exposed it,
+and restoring the alias hid it again. The newly reached import lookup
+executed once. A fresh ordinary resolver agreed on the value name, kind,
+type tag and declaration index at every observed call.
+
+There were 22 consecutive requests per process at one and four lanes,
+including one rejection per width. Every accepted Foundation, optimized
+Linux x64 object, depfile, guest stdout and diagnostic matched a fresh
+compiler on the same paths. The rejected request withdrew its outputs
+and the process repaired them. Both widths matched each other. The
+original operand receipt's base and long Foundation, object, stdout
+and diagnostic also matched. The packet includes the exact selected
+bindings, their live world and entity addresses, the module counterexample,
+access versions, entry counts and per-save products. The
+[public fixtures](../scaffolding/tests/temporal_units/README.md#value-lookup-before-an-indirect-call)
+exercise the same resolution rules on the ordinary compiler.
+
+On the original long edit, four sites occupied 83,776 bytes including
+272 bytes of inline controller storage, or **83,504 additional bytes**
+above the disabled arm. The imported hit raised the session total to
+119,689 bytes. These are allocated capacities excluding allocator metadata.
+The experiment copied the currently occupied entries on every lookup,
+including cache hits. Measuring the value probe inside `sem_call_uses_value`
+includes that copy, history update, optional gate and current-world selection.
+For the long edit its median went from 1.38 to 30.17 µs at one lane and
+from 2.33 to 37.17 µs at four. The comparison used a single timed image
+with history switched off or on. Both arms executed the same observer and
+timer boundary. Four counterbalanced blocks followed an unscored warm-up.
+
+| Workload | Lanes | Request ms, ordinary / retained | Process CPU ms, ordinary / retained | Peak RSS KiB, ordinary / retained |
+| --- | ---: | ---: | ---: | ---: |
+| Original longer edit | 1 | 334.21 / 342.92 | 340 / 345 | 90,170 / 90,446 |
+| Original longer edit | 4 | 428.42 / 413.19 | 465 / 445 | 95,120 / 95,082 |
+| With compiler UTF-8 source appended | 1 | 363.72 / 380.84 | 365 / 380 | 92,210 / 92,602 |
+| With compiler UTF-8 source appended | 4 | 440.50 / 444.88 | 480 / 490 | 98,446 / 100,026 |
+
+Each row is a median across four live processes per arm. CPU samples
+have 10 ms resolution and peak RSS is the cumulative process high-water
+mark through that request. The x86-64 Linux host has two Xeon E5-2699 v4
+sockets. Timed sessions ran individually with CPUs 0–3 and LLVM/Clang
+19.1.7. Each timed object and depfile matched fresh output. The larger
+input still exercised the same consumer. Timing locks serialized this
+worker's comparisons. System load and individual samples are in the
+packet. The per-lookup regression and mixed request medians do not
+justify adopting the projection in the release.
+
+Both ASan with leak detection and TSan completed 22 edits at one lane
+and again at four. Each replay compared the selected bindings, diagnostic,
+Foundation, object and depfile through the ordinary retained-client entry.
+One four-lane TSan launch failed during its startup personality check
+before the first build reply. The next launch completed. Link maps identify
+`runtime-allocate.o` and `tower_work_host.o` in `libtower-compiler-memory.a`.
+The driver, history, semantic provider and framed unit were instrumented.
+The framed guest reads call the separately instrumented byte-load adapter.
+The allocator, worker transport, other compiler objects and system LLVM
+were outside these passes. The generated-Tower instrumentation tool has
+no UBSan mode. These trials exercised separate compiler requests with
+joined worlds. Whole-body reuse still needs evidence for other inputs,
+including source position and reached staged calls.
+
+The local handoff archive is named `7913c044-cf55-5347-b728-37bef3d92e0d.tar.gz`.
+Its `practical-replay` script reconstructs both overlays and reruns the
+cold oracle, entry verifier, sanitizers and matched timings. The bundle's
+prerequisite is the pinned main revision above. Rebuilding from a fresh
+archive of the probe commit reproduced the framed object, driver, semantic
+provider and linked client byte-for-byte. The client SHA-256 is
+`59f9f970d9265f8bd8e32e70d1e6a129862c6ca421d8ccf9c241131681e235ba`.
+
+The compiler manager verified all 1,644 indexed evidence files against
+archive SHA-256 36c355d5de8c5ac910f3bd4e852dff57e2f5df9754580598fc4782b4214f3ffb
+and compared the 44 retained selections and diagnostics to the fresh-world
+receipts. All 42 successful rows agreed across widths on Foundation,
+object bytes, depfile and guest output. Both scalar rejections had their
+diagnostic and no object, Foundation or depfile. Compiling the submitted
+Tower receipt checker with the checked-in Linux x64 predecessor and running
+it across both sets of 22 definition-entry traces succeeded. Recalculating
+the eight timing rows from the 120 raw samples reproduced the reported
+medians. The four-lane TSan startup failure preceded the first receipt.
+
+The manager also followed the public fixtures with the ordinary Linux
+compiler, one worker, and the host's versioned clang-19 for linking.
+The first line was 105 with the nearer callable, 5 after removing it,
+5 with the aliased import, 105 when made visible, 5 when hidden again,
+and 105 after restoring the nearer callable. Replacing its type alias with
+the scalar yielded the expected diagnostic at prices.tower line 7,
+column 5. The published fixtures and receipt checker exercise resolution.
+The bounded table projection remains a research artifact. Shared-pool
+assignment fc255fd7 measures whether the enclosing call check can reuse
+its result without paying for a full table copy per lookup.

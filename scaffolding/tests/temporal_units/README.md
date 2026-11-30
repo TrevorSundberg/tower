@@ -496,3 +496,21 @@ count. Compare both files and the linked guest output. The arithmetic case
 changes the bound parameter's type. The position case moves a value read by
 an unchanged function. In both cases the parameter still resolves to the
 same declaration within its function. [Worker and publisher measurements](../../../docs/temporal-opcode-research-journal.md#checked-sibling-reuse-after-an-imported-edit)
+
+## Value lookup before an indirect call
+
+The `scope_cases` fixtures exercise the value probe in `sem_call_uses_value`.
+Use the root and guest from `binding_cases`. Copy `scope_cases/near.tower` to
+`prices.tower` and `scope_cases/callable.tower` to `widths.tower`. Compile
+the root as a library and link the guest as above. With the local `print`
+declaration, the first line is 105. Remove that declaration and the first
+line is 5. Restore it and replace only `widths.tower` with `scalar.tower`.
+The call now reports `Call requires a function value` at the use in
+`independent`. Restoring the callable alias repairs it.
+
+To exercise import visibility, remove the local declaration, use the callable
+alias, and copy `imported.tower` to `choices.tower`. Add `import choices as
+other;` to `prices.tower`. The first line is 5. Changing the import to
+`import choices;` makes the module's callable visible and prints 105.
+The [scope lookup experiment](../../../docs/temporal-opcode-research-journal.md#owned-scope-reads-inside-sem_call_uses_value)
+records the live-process results for those edits and for a second spelling.
