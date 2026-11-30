@@ -1,0 +1,11 @@
+import tower;
+
+// Compile once with ordinary lowering and once with the frame-v1 profile.
+export fn join_outputs(left: usize*, right: usize*, sum: usize*): usize {
+    var total = *left + *right;
+    *sum = total;
+    return total;
+}
+
+export fn score_total(sum: usize*): usize { return *sum * 2; }
+export fn independent_score(input: usize*): usize { return *input * 2; }

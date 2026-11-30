@@ -160538,3 +160538,223 @@ allocations requesting 3,062 bytes before and zero after. Median elapsed
 time from save to receipt was 10.431 and 10.430 ms with the 10 ms quiet
 interval. These receipts cover the candidate executable. The optimized
 installed SDK and its downloadable package require separate verification.
+
+### Frozen Linux file saves across two native script owners (host 4)
+
+Assignment dc8aa23c begins on published a1e6a4e7. The received 50c03275
+explicit submission fixture and df20cbed directory transport supply the
+controls. The SDK's packager already enumerates all script descriptors.
+The single watch owns one resolver and can publish before a second resolver
+has sampled a shared path. The experiment uses one kernel subscription per
+lexical path and a coordinator commit after recording the affected owners.
+
+The initial pull in the shared checkout stopped on an unrelated browser
+test among 21 unpublished local commits. Aborting restored 75cdc04e.
+A separate local main based on the public commit preserved that checkout.
+Measurements used code 76b96857 on public 7c5cef8b. After the
+Linux window documentation update on public 7146fd90, code 4651f351
+follows the local prerequisites 0e238c57 and a2ba4d97. They carry the
+received directory patch and explicit control sources respectively. Every
+Tower input matched across this final rebase. A fresh ordinary package
+build reproduced the ELF byte for byte and passed the full replay again. The two packet archives, their seven
+required members and the c04b594e SDK matched their receipts. The SDK
+compiler and ordinary descriptor packager built the fixture. The new
+provider and frame/plain application objects are explicit link inputs.
+
+The directory index interns executable-relative roots, their two-byte input
+paths and resolver-observed imports. The callback freezes one batch for
+the affected owners, including newly discovered reads from the first owner
+in the second owner's request. Each resolver worker joins before the
+coordinator retires its frozen offer. Private candidate images and histories
+survive until all affected owners return. Failure discards them and retains
+failed lookup subscriptions. Host publication copies the two results and
+generations into the existing host adapter after the batch commits.
+
+An early debugger run with immediate flushing separated the shared and
+private renames into two revisions. It exposed an intermediate result of
+23/27. A target process could be partway through sampling when the writer
+stopped it. The final pair API passes the application's quiet interval to
+the production batch controller and limits poll by its remaining deadline.
+The replay issues both renames with the process running. Linux supplies
+individual file observations. The interval determines which observations
+coalesce. These checks use 10 ms. At host function entry the live bytes still
+showed the previous history value during repair. The final debugger trace
+reads the registers after the framed loads.
+
+The packaged run produced ten checked receipts. Values advanced from 18/25
+to 21/25 on the same-size private edit. The transitive shared comment entered
+both guests while the host remained idle. The shared expression produced
+24/28 at 4/3. A shared/private burst produced 26/27 at 5/4 with one join.
+During refusal the left guest entered generation 6 and the right compile
+diagnosed an unknown local. The only receipt retained 26/27 and 5/4.
+Recovery published 28/29 at 7/5. The balanced inputs yielded 29/28, then
+the balanced source burst yielded 30/27 at 8/6. Both joins loaded the
+changed values, stored 57 and left the score at 114 with zero score entries.
+An unread input edit entered neither guest. The following equal rename
+reached the right-input binding with a higher observation revision and
+produced no submission or stdout. Nine fresh ordinary-native calculations
+matched all five result fields and the rejected cold launch returned 1 with
+empty stdout. The rebuilt 15-row explicit control reproduced SHA-256
+e15a83ca9bb6eed97bc7fd707594db88cd8eb657c16a7f050f1d7ef95dd9638f.
+The checked and native single-resolver bridge regressions passed.
+
+The Debian x86-64 host exposed a Ryzen 7 5800H, eight physical cores,
+16 logical CPUs, a 15.36-CPU quota and 64,061,702,144-byte memory limit.
+One timing job held both host locks on CPU 2. The coordinator used one
+resolver worker per submitted owner in sequence and LLD used one thread.
+Each of five measured runs after an excluded warmup started a fresh
+installation and process with warm filesystem caches. Each retained
+receipt was followed by a process-cold ordinary calculation on the same
+bytes. Linux and libc loader caches were warm for those processes too.
+Median opening cost was 0.436 ms wall and 0.195 ms CPU. Initial compilation
+and publication used 440.395 ms wall and 420.294 ms CPU. Arming the full
+dependency set took another 1.031 ms wall and 0.540 ms CPU. Median process
+peak after arming was 92,980 KiB. CPU includes waited linker work.
+
+| Save to complete receipt | Retained ms | Cold ms |
+| --- | ---: | ---: |
+| Initial launch | 445.832 | 451.274 |
+| Private source | 210.029 | 453.856 |
+| Shared comment | 413.279 | 446.412 |
+| Shared expression | 416.972 | 451.129 |
+| Shared/private burst | 414.024 | 449.115 |
+| Rejection | 384.098 | 421.813 |
+| Recovery | 412.783 | 451.019 |
+| Balanced data | 10.546 | 450.358 |
+| Balanced source | 413.903 | 453.296 |
+| Unread byte | 10.421 | 453.281 |
+
+The combined sequence including cold checks and a 500 ms silence check
+had median wall 8.15 s, CPU 7.52 s and peak RSS 94,044 KiB. The cold arm
+recompiles both guests and uses ordinary host arithmetic. The retained
+interval includes the editor quiet period. The input packets measured
+different workloads on different hosts. The explicit fixture deliberately
+published a staggered shared edit, while the directory packet timed one
+owner. Their times are independent reference points.
+
+The debugger and decoded Linux syscall logs identify actual guest image
+entries, the host loads, rejected and successful publications, renames,
+kernel observations and output. AddressSanitizer with leak detection and
+ThreadSanitizer each completed the full sequence on launch one. Link maps
+locate the instrumented allocation runtime and named pthread transport.
+The runs also instrumented the new provider, ordinary entry and host frame
+object. Cold controls used the ordinary packaged ELF. The SDK archives,
+LLVM and freshly compiled guest DSOs were outside instrumentation. There
+is no supported Tower source-level UBSan pass. Performance coverage is for
+this two-owner fixture. A sole data edit can skip unread bytes. A batch
+touching both inputs can record two private histories.
+
+The executable depfile trial touched the three explicit objects, each
+service archive, the target LLVM DSO and hosted runtime IR separately.
+Every touch required one executable build and left the object-only target
+clean. The next invocation was clean. The DSO was a private sysroot copy.
+Early builds exposed an unsupported opaque struct declaration, a reserved
+fixture identifier, pointer subtraction and duplicated symbols from an
+unnecessary file utility import. The cold reader uses the two-byte file ABI.
+A first sanitizer command placed library mode after IR selection and
+produced ELF instead of LLVM text. Selecting IR last fixed the build.
+The first bridge oracle lacked its sibling towerc. Providing the verified
+SDK compiler at that path allowed the checked and native runs to finish.
+
+The manager packet carries the source bundle, normal install, replay,
+raw comparisons, maps, measurements and build commands. Reproduction is
+in [the packaged fixture](../scaffolding/tests/script_watch_join/README.md).
+Publication remains with the manager.
+
+## Two unread input edits in one native watch submission
+
+Host 2 verified the dc8aa23c archive (SHA-256
+`e999b3729092fea6d114a8cddbb85880028040857510d6a518e837d993d1dd8a`),
+the six required members and the source bundle on published `7146fd904`.
+The installed ELF and a fresh c04b594e SDK build of worker tip `f32dd6444`
+had identical bytes. That packet's final unread-byte test changed only the
+right input. In a new process, left read byte 0 and right read byte 1.
+The next two rename saves changed left from [10,20] to [10,31] and right
+from [10,20] to [41,20]. One two-key submission hit both native guest
+entry breakpoints, returned 18/25 at generations 1/1 and entered no host
+callback. This reproduces the manager's missing case.
+
+Implementation `2c364bf29` stages the replacements on the incumbent
+histories. It compares each touched producer's committed and candidate byte
+and checks the producer's live reader list, using the predicate that
+schedules repair. A changed subscribed producer still takes the private
+recording path. An unobserved replacement keeps the edit open. The
+synchronous coordinator owns both resolvers through the decision. It repairs
+those open edits after all owners accept, or cancels them on refusal. The
+unchanged topology and empty notification set make these repairs infallible
+under the single-controller contract. The candidate's owned history closes
+before releasing its image. A sole input edit still takes the existing
+repair path. The core history check also changes a producer hidden by an
+equal overwrite, cancels, retries and reads back the committed version.
+
+| Submission | Generations | Published values | Guest entries before → after | Host join/score/independent after |
+| --- | --- | --- | --- | --- |
+| Two unread bytes | 1/1 | 18/25 | 1/1 → 0/0 | 0/0/0 |
+| Change both roots to read the saved bytes | 2/2 | 39/46 | 1/1 → 1/1 | 1/1/0 |
+| Changed left read, right unread | 2/2 | 40/46 | 1/1 → 1/0 | 1/1/0 |
+| Both changed reads | 2/2 | 41/47 | 1/1 → 1/1 | 1/1/0 |
+| Recorded left candidate, malformed right input | 2/2 | 41/47 | 1/0 → 1/0 | 0/0/0 |
+| Retry the pending pair | 2/2 | 42/48 | 1/1 → 1/1 | 1/1/0 |
+| Staged unread left byte, malformed right input | 2/2 | 42/48 | 1/0 → 0/0 | 0/0/0 |
+| Restore both files | 2/2 | 42/48 | 0/0 → 0/0 | 0/0/0 |
+
+GDB stopped at the installed guest entries and the framed host functions.
+At the second report, both original history and image addresses survived,
+and their live regions already contained [10,31] and [41,20]. Both images
+held one lease. The recorded refusal kept [10,33] and [42,21]. The
+unobserved refusal and its undo kept [10,34] and [43,21]. Each report had
+two closed edits. A subsequent equal rename of both files produced no
+submission or stdout. A fresh ordinary-native process compiled the guests
+from disk at every comparison. All seven accepted rows matched all five
+cold result fields. Both rejected cold processes exited 1 with empty stdout.
+A separate empty build directory reproduced the changed executable and
+three linker inputs byte for byte and provided the cold oracle again.
+
+On the two-unread submission GDB recorded ten fresh allocations per private
+history. Their requested sizes were 312, 3, 24, 224, 256, 8, 32, 448, 128
+and 96 bytes. Together the two candidates required 3,062 bytes across 20
+calls. The changed submission made zero history allocations. File snapshot
+allocation still occurred on both arms. These counts identify Tower allocator
+call sites and exclude allocator metadata.
+
+Both builds used the published c04b594e Linux x64 SDK, LLVM 19 and one
+compiler job. The AMD Ryzen 5 3600 host had six cores, twelve hardware
+threads and an 11.52-CPU quota. Matched runs held the host timing locks and
+pinned the process family to CPU 2. Owners ran in sequence with one resolver
+worker at a time. Each arm used one excluded warmup and five alternating,
+fresh-process runs with warm filesystem caches, the 10 ms production quiet
+period and process-cold guest controls.
+
+| Median | Worker tip | Changed |
+| --- | ---: | ---: |
+| Open, wall / CPU (ms) | 0.891 / 0.274 | 1.032 / 0.276 |
+| First publication, wall / CPU (ms) | 438.098 / 424.053 | 441.262 / 427.096 |
+| Transitive rearm, wall / CPU (ms) | 29.684 / 0.556 | 24.916 / 0.559 |
+| Both unread, rename to receipt (ms) | 10.431 | 10.430 |
+| Both unread, forced fresh (ms) | 444.524 | 444.807 |
+| Both unread, submission alone (µs) | 25.740 | 20.211 |
+| One changed read, submission alone (µs) | 28.131 | 26.390 |
+| Two changed reads, submission alone (µs) | 23.411 | 25.290 |
+| Complete replay with cold controls, wall / CPU (s) | 5.15 / 4.45 | 5.15 / 4.45 |
+| Complete replay peak RSS (KiB) | 91,856 | 92,316 |
+
+The separate submission measurement placed two monotonic clock reads around
+the same coordinator on each arm. It includes freezing inputs, routing,
+validation, commit or disposal and excludes debounce and stdout. Only the
+separate probe builds wrote these samples. On this fixture eliminating both
+recordings saved work inside submission. End-to-end latency was dominated
+by the quiet interval. Both-read batches still pay the read check and private
+recording cost. The measurements cover two serial owners on Linux.
+
+The packaged replay, the history/insert/remove fixtures and the 80 MiB
+history allocation-refusal check passed. The first capped control mistakenly
+linked LLVM into the process and failed in the loader. Linking the same
+fixture and section-collected host runtime without unused LLVM restored
+the intended cap. ASan with leak detection and TSan each completed the new
+replay on the first launch. Link maps and instrumented IR cover the
+coordinator's reader check, Tower allocation, host code and Linux pthread
+transport. SDK archives, LLVM and generated guest DSOs remain outside that
+instrumentation. Tower source-level UBSan and concurrent owner publication
+are outside this check. The packet carries commands, before/after GDB traces,
+setup and replay samples, sanitized run output and the source delta. Build
+and replay commands are in the [fixture README](../scaffolding/tests/script_watch_join/README.md).

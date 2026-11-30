@@ -1,0 +1,41 @@
+// Linux x86-64 setup cost before the first steady save. CPU includes
+// the native linker children that have already exited at each boundary.
+import tower;
+import library.testing;
+import library.script_import;
+import library.script_native_watch;
+
+struct CpuTime { seconds: i64; micros: i64; }
+struct Usage { user: CpuTime; system: CpuTime; rss: i64; tail: i64[13]; }
+struct Sample { wall: usize; cpu: usize; rss: usize; }
+extern fn clock_gettime(id: i32, stamp: i64*): i32;
+extern fn getrusage(who: i32, usage: Usage*): i32;
+extern fn printf(format: u8*, label: u8*, wall: usize, cpu: usize, rss: usize): i32;
+fn cpu_us(u: Usage*): usize {
+    return convert(usize, (u.user.seconds + u.system.seconds) * 1000000 + u.user.micros + u.system.micros);
+}
+fn sample(): Sample {
+    var stamp: i64[2]; var parent: Usage; var children: Usage;
+    assert(clock_gettime(1, &stamp[0]) == 0 && getrusage(0, &parent) == 0 && getrusage(-1, &children) == 0);
+    return {convert(usize, stamp[0] * 1000000 + stamp[1] / 1000), cpu_us(&parent) + cpu_us(&children), convert(usize, parent.rss)};
+}
+fn report(label: u8*, start: Sample, end: Sample): void {
+    assert(printf("%s wall_us=%zu cpu_us=%zu peak_kib=%zu\n", label, end.wall - start.wall, end.cpu - start.cpu, end.rss) >= 0);
+}
+fn measure_setup(left: ScriptModule*, right: ScriptModule*, quiet_ms: i32): i32 {
+    var start = sample();
+    var p = script_native_pair_open(left, 1, right, 2, quiet_ms);
+    assert(p != null);
+    defer script_native_pair_close(p);
+    var opened = sample();
+    var event = ScriptNativeEvent.Idle;
+    while event == ScriptNativeEvent.Idle { event = script_native_pair_service(p, -1, -1); }
+    assert(event == ScriptNativeEvent.Published && p.left.value == 18 && p.right.value == 25);
+    var loaded = sample();
+    assert(script_native_pair_service(p, -1, 0) == ScriptNativeEvent.Idle && p.left.entries == 0 && p.right.entries == 0);
+    var armed = sample();
+    report("open", start, opened);
+    report("first-publication", opened, loaded);
+    report("arm-transitive-paths", loaded, armed);
+    return 0;
+}

@@ -1,0 +1,102 @@
+// Run from a disposable copy of the packaged directory. Each save below is a
+// real rename over a file installed by the ordinary application packager.
+import tower;
+import library.testing;
+
+struct PollFd { fd: i32; events: i16; returned: i16; }
+extern fn poll(fds: PollFd*, count: usize, timeout: i32): i32;
+extern fn pipe2(pair: i32*, flags: i32): i32;
+extern fn fork(): i32;
+extern fn dup2(fd: i32, target: i32): i32;
+extern fn close(fd: i32): i32;
+extern fn execv(path: u8*, arguments: u8**): i32;
+extern fn _exit(code: i32): void;
+extern fn waitpid(pid: i32, status: i32*, options: i32): i32;
+extern fn write(fd: i32, data: u8*, count: usize): i64;
+extern fn fdopen(fd: i32, mode: u8*): void*;
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fclose(file: void*): i32;
+extern fn fwrite(data: u8*, size: usize, count: usize, file: void*): usize;
+extern fn fgets(data: u8*, size: i32, file: void*): u8*;
+extern fn strlen(text: u8*): usize;
+extern fn strcmp(a: u8*, b: u8*): i32;
+extern fn strstr(text: u8*, needle: u8*): u8*;
+extern fn memcmp(a: u8*, b: u8*, size: usize): i32;
+extern fn rename(from: u8*, to: u8*): i32;
+extern fn clock_gettime(clock: i32, time: i64*): i32;
+extern fn printf(format: u8*, label: u8*, us: usize, line: u8*): i32;
+extern fn fflush(file: void*): i32;
+extern fn popen(command: u8*, mode: u8*): void*;
+extern fn pclose(file: void*): i32;
+extern fn getenv(name: u8*): u8*;
+
+struct App { pid: i32; in_fd: i32; out_fd: i32; out: void*; }
+fn now_us(): usize {
+    var t: i64[2];
+    assert(clock_gettime(1, &t[0]) == 0);
+    return convert(usize, t[0]) * 1000000 + convert(usize, t[1]) / 1000;
+}
+fn launch(): App {
+    var input: i32[2]; var output: i32[2];
+    var cloexec: i32 = 524288;
+    assert(pipe2(&input[0], cloexec) == 0 && pipe2(&output[0], cloexec) == 0);
+    var pid = fork();
+    assert(pid >= 0);
+    if pid == 0 {
+        if dup2(input[0], 0) < 0 || dup2(output[1], 1) < 0 { _exit(125); }
+        var args: u8*[2] = {"./app", null};
+        execv(args[0], &args[0]); _exit(126);
+    }
+    assert(close(input[0]) == 0 && close(output[1]) == 0);
+    var f = fdopen(output[0], "r");
+    assert(f != null);
+    return {pid, input[1], output[0], f};
+}
+fn readable(a: App*, timeout: i32): bool {
+    var fd: PollFd = {fd: a.out_fd, events: 1, ..default};
+    var n = poll(&fd, 1, timeout);
+    assert(n >= 0);
+    return n != 0;
+}
+fn save(path: u8*, text: u8*): void {
+    var f = fopen("scripts/.save", "wb");
+    assert(f != null && fwrite(text, 1, strlen(text), f) == strlen(text) && fclose(f) == 0);
+    assert(rename("scripts/.save", path) == 0);
+}
+fn record(a: App*, label: u8*, start: usize, wanted: u8*, rejected: bool): void {
+    var line: u8[512];
+    assert(readable(a, 30000) && fgets(&line[0], convert(i32, sizeof(decltype(line))), a.out) != null, label);
+    printf("%s retained_us=%zu %s", label, now_us() - start, &line[0]); fflush(null);
+    assert(strcmp(&line[0], wanted) == 0, label);
+    // Fresh process, ordinary native guest entry and ordinary host object.
+    var cold_start = now_us();
+    var command = getenv("TOWER_PAIR_PLAIN_ORACLE") != null ? "TOWER_PAIR_COLD=1 ./cold" : "TOWER_PAIR_COLD=1 ./app";
+    var cold = popen(command, "r");
+    assert(cold != null);
+    var plain: u8[256];
+    var receipt = fgets(&plain[0], convert(i32, sizeof(decltype(plain))), cold);
+    var more: u8[2];
+    assert(fgets(&more[0], convert(i32, sizeof(decltype(more))), cold) == null, "Unexpected second cold output line");
+    var status = pclose(cold);
+    if rejected {
+        assert(receipt == null && status == 256, label);
+        printf("%s cold_us=%zu %s", label, now_us() - cold_start, "rejected\n");
+    } else {
+        assert(status == 0 && receipt != null, label);
+        var first = strstr(wanted, "values=");
+        var end = strstr(wanted, " compiles=");
+        var size = bits(usize, end) - bits(usize, first);
+        assert(strlen(receipt) == size + 1 && receipt[size] == 10 && memcmp(first, receipt, size) == 0, label);
+        printf("%s cold_us=%zu %s", label, now_us() - cold_start, receipt);
+    }
+    fflush(null);
+}
+
+fn finish(a: App*): void {
+    assert(write(a.in_fd, "q", 1) == 1 && close(a.in_fd) == 0);
+    var status: i32;
+    assert(waitpid(a.pid, &status, 0) == a.pid && status == 0);
+    var extra: u8[4];
+    assert(fgets(&extra[0], convert(i32, sizeof(decltype(extra))), a.out) == null && fclose(a.out) == 0);
+    printf("%s %zu %s", "unchanged", 0, "receipts\n");
+}

@@ -1,0 +1,3 @@
+import tower;
+import adjust;
+export fn script_entry(bytes: u8*): usize { return adjusted(bytes[1]); }
