@@ -161095,6 +161095,30 @@ Assignment `77a3f8b1` has the matching published Pages artifact and the
 hosted Chromium checks. [Successful publication](https://github.com/TrevorSundberg/tower/actions/runs/46401757092)
 · [Live compiler download](https://tower-lang.org/downloads/f623ce4d-linux-x64.tar.gz)
 
+At 11:26–11:28 UTC on November 30, the hosted browser check completed
+against the newer Jenkins build `6cb0f6b1d6c4a13c4f1566d1bf783bb40d20b71d`.
+The release manager downloaded Pages artifact `15372767299` from run
+`46408386638`, verified its 114,593,359-byte ZIP against GitHub's SHA-256
+`0f4e9ec2e18f77f1a0db1d1a4c5a525be427627baeb7ea8e4359f9390df86792`,
+and independently hashed all 173 files inside. The verifier's 171 HTTP
+responses and the separate receipt and hosting-marker requests account
+for the complete archive. The manifest and build receipt matched before
+and after the run. Fresh public downloads of the Linux compiler and
+editable project also matched the archive. Both editable shader source
+rows matched Git at `f623ce4d`.
+
+On host 11 the stock verifier from the deployed revision first exited 1
+because Chromium could not load `libnspr4.so`. With the existing host
+libraries on its search path, Chromium 159.0.8154.6 and Playwright 1.65.1
+completed the same verifier with exit 0. Desktop Chrome and emulated Pixel 7
+both printed 42 and then 5, 6, 7, 7, 9 across the edit sequence, with zero
+recorded page errors. The separate Linux x64 browser selected Wasm and Linux
+x64 by default. The manager checked all 92 indexed evidence files from
+`77a3f8b1` (archive SHA-256
+`4d260eccfebb293ba62e2b373c6cd442acd039e227f87d18fa9f43f3456ef348`).
+This closes the hosted delivery check for the smooth Vulkan compiler.
+The earlier GPU and compiler measurements still apply. [Deployment run](https://github.com/TrevorSundberg/tower/actions/runs/46408386638)
+
 ### Native SDL two-triangle presentation on NVIDIA Wayland
 
 On November 30, job `c05b6977-25dc-4545-b2a1-596bca623a74`
