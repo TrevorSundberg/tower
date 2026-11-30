@@ -160099,3 +160099,15 @@ observed difference on the RTX 3090; they do not distinguish rasterizer
 interpolation precision from color conversion. No further GPU run was
 needed to obtain these counts. Job `f61b8701` tests unequal clip-space
 w against both affine and perspective-correct predictions.
+
+The integrated source retains the concurrent browser compiler link-reuse
+changes on `cc1c604e` and the original native build commit `f623ce4d` in
+its history. The compiler, SDK resources and fixture sources still match
+the worker tree. Pages candidate `058f8c347e2dabd5501f9738e0c24a0311c290aa`
+extends the existing distribution at `83b41bb3`. The manager checked
+all 199 assets against their Git blobs (227,069,499 bytes). Two of the
+889 editable compiler files changed. The projected sources match the
+integrated emitter and driver byte for byte. The existing CPU reactor
+binaries and their build identities were retained. The downloadable
+Linux compiler and all 72 installed file hashes matched the qualification
+packet. [Versioned development compiler](https://raw.githubusercontent.com/TrevorSundberg/tower/058f8c347e2dabd5501f9738e0c24a0311c290aa/downloads/f623ce4d-linux-x64.tar.gz)
