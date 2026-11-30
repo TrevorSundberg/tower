@@ -161064,3 +161064,48 @@ output; physical scanout and replay of that extension remain unverified.
 This documentation change reuses the existing package and adds no
 performance measurements.
 [Versioned Linux download](https://raw.githubusercontent.com/TrevorSundberg/tower/c69e7aa84274517059c2f3ef67b27a6cf031be97/playground/examples/downloads/tower-vertex-color-19f80510-linux-x64.tar.gz)
+
+### Fragmented stdin in the shared editor fare project
+
+The fare example accepts a complete two-byte trip on each call to
+`project_apply`. The browser supplies a cursor over the current Input pane.
+On a Linux pipe, `platform_read` may return one byte while the writer remains
+open. Source `6ba3ac8d` trapped immediately in that case. The pending common
+editor contained the same reader. Its repair in `5bb97fd8` advances the
+destination by each positive count and requests the remaining bytes. A closed
+or failed stream still traps. The fare calculation and temporal history API
+are unchanged.
+
+The manager compiled a small Tower caller against the verified Linux x64
+SDK `c04b594e`, with one compiler job, LLVM 19, the host sysroot and the real
+fare project. The pipe driver waited for each byte to leave the pipe before
+sending the next. With the writer still open, the original executable exited
+1 after `read(0, "6", 2) = 1`. The fixed executable then requested one byte
+and received `3`. The same owner produced these measured callback entries.
+
+| Trip | Cars needed | Price per car | Total fare | Published stdout |
+| --- | ---: | ---: | ---: | --- |
+| 63 | 1 | 1 | 1 | Cars 2, Price 3, Total 6 |
+| 73 | 1 | 0 | 0 | Cars 2 |
+| 73 again | 0 | 0 | 0 | Empty |
+| x3 | 0 | 0 | 0 | Empty, with an input diagnostic returned to the caller |
+| 74 | 0 | 1 | 1 | Price 4, Total 8 |
+
+Four fresh owners each entered all three callbacks and produced the expected
+values for their corresponding valid images. Invalid input left the cumulative
+entry counters intact. Over nine images the fixed guest made eighteen reads
+on the fragmented pipe and nine on contiguous input. Both runs matched the
+original contiguous stdout byte for byte. Early EOF and a read from a
+write-only descriptor each exited 1 with the existing incomplete-input
+diagnostic and empty stdout. This measures guest entries and effects. It
+does not time compiler rebuilds or rewind a terminal's previous output.
+
+The native reproduction and rerun, raw syscall logs, Tower caller, pipe
+driver, patch and verified Git bundle are in the manager packet with SHA-256
+`302366ca573827dabe39a45907ab75349b7c8c36e66a2d87987c5784f3308562`.
+Worker `13d462b6` stopped at its initial commit without a retrievable
+artifact. Continuation `0cddf9af` owns its cross-target results.
+Assignment `73cf067c` covers the byte inspector's analogous single read,
+the two example sources in the common Input pane, and timing. The common
+editor's frozen distribution build `e26fe06d` predates this change. This
+journal publication reuses the existing Pages build and its provenance.
