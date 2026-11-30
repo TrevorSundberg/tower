@@ -1,0 +1,31 @@
+import tower;
+import surface;
+extern fn puts(text: u8*): i32;
+extern fn SDL_GetError(): u8*;
+extern fn SDL_Init(flags: u32): bool;
+extern fn SDL_CreateWindow(title: u8*, w: i32, h: i32, flags: u64): void*;
+extern fn SDL_GetWindowSizeInPixels(window: void*, w: i32*, h: i32*): bool;
+extern fn SDL_DestroyWindow(window: void*): void;
+extern fn SDL_Quit(): void;
+extern fn SDL_PumpEvents(): void;
+extern fn SDL_Delay(ms: u32): void;
+extern fn vkEnumerateInstanceVersion(version: u32*): i32;
+extern fn exit(status: i32): void;
+
+fn preflight(): i32 {
+    var version: u32 = 0;
+    if vkEnumerateInstanceVersion(&version) != 0 || version == 0 { puts("vkEnumerateInstanceVersion failed"); return 1; }
+    if !SDL_Init(32) { puts(SDL_GetError()); return 2; }
+    defer SDL_Quit();
+    var window = SDL_CreateWindow("Tower Win64 input check", 384, 240, 268435456);
+    if window == null { puts(SDL_GetError()); return 3; }
+    defer SDL_DestroyWindow(window);
+    if !surface_probe(window) { return 6; }
+    var width: i32; var height: i32;
+    if !SDL_GetWindowSizeInPixels(window, &width, &height) { puts(SDL_GetError()); return 4; }
+    if width != 384 || height != 240 { puts("unexpected drawable size"); return 5; }
+    for (var tick = 0; tick < 40; tick++) { SDL_PumpEvents(); SDL_Delay(100); }
+    puts("Win64 loader query and 384x240 SDL Vulkan-window size passed");
+    return 0;
+}
+exit(preflight());

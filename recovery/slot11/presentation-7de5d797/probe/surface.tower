@@ -1,0 +1,43 @@
+import tower;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.readback_device;
+import library.graphics.vulkan.readback_oracle;
+extern fn SDL_Vulkan_GetInstanceExtensions(count: u32*): u8**;
+extern fn SDL_Vulkan_CreateSurface(window: void*, instance: VkInstanceHandle*, allocator: VkAllocationCallbacks*, out: u64*): bool;
+extern fn SDL_Vulkan_DestroySurface(instance: VkInstanceHandle*, surface: u64, allocator: VkAllocationCallbacks*): void;
+extern fn vkGetPhysicalDeviceSurfaceSupportKHR(physical: VkPhysicalDeviceHandle*, family: u32, surface: u64, supported: u32*): i32;
+extern fn vkGetPhysicalDeviceSurfacePresentModesKHR(physical: VkPhysicalDeviceHandle*, surface: u64, count: u32*, modes: u32*): i32;
+extern fn SDL_GetError(): u8*;
+
+fn surface_probe(window: void*): bool {
+    var n: u32;
+    var extensions = SDL_Vulkan_GetInstanceExtensions(&n);
+    if extensions == null { puts(SDL_GetError()); return false; }
+    for (var i: u32 = 0; i < n; i++) { puts(extensions[i]); }
+    var app: VkApplicationInfo = { apiVersion: VkApi13, ..default };
+    var descriptor: VkInstanceCreateInfo = { sType: 1, pApplicationInfo: &app, enabledExtensionCount: n, ppEnabledExtensionNames: extensions, ..default };
+    var instance: VkInstanceHandle*;
+    if !vk_ok("vkCreateInstance", vkCreateInstance(&descriptor, null, &instance)) { return false; }
+    defer vkDestroyInstance(instance, null);
+    var surface: u64;
+    if !SDL_Vulkan_CreateSurface(window, instance, null, &surface) { puts(SDL_GetError()); return false; }
+    defer SDL_Vulkan_DestroySurface(instance, surface, null);
+    var count: u32 = 0;
+    if !vk_ok("vkEnumeratePhysicalDevices", vkEnumeratePhysicalDevices(instance, &count, null)) { return false; }
+    readback_number("physical_device_count", count);
+    var core: VkPhysicalDeviceProperties;
+    var physical: VkPhysicalDeviceHandle*;
+    if !readback_select_physical(instance, 0, &core, &physical) { return false; }
+    var support: u32 = 0;
+    if !vk_ok("vkGetPhysicalDeviceSurfaceSupportKHR", vkGetPhysicalDeviceSurfaceSupportKHR(physical, 0, surface, &support)) { return false; }
+    readback_number("queue_family_0_supports_surface", support);
+    if support != 1 { return false; }
+    var mode_count: u32 = 0;
+    if !vk_ok("present modes/count", vkGetPhysicalDeviceSurfacePresentModesKHR(physical, surface, &mode_count, null)) || mode_count == 0 { return false; }
+    var modes = alloc(u32, convert(usize, mode_count));
+    if modes == null { puts("present mode allocation failed"); return false; }
+    defer free(modes);
+    if !vk_ok("present modes/list", vkGetPhysicalDeviceSurfacePresentModesKHR(physical, surface, &mode_count, modes)) { return false; }
+    for (var i: u32 = 0; i < mode_count; i++) { readback_number("present_mode", modes[i]); }
+    return readback_controls();
+}
