@@ -1,0 +1,256 @@
+import tower;
+import ..library.vector;
+import ..compiler.syntax_types;
+import ..library.temporal_history;
+import ..library.testing;
+import ..library.bytes_types;
+import ..library.bytes_interface;
+
+extern fn lexer_match_frame(table: LexerTable*, source: u8*, length: usize, start: usize, frame: TemporalFrame*): usize;
+extern fn lexer_select_frame(entry: LexiconToken*, source: u8*, length: usize, start: usize, output: LexiconChoice*, frame: TemporalFrame*): void;
+extern fn lexer_cold_candidate(entry: LexiconToken*, source: u8*, length: usize, start: usize, output: LexiconChoice*): void;
+extern fn lexer_driver(argc: i32, argv: u8**): i32;
+extern fn driver_read_file(path: u8*, out: ByteBuffer*): bool;
+extern fn driver_write_file(path: u8*, bytes: u8*, size: usize): bool;
+extern fn memcmp(a: u8*, b: u8*, length: usize): i32;
+extern fn strcmp(a: u8*, b: u8*): i32;
+extern fn strlen(text: u8*): usize;
+extern fn printf(format: u8*, a: usize, b: usize, c: usize, d: usize, e: usize, f: usize): i32;
+
+struct Header { entry: LexiconToken; table: LexerTable; start: usize; length: usize; incumbent: usize; }
+struct Published { choice: LexiconChoice; assigned: bool; }
+struct Slot { h: TemporalHistory*; seed: TemporalWrite; input_bytes: usize; }
+struct Count { candidates: usize; parses: usize; compilations: usize; matches: usize; selections: usize; reads: usize; recorded: usize; reruns: usize; source_reads: usize; changed_reads: usize; first_changed: usize; old_byte: usize; new_byte: usize; same_match: usize; }
+struct Session { source: ByteBuffer; slots: vector(Slot); count: Count; retained: bool; verify: bool; source_begin: u8*; source_size: usize; }
+var current: Session* = null;
+
+// Bound to the one synchronous instrumented driver in this fixture.
+// Counters are witnesses only; they never influence a historical result.
+export fn lexer_history_load(frame: TemporalFrame*, address: u8*, width: usize): u64 {
+    current.count.reads++;
+    var result: u64 = 0;
+    for (var j: usize = 0; j < width; j++) {
+        result |= temporal_record_load(frame,address + j,1) << convert(u64,j * 8);
+    }
+    var addr = bits(usize,address);
+    var begin = bits(usize,current.source_begin);
+    if current.source_begin != null && addr >= begin && addr - begin < current.source_size {
+        assert(width == 1,"unexpected DFA source load width");
+        current.count.source_reads++;
+        if frame.replay && *address != convert(u8,result) {
+            if current.count.changed_reads == 0 {
+                current.count.first_changed = addr - begin;
+                current.count.old_byte = convert(usize,*address);
+                current.count.new_byte = convert(usize,result);
+            }
+            current.count.changed_reads++;
+        }
+    }
+    return result;
+}
+
+extern fn __real_syntax_next(session: void*): void*;
+extern fn __real_frontend_compile_sources(program: void*, sources: void*, count: usize, environment: void*): void;
+
+export fn __wrap_syntax_next(session: void*): void* {
+    current.count.parses++;
+    return __real_syntax_next(session);
+}
+
+export fn __wrap_frontend_compile_sources(program: void*, sources: void*, count: usize, environment: void*): void {
+    current.count.compilations++;
+    __real_frontend_compile_sources(program,sources,count,environment);
+}
+
+fn length_slot(h: TemporalHistory*): u8* { return h.bytes + h.size - sizeof(usize); }
+
+export fn lexer_match_result(frame: TemporalFrame*, table: LexerTable*): usize {
+    var h = frame.history;
+    if table != &bits(Header*,h.bytes).table { temporal_record_fail(frame); return 0; }
+    return convert(usize,lexer_history_load(frame,length_slot(h),sizeof(usize)));
+}
+
+fn match_entry(frame: TemporalFrame*, capture: u8*): usize {
+    var h = frame.history;
+    var input = bits(Header*,h.bytes);
+    var length = convert(usize,lexer_history_load(frame,bits(u8*,&input.length),sizeof(usize)));
+    var start = convert(usize,lexer_history_load(frame,bits(u8*,&input.start),sizeof(usize)));
+    current.count.matches++;
+    current.source_begin = h.bytes + sizeof(Header);
+    current.source_size = length;
+    var count = lexer_match_frame(&input.table,h.bytes + sizeof(Header),length,start,frame);
+    current.source_begin = null;
+    if frame.replay && count == h.calls.data[frame.region].result { current.count.same_match++; }
+    temporal_record_store(frame,length_slot(h),convert(u64,count),sizeof(usize));
+    return count;
+}
+
+fn select_entry(frame: TemporalFrame*, capture: u8*): usize {
+    var h = frame.history;
+    var input = bits(Header*,h.bytes);
+    var choice: LexiconChoice = default;
+    choice.length = convert(usize,lexer_history_load(frame,bits(u8*,&input.incumbent),sizeof(usize)));
+    current.count.selections++;
+    // Distinguish an untouched borrow from a selected (possibly null) style.
+    var marker: u8 = 0;
+    choice.style = &marker;
+    lexer_select_frame(&input.entry,null,0,0,&choice,frame);
+    var result = bits(Published*,length_slot(h) - sizeof(Published));
+    var dest = &result.choice;
+    var assigned = choice.style != &marker;
+    if !assigned { choice.style = null; }
+    temporal_record_store(frame,bits(u8*,&result.assigned),convert(u64,assigned),1);
+    temporal_record_store(frame,bits(u8*,&dest.length),convert(u64,choice.length),sizeof(usize));
+    temporal_record_store(frame,bits(u8*,&dest.id),convert(u64,choice.id),sizeof(u32));
+    temporal_record_store(frame,bits(u8*,&dest.style),bits(u64,choice.style),sizeof(u8*));
+    temporal_record_store(frame,bits(u8*,&dest.skipped),convert(u64,choice.skipped),1);
+    return choice.length;
+}
+
+fn reserve_bytes(offset: usize*, length: usize, width: usize): usize {
+    assert(*offset <= temporal_row_limit - 7);
+    var at = (*offset + 7) & ~convert(usize,7);
+    assert(at >= *offset && length <= (temporal_row_limit - at) / width,"lexer image too large");
+    *offset = at + length * width;
+    return at;
+}
+
+// Size and fill use exactly the same layout. All pointer values name owned
+// addresses in the registered image. Input is frozen throughout the driver call.
+fn pack(entry: LexiconToken*, source: u8*, size: usize, start: usize, incumbent: usize, buf: u8*, base: u8*): usize {
+    var at = sizeof(Header);
+    assert(size <= temporal_row_limit - 256);
+    reserve_bytes(&at,(size + 255) & ~convert(usize,255),1);
+    var t = entry.table;
+    var a = reserve_bytes(&at,t.alphabet.length,sizeof(u32));
+    var tr = reserve_bytes(&at,t.transitions.length,sizeof(i32));
+    var ac = reserve_bytes(&at,t.accepting.length,1);
+    var style_len = entry.style == null ? 0 : strlen(entry.style) + 1;
+    var style = reserve_bytes(&at,style_len,1);
+    if buf != null {
+        var hdr = bits(Header*,buf);
+        hdr.start = start; hdr.length = size; hdr.incumbent = incumbent;
+        hdr.entry.table = &bits(Header*,base).table;
+        hdr.entry.style = entry.style == null ? null : base + style; hdr.entry.id = entry.id; hdr.entry.skipped = entry.skipped;
+        hdr.table.alphabet.data = bits(u32*,base + a); hdr.table.alphabet.length = t.alphabet.length;
+        hdr.table.transitions.data = bits(i32*,base + tr); hdr.table.transitions.length = t.transitions.length;
+        hdr.table.accepting.data = base + ac; hdr.table.accepting.length = t.accepting.length;
+        copy(buf + sizeof(Header),source,size);
+        copy(buf + a,t.alphabet.data,t.alphabet.length * sizeof(u32));
+        copy(buf + tr,t.transitions.data,t.transitions.length * sizeof(i32));
+        copy(buf + ac,t.accepting.data,t.accepting.length);
+        if style_len != 0 { copy(buf + style,entry.style,style_len); }
+    }
+    return (at + 7) & ~convert(usize,7);
+}
+
+fn exchange(slot: Slot*, entry: LexiconToken*, source: u8*, size: usize, start: usize, output: LexiconChoice*): void {
+    var bytes = pack(entry,source,size,start,output.length,null,null);
+    var fresh = slot.h == null || slot.input_bytes != bytes;
+    if fresh {
+        if slot.h != null { assert(temporal_destroy(slot.h)); }
+        *slot = {h: temporal_create(),input_bytes:bytes,..default};
+        assert(slot.h != null && temporal_record_region(slot.h,bytes + sizeof(Published) + sizeof(usize)) != null);
+        current.count.recorded++;
+    }
+    var h = slot.h;
+    var scratch = alloc(u8,bytes);
+    assert(scratch != null);
+    defer free(scratch);
+    fill(scratch,0,bytes);
+    assert(pack(entry,source,size,start,output.length,scratch,h.bytes) == bytes);
+    var edit = temporal_edit(h);
+    if fresh { slot.seed = temporal_store_at(edit,temporal_point(h),h.bytes,scratch,bytes); assert(slot.seed.owner == h); }
+    else { assert(temporal_replace(edit,slot.seed,scratch)); }
+    assert(temporal_repair(edit) == TemporalStatus.Ok,"repair failed");
+    current.count.reruns += h.reruns;
+    if fresh {
+        temporal_run(h,match_entry,null,0);
+        assert(h.status == TemporalStatus.Ok && temporal_allow_variable_reads(h,0),"record matcher");
+        temporal_run(h,select_entry,null,0);
+        assert(h.status == TemporalStatus.Ok && temporal_allow_variable_reads(h,1),"record selector");
+    }
+    var result = bits(Published*,h.bytes + bytes);
+    var chosen = &result.choice;
+    if result.assigned {
+        assert(chosen.style == bits(Header*,h.bytes).entry.style,"unknown historical style");
+        output.length = chosen.length; output.style = entry.style;
+        output.id = chosen.id; output.skipped = chosen.skipped;
+    }
+}
+
+// One synchronous driver and one designated complete frozen document. Other
+// documents and the contextual tie path use their ordinary compiler code.
+export fn lexicon_candidate(entry: LexiconToken*, source: u8*, size: usize, start: usize, out: LexiconChoice*): void {
+    if current == null || size != current.source.length || memcmp(source,current.source.data,size) != 0 {
+        lexer_cold_candidate(entry,source,size,start,out); return;
+    }
+    var ordinal = current.count.candidates; current.count.candidates++;
+    if !current.retained { lexer_cold_candidate(entry,source,size,start,out); return; }
+    if current.slots.length == ordinal {
+        var empty: Slot = default;
+        assert(vector_push(&current.slots,empty));
+    }
+    var cold = *out;
+    exchange(&current.slots.data[ordinal],entry,source,size,start,out);
+    if current.verify {
+        lexer_cold_candidate(entry,source,size,start,&cold);
+        assert(out.length == cold.length && out.id == cold.id && out.skipped == cold.skipped
+            && out.checks == cold.checks && out.style == cold.style,"cold lexer mismatch");
+    }
+}
+
+fn footprint(s: Session*): usize {
+    var total = s.slots.capacity * sizeof(Slot);
+    foreach(var &slot in &s.slots) {
+        var h = slot.h;
+        total += sizeof(TemporalHistory) + temporal_end_bytes + h.size * (1 + sizeof(u32) + sizeof(TemporalLinks))
+            + h.versions.capacity * sizeof(TemporalVersion) + h.reads.capacity * sizeof(TemporalRead)
+            + h.accesses.capacity * sizeof(TemporalAccessRow) + h.inputs.capacity * sizeof(TemporalInput)
+            + h.calls.capacity * sizeof(TemporalCall) + h.heap.capacity * sizeof(u32) + h.captures.capacity
+            + h.byte_traces.capacity * sizeof(TemporalByteTrace) + h.selections.capacity * sizeof(TemporalSelection);
+        foreach(var &trace in &h.byte_traces) { total += (trace.slots.capacity + trace.producers.capacity) * sizeof(u32); }
+    }
+    return total;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc < 8 || (argc - 5) % 3 != 0 { return 2; }
+    var s: Session = default;
+    s.retained = strcmp(argv[1],"direct") != 0;
+    s.verify = strcmp(argv[1],"check") == 0;
+    if s.retained && !s.verify && strcmp(argv[1],"retained") != 0 { return 2; }
+    current = &s;
+    defer {
+        foreach(var &slot in &s.slots) { assert(temporal_destroy(slot.h)); }
+        vector_dispose(&s.slots);
+        current = null;
+    }
+    var args: u8*[10] = {argv[0],argv[3],"--jobs","1","--library","--emit",argv[2],"-o",null,null};
+    for (var i: usize = 5; i < convert(usize,argc); i += 3) {
+        s.count = default;
+        assert(driver_read_file(argv[i],&s.source) && driver_write_file(argv[4],s.source.data,s.source.length));
+        args[8] = argv[i + 1];
+        var expect = argv[i + 2];
+        var status = lexer_driver(9,&args[0]);
+        bytes_dispose(&s.source);
+        var revision = (i - 5) / 3;
+        printf("revision=%zu status=%zu candidates=%zu dfa=%zu select=%zu load_events=%zu\n",
+            revision,convert(usize,status),s.count.candidates,s.count.matches,s.count.selections,s.count.reads);
+        printf("repair_callbacks=%zu recordings=%zu owned_capacity=%zu frontend=%zu syntax_next=%zu\n",
+            s.count.reruns,s.count.recorded,footprint(&s),s.count.compilations,s.count.parses,0);
+        printf("source_loads=%zu changed_source_loads=%zu first_offset=%zu old_byte=%zu new_byte=%zu equal_replayed_matches=%zu\n",
+            s.count.source_reads,s.count.changed_reads,s.count.first_changed,s.count.old_byte,s.count.new_byte,s.count.same_match);
+        var invalid = strcmp(expect,"invalid") == 0;
+        if status != (invalid ? 1 : 0) { return 1; }
+        var converge = strcmp(expect,"converge") == 0;
+        var repeat = strcmp(expect,"repeat") == 0;
+        if !invalid && !converge && !repeat && strcmp(expect,"ok") != 0 { return 2; }
+        if s.retained && (converge || repeat) {
+            assert(s.count.candidates != 0 && s.count.recorded == 0 && s.count.selections == 0
+                && s.count.reruns == s.count.matches && s.count.same_match == s.count.matches
+                && (s.count.changed_reads != 0) == converge && (s.count.matches != 0) == converge,"unexpected callback count");
+        }
+    }
+    return 0;
+}

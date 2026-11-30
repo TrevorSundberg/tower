@@ -1,0 +1,16 @@
+import tower;
+
+extern fn script_entry(bytes: u8*): usize;
+extern fn printf(format: u8*, value: usize, calls: usize): i32;
+
+// Link the ordinary emitted module as a separate object. argv is a runtime
+// input. One actual call for each two-byte argument supplied by the test.
+export fn main(argc: i32, argv: u8**): i32 {
+    var calls: usize = 0;
+    for (var i: i32 = 1; i < argc; i++) {
+        var result = script_entry(argv[i]);
+        calls++;
+        printf("score=%zu calls=%zu\n",result * 2,calls);
+    }
+    return 0;
+}

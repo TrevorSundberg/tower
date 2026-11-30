@@ -1,0 +1,6 @@
+import tower;
+import library.testing;
+
+fn offset(value: u8): usize {
+    return convert(usize, source_offset());
+}

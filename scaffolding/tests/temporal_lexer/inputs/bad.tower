@@ -1,0 +1,6 @@
+import tower;
+
+fn offset(value: u8): usize {
+    // label A
+    return unknown_binding;
+}

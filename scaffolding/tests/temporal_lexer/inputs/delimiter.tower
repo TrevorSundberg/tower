@@ -1,0 +1,6 @@
+import tower;
+
+fn offset(value: u8): usize {
+    // return 9;
+    return convert(usize, value) + 5;
+}
