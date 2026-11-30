@@ -158257,3 +158257,13 @@ newer Pages tree. The manifest and three shader_vertex_color files changed.
 The production compiler, editable recipe, support packs, script examples and
 offline download kept their tested bytes. The private source handoff retains
 the new graphics source and the public journal before the worker entries.
+
+The checked-in desktop compiler-project regression passed on the fixed
+snapshot with the new exports, both equal-IR cutoffs and the failing shadow
+import. It also passed the older packaged interface on the original recipe.
+The final source history retains the worker bundle, initial build freeze and
+subsequent main through 140446f6. The latest Pages resource comparison is
+against eb9510db. The requested evidence archive contains both complete
+manifests, named compiler digests, raw cold controls, the verified Git source
+bundle and the locally generated successor reactors. Release qualification
+awaits the native LLVM/WASI package input.
