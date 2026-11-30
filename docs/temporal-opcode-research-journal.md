@@ -159298,3 +159298,32 @@ browser compiler recipe contains none of the modified edit or oracle
 modules. The Linux build command compiles the edit helper from source
 when invoked. Job 693baa75 will measure whether the repaired publisher
 can reuse a converged link without scanning all fixed inputs every save.
+
+### Host 4 handoff storage and subsequent Linux delivery
+
+On November 30 the manager's three Linux edit commits reached public main
+`5a980a23732edc06418bf7029f87f51780088eee`. The handoff merge
+`85e42ce079ac78458f11fa558a01be841a1e0ee4` preserves that source and
+the qualified handoff `a2118ac8`. Its production compiler build remains
+`69a63b2e` and the candidate Pages tree remains `a4b2d79f`. The merge
+touched the research journal, Linux edit tools and tests. The candidate's
+198 indexed assets still pass their manifest. The storage check and journal
+entry do not introduce a runtime change or a new performance comparison.
+
+The custom domain selected `55e9a6850b59c6403511b6d7483471366e9815ab`.
+Two HTTP GETs returned the 1,032,315-byte f6229d1e download with SHA-256
+`a805980f999ba6c1675d8324845ebe4d68539b94b19bc49526ed26bc63c03b30`.
+The eleven supplied payload hashes passed and the documented native smoke
+on the retrieved archive printed `score=42 compiles=1 consumer_calls=1`
+with empty stderr. The before and after markers matched. The hosted manifest
+indexed 168 assets and selected a different editable project from the candidate.
+
+The five older LLVM worktrees had clean detached HEADs at the shared pin
+`1e57ee22`. Three name slot 4's 694d6ad3 tree as their origin. Their combined
+allocated size was 5,809,209,344 bytes counting each inode once. The
+b4fa8cd3 Tower checkout has twelve commits beyond the observed public main.
+The 0297f37e Tower checkout holds an untracked browser script. All five
+remain available. The WASI SDK 34, native LLVM 19, pinned Tower bootstrap
+and matched Playwright installation remain usable. The accepted build used
+a private cold TableGen and LLVM/WASI build. The storage inventory, exact
+owner paths and receiver checks accompany assignment a7e28050's evidence.
