@@ -24,7 +24,7 @@ extern fn fast_interpreter_prepare(root: void*, pointer_bytes: usize, budget: Wo
 extern fn fast_interpreter_invoke(machine: IMState*, prepared: FMState*, fuel: usize): void;
 
 struct ExecutionHistory { history: TemporalHistory*; root: void*; prepared: work_vector(FMState*); }
-struct HistoricalEntry { function: void*; stack_base: usize; prepared: FMState*; fuel: usize; }
+struct HistoricalEntry { invocations: usize*; function: void*; stack_base: usize; prepared: FMState*; fuel: usize; }
 struct HistoricalMemory { view: IMSelectiveMemory; frame: TemporalFrame*; }
 
 fn execution_history_open(owner: ExecutionHistory*, program: ExecutionSession*, size: usize): bool {
@@ -65,6 +65,7 @@ fn historical_access(view: IMSelectiveMemory*, address: u64, width: usize, writi
 
 fn historical_invoke(frame: TemporalFrame*, capture: u8*): usize {
     var entry = bits(HistoricalEntry*, capture);
+    if entry.invocations != null { *entry.invocations += 1; }
     var memory: HistoricalMemory = { view: { local_base: entry.stack_base, access: historical_access }, frame: frame };
     var run: ExecutionSession = default;
     // The captured root owns the function. This invocation borrows only its
@@ -90,10 +91,10 @@ fn historical_invoke(frame: TemporalFrame*, capture: u8*): usize {
 // Fixed entry contract: a checked top-level fn(u8*) returning usize.
 // Select by root item so callbacks cannot retain nodes from an unrelated owner.
 fn execution_history_run(owner: ExecutionHistory*, item: usize, fast: bool, fuel: usize): usize {
-    return historical_record(owner.history, owner.root, &owner.prepared, item, fast, fuel);
+    return historical_record(owner.history, owner.root, &owner.prepared, item, fast, fuel, null);
 }
 
-fn historical_record(h: TemporalHistory*, checked: void*, entries: work_vector(FMState*)*, item: usize, fast: bool, fuel: usize): usize {
+fn historical_record(h: TemporalHistory*, checked: void*, entries: work_vector(FMState*)*, item: usize, fast: bool, fuel: usize, invocations: usize*): usize {
     if h == null { return 0; }
     var root = sem_get(checked);
     h.status = TemporalStatus.Trap;
@@ -107,7 +108,7 @@ fn historical_record(h: TemporalHistory*, checked: void*, entries: work_vector(F
     // Exclude the module's global storage from every private stack access.
     var base = InterpreterRootBase + im_align(root.frame_size);
     if f.frame_size > InterpreterStackBytes - base { return 0; }
-    var entry: HistoricalEntry = { function: node, stack_base: base, fuel: fuel, ..default };
+    var entry: HistoricalEntry = { invocations: invocations, function: node, stack_base: base, fuel: fuel, ..default };
     var fresh = false;
     var growth: work_vector(FMState*) = default;
     defer work_vector_dispose(&growth);
@@ -147,7 +148,7 @@ fn historical_record(h: TemporalHistory*, checked: void*, entries: work_vector(F
 
 // The catalog leases this stable descriptor to every published or candidate
 // history. Unload runs only after the last possible repair callback retires.
-struct CheckedGuestImage { root: void*; prepared: work_vector(FMState*); storage: WorkBuffer; }
+struct CheckedGuestImage { invocations: usize; root: void*; prepared: work_vector(FMState*); storage: WorkBuffer; }
 
 fn execution_guest_release(resource: void*): bool {
     var checked = bits(CheckedGuestImage*, resource);
@@ -160,7 +161,7 @@ fn execution_guest_release(resource: void*): bool {
 
 fn execution_guest_record(h: TemporalHistory*, image: TemporalGuestImage*, revision: TemporalGuestRevision): void {
     var checked = bits(CheckedGuestImage*, image.resource);
-    historical_record(h, checked.root, &checked.prepared, revision.item, revision.profile == TemporalGuestProfile.CheckedFastV1, revision.fuel);
+    historical_record(h, checked.root, &checked.prepared, revision.item, revision.profile == TemporalGuestProfile.CheckedFastV1, revision.fuel, &checked.invocations);
 }
 
 // The compiler world and its budget outlive the image (including unload).

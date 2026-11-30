@@ -1,0 +1,20 @@
+function(tower_script_watch_tests root work)
+  file(MAKE_DIRECTORY "${work}")
+  set(poll_entry "${work}/script_watch_poll.tower")
+  file(GENERATE OUTPUT "${poll_entry}" CONTENT
+    "import tests.script_watch_poll_posix;\nimport host.driver_file_linux;\nimport host.driver_stat_linux_x64;\n")
+  foreach(backend IN ITEMS vfs linux poll)
+    set(entry "${root}/scaffolding/tests/script_watch_${backend}_checks.tower")
+    if(backend STREQUAL "poll")
+      set(entry "${poll_entry}")
+    endif()
+    set(check "tower-script-watch-${backend}")
+    add_test(NAME "${check}-compile" COMMAND towerc "${entry}" --jobs 1
+      --foundation "${root}/scaffolding/foundation.tower"
+      --cc "${CMAKE_C_COMPILER}" --emit exe -o "${work}/${check}")
+    add_test(NAME "${check}" COMMAND "${work}/${check}")
+    set_tests_properties("${check}-compile" PROPERTIES FIXTURES_SETUP "${check}")
+    set_tests_properties("${check}" PROPERTIES FIXTURES_REQUIRED "${check}" WORKING_DIRECTORY "${work}")
+    set_tests_properties("${check}-compile" "${check}" PROPERTIES LABELS "native;focused;script-watch" TIMEOUT 120)
+  endforeach()
+endfunction()

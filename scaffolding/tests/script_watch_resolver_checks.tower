@@ -1,0 +1,195 @@
+import tower;
+import library.testing;
+import library.bytes_types;
+import library.bytes_interface;
+import library.script_import;
+import library.script_watch;
+import library.temporal_history;
+import library.temporal_guest;
+import library.temporal_source_diff;
+import host.script_watch_resolver;
+import host.script_watch_linux;
+import host.script_resolver;
+import host.script_inputs;
+import compiler.module_read_status;
+import host.driver_support;
+import host.driver_platform;
+import host.file_watch_linux;
+
+extern fn mkdtemp(template: u8*): u8*;
+extern fn unlink(path: u8*): i32;
+extern fn rmdir(path: u8*): i32;
+extern fn rename(old: u8*, next: u8*): i32;
+extern fn mkfifo(path: u8*, mode: u32): i32;
+extern fn fork(): i32;
+extern fn _exit(code: i32): void;
+extern fn waitpid(pid: i32, status: i32*, flags: i32): i32;
+extern fn usleep(micros: u32): i32;
+extern fn write(fd: i32, data: u8*, count: usize): i64;
+extern fn setenv(key: u8*, value: u8*, overwrite: i32): i32;
+extern fn unsetenv(key: u8*): i32;
+extern fn __real_tower_reallocate(p: void*, count: usize, size: usize): void*;
+extern fn printf(format: u8*, phase: u8*, score: usize, compiles: usize, calls: usize): i32;
+
+// Only the test client object's reallocations pass here. Arm after observation,
+// before submission. Match the entry path allocation in the private snapshot.
+export fn __wrap_tower_reallocate(p: void*, count: usize, size: usize): void* {
+    var path = getenv("TOWER_SCRIPT_DENY_PATH");
+    if path != null && p == null && size == 1 && count == strlen(path) + 1 {
+        assert(unsetenv("TOWER_SCRIPT_DENY_PATH") == 0);
+        return null;
+    }
+    return __real_tower_reallocate(p, count, size);
+}
+
+fn joined(base: u8*, name: u8*): ByteBuffer {
+    var buf: ByteBuffer = default;
+    assert(driver_text(&buf, base) && driver_text(&buf, name) && host_text_terminate(&buf));
+    return buf;
+}
+
+fn save(path: u8*, text: u8*): void {
+    var temp = joined(path, ".saving");
+    defer bytes_dispose(&temp);
+    assert(driver_write_file(temp.data, text, strlen(text)) && rename(temp.data, path) == 0);
+}
+
+fn collect(b: ScriptWatchResolver*): ScriptWatchStatus { return script_watch_collect(b, b.revision + 1); }
+fn submit(b: ScriptWatchResolver*): ScriptWatchStatus {
+    return script_watch_flush(b, b.revision, 0, ~convert(usize, 0));
+}
+fn observed(b: ScriptWatchResolver*): void { assert(collect(b) == ScriptWatchStatus.Ok); }
+
+fn result(b: ScriptWatchResolver*, phase: u8*, score: usize, compiles: usize, calls: usize): void {
+    var actual = b.resolver.owner.history.calls.data[0].result * 2;
+    printf("%s score=%zu compiles=%zu callbacks=%zu\n", phase, actual, b.resolver.compilations, b.calls);
+    assert(actual == score && b.resolver.compilations == compiles && b.calls == calls, phase);
+}
+fn visit_result(h: TemporalHistory*, context: void*): void { *bits(usize*, context) = h.calls.data[0].result; }
+
+fn callable(b: ScriptWatchResolver*, ticket: TemporalGuestRevision, value: usize): void {
+    var observed: usize = 0;
+    assert(temporal_guest_visit(&b.resolver.owner, ticket, visit_result, bits(void*, &observed)) && observed == value);
+}
+
+// A reader opening the unoffered FIFO is proof that this request reached
+// import resolution. Hold it there until close has a live worker to drain.
+fn close_pending(b: ScriptWatchResolver*, directory: u8*): void {
+    var fifo = joined(directory, "/gate.tower");
+    defer bytes_dispose(&fifo);
+    assert(mkfifo(fifo.data, 384) == 0);
+    defer { assert(unlink(fifo.data) == 0); }
+    var offered: ScriptInputs = default;
+    var entry = "import tower; import gate; export fn script_entry(p:u8*):usize {return answer();}";
+    script_observe(bits(void*, &offered), b.resolver.source.data, ModuleReady, entry, strlen(entry));
+    assert(script_begin_owned(&b.resolver, &offered) && offered.files.data == null);
+    var writer = open(fifo.data, 1);
+    assert(writer >= 0 && b.resolver.worker != null);
+    var child = fork();
+    assert(child >= 0);
+    if child == 0 {
+        var unit = "import tower; fn answer():usize {return 7;}";
+        usleep(30000);
+        _exit(write(writer, unit, strlen(unit)) == convert(i64, strlen(unit)) ? 0 : 1);
+    }
+    assert(close(writer) == 0 && script_watch_close(b));
+    var status: i32 = -1;
+    assert(waitpid(child, &status, 0) == child && status == 0 && b.resolver.worker == null && b.linux.sources == null);
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var exe: ByteBuffer = default;
+    defer bytes_dispose(&exe);
+    assert(driver_platform_executable(&exe));
+    while exe.length != 0 && exe.data[exe.length - 1] != 47 { exe.length--; }
+    exe.data[exe.length] = 0;
+    var dir = joined(exe.data, "watch_XXXXXX");
+    defer bytes_dispose(&dir);
+    assert(mkdtemp(dir.data) != null);
+    defer { assert(rmdir(dir.data) == 0); }
+    var entry = joined(dir.data, "/score.tower");
+    var offset = joined(dir.data, "/offset.tower");
+    var next = joined(dir.data, "/extra.tower");
+    var input = joined(entry.data, ".input");
+    defer { bytes_dispose(&entry); bytes_dispose(&offset); bytes_dispose(&next); bytes_dispose(&input); }
+    var original = "import tower; import offset; export fn script_entry(p:u8*):usize {return offset(p[0] & 31);}";
+    var initial = "import tower; fn offset(n:u8):usize {return convert(usize,n)+5;}";
+    var eight = "import tower; fn offset(n:u8):usize {return convert(usize,n)+8;}";
+    var nine = "import tower; fn offset(n:u8):usize {return convert(usize,n)+9;}";
+    save(entry.data, original); save(offset.data, initial); save(input.data, "P0");
+    defer { assert(unlink(entry.data) == 0 && unlink(offset.data) == 0 && unlink(input.data) == 0); }
+    var module: ScriptModule = { path: entry.data + exe.length };
+    var b: ScriptWatchResolver = default;
+    assert(script_watch_open(&b, module, 1));
+    defer { assert(script_watch_close(&b)); }
+    observed(&b); assert(submit(&b) == ScriptWatchStatus.Ok); result(&b, "first", 42, 1, 1);
+    assert(collect(&b) == ScriptWatchStatus.Idle && submit(&b) == ScriptWatchStatus.Idle);
+    save(offset.data, initial);
+    assert(collect(&b) == ScriptWatchStatus.Idle && submit(&b) == ScriptWatchStatus.Idle);
+    result(&b, "duplicate", 42, 1, 0);
+    save(offset.data, eight); observed(&b);
+    var row = script_watch_file(&b.files, offset.data);
+    assert(row != null);
+    assert(script_push(&b.linux.controller, script_ticket(&b.linux.controller), row.binding.key, b.revision, b.revision,
+        ScriptPresence.Present, init(SourceSnapshot) { data: nine, size: strlen(nine) }) == ScriptWatchStatus.Invalid);
+    save(offset.data, nine);
+    assert(setenv("TOWER_SCRIPT_DENY_PATH", b.resolver.source.data, 1) == 0);
+    assert(submit(&b) == ScriptWatchStatus.Rejected && getenv("TOWER_SCRIPT_DENY_PATH") == null);
+    result(&b, "allocation refused", 42, 1, 0);
+    assert(submit(&b) == ScriptWatchStatus.Ok); result(&b, "observed eight", 48, 2, 1);
+    observed(&b); assert(submit(&b) == ScriptWatchStatus.Ok); result(&b, "queued nine", 50, 3, 1);
+    save(input.data, "P1"); observed(&b); assert(submit(&b) == ScriptWatchStatus.Ok); result(&b, "unread byte", 50, 3, 0);
+    save(input.data, "Q1"); observed(&b); assert(submit(&b) == ScriptWatchStatus.Ok); result(&b, "read byte", 52, 3, 1);
+    var good = b.resolver.owner.revision;
+    assert(unlink(offset.data) == 0); observed(&b); assert(submit(&b) == ScriptWatchStatus.Rejected);
+    callable(&b, good, 26); result(&b, "delete", 52, 4, 0);
+    save(offset.data, eight); observed(&b); assert(submit(&b) == ScriptWatchStatus.Ok); result(&b, "recreate", 50, 5, 1);
+    good = b.resolver.owner.revision;
+    var changed = "import tower; import extra; export fn script_entry(p:u8*):usize {return extra(p[1]);}";
+    save(entry.data, changed); save(input.data, "R2"); observed(&b);
+    assert(submit(&b) == ScriptWatchStatus.Rejected);
+    callable(&b, good, 25); result(&b, "missing import", 50, 6, 0);
+    observed(&b);
+    assert(script_watch_file(&b.files, next.data) != null);
+    save(next.data, "import tower; fn extra(n:u8):usize {return convert(usize,n)+1;}");
+    defer { assert(unlink(next.data) == 0); }
+    observed(&b);
+    var effect = "import tower; export fn script_entry(p:u8*):usize {print(999); return 1;}";
+    save(entry.data, effect);
+    assert(submit(&b) == ScriptWatchStatus.Ok); result(&b, "mixed observed entry and input", 102, 7, 1);
+    good = b.resolver.owner.revision;
+    save(input.data, "S3");
+    observed(&b); assert(script_watch_file(&b.files, offset.data) == null);
+    assert(submit(&b) == ScriptWatchStatus.Rejected); callable(&b, good, 51); result(&b, "reached print refused", 102, 8, 1);
+    assert(b.resolver.owner.history.bytes[0] == *"R" && b.resolver.owner.history.bytes[1] == *"2");
+    // Invoke the still-installed callback twice, then restore the accepted
+    // input so watch publication and the independent disk oracle agree.
+    assert(temporal_guest_repair(&b.resolver.owner, good, "R3", 2) && b.resolver.owner.history.reruns == 1);
+    callable(&b, good, 52);
+    assert(temporal_guest_repair(&b.resolver.owner, good, "R2", 2) && b.resolver.owner.history.reruns == 1);
+    callable(&b, good, 51);
+    printf("%s score=%zu compiles=%zu callbacks=%zu\n", "old revision called and restored", 102, b.resolver.compilations, 2);
+    save(input.data, "R2"); save(entry.data, changed); observed(&b);
+    var final_status = submit(&b);
+    assert(final_status == ScriptWatchStatus.Idle || final_status == ScriptWatchStatus.Ok);
+    result(&b, "repair", 102, 8, 0);
+    var oracle = joined(dir.data, "/oracle.tower");
+    defer bytes_dispose(&oracle);
+    var disk: ByteBuffer = default;
+    var text: ByteBuffer = default;
+    defer { bytes_dispose(&disk); bytes_dispose(&text); }
+    assert(driver_read_file(input.data, &disk) && disk.length == 2);
+    assert(driver_text(&text, "import tower; import score; var p:u8[2]={") && host_json_unsigned(&text, convert(u64, disk.data[0]))
+        && driver_text(&text, ",") && host_json_unsigned(&text, convert(u64, disk.data[1]))
+        && driver_text(&text, "}; var result=script_entry(&p[0])*2; print(result); if result!=")
+        && host_json_unsigned(&text, convert(u64, b.resolver.owner.history.calls.data[0].result * 2))
+        && driver_text(&text, " {trap(\"wrong independent score\",0);}"));
+    assert(driver_write_file(oracle.data, text.data, text.length));
+    defer { assert(unlink(oracle.data) == 0); }
+    var compiler = joined(exe.data, "towerc");
+    defer bytes_dispose(&compiler);
+    var args: u8*[6] = { compiler.data, oracle.data, "--interpret", "--jobs", "1", null };
+    assert(driver_platform_run(&args[0]) == 0);
+    close_pending(&b, dir.data);
+    return 0;
+}

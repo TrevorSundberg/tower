@@ -76,7 +76,6 @@ extern fn abort(): void;
 var ModuleLoading: u32 = 1;
 var ModuleLoaded: u32 = 2;
 var ModuleMaximumDepth: usize = 128;
-var ModuleMaximumSourceBytes: usize = 8388608;
 var ModuleReadBlockBytes: usize = 16384;
 var ModuleCacheEntries: usize = 16;
 
@@ -117,6 +116,8 @@ struct ModuleEnvironment {
     fixture_input_failed: bool;
     observe_source: function(void, void*, u8*, u8*, usize);
     observe_context: void*;
+    read_context: void*;
+    read_input: function(u32, void*, u8*, vector(u8)*);
     disk_context: void*;
     observe_disk: function(void, void*, u8*, u32, u8*, usize);
 }
@@ -396,13 +397,22 @@ fn module_read(environment: ModuleEnvironment*, path: u8*, text: vector(u8)*): u
         module_require(bytes_assign_text(text, input.text.data, input.text.length));
         return ModuleReady;
     }
-    var status = frontend_module_read_disk(path, text);
+    var status = environment.read_input == null ? frontend_module_read_disk(path, text)
+        : environment.read_input(environment.read_context, path, text);
     if environment.observe_disk != null {
         var ready = status == ModuleReady;
         environment.observe_disk(environment.disk_context, path, status,
             ready ? text.data : null, ready ? text.length : 0);
     }
     return status;
+}
+
+// The request supplies immutable observations for offered paths and resolves
+// newly discovered candidates through the ordinary disk reader.
+export fn frontend_modules_read_with(environment: ModuleEnvironment*, context: void*,
+    reader: function(u32, void*, u8*, vector(u8)*)): void {
+    environment.read_context = context;
+    environment.read_input = reader;
 }
 
 // Install before dispatch and clear after join. Path and counted bytes are

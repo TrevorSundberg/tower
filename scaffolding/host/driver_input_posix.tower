@@ -1,0 +1,26 @@
+import tower;
+
+extern fn close(fd: i32): i32;
+extern fn driver_errno(): i32*;
+extern fn driver_stat_mode(data: u8*): u32;
+extern fn open(path: u8*, flags: i32): i32;
+extern fn fdopen(fd: i32, mode: u8*): void*;
+extern fn driver_fixture_open_flags(): i32;
+extern fn driver_fstat(fd: i32, data: void*): i32;
+
+export fn driver_open_regular_input(path: u8*, allow_replace: bool, missing: bool*): void* {
+    if missing != null { *missing = false; }
+    var fd = open(path, driver_fixture_open_flags());
+    if fd < 0 {
+        var no_entry: i32 = 2;
+        if missing != null { *missing = *driver_errno() == no_entry; }
+        return null;
+    }
+    var status: u64[32];
+    if driver_fstat(fd, bits(void*, &status[0])) == 0 && (driver_stat_mode(bits(u8*, &status[0])) & 61440) == 32768 {
+        var stream = fdopen(fd, "rb");
+        if stream != null { return stream; }
+    }
+    close(fd);
+    return null;
+}
