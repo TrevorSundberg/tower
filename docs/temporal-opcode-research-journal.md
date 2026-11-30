@@ -159789,3 +159789,143 @@ records the client digest beginning 3aa32d95. The public history now retains
 that compiler snapshot as a parent for reproducibility. The current compiler
 sources, the public fixture, the client binary and its manifest keep their
 previous bytes. This history-only integration has no runtime cost.
+
+## Frozen editor and self-build qualification at 9437fd31
+
+Assignment 7850d65c started on a private qualification branch at the requested
+public base `1793810e`. The worktree had 883 MiB available on a 100 GiB
+filesystem. The receiver reported this before building. It verified and fetched
+`editor-and-selfbuild.bundle` (SHA-256 `ae04b8b667178838aee46c0ae3d17b5399dbae913aa8e5fd40975481d2829e37`)
+before `native-editor.bundle` (`c4d54ddbb7d01cae9081e51553f415baf5c5fc33f594a3fab3916ad5c055213e`).
+Both bundle heads and prerequisites verified. A clean checkout inside the
+assigned worktree froze `9437fd31e12d16df6a8d90120241a3979abdf080`,
+tree `88448c9fd5b46cfc1bc2719c89ad13e94d1ec035`. Its first parent is
+`c51f7a21`. Its second parent `79332c70` contains Host 10's native build
+`6ba3ac8d`. The qualification branch and frozen source share ancestor
+`393e84a7`. The compiler, backend and builtin inventory changed between
+the two build sources.
+
+The native packet matched `fea4adb684df351b9d4f577e2ba8899999ad809643bdb822d3ba3ed97b8c8e37`.
+All 605 indexed files, the ten coordinator inputs, the full Host 10 Git tree
+listing and 3,155 source digests verified. Both downloads compared equal to
+the blobs at the frozen revision and passed their 12 application and 76 SDK
+member checks. An initial receiver check ran the seven-input index one
+directory too deep. An initial source comparison extracted only bootstrap and
+scaffolding. Checking from the staging root and including the listed CMake
+files and builder script completed both inventories.
+
+| Distributed component | Build source | SHA-256 |
+| --- | --- | --- |
+| `downloads/native-watch-app-c04b594e.tar.gz` | `6ba3ac8d` | `5831319611a15767e4a7bbe70852fe93b67d2b60cbf28cfff8922c841a5f0a3b` |
+| `downloads/tower-linux-x64-c04b594e.tar.gz` | `6ba3ac8d` | `7d890d73918c4096080bb406eb343f88fe3b614bda9c13fc91a1accf7dece8c5` |
+| New `build/native.tar.gz` for the coordinator | `9437fd31` | `3994a4c20581f9173d391d6e4849b45b9f73fe3f99683d89153e3572eba112b6` |
+| Relocated compiler inside that archive | `9437fd31` | `8216d3c05f7a03deeac21ed18eef5ce817ceb664a3515a363d799ed45a4330d8` |
+
+The ordinary `env -u TOWER_BOOTSTRAP_COMPILER bash playground/scripts/build_linux_x64.sh NEW_OUTPUT`
+built the primary native package with the checked-in pin `45cf8ad4`.
+The Debian 19.1.7 Clang, llvm-ar, LLD and LLVM library matched the Host 10
+tool hashes. The first sysroot preflight detected a missing libc. The final
+worktree-local sysroot resolved all three recorded startup objects and libc
+to bytes matching Host 10. Four build lanes on an EPYC 7302 with 32 visible
+CPUs took 47.85 s wall, 103.26 s user and 7.54 s system, with 790,548 KiB
+maximum RSS reported by GNU time. This is one fresh native build. The clean
+ELF digest began `bc368ac6`. Relocation set its RUNPATH to
+`/usr/lib/llvm-19/lib`. A fresh extraction verified all 74 package members.
+
+Across the 74 paths, the compiler and `script-linux-x64.a` changed. The other
+72 matched Host 10 byte for byte, including all nine runtime IR files and the
+native script provider archive. The frozen target packager regenerated each
+of the five runtime objects and both import descriptions identically to the
+seven retained files. Initially treating the packager's exported main as an
+ordinary source entry produced a duplicate-main refusal. Compiling its library
+object and linking the host library runtime used its declared entry.
+
+With the installed package outside the source tree, native, Graph and Fast
+matched the Host 10 stdout for binary reads, a partially consumed buffer,
+empty input and UTF-8/NUL echo. One- and four-job ELFs matched. Touching the
+explicit object and hosted runtime independently caused one executable rebuild
+apiece, with a clean separate object and clean follow-up make. All five target
+packs linked the stdin sample. The freestanding Linux x64 result echoed the
+binary stream and empty input. The other four had object and executable
+format checks. The new compiler rebuilt the installed watch application from
+the versioned application's sources. Its scripts and share directory matched
+the reference. Its ELF digest began `be9c3d72`, compared with the versioned
+`5e818705`. Ten independent installed processes retained 42 after an invalid
+edit, published 48 after replacing the directory, emitted nothing on equal
+bytes and published 50 on the next leaf edit. Each accepted result agreed
+with a new process. These rebuilt test executables stayed outside the named
+archives.
+
+**Browser evidence.** The documented portable and pthread builds used the
+same frozen pin, WASI SDK 34 and four Ninja lanes. A missing Debian LLVM
+library symlink first stopped configuration. Running the entire build under
+PRoot then caused the Wasm linker's output-alias check to refuse both links.
+Running everything outside PRoot could not resolve Scrt1.o. A CMake custom
+command launcher exposed the Debian startup files through PRoot only for
+host executable links. Wasm linker checks then ran directly. The IDE fixture
+passed with its test export enabled. The release portable, threaded, script
+runtime, script watcher and worker-test Wasm were collected separately from
+the native compiler. Ten project tests passed with the fresh portable module.
+All nine shared-worker ownership controls passed in Chromium 159.
+
+The frontend-only site passed six desktop/mobile project browser registrations.
+Both picker registrations detected the absent editable compiler. For a second
+loopback control the worker loaded only the LLVM/Wasm reactor from the assigned
+Pages parent `fc1d1f70`. Its manifest records build source `69a63b2e` and raw
+SHA-256 `b856f6eb678df6776fb133049b991d9add6d4e322e4d17fe35edec4053784519`.
+The UI, portable and shared frontends and script runtime were the freshly
+built files. Seven platform and temporal Node tests passed. The selected
+browser run had 14 passes, including Unicode/empty stdin with service workers
+allowed and blocked, retained byte and script execution and missing-adapter
+diagnostics. Both default headless pixel registrations failed with
+`WebGPU adapter unavailable`. Eight additional desktop/mobile cases passed
+on the same control, including fare edits and switching away from an infinite
+guest. The normal packager preserved both named download bytes and paths in
+this control.
+
+An initial full Chromium launch exceeded the Linux Unix-socket pathname
+limit. A shorter path to the same temporary directory allowed it to start.
+The headless native Vulkan and SwiftShader trials still failed the two
+canvas readbacks. With full Chromium 159.0.8154.6 on a private Xvfb X11
+display, the native Vulkan settings and the NVIDIA ICD, the original
+edited-draw tests passed on desktop and Pixel 7 emulation. The assertions
+sample the indirect draw, change its color, remove the draw, check the
+missing-usage diagnostic, swap both bound colors and edit WGSL. The packet
+retains the earlier failures and the two passing screenshots. The reference
+LLVM reactor's identity applies to every one of these backend controls.
+
+**Release gate.** The documented LLVM/WASI build had no matching cross Ninja
+cache. The pinned LLVM source directory is tree
+`00df6b408a81c82999fed73c17f5a6e87b72c7e6` at vendor commit `1e57ee22`.
+The upstream recursive tree response reached its truncation limit after
+67,736 blobs totalling 967,224,486 bytes in the returned portion alone.
+That exceeds the initial free space before the remaining sources, tablegen,
+object archives and site. Only the two pinned license files were checked out
+for the frontend site. The release-required packager exited 1 for the missing
+LLVM/cross backends. The stock compiler-generation command exited 1 opening
+`build/compiler-project/project.json`. Candidate LLVM/cross builds, the
+generated editable recipe, compiler edit/rebuild/reset and two-generation
+checks, complete site assembly and publication remain open. This qualification
+changed no compiler sources or release archives. It adds no sanitizer result.
+
+Both live downloads returned their older hashes beginning `8bfc38a3` and
+`af0f47ba`. All 168 HTTP-served entries matched the live site's 169-entry
+manifest, excluding its .nojekyll marker. Both bracketing Jenkins receipts
+identified `7146fd9047c043bbbbf9c41221a30ccc3fac6b0d` with identical bytes.
+The stock hosted verifier rejected the reference site's manifest at its first
+comparison. During this work Pages advanced from `fc1d1f70` through
+`83b41bb3` to `058f8c34`, with a changed editable project and an additional
+`downloads/f623ce4d-linux-x64.tar.gz`. That Pages tree had 41 downloads.
+Public main `9b6114a7` did not contain the frozen source. This worktree's
+origin push URL was `disabled://read-only`. No candidate deployment or
+push was made. Release integration needs the complete cross build, verification
+of the current public source and Pages receipts, and the full frozen browser
+and hosted checks.
+
+The local handoff `qualification-9437fd31.tar.gz` has SHA-256
+`8a5919984bff46c6e7348b70e140c387d4131a9052cb1cbd4e2b4ad0e36ef14e`.
+The receiver re-extracted it, verified its whole-file index, the nested native
+archive, both named downloads, the browser hashes and the seven target hashes.
+Removing this task's temporary build products and tool caches left about
+557 MiB on the worktree filesystem. The pinned LLVM source lower bound still
+exceeds the available space.
