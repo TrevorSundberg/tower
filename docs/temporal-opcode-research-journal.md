@@ -165387,3 +165387,52 @@ skips and four desktop/mobile graphics failures. A Jenkins run containing
 the Linux launch change is needed to qualify the build node. The existing
 distribution retains its compiler, editor and downloads. This change
 affects the browser test process only.
+### Matched screencopy and quiet runs on the Wayland fullscreen output
+
+On the private 60 Hz Sway output from the [original 35-capture trace](#same-size-wayland-swapchain-replacements-during-fullscreen-capture),
+four live screenshots triggered four suboptimal Vulkan presents and four
+same-size swapchain replacements in each of two output schedules. Both
+controls without live screenshots had zero. The resize controls used the
+same 640×400 → 912×517 → 640×400 schedule. Each run presented one 720×450
+mapping frame and 1,080 fullscreen frames.
+
+| Output schedule | Live screenshots | Successful / suboptimal presents | Total swapchains | Same-size replacements |
+| --- | ---: | ---: | ---: | ---: |
+| Fixed | 0 | 1,081 / 0 | 2 | 0 |
+| Fixed | 4 | 1,077 / 4 | 6 | 4 |
+| Resize and return | 0 | 1,081 / 0 | 4 | 0 |
+| Resize and return | 4 | 1,077 / 4 | 8 | 4 |
+
+The worker ran the public `b111f81d` package with `--desktop --frames 1080`
+and the same GFXReconstruct and Wayland tracing in all four conditions.
+The manager verified the executable and SDL 3.2.24 against the public
+archive, decoded the four raw Vulkan traces and matched all 4,324 successful
+acquisitions to the presented image and its Wayland buffer generation, slot
+and extent. Each live screencopy took a compositor render lock. The first
+client buffer commit after the screenshot was ready received updated DMA-BUF
+feedback between attach and commit. Its present returned `VK_SUBOPTIMAL_KHR`.
+Tower's existing dirty flag then triggered recreation on the following frame.
+Every actual size change followed a successful present. The traces identify
+the compositor events and API results. The driver's internal decision is
+unobserved.
+
+At the four affected frame numbers, the median interval from client commit
+to the next commit was 15.54 ms without screenshots and 29.34 ms with them
+at fixed resolution, and 15.57 ms and 29.85 ms through resize. Each condition
+had one traced run on shared host 4, with an RTX 3060 Laptop GPU, NVIDIA
+615.71.09, Sway 1.10.1 and wlroots 0.18.2 on a headless GBM/GLES2 output.
+These intervals include screenshot work, FIFO waits and host scheduling.
+
+The manager compared all 2,263,504 RGB pixels in the eight screenshots with
+the published castle pattern, extent and clear color from the Vulkan frames
+bracketing each capture. Both the window and its buffer commits advanced
+through resize. Quiet controls captured the desktop before launch and after
+game exit. All four games, observers and compositors exited 0 and restored
+the initial desktop. Physical scanout was unmeasured. GFXReconstruct 0.9.18
+warned about omitted optional structure 1000361000. The reported counts come
+from the recorded FIFO calls. No binary changed or required a sanitizer rerun.
+
+Worker `8e9e7cda-cb7c-45c7-83bd-b2cea2537e91` returned a 1,384,140-byte
+archive, SHA-256 `288f576a79c93d11ed9202d683fb81cccd7073c19792eccfc0f6233a769c6609`.
+All 198 indexed members verified. The X11 resolution-change check is assigned
+separately as `f01b232b-0bed-4136-ba2e-06d899fe821f`.
