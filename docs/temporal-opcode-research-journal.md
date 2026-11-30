@@ -159896,3 +159896,17 @@ The supported Tower instrumentation modes are address and thread.
 Source-level UBSan, instrumented GPU execution and portable float
 conformance remain open. Manager review and publication use the worker's
 source bundle and receipts from assignment a0c63bda-b3a1-42fc-afe0-3a379602ee0f.
+
+**Worker review package.** Implementation commit
+`f623ce4d5f225608bc5af4369044679369c118bd` is based on public main
+`1793810e83a088e1d13fcedc27ef028b1c05d4f5`. On host 12 the complete
+Linux development distribution archive had SHA-256
+`0e8073097e1736c36c250d783c8c88f4ac6d5b0528638ba905d6d2320821fdf5`.
+An independent extraction verified every resource and executable against the
+package manifest and regenerated both smooth modules at four jobs. Its
+external LLVM 19 dependency and documented Linux x64 SDK remain required.
+The review packet includes the Git bundle, both tight captures, original
+device log, SPIR-V and disassembly, tool hashes, per-process measurements,
+link maps and separate sanitizer startup and execution records. Publication,
+hosted verification and Jenkins for the accepted revision belong to the
+rendering manager's publisher.
