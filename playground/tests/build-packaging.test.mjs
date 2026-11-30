@@ -87,6 +87,8 @@ test('deployment bundles remove stale backends, require complete packs and check
       'temporal_fare_meter.html',
       'f6229d1e-script-import-linux-x64.tar.gz',
       '50863cd6-script-watch-linux-x64.tar.gz',
+      '3eb2381f-script-apps-linux-x64.tar.gz',
+      '722cb137-script-sdk-linux-x64.tar.gz',
     ]) {
       assert.deepEqual(await readFile(path.join(dist, 'downloads', download)),
         await readFile(path.join(repository, 'playground/examples/downloads', download)));

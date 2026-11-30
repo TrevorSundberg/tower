@@ -156987,3 +156987,26 @@ generation, compilation count and retained history reruns. It provides no
 per-request entry count for a rejected candidate. The corrected example
 reports the compilation count and retained generation on rejection. The
 separate native watcher has actual candidate entry instrumentation.
+
+### Distribution and execution of the reviewed session sample
+
+I rebuilt only the session sample from 3eb2381f with the verified 722cb137
+SDK. Its SHA-256 is 8d4866de9a7eae7413184b278fc3b54a8a7a10ddd080cc089cfed36b5402096d.
+In one process, P0 to P1 to Q1 produced scores 42, 42, 44 and accepted
+input rerun counts 0, 0, 1 with one compilation. A separate standard-input
+session loaded valid source, rejected a non-void return without a value,
+printed compilation 2 and retained generation 1, and returned 42 after
+restoring the old source. The host prints for every request. The meter,
+edited meter and static executable have the producer's exact hashes.
+
+The standalone applications archive is 2188638 bytes, SHA-256
+80579b40c0502886d4cdd776646d3ae95d71c490f674b8cd13ea38e108a2955e.
+Extraction into another directory, member verification and running all four
+executables from / passed. The separate frozen SDK is 2949604 bytes, SHA-256
+0fbaaf46f0f58df64d9b15416f76094df34e2f67fe9fe8456f3dced094f01233.
+The release manifest on 6846ed52 inherits all 189 indexed assets from
+758f049e and adds two archives with their individual source identities.
+The packaging fixture compiled with the public bootstrap passed all
+resource failure checks and verified 152 full and 140 reduced fixture hashes.
+The custom domain served the earlier fare example and still identified
+2b20c284 at review. This release does not qualify a replacement browser image.

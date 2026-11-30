@@ -56,3 +56,32 @@ Object emission keeps the existing object and depfile contract. Native links
 from previously emitted objects or flattened Foundation lack the source
 expansion metadata used by this packager. The browser worker can identify
 the same declaration from its checked document and expansion metadata.
+
+## Try the Linux x86-64 build
+
+Download the [runnable applications](https://raw.githubusercontent.com/TrevorSundberg/tower/6846ed520d1aa00831b05b5148591392d7c58c14/downloads/3eb2381f-script-apps-linux-x64.tar.gz)
+and extract them in an empty directory. Run `sha256sum -c SHA256SUMS` there.
+Run `./apps/meter/app` to see 22, or `./apps/meter-edited/meter` to see 30.
+Both can run from any working directory.
+
+For a live input edit, keep `./apps/session/host` open. In another terminal,
+write the two bytes `P0` to `apps/session/scripts/score.tower.input` using
+`printf P0 > apps/session/scripts/score.tower.input`. Enter `b` in the host.
+Write `P1` to the file and enter `f`, then write `Q1` and enter `f` again.
+
+| Input | Score | Compilations | Guest reruns |
+| --- | ---: | ---: | ---: |
+| P0 | 42 | 1 | 0 |
+| P1 | 42 | 1 | 0 |
+| Q1 | 44 | 1 | 1 |
+
+The script reads the first byte. Replacing the second byte leaves that read
+unchanged. Replacing the first byte reruns its consumer. The host prints
+once per request, including when the guest work is reused. Use `b` after
+editing the script source to ask the same session to load the edit. For
+automatic file notifications and native guest code, use the
+[watched script host](../script_import/README.md).
+
+To build the meter yourself, extract the [matching development SDK](https://raw.githubusercontent.com/TrevorSundberg/tower/6846ed520d1aa00831b05b5148591392d7c58c14/downloads/722cb137-script-sdk-linux-x64.tar.gz)
+and use `frozen-sdk/towerc` in the commands above. The SDK uses the system
+LLVM 19.1 development toolchain. The runnable applications need glibc.
