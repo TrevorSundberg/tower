@@ -1,6 +1,6 @@
 # Tower Vulkan Window for Linux x86-64
 
-[Download the Linux x86-64 game (1.3 MB)](https://raw.githubusercontent.com/TrevorSundberg/tower/6c6b5e80bb2d364323cd10c2c24c30c2442ab0ae/downloads/tower-vulkan-window-5824adeb-linux-x64.tar.gz)
+[Download the Linux x86-64 game (1.3 MB)](https://tower-lang.org/downloads/tower-vulkan-window-5824adeb-linux-x64.tar.gz)
 
 Extract the archive, open a terminal in the extracted directory and run `./open`. A white castle appears in a resizable window. Its background changes color every 1.6 seconds. Close the window to quit. Use `./open --frames 120` for a bounded run.
 
@@ -39,6 +39,7 @@ sealed game and historical archive hashes, retains the launcher, dual-backend
 SDL and notices, and regenerates the extracted file manifest. The archive
 for published game sources at `5824adeb` has SHA-256
 `b6ea92cce51b12a91f20e74f3f84d36283c25564ac6009deb7c943945b03b5f5`.
+The [commit-pinned archive](https://raw.githubusercontent.com/TrevorSundberg/tower/6c6b5e80bb2d364323cd10c2c24c30c2442ab0ae/downloads/tower-vulkan-window-5824adeb-linux-x64.tar.gz) has the same digest.
 
 ### Returning from fullscreen on Weston
 
