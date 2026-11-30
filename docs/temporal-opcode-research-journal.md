@@ -166438,6 +166438,65 @@ Chromium screenshot matched the independently rendered reference byte for
 byte. The HTTP server recorded 3,878 successful requests by the two test runs.
 Neither run requested a standalone graphics demo. The archive SHA-256 is
 `25701ba4fcf92fbc187eedbdf8fff9ffcc553270d99edf422ea4ce8b34dc43cb`.
+
+### Fare and perspective ownership across a direct picker switch
+
+Host 2 started at published main `fde8fbb6`, which contains `a72f142d`.
+The page and both project workers ran from Pages `516c4335` on loopback.
+Their first-party source maps and all five editable catalog files matched
+the checkout. Assignment `24054e1c-3c81-5db0-8000-35215f76c9b8` verified
+the preceding packet and nine named members, including both qualified
+64×32 frames and the one-pixel sensitivity control. Existing browser cases
+cover fare edits and a held graphics draw switching to ForEach. The new
+case exercises the two owners directly through the ordinary project picker.
+
+The graphics worker had already returned the draw. The existing observer
+held the submitted device's validation result before visible presentation.
+Opening fare read the initial Input `63` and entered Cars, Price and Total
+once each. Editing to `73` entered only Cars and printed `Cars needed = 2`
+even though its value stayed equal. Across release the heading, values
+2/3/6, entries 1/0/0 and stdout survived. The only observed GPU event
+during drain was destruction of the held device. Both captures of the fare
+canvas were identical and uniform, with a null WebGPU configuration.
+
+On that history `74` entered Price and Total, producing 2/4/8. The guest
+refused `x4`. Reapplying `74` returned the accepted rows and zero entries
+and writes. For each reverse switch the test held a real worker result at
+the page's message listener while its original host still awaited delivery.
+Trip `48` and, on another history, `74` each finished all three callbacks
+and generated nine writes totaling 49 bytes. The owner was terminated on
+selection. Releasing the original message to its captured handler after
+graphics publication left the same configured device, finished status,
+summary and full frame. One release tested the original red parameter and
+one tested the 0.75 edit. Each fare reopening restored its last Input on
+a fresh history (1/1/1). Execute with identical input then returned 0/0/0.
+
+The entry counters come from `fare_entry`. After repair, `project_apply`
+writes each entered row to guest stdout. The worker collects those effects
+in the request receipt. A current owner publishes the receipt as one UI
+update. At the held reply boundary the obsolete guest had executed the
+writes privately and the page discarded the reply. This experiment measures
+the editor receipt boundary and makes no claim about undoing external I/O.
+
+The focused hardware run used the stock Linux canvas flags, Chromium
+159.0.8154.6, Playwright 1.65.1, Ryzen 5 3600 and RTX 3060 (615.71.09).
+One browser worker ran under both host timing locks, with warm files and
+a fresh browser context for each profile. Desktop took 16.06 s wall,
+9.14 s user, 3.98 s system and 407024 KiB maximum RSS. Emulated Pixel 7
+took 16.40 s, 8.58 s, 3.56 s and 449132 KiB respectively. The server was
+outside GNU time. Each of the five editor captures per profile matched its
+offscreen same-device reference and the authenticated original or edited
+8192-byte file. These single observations include the screenshot and test
+transport. GPU memory high-water and guest allocations were unmeasured.
+
+Run `graphics-projects.spec.mjs --grep 'switching directly' --workers=1`
+in the Playground browser suite. The receipt carries raw message and worker
+lifetimes, GPU events, output snapshots, pixels, GNU time and reproduction
+commands. Both existing adjacent cases also passed on both profiles.
+Only browser test code changed. Native and sanitizer builds were outside
+this check. The shared checkout's opening rebase ran out of disk space
+with 68 local commits. The host preserved its original HEAD and used a
+private published-main checkout. Publication belongs to the manager.
 ### Playground download for the macOS perspective triangle
 
 Host 10 started at main `3e59a792d9a3cdf869675794612b2df8817cb79a`,
