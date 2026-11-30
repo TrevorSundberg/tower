@@ -1,0 +1,20 @@
+# Public bound-vertex rollout
+
+Assignment 182a68f4-cc56-45ec-b24a-8bb9df778e2e on host 2. Read-only observation on 2026-11-29 UTC. The frozen publication is main 820fcc9c80a74048eafc56501af4e20ad4ab1d0d, Pages b4621a9a6b8f7b8b10d64a5a21e754b1570c7bac, build fe1962213e19ca694a6e6200508106605e7abbc7. Producer 0f3de630-91f8-44de-b095-b50ee5c7eef1 and its hardware qualification are supplied inputs. At inspection origin/main was ef3e060c19780b817b6092179cf22b8cb1a7d5bc. Pages retained the frozen ref.
+
+The authorized GitHub Actions job-log reader returned the three decision lines in selector.json for job 141485228870. Jenkins latest returned 200 with a580e70af42e67d5309c4121737fa9e21652a9dd, main was ahead of this base, the ancestry check accepted it, and the candidate matched the live receipt. The selector exited successfully there, before requesting a revision-specific receipt. Upload and publish skipped. The newer prepare job 141487166668 for ef3e060c repeated the decision. Neither record identified a Jenkins job, build number or execution result. The public commit status lists were empty and the check runs identified only GitHub Actions. An in-progress verified successor and a build failure are both unconfirmed.
+
+The four public GET response bodies and final HTTP codes are under public/. The Project pane lacks the sample anchor. The live manifest contains 109 assets and zero bound-vertex sample paths. The frozen manifest contains 161 assets including all seven sample paths. The hosted route returned 404. The ordinary verifier exited 1 on its first remote asset. verifier.log preserves the assertion and both digests. Desktop, mobile and hosted pixel checks were unreachable.
+
+## Reproduction
+
+1. Use the GitHub workflow-job-log reader for TrevorSundberg/tower jobs 141485228870 and 141487166668. Retain only the candidate HTTP code, ancestry comparison and already-live line. Use the run-jobs reader for runs 46307224232 and 46307835366 for step and publish conclusions.
+2. Query GitHub GET /repos/TrevorSundberg/tower/actions/workflows/pages.yml/runs?per_page=5 and /repos/TrevorSundberg/tower/commits/{sha}/{status,check-runs} for the four SHAs in the status and check filenames. Run git ls-remote origin refs/heads/main refs/heads/gh-pages.
+3. For each URL in public/http-status.txt run curl -sSL --proto '=https' --connect-timeout 10 --max-time 40 -o BODY -w '%{http_code} %{url_effective}\n' URL. Extract the Project aside from the root response. Inspect manifest.assets keys with prefix shader_vertex_color/.
+4. Download deployment-manifest.json from raw.githubusercontent.com/TrevorSundberg/tower/b4621a9a6b8f7b8b10d64a5a21e754b1570c7bac/. Check SHA-256 against 43c3f9a9ca00db33cd3266c52f2a4c79094039df88049ec761b8b89fb89f7f5a.
+5. Extract playground/scripts/verify-deployment.mjs, playground/src, playground/package.json, playground/package-lock.json, playground/tests/browser/project-helpers.mjs and playground/tests/browser/output-text.mjs using git archive at fe1962213e19ca694a6e6200508106605e7abbc7 into private verifier scratch. Put the tested manifest at playground/dist/deployment-manifest.json. From playground run PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm ci --ignore-scripts --no-audit --no-fund then node scripts/verify-deployment.mjs https://tower-lang.org/. Node v24.22.3, npm 11.19.1. Only the expected manifest was staged because it is the verifier's first checked asset and its hosted digest differs.
+
+The next hosted check depends on Jenkins supplying a verified successor containing the sample to the normal delivery workflow. The checkout stayed untouched. The accessible prepare log resolved the decision without a diagnostic patch.
+
+During packaging the public main ref advanced from ef3e060c to f4be24e043b71a7ea835dc4ac6ee57cc4da74881. public/git-refs.tsv records that later observation. The frozen run and the later ef3e060c check retain their own head identities.
+Prepare job 141490940507 at f4be24e0 also accepted the same candidate and exited already live. See selector-final.json.
