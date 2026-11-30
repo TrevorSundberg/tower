@@ -157966,6 +157966,7 @@ completed its preparation and skipped upload and publication. The public
 domain still served the preceding HTML at the time of review. Job
 ddf037aa-04bd-48ae-b407-634fab4f7052 checks the three corrected assets
 before testing the public frames. These release checks changed no executable.
+
 ### Chromium Rebuild of the imported interpreter on host 10
 
 Assignment 921f01ec starts at 1d4a1cba with the browser candidate on Pages
@@ -158249,3 +158250,10 @@ The editor snapshot and captured successor binaries do not supply that
 release provenance. A genuine cross build with both LLVM and CPU reactors
 is required to regenerate the project, assemble the release and run the
 deployment verifier on it. Only the manager publishes.
+
+Public main d380abca and Pages eb9510db subsequently carried the WebGPU
+fractional-scale publication. Host 10 checked all 193 asset hashes on that
+newer Pages tree. The manifest and three shader_vertex_color files changed.
+The production compiler, editable recipe, support packs, script examples and
+offline download kept their tested bytes. The private source handoff retains
+the new graphics source and the public journal before the worker entries.
