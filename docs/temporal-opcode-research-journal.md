@@ -158328,3 +158328,110 @@ with spelling 8. The three linked replies changed from 42/44/42 to
 the active LR lookups records the cursor, LR state, token ID and returned
 presence. Finishing the wider performance and instrumentation checks uses
 the frozen controls in the assignment packet.
+
+**Qualification on the published merge.** The clean import-driven Linux build
+used the checked-in bootstrap `45cf8ad49f7f419825f096068183ea3b49ed9b865b6a8373621264d739926f3e`,
+three build lanes, one worker per unit and the extracted Debian LLVM 19.1.7
+SDK. The resulting ordinary compiler was `3e3ddf658377e17af522c8738200c1c6681059fbfed220277c2ecd849ef18e20`.
+The private watch executable was `13929a1779a507843c37bff5d50d8aa5f3a57e2d8eacec43e1b1a5a2bbaad017`.
+Rebasing the implementation onto published 141f329f changed none of its
+compiler, bootstrap, library, runtime, example source or build inputs. The
+23-submission matrix and four focused bootstrap lexer registrations passed
+on that checkout. Each registration ran four oracle tests. The two suite
+selections each used one and four requested workers. The fixture service
+uses the repository's serial fault allocator.
+
+The fully linked fixture installs the ordinary script input reader on the
+module environment while the frontend executes. A scanner entity receives
+an exclusively owned mutable label vector. At its finalizer the fixture
+takes the vector back, then the ordinary finalizer disposes the rest of the
+payload. The next world checks the returned length, terminator and bytes
+against the published spelling. On the comment edit all 24 vectors moved
+without copying. On the digit edit 23 moved with equal contents and one
+needed a new spelling. A diagnostic-only link of the same code recorded the
+reached scalar loads. The comment matcher read A changing to B at file byte
+90. Eight matching calls read 5 changing to 8 at byte 76. Both edits kept
+the previously published match lengths.
+
+Each emission mode produced 19 fresh valid artifacts, reused the prior
+artifact for the identical submission and emitted three exact cold failures.
+All valid objects and Foundation texts matched cold bytes. The separately
+linked objects agreed for P0, Q0 and P1. Widening the trailing comment by
+nine bytes started a new history. Both versions returned 42. Changing 8 to
+18 returned 68. A comment attached to the return changed the emitted
+Foundation text. An inserted newline changed the position observer's score
+from 40926 to 40928. Changing a string returned 132 instead of 130. Removing
+the comment delimiter activated the return and changed 42 to 18. Editing
+the skip grammar failed at 3:1 and restoring it recovered. An unknown
+binding moved from 5:12 to 6:12. The final restoration returned 42.
+
+The watch owner refused cancellation during submission. Denying diff scratch
+preserved the pending observation. Replacing the file with a question mark
+after collection and before compilation still produced the cold result for
+the frozen bytes. Separately, denying the first label allocation after the
+match component had been created returned status 1 and the driver's
+`Cannot allocate semantic storage` diagnostic. One node finalizer ran,
+no source or node loan survived the request, no object was present, the
+watch kept the pending image and retry produced the cold object. The
+55-save ownership stress repeated this handoff with invalid grammar,
+invalid source and recovery. Scoped ASan with leak checking and TSan each
+completed a 21-save object matrix with the refusal and retry. Two final
+TSan launches failed at the container's denied personality call before
+the third entered the fixture. The maps identify the allocator and pthread
+transport from `host.a(runtime-allocate.o)` and `host.a(tower_work_host.o)`.
+The disassembly records instrumentation in the real match builder and the
+materialization and retirement hooks. The fixture uses one synchronous
+request. Concurrent ownership and source-level Tower UBSan remain open.
+
+**Costs.** Host 12 was an AMD EPYC 7282 with 16 cores, SMT2, a 15.36-CPU
+quota and a 91,599,405,056-byte cgroup limit. Three warm-filesystem trials
+per mode ran one at a time under the host timing locks, pinned to CPU 6,
+in forward/reverse/forward order. Each process compiled four saves at one
+worker. The larger provider prepended the same editable program to the body
+of the repository's CRC-32 module. All 96 measured objects matched. The
+table gives median elapsed seconds, user plus system seconds and maximum
+resident KiB. The received direct and retained executables use the producer's
+driver revision. The two watched modes use the same current private link.
+
+| Four saves | Received direct | Received retained | Watched direct | Watched shared history |
+| --- | --- | --- | --- | --- |
+| 81 to 92 source bytes | 1.03 / 1.03 / 90412 | 1.05 / 1.04 / 104188 | 1.01 / 1.01 / 90468 | 1.02 / 1.02 / 90888 |
+| 787 to 798 source bytes | 1.03 / 1.02 / 90428 | 1.26 / 1.26 / 215968 | 1.03 / 1.02 / 90408 | 1.02 / 1.01 / 92076 |
+
+At the same-width comment edit the small retained capacity fell from
+15,746,239 to **322,109 bytes**. On the larger file it fell from
+183,806,171 to **1,701,937 bytes**. A separate timing link bracketed the
+actual copies inside the previous packer. The old small source/grammar
+copies totaled 24,932/73,742 bytes and took 8.52/13.25 microseconds. The
+larger copies totaled 1,288,770/454,286 bytes and took 61.08/77.18
+microseconds. These are sums of clock brackets at the calls. They exclude
+clearing the packed image and temporal publication. The new image submitted
+92 or 798 source bytes once and copied zero grammar payload bytes on either
+edit. Initial grammar payload copies totaled 1,982 bytes in each case.
+Median source submission including repair took 5.67/13.94 microseconds
+on the small/larger edit. Grammar lookup and validation on mapping misses
+took 2.00/2.27 microseconds. The observed hit lookups inside 271/1,615
+candidate visits took 12.34/57.22 microseconds, including any mapping
+miss work inside those brackets. The caller still walked the candidates,
+checked contextual actions and literals, delivered 24/138 mutable nodes
+and ran the full frontend once. The direct watched timings bound the
+end-to-end comparison.
+
+For the ordinary driver the base and candidate one-worker small medians
+were both 0.29 s elapsed and 0.28 s CPU, with 87948/88136 KiB RSS. At
+four requested workers they were 0.33/0.34 s elapsed, 0.35/0.36 s CPU
+and 94148/93540 KiB. On the larger provider the medians were 0.29/0.29 s
+elapsed, 0.28/0.28 s CPU and 88144/89108 KiB at one worker. At four they
+were 0.33/0.33 s elapsed, 0.34/0.34 s CPU and 94608/94268 KiB. These
+short invocations showed no profitable four-worker scaling. The ordinary
+driver never loads the private history fixture.
+
+The packet contains the executable and source bundle, raw comparisons,
+traces, diagnostics, maps, instrumentation scans, input identities and
+commands. Early unsuccessful checks include the missing host GNU time on
+PATH, a Tower declaration mismatch in the fixture, a missing runtime at
+the sanitizer tool link and the native test discovery rejection of an
+explicit sysroot. The focused build used the installed GNU time, the
+ordinary guest runtime for the tool link and a process-local view of the
+three SDK startup objects for the unmodified bootstrap test entry. The
+manager owns integration and publication. [Reproduction](../scaffolding/tests/watched_lexer/README.md)

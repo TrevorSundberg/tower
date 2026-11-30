@@ -18,6 +18,7 @@ cp "$example/offset.tower" "$d/original.tower"
 cp "$t/inputs/"*.tower "$d/"
 { cat "$d/original.tower"; echo '// label A'; } > "$d/comment_a.tower"
 sed 's/label A/label B/' "$d/comment_a.tower" > "$d/comment_b.tower"
+sed 's/label B/label B expanded/' "$d/comment_b.tower" > "$d/wide_comment.tower"
 sed 's/+ 5/+ 8/' "$d/comment_b.tower" > "$d/eight.tower"
 sed 's/+ 8/+ 18/' "$d/eight.tower" > "$d/eighteen.tower"
 sed 's/label A/label B/' "$d/location.tower" > "$d/location_b.tower"
@@ -27,9 +28,9 @@ sed 's/label A/label B/' "$d/string_a.tower" > "$d/string_b.tower"
 sed 's@// return@   return@' "$d/delimiter.tower" > "$d/active.tower"
 sed '/label A/a\    // inserted line' "$d/bad.tower" > "$d/bad_shifted.tower"
 sed 's@/#@/!@' "$d/grammar.tower" > "$d/changed_rule.tower"
-names=(original original comment_a comment_b eight eighteen location location_b newline position shifted string_a string_b delimiter active grammar changed_rule grammar bad bad_shifted original)
-expects=(ok repeat ok stop spell ok ok stop ok ok ok ok spell ok ok ok invalid ok invalid invalid ok)
-scores=(42 42 42 42 48 68 42 42 42 - - 130 132 42 18 42 - 42 - - 42)
+names=(original original comment_a comment_b eight eighteen location location_b newline position shifted string_a string_b delimiter active grammar changed_rule grammar bad bad_shifted original comment_b wide_comment)
+expects=(ok repeat ok stop spell ok ok stop ok ok ok ok spell ok ok ok invalid ok invalid invalid ok ok ok)
+scores=(42 42 42 42 48 68 42 42 42 - - 130 132 42 18 42 - 42 - - 42 42 42)
 tc=bootstrap/linux-x64/towerc
 "$tc" "$t/guest.tower" --jobs 1 --library -o "$out/guest.o"
 for emit in object foundation; do
