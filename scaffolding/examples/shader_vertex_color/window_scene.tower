@@ -55,7 +55,7 @@ fn vertex_color_record(cmd: VkCommandBufferHandle*, swap: WindowSwapchain*, inde
             convert(u64, convert(usize, scene.vertices) * sizeof(Point)), false);
     }
     if !scene.uploaded || scene.swapped != scene.uploaded_swap {
-        if scene.mode == VertexColorMode.Perspective {
+        if unequal_clip_w(scene.mode) {
             scene.data.values[1] = scene.swapped ? 0.75 : 0.5;
             upload_vertex_values(cmd, scene.colors.handle, bits(void*, &scene.data.values[0]),
                 convert(u64, sizeof(decltype(scene.data.values))), scene.uploaded);
@@ -95,7 +95,7 @@ fn vertex_color_receipt(scene: VertexColorScene*): bool {
     trace_handle("positions_buffer", bits(usize, scene.positions.handle));
     trace_handle("colors_buffer", bits(usize, scene.colors.handle));
     readback_number("bound_vertex_count", scene.vertices);
-    if scene.mode == VertexColorMode.Perspective {
+    if unequal_clip_w(scene.mode) {
         return vertex_stream_receipt("positions_sha256", bits(u8*, &scene.data.points[0]), convert(usize, scene.vertices) * sizeof(Point))
             && vertex_stream_receipt("values_sha256", bits(u8*, &scene.data.values[0]), sizeof(decltype(scene.data.values)));
     }

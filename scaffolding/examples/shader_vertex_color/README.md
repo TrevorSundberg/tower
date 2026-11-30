@@ -381,6 +381,21 @@ scaffolding/examples/shader_vertex_color/check_window build/vertex-window-w buil
 scaffolding/examples/shader_vertex_color/check_window build/vertex-window-w build/display-flat
 ```
 
+With the checked `bb8ff1d4` Linux driver, build the same window with the
+additional three-quarter fragment. The new selector uses the same unequal-w
+vertices and **C** edit. The pipeline checks the 384-byte module before use.
+
+```sh
+scaffolding/examples/vulkan_generated_draw/build build/vertex-window-factor --three-quarter
+build/vertex-window-factor/run --bound-vertex --three-quarter --adapter 0
+scaffolding/examples/shader_vertex_color/check_window build/vertex-window-factor build/display-factor --three-quarter
+```
+
+For this selector the desktop oracle multiplies the exact perspective ratio
+by 3/4 before UNORM rounding at each capture's resolution. It requires exact
+clear RGB, zero covered green and blue, red error at most 5/8 of a code,
+and the nearest red at all four probe centers in each frame.
+
 The perspective check uses the X11 desktop setup below. It verifies RGB at
 all 22,528 pixel centers across two 64×32 captures and an edited 192×96
 capture. Clear pixels and the green and blue channels must match exactly.
