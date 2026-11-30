@@ -1,6 +1,6 @@
 #requires -Version 7.4
 [CmdletBinding()]
-param([string]$Report = 'windows-transitions', [switch]$VSyncOnly, [switch]$MinimizeOnly)
+param([string]$Report = 'windows-transitions', [switch]$VSyncOnly, [switch]$MinimizeOnly, [switch]$BoundVertexOnly)
 
 $ErrorActionPreference = 'Stop'
 $dir = (New-Item -ItemType Directory -Path $Report).FullName
@@ -34,7 +34,7 @@ function Invoke-WindowProbe([string]$Argument, [string]$Name, [int]$Seconds, [st
 function Confirm-Runtime($app) {
     $deadline = [Diagnostics.Stopwatch]::StartNew()
     $names = 'SDL3.dll','vulkan-1.dll','vk_swiftshader.dll'
-    if ($Minimize) { $names += 'VkLayer_api_dump.dll' }
+    if ($Minimize -or $BoundVertexOnly) { $names += 'VkLayer_api_dump.dll' }
     do {
         if ($app.HasExited) { throw "Game exited during startup ($($app.ExitCode))" }
         $app.Refresh()
@@ -71,6 +71,7 @@ function Invoke-Game([string]$dir, [string]$Arguments, [switch]$Exclusive, [Diag
             Confirm-Runtime $app
             $arg = [string]$app.Id
             if ($Exclusive) { $arg = "--exclusive $arg" }
+            if ($BoundVertexOnly) { $arg = "--bound-vertex $arg" }
             if ($Minimize) { $arg = "--minimize $arg" }
             if ($VSync) { $arg = "--vsync $arg" }
             if ($FocusProbe) { Wait-WindowProbe $FocusProbe probe 80 $dir }
@@ -100,6 +101,18 @@ function Invoke-Game([string]$dir, [string]$Arguments, [switch]$Exclusive, [Diag
     } elseif ($gameExit -ne 0) { throw "Game exit $gameExit" }
 }
 
+function Enable-ApiDump([string]$case, [bool]$Detailed) {
+    $environment.VK_LAYER_PATH = & "$PSScriptRoot/stage_api_dump.ps1" -Package $package -Report $case
+    $hashes['VkLayer_api_dump.dll'] = '4f0431432e2491353dedfb6d652182b4bb199111abc6c23ca632337cd54c1a3b'
+    $environment.VK_INSTANCE_LAYERS = 'VK_LAYER_LUNARG_api_dump'
+    $environment.VK_APIDUMP_LOG_FILENAME = Join-Path $case vulkan.txt
+    $environment.VK_APIDUMP_FLUSH = 'true'
+    $environment.VK_APIDUMP_DETAILED = $Detailed.ToString().ToLowerInvariant()
+    if (!$Detailed) { $environment.VK_APIDUMP_OUTPUT_RANGE = '0-0' }
+    $environment.VK_APIDUMP_OUTPUT_FORMAT = 'text'
+    $environment | Out-File "$case/api_dump.txt" -Append -Width 512
+}
+
 function Invoke-ShaderCase([string]$reportRoot, [switch]$Minimize) {
     $name = if ($Minimize) { 'minimize' } else { 'vsync' }
     $case = (New-Item -ItemType Directory -Path "$reportRoot/$name").FullName
@@ -111,15 +124,7 @@ function Invoke-ShaderCase([string]$reportRoot, [switch]$Minimize) {
         $sources += "$PSScriptRoot/minimize_report.tower", "$PSScriptRoot/stage_api_dump.ps1"
         $environment = $environment.Clone()
         $hashes = $hashes.Clone()
-        $environment.VK_LAYER_PATH = & "$PSScriptRoot/stage_api_dump.ps1" -Package $package -Report $case
-        $hashes['VkLayer_api_dump.dll'] = '4f0431432e2491353dedfb6d652182b4bb199111abc6c23ca632337cd54c1a3b'
-        $environment.VK_INSTANCE_LAYERS = 'VK_LAYER_LUNARG_api_dump'
-        $environment.VK_APIDUMP_LOG_FILENAME = Join-Path $case vulkan.txt
-        $environment.VK_APIDUMP_FLUSH = 'true'
-        $environment.VK_APIDUMP_DETAILED = 'false'
-        $environment.VK_APIDUMP_OUTPUT_RANGE = '0-0'
-        $environment.VK_APIDUMP_OUTPUT_FORMAT = 'text'
-        $environment | Out-File "$case/api_dump.txt" -Append -Width 512
+        Enable-ApiDump $case $false
     }
     Get-FileHash -LiteralPath ($sources + @($archive, $observer, "$package/tower_vulkan_window.exe",
         "$package/triangle.spv", "$package/draw_color.spv")) | Export-Csv "$case/inputs.csv" -NoTypeInformation
@@ -153,27 +158,45 @@ try {
     if (!$IsWindows -or [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -ne 'X64' -or
         [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'X64') { throw 'Requires native x64 Windows with a visible input desktop' }
     $evidence = "$PSScriptRoot/../../../docs/evidence"
-    $archive = "$evidence/generated-draw-win64.zip"
-    $observer = "$evidence/win64_window_probe.exe"
-    $archiveHash = (Get-FileHash $archive).Hash
-    $probeHash = (Get-FileHash $observer).Hash
-    @(
-        "checkout=$env:GITHUB_SHA image=$env:ImageOS $env:ImageVersion"
-        "os=$([Environment]::OSVersion.Version) session=$((Get-Process -Id $PID).SessionId) session_name=$env:SESSIONNAME"
-        "game_source=9a370c5a546fd163319a29d7677a70f8e557eb00 baseline_run=46309030167"
-        "shader_baseline_run=46313528582 artifact=15329949994"
-        "logical_processors=$([Environment]::ProcessorCount) compiler=sealed app renderer=SwiftShader"
-        "tower_vulkan_window.exe --adapter 0 --frames 12000"
-        "$archiveHash  generated-draw-win64.zip"
-        "$probeHash  win64_window_probe.exe"
-        Get-CimInstance Win32_Processor | Select-Object Name,NumberOfCores,NumberOfLogicalProcessors | Out-String
-        Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion,CurrentHorizontalResolution,CurrentVerticalResolution | Out-String
-    ) | Set-Content "$dir/host.txt"
-    if ($archiveHash -ne '1066318e84bd22f7ed93372cd7e6b132bfee524fddb8555088fa92e8b2a87734' -or
-        $probeHash -ne '4f012edfa0f3efd404ace6b7664aa9e58a01530986971406f8a483986c3fb509') { throw 'Unexpected game archive or window probe digest' }
-    Expand-Archive -LiteralPath $archive -DestinationPath $package
-    Copy-Item -LiteralPath $observer -Destination $package
-    $observer = Join-Path $package win64_window_probe.exe
+    if ($BoundVertexOnly) {
+        if ($VSyncOnly -or $MinimizeOnly) { throw 'Select a single focused case' }
+        $archive = "$evidence/vertex-window-win64.zip"
+        $archiveHash = (Get-FileHash $archive).Hash
+        if ($archiveHash -ne 'bc6a4e1b05e9127c8cdb1d852a70dc5dc57de06a24a9502f7f48244685c56b62') { throw 'Unexpected bound-vertex archive' }
+        Expand-Archive -LiteralPath $archive -DestinationPath $package
+        $observer = Join-Path $package vertex_window_probe.exe
+        @(
+            "checkout=$env:GITHUB_SHA image=$env:ImageOS $env:ImageVersion"
+            "os=$([Environment]::OSVersion.Version) session=$((Get-Process -Id $PID).SessionId) session_name=$env:SESSIONNAME"
+            "game_source=f745e88359a37c1ff526e9cf85ca8fe4f01623c3 observer_source=22cb040a19124dcd082053429c032ed2693b0dfb"
+            "$archiveHash  vertex-window-win64.zip"
+            Get-CimInstance Win32_Processor | Select-Object Name,NumberOfCores,NumberOfLogicalProcessors | Out-String
+            Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion,CurrentHorizontalResolution,CurrentVerticalResolution | Out-String
+        ) | Set-Content "$dir/host.txt"
+        Get-ChildItem $package -File | Get-FileHash | Export-Csv "$dir/inputs.csv" -NoTypeInformation
+    } else {
+        $archive = "$evidence/generated-draw-win64.zip"
+        $observer = "$evidence/win64_window_probe.exe"
+        $archiveHash = (Get-FileHash $archive).Hash
+        $probeHash = (Get-FileHash $observer).Hash
+        @(
+            "checkout=$env:GITHUB_SHA image=$env:ImageOS $env:ImageVersion"
+            "os=$([Environment]::OSVersion.Version) session=$((Get-Process -Id $PID).SessionId) session_name=$env:SESSIONNAME"
+            "game_source=9a370c5a546fd163319a29d7677a70f8e557eb00 baseline_run=46309030167"
+            "shader_baseline_run=46313528582 artifact=15329949994"
+            "logical_processors=$([Environment]::ProcessorCount) compiler=sealed app renderer=SwiftShader"
+            "tower_vulkan_window.exe --adapter 0 --frames 12000"
+            "$archiveHash  generated-draw-win64.zip"
+            "$probeHash  win64_window_probe.exe"
+            Get-CimInstance Win32_Processor | Select-Object Name,NumberOfCores,NumberOfLogicalProcessors | Out-String
+            Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion,CurrentHorizontalResolution,CurrentVerticalResolution | Out-String
+        ) | Set-Content "$dir/host.txt"
+        if ($archiveHash -ne '1066318e84bd22f7ed93372cd7e6b132bfee524fddb8555088fa92e8b2a87734' -or
+            $probeHash -ne '4f012edfa0f3efd404ace6b7664aa9e58a01530986971406f8a483986c3fb509') { throw 'Unexpected game archive or window probe digest' }
+        Expand-Archive -LiteralPath $archive -DestinationPath $package
+        Copy-Item -LiteralPath $observer -Destination $package
+        $observer = Join-Path $package win64_window_probe.exe
+    }
     $hashes = & "$PSScriptRoot/stage_swiftshader.ps1" -Package $package -Report $dir
     $hashes['SDL3.dll'] = '66844f10251cc1c10619ed5d8e4e3224f564900ee6d69ba87d63de782addae40'
     $environment = @{
@@ -186,6 +209,24 @@ try {
         VK_LOADER_DRIVERS_DISABLE = $null
     }
     $environment | Out-File "$dir/swiftshader.txt" -Append -Width 512
+    if ($BoundVertexOnly) {
+        Enable-ApiDump $dir $true
+        $environment['SDL_EVENT_LOGGING'] = '1'
+        Invoke-Game $dir '--bound-vertex --adapter 0 --frames 12000'
+        $lines = Get-Content "$dir/app.stdout"
+        foreach ($receipt in 'windows','VK_KHR_win32_surface','SwiftShader Device (Subzero)','CPU (software)','driver_id=10',
+            'physical_device_index=0','swapchain_width=64','swapchain_height=32','swapchain_width=192','swapchain_height=96',
+            'presented_swapped_colors=0','presented_swapped_colors=1') {
+            if ($lines -cnotcontains $receipt) { throw "Missing game receipt $receipt" }
+        }
+        foreach ($call in 'vkCmdBindVertexBuffers','vkCmdDraw','vkAcquireNextImageKHR','vkQueueSubmit','vkQueuePresentKHR') {
+            $pattern = if ($call.StartsWith('vkCmd')) { "^$call\(.* returns void:" } else { "^$call\(.* returns VkResult VK_SUCCESS" }
+            if (!(Select-String -LiteralPath "$dir/vulkan.txt" -Pattern $pattern -Quiet)) { throw "Missing Vulkan trace receipt $call" }
+        }
+        Get-FileHash "$dir/*.bgrx" | Export-Csv "$dir/desktop.csv" -NoTypeInformation
+        'Bound vertex colors and resized Win32 desktop pixels passed on SwiftShader CPU' | Tee-Object "$dir/status.txt" -Append
+        return
+    }
     if ($VSyncOnly -and $MinimizeOnly) { throw 'Select a single focused case' }
     if ($MinimizeOnly) { Invoke-ShaderCase $dir -Minimize; return }
     if ($VSyncOnly) { Invoke-ShaderCase $dir; return }

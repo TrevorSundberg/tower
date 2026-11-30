@@ -17,6 +17,10 @@ on:
       - docs/evidence/generated-draw-win64.zip
   workflow_dispatch:
     inputs:
+      bound_vertex_only:
+        description: Check bound vertex buffers, C and resize on the Windows console
+        type: boolean
+        default: false
       minimize_only:
         description: Run only the focused decorated minimize and restore qualification
         type: boolean
@@ -40,9 +44,10 @@ jobs:
       - name: Exercise the sealed interactive game on SwiftShader
         shell: pwsh
         env:
+          BOUND_VERTEX_ONLY: ${{ inputs.bound_vertex_only }}
           MINIMIZE_ONLY: ${{ inputs.minimize_only }}
           VSYNC_ONLY: ${{ inputs.vsync_only }}
-        run: ./scaffolding/examples/vulkan_generated_draw/check_transitions.ps1 -VSyncOnly:($env:VSYNC_ONLY -eq 'true') -MinimizeOnly:($env:MINIMIZE_ONLY -eq 'true')
+        run: ./scaffolding/examples/vulkan_generated_draw/check_transitions.ps1 -VSyncOnly:($env:VSYNC_ONLY -eq 'true') -MinimizeOnly:($env:MINIMIZE_ONLY -eq 'true') -BoundVertexOnly:($env:BOUND_VERTEX_ONLY -eq 'true')
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
