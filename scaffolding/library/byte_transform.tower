@@ -1,0 +1,16 @@
+import tower;
+
+// Read and write hooks borrow the current invocation only. A null hook uses
+// ordinary storage. The output never aliases the input.
+struct ByteTransform {
+    context: void*;
+    load: function(u8, void*, u8*);
+    store: function(void, void*, u8*, u8);
+}
+fn transform_load(io: ByteTransform*, pointer: u8*): u8 {
+    return io == null ? *pointer : io.load(io.context, pointer);
+}
+fn transform_store(io: ByteTransform*, pointer: u8*, value: u8): void {
+    if io == null { *pointer = value; } else { io.store(io.context, pointer, value); }
+}
+var ByteTransformFunction: type = function(usize, ByteTransform*, u8*, usize, u8*);

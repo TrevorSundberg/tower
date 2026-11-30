@@ -1,5 +1,6 @@
 import tower;
 import .library.work_pool;
+import .library.byte_transform;
 
 // Borrowed component identities from one world, shared by every grammar reader.
 struct FrontendKinds {
@@ -41,6 +42,8 @@ struct CompilerGrammarCache {
     workers: WorkPool;
     workers_busy: bool;
     observer: GrammarObserver;
+    transform_context: void*;
+    transform_bytes: function(bool, void*, ByteTransformFunction, u8*, usize, u8*, usize*);
 }
 
 struct GrammarBuilder {

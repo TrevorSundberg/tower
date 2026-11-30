@@ -1,6 +1,9 @@
 import tower;
 import semantic_context_types;
 import semantic_attributes;
+import quoted_bytes;
+import grammar_types;
+import grammar_observer;
 import semantic_work_ids;
 import foundation_tags;
 import foundation_types;
@@ -253,6 +256,25 @@ fn sem_type_place(c: SemanticContext*, node: void*, value: FoundationNode*): boo
         || value.kind == KIndex || value.kind == KLoad;
 }
 
+fn sem_quoted_value(c: SemanticContext*, n: void*, text: u8*, name: vector(u8)*): bool {
+    var length = sem_length(text);
+    if length <= 2 { return true; }
+    var base = name.length;
+    if length > ~convert(usize, 0) - base || !vector_reserve(name, base + length) {
+        sem_scratch_error(c, n, WorkBudgetError.Memory); return false;
+    }
+    var used: usize = 0;
+    var world = compiler_node_world(c.program.root);
+    var cache = world == null ? null : compiler_world_grammar(world);
+    if cache == null || cache.transform_bytes == null
+        || !cache.transform_bytes(cache.transform_context, decode_quoted_bytes, text, length, name.data + base, &used) {
+        used = decode_quoted_bytes(null, text, length, name.data + base);
+    }
+    name.length += used;
+    name.data[name.length] = 0;
+    return true;
+}
+
 fn sem_operand_impl(c: SemanticContext*, n: void*, expected_type: FoundationType*): void* {
     if c.value_depth > 128 {
         sem_fail(c, n, "Foundation expression nesting limit is 128");
@@ -441,31 +463,7 @@ fn sem_operand_leaf(c: SemanticContext*, n: void*, expected_type: FoundationType
                     var step66 = sem_type_new(c, SU8, 1, null);
                     if !sem_ok(c) { return default; }
                     sem_set_type(&value.type, step66);
-                    var i: usize = 1;
-                    var length: usize = sem_length(text);
-                    loop {
-                        if !(i + 1 < length) {
-                            break;
-                        }
-                        var byte: u8 = text[i];
-                        if byte == 92 && i + 2 < length {
-                            i++;
-                            byte = text[i];
-                            if byte == 110 {
-                                byte = 10;
-                            } else {
-                                if byte == 114 {
-                                    byte = 13;
-                                } else {
-                                    if byte == 116 {
-                                        byte = 9;
-                                    }
-                                }
-                            }
-                        }
-                        sem_require(foundation_name_append(&value.name, byte));
-                        i++;
-                    }
+                    if !sem_quoted_value(c, n, text, &value.name) { return n; }
                 } else {
                     if expected_type != null {
                         sem_set_type(&value.type, expected_type);

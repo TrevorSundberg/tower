@@ -1,0 +1,63 @@
+import tower;
+import ..library.temporal_byte_transform;
+import ..library.byte_transform;
+import ..library.vector;
+import support;
+
+struct QuotedValues {
+    sites: vector(TemporalByteTransform);
+    reached: usize;
+    entered: usize;
+    refused: usize;
+    replay: bool;
+    trace: bool;
+}
+
+fn quoted_value(context: void*, body: ByteTransformFunction, text: u8*, length: usize, output: u8*, used: usize*): bool {
+    var values = bits(QuotedValues*, context);
+    var ordinal = values.reached++;
+    var before = values.entered;
+    defer {
+        if values.trace {
+            var hash: u64 = 14695981039346656037;
+            for (var i: usize = 0; i < length; i++) { hash = (hash ^ convert(u64, text[i])) * 1099511628211; }
+            printf("quoted_site=%zu length=%zu token_fnv64=%zu decode_entries=%zu\n",
+                ordinal, length, convert(usize, hash), values.entered - before, 0, 0);
+        }
+    }
+    if !values.replay {
+        values.entered++;
+        *used = body(null, text, length, output);
+        return true;
+    }
+    if ordinal == values.sites.length {
+        var site: TemporalByteTransform = default;
+        if !vector_push(&values.sites, site) { values.refused++; return false; }
+    }
+    if ordinal >= values.sites.length || !update_transform(&values.sites.data[ordinal], body, text, length, &values.entered) {
+        values.refused++;
+        return false;
+    }
+    var h = values.sites.data[ordinal].history;
+    *used = h.calls.data[0].result;
+    copy(output, h.bytes + length, *used);
+    return true;
+}
+
+fn trim_quoted_values(values: QuotedValues*, keep: usize): void {
+    while values.sites.length > keep { close_transform(&values.sites.data[--values.sites.length]); }
+    if keep == 0 { vector_dispose(&values.sites); }
+}
+
+fn quoted_bytes_live(values: QuotedValues*): usize {
+    var bytes = values.sites.capacity * sizeof(TemporalByteTransform);
+    foreach (var &site in &values.sites) {
+        var h = site.history;
+        bytes += history_bytes(h);
+        if h == null { continue; }
+        bytes += h.byte_traces.capacity * sizeof(decltype(*h.byte_traces.data))
+            + h.selections.capacity * sizeof(decltype(*h.selections.data));
+        foreach (var &trace in &h.byte_traces) { bytes += (trace.slots.capacity + trace.producers.capacity) * sizeof(u32); }
+    }
+    return bytes;
+}

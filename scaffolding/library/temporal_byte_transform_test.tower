@@ -1,0 +1,33 @@
+import library.testing;
+import byte_transform;
+import temporal_byte_transform;
+
+// An independent stream client selects one of two lanes and copies its value.
+fn choose(io: ByteTransform*, input: u8*, length: usize, output: u8*): usize {
+    var which: usize = transform_load(io, input) == 0 ? 1 : 2;
+    transform_store(io, output, transform_load(io, input + which));
+    return 1;
+}
+
+test() {
+    var slot: TemporalByteTransform = default;
+    defer close_transform(&slot);
+    var bytes: u8[3] = {0, 7, 7};
+    var entries: usize = 0;
+    var length = sizeof(decltype(bytes));
+    assert(update_transform(&slot, choose, &bytes[0], length, &entries));
+    assert(entries == 1 && slot.history.bytes[length] == 7);
+    bytes[2] = 9;
+    assert(update_transform(&slot, choose, &bytes[0], length, &entries));
+    assert(entries == 1 && slot.history.bytes[length] == 7);
+    bytes[2] = 7;
+    bytes[0] = 1;
+    assert(update_transform(&slot, choose, &bytes[0], length, &entries));
+    assert(entries == 2 && slot.history.bytes[length] == 7);
+    bytes[1] = 12;
+    assert(update_transform(&slot, choose, &bytes[0], length, &entries));
+    assert(entries == 2 && slot.history.bytes[length] == 7);
+    bytes[2] = 13;
+    assert(update_transform(&slot, choose, &bytes[0], length, &entries));
+    assert(entries == 3 && slot.history.bytes[length] == 13);
+}

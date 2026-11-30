@@ -10,6 +10,7 @@ import .library.work_budget_types;
 import linux_build_commands;
 import linux_edit_archives as publication;
 import .tests.temporal_units.disk_session;
+import .tests.temporal_units.quoted_values;
 
 extern fn getpid(): i32;
 
@@ -34,7 +35,7 @@ fn resident_save(session: DiskSession*, unit: DiskUnit*, object: u8*, depfile: u
     var ok = write_library_edge(session, unit, object, depfile, null);
     printf("service_pid=%zu charged=%zu histories=%zu products=%zu\n", convert(usize, getpid()),
         unit.batch == null ? 0 : frontend_units_work_budget(unit.batch).used_bytes,
-        live_inputs(&unit.inputs), unit.products.raw.capacity + unit.products.object.capacity, 0, 0);
+        live_inputs(&unit.inputs) + quoted_bytes_live(&unit.quoted), unit.products.raw.capacity + unit.products.object.capacity, 0, 0);
     return ok;
 }
 
@@ -52,7 +53,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     var b: Build = {tc:getenv("TC"), src:getenv("SRC"), sdk:getenv("SDK"), target:"x86_64-pc-linux-gnu", ..default};
     b.bedrock = path(b.src, "bedrock.tower"); b.foundation = path(b.src, "foundation.tower");
     defer bytes_dispose(&b.bedrock); defer bytes_dispose(&b.foundation);
-    var session: DiskSession = { workers:1, retained:true, import_probe:true, resources:b.src,
+    var session: DiskSession = { workers:1, retained:true, import_probe:true, retain_quoted:!once, resources:b.src,
         trace:getenv("TOWER_UNIT_TRACE") != null, ..default };
     if !ordinary && !fresh {
         session.bedrock = service.read(b.src, "bedrock.tower"); session.foundation = service.read(b.src, "foundation.tower");

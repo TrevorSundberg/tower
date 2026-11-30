@@ -9,6 +9,7 @@ import ..library.work_gate;
 import support;
 import file_inputs;
 import body_repair;
+import quoted_values;
 
 extern fn getchar(): i32;
 extern fn fflush(stream: void*): i32;
@@ -23,12 +24,14 @@ struct DiskUnit {
     products: UnitProducts;
     reused: usize;
     rechecked: usize;
+    quoted: QuotedValues;
 }
 struct DiskSession {
     workers: usize;
     retained: bool;
     body: bool;
     import_probe: bool;
+    retain_quoted: bool;
     trace: bool;
     resources: u8*;
     bedrock: ByteBuffer;
@@ -40,6 +43,7 @@ fn release_unit(unit: DiskUnit*): void {
     frontend_units_close(unit.batch);
     unit.batch = null;
     finish_inputs(&unit.inputs, false);
+    trim_quoted_values(&unit.quoted, 0);
 }
 
 // Input files are frozen from the client's build byte to the reply. Standard
@@ -97,7 +101,16 @@ fn refresh(session: DiskSession*, unit: DiskUnit*, library: bool): bool {
             frontend_modules_observe_disk(env, bits(void*, &unit.inputs), observe_input);
         }
         if session.trace { compiler_world_grammar(world).observer = { context: bits(void*, &unit.counts), event: observe }; }
+        if (session.retain_quoted || session.trace) && session.workers == 1 {
+            unit.quoted.trace = session.trace;
+            unit.quoted.replay = session.retain_quoted;
+            compiler_world_grammar(world).transform_context = bits(void*, &unit.quoted);
+            compiler_world_grammar(world).transform_bytes = quoted_value;
+        }
         while !frontend_units_step(unit.batch, true) {}
+        compiler_world_grammar(world).transform_bytes = null;
+        compiler_world_grammar(world).transform_context = null;
+        trim_quoted_values(&unit.quoted, unit.quoted.reached);
         compiler_world_grammar(world).observer = default;
         frontend_modules_observe_disk(env, null, null);
         if session.import_probe && session.trace {
@@ -145,6 +158,7 @@ fn counter_gate(session: DiskSession*): void* {
 }
 
 fn write_library_edge(session: DiskSession*, unit: DiskUnit*, object: u8*, depfile: u8*, gate: void*): bool {
+    unit.quoted.reached = 0; unit.quoted.entered = 0; unit.quoted.refused = 0;
     unit.counts = { gate:gate, ..default };
     var ok = refresh(session, unit, true);
     if ok {
@@ -162,6 +176,8 @@ fn write_library_edge(session: DiskSession*, unit: DiskUnit*, object: u8*, depfi
         assert(unlink(depfile) == 0 || *__errno_location() == 2, "withdraw depfile");
     }
     if session.trace {
+        if session.workers == 1 { printf("quoted_calls=%zu decode_entries=%zu direct_fallbacks=%zu quoted_live=%zu\n",
+            unit.quoted.reached, unit.quoted.entered, unit.quoted.refused, quoted_bytes_live(&unit.quoted), 0, 0); }
         printf("content_hits=%zu optimizations=%zu\n", unit.counts.content_hits, unit.counts.optimizations, 0, 0, 0, 0);
         printf("builds=%zu bodies=%zu lowers=%zu backend_lowers=%zu equal_ir=%zu emits=%zu\n",
             unit.builds, unit.counts.bodies, unit.counts.lower_jobs, unit.counts.backend_lowers,

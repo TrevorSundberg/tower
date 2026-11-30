@@ -164566,3 +164566,34 @@ a Google fallback adapter. That leaves the hardware CI failure open.
 Continuation `4fd43eae-79c6-446e-bbc9-61f4faf273ff` has the verified
 hardware and software evidence to qualify a CI launch with a real GPU,
 the existing pixel assertions and an immediate adapter diagnostic.
+
+### Native retained compiler reading quoted operands after an imported edit
+
+Worker 0380db03, based on 524e01b0. The input archive from 7898c5cb and
+its nine required members passed SHA-256 verification. On host 10 the
+ordinary Linux SDK recipe reproduced 156 Body and 129 Lower entries,
+one backend lowering and one object emit for the 57-byte comment insertion
+in driver_options.tower. Its 74-file cold SDK matched the preceding
+expression revision. The process built compiler/units/host_linux_driver.tower
+through its real disk imports. The observation was a resolver result with
+changed file bytes. In disk_session.refresh, disk_matches returned false,
+the coordinator closed the joined batch and frontend_unit_compile installed
+both baselines before frontend_compile_sources entered semantic_compile.
+The old body work and its query tickets belong to the retired world.
+
+The candidate keeps a narrower result from sem_operand_leaf. After the
+current parser produces the token spelling and the checker validates the
+expected type, the quoted operand decoder reads its interior bytes. A
+single-lane edit session lends the current compiler world an owner of
+temporal histories for these calls. The only captured code is the transform
+in this running executable. The new program receives its own type, source
+positions, output storage and diagnostic state. The experiment measures
+that decode separately from Body and Lower kernel entries.
+
+In the first implementation every reached nonempty quoted operand kept a
+two-region TemporalHistory. The fresh compile entered 108 decoders. The
+same-width version literal edit entered one, and moving the unchanged return
+by a comment line entered zero. The comment receipt retained 620,054 bytes
+for these histories. The earlier invalid-source run retired them on refusal.
+A second trial projects the original input-version reads from each successful
+call into owned ranges to measure the retention cost separately.

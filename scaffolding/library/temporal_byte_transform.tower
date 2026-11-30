@@ -1,0 +1,69 @@
+import tower;
+import byte_transform;
+import temporal_history;
+
+// One serial owner per call site. Only the transform identity, its counted
+// byte input and the native frame ABI determine the result. The output
+// borrows the history until its next repair or disposal.
+struct TemporalByteTransform {
+    history: TemporalHistory*;
+    seed: TemporalWrite;
+    body: ByteTransformFunction;
+    length: usize;
+}
+fn frame_byte(context: void*, address: u8*): u8 {
+    return convert(u8, temporal_record_load(bits(TemporalFrame*, context), address, 1));
+}
+fn frame_byte_store(context: void*, address: u8*, value: u8): void {
+    temporal_record_store(bits(TemporalFrame*, context), address, convert(u64, value), 1);
+}
+fn run_byte_transform(frame: TemporalFrame*, arguments: u8*): usize {
+    var body = *bits(ByteTransformFunction*, arguments);
+    var length = frame.history.size / 2;
+    var base = frame.history.bytes;
+    var io: ByteTransform = { bits(void*, frame), frame_byte, frame_byte_store };
+    var written = body(&io, base, length, base + length);
+    if written > length { frame.failed = true; return 0; }
+    // Fixed store order permits a different escape sequence on repair.
+    for (var i = written; i < length; i++) { frame_byte_store(io.context, base + length + i, 0); }
+    return written;
+}
+fn close_transform(slot: TemporalByteTransform*): void {
+    if slot.history != null { temporal_destroy(slot.history); }
+    *slot = default;
+}
+// A body emits one ordered byte per output slot through the supplied hooks.
+// Refusal leaves no readable result. The caller can use the ordinary body.
+fn update_transform(slot: TemporalByteTransform*, body: ByteTransformFunction, input: u8*, length: usize,
+    entries: usize*): bool {
+    if length == 0 || length > temporal_row_limit / 4 { return false; }
+    if slot.length != length || slot.body != body { close_transform(slot); }
+    var fresh = slot.history == null;
+    if fresh {
+        slot.history = temporal_create();
+        if slot.history == null || temporal_record_region(slot.history, length * 2) == null {
+            close_transform(slot); return false;
+        }
+        slot.length = length;
+        slot.body = body;
+    }
+    var h = slot.history;
+    var edit = temporal_edit(h);
+    if edit.owner == null { close_transform(slot); return false; }
+    var ok = true;
+    if fresh {
+        slot.seed = temporal_store_at(edit, temporal_point(h), h.bytes, input, length);
+        ok = slot.seed.owner != null;
+    } else { ok = temporal_replace(edit, slot.seed, input); }
+    var status = temporal_repair(edit);
+    if !ok || status != TemporalStatus.Ok { close_transform(slot); return false; }
+    *entries += h.reruns;
+    if fresh {
+        temporal_run(h, run_byte_transform, bits(u8*, &body), sizeof(ByteTransformFunction));
+        (*entries)++;
+        if h.status != TemporalStatus.Ok || !temporal_allow_variable_reads(h, 0) {
+            close_transform(slot); return false;
+        }
+    }
+    return true;
+}

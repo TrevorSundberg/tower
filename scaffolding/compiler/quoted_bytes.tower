@@ -1,0 +1,18 @@
+import tower;
+import .library.byte_transform;
+
+// The ordinary parser has selected a quoted token. Read its interior and
+// return the number of decoded bytes. A trailing unpaired slash is literal.
+fn decode_quoted_bytes(io: ByteTransform*, text: u8*, length: usize, output: u8*): usize {
+    var used: usize = 0;
+    for (var i: usize = 1; i + 1 < length; i++) {
+        var byte = transform_load(io, text + i);
+        if byte == 92 && i + 2 < length {
+            byte = transform_load(io, text + ++i);
+            if byte == *"n" { byte = 10; }
+            else { if byte == *"r" { byte = 13; } else { if byte == *"t" { byte = 9; } } }
+        }
+        transform_store(io, output + used++, byte);
+    }
+    return used;
+}
