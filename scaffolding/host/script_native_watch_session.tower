@@ -1,0 +1,83 @@
+import script_native_linux;
+import script_watch_resolver;
+import file_watch_linux;
+import driver_support;
+import driver_platform;
+import .library.script_native_watch;
+import .library.script_watch;
+import .library.vector;
+
+struct NativeWatchClient {
+    status: ScriptNativeWatch;
+    bridge: ScriptWatchResolver;
+    descriptors: vector(WatchPoll);
+}
+
+export fn script_native_watch_open(module: ScriptModule*, namespace_id: u64): ScriptNativeWatch* {
+    var c = alloc(NativeWatchClient, 1);
+    if c == null { return null; }
+    *c = default;
+    if !script_watch_open_with(&c.bridge, *module, namespace_id, script_native_install) {
+        free(c); return null;
+    }
+    c.status.source = c.bridge.resolver.source.data;
+    return &c.status;
+}
+
+fn native_watch_tick(c: NativeWatchClient*): ScriptNativeEvent {
+    var b = &c.bridge;
+    var now = driver_clock();
+    var status = script_watch_collect(b, now);
+    if status == ScriptWatchStatus.Waiting { return ScriptNativeEvent.Idle; }
+    if status == ScriptWatchStatus.Ok || status == ScriptWatchStatus.Idle {
+        if b.refused && status == ScriptWatchStatus.Idle { return ScriptNativeEvent.Idle; }
+        var refused = b.refused;
+        status = script_watch_flush(b, now, 0, ~convert(usize, 0));
+        var r = &b.resolver;
+        c.status.entries = b.calls;
+        c.status.compilations = r.compilations;
+        c.status.generation = r.owner.revision.generation;
+        if r.active != null {
+            c.status.retained = r.owner.history.calls.length;
+            c.status.value = r.owner.history.calls.data[0].result;
+        }
+        c.status.repairs = b.repairs;
+        if status == ScriptWatchStatus.Rejected { return ScriptNativeEvent.Rejected; }
+        if status == ScriptWatchStatus.Ok || (refused && status == ScriptWatchStatus.Idle) { return ScriptNativeEvent.Published; }
+        if status == ScriptWatchStatus.Idle { return ScriptNativeEvent.Idle; }
+    }
+    driver_error("Cannot service Linux script watch: ", b.resolver.source.data);
+    return ScriptNativeEvent.Failed;
+}
+
+export fn script_native_watch_service(watch: ScriptNativeWatch*, wake_fd: i32, timeout_ms: i32): ScriptNativeEvent {
+    var c = bits(NativeWatchClient*, watch);
+    watch.entries = 0;
+    watch.repairs = 0;
+    if timeout_ms < -1 || wake_fd < -1 { return ScriptNativeEvent.Failed; }
+    // Observe a shutdown requested during the previous join before opening any new inputs.
+    if c.bridge.dirty || c.bridge.revision == 0 { timeout_ms = 0; }
+    var fds = &c.descriptors;
+    fds.length = 0;
+    if !vector_push(fds, init(WatchPoll) {fd: wake_fd, events: 1, ..default}) { return ScriptNativeEvent.Failed; }
+    for (var i: usize = 0; i < c.bridge.linux.count; i++) {
+        var source = &c.bridge.linux.sources[i].watch;
+        if source.name == null || source.pending {
+            if timeout_ms < 0 || timeout_ms > 100 { timeout_ms = 100; }
+        }
+        if source.name != null && !vector_push(fds, init(WatchPoll) {fd: source.fd, events: 1, ..default}) {
+            return ScriptNativeEvent.Failed;
+        }
+    }
+    var n = poll(fds.data, fds.length, timeout_ms);
+    if n < 0 { return *__errno_location() == watch_eintr ? ScriptNativeEvent.Idle : ScriptNativeEvent.Failed; }
+    if fds.data[0].returned != 0 { return ScriptNativeEvent.Wake; }
+    return native_watch_tick(c);
+}
+
+export fn script_native_watch_close(watch: ScriptNativeWatch*): void {
+    var c = bits(NativeWatchClient*, watch);
+    if !script_watch_close(&c.bridge) { trap("Cannot retire native script watch", 0); }
+    vector_dispose(&c.descriptors);
+    free(c);
+}

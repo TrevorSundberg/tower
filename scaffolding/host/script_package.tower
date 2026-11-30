@@ -31,14 +31,18 @@ fn uses_script_library(modules: void*): bool {
     return false;
 }
 
+fn script_library_paths(request: DriverRequest*, name: u8*, library: ByteBuffer*, fallback: ByteBuffer*): bool {
+    library.length = 0; fallback.length = 0;
+    return script_parent(request.foundation_path.data, library) && driver_text(library, name) && host_text_terminate(library)
+        && driver_text(fallback, request.root) && driver_text(fallback, "/") && driver_text(fallback, name) && host_text_terminate(fallback);
+}
+
 fn driver_script_package(request: DriverRequest*, program: SemanticProgram*, modules: void*, output: u8*, package: ScriptPackage*): bool {
     if !uses_script_library(modules) { return true; }
     var library: ByteBuffer = default; defer bytes_dispose(&library);
     var fallback: ByteBuffer = default; defer bytes_dispose(&fallback);
     var paths: vector(u8*) = default; defer vector_dispose(&paths);
-    if !script_parent(request.foundation_path.data, &library) || !driver_text(&library, "library/script_import.tower")
-        || !host_text_terminate(&library) || !driver_text(&fallback, request.root)
-        || !driver_text(&fallback, "/library/script_import.tower") || !host_text_terminate(&fallback)
+    if !script_library_paths(request, "library/script_import.tower", &library, &fallback)
         || !script_descriptors(program, modules, library.data, fallback.data, &paths) {
         driver_error("Cannot inspect script import descriptors for ", request.source_path.data); return false;
     }
@@ -46,11 +50,21 @@ fn driver_script_package(request: DriverRequest*, program: SemanticProgram*, mod
     if !backend_x64_gnu_target(request.options.target) {
         driver_error("Script packages require the Linux x64 GNU target: ", request.options.target); return false;
     }
+    // Only the SDK module opts the link into LLVM. A same-named project import
+    // can coexist with an ordinary checked script descriptor.
+    if !script_library_paths(request, "library/script_native_watch.tower", &library, &fallback) {
+        driver_error("Cannot resolve the native watch module for ", request.source_path.data); return false;
+    }
+    for (var i: usize = 0; i < frontend_modules_used_count(modules); i++) {
+        var file = frontend_modules_used_name(modules, i);
+        if driver_same(file, library.data) || driver_same(file, fallback.data) { package.native_watch = true; break; }
+    }
     return driver_platform_package_scripts(request, &paths, output, package);
 }
 
 struct ScriptOutput { destination: ByteBuffer; temporary: ByteBuffer; replaced: bool; }
 struct ScriptPackage {
+    native_watch: bool; link_count: usize;
     inputs: DriverArguments; outputs: vector(ScriptOutput); directories: DriverArguments;
     install_directory: void*; published: bool;
 }

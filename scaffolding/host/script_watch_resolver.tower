@@ -23,7 +23,7 @@ struct ScriptWatchResolver {
     revision: u64;
     dirty: bool;
     refused: bool;
-    calls: usize;
+    calls: usize; repairs: usize;
 }
 
 fn script_watch_files_close(files: vector(ScriptWatchFile)*): void {
@@ -157,8 +157,9 @@ fn script_watch_submit(b: ScriptWatchResolver*, ticket: ScriptWatchTicket, edits
         driver_error("Expected two input bytes in ", b.input.data); return false;
     }
     if count == 1 && edits[0].key == first.key && r.active != null && script_probe(&r.active.inputs, b.input.data) == null {
-        var ok = temporal_guest_repair(&r.owner, r.owner.revision, input.data, input.size);
-        b.calls = r.owner.history.reruns;
+        var ok = script_repair_counted(r, input.data, input.size);
+        b.calls = r.load.calls;
+        b.repairs = r.owner.history.reruns;
         if !ok { driver_error("Script input repair refused for ", b.input.data); }
         return ok;
     }
@@ -180,13 +181,14 @@ fn script_watch_submit(b: ScriptWatchResolver*, ticket: ScriptWatchTicket, edits
     if seed == null || !script_begin_owned(r, &offered) { return false; }
     var result = script_finish_input(r, seed.bytes.data, seed.bytes.length, true);
     b.calls = r.load.calls;
+    if r.load.unchanged { b.repairs = r.owner.history.reruns; }
     b.dirty = true;
     return result != TemporalGuestChange.Refused;
 }
 
 fn script_watch_flush(b: ScriptWatchResolver*, now: u64, quiet: u64, limit: usize): ScriptWatchStatus {
     if b.resolver.worker != null || b.resolver.owner.busy { return ScriptWatchStatus.Busy; }
-    b.calls = 0;
+    b.calls = 0; b.repairs = 0;
     var w = &b.linux.controller;
     var status = script_flush(ScriptWatchResolver, w, script_ticket(w), now, quiet, limit, b, script_watch_submit);
     if status == ScriptWatchStatus.Rejected { b.refused = true; }

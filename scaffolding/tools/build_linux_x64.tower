@@ -173,6 +173,11 @@ fn build(edit_status: i32*): bool {
     var service_ar: u8*[4] = {getenv("ARCHIVER"), "rcs", "package/share/tower/script-linux-x64.a", null};
     if !install(&b) || compile(&b, "compiler/units/script_linux_x64.tower", "script-session.o", "object", false) != 0
         || !tool_process_argument(&service, null) || !run(&service_ar[0], service.data) { return false; }
+    var native_ar: u8*[7] = {getenv("ARCHIVER"), "rcs", "package/share/tower/script-native-linux-x64.a",
+        "script-native-session.o", "tower-backend-native.o", "backend_registry_runtime.o", null};
+    var end: u8*[1] = {null};
+    if compile(&b, "compiler/units/script_native_linux_x64.tower", "script-native-session.o", "object", false) != 0
+        || !run(&native_ar[0], &end[0]) { return false; }
     if mode == null { return link(&b, objects.data); }
     var selected: Unit* = null;
     foreach (var &unit in &units) {

@@ -1,0 +1,49 @@
+// Package in a private copy of examples/script_import. The path is relative
+// to the installed binary, and only that installation's input is changed.
+import tower;
+import library.testing;
+import library.script_import;
+import library.script_native_watch;
+
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fwrite(bytes: u8*, element_size: usize, count: usize, file: void*): usize;
+extern fn fclose(file: void*): i32;
+extern fn asprintf(path: u8**, format: u8*, source: u8*): i32;
+extern fn rename(source: u8*, destination: u8*): i32;
+extern fn pipe(pair: i32*): i32;
+extern fn write(fd: i32, bytes: u8*, count: usize): i64;
+extern fn close(fd: i32): i32;
+
+fn save_input(path: u8*, bytes: u8*): void {
+    var stage: u8* = null;
+    assert(asprintf(&stage, "%s.new", path) >= 0);
+    defer free(stage);
+    var f = fopen(stage, "wb");
+    assert(f != null && fwrite(bytes, 1, 2, f) == 2 && fclose(f) == 0);
+    assert(rename(stage, path) == 0);
+}
+
+script import "scripts/score.tower" as score;
+var watch = script_native_watch_open(&score, 1);
+assert(watch != null);
+assert(script_native_watch_service(watch, -1, 0) == ScriptNativeEvent.Published);
+assert(watch.value == 21 && watch.entries == 1 && watch.retained == 1 && watch.repairs == 0);
+var initial = watch.generation;
+var input: u8* = null;
+assert(asprintf(&input, "%s.input", watch.source) >= 0);
+save_input(input, "P0");
+assert(script_native_watch_service(watch, -1, 10) == ScriptNativeEvent.Idle);
+assert(watch.entries == 0 && watch.repairs == 0);
+save_input(input, "P1");
+assert(script_native_watch_service(watch, -1, 1000) == ScriptNativeEvent.Published);
+assert(watch.value == 21 && watch.entries == 0 && watch.repairs == 0);
+save_input(input, "Q1");
+assert(script_native_watch_service(watch, -1, 1000) == ScriptNativeEvent.Published);
+assert(watch.value == 22 && watch.entries == 1 && watch.repairs == 1 && watch.generation == initial);
+assert(watch.compilations == 1 && watch.retained == 1);
+var signal: i32[2];
+assert(pipe(&signal[0]) == 0 && write(signal[1], "q", 1) == 1);
+assert(script_native_watch_service(watch, signal[0], -1) == ScriptNativeEvent.Wake);
+assert(close(signal[0]) == 0 && close(signal[1]) == 0);
+script_native_watch_close(watch);
+free(input);
