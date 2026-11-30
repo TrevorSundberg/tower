@@ -156453,3 +156453,84 @@ Evidence packets are `ad12a557-bf09-4c05-8e56-e98f42e30291`
 (`0f1f4c2b19bac29706d49ff077a10bb5a6655e355deacbccdbd86923117d5340`)
 and `f4638cd6-50c0-4532-9ad9-b38759e4c88f`
 (`b70d67a9fa1c1fde2d5f0fbd9c3b2507b22a681f95adb05cfaf3986b10c80028`).
+
+### Host 2 exact-source Linux script package check, 095107b3
+
+Assignment c4bafc95-0075-4dc0-a8b4-d366131c6a41 stopped before packaging.
+The manager bundle verified against 79f49b71 and ecf751c0. Its main is
+095107b3d9d55579d1250082b8b87fdf32872771 and the example host blob is
+1a006549e274ba17646d467a06e576786bf0913f. The producer archive and its
+source bundle matched the supplied SHA-256 manifest.
+
+On Linux x86-64, Ryzen 5 3600, LLVM 19.1.7, the documented native build
+with the checked-in bootstrap (SHA-256 45cf8ad49f7f419825f096068183ea3b49ed9b865b6a8373621264d739926f3e)
+and one compiler lane built towerc. Both check-script-native and
+check-script-import independently returned 1 building script-host.o.
+At host.tower:87:19 the parser reported “Missing '{' before 'if'.”
+The receipt selection uses an else followed directly by an if. The newly
+built driver reproduced the same diagnostic on the generated entry with
+the same target and language paths. Two standalone formatter attempts
+had separate invocation errors. All attempt logs are in the packet.
+
+Both provider fixtures passed as direct controls. The static client and
+both script syntax round-trips printed 42. A relocated copy of the supplied
+79f49b71 host, with P0 then p0, printed score=42 compiles=1 and reruns
+0, 1, 1 for b, f, b. Its retained native trace contains five entry stops
+and five load hooks. It prints calls=0 on refusal. These observations belong
+to the producer binary. The requested freeze produced no executable for
+relocated mode checks, timing, RSS comparison, packaging, or HTTP verification.
+The separate parser reproduction took 0.58 s wall, 0.44 s user and 0.13 s
+system, with peak RSS 134084 KiB. This measures a failed compilation.
+
+Public main at 60ad4083 records the same failure and assigns the direct
+one-file successor f6229d1e33f917de4e9f9a357725f6317a1ad7da to
+07b8712b-a43b-42db-9d6a-25916422be0d for packaging. The release gate
+for 095107b3 is failed. No candidate Pages commit was produced.
+
+### Browser compiler self-edit, imported sibling transfer and Linux host review
+
+On four pinned EPYC 7302 cores the browser worker built the compiler in Chromium
+and adopted the resulting generation. The manager compared all 28 named SHA-256
+values (25 objects and three linked reactors) between retained and cold generation
+for full build, repeat, comment, operator change, undo and convergence. The
+comment edit entered the two units importing `compiler/interpreter.tower`,
+reused the other 23 objects and reached equal LLVM in both affected units.
+The operator edit emitted two objects and changed the guest result from 4 to 7.
+The worker recorded 43.67/45.73 seconds for full build, 5.24/39.79 for repeat,
+7.95/39.17 for comment and 10.56/39.48 for the operator change (retained/cold,
+one observation per arm). The affected checked programs were disposed after use
+and the three reactors linked on every successful build. The candidate captures
+completed import paths for a fixed project namespace. Its selective path
+accepts one changed existing compiler source. Source `c15458a5` and
+the six ledgers are preserved in worker report `921f01ec`, packet SHA-256
+`9ef216ec3381505ff73524f26587e9061dcd9d854dad48a34c3912886e5f9301`.
+Assignment `2d62401a` qualifies the combined browser sources and distribution.
+
+Worker `f79e7173` captured two parameter reads and rebound both to the new
+function's parameter after disposing the old frontend. The manager compared
+fixed- and variable-length edit replies, objects, depfiles, linked guests,
+Foundation and actual output against the reference at one and four workers.
+Body entries fell from seven to five, with eight lowering entries in both arms.
+The checked Foundation and guest output also matched the independent cold arm.
+The worker found no consistent wall-time improvement. Inspection of
+`parameter_transfer.tower` in `00762c11` found that eligibility depends on
+exact source tokens for a print-plus-return body and a literal untaken arm,
+one changed decimal, and stock library digests. The trial stays available
+with its fixture and sanitizer evidence. Assignment `7323a45a` uses those
+comparisons to test a transfer driven by recorded reads and fresh bindings.
+The packet SHA-256 is
+`c847d6107d23ace13440d8f35eedfdfaa9ce7a4d77f34de686b473e57d58b1dd`;
+all 2,426 indexed files matched.
+
+For the Linux download the manager verified all 30 indexed evidence files and
+the three embedded bundles from `c4bafc95` (packet SHA-256
+`54171e2eaf93104c8f7fda54b8df7b0e1a6275755aa4c445632cb0a2714a99a7`).
+An independent one-unit bootstrap compile reproduced the line 87 parser failure
+from the exact host blob and wrote no object. With the host source from public
+`5a9d6574`, the same compiler, resources, one job and x86_64-pc-linux-gnu
+target produced an ELF64 relocatable object exporting main and host_score.
+This checked the source correction. The relocated executable and download
+qualification belongs to `07b8712b`. The earlier supplied binary repeated
+its previous input-repair count on a source request. No download was produced
+from the rejected snapshot. This journal-only publication changes no runtime
+asset or performance characteristic.
