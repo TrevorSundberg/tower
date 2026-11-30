@@ -1,0 +1,51 @@
+import tower;
+
+// Independent Win32 controller. Windows owns the target window and its state.
+struct WinWindow {}
+struct Rect { left: i32; top: i32; right: i32; bottom: i32; }
+struct Point { x: i32; y: i32; }
+extern fn FindWindowA(class_name: u8*, caption: u8*): WinWindow*;
+extern fn GetClientRect(window: WinWindow*, rect: Rect*): i32;
+extern fn ClientToScreen(window: WinWindow*, origin: Point*): i32;
+extern fn IsIconic(window: WinWindow*): i32;
+extern fn GetWindowThreadProcessId(window: WinWindow*, pid: u32*): u32;
+extern fn PostMessageA(window: WinWindow*, message: u32, wparam: usize, lparam: i64): i32;
+extern fn __getmainargs(argc: i32*, argv: u8***, env: u8***, expand: i32, startup: i32*): i32;
+extern fn strcmp(a: u8*, b: u8*): i32;
+extern fn printf(format: u8*, hwnd: usize, pid: u32, tid: u32, iconic: i32, x: i32, y: i32, width: i32, height: i32): i32;
+extern fn exit(code: i32): void;
+
+var WmSysCommand: u32 = 274;
+var WmClose: u32 = 16;
+var ScMinimize: usize = 61472;
+var ScRestore: usize = 61728;
+
+fn control(action: u8*): i32 {
+    var window = FindWindowA(null, "Tower Vulkan Window");
+    if window == null { return 3; }
+    var pid: u32 = 0;
+    var tid = GetWindowThreadProcessId(window, &pid);
+    var rect: Rect;
+    var point: Point = default;
+    if tid == 0 || GetClientRect(window, &rect) == 0 || ClientToScreen(window, &point) == 0 { return 4; }
+    var iconic = IsIconic(window);
+    printf("hwnd=%llu pid=%u tid=%u iconic=%d x=%d y=%d w=%d h=%d\n", bits(usize, window), pid, tid, iconic, point.x, point.y, rect.right - rect.left, rect.bottom - rect.top);
+    if strcmp(action, "query") == 0 { return 0; }
+    var command: usize = 0;
+    if strcmp(action, "minimize") == 0 && iconic == 0 { command = ScMinimize; }
+    if strcmp(action, "restore") == 0 && iconic != 0 { command = ScRestore; }
+    if strcmp(action, "close") == 0 && iconic != 0 {
+        if PostMessageA(window, WmClose, 0, 0) != 0 { return 0; }
+        return 5;
+    }
+    if command == 0 { return 6; }
+    if PostMessageA(window, WmSysCommand, command, 0) == 0 { return 5; }
+    return 0;
+}
+
+var argc: i32 = 0;
+var argv: u8** = null;
+var env: u8** = null;
+var startup: i32 = 0;
+if __getmainargs(&argc, &argv, &env, 0, &startup) != 0 || argc != 2 { exit(2); }
+exit(control(argv[1]));
