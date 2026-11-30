@@ -166444,3 +166444,131 @@ matched their source blobs. The application, compiler and packaging source
 pins are reachable through 1cc33631, and earlier manifest provenance and
 the existing Jenkins receipt were preserved. The concurrent a72f142d
 editor test commit merged without changing the candidate download files.
+
+### Retaining the paired Linux resolver's grammar environment on host 12
+
+Assignment e90ff65c starts at published 7f8d3bbb, including 1b8caf7b.
+All twelve named members and the 39,528,140-byte producer packet matched
+the input manifest. On host 12 the installed 013adc5c application and SDK
+passed their internal inventories. Its existing stock replay and the cold
+ordinary guest established the control. The producer's 95 ms grammar and
+259–268 ms frontend measurements were made on a different CPU.
+
+The initial implementation retains one compiler world and module environment
+per paired resolver. The resolver's absolute entry and resource directory
+do not change during its life. Both explicit grammar spans and every disk
+candidate consulted during installation (including misses) enter the grammar
+read set. The entry source belongs to the ordinary compile. A candidate
+compares the saved statuses and bytes to its offered snapshot through
+script_input_state. A match contributes those reads back to the candidate's
+watch dependencies. A change builds and validates a separate world. This
+avoids the same-world syntax_world_matches fast path, whose key alone does
+not cover Foundation's imports.
+
+The first ordinary consumer creates a fresh execution root in this world.
+Its module cache checks ordered dependency resolution and source, then
+module_clone shares immutable grammar declarations and clones ordinary and
+import trees before semantic attachment. The world-local parser templates,
+source maps and revisions carry entity pointers. Neither sibling can use
+the other's pointers. A generation and its candidate can share the same
+owner across the synchronous worker join. The pair transfers the accepted
+frontend even when its native artifact converges. The losing generation
+drops one reference. The last release closes modules, clears and disposes
+the world, frees grammar probes and frees the owner. A refusal can warm the
+incumbent's derived parser cache. It cannot change its installed grammar
+proof, subscribed published sources, loaded guest, history or observer.
+
+The first retained-context trial at 029434f0 passed the grammar edit and
+shadow refusal. A further installed differential found an observer regression.
+A grammar-bearing bonus module imported current, which stopped importing
+obsolete and returned 7. Both runs published score 94. Saving obsolete
+again was silent at 013adc5c but woke the trial. module_cache_valid had
+tested an old transitive edge before discovering the changed importer.
+The probe survived in the new watch set even though cold parsing never
+read that file. The repair checkpoints the paired subscriber's append-only
+observations before validating a snapshot and removes speculative additions
+on a miss. Successful hits retain their reads and fresh parsing records the
+current edges. Read consistency and allocation errors remain sticky. Other
+disk observers keep their existing contract. The retired-import replay
+checks the next save through the actual stdout pipe.
+
+The final SDK was built from b1b32eddd7d4c3db666f52fa8547a92b5a520fab
+(tree b254ed8b6fb334676461678b882ba3fceb4fa4e5) by build-native.sh
+with an empty build cache and the verified checked-in Linux x64 bootstrap.
+On this Debian host three glibc start objects came from the LLVM 19.1.7
+sysroot via proot for hosted links. The first trial's unrestricted native
+link could not find Scrt1.o, and running all object builds under proot
+failed without a compiler diagnostic. The final clean recipe builds the
+object prerequisites outside proot. Both package inventories passed.
+The extracted SDK reproduced the shipped 1,923,192-byte paired application
+byte for byte. The frozen SDK and app archives have SHA-256
+b1c60a5487112d4f0301b73a54457252e0b3dd53fb1ca33fb7ba275066b954b3
+and 7c631382a91e026a81213cc18b97698fd86bc1260e036960f2ddb15370b0b411.
+
+On the production shared-comment save, baseline installation entries fell
+from four to zero and completed-import entries (module_cache_store) from
+17 to five. The remaining parses were shared and adjust on both sides,
+plus bonus on the left. Recursive module_clone entries fell from 32 to 12.
+Both ordinary frontend calls ran. Both link children and both dlopen calls
+ran, with zero optimizer, emitter, guest, join or score entries and one
+printing observer. The accepted score was 92. Changing the expression ran
+both guests and published 104. The invalid right sibling preserved 106
+and repair published 114. An equal save stayed silent. Startup traced
+missing scripts/foundation_syntax.tower and scripts/types.tower plus the
+selected resource files. Their bytes and statuses supplement the explicit
+3,637-byte Bedrock and 163-byte Foundation spans.
+
+Editing Foundation to add a 'deliver' return form allowed a shared body
+using it to publish 98. The invalid higher-priority Foundation syntax file
+then refused both installations before ordinary compilation. Restoring
+it re-exposed 98 and the next expression published 102. A later imported
+body failure reported shared.tower:4:12 and restored 102. A separate
+grammar-bearing wrapper dropped a transitive import and published 94.
+Saving the retired file produced zero stdout bytes, matching the predecessor.
+Across source, input, grammar and retired-import controllers, all 16 stream
+files (application and independent cold stdout and stderr per controller)
+matched their published controls at common paths. The cold executable
+used the pre-change provider. A first deliberately invalid grammar fixture
+used a legal empty production; the final test uses an unterminated terminal.
+A two-save repair could publish a valid restoration before the next save.
+The test now observes restoration before submitting the new expression.
+
+The benchmark used an AMD EPYC 7282 (16 cores/32 hardware threads,
+15.36 CPU quota), CPU 4 affinity, one resolver worker at a time and
+one-thread LLD. Warm OS caches, one warm-up process pair per size, then
+four alternating-order process pairs, seven A/B shared-comment edits per
+process. Each complete stdout line and independent cold run was checked.
+The stock/large adjust sources were 104/2,566 bytes. A high-bit control
+published 264/25 and score 578 with the 96 dependent updates. Median
+save-to-stdout fell from 546.546 to 107.830 ms and 559.275 to 123.363 ms.
+Every process pair improved. App CPU fell from 495.571 to 56.564 ms and
+507.930 to 71.905 ms. Median process-family wall/CPU seconds were
+10.090/9.960 to 6.810/6.680 (stock), 11.045/10.915 to 7.785/7.660
+(large). Family peak RSS was 92,464 to 101,026 KiB and 93,648 to
+101,848 KiB. Median additional glibc in-use bytes at the seven matched
+post-publication reports were 18,379,296 and 18,429,664. After pair close
+the candidate totals were 784,064 and 790,448 bytes for the whole process.
+
+Separate phase links measured grammar at 130.995 to zero ms (stock) and
+130.462 to zero (large). The ordinary frontend fell from 346.160 to
+44.795 ms and 356.796 to 53.796 ms. The remaining frontend work includes
+local import clones, the pure-code parses, checking and construction of
+the current Foundation. The two actual linker waits still cost 34.364 and
+34.770 ms. These measurements cover the serial installed coordinator.
+No cross-resolver sharing of world-local entities or parallel speedup was
+measured. The initial generation still enters both installs on each side.
+
+The native module-cache regression passed. Four installed controllers
+also passed under scoped ASan/leak and initialized TSan builds of the
+resolver services and parser unit. The map selects tower_work_host.o,
+pthread_join and the malloc allocator. Ten TSan startups refused the
+personality call before the affected tests ran successfully. The other
+SDK objects, LLVM and dynamically generated guests have separate coverage.
+The Tower instrumenter supports address and thread passes on this target;
+source-level UBSan is unavailable. Six real linker failures on comment
+edits, each followed by a successful alternate-expression publication,
+passed on each ordinary app. Assignment e90ff65c carries the source bundle,
+packages, rejected first trial, command recipes, actual entry traces,
+cold streams, process pairs, heap scopes and checks for manager pickup.
+
+The release review checked the 310 indexed evidence files from host 12 and both internal package inventories (77 SDK files and 21 application files). Recounting the seven paired saves in each of four measured processes per arm reproduced the timing medians for both script sizes. All sixteen stream pairs matched, including the retired-import and grammar refusal cases. On the common comment save, each debugger trace counted two ordinary frontend calls, two linker forks, two loads, zero guest calls and one observer entry. The retained path recorded zero grammar installs and five completed import parses. These measurements apply to the installed paired Linux watcher. The general compiler self-build and the browser follow separate execution paths.

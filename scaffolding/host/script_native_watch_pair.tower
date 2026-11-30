@@ -61,13 +61,6 @@ fn pair_rearm(c: NativePairClient*): bool {
     return true;
 }
 
-fn pair_copy_probes(destination: ScriptInputs*, source: ScriptInputs*): bool {
-    foreach (var &file in &source.files) {
-        script_observe(bits(void*, destination), file.path.data, file.status, file.bytes.data, file.bytes.length);
-    }
-    return !destination.failed;
-}
-
 // The synchronous coordinator keeps each incumbent owner and image live
 // through publication. A staged replacement borrows that owner's history.
 struct PairCandidate { image: ScriptGeneration*; owner: TemporalGuestOwner; replacement: TemporalEdit; }
@@ -127,7 +120,7 @@ fn pair_record(r: ScriptResolver*, input_path: u8*, status: ScriptNativeResult*,
     }
     var offered: ScriptInputs = default;
     defer script_inputs_close(&offered);
-    if !pair_copy_probes(&offered, frozen) || !script_begin_owned(&trial, &offered) { return false; }
+    if !script_copy_probes(&offered, frozen) || !script_begin_frontend(&trial, &offered, true, r.active == null ? null : r.active.frontend) { return false; }
     script_join(&trial);
     status.compilations += trial.compilations;
     var g = trial.load.candidate;
@@ -139,11 +132,11 @@ fn pair_record(r: ScriptResolver*, input_path: u8*, status: ScriptNativeResult*,
     var previous: ScriptNativeModule* = null;
     if r.active != null { previous = bits(ScriptNativeModule*, r.active.image.resource); }
     var installed = trial.load.ready && script_native_install_frame(&r.catalog, g, &revision, true, previous);
-    // The frame borrows only native code. Release the compiler world before
-    // opening the sibling, including when frame admission failed.
+    // The native frame borrows only loaded code. Close the source request
+    // before opening the sibling. The generation retains the grammar owner.
     execution_session_close(&g.program);
-    driver_request_close(&g.request);
-    if !pair_copy_probes(frozen, &g.inputs) { driver_error("Cannot retain pair lookup: ", r.source.data); return false; }
+    script_close_request(g);
+    if !script_copy_probes(frozen, &g.inputs) { driver_error("Cannot retain pair lookup: ", r.source.data); return false; }
     if !installed { return false; }
     if r.active != null && pair_same_artifact(&r.active.image, &g.image) {
         candidate.replacement = temporal_edit(r.owner.history);
@@ -219,6 +212,9 @@ fn pair_submit(c: NativePairClient*, ticket: ScriptWatchTicket, edits: ScriptEdi
                 var previous = owners[i].active.inputs;
                 owners[i].active.inputs = candidate.image.inputs;
                 candidate.image.inputs = previous;
+                var frontend = owners[i].active.frontend;
+                owners[i].active.frontend = candidate.image.frontend;
+                candidate.image.frontend = frontend;
             }
             continue;
         }

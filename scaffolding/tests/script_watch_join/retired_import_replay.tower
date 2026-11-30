@@ -1,0 +1,15 @@
+import replay_client;
+// Give the importer a grammar declaration so the ordinary frontend snapshots
+// its imported graph. Replacing current's body removes the last obsolete edge.
+save("scripts/bonus.tower", "import tower; import current; parse Extra = 'extra'; fn bonus(): usize { return cur(); }");
+save("scripts/current.tower", "import tower; import obsolete; fn cur(): usize { return old_bonus(); }");
+save("scripts/obsolete.tower", "import tower; fn old_bonus(): usize { return 3; }");
+var a = launch();
+var start = now_us();
+record(&a,"initial",start,"pair=1/1 values=18/25 sum=43 score=86 independent=14 compiles=1/1 guests=1/1 host=1/1/1 last_join=1/1\n",false);
+start = now_us();
+save("scripts/current.tower","import tower;\nfn cur(): usize { return 7; }\n");
+record(&a,"remove-edge",start,"pair=2/1 values=22/25 sum=47 score=94 independent=14 compiles=2/1 guests=1/0 host=1/1/0 last_join=2/1\n",false);
+save("scripts/obsolete.tower","import tower;\nfn old_bonus(): usize { return 99; }\n");
+assert(!readable(&a,1500),"Retired import produced stdout");
+finish(&a);

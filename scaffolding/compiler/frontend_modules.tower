@@ -120,6 +120,8 @@ struct ModuleEnvironment {
     read_input: function(u32, void*, u8*, vector(u8)*);
     disk_context: void*;
     observe_disk: function(void, void*, u8*, u32, u8*, usize);
+    read_mark: function(usize, void*);
+    read_rewind: function(void, void*, usize);
 }
 
 struct ModuleGraph {
@@ -422,6 +424,15 @@ export fn frontend_modules_observe_disk(environment: ModuleEnvironment*, context
     observer: function(void, void*, u8*, u32, u8*, usize)): void {
     environment.disk_context = context;
     environment.observe_disk = observer;
+}
+
+// A dependency subscriber may discard the speculative tail of a failed
+// snapshot lookup. Ordinary observers can still record every physical probe.
+export fn frontend_modules_cache_observer(environment: ModuleEnvironment*,
+    mark: function(usize, void*), rewind: function(void, void*, usize)): void {
+    module_require((mark == null) == (rewind == null));
+    environment.read_mark = mark;
+    environment.read_rewind = rewind;
 }
 
 // Revalidation uses the resolver's case, UTF-8, size and missing-file rules.
@@ -1884,6 +1895,8 @@ fn module_cache_valid(module: FrontendModule*): bool {
     var text: vector(u8) = default;
     defer vector_dispose(&path);
     defer vector_dispose(&text);
+    var environment = module.graph.environment;
+    var mark = environment.read_mark == null ? 0 : environment.read_mark(environment.disk_context);
     foreach(var current in &module.graph.order) {
         for(var i: usize = 0; i < current.dependencies.length; i++) {
             path.length = 0;
@@ -1892,7 +1905,10 @@ fn module_cache_valid(module: FrontendModule*): bool {
             var dependency = current.dependencies.data[i];
             if module_resolve(current, declaration.name.data, declaration.literal, &path, &text) != ModuleReady
                 || !module_equal(path.data, dependency.source.name.data)
-                || !module_equal(text.data, dependency.source.text.data) { return false; }
+                || !module_equal(text.data, dependency.source.text.data) {
+                if environment.read_rewind != null { environment.read_rewind(environment.disk_context, mark); }
+                return false;
+            }
         }
     }
     return true;
