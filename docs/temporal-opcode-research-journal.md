@@ -160769,3 +160769,10 @@ app linking its own joined history, plain and framed calculations with
 script service define the five frame hooks. The 107c1f84 control combined
 both owners in one translation unit. Test the SDK with a separate archive
 member supplying the hooks only when the application needs them.
+
+The default linker accepted separate app objects with frame imports in the
+services. The external LLD map run found archive order still selected the
+fallback frame before joined.o. Move the explicit objects ahead of the
+import-selected service. The executable depfile also lacked the hosted
+linker's Scrt1.o and libc.so.6. Use the linker's system input resolver on
+the executable rule. The cold process alone builds the private provider.

@@ -20,6 +20,7 @@ fn driver_depfile_extra(request: DriverRequest*, modules: void*, output: u8*, ru
     if rule == DriverDepfileRule.Executable {
         for (var i: usize = 0; i < options.link_count; i++) { driver_argument(&inputs, "", options.links[i]); }
         if extra != null { foreach (var input in &extra.values) { driver_argument(&inputs, "", input); } }
+        if !driver_linux_system_inputs(&inputs, options.target, options.sysroot, options.linker) { return false; }
         driver_runtime_argument(&inputs, request.root, options.target);
     }
     if inputs.ok && frontend_modules_depfile_inputs(modules, output, path, rule == DriverDepfileRule.AdditionalUnit,

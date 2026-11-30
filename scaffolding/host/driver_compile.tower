@@ -526,6 +526,8 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
     if link == null {
         return 1;
     }
+    // Explicit app objects can supply the frame ABI to a script archive.
+    for (var at: usize = 0; at < options.link_count; at++) { driver_link_input(link, options.links[at]); }
     if package.inputs.values.length != 0 {
         for (var at: usize = 0; at < package.link_count; at++) { driver_link_input(link, package.inputs.values.data[at]); }
         if package.native_watch {
@@ -550,11 +552,6 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
         if function.exported {
             driver_link_export(link, backend_function_name(state.backend, i));
         }
-        ++i;
-    }
-    i = 0;
-    while i < options.link_count {
-        driver_link_input(link, options.links[i]);
         ++i;
     }
     var status = driver_link_run(link, backend_bytes(state.backend), backend_size(state.backend));

@@ -224,6 +224,17 @@ fn driver_link_arguments(link: DriverLink*, args: DriverArguments*): void {
     }
 }
 
+fn driver_linux_system_inputs(inputs: DriverArguments*, target: u8*, sysroot: u8*, linker: u8*): bool {
+    if strstr(target, "linux") == null || (linker[0] != 0 && !driver_same(linker, "tower-elf-link")) { return true; }
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    var names: u8*[2] = {"Scrt1.o", "libc.so.6"};
+    foreach (var name in &names) {
+        if !driver_linux_library(target, sysroot, name, &path) { return false; }
+        driver_argument(inputs, "", path.data);
+    }
+    return inputs.ok;
+}
+
 fn driver_link_prepare(link: DriverLink*, data: u8*, length: usize): bool {
     var runtime = driver_runtime_resource(link.target);
     if runtime == null {
@@ -238,14 +249,7 @@ fn driver_link_prepare(link: DriverLink*, data: u8*, length: usize): bool {
         return false;
     }
     var internal = driver_link_uses_tower(link);
-    if internal && !link.wasm && !link.windows && strstr(link.target, "linux") != null {
-        var path: ByteBuffer = default; defer bytes_dispose(&path);
-        if !driver_linux_library(link.target, link.sysroot, "Scrt1.o", &path) { return false; }
-        driver_argument(&link.system_inputs, "", path.data);
-        if !driver_linux_library(link.target, link.sysroot, "libc.so.6", &path) { return false; }
-        driver_argument(&link.system_inputs, "", path.data);
-        if !link.system_inputs.ok { return false; }
-    }
+    if !driver_linux_system_inputs(&link.system_inputs, link.target, link.sysroot, link.linker) { return false; }
     if internal {
         if !driver_link_generated_name(link, &link.program, "tower-input.o")
             || !driver_link_generated_name(link, &link.allowed, "tower-allowed.txt") { return false; }
