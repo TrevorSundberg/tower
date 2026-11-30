@@ -160849,3 +160849,27 @@ line after the fixture's last declaration and reproduces the identical
 joined.o. Evidence includes the source bundle, archive and member hashes,
 failed attempts, maps, raw measurements and replay instructions. Manager
 publication and hosted verification follow acceptance of the overlay.
+
+### Release hold for duplicate missing-directory refusal
+
+Host 12 reports that the 87b5bab9 reference emits two rejections after one
+source save introduces an import from a missing directory. The left
+compilation count advances from 1 to 2 to 3 and the published values stay
+18/25. Its strict fixture is fixture/app-src/refusal_quiet.tower in the
+28029e1f packet. Host 12 owns the repair and isolated regression. The
+optimized pair shares the rearm and collection paths. Its f6bfa08a native
+downloads are on hold pending review of that result and a passing strict
+replay against the integrated installed SDK. The host 4 tests of duplicate
+equal saves and parent replacement exercise different transitions.
+
+Host 4 rechecked the archived SDK and app hashes. Two additional ordinary
+entry programs ran the packaged pair setup directly, one importing the
+installed temporal_history module. Both compiled with one job and zero
+explicit link objects, opened the pair, checked 18/25 and closed it. Each
+ELF defined all five temporal_record hooks and all three public pair
+functions once. Together with the separate joined.o trial these checks
+cover direct application linkage without symbol localization. The previous
+simultaneous data-edit, cold and directory results stand. No additional
+linkage blocker surfaced. At review time the assignment manifest still
+contains only the 107c1f84 and 2e9b6fcf packets. The Host 12 fix and strict
+regression result have not been received here.
