@@ -159029,3 +159029,81 @@ manifest entry. The directory URL also served the repaired HTML.
 Job f1c22b73 now has the original CPU images and browser harness for
 the production fractional-scale readback, resize and screenshot checks.
 [Public sample](https://tower-lang.org/shader_vertex_color/) · [Successful publication](https://github.com/TrevorSundberg/tower/actions/runs/46367976390/job/141678125239)
+
+### November 30 · Watched parser tokens, script execution and self-build costs
+
+Publisher integration at `95a18afaac5b734308b766822c99013d39444413`
+contains the common editor, native watcher repair `b62296faa`, watched
+parser fixture `92c961ef1` and checked script product comparison
+`750deaf8f`. Concurrent public changes through `55e9a6850` add delivery
+notes only. The release still needs matched executables and a hosted check.
+
+The Linux watcher now arms inotify before sampling a script dependency. It
+opens the current lexical parent for each dirty sample and releases that
+descriptor after the read. Otherwise a retained old directory can yield an
+obsolete file or delay notification after replacement. Worker 89014f9e
+counted 12 native guest entries across 18 filesystem observations. All 17
+valid values matched an independent process. The invalid edit preserved the
+accepted value and entered no guest. The manager also compiled
+`script_watch_linux_checks.tower` from the merged sources with the pinned
+Linux compiler at one worker, linked its object to the existing Linux host
+runtime with clang-19 and ran both fixtures in an empty private directory.
+The first build of that private source subset identified the missing
+`compiler/host_text.tower` import. Adding the repository file allowed the
+normal compiler to finish. Both fixture directories were released.
+
+The watched parser experiment in e720c880 submits the actual imported file.
+Changing a trailing comment byte entered one matcher and built zero token
+spellings. Changing a digit rebuilt one spelling and changed guest output
+from 42 to 48. Both saves still entered the full frontend. The experiment
+starts a new history when file length changes. For the larger four-save case
+the shared-history and direct arms took 1.02 and 1.03 s respectively. At the
+comment edit, history capacity fell from 183,806,171 to 1,701,937 bytes
+compared with the previous retained fixture. These are single-worker fixture
+measurements. The normal scanner shares its spelling constructor with the
+fixture.
+
+The scalar Checked Fast script consumer can retain its image, leases and
+input history when the freshly compiled instruction product agrees. A
+source edit can therefore compile once and execute zero guest entries. The
+d65de86c worker transcript records zero guest entries for both fixed-length
+and longer comment edits. An operator replacement produced the same initial
+answer, installed a new generation and entered it once. Its next input
+distinguished the operations. Unsupported instructions take the ordinary
+recording path. The merged editor regression uses automatic stdin, verifies
+the distinguishing input, preserves the original host stdout node across
+script edits and checks a moved diagnostic after a reload. Its new assertions
+need the rebuilt script reactor. The earlier 18 desktop/mobile passes were
+against preview 6d27f4dd and the prior reactors.
+
+In e48b4248 the normal import-driven native self-build entry was measured at
+one worker, with the host driver unit selected. The manager recomputed the
+following medians from all three warm seven-save sessions in samples.tsv.
+
+| Wall time | Ordinary | Published retained | Experimental archive content check |
+| --- | ---: | ---: | ---: |
+| Seven saves | 6.329 s | 4.888 s | 10.747 s |
+| Expression edit | 968.6 ms | 1019.5 ms | 2060.4 ms |
+| Comment edit | 951.0 ms | 992.5 ms | 1912.1 ms |
+| Edit outside the selected unit's dependencies | 963.0 ms | 161.2 ms | 1060.4 ms |
+| Repeat | 971.9 ms | 172.1 ms | 1085.7 ms |
+
+These times cover commands through flushed replies on a warm build. The
+published retained process used 144,068 KiB on repeat and the ordinary
+process 49,560 KiB. The bounded archive trial saved three pairs of archive
+updates and three ELF links but spent more time reading the inputs. Its
+invalid-source control exposed a stale installed script archive which a
+fresh consumer could use. Job 541e1a4c separates that correctness fix from
+the expensive content comparison. Similarly, the opt-in LLVM printer study
+a99d8aa2 saved one of 21 calls. At one lane the 21 submissions cost 8.283 ms
+with replay, compared with 1.924 ms printing normally. Both experiments
+remain available in their coordinator receipts.
+
+The six source handoffs were inspected and the manager verified 7,071
+indexed evidence rows across the six original archives. The 4dd536bd
+standalone fare download check is superseded by the project dropdown and
+shared stdin. Keep its previous download bytes as historical evidence.
+Release packaging jobs c0032029 and 2e9b6fcf cover web and native artifacts.
+The exact source bundle is 103,488 bytes with SHA-256
+`25d1f375e8a8bcc45fe801f04a35d9e940966254bbc03f64bf75df23edf3e2e1`.
+The manager's direct hosted marker check still returned `2b20c284`.
