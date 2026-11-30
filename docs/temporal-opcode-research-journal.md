@@ -165623,3 +165623,112 @@ custom domain served revision `e4e7bcb7`, an 889-file recipe, and a
 different build worker. Namespace edits such as import additions and
 deletions still need evidence for which failed and successful lookups
 a retained unit observed.
+
+### Browser object receipts for a change to the set of importable files
+
+Host 2 replayed the common compiler editor at source `a04d5abb` and Pages
+`0b448140`. All 12 required members of receipt `692a6c53` matched their
+size and SHA-256. The new recipe has the same 894 ordered paths, unit and link
+plans. Only the text of `backend/spirv_compute.tower` differs. The shipped
+worker and LLVM gzip match that packet. Two fresh browser runs reproduced
+all 25 previous baseline object hashes and three reactor hashes. Two comment
+edits entered three real IR checks and zero links with retention. Cold
+execution generated all 25 objects and linked three reactors. The emitted
+guest matched the previous 1,603 bytes and printed 4.
+
+In `units/compiler_parser_nodes.tower`, the root's only import is
+`compiler.units.parser`. The ordinary resolver first tried
+`units/compiler/units/parser.tower` (WASI path_open returned NOENT, 44),
+then selected the registered library file `compiler/units/parser.tower`.
+The published completion receipt contains only the latter. Adding the
+former changed the parser object from `21a85823` to `10b55950` and left
+the other 24 objects byte-identical. The published worker regenerated 25
+objects even for an unrelated insertion. Restoring the old name set also
+required 25 because the previous submission had retired the retained set.
+
+The private candidate opens the existing frontend_modules_observe_disk
+hook around a collected optimized object compile. Its worker owns the
+environment through a synchronous call and copies the borrowed missed
+names into a bounded Tower vector. Registered selections come from the
+existing completed-name walk, including the root. The trace declines
+on another observer, a custom reader, fixture/test discovery, a disk
+status other than missing, or overflow. Closing the call clears the hook
+and disposes the vector. The existing reads buffer carries the combined
+names and a transport version identifies a completed lookup trace.
+The page's ownership, worker cancellation, receipt cap and generator
+admission contract are preserved. Retrieval compares added, changed and
+removed canonical names to the packaged inputs. Changing grammar inputs,
+losing a root, aliases or reordering the surviving files falls back.
+
+The ordinary Rebuild experiment uses a private recipe derived from the
+Pages rows and the edited Tower provider. Its only link-plan additions
+are the trace ABI exports. The bundled worker uses the ordinary esbuild
+host stamp. Public Pages supplies the predecessor. The browser links,
+qualifies and selects the new generator before collecting its objects.
+The worker and recipe hashes, source patch, positive/negative observations,
+case-by-case fresh comparisons and reproduction commands accompany manager
+assignment `73704386-dfd5-5654-889d-9882cda09863`.
+
+At four requested lanes on CPUs 0–3 of the Ryzen 5 3600, the candidate's
+25 receipts exactly matched 1,045 completed names plus 1,077 failed opens
+on the corresponding nested compiles. Insertion/removal of an unobserved
+source ran zero object exports and zero links in 1.165/1.188 s. The
+published worker ran 25 emissions in 25.305/26.828 s. Inserting the closer
+parser wrapper ran one emission and three links in 20.422 s (published
+25 emissions and three links in 30.165 s). Removing the successful shadow
+entered 25 emissions and three links under the changed active generator.
+Renaming the parser wrapper and updating the caller after priming the set
+ran one emission in 16.796 s, preserved all objects and skipped all links.
+The parser unit had no retained raw IR at the existing size cutoff.
+
+All 14 candidate submissions, including the two-file invalid save and the
+damaged/missing/versionless receipt control, matched their forced-cold
+named object/IR hashes, reactor hashes, diagnostic, active selection and
+executed guest. The two-file refusal returned all 71 transferred buffers,
+36,129,746 bytes, with identical digests. The normal desktop compiler
+cancellation and shadow-refusal tests passed. The candidate added 25,441
+read bytes to the prior 29,970. Browser CPU, sampled peak summed RSS
+and the object/read/IR bytes are separate columns in the packet. Each
+timing is one observed build. The parent, nested worker and generated
+guest used their regular runtime interfaces.
+
+The checked-in Linux bootstrap emitted the changed provider. A native
+fixture exercised module_resolve, actual missing and registered inputs,
+a busy observer, bounded receipt output, the size limit, an external
+read and clearing the callback. Its LLVM-instrumented address/leak and
+thread runs passed serially using the host allocator. The initial probe
+used an unsupported CLI flag. Linking the native fixture required the
+separate bytes provider and the host runtime with its wrapper main made
+local. The packet preserves the unsuccessful invocations. Source-level
+UBSan and threaded Wasm sanitizer coverage remain open. The private
+browser package qualifies the measured development successor. Portable
+release and from-scratch CMake distribution checks remain open.
+
+The one-lane candidate repeated all 14 submissions and matched the same
+four-lane forced-cold oracle on every named product and diagnostic. Initial
+and convergence builds with one unit lane took 77.438/75.701 s. Unrelated
+insertion/removal took 1.158/1.208 s, compared with 71.119/71.021 s for
+the published worker's one-lane edits after priming. The one-lane shadow
+took 20.478 s against 74.158 s published. The caller-plus-rename candidate
+took 16.821 s. Replaying the Tower spare predicate on the digest-verified
+published parser receipt said it spared the shadow. The new 8,117-byte
+parser receipt rejected that reuse. Candidate object/IR/link admission
+used unpacked project SHA-256 `4a09703fc372425949d9638941dc82e92d9c28b3523c2444c8190f13af517e19`
+and bundled worker `be48440ced1a96c6671ce69d370391829d07f548fdb6ae269fa2c9c03c722498`.
+
+The flushed diagnostic recorded all 1,190 ordered parser probes, including
+160 misses and 1,030 registered reads with repeats. The parser object and
+unoptimized IR matched cold. The candidate worker also drove the real old
+recipe to convergence and received 25 unversioned receipts. On unrelated
+insertion it ran 21 IR checks and four code generations, zero links
+(23.746 s). The shadow took the same frontend path and linked three times
+(29.358 s). All five compatibility submissions matched the corresponding
+published cold products, generations and diagnostics. On one live Node
+worker the short UTF-8 object compile with collection took 551.97 ms on
+first use and 60.94 ms on second use. Its next warmed pair ended at 44.45 ms,
+compared with 43.03/44.25 ms for the second calls of the two uncollected
+pairs. Each object matched the browser digest. The coordinator archive for
+assignment 73704386-dfd5-5654-889d-9882cda09863 contains the ordered calls,
+per-entry hashes, actual CPU/RSS/retention, recipe, captured images, focused
+native fixture, raw browser ledgers and replay commands. The manager owns
+acceptance and publication.
