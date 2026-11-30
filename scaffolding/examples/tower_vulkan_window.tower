@@ -263,14 +263,14 @@ fn run_window_frames(window: NativeWindow*, options: WindowOptions*, requested: 
     var cocoa = SDL_strcmp(SDL_GetCurrentVideoDriver(), "cocoa") == 0;
     var borderless: WindowState = default;
     var remap_restore = false;
-    var request_before_map = startup == WindowStartup.Mapping && requested.mode == WindowMode.Exclusive && options.display != 0;
+    var restore_initial_size = startup == WindowStartup.Mapping && options.display != 0;
     var initial_width: i32;
     var initial_height: i32;
-    if request_before_map {
+    if restore_initial_size {
         // The compositor can use this request to place the first buffer.
         // It has no previously mapped floating client size to restore.
         if !SDL_GetWindowSize(window, &initial_width, &initial_height) { return window_error("get initial client size"); }
-        if !SDL_SetWindowFullscreen(window, true) { return window_error("enter exclusive fullscreen"); }
+        if !window_request_fullscreen(window, requested) { return false; }
     }
     loop {
         var event: NativeEvent;
@@ -321,9 +321,9 @@ fn run_window_frames(window: NativeWindow*, options: WindowOptions*, requested: 
                 }
                 if !window_apply_mode(window, target, requested.timing) { return false; }
                 if target == windowed {
-                    if request_before_map {
+                    if restore_initial_size {
                         if !SDL_SetWindowSize(window, initial_width, initial_height) { return window_error("restore initial client size"); }
-                        request_before_map = false;
+                        restore_initial_size = false;
                     }
                     if borderless.display != 0 && SDL_GetDisplayForWindow(window) == borderless.display {
                         // The synchronized exit has restored the style. Cocoa's
@@ -423,7 +423,6 @@ fn run_window_frames(window: NativeWindow*, options: WindowOptions*, requested: 
                     if !window_finish_mode(window, requested) { return false; }
                     startup = WindowStartup.Running;
                 } else {
-                    if !request_before_map && !window_commit_mode(window, requested) { return false; }
                     grant_start = SDL_GetTicks();
                     startup = WindowStartup.PresentOnDisplay;
                 }
