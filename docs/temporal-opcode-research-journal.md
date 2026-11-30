@@ -130011,3 +130011,19 @@ checking and threaded TSan. Full-driver TSan faulted on both revisions.
 Raw full-process leak checking reported 3,511 bytes in eight allocations
 on both revisions. Tower source-level UBSan was unavailable.
 [Source, measurements and Win64 hashes](#borrowing-the-selected-vulkan-physical-device-on-slot-12)
+
+### Single-queue logical-device creation on slot 12
+
+Assignment `0dd7618b-6f23-46c9-b7f3-32be0d716354` starts at published SDK
+`9aaf350ec8d7b364e2e31e49a7d7b7cbe9237016`. The ad26bc7b predecessor
+archive matched SHA-256 `cacb66d02ad64be027d1578fd226ce0a99a5ab4cc9ab7daa93b0f95dab546a0e`
+and its internal manifest. The assigned shared checkout had seven local
+commits and a modified readback_v1.md. Its initial pull stopped. Review
+work used an independent local main at the published SDK.
+
+Both openers passed the owner's device slot directly to vkCreateDevice.
+An error can therefore expose a value written by the driver without a
+successful acquisition. The shared operation will receive the original
+physical handle, family requirements, refusal text and the caller's live
+dynamic-rendering enable descriptor. Only success can publish a device.
+The enclosing validation callback already owns the successful teardown.
