@@ -187,6 +187,8 @@ fn script_compile(load: ScriptLoad*, g: ScriptGeneration*): bool {
         }
     }
     frontend_modules_observe_disk(request.modules, bits(void*, &g.inputs), script_observe);
+    if load.retain_frontend { frontend_modules_cache_observer(request.modules, script_read_mark, script_read_rewind); }
+    defer { if load.retain_frontend { frontend_modules_cache_observer(request.modules, null, null); } }
     var source = &request.text[DriverSourceText];
     load.compiled = true;
     if !execution_session_compile(&g.program, source.data, source.length, convert(u32, sizeof(usize)), request.modules) {

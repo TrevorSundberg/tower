@@ -15,8 +15,21 @@ extern fn frontend_modules_observe_disk(modules: void*, context: void*,
 struct ScriptProbe { path: ByteBuffer; bytes: ByteBuffer; status: u32; }
 struct ScriptInputs { files: vector(ScriptProbe); failed: bool; }
 
+extern fn frontend_modules_cache_observer(modules: void*, mark: function(usize, void*), rewind: function(void, void*, usize)): void;
+
+fn script_read_mark(context: void*): usize { return bits(ScriptInputs*, context).files.length; }
+
+fn script_read_rewind(context: void*, length: usize): void {
+    var inputs = bits(ScriptInputs*, context);
+    while inputs.files.length > length {
+        inputs.files.length--;
+        var file = &inputs.files.data[inputs.files.length];
+        bytes_dispose(&file.path); bytes_dispose(&file.bytes);
+    }
+}
+
 fn script_inputs_close(inputs: ScriptInputs*): void {
-    foreach (var &file in &inputs.files) { bytes_dispose(&file.path); bytes_dispose(&file.bytes); }
+    script_read_rewind(bits(void*, inputs), 0);
     vector_dispose(&inputs.files);
     *inputs = default;
 }

@@ -165563,3 +165563,17 @@ drops one reference. The last release closes modules, clears and disposes
 the world, frees grammar probes and frees the owner. A refusal can warm the
 incumbent's derived parser cache. It cannot change its installed grammar
 proof, subscribed published sources, loaded guest, history or observer.
+
+The first retained-context trial at 029434f0 passed the grammar edit and
+shadow refusal. A further installed differential found an observer regression.
+A grammar-bearing bonus module imported current, which stopped importing
+obsolete and returned 7. Both runs published score 94. Saving obsolete
+again was silent at 013adc5c but woke the trial. module_cache_valid had
+tested an old transitive edge before discovering the changed importer.
+The probe survived in the new watch set even though cold parsing never
+read that file. The repair checkpoints the paired subscriber's append-only
+observations before validating a snapshot and removes speculative additions
+on a miss. Successful hits retain their reads and fresh parsing records the
+current edges. Read consistency and allocation errors remain sticky. Other
+disk observers keep their existing contract. The retired-import replay
+checks the next save through the actual stdout pipe.

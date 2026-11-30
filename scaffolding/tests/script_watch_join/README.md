@@ -60,6 +60,7 @@ c=$SDK/towerc
 "$c" "$t/replay.tower" --jobs 1 -o "$out/replay"
 "$c" "$t/input_replay.tower" --jobs 1 -o "$out/input_replay"
 "$c" "$t/grammar_replay.tower" --jobs 1 -o "$out/grammar_replay"
+"$c" "$t/retired_import_replay.tower" --jobs 1 -o "$out/retired_import_replay"
 TOWER_PAIR_SETUP=1 "$out/install/app"
 cp -a "$out/install" "$out/edits"
 (cd "$out/edits" && timeout 90 "$out/replay")
@@ -67,6 +68,8 @@ cp -a "$out/install" "$out/inputs"
 (cd "$out/inputs" && timeout 90 "$out/input_replay")
 cp -a "$out/install" "$out/grammar"
 (cd "$out/grammar" && timeout 90 "$out/grammar_replay")
+cp -a "$out/install" "$out/imports"
+(cd "$out/imports" && timeout 90 "$out/retired_import_replay")
 ```
 
 Run `./app` with stdin open to watch manual saves. Enter `q` to close.
