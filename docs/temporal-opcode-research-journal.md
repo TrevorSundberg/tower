@@ -158286,3 +158286,45 @@ names `libdecor-0.so.0` for dynamic loading. Its SDL binary
 contains the matching soname and the libdecor entry names. Its packaged
 game is an earlier build. Job 60aa6996 has both the desktop archive and
 the Weston evidence to test the original launcher with the Jammy pair.
+### Watched lexical source and parser match spelling on host 12
+
+Assignment e720c880 started on 16d127ba, a published descendant of e4f27978.
+The producer packet and its three required members matched the manifest
+hashes. The bundle identified 01b6555f. In the received offset-object
+trace, changing the comment label and changing the digit each reached 271
+candidate calls, zero winner callbacks and one full frontend. The former
+entered one matcher and the latter eight. The lexical extent alone cannot
+supply the spelling consumed by the parser.
+
+The experiment follows the buffer delivered by a Linux inotify watch into
+module creation and the syntax session's own immutable source allocation.
+The watcher lends its complete accepted byte observation through one
+synchronous compiler request. Only the input provider resolves the
+subscribed path. The lexical and parse hooks recognize the owned source
+allocations descended from the provider buffer. They lose that identity at
+the last source release. Grammar mappings last at most through destruction
+of a lexicon or return of the request. The history owns normalized copies
+of distinct DFA tables and metadata. The matcher reads its actual table
+and subscribes to the source bytes it touches. Its length publication feeds
+the ordinary candidate comparison. The live compiler still runs contextual
+and literal selection.
+
+The first plain-token consumer constructs the match component's ID, absolute
+start, byte length and owned spelling. A separate recorded callback runs
+that builder on preallocated scratch and publishes the spelling into the
+file region. Each compiler world creates its own mutable match components
+and label vectors. The selected ID, base, start and length qualify a reached
+call. A changed extent replaces the history. A replaced call signature
+retires the obsolete topology before another repair. No historical pointer
+names an entity or table in a retired world. Source highlights, comments,
+replacement holes, contextual LR checks, errors, parse forests and semantic
+or backend products still follow the ordinary compiler path.
+
+The first observed comment correction ran one matcher, zero winners and zero
+token builders. The digit correction ran eight matchers, zero winners and
+one token builder. The builder read byte 76 and delivered token ID 1179658
+with spelling 8. The three linked replies changed from 42/44/42 to
+48/50/48. Both edits still made 24 world-local token deliveries. Tracing
+the active LR lookups records the cursor, LR state, token ID and returned
+presence. Finishing the wider performance and instrumentation checks uses
+the frozen controls in the assignment packet.
