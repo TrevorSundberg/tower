@@ -17,7 +17,7 @@
     "compiler-thread-worker.js": "e76ca6bdb4d9b346a635a83cbf447a84452cb29e5b65c2b0c3eaf7b5cc26dea3",
     "compiler-thread-worker.js.map": "664e771493d76690b3c107173047794a0a13af8c37f5afc0527315937bdd508d",
     "compiler/imports-tower-13.txt.gz": "b18ec98ce40c786ff2c58916789929f975351b339b2bb5fe222597587be658aa",
-    "compiler/project.json": "624f29ce49baf9b4a3d57c240fc59798ac7ad3eeac8d95d80aacce7a9f2590e7",
+    "compiler/project.json": "57069aed994ef40894b326835f853416284d771ddc9783ff4fede0d462864f0b",
     "compiler/support-cross-0.a.gz": "f2af459d22c38e77ea049b7d33be681e46fbab1a76f3546f1a2b1d822f343092",
     "compiler/support-cross-1.a.gz": "118fd126fe457b4fb8a1fdaacd68a5c8aa216b1668df5eae5b354d3fd5d2619d",
     "compiler/support-cross-2.a.gz": "6d2958596056ba0a3d713e0950916ac927a5adda34ad21db5554f5922e0ef9d1",
@@ -118,15 +118,15 @@
     "library/platform.tower": "677098167bb2b8f37c9780b33b13496cf200bd9247f455d0bb6ec159dfb593dc",
     "library/queue.tower": "d61ca3b9a861c42e7489d03cfd8a990d0bfcc999e528e05f18c597292a700280",
     "library/script_import.tower": "bd402941fe594d837a8f2d4ea611bb5eee4b2a48600bf17a2a458d379c4c33ba",
-    "library/script_native_watch.tower": "992b949728638b7eae8c8d0e2ca7c8d218daa77446ea4ef073dc3f28dad4bf9e",
-    "library/script_watch.tower": "c2202c880446fb50458f9e50d1b94b78da4615837029038c7794133232ff6e82",
+    "library/script_native_watch.tower": "6dff3abbceb7fb447258a969ef89a8b43102a54e30a287c5f69d3692a30445d1",
+    "library/script_watch.tower": "794dc1d9a4caf011b5006986a5312c14916f9bbbeb8e5ee6c11bd1f79f851912",
     "library/sha256.tower": "ec310a630345d0488c28a18e92e169c87042c29fdd67940e4a84087821d16778",
     "library/stack.tower": "2d4282e03e15457e2e9a1937600e9459f63f9417f5252f298eca6eaaf438a020",
     "library/storage.tower": "396ec2ba1cb681be28013b3d5262abd7936d058c0ec6db8f5ca334cde462bfe5",
     "library/temporal_file.tower": "b66eb90837bd9b7090680151984d0a441edacfad1727018765d0485f38f0dd24",
     "library/temporal_file_pair.tower": "6d7aafe1015f403112ca9eedd1e62b40b3e07f9a0097bb0baa59a347f4f28add",
     "library/temporal_guest.tower": "6600f9fd797892d95f7c3ac434323ad644d0bb2f57028cf9e28eb027c08d3dc4",
-    "library/temporal_history.tower": "9ecc3fe4028784fc324ebbfc9b789f2892b81d761be4693a8500004e20bedf73",
+    "library/temporal_history.tower": "a79c21f17d0f91f4c4e86a400e64d421e56ff009e3b30422aa8e5b74b8e9db27",
     "library/temporal_ranges.tower": "0dfcd7d67cd787e8cdf10f9d1211518064110e1ed1ee4d6a4e6ead1251f2c321",
     "library/temporal_region.tower": "e3821b24fd9794088b530c8302f92b3b0e4b78bb146db5730b142ebdedf5268c",
     "library/temporal_source_diff.tower": "70f9fb7d2ed2962b0ae04b2920f4dda964bd3beebc3a87f450a40b44802bd60c",
@@ -152,7 +152,7 @@
     "match.tower": "e2764d547a971fd9d106106a4df8fb7c7540a8ec2d0db9e2ea9b99094e3e8cbb",
     "memory.tower": "8e5bbffd33b8cb0dabc48fcb7e49d251f4021677c5d3de24abe3a174e4f889f2",
     "replacements.tower": "0ba5f28f09f8158cc9dec49ecfa1f1a8fa2597cb31c7d43ad3fbb3cb92c09aba",
-    "script_runtime.wasm": "7ae90372e75bc122c945930d63bab0dfd1177626d74d7a707599a4f11feaca8d",
+    "script_runtime.wasm": "e2f7dee29b6c70bce3d10a8f3ea87482e670ab1f6aa334926a2e7b0561403635",
     "script_watch.wasm": "b454854aaf6cbf4a8c827e7199e26aa745e33498b71361fc7fdfc17f85e899f1",
     "shader_perspective/colors.bin": "c215755794210e90d92868eb5012e9d07820ff8605477a9de6e9744d7ba3cbe9",
     "shader_perspective/fragment.wgsl": "8d0b8d8464be94e4197a6179ae73330c6d5900fd808b3b52effa9805b271363c",
@@ -204,7 +204,7 @@
     "threadedCompilerSourceCommit": "8279c1da77d48eb4a192c3c144d9fec6f049d4b4",
     "llvmCompilerSourceCommit": "8279c1da77d48eb4a192c3c144d9fec6f049d4b4",
     "crossCompilerSourceCommit": "8279c1da77d48eb4a192c3c144d9fec6f049d4b4",
-    "projectSourceCommit": "f55396ed4cf8e3c8f16841c8dba674942514d885",
+    "projectSourceCommit": "e240587f83b24db0ce5a27a7f49e8b49603d3ec7",
     "projectPackagerSourceCommit": "526186e7aeefba79327af920bc7b87ac421b9daf",
     "projectPackagerBuildSourceCommit": "526186e7aeefba79327af920bc7b87ac421b9daf",
     "packagerBuildSourceCommit": "526186e7aeefba79327af920bc7b87ac421b9daf",
@@ -264,23 +264,35 @@
       },
       "script_runtime.wasm": {
         "asset": "script_runtime.wasm",
-        "rawSha256": "7ae90372e75bc122c945930d63bab0dfd1177626d74d7a707599a4f11feaca8d",
-        "assetSha256": "7ae90372e75bc122c945930d63bab0dfd1177626d74d7a707599a4f11feaca8d",
+        "rawSha256": "e2f7dee29b6c70bce3d10a8f3ea87482e670ab1f6aa334926a2e7b0561403635",
+        "assetSha256": "e2f7dee29b6c70bce3d10a8f3ea87482e670ab1f6aa334926a2e7b0561403635",
         "rawBytes": 1766161,
         "assetBytes": 1766161,
-        "sourceCommit": "8279c1da77d48eb4a192c3c144d9fec6f049d4b4",
-        "sourceTree": "11e43e24a314b580cdbec147051303c1489edeb8"
+        "sourceCommit": "e240587f83b24db0ce5a27a7f49e8b49603d3ec7",
+        "sourceTree": "71e627a4bcdde0b7a24d096c4fe17ce88f05de05"
       }
     },
     "projectDelivery": {
       "asset": "compiler/project.json",
-      "sha256": "624f29ce49baf9b4a3d57c240fc59798ac7ad3eeac8d95d80aacce7a9f2590e7",
-      "sourceCommit": "f55396ed4cf8e3c8f16841c8dba674942514d885",
-      "sourceTree": "bd6f9d15512bbc9e87815017758a56ced18c2a68",
-      "rows": 893,
-      "changedRow": "backend/spirv_compute.tower",
-      "baseDeployment": "3aca22399d4f8b11bcdd6e692e7504449566a935",
-      "priorProjectSourceCommit": "19cd9732fac7b563448964ac48211ec694b38d13"
+      "sha256": "57069aed994ef40894b326835f853416284d771ddc9783ff4fede0d462864f0b",
+      "sourceCommit": "e240587f83b24db0ce5a27a7f49e8b49603d3ec7",
+      "sourceTree": "71e627a4bcdde0b7a24d096c4fe17ce88f05de05",
+      "rows": 894,
+      "updatedSourceRows": [
+        "compiler/units/script_native_linux_x64.tower",
+        "host/driver_compile.tower",
+        "host/driver_depfile.tower",
+        "host/driver_link.tower",
+        "host/runtime_bind.tower",
+        "host/script_native_watch_pair.tower",
+        "host/script_native_watch_session.tower",
+        "host/script_watch_resolver.tower",
+        "library/script_native_watch.tower",
+        "library/script_watch.tower",
+        "library/temporal_history.tower"
+      ],
+      "baseDeployment": "a367211ef9273c7aecbf190dc681dd3f352bafeb",
+      "priorProjectSourceCommit": "f55396ed4cf8e3c8f16841c8dba674942514d885"
     },
     "downloads": {
       "downloads/be41c755-linux-x64.tar.gz": {
@@ -14348,6 +14360,27 @@
       "testedDeployment": "4bbbf9daff0c8ce53abae9c4b7ff6361640a3076",
       "concurrentDeployment": "e00e2f1fdb9adcc2bd01f17e289b26672f1ea431",
       "examplesSha256": "85e303f77ccaf9b673d32b3f80cbce5789bacfb2ab9f38c1a5a60330208e4d61"
+    },
+    "priorProjectDelivery": {
+      "asset": "compiler/project.json",
+      "sha256": "624f29ce49baf9b4a3d57c240fc59798ac7ad3eeac8d95d80aacce7a9f2590e7",
+      "sourceCommit": "f55396ed4cf8e3c8f16841c8dba674942514d885",
+      "sourceTree": "bd6f9d15512bbc9e87815017758a56ced18c2a68",
+      "rows": 893,
+      "changedRow": "backend/spirv_compute.tower",
+      "baseDeployment": "3aca22399d4f8b11bcdd6e692e7504449566a935",
+      "priorProjectSourceCommit": "19cd9732fac7b563448964ac48211ec694b38d13"
+    },
+    "browserResourceUpdate": {
+      "sourceCommit": "e240587f83b24db0ce5a27a7f49e8b49603d3ec7",
+      "baseDeployment": "a367211ef9273c7aecbf190dc681dd3f352bafeb",
+      "updatedAssets": {
+        "compiler/project.json": "57069aed994ef40894b326835f853416284d771ddc9783ff4fede0d462864f0b",
+        "script_runtime.wasm": "e2f7dee29b6c70bce3d10a8f3ea87482e670ab1f6aa334926a2e7b0561403635",
+        "library/script_native_watch.tower": "6dff3abbceb7fb447258a969ef89a8b43102a54e30a287c5f69d3692a30445d1",
+        "library/script_watch.tower": "794dc1d9a4caf011b5006986a5312c14916f9bbbeb8e5ee6c11bd1f79f851912",
+        "library/temporal_history.tower": "a79c21f17d0f91f4c4e86a400e64d421e56ff009e3b30422aa8e5b74b8e9db27"
+      }
     }
   }
 }
