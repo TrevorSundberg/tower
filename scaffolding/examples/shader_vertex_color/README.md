@@ -108,7 +108,8 @@ that scalar and returns red. The color attachment receives (red, 0, 0, 1).
 Both SPIR-V variables point to `OpTypeFloat 32` in their respective Output
 and Input storage classes. Vulkan applies default perspective interpolation.
 The f32 subset admits binding copies and reads of the fragment input,
-including through a copy of its pointer. It only admits straight-line returns.
+including through a copy of its pointer. A straight-line fragment can also
+return that input multiplied by the binary32 literal `0.5`.
 Each module uses its existing stage selector and validates independently.
 The fixture pins the producer and consumer together before pipeline creation.
 [Vertex](smooth_vertex.tower) · [Fragment](smooth_fragment.tower)
@@ -167,7 +168,7 @@ code predicted by ideal interpolation and nearest-integer rounding.
 The other 16 were one red code lower. Their ideal values fell within
 3/64 of a half-code. All 3,776 clear pixels matched.
 
-The measured numeric profile covers finite dyadic inputs, constant w, a
+The supported numeric profile covers finite dyadic inputs, constant w, a
 single-sample linear RGBA8 UNORM target and the listed sample centers.
 The following check varies clip w on the RTX 3060. Edge and rounding ties,
 exceptional floats, shader float arithmetic and other graphics APIs remain
@@ -217,6 +218,75 @@ The vertex module is 880 bytes, SHA-256
 `fc6e7255aec78c1d23dd93e13ae3cacd6e9cb5eac28a314650df3fee690f8ad7`.
 The three queue submissions signaled their fences with zero synchronization
 validation warnings or errors. [Qualification journal](../../../docs/temporal-opcode-research-journal.md#unequal-clip-w-in-the-bound-vulkan-scalar-fixture)
+
+## Halve the interpolated red in the fragment
+
+Build the driver from this revision with LLVM 19 and SPIRV-Tools. The example
+keeps the unequal-w vertex shader, vertex streams and second draw’s vertex edit
+from the preceding check. The additional pipeline binds this fragment.
+[Scaled Tower source](scaled_fragment.tower)
+
+```tower
+export fn attenuate(value: f32*): f32 {
+    var input = value;
+    return *input * 0.5;
+}
+```
+
+The `vulkan1.1` and `webgpu-spirv` fragment profiles accept one smooth scalar
+f32 at location 0. Its pointer and loaded value may pass through local copies.
+The scale must be the checked f32 constant with bits `0x3f000000` on the right
+of the multiply. The left operand must resolve to the original input load.
+The result becomes `(red, 0, 0, 1)` at location 0. Addition, a different or
+dynamic factor, a second multiply of the product, and compute-stage f32
+entries produce diagnostics.
+
+This shader uses device interpolation followed by one `OpFMul`. The supported
+domain is nonnegative finite input in [0, 1] with an interpolated value and
+half-product that are positive normal f32 or zero. Halving a normal value
+in this domain is exact when the result remains normal. Subnormal handling,
+signed-zero preservation and exceptional values have no shader guarantee here.
+CPU and staged arithmetic follow Tower's [strict binary32 contract](../../../docs/floating-point.md).
+
+```bash
+bash playground/scripts/build-native.sh -DTOWER_COMPILER_JOBS=1
+s=scaffolding/examples/shader_vertex_color
+out=build/scaled-check
+TOWERC="$PWD/build/native/towerc" "$s/check" "$out" --scaled
+for jobs in 1 4; do
+  for target in vulkan1.1 webgpu-spirv; do
+    for kind in smooth scaled; do
+      entry=pixel
+      if [[ $kind == scaled ]]; then entry=attenuate; fi
+      file="$out/$target-$kind-$jobs.spv"
+      build/native/towerc "$s/${kind}_fragment.tower" --jobs "$jobs" \
+        --target "$target" --shader-stage fragment --entry "$entry" -o "$file"
+      spirv-val --target-env vulkan1.1 "$file"
+      cmp "$file" "$out/${kind}_fragment.spv"
+    done
+  done
+done
+```
+
+The CPU oracle doubles the denominator in the unequal-w formula **before**
+rounding. Every covered red must be within 5/8 code of that rational result.
+This requires nearest rounding away from a 1/8-code interval around a tie.
+Covered GBA and all clear RGBA bytes must match exactly. At (0,0) and
+(52,24) both frames read `11 22 33 ff`. The four historical covered centers
+gave the following rounded predictions and device results on the RTX 3060.
+
+| Pixel | Original scaled red, predicted / observed | Edited scaled red, predicted / observed |
+| --- | --- | --- |
+| (13,6) | 15 / 15 | 19 / 19 |
+| (17,7) | 30 / 30 | 41 / 41 |
+| (10,11) | 17 / 17 | 19 / 19 |
+| (13,13) | 29 / 29 | 34 / 34 |
+
+The 384-byte fragment SHA-256 is
+`18f4417fad3cdbed996c24446a2ccfaa09f8b6bc1744e937b2a72a5653f8d286`.
+The two 8192-byte frames in `scaled.rgba` have combined SHA-256
+`5cc5f2b694f5f273e04d72ba9403a4c0b6ae0c6dcb6a2505c2e3c151dd6c723c`.
+WebGPU device execution of the scaled fragment needs separate qualification.
 
 ## Display the two configurations on Linux
 

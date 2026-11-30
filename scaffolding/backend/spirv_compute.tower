@@ -20,6 +20,7 @@ enum WordShaderStage: u32 { Compute, Fragment, Vertex }
 enum ShaderVarying: u32 { None, FlatU32, SmoothF32 }
 enum ShaderProfile: u32 { Vulkan, WebGPU }
 var ClipComponents: usize = 4;
+var Float32HalfBits: u64 = 1056964608;
 
 struct ComputeEmission {
     stage: WordShaderStage;
@@ -83,7 +84,27 @@ fn compute_expression(out: ComputeEmission*, entity: void*): usize {
         return varying_input_binding(out, n.value);
     }
     if shader_scalar(n, SF32) {
-        out.error = "smooth f32 supports only input loads and binding copies"; return 0;
+        if out.stage != WordShaderStage.Fragment {
+            out.error = "smooth f32 vertex supports only binding copies"; return 0;
+        }
+        if n.kind == KBinary && n.op == OMul {
+            var factor = sem_get(n.right);
+            if shader_scalar(factor, SF32) && factor.kind == KOperand && factor.constant && factor.bits == Float32HalfBits {
+                var input = compute_expression(out, n.left);
+                if input == 0 { return 0; }
+                // Copies of the fragment's sole input carry its original load ID.
+                if input == out.bindings.data[0].id {
+                    var half = out.next++;
+                    var product = out.next++;
+                    if compute_id(&out.constants, half) && driver_text(&out.constants, " = OpConstant %f32 0.5\n")
+                        && compute_id(&out.body, product) && driver_text(&out.body, " = OpFMul %f32 ")
+                        && compute_id(&out.body, input) && bytes_push(&out.body, 32)
+                        && compute_id(&out.body, half) && bytes_push(&out.body, 10) { return product; }
+                    return 0;
+                }
+            }
+        }
+        out.error = "expected smooth fragment input or input multiplied by f32 literal 0.5"; return 0;
     }
     var id = out.next++;
     if out.varying == ShaderVarying.FlatU32 && out.stage == WordShaderStage.Vertex && n.kind == KConvert
@@ -405,11 +426,12 @@ fn compute_shader(program: SemanticProgram*, name: u8*, result: ByteBuffer*): u8
     return word_shader(program, name, result, WordShaderStage.Compute, ShaderProfile.Vulkan, null);
 }
 
-// The narrow f32 entry forwards one input through checked loads and local copies.
+// Return the checked scalar expression in the red channel.
 fn smooth_fragment_module(out: ComputeEmission*, result: ByteBuffer*): u8* {
     var ok = driver_text(result, "OpCapability Shader\nOpMemoryModel Logical GLSL450\nOpEntryPoint Fragment %main \"main\" %value %color\nOpExecutionMode %main OriginUpperLeft\n");
     ok &&= driver_text(result, "OpDecorate %value Location 0\nOpDecorate %color Location 0\n%void = OpTypeVoid\n%fn = OpTypeFunction %void\n%f32 = OpTypeFloat 32\n%rgba = OpTypeVector %f32 4\n");
     ok &&= driver_text(result, "%in = OpTypePointer Input %f32\n%value = OpVariable %in Input\n%out = OpTypePointer Output %rgba\n%color = OpVariable %out Output\n%zero = OpConstant %f32 0\n%one = OpConstant %f32 1\n");
+    ok &&= bytes_append(result, out.constants.data, out.constants.length);
     ok &&= driver_text(result, "%main = OpFunction %void None %fn\n%label = OpLabel\n%v1 = OpLoad %f32 %value\n");
     ok &&= bytes_append(result, out.body.data, out.body.length);
     ok &&= driver_text(result, "%red = OpCompositeConstruct %rgba ") && compute_id(result, out.returned)
