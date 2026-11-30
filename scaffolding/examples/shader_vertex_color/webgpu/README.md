@@ -36,8 +36,13 @@ The sample keeps each 64×32 frame at one device pixel per texel at
 visual viewport scale 1. On an RTX 3090 under X11, both visible frames matched
 the CPU reference in Chromium at device scales 1, 1.375, 2 and 2.625,
 including after resize. The mobile checks used Pixel 7 emulation.
-The earlier hosted build `2b20c284` had correct GPU readbacks but
-differed from the reference at 243 displayed pixels per frame at 2.625×.
+
+On hosted build `55e9a685`, five fresh sessions opened the sample through
+the Playground link. The Original and Swapped images matched the Tower
+reference in GPU readback, browser screenshots and independent X11 desktop
+captures at 1×, 2.625× and 1.375×. Both frames also matched after changing
+the same resized page from 2.625× to 1.375×. The earlier hosted build
+`2b20c284` differed at 243 displayed pixels per frame at 2.625×.
 
 On native Wayland with Sway's Pixman renderer and Chromium 159 software
 composition, the public sample appeared as a white 64×32 rectangle.

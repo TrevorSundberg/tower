@@ -71,6 +71,12 @@ directory. The upstream 0.1.0 Cairo plugin
 uses the incoming window state when subtracting the title height.
 [Upstream source](https://gitlab.freedesktop.org/libdecor/libdecor/-/blob/3ec3fadd59a21835079fbb3046d2bec6c649d6fa/src/plugins/cairo/libdecor-cairo.c)
 
+With the downloadable game's executable and the same Jammy pair, **B**
+removed and restored the 24-pixel Cairo title bar and shadow on a floating
+511×293 client. The client kept its size and position. With the border
+off, **Alt+Enter** entered 1280×800 fullscreen. Pressing it again restored
+the borderless 511×293 client. A final **B** restored the original title.
+
 For a process-local trial on a compatible Linux desktop, extract the two
 amd64 packages into the same private directory. From the game directory
 run the following, substituting the absolute path to that extraction.
