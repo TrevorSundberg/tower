@@ -1,0 +1,72 @@
+import tower;
+import shader_module;
+import shader_recording;
+import indexed_draw;
+import library.graphics.vulkan.counted_draw;
+import library.graphics.vulkan.shader_module_creation;
+import library.graphics.indexed_indirect;
+
+extern fn pthread_create(thread: usize*, attributes: void*, entry: function(void*, void*), arg: void*): i32;
+extern fn pthread_join(thread: usize, result: void**): i32;
+extern fn abort(): void;
+
+struct CountCheck { calls: u32; }
+
+fn observe(cmd: VkCommandBufferHandle*, commands: VkBufferHandle*, offset: u64,
+        count: VkBufferHandle*, count_offset: u64, maximum: u32, stride: u32): void {
+    var state = bits(CountCheck*, cmd);
+    if commands != bits(VkBufferHandle*, cmd) || count != commands || offset != 4
+        || count_offset != 0 || maximum != 1 || stride != 20 { abort(); }
+    state.calls++;
+}
+
+fn sequence(state: CountCheck*): void {
+    var aligned: u64[3] = default;
+    var words = bits(u32*, &aligned[0]);
+    var n = SpirvHeaderWords;
+    var record: ShaderRecord = { words: words, bytes: n * sizeof(u32), result: -2, ..default };
+    var device = bits(VkDeviceHandle*, &record);
+    var module: VkShaderModuleHandle* = null;
+    var status = vk_create_shader_module(device, words, n - 1, &module);
+    if status.called || status.result != 0 || module != null || record.creates != 0 { abort(); }
+    status = vk_create_shader_module(device, words, n, &module);
+    if !status.called || status.result != -2 || module != null || record.creates != 1 { abort(); }
+    record.result = 0;
+    status = vk_create_shader_module(device, words, n, &module);
+    if !status.called || status.result != 0 || module != &record.handle || record.creates != 2 { abort(); }
+    vkDestroyShaderModule(device, module, null);
+    if record.destroys != 1 { abort(); }
+    var buf: VulkanIndirectBuffer = { handle: bits(VkBufferHandle*, state), byte_size: 24 };
+    var range: IndexedIndirectRange = { command_offset: 4, max_draws: 1, stride: 20 };
+    var cmd = bits(VkCommandBufferHandle*, state);
+    if !vk_record_indexed_indirect_count(observe, cmd, buf, range, buf, 0) { abort(); }
+    buf.byte_size--;
+    if vk_record_indexed_indirect_count(observe, cmd, buf, range, buf, 0) { abort(); }
+}
+
+fn worker(arg: void*): void* {
+    var state = bits(CountCheck*, arg);
+    for (var i: u32 = 0; i < 1000; i++) {
+        if check_shader_import() != 0 { abort(); }
+        sequence(state);
+    }
+    return arg;
+}
+
+export fn main(): i32 {
+    var states: CountCheck[4] = default;
+    var threads: usize[4];
+    var started: usize = 0;
+    var count = sizeof(decltype(states)) / sizeof(CountCheck);
+    while started < count {
+        if pthread_create(&threads[started], null, worker, bits(void*, &states[started])) != 0 { break; }
+        started++;
+    }
+    var ok = started == count;
+    for (var i: usize = 0; i < started; i++) {
+        var result: void* = null;
+        if pthread_join(threads[i], &result) != 0 { abort(); }
+        if result != bits(void*, &states[i]) || states[i].calls != 1000 { ok = false; }
+    }
+    return ok ? 0 : 1;
+}

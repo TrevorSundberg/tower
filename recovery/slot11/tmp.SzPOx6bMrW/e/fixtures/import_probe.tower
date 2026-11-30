@@ -1,0 +1,7 @@
+import tower;
+import counted_client;
+import shader_client;
+var owner: AppShader = default;
+var result: i32 = 42;
+if app_load_shader(&owner, null, 0, &result) != 0 || result != 0 { trap("shader refusal", 0); }
+if record_counted(null, null, null, 0, 0, null, 0, 0, 1, 20) != 0 { trap("counted refusal", 0); }
