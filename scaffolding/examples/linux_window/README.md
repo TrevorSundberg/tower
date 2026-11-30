@@ -20,8 +20,10 @@ An unavailable exclusive timing exits with a diagnostic. An unsupported presenta
 On Weston 10.0.1 with the libdecor 0.1.1 Cairo plugin, leaving fullscreen
 can close a previously maximized game window. The plugin includes the
 24-pixel title bar twice in the restored geometry. Weston reports
-`xdg_wm_base` error 4 and disconnects the client. The affected game
-returns status 0 even when a bounded run ends before its requested frame count.
+`xdg_wm_base` error 4 and disconnects the client. The repaired game
+prints `wayland_display_error=71` for this protocol error and exits 1.
+Earlier builds could exit 0 before their requested frame count. Closing a
+healthy window normally still exits 0. [Wayland disconnect fix](https://github.com/TrevorSundberg/tower/commit/4ef73f5673af3bc1e2051b97f231644ee928965e)
 
 On this configuration, launch with `SDL_VIDEO_WAYLAND_ALLOW_LIBDECOR=0 ./open`
 to use SDL's direct xdg-shell path without the Cairo title bar. On Mesa

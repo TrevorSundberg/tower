@@ -158384,3 +158384,19 @@ the decorated failure (1), close (0), and Wayland and X11 bounds (0 each).
 The worker packet contains the two-commit source bundle, original receipt,
 exact build/observer commands, compiler input hashes, test records and
 raster captures. The rendering manager owns integration and publication.
+
+The rendering manager verified all 339 packet checksums and the 44 native
+source inputs against the integrated tree. Replaying the captured failures
+confirmed that both error 71 and error 32 preceded retirement. From that
+point the application issued no acquire, submit or present. Each trace
+showed five destroyed views, one fence and one swapchain, followed by
+command pool, device, surface, instance and SDL window teardown. The
+two raw desktop captures independently matched the retained 720×450 RGB
+reference after cropping the Weston output and decoding the X11 drawable.
+
+The tested SDL binary has SHA-256
+`a7bbfbb34f3218004388f3a70b8e8c4b6132e55d8debc064ccf44512a9618cbf`,
+which matches the original dual-backend Linux desktop archive. The repaired
+ELF was tested separately from that archive. This source change affects
+the native sample. The existing browser compiler project and Playground
+examples do not include either changed Tower module.
