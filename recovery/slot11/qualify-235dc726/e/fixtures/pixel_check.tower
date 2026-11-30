@@ -1,0 +1,55 @@
+import tower;
+struct File {}
+extern fn fopen(name: u8*, mode: u8*): File*;
+extern fn fclose(file: File*): i32;
+extern fn fgetc(file: File*): i32;
+extern fn fread(data: u8*, size: usize, count: usize, file: File*): usize;
+extern fn atoi(s: u8*): i32;
+extern fn puts(s: u8*): i32;
+
+fn number(f: File*): i32 {
+    var n: i32 = 0; var c = fgetc(f);
+    while c >= 48 && c <= 57 { n = n * 10 + c - 48; c = fgetc(f); }
+    if c != 32 && c != 10 { return -1; }
+    return n;
+}
+fn image_matches(f: File*, w: i32, h: i32, phase: u8): bool {
+    if fgetc(f) != 80 || fgetc(f) != 54 || fgetc(f) != 10 || number(f) != w || number(f) != h || number(f) != 255 { puts("unexpected P6 header"); return false; }
+    var rows: u8[9]; rows[0]=107; rows[1]=127; rows[2]=62; rows[3]=54; rows[4]=62; rows[5]=54; rows[6]=34; rows[7]=34; rows[8]=99;
+    var tile = h / 15; if w / 11 < tile { tile = w / 11; }
+    var left = (w - 7 * tile) / 2; var top = (h - 9 * tile) / 2;
+    var count = convert(usize, w) * 3;
+    var row = alloc(u8, count); if row == null { return false; }
+    defer free(row);
+    for (var y = 0; y < h; y++) {
+        if fread(row, 1, count, f) != count { return false; }
+        for (var x = 0; x < w; x++) {
+            var rgb: u8[3]; rgb[0]=32; rgb[1]=159; rgb[2]=191;
+            if phase == *"b" { rgb[0] = 223; rgb[1] = 96; rgb[2] = 32; }
+            if phase >= 48 && phase <= 51 {
+                rgb[0] = 0; rgb[1] = 0; rgb[2] = 0;
+                if phase == 51 { rgb[0] = 255; rgb[1] = 255; } else { rgb[phase-48] = 255; }
+                if x >= 8 && x < 40 && y >= 12 && y < 32 { rgb[0] = 255; rgb[1] = 255; rgb[2] = 255; }
+            } else {
+            if phase == *"r" || phase == *"g" {
+                rgb[0] = 0; rgb[1] = 0; rgb[2] = 0;
+                if phase == *"r" { rgb[0] = 255; } else { rgb[1] = 255; }
+            } else { if x >= left && x < left + 7 * tile && y >= top && y < top + 9 * tile {
+                var mask = rows[(y-top)/tile];
+                if (mask & (convert(u8, 64) >> convert(u8, (x-left)/tile))) != 0 { rgb[0]=255; rgb[1]=255; rgb[2]=255; }
+            } }
+            }
+            for (var c = 0; c < 3; c++) { if row[x*3+c] != rgb[c] { puts("RGB mismatch"); return false; } }
+        }
+    }
+    return fgetc(f) == -1;
+}
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 5 { return 2; }
+    var f = fopen(argv[1], "rb"); if f == null { return 1; }
+    defer fclose(f);
+    var w = atoi(argv[2]); var h = atoi(argv[3]);
+    if w < 11 || w > 8192 || h < 15 || h > 8192 { return 2; }
+    if !image_matches(f,w,h,*argv[4]) { return 1; }
+    puts("all drawable pixels matched"); return 0;
+}

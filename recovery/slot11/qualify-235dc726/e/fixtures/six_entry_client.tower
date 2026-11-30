@@ -1,0 +1,102 @@
+import tower;
+import examples.borrowed_queue_window;
+import library.graphics.native_window;
+import library.graphics.vulkan.sdl3_presentation;
+import library.graphics.vulkan.presentation_device;
+import library.graphics.vulkan.presentation_abi;
+import library.graphics.vulkan.presentation_types;
+import library.graphics.vulkan.swapchain;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.readback_device;
+import library.graphics.vulkan.queue_presentation;
+import library.graphics.vulkan.command_end;
+import library.graphics.vulkan.frame_submit;
+
+extern fn exit(status: i32): void;
+
+// Wine's device has no maintenance1 present fence. Stop signaling at the end of
+// each phase. Acquiring and waiting on the same image retires its previous wait.
+fn final_frames(ctx: PresentDevice*, swap: WindowSwapchain*, signals: ImageSignal*, color: VkClearValue): bool {
+    var deadline = SDL_GetTicks() + 5000;
+    while SDL_GetTicks() < deadline {
+        var pending: u32 = 0;
+        for (var i: u32 = 0; i < swap.live_views; i++) { if signals[i].pending { pending++; } }
+        if pending == 0 { puts("all selected waits retired by reacquisition"); return true; }
+        var index: u32;
+        if !acquire(ctx, swap, &index) { return false; }
+        readback_number("retirement_reacquired", index);
+        signals[index].pending = false;
+        if !present_record_color(u32, ctx, swap, index, color, 0, paint_marker) { return false; }
+        var cmd = ctx.primary.command;
+        var submit: VkSubmitInfo;
+        if !vk_ok("end final frame", tower_vk_command_end_for_submit_v1(&submit, &cmd, null, null, null)) { return false; }
+        if !vk_ok("submit final frame", tower_vk_queue_submit_one_v1(ctx.graphics, &submit, swap.fence)) { return false; }
+        if !vk_ok("complete final frame", vkWaitForFences(ctx.device, 1, &swap.fence, 1, ~convert(u64, 0))) { return false; }
+        var info: PresentInfo = { tag: VkPresentTag, count: 1, chains: &swap.chain, indices: &index, ..default };
+        var result = vkQueuePresentKHR(ctx.present, &info);
+        if result != VkSuboptimal && !vk_ok("final present", result) { return false; }
+        if !vk_ok("reset final fence", vkResetFences(ctx.device, 1, &swap.fence)) { return false; }
+    }
+    return vk_failure("timed out retiring selected waits");
+}
+
+fn client_phase(ctx: PresentDevice*, window: NativeWindow*, phase: u32): bool {
+    var chosen: u32 = 99;
+    var vsync: u32 = 1 - phase;
+    if !choose_mode(ctx, vsync, false, &chosen) { return vk_failure("mode selection"); }
+    var state: WindowState;
+    if !window_state(window, &state) { return false; }
+    var drawable = sdl_present_drawable(&state);
+    var swap: WindowSwapchain = default;
+    defer { if !present_release(ctx, &swap) { abort(); } }
+    if present_open_chain(ctx, &swap, drawable.pixels, drawable.display, chosen) != FrameStatus.Retry || swap.chain == null { return false; }
+    var signals = alloc(ImageSignal, convert(usize, swap.live_views));
+    if signals == null { return false; }
+    defer free(signals);
+    var made: u32 = 0;
+    defer {
+        if !present_idle(ctx.device) { abort(); }
+        for (var i: u32 = 0; i < made; i++) {
+            if signals[i].pending { puts("unretired present wait"); fflush(null); abort(); }
+            vkDestroySemaphore(ctx.device, signals[i].ready, null);
+        }
+    }
+    var info: SemaphoreInfo = { tag: SemaphoreTag, ..default };
+    while made < swap.live_views {
+        signals[made] = default;
+        if !vk_ok("create signal", vkCreateSemaphore(ctx.device, &info, null, &signals[made].ready)) { return false; }
+        trace_handle("image_semaphore", bits(usize, signals[made].ready)); made++;
+    }
+    trace_handle("device", bits(usize, ctx.device)); trace_handle("chain", bits(usize, swap.chain)); trace_handle("queue", bits(usize, ctx.present));
+    var color: VkClearValue = default;
+    color.float32[phase] = 1.0; color.float32[3] = 1.0;
+    for (var frame: u32 = 0; frame < 12; frame++) {
+        if !draw_frame(ctx, &swap, signals, color, false, null) { return false; }
+    }
+    readback_number("displayed_phase_ready", phase); fflush(null);
+    SDL_Delay(1800);
+    return final_frames(ctx, &swap, signals, color);
+}
+
+fn run_client(): bool {
+    var only_fifo = convert(u32, QueuePresentMode.Fifo);
+    var chosen: u32 = 99;
+    if tower_vk_choose_present_mode_v1(&only_fifo, 1, 0, &chosen) != 0 || chosen != 99 { return false; }
+    puts("unsupported immediate mode refused; output preserved");
+    if !SDL_InitSubSystem(SdlVideo) { return window_error("initialize video"); }
+    defer SDL_QuitSubSystem(SdlVideo);
+    var window = native_vulkan_window("Tower six entry client", 320, 200);
+    if window == null { return false; }
+    defer SDL_DestroyWindow(window);
+    var owner: SdlSurfaceOwner;
+    if !sdl_open_surface(window, &owner) { return false; }
+    defer sdl_close_surface(&owner);
+    var ctx: PresentDevice = default;
+    defer present_close_device(&ctx);
+    if !present_attach_surface(owner.instance, owner.surface, 0, &ctx) { return false; }
+    if ctx.graphics != ctx.present { return vk_failure("expected one graphics and present queue"); }
+    return client_phase(&ctx, window, 0) && client_phase(&ctx, window, 1);
+}
+
+if !run_client() { exit(1); }
+puts("two retired swapchains; window, surface, device and semaphores released");

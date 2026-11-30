@@ -1,0 +1,18 @@
+import tower;
+struct Presenter {}
+struct Instance {}
+struct Surface {}
+extern fn tower_vk_create_present_instance_v1(extensions: u8**, count: u32): Instance*;
+extern fn tower_vk_attach_surface_v1(instance: Instance*, surface: Surface*, adapter: u32): Presenter*;
+extern fn tower_vk_present_clear_v1(owner: Presenter*, w: u32, h: u32, display: u32, mode: u32, rgba: f32*): u32;
+extern fn tower_vk_detach_surface_v1(owner: Presenter*): u32;
+extern fn exit(code: i32): void;
+extern fn puts(text: u8*): i32;
+if tower_vk_create_present_instance_v1(null, 0) != null { exit(1); }
+var extension: u8* = "VK_KHR_win32_surface";
+if tower_vk_create_present_instance_v1(&extension, 1) != null { exit(1); }
+if tower_vk_attach_surface_v1(null, null, 0) != null { exit(1); }
+enum Status: u32 { Presented, Retry, Suspended, Failed }
+if tower_vk_present_clear_v1(null, 1, 1, 1, 2, null) != convert(u32, Status.Failed) { exit(1); }
+if tower_vk_detach_surface_v1(null) != 1 { exit(1); }
+puts("legacy create, attach, clear, detach error contracts matched");

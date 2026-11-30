@@ -1,0 +1,49 @@
+import tower;
+import library.graphics.vulkan.queue_presentation;
+import library.graphics.vulkan.presentation_types;
+import library.graphics.vulkan.presentation_abi;
+
+extern fn puts(text: u8*): i32;
+extern fn exit(code: i32): void;
+
+fn require_present(ok: bool, message: u8*): void {
+    if !ok { puts(message); exit(1); }
+}
+
+struct RecordedPresent {
+    calls: u32; index: u32; chain: VkSwapchainHandle*; ready: VkSemaphoreHandle*; result: i32;
+}
+
+
+fn check_mode(modes: u32*, count: u32, vsync: u32, result: u32, reference: u32): void {
+    var chosen: u32 = 99;
+    require_present(tower_vk_choose_present_mode_v1(modes, count, vsync, &chosen) == result, "selection status");
+    require_present(chosen == reference, "selected or preserved mode");
+}
+
+export fn main(): i32 {
+    var modes: u32[4];
+    modes[0] = 1; modes[1] = 2; modes[2] = 3; modes[3] = 0;
+    check_mode(&modes[0], 4, 0, 1, 0);
+    check_mode(&modes[0], 4, 9, 1, 2);
+    check_mode(&modes[0], 3, 0, 0, 99);
+    check_mode(&modes[2], 2, 1, 0, 99);
+    check_mode(&modes[0], 0, 0, 0, 99);
+    check_mode(null, 1, 1, 0, 99);
+    require_present(tower_vk_choose_present_mode_v1(&modes[0], 4, 1, null) == 0, "null destination");
+
+    var tokens: u64[4];
+    var reference: RecordedPresent = { index: 2, chain: bits(VkSwapchainHandle*, &tokens[0]),
+        ready: bits(VkSemaphoreHandle*, &tokens[3]), ..default };
+    var results: i32[5];
+    results[0] = 0; results[1] = 1000001003; results[2] = -1000001004; results[3] = -4; results[4] = -1000000000;
+    for (var i: usize = 0; i < sizeof(decltype(results)) / sizeof(i32); i++) {
+        reference.result = results[i];
+        require_present(tower_vk_present_wait_one_v1(bits(VkQueueHandle*, &reference), reference.chain, reference.index,
+            reference.ready) == reference.result, "signed VkResult");
+        require_present(reference.calls == convert(u32, i + 1), "one present per call");
+    }
+    puts("seven mode checks and five one-wait presentations passed");
+    return 0;
+}
+exit(main());

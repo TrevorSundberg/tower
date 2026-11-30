@@ -1,0 +1,240 @@
+import tower;
+import library.graphics.native_window;
+import library.graphics.vulkan.sdl3_presentation;
+import library.graphics.vulkan.swapchain;
+import library.graphics.vulkan.presentation_device;
+import library.graphics.vulkan.presentation_abi;
+import library.graphics.vulkan.queue_presentation;
+import library.graphics.vulkan.readback_device;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.readback_completion;
+import library.graphics.vulkan.presentation_types;
+import library.graphics.vulkan.command_end;
+import library.graphics.vulkan.frame_submit;
+
+struct SemaphoreInfo { tag: u32; next: void*; flags: u32; }
+var SemaphoreTag: u32 = 9;
+extern fn vkCreateSemaphore(device: VkDeviceHandle*, info: SemaphoreInfo*, allocator: VkAllocationCallbacks*, out: VkSemaphoreHandle**): i32;
+extern fn vkDestroySemaphore(device: VkDeviceHandle*, semaphore: VkSemaphoreHandle*, allocator: VkAllocationCallbacks*): void;
+
+// VkPhysicalDeviceSwapchainMaintenance1FeaturesEXT and VkSwapchainPresentFenceInfoEXT.
+struct MaintenanceFeatures { tag: u32; next: void*; enabled: u32; }
+struct PresentFence { tag: u32; next: void*; count: u32; fences: VkFenceHandle**; }
+var MaintenanceFeaturesTag: u32 = 1000275000;
+var PresentFenceTag: u32 = 1000275001;
+
+struct ImageSignal { ready: VkSemaphoreHandle*; pending: bool; }
+struct Options { raw: bool; capture: bool; }
+
+fn trace_handle(label: u8*, value: usize): void {
+    readback_label(label);
+    var digits: u8* = "0123456789abcdef";
+    for (var n = sizeof(usize) * 2; n != 0; n--) {
+        putchar(convert(i32, digits[(value >> ((n - 1) * 4)) & 15]));
+    }
+    putchar(10);
+}
+
+fn trace_status(label: u8*, result: i32): void {
+    readback_label(label);
+    if result < 0 { putchar(45); readback_decimal(convert(u32, -convert(i64, result))); }
+    else { readback_decimal(convert(u32, result)); }
+}
+
+fn choose_mode(ctx: PresentDevice*, vsync: u32, raw: bool, chosen: u32*): bool {
+    var count: u32;
+    if !vk_ok("count modes", vkGetPhysicalDeviceSurfacePresentModesKHR(ctx.physical, ctx.surface, &count, null)) { return false; }
+    var modes = alloc(u32, convert(usize, count));
+    if modes == null { return vk_failure("allocate modes"); }
+    defer free(modes);
+    if !vk_ok("read modes", vkGetPhysicalDeviceSurfacePresentModesKHR(ctx.physical, ctx.surface, &count, modes)) { return false; }
+    if !raw { return tower_vk_choose_present_mode_v1(modes, count, vsync, chosen) != 0; }
+    var wanted = convert(u32, vsync != 0 ? QueuePresentMode.Fifo : QueuePresentMode.Immediate);
+    for (var i: u32 = 0; i < count; i++) {
+        if modes[i] == wanted { *chosen = wanted; return true; }
+    }
+    return false;
+}
+
+fn paint_marker(cmd: VkCommandBufferHandle*, extent: VkExtent2D, unused: u32): void {
+    var ink: VkClearAttachment = { aspectMask: VkColorAspect, ..default };
+    for (var i: usize = 0; i < sizeof(decltype(ink.clearValue.float32)) / sizeof(f32); i++) { ink.clearValue.float32[i] = 1.0; }
+    var rect: VkClearRect = { rect: { offset: { x: 8, y: 12 }, extent: { width: 32, height: 20 } }, layerCount: 1, ..default };
+    vkCmdClearAttachments(cmd, 1, &ink, 1, &rect);
+}
+
+// A finite acquisition wait bounds this window qualification run.
+fn acquire(ctx: PresentDevice*, swap: WindowSwapchain*, index: u32*): bool {
+    var result = vkAcquireNextImageKHR(ctx.device, swap.chain, 1000000000, null, swap.fence, index);
+    trace_status("driver_acquire", result);
+    if result != VkSuboptimal && !vk_ok("acquire image", result) { return false; }
+    if !vk_ok("complete acquire", vkWaitForFences(ctx.device, 1, &swap.fence, 1, ~convert(u64, 0))) {
+        if !vk_ok("retire acquire", vkWaitForFences(ctx.device, 1, &swap.fence, 1, ~convert(u64, 0))) {
+            puts("cannot retire acquisition"); fflush(null); abort();
+        }
+        return false;
+    }
+    if *index >= swap.live_views { return vk_failure("acquired index outside image table"); }
+    return vk_ok("reset acquire fence", vkResetFences(ctx.device, 1, &swap.fence));
+}
+
+fn draw_frame(ctx: PresentDevice*, swap: WindowSwapchain*, signals: ImageSignal*, color: VkClearValue, raw: bool, retirement: VkFenceHandle*): bool {
+    var index: u32;
+    if !acquire(ctx, swap, &index) { return false; }
+    // Waiting for this acquisition also retires the previous present of this image.
+    signals[index].pending = false;
+    var ready = signals[index].ready;
+    readback_number("image_index", index); trace_handle("signal_and_wait", bits(usize, ready));
+    if !present_record_color(u32, ctx, swap, index, color, 0, paint_marker) { return false; }
+    var cmd = ctx.primary.command;
+    var submit: VkSubmitInfo;
+    if !vk_ok("end marker", tower_vk_command_end_for_submit_v1(&submit, &cmd, null, null, &ready)) { return false; }
+    var result = tower_vk_queue_submit_one_v1(ctx.graphics, &submit, swap.fence);
+    trace_status("driver_submit", result);
+    if !vk_ok("submit marker", result) { return false; }
+    signals[index].pending = true;
+    if raw || retirement != null {
+        var completion: PresentFence = { tag: PresentFenceTag, count: 1, fences: &retirement, ..default };
+        var info: PresentInfo = { tag: VkPresentTag, wait_count: 1, wait: &ready, count: 1,
+            chains: &swap.chain, indices: &index, ..default };
+        if retirement != null { info.next = bits(void*, &completion); }
+        result = vkQueuePresentKHR(ctx.present, &info);
+    } else {
+        result = tower_vk_present_wait_one_v1(ctx.present, swap.chain, index, ready);
+    }
+    trace_status("driver_present", result);
+    // This fence covers the reusable command buffer. Reacquisition covers the semaphore.
+    if !vk_ok("complete render", vkWaitForFences(ctx.device, 1, &swap.fence, 1, ~convert(u64, 0))) { return false; }
+    if !vk_ok("reset render fence", vkResetFences(ctx.device, 1, &swap.fence)) { return false; }
+    if result != VkSuboptimal && !vk_ok("present marker", result) { return false; }
+    if retirement != null {
+        var retired = vkWaitForFences(ctx.device, 1, &retirement, 1, ~convert(u64, 0));
+        trace_status("driver_present_fence", retired);
+        if !vk_ok("retire fenced present", retired) { return false; }
+        signals[index].pending = false;
+        return vk_ok("reset retirement fence", vkResetFences(ctx.device, 1, &retirement));
+    }
+    return true;
+}
+
+fn render_phase(ctx: PresentDevice*, window: NativeWindow*, phase: u32, options: Options): bool {
+    var state: WindowState;
+    if !window_state(window, &state) { return false; }
+    var drawable = sdl_present_drawable(&state);
+    var chosen: u32;
+    var vsync: u32 = (phase + 1) % 2;
+    if !choose_mode(ctx, vsync, options.raw, &chosen) { return vk_failure("requested mode unavailable"); }
+    var wanted = convert(u32, vsync != 0 ? QueuePresentMode.Fifo : QueuePresentMode.Immediate);
+    if chosen != wanted { return vk_failure("wrong mode"); }
+    if vsync != 0 { chosen = VkFifoLatestReady; }
+    readback_number("phase", phase); readback_number("window_mode", convert(u32, state.mode)); readback_number("vsync", vsync);
+    var swap: WindowSwapchain = default;
+    defer {
+        if !present_release(ctx, &swap) { puts("failed to retire swapchain"); fflush(null); abort(); }
+    }
+    if present_open_chain(ctx, &swap, drawable.pixels, drawable.display, chosen) != FrameStatus.Retry || swap.chain == null { return false; }
+    trace_handle("device", bits(usize, ctx.device)); trace_handle("queue", bits(usize, ctx.present));
+    trace_handle("chain", bits(usize, swap.chain));
+    var signals = alloc(ImageSignal, convert(usize, swap.live_views));
+    if signals == null { return vk_failure("allocate per-image signals"); }
+    defer free(signals);
+    var made: u32 = 0;
+    defer {
+        // Unknown submit state is drained even on early exit. Refuse to destroy
+        // a possibly pending presentation wait if explicit reacquisition failed.
+        if !present_idle(ctx.device) { puts("device lost while retiring signals"); fflush(null); abort(); }
+        for (var i: u32 = 0; i < made; i++) {
+            if signals[i].pending { puts("could not retire present wait"); fflush(null); abort(); }
+            vkDestroySemaphore(ctx.device, signals[i].ready, null);
+        }
+    }
+    var create: SemaphoreInfo = { tag: SemaphoreTag, ..default };
+    while made < swap.live_views {
+        signals[made] = default;
+        if !vk_ok("create per-image semaphore", vkCreateSemaphore(ctx.device, &create, null, &signals[made].ready)) { return false; }
+        trace_handle("image_semaphore", bits(usize, signals[made].ready)); made++;
+    }
+    var retirement: VkFenceHandle*;
+    if !vk_create_unsignaled_fence(ctx.device, "create retirement fence", &retirement) { return false; }
+    var retiring = false;
+    defer {
+        if retiring { puts("retirement failed with a potentially live present fence"); fflush(null); abort(); }
+        vkDestroyFence(ctx.device, retirement, null);
+    }
+    var color: VkClearValue = default;
+    color.float32[phase % 3] = 1.0; color.float32[3] = 1.0;
+    if phase == 3 { color.float32[1] = 1.0; }
+    for (var i: u32 = 0; i < 12; i++) {
+        if !draw_frame(ctx, &swap, signals, color, options.raw, null) { return false; }
+    }
+    readback_number("displayed_phase_ready", phase); fflush(null);
+    if options.capture { SDL_Delay(1800); }
+    // The ABI cannot attach a present fence. For planned rebuild or shutdown,
+    // reacquire each pending image and present its final marker once with an
+    // EXT maintenance fence. Waiting on it retires this last wait as well.
+    retiring = true;
+    var until = SDL_GetTicks() + 5000;
+    loop {
+        var pending: u32 = 0;
+        for (var i: u32 = 0; i < made; i++) { if signals[i].pending { pending++; } }
+        if pending == 0 { break; }
+        if SDL_GetTicks() >= until { return vk_failure("could not retire every pending image"); }
+        readback_number("pending_before_fenced_frame", pending);
+        if !draw_frame(ctx, &swap, signals, color, true, retirement) { return false; }
+    }
+    retiring = false;
+    return true;
+}
+
+fn open_maintenance_surface(window: NativeWindow*, owner: SdlSurfaceOwner*): bool {
+    var count: u32;
+    var names = SDL_Vulkan_GetInstanceExtensions(&count);
+    if names == null { return window_error("get SDL Vulkan extensions"); }
+    var extra: u8*[2];
+    extra[0] = "VK_KHR_get_surface_capabilities2"; extra[1] = "VK_EXT_surface_maintenance1";
+    var additions = sizeof(decltype(extra)) / sizeof(u8*);
+    if count > ~convert(u32, 0) - convert(u32, additions) { return vk_failure("too many extensions"); }
+    var enabled = alloc(u8*, convert(usize, count) + additions);
+    if enabled == null { return vk_failure("allocate instance extension list"); }
+    defer free(enabled);
+    for (var i: u32 = 0; i < count; i++) { enabled[i] = names[i]; }
+    for (var i: usize = 0; i < additions; i++) {
+        var found = false;
+        for (var j: u32 = 0; j < count; j++) { if strcmp(extra[i], enabled[j]) == 0 { found = true; } }
+        if !found { enabled[count++] = extra[i]; }
+    }
+    return sdl_create_surface(window, owner, enabled, count);
+}
+
+fn exercise(options: Options): bool {
+    if !SDL_InitSubSystem(SdlVideo) { return window_error("init video"); }
+    defer SDL_QuitSubSystem(SdlVideo);
+    var window = native_vulkan_window("Tower borrowed queue", 320, 200);
+    if window == null { return false; }
+    defer SDL_DestroyWindow(window);
+    var owner: SdlSurfaceOwner;
+    if !open_maintenance_surface(window, &owner) { return false; }
+    defer sdl_close_surface(&owner);
+    var ctx: PresentDevice = default;
+    defer present_close_device(&ctx);
+    var maintenance: MaintenanceFeatures = { tag: MaintenanceFeaturesTag, enabled: 1, ..default };
+    if !present_attach_with_features(owner.instance, owner.surface, 0, "VK_EXT_swapchain_maintenance1", bits(void*, &maintenance), &ctx) { return false; }
+    if ctx.graphics != ctx.present { return vk_failure("sample needs one graphics/present queue"); }
+    if !render_phase(&ctx, window, 0, options) { return false; }
+    if !SDL_SetWindowSize(window, 384, 224) || !SDL_SyncWindow(window) { return window_error("resize"); }
+    if !render_phase(&ctx, window, 1, options) { return false; }
+    if !window_set_mode(window, WindowMode.Desktop, 0, 0, 0, 0) { return false; }
+    var fullscreen_ok = render_phase(&ctx, window, 2, options);
+    if !window_set_mode(window, WindowMode.Decorated, 0, 0, 0, 0) { return false; }
+    return fullscreen_ok && render_phase(&ctx, window, 3, options);
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var options: Options = default;
+    for (var i: i32 = 1; i < argc; i++) {
+        if strcmp(argv[i], "--raw") == 0 { options.raw = true; }
+        else { if strcmp(argv[i], "--capture") == 0 { options.capture = true; } else { puts("expected --raw or --capture"); return 2; } }
+    }
+    if !exercise(options) { return 1; }
+    puts("48 marker frames and four retired swapchains"); return 0;
+}

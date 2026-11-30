@@ -1,0 +1,26 @@
+import tower;
+import library.graphics.vulkan.queue_presentation;
+import library.graphics.vulkan.presentation_types;
+import library.graphics.vulkan.presentation_abi;
+
+extern fn puts(text: u8*): i32;
+extern fn exit(code: i32): void;
+
+fn require_present(ok: bool, message: u8*): void {
+    if !ok { puts(message); exit(1); }
+}
+
+struct RecordedPresent {
+    calls: u32; index: u32; chain: VkSwapchainHandle*; ready: VkSemaphoreHandle*; result: i32;
+}
+
+export fn vkQueuePresentKHR(queue: VkQueueHandle*, info: PresentInfo*): i32 {
+    var reference = bits(RecordedPresent*, queue);
+    require_present(info.tag == 1000001001 && info.next == null && info.results == null, "VkPresentInfoKHR header");
+    require_present(info.wait_count == 1 && *info.wait == reference.ready, "selected semaphore");
+    require_present(info.count == 1 && *info.chains == reference.chain && *info.indices == reference.index, "swapchain and acquired image");
+    reference.calls++;
+    return reference.result;
+}
+
+export fn unused_loader_entry(): void { puts("unexpected Vulkan call in return control"); exit(91); }
