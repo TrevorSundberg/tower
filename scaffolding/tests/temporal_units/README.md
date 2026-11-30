@@ -397,3 +397,17 @@ compile and an independent full one-shot build at the same revision. Its
 four arguments are the valid/invalid expectation, cold directory, live
 session directory and captured stream directory. The assignment packet
 includes the edit inputs, transport, timings and independent CLI observer.
+
+## An ordinary import shadowed between native requests
+
+`shadow_edits.tower` supplies eleven ordered saves for `import rates;`.
+Its `list` command prints the case names. In a private directory containing
+`project/` and a writable `resources/` with the five grammar/type files,
+`apply CASE` writes the next save. Start with no project or library
+`rates.tower`. Send a build byte to the products client after each save
+and wait for its reply. In the request's capture directory, `check CASE`
+checks the diagnostic or the two expected lines from the linked guest.
+`warm-probes CASE` and `cold-probes CASE` check the corresponding driver
+reply and Linux open trace. The coordinator packet for `3af700ab` includes
+the compiled fixture, driver, inputs and a complete `replay.sh NEW_DIRECTORY`
+invocation for both arms. See the [case results and measurements](../../../docs/temporal-opcode-research-journal.md#host-12-ordinary-import-shadowing-across-retained-native-requests).
