@@ -1,0 +1,27 @@
+import tower;
+import ..compiler.foundation_types;
+import ..compiler.foundation_tags;
+import ..library.vector;
+import signature_image;
+fn sem_get(record: void*): SignatureImageRow* { return bits(SignatureImageRow*, record); }
+fn semantic_type_equal(a: FoundationType*, b: FoundationType*): bool {
+    if a.scalar != b.scalar || a.pointers != b.pointers {
+        return false;
+    }
+    if a.record != b.record {
+        if a.scalar != SFunction || a.record == null || b.record == null { return false; }
+        var left = sem_get(a.record);
+        var right = sem_get(b.record);
+        if !semantic_type_equal(&left.element, &right.element) || left.parameters.length != right.parameters.length { return false; }
+        for(var i: usize = 0; i < left.parameters.length; i++) {
+            if !semantic_type_equal(&sem_get(left.parameters.data[i]).type, &sem_get(right.parameters.data[i]).type) { return false; }
+        }
+    }
+    if a.pointers != 0 || a.scalar == SUSize || a.scalar == SFunction {
+        return a.pointer_bytes == b.pointer_bytes;
+    }
+    return true;
+}
+export fn signature_check(image: SignatureImage*): usize {
+    return semantic_type_equal(&image.left.type, &image.right.type) ? 1 : 0;
+}

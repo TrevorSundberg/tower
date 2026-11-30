@@ -1,0 +1,19 @@
+import tower;
+import ..library.vector;
+import ..compiler.foundation_types;
+import ..compiler.foundation_tags;
+
+// The only retained pointers point back inside this history's own region.
+struct SignatureImageRow {
+    type: FoundationType;
+    element: FoundationType;
+    parameters: vector(void*);
+}
+var SignatureParameterLimit: usize = 2;
+struct SignatureImageSide {
+    type: FoundationType;
+    record: SignatureImageRow;
+    parameters: SignatureImageRow[SignatureParameterLimit];
+    references: void*[SignatureParameterLimit];
+}
+struct SignatureImage { left: SignatureImageSide; right: SignatureImageSide; }

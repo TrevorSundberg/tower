@@ -171,6 +171,8 @@ fn write_library_edge(session: DiskSession*, unit: DiskUnit*, object: u8*, depfi
         driver_error("Cannot write object: ", object); ok = false;
     }
     if !ok {
+        var formatted_path = getenv("TRIAL_FOUNDATION");
+        if formatted_path != null { assert(unlink(formatted_path) == 0 || *__errno_location() == 2, "withdraw Foundation"); }
         assert(unlink(object) == 0 || *__errno_location() == 2, "withdraw object");
         assert(unlink(depfile) == 0 || *__errno_location() == 2, "withdraw depfile");
     }
@@ -201,6 +203,7 @@ fn library_edge(resources: u8*, source: u8*, object: u8*, probe: bool): i32 {
         foundation:read(resources, "foundation.tower"), ..default };
     defer { bytes_dispose(&session.bedrock); bytes_dispose(&session.foundation); }
     session.scope_history.subject = getenv("TRIAL_SUBJECT");
+    session.scope_history.use_signature = getenv("TRIAL_SIGNATURE") != null;
     session.scope_history.publish = getenv("TRIAL_PUBLISH") != null;
     session.scope_history.enabled = getenv("TRIAL_RETAIN") != null;
     session.scope_history.verbose = getenv("TRIAL_READS") != null;

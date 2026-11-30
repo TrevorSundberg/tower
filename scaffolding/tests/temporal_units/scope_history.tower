@@ -1,4 +1,6 @@
 import tower;
+import signature_image;
+import ..compiler.foundation_tags;
 import ..compiler.foundation_types;
 import ..compiler.scope_limits;
 import support;
@@ -26,6 +28,8 @@ fn recorded_scope(frame: TemporalFrame*, capture: u8*): usize {
 
 struct ScopeSite { history: TemporalHistory*; input: TemporalWrite; }
 struct ScopeSession {
+    signature: ScopeSite;
+    use_signature: bool;
     locals: LocalSite[CallFixtureSlots];
     revision: u64;
     publish: bool;
@@ -36,6 +40,7 @@ struct ScopeSession {
 }
 
 fn close_scopes(store: ScopeSession*): void {
+    if store.signature.history != null { assert(temporal_destroy(store.signature.history)); }
     foreach(var &site in &store.locals) {
         if site.input.history != null { assert(temporal_destroy(site.input.history)); }
         site = default;
@@ -48,6 +53,11 @@ fn close_scopes(store: ScopeSession*): void {
 
 fn scope_bytes(store: ScopeSession*): usize {
     var bytes: usize = sizeof(ScopeSession);
+    var signature = store.signature.history;
+    if signature != null {
+        bytes += history_bytes(signature) + signature.byte_traces.capacity * sizeof(TemporalByteTrace) + signature.selections.capacity * sizeof(TemporalSelection);
+        foreach(var &trace in &signature.byte_traces) { bytes += (trace.slots.capacity + trace.producers.capacity) * sizeof(u32); }
+    }
     foreach(var &site in &store.locals) {
         var h = site.input.history;
         if h != null {
@@ -211,4 +221,65 @@ export fn call_local_observe(owner: void*, subject: u8*, index: usize, type: Fou
     assert(h != null && h.calls.data[0].result == convert(usize, callable));
     assert(memcmp(h.bytes, bits(u8*, type), h.size) == 0);
     if store.verbose { printf("observed_local=%zu revision=%zu callable=%zu\n",index,convert(usize,site.revision),convert(usize,callable),0,0,0); }
+}
+
+extern fn tower_history_v1_signature_check(image: u8*, frame: TemporalFrame*): usize;
+extern fn sem_get(record: void*): FoundationNode*;
+fn signature_result(frame: TemporalFrame*, unused: u8*): usize {
+    return tower_history_v1_signature_check(frame.history.bytes, frame);
+}
+
+fn capture_signature(side: SignatureImageSide*, stable: SignatureImageSide*, type: FoundationType*): bool {
+    if type.scalar != SFunction || type.record == null { return false; }
+    var record = sem_get(type.record);
+    if record.element.record != null || record.parameters.length > SignatureParameterLimit { return false; }
+    side.type = *type;
+    side.type.record = bits(void*, &stable.record);
+    side.record.element = record.element;
+    side.record.parameters.length = record.parameters.length;
+    side.record.parameters.data = &stable.references[0];
+    for(var i: usize = 0; i < record.parameters.length; i++) {
+        var parameter = &sem_get(record.parameters.data[i]).type;
+        if parameter.record != null { return false; }
+        side.parameters[i].type = *parameter;
+        side.references[i] = bits(void*, &stable.parameters[i]);
+    }
+    return true;
+}
+
+export fn consume_signature(owner: void*, left: FoundationType*, right: FoundationType*, result: bool*): bool {
+    var counts = bits(Counts*, owner);
+    var store = bits(ScopeSession*, counts.scope_session);
+    if !store.use_signature { return false; }
+    if counts.gate != null { work_gate_enter(counts.gate); }
+    defer { if counts.gate != null { work_gate_leave(counts.gate); } }
+    var site = &store.signature;
+    var first = site.history == null;
+    if first {
+        site.history = temporal_create();
+        assert(site.history != null && temporal_record_region(site.history, sizeof(SignatureImage)) != null);
+    }
+    var h = site.history;
+    var stable = bits(SignatureImage*, h.bytes);
+    var image: SignatureImage = default;
+    if !capture_signature(&image.left, &stable.left, left) || !capture_signature(&image.right, &stable.right, right) { return false; }
+    if left.record == right.record { image.right.type.record = image.left.type.record; }
+    var fresh = h.calls.length == 0;
+    var edit = temporal_edit(h);
+    if fresh {
+        site.input = temporal_store_at(edit, temporal_point(h), h.bytes, bits(u8*, &image), sizeof(SignatureImage));
+        assert(site.input.owner == h);
+    } else { assert(temporal_replace(edit, site.input, bits(u8*, &image))); }
+    assert(temporal_repair(edit) == TemporalStatus.Ok);
+    if fresh {
+        temporal_run(h, signature_result, null, 0);
+        assert(h.status == TemporalStatus.Ok && temporal_allow_variable_reads(h, 0));
+    }
+    *result = h.calls.data[0].result != 0;
+    if store.verbose {
+        printf("checked_signature=%zu shared=%zu reads=%zu reruns=%zu accepted=%zu image=%zu\n",
+            convert(usize,store.revision),convert(usize,left.record == right.record),h.byte_traces.data[0].active,
+            fresh ? 0 : h.reruns,h.calls.data[0].result,sizeof(SignatureImage));
+    }
+    return true;
 }

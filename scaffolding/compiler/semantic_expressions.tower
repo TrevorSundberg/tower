@@ -78,7 +78,7 @@ fn sem_surface_expected(c: SemanticContext*, n: void*, expected_type: Foundation
         return n;
     }
     if expected_type != null {
-        if !semantic_type_equal(&value.type, expected_type) {
+        if !operand_expected_equal(c, value, expected_type) {
             sem_fail(c, n, sem_cat(c, "Expected ", sem_cat(c, sem_type_name(c, expected_type),
             sem_cat(c, ", got ", sem_type_name(c, &value.type)))));
         }
