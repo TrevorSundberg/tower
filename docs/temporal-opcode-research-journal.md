@@ -153979,3 +153979,145 @@ With the same verifier, ordinary generation one as predecessor and direct genera
 **Browser inputs and remaining handoff.** Headless Chromium checked each receipt in a desktop and an emulated Pixel 7 viewport on the locally built fare site. The replay, fresh evaluation, subsequent retained edit, invalid input and recovery all matched. The coordinator manifest supplied the self-build and import-probe packets only. Neither contained the qualified fare Pages candidate and its publication receipt. Public Pages `b4621a9a` has no fare directory and includes later unrelated shader and playground work. The release handoff still needs the manager's prior fare Pages ref, bundle and receipt to create and verify a child that preserves its asset identities.
 
 The normal merged `package_compiler_project` tool produced the new editable payload, SHA-256 `d6465d0ad37898a4340fab88cf9cb5ed4c4cf3c73e918c965605ec668dc3c9d2`, from retained browser build metadata and hash-checked reactor images. A first attempt diagnosed a missing absolute `/usr/bin/ninja` during its read-only graph query. The retry bound the SDK's Ninja at that path. All eleven compressed support/import files matched their published bytes. The 25-unit recipe and 26 generated sources match public pre-fare Pages `fe3460bc`. All 835 physical source members matched the frozen checkout byte for byte. The initial delta check expected three additions against this older public package and found four. The fourth, `compiler/units/driver_linux_x64.tower`, already existed at the fare source. The integration adds `backend_linux_registry.tower`, `trap_posix.tower` and `work_linux.tower` under `compiler/units`. The collector walks that directory even for Linux-only entries. No other member changed against the pre-fare package. The job packet includes the complete new project payload, fare assets, measurements, frozen integration bundle and generation-two distribution. Its Pages parent and qualified browser receipt must come from the manager. No publication was attempted.
+
+### Host 10 early rejection of the imported interpreter projection
+
+Assignment 11777dc3 starts at 31fcb5c0. The incoming source bundle
+(bc919d42 prefix) verifies against 4eb4d966 and supplies c93ea5e1.
+The predecessor archive, SHA-256
+`77b6cf7493ba4f20dfeb040b137e02b4847c934627908dae521fb4d039a4ea54`,
+passed its internal file hashes and `verify-products`. Its ordinary and
+retained comparison uses ce9386c7 as the compiler being edited.
+
+The baseline's joined batch owns the interpreter definition, its siblings,
+their Foundation nodes and world-local bindings. The projected batch repeats
+grammar installation, module parsing and semantic checking for the unit
+entry and its transitive imports. Eliding 91 sibling definitions in the
+edited file still leaves 532 Body and 359 Lower kernels in the standalone
+projection. That owner's 139,356,975-byte peak exceeds the available
+110,995,580 bytes by 28,361,395. Neither freeing a single checked function
+nor moving an old node pointer into the new world is justified by these
+measurements. In `ix_call`, an already-ready function input can execute
+without setting `waiting_function`. A list of work-graph suspensions alone
+cannot validate all reached staged calls. The joined program exposes no
+complete reverse index from such reads to their consumers.
+
+The trial rejects changed-import transfer before constructing projected text
+or opening another world. Input validation compares resolver status, length
+and bytes. The client needs no write histories to perform that comparison.
+It uses its existing owned byte snapshots and refreshes them on observation.
+The old batch closes as a whole after the last product reader and before the
+new full build. A synchronous reply delimits each frozen input generation.
+
+**Frozen compiler comparison.** Implementation 5205d5b2 on Linux x64 host
+10 (EPYC 7302, 32 visible CPUs, quota 15.36) used CPUs 0–3, one Ninja job
+and Debian LLVM/Clang 19.1.7. The ordinary producer was the ce9386c7
+bootstrap 7430bdb3. Its matched retained client 95313840 used the verified
+7479778c backend object. Both emitted optimized x86_64-pc-linux-gnu at
+identical source/output paths. The unchanged 256 MiB ceiling counts frontend
+allocations. Resolver snapshots and cached backend products are measured
+separately. RSS includes other process memory.
+
+| Save on the interpreter | Host 11 c93ea5e1 | Host 10 candidate |
+| --- | ---: | ---: |
+| Joined frontend bytes, 1 worker | 157,439,876 | 157,439,876 |
+| Peak simultaneous frontend bytes on a valid edit | 268,435,415 | 171,616,474 |
+| Retained resolver/entry storage estimate | 41,564,307 | 357,629 |
+| Body / Lower kernels, valid edit | 1,175 / 710 | 643 / 454 |
+| Backend lower / optimize / emit / link | 1 / 1 / 1 / 1 | 1 / 1 / 1 / 1 |
+| Sibling body checks saved in the published unit | 0 | 0 |
+
+The previous peak is the old owner's live charge plus the probe budget's
+measured high water. The candidate has one live frontend at a time. The
+serial peak fell by 96,818,941 bytes (36.1%). At four workers the semantic
+edit peaked at 171,612,802 bytes on host 10. The retained input estimate
+fell 41,206,678 bytes independently of the frontend budget. The serial XOR
+edit retained 4,764,544 bytes of backend product capacity.
+
+Two serial blocks ran ordinary/fresh/retained, then retained/fresh/ordinary.
+The semantic save took 3.77/3.74 s ordinary, 4.13/4.04 s fresh client, and
+3.88/3.87 s live. CPU times were 3.75/3.72, 4.10/4.03, and 3.87/3.87 s
+respectively. On that save the live client reached 291,076/290,136 KiB RSS;
+the linker family reached 74,112/74,364 KiB separately. One four-worker
+block took 3.78 s wall / 4.35 s CPU ordinary and 4.07 / 4.76 s retained.
+This change removes the failed projected work but gives no save-to-link
+speedup over ordinary compilation on these valid edits.
+
+**Fallback accounting.** The name and operator edits, both undos and the
+version change/undo all used the full compiler once. Five disjoint version
+definitions also lack transfer receipts. Both branches entered 156 Body /
+129 Lower kernels on the version file and one backend lower, optimization,
+emission and link. Seed debugger breakpoints counted the same kernels
+outside timing at both widths. The invalid interpreter save entered 635
+Body / 0 Lower and zero backend/opt/emit/link. The new failing frontend's
+peak was 119,685,282 bytes; the old owner occupied 157,439,876 at request
+entry. After withdrawing the files, repair on the same connection ran 643 /
+454, one backend lower, zero optimize/emit and one link. It took 2.09 s
+wall and 2.08 s CPU, versus 3.74 / 3.74 ordinary. This benefit comes from
+equal raw LLVM. An identical rewrite reused the unit, entered zero kernels
+and backend calls, rewrote object/depfile and linked once.
+
+All 36 one-worker and 12 four-worker scored saves compared object, depfile,
+linked executable, version, guest streams and failing guest diagnostics with
+the same-path cold oracles. The XOR-to-OR edit changed the guest from 4 to 7.
+The error/retry sequence matched the seed at interpreter.tower:990:8 and
+restored the valid outputs. A separate formatter build compared the full
+retained program to the ordinary seed's `--emit foundation` at both widths
+on base, version, rename, operator change, undos, repair and identical saves.
+A failed save emitted no checked Foundation. Exact-output checks and first
+requests are outside the timed save windows; the packet includes their logs.
+
+ASan with leak detection and TSan each ran baseline/edit/error/repair at
+one and four workers. Both linked the actual allocator and pthread worker
+archive. The packet identifies instrumented accesses in disk_matches,
+refresh and library_edge, and includes the linker maps. TSan needed 25 and
+4 retries respectively after the host denied its startup personality call.
+These passes instrumented the client translation unit. Other compiler
+providers and LLVM kept their Release build; source-level Tower UBSan was
+unavailable.
+
+**Cold and ownership controls.** With all other link inputs warm, deleting
+the interpreter object and ELF gave two stock cold links of 3.71/3.72 s.
+The frozen predecessor's first request through the link took 4.14/4.09 s
+and 310,460/311,012 KiB peak child RSS. The candidate took 4.19/4.06 s
+and 274,140/274,616 KiB. Independently running the predecessor's
+`library-edge` entry on this host isolates the pre-existing history cost
+without repeating a failed projection. Its semantic save took 3.95 s,
+retained 41,564,307 input bytes, reached 328,092 KiB daemon RSS and still
+ran all 643/454 Body/Lower kernels. All three cold arms and this history
+control produced the same checked compiler artifacts.
+
+An evidence-only Tower observation at the point `ix_call` consumes an
+already-ready executable binding recorded `price` from `reached` at joined
+offset 19967 on base, callee edit and undo at widths one and four. The
+source-disjoint `cold` sibling made zero such reads. Its canonical function
+still returns 7 on all three saves, while `reached` returns 3, 4, 3.
+The untaken call adds no invalidation edge. The client still rebuilds the
+whole unit because it lacks transferable checked bodies; independent
+eligibility here does not count as skipping the cold sibling's Body kernel.
+The first observer export accidentally resolved the unmodified interpreter
+through its original resource directory. Its object hash exposed that
+selection. The corrected private resource root selected the instrumented
+object 30ef2695; the checker compared its objects, depfiles and Foundation
+with the uninstrumented control. No observation hook ships in the client.
+
+The standalone Tower snapshot regression checks empty, missing, different
+length, same length, repeat mismatch and restoration for both representations.
+It passed against the candidate and exited 134 against c93ea5e1's mutating
+comparison. Starting from an empty native destination,
+`playground/scripts/build-native.sh -DTOWER_COMPILER_JOBS=1` on the
+assignment checkout used the checked-in Jenkins bootstrap 45cf8ad4 without
+a compiler override. Three explicit CRT path bindings supplied the host
+SDK. The resulting compiler e6717bf6 and optional client 9bc87bff built
+successfully, and a repeated build was clean. At widths one/four their real
+interpreter objects and depfiles matched, including the client's identical
+second request. These are local integration checks.
+
+The original empty frozen build reached its final link and failed because
+a CMake static-archive feature probe selected `-lpthreads`. Providing the
+host development paths and repeating its libc pthread link test fixed the
+configuration. A cold-edge controller initially selected an unrelated dirty
+host edge when switching graphs. Its strict transport rejected that request;
+the completed control primed each graph before removing only the interpreter
+object and final ELF. The input packet, full commands, failed attempts,
+instrumentation, exact comparisons and source diff accompany the handoff.
