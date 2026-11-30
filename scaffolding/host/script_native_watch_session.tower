@@ -56,7 +56,7 @@ export fn script_native_watch_service(watch: ScriptNativeWatch*, wake_fd: i32, t
     watch.repairs = 0;
     if timeout_ms < -1 || wake_fd < -1 { return ScriptNativeEvent.Failed; }
     // Observe a shutdown requested during the previous join before opening any new inputs.
-    if c.bridge.dirty || c.bridge.revision == 0 { timeout_ms = 0; }
+    if c.bridge.linux.unreported_change || c.bridge.dirty || c.bridge.revision == 0 { timeout_ms = 0; }
     var fds = &c.descriptors;
     fds.length = 0;
     if !vector_push(fds, init(WatchPoll) {fd: wake_fd, events: 1, ..default}) { return ScriptNativeEvent.Failed; }

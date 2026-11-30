@@ -1,5 +1,5 @@
 import { outputText } from './output-text.mjs';
-import {selectDocument, revealDiagnostics} from './project-helpers.mjs';
+import {expectWorkspaceViewport, selectDocument, revealDiagnostics} from './project-helpers.mjs';
 import { test, expect } from '@playwright/test';
 async function setSource(page, text) {
   await page.locator('#editor').click({ position: { x: 80, y: 20 } });
@@ -25,7 +25,7 @@ test('struct milestone executes automatically in both workers and round-trips vi
   await expect.poll(()=>outputText(page,'llvm-before')).toContain('tower.fn.accumulate');
   await expect.poll(()=>outputText(page,'llvm-after')).toContain('tower_main');
   await page.screenshot({ path: `../build/playground-structs-${info.project.name}.png` });
-  expect(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight && document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await expectWorkspaceViewport(page);
   const canonical = await outputText(page,'core-instructions');
   await setSource(page, canonical);
   expect(await outputText(page,'editor')).toBe(canonical);

@@ -22,6 +22,8 @@ library/float_text.tower
 library/graph_components.tower
 library/graph_components_interface.tower
 library/graph_components_types.tower
+library/graphics/draw_arguments.tower
+library/graphics/webgpu.tower
 library/gzip.tower
 library/platform.tower
 library/queue.tower

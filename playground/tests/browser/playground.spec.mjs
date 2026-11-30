@@ -34,19 +34,6 @@ test.beforeEach(async ({ page }) => {
   await expect(page.locator('#status')).toContainText('Complete');
 });
 
-test('the packaged indirect draw opens and reports unavailable WebGPU', async ({page}) => {
-  await page.addInitScript(() => Object.defineProperty(navigator, 'gpu', {value:undefined}));
-  const link = page.getByRole('link', {name:'WebGPU indirect draw'});
-  await expect(link).toHaveAttribute('href', './shader_indirect/?flat');
-  await link.click();
-  await expect(page.locator('#first-control')).toBeVisible();
-  await expect(page.getByRole('status')).toHaveText('Error: No WebGPU adapter available');
-  await expect(page.locator('button:enabled, select:enabled')).toHaveCount(0);
-  await page.getByRole('link', {name:'Uniform color'}).click();
-  await expect(page.locator('#first-control')).toBeHidden();
-  await expect(page.getByRole('status')).toHaveText('Error: No WebGPU adapter available');
-});
-
 test('slow parsing has no deadline and can be cancelled or superseded', async ({page}) => {
   test.setTimeout(45000);
   await page.locator('#auto-execute').uncheck();

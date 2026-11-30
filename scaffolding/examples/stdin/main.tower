@@ -1,0 +1,17 @@
+import library.platform;
+
+// Try "Hello, 世界 👋" in Input. The first read ends inside the UTF-8 bytes of 世.
+var buffer: u8[8];
+loop {
+    var received = platform_read(0, &buffer[0], sizeof(decltype(buffer)));
+    if received == 0 { break; }
+    if received < 0 { trap("Could not read stdin", 0); }
+
+    var count = convert(usize, received);
+    var offset: usize = 0;
+    while offset < count {
+        var written = platform_write(1, &buffer[offset], count - offset);
+        if written <= 0 { trap("Could not write stdout", 0); }
+        offset += convert(usize, written);
+    }
+}

@@ -173,3 +173,17 @@ fn temporal_guest_visit(owner: TemporalGuestOwner*, revision: TemporalGuestRevis
     visit(owner.history, context);
     return true;
 }
+
+// Compare a new producer value with the product captured by this particular
+// consumer. The predicate borrows both while the owner is busy. A match keeps
+// the original revision, code lease, input versions and callback captures.
+fn temporal_guest_observes_same(T: type, owner: TemporalGuestOwner*, profile: TemporalGuestProfile,
+    fuel: usize, width: u32, product: T*, matches: function(bool, TemporalGuestImage*, TemporalGuestRevision, T*)): bool {
+    var h = owner.history;
+    var revision = owner.revision;
+    if owner.busy || h == null || h.running || h.editing || revision.profile != profile
+        || revision.fuel != fuel || revision.pointer_bytes != width { return false; }
+    owner.busy = true;
+    defer { owner.busy = false; }
+    return matches(owner.image, revision, product);
+}

@@ -1,4 +1,5 @@
 import { executeWasm } from './llvm-host.mjs';
+import {graphicsImports} from './graphics-imports.mjs';
 import { originalDiagnostic } from './foundation-source.mjs';
 import { getTower, getCanonicalTower, getCompiler, warmCompiler, useCompiler } from './compiler-runtime.mjs';
 import {projectDiagnostic} from './projects.mjs';
@@ -14,16 +15,17 @@ async function permitExecution(event) {
   });
 }
 async function receive(event) {
-  const {command, id, source, foundation, bedrock, backend, testMode, testSuffix, pointerBytes=4, inputs={}, files, drive=[], builtins={}, entry='input.tower', bytecode, optimize=true, comments=true, compiler, library='.tower'} = event.data;
+  const {command, id, source, foundation, bedrock, backend, stdin, testMode, testSuffix, pointerBytes=4, inputs={}, files, drive=[], builtins={}, entry='input.tower', bytecode, optimize=true, comments=true, compiler, library='.tower'} = event.data;
   if (useCompiler(compiler)) wasmProduct = undefined;
   if (command === 'warm') {
     try { await warmCompiler('./tower-llvm.wasm.gz'); postMessage({warm:true}); }
     catch (error) { postMessage({warm:true,error:error.message}); }
     return;
   }
-  let tower, handle, testCount;
+  let tower, handle, testCount, graphicsFrame;
   const timings = {};
-  const send = data => postMessage({ id, backend, ...(testMode ? {testCount} : {}), ...data, ...(data.result ? {result:projectDiagnostic(data.result, files)} : {}) });
+  const send = data => postMessage({ id, backend, ...(testMode ? {testCount} : {}), ...data,
+    ...(data.result?.status === 'done' && graphicsFrame ? {graphicsFrame} : {}), ...(data.result ? {result:projectDiagnostic(data.result, files)} : {}) });
   try {
     send({ phase: 'Loading…' });
     let formatted = backend === 'interpreter' ? undefined : event.data.formatted;
@@ -80,6 +82,8 @@ async function receive(event) {
         send({bytecode:prepared.bytecode,disassembly,cache:tower.fastStats(handle),timings});
       }
       if (!await permitExecution(event)) return;
+      tower.setStdin(handle, stdin);
+      tower.setGraphicsSink(handle, frame => { graphicsFrame = frame; });
       send({ phase: 'Executing…', guestStarted:true });
       const execution = performance.now();
       let pending = '', lastUpdate = execution;
@@ -126,7 +130,7 @@ async function receive(event) {
       await executeWasm(compiled, result => {
         timings.execute = performance.now() - execution;
         send({ result: diagnostic(result), timings });
-      });
+      }, {stdin, imports:graphicsImports(frame => { graphicsFrame = frame; })});
     }
   } catch (error) { send({ error: error.message, timings }); }
   finally { if (handle) tower.destroyExecution(handle); }

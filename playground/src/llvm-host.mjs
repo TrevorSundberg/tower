@@ -2,7 +2,7 @@ import { decodeBytes } from './host-bytes.mjs';
 import { TowerWASI } from './wasi-host.mjs';
 import { configureBedrock } from './bootstrap.mjs';
 import { foreignArgument, invokeForeign } from './foreign.mjs';
-import { platformImports } from './platform.mjs';
+import { platformImports, stdinReader } from './platform.mjs';
 import { moduleInputs, moduleDiagnostic } from './module-inputs.mjs';
 
 // LLVM and LLD run in their own WASM instance, with only an in-memory filesystem.
@@ -128,7 +128,7 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
 
 // This host formats output and reports explicit Tower traps. It does not execute
 // the instruction graph; tower_main is the program compiled by LLVM and LLD.
-export async function executeWasm(compiled, update = () => {}, { imports = {} } = {}) {
+export async function executeWasm(compiled, update = () => {}, { imports = {}, stdin } = {}) {
   let output = '', pending = '', outputBytes = 0, outputTruncated = false, lastUpdate = performance.now();
   let failure = null;
   const decoder = new TextDecoder();
@@ -150,6 +150,7 @@ export async function executeWasm(compiled, update = () => {}, { imports = {} } 
     })));
   }
   const context = {
+    stdin: stdinReader(stdin),
     memory: () => new Uint8Array(instance.exports.memory.buffer),
     allocate: size => instance.exports.tower_allocate(size, 1),
     free: pointer => instance.exports.tower_deallocate(pointer),

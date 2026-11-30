@@ -1,0 +1,11 @@
+import library.platform;
+
+var data: u8[5] = {7, 7, 7, 7, 7};
+var target = &data[1];
+print(platform_read(1, target, 1));
+print(platform_read(0, target, 0));
+print(platform_read(0, target, 1));
+print(convert(u32, data[1]));
+print(platform_read(0, target, 3));
+foreach (var byte in &data) { print(convert(u32, byte)); }
+print(platform_read(0, target, 3));

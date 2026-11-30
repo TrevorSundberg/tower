@@ -193,6 +193,15 @@ fn scan_unknown(result: SyntaxScanResult*, name: vector(u8)*): void {
     }
 }
 
+// The node owns its spelling. Source and grammar can retire after this copy.
+export fn syntax_match_token(data: ParserMatchData*, id: u32, base: usize, start: usize,
+    source: u8*, length: usize): bool {
+    data.id = id;
+    data.start = base + start;
+    data.length = length;
+    return bytes_assign_text(&data.label, source + start, length);
+}
+
 export fn syntax_scan_read(input: SyntaxScanInput*, result: SyntaxScanResult*): void* {
     var choice: LexiconChoice;
     var selected = scan_skip_choice(input, result, &choice);
@@ -236,10 +245,10 @@ export fn syntax_scan_read(input: SyntaxScanInput*, result: SyntaxScanResult*): 
             if ok {
                 var data = bits(ParserMatchData*, entity_component_data(component));
                 node_payload_init(4, bits(void*, data));
-                data.id = result.id;
-                data.start = result.start + input.base;
-                data.length = result.length;
                 if hole {
+                    data.id = result.id;
+                    data.start = result.start + input.base;
+                    data.length = result.length;
                     ok = node_text_set(&data.label, "$");
                     if ok {
                         var bytes = name.length + 1;
@@ -249,7 +258,7 @@ export fn syntax_scan_read(input: SyntaxScanInput*, result: SyntaxScanResult*): 
                         }
                     }
                 } else {
-                    ok = bytes_assign_text(&data.label, &input.source[result.start], result.length);
+                    ok = syntax_match_token(data, result.id, input.base, result.start, input.source, result.length);
                 }
             }
         }
