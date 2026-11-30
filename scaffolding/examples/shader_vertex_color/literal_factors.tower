@@ -1,0 +1,9 @@
+import tower;
+
+export fn quarter(value: f32*): f32 {
+    return *value * 0.25;
+}
+
+export fn three_quarters(value: f32*): f32 {
+    return *value * 0.75;
+}

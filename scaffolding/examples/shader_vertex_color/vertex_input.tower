@@ -18,10 +18,14 @@ struct Point { x: i16; y: i16; }
 var VertexColorWidth: u32 = 64;
 var VertexColorHeight: u32 = 32;
 var ColorVertexCount: u32 = 6;
-enum VertexColorMode: u32 { Flat, Smooth, Perspective, ScaledPerspective }
+enum VertexColorMode: u32 { Flat, Smooth, Perspective, ScaledPerspective, ThreeQuarterPerspective }
 
 fn unequal_clip_w(mode: VertexColorMode): bool {
-    return mode == VertexColorMode.Perspective || mode == VertexColorMode.ScaledPerspective;
+    return mode == VertexColorMode.Perspective || scaled_perspective(mode);
+}
+
+fn scaled_perspective(mode: VertexColorMode): bool {
+    return mode == VertexColorMode.ScaledPerspective || mode == VertexColorMode.ThreeQuarterPerspective;
 }
 
 struct VertexColorData { points: Point[ColorVertexCount]; colors: u32[ColorVertexCount]; values: f32[3]; }
@@ -81,9 +85,12 @@ fn vertex_value_pipeline(device: VkDeviceHandle*, layout: VkPipelineLayoutHandle
             if !checked_shader_file(vk_create_shader_module, device, "smooth_vertex.spv", 844,
                 "071cc380331934b29d4eb0b6b2ea0fa6227b2a44a2e9070a2506d1114ad9465f", &vertex) { return false; }
         }
-        if mode == VertexColorMode.ScaledPerspective {
-            if !checked_shader_file(vk_create_shader_module, device, "scaled_fragment.spv", 384,
-                "18f4417fad3cdbed996c24446a2ccfaa09f8b6bc1744e937b2a72a5653f8d286", &fragment) { return false; }
+        if scaled_perspective(mode) {
+            var half = mode == VertexColorMode.ScaledPerspective;
+            var path = half ? "scaled_fragment.spv" : "three_quarter_fragment.spv";
+            var digest = half ? "18f4417fad3cdbed996c24446a2ccfaa09f8b6bc1744e937b2a72a5653f8d286"
+                : "79d06d1dc93a4795f6d5832af1a864aad3f8874228284072a07027416b8c452c";
+            if !checked_shader_file(vk_create_shader_module, device, path, 384, digest, &fragment) { return false; }
         } else {
             if !checked_shader_file(vk_create_shader_module, device, "smooth_fragment.spv", 348,
                 "42b2c8e137924f509b020c2133fcd9133a2542c00d205c6ad6179aee269f4094", &fragment) { return false; }

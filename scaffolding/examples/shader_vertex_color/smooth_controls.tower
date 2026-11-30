@@ -14,14 +14,18 @@ export fn arithmetic(value: f32*): f32 {
     return *value + *value;
 }
 
-export fn other_factor(value: f32*): f32 {
-    return *value * 0.25;
-}
-
 export fn dynamic_factor(value: f32*): f32 {
     return *value * *value;
 }
 
 export fn repeated_scale(value: f32*): f32 {
     return (*value * 0.5) * 0.5;
+}
+
+export fn reversed(value: f32*): f32 {
+    return 0.75 * *value;
+}
+
+export fn subnormal(value: f32*): f32 {
+    return *value * 1.0e-40;
 }

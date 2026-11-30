@@ -39,9 +39,10 @@ fn perspective_red(b: u32, c: u32, weight_sum: u32, v: u32): u32 {
 
 struct RedCounts { nearest: u32; adjacent: u32; }
 
-fn check_scaled_red(x: u32, y: u32, edited: bool, observed: u32, counts: RedCounts*): bool {
+fn check_scaled_red(x: u32, y: u32, edited: bool, observed: u32, quarters: u32, counts: RedCounts*): bool {
     var ratio = perspective_ratio(5 * (2*x - 15), 4 * (2*y - 7), 160, edited ? 3 : 2);
-    ratio.denominator *= 2; // Scale the interpolant before UNORM conversion.
+    ratio.numerator *= quarters;
+    ratio.denominator *= 4; // Scale the interpolant before UNORM conversion.
     var nearest = (ratio.numerator + ratio.denominator / 2) / ratio.denominator;
     var measured = observed * ratio.denominator;
     var error = measured > ratio.numerator ? measured - ratio.numerator : ratio.numerator - measured;
