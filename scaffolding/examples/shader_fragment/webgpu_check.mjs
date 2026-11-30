@@ -17,10 +17,12 @@ const log = (name, value) => console.log(JSON.stringify({name, value}));
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const xdo = (...args) => execFileSync('xdotool', args, {encoding:'utf8'}).trim();
 const profile = await mkdtemp(join(tmpdir(), 'three-regions-'));
+const defaults = process.argv[6] === '--defaults';
+const gpuFlags = defaults ? [] : ['--enable-unsafe-webgpu','--enable-webgpu-developer-features',
+  '--ignore-gpu-blocklist','--enable-features=Vulkan','--disable-vulkan-surface','--use-angle=vulkan'];
 const args = ['--no-first-run','--no-default-browser-check','--disable-background-networking',
   '--disable-component-update','--disable-sync','--disable-extensions','--no-sandbox','--disable-dev-shm-usage',
-  '--enable-unsafe-webgpu','--enable-webgpu-developer-features','--ignore-gpu-blocklist','--enable-features=Vulkan',
-  '--disable-vulkan-surface','--use-angle=vulkan','--window-size=1100,850','--remote-debugging-port=0',
+  ...gpuFlags,'--window-size=1100,850','--remote-debugging-port=0',
   '--remote-debugging-address=127.0.0.1','--user-data-dir=' + profile,'about:blank'];
 log('launch', args);
 const proc = spawn(process.env.CHROMIUM, args, {stdio:['ignore','ignore','inherit']});
@@ -40,7 +42,7 @@ try {
   await writeFile(join(out, 'gpu.json'), JSON.stringify((await cdp.send('SystemInfo.getInfo')).gpu, null, 2));
   let page = browser.contexts()[0].pages()[0];
   await page.addInitScript(() => {
-    const trace = window.trace = {modules:{}, submissions:0, errors:[]};
+    const trace = window.trace = {modules:{}, submissions:0, errors:[], events:[], retire:[], moduleCount:0, pipelines:0, groups:0};
     window.addEventListener('error', e => trace.errors.push(e.message));
     window.addEventListener('unhandledrejection', e => trace.errors.push(String(e.reason)));
     document.addEventListener('click', e => {
@@ -58,41 +60,106 @@ try {
     };
     const create = GPUDevice.prototype.createShaderModule;
     GPUDevice.prototype.createShaderModule = function(desc) {
+      trace.moduleCount++;
       trace.modules[desc.label] = desc.code;
       return create.call(this, desc);
     };
+    const createPipeline = GPUDevice.prototype.createRenderPipelineAsync;
+    GPUDevice.prototype.createRenderPipelineAsync = async function(desc) {
+      const pipeline = await createPipeline.call(this, desc);
+      trace.pipelines++;
+      trace.pipeline = pipeline;
+      trace.fragment = desc.fragment.module.label;
+      return pipeline;
+    };
+    const createGroup = GPUDevice.prototype.createBindGroup;
+    GPUDevice.prototype.createBindGroup = function(desc) {
+      const group = createGroup.call(this, desc);
+      trace.groups++;
+      trace.group = group;
+      const {binding,resource} = desc.entries[0];
+      trace.buffer = resource.buffer;
+      trace.resource = {binding, offset:resource.offset, size:resource.size, bufferSize:trace.buffer.size,
+        usage:trace.buffer.usage, uniform:!!(trace.buffer.usage & GPUBufferUsage.UNIFORM),
+        copyDst:!!(trace.buffer.usage & GPUBufferUsage.COPY_DST)};
+      return group;
+    };
+    const write = GPUQueue.prototype.writeBuffer;
+    GPUQueue.prototype.writeBuffer = function(buffer, offset, data, ...rest) {
+      write.call(this, buffer, offset, data, ...rest);
+      const bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+      trace.events.push(['writeBuffer', buffer === trace.buffer, offset, Array.from(bytes)]);
+    };
     const bind = GPURenderPassEncoder.prototype.setPipeline;
     GPURenderPassEncoder.prototype.setPipeline = function(pipeline) {
-      trace.bound = pipeline.label;
-      return bind.call(this, pipeline);
+      bind.call(this, pipeline);
+      trace.events.push(['setPipeline', pipeline === trace.pipeline]);
+    };
+    const groupBind = GPURenderPassEncoder.prototype.setBindGroup;
+    GPURenderPassEncoder.prototype.setBindGroup = function(index, group, ...rest) {
+      groupBind.call(this, index, group, ...rest);
+      trace.events.push(['setBindGroup',index,group === trace.group]);
+    };
+    const draw = GPURenderPassEncoder.prototype.draw;
+    GPURenderPassEncoder.prototype.draw = function(...args) {
+      draw.apply(this,args);
+      trace.events.push(['draw',...args]);
     };
     const submit = GPUQueue.prototype.submit;
     GPUQueue.prototype.submit = function(commands) {
       submit.call(this, commands);
-      trace.frame = trace.bound;
+      trace.events.push(['submit',commands.length]);
       trace.submissions++;
+      trace.frames ??= [];
+      trace.frames.push(trace.events.splice(0));
     };
+    const done = GPUQueue.prototype.onSubmittedWorkDone;
+    GPUQueue.prototype.onSubmittedWorkDone = async function() {
+      await done.call(this);
+      trace.retire.push('queue completed');
+    };
+    for (const [prototype, method, tag] of [[GPUCanvasContext.prototype,'unconfigure','canvas'],
+      [GPUBuffer.prototype,'destroy','uniform'],[GPUDevice.prototype,'destroy','device']]) {
+      const call = prototype[method];
+      prototype[method] = function() {
+        call.call(this);
+        trace.retire.push(tag);
+      };
+    }
   });
   await page.goto(url);
+  if (defaults) {
+    await page.waitForFunction(() => trace.submissions || document.querySelector('#error').textContent);
+    const probe = await page.evaluate(async () => {
+      if (trace.submissions) await trace.device.queue.onSubmittedWorkDone();
+      return {secure:isSecureContext,webgpu:!!navigator.gpu, adapter:trace.adapter,
+        error:document.querySelector('#error').textContent,frames:trace.submissions};
+    });
+    log('default-probe',probe);
+    if (!probe.frames) throw Error(probe.error);
+  }
+  const words = {orange:2643169,green:5941784};
   const frame = async (name, w, h) => {
-    await page.waitForFunction(([name,w,h]) => {
+    await page.waitForFunction(([word,w,h]) => {
       const c = document.querySelector('canvas');
       if (document.querySelector('#error').textContent) throw Error(document.querySelector('#error').textContent);
-      return trace.frame === name && c.width === w && c.height === h;
-    }, [name,w,h]);
+      const upload = trace.frames?.at(-1)?.[0]?.[3];
+      return upload && new DataView(Uint8Array.from(upload).buffer).getUint32(0,true) === word
+        && c.width === w && c.height === h;
+    }, [words[name],w,h]);
     return page.evaluate(async () => {
       await trace.device.queue.onSubmittedWorkDone();
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       const c = document.querySelector('canvas');
       const r = c.getBoundingClientRect();
-      return {variant:trace.frame, submitted:trace.submissions, error:trace.errors,
+      return {commands:trace.frames.at(-1), submitted:trace.submissions, error:trace.errors,
         format:c.getContext('webgpu').getConfiguration().format,
         rect:[r.x,r.y,r.width,r.height], dpr:devicePixelRatio, viewport:[innerWidth,innerHeight],
         backing:[c.width,c.height], fullscreen:document.fullscreenElement === c,
         gesture:trace.gesture, queueCompleted:true};
     });
   };
-  await frame('original',720,450);
+  await frame('orange',720,450);
   const adapter = await page.evaluate(() => trace.adapter);
   log('selected-adapter', adapter);
   assert.equal(adapter.isFallbackAdapter, false);
@@ -101,14 +168,14 @@ try {
   assert.match(adapter.backend, /vulkan/i);
   assert.match(adapter.driver, /NVIDIA/i);
   const modules = await page.evaluate(() => trace.modules);
-  for (const name of ['triangle','original','edited']) {
+  for (const name of ['triangle','draw_color']) {
     const path = 'shaders/' + name + '.wgsl';
     const bytes = Buffer.from(modules[path], 'utf8');
     await writeFile(join(out, name + '.consumed.wgsl'), bytes);
     assert.deepEqual(bytes, await readFile(new URL('./webgpu/' + path, import.meta.url)));
     log('createShaderModule', {path, bytes:bytes.length, sha256:digest(bytes)});
   }
-  assert.equal(Object.keys(modules).length, 3);
+  assert.equal(Object.keys(modules).length, 2);
   async function capture(name,w,h,tag) {
     const state = await frame(name,w,h);
     assert.deepEqual(state.error, []);
@@ -135,21 +202,21 @@ with Image.open(prefix + '.png') as image:
     const rgb = await readFile(prefix + '.rgb');
     assert.equal(rgb.length,w*h*3);
     if (tag !== 'full') {
-      const cpu = join(inputs,name + '-' + w + 'x' + h + '.cpu.rgb');
+      const cpu = join(inputs,w + 'x' + h + '-' + name + '.cpu.rgb');
       execFileSync('cmp',[prefix + '.rgb',cpu]);
     }
-    log('capture',{tag,...state, rgbBytes:rgb.length, sha256:digest(rgb)});
+    log('capture',{name,tag,...state, rgbBytes:rgb.length, sha256:digest(rgb)});
     return state;
   }
   function regions(tag,w,h) {
-    const result = execFileSync(checker,[String(w),String(h),join(out,'original-' + tag + '.rgb'),
-      join(out,'edited-' + tag + '.rgb')],{encoding:'utf8'});
+    const result = execFileSync(checker,[String(w),String(h),join(out,'orange-' + tag + '.rgb'),
+      join(out,'green-' + tag + '.rgb')],{encoding:'utf8'});
     log('Tower coordinate check',{tag,w,h,result:result.trim()});
   }
   for (const [w,h] of [[720,450],[511,293]]) {
     const tag = w + 'x' + h;
     await page.locator('#extent').selectOption(tag);
-    for (const name of ['original','edited']) {
+    for (const name of ['orange','green']) {
       await page.locator('#' + name).click();
       await capture(name,w,h,tag);
     }
@@ -169,7 +236,7 @@ with Image.open(prefix + '.png') as image:
   page = browser.contexts()[0].pages()[0];
   await page.waitForFunction(() => document.fullscreenElement && innerWidth === screen.width);
   const [fw,fh] = await page.evaluate(() => [innerWidth,innerHeight]);
-  const entered = await capture('edited',fw,fh,'full');
+  const entered = await capture('green',fw,fh,'full');
   assert.deepEqual(entered.gesture,{trusted:true,activation:true});
   assert.equal(entered.fullscreen,true);
   log('native-fullscreen',{before,entered:geometry(),wm:wm()});
@@ -177,17 +244,51 @@ with Image.open(prefix + '.png') as image:
     'from PIL import ImageGrab; import os,sys; ImageGrab.grab(xdisplay=os.environ["DISPLAY"]).save(sys.argv[1])',
     join(out, name + '.desktop.png')]);
   desktop('entered');
-  await page.evaluate(() => document.getElementById('original').click());
-  await capture('original',fw,fh,'full');
+  await page.evaluate(() => document.getElementById('orange').click());
+  await capture('orange',fw,fh,'full');
   regions('full',fw,fh);
   xdo('key','Escape');
   await page.waitForFunction(() => !document.fullscreenElement);
-  const restored = await capture('original',511,293,'restored');
+  const restored = await capture('orange',511,293,'restored');
   assert.equal(restored.fullscreen,false);
   assert.equal(geometry(),before);
   assert.doesNotMatch(wm(),/_NET_WM_STATE_FULLSCREEN/);
   log('native-escape',{geometry:geometry(),wm:wm()});
   desktop('restored');
+
+  const observed = await page.evaluate(() => ({modules:trace.moduleCount,pipelines:trace.pipelines,
+    fragment:trace.fragment, groups:trace.groups,resource:trace.resource,frames:trace.frames}));
+  log('draw-history',observed);
+  assert.deepEqual([observed.modules,observed.pipelines,observed.fragment,observed.groups],
+    [2,1,'shaders/draw_color.wgsl',1]);
+  const {binding,offset,size,bufferSize,uniform,copyDst} = observed.resource;
+  assert.deepEqual([binding,offset,size,bufferSize,uniform,copyDst],[0,0,4,4,true,true]);
+  const values = new Set();
+  for (const commands of observed.frames) {
+    const bytes = commands[0][3];
+    assert.equal(bytes.length,4);
+    values.add(new DataView(Uint8Array.from(bytes).buffer).getUint32(0,true));
+    assert.deepEqual(commands,[['writeBuffer',true,0,bytes],['setPipeline',true],
+      ['setBindGroup',0,true],['draw',3],['submit',1]]);
+  }
+  assert.deepEqual(values,new Set(Object.values(words)));
+  const invalid = await page.evaluate(async () => {
+    const device = trace.device;
+    device.pushErrorScope('validation');
+    device.createBindGroup({layout:trace.pipeline.getBindGroupLayout(0),
+      entries:[{binding:1,resource:{buffer:trace.buffer}}]});
+    const error = await device.popErrorScope();
+    return {type:error?.constructor.name, message:error?.message};
+  });
+  log('wrong-binding',invalid);
+  assert.equal(invalid.type,'GPUValidationError');
+  assert.match(invalid.message,/binding/i);
+  // Exercise the page's shutdown callback while its trace is still observable.
+  await page.evaluate(() => { trace.retire.length = 0; dispatchEvent(new PageTransitionEvent('pagehide')); });
+  await page.waitForFunction(() => trace.retire.includes('device'));
+  const retirement = await page.evaluate(() => trace.retire);
+  log('retirement',retirement);
+  assert.deepEqual(retirement,['queue completed','canvas','uniform','device']);
 
   // Use an actual Permissions Policy denial with trusted input.
   await page.setContent('<iframe allow="fullscreen \'none\'" src="' + url + '"></iframe>');
