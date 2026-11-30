@@ -166353,3 +166353,192 @@ Chromium screenshot matched the independently rendered reference byte for
 byte. The HTTP server recorded 3,878 successful requests by the two test runs.
 Neither run requested a standalone graphics demo. The archive SHA-256 is
 `25701ba4fcf92fbc187eedbdf8fff9ffcc553270d99edf422ea4ce8b34dc43cb`.
+
+### Following driver_unsigned_limit through a changed compiler import
+
+Host 4 started 11e3107e on published main 7f8d3bbb. The supplied 0380db03
+archive and all twelve requested members verified. Its retained quoted-token
+prototype on 524e01b0 skipped 108 decoder entries on each comment save.
+Both saves still entered 156 body and 129 lowering kernels and linked once.
+The acceptance check here asks whether an ordinary sibling body or its lowering
+can survive the edit under generic instrumentation and match a fresh SDK.
+
+The Linux builder ran its host_linux_driver unit and seven supplied
+driver_options revisions at fixed absolute source paths. The disk session's
+unchanged root led to disk_matches, which observed the changed import, closed
+the batch and created a fresh unit. In a separate diagnostic link we observed
+driver_unsigned_limit at its actual body, publication and lowering entries.
+It kept ordinal 113. The expression, shifted comment and same-width comment
+had starts 78822, 78879 and 78879. Each had a different subject address.
+At body dispatch the stage and context were live. At sem_body_publish both
+fields had been cleared and the result reported nine locals, seven query
+reads and 75 nodes. The worker copies the coordinator's 2184-byte context,
+then the 136-byte program, into private stack storage. The stage owns the
+checked results through join. The coordinator publishes query observations,
+aliases and type observations before completing the body ticket. Lowering
+acquires fresh leases for that function and its block. The same ordinal and
+stack address can recur in a new world.
+
+An ordinary two-copy Tower guest reduced the entry to its context pointer,
+program pointer and a position read. The stock frame compiler rejected the
+first registered-to-stack copy. The experiment admits a constant, whole,
+nonempty private alloca destination with a registered source. Each generated
+load uses the ordinary history runtime. The private stack copy has no
+published address. The remaining checker helpers borrow the local context
+and operate on separately owned worlds and stages.
+
+**Observed inputs and ownership.** In the expression revision the checker
+bound `text` to a fresh `u8*` parameter at 78847 and `limit` to a fresh
+`usize` at 78858. Both positions moved by 57 on insertion. At publication
+the seven reads were declaration queries on four subjects, in order
+`usize, u8, usize, text, usize, text, limit`. The declaration query numbers
+and per-dispatch revision could recur across worlds. The compiler also
+consumed syntax and source positions. In the ordinary raw LLVM the
+division guard in this function moved from 79026 to 79083, as in the
+producer's guard delta. The optimized host object stayed byte-identical.
+The same-width comment retained guard 79083 and reached the raw-IR equality
+guard. After inserting a forward `DriverRadix` producer and making the
+local radix read it, the body observed nine reads including that additional
+declaration. A same-width 10 → 11 producer edit kept the body text, its
+start and the guard at 79040. It changed the object. The packaged compiler
+accepted `--jobs 250 --version` at radix 10, rejected the same command at
+radix 11, and accepted it on undo. The base-11 value exceeds the parser's
+256-worker limit. The version path stops after parsing.
+
+**Frame lowering.** Source c3e43299 is based on 4010f24a. Between the
+starting and final published revisions the compiler, bootstrap and Linux
+builder inputs were identical. The pass admits a nonvolatile move from a
+registered source to the base of a single static alloca when the constant
+count equals its nonzero allocation size. All other uses of the stack
+pointer still pass the existing escape check. An internal LLVM helper
+copies the bytes via `temporal_record_load` and unaligned private stores,
+using the largest supported stride that divides the extent. The loop
+bounds generated code size. A missed field in a later read does not cancel
+the original copy's observation. No hook ABI or installed compiler import
+changed. The Linux SDK's Tower module list matched `builtin_modules.txt`.
+The ordinary browser recipe was outside this native frame experiment.
+
+The narrow guest keeps the whole job image in one history-owned allocation.
+The ordinary and framed variants are compiled from the same Tower source.
+An edit to another program leaves the callback idle. Editing a copied but
+unused field reruns it with equal output. A later store hides a consumed
+position. Editing its earlier producer recomputes the historical value.
+Changing the program pointer to a different registered range or to an
+external allocation rejects repair and leaves the previous result visible.
+Restoring the referent and editing the limit succeeds. Dynamic or oversized
+counts, offset destinations, stack-to-stack, and stack-to-registered copies
+retain their refusals.
+
+**Where the real body stops.** In unmodified host IR, the first load gets
+the context pointer at job offset 48. The first copy reads 2184 bytes.
+The second loads the program pointer at context offset 32 and copies 136
+bytes. The next store writes the private program's address back to that
+field of the private context. The standalone `private_link.tower` in the
+packet reproduces the escape rejection at this store even with the next
+call removed. Passing the private context to `sem_editor_private` also
+requires a checked synchronous borrow. Beyond that prefix the checker
+allocates lexical scope, binds the two current parameter entities, attaches
+the body's Foundation operations to the current world and publishes stages
+and query results. The copies neither register the real borrowed owners
+nor give old entity pointers a lease in a fresh world. No real body or
+lowering skip is claimed.
+
+**Controls.** On host 4 the archived 9349daab prototype delta was applied
+only to a private helper build from the published starting source. Its
+direct variant used the receipt's single initializer change. Both helpers
+compiled the original absolute host-unit entry and linked the stock frozen
+SDK providers. On the two comment saves both reached 108 quoted calls.
+Direct entered all 108 decoders each time and retained entered zero,
+holding 30,032 decoder bytes. Both ran the 156 body and 129 lower kernels
+and linked once per accepted save. The trace and two separate untraced
+nine-edit repeats per arm include checks of all 74 SDK files. These
+controls are separate from the new generic frame change. The historical
+producer timing from its EPYC host has its own rows in the packet.
+
+The lowering consumer has the same ownership constraint. Its normal
+semantic_lowering_kernel sets the local context's program pointer to
+the address of a local program, installs the current subject and result
+stage, and runs sem_lift_block on the checked block. The diagnostic link
+observed a live stage for the same new-world subject at lowering. A
+future implementation would need a checked nonescaping link between
+private allocations, then a way to retain or rebuild the current world's
+checked entities and their published relationships. Replaying historical
+machine addresses across refresh would bypass that contract.
+
+**Sized worker-prefix control.** On the Linux x64 host an ordinary Tower
+job with the real two allocation extents and pointer offsets underwent
+100,000 edits. The direct and retained modes both returned a summed value
+of 54,250,000. Their entry counts were 100,000 and 1,000, respectively.
+On each evaluation the retained frame recorded 291 accesses and 2,328
+byte reads. The region had 2,384 bytes and the history held 2,400
+versions. The four short processes ran direct, retained, retained,
+direct on CPU 2. Direct wall time was below GNU time's 0.01 s resolution
+and retained measured 0.01 s. These figures describe just the copy and
+position probe. The body checker has further inputs and effects.
+
+**Validation on the measured source.** The clean stock and successor
+Linux SDKs were built through playground/scripts/build_linux_x64.sh
+using the default checked-in pin. The cold/resident edit matrix used
+the same stock source-built compiler, target x86_64-pc-linux-gnu, LLVM
+19.1.7 and sysroot /. The entry was compiler/units/host_linux_driver.tower,
+compiled as a library with one worker and with the explicit Bedrock and
+Foundation from the same tree. The default-pin successor matched all 74
+files from the stock-compiled successor base build. The evidence
+contains the verified input manifest, tool identities, Tower inputs,
+process commands, source bundle and per-save comparisons.
+
+The native temporal CTest selection passed 32/32. ASan and LLVM bounds
+instrumentation each completed three ordinary compiler entries at each
+of --jobs 1 and 4. Each compiled the framed object and checked its
+guest. TSan completed two at each width. Thirty-five other compiler
+launches failed in TSan startup at the denied personality change. For the
+independent guest, ASan and bounds each completed twice and TSan once,
+with eleven further TSan startup failures. The packet holds the actual
+compiler and guest link maps, changed-function instrumentation sites and
+every attempt's status. The compiler used the host archive's allocator
+and worker transport. LLVM bounds checks cover eligible IR operations.
+There was no Tower source-level UBSan pass. These runs exercise admission
+and lowering, history repair and guest execution. They establish no
+multicore speedup or comprehensive race coverage.
+
+**Cold products and selective work.** Seven accepted source images had
+independent one-shot SDK builds. On every accepted resident save all 32
+target object hashes and all 74 SDK filenames and hashes matched the
+cold products. The selected object's depfile and rebuilt host archive
+also matched. An initial comparison of every .o in the working
+directory stopped on edit-driver.o and edit-platform.o. The edit
+builder produces those two additional service objects. A separately
+built service supplied their hashes. Repeating the directory-set
+comparison matched all 34 filenames and hashes at every accepted save.
+Changing only the forward producer changed the selected target object.
+Both invalid one-shot SDK builds failed and published no SDK. The
+resident session withdrew the selected object, depfile, archives and
+executable. Its diagnostic matched the cold error at 30:12 and then
+31:14 after the line shift. Repair restored the accepted cold products.
+
+The 13-save trace includes the expression change, both comments, literal,
+both rejections, repair, the forward producer change and reversal, undo,
+and an identical repeat. Every accepted nonidentical edit entered 156
+bodies and 129 lowerings and linked once. Both rejections entered 151
+bodies and zero lowerings or links. The final identical repeat entered
+zero bodies and lowerings and linked once. The same-width comment kept
+equal_ir=1 and emits=0. The shifted comment emitted the host object again.
+
+**Untraced timing.** Host 4 was a Ryzen 7 5800H with eight cores and
+sixteen logical CPUs. Setup used four lanes on CPUs 2–5. Edits used one
+worker pinned to CPU 2. Matched measurements used the shared host lock,
+four nine-save cycles per arm in stock/successor then successor/stock
+process order. Median cycle wall/CPU times were 4.725/4.706 s for stock
+and 4.714/4.678 s for the successor. Maximum sampled service RSS was
+144,888 and 146,236 KiB, respectively. Maxima for waited children were
+80,120 and 80,028 KiB. On the first comment insertion both arms charged
+40,120,849 world bytes, 126,927 history bytes and 514,398 product bytes.
+The separate historical-prototype replay had median wall/CPU times
+4.753/4.714 s retained and 4.781/4.746 s direct over two cycles per arm.
+The run-to-run times overlap. There is no measured semantic work saving
+or established self-build speedup from the generic snapshot change.
+
+The packet README identifies the exact build, trace, timing, replay and
+sanitizer commands. raw/trace-final-work.tsv and raw/paired-timing.tsv
+keep the work and timing measurements separate. The complete source
+and the seven incoming and two derived revision images are replayable.
