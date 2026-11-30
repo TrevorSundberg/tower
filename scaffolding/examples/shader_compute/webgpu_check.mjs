@@ -1,7 +1,8 @@
 // Run the served example in a fresh Chromium process and save its actual module and readback.
 import {chromium} from '../../../playground/node_modules/playwright/index.mjs';
-import {mkdir, writeFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
+import {tmpdir} from 'node:os';
 
 const [url, out, mode] = process.argv.slice(2);
 if (!url || !out || !['defaults', 'hardware', 'wrong-binding'].includes(mode))
@@ -11,10 +12,13 @@ const args = ['--no-sandbox', '--disable-dev-shm-usage', '--disable-background-n
   '--no-first-run', '--remote-debugging-pipe', '--no-startup-window'];
 if (mode !== 'defaults') args.push('--enable-unsafe-webgpu', '--enable-webgpu-developer-features',
   '--ignore-gpu-blocklist', '--enable-features=Vulkan', '--disable-vulkan-surface', '--use-angle=vulkan');
+const profile = await mkdtemp(join(tmpdir(), 'tower-compute-'));
+args.push('--user-data-dir=' + profile);
 const executablePath = process.env.CHROMIUM;
 console.log(JSON.stringify({mode, executablePath, args, icd: process.env.VK_DRIVER_FILES}));
-const browser = await chromium.launch({executablePath, headless: false, ignoreDefaultArgs: true, args});
+let browser;
 try {
+  browser = await chromium.launch({executablePath, headless: false, ignoreDefaultArgs: true, args});
   const cdp = await browser.newBrowserCDPSession();
   const {gpu} = await cdp.send('SystemInfo.getInfo');
   await writeFile(join(out, 'gpu.json'), JSON.stringify(gpu, null, 2));
@@ -47,5 +51,6 @@ try {
   if (result.error) throw Error(result.error);
   await writeFile(join(out, 'readback.bin'), Buffer.from(result.bytes));
 } finally {
-  await browser.close();
+  await browser?.close();
+  await rm(profile, {recursive: true, force: true});
 }
