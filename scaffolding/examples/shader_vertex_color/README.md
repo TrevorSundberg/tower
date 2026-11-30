@@ -153,3 +153,32 @@ A compositor with a floating-window minimum above 64×32 will enlarge the
 initial window. The test used a private 1× output with a 1×1 minimum.
 The RTX 3090 on the tested headless Sway setup offered no queue that could
 present to its Wayland surface. Hardware Wayland presentation remains open.
+
+## Win32 console capture
+
+The Win64 builder accepts a separate bound-vertex package. Use the MinGW,
+SDL 3.4.20, Vulkan import library and LLVM 19 setup from the
+[Win64 build](../vulkan_generated_draw/README.md#windows-x64). Set TOWERC
+to the shader-capable Linux driver. The reviewed package used the
+6626191d driver and the checked-in bootstrap for the two PE files.
+
+```sh
+scaffolding/examples/build_vulkan_window_win64.sh build/vertex-win64 --bound-vertex
+```
+
+On a Win32 Vulkan desktop, run `tower_vulkan_window.exe --bound-vertex --adapter 0`
+from that directory. C swaps the colors. For the selected software ICD on a
+native x64 Windows console, use PowerShell 7.4 and the separately pinned ZIP.
+
+```powershell
+./scaffolding/examples/vulkan_generated_draw/check_transitions.ps1 -BoundVertexOnly -Report windows-vertex
+```
+
+The **Native Windows live window transitions** workflow accepts
+`bound_vertex_only=true` for this case. The observer copies the visible
+client from the desktop DC. The three raw files contain top-down B,G,R,X
+bytes, with X reserved. It checks each RGB triplet at 64×32, sends C to
+the foreground game, checks the swapped frame and resizes the same HWND
+to a 192×96 client. The oracle evaluates new pixel centers at that extent.
+The report includes client rectangles, mapped loader/ICD hashes, presenter
+and observer exits and a detailed Vulkan API dump. API dump is a trace layer.
