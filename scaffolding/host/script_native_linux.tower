@@ -1,0 +1,141 @@
+// Opt-in x86-64 GNU/Linux provider. Both modes borrow the resolver's checked
+// Foundation graph. Only the frame profile can install a history callback.
+import tower;
+import script_resolver;
+import driver_api;
+import driver_support;
+import driver_platform;
+import driver_request;
+import .backend.codegen_types;
+import .library.bytes_types;
+import .library.bytes_interface;
+import .library.temporal_guest;
+
+extern fn mkdtemp(template: u8*): u8*;
+extern fn unlink(path: u8*): i32;
+extern fn driver_errno(): i32*;
+extern fn rmdir(path: u8*): i32;
+extern fn dlopen(path: u8*, flags: i32): void*;
+extern fn dlclose(handle: void*): i32;
+extern fn dlsym(handle: void*, name: u8*): void*;
+extern fn dlerror(): u8*;
+
+struct ScriptNativeModule {
+    directory: ByteBuffer;
+    path: ByteBuffer;
+    handle: void*;
+    symbol: void*;
+}
+
+fn script_native_path(out: ByteBuffer*, base: u8*, suffix: u8*): bool {
+    return driver_text(out, base) && driver_text(out, suffix) && host_text_terminate(out);
+}
+
+fn script_native_unlink(path: u8*): bool {
+    var no_entry: i32 = 2;
+    if unlink(path) == 0 || *driver_errno() == no_entry { return true; }
+    driver_error("Cannot remove script artifact: ", path);
+    return false;
+}
+
+// The private directory keeps this loader name unique even while another
+// generation is recording. Release runs after the last callback's history.
+fn script_native_release(resource: void*): bool {
+    var m = bits(ScriptNativeModule*, resource);
+    if m.path.data != null && !script_native_unlink(m.path.data) { return false; }
+    bytes_dispose(&m.path);
+    if m.directory.length != 0 && rmdir(m.directory.data) != 0 {
+        driver_error("Cannot remove script artifact directory: ", m.directory.data); return false;
+    }
+    bytes_dispose(&m.directory);
+    if m.handle != null && dlclose(m.handle) != 0 {
+        driver_error("Cannot close script module: ", dlerror()); return false;
+    }
+    free(m);
+    return true;
+}
+
+fn script_native_object(g: ScriptGeneration*, path: u8*, framed: bool): bool {
+    var b = backend_open("x86_64-pc-linux-gnu");
+    if b == null { driver_error("Cannot allocate script backend", ""); return false; }
+    defer backend_close(b);
+    var program = &g.program.program;
+    if backend_error(b)[0] != 0 || backend_pointer_bytes(b) != convert(u32, sizeof(usize))
+        || (framed && !backend_enable_temporal_profile(b, BackendExecutionProfile.TemporalFrameV1))
+        || !backend_retain_ir(b, false)
+        || !backend_lower(b, program.root, program.functions.data, program.functions.length, backend_pointer_bytes(b), true)
+        || !backend_optimize(b, true) || !backend_emit(b) {
+        var source = &g.request.text[DriverSourceText];
+        var reason = backend_error(b);
+        if reason[0] == 0 { reason = "Cannot lower the checked script for x86-64 GNU/Linux"; }
+        driver_report(reason, backend_error_offset(b), source.data, source.length, g.request.source_path.data, g.request.modules);
+        return false;
+    }
+    if !driver_write_file(path, backend_bytes(b), backend_size(b)) {
+        driver_error("Cannot write script object: ", path); return false;
+    }
+    return true;
+}
+
+fn script_native_load(g: ScriptGeneration*, framed: bool): ScriptNativeModule* {
+    var m = alloc(ScriptNativeModule, 1);
+    if m == null { driver_error("Cannot allocate script module", ""); return null; }
+    *m = default;
+    var keep = false;
+    defer { if !keep && !script_native_release(bits(void*, m)) { trap("Script module release failed", 0); } }
+    if !driver_text(&m.directory, "/tmp/tower-script-XXXXXX") || !host_text_terminate(&m.directory)
+        || mkdtemp(m.directory.data) == null {
+        m.directory.length = 0; driver_error("Cannot create private script directory", ""); return null;
+    }
+    var object: ByteBuffer = default;
+    defer bytes_dispose(&object);
+    if !script_native_path(&object, m.directory.data, "/guest.o")
+        || !script_native_path(&m.path, m.directory.data, "/guest.so") {
+        bytes_dispose(&m.path); driver_error("Cannot allocate script artifact paths", ""); return null;
+    }
+    defer { if !script_native_unlink(object.data) { trap("Script object cleanup failed", 0); } }
+    if !script_native_object(g, object.data, framed) { return null; }
+    var args: u8*[7] = { "ld.lld", "--threads=1", "-shared", "-o", m.path.data, object.data, null };
+    if driver_platform_run(&args[0]) != 0 { driver_error("Cannot link native script: ", g.request.source_path.data); return null; }
+    var resolve_now: i32 = 2;
+    m.handle = dlopen(m.path.data, resolve_now);
+    if m.handle == null { driver_error("Cannot load native script: ", dlerror()); return null; }
+    m.symbol = dlsym(m.handle, framed ? "tower_history_v1_script_entry" : "script_entry");
+    if m.symbol == null { driver_error("Cannot resolve native script entry: ", dlerror()); return null; }
+    keep = true;
+    return m;
+}
+
+fn script_native_install(catalog: TemporalGuestCatalog*, g: ScriptGeneration*, revision: TemporalGuestRevision*): bool {
+    var m = script_native_load(g, true);
+    if m == null { return false; }
+    if !temporal_guest_native(catalog, &g.image, bits(void*, m), bits(TemporalFramedEntry, m.symbol), script_native_release) {
+        if !script_native_release(bits(void*, m)) { trap("Script module release failed", 0); }
+        driver_error("Cannot install frame-v1 script", ""); return false;
+    }
+    *revision = temporal_guest_revision(&g.image, 0, TemporalGuestProfile.NativeFrameV1, 0);
+    return true;
+}
+
+// Synchronous first use on a fresh resolver. The ordinary ABI runs once,
+// borrows caller memory, and can perform native effects. It seeds no history.
+fn script_native_once(r: ScriptResolver*, input: u8*, result: usize*): bool {
+    if input == null || result == null || r.active != null || r.compilations != 0 {
+        driver_error("Native first use requires a fresh resolver, input and result", ""); return false;
+    }
+    if !script_begin(r) { return false; }
+    script_join(r);
+    var g = r.load.candidate;
+    r.load.candidate = null;
+    defer script_dispose_generation(g);
+    if !r.load.ready {
+        if r.load.diagnostic.length != 0 { driver_platform_write(2, r.load.diagnostic.data, r.load.diagnostic.length); }
+        return false;
+    }
+    var m = script_native_load(g, false);
+    if m == null { return false; }
+    defer { if !script_native_release(bits(void*, m)) { trap("Script module release failed", 0); } }
+    var ordinary = bits(function(usize, u8*), m.symbol);
+    *result = ordinary(input);
+    return true;
+}
