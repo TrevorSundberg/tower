@@ -72,15 +72,33 @@ fn save_plan(plan: DisplayPlan*): bool {
     var closed = fclose(file);
     return saved == 1 && closed == 0;
 }
-fn make_plan(desktop_only: bool): bool {
-    if !SDL_InitSubSystem(SdlVideo) { return window_error("initialize SDL video for mode enumeration"); }
-    defer SDL_QuitSubSystem(SdlVideo);
-    var display = SDL_GetPrimaryDisplay();
+fn identify_display(display: u32, plan: DisplayPlan*): bool {
     var monitor = bits(Monitor*, SDL_GetPointerProperty(SDL_GetDisplayProperties(display), "SDL.display.windows.hmonitor", null));
-    var plan: DisplayPlan = default;
     plan.info.size = convert(u32, sizeof(MonitorInfo));
     if monitor == null || GetMonitorInfoA(monitor, &plan.info) == 0 { puts("cannot identify SDL monitor device"); return false; }
-    if !active_mode(&plan, &plan.original) { return false; }
+    printf("output_id=%u primary=%u device=%s\n", convert(usize, display), convert(usize, display == SDL_GetPrimaryDisplay()), bits(usize, &plan.info.device[0]), 0);
+    printf("sdl_hmonitor=%p\n", bits(usize, monitor), 0, 0, 0);
+    return active_mode(plan, &plan.original);
+}
+fn snapshot_outputs(): bool {
+    if !SDL_InitSubSystem(SdlVideo) { return window_error("initialize SDL video for output snapshot"); }
+    defer SDL_QuitSubSystem(SdlVideo);
+    var count: i32 = 0;
+    var displays = SDL_GetDisplays(&count);
+    if displays == null { return window_error("enumerate SDL displays"); }
+    defer SDL_free(bits(void*, displays));
+    for (var i: i32 = 0; i < count; i++) {
+        var plan: DisplayPlan = default;
+        if !identify_display(displays[i], &plan) { return false; }
+    }
+    return count > 0;
+}
+fn make_plan(desktop_only: bool, selected: u32): bool {
+    if !SDL_InitSubSystem(SdlVideo) { return window_error("initialize SDL video for mode enumeration"); }
+    defer SDL_QuitSubSystem(SdlVideo);
+    var display = selected == 0 ? SDL_GetPrimaryDisplay() : selected;
+    var plan: DisplayPlan = default;
+    if !identify_display(display, &plan) { return false; }
     if desktop_only { return save_plan(&plan); }
     for (var i: u32 = 0; ; i++) {
         var offered: DevMode;
