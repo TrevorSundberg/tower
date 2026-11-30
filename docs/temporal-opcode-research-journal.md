@@ -164212,6 +164212,7 @@ output presentation. Physical monitor scanout and frame timing remain
 unmeasured. The manager verified all 139 indexed files in the 377,376-byte
 archive, SHA-256 `2e4f9d1ff6b8da402d2ca5f1a0c17b12eaabd13d51fbb149eed9f3366fe66260`.
 The review changes documentation only.
+
 ### Ordinary Windows x64 castle download
 
 Host 11 prepared the Windows companion to the macOS and Linux desktop links
@@ -164300,3 +164301,15 @@ Updating that single provenance value gives Pages candidate
 `1af110c6b413254a2c86ab0fbbe0f715b8dbf42b` on the same published base,
 with manifest SHA-256
 `91cd6a63c47b01c6533b2ba69d481e8d79c72f43f874525fc66ab9c52bb1a54e`.
+
+The manager checked all 90 indexed files in the worker evidence and all
+13 ZIP members. The game imports SDL3.dll and vulkan-1.dll. The released
+executable and SDL match the inputs to Windows run 46426576693. Its
+native console report records 480 frames in each of windowed (720×450),
+desktop fullscreen (1024×768) and exclusive (800×600) modes on
+SwiftShader. This retry closed the earlier private driver path failure.
+The relocated ZIP itself was exercised on Wine 8 with the Quadro RTX
+6000. A native Windows run of that ZIP on an installed hardware Vulkan
+driver remains open. The manager compared the two changed download
+assets with the source and checked the Pages delta against its published
+parent. [Native Windows retry](https://github.com/TrevorSundberg/tower/actions/runs/46426576693)
