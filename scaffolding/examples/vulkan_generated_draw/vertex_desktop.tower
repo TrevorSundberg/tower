@@ -1,0 +1,60 @@
+// Read the composed desktop once into a top-down, 32-bit Win32 DIB.
+// The fourth byte is reserved. Preserve it in the capture and compare RGB.
+import tower;
+import .shader_vertex_color.pixel_reference;
+import transition_report;
+import exclusive_display;
+
+struct Window {}
+struct Dc {}
+struct GdiObject {}
+struct BitmapInfo {
+    size: u32; width: i32; height: i32; planes: u16; bit_count: u16;
+    compression: u32; image_size: u32; xppm: i32; yppm: i32; used: u32; important: u32;
+}
+extern fn GetDC(hwnd: Window*): Dc*;
+extern fn ReleaseDC(hwnd: Window*, dc: Dc*): i32;
+extern fn CreateCompatibleDC(source: Dc*): Dc*;
+extern fn DeleteDC(dc: Dc*): i32;
+extern fn CreateDIBSection(dc: Dc*, info: BitmapInfo*, colors: u32, pixels: u32**, section: void*, offset: u32): GdiObject*;
+extern fn SelectObject(dc: Dc*, object: GdiObject*): GdiObject*;
+extern fn DeleteObject(object: GdiObject*): i32;
+extern fn BitBlt(dest: Dc*, x: i32, y: i32, w: i32, h: i32, source: Dc*, sx: i32, sy: i32, op: u32): i32;
+extern fn GdiFlush(): i32;
+var CopySourceAndLayeredWindows: u32 = 1087111200;
+
+fn capture_vertex_client(path: u8*, sx: i32, sy: i32, scale: i32, swapped: bool): i32 {
+    var w = FrameWidth * scale; var h = FrameHeight * scale;
+    var dc = GetDC(null); if dc == null { puts("GetDC failed"); return -1; }
+    defer ReleaseDC(null, dc);
+    var tmp = CreateCompatibleDC(dc); if tmp == null { puts("CreateCompatibleDC failed"); return -1; }
+    defer DeleteDC(tmp);
+    var info: BitmapInfo = {size: convert(u32, sizeof(BitmapInfo)), width: w, height: -h, planes: 1, bit_count: 32, ..default};
+    var pixels: u32* = null;
+    var bitmap = CreateDIBSection(dc, &info, 0, &pixels, null, 0);
+    if bitmap == null { puts("CreateDIBSection failed"); return -1; }
+    defer DeleteObject(bitmap);
+    var old = SelectObject(tmp, bitmap); if old == null { puts("SelectObject failed"); return -1; }
+    defer SelectObject(tmp, old);
+    if BitBlt(tmp, 0, 0, w, h, dc, sx, sy, CopySourceAndLayeredWindows) == 0 || GdiFlush() == 0 {
+        puts("desktop BitBlt or flush failed"); return -1;
+    }
+    var file = fopen(path, "wb"); if file == null { puts("cannot create BGRX capture"); return -1; }
+    var count = convert(usize, w*h);
+    var written = fwrite(bits(void*, pixels), sizeof(u32), count, file);
+    if fclose(file) != 0 || written != count { puts("short BGRX capture"); return -1; }
+    var mismatches = 0;
+    for (var y = 0; y < h; y++) {
+        for (var x = 0; x < w; x++) {
+            var rgba = reference_pixel(x, y, scale, swapped);
+            var rgb = ((rgba & 255) << 16) | (rgba & 65280) | ((rgba >> 16) & 255);
+            var actual = pixels[y*w+x] & 16777215;
+            if actual != rgb {
+                if mismatches == 0 { printf("first_mismatch=(%u,%u) expected=%06x actual=%06x\n", convert(usize,x), convert(usize,y), convert(usize,rgb), convert(usize,actual)); }
+                mismatches++;
+            }
+        }
+    }
+    printf("desktop_pixels=%u mismatches=%u\n", count, convert(usize, mismatches), 0, 0);
+    return mismatches;
+}

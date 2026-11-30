@@ -153646,3 +153646,11 @@ reported no presentation support. The app exited 1 before device creation.
 Hardware qualification requires a present-capable queue for the actual
 Wayland surface. Physical scanout remains unverified. This receipt records
 a correctness check of published code and includes no timing comparison.
+
+### Win64 bound-vertex desktop qualification on host 11
+
+Assignment f764fe75 starts at public f745e883. The Win64 entry imports the
+ordinary SDL window, including the Linux bound-vertex recorder and C key.
+The sealed generated-draw ZIP predates those inputs. Build a separate
+package and measure desktop RGB from the same foreground HWND across a
+fresh C press and resize. Submit the source and package for manager review.

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Linux x64 host with LLVM 19 tools and GNU Win64 target libraries.
 set -euo pipefail
-if [[ $# != 1 && ! ( $# == 2 && $2 == --generated-draw ) ]]; then
-    echo "usage: $0 NEW_OUTPUT_DIRECTORY [--generated-draw]" >&2
+if [[ $# != 1 && ! ( $# == 2 && $2 =~ ^(--generated-draw|--bound-vertex)$ ) ]]; then
+    echo "usage: $0 NEW_OUTPUT_DIRECTORY [--generated-draw|--bound-vertex]" >&2
     exit 2
 fi
 : "${MINGW_SYSROOT:?absolute x86_64-w64-mingw32 sysroot}" "${MINGW_GCC_LIB:?target directory containing libgcc.a and libatomic.a}"
@@ -46,4 +46,17 @@ if [[ ${2:-} == --generated-draw ]]; then
         ./fixture "$shape" 511 293 > "$out/small-$shape.rgba"
     done
     cp count.spv triangle.spv draw_color.spv initial.bin inputs.bin color.bin zero.bin three.bin "$draw/run.cmd" "$out/"
+fi
+
+if [[ ${2:-} == --bound-vertex ]]; then
+    link_executable "$draw/window_probe.tower" vertex_window_probe --link "$SDL3_ROOT/lib/x64/SDL3.lib" \
+        --link "$MINGW_SYSROOT/lib/libwtsapi32.a" --link "$MINGW_SYSROOT/lib/libuser32.a" --link "$MINGW_SYSROOT/lib/libgdi32.a"
+    source "$draw/build_env"
+    "$tc" "$here/shader_vertex_color/vertex.tower" --target vulkan1.1 --shader-stage vertex --entry vertex -o vertex.spv --depfile vertex.d
+    "$tc" "$here/shader_indirect/shaders/flat_fragment.tower" --target vulkan1.1 --shader-stage fragment --entry pixel -o fragment.spv --depfile fragment.d
+    for module in vertex fragment; do spirv-val --target-env vulkan1.1 "$module.spv"; done
+    sha256sum --check <<'HASHES'
+5bcb21a74b862fe326274d4e22037deb10767225887ad22cae506354981adef7  vertex.spv
+cd6708d5765719ac37ee7e2b838c243b1fc0ac23f5c6f453481e686059b6e447  fragment.spv
+HASHES
 fi
