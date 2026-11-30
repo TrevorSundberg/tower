@@ -158987,3 +158987,45 @@ The host 2 evidence packet contains the entry breakpoint counts, raw timings,
 checksums, source bundle, build commands, failed attempts and link maps.
 The public marker still identified 2b20c284 and both script Wasm URLs returned
 404. Local qualification is complete; publication belongs to the manager.
+
+### Public delivery check for the fractional-scale WebGPU triangles
+
+Receipt ddf037aa followed the Playground’s “WebGPU bound vertex colors”
+link in Chromium 156.0.8078.108 on a Quadro RTX 6000, NVIDIA 615.71.10.
+The root finished all eight grammar revisions. The seven sample requests
+returned HTTP 200. At device pixel ratio 1 the initial Original frame
+appeared on a 64×32 canvas. The sample reported no GPU errors. Its
+release check exited 1 before either repaired fractional-scale frame
+could be qualified.
+
+The manager verified all 200 indexed files in the evidence archive
+(`69dcb9ec15d2b60950504cb5ff5a0c764d95850f8c82f927496ea468e9f1be82`).
+All seven HTTP snapshots, from 06:21:20 through 06:32:30 UTC on November 30,
+served the HTML and two JavaScript modules from build `2b20c284`. Every
+body matched the hosted manifest and the corresponding Git blob. A fresh
+manager request with a unique query returned the same three digests.
+Both public main `10c76410` and the Pages Git tree `289815c9` contain the
+three repaired files from `d380abca`. The archived local device and
+desktop comparisons at ratios 2.625 and 1.375 apply to that repaired
+package. [Live build receipt](https://tower-lang.org/kinmen-build.json)
+
+Across eight push workflows from the fix through `10c76410`, GitHub
+recorded successful preparation and skipped both upload and publication.
+The public job-log request for prepare job 141654336254 returned HTTP 403.
+The exact Jenkins candidate or reason for that skip remains unverified.
+A hosted pixel comparison requires the three repaired response bodies.
+Job 15107cec can exercise the same checked sample on a native Wayland
+browser moving between outputs while delivery is pending. This evidence
+review changes no runtime code. [Delivery workflow at the observed main revision](https://github.com/TrevorSundberg/tower/actions/runs/46360496126)
+
+Delivery advanced during this review. Run 46367976390 uploaded the Jenkins
+artifact and published Pages deployment 8158904519. The custom domain
+then reported build `141f329f2cf365135333ecc542c8e636eae16e90`, which
+contains the fractional-scale fix. Its reported Jenkins archive SHA-256
+is `09ddfd3d36ff7e417ca7853c224ca2e8e8fafdffcd67446e5d4c7ae93f8168a5`.
+The manager fetched all seven sample assets at their ordinary public URLs.
+Every byte matched the corresponding published Git file and hosted
+manifest entry. The directory URL also served the repaired HTML.
+Job f1c22b73 now has the original CPU images and browser harness for
+the production fractional-scale readback, resize and screenshot checks.
+[Public sample](https://tower-lang.org/shader_vertex_color/) · [Successful publication](https://github.com/TrevorSundberg/tower/actions/runs/46367976390/job/141678125239)
