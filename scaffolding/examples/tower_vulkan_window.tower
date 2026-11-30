@@ -39,7 +39,7 @@ fn window_argument(text: u8*, number: u32*): bool {
 fn window_options(argc: i32, argv: u8**, options: WindowOptions*, bundled_fragment: bool): bool {
     for (var i: i32 = 1; i < argc; i++) {
         var arg = argv[i];
-        if !bundled_fragment && strcmp(arg, "--bound-vertex") == 0 { options.bound_vertex = true; continue; }
+        if strcmp(arg, "--bound-vertex") == 0 { options.bound_vertex = true; continue; }
         if !bundled_fragment && strcmp(arg, "--flat-draw") == 0 { options.generated = true; options.flat_draw = true; continue; }
         if strcmp(arg, "--generated-draw") == 0 { options.generated = true; options.dedicated_submit = true; continue; }
         if strcmp(arg, "--generated-draw-shared-fence") == 0 { options.generated = true; continue; }
@@ -214,6 +214,7 @@ fn run_window_frames(window: NativeWindow*, options: WindowOptions*, requested: 
     defer { if options.bound_vertex { vertex_color_close(&scene); } }
     if options.bound_vertex && !vertex_color_open(&ctx, &scene) { return false; }
     var report_colors = options.bound_vertex;
+    var reported_extent: VkExtent2D = default;
     var swap: WindowSwapchain = default;
     defer present_release(&ctx, &swap);
     var frames: u32 = 0;
@@ -350,7 +351,12 @@ fn run_window_frames(window: NativeWindow*, options: WindowOptions*, requested: 
                 fullscreen_after_map = false;
                 continue;
             }
-            if report_colors {
+            if options.bound_vertex && (report_colors || reported_extent.width != swap.extent.width
+                || reported_extent.height != swap.extent.height) {
+                if !vertex_color_receipt(&scene) { return false; }
+                reported_extent = swap.extent;
+                readback_number("presented_vertex_width", reported_extent.width);
+                readback_number("presented_vertex_height", reported_extent.height);
                 readback_number("presented_swapped_colors", scene.swapped ? 1 : 0);
                 fflush(null); report_colors = false;
             }

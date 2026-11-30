@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Linux x64 cross-build of the ordinary Tower sample using the packaged compiler.
 set -euo pipefail
+scene=
+if [[ ${1:-} == --bound-vertex ]]; then scene=$1; shift; fi
 if (( $# < 5 || $# > 6 )); then
-    echo "Usage: $0 OUTPUT_DIRECTORY SDL3.framework VulkanSDK/macOS libSystem.tbd notices_directory [shader_kit]" >&2
+    echo "Usage: $0 [--bound-vertex] OUTPUT_DIRECTORY SDL3.framework VulkanSDK/macOS libSystem.tbd notices_directory [shader_kit]" >&2
     exit 2
 fi
 here=$(cd "$(dirname "$0")" && pwd)
@@ -33,6 +35,7 @@ else
 fi
 [[ -x "$tc" ]] || { echo "Missing Tower compiler: $tc. Run bash playground/scripts/build-native.sh." >&2; exit 1; }
 archive=$out/Tower-Shader-Window-macOS-universal.tar.gz
+if [[ $scene ]]; then archive=$out/Tower-Bound-Vertex-macOS-universal.tar.gz; fi
 for f in "$sdl/SDL3" "$vulkan/lib/libvulkan.1.dylib" "$vulkan/lib/libMoltenVK.dylib" \
          "$vulkan/../Applications/vkcube.app/Contents/Resources/vulkan/icd.d/MoltenVK_icd.json" \
          "$system_tbd" "$notices/SDL-LICENSE.txt" "$notices/Vulkan-Loader-LICENSE.txt" "$notices/MoltenVK-LICENSE.txt"; do
@@ -76,7 +79,18 @@ mkdir "$generated"
     src=$root/scaffolding
     runtime=$runtime_dir/runtime-host-linux-x64.ll
     export PATH="$(llvm-config-19 --bindir):$PATH"
-    source "$src/examples/vulkan_generated_draw/build_inputs"
+    source "$src/examples/vulkan_generated_draw/build_inputs" "$scene"
+    if [[ $scene ]]; then
+        bound=$resources/bound_vertex
+        mkdir "$bound"
+        install -m 0644 vertex.spv fragment.spv "$src/examples/shader_vertex_color/vertex.tower" \
+            "$indirect/shaders/flat_fragment.tower" "$bound/"
+        (cd "$bound" && sha256sum -c - <<'SUMS'
+5bcb21a74b862fe326274d4e22037deb10767225887ad22cae506354981adef7  vertex.spv
+cd6708d5765719ac37ee7e2b838c243b1fc0ac23f5c6f453481e686059b6e447  fragment.spv
+SUMS
+        )
+    fi
     for name in count triangle draw_color; do
         install -m 0644 "$indirect/shaders/$name.tower" "$name.spv" "$generated/"
     done

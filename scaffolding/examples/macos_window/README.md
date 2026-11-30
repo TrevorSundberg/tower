@@ -546,3 +546,57 @@ xcrun clang -arch arm64 -fobjc-arc -F "$fw" "$example/exclusive_quartz.m" \
   -framework CoreGraphics -framework CoreFoundation -framework Foundation -o "$work/observe"
 "$example/check_exclusive.sh" "$APP" "$work/observe" "$work/display"
 ```
+
+## Bound vertex colors on Apple silicon
+
+Build the optional signed candidate in its own output directory with the
+ordinary packager. Set `TOWERC` to the published bound-vertex-capable
+Linux compiler. The manual `bound_vertex` input of `macos_window.yml`
+uses the checksummed 6626191d download and the existing Apple silicon
+runner. It packages the Finder and generated-draw scenes alongside the
+two new modules in `Contents/Resources/bound_vertex`.
+[Vertex stream layout and GPU ownership](../shader_vertex_color/README.md#native-contract-v1)
+
+```bash
+example=scaffolding/examples/macos_window
+PATH="$sdk/bin:$PATH" "$example/package.sh" --bound-vertex "$PWD/build/mac-bound" \
+  "$sdk/SDL3.framework" "$sdk/macOS" "$sdk/libSystem.tbd" "$sdk/notices"
+```
+
+On macOS, extract `Tower-Bound-Vertex-macOS-universal.tar.gz`. Start
+the ordinary window in Terminal and press C once to exchange the first
+and fourth color words.
+
+```bash
+"Tower Vulkan Window.app/Contents/MacOS/TowerVulkanWindow" --bound-vertex --adapter 0
+```
+
+For qualification, download the entire `bound-vertex-macos-window`
+transport to a logged-in arm64 Mac with Xcode command-line tools, GNU
+`gtimeout`, screen recording and event posting. Use the source commit
+in `app-source.txt` and a fresh report directory. The observer checks
+the main display's unobscured, undecorated client so that window chrome
+does not mask corner pixels.
+
+```bash
+PATH="$(brew --prefix coreutils)/bin:$PATH" \
+  scaffolding/examples/macos_window/check_bound_vertex.sh transport report
+```
+
+The report pairs three whole-desktop PNGs and ICC profiles with the
+renderer's successful-present receipts, SDL input, MoltenVK entry log,
+dyld images and WindowServer PID, window ID, scale and bounds. Each
+client pixel is compared at its actual backing extent with the shared
+CPU raster oracle. Input bytes are checked by digest at each observed
+presentation. The two live buffer handles must stay distinct through the
+swap and resize. The driver trace counts update, bind, draw and present
+calls. Their parameters come from the checked Tower source. The PNGs
+measure composited RGB in the output profile. Offscreen RGBA, physical
+panel output and GPU timings require their own evidence.
+
+The rendering manager can run this case independently of the standing
+transitions workflow after publishing the reviewed source.
+
+```bash
+gh workflow run macos_window.yml --repo TrevorSundberg/tower --ref main -f bound_vertex=true
+```
