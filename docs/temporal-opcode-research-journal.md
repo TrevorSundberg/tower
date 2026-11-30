@@ -167396,3 +167396,38 @@ the three-quarter perspective equation within 5/8 of one red code and the
 clear RGBs matched exactly. The earlier Wine RTX 3060 captures used different
 window dimensions. Physical Windows GPU qualification remains open.
 This entry records an existing run and changes no runtime inputs.
+
+### Slot 2 rendering source recovery, 2026-11-30
+
+Assignment `b1a727a3-c5fa-5543-881f-bd2d95086ca7` found rental `62409794`
+on host `e371847a0c48`. The rendering workspace contained the previous
+`f265b0c6-db63-40bc-a61d-01dd6d58db73` worktree and its earlier evidence.
+Its assignment base was `fc2329c8e6e4ccadbb3e8070ff640df6cd818618` and
+its HEAD was `f194aface5dbd2e7ea9f7e6a9a944df69d3085f5`.
+The working index had no staged changes. Three tracked files were edited.
+The untracked Win64 ZIP matched the published blob and its SHA-256 was
+`ce5507feeef775b864c7cac956c66a5146b962a481b94bf745697643e677cf2a`.
+
+The Windows workflow and PowerShell check already matched published main
+`fde8fbb6cbdc2c7af6d5164cf03f27e6a7c9b4d1` byte for byte. The worker's
+57-line pause journal survived locally. Recovery commit
+`c5547ea17baa048f044431c99833e8d95f8803fb` preserves the three tracked
+files together on their original published parent. Its child
+`3ddd0a552e17b1ac9c62575edd923e8d32690a88` preserves the selected handoff
+material. The old worktree and index retain their original state.
+
+The worker inventoried 36 registered rendering worktrees, one detached
+qualification checkout and the advertised Tower refs. Six checked-out
+tips fell outside the advertised histories. The assignment evidence maps
+these tips, earlier versions, five unparented trees, and authored fixture
+and note files from 34 prior assignments. Independent versions retain
+separate refs. The manifest identifies omitted original history and
+excluded paths for source-only copies.
+
+The worker used Git 2.39.5, read-only status and ancestry checks, private
+indexes, and a commit-only comparison fetch. All 71 source bundles passed
+`git bundle verify` and strict thin-pack indexing. For each bundle the
+transmitted objects matched the recovery commit's object closure above
+its published prerequisite. These checks concern source recovery. Runtime
+validation and publication belong to the original assignments and their
+recorded revisions.
