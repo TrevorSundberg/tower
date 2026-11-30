@@ -1,0 +1,104 @@
+import tower;
+import tool_process_linux;
+import .library.bytes_interface;
+import .library.bytes_types;
+
+import .tests.temporal_units.support;
+import .tests.temporal_units.support as service;
+import .library.testing;
+import .library.work_budget_types;
+import linux_build_commands;
+import .tests.temporal_units.disk_session;
+
+extern fn getpid(): i32;
+
+// ru_maxrss is a high-water mark for the process, or its largest waited-for
+// child. Keep the two scopes separate. User + system times are cumulative.
+struct EditTime { seconds: i64; micros: i64; }
+struct EditUsage { user: EditTime; system: EditTime; rss: i64; remaining: i64[13]; }
+extern fn getrusage(who: i32, usage: EditUsage*): i32;
+fn cpu(usage: EditUsage*): i64 {
+    return (usage.user.seconds + usage.system.seconds) * 1000000 + usage.user.micros + usage.system.micros;
+}
+fn measure(who: i32): EditUsage {
+    var usage: EditUsage = default;
+    assert(getrusage(who, &usage) == 0);
+    return usage;
+}
+fn withdraw_file(path: u8*): void {
+    assert(unlink(path) == 0 || *__errno_location() == 2, path);
+}
+
+fn resident_save(session: DiskSession*, unit: DiskUnit*, object: u8*, depfile: u8*): bool {
+    var ok = write_library_edge(session, unit, object, depfile, null);
+    printf("service_pid=%zu charged=%zu histories=%zu products=%zu\n", convert(usize, getpid()),
+        unit.batch == null ? 0 : frontend_units_work_budget(unit.batch).used_bytes,
+        live_inputs(&unit.inputs), unit.products.raw.capacity + unit.products.object.capacity, 0, 0);
+    return ok;
+}
+
+// argv carries the exact executable link tail assembled by the ordinary builder.
+// Other units and all toolchain inputs stay frozen until EOF.
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc < 6 { driver_error("Missing Linux edit link inputs", ""); return 2; }
+    var mode = argv[1];
+    var once = strcmp(mode, "once") == 0;
+    var fresh = strcmp(mode, "fresh") == 0;
+    var ordinary = strcmp(mode, "ordinary") == 0;
+    if !once && !fresh && !ordinary && strcmp(mode, "retained") != 0 { return 2; }
+    var source = argv[2];
+    var object = argv[3];
+    var b: Build = {tc:getenv("TC"), src:getenv("SRC"), sdk:getenv("SDK"), target:"x86_64-pc-linux-gnu", ..default};
+    b.bedrock = path(b.src, "bedrock.tower"); b.foundation = path(b.src, "foundation.tower");
+    defer bytes_dispose(&b.bedrock); defer bytes_dispose(&b.foundation);
+    var session: DiskSession = { workers:1, retained:true, import_probe:true, resources:b.src,
+        trace:getenv("TOWER_UNIT_TRACE") != null, ..default };
+    if !ordinary && !fresh {
+        session.bedrock = service.read(b.src, "bedrock.tower"); session.foundation = service.read(b.src, "foundation.tower");
+    }
+    defer bytes_dispose(&session.bedrock); defer bytes_dispose(&session.foundation);
+    var unit: DiskUnit = {path:source, ..default};
+    defer { release_unit(&unit); dispose_products(&unit.products); }
+    var depfile: ByteBuffer = default; defer bytes_dispose(&depfile);
+    append(&depfile, object); append(&depfile, ".d"); assert(host_text_terminate(&depfile));
+    if once {
+        session.revision = 1;
+        return resident_save(&session, &unit, object, depfile.data) ? 0 : 1;
+    }
+    printf("ready pid=%zu\n", convert(usize, getpid()), 0, 0, 0, 0, 0);
+    assert(fflush(null) == 0);
+    var ok = true;
+    loop {
+        var command = getchar();
+        if command == -1 { return ok ? 0 : 1; }
+        if command != convert(i32, *"b") { driver_error("Expected one b per frozen save", ""); return 2; }
+        var start = now();
+        var self = measure(0); var children = measure(-1);
+        assert(session.revision != ~convert(u64, 0)); session.revision++;
+        withdraw_file("package/towerc");
+        if ordinary { ok = compile_path(&b, source, object, "object", false, depfile.data) == 0; }
+        else { if fresh {
+            argv[1] = "once";
+            var result = tool_process(argv[0], argv);
+            if result.kind != ToolProcessKind.Exited || result.exit_code > 1 { driver_error("Fresh edit service failed", ""); return 2; }
+            ok = result.exit_code == 0;
+        } else { ok = resident_save(&session, &unit, object, depfile.data); } }
+        var links: usize = 0;
+        if ok && strcmp(argv[4], "archive") == 0 {
+            var ar: u8*[5] = {getenv("ARCHIVER"), "rcs", "host.a", object, null};
+            ok = tool_process_status(tool_process(ar[0], &ar[0])) == 0;
+            if !ok { driver_error("Cannot update host.a", ""); return 2; }
+        }
+        if ok {
+            links++;
+            ok = link(&b, argv + 5);
+        }
+        if !ok { withdraw_file(object); withdraw_file(depfile.data); withdraw_file("package/towerc"); }
+        var end_self = measure(0); var end_children = measure(-1);
+        printf("cpu_us=%zu self_hwm_kib=%zu children_hwm_kib=%zu\n",
+            convert(usize, cpu(&end_self) - cpu(&self) + cpu(&end_children) - cpu(&children)),
+            convert(usize, end_self.rss), convert(usize, end_children.rss), 0, 0, 0);
+        printf("reply=%zu ok=%zu ns=%zu links=%zu\n", convert(usize, session.revision), convert(usize, ok), now() - start, links, 0, 0);
+        assert(fflush(null) == 0);
+    }
+}

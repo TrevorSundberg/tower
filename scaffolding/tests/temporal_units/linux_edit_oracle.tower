@@ -1,0 +1,47 @@
+import tower;
+import ..host.driver_files;
+import ..library.bytes;
+import ..library.bytes_types;
+import ..library.testing;
+import ..tools.tool_files_posix;
+import ..tools.tool_files_linux;
+
+extern fn memcmp(a: u8*, b: u8*, count: usize): i32;
+extern fn puts(text: u8*): i32;
+
+fn same_file(cold: u8*, actual: u8*, reference_name: u8*, current: u8*): void {
+    var left: ByteBuffer = default; defer bytes_dispose(&left);
+    var right: ByteBuffer = default; defer bytes_dispose(&right);
+    var a: ByteBuffer = default; defer bytes_dispose(&a);
+    var b: ByteBuffer = default; defer bytes_dispose(&b);
+    assert(tool_join(&left, cold, reference_name) && tool_join(&right, actual, current));
+    assert(driver_read_file(left.data, &a), left.data);
+    assert(driver_read_file(right.data, &b), right.data);
+    assert(a.length == b.length && memcmp(a.data, b.data, a.length) == 0, right.data);
+}
+
+// Run after the flushed reply while the writer is paused. Cold comes from
+// the same source save compiled directly and linked by a full one-shot build.
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 5 {
+        puts("usage: linux_edit_oracle valid|invalid cold-directory session-directory captured-stream-directory");
+        return 2;
+    }
+    var invalid = strcmp(argv[1], "invalid") == 0;
+    if !invalid && strcmp(argv[1], "valid") != 0 { return 2; }
+    var products: u8*[3] = {"tower-compiler-host.o", "tower-compiler-host.o.d", "package/towerc"};
+    foreach (var name in &products) {
+        if invalid {
+            var path: ByteBuffer = default; defer bytes_dispose(&path);
+            assert(tool_join(&path, argv[3], name));
+            assert(tool_file_kind(path.data, false) == ToolFileKind.Missing, path.data);
+        } else {
+            same_file(argv[2], argv[3], strcmp(name, "package/towerc") == 0 ? "towerc" : name, name);
+        }
+    }
+    same_file(argv[2], argv[4], "compile.err", "diagnostic");
+    if invalid { return 0; }
+    var streams: u8*[5] = {"version", "out", "err", "bad.out", "bad.err"};
+    foreach (var name in &streams) { same_file(argv[2], argv[4], name, name); }
+    return 0;
+}

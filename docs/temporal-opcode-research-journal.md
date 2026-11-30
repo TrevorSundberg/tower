@@ -151564,3 +151564,16 @@ withdrew both outputs and exited 1. These are host 11 results. The manager
 owns integration and cross-host conclusions. The source bundle keeps the
 assigned 4eb4d966 base; observed public main advanced to da8c4744 with no
 changes under scaffolding/compiler or scaffolding/tests/temporal_units.
+
+### Host 2 import-driven resident Linux build edits
+
+Assignment 2e4be5be uses the original 8ba93e10 integration bundle and its
+f0990644 tree. Host 12 timed a Ninja-mediated interpreter object and found the
+ix_binary_scalar projection exhausted its second-frontend budget. This trial
+keeps that implementation and instead selects the host_linux_driver import
+unit and driver_options.tower. The version expression has observable output
+and independent function definitions in the same import. The normal Tower
+builder owns the link order and the host archive. A session freezes all other
+units and the toolchain. Its fresh service starts a new executable on every
+request. Its resident service owns the same DiskUnit until EOF. The ordinary
+arm invokes the CLI directly. All three issue the same archive and ELF link.

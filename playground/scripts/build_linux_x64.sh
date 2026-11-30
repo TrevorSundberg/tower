@@ -1,7 +1,15 @@
 #!/bin/bash
 # Bootstrap and publish one fresh distribution on the output filesystem.
 set -euo pipefail
-if (( $# > 1 )); then echo "usage: $0 [new-output-directory]" >&2; exit 2; fi
+unset LINUX_EDIT_MODE LINUX_EDIT_UNIT
+if [[ ${1:-} = --edit && $# = 4 ]]; then
+    case $2 in ordinary|fresh|retained) ;; *) echo "Unknown edit mode: $2" >&2; exit 2;; esac
+    export LINUX_EDIT_MODE=$2 LINUX_EDIT_UNIT=$3
+    shift 3
+elif (( $# > 1 )) || [[ ${1:-} = --edit ]]; then
+    echo "usage: $0 [new-output-directory] | --edit ordinary|fresh|retained unit-source new-session-directory" >&2
+    exit 2
+fi
 root=$(cd "$(dirname "$0")/../.." && pwd -P)
 output=$(realpath -ms -- "${1:-$root/build/linux_x64}")
 if [[ -e $output || -L $output ]]; then echo "Output already exists: $output" >&2; exit 1; fi
@@ -22,8 +30,13 @@ export LANES=${TOWER_BUILD_JOBS:-4}
 [[ $LANES =~ ^[1-9][0-9]{0,2}$ ]] || { echo "Expected TOWER_BUILD_JOBS in 1..999" >&2; exit 2; }
 parent=$(dirname -- "$output")
 mkdir -p -- "$parent"
-stage=$(mktemp -d -- "$parent/.tower-build.XXXXXXXX")
-trap 'rm -rf -- "$stage"' EXIT
+if [[ -v LINUX_EDIT_MODE ]]; then
+    mkdir -- "$output"
+    stage=$output
+else
+    stage=$(mktemp -d -- "$parent/.tower-build.XXXXXXXX")
+    trap 'rm -rf -- "$stage"' EXIT
+fi
 cd "$stage"
 mkdir package
 "$TC" "$SRC/tools/build_linux_x64.tower" --target x86_64-pc-linux-gnu --cc "$CLANG" --sysroot "$SDK" \
