@@ -6,6 +6,9 @@ on:
     branches: [main]
     paths:
       - .github/workflows/macos_display_modes.yml
+      - .github/workflows/macos_window.yml
+      - scaffolding/examples/macos_window/exclusive_observer.tower
+      - scaffolding/examples/macos_window/quartz_window.m
       - scaffolding/examples/macos_window/check_display_modes.sh
       - scaffolding/examples/macos_window/display_inventory.tower
       - scaffolding/examples/macos_window/exclusive_quartz.m
