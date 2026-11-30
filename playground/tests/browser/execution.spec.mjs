@@ -1,5 +1,5 @@
 import { outputText } from './output-text.mjs';
-import {selectDocument, savedSource, revealDiagnostics} from './project-helpers.mjs';
+import {expectWorkspaceViewport, selectDocument, savedSource, revealDiagnostics} from './project-helpers.mjs';
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 const grammar = 'import foundation;'; // These fixtures exercise basic operations.
@@ -231,22 +231,18 @@ test('workspace fits the viewport with output, instructions and errors', async (
   const sizes = info.project.name === 'mobile' ? [[393,851],[360,640],[320,568]] : [[1440,900],[1280,720],[1024,600]];
   for (const [width, height] of sizes) {
     await page.setViewportSize({ width, height });
-    const bounds = await page.evaluate(() => ({
-      width: innerWidth, height: innerHeight, scrollWidth: document.documentElement.scrollWidth,
-      scrollHeight: document.documentElement.scrollHeight,
-      panels: ['.app-header','.source-panel','.inspector-panel','.execution-panel','.statusbar','#execute'].map(selector => {
-        const r = document.querySelector(selector).getBoundingClientRect();
-        return { selector, x:r.x, y:r.y, right:r.right, bottom:r.bottom, height:r.height };
-      }),
-    }));
-    expect(bounds.scrollWidth).toBeLessThanOrEqual(width);
-    expect(bounds.scrollHeight).toBeLessThanOrEqual(height);
-    for (const panel of bounds.panels) {
-      expect(panel.x, panel.selector).toBeGreaterThanOrEqual(0);
-      expect(panel.y, panel.selector).toBeGreaterThanOrEqual(0);
-      expect(panel.right, panel.selector).toBeLessThanOrEqual(width + 1);
-      expect(panel.bottom, panel.selector).toBeLessThanOrEqual(height + 1);
-      expect(panel.height, panel.selector).toBeGreaterThan(15);
+    const bounds = await expectWorkspaceViewport(page);
+    for (const selector of ['.app-header','.source-panel','.inspector-panel','#program-input',
+      '#graphics-canvas','.execution-panel','.statusbar','#execute']) {
+      const panel = page.locator(selector);
+      if (bounds.narrow) await panel.scrollIntoViewIfNeeded();
+      await expect(panel).toBeInViewport();
+      const rect = await panel.boundingBox();
+      expect(rect.x, selector).toBeGreaterThanOrEqual(-1);
+      expect(rect.y, selector).toBeGreaterThanOrEqual(-1);
+      expect(rect.x + rect.width, selector).toBeLessThanOrEqual(width + 1);
+      expect(rect.y + rect.height, selector).toBeLessThanOrEqual(height + 1);
+      expect(rect.height, selector).toBeGreaterThan(15);
     }
     const editor = page.getByRole('textbox', { name: 'Tower source' });
     await page.locator('#editor').click({ position: { x: 80, y: 20 } });
@@ -258,7 +254,7 @@ test('workspace fits the viewport with output, instructions and errors', async (
   // Equal-width result columns scroll horizontally on narrow screens.
   await page.locator('#execution-error').scrollIntoViewIfNeeded();
   await expect(page.locator('#execution-error')).toBeInViewport();
-  expect(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight)).toBe(true);
+  await expectWorkspaceViewport(page);
 });
 
 test('functions compile and execute off the UI thread with matching backends', async ({ page, request }, info) => {
@@ -285,7 +281,7 @@ test('functions compile and execute off the UI thread with matching backends', a
   await page.locator('#editor').click({ position: { x: 80, y: 20 } });
   await page.getByRole('textbox', { name: 'Tower source' }).press('ControlOrMeta+End');
   await page.screenshot({ path: `../build/playground-functions-${info.project.name}.png` });
-  expect(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight && document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await expectWorkspaceViewport(page);
 });
 
 test('projects and edits reuse idle execution workers with replaced environments', async ({ page, request }) => {

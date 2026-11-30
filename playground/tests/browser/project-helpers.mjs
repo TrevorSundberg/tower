@@ -1,5 +1,25 @@
+import {expect} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
 import {importProject} from '../../src/project-archive.mjs';
+// The narrow layout stacks panes vertically. A user must be able to scroll
+// the bottom of the workspace into view without scrolling sideways.
+export async function expectWorkspaceViewport(page) {
+  const bounds = await page.evaluate(() => ({
+    narrow: matchMedia('(max-width: 680px)').matches,
+    width: innerWidth, height: innerHeight,
+    pageWidth: document.documentElement.scrollWidth, pageHeight: document.documentElement.scrollHeight,
+  }));
+  expect(bounds.pageWidth).toBeLessThanOrEqual(bounds.width);
+  if (bounds.narrow) {
+    const footer = page.locator('.statusbar');
+    await footer.scrollIntoViewIfNeeded();
+    await expect(footer).toBeInViewport();
+  } else {
+    expect(bounds.pageHeight).toBeLessThanOrEqual(bounds.height);
+  }
+  return bounds;
+}
+
 export async function revealDiagnostics(page) {
   // Fixture installation is finished. Move the caret to request diagnostics
   // without waiting for the user's ten-second typing grace period.
