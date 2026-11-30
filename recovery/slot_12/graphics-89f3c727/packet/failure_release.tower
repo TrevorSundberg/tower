@@ -1,0 +1,34 @@
+import tower;
+import lifetime_events;
+import image_trace;
+import view_trace;
+
+extern fn strtoull(text: u8*, end: u8**, base: i32): u64;
+fn next(kind: u64): Event {
+    var e: Event;
+    view_check(read(0, bits(void*, &e), sizeof(Event)) == convert(i64, sizeof(Event)), "truncated lifetime event");
+    view_check(e.kind == kind, "unexpected event order");
+    return e;
+}
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 3 { puts("expected source device and allocated memory (0 for no allocation)"); return 2; }
+    var device = strtoull(argv[1], null, 0);
+    var memory = strtoull(argv[2], null, 0);
+    var created: ImageCall;
+    view_check(read(ImageTraceFD, bits(void*, &created), sizeof(ImageCall)) == convert(i64, sizeof(ImageCall)), "missing image");
+    view_check(device != 0 && bits(u64, created.device) == device && created.created != null && created.result == 0,
+        "expected successful creation on the planner device");
+    var stage = next(BindBuffer);
+    view_check(stage.a != 0 && stage.b != 0 && stage.c == 0 && next(MapMemory).a == stage.b, "staging map");
+    view_check(next(UnmapMemory).a == stage.b && next(DestroyBuffer).a == stage.a, "staging release");
+    var freed = next(FreeMemory);
+    view_check(freed.a == stage.b && freed.b == device, "staging free");
+    var image = next(DestroyImage);
+    view_check(image.a == bits(u64, created.created) && image.b == device, "source image release");
+    var allocation = next(FreeMemory);
+    view_check(allocation.a == memory && allocation.b == device && allocation.a != stage.b, "source allocation release");
+    var extra: u8;
+    view_check(read(0, bits(void*, &extra), 1) == 0 && read(ImageTraceFD, bits(void*, &extra), 1) == 0, "unexpected work after refusal");
+    puts("staging released, source image destroyed and allocation slot freed on original device");
+    return 0;
+}
