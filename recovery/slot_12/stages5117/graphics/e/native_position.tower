@@ -1,0 +1,18 @@
+import tower;
+import entries;
+import library.testing;
+
+fn check_vertex(place: function(void, i16, ClipPosition*), extent: i16): void {
+    for (var index: i16 = 0; index < 3; index++) {
+        var p: ClipPosition = {x: 99, y: 99, z: 99, w: 99};
+        place(index, &p);
+        var x: i16 = index == 1 ? extent : -1;
+        var y: i16 = index == 2 ? extent : -1;
+        assert(p.x == x && p.y == y && p.z == 0 && p.w == 1);
+    }
+}
+export fn main(): i32 {
+    check_vertex(vertex, 3);
+    check_vertex(half, 1);
+    return 0;
+}
