@@ -65,7 +65,7 @@
     "downloads/f7dfc438-script-import-linux-x64.tar.gz": "5675ac9ef770e361ca857b2302c5e6d7410a98e519de3c445af02511f0f2e0a6",
     "downloads/f7dfc438-source.tar.gz": "ecc2a976e0dce472d7344ceb4471e45728568c983dac97326717087f7d132884",
     "downloads/fafc398a-linux-x64.tar.gz": "3ec9444eb483a32792052a9a4f28c8636b45c6aa76c424ca1c2cc966a762e57b",
-    "downloads/index.html": "03e2bae33ad8fd88e524a1a71fd333fd789af036ab5408d5163be79cc332587e",
+    "downloads/index.html": "8178ff72a9e8106dce32af80d7b640a2a35ab3bb8a191724504e1c155aa6ebf2",
     "downloads/install.sh": "18c41af8838eeafe2abaf8310fd3f98d296b063124a0cdc5fc2bdae9edd4fd88",
     "downloads/llvm_integer_replay.tsv": "ab638d05187a5792ee8001958558cfb34503321b225751d4c2396aa305e97d11",
     "downloads/native-watch-app-c04b594e.tar.gz": "8bfc38a37f9dc4a23ae7e8b8a200b596aada045ca850086af539e63d6e059a7f",
@@ -76,6 +76,7 @@
     "downloads/tower-shader-window-a4586805-macos-universal.tar.gz": "4d73c6cc925b6eac7f2c67152b33be5200f3fabf563e6e3a4d7ca3ba3b4a9007",
     "downloads/tower-vertex-color-19f80510-linux-x64.tar.gz": "abf48bbb0f7b37f6490b92a5742206e5b49cb0d154dd2773ce8f493c2919ed72",
     "downloads/tower-vulkan-window-5824adeb-linux-x64.tar.gz": "b6ea92cce51b12a91f20e74f3f84d36283c25564ac6009deb7c943945b03b5f5",
+    "downloads/tower-vulkan-window-60c00e53-win64.zip": "725b291c22177bb4c9a10403ba3079392a7c548171da6de41e2e0bebf8b0fcb8",
     "downloads/tower-vulkan-window-b111f81d-linux-x64.tar.gz": "811fca8f1d3d118c1fd9646460ae22fcb64358e4298e7297cff8aa1a99b4114d",
     "downloads/tower-vulkan-window-b63a32f8-linux-x64.tar.gz": "354c643e1d54e42ab975ca7714516b5ae345701dff1c3ab9bd70a8326769d174",
     "examples.json": "85e303f77ccaf9b673d32b3f80cbce5789bacfb2ab9f38c1a5a60330208e4d61",
@@ -14348,6 +14349,15 @@
       "testedDeployment": "4bbbf9daff0c8ce53abae9c4b7ff6361640a3076",
       "concurrentDeployment": "e00e2f1fdb9adcc2bd01f17e289b26672f1ea431",
       "examplesSha256": "85e303f77ccaf9b673d32b3f80cbce5789bacfb2ab9f38c1a5a60330208e4d61"
+    },
+    "windowsCastleDownload": {
+      "asset": "downloads/tower-vulkan-window-60c00e53-win64.zip",
+      "sourceCommit": "60c00e53bf841b1c3af6bfd334359398e73c47a8",
+      "integrationCommit": "421c19a2b20c3a3b72533494fa5f19d31a6e6ed4",
+      "executableSha256": "faa8c583edd404d3a7c5c137ffab319ae9e5e2a99420243c834d294e369eda40",
+      "sdlSha256": "66844f10251cc1c10619ed5d8e4e3224f564900ee6d69ba87d63de782addae40",
+      "archiveSha256": "725b291c22177bb4c9a10403ba3079392a7c548171da6de41e2e0bebf8b0fcb8",
+      "qualification": "a93eef5f-fc5d-4285-a93b-01341b7a47ae"
     }
   }
 }
