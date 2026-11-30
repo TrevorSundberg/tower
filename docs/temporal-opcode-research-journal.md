@@ -123427,3 +123427,137 @@ The deployment manifest SHA-256 is
 `2240f2880f0231e5a72b7fc9c9802c2eb6eaf94d2b4252979a922f68dca711d7`.
 The prepublication HTTPS endpoint returned an older 109-asset manifest.
 Hosted verification uses the candidate digest to distinguish the rollout.
+
+### Host 4 checked compute-to-indirect canvas draw
+
+The rendering assignment used public base 8dc7929c and two sealed sibling
+inputs. Receipt 53957b55 supplied the Linux shader compiler from ff00d042,
+reviewed at 7852defc. Receipt 11d4c2fc supplied the raster at 48c5485b.
+The archives matched their byte counts and SHA-256 digests, then passed all
+396 and 363 internal checksums respectively. Both Git bundles verified on
+a580e70a. The checksummed 2×2 row-copy and guard oracle sources match
+3dd5f11f. The a580e70a tree itself lacks those fixture files.
+
+The original application filled its entire viewport with one oversized
+triangle. The new example halves its two vertex extents so an unchanged
+fragment shader produces a visible triangle with a clear exterior. The CPU
+oracle uses integer pixel centers and the top-left raster rule. A checked
+u32 compute entry multiplies one word by three. One encoder copies its
+seed, dispatches compute, draws from that same word, then copies the whole
+guarded command and canvas texture. The host first sees the result after
+queue completion. The example and replay commands are in
+[shader_indirect](../scaffolding/examples/shader_indirect/README.md).
+
+Host 4's headed Chromium 156 selected the NVIDIA GeForce RTX 3060 Laptop
+GPU, Ampere device 0x2560, discrete Vulkan, driver 615.71.09. All eight
+frames matched every packet byte, active texel and compositor pixel in
+0,3,3,0 order at 720×450 and 511×293. The second extent used the same
+buffer object at byte 256, same compute and render pipelines and same two
+bind groups. A separate encoder reported STORAGE missing INDIRECT while
+finishing a draw at byte 256. The recorder observed zero submissions in
+that scope and a successful submission immediately afterward. The default
+fresh browser with no GPU flags or ICD override returned no adapter and
+exit 1. The display is a virtual X11 desktop. Physical scanout, device loss,
+GPU timestamps and native Vulkan execution of this example remain open.
+
+The first native fixture build exposed a mixed usize/u32 offset. Converting
+the pixel index to usize fixed it. The first virtual X11 socket path exceeded
+the Unix-domain limit and was replaced with a relative socket in the same
+private directory. The first compositor crop was 451 pixels tall for a
+450-pixel canvas at a fractional CSS origin. Explicit integer heading and
+status line heights made unscaled capture exact. A timing control initially
+left a direct-draw override active while generating its next comparison
+image. The diagnostic showed a triangle texel at the first pixel of the
+clear reference. Each timed frame now compares its active pixels against
+the independently executed native Tower oracle.
+
+Both parent examples replayed. The original raster recorder deliberately
+requires a Quadro RTX 6000 and rejected the laptop GPU model. A private
+recorder copy changing just that adapter assertion completed the predecessor
+suite, including both extents, fullscreen, retirement and policy refusal.
+Its four windowed captures matched the retained captures and native oracles.
+The nine-word compute replay matched the retained 304 bytes. Both original
+standalone source trees remain available through the input bundles.
+
+The standalone ZIP from implementation 0015064d had SHA-256
+`d5d588cfb2447ac8cd5768e3e1d51c0087c0e659252adb293c71a329f56db3cb`.
+The unpacked ZIP supplied all HTTP application responses for final replay.
+The [clear capture](evidence/shader_indirect/clear.png) and
+[triangle capture](evidence/shader_indirect/triangle.png) record the two
+720×450 states. Cropping the two independent 1200×850 X11 root grabs at
+(38,248) also reproduced all 1,296,000 oracle bytes in each state.
+The active RGBA SHA-256 digests were
+`4bf63ef350dca49e566ec0df59539993eab340f0b982f5ae45eaf01f1507286f` and
+`2006e2dde3b82170c733d17bd4f8e72dbe634cebc7e175b675a070b706b9dfb3`.
+A 284-byte packet and the padded texture occupied maps of 1,382,912 and
+600,576 bytes at the two extents. Each map followed queue completion,
+was copied in full, unmapped and destroyed. The last observed operations
+drained the queue, unconfigured the canvas and destroyed the three
+persistent buffers and device.
+
+The paired controls on the same live pipeline compared indirect against
+a direct call using the known vertex count. Both included seed copy,
+compute, raster, packet/texture transfer, completion, map, CPU copy,
+guard check and retirement of staging. Every active pixel was checked
+outside the timed interval. Host 4 had one RTX 3060 Laptop GPU, a Ryzen
+7 5800H with 8 cores / 16 logical CPUs and quota 15.36 CPUs. One browser
+client submitted one frame at a time. With one warm pair per count/extent
+and three measured pairs, median direct/indirect milliseconds were
+5.5/6.3 and 5.3/5.2 (511×293, counts 0 and 3) and 8.2/8.2 and 7.9/7.8
+(720×450). The whole headed hardware check took 3.86 s wall, 1.74 s user,
+0.85 s system and peak RSS 262,148 KiB. These samples include host and
+queue costs. They establish neither a speedup nor isolated GPU duration.
+
+Jobs 1 and 4 reproduced all three SPIR-V/WGSL stages, depfiles and CPU
+data. The predecessor compute driver test and its fragment signature,
+control and missing-return suite passed. Fresh native execution of
+3dd5f11f's CPU controls rejected pitch 7, span 19 and source size 263
+with guards intact. Project LLVM 19 address instrumentation on the
+new single-threaded fixture, fragment and hosted allocation runtime
+passed five packet/input outputs, eight images and five malformed input
+cases under ASan/LSan. The instrumentation helper initially linked
+against the wrong runtime export set. Retaining tower_print,
+tower_reallocate and tower_deallocate resolved it. The project has no
+source UBSan or browser GPU sanitizer in this run. No threaded native
+fixture or compiler change was introduced.
+
+Assignment 106781c1 carries both input packets, commands, raw default
+and hardware observations, all maps, CPU references, PNGs, local Git
+bundle and the standalone ZIP. The example's build-source revision
+remains 0015064d. Public main advanced by a journal-only commit
+(56aef337) during verification. A three-way merge-tree check preserved
+both journal entries. Publication belongs to the rendering manager.
+### Native float driver sanitizer replay at 1094e8cb
+
+Vast 2 restored the CMake cache recorded in receipt b421e0f5 and rebuilt
+the release driver from the public 1094e8cb tree with LLVM 19.1.7 and the
+checked-in bootstrap. All seven focused CTests ran and passed in 2.09 s.
+The executable and all 59 resources matched the Linux development package
+at 81dd9e5c. The compiler and its numeric fixtures required no repair.
+
+Receipt a693469e covers 24 runs of the scalar and width fixtures through
+the ordinary driver. Each of the release, AddressSanitizer and
+ThreadSanitizer compilers ran both fixtures at one and four jobs with
+default strict and opt-in hardware lowering. All 48 compile or link
+invocations and 24 guest executions passed on the first attempt.
+The manager verified all 714 packet hashes, compared raw and optimized
+LLVM across profiles and job counts within each mode, compared the objects,
+executables and stdout against the prior release packet, and checked each
+guest's stdout against its numeric oracle and its stderr for emptiness.
+
+Emitter disassembly showed sanitizer hooks on the comparison and conversion
+paths. Both link maps included the production allocator and pthread
+transport. Neither sanitizer reported a finding. System LLVM and generated
+guests ran without instrumentation. Tower has no source-level UBSan profile.
+An initial inspection missed TSan's LLVM invoke instructions. Checking both
+call forms on the same saved IR resolved the inspection failure. The nine
+instrumented runtime files differed from the release files only in the
+first ModuleID comment, which contains the build path.
+
+Each profile made 16 driver invocations on the Ryzen 5 3600. Total wall
+times were 8.81 s for release, 41.84 s for ASan and 118.27 s for TSan.
+Maximum process RSS was 118828, 610876 and 269088 KiB respectively. These
+are single qualification samples. The evidence archive SHA-256 is
+`f223cebd5e095a7b1e35f979f9c6f5797ead2d6b9113d784e33eda57a23da240`.
+This journal update reuses the Pages assets from 4290907e. When checked,
+the public HTTPS build receipt still identified a580e70a.
