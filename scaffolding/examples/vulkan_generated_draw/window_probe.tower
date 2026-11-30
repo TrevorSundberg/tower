@@ -3,10 +3,13 @@ import tower;
 import transition_report;
 import exclusive_display;
 import vsync_report;
+<<<<<<< HEAD
 import minimize_report;
+=======
+import vertex_desktop;
+import .shader_vertex_color.pixel_reference;
+>>>>>>> 22cb040a (Check the bound-vertex scene on a Win32 desktop with the existing console observer)
 
-struct Window {}
-struct Dc {}
 struct Point { x: i32; y: i32; }
 struct State { style: u32; outer: Rect; client: Rect; monitor: Monitor*; screen: Rect; }
 // Win64 INPUT union (32 bytes); KEYBDINPUT uses its first 24 bytes.
@@ -25,8 +28,6 @@ extern fn MonitorFromWindow(hwnd: Window*, flags: u32): Monitor*;
 extern fn SetWindowPos(hwnd: Window*, after: Window*, x: i32, y: i32, w: i32, h: i32, flags: u32): i32;
 extern fn SendInput(count: u32, events: Input*, size: i32): u32;
 extern fn PostMessageA(hwnd: Window*, msg: u32, wparam: usize, lparam: i64): i32;
-extern fn GetDC(hwnd: Window*): Dc*;
-extern fn ReleaseDC(hwnd: Window*, dc: Dc*): i32;
 extern fn GetPixel(dc: Dc*, x: i32, y: i32): u32;
 extern fn GetSystemMetrics(index: i32): i32;
 extern fn WTSQuerySessionInformationW(server: void*, session: u32, field: u32, data: u16**, bytes: u32*): i32;
@@ -444,6 +445,7 @@ fn observe_vsync(hwnd: Window*, pid: u32, initial: State): bool {
     }
     return close_game(hwnd, pid);
 }
+<<<<<<< HEAD
 // TITLEBARINFOEX contains six rectangles in screen coordinates (index 2 is minimize).
 struct TitleBar { size: u32; bar: Rect; states: u32[6]; buttons: Rect[6]; }
 var GetTitleBarInfoEx: u32 = 831;
@@ -556,6 +558,50 @@ fn observe_minimize(hwnd: Window*, pid: u32, initial: State): bool {
 }
 fn session_ready(kind: ProbeCase): bool {
     var console = kind == ProbeCase.Focus || kind == ProbeCase.VSync || kind == ProbeCase.Minimize;
+=======
+fn observe_vertex_colors(hwnd: Window*, pid: u32, s: State): bool {
+    var key_c: u16 = 67;
+    var scale_after_resize = 3;
+    for (var phase = 0; phase < 3; phase++) {
+        var scale = phase == 2 ? scale_after_resize : 1;
+        var w = FrameWidth * scale; var h = FrameHeight * scale;
+        var r = s.client;
+        if !owned(hwnd, pid) || GetForegroundWindow() != hwnd { puts("vertex window lost foreground"); return false; }
+        if phase == 1 {
+            if !usable_queue(hwnd, false) || GetAsyncKeyState(convert(i32, key_c)) < 0 || !send_keys(key_c, false) {
+                puts("cannot send fresh C to game"); return false;
+            }
+        }
+        if phase == 2 && SetWindowPos(hwnd, null, s.outer.left, s.outer.top,
+            w + s.outer.right - s.outer.left - (r.right-r.left),
+            h + s.outer.bottom - s.outer.top - (r.bottom-r.top), NoZOrderNoActivate) == 0 {
+            puts("vertex client resize failed"); return false;
+        }
+        var begin = GetTickCount64();
+        loop {
+            if !owned(hwnd, pid) || GetForegroundWindow() != hwnd || !sample(hwnd, &s) {
+                puts("lost vertex client"); return false;
+            }
+            r = s.client;
+            if r.right-r.left == w && r.bottom-r.top == h {
+                var path = phase == 0 ? "original.bgrx" : (phase == 1 ? "swapped.bgrx" : "resized.bgrx");
+                var result = capture_vertex_client(path, r.left, r.top, scale, phase != 0);
+                if result < 0 { return false; }
+                if result == 0 { break; }
+            }
+            if GetTickCount64()-begin >= PhaseMs {
+                rect_line("last_client_ltrb=%d,%d,%d,%d\n", r); puts("vertex desktop mismatch or wrong extent"); return false;
+            }
+            Sleep(80);
+        }
+        printf("vertex_phase=%u hwnd=%p pid=%u scale=%u\n", convert(usize, phase), bits(usize, hwnd), convert(usize, pid), convert(usize, scale));
+        rect_line("client_ltrb=%d,%d,%d,%d\n", r); fflush(null);
+    }
+    return close_game(hwnd, pid);
+}
+fn session_ready(kind: ProbeCase): bool {
+    var console = kind == ProbeCase.Focus || kind == ProbeCase.VSync || kind == ProbeCase.VertexColors;
+>>>>>>> 22cb040a (Check the bound-vertex scene on a Win32 desktop with the existing console observer)
     if SetThreadDpiAwarenessContext(PerMonitorAware) == null { puts("physical pixel context unavailable"); return false; }
     printf("SM_REMOTESESSION=%u INPUT_bytes=%u\n", convert(usize, GetSystemMetrics(RemoteSessionMetric)), sizeof(Input), 0, 0);
     var protocol: u16* = null; var bytes: u32 = 0;
@@ -571,7 +617,11 @@ fn probe(pid: u32, kind: ProbeCase, executable: u8*, helper: Window*): bool {
     printf("game_pid=%u\n", convert(usize, pid), 0, 0, 0);
     var hwnd: Window* = null;
     var start = GetTickCount64();
+<<<<<<< HEAD
     var need_visible = helper != null || kind == ProbeCase.VSync || kind == ProbeCase.Minimize;
+=======
+    var need_visible = helper != null || kind == ProbeCase.VSync || kind == ProbeCase.VertexColors;
+>>>>>>> 22cb040a (Check the bound-vertex scene on a Win32 desktop with the existing console observer)
     while GetTickCount64() - start < PhaseMs {
         if helper != null {
             pump_helper();
@@ -594,7 +644,11 @@ fn probe(pid: u32, kind: ProbeCase, executable: u8*, helper: Window*): bool {
     var s: State;
     if !sample(hwnd, &s) { puts("cannot sample initial monitor"); return false; }
     var monitor = s.monitor;
+<<<<<<< HEAD
     if kind == ProbeCase.Minimize { return observe_minimize(hwnd, pid, s); }
+=======
+    if kind == ProbeCase.VertexColors { return observe_vertex_colors(hwnd, pid, s); }
+>>>>>>> 22cb040a (Check the bound-vertex scene on a Win32 desktop with the existing console observer)
     if kind == ProbeCase.VSync { return observe_vsync(hwnd, pid, s); }
     if kind != ProbeCase.Window { return observe_exclusive(hwnd, pid, monitor, executable, helper); }
     var target: Rect = default;
@@ -728,7 +782,11 @@ fn run_probe(argc: i32, argv: u8**): bool {
         }
     }
     var kind = ProbeCase.Window;
+<<<<<<< HEAD
     if argc == 3 && strcmp(argv[1], "--minimize") == 0 { kind = ProbeCase.Minimize; }
+=======
+    if argc == 3 && strcmp(argv[1], "--bound-vertex") == 0 { kind = ProbeCase.VertexColors; }
+>>>>>>> 22cb040a (Check the bound-vertex scene on a Win32 desktop with the existing console observer)
     if argc == 3 && strcmp(argv[1], "--vsync") == 0 { kind = ProbeCase.VSync; }
     if argc == 3 && strcmp(argv[1], "--exclusive") == 0 { kind = ProbeCase.Exclusive; }
     if argc != 2 && kind == ProbeCase.Window { puts("expected a game PID or observer command"); return false; }
