@@ -159200,3 +159200,14 @@ copies the unchanged Wasm IR from the verified pin. A fresh build generated
 the same compiler ELF. Each native IR body matched the production CMake
 recipe byte for byte after its first, path-bearing ModuleID comment. The
 qualification packet retains the original link refusal and both builds.
+
+A third end-to-end trial at 1798d204 caught a second watch failure. After an
+invalid leaf was rejected, replacing its parent could leave the packaged app
+at 42 while the repaired file should produce 48. The two-path Linux fixture
+reproduces the loss without timing. Both directory watches move. The first
+rebind snapshots the new leaf, then the second watch reports its old parent
+lost. The following pump has equal bytes. Previously the pump forgot its
+earlier change, reported idle, and the refused client waited indefinitely.
+The set now retains the change until a complete pump reports it. Disposal
+resets the flag, and an outstanding change wakes the ordinary client's poll.
+The fixed test publishes the new bytes once and the next pump reports idle.
