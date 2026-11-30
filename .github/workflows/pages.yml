@@ -59,11 +59,16 @@ jobs:
           accept_relation "$revision" "$(latest)" candidate-to-main '^(ahead|identical)$' || exit 0
           live=$(checked pages gh api "repos/$GITHUB_REPOSITORY/pages" --jq .html_url)
           response=$(checked live-receipt curl --proto '=https' --retry 2 -sS -o previous -w '%{http_code}' "${live%/}/kinmen-build.json?check=$GITHUB_RUN_ID")
+          live_digest=
           case "$response" in
             200) previous=$(checked live-revision jq -er .revision previous)
                  [[ "$previous" =~ ^[a-f0-9]{40}$ ]] || { echo "Invalid live revision"; exit 1; }
-                 [[ "$previous" != "$revision" ]] || { echo "Already live at $revision"; exit 0; }
-                 accept_relation "$previous" "$revision" live-to-candidate '^ahead$' || exit 0 ;;
+                 if [[ "$previous" == "$revision" ]]; then
+                   live_digest=$(checked live-digest jq -er .archiveSha256 previous)
+                   [[ "$live_digest" =~ ^[a-f0-9]{64}$ ]] || { echo "Invalid live archive digest"; exit 1; }
+                 else
+                   accept_relation "$previous" "$revision" live-to-candidate '^ahead$' || exit 0
+                 fi ;;
             404) echo "Existing deployment receipt HTTP 404" ;;
             *) echo "Existing deployment receipt HTTP $response"; exit 1 ;;
           esac
@@ -74,6 +79,11 @@ jobs:
             *) echo "Jenkins receipt HTTP $status for $revision"; exit 1 ;;
           esac
           checked receipt-format grep -Ex '[a-f0-9]{64}  site\.tar\.gz' receipt >/dev/null
+          digest=$(cut -d' ' -f1 receipt)
+          [[ "$digest" =~ ^[a-f0-9]{64}$ ]] || { echo "Invalid Jenkins archive digest"; exit 1; }
+          if [[ "$live_digest" == "$digest" ]]; then
+            echo "Already live at $revision with the same archive"; exit 0
+          fi
           checked archive curl "${args[@]}" -f -o site.tar.gz "$BUILD_URL/$revision/archive"
           checked archive-checksum sha256sum -c receipt >/dev/null
           checked archive-extraction python3 - <<'PY'
@@ -91,7 +101,7 @@ jobs:
                   archive.extract(part,root,filter="data")
           if not (root/"index.html").is_file(): raise ValueError("Missing index.html")
           PY
-          jq -n --arg revision "$revision" --arg sha256 "$(cut -d' ' -f1 receipt)" '{revision:$revision,archiveSha256:$sha256}' >site/kinmen-build.json
+          jq -n --arg revision "$revision" --arg sha256 "$digest" '{revision:$revision,archiveSha256:$sha256}' >site/kinmen-build.json
           echo "revision=$revision" >> "$GITHUB_OUTPUT"
           echo publish=true >> "$GITHUB_OUTPUT"
           echo "Selected verified artifact for $revision"

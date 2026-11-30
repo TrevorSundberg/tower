@@ -167100,3 +167100,50 @@ existing download, with no binary or performance change. Hardware Wayland
 presentation remains open for this shader. The worker lacked access to the
 NVIDIA render node for GLES2 composition, and NVIDIA exposed no present
 queue for the Pixman surface.
+
+### Browser investigation on resuming the rendering manager
+
+The migration report identifies four failures in Jenkins build 168: edited
+draws and perspective frames on desktop Chromium and emulated Pixel 7.
+The rendering manager has the saved #161 investigation and the current
+authoritative checkout, `c79d00c9`. The manager's queue contains no assigned
+#168 console or failure UUID. An unauthenticated request for the #168 console
+and build metadata returned HTTP 401. The tested source SHA, failing
+assertions, selected adapter and stage of failure in #168 still require its
+console or Playwright result. Worker dispatch remains disabled during copying.
+
+Existing assignments `4fd43eae` and `fee21b8e` covered the hardware launch
+flags and missing-EGL controls respectively. Their results are in the
+[journal entry for #161](#jenkins-161-shared-canvas-failure-on-linux-1).
+Main contains the flags from `2ae39f00` and the later `ce1b2e4f` perspective
+test. The latter executes the editor and then obtains an offscreen reference
+on the editor's device. The #161 timeout on the separate reference page
+cannot identify a #168 failure in this newer path. The executor check is the
+first failing assertion and its page diagnostic on each profile. For an
+adapter refusal, retain Chromium stderr and the Vulkan loader diagnosis from
+the Jenkins build user; for a rendered mismatch, compare the configured
+device, editor capture and reference for the first differing frame.
+
+### Republish a verified Jenkins rebuild of the same revision
+
+The Pages prepare step previously returned as soon as the live and candidate
+Git revisions matched. It never read the Jenkins archive receipt on that
+path. Prepare now compares the candidate archive digest with the live digest
+at that revision. A changed digest follows the ordinary archive download,
+checksum, extraction and publication path. An identical pair skips the
+download. A different revision still goes through both Git ancestry checks.
+The deployed receipt takes its digest from the checksum-verified Jenkins
+archive.
+
+Replayed the prepare and publish shell steps from the actual workflow with
+the transport fixture from `bef9a102`. All 30 original controls passed on
+the previous workflow. The revised matrix passed 36 cases, including a
+same-revision rebuild, a matching digest, a pending receipt, an invalid
+live digest, a repeated checksum record and a corrupt archive. The fixture
+also verified that equal bytes at a newer revision still produce an updated
+receipt. On the equal-revision path the extra work is one small receipt
+request. There is no change to the compiler, rendering runtime or browser
+test code. At review start the public site served revision `e4e7bcb7`,
+archive SHA-256 `7c6ee64e2d4df91e1cd6c52588b731da7a5f2782769784058f072d12e226ecfd`.
+Live verification of a changed digest requires a successful Jenkins rebuild
+and a matching deployment receipt.
