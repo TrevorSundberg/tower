@@ -7,6 +7,7 @@ if [[ $# -lt 4 || $# -gt 5 || ! $2 =~ ^(arm64|x86_64)$ || ! $3 =~ ^(0|[1-9][0-9]
     echo "Usage: $0 APP EXPECTED_ARCH ADAPTER NEW_REPORT_DIRECTORY [--generated-draw|--generated-draw-shared-fence|--staging-quiet-tag|--staging-split-quiet-tag|--trace-shared-fence|--trace-split-fence|--staging-host-only|--trace-reused-staging|--trace-fresh-staging]" >&2
     exit 2
 fi
+here=$(cd "$(dirname "$0")" && pwd)
 app=$(cd "$1" && pwd -P)
 arch=$2
 adapter=$3
@@ -175,18 +176,4 @@ for field in fenced_presented_frame checked_frame; do
     sed -n "s/^$field=//p" app.stdout >"$field.txt"
     diff -u <(seq 0 11) "$field.txt"
 done
-# Apple and the loader can spell the same path through symlinks or '..'.
-require_file() {
-    local wanted=$1 list=$2 path
-    while IFS= read -r path; do
-        if [[ "$path" -ef "$wanted" ]]; then return 0; fi
-    done <"$list"
-    echo "Missing $wanted in $list" >&2
-    return 1
-}
-sed -n 's/.*Found ICD manifest file \(.*\), version .*/\1/p' app.stderr >icd-paths.txt
-sed -En 's/^dyld\[[0-9]+\]: <[^>]+> (\/.*)$/\1/p' app.stderr >dyld-images.txt
-require_file "$manifest" icd-paths.txt
-for library in libvulkan.1.dylib libMoltenVK.dylib SDL3.framework/SDL3; do
-    require_file "$frameworks/$library" dyld-images.txt
-done
+"$here/check_loaded_images.sh" "$app"

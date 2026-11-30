@@ -9,8 +9,18 @@ on:
       - scaffolding/examples/macos_window/check_geometry.sh
       - scaffolding/examples/macos_window/geometry_observer.tower
       - scaffolding/examples/macos_window/quartz_resize.m
+  workflow_call:
+    inputs:
+      bound_vertex:
+        type: boolean
+        required: true
   workflow_dispatch:
     inputs:
+      bound_vertex:
+        description: Qualify the bound vertex package on Apple silicon
+        required: false
+        default: false
+        type: boolean
       intel_adapter:
         description: Intel Mac Vulkan adapter index
         default: '0'
@@ -50,13 +60,38 @@ jobs:
           echo "5b72d419dc0fdaaf3765268e9b5edba6f545cd63f926d3c4d807fc3e33b86cdd  $asset" | sha256sum -c
           dpkg-deb -x "$asset" extractor
           PATH="$PWD/extractor/usr/bin:$PATH" "$GITHUB_WORKSPACE/scaffolding/examples/macos_window/fetch_inputs.sh" "$PWD/sdk"
-      - run: bash playground/scripts/build-native.sh
+      - if: ${{ !inputs.bound_vertex }}
+        run: bash playground/scripts/build-native.sh
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
           path: application
           persist-credentials: false
+      - name: Stage the bound vertex candidate with its published compiler
+        if: inputs.bound_vertex
+        run: |
+          cd "$RUNNER_TEMP"
+          ref=b4621a9a6b8f7b8b10d64a5a21e754b1570c7bac
+          curl -fLsS --retry 2 -o compiler.tar.gz "https://raw.githubusercontent.com/TrevorSundberg/tower/$ref/downloads/6626191d-linux-x64.tar.gz"
+          echo '660e6f254df4efa597c2e73d774a27bf2e24b54c2f23ede376fdf6a92c681174  compiler.tar.gz' | sha256sum -c -
+          tar xzf compiler.tar.gz
+          (cd linux-x64 && sha256sum -c --quiet SHA256SUMS)
+          export TOWERC="$PWD/linux-x64/towerc"
+          sdk="$PWD/sdk"
+          cd "$GITHUB_WORKSPACE/application"
+          example=scaffolding/examples/macos_window
+          transport="$GITHUB_WORKSPACE/transport"
+          mkdir "$transport"
+          PATH="$sdk/bin:$PATH" "$example/package.sh" --bound-vertex "$RUNNER_TEMP/package" "$sdk/SDL3.framework" "$sdk/macOS" "$sdk/libSystem.tbd" "$sdk/notices"
+          cp "$RUNNER_TEMP/package/Tower-Bound-Vertex-macOS-universal.tar.gz" "$RUNNER_TEMP/package/slices/arm64/runtime.o" "$transport"
+          "$TOWERC" "$example/bound_vertex_observer.tower" --foundation scaffolding/foundation.tower --library --jobs 1 --emit object \
+            --target arm64-apple-macos11 --depfile "$transport/observer.d" -o "$transport/observer.o"
+          git rev-parse HEAD >"$transport/app-source.txt"
+          jq -r '.source_base_revision' "$RUNNER_TEMP/development.json" >"$transport/compiler-source.txt"
+          sha256sum "$TOWERC" >"$transport/compiler.sha256"
+          (cd "$transport" && sha256sum ./*.gz ./*.o ./*.d ./*.txt compiler.sha256 >SHA256SUMS)
       - name: Seal the universal app and record this build
+        if: ${{ !inputs.bound_vertex }}
         run: |
           sdk="$RUNNER_TEMP/sdk"
           example=application/scaffolding/examples/macos_window
@@ -73,14 +108,14 @@ jobs:
           cp "$slice"/{sample.o,runtime.o,sample.o.d} "$RUNNER_TEMP/package/bundle_entry.tower" transport/geometry/
           "$TOWERC" "$example/geometry_observer.tower" --library --emit object --jobs 1 --target arm64-apple-macos11 \
             --bedrock application/scaffolding/bedrock.tower --foundation application/scaffolding/foundation.tower -o transport/geometry/observer.o
-          (cd transport/geometry && sha256sum *.o *.d *.tower >SHA256SUMS)
+          (cd transport/geometry && sha256sum ./*.o ./*.d ./*.tower >SHA256SUMS)
           { clang-19 --version; ld64.lld-19 --version; spirv-val --version; "$sdk/bin/rcodesign" --version; } >transport/build-tools.txt
           cd transport
           wc -c Tower-Shader-Window-macOS-universal.tar.gz
           sha256sum Tower-Shader-Window-macOS-universal.tar.gz | tee archive.sha256
       - uses: actions/upload-artifact@v4
         with:
-          name: universal-macos-window
+          name: ${{ inputs.bound_vertex && 'bound-vertex-macos-window' || 'universal-macos-window' }}
           path: transport/
           if-no-files-found: error
           compression-level: 0
@@ -90,9 +125,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { arch: x86_64, runner: macos-15-intel, adapter: intel_adapter }
-          - { arch: arm64, runner: macos-15, adapter: arm_adapter }
+        include: ${{ fromJSON(inputs.bound_vertex && '[{"arch":"arm64","runner":"macos-15","adapter":"arm_adapter"}]' || '[{"arch":"arm64","runner":"macos-15","adapter":"arm_adapter"},{"arch":"x86_64","runner":"macos-15-intel","adapter":"intel_adapter"}]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     steps:
@@ -101,9 +134,10 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: universal-macos-window
+          name: ${{ inputs.bound_vertex && 'bound-vertex-macos-window' || 'universal-macos-window' }}
           path: transport
       - name: Verify the received tar before extraction
+        if: ${{ !inputs.bound_vertex }}
         working-directory: transport
         run: |
           shasum -a 256 -c archive.sha256
@@ -112,7 +146,11 @@ jobs:
         run: |
           if ! brew list --versions coreutils >/dev/null; then brew install coreutils; fi
           echo "$(brew --prefix coreutils)/bin" >> "$GITHUB_PATH"
+      - name: Compare the bound vertex desktop before and after input and resize
+        if: inputs.bound_vertex
+        run: scaffolding/examples/macos_window/check_bound_vertex.sh transport report 2>&1 | tee native-check.log
       - name: Run the sealed app from an empty directory
+        if: ${{ !inputs.bound_vertex }}
         id: direct
         env:
           ARCH: ${{ matrix.arch }}
@@ -154,6 +192,13 @@ jobs:
             fi
           done
           exit "$failed"
+      - name: Hash partial or complete bound vertex observations
+        if: ${{ !cancelled() && inputs.bound_vertex }}
+        run: |
+          if [[ -d report ]]; then
+            (cd report && find . -type f -exec shasum -a 256 {} +) >"$RUNNER_TEMP/report-sums"
+            mv "$RUNNER_TEMP/report-sums" report/SHA256SUMS
+          fi
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:

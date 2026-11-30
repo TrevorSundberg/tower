@@ -182,3 +182,8 @@ the foreground game, checks the swapped frame and resizes the same HWND
 to a 192×96 client. The oracle evaluates new pixel centers at that extent.
 The report includes client rectangles, mapped loader/ICD hashes, presenter
 and observer exits and a detailed Vulkan API dump. API dump is a trace layer.
+
+On a push that triggers the Windows transitions workflow, download
+`windows-swiftshader-window-transitions` and open `bound-vertex/` for this
+scene's three captures and Vulkan trace. A focused manual run places them
+at the root of the artifact.

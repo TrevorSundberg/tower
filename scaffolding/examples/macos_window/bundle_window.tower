@@ -35,6 +35,11 @@ fn run_bundle_window(argc: i32, argv: u8**, vertex: WindowModuleFile, fragment: 
         var matched = check_capture_stream(options.capture);
         return rendered && matched ? 0 : 1;
     }
+    if options.bound_vertex {
+        if !enter_bundle_resources() { return 1; }
+        if chdir("bound_vertex") != 0 { puts("missing bound_vertex resources"); return 1; }
+        return run_window(&options) ? 0 : 1;
+    }
     if options.shader.fragment.path == null {
         if !enter_bundle_resources() { return 1; }
         options.shader.vertex = vertex;

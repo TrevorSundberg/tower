@@ -15,6 +15,7 @@ on:
       - scaffolding/examples/vulkan_generated_draw/window_probe.tower
       - docs/evidence/win64_window_probe.exe
       - docs/evidence/generated-draw-win64.zip
+      - docs/evidence/vertex-window-win64.zip
   workflow_dispatch:
     inputs:
       bound_vertex_only:
@@ -48,6 +49,10 @@ jobs:
           MINIMIZE_ONLY: ${{ inputs.minimize_only }}
           VSYNC_ONLY: ${{ inputs.vsync_only }}
         run: ./scaffolding/examples/vulkan_generated_draw/check_transitions.ps1 -VSyncOnly:($env:VSYNC_ONLY -eq 'true') -MinimizeOnly:($env:MINIMIZE_ONLY -eq 'true') -BoundVertexOnly:($env:BOUND_VERTEX_ONLY -eq 'true')
+      - name: Compare both bound-vertex triangles on the Windows desktop
+        if: ${{ !cancelled() && github.event_name == 'push' }}
+        shell: pwsh
+        run: ./scaffolding/examples/vulkan_generated_draw/check_transitions.ps1 -BoundVertexOnly -Report windows-transitions/bound-vertex
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
@@ -55,4 +60,5 @@ jobs:
           path: |
             windows-transitions/
             !windows-transitions/package/
+            !windows-transitions/bound-vertex/package/
           if-no-files-found: error

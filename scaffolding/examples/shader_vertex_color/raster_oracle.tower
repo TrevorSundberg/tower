@@ -1,0 +1,23 @@
+import tower;
+
+// Pixel centers and all six vertices in eighths of a pixel. Positive viewport
+// height puts clip y=-1 at the top. Top and left edges own a tied sample.
+fn vertex_reference_pixel(x: i32, y: i32, width: i32, height: i32, swapped: bool): u32 {
+    var w = convert(i64, width);
+    var h = convert(i64, height);
+    var px = 8 * convert(i64, x) + 4;
+    var py = 8 * convert(i64, y) + 4;
+    var left = px - w;
+    var top = py - h;
+    var red: u32 = 4281928645;
+    var blue: u32 = 4294286097;
+    if left >= 0 && top >= 0 && 5 * h * left + 2 * w * top < 10 * w * h {
+        return swapped ? blue : red;
+    }
+    var right = 7 * w - px;
+    var bottom = 7 * h - py;
+    if right > 0 && bottom > 0 && 4 * h * right + 3 * w * bottom <= 12 * w * h {
+        return swapped ? red : blue;
+    }
+    return 4281541137;
+}

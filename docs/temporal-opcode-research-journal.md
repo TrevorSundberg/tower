@@ -154676,3 +154676,99 @@ declarations. Decimal constants and shared Win32/stdio declarations
 resolved both builds. The worker's shared checkout had unrelated local
 commits. Its required pull conflicted and was restored to its original
 main. All review and integration commits reside in separate main checkouts.
+### macOS bound vertex window preparation on host 12
+
+Assignment ebd242eb starts at ecf751c0bed1a48667768ce34dd91a35f6f28930,
+a descendant of f48ad575. The worker's shared main had seven unpublished
+commits and a modified Vulkan readback document. An independent main checkout
+holds this trial. The first checkout borrowed a partial clone and needed a
+promisor fetch before restoring its files. Inspected the Linux build_inputs,
+window_scene, vertex_input, framebuffer and WebGPU CPU fixture, the Mac
+packager, signed-game WindowServer observer, native workflow and the Linux,
+Wayland, geometry and exclusive-mode journal receipts. The shared renderer
+already owns both vertex buffers and the dynamic viewport. The bundle parser
+disallowed the flag and the signed Resources tree lacked its checked stages.
+
+The local bootstrap rejected the vertex entry with its older vertex signature.
+Use the published 6626191d compiler download from Pages b4621a9a, SHA-256
+660e6f254df4efa597c2e73d774a27bf2e24b54c2f23ede376fdf6a92c681174.
+Host 12 reproduced the ordinary universal packaging path before editing.
+Plan a separate candidate archive, a single fresh C press, an enlarged client
+and three full desktop RGB comparisons on the existing Apple silicon runner.
+
+**Implementation and worker evidence.** The optional packager reuses the
+Linux build_inputs stage list, `spirv-val` and the same window scene. The
+bundle enters its own bound_vertex directory before opening the two stages.
+A successful bound presentation records changes of extent or color and
+the two host stream hashes and live Vulkan buffer handles. The checked
+draw remains six vertices, one instance and zero first vertex/instance.
+The prospective observer compares the full unoccluded desktop crop at each
+backing extent with the same CPU oracle as WebGPU. It uses the signed-game
+WindowServer identity, C key events, a growing Quartz corner drag and the
+main display's tagged PNG. The manual Mac workflow option reuses its existing
+Linux package and Apple silicon jobs. The standing transitions workflow and
+published signed app were outside the changes.
+
+The Linux x64 worker used the AMD EPYC 7282, 32 visible CPUs, LLVM/Clang/LLD
+19.1.7, one Ninja slice job, one Tower object worker and sequential package
+builds. The SDL 3.2.24 framework, Vulkan Loader 1.4.363, MoltenVK 1.4.2,
+manifest and notices came from verified prior tar 74ed2206. The libSystem
+stub and rcodesign 0.29.0 matched the pinned fetcher digests. Baseline and
+candidate each had a fresh slice directory and warm filesystem cache. One
+end-to-end package invocation each took 10.76 / 11.65 s wall, 11.18 / 12.11 s
+user+system and 199972 / 202784 KiB maximum RSS. This includes compilation,
+signing, lipo checks and gzip, with two extra shader builds in the candidate.
+No device timing was taken. All generated_draw resource digests agreed.
+The candidate archive is 7bf79ea13a9ccac00078496f19c9fd729b138a9ab0df8e4bee72804cee51f752,
+with Mach-O arm64 and x86_64 MH_EXECUTE slices and signed vendor libraries.
+The vertex (856 B) and fragment (472 B) digests are 5bcb21a7 and cd6708d5.
+The signed-color negative returned 1 while preserving the accepted module
+and depfile. Touching each ARM link input alone rebuilt the executable once,
+then Ninja was clean. The application object stayed clean on runtime changes.
+
+The 24-byte position and original color inputs matched 40c90313 and 9e57428b.
+Swapping words 0 and 3 produced 3b1876f6. Both original-size CPU images matched
+the pre-change fixture and published two-frame digest be7e22eb. At 192×96 the
+independent scaled triangle check counted 1440 left, 1728 right and 15264
+background pixels. The checked Draw 7be8d020 / Tower a580e70a pair's fixture
+files first occur in Tower 3dd5f11f, readback_rows 18284e64 and readback_oracle
+eafff14f. The Tower pitch, span, source, padding and marker controls passed.
+Synthetic driver and receipt replay accepted distinct handles and both stream
+configurations and refused a changed digest, identical handles, three vertices
+and a missing bind. ASan-instrumented Linux Tower IR exercised the CPU oracle
+and synthetic replay. There is no worker pool in these checks. The Linux checks
+do not instrument SDL, Cocoa, the native renderer or the Metal driver. The
+observer object cross-compiled after correcting a reserved identifier and
+using Tower's built-in allocation. The workflow passed actionlint with
+ShellCheck, and the native shell entry passed syntax and ShellCheck.
+
+**Open native evidence.** Host 12 has no Darwin GUI or WindowServer. The
+manager must publish the reviewed candidate and dispatch the manual check.
+The specific native command, archive layout and scope of the captures are in
+the [Apple silicon sample instructions](../scaffolding/examples/macos_window/README.md#bound-vertex-colors-on-apple-silicon).
+Await the native Apple seal check, selected running architecture, Cocoa/MoltenVK
+device and queues, display and PNG profile, C key receipt, three pixel results
+and the drained generated-draw control. The current evidence contains CPU
+references, a universal app and synthetic logs only for the observer controls.
+
+#### Combined native bound-vertex window review
+
+The Win32 source at 22cb040a and the macOS source at d8285a9b share the
+two checked shader modules. The merged WebGPU CPU fixture uses the macOS
+pixel-center calculation, which accepts independent drawable width and height.
+The sealed Win32 observer uses its original integer-scale calculation.
+
+For worker f764fe75 the manager decoded bound.gfxr and matched 53 pairs of
+acquired and presented swapchain indices across the resize. Each submit
+contained the command buffer that bound both streams and drew six vertices.
+The SwiftShader Wine trace had 48 draws. Each of the two desktop captures
+sets matched all 22,528 RGB pixels in the earlier Linux reference, including
+the swapped 192×96 image. The pinned ZIP matched all six input hashes.
+
+For ebd242eb the manager verified the 137 files in the signed universal app,
+both Mach-O architecture records, and all three Linux-produced RGBA references.
+The focused Apple silicon workflow reuses the package and console procedure in
+macos_window.yml. The Windows push workflow also exercises the packaged
+bound-vertex scene and stores its observations under bound-vertex. These CI
+changes select existing checks. The native desktop runs have independent
+evidence from the two worker Linux environments.
