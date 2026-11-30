@@ -1,0 +1,47 @@
+import tower;
+import library.temporal_history;
+import library.testing;
+fn interleaved(frame: TemporalFrame*, args: u8*): usize {
+    var p = frame.history.bytes;
+    var flags = temporal_record_load(frame, p, 1);
+    var n: u64 = 0;
+    if (flags & 1) == 0 { n = temporal_record_load(frame, p + 2, 1); }
+    temporal_record_store(frame, p + 1, 513 + (flags << 8), 2);
+    if (flags & 1) != 0 { n = temporal_record_load(frame, p + 2, 1); }
+    temporal_record_store(frame, p + 2, n + 7, 1);
+    if (flags & 2) != 0 { n += temporal_record_load(frame, p + 2, 1); }
+    return convert(usize, n);
+}
+fn internal_reads(): void {
+    var input: u8[3] = {3, 0, 19};
+    var h = temporal_create();
+    assert(h != null && temporal_record_region(h, sizeof(decltype(input))) != null);
+    var edit = temporal_edit(h);
+    var seed = temporal_store_at(edit, temporal_point(h), h.bytes, &input[0], sizeof(decltype(input)));
+    assert(seed.owner == h && temporal_repair(edit) == TemporalStatus.Ok);
+    assert(temporal_run(h, interleaved, null, 0) == 17 && temporal_allow_variable_reads(h, 0));
+    var call = &h.calls.data[0];
+    var first_store = h.accesses.data[call.first].first;
+    var last_store = h.accesses.data[call.first + 1].first;
+    var source = h.inputs.data[seed.slot].first + 2;
+    var trace = &h.byte_traces.data[0];
+    for (var i: usize = 0; i < 9; i++) {
+        input[0] = convert(u8, i % 4);
+        edit = temporal_edit(h);
+        assert(temporal_replace(edit, seed, &input[0]) && temporal_repair(edit) == TemporalStatus.Ok && h.reruns == 1);
+        var same_call = (input[0] & 1) != 0;
+        var extra = (input[0] & 2) != 0;
+        var value: u8 = same_call ? input[0] + 2 : input[2];
+        var output = value + 7;
+        assert(h.bytes[0] == input[0] && h.bytes[1] == 1 && h.bytes[2] == output
+            && call.result == convert(usize, extra ? value + output : value));
+        var slot = trace.slots.data[1];
+        assert(trace.active == (extra ? 3 : 2) && h.reads.data[slot].producer == (same_call ? first_store + 1 : source));
+        assert(temporal_links(h, source).readers == (same_call ? 0 : slot + 1)
+            && temporal_links(h, first_store + 1).readers == 0 && temporal_links(h, last_store).readers == 0);
+        if extra { assert(h.reads.data[trace.slots.data[2]].producer == last_store); }
+    }
+    assert(temporal_destroy(h));
+}
+internal_reads();
+print(42);

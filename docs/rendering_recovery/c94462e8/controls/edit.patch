@@ -1,0 +1,11 @@
+--- /home/agent/.openhands/worktrees/c94462e8-6f05-4dc6-9e2a-f242cd543e54/2eb15084-1c7a-4d8e-ac8c-3b9653b274e8/build/materialized/backend/spirv_compute.tower	2026-11-29 19:29:23.552623143 +0000
++++ /home/agent/.openhands/worktrees/c94462e8-6f05-4dc6-9e2a-f242cd543e54/2eb15084-1c7a-4d8e-ac8c-3b9653b274e8/build/edit-project/backend/spirv_compute.tower	2026-11-29 19:33:03.011625437 +0000
+@@ -427,7 +427,7 @@
+     var ok = driver_text(result, "OpCapability Shader\nOpMemoryModel Logical GLSL450\nOpEntryPoint Vertex %main \"main\" ");
+     ok &&= driver_text(result, out.vertex_attributes ? "%xy %color %position" : "%index %position");
+     if out.flat_word { ok &&= driver_text(result, " %flat"); }
+-    ok &&= driver_text(result, out.vertex_attributes ? "\nOpDecorate %xy Location 0\nOpDecorate %color Location 1\n"
++    ok &&= driver_text(result, out.vertex_attributes ? "\nOpDecorate %xy Location 0\nOpDecorate %color Location 2\n"
+         : "\nOpDecorate %index BuiltIn VertexIndex\n");
+     ok &&= driver_text(result, "OpDecorate %position BuiltIn Position\n");
+     if out.flat_word { ok &&= driver_text(result, "OpDecorate %flat Flat\nOpDecorate %flat Location 0\n"); }
