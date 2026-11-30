@@ -102,5 +102,11 @@ for (const name of ['@codemirror/view', '@codemirror/state', '@codemirror/comman
 }
 await writeFile(path.join(dist, 'THIRD-PARTY-NOTICES.txt'), licenses);
 await writeFile(path.join(dist, '.nojekyll'), '');
+const receipt = path.join(dist, 'temporal_receipt');
+await mkdir(receipt);
+for (const name of ['index.html', 'receipt.css', 'receipt.mjs']) {
+  await copyFile(path.join(root, '../scaffolding/examples/temporal_receipt/site', name), path.join(receipt, name));
+}
+await copyFile(path.join(root, '../build/browser-wasi/temporal_receipt/fare.wasm'), path.join(receipt, 'fare.wasm'));
 tool(packager, [toolPath(dist), toolPath(path.join(root, '../scaffolding/examples'))], {stdio:'inherit'});
 console.log(`Static playground built: ${dist} (LLVM module ${llvm ? 'included' : 'not built'})`);

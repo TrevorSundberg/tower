@@ -15,3 +15,4 @@ mkdir -p "$repo/build/linking"
 # This small post-build fixture is serial; it does not inherit CMake cache options.
 "$bootstrap" "$repo/scaffolding/tests/foreign_fixture.tower" --jobs 1 --library --target wasm32-unknown-unknown -o "$repo/build/linking/wasm-fixture.o"
 "$sdk/bin/llvm-ar" rcs "$repo/build/linking/wasm-fixture.a" "$repo/build/linking/wasm-fixture.o"
+bash "$repo/playground/scripts/build-temporal-receipt.sh" "$repo/build/browser-wasi/temporal_receipt"

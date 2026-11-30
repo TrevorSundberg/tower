@@ -34,6 +34,7 @@ test('deployment bundles remove stale backends, require complete packs and check
     for (const name of ['llvm', 'libcxx'])
       await put(`third_party/llvm-project/${name}/LICENSE.TXT`, `synthetic ${name} notice\n`);
     await put('build/browser-wasi/tower.wasm');
+    await put('build/browser-wasi/temporal_receipt/fare.wasm');
     await put('build/browser-wasi-threads/tower.wasm');
     await put('build/browser-wasi-llvm/tower-llvm.wasm');
     await put('build/browser-wasi-llvm/tower-cross.wasm');
@@ -78,6 +79,12 @@ test('deployment bundles remove stale backends, require complete packs and check
     for (const name of ['tower-llvm.wasm', 'tower-cross.wasm'])
       await assert.rejects(readFile(path.join(dist,name)), {code:'ENOENT'});
     await checkManifest();
+    assert.equal(await readFile(path.join(dist, 'temporal_receipt/fare.wasm'), 'utf8'), 'fixture');
+    await rm(path.join(fixture, 'build/browser-wasi/temporal_receipt/fare.wasm'));
+    result = build();
+    assert.notEqual(result.status, 0, 'the fare meter requires its Tower guest');
+    assert.match(result.stderr, /fare\.wasm/);
+    await put('build/browser-wasi/temporal_receipt/fare.wasm');
     await rm(path.join(fixture, 'build/browser-wasi-threads/tower.wasm'));
     result = build(true, true);
     assert.notEqual(result.status, 0, 'mandatory threads must reject a missing artifact');

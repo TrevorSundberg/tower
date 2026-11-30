@@ -154196,3 +154196,56 @@ object and depfile. Restoring 42 reran four checks, reused the equal IR,
 and reproduced the fresh process's object and depfile byte for byte.
 This check used the one-worker Linux x64 opt-in client. The ordinary compiler
 and browser distribution retain their existing runtime builds.
+
+## Whole-trip input edits in the browser fare meter
+
+The public example accepts one two-byte snapshot per valid edit. The Tower
+callback in `scaffolding/examples/temporal_receipt/meter.tower` first increments
+its own row counter. On repair the controller checks their sum against
+`repaired_regions`. The browser reads the three counters from Wasm. A fresh
+run uses a temporary history and leaves the retained history available to the
+next edit.
+
+| Input submitted | Cars entries | Price entries | Total entries | Total |
+| --- | ---: | ---: | ---: | ---: |
+| Initial 63 | 1 | 1 | 1 | $6 |
+| 73 | 1 | 0 | 0 | $6 |
+| Repeat 73 | 0 | 0 | 0 | $6 |
+| 74 | 0 | 1 | 1 | $8 |
+| Paste 48 over 74 | 1 | 1 | 1 | $8 |
+| Run 48 from scratch | 1 | 1 | 1 | $8 |
+| Repeat retained 48 | 0 | 0 | 0 | $8 |
+
+Host 10 ran the Tower example in desktop Chromium and Pixel 7 emulation.
+Selecting both digits and pasting produced exactly one trusted input event
+per edit. Both intermediate values changed, from two cars at $4 to one at $8.
+Reduced motion suppressed the row animations and kept the entry counts visible.
+An incomplete input left the previous receipt intact. This exercise edits data
+inside a running program. It performs no compiler rebuild or script reload.
+
+The source archive reproduced the seven files from b4f83bba, SHA-256
+`1021caaae6b68c3ade52cffa9a96a4516570c105abcc97d3d1ef0d7b2f257019`.
+The worker excluded an earlier transcription that failed its checksum.
+Its published bootstrap inputs came from 316d9e18. LLVM 19.1.7 produced
+the 48,727-byte guest `57a9570c0b5a8268db062800675e60d4cd7070f5ecfbf9c033eff74e51b0386f`.
+WASI SDK 34 produced a 40,442-byte guest. All six browser checks passed
+for each build. Coordinator packet 2db15aa3-243d-4937-951f-060595d570a6
+has SHA-256 `876bffe9f87f25b67a48b36852a114e455b025bc002565f1ab831f30a2a23f11`.
+The receiver checked all 53 indexed files, the guest responses in twelve
+Playwright traces and 32 browser response digests from the clipboard tests.
+The offline HTML embeds the checked LLVM 19 guest, CSS and module. Restoring
+their original resource references reproduced the tested HTML and JavaScript.
+
+The Linux production Wasm build prepares the fare guest and the static site
+packager places it next to the example UI. The packaging regression passed
+with 137 full-fixture and 125 parser-only fixture asset hashes, including
+rejection of a missing fare guest. The receiver compiled the packager from
+the public source with the current Linux bootstrap. Building just the fare
+meter with that bootstrap and LLVM 19 produced a different module,
+`2ef6443ed149b24c0af78900dc00964ac6cf3eaf4edfeabac4f651d30657680f`.
+The receiver ran the same Wasm exports on all three modules for edits, fresh
+execution, an invalid byte, recovery and zero passengers. The browser proof
+above covers the two worker builds. Keep the exact worker-tested guest in
+the reviewed Pages snapshot and qualify the current bootstrap build through
+the normal site pipeline. These are correctness checks. They measure no
+compiler or application speedup.

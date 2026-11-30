@@ -925,6 +925,12 @@ The parser module is approximately 3.9 MiB before HTTP compression. LLVM is a
 separate larger download. Opening the editor only loads the parser module and
 the small foundation module.
 
+## Temporal fare meter
+
+The fare meter runs three Tower callbacks in one retained WebAssembly session. Enter `63`, then `73`. Both trips need two cars. Only the car-count callback runs on the second input. Change `74` to `48` in one edit and the total stays $8, even though all three callbacks run. **Replay same input** and **Run from scratch** let you compare the execution counts on identical input. The Tower callback increments its counter on entry. [Callback source](../scaffolding/examples/temporal_receipt/meter.tower)
+
+The standard Wasm and playground builds include the example at `/temporal_receipt/`. To run just this example from the repository root, use `bash playground/scripts/build-temporal-receipt.sh build/fare-site` and serve `build/fare-site` with a static HTTP server. The example uses the Linux bootstrap and the WASI SDK or LLVM 19.
+
 ## Checks
 
 For compiler body/continuation development, use the existing Linux native build
