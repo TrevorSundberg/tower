@@ -3,6 +3,15 @@ import png from 'pngjs';
 import {outputText} from './output-text.mjs';
 import {revealDiagnostics} from './project-helpers.mjs';
 
+// Linux CI needs both a WebGPU adapter and a compositor that can present its
+// canvas texture. Allow hardware qualification runs to supply their own args.
+if (process.platform === 'linux') {
+  test.use({launchOptions: async ({launchOptions}, use) => {
+    await use({args:['--enable-unsafe-webgpu', '--use-angle=swiftshader',
+      '--use-vulkan=swiftshader', '--enable-features=Vulkan'], ...launchOptions});
+  }});
+}
+
 async function select(page, id) {
   await page.locator('#project-kind').selectOption('example:' + id);
   await expect(page.locator('#filename')).toHaveText('main.tower');
@@ -21,6 +30,9 @@ async function changeSource(page, before, after) {
 }
 
 async function checkPixels(canvas, points, colors) {
+  const page = canvas.page();
+  await expect(page.locator('#execution-panel')).toHaveAttribute('aria-busy', 'false', {timeout:45000});
+  expect(await page.locator('#project-output').innerText()).toMatch(/^\d+ vertices · /);
   await expect.poll(async () => {
     const {width, height, data} = png.PNG.sync.read(await canvas.screenshot({scale:'css'}));
     return points.map(([x,y]) => {

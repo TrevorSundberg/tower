@@ -163357,3 +163357,62 @@ matched all 22 controller depfile sources to the integrated tree.
 Follow-up `7898c5cb-498a-4c41-b0ba-34b99fb3bbb1` measures per-edit
 latency and retained memory over repeated valid, rejected and restored
 saves through the ordinary import-driven Linux compiler build.
+
+### Jenkins 155, presenting the WebGPU test canvas on headless Linux
+
+Jenkins checked out `f63d51fe94b0e204ba61bf298d14c7691a2053bf` on
+linux-1. Its console (SHA-256
+`e5365c62d5f48fcf5740a2a672829f295a533580054345a345bc967592fa7015`)
+records 262 browser passes, two skips and two failures. Desktop and Pixel 7
+both timed out at the first indirect draw after 45 seconds. Both screenshot
+samples contained the editor background `121a1eff`. The expected triangle
+and clear pixels were `f59136ff` and `112233ff`. Jenkins skipped archiving.
+
+Host 11 reproduced both failures with the pinned Playwright 1.65.1 and
+Chrome Headless Shell 159.0.8154.6. Both local error contexts contained
+`WebGPU adapter unavailable`. A direct request on loopback returned null.
+Enabling unsafe WebGPU alone granted a Google SwiftShader adapter and device.
+The same test then reported “A valid external Instance reference no longer
+exists” during presentation. A Vulkan trial also logged the GPU process
+failing to allocate the WebGPU swap-chain shared image. The successful
+configuration selected SwiftShader for both ANGLE and Vulkan, enabled Vulkan
+compositing and enabled the software WebGPU adapter. Removing each of the
+four switches independently failed the first presented frame on this host.
+[Chromium's software Vulkan pixel tests](https://chromium.googlesource.com/chromium/src/+/master/content/test/gpu/gpu_tests/pixel_test_pages.py)
+
+The Linux graphics spec now supplies these launch defaults. Explicit browser
+arguments take precedence. After execution goes idle, the test checks the
+reported draw summary before polling screenshot pixels. As a negative control,
+supplying an empty argument list to the repaired desktop draw test produced
+`WebGPU adapter unavailable` and exit 1 in 5.50 s including browser startup.
+The four ordinary registrations still exercise the missing-adapter diagnostic,
+indirect draws, a missing usage flag, swapped bound colors and a WGSL edit.
+
+For the matched runs, `git archive 84f650fa30d0db689c4c0bf69a4c7d5bceddb667`
+supplied the frozen loopback site. Its receipt identifies `caa701d0`. The
+assigned revision reproduced the served app, execution worker and graphics
+worker bundles byte for byte using the locked esbuild. The control's HTML
+lacks the later perspective link. Its compiler reactors retain the Pages
+build identity. Host 11 has two Xeon E5-2699 v4 CPUs, 88 logical CPUs and
+a Quadro RTX 6000 (615.71.10). These pixel runs used the software renderer.
+Node was 24.22.3. Each row is one fresh invocation with warm file caches,
+serialized under both host timing locks. GNU time measured the npm command
+and its descendants. The loopback server ran separately.
+
+| Graphics spec | Playwright workers | Passed / failed | Wall s | User / system s | Max RSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Assigned revision | 1 | 2 / 2 | 122.73 | 44.58 / 11.72 | 328932 |
+| Adapter-only experiment | 1 | 2 / 2 | 124.10 | 45.75 / 11.76 | 327048 |
+| Repaired test | 1 | 4 / 0 | 59.79 | 41.72 / 15.04 | 361040 |
+| Repaired test | 2 | 4 / 0 | 35.63 | 42.35 / 15.87 | 337652 |
+
+The command was `npm run test:browser --prefix playground -- graphics-projects.spec.mjs`
+with `--workers=1` for the serial runs. Time includes the expected-failure
+timeouts in the first two rows. This change touches browser test setup and
+diagnostics. Native sanitizers and compiler allocation counters do not cover
+that path. The manager's full Jenkins rerun remains open.
+
+A final two-worker control replaced the loopback index with the exact HTML
+from `f63d51fe`. All four registrations passed again in 34.7 s. The evidence
+packet contains the original console, local baseline traces, failure contexts,
+pixel captures, renderer probes, command lines, source comparison and timings.
