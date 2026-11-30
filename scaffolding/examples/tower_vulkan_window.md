@@ -54,6 +54,8 @@ Press **V** in the focused SDL window to toggle between FIFO and IMMEDIATE prese
 
 For a bounded run, use `--frames 120`. Select an enumerated physical device with `--adapter INDEX`. FIFO is the default. `--present-mode ID` requests a specific Vulkan mode. The program prints every advertised ID and exits 1 if the request is unavailable. Immediate, mailbox, FIFO and relaxed FIFO have IDs 0 through 3 respectively.
 
+To request FIFO latest-ready, use `--present-mode 1000361000`. The surface must offer that mode and the device must expose its KHR or EXT extension and feature. On a Linux RTX 5060 Ti with driver 570.169, the tested X11 surface offered FIFO and immediate. The explicit latest-ready request printed `requested present mode unavailable` and exited before swapchain creation. Default FIFO presented the perspective triangle through resize. [Device trace and pixel checks](../../docs/temporal-opcode-research-journal.md#fifo-and-latest-ready-refusal-in-the-linux-perspective-window)
+
 | Command-line option | Requested window state |
 | --- | --- |
 | Default | Decorated, resizable window |

@@ -164482,3 +164482,48 @@ begin after the grant and leave the visibility of the initial buffer open.
 These checks cover software Vulkan and virtual outputs. This documentation
 change records existing behavior and introduces no runtime or performance change.
 [Linux game options](../scaffolding/examples/tower_vulkan_window.md)
+
+### FIFO and latest-ready refusal in the Linux perspective window
+
+On an RTX 5060 Ti with NVIDIA driver 570.169 (Vulkan 1.4.303), the X11
+surface offered FIFO and immediate. The game accepted default FIFO, presented
+300 frames and returned 0. Requesting `--present-mode 1000361000` printed
+`requested present mode unavailable` and returned 1. This result qualifies
+the refusal and the ordinary FIFO path for this executable and surface.
+
+Worker `c63003d2-89dc-4d26-a2c8-312431426d39` ran
+`--bound-vertex --perspective --adapter 0` on a 1440×900 TigerVNC/Openbox
+desktop. Its checkout was `264246fc`. The manager matched the 45 window
+build-input blobs to public `d821b618`, and the executable, launcher, shader
+pair and pixel oracle to the retained `93740ad6` packet. The executable
+had SHA-256 `95b20ea299c309348d858b366ee1b075c7ef9f00f28b3f60d267f222f6a94b52`.
+All 107 manifest entries verified in the 399,559-byte evidence archive,
+SHA-256 `21f4ea57352792a30635c81f455f8e530bc0953850e83f0c208493ab38598ab1`.
+
+The matched Vulkan loader, Khronos validation layer and LunarG API dump
+layer were 1.4.328. Synchronization validation was active. Neither
+latest-ready device extension appeared among the 239 enumerated extensions.
+In both API traces, the feature query and the successful device creation
+had dynamic rendering enabled and a null link after that structure.
+The only enabled device extension was `VK_KHR_swapchain`. Tower checks the
+offered surface modes before the optional device feature. In the explicit
+refusal trace, it destroyed the device, surface and instance without
+creating a swapchain, acquiring an image, submitting work or presenting.
+
+The manager decoded both FIFO swapchains on the created device. Each
+acquisition's swapchain and image index matched the subsequent presentation
+on the submission queue. At 64×32 all 76 acquire/submit/present sequences
+succeeded, followed by 224 at 192×96. The original, vertex-edited and
+resized desktop RGB captures matched the earlier reference files byte for
+byte. Replaying the Tower oracle checked all 22,528 pixel centers.
+The matched-stack runs recorded zero validation warnings or errors. A
+separate run with the 1.3.239 loader and newer layers warned about the
+lookup of an instance-level video function.
+
+The earlier RTX 3060 run at `2eadff77` selected ordinary FIFO and its
+tracer omitted the latest-ready feature structure. The Quadro RTX 6000
+previously presented in latest-ready mode with the castle sample. Job
+`e5c34d5b-9061-4682-91c7-694fe685583a` targets that device for a decoded
+positive run with this perspective executable and the same pixel oracle.
+This review documents existing behavior. It adds no runtime change and
+measures neither physical scanout nor latency.
