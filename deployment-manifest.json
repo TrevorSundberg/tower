@@ -67,7 +67,9 @@
     "downloads/fafc398a-linux-x64.tar.gz": "3ec9444eb483a32792052a9a4f28c8636b45c6aa76c424ca1c2cc966a762e57b",
     "downloads/install.sh": "18c41af8838eeafe2abaf8310fd3f98d296b063124a0cdc5fc2bdae9edd4fd88",
     "downloads/llvm_integer_replay.tsv": "ab638d05187a5792ee8001958558cfb34503321b225751d4c2396aa305e97d11",
+    "downloads/native-watch-app-c04b594e.tar.gz": "8bfc38a37f9dc4a23ae7e8b8a200b596aada045ca850086af539e63d6e059a7f",
     "downloads/temporal_fare_meter.html": "3d798a9b35bc0f655c694438815ba3fe462df87a92e857cbb018f3668bc74df1",
+    "downloads/tower-linux-x64-c04b594e.tar.gz": "af0f47bab78a4c32229a30a79af5742352b57c87592487534c320cfbd9eb43f6",
     "examples.json": "24a22d9fde2d40e6d4d871129f80efe62b8eb4931fe53dc926d11432a404bb15",
     "execution-example.css": "47cbdafbbf6d6831290d072eab57b132d61c4c176667da79a25b85f27c4773f6",
     "execution-rows.mjs": "037a5725175072fedca9d4d358df03f84596aef670b73750a0cb6889177b6bd9",
@@ -11377,6 +11379,26 @@
           "downloads/f7dfc438-linux-x64.tar.gz",
           "downloads/722cb137-script-sdk-linux-x64.tar.gz"
         ]
+      },
+      "downloads/native-watch-app-c04b594e.tar.gz": {
+        "sourceCommit": "c04b594edba8108466f16e4a83bdb4864334401b",
+        "sourceTree": "9a1e40f0fc7228371b6055ffb4dcb5511d0d60c7",
+        "target": "x86_64-pc-linux-gnu",
+        "toolchain": "Debian LLVM 19.1.7",
+        "qualification": "d12ca236-d12f-40ea-a646-81462e45d2d8",
+        "evidenceSha256": "f319eec2c2bc517724036902696596165724aef865fac7396fa87498b3002627",
+        "archiveSha256": "8bfc38a37f9dc4a23ae7e8b8a200b596aada045ca850086af539e63d6e059a7f",
+        "executableSha256": "4607a4b2abc99989679273a7eca2bdeef9b3bc9943caa9076522881f34df46eb"
+      },
+      "downloads/tower-linux-x64-c04b594e.tar.gz": {
+        "sourceCommit": "c04b594edba8108466f16e4a83bdb4864334401b",
+        "sourceTree": "9a1e40f0fc7228371b6055ffb4dcb5511d0d60c7",
+        "target": "x86_64-pc-linux-gnu",
+        "toolchain": "Debian LLVM 19.1.7",
+        "qualification": "d12ca236-d12f-40ea-a646-81462e45d2d8",
+        "evidenceSha256": "f319eec2c2bc517724036902696596165724aef865fac7396fa87498b3002627",
+        "archiveSha256": "af0f47bab78a4c32229a30a79af5742352b57c87592487534c320cfbd9eb43f6",
+        "compilerSha256": "dc919bddd3184c402cd947620d4b82c211aac503fc67919624ebe0cd3139c27e"
       }
     },
     "nativeDriverDelivery": {
