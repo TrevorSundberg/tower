@@ -9,6 +9,10 @@ on:
       - scaffolding/examples/macos_window/check_geometry.sh
       - scaffolding/examples/macos_window/geometry_observer.tower
       - scaffolding/examples/macos_window/quartz_resize.m
+      - scaffolding/examples/macos_window/check_display_modes.sh
+      - scaffolding/examples/macos_window/display_inventory.tower
+      - scaffolding/examples/macos_window/exclusive_quartz.m
+      - scaffolding/examples/macos_window/check_exclusive.sh
   workflow_call:
     inputs:
       bound_vertex:
@@ -16,6 +20,9 @@ on:
         required: true
   workflow_dispatch:
     inputs:
+      display_modes_revision:
+        description: Optional released application commit for an Apple silicon display-only check
+        type: string
       bound_vertex:
         description: Qualify the bound vertex package on Apple silicon
         required: false
@@ -44,6 +51,16 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
+      - name: Check display qualification inputs
+        if: inputs.display_modes_revision
+        env:
+          APP_COMMIT: ${{ inputs.display_modes_revision }}
+          BOUND_VERTEX: ${{ inputs.bound_vertex }}
+        run: |
+          if [[ ! $APP_COMMIT =~ ^[0-9a-f]{40}$ || $BOUND_VERTEX == true ]]; then
+            echo "Display qualification requires a full application commit and the ordinary window." >&2
+            exit 2
+          fi
       - uses: actions/checkout@v4
         with:
           ref: dcd640ac37b163d1839406129ef1766ec4d32d09
@@ -66,6 +83,12 @@ jobs:
         with:
           ref: ${{ github.sha }}
           path: application
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        if: inputs.display_modes_revision
+        with:
+          ref: ${{ inputs.display_modes_revision }}
+          path: display-release
           persist-credentials: false
       - name: Stage the bound vertex candidate with its published compiler
         if: inputs.bound_vertex
@@ -94,21 +117,26 @@ jobs:
         if: ${{ !inputs.bound_vertex }}
         run: |
           sdk="$RUNNER_TEMP/sdk"
-          example=application/scaffolding/examples/macos_window
+          source=application
+          if [[ -d display-release ]]; then source=display-release; fi
+          example="$source/scaffolding/examples/macos_window"
           export TOWERC="$PWD/build/native/towerc"
           PATH="$sdk/bin:$PATH" "$example/package.sh" "$RUNNER_TEMP/package" "$sdk/SDL3.framework" "$sdk/macOS" "$sdk/libSystem.tbd" "$sdk/notices"
           mkdir transport
           mv "$RUNNER_TEMP/package/Tower-Shader-Window-macOS-universal.tar.gz" transport/
-          git -C application rev-parse HEAD >transport/app-source.txt
+          git -C "$source" rev-parse HEAD >transport/app-source.txt
           git rev-parse HEAD >transport/compiler-source.txt
           sha256sum build/native/towerc >transport/compiler.sha256
           mkdir transport/geometry
           slice="$RUNNER_TEMP/package/slices/arm64"
-          grep -F "$PWD/application/scaffolding/examples/tower_vulkan_window.tower" "$slice/sample.o.d"
+          grep -F "$PWD/$source/scaffolding/examples/tower_vulkan_window.tower" "$slice/sample.o.d"
           cp "$slice"/{sample.o,runtime.o,sample.o.d} "$RUNNER_TEMP/package/bundle_entry.tower" transport/geometry/
           "$TOWERC" "$example/geometry_observer.tower" --library --emit object --jobs 1 --target arm64-apple-macos11 \
-            --bedrock application/scaffolding/bedrock.tower --foundation application/scaffolding/foundation.tower -o transport/geometry/observer.o
+            --bedrock "$source/scaffolding/bedrock.tower" --foundation "$source/scaffolding/foundation.tower" -o transport/geometry/observer.o
           (cd transport/geometry && sha256sum ./*.o ./*.d ./*.tower >SHA256SUMS)
+          "$TOWERC" application/scaffolding/examples/macos_window/display_inventory.tower --library --emit object --jobs 1 --target arm64-apple-macos11 \
+            --foundation application/scaffolding/foundation.tower -o transport/inventory.o
+          (cd transport && sha256sum inventory.o >inventory.sha256)
           { clang-19 --version; ld64.lld-19 --version; spirv-val --version; "$sdk/bin/rcodesign" --version; } >transport/build-tools.txt
           cd transport
           wc -c Tower-Shader-Window-macOS-universal.tar.gz
@@ -125,7 +153,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(inputs.bound_vertex && '[{"arch":"arm64","runner":"macos-15","adapter":"arm_adapter"}]' || '[{"arch":"arm64","runner":"macos-15","adapter":"arm_adapter"},{"arch":"x86_64","runner":"macos-15-intel","adapter":"intel_adapter"}]') }}
+        include: ${{ fromJSON((inputs.bound_vertex || inputs.display_modes_revision) && '[{"arch":"arm64","runner":"macos-15","adapter":"arm_adapter"}]' || '[{"arch":"arm64","runner":"macos-15","adapter":"arm_adapter"},{"arch":"x86_64","runner":"macos-15-intel","adapter":"intel_adapter"}]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     steps:
@@ -137,12 +165,14 @@ jobs:
           name: ${{ inputs.bound_vertex && 'bound-vertex-macos-window' || 'universal-macos-window' }}
           path: transport
       - name: Verify the received tar before extraction
+        id: extract
         if: ${{ !inputs.bound_vertex }}
         working-directory: transport
         run: |
           shasum -a 256 -c archive.sha256
           tar -xzf Tower-Shader-Window-macOS-universal.tar.gz
       - name: Locate GNU timeout
+        id: timeout
         run: |
           if ! brew list --versions coreutils >/dev/null; then brew install coreutils; fi
           echo "$(brew --prefix coreutils)/bin" >> "$GITHUB_PATH"
@@ -150,13 +180,20 @@ jobs:
         if: inputs.bound_vertex
         run: scaffolding/examples/macos_window/check_bound_vertex.sh transport report 2>&1 | tee native-check.log
       - name: Run the sealed app from an empty directory
-        if: ${{ !inputs.bound_vertex }}
+        if: ${{ !inputs.bound_vertex && !inputs.display_modes_revision }}
         id: direct
         env:
           ARCH: ${{ matrix.arch }}
           ADAPTER: ${{ inputs[matrix.adapter] || '0' }}
         run: |
           scaffolding/examples/macos_window/check_native.sh "transport/Tower Vulkan Window.app" "$ARCH" "$ADAPTER" report 2>&1 | tee native-check.log
+      - name: List and select the sealed application's Cocoa display timings
+        if: ${{ !cancelled() && matrix.arch == 'arm64' && steps.extract.outcome == 'success' && steps.timeout.outcome == 'success' }}
+        env:
+          APP_COMMIT: ${{ inputs.display_modes_revision || github.sha }}
+        run: |
+          grep -Fx "$APP_COMMIT" transport/app-source.txt
+          scaffolding/examples/macos_window/check_display_modes.sh transport display-report
       - name: Rebuild the Apple silicon app and check floating geometry
         if: ${{ !cancelled() && matrix.arch == 'arm64' && steps.direct.outcome != 'skipped' }}
         run: scaffolding/examples/macos_window/check_geometry.sh transport geometry-report 2>&1 | tee geometry-build.log
@@ -208,6 +245,7 @@ jobs:
             geometry-build.log
             report/
             geometry-report/
+            display-report/
             transport/archive.sha256
             transport/app-source.txt
             transport/compiler-source.txt

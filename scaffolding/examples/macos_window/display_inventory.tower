@@ -1,0 +1,38 @@
+// Read the bundled SDL framework in a separate process. The Quartz bridge
+// reads SDL_DisplayMode through the vendor's header, including both Hz fields.
+import tower;
+import exclusive_observer;
+import library.graphics.native_window;
+import library.graphics.vulkan.readback_device;
+
+extern fn mac_inventory_mode(label: u8*, display: u32, mode: NativeDisplayMode*): bool;
+
+export fn exclusive_inventory(): bool {
+    if !SDL_InitSubSystem(SdlVideo) { return window_error("initialize display inventory"); }
+    defer SDL_QuitSubSystem(SdlVideo);
+    var count: i32 = 0;
+    var displays = SDL_GetDisplays(&count);
+    if displays == null { return window_error("read SDL displays"); }
+    defer SDL_free(bits(void*, displays));
+    puts(SDL_GetCurrentVideoDriver());
+    puts("Timing fields are width height Hz_numerator Hz_denominator (0 0 means unspecified refresh).");
+    readback_number("display_count", convert(u32, count));
+    for (var i: i32 = 0; i < count; i++) {
+        var id = displays[i];
+        readback_number("display_id", id);
+        var name = SDL_GetDisplayName(id);
+        if name == null { return window_error("read SDL display name"); }
+        readback_label("display_name"); puts(name);
+        if !mac_inventory_mode("current", id, SDL_GetCurrentDisplayMode(id)) { return false; }
+        if !mac_inventory_mode("desktop", id, SDL_GetDesktopDisplayMode(id)) { return false; }
+        var n: i32 = 0;
+        var modes = SDL_GetFullscreenDisplayModes(id, &n);
+        if modes == null { return window_error("read SDL fullscreen offers"); }
+        defer SDL_free(bits(void*, modes));
+        readback_number("mode_count", convert(u32, n));
+        for (var j: i32 = 0; j < n; j++) {
+            if !mac_inventory_mode("--exclusive", id, modes[j]) { return false; }
+        }
+    }
+    return true;
+}

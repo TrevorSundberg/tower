@@ -1,0 +1,22 @@
+name: Apple silicon display mode listing
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/macos_display_modes.yml
+      - scaffolding/examples/macos_window/check_display_modes.sh
+      - scaffolding/examples/macos_window/display_inventory.tower
+      - scaffolding/examples/macos_window/exclusive_quartz.m
+      - scaffolding/examples/macos_window/check_exclusive.sh
+
+permissions:
+  contents: read
+
+jobs:
+  display:
+    uses: ./.github/workflows/macos_window.yml
+    with:
+      bound_vertex: false
+      display_modes_revision: a4586805f2574d8410c9ad5fda48f6c2287c2f05
