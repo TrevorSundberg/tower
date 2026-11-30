@@ -166641,3 +166641,19 @@ the prefix succeeded before the test launches. The existing native workflow
 46467707953 exercised the sealed pair. Native Windows execution of the
 two PE hashes above remains unverified. This evidence-only change adds no
 runtime work and makes no performance comparison.
+
+The release review rehashed all 146 indexed evidence files. Both sets of
+three raw BGRX captures matched the previously sealed Quadro bytes. A
+separate pixel-center calculation reproduced every clear pixel and all
+three nearest/adjacent red counts above. The traces paired each draw with
+the acquired image, recorded command buffer, successful submission,
+signaled fence and presentation on the same queue. Removing the affine
+overlay restored the original three captures.
+
+The Wine-tested game and observer have different executable hashes from
+the pair in the successful native Windows run. That Windows Server 2022
+run used the corrected observer, at 136×39 and 264×103 on SwiftShader.
+Both pairs used the same perspective vertex and fragment modules. The
+existing native package remains the source for a Windows user download.
+This journal addition reuses the existing Playground assets.
+[Native Windows run](https://github.com/TrevorSundberg/tower/actions/runs/46469070948)
