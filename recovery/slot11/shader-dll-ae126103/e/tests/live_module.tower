@@ -1,0 +1,54 @@
+import tower;
+import counted_pipeline;
+import readback_device;
+import readback_abi;
+import readback_validation;
+import shader_module;
+
+fn check_layout(): bool {
+    var info: VkShaderModuleCreateInfo;
+    var base = bits(usize, &info);
+    return sizeof(usize) == 8 && sizeof(VkDeviceHandle*) == 8 && sizeof(VkShaderModuleHandle*) == 8
+        && sizeof(i32) == 4 && sizeof(u32) == 4 && sizeof(VkShaderModuleCreateInfo) == 40
+        && alignof(VkShaderModuleCreateInfo) == 8 && bits(usize, &info.sType) == base
+        && bits(usize, &info.pNext) - base == 8 && bits(usize, &info.flags) - base == 16
+        && bits(usize, &info.codeSize) - base == 24 && bits(usize, &info.pCode) - base == 32;
+}
+
+fn live_module(path: u8*): bool {
+    var app: VkApplicationInfo = { sType: VkApplicationTag, pApplicationName: "Tower DLL check", apiVersion: VkApi13, ..default };
+    var info: VkInstanceCreateInfo = { sType: VkInstanceTag, pApplicationInfo: &app, ..default };
+    var instance: VkInstanceHandle* = null;
+    if !vk_ok("vkCreateInstance", vkCreateInstance(&info, null, &instance)) { return false; }
+    defer vkDestroyInstance(instance, null);
+    var ctx: ReadbackDevice = default;
+    if !readback_open_device(instance, 0, &ctx) { return false; }
+    defer vkDestroyDevice(ctx.device, null);
+    var module: VkShaderModuleHandle* = null;
+    var words: u32[4] = default;
+    var status: i32 = 73;
+    if consumer_create(ctx.device, &words[0], 0, &module, &status) != 0 || status != 0 || module != null {
+        return vk_failure("Zero word refusal failed");
+    }
+    status = 73;
+    if consumer_create(ctx.device, &words[0], sizeof(decltype(words)) / sizeof(u32), &module, &status) != 0
+        || status != 0 || module != null { return vk_failure("Short word refusal failed"); }
+    puts("zero/short called=0 result=0 empty");
+    var digest = "2960fce4af43a503c2723f9b950890142b95bb561f67e5351941c1f9ad3a7517";
+    if !counted_shader(ctx.device, path, 380, digest, &module) { return false; }
+    // Retain the original pair independently of the occupied-slot refusal.
+    var owned = module;
+    defer {
+        vkDestroyShaderModule(ctx.device, owned, null);
+        puts("destroyed=1 same_device null_allocator");
+    }
+    puts("called=1 result=0 non_null=1 words_released");
+    return counted_shader(ctx.device, path, 380, digest, &module);
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if !check_layout() { puts("Tower LLP64 shader layout failed"); return 1; }
+    if argc != 2 { puts("expected checked fragment SPIR-V path"); return 2; }
+    if !live_module(argv[1]) { return 1; }
+    return 0;
+}
