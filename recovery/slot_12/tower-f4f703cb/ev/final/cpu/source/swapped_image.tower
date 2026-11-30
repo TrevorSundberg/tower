@@ -1,0 +1,6 @@
+import tower;
+import "/tmp/tower-f4f703cb/ev/private_binding/imports.tower";
+import "/tmp/tower-f4f703cb/ev/private_binding/shared.tower";
+export fn swapped(device: VkDeviceHandle*, image: VkImageHandle*, memory: VkDeviceMemoryHandle*): i32 {
+    return tower_vk_bind_image_memory_zero_v1(device, memory, image);
+}

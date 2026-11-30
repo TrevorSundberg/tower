@@ -1,0 +1,8 @@
+import tower;
+import private_shapes;
+import "/tmp/tower-f4f703cb/ev/private_binding/imports.tower";
+import "/tmp/tower-f4f703cb/ev/private_binding/shared.tower";
+
+export fn unchecked(device: VkDeviceHandle*, info: AppImageInfo*, slot: VkImageHandle**): i32 {
+    return tower_vk_create_image_v1(device, info, slot);
+}

@@ -1,0 +1,5 @@
+import tower;
+import private_owner;
+import "/tmp/tower-f4f703cb/src/scaffolding/library/graphics/vulkan/readback_abi.tower";
+
+export fn discard_partial_image(device: void*, owner: AppOwner*): void { discard_unbound(device, owner); }
