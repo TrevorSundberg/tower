@@ -71,6 +71,7 @@
     "downloads/native-watch-app-c04b594e.tar.gz": "8bfc38a37f9dc4a23ae7e8b8a200b596aada045ca850086af539e63d6e059a7f",
     "downloads/temporal_fare_meter.html": "3d798a9b35bc0f655c694438815ba3fe462df87a92e857cbb018f3668bc74df1",
     "downloads/tower-linux-x64-c04b594e.tar.gz": "af0f47bab78a4c32229a30a79af5742352b57c87592487534c320cfbd9eb43f6",
+    "downloads/tower-vertex-color-19f80510-linux-x64.tar.gz": "abf48bbb0f7b37f6490b92a5742206e5b49cb0d154dd2773ce8f493c2919ed72",
     "downloads/tower-vulkan-window-5824adeb-linux-x64.tar.gz": "b6ea92cce51b12a91f20e74f3f84d36283c25564ac6009deb7c943945b03b5f5",
     "examples.json": "24a22d9fde2d40e6d4d871129f80efe62b8eb4931fe53dc926d11432a404bb15",
     "execution-example.css": "47cbdafbbf6d6831290d072eab57b132d61c4c176667da79a25b85f27c4773f6",
@@ -13255,6 +13256,16 @@
         "evidenceSha256": "491355b68d04eddccbdf20935d1b10e71c4bce8c5fdbe11fd483308463f0949d",
         "archiveSha256": "0e8073097e1736c36c250d783c8c88f4ac6d5b0528638ba905d6d2320821fdf5",
         "executableSha256": "1d688955f5974508c276060e823ab6402343c05b761579a55d990646d1400e89"
+      },
+      "downloads/tower-vertex-color-19f80510-linux-x64.tar.gz": {
+        "sourceCommit": "19f80510770a89a29225d3f628df68d80e24c863",
+        "packagingCommit": "c69e7aa84274517059c2f3ef67b27a6cf031be97",
+        "target": "x86_64-pc-linux-gnu",
+        "qualification": "32d65ea0-32e7-4918-9467-e29735b4a171",
+        "archiveSha256": "abf48bbb0f7b37f6490b92a5742206e5b49cb0d154dd2773ce8f493c2919ed72",
+        "evidenceSha256": "4346d48a0107ff49c79ce57846d1653c0f29dcde754fdb4ff9e338a0b2cae87c",
+        "executableSha256": "489a32208179f582abe3aa3be5959fc7d747c66a2e1797c32036153624150d05",
+        "sdlSha256": "a7bbfbb34f3218004388f3a70b8e8c4b6132e55d8debc064ccf44512a9618cbf"
       }
     },
     "nativeDriverDelivery": {
