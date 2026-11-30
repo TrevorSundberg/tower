@@ -157966,3 +157966,43 @@ completed its preparation and skipped upload and publication. The public
 domain still served the preceding HTML at the time of review. Job
 ddf037aa-04bd-48ae-b407-634fab4f7052 checks the three corrected assets
 before testing the public frames. These release checks changed no executable.
+
+### Public guest image imports after the watched native entry change
+
+Host 12 received assignment 655d3063 on source f5f615ef and Pages cb0bd4e5.
+The 70,239,092-byte producer packet, its five required members, all 1,087
+indexed files and the Git bundle verified. The producer's GDB load offsets
+were 0, 1 and 1 across two Linux DSOs. Its ASan/LSan, TSan startup failures
+and successful runs, ten watch replies and paired small/large timings remain
+the host 10 evidence recorded under 9b2abee8. The deployed script runtime at
+cb0bd4e5 already has bf11151b's Checked Fast counter. The compiler self-edit
+measurements from 921f01ec concern a separate source freeze.
+
+The checked-in Linux bootstrap (45cf8ad4) built a fresh Release compiler on
+Debian LLVM 19.1.7 with one Tower lane and four Ninja jobs. The registered
+watch setup, checked and native tests passed, then all nine script-watch label
+entries passed with execution tests enabled. The bridge used the ordinary
+exported record hooks and mkdtemp directories. The refusals, previous-image
+repairs and FIFO-held worker drain ran in each bridge process.
+
+An ordinary Tower client imported installed modules from two independently
+extracted releases, the f7dfc438 compiler and the 722cb137 script SDK. Each
+original package diagnosed the missing native_invocations field. Installing
+the seven-module supplement from 50863cd6 let both compile the same source
+with the guest module in the depfile. Each printed 69. The first image read
+byte zero, the replacement read byte one and the invalid candidate entered
+once with an out-of-range load. The owner retained the second image and
+history, rejected the first ticket and refused unload until close. Each
+accepted image entered exactly twice, including repair. The source, producer
+package, installed module and served candidate module have SHA-256
+3a4d9bf3185f0c722cd73860f22d53efe2ba62282fa282f37ca8bd292a5e787e.
+
+In Chromium, the same client on the ordinary execution worker printed 69
+in Graph (26,304 steps) and LLVM-optimized Fast (31,488 steps). Substituting
+only the previous module made each engine diagnose the field at byte 1531
+with zero steps. These executions use Tower function values. The Linux
+watch bridge separately exercises dlopen and its fixed exports. The normal
+desktop and Pixel 7 editor controls passed both refused source edits, stale
+publication checks, input repair and ordinary host effects. This qualification
+adds a consumer and distribution resources. It changes no production execution
+path and adds no new performance or sanitizer comparison.

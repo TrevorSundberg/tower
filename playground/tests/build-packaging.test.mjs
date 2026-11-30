@@ -87,6 +87,7 @@ test('deployment bundles remove stale backends, require complete packs and check
       'temporal_fare_meter.html',
       'f6229d1e-script-import-linux-x64.tar.gz',
       '50863cd6-script-watch-linux-x64.tar.gz',
+      '50863cd6-temporal-resources.tar.gz',
       '3eb2381f-script-apps-linux-x64.tar.gz',
       '01b6555f-lexer-replay-linux-x64.tar.gz',
       'llvm_integer_replay.tsv',
