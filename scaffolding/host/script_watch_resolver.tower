@@ -58,6 +58,41 @@ fn script_watch_add(b: ScriptWatchResolver*, files: vector(ScriptWatchFile)*, pa
     return false;
 }
 
+fn script_watch_install_paths(b: ScriptWatchResolver*, next: vector(ScriptWatchFile)*): ScriptWatchStatus {
+    var same = next.length == b.files.length;
+    for (var i: usize = 0; same && i < next.length; i++) { same = next.data[i].binding.key == b.files.data[i].binding.key; }
+    if !same {
+        var paths: vector(ScriptLinuxPath) = default;
+        defer vector_dispose(&paths);
+        foreach (var &file in next) { if !vector_push(&paths, file.binding) { return ScriptWatchStatus.Memory; } }
+        var w = &b.linux.controller;
+        var epoch = w.epoch + 1;
+        var status = script_linux_dependencies(&b.linux, epoch, paths.data, paths.length);
+        if w.epoch == epoch {
+            var old = b.files;
+            b.files = *next;
+            *next = old;
+        }
+        if status != ScriptWatchStatus.Ok { return status; }
+    }
+    return ScriptWatchStatus.Ok;
+}
+
+fn script_watch_seed_probes(b: ScriptWatchResolver*, probes: ScriptInputs*): ScriptWatchStatus {
+    var w = &b.linux.controller;
+    for (var i: usize = 0; i < w.count; i++) {
+        var row = &w.bindings[i];
+        if row.accepted.state != ScriptPresence.Unknown || row.pending.state != ScriptPresence.Unknown { continue; }
+        var probe = script_probe(probes, b.files.data[i].path.data);
+        if probe == null || (probe.status != ModuleReady && probe.status != ModuleMissing) { continue; }
+        var state = probe.status == ModuleReady ? ScriptPresence.Present : ScriptPresence.Missing;
+        var image: SourceSnapshot = { data: probe.bytes.data, size: probe.bytes.length };
+        var status = script_seed(w, script_ticket(w), row.key, b.revision, state, image);
+        if status != ScriptWatchStatus.Ok { return status; }
+    }
+    return ScriptWatchStatus.Ok;
+}
+
 // Reconcile outside script_flush. On refusal retain every prior subscription
 // (and its queued version) and extend it with the failed lookup candidates.
 fn script_watch_rearm(b: ScriptWatchResolver*): ScriptWatchStatus {
@@ -77,36 +112,13 @@ fn script_watch_rearm(b: ScriptWatchResolver*): ScriptWatchStatus {
             if !script_watch_add(b, &next, probe.path.data) { return ScriptWatchStatus.Memory; }
         }
     }
-    var same = next.length == b.files.length;
-    for (var i: usize = 0; same && i < next.length; i++) { same = next.data[i].binding.key == b.files.data[i].binding.key; }
-    if !same {
-        var paths: vector(ScriptLinuxPath) = default;
-        defer vector_dispose(&paths);
-        foreach (var &file in &next) { if !vector_push(&paths, file.binding) { return ScriptWatchStatus.Memory; } }
-        var w = &b.linux.controller;
-        var epoch = w.epoch + 1;
-        var status = script_linux_dependencies(&b.linux, epoch, paths.data, paths.length);
-        if w.epoch == epoch {
-            var old = b.files;
-            b.files = next;
-            next = old;
-        }
-        if status != ScriptWatchStatus.Ok { return status; }
-    }
+    var installed = script_watch_install_paths(b, &next);
+    if installed != ScriptWatchStatus.Ok { return installed; }
     // Seed only bytes known to belong to a successful publication. The next
     // pump arms before sampling so a rename during compilation is observed.
     if !b.refused && probes != null {
-        var w = &b.linux.controller;
-        for (var i: usize = 0; i < w.count; i++) {
-            var row = &w.bindings[i];
-            if row.accepted.state != ScriptPresence.Unknown || row.pending.state != ScriptPresence.Unknown { continue; }
-            var probe = script_probe(probes, b.files.data[i].path.data);
-            if probe == null || (probe.status != ModuleReady && probe.status != ModuleMissing) { continue; }
-            var state = probe.status == ModuleReady ? ScriptPresence.Present : ScriptPresence.Missing;
-            var image: SourceSnapshot = { data: probe.bytes.data, size: probe.bytes.length };
-            var status = script_seed(w, script_ticket(w), row.key, b.revision, state, image);
-            if status != ScriptWatchStatus.Ok { return status; }
-        }
+        var seeded = script_watch_seed_probes(b, probes);
+        if seeded != ScriptWatchStatus.Ok { return seeded; }
     }
     b.dirty = false;
     return ScriptWatchStatus.Ok;
@@ -147,6 +159,19 @@ fn script_watch_collect(b: ScriptWatchResolver*, now: u64): ScriptWatchStatus {
     return script_linux_pump(&b.linux, script_ticket(&b.linux.controller), ++b.revision, now, b.scratch.data, b.scratch.capacity);
 }
 
+fn script_watch_freeze(b: ScriptWatchResolver*, w: ScriptWatch*, edits: ScriptEdit*, count: usize, offered: ScriptInputs*): void {
+    var at: usize = 0;
+    for (var i: usize = 0; i < w.count; i++) {
+        var row = &w.bindings[i];
+        var state = row.accepted.state;
+        var bytes: SourceSnapshot = { data: row.accepted.bytes.data, size: row.accepted.bytes.length };
+        if at < count && edits[at].key == row.key { state = edits[at].current; bytes = edits[at++].after; }
+        if state == ScriptPresence.Unknown { continue; }
+        script_observe(bits(void*, offered), b.files.data[i].path.data,
+            state == ScriptPresence.Present ? ModuleReady : ModuleMissing, bytes.data, bytes.size);
+    }
+}
+
 fn script_watch_submit(b: ScriptWatchResolver*, ticket: ScriptWatchTicket, edits: ScriptEdit*, count: usize): bool {
     var w = ticket.owner;
     var r = &b.resolver;
@@ -165,16 +190,7 @@ fn script_watch_submit(b: ScriptWatchResolver*, ticket: ScriptWatchTicket, edits
     }
     var offered: ScriptInputs = default;
     defer script_inputs_close(&offered);
-    var at: usize = 0;
-    for (var i: usize = 0; i < w.count; i++) {
-        var row = &w.bindings[i];
-        var state = row.accepted.state;
-        var bytes: SourceSnapshot = { data: row.accepted.bytes.data, size: row.accepted.bytes.length };
-        if at < count && edits[at].key == row.key { state = edits[at].current; bytes = edits[at++].after; }
-        if state == ScriptPresence.Unknown { continue; }
-        script_observe(bits(void*, &offered), b.files.data[i].path.data,
-            state == ScriptPresence.Present ? ModuleReady : ModuleMissing, bytes.data, bytes.size);
-    }
+    script_watch_freeze(b, w, edits, count, &offered);
     if offered.failed { driver_error("Cannot retain watched script batch: ", r.source.data); return false; }
     // Payload allocations stay stable when ownership of the vector moves.
     var seed = script_probe(&offered, b.input.data);

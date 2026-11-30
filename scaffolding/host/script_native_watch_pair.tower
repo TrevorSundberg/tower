@@ -1,0 +1,249 @@
+import script_native_watch_session;
+import script_inputs;
+import script_resolver;
+import script_native_linux;
+import script_watch_resolver;
+import script_watch_linux;
+import file_watch_linux;
+import driver_support;
+import driver_platform;
+import .compiler.module_read_status;
+import .library.script_import;
+import .library.script_native_watch;
+import .library.script_watch;
+import .library.temporal_guest;
+import .library.bytes_interface;
+import .library.bytes_types;
+import .library.vector;
+
+struct NativePairClient {
+    status: ScriptNativePair;
+    // The first resolver owns the union directory index and collection scratch.
+    directory: ScriptWatchResolver;
+    right: ScriptResolver;
+    right_input: ByteBuffer;
+    descriptors: vector(WatchPoll);
+    quiet_ns: u64; waiting: bool;
+}
+
+fn pair_add_probes(b: ScriptWatchResolver*, next: vector(ScriptWatchFile)*, probes: ScriptInputs*): bool {
+    foreach (var &file in &probes.files) {
+        if !script_watch_add(b, next, file.path.data) { return false; }
+    }
+    return true;
+}
+
+fn pair_rearm(c: NativePairClient*): bool {
+    var b = &c.directory;
+    var next: vector(ScriptWatchFile) = default;
+    defer script_watch_files_close(&next);
+    if !script_watch_add(b, &next, b.input.data) || !script_watch_add(b, &next, b.resolver.source.data)
+        || !script_watch_add(b, &next, c.right_input.data) || !script_watch_add(b, &next, c.right.source.data) { return false; }
+    if b.refused {
+        foreach (var &file in &b.files) {
+            if !script_watch_add(b, &next, file.path.data) { return false; }
+        }
+    }
+    var owners: ScriptResolver*[2] = {&b.resolver, &c.right};
+    foreach (var r in &owners) {
+        if r.active != null && !pair_add_probes(b, &next, &r.active.inputs) { return false; }
+        if !pair_add_probes(b, &next, &r.failed_reads) { return false; }
+    }
+    if script_watch_install_paths(b, &next) != ScriptWatchStatus.Ok { return false; }
+    foreach (var r in &owners) {
+        if r.active != null && script_watch_seed_probes(b, &r.active.inputs) != ScriptWatchStatus.Ok { return false; }
+    }
+    b.dirty = false;
+    return true;
+}
+
+fn pair_copy_probes(destination: ScriptInputs*, source: ScriptInputs*): bool {
+    foreach (var &file in &source.files) {
+        script_observe(bits(void*, destination), file.path.data, file.status, file.bytes.data, file.bytes.length);
+    }
+    return !destination.failed;
+}
+
+// New images and their histories remain private until every participant is
+// ready. A data-only edit borrows the live image and records a private history.
+struct PairCandidate { image: ScriptGeneration*; owner: TemporalGuestOwner; }
+
+fn pair_drop(candidate: PairCandidate*): void {
+    if candidate.owner.history != null && !temporal_guest_close(&candidate.owner) { trap("Leased pair history", 0); }
+    script_dispose_generation(candidate.image);
+    *candidate = default;
+}
+
+struct PairEdits { source: bool; input: bool; }
+
+fn pair_record(r: ScriptResolver*, input_path: u8*, status: ScriptNativeResult*, frozen: ScriptInputs*,
+    edits: PairEdits, only_owner: bool, candidate: PairCandidate*): bool {
+    if !edits.source && !edits.input { return true; }
+    var input = script_probe(frozen, input_path);
+    if input == null || input.status != ModuleReady || input.bytes.length != sizeof(array_type(u8, 2)) {
+        driver_error("Expected two input bytes in ", input_path); return false;
+    }
+    if !edits.source && r.active != null {
+        // A sole input repair can commit through the original live history.
+        // In a mixed batch a later owner could still refuse.
+        if only_owner {
+            var ok = script_repair_counted(r, input.bytes.data, input.bytes.length);
+            status.entries = r.load.calls;
+            if ok { status.value = r.owner.history.calls.data[0].result; }
+            return ok;
+        }
+        var image = &r.active.image;
+        var before = image.native_invocations;
+        var result = temporal_guest_publish(&candidate.owner, image, r.owner.revision, input.bytes.data, input.bytes.length);
+        status.entries = image.native_invocations - before;
+        return result == TemporalGuestChange.Recorded;
+    }
+
+    // The worker borrows the incumbent's path allocations. Its work, result
+    // and diagnostic own separate storage through the synchronous join.
+    var trial: ScriptResolver = {source: r.source, resources: r.resources, catalog: r.catalog, install: r.install, ..default};
+    defer {
+        trial.source = default; trial.resources = default;
+        if !script_close(&trial) { trap("Pair candidate still running", 0); }
+    }
+    var offered: ScriptInputs = default;
+    defer script_inputs_close(&offered);
+    if !pair_copy_probes(&offered, frozen) || !script_begin_owned(&trial, &offered) { return false; }
+    var result = script_finish_input(&trial, input.bytes.data, input.bytes.length, true);
+    r.catalog = trial.catalog;
+    status.compilations += trial.compilations;
+    status.entries = trial.load.calls;
+    if result != TemporalGuestChange.Recorded {
+        var reads = trial.failed_reads.files.length != 0 ? &trial.failed_reads : &trial.rejected.inputs;
+        if !pair_copy_probes(&r.failed_reads, reads) || !pair_copy_probes(frozen, reads) { driver_error("Cannot retain pair lookup: ", r.source.data); }
+        return false;
+    }
+    candidate.image = trial.active; trial.active = null;
+    candidate.owner = trial.owner; trial.owner = default;
+    // A dependency discovered by the first compiler shadows disk for the
+    // second compiler too, including an unsuccessful local lookup.
+    return pair_copy_probes(frozen, &candidate.image.inputs);
+}
+
+fn pair_submit(c: NativePairClient*, ticket: ScriptWatchTicket, edits: ScriptEdit*, count: usize): bool {
+    var b = &c.directory;
+    b.dirty = true;
+    var frozen: ScriptInputs = default;
+    defer script_inputs_close(&frozen);
+    script_watch_freeze(b, ticket.owner, edits, count, &frozen);
+    if frozen.failed { return false; }
+    var owners: ScriptResolver*[2] = {&b.resolver, &c.right};
+    var inputs: u8*[2] = {b.input.data, c.right_input.data};
+    var stats: ScriptNativeResult*[2] = {&c.status.left, &c.status.right};
+    var candidates: PairCandidate[2] = default;
+    defer { foreach (var &candidate in &candidates) { pair_drop(candidate); } }
+    var affected: usize = 0;
+    var routes: PairEdits[2] = default;
+    for (var i: usize = 0; i < sizeof(decltype(owners)) / sizeof(ScriptResolver*); i++) {
+        var r = owners[i];
+        var route = &routes[i];
+        route.source = r.active == null;
+        for (var j: usize = 0; j < b.files.length; j++) {
+            var row = &ticket.owner.bindings[j];
+            if row.pending.state == ScriptPresence.Unknown { continue; }
+            var path = b.files.data[j].path.data;
+            route.input ||= driver_same(path, inputs[i]);
+            route.source ||= r.active != null && script_probe(&r.active.inputs, path) != null;
+        }
+        if route.input || route.source { affected++; }
+    }
+    var ready = true;
+    for (var i: usize = 0; i < sizeof(decltype(owners)) / sizeof(ScriptResolver*); i++) {
+        var r = owners[i];
+        script_inputs_close(&r.failed_reads);
+        if !pair_record(r, inputs[i], stats[i], &frozen, routes[i], affected == 1, &candidates[i]) { ready = false; }
+    }
+    if !ready {
+        // A successful sibling can have discovered an import which is needed
+        // again on retry. Subscribe to those reads until commit or restoration.
+        for (var i: usize = 0; i < sizeof(decltype(candidates)) / sizeof(PairCandidate); i++) {
+            if candidates[i].image != null {
+                owners[i].failed_reads = candidates[i].image.inputs;
+                candidates[i].image.inputs = default;
+            }
+        }
+        return false;
+    }
+    for (var i: usize = 0; i < sizeof(decltype(candidates)) / sizeof(PairCandidate); i++) {
+        var candidate = &candidates[i];
+        if candidate.owner.history == null { continue; }
+        var r = owners[i];
+        if r.active != null && !temporal_guest_close(&r.owner) { trap("Pair owner still leased", 0); }
+        if candidate.image != null {
+            script_dispose_generation(r.active);
+            r.active = candidate.image; candidate.image = null;
+        }
+        r.owner = candidate.owner; candidate.owner = default;
+        var s = stats[i];
+        s.generation = r.owner.revision.generation;
+        s.value = r.owner.history.calls.data[0].result;
+    }
+    return true;
+}
+
+export fn script_native_pair_close(pair: ScriptNativePair*): void {
+    var c = bits(NativePairClient*, pair);
+    if !script_watch_close(&c.directory) || !script_close(&c.right) { trap("Cannot retire pair", 0); }
+    bytes_dispose(&c.right_input);
+    vector_dispose(&c.descriptors);
+    free(c);
+}
+
+export fn script_native_pair_open(left: ScriptModule*, left_id: u64, right: ScriptModule*, right_id: u64, quiet_ms: i32): ScriptNativePair* {
+    if left == null || right == null || left_id == right_id || quiet_ms < 0 { return null; }
+    var c = alloc(NativePairClient, 1);
+    if c == null { return null; }
+    *c = default;
+    c.quiet_ns = convert(u64, quiet_ms) * 1000000;
+    var b = &c.directory;
+    if script_open_with(&b.resolver, *left, left_id, script_native_install)
+        && script_open_with(&c.right, *right, right_id, script_native_install)
+        && driver_text(&b.input, b.resolver.source.data) && driver_text(&b.input, ".input") && host_text_terminate(&b.input)
+        && driver_text(&c.right_input, c.right.source.data) && driver_text(&c.right_input, ".input") && host_text_terminate(&c.right_input)
+        && bytes_reserve(&b.scratch, ModuleMaximumSourceBytes + 1) && pair_rearm(c) {
+        return &c.status;
+    }
+    script_native_pair_close(&c.status);
+    return null;
+}
+
+export fn script_native_pair_service(pair: ScriptNativePair*, wake_fd: i32, timeout_ms: i32): ScriptNativeEvent {
+    var c = bits(NativePairClient*, pair);
+    var b = &c.directory;
+    pair.left.entries = 0; pair.right.entries = 0;
+    if timeout_ms < -1 { return ScriptNativeEvent.Failed; }
+    var w = &b.linux.controller;
+    if c.waiting {
+        var elapsed = driver_clock() - w.last_change;
+        var remaining: i32 = 0;
+        if elapsed < c.quiet_ns { remaining = convert(i32, (c.quiet_ns - elapsed + 999999) / 1000000); }
+        if timeout_ms < 0 || remaining < timeout_ms { timeout_ms = remaining; }
+    }
+    var event = native_watch_poll(b, &c.descriptors, wake_fd, timeout_ms);
+    if event != ScriptNativeEvent.Published { return event; }
+    if b.dirty && !pair_rearm(c) { return ScriptNativeEvent.Failed; }
+    var now = driver_clock();
+    var status = script_watch_collect(b, now);
+    if status == ScriptWatchStatus.Waiting || (b.refused && !c.waiting && status == ScriptWatchStatus.Idle) { return ScriptNativeEvent.Idle; }
+    if status != ScriptWatchStatus.Ok && status != ScriptWatchStatus.Idle { return ScriptNativeEvent.Failed; }
+    status = script_flush(NativePairClient, w, script_ticket(w), now, c.quiet_ns, ~convert(usize, 0), c, pair_submit);
+    c.waiting = status == ScriptWatchStatus.Waiting;
+    if c.waiting { return ScriptNativeEvent.Idle; }
+    var refused = b.refused;
+    b.refused = status == ScriptWatchStatus.Rejected;
+    if b.refused { return ScriptNativeEvent.Rejected; }
+    if status == ScriptWatchStatus.Ok { return ScriptNativeEvent.Published; }
+    if status == ScriptWatchStatus.Idle {
+        if refused {
+            script_inputs_close(&b.resolver.failed_reads); script_inputs_close(&c.right.failed_reads);
+            b.dirty = true; return ScriptNativeEvent.Published;
+        }
+        return ScriptNativeEvent.Idle;
+    }
+    return ScriptNativeEvent.Failed;
+}
