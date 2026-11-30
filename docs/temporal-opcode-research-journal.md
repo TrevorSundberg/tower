@@ -154551,3 +154551,16 @@ on-demand checks verified the corrected path. The watch implementation,
 test commands and memory/performance measurements belong to this Linux
 native service. Browser editor routing and release publication are separate
 manager work.
+
+Public `main` advanced to `0b2c12bc`. Rebased integration `a52bac6c`
+retained both reviewed parents and the complete journal. A rebase during
+the first TSan build interrupted fixture compilation. Its log and the
+CTest setup error from that intermediate checkout are retained. After
+the rebase a clean default-pin native build produced an identical host and
+compiler. One traced bootstrap object build received signal 11 under
+proot. Direct object compilation followed by the SDK-mounted link passed.
+The ordinary driver-request suite then caught a regression in the spelling
+of an explicit missing-grammar path. The shared request setup now checks
+disk clients in their original order, before normalization. The failure
+fixture also calls the old revision with a changed byte after a reached
+print refuses, and calls it again to restore the committed value.

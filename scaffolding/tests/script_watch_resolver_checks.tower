@@ -162,6 +162,13 @@ export fn main(argc: i32, argv: u8**): i32 {
     observed(&b); assert(script_watch_file(&b.files, offset.data) == null);
     assert(submit(&b) == ScriptWatchStatus.Rejected); callable(&b, good, 51); result(&b, "reached print refused", 102, 8, 1);
     assert(b.resolver.owner.history.bytes[0] == *"R" && b.resolver.owner.history.bytes[1] == *"2");
+    // Invoke the still-installed callback twice, then restore the accepted
+    // input so watch publication and the independent disk oracle agree.
+    assert(temporal_guest_repair(&b.resolver.owner, good, "R3", 2) && b.resolver.owner.history.reruns == 1);
+    callable(&b, good, 52);
+    assert(temporal_guest_repair(&b.resolver.owner, good, "R2", 2) && b.resolver.owner.history.reruns == 1);
+    callable(&b, good, 51);
+    printf("%s score=%zu compiles=%zu callbacks=%zu\n", "old revision called and restored", 102, b.resolver.compilations, 2);
     save(input.data, "R2"); save(entry.data, changed); observed(&b);
     var final_status = submit(&b);
     assert(final_status == ScriptWatchStatus.Idle || final_status == ScriptWatchStatus.Ok);
