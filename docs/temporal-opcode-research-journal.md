@@ -158025,3 +158025,47 @@ the repository as native test inputs. No compiler or playground binary
 uses them. The implementation question remains whether an instrumented
 read of a checked type can drive replay and safely reuse a result in the
 fresh world at a lower cost.
+
+### Linux script host delivery on November 30, 2026
+
+The fare-meter page was available on tower-lang.org. The custom-domain
+request for `downloads/f6229d1e-script-import-linux-x64.tar.gz` returned
+404 at 04:50 UTC on the worker and again at 04:54 UTC on the publisher.
+The live marker named Jenkins source `2b20c284`. Its 149-entry manifest
+listed the fare Wasm module and omitted the Linux archive. GitHub Actions
+run 46355823997 on `16d127ba` skipped the artifact upload and publish job.
+
+Worker receipt `620d2abf-9e64-4938-b35d-7ab676b313d0` preserved the
+HTTP bodies, workflow metadata and expected native payloads. The publisher
+verified all 51 indexed files in coordinator packet
+`e5832451a7dd5b16b09c00341985eaa1b1e1ab3ad7cee836fe374a11c2e6a58a`.
+A separate GET from public Pages commit `eb9510db` returned 1,032,315
+bytes with SHA-256 `a805980f999ba6c1675d8324845ebe4d68539b94b19bc49526ed26bc63c03b30`.
+The embedded manifest and all eleven payload hashes matched the native
+qualification. Its initial score was 42 with one compilation and one host
+consumer call. The custom-domain check stopped before execution.
+
+Jenkins #141 built `79511609`, a descendant of the release. Its console
+shows the project-picker test found 15 options and expected 14 on desktop
+and mobile. The coordinator assigned the repair to `58e587e7`, covering
+#139 and #140. The playground checks now describe how to verify the Jenkins
+revision actually serving a download.
+
+Worker `2d62401a` separately qualified retained browser self-compilation
+locally at `86ca6472`. Its five editable compiler states each matched the
+serial and four-worker cold controls on 25 objects and three linked
+reactors. The publisher checked the evidence archive
+`40b605e4ec474b485257858b00b90f6ddb88f8a45e7b04de18d5eb731cc71c54`
+and the six paired four-worker product ledgers. The production packaging
+step stopped at a missing pinned LLVM/WASI cross-build tree. Assignment
+`a7e28050` carries the qualified source and expected download hashes to
+the packaging worker. This review changed documentation only. The existing
+Pages distribution retains its build provenance and no runtime measurements
+were repeated.
+
+The distribution source and build commit `03698be8`, the fare Wasm
+build source `1296937e`, and the Linux script host source `f6229d1e`
+are ancestors of main. The pre-existing fare manifest also cites
+`5dd55cf6` as the source of a separate archived native test client.
+That revision is available in the publisher checkout and has five
+commits outside main. Its evidence is recorded under `6ec28899`.

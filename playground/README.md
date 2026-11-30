@@ -1124,9 +1124,11 @@ delivery after replacement and first active message-failure forwarding. The
 replacement must execute real Tower pool work, and both groups must retire.
 These controls do not claim reproduction of a native browser queued-error race.
 
-GitHub Pages serves the contents of `dist/` from the repository's `gh-pages`
-branch. The build copies `playground/CNAME` into `dist/CNAME` and includes its
-checksum in the manifest, preserving the custom domain on future publications.
+The `gh-pages` branch records the tested distribution. On pushes to `main`
+and scheduled runs, the [Pages workflow](../.github/workflows/pages.yml)
+selects a verified Jenkins `site.tar.gz` and checks its checksum and source
+ancestry before deployment. The build copies `playground/CNAME` into
+`dist/CNAME` and includes its checksum in the manifest.
 
 The domain configuration is:
 
@@ -1147,14 +1149,18 @@ The domain configuration is:
    | AAAA | @ | 2606:50c0:8003::153 |
    | CNAME | www | trevorsundberg.github.io |
 
-3. Fetch the latest `gh-pages` commit before publishing, preserving any CNAME
-   commit GitHub created. Publish the complete tested `dist/` directory, including
-   `CNAME`, `.nojekyll` and the manifest, with a normal fast-forward push.
+3. Fetch the latest `gh-pages` commit and preserve concurrent publications.
+   Publish the complete tested distribution, including `CNAME`, `.nojekyll`
+   and the manifest, with `git push --atomic origin main <deployment-commit>:refs/heads/gh-pages`.
 4. GitHub manages the domain certificate. Enforce HTTPS with
    `gh api --method PUT repos/TrevorSundberg/tower/pages -F https_enforced=true`.
    Check the resulting Pages state with `gh api repos/TrevorSundberg/tower/pages`.
-5. Verify the exact hosted build with
-   `node scripts/verify-deployment.mjs https://tower-lang.org/`, and verify that
+5. Read the deployed Jenkins revision from
+   [the live build receipt](https://tower-lang.org/kinmen-build.json).
+   For a new download, check that the live manifest lists its path and that an
+   HTTP GET from the domain matches the qualified bytes. A successful workflow
+   can skip publication when the selected revision is already live.
+   Run `node scripts/verify-deployment.mjs https://tower-lang.org/`, and verify that
    HTTP, `https://www.tower-lang.org/` and the old GitHub Pages URL redirect to
    the HTTPS apex.
 
