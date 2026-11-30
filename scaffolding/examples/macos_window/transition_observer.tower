@@ -1,0 +1,190 @@
+// The bridge reads WindowServer bounds in backing pixels, posts Quartz keys,
+// and decodes two sRGB samples from the observed window's compositor PNG.
+import tower;
+import library.graphics.native_window;
+
+struct MacFrame {
+    x: i32; y: i32; w: i32; h: i32;
+    dx: i32; dy: i32; dw: i32; dh: i32; display: u32; window: u32; titled_inset: i32;
+}
+struct GameFrame { mode: i32; w: i32; h: i32; changes: i32; pulses: i32; presented: bool; }
+struct Samples { w: i32; h: i32; left: u32; right: u32; }
+struct LogFile {}
+
+extern fn mac_frame(frame: MacFrame*): bool;
+extern fn mac_key(code: u32, down: bool, option: bool, repeated: bool): bool;
+extern fn mac_capture(name: u8*, samples: Samples*): bool;
+extern fn mac_keep(name: u8*, color: u32): bool;
+extern fn mac_record(name: u8*, frame: MacFrame*, game: GameFrame*): void;
+extern fn usleep(microseconds: u32): i32;
+extern fn fopen(path: u8*, mode: u8*): LogFile*;
+extern fn fgets(buffer: u8*, size: i32, file: LogFile*): u8*;
+extern fn fclose(file: LogFile*): i32;
+extern fn feof(file: LogFile*): i32;
+extern fn strncmp(a: u8*, b: u8*, n: usize): i32;
+extern fn strlen(text: u8*): usize;
+extern fn strstr(text: u8*, needle: u8*): u8*;
+extern fn strtoul(text: u8*, end: u8**, base: i32): usize;
+extern fn atoi(text: u8*): i32;
+
+var MacReturn: u32 = 36;
+var MacLeftOption: u32 = 58;
+var Blue: u32 = 11822100;
+var Orange: u32 = 2643169;
+var Green: u32 = 5941784;
+
+fn prefix(text: u8*, start: u8*): bool { return strncmp(text, start, strlen(start)) == 0; }
+
+// The sealed game flushes its log after first present and at each change
+// of push color. Read one snapshot including the sequence leading up to it.
+fn game_frame(out: GameFrame*): bool {
+    var file = fopen("app.stdout", "r");
+    if file == null { return false; }
+    defer fclose(file);
+    var state: GameFrame = { mode: -1, ..default };
+    var line: u8[512];
+    while fgets(&line[0], convert(i32, sizeof(decltype(line))), file) != null {
+        var p = &line[0];
+        if prefix(p, "effective_window_mode=") {
+            var mode = atoi(p + strlen("effective_window_mode="));
+            if mode != state.mode { state.changes++; state.mode = mode; }
+        }
+        if prefix(p, "swapchain_width=") { state.w = atoi(p + strlen("swapchain_width=")); }
+        if prefix(p, "swapchain_height=") { state.h = atoi(p + strlen("swapchain_height=")); }
+        if prefix(p, "presented_push_color=") { state.pulses++; }
+        if prefix(p, "first frame presented") { state.presented = true; }
+    }
+    *out = state; return feof(file) != 0;
+}
+
+// Read SDL's actual queued keydowns. Posting Quartz events alone cannot
+// establish delivery. Extra native repeats while Return is held are fine.
+fn received_returns(): bool {
+    var file = fopen("app.stderr", "r");
+    if file == null { return false; }
+    defer fclose(file);
+    var line: u8[1024]; var window: usize = 0; var presses: i32 = 0; var repeats: i32 = 0;
+    while fgets(&line[0], convert(i32, sizeof(decltype(line))), file) != null {
+        var key = strstr(&line[0], "SDL EVENT: SDL_EVENT_KEY_DOWN ");
+        if key == null || strstr(key, " keycode=13 ") == null { continue; }
+        puts(key);
+        var id = strstr(key, " windowid="); var mods = strstr(key, " mod=0x");
+        if id == null || mods == null || strstr(key, " state=pressed ") == null { return false; }
+        var current = strtoul(id + strlen(" windowid="), null, 10);
+        if window == 0 { window = current; }
+        if window == 0 || window != current { return false; }
+        var alt = (strtoul(mods + strlen(" mod=0x"), null, 16) & convert(usize, SdlAlt)) != 0;
+        if strstr(key, " repeat=true ") != null {
+            if presses != 2 || !alt { return false; }
+            repeats++; continue;
+        }
+        if strstr(key, " repeat=false ") == null || (presses != 0) != alt || (presses == 2 && repeats == 0) {
+            return false;
+        }
+        presses++;
+    }
+    return feof(file) != 0 && presses == 3 && repeats > 0;
+}
+
+fn same_frame(a: MacFrame*, b: MacFrame*): bool {
+    return a.window == b.window && a.display == b.display && a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h
+        && a.dx == b.dx && a.dy == b.dy && a.dw == b.dw && a.dh == b.dh;
+}
+
+fn geometry(frame: MacFrame*, game: GameFrame*, mode: i32): bool {
+    if game.w <= 0 || game.h <= 0 || frame.w != game.w { return false; }
+    if mode == convert(i32, WindowMode.Decorated) {
+        return frame.titled_inset > 0 && frame.h - game.h == frame.titled_inset;
+    }
+    if frame.h != game.h { return false; }
+    if mode == convert(i32, WindowMode.Undecorated) { return frame.w < frame.dw || frame.h < frame.dh; }
+    return frame.x == frame.dx && frame.y == frame.dy && frame.w == frame.dw && frame.h == frame.dh;
+}
+
+// Allow limited profile conversion at the compositor boundary. The two
+// phases must still be distinct and the x < y region must remain blue.
+fn near_color(a: u32, b: u32): bool {
+    for (var i: usize = 0; i < 3; i++) {
+        var delta = convert(i32, a & 255) - convert(i32, b & 255);
+        if delta < -12 || delta > 12 { return false; }
+        a >>= 8; b >>= 8;
+    }
+    return true;
+}
+
+fn colors(name: u8*, frame: MacFrame*): bool {
+    var orange = false; var green = false;
+    for (var i: i32 = 0; i < 40; i++) {
+        var s: Samples;
+        if !mac_capture(name, &s) { return false; }
+        if s.w != frame.w || s.h != frame.h {
+            puts("capture dimensions differ from the observed outer frame in backing pixels"); return false;
+        }
+        if near_color(s.left, Blue) {
+            if !orange && near_color(s.right, Orange) { orange = mac_keep(name, Orange); if !orange { return false; } }
+            if !green && near_color(s.right, Green) { green = mac_keep(name, Green); if !green { return false; } }
+            if green && orange { return true; }
+        }
+        usleep(150000);
+    }
+    puts("missing one or both presented shader colors in window captures"); return false;
+}
+
+struct Run {
+    initial: MacFrame; client_w: i32; client_h: i32; floating: i32;
+    pulses: i32; capture_access: bool; pixels_ok: bool;
+}
+fn phase(run: Run*, name: u8*, mode: i32, changes: i32, initial: bool): bool {
+    puts(name);
+    var frame: MacFrame = default; var game: GameFrame = default;
+    for (var i: i32 = 0; i < 150; i++) {
+        if !game_frame(&game) { puts("cannot read app.stdout"); return false; }
+        if game.changes > changes { puts("unexpected extra SDL mode transition"); return false; }
+        if mac_frame(&frame) && game.mode == mode && game.changes == changes && game.presented
+            && game.pulses > run.pulses && geometry(&frame, &game, mode) {
+            mac_record(name, &frame, &game);
+            if initial {
+                run.initial = frame; run.client_w = game.w; run.client_h = game.h;
+            } else {
+                if frame.window != run.initial.window || frame.display != run.initial.display {
+                    puts("window or display identity changed"); return false;
+                }
+                if mode == run.floating && (!same_frame(&frame, &run.initial) || game.w != run.client_w || game.h != run.client_h) {
+                    puts("floating bounds, drawable or display geometry changed"); return false;
+                }
+            }
+            if run.capture_access && !colors(name, &frame) { run.pixels_ok = false; }
+            var after: MacFrame;
+            if !game_frame(&game) || game.changes != changes || game.mode != mode
+                || !mac_frame(&after) || !same_frame(&frame, &after) || !geometry(&after, &game, mode) {
+                puts("window or SDL mode changed during observation"); return false;
+            }
+            run.pulses = game.pulses;
+            return true;
+        }
+        usleep(100000);
+    }
+    mac_record(name, &frame, &game);
+    puts("timed out waiting for the foreground window, SDL mode, drawable and a new presentation");
+    return false;
+}
+
+export fn observe(floating: i32, input: bool, capture: bool): i32 {
+    var run: Run = { floating: floating, capture_access: capture, pixels_ok: capture, ..default };
+    if !phase(&run, "initial", floating, 1, true) { return 1; }
+    if !input { puts("Quartz event posting unavailable; floating observation only"); return 1; }
+    if !mac_key(MacReturn, true, false, false) || !mac_key(MacReturn, false, false, false)
+        || !phase(&run, "plain-return", floating, 1, false) { return 1; }
+    if !mac_key(MacLeftOption, true, true, false) { return 1; }
+    defer mac_key(MacLeftOption, false, false, false);
+    if !mac_key(MacReturn, true, true, false) { return 1; }
+    // Keep Return down through the repeat. A keyup between the two
+    // keydowns would give SDL a second fresh press.
+    if !phase(&run, "fullscreen", convert(i32, WindowMode.Desktop), 2, false) { mac_key(MacReturn, false, true, false); return 1; }
+    var repeated = mac_key(MacReturn, true, true, true) && phase(&run, "held-return", convert(i32, WindowMode.Desktop), 2, false);
+    if !mac_key(MacReturn, false, true, false) || !repeated { return 1; }
+    if !mac_key(MacReturn, true, true, false) || !mac_key(MacReturn, false, true, false)
+        || !phase(&run, "restored", floating, 3, false) { return 1; }
+    if !received_returns() { puts("SDL Return delivery, modifiers or repeat sequence missing or incorrect"); return 1; }
+    return run.pixels_ok ? 0 : 1;
+}
