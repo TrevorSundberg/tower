@@ -16,7 +16,7 @@ fn script_linux_collect(w: ScriptWatch*, ticket: ScriptWatchTicket, key: u64, re
     if ready == WatchStatus.Lost { return ScriptWatchStatus.Lost; }
     if ready != WatchStatus.Ready { return ScriptWatchStatus.Io; }
     var size: usize = 0;
-    var read_status = watch_snapshot_presence(source.directory, source.name, scratch, room, &size);
+    var read_status = watch_sample_presence(source, scratch, room, &size);
     var status = ScriptWatchStatus.Io;
     if read_status == WatchStatus.Ready {
         status = script_push(w, ticket, key, revision, now, ScriptPresence.Present,
@@ -101,7 +101,7 @@ fn script_linux_pump(set: ScriptLinuxSet*, t: ScriptWatchTicket, revision: u64, 
         var row = &set.sources[i];
         var status = ScriptWatchStatus.Ok;
         if row.watch.name == null {
-            var opened = watch_open_presence(&row.watch, row.path.parent, row.path.name);
+            var opened = watch_subscribe(&row.watch, row.path.parent, row.path.name);
             if opened == WatchStatus.Missing {
                 status = script_push(&set.controller, t, row.path.key, revision, now, ScriptPresence.Missing, default);
             } else { if opened != WatchStatus.Ready { return ScriptWatchStatus.Io; } }

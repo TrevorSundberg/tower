@@ -16,6 +16,7 @@ import compiler.module_read_status;
 import host.driver_support;
 import host.driver_platform;
 import host.file_watch_linux;
+import temporal_file_watch_fixture;
 
 extern fn mkdtemp(template: u8*): u8*;
 extern fn unlink(path: u8*): i32;
@@ -31,6 +32,33 @@ extern fn setenv(key: u8*, value: u8*, overwrite: i32): i32;
 extern fn unsetenv(key: u8*): i32;
 extern fn __real_tower_reallocate(p: void*, count: usize, size: usize): void*;
 extern fn printf(format: u8*, phase: u8*, score: usize, compiles: usize, calls: usize): i32;
+extern fn __real_inotify_add_watch(fd: i32, path: u8*, mask: u32): i32;
+extern fn mkdir(path: u8*, mode: u32): i32;
+
+// Only this isolated fixture uses this relative parent. All resolver paths
+// are absolute. Interpose at the kernel call after the eligibility check.
+export fn __wrap_inotify_add_watch(fd: i32, path: u8*, mask: u32): i32 {
+    if driver_same(path, "arming") {
+        assert(rename("arming", "displaced") == 0 && rename("replacement", "arming") == 0);
+    }
+    return __real_inotify_add_watch(fd, path, mask);
+}
+
+fn check_parent_replacement(): void {
+    var set: ScriptLinuxSet = default;
+    var path: ScriptLinuxPath = { key: 1, parent: "arming", name: "leaf" };
+    assert(mkdir("arming", 448) == 0 && mkdir("replacement", 448) == 0);
+    assert(driver_write_file("arming/leaf", "a", 1) && driver_write_file("replacement/leaf", "b", 1));
+    assert(script_linux_dependencies(&set, 1, &path, 1) == ScriptWatchStatus.Ok);
+    var ticket = script_ticket(&set.controller);
+    var scratch: u8[2];
+    assert(script_linux_pump(&set, ticket, 1, 1, &scratch[0], sizeof(decltype(scratch))) == ScriptWatchStatus.Ok);
+    assert(script_equal(&set.controller.bindings[0].pending, ScriptPresence.Present,
+        init(SourceSnapshot) { data: "b", size: 1 }), "Watched and sampled different directories");
+    assert(script_linux_cancel(&set, ticket) == ScriptWatchStatus.Ok);
+    assert(unlink("arming/leaf") == 0 && unlink("displaced/leaf") == 0);
+    assert(rmdir("arming") == 0 && rmdir("displaced") == 0);
+}
 
 // Only the test client object's reallocations pass here. Arm after observation,
 // before submission. Match the entry path allocation in the private snapshot.
@@ -138,6 +166,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     var b: ScriptWatchResolver = default;
     var native = argc == 2 && driver_same(argv[1], "--native");
     assert(argc == 1 || native);
+    if native { watch_fixture(check_parent_replacement); }
     assert(script_watch_open_with(&b, module, 1, native ? script_native_install : script_checked_install));
     defer { assert(script_watch_close(&b)); }
     observed(&b); assert(submit(&b) == ScriptWatchStatus.Ok); result(&b, "first", 42, 1, 1);
