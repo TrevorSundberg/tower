@@ -161566,3 +161566,16 @@ reviewed source beside the newer generated Linux runtimes. The published review
 changes documentation only. Repair `c9a16fb3` owns the redundant compilation.
 Independent shared-pool assignment `c9b17c61` will capture guest and host
 stdout/stderr across two-script acceptance, refusal and recovery.
+
+The release manager verified all 96 entries in the sealed evidence packet
+(`60a2911e13617cbb74e8504796a722fe38b979142b3bf28857163768850ad1c4`),
+all 16 installed file hashes, and the package recipe against commit
+`df30469df648b8fd31b07dd3dd26a7fe3ab0f8b3`. Repackaging the installed ELF
+with the published SDL archive reproduced all 1,295,842 bytes. A second
+write to the same destination returned failure and preserved the archive.
+Independent RGB decoding of both desktop screenshots matched all 1,024,000
+pixels per backend against the retained display-list qualification. The raw
+output records before, during and after launch agreed on both desktops.
+These observations cover a virtual X11 output and a software-rendered Weston
+output. Physical display timing changes and hardware Wayland presentation
+of this package remain open.
