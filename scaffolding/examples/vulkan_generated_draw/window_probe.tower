@@ -1,0 +1,218 @@
+// Out-of-process observer for the sealed Win64 castle on an interactive desktop.
+import tower;
+import transition_report;
+
+struct Window {}
+struct Monitor {}
+struct Dc {}
+struct Point { x: i32; y: i32; }
+struct Rect { left: i32; top: i32; right: i32; bottom: i32; }
+struct MonitorInfo { size: u32; screen: Rect; work: Rect; flags: u32; }
+struct State { style: u32; outer: Rect; client: Rect; monitor: Monitor*; screen: Rect; }
+// Win64 INPUT union (32 bytes); KEYBDINPUT uses its first 24 bytes.
+struct Input { kind: u32; padding: u32; key: u16; scan: u16; flags: u32; time: u32; reserved: u32; extra: usize; tail: u64; }
+
+extern fn SetThreadDpiAwarenessContext(context: i64): void*;
+extern fn FindWindowExA(parent: Window*, after: Window*, class_name: u8*, title: u8*): Window*;
+extern fn GetWindowThreadProcessId(hwnd: Window*, pid: u32*): u32;
+extern fn GetForegroundWindow(): Window*;
+extern fn SetForegroundWindow(hwnd: Window*): i32;
+extern fn GetWindowLongA(hwnd: Window*, field: i32): u32;
+extern fn GetWindowRect(hwnd: Window*, rect: Rect*): i32;
+extern fn GetClientRect(hwnd: Window*, rect: Rect*): i32;
+extern fn ClientToScreen(hwnd: Window*, point: Point*): i32;
+extern fn MonitorFromWindow(hwnd: Window*, flags: u32): Monitor*;
+extern fn GetMonitorInfoA(monitor: Monitor*, info: MonitorInfo*): i32;
+extern fn SetWindowPos(hwnd: Window*, after: Window*, x: i32, y: i32, w: i32, h: i32, flags: u32): i32;
+extern fn SendInput(count: u32, events: Input*, size: i32): u32;
+extern fn PostMessageA(hwnd: Window*, msg: u32, wparam: usize, lparam: i64): i32;
+extern fn GetDC(hwnd: Window*): Dc*;
+extern fn ReleaseDC(hwnd: Window*, dc: Dc*): i32;
+extern fn GetPixel(dc: Dc*, x: i32, y: i32): u32;
+extern fn GetSystemMetrics(index: i32): i32;
+extern fn WTSQuerySessionInformationW(server: void*, session: u32, field: u32, data: u16**, bytes: u32*): i32;
+extern fn WTSFreeMemory(data: void*): void;
+extern fn GetTickCount64(): u64;
+extern fn Sleep(ms: u32): void;
+extern fn GetLastError(): u32;
+extern fn __getmainargs(argc: i32*, argv: u8***, env: u8***, expand: i32, startup: i32*): i32;
+extern fn strtoul(text: u8*, end: u8**, base: i32): u32;
+extern fn fflush(stream: void*): i32;
+extern fn ExitProcess(status: u32): void;
+
+var Caption: u32 = 12582912;
+var Popup: u32 = 2147483648;
+var StyleField: i32 = -16;
+var MinimizedOrMaximized: u32 = 553648128;
+var NoZOrderNoActivate: u32 = 20;
+var Keyboard: u32 = 1;
+var KeyUp: u32 = 2;
+var KeyB: u16 = 66;
+var KeyAlt: u16 = 18;
+var KeyEnter: u16 = 13;
+var CloseMessage: u32 = 16;
+var RemoteSessionMetric: i32 = 4096;
+var CurrentSession: u32 = 4294967295;
+var ClientProtocolType: u32 = 16;
+var PerMonitorAware: i64 = -3;
+var CastleTeal: u32 = 12558112; // COLORREF 0x00bf9f20
+var CastleOrange: u32 = 2121951; // COLORREF 0x002060df
+var CastleWhite: u32 = 16777215;
+var ProbeWidth: i32 = 511;
+var ProbeHeight: i32 = 293;
+var PhaseMs: u64 = 10000;
+enum Phase: u32 { Initial, Resized, Borderless, Decorated, Fullscreen, Restored }
+
+fn owned(hwnd: Window*, pid: u32): bool {
+    var owner: u32 = 0;
+    return hwnd != null && GetWindowThreadProcessId(hwnd, &owner) != 0 && owner == pid;
+}
+fn sample(hwnd: Window*, s: State*): bool {
+    var origin: Point = default;
+    var info: MonitorInfo = { size: convert(u32, sizeof(MonitorInfo)), ..default };
+    s.monitor = MonitorFromWindow(hwnd, 0);
+    if s.monitor == null || GetMonitorInfoA(s.monitor, &info) == 0
+        || GetWindowRect(hwnd, &s.outer) == 0 || GetClientRect(hwnd, &s.client) == 0
+        || ClientToScreen(hwnd, &origin) == 0 { return false; }
+    s.screen = info.screen;
+    s.client.left = origin.x; s.client.right += origin.x;
+    s.client.top = origin.y; s.client.bottom += origin.y;
+    s.style = GetWindowLongA(hwnd, StyleField);
+    return s.style != 0;
+}
+fn same(a: Rect, b: Rect): bool {
+    return a.left == b.left && a.right == b.right && a.top == b.top && a.bottom == b.bottom;
+}
+fn rect_line(format: u8*, r: Rect): void {
+    printf(format, convert(usize, bits(u32, r.left)), convert(usize, bits(u32, r.top)), convert(usize, bits(u32, r.right)), convert(usize, bits(u32, r.bottom)));
+}
+fn report(hwnd: Window*, s: State*, phase: Phase): void {
+    printf("phase=%u hwnd=%p style=0x%08x monitor=%p\n", convert(usize, phase), bits(usize, hwnd), convert(usize, s.style), bits(usize, s.monitor));
+    rect_line("monitor_ltrb=%d,%d,%d,%d\n", s.screen);
+    rect_line("window_ltrb=%d,%d,%d,%d\n", s.outer);
+    rect_line("client_ltrb=%d,%d,%d,%d\n", s.client);
+    printf("client_pixels=%ux%u foreground=%p tick=%llu\n", convert(usize, s.client.right-s.client.left),
+        convert(usize, s.client.bottom-s.client.top), bits(usize, GetForegroundWindow()), convert(usize, GetTickCount64()));
+    fflush(null);
+}
+fn matches(s: State*, phase: Phase, target: Rect): bool {
+    if (s.style & MinimizedOrMaximized) != 0 { return false; }
+    if phase == Phase.Fullscreen {
+        return (s.style & Popup) != 0 && (s.style & Caption) == 0 && same(s.outer, s.screen) && same(s.client, s.screen);
+    }
+    if phase != Phase.Initial && !same(s.client, target) { return false; }
+    if phase == Phase.Borderless { return (s.style & Popup) != 0 && same(s.outer, s.client); }
+    return (s.style & Popup) == 0 && (s.style & Caption) == Caption && s.outer.top < s.client.top;
+}
+
+// Read the composited desktop in physical pixels. The castle alternates its
+// clear color every 1600 ms. Check both sides of a white tile boundary too.
+fn background(s: State*, dc: Dc*): u32 {
+    var w = s.client.right - s.client.left; var h = s.client.bottom - s.client.top;
+    var tile = h / 15; if w / 11 < tile { tile = w / 11; }
+    if tile <= 1 { return 0; }
+    var x = s.client.left + (w - 7 * tile) / 2;
+    var y = s.client.top + (h - 9 * tile) / 2 + tile / 2;
+    var bg = GetPixel(dc, x - 1, y);
+    if (bg == CastleTeal || bg == CastleOrange) && GetPixel(dc, x, y) == CastleWhite
+        && GetPixel(dc, x + 2 * tile, y) == bg { return bg; }
+    return 0;
+}
+
+fn observe(hwnd: Window*, pid: u32, monitor: Monitor*, phase: Phase, target: Rect, s: State*): bool {
+    var start = GetTickCount64();
+    var first: u32 = 0;
+    while GetTickCount64() - start < PhaseMs {
+        if !owned(hwnd, pid) || !sample(hwnd, s) { puts("lost window identity or native geometry"); return false; }
+        if GetForegroundWindow() != hwnd { puts("game lost foreground"); report(hwnd, s, phase); return false; }
+        if s.monitor == monitor && matches(s, phase, target) {
+            var dc = GetDC(null);
+            if dc == null { puts("desktop DC unavailable"); return false; }
+            var pixel = background(s, dc); ReleaseDC(null, dc);
+            if pixel != 0 {
+                if first != 0 && pixel != first {
+                    report(hwnd, s, phase);
+                    printf("fresh_desktop_colors=%06x,%06x elapsed_ms=%llu\n", convert(usize, first), convert(usize, pixel), convert(usize, GetTickCount64()-start), 0);
+                    fflush(null); return true;
+                }
+                first = pixel;
+            }
+        } else { first = 0; }
+        Sleep(40);
+    }
+    report(hwnd, s, phase);
+    printf("geometry_or_fresh_castle_timeout first_color=%06x\n", convert(usize, first), 0, 0, 0);
+    return false;
+}
+fn keyboard(hwnd: Window*, pid: u32, alt: bool): bool {
+    if !owned(hwnd, pid) || GetForegroundWindow() != hwnd { puts("input requires foreground game"); return false; }
+    var keys: Input[4] = default;
+    var key = KeyB;
+    var count: u32 = 0;
+    if alt { key = KeyEnter; keys[count++] = {kind: Keyboard, key: KeyAlt, ..default}; }
+    keys[count++] = {kind: Keyboard, key: key, ..default};
+    keys[count++] = {kind: Keyboard, key: key, flags: KeyUp, ..default};
+    if alt { keys[count++] = {kind: Keyboard, key: KeyAlt, flags: KeyUp, ..default}; }
+    return SendInput(count, &keys[0], convert(i32, sizeof(Input))) == count;
+}
+fn probe(pid: u32): bool {
+    if SetThreadDpiAwarenessContext(PerMonitorAware) == null { puts("physical pixel context unavailable"); return false; }
+    printf("pid=%u SM_REMOTESESSION=%u INPUT_bytes=%u\n", convert(usize, pid), convert(usize, GetSystemMetrics(RemoteSessionMetric)), sizeof(Input), 0);
+    var protocol: u16* = null; var bytes: u32 = 0;
+    if WTSQuerySessionInformationW(null, CurrentSession, ClientProtocolType, &protocol, &bytes) != 0 {
+        defer WTSFreeMemory(bits(void*, protocol));
+        if protocol == null || bytes < convert(u32, sizeof(u16)) { puts("invalid WTS session protocol"); return false; }
+        printf("WTSClientProtocolType=%u (0 console, 2 RDP)\n", convert(usize, *protocol), 0, 0, 0);
+    } else { printf("WTS session protocol unavailable error=%u\n", convert(usize, GetLastError()), 0, 0, 0); }
+    var hwnd: Window* = null;
+    var start = GetTickCount64();
+    while GetTickCount64() - start < PhaseMs {
+        hwnd = FindWindowExA(null, hwnd, null, "Tower Vulkan Window");
+        if owned(hwnd, pid) { break; }
+        if hwnd == null { Sleep(50); }
+    }
+    if !owned(hwnd, pid) { puts("could not find game title owned by supplied PID"); return false; }
+    if GetForegroundWindow() != hwnd { SetForegroundWindow(hwnd); Sleep(150); }
+    var s: State;
+    if !sample(hwnd, &s) { puts("cannot sample initial monitor"); return false; }
+    var monitor = s.monitor;
+    var target: Rect = default;
+    if !observe(hwnd, pid, monitor, Phase.Initial, target, &s) { return false; }
+    var x = s.screen.left + 80; var y = s.screen.top + 90;
+    target = {left: x, top: y, right: x + ProbeWidth, bottom: y + ProbeHeight};
+    // Keep the measured non-client margins when requesting a physical client rectangle.
+    if SetWindowPos(hwnd, null, x + s.outer.left - s.client.left, y + s.outer.top - s.client.top,
+        ProbeWidth + s.outer.right - s.outer.left - (s.client.right-s.client.left),
+        ProbeHeight + s.outer.bottom - s.outer.top - (s.client.bottom-s.client.top), NoZOrderNoActivate) == 0 {
+        puts("SetWindowPos failed"); return false;
+    }
+    if !observe(hwnd, pid, monitor, Phase.Resized, target, &s) { return false; }
+    var resized = s;
+    var phases: Phase[4] = {Phase.Borderless, Phase.Decorated, Phase.Fullscreen, Phase.Restored};
+    foreach (var phase in &phases) {
+        if !keyboard(hwnd, pid, phase == Phase.Fullscreen || phase == Phase.Restored) { puts("SendInput failed"); return false; }
+        if !observe(hwnd, pid, monitor, phase, target, &s) { return false; }
+        if !same(s.screen, resized.screen) { puts("monitor bounds changed"); return false; }
+        if (phase == Phase.Decorated || phase == Phase.Restored)
+            && (!same(s.outer, resized.outer) || s.style != resized.style) { puts("decorated frame did not return"); return false; }
+    }
+    return owned(hwnd, pid) && PostMessageA(hwnd, CloseMessage, 0, 0) != 0;
+}
+fn window_probe(): void {
+    var argc: i32; var argv: u8**; var env: u8**; var startup: i32 = 0;
+    if __getmainargs(&argc, &argv, &env, 0, &startup) != 0 || argc != 2 {
+        puts("usage: window_probe GAME_PID | --check-report"); fflush(null); ExitProcess(2);
+    }
+    if strcmp(argv[1], "--check-report") == 0 {
+        var ok = transition_report();
+        fflush(null);
+        if ok { ExitProcess(0); }
+        ExitProcess(1);
+    }
+    var end: u8*;
+    var pid = strtoul(argv[1], &end, 10);
+    if pid != 0 && *end == 0 && probe(pid) { puts("posted WM_CLOSE"); fflush(null); ExitProcess(0); }
+    puts("window probe failed");
+    fflush(null); ExitProcess(1);
+}
+window_probe();

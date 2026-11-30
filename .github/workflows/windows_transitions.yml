@@ -1,0 +1,27 @@
+name: Native Windows live window transitions
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  transitions:
+    runs-on: windows-2022
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Exercise the sealed interactive game on SwiftShader
+        shell: pwsh
+        run: ./scaffolding/examples/vulkan_generated_draw/check_transitions.ps1
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: windows-swiftshader-window-transitions
+          path: |
+            windows-transitions/
+            !windows-transitions/package/
+          if-no-files-found: error
