@@ -158874,3 +158874,45 @@ browser compiler recipe contains none of the modified edit or oracle
 modules. The Linux build command compiles the edit helper from source
 when invoked. Job 693baa75 will measure whether the repaired publisher
 can reuse a converged link without scanning all fixed inputs every save.
+
+### Public bound-vertex colors on a Wayland browser moved between outputs
+
+Receipt `15107cec-5264-4f80-a89c-c9587dc40c6a` failed visible presentation
+on host 12. The manager verified all 200 indexed files in the evidence
+archive (SHA-256 `5667447b42fe8193af8fd7f94a4823b0b06edb8cc7c8bddef221d0e32022172e`).
+The seven HTTP 200 responses in the native browser matched their source
+blobs at `d380abca`, the Pages files at `eb9510db` and the previous
+two-triangle packet. The HTML and both JavaScript modules also matched
+at launch and completion. [Public sample](https://tower-lang.org/shader_vertex_color/)
+
+One native Ozone window in Chromium 159.0.8154.6 (Sway container 7)
+used a discrete RTX 3090 through Vulkan, driver 565.57.01. Sway used
+Pixman and Chromium reported software compositing. The worker moved the
+window through Sway IPC. The browser reported the output's scale at
+each step and kept the canvas backing at 64×32. The manager checked the
+combined 16,384 mapped bytes at each of the eight button selections
+against the earlier independent Tower CPU frames.
+
+| Window state | Output and browser scale | Viewport (CSS pixels) | Browser canvas origin (device pixels) | Sway canvas origin (device pixels) |
+| --- | ---: | --- | --- | --- |
+| Initial | 1 | 1060×620 | 32, 88 | 192, 368 |
+| Moved | 1.5 | 1060×620 | 48, 132 | 185, 522 |
+| Resized | 1.5 | 920×504 | 48, 132 | 290, 609 |
+| Returned | 1 | 920×504 | 32, 88 | 262, 426 |
+
+Using the heading above the canvas, the manager located a unique matching
+patch in each independently decoded Sway output. All eight browser crops
+and all eight Sway crops were opaque white, including a one-pixel margin.
+All 2,048 pixels differed from the selected reference in every crop.
+The failure was present before the first move. In a separate 1× run,
+the two capture pairs were also white, then both canvas bitmap PNGs
+matched their CPU references. This locates the observed loss after a
+readable canvas and leaves its cause within the display path unresolved.
+
+Sway 1.10.1 and wlroots 0.18.2 initialized NVIDIA GLES2 on renderD129,
+but GBM device creation failed during compositor startup. The separate
+positive GPU-backed Wayland receipt `c12f58fe` used a different shader
+sample and an RTX 3060 Laptop GPU. Job `9cf931e2` requests the two-triangle
+test on a working GPU-backed compositor. This review changes documentation
+only. The source, shader and runtime binaries have no performance change
+to measure.

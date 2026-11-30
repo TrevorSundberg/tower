@@ -33,11 +33,20 @@ You can also reach it from the Playground's **WebGPU bound vertex colors**
 link. [Open the hosted sample](https://tower-lang.org/shader_vertex_color/)
 
 The sample keeps each 64×32 frame at one device pixel per texel at
-visual viewport scale 1. On an RTX 3090, both visible frames matched
+visual viewport scale 1. On an RTX 3090 under X11, both visible frames matched
 the CPU reference in Chromium at device scales 1, 1.375, 2 and 2.625,
 including after resize. The mobile checks used Pixel 7 emulation.
 The earlier hosted build `2b20c284` had correct GPU readbacks but
 differed from the reference at 243 displayed pixels per frame at 2.625×.
+
+On native Wayland with Sway's Pixman renderer and Chromium 159 software
+composition, the public sample appeared as a white 64×32 rectangle.
+The RTX 3090 returned both expected GPU images at 1×, after moving to a
+1.5× output, after resizing and after returning to 1×. Both the browser
+screenshot and Sway's output showed white at all four stages. A separate
+1× check also recovered both correct images from the canvas bitmap.
+Visible presentation of this sample with an accelerated Wayland compositor
+remains unverified.
 
 Download the [tested browser sample](../../../../docs/evidence/shader_vertex_color/webgpu.zip)
 and run these commands in the download directory.
