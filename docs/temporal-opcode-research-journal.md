@@ -160981,3 +160981,32 @@ bytes. The five device modules matched the one- and four-job outputs.
 The raw trace contained six draws and three successful submits and waits.
 These native test sources are outside the Playground asset manifest. The
 existing deployment and its compiler build provenance apply to this change.
+
+### Desktop and mobile delivery check for the smooth Vulkan compiler
+
+Rendering job `642afdf6` ran the ordinary deployment verifier against the
+public Git distribution at `058f8c347e2dabd5501f9738e0c24a0311c290aa`.
+Chromium 159 passed the desktop, Pixel 7 emulation and Linux default-target
+checks. Its first launch lacked libnspr4.so. With the recorded Chromium
+library path the same verifier completed and both browser error lists were
+empty. The released Linux CLI emitted the 844-byte smooth vertex and
+348-byte fragment modules, and both passed Vulkan 1.1 SPIR-V validation.
+
+The manager checked all 126 indexed evidence files in archive
+`911d5c846618db748a2fde5d8e86a1f850c565aa882501e7b8d41dcdb3671d00`.
+All 199 manifest entries matched Git blobs (227,069,499 bytes). Unpacking
+the public compiler archive reproduced all 72 installed file hashes. The
+two changed editable rows matched the emitter and driver in `f623ce4d`,
+and both emitted modules matched the prior Vulkan device inputs.
+
+At 10:35 UTC on November 30 the delivery job accepted Jenkins candidate
+`7146fd9047c043bbbbf9c41221a30ccc3fac6b0d` and skipped upload because
+that revision was already live. The public site returned HTTP 404 for
+`downloads/f623ce4d-linux-x64.tar.gz`. Its manifest omitted the archive
+and it served the two earlier editable rows. Hosted browser verification
+requires a successor Jenkins artifact containing the compiler and sources.
+The GitHub download returned the qualified bytes with SHA-256
+`0e8073097e1736c36c250d783c8c88f4ac6d5b0528638ba905d6d2320821fdf5`.
+This delivery check changes no executable and includes no new performance
+measurements. [Pages prepare job](https://github.com/TrevorSundberg/tower/actions/runs/46401375067/job/141788425704)
+· [Linux compiler download](https://raw.githubusercontent.com/TrevorSundberg/tower/7e7264a788eeb10bdb4d22c51c4b987eb02676f5/playground/examples/downloads/f623ce4d-linux-x64.tar.gz)
