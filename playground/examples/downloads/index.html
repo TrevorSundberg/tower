@@ -19,6 +19,7 @@
   <ul>
     <li><a href="./tower-shader-window-a4586805-macos-universal.tar.gz" download="Tower-Shader-Window-macOS-universal.tar.gz">Download the macOS shader window (6.4 MB)</a></li>
     <li><a href="./tower-vulkan-window-b63a32f8-linux-x64.tar.gz" download>Download the Linux x86-64 castle (1.3 MB)</a></li>
+    <li><a href="./tower-vulkan-window-60c00e53-win64.zip" download>Download the Windows x64 castle (1.2 MB)</a></li>
   </ul>
   <h2>Run the macOS shader window</h2>
   <p>This universal app draws color bands on Apple silicon and Intel Macs running macOS 12 or later. It requires a Metal device that supports Vulkan 1.3 dynamic rendering through the bundled MoltenVK.</p>
@@ -33,5 +34,10 @@ bin="$app/Contents/MacOS/TowerVulkanWindow"
   <p>Omit <code>--frames 120</code> to run until you close the window. For the default window, open the extracted app in Finder. Its component list and licenses are in <code>Contents/Resources/Notices/</code>.</p>
   <h2>Run the Linux castle</h2>
   <p>Extract the archive, enter <code>tower-vulkan-window</code> and run <code>./open</code>. Run <code>./open --list-display-modes</code> to find your display ID. For fullscreen, run <code>./open --display ID --desktop</code>, replacing ID with the listed number. For exclusive mode, put <code>./open --display ID</code> before a complete <code>--exclusive</code> line from that display. The game requires a Vulkan 1.3 display driver with dynamic rendering.</p>
+  <h2>Run the Windows castle</h2>
+  <p>Choose <strong>Extract All</strong> on the ZIP, open the <code>tower-vulkan-window</code> folder and double-click <code>tower_vulkan_window.exe</code>. Keep <code>SDL3.dll</code> beside the game. It uses the Vulkan loader and Vulkan 1.3 display driver installed on your PC and requires dynamic rendering.</p>
+  <p>In PowerShell in the extracted folder, list displays and their modes with</p>
+  <pre><code>.\tower_vulkan_window.exe --list-display-modes</code></pre>
+  <p>For desktop fullscreen, run <code>.\tower_vulkan_window.exe --display ID --desktop</code>, replacing <code>ID</code> with a listed display ID.</p>
 </main></body>
 </html>
