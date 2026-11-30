@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Linux x64 host with LLVM 19 tools and GNU Win64 target libraries.
 set -euo pipefail
-if [[ $# != 1 && ! ( $# == 2 && $2 =~ ^(--generated-draw|--bound-vertex|--perspective|--display-probe)$ ) ]]; then
-    echo "usage: $0 NEW_OUTPUT_DIRECTORY [--generated-draw|--bound-vertex|--perspective|--display-probe]" >&2
+if [[ $# != 1 && ! ( $# == 2 && $2 =~ ^(--generated-draw|--bound-vertex|--perspective|--three-quarter|--display-probe)$ ) ]]; then
+    echo "usage: $0 NEW_OUTPUT_DIRECTORY [--generated-draw|--bound-vertex|--perspective|--three-quarter|--display-probe]" >&2
     exit 2
 fi
 : "${MINGW_SYSROOT:?absolute x86_64-w64-mingw32 sysroot}" "${MINGW_GCC_LIB:?target directory containing libgcc.a and libatomic.a}"
@@ -48,7 +48,7 @@ if [[ ${2:-} == --generated-draw ]]; then
     cp count.spv triangle.spv draw_color.spv initial.bin inputs.bin color.bin zero.bin three.bin "$draw/run.cmd" "$out/"
 fi
 
-if [[ ${2:-} == --bound-vertex || ${2:-} == --perspective || ${2:-} == --display-probe ]]; then
+if [[ ${2:-} == --bound-vertex || ${2:-} == --perspective || ${2:-} == --three-quarter || ${2:-} == --display-probe ]]; then
     probe=window_probe
     if [[ $2 != --display-probe ]]; then probe=vertex_window_probe; fi
     link_executable "$draw/window_probe.tower" "$probe" --link "$SDL3_ROOT/lib/x64/SDL3.lib" \
@@ -64,13 +64,21 @@ if [[ ${2:-} == --bound-vertex ]]; then
 cd6708d5765719ac37ee7e2b838c243b1fc0ac23f5c6f453481e686059b6e447  fragment.spv
 HASHES
 fi
-if [[ ${2:-} == --perspective ]]; then
+if [[ ${2:-} == --perspective || ${2:-} == --three-quarter ]]; then
     source "$draw/build_env"
-    "$tc" "$here/shader_vertex_color/smooth_vertex.tower" --target vulkan1.1 --shader-stage vertex --entry perspective -o perspective_vertex.spv --depfile perspective_vertex.d
-    "$tc" "$here/shader_vertex_color/smooth_fragment.tower" --target vulkan1.1 --shader-stage fragment --entry pixel -o smooth_fragment.spv --depfile smooth_fragment.d
-    for module in perspective_vertex smooth_fragment; do spirv-val --target-env vulkan1.1 "$module.spv"; done
-    sha256sum --check <<'HASHES'
-fc6e7255aec78c1d23dd93e13ae3cacd6e9cb5eac28a314650df3fee690f8ad7  perspective_vertex.spv
-42b2c8e137924f509b020c2133fcd9133a2542c00d205c6ad6179aee269f4094  smooth_fragment.spv
-HASHES
+    sample=$here/shader_vertex_color
+    fragment=smooth_fragment
+    source_file=$sample/smooth_fragment.tower
+    entry=pixel
+    if [[ $2 == --three-quarter ]]; then
+        fragment=three_quarter_fragment
+        source_file=$sample/literal_factors.tower
+        entry=three_quarters
+    fi
+    "$tc" "$sample/smooth_vertex.tower" --target vulkan1.1 --shader-stage vertex --entry perspective -o perspective_vertex.spv --depfile perspective_vertex.d
+    "$tc" "$source_file" --target vulkan1.1 --shader-stage fragment --entry "$entry" -o "$fragment.spv" --depfile "$fragment.d"
+    for module in perspective_vertex "$fragment"; do
+        spirv-val --target-env vulkan1.1 "$module.spv"
+        grep -F "  $module.spv" "$sample/linux/window.sha256" | sha256sum --check
+    done
 fi
