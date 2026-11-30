@@ -124058,3 +124058,28 @@ build supports address and thread instrumentation; source UBSan and browser
 driver instrumentation remain open. The self-contained ZIP was extracted,
 checksummed, served on loopback and used for the hardware run. Review and
 publication belong to the rendering manager.
+
+### Explicit checked WebGPU compute on host 11
+
+Assignment 53957b55 starts at clean rendering source 48c5485b, whose parent
+ee475c75 contains the compiler implementation. The producer 11d4c2fc archive
+matched its 3,889,237-byte receipt and SHA-256
+4de2914ef0019b7d045dd02c05743c3b0f2695fbe8ba792c7acd85d0f80b4a08.
+Its driver rejected an explicit WebGPU compute invocation before opening the
+frontend. The normal driver already calls word_shader with the checked program
+world. That function reads the exported Foundation definition and its parameter
+and body entities while the owning program is live. It emits one invocation
+index, loads and stores the same storage-array element and disposes private
+emission state before driver publication. The profile affects the optional
+third fragment parameter. Only the driver's explicit stage admission and
+diagnostics needed changing. Vulkan retains its compute default.
+
+The sample binds 36 bytes at offset 256 in one 304-byte allocation. It
+dispatches nine workgroups of local size one, copies all bytes to a separate
+readback buffer and waits for queue completion. Native Tower supplies the
+input and expected files through a separately linked call to mix_word.
+An early fixture generator attempted a checked u32-to-u8 conversion before
+masking the low byte and stopped on the first larger word. Masking first
+made the serialization valid through 0xffffffff. Run commands, SPIR-V and
+local WGSL are in the compute example. Hardware, timing and instrumentation
+results follow in the verification entry.
