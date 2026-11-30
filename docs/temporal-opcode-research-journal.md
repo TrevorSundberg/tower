@@ -164170,3 +164170,45 @@ A fresh custom-domain build marker and catalog checksum matched deployed revisio
 The restored generation reused all 25 objects. Its three reactor images matched the cold build byte for byte and an independent XOR guest printed `4` after every step. The equal-output generation still invoked every compiler and linker entry. Each timing is one observation. The local 893-file release took 50.421 s for its first rebuild and 1.699 s for restoration, with the same entry counts. Its reactor hashes differ from the hosted generation.
 
 The receiver streamed all 416 indexed members of worker evidence `d8dfb4da-ac24-4d5e-bb13-5952688ad9a3` (SHA-256 `0f6b06da0cd16b5a54a5ae93a6aa0cdd5dc449ba890bd98dd8b3e9ae5394c07f`), recounted both compiler traces and checked both short-read projects against the published catalog. Jenkins #155 tested a revision containing the editor and withheld its artifact after desktop and mobile shared-canvas pixel checks failed. The existing CI repair owns that failure. Checking the common Input pane on the public site still needs a containing deployment. The browser package qualification continues separately. Worker `e6e6a98b` will test extending the current single-edited-path object reuse to batches of existing compiler sources. This review updates the research record and reuses the published site assets.
+### Live resolution changes on a fullscreen Wayland output
+
+Rendering job `4e8fb7ab-fe79-4daf-80bc-3fe6ae6d6082` ran the published
+`b111f81d` Linux castle twice with `./open --desktop --frames 1080`.
+Sway 1.10.1 drove one private headless output through NVIDIA GBM and GLES2.
+The game used Wayland, SDL 3.2.24 and Vulkan FIFO on the GeForce RTX 3060
+Laptop GPU with driver 615.71.09. The manager matched the running ELF
+and loaded SDL library in both runs to the released archive, SHA-256
+`811fca8f1d3d118c1fd9646460ae22fcb64358e4298e7297cff8aa1a99b4114d`.
+
+After both background colors had appeared, the worker used `swaymsg` to
+change the active output to 912×517 and then restore 640×400. The output
+kept its ID, scale 1 and 60 Hz timing. In each run the same process and
+focused fullscreen client filled the output throughout. In the protocol
+trace one Wayland surface and toplevel received the new configurations
+and kept committing buffers. All 1,081 recorded presents used the
+swapchain and image index returned by the corresponding acquire. The
+first presentation mapped a 720×450 window before desktop fullscreen.
+
+| Fullscreen output and drawable | Frames presented in the trace | Presents returning suboptimal | White castle pixels per capture |
+| --- | ---: | ---: | ---: |
+| 640×400 at launch | 114 | 12 | 25,688 |
+| 912×517 after the mode change | 96 | 11 | 43,928 |
+| 640×400 after restoration | 870 | 12 | 25,688 |
+
+The manager decoded two compositor captures per size and run. All
+3,934,016 RGB pixels matched the tile positions and alternating colors
+computed from the published game source. Both games counted 1,080
+fullscreen frames, exited 0, and left an output state and desktop PNG
+identical to their pre-launch copies. Each run logged 39 swapchains.
+Job `f1e252b4-3099-4f48-b0b9-a0f1ce859754` investigates the repeated
+creations while the extent stayed the same.
+
+Grim failed its row-stride check during a 913-pixel-wide pilot, leaving
+that size without a pixel result. Sway exited 139 during cleanup after
+the traced game's final desktop capture. Both Sway and the observer
+exited 0 in the ordinary repeat. GFXReconstruct 0.9.18 omitted an unknown
+device feature structure from its capture. These runs measured virtual
+output presentation. Physical monitor scanout and frame timing remain
+unmeasured. The manager verified all 139 indexed files in the 377,376-byte
+archive, SHA-256 `2e4f9d1ff6b8da402d2ca5f1a0c17b12eaabd13d51fbb149eed9f3366fe66260`.
+The review changes documentation only.

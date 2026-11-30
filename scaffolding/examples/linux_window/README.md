@@ -35,6 +35,12 @@ On an NVIDIA-backed Sway virtual output, the earlier `b111f81d` package listed o
 640×400 at 60 Hz. The exclusive window covered that output, and the desktop
 returned after the game exited. [Capture and timing checks](../../../docs/temporal-opcode-research-journal.md#exclusive-timing-of-the-packaged-castle-on-nvidia-wayland)
 
+In desktop fullscreen (`./open --desktop`), the same `b111f81d` window
+kept presenting as Sway changed its virtual output from 640×400 to
+912×517 and back at 60 Hz. The castle recentered at each size and the
+original desktop returned after exit.
+[Live resolution-change evidence](../../../docs/temporal-opcode-research-journal.md#live-resolution-changes-on-a-fullscreen-wayland-output)
+
 ### Reproduce the Linux game archive
 
 Use the qualified Linux x64 ELF from the startup-display producer packet (`5cf8148a-0d56-4410-9fdb-32880480fe39`, member `./bin/game`). The integrated game at `b63a32f8` reproduced the producer object. [Linux build and link commands](https://github.com/TrevorSundberg/tower/blob/b63a32f896a3dd8b9c00e6bf05b3751554fb891a/scaffolding/examples/tower_vulkan_window.md#build-and-open)
