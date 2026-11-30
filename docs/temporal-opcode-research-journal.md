@@ -148269,3 +148269,13 @@ on guest stdout for those requests and on diagnostics for all 16,
 including failure and cancellation. No repeatable end-to-end speedup was
 measured. The staged client checks a restricted class of direct calls and
 a single forwarder. Its trial source is separate from this Fast release.
+### Flat u32 inter-stage values in the WebGPU indirect sample
+
+Host 11 started from public 10784206 and the published fafc398a Linux
+distribution. Translating its existing Vulkan vertex SPIR-V with the
+pinned naga-wasi-cli 0.1.0 produced unsigned WGSL
+`extractBits((_e14 - 1u), 0u, 16u)`. At index zero that yields 65535.
+The WebGPU lowering now expresses the i16-to-u32 conversion by extracting
+from signed i32 bits before reinterpreting the extended word as unsigned.
+The coordinator still borrows the checked program for one synchronous
+emission. The public Vulkan encoding is the byte-for-byte control.

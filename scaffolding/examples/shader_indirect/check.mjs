@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 
 const [url,out,fixture,mode] = process.argv.slice(2);
 if (!['defaults','hardware'].includes(mode)) throw Error('Usage: URL OUTPUT NATIVE_FIXTURE defaults|hardware');
+const flat = new URL(url).searchParams.has('flat');
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const save = (name, bytes) => writeFile(join(out,name),bytes);
 const json = (name,value) => save(name,JSON.stringify(value,null,2));
@@ -56,7 +57,25 @@ try {
       device.addEventListener('uncapturederror',e => log('uncaptured',e.error.message));
       return device;
     };
-    observe(GPUDevice,'createShaderModule',([d]) => { t.modules[d.label] = d.code; return [d.label]; });
+    observe(GPUDevice,'createShaderModule',([d],module) => { t.modules[d.label] = d.code; return [d.label,id(module)]; });
+    const pipeline = GPUDevice.prototype.createRenderPipelineAsync;
+    GPUDevice.prototype.createRenderPipelineAsync = async function(descriptor) {
+      const result = await pipeline.call(this,descriptor);
+      log('createRenderPipelineAsync',id(result),id(descriptor.vertex.module),id(descriptor.fragment.module));
+      // Pair the checked flat fragment with the existing position-only vertex on this device.
+      window.checkMismatch = async code => {
+        const vertex = this.createShaderModule({label:'position-only control',code});
+        const info = await vertex.getCompilationInfo();
+        if (info.messages.some(m => m.type === 'error')) throw Error('Control vertex failed compilation');
+        try {
+          await pipeline.call(this,{...descriptor,vertex:{...descriptor.vertex,module:vertex}});
+        } catch (error) {
+          return {name:error.name,reason:error.reason,message:error.message};
+        }
+        throw Error('Position-only vertex linked to flat fragment');
+      };
+      return result;
+    };
     observe(GPUDevice,'createBuffer',([d],b) => [id(b),d.label,d.size,d.usage]);
     observe(GPUDevice,'createBindGroup',([d],g) => {
       const r = d.entries[0].resource;
@@ -111,7 +130,8 @@ try {
     assert.match(initial.adapter.backend,/vulkan/i);
     assert.match(initial.adapter.type,/discrete/i);
   }
-  for (const name of ['count','triangle','draw_color']) {
+  const stages = flat ? ['flat_vertex','flat_fragment'] : ['triangle','draw_color'];
+  for (const name of ['count',...stages]) {
     const path = 'shaders/' + name + '.wgsl';
     const bytes = Buffer.from(initial.modules[path]);
     assert.deepEqual(bytes,await readFile(new URL(path,import.meta.url)));
@@ -123,6 +143,21 @@ try {
   const storage = initial.events.find(e => e[0] === 'createBindGroup' && e[2] === command[1]);
   const uniform = initial.events.find(e => e[0] === 'createBindGroup' && e !== storage);
   const pipelines = initial.events.filter(e => e[0] === 'setPipeline');
+  const raster = initial.events.find(e => e[0] === 'createRenderPipelineAsync');
+  assert.deepEqual(raster.slice(1),[pipelines[1][1],...stages.map(name => initial.events.find(e =>
+    e[0] === 'createShaderModule' && e[1] === 'shaders/' + name + '.wgsl')[2])]);
+  if (flat) {
+    assert.equal(uniform,undefined);
+    assert.ok(initial.events.every(e => e[0] !== 'createBuffer' || !(e[4] & 64))); // UNIFORM
+    for (const stage of stages)
+      assert.match(initial.modules['shaders/' + stage + '.wgsl'],/@location\(0\) @interpolate\(flat\) \w+: u32/);
+    const control = await readFile(new URL('shaders/triangle.wgsl',import.meta.url),'utf8');
+    const mismatch = await page.evaluate(code => window.checkMismatch(code),control);
+    await json('mismatch.json',mismatch);
+    assert.equal(mismatch.name,'GPUPipelineError');
+    assert.equal(mismatch.reason,'validation');
+    assert.match(mismatch.message,/location[^\n]*0/i);
+  }
   assert.deepEqual(command.slice(3),[284,396]);
   assert.deepEqual(storage.slice(3),[256,4]);
   assert.equal(256 % initial.alignment,0);
@@ -139,6 +174,8 @@ try {
     await page.locator('#size').evaluate((e,v) => { e.value = v; },size);
     for (const [index,enabled] of [0,1,1,0].entries()) {
       const prefix = size + '-' + index + '-' + (enabled ? 'triangle' : 'clear');
+      const first = flat && index >= 2 ? 4 : 0;
+      if (flat) await page.locator('#first').evaluate((e,v) => { e.value = String(v); },first);
       const result = await page.evaluate(async input => {
         const {bytes,...frame} = await (await window.indirectReady).draw(input);
         await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
@@ -151,19 +188,21 @@ try {
       assert.deepEqual(history,[
         ['createBuffer',staging,'frame readback',length,9],
         ['copyBufferToBuffer',seeds[1],4*enabled,command[1],256,4],
+        ...(flat ? [['copyBufferToBuffer',seeds[1],first === 4 ? 8 : 0,command[1],264,4]] : []),
         pipelines[0],['setBindGroup',0,storage[1]],['dispatchWorkgroups',1],['end'],
-        pipelines[1],['setBindGroup',0,uniform[1]],['drawIndirect',command[1],256],['end'],
+        pipelines[1],...(flat ? [] : [['setBindGroup',0,uniform[1]]]),['drawIndirect',command[1],256],['end'],
         ['copyBufferToBuffer',command[1],0,staging,0,commandBytes],
         ['copyTextureToBuffer',staging,pixelsOffset,stride],['submit',1],['onSubmittedWorkDone'],
         ['mapAsync',1,0,length],['getMappedRange',0,length],['unmap',staging],['destroy',staging]]);
       assert.equal(count,enabled ? 3 : 0);
       const mapped = Buffer.from(raw,'base64');
       await save(prefix + '.map',mapped);
-      const expectedPacket = execFileSync(fixture,[enabled ? 'three' : 'zero']);
+      const expectedPacket = execFileSync(fixture,[(enabled ? 'three' : 'zero') + (first ? '_four' : '')]);
       assert.deepEqual(mapped.subarray(0,commandBytes),expectedPacket);
       assert.equal(mapped.length,length);
       assert.equal(size,width + 'x' + height);
-      const oracle = execFileSync(fixture,[enabled ? 'triangle' : 'clear',String(width),String(height)],
+      const triangle = flat ? (first ? 'flat-four' : 'flat-zero') : 'triangle';
+      const oracle = execFileSync(fixture,[enabled ? triangle : 'clear',String(width),String(height)],
         {maxBuffer:width*height*4 + 4096});
       for (let y=0;y<height;y++) {
         const start = pixelsOffset + y*stride;
@@ -176,14 +215,14 @@ try {
         'from PIL import Image; import sys; im=Image.open(sys.argv[1]); assert im.size==tuple(map(int,sys.argv[2:])); sys.stdout.buffer.write(im.convert("RGBA").tobytes())',
         png,String(width),String(height)],{maxBuffer:oracle.length+4096});
       if (!pixels.equals(oracle)) throw Error('Compositor pixel mismatch at ' + prefix);
-      if (size === '720x450' && index < 2) {
+      if (size === '720x450' && (index < 2 || flat && index === 2)) {
         await page.screenshot({path:join(out,prefix + '.page.png')});
         execFileSync('python3',['-c',
           'from PIL import ImageGrab; import os,sys; ImageGrab.grab(xdisplay=os.environ["DISPLAY"]).save(sys.argv[1])',
           join(out,prefix + '.desktop.png')]);
       }
       await save(prefix + '.cpu.rgba',oracle);
-      console.log(prefix,'count',count,'mapped',mapped.length,digest(mapped),'pixels',digest(pixels));
+      console.log(prefix,'firstVertex',first,'count',count,'mapped',mapped.length,digest(mapped),'pixels',digest(pixels));
     }
   }
 
@@ -198,6 +237,8 @@ try {
   const samples = await page.evaluate(async cpu => {
     const api = await window.indirectReady;
     const samples = [];
+    const first = document.querySelector('#first');
+    first.value = '0';
     for (const size of ['511x293','720x450']) {
       document.querySelector('#size').value = size;
       const references = cpu[size].map(s => Uint8Array.fromBase64(s));
