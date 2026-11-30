@@ -46,6 +46,7 @@
     "downloads/ebbb0270-linux-x64.tar.gz": "3f447dd8bd9e3d1f1d23fbbbee22124c8aee105f38c69d7a7e662f877b668c04",
     "downloads/fafc398a-linux-x64.tar.gz": "3ec9444eb483a32792052a9a4f28c8636b45c6aa76c424ca1c2cc966a762e57b",
     "downloads/install.sh": "18c41af8838eeafe2abaf8310fd3f98d296b063124a0cdc5fc2bdae9edd4fd88",
+    "downloads/temporal_fare_meter.html": "3d798a9b35bc0f655c694438815ba3fe462df87a92e857cbb018f3668bc74df1",
     "examples.json": "383ab231d6f8360b836187dbba83ec630a46e3d8c6b84e52dc4e59d65a04089d",
     "execution-worker.js": "6cce1727ccb8d11056952df8f3fc5324bf40d26c792b7c7e363a03275e342222",
     "execution-worker.js.map": "285babaf72504e2b0db9cd3b752e2a394234bdedaf41f951c529ff67ef325dd2",
@@ -55,7 +56,7 @@
     "foundation_syntax.tower": "6e0433ca18790c68668ec7fb731d5bbe6e2b49375479bb1a372045ae3fee26aa",
     "functions.tower": "4c833691de9359bf32782051eccc0ff718b82b0e27d7a6ae11bf2aeed82940f9",
     "increment.tower": "172a6029b1ea26dcded2851eb8b2f30f9a0beefcd53b3a6a6a2b1722b0b91850",
-    "index.html": "b414968d0189673d4aec9809225694cda8853b199d19324ad3a7e6dc299a6ad6",
+    "index.html": "14bd054ab741d0cdd3e2c3a11960fc435bdc3838e2e87c4721d2198da61757d2",
     "inference.tower": "aa16ac0458c1520e110aae32067357f767b3026e62f6fa7645b9186fc655e914",
     "language-worker.js": "42b5d9814e10a1a41fe08139cbadf18db898e81912680bdcdb23ab95a45df723",
     "language-worker.js.map": "33cb120ddcf49e8f1cf647db2088a24abe4df664250aaf923f34a8bd9cd0e722",
@@ -152,6 +153,10 @@
     "targets/x86_64-pc-windows-msvc-runtime.o": "271a9178f4055f7e5b8c40f01a8b2ffe09d8b7ad89ebc5899461f7116225e504",
     "targets/x86_64-unknown-linux-gnu-runtime.o": "05436422e815695a6a35c616aeda86c26fc0ae5c359cee0102cd88ea93c92d94",
     "templates.tower": "b17508465dcbf72b5e487eae2f100ca9a2ce273d8d9a7cdf58f36deb7fa8aa75",
+    "temporal_receipt/fare.wasm": "57a9570c0b5a8268db062800675e60d4cd7070f5ecfbf9c033eff74e51b0386f",
+    "temporal_receipt/index.html": "e5ead4ad1d643912d30fed20e04c23f3fce604379862706d9a9b3cb2eae8c2f8",
+    "temporal_receipt/receipt.css": "b66f710214d5c5e2340c27b6aac7f219bb7b05f115eefa7b995ff02641c369ed",
+    "temporal_receipt/receipt.mjs": "c38f735b041ff305a33ab9bce1e50fcbfee93f52559d75e56639b6c6048363d6",
     "tokens.tower": "bc640f8bbda23848b098288f3a4525fea01a7ee7ff938c38aff02b538d0ca81d",
     "tower-cross.wasm.gz": "8f34ae500386b467898b3701d9aa602e2dc52d093d4fe07124895942bfd3d24f",
     "tower-llvm.wasm.gz": "c17183918bfaade8938d588d7d06dbe5608b1e5de4dfdec88727e62eaa215919",
@@ -9351,8 +9356,8 @@
       }
     },
     "reusedAssets": {
-      "deployment": "58153487a239e092a504aac6187812ba2369b311",
-      "manifestSha256": "9464294098f5434ac3d0c54921f0eabbb5fa730a844be50fabee7b20e7c9d19c",
+      "deployment": "b4621a9a6b8f7b8b10d64a5a21e754b1570c7bac",
+      "manifestSha256": "43c3f9a9ca00db33cd3266c52f2a4c79094039df88049ec761b8b89fb89f7f5a",
       "assets": {
         ".nojekyll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
         "CNAME": "98b2dc87ce088779cec3fd8c72bab57b6a45b4c1df747ded3a55d4205fecc34c",
@@ -9486,7 +9491,15 @@
         "shader_indirect/shaders/flat_vertex.wgsl": "1a32bee98ef8958b4a1fb0626e67063a512769b38483605cf3f6f903b915d935",
         "shader_indirect/shaders/triangle.tower": "6f2bdcde641b7ccf8aa2571523f688866b53b37bb4bc7a78f70d13bdeb6f62b8",
         "shader_indirect/shaders/triangle.wgsl": "1737a977d668ae66aa30a652c885e7288ed1d286a4b632af3136de8476999926",
+        "shader_vertex_color/colors.bin": "9e57428b0e2585ca985c48d0d71e636736ba5638a2c5e505c4249c0516ee34a7",
+        "shader_vertex_color/fragment.wgsl": "0be5d9c729285b53554d9ec0ac960e803fca1bf0780ae34aa04fe3dd50c18c7c",
+        "shader_vertex_color/index.html": "d50947c9b58c13769c70084e8ba8c8148d9ffb58daacc550aaa1655889e252b8",
+        "shader_vertex_color/page.mjs": "13c70905f6e6274c59b09dfb21467976c3c28c328a9c4d36bd6e28b7a86101c0",
+        "shader_vertex_color/positions.bin": "40c903139ef332eac8f4c1c68af2e413693cddd8b2f6fa5775a6f63314d80cbb",
+        "shader_vertex_color/presentation.mjs": "9cfa881f9a1e7a712a5c2291705483fc76ada0ea5e96c1d250ca6382742590c9",
+        "shader_vertex_color/vertex.wgsl": "cb12135fb9e21cab26dee4a89ca070cca271020d1aa3b3258bb869923c2aa792",
         "structs.tower": "df3029680fda14dd9f5c1ed61f1627e5850178de950de703be00286fae712fb7",
+        "style.css": "0060b9db2ba0856c55796e0b22d6668637b5a362f19c30b8eccfa7c02a65ed73",
         "target-worker.js": "316d249aff37e4fb70454b71384ff8716e85f88939aa24e78eb7aac8e8ed91fe",
         "target-worker.js.map": "1f933a7e7536e09e41068bc56ebd85137e86a966666ae11cefa10936f982db8c",
         "targets/aarch64-unknown-linux-gnu-runtime.o": "beaa85723e2e27236545bfebe1cbe910e4eecc1fc7b41a54699c2dee434fbab6",
@@ -9607,6 +9620,10 @@
         "sourceLedgerSha256": "3aa5e81aa07ea7f303c797d1ed4c49289e99d83bbf48bf2b4ff41d1e6fca7ff8",
         "developmentManifestSha256": "389a46fb1c31bc7c68ddca9cbd6d9a53a99fa913b1df35fbb893f6add0e531f6",
         "originalDeployment": "d8b3740183d7e4be694de8a5386c306b4c4777d0"
+      },
+      "downloads/temporal_fare_meter.html": {
+        "packageCommit": "0b2c12bc4fdd06a7b01b3b2dc5ab0ae8d18245cd",
+        "compilerSourceCommit": "316d9e18ec8818a99ea20f5164e65046afa37708"
       }
     },
     "nativeDriverDelivery": {
@@ -9864,6 +9881,23 @@
         "shader_vertex_color/presentation.mjs": "9cfa881f9a1e7a712a5c2291705483fc76ada0ea5e96c1d250ca6382742590c9",
         "shader_vertex_color/vertex.wgsl": "cb12135fb9e21cab26dee4a89ca070cca271020d1aa3b3258bb869923c2aa792",
         "style.css": "0060b9db2ba0856c55796e0b22d6668637b5a362f19c30b8eccfa7c02a65ed73"
+      }
+    },
+    "temporalFareReceipt": {
+      "sourceCommit": "0b2c12bc4fdd06a7b01b3b2dc5ab0ae8d18245cd",
+      "homepageSourceCommit": "0b2c12bc4fdd06a7b01b3b2dc5ab0ae8d18245cd",
+      "compilerResourceCommit": "316d9e18ec8818a99ea20f5164e65046afa37708",
+      "toolchain": "LLVM 19.1.7",
+      "producer": "2db15aa3-243d-4937-951f-060595d570a6",
+      "inputArchiveSha256": "1021caaae6b68c3ade52cffa9a96a4516570c105abcc97d3d1ef0d7b2f257019",
+      "evidenceSha256": "876bffe9f87f25b67a48b36852a114e455b025bc002565f1ab831f30a2a23f11",
+      "assets": {
+        "index.html": "14bd054ab741d0cdd3e2c3a11960fc435bdc3838e2e87c4721d2198da61757d2",
+        "temporal_receipt/fare.wasm": "57a9570c0b5a8268db062800675e60d4cd7070f5ecfbf9c033eff74e51b0386f",
+        "temporal_receipt/index.html": "e5ead4ad1d643912d30fed20e04c23f3fce604379862706d9a9b3cb2eae8c2f8",
+        "temporal_receipt/receipt.css": "b66f710214d5c5e2340c27b6aac7f219bb7b05f115eefa7b995ff02641c369ed",
+        "temporal_receipt/receipt.mjs": "c38f735b041ff305a33ab9bce1e50fcbfee93f52559d75e56639b6c6048363d6",
+        "downloads/temporal_fare_meter.html": "3d798a9b35bc0f655c694438815ba3fe462df87a92e857cbb018f3668bc74df1"
       }
     }
   }
