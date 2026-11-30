@@ -163857,3 +163857,93 @@ This documents the existing binary. No runtime or performance change was
 measured. Physical scanout and hardware Vulkan were outside these runs.
 Job `73005796-6265-4156-8060-f6576999e584` covers re-entry on a display
 that lacks the chosen timing.
+### Retaining a framed guest after an equal linked image on Linux x64
+
+Worker e57886aa replayed c9b17c61 with the diagnostic f6bfa08a SDK.
+The installed application rebuilt byte for byte. In the source-matched
+two-pipe consumer, event 05 advanced both generations, entered both guests
+and printed a second score of 90. The incumbent call captures the address
+of its TemporalGuestImage. Closing that image or transferring its descriptor
+would invalidate subsequent replay.
+
+The trial keeps the incumbent image, loaded module, region, captured argument
+and reader links live through pair commit. Source compilation, link and
+profile diagnostics run on the new snapshot. For a restricted optimized
+integer definition that can observe the region only through framed loads
+and stores, the coordinator compares the complete linked images. It offers
+the two input bytes to the incumbent's actual temporal edit. A changed
+subscribed byte goes through private recording. An unobserved replacement
+stays staged until both scripts accept. On commit a reused owner receives
+the new lookup snapshot and the public result receives the newly accepted
+generation. The callback retains its original execution revision.
+
+In the first candidate the left initial recording refused. Adding the first
+compiler's discovered paths could reallocate the frozen probe vector. Copying
+the byte-buffer descriptor before growing that vector preserved a borrow of
+the separately owned seed through the join. The corrected replay retained
+both comment-edited guests and still observed the move from byte zero to one.
+
+For each script, the complete Foundation text changed. The first matching
+outputs sampled were the raw frame-v1 LLVM modules, followed by identical
+optimized IR and 1,096-byte objects. The module contains the recording hook.
+The live reader links belong to the incumbent history on the coordinator.
+Their first joint comparison in this trial is after successful native install
+and before recording the private pair candidate. The comparison uses the
+complete linked ELF, the selected frame export, the installed process's fixed
+hook ABI and the actual tentative input write. The optimized entry witness
+admits integer operations and registered-region accesses. A guest returning
+its region pointer as an integer entered again on a comment edit and observed
+a different address while the old allocation was still live.
+
+| Event 05 on the installed pair | Original | Candidate |
+| --- | ---: | ---: |
+| Compiler entries / emitted objects / loaded DSOs | 2 / 2 / 2 | 2 / 2 / 2 |
+| Native guest entries, left / right | 1 / 1 | 0 / 0 |
+| Host join / score entries | 0 / 0 | 0 / 0 |
+| Published generations, left / right | 4 / 3 | 4 / 3 |
+| Observer entries / stdout writes | 1 / 1 | 1 / 1 |
+| Stdout in the pipe consumer | `90\n` | `90\n` |
+
+In a 20-service replay with exact-byte saves, refusals on either side, joint
+recovery, a new import and a mixed observed input edit, both builds entered
+the compiler 27 times, produced and loaded 23 images, joined seven times,
+scored seven times and notified the printing observer 13 times. Native
+left/right entries fell from 16/8 to 11/7. All accepted outputs matched fresh
+ordinary executions. Per-event stdout and stderr matched byte for byte across
+the two builds and debugger/syscall/plain runs. Moving the left read from
+offset 0 to 1 kept 21 on the current input and entered the new image. Changing
+only byte 0 then entered neither guest. Changing byte 1 entered left and
+published 24. A shifted disallowed print reported left line 4 column 1.
+Editing the newly subscribed readable import changed the score to 110. The
+separate missing-directory repair was outside this trial.
+
+At event 05 each live execution history retained 1,531 bytes on either build.
+The candidate also kept two 2,664-byte ELFs, each in a 5,328-byte buffer with
+a 24-byte descriptor. History, input region and captured image addresses all
+survived this edit. Each source snapshot grew by 58 bytes. Public generations
+advanced while the leased execution generations stayed at 3/2.
+
+The first candidate held a refused compiler world until after its sibling
+compiled. Its four pinned full-replay peaks were 100,880–101,624 KiB. The
+final candidate closed that world before sibling compilation. On host 10
+(EPYC 7302, Debian 12, LLVM/LLD 19.1.7), four alternating pairs pinned to
+CPU 4 used one SDK worker, warm files and a fresh app process each time.
+Event 05 median service wall/process CPU in ms was 569.03/508.23 original
+and 570.13/509.07 candidate. Full sequences including cold oracles took
+15.94 s median on both builds. The median full-sequence peak rose from
+91,794 to 92,034 KiB. Three default-affinity pairs gave event 05 wall medians
+of 571.08 and 568.75 ms. The compiler, emitter and linker still run on each
+changed source. These measurements establish callback retention with similar
+end-to-end latency on this workload.
+
+The diagnostic SDK source commit is f6bfa08a2c575d18ac01dab913d9724fb0852ed3.
+The tested SDK patch is local commit 83528fc5f4c16aff0e48c858243cc83a29edaef0.
+ASan with leak detection and TSan completed the full candidate replay through
+the ordinary paired API with the changed native session and LLVM backend
+Tower objects instrumented. The packet includes link maps and disassembly.
+Other SDK members, LLVM, libc and generated guest DSOs are outside that
+instrumentation. Source-level Tower UBSan is unavailable on this target.
+The evidence packet includes the input receipt, review bundle, rebuilt app,
+exact files, measurements, debugger transcripts and per-event write counts.
+Integration with the separate watcher repair and release qualification remain
+with the manager.
