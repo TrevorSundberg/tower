@@ -1,0 +1,66 @@
+import tower;
+import snapshot_types;
+import ..library.temporal_history;
+import library.testing;
+
+struct Image { job: Job; context: Context; first: Program; second: Program; }
+
+extern fn tower_history_v1_body_snapshot(job: Job*, frame: TemporalFrame*): usize;
+extern fn body_snapshot(job: Job*): usize;
+
+fn invoke(frame: TemporalFrame*, arguments: u8*): usize {
+    return tower_history_v1_body_snapshot(bits(Job*, frame.history.bytes), frame);
+}
+
+var history = temporal_create();
+assert(history != null && temporal_record_region(history, sizeof(Image)) != null);
+var live = bits(Image*, history.bytes);
+var initial: Image = { job: { context: &live.context }, context: { program: &live.first, limit: 5 },
+    first: { position: 37, capacity: 64 }, second: { position: 200, capacity: 64 } };
+var edit = temporal_edit(history);
+var input = temporal_store_at(edit, temporal_point(history), history.bytes, bits(u8*, &initial), sizeof(Image));
+assert(input.owner == history && temporal_repair(edit) == TemporalStatus.Ok);
+assert(temporal_run(history, invoke, null, 0) == body_snapshot(&live.job) && history.status == TemporalStatus.Ok);
+
+var visible: usize = 90;
+edit = temporal_edit(history);
+var overlay = temporal_store_at(edit, temporal_point(history), bits(u8*, &live.first.position),
+    bits(u8*, &visible), sizeof(usize));
+assert(overlay.owner == history && temporal_repair(edit) == TemporalStatus.Ok);
+assert(history.reruns == 0 && live.first.position == visible);
+initial.second.position++;
+edit = temporal_edit(history);
+assert(temporal_replace(edit, input, bits(u8*, &initial)) && temporal_repair(edit) == TemporalStatus.Ok);
+assert(history.reruns == 0 && history.calls.data[0].result == 42);
+// The complete source object is copied before the position is consumed.
+// Its capacity is an observed input even when the return word stays equal.
+initial.first.capacity++;
+edit = temporal_edit(history);
+assert(temporal_replace(edit, input, bits(u8*, &initial)) && temporal_repair(edit) == TemporalStatus.Ok);
+assert(history.reruns == 1 && history.calls.data[0].result == 42);
+initial.first.position += 57;
+edit = temporal_edit(history);
+assert(temporal_replace(edit, input, bits(u8*, &initial)) && temporal_repair(edit) == TemporalStatus.Ok);
+assert(history.reruns == 1 && history.calls.data[0].result == initial.first.position + initial.context.limit
+    && live.first.position == visible);
+
+// A new referent or a pointer outside this history cannot inherit the old
+// read footprint. Roll back both failed edits and retry the original shape.
+var choices: Program*[2] = { &live.second, &initial.second };
+for (var i: usize = 0; i < sizeof(decltype(choices)) / sizeof(Program*); i++) {
+    initial.context.program = choices[i];
+    edit = temporal_edit(history);
+    assert(temporal_replace(edit, input, bits(u8*, &initial)) && temporal_repair(edit) == TemporalStatus.Trap);
+    assert(live.context.program == &live.first && live.first.position == visible
+        && history.calls.data[0].result == 99);
+}
+initial.context.program = &live.first;
+initial.context.limit++;
+edit = temporal_edit(history);
+assert(temporal_replace(edit, input, bits(u8*, &initial)) && temporal_repair(edit) == TemporalStatus.Ok);
+assert(history.reruns == 1 && history.calls.data[0].result == 100);
+edit = temporal_edit(history);
+assert(temporal_remove(edit, overlay) && temporal_repair(edit) == TemporalStatus.Ok);
+assert(history.calls.data[0].result == body_snapshot(&live.job) && history.reruns == 0);
+assert(temporal_destroy(history));
+print(42);
