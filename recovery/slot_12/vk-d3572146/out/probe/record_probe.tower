@@ -1,0 +1,49 @@
+import readback_clear;
+import tower;
+import readback_output;
+import readback_device;
+import readback_abi;
+import readback_rows;
+fn record_without_submit(ctx: ReadbackDevice*, dst: ReadbackDestination*): bool {
+    if !readback_destination_valid(dst) { return vk_failure("Invalid destination for RGBA8 readback"); }
+    var device = ctx.device;
+    var image_memory: VkDeviceMemoryHandle* = null;
+    var stage_memory: VkDeviceMemoryHandle* = null;
+    defer {
+        if stage_memory != null { vkFreeMemory(device, stage_memory, null); }
+        if image_memory != null { vkFreeMemory(device, image_memory, null); }
+    }
+    var info: VkImageCreateInfo = { sType: VkImageCreateTag, imageType: VkImage2D, format: VkRgba8Unorm,
+        extent: { width: ReadbackWidth, height: ReadbackHeight, depth: 1 }, mipLevels: 1, arrayLayers: 1,
+        samples: VkSample1, usage: VkColorAttachmentUsage | VkTransferSrcUsage, ..default };
+    var image: VkImageHandle*;
+    if !vk_ok("vkCreateImage", vkCreateImage(device, &info, null, &image)) { return false; }
+    defer vkDestroyImage(device, image, null);
+    var req: VkMemoryRequirements; var flags: u32;
+    vkGetImageMemoryRequirements(device, image, &req);
+    if !vk_readback_allocate(ctx, &req, 0, &image_memory, &flags)
+        || !vk_ok("vkBindImageMemory", vkBindImageMemory(device, image, image_memory, 0)) { return false; }
+    var range: VkImageSubresourceRange = { aspectMask: VkColorAspect, levelCount: 1, layerCount: 1, ..default };
+    var view_info: VkImageViewCreateInfo = { sType: VkImageViewCreateTag, image: image, viewType: VkView2D,
+        format: VkRgba8Unorm, subresourceRange: range, ..default };
+    var view: VkImageViewHandle*;
+    if !vk_ok("vkCreateImageView", vkCreateImageView(device, &view_info, null, &view)) { return false; }
+    defer vkDestroyImageView(device, view, null);
+    var stage_bytes = ReadbackRowBytes * convert(usize, ReadbackHeight);
+    var buffer_info: VkBufferCreateInfo = { sType: VkBufferCreateTag, size: convert(u64, stage_bytes), usage: VkTransferDstUsage, ..default };
+    var buffer: VkBufferHandle*;
+    if !vk_ok("vkCreateBuffer", vkCreateBuffer(device, &buffer_info, null, &buffer)) { return false; }
+    defer vkDestroyBuffer(device, buffer, null);
+    vkGetBufferMemoryRequirements(device, buffer, &req);
+    if !vk_readback_allocate(ctx, &req, VkHostVisible, &stage_memory, &flags)
+        || !vk_ok("vkBindBufferMemory", vkBindBufferMemory(device, buffer, stage_memory, 0)) { return false; }
+    var pool_info: VkCommandPoolCreateInfo = { sType: VkCommandPoolTag, queueFamilyIndex: ctx.family, ..default };
+    var pool: VkCommandPoolHandle*;
+    if !vk_ok("vkCreateCommandPool", vkCreateCommandPool(device, &pool_info, null, &pool)) { return false; }
+    defer vkDestroyCommandPool(device, pool, null);
+    var cmd_info: VkCommandBufferAllocateInfo = { sType: VkCommandAllocateTag, commandPool: pool, commandBufferCount: 1, ..default };
+    var cmd: VkCommandBufferHandle*;
+    if !vk_ok("vkAllocateCommandBuffers", vkAllocateCommandBuffers(device, &cmd_info, &cmd)) { return false; }
+    if !vk_record_clear(cmd, image, view, buffer, range) { return false; }
+    puts("recorded clear and copy; zero submits"); return true;
+}

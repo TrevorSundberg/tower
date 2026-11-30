@@ -1,0 +1,44 @@
+import tower;
+import readback_device;
+import readback_clear;
+import readback_oracle;
+import readback_rows;
+import readback_output;
+import readback_abi;
+
+fn command_probe(ctx: ReadbackDevice*, mode: u8*): bool {
+    if strcmp(mode, "device") == 0 { return true; }
+    if strcmp(mode, "full") == 0 {
+        var data: u8[32];
+        var dst = readback_fixture_destination(&data[0], sizeof(decltype(data)));
+        fill(dst.data, ReadbackGuard, dst.capacity);
+        return vk_readback_clear(ctx, &dst)
+            && readback_compare("probe complete readback", dst.data, dst.capacity, readback_gpu_hex());
+    }
+    var pool_info: VkCommandPoolCreateInfo = { sType: VkCommandPoolTag, queueFamilyIndex: ctx.family, ..default };
+    var pool: VkCommandPoolHandle*;
+    if !vk_ok("vkCreateCommandPool", vkCreateCommandPool(ctx.device, &pool_info, null, &pool)) { return false; }
+    defer vkDestroyCommandPool(ctx.device, pool, null);
+    var info: VkCommandBufferAllocateInfo = { sType: VkCommandAllocateTag, commandPool: pool, commandBufferCount: 1, ..default };
+    var cmd: VkCommandBufferHandle*;
+    if !vk_ok("vkAllocateCommandBuffers", vkAllocateCommandBuffers(ctx.device, &info, &cmd)) { return false; }
+    if strcmp(mode, "allocate") == 0 { return true; }
+    var begin: VkCommandBufferBeginInfo = { sType: VkCommandBeginTag, ..default };
+    if !vk_ok("vkBeginCommandBuffer", vkBeginCommandBuffer(cmd, &begin))
+        || !vk_ok("vkEndCommandBuffer", vkEndCommandBuffer(cmd)) { return false; }
+    if strcmp(mode, "record") == 0 { return true; }
+    if strcmp(mode, "submit") != 0 { return vk_failure("unknown probe"); }
+    var fence_info: VkFenceCreateInfo = { sType: VkFenceTag, ..default };
+    var fence: VkFenceHandle*;
+    if !vk_ok("vkCreateFence", vkCreateFence(ctx.device, &fence_info, null, &fence)) { return false; }
+    defer vkDestroyFence(ctx.device, fence, null);
+    var submit: VkSubmitInfo = { sType: VkSubmitTag, commandBufferCount: 1, pCommandBuffers: &cmd, ..default };
+    if !vk_ok("vkQueueSubmit", vkQueueSubmit(ctx.queue, 1, &submit, fence)) { return false; }
+    if !vk_ok("vkWaitForFences", vkWaitForFences(ctx.device, 1, &fence, 1, VkWholeSize)) {
+        var idle = vkDeviceWaitIdle(ctx.device);
+        if !vk_ok("vkDeviceWaitIdle", idle) && idle != VkDeviceLost { fflush(null); abort(); }
+        return false;
+    }
+    puts("empty command buffer submitted and fence signaled");
+    return true;
+}

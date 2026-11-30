@@ -1,0 +1,21 @@
+import tower;
+import probe_validation;
+import readback_oracle;
+import readback_output;
+import readback_clear;
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 4 { puts("usage: probe mode [1|4] [sync|core]"); return 2; }
+    var count: u32 = 1;
+    if strcmp(argv[2], "4") == 0 { count = 4; }
+    else { if strcmp(argv[2], "1") != 0 { return 2; } }
+    var sync = strcmp(argv[3], "sync") == 0;
+    if !sync && strcmp(argv[3], "core") != 0 { return 2; }
+    puts(argv[1]); puts(argv[3]); readback_number("requested iterations", count);
+    var messages: u32 = 0;
+    var ok = probe_validated(0, &messages, argv[1], count, sync);
+    readback_number("validation_warnings_errors", messages);
+    fflush(null);
+    if !ok || messages != 0 { return 1; }
+    return 0;
+}
