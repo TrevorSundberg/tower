@@ -1,0 +1,40 @@
+import tower;
+import shapes;
+import readback_abi;
+extern fn QueryPerformanceCounter(ticks: u64*): i32;
+extern fn QueryPerformanceFrequency(hz: u64*): i32;
+extern fn printf(format: u8*, value: u64): i32;
+fn clock_ticks(): u64 {
+    var ticks: u64; require(QueryPerformanceCounter(&ticks) != 0, "QPC"); return ticks;
+}
+export fn main(): i32 {
+    var hz: u64;
+    require(QueryPerformanceFrequency(&hz) != 0, "QPC frequency");
+    printf("qpc_hz=%llu\n", hz);
+    var small: VkBufferImageCopy[6];
+    var large: VkBufferImageCopy[1024];
+    var capacity = convert(u32, sizeof(decltype(large)) / sizeof(VkBufferImageCopy));
+    var big: OsdShape = {128, 128, 128, 8, 4};
+    var span: u64 = 0;
+    for (var mip: u32 = 0; mip < big.mips; mip++) {
+        span += convert(u64, (big.width >> mip) * (big.height >> mip) * big.channels * actual_layers(big));
+    }
+    for (var batch: u32 = 0; batch < 2; batch++) {
+        var start = clock_ticks();
+        for (var repeat: u32 = 0; repeat < 200000; repeat++) {
+            for (var i: u32 = 0; i < ShapeCount; i++) {
+                var s = shape(i);
+                var count = osd_regions(&s, convert(u64, payload_bytes(i)), &small[0], MaxRegions);
+                require(count == actual_layers(s) * s.mips && small[count - 1].bufferOffset == expected_offset(i, count - 1), "inventory");
+            }
+        }
+        printf("million_inventory_ticks=%llu\n", clock_ticks() - start);
+        start = clock_ticks();
+        for (var repeat: u32 = 0; repeat < 25000; repeat++) {
+            var count = osd_regions(&big, span, &large[0], capacity);
+            require(count == capacity && large[count - 1].bufferOffset == span - 4, "large");
+        }
+        printf("25000_large_ticks=%llu\n", clock_ticks() - start);
+    }
+    return 0;
+}
