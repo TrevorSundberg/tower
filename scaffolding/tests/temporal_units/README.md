@@ -372,8 +372,10 @@ on stdin, and read stdout through the flushed `reply=` line. The caller
 keeps every input frozen from the byte to the reply. `ok=1` exposes the
 unit object and its Make depfile in the session directory, and the compiler
 in `package/towerc`. A bad source gives `ok=0 links=0` and withdraws all
-three paths. A subsequent byte can repair the build. EOF returns the last
-request's status and closes the frontend. Session files remain available
+three paths. A subsequent byte can repair the build. At EOF the command exits
+with 0 after success or 1 if the last save was rejected. A failed archive
+update or a fresh service that cannot start terminates the session with exit
+code 2. Session files remain available
 for comparison. The ordinary one-shot invocation still installs a new
 distribution atomically.
 
@@ -397,3 +399,22 @@ compile and an independent full one-shot build at the same revision. Its
 four arguments are the valid/invalid expectation, cold directory, live
 session directory and captured stream directory. The assignment packet
 includes the edit inputs, transport, timings and independent CLI observer.
+
+At `60ad4083`, building the compiler with the pinned Tower compiler took
+38.25 s. Building it again with that output took 37.73 s and reproduced
+all 69 package files. Opening the retained edit session took 41.48 s once.
+The following wall times measure one save in an open session. They are
+medians of three warm Linux x64 trials on the same host. The ordinary
+column recompiles the selected unit and links the compiler on each save.
+
+| Save | Ordinary | Retained | Retained body checks / lowerings / object emissions |
+| --- | ---: | ---: | ---: |
+| Change the compiler version expression | 1,083 ms | 1,127 ms | 156 / 129 / 1 |
+| Edit a comment in the same import | 1,034 ms | 1,096 ms | 156 / 129 / 1 |
+| Save a file outside the selected imports | 1,027 ms | 111 ms | 0 / 0 / 0 |
+| Repeat the same save after undo | 1,055 ms | 113 ms | 0 / 0 / 0 |
+
+The comment edit produced the same compiler executable as the preceding
+expression edit. The entry counts show where work still ran. The worker
+also compared the depfile, diagnostics and guest output with independent
+cold runs. [Measurements and link experiment](../../../docs/temporal-opcode-research-journal.md#host-11-resident-linux-linker-trial)
