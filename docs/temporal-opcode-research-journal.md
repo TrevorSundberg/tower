@@ -158064,3 +158064,50 @@ the repository as native test inputs. No compiler or playground binary
 uses them. The implementation question remains whether an instrumented
 read of a checked type can drive replay and safely reuse a result in the
 fresh world at a lower cost.
+
+**Distribution receipt.** The import client, reproducible Linux supplement
+and packaging check are in 37e479fc. A concurrent WebGPU release advanced
+Pages to eb9510db. The final candidate 8d5fdc71 has that commit as its sole
+parent and tree 98ec067d57816f6568fcdc1313a789ed33c81cf2. Its manifest
+SHA-256 is 47c4e060ce4425e599d24f923d83f5f6a82e8cf2a17929533c03c700e11e672a.
+It changes the standalone guest module, the matching editable-project row
+and the manifest, and adds downloads/50863cd6-temporal-resources.tar.gz
+(24,030 bytes, SHA-256 07b9e7217cad6155a14af80ebfbeb8822bf9270c9a78400e151b562bf848af8a).
+All parent downloads and the build marker retain their original Git blobs.
+
+The checked-in bootstrap built both Tower packagers. The compiler-project
+collector ran against private snapshots of the host's parser and LLVM build
+manifests, objects and support inputs, with the checkout prefix relocated
+in the copied depfiles. Only its verified guest row entered the parent's
+874-row project. Restoring that row reproduces the parent's parsed recipe,
+including all units and reactor link inputs. The full npm build used the
+locked dependencies, parent reactor bytes, extracted target packs and both
+mandatory backend flags. The release used its three scoped products and
+the original parent blobs for other files. The asset packager hashed the
+assembled directory. The Pages manifest records the previous deployment,
+per-asset reuse and the source of the one editable override. All compiler
+Wasm, the script reactor and the support archives retain their published
+build identities. The checked-in seed also keeps its pinned resource set.
+
+The stock deployment verifier compared 194 loopback HTTP responses, including
+the manifest. Desktop and Pixel 7 emulation completed with zero page errors;
+the real Linux default passed. The served supplement installed on the served
+f7dfc438 package reproduced 69. The new and prior downloads, public source
+and released editor reactor were checked against immutable Git objects.
+The existing watch archive was 1,052,045 bytes with SHA-256
+321431be2a21fe0ef4d97df883f65d16a461d5d4a24e74408f1a22492e195f3e,
+both on loopback and at the immutable cb0bd4e5 GitHub URL. Its executable
+matched the producer member. The custom domain returned HTTP 200 for marker
+2b20c284460e355dc07af26faaa1e51f92e5b77a and the 7,852-byte earlier
+library. Both the watcher download and script_runtime.wasm returned 404
+with 9,379 bytes. The hosted verifier stopped on the manifest mismatch.
+
+An initial packaging command lacked the pinned libc++ notice in the shared
+SDK checkout. A retry gave curl a directory as its output. The final build
+fetched both license files at the pinned LLVM commit and hashed them. The
+first negative native control used an unsupported output-kind spelling;
+the corrected control reached the expected field diagnostic. The first ELF
+inspection could not find GNU readelf; LLVM readelf verified the real exports.
+These logs, the raw passing runs, the frozen input lists and exact commands
+are in assignment 655d3063. The worker created local bundles. Publication
+and post-publication verification of the custom domain remain with the manager.
