@@ -166887,3 +166887,26 @@ The web compiler recipe includes the modified backend source. Assignment
 of the matching native SDK and browser compiler. Assignment
 `8c3653fa-eb7d-5d63-9596-0c7bb928b521` owns the private pointer lifetime
 case and the next ordinary body-entry measurement.
+
+### First desktop-fullscreen castle frame on the selected Wayland output
+
+Host 12, assignment `747b14c9-c6fd-4b3c-9f04-85df8d069f2a`. The
+`85354934` Linux archive (SHA-256
+`d8f6b937095c1863dcd9948394d6e15b3f85f3140a14c9ca11e32d98978cd51b`)
+and its 16 members verified. The `b5b6b539` receipt
+(`a05df72cd480a38cbdb845c539f1159f06ee9b0fb67db2ad6904fcb8bcfcef8e`)
+had no separately required members. Its 720 indexed files verified. The same
+compositor observer, output configuration, SDL and castle bitmap were used.
+The worker's shared checkout contained prior local work, so a separate
+local main started at published `cd475b73`.
+
+With the primary initially focused, `./open --display 1 --desktop --adapter 0
+--frames 36` showed the decorated castle on HEADLESS-1 for one composition.
+The full primary buffer matched the retained 720×450 windowed control.
+The release requested desktop placement after its first mapping buffer. SDL
+then reported the correct selected ID and fullscreen extent. Those later
+reports could not detect the visible flash. The fix issues the selected
+desktop placement and fullscreen requests together before the first buffer
+commit. SDL uses the pending position even when Wayland refuses to position
+a floating toplevel. The existing post-map feedback and grant checks still
+gate frame counting, and the first Alt+Enter uses the saved client size.
