@@ -166894,11 +166894,7 @@ Host 4, assignment c1fa31cb. The acceptance check follows the Playground home
 link to Desktop game downloads on desktop and Pixel 7 Chromium, saves
 `perspective-window-win64.zip` and compares its bytes to the native Windows
 package. Main `cd475b73196d415257aa1ae5bde2946a13391df2` includes `b4f16158`.
-The initial Pages parent was `3fc36ed3d3baf4d1589c89ac6c89b7cf34ff78be`.
-A concurrent Linux vertex-color release advanced main to
-`626fba0abf7656525744d9dbb415d89b81b47602` and Pages to
-`5b009b6eff419df9e383459a91f0f9d86bbf449b`. Both revisions are the parents
-of the integrated candidates. The Linux link and packaging checks are included.
+The Pages parent is `3fc36ed3d3baf4d1589c89ac6c89b7cf34ff78be`.
 
 The ZIP comes from `docs/evidence/perspective-window-win64.zip` at native
 checkout `e0f2fd1205d5137d2288b6740715d36129d943e9`. It contains 1,246,470
@@ -166926,31 +166922,3 @@ pair, but its game (`9ca17e17`) and observer (`de6c3fbc`) differ. This
 distribution change reuses the native observations. Runtime performance
 and memory measurements do not apply to the static download.
 [Native Windows run](https://github.com/TrevorSundberg/tower/actions/runs/46469070948)
-
-**Staged verification.** Packaging source `97e220176836120ec8cfe65d7c2d0f6c9fa2b475`
-and Pages candidate `9fe8dffc413c0042807c78f13bc4cb0b5485b552` include the
-concurrent Linux sample. The public bootstrap built the Tower packager with
-`TOWER_BUILD_JOBS=1 bash playground/scripts/build-bootstrap.sh --tools package_playground_assets`.
-Its SHA-256 was `fa5806b45a42128c5b75559d6d241cefb85412a957329a8c42700dd42cea17fd`.
-With the Jenkins receipt set aside, `package_playground_assets playground/dist`
-reproduced all 203 checksums on the Pages parent. A second invocation after
-staging the page and ZIP produced 204. The page is the only changed prior
-asset. Its new SHA-256 is `bdaffd0062c4ecfc7a57b0aa719ad2c4c6f7c91845685f217df990dbf9f3de95`.
-The candidate manifest SHA-256 is `d681bb074da042ad57f268b3641202faaee86c80b0d3f6e567d8d2aaaa82782f`.
-Removing the new download receipt and asset and excluding the page digest
-gave exact parent JSON equality. The restored `kinmen-build.json` matched
-the parent blob. The distribution leaves the runtime build at `8279c1da`.
-
-On host 4 (Ryzen 7 5800H, Linux x86-64, Node 24.22.3), the final
-`node --test playground/tests/build-packaging.test.mjs` checked 163 full
-and 151 reduced fixture hashes, 19 catalog examples and missing inputs.
-From `playground`, the staged `playwright test tests/browser/desktop-games.spec.mjs
---workers=1 --retries=0` passed both Desktop Chrome (1440×1000) and Pixel 7
-emulation (393×851) on Chromium 159.0.8154.6. Each followed the link from
-the home page and downloaded all six archives. Both saved Windows triangle
-files had the suggested name `perspective-window-win64.zip`, compared equal
-to the checked-in ZIP, passed `unzip -t` and passed all six native member
-checks after extraction. The retained report, both saved archives, browser
-receipts, manifest checks and incremental Git bundles are in the assignment
-packet. The rendering manager owns remote publication, hosted verification
-and the resulting Jenkins check.

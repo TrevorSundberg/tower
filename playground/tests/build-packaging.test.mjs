@@ -133,8 +133,11 @@ test('deployment bundles remove stale backends, require complete packs and check
       'tower-shader-window-a4586805-macos-universal.tar.gz',
       'tower-shader-window-b63a32f8-macos-universal.tar.gz',
       'tower-perspective-triangle-7f8d3bbb-macos-universal.tar.gz',
+<<<<<<< HEAD
       'tower-vertex-color-b4f16158-linux-x64.tar.gz',
+=======
       'tower-perspective-triangle-e0f2fd12-win64.zip',
+>>>>>>> 96d27151 (Offer the native-tested Windows perspective triangle in Playground downloads)
       'tower-vulkan-window-b111f81d-linux-x64.tar.gz',
       'tower-vulkan-window-b63a32f8-linux-x64.tar.gz',
       'tower-vulkan-window-ad2b4b0f-linux-x64.tar.gz',

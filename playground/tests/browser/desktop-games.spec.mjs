@@ -12,8 +12,12 @@ test('desktop game links deliver the packaged archives', async ({ page, request 
   const { assets } = await manifest.json();
 
   await expect(page.getByText('"Tower Vulkan Window.app/Contents/MacOS/TowerVulkanWindow" --bound-vertex --perspective --adapter 0', { exact: false })).toBeVisible();
+<<<<<<< HEAD
+  for (const name of ['Download the macOS shader window', 'Download the Linux x86-64 castle', 'Download the Windows x64 castle', 'Download the macOS perspective triangle', 'Download the Linux x86-64 vertex-color sample']) {
+=======
   await expect(page.getByText('.\\tower_vulkan_window.exe --bound-vertex --perspective --undecorated --adapter 0 --frames 12000', { exact: true })).toBeVisible();
-  for (const name of ['Download the macOS shader window', 'Download the Linux x86-64 castle', 'Download the Windows x64 castle', 'Download the Windows x64 perspective triangle', 'Download the macOS perspective triangle', 'Download the Linux x86-64 vertex-color sample']) {
+  for (const name of ['Download the macOS shader window', 'Download the Linux x86-64 castle', 'Download the Windows x64 castle', 'Download the Windows x64 perspective triangle', 'Download the macOS perspective triangle']) {
+>>>>>>> 96d27151 (Offer the native-tested Windows perspective triangle in Playground downloads)
     const link = page.getByRole('link', { name });
     await expect(link).toBeInViewport();
     const received = page.waitForEvent('download');
@@ -39,13 +43,17 @@ test('desktop game links deliver the packaged archives', async ({ page, request 
       expect(bytes.length).toBe(1298305);
       expect(sha256).toBe('d8f6b937095c1863dcd9948394d6e15b3f85f3140a14c9ca11e32d98978cd51b');
     }
+<<<<<<< HEAD
     if (name.includes('vertex-color sample')) {
       expect(path).toBe('downloads/tower-vertex-color-b4f16158-linux-x64.tar.gz');
       expect(download.suggestedFilename()).toBe('tower-vertex-color-b4f16158-linux-x64.tar.gz');
       expect(bytes.length).toBe(1300623);
       expect(sha256).toBe('a4224b17192a11e506b2e4c0f48c7162b0006dcde655414e017857937a8384ec');
     }
+    if (name.includes('Windows')) {
+=======
     if (name.includes('Windows x64 castle')) {
+>>>>>>> 96d27151 (Offer the native-tested Windows perspective triangle in Playground downloads)
       expect(download.suggestedFilename()).toBe('tower-vulkan-window-60c00e53-win64.zip');
       expect(bytes.length).toBe(1247379);
       expect(sha256).toBe('725b291c22177bb4c9a10403ba3079392a7c548171da6de41e2e0bebf8b0fcb8');
