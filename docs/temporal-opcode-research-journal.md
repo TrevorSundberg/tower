@@ -162852,6 +162852,39 @@ uses the native-tested archive for the Mac download. The checksum on the
 downloads page, in the source README and in the browser test tracks those
 bytes. There are no new runtime or performance measurements for the
 archive substitution.
+
+#### Browser downloads of the Apple silicon tested archive
+
+Job `31943a48-b02a-494e-8bf5-909bf818938a` served the published Pages
+tree `84f650fa` on loopback with the browser test from main `4bc80f06`.
+Desktop Chrome and emulated Pixel 7 each followed the Playground link,
+found both download controls in the viewport and saved both files.
+Decoding the four Playwright attachments confirmed the filenames, sizes
+and SHA-256 values. The macOS filename was
+`Tower-Shader-Window-macOS-universal.tar.gz` (6,373,625 bytes,
+`4d73c6cc925b6eac7f2c67152b33be5200f3fabf563e6e3a4d7ca3ba3b4a9007`).
+The Linux castle matched the published 1,295,842-byte `811fca8f` archive.
+The review matched the Mac file to the entire inner archive of GitHub
+artifact `15371284022` and to the versioned GitHub download. Its executable
+contains arm64 and x86_64 slices. Apple silicon execution is recorded by
+the [native run](https://github.com/TrevorSundberg/tower/actions/runs/46405385634).
+The worker's evidence archive SHA-256 was
+`b63119409769382b73017094a8f575197a48df2c70fb81af8a3811d4dbebb987`.
+The manager verified all 210 indexed files.
+
+On the release push the Pages prepare job received Jenkins candidate
+`6cb0f6b1` and skipped upload because that revision was already live.
+At 12:48 UTC on November 30, the domain served the later `e4e7bcb7`
+artifact (`7c6ee64e2d4df91e1cd6c52588b731da7a5f2782769784058f072d12e226ecfd`).
+That source still predates the downloads page. The stock verifier checked
+173 live asset hashes and both browser profiles printed 42 without page
+errors. The receipt and manifest matched before and after verification.
+The manager repeated the ordinary GETs. The Linux archive returned 200
+with its expected bytes. Both `/downloads/` and the versioned Mac archive
+returned 404. Production click verification requires the downloads page
+and its Mac archive in the delivered Jenkins build. This evidence review
+changed no application or runtime code. [Release selection log](https://github.com/TrevorSundberg/tower/actions/runs/46415311305/job/141836378826)
+
 ### Selecting the SDL game’s startup display
 
 Rendering host 2 started at `2da1b593d4ed5d143135afca957589753b2c3250`.
