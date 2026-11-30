@@ -36,9 +36,13 @@ async function executeProject(page, output) {
 }
 test('projects own folders, built-ins, undo, links and execution state',async({page,request},info) => {
   await expect(page.locator('#example-kind')).toHaveCount(0);
-  await expect(page.locator('#project-kind option')).toHaveCount(14);
-  await expect(page.locator('#project-kind option[value="example:match"]')).toHaveCount(1);
-  await expect(page.locator('#project-kind option[value="example:collections"]')).toHaveCount(1);
+  const catalog = await request.get('/examples.json');
+  await expect(catalog).toBeOK();
+  const exampleIds = (await catalog.json()).map(project => project.id);
+  expect(exampleIds).toEqual(expect.arrayContaining(['example:match', 'example:collections', 'example:script_import']));
+  const options = page.locator('#project-kind option');
+  await expect.poll(() => options.evaluateAll(items => items.map(option => option.value).sort()))
+    .toEqual([...exampleIds, 'tower:compiler'].sort());
   const lesson = {path:'foreach.tower', text:await (await request.get('/foreach.tower')).text()};
   await expectSavedFiles(page, lesson.path, [lesson]);
   await expectLibraries(page, ['bedrock']);
