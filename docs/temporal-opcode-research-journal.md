@@ -152672,3 +152672,119 @@ Intel's default generated draw exited 134 and its comparison also failed.
 This run covers Apple silicon virtual-display geometry. Physical display
 changes and hardware keyboard repeat cadence remain unmeasured. The receipt
 and README edits add no executable code or Playground build inputs.
+
+### Packaging the bound vertex color page in the Playground
+
+Assignment `0f3de630-91f8-44de-b095-b50ee5c7eef1`, host 4. The
+assigned release `884c372a` is an ancestor of public main `09fc4421`.
+The Playground sources, examples and asset collector matched across those
+revisions. The public Pages ref resolved to `58153487`. The locally
+available Git objects reproduced its tree `6295ee0f` and all 154
+collector hashes. Its index matched the checkout.
+
+The Project pane now links to `./shader_vertex_color/`. The ordinary
+Tower asset packager copies the source HTML and module, the existing
+fragment shader from shader_indirect and the shared shader_fragment
+presenter. The only newly tracked runtime inputs are the two 24-byte
+streams and the 899-byte translated vertex shader from the reviewed
+archive. All seven emitted files matched the corresponding members of
+`docs/evidence/shader_vertex_color/webgpu.zip` (SHA-256
+`f83174e3c7b72d6e74107eb12f451efedfdf740b7cab77119e548350513c8701`,
+introduced at `ab2d03ea`). The renderer, shaders and compiler retain their
+earlier qualification. The existing compiler project and downloads are
+inputs from Pages. The asset collector includes each new served file in
+its SHA-256 manifest.
+
+The first assembled index passed the desktop deployment verifier. In
+the 393×851 Pixel 7 compiler project the second link reduced the file
+list to 20 CSS pixels. The existing deployment check requires over 40.
+A browser experiment retained 46 px with a 3.5 rem minimum and scrolled
+the second link fully into view. The shipped pane allows vertical
+scrolling when constrained and reserves 4 rem for the file list. This
+keeps the sample links in the same pane and preserves the verifier.
+
+#### Hardware, layout and delivery verification
+
+The packaging source is `fe1962213e19ca694a6e6200508106605e7abbc7`.
+Host 4 used Debian 12 x64, a Ryzen 7 5800H (8 cores, 16 logical CPUs,
+15.36 CPU quota), LLVM 19.1.7, one build job and one browser at a time.
+The public bootstrap `7430bdb3` built the Tower collector through
+`bash playground/scripts/build-bootstrap.sh --tools package_playground_assets`.
+A clean build reproduced collector SHA-256
+`11e54eb6cd1f9c56da3a08cc15d3c9d4a83fe56f77ba6136c740fd77493eba05`.
+The warm serial collector on the complete site took 0.59 s on each of
+three before and three after runs. CPU was 0.57–0.58 s before and
+0.58–0.59 s after. Peak RSS was 47,292–47,368 and 47,036–47,252 KiB.
+On examples alone, 100 warm fresh invocations took 0.67/0.80 s wall,
+0.64/0.80 s CPU and 3,108/3,236 KiB peak before/after. Seven extra
+reads, writes and manifest entries are visible in this smaller workload.
+These are host process measurements. The packager uses one serial lane.
+
+The checked-in fixture regenerated both 24-byte streams and the two CPU
+images. The archive's vertex and fragment WGSL (cb12135f and 0be5d9c7)
+matched the modules bound at both six-vertex draws. Headed Chromium
+156.0.8078.114 selected the discrete NVIDIA GeForce RTX 3060 Laptop GPU
+(10de:2560, Ampere, Vulkan, NVIDIA 615.71.09, fallback false).
+The trace records a single submission, completion and a 16,384-byte
+mapping with a 256-byte pitch. At 64×32 the mapped original, browser
+surface and visible X11 crop each hashed to
+`dbd33a51a2f6a24bea0dbbf5c6c1192dd4cb03f94a1a751d38bb8b8aa359272c`.
+The swapped digest for all three was
+`7f2612ae3fee4edad654a581446daece2988e6a118bf4ee0f1e84016bbf05233`.
+The left triangle had 160 pixels, the right had 192, and all 1,696
+background pixels remained 11 22 33 ff. The incomplete-swap run reproduced
+the earlier control digest prefix 214bdd6c using an independently
+regenerated CPU control. The unsigned position format was refused.
+
+The final headed check used the sample guide's Vulkan developer flags on
+a private 1280×900, 1× TigerVNC/Openbox display. The complete frame and
+refusal runner took 2.54 s wall, 2.05 s CPU, 223,380 KiB peak RSS.
+The navigation runner followed both links from the index at the origin
+root and under `/tower/`, clicked Swapped then Original, and matched all
+four canvas screenshots. With colors.bin physically removed a cold page
+reported `Error: colors.bin returned HTTP 404` and displayed no frame.
+After restoration Original returned. The two-base run took 4.49 s wall,
+4.57 s CPU, 253,392 KiB peak RSS. Both runners had zero uncaught page
+errors. The logs include the existing indirect page's favicon 404s,
+aborted editor requests during navigation and container D-Bus/settings
+diagnostics. An ordinary headed launch without the WebGPU flags on this
+host displayed `Error: No WebGPU adapter`. There is no physical-panel
+capture, GPU-only timing or browser/driver sanitizer result.
+
+The stock deployment verifier checked 161 HTTP responses. Desktop and
+Pixel 7 each returned 42 and exercised five native targets with zero
+page errors. The compiler project file list was 52 CSS pixels tall on
+mobile; scrolling exposed the second link. Both Linux x64 downloads
+and both qemu-aarch64 downloads printed 5, 84 and 42. The verifier took
+45.45 s wall, 17.59 s CPU and 310,108 KiB peak RSS. The packaging fixture
+passed and missing colors.bin made the packager exit 1 before writing its
+manifest in a fresh destination. LLVM ASan with leak checking and TSan
+instrumented the packager and runtime, and both produced the seven exact
+files. TSan's PIE executable failed at startup when the container denied
+personality(ADDR_NO_RANDOMIZE); a non-PIE link completed. This exercises
+the serial native tool. Tower source-level UBSan is unavailable here.
+
+The Pages candidate `b4621a9a6b8f7b8b10d64a5a21e754b1570c7bac` has
+sole parent `58153487a239e092a504aac6187812ba2369b311` and tree
+`c0193ad37e3b99482effee5aae964c38142012de`. Of 154 parent collector
+entries, 152 retained their bytes. Only index.html and style.css changed.
+The seven new files add 11,909 bytes. The manifest and outer build receipt
+were regenerated, giving 163 site files. All 18 download paths, 13 editor
+projects, reactors, compiler recipe, prior provenance and prior receipt
+were verified against the parent. The assembled manifest SHA-256 is
+`43c3f9a9ca00db33cd3266c52f2a4c79094039df88049ec761b8b89fb89f7f5a`.
+The normalized pre-receipt site hashes to
+`5bd50a6852224df8ab45e3c9557c9dfa7e97a4a1bcda5b86f6f96a11cdb15c43`.
+The bounded Pages bundle hashes to
+`ceb3561690b4027cd0cde784c045ff752b6ec90610189c35ee3faa171d5ed50a`.
+
+A separate depth-one receiver fetched the public Pages parent, verified
+the bundle, fast-forwarded and passed full Git fsck. Reassembly from that
+parent reproduced the normalized archive, the complete site ledger and
+the destination Git tree. The concurrent main update to `87878cdf`
+changed the Mac guide and journal. Merge `32125d91` retains it and the
+packaging build commit. All packaging and sample inputs match the tested
+revision. The assignment packet contains the commands, hashes, screenshots,
+mapped data, failed harness runs, diffs and both review bundles. Atomic
+publication, hosted verification and the Jenkins observation belong to
+the rendering manager.
