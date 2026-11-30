@@ -10,6 +10,8 @@ on:
       - scaffolding/examples/macos_window/check_bound_vertex.sh
       - scaffolding/examples/macos_window/package.sh
       - scaffolding/examples/shader_vertex_color/raster_oracle.tower
+      - scaffolding/examples/shader_vertex_color/smooth_oracle.tower
+      - scaffolding/examples/shader_vertex_color/window_reference.tower
       - scaffolding/examples/shader_vertex_color/window_scene.tower
 
 permissions:

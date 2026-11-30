@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Apple silicon desktop run from a checksummed Linux package transport.
 set -Eeuo pipefail
-if [[ $# != 2 || $(uname -sm) != 'Darwin arm64' ]]; then
-    echo "Usage on Apple silicon: $0 TRANSPORT NEW_REPORT" >&2; exit 2
+if [[ ( $# != 2 && ! ( $# == 3 && $3 == --perspective ) ) || $(uname -sm) != 'Darwin arm64' ]]; then
+    echo "Usage on Apple silicon: $0 TRANSPORT NEW_REPORT [--perspective]" >&2; exit 2
 fi
 here=$(cd "$(dirname "$0")" && pwd)
 transport=$(cd "$1" && pwd)
@@ -49,6 +49,12 @@ modules="$app/Contents/Resources/bound_vertex"
 5bcb21a74b862fe326274d4e22037deb10767225887ad22cae506354981adef7  vertex.spv
 cd6708d5765719ac37ee7e2b838c243b1fc0ac23f5c6f453481e686059b6e447  fragment.spv
 SUMS
+if [[ ${3:-} == --perspective ]]; then
+    (cd "$modules" && shasum -a 256 -c -) >>modules.log <<'SUMS'
+fc6e7255aec78c1d23dd93e13ae3cacd6e9cb5eac28a314650df3fee690f8ad7  perspective_vertex.spv
+42b2c8e137924f509b020c2133fcd9133a2542c00d205c6ad6179aee269f4094  smooth_fragment.spv
+SUMS
+fi
 xcrun clang -arch arm64 -fobjc-arc "$here/bound_vertex_quartz.m" "$here/quartz_resize.m" \
     "$transport/observer.o" "$transport/runtime.o" -framework AppKit -framework CoreGraphics \
     -framework CoreFoundation -framework Foundation -o "$work/observe"
@@ -67,43 +73,60 @@ generated_status=0
 "$here/check_native.sh" "$app" arm64 0 "$report/generated" >generated-check.log 2>&1 || generated_status=$?
 echo "$generated_status" >generated.exit
 
-echo '--bound-vertex --undecorated --adapter 0' >app.args
-MVK_CONFIG_TRACE_VULKAN_CALLS=1 DYLD_PRINT_LIBRARIES=1 "$bin" --bound-vertex --undecorated --adapter 0 >app.stdout 2>app.stderr &
-pid=$!
-for ((i=0; i<150; i++)); do
-    if grep -Fxq 'presented_swapped_colors=0' app.stdout || ! kill -0 "$pid" 2>/dev/null; then break; fi
-    sleep .1
-done
-grep -Fx 'presented_swapped_colors=0' app.stdout
-status=0
-gtimeout -k 3s 65s "$work/observe" "$pid" 1 >observer.log 2>&1 || status=$?
-echo "$status" >observer.exit
-stop_game
-cat observer.log
-[[ $status == 0 && $(cat app.exit) == 0 ]]
-codesign --verify --deep --strict "$app"
-grep -Fx cocoa app.stdout
-grep -Ex 'VK_(EXT_metal|MVK_macos)_surface' app.stdout
-grep -Fx 'physical_device_index=0' app.stdout
-grep -Fx 'driver_id=14' app.stdout
-for field in device_uuid graphics_family present_family; do
-    diff <(grep "^$field=" generated/app.stdout) <(grep "^$field=" app.stdout)
-done
-grep -Ex 'format=(37|44)' app.stdout
-if grep -E '^format=' app.stdout | grep -Ev '^format=(37|44)$'; then
-    echo 'The desktop oracle requires an eight-bit UNORM swapchain at every extent' >&2; exit 1
+check_scene() {
+    local scene=$1 receipt=presented_swapped_colors status=0 field module digest wrong
+    local args=(--bound-vertex)
+    local stages=(vertex fragment)
+    if [[ $scene == perspective ]]; then
+        args+=(--perspective)
+        receipt=presented_edited_value
+        stages=(perspective_vertex smooth_fragment)
+    fi
+    args+=(--undecorated --adapter 0)
+    echo "${args[*]}" >app.args
+    MVK_CONFIG_TRACE_VULKAN_CALLS=1 DYLD_PRINT_LIBRARIES=1 "$bin" "${args[@]}" >app.stdout 2>app.stderr &
+    pid=$!
+    for ((i=0; i<150; i++)); do
+        if grep -Fxq "$receipt=0" app.stdout || ! kill -0 "$pid" 2>/dev/null; then break; fi
+        sleep .1
+    done
+    grep -Fx "$receipt=0" app.stdout
+    TOWER_VERIFY_VERTEX_SCENE=$scene gtimeout -k 3s 65s "$work/observe" "$pid" 1 >observer.log 2>&1 || status=$?
+    echo "$status" >observer.exit
+    stop_game
+    cat observer.log
+    [[ $status == 0 && $(cat app.exit) == 0 ]]
+    grep -Fx cocoa app.stdout
+    grep -Ex 'VK_(EXT_metal|MVK_macos)_surface' app.stdout
+    grep -Fx 'physical_device_index=0' app.stdout
+    grep -Fx 'driver_id=14' app.stdout
+    for field in device_uuid graphics_family present_family; do
+        diff <(grep "^$field=" "$report/generated/app.stdout") <(grep "^$field=" app.stdout)
+    done
+    grep -Ex 'format=(37|44)' app.stdout
+    if grep -E '^format=' app.stdout | grep -Ev '^format=(37|44)$'; then
+        echo 'The desktop oracle requires an eight-bit UNORM swapchain at every extent' >&2; exit 1
+    fi
+    for module in "${stages[@]}"; do
+        digest=$(shasum -a 256 "$modules/$module.spv" | cut -d' ' -f1)
+        grep -Fx "$digest" app.stdout
+    done
+    "$work/observe" --returns app.stderr >trace-counts.txt
+    "$here/check_loaded_images.sh" "$app"
+    # The shared decoder must reject this same PNG with a different profile digest.
+    wrong=$(shasum -a 256 "$bin" | cut -d' ' -f1)
+    status=0
+    "$work/observe" --sample original.png "$wrong" 0 >wrong-profile.log 2>&1 || status=$?
+    [[ $status == 1 ]]
+    grep -F 'missing or mismatched capture ICC profile' wrong-profile.log
+    shasum -a 256 ./*.png ./*.icc app.stdout app.stderr >captures.sha256
+}
+
+check_scene flat
+if [[ ${3:-} == --perspective ]]; then
+    mkdir perspective
+    cd perspective
+    check_scene perspective
 fi
-for module in vertex fragment; do
-    digest=$(shasum -a 256 "$modules/$module.spv" | cut -d' ' -f1)
-    grep -Fx "$digest" app.stdout
-done
-"$work/observe" --returns app.stderr >trace-counts.txt
-"$here/check_loaded_images.sh" "$app"
-# The shared decoder must reject this same PNG with a different profile digest.
-wrong=$(shasum -a 256 "$bin" | cut -d' ' -f1)
-status=0
-"$work/observe" --sample original.png "$wrong" 0 >wrong-profile.log 2>&1 || status=$?
-[[ $status == 1 ]]
-grep -F 'missing or mismatched capture ICC profile' wrong-profile.log
-shasum -a 256 ./*.png ./*.icc app.stdout app.stderr >captures.sha256
+codesign --verify --deep --strict "$app"
 [[ $generated_status == 0 ]]
