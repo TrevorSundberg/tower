@@ -155179,3 +155179,24 @@ shader_vertex_color matched gh-pages at 5c9525e2; the root HTML and full
 manifest differed. The public build receipt identified 5e74e407. Worker
 b675248a owns the subsequent hosted desktop/mobile browser verification.
 The native results measure functional presentation and pixel correctness.
+
+### Host 11 receiver for the frozen 31fcb5c0 script integration
+
+Assignment 09503c2f-8c2a-47fd-87d6-b03766af6167 admitted the two script
+worker packets against the manager's recursive tree digest. The local source
+bundle contains e2e95b21b22fb5dae5feb373f610c06b0d624149. Its journal
+records the 29-pair bootstrap comparison, generated registry import audit,
+installed development compiler checks and desktop/mobile guest recovery.
+The Pages bundle contains 6bcb000205cd47e7c1b9ad39e6dadbed07cb252d above
+public 759d32d7 and both worker Pages tips. The served tree contains 189 files
+and includes the concurrent linked-conversion trace receipt. These refs are
+local candidates. The producer used ee698e3e for the native compiler build
+and 03698be8 for the static packaging run.
+
+Public main already contains newer native watcher and provider implementations.
+A merge preview from 066ae26f to 03698be8 identified twelve conflicted paths,
+including the invocation counter in execution_history.tower, script_resolver.tower
+and the native sample host. This public-history note identifies the qualified
+snapshot for the manager without attributing that snapshot's checks to those
+later implementations. The assignment's evidence archive contains the bounded
+bundles, verifier logs, measurements, browser reports and reproduction commands.
