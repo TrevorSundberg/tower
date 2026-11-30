@@ -1,0 +1,10 @@
+import tower;
+import library.script_import;
+import library.script_native_watch;
+
+extern fn joined_cold(left: ScriptModule*, right: ScriptModule*): i32;
+extern fn exit(status: i32): void;
+
+script import "scripts/left.tower" as left;
+script import "scripts/right.tower" as right;
+exit(joined_cold(&left, &right));

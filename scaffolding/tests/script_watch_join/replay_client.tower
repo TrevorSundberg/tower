@@ -70,8 +70,7 @@ fn record(a: App*, label: u8*, start: usize, wanted: u8*, rejected: bool): void 
     assert(strcmp(&line[0], wanted) == 0, label);
     // Fresh process, ordinary native guest entry and ordinary host object.
     var cold_start = now_us();
-    var command = getenv("TOWER_PAIR_PLAIN_ORACLE") != null ? "TOWER_PAIR_COLD=1 ./cold" : "TOWER_PAIR_COLD=1 ./app";
-    var cold = popen(command, "r");
+    var cold = popen("./cold", "r");
     assert(cold != null);
     var plain: u8[256];
     var receipt = fgets(&plain[0], convert(i32, sizeof(decltype(plain))), cold);

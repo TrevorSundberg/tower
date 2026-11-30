@@ -30,11 +30,9 @@ and writes stdout after service returns.
 
 ## Build and replay
 
-Use Linux x86-64, glibc development files, LLVM 19.1, and the published
-c04b594e development SDK. Run the following from the repository root with
-`SDK` set to the extracted SDK directory. The provider object compiles the
-new service boundary and the test application's host history in one unit
-so the ELF has one provider of the frame-v1 runtime symbols. The normal
+Use Linux x86-64, glibc development files, LLVM 19.1, and the Linux SDK built from this source. Run the following from the repository root with
+`SDK` set to the extracted SDK directory. The application owns its joined history. The installed native archive supplies
+the watch service. Only the separate cold oracle links the test provider. The normal
 driver discovers both script descriptors and installs the complete
 editable input tree.
 
@@ -50,8 +48,10 @@ c=$SDK/towerc
 "$c" "$s/tests/script_host_join/calculation.tower" --library --jobs 1 \
   --execution-profile "$s/tests/temporal_frame/execution.profile" -o "$out/frame.o"
 "$c" "$t/provider.tower" --foundation "$s/foundation.tower" --library --jobs 1 -o "$out/provider.o"
-"$c" "$t/program.tower" --foundation "$s/foundation.tower" --jobs 1 \
-  --link "$out/provider.o" --link "$out/plain.o" --link "$out/frame.o" \
+"$c" "$t/cold.tower" --jobs 1 --link "$out/provider.o" --link "$out/plain.o" -o "$out/install/cold"
+"$c" "$t/joined.tower" --jobs 1 --library -o "$out/joined.o"
+"$c" "$t/program.tower" --jobs 1 \
+  --link "$out/joined.o" --link "$out/plain.o" --link "$out/frame.o" \
   --depfile "$out/app.d" -o "$out/install/app"
 "$c" "$t/replay.tower" --jobs 1 -o "$out/replay"
 "$c" "$t/input_replay.tower" --jobs 1 -o "$out/input_replay"
@@ -63,7 +63,7 @@ cp -a "$out/install" "$out/inputs"
 ```
 
 Run `./app` with stdin open to watch manual saves. Enter `q` to close.
-`TOWER_PAIR_COLD=1 ./app` starts two fresh ordinary native entries and
+`./cold` starts two fresh ordinary native entries and
 prints both values, their sum, score and independent result. The replay
 checks each complete stdout line, the cold process exit, silence after
 the duplicate rename, and EOF after quit. It writes into the disposable
