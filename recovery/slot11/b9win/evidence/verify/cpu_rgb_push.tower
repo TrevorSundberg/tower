@@ -1,0 +1,34 @@
+import tower;
+
+extern fn pixel(x: u32, y: u32, color: u32): u32;
+extern fn strtol(text: u8*, end: u8**, base: i32): i64;
+extern fn write(fd: i32, data: u8*, size: usize): i64;
+
+fn number(text: u8*, limit: i64): i64 {
+    var end: u8*;
+    var n = strtol(text, &end, 10);
+    if end == text || *end != 0 || n < 0 || n > limit { return -1; }
+    return n;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 4 { return 2; }
+    var width = number(argv[1], 16384);
+    var height = number(argv[2], 16384);
+    var color = number(argv[3], 4294967295);
+    if width < 1 || height < 1 || color < 0 { return 2; }
+    var stride = convert(usize, width) * 3;
+    var rgb = alloc(u8, stride);
+    if rgb == null { return 1; }
+    defer free(rgb);
+    for (var y: u32 = 0; y < convert(u32, height); y++) {
+        for (var x: u32 = 0; x < convert(u32, width); x++) {
+            var word = pixel(x, y, convert(u32, color));
+            rgb[3*x] = convert(u8, word & 255);
+            rgb[3*x+1] = convert(u8, (word >> 8) & 255);
+            rgb[3*x+2] = convert(u8, (word >> 16) & 255);
+        }
+        if write(1, rgb, stride) != convert(i64, stride) { return 1; }
+    }
+    return 0;
+}
