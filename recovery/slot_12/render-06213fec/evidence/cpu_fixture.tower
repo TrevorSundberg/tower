@@ -1,0 +1,16 @@
+import tower;
+import library.graphics.vulkan.readback_oracle;
+import library.graphics.vulkan.readback_rows;
+
+extern fn exit(status: i32): void;
+var source: u32[4] = {4281541137, 4281541137, 4281541137, 4281541137};
+var caller: u8[32];
+fill(&caller[0], ReadbackGuard, sizeof(decltype(caller)));
+var destination: ReadbackDestination = {
+    data: &caller[0], capacity: sizeof(decltype(caller)), offset: 4, span: 24, pitch: 12
+};
+if !readback_controls() || !readback_two_rows(&destination, bits(u8*, &source[0]),
+    sizeof(decltype(source)), ReadbackRowBytes)
+    || !readback_compare("2x2 clear, span 24 pitch 12", &caller[0], sizeof(decltype(caller)), readback_gpu_hex()) {
+    exit(1);
+}
