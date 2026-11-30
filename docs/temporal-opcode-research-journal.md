@@ -150201,3 +150201,89 @@ retains the 45-second per-comparison deadline and the existing overall
 before it uploads a complete report. No workflow dispatch, push, deployment
 or Jenkins verification ran from this worker.
 [Native check instructions](../scaffolding/examples/macos_window/README.md#dispatch-the-two-native-checks)
+
+### Interactive Win32 window qualification route on host 12
+
+Assignment 46d6e6c8 uses the 9a370c5a game from the sealed Win64 ZIP
+(1066318e…7734) and the pinned Chrome for Testing 158.0.8127.88 loader
+and SwiftShader ICD. The preparation checkout started at fdfee6f2.
+Native Windows run 46278750338, job 141395907179, qualifies the twelve
+generated captures at 3b83cac7. Its artifact 15316884566 has digest
+d0a9921933540186f682c267b749f2e666f1cd3eb6d74116dad06aece1d9d18e.
+That run used a fixed capture loop. The live test opens the ordinary
+castle in `run_window_frames` and closes it through WM_CLOSE.
+
+**Implementation.** A separate Tower process checks the game's PID and
+foreground HWND before delivering each SendInput chord. Its per-monitor
+DPI context gives physical coordinates. SDL 3.4.20's resizable borderless
+style can keep WS_CAPTION and WS_THICKFRAME. The probe requires WS_POPUP
+and a zero non-client area. Desktop fullscreen requires a captionless
+popup whose outer and client rectangles both equal the monitor rectangle.
+The decorated round trips must recover the resized client origin, outer
+rectangle and style. [SDL window styles](https://github.com/libsdl-org/SDL/blob/release-3.4.20/src/video/windows/SDL_windowswindow.c)
+and [SDL non-client sizing](https://github.com/libsdl-org/SDL/blob/release-3.4.20/src/video/windows/SDL_windowsevents.c).
+
+At each phase, the probe samples the composited desktop on either side
+of a white castle tile boundary and in the adjacent gap. Both expected
+background colors must appear while the dimensions and foreground match.
+The game reports its successfully created swapchains. The Tower checker
+pairs their extents with the six client measurements, retaining the last
+extent while B reuses a live chain. This gives evidence of fresh displayed
+content after each change without altering the game or installing a
+Vulkan layer. There is no per-frame fence trace for the ordinary loop.
+
+**Host 12 observation.** Debian 12, Wine 8, Xvnc and Openbox on an
+isolated 1024×768 desktop, one app and one observer, AMD EPYC 7282,
+32 logical CPUs, cgroup quota 15.36. Wine loaded the pinned Win64 PE
+loader and ICD. SwiftShader Device (Subzero), CPU, driver ID 10,
+1ae0:c0de, UUID 53776966745368616465725555494400, used queue family
+0 for graphics and presentation, format 44 and FIFO. The six observations
+used PID 32, HWND 0x70050 and one monitor. Coordinates below are physical
+client pixels. Each phase returned the matching swapchain extent and
+displayed both COLORREF values 0xbf9f20 and 0x2060df across the castle.
+
+| Phase | GWL_STYLE | Client origin | Client and drawable |
+| --- | --- | --- | --- |
+| Initial | 0x16cf0000 | 152,159 | 720×450 |
+| Resize | 0x16cf0000 | 80,90 | 511×293 |
+| B | 0x96cf0000 | 80,90 | 511×293 |
+| B again | 0x16cf0000 | 80,90 | 511×293 |
+| Alt+Enter | 0x96020000 | 0,0 | 1024×768 |
+| Alt+Enter again | 0x16cf0000 | 80,90 | 511×293 |
+
+The probe posted WM_CLOSE. The probe and game both exited zero. Wine
+reported SM_REMOTESESSION 0 and WTS client protocol 0 on this virtual
+desktop. The Linux host exposes no native Windows input desktop. The
+dedicated dispatch on windows-2022 records its own WTS protocol,
+session, display driver and focus. A disconnected or occluded desktop,
+blocked input, stale pixels or a failed return must produce a failing
+report. Physical scanout, WDDM vendor Vulkan and exclusive mode ownership
+remain open. [Reproduction](live_window_vsync.md#native-windows-transition-check)
+
+**Controls and limits.** A first Wine launch with the Windows manifest
+environment alone reported a missing surface extension. In the disposable
+Wine prefix, registering the pinned manifest under the prefix's Vulkan
+Drivers key enabled the Windows ICD. The CI path uses the existing staging
+script and process environment. Wine's initial prefix also needed zlib1.dll
+in system32. Per-monitor V2 returned error 87 on Wine 8. Per-monitor aware
+coordinates worked. These are Wine replay details.
+
+Stopping the game process after its first present left a correctly shaped
+castle on the desktop. The same observer saw color bf9f20 and failed its
+ten-second deadline with exit 1. Resuming the game and posting close gave
+game exit 0. The report checker accepted the six real clients and rejected
+five independent edits (wrong fullscreen width, omitted B mode, wrong
+driver, frame cap and absent WM_CLOSE). The portable report checker also
+ran through those cases with Linux LLVM 19 ASan instrumentation. The
+Win64 SDK on this host has no Windows ASan runtime. Tower source UBSan and
+Win64 process sanitizer coverage remain open. The probe is single-threaded.
+
+On the same host, serial Wine replays used the same sealed app, software
+device, warm filesystem cache and phase sequence. With GNU time on the
+game and probe separately, the pilot before adding the session and receipt
+checks took 11.94 s wall, 2.64 s CPU, 147756 KiB peak RSS for the game
+and 9.52 s, 0.16 s CPU, 16568 KiB for the probe. A subsequent sample
+took 11.89 s, 2.68 s CPU, 149680 KiB and 9.53 s, 0.16 s CPU, 15988 KiB.
+The probes waited for the 1.6 s color changes. These are process costs
+for qualifying the window, including Wine overhead. The sealed app,
+shader work and worker policy did not change.
