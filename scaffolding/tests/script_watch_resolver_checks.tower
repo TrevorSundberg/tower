@@ -10,6 +10,7 @@ import library.temporal_source_diff;
 import host.script_watch_resolver;
 import host.script_watch_linux;
 import host.script_resolver;
+import host.script_native_linux;
 import host.script_inputs;
 import compiler.module_read_status;
 import host.driver_support;
@@ -82,9 +83,24 @@ fn close_pending(b: ScriptWatchResolver*, directory: u8*): void {
     var offered: ScriptInputs = default;
     var entry = "import tower; import gate; export fn script_entry(p:u8*):usize {return answer();}";
     script_observe(bits(void*, &offered), b.resolver.source.data, ModuleReady, entry, strlen(entry));
+    var frozen = script_probe(&offered, b.resolver.source.data);
+    assert(frozen != null);
     assert(script_begin_owned(&b.resolver, &offered) && offered.files.data == null);
     var writer = open(fifo.data, 1);
     assert(writer >= 0 && b.resolver.worker != null);
+    // The resolver owns frozen until join. Collect a later rename while
+    // the worker is blocked on the FIFO and still owns that entry.
+    var later = "import tower; export fn script_entry(p:u8*):usize {return 11;}";
+    save(b.resolver.source.data, later);
+    observed(b);
+    var w = &b.linux.controller;
+    var file = script_watch_file(&b.files, b.resolver.source.data);
+    assert(file != null);
+    var row = script_find(w.bindings, w.count, file.binding.key);
+    assert(row != null && script_equal(&row.pending, ScriptPresence.Present,
+        init(SourceSnapshot) { data: later, size: strlen(later) }));
+    assert(frozen.bytes.length == strlen(entry) && memcmp(frozen.bytes.data, entry, frozen.bytes.length) == 0);
+    assert(submit(b) == ScriptWatchStatus.Busy);
     var child = fork();
     assert(child >= 0);
     if child == 0 {
@@ -120,9 +136,12 @@ export fn main(argc: i32, argv: u8**): i32 {
     defer { assert(unlink(entry.data) == 0 && unlink(offset.data) == 0 && unlink(input.data) == 0); }
     var module: ScriptModule = { path: entry.data + exe.length };
     var b: ScriptWatchResolver = default;
-    assert(script_watch_open(&b, module, 1));
+    var native = argc == 2 && driver_same(argv[1], "--native");
+    assert(argc == 1 || native);
+    assert(script_watch_open_with(&b, module, 1, native ? script_native_install : script_checked_install));
     defer { assert(script_watch_close(&b)); }
     observed(&b); assert(submit(&b) == ScriptWatchStatus.Ok); result(&b, "first", 42, 1, 1);
+    assert(b.resolver.owner.revision.profile == (native ? TemporalGuestProfile.NativeFrameV1 : TemporalGuestProfile.CheckedFastV1));
     assert(collect(&b) == ScriptWatchStatus.Idle && submit(&b) == ScriptWatchStatus.Idle);
     save(offset.data, initial);
     assert(collect(&b) == ScriptWatchStatus.Idle && submit(&b) == ScriptWatchStatus.Idle);
@@ -155,12 +174,15 @@ export fn main(argc: i32, argv: u8**): i32 {
     defer { assert(unlink(next.data) == 0); }
     observed(&b);
     var effect = "import tower; export fn script_entry(p:u8*):usize {print(999); return 1;}";
+    if native {
+        effect = "import tower; export fn script_entry(p:u8*):usize {p[0]=0; return convert(usize,p[9]);}";
+    }
     save(entry.data, effect);
     assert(submit(&b) == ScriptWatchStatus.Ok); result(&b, "mixed observed entry and input", 102, 7, 1);
     good = b.resolver.owner.revision;
     save(input.data, "S3");
     observed(&b); assert(script_watch_file(&b.files, offset.data) == null);
-    assert(submit(&b) == ScriptWatchStatus.Rejected); callable(&b, good, 51); result(&b, "reached print refused", 102, 8, 1);
+    assert(submit(&b) == ScriptWatchStatus.Rejected); callable(&b, good, 51); result(&b, "recording refused", 102, 8, 1);
     assert(b.resolver.owner.history.bytes[0] == *"R" && b.resolver.owner.history.bytes[1] == *"2");
     // Invoke the still-installed callback twice, then restore the accepted
     // input so watch publication and the independent disk oracle agree.
@@ -190,6 +212,19 @@ export fn main(argc: i32, argv: u8**): i32 {
     defer bytes_dispose(&compiler);
     var args: u8*[6] = { compiler.data, oracle.data, "--interpret", "--jobs", "1", null };
     assert(driver_platform_run(&args[0]) == 0);
+    var loaded: ByteBuffer = default;
+    defer bytes_dispose(&loaded);
+    // Keep the loader name independent of the generation's allocations.
+    var resolve_loaded: i32 = 6; // RTLD_NOW | RTLD_NOLOAD on Linux
+    if native {
+        var image = b.resolver.owner.image;
+        assert(image.native_invocations == 3);
+        loaded = joined(bits(ScriptNativeModule*, image.resource).path.data, "");
+        var handle = dlopen(loaded.data, resolve_loaded);
+        assert(handle != null && dlclose(handle) == 0);
+    }
     close_pending(&b, dir.data);
+    assert(!temporal_guest_repair(&b.resolver.owner, good, "R2", 2));
+    if native { assert(dlopen(loaded.data, resolve_loaded) == null); }
     return 0;
 }

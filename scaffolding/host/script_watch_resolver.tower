@@ -125,7 +125,11 @@ fn script_watch_close(b: ScriptWatchResolver*): bool {
 }
 
 fn script_watch_open(b: ScriptWatchResolver*, module: ScriptModule, namespace_id: u64): bool {
-    if !script_open(&b.resolver, module, namespace_id) { return false; }
+    return script_watch_open_with(b, module, namespace_id, script_checked_install);
+}
+
+fn script_watch_open_with(b: ScriptWatchResolver*, module: ScriptModule, namespace_id: u64, install: ScriptInstaller): bool {
+    if !script_open_with(&b.resolver, module, namespace_id, install) { return false; }
     b.dirty = true;
     if driver_text(&b.input, b.resolver.source.data) && driver_text(&b.input, ".input")
         && host_text_terminate(&b.input) && bytes_reserve(&b.scratch, ModuleMaximumSourceBytes + 1)

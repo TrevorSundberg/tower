@@ -156648,3 +156648,21 @@ checks. These counts refer to the synthetic packaging fixtures. The worker
 verified the 188 actual release assets separately. The integration changes
 distribution inputs, documentation and the packaging assertion. Runtime
 measurements for the delivered binary are recorded above.
+### Joined Linux watch and LLVM script provider on host 10
+
+Assignment 9b2abee8 started on 60ad4083. Both source bundles passed SHA-256
+and Git prerequisite verification. Their tips 17f6ef1a (watch) and 79f49b71
+(native), ecf751c0, the manager's receipt correction 095107b3, and watch
+merge 0ceec4e6 are ancestors of the assigned base. Their separate runs
+establish checked notification delivery and explicit native replacement.
+The joined acceptance requires an automatic replacement that changes the
+executed input address while returning the same result.
+
+The bridge chooses its installer at open. Collection, snapshot transfer,
+worker join and native lowering retain their previous ordering. The native
+trampoline counts actual entries on its image, including a candidate that
+fails recording. Its history captures a pointer to the leased image. The
+host compares the published return to its previous return before calling
+the scalar consumer. Counts from that comparison and from guest repair
+describe different work. A pending FIFO import in the native fixture holds
+the worker across shutdown while the accepted image is still loaded.

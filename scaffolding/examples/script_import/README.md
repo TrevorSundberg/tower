@@ -110,7 +110,7 @@ the native compiler libraries. The default guest provider is Checked Fast.
 
 ## Opt-in GNU/Linux x86-64 machine code
 
-The same executable accepts two native modes. Put LLVM 19's `ld.lld` on
+Put LLVM 19's `ld.lld` on
 the host's trusted `PATH` and provide a writable `/tmp` that allows
 executable mappings. Run the focused regression from the build directory
 with `cmake --build . --target check-script-native`.
@@ -118,6 +118,7 @@ with `cmake --build . --target check-script-native`.
 | Invocation | First use | Later edits and effects |
 | --- | --- | --- |
 | `tower-script-host --native` | `b` compiles and records a frame-v1 entry from the two input bytes. | `b` checks the observed source files. A changed module must compile, link, load and record successfully before replacement. `f` repairs the published input. |
+| `tower-script-host --native --watch` | Immediately records the frame-v1 entry. | Linux notifications trigger the same native provider with the observed source and input bytes. Either flag order works. |
 | `tower-script-host --native-once` | Immediately compiles and calls the ordinary entry with the input buffer, then exits. | One ordinary call can write the buffer or call resolvable foreign functions, including writing to stderr. There is no recording, rollback or replay. |
 
 For recorded mode, try replacing `convert(usize, value) + 5` in the leaf
@@ -170,7 +171,9 @@ or the two-byte input to see the next result. An equal save is silent. Enter
 retries a refused batch. Type `q` or close stdin to join and exit.
 
 Each reply gives the cumulative number of source compilations and the number
-of checked guest callbacks entered for that submission. A source replacement
+of guest callbacks entered for that submission. In watched native mode,
+`consumer_calls` counts calls to the host's score function. It increases
+when the published guest result changes or the first result arrives. A source replacement
 records one fresh call. Input alone repairs the accepted history and can
 enter zero calls when the guest did not read the changed byte. A reached
 `print` can enter a callback and refuse the recording. The previous result

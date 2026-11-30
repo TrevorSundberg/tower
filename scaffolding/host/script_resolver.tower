@@ -252,7 +252,7 @@ fn script_finish_input(r: ScriptResolver*, seed: u8*, size: usize, replace_input
     var replacement: TemporalGuestOwner = default;
     var target = replace_input ? &replacement : &r.owner;
     var result = temporal_guest_publish(target, &g.image, revision, seed, size);
-    if g.image.native == null { r.load.calls = bits(CheckedGuestImage*, g.image.resource).invocations; }
+    r.load.calls = g.image.native != null ? g.image.native_invocations : bits(CheckedGuestImage*, g.image.resource).invocations;
     if result == TemporalGuestChange.Recorded {
         if replace_input {
             if r.active != null && !temporal_guest_close(&r.owner) { trap("Script owner still leased", 0); }

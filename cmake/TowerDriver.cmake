@@ -145,17 +145,18 @@ function(tower_driver_integrate)
       target_link_options(tower-script-${client} PRIVATE "-Wl,--export-dynamic-symbol=script_resolve_worker")
     endforeach()
     foreach(hook IN ITEMS load store move)
-      foreach(client IN ITEMS host checks)
+      foreach(client IN ITEMS host checks bridge)
         target_link_options(tower-script-${client} PRIVATE "-Wl,--export-dynamic-symbol=temporal_record_${hook}")
       endforeach()
     endforeach()
     if(TOWER_DRIVER_TESTS OR TOWER_EXECUTION_TESTS)
       add_test(NAME tower-script-import-watch-build COMMAND "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}" --target tower-script-bridge towerc)
       add_test(NAME tower-script-import-watch COMMAND tower-script-bridge)
+      add_test(NAME tower-script-import-watch-native COMMAND tower-script-bridge --native)
       set_tests_properties(tower-script-import-watch-build PROPERTIES FIXTURES_SETUP script-import-watch)
-      set_tests_properties(tower-script-import-watch PROPERTIES FIXTURES_REQUIRED script-import-watch
+      set_tests_properties(tower-script-import-watch tower-script-import-watch-native PROPERTIES FIXTURES_REQUIRED script-import-watch
         TIMEOUT 120 FAIL_REGULAR_EXPRESSION "(^|\n)999(\n|$)")
-      set_tests_properties(tower-script-import-watch-build tower-script-import-watch PROPERTIES LABELS "native;focused;script-watch")
+      set_tests_properties(tower-script-import-watch-build tower-script-import-watch tower-script-import-watch-native PROPERTIES LABELS "native;focused;script-watch")
     endif()
     set_target_properties(tower-script-host PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${script_package}")
     # Runtime inputs stay editable next to the executable. Each source has
@@ -183,7 +184,8 @@ function(tower_driver_integrate)
     set_target_properties(tower-script-static PROPERTIES LINKER_LANGUAGE C)
     add_custom_target(check-script-native
       COMMAND "$<TARGET_FILE:tower-script-checks>" --native
-      DEPENDS tower-script-checks tower-script-host towerc VERBATIM)
+      COMMAND "$<TARGET_FILE:tower-script-bridge>" --native
+      DEPENDS tower-script-checks tower-script-host tower-script-bridge towerc VERBATIM)
     set(syntax_example "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/script_import_syntax.tower")
     add_custom_target(check-script-import
       COMMAND "$<TARGET_FILE:tower-script-checks>"

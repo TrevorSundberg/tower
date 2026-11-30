@@ -28,6 +28,7 @@ struct TemporalGuestImage {
     release: function(bool, void*);
     record: function(void, TemporalHistory*, TemporalGuestImage*, TemporalGuestRevision);
     native: TemporalFramedEntry;
+    native_invocations: usize;
     pointer_bytes: u32;
     users: usize;
 }
@@ -70,12 +71,14 @@ fn temporal_guest_same(a: TemporalGuestRevision, b: TemporalGuestRevision): bool
 }
 
 fn temporal_guest_native_invoke(frame: TemporalFrame*, argument: u8*): usize {
-    var entry = *bits(TemporalFramedEntry*, argument);
-    return entry(frame.history.bytes, frame);
+    var image = *bits(TemporalGuestImage**, argument);
+    image.native_invocations++;
+    return image.native(frame.history.bytes, frame);
 }
 
 fn temporal_guest_native_record(h: TemporalHistory*, image: TemporalGuestImage*, revision: TemporalGuestRevision): void {
-    temporal_run(h, temporal_guest_native_invoke, bits(u8*, &image.native), sizeof(TemporalFramedEntry));
+    // The history leases this stable image through its final replay.
+    temporal_run(h, temporal_guest_native_invoke, bits(u8*, &image), sizeof(decltype(image)));
 }
 
 // One selected frame-v1 export per installation. A second export or a reload
