@@ -149,7 +149,6 @@ Linux host imports the native provider. The browser requires no native
 loader, executable mapping or linker. Watch delivery is a separate input
 boundary.
 
-the native compiler libraries. The guest uses interpreted Fast instructions.
 
 ## Follow edits on Linux x86-64
 
@@ -165,6 +164,16 @@ records one fresh call. Input alone repairs the accepted history and can
 enter zero calls when the guest did not read the changed byte. A reached
 `print` can enter a callback and refuse the recording. The previous result
 and revision stay available.
+
+To try the tested Checked Fast watcher on Linux x86-64, unpack the
+[example archive](https://raw.githubusercontent.com/TrevorSundberg/tower/5c9525e2bf7c36077f5611b4d3a29caa1f81ac67/downloads/17f6ef1a-linux-x64-script-watch.tar.gz)
+in a writable directory and follow its README. Its two-byte data file,
+`scripts/score.tower.input`, is separate from the Tower source. With
+input `P0`, append `// label A` on its own line to `scripts/offset.tower`.
+Then change the A to B. On this build both saves keep the score at 42,
+each adds one compilation, and each enters one guest callback. Changing
+`+ 5` to `+ 8` then gives 48. The callback count lets you see the work
+even when the result stays equal.
 
 The controller copies the batch images and continuing observations into the
 worker request. An offered deletion shadows the filesystem just like offered

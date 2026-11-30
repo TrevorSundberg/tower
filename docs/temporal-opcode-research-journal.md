@@ -154839,3 +154839,47 @@ The runtime archive touch kept the three client objects clean. The raw
 handoff for assignment `ed9347bd-bb37-431d-b352-a14a1aeeb097` contains
 the bounded Git bundle, input identities, build and failure logs, per-run
 measurements, sanitizer starts, link maps and replay sources.
+
+### Distinguishing comment edits from unobserved guest data
+
+The receiver ran the worker-built Linux x86-64 Checked Fast host at
+17f6ef1a through its ordinary inotify entry. The resolver watches the
+complete source snapshots. The guest separately reads index zero of its
+two-byte input. In a fresh writable copy with stdin held open, the receiver
+saved each new snapshot by renaming a temporary file over the imported
+`scripts/offset.tower` and waited for its reply before the next save.
+The process and input `P0` stayed live across all four replies.
+
+| Imported module on disk | Score | Total compilations | Guest entries this submission |
+| --- | ---: | ---: | ---: |
+| Original | 42 | 1 | 1 |
+| Appended a line containing `// label A` | 42 | 2 | 1 |
+| Replaced A with B inside the comment | 42 | 3 | 1 |
+| Replaced `+ 5` with `+ 8` | 48 | 4 | 1 |
+
+In the separate input-only control, changing `P0` to `P1` kept the score at
+42 and entered zero callbacks. Changing that input to `Q1` gave 44 and one
+entry, still at one compilation. On the source path, `script_resolve_worker`
+currently calls `script_compile` on changed snapshots. After join,
+`script_finish_input` installs the candidate and records the replacement.
+Even the same-length comment edit traversed that path. The retained native
+output trial elsewhere in this journal observed a changed formatted
+Foundation result and an identical entry object on a comment edit. Neither
+experiment proves automatic convergence inside the compiler.
+
+The next implementation target is to let ordinary instrumented reads and
+writes carry the change from source into its consumers. Keep each observable
+current, including source positions where used. Count actual lexer,
+parser, downstream and guest entries, compare with a fresh execution, and
+include changed tokens and invalid syntax among the controls. A comment
+recognizer in the watcher would bypass the active language and could hide
+real dependencies.
+
+The reviewed watcher merge is 0ceec4e6 on the public native provider.
+The merged host completed frontend checking to Foundation. The downloadable
+ELF was built from its 17f6ef1a parent with the provider and platform above.
+The archive SHA-256 is
+`ba43027a0a6ee933e282a0139549a91484b9c125b7229fa92a1f6153331b97bf`.
+The deployment adds this example and preserves all existing site assets
+and their compiler provenance. This receiver check measures invocation
+counts, without drawing timing or memory conclusions.
