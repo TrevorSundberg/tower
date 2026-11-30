@@ -1,0 +1,59 @@
+import tower;
+import examples.vulkan_generated_draw.frame_comparison;
+import library.graphics.vulkan.readback_device;
+
+// Audit a BGRA8 stream without stopping at the first packet or pixel mismatch.
+fn inspect_frame(file: void*, frame: u32, wrong: bool*): bool {
+    var header: u32[4];
+    var large = frame < 6;
+    var w: u32 = large ? 720 : 511;
+    var h: u32 = large ? 450 : 293;
+    if !read_all(file, bits(u8*, &header), sizeof(decltype(header))) || header[0] != frame
+        || header[1] != BgraUnorm || header[2] != w || header[3] != h { return false; }
+    var phase = frame % 6;
+    var triangle = phase == 1 || phase == 2 || phase == 5;
+    var reference_file = fopen(triangle ? "three.bin" : "zero.bin", "rb");
+    if reference_file == null { return false; }
+    defer fclose(reference_file);
+    var packet: u8[284]; var oracle: u8[284];
+    if !read_all(file, &packet[0], sizeof(decltype(packet))) || !read_all(reference_file, &oracle[0], sizeof(decltype(oracle))) || !ended(reference_file) { return false; }
+    readback_number("frame", frame);
+    readback_number("observed_vertices", convert(u32, packet[256]));
+    var diffs: u32 = 0;
+    for (var i: usize = 0; i < sizeof(decltype(packet)); i++) {
+        if packet[i] != oracle[i] { readback_number("wrong_packet_offset", convert(u32, i)); diffs++; }
+    }
+    var clear = fopen(large ? "large-clear.rgba" : "small-clear.rgba", "rb");
+    if clear == null { return false; }
+    defer fclose(clear);
+    var drawn = fopen(large ? "large-triangle.rgba" : "small-triangle.rgba", "rb");
+    if drawn == null { return false; }
+    defer fclose(drawn);
+    var clear_diff: u32 = 0; var drawn_diff: u32 = 0;
+    for (var i: u32 = 0; i < w*h; i++) {
+        var pixel: u8[4]; var bg: u8[4]; var fg: u8[4];
+        if !read_all(file, &pixel[0], sizeof(decltype(pixel))) || !read_all(clear, &bg[0], sizeof(decltype(bg))) || !read_all(drawn, &fg[0], sizeof(decltype(fg))) { return false; }
+        var red = pixel[2]; pixel[2] = pixel[0]; pixel[0] = red;
+        if memcmp(&pixel[0], &bg[0], sizeof(decltype(pixel))) != 0 { clear_diff++; }
+        if memcmp(&pixel[0], &fg[0], sizeof(decltype(pixel))) != 0 { drawn_diff++; }
+    }
+    readback_number("diff_clear_pixels", clear_diff);
+    readback_number("diff_triangle_pixels", drawn_diff);
+    var wrong_pixels = triangle ? drawn_diff : clear_diff;
+    readback_number("wrong_pixels", wrong_pixels);
+    if diffs != 0 || wrong_pixels != 0 { *wrong = true; }
+    return ended(clear) && ended(drawn);
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 2 { return 2; }
+    var stream = fopen(argv[1], "rb");
+    if stream == null { return 2; }
+    defer fclose(stream);
+    var wrong = false;
+    for (var i: u32 = 0; i < 12; i++) {
+        if !inspect_frame(stream, i, &wrong) { readback_number("incomplete_or_invalid_frame", i); return 2; }
+    }
+    if !ended(stream) { return 2; }
+    return wrong ? 1 : 0;
+}
