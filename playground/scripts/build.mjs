@@ -21,7 +21,10 @@ await mkdir(dist, { recursive: true });
 // Stamp the bundled object worker (including its WASI host, target and flags).
 // Nested workers report the same stamp before their objects can be retained.
 const objectHostMarker = 'TOWER_OBJECT_HOST_SHA256'.padEnd(64, '_');
-await build({ define: {TOWER_OBJECT_HOST:JSON.stringify(objectHostMarker)}, absWorkingDir: root, entryPoints: ['src/app.mjs', 'src/worker.mjs', 'src/execution-worker.mjs', 'src/target-worker.mjs', 'src/language-worker.mjs', 'src/compiler-build-worker.mjs', 'src/compiler-thread-worker.mjs', 'src/compiler-isolation-worker.mjs'],
+await build({ define: {TOWER_OBJECT_HOST:JSON.stringify(objectHostMarker)}, absWorkingDir: root,
+  entryPoints: ['src/app.mjs', 'src/worker.mjs', 'src/execution-worker.mjs', 'src/target-worker.mjs',
+    'src/language-worker.mjs', 'src/compiler-build-worker.mjs', 'src/compiler-thread-worker.mjs',
+    'src/compiler-isolation-worker.mjs', 'src/temporal-project-worker.mjs', 'src/graphics-worker.mjs'],
   outdir: dist, bundle: true, format: 'esm', target: 'es2022', minify: true,
   sourcemap: true, outExtension: { '.js': '.js' }, legalComments: 'linked' });
 const workerPath = path.join(dist, 'compiler-build-worker.js');
@@ -30,10 +33,9 @@ if (!workerText.includes(objectHostMarker)) throw new Error('Missing compiler ob
 const objectHost = createHash('sha256').update(workerText).digest('hex');
 await writeFile(workerPath, workerText.replaceAll(objectHostMarker, objectHost));
 for (const file of ['index.html', 'style.css', 'CNAME']) await copyFile(path.join(root, file), path.join(dist, file));
-await cp(path.join(root, 'examples'), dist, {recursive:true});
+await cp(path.join(root, 'examples/downloads'), path.join(dist, 'downloads'), {recursive:true});
 for (const file of ['script_watch.wasm','script_runtime.wasm'])
   await copyFile(path.join(root, '../build/browser-wasi', file), path.join(dist, file));
-await copyFile(path.join(root, '../build/browser-wasi/byte_inspector.wasm'), path.join(dist, 'byte_inspector/byte_inspector.wasm'));
 await copyFile(path.join(root, '../build/browser-wasi/tower.wasm'), path.join(dist, 'tower.wasm'));
 let threads = false;
 try {
@@ -106,7 +108,5 @@ for (const name of ['@codemirror/view', '@codemirror/state', '@codemirror/comman
 }
 await writeFile(path.join(dist, 'THIRD-PARTY-NOTICES.txt'), licenses);
 await writeFile(path.join(dist, '.nojekyll'), '');
-await cp(path.join(root, '../scaffolding/examples/temporal_receipt/site'), path.join(dist, 'temporal_receipt'), {recursive:true});
-await copyFile(path.join(root, '../build/browser-wasi/fare.wasm'), path.join(dist, 'temporal_receipt/fare.wasm'));
 tool(packager, [toolPath(dist), toolPath(path.join(root, '../scaffolding/examples'))], {stdio:'inherit'});
 console.log(`Static playground built: ${dist} (LLVM module ${llvm ? 'included' : 'not built'})`);

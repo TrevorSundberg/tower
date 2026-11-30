@@ -1,5 +1,9 @@
 import tower;
 
+export fn guest_linux_read_number(): i64 {
+    return 63;
+}
+
 export fn guest_linux_write_number(): i64 {
     return 64;
 }

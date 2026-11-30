@@ -2,41 +2,33 @@ import {test, expect} from './worker-lifecycle.mjs';
 import {exportProject} from '../../src/project-archive.mjs';
 import {newProject} from '../../src/projects.mjs';
 import {revealDiagnostics, savedProject} from './project-helpers.mjs';
+import {expectRows} from './temporal-rows.mjs';
 
 test('byte edits report actual callback entries and fresh runs', async ({page}, info) => {
-  await page.goto('/byte_inspector/');
-  const input = page.getByLabel('Text to inspect');
-  const receipt = page.getByRole('status');
-  const rows = page.locator('tbody tr');
-  const entries = () => rows.locator('td:nth-child(3)').allTextContents();
-  const values = () => rows.locator('td:nth-child(2)').allTextContents();
-  async function apply(text, count) {
-    await input.fill(text);
-    await page.getByRole('button', {name:'Apply edit'}).click();
-    await expect(receipt).toHaveText('Retained history · ' + count + ' callback entries');
-  }
-  await expect(receipt).toHaveText('Fresh history · 4 callback entries');
-  expect(await entries()).toEqual(['1','1','1','1']);
-  await apply('Q', 2);
-  expect(await values()).toEqual(['81','1','1','1']);
-  expect(await entries()).toEqual(['2','2','1','1']);
-  expect(await rows.locator('td:last-child').allTextContents()).toEqual([
-    'Replayed · changed', 'Replayed · same value', 'Skipped', 'Skipped']);
+  test.setTimeout(150000);
+  await page.goto('/');
+  await page.locator('#project-kind').selectOption('example:byte_inspector');
+  const input = page.locator('#program-input');
+  const output = page.locator('#project-output');
+  const inspect = (mode, first, low, hex, size, [a,b,c,d]) => expectRows(page, mode, [
+    ['First byte', first, a], ['Low four bits', low, b], ['Hex digit', hex, c, String.fromCharCode(hex)], ['Byte count', size, d],
+  ]);
+  await expect(input).toHaveValue('A');
+  await inspect('Initial', 65, 1, 49, 1, [1,1,1,1]);
+  await input.fill('Q');
+  await inspect('Retained', 81, 1, 49, 1, [1,1,0,0]);
   await page.screenshot({path:info.outputPath('same-value-cutoff.png')});
-  await input.fill('X'.repeat(33));
-  await page.getByRole('button', {name:'Apply edit'}).click();
-  await expect(receipt).toContainText('Input exceeds the byte limit');
-  await apply('Q', 0);
-  expect(await entries()).toEqual(['2','2','1','1']);
-  await apply('Zé', 4);
-  expect(await values()).toEqual(['90','10','A','3']);
-  expect(await entries()).toEqual(['3','3','2','2']);
+  await input.fill('é'.repeat(16) + 'X');
+  await expect(output).toContainText('UTF-8 byte capacity');
+  await input.fill('Q');
+  await inspect('Retained', 81, 1, 49, 1, [0,0,0,0]);
+  await input.fill('Zé');
+  await inspect('Retained', 90, 10, 65, 3, [1,1,1,1]);
   await page.emulateMedia({reducedMotion:'reduce'});
-  await page.getByRole('button',{name:'Run fresh'}).click();
-  await expect(receipt).toHaveText('Fresh history · 4 callback entries');
-  expect(await entries()).toEqual(['1','1','1','1']);
-  expect(await values()).toEqual(['90','10','A','3']);
-  expect(await rows.first().evaluate(row => getComputedStyle(row).animationName)).toBe('none');
+  await page.reload();
+  await expect(input).toHaveValue('Zé');
+  await inspect('Initial', 90, 10, 65, 3, [1,1,1,1]);
+  expect(await output.locator('[data-temporal-row]').first().evaluate(row => getComputedStyle(row).animationName)).toBe('none');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
@@ -134,26 +126,19 @@ test('checked script generations publish after VFS edits and preserve ordinary h
   await page.goto('/');
   await page.locator('#project-kind').selectOption('example:script_import');
   const host = page.locator('#execution-output'), guest = page.locator('#script-result');
-  const input = page.getByLabel('UTF-8 input');
-  const load = page.getByRole('button',{name:'Load script'});
-  const apply = page.getByRole('button',{name:'Apply input'});
-  const fresh = page.getByRole('button',{name:'Run script fresh'});
+  const input = page.locator('#program-input');
+  await expect(input).toHaveValue('P0');
   await expect(host).toHaveText('Host started\n');
   await expect(page.locator('#execution-status')).toContainText('Finished');
   // Hold the actual committed text node. Replacing stdout with identical text
   // following a second ordinary host invocation must fail this check.
   await host.evaluate(el => {window.committedHostLine = el.firstChild;});
-  await load.click();
   await expect(guest).toHaveText('Recorded · generation 1 · value 21 · 1 guest entry · 1 compilation');
-  await load.click();
-  await expect(guest).toHaveText('Reused · generation 1 · value 21 · 0 guest entries · 1 compilation');
-  await input.fill('P1'); await apply.click();
+  await input.fill('P1');
   await expect(guest).toHaveText('Input repair · generation 1 · value 21 · 0 guest entries · 1 compilation');
-  await input.fill('Q1'); await apply.click();
+  await input.fill('Q1');
   await expect(guest).toHaveText('Input repair · generation 1 · value 22 · 1 guest entry · 1 compilation');
-  await input.fill('P0'); await fresh.click();
-  await expect(guest).toHaveText('Fresh · generation 1 · value 21 · 1 guest entry · 1 compilation');
-  await input.fill('Q1'); await apply.click();
+  await input.fill('Q2');
   await expect(guest).toHaveText('Input repair · generation 1 · value 22 · 0 guest entries · 1 compilation');
   const open = path => page.locator('#file-tree button[data-path="' + path + '"]').click();
   async function write(text) {
@@ -175,7 +160,7 @@ test('checked script generations publish after VFS edits and preserve ordinary h
   await expect(guest).toContainText('generation 2 · value 25 · 1 guest entry · 4 compilations');
   expect(await host.evaluate(el => el.firstChild === window.committedHostLine && el.childNodes.length === 1)).toBe(true);
   await expect(host).toHaveText('Host started\n');
-  await input.fill('R1'); await apply.click();
+  await input.fill('R1');
   await expect(guest).toHaveText('Input repair · generation 2 · value 26 · 1 guest entry · 4 compilations');
   await write(score.replace('offset(bytes','missing(bytes'));
   await expect(guest).toContainText('missing');
@@ -184,8 +169,24 @@ test('checked script generations publish after VFS edits and preserve ordinary h
   await expect(guest).toContainText('Expected export fn script_entry(bytes: u8*): usize');
   await expect(guest).toContainText('generation 2 · value 26 · 0 guest entries · 6 compilations');
   await write(score);
-  await expect(guest).toHaveText('Recorded · generation 5 · value 26 · 1 guest entry · 7 compilations');
+  await expect(guest).toHaveText('Reused · generation 2 · value 26 · 0 guest entries · 7 compilations');
   expect(await host.evaluate(el => el.firstChild === window.committedHostLine)).toBe(true);
+  await open('scripts/offset.tower');
+  const marked = note => offset(8).replace('fn offset', note + '\nfn offset');
+  for (const [index,note] of ['// A','// B','// changed length and location'].entries()) {
+    await write(marked(note));
+    await expect(guest).toHaveText(`Reused · generation 2 · value 26 · 0 guest entries · ${8+index} compilations`);
+  }
+  // R & 31 is 18. Both operations give 26. On X (24), XOR gives 16.
+  await write(marked('// changed length and location').replace('+ 8','^ 8'));
+  await expect(guest).toHaveText('Recorded · generation 5 · value 26 · 1 guest entry · 11 compilations');
+  await input.fill('X1');
+  await expect(guest).toHaveText('Input repair · generation 5 · value 16 · 1 guest entry · 11 compilations');
+  expect(await host.evaluate(el => el.firstChild === window.committedHostLine && el.childNodes.length === 1)).toBe(true);
+  await input.fill('R1');
+  await expect(guest).toHaveText('Input repair · generation 5 · value 26 · 1 guest entry · 11 compilations');
+  await write(offset(8));
+  await expect(guest).toHaveText('Recorded · generation 6 · value 26 · 1 guest entry · 12 compilations');
   await page.screenshot({path:info.outputPath('script-repaired.png')});
   await open('browser_host.tower');
   await write('import library.script_import; script import "scripts/score.tower" as score; print(77);');
@@ -195,7 +196,18 @@ test('checked script generations publish after VFS edits and preserve ordinary h
   await expect(host).toHaveText('10\n');
   await open('scripts/offset.tower');
   await write(offset(9));
-  await expect(guest).toHaveText('Recorded · generation 6 · value 27 · 1 guest entry · 8 compilations');
+  await expect(guest).toHaveText('Recorded · generation 7 · value 27 · 1 guest entry · 13 compilations');
   await expect(host).toHaveText('11\n');
+  await open('browser_host.tower');
+  await page.reload();
+  await expect(input).toHaveValue('R1');
+  await expect(guest).toHaveText('Recorded · generation 1 · value 27 · 1 guest entry · 1 compilation');
+  await expect(host).toHaveText('11\n');
+  await open('scripts/offset.tower');
+  // The ordinary editor observes locations even when the guest retains its last image.
+  for (const [prefix,line] of [['',2],['// moved diagnostic\n',3]]) {
+    await write('import tower;\n' + prefix + '@');
+    await expect(page.locator('#editor-error')).toContainText('scripts/offset.tower:' + line + ':');
+  }
   expect(pageErrors).toEqual([]);
 });

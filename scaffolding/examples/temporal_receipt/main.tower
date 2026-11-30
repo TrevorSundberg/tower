@@ -1,7 +1,7 @@
 import tower;
 import meter;
-import ..library.temporal_file;
-import ..library.temporal_source_diff;
+import library.temporal_file;
+import library.temporal_source_diff;
 
 extern fn getchar(): i32;
 extern fn putchar(c: i32): i32;

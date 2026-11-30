@@ -34,20 +34,17 @@ export fn backend_link_tower_native(link: BackendLink*, triple: u8*): bool {
     defer { vector_dispose(&link.arguments); link.arguments = borrowed; }
     var ok = true;
     if backend_contains(triple, "windows") {
-        var symbols: u8*[8];
-        symbols[0] = "GetProcessHeap"; symbols[1] = "HeapAlloc"; symbols[2] = "HeapReAlloc"; symbols[3] = "HeapFree";
-        symbols[4] = "GetStdHandle"; symbols[5] = "WriteFile"; symbols[6] = "ExitProcess"; symbols[7] = "__chkstk";
-        var probe_index: usize = 7;
-        var import_count: usize = 8;
-        for (var index: usize = 0; index < import_count; index++) {
+        var symbols: u8*[10] = {"GetProcessHeap", "HeapAlloc", "HeapReAlloc", "HeapFree", "GetStdHandle",
+            "ReadFile", "GetLastError", "WriteFile", "ExitProcess", "__chkstk"};
+        foreach (var symbol in &symbols) {
             var archive: vector(u8) = default; defer vector_dispose(&archive);
-            ok = coff_import_archive(&archive, CoffMachineAmd64, symbols[index], index == probe_index ? "kernelbase.dll" : "kernel32.dll")
-                && backend_native_input(link, symbols[index], archive.data, archive.length);
+            ok = coff_import_archive(&archive, CoffMachineAmd64, symbol, backend_equal(symbol, "__chkstk") ? "kernelbase.dll" : "kernel32.dll")
+                && backend_native_input(link, symbol, archive.data, archive.length);
             if !ok { break; }
         }
         if ok { return backend_link_tower_pe(link, triple); }
     } else {
-        var imports = "--- !tapi-tbd\ntbd-version: 4\ntargets: [ x86_64-macos, arm64-macos ]\ninstall-name: '/usr/lib/libSystem.B.dylib'\ncurrent-version: 1\ncompatibility-version: 1\nexports:\n  - targets: [ x86_64-macos, arm64-macos ]\n    symbols: [ _malloc, _realloc, _free, _write, _exit, _memcpy, _memmove, _memset, _bzero ]\n  - targets: [ x86_64-macos ]\n    symbols: [ ___bzero ]\n...\n";
+        var imports = "--- !tapi-tbd\ntbd-version: 4\ntargets: [ x86_64-macos, arm64-macos ]\ninstall-name: '/usr/lib/libSystem.B.dylib'\ncurrent-version: 1\ncompatibility-version: 1\nexports:\n  - targets: [ x86_64-macos, arm64-macos ]\n    symbols: [ _malloc, _realloc, _free, _read, _write, _exit, _memcpy, _memmove, _memset, _bzero ]\n  - targets: [ x86_64-macos ]\n    symbols: [ ___bzero ]\n...\n";
         ok = backend_native_input(link, "libSystem.tbd", imports, backend_length(imports));
         if ok { return backend_link_tower_macho(link, triple); }
     }

@@ -158769,3 +158769,419 @@ Pages commit `6c6b5e80bb2d364323cd10c2c24c30c2442ab0ae` adds the
 same archive and its provenance to parent `289815c9`. All 197 asset hashes
 in its deployment manifest matched their Git blobs. The example README
 links directly to the immutable download.
+### Packaging the four editable temporal and graphics projects
+
+The Linux Wasm build acquired the fare and byte inspector guests through
+two CMake `ALL` targets. The site build also copied their standalone pages
+and required both compiled guest files. The new catalog supplies editable
+Tower and WGSL sources. The publisher removed those two CMake registrations,
+bundled the temporal and graphics module workers, and copied the historical
+downloads directly. Editable script still uses the watch and runtime reactors.
+
+On the Linux publisher, Node 24.22.1 ran
+`node --test playground/tests/build-packaging.test.mjs` with the manager's
+`TOWER_PLAYGROUND_ASSET_PACKAGER` (SHA-256
+`be7534cdc017e2f2d8f7d7b36eedf06ab60ef21ca59fb608ca123c010f93bb49`).
+An earlier direct executable build of the tool reported duplicate ELF
+symbol `main`. The synthetic test used the manager's linked executable.
+The full and reduced fixtures verified 125 and 113 asset hashes. After
+the addition of two graphics library modules they verified 127 and 115.
+Both runs included the new workers and checked the catalog sources and
+download bytes, including the d12 SDK and application. Seeding the retired
+routes before a reduced build left all six obsolete page/guest paths absent.
+The required-component and incomplete-target controls continued to fail as
+expected. The static deployment verifier now checks all four menu entries.
+
+Playwright collection registered 18 desktop/mobile tests across the graphics,
+retained execution, fare and stdin specs. This was collection only. At review,
+queue assignment `c0032029-0b68-4368-bbeb-9b88c1d485ef` was waiting for
+admission with slot 0 and had no supplied source bundle or worker workspace.
+Actual browser execution, graphics readback and release asset construction
+belong to that assignment after the manager freezes the integration.
+
+The subsequent catalog adds Standard input as an ordinary program with
+`main.tower`. Its default stdin is `Hello, Tower!` followed by a newline.
+The packager (SHA-256 `c7eb47614c2df1d055234efb6301a39c663084732c96ce10af85dd2e1400129a`)
+produced catalog `c0dfc1f258ff70a342e8a476aa45f3c91a45ff8be967cfa22bfe1407d9b811fc`.
+This snapshot has 18 distinct examples, giving 19 bundled choices with the
+compiler recipe. The deployment check derives the expected IDs from the
+catalog and includes the compiler separately. The clean-picker regression
+compares the complete option list. The synthetic test checked the stdin
+entry path, source bytes, runtime and initial text along with 127 full and
+115 reduced asset hashes. Concurrent test edits briefly duplicated the stdin
+declaration. The consolidated test passed. Browser execution remains pending.
+
+## Shared editor projects for stdin, temporal receipts and GPU drawing
+
+The playground catalog now packages the fare meter, byte inspector and both WebGPU draws as editable, multi-file projects. Their Tower entries use the same project selector, source editor, storage and ZIP mechanism as ForEach. The former Tests picker seed and sidebar controls have been retired. The migration compares the original file snapshot and preserves edited copies.
+
+Input supplies a complete UTF-8 stdin image. Ordinary executions get independent cursors. An editable temporal project keeps its Wasm instance and invokes the Tower input routine again on the next admitted image. The Tower program diffs those bytes and reports the number of entries into each callback. Changing ordinary editable project code creates a candidate program and history. Editable script imports continue to use the script publication service. Source and stdin edits thus have different execution receipts. A terminal print already delivered to its destination cannot be retracted. The fare project writes the entered rows after Tower accepts the input.
+
+The graphics surface receives owned frame data from guest calls and resolves the named shader against the open project. The examples expose command words, vertex data and former demo controls as Tower values. The project also contains editable WGSL. Desktop and mobile regressions request a real WebGPU adapter, inspect canvas pixels, edit a Tower constant and exercise a rejected draw. The Input and Graphics panes share the main workspace.
+
+The verified Linux bootstrap compiled the catalog tool in library mode. An initial executable-mode attempt encountered two definitions of main, from the tool and the standalone guest runtime. Linking the library object with the host runtime using function sections and discarding its unused executable entry produced the catalog. It contained 18 examples, including Standard input. The synthetic packaging regression checked emitted asset digests and missing required inputs. It uses fixture compiler bytes, so it exercises the package layout. Worker c0032029-0b68-4368-bbeb-9b88c1d485ef owns desktop/mobile execution, actual GPU readback and release validation. The published c04b594e Linux archives predate this editor change.
+
+The compiled fare guest reported 3, 1 and 0 callback entries when given
+`63`, then `73`, then `73` again. All three runs produced a total of six.
+The byte inspector reported 4, 2 and 0 entries on its successive input
+checks. Edited guest code also wrote four bytes to stdout on a run with zero
+callback entries. The callback counter and the guest write stream are
+separately observable. The inspector prints a hex character and reports its
+numeric byte value in the receipt. Node exercised the browser compiler and
+guest modules for these checks. Offscreen Dawn/llvmpipe readbacks exercised
+both draw projects after Tower source edits. Browser compositor, picker and
+mobile interaction still require the assigned browser runs.
+
+Restore now looks up the active bundled project's original files by project
+ID. A newly created project may also use the filename `main.tower` and owns
+its own source. The archived stock Tests project is hidden only when its
+contents match the original. Edited workspaces remain selectable.
+
+A final caller audit found the legacy byte-inspector page and its presentation
+helpers referenced only one another. They have been removed from the source
+tree. The editable-script walkthrough now follows the automatic load and
+shared Input pane. This source cleanup changes no runtime asset inputs.
+
+The isolated project suite passed 10 of 10 checks. The packaged stdin echo
+matched 12 of 12 byte streams in Graph, Fast and LLVM/Wasm, including EOF
+and multibyte UTF-8 split across reads. Three further checks exercised
+per-execution stdin and the two retained guests. These Node runs used
+checksummed published reactors. The cross compiler linked the example for
+five targets against the new runtime objects. Linux x64 executed the
+25-byte Unicode and NUL case and the empty EOF case. The other four
+outputs passed architecture and file-format inspection. The seven linked
+runtime and import files were transferred to worker 2 in a 37,338-byte
+archive with SHA-256
+`a6efd9d2732851d795a23bdd2f659a5d2c55862eefa36b416b702733f3786517`.
+Its manager upload receipt and the frozen editor source receipt both matched.
+
+Worker d65de86c tested the editor from `193f09f8e` against Pages preview
+`6d27f4dd` with the published compiler images. Its report records nine
+desktop checks in 67.65 seconds and the same nine on an emulated Pixel 7 in
+67.38 seconds, with no skips or retries. On the RTX 3060, changing
+`first_vertex` from 0 to 4 changed the sampled pixel from `f59136ff` to
+`c1f6c6ff`. The second draw swapped the sampled red and blue pixels. Input
+edits confirmed the fare callback counts in the browser. The editable-script
+checks covered transitive edits, rejection, repair and reload. The manager
+verified the 166 preview assets and the removal of all four standalone routes.
+The published domain still identified build `2b20c284` at review.
+
+The worker identified its interaction results archive by SHA-256
+`5bd5df524cd50b7e654da65b314ce3977cefd0130cd1dfc8033ddd6da342d153`.
+The coordinator's first download returned the earlier script-publication
+archive under the same job. Follow-up a1b9edfd requests the interaction
+packet and the separate deployment verifier. Full compiler packaging is
+assigned to c0032029.
+
+### Linux nested script import across parent directory replacement
+
+Host 11 started assignment 89014f9e at published 10c76410, a descendant of
+8e032d12. The producer's three required members and 1,631,389-byte archive
+matched their manifest. Its nine successes and two refusals followed explicit
+requests. This experiment keeps one native watch live and makes directory
+and file renames its only edit inputs. The script resolver configures the
+directory of its default Foundation and its resource root as library paths.
+With the default script options both designate share/tower. A dotted import
+can therefore select a lower-priority provider when its sibling parent is absent.
+
+The original collector selected 21 from the library, 24 after a local child
+rename, and 25 after moving that parent away. The invalid selected source
+left the old call resident. A test-only libc interposition then moved the
+already opened directory away and installed a different directory immediately
+before inotify_add_watch. The kernel watched the new directory while openat
+sampled the displaced one. Generation 9 returned 25 against 21 from a fresh
+ordinary native entry. No invocation of the script service intervened in the
+rename pair. Next check the repair and deletion/recreation of an empty parent.
+
+A second baseline started with the same library result, bound an empty local
+parent and replaced it using rmdir/mkdir. The process stayed on generation 1
+for 121 ordinary service calls over 3.01 seconds, while a process-cold load
+returned 24. Its own open directory descriptor postponed IN_DELETE_SELF.
+The Linux script transport now arms inotify first, opens the lexical directory
+for each requested sample, reads the basename relative to that descriptor
+and releases it. A failed parent probe distinguishes ENOENT from I/O refusal.
+The stable-parent file and pair clients retain their descriptor API. The
+two focused regressions exercise the actual kernel-arm boundary and a bound
+empty directory respectively. Neither supplies a synthetic dirty edit.
+
+Implementation df20cbed passed all 18 retained observations. In a separate
+debugger run there were 13 actual submit callbacks, starting with the entry
+and two-byte input together, and 12 frame-v1 machine entries. All 17 valid
+snapshots agreed with stdout and the return status of separate processes
+executing ordinary native entries. Both loaders diagnosed the invalid local
+at line 1 column 39. Generation 2 retained its value 24 and one call. Undoing
+the local selection after the hidden edit revealed the library's new value 25.
+A rename after rearm and before openat published 24. Replacing the directory
+with identical bytes kept generation 6 and ran zero entries. Editing its child
+next ran one. The interposed arm-time replacement now published 21 and
+followed the next edit. Removing and recreating the empty parent published on
+the second tick. After close the traced process returned from 16 fds to its
+initial three. The syscall capture on the original code names the displaced
+directory on the stale openat. The candidate capture names the installed one.
+
+Host 11 used the Xeon E5-2699 v4, Debian LLVM 19.1.7, one resolver worker
+and one linker thread. Three alternating matched pairs after one excluded
+warmup used CPUs 0–3, both host timing locks and the same lexical paths.
+Fresh-oracle execution followed each measured interval. The cold load's
+baseline/candidate median wall times were 400.4/384.9 ms. Publishing a newly
+installed local child took 371.4/370.1 ms wall and 344.2/345.3 ms process CPU.
+The linker child used 27.1/27.2 ms CPU. Moving the parent away took
+412.1/385.0 ms wall. The matched runs' median process high-water marks were
+91,028/90,680 KiB. The short idle observations varied across CPUs 0–3. A
+second control pinned CPU 2 and repeated ten blocks of 2,000 zero-timeout polls
+per state on the same live owner. Excluding the first block and taking the
+median within and then across three runs gave 11.40/11.12 microseconds per
+poll with the parent absent and 8.18/8.33 with it bound. CPU time per poll
+agreed within 0.01 microseconds. The timed service used a 25 ms maximum wait
+for an event. These results cover one small script and do not measure multi-unit
+scaling, allocator grants or scheduler contention.
+
+A clean native build from the checked-in pin compiled the two implementation
+regressions. Three bridge, six transport and four fixed-parent single/pair
+CTest registrations passed. The build used a relocated Debian CRT sysroot.
+The new tests compiled with the old watch source exited 134 at the mismatched
+directory and 1 during empty-directory recovery. LLVM address instrumentation
+with leak detection and thread instrumentation each completed the public
+service sequence with 146 instrumented definitions from the host and fixture
+unit. The link maps identify the hosted runtime allocator and the production
+pthread transport. The first TSan oracle subprocess could not set its address
+layout under this container. A retained TSan host completed with the ordinary
+native oracle executable. The prebuilt service archives, dynamically emitted
+guests and LLVM DSO were outside this instrumentation. Source-language UBSan
+is unavailable. Static and portable poll/VFS contracts have no source edits.
+The receipt concerns immediate parent replacement on Linux x86-64. Ancestor
+moves, retargeted symlinks and external directory pins need separate coverage.
+
+Assignment packet 89014f9e carries the two runnable hosts, Tower fixture,
+source bundle, raw inotify/descriptor and debugger traces, probe images in
+the source/syscalls, event and timing tables, build/link logs and the two
+baseline failures. The producer's synchronized resolver evidence remains
+independent. Publication belongs to the manager.
+
+### Watched lexical source and parser match spelling on host 12
+
+Assignment e720c880 started on 16d127ba, a published descendant of e4f27978.
+The producer packet and its three required members matched the manifest
+hashes. The bundle identified 01b6555f. In the received offset-object
+trace, changing the comment label and changing the digit each reached 271
+candidate calls, zero winner callbacks and one full frontend. The former
+entered one matcher and the latter eight. The lexical extent alone cannot
+supply the spelling consumed by the parser.
+
+The experiment follows the buffer delivered by a Linux inotify watch into
+module creation and the syntax session's own immutable source allocation.
+The watcher lends its complete accepted byte observation through one
+synchronous compiler request. Only the input provider resolves the
+subscribed path. The lexical and parse hooks recognize the owned source
+allocations descended from the provider buffer. They lose that identity at
+the last source release. Grammar mappings last at most through destruction
+of a lexicon or return of the request. The history owns normalized copies
+of distinct DFA tables and metadata. The matcher reads its actual table
+and subscribes to the source bytes it touches. Its length publication feeds
+the ordinary candidate comparison. The live compiler still runs contextual
+and literal selection.
+
+The first plain-token consumer constructs the match component's ID, absolute
+start, byte length and owned spelling. A separate recorded callback runs
+that builder on preallocated scratch and publishes the spelling into the
+file region. Each compiler world creates its own mutable match components
+and label vectors. The selected ID, base, start and length qualify a reached
+call. A changed extent replaces the history. A replaced call signature
+retires the obsolete topology before another repair. No historical pointer
+names an entity or table in a retired world. Source highlights, comments,
+replacement holes, contextual LR checks, errors, parse forests and semantic
+or backend products still follow the ordinary compiler path.
+
+The first observed comment correction ran one matcher, zero winners and zero
+token builders. The digit correction ran eight matchers, zero winners and
+one token builder. The builder read byte 76 and delivered token ID 1179658
+with spelling 8. The three linked replies changed from 42/44/42 to
+48/50/48. Both edits still made 24 world-local token deliveries. Tracing
+the active LR lookups records the cursor, LR state, token ID and returned
+presence. Finishing the wider performance and instrumentation checks uses
+the frozen controls in the assignment packet.
+
+**Qualification on the published merge.** The clean import-driven Linux build
+used the checked-in bootstrap `45cf8ad49f7f419825f096068183ea3b49ed9b865b6a8373621264d739926f3e`,
+three build lanes, one worker per unit and the extracted Debian LLVM 19.1.7
+SDK. The resulting ordinary compiler was `3e3ddf658377e17af522c8738200c1c6681059fbfed220277c2ecd849ef18e20`.
+The private watch executable was `13929a1779a507843c37bff5d50d8aa5f3a57e2d8eacec43e1b1a5a2bbaad017`.
+Rebasing the implementation onto published 141f329f changed none of its
+compiler, bootstrap, library, runtime, example source or build inputs. The
+23-submission matrix and four focused bootstrap lexer registrations passed
+on that checkout. Each registration ran four oracle tests. The two suite
+selections each used one and four requested workers. The fixture service
+uses the repository's serial fault allocator.
+
+The fully linked fixture installs the ordinary script input reader on the
+module environment while the frontend executes. A scanner entity receives
+an exclusively owned mutable label vector. At its finalizer the fixture
+takes the vector back, then the ordinary finalizer disposes the rest of the
+payload. The next world checks the returned length, terminator and bytes
+against the published spelling. On the comment edit all 24 vectors moved
+without copying. On the digit edit 23 moved with equal contents and one
+needed a new spelling. A diagnostic-only link of the same code recorded the
+reached scalar loads. The comment matcher read A changing to B at file byte
+90. Eight matching calls read 5 changing to 8 at byte 76. Both edits kept
+the previously published match lengths.
+
+Each emission mode produced 19 fresh valid artifacts, reused the prior
+artifact for the identical submission and emitted three exact cold failures.
+All valid objects and Foundation texts matched cold bytes. The separately
+linked objects agreed for P0, Q0 and P1. Widening the trailing comment by
+nine bytes started a new history. Both versions returned 42. Changing 8 to
+18 returned 68. A comment attached to the return changed the emitted
+Foundation text. An inserted newline changed the position observer's score
+from 40926 to 40928. Changing a string returned 132 instead of 130. Removing
+the comment delimiter activated the return and changed 42 to 18. Editing
+the skip grammar failed at 3:1 and restoring it recovered. An unknown
+binding moved from 5:12 to 6:12. The final restoration returned 42.
+
+The watch owner refused cancellation during submission. Denying diff scratch
+preserved the pending observation. Replacing the file with a question mark
+after collection and before compilation still produced the cold result for
+the frozen bytes. Separately, denying the first label allocation after the
+match component had been created returned status 1 and the driver's
+`Cannot allocate semantic storage` diagnostic. One node finalizer ran,
+no source or node loan survived the request, no object was present, the
+watch kept the pending image and retry produced the cold object. The
+55-save ownership stress repeated this handoff with invalid grammar,
+invalid source and recovery. Scoped ASan with leak checking and TSan each
+completed a 21-save object matrix with the refusal and retry. Two final
+TSan launches failed at the container's denied personality call before
+the third entered the fixture. The maps identify the allocator and pthread
+transport from `host.a(runtime-allocate.o)` and `host.a(tower_work_host.o)`.
+The disassembly records instrumentation in the real match builder and the
+materialization and retirement hooks. The fixture uses one synchronous
+request. Concurrent ownership and source-level Tower UBSan remain open.
+
+**Costs.** Host 12 was an AMD EPYC 7282 with 16 cores, SMT2, a 15.36-CPU
+quota and a 91,599,405,056-byte cgroup limit. Three warm-filesystem trials
+per mode ran one at a time under the host timing locks, pinned to CPU 6,
+in forward/reverse/forward order. Each process compiled four saves at one
+worker. The larger provider prepended the same editable program to the body
+of the repository's CRC-32 module. All 96 measured objects matched. The
+table gives median elapsed seconds, user plus system seconds and maximum
+resident KiB. The received direct and retained executables use the producer's
+driver revision. The two watched modes use the same current private link.
+
+| Four saves | Received direct | Received retained | Watched direct | Watched shared history |
+| --- | --- | --- | --- | --- |
+| 81 to 92 source bytes | 1.03 / 1.03 / 90412 | 1.05 / 1.04 / 104188 | 1.01 / 1.01 / 90468 | 1.02 / 1.02 / 90888 |
+| 787 to 798 source bytes | 1.03 / 1.02 / 90428 | 1.26 / 1.26 / 215968 | 1.03 / 1.02 / 90408 | 1.02 / 1.01 / 92076 |
+
+At the same-width comment edit the small retained capacity fell from
+15,746,239 to **322,109 bytes**. On the larger file it fell from
+183,806,171 to **1,701,937 bytes**. A separate timing link bracketed the
+actual copies inside the previous packer. The old small source/grammar
+copies totaled 24,932/73,742 bytes and took 8.52/13.25 microseconds. The
+larger copies totaled 1,288,770/454,286 bytes and took 61.08/77.18
+microseconds. These are sums of clock brackets at the calls. They exclude
+clearing the packed image and temporal publication. The new image submitted
+92 or 798 source bytes once and copied zero grammar payload bytes on either
+edit. Initial grammar payload copies totaled 1,982 bytes in each case.
+Median source submission including repair took 5.67/13.94 microseconds
+on the small/larger edit. Grammar lookup and validation on mapping misses
+took 2.00/2.27 microseconds. The observed hit lookups inside 271/1,615
+candidate visits took 12.34/57.22 microseconds, including any mapping
+miss work inside those brackets. The caller still walked the candidates,
+checked contextual actions and literals, delivered 24/138 mutable nodes
+and ran the full frontend once. The direct watched timings bound the
+end-to-end comparison.
+
+For the ordinary driver the base and candidate one-worker small medians
+were both 0.29 s elapsed and 0.28 s CPU, with 87948/88136 KiB RSS. At
+four requested workers they were 0.33/0.34 s elapsed, 0.35/0.36 s CPU
+and 94148/93540 KiB. On the larger provider the medians were 0.29/0.29 s
+elapsed, 0.28/0.28 s CPU and 88144/89108 KiB at one worker. At four they
+were 0.33/0.33 s elapsed, 0.34/0.34 s CPU and 94608/94268 KiB. These
+short invocations showed no profitable four-worker scaling. The ordinary
+driver never loads the private history fixture.
+
+The packet contains the executable and source bundle, raw comparisons,
+traces, diagnostics, maps, instrumentation scans, input identities and
+commands. Early unsuccessful checks include the missing host GNU time on
+PATH, a Tower declaration mismatch in the fixture, a missing runtime at
+the sanitizer tool link and the native test discovery rejection of an
+explicit sysroot. The focused build used the installed GNU time, the
+ordinary guest runtime for the tool link and a process-local view of the
+three SDK startup objects for the unmodified bootstrap test entry. The
+manager owns integration and publication. [Reproduction](../scaffolding/tests/watched_lexer/README.md)
+
+### Checked Fast consumption of browser script source edits on host 2
+
+Assignment d65de86c-7191-4f31-897e-9ec953c0c7e0 starts from published
+79511609. The required producer archive (19a14b1c) and its four members
+verified. The producer's qualified bf11151b reactor (ed7a89e8) and actual
+image counters distinguish a byte-identical resubmission from a compile.
+On the production script watcher and service, fixed and variable comment
+edits before the function in the observed scripts/offset.tower compiled,
+prepared, installed and invoked two new images. Submitting the identical
+snapshot kept the previous receipt. Its one entry described the preceding
+submission. The live counter and debugger showed zero new invocations.
+
+The ordinary compiler still checks the current source, source-qualified entry
+and ABI on each relevant batch. For this consumer, a temporary preparation
+borrows the new checked root. A typed predicate under the temporal owner's
+busy guard compares it with the selected installed entry's prepared code.
+It compares packed words, constants, parameter placement, frame and register
+layout, direct callee entries, scalar conversion operands, target, fuel and
+profile. The accepted instructions have single-word encodings and only scalar
+arithmetic, tracked loads/stores, direct calls and frame/register operations.
+All other encodings, foreign calls and unobserved tables fall back to recording.
+The editor's location consumer keeps its current frontend products. The script
+observer exposes an integer result or a generic execution refusal. Its
+comparison has no authority to reuse location-sensitive debug or reflection
+data. Preparing a changed entry transfers the cache to the candidate before
+recording. A refused candidate retires with its private preparation.
+
+Each supported comment edit produced one frontend call, one Fast preparation,
+zero new images and zero guest entries. Repeating the snapshot produced zero
+of all four. Replacing addition with XOR recorded once at the same value of
+21 on P0. On Q0 the addition gave 22 and XOR gave 20. Independent cold
+services checked the results. A bad name left the active counter alone. A
+reached print entered a candidate once and left the accepted counter alone.
+Undo reused the accepted image, including its corrected input. An untaken
+print in a conditional took the conservative recording path on both first
+compile and a subsequent comment change. A later input reaching the print
+was refused. Actual frontend, preparation, region record, invocation and byte
+read counts came from entry breakpoints on the exact reactor in a separate
+Node worker run. Timed workers run without the debugger.
+
+The first comparison omitted the Fast store used for compiler-generated
+frame temporaries. Inspection of the emitted table showed identical stores
+on both sides. Admission now includes stores under the selective history
+memory policy. Native testing with two leased histories initially compiled
+a third input inside the measured lifetime and counted 8,064 bytes of world
+storage. Compiling that input before the ownership baseline isolates the
+preparation. The two old leases and callback counter survive the comparison,
+and the checked image test returns to its original byte and grant counts.
+
+Local Chromium 159 on desktop and Pixel 7 emulation held the same single
+host output Text node across both comment shapes, duplicate load, operator
+change, later input, failure and repair on the qualified and candidate
+reactors. The candidate editor also moved a syntax error from line 2 to 3
+when the invalid token moved. Its host reran when its own dependency changed.
+The previously retained 13 direct observations and 4,000 entries in 8,000
+additional requests reproduced on the qualified reactor. The retained VFS
+refusal transcript matched both reactors.
+
+Six rotated blocks on Ryzen 5 3600, CPU 4, Node 24.22.3, used one Node worker
+and one serial Checked Fast controller. Each fresh process timed 100 alternating
+comment saves after the same functional sequence. Qualified baseline, clean
+79511609 stock and candidate median wall times were 431.16, 431.78 and
+426.81 ms. Worker CPU medians were 265.83, 264.91 and 261.32 ms. Whole-process
+peak RSS medians were 127582, 127166 and 128226 KiB. Each reactor reached
+17039360 bytes of linear memory. The two controls installed and entered 100
+images. The candidate installed and entered zero. These timings include the
+VFS, frontend, preparation and JS submission for a small script on one host.
+There is no parser or parallel compilation speedup measurement here.
+
+Six native graph/Fast CTest selections, the script resolver and watcher passed.
+ASan with leak detection and TSan exercised the two-history comparison through
+the native Fast check. The maps identify the production allocator and worker
+transport. Browser sanitizer and source-level UBSan coverage remain open.
+The host 2 evidence packet contains the entry breakpoint counts, raw timings,
+checksums, source bundle, build commands, failed attempts and link maps.
+The public marker still identified 2b20c284 and both script Wasm URLs returned
+404. Local qualification is complete; publication belongs to the manager.

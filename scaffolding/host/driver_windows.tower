@@ -1,4 +1,5 @@
 import tower;
+import stdin_windows;
 import .library.bytes_types;
 import .library.bytes_interface;
 import .library.vector;
@@ -86,6 +87,10 @@ export fn driver_clock(): u64 {
 
 export fn driver_platform_write(fd: i32, data: u8*, length: usize): void {
     driver_platform_write_result(fd, data, length);
+}
+
+export fn driver_platform_read_stdin(data: u8*, length: usize): i64 {
+    return windows_read_stdin(data, length);
 }
 
 export fn driver_platform_write_result(fd: i32, data: u8*, length: usize): bool {

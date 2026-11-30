@@ -1,0 +1,20 @@
+import tower;
+
+extern fn GetStdHandle(stream: u32): void*;
+extern fn ReadFile(file: void*, data: u8*, count: u32, received: u32*, overlapped: void*): i32;
+extern fn GetLastError(): u32;
+
+fn windows_read_stdin(data: u8*, length: usize): i64 {
+    if length == 0 { return 0; }
+    var stdin_handle: u32 = 4294967286;
+    var largest_request: usize = 4294967295;
+    var count = convert(u32, length > largest_request ? largest_request : length);
+    var received: u32 = 0;
+    if ReadFile(GetStdHandle(stdin_handle), data, count, &received, null) != 0 {
+        return convert(i64, received);
+    }
+    var error = GetLastError();
+    var broken_pipe: u32 = 109;
+    var handle_eof: u32 = 38;
+    return error == broken_pipe || error == handle_eof ? 0 : -1;
+}

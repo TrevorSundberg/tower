@@ -1,11 +1,12 @@
 import {test} from 'node:test';
 import {readFileSync} from 'node:fs';
 import {openTower} from './compiler_test_host.mjs';
-import {builtins as grammar} from './compiler-fixtures.mjs';
+import {builtins as grammar, files as compilerFiles} from './compiler-fixtures.mjs';
 import {guestString} from './guest_text.mjs';
 import {moduleText, selectedCases} from './module_case_host.mjs';
 import {projectDiagnostic} from '../src/projects.mjs';
 import {checkStorage} from './project_storage_host.mjs';
+import {legacyTestFiles} from './fixtures/legacy-test-project.mjs';
 
 const tower = await openTower();
 let rootHost;
@@ -29,6 +30,22 @@ const frontend = selectedCases('project_cases', {
   project_run() {
     execute(tower, tower.compileFiles(files), true);
     result = projectDiagnostic(result, files);
+  },
+  project_select(ctx, path, suffix) {
+    tower.configureModules({entry:guestString(ctx, path), files});
+    const handle = tower.compileTests({suffix:guestString(ctx, suffix)});
+    const count = tower.testCount(handle);
+    execute(tower, handle);
+    return count;
+  },
+  project_rename(ctx, from, to) {
+    files.find(file => file.path === guestString(ctx, from)).path = guestString(ctx, to);
+  },
+  project_edit(ctx, path, from, to) {
+    const file = files.find(file => file.path === guestString(ctx, path));
+    const before = guestString(ctx, from);
+    if (!file.text.includes(before)) throw new Error('Missing fixture text in ' + file.path);
+    file.text = file.text.replace(before, guestString(ctx, to));
   },
   project_replay() { execute(tower, tower.compile(foundation)); },
   project_add_library() {
@@ -63,4 +80,15 @@ test('compilation accepts source above the previous 128 KiB limit', () => checkF
 test('an explicit project-root library resolves sibling imports from nested build entries', async () => {
   rootHost = await openTower();
   await checkFrontend('root');
+});
+
+test('selected project tests follow owner, companion, edits and imports in a retained reactor', async () => {
+  files = await legacyTestFiles();
+  files.push(compilerFiles.find(file => file.path === '.tower/library/testing.tower'));
+  await frontend('selection');
+});
+
+test('compiler sources support owner and direct companion selection', async () => {
+  files = compilerFiles;
+  await frontend('compiler_selection');
 });

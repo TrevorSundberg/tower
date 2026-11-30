@@ -2,6 +2,7 @@ import {test, expect} from '@playwright/test';
 import {outputText} from './output-text.mjs';
 import {newProject} from '../../src/projects.mjs';
 import {exportProject} from '../../src/project-archive.mjs';
+import {legacyTestFiles} from '../fixtures/legacy-test-project.mjs';
 import {savedProject, downloadedProject} from './project-helpers.mjs';
 async function edit(page,text) {
   const editor = page.getByRole('textbox',{name:'Tower source'});
@@ -39,7 +40,10 @@ test('projects own folders, built-ins, undo, links and execution state',async({p
   const catalog = await request.get('/examples.json');
   await expect(catalog).toBeOK();
   const exampleIds = (await catalog.json()).map(project => project.id);
-  expect(exampleIds).toEqual(expect.arrayContaining(['example:match', 'example:collections', 'example:script_import']));
+  expect(exampleIds).toEqual(expect.arrayContaining(['example:match', 'example:collections', 'example:stdin', 'example:script_import',
+    'example:fare', 'example:byte_inspector', 'example:shader_indirect', 'example:shader_vertex_color']));
+  expect(exampleIds).not.toContain('example:tests');
+  expect(new Set(exampleIds).size).toBe(exampleIds.length);
   const options = page.locator('#project-kind option');
   await expect.poll(() => options.evaluateAll(items => items.map(option => option.value).sort()))
     .toEqual([...exampleIds, 'tower:compiler'].sort());
@@ -269,4 +273,45 @@ test('module aliases isolate names and dependency edits update both backends',as
   await expect(page.locator('#execution-status')).toContainText('Failed');
   await expect(page.locator('#execution-error')).toContainText("Unknown function 'answer'");
   await expect(page.locator('#execution-output')).not.toContainText('21');
+});
+
+test('the picker retires the stock Tests fixture and keeps a saved edit', async ({page, request}) => {
+  const catalog = await request.get('/examples.json');
+  await expect(catalog).toBeOK();
+  const ids = [...(await catalog.json()).map(project => project.id), 'tower:compiler'];
+  const files = await legacyTestFiles();
+  const id = 'example:tests', options = page.locator('#project-kind option');
+  async function reopen() {
+    await page.evaluate(({id,files}) => new Promise((resolve, reject) => {
+      const request = indexedDB.open('tower-projects', 1);
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        const transaction = db.transaction('projects', 'readwrite');
+        const store = transaction.objectStore('projects');
+        const template = store.get('example:foreach');
+        template.onsuccess = () => {
+          const {builtins} = template.result;
+          store.put({version:1, id, name:'Tests', files, active:files[0].path, links:{}, builtins, baseline:builtins});
+        };
+        transaction.onabort = () => { db.close(); reject(transaction.error); };
+        transaction.oncomplete = () => {
+          db.close();
+          localStorage.setItem('tower-project-selected-v1', id);
+          resolve();
+        };
+      };
+    }), {id, files});
+    await page.reload();
+  }
+  await reopen();
+  await expect(page.locator('#project-kind')).toHaveValue('example:foreach');
+  await expect.poll(() => options.evaluateAll(items => items.map(option => option.value).sort())).toEqual(ids.sort());
+
+  files[0].text += '\n// Saved project edit\n';
+  await reopen();
+  await expect(page.locator('#project-kind')).toHaveValue(id);
+  await expect.poll(() => options.evaluateAll(items => items.map(option => option.value).sort())).toEqual([...ids, id].sort());
+  await expect.poll(() => outputText(page, 'editor')).toBe(files[0].text);
+  await expect(page.getByRole('button', {name:'Run tests', exact:true})).toHaveCount(0);
 });

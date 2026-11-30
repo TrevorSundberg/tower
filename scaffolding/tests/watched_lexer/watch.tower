@@ -1,0 +1,469 @@
+import tower;
+import host.script_watch_linux;
+import host.script_inputs;
+import library.script_watch;
+import library.temporal_source_diff;
+import compiler.module_read_status;
+import library.bytes_types;
+import library.bytes_interface;
+import library.testing;
+import library.vector;
+import library.temporal_history;
+import compiler.syntax_types;
+import compiler.parser_types;
+import compiler.component_kinds;
+
+extern fn bytes_assign_text(out: ByteBuffer*, source: u8*, count: usize): bool;
+extern fn memcmp(a: u8*, b: u8*, size: usize): i32;
+extern fn strcmp(a: u8*, b: u8*): i32;
+extern fn strlen(s: u8*): usize;
+extern fn lexer_match_frame(t: LexerTable*, source: u8*, length: usize, start: usize, frame: TemporalFrame*): usize;
+extern fn lexer_select_frame(entry: LexiconToken*, source: u8*, length: usize, start: usize, out: LexiconChoice*, frame: TemporalFrame*): void;
+extern fn cold_lexicon_candidate(entry: LexiconToken*, source: u8*, size: usize, start: usize, out: LexiconChoice*): void;
+extern fn cold_syntax_match_token(data: ParserMatchData*, id: u32, base: usize, start: usize, source: u8*, length: usize): bool;
+extern fn cold_syntax_source_create(name: u8*, source: u8*, size: usize): SyntaxSource*;
+extern fn cold_syntax_source_release(source: SyntaxSource*): void;
+extern fn cold_lexicon_destroy(value: void*): void;
+extern fn printf(format: u8*, a: usize, b: usize, c: usize, d: usize, e: usize, f: usize): i32;
+
+struct Frozen { entry: LexiconToken; table: LexerTable; bytes: usize; }
+struct Candidate { grammar: Frozen*; start: usize; incumbent: usize; }
+struct CandidateCall { key: Candidate; winner: usize; }
+struct Token { id: u32; base: usize; start: usize; length: usize; }
+struct TokenCall { key: Token; call: usize; spare: vector(u8); }
+struct NodeLoan { payload: ParserMatchData*; slot: usize; }
+struct Mapping { entry: LexiconToken*; grammar: Frozen*; }
+struct Counts {
+    visits: usize; matches: usize; winners: usize; tokens: usize; builds: usize; frontend: usize;
+    source_copy: usize; grammar_copy: usize; prior_source: usize; prior_grammar: usize;
+    snapshots: usize; provider: usize; source_reads: usize; grammar_reads: usize;
+    label_copies: usize; transfers: usize; retired: usize; compared: usize; hit_ns: usize; hits: usize; snapshot_ns: usize; grammar_ns: usize;
+}
+struct Replay {
+    h: TemporalHistory*; seed: TemporalWrite; size: usize;
+    candidates: vector(CandidateCall); tokens: vector(TokenCall); grammar: vector(Frozen*);
+    mappings: vector(Mapping); loans: vector(SyntaxSource*); nodes: vector(NodeLoan);
+    scratch: u8*; input: u8*; provided: u8*; offered: ScriptInputs; path: u8*; retained: bool; detail: bool; timing: bool;
+    reading: Frozen*; trace_choice: bool; cursor: usize; obsolete: bool; deny_label: bool; copying: bool; denied: bool; count: Counts;
+}
+var session: Replay* = null;
+
+extern fn clock_gettime(clock: i32, times: i64*): i32;
+fn tick(): usize {
+    var times: i64[2]; assert(clock_gettime(1, &times[0]) == 0);
+    return convert(usize,times[0]) * 1000000000 + convert(usize,times[1]);
+}
+
+fn close_region(s: Replay*): void {
+    if s.h != null { assert(temporal_destroy(s.h)); s.h = null; }
+    foreach (var g in &s.grammar) { free(g); }
+    vector_dispose(&s.grammar); vector_dispose(&s.mappings);
+    assert(s.nodes.length == 0);
+    vector_dispose(&s.nodes);
+    foreach (var &slot in &s.tokens) { vector_dispose(&slot.spare); }
+    vector_dispose(&s.tokens); vector_dispose(&s.candidates);
+    free(s.scratch); s.scratch = null;
+}
+
+fn snapshot(s: Replay*, source: u8*, size: usize): void {
+    var begin = tick();
+    if s.h != null && (s.size != size || s.obsolete) { close_region(s); }
+    s.size = size; s.input = source; s.obsolete = false;
+    if s.retained {
+        assert(size <= (temporal_row_limit - sizeof(usize)) / 2);
+        if s.h == null {
+            s.h = temporal_create();
+            assert(s.h != null && temporal_record_region(s.h, 2 * size + sizeof(usize)) != null);
+            s.scratch = alloc(u8, 2 * (size + 1)); assert(s.scratch != null);
+        }
+        if size != 0 {
+            var edit = temporal_edit(s.h);
+            if s.h.inputs.length == 0 {
+                s.seed = temporal_store_at(edit, temporal_point(s.h), s.h.bytes, source, size);
+                assert(s.seed.owner == s.h);
+            } else { assert(temporal_replace(edit, s.seed, source)); }
+            assert(temporal_repair(edit) == TemporalStatus.Ok);
+            s.count.source_copy += size;
+        }
+    }
+    s.count.snapshot_ns += tick() - begin;
+}
+
+export fn syntax_source_create(name: u8*, source: u8*, size: usize): SyntaxSource* {
+    var result = cold_syntax_source_create(name, source, size);
+    var s = session;
+    if result != null && s != null && s.input != null && (source == s.provided || admitted(source)) {
+        if source == s.provided { s.provided = null; }
+        assert(strcmp(name,s.path) == 0,"source lineage changed module name");
+        assert(size == s.size && memcmp(source,s.input,size) == 0, "parser snapshot differs from watch submission");
+        assert(vector_push(&s.loans,result)); s.count.snapshots++;
+    }
+    return result;
+}
+
+fn admitted(source: u8*): bool {
+    if session != null {
+        foreach (var loan in &session.loans) { if loan.text.data == source { return true; } }
+    }
+    return false;
+}
+
+export fn syntax_source_release(source: SyntaxSource*): void {
+    var s = session;
+    if source != null && source.references == 1 && s != null {
+        for (var i: usize = 0; i < s.loans.length; i++) {
+            if s.loans.data[i] == source {
+                s.loans.length--;
+                s.loans.data[i] = s.loans.data[s.loans.length];
+                break;
+            }
+        }
+    }
+    cold_syntax_source_release(source);
+}
+
+fn drained(s: Replay*): void {
+    assert(s.loans.length == 0 && s.nodes.length == 0,"compiler loan survived driver return");
+    vector_dispose(&s.loans); s.mappings.length = 0; s.input = null; s.provided = null;
+}
+
+export fn lexicon_destroy(value: void*): void {
+    if session != null { session.mappings.length = 0; }
+    cold_lexicon_destroy(value);
+}
+
+fn grammar_bytes(entry: LexiconToken*): usize {
+    var t = entry.table;
+    return t.alphabet.length * sizeof(u32) + t.transitions.length * sizeof(i32)
+        + t.accepting.length + (entry.style == null ? 0 : strlen(entry.style) + 1);
+}
+fn same_table(a: LexiconToken*, b: LexiconToken*): bool {
+    var l = a.table; var r = b.table;
+    return a.id == b.id && a.skipped == b.skipped && (a.style == null) == (b.style == null)
+        && (a.style == null || strcmp(a.style,b.style) == 0)
+        && l.alphabet.length == r.alphabet.length && l.transitions.length == r.transitions.length
+        && l.accepting.length == r.accepting.length
+        && memcmp(bits(u8*,l.alphabet.data),bits(u8*,r.alphabet.data),l.alphabet.length * sizeof(u32)) == 0
+        && memcmp(bits(u8*,l.transitions.data),bits(u8*,r.transitions.data),l.transitions.length * sizeof(i32)) == 0
+        && memcmp(l.accepting.data,r.accepting.data,l.accepting.length) == 0;
+}
+
+fn freeze(entry: LexiconToken*): Frozen* {
+    var s = session;
+    foreach (var &m in &s.mappings) { if m.entry == entry { return m.grammar; } }
+    var begin = tick();
+    var result: Frozen* = null;
+    foreach (var g in &s.grammar) {
+        s.count.compared++;
+        if same_table(entry,&g.entry) { result = g; break; }
+    }
+    if result == null {
+        var size = grammar_bytes(entry); assert(size <= temporal_row_limit - sizeof(Frozen));
+        result = bits(Frozen*,alloc(u8,sizeof(Frozen) + size)); assert(result != null);
+        *result = {entry:*entry, table:*entry.table, bytes:sizeof(Frozen) + size};
+        var t = &result.table; result.entry.table = t;
+        var dest = bits(u8*,result) + sizeof(Frozen);
+        var n = t.alphabet.length * sizeof(u32);
+        copy(dest,t.alphabet.data,n); t.alphabet.data = bits(u32*,dest); t.alphabet.capacity = t.alphabet.length; dest += n;
+        n = t.transitions.length * sizeof(i32);
+        copy(dest,t.transitions.data,n); t.transitions.data = bits(i32*,dest); t.transitions.capacity = t.transitions.length; dest += n;
+        n = t.accepting.length;
+        copy(dest,t.accepting.data,n); t.accepting.data = dest; t.accepting.capacity = n; dest += n;
+        if entry.style != null { copy(dest,entry.style,strlen(entry.style) + 1); result.entry.style = dest; }
+        assert(vector_push(&s.grammar,result)); s.count.grammar_copy += size;
+    }
+    var mapping: Mapping = {entry:entry,grammar:result}; assert(vector_push(&s.mappings,mapping));
+    s.count.grammar_ns += tick() - begin;
+    return result;
+}
+
+export fn lexer_history_load(f: TemporalFrame*, address: u8*, width: usize): u64 {
+    var s = session; var h = f.history;
+    var offset = bits(usize,address) - bits(usize,h.bytes);
+    var value: u64 = 0;
+    if offset < s.size {
+        assert(width <= s.size - offset);
+        for (var i: usize = 0; i < width; i++) { value |= temporal_record_load(f,address + i,1) << convert(u64,i * 8); }
+        s.count.source_reads += width;
+    } else {
+        var g = s.reading;
+        var at = bits(usize,address) - bits(usize,g);
+        assert(at < g.bytes && width <= g.bytes - at && width <= sizeof(u64),"unowned lexer load");
+        copy(&value,address,width); s.count.grammar_reads += width;
+    }
+    return value;
+}
+
+fn published_length(h: TemporalHistory*): u8* { return h.bytes + h.size - sizeof(usize); }
+export fn lexer_match_result(f: TemporalFrame*, t: LexerTable*): usize {
+    assert(t == &session.reading.table);
+    return convert(usize,temporal_record_load(f,published_length(f.history),sizeof(usize)));
+}
+fn match_entry(f: TemporalFrame*, args: u8*): usize {
+    var k = bits(Candidate*,args); session.count.matches++; session.reading = k.grammar;
+    var h = f.history;
+    var n = lexer_match_frame(&k.grammar.table,h.bytes,session.size,k.start,f);
+    temporal_record_store(f,published_length(h),convert(u64,n),sizeof(usize));
+    return n;
+}
+fn select_entry(f: TemporalFrame*, args: u8*): usize {
+    var k = bits(Candidate*,args); session.count.winners++; session.reading = k.grammar;
+    var out: LexiconChoice = {length:k.incumbent,..default};
+    lexer_select_frame(&k.grammar.entry,null,0,0,&out,f);
+    return out.length > k.incumbent ? out.length : 0;
+}
+export fn lexicon_candidate(entry: LexiconToken*, source: u8*, size: usize, start: usize, out: LexiconChoice*): void {
+    if !admitted(source) { cold_lexicon_candidate(entry,source,size,start,out); return; }
+    var s = session; var i = s.count.visits++;
+    assert(size == s.size);
+    s.count.prior_source += size; s.count.prior_grammar += grammar_bytes(entry);
+    if !s.retained { cold_lexicon_candidate(entry,source,size,start,out); return; }
+    var begin = s.timing ? tick() : 0;
+    var k: Candidate = {grammar:freeze(entry),start:start,incumbent:out.length};
+    if i == s.candidates.length { var empty: CandidateCall = default; assert(vector_push(&s.candidates,empty)); }
+    var slot = &s.candidates.data[i];
+    if slot.key.grammar != k.grammar || slot.key.start != k.start || slot.key.incumbent != k.incumbent {
+        if slot.key.grammar != null { s.obsolete = true; }
+        var region = s.h.calls.length;
+        temporal_run(s.h,match_entry,bits(u8*,&k),sizeof(Candidate));
+        assert(s.h.status == TemporalStatus.Ok && temporal_allow_variable_reads(s.h,region));
+        slot.winner = s.h.calls.length;
+        temporal_run(s.h,select_entry,bits(u8*,&k),sizeof(Candidate));
+        assert(s.h.status == TemporalStatus.Ok); slot.key = k;
+    } else {
+        s.count.hits++;
+        if s.timing { s.count.hit_ns += tick() - begin; }
+    }
+    var n = s.h.calls.data[slot.winner].result;
+    if n != 0 { out.length = n; out.id = entry.id; out.style = entry.style; out.skipped = entry.skipped; }
+}
+
+// Reached plain tokens only. The selector still supplies the contextual ID and
+// actual span on each call. The callback reads the spelling from the file's
+// history and executes the ordinary match builder on two private scratch spans.
+fn token_entry(f: TemporalFrame*, args: u8*): usize {
+    var s = session; var k = bits(Token*,args); s.count.builds++;
+    var h = f.history;
+    for (var i: usize = 0; i < k.length; i++) {
+        s.scratch[k.start + i] = convert(u8,temporal_record_load(f,h.bytes + k.start + i,1));
+    }
+    var data: ParserMatchData = default;
+    data.label.data = s.scratch + s.size + 1; data.label.capacity = s.size + 1;
+    assert(cold_syntax_match_token(&data,k.id,k.base,k.start,s.scratch,k.length));
+    assert(data.id == k.id && data.length == k.length && data.label.data == s.scratch + s.size + 1);
+    for (var i: usize = 0; i < k.length; i++) {
+        temporal_record_store(f,h.bytes + s.size + k.start + i,convert(u64,data.label.data[i]),1);
+    }
+    if s.detail { printf("token replay=%zu id=%zu start=%zu length=%zu first=%zu base=%zu\n",convert(usize,f.replay),convert(usize,data.id),k.start,k.length,convert(usize,data.label.data[0]),k.base); }
+    return data.start;
+}
+export fn syntax_match_token(data: ParserMatchData*, id: u32, base: usize, start: usize, source: u8*, length: usize): bool {
+    if !admitted(source) { return cold_syntax_match_token(data,id,base,start,source,length); }
+    var s = session; var i = s.count.tokens++;
+    if !s.retained { s.count.builds++; return cold_syntax_match_token(data,id,base,start,source,length); }
+    assert(start <= s.size && length <= s.size - start && length != 0);
+    if i == s.tokens.length { var empty: TokenCall = default; assert(vector_push(&s.tokens,empty)); }
+    var slot = &s.tokens.data[i]; var k = &slot.key;
+    if k.length != length || k.start != start || k.base != base || k.id != id {
+        if k.length != 0 { s.obsolete = true; }
+        *k = {id:id,base:base,start:start,length:length};
+        slot.call = s.h.calls.length;
+        temporal_run(s.h,token_entry,bits(u8*,k),sizeof(Token)); assert(s.h.status == TemporalStatus.Ok);
+    }
+    data.id = k.id; data.start = s.h.calls.data[slot.call].result; data.length = k.length;
+    // Each world receives a unique mutable allocation. The last finalizer
+    // returns it. Another consumer may have relabeled or resized the node.
+    var spelling = s.h.bytes + s.size + k.start;
+    var loan: NodeLoan = {payload:data,slot:i};
+    assert(data.label.data == null && vector_push(&s.nodes,loan));
+    data.label = slot.spare; slot.spare = default;
+    if data.label.length == length && data.label.capacity > length && data.label.data[length] == 0
+        && memcmp(data.label.data,spelling,length) == 0 {
+        s.count.transfers++; return true;
+    }
+    s.count.label_copies++;
+    s.copying = true;
+    var ok = bytes_assign_text(bits(ByteBuffer*,&data.label),spelling,k.length);
+    s.copying = false;
+    return ok;
+}
+
+extern fn __real_node_payload_dispose(kind: u32, data: void*): void;
+export fn __wrap_node_payload_dispose(kind: u32, data: void*): void {
+    var s = session;
+    if s != null && kind == CompilerParserMatch {
+        var payload = bits(ParserMatchData*,data);
+        for (var i: usize = 0; i < s.nodes.length; i++) {
+            var loan = s.nodes.data[i];
+            if loan.payload != payload { continue; }
+            var slot = &s.tokens.data[loan.slot];
+            assert(slot.spare.data == null);
+            slot.spare = payload.label; payload.label = default;
+            s.nodes.length--; s.nodes.data[i] = s.nodes.data[s.nodes.length];
+            s.count.retired++;
+            break;
+        }
+    }
+    __real_node_payload_dispose(kind,data);
+}
+
+extern fn lexer_driver(argc: i32, argv: u8**): i32;
+extern fn driver_read_file(path: u8*, out: ByteBuffer*): bool;
+extern fn driver_write_file(path: u8*, data: u8*, count: usize): bool;
+extern fn __real_frontend_compile_sources(program: void*, sources: void*, count: usize, environment: void*): void;
+extern fn access(path: u8*, mode: i32): i32;
+extern fn getenv(name: u8*): u8*;
+
+export fn __wrap_frontend_compile_sources(program: void*, sources: void*, count: usize, environment: void*): void {
+    var s = session; s.count.frontend++;
+    frontend_modules_read_with(environment,bits(void*,s),read_submission);
+    defer frontend_modules_read_with(environment,null,null);
+    __real_frontend_compile_sources(program,sources,count,environment);
+}
+
+fn read_submission(context: void*, path: u8*, out: vector(u8)*): u32 {
+    var s = bits(Replay*,context);
+    var status = script_read(bits(void*,&s.offered),path,out);
+    if status == ModuleReady && script_probe(&s.offered,path) != null {
+        s.count.provider++; s.provided = out.data;
+    }
+    return status;
+}
+
+extern fn __real_tower_deallocate(address: void*): void;
+export fn __wrap_tower_deallocate(address: void*): void {
+    if session != null && address == bits(void*,session.provided) { session.provided = null; }
+    __real_tower_deallocate(address);
+}
+extern fn __real_tower_reallocate(address: void*, count: usize, size: usize): void*;
+export fn __wrap_tower_reallocate(address: void*, count: usize, size: usize): void* {
+    if session != null && session.copying && session.deny_label {
+        session.deny_label = false; session.denied = true; return null;
+    }
+    var tracked = session != null && address != null && address == bits(void*,session.provided);
+    var next = __real_tower_reallocate(address,count,size);
+    if tracked && (next != null || count == 0 || size == 0) { session.provided = bits(u8*,next); }
+    return next;
+}
+
+extern fn cold_lexicon_choose(value: void*, source: u8*, size: usize, start: usize, decl: bool, runtime: void*, state: usize, choice: LexiconChoice*): void;
+export fn lexicon_choose(value: void*, source: u8*, size: usize, start: usize, decl: bool, runtime: void*, state: usize, choice: LexiconChoice*): void {
+    var s = session;
+    if s == null || !s.detail || !admitted(source) { cold_lexicon_choose(value,source,size,start,decl,runtime,state,choice); return; }
+    s.trace_choice = true; s.cursor = start;
+    cold_lexicon_choose(value,source,size,start,decl,runtime,state,choice);
+    s.trace_choice = false;
+    printf("choice cursor=%zu state=%zu id=%zu length=%zu checks=%zu skipped=%zu\n",start,state,convert(usize,choice.id),choice.length,choice.checks,convert(usize,choice.skipped));
+}
+extern fn cold_lr_runtime_action(runtime: void*, state: usize, id: u32, action: void*): bool;
+export fn watched_lr_action(runtime: void*, state: usize, id: u32, action: void*): bool {
+    var found = cold_lr_runtime_action(runtime,state,id,action);
+    if session != null && session.trace_choice {
+        printf("context cursor=%zu state=%zu id=%zu present=%zu\n",session.cursor,state,convert(usize,id),convert(usize,found),0,0);
+    }
+    return found;
+}
+
+struct Submit { args: u8**; status: i32; }
+fn consume(job: Submit*, ticket: ScriptWatchTicket, edits: ScriptEdit*, count: usize): bool {
+    assert(count == 1 && edits[0].current == ScriptPresence.Present && ticket.owner.submitting);
+    assert(script_cancel(ticket.owner,ticket) == ScriptWatchStatus.Busy);
+    snapshot(session,edits[0].after.data,edits[0].after.size);
+    // A synchronous loan from script_flush. The ordinary resolver reader
+    // copies this buffer into the module request before the lexer can use it.
+    var row: ScriptProbe = {status:ModuleReady,..default};
+    row.path.data = session.path; row.bytes.data = session.input; row.bytes.length = session.size;
+    session.offered = default;
+    session.offered.files.data = &row; session.offered.files.length = 1;
+    job.status = lexer_driver(9,job.args);
+    assert(!session.offered.failed);
+    session.offered = default;
+    drained(session);
+    if session.denied {
+        assert(job.status == 1,"label allocation failure escaped the driver");
+        return false;
+    }
+    return true; // Compiler diagnostics accept this source revision.
+}
+
+fn owned(s: Replay*): usize {
+    var h = s.h;
+    if h == null { return 0; }
+    var n = sizeof(Replay) + sizeof(TemporalHistory) + temporal_end_bytes + h.size * (1 + sizeof(u32) + sizeof(TemporalLinks))
+        + h.versions.capacity * sizeof(TemporalVersion) + h.reads.capacity * sizeof(TemporalRead)
+        + h.accesses.capacity * sizeof(TemporalAccessRow) + h.inputs.capacity * sizeof(TemporalInput)
+        + h.calls.capacity * sizeof(TemporalCall) + h.heap.capacity * sizeof(u32) + h.captures.capacity
+        + h.byte_traces.capacity * sizeof(TemporalByteTrace) + h.selections.capacity * sizeof(TemporalSelection)
+        + 2 * (s.size + 1) + s.candidates.capacity * sizeof(CandidateCall) + s.tokens.capacity * sizeof(TokenCall)
+        + s.grammar.capacity * sizeof(Frozen*) + s.mappings.capacity * sizeof(Mapping);
+    n += s.nodes.capacity * sizeof(NodeLoan);
+    foreach (var &slot in &s.tokens) { n += slot.spare.capacity; }
+    foreach (var g in &s.grammar) { n += g.bytes; }
+    foreach (var &trace in &h.byte_traces) { n += (trace.slots.capacity + trace.producers.capacity) * sizeof(u32); }
+    return n;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc < 8 || (argc - 5) % 3 != 0 { return 2; }
+    var s: Replay = {path:argv[4],retained:strcmp(argv[1],"shared") == 0,detail:getenv("TRACE_TOKENS") != null,
+        timing:getenv("TIME_HITS") != null,..default};
+    if !s.retained && strcmp(argv[1],"direct") != 0 { return 2; }
+    session = &s;
+    defer { close_region(&s); session = null; }
+    var cut = strlen(s.path);
+    while cut != 0 && s.path[cut - 1] != 47 { cut--; }
+    assert(cut != 0 && s.path[cut] != 0);
+    var parent: ByteBuffer = default;
+    assert(bytes_append(&parent,s.path,cut) && bytes_push(&parent,0)); defer bytes_dispose(&parent);
+    var path: ScriptLinuxPath = {key:1,parent:parent.data,name:s.path + cut};
+    var watch: ScriptLinuxSet = default;
+    assert(script_linux_dependencies(&watch,1,&path,1) == ScriptWatchStatus.Ok);
+    var ticket = script_ticket(&watch.controller);
+    defer { assert(script_linux_cancel(&watch,ticket) == ScriptWatchStatus.Ok && watch.sources == null); }
+    var room = ModuleMaximumSourceBytes + 1;
+    var scratch = alloc(u8,room); assert(scratch != null); defer free(scratch);
+    var args: u8*[10] = {argv[0],argv[3],"--jobs","1","--library","--emit",argv[2],"-o",null,null};
+    for (var i: usize = 5; i < convert(usize,argc); i += 3) {
+        s.count = default;
+        var input: ByteBuffer = default; defer bytes_dispose(&input);
+        assert(driver_read_file(argv[i],&input) && driver_write_file(s.path,input.data,input.length));
+        var revision = convert(u64,(i - 5) / 3 + 1);
+        var repeat = strcmp(argv[i + 2],"repeat") == 0;
+        var watch_status = repeat ? ScriptWatchStatus.Idle : ScriptWatchStatus.Ok;
+        assert(script_linux_pump(&watch,ticket,revision,revision,scratch,room) == watch_status,"unexpected watcher status");
+        args[8] = argv[i + 1]; var job: Submit = {args:&args[0],status:-1};
+        if !repeat && getenv("CHECK_LOAN") != null {
+            assert(script_flush(Submit,&watch.controller,ticket,revision,0,0,&job,consume) == ScriptWatchStatus.Limit);
+            // Change disk after the kernel snapshot. The provider must supply
+            // the accepted bytes even while this newer save awaits collection.
+            assert(driver_write_file(s.path,"?",1));
+        }
+        if revision == 1 && getenv("FAIL_HANDOFF") != null {
+            assert(s.retained); s.deny_label = true;
+            assert(script_flush(Submit,&watch.controller,ticket,revision,0,~convert(usize,0),&job,consume) == ScriptWatchStatus.Rejected
+                && s.denied && !s.deny_label && watch.controller.bindings[0].accepted.state == ScriptPresence.Unknown);
+            assert(access(args[8],0) != 0 && s.count.retired == 1);
+            printf("refused revision=%zu status=%zu nodes_retired=%zu source_loans=%zu live_nodes=%zu\n",
+                convert(usize,revision),convert(usize,job.status),s.count.retired,s.loans.length,s.nodes.length,0);
+            s.denied = false; s.count = default;
+        }
+        assert(script_flush(Submit,&watch.controller,ticket,revision,0,~convert(usize,0),&job,consume) == watch_status);
+        var invalid = strcmp(argv[i + 2],"invalid") == 0;
+        var c = &s.count;
+        printf("revision=%zu visits=%zu match=%zu winner=%zu token_requests=%zu token_builds=%zu\n",convert(usize,revision),c.visits,c.matches,c.winners,c.tokens,c.builds);
+        printf("frontend=%zu provider=%zu snapshots=%zu owned=%zu source_load_bytes=%zu grammar_load_bytes=%zu\n",c.frontend,c.provider,c.snapshots,owned(&s),c.source_reads,c.grammar_reads);
+        printf("source_image=%zu grammar_image=%zu old_source_pack=%zu old_grammar_pack=%zu table_comparisons=%zu hits=%zu\n",c.source_copy,c.grammar_copy,c.prior_source,c.prior_grammar,c.compared,c.hits);
+        printf("snapshot_repair_ns=%zu grammar_ns=%zu hit_lookup_ns=%zu\n",c.snapshot_ns,c.grammar_ns,c.hit_ns,0,0,0);
+        printf("label_copies=%zu label_moves=%zu node_finalizers=%zu\n",c.label_copies,c.transfers,c.retired,0,0,0);
+        if repeat { assert(job.status == -1 && c.frontend == 0 && c.visits == 0 && c.tokens == 0); continue; }
+        assert(c.provider != 0 && c.snapshots != 0 && c.frontend != 0,"watched provider did not reach compiler");
+        assert(job.status == (invalid ? 1 : 0),"unexpected compiler status");
+        if s.retained && strcmp(argv[i + 2],"stop") == 0 {
+            assert(c.matches != 0 && c.winners == 0 && c.tokens != 0 && c.builds == 0,"spelling callback should stay idle");
+        }
+        if s.retained && strcmp(argv[i + 2],"spell") == 0 {
+            assert(c.matches != 0 && c.winners == 0 && c.builds == 1,"expected independent token spelling read");
+        }
+    }
+    return 0;
+}

@@ -1,0 +1,51 @@
+// Try A, then Q, then Qé in the Input pane. A and Q share the same low four
+// bits. The counters show where that equality stops further work.
+import tower;
+import browser;
+import library.platform;
+
+struct InspectorProject { inspector: ByteInspector*; before: usize[row_count]; }
+export fn project_open(): InspectorProject* {
+    var owner = alloc(InspectorProject, 1);
+    if owner != null {
+        *owner = default;
+        owner.inspector = inspector_create();
+        if owner.inspector == null { free(owner); return null; }
+    }
+    return owner;
+}
+export fn project_close(owner: InspectorProject*): void {
+    inspector_destroy(owner.inspector);
+    free(owner);
+}
+export fn project_rows(): usize { return row_count; }
+export fn project_label(row: usize): u8* {
+    var labels: u8*[row_count] = {"First byte", "Low four bits", "Hex digit", "Byte count"};
+    return labels[row];
+}
+export fn project_value(owner: InspectorProject*, row: usize): usize { return inspector_value(owner.inspector, row); }
+export fn project_entries(owner: InspectorProject*, row: usize): usize {
+    return inspector_entries(owner.inspector, row) - owner.before[row];
+}
+
+export fn project_apply(owner: InspectorProject*, length: usize): u8* {
+    if length > inspector_capacity() { return "Input exceeds the inspector's UTF-8 byte capacity."; }
+    if platform_read(0, inspector_input(owner.inspector), length) != convert(i64, length) { trap("Incomplete byte image", 0); }
+    for (var row: usize = 0; row < row_count; row++) { owner.before[row] = inspector_entries(owner.inspector, row); }
+    if !inspector_apply(owner.inspector, length) { trap("Could not apply byte image", 0); }
+    for (var row: usize = 0; row < row_count; row++) {
+        if project_entries(owner, row) != 0 {
+            var label = project_label(row);
+            var n: usize = 0;
+            while label[n] != 0 { n++; }
+            platform_write(1, label, n);
+            platform_write(1, " = ", 3);
+            if row == convert(usize, Row.HexDigit) {
+                var digit = convert(u8, project_value(owner, row));
+                platform_write(1, &digit, 1);
+                platform_write(1, "\n", 1);
+            } else { print(project_value(owner, row)); }
+        }
+    }
+    return null;
+}

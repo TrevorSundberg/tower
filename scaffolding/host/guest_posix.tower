@@ -1,8 +1,14 @@
 import tower;
 
 extern fn write(stream: i32, bytes: u8*, count: usize): usize;
+extern fn read(stream: i32, bytes: u8*, count: usize): i64;
 
 extern fn exit(status: i32): void;
+
+export fn platform_read(stream: u32, bytes: u8*, count: usize): i64 {
+    if stream != 0 { return -1; }
+    return count == 0 ? 0 : read(0, bytes, count);
+}
 
 export fn platform_write(stream: u32, bytes: u8*, count: usize): i64 {
     var valid = stream == 1;

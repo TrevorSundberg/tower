@@ -5,5 +5,7 @@ EXPORTS
   HeapReAlloc
   HeapFree
   GetStdHandle
+  ReadFile
+  GetLastError
   WriteFile
   ExitProcess

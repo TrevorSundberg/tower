@@ -157,10 +157,42 @@ main{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;gap:6px;
 .timing-popover .status-summary{margin-bottom:6px}
 .timings{font-variant-numeric:tabular-nums}
 #build-status{min-width:0;max-height:24px;overflow:auto}
-.shader-example{padding:4px 8px;font-size:12px}
 
 #script-controls:not([hidden]) { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; padding:5px 8px; border-bottom:1px solid var(--line); }
 #script-controls label { display:flex; align-items:center; gap:4px; }
-#script-controls input { width:6rem; }
 #script-controls select { max-width:14rem; }
 #script-result { overflow-wrap:anywhere; }
+
+/* Input and graphics stay visible alongside the parser inspector. */
+.workspace {
+  grid-template-columns: minmax(140px,.65fr) minmax(240px,1.8fr) minmax(170px,1.12fr) minmax(125px,.72fr) minmax(145px,1fr);
+}
+.input-panel,.graphics-panel { display:flex; flex-direction:column; }
+.input-panel small { color:var(--muted); font:10px ui-monospace,monospace; }
+#program-input {
+  flex:1; min-height:0; width:100%; resize:none; padding:9px; border:0;
+  color:var(--text); background:var(--editor); font:13px/1.55 ui-monospace,monospace;
+}
+#program-input:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+.canvas-surface { flex:1; min-height:0; display:grid; place-items:center; background:var(--editor); }
+#graphics-canvas { max-width:100%; max-height:100%; object-fit:contain; }
+#project-output { flex:1; min-height:0; overflow:auto; }
+#project-output:not([hidden]) + .execution-body { display:none; }
+@media (max-width:1000px) {
+  .workspace { grid-template-columns: minmax(120px,.6fr) repeat(3,minmax(0,1fr)); grid-template-rows:minmax(0,1.35fr) minmax(0,1fr); }
+  .source-panel { grid-column:2 / -1; }
+  .inspector-panel { grid-column:2; }
+}
+@media (max-width:680px) {
+  html,body { height:auto; min-height:100%; overflow:auto; }
+  .workspace { grid-template-columns: minmax(100px,.62fr) repeat(2,minmax(0,1fr)); grid-template-rows:minmax(290px,50vh) minmax(160px,27vh) minmax(140px,22vh); flex:none; }
+  .project-panel { grid-row:1; }
+  .inspector-panel { grid-column:1 / -1; }
+  .input-panel { grid-column:1 / 3; }
+  .execution-panel { min-height:230px; }
+}
+
+.receipt-row,.guest-stdout { display:block; }
+.guest-stdout { margin-block-start:.75em; }
+@keyframes execution-ping { from { background-color:#297c66; } to { background-color:transparent; } }
+@media (prefers-reduced-motion:no-preference) { .execution-ping { animation:execution-ping .7s ease-out; } }

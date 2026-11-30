@@ -43,8 +43,6 @@ export fn driver_monotonic_clock(): i32 {
     return 1;
 }
 
-extern fn read(fd: i32, data: u8*, length: usize): i64;
-
 extern fn pipe2(descriptors: i32*, flags: i32): i32;
 
 var DriverCloseOnExec: i32 = 524288;
