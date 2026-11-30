@@ -11,7 +11,7 @@ test('byte edits report actual callback entries and fresh runs', async ({page}, 
   const input = page.locator('#program-input');
   const output = page.locator('#project-output');
   const inspect = (mode, first, low, hex, size, [a,b,c,d]) => expectRows(page, mode, [
-    ['First byte', first, a], ['Low four bits', low, b], ['Hex digit', hex, c], ['Byte count', size, d],
+    ['First byte', first, a], ['Low four bits', low, b], ['Hex digit', hex, c, String.fromCharCode(hex)], ['Byte count', size, d],
   ]);
   await expect(input).toHaveValue('A');
   await inspect('Initial', 65, 1, 49, 1, [1,1,1,1]);

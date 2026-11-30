@@ -1,3 +1,6 @@
+// Input has two digits: passengers and price per car. Change 63 to 73.
+// Both trips need two cars; the entry counts show which callbacks actually ran.
+// Edit seats_per_car in meter.tower to change the program.
 import tower;
 import meter;
 import library.platform;

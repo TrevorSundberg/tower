@@ -1,3 +1,5 @@
+// Try A, then Q, then Qé in the Input pane. A and Q share the same low four
+// bits. The counters show where that equality stops further work.
 import tower;
 import browser;
 import library.platform;

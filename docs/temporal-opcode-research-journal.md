@@ -158622,3 +158622,19 @@ Input supplies a complete UTF-8 stdin image. Ordinary executions get independent
 The graphics surface receives owned frame data from guest calls and resolves the named shader against the open project. The examples expose command words, vertex data and former demo controls as Tower values. The project also contains editable WGSL. Desktop and mobile regressions request a real WebGPU adapter, inspect canvas pixels, edit a Tower constant and exercise a rejected draw. The Input and Graphics panes share the main workspace.
 
 The verified Linux bootstrap compiled the catalog tool in library mode. An initial executable-mode attempt encountered two definitions of main, from the tool and the standalone guest runtime. Linking the library object with the host runtime using function sections and discarding its unused executable entry produced the catalog. It contained 18 examples, including Standard input. The synthetic packaging regression checked emitted asset digests and missing required inputs. It uses fixture compiler bytes, so it exercises the package layout. Worker c0032029-0b68-4368-bbeb-9b88c1d485ef owns desktop/mobile execution, actual GPU readback and release validation. The published c04b594e Linux archives predate this editor change.
+
+The compiled fare guest reported 3, 1 and 0 callback entries when given
+`63`, then `73`, then `73` again. All three runs produced a total of six.
+The byte inspector reported 4, 2 and 0 entries on its successive input
+checks. Edited guest code also wrote four bytes to stdout on a run with zero
+callback entries. The callback counter and the guest write stream are
+separately observable. The inspector prints a hex character and reports its
+numeric byte value in the receipt. Node exercised the browser compiler and
+guest modules for these checks. Offscreen Dawn/llvmpipe readbacks exercised
+both draw projects after Tower source edits. Browser compositor, picker and
+mobile interaction still require the assigned browser runs.
+
+Restore now looks up the active bundled project's original files by project
+ID. A newly created project may also use the filename `main.tower` and owns
+its own source. The archived stock Tests project is hidden only when its
+contents match the original. Edited workspaces remain selectable.

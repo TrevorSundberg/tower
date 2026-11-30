@@ -168,8 +168,8 @@ const reportProblem = (channel, value) => diagnosticDelay.update(channel, value,
 let foundation = '', bundledFoundation = '', editingModule = '', bedrock = '', bundledBedrock = '', bundledTower = '', bundledBuiltins = {};
 let documentLoadId = 0;
 let editorExtensions, projects = [], project, storage, activePath = '', saveSequence = 0;
-const exampleSources = new Map();
-function restoreSources() { return project.compilerProject ? compilerSources : exampleSources.get(project.id) ?? bundledExamples; }
+const exampleSources = new Map(), noRestoreSources = new Map();
+function restoreSources() { return project.compilerProject ? compilerSources : exampleSources.get(project.id) ?? noRestoreSources; }
 const fileStates = new Map(), bundledExamples = new Map(), compilerSources = new Map();
 let retainedCompilerObjects, packagedGeneratorHash, selectedPackagedGenerator;
 let compilerBuildWorker, compilerBuildTimer, compilerBuildId = 0, compilerBuildSnapshot = '', compilerGeneration = 0;
@@ -463,7 +463,7 @@ async function runEditorProject(id) {
         stdin:() => $('auto-execute').checked ? owner.stdin : requested});
       if (id !== executionId) return;
       const heading = (receipt.retained ? 'Retained input' : 'Initial input') +
-        ' · ' + receipt.callbackEntries + ' callback entries';
+        ' · ' + receipt.callbackEntries + (receipt.callbackEntries === 1 ? ' callback entry' : ' callback entries');
       panel.replaceChildren(node('strong', '', heading));
       for (const {label, value, entries} of receipt.rows) {
         const row = node('span', 'receipt-row', label + ' = ' + value + ' · ' + entries + (entries === 1 ? ' entry' : ' entries'));
@@ -1191,7 +1191,7 @@ async function start() {
   bundledBuiltins = builtins;
   bundledBedrock = builtins.bedrock; bundledFoundation = builtins.foundation; bundledTower = builtins.tower;
   for (const {id, files} of exampleProjects) {
-    if (files.length > 1) exampleSources.set(id, new Map(files.map(({path, text}) => [path, text])));
+    exampleSources.set(id, new Map(files.map(({path, text}) => [path, text])));
     if (files.length === 1) bundledExamples.set(files[0].path, files[0].text);
   }
   try { storage = await projectStore(); const saved = (await storage.list()).map(validateProject);
