@@ -1,0 +1,97 @@
+// Worker-only rehearsal. Place next to minimize_observer.tower to build.
+import tower;
+import minimize_observer;
+import transition_observer;
+import library.graphics.native_window;
+
+extern fn fputs(text: u8*, file: LogFile*): i32;
+extern fn strcmp(left: u8*, right: u8*): i32;
+extern fn exit(status: i32): void;
+
+var scenario: u8* = null;
+var hidden: bool = false;
+var restored: bool = false;
+var active: bool = true;
+var ticks: u64 = 0;
+var pulses: u32 = 0;
+fn test(name: u8*): bool { return strcmp(name, scenario) == 0; }
+fn append(path: u8*, text: u8*): void {
+    var file = fopen(path, "a");
+    if file == null || fputs(text, file) < 0 || fclose(file) != 0 { puts("fixture I/O error"); exit(2); }
+}
+fn log(text: u8*): void { append("app.stderr", text); }
+fn advance(): void {
+    pulses++;
+    append("app.stdout", pulses % 2 == 1 ? "presented_push_color=2643169\n" : "presented_push_color=5941784\n");
+    if test("no-trace") || (test("no-resumed-trace") && restored) { return; }
+    log("[mvk-trace] vkAcquireNextImageKHR()\n[mvk-trace] vkQueueSubmit()\n[mvk-trace] vkQueuePresentKHR()\n");
+}
+export fn usleep(us: u32): i32 {
+    ticks += convert(u64, us) / 1000;
+    if hidden {
+        if test("hidden-submit") { log("[mvk-trace] vkQueueSubmit()\n"); }
+    } else { if !restored || !test("stale-pulses") { advance(); } }
+    return 0;
+}
+export fn mac_elapsed_ms(): u64 { return ticks; }
+export fn mac_frame(out: MacFrame*): bool {
+    if hidden { return false; }
+    *out = { x: 152, y: 112, w: 720, h: 478, dw: 1024, dh: 768, window: 23, display: 1, titled_inset: 28, ..default };
+    if restored && test("other-window") { out.window++; }
+    if restored && test("other-display") { out.display++; }
+    if restored && test("origin-only") { out.x++; }
+    if restored && test("size") { out.w--; }
+    return true;
+}
+export fn mac_on_screen(): i32 {
+    if !hidden || test("still-visible") { return 1; }
+    return test("no-window-list") ? -1 : 0;
+}
+export fn mac_command_m(): bool {
+    if test("refused") { return false; }
+    log("SDL EVENT: SDL_EVENT_WINDOW_FOCUS_LOST (timestamp=2 windowid=2 event=SDL_EVENT_WINDOW_FOCUS_LOST data1=0 data2=0)\n");
+    if !test("missing-minimize") { log("SDL EVENT: SDL_EVENT_WINDOW_MINIMIZED (timestamp=3 windowid=2 event=SDL_EVENT_WINDOW_MINIMIZED data1=0 data2=0)\n"); }
+    hidden = true;
+    return true;
+}
+export fn mac_game_frontmost(): bool { return active; }
+export fn mac_activate(game: bool): bool {
+    active = game;
+    if game {
+        if test("no-activate") { return false; }
+        hidden = false; restored = true;
+        if !test("missing-restore") {
+            log(test("sdl-id") ? "SDL EVENT: SDL_EVENT_WINDOW_RESTORED (timestamp=4 windowid=3 event=SDL_EVENT_WINDOW_RESTORED data1=0 data2=0)\n"
+                : "SDL EVENT: SDL_EVENT_WINDOW_RESTORED (timestamp=4 windowid=2 event=SDL_EVENT_WINDOW_RESTORED data1=0 data2=0)\n");
+        }
+        log("SDL EVENT: SDL_EVENT_WINDOW_FOCUS_GAINED (timestamp=5 windowid=2 event=SDL_EVENT_WINDOW_FOCUS_GAINED data1=0 data2=0)\n");
+    }
+    return true;
+}
+export fn mac_key(code: u32, down: bool, option: bool): bool { exit(2); return false; }
+export fn mac_capture(name: u8*, blue: u32, wanted: u32, s: Samples*): bool {
+    *s = { w: 720, h: 478, raw_left: Blue, raw_right: restored && test("wrong-color") ? Orange : wanted, left: Blue, right: wanted, blue: Blue, wanted: wanted };
+    return true;
+}
+export fn mac_keep(name: u8*, color: u32): bool { return true; }
+export fn mac_decode(path: u8*, digest: u8*, blue: u32, wanted: u32, s: Samples*): bool { exit(2); return false; }
+export fn mac_record(name: u8*, frame: MacFrame*, game: GameFrame*): void { puts(name); }
+export fn mac_result(label: u8*, check: u8*, ok: bool): void { puts(label); puts(check); puts(ok ? "PASS" : "FAIL"); }
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 2 { return 2; }
+    scenario = argv[1];
+    active = true;
+    log("SDL EVENT: SDL_EVENT_WINDOW_FOCUS_GAINED (timestamp=1 windowid=2 event=SDL_EVENT_WINDOW_FOCUS_GAINED data1=0 data2=0)\n");
+    append("app.stdout", "effective_window_mode=0\nswapchain_width=720\nswapchain_height=450\nfirst frame presented\n");
+    advance();
+    var observed = observe_minimize(0, !test("no-input"), !test("no-capture"));
+    if test("extra-minimize") { log("SDL EVENT: SDL_EVENT_WINDOW_MINIMIZED (timestamp=6 windowid=2 event=SDL_EVENT_WINDOW_MINIMIZED data1=0 data2=0)\n"); }
+    if !test("missing-quit") { log("SDL EVENT: SDL_EVENT_QUIT (timestamp=7)\n"); }
+    var drained = minimize_drained("app.stderr", false);
+    // Missing capture still exercises restore and obtains the complete trace.
+    if test("no-capture") && (!restored || !drained) { return 2; }
+    if test("no-trace") && !restored { return 2; }
+    if test("no-input") && hidden { return 2; }
+    return observed == 0 && drained ? 0 : 1;
+}
