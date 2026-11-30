@@ -182,3 +182,39 @@ coordinate-only examples. With the flag, the window switches words every
 90 successful presents and reuses the pipeline until the extent or format
 changes. The orange and green captures must agree on every blue pixel and
 every ivory diagonal pixel.
+
+### Use the same draw-time color in WebGPU
+
+The Linux driver accepts `--target webgpu-spirv --shader-stage fragment`
+for offline translation. It maps the optional third u32 to a fragment-visible
+uniform at group 0 binding 0. The sole member is at byte offset zero and the
+minimum binding size is four. With `--target vulkan1.1` the same function
+uses its original push-constant ABI. The WebGPU vertex profile shares the
+checked clip-position lowering. WebGPU requires an explicit shader stage.
+Its [compute example](../shader_compute/webgpu/README.md) uses a storage buffer.
+
+The packaged page, exact compiler and translation commands, and buffer
+lifetime are in the [standalone sample](webgpu/README.md). The Linux X11
+hardware check takes the served URL, an output directory, CPU oracle directory
+and compiled Tower coordinate checker. Reproduction paths and pinned inputs
+are in rendering packet 11d4c2fc.
+
+```sh
+node webgpu_check.mjs "$URL" "$OUT" "$ORACLES" "$CHECKER"
+```
+
+A successful run reports one pipeline and exhaustive orange/green RGB
+matches at 720×450, 511×293 and the fullscreen viewport. The wrong-binding
+probe expects a GPUValidationError. Append `--defaults` and omit the ICD
+override to probe browser-default GPU selection in a fresh profile.
+
+This example extends the rendering team's draw-tower-rgba8/v1 evidence.
+The original 2×2 control uses Tower base a580e70a, fixture sources at
+3dd5f11f, and Draw reference 36f61b4b312e41846742985bab4884f99f2c62ed.
+Its two 8-byte RGBA rows begin at caller offsets 4 and 16, with pitch 12,
+a 20-byte writable span and 0xa5 guards. The CPU oracle rejects pitch 7
+and span 19 before writing. The Vulkan control waits for its fence before
+reading. The retained Quadro run returned (17,34,51,255) in every texel
+with intact guards. The browser example compares tightly cropped RGB from
+the compositor after queue completion. Direct browser RGBA readback,
+noncoherent native memory and device loss remain separate checks.

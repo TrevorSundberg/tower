@@ -123816,6 +123816,52 @@ CPU pitch, guards and short-pitch/span rejections. Its device results are
 historical. Assignment 146ab8dc carries the reproducible inputs, raw checks,
 bound modules and captures. The rendering coordinator owns publication.
 
+### Browser presentation of the reviewed three-region shader on rendering host 11
+
+Assignment 20bbfa00 starts from fe36feb7. Receipt 146ab8dc supplied the
+device modules, fragment sources and CPU RGB captures. Receipt 19cfc1b0
+supplied the public canvas presenter. This experiment serves an isolated
+main on loopback. Its acceptance condition is an exhaustive composited RGB
+match to both coordinate regions and retained CPU captures after a live
+resize, on a headed hardware adapter.
+
+The direct converter was naga-wasi-cli 0.1.0 on Node 24.22.3. The pinned
+npm tarball hashes to ecbdc446ba96dea8a26b8d89abb2969e3aa6f671f47386734f492e28a1ad1a5c.
+The three exact SPIR-V inputs converted offline and reproduced the same WGSL
+bytes on a second invocation. The generated vertex applies Naga's coordinate
+conversion. Both fragments retain nested unsigned comparisons and unpack4x8unorm.
+The page uses the browser's preferred normalized texture format. The public
+presenter from 19cfc1b0 matched both the supplied source and its served ZIP.
+
+Chromium 156.0.8078.108 selected discrete NVIDIA Quadro RTX 6000 0x1e78,
+Vulkan driver 615.71.10, fallback false. The test observed the shader strings
+at createShaderModule, pipeline selection at setPipeline, and queue submission
+on the real device. After queue completion the complete composited canvas
+crop at DPR 1 matched the pinned native Tower RGB byte-for-byte for both
+variants at 720×450 and 511×293. At the smaller size 42,778 blue pixels and
+293 ivory diagonal pixels survived the edit. All 106,652 orange pixels became
+green. The existing independent check_region_rgb.tower checked every channel
+at both sizes and at the 1440×844 fullscreen viewport. The headed X11 window
+itself occupied 1440×900. Trusted native Return entered fullscreen, and Escape
+restored both the 1100×850 window and the original 511×293 canvas. A trusted
+click under a denying iframe policy reported TypeError and left fullscreen off.
+
+The first runner expected the fullscreen viewport to equal the physical
+display height and timed out. A second runner lost a test-only event probe
+on CDP reconnect before the policy test. Reading the real viewport and
+installing the input observer in the new policy frame fixed those probes.
+Both failed runs and the successful checks are retained. The native checker
+first linked against an SDK missing libc.so.6. A private sysroot combining
+the development CRT and system glibc linked and ran the unmodified checker.
+
+Host 11 ran one headed browser at a time on dual Xeon E5-2699 v4, 88 logical
+CPUs, 10.56 CPU quota. A complete successful fresh-profile check took 5.02 s
+wall, 3.76 s user, 1.29 s system, 229016 KiB maximum RSS. This new sample
+adds browser transport and uses existing compiled shaders and presenter.
+The measurement covers launch, screenshots, oracle processes and teardown.
+GPU timestamps, driver allocations, browser/driver sanitizers, other devices
+and physical scanout were outside this run. Package and replay instructions,
+screenshots, raw RGB and process logs are in rendering packet 20bbfa00.
 ## Draw-time color on the checked nested fragment, slot 12
 
 Assignment 8b288e80 used public a580e70a followed by the rc, xy,
@@ -123913,3 +123959,207 @@ window preloaded with TSan. Desktop leak and race qualification remain
 open. Source-level UBSan, other GPUs/backends and portable-release behavior
 were untested. The guarded 2×2 reference was checked against 3dd5f11f
 and its retained Quadro transcript. The coordinator owns publication.
+
+### WebGPU uniform for the checked three-region fragment, host 11
+
+Assignment 11d4c2fc verified both archive receipts and every listed member.
+The browser bundle at 50df1d1d and the per-draw compiler bundle at a7d3db5d
+were merged into local main, retaining both histories and the pre-existing
+62323bbe local tip. The CPU RGB bytes from 8b288e80 match its native Vulkan
+window crops and the 20bbfa00 compositor crops for both colors and sizes.
+The 2×2 historical fixtures compare directly to their 3dd5f11f Git blobs.
+
+The checked body already binds parameter three to an SSA value in the
+synchronous fragment emission. The new explicit webgpu-spirv target shares
+that body, checker, assembler and validator. It selects a fragment uniform
+block containing one u32 at offset zero, descriptor set zero, binding zero.
+For vulkan1.1 the same signature continues to select the push block. The
+browser borrows one buffer through one bind group, writes the little-endian
+word, and submits the draw before the next write. The presenter owns queue
+drain and canvas unconfiguration. The page releases the buffer and device.
+
+The generated WebGPU intermediate is 908 bytes (SHA-256
+cdccd4df66aabd9443d726a0a2a0f9680be27d7eca2cfe442ed336eac0e4f873).
+The same input compiled for Vulkan reproduced the 876-byte native device
+module, including its push ABI, at jobs 1 and 4. Naga WASI 0.1.0 emitted
+var<push_constant> for the latter and var<uniform> directly for the former.
+Chromium consumed the exact 815-byte fragment WGSL with SHA-256
+8dac8b3e8261dc211acb5fbc78c02a5b3377b0cf3440222d970d439b20b958fa.
+
+On host 11 Chromium 156.0.8078.108 with default GPU flags exposed
+navigator.gpu on loopback and returned a null adapter (exit 1, zero draws).
+SystemInfo showed llvmpipe OpenGL. With the NVIDIA ICD, Vulkan/ANGLE,
+unsafe WebGPU, developer features, blocklist override and no Vulkan surface,
+Dawn selected the discrete Quadro RTX 6000 (10de:1e78, NVIDIA 615.71.10).
+One fresh page created one render pipeline and one fragment. Nine submissions
+used the same buffer and bind group. Actual writeBuffer payloads were
+e1 54 28 00 and 18 aa 5a 00. Each queue write preceded setPipeline,
+setBindGroup(0), draw(3) and a single-command-buffer submit. Binding 1
+with the same buffer and actual pipeline layout produced GPUValidationError
+specifying fragment uniform binding 0 with minBindingSize 4.
+
+Both 511×293 and 720×450 composited RGB images matched the regenerated CPU
+oracle, the retained native Vulkan window and root captures, and the
+previous browser sample. Native Return with active trusted input entered a
+1440×900 X11 window with 1440×844 canvas. Both fullscreen color images
+passed the exhaustive region checker. Escape restored the original 1100×850
+window and the 511×293 orange image. A trusted click with a denying policy
+reported TypeError. The shutdown callback was exercised with an observable
+pagehide dispatch. Queue completion preceded unconfigure, buffer destruction
+and device destruction. Full commands, GPU calls and images are retained
+in 11d4c2fc. Physical scanout, alpha channel readback, device loss and GPU
+timestamp measurements were outside this run.
+
+The first 3-job SDK build stopped when Clang 19 crashed optimizing the guest
+runtime. A single-job retry completed with the same pinned bootstrap. Both
+profiles rejected eight invalid signatures, four unsupported bodies and
+a missing return at each frontend width, preserving prior output and depfile.
+The WebGPU profile also rejects compute. Serial and four-worker Vulkan
+compute, vertex and legacy fragment controls matched retained bytes.
+
+A fresh serial 51-action build at the publication milestone produced the
+same towerc executable (ddc034b7abd5aea548ee7fe970857c6269e5f38e1a00bae33ddf17511972467d).
+Nine bundled runtime LLVM files differ only in the build path on their
+ModuleID comment. All remaining resource bytes matched. Both clean driver
+profiles reproduced their expected modules at jobs 1/4. Four rounds of
+two concurrent publishers per target with four frontend workers each
+produced the same modules and depfile source entries. The default rebase
+flattened the local merge history. After comparing the tree hashes, the
+original merge ancestry was restored. Both named parents and the initial
+local commit remain reachable, with upstream still at a580e70a.
+
+On dual Xeon E5-2699 v4, Linux x64, 88 logical CPUs and 10.56-CPU quota,
+the same four-CPU affinity, pinned source, prior driver and new driver
+were compared with one warmup and three fresh-process samples. Small
+Vulkan median wall seconds at jobs 1/4 were .36/.44 before and .36/.44
+after. With compiler.units.entities imported they were 1.72/1.69 and
+1.74/1.83. Six alternating larger four-job pairs gave medians of 1.81
+and 1.80 s. The small and larger uniform input took .43/.45 and
+1.76/1.92 s. These cases did not establish a parallel speedup. Serial
+libc heap peaks dropped by 28 bytes to 20,329,730 and 209,915,526 bytes.
+The packet records CPU, RSS and context-switch data for every sample.
+
+The browser color-switch comparison checked both complete 720×450 images
+on the Quadro in each process first. A batch of 60 alternating selections
+waited for submission and queue completion each time. One warmup and three
+samples on CPUs 18–21 yielded median 1113.7 ms for the static pipelines
+and 1096.7 ms for the uniform. Whole-process wall/user/system seconds and
+peak KiB were 6.91/1.88/.51/227296 and 6.85/1.94/.53/228364 respectively.
+This measures browser frame pacing and queue completion. Device allocation
+counts and isolated GPU execution times were unmeasured.
+
+Stock ASan with leak detection and TSan each completed four ordinary
+WebGPU CLI checks (valid and rejected shader, jobs 1/4) with correct
+bytes, intact negative-case destinations and no findings. The maps select
+runtime-allocate.o and the pthread worker host. Instrumented word_shader
+and fragment_module accesses are in the packet. TSan encountered 31
+personality startup failures before its four completed cases. The native
+build supports address and thread instrumentation; source UBSan and browser
+driver instrumentation remain open. The self-contained ZIP was extracted,
+checksummed, served on loopback and used for the hardware run. Review and
+publication belong to the rendering manager.
+
+### Explicit checked WebGPU compute on host 11
+
+Assignment 53957b55 starts at clean rendering source 48c5485b, whose parent
+ee475c75 contains the compiler implementation. The producer 11d4c2fc archive
+matched its 3,889,237-byte receipt and SHA-256
+4de2914ef0019b7d045dd02c05743c3b0f2695fbe8ba792c7acd85d0f80b4a08.
+Its driver rejected an explicit WebGPU compute invocation before opening the
+frontend. The normal driver already calls word_shader with the checked program
+world. That function reads the exported Foundation definition and its parameter
+and body entities while the owning program is live. It emits one invocation
+index, loads and stores the same storage-array element and disposes private
+emission state before driver publication. The profile affects the optional
+third fragment parameter. Only the driver's explicit stage admission and
+diagnostics needed changing. Vulkan retains its compute default.
+
+The sample binds 36 bytes at offset 256 in one 304-byte allocation. It
+dispatches nine workgroups of local size one, copies all bytes to a separate
+readback buffer and waits for queue completion. Native Tower supplies the
+input and expected files through a separately linked call to mix_word.
+An early fixture generator attempted a checked u32-to-u8 conversion before
+masking the low byte and stopped on the first larger word. Masking first
+made the serialization valid through 0xffffffff. Run commands, SPIR-V and
+local WGSL are in the compute example. Hardware, timing and instrumentation
+results follow in the verification entry.
+
+#### Compute readback and driver verification
+
+Compiler change ff00d042 has original parent 48c5485b. Browser harness
+a9854bfe uses a fresh Chromium user-data directory for each probe. The
+documented Linux x64 Release build with the checked-in bootstrap, LLVM 19
+and one build job completed all 51 actions twice. Both produced towerc
+348a2de67629e104f56461421dd07b4d6310c6aaa8f48cd11123892763d728f1.
+Nine runtime IR ModuleID comments record their build directory. All other
+resource bytes matched. Both compiler profiles and jobs 1/4 reproduced
+the producer's 588-byte compute module
+0eca6fd3812c2a70c198308bad644a521028027afbc65149685f9e4d9a2dafd1.
+Each shader's depfile matched byte-for-byte across widths at a fixed
+output path. The 1,870-byte Foundation text matched across drivers and
+widths. Using --library last in an early formatting probe selected object
+output; --emit foundation alone produced the checked text.
+
+The vertex and both draw-time fragment binaries matched the retained
+controls. Offline translation also reproduced both fragment WGSL files,
+including the uniform and push-constant distinction. Each profile rejected
+eight bad fragment signatures, four control cases and a missing return at
+both widths while preserving the binary and dependency file. Missing or
+unknown WebGPU stage, wrong compute arity, hidden entry and division also
+preserved both files. The initial replay expected the word "operation" in
+the division diagnostic. The backend actually reports the operator "/".
+Four pairs of concurrent four-worker compute compiles reproduced both outputs.
+
+Naga WASI 0.1.0 produced the 425-byte WGSL fed to Chromium 156.0.8078.108.
+On loopback with the default GPU flags the browser returned no adapter.
+The separate default GL compositor reported llvmpipe (Mesa 22.3.6).
+With the NVIDIA ICD, Vulkan/ANGLE, unsafe WebGPU, developer features,
+blocklist override and no Vulkan surface, Dawn reported Quadro RTX 6000,
+device 0x1e78, discrete, fallback false, NVIDIA 615.71.10. Device limits
+included storage alignment 256, binding size up to 134217728 bytes and
+65535 workgroups per dimension. A wrong binding produced GPUValidationError
+before dispatch; the reported layout required compute-visible storage at
+binding 0 with minimum size 4. The example destroyed both buffers and the
+device on this failure.
+
+The accepted run used storage usage 140, readback usage 9, group 0 binding 0,
+range [256,292), dispatch (9,1,1) and one full 304-byte copy. The trace
+records submit, completed queue, mapped read, unmap and destruction. The
+native u32 results in hex were 11, 0, aa, 2df, 1111, 80000022, 80000011,
+33, 22. All 36 payload bytes, 256 leading bytes and 12 trailing bytes
+matched. Native and actual mapped readback SHA-256 was
+d8c1664cce6b95e98a467528ee35cd26581f3a7272985190d45204df8869215b.
+The browser used the extracted standalone ZIP. The hardware check covers
+one adapter and driver. GPU timestamp queries, device loss and native
+Vulkan dispatch of this nine-word fixture remain unmeasured.
+
+On host 11's dual Xeon E5-2699 v4 (88 logical CPUs, 10.56 CPU quota),
+the compiler measurements used affinity 18–21, fresh processes, a warmup
+and three timed samples of the same input. Every output matched the
+established control. Vulkan median wall seconds before/after were .35/.39
+(small, jobs 1), .43/.48 (small, jobs 4), 1.79/1.77 (larger, jobs 1),
+and 1.80/1.77 (larger, jobs 4). The larger input additionally imports
+compiler.units.entities. Six alternating small pairs at the two widths
+gave .370/.350 and .435/.460 seconds. The WebGPU profile took .37/.42
+seconds at jobs 1/4 for the small input and 1.68/1.85 seconds for the
+larger one. These samples do not establish a parallel speedup. Peak serial
+heap increased by 16 bytes at both sizes to 20,328,985 and 209,892,204 bytes.
+The packet includes CPU times, RSS, context switches and allocator summaries.
+
+Native ASan/LSan and TSan each completed mix_word and rejected divide_word
+at jobs 1/4 through the ordinary driver. Link maps and instrumented
+driver_prepare and word_shader accesses identify the production allocator
+and pthread transport. No findings appeared in completed runs. The packet
+separates 32 TSan personality startup failures. This build supports address
+and thread instrumentation. Source-level UBSan and browser/driver
+instrumentation remain open.
+
+The legacy 2×2 fixture files also matched their original 3dd5f11f Git blobs.
+The historical Tower base is a580e70a and the retained Draw contract names
+36f61b4b312e41846742985bab4884f99f2c62ed. The prior transcript checks
+(17,34,51,255) at pitch 12 and preserves the guards on short pitch/span.
+These results belong to the prior raster fixture. For the named accepted
+rendering commit f6967b9e, the local object lookup failed and the Tower
+repository API returned HTTP 422. Its compiler-input equivalence is a
+manager-supplied assertion. The bundled 48c5485b source and its ee475c75
+parent were verified directly. The rendering manager owns publication.

@@ -58,6 +58,18 @@ export fn main(argc: i32, argv: u8**): i32 {
         && driver_read_file(output, &original), "Failed to build/validate mix_word") { return 1; }
     if !shader_check(shader_import_preserved(argv[1], argv[2], output, &original),
         "Shader or dependency output overwrote an imported source or an earlier result") { return 1; }
+    var web: u8*[11] = {argv[1], argv[2], "--target", "webgpu-spirv", "--entry", "mix_word", "-o", output, null, null, null};
+    if !shader_check(tool_process_status(tool_process(argv[1], &web[0])) == 1,
+        "WebGPU requires an explicit stage") { return 1; }
+    web[8] = "--shader-stage";
+    web[9] = "compute";
+    if !shader_check(tool_process_status(tool_process(argv[1], &web[0])) == 0
+        && shader_file_matches(output, original.data, original.length),
+        "WebGPU compute should match the checked Vulkan module") { return 1; }
+    web[5] = "divide_word";
+    if !shader_check(tool_process_status(tool_process(argv[1], &web[0])) == 1
+        && shader_file_matches(output, original.data, original.length),
+        "WebGPU division should preserve the previous module") { return 1; }
     compile[5] = "divide_word";
     if !shader_check(tool_process_status(tool_process(argv[1], &compile[0])) == 1 && driver_read_file(output, &next)
         && next.length == original.length && memcmp(original.data, next.data, next.length) == 0,
@@ -67,6 +79,6 @@ export fn main(argc: i32, argv: u8**): i32 {
         && tool_process_status(tool_process(argv[3], &validate[0])) == 0 && driver_read_file(output, &next)
         && (next.length != original.length || memcmp(original.data, next.data, next.length) != 0),
         "Second export should produce a different valid shader") { return 1; }
-    puts("Validated both Vulkan 1.1 exports and retained output across division rejection");
+    puts("Validated Vulkan exports and explicit WebGPU compute, including division rejection");
     return 0;
 }

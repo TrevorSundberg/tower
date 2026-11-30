@@ -44,6 +44,11 @@ work=$(mktemp -d)
 (cd "$work" && ./check_driver "$TC" "$EX/transforms.tower" "$(command -v spirv-val)")
 ```
 
-Compute is the default shader stage. The same Linux x64 driver also accepts
+Compute is the default shader stage for vulkan1.1. The same Linux x64 driver also accepts
 `--shader-stage compute|vertex|fragment`. The [window shaders](../shader_fragment/README.md)
 give the graphics entry contracts and editable examples.
+
+For WebGPU select `--target webgpu-spirv --shader-stage compute --entry mix_word`.
+Both targets use the same checked Foundation function, global invocation x
+and set-zero, binding-zero storage layout. The [browser example](webgpu/README.md)
+includes the converted WGSL, guarded input, native expected bytes and replay commands.

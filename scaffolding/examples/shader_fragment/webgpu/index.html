@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Three regions · Tower graphics</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { color-scheme: dark; font: 16px/1.45 "Inter", system-ui, sans-serif; background: #15191b; color: #eeeae0 }
+  * { box-sizing: border-box }
+  body { margin: 0 }
+  main { margin: 24px 32px; max-width: 900px }
+  header { border-bottom: 1px solid #49504e; display: flex; justify-content: space-between; align-items: baseline; gap: 1em; flex-wrap: wrap }
+  h1 { font: 500 clamp(34px, 5vw, 58px)/64px Georgia, serif; letter-spacing: -.04em; margin: 0 0 14px }
+  header span, output, footer { font: 13px/1.5 "IBM Plex Mono", ui-monospace, monospace; color: #b8c3be }
+  nav { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 16px 0 }
+  button, select { height: 40px; background: #242b2b; color: inherit; border: 1px solid #66706d; border-radius: 4px; font: inherit; padding: 6px 12px; cursor: pointer }
+  button[aria-pressed=true] { background: #e5e7db; color: #19211e; border-color: #e5e7db }
+  select { margin-left: 6px }
+  canvas { display: block; width: min(100%, var(--width, 720px)); height: auto; aspect-ratio: var(--ratio, 720 / 450); background: #272f2f }
+  canvas:fullscreen { width: 100vw; height: 100vh; aspect-ratio: auto }
+  footer { margin-top: 14px; display: flex; gap: 1.5em; flex-wrap: wrap }
+  footer a { color: #e3e8dd }
+  #error { color: #ffc6b8 }
+  @media(max-width: 650px) { main { margin: 16px } }
+</style>
+<main>
+  <header><h1>Three regions</h1><span>Tower graphics / WebGPU</span></header>
+  <nav aria-label="Color and display controls">
+    <button id="orange" aria-pressed="true">Orange</button>
+    <button id="green" aria-pressed="false">Green</button>
+    <label>Canvas <select id="extent"><option value="720x450">720 × 450</option><option value="511x293">511 × 293</option></select></label>
+    <button id="full">Fullscreen</button>
+  </nav>
+  <canvas aria-label="Three-region Tower fragment shader"></canvas>
+  <footer><output id="frame">Opening WebGPU…</output><a id="source" href="shaders/draw_color.tower" download>Shader source ↓</a></footer>
+  <p role="alert" id="error"></p>
+</main>
+<script type="module" src="page.mjs"></script>
+</html>
