@@ -23,6 +23,22 @@ cd /
 VK_LOADER_SEARCH_ONLY_IN_BUNDLE=1 "$bin" --frames 120
 ```
 
+To choose an exclusive resolution and refresh rate, list the modes on your
+Mac and copy an entire `--exclusive` row into the launch command. For
+example, this row was available on the Apple silicon CI display.
+
+```sh
+"$bin" --list-display-modes
+"$bin" --exclusive 1024 576 60 1 --frames 120
+```
+
+The source-built universal app at `a4586805` listed 11 timings on macOS
+15.8.2. It presented at the selected 1024×576 at 60 Hz and restored the
+1024×768 desktop on exit. The run used the Apple Virtual display and
+MoltenVK. The inner archive tested on that Mac has SHA-256
+`4d73c6cc925b6eac7f2c67152b33be5200f3fabf563e6e3a4d7ca3ba3b4a9007`.
+[Universal app and native qualification](https://github.com/TrevorSundberg/tower/actions/runs/46405385634)
+
 To use the bundled per-draw color shader from the same directory outside the
 app, run
 

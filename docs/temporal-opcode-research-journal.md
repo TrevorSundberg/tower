@@ -161275,3 +161275,45 @@ after the watcher discovers new paths. The optimized installed-package job
 matrix. The shared rearm path calls for checking the same one-save case on
 that candidate. This documentation release preserves the existing Pages
 distribution. The failed SDK remains a diagnostic artifact.
+### Cocoa display enumeration and launch at a listed exclusive timing
+
+The manager verified the 89-file worker manifest and ran the repository's
+ordinary package workflow with application revision
+`a4586805f2574d8410c9ad5fda48f6c2287c2f05` and compiler source
+`dcd640ac37b163d1839406129ef1766ec4d32d09`. The first dispatch failed
+during workflow validation because the reusable build had no declared
+display revision input. After wiring that input, the dedicated build and
+Apple silicon qualification both passed at `cffa1a0d`.
+[Native job and reports](https://github.com/TrevorSundberg/tower/actions/runs/46405385634/job/141803249693)
+
+Apple's strict codesign check accepted the universal development bundle
+as `org.tower.sample.vulkanwindow`. Both slices were present. The native
+arm64 executable ran on macOS 15.8.2 (VirtualMac2,1). Outside the bundle,
+the listing exited 0. Its entire stdout matched the independent SDL/Cocoa
+reader and the debugger replay, including the current and desktop
+1024×768 at 60/1 and 11 ordered offers. LLDB resolved two window creation
+and three Vulkan startup breakpoints. All five had zero hits, and the
+bundle entry ran once.
+
+The listed `--exclusive 1024 576 60 1` launched a 1024×576 swapchain on
+the Apple Paravirtual device with MoltenVK 1.4.2. CoreGraphics confirmed
+mode ID 2 while the app ran and the original mode ID 3 after exit 0.
+Mode, display identity and refresh returned without repair. An unlisted
+1×1 timing exited 1 with the expected diagnostic and preserved the
+desktop. The manager independently decoded the two captured display PNGs.
+Their left-center samples were RGB 1464b4 and their right-center samples
+were e15428 and 18aa5a. All available modes were 60 Hz. Physical display
+scanout and switching between different refresh rates remain unmeasured.
+
+The tested CI archive is SHA-256
+`4d73c6cc925b6eac7f2c67152b33be5200f3fabf563e6e3a4d7ca3ba3b4a9007`
+within artifact `15371284022`. The native report ZIP `15371429091`
+matched its recorded digest
+`491101264c5854bf06ab8a6a50c65b83cf547262adb26e009e80b7d43e8ef43d`.
+The Linux worker and CI produced distinct executable hashes with different
+Clang/LLD patch versions. The manager compared all 154 archive entries,
+including links and permissions. The executable was the only differing
+file. All 12 Mach-O sections per architecture matched between executables,
+including instructions and data. The native result applies to the CI
+package. This qualification changed CI, its observers and documentation.
+The game and compiler performance paths retain their published inputs.
