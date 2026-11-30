@@ -25,22 +25,25 @@ fn check_smooth_samples(pixels: u32*, stride_pixels: u32, edited: bool): bool {
 
 // Screen-space weights (a,b,c)/160. Multiplying the reciprocal clip
 // weights by 12 gives (3a,b,3c). Vertex values in quarters are (0,v,1).
-struct RedRatio { numerator: u32; denominator: u32; }
+fn red_ratio(T: type): type {
+    struct Ratio { numerator: T; denominator: T; }
+    return Ratio;
+}
 
-fn perspective_ratio(b: u32, c: u32, weight_sum: u32, v: u32): RedRatio {
+fn perspective_ratio(T: type, b: T, c: T, weight_sum: T, v: T): red_ratio(T) {
     var a = weight_sum - b - c;
     return {numerator: 255 * (v * b + 3 * c), denominator: 4 * (3 * a + b + 3 * c)};
 }
 
-fn perspective_red(b: u32, c: u32, weight_sum: u32, v: u32): u32 {
+fn perspective_red(T: type, b: T, c: T, weight_sum: T, v: T): u32 {
     var red = perspective_ratio(b, c, weight_sum, v);
-    return (red.numerator + red.denominator / 2) / red.denominator;
+    return convert(u32, (red.numerator + red.denominator / 2) / red.denominator);
 }
 
 struct RedCounts { nearest: u32; adjacent: u32; }
 
 fn check_scaled_red(x: u32, y: u32, edited: bool, observed: u32, quarters: u32, counts: RedCounts*): bool {
-    var ratio = perspective_ratio(5 * (2*x - 15), 4 * (2*y - 7), 160, edited ? 3 : 2);
+    var ratio = perspective_ratio(u32, 5 * (2*x - 15), 4 * (2*y - 7), 160, edited ? 3 : 2);
     ratio.numerator *= quarters;
     ratio.denominator *= 4; // Scale the interpolant before UNORM conversion.
     var nearest = (ratio.numerator + ratio.denominator / 2) / ratio.denominator;
@@ -56,9 +59,15 @@ fn check_scaled_red(x: u32, y: u32, edited: bool, observed: u32, quarters: u32, 
     return true;
 }
 
+struct PerspectiveProbes { width: u32; height: u32; samples: SmoothSample[4]; }
+
+fn perspective_probes(): PerspectiveProbes {
+    return {width: 64, height: 32, samples: {{13,6}, {17,7}, {10,11}, {13,13}}};
+}
+
 fn check_perspective_samples(pixels: u32*, stride_pixels: u32, edited: bool): bool {
-    var samples: SmoothSample[4] = {{13,6}, {17,7}, {10,11}, {13,13}};
-    foreach (var &sample in &samples) {
+    var probes = perspective_probes();
+    foreach (var &sample in &probes.samples) {
         var b = 5 * (2 * sample.x - 15);
         var c = 4 * (2 * sample.y - 7);
         var v: u32 = edited ? 3 : 2;

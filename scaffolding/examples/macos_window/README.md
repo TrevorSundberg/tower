@@ -645,9 +645,9 @@ changes require separate evidence. Keep the partial report and its
 Build the optional signed candidate in its own output directory with the
 ordinary packager. Set `TOWERC` to the published bound-vertex-capable
 Linux compiler. The manual `bound_vertex` input of `macos_window.yml`
-uses the checksummed 6626191d download and the existing Apple silicon
+uses the checksummed bb8ff1d4 download and the existing Apple silicon
 runner. It packages the Finder and generated-draw scenes alongside the
-two new modules in `Contents/Resources/bound_vertex`.
+flat and unequal-w modules in `Contents/Resources/bound_vertex`.
 [Vertex stream layout and GPU ownership](../shader_vertex_color/README.md#native-contract-v1)
 
 ```bash
@@ -673,16 +673,26 @@ does not mask corner pixels.
 
 ```bash
 PATH="$(brew --prefix coreutils)/bin:$PATH" \
-  scaffolding/examples/macos_window/check_bound_vertex.sh transport report
+  scaffolding/examples/macos_window/check_bound_vertex.sh transport report --perspective
 ```
 
-The report pairs three whole-desktop PNGs and ICC profiles with the
+The optional `--perspective` check also launches the app with
+`--bound-vertex --perspective --undecorated --adapter 0`. The perspective
+report under `report/perspective/` records the same window before and after
+one C press changes vertex 1 from 0.5 to 0.75, then after a corner drag.
+The checker uses the Linux pixel-center reference at the measured backing
+width and height. Clear RGB and covered green and blue must match exactly.
+Interior red may differ from nearest by one code, and all four probe reds
+must equal nearest and differ from affine by at least eight codes.
+[Unequal-w reference and stream layout](../shader_vertex_color/README.md#perspective-interpolation-with-unequal-clip-w)
+
+Each scene report pairs three whole-desktop PNGs and ICC profiles with the
 renderer's successful-present receipts, SDL input, MoltenVK entry log,
-dyld images and WindowServer PID, window ID, scale and bounds. Each
+dyld images and WindowServer PID, window ID, scale and bounds. Every
 client pixel is compared at its actual backing extent with the shared
 CPU raster oracle. Input bytes are checked by digest at each observed
 presentation. The two live buffer handles must stay distinct through the
-swap and resize. The driver trace counts update, bind, draw and present
+edit and resize. The driver trace counts update, bind, draw and present
 calls. Their parameters come from the checked Tower source. The PNGs
 measure composited RGB in the output profile. Offscreen RGBA, physical
 panel output and GPU timings require their own evidence.
