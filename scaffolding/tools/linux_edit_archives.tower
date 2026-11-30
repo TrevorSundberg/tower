@@ -1,0 +1,32 @@
+import tower;
+import tool_process_linux;
+import linux_build_commands as build;
+
+extern fn rename(from: u8*, to: u8*): i32;
+extern fn link(from: u8*, to: u8*): i32;
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fileno(file: void*): i32;
+extern fn fclose(file: void*): i32;
+extern fn sendfile(output: i32, input: i32, offset: i64*, count: usize): i64;
+
+struct EditArchive { path: u8*; saved: u8*; update: bool; }
+
+// Keep the accepted inode private until link has finished. llvm-ar may
+// modify its input even on failure, so give it an independent working copy.
+fn materialize(archive: EditArchive*, object: u8*): bool {
+    if !archive.update { return link(archive.saved, archive.path) == 0; }
+    var input = fopen(archive.saved, "rbe");
+    if input == null { return false; }
+    defer fclose(input);
+    var output = fopen(archive.path, "wbxe");
+    if output == null { return false; }
+    var chunk: usize = 1048576;
+    var count: i64;
+    loop {
+        count = sendfile(fileno(output), fileno(input), null, chunk);
+        if count <= 0 { break; }
+    }
+    if fclose(output) != 0 || count < 0 { return false; }
+    var ar: u8*[5] = {build.getenv("ARCHIVER"), "rcs", archive.path, object, null};
+    return tool_process_status(tool_process(ar[0], &ar[0])) == 0;
+}

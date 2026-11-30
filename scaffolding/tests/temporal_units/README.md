@@ -369,15 +369,17 @@ bash playground/scripts/build_linux_x64.sh --edit retained \
 
 Wait for `ready`. Save an input private to this unit, send one byte `b`
 on stdin, and read stdout through the flushed `reply=` line. The caller
-keeps every input frozen from the byte to the reply. `ok=1` exposes the
-unit object and its Make depfile in the session directory, and the compiler
-in `package/towerc`. A bad source gives `ok=0 links=0` and withdraws all
-three paths. A subsequent byte can repair the build. At EOF the command exits
-with 0 after success or 1 if the last save was rejected. A failed archive
-update or a fresh service that cannot start terminates the session with exit
-code 2. Session files remain available
-for comparison. The ordinary one-shot invocation still installs a new
-distribution atomically.
+keeps every input frozen and readers paused from the byte to the reply.
+The session owns the output directory. On `ok=1` the selected object and
+depfile, `host.a`, `package/towerc` and both installed script archives
+belong to the same save. A rejected source gives `ok=0 links=0`. Rejection
+and a failed link withdraw all six paths, including the archives installed
+during setup on a rejected first save. The previous complete archives stay
+private for retry. At EOF the command exits with 0 after success or 1 after
+rejection. An archive publication failure or a fresh service that cannot
+start withdraws the outputs and terminates the session with code 2. Start a
+new session directory after a terminal failure. The ordinary one-shot
+invocation installs its new distribution atomically.
 
 The session owns one checkout library unit from the recipe. Other objects,
 the generated registry, runtime, toolchain, installed resources and link
@@ -394,7 +396,7 @@ The Linux usage counters cover the edit process and its waited-for children.
 RSS fields are separate lifetime high-water marks.
 
 For the host-unit fixture, `linux_edit_oracle.tower` checks the listed object,
-depfile, executable, diagnostic, version and guest streams against a direct
+depfile, all three archives, executable, diagnostic, version and guest streams against a direct
 compile and an independent full one-shot build at the same revision. Its
 four arguments are the valid/invalid expectation, cold directory, live
 session directory and captured stream directory. The assignment packet

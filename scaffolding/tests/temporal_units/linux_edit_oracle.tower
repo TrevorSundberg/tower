@@ -7,6 +7,7 @@ import ..tools.tool_files_posix;
 import ..tools.tool_files_linux;
 
 extern fn memcmp(a: u8*, b: u8*, count: usize): i32;
+extern fn strrchr(text: u8*, byte: i32): u8*;
 extern fn puts(text: u8*): i32;
 
 fn same_file(cold: u8*, actual: u8*, reference_name: u8*, current: u8*): void {
@@ -29,14 +30,16 @@ export fn main(argc: i32, argv: u8**): i32 {
     }
     var invalid = strcmp(argv[1], "invalid") == 0;
     if !invalid && strcmp(argv[1], "valid") != 0 { return 2; }
-    var products: u8*[3] = {"tower-compiler-host.o", "tower-compiler-host.o.d", "package/towerc"};
+    var products: u8*[6] = {"tower-compiler-host.o", "tower-compiler-host.o.d", "host.a", "package/towerc",
+        "package/share/tower/script-linux-x64.a", "package/share/tower/script-native-linux-x64.a"};
     foreach (var name in &products) {
         if invalid {
             var path: ByteBuffer = default; defer bytes_dispose(&path);
             assert(tool_join(&path, argv[3], name));
             assert(tool_file_kind(path.data, false) == ToolFileKind.Missing, path.data);
         } else {
-            same_file(argv[2], argv[3], strcmp(name, "package/towerc") == 0 ? "towerc" : name, name);
+            var slash = strrchr(name, convert(i32, *"/"));
+            same_file(argv[2], argv[3], slash == null ? name : slash + 1, name);
         }
     }
     same_file(argv[2], argv[4], "compile.err", "diagnostic");
