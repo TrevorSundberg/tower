@@ -526,7 +526,7 @@ fn driver_compile_run(state: DriverCompilation*): i32 {
     state.length = state.request.text[DriverSourceText].length;
     state.packaged = driver_same(options.source + driver_extension(options.source), ".towerbc");
     var shader = driver_same(options.emit, "spirv");
-    if shader && state.packaged { driver_error("Vulkan 1.1 requires Tower source", ""); return 1; }
+    if shader && state.packaged { driver_error(options.target, " requires Tower source"); return 1; }
     if state.packaged {
         if !driver_compile_package(state) {
             return 1;

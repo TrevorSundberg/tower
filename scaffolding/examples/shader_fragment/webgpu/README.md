@@ -1,61 +1,55 @@
 # Three regions on a WebGPU canvas
 
-Serve this directory from loopback and open the address in a WebGPU-capable
-browser. No build step is required.
+From this directory verify the files and serve them on loopback.
 
 ```sh
 sha256sum --strict -c SHA256SUMS
 python3 -m http.server 8080 --bind 127.0.0.1
 ```
 
-Open `http://127.0.0.1:8080/`. Select **Edited** to change the region
-above the diagonal from orange to green. The size selector resizes the live
-canvas. On a narrow window the canvas scales to fit. **Fullscreen** requests
-the canvas on a user gesture. Escape returns to the page.
+Open http://127.0.0.1:8080/. Orange and Green change the color above the
+diagonal. Select either size, enter Fullscreen and press Escape to restore.
+The page uses local assets and requires a WebGPU adapter.
 
-## Reproduce the shaders
+## Per-draw layout and lifetime
 
-Tower revision fe36feb7f0eb0f36a1d597779a3add3a68449322 and evidence
-146ab8dc supply the signed clip-position vertex and the two nested-return
-fragments. The shaders directory includes each ordinary Tower source, its
-checked SPIR-V, and Naga's WGSL output. For the Tower-to-SPIR-V commands
-use receipt 146ab8dc, RUN.md, and the parent shader_fragment README in Tower.
-The one source edit replaces the x > y packed literal 2643169 with 5941784.
+The third parameter of the checked Tower function in shaders/draw_color.tower
+is a packed u32. This fragment reads group 0, binding 0, a uniform block
+with one u32 at byte offset 0. Orange is 0x002854e1 and green is 0x005aaa18.
+The page writes exactly four little-endian bytes using queue.writeBuffer
+before each draw. It binds the same pipeline and group and draws three
+vertices. Each draw is submitted before the next write to the shared buffer.
+The pipeline, group and buffer survive resize and fullscreen. The presenter
+drains the queue and unconfigures the canvas before the page destroys the
+buffer and device on shutdown.
 
-From this directory use Node 20 or later and the pinned converter. The
-evidence archive includes the npm tarball for a fully offline replay. To
-obtain the same tarball from npm, use `npm pack naga-wasi-cli@0.1.0`.
+The generated fragment truncates framebuffer x and y to u32, evaluates the
+checked Tower branches, forces alpha to 255 and unpacks the low byte as red.
+The canvas uses the adapter's preferred format and opaque sRGB presentation.
+
+## Reproduce both shader modules
+
+Use the Linux development driver from this source bundle, with spirv-as and
+spirv-val on PATH. Build it from the repository root with
+`bash playground/scripts/build-native.sh`. From this directory, set TC to
+the absolute path of the resulting build/native/towerc. Set NAGA_TGZ to the
+naga-wasi-cli 0.1.0 npm tarball supplied in the evidence. Use Node 20+.
 
 ```sh
 set -eu
 site=$PWD
-tools=$(mktemp -d)
-tarball=/absolute/path/to/naga-wasi-cli-0.1.0.tgz
-echo "ecbdc446ba96dea8a26b8d89abb2969e3aa6f671f47386734f492e28a1ad1a5c  $tarball" | sha256sum --strict -c -
-tar -xzf "$tarball" -C "$tools"
-mkdir "$tools/replay"
-cd "$tools/replay"
-cp "$site"/shaders/*.spv .
-for name in triangle original edited; do
-  node ../package/bin/naga.mjs "$name.spv" "$name.wgsl"
-  cmp "$name.wgsl" "$site/shaders/$name.wgsl"
+work=$(mktemp -d)
+cd "$work"
+echo "ecbdc446ba96dea8a26b8d89abb2969e3aa6f671f47386734f492e28a1ad1a5c  $NAGA_TGZ" | sha256sum --strict -c -
+tar xzf "$NAGA_TGZ"
+"$TC" "$site/shaders/draw_color.tower" --target webgpu-spirv --entry pixel --shader-stage fragment -o draw_color.spv
+"$TC" "$site/shaders/triangle.tower" --target webgpu-spirv --entry vertex --shader-stage vertex -o triangle.spv
+for stage in triangle draw_color; do
+  node package/bin/naga.mjs "$stage.spv" "$stage.wgsl"
+  cmp "$stage.spv" "$site/shaders/$stage.spv"
+  cmp "$stage.wgsl" "$site/shaders/$stage.wgsl"
 done
 ```
 
-The converter runs with default validation and coordinate conversion. In
-the vertex entry it accepts unsigned WebGPU vertex_index, supplies the
-signed SPIR-V input and negates clip Y. The fragment entry receives WebGPU
-position directly and truncates the positive pixel-center x and y to u32.
-The translated unpack4x8unorm maps the low byte to red. Chromium's selected
-canvas format on host 11 was rgba8unorm with opaque alpha and sRGB canvas
-color space. The pipeline has one color attachment, no blending, no culling
-and three vertices. No shader string is assembled by the page.
-
-The public presentCanvas implementation is byte-identical to receipt
-19cfc1b0. The page owns the device and pipelines. The presenter sizes the
-backing, borrows the current surface texture for the frame callback, finishes
-and submits the encoder, and drains the queue before unconfiguring on close.
-Rendering occurs on selection and resize. The browser checker records the
-actual createShaderModule strings, waits for the submitted queue, then
-captures the compositor. The evidence packet contains the hardware recipe
-and full-canvas comparisons at both selectable sizes and in fullscreen.
+For Vulkan, select vulkan1.1 with the same entry and Tower source. The
+third parameter then uses a four-byte fragment push constant at offset zero.

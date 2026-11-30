@@ -123959,3 +123959,60 @@ window preloaded with TSan. Desktop leak and race qualification remain
 open. Source-level UBSan, other GPUs/backends and portable-release behavior
 were untested. The guarded 2×2 reference was checked against 3dd5f11f
 and its retained Quadro transcript. The coordinator owns publication.
+
+### WebGPU uniform for the checked three-region fragment, host 11
+
+Assignment 11d4c2fc verified both archive receipts and every listed member.
+The browser bundle at 50df1d1d and the per-draw compiler bundle at a7d3db5d
+were merged into local main, retaining both histories and the pre-existing
+62323bbe local tip. The CPU RGB bytes from 8b288e80 match its native Vulkan
+window crops and the 20bbfa00 compositor crops for both colors and sizes.
+The 2×2 historical fixtures compare directly to their 3dd5f11f Git blobs.
+
+The checked body already binds parameter three to an SSA value in the
+synchronous fragment emission. The new explicit webgpu-spirv target shares
+that body, checker, assembler and validator. It selects a fragment uniform
+block containing one u32 at offset zero, descriptor set zero, binding zero.
+For vulkan1.1 the same signature continues to select the push block. The
+browser borrows one buffer through one bind group, writes the little-endian
+word, and submits the draw before the next write. The presenter owns queue
+drain and canvas unconfiguration. The page releases the buffer and device.
+
+The generated WebGPU intermediate is 908 bytes (SHA-256
+cdccd4df66aabd9443d726a0a2a0f9680be27d7eca2cfe442ed336eac0e4f873).
+The same input compiled for Vulkan reproduced the 876-byte native device
+module, including its push ABI, at jobs 1 and 4. Naga WASI 0.1.0 emitted
+var<push_constant> for the latter and var<uniform> directly for the former.
+Chromium consumed the exact 815-byte fragment WGSL with SHA-256
+8dac8b3e8261dc211acb5fbc78c02a5b3377b0cf3440222d970d439b20b958fa.
+
+On host 11 Chromium 156.0.8078.108 with default GPU flags exposed
+navigator.gpu on loopback and returned a null adapter (exit 1, zero draws).
+SystemInfo showed llvmpipe OpenGL. With the NVIDIA ICD, Vulkan/ANGLE,
+unsafe WebGPU, developer features, blocklist override and no Vulkan surface,
+Dawn selected the discrete Quadro RTX 6000 (10de:1e78, NVIDIA 615.71.10).
+One fresh page created one render pipeline and one fragment. Nine submissions
+used the same buffer and bind group. Actual writeBuffer payloads were
+e1 54 28 00 and 18 aa 5a 00. Each queue write preceded setPipeline,
+setBindGroup(0), draw(3) and a single-command-buffer submit. Binding 1
+with the same buffer and actual pipeline layout produced GPUValidationError
+specifying fragment uniform binding 0 with minBindingSize 4.
+
+Both 511×293 and 720×450 composited RGB images matched the regenerated CPU
+oracle, the retained native Vulkan window and root captures, and the
+previous browser sample. Native Return with active trusted input entered a
+1440×900 X11 window with 1440×844 canvas. Both fullscreen color images
+passed the exhaustive region checker. Escape restored the original 1100×850
+window and the 511×293 orange image. A trusted click with a denying policy
+reported TypeError. The shutdown callback was exercised with an observable
+pagehide dispatch. Queue completion preceded unconfigure, buffer destruction
+and device destruction. Full commands, GPU calls and images are retained
+in 11d4c2fc. Physical scanout, alpha channel readback, device loss and GPU
+timestamp measurements were outside this run.
+
+The first 3-job SDK build stopped when Clang 19 crashed optimizing the guest
+runtime. A single-job retry completed with the same pinned bootstrap. Both
+profiles rejected eight invalid signatures, four unsupported bodies and
+a missing return at each frontend width, preserving prior output and depfile.
+The WebGPU profile also rejects compute. Serial and four-worker Vulkan
+compute, vertex and legacy fragment controls matched retained bytes.
