@@ -159782,3 +159782,10 @@ exited 2 and both downstream installs exited 1. Recomputing the three paired
 session medians including setup gave 3.772 s plain and 3.964 s with the
 sealed-input fixture. This publication adds the measurement fixture and
 journal only. It reuses the existing qualified distribution.
+
+The release ancestry audit found one historical compiler used to build the
+fare client, 5dd55cf6. The existing Pages manifest names that commit and
+records the client digest beginning 3aa32d95. The public history now retains
+that compiler snapshot as a parent for reproducibility. The current compiler
+sources, the public fixture, the client binary and its manifest keep their
+previous bytes. This history-only integration has no runtime cost.
