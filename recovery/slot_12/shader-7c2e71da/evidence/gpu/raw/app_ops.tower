@@ -1,0 +1,43 @@
+import tower;
+import library.graphics.vulkan.shader_module_types;
+import library.graphics.vulkan.readback_abi;
+
+struct AppShader { device: VkDeviceHandle*; module: VkShaderModuleHandle*; }
+struct ShaderInfo { sType: u32; pNext: void*; flags: u32; codeSize: usize; pCode: u32*; }
+extern fn vkCreateShaderModule(device: VkDeviceHandle*, info: ShaderInfo*, allocator: void*, out: VkShaderModuleHandle**): i32;
+extern fn vkDestroyShaderModule(device: VkDeviceHandle*, module: VkShaderModuleHandle*, allocator: void*): void;
+
+fn app_load_shader(owner: AppShader*, words: u32*, count: usize, result: i32*): u32 {
+    var shader_tag: u32 = 16;
+    var info: ShaderInfo = { sType: shader_tag, pCode: words, codeSize: count * sizeof(u32), ..default };
+    var candidate: VkShaderModuleHandle* = null;
+    *result = vkCreateShaderModule(owner.device, &info, null, &candidate);
+    if *result == 0 { owner.module = candidate; }
+    return 1;
+}
+fn app_release_shader(owner: AppShader*): void {
+    if owner.module != null {
+        vkDestroyShaderModule(owner.device, owner.module, null);
+        owner.module = null;
+    }
+}
+fn frame_begin(cmd: VkCommandBufferHandle*): i32 {
+    var result = vkResetCommandBuffer(cmd, 0);
+    if result != 0 { return result; }
+    var one_time_submit: u32 = 1;
+    var info: VkCommandBufferBeginInfo = { sType: VkCommandBeginTag, flags: one_time_submit, ..default };
+    return vkBeginCommandBuffer(cmd, &info);
+}
+fn frame_prepare(info: VkSubmitInfo*, cmd: VkCommandBufferHandle**, wait: VkSemaphoreHandle**, stage: u32*, signal: VkSemaphoreHandle**): i32 {
+    var result = vkEndCommandBuffer(*cmd);
+    if result == 0 {
+        *info = { sType: VkSubmitTag, commandBufferCount: 1, pCommandBuffers: cmd,
+            pWaitSemaphores: wait, pWaitDstStageMask: stage, pSignalSemaphores: signal, ..default };
+        if wait != null { info.waitSemaphoreCount = 1; }
+        if signal != null { info.signalSemaphoreCount = 1; }
+    }
+    return result;
+}
+fn frame_submit(queue: VkQueueHandle*, info: VkSubmitInfo*, fence: VkFenceHandle*): i32 {
+    return vkQueueSubmit(queue, 1, info, fence);
+}

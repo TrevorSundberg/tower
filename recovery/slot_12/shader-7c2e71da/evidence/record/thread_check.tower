@@ -1,0 +1,18 @@
+import library.testing;
+import shader_recording;
+
+extern fn pthread_create(thread: usize*, attributes: void*, start: function(void*, void*), arg: void*): i32;
+extern fn pthread_join(thread: usize, result: void**): i32;
+
+fn run_checks(opaque: void*): void* {
+    for (var i: usize = 0; i < 64; i++) { assert(check_shader_import() == 0); }
+    return null;
+}
+
+export fn main(): i32 {
+    var threads: usize[4];
+    var count = sizeof(decltype(threads)) / sizeof(usize);
+    for (var i: usize = 0; i < count; i++) { assert(pthread_create(&threads[i], null, run_checks, null) == 0); }
+    for (var i: usize = 0; i < count; i++) { assert(pthread_join(threads[i], null) == 0); }
+    return 0;
+}

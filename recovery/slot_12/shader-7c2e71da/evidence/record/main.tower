@@ -1,0 +1,3 @@
+import tower;
+import shader_recording;
+export fn main(): i32 { return check_shader_import(); }

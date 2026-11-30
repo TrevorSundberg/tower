@@ -1,0 +1,12 @@
+import tower;
+import library.graphics.vulkan.shader_module_types;
+import library.graphics.vulkan.image_lifecycle_types;
+import library.graphics.vulkan.command_submission_types;
+
+// Fixture-side declarations for the separately compiled external application.
+struct AppShader { device: VkDeviceHandle*; module: VkShaderModuleHandle*; }
+extern fn app_load_shader(owner: AppShader*, words: u32*, count: usize, result: i32*): u32;
+extern fn app_release_shader(owner: AppShader*): void;
+extern fn frame_begin(cmd: VkCommandBufferHandle*): i32;
+extern fn frame_prepare(info: VkSubmitInfo*, cmd: VkCommandBufferHandle**, wait: VkSemaphoreHandle**, stage: u32*, signal: VkSemaphoreHandle**): i32;
+extern fn frame_submit(queue: VkQueueHandle*, info: VkSubmitInfo*, fence: VkFenceHandle*): i32;
