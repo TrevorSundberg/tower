@@ -1,0 +1,4 @@
+import tower;
+import offset;
+
+export fn script_entry(bytes: u8*): usize { return offset(bytes[0] & 31); }
