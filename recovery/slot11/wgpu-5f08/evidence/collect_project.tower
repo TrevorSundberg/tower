@@ -1,0 +1,20 @@
+import tower;
+import tools.compiler_project_files;
+import tools.compiler_project_output;
+import library.bytes;
+import library.bytes_types;
+import compiler.host_text;
+
+extern fn puts(text: u8*): i32;
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 2 { return 2; }
+    var project: CompilerProjectFiles = default;
+    defer compiler_project_files_close(&project);
+    if !compiler_project_sources(&project, argv[1]) { return 1; }
+    foreach(var file in &project.files) {
+        var row: ByteBuffer = default;
+        defer bytes_dispose(&row);
+        if !compiler_project_json_file(&row, file, null) || !host_text_terminate(&row) || puts(row.data) < 0 { return 1; }
+    }
+    return 0;
+}

@@ -1,0 +1,7 @@
+import tower;
+
+export fn renamed(value: u32*): u32 {
+    var local: u32 = 123;
+    var alias = &local;
+    return *alias;
+}

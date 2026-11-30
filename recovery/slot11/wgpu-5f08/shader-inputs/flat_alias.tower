@@ -1,0 +1,6 @@
+import tower;
+
+export fn renamed(value: u32*): u32 {
+    var alias = value;
+    return *alias * 2365747 + 5942056;
+}
