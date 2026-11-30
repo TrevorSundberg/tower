@@ -181,6 +181,13 @@ with the mapped bytes at all 4,096 pixels.
 
 ### Reproduce the perspective check
 
+The Linux x86-64 development compiler that produced the two WebGPU
+modules is available with its 72-file installation manifest. Extract the
+archive and keep `share/tower` beside `towerc`. Use LLVM 19 and the
+SPIRV-Tools listed above. The archive SHA-256 is
+`138bdc4ebdb74e1240ca2a1c8fa1a6c1cb0882bb0a1f278f37426f0bd6adb895`.
+[Download the checked compiler](../../../../playground/examples/downloads/e21eb196-linux-x64.tar.gz)
+
 Use the X11 browser dependencies above, the verified f61b8701 evidence
 directory as `E`, and the pinned tarball as `NAGA_TGZ`. From the repo root
 in Bash, prepare a local site and the Tower pixel checker.

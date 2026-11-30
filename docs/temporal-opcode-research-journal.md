@@ -161437,3 +161437,22 @@ documented clean build and complete perspective readback/capture comparison
 passed on the rebased source. The flat browser suite passed again.
 Publication, hosted verification and Jenkins belong to the rendering manager.
 [Reproduction commands](../scaffolding/examples/shader_vertex_color/webgpu/README.md#reproduce-the-perspective-check)
+
+The manager verified all 363 files in the returned packet and independently
+decoded the original browser and X11 screenshots at the recorded offsets
+(32,88) and (32,201). Each 64×32 crop matched its mapped frame and the
+previously accepted native Vulkan bytes. Replaying the integer Tower
+checker returned 154 and 156 nearest red values of 160 covered pixels per
+frame, with six and four one-code differences and zero affine matches.
+The checked source, one- and four-worker SPIR-V, pipeline WGSL and the
+framebuffer agree across the two runs on the rebased source.
+
+The Linux x86-64 development download contains the worker's driver and
+resources from implementation `e21eb196`. Its archive digest is
+`138bdc4ebdb74e1240ca2a1c8fa1a6c1cb0882bb0a1f278f37426f0bd6adb895`.
+The manager re-extracted it, verified all 72 checksums, compiled both
+stages through the ordinary CLI and matched their validated SPIR-V to the
+captured modules. Only the shared page script changed among the seven
+assets of the published flat scene. Its two draws, controls and mobile
+viewports were exercised in the worker's browser. The independent
+perspective scene in this run used a local HTTP site and DPR 1.
