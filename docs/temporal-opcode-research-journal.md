@@ -157412,3 +157412,32 @@ assets. Its downloaded Wasm ran 3, 1, 0 and 3 callbacks for initial 63,
 edit 73, replay 73 and fresh 73. Changing 74 to 48 entered all three while
 preserving the total of eight dollars. A hosted editable-script pass still
 requires the newer Jenkins archive and a browser interaction on the domain.
+
+### Hosted fare page and offline download on November 30
+
+At 04:00 UTC worker 41519640 opened the live fare page in Chromium. Changing
+63 to 73 held the fare at six dollars and changed the observed Tower entries
+from [1, 1, 1] to [1, 0, 0] in cars, price, total order. The page had zero
+anchors. Its expected download URL returned HTTP 404 with a 9,379-byte
+error document. The public marker identified Jenkins archive source
+`2b20c284460e355dc07af26faaa1e51f92e5b77a`. The manager reproduced all
+three HTTP results. Run 46349917862 on main `79511609` received that same
+already-live candidate and skipped upload. The build-139 console identifies
+checkout `068db27a571e2d654e0af2a63f10f8c570bfe981`. Both browser profiles
+failed the project picker assertion at line 39 with 15 options against an
+expectation of 14. Repair 3f232c52 owns the build failure.
+[Pages workflow run](https://github.com/TrevorSundberg/tower/actions/runs/46349917862)
+
+The GitHub download, source asset and previously tested offline file matched
+at 70,859 bytes with SHA-256
+`3d798a9b35bc0f655c694438815ba3fe462df87a92e857cbb018f3668bc74df1`.
+The manager verified the 80 indexed files in evidence packet
+`b958d682ae54681474e9c6eff7be3dbf3704f8314b3f42cd9fe8fa799788ecb0`.
+The six predecessor traces agreed on both input receipts. Both offline browser
+profiles recorded one local file request. On the manager, Node ran the
+downloaded HTML's embedded guest and the Wasm fetched from the live page.
+Each gave [1, 0, 0] for 63 to 73 and [1, 1, 1] for 74 to 48, whose total
+remained eight dollars. The example README now links to the verified GitHub
+file. A completed download from the custom domain and its offline reopen
+remain outstanding. This documentation update reuses the published packages
+and changes no executable path.

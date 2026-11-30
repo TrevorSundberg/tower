@@ -16,6 +16,14 @@ Each row has an entry counter incremented at the callback boundary. The calculat
 
 ## In a browser
 
+Try the live meter by replacing `63` with `73`. The fare stays at $6 and
+only **Cars needed** runs. **Replay same input** shows zero entries on
+all three rows. [Open the fare meter](https://tower-lang.org/temporal_receipt/)
+
+For offline use, save the linked file as `temporal_fare_meter.html` and
+open it in your browser. The HTML includes the Tower Wasm module. The
+same trip edits work with networking disabled. [Download the standalone HTML from GitHub](https://raw.githubusercontent.com/TrevorSundberg/tower/98dcddcbee158d34038c46895d02f64759b0ac2d/downloads/temporal_fare_meter.html)
+
 Build the example from the repository root on Linux or WSL with the checked-in bootstrap and the project's WASI SDK or LLVM 19 tools.
 
 ```sh
