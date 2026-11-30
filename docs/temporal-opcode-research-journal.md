@@ -159069,3 +159069,243 @@ against eb9510db. The requested evidence archive contains both complete
 manifests, named compiler digests, raw cold controls, the verified Git source
 bundle and the locally generated successor reactors. Release qualification
 awaits the native LLVM/WASI package input.
+
+### Relocatable Linux game archive with the native Wayland exit repair
+
+Host 10 packaged the sealed game from rendering job
+`191ce3a0-08fa-4f20-adc5-8d8142bcf152` with the SDL, ordinary launcher
+and licenses from the historical archive in job
+`9f88ff3c-82fe-4393-bf9d-2b31ef6ca3f2`. The two input packet SHA-256s
+were `43436e74049f5eb676529e814c29b0d177f25fe63977c8b81ea4291e1d1c76b9`
+and `9ccea2b3f63e7cf19efd4365d40c479c3c392c4475f4dc0cb224366f5f61a844`.
+All 44 depfile inputs from the sealed build matched Git blobs read at published
+main `5824adebae29e6a03c692e71f21feee9bfba92d5`, which contains
+`4ef73f5673af3bc1e2051b97f231644ee928965e`. The archive assembly
+started at `55e9a685` and was reconciled with `6e08ecfb`, which records
+the historical Jammy restore check. The historical launcher matched the checkout,
+and the notices matched both producers. The readback oracle and row fixture
+at `3dd5f11f` matched the desktop producer's two source hashes. The frame
+comparison below used the game PPM supplied by 191ce3a0.
+
+| File | SHA-256 |
+| --- | --- |
+| Historical archive, preserved | `aa2721beeec392478223d8fb9fd0b080bfc0365a6598e8c3bda208df36e0c052` |
+| New game archive | `b6ea92cce51b12a91f20e74f3f84d36283c25564ac6009deb7c943945b03b5f5` |
+| Inner SHA256SUMS, 16 files | `9a853eb4a9d5f8998b22b646745a8abf0d3547ac4d8762ae9b41eabf7963cf8a` |
+| tower_vulkan_window | `8cd580dd776e2795d74f4693ce4555bea25133b7da9e1d2ff1b375f242a3571e` |
+| lib/libSDL3.so.0 | `a7bbfbb34f3218004388f3a70b8e8c4b6132e55d8debc064ccf44512a9618cbf` |
+| open | `255f964ecbd2261b1ea834507c61221d9a293e1df62e673386cf8c40bc98a55b` |
+
+GNU readelf 2.40 showed name-only dependencies and no RPATH or RUNPATH.
+The x86-64 PIE requests `/lib64/ld-linux-x86-64.so.2`, SDL3, the Vulkan
+loader and libc. The earlier executable directly imported libatomic. The
+sealed one does not. SDL imports libm, GBM and libc. Both ELFs require
+glibc symbols through 2.34. The bundled dependency list also identifies
+the SDL display libraries and the host Vulkan presentation requirement.
+Both ELFs passed `ldd -r` in the test desktop environment.
+
+From the repository root run the following with paths to the two original
+evidence packets and a fresh destination.
+
+```sh
+scaffolding/examples/linux_window/package_game.sh \
+    "$FIX_EVIDENCE" "$DESKTOP_EVIDENCE" ./tower-vulkan-window-linux-x64.tar.gz
+```
+
+Two builds under different caller umasks produced identical archive bytes.
+A separate attempt to write to the historical filename returned 1 and its
+hash remained intact. A tar/gzip comparison on the same staged files used
+the AMD EPYC 7302 worker, Debian 12, 32 visible CPUs with a 15.36 CPU quota,
+one compression process, one warm-up and three interleaved trials. Historical
+gzip level 6 took 0.18 s wall and 0.18 s user + system median, 3,096 KiB
+maximum RSS. Level 9 took 0.52 s wall and 0.52 s CPU median, 3,104 KiB
+maximum RSS, saving 6,056 bytes. Both decompressed tar streams matched.
+The final recipe retains level 6. These measurements cover packaging only.
+The game, launcher and SDL bytes were reused, so the earlier binary profile
+and sanitizer records remain in 191ce3a0.
+
+In a fresh extraction under `relocated game/`, all 16 manifest entries
+verified. On this minimal image GBM was missing even for X11. For the
+three client runs PRoot exposed the Debian GBM, Wayland server, cursor,
+EGL, xkbcommon and Xss libraries under their distribution sonames. GBM
+loads Wayland server transitively on this distribution. The client entered
+with a clean environment and no inherited library path or SDL driver hint.
+The real launcher located its own SDL. The live ELF/SDL mappings, environment,
+server logs and capture commands accompany job `f96ac55c-431d-4984-8cdb-cf732da172cd`.
+No system packages changed.
+
+| Ordinary invocation | Desktop and adapter | Result |
+| --- | --- | --- |
+| `./open --frames 120` | X11 TigerVNC 1.12.0, default ICD discovery, NVIDIA GeForce RTX 5060 Ti, driver 570.169, xlib surface | Family 0, FIFO, three images, 120 presented, exit 0 |
+| `./open --frames 120` | Weston 10.0.1 native xdg-shell, X11 backend with Pixman, system Mesa lavapipe ICD, llvmpipe 22.3.6 / LLVM 15.0.6, Wayland surface | Family 0, FIFO, five images, 120 presented, exit 0 |
+| `./open` | Same native Wayland software desktop, SIGTERM to Weston after first present | SDL fatal connection close, `wayland_display_error=32` (EPIPE), launcher exit 1 |
+
+The X11 drawable decoded using its XWD pitch, channel masks and byte order.
+The Wayland capture used Weston's output screenshot cropped to the scene
+graph's mapped client. Both complete 720×450 P6 files matched the reference
+byte for byte at SHA-256 `a99548d578bd4ab7184a9297e1edec79f2b18770eba6814bf106fccffa055410`.
+
+Early test setup needed Weston's backend module map. PRoot also expanded
+the first Wayland socket path beyond the Unix socket limit, triggering X11
+fallback. A short private runtime directory restored native selection.
+With default ICD discovery on Pixman, SDL selected Wayland but surface
+creation returned VK_ERROR_OUT_OF_HOST_MEMORY. The completed Wayland runs
+set only the Vulkan ICD selector to the system Mesa JSON for device selection.
+The first live-process observer missed the traced process name. Matching
+the executable command and its mapped SDL verified the final runs.
+Hardware Wayland and physical scanout remain open. Job 191ce3a0 holds
+the raw failure matrix, and job 60aa6996 owns the separate historical
+Jammy Cairo restore test.
+
+#### Linux window download and independent package review
+
+The manager verified all 147 evidence hashes in packet
+`d4a4420a4aa09b5d1aa7f67215bc9295476f1075b6013f3749788a6592785f32`,
+all 16 inner files and the 44 Tower source inputs at `5824adeb`. Building
+from the two producer packets reproduced the complete 1,297,681-byte
+archive. In both the initial capture and the final replay, independent
+decodes of the X11 XWD and the scene-graph crop of the Weston PNG matched
+all 324,000 RGB pixels per image. The two positive launcher exits and the
+disconnect exit matched in both trials.
+
+During review, a dangling output symlink exposed a packaging edge case.
+Resolving the destination with `realpath -m` created the missing target
+through the existing link. The packaging command now preserves the final
+path component for the exclusive hard-link operation. The corrected
+command returned 1 for both an occupied filename and a dangling link,
+preserved the existing archive and left the missing target absent. A fresh
+relative destination produced the same verified bytes. This shell boundary
+change affects filename resolution before compression. The packaging timings
+above apply to the identical tar and gzip workload.
+
+The ordinary Playground build copies the checked archive from
+`playground/examples/downloads/tower-vulkan-window-5824adeb-linux-x64.tar.gz`.
+Pages commit `6c6b5e80bb2d364323cd10c2c24c30c2442ab0ae` adds the
+same archive and its provenance to parent `289815c9`. All 197 asset hashes
+in its deployment manifest matched their Git blobs. The example README
+links directly to the immutable download.
+
+### Packaged browser Rebuild and Linux download on host 4
+
+Assignment `a7e28050-103e-41b6-ab0b-bbf469e9a98a` received the two evidence
+archives and verified their three required members against the coordinator's
+sizes and SHA-256 digests. The checked source bundle identifies
+`86ca647233a441b040f3fdb2b5f704949b243449`. The private build on main
+used merge `69a63b2e6233fd8d3d859bac83d4f98a26554e5b`, tree
+`6729107d3f411b86b3b789104ebb267eed09d3fb`. Its other parent is public
+`6e08ecfbf07966cf23fedb42537e615026aa03e1`. The shared checkout retained
+21 unpublished commits after its initial rebase conflicted in an unrelated
+packaging test. The build used a private copy of main.
+
+The executable filesystem initially had 151 MiB available. The pinned vendor
+source and WASI SDK 34 were present. The LLVM 20 TableGen and WASI Ninja
+builds were absent. A single private cache on 31 GiB of RAM-backed storage
+held the build. Native tools used executable storage. The configuration used
+LLVM gitlink `1e57ee22ca274b663eeb279fd86e7010a8441c99`, Debian Clang
+19.1.7, the verified Linux x64 pin `45cf8ad49f7f419825f096068183ea3b49ed9b865b6a8373621264d739926f3e`,
+Release, 12 outer jobs and one compiler worker. The host was a Ryzen 7 5800H
+with 8 cores, 16 logical CPUs and a quota of 15.36 CPUs. Both host timing
+locks serialized each measurement. The portable build took 25.53 s wall,
+71.31 s CPU and 897,996 KiB GNU time maximum RSS. The threaded build took
+26.40 s, 70.34 s CPU and 895,948 KiB. The portable and threaded compilers,
+script runtime and worker-test reactor matched all four host 10 files.
+
+`TOWER_BROWSER_CROSS=ON bash playground/scripts/build-llvm.sh` built all
+vendor libraries. At the generated runtime step, the OS declined to execute
+`tower-embed-runtime` on the noexec mount. The cold invocation took 984.14 s
+wall and peaked at 932,564 KiB. After Ninja drained, moving the generated host
+tools to executable storage preserved their bytes. The same command resumed
+the cache, linked both backends and ran `package_compiler_project`. The retry
+took 24.48 s wall and peaked at 540,440 KiB. The release recipe has 889
+editable files, including 26 generated entries. Compared with the 886-file
+editor snapshot, it carries three additions and six changed source texts
+from concurrent main. The ordered unit plan and generated texts match. The
+LLVM and cross link plans make additional exports explicit, and each of the
+three support byte totals differs from the older recipe. The packager wrote
+the release recipe from its real Ninja and compiler inputs.
+
+The custom domain initially selected Jenkins source `141f329f`. During the
+check it advanced to `10c76410eaf91a81ea9279c815c62ed1525a13ea`, archive
+`ae4f801be6c5600e740991ab1784f31f68a68f1b8bb88411f423f1b551ac2b22`.
+The ordinary and cache-busted downloads at both observations returned HTTP 200
+and 1,032,315 bytes. Each archive matched
+`a805980f999ba6c1675d8324845ebe4d68539b94b19bc49526ed26bc63c03b30`.
+All eleven member hashes verified. On executable storage the downloaded
+`tower-script-host --native` returned `score=42 compiles=1 consumer_calls=1`
+on input `b`, with empty stderr. The marker bracketing the second run was
+stable and the public manifest included the expected download. The deployment
+of the editable compiler candidate remains manager-owned.
+
+Chromium 159.0.8154.6 drove the packaged Rebuild button. The harness recorded
+the coordinator's progress, worker timings and reactor hashes, and hashed
+the actual per-reactor object maps at the browser transport boundary. The
+published UI, worker and project bytes were served unchanged. A separate
+copy of the retained host module ran the XOR witness on the adopted portable
+reactor. The original test-only probe URL failed to load behind the isolation
+worker. A second attempt lost the probe function on the isolation reload.
+Loading the helper in the settled document, with its module base pointing at
+the site, passed a stock witness before the measured replay. All three failed
+probe observations are preserved. The final retained and forced-cold arms
+ran consecutively on CPUs 0–3, one fresh browser per arm, width four. Each
+value is one observation. RSS is sampled aggregate browser-process RSS,
+and CPU is the Chromium process accounting sampled by CDP.
+
+| Edit | Direct object hits | Units rechecked | Equal IR | Links | Retained / cold wall ms | Retained / cold CPU s | Retained / cold RSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Comment in interpreter | 23 | 2 | 2 | 3 | 7110 / 36303 | 18.82 / 119.16 | 2471116 / 3058212 |
+| XOR to OR | 23 | 2 | 0 | 3 | 8343 / 37546 | 19.66 / 122.00 | 2584008 / 3105192 |
+
+The two readers were `units/compiler_interpreter.tower` and
+`units/compiler_evaluation.tower`. The comment preserved every object and
+printed 4. The operator edit replaced the interpreter and evaluation objects
+and printed 7. Both linked tower, llvm and cross. Across the initial build,
+convergence, no-op, comment and operator states, every set of 25 objects
+and three reactors matched the current forced-cold arm. All 125 object
+observations also matched the corresponding host 10 ledgers. The packaged
+links differed from the editor snapshot at all three reactor hashes.
+The no-op hit all 25 objects and took 4106 ms, compared with 38090 ms cold.
+The refused `missing_operand` edit emitted no link event, preserved displayed
+generation 5, and still printed 7. Its 5962 ms retained and 5808 ms cold
+include the refusal. The failed worker request returned no unit counters.
+Fresh candidate HTTP checks verified the Linux archive and all eleven members,
+and ran the native smoke. The checked-script and fare regressions passed on
+desktop and Pixel 7 Chromium, as did the broader loopback deployment verifier.
+
+A separate single-worker Node build used the packaged generator, 25-unit plan
+and fresh support. It produced the same 25 objects and three reactors as
+the first Chromium build in 73.661 s. Holding those objects fixed and
+relinking with the prior plan alone or the prior support alone gave different
+hashes in all three reactors. Restoring both prior inputs reproduced all
+three qualified reactor SHA-256 values exactly. The support inventories
+contain 89, 1,452 and 1,666 objects for portable, LLVM and cross respectively.
+Each multiset has one changed member, the project's `runtime-trap.o`
+(previously 6,725 bytes, now 6,730). The compiler unit plan is identical.
+The fresh support archives and link arguments shipped intact.
+
+Public main advanced to `1add1bde3d665fb81ab7f4c4aa12c5abc4691ce1`
+during testing. Distribution source `1ba4664bf8a80629cba037f960ef89ca942d50bf`
+includes the concurrent Linux window release. Its four changed paths from
+the compiler build source concern the downloadable game, the example's
+documentation and packaging, and this journal. Pages parent
+`6c6b5e80bb2d364323cd10c2c24c30c2442ab0ae` added that same archive and
+its download receipt. The final candidate retains the verified compiler
+products from `69a63b2e`. All browser Rebuild inputs match the measured
+candidate. The only new asset in this reconciliation is the window download.
+
+Pages candidate `fc1d1f70c5ce1dc436cf722e1c18c32cf689d0c3`, tree
+`a4b2d79fef4197cc6747859b8be48925a93871ad`, is a direct child of that
+public Pages parent. Its manifest hashes to
+`df58ac91f096207cfbcfc30486ed063e1a8ae1443f9a66fa4e988a8600e71f28`.
+All 198 indexed files matched over HTTP. The marker reproduced the normalized
+site archive SHA-256 `ecf20011d5ca0f1ab287d6098410e3e8d187d86c0bd4877f70b4d9c2a5bac409`.
+Desktop/mobile script and fare passed 4/4 again. The deployment verifier
+and candidate Linux download smoke also passed on this exact site.
+The standard Git bundle exceeded the 75 MiB evidence limit. The transport
+uses the public parent's five cross archives, zstd reference patches and
+the verified release asset packager. A fresh receiver reconstructed the
+complete Git bundle with SHA-256
+`bedb0009833ba3fe77949c42f3f5f657b669bdae5a141b71dcc040ddbd8da585`,
+imported the candidate and checked its commit, tree, parent and connectivity.
+The transport changes no site bytes. There was no remote push. These
+observations establish local candidate acceptance and public delivery of the
+identified Linux download. Publication of this compiler remains with the manager.
