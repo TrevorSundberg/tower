@@ -112,6 +112,55 @@ function(tower_driver_integrate)
     set_target_properties(tower-retained-units PROPERTIES LINKER_LANGUAGE CXX)
     get_target_property(client_libraries towerc LINK_LIBRARIES)
     target_link_libraries(tower-retained-units PRIVATE ${client_libraries})
+    set(script_root "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/examples/script_import")
+    set(script_package "${CMAKE_CURRENT_BINARY_DIR}/script_import")
+    foreach(client IN ITEMS host checks)
+      if(client STREQUAL "host")
+        set(module examples.script_import.host)
+      else()
+        set(module tests.script_import_checks)
+      endif()
+      set(script_entry "${CMAKE_CURRENT_BINARY_DIR}/script_${client}.tower")
+      file(GENERATE OUTPUT "${script_entry}" CONTENT "${production_source}import host.driver_execution;\nimport ${module};\n")
+      tower_runtime_object(script-${client} "${script_entry}" "${triple}")
+      add_executable(tower-script-${client} EXCLUDE_FROM_ALL "${script-${client}_OBJECT}")
+      set_target_properties(tower-script-${client} PROPERTIES LINKER_LANGUAGE CXX)
+      target_link_libraries(tower-script-${client} PRIVATE ${client_libraries})
+      target_link_options(tower-script-${client} PRIVATE "-Wl,--export-dynamic-symbol=script_resolve_worker")
+    endforeach()
+    set_target_properties(tower-script-host PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${script_package}")
+    # Runtime inputs stay editable next to the executable. Each source has
+    # its own build edge so a change to a dependency refreshes the package.
+    foreach(asset IN ITEMS scripts/score.tower scripts/score.tower.input scripts/offset.tower
+        share/tower/bedrock.tower share/tower/foundation.tower share/tower/tower.tower
+        share/tower/foundation_syntax.tower share/tower/types.tower)
+      if(asset MATCHES "^share/tower/(.*)$")
+        set(input "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/${CMAKE_MATCH_1}")
+      else()
+        set(input "${script_root}/${asset}")
+      endif()
+      get_filename_component(directory "${script_package}/${asset}" DIRECTORY)
+      add_custom_command(OUTPUT "${script_package}/${asset}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${directory}"
+        COMMAND "${CMAKE_COMMAND}" -E copy "${input}" "${script_package}/${asset}"
+        DEPENDS "${input}" VERBATIM)
+      list(APPEND script_assets "${script_package}/${asset}")
+    endforeach()
+    add_custom_target(tower-script-assets DEPENDS ${script_assets})
+    add_dependencies(tower-script-host tower-script-assets)
+    tower_runtime_object(script-static "${script_root}/static_host.tower" "${triple}")
+    get_property(static_runtime GLOBAL PROPERTY TOWER_GUEST_host-library_OBJECT)
+    add_executable(tower-script-static EXCLUDE_FROM_ALL "${script-static_OBJECT}" "${static_runtime}")
+    set_target_properties(tower-script-static PROPERTIES LINKER_LANGUAGE C)
+    set(syntax_example "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/script_import_syntax.tower")
+    add_custom_target(check-script-import
+      COMMAND "$<TARGET_FILE:tower-script-checks>"
+      COMMAND "$<TARGET_FILE:tower-script-static>"
+      COMMAND "$<TARGET_FILE:towerc>" "${syntax_example}" --jobs 1 --emit source -o script_roundtrip.tower
+      COMMAND "$<TARGET_FILE:towerc>" script_roundtrip.tower --jobs 1 --interpret
+      COMMAND "$<TARGET_FILE:towerc>" "${syntax_example}" --jobs 1 --emit foundation -o script_foundation.tower
+      COMMAND "$<TARGET_FILE:towerc>" script_foundation.tower --jobs 1 --interpret-fast
+      DEPENDS towerc tower-script-checks tower-script-host tower-script-static VERBATIM)
   endif()
   set(narrow_abi_tests OFF)
   if(TOWER_NATIVE AND triple MATCHES "^x86_64-.*linux")
