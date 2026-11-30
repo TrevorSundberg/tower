@@ -164527,3 +164527,42 @@ previously presented in latest-ready mode with the castle sample. Job
 positive run with this perspective executable and the same pixel oracle.
 This review documents existing behavior. It adds no runtime change and
 measures neither physical scanout nor latency.
+
+## Perspective shader edit recovery and canvas ownership in the project editor
+
+Worker `90ef052e-696b-4801-9e2a-4a3631bfc65b` ran the shared editor from
+source `7a5d1b0e` and Pages package `acdebb5c` on loopback. Chromium
+159.0.8154.6 used a nonfallback GeForce RTX 3060 on both desktop and
+emulated Pixel 7. The receiver verified all 122 indexed evidence members
+in archive `bfb0d6f6b739634c7adcf1bdf5a48bb08e749aef5ce10ce2306b69f44ae18e59`.
+It checked the manifest and catalog against Git, the 189 asset records
+against the manifest and all 15 named example files against their hashes.
+
+The receiver decoded seven screenshots per profile and compared the canvas
+pixels with the retained native references, the expected color edit and
+the blank ForEach canvas. Editing the vertex shader changed 155 pixels.
+The fragment edit turned the triangle green. A malformed return reported
+the WGSL error at line 15, column 12 of `fragment.wgsl`. Correcting it in
+the same session recovered all 8,192 green-frame bytes. Restoring the
+original files recovered the original frame. An ownership trace held a
+draw after GPU submission and before presentation, then switched to
+ForEach. Releasing the held draw destroyed its device. It issued zero
+further canvas configurations, texture acquisitions or submissions, and
+the ForEach canvas stayed blank. This checks an edit and a project switch
+in the editor. No runtime code changed or performance comparison was made.
+At review, tower-lang.org served `e4e7bcb7`. Its 14-example catalog did
+not contain the perspective project, so these are loopback results.
+
+Jenkins #155 first sampled the page background for both expected draw
+pixels on desktop and mobile. Its authenticated console matched the
+worker's archived console byte for byte. For #156 at `7e48b815` the
+operator's desktop trace recorded `WebGPU adapter unavailable` on
+linux-1 with an RTX 5060 Ti and driver 595.99.02. The direct console
+returned HTTP 401 during this review. The application checks for a null
+adapter before requesting a device. Repair `1b470cb0` reproduced the
+original failure and its proposed launch options passed four graphics
+tests at both one and two workers using SwiftShader. The probe identifies
+a Google fallback adapter. That leaves the hardware CI failure open.
+Continuation `4fd43eae-79c6-446e-bbc9-61f4faf273ff` has the verified
+hardware and software evidence to qualify a CI launch with a real GPU,
+the existing pixel assertions and an immediate adapter diagnostic.
