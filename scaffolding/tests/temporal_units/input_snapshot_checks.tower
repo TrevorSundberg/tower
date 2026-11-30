@@ -1,0 +1,59 @@
+import tower;
+import file_inputs;
+import ..library.bytes_types;
+import ..library.bytes_interface;
+import ..library.vector;
+import ..library.testing;
+
+extern fn mkstemp(path: u8*): i32;
+extern fn close(fd: i32): i32;
+extern fn unlink(path: u8*): i32;
+extern fn driver_write_file(path: u8*, data: u8*, size: usize): bool;
+
+// Use the same disk reader and observation boundary as a joined compilation.
+fn observe_disk(inputs: UnitFileInputs*, path: u8*, present: bool): void {
+    var text: vector(u8) = default;
+    defer vector_dispose(&text);
+    var status = frontend_module_read_disk(path, &text);
+    observe_input(bits(void*, inputs), path, status, present ? text.data : null, text.length);
+    finish_inputs(inputs, true);
+}
+
+fn write_text(path: u8*, text: u8*): void {
+    assert(driver_write_file(path, text, strlen(text)));
+}
+
+fn check_snapshot(plain: bool): void {
+    var path: ByteBuffer = default;
+    defer bytes_dispose(&path);
+    var pattern = "tower_snapshot_XXXXXX";
+    assert(bytes_append(&path, pattern, strlen(pattern) + 1));
+    var fd = mkstemp(path.data);
+    assert(fd >= 0 && close(fd) == 0);
+    var inputs: UnitFileInputs = { plain:plain, ..default };
+    defer finish_inputs(&inputs, false);
+
+    observe_disk(&inputs, path.data, true);
+    assert(disk_matches(&inputs));
+    write_text(path.data, "ab");
+    assert(!disk_matches(&inputs));
+    observe_disk(&inputs, path.data, true);
+    write_text(path.data, "ac");
+    assert(!disk_matches(&inputs));
+    // A comparison failure must leave the last successful snapshot intact.
+    assert(!disk_matches(&inputs));
+    write_text(path.data, "ab");
+    assert(disk_matches(&inputs));
+    assert(unlink(path.data) == 0 && !disk_matches(&inputs));
+    observe_disk(&inputs, path.data, false);
+    assert(disk_matches(&inputs));
+    write_text(path.data, "");
+    assert(!disk_matches(&inputs));
+    assert(unlink(path.data) == 0);
+}
+
+export fn main(): i32 {
+    check_snapshot(false);
+    check_snapshot(true);
+    return 0;
+}

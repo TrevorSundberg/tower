@@ -154010,3 +154010,189 @@ the script read changed which later edits entered the guest, even though the sco
 stayed equal at both code replacements. These were explicit reload requests.
 Automatic watcher delivery, browser execution and LLVM guest execution have separate
 checks. This correctness run used the existing binary and collected no timing samples.
+
+### Host 10 early rejection of the imported interpreter projection
+
+Assignment 11777dc3 starts at 31fcb5c0. The incoming source bundle
+(bc919d42 prefix) verifies against 4eb4d966 and supplies c93ea5e1.
+The predecessor archive, SHA-256
+`77b6cf7493ba4f20dfeb040b137e02b4847c934627908dae521fb4d039a4ea54`,
+passed its internal file hashes and `verify-products`. Its ordinary and
+retained comparison uses ce9386c7 as the compiler being edited.
+
+The baseline's joined batch owns the interpreter definition, its siblings,
+their Foundation nodes and world-local bindings. The projected batch repeats
+grammar installation, module parsing and semantic checking for the unit
+entry and its transitive imports. Eliding 91 sibling definitions in the
+edited file still leaves 532 Body and 359 Lower kernels in the standalone
+projection. That owner's 139,356,975-byte peak exceeds the available
+110,995,580 bytes by 28,361,395. Neither freeing a single checked function
+nor moving an old node pointer into the new world is justified by these
+measurements. In `ix_call`, an already-ready function input can execute
+without setting `waiting_function`. A list of work-graph suspensions alone
+cannot validate all reached staged calls. The joined program exposes no
+complete reverse index from such reads to their consumers.
+
+The trial rejects changed-import transfer before constructing projected text
+or opening another world. Input validation compares resolver status, length
+and bytes. The client needs no write histories to perform that comparison.
+It uses its existing owned byte snapshots and refreshes them on observation.
+The old batch closes as a whole after the last product reader and before the
+new full build. A synchronous reply delimits each frozen input generation.
+
+**Frozen compiler comparison.** Implementation 5205d5b2 on Linux x64 host
+10 (EPYC 7302, 32 visible CPUs, quota 15.36) used CPUs 0–3, one Ninja job
+and Debian LLVM/Clang 19.1.7. The ordinary producer was the ce9386c7
+bootstrap 7430bdb3. Its matched retained client 95313840 used the verified
+7479778c backend object. Both emitted optimized x86_64-pc-linux-gnu at
+identical source/output paths. The unchanged 256 MiB ceiling counts frontend
+allocations. Resolver snapshots and cached backend products are measured
+separately. RSS includes other process memory.
+
+| Save on the interpreter | Host 11 c93ea5e1 | Host 10 candidate |
+| --- | ---: | ---: |
+| Joined frontend bytes, 1 worker | 157,439,876 | 157,439,876 |
+| Peak simultaneous frontend bytes on a valid edit | 268,435,415 | 171,616,474 |
+| Retained resolver/entry storage estimate | 41,564,307 | 357,629 |
+| Body / Lower kernels, valid edit | 1,175 / 710 | 643 / 454 |
+| Backend lower / optimize / emit / link | 1 / 1 / 1 / 1 | 1 / 1 / 1 / 1 |
+| Sibling body checks saved in the published unit | 0 | 0 |
+
+The previous peak is the old owner's live charge plus the probe budget's
+measured high water. The candidate has one live frontend at a time. The
+serial peak fell by 96,818,941 bytes (36.1%). At four workers the semantic
+edit peaked at 171,612,802 bytes on host 10. The retained input estimate
+fell 41,206,678 bytes independently of the frontend budget. The serial XOR
+edit retained 4,764,544 bytes of backend product capacity.
+
+Two serial blocks ran ordinary/fresh/retained, then retained/fresh/ordinary.
+The semantic save took 3.77/3.74 s ordinary, 4.13/4.04 s fresh client, and
+3.88/3.87 s live. CPU times were 3.75/3.72, 4.10/4.03, and 3.87/3.87 s
+respectively. On that save the live client reached 291,076/290,136 KiB RSS;
+the linker family reached 74,112/74,364 KiB separately. One four-worker
+block took 3.78 s wall / 4.35 s CPU ordinary and 4.07 / 4.76 s retained.
+This change removes the failed projected work but gives no save-to-link
+speedup over ordinary compilation on these valid edits.
+
+**Fallback accounting.** The name and operator edits, both undos and the
+version change/undo all used the full compiler once. Five disjoint version
+definitions also lack transfer receipts. Both branches entered 156 Body /
+129 Lower kernels on the version file and one backend lower, optimization,
+emission and link. Seed debugger breakpoints counted the same kernels
+outside timing at both widths. The invalid interpreter save entered 635
+Body / 0 Lower and zero backend/opt/emit/link. The new failing frontend's
+peak was 119,685,282 bytes; the old owner occupied 157,439,876 at request
+entry. After withdrawing the files, repair on the same connection ran 643 /
+454, one backend lower, zero optimize/emit and one link. It took 2.09 s
+wall and 2.08 s CPU, versus 3.74 / 3.74 ordinary. This benefit comes from
+equal raw LLVM. An identical rewrite reused the unit, entered zero kernels
+and backend calls, rewrote object/depfile and linked once.
+
+All 36 one-worker and 12 four-worker scored saves compared object, depfile,
+linked executable, version, guest streams and failing guest diagnostics with
+the same-path cold oracles. The XOR-to-OR edit changed the guest from 4 to 7.
+The error/retry sequence matched the seed at interpreter.tower:990:8 and
+restored the valid outputs. A separate formatter build compared the full
+retained program to the ordinary seed's `--emit foundation` at both widths
+on base, version, rename, operator change, undos, repair and identical saves.
+A failed save emitted no checked Foundation. Exact-output checks and first
+requests are outside the timed save windows; the packet includes their logs.
+
+ASan with leak detection and TSan each ran baseline/edit/error/repair at
+one and four workers. Both linked the actual allocator and pthread worker
+archive. The packet identifies instrumented accesses in disk_matches,
+refresh and library_edge, and includes the linker maps. TSan needed 25 and
+4 retries respectively after the host denied its startup personality call.
+These passes instrumented the client translation unit. Other compiler
+providers and LLVM kept their Release build; source-level Tower UBSan was
+unavailable.
+
+**Cold and ownership controls.** With all other link inputs warm, deleting
+the interpreter object and ELF gave two stock cold links of 3.71/3.72 s.
+The frozen predecessor's first request through the link took 4.14/4.09 s
+and 310,460/311,012 KiB peak child RSS. The candidate took 4.19/4.06 s
+and 274,140/274,616 KiB. Independently running the predecessor's
+`library-edge` entry on this host isolates the pre-existing history cost
+without repeating a failed projection. Its semantic save took 3.95 s,
+retained 41,564,307 input bytes, reached 328,092 KiB daemon RSS and still
+ran all 643/454 Body/Lower kernels. All three cold arms and this history
+control produced the same checked compiler artifacts.
+
+An evidence-only Tower observation at the point `ix_call` consumes an
+already-ready executable binding recorded `price` from `reached` at joined
+offset 19967 on base, callee edit and undo at widths one and four. The
+source-disjoint `cold` sibling made zero such reads. Its canonical function
+still returns 7 on all three saves, while `reached` returns 3, 4, 3.
+The untaken call adds no invalidation edge. The client still rebuilds the
+whole unit because it lacks transferable checked bodies; independent
+eligibility here does not count as skipping the cold sibling's Body kernel.
+The first observer export accidentally resolved the unmodified interpreter
+through its original resource directory. Its object hash exposed that
+selection. The corrected private resource root selected the instrumented
+object 30ef2695; the checker compared its objects, depfiles and Foundation
+with the uninstrumented control. No observation hook ships in the client.
+
+The standalone Tower snapshot regression checks empty, missing, different
+length, same length, repeat mismatch and restoration for both representations.
+It passed against the candidate and exited 134 against c93ea5e1's mutating
+comparison. Starting from an empty native destination,
+`playground/scripts/build-native.sh -DTOWER_COMPILER_JOBS=1` on the
+assignment checkout used the checked-in Jenkins bootstrap 45cf8ad4 without
+a compiler override. Three explicit CRT path bindings supplied the host
+SDK. The resulting compiler e6717bf6 and optional client 9bc87bff built
+successfully, and a repeated build was clean. At widths one/four their real
+interpreter objects and depfiles matched, including the client's identical
+second request. These are local integration checks.
+
+The original empty frozen build reached its final link and failed because
+a CMake static-archive feature probe selected `-lpthreads`. Providing the
+host development paths and repeating its libc pthread link test fixed the
+configuration. A cold-edge controller initially selected an unrelated dirty
+host edge when switching graphs. Its strict transport rejected that request;
+the completed control primed each graph before removing only the interpreter
+object and final ELF. The input packet, full commands, failed attempts,
+instrumentation, exact comparisons and source diff accompany the handoff.
+
+**Independent linked-compiler cross-check.** The additional host 12 source
+bundle verifies as merge 8ba93e10, tree f0990644, with c93ea5e1 as its
+second parent. The retained driver, resolver input tracking and import
+projection sources match that parent. Its generation-two linked compiler
+used the 44-byte longer rename and then XOR-to-OR. The host 10/11 comparison
+keeps its original equal-length rename and build pair. All used the same
+268,435,456-byte frontend limit. No new projection or timing run was needed.
+
+Host 12 independently selected ordinal 194 and 91 disjoint siblings. On a
+valid edit the old frontend and failed probe simultaneously charged
+157,435,651 + 110,999,798 = 268,435,449 bytes, leaving seven bytes. The
+probe reached float_text.tower:159:53 after 532 Body and 256 Lower entries.
+Host 11 recorded the same entries and location. Both then performed all
+643 Body and 454 Lower entries for the published unit. Host 10's candidate
+peaked at 171,616,474 bytes on its serial valid edit.
+
+| Request | Old projection work eliminated, Body / Lower | Candidate full check, Body / Lower | Candidate backend lower / opt / emit / link | Useful work saved against ordinary |
+| --- | ---: | ---: | ---: | --- |
+| Valid interpreter rename, operator edit or either undo | 532 / 256 | 643 / 454 | 1 / 1 / 1 / 1 | Zero sibling checks or backend calls |
+| Invalid local | 524 / 0 | 635 / 0 | 0 / 0 / 0 / 0 | Zero checks; ordinary also rejects before the backend |
+| Repair to last valid bytes | 0 / 0 | 643 / 454 | 1 / 0 / 0 / 1 | One optimization and one emission through existing equal-IR reuse; zero sibling checks |
+
+For rejection, the 524 / 0 split comes from host 11's raw reject reply:
+1,159 / 0 total minus the 635 / 0 ordinary check. The projected diagnostic
+was internal; the full compiler reported the invalid local at
+interpreter.tower:990:8. Host 12 records exit 1, exact cold diagnostics,
+withdrawal and no link, but gives no rejected-probe kernel count. On repair
+both predecessors and the candidate reuse the prior object only after full
+frontend and backend lowering. Host 12 measured 2.04 s retained versus
+3.52 s ordinary on repair, and 4.91 s versus 3.52 s on the valid semantic
+edit. Host 10 measured 2.09 s versus 3.74 s on repair and 3.87–3.88 s versus
+3.74–3.77 s on the valid semantic edit. Each comparison uses its own host's
+ordinary arm. The repair gain predates early rejection.
+
+The receiver verified all 1,367 indexed packet files and the 48 timed saves.
+In a separate small linked-resource check, the submitted client received five
+requests over the same connection. Repeating the input ran zero body checks
+and emitted zero objects. Changing the imported return value from 41 to 42
+ran four body checks and changed the object. An undefined name withdrew the
+object and depfile. Restoring 42 reran four checks, reused the equal IR,
+and reproduced the fresh process's object and depfile byte for byte.
+This check used the one-worker Linux x64 opt-in client. The ordinary compiler
+and browser distribution retain their existing runtime builds.

@@ -28,6 +28,7 @@ struct DiskSession {
     workers: usize;
     retained: bool;
     body: bool;
+    import_probe: bool;
     trace: bool;
     resources: u8*;
     bedrock: ByteBuffer;
@@ -62,6 +63,13 @@ fn refresh(session: DiskSession*, unit: DiskUnit*, library: bool): bool {
                 if session.trace { unit.reused = local_bodies(unit.batch, unit.path); }
                 return true;
             }
+            // Reached calls to already-ready staged functions need no wait.
+            // The joined unit has no complete consumer read set to validate
+            // a transfer, even for definitions outside the changed interval.
+            if session.import_probe && session.trace {
+                printf("fallback=unverified-import-consumers old_charge=%zu\n",
+                    frontend_units_work_budget(unit.batch).used_bytes, 0, 0, 0, 0, 0);
+            }
         } else {
             if change == InputChange.SingleByte && offset < image.size && disk_matches(&unit.inputs) {
                 if project_edit(frontend_units_program(unit.batch, 1), image, offset, &projection)
@@ -92,6 +100,9 @@ fn refresh(session: DiskSession*, unit: DiskUnit*, library: bool): bool {
         while !frontend_units_step(unit.batch, true) {}
         compiler_world_grammar(world).observer = default;
         frontend_modules_observe_disk(env, null, null);
+        if session.import_probe && session.trace {
+            printf("full_frontend_peak=%zu\n", frontend_units_work_budget(unit.batch).peak_bytes, 0, 0, 0, 0, 0);
+        }
         if frontend_units_program(unit.batch, 1) != null {
             unit.content_revision = session.revision;
             if session.retained { finish_inputs(&unit.inputs, true); }
@@ -118,10 +129,25 @@ fn live_inputs(inputs: UnitFileInputs*): usize {
 
 extern fn frontend_modules_depfile(environment: void*, output: u8*, path: u8*): bool;
 
+fn session_width(session: DiskSession*): bool {
+    var jobs = getenv("TOWER_UNIT_JOBS");
+    if jobs == null || strcmp(jobs, "1") == 0 { return true; }
+    if strcmp(jobs, "4") != 0 { driver_error("TOWER_UNIT_JOBS expects 1 or 4", ""); return false; }
+    session.workers = 4;
+    return true;
+}
+
+fn counter_gate(session: DiskSession*): void* {
+    if !session.trace || session.workers == 1 { return null; }
+    var gate = work_gate_open();
+    assert(gate != null, "cannot synchronize kernel counters");
+    return gate;
+}
+
 // One optimized x86_64-pc-linux-gnu library object and its ordinary depfile.
 // The build owns the destination. Its seed texts, ABI and one lane are frozen
 // for this process. Read the next build byte only after both writes complete.
-fn library_edge(resources: u8*, source: u8*, object: u8*): i32 {
+fn library_edge(resources: u8*, source: u8*, object: u8*, probe: bool): i32 {
     var length = strlen(object);
     if length < 2 || strcmp(object + length - 2, ".o") != 0 || strcmp(source, object) == 0 {
         driver_error("Expected a separate .o destination: ", object);
@@ -131,20 +157,25 @@ fn library_edge(resources: u8*, source: u8*, object: u8*): i32 {
     defer bytes_dispose(&depfile);
     append(&depfile, object); append(&depfile, ".d");
     assert(host_text_terminate(&depfile));
-    var session: DiskSession = { resources:resources, workers:1, retained:true,
+    var session: DiskSession = { resources:resources, workers:1, retained:true, import_probe:probe,
         trace:getenv("TOWER_UNIT_TRACE") != null, bedrock:read(resources, "bedrock.tower"),
         foundation:read(resources, "foundation.tower"), ..default };
     defer { bytes_dispose(&session.bedrock); bytes_dispose(&session.foundation); }
+    if probe && !session_width(&session) { return 2; }
+    var gate = counter_gate(&session);
+    defer { if gate != null { work_gate_close(gate); } }
+    var status: i32 = 0;
     var unit: DiskUnit = { path:source, ..default };
+    unit.inputs.plain = probe;
     defer { release_unit(&unit); dispose_products(&unit.products); }
     loop {
         var command = getchar();
-        if command == -1 { return 0; }
+        if command == -1 { return status; }
         if command != convert(i32, *"b") { driver_error("Invalid build command", ""); return 2; }
         var start = now();
         assert(session.revision != ~convert(u64, 0));
         session.revision++;
-        unit.counts = default;
+        unit.counts = { gate:gate, ..default };
         var ok = refresh(&session, &unit, true);
         if ok {
             ok = emit_program(frontend_units_program(unit.batch, 1), true, null, &unit.counts,
@@ -161,6 +192,7 @@ fn library_edge(resources: u8*, source: u8*, object: u8*): i32 {
             assert(unlink(depfile.data) == 0 || *__errno_location() == 2, "withdraw depfile");
         }
         if session.trace {
+            printf("content_hits=%zu optimizations=%zu\n", unit.counts.content_hits, unit.counts.optimizations, 0, 0, 0, 0);
             printf("builds=%zu bodies=%zu lowers=%zu backend_lowers=%zu equal_ir=%zu emits=%zu\n",
                 unit.builds, unit.counts.bodies, unit.counts.lower_jobs, unit.counts.backend_lowers,
                 unit.counts.equal_ir, unit.counts.emits);
@@ -170,14 +202,16 @@ fn library_edge(resources: u8*, source: u8*, object: u8*): i32 {
             unit.batch != null ? frontend_units_work_budget(unit.batch).used_bytes : 0,
             live_inputs(&unit.inputs), unit.products.raw.capacity + unit.products.object.capacity);
         assert(fflush(null) == 0);
-        if !ok { return 1; }
+        status = ok ? 0 : 1;
+        if !probe && !ok { return status; }
     }
 }
 
 // Opt-in native two-unit frontend client. Read one 'b' per build. Complete
 // withdrawal/emission before replying. EOF closes both joined owners.
 export fn main(argc: i32, argv: u8**): i32 {
-    if argc == 5 && strcmp(argv[1], "library-edge") == 0 { return library_edge(argv[2], argv[3], argv[4]); }
+    if argc == 5 && strcmp(argv[1], "library-edge") == 0 { return library_edge(argv[2], argv[3], argv[4], false); }
+    if argc == 5 && strcmp(argv[1], "import-probe") == 0 { return library_edge(argv[2], argv[3], argv[4], true); }
     if argc != 6 { driver_error("usage: ", "unit-driver direct|retained|products|bytes|body|body-products RESOURCE_ROOT ENTRY LIBRARY OUT_DIR"); return 2; }
     var start = now();
     var combined = strcmp(argv[1], "body-products") == 0;
@@ -187,16 +221,8 @@ export fn main(argc: i32, argv: u8**): i32 {
     var session: DiskSession = { workers:1, retained: products || body || plain || strcmp(argv[1], "retained") == 0, body: body, resources: argv[2],
         trace: getenv("TOWER_UNIT_TRACE") != null, ..default };
     if !session.retained && strcmp(argv[1], "direct") != 0 { return 2; }
-    var jobs = getenv("TOWER_UNIT_JOBS");
-    if jobs != null && strcmp(jobs, "1") != 0 {
-        if strcmp(jobs, "4") != 0 { driver_error("TOWER_UNIT_JOBS expects 1 or 4", ""); return 2; }
-        session.workers = 4;
-    }
-    var gate: void* = null;
-    if session.trace && session.workers > 1 {
-        gate = work_gate_open();
-        assert(gate != null, "cannot synchronize kernel counters");
-    }
+    if !session_width(&session) { return 2; }
+    var gate = counter_gate(&session);
     defer { if gate != null { work_gate_close(gate); } }
     session.bedrock = read(session.resources, "bedrock.tower");
     session.foundation = read(session.resources, "foundation.tower");
