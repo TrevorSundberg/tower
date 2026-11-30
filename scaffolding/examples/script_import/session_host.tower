@@ -1,0 +1,54 @@
+import tower;
+import library.script_import;
+
+extern fn getchar(): i32;
+extern fn puts(message: u8*): i32;
+extern fn printf(format: u8*, result: usize, generations: usize, reruns: usize): i32;
+extern fn fflush(file: void*): i32;
+extern fn asprintf(path: u8**, format: u8*, source: u8*): i32;
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fread(bytes: u8*, size: usize, count: usize, file: void*): usize;
+extern fn feof(file: void*): i32;
+extern fn fclose(file: void*): i32;
+extern fn exit(code: i32): void;
+
+export fn host_score(value: usize): usize { return value * 2; }
+
+fn host_loop(): i32 {
+    script import "scripts/score.tower" as score;
+    var session = script_session_open(&score, 1);
+    if session == null { return 1; }
+    defer script_session_close(session);
+    var path: u8* = null;
+    if asprintf(&path, "%s.input", session.source) < 0 { return 1; }
+    defer free(path);
+    var rejected = false;
+    loop {
+        var command = getchar();
+        if command < 0 { return rejected ? 1 : 0; }
+        if command == 10 { continue; }
+        var load = command == convert(i32, *"b");
+        if !load && (command != convert(i32, *"f") || !session.ready) {
+            puts("Use b to load the script, then b for source edits or f for input edits"); return 2;
+        }
+        var input: u8[3]; var data: u8* = null; var size: usize = 0;
+        if !session.ready || !load {
+            var file = fopen(path, "rb");
+            if file == null { puts(path); return 1; }
+            defer fclose(file);
+            data = &input[0];
+            size = fread(data, 1, sizeof(decltype(input)), file);
+            if size != 2 || feof(file) == 0 { puts("Expected two input bytes"); return 1; }
+        }
+        rejected = !(load ? script_session_load(session, data, size) : script_session_repair(session, data, size));
+        if rejected {
+            if printf("rejected compiles=%zu generation=%zu calls=%zu\n", session.compilations,
+                convert(usize, session.generation), 0) < 0 { return 1; }
+        } else {
+            if printf("score=%zu compiles=%zu reruns=%zu\n", host_score(session.value), session.compilations, session.reruns) < 0 { return 1; }
+        }
+        if fflush(null) != 0 { return 1; }
+    }
+    return 0;
+}
+exit(host_loop());

@@ -13,6 +13,7 @@ import driver_request;
 import driver_timing;
 import driver_link;
 import driver_depfile;
+import script_package;
 import driver_spirv;
 import driver_paths;
 import driver_types;
@@ -472,7 +473,18 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
         || (options.raw[0] != 0 && !driver_output_safe(options.execution_profile, options.raw))
         || (options.optimized[0] != 0 && !driver_output_safe(options.execution_profile, options.optimized))) { return 1; }
     var rule = driver_same(options.emit, "exe") ? DriverDepfileRule.Executable : DriverDepfileRule.Source;
-    if !driver_depfile(state.request, state.request.modules, output, rule) {
+    var package: ScriptPackage = default;
+    driver_arguments_init(&package.inputs); defer script_package_close(&package);
+    if rule == DriverDepfileRule.Executable && !driver_script_package(state.request, program, state.request.modules, output, &package) {
+        return 1;
+    }
+    var depfile = options.depfile;
+    if package.inputs.values.length != 0 && depfile[0] != 0 {
+        if !driver_output_safe(output, depfile) { return 1; }
+        depfile = script_stage_output(&package, depfile);
+        if depfile == null { driver_error("Cannot stage dependency file: ", options.depfile); return 1; }
+    }
+    if !driver_depfile_extra(state.request, state.request.modules, output, rule, depfile, &package.inputs) {
         return 1;
     }
     driver_timing_mark(state.timing, options.timings, "compile");
@@ -504,10 +516,21 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
         }
         ++i;
     }
-    var link = driver_link_open(options.target, options.cc, options.linker, options.sysroot, output,
+    var linked_output = output;
+    if package.inputs.values.length != 0 {
+        linked_output = script_stage_output(&package, output);
+        if linked_output == null { driver_error("Cannot stage executable: ", output); return 1; }
+    }
+    var link = driver_link_open(options.target, options.cc, options.linker, options.sysroot, linked_output,
     state.request.root, wasm, windows, state.timing, options.timings);
     if link == null {
         return 1;
+    }
+    if package.inputs.values.length != 0 {
+        driver_link_input(link, package.inputs.values.data[0]);
+        link.script_service = true;
+        driver_link_export(link, "script_resolve_worker");
+        driver_link_export(link, "work_thread_entry");
     }
     link.wasm_link = backend_link_tower_wasm;
     link.native_link = backend_link_tower_native;
@@ -527,7 +550,9 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
         driver_link_input(link, options.links[i]);
         ++i;
     }
-    return driver_link_run(link, backend_bytes(state.backend), backend_size(state.backend));
+    var status = driver_link_run(link, backend_bytes(state.backend), backend_size(state.backend));
+    if status == 0 && package.outputs.length != 0 && !driver_platform_publish_scripts(&package) { return 1; }
+    return status;
 }
 
 extern fn driver_output_name(emit: u8*, wasm: bool, windows: bool): u8*;

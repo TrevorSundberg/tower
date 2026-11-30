@@ -1,0 +1,95 @@
+import tower;
+import driver_api;
+import driver_request;
+import driver_support;
+import driver_paths;
+import driver_types;
+import script_descriptors;
+import .compiler.semantic_program_types;
+import .backend.codegen_types;
+import .library.vector;
+import .library.bytes_types;
+import .library.bytes_interface;
+
+fn script_parent(path: u8*, out: ByteBuffer*): bool {
+    var end = strlen(path);
+    while end != 0 && path[end - 1] != *"/" { end--; }
+    return bytes_assign_text(out, path, end);
+}
+extern fn driver_platform_package_scripts(request: DriverRequest*, entries: vector(u8*)*, output: u8*, package: ScriptPackage*): bool;
+
+extern fn frontend_modules_used_count(modules: void*): usize;
+extern fn frontend_modules_used_name(modules: void*, index: usize): u8*;
+fn uses_script_library(modules: void*): bool {
+    var suffix = "/library/script_import.tower";
+    var size = strlen(suffix);
+    for (var i: usize = 0; i < frontend_modules_used_count(modules); i++) {
+        var file = frontend_modules_used_name(modules, i);
+        var length = strlen(file);
+        if length >= size && driver_same(file + (length - size), suffix) { return true; }
+    }
+    return false;
+}
+
+fn driver_script_package(request: DriverRequest*, program: SemanticProgram*, modules: void*, output: u8*, package: ScriptPackage*): bool {
+    if !uses_script_library(modules) { return true; }
+    var library: ByteBuffer = default; defer bytes_dispose(&library);
+    var fallback: ByteBuffer = default; defer bytes_dispose(&fallback);
+    var paths: vector(u8*) = default; defer vector_dispose(&paths);
+    if !script_parent(request.foundation_path.data, &library) || !driver_text(&library, "library/script_import.tower")
+        || !host_text_terminate(&library) || !driver_text(&fallback, request.root)
+        || !driver_text(&fallback, "/library/script_import.tower") || !host_text_terminate(&fallback)
+        || !script_descriptors(program, modules, library.data, fallback.data, &paths) {
+        driver_error("Cannot inspect script import descriptors for ", request.source_path.data); return false;
+    }
+    if paths.length == 0 { return true; }
+    if !backend_x64_gnu_target(request.options.target) {
+        driver_error("Script packages require the Linux x64 GNU target: ", request.options.target); return false;
+    }
+    return driver_platform_package_scripts(request, &paths, output, package);
+}
+
+struct ScriptOutput { destination: ByteBuffer; temporary: ByteBuffer; replaced: bool; }
+struct ScriptPackage {
+    inputs: DriverArguments; outputs: vector(ScriptOutput); directories: DriverArguments;
+    install_directory: void*; published: bool;
+}
+extern fn fclose(file: void*): i32;
+extern fn remove(path: u8*): i32;
+extern fn driver_platform_temporary_beside(path: u8*, out: ByteBuffer*): bool;
+extern fn driver_platform_remove(path: u8*): void;
+
+fn script_package_close(package: ScriptPackage*): void {
+    foreach (var &file in &package.outputs) {
+        if file.temporary.length != 0 { driver_platform_remove(file.temporary.data); }
+        bytes_dispose(&file.temporary); bytes_dispose(&file.destination);
+    }
+    vector_dispose(&package.outputs);
+    if !package.published {
+        var count = package.directories.values.length;
+        while count != 0 {
+            count--;
+            var path = package.directories.values.data[count];
+            if remove(path) != 0 { driver_error("Cannot remove staged directory: ", path); }
+        }
+    }
+    driver_arguments_dispose(&package.directories);
+    driver_arguments_dispose(&package.inputs);
+    if package.install_directory != null { fclose(package.install_directory); }
+}
+extern fn driver_platform_file_kind(path: u8*): DriverFileKind;
+fn script_stage_output(package: ScriptPackage*, destination: u8*): u8* {
+    if driver_platform_file_kind(destination) == DriverFileKind.Unavailable {
+        driver_error("Expected a regular package output: ", destination); return null;
+    }
+    var file: ScriptOutput = default;
+    var staged = bytes_assign_text(&file.destination, destination, strlen(destination))
+        && driver_platform_temporary_beside(destination, &file.temporary);
+    if !staged || !vector_push(&package.outputs, file) {
+        if staged { driver_platform_remove(file.temporary.data); }
+        bytes_dispose(&file.temporary); bytes_dispose(&file.destination);
+        return null;
+    }
+    return file.temporary.data;
+}
+extern fn driver_platform_publish_scripts(package: ScriptPackage*): bool;

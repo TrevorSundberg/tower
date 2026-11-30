@@ -9,6 +9,7 @@ import host.script_resolver;
 import host.driver_request;
 import host.script_native_linux;
 import host.script_inputs;
+import script_package_publication;
 import host.driver_platform;
 import host.driver_support;
 
@@ -59,6 +60,8 @@ fn compare_clean(module: ScriptModule, r: ScriptResolver*, bytes: u8*, size: usi
 extern fn memcmp(a: u8*, b: u8*, count: usize): i32;
 
 export fn main(argc: i32, argv: u8**): i32 {
+    if package_test_linker(argc, argv) { return 0; }
+    if argc == 5 && driver_same(argv[1], "--package") { package_publication_check(argv[2], argv[3], argv[4]); return 0; }
     var dir: ByteBuffer = default;
     defer bytes_dispose(&dir);
     assert(driver_platform_executable(&dir));

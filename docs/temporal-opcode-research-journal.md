@@ -156534,3 +156534,66 @@ qualification belongs to `07b8712b`. The earlier supplied binary repeated
 its previous input-repair count on a source request. No download was produced
 from the rejected snapshot. This journal-only publication changes no runtime
 asset or performance characteristic.
+### Packaging user-authored script imports on host 10
+
+Assignment a732c794 started at 5e74e407. The submitted source bundles
+verified against public 19f80510 and named 4c9f4f92 (native resolver) and
+934a8eb2 (dependency watcher). The receiver combined them at f7dfc438.
+Local integration 21d9abd4 retains the assigned base's newer retained-unit
+trial. Its native script example had a build-time list of sources and a
+custom executable linked to the compiler client libraries. Neither a new
+grammar nor a new watcher was needed.
+
+The existing companion browser worker at d720161c identifies the checked
+nominal declaration file, the generated initializer field and its spliced
+literal. The project file records already carry paths and text. In a native
+probe of the ordinary checked tree, the ScriptModule declaration owned a
+generated origin and the decoded string had a nongenerated origin in that
+same expansion. Compiler-generated copy temporaries and ordinary parameter
+copies lacked that origin. The executable driver now reads the existing
+checked type and expansion entities. It borrows paths only while the
+semantic program owns those nodes. Ordinary object generation retains its
+previous dependency rule. Additional-unit link-only compilation retires
+semantic worlds early, and the driver diagnoses script-library use on that
+path.
+
+For the native build the coordinator runs the existing resolver's script
+compile and entry validation for each distinct descriptor. It takes ownership
+of the successful disk snapshots before disposing the candidate world. The
+packager maps the lexical project path and bundled resource path separately,
+checks for stale installed shadow files, stages the snapshots and depfile,
+then links and publishes the executable last. The Linux service resource
+archives the existing frontend, interpreter, file and worker objects. Its
+public session calls delegate load, repair and close to the retained resolver.
+The job adds no scheduling phase. Static hosts build without the archive.
+A package directory is a frozen build destination. File renames permit a
+reader to see different revisions during a concurrent directory update.
+
+### Recovering an ordinary script application after a late publication failure on host 12
+
+The assignment names public 1543c80c. The dedicated checkout base 5a9d6574
+contains that revision and subsequent public changes. The required source
+bundle from the host 10 packet verified at SHA-256
+a96ed6d25e5566352c7a0db339bcc1dbdfa2709e8ba0dd60336ce900272c72ae.
+The packet's SHA-256 was 4c1344f04716e0509b917b71eb43481866133e8c4655833bfb5f93761350867f.
+All of its indexed members matched, including the original working SDK.
+The packager implementation is 186ed318 and its evidence tip is 7b8db221.
+The integration keeps the public CMake host, bridge, tests and modes. Its
+session API example has a separate entry point. The ordinary Tower builder
+installs the service archive and updates its selected frontend or host object
+when running the retained Linux build entry.
+
+The host 10 checks failed before publication, on a missing input or during
+linking. An independent linker fixture on host 12 removes just the staged
+executable and returns success. On the original SDK the driver then reports
+a final rename failure. The old executable returns 30 through the newly
+installed script instead of its previous 22. The replacement depfile also
+survives the failure.
+
+The Linux coordinator now owns the install-directory lock, staged paths,
+previous inodes and list of new directories until publication ends. Each
+existing file, including the depfile, is exchanged with its staged name.
+A later failure walks the successful prefix backwards. A previous inode
+stays available for manual recovery if restoring that inode also fails.
+Each script compiler world owns its snapshots until the coordinator takes
+the accepted buffers. No new worker or shared compiler phase is involved.

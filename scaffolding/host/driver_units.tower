@@ -7,6 +7,7 @@ import driver_platform;
 import driver_request;
 import driver_link;
 import driver_depfile;
+import script_package;
 import driver_paths;
 import driver_timing;
 import .library.vector;
@@ -166,6 +167,10 @@ fn driver_units_compile(request: DriverRequest*, timing: DriverTiming*): i32 {
     defer driver_link_close(link);
     for (var i: usize = 0; i < count; i++) {
         var ordinal = i + 1;
+        if uses_script_library(frontend_units_environment(batch.frontend, ordinal)) {
+            driver_error("Build editable script applications from one source root and ordinary imports: ", driver_units_path(options, i));
+            return 1;
+        }
         var rule = i == 0 ? DriverDepfileRule.Executable : DriverDepfileRule.AdditionalUnit;
         if !driver_depfile(request, frontend_units_environment(batch.frontend, ordinal), output, rule) { return 1; }
         var backend = backend_units_result(batch.backend, ordinal);

@@ -1,0 +1,2 @@
+import tower;
+fn measure(value: u8): usize { return convert(usize, value) * 3; }

@@ -1,0 +1,198 @@
+import tower;
+import script_package;
+import script_resolver;
+import script_inputs;
+import driver_request;
+import driver_support;
+import driver_api;
+import driver_paths;
+import driver_types;
+import driver_platform;
+import package_paths_posix;
+import .tools.tool_file_identity_linux;
+import .compiler.module_read_status;
+import .library.bytes_interface;
+import .library.bytes_types;
+import .library.vector;
+
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fileno(file: void*): i32;
+extern fn flock(fd: i32, operation: i32): i32;
+extern fn mkdir(path: u8*, mode: u32): i32;
+
+fn script_relative_path(path: u8*): bool {
+    var start: usize = 0;
+    for (var i: usize = 0; ; i++) {
+        var ch = path[i];
+        if ch == 0 || ch == *"/" {
+            var count = i - start;
+            if count == 0 || (path[start] == *"." && (count == 1 || (count == 2 && path[start+1] == *"."))) { return false; }
+            if ch == 0 { return true; }
+            start = i + 1;
+        } else { if ch < 32 || ch == 92 || ch == *":" { return false; } }
+    }
+    return false;
+}
+// The install root is a resolved directory. Reject a redirected child before
+// creating any files in it. Build directory names are frozen during packaging.
+fn script_asset_parents(root: u8*, path: u8*, directories: DriverArguments*): bool {
+    for (var i = strlen(root) + 1; path[i] != 0; i++) {
+        if path[i] != *"/" { continue; }
+        path[i] = 0;
+        var resolved = realpath(path, null);
+        var ok = false;
+        if resolved != null { ok = driver_same(path, resolved); }
+        else {
+            driver_argument(directories, "", path);
+            if directories.ok {
+                ok = mkdir(path, 511) == 0;
+                if !ok {
+                    directories.values.length--;
+                    free(directories.values.data[directories.values.length]);
+                }
+            }
+        }
+        free(resolved); path[i] = *"/";
+        if !ok { return false; }
+    }
+    return true;
+}
+fn script_missing_stays_absent(file: u8*, project: u8*, resources: u8*, install: u8*): bool {
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    var destination: ByteBuffer = default; defer bytes_dispose(&destination);
+    if !driver_path_normalize(file, &path) { return false; }
+    if tool_path_inside(path.data, resources) {
+        if !tool_join(&destination, install, "share/tower") || !tool_join(&destination, destination.data, path.data + strlen(resources) + 1) { return false; }
+    } else {
+        if !tool_path_inside(path.data, project) { return true; }
+        if !tool_join(&destination, install, path.data + strlen(project) + 1) { return false; }
+    }
+    if driver_platform_file_kind(destination.data) == DriverFileKind.Missing { return true; }
+    driver_error("Installed file shadows a missing resolver input: ", destination.data); return false;
+}
+
+struct ScriptAsset { input: u8*; destination: ByteBuffer; data: ByteBuffer; }
+fn collect_asset(assets: vector(ScriptAsset)*, file: ScriptProbe*, project: u8*, resources: u8*, install: u8*): bool {
+    var relative: ByteBuffer = default; defer bytes_dispose(&relative);
+    var dest: ByteBuffer = default; defer bytes_dispose(&dest);
+    if tool_path_relative(&relative, file.path.data, resources) {
+        if !tool_join(&dest, install, "share/tower") || !tool_join(&dest, dest.data, relative.data) { return false; }
+    } else {
+        if !tool_path_relative(&relative, file.path.data, project) || !tool_join(&dest, install, relative.data) {
+            driver_error("Script dependency is outside the project or resource root: ", file.path.data); return false;
+        }
+    }
+    foreach (var &asset in assets) {
+        if driver_same(asset.destination.data, dest.data) {
+            if driver_same(asset.input, file.path.data) { return true; }
+            driver_error("Two script inputs have the same install path: ", dest.data); return false;
+        }
+    }
+    var asset: ScriptAsset = { input: file.path.data, destination: dest, data: file.bytes };
+    if !vector_push(assets, asset) { return false; }
+    file.path = default; file.bytes = default; dest = default;
+    return true;
+}
+export fn driver_platform_package_scripts(request: DriverRequest*, entries: vector(u8*)*, output: u8*, package: ScriptPackage*): bool {
+    var project: ByteBuffer = default; defer bytes_dispose(&project);
+    var resources: ByteBuffer = default; defer bytes_dispose(&resources);
+    var install: ByteBuffer = default; defer bytes_dispose(&install);
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    if !script_parent(request.source_path.data, &project) || !tool_path_identity(&project, project.data)
+        || !tool_path_identity(&resources, request.root) || !driver_platform_absolute(output, &path)
+        || !script_parent(path.data, &install) || !tool_path_identity(&install, install.data) {
+        driver_error("Cannot resolve project, resource or install directory for ", output); return false;
+    }
+    // Exclude another packager from staging into or rolling back this install.
+    // The close-on-exec directory handle remains live through linker exit and cleanup.
+    var exclusive: i32 = 2;
+    var nonblocking: i32 = 4;
+    package.install_directory = fopen(install.data, "re");
+    if package.install_directory == null || flock(fileno(package.install_directory), exclusive | nonblocking) != 0 {
+        driver_error("Cannot lock script install directory: ", install.data); return false;
+    }
+    driver_arguments_init(&package.directories);
+    var inputs = &package.inputs;
+    driver_argument(inputs, resources.data, "/script-linux-x64.a");
+    if !inputs.ok || !driver_platform_regular(inputs.values.data[0]) {
+        driver_error("Missing Linux x64 script service archive in ", resources.data); return false;
+    }
+    var assets: vector(ScriptAsset) = default;
+    defer {
+        foreach (var &asset in &assets) { free(asset.input); bytes_dispose(&asset.destination); bytes_dispose(&asset.data); }
+        vector_dispose(&assets);
+    }
+    foreach (var entry in entries) {
+        if !script_relative_path(entry) { driver_error("Invalid executable-relative script path: ", entry); return false; }
+        if !tool_join(&path, project.data, entry) { return false; }
+        var g = alloc(ScriptGeneration, 1);
+        if g == null { driver_error("Cannot allocate script build request for ", entry); return false; }
+        *g = default; defer script_dispose_generation(g);
+        var load: ScriptLoad = { path: path.data, resources: resources.data, ..default };
+        defer bytes_dispose(&load.diagnostic);
+        if !driver_platform_regular(load.path) { driver_error("Missing script entry: ", load.path); return false; }
+        if !script_compile(&load, g) {
+            driver_error("Cannot package script: ", path.data);
+            if load.diagnostic.length != 0 { driver_platform_write(2, load.diagnostic.data, load.diagnostic.length); }
+            return false;
+        }
+        foreach (var &file in &g.inputs.files) {
+            if file.status == ModuleMissing && !script_missing_stays_absent(file.path.data, project.data, resources.data, install.data) { return false; }
+            if file.status == ModuleReady && !collect_asset(&assets, file, project.data, resources.data, install.data) { return false; }
+        }
+    }
+    foreach (var &asset in &assets) {
+        driver_argument(inputs, "", asset.input);
+        if !inputs.ok || !driver_output_safe(asset.destination.data, output)
+            || (request.options.depfile[0] != 0 && !driver_output_safe(asset.destination.data, request.options.depfile)) { return false; }
+        if !driver_output_safe(asset.input, output) || (request.options.depfile[0] != 0 && !driver_output_safe(asset.input, request.options.depfile)) { return false; }
+        if driver_same(asset.input, asset.destination.data) { continue; }
+        if !tool_output_distinct(asset.input, asset.destination.data) || !script_asset_parents(install.data, asset.destination.data, &package.directories) {
+            driver_error("Cannot install script asset: ", asset.destination.data); return false;
+        }
+        var temporary = script_stage_output(package, asset.destination.data);
+        if temporary == null || !driver_write_file(temporary, asset.data.data, asset.data.length) {
+            driver_error("Cannot stage script asset: ", asset.destination.data); return false;
+        }
+    }
+    return true;
+}
+
+extern fn unlink(path: u8*): i32;
+extern fn rename(source: u8*, output: u8*): i32;
+extern fn renameat2(old_dir: i32, old_path: u8*, new_dir: i32, new_path: u8*, flags: u32): i32;
+
+// For a replacement the staged name becomes the recovery copy, including
+// the original inode and mode. New names have no predecessor to restore.
+export fn driver_platform_publish_scripts(package: ScriptPackage*): bool {
+    var current_directory: i32 = -100;
+    var no_replace: u32 = 1;
+    var exchange: u32 = 2;
+    var count: usize = 0;
+    foreach (var &file in &package.outputs) {
+        var kind = driver_platform_file_kind(file.destination.data);
+        file.replaced = kind == DriverFileKind.Regular;
+        if kind == DriverFileKind.Unavailable || renameat2(current_directory, file.temporary.data,
+            current_directory, file.destination.data, file.replaced ? exchange : no_replace) != 0 {
+            driver_error("Cannot publish application file: ", file.destination.data);
+            while count != 0 {
+                count--;
+                var prior = &package.outputs.data[count];
+                if prior.replaced {
+                    if rename(prior.temporary.data, prior.destination.data) != 0 {
+                        driver_error("Cannot restore application file: ", prior.destination.data);
+                        driver_error("Previous file retained at: ", prior.temporary.data);
+                        prior.temporary.length = 0;
+                    }
+                } else {
+                    if unlink(prior.destination.data) != 0 { driver_error("Cannot withdraw new application file: ", prior.destination.data); }
+                }
+            }
+            return false;
+        }
+        if !file.replaced { file.temporary.length = 0; }
+        count++;
+    }
+    package.published = true;
+    return true;
+}
