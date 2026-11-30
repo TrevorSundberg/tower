@@ -157191,6 +157191,54 @@ its missing-input checks. The deployed browser compiler retains its prior
 build identity. The experiment's full-series worker timing and memory costs
 are reported above. Ordinary watched lexer-to-parser repair remains open.
 
+### Maximized Wayland window restoration with direct xdg-shell and Cairo decorations
+
+Receipt d5c589c8-a2f0-45d2-836d-51290b956837 exercised the Linux Tower game
+on worker 10 at 26bea5b374203f3d087d2e395ac443120bf74cec. The manager compared
+all 44 Tower inputs from its object depfile against that commit, the requested
+1d4a1cba and integrated main e4f27978. Every blob and file SHA-256 matched.
+The tested ELF was d55aa7e9a91d02b6d816bb035346effe2bda95a678d55104dc6ad7888126ccb0.
+SDL 3.2.24 connected to Weston 10.0.1 on a private 1280×800 Xvnc output
+with a 32-pixel panel. Mesa 22.3.6 llvmpipe presented using FIFO on queue
+family 0. On this Pixman compositor the RTX 5060 Ti ICD returned
+VK_ERROR_OUT_OF_HOST_MEMORY at Wayland surface creation and the app exited 1.
+
+| Action | Cairo-decorated client pixels | Direct xdg-shell client pixels |
+| --- | --- | --- |
+| Resize floating | 511×293 | 511×293 |
+| Maximize | 1280×744 | 1280×768 |
+| Fullscreen | 1280×800 | 1280×800 |
+| Return to maximized | Weston rejected the 1280×792 window geometry | 1280×768 |
+| Unmaximize | Client had disconnected | 511×293 |
+
+Each native protocol stream contained one toplevel. Weston preserved the
+maximized flag across both fullscreen transitions. On initial maximize,
+libdecor_configuration_get_content_size returned height 744 for the 768
+grant. On return to the same work area it returned 768. The Cairo path
+committed (0, -24, 1280, 792) and Weston raised xdg_wm_base error 4.
+A second launch using only compositor fullscreen shortcuts reproduced the
+error without any client fullscreen request. Both processes returned 0.
+The game routes SDL quit through swapchain retirement. A healthy bounded
+direct-shell run reported 400 presented frames and exited 0. Its final
+0×0 configure left the floating dimensions to the client.
+
+The manager verified the 295 checksummed files in archive
+3bccb60e8f5794d8f6a1b65b2e94292f5bdcb9d8b3b974abc85e8a4c280a333e,
+decoded the Weston PNGs, and used the scene graph bounds to compare every
+client RGB pixel with the castle mask and its two background colors.
+All 11 stable snapshots matched, including both restored direct-shell
+sizes. At each checkpoint two populated XRGB buffers matched the crop
+at the wire-reported row pitch and three pools contained zeros. The
+historical 720×450 PPM matched the independently reconstructed tile
+image. Weston and Xvnc both exited 0. The checks cover virtual display
+composition with software Vulkan. The documentation adds the tested
+direct-shell workaround. No executable or performance change was made.
+
+Follow-up f262d328-ef85-41b4-9d7a-ab8dfc7a93d3 tests decorated restoration
+with a corrected decoration runtime. Independent follow-up
+191ce3a0-08fa-4f20-adc5-8d8142bcf152 covers the fatal-disconnect exit
+status alongside healthy bounded completion and normal user close.
+
 ### Replaying single-word integer construction after the frontend join
 
 Host 11 used a clean build of public `ec653efb` and the ten published
