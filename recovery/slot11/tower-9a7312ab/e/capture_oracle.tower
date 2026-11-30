@@ -1,0 +1,53 @@
+import tower;
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fclose(file: void*): i32;
+extern fn fgetc(file: void*): i32;
+extern fn puts(message: u8*): i32;
+extern fn strcmp(a: u8*, b: u8*): i32;
+
+// Consume four file bytes explicitly so neither struct packing nor host byte order is an oracle.
+fn word(file: void*, value: u32): bool {
+    for (var shift: u32 = 0; shift < 32; shift += 8) {
+        if fgetc(file) != convert(i32, (value >> shift) & 255) { return false; }
+    }
+    return true;
+}
+fn caller(file: void*, draws: u32, additive: bool): bool {
+    var clear: i32[4]; clear[0] = 17; clear[1] = 34; clear[2] = 51; clear[3] = 255;
+    var raster: i32[4]; raster[0] = 64; raster[1] = 128; raster[2] = 191; raster[3] = 255;
+    for (var at: usize = 0; at < 32; at++) {
+        var wanted: i32 = 165;
+        if at >= 4 && at < 12 || at >= 16 && at < 24 {
+            var channel = at % 4;
+            wanted = draws == 0 ? clear[channel] : raster[channel];
+            if additive {
+                wanted = clear[channel] + convert(i32, draws) * raster[channel];
+                if wanted > 255 { wanted = 255; }
+            }
+        }
+        if wanted != fgetc(file) { return false; }
+    }
+    return true;
+}
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 3 { puts("usage: capture_oracle original|pair CAPTURE.raw"); return 2; }
+    var pair = strcmp(argv[1], "pair") == 0;
+    if !pair && strcmp(argv[1], "original") != 0 { return 2; }
+    var file = fopen(argv[2], "rb");
+    if file == null { puts("cannot open capture"); return 1; }
+    defer fclose(file);
+    var records: u32 = pair ? 2 : 1;
+    for (var pass: u32 = 0; pass < 2; pass++) {
+        var draws = pair ? pass + 1 : pass;
+        if draws > records || !word(file, draws) { puts("wrong count"); return 1; }
+        for (var i: u32 = 0; i < records; i++) {
+            // Three uint16 index elements per triangle. Both have vertices 0, 1, 2.
+            if !word(file, 3) || !word(file, 1) || !word(file, i * 3) || !word(file, 0) || !word(file, 0) {
+                puts("wrong five-field indexed command"); return 1;
+            }
+        }
+        if !caller(file, draws, pair) { puts("wrong active pixel or guard"); return 1; }
+    }
+    if fgetc(file) != -1 { puts("trailing bytes"); return 1; }
+    puts("count, LE commands, pixels and guards match"); return 0;
+}
