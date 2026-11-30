@@ -164335,3 +164335,69 @@ The receiver verified all 192 indexed files in worker packet `7898c5cb-498a-4c41
 ### Jenkins adapter evidence for the existing shared-canvas repair
 
 Build #155 failed its first indirect draw before any edit on both desktop and mobile. Its two sampled pixels were both `121a1eff`. The expected values were `f59136ff` and `112233ff`. On build #156 the fleet operator reports that the preserved desktop context says “WebGPU adapter unavailable” before device creation. The operator identified an RTX 5060 Ti with driver 595.99.02 and read/write access to renderD128 for the build account. This narrows investigation to the browser launch and adapter request. Repair `1b470cb0-361b-43c5-8675-552abc664fde` owns that check and the existing hardware pixel assertions. On linux-1 the evidence directory is `/home/build/agent/.kinmen-ci-incidents/tower-155/build-156/desktop`, with reported trace SHA-256 `95d9fc263c1c28f26ce9a1da8ac280428a1f8cef8bd444259991600ad3a3cdcd`.
+
+### Ordinary macOS download with explicit display selection
+
+Rendering worker `e5455176-a1ba-4557-9410-abb1450c557f`, host 10. Source
+change `fe81a5671c1b921bda1b7f5a43de00601df2941f` points the Mac row at
+`downloads/tower-shader-window-b63a32f8-macos-universal.tar.gz`. The link
+keeps the transport filename for Terminal. The page and Mac README use
+`--list-display-modes`, the listed `display_id`, and an exclusive row from
+that same display. The older `a4586805` URL remains in the packaging fixture.
+The starting checkout `3e71fe4b` contained the qualification notes at
+`9134c2f8`. A rebase onto `606248be` picked up the Windows download, its
+instructions and its checks.
+
+**Native input.** GitHub's public API reported success for run
+`46426210984` at workflow revision `d28e9666`. The worker had no
+authenticated gh CLI. The public nightly.link copies matched the API ZIP
+digests for package artifact `15380947634`
+(`dce02aaf9050014e8d66d7beecdd56ab14ae16fa6c59072eba751681700b7f7b`)
+and report `15380838069`
+(`764a0f00ef1e17af7b0a91d1447917969a883a704422ad5aa0e45f605b82a8b3`).
+The app and report name app source `b63a32f896a3dd8b9c00e6bf05b3751554fb891a`
+and compiler `dcd640ac37b163d1839406129ef1766ec4d32d09`. Comparing the
+new download with the uncompressed ZIP member gave identical bytes,
+6,377,092 in total, SHA-256
+`7d57af55c403265ee60944223a398dc684fd36805cca7a3ec596f49cbd6e15db`.
+Hashing the executable with `tar xOzf` matched the native report's
+`66ab1672df60d37410e593eb02415d03a4cdcbe5b2505e08b96bd8b8d404749e`.
+All 90 native report hashes verified. [Native run and artifacts](https://github.com/TrevorSundberg/tower/actions/runs/46426210984)
+
+The report records the package's ad-hoc seal and both x86_64 and arm64
+slices. On macOS 15.8.2 arm64, MoltenVK 1.4.2 selected the Apple Paravirtual
+device, adapter 0. Windowed 720×450, desktop 1024×768 and exclusive
+1024×576 each completed 600 presents on the single Apple Virtual display.
+The native observer recorded passing geometry and both color phases.
+An absent ID exited 1 and all four cases restored the desktop. This
+packaging review used those receipts. Intel execution, physical multi-display
+placement and new browser delivery checks are outside this run.
+
+**Packaging.** Node 24.22.3, dependencies from `npm ci`, and the serial
+Tower asset packager built from this checkout with the verified Linux x64
+bootstrap and Clang 19.1.7. With `TOWER_PLAYGROUND_ASSET_PACKAGER` set to
+that executable, `node --test playground/tests/build-packaging.test.mjs`
+passed. The merged fixture checked 154 asset hashes with all synthetic
+compiler inputs, 142 with optional capabilities absent, 19 catalog entries
+and the existing missing-input controls. The browser test's expected
+download size and checksum were updated and its syntax checked.
+
+The original comparison at Pages `a367211e` found one extra generated
+hash, for `kinmen-build.json`. Jenkins adds this receipt after packaging.
+The reconciled comparison used Pages `1af110c6b413254a2c86ab0fbbe0f715b8dbf42b`,
+verified all 192 input hashes and saved the receipt separately before
+running the packager. The parent asset map reproduced exactly. The candidate
+verified 193 assets. Only the HTML hash changed among existing entries.
+The three-file delta contains the HTML, tar and manifest. The manifest
+retains all inherited provenance and has SHA-256
+`1ed60202c76af8a08c705d7b5eb0d1a27515137301169e278ed7445d647c513c`.
+
+On the same AMD EPYC 7302 (32 logical CPUs), `taskset -c 2` ran the packager
+once per tree to warm the cache, then three alternating samples per tree.
+Median wall/user/system seconds were 1.40/1.23/0.17 before and
+1.44/1.26/0.17 after. Maximum RSS was 45,116 and 45,144 KiB. These measure
+serial site hashing. No compiler, application or runtime code changed.
+The evidence packet includes the two ZIPs, GitHub metadata, source,
+per-file checks, command logs, timing samples and Pages delta. Atomic
+publication, Jenkins selection and live delivery verification belong to
+the rendering manager.
