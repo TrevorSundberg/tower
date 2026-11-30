@@ -54,7 +54,7 @@ function scheduleCompilerBuild() {
 function rebuildCompiler() {
   if (!project?.compilerProject) return;
   captureDocument(); cancelCompilerBuild(); stopExecution();
-  const id = compilerBuildId, owner = project;
+  const id = compilerBuildId, owner = project, compiler = compilerSelection();
   compilerBuildSnapshot = JSON.stringify(project.files);
   $('cancel-compiler-build').disabled = false;
   $('compiler-build-status').textContent = 'Loading compiler build…';
@@ -62,8 +62,12 @@ function rebuildCompiler() {
   const fail = message => { if (id !== compilerBuildId) return; cancelCompilerBuild('Build failed: '+message); };
   worker.onerror = event => { event.preventDefault(); fail(event.message || 'Compiler build worker stopped'); };
   worker.onmessage = ({data}) => {
-    if (id !== compilerBuildId || data.id !== id || project !== owner) return;
-    if (data.error) { fail(data.error); return; }
+    if (id !== compilerBuildId || data.id !== id || project !== owner || compiler !== compilerSelection()) return;
+    if (data.error) {
+      retainedCompilerObjects = data.returnedInputs;
+      fail(data.error);
+      return;
+    }
     if (data.phase) $('compiler-build-status').textContent = data.phase;
     if (data.modules) {
       cancelCompilerBuild();
@@ -81,7 +85,7 @@ function rebuildCompiler() {
   };
   const retained = retainedCompilerObjects;
   retainedCompilerObjects = undefined;
-  worker.postMessage({id,files:project.files,compiler:compilerSelection(),
+  worker.postMessage({id,files:project.files,compiler,
     buildWorkers:$('compiler-build-workers').value,stockLLVM:selectedPackagedGenerator,previousLinks:compilerLinkReceipts(),retained},
     compilerObjectTransfers(retained));
 }

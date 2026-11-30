@@ -160538,3 +160538,73 @@ allocations requesting 3,062 bytes before and zero after. Median elapsed
 time from save to receipt was 10.431 and 10.430 ms with the 10 ms quiet
 interval. These receipts cover the candidate executable. The optimized
 installed SDK and its downloadable package require separate verification.
+### Recovering admitted browser build inputs on a refused generation
+
+Assignment 95ccacf0, host 4. At reviewed source f94b3970 the page hands its
+only object and receipt buffers to the Rebuild worker. The linker inputs for
+an edited unit live in a separate map. The original packaged products stay
+intact, even when checking a changed unit or linking a new image. A caught
+exception used to send only a diagnostic. Terminating that worker disposed
+of the transferred originals along with its unsuccessful build. The selected
+compiler and its reactor link receipts remained live on the page.
+
+The worker now transfers its incoming admitted set back on a handled error.
+The page checks the build ticket, project and captured compiler selection
+before accepting that return. It keeps the diagnostic and the active
+generation. No candidate module, link receipt or edited object is present
+in the error reply. A new packaged recipe that can collect a replacement
+releases an incompatible set before collection. The existing limits of 64
+objects, 4 MiB of object buffers and 32 MiB of read and IR receipts still
+apply. An interrupted worker cannot return its buffers. The next build can
+repopulate them under the ordinary admission checks. Reset retires the
+selection and the cache. Switching projects cancels work while leaving the
+selected compiler available to execute the other project's code.
+
+The host 2 packet recorded 24.611 s for repair after the required-export
+refusal. Its forced-cold control took 27.368 s. Host 4 first reproduced the
+reviewed app and worker bundle hashes and ran the ordinary Rebuild button
+with a fresh Chromium session per arm. Recipe and binary inputs came from
+the verified fc1d1f70 site. Host 4's four-worker preceding repair took
+24.762 s and 82.00 browser CPU seconds, with 25 unit compilations, zero
+reactor linker calls and zero support fetches. Returning the incoming set
+reduced this to 1.128 s and 3.09 CPU seconds, with all 25 objects reused.
+Peak sampled Chromium-tree RSS fell from 3,305,572 to 1,935,096 KiB. The
+refusal plus repair elapsed totals were 25.380 and 1.758 seconds. Both
+repairs activated the expected generation and the guest printed 4.
+
+The independent forced-cold repair took 26.236 s, 79.79 CPU seconds and
+3,299,176 KiB sampled peak RSS with 25 unit compiles, three links and eleven
+support reads. All nine accepted selections in the three matched arms
+agreed on image digests, sizes and guest output. An ignored comment
+rechecked two units with equal IR. The XOR-to-OR edit emitted two objects,
+ran three links, changed stdout from 4 to 7 and retired the old object set.
+The eleven measured requests totalled 161.702 s before, 138.000 s after
+and 286.944 s forced cold. Whole-session peaks were respectively 3,305,572,
+3,327,600 and 3,345,208 KiB. Only recovery showed a lower peak. Each arm
+used one Chromium 159.0.8154.6 session on four physical Ryzen 7 5800H
+cores, sampled at 250 ms. The counters cover the browser process tree.
+A single sample per request cannot characterize typical cold-start RSS.
+
+At width one, refusal returned all 71 transferred buffers. Repair took
+1.120 s at zero compiles, links and support reads. A second refusal ran
+three links after changing the XOR operation. Both failures returned the
+same 3,500,856 object bytes and 32,598,513 receipt bytes. Independent
+SHA-256 checks covered each object against the cold link inputs and every
+read and IR buffer against the earlier accepted set. After repair, the
+guest and three image digests matched the independent cold build.
+
+A live edit and a project switch each terminated the coordinator and its
+children, preserving compiler revisions 7 and 8 respectively. Rebuild then
+compiled 25 units and reused the three links. Reset during a build retired
+revision 9. The next request used revision 10 with the original compiler,
+no retained objects and no link receipts. Another refusal compiled 25
+units and linked three images without an incoming object set. It returned
+only the error, and its repair compiled all 25 units. The Chromium controls
+cover the changed JavaScript transport. Native ASan, UBSan and TSan cannot
+instrument those JS handlers. The raw records and reproduction commands
+are in the assignment 95ccacf0 evidence archive.
+
+The desktop compiler-project suite passed all three tests, including the
+extended shadowing-import refusal and repair. That fixture checks zero unit
+compiles and link calls on restoration. The suite also exercised manual
+cancellation, persistence, edited compiler execution and reset.

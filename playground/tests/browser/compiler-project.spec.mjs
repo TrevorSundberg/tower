@@ -214,7 +214,10 @@ test('editable compiler reuses a converged object set and rejects a new shadowin
       equalIR:result.stats.timings.filter(unit => unit.irHit).map(unit => unit.entry)};
     const shadow = {path:'units/tower.tower',text:'import missing_shadow_dependency;'};
     const failed = await build({...successor(result,5),files:[...recipe.files,shadow]},result.retained);
+    const repaired = await build(successor(result,5),failed.returnedInputs);
+    if (repaired.error) throw new Error(repaired.error);
     return {units:recipe.units.length,stockLLVM,hashes:cold.hashes,misses,warm,supportsReads,comment,
+      repair:{hits:repaired.stats.objectHits,compiles:repaired.stats.timings.length,links:repaired.linkStats.calls,hashes:repaired.hashes},
       error:failed.error,published:!!(failed.retained || failed.modules)};
   });
   expect(receipt.stockLLVM).toBe(receipt.hashes.llvm);
@@ -235,4 +238,5 @@ test('editable compiler reuses a converged object set and rejects a new shadowin
   }
   expect(receipt.error).toContain('missing_shadow_dependency');
   expect(receipt.published).toBe(false);
+  expect(receipt.repair).toEqual({hits:receipt.units,compiles:0,links:[],hashes:receipt.hashes});
 });

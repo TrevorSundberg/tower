@@ -82,8 +82,9 @@ self.onmessage = async ({data}) => {
       result = await linkCompiler({...options,inputs});
       result.stats = {...stats,objectHits:hits};
     } else {
-      data.retained = undefined;
       if (!packaged) key = undefined;
+      // Drop an incompatible set before collecting its bounded replacement.
+      if (key) data.retained = undefined;
       result = await buildCompiler({...options,collect:!!key,onObject(_unit,bytes,host,receipt) {
         if (!key) return;
         totalBytes += bytes.buffer.byteLength;
@@ -107,5 +108,10 @@ self.onmessage = async ({data}) => {
     // to this generation's linker. A changed generator retires the entire set.
     const retained = key && stockLLVM === result.hashes.llvm ? {key,objects,receipts} : undefined;
     postMessage({id,...result,packagedGeneratorHash,retained},compilerObjectTransfers(retained));
-  } catch (error) { postMessage({id,error:error.message || String(error)}); }
+  } catch (error) {
+    // Only the buffers borrowed from the admitted generation can go back.
+    // Edited unit results and partially collected receipts are build-local.
+    const returnedInputs = data.retained;
+    postMessage({id,error:error.message || String(error),returnedInputs},compilerObjectTransfers(returnedInputs));
+  }
 };
