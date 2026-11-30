@@ -228,13 +228,17 @@ fn window_request_desktop_placement(window: NativeWindow*, display: u32): bool {
     return window_error("position fullscreen window on requested display");
 }
 
-fn window_commit_mode(window: NativeWindow*, requested: RequestedWindowMode): bool {
+fn window_request_fullscreen(window: NativeWindow*, requested: RequestedWindowMode): bool {
     if requested.mode == WindowMode.Desktop && requested.display != 0
         && !window_request_desktop_placement(window, requested.display) { return false; }
-    if (requested.mode == WindowMode.Desktop || requested.mode == WindowMode.Exclusive) && !SDL_SetWindowFullscreen(window, true) {
-        if requested.mode == WindowMode.Desktop { return window_error("enter desktop fullscreen"); }
-        return window_error("enter exclusive fullscreen");
-    }
+    if SDL_SetWindowFullscreen(window, true) { return true; }
+    if requested.mode == WindowMode.Desktop { return window_error("enter desktop fullscreen"); }
+    return window_error("enter exclusive fullscreen");
+}
+
+fn window_commit_mode(window: NativeWindow*, requested: RequestedWindowMode): bool {
+    if (requested.mode == WindowMode.Desktop || requested.mode == WindowMode.Exclusive)
+        && !window_request_fullscreen(window, requested) { return false; }
     if !SDL_SyncWindow(window) { return window_error("synchronize mode change"); }
     return true;
 }
