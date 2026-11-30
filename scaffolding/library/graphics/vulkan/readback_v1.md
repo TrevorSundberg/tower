@@ -2,17 +2,11 @@
 
 Tower base `a580e70af42e67d5309c4121737fa9e21652a9dd`. The CPU copy and
 oracle are at `3dd5f11f`, the backend at `dc3c135a`, and the executable
-fixture at `f6b850ab`. This slice belongs to Tower rendering. Draw owns its
-C implementation. Its source revision was unavailable to this Tower-only
-worker and remains a dependency for a cross-project comparison.
-
-The rendering review verified this synchronous Linux x64 reference on an RTX
-3090 with a 20-byte destination span. Draw's C oracle at
-`36f61b4b312e41846742985bab4884f99f2c62ed` lends 24 bytes from the same
-offset. Both layouts have the same 16 active bytes and the same guarded
-32-byte result. A hardware replay with the 24-byte loan is pending. The
-planned common submission handle and recoverable completion errors also
-require separate implementation and tests.
+fixture at `f6b850ab`. Draw owns its C implementation. The rendering review
+at `cf53212c` identifies Draw's C oracle as
+`36f61b4b312e41846742985bab4884f99f2c62ed`. Tower's 24-byte fixture at
+`f0183813` reproduced the previous 20-byte receipt's active and guarded
+outputs on the RTX 3090 and separately on llvmpipe.
 
 ## Byte layout exercised by this fixture
 
@@ -26,14 +20,16 @@ There are zero draws. Each row contains two consecutive RGBA texels.
 | 4–11 | 112233ff112233ff |
 | 12–15 | a5a5a5a5 |
 | 16–23 | 112233ff112233ff |
-| 24–31 | a5a5a5a5a5a5a5a5 |
+| 24–27 (second row padding) | a5a5a5a5 |
+| 28–31 (trailing guard) | a5a5a5a5 |
 
 The caller provides 32 bytes initialized to `a5`, an offset of 4, a writable
-span of 20 bytes measured from that offset, and a row pitch of 12.
+span of 24 bytes measured from that offset, and a row pitch of 12.
 Source and destination allocations must be live and disjoint. Validate both
 full active ranges before copying the first byte. The CPU control places
 `01234567` and `abcdefgh` at source offsets 0 and 256 in 264 bytes.
-The whole-buffer literal oracle detects a row swap or a copied padding byte.
+The marker must pass with both the contractual span and the exact-fit span of
+20. Each CPU case starts with fresh guards and compares all 32 bytes.
 A destination pitch of 7, span of 19, or source length of 263 must fail with
 all 32 bytes preserved.
 
@@ -54,7 +50,10 @@ fence. It maps the whole staging allocation and invalidates that whole range
 when its memory lacks HOST_COHERENT. It copies eight bytes per row into the
 caller span, unmaps, destroys the objects and releases their memory. A failed
 wait takes the device-idle recovery path before cleanup. An undrainable
-device other than device loss terminates the process with a diagnostic.
+device other than device loss terminates the process with a diagnostic and
+the resources still live. The caller must keep its destination writable
+and its queue exclusively available through the synchronous return.
+Asynchronous submission handles and recoverable retirement remain design work.
 
 ## Build and run
 
@@ -108,21 +107,38 @@ providing its missing EGL dispatch library in a private SDK.
 | Returned rows 0 and 1 | 112233ff112233ff each | 112233ff112233ff each |
 | Guards / validation warnings and errors / exit | Intact / 0 / 0 | Intact / 0 / 0 |
 
-Both runs produced tight active SHA-256
+The 24-byte runs each submitted once. SHA-256 of the two observed rows was
 `f02bfdb41309299de61af6a7613ead6e48ee54f0a5bcdab58078f87cf5baeb88`.
-The hardware exposes only coherent host-visible memory types. Execution on
-noncoherent memory and the device-loss path remain open. The address-only
-sanitizer run passed. LeakSanitizer reported 3,511 bytes in eight allocations
-with validation-layer allocation stacks. Explicitly freeing the command buffer
-or resetting the pool did not change the leak report. ThreadSanitizer failed
-at startup because the container denied its personality request. The repository
-has no native Tower UBSan profile. This assignment collected no timings.
+SHA-256 of all 32 caller bytes was
+`19e6f721a40fd19ec72a3985f0a91989fb4c3faa85f7b207088a80922303d374`.
+The hardware exposes only coherent host-visible memory types. Noncoherent
+invalidation, device loss and undrainable recovery remain unexercised.
+
+With the same ICD, compiler and Khronos validation layer 1.3.239, the full
+ASan+LSan run exited 1 (3,511 bytes in eight allocations). The separate
+`readback_layer_probe.tower` at `9d4f7286` creates and destroys one pool.
+Its `pool` mode exited 0. Its `allocate` mode added one primary command
+buffer, destroyed the pool, device and instance, and exited 1 (3,280 bytes
+in five allocations). It uses no image, readback buffer, queue submit or
+Tower heap allocation. Keeping the layer mapped identifies allocation frames
+in its DSO, including a path through `vkAllocateCommandBuffers`.
+
+Recording the original clear and copy, then destroying the unsubmitted pool,
+reproduced all 3,511 bytes. Four repetitions on one live device reported
+14,044 bytes in 32 allocations. The diagnostic full run with the layer
+enabled and synchronization validation omitted exited 0. These results
+localize retention to synchronization validation in this layer build.
+TSan exited 139 before main at its denied personality request. Native Tower
+UBSan coverage is unavailable.
 
 The original compiler-manager fixture was unavailable in the authorized Tower
 ref trees, including main, gh-pages, the two bootstrap/linker tags and the
 indexed-indirect rendering ref advertised during validation. The byte contract
-above supplied the oracle. SHA-256 of `readback_oracle.tower` is
+above supplied the oracle. SHA-256 of the prior `readback_oracle.tower` was
 `eafff14f025e76b67a99b7f8e79a72fb89691d10034f496390b5e2fe4e456b66`.
-The original fixture checksum and Draw revision remain open for the rendering
-manager. The assignment archive contains raw stdout/stderr, exits, checksums,
-capability dumps, failed attempts and the incremental Git bundle.
+The 24-byte version has SHA-256
+`b74c48a8da072dcd235efbcb06b2fe64f6f9ce588957e3b67d7fa7d1a5465e44`.
+The original compiler-manager fixture checksum remains unverified. Assignment
+`d3572146-3852-4f2b-8d29-ad6bfc901a5e` includes scripts to reproduce the
+pinned builds, hardware/software runs and lifetime probes, raw logs, exit
+codes, observed bytes and the incremental Git bundle.
