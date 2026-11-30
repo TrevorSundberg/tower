@@ -1,0 +1,4 @@
+import tower;
+import guards;
+extern fn exit(code: i32): void;
+exit(main());

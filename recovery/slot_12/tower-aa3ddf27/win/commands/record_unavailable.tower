@@ -1,0 +1,17 @@
+
+// Qualification-only enumeration boundary. Capture still sees the driver's
+// complete list. Exclude IMMEDIATE only on the list return to the PE caller.
+fn recorder_surface_modes(physical: VkPhysicalDeviceHandle*, surface: VkSurfaceHandle*, count: u32*, modes: u32*): i32 {
+    var result = vkGetPhysicalDeviceSurfacePresentModesKHR(physical, surface, count, modes);
+    if result != 0 || modes == null { return result; }
+    var retained: u32 = 0;
+    for (var i: u32 = 0; i < *count; i++) {
+        if modes[i] != convert(u32, QueuePresentMode.Immediate) {
+            modes[retained] = modes[i];
+            retained++;
+        }
+    }
+    puts("qualification recorder excluded IMMEDIATE from returned list");
+    *count = retained;
+    return result;
+}
