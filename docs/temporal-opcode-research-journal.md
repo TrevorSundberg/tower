@@ -167100,3 +167100,47 @@ existing download, with no binary or performance change. Hardware Wayland
 presentation remains open for this shader. The worker lacked access to the
 NVIDIA render node for GLES2 composition, and NVIDIA exposed no present
 queue for the Pixman surface.
+
+### Desktop fullscreen from the relocated Linux castle
+
+Host 10, assignment `45ea5de6-c2f6-42b6-a1d2-ac5617485f0b`.
+The `747b14c9` producer receipt covers 1,622,175 bytes, SHA-256
+`9ea3df7ed22fc3ab22386d0ef561cf21b1f1218f7dbb9bb182a4663d3a2e128c`.
+The assignment manifest listed zero required members. All 984 files in
+the producer's SHA256SUMS verified. The game was built at `f1b0892a`.
+At public integration `c79d00c9` the verified Linux x64 bootstrap and
+producer's one-job LLVM 19.1.7 recipe reproduced its game object, runtime
+object and complete ELF byte for byte. The package uses the supplied ELF.
+[Recipe and full archive and member digests](../scaffolding/examples/linux_window/README.md#reproduce-the-linux-game-archive)
+
+The recipe still obtains its launcher, SDL 3.2.24 and notices from
+the pinned `b63a32f8` archive. The extracted archive passed all 16
+checksums. Against `ad2b4b0f`, the ELF, source link in README and
+SHA256SUMS changed. All other files compared equal. On Debian 12,
+EPYC 7302, 32 logical CPUs and a quota of 15.36 CPUs, we ran one
+warmup and three alternating measured assemblies per recipe under
+umask 077, one recipe at a time. Every archive compared equal to its
+checked-in version. Old/new warm wall times were 0.31/0.32 s, CPU
+0.32–0.33/0.33–0.34 s and peak RSS 3,364/3,112 KiB.
+
+From an unrelated empty directory the producer's capture driver ran the
+extracted `open --list-display-modes`, then `open --display 1 --desktop
+--adapter 0 --frames 36`. The offers matched the packet. The live process
+matched the packaged ELF and mapped the relocated SDL. Both the observer
+shared object and Sway configuration matched the producer's bytes. Sway 1.7,
+wlroots 0.15.1, headless Pixman with direct scanout disabled, used a focused
+1280×800 primary. The secondary was 1600×1000 at scale 2 and 60 Hz.
+The game selected Mesa 22.3.6 llvmpipe (LLVM 15.0.6, software adapter 0),
+FIFO with one llvmpipe worker. Game and compositor exited 0.
+
+The observer matched every buffer commit to a successful presentation and
+a complete XRGB8888 capture on the same output and sequence. All three
+primary buffers matched the reviewed desktop (`19cea8d6…55b6`).
+Secondary sequences 2 and 3 matched the reviewed secondary desktop
+(`83484b8b…f475`). From sequence 4, each of the remaining 37 buffers
+matched all 6,400,000 bytes of the accepted settled castle (`82801ba2…a4ec`).
+The bounded run counted 36 frames in 0.84 s wall, 0.22 s CPU and 72,988
+KiB peak RSS. The observer sampled startup on virtual outputs. Earlier
+transition, refusal, exit and sanitizer controls apply to the identical
+ELF and packaged SDL. Physical Wayland scanout remains unverified.
+[Producer runs and coverage](#first-desktop-fullscreen-castle-frame-on-the-selected-wayland-output)
