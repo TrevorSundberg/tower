@@ -502,6 +502,24 @@ artifact contains the original CoreGraphics display snapshot, SDL and
 CoreGraphics offers, both game processes' streams and exits, two color
 captures, and the desktop checks after rejection and graceful quit.
 
+For an ordinary application built from a specific release, the Apple silicon
+job in `macos_window.yml` accepts a full `display_modes_revision` commit.
+The package job records that application revision and builds the inventory
+observer from the workflow revision. The native check launches
+`Contents/MacOS/TowerVulkanWindow --list-display-modes` outside the bundle.
+It compares every line with a separate SDL reader, keeps both raw integer
+refresh fields, and replays the listing with window and Vulkan breakpoints.
+It then checks a listed primary-display offer with the Quartz restoration
+observer. The `display-report/` directory includes partial observations on
+failure. After verifying and extracting a same-run transport on an arm64
+Mac, the check can also be run directly.
+
+```bash
+(cd transport && shasum -a 256 -c archive.sha256 && tar xzf Tower-Shader-Window-macOS-universal.tar.gz)
+PATH="$(brew --prefix coreutils)/bin:$PATH" \
+  scaffolding/examples/macos_window/check_display_modes.sh transport display-report
+```
+
 `display/offers.log` records the requested rational rate. When several
 timings are available, the observer prefers a smaller resolution, then a
 refresh-only change, then a larger mode. If SDL offers only the original
