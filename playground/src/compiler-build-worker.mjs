@@ -1,10 +1,12 @@
+import {compilerObjectTransfers} from './compiler-selection.mjs';
 import {getCompiler, useCompiler} from './compiler-runtime.mjs';
 import {fetchBytes} from './fetch-bytes.mjs';
-import {buildCompiler, linkCompiler} from './compiler-build.mjs';
+import {buildCompiler, compileUnits, linkCompiler} from './compiler-build.mjs';
 import {compilerUnitMessages, objectHost} from './compiler-unit.mjs';
 // A single transferred object set. The page owns it only between Builds.
 const maxObjectBytes = 4 * 1024 * 1024;
 const maxObjectCount = 64;
+const maxReceiptBytes = 32 * 1024 * 1024;
 const unitMessages = compilerUnitMessages((data,transfer) => postMessage(data,transfer ?? []));
 self.onmessage = async ({data}) => {
   if (data.type === 'prepare' || data.type === 'compile') { await unitMessages(data); return; }
@@ -20,12 +22,15 @@ self.onmessage = async ({data}) => {
     const available = navigator.hardwareConcurrency;
     const workers = Math.min(requested, recipe.units.length, Number.isSafeInteger(available) && available > 0 ? available : 1);
     const loaded = await getCompiler('./tower-llvm.wasm.gz');
-    const packaged = files.length === recipe.files.length && files.every(({path,text},i) =>
-      path === recipe.files[i].path && text === recipe.files[i].text);
-    // stockLLVM is the hash of the selected module, established by linking the
-    // packaged sources with the bundled compiler. Never trust edited generators
-    // to report their own inputs. An unbundled host has no executable stamp.
-    const reusable = objectHost && packaged && compiler?.llvm && stockLLVM &&
+    const samePaths = files.length === recipe.files.length && files.every((file,i) => file.path === recipe.files[i].path);
+    const edits = samePaths ? files.filter((file,i) => file.text !== recipe.files[i].text) : [];
+    const packaged = samePaths && !edits.length;
+    // Only a replacement inside the existing canonical source namespace can
+    // use positive resolver reads. New shadowing paths and grammar initialization
+    // inputs require a full build. Never accept a receipt from an edited generator.
+    const changed = samePaths && edits.length === 1 && /^compiler\/(?:[a-zA-Z0-9_]+\/)*[a-zA-Z0-9_]+\.tower$/.test(edits[0].path)
+      ? edits[0].path : undefined;
+    const reusable = objectHost && (packaged || changed) && compiler?.llvm && stockLLVM &&
       recipe.units.length <= maxObjectCount;
     let key;
     if (reusable) {
@@ -36,25 +41,55 @@ self.onmessage = async ({data}) => {
     const options = {compiler:loaded.compiler, recipe, files, workers,
       createWorker:() => new Worker(new URL('./compiler-build-worker.js',import.meta.url),{type:'module'}),
       support:name => fetchBytes('./compiler/'+name), progress:phase => postMessage({id,phase})};
-    let objects = [], totalBytes = 0, result;
+    let objects = [], receipts = [], totalBytes = 0, receiptBytes = 0, result;
     if (key && data.retained?.key === key) {
-      objects = data.retained.objects;
+      ({objects,receipts = []} = data.retained);
       const inputs = Object.fromEntries(recipe.units.map(({object},i) => [object,objects[i]]));
+      let stats = {workers:0,peak:0,timings:[]};
+      let hits = objects.length;
+      if (changed) {
+        // Validate the complete VFS upload, even if no unit reads the edit.
+        loaded.compiler.configureModules({entry:recipe.entry,files,library:'.'});
+        const priorObjects = new Map();
+        const units = recipe.units.filter(({object},i) => {
+          if (loaded.compiler.sparesObject(receipts[i],changed)) return false;
+          if (receipts[i]?.raw) priorObjects.set(object,{raw:receipts[i].raw,object:objects[i],host:objectHost});
+          return true;
+        });
+        hits -= units.length;
+        if (units.length) {
+          const compiled = await compileUnits({...options,recipe:{units},workers:Math.min(workers,units.length),priorObjects});
+          Object.assign(inputs,compiled.inputs);
+          stats = compiled.stats;
+        }
+      }
       result = await linkCompiler({...options,inputs});
-      result.stats = {workers:0,peak:0,timings:[],objectHits:objects.length};
+      result.stats = {...stats,objectHits:hits};
     } else {
       data.retained = undefined;
-      result = await buildCompiler({...options,onObject(_unit,bytes,host) {
+      if (!packaged) key = undefined;
+      result = await buildCompiler({...options,collect:!!key,onObject(_unit,bytes,host,receipt) {
         if (!key) return;
         totalBytes += bytes.buffer.byteLength;
         if (host !== objectHost || totalBytes > maxObjectBytes) {
           key = undefined;
-          objects = [];
-        } else objects.push(bytes);
+          objects = []; receipts = [];
+          return;
+        }
+        objects.push(bytes);
+        if (receipt && receiptBytes + receipt.reads.byteLength > maxReceiptBytes) receipt = undefined;
+        if (receipt) {
+          receiptBytes += receipt.reads.byteLength;
+          if (receiptBytes + (receipt.raw?.byteLength ?? 0) > maxReceiptBytes) receipt.raw = undefined;
+          receiptBytes += receipt.raw?.byteLength ?? 0;
+        }
+        receipts.push(receipt);
       }});
     }
     const packagedGeneratorHash = packaged && !compiler?.llvm ? result.hashes.llvm : undefined;
-    const retained = key && stockLLVM === result.hashes.llvm ? {key,objects} : undefined;
-    postMessage({id,...result,packagedGeneratorHash,retained},retained ? objects.map(object => object.buffer) : []);
+    // These are always the original packaged products. Edited objects go only
+    // to this generation's linker. A changed generator retires the entire set.
+    const retained = key && stockLLVM === result.hashes.llvm ? {key,objects,receipts} : undefined;
+    postMessage({id,...result,packagedGeneratorHash,retained},compilerObjectTransfers(retained));
   } catch (error) { postMessage({id,error:error.message || String(error)}); }
 };

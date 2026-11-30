@@ -135,6 +135,17 @@ export fn tw_llvm_compile_options(text: u8*, length: usize, flags: u32, environm
     return result;
 }
 
+// The coordinator holds the matching object, exact generator and object-host
+// identity. No checked pointer or LLVM context crosses the worker boundary.
+export fn tw_llvm_check_library_object(text: u8*, length: usize, environment: void*, previous_raw: u8*): u8* {
+    var state = llvm_worker();
+    var backend = state.source.backend;
+    backend.previous_raw = previous_raw;
+    defer { backend.previous_raw = null; }
+    var library_object: u32 = 3;
+    return backend_source_compile(state.source, text, length, library_object, environment, state.foundation_error.data);
+}
+
 export fn tw_llvm_compile(text: u8*, length: usize): u8* {
     return tw_llvm_compile_options(text, length, 0, null);
 }
