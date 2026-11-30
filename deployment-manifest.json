@@ -44,6 +44,7 @@
     "downloads/c589c440-temporal-resources.tar.gz": "240efdc7daa5a33e3f47fb0c5a212ab2f1178026538ff024513a7a68cdea4d42",
     "downloads/cf0eac05-temporal-resources.tar.gz": "c9c3adfeb5e7ff90859b44d6745e5a2caa70bef08985866f941f7e2d3b7caad1",
     "downloads/ebbb0270-linux-x64.tar.gz": "3f447dd8bd9e3d1f1d23fbbbee22124c8aee105f38c69d7a7e662f877b668c04",
+    "downloads/f6229d1e-native-script-example.tar.gz": "2856b362ca8a154b5b3821b9d5429cd68781acf629259a07d6716adb342e18dc",
     "downloads/fafc398a-linux-x64.tar.gz": "3ec9444eb483a32792052a9a4f28c8636b45c6aa76c424ca1c2cc966a762e57b",
     "downloads/install.sh": "18c41af8838eeafe2abaf8310fd3f98d296b063124a0cdc5fc2bdae9edd4fd88",
     "downloads/temporal_fare_meter.html": "3d798a9b35bc0f655c694438815ba3fe462df87a92e857cbb018f3668bc74df1",
@@ -9898,6 +9899,16 @@
         "temporal_receipt/receipt.css": "b66f710214d5c5e2340c27b6aac7f219bb7b05f115eefa7b995ff02641c369ed",
         "temporal_receipt/receipt.mjs": "c38f735b041ff305a33ab9bce1e50fcbfee93f52559d75e56639b6c6048363d6",
         "downloads/temporal_fare_meter.html": "3d798a9b35bc0f655c694438815ba3fe462df87a92e857cbb018f3668bc74df1"
+      }
+    },
+    "nativeScriptExample": {
+      "sourceCommit": "f6229d1e33f917de4e9f9a357725f6317a1ad7da",
+      "traceSourceCommit": "79f49b7185383c36e9f9b3de3040e6b19a3bf4eb",
+      "producer": "c356ac59-4240-4775-b177-7d8439a19f47",
+      "evidenceSha256": "623da84c0e7fcffe64b02a1dc64bb3c387078222f90e28d1294deed0966466cd",
+      "tracedExecutableSha256": "4491c7256b9853fe91fe7286c03db1b503af5606019aeb7f3c2d0f7c43ff85e5",
+      "assets": {
+        "downloads/f6229d1e-native-script-example.tar.gz": "2856b362ca8a154b5b3821b9d5429cd68781acf629259a07d6716adb342e18dc"
       }
     }
   }
