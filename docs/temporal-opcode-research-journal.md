@@ -164198,3 +164198,55 @@ launch failed resolving the private SwiftShader DLL, as recorded above.
 The manager owns native follow-up. This packaging change reuses both
 qualified binaries byte for byte and introduces no rendering or compiler
 performance change.
+
+**Relocated download on host 11.** After extraction, the whole folder was
+moved to `moved download/Castle on Windows`. All launches used an unrelated
+working directory. COFF imports include SDL3.dll and vulkan-1.dll. Process
+maps show the relocated SDL, Wine's Vulkan bridge and NVIDIA's installed
+libraries. Debian 12 x86-64, Wine 8.0, TigerVNC 1.12 and Openbox exposed one
+1440×900, 60/1 Hz display (SDL ID 1). The game selected adapter 0, discrete
+Quadro RTX 6000, NVIDIA 615.71.10, driver ID 4, device UUID
+`26f60f6cead65faf0253a959b2e93a2d`, graphics/present family 0.
+
+The no-argument launch presented a decorated 720×450 client and exited 0
+on Alt+F4. The selected launch (`--display 1 --desktop --frames 480`)
+completed all 480 presentations at 1440×900. The separate placement
+observer checked the foreground game HWND on display 1, the white tile
+edge and both background COLORREFs `bf9f20` and `2060df` in each launch.
+ID 4294967295 returned 1 with the missing-display diagnostic before any
+swapchain report. The complete 28-offer listing matched byte for byte after
+all three cases. An initial harness assertion expected a bounded-frame
+summary on interactive close. The ordinary close path reports the first
+presentation and returns 0. The rerun checked that contract and retained
+the exact frame-count assertion for the bounded launch. A fresh Debian
+Wine prefix needed its system32 zlib1.dll before the first wineboot. No
+Wine files are in the ZIP. Native vendor-WDDM execution of the relocated
+archive and placement on a secondary display remain open.
+
+**Packaged site.** The Tower asset packager was built from the public
+bootstrap with one job. On the clean parent, the normal synthetic packaging
+fixture took 4.49 s wall, 3.63 s CPU, 100,436 KiB peak RSS. With the new ZIP
+and file comparison it took 4.76 s wall, 4.12 s CPU, 125,504 KiB. These
+single host 11 process observations include the fixture's repeated builds
+and archive comparisons. Both used the Xeon E5-2699 v4, CPUs 0–87 and
+a 10.56 CPU cgroup quota. Game and compiler executable bytes are unchanged.
+
+The source replay on journal-only main `b20a075e` produced download commit
+`d1c3c47f`. With the Jenkins receipt held aside at the same boundary as
+the original packaging, the packager reproduced every parent asset hash.
+A first comparison that included the separately written receipt found
+exactly that additional path. Its original bytes and all prior provenance
+are preserved. The delta against Pages `a367211e` has three files, the
+downloads page, the ZIP and the manifest. All 192 candidate manifest hashes
+verified. Its SHA-256 is
+`bc0f6bc1105fedfbd202cd63dc1f2770ddb05dafa6bfb3e497a7dc39a3bfd231`.
+Local Pages candidate `ed1b3c24` records those bytes.
+
+The normal packaging fixture passed, including its missing-input rejections.
+Playwright 1.65.1 and Chromium 159.0.8154.6 downloaded all three desktop
+archives at 1440×1000 and emulated Pixel 7 at 393×851 on loopback.
+The local deployment verifier also checked compiler/editor behavior on
+desktop and mobile. The packet contains the two Git refs, exact Pages
+delta, checksums, replay commands, observations and diagnostics. Atomic
+publication, hosted download verification and Jenkins status belong to
+the rendering manager after acceptance.
