@@ -166269,6 +166269,73 @@ of 357/656, 319/608 and 89/160 of one UNORM code, respectively. Both
 The live GPU run used worker 825de0e4. The integrated executable and
 checker were built and exercised locally with the retained desktop data.
 
+### Relocating the three-quarter Linux vertex-color sample
+
+Host 12, assignment 59e0a101, started the release from public main
+`b4f161586d2125fa63d0b701e6999244a645bd7e`. The original package recipe
+extracted a flat-only executable and two stages from c532e243. Its existing
+`open` already changes into the package directory and supplies
+`--bound-vertex` to `run`. The planned acceptance check uses that launcher
+from another directory, through the ordinary C edit and resize, and compares
+all three X11 crops with the qualified 9bfec507 packet. That input matched
+SHA-256 `2250ba1fab990a28c8d17d0a122329c4e76b01de6a8656f363a252d89abba059`
+and all 418 indexed files passed verification.
+
+The checked bb8ff1d4 compiler archive matched
+`1448e04120b9b3e6918282878556b77f4a6cd9d8d541a1085c56b36079c3fe07`
+and its 74 internal hashes. The ordinary Linux sample build used LLVM 19.1.7,
+the published host runtime, one job for the window and the 5824adeb SDL.
+The host lacks a system cc. The completed build used the producer’s cc driver
+with the host's staged Debian Clang/LLD sysroot. The initial timing command
+also needed the staged GNU time. The resulting executable has name-only
+DT_NEEDED entries for SDL, Vulkan, libatomic and libc, and imports through
+GLIBC_2.34. Both selected SPIR-V files compare equal to the extracted
+modules in the 9bfec507 hardware trace.
+
+The archive `tower-vertex-color-b4f16158-linux-x64.tar.gz` is 1,300,623 bytes,
+SHA-256 `a4224b17192a11e506b2e4c0f48c7162b0006dcde655414e017857937a8384ec`.
+The release recipe pins the executable, launcher and five modules, reuses the
+original dual-backend SDL and notices, and hashes all 21 payloads. Two fresh
+stages yielded identical archives. On the EPYC 7282 (affinity 0–31), with
+ordinary filesystem caching and one gzip process per run, assembly took
+0.36/0.37 s wall, 0.37/0.37 s CPU and 3,096/3,084 KiB peak RSS. The change
+is confined to packaging, its presentation and the observer. Compiler, GPU
+performance and sanitizer measurements were outside this qualification.
+
+From outside a relocated directory containing spaces, the packaged `open`
+with no arguments launched `tower_vulkan_window --bound-vertex`. C swapped
+the two triangle colors. Both cropped images matched the earlier 19f80510
+archive. On all three selections procfs identified the executable, cwd and
+SDL mapping inside the relocation. File traces of the two perspective modes
+opened `perspective_vertex.spv` alongside `three_quarter_fragment.spv` or
+`smooth_fragment.spv`. Removing the scaled fragment from a separate
+extraction, with its correct bytes in the caller's directory, returned 1
+before presentation. Substituting the unscaled fragment in the package
+input also returned 1 and left the requested output absent.
+
+The existing X11 checker launched the extracted game from its capture
+directory using `PACKAGED_OPEN`. The private 800×600 TigerVNC 1.12.0 X11
+desktop ran Openbox 3.6.1 without a separate compositor. SDL used Xlib and
+selected the discrete NVIDIA GeForce RTX 3090, driver 565.57.01, UUID
+`cd3d9791fe794e0b3ec29fc16b74d31c`. Graphics and presentation used family 0
+with three BGRA8 UNORM images and FIFO. The three-quarter oracle passed all
+22,528 RGB centers. Each PPM also compared byte for byte with the qualified
+host-11 crop. Both runs used one window throughout the edit and resize.
+
+| Capture | Extent | Four red probes | P6 SHA-256 |
+| --- | --- | --- | --- |
+| Original | 64×32 | 22, 45, 26, 44 | `dabe328781642713077eabd846f15bbf4f1afa1b42e2fe0f809d45a43911ec05` |
+| C edit | 64×32 | 29, 61, 28, 51 | `52e691a22b95414cda41ea0715b2f5887f3ec1a0fd4e6ade9830aa3f0510d683` |
+| Edited after resize | 192×96 | 29, 61, 28, 51 | `673391afa1fb38f2c449d09cfdd2527a41a5068ad09c1dd1f59a900535bc6fab` |
+
+The three unscaled PPMs matched the packet's unscaled control. The
+ordinary development launcher also reproduced the scaled crops. The
+checker confirmed Khronos synchronization validation and normal window
+close in each run. This release was checked on X11. Wayland and physical
+scanout were outside this run. Publication, the hosted download and the
+Jenkins receipt belong to the rendering manager. [Build, package and pixel
+check commands](../scaffolding/examples/shader_vertex_color/README.md#run-the-linux-vertex-color-sample)
+
 ### Perspective editor frames with the compatibility route unavailable
 
 Assignment `a1a6564f-0216-5caf-96fc-d99528c2f8e4` qualified the editor
