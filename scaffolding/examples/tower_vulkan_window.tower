@@ -117,10 +117,15 @@ fn run_window_frames(window: NativeWindow*, options: WindowOptions*, requested: 
     var fullscreen = WindowMode.Desktop;
     if requested.mode == WindowMode.Exclusive { fullscreen = WindowMode.Exclusive; }
     var report_mode = true;
+    var removed_display: u32 = 0;
     loop {
         var event: NativeEvent;
         while SDL_PollEvent(&event) {
             if event.kind == SdlQuitEvent { return present_release(&ctx, &swap); }
+            if event.kind == SdlDisplayRemoved {
+                var removed = bits(NativeDisplayEvent*, &event);
+                if SDL_GetDisplayForWindow(window) == removed.display { removed_display = removed.display; }
+            }
             if !fullscreen_after_map && window_alt_enter(&event) {
                 // SDL remembers the windowed placement, including live resizes.
                 var flags = SDL_GetWindowFlags(window);
@@ -136,14 +141,16 @@ fn run_window_frames(window: NativeWindow*, options: WindowOptions*, requested: 
             }
         }
         var state: WindowState;
-        if !window_state(window, &state) { return false; }
+        if !window_read_state(window, &state, removed_display) { return false; }
         if !fullscreen_after_map && (report_mode || state.display != swap.display) {
             report_mode = false;
             readback_number("effective_window_mode", convert(u32, state.mode));
-            readback_number("display_width", convert(u32, state.current.width));
-            readback_number("display_height", convert(u32, state.current.height));
-            readback_number("refresh_numerator", convert(u32, state.current.numerator));
-            readback_number("refresh_denominator", convert(u32, state.current.denominator));
+            if state.display == 0 { puts("waiting for window display association"); } else {
+                readback_number("display_width", convert(u32, state.current.width));
+                readback_number("display_height", convert(u32, state.current.height));
+                readback_number("refresh_numerator", convert(u32, state.current.numerator));
+                readback_number("refresh_denominator", convert(u32, state.current.denominator));
+            }
         }
         var color: VkClearValue = default;
         color.float32[3] = 1.0;
