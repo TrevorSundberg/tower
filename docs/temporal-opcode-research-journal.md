@@ -166907,3 +166907,99 @@ The web compiler recipe includes the modified backend source. Assignment
 of the matching native SDK and browser compiler. Assignment
 `8c3653fa-eb7d-5d63-9596-0c7bb928b521` owns the private pointer lifetime
 case and the next ordinary body-entry measurement.
+
+### First desktop-fullscreen castle frame on the selected Wayland output
+
+Host 12, assignment `747b14c9-c6fd-4b3c-9f04-85df8d069f2a`. The
+`85354934` Linux archive (SHA-256
+`d8f6b937095c1863dcd9948394d6e15b3f85f3140a14c9ca11e32d98978cd51b`)
+and its 16 members verified. The `b5b6b539` receipt
+(`a05df72cd480a38cbdb845c539f1159f06ee9b0fb67db2ad6904fcb8bcfcef8e`)
+had no separately required members. Its 720 indexed files verified. The same
+compositor observer, output configuration, SDL and castle bitmap were used.
+The worker's shared checkout contained prior local work, so a separate
+local main started at published `cd475b73`.
+
+With the primary initially focused, `./open --display 1 --desktop --adapter 0
+--frames 36` showed the decorated castle on HEADLESS-1 for one composition.
+The full primary buffer matched the retained 720×450 windowed control.
+The release requested desktop placement after its first mapping buffer. SDL
+then reported the correct selected ID and fullscreen extent. Those later
+reports could not detect the visible flash. The fix issues the selected
+desktop placement and fullscreen requests together before the first buffer
+commit. SDL uses the pending position even when Wayland refuses to position
+a floating toplevel. The existing post-map feedback and grant checks still
+gate frame counting, and the first Alt+Enter uses the saved client size.
+
+The source fix is `f1b0892a`, rebased onto published `fc77e81a`. A clean
+build with the checked-in x64 bootstrap and the sample's LLVM 19.1.7
+object/link recipe reproduced the tested candidate ELF
+`9f3e1f2b5034ad8539f98a23d593b2bae79b3e0f13db30e0b917c93ddad1816c`.
+The unmodified `cd475b73` source build reproduced the release's visible
+sequence. The released ELF and packaged SDL 3.2.24 matched the prior receipt.
+
+Six alternating release/candidate pairs used Sway 1.7, wlroots 0.15.1,
+headless Pixman with `-D noscanout`, software Vulkan adapter 0 (Mesa
+22.3.6 llvmpipe, LLVM 15.0.6), FIFO and `LP_NUM_THREADS=1`. SDL ID 2 was
+the focused 1280×800 primary. ID 1 was HEADLESS-2, 800×500 logical at
+scale 2, 1600×1000 physical at 60 Hz. Both outputs had a captured desktop
+before each launch. The observer joined every output buffer commit to its
+successful presentation and complete XRGB8888 capture by output and sequence.
+
+| Six launches per arm | Released ELF | Fixed ELF |
+| --- | ---: | ---: |
+| Primary compositions showing castle / all captured | 6 / 42 | 0 / 18 |
+| Visible time per primary flash | 35.060–37.058 ms | 0 presentations |
+| First secondary castle sequence per launch | 5 | 4 |
+| Pixels different from settled castle in that frame | 3,416 / 1,600,000 | 0 / 1,600,000 |
+| Launch marker to settled secondary composition | 355.880–361.797 ms | 117.820–131.677 ms |
+| 36-counted-frame process wall / CPU (user + system) | 1.13–1.17 / 0.21–0.26 s | 0.89–0.96 / 0.22–0.26 s |
+| Peak process RSS range | 72,836–74,136 KiB | 72,560–74,412 KiB |
+
+Each launch used a fresh game and compositor with a warm host page cache
+on the AMD EPYC 7282, 32 logical CPUs available, quota 15.36 CPUs. Timing
+includes the observer. The change reorders SDL calls on the main thread and
+reuses the initial-size fields. The RTX 3090 (565.57.01) was present. These
+runs measure software composition, with no physical connector or panel.
+
+Release primary sequence 6 matched the full retained decorated window
+(`7e1d3040…a79314`), followed by the original desktop at sequence 7. Secondary
+sequence 5 matched the retained transient composition (`78d009e0…7290`).
+From secondary sequence 6 the release showed the native castle
+(`82801ba2…a4ec`). This full buffer was the candidate's first and every
+subsequent visible castle. Its 66-pixel tiles, margins and two RGB values
+matched the supplied bitmap at every pixel. In each candidate the primary
+kept its original buffer (`19cea8d6…55b6`), and the client entered only the
+requested Wayland output. All twelve runs reported desktop mode 2, ID 1,
+1600×1000 drawable, 60000/1000 Hz and 36 counted frames, then exited 0.
+
+In the transition controls, Alt+Enter returned the same decorated client
+to 720×450 logical (1440×900 drawable) on the selected output. After moving
+to the primary and resizing, another fullscreen round trip restored the
+507×266 client at (386,278) exactly. Both arms restored both original
+desktops. The short startup sampler ended before the secondary's final
+desktop repaint. Extended runs recorded the final presented buffer and a
+separate grim capture on both outputs after client destruction. Layout and
+timing matched the pre-launch state. In the release-only bounded launch,
+keyboard focus ended on the secondary. In the fixed launch it stayed on the
+primary.
+
+The selected secondary exclusive and both selected primary exclusive controls
+and 1×/2× windowed controls reproduced every ordered raw hash in the reviewed
+packet. The exclusive Alt+Enter and unavailable-timing re-entry checks also
+passed. Both wrong-output exclusive requests, both missing-ID cases and the
+missing timing failed before a counted frame. The automatic placement smoke
+cases and both Tower display-mode tests passed. The instrumented 36-frame
+desktop launch completed under ASan with leak detection and under TSan.
+Six TSan starts exited 139 at the container's ASLR personality check. Start
+seven completed with no diagnostic. The packet includes link maps and IR
+access sites. SDL, Mesa and the compositor are external binaries. Tower
+source-level UBSan, other compositors and hardware Wayland scanout remain open.
+
+For replay, extract the worker packet as `evidence/` next to the reviewed
+packet extracted as `packet/`. Its report gives the SDK layout, checksummed
+inputs and build commands. Run `bash evidence/replay-startup.sh` followed
+by `bash evidence/check-startup.sh`. Use `check-exit.sh` for the extended
+captures and `check-desktop-transitions.sh desktop fixed-transitions` for
+the floating round trip. The source bundle and tested ELF are for manager
+integration and publication.
