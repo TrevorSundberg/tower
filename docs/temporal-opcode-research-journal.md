@@ -159182,3 +159182,130 @@ exit repair. These software-rendered runs establish window behavior on
 this Weston configuration. This documentation update changes no executable
 and introduces no new performance or sanitizer result. The independent
 floating borderless and Cairo title-bar test is queued as `23fcb465`.
+
+#### Native host reads across two script publications (host 10)
+
+The retained 75831e06 source bundle, oracle and owner trace matched the
+assignment manifest. On the assigned 10c76410 base, f5f615ef is an ancestor
+and the pair fixture is unchanged. Its original native ELF reproduced
+native.stdout on this worker, including the guarded score counts. The
+trial below tests a copied host input and records each host function with
+the frame-v1 profile. A single coordinator submits all accepted values
+after the resolver joins. The prior pair fixture remains the control.
+
+The first native trial changed 23/27 to 25/25 and kept sum 50 with one
+join and zero score entries. The following right edit produced 104. The
+final fixture strengthens this control by exchanging two *distinct* words
+at the balanced submission. It checks the same calculation against a
+fresh Checked Fast resolution of each side's full accepted source and input,
+including the mixed-generation row and the surviving code after refusal.
+
+**Observed result.** All 15 complete host results matched independently
+compiled, freshly interpreted guest revisions and freshly evaluated native
+host functions. This includes both submissions of the staggered edit, the
+refusal, three input revisions on surviving code, the independent input
+and the undos. The primary build overlaid the three Tower fixture files
+from `50c03275` on the requested public `f5f615ef802a` scaffolding. Its
+compiler was the attached 722cb137 SDK's `towerc` (SHA-256
+`9bacdff874ec7b28759b31589d4eaf9b646b873e045512eaa4bfa56265df4166`).
+The prebuilt backend/compiler service archives came from the published
+c04b594e SDK on the assigned 10c76410 base. Its 74 member checks passed.
+The final separate build used both compiler and archives from c04b594e
+and the worktree's sources. The existing guarded pair ELF also reproduced
+the supplied oracle, including all 24 static stdout comparisons. Its stdout
+SHA-256 was `dc7ca121a8eaa047ff1932e3c01a7bb9bd434940386e33c6f4d7394cf4342c4a`.
+
+The coordinator owns two stable resolvers. Each submission moves a snapshot
+of its editable inputs to one worker and finishes that load before reading
+its result. A retained producer ticket repairs the complete two-byte input
+after source refusal. Three copied native words enter one host-history edit.
+The fourth word belongs to the join. Three functions compiled with
+`tower.temporal.frame.v1` establish their subscriptions by loading the words.
+The join stores its sum. The downstream function loads that store. Generation
+labels live in the observer, outside the framed calculation. The synchronous
+host callbacks borrow the observer until history destruction. This worked
+with the existing range-copy, byte-history and framed-call interfaces. The
+fixture adds test code only. [Sources and build commands](../scaffolding/tests/script_host_join/README.md)
+
+| Submission | Accepted generations | Loaded join values | Join / downstream / independent entries | Sum / downstream / independent result |
+| --- | --- | --- | --- | --- |
+| Initial | 1/1 | 18/25 | 1/1/1 | 43/86/14 |
+| Left private | 2/1 | 21/25 | 1/1/0 | 46/92/14 |
+| Shared, only left submitted | 3/1 | 24/25 | 1/1/0 | 49/98/14 |
+| Shared, right submitted | 3/2 | 24/28 | 1/1/0 | 52/104/14 |
+| Same-result expression | 4/3 | — | 0/0/0 | 52/104/14 |
+| Comment | 5/4 | — | 0/0/0 | 52/104/14 |
+| Invalid | 5/4 | — | 0/0/0 | 52/104/14 |
+| Input on surviving code | 5/4 | 23/27 | 1/1/0 | 50/100/14 |
+| Balanced input | 5/4 | 27/23 | 1/0/0 | 50/100/14 |
+| Right diverges | 5/4 | 27/25 | 1/1/0 | 52/104/14 |
+| Independent input | 5/4 | — | 0/0/1 | 52/104/16 |
+| Undo refusal | 5/4 | — | 0/0/0 | 52/104/16 |
+| Undo shared | 6/5 | 26/24 | 1/1/0 | 50/100/16 |
+| Undo private | 7/5 | 23/24 | 1/1/0 | 47/94/16 |
+| Undo inputs | 7/5 | 18/25 | 1/1/1 | 43/86/14 |
+
+GDB stopped at the ordinary compiler entry 8/6 times by root, at the
+loaded guest machine entry 19 times (resolver totals 10/9), and inside
+the actual host bodies after the load hooks 10/9/3 times. All 15 individual
+host entry triples agreed with the callback instrumentation. The two loaded
+registers at the sum instruction identified the exact staggered inputs.
+On the comment both guests ran. On refusal each compiler emitted one
+missing-local diagnostic and neither guest ran. All 12 observed DSO paths
+retired. The coordinator printed 15 receipts after host publication.
+The fixed-shape synchronous profile provides no stdout replay. The regular
+Tower-linked primary ELF hashes to
+`0924dff90cb57988a7aa3ea27a42f2d2c13aa9dbe01239563c06b1608dd1d964`.
+Its oracle stdout hashes to
+`e15a83ca9bb6eed97bc7fd707594db88cd8eb657c16a7f050f1d7ef95dd9638f`.
+The GDB run used the separately LLD-linked ELF from the same objects,
+`b647f4282bdc20b36fb27118466fc674308d912e6df39d15df92c779f153619a`.
+
+**Host 10 measurements.** Debian 12 x86-64, AMD EPYC 7302, 32 exposed
+logical CPUs, cgroup quota 15.36 CPUs and memory cap 44,684,017,664 bytes.
+The matched series held the host timing lock, used CPU 2 and ran one process
+at a time. LLVM, Clang and LLD were 19.1.7. Each resolver used one compiler
+job. The two submissions were serial. Four measured pairs followed one
+excluded warmup on a warm filesystem, alternating end-to-end arm order.
+Each new process compiled the same input sequence and printed the same
+result rows. The fresh-host arm ran the three ordinary functions on every
+submission. Median wall / CPU / peak RSS were **3.955 s / 3.945 s / 92,210
+KiB** retained and **3.955 s / 3.945 s / 91,700 KiB** eager.
+
+A host-only loop consumed all 15 input/result rows from that oracle
+40,000 times per process. Each arm checked every output and returned the
+same checksum, 97,760,000. Median loop wall / process CPU / peak process RSS
+were **3.85 / 3.85 ms / 1,558 KiB** eager, **236.25 / 236.18 ms / 1,554 KiB**
+on one live history, and **274.67 / 274.66 ms / 1,550 KiB** opening one
+history per cycle. On reuse the final input equals the next cycle's first.
+The 32-byte history held 32 written byte versions, 32 read rows and three
+calls. Total allocator traffic and scheduler contention were unmeasured.
+For this arithmetic, recording and repairing cost more than eager execution.
+The four two-CPU-affinity stress runs tested correctness across worker
+handoffs. The trial makes no cross-owner parallel scaling measurement.
+
+**Checks and limitations.** The repository's Tower LLVM instrumentation
+tool instrumented the fixture, frame/ordinary calculations, production
+allocator and native worker transport. The link maps identify those
+objects. The fixture object includes the resolver and history hooks.
+The loaded guest DSOs, packaged compiler archives and system libraries
+used ordinary builds. ASan with leak detection passed the sequence and
+TSan passed on launch 20. The first 19 TSan launches failed the container
+personality check before main. The later-base ASan oracle and TSan oracle
+also passed, the latter on launch 2. Tower has no source-level UBSan profile.
+The test covers a manually submitted, synchronous x64 scalar profile.
+
+Early build attempts rejected a reserved parameter and a bare array copy.
+The worker's split LLVM/glibc tools needed a private sysroot for Clang.
+The first external link combined two process entries. Using the ordinary
+Tower entry fixed it. The first LLD launch omitted the dynamic LLVM
+registry callback export and trapped before recording a guest. The
+subsequent external and Tower direct links passed. Building the sanitizer
+tool initially selected a runtime with an extra entry, then a retained
+startup reference. The final tool link used the reachable library-mode
+runtime functions. The packet retains the failed diagnostics and per-launch
+TSan evidence. The complete public-SDK reproduction is in the fixture README.
+In the packet, `entries.gdb` observes the frozen LLD binary, `profile.tower`
+reads the real output corpus, and `measure.sh` records each matched sample.
+Worker assignment `e49bb254-ed52-478a-af55-2b8041eb7f42` returns the source
+bundle, manifests, raw traces and binaries for coordinator review.
