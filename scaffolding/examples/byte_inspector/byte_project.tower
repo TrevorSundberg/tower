@@ -30,7 +30,13 @@ export fn project_entries(owner: InspectorProject*, row: usize): usize {
 
 export fn project_apply(owner: InspectorProject*, length: usize): u8* {
     if length > inspector_capacity() { return "Input exceeds the inspector's UTF-8 byte capacity."; }
-    if platform_read(0, inspector_input(owner.inspector), length) != convert(i64, length) { trap("Incomplete byte image", 0); }
+    var input = inspector_input(owner.inspector);
+    var offset: usize = 0;
+    while offset < length {
+        var received = platform_read(0, input + offset, length - offset);
+        if received <= 0 { trap("Incomplete byte image", 0); }
+        offset += convert(usize, received);
+    }
     for (var row: usize = 0; row < row_count; row++) { owner.before[row] = inspector_entries(owner.inspector, row); }
     if !inspector_apply(owner.inspector, length) { trap("Could not apply byte image", 0); }
     for (var row: usize = 0; row < row_count; row++) {
