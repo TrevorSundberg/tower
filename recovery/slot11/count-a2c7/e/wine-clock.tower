@@ -1,0 +1,18 @@
+import tower;
+import readback_abi;
+import readback_device;
+extern fn QueryPerformanceCounter(out: i64*): i32;
+extern fn QueryPerformanceFrequency(out: i64*): i32;
+extern fn exit(status: i32): void;
+fn ticks(): i64 {
+    var value: i64;
+    if QueryPerformanceCounter(&value) == 0 { puts("QPC failed"); exit(2); }
+    return value;
+}
+fn elapsed(start: i64, stop: i64): void {
+    var frequency: i64;
+    if QueryPerformanceFrequency(&frequency) == 0 || frequency <= 0 || frequency > 4294967295
+        || stop < start || stop - start > 4294967295 { puts("QPC range error"); exit(2); }
+    readback_number("qpc_hz", convert(u32, frequency));
+    readback_number("qpc_record", convert(u32, stop - start));
+}

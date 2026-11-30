@@ -1,0 +1,49 @@
+import tower;
+import indexed_draw;
+import readback_abi;
+
+struct Caller { calls: u32; failed: bool; }
+var Iterations: u32 = 100000;
+extern fn pthread_create(thread: usize*, attributes: void*, entry: function(void*, void*), arg: void*): i32;
+extern fn pthread_join(thread: usize, result: void**): i32;
+extern fn abort(): void;
+extern fn counted_from_c(draw: VkCmdDrawIndexedIndirectCountProc, cmd: VkCommandBufferHandle*, commands: VkBufferHandle*,
+    size: u64, offset: u64, count: VkBufferHandle*, count_size: u64, count_offset: u64, max_draws: u32, stride: u32): u32;
+
+fn driver(cmd: VkCommandBufferHandle*, commands: VkBufferHandle*, offset: u64, count: VkBufferHandle*,
+        count_offset: u64, max_draws: u32, stride: u32): void {
+    var state = bits(Caller*, cmd);
+    if commands != bits(VkBufferHandle*, cmd) || count != commands || offset != 4
+        || count_offset != 0 || max_draws != 1 || stride != 20 { state.failed = true; }
+    state.calls++;
+}
+
+fn worker(arg: void*): void* {
+    var cmd = bits(VkCommandBufferHandle*, arg);
+    var buffer = bits(VkBufferHandle*, arg);
+    var state = bits(Caller*, arg);
+    for (var i: u32 = 0; i < Iterations; i++) {
+        if counted_from_c(driver, cmd, buffer, 24, 4, buffer, 24, 0, 1, 20) != 1
+            || counted_from_c(driver, cmd, buffer, 23, 4, buffer, 24, 0, 1, 20) != 0 { state.failed = true; }
+    }
+    return arg;
+}
+
+export fn main(): i32 {
+    var callers: Caller[4];
+    var threads: usize[4];
+    var started: usize = 0;
+    var count = sizeof(decltype(callers)) / sizeof(Caller);
+    while started < count {
+        callers[started] = default;
+        if pthread_create(&threads[started], null, worker, bits(void*, &callers[started])) != 0 { break; }
+        started++;
+    }
+    var ok = started == count;
+    for (var i: usize = 0; i < started; i++) {
+        var result: void* = null;
+        if pthread_join(threads[i], &result) != 0 { abort(); }
+        if result != bits(void*, &callers[i]) || callers[i].failed || callers[i].calls != Iterations { ok = false; }
+    }
+    return ok ? 0 : 1;
+}

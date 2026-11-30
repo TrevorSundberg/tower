@@ -1,0 +1,15 @@
+import tower;
+import readback_device;
+extern fn clock_gettime(clock: i32, out: i64*): i32;
+extern fn exit(status: i32): void;
+
+fn ticks(): i64 {
+    var stamp: i64[2];
+    if clock_gettime(1, &stamp[0]) != 0 { exit(2); }
+    return stamp[0] * 1000000000 + stamp[1];
+}
+
+fn elapsed(start: i64, stop: i64): void {
+    if stop < start || stop - start > 4294967295 { exit(2); }
+    readback_number("clock_ns", convert(u32, stop - start));
+}
