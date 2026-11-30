@@ -161109,3 +161109,32 @@ Assignment `73cf067c` covers the byte inspector's analogous single read,
 the two example sources in the common Input pane, and timing. The common
 editor's frozen distribution build `e26fe06d` predates this change. This
 journal publication reuses the existing Pages build and its provenance.
+### Win64 display-mode list and exclusive timing qualification
+
+Job `775b9f43-7dc0-43b4-8f59-4834bdf9fa01` built the game from public
+`a4586805f2574d8410c9ad5fda48f6c2287c2f05` using the Linux x64
+bootstrap, stage 1 and stage 2. All three Win64 PEs were 83,456 bytes
+with SHA-256 `a9d3c78ff33736be45867f523f0d99332bb3f0d43fb01517b11e46504f351888`.
+The manager checked all 195 indexed evidence files, 3,175 source blobs
+against that Git revision, and every file in the Windows qualification ZIP.
+The evidence archive SHA-256 is
+`422e46665967e50c71fd5e00cc51ec015e11dbecfbdaa1594da02c5fbf160602`.
+
+On the worker's Wine 8 desktop the initial and final SDL listings matched
+byte for byte. The independent SDL observer reproduced all 28 offers in
+order, including duplicates, and checked them against Win32 integer refresh
+rates. The guarded program listed modes successfully. The window and Vulkan
+call controls exited 71 and 72, and a forced enumeration failure exited 1.
+All three stages produced the same listing and error receipts. From the
+1440×900 desktop the worker selected a listed 1360×768 at 60/1. Its Quadro
+RTX 6000 presented 480 frames. The observer checked the foreground client
+geometry, both castle background colors, the white edge, and the original
+desktop settings after exit. This run used a virtual desktop and NVIDIA's
+Linux driver 615.71.10.
+
+The [Windows qualification workflow](../.github/workflows/windows_display_modes.yml)
+runs the worker's sealed package on a Windows Server 2022 console with
+the pinned SwiftShader CPU driver. It retains display listings, the Win32
+timing and pixel observations, actual modules and restoration evidence.
+The guard DLLs run in private control directories. No game, compiler or
+Playground runtime changed in this qualification.

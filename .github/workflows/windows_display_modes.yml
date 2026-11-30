@@ -1,0 +1,38 @@
+name: Native Windows display mode listing
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/windows_display_modes.yml
+      - docs/evidence/windows-display-modes.zip
+
+permissions:
+  contents: read
+
+jobs:
+  display:
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: List modes, present at a listed timing and check desktop restoration
+        shell: pwsh
+        run: |
+          $archive = 'docs/evidence/windows-display-modes.zip'
+          if ((Get-FileHash $archive).Hash -ne 'ee2066dc0abd062f47437a30b85e54f767d0f5bc88b048c30f6ed430077b4c91') {
+            throw 'Unexpected Windows display-mode qualification package'
+          }
+          Expand-Archive $archive -DestinationPath display-test
+          ./display-test/recipe/run_windows.ps1 -Renderer swiftshader -Report display-report
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: windows-display-modes
+          path: |
+            display-report/
+            !display-report/package/
+          if-no-files-found: error
