@@ -32,12 +32,12 @@ Open the sample and select **Swapped** to exchange the triangle colors.
 You can also reach it from the Playground's **WebGPU bound vertex colors**
 link. [Open the hosted sample](https://tower-lang.org/shader_vertex_color/)
 
-On hosted build `2b20c284`, both 64×32 GPU readbacks matched the CPU
-reference in desktop Chromium and Pixel 7 emulation. Both visible frames
-also matched on desktop and in mobile emulation at 2× device scale.
-At the Pixel 7 profile's default 2.625× scale, 243 of 2,048 pixels per
-frame differed in the browser screenshot at visual viewport scale 1.
-All three profiles used the same Linux Quadro RTX 6000.
+The sample keeps each 64×32 frame at one device pixel per texel at
+visual viewport scale 1. On an RTX 3090, both visible frames matched
+the CPU reference in Chromium at device scales 1, 1.375, 2 and 2.625,
+including after resize. The mobile checks used Pixel 7 emulation.
+The earlier hosted build `2b20c284` had correct GPU readbacks but
+differed from the reference at 243 displayed pixels per frame at 2.625×.
 
 Download the [tested browser sample](../../../../docs/evidence/shader_vertex_color/webgpu.zip)
 and run these commands in the download directory.
@@ -124,3 +124,11 @@ completion, screenshots and raw bytes. A pipeline using unsigned
 `uint16x2` for the signed position input must be refused. The
 `?incomplete-swap` control omits the update to word 3. Frame zero must
 still pass and the second frame must reproduce the native control capture.
+
+The current page keeps the canvas at its intrinsic 64×32 layout size and
+applies a top-left scale of 1/DPR. A device-width viewport gives the
+mobile page an initial visual scale of one. The X11 runner also checks
+both buttons against the CPU images in a headed mobile context at DPR
+2.625, then changes that same document to DPR 1.375 and repeats. It
+crops the whole device surface using the measured canvas coordinates.
+The downloadable archive above preserves the earlier hardware run.
