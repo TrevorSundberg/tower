@@ -5,6 +5,7 @@ import compiler.semantic_program_types;
 import library.bytes_interface;
 import library.bytes_types;
 import library.vector;
+import library.float_bits;
 import host.driver_support;
 
 extern fn sem_get(node: void*): FoundationNode*;
@@ -20,7 +21,6 @@ enum WordShaderStage: u32 { Compute, Fragment, Vertex }
 enum ShaderVarying: u32 { None, FlatU32, SmoothF32 }
 enum ShaderProfile: u32 { Vulkan, WebGPU }
 var ClipComponents: usize = 4;
-var Float32HalfBits: u64 = 1056964608;
 
 struct ComputeEmission {
     stage: WordShaderStage;
@@ -89,22 +89,29 @@ fn compute_expression(out: ComputeEmission*, entity: void*): usize {
         }
         if n.kind == KBinary && n.op == OMul {
             var factor = sem_get(n.right);
-            if shader_scalar(factor, SF32) && factor.kind == KOperand && factor.constant && factor.bits == Float32HalfBits {
+            if shader_scalar(factor, SF32) && factor.kind == KOperand && factor.constant {
                 var input = compute_expression(out, n.left);
                 if input == 0 { return 0; }
                 // Copies of the fragment's sole input carry its original load ID.
                 if input == out.bindings.data[0].id {
-                    var half = out.next++;
+                    // Neither profile requests denorm or signed-zero/Inf/NaN preservation.
+                    var word = convert(u32, factor.bits);
+                    var exponent = word & convert(u32, Float32Infinity);
+                    if (word != 0 && exponent == 0) || exponent == convert(u32, Float32Infinity) {
+                        out.error = "fragment scale requires a normal f32 literal or positive zero"; return 0;
+                    }
+                    var constant_id = out.next++;
                     var product = out.next++;
-                    if compute_id(&out.constants, half) && driver_text(&out.constants, " = OpConstant %f32 0.5\n")
+                    if compute_id(&out.constants, constant_id) && driver_text(&out.constants, " = OpConstant %f32 !")
+                        && host_json_unsigned(&out.constants, convert(u64, word)) && bytes_push(&out.constants, 10)
                         && compute_id(&out.body, product) && driver_text(&out.body, " = OpFMul %f32 ")
                         && compute_id(&out.body, input) && bytes_push(&out.body, 32)
-                        && compute_id(&out.body, half) && bytes_push(&out.body, 10) { return product; }
+                        && compute_id(&out.body, constant_id) && bytes_push(&out.body, 10) { return product; }
                     return 0;
                 }
             }
         }
-        out.error = "expected smooth fragment input or input multiplied by f32 literal 0.5"; return 0;
+        out.error = "expected smooth fragment input or input multiplied by an f32 literal"; return 0;
     }
     var id = out.next++;
     if out.varying == ShaderVarying.FlatU32 && out.stage == WordShaderStage.Vertex && n.kind == KConvert
