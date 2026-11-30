@@ -1,0 +1,49 @@
+import tower;
+import readback_abi;
+import readback_output;
+import frame_submit_test_types;
+
+// Resolve this declaration from the production shared library at link time.
+extern fn tower_vk_queue_submit_one_v1(queue: VkQueueHandle*, info: VkSubmitInfo*, fence: VkFenceHandle*): i32;
+extern fn memcmp(left: void*, right: void*, count: usize): i32;
+extern fn memcpy(out: void*, src: void*, count: usize): void*;
+extern fn exit(status: i32): void;
+
+struct Payload {
+    guard_before: u64; batch: VkSubmitInfo; guard_after: u64; extension: TimelineSubmit; stage: u32; waitValue: u64; signalValue: u64;
+    command: VkCommandBufferHandle*; acquired: VkSemaphoreHandle*; ready: VkSemaphoreHandle*;
+}
+struct Recording {
+    payload: Payload*; original: Payload*; queue: VkQueueHandle*; fence: VkFenceHandle*; result: i32; calls: u32; end_probe: EndProbe*;
+}
+fn require(ok: bool, msg: u8*): void { if !ok { puts(msg); exit(3); } }
+
+export fn vkQueueSubmit(queue: VkQueueHandle*, count: u32, batch: VkSubmitInfo*, fence: VkFenceHandle*): i32 {
+    var state = bits(Recording*, queue);
+    if state.end_probe != null { event(state.end_probe, "S"); }
+    require(count == 1 && state.queue == queue && state.fence == fence && batch == &state.payload.batch, "submit identity mismatch");
+    require(memcmp(bits(void*, state.original), bits(void*, state.payload), sizeof(Payload)) == 0, "loader saw changed input");
+    require(batch.pCommandBuffers == &state.payload.command && *batch.pCommandBuffers == state.original.command, "command slot at submit");
+    if batch.waitSemaphoreCount == 1 {
+        require(batch.pWaitSemaphores == &state.payload.acquired && *batch.pWaitSemaphores == state.original.acquired
+            && batch.pWaitDstStageMask == &state.payload.stage && *batch.pWaitDstStageMask == AllCommands, "wait slots at submit");
+    }
+    if batch.signalSemaphoreCount == 1 {
+        require(batch.pSignalSemaphores == &state.payload.ready && *batch.pSignalSemaphores == state.original.ready, "binary slots at submit");
+    }
+    state.calls++;
+    return state.result;
+}
+
+struct EndProbe { next: u8*; result: i32; payload: Payload*; original: Payload*; }
+fn event(probe: EndProbe*, letter: u8*): void {
+    require(*probe.next == *letter, "unexpected end/profile/submit/release event");
+    putchar(convert(i32, *letter));
+    probe.next++;
+}
+export fn vkEndCommandBuffer(command: VkCommandBufferHandle*): i32 {
+    var probe = bits(EndProbe*, command);
+    event(probe, "E");
+    require(memcmp(bits(void*, probe.original), bits(void*, probe.payload), sizeof(Payload)) == 0, "output touched before end");
+    return probe.result;
+}

@@ -1,0 +1,10 @@
+
+fn dump_staging(data: u8*, count: usize): void {
+    var digits = "0123456789abcdef";
+    puts("physical_staging");
+    for (var i: usize = 0; i < count; i++) {
+        putchar(convert(i32, digits[convert(usize, data[i] >> 4)]));
+        putchar(convert(i32, digits[convert(usize, data[i] & 15)]));
+    }
+    putchar(10);
+}

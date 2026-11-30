@@ -1,0 +1,33 @@
+import tower;
+import readback_abi;
+import readback_output;
+
+extern fn tower_vk_command_begin_v1(cmd: VkCommandBufferHandle*): i32;
+extern fn begin_from_c(cmd: VkCommandBufferHandle*): i32;
+extern fn begin_raw(cmd: VkCommandBufferHandle*): i32;
+extern fn begin_info_matches(info: VkCommandBufferBeginInfo*): i32;
+extern fn begin_layout_matches(info: VkCommandBufferBeginInfo*, size: usize, tag: void*, next: void*,
+    flags: void*, inheritance: void*): i32;
+extern fn strcmp(lhs: u8*, rhs: u8*): i32;
+extern fn exit(status: i32): void;
+
+struct Recording {
+    reset_result: i32; begin_result: i32; calls: u32;
+}
+fn require(ok: bool, msg: u8*): void { if !ok { puts(msg); exit(3); } }
+
+export fn vkResetCommandBuffer(cmd: VkCommandBufferHandle*, flags: u32): i32 {
+    var trace = bits(Recording*, cmd);
+    require(trace.calls == 0 && flags == 0, "unexpected reset or flags");
+    puts("vkResetCommandBuffer");
+    trace.calls++;
+    return trace.reset_result;
+}
+export fn vkBeginCommandBuffer(cmd: VkCommandBufferHandle*, info: VkCommandBufferBeginInfo*): i32 {
+    var trace = bits(Recording*, cmd);
+    require(trace.calls == 1 && trace.reset_result == 0, "unexpected begin");
+    require(begin_info_matches(info) == 1, "native begin info mismatch");
+    puts("vkBeginCommandBuffer");
+    trace.calls++;
+    return trace.begin_result;
+}

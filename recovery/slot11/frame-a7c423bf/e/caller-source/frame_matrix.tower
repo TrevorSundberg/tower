@@ -1,0 +1,133 @@
+import tower;
+import readback_abi;
+import readback_output;
+import frame_submit_test_types;
+
+// Resolve this declaration from the production shared library at link time.
+extern fn tower_vk_queue_submit_one_v1(queue: VkQueueHandle*, info: VkSubmitInfo*, fence: VkFenceHandle*): i32;
+extern fn memcmp(left: void*, right: void*, count: usize): i32;
+extern fn memcpy(out: void*, src: void*, count: usize): void*;
+extern fn exit(status: i32): void;
+
+struct Payload {
+    guard_before: u64; batch: VkSubmitInfo; guard_after: u64; extension: TimelineSubmit; stage: u32; waitValue: u64; signalValue: u64;
+    command: VkCommandBufferHandle*; acquired: VkSemaphoreHandle*; ready: VkSemaphoreHandle*;
+}
+struct Recording {
+    payload: Payload*; original: Payload*; queue: VkQueueHandle*; fence: VkFenceHandle*; result: i32; calls: u32; end_probe: EndProbe*;
+}
+fn require(ok: bool, msg: u8*): void { if !ok { puts(msg); exit(3); } }
+
+
+fn direct(queue: VkQueueHandle*, batch: VkSubmitInfo*, fence: VkFenceHandle*): i32 {
+    return vkQueueSubmit(queue, 1, batch, fence);
+}
+var Submit: type = function(i32, VkQueueHandle*, VkSubmitInfo*, VkFenceHandle*);
+fn exercise(call: Submit, binary: bool, result: i32): void {
+    var payload: Payload = default;
+    var original: Payload;
+    // Use distinct storage as opaque handles. The recording loader never dispatches them.
+    payload.command = bits(VkCommandBufferHandle*, &payload.command);
+    payload.batch = { sType: SubmitInfoTag, commandBufferCount: 1, pCommandBuffers: &payload.command, ..default };
+    if binary {
+        payload.acquired = bits(VkSemaphoreHandle*, &payload.acquired);
+        payload.ready = bits(VkSemaphoreHandle*, &payload.ready);
+        payload.stage = AllCommands;
+        payload.waitValue = 5; payload.signalValue = 7;
+        payload.extension = { sType: TimelineSubmitTag, waitCount: 1, waits: &payload.waitValue,
+            signalCount: 1, signals: &payload.signalValue, ..default };
+        payload.batch.pNext = bits(void*, &payload.extension);
+        payload.batch.waitSemaphoreCount = 1; payload.batch.pWaitSemaphores = &payload.acquired;
+        payload.batch.pWaitDstStageMask = &payload.stage;
+        payload.batch.signalSemaphoreCount = 1; payload.batch.pSignalSemaphores = &payload.ready;
+    }
+    memcpy(bits(void*, &original), bits(void*, &payload), sizeof(Payload));
+    var state: Recording = { payload: &payload, original: &original, result: result, ..default };
+    state.queue = bits(VkQueueHandle*, &state);
+    state.fence = bits(VkFenceHandle*, &state.fence);
+    require(call(state.queue, &payload.batch, state.fence) == result, "changed VkResult");
+    if result == -4 { puts("submit=-4"); } else { if result == -1 { puts("submit=-1"); } else { if result == 1 { puts("submit=+1"); } } }
+    require(state.calls == 1, "wrong loader call count");
+    require(memcmp(bits(void*, &original), bits(void*, &payload), sizeof(Payload)) == 0, "changed caller storage");
+}
+fn check(call: Submit): void {
+    var lost: i32 = -4;
+    exercise(call, false, 0); exercise(call, true, 0);
+    exercise(call, false, lost); exercise(call, true, lost);
+    exercise(call, true, -1); exercise(call, true, 1);
+}
+extern fn tower_vk_command_end_for_submit_v1(out: VkSubmitInfo*, commands: VkCommandBufferHandle**,
+    wait: VkSemaphoreHandle**, stage: u32*, signal: VkSemaphoreHandle**): i32;
+extern fn frame_end_matches(info: VkSubmitInfo*, size: usize, commands: VkCommandBufferHandle**,
+    wait: VkSemaphoreHandle**, stage: u32*, signal: VkSemaphoreHandle**): i32;
+extern fn memset(dst: void*, byte: i32, size: usize): void*;
+
+struct EndProbe { next: u8*; result: i32; payload: Payload*; original: Payload*; }
+fn event(probe: EndProbe*, letter: u8*): void {
+    require(*probe.next == *letter, "unexpected end/profile/submit/release event");
+    putchar(convert(i32, *letter));
+    probe.next++;
+}
+struct ProfileTime { seconds: i64; nanos: i64; }
+extern fn QueryPerformanceCounter(value: i64*): i32;
+
+var End: type = function(i32, VkSubmitInfo*, VkCommandBufferHandle**, VkSemaphoreHandle**, u32*, VkSemaphoreHandle**);
+fn exercise_end(call: End, submit: Submit, result: i32, use_wait: bool, use_stage: bool, use_signal: bool, use_fence: bool): void {
+    var original: Payload;
+    var payload: Payload = { guard_before: 165, guard_after: 90, stage: AllCommands, ..default };
+    var probe: EndProbe = { next: "E", result: result, payload: &payload, original: &original };
+    if result == 0 { probe.next = "EPSR"; }
+    payload.command = bits(VkCommandBufferHandle*, &probe);
+    payload.acquired = bits(VkSemaphoreHandle*, &payload.acquired);
+    payload.ready = bits(VkSemaphoreHandle*, &payload.ready);
+    var wait: VkSemaphoreHandle** = null; var stage: u32* = null; var signal: VkSemaphoreHandle** = null;
+    if use_wait { wait = &payload.acquired; }
+    if use_stage { stage = &payload.stage; }
+    if use_signal { signal = &payload.ready; }
+    var state: Recording = { payload: &payload, original: &original, end_probe: &probe, ..default };
+    state.queue = bits(VkQueueHandle*, &state);
+    if use_fence { state.fence = bits(VkFenceHandle*, &state.fence); }
+    memset(bits(void*, &payload.batch), 165, sizeof(VkSubmitInfo));
+    memcpy(bits(void*, &original), bits(void*, &payload), sizeof(Payload));
+    require(call(&payload.batch, &payload.command, wait, stage, signal) == result, "changed end result");
+    if result == -4 { puts(" end=-4"); } else { if result == -1 { puts(" end=-1"); } else { if result == 1 { puts(" end=+1"); } } }
+    if result != 0 {
+        require(*probe.next == 0 && state.calls == 0, "failed end event sequence");
+        require(memcmp(bits(void*, &original), bits(void*, &payload), sizeof(Payload)) == 0, "failed end changed guarded output");
+        return;
+    }
+    require(frame_end_matches(&payload.batch, sizeof(VkSubmitInfo), &payload.command, wait, stage, signal) == 1, "native descriptor mismatch");
+    // Accept only the descriptor's new bytes; all surrounding storage must match the original.
+    memcpy(bits(void*, &original.batch), bits(void*, &payload.batch), sizeof(VkSubmitInfo));
+    var stamp: ProfileTime;
+    var monotonic: i32 = 1;
+    require(QueryPerformanceCounter(&stamp.seconds) != 0, "profiling clock failed");
+    event(&probe, "P");
+    require(submit(state.queue, &payload.batch, state.fence) == 0 && state.calls == 1, "later submit");
+    event(&probe, "R");
+    require(*probe.next == 0, "incomplete host slot lifetime");
+}
+
+fn check_end(call: End, submit: Submit): void {
+    for (var wait: u32 = 0; wait < 2; wait++) {
+        for (var signal: u32 = 0; signal < 2; signal++) {
+            for (var fence: u32 = 0; fence < 2; fence++) {
+                exercise_end(call, submit, 0, wait != 0, wait != 0, signal != 0, fence != 0);
+                exercise_end(call, submit, -4, wait != 0, wait != 0, signal != 0, fence != 0);
+                exercise_end(call, submit, -1, wait != 0, wait != 0, signal != 0, fence != 0);
+                exercise_end(call, submit, 1, wait != 0, wait != 0, signal != 0, fence != 0);
+            }
+        }
+    }
+    // Vulkan ignores stage when there are no waits. Still forward its exact address.
+    exercise_end(call, submit, 0, false, true, false, false);
+}
+export fn main(): i32 {
+    check_end(frame_end_raw, direct); puts("raw end and later submit passed");
+    check_end(tower_vk_command_end_for_submit_v1, tower_vk_queue_submit_one_v1); puts("Tower end and later submit passed");
+    check_end(frame_end_from_c, frame_submit_from_c); puts("C end and later submit passed");
+    check(direct); puts("direct raw descriptor checks passed");
+    check(tower_vk_queue_submit_one_v1); puts("Tower external descriptor checks passed");
+    check(frame_submit_from_c); puts("C external descriptor checks passed");
+    return 0;
+}

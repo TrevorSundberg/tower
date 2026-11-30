@@ -1,0 +1,17 @@
+import tower;
+import readback_device;
+extern fn QueryPerformanceCounter(value: u64*): i32;
+extern fn QueryPerformanceFrequency(value: u64*): i32;
+extern fn abort(): void;
+fn counter(): u64 {
+    var value: u64;
+    if QueryPerformanceCounter(&value) == 0 { abort(); }
+    return value;
+}
+fn ticks(label: u8*, start: u64): void {
+    var elapsed = counter() - start;
+    var frequency: u64;
+    if QueryPerformanceFrequency(&frequency) == 0 || frequency > convert(u64, ~convert(u32, 0)) || elapsed > convert(u64, ~convert(u32, 0)) { abort(); }
+    readback_number("frequency", convert(u32, frequency));
+    readback_number(label, convert(u32, elapsed));
+}

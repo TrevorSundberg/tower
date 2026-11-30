@@ -1,0 +1,19 @@
+import library.testing;
+import shader_module;
+import readback_abi;
+
+// The test device owns the counter and the candidate handle.
+struct CEntryProbe {
+    calls: u32;
+    result: i32;
+    candidate: VkShaderModuleHandle;
+}
+export fn vkCreateShaderModule(device: VkDeviceHandle*, info: VkShaderModuleCreateInfo*,
+        allocator: VkAllocationCallbacks*, out: VkShaderModuleHandle**): i32 {
+    var probe = bits(CEntryProbe*, device);
+    if info == null || allocator != null { return -3; }
+    probe.calls++;
+    *out = &probe.candidate; // Exercise a driver that writes even on failure.
+    return probe.result;
+}
+
