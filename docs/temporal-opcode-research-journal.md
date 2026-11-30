@@ -159929,3 +159929,79 @@ archive, both named downloads, the browser hashes and the seven target hashes.
 Removing this task's temporary build products and tool caches left about
 557 MiB on the worktree filesystem. The pinned LLVM source lower bound still
 exceeds the available space.
+
+## Browser link reuse on the frozen editor host
+
+The assigned Pages parent was `83b41bb39b618133c3e088310c4cc4fe05d8f454`.
+The previous frozen `9437fd31` worktree, qualification archive and failures
+were retained. A separate copy of its playground received the six paths in
+`browser-after-editor.patch` (SHA-256
+`970a8d7ba4f90ca3c3bc09004c6b9a6a83d7c5279fd18480c544eecf879d6543`).
+Git verified the before and after blobs. The coordinator identified the
+integrated host as `d55ff2b1`. The public GitHub commit lookup returned 422
+for that abbreviation. With Node 24.22.3 and the locked esbuild 0.25.12,
+the JS bundling and worker-stamping steps from `build.mjs` reproduced
+the coordinator's app and compiler worker hashes.
+
+The Pages comparison used the frozen Tower, threaded Tower, script Wasm,
+editor catalogs and seven target inputs. Both named downloads match the
+tracked source and retain their Host 10 build identity `6ba3ac8d`. The
+separate primary native distribution came from `9437fd31` with the pinned
+bootstrap. All 40 parent download paths remain. The comparison retained
+the parent's LLVM and cross reactors, link support and 25-unit editable
+project from `69a63b2e`. Of its 889 project rows, 843 matched the
+corresponding frozen paths, 20 differed and 26 generated unit paths had
+no direct source counterpart. The previous full release packager and
+missing-project failures still apply to the requested source.
+
+The original common-editor checks passed 22 desktop and mobile cases.
+They exercised editable stdin, project selection, imports, retention and
+cancellation. Four original graphics checks passed on full Chromium
+159.0.8154.6 with X11, NVIDIA Vulkan and Pixel 7 emulation. The edited
+indirect draw and vertex-color cases read back real canvas pixels.
+A separate observer on the compiler worker recorded entries to Wasm
+`backend_reactor_link` during clicks on the ordinary Rebuild button.
+At a limit of four workers the first two builds each compiled 25 units
+and entered the Tower, LLVM and cross linkers. They produced identical
+reactor hashes. The third build reused 25 objects, dispatched zero workers
+and entered zero linkers in 1.383 seconds. Editing the null-pointer
+diagnostic recompiled one unit, reused 24 objects and entered all three
+linkers in 36.279 seconds. The new error reached the editor and Reset
+restored the original diagnostic. Timings are single end-to-end observations.
+
+A partial Git clone attempted to fetch parent blobs during packaging and
+filled the workspace filesystem. The first deployment verifier stopped
+with ENOSPC while saving diagnostics. After removing that attempt's
+temporary pack, the stock verifier passed against the same locally served
+bytes, including 167 HTTP checks, desktop, mobile and real Linux default
+targets. The Pages transfer contains 43 new Git objects. A fresh receiver
+imported it on the assigned parent and matched every path, file mode and
+Git blob to the 169-file tested site. The comparison commit is
+`7ec59616be7084991cf33cb02df3480d69a4d098`, tree
+`b2a31818795fb7b91b1462edbe2cd1c3cbdf9ba3`. The patch changes six
+source paths. The full Pages delta adds six paths, changes 31 including
+the manifest, and removes 37. The candidate stayed local. Public release
+qualification still requires the frozen LLVM/cross builds and matching
+editable project, then an integrated deployment verified at its public URL.
+
+The stock desktop compiler tests both passed, including a rejected shadowing
+import. The original two-generation command ran with the reference
+`compiler/project.json` and its packaged LLVM input. Each generation
+activated the edited diagnostic and produced identical Tower, LLVM and
+cross bytes. The two-worker build took 61.704 seconds, the four-worker
+successor took 38.604 seconds, and all six worker instances drained.
+The two runs used successive generators. Total process time was 100.984
+seconds wall, 293.484 seconds user and 6.882 seconds system. Sampling
+Linux VmHWM every two seconds observed a maximum of 2,740,252 KiB.
+The measurement used Bash timing after a launch attempt found no GNU
+time executable at the requested path.
+
+The host-only tar has SHA-256
+`4f7931f9cc6da57d7b1945c76d58883d5ea8a5b58058fc8cdf4cd5c43d4b0547`.
+The Pages Git bundle has SHA-256
+`597b4dc3387efa2143e3b5f753df8f0100f9d6ed6cbc4e33646ca5db43221f68`.
+The transfer packet `browser-after-editor-83b41bb3.tar.gz` has SHA-256
+`472a127a0e2e247fa10c9d4ca2b6a8c1fe73957e024fc4c6c578c9f36ea14f98`.
+A fresh extraction verified all four indexed packet members, 181 evidence
+files and all 20 host outputs. Removing the temporary compiler outputs,
+dependency cache and verification copies left 440 MiB available.
