@@ -1,0 +1,8 @@
+import tower;
+import library.graphics.native_window;
+
+export fn alt_enter(event: NativeEvent*): bool { return window_alt_enter(event); }
+export fn event_size(): usize { return sizeof(NativeEvent); }
+export fn event_align(): usize { return alignof(NativeEvent); }
+export fn keyboard_size(): usize { return sizeof(NativeKeyboardEvent); }
+export fn keyboard_align(): usize { return alignof(NativeKeyboardEvent); }
