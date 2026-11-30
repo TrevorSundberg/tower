@@ -156534,3 +156534,117 @@ qualification belongs to `07b8712b`. The earlier supplied binary repeated
 its previous input-repair count on a source request. No download was produced
 from the rejected snapshot. This journal-only publication changes no runtime
 asset or performance characteristic.
+
+### Final Linux script host receipts at f6229d1e
+
+Assignment 07b8712b on host 11 qualified public source
+`f6229d1e33f917de4e9f9a357725f6317a1ad7da`, tree
+`a7db5461e99c40db10fd4820b1a30de580945af1`. The built host.tower blob was
+`00bd797a75a68b16acbab2ee97f9b9911421f5d0`. The required worker source
+bundle and full 79f49b71 packet matched the input manifest. The manager
+integration and layout bundles reconstructed from the public Git objects
+matched the two supplied SHA-256 digests exactly and passed bundle verify.
+Only the final source was checked out for compilation. The earlier public
+21,631-byte example download contains excerpts and a trace from 79f49b71.
+Its host digest differs from the executable in this qualification.
+
+The clean isolated main build used the checksum-verified public bootstrap
+45cf8ad4, LLVM and LLD 19.1.7, Release, GNU/Linux x86-64, one compiler
+lane and three build jobs. The native build script produced towerc. Ninja
+built the actual script-host, static control and checks. Both documented
+targets, check-script-native and check-script-import, exited zero. Each
+fixture printed its pass line and the static and formatted controls printed
+42. The exact build commands and SDK startup-object bindings are in the
+packet. All eight packaged source, input and resource files matched their
+frozen Git blobs. The linked and relocated host SHA-256 is
+`c063322e18ce93d5373e4fc3bd9a2aa9f6d1d1c6ba9706baa7070dd3a1b19e89`.
+
+The default relocated host recorded score 42 at one compilation and
+generation one on P0. Repairing p0 returned score 42 with reruns=1.
+The next b said “reused score=42 compiles=1 generation=1”. Both providers
+reported generation zero and retained_callbacks=0 on first refusal. With
+a published generation, both reported retained_callbacks=1. The subsequent
+Checked Fast repair returned 44 and reruns=1. The native repair after a
+bad leaf returned 46. The producer's equal-result, changed-result and
+pending-close transcript also passed using the corrected refusal field.
+
+| Native request with one retained host | Score | New guest entries | Cumulative host consumer calls |
+| --- | ---: | ---: | ---: |
+| Record Pp with a byte-zero read | 42 | 1 | 1 |
+| Repeat the source request | 42 | 0 | 1 |
+| Move the read to byte one on Pp | 42 | 1 | 1 |
+| Repair Qp | 42 | 0 | 1 |
+| Repair Qq | 44 | 1 | 2 |
+| Refuse an invalid leaf | refused | 0 | 2 |
+| Repair Qr against the surviving code | 46 | 1 | 3 |
+| Replace transitive +5 with +8 | 52 | 1 | 4 |
+| Refuse foreign write during frame lowering | refused | 0 | 4 |
+| Repair Qt against the surviving code | 56 | 1 | 5 |
+
+The GDB observer checked cumulative hits at each flushed reply. All six
+entry stops had a matching load hook with width one. The first offset was
+zero and the following five were one. Two load requests reused the same
+scalar output across distinct generated code. Independent ordinary
+executables returned all seven checked score/input pairs. Fresh CLI frame
+objects linked to byte-identical copies of each of the three mapped DSOs.
+On EOF the host joined a pending change and exited zero. Clean first-use
+ordinary mode reported score=42 compiles=1 recorded=0. The effectful
+one-shot on Qt reported score=58 compiles=1 recorded=0 and wrote exactly
+one byte, 0x21, to stderr. The recorded version diagnosed the unsupported
+write and emitted zero guest exclamation marks.
+
+Five same-host pairs per mode alternated the 79f49b71 and f6229d1e binaries.
+Each process handled startup, equal-output input repair, unchanged source
+and an atomic transitive edit. Filesystem cache was warm. The Xeon E5-2699
+v4 host has 88 logical CPUs and a cgroup quota of 10.56 CPUs. Each process
+was pinned to CPUs 0–3 and the shared timing lock serialized runs. Average
+whole-process wall/CPU seconds were 0.774/0.708 and 0.764/0.698 respectively
+for Checked Fast, and 0.846/0.770 and 0.848/0.778 for native. Maximum RSS
+was 81,884/81,176 KiB for Checked Fast and 90,684/91,248 KiB for native
+(prior/final). Final native post-edit mean RSS was 89,738 KiB. These small
+sample differences include file reads, scheduling and compilation. The
+packet has per-phase wall time, 10 ms CPU ticks, live RSS, peak RSS and
+exact replies. Earlier sanitizer and large-workload results apply to the
+producer revision. This release ran the focused checks on the new binary.
+
+The reproducible download `downloads/f6229d1e-script-import-linux-x64.tar.gz`
+is 1,032,315 bytes with SHA-256
+`a805980f999ba6c1675d8324845ebe4d68539b94b19bc49526ed26bc63c03b30`.
+Pages candidate `aa6a58b0b8842bcc74596c9889e5a2c34d1a796d` adds that
+archive and its manifest record to remote parent `98dcddcb`. All 187
+previously indexed assets and the historical provenance remained identical.
+An independent shallow receiver applied the bounded Pages bundle, verified
+the tree, fetched the manifest and all 188 indexed files over loopback HTTP,
+and verified each SHA-256. Its unpacked download passed all member hashes
+and ran all three modes from an unrelated working directory. The manager
+owns publication and subsequent verification on the public domain.
+
+#### Linux download integration and independent replay
+
+The manager fetched worker packet 07b8712b and verified its SHA-256
+`a928defaf989cb005d37fecd486b455799ac328307a6f9d302fb5268e30ec45b`,
+the 299 indexed evidence members and the three deliverables. The Pages
+manifest adds one download to the 187 existing assets. The source documentation
+links to the frozen download. The clean website build copies the same archive
+from `playground/examples/downloads`, so subsequent site builds can serve it.
+
+On Linux x86-64 with LLVM 19 on PATH, the manager launched the relocated
+download from a separate directory and reproduced Checked Fast recording,
+repair and generation reuse. In recorded native mode, switching the script's
+load from byte zero to byte one on Pp preserved score 42. Submitting Qp then
+Qq yielded 42 and 44. The host consumer stayed at one invocation until Qq.
+The worker's independently observed guest entry counts for those three
+operations were one, zero and one respectively. A fresh ordinary native call
+returned 44. All eleven packaged files matched SHA256SUMS again after the
+test inputs were restored. Source and input edits in this executable are
+submitted with the documented b and f commands. Automatic native notification
+delivery is under separate qualification in 9b2abee8.
+
+The manager built the unchanged Tower asset packager with the public Linux
+bootstrap and ran the playground packaging regression under Node 24.22.1.
+The regression compared both example downloads byte for byte, verified 149
+full and 137 reduced fixture asset hashes, and passed all missing-resource
+checks. These counts refer to the synthetic packaging fixtures. The worker
+verified the 188 actual release assets separately. The integration changes
+distribution inputs, documentation and the packaging assertion. Runtime
+measurements for the delivered binary are recorded above.

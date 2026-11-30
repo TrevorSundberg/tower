@@ -28,6 +28,17 @@ native instructions outside the guest history.
 
 ## Build and edit
 
+The [Linux x86-64 download](https://raw.githubusercontent.com/TrevorSundberg/tower/aa6a58b0b8842bcc74596c9889e5a2c34d1a796d/downloads/f6229d1e-script-import-linux-x64.tar.gz)
+includes the executable, editable sources, initial input and language resources
+from revision `f6229d1e`. Its archive SHA-256 is
+`a805980f999ba6c1675d8324845ebe4d68539b94b19bc49526ed26bc63c03b30`.
+Unpack it, enter `tower-script-import-linux-x86_64` and run
+`sha256sum -c SHA256SUMS`. Start `./tower-script-host` for Checked Fast or
+`./tower-script-host --native` for recorded native execution. Both need system
+LLVM 19.1. Native execution also needs LLVM 19's `ld.lld` on PATH and
+executable mappings under `/tmp`. In this release, enter `b` after saving
+the source or `f` after changing the input to see the execution receipt.
+
 Use the [documented Linux x64 development environment](../../../bootstrap/README.md).
 From the checkout root, run
 

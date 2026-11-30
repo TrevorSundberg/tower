@@ -83,9 +83,10 @@ test('deployment bundles remove stale backends, require complete packs and check
       await assert.rejects(readFile(path.join(dist,name)), {code:'ENOENT'});
     await checkManifest();
     assert.equal(await readFile(path.join(dist, 'temporal_receipt/fare.wasm'), 'utf8'), 'fixture');
-    const offline = 'downloads/temporal_fare_meter.html';
-    assert.deepEqual(await readFile(path.join(dist, offline)),
-      await readFile(path.join(repository, 'playground/examples', offline)));
+    for (const download of ['temporal_fare_meter.html', 'f6229d1e-script-import-linux-x64.tar.gz']) {
+      assert.deepEqual(await readFile(path.join(dist, 'downloads', download)),
+        await readFile(path.join(repository, 'playground/examples/downloads', download)));
+    }
     await rm(path.join(fixture, 'build/browser-wasi/fare.wasm'));
     result = build();
     assert.notEqual(result.status, 0, 'the fare meter requires its prepared Tower guest');
