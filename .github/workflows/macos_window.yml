@@ -99,14 +99,14 @@ jobs:
       - name: Stage the bound vertex candidate with its published compiler
         if: inputs.bound_vertex
         run: |
-          cd "$RUNNER_TEMP"
-          ref=b4621a9a6b8f7b8b10d64a5a21e754b1570c7bac
-          curl -fLsS --retry 2 -o compiler.tar.gz "https://raw.githubusercontent.com/TrevorSundberg/tower/$ref/downloads/6626191d-linux-x64.tar.gz"
-          echo '660e6f254df4efa597c2e73d774a27bf2e24b54c2f23ede376fdf6a92c681174  compiler.tar.gz' | sha256sum -c -
-          tar xzf compiler.tar.gz
-          (cd linux-x64 && sha256sum -c --quiet SHA256SUMS)
-          export TOWERC="$PWD/linux-x64/towerc"
-          sdk="$PWD/sdk"
+          kit="$RUNNER_TEMP/bound-compiler"
+          mkdir "$kit"
+          archive=application/playground/examples/downloads/bb8ff1d4-linux-x64.tar.gz
+          echo "1448e04120b9b3e6918282878556b77f4a6cd9d8d541a1085c56b36079c3fe07  $archive" | sha256sum -c -
+          tar xzf "$archive" -C "$kit"
+          (cd "$kit" && sha256sum -c --quiet SHA256SUMS)
+          export TOWERC="$kit/towerc"
+          sdk="$RUNNER_TEMP/sdk"
           cd "$GITHUB_WORKSPACE/application"
           example=scaffolding/examples/macos_window
           transport="$GITHUB_WORKSPACE/transport"
@@ -116,7 +116,7 @@ jobs:
           "$TOWERC" "$example/bound_vertex_observer.tower" --foundation scaffolding/foundation.tower --library --jobs 1 --emit object \
             --target arm64-apple-macos11 --depfile "$transport/observer.d" -o "$transport/observer.o"
           git rev-parse HEAD >"$transport/app-source.txt"
-          jq -r '.source_base_revision' "$RUNNER_TEMP/development.json" >"$transport/compiler-source.txt"
+          echo bb8ff1d45efaa8ac37dc4dd78da8fc69dddaf80a >"$transport/compiler-source.txt"
           sha256sum "$TOWERC" >"$transport/compiler.sha256"
           (cd "$transport" && sha256sum ./*.gz ./*.o ./*.d ./*.txt compiler.sha256 >SHA256SUMS)
       - name: Seal the universal app and record this build
@@ -188,7 +188,7 @@ jobs:
           echo "$(brew --prefix coreutils)/bin" >> "$GITHUB_PATH"
       - name: Compare the bound vertex desktop before and after input and resize
         if: inputs.bound_vertex
-        run: scaffolding/examples/macos_window/check_bound_vertex.sh transport report 2>&1 | tee native-check.log
+        run: scaffolding/examples/macos_window/check_bound_vertex.sh transport report --perspective 2>&1 | tee native-check.log
       - name: Run the sealed app from an empty directory
         if: ${{ !inputs.bound_vertex && !inputs.display_modes_revision }}
         id: direct

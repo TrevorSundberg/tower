@@ -1,6 +1,7 @@
 import tower;
 import transition_observer;
 import .shader_vertex_color.raster_oracle;
+import .shader_vertex_color.window_reference;
 import library.graphics.vulkan.readback_device;
 
 extern fn mac_desktop_png(name: u8*, frame: MacFrame*): bool;
@@ -9,9 +10,10 @@ extern fn mac_drag_corner_by(window: u32, dx: i32, dy: i32): bool;
 
 struct VertexPresent { w: i32; h: i32; colors: i32; }
 struct Streams { xy: usize; words: usize; count: i32; positions_ok: bool; original: bool; swapped: bool; }
+extern fn getenv(name: u8*): u8*;
 extern fn strcmp(left: u8*, right: u8*): i32;
 
-fn vertex_present(out: VertexPresent*): bool {
+fn vertex_present(out: VertexPresent*, perspective: bool): bool {
     var file = fopen("app.stdout", "r");
     if file == null { return false; }
     defer fclose(file);
@@ -19,6 +21,14 @@ fn vertex_present(out: VertexPresent*): bool {
     var line: u8[512];
     var streams: Streams = default;
     var first: Streams = default;
+    var positions = perspective ? "8844b781327e7e8e50af8b4ced2ff4b11e398e55a4fad14189e251d0b7d7c7c5\n"
+        : "40c903139ef332eac8f4c1c68af2e413693cddd8b2f6fa5775a6f63314d80cbb\n";
+    var original = perspective ? "8b14cb958f317f28b9b67b5e0ce998ac4af68f8a5ac3b36ed42b9ee1fee82e43\n"
+        : "9e57428b0e2585ca985c48d0d71e636736ba5638a2c5e505c4249c0516ee34a7\n";
+    var edited = perspective ? "ecc3e95e0b4f53645d074f64138f592cb843c6096883ad504a9813a9737fbe5d\n"
+        : "3b1876f6c2ea35ab145c20da862c7609657c08d57a83db02ea11088279aa7d4c\n";
+    var value_field = perspective ? "values_sha256=" : "colors_sha256=";
+    var presented = perspective ? "presented_edited_value=" : "presented_swapped_colors=";
     out.colors = -1;
     while fgets(&line[0], convert(i32, sizeof(decltype(line))), file) != null {
         var p = &line[0];
@@ -26,20 +36,20 @@ fn vertex_present(out: VertexPresent*): bool {
         if prefix(p, "colors_buffer=") { streams.words = strtoul(p + strlen("colors_buffer="), null, 16); }
         if prefix(p, "bound_vertex_count=") { streams.count = atoi(p + strlen("bound_vertex_count=")); }
         if prefix(p, "positions_sha256=") {
-            streams.positions_ok = strcmp(p + strlen("positions_sha256="), "40c903139ef332eac8f4c1c68af2e413693cddd8b2f6fa5775a6f63314d80cbb\n") == 0;
+            streams.positions_ok = strcmp(p + strlen("positions_sha256="), positions) == 0;
         }
-        if prefix(p, "colors_sha256=") {
-            var hash = p + strlen("colors_sha256=");
-            streams.original = strcmp(hash, "9e57428b0e2585ca985c48d0d71e636736ba5638a2c5e505c4249c0516ee34a7\n") == 0;
-            streams.swapped = strcmp(hash, "3b1876f6c2ea35ab145c20da862c7609657c08d57a83db02ea11088279aa7d4c\n") == 0;
+        if prefix(p, value_field) {
+            var hash = p + strlen(value_field);
+            streams.original = strcmp(hash, original) == 0;
+            streams.swapped = strcmp(hash, edited) == 0;
         }
         if prefix(p, "presented_vertex_width=") { pending.w = atoi(p + strlen("presented_vertex_width=")); }
         if prefix(p, "presented_vertex_height=") { pending.h = atoi(p + strlen("presented_vertex_height=")); }
-        if prefix(p, "presented_swapped_colors=") {
-            pending.colors = atoi(p + strlen("presented_swapped_colors="));
+        if prefix(p, presented) {
+            pending.colors = atoi(p + strlen(presented));
             if first.xy == 0 { first = streams; }
             if streams.xy == 0 || streams.words == 0 || streams.xy == streams.words || first.xy != streams.xy
-                || first.words != streams.words || streams.count != 6 || !streams.positions_ok
+                || first.words != streams.words || streams.count != (perspective ? 3 : 6) || !streams.positions_ok
                 || !(pending.colors == 0 && streams.original || pending.colors == 1 && streams.swapped) {
                 puts("vertex buffer identity, contents or draw count differ"); return false;
             }
@@ -50,13 +60,18 @@ fn vertex_present(out: VertexPresent*): bool {
     return feof(file) != 0;
 }
 
-fn desktop_matches(frame: MacFrame*, swapped: bool, mismatches: u32*): bool {
+fn desktop_matches(frame: MacFrame*, swapped: bool, perspective: bool, mismatches: u32*): bool {
     var row = alloc(u32, convert(usize, frame.w));
     if row == null { return false; }
     defer free(row);
     *mismatches = 0;
+    var counts: WindowPixelCounts = default;
     for (var y = 0; y < frame.h; y++) {
         if !mac_desktop_row(frame.x - frame.dx, frame.y - frame.dy + y, frame.w, row) { return false; }
+        if perspective {
+            if !check_window_row(row, convert(u32, y), convert(u32, frame.w), convert(u32, frame.h), swapped, &counts) { return false; }
+            continue;
+        }
         for (var x = 0; x < frame.w; x++) {
             var wanted = vertex_reference_pixel(x, y, frame.w, frame.h, swapped) & 16777215;
             if row[x] != wanted {
@@ -69,22 +84,23 @@ fn desktop_matches(frame: MacFrame*, swapped: bool, mismatches: u32*): bool {
         }
     }
     readback_number("compared_rgb_pixels", convert(u32, frame.w * frame.h));
+    if perspective { return window_pixels_complete(&counts); }
     readback_number("mismatched_rgb_pixels", *mismatches);
     return true;
 }
 
-enum VertexPhase: i32 { Original, Swapped, Resized }
+enum VertexPhase: i32 { Original, Edited, Resized }
 
-fn vertex_phase(name: u8*, phase: VertexPhase, initial: MacFrame*): bool {
+fn vertex_phase(name: u8*, phase: VertexPhase, initial: MacFrame*, perspective: bool): bool {
     var swapped = phase != VertexPhase.Original;
     for (var attempt = 0; attempt < 100; attempt++) {
         usleep(100000);
         var frame: MacFrame; var state: VertexPresent;
-        if !mac_frame(&frame) || !vertex_present(&state) || state.colors != (swapped ? 1 : 0)
+        if !mac_frame(&frame) || !vertex_present(&state, perspective) || state.colors != (swapped ? 1 : 0)
             || frame.w != state.w || frame.h != state.h || frame.w <= 0 || frame.h <= 0 { continue; }
         if phase == VertexPhase.Original { *initial = frame; }
         if frame.window != initial.window || frame.display != initial.display { return false; }
-        if phase == VertexPhase.Swapped && !same_frame(&frame, initial) { return false; }
+        if phase == VertexPhase.Edited && !same_frame(&frame, initial) { return false; }
         if phase == VertexPhase.Resized && (frame.w <= initial.w || frame.h <= initial.h) { continue; }
         var game: GameFrame;
         if !game_frame(&game) || game.mode != convert(i32, WindowMode.Undecorated) || !game.presented
@@ -93,13 +109,13 @@ fn vertex_phase(name: u8*, phase: VertexPhase, initial: MacFrame*): bool {
         usleep(150000);
         if !mac_desktop_png(name, &frame) { return false; }
         var after: MacFrame; var end: VertexPresent;
-        if !mac_frame(&after) || !same_frame(&frame, &after) || !vertex_present(&end)
+        if !mac_frame(&after) || !same_frame(&frame, &after) || !vertex_present(&end, perspective)
             || end.w != state.w || end.h != state.h || end.colors != state.colors { return false; }
         var mismatches: u32;
-        if !desktop_matches(&frame, swapped, &mismatches) || mismatches != 0 { return false; }
-        if phase == VertexPhase.Original {
+        if !desktop_matches(&frame, swapped, perspective, &mismatches) || mismatches != 0 { return false; }
+        if !perspective && phase == VertexPhase.Original {
             puts("checking the swapped oracle against the saved original desktop");
-            if !desktop_matches(&frame, true, &mismatches) || mismatches == 0 { return false; }
+            if !desktop_matches(&frame, true, false, &mismatches) || mismatches == 0 { return false; }
         }
         return true;
     }
@@ -109,12 +125,15 @@ fn vertex_phase(name: u8*, phase: VertexPhase, initial: MacFrame*): bool {
 export fn observe_bound_vertex(mode: i32, input: bool, capture: bool): i32 {
     if mode != convert(i32, WindowMode.Undecorated) || !input || !capture { return 1; }
     var initial: MacFrame;
+    var scene = getenv("TOWER_VERIFY_VERTEX_SCENE");
+    var perspective = scene != null && strcmp(scene, "perspective") == 0;
+    if scene != null && !perspective && strcmp(scene, "flat") != 0 { return 1; }
     var key_c: u32 = 8; // kVK_ANSI_C
-    if !vertex_phase("original", VertexPhase.Original, &initial)
+    if !vertex_phase("original", VertexPhase.Original, &initial, perspective)
         || !mac_key(key_c, true, false) || !mac_key(key_c, false, false)
-        || !vertex_phase("swapped", VertexPhase.Swapped, &initial)
+        || !vertex_phase(perspective ? "edited" : "swapped", VertexPhase.Edited, &initial, perspective)
         || !mac_drag_corner_by(initial.window, -128, -64)
-        || !vertex_phase("resized", VertexPhase.Resized, &initial) { return 1; }
+        || !vertex_phase("resized", VertexPhase.Resized, &initial, perspective) { return 1; }
     return 0;
 }
 

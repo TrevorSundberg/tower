@@ -165436,3 +165436,18 @@ Worker `8e9e7cda-cb7c-45c7-83bd-b2cea2537e91` returned a 1,384,140-byte
 archive, SHA-256 `288f576a79c93d11ed9202d683fb81cccd7073c19792eccfc0f6233a769c6609`.
 All 198 indexed members verified. The X11 resolution-change check is assigned
 separately as `f01b232b-0bed-4136-ba2e-06d899fe821f`.
+### Preparing the unequal-w Apple silicon window check
+
+Host 2 started assignment 5240f055 at published main 9caf0585. The two
+input receipts had empty member selectors. The 93740ad6 Linux archive
+(684958 bytes, c507a481) contains three RTX 5060 Ti desktop captures,
+stream receipts and the two checked SPIR-V files. The ebd242eb archive
+(6409334 bytes, 7f30b424) contains the signed flat Mac candidate, its
+arm64 observer object and Linux controls. The latest successful focused
+Apple workflow, 46426210706 at d28e9666, called the flat-only checker.
+Its report zip required authentication (HTTP 401). No matching native
+perspective capture was found. The acceptance check requires original,
+C-edited and larger backing images from one foreground Apple silicon
+window, a matching display/capture ICC profile and rejection of affine
+interpolation. Prepare the candidate using the published bb8ff1d4 Linux
+driver and replay the retained inputs before native qualification.
