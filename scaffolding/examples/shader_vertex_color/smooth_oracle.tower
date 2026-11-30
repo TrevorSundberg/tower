@@ -1,0 +1,24 @@
+import tower;
+import library.graphics.vulkan.readback_device;
+
+struct SmoothSample { x: u32; y: u32; }
+
+// For w=4, the first three XY vertices map to (8,4), (24,4), (8,24).
+// The second and third barycentric weights are dx/32 and dy/40 at a pixel center.
+// Vertex values are 0, 1/2 (edited to 3/4), and 1/4.
+fn check_smooth_samples(pixels: u32*, stride_pixels: u32, edited: bool): bool {
+    var samples: SmoothSample[4] = {{10,6}, {13,8}, {11,12}, {16,7}};
+    foreach (var &sample in &samples) {
+        var dx = 2 * (sample.x - 8) + 1;
+        var dy = 2 * (sample.y - 4) + 1;
+        var numerator = (edited ? 15 * dx : 10 * dx) + 4 * dy;
+        var red = (255 * numerator + 320) / 640;
+        var observed = pixels[sample.y * stride_pixels + sample.x];
+        readback_number("sample_x", sample.x); readback_number("sample_y", sample.y);
+        readback_number("expected_red", red); readback_number("observed_red", observed & 255);
+        if observed != (4278190080 | red) { return vk_failure("smooth RGBA sample"); }
+    }
+    // The second flat triangle's interior is clear in this single-triangle draw.
+    if pixels[24 * stride_pixels + 52] != 4281541137 { return vk_failure("smooth background"); }
+    return true;
+}

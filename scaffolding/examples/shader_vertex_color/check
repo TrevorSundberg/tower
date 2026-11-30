@@ -3,16 +3,21 @@ set -euo pipefail
 src=$(cd "$(dirname "$0")/../.." && pwd)
 tc=$(realpath "${TOWERC:-$src/../build/native/towerc}")
 export PATH="$("${LLVM_CONFIG:-llvm-config-19}" --bindir):$PATH"
-out=${1:?usage: check OUTPUT_DIRECTORY}
+out=${1:?usage: check OUTPUT_DIRECTORY [--smooth]}
+if [[ $# -gt 2 || ($# -eq 2 && $2 != --smooth) ]]; then
+    echo 'usage: check OUTPUT_DIRECTORY [--smooth]' >&2; exit 2
+fi
 mkdir -p "$out"
 cd "$out"
 sample=$src/examples/shader_vertex_color
-for spec in "$sample/vertex.tower:vertex:vertex" "$src/examples/shader_indirect/shaders/flat_fragment.tower:fragment:pixel"; do
-    IFS=: read -r source stage entry <<<"$spec"
-    "$tc" "$source" --target vulkan1.1 --shader-stage "$stage" --entry "$entry" -o "$stage.spv" --depfile "$stage.d"
-    spirv-val --target-env vulkan1.1 "$stage.spv"
-    spirv-dis "$stage.spv" -o "$stage.dis"
-done
+compile_stage() {
+    local source=$1 stage=$2 entry=$3 name=$4
+    "$tc" "$source" --target vulkan1.1 --shader-stage "$stage" --entry "$entry" -o "$name.spv" --depfile "$name.d"
+    spirv-val --target-env vulkan1.1 "$name.spv"
+    spirv-dis "$name.spv" -o "$name.dis"
+}
+compile_stage "$sample/vertex.tower" vertex vertex vertex
+compile_stage "$src/examples/shader_indirect/shaders/flat_fragment.tower" fragment pixel fragment
 
 sha256sum vertex.spv vertex.d > accepted.sha256
 if "$tc" "$sample/signed_color.tower" --target vulkan1.1 --shader-stage vertex --entry signed_color \
@@ -27,6 +32,26 @@ cat rejection.log
 grep -Fq 'expected vertex attributes (x: i16, y: i16, color: u32, position*): u32' rejection.log
 sha256sum -c accepted.sha256
 
+captures=(capture.rgba)
+if [[ ${2:-} == --smooth ]]; then
+    compile_stage "$sample/smooth_vertex.tower" vertex vertex smooth_vertex
+    compile_stage "$sample/smooth_fragment.tower" fragment pixel smooth_fragment
+    sha256sum smooth_{vertex,fragment}.{spv,d} > smooth.sha256
+    for spec in 'vertex:wrong_attribute:expected vertex attributes (x: i16, y: i16, value: f32, position*): f32' \
+                'fragment:wrong_pointer:expected fragment (value: f32*): f32' \
+                'fragment:arithmetic:smooth f32 supports only input loads and binding copies'; do
+        IFS=: read -r stage entry diagnostic <<<"$spec"
+        status=0
+        "$tc" "$sample/smooth_controls.tower" --target vulkan1.1 --shader-stage "$stage" --entry "$entry" \
+            -o "smooth_$stage.spv" --depfile "smooth_$stage.d" >"$entry.log" 2>&1 || status=$?
+        cat "$entry.log"
+        if [[ $status != 1 ]]; then echo "Expected lowering refusal for $entry, got $status" >&2; exit 1; fi
+        grep -Fq "$diagnostic" "$entry.log"
+        sha256sum -c smooth.sha256
+    done
+    captures+=(smooth.rgba)
+fi
+
 runtime=$(dirname "$tc")/share/tower/runtime-host-linux-x64.ll
 api=tower_allocate,tower_deallocate,tower_reallocate,tower_trap,tower_print,tower_strict_float_binary,tower_strict_float_from_integer,tower_strict_float_to_integer
 opt -passes=internalize,globaldce -internalize-public-api-list="$api" "$runtime" -o runtime.bc
@@ -36,4 +61,4 @@ llc -relocation-model=pic -function-sections -data-sections -filetype=obj runtim
 llc -relocation-model=pic -function-sections -data-sections -filetype=obj framebuffer.ll -o framebuffer.o
 clang -Wl,--gc-sections,-Map,framebuffer.map,--dependency-file=framebuffer.d framebuffer.o runtime.o \
     "${VULKAN_LOADER:--l:libvulkan.so.1}" -latomic -o framebuffer
-./framebuffer capture.rgba
+./framebuffer "${captures[@]}"
