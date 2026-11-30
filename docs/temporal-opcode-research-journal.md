@@ -158570,3 +158570,33 @@ manifest's data. The release links in the native watch example pin the
 Pages commit. Before the push, tower-lang.org served Jenkins revision
 `2b20c284460e355dc07af26faaa1e51f92e5b77a` and a 149-asset manifest.
 GETs for both new download paths returned HTTP 404.
+
+### Public delivery check for the fractional-scale WebGPU triangles
+
+Receipt ddf037aa followed the Playground’s “WebGPU bound vertex colors”
+link in Chromium 156.0.8078.108 on a Quadro RTX 6000, NVIDIA 615.71.10.
+The root finished all eight grammar revisions. The seven sample requests
+returned HTTP 200. At device pixel ratio 1 the initial Original frame
+appeared on a 64×32 canvas. The sample reported no GPU errors. Its
+release check exited 1 before either repaired fractional-scale frame
+could be qualified.
+
+The manager verified all 200 indexed files in the evidence archive
+(`69dcb9ec15d2b60950504cb5ff5a0c764d95850f8c82f927496ea468e9f1be82`).
+All seven HTTP snapshots, from 06:21:20 through 06:32:30 UTC on November 30,
+served the HTML and two JavaScript modules from build `2b20c284`. Every
+body matched the hosted manifest and the corresponding Git blob. A fresh
+manager request with a unique query returned the same three digests.
+Both public main `10c76410` and the Pages Git tree `289815c9` contain the
+three repaired files from `d380abca`. The archived local device and
+desktop comparisons at ratios 2.625 and 1.375 apply to that repaired
+package. [Live build receipt](https://tower-lang.org/kinmen-build.json)
+
+Across eight push workflows from the fix through `10c76410`, GitHub
+recorded successful preparation and skipped both upload and publication.
+The public job-log request for prepare job 141654336254 returned HTTP 403.
+The exact Jenkins candidate or reason for that skip remains unverified.
+A hosted pixel comparison requires the three repaired response bodies.
+Job 15107cec can exercise the same checked sample on a native Wayland
+browser moving between outputs while delivery is pending. This evidence
+review changes no runtime code. [Delivery workflow at the observed main revision](https://github.com/TrevorSundberg/tower/actions/runs/46360496126)
