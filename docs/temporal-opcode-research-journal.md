@@ -158570,3 +158570,34 @@ manifest's data. The release links in the native watch example pin the
 Pages commit. Before the push, tower-lang.org served Jenkins revision
 `2b20c284460e355dc07af26faaa1e51f92e5b77a` and a 149-asset manifest.
 GETs for both new download paths returned HTTP 404.
+
+### Linux nested script import across parent directory replacement
+
+Host 11 started assignment 89014f9e at published 10c76410, a descendant of
+8e032d12. The producer's three required members and 1,631,389-byte archive
+matched their manifest. Its nine successes and two refusals followed explicit
+requests. This experiment keeps one native watch live and makes directory
+and file renames its only edit inputs. The script resolver configures the
+directory of its default Foundation and its resource root as library paths.
+With the default script options both designate share/tower. A dotted import
+can therefore select a lower-priority provider when its sibling parent is absent.
+
+The original collector selected 21 from the library, 24 after a local child
+rename, and 25 after moving that parent away. The invalid selected source
+left the old call resident. A test-only libc interposition then moved the
+already opened directory away and installed a different directory immediately
+before inotify_add_watch. The kernel watched the new directory while openat
+sampled the displaced one. Generation 9 returned 25 against 21 from a fresh
+ordinary native entry. No invocation of the script service intervened in the
+rename pair. Next check the repair and deletion/recreation of an empty parent.
+
+A second baseline started with the same library result, bound an empty local
+parent and replaced it using rmdir/mkdir. The process stayed on generation 1
+for 121 ordinary service calls over 3.01 seconds, while a process-cold load
+returned 24. Its own open directory descriptor postponed IN_DELETE_SELF.
+The Linux script transport now arms inotify first, opens the lexical directory
+for each requested sample, reads the basename relative to that descriptor
+and releases it. A failed parent probe distinguishes ENOENT from I/O refusal.
+The stable-parent file and pair clients retain their descriptor API. The
+two focused regressions exercise the actual kernel-arm boundary and a bound
+empty directory respectively. Neither supplies a synthetic dirty edit.
