@@ -11,6 +11,10 @@ The bundled SDL library supports Wayland and X11. The launcher selects the
 desktop backend and respects an explicit SDL driver choice. The package requires
 a Vulkan 1.3 display driver with dynamic rendering. [Desktop package instructions](linux_window/README.md)
 
+The [vertex-color sample](shader_vertex_color/README.md#display-the-two-configurations-on-linux)
+has a separate Linux download. It draws two triangles and swaps their colors
+when you press **C**.
+
 ## Run a Tower fragment shader
 
 The Linux fragment example draws vertical bands from an exported Tower function.
