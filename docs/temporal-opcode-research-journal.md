@@ -157944,3 +157944,25 @@ captures matched at all twelve selection/resize checkpoints. For each
 resized X11 capture the page origin came from the separate heading.
 The before/after timings recomputed from 120 button selections per
 version were 18.0 and 17.7 ms median through queue completion.
+
+#### Full-site verification of the preceding public build
+
+Job 5beafeaf-bdf6-4c95-8bec-5f326a89b6fe closed the full-site verification
+gap for hosted build 2b20c284. The manager verified the 190 indexed records
+in evidence archive 287eef72d0f2e092585d912efc305bab00151070f52888f466573d07c5d0333f.
+All 151 HTTP file observations matched the independently obtained GitHub
+Pages artifact 15343780416, including the empty hosting marker, manifest
+and receipt. Desktop and emulated Pixel 7 returned 42 and the increment
+sequence 5, 6, 7, 7, 9. The packet contains 30 screenshot checkpoints.
+Both browser error lists were empty. The first stock run stopped at a
+missing libnspr4.so. The unchanged verifier exited 0 in 65.30 seconds
+using host 2's installed browser libraries. Three public entry URLs
+redirected to the HTTPS apex and served the expected index.
+
+Source d380abca and Pages eb9510db publish the subsequent fractional-scale
+repair. The manager validated all 193 files indexed by that Pages manifest
+and confirmed the corrected HTML on GitHub. Delivery workflow 46355000695
+completed its preparation and skipped upload and publication. The public
+domain still served the preceding HTML at the time of review. Job
+ddf037aa-04bd-48ae-b407-634fab4f7052 checks the three corrected assets
+before testing the public frames. These release checks changed no executable.
