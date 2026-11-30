@@ -15,6 +15,25 @@ struct LexerTable {
     accepting: vector(u8);
 }
 
+// A revision's disposable lexical index. Patterns and text borrow its immutable
+// declaration entities; declarations remain the authoritative grammar nodes.
+struct LexiconToken {
+    table: LexerTable*;
+    id: u32;
+    style: u8*;
+    skipped: bool;
+    contextual: bool;
+    identifier: bool;
+}
+
+struct LexiconChoice {
+    length: usize;
+    id: u32;
+    style: u8*;
+    skipped: bool;
+    checks: usize;
+}
+
 struct SyntaxSource {
     references: usize;
     name: vector(u8);

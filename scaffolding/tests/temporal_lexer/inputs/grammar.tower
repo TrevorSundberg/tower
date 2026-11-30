@@ -1,0 +1,4 @@
+import tower;
+[comment] skip Hash = /#[^\r\n]*/;
+# custom trivia
+fn offset(value: u8): usize { return convert(usize, value) + 5; }

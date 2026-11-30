@@ -7,17 +7,6 @@ import syntax_types;
 import .library.vector;
 import lr_types;
 
-// A revision's disposable lexical index. Patterns and text borrow its immutable
-// declaration entities; declarations remain the authoritative grammar nodes.
-struct LexiconToken {
-    table: LexerTable*;
-    id: u32;
-    style: u8*;
-    skipped: bool;
-    contextual: bool;
-    identifier: bool;
-}
-
 struct LexiconLiteral {
     text: u8*;
     length: usize;
@@ -30,14 +19,6 @@ struct SyntaxLexicon {
     tokens: vector(LexiconToken);
     literals: vector(LexiconLiteral);
     starts: vector(LexiconLiteral);
-}
-
-struct LexiconChoice {
-    length: usize;
-    id: u32;
-    style: u8*;
-    skipped: bool;
-    checks: usize;
 }
 
 fn lexicon_letter(byte: u8): bool {
@@ -159,6 +140,19 @@ fn lexicon_accepts(runtime: LRRuntime*, state: usize, id: u32, choice: LexiconCh
     return lr_runtime_action(runtime, state, id, &action);
 }
 
+fn lexicon_set_choice(choice: LexiconChoice*, entry: LexiconToken*, count: usize): void {
+    choice.length = count;
+    choice.id = entry.id;
+    choice.style = entry.style;
+    choice.skipped = entry.skipped;
+}
+
+// Ordinary longest-match operation shared by trivia and non-contextual tokens.
+export fn lexicon_candidate(entry: LexiconToken*, source: u8*, length: usize, start: usize, choice: LexiconChoice*): void {
+    var count = lex_table_match(entry.table, source, length, start);
+    if count > choice.length { lexicon_set_choice(choice, entry, count); }
+}
+
 // Longest match, then declaration order. Contextual ties prefer an accepted
 // token; equal-length literals win. The exact same path serves diagnostic peeks.
 export fn lexicon_choose(value: SyntaxLexicon*, source: u8*, length: usize, start: usize, declaration: bool, runtime: LRRuntime*, state: usize, choice: LexiconChoice*): void {
@@ -166,28 +160,14 @@ export fn lexicon_choose(value: SyntaxLexicon*, source: u8*, length: usize, star
     var index: usize = 0;
     for(; index != value.tokens.length; index++) {
         var entry = &value.tokens.data[index];
-        var eligible = true;
-        if entry.contextual {
-            eligible = lexicon_accepts(runtime, state, entry.id, choice);
-        }
-        if eligible {
+        if !entry.contextual {
+            lexicon_candidate(entry, source, length, start, choice);
+        } else {
+            if !lexicon_accepts(runtime, state, entry.id, choice) { continue; }
             var count = lex_table_match(entry.table, source, length, start);
-            var selected = count > choice.length;
-            if !selected {
-                var tie = count != 0;
-                tie &&= count == choice.length;
-                if tie {
-                    if entry.contextual {
-                        selected = lexicon_accepts(runtime, state, choice.id, choice);
-                        selected = !selected;
-                    }
-                }
-            }
-            if selected {
-                choice.length = count;
-                choice.id = entry.id;
-                choice.style = entry.style;
-                choice.skipped = entry.skipped;
+            if count > choice.length || (count != 0 && count == choice.length
+                && !lexicon_accepts(runtime, state, choice.id, choice)) {
+                lexicon_set_choice(choice, entry, count);
             }
         }
     }
@@ -242,13 +222,7 @@ export fn lexicon_skip(value: SyntaxLexicon*, source: u8*, length: usize, start:
         }
         var entry = &value.tokens.data[index];
         if entry.skipped {
-            var count = lex_table_match(entry.table, source, length, start);
-            if count > choice.length {
-                choice.length = count;
-                choice.id = entry.id;
-                choice.style = entry.style;
-                choice.skipped = true;
-            }
+            lexicon_candidate(entry, source, length, start, choice);
         }
         index++;
     }

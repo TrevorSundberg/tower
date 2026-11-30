@@ -1,5 +1,6 @@
 import syntax_template_types;
 import tower;
+import syntax_types;
 import lr_analysis;
 import lr_runtime;
 import lr_tree;

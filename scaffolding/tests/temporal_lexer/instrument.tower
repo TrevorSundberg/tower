@@ -1,0 +1,125 @@
+import tower;
+import ..backend.bindings;
+import ..backend.import_bindings;
+
+extern fn LLVMCreateMemoryBufferWithContentsOfFile(path: u8*, buffer: void**, error: u8**): i32;
+extern fn LLVMParseBitcodeInContext2(context: void*, buffer: void*, module: void**): i32;
+extern fn LLVMWriteBitcodeToFile(module: void*, path: u8*): i32;
+extern fn LLVMRemoveBasicBlockFromParent(block: void*): void;
+extern fn LLVMAppendExistingBasicBlock(func: void*, block: void*): void;
+extern fn LLVMDeleteFunction(func: void*): void;
+extern fn LLVMReplaceAllUsesWith(old: void*, replacement: void*): void;
+extern fn LLVMPositionBuilderBefore(builder: void*, instruction: void*): void;
+extern fn LLVMInstructionEraseFromParent(instruction: void*): void;
+extern fn LLVMIsAGetElementPtrInst(inst: void*): void*;
+extern fn puts(text: u8*): i32;
+extern fn strcmp(a: u8*, b: u8*): i32;
+
+// Linux LP64 experiment. Only the two closed lexer slices produced by build.sh.
+// SSA and private result scratch stay native. All other loads require a live
+// registered address. A match call in the selector reads its published length.
+enum Op: u32 { Ret = 1, Branch = 2, Unreachable = 7, Add = 8, Xor = 25, Load = 27,
+    Store = 28, Gep = 29, Phi = 44, Call = 45, Select = 46 }
+
+fn private_result(addr: void*, output: void*): bool {
+    while LLVMIsAGetElementPtrInst(addr) != null { addr = LLVMGetOperand(addr, 0); }
+    return output != null && addr == output;
+}
+
+fn instrument(c: void*, m: void*, selector: bool): bool {
+    var old = LLVMGetNamedFunction(m, selector ? "lexicon_candidate" : "lex_table_match");
+    if old == null || LLVMIsDeclaration(old) != 0 || LLVMGetFirstUse(old) != null { return false; }
+    var ptr = LLVMPointerTypeInContext(c, 0);
+    var word = LLVMIntTypeInContext(c, 64);
+    var params: void*[6] = {ptr, ptr, word, word, ptr, ptr};
+    var count: u32 = selector ? 5 : 4;
+    var result_type = selector ? LLVMVoidTypeInContext(c) : word;
+    if LLVMCountParams(old) != count || LLVMGetReturnType(LLVMGlobalGetValueType(old)) != result_type { return false; }
+    for (var i: u32 = 0; i < count; i++) {
+        if LLVMTypeOf(LLVMGetParam(old, i)) != params[i] { return false; }
+    }
+    var func = LLVMAddFunction(m, selector ? "lexer_select_frame" : "lexer_match_frame",
+        LLVMFunctionType(result_type, &params[0], count + 1, 0));
+    for (var i: u32 = 0; i < count; i++) { LLVMReplaceAllUsesWith(LLVMGetParam(old, i), LLVMGetParam(func, i)); }
+    var block = LLVMGetFirstBasicBlock(old);
+    while block != null {
+        var next = LLVMGetNextBasicBlock(block);
+        LLVMRemoveBasicBlockFromParent(block);
+        LLVMAppendExistingBasicBlock(func, block);
+        block = next;
+    }
+    LLVMDeleteFunction(old);
+    var frame = LLVMGetParam(func, count);
+    var output = selector ? LLVMGetParam(func, 4) : null;
+    var reader_type = LLVMFunctionType(word, &params[0], 3, 0);
+    var reader = LLVMAddFunction(m,"lexer_history_load", reader_type);
+    var lookup_type = LLVMFunctionType(word, &params[0], 2, 0);
+    var lookup = LLVMAddFunction(m,"lexer_match_result", lookup_type);
+    var b = LLVMCreateBuilderInContext(c);
+    defer LLVMDisposeBuilder(b);
+    var loads: usize = 0;
+    var match_calls: usize = 0;
+    for (block = LLVMGetFirstBasicBlock(func); block != null; block = LLVMGetNextBasicBlock(block)) {
+        var i = LLVMGetFirstInstruction(block);
+        while i != null {
+            var next = LLVMGetNextInstruction(i);
+            var op = convert(Op, LLVMGetInstructionOpcode(i));
+            LLVMPositionBuilderBefore(b, i);
+            if op == Op.Load {
+                var addr = LLVMGetOperand(i, 0);
+                if LLVMGetVolatile(i) != 0 || LLVMGetOrdering(i) != 0 { return false; }
+                if !private_result(addr, output) {
+                    loads++;
+                    var ty = LLVMTypeOf(i);
+                    var pointer = ty == ptr;
+                    var width: u32 = 64;
+                    if !pointer {
+                        if LLVMGetTypeKind(ty) != 8 { return false; }
+                        width = LLVMGetIntTypeWidth(ty);
+                    }
+                    if width != 8 && width != 16 && width != 32 && width != 64 { return false; }
+                    var args: void*[3] = {frame, addr, LLVMConstInt(word, convert(u64, width / 8), 0)};
+                    var value = LLVMBuildCall2(b, reader_type, reader, &args[0], 3,"observed");
+                    value = pointer ? LLVMBuildIntToPtr(b, value, ty,"") : LLVMBuildIntCast2(b, value, ty, 0,"");
+                    LLVMReplaceAllUsesWith(i, value);
+                    LLVMInstructionEraseFromParent(i);
+                }
+            }
+            if op == Op.Store {
+                if !private_result(LLVMGetOperand(i, 1), output) || LLVMGetVolatile(i) != 0 || LLVMGetOrdering(i) != 0 { return false; }
+            }
+            if op == Op.Call {
+                var callee = LLVMGetCalledValue(i);
+                if selector && callee == LLVMGetNamedFunction(m,"lex_table_match") {
+                    match_calls++;
+                    var args: void*[2] = {frame, LLVMGetOperand(i, 0)};
+                    LLVMReplaceAllUsesWith(i, LLVMBuildCall2(b, lookup_type, lookup, &args[0], 2,"length"));
+                    LLVMInstructionEraseFromParent(i);
+                } else {
+                    if callee == null || callee != LLVMGetNamedFunction(m,"tower_trap") { return false; }
+                }
+            }
+            if !(op == Op.Call || op == Op.Load || op == Op.Store || op == Op.Ret || op == Op.Branch || op == Op.Unreachable || op == Op.Select
+                || (convert(u32, op) >= convert(u32, Op.Add) && convert(u32, op) <= convert(u32, Op.Xor)) || (convert(u32, op) >= convert(u32, Op.Gep) && convert(u32, op) <= convert(u32, Op.Phi))) { return false; }
+            i = next;
+        }
+    }
+    return loads != 0 && match_calls == (selector ? 1 : 0);
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 4 || (strcmp(argv[3],"select") != 0 && strcmp(argv[3],"match") != 0) { return 2; }
+    var error: u8* = null;
+    var buf: void* = null;
+    if LLVMCreateMemoryBufferWithContentsOfFile(argv[1], &buf, &error) != 0 { puts(error); LLVMDisposeMessage(error); return 1; }
+    defer LLVMDisposeMemoryBuffer(buf);
+    var c = LLVMContextCreate();
+    defer LLVMContextDispose(c);
+    var m: void* = null;
+    if LLVMParseBitcodeInContext2(c, buf, &m) != 0 { puts("Invalid lexer bitcode"); return 1; }
+    defer LLVMDisposeModule(m);
+    if !instrument(c, m, strcmp(argv[3],"select") == 0) { puts("Unsupported lexer slice"); return 1; }
+    if LLVMVerifyModule(m, 2, &error) != 0 { puts(error); LLVMDisposeMessage(error); return 1; }
+    if error != null { LLVMDisposeMessage(error); }
+    return LLVMWriteBitcodeToFile(m, argv[2]);
+}

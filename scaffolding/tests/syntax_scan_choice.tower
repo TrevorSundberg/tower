@@ -1,4 +1,5 @@
 import tower;
+import .compiler.syntax_types;
 import .compiler.syntax_scan;
 import .compiler.syntax_lexer;
 import .compiler.lr_tree;

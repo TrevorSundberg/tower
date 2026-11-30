@@ -154883,3 +154883,143 @@ The archive SHA-256 is
 The deployment adds this example and preserves all existing site assets
 and their compiler provenance. This receiver check measures invocation
 counts, without drawing timing or memory conclusions.
+
+### Retaining ordinary lexical DFA candidates on imported source edits
+
+Host 2 started assignment `b5e05bb9-f719-474d-8e27-4b35be270a1d` at published
+`1543c80ccfc1b05cc16f3558190974c081d72452`. The preceding watched-script
+record identifies the edit sequence and the compilation boundary. The native
+driver in this experiment compiles the example's real `score.tower` with its
+edited `offset.tower` import. It uses the documented Linux build and one
+compiler worker. The private link replaces the ordinary candidate call for
+the designated frozen source. It leaves the watch provider out of the link.
+
+An initial link at `lexicon_skip` saw just six calls on the original module.
+Its DFA callbacks did not read the trailing comment label. The ordinary
+token-selection path had already consumed that input. The final compiler
+shares the non-contextual longest-match operation between those two paths.
+Contextual ties still consult the LR runtime, and the literal and declaration
+loops still run in the original caller. The independent lexer suite exercises
+those cases. The regular driver has no recording hooks.
+
+The experimental link extracts the compiler's emitted LLVM definitions of
+`lex_table_match`, `lex_table_step`, `tower_utf8_decode` and the candidate
+operation. After private scratch promotion and inlining, the test's Tower
+tool lowers scalar loads to a checked historical image. A match callback
+publishes its returned length. In the candidate callback the match call
+reads that word. The ordinary comparison and its reached stores operate on
+private result scratch. The adapter publishes the assigned fields at fixed
+addresses. The history schedules both callbacks from observed byte versions.
+The image holds the counted file, cursor, incumbent length, grammar descriptor,
+actual alphabet, DFA transitions, accepting states and token metadata. The
+caller maps a selected style back to the live entry before returning it.
+Every submission supplies the actual new input bytes. Changes of layout can
+require recording again. Nothing borrows a table from a closed parser world.
+
+The history owner is a synchronous driver fixture. Its slots follow reached
+candidate ordinals in the selected source. Packing and comparison, every
+candidate invocation, all contextual and literal work, parse entities,
+semantic analysis and code generation still cost work on a save. The compiler
+does not install these histories in the script resolver. The source,
+reproduction commands and acceptance controls are in
+[the lexer experiment](../scaffolding/tests/temporal_lexer/README.md).
+
+The following counts are for one object build per revision with `--jobs 1`.
+The subsequent linked guest made one call for the P0 column. The receipt also
+records independent Q0 and P1 calls. Cold verification ran outside the
+reported history callbacks.
+
+| Revision of the import | Candidates entered | DFA callbacks | Winner callbacks | New histories | Frontend calls | P0 score |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Original | 257 | 257 | 257 | 257 | 1 | 42 |
+| Append line with label A | 271 | 271 | 14 | 14 | 1 | 42 |
+| Change A to B | 271 | 1 | 0 | 0 | 1 | 42 |
+| Change + 5 to + 8 | 271 | 8 | 0 | 0 | 1 | 48 |
+
+On A to B the one matcher made 11 source-byte loads. It read byte 90 as 66
+over the previous value 65 and published the same match length. The runtime
+entered exactly one repair callback. On 5 to 8 the eight matches also
+published their previous lengths. The semantic consumer read the new
+number. The four compilations each crossed the observed `syntax_next`
+link four times.
+
+The acceptance matrix compiled 19 import revisions and four entry revisions
+in each emission mode. All 20 valid objects and 20 valid Foundation texts
+matched cold products byte for byte. The three failures in each mode
+matched cold stderr with no output file. A comment attached to a return
+changed its emitted Foundation from label A to label B. An inserted newline
+moved the actual `source_offset()` guest score from 40,926 to 40,928. A
+separate diagnostic moved from line 5 column 12 to line 6 column 12.
+A string containing the same comment-like text changed its score from 130
+to 132. Activating a formerly commented return changed 42 to 18. Editing
+the grammar's skip pattern caused a no-token diagnostic on the following
+line and restoring the pattern recovered. Changing the guest's read from
+byte zero to byte one kept P0 at 42. Its Q0/P1 scores changed from 44/42
+to 42/44. The linked cold and retained objects produced the same three
+actual guest replies on each of the 20 valid snapshots.
+
+**Timing and retention.** Host 2 was Linux x86-64 on a Ryzen 5 3600,
+6 cores and 12 hardware threads, affinity 0–11, CPU quota 11.52 cores,
+memory limit 32,222,740,480 bytes, LLVM/Clang 19.1.7. The bootstrap
+SHA-256 was `45cf8ad49f7f419825f096068183ea3b49ed9b865b6a8373621264d739926f3e`.
+GNU time measured a fresh process on a warm filesystem. Each direct/retained
+pair ran consecutively under the host timing lock with order alternated.
+The four-save series reused one controller, made fresh compiler requests,
+and checked each object against the cold product. Six paired trials at one
+worker gave median wall/CPU/peak RSS of **0.785 s / 0.770 s / 90,426 KiB**
+direct and **0.805 s / 0.795 s / 104,108 KiB** retained. Retained capacity
+was 14,702,973 bytes after initial recording and 15,746,239 after the label
+edit. Each candidate ordinal owns a separate image, version rows and byte
+subscriptions. Byte publication convergence saved callbacks at this boundary
+and increased four-save wall time and memory. There is no measured
+end-to-end speedup.
+
+Three paired trials compared ordinary executables built from the requested
+base and the candidate using identical frozen inputs. All measured objects
+matched. Columns report median wall seconds, CPU seconds and process peak
+KiB. The larger input is the repository's parser core compilation unit.
+
+| Input and requested workers | Base | Candidate |
+| --- | --- | --- |
+| Imported score, 1 | 0.23 / 0.22 / 89,280 | 0.21 / 0.21 / 89,176 |
+| Imported score, 4 | 0.30 / 0.32 / 94,340 | 0.29 / 0.31 / 94,516 |
+| Parser core, 1 | 12.53 / 12.52 / 641,968 | 12.42 / 12.41 / 642,272 |
+| Parser core, 4 | 11.00 / 13.70 / 660,772 | 11.14 / 13.70 / 660,772 |
+
+The initial large invocation omitted the compiler source resource root and
+failed to resolve `compiler/parser_nodes`. The recorded large trials added
+`--foundation scaffolding/foundation.tower` to both compilers. The smaller
+trials were already complete. Requested width is recorded separately
+from the single-owner historical experiment.
+
+**Additional checks.** Six focused UTF-8 and contextual lexicon selections
+passed, including ordinary lexer owner/direct cases at one and four jobs.
+The repository's LLVM sanitizer tool instrumented the controller/history,
+the matcher and selector slices, and the parser caller. The link maps show
+the production allocator from `libtower-compiler-memory.a(runtime-allocate.o)`
+and the native worker transport. The matcher's scalar reads now call
+`lexer_history_load`. The sanitizer accesses inside that hook and the
+ordinary candidate are visible in the disassembly. ASan with leak detection
+and TSan each completed a twelve-revision single-owner check. Its nine valid
+objects matched the cold counterparts. An initial ASan process crashed at
+startup in ELF global registration. The link's symbol localization had
+turned a common registration guard into a local symbol at offset eight.
+Keeping the ASan guard global produced a single BSS definition and allowed
+the check to run. The probes do not establish concurrent history ownership.
+The supported Tower IR instrumentation tool offers address and thread modes.
+There is no guest IR undefined-behavior sanitizer result here.
+
+The assignment packet contains the exact local source delta, input files,
+cold and retained products, linked guest replies, compiler and probe identities,
+time records, successful checks and failure logs. Extending reuse to a parser
+publication requires a consumer that observes the particular lexeme ranges,
+labels, grammar state, source positions and error data it actually uses. A
+position or spelling consumer can change when this lexical winner stays equal.
+
+A fresh native build with the checked bootstrap reproduced the candidate
+compiler byte for byte, SHA-256
+`c4344987bb9a816a0a40e70e405242b0e1cee182a625f754bd448d2b2d8c2b9d`.
+The independently rebuilt base compiler also matched all 46 cold artifact
+or diagnostic outcomes. Strengthening the transform's function-signature
+and static-site admission checks reproduced both instrumented objects.
+Using the match slice as selector input returned a nonzero refusal.

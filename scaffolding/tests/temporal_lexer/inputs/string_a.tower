@@ -1,0 +1,6 @@
+import tower;
+
+fn offset(value: u8): usize {
+    var text: u8* = "// label A";
+    return convert(usize, text[9]);
+}
