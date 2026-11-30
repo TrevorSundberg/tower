@@ -166017,3 +166017,23 @@ measured 4.226 s from edit to observed result for retained comment rebuilds
 (median of four) and 40.709 s for the forced-cold comment (one sample).
 The retained compiler entered two unit checks and skipped all three links.
 The cold compiler entered 25 units and linked all three reactors.
+### Native Win32 perspective observer at the granted client size
+
+Windows run 46467707953 on 1edfd314 used Server 2022, the Win32 console
+and the pinned SwiftShader CPU device. The game created a 136 by 39
+swapchain and retired frames. The first observer spent its ten-second
+deadline waiting for 64 by 32 and returned 1 before capturing the desktop.
+The game closed normally. Its flat-color control captured 136 by 39 and
+264 by 103. Wine had granted the smaller request in worker 8afc933d.
+
+Observer source b0235f87 checks the initial and edited pixels at the size
+Win32 grants. It requests 128 more pixels of width and 64 more of height
+for the third capture. Every phase uses the same HWND and the perspective
+reference for the observed extent. The focused PowerShell case also
+compares these sizes to the actual swapchains. The ordinary bootstrap,
+one compiler job and LLD 19 rebuilt the PE with timestamp zero. Observer
+SHA-256 ed9c360084efb69073dbb0adba08739889438c0f6514d8918badecb689f15432.
+The six-member archive is f513f68831b5309311c49d8237684a6af568c8f64767ffe8692abf82673e6f4a.
+Both shader modules, the game, SDL and its license match the original
+worker archive byte for byte. This change concerns desktop observation
+and adds no work to the game or the shaders.

@@ -191,8 +191,8 @@ try {
         $sources = 'game_source=f745e88359a37c1ff526e9cf85ca8fe4f01623c3 observer_source=3b62db74125ca1ba270f750dc53f6b2dd9469eec'
         if ($PerspectiveOnly) {
             $archiveName = 'perspective-window-win64.zip'
-            $expected = 'fe9b2dee47770bc37be97e2070d0f373c4c4e21eedd8cf4767da9da23afdcf66'
-            $sources = 'game_and_observer_source=043f679295886f8fc350234eea422799186412b5'
+            $expected = 'f513f68831b5309311c49d8237684a6af568c8f64767ffe8692abf82673e6f4a'
+            $sources = 'game_source=043f679295886f8fc350234eea422799186412b5 observer_source=b0235f876166235ad663948236266c0b8a698ced'
         }
         $archive = Join-Path $evidence $archiveName
         $archiveHash = (Get-FileHash $archive).Hash
