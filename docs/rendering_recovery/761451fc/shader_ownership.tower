@@ -1,0 +1,35 @@
+import tower;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.readback_device;
+import library.graphics.vulkan.shader_module;
+import library.graphics.vulkan.shader_module_types;
+struct Driver { status: i32; creates: u32; destroys: u32; }
+export fn __wrap_vkCreateShaderModule(device: VkDeviceHandle*, info: VkShaderModuleCreateInfo*, allocator: VkAllocationCallbacks*, out: VkShaderModuleHandle**): i32 {
+    var d = bits(Driver*, device);
+    if info.sType != VkShaderModuleTag || info.codeSize != SpirvHeaderWords * sizeof(u32) || allocator != null { abort(); }
+    *out = bits(VkShaderModuleHandle*, device); d.creates++; return d.status;
+}
+export fn __wrap_vkDestroyShaderModule(device: VkDeviceHandle*, module: VkShaderModuleHandle*, allocator: VkAllocationCallbacks*): void {
+    var d = bits(Driver*, device);
+    if module != bits(VkShaderModuleHandle*, device) || allocator != null { abort(); }
+    d.destroys++;
+}
+export fn main(): i32 {
+    var d: Driver = default; var dev = bits(VkDeviceHandle*, &d); var words: u32[5] = default;
+    var count = sizeof(decltype(words)) / sizeof(u32);
+    var slot: VkShaderModuleHandle* = null;
+    var result = vk_create_shader_module(dev, &words[0], count - 1, &slot);
+    if result.called || slot != null || d.creates != 0 { return 1; }
+    d.status = VkDeviceLost;
+    result = vk_create_shader_module(dev, &words[0], count, &slot);
+    if !result.called || result.result != VkDeviceLost || slot != null || d.creates != 1 { return 2; }
+    d.status = 0;
+    result = vk_create_shader_module(dev, &words[0], count, &slot);
+    if !result.called || result.result != 0 || slot != bits(VkShaderModuleHandle*, dev) { return 3; }
+    result = vk_create_shader_module(dev, &words[0], count, &slot);
+    if result.called || d.creates != 2 || d.destroys != 0 { return 4; }
+    vkDestroyShaderModule(dev, slot, null);
+    if d.destroys != 1 { return 5; }
+    puts("signed VkResult -4, failure slot empty, occupied slot retained, owned module destroyed once");
+    return 0;
+}
