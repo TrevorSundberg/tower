@@ -1,6 +1,8 @@
 import {test, expect} from '@playwright/test';
 import png from 'pngjs';
 import {loadPerspectiveReference, renderPerspectiveReference} from './perspective-reference.mjs';
+import {observeFareReplies} from './pending-fare-reply.mjs';
+import {expectRows} from './temporal-rows.mjs';
 import {observePendingDraw} from './pending-graphics-draw.mjs';
 import {outputText} from './output-text.mjs';
 import {revealDiagnostics} from './project-helpers.mjs';
@@ -36,8 +38,8 @@ async function checkPresentedDevice(canvas) {
   expect(await page.locator('#project-output').innerText()).toMatch(/^\d+ vertices · /);
   const adapter = await canvas.evaluate(c => {
     const {adapterInfo} = c.getContext('webgpu').getConfiguration().device;
-    const {vendor, architecture, device, description, isFallbackAdapter} = adapterInfo;
-    return {vendor, architecture, device, description, isFallbackAdapter};
+    const {vendor, architecture, device, description, driver, backend, isFallbackAdapter} = adapterInfo;
+    return {vendor, architecture, device, description, driver, backend, isFallbackAdapter};
   });
   test.info().annotations.push({type:'presented-adapter', description:JSON.stringify(adapter)});
   expect(adapter).toMatchObject({isFallbackAdapter:false});
@@ -134,6 +136,16 @@ async function captureFrame(canvas, path) {
   return frame;
 }
 
+async function comparePerspectiveFrame(canvas, info, name, inputs, edited) {
+  const reference = Buffer.from(await canvas.evaluate(renderPerspectiveReference, {inputs, edited}));
+  await info.attach(name + '-reference.rgba', {body:reference, contentType:'application/octet-stream'});
+  const shot = await captureFrame(canvas, info.outputPath(name + '.png'));
+  await info.attach(name + '-editor.rgba', {body:shot.data, contentType:'application/octet-stream'});
+  expect([shot.width, shot.height]).toEqual([64,32]);
+  expect(Buffer.compare(shot.data, reference), name + ' editor frame vs reference').toBe(0);
+  return shot;
+}
+
 test('perspective edit reproduces the reference frames on the editor canvas', async ({page}, info) => {
   test.setTimeout(120000);
   const inputs = await loadPerspectiveReference();
@@ -157,14 +169,9 @@ test('perspective edit reproduces the reference frames on the editor canvas', as
     await expect(page.locator('#project-output')).toHaveText('3 vertices · 64 × 32', {timeout:45000});
     await expect(page.locator('#execution-status')).toHaveText('Finished');
     info.annotations.push({type:name + '-execute-ms', description:String(performance.now() - start)});
-    const expected = Buffer.from(await canvas.evaluate(renderPerspectiveReference, {inputs, edited}));
-    await info.attach(name + '-reference.rgba', {body:expected, contentType:'application/octet-stream'});
-    const shot = await captureFrame(canvas, info.outputPath(name + '.png'));
-    await info.attach(name + '-editor.rgba', {body:shot.data, contentType:'application/octet-stream'});
-    expect([shot.width, shot.height]).toEqual([64,32]);
+    const shot = await comparePerspectiveFrame(canvas, info, name, inputs, edited);
     expect(controls.map(([x,y]) => shot.data[4*(y * shot.width + x)]))
       .toEqual(edited ? [39,81,38,68] : [29,60,34,58]);
-    expect(Buffer.compare(shot.data, expected), name + ' editor frame vs reference').toBe(0);
     await canvas.screenshot({scale:'device', path:info.outputPath(name + '-device.png')});
   }
   await draw('original', false);
@@ -216,4 +223,125 @@ test('perspective edit reproduces the reference frames on the editor canvas', as
   expect(new Set(requests.filter(r => r.type === 'document').map(r => r.path))).toEqual(new Set(['/']));
   expect(otherPages).toHaveLength(0);
   expect(await canvas.evaluate(c => c.getContext('webgpu').getConfiguration())).toBeNull();
+});
+
+test('switching directly between fare and perspective drains the previous project', async ({page}, info) => {
+  test.setTimeout(180000);
+  const inputs = await loadPerspectiveReference();
+  const picker = page.locator('#project-kind'), canvas = page.locator('#graphics-canvas');
+  const input = page.getByLabel('Input', {exact:true}), output = page.locator('#project-output');
+  const execute = page.locator('#execute');
+  const observations = [];
+  const workers = [];
+  page.on('worker', worker => {
+    const path = new URL(worker.url()).pathname;
+    if (!['/graphics-worker.js', '/temporal-project-worker.js'].includes(path)) return;
+    const id = workers.length;
+    workers.push({id, path, opened:performance.now()});
+    worker.on('close', () => { workers[id].closed = performance.now(); });
+  });
+  async function observe(step) {
+    observations.push({step, ms:performance.now(), project:await picker.inputValue(),
+      stdin:await input.inputValue(), output:await output.innerText(),
+      status:await page.locator('#execution-status').innerText()});
+  }
+  async function fare(step, mode, values, entries) {
+    await expectRows(page, mode, ['Cars needed','Price per car','Total fare'].map((label,i) =>
+      [label, values[i], entries[i]]));
+    await observe(step);
+  }
+  async function frame(name, edited) {
+    await checkPresentedDevice(canvas);
+    await expect(output).toHaveText('3 vertices · 64 × 32');
+    await expect(page.locator('#execution-status')).toHaveText('Finished');
+    await comparePerspectiveFrame(canvas, info, name, inputs, edited);
+    await observe(name);
+  }
+
+  await page.goto('/');
+  await expect(page.locator('#status')).toContainText('Complete');
+  await page.locator('#auto-execute').uncheck();
+  await page.evaluate(observeFareReplies);
+  try {
+    await select(page, 'shader_perspective');
+    await execute.click();
+    await frame('before-switch', false);
+    await page.evaluate(observePendingDraw);
+    await execute.click();
+    await page.waitForFunction(() => window.pendingDraw.held);
+    await picker.selectOption('example:fare');
+    await expect(input).toHaveValue('63');
+    await page.locator('#auto-execute').check();
+    await fare('opened', 'Initial', [2,3,6], [1,1,1]);
+    await input.fill('73');
+    await fare('edited while draw held', 'Retained', [2,3,6], [1,0,0]);
+    expect(await canvas.evaluate(c => c.getContext('webgpu').getConfiguration())).toBeNull();
+    const clear = await captureFrame(canvas, info.outputPath('held.png'));
+    const boundary = await page.evaluate(() => {
+      const boundary = window.pendingDraw.events.length;
+      window.pendingDraw.release();
+      return boundary;
+    });
+    await page.waitForFunction(() => window.pendingDraw.events.includes('held device destroyed'));
+    await expect(picker).toHaveValue('example:fare');
+    await fare('after draw drain', 'Retained', [2,3,6], [1,0,0]);
+    expect(await canvas.evaluate(c => c.getContext('webgpu').getConfiguration())).toBeNull();
+    const drained = await captureFrame(canvas, info.outputPath('drained.png'));
+    expect(clear.data.equals(drained.data)).toBe(true);
+    expect(new Set(new Uint32Array(drained.data.buffer, drained.data.byteOffset, drained.data.length / 4)).size).toBe(1);
+    expect(await page.evaluate(i => window.pendingDraw.events.slice(i), boundary)).toEqual(['held device destroyed']);
+
+    await input.fill('74');
+    await fare('second byte edit', 'Retained', [2,4,8], [0,1,1]);
+    await input.fill('x4');
+    await expect(output).toContainText('Enter two digits');
+    await observe('refused');
+    await input.fill('74');
+    await fare('recovered accepted trip', 'Retained', [2,4,8], [0,0,0]);
+    // Deliver one obsolete receipt over each qualified presentation.
+    for (const edited of [false, true]) {
+      const trip = edited ? '74' : '48';
+      const values = edited ? [2,4,8] : [1,8,8];
+      await page.evaluate(() => { window.fareReplies.armed = true; });
+      await input.fill(trip);
+      await page.waitForFunction(() => window.fareReplies.held);
+      const held = await page.evaluate(() => window.fareReplies.held);
+      expect(held.result.retained).toBe(true);
+      expect(held.result.rows.map(({entries, value}) => [entries, value])).toEqual(values.map(value => [1, value]));
+      expect(held.result.output).toBe('Cars needed = ' + values[0] + '\nPrice per car = ' + values[1] + '\nTotal fare = ' + values[2] + '\n');
+      await expect(page.locator('#execution-panel')).toHaveAttribute('aria-busy', 'true');
+      await observe('holding ' + trip);
+      await select(page, 'shader_perspective');
+      const name = edited ? 'edited' : 'original';
+      if (edited) {
+        await page.locator('#auto-execute').uncheck();
+        await changeSource(page, 'vertex_one_red: f32 = 0.5', 'vertex_one_red: f32 = 0.75');
+        await execute.click();
+      }
+      await frame(name + '-before-reply', edited);
+      expect(await page.evaluate(id => window.fareReplies.events.some(e => e.kind === 'terminate' && e.owner === id), held.owner)).toBe(true);
+      const sameDevice = await canvas.evaluate(async c => {
+        const context = c.getContext('webgpu'), device = context.getConfiguration().device;
+        const boundary = window.pendingDraw.events.length;
+        window.fareReplies.release();
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        return context.getConfiguration()?.device === device && boundary === window.pendingDraw.events.length;
+      });
+      expect(sameDevice).toBe(true);
+      await expect(picker).toHaveValue('example:shader_perspective');
+      await frame(name + '-after-reply', edited);
+      await picker.selectOption('example:fare');
+      await expect(input).toHaveValue(trip);
+      if (edited) await page.locator('#auto-execute').check();
+      await fare('reopened ' + trip, 'Initial', values, [1,1,1]);
+      await execute.click();
+      await fare('repeated ' + trip, 'Retained', values, [0,0,0]);
+    }
+  } finally {
+    const trace = await page.evaluate(() => ({fare:window.fareReplies.events, gpu:window.pendingDraw?.events}));
+    await page.close();
+    await info.attach('project-switch.json', {body:JSON.stringify({...trace, observations, workers}, null, 2),
+      contentType:'application/json'});
+  }
+  expect(workers.filter(worker => worker.closed === undefined)).toEqual([]);
 });
