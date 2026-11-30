@@ -199,15 +199,37 @@ test('editable compiler reuses a converged object set and rejects a new shadowin
       if (result.error) throw new Error(result.error);
       warm.push({workers:result.stats.workers,hits:result.stats.objectHits,compiles:result.stats.timings.length,hashes:result.hashes});
     }
+    const files = recipe.files.map(file => {
+      if (file.path !== 'compiler/interpreter.tower') return file;
+      const text = file.text.replace('Shared scalar semantics','Shared scalar behavior!');
+      if (text === file.text || text.length !== file.text.length) throw new Error('Interpreter comment fixture changed');
+      return {...file,text};
+    });
+    const supportsReads = WebAssembly.Module.exports(result.modules.llvm).some(({name}) => name === 'frontend_object_reads');
+    result = await build({...successor(result,4),files},result.retained);
+    if (result.error) throw new Error(result.error);
+    const comment = {hashes:result.hashes, hits:result.stats.objectHits,
+      compiled:result.stats.timings.map(unit => unit.entry),
+      equalIR:result.stats.timings.filter(unit => unit.irHit).map(unit => unit.entry)};
     const shadow = {path:'units/tower.tower',text:'import missing_shadow_dependency;'};
-    const failed = await build({...successor(result,4),files:[...recipe.files,shadow]},result.retained);
-    return {units:recipe.units.length,stockLLVM,hashes:cold.hashes,misses,warm,
+    const failed = await build({...successor(result,5),files:[...recipe.files,shadow]},result.retained);
+    return {units:recipe.units.length,stockLLVM,hashes:cold.hashes,misses,warm,supportsReads,comment,
       error:failed.error,published:!!(failed.retained || failed.modules)};
   });
   expect(receipt.stockLLVM).toBe(receipt.hashes.llvm);
   expect(receipt.misses).toBe(receipt.units);
   for (const generation of receipt.warm) {
     expect(generation).toEqual({workers:0,hits:receipt.units,compiles:0,hashes:receipt.hashes});
+  }
+  expect(receipt.comment.hashes).toEqual(receipt.hashes);
+  if (receipt.supportsReads) {
+    const readers = ['units/compiler_interpreter.tower','units/compiler_evaluation.tower'];
+    expect(receipt.comment.hits).toBe(receipt.units - readers.length);
+    expect(receipt.comment.compiled).toEqual(readers);
+    expect(receipt.comment.equalIR).toEqual(readers);
+  } else {
+    expect(receipt.comment.compiled).toHaveLength(receipt.units);
+    expect(receipt.comment.equalIR).toEqual([]);
   }
   expect(receipt.error).toContain('missing_shadow_dependency');
   expect(receipt.published).toBe(false);
