@@ -9,12 +9,11 @@ on:
       - scaffolding/examples/macos_window/check_geometry.sh
       - scaffolding/examples/macos_window/geometry_observer.tower
       - scaffolding/examples/macos_window/quartz_resize.m
-      - scaffolding/examples/macos_window/check_display_modes.sh
-      - scaffolding/examples/macos_window/display_inventory.tower
-      - scaffolding/examples/macos_window/exclusive_quartz.m
-      - scaffolding/examples/macos_window/check_exclusive.sh
   workflow_call:
     inputs:
+      display_modes_revision:
+        type: string
+        required: false
       bound_vertex:
         type: boolean
         required: true
@@ -134,13 +133,17 @@ jobs:
           "$TOWERC" "$example/geometry_observer.tower" --library --emit object --jobs 1 --target arm64-apple-macos11 \
             --bedrock "$source/scaffolding/bedrock.tower" --foundation "$source/scaffolding/foundation.tower" -o transport/geometry/observer.o
           (cd transport/geometry && sha256sum ./*.o ./*.d ./*.tower >SHA256SUMS)
-          "$TOWERC" application/scaffolding/examples/macos_window/display_inventory.tower --library --emit object --jobs 1 --target arm64-apple-macos11 \
-            --foundation application/scaffolding/foundation.tower -o transport/inventory.o
-          (cd transport && sha256sum inventory.o >inventory.sha256)
           { clang-19 --version; ld64.lld-19 --version; spirv-val --version; "$sdk/bin/rcodesign" --version; } >transport/build-tools.txt
           cd transport
           wc -c Tower-Shader-Window-macOS-universal.tar.gz
           sha256sum Tower-Shader-Window-macOS-universal.tar.gz | tee archive.sha256
+      - name: Compile the independent Apple display inventory
+        if: inputs.display_modes_revision
+        run: |
+          export TOWERC="$PWD/build/native/towerc"
+          "$TOWERC" application/scaffolding/examples/macos_window/display_inventory.tower --library --emit object --jobs 1 --target arm64-apple-macos11 \
+            --foundation application/scaffolding/foundation.tower -o transport/inventory.o
+          (cd transport && sha256sum inventory.o >inventory.sha256)
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.bound_vertex && 'bound-vertex-macos-window' || 'universal-macos-window' }}
@@ -188,7 +191,7 @@ jobs:
         run: |
           scaffolding/examples/macos_window/check_native.sh "transport/Tower Vulkan Window.app" "$ARCH" "$ADAPTER" report 2>&1 | tee native-check.log
       - name: List and select the sealed application's Cocoa display timings
-        if: ${{ !cancelled() && matrix.arch == 'arm64' && steps.extract.outcome == 'success' && steps.timeout.outcome == 'success' }}
+        if: ${{ inputs.display_modes_revision && !cancelled() && steps.extract.outcome == 'success' && steps.timeout.outcome == 'success' }}
         env:
           APP_COMMIT: ${{ inputs.display_modes_revision || github.sha }}
         run: |
