@@ -174,7 +174,7 @@ arithmetic, other devices and other graphics APIs remain unqualified.
 
 ## Display the two configurations on Linux
 
-[Download the two-triangle sample for Linux x86-64 (1.30 MB)](https://tower-lang.org/downloads/tower-vertex-color-19f80510-linux-x64.tar.gz)
+[Download the two-triangle sample for Linux x86-64 (1.30 MB)](https://raw.githubusercontent.com/TrevorSundberg/tower/c69e7aa84274517059c2f3ef67b27a6cf031be97/playground/examples/downloads/tower-vertex-color-19f80510-linux-x64.tar.gz)
 
 Extract `tower-vertex-color` and run its `open` script. Press **C** in the
 64×32 window to exchange the triangle colors, or resize the window for a
@@ -182,6 +182,10 @@ larger view. The package includes SDL 3.2.24, the executable and both checked
 shaders. Use an X11 or Wayland desktop with glibc 2.34 or newer, libatomic,
 GBM and a Vulkan 1.3 driver with dynamic rendering and presentation support.
 [Package contents and dependencies](linux/README.md)
+
+This archive runs the `19f80510` window executable. To enumerate display
+timings with `--list-display-modes`, build the current window executable
+using the [native window instructions](../tower_vulkan_window.md#build-and-open).
 
 The archive SHA-256 is
 `abf48bbb0f7b37f6490b92a5742206e5b49cb0d154dd2773ce8f493c2919ed72`.
