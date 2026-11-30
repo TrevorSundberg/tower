@@ -163109,3 +163109,53 @@ The installed reference application has SHA-256
 `04f7b898009e39265344c63474b24d97c68b22d3b11f1f5b954535383428f4bd`.
 The optimized SDK and paired-app downloads require the same check on their
 own rebuilt artifacts. Their previous package still exhibits the second refusal.
+
+### Optimized Linux SDK and two-script application pass the installed refusal check
+
+Host 4 built integrated main 2ea7baa9d9fc8be80aafcdeb4cca7a7d16e1f193,
+tree 913ba3b39516ffe046a3f822898e48d79b869057, from public 9ad1d03f and the
+verified 167da7e3 and 9ac431f7 packets. The installed control ELF from f6bfa08a
+advanced to 3/1 compilations on an idle turn after the first refusal. On three
+fresh extractions of the new SDK and app, the original refusal_quiet ELF
+stopped at 2/1 with values 18/25, generations 1/1 and zero guest or host
+entries on refusal. All three passed. Equal saves also stayed silent in three
+fresh app installations. Creating and replacing the missing parent recovered
+21/25 and 23/25. A controlled test changed a discarded sibling's dependency,
+rolled back the refused pair, then created a missing dependency before rearm.
+It finished at the same 24/30 and score 108 as the colocated cold process.
+The checked and native resolver fixtures passed explicit retry and live-worker
+disposal at score 102.
+
+The ordinary four-lane build used playground/scripts/build_linux_x64.sh,
+the checked-in 45cf8ad4 bootstrap, Clang 19.1.7 and the Linux x64 system
+sysroot. It took 36.31 s wall, 84.98 s CPU and 796,568 KiB peak process RSS.
+Each zero-object installed entry ran, including the direct temporal_history
+import. The app with its own joined, framed and plain objects rebuilt
+byte-identically from the extracted packages. All eleven individual touches
+triggered one relink with the entry object and next invocation clean.
+The debugger matched 30 ordered records for simultaneous inputs and 39 for
+the source replay. The cold process rejected malformed input with empty
+stdout. The package driver returned its input diagnostic on stderr.
+
+The Ryzen 7 5800H comparison used CPUs 4 and 5 with one compilation job, one
+coordinator, the same input and cold executables, warm pages, one warmup and
+three scored samples per arm. Previous/fixed whole replay medians were
+4.94/4.83 s wall, 4.31/4.21 s CPU, and 93,576/93,116 KiB peak process RSS.
+Both-unread medians were 10.439/10.467 ms and both-read medians were
+10.466/10.462 ms including the 10 ms quiet interval. No scaling or new
+allocation-count measurement was made. ASan with leaks and TSan completed
+strict, controlled and two-input cases. The changed rearm and seed helpers
+contained sanitizer calls. Nine TSan launches failed before entry on the
+host personality operation. External libraries and generated guest DSOs
+were outside the checks, and Tower source UBSan was unavailable.
+
+Assignment 3657ca62-d9b0-4cff-a512-7fec5373404c retains receipts, source
+bundles, the old failing installation, maps, raw stdout/stderr, measurements
+and both archives. The initial dependency recipe missed the rebuilt objects.
+The first cold invocation read unedited scripts beside its own executable.
+The corrected commands checked each input and the edited installation.
+The SDK archive SHA-256 is
+c0e542c0436bda3c81be2fc3e694bf46e43d8cde0aa7bb28b83fead982fec522
+and the paired app archive SHA-256 is
+e7bf1d9231d8891df6baf5e36a58b1023e6500983328a7743efd013fcdd1b2da.
+Manager review, publication and hosted verification are pending.
