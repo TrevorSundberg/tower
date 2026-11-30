@@ -1,0 +1,5 @@
+import tower;
+extern fn independent(x:i32):i32;
+extern fn reached(x:i32):i32;
+extern fn cold(x:i32):i32;
+print(independent(5)); print(reached(0)); print(cold(0));

@@ -1,0 +1,6 @@
+import tower;
+import library.testing;
+export fn price(x: i32): i32 { return x + 2; }
+export fn independent(x: i32): i32 { print(x); return convert(i32,source_offset()); }
+export fn reached(x: i32): i32 { return comptime(price(2)); }
+export fn cold(x: i32): i32 { return comptime(false ? price(2) : 7); }

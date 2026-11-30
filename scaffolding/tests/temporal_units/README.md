@@ -451,3 +451,46 @@ llvm-objcopy-19 --redefine-sym main=tower_host_unused_main "$w/host.o" "$w/host-
 clang-19 -Wl,--gc-sections "$w/edits.o" "$w/host-library.o" -o "$w/shadow-edits"
 "$w/shadow-edits" list
 ```
+
+## Two edits that preserve parameter lookup
+
+The four Tower files in `binding_cases/` are inputs for the ordinary Linux
+`import-probe` client. Copy `root.tower` and `guest.tower` into a private
+directory. The root imports `prices.tower`. The guest links the object
+built from the root and prints the result of calling each export.
+
+Start one retained client from that directory, substituting the checkout's
+absolute scaffolding path for `RESOURCE_ROOT`.
+
+```sh
+TOWER_UNIT_JOBS=1 TOWER_UNIT_TRACE=1 "$TOWER_NATIVE_BUILD/tower-retained-units" \
+  import-probe "$RESOURCE_ROOT" "$PWD/root.tower" "$PWD/unit.o"
+```
+
+For each row below, write the indicated provider to `prices.tower`, send a
+single byte `b` to the same process and wait for its successful `reply=`
+line. Link the guest with the matching Linux SDK and run it before the next
+save. Close stdin after the last reply. Pipe the commands one byte at a time
+when automating this protocol.
+
+| Provider and edit | Expected result from `independent(5)` (second output line) |
+| --- | --- |
+| Copy `type_alias.tower`, padding `= u8;` to `=  u8;` | 0 |
+| Replace `=  u8;` with `= u16;`, keeping the file length fixed | 256 |
+| Undo the alias edit | 0 |
+| Copy `position.tower` | Save the reported source offset |
+| Replace `return x + 2;` with `return x + 240;` in `price` | Saved offset plus two |
+| Undo the position edit | Original offset |
+
+```sh
+"$TOWER_NATIVE_BUILD/towerc" "$PWD/guest.tower" --jobs 1 \
+  --link "$PWD/unit.o" -o "$PWD/guest"
+./guest
+```
+
+For a cold comparison, save the retained object and depfile, then compile
+the same root to the same paths with the same resources, target and worker
+count. Compare both files and the linked guest output. The arithmetic case
+changes the bound parameter's type. The position case moves a value read by
+an unchanged function. In both cases the parameter still resolves to the
+same declaration within its function. [Worker and publisher measurements](../../../docs/temporal-opcode-research-journal.md#checked-sibling-reuse-after-an-imported-edit)
