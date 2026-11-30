@@ -155131,3 +155131,87 @@ initial generation, only `backend-linker.o` differed. Both cold and retained
 arms produced that same object. Its consumers are the LLVM and cross reactors.
 The portable reactor matched the initial bytes. The object cache is tied to
 the generator as well as the inputs.
+
+**Host 10 qualification of f69f896f.** The plain candidate contains the
+three Tower file changes applied to the sealed 858-file browser recipe,
+with the new exports in the LLVM and cross link plans. The two changed
+provider entries also compiled from the assignment checkout with its
+checked-in public Linux bootstrap. The UI delta was applied to the supplied
+browser source. The two correctness arms launched separate Chromium 159
+processes, used the same warm site, and drove the editor and Rebuild button.
+The control withheld the retained packet on each request while preserving
+the selected generator. Both arms hashed every named linker input object.
+The four requested unit workers were pinned with their browser to EPYC 7302
+cores 0–3 under a 15.36-CPU quota. Each cell is one observation. CPU is the
+CDP browser process-time delta. Peak RSS sums Chromium processes at about
+250 ms intervals, counting shared pages in each process. The guest check
+followed the adoption clock.
+
+| Operation | Retained / cold wall s | Browser CPU s | Sampled peak RSS KiB |
+| --- | ---: | ---: | ---: |
+| Initial full build | 43.665 / 45.725 | 139.26 / 140.20 | 3,511,980 / 3,521,816 |
+| Populate converged objects | 44.310 / 43.313 | 133.82 / 134.94 | 3,416,012 / 3,424,164 |
+| No-op | 5.241 / 39.790 | 13.02 / 120.97 | 2,897,252 / 3,714,180 |
+| Comment edit to adoption | 7.950 / 39.172 | 19.36 / 118.62 | 2,911,584 / 3,570,340 |
+| XOR-to-OR edit to adoption | 10.561 / 39.477 | 22.08 / 118.00 | 3,063,844 / 3,624,800 |
+| Undo with the edited generator | 40.465 / 40.781 | 123.63 / 123.55 | 3,542,252 / 3,534,908 |
+
+The converged packet held 29,936 bytes of resolver names and 32,568,543
+bytes of raw IR in addition to the bounded object set. Missing IR receipts
+fall back to normal emission. On either single-file edit, 23 of the 25
+packaged objects had no dependency on the changed file. The two compiled
+units overlapped by 1.755 s on the comment edit and 3.008 s on the semantic
+edit. No-op had no unit dispatch. All successful builds still linked and
+validated all three reactors. Cancellation drained all build-worker targets
+and left the prior generation selected.
+
+A separate instrumented generator installed the existing GrammarPhase and
+BackendPhase observers around each real library compile. Immediately before
+backend lowering it looked up the checked definition's owning file from its
+source offset. The definition was at interpreter.tower:977:1, local byte
+36133, ordinal 194 in the interpreter unit and 187 in the evaluation unit.
+The interpreter entered 649 Body and 457 Lower kernels. Evaluation entered
+481 Body and 376 Lower. On the comment edit each entered backend IR once,
+compared equal, and entered optimization and emission zero times. On the
+semantic edit each entered IR, optimization and emission once. A cold semantic
+save entered 11,420 Body kernels, 7,912 Lower kernels and 25 IR, optimization
+and emission calls. On the retained semantic save, actual linker calls for
+tower, llvm and cross took 24.5, 708.1 and 676.9 ms in the observed run.
+
+These are whole-unit cache hits and verified IR cutoffs. Cross-edit temporal
+callback replay and selective sibling-body transfer both measured zero.
+Both rechecked units reported semantic disposal. Their workers close before
+link and adoption. Moving a checked function to the next request would
+require a surviving world, valid stage and binding ownership, and receipts
+for reached staged consumers. The two real roots, observer patch, producer
+locations and disposal counts in packet 921f01ec reproduce that boundary.
+Rebuilding once more with the repaired generator restored all 28 baseline
+digests in the observed arms.
+
+The existing desktop regression now checks the two selected reader units and
+both IR cutoffs before testing a new shadowing path. It passed on the local
+candidate. A Tower fixture checked empty and truncated receipts, a missing
+root, both path matches, a disjoint path and a guard byte after a short
+destination. It printed 28 in the public-pin interpreter and with native
+address/leak and thread instrumentation. The instrumented link maps identify
+the host runtime allocator. The thread fixture ran serially. The registered
+address and thread sanitizer routes both reject wasm32. Source-level UBSan
+and a browser race-sanitizer run are outside this coverage.
+
+The evidence includes the refused source merge, failed probe compile and
+fixture setup attempts, the zero-step guest response and native toolchain
+link retries. The live trace launcher exited 127 after the UI process had
+completed every row because its shell script changed while Node ran. A
+frozen launcher completed the entire cold sequence and every corresponding
+row matched, including the first undo and the restored fixed point. The
+manager owns integration and publication.
+
+With one unit worker on the same affinity, initial full, convergence, no-op,
+comment and semantic builds took 109.064, 106.981, 5.318, 9.717 and 12.952 s.
+Their peak Chromium RSS values were 2,785,604, 2,954,372, 2,912,476,
+2,920,688 and 3,139,220 KiB. CPU times were 138.63, 129.39, 13.39, 19.95
+and 21.11 s. All five 28-output ledgers matched the corresponding four-worker
+cold controls. Manual builds recorded the edit clock from editor dispatch
+through active-generation selection, sampled at the polling interval. CPU
+sampling began before selecting the file. Bounds on timing precision and
+shared-page RSS accounting apply to both widths.
