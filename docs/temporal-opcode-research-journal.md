@@ -158601,3 +158601,57 @@ and releases it. A failed parent probe distinguishes ENOENT from I/O refusal.
 The stable-parent file and pair clients retain their descriptor API. The
 two focused regressions exercise the actual kernel-arm boundary and a bound
 empty directory respectively. Neither supplies a synthetic dirty edit.
+
+Implementation df20cbed passed all 18 retained observations. In a separate
+debugger run there were 13 actual submit callbacks, starting with the entry
+and two-byte input together, and 12 frame-v1 machine entries. All 17 valid
+snapshots agreed with stdout and the return status of separate processes
+executing ordinary native entries. Both loaders diagnosed the invalid local
+at line 1 column 39. Generation 2 retained its value 24 and one call. Undoing
+the local selection after the hidden edit revealed the library's new value 25.
+A rename after rearm and before openat published 24. Replacing the directory
+with identical bytes kept generation 6 and ran zero entries. Editing its child
+next ran one. The interposed arm-time replacement now published 21 and
+followed the next edit. Removing and recreating the empty parent published on
+the second tick. After close the traced process returned from 16 fds to its
+initial three. The syscall capture on the original code names the displaced
+directory on the stale openat. The candidate capture names the installed one.
+
+Host 11 used the Xeon E5-2699 v4, Debian LLVM 19.1.7, one resolver worker
+and one linker thread. Three alternating matched pairs after one excluded
+warmup used CPUs 0–3, both host timing locks and the same lexical paths.
+Fresh-oracle execution followed each measured interval. The cold load's
+baseline/candidate median wall times were 400.4/384.9 ms. Publishing a newly
+installed local child took 371.4/370.1 ms wall and 344.2/345.3 ms process CPU.
+The linker child used 27.1/27.2 ms CPU. Moving the parent away took
+412.1/385.0 ms wall. The matched runs' median process high-water marks were
+91,028/90,680 KiB. The short idle observations varied across CPUs 0–3. A
+second control pinned CPU 2 and repeated ten blocks of 2,000 zero-timeout polls
+per state on the same live owner. Excluding the first block and taking the
+median within and then across three runs gave 11.40/11.12 microseconds per
+poll with the parent absent and 8.18/8.33 with it bound. CPU time per poll
+agreed within 0.01 microseconds. The timed service used a 25 ms maximum wait
+for an event. These results cover one small script and do not measure multi-unit
+scaling, allocator grants or scheduler contention.
+
+A clean native build from the checked-in pin compiled the two implementation
+regressions. Three bridge, six transport and four fixed-parent single/pair
+CTest registrations passed. The build used a relocated Debian CRT sysroot.
+The new tests compiled with the old watch source exited 134 at the mismatched
+directory and 1 during empty-directory recovery. LLVM address instrumentation
+with leak detection and thread instrumentation each completed the public
+service sequence with 146 instrumented definitions from the host and fixture
+unit. The link maps identify the hosted runtime allocator and the production
+pthread transport. The first TSan oracle subprocess could not set its address
+layout under this container. A retained TSan host completed with the ordinary
+native oracle executable. The prebuilt service archives, dynamically emitted
+guests and LLVM DSO were outside this instrumentation. Source-language UBSan
+is unavailable. Static and portable poll/VFS contracts have no source edits.
+The receipt concerns immediate parent replacement on Linux x86-64. Ancestor
+moves, retargeted symlinks and external directory pins need separate coverage.
+
+Assignment packet 89014f9e carries the two runnable hosts, Tower fixture,
+source bundle, raw inotify/descriptor and debugger traces, probe images in
+the source/syscalls, event and timing tables, build/link logs and the two
+baseline failures. The producer's synchronized resolver evidence remains
+independent. Publication belongs to the manager.
