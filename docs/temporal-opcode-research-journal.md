@@ -158025,3 +158025,67 @@ the repository as native test inputs. No compiler or playground binary
 uses them. The implementation question remains whether an instrumented
 read of a checked type can drive replay and safely reuse a result in the
 fresh world at a lower cost.
+
+### Released Cairo runtime restores the maximized Wayland client
+
+Receipt f262d328-ef85-41b4-9d7a-ab8dfc7a93d3, rendering host 10. At
+`16d127bae36a8d1f32dbe0f900155fb8aa551e0a` all 44 application depfile
+inputs matched `26bea5b3`. The published 6626191d compiler with one job
+reproduced the d5c589c8 object and ELF (ELF SHA-256
+`d55aa7e9a91d02b6d816bb035346effe2bda95a678d55104dc6ad7888126ccb0`).
+All 295 retained control files verified. On the old 0.1.1 Cairo path the
+1280×768 return grant led to a 1280×792 commit and protocol error 4. Direct
+xdg-shell returned to 1280×768 and then 511×293.
+
+Ubuntu Jammy amd64 ships upstream libdecor 0.1.0
+(`3ec3fadd59a21835079fbb3046d2bec6c649d6fa`) as `0.1.0-3build1`.
+Its Cairo size callback selects the new decoration type from the configure
+state. Title-only geometry subtracts TITLE_HEIGHT even when returning
+from a frame with hidden decorations. The 0.1.1 and 0.2.0 through 0.2.5
+source tags share a later border-size callback that also consults the
+previous title visibility. The 0.2 series comparison is source inspection.
+The Jammy core and Cairo .deb hashes matched Ubuntu's package index.
+The game mapped the released core (SHA-256
+`c2282c5bd979c4b6ddc2d6af2ae8d6fb9f8c1948b0d4e487ebbc80f5ed58a76f`)
+and plugin (`033e5afbf4918e14b3af25b07dba71751ebd270d55bdfbeb564ec7918d97b259`)
+together. Upstream tarball SHA-256
+`1d5758cb49dcb9ceaa979ad14ceb6cdf39282af5ce12ebe6073dd193d6b2fb5e`
+matches the orig tarball in the Ubuntu source package.
+
+Weston 10.0.1 desktop shell, Xvnc 1.12.0, Pixman, 1280×800 at scale one.
+The table applies independently to Alt+Enter and Super+Shift+F. Each
+stream created and destroyed xdg_toplevel@46 once. GDB observed each
+configure array on the registered listener. Tower's swapchain extents,
+Weston's client bounds and the RGB crops agreed. The shell-only stream
+contained zero client set/unset-fullscreen requests.
+
+| Stage | Configure and states after the action | Client | Visible decoration |
+| --- | --- | --- | --- |
+| Floating after resize | 511×317 activated | 511×293 | Title and shadow |
+| Maximized | 1280×768 maximized, activated | 1280×744 | Title |
+| Fullscreen | 1280×800 maximized, fullscreen, activated | 1280×800 | None |
+| Returned | 1280×768 maximized, activated | 1280×744 | Title |
+| Unmaximized | 0×0 activated | 511×293 | Title and shadow |
+
+The returned geometry was (0, −24, 1280, 768). Both clients completed the
+500-frame bound, destroyed the toplevel and exited 0. A third Alt+Enter
+run exposed the two package files at their ordinary install paths in a
+private PRoot view. The launcher chose Wayland with both decoration hints
+and LIBDECOR_PLUGIN_DIR unset. Live mappings identified both Jammy files.
+Across the three runs all 15 full client crops matched the retained
+720×450 castle scaled to each observed drawable. One exploratory shell
+capture included the visible cursor on the final client. Moving the
+pointer off the Weston output before that capture resolved the mismatch.
+Both private display servers exited 0 and released their sockets.
+
+The AMD EPYC 7302 host exposed 32 CPUs and a 15.36-CPU quota. Mesa 22.3.6
+llvmpipe, LP_NUM_THREADS=2, queue family 0 and FIFO presented all frames.
+The retained RTX 5060 Ti surface-creation failure on this Pixman setup
+leaves hardware Wayland and scanout open. This qualification changes
+documentation only. Runtime performance and memory comparisons do not
+apply. The packet includes the runs, source and package pins, commands
+and pixel replay. For integration use the matched core and plugin with a
+shared-libdecor-enabled SDL build. The original dual-backend desktop
+archive (`aa2721be…`) was unavailable here. Its prior Sway runs establish
+Wayland support but leave selection of these two Cairo DSOs open.
+[Linux package instructions](../scaffolding/examples/linux_window/README.md#returning-from-fullscreen-on-weston)
