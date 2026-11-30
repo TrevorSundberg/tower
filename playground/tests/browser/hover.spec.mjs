@@ -482,7 +482,7 @@ test('a pinned panel allows interaction and exactly a five pixel dismissal margi
 
 test('above and below bubbles keep at least two pixels of grace around the pointer',async({page})=>{
   for(const above of [true,false]) {
-    const text=above?'import tower;\n\n\n\nvar borderSymbol:i32 = 42;\nprint(borderSymbol);':
+    const text=above?'import tower;'+'\n'.repeat(14)+'var borderSymbol:i32 = 42;\nprint(borderSymbol);':
       'import tower; print(borderSymbol());\n'+'// Documentation for this function.\n'.repeat(10)+'fn borderSymbol():i32 { return 42; }';
     await source(page,text);await ready(page,text);
     await page.locator('#editor .cm-line').filter({hasText:above?'print(borderSymbol);':'print(borderSymbol());'}).scrollIntoViewIfNeeded();
@@ -512,7 +512,8 @@ test('another symbol inside the margin dims the border and replaces the pinned t
   const panel=page.locator('.tw-hover-panel');
   await page.mouse.move(original.x,original.y+5);await page.clock.runFor(800);
   await expect(panel).toHaveClass(/tw-hover-pinned/);
-  const box=await panel.boundingBox(),y=box.y+box.height+3;
+  const box=await panel.boundingBox();
+  const y=box.y>original.y ? box.y-3 : box.y+box.height+3;
   expect(Math.abs(y-target.y)).toBeLessThan(8);
   await page.mouse.move(target.x-3,y);await page.clock.runFor(400);
   await expect(panel).toHaveClass(/tw-hover-pending/);

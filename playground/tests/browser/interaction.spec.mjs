@@ -193,8 +193,10 @@ test('timings follow pipeline order and label current-run cached loads; controls
  const labels=await page.locator('#timings span').evaluateAll(items=>items.map(item=>item.dataset.label));
  expect(labels).toEqual(['Tower load','Tower compile','Instructions','Graph run','Fast LLVM','Fast reconstruction','Fast prepare','Bytecode package','Fast run','LLVM load','LLVM parse','LLVM raw','LLVM optimize','LLVM emit','Link','LLVM disassembly','LLVM compile total','LLVM run']);
  await expect(page.locator('#timings')).toBeHidden();
+ const toggle=page.locator('#timing-details > summary');
+ await toggle.scrollIntoViewIfNeeded();
  const editorBox=await page.locator('#editor').boundingBox();
- await page.locator('#timing-details > summary').click();
+ await toggle.click();
  await expect(page.locator('#timings')).toBeVisible();
  expect(await page.locator('#editor').boundingBox()).toEqual(editorBox);
  const gaps=await page.locator('.execution-controls,.file-controls,.export-controls').evaluateAll(items=>items.map(item=>getComputedStyle(item).columnGap));

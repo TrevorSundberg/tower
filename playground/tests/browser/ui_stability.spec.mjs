@@ -23,6 +23,7 @@ for (const action of ['edit','recompile']) test(`a numeric ${action} keeps the e
   await editor.press('End');
   for (let at = 0; at < ', second: 22'.length; at++) await editor.press('ArrowLeft');
   await page.locator('#core-instructions .cm-scroller').evaluate(element => {element.scrollTop = 100;});
+  if (action === 'recompile') await page.locator('#execute').scrollIntoViewIfNeeded();
   await page.screenshot({path:`${directory}/before.png`});
   const protocol = await page.context().newCDPSession(page);
   const frames = [], pending = [], captureErrors = [];
