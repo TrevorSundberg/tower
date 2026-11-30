@@ -17,19 +17,20 @@
   <a href="../">Tower playground</a>
   <h1>Desktop game downloads</h1>
   <ul>
-    <li><a href="./tower-shader-window-a4586805-macos-universal.tar.gz" download="Tower-Shader-Window-macOS-universal.tar.gz">Download the macOS shader window (6.4 MB)</a></li>
+    <li><a href="./tower-shader-window-b63a32f8-macos-universal.tar.gz" download="Tower-Shader-Window-macOS-universal.tar.gz">Download the macOS shader window (6.4 MB)</a></li>
     <li><a href="./tower-vulkan-window-b63a32f8-linux-x64.tar.gz" download>Download the Linux x86-64 castle (1.3 MB)</a></li>
   </ul>
   <h2>Run the macOS shader window</h2>
   <p>This universal app draws color bands on Apple silicon and Intel Macs running macOS 12 or later. It requires a Metal device that supports Vulkan 1.3 dynamic rendering through the bundled MoltenVK.</p>
-  <p>In Terminal, start in the download directory. Verify the archive with <code>shasum -a 256</code> against <code>4d73c6cc925b6eac7f2c67152b33be5200f3fabf563e6e3a4d7ca3ba3b4a9007</code>, then extract the app and check its ad-hoc development signature. Gatekeeper may ask for local approval.</p>
+  <p>In Terminal, run <code>shasum -a 256 Tower-Shader-Window-macOS-universal.tar.gz</code> in the download directory. Check that the digest is <code>7d57af55c403265ee60944223a398dc684fd36805cca7a3ec596f49cbd6e15db</code>, then extract the app and check its ad-hoc development signature. Gatekeeper may ask for local approval.</p>
   <pre><code>tar -xzf Tower-Shader-Window-macOS-universal.tar.gz
 app="$PWD/Tower Vulkan Window.app"
 codesign --verify --deep --strict "$app"
 bin="$app/Contents/MacOS/TowerVulkanWindow"
 "$bin" --list-display-modes</code></pre>
-  <p>To run at a listed timing, type <code>"$bin"</code> followed by a space and copy the entire <code>--exclusive</code> row for the display where the window will open. Keep the width, height and both refresh-rate numbers. For example, if your display lists <code>--exclusive 1024 576 60 1</code>, run</p>
-  <pre><code>"$bin" --exclusive 1024 576 60 1 --frames 120</code></pre>
+  <p>Choose a <code>display_id</code> from the listing. Use <code>--display</code> with that number and <code>--desktop</code> to fill the screen at its desktop resolution. For exclusive fullscreen, copy an entire <code>--exclusive</code> row from the same display. For example, if display 1 lists <code>--exclusive 1024 576 60 1</code>, these commands try each mode for 120 frames.</p>
+  <pre><code>"$bin" --display 1 --desktop --frames 120
+"$bin" --display 1 --exclusive 1024 576 60 1 --frames 120</code></pre>
   <p>Omit <code>--frames 120</code> to run until you close the window. For the default window, open the extracted app in Finder. Its component list and licenses are in <code>Contents/Resources/Notices/</code>.</p>
   <h2>Run the Linux castle</h2>
   <p>Extract the archive, enter <code>tower-vulkan-window</code> and run <code>./open</code>. Run <code>./open --list-display-modes</code> to find your display ID. For fullscreen, run <code>./open --display ID --desktop</code>, replacing ID with the listed number. For exclusive mode, put <code>./open --display ID</code> before a complete <code>--exclusive</code> line from that display. The game requires a Vulkan 1.3 display driver with dynamic rendering.</p>

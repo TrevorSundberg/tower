@@ -23,8 +23,8 @@ test('desktop game links deliver the packaged archives', async ({ page, request 
     expect(sha256).toBe(assets[path]);
     if (name.includes('macOS')) {
       expect(download.suggestedFilename()).toBe('Tower-Shader-Window-macOS-universal.tar.gz');
-      expect(bytes.length).toBe(6373625);
-      expect(sha256).toBe('4d73c6cc925b6eac7f2c67152b33be5200f3fabf563e6e3a4d7ca3ba3b4a9007');
+      expect(bytes.length).toBe(6377092);
+      expect(sha256).toBe('7d57af55c403265ee60944223a398dc684fd36805cca7a3ec596f49cbd6e15db');
     }
     await info.attach(download.suggestedFilename() + '.json', {
       body: JSON.stringify({ path, bytes: bytes.length, sha256 }), contentType: 'application/json',
