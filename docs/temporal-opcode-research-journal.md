@@ -165105,3 +165105,43 @@ refusal. The browser project update carries the one edited backend source
 over its existing resource set. The preceding entry records timings and
 device sanitizer limits. Live WebGPU coverage for the additional factors
 is assigned to `b1ab7616-a5b2-43ba-91ba-ad1f688beb84`.
+
+### FIFO latest-ready presentation on the Quadro X11 surface
+
+Job `e5c34d5b-9061-4682-91c7-694fe685583a` ran the same perspective
+window executable as the [RTX 5060 Ti refusal check](#fifo-and-latest-ready-refusal-in-the-linux-perspective-window).
+Its SHA-256 was `95b20ea299c309348d858b366ee1b075c7ef9f00f28b3f60d267f222f6a94b52`.
+The manager matched all 45 recorded source blobs to public Tower `d821b618`
+and compared the ELF, both SPIR-V modules and the pixel oracle to the prior
+packet. The worker's local rebase conflicted and was aborted. The test used
+the retained inputs. This documentation change requires no binary rebuild.
+
+On a Quadro RTX 6000 (`10de:1e78`, NVIDIA 615.71.10) the application's SDL3
+Xlib surface advertised FIFO, immediate and FIFO latest-ready. The application
+requested `--bound-vertex --perspective --adapter 0 --present-mode 1000361000`.
+The API trace decoded the returned latest-ready feature as true and showed
+the same feature enabled with `VK_KHR_present_mode_fifo_latest_ready` at
+device creation. Both swapchains selected mode 1000361000 and three
+B8G8R8A8_UNORM images on the same device and surface.
+
+| Drawable | Successful acquire, submit and present sequences |
+| --- | ---: |
+| 64×32 | 71 |
+| 192×96 | 229 |
+
+The manager matched the acquired index and swapchain to each presentation,
+both fence waits to their operations, and every submit and present to the
+queue from family 0, index 0. Both device-idle waits succeeded. Swapchains,
+device, surface and instance were destroyed and the application exited 0.
+The Khronos 1.4.328 layer had synchronization validation enabled and reported
+zero warnings or errors. Two loader warnings announced layer selection.
+
+Three root-window crops from the same TigerVNC/Openbox client matched the
+previous FIFO PPMs byte for byte. The Tower oracle checked all 22,528 RGB
+pixels. At logical pixel (17, 7), red changed from 60 to 81 after the edit
+and stayed at 81 at the corresponding center after the resize. These captures
+establish desktop output. Physical scanout and presentation latency remain
+unmeasured. The 242,011-byte evidence archive had SHA-256
+`90eafac709f76e103ecaf9037d23bf7d44977c694c07c4cc761ca9acda7b49fc`.
+All 76 indexed members verified and the offline replay passed. There was no
+runtime change to profile or sanitize.
