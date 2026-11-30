@@ -1,6 +1,13 @@
 # Tower Vulkan Window for Linux x86-64
 
+[Download the Linux x86-64 game (1.3 MB)](https://raw.githubusercontent.com/TrevorSundberg/tower/6c6b5e80bb2d364323cd10c2c24c30c2442ab0ae/downloads/tower-vulkan-window-5824adeb-linux-x64.tar.gz)
+
 Extract the archive, open a terminal in the extracted directory and run `./open`. A white castle appears in a resizable window. Its background changes color every 1.6 seconds. Close the window to quit. Use `./open --frames 120` for a bounded run.
+
+Press **Alt+Enter** to toggle fullscreen. In a focused floating window,
+press **B** to toggle its border. The download requires glibc 2.34 or
+later and GBM. The packaged launcher returned exit status 1 when Weston
+disconnected after presentation.
 
 The package includes SDL 3.2.24 with native Wayland and X11 support. It uses the desktop's Vulkan loader, installed graphics driver and display libraries. The device must support Vulkan 1.3, dynamic rendering and presentation on the active display. See `DEPENDENCIES.txt` for the Linux ABI and libraries. Run `sha256sum -c SHA256SUMS` to check the extracted files.
 
@@ -14,6 +21,24 @@ On a Wayland desktop the launcher asks SDL to try Wayland first and then X11. On
 | `./open --present-mode 2` | Request FIFO explicitly |
 
 An unavailable exclusive timing exits with a diagnostic. An unsupported presentation mode also fails. Third-party notices are in `licenses/`.
+
+### Reproduce the Linux game archive
+
+Use the rendering evidence packets from jobs `191ce3a0-08fa-4f20-adc5-8d8142bcf152`
+and `9f88ff3c-82fe-4393-bf9d-2b31ef6ca3f2`, in that order. From the Tower
+repository root on Linux, supply their paths and a new output filename.
+
+```sh
+scaffolding/examples/linux_window/package_game.sh \
+    /path/to/191ce3a0-evidence.tar.gz /path/to/9f88ff3c-evidence.tar.gz \
+    ./tower-vulkan-window-linux-x64.tar.gz
+```
+
+The recipe uses Bash, GNU tar, gzip, findutils and coreutils. It checks the
+sealed game and historical archive hashes, retains the launcher, dual-backend
+SDL and notices, and regenerates the extracted file manifest. The archive
+for published game sources at `5824adeb` has SHA-256
+`b6ea92cce51b12a91f20e74f3f84d36283c25564ac6009deb7c943945b03b5f5`.
 
 ### Returning from fullscreen on Weston
 
