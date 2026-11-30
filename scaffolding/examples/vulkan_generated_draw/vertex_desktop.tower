@@ -44,9 +44,6 @@ fn capture_vertex_client(path: u8*, sx: i32, sy: i32, w: i32, h: i32, swapped: b
     var written = fwrite(bits(void*, pixels), sizeof(u32), count, file);
     if fclose(file) != 0 || written != count { puts("short BGRX capture"); return -1; }
     if perspective {
-        var scale = convert(u32, w) / VertexReferenceWidth;
-        if (scale != 1 && scale != 3) || convert(u32,w) != VertexReferenceWidth * scale
-            || convert(u32,h) != VertexReferenceHeight * scale { puts("unsupported perspective client extent"); return -1; }
         var counts: WindowPixelCounts = default;
         // The file owns the original BGRX capture. Reuse the DIB for RGB rows.
         for (var y: u32 = 0; y < convert(u32,h); y++) {
