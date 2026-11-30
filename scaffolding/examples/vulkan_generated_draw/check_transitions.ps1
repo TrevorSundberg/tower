@@ -102,7 +102,7 @@ try {
         Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion,CurrentHorizontalResolution,CurrentVerticalResolution | Out-String
     ) | Set-Content "$dir/host.txt"
     if ($archiveHash -ne '1066318e84bd22f7ed93372cd7e6b132bfee524fddb8555088fa92e8b2a87734' -or
-        $probeHash -ne 'ca27fcb176945c402b9515e56044904a384bfe9472c48eb0ff4654974d27fdc8') { throw 'Unexpected game archive or window probe digest' }
+        $probeHash -ne 'c0f847a1ac6eb44b0b79665a75fe2ffe601e307e77894e8c8d6e788ecc6aa680') { throw 'Unexpected game archive or window probe digest' }
     Expand-Archive -LiteralPath $archive -DestinationPath $package
     Copy-Item -LiteralPath $observer -Destination $package
     $observer = Join-Path $package win64_window_probe.exe

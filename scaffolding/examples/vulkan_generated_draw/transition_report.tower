@@ -58,30 +58,43 @@ fn flushed_swapchain(): bool {
 
 // Join the focus events to the SDL window that actually entered fullscreen.
 // Its numeric SDL window ID is separate from the native HWND and PID.
-fn focus_events(): bool {
+struct FocusEvents { window: u32; losses: u32; regains: u32; away: bool; fullscreen: bool; closed: bool; }
+fn fresh_focus_change(baseline: FocusEvents, observed: FocusEvents, away: bool): bool {
+    return observed.window == baseline.window && !observed.closed && observed.away == away
+        && observed.losses == baseline.losses + 1 && observed.regains == baseline.regains + convert(u32, !away);
+}
+fn read_focus_events(events: FocusEvents*): bool {
     var file = fopen("app.stderr", "r");
     if file == null { puts("missing SDL event log"); return false; }
     defer fclose(file);
-    var line: u8[512]; var window: u32 = 0; var lost = false; var regained = false; var fullscreen = false;
+    *events = default;
+    var line: u8[512];
     while fgets(&line[0], convert(i32, sizeof(decltype(line))), file) != null {
+        if line[strcspn(&line[0], "\r\n")] == 0 { continue; }
         var field = strstr(&line[0], " windowid=");
         if field == null { continue; }
         var id: u32; var unused: u32;
         if sscanf(field, " windowid=%u", &id, &unused) != 1 || id == 0 { continue; }
         if strstr(field, " event=SDL_EVENT_WINDOW_ENTER_FULLSCREEN ") != null {
-            if window == 0 { window = id; }
-            if id == window { fullscreen = true; }
+            if events.window == 0 { events.window = id; }
+            if id == events.window { events.fullscreen = true; }
         }
-        if id != window { continue; }
-        if strstr(field, " event=SDL_EVENT_WINDOW_LEAVE_FULLSCREEN ") != null { fullscreen = false; }
-        if strstr(field, " event=SDL_EVENT_WINDOW_FOCUS_LOST ") != null { lost = true; regained = false; }
-        if lost && strstr(field, " event=SDL_EVENT_WINDOW_FOCUS_GAINED ") != null { regained = true; }
-        if strstr(field, " event=SDL_EVENT_WINDOW_CLOSE_REQUESTED ") != null && regained && fullscreen {
-            printf("sdl_focus_loss_regain_and_exclusive_close windowid=%u\n", convert(usize, window), 0, 0, 0);
-            return true;
-        }
+        if id != events.window { continue; }
+        if strstr(field, " event=SDL_EVENT_WINDOW_LEAVE_FULLSCREEN ") != null { events.fullscreen = false; }
+        if strstr(field, " event=SDL_EVENT_WINDOW_FOCUS_LOST ") != null { events.losses++; events.away = true; }
+        if events.away && strstr(field, " event=SDL_EVENT_WINDOW_FOCUS_GAINED ") != null { events.regains++; events.away = false; }
+        if strstr(field, " event=SDL_EVENT_WINDOW_CLOSE_REQUESTED ") != null { events.closed = true; return true; }
     }
-    puts("missing ordered SDL focus loss, regain and fullscreen close on the same window"); return false;
+    return feof(file) != 0 && events.window != 0;
+}
+
+fn handle_field(line: u8*, key: u8*): usize {
+    var field = strstr(line, key);
+    if field == null { return 0; }
+    var hwnd: void* = null; var separator: u8 = 0;
+    var fields = sscanf(field + strlen(key), "%p%c", bits(u32*, &hwnd), bits(u32*, &separator));
+    if fields < 1 || (fields == 2 && separator != 32) { return 0; }
+    return bits(usize, hwnd);
 }
 
 fn transition_report(kind: ProbeCase, desktop: FullscreenDisplayMode, request: FullscreenDisplayMode): bool {
@@ -99,6 +112,7 @@ fn transition_report(kind: ProbeCase, desktop: FullscreenDisplayMode, request: F
     var away = false; var regain = false; var covers = false;
     var client_count: usize = 0;
     var closed = false;
+    var game: usize = 0; var helper: usize = 0; var away_samples: u32 = 0;
     var line: u8[512];
     var probe = fopen("probe.stdout", "r");
     if probe == null { puts("missing probe.stdout"); return false; }
@@ -106,12 +120,32 @@ fn transition_report(kind: ProbeCase, desktop: FullscreenDisplayMode, request: F
     while fgets(&line[0], convert(i32, sizeof(decltype(line))), probe) != null {
         line[strcspn(&line[0], "\r\n")] = 0;
         var client: ProbeExtent;
+        if focus && starts(&line[0], "phase=") {
+            var hwnd = handle_field(&line[0], " hwnd=");
+            if game == 0 { game = hwnd; }
+            if hwnd == 0 || hwnd != game { puts("focus phase changed game HWND"); return false; }
+        }
+        if focus && starts(&line[0], "helper=") {
+            helper = handle_field(&line[0], "helper=");
+            if game == 0 || helper == 0 || helper == game || game != handle_field(&line[0], " game=") { puts("invalid helper identity"); return false; }
+        }
+        if focus && starts(&line[0], "away_sample=") {
+            var index: u32; var unused: u32;
+            if sscanf(&line[0], "away_sample=%u", &index, &unused) != 1 || index != away_samples || index > 1
+                || client_count != 1 || helper == 0 || handle_field(&line[0], " helper=") != helper
+                || handle_field(&line[0], " foreground=") != helper || handle_field(&line[0], " game=") != game {
+                puts("missing or wrong helper foreground at away sample"); return false;
+            }
+            away_samples++;
+        }
         if starts(&line[0], "client_pixels=") {
+            if focus && (game == 0 || handle_field(&line[0], " foreground=") != game) { puts("missing or wrong foreground game"); return false; }
             if client_count == observations ||
                 sscanf(&line[0], "client_pixels=%ux%u", &client.w, &client.h) != 2 || client.w == 0 || client.h == 0 {
                 puts("invalid observed client"); return false;
             }
             clients[client_count++] = client;
+            if focus && (client.w != request.width || client.h != request.height) { puts("focus client differs from requested mode"); return false; }
         }
         if focus && starts(&line[0], "fresh_desktop_colors=") {
             var a: u32; var b: u32;
@@ -121,7 +155,7 @@ fn transition_report(kind: ProbeCase, desktop: FullscreenDisplayMode, request: F
             }
             color_pairs++;
         }
-        if strcmp(&line[0], "focus_away_verified") == 0 && client_count == 1 { away = true; }
+        if strcmp(&line[0], "focus_away_verified") == 0 && client_count == 1 && away_samples == 2 { away = true; }
         if strcmp(&line[0], "focus_regain_verified") == 0 && client_count == 1 && away { regain = true; }
         if strcmp(&line[0], "regained_covers_output=1") == 0 && regain && client_count == observations { covers = true; }
         if strcmp(&line[0], "posted WM_CLOSE") == 0 && client_count == observations { closed = true; }
@@ -197,7 +231,13 @@ fn transition_report(kind: ProbeCase, desktop: FullscreenDisplayMode, request: F
             puts("native client and game swapchain disagree"); return false;
         }
     }
-    if focus && !focus_events() { return false; }
+    if focus {
+        var events: FocusEvents;
+        if !read_focus_events(&events) || !events.closed || events.away || !events.fullscreen || events.regains == 0 {
+            puts("missing ordered SDL focus loss, regain and fullscreen close on the same window"); return false;
+        }
+        printf("sdl_focus_loss_regain_and_exclusive_close windowid=%u\n", convert(usize, events.window), 0, 0, 0);
+    }
     if focus && !covers { puts("regained exclusive game did not cover the selected output"); return false; }
     return true;
 }
