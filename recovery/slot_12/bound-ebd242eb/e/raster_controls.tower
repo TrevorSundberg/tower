@@ -1,0 +1,25 @@
+import tower;
+import examples.shader_vertex_color.raster_oracle;
+import library.graphics.vulkan.readback_oracle;
+extern fn fwrite(data: u8*, size: usize, count: usize, file: void*): usize;
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fclose(file: void*): i32;
+export fn main(): i32 {
+    if !readback_controls() { return 1; }
+    var width = 192; var height = 96;
+    var file = fopen("resized-swapped.rgba", "wb");
+    if file == null { return 1; }
+    var clear = 0; var left = 0; var right = 0;
+    for (var y = 0; y < height; y++) {
+        for (var x = 0; x < width; x++) {
+            var actual = vertex_reference_pixel(x, y, width, height, true);
+            var dx = 2 * (x - 24) + 1; var dy = 2 * (y - 12) + 1;
+            var bx = 2 * (168 - x) - 1; var by = 2 * (84 - y) - 1;
+            var want: u32 = 4281541137;
+            if dx > 0 && dy > 0 && 60 * dx + 48 * dy < 2 * 48 * 60 { want = 4294286097; left++; }
+            else { if bx > 0 && by > 0 && 48 * bx + 72 * by < 2 * 72 * 48 { want = 4281928645; right++; } else { clear++; } }
+            if actual != want || fwrite(bits(u8*, &actual), sizeof(u32), 1, file) != 1 { fclose(file); return 1; }
+        }
+    }
+    return fclose(file) == 0 && left == 1440 && right == 1728 && clear == 15264 ? 0 : 1;
+}

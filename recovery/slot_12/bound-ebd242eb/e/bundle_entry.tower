@@ -1,0 +1,8 @@
+import tower;
+import examples.macos_window.bundle_window;
+export fn bundle_main(argc: i32, argv: u8**): i32 {
+    return run_bundle_window(argc, argv,
+        {path: "triangle.spv", bytes: 856, digest: "3fd5358ae13c61e808ed6364680f541c9bd772683e9a4f004ffd0c481509cec7"},
+        {path: "color.spv", bytes: 532, digest: "a0ab209b07aea7bf3569695e5d017a6814f26bbba7c16d191749c1d4bf12b0ad"},
+        {path: "color_regions_push.spv", bytes: 876, digest: "419e5fbe9b1d0b6c1a9ba05efd5fadc231d6667d0e762133beaa3707dd8bad70"});
+}

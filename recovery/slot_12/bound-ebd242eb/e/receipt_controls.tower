@@ -1,0 +1,7 @@
+import tower;
+import examples.macos_window.bound_vertex_observer;
+export fn main(): i32 {
+    var state: VertexPresent;
+    if !vertex_present(&state) || state.colors != 1 || state.w != 192 || state.h != 96 { return 1; }
+    return vertex_drained("app.stderr", false) ? 0 : 1;
+}
