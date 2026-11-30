@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+CDPATH= cd -- "$(dirname -- "$0")"
+if [ -z "${SDL_VIDEO_DRIVER+x}${SDL_VIDEODRIVER+x}" ]; then
+    if [ -n "${WAYLAND_DISPLAY:-}" ] || [ "${XDG_SESSION_TYPE:-}" = wayland ]; then
+        SDL_VIDEO_DRIVER=wayland,x11
+    else
+        SDL_VIDEO_DRIVER=x11,wayland
+    fi
+    export SDL_VIDEO_DRIVER
+fi
+exec ./run --bound-vertex "$@"

@@ -154573,6 +154573,78 @@ reported no presentation support. The app exited 1 before device creation.
 Hardware qualification requires a present-capable queue for the actual
 Wayland surface. Physical scanout remains unverified. This receipt records
 a correctness check of published code and includes no timing comparison.
+### Separate Linux desktop download for the checked vertex-color sample
+
+Host 12, assignment 32d65ea0, used public main
+`393e84a73b31f21ef88fda0f4cc8461512b9e36c` as the packaging base.
+The accepted c532e243 executable was built from `19f80510`. The aa0a7b09
+and c532e243 receipts agree on the two SPIR-V modules and the source launcher.
+Their SDL builds enable X11 and Wayland respectively. The public 5824adeb
+castle archive supplies one SDL 3.2.24 with both backends and its notices.
+The dedicated open script selects bound-vertex mode in the existing launcher.
+
+SHA-256 and internal manifests passed for both receipts (268 and 121 entries).
+All 53 c532e243 source hashes matched Git at the executable's build revision.
+Four of those paths changed by the packaging base, including the executable
+entry and the CPU fixture. The package keeps the original build identity.
+Both modules passed `spirv-val --target-env vulkan1.1`. The compiler input
+was the published 6626191d archive (SHA-256 prefix `660e6f25`).
+The a580e70a CPU row and oracle files from its child 3dd5f11f matched the
+two producer copies (`18284e64`, `eafff14f`). The Draw v1 reference is
+7be8d020. The package recipe verifies the whole c532e243 and castle inputs.
+The SDL notice matches c532e243; the package retains the dual-backend build's
+SDL component, Wayland, Vulkan, hidapi, yuv2rgb and LLVM notices.
+
+GNU readelf showed x86-64 PIE, interpreter `/lib64/ld-linux-x86-64.so.2`,
+name-only dependencies and no RPATH/RUNPATH. The executable imports SDL3,
+Vulkan, libatomic and libc. SDL imports libm, GBM and libc. GLIBC_2.34 is the
+highest imported glibc symbol version. `ldd -r` resolved the dependencies.
+Each successful process mapped the SDL under the extracted path. See the
+[sample instructions and exact package command](../scaffolding/examples/shader_vertex_color/README.md#display-the-two-configurations-on-linux).
+
+| Packaged input | SHA-256 |
+| --- | --- |
+| Executable | `489a32208179f582abe3aa3be5959fc7d747c66a2e1797c32036153624150d05` |
+| SDL 3.2.24 | `a7bbfbb34f3218004388f3a70b8e8c4b6132e55d8debc064ccf44512a9618cbf` |
+| 18-entry payload manifest | `f17bd2d578aa48a23b929952b92213b1f952c171c1dcb5ffbefd984cfce7e4c8` |
+| Final archive, 1,295,630 bytes | `abf48bbb0f7b37f6490b92a5742206e5b49cb0d154dd2773ce8f493c2919ed72` |
+
+Two independent invocations of `linux/package.sh` used fresh stage directories
+and output paths on Debian 12, EPYC 7282, affinity 0–31, single gzip stream.
+The archives compared byte-for-byte. Wall/user/system seconds and peak RSS
+(KiB) were 0.40/0.31/0.11/3140 and 0.42/0.32/0.11/3112, in that order,
+with ordinary filesystem caching. The first timing command looked for
+/usr/bin/time, which this worker lacks. The completed runs used the staged
+GNU time. This change packages previously built bytes. No Tower compilation,
+allocation, threading or sanitizer performance comparison applies.
+
+The worker ran the extracted `Desktop with spaces/tower-vertex-color/open`
+with no arguments from an external capture directory. Each run used one
+window, one C keypress, one resize, Khronos synchronization validation and
+GFXReconstruct. X11 captured the TigerVNC/Openbox desktop root at 1440×900
+and cropped by xwininfo. Native Wayland captured Sway's scale-1 640×400
+headless Pixman output with grim and cropped by its xdg-shell client geometry.
+The independently compiled 393e84a7 Tower raster oracle at both extents
+reproduced the retained reference RGB bytes. Every compared coordinate
+matched in all three successful runs. The original and swapped frames
+had 160 and 192 triangle pixels and 1,696 background pixels. The enlarged
+swapped frame had 1,440 and 1,728 triangle pixels and 15,264 background
+pixels. These desktop captures cover RGB.
+
+| SDL backend and selected adapter | Mode and completion | Result |
+| --- | --- | --- |
+| X11, NVIDIA RTX 3090, 565.57.01, hardware | Windowed FIFO, BGRA8 UNORM, family 0, 3 images, 186 submits and 372 fence waits. One old-chain present returned OUT_OF_DATE during resize. All 58 new-chain presents succeeded. | 22,528 pixels matched, exit 0 |
+| X11, llvmpipe, Mesa 22.3.6 LLVM 15.0.6, CPU | Windowed FIFO, BGRA8 UNORM, family 0, 4 images. One suboptimal acquisition, 182 successful submits and presents. | 22,528 pixels matched, exit 0 |
+| Wayland, same llvmpipe CPU | Windowed FIFO, BGRA8 UNORM, family 0, 5 images. All 98 submits and presents and 196 fence waits succeeded. | 22,528 pixels matched, exit 0 |
+| Wayland, NVIDIA-only ICD on Pixman | vkCreateWaylandSurfaceKHR returned VK_ERROR_OUT_OF_HOST_MEMORY before adapter selection. The retained c532e243 GLES2 run selected the RTX 3090 but none of its six queue families could present. | Fresh exit 1, hardware pixels and physical scanout unverified |
+
+The completed traces bound two streams for each six-vertex draw. All three
+had two successful device-idle waits and zero validation warnings/errors.
+Each missing-stage control used a separate extraction with the missing stage
+available in the caller's directory. Both reported the filename and
+`Cannot open control SPIR-V` and exited 1 before presenting. The sealed archive,
+commands, traces, crops and source bundle accompany 32d65ea0 for manager review.
+
 ### Native Win32 decorated minimize observer, assignment 408c3e8c
 
 Host 10 starts at 69a7e243, a published descendant of ec56ac47. The local
