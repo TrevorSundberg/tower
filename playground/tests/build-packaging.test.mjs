@@ -135,6 +135,7 @@ test('deployment bundles remove stale backends, require complete packs and check
       'tower-perspective-triangle-7f8d3bbb-macos-universal.tar.gz',
       'tower-vulkan-window-b111f81d-linux-x64.tar.gz',
       'tower-vulkan-window-b63a32f8-linux-x64.tar.gz',
+      'tower-vulkan-window-ad2b4b0f-linux-x64.tar.gz',
       'tower-vulkan-window-60c00e53-win64.zip',
       'temporal_fare_meter.html',
       'f6229d1e-script-import-linux-x64.tar.gz',
