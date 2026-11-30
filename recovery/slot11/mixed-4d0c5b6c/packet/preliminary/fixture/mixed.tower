@@ -1,0 +1,2 @@
+import tower; export fn osd_less(a: f32, b: f32): u32 { return a < b ? 1 : 0; }
+export fn narrow(a: f64): f32 { return convert(f32, a); }
