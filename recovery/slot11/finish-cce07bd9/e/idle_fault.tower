@@ -1,0 +1,14 @@
+import tower;
+extern fn getenv(name: u8*): u8*;
+extern fn atoi(text: u8*): i32;
+extern fn puts(text: u8*): i32;
+extern fn abort(): void;
+struct Queue {}
+export fn injected_idle(queue: Queue*): i32 {
+    var text = getenv("TOWER_IDLE_RESULT");
+    if text == null || queue == null { abort(); }
+    var result = atoi(text);
+    if result != -4 && result != -1 && result != 1 { abort(); }
+    puts("I injected (real queue idle deferred to owner)");
+    return result;
+}
