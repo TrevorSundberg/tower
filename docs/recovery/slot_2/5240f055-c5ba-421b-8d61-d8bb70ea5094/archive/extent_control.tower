@@ -1,0 +1,31 @@
+import tower;
+extern fn atoi(text: u8*): i32;
+extern fn putchar(byte: i32): i32;
+struct SamplePoint { x: i64; y: i64; }
+fn area(a: SamplePoint, b: SamplePoint, c: SamplePoint): i64 {
+    return (b.x-a.x)*(c.y-a.y) - (b.y-a.y)*(c.x-a.x);
+}
+// Independent oriented-area raster in eighths of a pixel. Emit tight RGB.
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 5 { return 2; }
+    var w = convert(i64, atoi(argv[1])); var h = convert(i64, atoi(argv[2]));
+    var value: i64 = atoi(argv[3]) != 0 ? 3 : 2;
+    var affine = atoi(argv[4]) != 0;
+    var a: SamplePoint = {x: w, y: h};
+    var b: SamplePoint = {x: 3*w, y: h};
+    var c: SamplePoint = {x: w, y: 6*h};
+    for (var y: i64 = 0; y < h; y++) {
+        for (var x: i64 = 0; x < w; x++) {
+            var p: SamplePoint = {x: 8*x + 4, y: 8*y + 4};
+            var u = area(b,c,p); var v = area(c,a,p); var t = area(a,b,p);
+            var r = 17; var g = 34; var blue = 51;
+            if u > 0 && v >= 0 && t >= 0 {
+                if !affine { u *= 3; t *= 3; }
+                var den = 4*(u + v + t);
+                r = convert(i32, (255*(value*v + t) + den/2)/den); g = 0; blue = 0;
+            }
+            if putchar(r) < 0 || putchar(g) < 0 || putchar(blue) < 0 { return 1; }
+        }
+    }
+    return 0;
+}

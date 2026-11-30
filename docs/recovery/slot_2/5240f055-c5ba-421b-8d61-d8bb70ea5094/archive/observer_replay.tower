@@ -1,0 +1,15 @@
+import tower;
+import examples.macos_window.bound_vertex_observer;
+import examples.macos_window.transition_observer;
+
+extern fn getchar(): i32;
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 5 { return 2; }
+    var perspective = atoi(argv[1]) == 1;
+    var edited = atoi(argv[2]) == 1;
+    var frame: MacFrame = {w: atoi(argv[3]), h: atoi(argv[4]), ..default};
+    var state: VertexPresent;
+    if !vertex_present(&state, perspective) || state.w != frame.w || state.h != frame.h || state.colors != (edited ? 1 : 0) { return 1; }
+    var mismatches: u32;
+    return desktop_matches(&frame, edited, perspective, &mismatches) && mismatches == 0 && getchar() < 0 ? 0 : 1;
+}

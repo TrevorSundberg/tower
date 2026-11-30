@@ -1,0 +1,10 @@
+import tower;
+extern fn getchar(): i32;
+export fn mac_desktop_row(x: i32, y: i32, width: i32, row: u32*): bool {
+    for (var i = 0; i < width; i++) {
+        var r = getchar(); var g = getchar(); var b = getchar();
+        if b < 0 { return false; }
+        row[i] = convert(u32, r | g << 8 | b << 16);
+    }
+    return true;
+}
