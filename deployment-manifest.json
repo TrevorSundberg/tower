@@ -55,6 +55,7 @@
     "downloads/dac0e17e-source.tar.gz": "942ab10b3488f0d5632dc1ba52da4f732250d8b1c8ce8965d3ced4f22e287c3f",
     "downloads/ebbb0270-linux-x64.tar.gz": "3f447dd8bd9e3d1f1d23fbbbee22124c8aee105f38c69d7a7e662f877b668c04",
     "downloads/f6229d1e-native-script-example.tar.gz": "2856b362ca8a154b5b3821b9d5429cd68781acf629259a07d6716adb342e18dc",
+    "downloads/f6229d1e-script-import-linux-x64.tar.gz": "a805980f999ba6c1675d8324845ebe4d68539b94b19bc49526ed26bc63c03b30",
     "downloads/f7dfc438-linux-x64.tar.gz": "96b23cff89be1709b16a4316121a56a7c87428cd34517a77c8e48948dc4d8379",
     "downloads/f7dfc438-script-import-linux-x64.tar.gz": "5675ac9ef770e361ca857b2302c5e6d7410a98e519de3c445af02511f0f2e0a6",
     "downloads/f7dfc438-source.tar.gz": "ecc2a976e0dce472d7344ceb4471e45728568c983dac97326717087f7d132884",
@@ -10350,6 +10351,21 @@
         "hostSha256": "a51b05f97a4346926164709dfbdda4c74056789509ac2beeb7150b88c95ac638",
         "staticControlSourceCommit": "f7dfc438e319837858590b7eaf389db90f65696a",
         "staticControlSha256": "bd5344b371ee0d21c45aef8ddf23478047c9332f6b7d7371ec7fcbfb02ccc49f"
+      },
+      "downloads/f6229d1e-script-import-linux-x64.tar.gz": {
+        "sourceCommit": "f6229d1e33f917de4e9f9a357725f6317a1ad7da",
+        "sourceTree": "a7db5461e99c40db10fd4820b1a30de580945af1",
+        "hostSourceBlob": "00bd797a75a68b16acbab2ee97f9b9911421f5d0",
+        "hostSha256": "c063322e18ce93d5373e4fc3bd9a2aa9f6d1d1c6ba9706baa7070dd3a1b19e89",
+        "archiveSha256": "a805980f999ba6c1675d8324845ebe4d68539b94b19bc49526ed26bc63c03b30",
+        "bootstrapSha256": "45cf8ad49f7f419825f096068183ea3b49ed9b865b6a8373621264d739926f3e",
+        "target": "x86_64-pc-linux-gnu",
+        "guestProfiles": [
+          "CheckedFastV1",
+          "NativeFrameV1",
+          "ordinary native first use"
+        ],
+        "qualification": "07b8712b-a43b-42db-9d6a-25916422be0d"
       }
     },
     "nativeDriverDelivery": {
