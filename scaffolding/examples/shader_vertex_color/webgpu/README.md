@@ -294,3 +294,71 @@ Both standalone checks above record the two mapped uploads immediately before
 unmapping and the WGSL attached to the bound render pipeline. Each mobile
 screenshot uses the full viewport at its reported DPR. The runner crops the
 measured canvas rectangle and compares it with the CPU-checked desktop frame.
+
+### Checked fragment offsets on the perspective canvas
+
+The `brighten` and `neutral` entries add a checked binary32 literal to the
+interpolated red. To replay the hardware check on Linux x64, use the X11 and
+LLVM 19 setup above. Run these commands from the repository root in Bash.
+Set `NAGA_TGZ` to the naga-wasi-cli 0.1.0 tarball. The compiler download
+for the earlier Vulkan offset predates WebGPU support.
+
+```bash
+set -euo pipefail
+repo=$PWD
+out=$repo/build/webgpu-offsets
+sample=$repo/scaffolding/examples/shader_vertex_color
+naga=$(realpath "$NAGA_TGZ")
+mkdir -p "$out/site"
+bash playground/scripts/build_linux_x64.sh "$out/driver"
+npm ci --prefix playground
+tc=$out/driver/towerc
+export PATH="$(llvm-config-19 --bindir):$PATH"
+echo "ecbdc446ba96dea8a26b8d89abb2969e3aa6f671f47386734f492e28a1ad1a5c  $naga" | sha256sum -c -
+tar xzf "$naga" -C "$out"
+cd "$out"
+"$tc" "$sample/webgpu/offset_replay.tower" --library --jobs 1 \
+  --foundation "$repo/scaffolding/foundation.tower" --emit llvm-optimized -o replay.ll
+api=tower_allocate,tower_deallocate,tower_reallocate,tower_trap,tower_print,tower_strict_float_binary,tower_strict_float_from_integer,tower_strict_float_to_integer
+opt -passes=internalize,globaldce -internalize-public-api-list="$api" "$out/driver/share/tower/runtime-host-linux-x64.ll" -o runtime.bc
+for unit in replay.ll runtime.bc; do
+  llc -relocation-model=pic -function-sections -data-sections -filetype=obj "$unit" -o "${unit%.*}.o"
+done
+clang -Wl,--gc-sections,--dependency-file=replay.d replay.o runtime.o -latomic -o offset_replay
+for entry in brighten neutral; do
+  mkdir -p "$out/site/$entry"
+  cd "$out/site/$entry"
+  "$tc" "$sample/smooth_vertex.tower" --target webgpu-spirv --shader-stage vertex --entry perspective --jobs 1 -o vertex.spv
+  "$tc" "$sample/literal_offsets.tower" --target webgpu-spirv --shader-stage fragment --entry "$entry" --jobs 1 -o fragment.spv
+  for stage in vertex fragment; do
+    spirv-val --target-env vulkan1.1 "$stage.spv"
+    node "$out/package/bin/naga.mjs" "$stage.spv" "$stage.wgsl"
+  done
+  node "$out/package/bin/naga.mjs" fragment.wgsl
+  cp "$sample/webgpu/perspective/"{positions.bin,colors.bin,index.html} "$sample/webgpu/page.mjs" "$sample/../shader_fragment/webgpu/presentation.mjs" .
+  sed 's/width="64" height="32"/width="128" height="64"/' index.html > resized.html
+done
+python3 -m http.server 28182 --bind 127.0.0.1 --directory "$out/site"
+```
+
+With the server running, use a second Bash shell from the repo root with
+`DISPLAY`, `XAUTHORITY` and `CHROMIUM` set for a headed 1× X11 session.
+
+```bash
+set -eu
+out=$PWD/build/webgpu-offsets
+for entry in brighten neutral; do
+  node scaffolding/examples/shader_fragment/webgpu_check.mjs \
+    "http://127.0.0.1:28182/$entry/" "$out/captures/$entry" "$out/site/$entry" \
+    --perspective "$out/offset_replay" --offset "$entry"
+done
+```
+
+Each document submits the original and edited unequal-w draws, waits for
+queue completion and maps both image copies. The check compares every canvas
+and desktop pixel to the corresponding readback. The Tower replay checks
+the covered red against the exact perspective ratio plus the offset within
+5/8 of one code, and checks clear pixels and covered GBA exactly. The runner
+resizes the same browser window, then loads the double-size canvas so the
+sample allocates fresh render and readback resources for 128×64.
+[Host 12 results](../../../../docs/temporal-opcode-research-journal.md#webgpu-companion-to-the-checked-vulkan-fragment-offset)

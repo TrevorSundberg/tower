@@ -87,7 +87,7 @@ fn compute_expression(out: ComputeEmission*, entity: void*): usize {
         if out.stage != WordShaderStage.Fragment {
             out.error = "smooth f32 vertex supports only binding copies"; return 0;
         }
-        if n.kind == KBinary && (n.op == OMul || (n.op == OAdd && out.profile == ShaderProfile.Vulkan)) {
+        if n.kind == KBinary && (n.op == OMul || n.op == OAdd) {
             var add = n.op == OAdd;
             var literal = sem_get(n.right);
             if shader_scalar(literal, SF32) && literal.kind == KOperand && literal.constant {
@@ -115,9 +115,7 @@ fn compute_expression(out: ComputeEmission*, entity: void*): usize {
                 }
             }
         }
-        out.error = out.profile == ShaderProfile.Vulkan
-            ? "expected smooth fragment input or input multiplied by an f32 literal or added to an f32 literal"
-            : "expected smooth fragment input or input multiplied by an f32 literal";
+        out.error = "expected smooth fragment input or input multiplied by an f32 literal or added to an f32 literal";
         return 0;
     }
     var id = out.next++;

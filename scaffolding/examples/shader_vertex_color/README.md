@@ -323,7 +323,8 @@ For a Vulkan 1.1 fragment returning `*value + 0.125`, the driver emits one
 has the same operand and numeric restrictions as the scale above. The
 qualification uses finite vertex values from 0 to 0.75, so adding 1/8
 keeps every result within the RGBA8 target range. The WebGPU SPIR-V
-profile continues to accept the scale and diagnose the addition.
+profile accepts the same checked offset. The two profiles emit identical
+fragment modules for these entries. [WebGPU replay](webgpu/README.md#checked-fragment-offsets-on-the-perspective-canvas)
 
 The Linux x86-64 development compiler at `cbc2c6a0` supports this operation.
 Extract the package and verify its files with `sha256sum -c SHA256SUMS`.

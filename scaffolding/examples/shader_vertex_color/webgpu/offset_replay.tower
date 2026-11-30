@@ -1,0 +1,52 @@
+import tower;
+import .window_reference;
+import .smooth_oracle;
+import library.graphics.vulkan.readback_device;
+
+extern fn strcmp(left: u8*, right: u8*): i32;
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fread(data: u8*, size: usize, count: usize, file: void*): usize;
+extern fn fgetc(file: void*): i32;
+extern fn ferror(file: void*): i32;
+extern fn fclose(file: void*): i32;
+extern fn puts(message: u8*): i32;
+
+fn check_offset_pair(file: void*, offset_eighths: u64, scale: u32): bool {
+    var fixture = perspective_probes();
+    var width = fixture.width * scale;
+    var height = fixture.height * scale;
+    for (var frame: u32 = 0; frame < 2; frame++) {
+        var counts: RedCounts = default;
+        for (var y: u32 = 0; y < height; y++) {
+            for (var x: u32 = 0; x < width; x++) {
+                var rgba: u32;
+                if fread(bits(u8*, &rgba), sizeof(u32), 1, file) != 1 { return vk_failure("short RGBA frame"); }
+                var w = window_weights(x, y, width, height);
+                var covered = w.b >= 0 && w.c >= 0 && w.b + w.c < w.sum;
+                if !covered && rgba == 4281541137 { continue; }
+                if covered && (rgba >> 8) == 16711680 {
+                    var r = perspective_ratio(convert(u64, w.b), convert(u64, w.c), convert(u64, w.sum), convert(u64, frame == 0 ? 2 : 3));
+                    if check_fragment_ratio(u64, x, y, rgba & 255, r, 4, offset_eighths, &counts) { continue; }
+                }
+                readback_number("frame", frame); readback_number("x", x); readback_number("y", y);
+                readback_number("observed_rgba8_le", rgba); return false;
+            }
+        }
+        readback_number("nearest_red", counts.nearest); readback_number("adjacent_red", counts.adjacent);
+        readback_number("clear_pixels", width * height - counts.nearest - counts.adjacent);
+    }
+    if fgetc(file) != -1 || ferror(file) != 0 { return vk_failure("invalid RGBA pair length or stream error"); }
+    return true;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 4 || (strcmp(argv[2], "brighten") != 0 && strcmp(argv[2], "neutral") != 0)
+        || (strcmp(argv[3], "original") != 0 && strcmp(argv[3], "resized") != 0) {
+        puts("usage: offset_replay PAIR.rgba brighten|neutral original|resized"); return 2;
+    }
+    var file = fopen(argv[1], "rb");
+    if file == null { puts("cannot open RGBA pair"); return 1; }
+    defer fclose(file);
+    return check_offset_pair(file, strcmp(argv[2], "brighten") == 0 ? 1 : 0,
+        strcmp(argv[3], "resized") == 0 ? 2 : 1) ? 0 : 1;
+}
