@@ -1,0 +1,159 @@
+# Compile the window shaders with towerc
+
+Build the development driver with the pinned bootstrap on Linux x64 using
+`bash playground/scripts/build-native.sh`. Keep `towerc` beside its
+`share/tower` resource tree. The host needs LLVM 19 and the SPIRV-Tools
+executables `spirv-as` and `spirv-val` on PATH.
+
+From this directory, run the ordinary driver on either editable source.
+
+```sh
+TC=../../../build/native/towerc
+"$TC" triangle.tower --target vulkan1.1 --shader-stage vertex --entry vertex -o triangle.spv
+"$TC" color.tower --target vulkan1.1 --shader-stage fragment --entry pixel -o color.spv
+```
+
+Select one exported function from the checked program, including imports.
+Omitting the stage selects compute. All three stages emit a Vulkan 1.1
+module with entry point `main`. The frontend, assembler, validation and
+dependency tracking are shared. Use `--depfile FILE` for Ninja.
+
+* Vertex takes an i16 index and a pointer to a record of four consecutive
+  i16 fields named x, y, z and w. It returns void and must write each
+  field. The wrapper reads VertexIndex, sign-extends each low 16-bit
+  result, converts it to f32 and writes Position. The subset supports
+  initialized scalar locals, reads, literals, add, subtract, multiply,
+  AND and XOR. It rejects reads from the output and general pointer arithmetic.
+* Fragment takes one or two u32 arguments and returns a u32. The first
+  receives the integer part of FragCoord.x and the optional second argument
+  receives the integer part of FragCoord.y, increasing down from the top row.
+  The low three bytes of the result are R, G and B.
+  Location 0 receives normalized RGB and opaque alpha. The subset supports
+  initialized u32 locals, literals, reads, wrapping multiply, add, subtract
+  and XOR. A body may return one expression or choose between returning paths as
+  described below.
+* Compute takes a u32 and returns a u32. Each invocation transforms a word
+  in the storage buffer at set 0 binding 0. See the compute example for
+  its dispatch contract.
+
+The Linux x64 window package includes this driver, the two sources and the
+reviewed rendering window at cf554cf2. From the package run
+`./rebuild_shader vertex`, `./rebuild_shader fragment` and
+`./open_fragment --frames 120`. Use a Vulkan 1.3 desktop and a BGRA8 or
+RGBA8 UNORM drawable. Change the x and y multipliers in triangle.tower
+from 4 and 2 to 2 and 1 to cover the upper-left half. In color.tower
+change `x * 65793` to `x * 197121` and `bands + 3351057` to
+`bands - 6706500` to change the colors. Rebuild the edited stage and
+reopen the window. A rejected body leaves the installed files in place.
+
+### Try the two-coordinate fragment
+
+Use a writable extraction of the Linux window shader kit. From the repository
+root, set `KIT` to its absolute path. The following commands select the newly
+built compiler for the kit's ordinary source-to-window rebuild.
+
+```sh
+bash playground/scripts/build-native.sh
+export TOWERC="$PWD/build/native/towerc"
+export PATH="$KIT/bin:$PATH"
+EX="$PWD/scaffolding/examples/shader_fragment"
+cp "$EX/color_xy.tower" "$KIT/color.tower"
+"$KIT/rebuild_shader" fragment
+spirv-dis "$KIT/color.spv"
+"$KIT/open_fragment" --frames 360
+sed -i 's/y \* 197379/y * 459523/' "$KIT/color.tower"
+"$KIT/rebuild_shader" fragment
+"$KIT/open_fragment" --frames 360
+```
+
+The disassembly contains a single FragCoord load, extracts of lanes 0 and 1,
+and an unsigned conversion for each. Resize the window to 511 by 293. The
+y-only edit keeps the top row intact and changes the lower corners.
+To produce tightly packed RGB bytes for the current edit, link that exact
+file into the Tower CPU oracle. Run these commands in the same shell on a Linux x64 build host.
+
+```sh
+work=$(mktemp -d)
+guest="${TOWER_NATIVE_BUILD:-$HOME/.cache/tower/native}/guest-host-library.o"
+"$TOWERC" "$KIT/color.tower" --library -o "$work/pixel.o"
+"$TOWERC" "$EX/cpu_rgb_xy.tower" --library -o "$work/oracle.o"
+"$TOWERC" --link-executable "$work/pixel.o" "$work/oracle.o" "$guest" -o "$work/rgb"
+"$work/rgb" 511 293 > "$work/window.cpu.rgb"
+S="$PWD/scaffolding"
+"$TOWERC" "$EX/check_fragment_xy.tower" --library --bedrock "$S/bedrock.tower" \
+  --foundation "$S/foundation.tower" -o "$work/check.o"
+"$TOWERC" --link-executable "$work/check.o" "$guest" -o "$work/check"
+(cd "$work" && ./check "$TOWERC" "$EX/color_xy.tower" "$EX/fragment_signatures.tower" 1)
+```
+
+### Draw the diagonal
+
+Use the same Linux kit, driver and CPU oracle as above. From the repository
+root, the following commands rebuild the full triangle and the editable shader.
+
+```sh
+export TOWERC="$PWD/build/native/towerc" PATH="$KIT/bin:$PATH"
+EX="$PWD/scaffolding/examples/shader_fragment"
+cp "$EX/color_diagonal.tower" "$KIT/color.tower"
+"$KIT/rebuild_shader" vertex
+"$KIT/rebuild_shader" fragment
+"$KIT/open_fragment" --frames 360
+sed -i 's/if x < y/if x >= y/' "$KIT/color.tower"
+"$KIT/rebuild_shader" fragment
+"$KIT/open_fragment" --frames 360
+```
+
+The fragment subset accepts a returning `if` after optional initialized
+locals. Its predicate is an ordered u32 comparison (`<`, `<=`, `>`, `>=`)
+of supported word expressions, or a local bool initialized from such a
+comparison or its value. Each arm can initialize locals and must return a u32.
+Write either an explicit `else` or the false path immediately after the `if`.
+Either arm can contain another returning selection. An explicit returning
+`if/else` must end its enclosing block. The emitter
+evaluates the condition first and executes only the selected arm. Calls,
+assignments, loops, unsupported predicates and missing
+returns produce diagnostics. The vertex and compute subsets are unchanged.
+
+For the original example, RGB8 at (1,0) is (160,97,32), at (0,1) it
+is (33,32,176), and at (1,1) it is (160,96,32). The edit moves equality
+to the first arm and changes (1,1) to (32,32,176). To exercise explicit
+`else`, copy `color_unsigned.tower` over the kit's color.tower and rebuild.
+At (0,1), its u32 subtraction wraps to 4294967295, which compares greater
+than 2147483648. Its image matches the original at both tested extents.
+
+To run the CLI rejection checks, use the `check` executable built above in
+a scratch directory. It seeds a real shader and depfile, tries five invalid
+signatures and four invalid bodies, then compares both files byte for byte.
+The final optional file exercises a nested path with no return.
+
+```sh
+for jobs in 1 4; do
+  (cd "$work" && ./check "$TOWERC" "$EX/color_diagonal.tower" \
+    "$EX/fragment_signatures.tower" "$jobs" "$EX/fragment_control_rejections.tower" \
+    "$EX/fragment_missing_return.tower") || exit 1
+done
+```
+
+### Draw three regions with nested returns
+
+Copy `color_regions.tower` to the kit's `color.tower` and run the two
+`rebuild_shader` commands above. Run `"$KIT/open_fragment" --frames 360`.
+With top-left coordinates, x < y is blue (20,100,180), x > y is orange
+(225,84,40), and x == y is ivory (255,255,224). Equality is the remaining
+path after the two ordered comparisons. Change 2643169 to 5941784 and
+rebuild the fragment to turn the orange region green (24,170,90).
+
+Run the same rejection checks with `color_regions_both_arms.tower` as the
+positive input to exercise inner merges on both edges of the outer selection.
+Its output matches the original three-region image.
+
+To check paired, tightly packed RGB captures, build the independent Tower
+checker with the same host runtime as the CPU oracle and run it at each size.
+
+```sh
+"$TOWERC" "$EX/check_region_rgb.tower" --library --bedrock "$S/bedrock.tower" \
+  --foundation "$S/foundation.tower" -o "$work/regions.o"
+"$TOWERC" --link-executable "$work/regions.o" "$guest" -o "$work/regions"
+"$work/regions" 720 450 original-720x450.window.rgb edited-720x450.window.rgb
+"$work/regions" 511 293 original-511x293.window.rgb edited-511x293.window.rgb
+```

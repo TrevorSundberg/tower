@@ -123345,3 +123345,520 @@ page. Each 128-command native batch took 0.07 s with matching stdout.
 The packet includes user/system CPU, peak RSS and checked output by sample.
 These timings include host startup. Guest allocator grant counts and broad
 compiler or parallel execution scaling were outside the measured paths.
+
+## Linux driver for the reviewed u32 Vulkan compute target
+
+The rendering pilot at a1476cd1 over d779b775 compiled a checked export in a
+standalone process. Its sealed source bundle SHA-256 is
+508c640488d6f1b35a5c76e9f6e5c1e3f6ac1a55619e8b11760ffbb9b30fc2fb.
+Host 11 verified the bundle and the packet's member checksums before reuse.
+The integration base is compiler main a580e70a. The pilot emitter and
+word fixtures come directly from that bundle. The compiler-manager review
+candidate selects the target with `--target vulkan1.1` and the exported Tower
+definition with `--entry NAME`. Its checked program remains owned by the
+ordinary driver request during synchronous lowering. The pilot's fixed
+eight-byte frontend address profile and u32 storage interface are retained.
+SPIRV-Tools assembles private sibling files through argv. A successful
+assembly and requested depfile precede renaming the shader into place.
+
+### Slot 11 driver and device evidence
+
+The clean native build of c32779f9078518fde716ba2ab2c7c877f2f997db
+used the public Linux x64 bootstrap (SHA-256
+7430bdb39f73b285687fedb2945d370eaf51d2cc2fa289e5e0041cc15ad1b896) and the
+ordinary build-native script with LLVM 19.1.7. The built driver SHA-256 is
+e086b22978f0819c6655ba18612bcf624e4665d9c1e8c1245d4d86be220d2e5c.
+The driver package includes all 59 adjacent resource files. Both the original
+pilot emitter and backend/spirv_compute.tower hash to
+a5650e5b619fa02a66bfc35151689062d8985f66385aea649652b6db3301e967.
+The compiler project packager already walks backend and host recursively.
+The installed shader command uses the separately installed SPIRV-Tools
+2023.1 assembler and validator. Both receive Vulkan 1.1 as target environment.
+The validator checks the staged module before its publication. See the
+[build, invocation and regression commands](../scaffolding/examples/shader_compute/README.md).
+
+In a fresh client directory, one relocated towerc produced both a native
+object and a shader from each source. The native objects and a Wasm32 object
+compared byte-for-byte with the published driver. Each fresh native harness
+used the new driver's object output and ordinary hosted object linker.
+The three shader modules and disassemblies compared byte-for-byte with the
+producer at one and four workers. All used logical addressing, a GLCompute
+entry named main, set 0 binding 0, stride 4 and local size 1×1×1. Editing
+`x * 17 + 34` to `x * 19 - 34` changed the constant and add instruction.
+The second export lowered to a single add. The table gives the eight
+little-endian u32 words observed on the GPU and checked against native Tower.
+
+| Selected body | SPV bytes | Actual words in hexadecimal |
+| --- | ---: | --- |
+| mix_word | 588 | 00000011 00000000 000000aa 00001111 80000022 80000011 00000033 00000022 |
+| edited mix_word | 588 | ffffffed ffffffc2 00000050 000012ed 7ffffff8 7fffffed ffffff8b fffffff8 |
+| twice_word | 500 | 00000000 00000002 0000000e 00000200 fffffffe 00000000 fffffffc fffffffe |
+
+Physical device 0 was the NVIDIA Quadro RTX 6000, UUID
+26f60f6cead65faf0253a959b2e93a2d, driver 615.71.10, queue family/index 0/0.
+The retained SDK provider used a Vulkan 1.3 device for the Vulkan 1.1 modules.
+Each submission signaled its fence. All 24 words, including the boundary
+inputs, matched, with zero Khronos validation or sync warnings/errors.
+The retained RGBA8 provider also passed its guarded 2×2 clear, row pitch 12
+and rejection cases. Its two source checksums matched the 3dd5f11f rendering
+commit over a580e70a. The rendering contract attributes the Draw CPU oracle
+to 36f61b4b312e41846742985bab4884f99f2c62ed.
+
+Division, absent/hidden exports, incorrect signatures and a conditional were
+rejected with the producer's messages at both widths. Tests also exercised
+target/emit mismatch, missing selector, unwritable destinations, a failing
+depfile, a path containing shell metacharacters, missing assembler, assembler
+and validator exit 37, and a successful tool that left an empty binary.
+The previous shader survived each failure and the scratch directory had no
+staging files left. Three pairs of overlapping four-worker requests to one
+destination each produced one complete expected shader. A Ninja depfile
+included the imported implementation: its edit rebuilt the shader once and
+the next invocation was clean. Native optimized and unoptimized compound
+float output matched the bootstrap. The strict floating-point fixture returned
+zero failures. Public main has no separately selectable permissive floating
+profile. Testing a compiler-manager revision providing that mode remains open.
+
+Host 11 has two Xeon E5-2699 v4 sockets, 88 logical CPUs and a 10.56 CPU
+cgroup quota. Linux x64 CLI measurements used warm files, a new process each
+time, affinity 4–7 and two samples per width. The larger input added an import
+of compiler.units.entities. Both measurements included assembly and validation
+and checked the resulting SPIR-V. The independent ASan build was finishing
+on the shared host. Times are wall seconds and maximum RSS across samples in
+KiB. The packet records user/system CPU, faults and context switches per run.
+
+| Input, workers | Pilot wall / RSS | Installed driver wall / RSS |
+| --- | --- | --- |
+| Small, 1 | 0.38–0.46 / 22480 | 0.35–0.37 / 71876 |
+| Small, 4 | 0.42–0.45 / 26096 | 0.43–0.46 / 76448 |
+| Larger, 1 | 1.71–1.73 / 209876 | 1.66–2.00 / 258924 |
+| Larger, 4 | 1.74–1.77 / 213980 | 1.78–1.97 / 262912 |
+
+The integrated driver loads LLVM. A separate sampled serial larger-input run
+found 42860 KiB resident in libLLVM out of 259448 KiB RSS, versus 0 out of
+210396 KiB in the pilot. Glibc heap peaks in the integrated compiler process
+were 20329196 and 209893414 bytes (small/larger). The retained pilot measured
+20063998 and 209628196. This workload showed no consistent four-worker
+wall-time gain. Native object compilation at one worker was 0.34–0.38 s in
+the new driver and 0.37–0.40 s in the bootstrap. GPU throughput was unmeasured.
+
+The regular build used a user-owned Debian SDK under PRoot. Initial CMake
+configuration lacked /bin/sh in the extracted SDK and a parallel PRoot build
+failed in host tools. Installing the shell link and using an empty final cache
+with TOWER_BUILD_JOBS=1 completed all 51 build steps. The in-tree regression
+has a C ABI main and links with the build's guest-host-library.o, after a trial
+with the default guest main diagnosed a duplicate symbol. Production and
+sanitizer builds used separate caches. Full address and thread instrumented
+driver builds each ran mix_word and division through the CLI at widths one
+and four. AddressSanitizer with leak detection passed. ThreadSanitizer had
+23 shadow-layout startup failures on restricted personality() before the four
+completed cases collectively passed. The packet retains their separate logs,
+actual link maps, and instrumentation in driver_spirv_output. Tower source UB
+instrumentation, the external LLVM/tools and the device driver remain outside
+that coverage. No portable bootstrap or deployment is claimed. The
+compiler manager owns final public CLI naming, integration and publication.
+
+### Protect checked module inputs during SPIR-V output
+
+Rendering replayed the Linux development driver from 5a4a9eb2 using two small
+source files. The root imports implementation.tower. When either the shader
+output or its depfile named that import, the compiler returned zero and
+replaced the source. Both reproductions used disposable copies. A regular
+compile into separate files matched all three accepted GPU modules.
+
+The driver now checks existing destinations against the frontend's retained
+input list before starting the assembler. It reuses the Linux statx
+device/inode comparison used by native Tower tools. The regression checks the
+import, prior shader and prior depfile after each refusal. Its manager-built
+executable failed on the original compiler and confirmed the first overwritten
+file matched mix.spv. The changed Linux units and the Windows and macOS host
+stubs compiled individually. The repaired full compiler build and end-to-end
+regression belong to the reserved worker. The published bootstrap is unchanged.
+
+### Linux towerc selects both graphics stages for the retained two-stage window
+
+Rendering slot 12 integrated the reviewed graphics emitter on the compiler
+manager's d941d739 correction. The ordinary driver input came from the
+bounded 5a4a9eb2 bundle on public a580e70a. The second bundle on the separate
+rendering history 0e78d2f2 supplied cf554cf2. Its graphics emitter derives
+from compute blob 8508e525, identical to the original backend. The compiler
+takes the reviewed emitter blob 81734eda, two Tower sources and the selected
+stage from the CLI. The checked program, word_shader body traversal, SPIR-V
+tools, validated rename, input guards and depfile remain shared. The Linux
+driver defaults to compute. The example documents the exported i16 index /
+four-field clip position vertex ABI and u32 pixel-to-packed-RGB fragment ABI.
+
+Evidence packet 5117a30e-3720-48b5-a77b-6a95d3d5b74a includes commands, logs,
+module and pixel bytes. The initial pull in the shared workspace refused an
+unrelated unstaged change. Work used an isolated main. Both assigned archives
+and source members matched their receipts, and fix.bundle matched SHA-256
+b2b34ebb7ac9b1a5592c44566a527d8453388467bce12e38cb354c81037e57de
+before import. No rendering commit entered compiler ancestry.
+
+Using the pinned Linux x64 bootstrap (7430bdb3), Debian 12 LLVM 19.1.7 and
+one outer job, playground/scripts/build-native.sh completed all 51 actions.
+The initial PRoot configure needed a /bin/sh link. A two-job build failed
+inside Clang register allocation. A clean relocated development package
+recompiled both stages with default resource discovery at jobs 1 and 4.
+spirv-val --target-env vulkan1.1 and byte comparisons passed. Two imported
+Ninja edges each rebuilt once after their respective producer edit. Stage,
+entry, operation and external tool failures preserved occupied outputs and
+depfiles. The d941d739 regression and additional import/source inode alias
+checks passed. Three compute modules retained all 24 CPU and GPU words.
+Native and Wasm object and default executable controls matched the pin.
+
+The edited sources and their ordinary-driver files were selected on X11,
+NVIDIA RTX 3090, 565.57.01, Vulkan 1.3.289. The three runs each presented
+280 frames. GFXReconstruct recovered the exact vertex (sh8) and fragment
+(sh9) used by pipelines 19 and 28 across resize. Each draw bound its pipeline.
+Root and client buffers equaled their retained native RGB references at every
+pixel. At 720×450 and 511×293, full coverage was 324000 and 149723. The
+two-literal vertex edit gave 162000 and 74861 with the same fragment. The
+fragment edit matched the alternate color buffers at full coverage with
+the original vertex. The guarded RGBA8 and counted-core13 controls passed.
+The packaged window source closure rebuilt to the exact cf554cf2 executable.
+
+On this AMD EPYC 7282 host, paired pilot/driver runs include assembly and
+validation, affinity 4–7, one cache warmup then three samples per configuration.
+Median small vertex time was 0.28/0.29 s at one worker and 0.32/0.34 s at
+four. Larger imported vertex took 1.53/1.59 s and 1.44/1.52 s. The larger
+fragment took 1.52/1.59 s and 1.45/1.51 s. Maximum one-worker larger vertex
+RSS was 212172/261288 KiB. An independent sample attributed 42644 KiB to
+the ordinary driver's resident LLVM DSO. Serial heap peak was 209679997 /
+209945127 bytes. Raw CPU, switches, allocations and hardware checks are in
+the packet. These samples measure compilation latency on a shared host.
+
+Both stock sanitizer builds stopped in the inherited instrumentation tool
+at instrument_llvm.tower:85 with unknown function tool_output_distinct.
+The compiler manager owns repair. A diagnostic PRoot file binding supplied
+the direct tool_file_identity_linux import to that helper alone. ASan/LSan
+and TSan then instrumented the graphics driver and ran both stages plus a
+rejection at jobs 1 and 4. TSan had 41 separate personality startup failures.
+The link maps identify runtime-allocate.o and tower_work_host.o, with native
+pthread transport. Tower source UBSan, the external tools, window race
+coverage and physical scanout remain open. Compiler adoption and release
+qualification remain with their respective owners.
+
+The second ordinary build reproduced the stripped compiler across source
+paths. The nine runtime .ll files differed only in their leading ModuleID
+comment. At the original logical paths the complete unstripped ELF and all
+59 resources matched. A comment-length change during replay altered one byte
+in tower-driver.o. Correcting the stale u32-only comment while keeping its
+source extent restored full identity (e/fixed-final.log and checksums).
+### Rebuilding the checked-output fix on Linux x64
+
+Slot 11 restored cd4b3472's verified source bundle over a580e70a and
+fast-forwarded the retained checkout from 5a4a9eb2 to d941d739. The
+5a4a9eb2 development compiler returned zero in two separate runs on disposable
+input copies. The shader destination replaced the
+import with the exact mix_word module, and the depfile destination replaced
+it with the Ninja rule. The new check_driver failed on that compiler.
+The documented pinned-bootstrap native build at d941d739 completed all
+51 actions and passed the same check_driver.
+
+Both sanitizer configurations then failed to compile instrument_llvm.tower
+at line 85. Tower imports expose a defining module's own declarations.
+Moving tool_output_distinct into tool_file_identity_linux had removed it
+from the interface of tool_files_posix, also used by packaging and linker
+tools. A forwarding function in the original module calls the implementation
+through a qualified import. Compiling instrument_llvm.tower with the
+reviewed compiler then succeeded. Only the instrumentation tool's source
+visibility is involved in this build failure.
+
+### Two positional fragment coordinates on rendering slot 12
+
+The accepted 4208fcb6 emitter seeds its binding table with the first checked
+parameter at SPIR-V ID v1. Fragment entries with two parameters now seed the
+second declaration at v2 before traversing the body. The fragment wrapper
+takes both components from one FragCoord load, with OriginUpperLeft, truncates
+each to u32 and uses the existing packed-color output. One-parameter entries
+retain the old ID sequence. The stage driver, depfile and publication paths
+are shared. The sample and its Linux RGB oracle link the same pixel definition.
+
+The assigned 0fd50fe9 rc-source.bundle (SHA-256 195049de…606a9) applies
+over public a580e70a. Its released driver rejects color_xy.tower. A fresh
+build-native.sh from the checked-in 7430bdb3 Linux x64 bootstrap with LLVM
+19.1.7 and one outer job completed 51 actions. The new CLI compiled identical
+588-byte modules at jobs 1 and 4, including through an imported definition.
+SPIRV-Tools v2023.1 validated Vulkan 1.1. Disassembly follows both unsigned
+coordinate conversions into distinct multiplies. The five invalid signatures
+returned 1 at both widths with unchanged prior shader and depfile. Input
+collisions were refused for both destinations. The original and edited legacy
+vertex and fragment modules and the default compute mix_word matched retained
+bytes. The two-argument compute entry still failed.
+
+On X11, the 0fd50fe9 kit's window ran the full triangle on the physical RTX
+3090, NVIDIA 565.57.01, Vulkan 1.3.289, graphics/present family 0, BGRA8 UNORM.
+GFXReconstruct extracted vertex 3fd5358a and fragment 470a9c4b, then 9a0393db
+after changing only the y multiplier from 197379 to 459523. Both pipelines
+across each resize used the extracted modules. Each run completed 360 draws,
+submits and presents. The Khronos layer with synchronization validation emitted
+zero warnings or errors. For each source, both root and client RGB captures
+equaled the linked native Tower pixel function across all 324000 pixels at
+720 × 450 and all 149723 at 511 × 293. At the odd extent swapping arguments
+changed 149430 pixels, dropping y changed 149212, and flipping the origin
+changed 149212. Raw hashes, corners and traces are in ef2dfbb5.
+
+On the same 32-logical-CPU EPYC 7282, affinity 4–7, the stock packaged driver
+and the new normal build each compiled the unchanged small fragment and a
+larger import of compiler.units.entities. Both used the same explicit
+resources, external tools and sources. After one warmup, three fresh processes
+gave median old/new seconds of 0.28/0.29 (small, jobs 1), 0.33/0.33 (small,
+jobs 4), 1.60/1.59 (larger, jobs 1) and 1.51/1.51 (larger, jobs 4). Largest
+four-job RSS was 264948/264820 KiB. Separate serial libc heap peaks for the
+larger input were 209849002/209848998 bytes. The evidence includes all
+CPU times, switches, RSS, heap counters and outputs. These are end-to-end
+compiler measurements on a shared host. Hardware latency was outside scope.
+
+The separate 3de329a6 Linux package at runtime a031354d repeated both
+source-to-window runs. Each presented 360 frames and the extracted modules,
+root and client RGB at both extents matched the first window. The
+two-argument compiler path itself measured 0.30/0.33 s (small, jobs 1/4)
+and 1.61/1.53 s (larger, jobs 1/4). Every measured output matched the
+module used on the device.
+
+Both stock sanitizer builds completed 78 actions with runtime-allocate.o
+and the native pthread worker transport in their link maps. ASan/LSan and
+TSan each ran the valid fragment and rejected a pointer in the y position
+at jobs 1 and 4. All eight completed cases preserved the expected bytes
+and produced no sanitizer finding. The TSan runtime also had 34 separate
+container startup failures at personality(ADDR_NO_RANDOMIZE). The packet
+retains each stderr and status, instrumented accesses in word_shader and
+fragment_module, and the complete link maps. The stock build offers
+address and thread modes. Source-level UBSan, vendor library internals,
+physical scanout and native macOS/Windows remain unverified. The first
+unit command used an unsupported emit spelling and the first test fixture
+used a reserved name. Their corrected versions compiled before qualification.
+
+The local main used the shared partial object's available a580e70a tree
+after a direct local fetch encountered an unavailable historical blob.
+The shared checkout stayed untouched. Rendering review and publication
+are the manager's next steps.
+
+### Conditional packed-color fragment on rendering slot 12
+
+The assigned bundles verify from a580e70a through 4208fcb6 to 54587a7a.
+The shader emitter already walks a checked SemanticProgram synchronously,
+borrowing each function, block, declaration and expression until module
+emission completes. The branch reads the existing KIf condition, body and
+otherwise fields. No world mutation, parallel job or additional parse occurs.
+The probe emits condition operands once, emits arm computations after their
+labels, restores the prefix binding count and joins the two returned IDs with
+OpPhi. The numeric IDs of straight-line programs remain undisturbed.
+
+The first backend unit compile rejected an else-if spelling. After correction
+the first normal driver still rejected the sample as an unsupported statement.
+Canonical Foundation showed that checking materializes the comparison as a
+bool declaration, then reads that binding in KIf. The emitter now generates
+the comparison at initialization and resolves its bool ID by declaration.
+The first combined rejection module also showed why a function that can
+finish without returning needs a separate file. The checker diagnoses it
+before entry selection. The corrected CLI suite selects the unsupported
+effect, nested branch and non-returning arm independently.
+
+On this host the new normal driver reproduced the assigned one- and two-
+coordinate fragment, vertex and compute modules at jobs 1 and 4. At both
+widths spirv-val accepted the new shaders for Vulkan 1.1. The checked device
+captures used the existing Linux X11 window. Original, >= edit and explicit-
+else high-bit cases each matched the native pixel function for all 324000
+pixels at 720×450 and 149723 pixels at 511×293 on both client and root.
+The unsigned case compares the wrapping subtraction to 2147483648. At (0,1)
+the value is 4294967295. Each of the three launches recorded 360 draws and
+presents and two pipelines binding the expected modules across resize.
+
+The implementation is 67a701c9b5cefdb4f7fdd9a65aebdcbb17dbc5e1.
+The physical adapter was NVIDIA GeForce RTX 3090, driver 565.57.01, Vulkan
+1.3.289, UUID cd3d9791fe794e0b3ec29fc16b74d31c. GFXReconstruct recovered
+vertex 3fd5358a for every draw pipeline and fragments 4e56635a (tail),
+f4d1a8d9 (>= edit), and e96f801b (explicit else). At (1,0), (0,1) and
+(1,1), the original client RGB triplets in hex were A06120, 2120B0 and
+A06020. The edit yielded 1F20B0, A05F20 and 2020B0. The >= edit is the
+only source difference. The other two ordered comparison opcodes, <= and >,
+validated at both widths and matched the expected singly edited assembly.
+Their tests did not run another device capture.
+
+A separate native CLI suite seeded real outputs and rejected the five old
+invalid signatures plus a false-arm call, nested if and non-returning
+true arm, at both widths. Additional cases observed the frontend's missing-
+return diagnostic, assignment and equality rejection, both source/output
+collisions and failures from spirv-as and spirv-val. SHA-256 checks preserved
+the prior module, depfile and source on each individual failure. The shared
+driver file publication code was outside this change.
+
+Same EPYC 7282, 16 physical and 32 logical CPUs, cgroup quota 15.36, affinity
+4–7. The retained 54587a7a driver and candidate compiled identical frozen
+2D inputs with explicit resources. Small used color_xy.tower; larger added
+compiler.units.entities. Each fresh process produced the verified 588-byte
+module including assembly and validation. One page-cache warmup, then three
+samples each. A separate stock build used cores 12–15. Median wall before
+and after at jobs 1/4 was .29/.29 and .34/.33 seconds small, 1.60/1.59 and
+1.51/1.52 larger. Maximum larger RSS before/after was 259180/259088 KiB
+at one job, 264548/264608 KiB at four. Serial libc heap peaks before and
+after were 20329082/20329014 bytes small, 209864389/209864321 larger.
+The new diagonal alone took .31/.35 seconds median at jobs 1/4. The
+packet records per-run wall, user, system, RSS and context switches. These
+measurements cover compiler execution on a shared host. GPU timings,
+physical scanout, composited alpha and additional backends are open.
+
+The first clean bundle replay at a new path regenerated all three device-
+bound modules at jobs 1/4. The distribution-level byte comparison revealed
+embedded source paths and LLVM ModuleID build-path comments. A second clean
+51-action replay mapped the bundled source and an independent empty cache
+to the original source and cache paths inside PRoot. Both drivers had SHA-256
+2108cb35ff6d585759070348128d5e3f80a9e53456f84b642bce2dad2178d8c1.
+All packaged resources compared byte-identical. Each build used the checked-in
+Linux x64 bootstrap and one outer job.
+
+The native stock address and thread configurations completed all 78 actions
+in 298.942 and 180.292 seconds. The normal allocator runtime-allocate.o and
+pthread transport tower_work_host.o appear in their link maps. The initial
+inspection filter missed __tsan_unaligned_read8 in fragment_selection.
+Including unaligned reads/writes confirmed real memory-access hooks in both
+fragment_predicate and fragment_selection. Six completed cases per mode
+exercised both return shapes plus the rejected effect at jobs 1 and 4. No
+finding was reported. TSan also failed 78 launches before test execution
+at personality(ADDR_NO_RANDOMIZE). The scoped stock build supports address
+and thread modes. Source-level UBSan and vendor code remain unverified.
+Assignment aba66f89 carries commands, source bundle, exact driver and raw
+logs. The manager owns publication. The Linux run command is in
+scaffolding/examples/shader_fragment/README.md under Draw the diagonal.
+
+### Nested returning fragment selections on rendering slot 12
+
+The three assignment bundles reconstruct reviewed main 464a8451. Its synchronous
+fragment emitter used one set of fixed branch labels and sent arm blocks to the
+straight-line walker. The changed walker traverses checked KBlock item ranges,
+including the suffix used as an implicit else. Selection emission allocates
+three labels from the emission ID space, snapshots the prefix of visible
+declaration bindings, and reads the current label after each recursive arm.
+That label identifies the incoming edge paired with the returned value at Phi.
+The compiler continues borrowing the checked SemanticProgram throughout this
+walk. No new pass, shared worker state or public driver argument is needed.
+
+Implementation 7ea688b5 and fixture follow-up 7cff4b18 used the Linux x64
+pinned bootstrap, LLVM/Clang 19.1.7 and the supplied window kit. Both
+compiler widths (jobs 1 and 4) produced identical Vulkan 1.1 validated
+modules. The previously rejected valid nested source now compiles. Seven
+older modules matched the retained bytes at each width (compute, vertex,
+one- and two-coordinate straight-line fragments and three single-selection
+fragments). The patched path changes only fragment body traversal.
+
+The three-region module branches on OpULessThan, then OpUGreaterThan in the
+false block. The inner Phi joins blocks 29 and 30 at 28. The outer Phi at
+24 takes the blue value from 25 and the inner result from 28. In the fixture
+with a returning selection on both edges the outer Phi at 26 takes results
+from 30 and 35. The corresponding branches target 26. In a third compiler
+probe, inside block 26, the left operand's multiply/add precedes the right
+operand's multiply/subtract, then OpUGreaterThan consumes both results.
+The selected leaf executes its own arithmetic below its label. Arm-local
+declarations named shade resolve independently; a read past the inner scope
+reported Unknown local 'shade'. A nested extern call, a nested unsupported
+equality predicate and a missing nested return each failed at both widths.
+Each CLI failure preserved its seeded shader and dependency destinations.
+
+The packaged X11 window selected physical NVIDIA GeForce RTX 3090, UUID
+cd3d9791fe794e0b3ec29fc16b74d31c, NVIDIA 565.57.01, Vulkan 1.3.289,
+family 0 for graphics and present. Its FIFO swapchain used B8G8R8A8_UNORM.
+GFXReconstruct extracted vertex 3fd5358a and fragment bd6ae9e1
+(original), 335b6b27 (one-literal edit) or b200f7c0 (nested on both sides).
+Each run recorded 360 successful submissions and presents, triangles drawn
+with the two successively bound pipelines, and successful idle on resize
+and exit. No Khronos synchronization validation diagnostic was observed.
+The editable shader, original packet and Linux window executable identify
+the window provenance independently of the new compiler.
+
+At 720×450 the device showed 101025 blue (20,100,180), 222525 orange
+(225,84,40) and 450 ivory (255,255,224) pixels. At 511×293 it showed
+42778, 106652 and 293 respectively. Changing the orange literal to green
+(24,170,90) changed precisely the orange pixels. A separately compiled
+Tower checker read the paired captures, compared independent channel
+triples at each position, and compared both unchanged regions directly.
+The root crop and window client matched the linked native Tower pixel
+function at every byte in all six frames sampled. Corrupting the same
+diagonal byte in both images triggered the independent check.
+This evidence measures presented desktop RGB. Physical scanout, alpha and
+other adapters/backends remain unverified.
+
+Fresh-process end-to-end compiler measurements used explicit identical
+resources on AMD EPYC 7282, 16 cores/32 threads, quota 15.36, affinity 4–7.
+The final comparison ran sequentially with build caches idle, one page-cache
+warmup and three timed samples. For the existing single-selection fragment
+the median wall times before/after were .30/.30 s at one job and .34/.34 s
+at four. With an additional compiler.units.entities import they were
+1.62/1.62 s and 1.54/1.52 s. Small maximum RSS was 72564/72160 KiB and
+77328/77412 KiB respectively. Larger maximum RSS was 259556/259124 KiB
+and 264560/264748 KiB. Serial libc heap peaks before/after were
+20329308/20329244 bytes small and 209900188/209900124 bytes larger.
+The original compiler rejected the new nested input. Its accepted compilation
+on the candidate took median .30 s at jobs 1 and .34 s at jobs 4. Raw wall,
+user/system, RSS, process switches and heap histograms are in the packet.
+The measurements cover the driver, assembler and validator on a shared host.
+
+Stock address/leak and thread builds completed all 78 actions each. The link
+maps identify runtime-allocate.o and tower_work_host.o; the latter calls
+pthread_create. Instrumented IR contains memory checks in fragment_body,
+fragment_sequence and fragment_selection. Each configuration completed six
+ordinary CLI invocations, the original nested shader, the sibling-merge
+shader and the nested extern rejection at jobs 1 and 4. No sanitizer
+finding occurred in these invocations. TSan had 40 additional startup
+failures at personality(ADDR_NO_RANDOMIZE). Source-level UBSan is outside
+the two supported stock configurations. Vendor-driver instrumentation and
+exhaustive race coverage remain open.
+
+The first unit probe used the unsupported emit spelling llvm-ir. The
+documented llvm spelling succeeded. The first CLI harness comparison
+paired its old single-branch seed with the three-region reference. Pointing
+the harness at the matching shader fixed the comparison. The RGB checker
+needs the source bedrock/foundation paths to import host.driver_files.
+The per-color histogram uses Netpbm ppmhist. The legacy guarded 2×2 sources
+are absent from this rendering tree; their packet copies matched authorized
+Git revision 3dd5f11f. The retained Quadro transcript includes the 12-byte
+CPU pitch, guards and short-pitch/span rejections. Its device results are
+historical. Assignment 146ab8dc carries the reproducible inputs, raw checks,
+bound modules and captures. The rendering coordinator owns publication.
+
+### Browser presentation of the reviewed three-region shader on rendering host 11
+
+Assignment 20bbfa00 starts from fe36feb7. Receipt 146ab8dc supplied the
+device modules, fragment sources and CPU RGB captures. Receipt 19cfc1b0
+supplied the public canvas presenter. This experiment serves an isolated
+main on loopback. Its acceptance condition is an exhaustive composited RGB
+match to both coordinate regions and retained CPU captures after a live
+resize, on a headed hardware adapter.
+
+The direct converter was naga-wasi-cli 0.1.0 on Node 24.22.3. The pinned
+npm tarball hashes to ecbdc446ba96dea8a26b8d89abb2969e3aa6f671f47386734f492e28a1ad1a5c.
+The three exact SPIR-V inputs converted offline and reproduced the same WGSL
+bytes on a second invocation. The generated vertex applies Naga's coordinate
+conversion. Both fragments retain nested unsigned comparisons and unpack4x8unorm.
+The page uses the browser's preferred normalized texture format. The public
+presenter from 19cfc1b0 matched both the supplied source and its served ZIP.
+
+Chromium 156.0.8078.108 selected discrete NVIDIA Quadro RTX 6000 0x1e78,
+Vulkan driver 615.71.10, fallback false. The test observed the shader strings
+at createShaderModule, pipeline selection at setPipeline, and queue submission
+on the real device. After queue completion the complete composited canvas
+crop at DPR 1 matched the pinned native Tower RGB byte-for-byte for both
+variants at 720×450 and 511×293. At the smaller size 42,778 blue pixels and
+293 ivory diagonal pixels survived the edit. All 106,652 orange pixels became
+green. The existing independent check_region_rgb.tower checked every channel
+at both sizes and at the 1440×844 fullscreen viewport. The headed X11 window
+itself occupied 1440×900. Trusted native Return entered fullscreen, and Escape
+restored both the 1100×850 window and the original 511×293 canvas. A trusted
+click under a denying iframe policy reported TypeError and left fullscreen off.
+
+The first runner expected the fullscreen viewport to equal the physical
+display height and timed out. A second runner lost a test-only event probe
+on CDP reconnect before the policy test. Reading the real viewport and
+installing the input observer in the new policy frame fixed those probes.
+Both failed runs and the successful checks are retained. The native checker
+first linked against an SDK missing libc.so.6. A private sysroot combining
+the development CRT and system glibc linked and ran the unmodified checker.
+
+Host 11 ran one headed browser at a time on dual Xeon E5-2699 v4, 88 logical
+CPUs, 10.56 CPU quota. A complete successful fresh-profile check took 5.02 s
+wall, 3.76 s user, 1.29 s system, 229016 KiB maximum RSS. This new sample
+adds browser transport and uses existing compiled shaders and presenter.
+The measurement covers launch, screenshots, oracle processes and teardown.
+GPU timestamps, driver allocations, browser/driver sanitizers, other devices
+and physical scanout were outside this run. Package and replay instructions,
+screenshots, raw RGB and process logs are in rendering packet 20bbfa00.

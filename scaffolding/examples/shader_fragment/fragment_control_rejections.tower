@@ -1,0 +1,27 @@
+import tower;
+
+extern fn sample_counter(): u32;
+
+export fn effect(x: u32, y: u32): u32 {
+    if x < y { return x; } else { return sample_counter(); }
+}
+
+export fn nested_effect(x: u32, y: u32): u32 {
+    if x < y {
+        if x < 4 { return x + sample_counter(); }
+        return x;
+    }
+    return y;
+}
+
+export fn open_arm(x: u32, y: u32): u32 {
+    if x < y { var distance = y - x; }
+    return x;
+}
+
+export fn nested_predicate(x: u32, y: u32): u32 {
+    if x > y { return y; } else {
+        if x == y { return x; }
+        return y;
+    }
+}

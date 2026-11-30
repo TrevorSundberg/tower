@@ -1,0 +1,89 @@
+import tower;
+import driver_request;
+import driver_paths;
+import driver_support;
+import driver_types;
+import .backend.spirv_compute;
+import .library.bytes_interface;
+import .library.bytes_types;
+import .compiler.semantic_program_types;
+import driver_platform;
+
+extern fn driver_platform_temporary_beside(path: u8*, out: ByteBuffer*): bool;
+extern fn driver_platform_run_status(argv: u8**): i32;
+extern fn driver_platform_file_kind(path: u8*): DriverFileKind;
+extern fn driver_platform_spirv_distinct(source: u8*, output: u8*): bool;
+extern fn frontend_modules_used_count(modules: void*): usize;
+extern fn frontend_modules_used_name(modules: void*, index: usize): u8*;
+extern fn frontend_modules_depfile_inputs(modules: void*, output: u8*, path: u8*, append: bool, inputs: u8**, count: usize): bool;
+extern fn rename(from: u8*, to: u8*): i32;
+
+fn driver_spirv_stage(output: u8*, path: ByteBuffer*): bool {
+    if driver_platform_file_kind(output) == DriverFileKind.Unavailable || !driver_platform_temporary_beside(output, path) {
+        driver_error("Cannot stage Vulkan output beside ", output); return false;
+    }
+    return true;
+}
+
+fn driver_spirv_preserves_inputs(modules: void*, output: u8*): bool {
+    if driver_platform_file_kind(output) != DriverFileKind.Regular { return true; }
+    var count = frontend_modules_used_count(modules);
+    for (var i: usize = 0; i < count; i++) {
+        var input = frontend_modules_used_name(modules, i);
+        if !driver_platform_spirv_distinct(input, output) {
+            driver_error("Cannot use Vulkan output over a compiler input: ", input);
+            return false;
+        }
+    }
+    return true;
+}
+
+fn driver_spirv_output(request: DriverRequest*, program: SemanticProgram*): i32 {
+    var options = request.options;
+    var output = options.output[0] == 0 ? "tower.spv" : options.output;
+    if !driver_output_safe(options.source, output) { return 1; }
+    var deps = options.depfile;
+    if deps[0] != 0 && (!driver_output_safe(options.source, deps) || !driver_output_safe(output, deps)) { return 1; }
+    if !driver_spirv_preserves_inputs(request.modules, output)
+        || (deps[0] != 0 && !driver_spirv_preserves_inputs(request.modules, deps)) { return 1; }
+
+    var assembly: ByteBuffer = default;
+    defer bytes_dispose(&assembly);
+    var stage = driver_same(options.shader_stage, "vertex") ? WordShaderStage.Vertex
+        : driver_same(options.shader_stage, "fragment") ? WordShaderStage.Fragment : WordShaderStage.Compute;
+    var error = word_shader(program, options.entry, &assembly, stage);
+    if error != null {
+        var detail = stage == WordShaderStage.Vertex ? "Vulkan vertex cannot lower entry: "
+            : stage == WordShaderStage.Fragment ? "Vulkan u32 fragment cannot lower entry: " : "Vulkan u32 compute cannot lower entry: ";
+        driver_error(detail, error); return 1;
+    }
+
+    var input: ByteBuffer = default;
+    var binary: ByteBuffer = default;
+    defer bytes_dispose(&input);
+    defer bytes_dispose(&binary);
+    if !driver_spirv_stage(output, &input) { return 1; }
+    defer driver_platform_remove(input.data);
+    if !driver_write_file(input.data, assembly.data, assembly.length) {
+        driver_error("Cannot write Vulkan assembly: ", input.data); return 1;
+    }
+    if !driver_spirv_stage(output, &binary) { return 1; }
+    defer driver_platform_remove(binary.data);
+    var args: u8*[7] = {"spirv-as", "--target-env", "vulkan1.1", input.data, "-o", binary.data, null};
+    var status = driver_platform_run_status(&args[0]);
+    if status != 0 { driver_error("spirv-as failed for ", options.source); return status; }
+    var validate: u8*[5] = {"spirv-val", "--target-env", "vulkan1.1", binary.data, null};
+    status = driver_platform_run_status(&validate[0]);
+    if status != 0 { driver_error("spirv-val failed for ", options.source); return status; }
+
+    if deps[0] != 0 {
+        var stage: ByteBuffer = default;
+        defer bytes_dispose(&stage);
+        if !driver_spirv_stage(deps, &stage) { return 1; }
+        defer driver_platform_remove(stage.data);
+        if !frontend_modules_depfile_inputs(request.modules, output, stage.data, false, null, 0)
+            || rename(stage.data, deps) != 0 { driver_error("Cannot write dependency file: ", deps); return 1; }
+    }
+    if rename(binary.data, output) != 0 { driver_error("Cannot publish Vulkan output: ", output); return 1; }
+    return 0;
+}

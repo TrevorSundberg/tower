@@ -1,0 +1,363 @@
+import tower;
+import compiler.foundation_tags;
+import compiler.foundation_types;
+import compiler.semantic_program_types;
+import library.bytes_interface;
+import library.bytes_types;
+import library.vector;
+import host.driver_support;
+
+extern fn sem_get(node: void*): FoundationNode*;
+extern fn sem_name(node: FoundationNode*): u8*;
+extern fn sem_equal(left: u8*, right: u8*): bool;
+extern fn semantic_operator(operation: u32): u8*;
+
+// Vulkan 1.1 compute ABI. Each global x owns exactly one input/output word.
+// The compiler's SemanticProgram and all entity handles are borrowed by this
+// synchronous traversal. Only per-emission text and binding IDs are owned here.
+struct ComputeBinding { declaration: void*; id: usize; }
+enum WordShaderStage: u32 { Compute, Fragment, Vertex }
+var ClipComponents: usize = 4;
+
+struct ComputeEmission {
+    stage: WordShaderStage;
+    output_record: FoundationNode*;
+    places: vector(ComputeBinding); // Output pointer aliases. ClipComponents denotes the whole record.
+    clip: usize[ClipComponents];
+    constants: ByteBuffer;
+    body: ByteBuffer;
+    bindings: vector(ComputeBinding);
+    next: usize;
+    returned: usize;
+    label: usize; // Current fragment block, including the exit of a nested selection.
+    uses_bool: bool;
+    error: u8*;
+}
+
+fn shader_scalar(n: FoundationNode*, scalar: u32): bool {
+    return n != null && n.type.scalar == scalar && n.type.pointers == 0 && n.type.record == null;
+}
+
+fn compute_id(text: ByteBuffer*, id: usize): bool {
+    return driver_text(text, "%v") && host_json_unsigned(text, convert(u64, id));
+}
+
+fn shader_word(out: ComputeEmission*, n: FoundationNode*): bool {
+    return shader_scalar(n, out.stage == WordShaderStage.Vertex ? SI16 : SU32);
+}
+
+fn compute_binding(out: ComputeEmission*, declaration: void*): usize {
+    foreach (var &entry in &out.bindings) {
+        if entry.declaration == declaration { return entry.id; }
+    }
+    out.error = "read outside parameter and initialized local bindings"; return 0;
+}
+
+fn compute_expression(out: ComputeEmission*, entity: void*): usize {
+    var n = sem_get(entity);
+    if !shader_word(out, n) {
+        out.error = out.stage == WordShaderStage.Vertex ? "expected a scalar i16 operand" : "expected a scalar u32 operand";
+        return 0;
+    }
+    if n.kind == KOperand && !n.constant {
+        return compute_binding(out, n.binding);
+    }
+    var id = out.next++;
+    if n.kind == KOperand && n.constant {
+        if compute_id(&out.constants, id) && driver_text(&out.constants, " = OpConstant %u32 ")
+            && host_json_unsigned(&out.constants, n.bits & 4294967295) && bytes_push(&out.constants, 10) { return id; }
+        return 0;
+    }
+    if n.kind != KBinary { out.error = "unsupported Foundation expression"; return 0; }
+    var opcode: u8* = null;
+    if n.op == OMul { opcode = " = OpIMul %u32 "; }
+    if n.op == OAdd { opcode = " = OpIAdd %u32 "; }
+    if n.op == OSub { opcode = " = OpISub %u32 "; }
+    if n.op == OAnd && out.stage == WordShaderStage.Vertex { opcode = " = OpBitwiseAnd %u32 "; }
+    if n.op == OXor { opcode = " = OpBitwiseXor %u32 "; }
+    if opcode == null { out.error = semantic_operator(n.op); return 0; }
+    var left = compute_expression(out, n.left);
+    if left == 0 { return 0; }
+    var right = compute_expression(out, n.right);
+    if right == 0 { return 0; }
+    var body = &out.body;
+    if compute_id(body, id) && driver_text(body, opcode) && compute_id(body, left)
+        && bytes_push(body, 32) && compute_id(body, right) && bytes_push(body, 10) { return id; }
+    return 0;
+}
+
+fn compute_statement(out: ComputeEmission*, entity: void*): bool {
+    var n = sem_get(entity);
+    if n.kind == KBlock {
+        foreach (var child in &n.items) { if !compute_statement(out, child) { return false; } }
+        return true;
+    }
+    if out.returned != 0 { out.error = "statements after entry return"; return false; }
+    if out.stage == WordShaderStage.Vertex {
+        if n.kind == KDeclare && n.type.pointers != 0 {
+            var lane = vertex_place(out, n.value);
+            if lane > ClipComponents { out.error = "expected a pointer into the vertex output"; return false; }
+            var place: ComputeBinding = {declaration: entity, id: lane};
+            return vector_push(&out.places, place);
+        }
+        if n.kind == KAssign {
+            var target = sem_get(n.target);
+            if target.kind != KLoad { out.error = "expected a clip component store"; return false; }
+            var lane = vertex_place(out, target.value);
+            if lane >= ClipComponents { out.error = "expected a clip component address"; return false; }
+            out.clip[lane] = compute_expression(out, n.value);
+            return out.clip[lane] != 0;
+        }
+        if n.kind == KReturn && n.value == null { out.returned = 1; return true; }
+    }
+    if out.stage == WordShaderStage.Fragment && n.kind == KDeclare && shader_scalar(n, SBool) && n.value != null {
+        var test = fragment_predicate(out, n.value);
+        if test == 0 { return false; }
+        var binding: ComputeBinding = {declaration: entity, id: test};
+        return vector_push(&out.bindings, binding);
+    }
+    if n.kind == KDeclare && shader_word(out, n) && n.value != null {
+        var id = compute_expression(out, n.value);
+        if id == 0 { return false; }
+        var entry: ComputeBinding = {declaration: entity, id: id};
+        return vector_push(&out.bindings, entry);
+    }
+    if n.kind == KReturn && n.value != null {
+        var id = compute_expression(out, n.value);
+        if id == 0 { return false; }
+        out.returned = id;
+        return true;
+    }
+    out.error = "unsupported Foundation statement"; return false;
+}
+
+// Foundation materializes a comparison into a checked bool local before KIf.
+fn fragment_predicate(out: ComputeEmission*, entity: void*): usize {
+    var condition = sem_get(entity);
+    if shader_scalar(condition, SBool) && condition.kind == KOperand && !condition.constant {
+        return compute_binding(out, condition.binding);
+    }
+    var opcode: u8* = null;
+    if condition.kind == KBinary && shader_scalar(condition, SBool) {
+        if condition.op == OLt { opcode = " = OpULessThan %bool "; }
+        if condition.op == OGe { opcode = " = OpUGreaterThanEqual %bool "; }
+        if condition.op == OLe { opcode = " = OpULessThanEqual %bool "; }
+        if condition.op == OGt { opcode = " = OpUGreaterThan %bool "; }
+    }
+    if opcode == null { out.error = "expected an ordered comparison of u32 operands"; return 0; }
+    var left = compute_expression(out, condition.left);
+    if left == 0 { return 0; }
+    var right = compute_expression(out, condition.right);
+    if right == 0 { return 0; }
+    var test = out.next++;
+    var body = &out.body;
+    out.uses_bool = true;
+    return compute_id(body, test) && driver_text(body, opcode) && compute_id(body, left)
+        && bytes_push(body, 32) && compute_id(body, right) && bytes_push(body, 10) ? test : 0;
+}
+
+// The checked function owns these declaration handles. Only the prefix is
+// visible on both edges. Each arm emits its own instructions before the merge.
+fn fragment_selection(out: ComputeEmission*, block: FoundationNode*, index: usize): bool {
+    var branch = sem_get(block.items.data[index]);
+    var test = fragment_predicate(out, branch.value);
+    if test == 0 { return false; }
+    var body = &out.body;
+    var yes_label = out.next++;
+    var no_label = out.next++;
+    var merge = out.next++;
+    if !(driver_text(body, "OpSelectionMerge ") && compute_id(body, merge)
+        && driver_text(body, " None\nOpBranchConditional ") && compute_id(body, test)
+        && bytes_push(body, 32) && compute_id(body, yes_label)
+        && bytes_push(body, 32) && compute_id(body, no_label) && bytes_push(body, 10)
+        && fragment_label(out, yes_label)) { return false; }
+
+    var outer = out.bindings.length;
+    if !fragment_body(out, branch.body) { return false; }
+    var yes = out.returned;
+    var yes_exit = out.label;
+    if yes == 0 { out.error = "fragment if arm must return a color"; return false; }
+    out.bindings.length = outer;
+    out.returned = 0;
+    if !fragment_jump(out, merge) || !fragment_label(out, no_label) { return false; }
+    if branch.otherwise != null {
+        if index + 1 != block.items.length { out.error = "statements after returning fragment if/else"; return false; }
+        if !fragment_body(out, branch.otherwise) { return false; }
+    } else {
+        if !fragment_sequence(out, block, index + 1) { return false; }
+    }
+    var no = out.returned;
+    var no_exit = out.label;
+    if no == 0 { out.error = "fragment false path must return a color"; return false; }
+    out.bindings.length = outer;
+    out.returned = out.next++;
+    return fragment_jump(out, merge) && fragment_label(out, merge) && compute_id(body, out.returned)
+        && driver_text(body, " = OpPhi %u32 ") && compute_id(body, yes) && bytes_push(body, 32)
+        && compute_id(body, yes_exit) && bytes_push(body, 32) && compute_id(body, no)
+        && bytes_push(body, 32) && compute_id(body, no_exit) && bytes_push(body, 10);
+}
+
+fn fragment_jump(out: ComputeEmission*, target: usize): bool {
+    return driver_text(&out.body, "OpBranch ") && compute_id(&out.body, target) && bytes_push(&out.body, 10);
+}
+
+fn fragment_label(out: ComputeEmission*, label: usize): bool {
+    out.label = label;
+    return compute_id(&out.body, label) && driver_text(&out.body, " = OpLabel\n");
+}
+
+fn fragment_sequence(out: ComputeEmission*, block: FoundationNode*, start: usize): bool {
+    for (var i = start; i < block.items.length; i++) {
+        var child = block.items.data[i];
+        if out.returned == 0 && sem_get(child).kind == KIf { return fragment_selection(out, block, i); }
+        if !fragment_body(out, child) { return false; }
+    }
+    return true;
+}
+
+fn fragment_body(out: ComputeEmission*, entity: void*): bool {
+    var block = sem_get(entity);
+    if block.kind != KBlock { return compute_statement(out, entity); }
+    var outer = out.bindings.length;
+    var ok = fragment_sequence(out, block, 0);
+    out.bindings.length = outer;
+    return ok;
+}
+
+// Only parameter-derived pointer copies and addresses of its resolved fields are admissible.
+fn vertex_place(out: ComputeEmission*, entity: void*): usize {
+    if entity != null {
+        var n = sem_get(entity);
+        if n.kind == KOperand && !n.constant {
+            foreach (var &place in &out.places) { if n.binding == place.declaration { return place.id; } }
+        }
+        if n.kind == KAddress {
+            var field = sem_get(n.value);
+            if field.kind == KField && field.indirect && vertex_place(out, field.left) == ClipComponents {
+                for (var i: usize = 0; i < out.output_record.items.length; i++) {
+                    if field.binding == out.output_record.items.data[i] { return i; }
+                }
+            }
+        }
+    }
+    return ClipComponents + 1;
+}
+
+fn vertex_interface(out: ComputeEmission*, selected: FoundationNode*): u8* {
+    if !shader_scalar(selected, SVoid) || selected.parameters.length != 2 || selected.body == null
+        || !shader_scalar(sem_get(selected.parameters.data[0]), SI16) {
+        return "expected exported fn(i16, position*): void";
+    }
+    var param = selected.parameters.data[1];
+    var t = &sem_get(param).type;
+    if t.scalar != SStruct || t.pointers != 1 || t.record == null { return "expected clip position pointer"; }
+    out.output_record = sem_get(t.record);
+    if out.output_record.items.length != ClipComponents { return "expected x,y,z,w i16 fields"; }
+    var names: u8*[ClipComponents]; names[0] = "x"; names[1] = "y"; names[2] = "z"; names[3] = "w";
+    for (var i: usize = 0; i < out.output_record.items.length; i++) {
+        var field = sem_get(out.output_record.items.data[i]);
+        if !shader_scalar(field, SI16) || !sem_equal(sem_name(field), names[i]) { return "expected x,y,z,w i16 fields"; }
+    }
+    var output: ComputeBinding = {declaration: param, id: ClipComponents};
+    return vector_push(&out.places, output) ? null : out.error;
+}
+
+fn word_shader(program: SemanticProgram*, name: u8*, result: ByteBuffer*, stage: WordShaderStage): u8* {
+    var selected: FoundationNode* = null;
+    foreach (var entity in &program.functions) {
+        var fn_node = sem_get(entity);
+        if fn_node.kind == KFunction && fn_node.exported && !fn_node.external && sem_equal(sem_name(fn_node), name) {
+            if selected != null { return "ambiguous exported function"; }
+            selected = fn_node;
+        }
+    }
+    if selected == null { return "exported function not found"; }
+    var out: ComputeEmission = {stage: stage, next: 2, error: "shader emission allocation failed", ..default};
+    defer vector_dispose(&out.places);
+    if stage == WordShaderStage.Vertex {
+        var error = vertex_interface(&out, selected);
+        if error != null { return error; }
+    }
+    var xy = stage == WordShaderStage.Fragment && selected.parameters.length == 2;
+    if stage != WordShaderStage.Vertex && (!shader_scalar(selected, SU32) || (!xy && selected.parameters.length != 1) || selected.body == null) {
+        return stage == WordShaderStage.Fragment ? "expected exported fn(u32): u32 or fn(u32, u32): u32" : "expected exported fn(u32): u32";
+    }
+    var param = selected.parameters.data[0];
+    if !shader_word(&out, sem_get(param)) { return xy ? "expected scalar u32 first parameter" : "expected one scalar u32 parameter"; }
+    var input: ComputeBinding = {declaration: param, id: 1};
+    defer bytes_dispose(&out.constants);
+    defer bytes_dispose(&out.body);
+    defer vector_dispose(&out.bindings);
+    if !vector_push(&out.bindings, input) { return out.error; }
+    if xy {
+        var second = selected.parameters.data[1];
+        if !shader_word(&out, sem_get(second)) { return "expected scalar u32 second parameter"; }
+        var y: ComputeBinding = {declaration: second, id: out.next++};
+        if !vector_push(&out.bindings, y) { return out.error; }
+    }
+    if stage == WordShaderStage.Fragment {
+        if !fragment_body(&out, selected.body) { return out.error; }
+    } else {
+        if !compute_statement(&out, selected.body) { return out.error; }
+    }
+    if stage == WordShaderStage.Vertex { return vertex_module(&out, result); }
+    if out.returned == 0 { return "missing entry return"; }
+
+    if stage == WordShaderStage.Fragment { return fragment_module(&out, result, xy); }
+    // The first SPIR-V section describes only the fixed resource and grid ABI.
+    // Constants and the instruction stream below come from the selected body.
+    var ok = driver_text(result, "OpCapability Shader\nOpMemoryModel Logical GLSL450\nOpEntryPoint GLCompute %main \"main\" %gid\nOpExecutionMode %main LocalSize 1 1 1\n");
+    ok &&= driver_text(result, "OpDecorate %gid BuiltIn GlobalInvocationId\nOpDecorate %array ArrayStride 4\nOpMemberDecorate %block 0 Offset 0\nOpDecorate %block Block\nOpDecorate %buffer DescriptorSet 0\nOpDecorate %buffer Binding 0\n");
+    ok &&= driver_text(result, "%void = OpTypeVoid\n%fn = OpTypeFunction %void\n%u32 = OpTypeInt 32 0\n%xyz = OpTypeVector %u32 3\n%in = OpTypePointer Input %xyz\n%gid = OpVariable %in Input\n");
+    ok &&= driver_text(result, "%array = OpTypeRuntimeArray %u32\n%block = OpTypeStruct %array\n%storage = OpTypePointer StorageBuffer %block\n%buffer = OpVariable %storage StorageBuffer\n%word = OpTypePointer StorageBuffer %u32\n%zero = OpConstant %u32 0\n");
+    ok &&= bytes_append(result, out.constants.data, out.constants.length);
+    ok &&= driver_text(result, "%main = OpFunction %void None %fn\n%label = OpLabel\n%invocation = OpLoad %xyz %gid\n%x = OpCompositeExtract %u32 %invocation 0\n%element = OpAccessChain %word %buffer %zero %x\n%v1 = OpLoad %u32 %element\n");
+    ok &&= bytes_append(result, out.body.data, out.body.length);
+    ok &&= driver_text(result, "OpStore %element ") && compute_id(result, out.returned);
+    return ok && driver_text(result, "\nOpReturn\nOpFunctionEnd\n") ? null : out.error;
+}
+
+fn compute_shader(program: SemanticProgram*, name: u8*, result: ByteBuffer*): u8* {
+    return word_shader(program, name, result, WordShaderStage.Compute);
+}
+
+// Positional pixel-center x and optional y, one packed RGB word, and opaque alpha.
+fn fragment_module(out: ComputeEmission*, result: ByteBuffer*, xy: bool): u8* {
+    var ok = driver_text(result, "OpCapability Shader\n%glsl = OpExtInstImport \"GLSL.std.450\"\nOpMemoryModel Logical GLSL450\n");
+    ok &&= driver_text(result, "OpEntryPoint Fragment %main \"main\" %coord %color\nOpExecutionMode %main OriginUpperLeft\nOpDecorate %coord BuiltIn FragCoord\nOpDecorate %color Location 0\n");
+    ok &&= driver_text(result, "%void = OpTypeVoid\n%fn = OpTypeFunction %void\n%u32 = OpTypeInt 32 0\n%f32 = OpTypeFloat 32\n%rgba = OpTypeVector %f32 4\n");
+    ok &&= driver_text(result, "%in = OpTypePointer Input %rgba\n%coord = OpVariable %in Input\n%out = OpTypePointer Output %rgba\n%color = OpVariable %out Output\n%opaque = OpConstant %u32 4278190080\n");
+    if out.uses_bool { ok &&= driver_text(result, "%bool = OpTypeBool\n"); }
+    ok &&= bytes_append(result, out.constants.data, out.constants.length);
+    ok &&= driver_text(result, "%main = OpFunction %void None %fn\n%label = OpLabel\n%pixel = OpLoad %rgba %coord\n%x = OpCompositeExtract %f32 %pixel 0\n%v1 = OpConvertFToU %u32 %x\n");
+    if xy { ok &&= driver_text(result, "%y = OpCompositeExtract %f32 %pixel 1\n%v2 = OpConvertFToU %u32 %y\n"); }
+    ok &&= bytes_append(result, out.body.data, out.body.length);
+    ok &&= driver_text(result, "%packed = OpBitwiseOr %u32 %opaque ") && compute_id(result, out.returned);
+    ok &&= driver_text(result, "\n%value = OpExtInst %rgba %glsl UnpackUnorm4x8 %packed\nOpStore %color %value\nOpReturn\nOpFunctionEnd\n");
+    return ok ? null : out.error;
+}
+
+fn vertex_module(out: ComputeEmission*, result: ByteBuffer*): u8* {
+    var ok = driver_text(result, "OpCapability Shader\nOpMemoryModel Logical GLSL450\nOpEntryPoint Vertex %main \"main\" %index %position\nOpDecorate %index BuiltIn VertexIndex\nOpDecorate %position BuiltIn Position\n");
+    ok &&= driver_text(result, "%void = OpTypeVoid\n%fn = OpTypeFunction %void\n%u32 = OpTypeInt 32 0\n%i32 = OpTypeInt 32 1\n%f32 = OpTypeFloat 32\n%vec4 = OpTypeVector %f32 4\n");
+    ok &&= driver_text(result, "%in = OpTypePointer Input %i32\n%index = OpVariable %in Input\n%out = OpTypePointer Output %vec4\n%position = OpVariable %out Output\n%zero = OpConstant %u32 0\n%width = OpConstant %u32 16\n");
+    ok &&= bytes_append(result, out.constants.data, out.constants.length);
+    ok &&= driver_text(result, "%main = OpFunction %void None %fn\n%label = OpLabel\n%vertex = OpLoad %i32 %index\n%v1 = OpBitcast %u32 %vertex\n");
+    ok &&= bytes_append(result, out.body.data, out.body.length);
+    // All supported integer operations preserve the low 16 bits under widening.
+    // Extract signed low halves before converting; every i16 is exactly representable.
+    var coords: usize[ClipComponents];
+    for (var i: usize = 0; i < ClipComponents; i++) {
+        if out.clip[i] == 0 { return "vertex body must write all four clip components"; }
+        var signed_word = out.next++;
+        var short_value = out.next++;
+        coords[i] = out.next++;
+        ok &&= compute_id(result, signed_word) && driver_text(result, " = OpBitcast %i32 ") && compute_id(result, out.clip[i]) && bytes_push(result, 10);
+        ok &&= compute_id(result, short_value) && driver_text(result, " = OpBitFieldSExtract %i32 ") && compute_id(result, signed_word) && driver_text(result, " %zero %width\n");
+        ok &&= compute_id(result, coords[i]) && driver_text(result, " = OpConvertSToF %f32 ") && compute_id(result, short_value) && bytes_push(result, 10);
+    }
+    ok &&= driver_text(result, "%clip = OpCompositeConstruct %vec4");
+    for (var i: usize = 0; i < ClipComponents; i++) { ok &&= bytes_push(result, 32) && compute_id(result, coords[i]); }
+    ok &&= driver_text(result, "\nOpStore %position %clip\nOpReturn\nOpFunctionEnd\n");
+    return ok ? null : out.error;
+}

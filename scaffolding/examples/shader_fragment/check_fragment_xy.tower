@@ -1,0 +1,59 @@
+import tower;
+import tools.tool_process_linux;
+import host.driver_files;
+import library.bytes;
+import library.bytes_types;
+
+extern fn puts(text: u8*): i32;
+extern fn memcmp(a: u8*, b: u8*, size: usize): i32;
+
+fn same_file(path: u8*, reference: ByteBuffer*): bool {
+    var actual: ByteBuffer = default;
+    defer bytes_dispose(&actual);
+    return driver_read_file(path, &actual) && actual.length == reference.length
+        && memcmp(actual.data, reference.data, actual.length) == 0;
+}
+
+fn rejects_preserving(args: u8**, entry: u8*, binary: ByteBuffer*, deps: ByteBuffer*): bool {
+    args[7] = entry;
+    if tool_process_status(tool_process(args[0], args)) == 1
+        && same_file(args[11], binary) && same_file(args[13], deps) { return true; }
+    puts(entry);
+    return false;
+}
+
+// Run in a fresh scratch directory. A real published shader seeds both destinations.
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc < 5 || argc > 7 { puts("usage: check_fragment_xy TOWERC COLOR SIGNATURES JOBS [CONTROL_REJECTIONS [MISSING_RETURN]]"); return 2; }
+    var binary = "xy.spv";
+    var deps = "xy.d";
+    var args: u8*[15] = {argv[1], argv[2], "--target", "vulkan1.1", "--shader-stage", "fragment",
+        "--entry", "pixel", "--jobs", argv[4], "-o", binary, "--depfile", deps, null};
+    var previous: ByteBuffer = default;
+    var rule: ByteBuffer = default;
+    defer bytes_dispose(&previous);
+    defer bytes_dispose(&rule);
+    if tool_process_status(tool_process(argv[1], &args[0])) != 0
+        || !driver_read_file(binary, &previous) || !driver_read_file(deps, &rule)
+        || previous.length == 0 || rule.length == 0 { puts("failed to publish the two-coordinate shader"); return 1; }
+    var entries: u8*[5] = {"no_coordinates", "three_coordinates", "signed_column", "pointer_row", "signed_result"};
+    args[1] = argv[3];
+    for (var i: usize = 0; i < sizeof(decltype(entries)) / sizeof(u8*); i++) {
+        if !rejects_preserving(&args[0], entries[i], &previous, &rule) { return 1; }
+    }
+    puts("Rejected all five fragment signatures and preserved both published files");
+    if argc >= 6 {
+        var controls: u8*[4] = {"effect", "nested_effect", "nested_predicate", "open_arm"};
+        args[1] = argv[5];
+        for (var i: usize = 0; i < sizeof(decltype(controls)) / sizeof(u8*); i++) {
+            if !rejects_preserving(&args[0], controls[i], &previous, &rule) { return 1; }
+        }
+        puts("Rejected all four fragment control cases and preserved both published files");
+    }
+    if argc == 7 {
+        args[1] = argv[6];
+        if !rejects_preserving(&args[0], "pixel", &previous, &rule) { return 1; }
+        puts("Rejected a missing nested return and preserved both published files");
+    }
+    return 0;
+}
