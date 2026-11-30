@@ -1,0 +1,230 @@
+import tower;
+import ..compiler.execution_history;
+import ..compiler.execution_session;
+import ..compiler.foundation_tags;
+import ..compiler.foundation_types;
+import ..compiler.syntax_version_types;
+import ..host.driver_request;
+import ..host.driver_types;
+import ..host.driver_compile;
+import ..host.driver_execution;
+import ..host.driver_support;
+import ..host.driver_platform;
+import ..host.syntax_baseline_api;
+import ..library.temporal_history;
+import ..library.vector;
+import ..library.bytes_types;
+import ..library.bytes_interface;
+import window;
+
+extern fn ordinary_main(argc: i32, argv: u8**): i32;
+extern fn getrusage(who: i32, usage: i64*): i32;
+extern fn dprintf(fd: i32, format: u8*, a: usize, b: usize, c: usize, d: usize, e: usize): i32;
+extern fn exit(status: i32): void;
+extern fn getenv(key: u8*): u8*;
+extern fn malloc_info(flags: i32, file: void*): i32;
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fclose(file: void*): i32;
+extern fn syntax_baseline_install(world: void*, environment: void*, source: u8*, foundation: bool, diagnostic: SyntaxVersionDiagnostic*): bool;
+extern fn memcmp(left: u8*, right: u8*, size: usize): i32;
+
+struct DecodeSite { owner: ExecutionHistory; input: TemporalWrite; }
+struct DecodeExperiment {
+    session: ExecutionSession;
+    sites: vector(DecodeSite);
+    item: usize;
+    cursor: usize;
+    invoked: usize;
+    hook_ns: u64;
+    running: bool;
+    fast: bool;
+    counted: bool;
+    direct: bool;
+    detail: bool;
+}
+var experiment: DecodeExperiment;
+
+fn require_identifier(ok: bool, message: u8*): void {
+    if !ok { driver_error("identifier fixture: ", message); exit(2); }
+}
+
+fn retained_capacity(h: TemporalHistory*): usize {
+    return sizeof(TemporalHistory) + h.size * (1 + sizeof(u32)) + h.versions.capacity * sizeof(TemporalVersion)
+        + h.reads.capacity * sizeof(TemporalRead) + h.accesses.capacity * sizeof(TemporalAccess)
+        + h.inputs.capacity * sizeof(TemporalInput) + h.calls.capacity * sizeof(TemporalCall)
+        + h.captures.capacity + h.heap.capacity * sizeof(u32);
+}
+
+// Test link redirects just the semantic provider's external decoder reference.
+// Its original caller owns text until return. Ordinal slots memoize only this
+// deterministic function of an entire input image. No node address survives.
+export fn retained_decode(text: u8*, length: usize): usize {
+    if !experiment.running || length < 2 || text[0] != 96 || length >= IdentifierWindow {
+        return syntax_identifier_decode_in_place(text, length);
+    }
+    var begin = driver_clock();
+    var ordinal = experiment.cursor++;
+    var work: usize = 1;
+    var result: usize = 0;
+    if experiment.detail { driver_message(3, "token ", text, true); }
+    if experiment.counted {
+        result = syntax_identifier_decode_in_place(text, length);
+    } else {
+        var input: u8[1 + IdentifierWindow] = default;
+        input[0] = convert(u8, length);
+        copy(&input[1], text, length);
+        if ordinal == experiment.sites.length {
+            var site: DecodeSite = default;
+            require_identifier(execution_history_open(&site.owner, &experiment.session, IdentifierImageBytes), "open history");
+            var h = site.owner.history;
+            var edit = temporal_edit(h);
+            site.input = temporal_store_at(edit, temporal_point(h), h.bytes, &input[0], sizeof(decltype(input)));
+            require_identifier(site.input.owner == h && temporal_repair(edit) == TemporalStatus.Ok, "record input");
+            execution_history_run(&site.owner, experiment.item, experiment.fast, 32768);
+            require_identifier(h.status == TemporalStatus.Ok, "record production decoder");
+            require_identifier(vector_push(&experiment.sites, site), "retain site");
+        } else {
+            var site = &experiment.sites.data[ordinal];
+            var h = site.owner.history;
+            var edit = temporal_edit(h);
+            require_identifier(temporal_replace(edit, site.input, &input[0]), "replace token image");
+            var old: u8[IdentifierImageBytes];
+            var previous = h.calls.data[0].result;
+            if experiment.direct { copy(&old[0], h.bytes, sizeof(decltype(old))); }
+            var status = temporal_repair(edit);
+            if experiment.direct && status == TemporalStatus.Trap {
+                require_identifier(memcmp(&old[0], h.bytes, h.size) == 0 && previous == h.calls.data[0].result, "shape trap changed publication");
+                driver_error("direct decoder changed access shape; prior image and result survived at ", text);
+            }
+            require_identifier(status == TemporalStatus.Ok, "repair production decoder");
+            work = h.reruns;
+        }
+        var h = experiment.sites.data[ordinal].owner.history;
+        result = h.calls.data[0].result;
+        require_identifier(result <= length, "decoder grew token");
+        copy(text, h.bytes + 1 + (experiment.direct ? 0 : IdentifierWindow), result + 1);
+    }
+    experiment.invoked += work;
+    experiment.hook_ns += driver_clock() - begin;
+    if experiment.detail { dprintf(3, "site=%zu calls=%zu result_length=%zu\n", ordinal, work, result, 0, 0); }
+    return result;
+}
+
+fn open_world(request: DriverRequest*, options: DriverOptions*, resources: u8*): void {
+    require_identifier(driver_request_open(request, options, resources) && driver_request_prepare(request), "open compiler world");
+    var diagnostic: SyntaxVersionDiagnostic = default;
+    defer syntax_version_diagnostic_dispose(&diagnostic);
+    require_identifier(syntax_baseline_install(request.world, request.modules, request.text[DriverBedrockText].data, false, &diagnostic)
+        && syntax_baseline_install(request.world, request.modules, request.text[DriverFoundationText].data, true, &diagnostic), "install guest grammar");
+}
+fn prepare_identifier(request: DriverRequest*, options: DriverOptions*, entry: u8*): void {
+    open_world(request, options, "scaffolding");
+    var source = &request.text[DriverSourceText];
+    var ok = execution_session_compile(&experiment.session, source.data, source.length, 8, request.modules);
+    if !ok { driver_error("guest: ", experiment.session.error.data); }
+    require_identifier(ok, "compile production decoder");
+    var root = sem_get(experiment.session.program.root);
+    for(var i: usize = 0; i < root.items.length; i++) {
+        var n = sem_get(root.items.data[i]);
+        if n.kind == KFunction && n.name.length == strlen(entry) && memcmp(n.name.data, entry, n.name.length) == 0 {
+            experiment.item = i;
+            return;
+        }
+    }
+    require_identifier(false, "decoder entry missing");
+}
+
+fn cpu_us(usage: i64*): i64 { return (usage[0] + usage[2]) * 1000000 + usage[1] + usage[3]; }
+
+fn heap_snapshot(path: u8*): void {
+    if path == null { return; }
+    var file = fopen(path, "a");
+    require_identifier(file != null, "open heap observations");
+    var ok = malloc_info(0, file) == 0;
+    require_identifier(fclose(file) == 0 && ok, "record heap observations");
+}
+
+fn session_edit(request: DriverRequest*, run: ExecutionSession*, source: ByteBuffer*, output: u8*): i32 {
+    if !driver_execution_compile(run, source.data, source.length, 8, request.modules) {
+        driver_report(run.error.data, run.machine.error_offset, source.data, source.length, request.options.source, request.modules);
+        return 1;
+    }
+    var foundation: ByteBuffer = default;
+    defer bytes_dispose(&foundation);
+    var state: DriverCompilation = { request: request, ..default };
+    require_identifier(driver_compile_format(&state, run.program.root, &foundation)
+        && driver_write_file(output, foundation.data, foundation.length), "publish checked Foundation");
+    execution_session_step(run, 100000);
+    require_identifier(run.machine.done && !run.machine.failed && driver_execution_flush(run), "run checked guest");
+    return 0;
+}
+
+// MODE GUEST STABLE_INPUT EMIT (SOURCE OUTPUT EXPECTED_STATUS)+
+// FD 3 carries metrics, keeping compiler stdout and diagnostics available.
+export fn experiment_main(argc: i32, argv: u8**): i32 {
+    if argc < 8 || (argc - 5) % 3 != 0 { return 2; }
+    var plain = strcmp(argv[1], "plain") == 0;
+    experiment.counted = strcmp(argv[1], "count") == 0;
+    experiment.fast = strcmp(argv[1], "fast") == 0;
+    experiment.direct = strcmp(argv[1], "direct") == 0;
+    var traced = !(plain || experiment.counted);
+    require_identifier(!traced || experiment.direct || experiment.fast || strcmp(argv[1], "graph") == 0, "unknown mode");
+    experiment.detail = getenv("IDENTIFIER_DETAIL") != null;
+    var options: DriverOptions = { source: argv[2], jobs: 1, bedrock: "", foundation: "", ..default };
+    var request: DriverRequest = default;
+    var heap = getenv("IDENTIFIER_HEAP");
+    heap_snapshot(heap);
+    var setup = driver_clock();
+    var pre: i64[18]; var post: i64[18];
+    require_identifier(getrusage(0, &pre[0]) == 0, "initial setup rusage");
+    if traced { prepare_identifier(&request, &options, experiment.direct ? "decode_direct" : "decode_window"); }
+    require_identifier(getrusage(0, &post[0]) == 0, "final setup rusage");
+    var budget = traced ? compiler_world_work_budget(request.world) : null;
+    dprintf(3, "setup_ns=%zu setup_cpu_us=%zu guest_world_charge=%zu guest_world_peak=%zu rss_kib=%zu\n",
+        convert(usize, driver_clock() - setup), convert(usize, cpu_us(&post[0]) - cpu_us(&pre[0])),
+        budget != null ? budget.used_bytes : 0, budget != null ? budget.peak_bytes : 0, convert(usize, post[4]));
+    defer {
+        foreach(var &site in &experiment.sites) { require_identifier(execution_history_close(&site.owner), "close history"); }
+        vector_dispose(&experiment.sites);
+        if traced { execution_session_close(&experiment.session); driver_request_close(&request); }
+    }
+    heap_snapshot(heap);
+    var persistent = strcmp(argv[4], "session") == 0;
+    var application: DriverRequest = default;
+    var run: ExecutionSession = default;
+    var app_options: DriverOptions = { source: argv[3], jobs: 1, bedrock: "", foundation: "", ..default };
+    if persistent {
+        open_world(&application, &app_options, "scaffolding");
+    }
+    defer { if persistent { execution_session_close(&run); driver_request_close(&application); } }
+    heap_snapshot(heap);
+    var args: u8*[8];
+    args[0] = argv[0]; args[1] = argv[3]; args[2] = "--jobs"; args[3] = "1";
+    args[4] = "--emit"; args[5] = argv[4]; args[6] = "-o";
+    var interpret = strcmp(argv[4], "interpret") == 0;
+    if interpret { args[4] = "--interpret"; }
+    for(var i: i32 = 5; i < argc; i += 3) {
+        var source: ByteBuffer = default;
+        defer bytes_dispose(&source);
+        require_identifier(driver_read_file(argv[i], &source) && driver_write_file(argv[3], source.data, source.length), "stage exact snapshot");
+        args[7] = argv[i + 1];
+        experiment.cursor = 0; experiment.invoked = 0; experiment.hook_ns = 0;
+        var before: i64[18]; var after: i64[18];
+        require_identifier(getrusage(0, &before[0]) == 0, "initial rusage");
+        var start = driver_clock();
+        experiment.running = !plain;
+        var result = persistent ? session_edit(&application, &run, &source, argv[i + 1]) : ordinary_main(interpret ? 5 : 8, &args[0]);
+        experiment.running = false;
+        var elapsed = driver_clock() - start;
+        require_identifier(getrusage(0, &after[0]) == 0, "final rusage");
+        var retained = experiment.sites.capacity * sizeof(DecodeSite);
+        foreach(var &site in &experiment.sites) { retained += retained_capacity(site.owner.history); }
+        dprintf(3, "row=%zu wall_ns=%zu cpu_us=%zu rss_kib=%zu status=%zu\n", convert(usize, (i - 5) / 3), convert(usize, elapsed),
+            convert(usize, cpu_us(&after[0]) - cpu_us(&before[0])), convert(usize, after[4]), convert(usize, result));
+        dprintf(3, "requests=%zu calls=%zu hook_ns=%zu retained_bytes=%zu sites=%zu\n", experiment.cursor, experiment.invoked,
+            convert(usize, experiment.hook_ns), retained, experiment.sites.length);
+        heap_snapshot(heap);
+        require_identifier(result == (strcmp(argv[i + 2], "0") == 0 ? 0 : 1), "unexpected compiler status");
+    }
+    return 0;
+}

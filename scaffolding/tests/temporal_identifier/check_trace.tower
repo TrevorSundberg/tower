@@ -1,0 +1,62 @@
+import tower;
+import ..library.vector;
+
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fclose(file: void*): i32;
+extern fn fgets(buffer: u8*, size: i32, file: void*): u8*;
+extern fn feof(file: void*): i32;
+extern fn strcmp(a: u8*, b: u8*): i32;
+extern fn strncmp(a: u8*, b: u8*, length: usize): i32;
+extern fn sscanf(text: u8*, format: u8*, a: usize*, b: usize*, c: usize*): i32;
+extern fn strcpy(target: u8*, text: u8*): u8*;
+extern fn puts(text: u8*): i32;
+extern fn exit(code: i32): void;
+
+var TraceLine: type = array_type(u8, 256);
+struct TraceSlot { text: TraceLine; }
+
+fn trace_check(ok: bool, text: u8*): void { if !ok { puts(text); exit(1); } }
+
+// The counted native decoder supplies the requests and result lengths. Compute
+// wanted work using only its exact token arguments at successive ordinals.
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 3 { return 2; }
+    var native = fopen(argv[1], "r"); var repaired = fopen(argv[2], "r");
+    trace_check(native != null && repaired != null, "cannot open traces");
+    defer { fclose(native); fclose(repaired); }
+    var prior: vector(TraceSlot) = default;
+    defer vector_dispose(&prior);
+    var a: TraceLine; var b: TraceLine;
+    var reached: usize = 0; var invoked: usize = 0; var wanted: usize = 0;
+    var rows: usize = 0;
+    while fgets(&a[0], convert(i32, sizeof(TraceLine)), native) != null {
+        trace_check(fgets(&b[0], convert(i32, sizeof(TraceLine)), repaired) != null, "short repair trace");
+        if strncmp(&a[0], "token ", 6) == 0 {
+            trace_check(strcmp(&a[0], &b[0]) == 0, "compiler requested a different token");
+            if reached == prior.length {
+                var line: TraceSlot = default;
+                trace_check(vector_push(&prior, line), "allocate trace slot");
+            }
+            var slot = &prior.data[reached];
+            wanted = convert(usize, strcmp(&slot.text[0], &a[0]) != 0);
+            strcpy(&slot.text[0], &a[0]);
+            continue;
+        }
+        var site: usize; var calls: usize; var size: usize;
+        var other: usize; var actual: usize; var other_size: usize;
+        if sscanf(&a[0], "site=%zu calls=%zu result_length=%zu", &site, &calls, &size) == 3 {
+            trace_check(sscanf(&b[0], "site=%zu calls=%zu result_length=%zu", &other, &actual, &other_size) == 3
+                && site == reached && other == site && size == other_size && calls == 1 && actual == wanted, "wrong decoder invocation or result");
+            reached++; invoked += actual; continue;
+        }
+        if sscanf(&a[0], "requests=%zu calls=%zu", &site, &calls, &size) == 2 {
+            trace_check(sscanf(&b[0], "requests=%zu calls=%zu", &other, &actual, &other_size) == 2 && site == reached
+                && calls == reached && other == reached && actual == invoked, "wrong request totals");
+            reached = 0; invoked = 0; rows++;
+        }
+    }
+    trace_check(rows != 0 && reached == 0 && feof(native) != 0
+        && fgets(&b[0], convert(i32, sizeof(TraceLine)), repaired) == null && feof(repaired) != 0, "incomplete traces");
+    puts("all reached decodes and result lengths agree");
+    return 0;
+}

@@ -1,0 +1,19 @@
+import tower;
+
+// The fixture composes this entry with the production identifier decoder.
+extern fn syntax_identifier_decode_in_place(text: u8*, length: usize): usize;
+
+var IdentifierWindow: usize = 32;
+var IdentifierImageBytes: usize = 1 + 2 * IdentifierWindow;
+
+fn decode_window(image: u8*): usize {
+    var text: u8[IdentifierWindow];
+    for(var i: usize = 0; i < sizeof(decltype(text)); i++) { text[i] = image[1 + i]; }
+    var length = syntax_identifier_decode_in_place(&text[0], convert(usize, image[0]));
+    for(var i: usize = 0; i < sizeof(decltype(text)); i++) { image[1 + IdentifierWindow + i] = text[i]; }
+    return length;
+}
+
+fn decode_direct(image: u8*): usize {
+    return syntax_identifier_decode_in_place(image + 1, convert(usize, image[0]));
+}

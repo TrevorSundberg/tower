@@ -123462,3 +123462,39 @@ are single qualification samples. The evidence archive SHA-256 is
 `f223cebd5e095a7b1e35f979f9c6f5797ead2d6b9113d784e33eda57a23da240`.
 This journal update reuses the Pages assets from 4290907e. When checked,
 the public HTTPS build receipt still identified a580e70a.
+
+### Retained semantic identifier decoding on host 12
+
+Assignment `4a510859-91bb-48d9-b1aa-9ecac1ce74c1` starts from public
+`56aef337`, history removal `13d9f25b` and interpreted entry support
+`606a003f`. The private source classifier and rename oracle come from
+`c8fd45ea`. The acceptance test asks whether a real semantic operation can
+skip calls across edits and return its result directly to the ordinary
+compiler. The October 15 native selective-repair measurements used a
+different workload and machine.
+
+The Linux test link redirects the semantic provider object's undefined
+`syntax_identifier_decode_in_place` reference. At that boundary
+`sem_identifier` has already walked an ordinary parser entity and made a
+private writable copy of its token text. Semantic control-name discovery
+also uses the decoder. Both callers receive the returned length and bytes in
+their own buffer. The unrelated quoted function declaration has an unquoted
+call site, so lookup depends on removing the quotes. The original parser,
+scope tables, diagnostics, formatter, interpreter and backends remain the
+consumers. The experiment introduces no cache in the distributed compiler.
+
+Each reached quoted spelling under 32 bytes uses one ordinal slot. A slot
+owns a temporal history, an input write and a reference to the checked
+decoder. Its 65 region bytes hold a length, 32 input bytes and 32 output
+bytes. Every reached call submits the current length and complete padded
+input to the generic repair operation. The guest copies the input to private
+interpreter stack storage, runs the production decoder and publishes the
+padded result at fixed addresses. Slot identities can survive a change in
+call order because the complete argument image is their only mutable input.
+Unused tail slots persist until teardown. A slot has no association with a
+source declaration, and source-span correspondence supplies no semantic
+invalidation signal. One controller owns the slots until the synchronous
+compiler requests finish. The separately compiled decoder world outlives
+all its entries. Ordinary unquoted and longer identifiers take the native
+path. This experiment links the redirected object only into its serial test
+executable.
