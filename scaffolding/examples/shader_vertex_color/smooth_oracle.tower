@@ -25,15 +25,19 @@ fn check_smooth_samples(pixels: u32*, stride_pixels: u32, edited: bool): bool {
 
 // Screen-space weights (a,b,c)/160. Multiplying the reciprocal clip
 // weights by 12 gives (3a,b,3c). Vertex values in quarters are (0,v,1).
+fn perspective_red(b: u32, c: u32, weight_sum: u32, v: u32): u32 {
+    var a = weight_sum - b - c;
+    var denominator = 4 * (3 * a + b + 3 * c);
+    return (255 * (v * b + 3 * c) + denominator / 2) / denominator;
+}
+
 fn check_perspective_samples(pixels: u32*, stride_pixels: u32, edited: bool): bool {
     var samples: SmoothSample[4] = {{13,6}, {17,7}, {10,11}, {13,13}};
     foreach (var &sample in &samples) {
         var b = 5 * (2 * sample.x - 15);
         var c = 4 * (2 * sample.y - 7);
-        var a = 160 - b - c;
         var v: u32 = edited ? 3 : 2;
-        var denominator = 4 * (3 * a + b + 3 * c);
-        var perspective = (255 * (v * b + 3 * c) + denominator / 2) / denominator;
+        var perspective = perspective_red(b, c, 160, v);
         var affine = (255 * (v * b + c) + 320) / 640;
         var observed = pixels[sample.y * stride_pixels + sample.x];
         readback_number("sample_x", sample.x); readback_number("sample_y", sample.y);

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 source "$(dirname "$0")/build_env"
-out=${1:?usage: build OUTPUT_DIRECTORY [--flat-draw|--bound-vertex]}
-if (( $# > 2 )) || [[ -n ${2:-} && $2 != --flat-draw && $2 != --bound-vertex ]]; then
-    echo "usage: build OUTPUT_DIRECTORY [--flat-draw|--bound-vertex]" >&2
+out=${1:?usage: build OUTPUT_DIRECTORY [--flat-draw|--bound-vertex|--perspective]}
+if (( $# > 2 )) || [[ -n ${2:-} && $2 != --flat-draw && $2 != --bound-vertex && $2 != --perspective ]]; then
+    echo "usage: build OUTPUT_DIRECTORY [--flat-draw|--bound-vertex|--perspective]" >&2
     exit 2
 fi
 mkdir -p "$out"
