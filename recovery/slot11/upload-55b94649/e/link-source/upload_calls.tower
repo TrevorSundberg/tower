@@ -1,0 +1,26 @@
+import tower;
+import readback_abi;
+import counted_abi;
+import buffer_upload_record;
+import readback_output;
+
+extern fn fixture_record(cmd: VkCommandBufferHandle*, staging: VkBufferHandle*, dst: VkBufferHandle*, size: u64): void;
+extern fn exit(status: i32): void;
+struct Observation { size: u64; calls: u32; staging: u8; destination: u8; }
+
+fn require(ok: bool, message: u8*): void { if !ok { puts(message); exit(3); } }
+
+
+fn observe(size: u64): void {
+    var seen: Observation = { size: size, ..default };
+    fixture_record(bits(VkCommandBufferHandle*, &seen), bits(VkBufferHandle*, &seen.staging),
+        bits(VkBufferHandle*, &seen.destination), size);
+    require(seen.calls == 2, "recorder returned before both commands");
+    readback_label("observed_size"); readback_decimal(size);
+}
+export fn main(): i32 {
+    observe(1); observe(73); observe(64 * 1024 * 1024);
+    // Observe 64-bit transport without an allocation of this size.
+    observe((convert(u64, 1) << 32) + 73);
+    return 0;
+}
