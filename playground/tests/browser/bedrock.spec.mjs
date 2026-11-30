@@ -1,5 +1,5 @@
 import { outputText } from './output-text.mjs';
-import {selectDocument, downloadedProject, revealDiagnostics, savedProject, renameBedrockKeyword} from './project-helpers.mjs';
+import {expectWorkspaceViewport, selectDocument, downloadedProject, revealDiagnostics, savedProject, renameBedrockKeyword} from './project-helpers.mjs';
 import { test, expect } from '@playwright/test';
 async function setSource(page, text) {
   await page.locator('#editor').click({ position: { x: 80, y: 20 } });
@@ -31,7 +31,7 @@ test('Bedrock and Foundation show their own source and distinguish syntax from e
   await expect(page.locator('#execute')).toBeEnabled();
   expect(await downloadSource(page, 'bedrock.tower')).toBe(bedrock);
   await page.screenshot({path:'../build/playground-bedrock-'+info.project.name+'.png'});
-  expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight)).toBe(true);
+  await expectWorkspaceViewport(page);
   await selectDocument(page, 'foreach.tower');
   await setSource(page, 'import foundation;\nprint(42);');
   const foundationFile = page.locator('#file-tree button[data-path=".tower/foundation.tower"]');

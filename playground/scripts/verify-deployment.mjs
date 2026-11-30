@@ -3,7 +3,7 @@ import {readFile, mkdir, writeFile} from 'node:fs/promises';
 import {newProject} from '../src/projects.mjs';
 import {exportProject} from '../src/project-archive.mjs';
 import {targets} from '../src/targets.mjs';
-import {selectDocument, savedProject, downloadedProject, revealDiagnostics} from '../tests/browser/project-helpers.mjs';
+import {expectWorkspaceViewport, selectDocument, savedProject, downloadedProject, revealDiagnostics} from '../tests/browser/project-helpers.mjs';
 import {outputText} from '../tests/browser/output-text.mjs';
 import {createHash} from 'node:crypto';
 import {chromium, devices, expect} from '@playwright/test';
@@ -154,7 +154,7 @@ try {
     await expect(page.locator('#execution-panel')).toBeVisible();
     await expect.poll(()=>outputText(page,'core-instructions')).toBe('');
     await expect(page.locator('#tree')).toContainText('Whitespace');
-    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight),true);
+    await expectWorkspaceViewport(page);
     await page.locator('#editor').click({position:{x:80,y:20}});
     await page.getByRole('textbox',{name:'Tower source'}).press('ControlOrMeta+a');
     await page.keyboard.insertText(bedrock.replace('[A-Za-z_][A-Za-z0-9_]*', 'ffff[A-Za-z_][A-Za-z0-9_]*'));

@@ -160086,3 +160086,137 @@ sample and an RTX 3060 Laptop GPU. Job `9cf931e2` requests the two-triangle
 test on a working GPU-backed compositor. This review changes documentation
 only. The source, shader and runtime binaries have no performance change
 to measure.
+
+### Integrated editor release qualification on host 2
+
+The coordinator supplied source `95a18afaac5b734308b766822c99013d39444413`,
+tree `eb716d7afaa12311c4baac489eac6b1d0d0a6967`, in a 103,488-byte Git
+bundle with SHA-256 `25d1f375e8a8bcc45fe801f04a35d9e940966254bbc03f64bf75df23edf3e2e1`.
+The shared host checkout diverged from public main by 68 local and 977
+upstream commits. Its initial rebase stopped on native execution-test files.
+Aborting that pull restored its clean original tip `3a2f6ef5`. The worker
+imported the verified bundle into a private main checkout. Public Pages
+parent `289815c9` had 196 hashed assets and four standalone example links.
+The live domain identified Jenkins source `141f329f` at intake.
+
+The earlier 18 desktop/mobile preview checks exercised `193f09f8` and
+Pages `6d27f4dd`. At line 172 of the new frozen retained-execution test,
+that preview entered its guest once and installed generation 5 when the
+test expected zero entries and reuse of generation 2. This control
+distinguishes the script-runtime change from the earlier UI work. In a
+keyboard trial plain Tab indented Tower source. Escape followed by Tab
+moved focus through the stock CodeMirror editor to the Input pane.
+
+The clean Release builds used the checked-in Linux x64 bootstrap, one
+Tower compile worker, WASI SDK 34, the pinned LLVM checkout `1e57ee22`,
+and the documented build-wasm, build-threads, build-native and build-llvm
+entry points. The compiler-project and target packagers used their normal
+build inputs. The host had a Ryzen 5 3600, 12 logical CPUs and an RTX 3060.
+The LLVM build used eight Ninja slots. Scratch was split between the
+workspace volume and tmpfs. The worker used Node 24.22.3, Playwright 1.65.1
+and full Chromium 159.0.8154.6. Desktop used 1440 × 1000 CSS pixels. Pixel
+7 emulation used 393 × 851 and DPR 2.625. Both browser profiles selected the
+NVIDIA hardware adapter. A native build of the packaged stdin example also
+echoed the multi-read UTF-8 and NUL stream byte for byte and exited at empty EOF.
+
+The first normal backend build linked both reactors, then the editable-project
+packager rejected `scaffolding/builtin_modules.txt`. Its shared predicate
+allowed flat library paths and rejected the two declared graphics submodules.
+Commit `e36d24fa` lets the inventory name nested library modules and retains
+the rejection of unlisted flat copies. Both packagers validated the exact
+required copies. A bootstrap fixture accepted a separate nested project file
+and rejected an absent or changed declared nested file and an unlisted flat
+file. Repair restored successful packaging. The compiler-project packager
+collected 867 source-backed rows and 26 generated rows for 25 editable units
+and three reactors. All 867 matched their frozen source bytes. The complete
+backend build entry passed on replay with identical reactor, project and
+support bytes.
+
+The first end-to-end packager refusal happened before archive generation.
+The repaired full run used 11.35 s wall, 10.78 s user, 0.56 s system and
+321,484 KiB peak RSS. Those operations produced different outcomes. On
+CPU 4, four alternating-order paired samples with the same valid inputs
+and the same 30,000 reads per process measured the inventory reader. One
+module took 0.34 s wall for both executables in all pairs. Sixty flat
+modules took 0.47 s before and 0.49 s after in all pairs. Peak RSS across
+both was 1,344–1,504 KiB. This includes opening the file and disposing
+the returned list. The elapsed difference is about 0.7 microseconds per
+60-module request and the ordinary release reads its inventory once.
+These serial packagers expose no worker-width setting. Allocation-by-call
+instrumentation was not part of the run. Native ASan with leak detection
+and TSan each ran both repaired packagers through their ordinary command
+entries. The packaged compiler files and runtime resources reproduced.
+The packet retains the IR instrumentation probes and link maps. Initial
+TSan hook collection missed unaligned accesses and stopped before launching
+that executable. The corrected probe found them. Source-level UBSan and
+browser sanitizer coverage remain open.
+
+The shared editor suite passed 21 cases on desktop and 21 on Pixel 7
+emulation with zero skips and retries on the final selections. A
+compiler-browsing check initially read only the visible CodeMirror lines.
+Reading its document through the existing helper verified the owner and
+companion at both widths. The frozen retained-script test passed the
+earlier refusal/repair boundary, equal-result operator change, comment
+edits, generation identity, host output identity, moved diagnostic and
+reload. The fare case observed three entries on 63, one on 73 and zero
+on replay. Invalid input and repair preserved history. Editing the
+seats-per-car constant produced 16 and three entries. The byte inspector
+observed four entries on A, two on Q and zero on returning to Q after an
+over-capacity input. Graph, Fast and LLVM/Wasm echoed the Unicode stdin
+and handled empty EOF with service workers both enabled and blocked.
+A live infinite guest was cancelled on switching projects, and the new
+project showed only its own output. All 18 focused Node cases passed.
+The preliminary platform invocation preceded the LLVM build and reported
+ENOENT. The six compiler images and seven runtime/import assets have
+individual checksums in the evidence.
+
+On each browser profile a compositor readback changed the indirect sample
+from f59136ff to c1f6c6ff after an edited Tower constant. The two bound
+vertex samples exchanged c50b39ff and 119bf5ff, and edited WGSL changed
+both again. Suppressing WebGPU produced the explicit in-editor diagnostic
+for both projects. Desktop Chromium built and installed a compiler with an
+edited semantic diagnostic, emitted the new text and reset successfully.
+The functional site verifier checked 167 served assets. Desktop and Pixel
+7 emulation had empty page-error arrays. Its first mobile run rejected the
+vertically stacked workspace. The updated viewport checks keep desktop
+within its screen and scroll to visible mobile controls. At widths 393,
+360 and 320 the document width matched the viewport and the footer was reachable. At 393 the keyboard could
+reach Input and Execute. The HTML/CSS and compiler behavior were unchanged
+by these test corrections.
+
+Across all 264 distinct desktop/mobile browser registrations, 262 passed
+and two mobile compiler-generation registrations took their documented
+desktop-only skip. This count combines the focused matrix with the later
+selections and individual repairs. Four mouse-related assertions failed
+in a two-worker headed run on one X display and passed in the standard
+headless run. Four mobile geometry checks in the latter run still assumed
+that controls could be clicked without vertically scrolling. The timing
+and stability probes now reveal their controls before measuring. The
+hover fixtures place a token far enough down to exercise the above
+placement and measure the actual near edge of the pinned tooltip on
+either placement. Both desktop and mobile passed all four corrected
+cases. The packet retains both earlier reports. The ordinary source
+suite's two mobile skips do not contribute to the pass count.
+
+Public Pages advanced to `6c6b5e80bb2d364323cd10c2c24c30c2442ab0ae`
+during qualification. Its new Linux Vulkan window archive and its
+manifest receipt were preserved. Every parent download matched in the
+assembled candidate. The release retains 40 downloads and retires the
+four standalone routes. The new catalog contains 18 examples with 19
+choices including the editable compiler. The first receiver validated
+the full Git bundle. A second receiver applied ten Zstandard patches to
+the parent's decompressed support archives, used the Tower packager to
+recreate their exact gzip blobs, and verified the resulting Git commit.
+The 75 MiB coordinator packet uses this smaller transport. Both receivers
+reproduced Pages commit `23587f4a69e583529e6b45b835cc2182da68e9ac`,
+tree `278f6edcd8cf6c45797d1a03b416f4907f96dd96`. Its normalized site
+archive SHA-256 is `98694a7e2466e35b0054372c535ec33396d98062afc92955b9cc584129074341`.
+
+The source handoff incorporates public main `5a980a23` without rewriting
+the frozen compiler or either parent's history. The normal site build on
+that merge verified its emitted asset hashes against the Pages candidate.
+Matched native CLI/SDK archive qualification is assigned to
+`2e9b6fcf`; the web worker received no such package through its assignment
+at this handoff. This candidate includes the five newly built browser target
+runtime objects and their import descriptions. The manager owns any further
+additive publication and live-domain verification.
