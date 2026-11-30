@@ -154309,3 +154309,134 @@ each caused one link followed by a clean invocation. Ninja also regenerated
 generated objects whose touched mtimes invalidated their stored depfile
 metadata. That behavior invalidated the first probe's assumption that
 every touch would run only the linker.
+
+### Linux x86-64 script provider on host 11
+
+Assignment c356ac59 started at 5e74e407. Both required source bundles and
+their outer archives matched the manifest digests. The local merge includes
+the reviewed script resolver at 4c9f4f92. The watch contract at 934a8eb2
+supplies the subscription and submission boundary for later integration.
+The parent transcript ran the editable entry under Checked Fast. The older
+native_reload fixture built all its shared objects before running the loader.
+
+The acceptance trial uses a single interactive host, actual replacements
+of the imported offset.tower, independent ordinary compilation, and
+observation of the loaded guest instruction pointer. The candidate worker
+owns the observed inputs and checked Foundation graph until join. The
+coordinator lends that graph to the existing LLVM library-object backend
+and transfers the loaded module to the temporal image before recording.
+Only successful recording changes the publication. The one-shot ordinary
+call has neither a history nor automatic retries after side effects.
+
+The first full-SDK proot build stopped while generating tower-compiler-host.o.
+A direct configure found LLVM 19 but the hosted bootstrap linker required
+Scrt1.o. Binding the SDK's three startup objects in proot and clearing an
+extraneous -fuse-ld=lld flag completed the parent build. The baseline
+measurement used the unchanged parent host and the example's P0 input.
+
+Implementation `204d7c7b` keeps the provider in
+`scaffolding/host/script_native_linux.tower`. Each resolver fixes its
+installer at open. The native provider borrows the joined program root and
+function list for library-object lowering, selects frame-v1 before the
+optimization passes, then emits through LLVM. The hosted Tower object
+linker built the executable. Its supported output is a PIE. The
+provider uses the host DSO linker (`ld.lld --threads=1 -shared`) for the
+one privately owned PIC object. It resolves the frame export on that
+library handle. Once installed, the image owns the handle and the private
+artifact directory. The generation releases its compiler request before
+recording. The regression replaced the entry on disk with a valid function
+returning 99 between worker join and provider installation. Recording still
+produced the previously checked return and store. In the native fixture,
+ten input probes retained 22,525 bytes of vector and byte capacity on the
+ordinary build. Retained direct request text was zero bytes, compared with
+7,854 for Checked Fast. Those counts exclude the history and OS mappings.
+
+The relocated release host compiled 1/1/2/3 times across startup, unchanged
+load, an atomic equal-output replacement, and a behavior-changing
+replacement. The host consumer ran 1/1/1/2 times and printed 42/42/42/48.
+GDB stopped in the frame-v1 entry on startup and on both real leaf edits.
+A semantic error and its repeated diagnostic preserved generation three.
+A repair using Q0 then entered that generation again and produced 50. A
+foreign write edit failed with the profile diagnostic naming write. Another
+repair returned 48. In all, five entry breakpoints and five one-byte load
+hooks fired. The return address at each hook belonged to the generated
+entry. Each recording used a different private library. A freed mapping
+address was reused for the third revision. EOF after a pending changed
+request drained the worker. All three captured artifact paths disappeared.
+Twelve further alternating edits in one process repaired the old guest's
+input while a source request was outstanding, finished the request and
+checked the new result. The last close discarded a thirteenth pending edit.
+
+Independent llvm-objdump output from the live mappings shows a framed load
+and mask followed by add 5, xor 1 and add 4, or add 8 respectively. Fresh
+ordinary objects were byte-identical at one and four compiler jobs for
+each accepted source. Their linked executables printed 42, 42 and 48
+with P0, and the third printed 50 with Q0. Fresh CLI frame objects linked
+to byte-identical copies of all three captured DSOs. The ordinary first-use
+mode hit a separate GDB breakpoint in script_entry and produced 42 with no
+history. The foreign-write source in that mode returned 50 and wrote one
+exclamation mark to stderr. The recorded refusal emitted the compiler
+diagnostic. Record-time out-of-range access after a provisional store
+also refused publication in the Tower regression.
+
+A clean build from the checkout's verified bootstrap (override unset) built
+the driver. Running the asset-copy commands inside proot then failed with
+signal 11. Running Ninja's asset and object edges directly and binding the
+three SDK files just for executable linking completed the build. Both
+check-script-native and check-script-import passed. The first provider
+compile required an explicit pointer-width conversion. The initial linker
+invocation included an unsupported double dash. Removing it left only fixed
+flags and absolute owned paths. An initial debugger command lost the native
+option when replacing the run arguments with redirections. Its stack showed
+the Checked Fast handler. The corrected command explicitly selected --native.
+
+The address-instrumented host completed the edit sequence, pending close
+and ordinary one-shot with leak detection; the fixture passed as well.
+Thread-instrumented fixture attempt 10 and host attempt 8 passed. The other
+16 processes failed during sanitizer startup at the container personality
+restriction. The linker maps identify tower-compiler-host.o for the
+production allocator and tower_work_host.o for the pthread transport.
+IR for the worker and provider functions contains the requested access
+instrumentation. The compilers' foreign LLVM internals, ld.lld and the
+dynamically generated guest instructions were outside the sanitizer passes.
+The Tower instrumentation target supports address and thread modes. There
+was no source-level Tower UBSan run. Native code has no execution fuel.
+The live watch bridge, browser execution and persistent binary caching
+are outside this provider trial.
+
+Five matched samples per case used an Intel Xeon E5-2699 v4, LLVM and LLD
+19.1.7, x86-64 GNU/Linux, CPUs 0–3, one compiler lane and one LLD thread.
+The cgroup quota was 10.56 CPUs. The parent Checked Fast executable and
+the candidate ran one at a time under the host 11 timing lock with warm
+filesystem caches. Provider and fresh/retained order alternated. Each
+retained process handled startup at +5, unchanged reuse, then an atomic
++8 leaf edit. The fresh process started directly at +8. The larger module
+had 128 identity functions, with 16 on the reached path. The original
+checked-in bootstrap SHA-256 starts 45cf8ad4. The small and large result
+pairs were 42 and 48 for both providers.
+
+| Module and provider | Startup ms | Unchanged ms | Retained edit ms | Fresh edited ms | Edit CPU ms | Post-edit RSS KiB | Peak through edit KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Example, Checked Fast | 373.32 | 4.91 | 362.99 | 419.32 | 360 | 79,779 | 81,220 |
+| Example, native | 418.04 | 4.90 | 406.48 | 422.90 | 402 | 85,027 | 91,928 |
+| Larger, Checked Fast | 400.39 | 5.05 | 352.06 | 431.14 | 354 | 83,635 | 84,768 |
+| Larger, native | 471.84 | 5.14 | 418.42 | 456.64 | 414 | 85,426 | 91,952 |
+
+Times and live RSS are means. Peak is the largest host VmHWM at the edit
+reply. The wall timer brackets process launch for startup and brackets
+the command and flushed reply for retained requests. CPU deltas include
+waited children at 10 ms clock resolution. The raw GNU time rows include
+startup and shutdown CPU for each entire process. RSS includes allocator
+retention and touched shared libraries. The one-lane provider adds native
+lowering and linking on each changed source. Unchanged reuse avoids both.
+These are load and edit costs for the example, with no measurement of
+steady-state guest throughput or multi-lane scaling.
+
+The ordinary executable depfile contained its explicit extra.o and the
+selected runtime-host-linux-x64.ll. Touching either one in isolation built
+the executable once and left the object target clean. The subsequent Ninja
+invocation in each case had no work. The DSO object is an ephemeral input
+to one synchronous link. For watch integration the caller can open the
+resolver with script_native_install once, then begin and finish accepted
+source requests on its existing coordinator. Publishing the local bundle
+and integrating the watch bridge are manager-owned follow-up work.
