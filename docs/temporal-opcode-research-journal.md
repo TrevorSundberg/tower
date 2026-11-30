@@ -160141,3 +160141,24 @@ loop. The shared fare project requests its two-byte snapshot in one read.
 Worker 13d462b6 will exercise a valid snapshot arriving in two writes and
 observe actual callback entries and published output across successive
 edits. This evidence-only change has no runtime performance impact.
+### Host 12 paired native watcher qualification input, November 30
+
+Receiver assignment 933dc41b on public checkout `7e7264a7` verified
+the dc8aa23c packet and all six required members against the supplied
+manifest. On the AMD EPYC 7282 with Debian LLD 19.1.7, its installed
+application and replay reproduced all 21 producer stdout lines after
+normalizing elapsed microseconds. The balanced input edit called both
+guests and the join once and kept score 114. The unread-byte edit entered
+zero guests and zero host callbacks. The final duplicate emitted zero
+receipts. This run used the producer's private provider object. Its
+source bundle advertises `f32dd644` on `7146fd90`.
+
+The release qualification requires manager integration `87b5bab9`
+on `f2eee545`. The manifest supplied only the producer packet. Host 12
+lacked the manager bundle with SHA-256
+`c36cf4b5576bb192bca0b9962d3a11b1f5b9d0aec7393de761a5968a0595b8e0`
+and the integration Git object. Installed SDK linkage, directory recovery,
+depfiles and release qualification remain open at this input gate.
+Raw replay, receipt checks and environment are in the 933dc41b evidence
+archive. This entry records a functional control and makes no runtime
+change or performance comparison.
