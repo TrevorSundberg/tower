@@ -1,5 +1,7 @@
 import {test, expect} from '@playwright/test';
 import png from 'pngjs';
+import {loadPerspectiveReference, renderPerspectiveReference} from './perspective-reference.mjs';
+import {observePendingDraw} from './pending-graphics-draw.mjs';
 import {outputText} from './output-text.mjs';
 import {revealDiagnostics} from './project-helpers.mjs';
 
@@ -132,19 +134,15 @@ async function captureFrame(canvas, path) {
   return frame;
 }
 
-// The compatibility page retains the qualified shader pair and both GPU frames.
 test('perspective edit reproduces the reference frames on the editor canvas', async ({page}, info) => {
   test.setTimeout(120000);
-  const reference = await page.context().newPage();
-  await reference.goto('/shader_perspective/');
-  await expect(reference.locator('#frame')).toHaveText('original');
-  const frames = await reference.evaluate(async () => {
-    const raw = await window.readVertexFrames();
-    if (document.querySelector('canvas').getContext('webgpu').getConfiguration().format === 'bgra8unorm')
-      for (let i = 0; i < raw.length; i += 4) [raw[i], raw[i+2]] = [raw[i+2], raw[i]];
-    return raw;
-  });
-  await reference.close();
+  const inputs = await loadPerspectiveReference();
+  const requests = [];
+  const otherPages = [];
+  page.context().on('page', other => otherPages.push(other));
+  page.context().on('request', request => requests.push({path:new URL(request.url()).pathname, type:request.resourceType()}));
+  const demoRoute = /\/shader_(?:perspective|vertex_color)(?:\/|$)/;
+  await page.context().route(demoRoute, route => route.abort('blockedbyclient'));
   await page.goto('/');
   await expect(page.locator('#status')).toContainText('Complete');
   await page.locator('#auto-execute').uncheck();
@@ -152,28 +150,70 @@ test('perspective edit reproduces the reference frames on the editor canvas', as
   const canvas = page.locator('#graphics-canvas');
   const controls = [[13,6],[17,7],[10,11],[13,13]];
   const originalRed = 'vertex_one_red: f32 = 0.5', editedRed = 'vertex_one_red: f32 = 0.75';
-  for (const name of ['original', 'edited', 'restored']) {
-    const edited = name === 'edited';
-    if (edited) await changeSource(page, originalRed, editedRed);
-    if (name === 'restored') await changeSource(page, editedRed, originalRed);
+  async function draw(name, edited) {
+    const start = performance.now();
     await page.locator('#execute').click();
     await checkPresentedDevice(canvas);
     await expect(page.locator('#project-output')).toHaveText('3 vertices · 64 × 32', {timeout:45000});
     await expect(page.locator('#execution-status')).toHaveText('Finished');
-    const size = frames.length / 2;
-    const expected = Buffer.from(edited ? frames.slice(size) : frames.slice(0, size));
+    info.annotations.push({type:name + '-execute-ms', description:String(performance.now() - start)});
+    const expected = Buffer.from(await canvas.evaluate(renderPerspectiveReference, {inputs, edited}));
     await info.attach(name + '-reference.rgba', {body:expected, contentType:'application/octet-stream'});
     const shot = await captureFrame(canvas, info.outputPath(name + '.png'));
+    await info.attach(name + '-editor.rgba', {body:shot.data, contentType:'application/octet-stream'});
     expect([shot.width, shot.height]).toEqual([64,32]);
     expect(controls.map(([x,y]) => shot.data[4*(y * shot.width + x)]))
       .toEqual(edited ? [39,81,38,68] : [29,60,34,58]);
     expect(Buffer.compare(shot.data, expected), name + ' editor frame vs reference').toBe(0);
     await canvas.screenshot({scale:'device', path:info.outputPath(name + '-device.png')});
   }
+  await draw('original', false);
+  await changeSource(page, originalRed, editedRed);
+  await draw('edited', true);
+  await page.locator('#editor .cm-content').focus();
+  await page.keyboard.press('ControlOrMeta+z');
+  expect(await outputText(page, 'editor')).toContain(originalRed);
+  await revealDiagnostics(page);
+  await draw('restored', false);
+
+  await page.locator('#file-tree button[data-path="fragment.wgsl"]').click();
+  await changeSource(page, 'return _e3;', 'return @;');
+  await page.locator('#execute').click();
+  await expect(page.locator('#execution-status')).toHaveText('Failed', {timeout:45000});
+  const diagnostic = await page.locator('#project-output').innerText();
+  await info.attach('invalid-shader.txt', {body:diagnostic});
+  expect(diagnostic).toContain('fragment.wgsl');
+  expect(diagnostic).toMatch(/15:12.*expected/i);
+  await changeSource(page, 'return @;', 'return _e3;');
+  await draw('recovered', false);
+
+  await page.evaluate(observePendingDraw);
+  await page.locator('#execute').click();
+  await page.waitForFunction(() => window.pendingDraw.held);
   await page.locator('#project-kind').selectOption('example:foreach');
   await expect(page.locator('#filename')).toHaveText('foreach.tower');
+  expect(await canvas.evaluate(c => c.getContext('webgpu').getConfiguration())).toBeNull();
+  const held = await captureFrame(canvas, info.outputPath('held.png'));
+  const boundary = await page.evaluate(() => {
+    const gate = window.pendingDraw;
+    const boundary = gate.events.length;
+    gate.release();
+    return boundary;
+  });
+  await page.waitForFunction(() => window.pendingDraw.events.includes('held device destroyed'));
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const events = await page.evaluate(() => window.pendingDraw.events);
+  await info.attach('ownership.json', {body:JSON.stringify({events, boundary}), contentType:'application/json'});
+  expect(events.slice(boundary)).toEqual(['held device destroyed']);
+  await expect(page.locator('#project-kind')).toHaveValue('example:foreach');
   const cleared = await captureFrame(canvas, info.outputPath('cleared.png'));
   const pixels = new Set(new Uint32Array(cleared.data.buffer, cleared.data.byteOffset, cleared.data.length/4));
+  expect(cleared.data.equals(held.data)).toBe(true);
   expect(pixels.size).toBe(1);
+  await info.attach('requests.json', {body:JSON.stringify(requests), contentType:'application/json'});
+  expect(requests.filter(r => demoRoute.test(r.path))).toEqual([]);
+  // The isolation service worker can reload the root in this same tab.
+  expect(new Set(requests.filter(r => r.type === 'document').map(r => r.path))).toEqual(new Set(['/']));
+  expect(otherPages).toHaveLength(0);
   expect(await canvas.evaluate(c => c.getContext('webgpu').getConfiguration())).toBeNull();
 });

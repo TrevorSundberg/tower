@@ -166063,3 +166063,78 @@ SHA-256 68b366bcdef24f53cd07623a18cd0407c94a6b64b924b787d8b2a8670b31e1a7.
 Native rendering here used SwiftShader on Windows Server 2022. The
 discrete Quadro run used Wine. This documentation adds no runtime work.
 [Native workflow and artifact](https://github.com/TrevorSundberg/tower/actions/runs/46469070948)
+
+### Perspective editor frames with the compatibility route unavailable
+
+Assignment `a1a6564f-0216-5caf-96fc-d99528c2f8e4` qualified the editor
+regression on host 2, starting at published main `94399fcc` (includes
+`2ae39f00`). The original spec was byte-identical to the manifest-bound
+host 11 repair. The Tower packager already registers the three graphics
+projects in the common picker. Its perspective entry, both WGSL stages
+and the root editor ran on loopback. The test was the caller that opened
+a second page for `readVertexFrames()`. The packaging test and standalone
+`webgpu_check.mjs --perspective` still exercise the public compatibility
+surface. The editor test now blocks both standalone paths.
+
+The expected draw uses the checked products of Tower's `smooth_vertex`
+and `smooth_fragment` stages and the position and value bytes written by
+`webgpu/fixture.tower`. Their four SHA-256 digests are checked before the
+editor opens. The test borrows the configured canvas device and format,
+binds those fixed inputs to a private WebGPU pipeline, draws to a separate
+texture and maps its readback. The screenshots supply only the observed
+pixels. The existing Tower project owns the editable parameter. The test
+uses the dropdown, edits ½ to ¾, uses editor Undo, tries an invalid shader,
+repairs it and holds a new draw across a switch to ForEach. After release,
+the held device was destroyed and the canvas stayed uniform and unconfigured.
+[Reference sources, fixture and numeric qualification](../scaffolding/examples/shader_vertex_color/webgpu/README.md#unequal-clip-w-on-webgpu)
+
+Across desktop and Pixel 7 emulation at one and two workers, all 16
+64×32 RGBA comparisons (original, edited, undone and repaired) matched
+the prior immutable frames, including every clear pixel. The 12 original,
+edited and restored results also matched the corresponding host 11
+report attachments. The four original reds were 29/60/34/58, edited
+39/81/38/68. The combined original/edited frame hash remained
+`976b5fecd78ba058b23f521fdda8d7753d147911da14e811bad1775a5b452454`.
+Changing just expected red (12,6) from 24 to 25 preserved the four probes
+and failed the full-frame assertion. The independent prior recovery harness
+also reproduced the green fragment edit, parser failure and all seven raw
+frames per profile. Missing API and null adapter produced the expected
+diagnostics. Software presentation failed the actual canvas fallback check.
+
+The native Apple Paravirtual run rounded all covered reds to nearest.
+The retained NVIDIA frames have one lower red at the following pixel
+indices, with measured NVIDIA codes in parentheses. Original has (12,6:24),
+(17,8:65), (8,10:22), (8,14:35), (13,15:66), (8,18:48). Edited has
+(19,8:115), (16,10:84), (15,13:87), (11,14:55). These qualifications
+motivate comparing every byte to a draw on the same GPU. The original
+hardware requirement and rational controls still apply.
+[Apple window measurements](#apple-silicon-window-through-a-perspective-edit-and-resize)
+
+Chromium Headless Shell 159.0.8154.6 and Playwright 1.65.1 ran on
+the RTX 3060, NVIDIA 615.71.09 and Ryzen 5 3600. The test server used the
+ten production bundles built from source over Pages assets `acdebb5c`.
+The three catalog files matched their sources. Both profiles had zero
+requests for the standalone paths. The service worker can reload the root
+in the same tab to enable isolation. Both full selections passed 8/8,
+with 22 nonfallback device observations each. GNU time measured
+70.26/58.03 seconds wall/CPU and 396712 KiB peak RSS at one worker,
+36.80/56.37 and 399944 KiB at two. The loopback server was external.
+
+For a matched comparison, both harnesses exercised the original three
+draws and clear, with the same Tower edits, screenshots and assertions.
+The two host timing locks serialized fresh processes with warm files.
+At one worker, old/new wall was 17.51/15.68 s, CPU 13.89/14.06 s, RSS
+341740/341428 KiB. At two workers, in reverse order, old/new wall was
+9.46/8.88 s, CPU 14.00/13.83 s, RSS 347288/353268 KiB. At one worker,
+first desktop frame including navigation took 4.147/3.295 s old/new,
+followed by warm edited draws of 1.616/1.632 s. These are single samples.
+The packet records both profiles, widths and restore timings.
+
+The first baseline attempt lacked host graphics libraries and the reference
+page reported no WebGPU adapter. A private EGL/Vulkan userspace and NVIDIA
+ICD enabled the normal hardware launch flags. Two development assertions
+first assumed a different WGSL diagnostic layout and a single root request.
+The packet retains those failures. This browser-harness change exercises
+ordinary Chromium and its driver. GPU allocation accounting, sanitizer
+instrumentation, physical phones, Jenkins linux-1 and hosted publication
+were outside the run. The manager owns integration and publication.
