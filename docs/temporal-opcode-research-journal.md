@@ -161967,6 +161967,19 @@ ADDR_NO_RANDOMIZE personality request before the first frame. Source-level
 UBSan, driver and shader instrumentation remain unverified. The worker
 supplies local Git and sealed evidence for rendering-manager publication.
 
+After rebasing onto public main dfa6f2fd, implementation
+`079156ade13a57baad34c1e9f1e9ba2d11999b47` reproduced the executable
+(SHA-256 `95b20ea299c309348d858b366ee1b075c7ef9f00f28b3f60d267f222f6a94b52`),
+runtime object and four shader modules. Fresh runs reproduced all five
+desktop crops. The checker rejected a one-code change at an exact center,
+an affine substitution, changed clear and green bytes, and a short RGB
+stream. Using the linker's generated dependency file, touching only the
+window object, runtime object, SDL DSO or Vulkan loader in a private
+directory caused one relink each. The next make queries were clean.
+The checker and presenter both record their explicit object and selected
+runtime on the executable depfile. Loader warnings about explicit layer
+selection are preserved in the trace logs.
+
 ### Desktop and mobile delivery check for the smooth Vulkan compiler
 
 Rendering job `642afdf6` ran the ordinary deployment verifier against the
