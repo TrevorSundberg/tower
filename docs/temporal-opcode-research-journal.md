@@ -123443,3 +123443,23 @@ active hash began f02bfdb4 and validation was clean. In the new page both this
 device and explicitly selected SwiftShader passed the animated screenshot
 checks, suspension, trusted HTML fullscreen, policy denial and destroyed
 device recovery. The test packet records measurements and the final replay.
+
+The regular Chromium window verified native fullscreen separately from the
+automation tab. The X11 window changed from 1000 × 850 at (10,10) to
+1440 × 900 at (0,0) with _NET_WM_STATE_FULLSCREEN. Chromium's flag banner
+occupied 56 pixels, leaving the canvas 1440 × 844. OS Escape restored the
+original window, viewport and 898 × 505 backing store. A diagnostic that
+required the viewport to equal the entire screen timed out. The final check
+uses the window manager's state, own geometry and the actual content extent.
+An earlier element screenshot changed Chromium's emulated DPR. The final
+check captures the whole composited surface via CDP without resetting
+device metrics: 734 × 690 CSS viewport, 1101 × 1035 PNG, 1013 × 570 canvas
+at DPR 1.5. Both boat sails, the moving hull and five stationary landmarks
+are sampled in physical screenshot coordinates.
+
+An initial extracted-folder replay passed the native geometry and pixel
+checks but returned nonzero during temporary profile removal (ENOTEMPTY).
+The native runner now requests orderly browser shutdown and drains the
+process before retryable removal. Wasm sanitizer profiles for this pinned
+compiler/browser path are unavailable. The tested loss is explicit device
+destruction. Driver resets and actual Draw integration remain open.

@@ -72,8 +72,15 @@ try {
   console.log('restored',JSON.stringify({restored, geometry:geometry(), state:wm()}));
   shot(join(output,'escape.png'));
 } finally {
-  if (browser?.isConnected()) await browser.close();
-  if (child.exitCode === null) child.kill('SIGTERM');
-  await exited;
-  await rm(profile, {recursive:true, force:true});
+  try {
+    if (browser?.isConnected()) {
+      const cdp = await browser.newBrowserCDPSession();
+      await cdp.send('Browser.close');
+    } else if (child.exitCode === null) {
+      child.kill('SIGTERM');
+    }
+  } finally {
+    await exited;
+    await rm(profile, {recursive:true, force:true, maxRetries:6, retryDelay:100});
+  }
 }
