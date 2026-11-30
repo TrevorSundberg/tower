@@ -160339,3 +160339,43 @@ the checked reference outputs. Manager-side `git bundle verify` lists
 `f2eee545`. The installed-library link map, independent executions and
 qualified runtime download still require that build. The existing Pages
 distribution retains its original source and checks.
+### Two-triangle WebGPU presentation on GPU-backed Wayland
+
+On 2026-11-30, job `755d94ff-ea7c-46f0-8ab4-d2af5e7afb96` displayed
+the public bound-vertex sample in Chromium 156.0.8078.108 on an RTX 3060
+Laptop GPU with driver 615.71.09. WebGPU selected the discrete Vulkan
+adapter. Chromium reported ANGLE OpenGL and GaneshGL for compositing.
+Sway 1.10.1 created its GLES2 renderer and NVIDIA GBM allocator on
+`/dev/dri/renderD129`. The two headless outputs were 1600×1000 at 1× and
+2160×1440 at 1.5×. [Public sample](https://tower-lang.org/shader_vertex_color/)
+
+| State | Scale | CSS viewport | Canvas origin in Chromium capture | Canvas origin in Sway capture |
+| --- | ---: | --- | --- | --- |
+| Initial | 1× | 1060×677 | 32, 88 | 192, 311 |
+| Moved to second output | 1.5× | 1060×677 | 48, 132 | 185, 437 |
+| Resized on second output | 1.5× | 920×561 | 48, 132 | 290, 524 |
+| Returned to first output | 1× | 920×561 | 32, 88 | 262, 369 |
+
+The worker selected Original and Swapped at each state and captured the
+browser surface and compositor output separately. The window, process,
+document and loader identities held across all eight selections. The
+manager replayed the PNG decoder, which located a unique heading patch in
+each output. A second comparison placed the compositor crops using the
+window and output geometry. The two methods agreed. Across the 16 visible
+crops, all 32,768 RGBA pixels matched the selected Tower CPU frame. Both
+mapped textures also matched the CPU files at every selection.
+
+The manager verified all 97 packet entries against the manifest, the
+two CPU references against the earlier `15107cec` packet, and the seven
+current public HTTP responses against the browser response digests and
+the source blobs at `d380abca`. The sealed archive SHA-256 was
+`42a5cd30da65c7b3052f05e90395c6f9e0b3bb6a2fe66eed6fbb97e216136d75`.
+
+The earlier RTX 3090 run with software composition still showed a white
+rectangle in both captures despite correct texture bytes. The two runs
+used different browsers, drivers and compositors, so the cause of that
+failure remains open. This check covers browser presentation to headless
+Wayland outputs. Physical scanout was untested. Separate job `c05b6977`
+covers the downloadable SDL/Vulkan executable on the GPU-backed compositor.
+This receipt updates documentation only. It changes no runtime or shader
+and introduces no performance or sanitizer measurement.

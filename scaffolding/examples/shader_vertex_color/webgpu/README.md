@@ -44,14 +44,19 @@ captures at 1×, 2.625× and 1.375×. Both frames also matched after changing
 the same resized page from 2.625× to 1.375×. The earlier hosted build
 `2b20c284` differed at 243 displayed pixels per frame at 2.625×.
 
+On native Wayland with an RTX 3060 Laptop GPU, Chromium 156 and Sway's
+GLES2 renderer, both frames matched the CPU reference in the browser and
+compositor screenshots. The same window moved from a 1× output to a
+1.5× output, resized there, and returned to 1×. Each screenshot preserved
+all 2,048 RGBA pixels. Sway used NVIDIA GBM on two headless outputs.
+[Wayland measurements](../../../../docs/temporal-opcode-research-journal.md#two-triangle-webgpu-presentation-on-gpu-backed-wayland)
+
 On native Wayland with Sway's Pixman renderer and Chromium 159 software
 composition, the public sample appeared as a white 64×32 rectangle.
 The RTX 3090 returned both expected GPU images at 1×, after moving to a
 1.5× output, after resizing and after returning to 1×. Both the browser
 screenshot and Sway's output showed white at all four stages. A separate
 1× check also recovered both correct images from the canvas bitmap.
-Visible presentation of this sample with an accelerated Wayland compositor
-remains unverified.
 
 Download the [tested browser sample](../../../../docs/evidence/shader_vertex_color/webgpu.zip)
 and run these commands in the download directory.
