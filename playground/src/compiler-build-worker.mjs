@@ -23,14 +23,12 @@ self.onmessage = async ({data}) => {
     const workers = Math.min(requested, recipe.units.length, Number.isSafeInteger(available) && available > 0 ? available : 1);
     const loaded = await getCompiler('./tower-llvm.wasm.gz');
     const samePaths = files.length === recipe.files.length && files.every((file,i) => file.path === recipe.files[i].path);
-    const edits = samePaths ? files.filter((file,i) => file.text !== recipe.files[i].text) : [];
-    const packaged = samePaths && !edits.length;
-    // Only a replacement inside the existing canonical source namespace can
-    // use positive resolver reads. New shadowing paths and grammar initialization
-    // inputs require a full build. Never accept a receipt from an edited generator.
-    const changed = samePaths && edits.length === 1 && /^compiler\/(?:[a-zA-Z0-9_]+\/)*[a-zA-Z0-9_]+\.tower$/.test(edits[0].path)
-      ? edits[0].path : undefined;
-    const reusable = objectHost && (packaged || changed) && compiler?.llvm && stockLLVM &&
+    const changedPaths = samePaths ? files.filter((file,i) => file.text !== recipe.files[i].text).map(file => file.path) : [];
+    const packaged = samePaths && !changedPaths.length;
+    // Positive resolver reads cover replacements in the frozen compiler namespace.
+    // Path changes and grammar initialization inputs require a full build.
+    const eligible = samePaths && changedPaths.every(path => /^compiler\/(?:[a-zA-Z0-9_]+\/)*[a-zA-Z0-9_]+\.tower$/.test(path));
+    const reusable = objectHost && eligible && compiler?.llvm && stockLLVM &&
       recipe.units.length <= maxObjectCount;
     let key;
     if (reusable) {
@@ -62,12 +60,12 @@ self.onmessage = async ({data}) => {
       const inputs = Object.fromEntries(recipe.units.map(({object},i) => [object,objects[i]]));
       let stats = {workers:0,peak:0,timings:[]};
       let hits = objects.length;
-      if (changed) {
+      if (changedPaths.length) {
         // Validate the complete VFS upload, even if no unit reads the edit.
         loaded.compiler.configureModules({entry:recipe.entry,files,library:'.'});
         const priorObjects = new Map();
         const units = recipe.units.filter(({object},i) => {
-          if (loaded.compiler.sparesObject(receipts[i],changed)) return false;
+          if (loaded.compiler.sparesObject(receipts[i],changedPaths)) return false;
           if (receipts[i]?.raw) priorObjects.set(object,{raw:receipts[i].raw,object:objects[i],host:objectHost});
           return true;
         });
