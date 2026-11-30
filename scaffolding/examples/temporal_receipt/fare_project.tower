@@ -30,7 +30,12 @@ export fn project_apply(owner: FareProject*, length: usize): u8* {
     var input: u8[input_digits];
     var invalid = "Enter two digits: passengers then price per car.";
     if length != input_digits { return invalid; }
-    if platform_read(0, &input[0], length) != convert(i64, length) { trap("Incomplete trip input", 0); }
+    var offset: usize = 0;
+    while offset < length {
+        var received = platform_read(0, &input[offset], length - offset);
+        if received <= 0 { trap("Incomplete trip input", 0); }
+        offset += convert(usize, received);
+    }
     var image = init(SourceSnapshot) { data: &input[0], size: length };
     if !fare_valid(image) { return invalid; }
     if !fare_submit(&owner.meter, image, &owner.receipt) { trap("Could not apply fare input", 0); }
