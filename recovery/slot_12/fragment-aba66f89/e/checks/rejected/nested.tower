@@ -1,0 +1,5 @@
+import tower;
+export fn pixel(x: u32, y: u32): u32 {
+    if x < y { if x < 4 { return 0; } return x; }
+    return y;
+}

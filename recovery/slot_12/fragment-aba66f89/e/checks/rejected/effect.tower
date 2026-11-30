@@ -1,0 +1,5 @@
+import tower;
+extern fn counter(): u32;
+export fn pixel(x: u32, y: u32): u32 {
+    if x < y { return x; } else { return counter(); }
+}
