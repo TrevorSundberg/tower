@@ -2,6 +2,8 @@ import script_native_watch_session;
 import script_inputs;
 import script_resolver;
 import script_native_linux;
+import driver_request;
+import .compiler.execution_session;
 import script_watch_resolver;
 import script_watch_linux;
 import file_watch_linux;
@@ -79,6 +81,12 @@ fn pair_drop(candidate: PairCandidate*): void {
 
 struct PairEdits { source: bool; input: bool; }
 
+fn pair_same_artifact(a: TemporalGuestImage*, b: TemporalGuestImage*): bool {
+    var old = &bits(ScriptNativeModule*, a.resource).artifact;
+    var next = &bits(ScriptNativeModule*, b.resource).artifact;
+    return old.length != 0 && old.length == next.length && memcmp(old.data, next.data, old.length) == 0;
+}
+
 fn pair_record(r: ScriptResolver*, input_path: u8*, status: ScriptNativeResult*, frozen: ScriptInputs*,
     edits: PairEdits, only_owner: bool, candidate: PairCandidate*): bool {
     if !edits.source && !edits.input { return true; }
@@ -86,23 +94,26 @@ fn pair_record(r: ScriptResolver*, input_path: u8*, status: ScriptNativeResult*,
     if input == null || input.status != ModuleReady || input.bytes.length != sizeof(array_type(u8, 2)) {
         driver_error("Expected two input bytes in ", input_path); return false;
     }
+    // Adding discoveries can move the frozen probe rows. Their byte buffers
+    // are owned separately and stay live through the joint decision.
+    var seed = input.bytes;
     if !edits.source && r.active != null {
         // A sole input repair can commit through the original live history.
         // In a mixed batch a later owner could still refuse.
         if only_owner {
-            var ok = script_repair_counted(r, input.bytes.data, input.bytes.length);
+            var ok = script_repair_counted(r, seed.data, seed.length);
             status.entries = r.load.calls;
             if ok { status.value = r.owner.history.calls.data[0].result; }
             return ok;
         }
         candidate.replacement = temporal_edit(r.owner.history);
-        if !temporal_replace(candidate.replacement, r.owner.input, input.bytes.data) { return false; }
+        if !temporal_replace(candidate.replacement, r.owner.input, seed.data) { return false; }
         if temporal_unobserved_replacements(candidate.replacement) { return true; }
         if !temporal_cancel(candidate.replacement) { trap("Lost pair edit", 0); }
         candidate.replacement = default;
         var image = &r.active.image;
         var before = image.native_invocations;
-        var result = temporal_guest_publish(&candidate.owner, image, r.owner.revision, input.bytes.data, input.bytes.length);
+        var result = temporal_guest_publish(&candidate.owner, image, r.owner.revision, seed.data, seed.length);
         status.entries = image.native_invocations - before;
         return result == TemporalGuestChange.Recorded;
     }
@@ -117,20 +128,35 @@ fn pair_record(r: ScriptResolver*, input_path: u8*, status: ScriptNativeResult*,
     var offered: ScriptInputs = default;
     defer script_inputs_close(&offered);
     if !pair_copy_probes(&offered, frozen) || !script_begin_owned(&trial, &offered) { return false; }
-    var result = script_finish_input(&trial, input.bytes.data, input.bytes.length, true);
-    r.catalog = trial.catalog;
+    script_join(&trial);
     status.compilations += trial.compilations;
-    status.entries = trial.load.calls;
+    var g = trial.load.candidate;
+    candidate.image = g;
+    trial.load.candidate = null;
+    if g == null { return false; }
+    if trial.load.diagnostic.length != 0 { driver_platform_write(2, trial.load.diagnostic.data, trial.load.diagnostic.length); }
+    var revision: TemporalGuestRevision;
+    var installed = trial.load.ready && trial.install(&r.catalog, g, &revision);
+    // The frame borrows only native code. Release the compiler world before
+    // opening the sibling, including when frame admission failed.
+    execution_session_close(&g.program);
+    driver_request_close(&g.request);
+    if !pair_copy_probes(frozen, &g.inputs) { driver_error("Cannot retain pair lookup: ", r.source.data); return false; }
+    if !installed { return false; }
+    if r.active != null && pair_same_artifact(&r.active.image, &g.image) {
+        candidate.replacement = temporal_edit(r.owner.history);
+        if !temporal_replace(candidate.replacement, r.owner.input, seed.data) { return false; }
+        if temporal_unobserved_replacements(candidate.replacement) { return true; }
+        if !temporal_cancel(candidate.replacement) { trap("Lost pair edit", 0); }
+        candidate.replacement = default;
+    }
+    var result = temporal_guest_publish(&candidate.owner, &g.image, revision, seed.data, seed.length);
+    status.entries = g.image.native_invocations;
     if result != TemporalGuestChange.Recorded {
-        var reads = trial.failed_reads.files.length != 0 ? &trial.failed_reads : &trial.rejected.inputs;
-        if !pair_copy_probes(&r.failed_reads, reads) || !pair_copy_probes(frozen, reads) { driver_error("Cannot retain pair lookup: ", r.source.data); }
+        driver_error("Script recording refused for ", r.source.data);
         return false;
     }
-    candidate.image = trial.active; trial.active = null;
-    candidate.owner = trial.owner; trial.owner = default;
-    // A dependency discovered by the first compiler shadows disk for the
-    // second compiler too, including an unsuccessful local lookup.
-    return pair_copy_probes(frozen, &candidate.image.inputs);
+    return true;
 }
 
 fn pair_submit(c: NativePairClient*, ticket: ScriptWatchTicket, edits: ScriptEdit*, count: usize): bool {
@@ -183,7 +209,17 @@ fn pair_submit(c: NativePairClient*, ticket: ScriptWatchTicket, edits: ScriptEdi
             if temporal_repair(candidate.replacement) != TemporalStatus.Ok { trap("Invalid unobserved pair edit", 0); }
             candidate.replacement = default;
         }
-        if candidate.owner.history == null { continue; }
+        if candidate.image != null { stats[i].generation = candidate.image.image.generation; }
+        if candidate.owner.history == null {
+            if candidate.image != null {
+                // The callback capture still borrows the incumbent image. Move
+                // just the accepted source and lookup snapshot, after both joins.
+                var previous = owners[i].active.inputs;
+                owners[i].active.inputs = candidate.image.inputs;
+                candidate.image.inputs = previous;
+            }
+            continue;
+        }
         var r = owners[i];
         if r.active != null && !temporal_guest_close(&r.owner) { trap("Pair owner still leased", 0); }
         if candidate.image != null {
@@ -192,7 +228,6 @@ fn pair_submit(c: NativePairClient*, ticket: ScriptWatchTicket, edits: ScriptEdi
         }
         r.owner = candidate.owner; candidate.owner = default;
         var s = stats[i];
-        s.generation = r.owner.revision.generation;
         s.value = r.owner.history.calls.data[0].result;
     }
     return true;
@@ -213,8 +248,8 @@ export fn script_native_pair_open(left: ScriptModule*, left_id: u64, right: Scri
     *c = default;
     c.quiet_ns = convert(u64, quiet_ms) * 1000000;
     var b = &c.directory;
-    if script_open_with(&b.resolver, *left, left_id, script_native_install)
-        && script_open_with(&c.right, *right, right_id, script_native_install)
+    if script_open_with(&b.resolver, *left, left_id, script_pair_install)
+        && script_open_with(&c.right, *right, right_id, script_pair_install)
         && driver_text(&b.input, b.resolver.source.data) && driver_text(&b.input, ".input") && host_text_terminate(&b.input)
         && driver_text(&c.right_input, c.right.source.data) && driver_text(&c.right_input, ".input") && host_text_terminate(&c.right_input)
         && bytes_reserve(&b.scratch, ModuleMaximumSourceBytes + 1) && pair_rearm(c) {
