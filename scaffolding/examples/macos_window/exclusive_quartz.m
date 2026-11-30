@@ -67,6 +67,20 @@ void mac_sdl_mode(const char *label, uint32_t primary, const SDL_DisplayMode *mo
            mode->refresh_rate_denominator, mode->pixel_density, mode->refresh_rate, mode->format);
 }
 
+#ifdef TOWER_DISPLAY_INVENTORY
+extern bool exclusive_inventory(void);
+
+bool mac_inventory_mode(const char *label, SDL_DisplayID display, const SDL_DisplayMode *mode) {
+    if (!mode || mode->displayID != display) {
+        fprintf(stderr, "missing %s timing for SDL display %u\n", label, display);
+        return false;
+    }
+    printf("%s %d %d %d %d\n", label, mode->w, mode->h,
+           mode->refresh_rate_numerator, mode->refresh_rate_denominator);
+    return true;
+}
+#endif
+
 bool mac_active_timing(const Timing *t, uint32_t windowDisplay, int32_t pw, int32_t ph) {
     CGDirectDisplayID display = CGMainDisplayID();
     CGDisplayModeRef active = CGDisplayCopyDisplayMode(display);
@@ -109,6 +123,9 @@ int32_t observe_sealed_exclusive(int32_t unused, bool input, bool capture) {
 
 int main(int argc, char **argv) {
     @autoreleasepool {
+#ifdef TOWER_DISPLAY_INVENTORY
+        if (argc == 2 && !strcmp(argv[1], "--inventory")) return exclusive_inventory() ? 0 : 1;
+#endif
         if (argc == 3 && !strcmp(argv[1], "--plan")) {
             NSDictionary *saved = snapshot();
             if (!saved || ![saved writeToFile:@(argv[2]) atomically:YES]) {
