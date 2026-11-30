@@ -100,6 +100,41 @@ short pitch, short span, short source and row-marker controls before GPU use.
 
 ## Display the two configurations on Linux
 
+[Download the two-triangle sample for Linux x86-64 (1.30 MB)](https://tower-lang.org/downloads/tower-vertex-color-19f80510-linux-x64.tar.gz)
+
+Extract `tower-vertex-color` and run its `open` script. Press **C** in the
+64×32 window to exchange the triangle colors, or resize the window for a
+larger view. The package includes SDL 3.2.24, the executable and both checked
+shaders. Use an X11 or Wayland desktop with glibc 2.34 or newer, libatomic,
+GBM and a Vulkan 1.3 driver with dynamic rendering and presentation support.
+[Package contents and dependencies](linux/README.md)
+
+The archive SHA-256 is
+`abf48bbb0f7b37f6490b92a5742206e5b49cb0d154dd2773ce8f493c2919ed72`.
+Run `sha256sum -c SHA256SUMS` inside the extracted directory to verify the
+payload. To reproduce the archive from the repository root, supply the original
+c532e243 rendering receipt and a new destination. The recipe uses Bash, GNU tar,
+gzip, findutils and coreutils.
+
+```sh
+scaffolding/examples/shader_vertex_color/linux/package.sh \
+    /path/to/c532e243-evidence.tar.gz \
+    playground/examples/downloads/tower-vulkan-window-5824adeb-linux-x64.tar.gz \
+    ./vertex-color.tar.gz
+```
+
+For a missing-shader control on a Vulkan desktop, use a fresh extraction.
+The launcher reports `fragment.spv` and `Cannot open control SPIR-V` and
+exits 1 before the first frame.
+
+```sh
+mkdir 'sample control'
+tar xzf vertex-color.tar.gz -C 'sample control'
+(cd 'sample control' && mv tower-vertex-color/fragment.spv . && ./tower-vertex-color/open --frames 1)
+```
+
+### Build the window from editable Tower sources
+
 Build the ordinary SDL3 Vulkan window with the checked bound-vertex modules.
 The window starts at 64×32. Press **C** to exchange the two provoking colors.
 Press it again to restore them. The existing resize, border, fullscreen,
