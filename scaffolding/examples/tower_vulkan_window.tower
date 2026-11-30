@@ -196,7 +196,8 @@ fn window_toggle_border(window: NativeWindow*, removed_display: u32): bool {
     return true;
 }
 
-fn run_window_frames(window: NativeWindow*, options: WindowOptions*, requested: RequestedWindowMode): bool {
+fn run_window_frames(window: NativeWindow*, options: WindowOptions*, requested: RequestedWindowMode,
+    display_lost: bool*): bool {
     var fullscreen_after_map = (requested.mode == WindowMode.Desktop || requested.mode == WindowMode.Exclusive)
         && SDL_strcmp(SDL_GetCurrentVideoDriver(), "wayland") == 0;
     if !fullscreen_after_map && !window_finish_mode(window, requested) { return false; }
@@ -226,7 +227,11 @@ fn run_window_frames(window: NativeWindow*, options: WindowOptions*, requested: 
     var selected = options.present_mode;
     var removed_display: u32 = 0;
     var frames_ready: WaylandFrames = default;
-    defer window_close_frames(&frames_ready);
+    defer {
+        var error = window_display_error(&frames_ready);
+        if error != 0 { trace_status("wayland_display_error", error); *display_lost = true; }
+        window_close_frames(&frames_ready);
+    }
     if !window_open_frames(window, &frames_ready) { return false; }
     var saved_display: u32 = 0;
     var cocoa = SDL_strcmp(SDL_GetCurrentVideoDriver(), "cocoa") == 0;
@@ -234,8 +239,9 @@ fn run_window_frames(window: NativeWindow*, options: WindowOptions*, requested: 
     var remap_restore = false;
     loop {
         var event: NativeEvent;
+        var quit = false;
         while SDL_PollEvent(&event) {
-            if event.kind == SdlQuitEvent { return present_release(&ctx, &swap); }
+            if event.kind == SdlQuitEvent { quit = true; break; }
             if options.bound_vertex && window_fresh_key(&event, *"c") {
                 scene.swapped = !scene.swapped; report_colors = true;
             }
@@ -295,6 +301,9 @@ fn run_window_frames(window: NativeWindow*, options: WindowOptions*, requested: 
                 report_mode = true;
             }
         }
+        // SDL can send the same quit event for a close button and a fatal disconnect.
+        if window_display_error(&frames_ready) != 0 { return false; }
+        if quit { return present_release(&ctx, &swap); }
         var state: WindowState;
         if !window_read_state(window, &state, removed_display) { return false; }
         if !fullscreen_after_map && (report_mode || state.display != swap.display) {
@@ -381,9 +390,11 @@ fn run_window(options: WindowOptions*): bool {
         options.bound_vertex ? convert(i32, VertexColorHeight) : 450, !options.generated);
     if window == null { return false; }
     defer SDL_DestroyWindow(window);
+    var display_lost = false;
     var requested: RequestedWindowMode;
     var ok = window_prepare_mode(window, options.mode, options.timing, &requested);
-    if ok { ok = run_window_frames(window, options, requested); }
+    if ok { ok = run_window_frames(window, options, requested, &display_lost); }
+    if display_lost { return false; }
     // Rejoin the window manager before destruction, even after a frame fails.
     if (SDL_GetWindowFlags(window) & SdlFullscreen) != 0 {
         if !window_set_mode(window, WindowMode.Decorated, 0, 0, 0, 0) { return false; }
