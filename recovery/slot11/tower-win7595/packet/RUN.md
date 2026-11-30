@@ -1,0 +1,20 @@
+# Verify or replay
+
+For Windows, extract tower-nested-shader-win64.zip. Open Shader.cmd is the normal entry. README.txt in the ZIP describes both variants, a bounded 120-frame command and how to rebuild after editing a source. The manifest covers every shipped file other than itself. The ZIP includes Linux x64 towerc, its adjacent resources, SPIR-V tools, libraries, licenses and the four source bundles. Native Windows qualification requires repeating the run with a Windows Vulkan driver and recording the selected WDDM adapter and output.
+
+For offline verification on Linux x64, provide Bash, coreutils, Python's zipfile CLI, jq and GFXReconstruct 0.9.18 on PATH. In a writable extraction run:
+
+    bash check-packet.sh
+
+The check verifies hashes, fresh ZIP contents, both region variants, all compiled shader bytes, and the bind/draw/submit/present sequence from each raw Vulkan capture. The checked .rgb files are top-to-bottom rows of RGB8 triples with no padding. sources/check_region_rgb.tower is the independent checker built as oracle/checker. For the CPU reference build see commands/oracles.sh. Compiled portable binaries can also be verified with sha256sum without running them.
+
+For a new desktop run on the recorded Linux host, use a fresh working directory at the W location in commands/env.sh, or update the paths and corresponding Wine launcher path for the new work location. The packet goes at W/packet. Provide the two archives and ZIP from inputs/manifest.json. Verify sizes and hashes, then use the following order:
+
+1. Reconstruct W/src at fe36feb7 from the public base and recipe/ in the order in recipe/REBUILD.md. The shader compiler may be reused from the checksummed driver/ in 146ab8dc. Its build and independent original replay are under retained/.
+2. Expand ./driver, ./gpu, ./SHA256SUMS and ./inputs/capture-debs from the 146ab8dc archive under W/linux and verify the relevant SHA256SUMS entries there. Extract each .deb under inputs/capture-debs with dpkg-deb -x into W/tools. The recorded host provides Wine and native linker SDK paths via commands/env.sh. Use the existing NVIDIA X11 desktop, readable Xauthority and ICD. Record current display geometry and expected adapter when moving the harness to another host.
+3. Extract the unmodified bb3ab970 ZIP under W/stage using python3 -m zipfile -e. Verify SHA256SUMS from the extracted demo directory. For a new package run commands/package.sh with Bash. It compiles and validates both widths, packages both editable variants, extracts to a new folder and recompiles through the included rebuild command. For an exact replay of the distributed ZIP, extract it into W/Fresh extract, verify its SHA256SUMS and restore executable bits as in README.txt. ZIP timestamps vary when repackaging.
+4. Run commands/oracles.sh with Bash. Its private sysroot joins the host's glibc runtime with the recorded SDK and builds the native CPU functions and paired region checker. For all six reference images it also executes the preserved Linux CPU binaries.
+5. In a new private WINEPREFIX, source commands/env.sh, create drive_c/windows/system32 and install the SDK's usr/x86_64-w64-mingw32/lib/zlib1.dll there before the first Wine process. Run "$WINELOADER" cmd /d /c ver. Then run bash commands/desktop.sh. This starts the original packaged launcher from outside its folder, rebuilds the single edited fragment, and runs the launcher again. Both traces are collected from live resize, desktop fullscreen, restore and normal close. The harness requires the observed virtual desktop size and no other window with the sample title.
+6. Run bash commands/check-traces.sh and check-packet.sh on their respective recorded inputs. A fresh desktop run can present a different number of frames during event handling and capture. Recompare the freshly captured RGB with the CPU files and the fresh summary with each trace.
+
+The source and evidence are for rendering-manager review. No remote publication or allocation is needed for offline verification.
