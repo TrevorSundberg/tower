@@ -1,0 +1,15 @@
+import tower;
+
+// Each position supplies (clip w, clip y). The vertex shader sets clip x to -3.
+// Change vertex_one_red to 0.75 and Execute to compare perspective interpolation.
+var vertex_one_red: f32 = 0.5;
+var positions: i16[6] = {4, -3, 12, -9, 4, 2};
+var vertex_count: usize = sizeof(decltype(positions)) / (2 * sizeof(i16));
+var reds: f32[vertex_count] = {0.0, vertex_one_red, 0.25};
+var clear_rgb: u32 = 3351057;
+
+extern fn webgpu_draw_perspective(vertex_shader: u8*, fragment_shader: u8*,
+    width: u32, height: u32, clear_rgb: u32, positions: i16*, values: f32*, count: usize): void;
+
+webgpu_draw_perspective("vertex.wgsl", "fragment.wgsl", 64, 32, clear_rgb,
+    &positions[0], &reds[0], vertex_count);

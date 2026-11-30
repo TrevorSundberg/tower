@@ -47,7 +47,8 @@ async function run() {
     const {checkVertexFrames} = await import('../shader_vertex_color/webgpu/check.mjs');
     const fromPlayground = process.argv.at(-1) === '--from-playground';
     if (fromPlayground && !replay) throw Error('Use --from-playground with --perspective and its Tower replay');
-    return checkVertexFrames(page, cdp, url, out, inputs, replay, fromPlayground);
+    const sample = fromPlayground ? new URL('shader_perspective/', url).href : url;
+    return checkVertexFrames(page, cdp, sample, out, inputs, replay);
   }
   await page.addInitScript(() => {
     const trace = window.trace = {modules:{}, submissions:0, errors:[], events:[], retire:[], moduleCount:0, pipelines:0, groups:0};

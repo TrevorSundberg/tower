@@ -163694,3 +163694,19 @@ and the new placement suite in separate output directories. The Mac push
 check builds the pinned app and runs the updated observer on Apple silicon.
 The game, compiled shaders and current Playground distribution did not change
 in this integration. Native runner receipts qualify the observer changes.
+
+### Editable perspective triangle on the common Playground canvas
+
+Host 4, assignment `4c385092-c25b-4117-9f85-e87f51bea3fb`. The integration
+started on published main `9a185eeb` with the 188 indexed assets of Pages
+`3aca2239`. The opening pull in the shared checkout conflicted with earlier
+unpublished packaging changes. Aborting restored its 21 local commits. A
+private checkout on main and tmpfs staging accommodated low overlay space.
+
+The editor catalogs the qualified WGSL files directly from their source
+directory. Its Tower entry provides both shader paths, the signed (w,y)
+pairs and three f32 red values. The new browser import snapshots both
+streams before guest memory can change. The shared presenter binds location
+1 as float32 and uses the separate fragment module. It retains the existing
+submission, cancellation, presentation and device cleanup path. The
+compatibility page still records both GPU frames for the original oracle.

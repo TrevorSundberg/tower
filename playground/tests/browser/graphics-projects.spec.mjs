@@ -7,7 +7,7 @@ async function select(page, id) {
   await page.locator('#project-kind').selectOption('example:' + id);
   await expect(page.locator('#filename')).toHaveText('main.tower');
   await expect(page.getByRole('textbox', {name:'Tower source'})).toContainText(
-    id === 'shader_indirect' ? 'draw_triangle' : 'swap_colors');
+    {shader_indirect:'draw_triangle', shader_vertex_color:'swap_colors', shader_perspective:'vertex_one_red'}[id]);
   await expect(page.locator('#graphics-canvas')).toBeVisible();
 }
 
@@ -36,7 +36,7 @@ test('graphics projects diagnose an unavailable WebGPU adapter in the playground
   await page.goto('/');
   await expect(page.locator('#status')).toContainText('Complete');
   await page.locator('#auto-execute').uncheck();
-  for (const id of ['shader_indirect', 'shader_vertex_color']) {
+  for (const id of ['shader_indirect', 'shader_vertex_color', 'shader_perspective']) {
     await select(page, id);
     await page.locator('#execute').click();
     await expect(page.locator('#project-output')).toHaveText('WebGPU adapter unavailable', {timeout:45000});
@@ -44,6 +44,17 @@ test('graphics projects diagnose an unavailable WebGPU adapter in the playground
     await expect(page.locator('#project-kind')).toBeEnabled();
     await expect(page).toHaveURL(new URL('/', page.url()).href);
   }
+});
+
+test('perspective project reports adapter refusal after compilation', async ({page}) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'gpu', {value:{requestAdapter:async () => null}}));
+  await page.goto('/');
+  await expect(page.locator('#status')).toContainText('Complete');
+  await page.locator('#auto-execute').uncheck();
+  await select(page, 'shader_perspective');
+  await page.locator('#execute').click();
+  await expect(page.locator('#project-output')).toHaveText('WebGPU adapter unavailable');
+  await expect(page.locator('#execution-status')).toHaveText('Failed');
 });
 
 test('edited Tower draws appear on the shared canvas', async ({page}, info) => {
@@ -85,4 +96,58 @@ test('edited Tower draws appear on the shared canvas', async ({page}, info) => {
     'vec4<f32>(1.0, 0.0, 1.0, 1.0)');
   await execute.click();
   await checkPixels(canvas, vertices, ['ff00ffff', 'ff00ffff', clear]);
+});
+
+// Playwright encloses fractional CSS bounds. Chromium snaps the presented
+// surface to the nearest CSS pixel in a scale:'css' screenshot.
+async function captureFrame(canvas, path) {
+  await canvas.scrollIntoViewIfNeeded();
+  const box = await canvas.boundingBox();
+  const shot = png.PNG.sync.read(await canvas.screenshot({scale:'css', path}));
+  const frame = new png.PNG({width:Math.round(box.width), height:Math.round(box.height)});
+  const x = Math.round(box.x) - Math.floor(box.x), y = Math.round(box.y) - Math.floor(box.y);
+  png.PNG.bitblt(shot, frame, x, y, frame.width, frame.height, 0, 0);
+  return frame;
+}
+
+// The compatibility page retains the qualified shader pair and both GPU frames.
+test('perspective edit reproduces the reference frames on the editor canvas', async ({page}, info) => {
+  test.setTimeout(120000);
+  const reference = await page.context().newPage();
+  await reference.goto('/shader_perspective/');
+  await expect(reference.locator('#frame')).toHaveText('original');
+  const frames = await reference.evaluate(async () => {
+    const raw = await window.readVertexFrames();
+    if (document.querySelector('canvas').getContext('webgpu').getConfiguration().format === 'bgra8unorm')
+      for (let i = 0; i < raw.length; i += 4) [raw[i], raw[i+2]] = [raw[i+2], raw[i]];
+    return raw;
+  });
+  await reference.close();
+  await page.goto('/');
+  await expect(page.locator('#status')).toContainText('Complete');
+  await page.locator('#auto-execute').uncheck();
+  await select(page, 'shader_perspective');
+  const canvas = page.locator('#graphics-canvas');
+  const controls = [[13,6],[17,7],[10,11],[13,13]];
+  for (const [index, name] of ['original', 'edited'].entries()) {
+    if (index) await changeSource(page, 'vertex_one_red: f32 = 0.5', 'vertex_one_red: f32 = 0.75');
+    await page.locator('#execute').click();
+    await expect(page.locator('#project-output')).toHaveText('3 vertices · 64 × 32', {timeout:45000});
+    await expect(page.locator('#execution-status')).toHaveText('Finished');
+    const size = frames.length / 2;
+    const expected = Buffer.from(frames.slice(index * size, (index + 1) * size));
+    await info.attach(name + '-reference.rgba', {body:expected, contentType:'application/octet-stream'});
+    const shot = await captureFrame(canvas, info.outputPath(name + '.png'));
+    expect([shot.width, shot.height]).toEqual([64,32]);
+    expect(controls.map(([x,y]) => shot.data[4*(y * shot.width + x)]))
+      .toEqual(index ? [39,81,38,68] : [29,60,34,58]);
+    expect(Buffer.compare(shot.data, expected), name + ' editor frame vs reference').toBe(0);
+    await canvas.screenshot({scale:'device', path:info.outputPath(name + '-device.png')});
+  }
+  await page.locator('#project-kind').selectOption('example:foreach');
+  await expect(page.locator('#filename')).toHaveText('foreach.tower');
+  const cleared = await captureFrame(canvas, info.outputPath('cleared.png'));
+  const pixels = new Set(new Uint32Array(cleared.data.buffer, cleared.data.byteOffset, cleared.data.length/4));
+  expect(pixels.size).toBe(1);
+  expect(await canvas.evaluate(c => c.getContext('webgpu').getConfiguration())).toBeNull();
 });
