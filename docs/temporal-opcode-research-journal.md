@@ -165436,3 +165436,99 @@ Worker `8e9e7cda-cb7c-45c7-83bd-b2cea2537e91` returned a 1,384,140-byte
 archive, SHA-256 `288f576a79c93d11ed9202d683fb81cccd7073c19792eccfc0f6233a769c6609`.
 All 198 indexed members verified. The X11 resolution-change check is assigned
 separately as `f01b232b-0bed-4136-ba2e-06d899fe821f`.
+
+### Placing the first exclusive Wayland frame on the selected output
+
+On six paired launches of the Linux castle, the released game appeared on the
+focused primary for one presentation each time. With source `ad2b4b0f`, the
+primary kept its pre-launch pixels throughout all six runs. The first visible
+game image in every candidate run filled the secondary and was byte-identical
+to the released game's settled castle. The test compared the whole 1280×800
+primary composition, including the region occupied by the title and borders in
+the release. [Original flash and reference image](#one-visible-castle-frame-on-the-primary-before-secondary-fullscreen)
+
+The ordinary SDL window creation configures a Wayland toplevel before Vulkan
+attaches a buffer. Its first non-null buffer commit maps it. Sway 1.7's
+`handle_map` passes the toplevel's pending fullscreen state and output to
+`view_map`. The released game sent `set_fullscreen` after that mapping
+commit. The source now sends it after selecting the exact SDL mode and before
+the first buffer. The game continues rendering through the uncounted mapping
+and feedback phases. It checks the observed SDL display association, fullscreen
+state, drawable and refresh before counting the grant. An earlier experiment
+that tried to verify an unmapped window failed because the compositor could
+grant the mode at map time. [Sway 1.7 xdg-shell implementation](https://github.com/swaywm/sway/blob/1.7/sway/desktop/xdg_shell.c) · [Previous unmapped-mode experiment](#mapping-the-native-wayland-window-before-fullscreen)
+
+Worker `5a81305c` verified receipt `154284b7`
+(`b318b1c9bc5af7ffeba0d4e236cf878209124fd7bbf98c4a88eeae76b9c8bdf8`),
+its 78 indexed files and the 91 indexed files of its nested control. The
+`b63a32f8` Linux archive (SHA-256 `354c643e1d54e42ab975ca7714516b5ae345701dff1c3ab9bd70a8326769d174`)
+and all 16 indexed package files verified. Its running ELF was `2c52011b…bfd99fe`.
+The candidate used the checked-in x64 bootstrap, the sample's documented
+object and link commands with one compiler job and the same packaged SDL 3.2.24.
+After rebasing `1104fbdd` onto `3e17e1da`, the ordinary build reproduced the
+tested game object and ELF byte for byte. The latter is
+`d35a2ba0871e30ba318e4b2d7f7c852587f9ac320d2f71c2dd45fcc058e804cf`.
+
+Both arms ran `./open --display 1 --exclusive 1600 900 60000 1000 --adapter 0 --frames 36`.
+Host 4 ran a fresh Sway 1.7 / wlroots 0.15.1 Pixman compositor per launch.
+The original compositor observer and general floating-window configuration
+came directly from the receipt. Each output buffer commit joined one-to-one
+with a successful PRESENT and full XRGB8888 capture, starting on both desktops
+before launch. The first configuration-only commit carried no buffer. Every
+measured run exited 0, reported mode 3, display 1, a 1600×900 drawable at
+60000/1000 Hz and 36 counted frames. HEADLESS-2 remained 1600×1000 at 60 Hz,
+scale 2. In the candidate the game surface entered only HEADLESS-2. The
+compositor kept keyboard focus on the primary at startup.
+
+| Per-launch observation | Sealed release | Source candidate |
+| --- | ---: | ---: |
+| Primary compositions changed / captured | 1 / 7 | 0 / 3 |
+| Secondary compositions carrying castle / captured | 37 / 40 | 37 / 39 |
+| Visible duration on primary | 18.809–20.141 ms | 0 presentations |
+| Median launcher start marker to first secondary castle | 272.9 ms | 71.2 ms |
+| Median marker to settled secondary pixels | 290.9 ms | 71.2 ms |
+| Median 36-frame process wall time | 0.99 s | 0.79 s |
+| Process CPU (user + system) | 0.11–0.12 s | 0.11 s |
+| Peak process RSS across launches | 69,544–72,392 KiB | 69,584–73,068 KiB |
+
+The timer used CLOCK_MONOTONIC just before invoking the launcher. Six
+alternating pairs used a warm host page cache, a new game and compositor each
+time, software Vulkan on llvmpipe (Mesa 22.3.6, LLVM 15.0.6, adapter 0),
+FIFO and LP_NUM_THREADS=1. The Ryzen 7 5800H had CPUs 0–15 available and a
+15.36 CPU quota. The RTX 3060 Laptop GPU (615.71.09) was present. The source
+change adds scalar startup state and requests on the SDL video thread. The
+measurements include startup and instrumentation overhead. Hardware rendering,
+physical scanout, unobserved latency and other compositor policies remain open.
+
+An intermediate candidate removed the flash but Sway's first floating
+configure deducted decorations from the initial extent and restored a 716×423
+client. Saving the SDL client size before mapping and requesting it once on
+the first exit restored 720×450 (1440×900 drawable). After moving to the primary
+and resizing to 507×266, the shared 800×600 exclusive timing re-entered there.
+The third Alt+Enter restored the resized rectangle exactly. The input driver
+focused the game before sending keys. With the secondary-only 1600×900 timing,
+the same move and re-entry returned 1 with the established unavailable-timing
+message and no further game attachment. Both clean desktops were restored.
+The Tower wrong-display fixture redirected each of the two IDs to the other at
+800×600. Both runs reported the other ID and exited 1 before a counted frame.
+Missing ID and missing timing also returned 1. Default decorated, desktop and
+automatic exclusive launches completed eight frames each.
+
+Both Tower display-mode tests passed. LLVM ASan with leak checking and a
+separate non-PIE TSan run each completed 36 explicit frames. The link maps
+identify the bootstrap runtime, sanitizer and SDL libraries. The changed
+frame-loop IR contains sanitizer access hooks. SDL and Mesa were external
+libraries, and Mesa stayed loaded for process-exit inspection. The first
+ASan attempt selected an incompatible shadow offset for a three-field target
+triple and faulted in the entry prologue. Normalizing the instrumentation
+input to x86_64-unknown-linux-gnu selected the Linux mapping. Nine PIE TSan
+starts and the first non-PIE start failed the container's ASLR personality
+check. The second non-PIE start completed. The Tower instrumenter offers
+address and thread modes. Source-level UBSan coverage is open.
+
+The assignment packet contains the commit bundle, checked build product,
+pre-launch output state, per-sequence raw hashes, deduplicated raw pixels,
+lossless views, compositor and client logs, replay commands, timings, failure
+logs and transition controls. Publication of the source belongs to the rendering
+manager. The distributed Linux download used for the baseline retains its
+published identity.
