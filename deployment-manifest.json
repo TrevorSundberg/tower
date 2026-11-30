@@ -161,10 +161,10 @@
     "shader_indirect/shaders/triangle.wgsl": "1737a977d668ae66aa30a652c885e7288ed1d286a4b632af3136de8476999926",
     "shader_vertex_color/colors.bin": "9e57428b0e2585ca985c48d0d71e636736ba5638a2c5e505c4249c0516ee34a7",
     "shader_vertex_color/fragment.wgsl": "0be5d9c729285b53554d9ec0ac960e803fca1bf0780ae34aa04fe3dd50c18c7c",
-    "shader_vertex_color/index.html": "d50947c9b58c13769c70084e8ba8c8148d9ffb58daacc550aaa1655889e252b8",
-    "shader_vertex_color/page.mjs": "13c70905f6e6274c59b09dfb21467976c3c28c328a9c4d36bd6e28b7a86101c0",
+    "shader_vertex_color/index.html": "9820597ec13014044785b216bef95c35a9986bf90247ff51aa41e6b7ad129b77",
+    "shader_vertex_color/page.mjs": "55b1ffb0c7d878ef18634a08dbf0b2b7beb45ca8e8ceedfc4ed985b0ae55d38b",
     "shader_vertex_color/positions.bin": "40c903139ef332eac8f4c1c68af2e413693cddd8b2f6fa5775a6f63314d80cbb",
-    "shader_vertex_color/presentation.mjs": "9cfa881f9a1e7a712a5c2291705483fc76ada0ea5e96c1d250ca6382742590c9",
+    "shader_vertex_color/presentation.mjs": "694a9c9f6328c64feb5a5bb07eb865ca3fd8378f6c8937858475b27950cbeadd",
     "shader_vertex_color/vertex.wgsl": "cb12135fb9e21cab26dee4a89ca070cca271020d1aa3b3258bb869923c2aa792",
     "structs.tower": "df3029680fda14dd9f5c1ed61f1627e5850178de950de703be00286fae712fb7",
     "style.css": "bc92f06e26fd76c97cb14b8c22e393a66fc5b5e0df4a79b6c94341c80b32f7c6",
@@ -10630,7 +10630,7 @@
     },
     "shaderVertexColorExample": {
       "entry": "./shader_vertex_color/",
-      "sourceCommit": "fe1962213e19ca694a6e6200508106605e7abbc7",
+      "sourceCommit": "d380abcac87d270c1975b63c8be4a0f25e36b0b2",
       "indexSourceCommit": "d720161cdb07a4c6b4b870fe94e3f73f595a4db3",
       "styleSourceCommit": "fe1962213e19ca694a6e6200508106605e7abbc7",
       "archive": "docs/evidence/shader_vertex_color/webgpu.zip",
@@ -10640,12 +10640,17 @@
         "index.html": "39e429adc1268ed6cc9f38aa8898c58aae28f22b6b02078439d8dffcba2dfc96",
         "shader_vertex_color/colors.bin": "9e57428b0e2585ca985c48d0d71e636736ba5638a2c5e505c4249c0516ee34a7",
         "shader_vertex_color/fragment.wgsl": "0be5d9c729285b53554d9ec0ac960e803fca1bf0780ae34aa04fe3dd50c18c7c",
-        "shader_vertex_color/index.html": "d50947c9b58c13769c70084e8ba8c8148d9ffb58daacc550aaa1655889e252b8",
-        "shader_vertex_color/page.mjs": "13c70905f6e6274c59b09dfb21467976c3c28c328a9c4d36bd6e28b7a86101c0",
+        "shader_vertex_color/index.html": "9820597ec13014044785b216bef95c35a9986bf90247ff51aa41e6b7ad129b77",
+        "shader_vertex_color/page.mjs": "55b1ffb0c7d878ef18634a08dbf0b2b7beb45ca8e8ceedfc4ed985b0ae55d38b",
         "shader_vertex_color/positions.bin": "40c903139ef332eac8f4c1c68af2e413693cddd8b2f6fa5775a6f63314d80cbb",
-        "shader_vertex_color/presentation.mjs": "9cfa881f9a1e7a712a5c2291705483fc76ada0ea5e96c1d250ca6382742590c9",
+        "shader_vertex_color/presentation.mjs": "694a9c9f6328c64feb5a5bb07eb865ca3fd8378f6c8937858475b27950cbeadd",
         "shader_vertex_color/vertex.wgsl": "cb12135fb9e21cab26dee4a89ca070cca271020d1aa3b3258bb869923c2aa792",
         "style.css": "0060b9db2ba0856c55796e0b22d6668637b5a362f19c30b8eccfa7c02a65ed73"
+      },
+      "presentationReview": {
+        "job": "9097c83c-7fb0-459c-ad81-5c767b081f71",
+        "evidenceSha256": "28a6a8bf05231da00e04f779ad79716bf96a3fe9c0b8652a362b734ba60bcd78",
+        "previousDeployment": "cb0bd4e58bec3a41fd2a69d2ee246cb7dad705a6"
       }
     },
     "temporalFareExample": {

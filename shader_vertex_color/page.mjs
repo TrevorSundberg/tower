@@ -73,8 +73,12 @@ async function open() {
       return texture;
     });
     let recorded = false, selected = 0;
-    canvas.style.width = width / devicePixelRatio + 'px';
-    canvas.style.height = height / devicePixelRatio + 'px';
+    function fitCanvas(dpr) {
+      // Keep the intrinsic rectangle intact until compositing. Fractional CSS
+      // layout sizes can snap to a smaller rectangle before the texture is sampled.
+      canvas.style.transform = 'scale(' + 1 / dpr + ')';
+      canvas.parentElement.style.height = height / dpr + 'px';
+    }
     presenter = presentCanvas(canvas, device, ({encoder, texture, width:w, height:h}) => {
       if (w !== width || h !== height) throw Error('Unexpected canvas extent');
       if (!recorded) {
@@ -104,7 +108,8 @@ async function open() {
     }, status => {
       if (status.state === 'submitted') document.querySelector('#frame').textContent = saved[status.frame].label;
       if (status.detail) document.querySelector('#error').textContent = status.detail;
-    }, {format, usage:GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC | GPUTextureUsage.COPY_DST});
+    }, {format, onDensityChange:fitCanvas,
+      usage:GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC | GPUTextureUsage.COPY_DST});
     presenter.setPlaying(false);
     for (const [index, texture] of saved.entries()) {
       document.getElementById(texture.label).onclick = () => { selected = index; presenter.step(); };
