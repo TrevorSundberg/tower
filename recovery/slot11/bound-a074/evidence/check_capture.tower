@@ -1,0 +1,55 @@
+import tower;
+import host.driver_files;
+import library.bytes;
+import library.bytes_types;
+import library.graphics.vulkan.readback_device;
+import tools.tool_streams_posix;
+var FrameWidth: u32 = 64;
+var FrameHeight: u32 = 32;
+var FrameBytes: usize = convert(usize, FrameWidth * FrameHeight) * sizeof(u32);
+fn inside_triangle(dx: i32, dy: i32, width: i32, height: i32): bool {
+    return dx > 0 && dy > 0 && height * dx + width * dy < 2 * width * height;
+}
+
+// Positive-height viewport. Test the two hypotenuses at doubled pixel centers.
+// The slopes avoid sample centers on either diagonal. Expected words are literal RGBA8.
+fn check_frames(path: u8*, bytes: u8*): bool {
+    var file = fopen(path, "wb");
+    if file == null { return vk_failure("open capture"); }
+    var wrote = fwrite(bytes, FrameBytes, 2, file);
+    if fclose(file) != 0 || wrote != 2 { return vk_failure("write capture"); }
+    var red: u32 = 4281928645; // c5 0b 39 ff
+    var blue: u32 = 4294286097; // 11 9b f5 ff
+    for (var frame: usize = 0; frame < 2; frame++) {
+        var pixels = bits(u32*, bytes + frame * FrameBytes);
+        for (var y: u32 = 0; y < FrameHeight; y++) {
+            for (var x: u32 = 0; x < FrameWidth; x++) {
+                var px = 2 * convert(i32, x) + 1;
+                var py = 2 * convert(i32, y) + 1;
+                var wanted: u32 = 4281541137; // 11 22 33 ff
+                if inside_triangle(px - 2 * 8, py - 2 * 4, 16, 20) {
+                    wanted = frame == 0 ? red : blue;
+                }
+                if inside_triangle(2 * 56 - px, 2 * 28 - py, 24, 16) {
+                    wanted = frame == 0 ? blue : red;
+                }
+                var actual = pixels[y * FrameWidth + x];
+                if actual != wanted {
+                    readback_number("frame", convert(u32, frame)); readback_number("x", x); readback_number("y", y);
+                    readback_number("expected_rgba8_le", wanted); readback_number("observed_rgba8_le", actual);
+                    return false;
+                }
+            }
+        }
+        readback_number("verified_pixels", FrameWidth * FrameHeight);
+    }
+    return true;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 3 { return 2; }
+    var capture: ByteBuffer = default;
+    defer bytes_dispose(&capture);
+    if !tool_read_file(argv[1], 2 * FrameBytes, &capture) || capture.length != 2 * FrameBytes { return 2; }
+    return check_frames(argv[2], capture.data) ? 0 : 1;
+}
