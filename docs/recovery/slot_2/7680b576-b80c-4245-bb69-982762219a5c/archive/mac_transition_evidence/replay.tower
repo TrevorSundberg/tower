@@ -1,0 +1,69 @@
+// Synthetic transport for the unmodified transition observer. No SDL or GPU.
+import tower;
+struct Frame { x: i32; y: i32; w: i32; h: i32; dx: i32; dy: i32; dw: i32; dh: i32; display: u32; window: u32; titled_inset: i32; }
+struct State { mode: i32; w: i32; h: i32; changes: i32; pulses: i32; presented: bool; }
+struct Sample { w: i32; h: i32; left: u32; right: u32; }
+struct File {}
+extern fn fopen(path: u8*, mode: u8*): File*;
+extern fn fclose(file: File*): i32;
+extern fn fputs(s: u8*, file: File*): i32;
+extern fn puts(s: u8*): i32;
+extern fn strcmp(a: u8*, b: u8*): i32;
+extern fn abort(): void;
+extern fn observe(floating: i32, input: bool, capture: bool): i32;
+var fault: u8* = null;
+var mode: i32 = 0; var floating: i32 = 0;
+var held: bool = false; var option: bool = false; var presses: i32 = 0; var captures: i32 = 0;
+fn has_fault(name: u8*): bool { return strcmp(name, fault) == 0; }
+fn append(path: u8*, line: u8*): void {
+    var file = fopen(path, "a");
+    if file == null { abort(); }
+    if fputs(line, file) < 0 || fclose(file) != 0 { abort(); }
+}
+fn log(line: u8*): void { append("app.stdout", line); }
+fn publish(): void {
+    if mode == 2 { log("effective_window_mode=2\nswapchain_width=2400\nswapchain_height=1600\n"); }
+    else {
+        log(mode == 1 ? "effective_window_mode=1\n" : "effective_window_mode=0\n");
+        log("swapchain_width=1440\nswapchain_height=900\n");
+    }
+    log("presented_push_color=2643169\n");
+}
+export fn __wrap_usleep(us: u32): i32 { log("presented_push_color=5941784\n"); return 0; }
+export fn mac_frame(out: Frame*): bool {
+    var h = mode == 0 && !has_fault("missing-decoration") ? 948 : 900;
+    *out = {x:80, y:90, w:1440, h:h, dw:2400, dh:1600, display:1, window:10, titled_inset:48, ..default};
+    if mode == 2 { out.x = 0; out.y = 0; out.w = out.dw; out.h = out.dh; }
+    if presses == 2 && has_fault("displaced") { out.x++; }
+    if mode == 2 && has_fault("wrong-window") { out.window++; }
+    return !has_fault("no-display");
+}
+export fn mac_record(name: u8*, frame: Frame*, game: State*): void { puts(name); }
+export fn mac_capture(name: u8*, out: Sample*): bool {
+    var frame: Frame; mac_frame(&frame);
+    captures++;
+    *out = {w:frame.w, h:frame.h, left:11822100, right: captures % 2 == 1 || has_fault("stale") ? 2643169 : 5941784};
+    if has_fault("bad-blue") { out.left = 0; }
+    if has_fault("scaled") { out.w /= 2; }
+    return true;
+}
+export fn mac_keep(name: u8*, color: u32): bool { return true; }
+export fn mac_key(code: u32, down: bool, alt: bool, repeat: bool): bool {
+    if code == 58 { if alt != down { abort(); } option = down; return true; }
+    if code != 36 || option != alt || (repeat && (!held || !down)) { abort(); }
+    if down && !has_fault("missing-sdl") {
+        append("app.stderr", "SDL EVENT: SDL_EVENT_KEY_DOWN (timestamp=1 windowid=1 which=1 state=pressed ");
+        append("app.stderr", repeat ? "repeat=true " : "repeat=false ");
+        append("app.stderr", alt ? "scancode=40 keycode=13 mod=0x100)\n" : "scancode=40 keycode=13 mod=0x0)\n");
+    }
+    if alt && down && (!held || has_fault("bad-repeat")) { mode = mode == 2 ? floating : 2; presses++; }
+    held = down; publish(); return true;
+}
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 3 { return 2; }
+    fault = argv[2]; floating = strcmp(argv[1], "decorated") == 0 ? 0 : 1;
+    mode = floating; publish(); log("first frame presented\n");
+    var result = observe(floating, !has_fault("no-post"), !has_fault("no-capture"));
+    if held || option { puts("key release missing"); return 2; }
+    return result;
+}
