@@ -166754,3 +166754,51 @@ on the selected output. The five distinct raw buffers matched the retained
 producer evidence. All three X11 RGB captures matched the prior hardware
 captures. The tested distribution has 202 matching asset digests and
 preserves the earlier package and compiler provenance.
+
+### What ran after editing the compiler's imported driver options
+
+Worker 11e3107e recorded the ordinary Linux import-driven self-build while one process
+accepted thirteen saves. Its unchanged sibling, `driver_unsigned_limit`, still
+entered the checker and lowering on both real comment edits. Each save ran 156
+body checks, 129 lowerings, one backend lowering and one link. For the same-width
+comment the existing IR comparison suppressed object emission. Inserting a longer
+comment moved the division guard by 57 bytes. The emitted guard reported the same
+position as a fresh build. Editing a forward dependency changed the object and
+the packaged compiler's argument parsing. Two rejected revisions matched fresh
+diagnostics and withdrew the products. The next valid revision recovered.
+
+On a Ryzen 7 5800H the worker used four setup lanes and pinned edits to one CPU.
+Four untraced nine-save cycles per arm gave median wall and CPU times of 4.725
+and 4.706 seconds for stock, and 4.714 and 4.678 seconds for the candidate.
+The ranges overlap. Peak sampled service RSS was 144,888 and 146,236 KiB.
+These measurements establish the remaining work in this compiler path. They
+give no evidence of a self-build speedup from the candidate.
+
+The framed LLVM candidate at `c196f6678efbe336831aa07a267bbd391e3f4353`
+lowers a complete fixed-size copy from a registered source into a private stack
+object. The generated helper uses the ordinary historical load hook for every
+copied byte and writes the result to the current invocation's private storage.
+A separate Tower fixture checks skipped calls, observed-but-equal edits, a read
+before a later overlay write, and rollback after a changed referent. At the real
+body worker entry this handles the 2,184-byte context and 136-byte program
+copies. The next store, `context.program = &program`, still fails the private
+address escape check. Following the pointer through an invocation-local field and
+a called helper requires evidence that it cannot outlive either stack object.
+
+The receiver verified the source bundle and all 1,696 indexed files in the
+coordinator archive (SHA-256
+`b2c7d77a89db65ef6e87f0c5a73e91c2286fc0c1c6e939a371f01b10f3a3fcee`).
+The event logs and raw untraced rows reproduce the counts and medians above.
+The accepted revisions matched the worker's 32 cold target objects and 74 SDK
+files, with two separately built service objects. All 32 focused native tests
+passed at the final handoff. Address and bounds runs completed at widths one
+and four. Thread sanitizer completed on retry at both widths and also failed
+to start on other attempts.
+
+This publication records the experiment. The implementation and full experiment
+journal are preserved in the packet's `source.bundle` at `0bea45c0`.
+The web compiler recipe includes the modified backend source. Assignment
+`c96dcdcb-7ed4-5600-b5e9-eea90a2fd059` owns qualification and packaging
+of the matching native SDK and browser compiler. Assignment
+`8c3653fa-eb7d-5d63-9596-0c7bb928b521` owns the private pointer lifetime
+case and the next ordinary body-entry measurement.
