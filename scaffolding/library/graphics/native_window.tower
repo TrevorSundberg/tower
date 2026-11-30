@@ -1,0 +1,220 @@
+import tower;
+import library.graphics.display_mode;
+
+// SDL 3.2+, main thread. Keep the video subsystem live for all its windows.
+struct NativeWindow {}
+struct NativeDisplayMode {
+    display: u32; format: u32; width: i32; height: i32; density: f32; refresh: f32;
+    numerator: i32; denominator: i32; internal: void*;
+}
+enum WindowMode: u32 { Decorated, Undecorated, Desktop, Exclusive }
+struct WindowState {
+    mode: WindowMode; display: u32; current: NativeDisplayMode; desktop: NativeDisplayMode;
+    x: i32; y: i32; width: i32; height: i32; pixels_w: i32; pixels_h: i32;
+    minimized: bool; resizable: bool;
+}
+var SdlVideo: u32 = 32;
+var SdlFullscreen: u64 = 1;
+var SdlBorderless: u64 = 16;
+var SdlResizable: u64 = 32;
+var SdlMinimized: u64 = 64;
+var SdlMaximized: u64 = 128;
+var SdlInputFocus: u64 = 512;
+var SdlHighPixelDensity: u64 = 8192;
+var SdlVulkan: u64 = 268435456;
+var SdlQuitEvent: u32 = 256;
+var SdlKeyDown: u32 = 768;
+var SdlReturn: u32 = 13;
+var SdlKeypadEnter: u32 = 1073741912;
+var SdlAlt: u16 = 768;
+// SDL_Event is a 128-byte union, aligned for its largest pointer on 64-bit hosts.
+struct NativeEvent { kind: u32; reserved: u32; payload: u64[15]; }
+// SDL_KeyboardEvent member of SDL_Event on Linux x64 and Win64.
+struct NativeKeyboardEvent {
+    kind: u32; reserved: u32; timestamp: u64; window_id: u32; keyboard_id: u32;
+    scancode: u32; key: u32; modifiers: u16; raw: u16; down: bool; repeat: bool;
+}
+fn window_alt_enter(event: NativeEvent*): bool {
+    if event.kind != SdlKeyDown { return false; }
+    var key = bits(NativeKeyboardEvent*, event);
+    return key.down && !key.repeat && (key.modifiers & SdlAlt) != 0
+        && (key.key == SdlReturn || key.key == SdlKeypadEnter);
+}
+
+extern fn SDL_InitSubSystem(flags: u32): bool;
+extern fn SDL_QuitSubSystem(flags: u32): void;
+extern fn SDL_GetError(): u8*;
+extern fn SDL_GetCurrentVideoDriver(): u8*;
+extern fn SDL_GetDisplayName(display: u32): u8*;
+extern fn SDL_strcmp(a: u8*, b: u8*): i32;
+extern fn SDL_strncmp(a: u8*, b: u8*, count: usize): i32;
+extern fn SDL_CreateWindow(name: u8*, w: i32, h: i32, flags: u64): NativeWindow*;
+extern fn SDL_DestroyWindow(window: NativeWindow*): void;
+extern fn SDL_GetWindowFlags(window: NativeWindow*): u64;
+extern fn SDL_GetDisplayForWindow(window: NativeWindow*): u32;
+extern fn SDL_GetCurrentDisplayMode(display: u32): NativeDisplayMode*;
+extern fn SDL_GetDesktopDisplayMode(display: u32): NativeDisplayMode*;
+extern fn SDL_GetWindowFullscreenMode(window: NativeWindow*): NativeDisplayMode*;
+extern fn SDL_GetFullscreenDisplayModes(display: u32, count: i32*): NativeDisplayMode**;
+extern fn SDL_free(memory: void*): void;
+extern fn SDL_GetWindowPosition(window: NativeWindow*, x: i32*, y: i32*): bool;
+extern fn SDL_SetWindowPosition(window: NativeWindow*, x: i32, y: i32): bool;
+extern fn SDL_GetWindowBordersSize(window: NativeWindow*, top: i32*, left: i32*, bottom: i32*, right: i32*): bool;
+extern fn SDL_GetWindowSize(window: NativeWindow*, w: i32*, h: i32*): bool;
+extern fn SDL_GetWindowSizeInPixels(window: NativeWindow*, w: i32*, h: i32*): bool;
+extern fn SDL_SetWindowSize(window: NativeWindow*, w: i32, h: i32): bool;
+extern fn SDL_SetWindowBordered(window: NativeWindow*, bordered: bool): bool;
+extern fn SDL_SetWindowFullscreen(window: NativeWindow*, fullscreen: bool): bool;
+extern fn SDL_SetWindowFullscreenMode(window: NativeWindow*, mode: NativeDisplayMode*): bool;
+extern fn SDL_SyncWindow(window: NativeWindow*): bool;
+extern fn SDL_MinimizeWindow(window: NativeWindow*): bool;
+extern fn SDL_RestoreWindow(window: NativeWindow*): bool;
+extern fn SDL_PollEvent(event: NativeEvent*): bool;
+extern fn SDL_PumpEvents(): void;
+extern fn SDL_Delay(ms: u32): void;
+extern fn SDL_GetTicks(): u64;
+extern fn puts(text: u8*): i32;
+
+fn window_error(operation: u8*): bool { puts(operation); puts(SDL_GetError()); return false; }
+
+fn window_state(window: NativeWindow*, state: WindowState*): bool {
+    var flags = SDL_GetWindowFlags(window);
+    var display = SDL_GetDisplayForWindow(window);
+    var current = SDL_GetCurrentDisplayMode(display);
+    var desktop = SDL_GetDesktopDisplayMode(display);
+    if current == null || desktop == null { return window_error("query display modes"); }
+    var mode = WindowMode.Decorated;
+    if (flags & SdlFullscreen) != 0 {
+        mode = WindowMode.Desktop;
+        if SDL_GetWindowFullscreenMode(window) != null { mode = WindowMode.Exclusive; }
+    } else { if (flags & SdlBorderless) != 0 { mode = WindowMode.Undecorated; } }
+    *state = { mode: mode, display: display, current: *current, desktop: *desktop,
+        minimized: (flags & SdlMinimized) != 0, resizable: (flags & SdlResizable) != 0, ..default };
+    // The copies describe timings only; SDL owns and can replace its private mode data.
+    state.current.internal = null; state.desktop.internal = null;
+    if !SDL_GetWindowPosition(window, &state.x, &state.y) || !SDL_GetWindowSize(window, &state.width, &state.height)
+        || !SDL_GetWindowSizeInPixels(window, &state.pixels_w, &state.pixels_h) { return window_error("query window geometry"); }
+    return true;
+}
+
+fn window_display_timing(mode: NativeDisplayMode*): FullscreenDisplayMode {
+    if mode.width <= 0 || mode.height <= 0 { return default; }
+    var timing: FullscreenDisplayMode = { width: convert(u32, mode.width), height: convert(u32, mode.height), ..default };
+    if mode.numerator > 0 && mode.denominator > 0 {
+        timing.refresh_numerator = convert(u32, mode.numerator);
+        timing.refresh_denominator = convert(u32, mode.denominator);
+    }
+    return timing;
+}
+
+fn window_matches(mode: NativeDisplayMode*, w: i32, h: i32, n: i32, d: i32): bool {
+    if w <= 0 || h <= 0 || n <= 0 || d <= 0 { return false; }
+    return fullscreen_mode_matches({ width: convert(u32, w), height: convert(u32, h),
+        refresh_numerator: convert(u32, n), refresh_denominator: convert(u32, d) }, window_display_timing(mode));
+}
+
+// TigerVNC removes and re-adds its XRandR output during timing changes.
+// SDL 3.2.24 and 3.4.20 both lose the fullscreen display ID and desktop timing.
+fn window_can_switch_timing(display: u32): bool {
+    var name = SDL_GetDisplayName(display);
+    if name == null { return window_error("get display name"); }
+    return SDL_strcmp(SDL_GetCurrentVideoDriver(), "x11") != 0 || SDL_strncmp(name, "VNC-", 4) != 0;
+}
+
+// Retain only values across the mapping frame. SDL owns its mode list.
+struct RequestedWindowMode { mode: WindowMode; display: u32; timing: FullscreenDisplayMode; }
+
+fn window_prepare_mode(window: NativeWindow*, target: WindowMode, request: FullscreenDisplayMode,
+    requested: RequestedWindowMode*): bool {
+    var display: u32 = 0;
+    var selected_timing: FullscreenDisplayMode = default;
+    if target == WindowMode.Exclusive {
+        display = SDL_GetDisplayForWindow(window);
+        if display == 0 { return window_error("get target display"); }
+        var count: i32 = 0;
+        var modes = SDL_GetFullscreenDisplayModes(display, &count);
+        if modes == null { return window_error("enumerate display modes"); }
+        defer SDL_free(bits(void*, modes));
+        var selected: NativeDisplayMode* = null;
+        for (var i: i32 = 0; i < count; i++) {
+            var offered = modes[i];
+            if offered.display != display { continue; }
+            var timing = window_display_timing(offered);
+            if fullscreen_mode_matches(request, timing) {
+                selected = offered; selected_timing = timing; break;
+            }
+        }
+        if selected == null { puts("requested exclusive resolution and refresh unavailable"); return false; }
+        if !window_can_switch_timing(display) {
+            var current = SDL_GetCurrentDisplayMode(display);
+            if current == null || selected_timing.refresh_numerator == 0
+                || !fullscreen_mode_matches(selected_timing, window_display_timing(current)) {
+                puts("exclusive timing change refused on X11 VNC output: desktop restoration unavailable"); return false;
+            }
+        }
+        if !SDL_SetWindowFullscreenMode(window, selected) {
+            return window_error("enter exclusive fullscreen");
+        }
+    } else { if target == WindowMode.Desktop {
+        if !SDL_SetWindowFullscreenMode(window, null) {
+            return window_error("enter desktop fullscreen");
+        }
+    } else {
+        if !SDL_SetWindowFullscreen(window, false) || !SDL_SyncWindow(window)
+            || !SDL_SetWindowBordered(window, target == WindowMode.Decorated) { return window_error("restore windowed mode"); }
+    } }
+    *requested = { mode: target, display: display, timing: selected_timing };
+    return true;
+}
+
+fn window_exclusive_timing(state: WindowState*): FullscreenDisplayMode {
+    var timing = window_display_timing(&state.current);
+    if SDL_strcmp(SDL_GetCurrentVideoDriver(), "wayland") == 0 {
+        // SDL emulates exclusive resolution in the surface's pixel buffer.
+        // The output continues to supply the observed refresh rate.
+        if state.pixels_w <= 0 || state.pixels_h <= 0 { return default; }
+        timing.width = convert(u32, state.pixels_w);
+        timing.height = convert(u32, state.pixels_h);
+    }
+    return timing;
+}
+
+fn window_finish_mode(window: NativeWindow*, requested: RequestedWindowMode): bool {
+    if (requested.mode == WindowMode.Desktop || requested.mode == WindowMode.Exclusive) && !SDL_SetWindowFullscreen(window, true) {
+        if requested.mode == WindowMode.Desktop { return window_error("enter desktop fullscreen"); }
+        return window_error("enter exclusive fullscreen");
+    }
+    if !SDL_SyncWindow(window) { return window_error("synchronize mode change"); }
+    var state: WindowState;
+    if !window_state(window, &state) { return false; }
+    if state.mode != requested.mode || (requested.mode == WindowMode.Exclusive && (state.display != requested.display
+        || !fullscreen_mode_matches(requested.timing, window_exclusive_timing(&state)))) {
+        puts("window manager did not grant requested mode"); return false;
+    }
+    if requested.mode == WindowMode.Desktop && !window_matches(&state.current, state.desktop.width, state.desktop.height,
+        state.desktop.numerator, state.desktop.denominator) {
+        puts("desktop display mode could not be confirmed"); return false;
+    }
+    return true;
+}
+
+fn window_apply_mode(window: NativeWindow*, target: WindowMode, request: FullscreenDisplayMode): bool {
+    var requested: RequestedWindowMode;
+    return window_prepare_mode(window, target, request, &requested) && window_finish_mode(window, requested);
+}
+
+fn window_set_mode(window: NativeWindow*, target: WindowMode, w: i32, h: i32, n: i32, d: i32): bool {
+    var request: FullscreenDisplayMode = default;
+    if target == WindowMode.Exclusive {
+        if w <= 0 || h <= 0 || n < 0 || d < 0 { puts("invalid exclusive display timing"); return false; }
+        request = { width: convert(u32, w), height: convert(u32, h), refresh_numerator: convert(u32, n),
+            refresh_denominator: convert(u32, d) };
+    }
+    return window_apply_mode(window, target, request);
+}
+
+fn native_vulkan_window(title: u8*, width: i32, height: i32): NativeWindow* {
+    var window = SDL_CreateWindow(title, width, height, SdlResizable | SdlVulkan | SdlHighPixelDensity);
+    if window == null { window_error("create resizable Vulkan window"); }
+    return window;
+}
