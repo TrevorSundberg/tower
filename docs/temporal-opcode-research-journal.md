@@ -141718,15 +141718,6 @@ Assignment evidence f064dc51 includes the raw captures, module bytes,
 dependency identities, compiler invocations, timing samples and sanitizer
 logs. The rendering manager owns upstream integration and publication.
 
-Manager review on the concurrent public parent 4cf76750 verified all 130
-packet hashes and matched the 40 window source inputs to checkout files.
-Reading the capture independently reproduced both extents, the 12 complete
-indirect packets and all 2,842,338 attachment pixels after BGRA conversion.
-All four example files matched the reviewed revision. Shell syntax checks
-and the missing-compiler and missing-runtime diagnostics passed. The five
-changed paths fall outside the 124 Pages assets and the 856 editable
-compiler files. The existing distribution retains its tested build revision.
-
 ## X11 client position across live frame changes
 
 On the frozen `7f421589` sample, Openbox removed a frame with left/right/top/bottom insets of 1/1/20/5 around a 511×293 client. After one SDL event pump the first B handler still saw the saved origin (121,110) and skipped the move. The settled root-relative client and SDL position were both (120,90). Repeating B/B and fullscreen return kept that displaced origin. The same failure occurred without the SDL logging wrappers. Issuing an immediate move on every toggle worked with prompt grants but added (1,20) per frame addition when Openbox was paused for 60 ms. SDL 3.2.24 subtracts its cached frame extents when submitting the X11 move. [SDL X11 window implementation](https://github.com/libsdl-org/SDL/blob/release-3.2.24/src/video/x11/SDL_x11window.c#L1154-L1171)
