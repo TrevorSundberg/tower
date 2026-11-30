@@ -158400,3 +158400,145 @@ which matches the original dual-backend Linux desktop archive. The repaired
 ELF was tested separately from that archive. This source change affects
 the native sample. The existing browser compiler project and Playground
 examples do not include either changed Tower module.
+### One imported native watch in a relocated Linux application
+
+Host 11 received assignment d12ca236 on 16d127ba, a descendant of 96d1b267
+with both producer tips. Both delivered archives and their eight required
+members matched the coordinator manifest. The 9b2abee8 dedicated host had
+debugger evidence for loads at offsets 0, 1 and 1. The 43440a63 application
+packager had checked input repair, asset discovery, depfile and rollback
+evidence. The separate browser-library qualification is in 655d3063 and the
+two-owner native replay in 75831e06. This trial exercised the join for one
+ordinary Linux script import.
+
+Implementation c04b594e uses the existing inotify bridge, snapshot transfer,
+worker join, LLVM frame provider and leased image publication. The application
+borrows status on the coordinator. Selecting the SDK's native-watch module
+adds a static service archive, the target LLVM DSO and the frame and worker
+exports at link. The packager stages the exact two-byte input and publishes it
+with the other files. The default archive stays independently linkable.
+The executable and its resources still resolve relative to its own directory.
+
+The public pin built the Linux SDK with Debian LLVM 19.1.7. The first build
+exposed a second caller of the script-library test in multi-unit compilation.
+The final change retains that caller's existing contract. A real FIFO import
+then exposed a shutdown ordering bug. The worker completed the pending edit,
+but the coordinator tried to sample the new FIFO before servicing the quit
+descriptor. Checking the wake descriptor before the next collection drained
+the edit, delivered its score of 66 and closed successfully. The development
+compiler used a private Debian SDK because this host lacks system development
+files. PRoot exposed its startup object and LLVM library at the normal target
+paths for the plain `towerc program.tower -o installed/app` command. The
+redistribution SDK uses chrpath to replace its build-host LLVM search path
+with /usr/lib/llvm-19/lib. Its archives and Tower resources match the clean
+build. The initial CMake checks needed private SDK startup objects for the
+bootstrap link and removal of an unsupported equals-form sysroot argument.
+
+One relocated process ran from / through atomic edits. Moving the read to
+offset one returned 21 in both generations. Changing the former byte entered
+zero guest calls. Changing the current byte entered one and produced 22.
+A comment entered once and kept that result. An unresolved name
+and an entered, out-of-range recording both retained the old generation and
+one callback. Their entry counts were zero and one. Restoring the accepted
+bytes entered zero each time. Eight leaf renames and an input save while
+the host was stopped yielded one new generation and score 52. A quit arrived
+while a newly discovered FIFO import blocked the resolver. After its writer
+completed, score 66 was printed and all observed image paths retired.
+A debugger on the distributed app observed five machine entries through
+the second restoration, with one-byte load offsets 0, 1, 1, 1 and 9.
+The retained score stayed 44 across the attempted store and last load.
+Nine accepted snapshot outputs matched freshly linked ordinary executables.
+One- and four-job cold objects and frame objects agreed at every snapshot.
+For the eight sampled publications, freshly linked frame DSOs matched the
+actual mapped images. The ninth was the FIFO drain.
+
+The ordinary package regression removed the staged ELF at the last rename.
+The old installation and depfile survived and its process returned 22, then
+the successful retry installed the nested import and returned 30. For the
+native executable, touching each service archive, the target LLVM DSO,
+runtime IR, explicit object, two-byte input and imported leaf independently
+required one rebuild, followed by a clean make. The separately compiled
+object stayed clean on each edit. The static meter and the checked meter
+each printed 22, with libc.so.6 their sole required DSO. The checked meter
+ran from / under an empty environment and unusable PATH. Its file trace
+identified the installed source and resources. The native example's two
+required DSOs are libc.so.6 and libLLVM.so.19.1.
+
+One excluded warmup and three alternating matched pairs per input ran alone
+under both host timing locks on CPUs 0–3 of the dual Xeon E5-2699 v4
+(88 logical CPUs, 10.56-CPU quota). One resolver worker and one LLD thread
+handled each request. The larger leaf has 128 helper definitions. Times are
+medians. Wall and CPU include startup, two source saves, two byte saves and
+shutdown. RSS is the median of per-session process high-water marks.
+
+| Input and app | First / second source save ms | Wall / CPU ms | RSS KiB |
+| --- | ---: | ---: | ---: |
+| Small, dedicated | 362.8 / 358.7 | 1232.6 / 1221.9 | 91276 |
+| Small, packaged | 373.3 / 357.5 | 1287.0 / 1260.9 | 91372 |
+| Larger, dedicated | 399.4 / 385.3 | 1318.7 / 1302.0 | 91912 |
+| Larger, packaged | 381.4 / 379.4 | 1204.0 / 1177.4 | 90656 |
+
+The wall differences changed direction with input size. The one/four-job
+comparison concerns cold compiler outputs. No application scaling, allocator
+grant count or lock contention measurement was available.
+
+The ordinary compiler used Clang 19 runtime translation and Tower's hosted
+ELF linker. In a separate matched compile series each fresh driver invocation
+updated an existing install on a warm filesystem. Each cell had one excluded
+warmup and three measured processes per arm on the same host and CPU set.
+Every resulting host printed score 42. The table gives median wall seconds,
+CPU seconds and peak RSS in KiB. The previous SDK is the verified 43440a63
+compiler. The native arm additionally selects LLVM and packages the input.
+
+| Leaf and compiler jobs | Previous checked | Merged checked | Merged native |
+| --- | ---: | ---: | ---: |
+| Small, 1 | 1.26 / 1.25 / 105248 | 1.27 / 1.27 / 105556 | 1.42 / 1.41 / 120960 |
+| Small, 4 | 1.40 / 1.44 / 111964 | 1.41 / 1.46 / 113716 | 1.47 / 1.52 / 128252 |
+| Larger, 1 | 1.33 / 1.32 / 107024 | 1.26 / 1.26 / 107092 | 1.31 / 1.30 / 122344 |
+| Larger, 4 | 1.48 / 1.53 / 113980 | 1.50 / 1.54 / 112168 | 1.52 / 1.57 / 129176 |
+
+The required-member checks preceded implementation. After the rebase onto
+431cff2b, the canonical build from the verified pin reproduced the whole SDK
+byte for byte. Six focused CTest registrations passed, including packaging,
+ordinary app service, both dedicated bridges and rollback. The first rerun
+after CMake regeneration lost its Ninja process to a segmentation fault
+under PRoot. An explicit four-lane rebuild followed by the six registrations
+completed. The initial standalone rollback command used the earlier dedicated
+producer's check ELF, which lacked that selector. The current check ELF ran
+the rollback. The ordinary static meter control uses static_control.tower.
+An earlier command passed the library-mode static_host.tower to the normal
+executable driver, which correctly reported duplicate main. Missing and
+oversize watch inputs, absent native archive and absent target LLVM each
+returned failure with the prior install and depfile intact. With both native
+link inputs removed, a fresh default build and run still returned 22. Four
+more complete app trials passed with CPU affinity alternating between 0 and
+0–3, including the blocked worker and image retirement each time.
+
+The CMake LLVM address and thread builds instrumented the driver and the
+Tower services used by the packaged app. Link maps locate
+script_resolve_worker in script-native-session.o, work_thread_entry in
+tower_work_host.o and tower_allocate in the normal executable runtime object.
+Retained IR includes the checks on driver packaging, native watch service
+and the native trampoline. The ordinary driver packaged the app with the
+matching sanitizer runtime in the external link. The driver and full app
+sequence both completed with ASan leak detection. TSan completed on driver
+launch 10 and app launch 4. The preceding startups failed the container's
+personality check. The separate earlier session-only instrumentation also
+passed. The private guest DSOs, the application root, system LLVM and libc
+used ordinary code generation. Tower has no dedicated source-level UBSan
+mode. These trials exercise the joined worker and production allocator.
+
+The extracted app archive hashes to
+`8bfc38a37f9dc4a23ae7e8b8a200b596aada045ca850086af539e63d6e059a7f`
+as a compressed file. The separate Linux development SDK archive hashes to
+`af0f47bab78a4c32229a30a79af5742352b57c87592487534c320cfbd9eb43f6`.
+All packaged member checksums passed after extraction. Using the extracted
+SDK to build the extracted program reproduced the distributed ELF, its
+scripts and grammar files. Only the manager publishes accepted downloads.
+
+At the hosted check, GETs for the two archives added at Pages 6846ed52
+(3eb2381f apps and 722cb137 SDK) and the inherited 50863cd6 watched host
+returned HTTP 404 at tower-lang.org. All three commit-pinned raw GitHub
+downloads returned 200 with the expected hashes. The live build receipt
+identified 2b20c284. The packet contains the HTTP results, both manifests,
+qualified archives, frozen inputs and raw per-run observations.
