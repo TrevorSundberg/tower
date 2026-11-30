@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Linux x64 host with LLVM 19 tools and GNU Win64 target libraries.
 set -euo pipefail
-if [[ $# != 1 && ! ( $# == 2 && $2 =~ ^(--generated-draw|--bound-vertex)$ ) ]]; then
-    echo "usage: $0 NEW_OUTPUT_DIRECTORY [--generated-draw|--bound-vertex]" >&2
+if [[ $# != 1 && ! ( $# == 2 && $2 =~ ^(--generated-draw|--bound-vertex|--display-probe)$ ) ]]; then
+    echo "usage: $0 NEW_OUTPUT_DIRECTORY [--generated-draw|--bound-vertex|--display-probe]" >&2
     exit 2
 fi
 : "${MINGW_SYSROOT:?absolute x86_64-w64-mingw32 sysroot}" "${MINGW_GCC_LIB:?target directory containing libgcc.a and libatomic.a}"
@@ -48,9 +48,13 @@ if [[ ${2:-} == --generated-draw ]]; then
     cp count.spv triangle.spv draw_color.spv initial.bin inputs.bin color.bin zero.bin three.bin "$draw/run.cmd" "$out/"
 fi
 
-if [[ ${2:-} == --bound-vertex ]]; then
-    link_executable "$draw/window_probe.tower" vertex_window_probe --link "$SDL3_ROOT/lib/x64/SDL3.lib" \
+if [[ ${2:-} == --bound-vertex || ${2:-} == --display-probe ]]; then
+    probe=window_probe
+    if [[ $2 == --bound-vertex ]]; then probe=vertex_window_probe; fi
+    link_executable "$draw/window_probe.tower" "$probe" --link "$SDL3_ROOT/lib/x64/SDL3.lib" \
         --link "$MINGW_SYSROOT/lib/libwtsapi32.a" --link "$MINGW_SYSROOT/lib/libuser32.a" --link "$MINGW_SYSROOT/lib/libgdi32.a"
+fi
+if [[ ${2:-} == --bound-vertex ]]; then
     source "$draw/build_env"
     "$tc" "$here/shader_vertex_color/vertex.tower" --target vulkan1.1 --shader-stage vertex --entry vertex -o vertex.spv --depfile vertex.d
     "$tc" "$here/shader_indirect/shaders/flat_fragment.tower" --target vulkan1.1 --shader-stage fragment --entry pixel -o fragment.spv --depfile fragment.d
