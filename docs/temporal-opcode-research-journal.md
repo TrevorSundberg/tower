@@ -123400,3 +123400,46 @@ is `fd76de21f987309932111fb2a8b29f3c4d77c0a7031e1c9c2e9c516ee61c9b55`.
 Rendering checked the archive manifest, Git-backed inputs, Wasm digest,
 raw browser log and binary snapshots. The original compiler-manager CPU
 fixture remains a separate dependency.
+
+### Tower WebGPU canvas presentation on worker 11
+
+The rendering assignment used an isolated local main at the published
+`eef7b6ce2d1473cd997a39dacb639bb990b6ccdf`. The registered checkout kept
+its existing `62323bbe`. The assigned boundary was a standalone Tower page
+and a reusable Draw integration surface. No Draw checkout, build or assets
+were supplied. The Vulkan rendering contract at `04cacddc` identifies the
+Draw oracle and its independent validation. This change touches the graphics
+library, browser transport, demo and focused tests. It changes no compiler
+inputs or public deployment.
+
+The baseline's synchronous offscreen fixture creates a guest per phase. For
+presentation, one ordinary guest runs its module entry once, keeps a frame
+counter and a fixed 128 × 72 RGBA8 image, and completes a synchronous upload
+inside each RAF draw. The browser retains the device and image. It acquires
+the current canvas texture and draws and submits in the same callback.
+Pause redraws retain the frame number. Resize derives physical dimensions
+from the canvas CSS box and DPR. The presenter also accepts a synchronous
+encoder callback for an application with its own GPU render pipeline.
+
+The earliest Tower probes rejected hex literal spelling and a pointer
+reinterpretation. Named colors now use byte channels and the ABI uses a
+pointer to packed words. The first screenshot probe sampled before device
+initialization. The regression waits for submitted status and queue completion,
+decodes the browser compositor PNG, and checks independent color samples in
+Tower. An early test runner omitted Chromium's automation flag for the CDP
+command-line query. The corrected runner records browser version, launch
+arguments, CDP GPU inventory and the selected WebGPU adapter separately.
+The first scoped Git fetch failed when an alternate partial object store
+lacked a blob. A fresh depth-one fetch from the same public rendering ref
+verified the base.
+
+The earlier hardware attempt used headless Chromium and reported a null
+adapter after successful CPU controls. With the same NVIDIA ICD and EGL
+dispatch library, this worker reproduced that result headless. Headed Chromium
+on a private 1440 × 900 X display selected the discrete Quadro RTX 6000
+(10de:1e78), Vulkan, driver 615.71.10, fallback false. In a headed replay of
+the baseline the queue completed, both mapped rows matched, the repacked
+active hash began f02bfdb4 and validation was clean. In the new page both this
+device and explicitly selected SwiftShader passed the animated screenshot
+checks, suspension, trusted HTML fullscreen, policy denial and destroyed
+device recovery. The test packet records measurements and the final replay.

@@ -1,0 +1,6 @@
+import tower;
+
+// During canvas_frame only. Each word is R | G<<8 | B<<16 | A<<24 on wasm32.
+// The live, tightly packed range holds width*height words and is borrowed
+// until the call returns. The client provides a nonempty image on each draw.
+extern fn canvas_upload_rgba8(pixels: u32*, width: u32, height: u32): void;
