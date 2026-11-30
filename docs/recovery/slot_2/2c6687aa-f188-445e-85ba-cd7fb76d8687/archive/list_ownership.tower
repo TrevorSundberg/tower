@@ -1,0 +1,62 @@
+import tower;
+import library.graphics.native_window;
+
+extern fn getenv(name: u8*): u8*;
+extern fn abort(): void;
+extern fn __real_SDL_GetDisplays(count: i32*): u32*;
+extern fn __real_SDL_GetFullscreenDisplayModes(display: u32, count: i32*): NativeDisplayMode**;
+extern fn __real_SDL_free(p: void*): void;
+extern fn __real_SDL_QuitSubSystem(flags: u32): void;
+
+struct ProbeState { displays: void*; modes: void*; requests: u32; }
+extern fn SDL_GetGlobalProperties(): u32;
+extern fn SDL_SetPointerProperty(props: u32, name: u8*, value: void*): bool;
+extern fn SDL_calloc(count: usize, size: usize): void*;
+fn state(): ProbeState* {
+    return bits(ProbeState*, SDL_GetPointerProperty(SDL_GetGlobalProperties(), "tower.test.list", null));
+}
+
+export fn __wrap_SDL_GetDisplays(count: i32*): u32* {
+    var s = bits(ProbeState*, SDL_calloc(1, sizeof(ProbeState)));
+    if s == null || !SDL_SetPointerProperty(SDL_GetGlobalProperties(), "tower.test.list", bits(void*, s)) { abort(); }
+    if getenv("FAIL_DISPLAYS") != null {
+        SDL_GetDisplayName(0); // Establish SDL's real invalid-display diagnostic.
+        *count = 0; return null;
+    }
+    var list = __real_SDL_GetDisplays(count);
+    s.displays = bits(void*, list);
+    if getenv("ZERO_DISPLAYS") != null { *count = 0; }
+    return list;
+}
+
+export fn __wrap_SDL_GetFullscreenDisplayModes(display: u32, count: i32*): NativeDisplayMode** {
+    var s = state();
+    if s.displays == null || s.modes != null { abort(); }
+    s.requests++;
+    if s.requests == 2 && getenv("FAIL_SECOND") != null { display = 0; }
+    var list = __real_SDL_GetFullscreenDisplayModes(display, count);
+    s.modes = bits(void*, list);
+    return list;
+}
+
+export fn __wrap_SDL_free(p: void*): void {
+    var s = state();
+    if p == null { abort(); }
+    if p == s.modes { s.modes = null; puts("release modes"); }
+    else { if p == s.displays && s.modes == null { s.displays = null; puts("release displays"); }
+        else { abort(); } }
+    __real_SDL_free(p);
+}
+
+export fn __wrap_SDL_QuitSubSystem(flags: u32): void {
+    var s = state();
+    if s.displays != null || s.modes != null { abort(); }
+    puts("video quit with all acquired arrays released");
+    if !SDL_SetPointerProperty(SDL_GetGlobalProperties(), "tower.test.list", null) { abort(); }
+    __real_SDL_free(bits(void*, s));
+    __real_SDL_QuitSubSystem(flags);
+}
+
+export fn __wrap_SDL_CreateWindow(title: u8*, w: i32, h: i32, flags: u64): NativeWindow* {
+    abort(); return null;
+}
