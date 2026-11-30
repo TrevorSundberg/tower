@@ -315,6 +315,27 @@ fn check_relocation_edits():void {
     compare_snapshot("", "local_rename", "entry.o", after.data, after.length);
 }
 
+// Link only the caller from this revision. The control neighbor makes the
+// second narrowing fail. Its trap wrapper reports the actual emitted offset.
+fn later_trap_offset(label:u8*):usize {
+    assert(chdir(label) == 0, label);
+    defer { assert(chdir("..") == 0); }
+    assert(system("ld.lld -static -e tower_start --wrap=tower_trap entry.o \"$TOWER_EDIT_TRAP_CONTROL\" \"$TOWER_EDIT_RUNTIME\" -o trap_guest") == 0, "link trap control");
+    assert(system("./trap_guest > trap.stdout 2> trap.stderr") == linker_exit_one, "expected guest trap");
+    var error = load("trap.stderr");
+    defer bytes_dispose(&error);
+    var message = "Numeric conversion out of range; use bits for bit reinterpretation\n";
+    assert(error.length == strlen(message) && memcmp(error.data, message, error.length) == 0, label);
+    var output = load("trap.stdout");
+    defer bytes_dispose(&output);
+    if retained { compare_snapshot("../../direct/", label, "trap.stdout", output.data, output.length); }
+    assert(bytes_push(&output, 0));
+    var size:usize; var value:usize; var offset:usize; var extra:usize = 0;
+    assert(sscanf(output.data, "%zu %zu %zu %c", &size, &value, &offset, &extra, null, null) == 3
+        && size == 12 && value == 3 && offset != 0, label);
+    return offset;
+}
+
 fn run_edits():void {
     if getenv("TOWER_RELOCATION_EDITS") != null { check_relocation_edits(); return; }
     if signature_sequence {
@@ -323,7 +344,18 @@ fn run_edits():void {
         assert(file_pair_close(&signature_pair));
         return;
     }
-    if layout_sequence { layout_edits(visit_edit); return; }
+    if layout_sequence {
+        var conversions = getenv("TOWER_CONVERSION_EDITS") != null;
+        assert(!conversions || getenv("TOWER_EDIT_TRAP_CONTROL") != null, "set TOWER_EDIT_TRAP_CONTROL to the compiled conversion trap control");
+        layout_edits(visit_edit);
+        if conversions {
+            var original = later_trap_offset("dual");
+            var moved = later_trap_offset("dual_move");
+            assert(moved == original + 7, "second trap must move with its statement");
+            assert(later_trap_offset("dual_undo") == original, "undo must restore the trap location");
+        }
+        return;
+    }
     if zero_hits { different_products(visit_edit); return; }
     if body_sequence { body_product_edits(visit_edit); return; }
     if getenv("TOWER_FUNCTION_EDITS") != null { function_edits(visit_edit); return; }
@@ -350,7 +382,7 @@ fn exercise():void {
     commands = fopen("commands", "wb");
     assert(commands != null);
     body_sequence = getenv("TOWER_EDIT_BODY_PRODUCTS") != null;
-    layout_sequence = getenv("TOWER_LAYOUT_EDITS") != null;
+    layout_sequence = getenv("TOWER_LAYOUT_EDITS") != null || getenv("TOWER_CONVERSION_EDITS") != null;
     signature_sequence = getenv("TOWER_SIGNATURE_EDITS") != null;
     run_edits();
     close_driver();

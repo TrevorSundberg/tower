@@ -320,3 +320,37 @@ representations. Link its object in place of the native client's driver
 object and run it in a writable scratch directory. The checks cover an empty
 file, a missing resolver candidate, changes in length and equal-length edits,
 and restoration of the last observed bytes after two failed comparisons.
+
+## Conversion trap locations across edits
+
+The ten-request conversion sequence moves an imported narrowing conversion,
+undoes the move, edits a sibling, then moves the second of two conversions.
+It also changes a helper while both locations stay equal. For each revision
+the controller checks the linked program output. For the two-site move it
+links an alternate neighbor that makes the second conversion fail and a
+trap wrapper that prints the offset passed by the compiled caller. It checks
+the diagnostic, exit status, seven-byte advance, and restoration on undo.
+Retained runs also compare the actual trap output with the fresh run.
+
+Use the Linux harness setup in “Consecutive grammar and program edits”.
+Before entering the fresh working directory, compile the control object.
+
+```sh
+export TOWER_EDIT_TRAP_CONTROL="$w/conversion_trap_control.o"
+"$b/towerc" scaffolding/tests/temporal_units/conversion_trap_control.tower \
+    --jobs 1 --library --emit object -o "$TOWER_EDIT_TRAP_CONTROL"
+```
+
+In the fresh directory run the controller first with fresh compilation and
+then with retained native products. Repeat in a second fresh directory with
+`TOWER_UNIT_JOBS=4` for four-lane coverage.
+
+```sh
+export TOWER_CONVERSION_EDITS=1 TOWER_UNIT_JOBS=1
+TOWER_EDIT_MODE=direct ./test
+TOWER_EDIT_MODE=products ./test
+```
+
+Each mode records the trap output in `dual/trap.stdout`,
+`dual_move/trap.stdout` and `dual_undo/trap.stdout`. Absolute offsets
+include the installed language sources. The test checks the relative move.

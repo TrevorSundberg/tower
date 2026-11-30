@@ -1,0 +1,10 @@
+import tower;
+
+// Leave the first narrowing representable and fail the second.
+export fn neighbor(x:i32):i32 { return x == 5 ? 256 : x + 1; }
+
+extern fn __real_tower_trap(message:u8*, offset:usize):void;
+export fn __wrap_tower_trap(message:u8*, offset:usize):void {
+    print(offset);
+    __real_tower_trap(message, offset);
+}

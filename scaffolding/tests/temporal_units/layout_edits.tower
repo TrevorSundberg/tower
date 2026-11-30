@@ -25,6 +25,7 @@ fn layout_edits(visit: function(void, UnitEdit)): void {
     var inserted = "import tower;\nstruct Pair { second:i32; middle:i32; first:i32; }\n";
     var renamed = "import tower;\nstruct Pair { second:i32; middle:i32; other:i32; }\n";
     var library = "import tower;\nexport fn neighbor(x:i32):i32 { return x + 1; }\n";
+    if getenv("TOWER_CONVERSION_EDITS") != null { conversion_edits(visit, library); return; }
     var consumer = layout_consumer("first");
     var repaired = layout_consumer("other");
     defer bytes_dispose(&consumer);
@@ -74,4 +75,26 @@ fn layout_edits(visit: function(void, UnitEdit)): void {
     visit({label:"abi_signed", entry:narrow, grammar:"import tower; var Word:type = i8;", library:"import tower; export fn small(x:i8):i8 { return x + convert(i8, 0); }", output:"-1\n", ..default});
     visit({label:"abi_unsigned", grammar:"import tower; var Word:type = u8;", library:"import tower; export fn small(x:u8):u8 { return x + convert(u8, 0); }", output:"255\n", ..default});
     visit({label:"boundary_undo", entry:consumer.data, grammar:original, library:library, output:base, restore:"baseline", ..default});
+}
+
+fn conversion_edits(visit:function(void, UnitEdit), library:u8*):void {
+    var convert_entry = "import edit_rules;\nextern fn neighbor(x:i32):i32;\nfn show():void { print(sizeof(Alias)); print(guarded(neighbor(2))); print(convert(i32, narrow(neighbor(2)))); }\nshow();\n";
+    var before = "import tower;\nstruct Pair { first:i32; third:i32; second:i32; }\nvar Alias: type = Pair;\nfn guarded(x:i32):i32 { return 72/x; }\nfn narrow(x:i32):u8 { return convert(u8,x); }       \n";
+    var after = "import tower;\nstruct Pair { first:i32; third:i32; second:i32; }\nvar Alias: type = Pair;\nfn guarded(x:i32):i32 { return 72/x; }\n       fn narrow(x:i32):u8 { return convert(u8,x); }\n";
+    visit({label:"conversion", entry:convert_entry, grammar:before, library:library, output:"12\n24\n3\n", ..default});
+    visit({label:"conversion_move", grammar:after, equal_foundation:true, output:"12\n24\n3\n", ..default});
+    visit({label:"conversion_undo", grammar:before, output:"12\n24\n3\n", restore:"conversion", ..default});
+    var tail = "import tower;\nstruct Pair { first:i32; third:i32; second:i32; }\nvar Alias: type = Pair;\nfn guarded(x:i32):i32 { return 72/x; }\nfn narrow(x:i32):u8 { return convert(u8,x); }      \t\n";
+    visit({label:"conversion_tail", grammar:tail, output:"12\n24\n3\n", ..default});
+    visit({label:"conversion_neighbor", library:"import tower;\nexport fn neighbor(x:i32):i32 { return x+2; }\n", output:"12\n18\n4\n", ..default});
+    visit({label:"neighbor_undo", library:library, output:"12\n24\n3\n", restore:"conversion_tail", ..default});
+
+    var entry = "import edit_rules;\nextern fn neighbor(x:i32):i32;\nfn show():void { print(sizeof(Alias)); print(narrow(tweak(neighbor(2)))); print(later(neighbor(5))); }\nshow();\n";
+    var bodies = "import tower;\nstruct Pair { first:i32; third:i32; second:i32; }\nvar Alias: type = Pair;\nfn narrow(x:i32):u8 { return convert(u8,x); }\nfn later(x:i32):u8 { return convert(u8,x); }       \nfn tweak(x:i32):i32 { return x+0; }\n";
+    var moved = "import tower;\nstruct Pair { first:i32; third:i32; second:i32; }\nvar Alias: type = Pair;\nfn narrow(x:i32):u8 { return convert(u8,x); }\n       fn later(x:i32):u8 { return convert(u8,x); }\nfn tweak(x:i32):i32 { return x+0; }\n";
+    var changed = "import tower;\nstruct Pair { first:i32; third:i32; second:i32; }\nvar Alias: type = Pair;\nfn narrow(x:i32):u8 { return convert(u8,x); }\n       fn later(x:i32):u8 { return convert(u8,x); }\nfn tweak(x:i32):i32 { return x+1; }\n";
+    visit({label:"dual", entry:entry, grammar:bodies, output:"12\n3\n6\n", ..default});
+    visit({label:"dual_move", grammar:moved, equal_foundation:true, output:"12\n3\n6\n", ..default});
+    visit({label:"dual_value", grammar:changed, output:"12\n4\n6\n", ..default});
+    visit({label:"dual_undo", grammar:bodies, output:"12\n3\n6\n", restore:"dual", ..default});
 }

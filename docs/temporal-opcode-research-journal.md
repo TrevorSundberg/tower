@@ -155080,3 +155080,57 @@ e5449051e0d91d6bfff05d5996772f2c0db1bab3501d2e9e5b1b113b38c8a5d8.
 All five other members matched the previous package byte for byte. The
 earlier decorated, exclusive, focus, VSync and minimize suite passed on this
 runner. The prior bound-vertex refusal remains in artifact 15339742901.
+
+### Replaying the actual linked conversion trap after a source edit
+
+The earlier retained layout trial left a missing input at the native
+conversion guard. Host 2 supplied that observation on the frozen
+experimental source `dba690ea0843d1e1a5db752cab30a6008f14d3f9`.
+When lowering the checked integer narrowing, the backend uses the start
+of the enclosing Foundation statement for the trap location. The imported
+function `narrow` moved forward seven bytes. Its original statement was
+at local byte 147 in a module based at 19870. The repaired location was
+19870 + 154 = 20024. Moving a different conversion gave 20023 to 20030.
+The owned module/function identifiers and values remained readable after
+the compiler session released the source worlds.
+
+The receiver verified all 5,507 files indexed in worker packet
+`970e5844-50f4-4f77-bb80-910500f33905` (archive SHA-256
+`b1a6d3427fd3c65602d02a8d3cba98bb9198ec0e77ffce50a20c8381256c6bfa`).
+The source bundle required the independently retrieved `40261cde`
+predecessor. A receiver replay with `bash scripts/check-packed.sh` relinked
+and executed 18 combinations at the one- and four-lane compiler settings.
+The fresh and repaired first-site callers both printed 20024; substituting
+the old caller printed 20017 with the same conversion diagnostic and exit
+status 1. The .text immediate changed while both relocation sections
+remained byte-identical. Changing the helper from x+0 to x+1 preserved the
+observed size and both conversion offsets, yet the linked normal guest
+printed 12, 4, 6 instead of 12, 3, 6.
+
+At each width, the ten edits in the worker trial used 20 formats, 20 native
+lowerings and 20 emissions in direct mode. Both the ordinary retained
+product client and the experimental observer used 11, 11 and 10. Reading
+the additional scalar increased peak retained receipt capacity by 3,758
+bytes and saved zero operations. Mean wall differences against the prior
+size/division observer were +10 ms at one lane and +46 ms at four for ten
+requests on the worker's Ryzen 5 3600, with three measured samples after
+warm-up. Its scoped four-lane ASan/LSan and TSan executions passed.
+Source-level UBSan was unavailable. The experimental backend hooks stay
+in the research bundle. The regression on main uses the ordinary backend.
+
+The public ten-edit test uses `TOWER_CONVERSION_EDITS=1`. The receiver
+built its controller and trap-control object at the integration with the
+checked-in x86-64 bootstrap, linked the controller to its host runtime,
+and ran direct then products at each width against the existing retained
+driver (SHA-256 `3aa32d95c0e943573bf5cb9ebb84dffdbe101e93efacd2b5941bcad3f3c00ffe`).
+All 40 requests completed. The test relinked the second-site trap on the
+original, moved and undone revisions. In all four runs the linked offsets
+were 20023, 20030 and 20023. All twelve caller objects matched the
+corresponding fresh objects in the independent packet. Instructions are
+in the [retained compiler tests](../scaffolding/tests/temporal_units/README.md#conversion-trap-locations-across-edits).
+The downloadable TSV contains these twelve local results and their object
+and stderr hashes; its SHA-256 is
+`dedbc9eb9eaa679ebce9ce5f911e0b78f9a6dd1e2397b1155f1d758d0981288f`.
+These trials exercise two compiler units. They supply a positive control
+for source-position consumers alongside the still-open test of generic
+convergence on edits inside a comment.
