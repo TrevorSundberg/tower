@@ -7,7 +7,8 @@ extern fn strcmp(left: u8*, right: u8*): i32;
 extern fn getchar(): i32;
 
 export fn main(argc: i32, argv: u8**): i32 {
-    if argc != 2 { return 2; }
+    var scaled = argc == 3 && strcmp(argv[2], "--three-quarter") == 0;
+    if argc != 2 && !scaled { return 2; }
     var resized = strcmp(argv[1], "resized") == 0;
     var edited = resized || strcmp(argv[1], "edited") == 0;
     if !edited && strcmp(argv[1], "original") != 0 { return 2; }
@@ -26,7 +27,7 @@ export fn main(argc: i32, argv: u8**): i32 {
             if blue < 0 { puts("short RGB capture"); return 1; }
             row[x] = convert(u32, r | g << 8 | blue << 16);
         }
-        if !check_window_row(row, y, width, height, edited, &counts) { return 1; }
+        if !check_window_row_scaled(row, y, width, height, edited, scaled ? 3 : 4, &counts) { return 1; }
     }
     if getchar() >= 0 { puts("trailing RGB capture"); return 1; }
     return window_pixels_complete(&counts) ? 0 : 1;

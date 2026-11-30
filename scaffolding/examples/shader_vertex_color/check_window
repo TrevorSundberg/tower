@@ -1,19 +1,21 @@
 #!/usr/bin/env bash
 # Run on an unobscured 1x X11 test desktop with a WM that closes on Alt+F4.
 set -euo pipefail
-if [[ $# != 2 && ! ( $# == 3 && $3 == --perspective ) ]]; then
-    echo 'usage: check_window WINDOW_PACKAGE NEW_CAPTURE_DIRECTORY [--perspective]' >&2; exit 2
+if [[ $# != 2 && ! ( $# == 3 && ( $3 == --perspective || $3 == --three-quarter ) ) ]]; then
+    echo 'usage: check_window WINDOW_PACKAGE NEW_CAPTURE_DIRECTORY [--perspective|--three-quarter]' >&2; exit 2
 fi
 mode=${3:-}
 scene=(--bound-vertex)
 states=(original swapped)
 receipt=presented_swapped_colors
+oracle_args=()
 source_file=webgpu/fixture
-if [[ $mode == --perspective ]]; then
-    scene+=(--perspective)
+if [[ -n $mode ]]; then
+    scene+=("$mode")
     states=(original edited resized)
     receipt=presented_edited_value
     source_file=window_pixels
+    if [[ $mode == --three-quarter ]]; then oracle_args+=("$mode"); fi
 fi
 package=$(realpath "$1")
 out=$(realpath -m "$2")
@@ -68,8 +70,8 @@ for state in "${states[@]}"; do
     }
     xwd -silent -root -out "$state-root.xwd"
     xwdtopnm "$state-root.xwd" | pamdepth 255 | pamcut -left "$x" -top "$y" -width "$width" -height "$height" > "$state.ppm"
-    if [[ $mode == --perspective ]]; then
-        pamtopnm "$state.ppm" | tail -c "$((width*height*3))" | ./fixture "$state"
+    if [[ -n $mode ]]; then
+        pamtopnm "$state.ppm" | tail -c "$((width*height*3))" | ./fixture "$state" "${oracle_args[@]}"
     else
         { printf 'P7\nWIDTH 64\nHEIGHT 32\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n'; cat "$state.rgba"; } \
             | pamchannel 0 1 2 | pamtopnm -assume > "$state-reference.ppm"

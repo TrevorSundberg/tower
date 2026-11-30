@@ -13,6 +13,10 @@ fn window_weights(x: u32, y: u32, width: u32, height: u32): WindowWeights {
 struct WindowPixelCounts { clear: u32; nearest: u32; adjacent: u32; probes: u32; }
 
 fn check_window_row(row: u32*, y: u32, width: u32, height: u32, edited: bool, counts: WindowPixelCounts*): bool {
+    return check_window_row_scaled(row, y, width, height, edited, 4, counts);
+}
+
+fn check_window_row_scaled(row: u32*, y: u32, width: u32, height: u32, edited: bool, quarters: u64, counts: WindowPixelCounts*): bool {
     var v: u64 = edited ? 3 : 2;
     for (var x: u32 = 0; x < width; x++) {
         var weights = window_weights(x, y, width, height);
@@ -21,10 +25,16 @@ fn check_window_row(row: u32*, y: u32, width: u32, height: u32, edited: bool, co
             counts.clear++;
             if observed == 3351057 { continue; } // 11 22 33 in RGB byte order
         } else {
-            var nearest = convert(i32, perspective_red(convert(u64, weights.b), convert(u64, weights.c),
-                convert(u64, weights.sum), v));
-            var code = convert(i32, observed & 255);
-            if observed <= 255 && code >= nearest-1 && code <= nearest+1 {
+            var ratio = perspective_ratio(convert(u64, weights.b), convert(u64, weights.c),
+                convert(u64, weights.sum), v);
+            ratio.numerator *= quarters;
+            ratio.denominator *= 4;
+            var nearest = (ratio.numerator + ratio.denominator / 2) / ratio.denominator;
+            var code = convert(u64, observed & 255);
+            var measured = code * ratio.denominator;
+            var error = measured > ratio.numerator ? measured - ratio.numerator : ratio.numerator - measured;
+            var within = quarters == 4 ? code + 1 >= nearest && code <= nearest + 1 : 8 * error <= 5 * ratio.denominator;
+            if observed <= 255 && within {
                 if code == nearest { counts.nearest++; } else { counts.adjacent++; }
                 continue;
             }
@@ -39,12 +49,13 @@ fn check_window_row(row: u32*, y: u32, width: u32, height: u32, edited: bool, co
         var weights = window_weights(x, y, width, height);
         if weights.b < 0 || weights.c < 0 || weights.b + weights.c >= weights.sum { return false; }
         var b = convert(u64, weights.b); var c = convert(u64, weights.c); var sum = convert(u64, weights.sum);
-        var nearest = perspective_red(b, c, sum, v);
-        var affine = convert(u32, (255*(v*b + c) + 2*sum)/(4*sum));
+        var ratio = perspective_ratio(b, c, sum, v);
+        var nearest = convert(u32, (quarters*ratio.numerator + 2*ratio.denominator)/(4*ratio.denominator));
+        var affine = convert(u32, (quarters*255*(v*b + c) + 8*sum)/(16*sum));
         readback_number("sample_x", x); readback_number("sample_y", y);
         readback_number("perspective_red", nearest); readback_number("affine_red", affine);
         readback_number("observed_red", row[x]);
-        if affine < nearest + 8 || row[x] != nearest { return vk_failure("unequal-w desktop sample"); }
+        if affine < nearest + 2*convert(u32, quarters) || row[x] != nearest { return vk_failure("unequal-w desktop sample"); }
         counts.probes++;
     }
     return true;

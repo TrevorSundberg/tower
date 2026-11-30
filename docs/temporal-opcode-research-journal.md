@@ -166063,3 +166063,139 @@ SHA-256 68b366bcdef24f53cd07623a18cd0407c94a6b64b924b787d8b2a8670b31e1a7.
 Native rendering here used SwiftShader on Windows Server 2022. The
 discrete Quadro run used Wine. This documentation adds no runtime work.
 [Native workflow and artifact](https://github.com/TrevorSundberg/tower/actions/runs/46469070948)
+### Three-quarter perspective presentation on Linux X11
+
+Assignment 9bfec507 on host 11 began from public main 7f8d3bbb, descended
+from 36ea17e8. The shared checkout's initial rebase conflicted in older
+local compiler work and was aborted. A separate main checkout retains the
+assignment changes. The input archive from 5fb59952 verified against its
+receipt 00e530b3fb60f9cc252a754c80ab046f9f884e842d572c54284cd2d00c382f32.
+The proposed check presents the same window through the original draw, C edit
+and resize. It compares desktop RGB with the scaled rational at every center
+and the first two images with the sealed offscreen pair.
+
+The released bb8ff1d4 archive verified at 1448e04120b9b3e6918282878556b77f4a6cd9d8d541a1085c56b36079c3fe07
+and passed all 74 internal checks. Ordinary towerc compiled
+`scaffolding/examples/shader_vertex_color/literal_factors.tower --target vulkan1.1 --shader-stage fragment --entry three_quarters`
+at jobs 1 and 4. Both validated modules matched the producer's 384 bytes,
+SHA-256 79d06d1dc93a4795f6d5832af1a864aad3f8874228284072a07027416b8c452c.
+The new `--bound-vertex --three-quarter` window option selects the existing
+ThreeQuarterPerspective pipeline. Both unequal-w modes now take the scalar
+upload and receipt path. The original code tested only Perspective there.
+The new build option retains the flat and unscaled shader pairs. The sample
+README gives the ordinary build, launch and check_window commands.
+
+**Observed desktop output.** Host 11, 800×600 TigerVNC/Openbox X11 desktop,
+client 0x40000e, Quadro RTX 6000 discrete GPU 10de:1e78, device UUID
+26f60f6c-ead6-5faf-0253-a959b2e93a2d, proprietary driver 615.71.10.
+The 1.4.328 loader, Khronos synchronization validation and GFXReconstruct
+captured the run. Both swapchains used three BGRA8 UNORM images and FIFO.
+The captured bytes for vertex module 21 and fragment module 22 matched the
+checked files. Every draw bound their graphics pipeline 23 and buffers
+9 and 11. Buffer 9 received the i16 pairs (4,−3), (12,−9), (4,2).
+Buffer 11 first received f32 values (0,0.5,0.25). An ordinary C event
+updated the same 12 bytes to (0,0.75,0.25). Resizing preserved both buffers
+and changed the dynamic viewport and scissor. All 57 old-extent and 27
+new-extent submissions completed a successful fence wait before presenting
+the acquired image on family 0, queue 0. Both device-idle waits succeeded.
+A separate API-dump run reproduced all three pixel arrays. The matched
+stack reported zero validation warnings or errors. The first 1.3.239
+layer run warned about unsupported KHR FIFO latest-ready at device
+creation. Its pixels agreed with both matched-stack runs.
+
+| Capture | Exact clear | Covered red nearest | Covered red adjacent | Four probe reds |
+| --- | ---: | ---: | ---: | --- |
+| 64×32 original | 1,888 | 156 | 4 | 22, 45, 26, 44 |
+| 64×32 after C | 1,888 | 156 | 4 | 29, 61, 28, 51 |
+| 192×96 after resize | 16,992 | 1,383 | 57 | 29, 61, 28, 51 |
+
+All 22,528 centers passed the scaled integer perspective oracle, with
+exact covered green and blue and red within 5/8 of a code. Both 64×32 RGB
+crops matched the sealed native pair after dropping alpha (RGBA pair
+6cf49fee01ee80ff63e35234236a6f75d7bc89b259be177febf0453e8994e3f1).
+Substituting the valid 384-byte half-scale fragment produced “Unrecognized
+control shader digest”, exit 1, before a draw. Unscaled captures failed
+the scaled oracle. Flat, unscaled, castle and generated-draw selections
+passed their respective controls. Both conflicting selector orders and a
+standalone three-quarter flag returned usage status 2.
+
+**Measurement and limits.** Two Xeon E5-2699 v4 sockets, 88 logical CPUs,
+Linux 6.8, LLVM 19, jobs 1 for the window build. Uninstrumented 90-frame
+FIFO processes used one warm-up and three interleaved samples per
+configuration on the same device and desktop. Cells give median wall/CPU
+seconds and maximum RSS in KiB. The baseline and candidate unscaled
+controls used identical shader inputs and produced identical desktop RGB.
+
+| CPU affinity | Baseline unscaled | Candidate unscaled | Candidate three-quarter |
+| --- | --- | --- | --- |
+| 4 | 1.13 / .35 / 85852 | 1.13 / .36 / 85840 | 1.13 / .36 / 85836 |
+| 4–7 | 1.15 / .38 / 85816 | 1.18 / .37 / 85820 | 1.16 / .39 / 85840 |
+
+This selector adds no worker pool or allocation in the draw loop. The
+times include process startup and FIFO presentation. GPU timestamps,
+per-allocation counts, physical scanout and presentation latency were
+unmeasured. A depfile-only replay touched the window object, runtime,
+SDL and loader individually. Each relinked exactly once. The window
+object stayed clean on runtime changes. Address-instrumented Tower code
+reproduced all three crops with leak detection disabled. Unfiltered LSan
+reported 11,168 bytes in six allocations on both baseline and candidate.
+Live maps put both caller PCs in libnvidia-glcore.so.615.71.10. The TSan
+launch stopped at the sandbox's denied ADDR_NO_RANDOMIZE personality call
+before window creation. Tower's IR instrumentation tool offers address
+and thread modes. The run supplies no UBSan or race-clean result.
+
+The source commit 2ade4a83 reconciled with a04d5abb. The intervening upstream
+changes touched the journal and Mac documentation. A fresh ordinary build
+on that revision reproduced the executable (971eb2592535ca759185ac831ad7d3ce1780ace03ab0b34b88428f0f8dd05b2a),
+both selected shader stages, the runtime object and the desktop oracle byte
+for byte. A fresh X11 run again matched the three recorded RGB crops.
+
+### X11 desktop-fullscreen through a live XRandR mode change
+
+The released b111f81d Linux castle used packaged SDL 3.2.24 and the
+Quadro RTX 6000, driver 615.71.10. TigerVNC 1.12.0 and Openbox 3.6.1
+provided one virtual X11 output on host 11. With `--desktop --present-mode
+2 --frames 1080`, XRandR changed the output from 1024×768 to 1280×720 and
+back, all at 60 Hz. SDL assigned display IDs 1, 3 and 4 as the virtual
+output disconnected and reconnected. The X11 client kept its identity,
+focus, fullscreen state and origin at (0, 0) in each process.
+
+The manager verified all 304 indexed files in f01b232b, archive SHA-256
+`4f05ef18c35267ba63d8833467ab6bed22f86a6acec872615f8c8d20bf56ad66`.
+The tested download matched `811fca8f1d3d118c1fd9646460ae22fcb64358e4298e7297cff8aa1a99b4114d`.
+Converting the three original GFXReconstruct recordings and following
+the handles showed 1,080 successful acquire/submit/present sequences
+per run. All nine FIFO swapchains were destroyed. The quiet control
+completed 243, 220 and 617 frames at the successive extents. The
+uninstrumented run also completed 1,080 frames. All four processes
+exited 0 and restored the original XRandR mode and desktop image.
+
+Decoding the 18 capture PNGs reproduced all 14,966,784 RGB pixels of
+the centered castle and its background. Successful presentations bracketed
+each of the 12 captures in traced runs. The older recorder warned about
+an optional device structure. The tested mode was FIFO. These observations
+cover a GPU-rendered virtual desktop. They supply no physical scanout
+or presentation latency measurement. This check required no game change.
+
+### Integration of the three-quarter Linux shader window
+
+Receipt 9bfec507 contained 418 indexed files, archive SHA-256
+`2250ba1fab990a28c8d17d0a122329c4e76b01de6a8656f363a252d89abba059`.
+The manager rebuilt the fragment with the released bb8ff1d4 compiler
+at one and four jobs. Both matched the 384-byte module in the captured
+pipeline and passed the Vulkan 1.1 module check. Following each of the
+84 draws in the trace confirmed the shared pipeline and two vertex
+buffers, matching acquired/presented image, queue and fence. The edit
+uploaded the 12-byte scalar stream once. The resize created a second
+swapchain on the same surface.
+
+Integration preserved the Wayland startup fix and the shared unscaled
+desktop checker. The integrated Linux executable rejected a standalone
+three-quarter option and both orders of conflicting perspective selectors
+with usage status 2. The rebuilt Tower pixel checker passed the three
+unscaled control images and the three scaled crops. An independent
+rational check of the original X11 root captures found maximum red errors
+of 357/656, 319/608 and 89/160 of one UNORM code, respectively. Both
+64×32 images matched the previously fenced offscreen RGB byte for byte.
+The live GPU run used worker 825de0e4. The integrated executable and
+checker were built and exercised locally with the retained desktop data.
