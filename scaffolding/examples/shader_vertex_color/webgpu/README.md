@@ -151,3 +151,94 @@ both buttons against the CPU images in a headed mobile context at DPR
 2.625, then changes that same document to DPR 1.375 and repeats. It
 crops the whole device surface using the measured canvas coordinates.
 The downloadable archive above preserves the earlier hardware run.
+
+## Unequal clip w on WebGPU
+
+The perspective check runs the published Tower vertex entry `perspective` and
+fragment entry `pixel` through the same canvas presenter. Location 0 fetches
+`sint16x2` as `vec2<i32>` with the signed pairs (4,−3), (12,−9), (4,2).
+Location 1 fetches `float32` as a scalar with values (0,½,¼). Both strides
+are four bytes. The second pass copies the fourth upload word (¾) over
+vertex 1 at byte offset four. Each pass draws three vertices.
+
+The clip positions are (−3,y,0,w). The pinned Naga translation negates
+clip y on vertex output. WebGPU maps positive NDC y toward the top of its
+viewport, so the measured top-left pixel coordinates coincide with those
+in the positive-height native Vulkan viewport. The projected corners are
+(8,4), (24,4), (8,24). The varying at location 0 uses default perspective
+interpolation. The runner records the actual target format, retains its
+original bytes and swizzles R/B for comparison only when it sees BGRA8.
+[Native fixture and exact rational controls](../README.md#perspective-interpolation-with-unequal-clip-w)
+
+On host 2, Chrome for Testing 159.0.8154.6 selected the discrete RTX 3060,
+Vulkan, driver 615.71.09, and an `rgba8unorm` canvas. Chromium used
+hardware GaneshVulkan composition on Xvfb. The four centers (13,6), (17,7),
+(10,11), (13,13) gave original reds 29,60,34,58 and edited reds 39,81,38,68.
+All eight matched the perspective prediction. None of the 320 covered reds
+matched affine. The browser surface, X11 desktop and native readback agreed
+with the mapped bytes at all 4,096 pixels.
+[Measurements and remaining red differences](../../../../docs/temporal-opcode-research-journal.md#perspective-interpolation-on-a-webgpu-canvas)
+
+### Reproduce the perspective check
+
+Use the X11 browser dependencies above, the verified f61b8701 evidence
+directory as `E`, and the pinned tarball as `NAGA_TGZ`. From the repo root
+in Bash, prepare a local site and the Tower pixel checker.
+
+```sh
+set -eu
+repo=$PWD
+E=$(realpath "$E")
+naga=$(realpath "$NAGA_TGZ")
+out=$repo/build/perspective-webgpu
+sample=$repo/scaffolding/examples/shader_vertex_color
+mkdir -p "$out/site"
+(cd "$E" && sha256sum --strict --quiet -c MANIFEST.sha256)
+echo "ecbdc446ba96dea8a26b8d89abb2969e3aa6f671f47386734f492e28a1ad1a5c  $naga" | sha256sum -c -
+tar xzf "$naga" -C "$out"
+export TOWER_NATIVE_BUILD=$out/native
+bash playground/scripts/build-native.sh
+npm ci --prefix playground
+tc=$repo/build/native/towerc
+cd "$out"
+for jobs in 1 4; do
+  for stage in vertex fragment; do
+    entry=perspective; native=perspective_vertex
+    if [ "$stage" = fragment ]; then entry=pixel; native=smooth_fragment; fi
+    "$tc" "$sample/smooth_$stage.tower" --jobs "$jobs" --target webgpu-spirv \
+      --shader-stage "$stage" --entry "$entry" -o "$stage-$jobs.spv"
+    cmp "$stage-$jobs.spv" "$E/jobs-$jobs/$native.spv"
+  done
+done
+for stage in vertex fragment; do
+  node package/bin/naga.mjs "$stage-1.spv" "site/$stage.wgsl"
+done
+for source in "$sample/webgpu/fixture.tower" "$E/replay.tower"; do
+  name=$(basename "$source" .tower)
+  "$tc" "$source" --jobs 1 --library --foundation "$repo/scaffolding/foundation.tower" -o "$name.o"
+  "$tc" --jobs 1 --link-executable "$name.o" "$TOWER_NATIVE_BUILD/guest-host-library.o" -o "$name"
+done
+./fixture
+cp perspective_positions.bin site/positions.bin
+cp perspective_values.bin site/colors.bin
+cp "$sample/webgpu/page.mjs" "$sample/../shader_fragment/webgpu/presentation.mjs" site/
+sed -e 's/<canvas width/<canvas data-varying="perspective" width/' \
+    -e 's/Two flat-colored triangles/Perspective-interpolated triangle/' \
+    -e 's/Bound vertex colors/Perspective vertex value/g' \
+    -e 's/id="swapped">Swapped/id="edited">Edited/' "$sample/webgpu/index.html" >site/index.html
+python3 -m http.server 28179 --bind 127.0.0.1 --directory site
+```
+
+From a second Bash shell in the repository root with the X11 display and
+Chromium environment set, run the check and compare the two backends.
+
+```sh
+out=$PWD/build/perspective-webgpu
+node scaffolding/examples/shader_fragment/webgpu_check.mjs http://127.0.0.1:28179/ \
+  "$out/captures" "$out/site" --perspective "$out/replay"
+cmp "$out/captures/full/readback.rgba" "$E/device/perspective.rgba"
+```
+
+The browser check uses the integer Tower replay on the mapped image and
+requires both visible crops to equal their frame. The final `cmp`
+separately tests the byte identity observed on this adapter and driver.

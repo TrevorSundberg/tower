@@ -41,9 +41,11 @@ async function run() {
   log('version', await cdp.send('Browser.getVersion'));
   await writeFile(join(out, 'gpu.json'), JSON.stringify((await cdp.send('SystemInfo.getInfo')).gpu, null, 2));
   let page = browser.contexts()[0].pages()[0];
-  if (checker === '--bound-vertex') {
+  if (checker === '--bound-vertex' || checker === '--perspective') {
+    const replay = checker === '--perspective' ? process.argv[6] : undefined;
+    if (checker === '--perspective' && !replay) throw Error('Expected the perspective Tower replay executable');
     const {checkVertexFrames} = await import('../shader_vertex_color/webgpu/check.mjs');
-    return checkVertexFrames(page, cdp, url, out, inputs);
+    return checkVertexFrames(page, cdp, url, out, inputs, replay);
   }
   await page.addInitScript(() => {
     const trace = window.trace = {modules:{}, submissions:0, errors:[], events:[], retire:[], moduleCount:0, pipelines:0, groups:0};

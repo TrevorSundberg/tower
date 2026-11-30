@@ -5,6 +5,9 @@ const {width, height} = canvas;
 const size = [width, height];
 const pitch = width * 4; // Exactly one WebGPU-aligned row at the fixture extent.
 const frameBytes = pitch * height;
+const perspective = canvas.dataset.varying === 'perspective';
+const vertices = perspective ? 3 : 6;
+const vertexBytes = vertices * 4; // Both bindings have stride four.
 const incomplete = new URLSearchParams(location.search).has('incomplete-swap');
 
 async function asset(name) {
@@ -38,12 +41,12 @@ async function open() {
     }
     return result;
   }
-  async function stream(name) {
+  async function stream(name, editBytes = 0) {
     const data = new Uint8Array(await (await asset(name + '.bin')).arrayBuffer());
-    if (data.length !== 24) throw Error('Expected six four-byte vertices in ' + name);
+    if (data.length !== vertexBytes + editBytes) throw Error('Unexpected stream length in ' + name);
     return {
       source:buffer(name + ' upload', data.length, GPUBufferUsage.COPY_SRC, data),
-      vertex:buffer(name, data.length, GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST),
+      vertex:buffer(name, vertexBytes, GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST),
     };
   }
   async function shader(name) {
@@ -55,18 +58,18 @@ async function open() {
   }
   try {
     const positions = await stream('positions');
-    const colors = await stream('colors');
+    const colors = await stream('colors', perspective ? 4 : 0);
     const pipeline = await device.createRenderPipelineAsync({
       layout:'auto',
       vertex:{module:await shader('vertex'), entryPoint:'main',
-        buffers:['sint16x2','uint32'].map((format, shaderLocation) => ({
+        buffers:['sint16x2', perspective ? 'float32' : 'uint32'].map((format, shaderLocation) => ({
           arrayStride:4, stepMode:'vertex', attributes:[{offset:0, shaderLocation, format}],
         }))},
       fragment:{module:await shader('fragment'), entryPoint:'main', targets:[{format}]},
       primitive:{topology:'triangle-list'},
     });
     const staging = buffer('both frames', 2 * frameBytes, GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ);
-    const saved = ['original','swapped'].map(label => {
+    const saved = ['original', perspective ? 'edited' : 'swapped'].map(label => {
       const texture = device.createTexture({label, size, format,
         usage:GPUTextureUsage.COPY_SRC | GPUTextureUsage.COPY_DST});
       resources.push(texture);
@@ -86,8 +89,12 @@ async function open() {
         encoder.copyBufferToBuffer(colors.source, 0, colors.vertex, 0, colors.vertex.size);
         for (let frame = 0; frame < saved.length; frame++) {
           if (frame === 1) {
-            encoder.copyBufferToBuffer(colors.source, 12, colors.vertex, 0, 4);
-            if (!incomplete) encoder.copyBufferToBuffer(colors.source, 0, colors.vertex, 12, 4);
+            if (perspective) {
+              encoder.copyBufferToBuffer(colors.source, vertexBytes, colors.vertex, 4, 4);
+            } else {
+              encoder.copyBufferToBuffer(colors.source, 12, colors.vertex, 0, 4);
+              if (!incomplete) encoder.copyBufferToBuffer(colors.source, 0, colors.vertex, 12, 4);
+            }
           }
           const pass = encoder.beginRenderPass({colorAttachments:[{
             view:texture.createView(), loadOp:'clear', storeOp:'store',
@@ -96,7 +103,7 @@ async function open() {
           pass.setPipeline(pipeline);
           pass.setVertexBuffer(0, positions.vertex);
           pass.setVertexBuffer(1, colors.vertex);
-          pass.draw(6, 1, 0, 0);
+          pass.draw(vertices, 1, 0, 0);
           pass.end();
           encoder.copyTextureToBuffer({texture}, {buffer:staging, offset:frame * frameBytes, bytesPerRow:pitch}, size);
           encoder.copyTextureToTexture({texture}, {texture:saved[frame]}, size);

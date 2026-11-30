@@ -21,6 +21,11 @@ export fn main(): i32 {
     var colors: u32[6] = {3735928559, 19473, 854991, 1161423475, 33717, 7265};
     if !save("positions.bin", bits(u8*, &xy[0]), sizeof(decltype(xy)))
         || !save("colors.bin", bits(u8*, &colors[0]), sizeof(decltype(colors))) { return 1; }
+    var clip_wy: i16[6] = {4, -3, 12, -9, 4, 2};
+    // The last word is the second frame's replacement for vertex 1.
+    var values: f32[4] = {0.0, 0.5, 0.25, 0.75};
+    if !save("perspective_positions.bin", bits(u8*, &clip_wy[0]), sizeof(decltype(clip_wy)))
+        || !save("perspective_values.bin", bits(u8*, &values[0]), sizeof(decltype(values))) { return 1; }
     var rgba: u32[FrameWidth * FrameHeight];
     for (var frame = 0; frame < 2; frame++) {
         for (var y = 0; y < FrameHeight; y++) {
