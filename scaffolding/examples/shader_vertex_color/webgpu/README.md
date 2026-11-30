@@ -154,6 +154,11 @@ The downloadable archive above preserves the earlier hardware run.
 
 ## Unequal clip w on WebGPU
 
+Open **WebGPU perspective triangle** in the Playground Project pane, or open
+`./shader_perspective/` under the deployment root. **Original** uses ½ at
+vertex 1. **Edited** shows the same triangle with ¾ at that vertex. The flat
+sample keeps its direct URL `./shader_vertex_color/` and its two frame controls.
+
 The perspective check runs the published Tower vertex entry `perspective` and
 fragment entry `pixel` through the same canvas presenter. Location 0 fetches
 `sint16x2` as `vec2<i32>` with the signed pairs (4,−3), (12,−9), (4,2).
@@ -229,10 +234,10 @@ done
 cp perspective_positions.bin site/positions.bin
 cp perspective_values.bin site/colors.bin
 cp "$sample/webgpu/page.mjs" "$sample/../shader_fragment/webgpu/presentation.mjs" site/
-sed -e 's/<canvas width/<canvas data-varying="perspective" width/' \
-    -e 's/Two flat-colored triangles/Perspective-interpolated triangle/' \
-    -e 's/Bound vertex colors/Perspective vertex value/g' \
-    -e 's/id="swapped">Swapped/id="edited">Edited/' "$sample/webgpu/index.html" >site/index.html
+cp "$sample/webgpu/perspective/index.html" site/
+for file in vertex.wgsl fragment.wgsl positions.bin colors.bin; do
+  cmp "site/$file" "$sample/webgpu/perspective/$file"
+done
 python3 -m http.server 28179 --bind 127.0.0.1 --directory site
 ```
 
@@ -249,3 +254,32 @@ cmp "$out/captures/full/readback.rgba" "$E/device/perspective.rgba"
 The browser check uses the integer Tower replay on the mapped image and
 requires both visible crops to equal their frame. The final `cmp`
 separately tests the byte identity observed on this adapter and driver.
+
+### Check the packaged Playground
+
+Use a prepared Playground distribution as `DIST`, served at `BASE` (ending
+in a slash). `P` is the extracted producer packet `53ba9431` with SHA-256
+`c96f7f3c75d71e286a15bf84bfac2ba1c66bec4cf27064854f5c05ca337d57b8`.
+From the repository root, run the collector and compare its output with the
+qualified inputs before launching headed Chromium on X11.
+
+```sh
+set -eu
+(cd "$P" && sha256sum --strict --quiet -c MANIFEST.sha256)
+tools=$(bash playground/scripts/build-bootstrap.sh --tools package_playground_assets)
+cp playground/index.html "$DIST/index.html"
+"$tools/package_playground_assets" "$DIST" "$PWD/scaffolding/examples"
+for file in index.html page.mjs presentation.mjs vertex.wgsl fragment.wgsl positions.bin colors.bin; do
+  cmp "$DIST/shader_perspective/$file" "$P/site/perspective/$file"
+  cmp "$DIST/shader_vertex_color/$file" "$P/site/flat/$file"
+done
+check=scaffolding/examples/shader_fragment/webgpu_check.mjs
+node "$check" "$BASE" "$PWD/build/perspective-captures" "$P/site/perspective" --perspective "$P/replay" --from-playground
+node "$check" "${BASE}shader_vertex_color/" "$PWD/build/flat-captures" "$P/site/flat" --bound-vertex
+```
+
+The first check clicks the ordinary Playground link on desktop and mobile.
+Both checks record the bytes in the two mapped uploads immediately before
+unmapping and the WGSL attached to the bound render pipeline. Each mobile
+screenshot uses the full viewport at its reported DPR. The runner crops the
+measured canvas rectangle and compares it with the CPU-checked desktop frame.
