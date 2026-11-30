@@ -64,6 +64,39 @@ fn playground_example(json: ByteBuffer*, source: u8*, root: u8*, stem: u8*, titl
         && playground_asset_text(json, "]}");
 }
 
+fn playground_asset_directory(root: u8*, name: u8*, path: ByteBuffer*): bool {
+    var mode: u32 = 511;
+    if !tool_join(path, root, name) { return false; }
+    if mkdir(path.data, mode) == 0 || tool_file_kind(path.data, false) == ToolFileKind.Directory { return true; }
+    puts("Cannot create example directory"); puts(path.data); return false;
+}
+
+fn playground_copy_asset(source: u8*, name: u8*, destination: u8*, output: u8*): bool {
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    var contents: ByteBuffer = default; defer bytes_dispose(&contents);
+    if tool_join(&path, source, name) && tool_read_file(path.data, PlaygroundAssetLimit, &contents)
+        && playground_asset_write(destination, output, &contents) { return true; }
+    puts("Cannot package example asset"); puts(name); return false;
+}
+
+fn playground_static_file(source: u8*, destination: u8*, name: u8*): bool {
+    return playground_copy_asset(source, name, destination, name);
+}
+
+fn playground_vertex_example(root: u8*, examples: u8*, directory: u8*, assets: u8*, fragment: u8*): bool {
+    var source: ByteBuffer = default; defer bytes_dispose(&source);
+    var page: ByteBuffer = default; defer bytes_dispose(&page);
+    return tool_join(&source, examples, assets)
+        && playground_asset_directory(root, directory, &page)
+        && playground_static_file(source.data, page.data, "index.html")
+        && playground_static_file(source.data, page.data, "positions.bin")
+        && playground_static_file(source.data, page.data, "colors.bin")
+        && playground_static_file(source.data, page.data, "vertex.wgsl")
+        && playground_copy_asset(examples, fragment, page.data, "fragment.wgsl")
+        && playground_copy_asset(examples, "shader_vertex_color/webgpu/page.mjs", page.data, "page.mjs")
+        && playground_copy_asset(examples, "shader_fragment/webgpu/presentation.mjs", page.data, "presentation.mjs");
+}
+
 fn playground_project(json: ByteBuffer*, source: u8*, folder: u8*, id: u8*, title: u8*,
     runtime: u8*, stdin: u8*, files: u8**, count: usize): bool {
     var directory: ByteBuffer = default; defer bytes_dispose(&directory);
@@ -153,7 +186,11 @@ export fn main(argc: i32, argv: u8**): i32 {
     if argc != dist_only && argc != with_examples { puts("Usage: package_playground_assets DIST_DIRECTORY [EXAMPLE_SOURCE_DIRECTORY]"); return convert(i32, PlaygroundAssetExit.Usage); }
     var root = realpath(argv[1], null); defer free(root);
     if root == null || !tool_directory(root)
-        || (argc == with_examples && !playground_examples(root, argv[2]))
+        || (argc == with_examples && (!playground_examples(root, argv[2])
+            || !playground_vertex_example(root, argv[2], "shader_vertex_color", "shader_vertex_color/webgpu",
+                "shader_indirect/shaders/flat_fragment.wgsl")
+            || !playground_vertex_example(root, argv[2], "shader_perspective", "shader_vertex_color/webgpu/perspective",
+                "shader_vertex_color/webgpu/perspective/fragment.wgsl")))
         // Browser consumers load gzip; discard the redundant raw staging copy
         // only after its complete compressed replacement has been written.
         || !playground_asset_compress(root, "tower-llvm.wasm", true)
