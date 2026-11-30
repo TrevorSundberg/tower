@@ -1,0 +1,28 @@
+import tower;
+import tools.tool_process_linux;
+
+struct TimePair { seconds: i64; fraction: i64; }
+struct ChildUsage {
+    user: TimePair; system: TimePair; peak_kib: i64;
+    shared: i64; data: i64; stack: i64; minor: i64; major: i64; swaps: i64;
+    reads: i64; writes: i64; sent: i64; received: i64; signals: i64; voluntary: i64; involuntary: i64;
+}
+extern fn clock_gettime(clock: i32, time: TimePair*): i32;
+extern fn getrusage(who: i32, usage: ChildUsage*): i32;
+extern fn dprintf(fd: i32, format: u8*, wall_ns: i64, user_us: i64, system_us: i64, peak_kib: i64): i32;
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc < 2 { return 2; }
+    var monotonic: i32 = 1;
+    var children: i32 = -1;
+    var start: TimePair; var end: TimePair; var usage: ChildUsage;
+    if clock_gettime(monotonic, &start) != 0 { return 3; }
+    var child = tool_process(argv[1], &argv[1]);
+    if clock_gettime(monotonic, &end) != 0 || getrusage(children, &usage) != 0 { return 3; }
+    if tool_process_status(child) != 0 { return tool_process_status(child); }
+    var measurement_fd: i32 = 3;
+    if dprintf(measurement_fd, "%ld %ld %ld %ld\n", (end.seconds - start.seconds) * 1000000000 + end.fraction - start.fraction,
+        usage.user.seconds * 1000000 + usage.user.fraction, usage.system.seconds * 1000000 + usage.system.fraction,
+        usage.peak_kib) < 0 { return 3; }
+    return 0;
+}
