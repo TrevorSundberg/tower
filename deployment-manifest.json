@@ -70,7 +70,7 @@
     "downloads/tower-linux-x64-c04b594e.tar.gz": "af0f47bab78a4c32229a30a79af5742352b57c87592487534c320cfbd9eb43f6",
     "downloads/tower-vertex-color-19f80510-linux-x64.tar.gz": "abf48bbb0f7b37f6490b92a5742206e5b49cb0d154dd2773ce8f493c2919ed72",
     "downloads/tower-vulkan-window-5824adeb-linux-x64.tar.gz": "b6ea92cce51b12a91f20e74f3f84d36283c25564ac6009deb7c943945b03b5f5",
-    "examples.json": "03937ff35ffd6aa382f91d8ad6078178352211a41d0d122b2a7692efa292f69e",
+    "examples.json": "0010e4e1d1f6cb2931a119535ea6084c5782690fb117dff513559e6420a7194f",
     "execution-worker.js": "3da9ac383627add345a675330af99ef8827c25f59e576d5c9e675aa7a6e07b00",
     "execution-worker.js.map": "be11c07df8c8981aa5ca85c4809fba967fe023527cd370ca06d166463aa25f22",
     "execution.tower": "7680560d7859c93713a4a8bceb20ed493003e4645493374b9d4b3c9100be31f5",
@@ -14212,7 +14212,17 @@
         "qualification": "53ba9431-d500-49c8-9788-6f22eb516f01"
       }
     },
-    "distributionSourceCommit": "19cd9732fac7b563448964ac48211ec694b38d13",
-    "distributionSourceTree": "d68ce4ca5c1339a6cff7704bf2c395d1d213d1da"
+    "distributionSourceCommit": "caa701d02250a96f6da1dc34f596dc2066c61f27",
+    "distributionSourceTree": "4a89f04d935186314dffce5adf12c26771fef038",
+    "exampleDelivery": {
+      "asset": "examples.json",
+      "sha256": "0010e4e1d1f6cb2931a119535ea6084c5782690fb117dff513559e6420a7194f",
+      "sourceCommit": "caa701d02250a96f6da1dc34f596dc2066c61f27",
+      "previousDeployment": "5d2ea71155e7e5e9e39c8171156d3f4abc3a3c73",
+      "evidence": [
+        "ea046c967a460437ae1e81d0bdc1c82f16ddf2bb7947f6820fecdbd443828e72",
+        "12591bdf99119b5fbf412b5f6d2fc475d338ee306fda5d3d4d3d3d1c36063df2"
+      ]
+    }
   }
 }
