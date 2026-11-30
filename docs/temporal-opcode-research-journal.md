@@ -167100,3 +167100,18 @@ existing download, with no binary or performance change. Hardware Wayland
 presentation remains open for this shader. The worker lacked access to the
 NVIDIA render node for GLES2 composition, and NVIDIA exposed no present
 queue for the Pixman surface.
+
+### Checked Vulkan smooth fragment with a binary32 offset
+
+Host 12, assignment `90f75e0a-0e90-4667-b710-a2188fed0d58`. Public input
+`fc2329c8e6e4ccadbb3e8070ff640df6cd818618` descends from `626fba0a`.
+The shared checkout has unrelated unpublished commits and a modified
+readback document. The initial pull stopped before rebasing. A separate
+local main checkout tracks public Tower for this work.
+
+The existing scale guard admits a checked KBinary with an input-derived
+left ID and a constant scalar SF32 right operand. The Vulkan driver stages
+assembly, runs spirv-as and spirv-val and publishes after validation. The
+offscreen fixture verifies the binary digest before pipeline creation.
+The planned addition uses the same typed operands and literal filter,
+then compares both frames of an unequal-w draw with an integer reference.

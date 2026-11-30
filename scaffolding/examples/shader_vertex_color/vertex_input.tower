@@ -19,14 +19,18 @@ struct Point { x: i16; y: i16; }
 var VertexColorWidth: u32 = VertexReferenceWidth;
 var VertexColorHeight: u32 = VertexReferenceHeight;
 var ColorVertexCount: u32 = 6;
-enum VertexColorMode: u32 { Flat, Smooth, Perspective, ScaledPerspective, ThreeQuarterPerspective }
+enum VertexColorMode: u32 { Flat, Smooth, Perspective, ScaledPerspective, ThreeQuarterPerspective, OffsetPerspective, ZeroOffsetPerspective }
 
 fn unequal_clip_w(mode: VertexColorMode): bool {
-    return mode == VertexColorMode.Perspective || scaled_perspective(mode);
+    return mode == VertexColorMode.Perspective || scaled_perspective(mode) || offset_perspective(mode);
 }
 
 fn scaled_perspective(mode: VertexColorMode): bool {
     return mode == VertexColorMode.ScaledPerspective || mode == VertexColorMode.ThreeQuarterPerspective;
+}
+
+fn offset_perspective(mode: VertexColorMode): bool {
+    return mode == VertexColorMode.OffsetPerspective || mode == VertexColorMode.ZeroOffsetPerspective;
 }
 
 struct VertexColorData { points: Point[ColorVertexCount]; colors: u32[ColorVertexCount]; values: f32[3]; }
@@ -86,16 +90,24 @@ fn vertex_value_pipeline(device: VkDeviceHandle*, layout: VkPipelineLayoutHandle
             if !checked_shader_file(vk_create_shader_module, device, "smooth_vertex.spv", 844,
                 "071cc380331934b29d4eb0b6b2ea0fa6227b2a44a2e9070a2506d1114ad9465f", &vertex) { return false; }
         }
+        var path: u8* = "smooth_fragment.spv";
+        var digest: u8* = "42b2c8e137924f509b020c2133fcd9133a2542c00d205c6ad6179aee269f4094";
+        var size: usize = 348;
         if scaled_perspective(mode) {
             var half = mode == VertexColorMode.ScaledPerspective;
-            var path = half ? "scaled_fragment.spv" : "three_quarter_fragment.spv";
-            var digest = half ? "18f4417fad3cdbed996c24446a2ccfaa09f8b6bc1744e937b2a72a5653f8d286"
+            path = half ? "scaled_fragment.spv" : "three_quarter_fragment.spv";
+            digest = half ? "18f4417fad3cdbed996c24446a2ccfaa09f8b6bc1744e937b2a72a5653f8d286"
                 : "79d06d1dc93a4795f6d5832af1a864aad3f8874228284072a07027416b8c452c";
-            if !checked_shader_file(vk_create_shader_module, device, path, 384, digest, &fragment) { return false; }
-        } else {
-            if !checked_shader_file(vk_create_shader_module, device, "smooth_fragment.spv", 348,
-                "42b2c8e137924f509b020c2133fcd9133a2542c00d205c6ad6179aee269f4094", &fragment) { return false; }
+            size = 384;
         }
+        if offset_perspective(mode) {
+            var neutral = mode == VertexColorMode.ZeroOffsetPerspective;
+            path = neutral ? "zero_offset_fragment.spv" : "offset_fragment.spv";
+            digest = neutral ? "ef4f4ec29dd7d853138861a19735f37bf354b33a8b5bb59bb0b75fb2a0cf1729"
+                : "881cb2cfc4e44bb6b685afde279dd95cc429bfa7dbd1c4a3c06310594f98efe5";
+            size = 384;
+        }
+        if !checked_shader_file(vk_create_shader_module, device, path, size, digest, &fragment) { return false; }
     } else {
         if !checked_shader_file(vk_create_shader_module, device, "vertex.spv", 856,
             "5bcb21a74b862fe326274d4e22037deb10767225887ad22cae506354981adef7", &vertex)

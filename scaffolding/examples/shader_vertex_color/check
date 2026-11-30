@@ -3,9 +3,9 @@ set -euo pipefail
 src=$(cd "$(dirname "$0")/../.." && pwd)
 tc=$(realpath "${TOWERC:-$src/../build/native/towerc}")
 export PATH="$("${LLVM_CONFIG:-llvm-config-19}" --bindir):$PATH"
-out=${1:?usage: check OUTPUT_DIRECTORY [--smooth|--perspective|--scaled|--factors]}
-if [[ $# -gt 2 || ($# -eq 2 && $2 != --smooth && $2 != --perspective && $2 != --scaled && $2 != --factors) ]]; then
-    echo 'usage: check OUTPUT_DIRECTORY [--smooth|--perspective|--scaled|--factors]' >&2; exit 2
+out=${1:?usage: check OUTPUT_DIRECTORY [--smooth|--perspective|--scaled|--factors|--offsets]}
+if [[ $# -gt 2 || ($# -eq 2 && $2 != --smooth && $2 != --perspective && $2 != --scaled && $2 != --factors && $2 != --offsets) ]]; then
+    echo 'usage: check OUTPUT_DIRECTORY [--smooth|--perspective|--scaled|--factors|--offsets]' >&2; exit 2
 fi
 mkdir -p "$out"
 cd "$out"
@@ -40,11 +40,15 @@ if [[ $# == 2 ]]; then
     fragment_error='expected smooth fragment input or input multiplied by'
     controls=('vertex:wrong_attribute:expected vertex attributes (x: i16, y: i16, value: f32, position*): f32'
               'fragment:wrong_pointer:expected fragment (value: f32*): f32' "fragment:arithmetic:$fragment_error")
-    if [[ $2 == --scaled || $2 == --factors ]]; then
+    if [[ $2 == --scaled || $2 == --factors || $2 == --offsets ]]; then
         controls+=("fragment:dynamic_factor:$fragment_error" "fragment:repeated_scale:$fragment_error")
     fi
-    if [[ $2 == --factors ]]; then
+    if [[ $2 == --factors || $2 == --offsets ]]; then
         controls+=("fragment:reversed:$fragment_error" 'fragment:subnormal:fragment scale requires a normal f32 literal or positive zero')
+    fi
+    if [[ $2 == --offsets ]]; then
+        controls+=("fragment:reversed_offset:$fragment_error" "fragment:repeated_offset:$fragment_error"
+                   "fragment:scaled_offset:$fragment_error" 'fragment:subnormal_offset:fragment offset requires a normal f32 literal or positive zero')
     fi
     for spec in "${controls[@]}"; do
         IFS=: read -r stage entry diagnostic <<<"$spec"
@@ -62,19 +66,24 @@ if [[ $# == 2 ]]; then
         sha256sum -c smooth.sha256
     done
     captures+=(smooth.rgba)
-    if [[ $2 == --perspective || $2 == --scaled || $2 == --factors ]]; then
+    if [[ $2 != --smooth ]]; then
         compile_stage "$sample/smooth_vertex.tower" vertex perspective perspective_vertex
         captures+=(perspective.rgba)
     fi
-    if [[ $2 == --scaled || $2 == --factors ]]; then
+    if [[ $2 == --scaled || $2 == --factors || $2 == --offsets ]]; then
         compile_stage "$sample/scaled_fragment.tower" fragment attenuate scaled_fragment
         captures+=(scaled.rgba)
     fi
-    if [[ $2 == --factors ]]; then
+    if [[ $2 == --factors || $2 == --offsets ]]; then
         compile_stage "$sample/literal_factors.tower" fragment quarter quarter_fragment
         compile_stage "$sample/literal_factors.tower" fragment three_quarters three_quarter_fragment
         echo '94d9646d31f52b1c86936afd4f80cb4dfac07e6f9f447327ff5a34cbe5657b0c  quarter_fragment.spv' | sha256sum -c -
         captures+=(three_quarter.rgba)
+    fi
+    if [[ $2 == --offsets ]]; then
+        compile_stage "$sample/literal_offsets.tower" fragment brighten offset_fragment
+        compile_stage "$sample/literal_offsets.tower" fragment neutral zero_offset_fragment
+        captures+=(offset.rgba zero_offset.rgba)
     fi
 fi
 
@@ -88,3 +97,6 @@ llc -relocation-model=pic -function-sections -data-sections -filetype=obj frameb
 clang -Wl,--gc-sections,-Map,framebuffer.map,--dependency-file=framebuffer.d framebuffer.o runtime.o \
     "${VULKAN_LOADER:--l:libvulkan.so.1}" -latomic -o framebuffer
 ./framebuffer "${captures[@]}"
+if [[ ${2:-} == --offsets ]]; then
+    cmp perspective.rgba zero_offset.rgba
+fi

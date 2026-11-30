@@ -29,3 +29,19 @@ export fn reversed(value: f32*): f32 {
 export fn subnormal(value: f32*): f32 {
     return *value * 1.0e-40;
 }
+
+export fn reversed_offset(value: f32*): f32 {
+    return 0.125 + *value;
+}
+
+export fn repeated_offset(value: f32*): f32 {
+    return (*value + 0.125) + 0.25;
+}
+
+export fn scaled_offset(value: f32*): f32 {
+    return (*value * 0.5) + 0.125;
+}
+
+export fn subnormal_offset(value: f32*): f32 {
+    return *value + 1.0e-40;
+}
