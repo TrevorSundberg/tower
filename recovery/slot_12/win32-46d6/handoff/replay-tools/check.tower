@@ -1,0 +1,4 @@
+import tower;
+import transition_report;
+extern fn exit(code: i32): void;
+if !transition_report() { exit(1); }
