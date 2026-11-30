@@ -1,0 +1,13 @@
+import tower;
+
+export fn host_score(value: usize): usize { return value * 2; }
+
+struct ScoreConsumer { calls: usize; guest: usize; score: usize; }
+
+fn update_score(consumer: ScoreConsumer*, value: usize): void {
+    if consumer.calls == 0 || value != consumer.guest {
+        consumer.guest = value;
+        consumer.score = host_score(value);
+        consumer.calls++;
+    }
+}

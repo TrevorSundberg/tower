@@ -157668,6 +157668,146 @@ One process served all eleven retained requests in each pair. Each cold
 request had its own process. The next watch trial concerns a candidate
 whose parent directory itself appears or disappears while the script runs.
 
+### Two editable script imports in a single Linux host
+
+Host 2, assignment `75831e06-a933-462d-9a70-3eebc62cb257`. The question
+was whether the ordinary declarations, source submission and input repair
+can maintain two independent publications while a source file belongs to
+both import graphs. The assignment named `26bea5b3`. Before implementation,
+published main was `5e1084a7` and already included the packaging and watcher
+owners' work. The 722cb137 Linux SDK compiled two declarations into a native
+host with two public sessions. It loaded both and printed 18 and 25. The
+SDK sessions use Checked Fast. The retained native reference ran its original
+f6229d1e ELF. The 299 qualification member checks, ten download member
+checks, ten native replies and all ten cumulative GDB entry counts matched.
+The original six entry hits read offsets 0, 1, 1, 1, 1, 1.
+
+The [pair fixture](../scaffolding/tests/script_pair_checks.tower) loads each
+declaration into a stable resolver, with catalog namespaces 1 and 2. Each
+resolver owns its own revision, image, two-byte input and history. The
+coordinator calls begin and finish on frozen files, then reads the actual
+provider invocation counts. A repair uses the ticket for that owner.
+The two consumers use the original native host's score function. A third
+consumer depends only on an independent host input. Each worker joins
+before its resolver can dispose a candidate or retire its old image.
+The closing control submits one final load to each owner and closes it
+while that load is outstanding.
+
+| Submission | Guest values L / R | Compilations L / R | Generations L / R | Guest entries L / R | Score calls L / R |
+| --- | --- | --- | --- | --- | --- |
+| Initial | 18 / 25 | 1 / 1 | 1 / 1 | 1 / 1 | 1 / 1 |
+| Left private leaf | 21 / 25 | 2 / 1 | 2 / 1 | 2 / 1 | 2 / 1 |
+| Shared leaf submitted to left | 24 / 25 | 3 / 1 | 3 / 1 | 3 / 1 | 3 / 1 |
+| Same file submitted to right | 24 / 28 | 3 / 2 | 3 / 2 | 3 / 2 | 3 / 2 |
+| Equal-result expression | 24 / 28 | 4 / 3 | 4 / 3 | 4 / 3 | 3 / 2 |
+| Comment | 24 / 28 | 5 / 4 | 5 / 4 | 5 / 4 | 3 / 2 |
+| Shared invalid name | 24 / 28 | 6 / 5 | 5 / 4 | 5 / 4 | 3 / 2 |
+| Repair byte zero on both owners | 23 / 28 | 6 / 5 | 5 / 4 | 6 / 4 | 4 / 2 |
+| Repair byte one on both owners | 23 / 27 | 6 / 5 | 5 / 4 | 6 / 5 | 4 / 3 |
+| Change independent host input | 23 / 27 | 6 / 5 | 5 / 4 | 6 / 5 | 4 / 3 |
+| Restore exact accepted bytes | 23 / 27 | 6 / 5 | 5 / 4 | 6 / 5 | 4 / 3 |
+| Restore original shared source | 22 / 26 | 7 / 6 | 6 / 5 | 7 / 6 | 5 / 4 |
+| Restore original private source | 19 / 26 | 8 / 6 | 7 / 5 | 8 / 6 | 6 / 4 |
+
+The shared path appeared in both resolvers' observed inputs. Each owner
+checked the edit only on submission. The comment changed source bytes and
+both owners recorded a new entry. Their score consumers reused the equal
+results. The independent consumer ran twice, for inputs 7 and 8. Each
+invalid submission printed the same missing-local diagnostic to stderr.
+The following input repairs entered the surviving machine code and
+observed the changed expression's behavior on odd input. During the
+refusal the static controls built from a separate copy of the last valid
+source. Across the twelve complete rows the test built 24 fresh ordinary
+executables and compared each stdout byte with the retained host's score.
+The GDB trace stopped at 14 machine entries and their one-byte load hooks,
+eight at offset zero and six at offset one. The twelve observed private
+DSO paths were gone after exit. Checked Fast produced the same receipts.
+
+With the normal native Linux build configured, run the following from the
+checkout. Give the oracle an absolute path to the published script SDK's
+`towerc`. A run exclusively creates `pair_trial` beside the test binary.
+Keep failed trial data for diagnosis. The two-provider trials run serially.
+
+```sh
+export PATH="$(llvm-config-19 --bindir):$PATH"
+cmake --build "$TOWER_NATIVE_BUILD" --target tower-script-checks
+"$TOWER_NATIVE_BUILD/tower-script-checks" --pair-native "$PWD/build/script-sdk/towerc"
+"$TOWER_NATIVE_BUILD/tower-script-checks" --pair-checked
+```
+
+A separate GDB run stopped at the ordinary compiler entry and at the
+optimized host instructions that store an incremented consumer count.
+It observed eight left and six right compilations, six left and four
+right score updates, and two independent updates. At a replacement
+entry, GDB listed three loaded images including the previous code. The
+first native build used `ef50249742de43b0e35ccfee03016581c96ea558`.
+Published main advanced to `8e032d12` with retained-unit tests and journal
+changes. Rebuilding the two focused targets on the rebased implementation
+`990cecae` reproduced the test ELF, SHA-256
+`27a8d44181b493ba6daa7d7b430e7765a38ddc0c577339c2efcb5219a1fe0434`.
+The fresh-executable comparison passed again. Three normal repetitions
+allowed the coordinator and resolver worker to run on CPUs 2 and 3.
+
+Host 2 had a Ryzen 5 3600, six cores with SMT, cpuset 0–11 and a quota of
+11.52 CPUs. The timed processes used CPU 2, one resolver worker at a time
+and LLVM 19.1.7. The host-2 timing lock covered each matched series.
+One warm-up per provider preceded four alternating-order pairs. Each
+process ran the same source and input sequence on a warm filesystem with
+the debugger and static oracles off. Median wall / user-plus-system CPU /
+peak RSS were 2.92 s / 2.89 s / 92,054 KiB for native frame-v1 and
+2.70 s / 2.685 s / 91,820 KiB for Checked Fast. The original one-import
+host object and ELF were byte-identical before and after extracting its
+shared score consumer. Over five paired startup, input, unchanged and source
+edit sequences, native median wall was 0.50 / 0.49 s, CPU 0.43 / 0.43 s and
+peak RSS 91,716 / 91,784 KiB. Checked median wall was 0.45 / 0.45 s,
+CPU 0.40 / 0.39 s and peak RSS 81,056 / 81,088 KiB.
+
+The repository's address and thread instrumentation modes each passed the
+ordinary native pair sequence with the expected two diagnostics. Address
+leak detection and halt-on-error were enabled. Link maps identify the
+production runtime allocator and Linux pthread worker in the compiler memory
+archive. The pair object contains address and thread checks in the emitted
+Tower code. Generated guest DSOs, system LLVM and libc were outside the
+instrumented object set. Source-level UBSan has no supported Tower mode.
+Per-allocation charges, parallel compilation across the two owners, automatic
+watching, packaging changes and release qualification were outside this run.
+The initial fixture attempts exposed a reserved parameter name and
+incompatible declarations of libc printf. Using the existing signature passed
+the focused object check. No compiler change was required.
+
+#### Publisher replay of the two native script imports
+
+The coordinator packet for `75831e06` has SHA-256
+`0fea4bdd3be3cb670e6e16eb3e1ef1ebc8a00b798fd53a1eb3dfe10f63996e92`.
+All 221 indexed members matched. The Git bundle advertised an explicit main
+and an original build tag. Importing those named refs recovered the handoff
+after the coordinator fetch helper requested an absent HEAD. The publisher
+ran the supplied check ELF with `--pair-native` and `--pair-checked` in
+separate invocations. Both reproduced every retained stdout row and the two
+expected missing-local diagnostics. All 24 fresh stdout values in the
+worker oracle matched the corresponding retained scores. The debugger's
+machine-entry and byte-load records independently showed eight left and six
+right invocations. Its host update breakpoints counted six left, four right
+and two independent score updates.
+
+The byte-input repair uses recorded loads. The host calls `update_score`
+after each accepted submission, and that helper explicitly compares the
+guest value before calling `host_score`. The counts for score updates
+therefore measure the guarded calculation. Both guests entered on a shared
+comment edit. The trial leaves open whether an instrumented downstream
+Tower function can get the same skips solely from its executed reads.
+The two resolver submissions are independent, so the left value switched
+to 24 while the right still returned 25. A host needing a coherent pair
+must account for the publication boundary when consuming both results.
+
+The worker measured the same one-import host machine code on both source
+revisions. This publication adds a native development check. The public
+Pages package keeps its existing build provenance. At review time the fare
+meter's HTML, JavaScript, stylesheet and Wasm all matched the manifest
+served at tower-lang.org. That manifest differed from the current Pages
+Git manifest. This HTTP check did not exercise a browser or establish
+delivery of newer script or compiler builds.
+
 ### Chromium Rebuild of the imported interpreter on host 10
 
 Assignment 921f01ec starts at 1d4a1cba with the browser candidate on Pages

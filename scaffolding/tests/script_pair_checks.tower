@@ -1,0 +1,178 @@
+import tower;
+import library.testing;
+import library.bytes_types;
+import library.bytes_interface;
+import library.temporal_guest;
+import library.script_import;
+import compiler.execution_history;
+import host.script_resolver;
+import host.script_native_linux;
+import host.driver_platform;
+import host.driver_support;
+import examples.script_import.score_consumer;
+
+extern fn mkdir(path: u8*, mode: u32): i32;
+extern fn chdir(path: u8*): i32;
+extern fn strrchr(text: u8*, ch: i32): u8*;
+extern fn setenv(name: u8*, value: u8*, overwrite: i32): i32;
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fclose(file: void*): i32;
+extern fn memcmp(a: u8*, b: u8*, count: usize): i32;
+extern fn printf(format: u8*, a: usize, b: usize, c: usize, d: usize): i32;
+extern fn puts(text: u8*): i32;
+extern fn fflush(file: void*): i32;
+
+var PairInputSize: usize = 2;
+
+struct PairSide { resolver: ScriptResolver; consumer: ScoreConsumer; entries: usize; }
+struct PairCounts { value: usize; compiles: usize; generation: u64; entries: usize; consumers: usize; }
+
+fn pair_write(path: u8*, text: u8*): void { assert(driver_write_file(path, text, strlen(text)), path); }
+
+fn pair_load(side: PairSide*, input: u8*, wanted: TemporalGuestChange): void {
+    var r = &side.resolver;
+    var first = r.active == null;
+    var old = r.owner.revision;
+    assert(script_begin(r));
+    assert(script_finish(r, first ? input : null, first ? PairInputSize : 0) == wanted && r.worker == null);
+    side.entries += r.load.calls;
+    if wanted != TemporalGuestChange.Recorded { assert(temporal_guest_same(old, r.owner.revision)); }
+    if wanted != TemporalGuestChange.Refused { update_score(&side.consumer, r.owner.history.calls.data[0].result); }
+}
+
+fn pair_image_entries(image: TemporalGuestImage*): usize {
+    return image.native != null ? image.native_invocations : bits(CheckedGuestImage*, image.resource).invocations;
+}
+
+fn pair_repair(side: PairSide*, ticket: TemporalGuestRevision, input: u8*): void {
+    var owner = &side.resolver.owner;
+    var before = pair_image_entries(owner.image);
+    assert(temporal_guest_repair(owner, ticket, input, PairInputSize));
+    side.entries += pair_image_entries(owner.image) - before;
+    update_score(&side.consumer, owner.history.calls.data[0].result);
+}
+
+fn pair_check(name: u8*, side: PairSide*, want: PairCounts): void {
+    var r = &side.resolver;
+    var value = r.owner.history.calls.data[0].result;
+    printf(driver_same(name, "left") ? "left value=%zu" : "right value=%zu", value, 0, 0, 0);
+    printf(" score=%zu compiles=%zu generation=%zu", side.consumer.score, r.compilations, convert(usize, r.owner.revision.generation), 0);
+    printf(" guest_entries=%zu consumer_calls=%zu\n", side.entries, side.consumer.calls, 0, 0);
+    assert(value == want.value && side.consumer.score == value * 2 && r.compilations == want.compiles
+        && r.owner.revision.generation == want.generation && side.entries == want.entries && side.consumer.calls == want.consumers, name);
+}
+
+// Each side uses a separate ordinary executable since both guest modules export script_entry.
+// Read a frozen copy of the last accepted sources while the live edit is invalid.
+fn pair_reference(compiler: u8*, source: u8*, exe: u8*, input: u8*, wanted: usize): void {
+    var build: u8*[7] = {compiler, source, "--jobs", "1", "-o", exe, null};
+    assert(driver_platform_run(&build[0]) == 0, source);
+    assert(setenv("TOWER_PAIR_INPUT", input, 1) == 0 && fflush(null) == 0);
+    var run: u8*[2] = {exe, null};
+    var file = fopen("reference.stdout", "wb"); assert(file != null);
+    var status = driver_platform_test_stdout(&run[0], file);
+    assert(fclose(file) == 0 && status == 0, exe);
+    var actual: ByteBuffer = default; var score: ByteBuffer = default;
+    defer bytes_dispose(&actual); defer bytes_dispose(&score);
+    assert(driver_read_file("reference.stdout", &actual) && host_json_unsigned(&score, convert(u64, wanted))
+        && driver_text(&score, "\n") && actual.length == score.length && memcmp(actual.data, score.data, score.length) == 0, exe);
+    driver_platform_write(1, actual.data, actual.length);
+}
+
+fn pair_row(step: u8*, l: PairSide*, r: PairSide*, left: PairCounts, right: PairCounts,
+    input: u8*, independent: ScoreConsumer*, host_input: usize, compiler: u8*, live_source: bool): void {
+    puts(step);
+    pair_check("left", l, left); pair_check("right", r, right);
+    update_score(independent, host_input);
+    printf("independent input=%zu score=%zu calls=%zu\n", host_input, independent.score, independent.calls, 0);
+    assert(independent.score == host_input * 2 && independent.calls == (host_input == 7 ? 1 : 2));
+    if compiler != null {
+        if !live_source { assert(chdir("accepted") == 0); }
+        pair_reference(compiler, "control_left.tower", "./control_left", input, l.consumer.score);
+        pair_reference(compiler, "control_right.tower", "./control_right", input, r.consumer.score);
+        if !live_source { assert(chdir("..") == 0); }
+    }
+}
+
+fn script_pair_checks(native: bool, compiler: u8*): void {
+    script import "pair_trial/left.tower" as left;
+    script import "pair_trial/right.tower" as right;
+    var l: PairSide = default; var r: PairSide = default;
+    var independent: ScoreConsumer = default;
+    var install = native ? script_native_install : script_checked_install;
+    assert(script_open_with(&l.resolver, left, 1, install)); defer { assert(script_close(&l.resolver)); }
+    assert(script_open_with(&r.resolver, right, 2, install)); defer { assert(script_close(&r.resolver)); }
+    var self: ByteBuffer = default; defer bytes_dispose(&self);
+    assert(driver_platform_executable(&self));
+    *strrchr(self.data, 47) = 0;
+    assert(chdir(self.data) == 0 && mkdir("pair_trial", 448) == 0 && chdir("pair_trial") == 0, "Expected a fresh pair_trial directory");
+    // Only remove the trial directory after acquiring its name exclusively.
+    defer {
+        assert(chdir("..") == 0);
+        var clean: u8*[5] = {"/bin/rm", "-r", "--", "pair_trial", null};
+        assert(driver_platform_run(&clean[0]) == 0);
+    }
+    pair_write("left.tower", "import tower; import shared; import extra; export fn script_entry(p:u8*):usize {return add(p[0])+bonus();}\n");
+    pair_write("right.tower", "import tower; import shared; export fn script_entry(p:u8*):usize {return add(p[1]);}\n");
+    var original_shared = "import tower; fn add(v:u8):usize {return convert(usize,v)+5;}\n";
+    var original_extra = "import tower; fn bonus():usize {return 3;}\n";
+    pair_write("shared.tower", original_shared); pair_write("extra.tower", original_extra);
+    pair_write("control_left.tower", "import tower; import left; extern fn getenv(k:u8*):u8*; var v=script_entry(getenv(\"TOWER_PAIR_INPUT\")); print(v*2);");
+    pair_write("control_right.tower", "import tower; import right; extern fn getenv(k:u8*):u8*; var v=script_entry(getenv(\"TOWER_PAIR_INPUT\")); print(v*2);");
+
+    var input: u8[PairInputSize + 1] = {10,20,0}; var bytes = &input[0];
+    var recorded = TemporalGuestChange.Recorded; var reused = TemporalGuestChange.Reused; var refused = TemporalGuestChange.Refused;
+    pair_load(&l, bytes, recorded); pair_load(&r, bytes, recorded);
+    pair_row("initial", &l, &r, {18,1,1,1,1}, {25,1,1,1,1}, bytes, &independent, 7, compiler, true);
+    assert(l.resolver.owner.history != r.resolver.owner.history && l.resolver.owner.image != r.resolver.owner.image);
+    assert(!temporal_guest_repair(&r.resolver.owner, l.resolver.owner.revision, bytes, PairInputSize));
+    pair_write("extra.tower", "import tower; fn bonus():usize {return 6;}\n");
+    pair_load(&l, bytes, recorded); pair_load(&r, bytes, reused);
+    pair_row("private", &l, &r, {21,2,2,2,2}, {25,1,1,1,1}, bytes, &independent, 7, compiler, true);
+
+    pair_write("shared.tower", "import tower; fn add(v:u8):usize {return convert(usize,v)+8;}\n");
+    pair_load(&l, bytes, recorded);
+    puts("shared submitted left only");
+    pair_check("left", &l, {24,3,3,3,3});
+    pair_check("right", &r, {25,1,1,1,1});
+    pair_load(&r, bytes, recorded);
+    pair_row("shared", &l, &r, {24,3,3,3,3}, {28,2,2,2,2}, bytes, &independent, 7, compiler, true);
+    pair_write("shared.tower", "import tower; fn add(v:u8):usize {return convert(usize,v ^ 1)+7;}\n");
+    pair_load(&l, bytes, recorded); pair_load(&r, bytes, recorded);
+    pair_row("equal result", &l, &r, {24,4,4,4,3}, {28,3,3,3,2}, bytes, &independent, 7, compiler, true);
+    var commented = "import tower; fn add(v:u8):usize {return convert(usize,v ^ 1)+7;} // equal\n";
+    pair_write("shared.tower", commented);
+    pair_load(&l, bytes, recorded); pair_load(&r, bytes, recorded);
+    pair_row("comment", &l, &r, {24,5,5,5,3}, {28,4,4,4,2}, bytes, &independent, 7, compiler, true);
+    if compiler != null {
+        assert(mkdir("accepted", 448) == 0);
+        var save: u8*[9] = {"/bin/cp", "control_left.tower", "control_right.tower", "left.tower", "right.tower",
+            "extra.tower", "shared.tower", "accepted", null};
+        assert(driver_platform_run(&save[0]) == 0);
+    }
+
+    var left_ticket = l.resolver.owner.revision; var right_ticket = r.resolver.owner.revision;
+    pair_write("shared.tower", "import tower; fn add(v:u8):usize {return missing;}\n");
+    pair_load(&l, bytes, refused); pair_load(&r, bytes, refused);
+    pair_row("invalid", &l, &r, {24,6,5,5,3}, {28,5,4,4,2}, bytes, &independent, 7, compiler, false);
+    bytes[0]++;
+    pair_repair(&l, left_ticket, bytes); pair_repair(&r, right_ticket, bytes);
+    pair_row("old input left", &l, &r, {23,6,5,6,4}, {28,5,4,4,2}, bytes, &independent, 7, compiler, false);
+    bytes[1]++;
+    pair_repair(&l, left_ticket, bytes); pair_repair(&r, right_ticket, bytes);
+    pair_row("old input right", &l, &r, {23,6,5,6,4}, {27,5,4,5,3}, bytes, &independent, 7, compiler, false);
+    pair_row("independent input", &l, &r, {23,6,5,6,4}, {27,5,4,5,3}, bytes, &independent, 8, compiler, false);
+    pair_write("shared.tower", commented);
+    pair_load(&l, bytes, reused); pair_load(&r, bytes, reused);
+    pair_row("undo invalid", &l, &r, {23,6,5,6,4}, {27,5,4,5,3}, bytes, &independent, 8, compiler, true);
+    pair_write("shared.tower", original_shared);
+    pair_load(&l, bytes, recorded); pair_load(&r, bytes, recorded);
+    pair_row("undo shared", &l, &r, {22,7,6,7,5}, {26,6,5,6,4}, bytes, &independent, 8, compiler, true);
+    pair_write("extra.tower", original_extra);
+    pair_load(&l, bytes, recorded); pair_load(&r, bytes, reused);
+    pair_row("undo private", &l, &r, {19,8,7,8,6}, {26,6,5,6,4}, bytes, &independent, 8, compiler, true);
+    assert(!temporal_guest_repair(&l.resolver.owner, left_ticket, bytes, PairInputSize)
+        && !temporal_guest_repair(&r.resolver.owner, right_ticket, bytes, PairInputSize));
+    assert(script_begin(&l.resolver) && script_close(&l.resolver) && l.resolver.worker == null && l.resolver.active == null);
+    assert(script_begin(&r.resolver) && script_close(&r.resolver) && r.resolver.worker == null && r.resolver.active == null);
+}
