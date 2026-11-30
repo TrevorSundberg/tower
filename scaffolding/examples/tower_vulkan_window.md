@@ -57,6 +57,14 @@ For a bounded run, use `--frames 120`. Select an enumerated physical device with
 | `--desktop` | Borderless fullscreen at the desktop timing |
 | `--exclusive W H NUM DEN` | Fullscreen at an enumerated resolution and rational refresh in Hz, e.g. `--exclusive 1920 1080 60000 1001` on a display advertising that timing |
 
+To find a timing, run the source-built executable with `--list-display-modes` as its sole argument. It prints the SDL driver and each display's ID, name, current and desktop timings, and fullscreen offers in SDL order. Copy an entire `--exclusive` line for the display where the window will open. For example, if the listing includes `--exclusive 800 600 60000 1000`, run:
+
+```sh
+"$out/tower_vulkan_window" --exclusive 800 600 60000 1000 --frames 120
+```
+
+Dimensions are pixels. The last two integers preserve SDL's refresh fraction in Hz. An unspecified refresh prints as `0 0`. A display with no fullscreen offers reports `mode_count=0`. Listing opens no window and exits before setting a mode or starting Vulkan. On Windows use `tower_vulkan_window.exe --list-display-modes`. From a rebuilt macOS bundle run `"./Tower Vulkan Window.app/Contents/MacOS/TowerVulkanWindow" --list-display-modes` in Terminal.
+
 Use `--exclusive 1920 1080 0 0` to take the first 1920×1080 timing in SDL's preferred order on the window's current display. A specified refresh must match exactly as a fraction. Either both rate fields are zero or both are positive. The selector retains the chosen display ID and timing and checks them after SDL synchronizes the window. SDL or window-manager refusal exits 1. [Display-mode matching policy](../library/graphics/display_mode.tower)
 
 `window_state` returns the current display ID, logical geometry, drawable pixel size, minimized flag, decorations through the effective mode, and current and desktop timing. `window_set_mode` checks the effective state after SDL synchronizes with the window manager. The caller can save the floating window mode and request it again when leaving fullscreen. SDL restores the floating geometry. On X11 outputs named `VNC-*`, Tower refuses a different exclusive timing before requesting the transition. This backend lost the SDL display identity and original desktop timing on TigerVNC with SDL 3.2.24 and 3.4.20. Exclusive mode at the current timing works. [Native window operations](../library/graphics/native_window.tower)

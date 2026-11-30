@@ -160141,3 +160141,61 @@ loop. The shared fare project requests its two-byte snapshot in one read.
 Worker 13d462b6 will exercise a valid snapshot arriving in two writes and
 observe actual callback entries and published output across successive
 edits. This evidence-only change has no runtime performance impact.
+## Discovering exclusive timings from the native window
+
+Host 2 inspected Tower main `1793810e`. The ordinary Windows entry forwards
+to the same main as Linux. The macOS bundle has its own shader setup.
+The platform observers could enumerate modes, but the application accepted
+only a timing supplied by the caller. Its original `--list-display-modes`
+invocation returned usage status 2. Source `769f37b7`, based on public
+`cc1c604e`, adds the standalone option at both entry points. After SDL video
+initialization it visits the display IDs and the modes in SDL's order.
+It prints a copyable request for each offer using the same timing conversion
+as selection. The mode and display arrays have separate scopes. Current,
+desktop and individual mode pointers are borrowed. [Application and commands](../scaffolding/examples/tower_vulkan_window.md#build-and-open)
+
+The source-built Linux x64 game used the checked-in compiler (SHA-256
+`45cf8ad49f7f419825f096068183ea3b49ed9b865b6a8373621264d739926f3e`),
+one compile worker and the SDL 3.2.24 library from the published
+`5824adeb` game archive. Rebuilding after the rebase reproduced the
+object and executable byte for byte. The executable SHA-256 is
+`78740705414ed87ea1972b16c863e756eeff43ca818d7892087b051072542fd1`.
+Both display policy tests passed. X11 and Wayland listings succeeded
+with a missing Vulkan ICD. A wrapper would abort on SDL window creation.
+
+| Virtual Linux desktop | Listing and ordinary application result |
+| --- | --- |
+| TigerVNC 1.12.0 and Openbox | VNC-0 offered 13 modes. Copying `--exclusive 1280 800 61440000 1024000` granted mode 3. A temporary XRandR modeline with a 60 MHz clock and totals 1300 × 770 added `--exclusive 1152 720 60000000 1001000` (60000/1001 Hz). Selecting it reached the VNC desktop-restoration refusal and exited 1. Requesting 60/1 for the same size exited 1 as unavailable. Removing the modeline restored the original list. |
+| Weston 10.0.1 desktop shell on the headless backend | The headless display offered seven modes. Copying `--exclusive 800 600 60000 1000` granted mode 3 and an 800×600 drawable. The compositor reported 1280×800 at 60 Hz before and after exit. An earlier kiosk-shell trial refused the alternate drawable. |
+| Two-output Weston on its X11 backend | SDL returned IDs 3 and 4 with the same name and one 640×480 offer each. The ownership control observed two mode-list frees and one display-list free. Forcing the second mode query to fail reported SDL's invalid-display error, exited 1 and released both acquired arrays once. |
+| SDL dummy | The real driver reported unknown refresh as `0 0`, zero fullscreen offers and status 0. A separate control returned a non-null empty display array and observed one free and status 0. A null display array instead produced the enumeration error and status 1. |
+
+Both granted runs used Mesa 22.3.6 llvmpipe (LLVM 15.0.6), completed 160
+frames, and yielded RGB (255,255,255) at the castle center and (32,159,191)
+at the background sample in independent 1280×800 captures. XRandR and
+Wayland output queries matched their pre-launch desktop timings after
+exit. These are virtual desktop observations. Physical scanout, hardware
+timings and live macOS and Windows listings remain unqualified. The
+Win64 entry and both macOS bundle targets compiled to objects.
+
+On the Ryzen 5 3600, five fresh-process samples after a warm-up alternated
+the base and candidate on the same 12-frame X11 exclusive input, with
+`LP_NUM_THREADS=1` and identical stdout. With affinity to CPU 2, median
+wall / CPU / peak KiB were 0.27 s / 0.09 s / 65728 before and
+0.29 s / 0.09 s / 66104 after. With CPUs 2–5 the respective medians
+were 0.28 s / 0.10 s / 65424 and 0.27 s / 0.09 s / 65764.
+The new 13-mode query took 0.03 s wall and 0.02 s CPU in both sets
+(6532 and 6544 KiB median peak). The query runs on SDL's video thread.
+The 10 ms timer resolution and overlapping launch times limit this comparison.
+
+The Tower application IR was instrumented with LLVM 19 ASan/leak checking
+and separately with TSan. Both returned the ordinary listing on X11,
+Wayland and dummy. The foreign SDL library and the link runtime were
+outside this instrumentation. The Tower instrumentation tool has no
+UBSan mode. The first Weston invocation needed a module map for the
+private Debian extraction. The first ownership fixture used mutable
+top-level library state and failed compilation. The completed fixture
+keeps its state in SDL properties. Packet
+`2c6687aa-f188-445e-85ba-cd7fb76d8687.tar.gz` contains the local Git
+bundle, commands, raw output, failure controls, screenshots, timings and
+link maps for manager review.

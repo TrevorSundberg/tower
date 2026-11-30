@@ -8,19 +8,27 @@ extern fn fflush(stream: void*): i32;
 
 var VkDeviceLost: i32 = -4;
 
+fn readback_text(text: u8*): void {
+    while *text != 0 { putchar(convert(i32, *text)); text++; }
+}
 fn readback_label(label: u8*): void {
-    while *label != 0 { putchar(convert(i32, *label)); label++; }
+    readback_text(label);
     putchar(convert(i32, *"="));
 }
-fn readback_decimal(value: u32): void {
-    var text: u8[11];
-    var end = sizeof(decltype(text)) - 1;
+var ReadbackDecimalBuffer: type = u8[11];
+fn readback_format_decimal(value: u32, buffer: ReadbackDecimalBuffer*): u8* {
+    var end = sizeof(ReadbackDecimalBuffer) - 1;
+    var text = &(*buffer)[0];
     text[end] = 0;
     loop {
         text[--end] = *"0" + convert(u8, value % 10);
         value /= 10; if value == 0 { break; }
     }
-    puts(&text[end]);
+    return &text[end];
+}
+fn readback_decimal(value: u32): void {
+    var buffer: ReadbackDecimalBuffer;
+    puts(readback_format_decimal(value, &buffer));
 }
 fn readback_number(label: u8*, value: u32): void {
     readback_label(label); readback_decimal(value);
