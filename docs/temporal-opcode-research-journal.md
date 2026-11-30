@@ -158155,3 +158155,52 @@ are ancestors of main. The pre-existing fare manifest also cites
 `5dd55cf6` as the source of a separate archived native test client.
 That revision is available in the publisher checkout and has five
 commits outside main. Its evidence is recorded under `6ec28899`.
+
+## Jenkins 141 project picker on desktop and mobile
+
+Build 141 checked out `795116093c8d4e45c0a4be95dfaa1a8a97ad8461`. Both
+failures stopped at the opening picker assertion in `projects.spec.mjs`.
+The 10-second retries consistently found 15 options. Jenkins reported 256
+browser passes, two skips and these two failures. Archiving was skipped.
+This repeats the symptom recorded for build 139.
+
+Commit `91053dc1` raised the expected count to 14 when it added the Tests
+example. Commit `1ccf7a01` then added Editable script to the asset packager.
+The resulting catalog has 12 single-file examples and two multi-file examples.
+On a fresh browser profile the app seeds all 14 from `examples.json` and adds
+`tower:compiler` from the compiler recipe. The test now compares the sorted
+option values with all packaged IDs plus the compiler ID. It requires Match,
+Collections and Editable script explicitly. Missing, extra or substituted
+picker entries produce an ID-level diff.
+
+Host 10 served Pages tree contents from commit `cb0bd4e5` on loopback, omitting
+the download archives. The app module embedded in its source map matched
+the assigned checkout byte for byte. The catalog SHA-256 was
+`24a22d9fde2d40e6d4d871129f80efe62b8eb4931fe53dc926d11432a404bb15`.
+From `playground`, the selection was
+`node node_modules/playwright/cli.js test projects.spec.mjs --grep 'projects own folders' --workers=1 --reporter=line`.
+Both original profiles failed with 14 expected and 15 observed. With the
+assertion change both completed the project edits, switches, reload and
+backend output checks. Both also passed together with `--workers=2`.
+
+The serial runs used one sample per revision, fresh browser contexts and
+the same local assets, AMD EPYC 7302 host (32 visible CPUs, 15.36-CPU quota),
+Node 24.22.3, Playwright 1.65.1 and headless Chromium 159.0.8154.6.
+Before/after wall seconds were 31.874/27.401, user seconds 12.930/18.544,
+system seconds 3.813/9.885 and child-process maximum RSS 272088/423552 KiB.
+The failed trials spent time retrying the assertion and exited before
+guest execution, so these timings cannot establish a runtime speedup.
+Only the browser test changed. Compiler instrumentation and allocation
+measurements do not apply. The full Jenkins rerun and archive remain open.
+
+The publisher verified all 19 indexed files in the #141 repair packet and
+all 162 in the guest import packet. The repaired browser test and the
+catalog used for its passing desktop and mobile runs match the integrated
+test and the candidate distribution. The 194 loopback responses agree
+with the candidate manifest, including the response for the manifest
+itself. The verifier omitted the empty hosting marker from HTTP requests;
+the publisher checked its Git bytes separately. All seven modules in the
+Linux supplement match their Tower sources. Replacing the single guest
+module row with its previous text reproduces the complete previous
+editable compiler recipe. The browser packaging worker can use these
+checks to preserve the revised public library on its next release.
