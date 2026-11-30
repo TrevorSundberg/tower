@@ -1,0 +1,14 @@
+import tower;
+import compiler.units.entities;
+
+export fn mix_word(x: u32): u32 {
+    return (x * 17 + 34) ^ 51;
+}
+
+export fn twice_word(x: u32): u32 {
+    return x + x;
+}
+
+export fn divide_word(x: u32): u32 {
+    return x / 3;
+}
