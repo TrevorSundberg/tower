@@ -7,6 +7,17 @@ import .library.work_buffer_types;
 import .library.work_budget_types;
 
 // Private derived cache layout shared by its encoder and focused ownership tests.
+var FMConstant: usize = 0;
+var FMMove: usize = 1;
+var FMLocalAddress: usize = 2;
+var FMLoad: usize = 4;
+var FMStore: usize = 5;
+var FMConvert: usize = 7;
+var FMReturn: usize = 16;
+var FMLocalLoad: usize = 19;
+var FMSignExtend: usize = 21;
+var FMIntegerBinaryBase: usize = 64;
+var FMIntegerTypeCount: usize = 8;
 var FMDirectCall: usize = 15;
 var FMIndirectCall: usize = 25;
 var FMWideInstruction: usize = 255;

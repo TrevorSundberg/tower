@@ -15,8 +15,6 @@ import .library.work_vector;
 import .library.work_budget_types;
 import .library.float_bits;
 
-var FMIntegerBinaryBase: usize = 64;
-var FMIntegerTypeCount: usize = 8;
 var FMUInt8: usize = 0;
 var FMUInt32: usize = 1;
 var FMInt32: usize = 2;
@@ -187,7 +185,7 @@ fn fm_constant(f: FMState*, value: u64): usize {
         fm_append(f, &f.constants, value);
     }
     var result = fm_register(f);
-    fm_emit(f, 0, result, index, 0);
+    fm_emit(f, FMConstant, result, index, 0);
     return result;
 }
 
@@ -422,9 +420,9 @@ fn fm_address(f: FMState*, node: void*): usize {
             var right = im_node(n.right);
             if im_type_signed(&right.type) {
                 var copied = fm_register(f);
-                fm_emit(f, 1, copied, delta, 0);
+                fm_emit(f, FMMove, copied, delta, 0);
                 delta = copied;
-                fm_emit(f, 21, delta, fm_tag(&right.type), 0);
+                fm_emit(f, FMSignExtend, delta, fm_tag(&right.type), 0);
             }
             var size = fm_constant(f, convert(u64, im_type_size(&n.type)));
             var scaled = fm_register(f);
@@ -441,7 +439,7 @@ fn fm_address(f: FMState*, node: void*): usize {
     if n.binding != null {
         binding = im_node(n.binding);
     }
-    var op: usize = 2;
+    var op: usize = FMLocalAddress;
     if binding.global {
         op = 3;
     }
@@ -511,7 +509,7 @@ fn fm_value(f: FMState*, node: void*): usize {
             binding = im_node(n.binding);
         }
         var result = fm_register(f);
-        var op: usize = 19;
+        var op: usize = FMLocalLoad;
         if binding.global {
             op = 23;
         }
@@ -528,7 +526,7 @@ fn fm_value(f: FMState*, node: void*): usize {
     if place {
         var address = fm_address(f, node);
         var result = fm_register(f);
-        fm_emit(f, 4, result, address, im_type_size(&n.type));
+        fm_emit(f, FMLoad, result, address, im_type_size(&n.type));
         return result;
     }
     if n.kind == KCall {
@@ -544,7 +542,7 @@ fn fm_value(f: FMState*, node: void*): usize {
         for(; i != n.items.length; i++) {
             var arg = fm_value(f, n.items.data[i]);
             var dest = first + i;
-            fm_emit(f, 1, dest, arg, 0);
+            fm_emit(f, FMMove, dest, arg, 0);
         }
         if n.value == null { fm_emit(f, FMDirectCall, result, fm_function(f, n.binding), first); }
         else {
@@ -560,7 +558,7 @@ fn fm_value(f: FMState*, node: void*): usize {
         var pointer = fm_value(f, n.left);
         var count = fm_value(f, n.right);
         var result = fm_register(f);
-        fm_emit(f, 1, result, pointer, 0);
+        fm_emit(f, FMMove, result, pointer, 0);
         var op: usize = 8;
         if n.kind == KReallocate {
             op = 9;
@@ -580,11 +578,11 @@ fn fm_value(f: FMState*, node: void*): usize {
         pointer = im_and(pointer, arithmetic);
         if pointer {
             var scaled = fm_register(f);
-            fm_emit(f, 1, scaled, right, 0);
+            fm_emit(f, FMMove, scaled, right, 0);
             right = scaled;
             var right_node = im_node(n.right);
             if im_type_signed(&right_node.type) {
-                fm_emit(f, 21, right, fm_tag(&right_node.type), 0);
+                fm_emit(f, FMSignExtend, right, fm_tag(&right_node.type), 0);
             }
             var size = fm_constant(f, convert(u64, im_pointee_size(&input.type)));
             fm_emit(f, FMIntegerBinaryBase + convert(usize, OMul) * FMIntegerTypeCount + FMUInt64, right, right, size);
@@ -609,7 +607,7 @@ fn fm_value(f: FMState*, node: void*): usize {
         var index = f.conversions.length;
         fm_push(FMConversion, f, &f.conversions, &descriptor);
         var result = fm_register(f);
-        fm_emit(f, 7, result, value, index);
+        fm_emit(f, FMConvert, result, value, index);
         return result;
     }
     // Bits preserves exactly the same width by the foundation verifier.
@@ -671,13 +669,13 @@ fn fm_statement(f: FMState*, node: void*, breaks: work_vector(usize)*, continue_
             if slot != 0 {
                 var value = fm_value(f, n.value);
                 slot--;
-                fm_emit(f, 1, slot, value, 0);
+                fm_emit(f, FMMove, slot, value, 0);
                 return;
             }
             var dest = fm_address(f, target);
             var value = fm_value(f, n.value);
             var target_node = im_node(target);
-            fm_emit(f, 5, dest, value, im_type_size(&target_node.type));
+            fm_emit(f, FMStore, dest, value, im_type_size(&target_node.type));
         }
         return;
     }
@@ -714,7 +712,7 @@ fn fm_statement(f: FMState*, node: void*, breaks: work_vector(usize)*, continue_
         return;
     }
     if n.kind == KReturn {
-        fm_emit(f, 16, fm_value(f, n.value), 0, 0);
+        fm_emit(f, FMReturn, fm_value(f, n.value), 0, 0);
         return;
     }
     if n.kind == KPrint {
@@ -770,7 +768,7 @@ export fn fast_interpreter_prepare(root: void*, pointer_bytes: usize, budget: Wo
             fm_pin_locals(f, i, body);
             if fm_build_ok(f) { fm_statement(f, body, null, 0); }
             f.next_register = f.pinned;
-            fm_emit(f, 16, fm_constant(f, 0), 0, 0);
+            fm_emit(f, FMReturn, fm_constant(f, 0), 0, 0);
         }
         if fm_build_ok(f) { f.functions.data[i].registers = f.max_register; }
     }
@@ -1003,17 +1001,17 @@ fn fm_step(m: IMState*, f: FMState*, run: FMActivation*, budget: usize): void {
             r[a] = fm_binary(m, op, r[b], r[c]);
         }
         else {
-            var selected = op == 0;
+            var selected = op == FMConstant;
             if selected {
                 r[a] = f.constants.data[b];
             }
             else {
-                selected = op == 1;
+                selected = op == FMMove;
                 if selected {
                     r[a] = r[b];
                 }
                 else {
-                    selected = op == 2;
+                    selected = op == FMLocalAddress;
                     if selected {
                         var address = run.base + b;
                         r[a] = convert(u64, address);
@@ -1025,7 +1023,7 @@ fn fm_step(m: IMState*, f: FMState*, run: FMActivation*, budget: usize): void {
                             r[a] = convert(u64, address);
                         }
                         else {
-                            selected = op == 4;
+                            selected = op == FMLoad;
                             if selected {
                                 r[a] = im_load_size(m, r[b], c, 0);
                             }
@@ -1035,7 +1033,7 @@ fn fm_step(m: IMState*, f: FMState*, run: FMActivation*, budget: usize): void {
                                     im_write_size(m, r[a], r[b], c, 0);
                                 }
                                 else {
-                                    selected = op == 7;
+                                    selected = op == FMConvert;
                                     if selected {
                                         var conversion = &f.conversions.data[c];
                                         var result = im_convert_value(m, r[b], conversion.from, conversion.to, 0);
@@ -1101,7 +1099,7 @@ fn fm_step(m: IMState*, f: FMState*, run: FMActivation*, budget: usize): void {
                                                                 fm_call(m, f, run, a, b, c, 0);
                                                             }
                                                             else {
-                                                                selected = op == 16;
+                                                                selected = op == FMReturn;
                                                                 if selected {
                                                                     var value = r[a];
                                                                     m.stack = run.base;
@@ -1133,7 +1131,7 @@ fn fm_step(m: IMState*, f: FMState*, run: FMActivation*, budget: usize): void {
                                                                             r[a] = im_read_uncached(m, node, im_node(node), 0);
                                                                         }
                                                                         else {
-                                                                            var fm_condition_34 = op == 19;
+                                                                            var fm_condition_34 = op == FMLocalLoad;
                                                                             var fm_condition_35 = op == 23;
 
                                                                             selected = im_or(fm_condition_34, fm_condition_35);
@@ -1146,7 +1144,7 @@ fn fm_step(m: IMState*, f: FMState*, run: FMActivation*, budget: usize): void {
                                                                                 r[a] = im_load_size(m, convert(u64, address), c, 0);
                                                                             }
                                                                             else {
-                                                                                selected = op == 21;
+                                                                                selected = op == FMSignExtend;
                                                                                 if selected {
                                                                                     r[a] = bits(u64, fm_sign(r[a], b));
                                                                                 }

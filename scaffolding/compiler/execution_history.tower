@@ -1,5 +1,6 @@
 import tower;
 import execution_session;
+import checked_fast_observation;
 import fast_interpreter_types;
 import .library.work_vector_types;
 import .library.work_vector;
@@ -179,4 +180,20 @@ fn execution_guest_install(catalog: TemporalGuestCatalog*, image: TemporalGuestI
         record: execution_guest_record, pointer_bytes: program.program.pointer_bytes, ..default };
     if !temporal_guest_install(catalog, image, binding) { execution_guest_release(binding.resource); return false; }
     return true;
+}
+
+// The candidate session owns the nodes borrowed by fast until it transfers the
+// cache to a checked image or disposes it before closing the session.
+struct CheckedGuestProduct { fast: FMState*; root_frame: usize; }
+
+fn execution_guest_result_same(image: TemporalGuestImage*, ticket: TemporalGuestRevision, candidate: CheckedGuestProduct*): bool {
+    if image.record != execution_guest_record || candidate.fast == null { return false; }
+    var checked = bits(CheckedGuestImage*, image.resource);
+    var root = sem_get(checked.root);
+    if root.frame_size != candidate.root_frame { return false; }
+    var entry = root.items.data[ticket.item];
+    foreach (var old in &checked.prepared) {
+        if old.functions.data[0].node == entry { return checked_fast_result_same(old, candidate.fast); }
+    }
+    return false;
 }

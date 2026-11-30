@@ -142,7 +142,13 @@ fn timed_guest_publish(owner: TemporalGuestOwner*, image: TemporalGuestImage*, t
         convert(usize, elapsed), convert(usize, cpu), convert(usize, after[4]), 0);
 }
 
-fn checked_image_leases(a: ExecutionHistory*, first: usize, b: ExecutionHistory*, second: usize, budget: WorkBudget*): void {
+fn checked_image_leases(a: ExecutionHistory*, first: usize, b: ExecutionHistory*, second: usize, budget: WorkBudget*, modules: void*): void {
+    var probe_session: ExecutionSession = default;
+    var probe_source = "import tower; /* shifted */ fn add(x:u8):usize{return convert(usize,x)+11;} fn pick(p:u8*):usize{return add(p[p[0]]);}";
+    var width = sem_get(a.root).type.pointer_bytes;
+    execution_compile(&probe_session, probe_source, width, modules);
+    var probe_root = sem_get(probe_session.program.root);
+    var index = item_index(probe_root, KFunction, "pick");
     var baseline = budget.used_bytes;
     var live = budget.live;
     var catalog: TemporalGuestCatalog = { namespace_id: 5, ..default };
@@ -170,6 +176,16 @@ fn checked_image_leases(a: ExecutionHistory*, first: usize, b: ExecutionHistory*
     var shared = bits(HistoricalEntry*, peer.history.captures.data + peer.history.calls.data[0].argument_offset).prepared;
     execution_check(old_code.prepared.length == 1 && captured == old_code.prepared.data[0]
         && shared == captured, "two histories capture the same image-owned instructions");
+    // Observe a new checked product while both histories still lease old.
+    // Keep the comparison scratch in the candidate world until after the read.
+    var failure: FMPreparationError = default;
+    var product: CheckedGuestProduct = { root_frame: probe_root.frame_size,
+        fast: fast_interpreter_prepare(probe_root.items.data[index], convert(usize, width), probe_session.machine.budget, &failure) };
+    execution_check(product.fast != null && temporal_guest_observes_same(&owner, ticket.profile, ticket.fuel, width,
+        &product, execution_guest_result_same), "same observed execution across independent checked roots");
+    execution_check(!temporal_guest_observes_same(&owner, ticket.profile, 1, width, &product, execution_guest_result_same)
+        && old_code.invocations == 2 && old.users == 2 && owner.history != peer.history, "observation retains both leases and checks fuel");
+    fast_interpreter_dispose(bits(void*, product.fast));
     var original = owner.history;
     var exhausted = successor;
     exhausted.fuel = 1;
@@ -200,6 +216,7 @@ fn checked_image_leases(a: ExecutionHistory*, first: usize, b: ExecutionHistory*
         first_bytes - baseline, peer_bytes - first_bytes, failed_bytes - peer_bytes, budget.used_bytes - baseline, budget.live - live);
     execution_check(peer_bytes == first_bytes && failed_bytes == peer_bytes && budget.used_bytes == baseline
         && budget.live == live, "one preparation per image entry and all image allocations released");
+    execution_session_close(&probe_session);
 }
 
 fn owner_checks(request: DriverRequest*, width: u32): void {
@@ -213,7 +230,7 @@ fn owner_checks(request: DriverRequest*, width: u32): void {
     var b: ExecutionHistory = default;
     var first = owned_pick(&a, "import tower; fn add(x:u8):usize{return convert(usize,x)+11;} fn pick(p:u8*):usize{return add(p[p[0]]);}", width, modules);
     var second = owned_pick(&b, "import tower; fn add(x:u8):usize{return convert(usize,x)+19;} fn pick(p:u8*):usize{return add(p[p[0]]);}", width, modules);
-    checked_image_leases(&a, first, &b, second, &budget);
+    checked_image_leases(&a, first, &b, second, &budget, modules);
     var original = initial_input(a.history, 0, 1);
     initial_input(a.history, 1, 3);
     initial_input(b.history, 0, 2);
