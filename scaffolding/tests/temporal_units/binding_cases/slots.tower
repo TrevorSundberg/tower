@@ -1,0 +1,6 @@
+import tower;
+
+fn combine(a: i32, b: i32): i32 { return 20 + a - b; }
+export fn independent(x: i32): i32 { print(x); return combine(9, 3); }
+export fn reached(x: i32): i32 { return 4; }
+export fn cold(x: i32): i32 { return 7; }

@@ -451,3 +451,23 @@ llvm-objcopy-19 --redefine-sym main=tower_host_unused_main "$w/host.o" "$w/host-
 clang-19 -Wl,--gc-sections "$w/edits.o" "$w/host-library.o" -o "$w/shadow-edits"
 "$w/shadow-edits" list
 ```
+## Fresh-world lexical bindings
+
+The experimental `binding-probe RESOURCE_ROOT ENTRY OBJECT.o` mode takes
+the same requests as `import-probe`. At each actual lexical lookup it
+validates a table slot in the reached scope. The unit owns a temporal history
+of the selected declaration index and the negative scopes traversed before it.
+At the type read the checker uses the current function's declaration.
+With `TOWER_UNIT_TRACE=1`, `previous_slots` counts validated table hints
+and `previous_results` counts selections that needed zero historical callback
+executions on a later build. `bodies` still counts actual Body kernel jobs.
+Both counters can be positive on the same request.
+
+The `binding_cases` sources exercise scope shadowing, parameter order,
+loops, repeated reads and a source-position value. Import a copy of each
+as the provider on a live connection and compare each reply with the ordinary
+compiler. The evidence packet for 7323a45a includes the driver, commands and
+named probes. The `binding_checks.tower` executable takes five reply files
+in order: the current long edit, the original transfer and cold-reference
+long edit, and the two source-position builds. It checks the measured
+admission boundary independently of the client.

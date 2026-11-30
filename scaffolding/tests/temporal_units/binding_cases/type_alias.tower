@@ -1,0 +1,9 @@
+import tower;
+var Amount: type = u8;
+fn successor(x: Amount): Amount { return x + 1; }
+export fn independent(x: i32): i32 {
+    print(x);
+    return convert(i32,successor(255));
+}
+export fn reached(x: i32): i32 { return 4; }
+export fn cold(x: i32): i32 { return 7; }

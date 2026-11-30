@@ -15,8 +15,9 @@ import disk_session;
 // Opt-in native two-unit frontend client. Read one 'b' per build. Complete
 // withdrawal/emission before replying. EOF closes both joined owners.
 export fn main(argc: i32, argv: u8**): i32 {
-    if argc == 5 && strcmp(argv[1], "library-edge") == 0 { return library_edge(argv[2], argv[3], argv[4], false); }
-    if argc == 5 && strcmp(argv[1], "import-probe") == 0 { return library_edge(argv[2], argv[3], argv[4], true); }
+    if argc == 5 && strcmp(argv[1], "library-edge") == 0 { return library_edge(argv[2], argv[3], argv[4], false, false); }
+    if argc == 5 && strcmp(argv[1], "import-probe") == 0 { return library_edge(argv[2], argv[3], argv[4], true, false); }
+    if argc == 5 && strcmp(argv[1], "binding-probe") == 0 { return library_edge(argv[2], argv[3], argv[4], true, true); }
     if argc != 6 { driver_error("usage: ", "unit-driver direct|retained|products|bytes|body|body-products RESOURCE_ROOT ENTRY LIBRARY OUT_DIR"); return 2; }
     var start = now();
     var combined = strcmp(argv[1], "body-products") == 0;

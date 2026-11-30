@@ -127,6 +127,7 @@ struct SemanticLowerSelection {
 }
 
 struct SemanticContext {
+    binding_hooks: SemanticBindingHooks*;
     integer_arguments: bool;
     editor: SemanticEditor*;
     type_uses: void*;
@@ -224,4 +225,12 @@ struct SemanticContext {
     flow_count: usize;
     flow_dependencies: vector(void*);
     attribute_sources: vector(void*)*;
+}
+
+// Optional lookup for one reached scope. Its return has the same contract as
+// sem_lookup_table. Each table belongs to the calling worker's lexical scope.
+// The caller alone advances to the parent scope and requests a declaration.
+struct SemanticBindingHooks {
+    owner: void*;
+    lookup: function(void*, void*, void*, void*, SemanticTable*, u8*, usize);
 }

@@ -1064,6 +1064,7 @@ fn sem_function_reference(c: SemanticContext*, source: void*, name: void*): bool
     return true;
 }
 
+
 fn sem_lookup(c: SemanticContext*, n: void*): void* {
     if sem_editor_capture(c, n, 1, null) {
         return null;
@@ -1071,11 +1072,13 @@ fn sem_lookup(c: SemanticContext*, n: void*): void* {
     var name: u8* = sem_identifier(c, n);
     if !sem_ok(c) { return default; }
     var scope: SemanticScope* = c.scope;
+    var depth: usize = 0;
     loop {
         if scope == null {
             break;
         }
-        var found: void* = sem_lookup_table(scope.names, name);
+        var found = c.binding_hooks == null ? sem_lookup_table(scope.names, name)
+            : c.binding_hooks.lookup(c.binding_hooks.owner, c.current, n, scope.names, name, depth);
         if found != null {
             if sem_declaration_type(c, found) {
                 return found;
@@ -1083,6 +1086,7 @@ fn sem_lookup(c: SemanticContext*, n: void*): void* {
             return null;
         }
         scope = scope.parent;
+        depth++;
     }
     var found: void* = sem_resolve(c, c.globals, n, name);
     if found != null {

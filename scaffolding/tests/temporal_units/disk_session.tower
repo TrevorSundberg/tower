@@ -9,6 +9,7 @@ import ..library.work_gate;
 import support;
 import file_inputs;
 import body_repair;
+import binding_history;
 
 extern fn getchar(): i32;
 extern fn fflush(stream: void*): i32;
@@ -17,6 +18,7 @@ struct DiskUnit {
     path: u8*;
     batch: void*;
     inputs: UnitFileInputs;
+    bindings: BindingHistory;
     counts: Counts;
     builds: usize;
     content_revision: u64;
@@ -29,6 +31,7 @@ struct DiskSession {
     retained: bool;
     body: bool;
     import_probe: bool;
+    binding_probe: bool;
     trace: bool;
     resources: u8*;
     bedrock: ByteBuffer;
@@ -40,6 +43,7 @@ fn release_unit(unit: DiskUnit*): void {
     frontend_units_close(unit.batch);
     unit.batch = null;
     finish_inputs(&unit.inputs, false);
+    prune_bindings(&unit.bindings, false);
 }
 
 // Input files are frozen from the client's build byte to the reply. Standard
@@ -97,7 +101,27 @@ fn refresh(session: DiskSession*, unit: DiskUnit*, library: bool): bool {
             frontend_modules_observe_disk(env, bits(void*, &unit.inputs), observe_input);
         }
         if session.trace { compiler_world_grammar(world).observer = { context: bits(void*, &unit.counts), event: observe }; }
+        if session.binding_probe {
+            var store = &unit.bindings;
+            store.generation = unit.builds; store.failed = false;
+            store.scope_reads = 0; store.lookups = 0; store.slot_hits = 0; store.cutoffs = 0; store.corrections = 0; store.reads = 0;
+            *compiler_world_binding_hooks(world) = {owner:bits(void*, store), lookup:lookup_binding};
+        }
         while !frontend_units_step(unit.batch, true) {}
+        if session.binding_probe {
+            *compiler_world_binding_hooks(world) = default;
+            if unit.bindings.failed {
+                driver_error("Cannot retain checked lexical binding for ", unit.path);
+                release_unit(unit); return false;
+            }
+            prune_bindings(&unit.bindings, true);
+            if session.trace {
+                var store = &unit.bindings;
+                printf("scope_reads=%zu\n", store.scope_reads,0,0,0,0,0);
+                printf("lexical_lookups=%zu previous_slots=%zu previous_results=%zu reruns=%zu new_reads=%zu binding_bytes=%zu\n",
+                    store.lookups, store.slot_hits, store.cutoffs, store.corrections, store.reads, binding_bytes(store));
+            }
+        }
         compiler_world_grammar(world).observer = default;
         frontend_modules_observe_disk(env, null, null);
         if session.import_probe && session.trace {
@@ -173,7 +197,7 @@ fn write_library_edge(session: DiskSession*, unit: DiskUnit*, object: u8*, depfi
 // One optimized x86_64-pc-linux-gnu library object and its ordinary depfile.
 // The build owns the destination. Its seed texts, ABI and one lane are frozen
 // for this process. Read the next build byte only after both writes complete.
-fn library_edge(resources: u8*, source: u8*, object: u8*, probe: bool): i32 {
+fn library_edge(resources: u8*, source: u8*, object: u8*, probe: bool, bindings: bool): i32 {
     var length = strlen(object);
     if length < 2 || strcmp(object + length - 2, ".o") != 0 || strcmp(source, object) == 0 {
         driver_error("Expected a separate .o destination: ", object);
@@ -183,16 +207,18 @@ fn library_edge(resources: u8*, source: u8*, object: u8*, probe: bool): i32 {
     defer bytes_dispose(&depfile);
     append(&depfile, object); append(&depfile, ".d");
     assert(host_text_terminate(&depfile));
-    var session: DiskSession = { resources:resources, workers:1, retained:true, import_probe:probe,
+    var session: DiskSession = { resources:resources, workers:1, retained:true, import_probe:probe, binding_probe:bindings,
         trace:getenv("TOWER_UNIT_TRACE") != null, bedrock:read(resources, "bedrock.tower"),
         foundation:read(resources, "foundation.tower"), ..default };
     defer { bytes_dispose(&session.bedrock); bytes_dispose(&session.foundation); }
     if probe && !session_width(&session) { return 2; }
     var gate = counter_gate(&session);
+    if bindings && session.workers > 1 && gate == null { gate = work_gate_open(); assert(gate != null); }
     defer { if gate != null { work_gate_close(gate); } }
     var status: i32 = 0;
     var unit: DiskUnit = { path:source, ..default };
     unit.inputs.plain = probe;
+    unit.bindings.gate = gate;
     defer { release_unit(&unit); dispose_products(&unit.products); }
     loop {
         var command = getchar();

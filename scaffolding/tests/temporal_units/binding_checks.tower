@@ -1,0 +1,41 @@
+import tower;
+import ..host.driver_files;
+import ..library.bytes;
+import ..library.testing;
+
+extern fn strstr(text: u8*, part: u8*): u8*;
+extern fn sscanf(text: u8*, format: u8*, value: usize*): i32;
+
+// Read the ordinary entry/ownership probes from the producer fixture and
+// the two fresh source-offset builds. A slot cutoff cannot be counted as a
+// skipped Body. The position difference comes from replacing 2 with 240.
+fn counter(text: u8*, key: u8*, format: u8*): usize {
+    var row = strstr(text, key);
+    var value: usize;
+    assert(row != null && sscanf(row, format, &value) == 1);
+    return value;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 6 { return 2; }
+    var logs: ByteBuffer[5] = default;
+    defer { foreach (var &log in &logs) { bytes_dispose(log); } }
+    for (var i: usize = 0; i < sizeof(decltype(logs)) / sizeof(ByteBuffer); i++) {
+        assert(driver_read_file(argv[i+1], &logs[i]) && bytes_push(&logs[i], 0));
+    }
+    var current = logs[0].data;
+    var historical = logs[1].data;
+    var reference = logs[2].data;
+    var body = " bodies=";
+    var body_format = " bodies=%zu";
+    assert(counter(current, body, body_format) == counter(reference, body, body_format));
+    assert(counter(current, body, body_format) == counter(historical, body, body_format) + 2);
+    assert(counter(current, "lowers=", "lowers=%zu") == counter(reference, "lowers=", "lowers=%zu"));
+    assert(counter(current, "checked_parameter_operands=", "checked_parameter_operands=%zu") == 2);
+    assert(counter(current, "previous_results=", "previous_results=%zu") != 0);
+    assert(strstr(current, "entered=Body function=independent ") != null && strstr(current, "closed_build=2") != null);
+    var old_pos = counter(logs[3].data, "position_read=", "position_read=%zu");
+    var new_pos = counter(logs[4].data, "position_read=", "position_read=%zu");
+    assert(new_pos == old_pos + 2 && counter(logs[4].data, "reruns=", "reruns=%zu") == 0);
+    return 0;
+}

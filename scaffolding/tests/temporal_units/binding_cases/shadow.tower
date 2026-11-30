@@ -1,0 +1,13 @@
+import tower;
+fn mix(x: i32, y: i32): i32 {
+    var r = x;
+    if y > 0 {
+        var x = y * 3;
+        r += x;
+    }
+    return r + x;
+}
+export fn price(x: i32): i32 { return x - 1; }
+export fn independent(x: i32): i32 { print(x); return mix(x, 2); }
+export fn reached(x: i32): i32 { return comptime(price(2)); }
+export fn cold(x: i32): i32 { return comptime(false ? price(2) : 7); }

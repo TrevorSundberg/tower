@@ -40,6 +40,7 @@ var BodyPrepareQuery: u32 = convert(u32, SemanticQuery.BodyPrepare);
 var BodyLeaseStatementWindow: usize = 16;
 
 extern fn compiler_node_world(node: void*): void*;
+extern fn compiler_world_binding_hooks(world: void*): SemanticBindingHooks*;
 extern fn entity_stage_open_result(anchor: void*, error: WorkBudgetError*): void*;
 extern fn entity_stage_lease_result(stage: void*, node: void*): WorkBudgetError;
 extern fn entity_view_open_result(anchor: void*, error: WorkBudgetError*): void*;
@@ -2016,6 +2017,8 @@ fn sem_body_wave(c: SemanticContext*, batch: SemanticBodyWork**, count: usize, f
     if active == 0 { return 0; }
     var context: SemanticContext;
     sem_context_snapshot(&context, c);
+    var hooks = compiler_world_binding_hooks(compiler_node_world(c.program.root));
+    if hooks != null && hooks.lookup != null { context.binding_hooks = hooks; }
     var error: WorkBudgetError;
     var view = entity_view_open_result(c.program.root, &error);
     if view == null { sem_work_resource(c, running.data[0].subject, error); return 0; }

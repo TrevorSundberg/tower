@@ -157807,3 +157807,38 @@ meter's HTML, JavaScript, stylesheet and Wasm all matched the manifest
 served at tower-lang.org. That manifest differed from the current Pages
 Git manifest. This HTTP check did not exercise a browser or establish
 delivery of newer script or compiler builds.
+### Checked lexical binding results across imported edits on host 11
+
+Assignment 7323a45a starts at public 7e8fabf4. The required producer packet,
+its three documents and its source bundle passed the supplied SHA-256 checks.
+The local evidence ref preserves 00762c11. Its one-worker variable-length
+edit enters seven Body kernels in the reference and five in the candidate,
+and eight Lower kernels in each. Its two fresh parameter operands shift by
+two bytes. Its checker identifies the accepted bodies by their text.
+
+The new binding-probe experiment observes lexical selection at sem_lookup.
+The ordinary scope table supplies the first reached binding and all preceding
+misses. A candidate slot must still contain a current text-keyed entry for
+the decoded identifier. The selected declaration must belong to the current
+function's locals. The historical callback reads zero or a one-based local
+index from owned memory for each reached scope. On return the caller
+validates the handle against the current table entry and requests the
+declaration's type from the ordinary checker. Site coordinates index hints.
+They grant no permission to install an operand. The synchronous client owns
+the histories across batch disposal, serializes access on a four-lane build,
+and disposes failed publications after join.
+
+The full-body gate requires observing more than lexical lookup. For example
+sem_operand_impl materializes the absolute position of TowerSourceOffset as
+a constant. A variable-length edit in an earlier sibling moves that input
+even if every lexical selection in the consumer is unchanged. The prior
+owner and named-kernel probes, direct cold outputs and a source-position
+control are independent checks on this experiment.
+
+A first implementation duplicated the scope traversal inside the hook. The
+final interface replaces only the table access at each iteration of the
+ordinary sem_lookup loop. A current keyed table slot validates the retained
+answer before skipping sem_find. A current locals slot validates the
+historical declaration index before skipping the fresh index search. Neither
+path returns an entity from the previous batch. The address returned to the
+checker always comes from the current storage.

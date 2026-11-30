@@ -1,0 +1,20 @@
+import tower;
+export fn price(first: i32): i32 { return first * 2; }
+
+fn mix(first: i32, second: i32): i32 {
+    var tally = first * 2 + second - first;
+    var i: i32 = 0;
+    while i < second {
+        if i == 1 { tally += first; } else { tally -= 1; }
+        i++;
+    }
+    return tally + second;
+}
+
+export fn independent(amount: i32): i32 {
+    /* Both occurrences resolve after installing the current parameters. */
+    print(amount);
+    return mix(amount, 2);
+}
+export fn reached(unused: i32): i32 { return comptime(price(2)); }
+export fn cold(unused: i32): i32 { return comptime(false ? price(2) : 7); }

@@ -1,0 +1,163 @@
+import tower;
+import ..library.vector;
+import ..compiler.semantic_context_types;
+import ..compiler.foundation_types;
+import support;
+import ..library.temporal_history;
+import ..library.work_gate;
+import ..library.testing;
+import ..compiler.parser_types;
+import ..compiler.foundation_tags;
+
+extern fn sem_get(node: void*): FoundationNode*;
+extern fn sem_match(node: void*): ParserMatchData*;
+extern fn sem_find(table: SemanticTable*, name: u8*, entity: void*): SemanticEntry*;
+extern fn compiler_world_binding_hooks(world: void*): SemanticBindingHooks*;
+
+// Site coordinates only select a hint. The replacement scope supplies each
+// reached table, including negative lookups closer than the selected slot.
+struct BindingUse {
+    function_index: usize;
+    relative: usize;
+    generation: usize;
+    depth: usize;
+    slot: usize;
+    history: TemporalHistory*;
+    input: TemporalWrite;
+}
+struct BindingHistory {
+    uses: vector(BindingUse*);
+    gate: void*;
+    generation: usize;
+    lookups: usize;
+    scope_reads: usize;
+    slot_hits: usize;
+    cutoffs: usize;
+    corrections: usize;
+    reads: usize;
+    failed: bool;
+}
+
+fn dispose_use(use: BindingUse*): void {
+    if use.history != null { assert(temporal_destroy(use.history)); }
+    free(use);
+}
+
+fn prune_bindings(store: BindingHistory*, keep: bool): void {
+    var n: usize = 0;
+    foreach (var use in &store.uses) {
+        if keep && use.generation == store.generation { store.uses.data[n++] = use; }
+        else { dispose_use(use); }
+    }
+    store.uses.length = n;
+    if !keep { vector_dispose(&store.uses); }
+}
+
+fn binding_bytes(store: BindingHistory*): usize {
+    var total = store.uses.capacity * sizeof(BindingUse*);
+    foreach (var use in &store.uses) { total += sizeof(BindingUse) + history_bytes(use.history); }
+    return total;
+}
+
+// Each lane is an output of ordinary lookup in a reached lexical scope.
+// Zero is a miss. A positive value selects a slot in the current function's
+// locals. No frontend entity, string, table or scope address enters history.
+fn select_lexical(frame: TemporalFrame*, ignored: u8*): usize {
+    var h = frame.history;
+    for (var at: usize = 0; at < h.size; at += sizeof(usize)) {
+        var handle = temporal_record_load(frame, h.bytes + at, sizeof(usize));
+        if handle != 0 { return convert(usize, handle); }
+    }
+    return 0;
+}
+
+fn remember_binding(store: BindingHistory*, use: BindingUse*, depth: usize, handle: usize): usize {
+    if depth >= temporal_row_limit / sizeof(usize) { return 0; }
+    var size = (depth + 1) * sizeof(usize);
+    var h = use.history;
+    if h == null || h.size != size {
+        if h != null { assert(temporal_destroy(h)); }
+        h = temporal_create();
+        use.history = h;
+        if h == null || temporal_record_region(h, size) == null { return 0; }
+        // The preceding misses already have an owned initial zero version.
+        var edit = temporal_edit(h);
+        use.input = temporal_store_at(edit, temporal_point(h), h.bytes + size - sizeof(usize), bits(u8*, &handle), sizeof(usize));
+        if use.input.owner == null || temporal_repair(edit) != TemporalStatus.Ok {
+            if temporal_open(edit) { temporal_cancel(edit); }
+            return 0;
+        }
+        var result = temporal_run(h, select_lexical, null, 0);
+        if h.status != TemporalStatus.Ok { return 0; }
+        store.reads += h.accesses.length;
+        return result;
+    }
+    var edit = temporal_edit(h);
+    if !temporal_replace(edit, use.input, bits(u8*, &handle)) {
+        if temporal_open(edit) { temporal_cancel(edit); }
+        return 0;
+    }
+    if temporal_repair(edit) != TemporalStatus.Ok { return 0; }
+    if h.reruns == 0 && use.generation < store.generation { store.cutoffs++; }
+    store.corrections += h.reruns;
+    return h.calls.data[0].result;
+}
+
+fn lookup_binding(owner: void*, subject: void*, node: void*, table: SemanticTable*, name: u8*, depth: usize): void* {
+    var store = bits(BindingHistory*, owner);
+    var function_node = sem_get(subject);
+    var origin = sem_match(subject);
+    var site = sem_match(node);
+    if function_node == null || function_node.kind != KFunction || site == null || origin == null
+        || site.start < origin.start { return sem_find(table, name, null)?.value; }
+    var relative = site.start - origin.start;
+    if store.gate != null { work_gate_enter(store.gate); }
+    defer { if store.gate != null { work_gate_leave(store.gate); } }
+    store.scope_reads++;
+    if depth == 0 { store.lookups++; }
+    var use: BindingUse* = null;
+    foreach (var row in &store.uses) {
+        if row.function_index == function_node.index && row.relative == relative { use = row; break; }
+    }
+    var found: SemanticEntry* = null;
+    var slot: usize = 0;
+    if use != null && use.depth == depth && table != null && use.slot < table.capacity {
+        slot = use.slot;
+        var entry = table.entries[slot];
+        if entry != null && entry.text != null && entry.entity == null && strcmp(entry.text, name) == 0 {
+            found = entry;
+            if use.generation < store.generation { store.slot_hits++; }
+        }
+    }
+    if found == null {
+        found = sem_find(table, name, null);
+        if found == null { return null; }
+        slot = 0;
+        while slot < table.capacity && table.entries[slot] != found { slot++; }
+    }
+    if found.value == null || store.failed { return found.value; }
+    var locals = &function_node.locals;
+    var handle: usize = 0;
+    if use != null && use.history != null && use.history.calls.length != 0 {
+        handle = use.history.calls.data[0].result;
+    }
+    if handle == 0 || handle > locals.length || locals.data[handle-1] != found.value {
+        var i: usize = 0;
+        while i < locals.length && locals.data[i] != found.value { i++; }
+        if i == locals.length { return found.value; }
+        handle = i + 1;
+    }
+    if use == null {
+        use = alloc(BindingUse, 1);
+        if use == null || !vector_push(&store.uses, use) { free(use); store.failed = true; return found.value; }
+        *use = {function_index:function_node.index, relative:relative, ..default};
+    }
+    handle = remember_binding(store, use, depth, handle);
+    if handle == 0 || handle > locals.length || locals.data[handle-1] != found.value {
+        store.failed = true; return found.value;
+    }
+    use.depth = depth;
+    use.slot = slot;
+    use.generation = store.generation;
+    return locals.data[handle-1];
+}
