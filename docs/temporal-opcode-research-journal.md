@@ -123463,3 +123463,36 @@ The native runner now requests orderly browser shutdown and drains the
 process before retryable removal. Wasm sanitizer profiles for this pinned
 compiler/browser path are unavailable. The tested loss is explicit device
 destruction. Driver resets and actual Draw integration remain open.
+
+Frozen implementation `31f606f6f59092f4605e646b0d346c7da3e2f9e0`;
+native test shutdown fix `1b286247f89e467460b32bac64cd776f7003d587`.
+The packet's served archive was extracted before testing via loopback HTTP.
+The decoded 32-byte guarded GPU outputs from both baseline runs have
+SHA-256 19e6f721a40fd19ec72a3985f0a91989fb4c3faa85f7b207088a80922303d374.
+The source lookup found the Vulkan rendering branch's CPU oracle SHA-256
+b74c48a8da072dcd235efbcb06b2fe64f6f9ce588957e3b67d7fa7d1a5465e44.
+
+Worker 11 used Linux x64, dual Xeon E5-2699 v4, 88 logical CPUs with
+10.56 CPU-equivalents of cgroup quota, and one browser at a time.
+Chromium 156.0.8078.108, Node 24.22.3 and Playwright 1.65.1 drove
+the pinned Tower and Clang 19.1.7 output. The public offscreen Wasm rebuilt
+byte-identically to its earlier published SHA-256. One warm-cache compiler
+sample in fresh output directories at widths 1 and 4 produced identical
+37,824-byte harbor.wasm. Wall/CPU seconds and peak process KiB were
+0.88/0.87/96,532 and 1.10/1.13/96,516. The reference build at one job
+used 1.34/1.33/95,804. Source programs differ. The Harbor guest's linear
+memory stayed at 4,259,840 bytes through 240 advances; its pixel array is
+36,864 bytes. No allocator instrumentation or per-driver retention sample
+was collected.
+
+After the recovery pixel check, two successive RAF windows on one live
+device at 1013 × 570 recorded 60 and 60 completed-period submissions in
+1.059 and 1.094 s on NVIDIA. SwiftShader recorded 61 and 60 in 1.048 and
+1.004 s. Each window includes the final queue wait. They measure paced
+browser wall time. Whole browser checks took 7.60 s / 5.19 CPU s /
+222,708 KiB peak on hardware and 8.07 / 4.97 / 221,332 on SwiftShader.
+The one-shot 2×2 baseline took 1.66 / 2.18 / 215,388 on headed NVIDIA
+and 1.28 / 2.05 / 203,696 on headless SwiftShader. Raw GNU time and
+per-run statuses are in the packet. Different workloads, browser modes
+and launch overhead preclude a rendering-speed comparison. The production
+canvas path runs a single guest and synchronous encoder callback per frame.
