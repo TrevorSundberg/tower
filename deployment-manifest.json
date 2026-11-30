@@ -66,7 +66,7 @@
     "downloads/f7dfc438-script-import-linux-x64.tar.gz": "5675ac9ef770e361ca857b2302c5e6d7410a98e519de3c445af02511f0f2e0a6",
     "downloads/f7dfc438-source.tar.gz": "ecc2a976e0dce472d7344ceb4471e45728568c983dac97326717087f7d132884",
     "downloads/fafc398a-linux-x64.tar.gz": "3ec9444eb483a32792052a9a4f28c8636b45c6aa76c424ca1c2cc966a762e57b",
-    "downloads/index.html": "d533ed081249b040754fb516916cfd36c77b0e4631663e5cf35df347275bebf9",
+    "downloads/index.html": "c971ae8f1e8599a89ce5c34dc71fc7995e61b10db70b2f58c6d04bb22e11893c",
     "downloads/install.sh": "18c41af8838eeafe2abaf8310fd3f98d296b063124a0cdc5fc2bdae9edd4fd88",
     "downloads/llvm_integer_replay.tsv": "ab638d05187a5792ee8001958558cfb34503321b225751d4c2396aa305e97d11",
     "downloads/native-watch-app-c04b594e.tar.gz": "8bfc38a37f9dc4a23ae7e8b8a200b596aada045ca850086af539e63d6e059a7f",
@@ -200,7 +200,8 @@
     "downloads/tower-paired-watch-013adc5c.tar.gz": "a644b7a0a852701c8ec533becd3c688d7f46c65ca7dc2151a0506bf8e66ebfc3",
     "downloads/tower-perspective-triangle-7f8d3bbb-macos-universal.tar.gz": "693e47adf8fbc480812487f4459791e931c6cc065476712fe98940da2db09035",
     "downloads/tower-linux-x64-b1b32edd.tar.gz": "b1c60a5487112d4f0301b73a54457252e0b3dd53fb1ca33fb7ba275066b954b3",
-    "downloads/tower-paired-watch-b1b32edd.tar.gz": "7c631382a91e026a81213cc18b97698fd86bc1260e036960f2ddb15370b0b411"
+    "downloads/tower-paired-watch-b1b32edd.tar.gz": "7c631382a91e026a81213cc18b97698fd86bc1260e036960f2ddb15370b0b411",
+    "downloads/tower-vulkan-window-ad2b4b0f-linux-x64.tar.gz": "d8f6b937095c1863dcd9948394d6e15b3f85f3140a14c9ca11e32d98978cd51b"
   },
   "provenance": {
     "bootstrapSha256": "45cf8ad49f7f419825f096068183ea3b49ed9b865b6a8373621264d739926f3e",
@@ -665,6 +666,18 @@
         "evidenceSha256": "134ff8f883f5f1d8b057ee57538e2c5bb06713ccfbaa516e1e443796b1a8125c",
         "archiveSha256": "7c631382a91e026a81213cc18b97698fd86bc1260e036960f2ddb15370b0b411",
         "executableSha256": "b2e19f84bf76aa0fa39f8a6e1cde7ae539079ae026ae5583a26bc916bcb2e0d9"
+      },
+      "downloads/tower-vulkan-window-ad2b4b0f-linux-x64.tar.gz": {
+        "sourceCommit": "ad2b4b0f93eeb95fabbcd442e1fe715f3e643006",
+        "sourceTree": "185c1c35200d016f93516904c006c033a02fc52e",
+        "packagingCommit": "50ecf8546bd9a162c3776a686da8cfb2d6746825",
+        "target": "x86_64-linux-gnu",
+        "qualification": "b5b6b539-3558-47d9-9783-2fdf4585a22c",
+        "sourceQualification": "5a81305c-def7-4c09-8ad2-2b1b53acae93",
+        "sourceEvidenceSha256": "db955f45ae12e78526fb3865f6e5c2b82d1b110905a7eb3764043a630c30c8b1",
+        "archiveSha256": "d8f6b937095c1863dcd9948394d6e15b3f85f3140a14c9ca11e32d98978cd51b",
+        "executableSha256": "d35a2ba0871e30ba318e4b2d7f7c852587f9ac320d2f71c2dd45fcc058e804cf",
+        "sdlSha256": "a7bbfbb34f3218004388f3a70b8e8c4b6132e55d8debc064ccf44512a9618cbf"
       }
     },
     "exampleDelivery": {
