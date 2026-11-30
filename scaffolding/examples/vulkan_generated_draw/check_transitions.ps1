@@ -212,7 +212,7 @@ try {
     if ($BoundVertexOnly) {
         Enable-ApiDump $dir $true
         $environment['SDL_EVENT_LOGGING'] = '1'
-        Invoke-Game $dir '--bound-vertex --adapter 0 --frames 12000'
+        Invoke-Game $dir '--bound-vertex --undecorated --adapter 0 --frames 12000'
         $lines = Get-Content "$dir/app.stdout"
         foreach ($receipt in 'windows','VK_KHR_win32_surface','SwiftShader Device (Subzero)','CPU (software)','driver_id=10',
             'physical_device_index=0','swapchain_width=64','swapchain_height=32','swapchain_width=192','swapchain_height=96',

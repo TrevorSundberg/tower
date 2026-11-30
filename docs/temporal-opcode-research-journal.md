@@ -155059,3 +155059,12 @@ The archive SHA-256 is
 The deployment adds this example and preserves all existing site assets
 and their compiler provenance. This receiver check measures invocation
 counts, without drawing timing or memory conclusions.
+
+The first native Win32 run at 3ca06f3a (Actions 46335215094, artifact
+15339552872) reported a 120×32 swapchain. GetClientRect measured the same
+120×32 client. The decorated window's minimum width exceeded the requested
+64 pixels. The observer refused before producing the initial capture. Run the
+same sealed executable with its existing --undecorated setting for the 64×32
+test. The three expected images, C input, resize and trace checks are identical.
+The separate exclusive-focus control in that run regained focus and then
+failed its native geometry check.

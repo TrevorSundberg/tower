@@ -166,7 +166,7 @@ to the shader-capable Linux driver. The reviewed package used the
 scaffolding/examples/build_vulkan_window_win64.sh build/vertex-win64 --bound-vertex
 ```
 
-On a Win32 Vulkan desktop, run `tower_vulkan_window.exe --bound-vertex --adapter 0`
+On a Win32 Vulkan desktop, run `tower_vulkan_window.exe --bound-vertex --undecorated --adapter 0`
 from that directory. C swaps the colors. For the selected software ICD on a
 native x64 Windows console, use PowerShell 7.4 and the separately pinned ZIP.
 
