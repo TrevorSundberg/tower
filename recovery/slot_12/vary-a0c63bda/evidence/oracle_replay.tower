@@ -1,0 +1,21 @@
+import tower;
+import examples.shader_vertex_color.smooth_oracle;
+
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fread(data: u8*, size: usize, count: usize, file: void*): usize;
+extern fn fgetc(file: void*): i32;
+extern fn fclose(file: void*): i32;
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 2 { return 2; }
+    var file = fopen(argv[1], "rb");
+    if file == null { return 2; }
+    defer fclose(file);
+    var width: u32 = 64;
+    var pixels: u32[2048];
+    for (var frame: u32 = 0; frame < 2; frame++) {
+        if fread(bits(u8*, &pixels[0]), sizeof(decltype(pixels)), 1, file) != 1 { return 2; }
+        if !check_smooth_samples(&pixels[0], width, frame != 0) { return 1; }
+    }
+    return fgetc(file) == -1 ? 0 : 2;
+}
