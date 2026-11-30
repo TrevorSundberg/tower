@@ -164770,3 +164770,37 @@ for clicking through on desktop and emulated mobile, checking the suggested
 filename, saved bytes, driver instructions and adjacent links. Those public
 browser checks remain open. The source guide update reuses the qualified
 package and has no runtime or performance change.
+
+### Mac display-selector download in desktop and mobile Chromium
+
+On November 30, worker `d819a336-d750-40f1-8c0e-75d3e0a14ccd` served the
+published distribution `0648bde9` on loopback. Chromium 156 followed the
+home page link, opened the downloads page and saved the Mac archive in each
+of two profiles, desktop Chrome at 1440×1000 and emulated Pixel 7 at
+393×851. Both saves used `Tower-Shader-Window-macOS-universal.tar.gz`.
+The manager compared both files with the member of Apple workflow artifact
+`15380947634`, the distribution manifest and the commit-pinned GitHub GET.
+All four yielded 6,377,092 bytes with SHA-256
+`7d57af55c403265ee60944223a398dc684fd36805cca7a3ec596f49cbd6e15db`.
+The executable also matched the arm64 native report. The Mac guide links to
+the versioned GitHub archive and gives the extraction command for its actual
+filename. This documentation change reuses the qualified app and both browser
+saves. [Native qualification](https://github.com/TrevorSundberg/tower/actions/runs/46426210984)
+
+In both public browser profiles the home page lacked the downloads link and
+`/downloads/` returned 404. The manager reproduced those HTTP results and
+the 404s for the prior and current Mac archives. The live revision was
+`e4e7bcb77b4383548c32d2c591e1b630b31ef531`. Its 173-asset manifest
+omitted the downloads page and current Mac archive. Worker
+`7e6df175-aa27-4d25-8654-64a346dd0629` recorded the delivery workflow
+selecting that already-live Jenkins candidate. Its requested visible link
+to the older 6,373,625-byte archive was superseded at `fe81a567`. Once the
+downloads page and current archive are live, check the two public browser
+saves against the newer digest above.
+[Delivery selection](https://github.com/TrevorSundberg/tower/actions/runs/46450521038/job/141959453110)
+
+The earlier evidence archive had SHA-256
+`fe6cc1634c75eabf5212c162c45aca782fcb5b9e774008a5d2a2d69d0c921c0d`
+and 201 indexed members. The current browser evidence had SHA-256
+`22a6d10ab38814b74b43179206241c5d096ef3005914b0e94cea58a10da137f1`
+and 50 indexed members. Both checksum manifests verified.

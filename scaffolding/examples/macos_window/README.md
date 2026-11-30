@@ -10,20 +10,21 @@ search `@executable_path/../Frameworks`. The app-local ICD manifest under
 
 ## Launch
 
-Download the universal macOS shader window from the Playground's
-[desktop game downloads](https://tower-lang.org/downloads/). The archive
-from app source `b63a32f896a3dd8b9c00e6bf05b3751554fb891a` is
+[Download the universal macOS shader window (6.38 MB)](https://raw.githubusercontent.com/TrevorSundberg/tower/fe81a5671c1b921bda1b7f5a43de00601df2941f/playground/examples/downloads/tower-shader-window-b63a32f8-macos-universal.tar.gz).
+The archive from app source `b63a32f896a3dd8b9c00e6bf05b3751554fb891a` is
 6,377,092 bytes with SHA-256
 `7d57af55c403265ee60944223a398dc684fd36805cca7a3ec596f49cbd6e15db`.
 Its third-party notices are in `Contents/Resources/Notices/`.
 
-Extract `Tower-Shader-Window-macOS-universal.tar.gz` and double-click
+Extract the archive and double-click
 **Tower Vulkan Window** in Finder. Close the window to quit. Option+Return
 (Alt+Enter) toggles fullscreen and restores the previous window size. For a
-bounded run from Terminal, start in the archive's directory and run
+bounded run from Terminal, start in the archive's directory. Use the
+filename below for the GitHub download. If you saved it from the Playground
+downloads page, use `Tower-Shader-Window-macOS-universal.tar.gz` instead.
 
 ```sh
-tar -xzf Tower-Shader-Window-macOS-universal.tar.gz
+tar -xzf tower-shader-window-b63a32f8-macos-universal.tar.gz
 app="$PWD/Tower Vulkan Window.app"
 bin="$app/Contents/MacOS/TowerVulkanWindow"
 cd /
