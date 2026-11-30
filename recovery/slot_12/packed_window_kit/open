@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+# Limit automatic probing to desktop drivers. Leave explicit SDL hints to SDL.
+if [ -z "${SDL_VIDEO_DRIVER+x}${SDL_VIDEODRIVER+x}" ]; then
+    if [ -n "${WAYLAND_DISPLAY:-}" ] || [ "${XDG_SESSION_TYPE:-}" = wayland ]; then
+        SDL_VIDEO_DRIVER=wayland,x11
+    else
+        SDL_VIDEO_DRIVER=x11,wayland
+    fi
+    export SDL_VIDEO_DRIVER
+fi
+export LD_LIBRARY_PATH="$here/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+exec "$here/tower_vulkan_window" "$@"

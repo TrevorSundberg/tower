@@ -1,0 +1,17 @@
+#!/bin/bash
+set -euo pipefail
+here=$(cd -- "$(dirname -- "$0")" && pwd)
+s=$here/window_source
+lib=${SYSROOT:-}/usr/lib/x86_64-linux-gnu
+out=$(mktemp -d "$here/.window.XXXXXX")
+trap 'rm -r -- "$out"' EXIT
+cd "$out"
+"$here/towerc" "$s/examples/tower_vulkan_window.tower" --library --jobs 1 --target x86_64-unknown-linux-gnu \
+    --bedrock "$s/bedrock.tower" --foundation "$s/foundation.tower" --emit llvm-optimized -o window.ll
+llc -relocation-model=pic -function-sections -data-sections -filetype=obj window.ll -o window.o
+opt -passes=internalize,globaldce -internalize-public-api-list=tower_allocate,tower_deallocate,tower_reallocate,tower_trap,tower_print,tower_strict_float_binary,tower_strict_float_from_integer \
+    "$s/runtime-host-linux-x64.ll" -o runtime.bc
+llc -relocation-model=pic -function-sections -data-sections -filetype=obj runtime.bc -o runtime.o
+x86_64-linux-gnu-ld -pie -dynamic-linker /lib64/ld-linux-x86-64.so.2 --gc-sections "$lib/Scrt1.o" window.o runtime.o \
+    "$here/lib/libSDL3.so.0" "$lib/libvulkan.so.1" "$lib/libatomic.so.1" "$lib/libc.so.6" -o tower_vulkan_window
+mv -- tower_vulkan_window "$here/tower_vulkan_window"
