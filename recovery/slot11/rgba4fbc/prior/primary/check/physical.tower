@@ -1,0 +1,25 @@
+import tower;
+import trace_reader;
+
+// Compact rows refer to one process and to the two application property calls.
+// Host startup can enumerate internally many times before publishing its device.
+export fn main(argc: i32, argv: u8**): i32 {
+    check(argc == 2, "expected capture");
+    var file = fopen(argv[1], "r"); check(file != null, "missing capture");
+    defer fclose(file);
+    var devices = next(file, "selected", 4);
+    check(devices.a != 0 && devices.b != 0 && devices.c != 0 && devices.d != 0, "missing selected device");
+    check(devices.a != devices.b && devices.b != devices.c && devices.c != devices.d, "missing handle translation");
+    var core = next(file, "core", 4);
+    var chain = next(file, "chain", 4);
+    var create = next(file, "create", 4);
+    check(core.a == devices.a && core.b == devices.b && core.c == devices.c && core.d == devices.d, "wrong core owner");
+    check(chain.a == devices.a && chain.b == devices.b && chain.c == devices.c && chain.d == devices.d, "wrong identity owner");
+    check(create.a == devices.a && create.b == devices.b && create.c == devices.c && create.d == devices.d, "wrong device owner");
+    var storage = next(file, "core-output", 4);
+    check(storage.a != 0 && storage.b == storage.a && storage.c == storage.a && storage.d == storage.a, "unexpected core storage");
+    storage = next(file, "chain-output", 4);
+    check(storage.a != 0 && storage.b == storage.a && storage.c == storage.a && storage.d == storage.a, "wrong chain storage");
+    check(end(file), "extra trace rows");
+    return 0;
+}

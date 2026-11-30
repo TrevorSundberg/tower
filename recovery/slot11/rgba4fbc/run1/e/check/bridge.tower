@@ -1,0 +1,32 @@
+import tower;
+import trace_reader;
+
+fn distinct(first: u64, second: u64, third: u64): bool {
+    return first != 0 && second != 0 && third != 0 && first != second && second != third && first != third;
+}
+fn descriptors(guest: Row, loader: Row, driver: Row): void {
+    check(guest.a != 0 && guest.b != 0 && guest.c != 0, "missing guest debug field");
+    check(loader.a != guest.a && loader.b != guest.b && loader.c != guest.c, "missing Wine translation");
+    check(loader.a != 0 && loader.b != 0 && loader.c != 0, "null Wine translation");
+    check(driver.a == loader.a && driver.b == loader.b && driver.c == loader.c, "loader to ICD descriptor changed");
+}
+export fn main(argc: i32, argv: u8**): i32 {
+    check(argc == 2, "expected bridge capture");
+    var input = fopen(argv[1], "r"); check(input != null, "missing capture"); defer fclose(input);
+    var guest = next(input, "guest", 3);
+    var loader = next(input, "loader", 3);
+    var driver = next(input, "icd", 3);
+    descriptors(guest, loader, driver);
+    var again = next(input, "guest-messenger", 3);
+    check(again.a == guest.a && again.b == guest.b && again.c == guest.c, "explicit guest descriptor differs");
+    var installed = next(input, "host-messenger", 3);
+    var icd = next(input, "icd-messenger", 3);
+    descriptors(again, installed, icd);
+    check(installed.b == loader.b && installed.c != loader.c, "Wine thunk or user context mismatch");
+    var instance = next(input, "instances", 3);
+    var messenger = next(input, "messengers", 3);
+    check(distinct(instance.a, instance.b, instance.c) && distinct(messenger.a, messenger.b, messenger.c),
+        "expected separately observed guest, loader and ICD handles");
+    check(end(input), "unexpected bridge rows");
+    return 0;
+}

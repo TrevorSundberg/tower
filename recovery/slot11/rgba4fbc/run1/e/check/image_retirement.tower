@@ -1,0 +1,69 @@
+import tower;
+import trace_reader;
+
+fn acquire(file: File*, name: u8*, device: u64): u64 {
+    var row = next(file, name, 2);
+    check(row.a == device && row.b != 0, name);
+    return row.b;
+}
+
+fn release(file: File*, op: u8*, device: u64, handle: u64): void {
+    var row = next(file, op, 3);
+    check(row.a == device && row.b == handle && row.c == 0, op);
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    check(argc == 5, "image_retirement acquisitions releases decimal-mode native|guest");
+    var owners = fopen(argv[1], "r");
+    var releases = fopen(argv[2], "r");
+    check(owners != null && releases != null, "missing input");
+    defer fclose(owners); defer fclose(releases);
+    var mode = strtoull(argv[3], null, 10);
+    var native = strcmp(argv[4], "native") == 0;
+    check(mode <= 2, "bad mode");
+    var first = next(owners, "indirect", 2);
+    var dev = first.a;
+    check(dev != 0 && first.b != 0, "null indirect");
+    var indirect_memory = acquire(owners, "indirect_memory", dev);
+    var index = acquire(owners, "index", dev);
+    var index_memory = acquire(owners, "index_memory", dev);
+    var layout = acquire(owners, "descriptor_layout", dev);
+    var pipeline_layout = acquire(owners, "pipeline_layout", dev);
+    var descriptors = acquire(owners, "descriptor_pool", dev);
+    var compute = acquire(owners, "compute_pipeline", dev);
+    var raster = acquire(owners, "graphics_pipeline", dev);
+    var staging = acquire(owners, "staging", dev);
+    var staging_memory = acquire(owners, "staging_memory", dev);
+    var image = acquire(owners, "image", dev);
+    var memory = acquire(owners, "image_memory", dev);
+    var view = acquire(owners, "view", dev);
+    var pool = acquire(owners, "pool", dev);
+    var primary = acquire(owners, "primary", dev);
+    if mode == 0 {
+        var fence = acquire(owners, "fence", dev);
+        release(releases, "DestroyFence", dev, fence);
+    }
+    if native {
+        var free = next(releases, "FreeCommandBuffers", 4);
+        check(free.a == dev && free.b == pool && free.c == 1 && free.d == primary, "wrong freed primary");
+    }
+    release(releases, "DestroyCommandPool", dev, pool);
+    release(releases, "DestroyImageView", dev, view);
+    check(end(owners), "extra acquisition");
+    release(releases, "DestroyImage", dev, image);
+    release(releases, "FreeMemory", dev, memory);
+    release(releases, "DestroyBuffer", dev, staging);
+    release(releases, "FreeMemory", dev, staging_memory);
+    release(releases, "DestroyPipeline", dev, raster);
+    release(releases, "DestroyPipeline", dev, compute);
+    release(releases, "DestroyDescriptorPool", dev, descriptors);
+    release(releases, "DestroyPipelineLayout", dev, pipeline_layout);
+    release(releases, "DestroyDescriptorSetLayout", dev, layout);
+    release(releases, "DestroyBuffer", dev, index);
+    release(releases, "FreeMemory", dev, index_memory);
+    release(releases, "DestroyBuffer", dev, first.b);
+    release(releases, "FreeMemory", dev, indirect_memory);
+    var close = next(releases, "DestroyDevice", 2);
+    check(close.a == dev && close.b == 0 && end(releases), "unexpected device teardown");
+    return 0;
+}

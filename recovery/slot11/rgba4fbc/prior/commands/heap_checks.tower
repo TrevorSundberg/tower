@@ -1,0 +1,34 @@
+import tower;
+import trace_reader;
+
+// Each captured request in the counted path releases its result before the next request.
+extern fn printf(format: u8*, grants: u32, bytes: u64, peak: u64): i32;
+export fn main(argc: i32, argv: u8**): i32 {
+    check(argc == 3, "expected trace and mode");
+    var file = fopen(argv[1], "r"); check(file != null, "missing heap trace");
+    defer fclose(file);
+    var mode = value(argv[2]);
+    var requests: u64[5] = {8, 120, 1752, 1092, 380};
+    var bytes: u64 = 0;
+    var peak: u64 = 0;
+    var grants: u32 = 0;
+    var count = mode == 0 ? sizeof(decltype(requests)) / sizeof(u64) : 2;
+    for (var i: usize = 0; i < count; i++) {
+        var allocation = next(file, "alloc", 2);
+        var size = allocation.a * allocation.b;
+        check(size == requests[i], "unexpected allocation size");
+        var grant = next(file, "grant", 2);
+        check(grant.a == allocation.a, "allocation return mismatch");
+        if mode == 1 && i == 1 { check(grant.b == 0, "family denial expected"); continue; }
+        check(grant.b != 0, "missing grant");
+        bytes += size;
+        if size > peak { peak = size; }
+        grants++;
+        var release = next(file, "free", 1);
+        var finished = next(file, "released", 1);
+        check(release.a == grant.b && finished.a == grant.b, "incorrect release");
+    }
+    check(end(file), "unmatched heap activity");
+    printf("grants=%u bytes=%llu peak=%llu live=0\n", grants, bytes, peak);
+    return 0;
+}
