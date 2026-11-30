@@ -165198,3 +165198,106 @@ and counted the successful ELF linker executions within the traced requests.
 Follow-up `11e3107e-dcaf-56da-99d5-794f91789b2f` uses this corpus to
 trace the ordinary compiler reads needed to reuse an enclosing body across
 the import edit.
+
+### Installed Linux pair at the optimizer input
+
+Host 2 froze public main `fdc9fd52ad0cf07d772c6623e1afd7647a069508`
+(tree `e5b1a36b2c6fbe0d5bd1d03b079de7ed0cbde3ed`). It contains both
+the half-scale SPIR-V work and c13cf316's native object comparison. All
+nine manifest members and the 31,616,811-byte parent receipt verified.
+The shared main had 68 unpublished commits. Its required pull conflicted
+at 48f7f66f in two execution fixtures and was aborted. Both builds used
+an isolated main, the checked-in Linux x64 bootstrap, four build lanes,
+and the ordinary build_linux_x64.sh entry with the bootstrap override
+unset. The driver compiled the installed calculation, frame, joined host
+and program objects. The independent cold entry used the ordinary profile.
+
+Trial `013adc5c4f79112af9c08af88356315986e77a79` (tree
+`7283ab2da5f546d8f02602959bfcd5f035ee210d`) compares the complete module
+after frame lowering and verification and before backend_optimize.
+The provider fixes the target machine, pass list/options, enabled bit,
+execution profile, and discard-IR setting for the process. Its backend has
+no observation callback. Its consumer needs the eligible region witness
+and object, and requests no optimized text. An incumbent with those
+products has passed optimization, module verification, the frame witness
+and emission. The candidate owns its own lowered key, optimized key and
+object. A different input still runs the optimizer and may reuse the
+existing object on optimized-byte equality. Every request still checks
+the current source and export, and every object still goes to the real
+linker and loader. Failed candidates cannot publish a key.
+
+In the production source replay the shared comment printed generations
+3/2, values 21/25, score 92 and last join 2/1. The checked-in input replay
+also matched its cold oracle through refusal and repair. The separate
+20-operation witness reproduced all 21 retained counter rows from c13cf316
+on the new public build. The trial reduced 23 optimizations to 16. Its 27
+frontend entries, 16 emits, 23 links and loads, 11/7 guest calls, seven
+joins and scores, and 13 observer writes matched the reference. Moving a
+read kept score 98 and changed the active byte. A later observed mixed edit
+hit the object and still ran the left guest, publishing 112. Both mutable
+linker controls refused an identical-module edit three times and recovered.
+
+On the Ryzen 5 3600 with Debian LLVM 19.1.7, the measured app, its one
+resolver worker at a time and the one-thread LLD children ran on CPU 4.
+The OS cache was warm. After a warmup, four interleaved process pairs
+each performed seven A/B saves through the installed app, with a cold
+ordinary execution after each publication. From immediately before save
+to reading the complete stdout line, the medians were 410.803 to
+409.739 ms on the stock script (three of four process medians improved)
+and 452.174 to 421.633 ms on the larger script (four of four). App CPU
+fell from 369.108 to 368.086 ms and from 410.404 to 379.865 ms.
+The latter script exercised 96 dependent arithmetic updates. A high-bit
+input produced 264/25, score 578, through both warm and cold entries.
+
+Link-map probes into the production program measured the two baseline
+resolver starts to their respective lower entries at 356.371 ms total
+on the stock script and 363.400 ms on the larger one. Lowering and frame
+verification took 0.879 and 2.968 ms, optimization 1.900 and 31.087 ms.
+Roughly 10.3 ms preceded the first resolver and 45.1 and 49.0 ms remained
+after subtracting collection, resolver work, lowering and optimization.
+This remainder includes the two real links and loads, owner cleanup,
+publication, host processing and receipt of stdout. On the candidate the
+optimizer had zero entries and the two serializations took 0.161 and
+0.274 ms. The additional retained key storage per pair was 5,680 and
+7,864 bytes including two pointers and excluding LLVM wrappers and
+allocator rounding. Peak process-family RSS medians on the repeated edit
+trial were 92,602 to 92,516 KiB (stock) and 93,318 to 93,798 KiB (larger).
+Four pairs of complete checked-in source replays including independent
+cold subprocesses took 8.180 to 8.160 s median. The stock saving is
+small relative to the variation between processes.
+
+A diagnostic capture identified the same two lowered inputs on the
+shared comment before either arm optimized. An added arithmetic identity
+changed the pre-optimization bytes, ran optimization and hit the older
+optimized-object comparison. A debugger traced a hit candidate released
+on sibling refusal and an observed edit that retired its incumbent and
+kept its new owner until close. All 110 event streams matched exactly
+at a common install path. The pinned deployed app and both newly rebuilt
+packages passed the checked-in source and input replays. The two new
+SDKs reproduced their shipped app bytes from installed sources.
+
+Scoped ASan with leak detection and TSan completed the ordinary installed
+source and input replays, the 20-operation witness, and repeated mutable
+linker-output refusals. The changed native unit, generated runtime
+allocation path and worker transport were identified in the linked app.
+LLVM, libc, newly emitted guest code and other uninstrumented members
+remain outside coverage. The Tower instrumenter has no source UBSan
+mode on this target. The first larger script used a shift that lowered
+to a disallowed trap call. Its refusal is preserved. The measured script
+uses a bit mask and passed the same entry contract. The first debugger
+count included the controller's launch fork in the initial row. Resetting
+at app exec and repeating gave two real opening links. Assignment
+`7928cb64-33c1-4ac0-9a2d-815163f09d55` carries the raw runs, recipes,
+paired SDK/app archives and source bundle for manager review.
+
+The receiver checked 1,072 indexed evidence files in the coordinator archive
+(SHA-256 `0192f5260225848660edf28c891b3ae3ae1761173da45c4607ad5ea50dd731a4`).
+Individual debugger entries matched the recorded counts in both arms of
+the 20-edit witness. On the packaged shared-comment edit the two optimizer
+entries fell to zero. Both linkers and loaders ran and the printing observer
+issued one report at score 92. All 110 captured control streams agreed.
+Recomputing the four process pairs from the uninstrumented save-to-stdout
+samples reproduced the reported medians. Both SDKs and both applications
+passed their internal file inventories. The Linux downloads carry source
+`013adc5c4f79112af9c08af88356315986e77a79`. The largest measured cost
+on a comment save is still the two frontend runs, including grammar setup.
