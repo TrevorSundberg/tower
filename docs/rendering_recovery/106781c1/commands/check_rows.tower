@@ -1,0 +1,6 @@
+import readback_oracle;
+import tower;
+
+export fn main(): i32 {
+    return readback_controls() ? 0 : 1;
+}
