@@ -124,3 +124,11 @@ completion, screenshots and raw bytes. A pipeline using unsigned
 `uint16x2` for the signed position input must be refused. The
 `?incomplete-swap` control omits the update to word 3. Frame zero must
 still pass and the second frame must reproduce the native control capture.
+
+The current page keeps the canvas at its intrinsic 64×32 layout size and
+applies a top-left scale of 1/DPR. A device-width viewport gives the
+mobile page an initial visual scale of one. The X11 runner also checks
+both buttons against the CPU images in a headed mobile context at DPR
+2.625, then changes that same document to DPR 1.375 and repeats. It
+crops the whole device surface using the measured canvas coordinates.
+The downloadable archive above preserves the earlier hardware run.

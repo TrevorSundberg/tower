@@ -157667,3 +157667,118 @@ process-cold for the sequence. The hidden edit took 4.20 ms and 545.61 ms.
 One process served all eleven retained requests in each pair. Each cold
 request had its own process. The next watch trial concerns a candidate
 whose parent directory itself appears or disappears while the script runs.
+### Fractional DPR presentation of the bound-vertex fixture
+
+Worker assignment 9097c83c, host 12. The registered Tower Git reader
+supplied clean main at 5e1084a74434406eabe985fc3b632e4921a7a7e9.
+The shared checkout refused the initial pull because of a pre-existing
+unstaged edit. An isolated reference clone hit unavailable Git objects.
+A fresh shallow clone and pull succeeded. The seven assets assembled by
+`playground_vertex_color_example` matched receipt b675248a byte for byte.
+The packager copies the example HTML and page module directly, takes
+fragment.wgsl from shader_indirect and presentation.mjs from shader_fragment.
+The receipt archive SHA-256 was
+`778345b9e1c0eb7cacc6d2c038fcc23ac59783acb9a01468faaf5a4097f09c62`.
+Both retained PNGs reproduced 243 unequal pixels on a fresh crop.
+
+On a 1× X11 desktop with Pixel 7 emulation, both mapped 64×32 frames were
+exact. At visual scale one Chromium exposed a 24.375×12.1875 CSS rect at
+(32,88), a 24×12 device-pixel content box before transforms and a
+393×851 native compositor surface. X11 showed the same 24×12 rectangle.
+The device-scale screenshot had 63×31 colored pixels in the intended
+64×32 footprint. Filtering with pixelated left 127 differences including
+all 95 white edge pixels. Promoting the layer with translateZ(0) or adding
+a viewport declaration alone still left 243 differences. On a compositor
+launched with its own scale set to 2.625 the unchanged page had a 64×32
+device box and both scale-one captures matched. The stock page initially
+used a 980 CSS-pixel layout viewport with visual scale about 0.401.
+
+The change keeps the canvas at its intrinsic layout size and applies the
+reciprocal of DPR as a top-left transform. The enclosing figure reserves
+the displayed height. The first trial used a resolution media query
+to follow density changes. The viewport declaration requests initial
+scale one and leaves pinch zoom available. The source of the discrepancy
+is the size assigned to the canvas for presentation before sampling the
+texture. These measurements do not identify a particular Chromium routine.
+
+The first implementation passed four separately opened densities and a
+same-density viewport resize. Changing DPR on the same live page failed
+with “Unexpected canvas extent”. The presenter's RAF could measure with
+the new DPR before the resolution media-query listener updated the
+transform. The final implementation drops the listener. The presenter
+calls the sample's optional synchronous onDensityChange hook before
+measuring its bounds on the first tick and when DPR changes. Its
+shader_fragment and library copies remain byte-identical. The mobile
+regression keeps both buttons and both densities on the same document.
+During test development, mixing Playwright's screenshot session with
+another session's metrics override returned a PNG at the old density.
+The regression sets metrics and captures the whole viewport through the
+same CDP session and checks its physical dimensions before cropping.
+
+**Pixel acceptance.** Each cell gives unequal pixels for Original /
+Swapped, out of 2,048 per frame at visual scale one. Each 8,192-byte
+GPU mapping matched its CPU frame. Host 12 reproduced both fractional
+crop hashes from the confirmed screenshots on host 11.
+
+| DPR | Frozen page | Corrected page | Corrected X11 at matching desktop density |
+| ---: | ---: | ---: | ---: |
+| 1 | 0 / 0 | 0 / 0 | 0 / 0 |
+| 2 | 0 / 0 | 0 / 0 | 0 / 0 |
+| 2.625 | 243 / 243 | 0 / 0 | 0 / 0 |
+| 1.375 | 148 / 148 | 0 / 0 | 0 / 0 |
+
+On the corrected 393×851 page the heading wrapped and the canvas moved
+to (32,128) CSS, or (84,336) in the 2.625× capture. The untransformed
+device content box measured 64×32 on the 1× host and 168×84 on a
+2.625× host. Both produced the same 64×32 device image after the
+transform. The initial capture and original reselected after viewport
+resize also matched at every density. Resize restored the decorated
+X11 window. The independent crop located its page origin from the
+heading, which lies entirely outside the tested pixels. A host desktop
+left at 1× displays the mobile preview in its own pixel grid. Its raw
+24×12 region and the raw compositor region matched byte for byte
+before the fix. Physical phone hardware, scanout and pinch-zoomed pixel
+identity were outside this experiment.
+
+**Reproduction and cost.** Linux x64, AMD EPYC 7282 (16 cores/32 threads,
+15.36 CPU quota), discrete GeForce RTX 3090, NVIDIA 565.57.01, Vulkan,
+no fallback. Chromium for Testing 159.0.8154.6, Playwright 1.65.1, Node
+24.22.3, private TigerVNC/Openbox display. One browser at a time held the
+host 12 timing lock. Every seven-file loopback delivery was hashed.
+The published Tower bootstrap rebuilt the independent CPU fixture at one
+job. Both streams and both CPU frames matched the receipt. An incomplete
+swap CPU control kept the right triangle blue in frame two and reproduced
+pair SHA-256 `214bdd6c83971049d2cfc5e1e5fbc79a3b47bd5ae0841226439094376998d0c4`.
+The Tower packager emitted the seven tested files. The stock CMake tool
+build could not locate Scrt1.o in the container's default SDK. The packet
+records an explicit SDK build of the unchanged packager from the same
+bootstrap and its published runtime, the example manifest and all hashes.
+
+The guide's `webgpu_check.mjs URL OUTPUT ORACLES --bound-vertex` passed
+against that package, including the independent desktop capture, incomplete
+swap, unsigned layout refusal and live mobile density change. The shared
+library's `browser_check.mjs hardware URL OUTPUT` passed pause, fractional
+resize, loss/reconnect and shutdown. The first runs lacked the WGSL oracle
+files and the shared checker's Wasm respectively. Both were supplied from
+the verified inputs or built from Tower source before replay. The changed
+code runs in Chromium's browser scripting engine. Native sanitizer builds
+of Chromium and its driver were outside this run.
+
+Both variants passed on-device pixel checks in a matching-density browser
+at 2.625 before the timed selections. One warm-up pair preceded four
+measured pairs with alternating order, fresh browser/context, identical
+393×851 profile, frozen local assets and warm filesystem. Each run timed
+navigation through mapping, then 30 alternating selections at visual scale
+one. Median navigation through mapping was 1021/956 ms before/after.
+Button dispatch through queue completion was 18.0/17.7 ms and through the
+next RAF was 32.05/31.90 ms (120 selections per variant). Median harness
+wall and CPU times were 3.64/3.46 s and 2.47/2.49 s. Maximum process RSS
+observed by GNU time was 240980/239156 KiB. Renderer task duration per 30
+selections was 37/35 ms. Both made 30 layouts and 30 style recalculations.
+Median JS heap deltas were 238824/238788 bytes. These refresh-paced
+samples include browser scheduling and do not isolate GPU execution time.
+
+The packet contains the input receipt, PNGs, offsets, mapped frames, HTTP
+hashes, adapter traces, failed trials, timing commands and bounded Git
+bundle. Publisher integration and hosted verification belong to the
+rendering manager.

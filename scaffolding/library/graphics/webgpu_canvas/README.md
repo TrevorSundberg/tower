@@ -39,9 +39,12 @@ on `queue.onSubmittedWorkDone()` where completion is required. Presentation
 reads no pixels back. The test pauses, waits for completion, and samples
 the browser's composited PNG.
 
-Use a CSS-sized canvas with no border, padding or transform. The host rounds
-each CSS dimension times DPR, skips zero or invisible surfaces, and resumes
-when visible. An excessive extent reports an error. Use `setPlaying(false)`
+Use a CSS-sized canvas with no border or padding. The host rounds each
+dimension of its bounding rectangle times DPR, skips zero or invisible
+surfaces, and resumes when visible. A fixed-texel client can provide a
+synchronous `onDensityChange(dpr)` option to set its axis-aligned scale.
+The presenter calls it before measuring on the first frame and on each
+change of DPR. An excessive extent reports an error. Use `setPlaying(false)`
 and `step()` for playback control. A paused resize redraws with `advance`
 false. Close and terminal loss cancel RAF, drain submitted work, unconfigure
 and release the canvas. Close is idempotent. Keep the client resources live
