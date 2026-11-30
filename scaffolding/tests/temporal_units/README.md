@@ -514,3 +514,15 @@ other;` to `prices.tower`. The first line is 5. Changing the import to
 `import choices;` makes the module's callable visible and prints 105.
 The [scope lookup experiment](../../../docs/temporal-opcode-research-journal.md#owned-scope-reads-inside-sem_call_uses_value)
 records the live-process results for those edits and for a second spelling.
+
+The same local binding can keep its function type tag and require a new call
+check. Keep `scope_cases/near.tower` as `prices.tower`. Replace only
+`widths.tower` with `scope_cases/two_parameters.tower`. The call at line 7,
+column 5 now reports `Wrong argument count for function value`. Restoring
+`callable.tower` restores the output 105.
+
+For the builtin's argument, use `scope_cases/operand.tower` as `prices.tower`.
+With `scalar.tower` as `widths.tower`, the first guest line is 7. Replacing
+it with `callable.tower` produces a diagnostic on the argument at line 6,
+column 11. In both cases the callee name still resolves to the builtin.
+[Completed-call measurements](../../../docs/temporal-opcode-research-journal.md#checking-the-completed-call-after-a-sibling-edit)

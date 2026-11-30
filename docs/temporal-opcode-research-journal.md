@@ -160379,3 +160379,162 @@ Wayland outputs. Physical scanout was untested. Separate job `c05b6977`
 covers the downloadable SDL/Vulkan executable on the GPU-backed compositor.
 This receipt updates documentation only. It changes no runtime or shader
 and introduces no performance or sanitizer measurement.
+
+### Checking the completed call after a sibling edit
+
+Host 11 assignment `fc255fd7` starts from public main `1793810e`. The
+7913c044 archive and its eight required members passed their manifest hashes.
+The earlier observer skipped four `sem_find` invocations. Its scope images
+still cost 83,504 extra bytes on the sibling edit. This trial measures entry
+to the complete `sem_call` check in the same disk client.
+
+The publication experiment observes the parameter binding in
+`sem_function_begin` and the typed lexical declaration after
+`sem_declaration_storage` succeeds. Its initial hook at `sem_add_local`
+also saw synthesized lowering temporaries and exhausted the four-slot test
+fixture. The narrower producers correspond to the parameter and declaration
+that the lexical reader can actually select. The disk session owns a small
+history per observed slot. Only scalar tag and pointer depth enter its input.
+The generated framed loads execute the same callable predicate as the live
+checker. Each use verifies the current generation, the live function's local
+slot and the published bytes. The ordinary checker still produces the node,
+binding, complete type, source span and diagnostics.
+
+The two lexical misses on the original `print(x)` visit the block's
+`SemanticScope.names` and its parent parameter table. `sem_block_begin` and
+`sem_function_begin` open those scopes. `sem_declaration_bind` inserts the
+local before its initializer runs. The parameter insertion refers to the
+declaration on the current function. These scratch tables die with their
+semantic context. Module globals enter `c.globals` through `sem_define`,
+keyed by spelling and the module returned by `sem_owner`. During frontend
+publication, `sem_module_record` attaches owner and import-target components
+and ordered, optionally named edges to the current program's module scopes.
+`sem_visible` checks the owner before reading the alias on each import edge.
+An empty alias admits the target. With a scalar value binding the
+call-position rule can also request the distinct function namespace. Body
+stages publish after dispatch and join through `sem_stage_wave`. The
+coordinator then runs `sem_body_publish`. The program world owns the
+Foundation nodes and canonical signature records until disposal.
+
+A separate native image logs the SSA values used by the ordinary provider.
+Seven instruction anchors and LLVM module verification guard the logger.
+The definition of `sem_call`'s check entered once on both base and long.
+Both read two empty lexical results, an empty owner result and an empty
+import result. The call's published start changed from 19964 to 19966 and
+the parameter read moved from 19970 to 19972. On saves 20–22, the two
+lexical results and the owner result stayed empty. The first byte of the
+third import edge's alias changed from 111 to 0 to 111. The middle request
+alone read that import's global. The guest's first line was 5, 105, 5.
+A subscriber to previously reached table slots would miss the edge change.
+
+For the lexical hit on save 23, `sem_location` binds the operand in the new
+world and copies its whole `FoundationType`. The first missing reference in
+that copy is `record`. At `sem_indirect_call` the real load of `type.record`
+selects a current-world signature. On save 24 its `parameters.length` load
+at the argument-count comparison returned 2. It returned 1 before the edit.
+Both provider files were 141 bytes. Call text, location 20221, projected
+lookup slot 9, local index 1, scalar tag 15, zero pointer depth and void
+result agreed. The local predicate watched eight bytes and ran zero times
+on the edit. The real call failed at `prices.tower:7:5`. Moving the same
+invalid call produced `8:5`, and repair restored 105. Repeating with
+`echoing` produced the same arity failure. Raw entity addresses belong
+only to the logged request. Equal tags or a recurring slot cannot rebind
+the old record after `frontend_units_close`.
+
+The builtin also needs the argument's declared type after both callee
+lookups miss. With `print(argument)` and only the imported alias changed,
+the scalar case printed 7 and the callable case failed at `6:11`.
+`sem_location` observed the local on both requests. The published type
+changed from scalar 0 to 15. These witnesses reject completed-call and
+body transfer from the observed facts. The release checker keeps its
+ordinary call check.
+
+Each width ran 32 consecutive saves. The 27 successful rows matched fresh
+Foundation, Linux x64 object, depfile and linked guest stdout. All five
+rejections matched the cold diagnostic including path, line and column,
+and withdrew the previous outputs. All portable products from the original
+22 saves also matched the 7913c044 packet. The unmodified native compiler
+provided the cold oracle. The instrumented ordinary and projection clients
+matched current selections and call counts on the retained sequence. A
+Tower verifier compared definition entries to completions and checked the
+actual loaded values independently of their request-local addresses.
+
+GNU/Linux x86-64 host 11 has two Xeon E5-2699 v4 sockets. The measured
+processes used CPUs 0–3, LLVM/Clang/LLD 19.1.7, the pinned development
+bootstrap, the ordinary optimized Linux x64 object target and one or four
+requested lanes. Two host locks serialize timings. Four counterbalanced
+blocks follow an unscored warm-up. The plain comparator is the unmodified
+disk client. The other three arms share one timed image. Trace printing
+inside the call is disabled during timing. Complete wall time spans the
+build byte through the reply after writing the object and depfile. External
+file editing, later guest linking and evidence verification are outside
+that interval.
+
+| Warm edit | Lanes | Complete wall ms, plain / observed ordinary / published / projection | Whole target call µs, observed ordinary / published / projection |
+| --- | ---: | --- | --- |
+| Longer sibling | 1 | 354.35 / 349.31 / 351.98 / 357.33 | 10.47 / 7.76 / 34.12 |
+| Longer sibling | 4 | 431.16 / 449.43 / 415.77 / 457.65 | 14.44 / 19.26 / 59.41 |
+| Unused sibling beside the shadow | 1 | 362.52 / 346.98 / 367.09 / 357.45 | 9.25 / 10.69 / 17.62 |
+| Unused sibling beside the shadow | 4 | 436.71 / 455.71 / 444.70 / 447.02 | 17.76 / 17.07 / 29.22 |
+
+The published observation used 2,209 more history bytes than the disabled
+observer on the long edit and 4,418 more beside the shadow. The old
+projection added 83,504 bytes on the long edit. These are controller and
+reserved history capacities excluding allocator overhead. For the shadowed
+case the complete request includes the `supply` initializer. The call
+column measures the following indirect call. Wall differences change sign
+and the checker skipped zero completed calls. The larger UTF-8-source input
+and per-request CPU ticks, charged bytes, peak RSS, object and depfile checks
+are in the packet.
+
+The address/leak and thread sanitizer images each completed the 32 saves
+at both widths through the native client. Two one-lane TSan startups
+failed the host personality check before any build reply. On the third
+launch all 32 saves completed. Link maps identify the native runtime
+allocator and worker transport. The driver, semantic provider and the
+framed read adapter were instrumented. Other precompiled objects, allocator,
+transport and LLVM remain outside these passes. The generated Tower LLVM
+instrumenter lacks UBSan. These checks exercise the newly retained scalar
+histories and their disposal. A completed call has no retained lifetime
+path in this experiment.
+
+A separate fresh-client series used exactly the long input with warm OS
+pages. The first-build wall medians at one lane were 385.68, 366.78,
+367.81 and 391.64 ms in the same arm order. At four lanes they were
+451.56, 473.28, 468.67 and 454.01 ms. Complete call medians in those
+three observed arms were 7.06, 9.31 and 52.54 µs at one lane and
+13.28, 16.80 and 101.90 µs at four. Across both series 280 request
+records include warm-ups. Four independent processes per scored
+condition are too few to attribute small wall differences to the
+predicate. No completed call was skipped.
+
+The private compiler source commit is
+`0761009898d291cf4f5f8d96743c00d8e774f133`. The packet contains its bundle
+and patch, the generated native load-instrumentation boundaries, the Tower
+receipt verifier, two sanitizer link maps, counterbalanced samples and a
+reproduction script. The example providers in the public test directory
+exercise the same diagnostic through the ordinary compiler. Public main
+advanced during the freeze. The manager owns integration and publication.
+
+Manager review of the checked-call and paired script trials, November 30.
+The checked-call packet passed all 1,532 member checksums. Each lane
+width had 27 successful edits and five rejections. Linked stdout, lookup
+selections and diagnostics matched the fresh runs. The archived Foundation,
+objects and depfiles agreed across lane widths. No completed call was
+reused. The released changes add the operand and arity fixtures. The
+instrumented checker stays in the research bundle. Assignment `b46c2a89`
+continues from the signature and operand reads in the failing case.
+
+The separate Linux watcher packet `107c1f84` passed all 168 member
+checksums. A batch changed one input byte per script. Neither guest had
+read its changed byte. The original executable entered both guests. The
+candidate entered neither guest and its three host callbacks stayed idle.
+Changing the scripts to read the saved bytes produced 39 and 46 in both
+retained and fresh executions. Refusal preserved the published values.
+
+The five scored pair submissions for that edit had median times of
+25.740 µs before and 20.211 µs after. The trace counted 20 history
+allocations requesting 3,062 bytes before and zero after. Median elapsed
+time from save to receipt was 10.431 and 10.430 ms with the 10 ms quiet
+interval. These receipts cover the candidate executable. The optimized
+installed SDK and its downloadable package require separate verification.
