@@ -166353,3 +166353,94 @@ Chromium screenshot matched the independently rendered reference byte for
 byte. The HTTP server recorded 3,878 successful requests by the two test runs.
 Neither run requested a standalone graphics demo. The archive SHA-256 is
 `25701ba4fcf92fbc187eedbdf8fff9ffcc553270d99edf422ea4ce8b34dc43cb`.
+### Playground download for the macOS perspective triangle
+
+Host 10 started at main `3e59a792d9a3cdf869675794612b2df8817cb79a`,
+a descendant of `d3e04897`. The acceptance check is a distinct download
+with its launch command and the same bytes on desktop and mobile Chromium
+as the archive used by [Apple silicon job 142012993647](https://github.com/TrevorSundberg/tower/actions/runs/46464785239/job/142012993647).
+
+The verified input packet from worker 5240f055 had no required member
+selectors. Its cross-built tar hashed to
+`ca34ffa681df933ad219ee0247eddfd22a15d8d70e54296d048b6e3c94bfadfc`.
+The download comes from CI artifact 15399229358, suite 125677501778.
+The public ZIP (6,446,334 bytes) matched the GitHub artifact digest
+`5eb694ad68c7bbd4def92122ec72a7c2c024fa1ccb3476e07d0a24d5e6c4e08f`.
+Its inner tar (6,380,079 bytes) matched the native transport receipt,
+`693e47adf8fbc480812487f4459791e931c6cc065476712fe98940da2db09035`.
+The transport recorded app source `7f8d3bbb` and compiler `bb8ff1d4`.
+The page gives this tar its original suggested filename and a separate
+extraction folder because both Mac downloads contain the same app name.
+
+The seven transport checks and all 59 report checks passed with
+`sha256sum -c SHA256SUMS`. The extracted app, SDL, loader, MoltenVK and
+eight shader source/module files matched all twelve digests in the Mac
+guest log. The packager's `llvm-lipo` / `llvm-otool` checks found a code
+signature load command in both slices of all four binaries. The retained
+Darwin log records deep, strict signature verification. Both perspective
+modules matched the earlier worker packet byte for byte and passed
+`spirv-val --target-env vulkan1.1`. The recorded native comparison covers
+arm64 on the Apple Virtual display, including the single vertex edit and
+resize. See the [native pixel measurements](#apple-silicon-window-through-a-perspective-edit-and-resize).
+
+**Staged distribution and browser saves.** Packaging source
+`ed86c4153b8274c55c7c2eca8e3f261491b11e8f` introduced the versioned tar,
+HTML and regression checks. Pages candidate
+`000aaeb4aef53698b38e7071e1bfa4419f9887ed` sits directly on
+`0b4481408c69dc5d0fd458f4356a75ac4402b0b8`. All 198 parent assets
+verified. With the Jenkins receipt set aside, the Tower asset packager
+reproduced that map. The candidate has 199 assets. The downloads page
+is the only previous asset whose digest changed. Its new digest is
+`d533ed081249b040754fb516916cfd36c77b0e4631663e5cf35df347275bebf9`.
+The manifest (`44f30aae65b9b86bd2b917b0138554cbdb563206bae97a8b09510caf8ac442a3`)
+adds the archive and its source, packaging tree and native job receipt.
+Every inherited provenance field and the Jenkins receipt matched the parent.
+
+With Node 24.22.3 and the locked npm dependencies, the asset fixture
+passed its full and reduced sets of 160 and 148 checksummed files, 19
+example projects and the missing-input controls. On loopback Chromium
+159.0.8154.6 followed the home page link on Desktop Chrome (1440×1000)
+and emulated Pixel 7 (393×851). Both profiles found the launch command
+and saved all four linked downloads. The perspective saves had the
+suggested filename `Tower-Bound-Vertex-macOS-universal.tar.gz`. A second
+pair of saves compared equal to the CI tar with `cmp`. The ordinary Mac
+download kept its 6,377,092 bytes and digest starting `7d57af55`.
+
+```sh
+TOWER_PLAYGROUND_ASSET_PACKAGER="$packager" node --test playground/tests/build-packaging.test.mjs
+(cd playground && PORT=18743 TOWER_TEST_URL=http://127.0.0.1:18743 \
+  node_modules/.bin/playwright test desktop-games.spec.mjs)
+```
+
+Host 10 used Debian 12, AMD EPYC 7302 (32 logical CPUs), checked-in
+bootstrap `45cf8ad4`, Debian LLVM 19.1.7 and one Tower compilation job.
+The host lacked Clang. The initial direct executable build stopped there.
+Linking the whole shipped host runtime object duplicated the tool's main.
+Extracting only four functions omitted a private constant. The successful
+library link used the same bootstrap runtime with its two guest entry
+functions removed by `llvm-extract` and compiled with `llc`. The evidence
+records the commands. For the site hashing measurement, `taskset -c 2`
+pinned the packager to one CPU. After one warmup per distribution, three
+alternating samples gave median wall/user/system seconds of 1.49/1.31/0.17
+and 1.52/1.34/0.18 before and after adding the archive. Maximum RSS was
+45,128 and 45,112 KiB. The added work was hashing 6.38 MB. This static
+delivery change has no new app or compiler runtime to benchmark or sanitize.
+
+The worker's checks cover the staged site. The rendering manager owns
+atomic publication, Jenkins revision selection and verification of the
+public link, suggested filename and bytes at the hosted revision.
+
+The release review rehashed all 65 indexed files in worker c9e33df4's
+packet (SHA-256 2b2132eb1f0a3d8000d85271c72e4c9b6c6fe200864205dfe2603b6ccd783fd3).
+The candidate tar and both Chromium saves matched the independent copy of
+the original package from Actions run 46464785239. The manager verified
+the twelve native member digests and the arm64 and x86-64 signature records
+in the executable, SDL, Vulkan loader and MoltenVK. The macOS runner performed
+the strict signature check and the arm64 presentation. The release contains
+the 880-byte vertex and 348-byte fragment modules from that run.
+
+All 199 staged asset hashes in 000aaeb4 passed. The new page and archive
+matched their source blobs. The application, compiler and packaging source
+pins are reachable through 1cc33631, and earlier manifest provenance and
+the existing Jenkins receipt were preserved. The concurrent a72f142d
+editor test commit merged without changing the candidate download files.
