@@ -161158,3 +161158,48 @@ The mapped SDL, Vulkan loader and SwiftShader DLL hashes are in modules.csv.
 Native execution used software Vulkan; testing a vendor Windows GPU driver,
 switching between two different refresh rates, and physical display scanout
 remain open. [Windows console job](https://github.com/TrevorSundberg/tower/actions/runs/46404290429/job/141798472428)
+### Installed pair watcher repeats a missing-import refusal on host 12
+
+Assignment 28029e1f received the manager bundle that had been missing for
+933dc41b. SHA-256 `c36cf4b5576bb192bca0b9962d3a11b1f5b9d0aec7393de761a5968a0595b8e0`
+verified. Its 14 Git boundary commits are reachable from public `f2eee545`.
+The checkout for the Linux SDK stayed at `87b5bab9`, tree
+`35ef21ac1c4375ae975bca0556b5c61bfa30f179`. The checked-in pin passed
+its manifest. The published `playground/scripts/build_linux_x64.sh` entry
+with Debian LLVM 19.1.7, the extracted GNU sysroot and four lanes built the
+SDK in 45.884 s wall, 97.180 s user and 7.313 s system on the EPYC 7282.
+The test build uses the host's relocated LLVM root in its RUNPATH.
+
+**Release qualification failed.** In a running installed pair, one rename
+changed the left private bonus module to import a file in a missing directory.
+The app refused and kept 18/25. Before any further edit it refused again,
+raising left compilations from 2 to 3. Neither refusal entered a guest or
+the host join. Three fresh processes produced both receipts with no cold
+process running. The strict test failed three times. In the diagnostic
+run, creating the absent directory with the dependency produced 21/25.
+Exchanging it with a populated replacement produced 23/25. Both matched
+the independent cold process and actual guest and join entries. In source,
+pair rearm subscribes to failed reads but seeds only active inputs. A newly
+subscribed missing probe can therefore first enter the controller as a
+change. The packet contains the strict assertion and a separate observation
+of recovery. No change to the frozen implementation was tested.
+
+The application imported the installed watch API. Its three undefined
+pair symbols resolved to `script-native-session.o` in the installed
+`script-native-linux-x64.a`. The direct link of the example host history
+exposed duplicate frame exports. Giving the app's five record functions
+local ELF visibility kept its join callbacks and the SDK's global frame ABI.
+A clean app relink reproduced all 13 installed files. All 21 normalized
+producer replay lines and 39 debugger records matched, including the actual
+16 guest, seven join, five score and one independent callback entries.
+The single-owner parent exchange recovered 42 to 48, stayed quiet on equal
+bytes and produced 50 on the next edit. All 62 listed builtin sources
+matched the installed copies, and the plain executable printed 42 without
+a script archive. Each of seven isolated linker-input touches rebuilt the
+executable once and left the object target clean.
+
+The packet includes the original manager bundle, installed witness binaries,
+fixtures, raw debugger logs, depfiles, commands and checksums. The entire
+playground tree matches 9437fd31, including the earlier downloads. The
+existing 7850d65c editor qualification keeps that revision. Release
+packaging and publication stopped at the duplicate-refusal check.
