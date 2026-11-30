@@ -164770,3 +164770,92 @@ for clicking through on desktop and emulated mobile, checking the suggested
 filename, saved bytes, driver instructions and adjacent links. Those public
 browser checks remain open. The source guide update reuses the qualified
 package and has no runtime or performance change.
+### Batched compiler-source edits in the ordinary browser Rebuild
+
+Host 2, assignment e6e6a98b, started from public main 524e01b0. The
+worker and resolver inputs were unchanged since the requested e240587f.
+The clean private main checkout preserved the original checkout's 68
+unpublished commits after its initial pull conflicted. The browser used the
+compatible Pages 0648bde9 recipe and assets, build-source marker caa701d0.
+Bundling the unmodified worker from main reproduced the Pages worker's
+SHA-256, 9c59d0ae739123c89224f1d71964340abaa41dd1c295a5aa1346ef23089d23b1.
+
+The Tower module loader records the resolved module name on completion.
+The optimized library request copies those NUL-terminated reads only with
+a root present and test discovery disabled. The page identifies the
+selected LLVM generator by its admitted digest, transfers the packaged
+objects and receipts to one build, and checks request, project and selection
+before accepting a reply. The worker checks the host, stock generator,
+recipe and ordered namespace. It now submits each changed existing compiler
+path to the selected generator's existing frontend_object_spares export,
+borrowing one receipt allocation across those synchronous calls. A missing
+export, missing receipt, invalid name list or changed read goes through
+compilation. The saved byte count also catches a truncated list ending
+on a complete name. Only the worker's link inputs take the edited products.
+An accepted generator change retires the set. Failure returns the admitted
+buffers, and restoration uses the original reads. A path-set or order change
+or an edit outside the eligible compiler namespace takes the existing full
+build path. All admitted edits go through the full VFS upload.
+
+On the Ryzen 5 3600, Chromium 159 used affinity CPUs 0–3, four requested
+workers and fresh browser sessions per arm. The 893-file UI project and
+25-unit recipe were frozen. Actual tw_llvm_compile_options (object mode),
+tw_llvm_check_library_object and backend_reactor_link entries were observed.
+For the same two-file function/caller Rebuild, the preceding worker
+compiled 25 units in 28.123 s, 83.83 browser CPU s and 3,224,040 KiB
+sampled peak process-tree RSS. The candidate ran two overlapping unit
+requests, 7.865 s, 14.53 CPU s and 2,684,736 KiB. Both linked three
+reactors. The changed interpreter and evaluation objects were the only
+differences in the 25 named link inputs. The independent cold run took
+27.558 s with 25 compilation entries and three links. All three images
+matched, and the live compiled Tower guest printed 7 instead of its
+packaged 4. An additional save using that edited LLVM generator took all
+25 compilation entries, as required by provenance.
+
+Two equal-width comments in the interpreter and UTF-8 modules changed
+the measured width-four click from 24.427 s / 79.01 CPU s / 3,102,124 KiB
+to 2.838 s / 6.38 CPU s / 2,091,024 KiB. Three readers overlapped and
+returned equal IR. All other units had zero compile entries and no linker
+ran. Pairing the UTF-8 comment with an unread compiler test file rechecked
+only UTF-8, taking 1.424 s. Refusing a required export with the changed
+function and caller returned the original 25 objects and every read and IR
+buffer by digest. Restoring both sources took 1.217 s, with zero compile
+or link calls. Each figure is a single sample. CPU and peak RSS refer to
+the browser processes; shared pages can contribute to more than one RSS.
+The forced-cold arm also withheld link receipts, independently verifying
+the ordered object plans even for requests that skipped linking.
+
+At requested width one the same comments took 70.688 s / 75.37 CPU s /
+2,098,808 KiB before, and 3.957 s / 7.38 CPU s / 1,880,700 KiB after,
+with 25 versus three unit entries. Both runs used four workers to prime
+and then one measured worker. With the IDE receipt removed and parser
+nodes' receipt shortened exactly after its first filename, the candidate
+entered five units at width one. The complete three read sets accounted
+for the original three entries. These two damaged receipts independently
+forced work in two otherwise untouched units. A later batch containing
+NUL in an unread compiler test file failed its VFS upload before any
+compile or link. The previous generation remained active and restoration
+again needed zero entries.
+
+A second guest used comptime(mask(7,3)) in source supplied to the live
+selected LLVM compiler. Executing its emitted 1,603-byte Wasm printed 4
+after restoring the packaged selection, and 7 after the paired edit.
+The retained and forced-cold edited guest bytes matched at SHA-256
+bdc0ac8a0b5b872ec7a7bbf6676578104e81f4c49f98697f508e30c4eb2aeb2d.
+The first cold browser exited successfully, but a shell launcher edit
+overwrote its stdout after completion. Seven full raw records had already
+been saved. A fresh browser repeated the transition from stock through
+the function/caller edit to the edited-generator save and supplied the
+missing observation. The earlier run and replacement are labeled in the
+evidence. This worker change exercised JS/Wasm directly. Native sanitizers
+do not instrument the edited browser transport.
+
+Mixed batches with a new file, a move, a deletion or a tower.tower edit
+each ran all 25 units. Refusing the export after each returned the admitted
+set. Equal linked input plans still allowed link reuse on these requests.
+The eighteen comparisons in results.json passed. The focused Playwright
+regression preserves the single-comment control and extends it with
+distinct read sets and missing and truncated receipts. A selector-only
+launch first collected an unrelated graphics spec whose pngjs dependency
+was absent from the borrowed installation. Passing the compiler spec path
+selects only its own tests.
