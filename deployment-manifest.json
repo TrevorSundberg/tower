@@ -74,6 +74,7 @@
     "downloads/tower-linux-x64-c04b594e.tar.gz": "af0f47bab78a4c32229a30a79af5742352b57c87592487534c320cfbd9eb43f6",
     "downloads/tower-vertex-color-19f80510-linux-x64.tar.gz": "abf48bbb0f7b37f6490b92a5742206e5b49cb0d154dd2773ce8f493c2919ed72",
     "downloads/tower-vulkan-window-5824adeb-linux-x64.tar.gz": "b6ea92cce51b12a91f20e74f3f84d36283c25564ac6009deb7c943945b03b5f5",
+    "downloads/tower-vulkan-window-b111f81d-linux-x64.tar.gz": "811fca8f1d3d118c1fd9646460ae22fcb64358e4298e7297cff8aa1a99b4114d",
     "examples.json": "24a22d9fde2d40e6d4d871129f80efe62b8eb4931fe53dc926d11432a404bb15",
     "execution-example.css": "47cbdafbbf6d6831290d072eab57b132d61c4c176667da79a25b85f27c4773f6",
     "execution-rows.mjs": "037a5725175072fedca9d4d358df03f84596aef670b73750a0cb6889177b6bd9",
@@ -13276,6 +13277,17 @@
         "evidenceSha256": "c96f7f3c75d71e286a15bf84bfac2ba1c66bec4cf27064854f5c05ca337d57b8",
         "archiveSha256": "138bdc4ebdb74e1240ca2a1c8fa1a6c1cb0882bb0a1f278f37426f0bd6adb895",
         "executableSha256": "f5da61ffd7747cfe126aae6760de37f0f9f4455061e781e4e89fdbd1cb2ad0d0"
+      },
+      "downloads/tower-vulkan-window-b111f81d-linux-x64.tar.gz": {
+        "sourceCommit": "b111f81d2c38e57f621a60f6930fabac9701998e",
+        "sourceTree": "fe40dce614c0041879f47ebcb9b65e52554bdd50",
+        "packagingCommit": "df30469df648b8fd31b07dd3dd26a7fe3ab0f8b3",
+        "target": "x86_64-pc-linux-gnu",
+        "qualification": "80252667-3876-4de3-8ece-5b7302cd7a24",
+        "evidenceSha256": "60a2911e13617cbb74e8504796a722fe38b979142b3bf28857163768850ad1c4",
+        "archiveSha256": "811fca8f1d3d118c1fd9646460ae22fcb64358e4298e7297cff8aa1a99b4114d",
+        "executableSha256": "260958436e72cd134dfe1b92147870cab855ea1d6a375d270286f2f548dbe664",
+        "sdlSha256": "a7bbfbb34f3218004388f3a70b8e8c4b6132e55d8debc064ccf44512a9618cbf"
       }
     },
     "nativeDriverDelivery": {
