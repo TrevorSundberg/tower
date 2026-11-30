@@ -117,9 +117,10 @@ fn disk_matches(inputs: UnitFileInputs*): bool {
         var text: vector(u8) = default;
         defer vector_dispose(&text);
         if frontend_module_read_disk(row.path.data, &text) != row.status { return false; }
-        if row.image.present && update_image(inputs, &row.image, init(SourceSnapshot) { data: text.data, size: text.length }) != InputChange.Same {
-            return false;
-        }
+        if !row.image.present { continue; }
+        var size = inputs.plain ? row.image.bytes.length : row.image.history.length;
+        var data = inputs.plain ? row.image.bytes.data : row.image.history.history.bytes;
+        if text.length != size || (size != 0 && memcmp(text.data, data, size) != 0) { return false; }
     }
     return true;
 }

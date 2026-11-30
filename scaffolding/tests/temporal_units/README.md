@@ -299,3 +299,24 @@ run. This selects the disk client's byte-buffer snapshots for the two units.
 The controller commits the same file pair in all three modes. Evidence packet
 `77ee1b0e-b50b-4b20-8172-a639fe5d0740` includes a separate checker probe
 and commands for the live work graph, retained owners and cold CLI comparison.
+
+## Retained imported-unit trial
+
+Run `tower-retained-units import-probe RESOURCE_ROOT ENTRY OBJECT.o` with
+`TOWER_UNIT_JOBS=1` or `4`. Send one `b` after freezing the files and read
+through the flushed `reply=` line before the next edit. A failed request
+withdraws the object and depfile and accepts a repair on the same connection.
+EOF returns the status of the last request.
+
+The client holds the successful unit and its resolver inputs as byte
+snapshots. An exact content and resolver-status hit reuses the unit. A changed
+import rebuilds once. The unit lacks a complete record of which siblings
+executed the old callee during staging, so the client declines sibling transfer
+before opening a projected frontend. `TOWER_UNIT_TRACE=1` reports the fallback,
+the full build's peak frontend charge and the actual kernel and backend counts.
+
+`input_snapshot_checks.tower` exercises the disk reader with both input
+representations. Link its object in place of the native client's driver
+object and run it in a writable scratch directory. The checks cover an empty
+file, a missing resolver candidate, changes in length and equal-length edits,
+and restoration of the last observed bytes after two failed comparisons.
