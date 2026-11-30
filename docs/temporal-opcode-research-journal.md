@@ -158638,3 +158638,8 @@ Restore now looks up the active bundled project's original files by project
 ID. A newly created project may also use the filename `main.tower` and owns
 its own source. The archived stock Tests project is hidden only when its
 contents match the original. Edited workspaces remain selectable.
+
+A final caller audit found the legacy byte-inspector page and its presentation
+helpers referenced only one another. They have been removed from the source
+tree. The editable-script walkthrough now follows the automatic load and
+shared Input pane. This source cleanup changes no runtime asset inputs.

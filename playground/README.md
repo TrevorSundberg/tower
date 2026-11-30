@@ -949,18 +949,15 @@ Reloading starts a fresh history with the project's saved input. [Inspector call
 ## Editable script
 
 Choose **Editable script** in the project selector. The ordinary host prints
-`Host started`. **Load script** compiles the marked file and its imports with
-Checked Fast. Try these actions in order. The entry count comes from the
-running Tower guest.
+`Host started`. The editor loads the marked file and its imports with
+Checked Fast. Edit the **Input** panel and watch the score and the entry
+count reported by the running Tower guest.
 
-| Action | Score | Guest entries this time |
+| Input | Score | Guest entries this time |
 | --- | ---: | ---: |
-| Load with the initial input `P0` | 21 | 1 |
-| Load the identical script again | 21 | 0 |
-| Apply `P1` | 21 | 0 |
-| Apply `Q1` | 22 | 1 |
-| Run script fresh with `P0` | 21 | 1 |
-| Apply `Q1` to the retained history | 22 | 0 |
+| Initial `P0` | 21 | 1 |
+| Change to `P1` | 21 | 0 |
+| Change to `Q1` | 22 | 1 |
 
 The guest reads only the first of the two bytes in the **Input** panel. With `Q1`
 in the retained history, change `+ 5` to `+ 8` in `scripts/offset.tower`.
