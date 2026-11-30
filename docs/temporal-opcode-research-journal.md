@@ -159397,6 +159397,34 @@ test on a working GPU-backed compositor. This review changes documentation
 only. The source, shader and runtime binaries have no performance change
 to measure.
 
+#### RTX 3060 compositor startup on shared-pool host 2
+
+On 2026-11-30, job `9cf931e2-810b-41b4-886c-608adbebce0f` found
+a desktop RTX 3060 (PCI 10de:2504, NVIDIA 615.71.09). Sway 1.10.1
+selected GLES2. Its own system-call trace recorded
+`openat("/dev/dri/renderD128", O_RDWR|O_CLOEXEC)` returning `EACCES`.
+The render node belonged to group 109 with mode 0660. The worker's only
+group was 1001. Sway exited 1 before creating a renderer or allocator.
+Chromium never started. This host supplied no adapter selection, window
+move, texture readback or displayed frame.
+
+The rendering manager verified all 60 entries in the packet manifest
+(archive SHA-256
+`0175f6ca276b10f9c65cfebba8c84b489b1ff559d54208a33d1b73c0e9771277`).
+Fresh HTTP GETs for all seven public sample files matched the Git blobs
+at `d380abca`. Re-decoding host 12's earlier captures confirmed the size
+of the display failure. At each of eight button selections both mapped
+textures matched their CPU references, while all 2,048 pixels in each
+64x32 browser and compositor crop were white. The two separately captured
+canvas bitmaps matched the original and swapped references.
+
+Host 4 previously created an NVIDIA GBM allocator on its RTX 3060 Laptop
+GPU and displayed a different WebGPU sample. Job `755d94ff` is pinned
+to that host to test the two triangles at 1x and 1.5x, including resize
+and return on the same window. Its display result remains open. This
+receipt changes only the journal and carries no runtime performance or
+sanitizer measurement.
+
 ### Hosted X11 presentation after the fractional-scale WebGPU repair
 
 Vast 12 receipt `f1c22b73-050d-4264-a0af-7907467fcf4b` tested the
