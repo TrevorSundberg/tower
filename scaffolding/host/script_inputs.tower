@@ -88,3 +88,10 @@ fn script_input_state(inputs: ScriptInputs*, offered: ScriptInputs*, ranges: usi
     }
     return ScriptInputState.Same;
 }
+
+fn script_copy_probes(destination: ScriptInputs*, source: ScriptInputs*): bool {
+    foreach (var &file in &source.files) {
+        script_observe(bits(void*, destination), file.path.data, file.status, file.bytes.data, file.bytes.length);
+    }
+    return !destination.failed;
+}
