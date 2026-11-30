@@ -158656,3 +158656,21 @@ runtime and import files were transferred to worker 2 in a 37,338-byte
 archive with SHA-256
 `a6efd9d2732851d795a23bdd2f659a5d2c55862eefa36b416b702733f3786517`.
 Its manager upload receipt and the frozen editor source receipt both matched.
+
+Worker d65de86c tested the editor from `193f09f8e` against Pages preview
+`6d27f4dd` with the published compiler images. Its report records nine
+desktop checks in 67.65 seconds and the same nine on an emulated Pixel 7 in
+67.38 seconds, with no skips or retries. On the RTX 3060, changing
+`first_vertex` from 0 to 4 changed the sampled pixel from `f59136ff` to
+`c1f6c6ff`. The second draw swapped the sampled red and blue pixels. Input
+edits confirmed the fare callback counts in the browser. The editable-script
+checks covered transitive edits, rejection, repair and reload. The manager
+verified the 166 preview assets and the removal of all four standalone routes.
+The published domain still identified build `2b20c284` at review.
+
+The worker identified its interaction results archive by SHA-256
+`5bd5df524cd50b7e654da65b314ce3977cefd0130cd1dfc8033ddd6da342d153`.
+The coordinator's first download returned the earlier script-publication
+archive under the same job. Follow-up a1b9edfd requests the interaction
+packet and the separate deployment verifier. Full compiler packaging is
+assigned to c0032029.
