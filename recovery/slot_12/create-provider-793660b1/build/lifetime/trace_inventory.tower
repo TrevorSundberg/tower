@@ -1,0 +1,72 @@
+import tower;
+import lifetime_probe;
+import lifetime_events;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.synchronization2_abi;
+extern fn dlsym(handle: void*, name: u8*): void*;
+extern fn exit(status: i32): void;
+extern fn write(fd: i32, data: void*, count: usize): i64;
+var Expected: i32 = 5;
+var Observed: i32 = 6;
+var BarrierCall: u64 = 1;
+var CopyCall: u64 = 2;
+
+fn entry(handle: void*, name: u8*): void* {
+    var p = dlsym(handle, name); if p == null { exit(3); } return p;
+}
+fn next(name: u8*): void* { return entry(bits(void*, ~convert(usize, 0)), name); }
+fn emit(fd: i32, data: u64*, size: usize): void {
+    if write(fd, bits(void*, data), size) != convert(i64, size) { exit(3); }
+}
+fn copy_call(fd: i32, cmd: VkCommandBufferHandle*, source: VkBufferHandle*, dst: VkImageHandle*, layout: u32,
+    count: u32, regions: VkBufferImageCopy*): void {
+    var header: u64[7] = {CopyCall, bits(u64, cmd), bits(u64, source), bits(u64, dst),
+        convert(u64, layout), convert(u64, count), bits(u64, regions)};
+    emit(fd, &header[0], sizeof(decltype(header)));
+    for (var i: u32 = 0; i < count; i++) {
+        var r = regions[i];
+        var values: u64[13] = {r.bufferOffset, convert(u64, r.bufferRowLength), convert(u64, r.bufferImageHeight),
+            convert(u64, r.imageSubresource.aspectMask), convert(u64, r.imageSubresource.mipLevel),
+            convert(u64, r.imageSubresource.baseArrayLayer), convert(u64, r.imageSubresource.layerCount),
+            convert(u64, r.imageOffset.x), convert(u64, r.imageOffset.y), convert(u64, r.imageOffset.z),
+            convert(u64, r.imageExtent.width), convert(u64, r.imageExtent.height), convert(u64, r.imageExtent.depth)};
+        emit(fd, &values[0], sizeof(decltype(values)));
+    }
+}
+fn expected_layer(cmd: VkCommandBufferHandle*, image: VkImageHandle*, layer: u32, mips: u32, final: bool): void {
+    var values: u64[11] = {BarrierCall, bits(u64, cmd), bits(u64, image), convert(u64, layer), convert(u64, mips), 0, 7, 0, 0, 4096, 4096};
+    if final { values[5] = 7; values[6] = 5; values[7] = 4096; values[8] = 4096; values[9] = 128; values[10] = 4294967296; }
+    emit(Expected, &values[0], sizeof(decltype(values)));
+}
+export fn __wrap_fixture_record(cmd: VkCommandBufferHandle*, staging: VkBufferHandle*, image: VkImageHandle*,
+    layers: u32, mips: u32, count: u32, regions: VkBufferImageCopy*): void {
+    for (var layer: u32 = 0; layer < layers; layer++) { expected_layer(cmd, image, layer, mips, false); }
+    copy_call(Expected, cmd, staging, image, 7, count, regions);
+    for (var layer: u32 = 0; layer < layers; layer++) { expected_layer(cmd, image, layer, mips, true); }
+    var call = bits(function(void, VkCommandBufferHandle*, VkBufferHandle*, VkImageHandle*, u32, u32, u32, VkBufferImageCopy*),
+        entry(null, "fixture_record"));
+    call(cmd, staging, image, layers, mips, count, regions);
+}
+
+export fn vkCmdPipelineBarrier2(cmd: VkCommandBufferHandle*, d: VkDependencyInfo*): void {
+    if d == null || d.sType != 1000314003 || d.pNext != null || d.dependencyFlags != 0
+        || d.memoryBarrierCount != 0 || d.pMemoryBarriers != null || d.bufferMemoryBarrierCount != 0
+        || d.pBufferMemoryBarriers != null || d.imageMemoryBarrierCount != 1 || d.pImageMemoryBarriers == null { exit(3); }
+    var b = d.pImageMemoryBarriers; var r = b.subresourceRange;
+    if b.sType != 1000314002 || b.pNext != null || b.srcQueueFamilyIndex != VkNoFamily || b.dstQueueFamilyIndex != VkNoFamily
+        || r.aspectMask != 1 || r.baseMipLevel != 0 || r.layerCount != 1 { exit(3); }
+    var values: u64[11] = {BarrierCall, bits(u64, cmd), bits(u64, b.image), convert(u64, r.baseArrayLayer),
+        convert(u64, r.levelCount), convert(u64, b.oldLayout), convert(u64, b.newLayout),
+        b.srcStageMask, b.srcAccessMask, b.dstStageMask, b.dstAccessMask};
+    emit(Observed, &values[0], sizeof(decltype(values)));
+    var call = bits(function(void, VkCommandBufferHandle*, VkDependencyInfo*), next("vkCmdPipelineBarrier2"));
+    call(cmd, d);
+}
+export fn vkCmdCopyBufferToImage(cmd: VkCommandBufferHandle*, src: VkBufferHandle*, dst: VkImageHandle*,
+    layout: u32, count: u32, regions: VkBufferImageCopy*): void {
+    log_event(TextureCopy, bits(u64, cmd), bits(u64, src), bits(u64, dst));
+    copy_call(Observed, cmd, src, dst, layout, count, regions);
+    var call = bits(function(void, VkCommandBufferHandle*, VkBufferHandle*, VkImageHandle*, u32, u32, VkBufferImageCopy*),
+        next("vkCmdCopyBufferToImage"));
+    call(cmd, src, dst, layout, count, regions);
+}

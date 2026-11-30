@@ -1,0 +1,34 @@
+import tower;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.readback_output;
+
+extern fn fixture_sdk_images(first: VkImageCreateInfo**): usize;
+extern fn fixture_issue_image(device: VkDeviceHandle*, info: VkImageCreateInfo*, out: VkImageHandle**): i32;
+struct Time { sec: i64; ns: i64; }
+extern fn clock_gettime(id: i32, value: Time*): i32;
+struct State { borrowed: VkImageCreateInfo*; caller: VkImageHandle**; handle: u8; calls: usize; }
+
+export fn vkCreateImage(device: VkDeviceHandle*, info: VkImageCreateInfo*, allocator: VkAllocationCallbacks*, slot: VkImageHandle**): i32 {
+    var s = bits(State*, device);
+    if info != s.borrowed || allocator != null || s.caller == slot || *slot != null { return -1; }
+    *slot = bits(VkImageHandle*, &s.handle); s.calls++; return 0;
+}
+fn batch(s: State*, images: VkImageCreateInfo*, count: usize, repetitions: usize): bool {
+    var first: Time; var last: Time;
+    if clock_gettime(1, &first) != 0 { return false; }
+    var before = s.calls;
+    for (var n: usize = 0; n < repetitions; n++) {
+        for (var i: usize = 0; i < count; i++) {
+            var out: VkImageHandle* = null; s.caller = &out; s.borrowed = &images[i];
+            if fixture_issue_image(bits(VkDeviceHandle*, s), s.borrowed, &out) != 0 || out != bits(VkImageHandle*, &s.handle) { return false; }
+        }
+    }
+    if clock_gettime(1, &last) != 0 || s.calls - before != count * repetitions { return false; }
+    readback_size("calls", s.calls - before); readback_label("batch_ns");
+    readback_decimal(convert(u64, (last.sec - first.sec) * 1000000000 + last.ns - first.ns)); return true;
+}
+export fn main(): i32 {
+    var images: VkImageCreateInfo*; var count = fixture_sdk_images(&images); var state: State = default;
+    if count != 4 || !batch(&state, images, count, 500000) || !batch(&state, images, count, 500000) { return 3; }
+    return 0;
+}
