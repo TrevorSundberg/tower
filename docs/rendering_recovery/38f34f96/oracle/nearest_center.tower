@@ -1,0 +1,33 @@
+import tower;
+
+struct File {}
+extern fn fopen(path: u8*, mode: u8*): File*;
+extern fn fclose(file: File*): i32;
+extern fn fgetc(file: File*): i32;
+extern fn fread(data: u8*, size: usize, count: usize, file: File*): usize;
+extern fn fwrite(data: u8*, size: usize, count: usize, file: File*): usize;
+extern fn atoi(text: u8*): i32;
+
+// The shell supplies raw packed RGB rows and dimensions from the capture.
+// Sample the center of each destination pixel using integer arithmetic.
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 7 { return 2; }
+    var sw = atoi(argv[3]); var sh = atoi(argv[4]);
+    var dw = atoi(argv[5]); var dh = atoi(argv[6]);
+    if sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0 || sw > 8192 || sh > 8192 || dw > 8192 || dh > 8192 { return 2; }
+    var input = fopen(argv[1], "rb"); if input == null { return 1; } defer fclose(input);
+    var size = convert(usize, 3 * sw * sh);
+    var pixels = alloc(u8, size); if pixels == null { return 1; } defer free(pixels);
+    if fread(pixels, 1, size, input) != size || fgetc(input) != -1 { return 1; }
+    var output = fopen(argv[2], "wb"); if output == null { return 1; }
+    var ok = true;
+    for (var y: i32 = 0; ok && y < dh; y++) {
+        var sy = (2 * y + 1) * sh / (2 * dh);
+        for (var x: i32 = 0; x < dw; x++) {
+            var sx = (2 * x + 1) * sw / (2 * dw);
+            if fwrite(&pixels[3 * (sy * sw + sx)], 3, 1, output) != 1 { ok = false; break; }
+        }
+    }
+    if fclose(output) != 0 || !ok { return 1; }
+    return 0;
+}
