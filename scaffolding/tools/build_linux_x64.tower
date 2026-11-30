@@ -157,7 +157,7 @@ fn build(edit_status: i32*): bool {
     var archive: vector(u8*) = default; defer vector_dispose(&archive);
     var objects: vector(u8*) = default; defer vector_dispose(&objects);
     var service: vector(u8*) = default; defer vector_dispose(&service);
-    if !tool_process_argument(&service, "script-session.o") { return false; }
+    if !tool_process_argument(&service, "script-session.o") || !tool_process_argument(&service, "temporal-frame.o") { return false; }
     foreach (var &unit in &units) {
         var host = unit.role == CompilerUnitRole.Host;
         if !tool_process_argument(host || unit.role == CompilerUnitRole.Runtime ? &archive : &objects, unit.object) { return false; }
@@ -171,12 +171,14 @@ fn build(edit_status: i32*): bool {
     if !arguments(&objects, &flags[0]) || !tool_process_argument(&objects, null) { return false; }
     var mode = getenv("LINUX_EDIT_MODE");
     var service_ar: u8*[4] = {getenv("ARCHIVER"), "rcs", "package/share/tower/script-linux-x64.a", null};
-    if !install(&b) || compile(&b, "compiler/units/script_linux_x64.tower", "script-session.o", "object", false) != 0
+    var frame_imports: u8*[3] = {"--imports", "temporal-frame-v1", null};
+    if !install(&b) || compile(&b, "library/temporal_history.tower", "temporal-frame.o", "object", false) != 0
+        || !bind(&b, "compiler/units/script_linux_x64.tower", "script-session.o", &frame_imports[0])
         || !tool_process_argument(&service, null) || !run(&service_ar[0], service.data) { return false; }
     var native_ar: u8*[7] = {getenv("ARCHIVER"), "rcs", "package/share/tower/script-native-linux-x64.a",
         "script-native-session.o", "tower-backend-native.o", "backend_registry_runtime.o", null};
     var end: u8*[1] = {null};
-    if compile(&b, "compiler/units/script_native_linux_x64.tower", "script-native-session.o", "object", false) != 0
+    if !bind(&b, "compiler/units/script_native_linux_x64.tower", "script-native-session.o", &frame_imports[0])
         || !run(&native_ar[0], &end[0]) { return false; }
     if mode == null { return link(&b, objects.data); }
     var selected: Unit* = null;

@@ -160758,3 +160758,14 @@ instrumentation. Tower source-level UBSan and concurrent owner publication
 are outside this check. The packet carries commands, before/after GDB traces,
 setup and replay samples, sanitized run output and the source delta. Build
 and replay commands are in the [fixture README](../scaffolding/tests/script_watch_join/README.md).
+
+### Host 4 installed paired watcher qualification
+
+Assignment 6dcbd5b5 reproduced tree dc57357d on f80e2c30 from all three
+verified bundles. The ordinary four-lane SDK build at 7fc8b382 took 29.75 s
+wall, 79.40 s CPU and 791460 KiB peak RSS. The installed driver rejected an
+app linking its own joined history, plain and framed calculations with
+`duplicate ELF symbol: temporal_record_region`. Both joined.o and the
+script service define the five frame hooks. The 107c1f84 control combined
+both owners in one translation unit. Test the SDK with a separate archive
+member supplying the hooks only when the application needs them.
