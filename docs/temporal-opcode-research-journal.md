@@ -165451,3 +165451,82 @@ C-edited and larger backing images from one foreground Apple silicon
 window, a matching display/capture ICC profile and rejection of affine
 interpolation. Prepare the candidate using the published bb8ff1d4 Linux
 driver and replay the retained inputs before native qualification.
+
+**Cross-build and replay.** Source 91274e56 is based on 3e17e1da. The
+rebase added compiler/watch and browser work on main. The candidate
+packager now asks the shared Linux stage builder for the perspective pair.
+The existing bundle and renderer already handle both flags. The focused
+bound-vertex job builds the two scenes with the ordinary published driver
+from bb8ff1d45efaa8ac37dc4dd78da8fc69dddaf80a. Compiler archive SHA-256
+1448e04120b9b3e6918282878556b77f4a6cd9d8d541a1085c56b36079c3fe07
+and driver 19878dc2e406d6f1e963df400f7163c77280d3a6acc421116c3667391f0f0dbb
+matched. All 74 kit hashes, 53 flat packet hashes and 137 app members
+verified. The ordinary display-selector download at b63a32f8 retained
+SHA-256 7d57af55c403265ee60944223a398dc684fd36805cca7a3ec596f49cbd6e15db.
+
+The two independently thinned Mach-O executables link the packaged SDL
+and Vulkan loader. The candidate tar is 6,380,080 bytes, SHA-256
+ca34ffa681df933ad219ee0247eddfd22a15d8d70e54296d048b6e3c94bfadfc.
+The perspective vertex (880 bytes, fc6e7255aec78c1d23dd93e13ae3cacd6e9cb5eac28a314650df3fee690f8ad7)
+and smooth fragment (348 bytes, 42b2c8e137924f509b020c2133fcd9133a2542c00d205c6ad6179aee269f4094)
+passed spirv-val for vulkan1.1 and byte comparison to both copies in
+93740ad6. Generated-draw resources matched the ebd242eb package.
+On each slice, touching sample.o, runtime.o, libSystem.tbd, SDL, the Vulkan
+loader and the selected runtime IR individually produced one link and a
+clean next build. The sample object stayed clean on the runtime edit.
+
+The PNG observer reuses the full-row Linux rational verifier at the actual
+backing width and height. The four probes follow their normalized
+pixel centers. It checks each stream digest and the two live buffers across
+the three-vertex draws. Replaying the retained RTX 5060 Ti X11 RGB crops
+and renderer log through the Linux-linked observer produced the following
+results. Every clear pixel and all covered green and blue channels matched.
+
+| Retained capture | Extent | Nearest / covered reds | Observed probe reds | Affine probe reds |
+| --- | --- | ---: | --- | --- |
+| Original | 64×32 | 154/160 | 29, 60, 34, 58 | 52, 87, 44, 74 |
+| C edit | 64×32 | 156/160 | 39, 81, 38, 68 | 74, 125, 54, 96 |
+| Resize after edit | 192×96 | 1404/1440 | 39, 81, 38, 68 | 74, 125, 54, 96 |
+
+All other covered red codes were adjacent to nearest. Full affine images
+failed at all three phases. An independent Tower oriented-area raster at
+128×64 and 211×107 passed, and both affine controls failed. A one-code
+edit to a required probe, bad clear/green, short/trailing RGB, wrong
+scene/count/digests and aliased buffers each returned 1. The 2×2 pitch,
+span, marker and guard regression passed with the 3dd5f11f oracle and
+row source hashes eafff14f and 18284e64 from the Draw 7be8d020 / Tower
+a580e70a contract.
+
+The worker used the AMD Ryzen 5 3600, 12 visible CPUs, LLVM 19.1.7, one
+Tower job and one Ninja lane. Warm-cache fresh-directory baseline and
+frozen candidate packages took 9.15 / 9.50 s wall, 9.43 / 9.86 s CPU
+and 211172 / 211208 KiB peak RSS. Three samples of 200 sequential warm
+checker processes on the original RGB took 0.14–0.24 / 0.16–0.17 s wall
+before/after. The resized RGB took 0.19–0.21 / 0.18–0.19 s. The new
+Linux reader allocates one width-sized RGB row in place of a full
+base-size center array. The Mac capture reuses its existing row. All
+timings measure host work. Tool versions, CPU times and RSS per sample
+are in the evidence. Actionlint 1.7.7 and ShellCheck passed.
+
+During bring-up the Linux reference needed its selected link runtime,
+the observer needed a raster-only import to avoid incompatible foreign
+file types, and the compiler rejected a reserved local name. The final
+arm64 object compiled at the source above. Linux ASan and TSan
+instrumented the observer receipt/row replay and exited 0 on the
+resized capture. The LLVM bounds-check pass also completed that case.
+The replay is single-threaded and excludes Cocoa and the driver.
+
+**Native status.** Host 2 is Linux x86-64. The latest flat-only Mac
+workflow's arm64 job 141874595392 succeeded. No native perspective
+extent, Metal device or capture profile was observed. A logged-in
+Darwin arm64 session with screen recording and event posting is the
+remaining prerequisite. From source 91274e56 with the packet's transport,
+run the native command below. It records the hardware, MoltenVK UUID and
+queues, WindowServer geometry, profile and ICC bytes at each phase.
+After manager integration the existing bound-vertex workflow builds its
+own transport from that integration commit.
+
+```bash
+PATH="$(brew --prefix coreutils)/bin:$PATH" \
+  scaffolding/examples/macos_window/check_bound_vertex.sh "$PACKET/transport" "$PWD/report" --perspective
+```
