@@ -157813,3 +157813,78 @@ The acceptance check on this merge requires matching serial and four-worker
 cold and retained objects and reactors through actual browser Rebuild edits,
 including a changed import, failed generation and cancellation. Release inputs
 must come from the merged build and retain the concurrent Pages resources.
+
+### Qualifying the browser Rebuild merge against the published generator
+
+Assignment 2d62401a used the 921f01ec source bundle with SHA-256
+`aa526f192a5beb68a97042e854741d7f76306e98af24ae8cd65d05cc041560d9`.
+Host 10 checked all required sizes and hashes, verified the Git bundle against
+1d4a1cba and reproduced the earlier check4.log directly from the two raw
+runs. All six original pairs had the same 25 named objects and three reactors.
+The 7.950/39.172 s comment and 10.561/39.477 s operator-edit observations
+belong to that earlier source and recipe.
+
+The initial private merge was 7fb794e8, tree af433367. The subsequent
+integration at c0cc1f9c, tree dcf16e06, preserves public 8e032d12 including
+the newer offline fare receipt and native edit work. The current public
+journal precedes the appended worker notes. All 193 asset blobs in Pages
+cb0bd4e5 matched that release's manifest. Its compiler project and starting
+LLVM generator identify f7dfc438. The support archives, download identities,
+checked script reactor and nested publication receipts are preserved in the
+evidence baseline.
+
+With the normal Rebuild button and that generator, Chromium 159 compiled
+the saved project after 18 replacements and 12 additions. Of its 886 VFS
+files, 860 matched the merged checkout byte-for-byte. The other 26 came
+from the production recipe's generated entries. The running LLVM successor
+exported frontend_object_reads, frontend_object_spares and
+tw_llvm_check_library_object. The comment edit ran the XOR guest and printed
+4. Changing XOR to OR printed 7. The next save added an import of
+module_read_status and read ModuleMissing. The following save imported
+execution_profiles and read ExecutionProfile.Canonical. Both guests printed
+7. After each adoption, separate compiles of the interpreter and evaluation
+roots returned the new path in their dependency lists. Each excluded the
+other path. The missing_operand error preserved generation five and
+cancellation retired the build workers with that generation still active.
+
+Against the unchanged published project, the saved files differ at multiple
+paths. Each successful save performed 25 full unit compiles and linked all
+three reactors. The real button trial therefore establishes adoption,
+resolver behavior and original-generation cache bounds. Copying checked
+bodies across a save would require a live owning world. These source changes
+transfer objects, resolver names and verified raw IR only.
+
+build-wasm.sh and build-threads.sh completed with the public Linux pin,
+Ninja, WASI SDK 34, LLVM 19 and one Tower compile lane. Rerunning the builds
+after integrating concurrent main reported clean Ninja targets. The ordinary
+build_linux_x64.sh successor and its resources matched before and after the
+new native builder changes. verify_bootstrap_symbols --compare passed all
+29 object and 29 LLVM text comparisons, the symbol policy and the explicit
+and missing grammar controls. Providing the parser-only check profile first
+selected extra test dependencies and failed. The passing comparison used
+the parser and host_linux_driver imports selected by the actual native
+builder, with the two input files retained in the packet.
+
+Fourteen module-resolution tests and nine shared-Wasm browser ownership
+controls passed. The prior checked script entry passed on desktop and Pixel 7
+with both the published and freshly built script runtime. The new module's
+SHA-256 is b6c8ca7ba320474ba0c8e2d62d3d85c56fb78e99c1c516b9977638ae69092409.
+The fare and script-watch Wasm matched their published bytes. The receipt
+fixture printed 28 using the pin interpreter, native address/leak
+instrumentation and native thread instrumentation. Four TSan startup
+failures preceded a completed serial run. Native link maps and instrumented
+function bodies accompany the logs. The browser ownership controls use
+ordinary Wasm. Source-level UBSan and browser race instrumentation remain open.
+
+Two fresh Node worker runs used the production compiler-unit host and
+buildCompiler. Widths one and four ran consecutively on host 10 CPUs 0–3.
+At full, comment, operator, read-status and read-profile saves, every named
+object and every linked reactor matched Chromium at both widths. The
+diagnostic also matched and each error left zero unit workers. The full
+editable successor's raw Tower, LLVM and cross reactor SHA-256 values are
+`00f085cd853cef6009f12b18f2c153c6ee0e874b5b0d8d357f91f770fd58280a`,
+`b729eccf82886caa28a6e8b1f6815eb734b7d19da60cb5117002b97180941d9c`
+and `dd62b13351f04dee9c6ea2446bf614e1b002bc5eab94a10f09758e34952e42cf`.
+The handoff includes those verified bytes. The operator save changed exactly
+the evaluation and interpreter objects. The subsequent saves using the
+edited generator also changed backend-linker.o relative to the full build.
