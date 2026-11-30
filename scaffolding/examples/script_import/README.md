@@ -249,3 +249,47 @@ The focused CTest selection is `ctest -R tower-script-import-watch
 a rename between observation and resolution, refusal of a snapshot allocation,
 dependency repair, callback counts, a fresh Graph interpreter result and
 close with the worker blocked inside an import read.
+
+## Watch one script from an ordinary Linux application
+
+Build the [native watch application](native_watch.tower) with the Linux x86-64
+development SDK built from this revision. Its resource tree supplies
+`library.script_native_watch`, `script-native-linux-x64.a` and
+`script-linux-x64.a`. The build host needs Clang and the Linux GNU target SDK
+with glibc startup objects and the Debian LLVM 19.1 shared library. The target
+process needs glibc, a loader-visible `libLLVM.so.19.1`, LLVM 19's `ld.lld`
+on PATH, inotify, and a writable `/tmp` that permits executable mappings.
+
+```sh
+mkdir -p installed
+towerc scaffolding/examples/script_import/native_watch.tower -o installed/app
+./installed/app
+```
+
+Move the whole install directory together. The compiler installs the script,
+its transitive source and grammar dependencies, and the two-byte
+`scripts/score.tower.input`. Starting the app in a terminal prints score 42.
+Save `Q0` to that input to see score 44 and one repair. Saving `Q1` then
+keeps 44 with zero entries. Enter `q` to close. The ordinary Checked Fast
+application imports `library.script_import` alone and links glibc.
+A static import compiles the source into the executable.
+
+Import both `library.script_import` and `library.script_native_watch` to
+declare a script and open its watch. One coordinator owns the handle until
+`script_native_watch_close`. Call `script_native_watch_service` with a wake
+file descriptor (or −1) and a poll timeout in milliseconds (−1 for an
+indefinite wait). A ready wake descriptor takes priority and remains available
+for the client to read. During compilation, service joins the worker before
+returning. A wake requested during that join is available on the next call.
+Allow for compilation time in addition to the poll timeout.
+
+`Published` makes the current value and generation available, including
+restoration of the last accepted bytes. `Rejected` exposes the previous
+publication and the failed request's entry count. A later changed snapshot
+can recover. `Idle` includes equal saves and timeouts. `Failed` reports a
+transport or resource failure. `entries` counts actual guest code entries
+during the call, including refused recordings. `repairs` counts callbacks
+rerun by input repair. `retained` counts calls in the published history.
+The example's `consumer_calls` counts executions of its own score function.
+A fresh source recording can keep the same score, and a refused image can
+consume a generation number before a later image publishes.
