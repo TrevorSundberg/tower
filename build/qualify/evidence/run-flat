@@ -1,0 +1,30 @@
+#!/bin/bash
+set -eu -o pipefail
+source "$Q/evidence/wine-env"
+pkg=$(realpath "$1"); out=$(realpath -m "$2")
+mkdir "$out"
+cd "$pkg"
+sha256sum -- *.exe *.spv SDL3.dll >"$out/launch.sha256"
+cat > "$out/vk_layer_settings.txt" <<'SETTINGS'
+khronos_validation.enables = VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT
+khronos_validation.report_flags = error,warn,perf,info
+khronos_validation.debug_action = VK_DBG_LAYER_ACTION_LOG_MSG
+SETTINGS
+VK_LAYER_PATH="$GFX/usr/share/vulkan/explicit_layer.d:$SDK/usr/share/vulkan/explicit_layer.d" VK_INSTANCE_LAYERS=VK_LAYER_LUNARG_gfxreconstruct:VK_LAYER_KHRONOS_validation VK_LAYER_SETTINGS_PATH="$out" GFXRECON_CAPTURE_FILE="$out/bound.gfxr" GFXRECON_CAPTURE_FILE_TIMESTAMP=false SDL_EVENT_LOGGING=1 wine64 tower_vulkan_window.exe --bound-vertex --undecorated --adapter 0 --frames 2400 >"$out/app.stdout" 2>"$out/app.stderr" &
+app=$!
+trap 'if kill -0 "$app" 2>/dev/null; then kill "$app"; fi; wait "$app" || echo "cleanup wait $?" >&2' EXIT
+for i in {1..300}; do if rg -q 'first frame presented' "$out/app.stdout"; then break; fi; kill -0 "$app"; sleep .04; done
+rg -q 'first frame presented' "$out/app.stdout"
+rg 'vulkan|SDL3.dll|libVkLayer|tower_vulkan_window.exe' /proc/$app/maps > "$out/maps"
+cd "$out"
+wine64 winedbg.exe --command 'info proc' >procs.txt
+p=$(awk 'tolower($0) ~ /tower_vulkan_window.exe/ {print $1}' procs.txt)
+[[ $p =~ ^[a-fA-F0-9]+$ ]]
+timeout 40 wine64 "$pkg/vertex_window_probe.exe" --bound-vertex "$((16#$p))" >probe.stdout 2>probe.stderr || { rc=$?; echo "probe_exit=$rc" >status; cat probe.stdout; exit "$rc"; }
+echo probe_exit=0 >status
+for i in {1..150}; do if ! kill -0 "$app" 2>/dev/null; then break; fi; sleep .04; done
+if kill -0 "$app" 2>/dev/null; then echo 'game did not close' >&2; exit 1; fi
+wait "$app"
+trap - EXIT
+echo app_exit=0 >>status
+cat probe.stdout

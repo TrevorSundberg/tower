@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+set -euo pipefail
+source "$Q/evidence/wine-env"
+pkg="$Q/perspective"
+out=$(realpath -m "$1")
+mkdir "$out"
+cd "$pkg"
+sha256sum -- *.exe *.spv SDL3.dll >"$out/launch.sha256"
+SDL_EVENT_LOGGING=1 wine64 tower_vulkan_window.exe --bound-vertex --perspective --undecorated --adapter 0 --frames 2400 >"$out/app.stdout" 2>"$out/app.stderr" &
+app=$!
+overlay=
+cleanup() {
+    for p in "$overlay" "$app"; do
+        if [[ -n $p ]] && kill -0 "$p" 2>/dev/null; then kill "$p"; wait "$p" || echo "terminated child exit=$?"; fi
+    done
+}
+trap cleanup EXIT
+cd "$out"
+for i in {1..300}; do if rg -q 'first frame presented' app.stdout; then break; fi; kill -0 "$app"; sleep .04; done
+rg -q 'first frame presented' app.stdout
+wine64 winedbg.exe --command 'info proc' >procs.txt
+p=$(awk 'tolower($0) ~ /tower_vulkan_window.exe/ {print $1}' procs.txt)
+[[ $p =~ ^[a-fA-F0-9]+$ ]]
+xwininfo -name 'Tower Vulkan Window' >geometry
+x=$(awk '/Absolute upper-left X:/ {print $NF}' geometry)
+y=$(awk '/Absolute upper-left Y:/ {print $NF}' geometry)
+export GEOMETRY="64x32+$x+$y"
+{ printf 'P6\n64 32\n255\n'; cat "$Q/sealed/negative/affine.rgb"; } >affine.ppm
+export TCL_LIBRARY="$GFX/usr/share/tcltk/tcl8.6" TK_LIBRARY="$GFX/usr/share/tcltk/tk8.6"
+"$GFX/usr/bin/wish8.6" >overlay.log 2>&1 <<'TK' &
+wm withdraw .
+wm overrideredirect . 1
+wm geometry . $env(GEOMETRY)
+image create photo pixels -file affine.ppm
+label .pixels -image pixels -padx 0 -pady 0 -borderwidth 0 -highlightthickness 0
+pack .pixels
+wm deiconify .
+raise .
+update
+puts "mapped [winfo geometry .]"
+flush stdout
+vwait forever
+TK
+overlay=$!
+for i in {1..100}; do if rg -q '^mapped' overlay.log; then break; fi; kill -0 "$overlay"; sleep .05; done
+rg '^mapped' overlay.log
+rc=0; timeout 40 wine64 "$pkg/vertex_window_probe.exe" --perspective "$((16#$p))" >probe.stdout 2>probe.stderr || rc=$?
+echo "affine_probe_exit=$rc" >status
+test "$rc" -eq 1
+rg -q '^mismatch_x=13' probe.stdout
+rg -q '^mismatch_y=6' probe.stdout
+rg -q '^observed_bbggrr=52' probe.stdout
+rg -q 'vertex desktop mismatch or wrong extent' probe.stdout
+kill "$overlay"
+wait "$overlay" || echo "overlay stop exit=$?"
+overlay=
+mkdir recovery
+cd recovery
+timeout 40 wine64 "$pkg/vertex_window_probe.exe" --perspective "$((16#$p))" >probe.stdout 2>probe.stderr
+echo "uncovered_probe_exit=0" >>../status
+wait "$app"
+echo "app_exit=0" >>../status
+trap - EXIT

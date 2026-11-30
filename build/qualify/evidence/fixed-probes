@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$Q"
+for phase in original edited resized; do
+    width=64
+    xs=(13 17 10 13); ys=(6 7 11 13); expected=(39 81 38 68)
+    if [[ $phase == original ]]; then expected=(29 60 34 58); fi
+    if [[ $phase == resized ]]; then
+        width=192; xs=(40 52 31 40); ys=(19 22 34 40)
+    fi
+    for image in "sealed/hardware/$phase.bgrx" "sealed/software-final/$phase.bgrx" "evidence/hardware/$phase.bgrx"; do
+        read -r b g r reserved < <(od -An -v -tu1 -j0 -N4 "$image")
+        echo "$image (0,0) BGRX=$b $g $r $reserved"
+        test "$b $g $r" = "51 34 17"
+        for idx in "${!xs[@]}"; do
+            x=${xs[idx]}; y=${ys[idx]}; offset=$((4*(y*width+x)))
+            read -r b g r reserved < <(od -An -v -tu1 -j"$offset" -N4 "$image")
+            echo "$image ($x,$y) BGRX=$b $g $r $reserved"
+            test "$b $g $r" = "0 0 ${expected[idx]}"
+        done
+    done
+done

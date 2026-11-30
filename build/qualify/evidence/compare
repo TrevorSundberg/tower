@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "${Q:?work directory}"
+export PATH="$Q/tools/gfx/usr/bin:$PATH"
+export LD_LIBRARY_PATH="$Q/tools/gfx/usr/lib/x86_64-linux-gnu"
+for run in hardware flat; do
+    reference=hardware
+    phases=(original edited resized)
+    if [[ $run == flat ]]; then reference=final-flat; phases=(original swapped resized); fi
+    for phase in "${phases[@]}"; do
+        out=evidence/$run
+        input=$out/$phase.bgrx
+        w=64 h=32
+        if [[ $phase == resized ]]; then w=192 h=96; fi
+        test "$(stat -c %s "$input")" -eq "$((w*h*4))"
+        cmp "$input" "sealed/$reference/$phase.bgrx"
+        echo "$run $phase all $((w*h*4)) raw bytes match $reference"
+        if [[ $run == flat ]]; then continue; fi
+        rgb="$out/$phase.rgb"
+        { printf 'P7\nWIDTH %s\nHEIGHT %s\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n' "$w" "$h"; cat "$input"; } |
+            pamchannel 2 1 0 | pamtopnm -assume | tail -c "$((w*h*3))" >"$rgb"
+        cmp "$rgb" "sealed/rgb/$phase.rgb"
+        tail -c "$((w*h*3))" "sealed/inputs/reference/$phase.ppm" | cmp - "$rgb"
+        sealed/inputs/reference/fixture "$phase" <"$rgb"
+    done
+    awk '/^vertex_phase=/{print $2,$3}' "evidence/$run/probe.stdout" | sort -u | tee "evidence/$run/window-id"
+    test "$(wc -l <"evidence/$run/window-id")" -eq 1
+    test "$(grep -c '^vertex_phase=' "evidence/$run/probe.stdout")" -eq 3
+done
+rc=0; sealed/inputs/reference/fixture original <sealed/negative/affine.rgb || rc=$?
+echo "retained oracle, retained affine substitution exit=$rc"; test "$rc" -eq 1
