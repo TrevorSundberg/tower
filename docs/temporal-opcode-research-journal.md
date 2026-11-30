@@ -166572,3 +166572,85 @@ packages, rejected first trial, command recipes, actual entry traces,
 cold streams, process pairs, heap scopes and checks for manager pickup.
 
 The release review checked the 310 indexed evidence files from host 12 and both internal package inventories (77 SDK files and 21 application files). Recounting the seven paired saves in each of four measured processes per arm reproduced the timing medians for both script sizes. All sixteen stream pairs matched, including the retired-import and grammar refusal cases. On the common comment save, each debugger trace counted two ordinary frontend calls, two linker forks, two loads, zero guest calls and one observer entry. The retained path recorded zero grammar installs and five completed import parses. These measurements apply to the installed paired Linux watcher. The general compiler self-build and the browser follow separate execution paths.
+
+### WebGPU failures in the ordinary Linux browser test console
+
+Host 10 started at `de0ac213b4598e00a19c346f0170a25ee101d8e5`.
+The verified #161 console at `a01a7d2a` has four failures across desktop
+and Pixel 7 emulation. The editor sampled `121a1eff` at both points and
+the separate perspective page timed out before its first frame. Artifact
+archiving was skipped. Host 2's page snapshots identified missing adapters.
+Of its four eight-case runs, only the repaired launch with a privately
+resolvable EGL passed all eight. Its 20 configured devices reported NVIDIA
+Ampere and a false fallback bit. Those observations establish the host 2
+environment, while the Jenkins console leaves the linux-1 driver cause open.
+
+On current main the perspective check starts in the editor. The existing
+draw helper already printed “WebGPU adapter unavailable” on both profiles
+with a null adapter. A rejected device request and a thrown canvas
+configuration with the *same* exception text both printed only “controlled
+refusal”. Changing the expected first indirect red from f5 to f4 printed
+the expected and received samples. The default CI reporter omitted the
+presented-device annotation.
+
+The browser API boundary now labels rejected adapter and device requests
+and failures in the copy to the canvas or its queue completion. The
+original error is the cause. The graphics spec reads the editor status,
+project output and current canvas configuration. On an unexpected failure
+it attaches one inline text record that Playwright prints in its ordinary
+failure report. A null configured adapter describes the canvas at inspection
+time. A presentation error can release a device before this inspection.
+The positive path retains the nonfallback assertion and the adapter
+annotation. The pixel poll and perspective references use their original
+expectations and timeouts.
+
+The comparison used the production JS bundler settings with the checkout's
+app and workers on top of 189 verified assets from Pages `acdebb5c`.
+Host 10 ran the pinned Chromium 159.0.8154.6 Headless Shell and Playwright
+1.65.1 with Node 24.22.3, an RTX 5060 Ti (570.169) and an EPYC 7302.
+The container exposed CPUs 0–31 with 15.36 CPUs of quota. The local setup
+selected the NVIDIA ICD and the existing private Chromium/EGL libraries
+with no display. The graphics spec supplied the ordinary three Linux
+Vulkan flags. `CI=1` selected the stock dot reporter. Separate processes
+under both host timing locks exercised desktop and Pixel 7 together with
+two workers and warm files. All controlled failures used the stock exit
+code and included test/server startup and any assertion timeout in timing.
+
+| CI control, both profiles | Base wall s / peak KiB | Candidate wall s / peak KiB |
+| --- | ---: | ---: |
+| Successful edited draws | 18.35 / 344616 | 18.18 / 312968 |
+| Null adapter | 8.28 / 299696 | 8.31 / 269484 |
+| Device refusal | 8.25 / 303276 | 8.23 / 299564 |
+| Surface refusal | 8.36 / 313512 | 8.22 / 286452 |
+| One incorrect expected pixel | 53.56 / 308896 | 53.59 / 308276 |
+
+The negative runs each exited 1 with both profiles failing. Identical
+refusal text was attributed to the actual device request or canvas
+presentation. A rejected adapter request also carried its operation name.
+Hiding the canvas configuration after a completed draw tripped the
+nonfallback device assertion. The pixel control printed `f49136ff`
+expected and `f59136ff` received, plus “Finished”, “3 vertices · 720 × 450”
+and the configured NVIDIA Blackwell device with `isFallbackAdapter:false`.
+One reported state is the current snapshot per failed test. It cannot
+identify an unresolved browser API call from an unconfigured canvas alone.
+
+These are single wall/CPU/RSS samples, with Linux child resource usage
+reporting the largest individual process RSS. For the successful pair,
+baseline/candidate user plus system CPU was 26.24/25.92 seconds. A
+preliminary device-failure run peaked at 356740 KiB, the final repeat at
+299564 KiB. This variation precludes a memory improvement claim. Browser
+and driver allocation counts and GPU memory per draw were unavailable.
+The browser-JS changes ran under the pinned binary's ordinary WebGPU
+validation. This setup provides no ASan, UBSan or TSan coverage of
+Chromium or its driver.
+
+The final eight-case graphics selection passed with two workers in 43.20 s
+wall, 42.89/25.00 s user/system, peak 387248 KiB. The one-worker positive
+desktop/mobile pair passed on both revisions in 34.68/34.64 s wall and
+299152/299900 KiB peak. Each of the six negative controls failed on both
+profiles as intended. A separate log check parsed both inline records per
+control and verified the actual sample diff and positive exit statuses.
+Assignment `9f5ae56c-ca15-5148-947a-d5af46ebee79` retains the direct
+consoles, reproduction scripts, timing files, input receipts and local
+source bundle for manager review. Qualification of linux-1 on the existing
+repair belongs to the separately awaited #164 console.

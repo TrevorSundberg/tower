@@ -83,10 +83,14 @@ async function draw(owner, canvas, frame, files) {
   const fragmentCode = perspective && shaderSource(frame.fragment, files);
   const {signal} = owner;
   signal.throwIfAborted();
-  const adapter = await navigator.gpu?.requestAdapter();
+  const adapter = await navigator.gpu?.requestAdapter().catch(error => {
+    throw Error('WebGPU adapter request failed: ' + error.message, {cause:error});
+  });
   signal.throwIfAborted();
   if (!adapter) throw Error('WebGPU adapter unavailable');
-  const device = await adapter.requestDevice();
+  const device = await adapter.requestDevice().catch(error => {
+    throw Error('WebGPU device request failed: ' + error.message, {cause:error});
+  });
   const resources = [];
   const {width, height, clearRGB} = frame;
   const size = {width, height};
@@ -217,19 +221,23 @@ async function draw(owner, canvas, frame, files) {
     current();
     // Only the current request can configure or acquire the visible texture.
     // No await separates its ownership check from recording and submitting the copy.
-    await checked(device, () => {
-      const context = canvas.getContext('webgpu');
-      if (!context) throw Error('Canvas does not support WebGPU');
-      owner.context = context;
-      canvas.width = width;
-      canvas.height = height;
-      context.configure({device, format, alphaMode:'opaque',
-        usage:GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT});
-      const encoder = device.createCommandEncoder();
-      encoder.copyTextureToTexture({texture:target}, {texture:context.getCurrentTexture()}, size);
-      queue.submit([encoder.finish()]);
-    });
-    await queue.onSubmittedWorkDone();
+    try {
+      await checked(device, () => {
+        const context = canvas.getContext('webgpu');
+        if (!context) throw Error('Canvas does not support WebGPU');
+        owner.context = context;
+        canvas.width = width;
+        canvas.height = height;
+        context.configure({device, format, alphaMode:'opaque',
+          usage:GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT});
+        const encoder = device.createCommandEncoder();
+        encoder.copyTextureToTexture({texture:target}, {texture:context.getCurrentTexture()}, size);
+        queue.submit([encoder.finish()]);
+      });
+      await queue.onSubmittedWorkDone();
+    } catch (error) {
+      throw Error('WebGPU canvas presentation failed: ' + error.message, {cause:error});
+    }
     current();
     owner.presentedDevice = device;
     return {width, height, summary:count + ' vertices · ' + width + ' × ' + height};

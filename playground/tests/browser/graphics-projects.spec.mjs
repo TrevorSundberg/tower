@@ -30,17 +30,31 @@ async function changeSource(page, before, after) {
   await revealDiagnostics(page);
 }
 
+function editorGraphicsState() {
+  const canvas = document.querySelector('#graphics-canvas');
+  const info = canvas?.getContext('webgpu')?.getConfiguration()?.device.adapterInfo;
+  const configuredAdapter = info ? {vendor:info.vendor, architecture:info.architecture,
+    isFallbackAdapter:info.isFallbackAdapter, device:info.device, description:info.description} : null;
+  return {status:document.querySelector('#execution-status')?.innerText, configuredAdapter,
+    output:document.querySelector('#project-output')?.innerText};
+}
+
+// The stock reporter prints an inline text attachment on failure, even when
+// CI skips archiving. Read the current canvas; an earlier draw may have retired.
+test.afterEach(async ({page}, info) => {
+  if (info.status !== info.expectedStatus && !page.isClosed()) {
+    const state = await page.evaluate(editorGraphicsState);
+    await info.attach('editor graphics', {body:JSON.stringify(state)});
+  }
+});
+
 async function checkPresentedDevice(canvas) {
   const page = canvas.page();
   await expect(page.locator('#execution-panel')).toHaveAttribute('aria-busy', 'false', {timeout:45000});
-  expect(await page.locator('#project-output').innerText()).toMatch(/^\d+ vertices · /);
-  const adapter = await canvas.evaluate(c => {
-    const {adapterInfo} = c.getContext('webgpu').getConfiguration().device;
-    const {vendor, architecture, device, description, isFallbackAdapter} = adapterInfo;
-    return {vendor, architecture, device, description, isFallbackAdapter};
-  });
+  const {output, configuredAdapter:adapter} = await page.evaluate(editorGraphicsState);
+  expect(output).toMatch(/^\d+ vertices · /);
   test.info().annotations.push({type:'presented-adapter', description:JSON.stringify(adapter)});
-  expect(adapter).toMatchObject({isFallbackAdapter:false});
+  expect(adapter, 'completed draw requires a configured nonfallback canvas device').toMatchObject({isFallbackAdapter:false});
 }
 
 async function checkPixels(canvas, points, colors) {
