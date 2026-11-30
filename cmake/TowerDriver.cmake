@@ -118,14 +118,15 @@ function(tower_driver_integrate)
     target_link_libraries(tower-retained-units PRIVATE ${client_libraries})
     set(script_root "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/examples/script_import")
     set(script_package "${CMAKE_CURRENT_BINARY_DIR}/script_import")
-    tower_runtime_object(script-session "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/compiler/units/script_linux_x64.tower" "${triple}")
-    add_library(tower-script-service STATIC "${script-session_OBJECT}"
+    tower_runtime_object(script-session "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/compiler/units/script_linux_x64.tower" "${triple}" --imports temporal-frame-v1)
+    tower_runtime_object(temporal-frame "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/library/temporal_history.tower" "${triple}")
+    add_library(tower-script-service STATIC "${script-session_OBJECT}" "${temporal-frame_OBJECT}"
       "${CMAKE_CURRENT_BINARY_DIR}/tower-compiler-host.o" "${CMAKE_CURRENT_BINARY_DIR}/tower_work_host.o")
     target_link_libraries(tower-script-service PRIVATE tower-compiler-parser-nodes tower-compiler-semantics
       tower-compiler-entities tower-compiler-utilities tower-compiler-interpreter)
     set_target_properties(tower-script-service PROPERTIES LINKER_LANGUAGE C PREFIX "" OUTPUT_NAME "script-linux-x64"
       ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/share/tower")
-    tower_runtime_object(script-native-session "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/compiler/units/script_native_linux_x64.tower" "${triple}")
+    tower_runtime_object(script-native-session "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/compiler/units/script_native_linux_x64.tower" "${triple}" --imports temporal-frame-v1)
     get_property(registry GLOBAL PROPERTY TOWER_TARGET_REGISTRY_RUNTIME)
     add_library(tower-script-native-service STATIC "${script-native-session_OBJECT}" "${CMAKE_CURRENT_BINARY_DIR}/tower-backend-native.o" "${registry}")
     set_target_properties(tower-script-native-service PROPERTIES LINKER_LANGUAGE C PREFIX "" OUTPUT_NAME "script-native-linux-x64"

@@ -1,0 +1,37 @@
+import library.temporal_history;
+import library.testing;
+import .script_host_join.history;
+import library.script_native_watch;
+struct JoinedScore { host: HostTrial; result: HostResults; }
+export fn joined_open(): JoinedScore* {
+    var state = alloc(JoinedScore, 1);
+    assert(state != null);
+    *state = default;
+    var h = temporal_create();
+    assert(h != null && temporal_record_region(h, sizeof(HostRegion)) != null);
+    state.host.history = h;
+    return state;
+}
+export fn joined_close(state: JoinedScore*): void {
+    assert(temporal_destroy(state.host.history));
+    free(state);
+}
+extern fn printf(format: u8*, a: usize, b: usize, c: usize, d: usize): i32;
+extern fn fflush(file: void*): i32;
+
+export fn joined_report(state: JoinedScore*, pair: ScriptNativePair*, event: ScriptNativeEvent): void {
+    var host = &state.host;
+    var left = &pair.left; var right = &pair.right;
+    host.entries = default;
+    if event == ScriptNativeEvent.Published {
+        state.result = submit_host(host, init(InputWords) {left: left.value, right: right.value, independent: 7},
+            init(Generations) {left: left.generation, right: right.generation});
+    }
+    var result = state.result;
+    assert(printf(event == ScriptNativeEvent.Rejected ? "rejected pair=%zu/%zu values=%zu/%zu" : "pair=%zu/%zu values=%zu/%zu",
+        convert(usize, left.generation), convert(usize, right.generation), left.value, right.value) >= 0);
+    assert(printf(" sum=%zu score=%zu independent=%zu", result.sum, result.score, result.independent, 0) >= 0);
+    assert(printf(" compiles=%zu/%zu guests=%zu/%zu", left.compilations, right.compilations, left.entries, right.entries) >= 0);
+    assert(printf(" host=%zu/%zu/%zu", host.entries.sum, host.entries.score, host.entries.independent, 0) >= 0);
+    assert(printf(" last_join=%zu/%zu\n", convert(usize, host.join_observed.left), convert(usize, host.join_observed.right), 0, 0) >= 0 && fflush(null) == 0);
+}

@@ -1,0 +1,110 @@
+// Run inside a fresh installation of the join fixture. Each service return
+// gives the test control before the next rearm and authoritative Linux sample.
+import tower;
+import library.script_import;
+import library.script_native_watch;
+import library.testing;
+
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fwrite(data: u8*, size: usize, count: usize, file: void*): usize;
+extern fn fclose(file: void*): i32;
+extern fn rename(from: u8*, to: u8*): i32;
+extern fn strlen(text: u8*): usize;
+
+fn save(path: u8*, text: u8*): void {
+    var file = fopen("scripts/.saving", "wb");
+    var n = strlen(text);
+    assert(file != null && fwrite(text, 1, n, file) == n && fclose(file) == 0);
+    assert(rename("scripts/.saving", path) == 0);
+}
+
+var bonus_path = "scripts/bonus.tower";
+var original_bonus = "import tower;\nfn bonus(): usize { return 3; }\n";
+var right_path = "scripts/right.tower";
+var original_right = "import tower;\nimport adjust;\nexport fn script_entry(bytes: u8*): usize { return adjusted(bytes[1]); }\n";
+
+fn single_checks(left: ScriptModule*): void {
+    var w = script_native_watch_open(left, 1);
+    assert(w != null);
+    defer script_native_watch_close(w);
+    assert(script_native_watch_service(w, -1, 0) == ScriptNativeEvent.Published && w.value == 18);
+    assert(script_native_watch_service(w, -1, 0) == ScriptNativeEvent.Idle);
+    var changed = "import tower; import extra; fn bonus(): usize {return extra();}";
+    save(bonus_path, changed);
+    assert(script_native_watch_service(w, -1, 0) == ScriptNativeEvent.Rejected && w.compilations == 2);
+    assert(script_native_watch_service(w, -1, 0) == ScriptNativeEvent.Idle);
+    save(bonus_path, changed);
+    assert(script_native_watch_service(w, -1, 0) == ScriptNativeEvent.Idle);
+    assert(w.value == 18 && w.generation == 1 && w.entries == 0 && w.compilations == 2 && w.retained == 1);
+
+    // Missing to present-empty changes resolution; an equal empty save does not.
+    save("scripts/extra.tower", "");
+    assert(script_native_watch_service(w, -1, 0) == ScriptNativeEvent.Rejected && w.compilations == 3);
+    save("scripts/extra.tower", "");
+    assert(script_native_watch_service(w, -1, 0) == ScriptNativeEvent.Idle);
+    save(bonus_path, original_bonus);
+    assert(script_native_watch_service(w, -1, 0) == ScriptNativeEvent.Published);
+    assert(w.value == 18 && w.generation == 1 && w.entries == 0 && w.compilations == 3);
+}
+
+fn retained(p: ScriptNativePair*, compiles: usize): void {
+    assert(p.left.generation == 1 && p.right.generation == 1 && p.left.value == 18 && p.right.value == 25);
+    assert(p.left.compilations == compiles && p.right.compilations == compiles);
+}
+
+fn rollback(p: ScriptNativePair*, compiles: usize): void {
+    save(bonus_path, original_bonus);
+    save(right_path, original_right);
+    assert(script_native_pair_service(p, -1, 0) == ScriptNativeEvent.Published);
+    retained(p, compiles);
+    assert(p.left.entries == 0 && p.right.entries == 0);
+    assert(script_native_pair_service(p, -1, 0) == ScriptNativeEvent.Idle);
+}
+
+fn reject_sources(p: ScriptNativePair*, bonus: u8*, entry: u8*, compiles: usize): void {
+    save(bonus_path, bonus);
+    save(right_path, entry);
+    assert(script_native_pair_service(p, -1, 0) == ScriptNativeEvent.Rejected);
+    retained(p, compiles);
+    assert(p.left.entries == 1 && p.right.entries == 0);
+}
+
+fn pair_checks(left: ScriptModule*, right: ScriptModule*): void {
+    var p = script_native_pair_open(left, 1, right, 2, 0);
+    assert(p != null);
+    defer script_native_pair_close(p);
+    assert(script_native_pair_service(p, -1, 0) == ScriptNativeEvent.Published);
+    retained(p, 1);
+    assert(script_native_pair_service(p, -1, 0) == ScriptNativeEvent.Idle);
+    var bonus = "import tower; import candidate; fn bonus(): usize {return candidate();}";
+    var entry = "import tower; import retry; export fn script_entry(p:u8*):usize {return retry();}";
+    save("scripts/candidate.tower", "import tower; fn candidate(): usize {return 6;}");
+    reject_sources(p, bonus, entry, 2);
+    assert(script_native_pair_service(p, -1, 0) == ScriptNativeEvent.Idle);
+    rollback(p, 2);
+
+    // Change only the discarded successful sibling's new dependency between
+    // its read and the first collection. Its new bytes must trigger one retry.
+    reject_sources(p, bonus, entry, 3);
+    save("scripts/candidate.tower", "import tower; fn candidate(): usize {return 9;}");
+    assert(script_native_pair_service(p, -1, 0) == ScriptNativeEvent.Rejected);
+    retained(p, 4);
+    assert(script_native_pair_service(p, -1, 0) == ScriptNativeEvent.Idle);
+    save(right_path, entry);
+    assert(script_native_pair_service(p, -1, 0) == ScriptNativeEvent.Idle);
+
+    rollback(p, 4);
+
+    reject_sources(p, bonus, entry, 5);
+    // Create the missing dependency before its first watch is installed.
+    save("scripts/retry.tower", "import tower; fn retry(): usize {return 30;}");
+    assert(script_native_pair_service(p, -1, 0) == ScriptNativeEvent.Published);
+    assert(p.left.value == 24 && p.right.value == 30 && p.left.entries == 1 && p.right.entries == 1);
+    assert(p.left.compilations == 6 && p.right.compilations == 6);
+    assert(script_native_pair_service(p, -1, 0) == ScriptNativeEvent.Idle);
+}
+
+script import "scripts/left.tower" as left;
+script import "scripts/right.tower" as right;
+single_checks(&left);
+pair_checks(&left, &right);

@@ -97,8 +97,8 @@ fn script_valid_image(state: ScriptPresence, image: SourceSnapshot): bool {
         || (state == ScriptPresence.Missing && image.size == 0);
 }
 
-// Attach to an existing retained service before the first observation. Seed
-// from its accepted revision, even if a newer file is already on disk.
+// Initialize the comparison baseline for a new subscription from a service
+// read, even if a newer file is already on disk.
 fn script_seed(w: ScriptWatch*, ticket: ScriptWatchTicket, key: u64, revision: u64,
     state: ScriptPresence, image: SourceSnapshot): ScriptWatchStatus {
     var check = script_check(w, ticket);

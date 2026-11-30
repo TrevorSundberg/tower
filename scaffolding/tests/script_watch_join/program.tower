@@ -1,0 +1,39 @@
+import tower;
+import setup;
+import library.script_import;
+import library.script_native_watch;
+
+struct JoinedScore {}
+extern fn joined_open(): JoinedScore*;
+extern fn joined_report(state: JoinedScore*, pair: ScriptNativePair*, event: ScriptNativeEvent): void;
+extern fn joined_close(state: JoinedScore*): void;
+extern fn getchar(): i32;
+extern fn getenv(name: u8*): u8*;
+extern fn exit(code: i32): void;
+
+fn follow(): i32 {
+    script import "scripts/left.tower" as left;
+    script import "scripts/right.tower" as right;
+    var quiet_ms: i32 = 10;
+    if getenv("TOWER_PAIR_SETUP") != null { return measure_setup(&left, &right, quiet_ms); }
+    var pair = script_native_pair_open(&left, 1, &right, 2, quiet_ms);
+    if pair == null { return 1; }
+    defer script_native_pair_close(pair);
+    var joined = joined_open();
+    defer joined_close(joined);
+    var refused = false;
+    loop {
+        var event = script_native_pair_service(pair, 0, -1);
+        if event == ScriptNativeEvent.Failed { return 1; }
+        if event == ScriptNativeEvent.Wake {
+            var ch = getchar();
+            if ch < 0 || ch == convert(i32, *"q") { return refused ? 1 : 0; }
+            continue;
+        }
+        if event == ScriptNativeEvent.Idle { continue; }
+        refused = event == ScriptNativeEvent.Rejected;
+        joined_report(joined, pair, event);
+    }
+    return 0;
+}
+exit(follow());
