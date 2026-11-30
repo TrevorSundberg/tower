@@ -1,0 +1,4 @@
+import tower;
+import adjust;
+import bonus;
+export fn script_entry(bytes: u8*): usize { return adjusted(bytes[0]) + bonus(); }

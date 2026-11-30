@@ -160257,6 +160257,7 @@ to that host to test the two triangles at 1x and 1.5x, including resize
 and return on the same window. Its display result remains open. This
 receipt changes only the journal and carries no runtime performance or
 sanitizer measurement.
+
 ### Integrated editor release qualification on host 2
 
 The coordinator supplied source `95a18afaac5b734308b766822c99013d39444413`,
@@ -160450,6 +160451,109 @@ Job `2c6687aa` covers discovering the exclusive timings available to a
 native window user. Both receipts prompted documentation changes only.
 No executable or shader changed, so no new runtime performance or
 sanitizer measurement applies.
+
+### Host 10 native editor release qualification
+
+The unmodified import-driven build of 95a18afa completed with the verified
+45cf8ad4 Linux pin, Debian LLVM 19.1.7 and four build lanes. Its ordinary
+driver could compile the stdin example but the executable link reported
+`undefined ELF symbol: platform_read`. The builder copied all nine runtime
+IR files from the predecessor. The script archives and compiler were current.
+
+The Linux builder now compiles the eight native guest profiles from ordinary
+imports and binds their target ABI with the existing Tower runtime binder. It
+copies the unchanged Wasm IR from the verified pin. A fresh build generated
+the same compiler ELF. Each native IR body matched the production CMake
+recipe byte for byte after its first, path-bearing ModuleID comment. The
+qualification packet retains the original link refusal and both builds.
+
+A third end-to-end trial at 1798d204 caught a second watch failure. After an
+invalid leaf was rejected, replacing its parent could leave the packaged app
+at 42 while the repaired file should produce 48. The two-path Linux fixture
+reproduces the loss without timing. Both directory watches move. The first
+rebind snapshots the new leaf, then the second watch reports its old parent
+lost. The following pump has equal bytes. Previously the pump forgot its
+earlier change, reported idle, and the refused client waited indefinitely.
+The set now retains the change until a complete pump reports it. Disposal
+resets the flag, and an outstanding change wakes the ordinary client's poll.
+The fixed test publishes the new bytes once and the next pump reports idle.
+
+The release build at `6ba3ac8d981d924c3a9ca070cdcac824e6a3b971`
+used the documented import-driven command with the checked-in predecessor,
+Debian LLVM 19.1.7 and an extracted GNU target sysroot. Its compiler and
+all package resources except the rebuilt native script archive matched the
+1798d204 clean build at the same source path. The distributed compiler's
+LLVM RUNPATH is /usr/lib/llvm-19/lib.
+
+All 18 Host 11 fault-history rows agreed on event, generation, compilations,
+entries and retained value. The arm-time directory swap returned the fresh
+process's 21 and the separate empty-parent recreation published 24. Both
+handles closed with their starting three descriptors. Ten independent
+installed processes retained 42 on invalid source, published 48 on parent
+replacement, stayed silent on equal bytes, and published 50 on the next
+leaf edit. Each accepted edit called the guest once and matched a fresh
+process. The Linux watch-set fixture and checked and native resolver
+fixtures passed. All 23 watched-lexer saves per format matched the cold
+objects, Foundation and diagnostics, including the position-sensitive
+errors and the linked P0/Q0/P1 guest results. The retained Fast checks
+passed at both guest pointer widths and across owner and program edits.
+
+Both archives passed their extracted manifests, covering 76 SDK files and
+12 application files. The extracted SDK reproduced the packaged app, its
+scripts and grammar resources byte for byte with the documented command.
+PRoot mapped the relocated startup objects and LLVM library to the ordinary
+Debian paths for that check. The header-free stdin entry resolved the
+installed library.platform source. Native, Graph and Fast matched literal
+byte counts, buffer contents and EOF, and echoed a 25-byte binary stream
+and empty input. One- and four-job executables matched. A change to the
+explicit object or hosted runtime independently caused exactly one relink
+and left the separate object clean. All five target packs linked the echo
+program. The Linux x64 freestanding ELF passed both binary tests. The
+other four received architecture and link validation on this host.
+
+The two builder recipes ran sequentially with warm files, fresh destinations
+and a frozen source path, on CPUs 0–3 of an EPYC 7302, 32 visible logical
+CPUs and 15.36 CPUs of quota. One process per build lane used one compiler
+worker. With one lane, copying runtime IR took 104.75 s wall, 104.71 s CPU
+and 791508 KiB peak RSS. Rebuilding the native resources took 113.12 s,
+113.05 s and 792144 KiB. At four lanes the old and new observations were
+41.54/105.25 s and 790304 KiB, and 48.19/111.36 s and 792376 KiB. Each
+cell is one full build. GNU time reports the maximum individual process
+RSS. The compiler bytes agreed across recipes and both widths.
+
+The project LLVM address and thread passes instrumented the changed builder
+in the 1798d204 build and all 354 Tower definitions in the final watch
+fixture translation unit. Both builder executions reproduced their clean
+distribution. The first 15 builder TSan processes failed during startup
+on the container's personality restriction. The sixteenth completed.
+Both final watch runs completed the fault sequence on their first launch
+and returned to three descriptors. Link maps locate the allocator and
+pthread transport. The LLVM library, provider archives, ordinary fresh
+oracle and generated guest DSOs had their usual code generation. Tower
+has no source-level UBSan pass.
+
+| Coordinator input | Bytes | SHA-256 |
+| --- | ---: | --- |
+| native-watch-app-c04b594e.tar.gz | 839007 | 5831319611a15767e4a7bbe70852fe93b67d2b60cbf28cfff8922c841a5f0a3b |
+| tower-linux-x64-c04b594e.tar.gz | 3125211 | 7d890d73918c4096080bb406eb343f88fe3b614bda9c13fc91a1accf7dece8c5 |
+| build/native.tar.gz | 3116086 | b6ef3b759d1e612247ec58dad6a0923e6ddba1f868659c6efa7a571ca20ce686 |
+
+The coordinator packet includes the source manifest and the individual
+hashes for all five target objects and two import descriptions. Its
+target-inputs.sha256 has digest
+`7aac46b8630850576bdab4b9ddfbeafef8fbef7454e8f5d6bec0a3587d578f85`.
+The worker retained the existing download names. The manager and web
+worker own publication and final Pages assembly.
+
+On the same host and CPUs, one excluded warmup pair and three alternating
+pairs ran the 18-event native fixture under the timing lock. Each process
+used one resolver worker. The median block of 2000 idle calls on a bound
+parent took 15.221 ms before the watch fix and 15.143 ms after it. Median
+arm-time publication took 284.928/276.952 ms wall and 253.344/248.005 ms
+parent CPU, with 25.632/24.359 ms child CPU. At the final recreation the
+median process high-water marks were 91076/91688 KiB. All paired traces
+matched the retained event and callback oracle. This fixture exercises one
+small watched script. Its measurements do not establish a general speedup.
 
 ### Shared editor, hosted script effects and Linux directory-replacement receipts
 
@@ -162847,3 +162951,129 @@ Both Tower display-mode tests passed. The reviewed ELF also passed ten local
 SDL dummy-driver CLI checks for listing, missing IDs and invalid arguments
 after adding the retained GBM dependency to the review library path. The
 existing Playground downloads retain their earlier executable identities.
+### Frozen Linux file saves across two native script owners (host 4)
+
+Assignment dc8aa23c begins on published a1e6a4e7. The received 50c03275
+explicit submission fixture and df20cbed directory transport supply the
+controls. The SDK's packager already enumerates all script descriptors.
+The single watch owns one resolver and can publish before a second resolver
+has sampled a shared path. The experiment uses one kernel subscription per
+lexical path and a coordinator commit after recording the affected owners.
+
+The initial pull in the shared checkout stopped on an unrelated browser
+test among 21 unpublished local commits. Aborting restored 75cdc04e.
+A separate local main based on the public commit preserved that checkout.
+Measurements used code 76b96857 on public 7c5cef8b. After the
+Linux window documentation update on public 7146fd90, code 4651f351
+follows the local prerequisites 0e238c57 and a2ba4d97. They carry the
+received directory patch and explicit control sources respectively. Every
+Tower input matched across this final rebase. A fresh ordinary package
+build reproduced the ELF byte for byte and passed the full replay again. The two packet archives, their seven
+required members and the c04b594e SDK matched their receipts. The SDK
+compiler and ordinary descriptor packager built the fixture. The new
+provider and frame/plain application objects are explicit link inputs.
+
+The directory index interns executable-relative roots, their two-byte input
+paths and resolver-observed imports. The callback freezes one batch for
+the affected owners, including newly discovered reads from the first owner
+in the second owner's request. Each resolver worker joins before the
+coordinator retires its frozen offer. Private candidate images and histories
+survive until all affected owners return. Failure discards them and retains
+failed lookup subscriptions. Host publication copies the two results and
+generations into the existing host adapter after the batch commits.
+
+An early debugger run with immediate flushing separated the shared and
+private renames into two revisions. It exposed an intermediate result of
+23/27. A target process could be partway through sampling when the writer
+stopped it. The final pair API passes the application's quiet interval to
+the production batch controller and limits poll by its remaining deadline.
+The replay issues both renames with the process running. Linux supplies
+individual file observations. The interval determines which observations
+coalesce. These checks use 10 ms. At host function entry the live bytes still
+showed the previous history value during repair. The final debugger trace
+reads the registers after the framed loads.
+
+The packaged run produced ten checked receipts. Values advanced from 18/25
+to 21/25 on the same-size private edit. The transitive shared comment entered
+both guests while the host remained idle. The shared expression produced
+24/28 at 4/3. A shared/private burst produced 26/27 at 5/4 with one join.
+During refusal the left guest entered generation 6 and the right compile
+diagnosed an unknown local. The only receipt retained 26/27 and 5/4.
+Recovery published 28/29 at 7/5. The balanced inputs yielded 29/28, then
+the balanced source burst yielded 30/27 at 8/6. Both joins loaded the
+changed values, stored 57 and left the score at 114 with zero score entries.
+An unread input edit entered neither guest. The following equal rename
+reached the right-input binding with a higher observation revision and
+produced no submission or stdout. Nine fresh ordinary-native calculations
+matched all five result fields and the rejected cold launch returned 1 with
+empty stdout. The rebuilt 15-row explicit control reproduced SHA-256
+e15a83ca9bb6eed97bc7fd707594db88cd8eb657c16a7f050f1d7ef95dd9638f.
+The checked and native single-resolver bridge regressions passed.
+
+The Debian x86-64 host exposed a Ryzen 7 5800H, eight physical cores,
+16 logical CPUs, a 15.36-CPU quota and 64,061,702,144-byte memory limit.
+One timing job held both host locks on CPU 2. The coordinator used one
+resolver worker per submitted owner in sequence and LLD used one thread.
+Each of five measured runs after an excluded warmup started a fresh
+installation and process with warm filesystem caches. Each retained
+receipt was followed by a process-cold ordinary calculation on the same
+bytes. Linux and libc loader caches were warm for those processes too.
+Median opening cost was 0.436 ms wall and 0.195 ms CPU. Initial compilation
+and publication used 440.395 ms wall and 420.294 ms CPU. Arming the full
+dependency set took another 1.031 ms wall and 0.540 ms CPU. Median process
+peak after arming was 92,980 KiB. CPU includes waited linker work.
+
+| Save to complete receipt | Retained ms | Cold ms |
+| --- | ---: | ---: |
+| Initial launch | 445.832 | 451.274 |
+| Private source | 210.029 | 453.856 |
+| Shared comment | 413.279 | 446.412 |
+| Shared expression | 416.972 | 451.129 |
+| Shared/private burst | 414.024 | 449.115 |
+| Rejection | 384.098 | 421.813 |
+| Recovery | 412.783 | 451.019 |
+| Balanced data | 10.546 | 450.358 |
+| Balanced source | 413.903 | 453.296 |
+| Unread byte | 10.421 | 453.281 |
+
+The combined sequence including cold checks and a 500 ms silence check
+had median wall 8.15 s, CPU 7.52 s and peak RSS 94,044 KiB. The cold arm
+recompiles both guests and uses ordinary host arithmetic. The retained
+interval includes the editor quiet period. The input packets measured
+different workloads on different hosts. The explicit fixture deliberately
+published a staggered shared edit, while the directory packet timed one
+owner. Their times are independent reference points.
+
+The debugger and decoded Linux syscall logs identify actual guest image
+entries, the host loads, rejected and successful publications, renames,
+kernel observations and output. AddressSanitizer with leak detection and
+ThreadSanitizer each completed the full sequence on launch one. Link maps
+locate the instrumented allocation runtime and named pthread transport.
+The runs also instrumented the new provider, ordinary entry and host frame
+object. Cold controls used the ordinary packaged ELF. The SDK archives,
+LLVM and freshly compiled guest DSOs were outside instrumentation. There
+is no supported Tower source-level UBSan pass. Performance coverage is for
+this two-owner fixture. A sole data edit can skip unread bytes. A batch
+touching both inputs can record two private histories.
+
+The executable depfile trial touched the three explicit objects, each
+service archive, the target LLVM DSO and hosted runtime IR separately.
+Every touch required one executable build and left the object-only target
+clean. The next invocation was clean. The DSO was a private sysroot copy.
+Early builds exposed an unsupported opaque struct declaration, a reserved
+fixture identifier, pointer subtraction and duplicated symbols from an
+unnecessary file utility import. The cold reader uses the two-byte file ABI.
+A first sanitizer command placed library mode after IR selection and
+produced ELF instead of LLVM text. Selecting IR last fixed the build.
+The first bridge oracle lacked its sibling towerc. Providing the verified
+SDK compiler at that path allowed the checked and native runs to finish.
+
+The manager packet carries the source bundle, normal install, replay,
+raw comparisons, maps, measurements and build commands. Reproduction is
+in [the packaged fixture](../scaffolding/tests/script_watch_join/README.md).
+Publication remains with the manager.
+
+The integration retains the immediate collection turn after directory
+replacement in the poll function shared by single and paired watchers.
+The installed Linux SDK still needs to exercise that merged path with both
+owners before the paired declarations can ship with the native archive.
