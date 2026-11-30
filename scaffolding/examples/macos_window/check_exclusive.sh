@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Run in a logged-in arm64 session with the sealed app, observer and GNU timeout.
 set -Eeuo pipefail
-if [[ $# != 3 || $(uname -sm) != 'Darwin arm64' ]]; then
-    echo "Usage on Apple silicon: $0 SEALED_APP OBSERVER NEW_REPORT" >&2; exit 2
+if [[ $# -lt 3 || $# -gt 4 || $(uname -sm) != 'Darwin arm64' ]]; then
+    echo "Usage on Apple silicon: $0 SEALED_APP OBSERVER NEW_REPORT [VERIFIED_LISTING]" >&2; exit 2
 fi
 app=$(cd "$1" && pwd)
 observer=$(cd "$(dirname "$2")" && pwd)/$(basename "$2")
+listing=
+if [[ $# == 4 ]]; then listing=$(cd "$(dirname "$4")" && pwd)/$(basename "$4"); fi
 bin="$app/Contents/MacOS/TowerVulkanWindow"
 mkdir "$3"
 cd "$3"
@@ -59,6 +61,7 @@ trap 'exit 143' TERM HUP
 cat offers.log
 read -r w h n d < <(sed -n 's/^request=//p' offers.log)
 for value in "$w" "$h" "$n" "$d"; do [[ $value =~ ^[1-9][0-9]*$ ]]; done
+if [[ -n $listing ]]; then grep -Fx -- "--exclusive $w $h $n $d" "$listing" >selected.txt; fi
 "$observer" --check "$original" >before.log
 mkdir rejected granted
 cd rejected
@@ -84,6 +87,13 @@ for ((i=0; i<200; i++)); do
     if grep -Fxq 'first frame presented' app.stdout || ! kill -0 "$pid" 2>/dev/null; then break; fi
     sleep .1
 done
+if ! kill -0 "$pid" 2>/dev/null; then
+    stop_child
+    cat app.stdout app.stderr >&2
+    echo "Selected timing process exited $(cat app.exit) before observation" >&2
+    check_original >after-exit.log 2>&1
+    exit 1
+fi
 grep -Fx 'first frame presented' app.stdout
 observed=0
 gtimeout -k 3s 60s "$observer" --live "$pid" "$w" "$h" "$n" "$d" >observer.log 2>&1 || observed=$?

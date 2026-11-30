@@ -161138,3 +161138,54 @@ the pinned SwiftShader CPU driver. It retains display listings, the Win32
 timing and pixel observations, actual modules and restoration evidence.
 The guard DLLs run in private control directories. No game, compiler or
 Playground runtime changed in this qualification.
+### Source-built macOS display listing awaiting an Apple silicon session
+
+Worker 3e33d8f8 built the ordinary app from released Tower
+`a4586805f2574d8410c9ad5fda48f6c2287c2f05` on host 2. The Linux x64
+Ryzen 5 3600 ran LLVM/Clang/LLD 19.1.7 with two Ninja lanes for the
+workflow compiler at `dcd640ac37b163d1839406129ef1766ec4d32d09` and one
+Tower worker. Its rebuilt executable SHA-256 was
+`98caabd9adac6f1ea59715ce9f6579d7e8724b6d4fdb3318cccbdd394e298252`.
+The pinned SDK inputs passed the fetcher's checks. Two fresh invocations
+of the released `macos_window/package.sh` produced the same 6,373,626-byte
+archive, SHA-256 `b561ce0cebdbda65f76bc2762782b185afc8523d5d0abf5a08536c9b73dcf837`.
+The second build took 8.35 s wall, 6.94 s user, 1.61 s system and
+205,708 KiB peak RSS. The released application sources and executable
+were held fixed throughout qualification.
+
+The executable SHA-256 was
+`1af05eb233928fd2579120c6e2d8bd48932caa99e2f74089a8d705a678354b9f`.
+The arm64 and x86_64 CodeDirectories both name `org.tower.sample.vulkanwindow`
+and contain the digests of the extracted Info.plist and CodeResources.
+Linux rcodesign 0.29 reported missing CMS values for both ad-hoc signatures
+during verification. Apple's deep strict verification remains a device check.
+
+The proposed workflow checks the same-run ordinary bundle against a
+separate Tower reader linked to its SDL framework. A native bridge reads
+each SDL_DisplayMode through the vendor header. The check compares display
+IDs, names, current and desktop timings, mode counts, ordering and integer
+refresh pairs. A debugger replay checks five SDL/Vulkan entry points.
+The exclusive observer requires its selected offer to occur literally in
+the application listing and records the live CoreGraphics mode, pixels and
+restored desktop. A display-only dispatch can pin the application while
+using the newer check. [Native replay](../scaffolding/examples/macos_window/README.md#exclusive-timing-on-apple-silicon)
+
+On Linux, the source-built bundle entry and independent reader matched all
+13 X11 offers and both 1280×800 desktop/current records at
+61440000/1024000. LLDB resolved all probes. Only the bundle entry fired
+during listing, and an ordinary draw control hit SDL_CreateWindow. A
+strict comparison on SDL dummy exposed raw unknown refresh 0/1 versus the
+application's documented 0/0 rendering. The device check retains the raw
+difference. Five fresh X11 observer processes after warm-up took 0.01–0.02 s
+wall with 6,120–6,228 KiB peak RSS across affinities 2 and 2–5. Enumeration
+runs on the SDL main thread. The Linux observer passed separate ASan and
+TSan runs with the full LLVM Linux triple and UBSan on the native field
+reader. The first three-component triple selected an incompatible ASan
+shadow mapping. SDL and the packaged app were outside instrumentation.
+
+Host 2 had no Darwin arm64 session. The public macos_window run query for
+the release returned zero results. The sealed handoff contains the app,
+observer object, manifests, patch, commands and raw checks. Cocoa listing
+exit and exact rows, runtime startup probes, selected Mac adapter, granted
+timing, restoration or platform refusal all await execution. The earlier
+0690ca24 game contributed no executable or device result to this check.
