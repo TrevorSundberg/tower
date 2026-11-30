@@ -139,3 +139,17 @@ exchanged colors, and the 1,696 background pixels stayed fixed. The P6 PPM
 digests printed by the observer were
 `b7e5fdb8d37302ed782b40cdc52df7840d20916a6cb9fa5cbae44850ceee6370`
 and `028d09ec1da55fd4b858a01def79be5a868b92fa15e88209dd25d8dfabc70aa9`.
+
+On Wayland, launch the same package with SDL's Wayland backend.
+
+```sh
+SDL_VIDEODRIVER=wayland build/vertex-window/run --bound-vertex --adapter 0
+```
+
+On Sway 1.7 with Mesa llvmpipe, whole-output captures matched every expected
+triangle and background pixel at 64×32, after pressing **C**, and after
+resizing the same window to 192×96. The swapped colors survived the resize.
+A compositor with a floating-window minimum above 64×32 will enlarge the
+initial window. The test used a private 1× output with a 1×1 minimum.
+The RTX 3090 on the tested headless Sway setup offered no queue that could
+present to its Wayland surface. Hardware Wayland presentation remains open.

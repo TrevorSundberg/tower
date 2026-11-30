@@ -294,3 +294,50 @@ pixels matched the shader output before input and after each press.
 The game, observer and post-exit checker all exited 0. Switching to
 IMMEDIATE on a native hardware driver remains open.
 [Native Windows VSync run](https://github.com/TrevorSundberg/tower/actions/runs/46313528582/job/141505095229)
+
+#### Decorated minimize on the Windows console
+
+Run the focused case on the Windows x64 input desktop with PowerShell 7.4
+or later. The existing `windows_transitions.yml` workflow accepts the
+boolean dispatch input `minimize_only=true`.
+
+```powershell
+./scaffolding/examples/vulkan_generated_draw/check_transitions.ps1 -MinimizeOnly -Report windows-minimize
+```
+
+The case reuses the game, shaders and SwiftShader distribution from run
+46313528582. It adds LunarG's x64 API Dump layer to this game process.
+The supervisor checks the SDK archive range, layer manifest, DLL and
+mapped modules. The probe obtains the minimize button rectangle from
+the focused decorated HWND and clicks its center. After Win32 reports
+the HWND iconic and the game logs SDL minimize and focus loss on the
+original SDL ID, it samples those states for at least 2.5 seconds. It
+posts the standard Restore window-menu command to that HWND. The result
+must have the saved outer and client rectangles, monitor, decorated
+style and focus. Both fresh shader color pulses must match the desktop
+along with the two fixed reference pixels. [Win32 title-bar elements](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-titlebarinfoex)
+· [Window-menu commands](https://learn.microsoft.com/en-us/windows/win32/menurc/wm-syscommand)
+
+Read `minimize/probe.stdout` for the HWND, SDL ID, physical client pixels,
+monotonic dwell, and before-click, hidden-begin, hidden-end and restored
+counters. Each counter covers complete return records for
+`vkAcquireNextImageKHR`, `vkQueueSubmit` and `vkQueuePresentKHR` in the
+given byte prefix of `minimize/vulkan.txt`. The drained checker recounts
+those prefixes. A pass requires all three totals to hold during the dwell
+and advance after restore. Work between the click and hidden acknowledgement
+appears separately. An in-flight call with no return, physical scanout and
+GPU completion time are outside this measurement. [LunarG API Dump](https://github.com/LunarG/VulkanTools/blob/vulkan-sdk-1.4.363.0/layersvt/api_dump_layer.md)
+
+The artifact includes `host.txt`, the game streams, input and mapped-DLL
+hashes, the saved native timing and the independent post-close mode check.
+The game, live probe and drained checker must exit 0. The missing-trace
+replay must exit 1 with the missing API dump diagnosis.
+
+On Windows Server 2022 with SwiftShader and Microsoft Hyper-V Video, one
+title-bar click minimized the decorated window. During 2.532 seconds of
+confirmed minimize, the trace stayed at 108 returned acquisitions, 108
+submits and 108 presents. Restoring the same window brought its 720×450
+client back to (152, 139). Both fresh shader colors matched the sampled
+desktop pixels. All three counts reached 283 and the game closed normally.
+The desktop returned to 1024×768 at 64 Hz. This result covers a software
+Vulkan driver and a virtual display. [Native Windows run](https://github.com/TrevorSundberg/tower/actions/runs/46324873821/job/141541229107)

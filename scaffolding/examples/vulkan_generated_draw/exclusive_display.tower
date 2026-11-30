@@ -65,7 +65,14 @@ fn native_timing(mode: DevMode*, timing: FullscreenDisplayMode): bool {
     return timing.refresh_denominator != 0 && mode.width == timing.width && mode.height == timing.height
         && mode.hz == timing.refresh_numerator / timing.refresh_denominator;
 }
-fn make_plan(): bool {
+fn save_plan(plan: DisplayPlan*): bool {
+    var file = fopen("display-plan.bin", "wb");
+    if file == null { puts("cannot open display snapshot for writing"); return false; }
+    var saved = fwrite(bits(void*, plan), sizeof(DisplayPlan), 1, file);
+    var closed = fclose(file);
+    return saved == 1 && closed == 0;
+}
+fn make_plan(desktop_only: bool): bool {
     if !SDL_InitSubSystem(SdlVideo) { return window_error("initialize SDL video for mode enumeration"); }
     defer SDL_QuitSubSystem(SdlVideo);
     var display = SDL_GetPrimaryDisplay();
@@ -74,6 +81,7 @@ fn make_plan(): bool {
     plan.info.size = convert(u32, sizeof(MonitorInfo));
     if monitor == null || GetMonitorInfoA(monitor, &plan.info) == 0 { puts("cannot identify SDL monitor device"); return false; }
     if !active_mode(&plan, &plan.original) { return false; }
+    if desktop_only { return save_plan(&plan); }
     for (var i: u32 = 0; ; i++) {
         var offered: DevMode;
         if !read_mode(&plan.info.device[0], i, &offered) {
@@ -109,11 +117,7 @@ fn make_plan(): bool {
     if best == Preference.None { puts("no exact SDL fullscreen request available"); return false; }
     printf("request=%u %u %u %u\n", convert(usize, plan.request.width), convert(usize, plan.request.height), convert(usize, plan.request.refresh_numerator), convert(usize, plan.request.refresh_denominator));
     if best == Preference.Desktop { puts("only desktop timing offered by SDL"); }
-    var file = fopen("display-plan.bin", "wb");
-    if file == null { puts("cannot open display snapshot for writing"); return false; }
-    var saved = fwrite(bits(void*, &plan), sizeof(DisplayPlan), 1, file);
-    var closed = fclose(file);
-    return saved == 1 && closed == 0;
+    return save_plan(&plan);
 }
 fn load_plan(plan: DisplayPlan*): bool {
     var file = fopen("display-plan.bin", "rb");

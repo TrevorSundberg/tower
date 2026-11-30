@@ -314,9 +314,9 @@ Apple silicon. Both complete diagnostic jobs reported failure. [Native untagged 
 
 The `Apple silicon interactive window restoration` workflow runs on a push
 to main that changes its observer or workflow. One macOS 15 ARM guest downloads
-`universal-macos-window` from run 46290105970, verifies the pinned tar and
-app signature, and launches the normal game with its signed triangle and
-two-color fragment. Each floating style has its own process. The observer
+`universal-macos-window` artifact 15327128685 from run 46305463011, verifies
+the ZIP, inner tar and app signature, and launches the repaired game with
+its signed triangle and two-color fragment. Each floating style has its own process. The observer
 follows one foreground WindowServer ID on one display throughout each run.
 [Workflow](../../../.github/workflows/macos_transitions.yml)
 
@@ -380,6 +380,13 @@ starting at (152,142) with a 720×450 drawable. Only its geometry check
 failed. Both game processes exited normally.
 [Sealed-game run](https://github.com/TrevorSundberg/tower/actions/runs/46304799094/job/141477577107)
 
+The archived control for the repaired app is artifact 15333498531 from
+job 141527132967. Window 44 in game `0690ca24` restored at (152,112)
+with a 720×478 drawable after starting at (152,140) with a 720×450 drawable.
+Both styles passed the color and repeat checks. Decorated geometry passed.
+The artifact ZIP hashes to `8d57eaba8449a1d56dff9fd460a2ef4b8180921462fd8dbbfd9c5f3bcb6b11a6`.
+[Archived borderless failure](https://github.com/TrevorSundberg/tower/actions/runs/46320463415/job/141527132967)
+
 The game at `303ea05e` restores the borderless client size and position on
 Cocoa. On the same macOS version, the universal app and a separately linked
 arm64 app passed twelve fullscreen round trips. In the universal app the
@@ -388,6 +395,15 @@ it returned twice to (233,198) at 639×393. Both executables also restored
 the decorated window. All sixty compositor screenshots contained the expected
 shader colors. The separate fence comparison failed on this runner.
 [Apple silicon geometry check and report](https://github.com/TrevorSundberg/tower/actions/runs/46305463011/job/141480192257)
+
+The standing transitions check also passed on the repaired app. After
+Option+Return entered and left 1024×768 desktop fullscreen, the borderless
+window returned to (152,140) with its original 720×450 drawable. The
+decorated window recovered the same client size and its 28-pixel title bar.
+Holding Return through a repeat kept both windows fullscreen until release
+and a fresh press. Both shader colors appeared in each of the five phases
+for both styles on the Apple virtual display.
+[Native standing check and captures](https://github.com/TrevorSundberg/tower/actions/runs/46325617810/job/141543586960)
 
 The job reads the existing screen recording and event-posting permissions.
 A missing grant, missing foreground window, unreceived key or mismatching
@@ -425,16 +441,18 @@ example=$repo/scaffolding/examples/macos_window
 work=$(mktemp -d)
 cd "$work"
 api=repos/TrevorSundberg/tower/actions/artifacts
-gh api "$api/15321333264/zip" >app.zip
+gh api "$api/15327128685/zip" >app.zip
 gh api "$api/15325315236/zip" >prior.zip
 shasum -a 256 -c - <<'SUMS'
-878faf455f150ddfa951ada03925b992274820a2c86e05525e24651203308caa  app.zip
+5fb122409e1bfa9729ce7f18730c2ff6dca40eb3f4a4113d0fed7c88280b2817  app.zip
 71670c88722cb99e6355ae7b31b37caa8e5b60261a9f7e976a51673b5f8eb9f5  prior.zip
 SUMS
 unzip -q app.zip
 unzip -q prior.zip -d prior
 (cd prior && shasum -a 256 -c SHA256SUMS)
-echo 'f32d9067c7a933774af57c9c144527280e04ecc82e0889aa8bf21f8f472d3b33  Tower-Shader-Window-macOS-universal.tar.gz' | shasum -a 256 -c -
+grep -Fx 303ea05ed27aa15b53c500327b9dd43d7cf7d23e app-source.txt
+grep -Fx dcd640ac37b163d1839406129ef1766ec4d32d09 compiler-source.txt
+echo '74f263fa71d23d33a1a3595ec113736016bd2de6aed0bbcda1da2104bd1e399f  Tower-Shader-Window-macOS-universal.tar.gz' | shasum -a 256 -c -
 tar xzf Tower-Shader-Window-macOS-universal.tar.gz
 app="$work/Tower Vulkan Window.app"
 codesign --verify --deep --strict --verbose=2 "$app"

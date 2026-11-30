@@ -1,0 +1,20 @@
+import library.testing;
+import minimize_report;
+
+// Check each operation independently. A completed submit alone must make
+// the hidden interval fail, and a missing present must make restore fail.
+test() {
+    var before: FrameCalls = {acquire: 98, submit: 97, present: 96};
+    var after = before;
+    assert(frame_calls_hold(before, after));
+    after.acquire++;
+    assert(!frame_calls_hold(before, after));
+    after = before; after.submit++;
+    assert(!frame_calls_hold(before, after));
+    after = before; after.present++;
+    assert(!frame_calls_hold(before, after));
+    after = before; after.acquire++; after.submit++;
+    assert(!frame_calls_advance(before, after));
+    after.present++;
+    assert(frame_calls_advance(before, after));
+}

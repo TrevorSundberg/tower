@@ -154539,3 +154539,370 @@ link order, ASan completed. TSan had seven address-layout startup failures
 before a completed run. This instruments the native Tower bridge and
 historical callback. Browser JavaScript, uninstrumented compiler objects,
 and general undefined-behavior instrumentation are outside those checks.
+
+### Bound vertex buffers presented through native Wayland
+
+Worker c532e243-b749-4c7b-bdc7-1d567f4af484 built the ordinary SDL3
+bound-vertex scene from published source `19f80510770a89a29225d3f628df68d80e24c863`.
+All 53 build source hashes matched the manager checkout. The executable
+was `489a32208179f582abe3aa3be5959fc7d747c66a2e1797c32036153624150d05`.
+The manager verified all 121 evidence hashes in archive
+`bddfd1bcb9da51ed08f64729e992bda4bf09205c3646dbe090e82539b3b98102`.
+The command was `run --bound-vertex --adapter 0`. SDL 3.2.24 selected
+Wayland on Sway 1.7. Mesa 22.3.6 llvmpipe rendered on a private 640×400
+Pixman output at scale 1. The first attempt stopped when Sway enlarged the
+client to 75×50. A 1×1 floating minimum on the test compositor admitted
+the requested 64×32.
+
+The manager decoded each whole-output PNG, located the same client using its
+Sway tree, and compared every cropped pixel with both the CPU fixture and
+the triangle edge equations at pixel centers. One C press exchanged all 160
+left and 192 right triangle pixels. The other 1,696 pixels kept RGB 112233.
+After resize to 192×96, the swapped triangles covered 1,440 and 1,728 pixels
+and all 15,264 background pixels matched. Re-decoding the Vulkan trace
+confirmed both vertex buffers bound for each six-vertex draw. One Wayland
+surface had two FIFO BGRA8 UNORM swapchains. All 66 original-size and 27
+resized presents used the acquired index on the submitting queue. All 186
+fence waits and both device-idle calls succeeded. Synchronization validation
+reported zero diagnostics. The window exited 0.
+
+On the RTX 3090 (565.57.01), the Pixman attempt returned
+`VK_ERROR_OUT_OF_HOST_MEMORY` at surface creation. A separate GLES2
+compositor allowed surface creation. All six NVIDIA queue families then
+reported no presentation support. The app exited 1 before device creation.
+Hardware qualification requires a present-capable queue for the actual
+Wayland surface. Physical scanout remains unverified. This receipt records
+a correctness check of published code and includes no timing comparison.
+### Native Win32 decorated minimize observer, assignment 408c3e8c
+
+Host 10 starts at 69a7e243, a published descendant of ec56ac47. The local
+worker has a Linux kernel and no native Windows console. The prior native
+V receipt (run 46313528582, artifact 15329949994, SHA-256
+d085dfa931af9ee313d26dfb51007f75722d3c8b06188bcf2bc7a00e3538b7f4)
+passed its ZIP checks. Its 720×450 format 44 FIFO surface, graphics and
+present family 0, SwiftShader CPU 1ae0:c0de, driver version 20971520
+and two packaged shader digests are the controls for this trial.
+Rebuilding the previous probe reproduced 3ec130f6. The sealed game prints
+a flushed color pulse every 90 successful presentations. Silence between
+pulses cannot resolve individual Vulkan calls. Trial design uses the x64
+LunarG API dump layer with flushed text and the same packaged game, and
+samples completed API records after Win32 and SDL both acknowledge minimize.
+The manager owns the native runner and publication.
+
+**Worker implementation and controls.** The native case obtains
+WM_GETTITLEBARINFOEX for the PID-owned decorated window, verifies the
+button, cursor hit and active input queue and sends one mouse down/up.
+It keeps the cursor there while the system processes the click. During
+the dwell, it checks the original HWND's owner, IsIconic and foreground,
+and reads the same game process's SDL window ID and minimize state.
+SC_RESTORE targets that HWND. The saved monitor, style, full client and
+outer rectangles and two post-dwell presentation pulses gate WM_CLOSE.
+The staged layer writes complete call and return records to its own
+flushed file. Monotonic timestamps and byte prefixes delimit the settled
+dwell. The drained checker independently recounts the prefixes, checks
+the baseline surface and shader identities and requires SDL close, quit
+and destruction. The supervisor compares the post-exit native display
+mode to its prelaunch snapshot. The failing missing-trace replay uses
+copies of the actual successful game and observer streams on the runner.
+[Focused command and artifact guide](live_window_vsync.md#decorated-minimize-on-the-windows-console)
+
+The x64 Bin archive at bytes 34765651–204402530 of LunarG SDK 1.4.363.1
+matched the same bytes in the full published installer (SHA-256
+c02932bd9a968b22d404536108adaacac908c081cd6b0113f5bfefc523dd0a6a).
+A ranged GET returned 206 and SHA-256
+be84bcae0417f0379a80d356c50e6154822754084ce9b03e49d4aa8f4e4c3226.
+The PowerShell staging rehearsal extracted and verified the DLL and JSON
+on Linux. The first rehearsal's local 7z executable alias lacked its
+adjacent codec library and correctly failed. Restoring the library made
+the same range and script pass. The native trial requires that exact DLL
+mapped in the game process. It uses the existing Win64 game ZIP
+1066318e84bd22f7ed93372cd7e6b132bfee524fddb8555088fa92e8b2a87734
+and game PE 994c599dccf1fa3910b2f70a6c78a024574adc9eb4fb705d0cc45e34eddd813c.
+
+On Debian 12 x86-64, EPYC 7302, 32 logical processors, CPU quota 15.36,
+the bootstrap manifest passed. The documented LLVM/LLD 19.1.7 Win64
+build used one compiler job, timestamp 0, SDL 3.4.20 VC and MinGW target
+libraries. The previous source reproduced the 55,296-byte observer in
+1.65 s wall, 1.46 s user, 0.24 s system, 140524 KiB peak RSS. Two
+successive frozen builds reproduced the 67,584-byte successor PE
+4f012edfa0f3efd404ace6b7664aa9e58a01530986971406f8a483986c3fb509.
+They took 1.92/1.89 s wall, 1.70/1.67 s user, 0.23/0.24 s system and
+156672/156704 KiB peak RSS. The additional report/parser code runs in the
+external observer. It uses bounded stack buffers, scans short game logs
+while polling, and reads the growing trace only at phase boundaries and
+during final replay. These are development build costs. Native runtime
+overhead of the trace layer is unmeasured.
+
+The Tower test command below passed six selected tests. The preserved
+baseline Windows V streams replayed successfully with the current V
+checker. A Linux native harness called the live minimize observer with
+scripted Win32, SDL and Vulkan operations. It accepted the positive
+case and refused 15 faults across the live and drained checks, including
+a short click with button release, an obscured button, missing SDL or
+native minimize, wrong PID or SDL ID, changed restored origin, stalled
+colors, stalled calls and failed close. A single additional hidden submit
+was retained through restore and close and failed the drained checker.
+Eight more damaged transcript cases tested missing trace, wrong count,
+short dwell, missing driver or shader, wrong mode, malformed ID and
+missing quit. All controls also passed with LLVM AddressSanitizer. The
+first sanitizer link ran the ASan pass twice and crashed in the old V
+replay. Compiling the already-instrumented IR to an object before linking
+the ASan runtime fixed the harness. Initial probe builds exposed a missing
+direct Tower import and a CRT stack-probe dependency from a 4 KiB local
+array. A direct import and 2 KiB length-checked buffers fixed those builds.
+PowerShell 7.4.13 parsed the scripts, the native supervisor refused Linux
+with exit 1 and actionlint 1.7.9 accepted the workflow. The observer is
+serial. Native Windows sanitizer and source-level UBSan coverage are open.
+
+```sh
+bootstrap/linux-x64/towerc --test scaffolding/examples/vulkan_generated_draw/minimize_report.tower \
+  --foundation scaffolding/foundation.tower --jobs 1 --test-details
+```
+
+Worker packet 408c3e8c contains the native baseline ZIP and API receipt,
+hashes, commands, local control sources, synthetic transcripts and timings.
+Native Windows minimize has no result from this worker. The Windows
+console trial, its raw call counts and physical pixels on the virtual
+desktop, and manager publication remain open. The Wine and macOS trials
+were not repeated.
+
+#### Decorated minimize and restore on the native Windows console
+
+Observer revision `f48ad575538b6cb99252fe509f44c9f84f512f4a` passed
+on Windows Server 2022 build 20348, console session 2. The unchanged game
+selected SwiftShader (CPU) on Microsoft Hyper-V Video. The manager verified
+all 343 files in the worker packet, ran the six selected Tower tests and
+replayed the extra-hidden-submit and damaged-log controls. The 49,417-byte
+native artifact 15335890204 matched GitHub's SHA-256
+`8c8953a89e1247b2e2273e1d27bde9931d3f20d6896ecb0b377a62093740fc36`.
+All 82 ZIP entries and 14 native input hashes verified, including Windows
+line endings for scripts. [Native Windows job](https://github.com/TrevorSundberg/tower/actions/runs/46324873821/job/141541229107)
+
+One click on the minimize button made the original HWND 0x501D6 iconic.
+SDL window 2 reported minimize and focus loss. Independent recounts of
+the 585,811-byte flushed Vulkan trace gave 107/106/106 acquire, submit
+and present returns before the click. At acknowledged minimize all three
+had reached 108. Across 51 samples over 2,532 ms the trace stayed at byte
+224,365. After SC_RESTORE the foreground HWND, style, monitor and client
+rectangle (152,139) to (872,589) matched the initial measurements. The two
+new presented color words 2643169 and 5941784 each matched its desktop
+sample, alongside the two fixed colors. All three call counts reached
+283 after restore and every counted return was VK_SUCCESS.
+
+The game closed normally, and the post-close monitor snapshot recovered
+the original 1024×768 at 64 Hz. Both the ordinary and ASan report readers
+accepted the native streams. With the trace withheld the checker exited 1
+and identified the missing file. The counts cover completed API calls in
+the observed interval. Physical scanout, hardware rendering and timing
+of in-flight work remain unmeasured.
+
+#### Repaired Cocoa app input for the standing transition comparison
+
+On host 11 (Linux x86-64), assignment `f26d6eaf-7ee0-4689-bd07-cf6b416f44fe`
+used published main `a8557ab235b0033f6b9069621dd651771d046abf`, a descendant
+of `69a7e243`. The standing comparison still downloaded the game at
+`0690ca24`. Only the transitions workflow now selects the repaired package.
+It retrieves artifact 15327128685 by ID, checks its name and source run, and
+verifies the ZIP before unpacking. The native job then checks the application
+and compiler revisions, tar digest, Apple seal and both executable slices.
+Minimize, VSync and exclusive retain their package selections.
+
+The GitHub receipt and downloaded ZIP agreed on SHA-256
+`5fb122409e1bfa9729ce7f18730c2ff6dca40eb3f4a4113d0fed7c88280b2817`.
+Package job 141479665859 built `303ea05ed27aa15b53c500327b9dd43d7cf7d23e`
+with compiler `dcd640ac37b163d1839406129ef1766ec4d32d09`. Host 11
+extracted the ZIP and checked the tar with `shasum -a 256 -c`. Its SHA-256
+was `74f263fa71d23d33a1a3595ec113736016bd2de6aed0bbcda1da2104bd1e399f`.
+The packaged executable matched the universal executable receipt in arm64
+report 15327698749 at `f0e113516ce372f03dee2e83b5487dafd775bcd95332fdf484d9c6c527aa9783`.
+The two signed resources matched the observer inputs and the game log:
+
+| Resource | SHA-256 |
+| --- | --- |
+| triangle.spv | `3fd5358ae13c61e808ed6364680f541c9bd772683e9a4f004ffd0c481509cec7` |
+| color_regions_push.spv | `419e5fbe9b1d0b6c1a9ba05efd5fadc231d6667d0e762133beaa3707dd8bad70` |
+
+The arm64 report ZIP matched the published digest
+`b631c00f6506ffef82e60fe9314707f0882954512a30b4f4a4e8e5a5875f9b7b`.
+Its Apple tools transcript records exit 0 for deep strict bundle signature
+verification and both architectures. Its universal geometry trials exited 0
+on macOS 15.8.2, VirtualMac2,1, Apple Paravirtual device 0, MoltenVK 1.4.2.
+The separate fence step failed in that job.
+[Package job](https://github.com/TrevorSundberg/tower/actions/runs/46305463011/job/141479665859)
+[Apple tools and geometry report](https://github.com/TrevorSundberg/tower/actions/runs/46305463011/job/141480192257)
+
+Host 11 retained the original failure ZIP (15333498531) and verified all
+49 entries in its `SHA256SUMS`. WindowServer ID 44 on display 1 restored
+to (152,112) 720×478 from (152,140) 720×450. Its borderless observer
+exited 1 on geometry, while colors and SDL repeat passed. Both games and
+the decorated observer exited 0. The current observer source, arm64 object,
+Quartz bridge, two check scripts and all workflow steps from observer link
+through report upload compared byte-for-byte with the archived control.
+The older nine-capture replay and wrong-color, wrong-profile and missing-repeat
+controls still run against artifact 15325315236.
+[Archived failure](https://github.com/TrevorSundberg/tower/actions/runs/46320463415/job/141527132967)
+
+Host 11 parsed the workflow YAML, ran `bash -n` on its commands and
+checked the diff. This changes CI package selection only, so runtime
+profiling and sanitization do not apply. The repaired game's standing
+comparison awaits the rendering manager's main push. Read both style
+exits, five phases per style, game and observer exits, SDL receipts and
+replay log in that run's `arm64-interactive-window-restoration` artifact.
+
+#### Native result for the repaired Cocoa app in the standing transitions check
+
+Job 141543586960 ran workflow revision `19efaf88` on Darwin arm64,
+macOS 15.8.2 (24H232), VirtualMac2,1. The strict app seal and universal
+slice check passed on game `303ea05e`. The game selected Apple Paravirtual
+device 0 (UUID `0000106b0f0802050000000000000000`) and its bundled
+MoltenVK 1.4.2. Artifact 15335518191 had 290,953 bytes and SHA-256
+`71d4fe6f8bd0d937a55506c46a557d73185c7b76b43047c4abeff4748111ebad`.
+The manager verified all 50 manifest entries and compared the six archived
+workflow and observer inputs with the published commit.
+[Native job and captures](https://github.com/TrevorSundberg/tower/actions/runs/46325617810/job/141543586960)
+
+On display 1 at scale 1, decorated window 24 returned to its original
+(152,112) outer frame of 720×478 with a 720×450 drawable. Borderless
+window 47 started and ended at (152,140) with a 720×450 frame and drawable.
+The old app at the same initial borderless rectangle restored at (152,112)
+with a 720×478 drawable. Each repaired window covered (0,0) 1024×768
+in fullscreen. The SDL streams showed a plain Return, a fresh Option+Return,
+an Option-modified repeat, a release and a new Option+Return. Both windows
+presented both shader colors while the repeat held them fullscreen.
+
+Independent PNG decoding confirmed the expected opaque left and right
+samples and Apple Virtual ICC profile in all 20 saved captures. Both games,
+both observers and both style checks exited 0. The control replay accepted
+nine historical captures and rejected the wrong color, wrong profile, and
+missing repeat for each style. The repeat was posted to the game process.
+Physical keyboard repeat cadence and physical display scanout remain open.
+
+### Jenkins 129 and the default Linux bootstrap comparison
+
+Jenkins linux-1 checked out `69a7e2433caae51be5b2e29292ada4d7f5206380`.
+The console (SHA-256 `188f01f902eea9931c9ba3549b505f847a50b91b09a8b5f3403e265b2f7c79c3`)
+records two passing formatter checks, compiler host checks and the core checks.
+The default bootstrap comparison printed its first row,
+`utf8-x86_64-pc-linux-gnu`, and exited before printing another. Jenkins
+skipped archiving. Its native cache reported no work. The console alone
+does not identify which comparison failed.
+
+Host 11 started a clean Release build from the assigned tree with its
+checked-in `7430bdb3` compiler, the driver and format tests enabled, two
+Ninja lanes and one compiler worker. The earlier Jenkins 103 review commit
+`faecce62` contains a complete Ubuntu development pin built from `c44c62d0`.
+Both revisions use the same UTF-8 source, lossless widening lowering and
+strict comparison tool. The proposed recovery is to replay that package on
+the assigned source while keeping its original build provenance.
+
+The clean default verifier reproduced exit 1 on that row. Both objects
+measured 1,416 bytes and matched SHA-256
+`c9e6bfc7bf8ae70e8aa612bf6dbef2fb531eec61c57833327c4b0fc598354ea3`.
+Neither had undefined symbols. The predecessor's optimized text measured
+13,067 bytes and the successor's 13,092. LLVM 19.1.7 verified both raw
+and optimized modules. Each object linked separately to the repository's
+UTF-8 oracle and returned 1774967352. In `tower_utf8_decode` the old pin
+widens a byte to 64 bits for a range check before extending the byte to 32 bits.
+The successor uses the direct zero extension introduced in `a55a889a`.
+The two optimized modules retain different block order and labels. The
+[earlier investigation](#why-the-retained-compiler-bootstrap-differed-on-utf-8)
+records the same mechanism on an earlier source freeze.
+
+The local fix adopts the 68-member package and manifest from `faecce62`
+byte for byte. All 2,910 source checksums verified against its build
+revision `c44c62d0`. The executable SHA-256 is
+`45cf8ad49f7f419825f096068183ea3b49ed9b865b6a8373621264d739926f3e`.
+That producer's Ubuntu LLVM 19.1.1 Gen2 and Gen3 product ledgers agree.
+The clean receiver uses Debian LLVM 19.1.7 on the assigned revision.
+
+With the override unset, a fresh Release build of `69a7e243` using this
+pin completed in 75.56 s wall and 139.25 s CPU, with 791,388 KiB peak RSS.
+The successor executable hashes to `a5ec9f826c433dd43e9530cc75098860a1b3efb22ef3889bace608e9b93d1c2c`.
+Its installed `temporal_history.tower` and `temporal_ranges.tower` match the
+assigned checkout. The corresponding frozen bootstrap resources match the
+earlier producer. Appending one byte to the guest library in a disposable
+package made the default resolver name the damaged file and exit 1.
+
+The same verifier executable (`f9ecd9dd`) accepted the default pin and new
+successor on all 29 unit/target combinations. Independent `cmp` calls
+matched each of the 29 optimized IR pairs and 29 object pairs. Symbol
+policy, the custom Foundation program printing 42, and the missing grammar
+rejection all passed. The complete comparison took 419.31 s wall,
+532.52 s CPU and 949,172 KiB peak RSS on CPUs 4–7. The original failure
+took 1.16 s on its single row. The full matrix and first-row failure cover
+different amounts of work.
+
+Both Jenkins formatter CTests passed on the receiver. During their initial
+two-lane build, Clang under PRoot stopped compiling `guest-native-test.ll`
+with a stack dump. The serial Ninja retry compiled the same input and
+completed both test executables. The relocated successor passed development
+host verification. Its restricted-PATH control confirmed the expected
+missing-Clang diagnostic. The candidate also built the UTF-8 decoder and
+oracle for separate address/leak and thread sanitizer runs. Both returned
+the expected result. TSan failed to initialize five times on the container's
+denied `personality` call before one process reached and passed the oracle.
+The link maps identify the ordinary guest host runtime. These executions
+cover the serial guest. The Tower IR instrumenter has no UBSan mode.
+
+Host 11 has two Xeon E5-2699 v4 sockets (44 cores, 88 hardware threads)
+and a 10.56-CPU quota. Matched object emissions used CPUs 4–7, Debian LLVM
+19.1.7, a warm filesystem and one process at a time. For each unit, compiler
+and requested width, one warm-up preceded three scored runs with alternating
+compiler order. The table gives medians. Each compiler repeated its object
+bytes at both widths. Each new object also matched its independent successor
+comparison. The interpreter objects differ between pins.
+
+| Linux x64 library | Jobs | Wall seconds, old → new | CPU seconds, old → new | Peak KiB, old → new |
+| --- | ---: | ---: | ---: | ---: |
+| UTF-8 | 1 | 0.44 → 0.39 | 0.44 → 0.39 | 90,296 → 90,676 |
+| UTF-8 | 4 | 0.46 → 0.48 | 0.48 → 0.51 | 94,588 → 95,152 |
+| Interpreter | 1 | 3.74 → 3.71 | 3.74 → 3.70 | 258,696 → 257,672 |
+| Interpreter | 4 | 3.85 → 3.79 | 4.51 → 4.43 | 266,580 → 265,892 |
+
+The timing samples cover the complete old and new bootstrap packages. Peak
+RSS measures process memory. No per-allocation counters were enabled.
+Packet `c6de1279-5f0e-45cd-83a3-16838ea4ca21.tar.gz` contains the console,
+commands, original and repaired comparisons, oracle runs, sanitizer logs,
+measurements and the local review bundle. The full Jenkins rerun, later
+browser and deployment stages, and publication remain with the manager.
+
+### Host 12 qualification of the integrated Linux compiler and imported interpreter edits
+
+Host 12 reproduced the requested merges at `7a3c0a739` and `8ba93e10332ca615040553590c12474f53e0f025`. The final tree was `f099064435fdbfb3f7badd1539214afbaa5faee4`. Both worker archives and their source bundles matched the coordinator manifest. The fare bundle matched SHA-256 `45e2cdfebb5baec8d6021fab13516767fd03526385c25ce1f0dfde1d257a7807`. The checkout's journal union driver handled both merges automatically. The first integration guard expected a manual conflict and stopped. Before committing either merge, the receiver compared each base journal byte for byte with the prefix of the worker journal and appended only its suffix to the entire first-parent journal. No build ran before the commit and tree checks.
+
+**Clean Linux x64 builds.** Each generation started with an empty destination and ran `bash playground/scripts/build_linux_x64.sh` with four outer lanes and one worker per unit. Generation one used the checked-in pin, SHA-256 `7430bdb39f73b285687fedb2945d370eaf51d2cc2fa289e5e0041cc15ad1b896`. Each successor used the preceding complete distribution. Host 12 used an AMD EPYC 7282, affinity 0–31, a 15.36 CPU quota and Debian LLVM 19.1.7 from the extracted SDK. The filesystem was warm. Each clean-build row is one observation. CPU is user plus system time and RSS is peak individual child RSS. The binaries record the host's extracted LLVM runpath.
+
+| Generation | Wall seconds | CPU seconds | Peak KiB | ELF SHA-256 |
+| --- | ---: | ---: | ---: | --- |
+| 1 | 31.52 | 89.84 | 790160 | `6bbd594513e26709651a5e113b2f305698071a118f05ff12ad5c7d2e07d5a701` |
+| 2 | 31.46 | 89.26 | 795256 | `8392556962234fa3d7f204183673714b7c14936ad61d01b0fda3a3916f36358b` |
+| 3 | 32.94 | 91.54 | 790540 | `8392556962234fa3d7f204183673714b7c14936ad61d01b0fda3a3916f36358b` |
+
+The second and third packages matched on all 67 files. In each package the exact resource membership matched the 57 checkout builtin paths and nine pinned runtime IR files. Every resource compared equal to its corresponding source. The ordinary CMake Release build used the public pin and produced the same ELF as direct generation one. The earlier host 4 matrix used a different source path and LLVM runpath. Its clean time and executable hashes remain separate observations.
+
+**Linked interpreter edits.** A separate frozen-source export used generation two as the producer, the matching checkout backend for the client, the normal Release graph and the real `compiler/interpreter.tower` member of the 50-input interpreter object. Each save ran on one Ninja lane with one compiler worker under the host timing lock. The measured graph changed the transport of that object only. All other inputs and the ordinary executable link used the same build rules. Two early PRoot starts stopped while preparing runtime IR. A native retry found a missing default SDK CRT in a helper link. The SDK-bound helper invocation supplied it. An initial fresh-client run stopped because the explicit client target had yet to link. The receiver built the target, restored and compared the baseline ELF, and resumed with complete rotated blocks. The packet includes these logs.
+
+The local name `division` became `is_integer_division` at four uses. This increased the import by 44 bytes. The next save changed `x ^ y` to `x | y` in the same function. Deleted-output cold controls rebuilt the object and linked ELF for each revision. Across 36 save-to-link comparisons the object, complete depfile, complete ELF, version, guest stdout and stderr, and invalid guest stdout and diagnostic matched the corresponding cold controls. The semantic change moved the guest result from 4 to 7 and undo restored 4. Each step ended in a real link. Each sequence ended with a clean no-op.
+
+| Save | Ordinary CLI wall s | Fresh probe wall s | Retained probe wall s | Ordinary / fresh peak child KiB | Retained daemon RSS / HWM KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Longer rename | 3.54 | 3.93 | 4.95 | 258520 / 310660 | 401520 / 408516 |
+| Semantic edit | 3.52 | 3.92 | 4.91 | 258388 / 310468 | 420208 / 420208 |
+| Undo semantic edit | 3.60 | 3.81 | 4.91 | 258540 / 310456 | 420720 / 420720 |
+| Undo rename | 3.56 | 3.94 | 4.88 | 258256 / 310324 | 422880 / 423136 |
+
+All timing columns are medians of three rotated blocks. Initial live history creation took 3.7313 s median before the timed edits. Deleted-output controls for rename and semantics took 3.60 and 3.59 s. For the rename, ordinary/fresh/retained median CPU seconds were 3.52/3.92/4.95. For the semantic edit they were 3.51/3.91/4.89. Live CPU includes the daemon's Linux process ticks. The median retained linker-family peak was 74128 and 74040 KiB respectively. It is measured separately from daemon RSS. The host 11 comparison used an equal-length rename and a different SDK configuration and CPU. Its rename medians were 5.26/5.79/8.05 s. Both hosts found that projection added work.
+
+Each retained save found `ix_binary_scalar`, ordinal 194, and 91 disjoint definitions. Its old frontend held 157435651 bytes. The projection used 110999798 of the remaining 110999805 bytes and failed in `library/float_text.tower` at 159:53. It entered 532 Body and 256 Lower kernels before the full fallback entered 643 Body and 454 Lower kernels. Both the rename and semantic revision ran one backend lowering, optimization and object emission. After either edit the frontend charge was 157435651 bytes and histories occupied 41566369 bytes. Retained product capacities were 4743244 and 4743227 bytes respectively. The fresh client entered 643 Body and 454 Lower kernels and emitted once. The original host 11 budget failure and its first dependency reproduced on the merged source. Selective checked-body reuse remains open.
+
+The invalid local returned exit 1 in all three arms with the cold diagnostic. With the old ELF removed, each failure left it absent and skipped the link. Both clients withdrew the object and depfile. On the same live connection the repair restored the cold baseline object, depfile, ELF and guest streams. It rechecked 643 bodies, ran 454 Lower kernels and one backend lowering, reused equal IR, optimized zero times, emitted zero objects and linked once. Single-sample ordinary/fresh/live rejection took 1.34/1.50/2.63 s and repair took 3.52/3.80/2.04 s. Existing host 4 and 11 sanitizer evidence retains its original source and host identities. This receiver changed no compiler code.
+
+Generation two compiled the fare oracle and CLI. On inputs 63, 73, 73, 74 and 48 the totals were 6, 6, 6, 8 and 8. Retained callback entries for cars, price and total were 111, 100, 000, 011 and 111. Every fresh step entered all three. The fare site's ordinary build used its documented public bootstrap and produced Wasm SHA-256 `746c1ab35a33afffcc0c7e7e7acad596831ea23cc01c45ef339683f6172d9361`.
+
+The unchanged `verify_bootstrap_symbols --compare` command from the playground checks rejected the public pin to ordinary generation one on its first target, Linux x64 UTF-8. The 1416-byte objects matched. The 13067- and 13092-byte optimized IR files differed, including block names `valid` and `if.end`. The verifier requires byte equality. The remaining default units and the grammar check did not run in this comparison. The direct-build fixed point has a separate receipt.
+
+With the same verifier, ordinary generation one as predecessor and direct generation two as successor passed all seven default units, all 29 target comparisons, symbol policy and the custom/missing grammar checks. This run took 378.47 seconds, with peak individual RSS 964384 KiB. The ordinary relocated `build/native` also passed the documented `verify_compiler --development-package` command, including 21 development checks and the expected missing-Clang case in the restricted environment. A portable restricted release remains unqualified.
+
+**Browser inputs and remaining handoff.** Headless Chromium checked each receipt in a desktop and an emulated Pixel 7 viewport on the locally built fare site. The replay, fresh evaluation, subsequent retained edit, invalid input and recovery all matched. The coordinator manifest supplied the self-build and import-probe packets only. Neither contained the qualified fare Pages candidate and its publication receipt. Public Pages `b4621a9a` has no fare directory and includes later unrelated shader and playground work. The release handoff still needs the manager's prior fare Pages ref, bundle and receipt to create and verify a child that preserves its asset identities.
+
+The normal merged `package_compiler_project` tool produced the new editable payload, SHA-256 `d6465d0ad37898a4340fab88cf9cb5ed4c4cf3c73e918c965605ec668dc3c9d2`, from retained browser build metadata and hash-checked reactor images. A first attempt diagnosed a missing absolute `/usr/bin/ninja` during its read-only graph query. The retry bound the SDK's Ninja at that path. All eleven compressed support/import files matched their published bytes. The 25-unit recipe and 26 generated sources match public pre-fare Pages `fe3460bc`. All 835 physical source members matched the frozen checkout byte for byte. The initial delta check expected three additions against this older public package and found four. The fourth, `compiler/units/driver_linux_x64.tower`, already existed at the fare source. The integration adds `backend_linux_registry.tower`, `trap_posix.tower` and `work_linux.tower` under `compiler/units`. The collector walks that directory even for Linux-only entries. No other member changed against the pre-fare package. The job packet includes the complete new project payload, fare assets, measurements, frozen integration bundle and generation-two distribution. Its Pages parent and qualified browser receipt must come from the manager. No publication was attempted.
