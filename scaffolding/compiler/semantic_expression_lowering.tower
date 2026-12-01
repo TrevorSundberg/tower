@@ -375,6 +375,23 @@ fn sem_lift_coalesce(c: SemanticContext*, block: void*, left: void*, right: void
     return sem_control_read(c, block, result);
 }
 
+// Preserve the source interval at a control edge while its surface operand
+// is still known. Only annotate a synthetic result without its own range.
+fn sem_lift_span(result: void*, source: void*): void {
+    var target = sem_get(result);
+    var original = sem_get(source);
+    if target.end == target.start && original.start < original.end {
+        target.start = original.start;
+        target.end = original.end;
+    }
+}
+
+fn sem_lift_condition(c: SemanticContext*, block: void*, source: void*): void* {
+    var result = sem_lift_value(c, block, source);
+    if sem_ok(c) && result != source { sem_lift_span(result, source); }
+    return result;
+}
+
 fn sem_lift_logical(c: SemanticContext*, block: void*, left: void*, right: void*, operation: u32, target: void*): void* {
     if !sem_ok(c) { return default; }
     var first = sem_lift_value(c, block, left);
@@ -562,7 +579,7 @@ export fn sem_lift_value(c: SemanticContext*, block: void*, n: void*): void* {
         return sem_lift_result(c, n, sem_lift_logical(c, block, value.left, value.right, value.kind, null));
     }
     if select {
-        var condition = sem_lift_value(c, block, value.value);
+        var condition = sem_lift_condition(c, block, value.value);
         if !sem_ok(c) { return default; }
         if value.type.scalar == SVoid && value.type.pointers == 0 {
             if !sem_ok(c) { return default; }
@@ -570,6 +587,8 @@ export fn sem_lift_value(c: SemanticContext*, block: void*, n: void*): void* {
             if yes == null { return default; }
             var no = sem_control_branch(c, block, condition, yes);
             if !sem_ok(c) { return default; }
+            sem_lift_span(yes, value.left);
+            sem_lift_span(no, value.right);
             sem_lift_value(c, yes, value.left);
             if !sem_ok(c) { return default; }
             sem_lift_value(c, no, value.right);
@@ -588,6 +607,8 @@ export fn sem_lift_value(c: SemanticContext*, block: void*, n: void*): void* {
         if yes == null { return default; }
         var no = sem_control_branch(c, block, condition, yes);
         if !sem_ok(c) { return default; }
+        sem_lift_span(yes, value.left);
+        sem_lift_span(no, value.right);
         var left = sem_lift_value(c, yes, value.left);
         if !sem_ok(c) { return default; }
         sem_lift_store(c, yes, sem_control_read(c, yes, result), left);
@@ -804,7 +825,7 @@ fn sem_lift_block(c: SemanticContext*, block: void*): void {
             if !sem_ok(c) { return; }
         }
         if statement.kind == KIf {
-            statement.value = sem_lift_value(c, block, statement.value);
+            statement.value = sem_lift_condition(c, block, statement.value);
             if !sem_ok(c) { return; }
             sem_lift_block(c, statement.body);
             if !sem_ok(c) { return; }

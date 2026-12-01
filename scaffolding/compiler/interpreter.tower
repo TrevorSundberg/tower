@@ -5,6 +5,7 @@ import foundation_tags;
 import foundation_types;
 import interpreter_abi;
 import interpreter_storage;
+import interpreter_trace;
 import interpreter_context;
 import interpreter_context_types;
 import .library.vector;
@@ -519,6 +520,7 @@ fn ix_read_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset: us
     var found = false;
     var cached: u64 = 0;
     if n.kind == KAddress {
+        if m.state.trace != null { im_trace_event(m.state, node, IMTraceEvent.TraceValue); }
         return ix_address(m, n.value, offset);
     }
     var direct = n.kind == KOperand;
@@ -537,6 +539,7 @@ fn ix_read_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset: us
         if found {
             return cached;
         }
+        if m.state.trace != null { im_trace_event(m.state, node, IMTraceEvent.TraceValue); }
         var count = n.name.length + 1;
         var at = ix_allocate(m, count);
         if at == 0 {
@@ -556,6 +559,7 @@ fn ix_read_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset: us
         }
         return at;
     }
+    if m.state.trace != null { im_trace_event(m.state, node, IMTraceEvent.TraceValue); }
     if n.constant {
         return n.bits;
     }
@@ -670,6 +674,7 @@ fn ix_address_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset:
             return 0;
         }
     }
+    if m.state.trace != null { im_trace_event(m.state, node, IMTraceEvent.TraceAddress); }
     return ix_place_address(m, n, offset);
 }
 
@@ -742,6 +747,11 @@ fn ix_evaluate_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset
     if !ix_strict_node(m, n, offset) {
         return 0;
     }
+    // Direct operands are observed by the read path after its cache checks.
+    if m.state.trace != null && n.kind != KOperand && n.kind != KString && n.kind != KField
+        && n.kind != KIndex && n.kind != KAddress && n.kind != KCall && n.kind != KTypeConstruct {
+        im_trace_event(m.state, node, IMTraceEvent.TraceValue);
+    }
     if n.kind == KFunctionReference {
         var reference = im_function_reference(m.state, n.binding);
         if reference == 0 {
@@ -754,7 +764,13 @@ fn ix_evaluate_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset
     if n.kind == KTypeReference {
         return ix_type_reference(m, &n.element, offset);
     }
-    if n.kind == KTypeConstruct { return ix_construct_type(m, node, n, offset); }
+    if n.kind == KTypeConstruct {
+        var result = ix_construct_type(m, node, n, offset);
+        if m.state.trace != null && (m.context == null || !m.context.waiting_type) {
+            im_trace_event(m.state, node, IMTraceEvent.TraceValue);
+        }
+        return result;
+    }
     if n.kind == KCall {
         ix_fail(m, "Missing suspended call result", offset);
         return 0;
@@ -1120,6 +1136,7 @@ fn ix_returned(m: IMExecution*, value: u64): void {
         m.state.stack = im_base(m.state);
         if ix_strict(m) { m.context.initialized.length = m.state.stack; }
     }
+    if m.state.trace != null { im_trace_return(m.state, im_frame(m.state).invocation); }
     im_frame_pop(m.state);
     if m.state.frame_count == 0 { m.state.entry_result = value; }
     if m.state.frame_count == 0 && m.context != null {
@@ -1198,7 +1215,10 @@ fn ix_call(m: IMExecution*, node: void*, offset: usize): void {
                 ix_missing_foreign(m, binding, offset);
                 return;
             }
+            var invocation: usize = 0;
+            if m.state.trace != null { invocation = im_trace_enter_call(m.state, binding, node); }
             var result = ix_foreign(m, binding, args, n.items.length);
+            if m.state.trace != null && ix_ok(m) { im_trace_return(m.state, invocation); }
             if ix_ok(m) && !im_values_set(m.state, im_key(node), result) {
                 ix_fail(m, "Cannot allocate interpreter value storage", offset);
             }
@@ -1233,10 +1253,13 @@ fn ix_call(m: IMExecution*, node: void*, offset: usize): void {
             i++;
         }
     }
+    var invocation: usize = 0;
+    if m.state.trace != null { invocation = im_trace_enter_call(m.state, binding, node); }
     if !im_frame_push(m.state, binding, base, offset, node) {
         ix_fail(m, "Cannot allocate interpreter frame storage", offset);
         return;
     }
+    if m.state.trace != null { im_frame(m.state).invocation = invocation; }
     ix_enter(m, function.body);
 }
 
@@ -1407,6 +1430,11 @@ fn ix_print_value(m: IMExecution*, value: u64, type: FoundationType*): void {
 export fn ix_step(m: IMExecution*, budget: usize): void {
     if m.state.done {
         return;
+    }
+    if budget != 0 && m.state.trace != null && m.state.steps == 0 && m.state.frame_count == 1 {
+        var root = im_frame(m.state);
+        var t = m.state.trace;
+        root.invocation = im_trace_call(m.state, root.function, null, 0, 1, t.root_region, t.root_replay);
     }
     var count: usize = 0;
     loop {
@@ -1621,6 +1649,11 @@ export fn ix_step(m: IMExecution*, budget: usize): void {
 }
 
 fn ix_statement(m: IMExecution*, task: IMTask*, n: FoundationNode*): void {
+    if m.state.trace != null && (n.kind == KDeclare || n.kind == KAssign || n.kind == KFree
+        || n.kind == KCopy || n.kind == KFill || n.kind == KReturn || n.kind == KBreak
+        || n.kind == KContinue || n.kind == KPrint || n.kind == KTrap || n.kind == KJump) {
+        im_trace_event(m.state, task.node, IMTraceEvent.TraceStatement);
+    }
     if n.kind == KBlock {
         ix_enter(m, task.node);
         return;
@@ -1682,6 +1715,10 @@ fn ix_statement(m: IMExecution*, task: IMTask*, n: FoundationNode*): void {
     }
     if n.kind == KIf {
         var condition = ix_read(m, n.value, n.start);
+        if !ix_ok(m) { return; }
+        if m.state.trace != null {
+            im_trace_event(m.state, task.node, condition != 0 ? IMTraceEvent.TraceTaken : IMTraceEvent.TraceOtherwise);
+        }
         if condition != 0 {
             ix_enter(m, n.body);
         } else {

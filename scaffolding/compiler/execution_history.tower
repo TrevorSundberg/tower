@@ -6,6 +6,7 @@ import .library.work_vector_types;
 import .library.work_vector;
 import .library.work_budget_types;
 import interpreter_types;
+import interpreter_trace;
 import foundation_types;
 import foundation_tags;
 import .library.temporal_history;
@@ -24,8 +25,8 @@ extern fn interpreter_write(machine: IMState*, address: u64, value: u64, type: F
 extern fn fast_interpreter_prepare(root: void*, pointer_bytes: usize, budget: WorkBudget*, failure: FMPreparationError*): FMState*;
 extern fn fast_interpreter_invoke(machine: IMState*, prepared: FMState*, fuel: usize): void;
 
-struct ExecutionHistory { history: TemporalHistory*; root: void*; prepared: work_vector(FMState*); }
-struct HistoricalEntry { invocations: usize*; function: void*; stack_base: usize; prepared: FMState*; fuel: usize; }
+struct ExecutionHistory { history: TemporalHistory*; root: void*; prepared: work_vector(FMState*); trace: IMTrace; }
+struct HistoricalEntry { trace: IMTrace*; invocations: usize*; function: void*; stack_base: usize; prepared: FMState*; fuel: usize; }
 struct HistoricalMemory { view: IMSelectiveMemory; frame: TemporalFrame*; }
 
 fn execution_history_open(owner: ExecutionHistory*, program: ExecutionSession*, size: usize): bool {
@@ -42,8 +43,28 @@ fn execution_history_open(owner: ExecutionHistory*, program: ExecutionSession*, 
 fn execution_history_close(owner: ExecutionHistory*): bool {
     if !temporal_destroy(owner.history) { return false; }
     historical_dispose_prepared(&owner.prepared);
+    im_trace_dispose(&owner.trace);
     entity_release(owner.root);
     *owner = default;
+    return true;
+}
+
+// Enable before recording the first Graph entry. Captures borrow this stable
+// owner until history_close. Begin each edit's trace between callbacks.
+fn execution_history_trace(owner: ExecutionHistory*, revision: u32, limit: usize): bool {
+    var h = owner.history;
+    if h == null || h.running || h.editing { return false; }
+    var t = &owner.trace;
+    if t.limit == 0 {
+        if h.calls.length != 0 { return false; }
+        return im_trace_open(t, compiler_world_work_budget(compiler_node_world(owner.root)), revision, limit);
+    }
+    if t.limit != limit { return false; }
+    t.revision = revision;
+    t.rows.length = 0;
+    t.calls.length = 0;
+    t.omitted = 0;
+    fill(t.slots.data, 0, t.slots.length * sizeof(usize));
     return true;
 }
 
@@ -83,7 +104,13 @@ fn historical_invoke(frame: TemporalFrame*, capture: u8*): usize {
         interpreter_write(&run.machine, convert(u64, entry.stack_base + parameter.byte_offset),
             convert(u64, InterpreterStackBytes), &parameter.type, parameter.start);
         if entry.prepared != null { fast_interpreter_invoke(&run.machine, entry.prepared, entry.fuel); }
-        else { execution_session_step(&run, entry.fuel); }
+        else {
+            if entry.trace != null && !im_trace_attach(&run.machine, entry.trace, frame.region, frame.replay) {
+                temporal_record_fail(frame);
+                return 0;
+            }
+            execution_session_step(&run, entry.fuel);
+        }
     }
     if run.machine.failed || !run.machine.done { temporal_record_fail(frame); return 0; }
     return convert(usize, run.machine.entry_result);
@@ -92,10 +119,10 @@ fn historical_invoke(frame: TemporalFrame*, capture: u8*): usize {
 // Fixed entry contract: a checked top-level fn(u8*) returning usize.
 // Select by root item so callbacks cannot retain nodes from an unrelated owner.
 fn execution_history_run(owner: ExecutionHistory*, item: usize, fast: bool, fuel: usize): usize {
-    return historical_record(owner.history, owner.root, &owner.prepared, item, fast, fuel, null);
+    return historical_record(owner.history, owner.root, &owner.prepared, item, fast, fuel, null, owner.trace.limit == 0 ? null : &owner.trace);
 }
 
-fn historical_record(h: TemporalHistory*, checked: void*, entries: work_vector(FMState*)*, item: usize, fast: bool, fuel: usize, invocations: usize*): usize {
+fn historical_record(h: TemporalHistory*, checked: void*, entries: work_vector(FMState*)*, item: usize, fast: bool, fuel: usize, invocations: usize*, trace: IMTrace*): usize {
     if h == null { return 0; }
     var root = sem_get(checked);
     h.status = TemporalStatus.Trap;
@@ -109,7 +136,7 @@ fn historical_record(h: TemporalHistory*, checked: void*, entries: work_vector(F
     // Exclude the module's global storage from every private stack access.
     var base = InterpreterRootBase + im_align(root.frame_size);
     if f.frame_size > InterpreterStackBytes - base { return 0; }
-    var entry: HistoricalEntry = { invocations: invocations, function: node, stack_base: base, fuel: fuel, ..default };
+    var entry: HistoricalEntry = { trace: trace, invocations: invocations, function: node, stack_base: base, fuel: fuel, ..default };
     var fresh = false;
     var growth: work_vector(FMState*) = default;
     defer work_vector_dispose(&growth);
@@ -162,7 +189,7 @@ fn execution_guest_release(resource: void*): bool {
 
 fn execution_guest_record(h: TemporalHistory*, image: TemporalGuestImage*, revision: TemporalGuestRevision): void {
     var checked = bits(CheckedGuestImage*, image.resource);
-    historical_record(h, checked.root, &checked.prepared, revision.item, revision.profile == TemporalGuestProfile.CheckedFastV1, revision.fuel, &checked.invocations);
+    historical_record(h, checked.root, &checked.prepared, revision.item, revision.profile == TemporalGuestProfile.CheckedFastV1, revision.fuel, &checked.invocations, null);
 }
 
 // The compiler world and its budget outlive the image (including unload).

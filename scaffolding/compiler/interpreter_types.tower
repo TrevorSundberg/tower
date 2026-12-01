@@ -3,6 +3,7 @@ import .library.vector;
 import .library.work_vector_types;
 import .library.work_budget_types;
 import foundation_types;
+import interpreter_trace_types;
 import type_object_index_types;
 import .library.temporal_region;
 
@@ -25,6 +26,7 @@ struct IMTask {
 }
 
 struct IMFrame {
+    invocation: usize;
     function: void*;
     base: usize;
     call_offset: usize;
@@ -80,5 +82,6 @@ struct IMState {
     // Borrowed by an ordinary execution session for its live root-frame range.
     temporal: TemporalRegion*;
     selective: IMSelectiveMemory*;
+    trace: IMTrace*;
     entry_result: u64;
 }

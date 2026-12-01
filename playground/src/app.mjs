@@ -22,6 +22,7 @@ import { paint, highlighting, towerDecorations } from './tower-highlights.mjs';
 import { prepareCompilerIsolation } from './compiler-isolation.mjs';
 import { createCompilerWorker } from './compiler-worker-group.mjs';
 
+import {paintTrace, executionMarks, traceMarks} from './source-trace.mjs';
 import {createTemporalProjectHost} from './temporal-project.mjs';
 import {startGraphicsProject, disposeGraphicsCanvas} from './graphics-project.mjs';
 
@@ -346,7 +347,44 @@ function scheduleAutoExecution() {
     execute();
   }, editor.composing ? compositionRetryMs : 0);
 }
+let sourceTrace;
+function paintSourceTrace() {
+  if (!sourceTrace) return;
+  const invocation = Number($('trace-call').value);
+  const marks = traceMarks(sourceTrace, invocation, activePath, editor.state.doc.toString());
+  editor.dispatch({effects:paintTrace.of(marks)});
+  $('trace-detail').textContent = '';
+}
+function showSourceTrace(trace) {
+  sourceTrace = trace;
+  const select = $('trace-call');
+  select.replaceChildren(new Option('All invocations', '0'));
+  for (const call of trace.calls) {
+    const bytes = call.outputEnd > call.outputStart ? ' · output [' + call.outputStart + ', ' + call.outputEnd + ')' : '';
+    select.add(new Option('#' + call.id + ' ' + (call.name || 'entry') + ' · occurrence ' + call.occurrence + bytes, String(call.id)));
+  }
+  const full = trace.calls.filter(call => call.mode === 'full').length;
+  $('trace-status').textContent = 'Revision ' + trace.revision + ' · full ' + full + ' · replay ' + (trace.calls.length - full)
+    + (trace.omitted ? ' · truncated (' + trace.omitted + ' omitted)' : '');
+  $('source-trace').hidden = false;
+  paintSourceTrace();
+}
+$('trace-call').onchange = paintSourceTrace;
+$('editor').addEventListener('click', event => {
+  const mark = event.target.closest('.tw-executed');
+  if (sourceTrace && mark) $('trace-detail').textContent = mark.title;
+});
+function clearSourceTrace() {
+  sourceTrace = undefined;
+  $('source-trace').hidden = true;
+  // An edit listener runs inside the editor transaction. Its state field has
+  // already dropped stale ranges. File selection can restore an older state.
+  if (editor?.state.field(executionMarks, false)?.size) queueMicrotask(() => {
+    if (!sourceTrace) editor.dispatch({effects:paintTrace.of(Decoration.none)});
+  });
+}
 function stopExecution(message, preserveCompilation = false) {
+  clearSourceTrace();
   clearTimeout(autoTimer); autoTimer = 0; ++executionId;
   if (projectRunPending) temporalHost?.cancel();
   graphicsRun?.dispose(); graphicsRun = undefined;
@@ -534,6 +572,7 @@ function execute() {
     worker.onerror = event => { event.preventDefault(); if (id === executionId) fail(event.message || 'Execution worker stopped'); };
     worker.onmessage = async ({ data }) => {
       if (id !== executionId || data.id !== id) return;
+      if (data.trace?.revision === id) showSourceTrace(data.trace);
       if (data.ready) {
         runner.executing = true; worker.cancelledCompilation = false;
         worker.postMessage({command:'execute',id});
@@ -606,7 +645,7 @@ function execute() {
       }
       finish();
     };
-    const request = {compiler:compilerSelection(), library:project.library ?? '.tower',  id, source: text, foundation, bedrock, backend, files:editingModule ? undefined : projectSources(project), drive:project.files, builtins:project.builtins, stdin:project.stdin ?? '', entry:editingModule ? activePath : projectSources(project)[0]?.path, pointerBytes:selectedTargets.wasm || !selectedNativeKeys().length ? 4 : 8, inputs:linkInputsForTarget(linkInputs,'wasm') ,optimize:$('optimize').checked,comments:$('preserve-comments').checked};
+    const request = {trace:backend === 'interpreter' && $('trace-source').checked, compiler:compilerSelection(), library:project.library ?? '.tower',  id, source: text, foundation, bedrock, backend, files:editingModule ? undefined : projectSources(project), drive:project.files, builtins:project.builtins, stdin:project.stdin ?? '', entry:editingModule ? activePath : projectSources(project)[0]?.path, pointerBytes:selectedTargets.wasm || !selectedNativeKeys().length ? 4 : 8, inputs:linkInputsForTarget(linkInputs,'wasm') ,optimize:$('optimize').checked,comments:$('preserve-comments').checked};
     if (backend === frontendBackend) worker.postMessage(request);
     // Editing mutates project sources before the next compilation is admitted.
     // Installed reactor/link buffers are immutable; keep those borrowed until
@@ -1064,6 +1103,11 @@ $('program-input').oninput = () => {
   executedRevision = -1;
   scheduleAutoExecution();
 };
+$('trace-source').onchange = () => {
+  stopExecution(undefined, true);
+  executedRevision = -1;
+  scheduleAutoExecution();
+};
 $('tokens').onchange = () => renderTree();
 $('execute').onclick = () => { diagnosticDelay.reveal(); execute(); };
 $('cancel-execution').onclick = () => {
@@ -1272,7 +1316,7 @@ async function start() {
   editorExtensions = [
     towerCompletion(editorLanguage, () => ({library:project.library ?? '.tower', foundation, bedrock, editingModule, files:project.files, builtins:project.builtins, activePath,
       pointerBytes:languagePointerBytes()})),
-    lineNumbers(), highlightActiveLineGutter(), highlightActiveLine(), history(), highlighting, selectionMark, editorDiagnostics,
+    lineNumbers(), highlightActiveLineGutter(), highlightActiveLine(), history(), highlighting, executionMarks, selectionMark, editorDiagnostics,
     EditorView.lineWrapping, EditorView.theme({ '&': { color: '#d4e0e2', backgroundColor: '#121a1e' } }, { dark: true }),
     EditorView.contentAttributes.of({ 'aria-label': 'Tower source', spellcheck: 'false', autocapitalize: 'off', autocorrect: 'off' }),
     keymap.of([{ key: 'Mod-Enter', run: () => { diagnosticDelay.reveal(); perform('analyze'); return true; } }, ...defaultKeymap, ...historyKeymap, indentWithTab]),

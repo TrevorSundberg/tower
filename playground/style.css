@@ -196,3 +196,8 @@ main{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;gap:6px;
 .guest-stdout { margin-block-start:.75em; }
 @keyframes execution-ping { from { background-color:#297c66; } to { background-color:transparent; } }
 @media (prefers-reduced-motion:no-preference) { .execution-ping { animation:execution-ping .7s ease-out; } }
+
+.tw-executed { background-color: #30634a70; text-decoration: underline #79cc9b; }
+#source-trace:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .4rem .7rem; }
+#trace-call { max-width: min(65vw, 32rem); }
+#trace-detail { white-space: pre-line; }

@@ -82,6 +82,8 @@ async function receive(event) {
         send({bytecode:prepared.bytecode,disassembly,cache:tower.fastStats(handle),timings});
       }
       if (!await permitExecution(event)) return;
+      const tracing = backend === 'interpreter' && event.data.trace;
+      if (tracing) tower.enableSourceTrace(handle, id);
       tower.setStdin(handle, stdin);
       tower.setGraphicsSink(handle, frame => { graphicsFrame = frame; });
       send({ phase: 'Executing…', guestStarted:true });
@@ -93,7 +95,8 @@ async function receive(event) {
         if (result.status !== 'executing' || now - lastUpdate >= 50) {
           timings.execute = now - execution;
           const located=backend==='fast'?originalDiagnostic(result,formatted.spans,formatted.sourceMap):result;
-          send({ result: { ...located, output: pending }, timings, ...(backend === 'fast' ? {cache:tower.fastStats(handle)} : {}) }); pending = ''; lastUpdate = now;
+          send({ result: { ...located, output: pending }, timings,
+            ...(tracing && result.status !== 'executing' ? {trace:tower.sourceTrace(handle)} : {}), ...(backend === 'fast' ? {cache:tower.fastStats(handle)} : {}) }); pending = ''; lastUpdate = now;
         }
         if (result.status !== 'executing') break;
         await new Promise(resolve => setTimeout(resolve, 0));

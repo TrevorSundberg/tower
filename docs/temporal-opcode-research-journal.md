@@ -171173,3 +171173,16 @@ the context field. These are the next accesses to qualify under actual
 caller lifetimes and recorded input reads. The current change is source
 integration. The hosted compiler and installed SDK keep their existing
 build and qualification receipts.
+### Opt-in Graph source execution tracing on host 4
+
+Assignment fe79535c started at cfb5d806 after preserving four local commits
+through rebase. The ordinary execution worker starts a new Graph handle from
+entry for each stdin edit. The retained module cache supplies compiler inputs.
+Only an actual historical callback receives TemporalFrame.replay. Collect rows
+after expression cache lookup, at statement dispatch and after the condition
+read in KIf. Use the chosen block and condition entities as separate locations.
+Replacement expansion copies a matched use range to generated syntax. Synthetic
+control temporaries can carry a zero-length anchor. An anchor alone cannot
+identify an expression. The editor should resolve complete byte ranges against
+the handle's original module map. The unchanged two-file Base64 input is the
+project under test. Only the manager integrates and publishes this assignment.

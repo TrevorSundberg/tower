@@ -1,0 +1,33 @@
+import tower;
+import .library.work_vector_types;
+
+// Trace rows borrow checked entities from the execution's program. IDs are
+// one-based indices in calls, scoped to this collector and revision.
+enum IMTraceEvent: u32 { TraceValue, TraceAddress, TraceStatement, TraceTaken, TraceOtherwise, TraceCall }
+struct IMTraceRow {
+    node: void*;
+    invocation: usize;
+    event: IMTraceEvent;
+    count: u64;
+}
+struct IMTraceCall {
+    function: void*;
+    site: void*;
+    parent: usize;
+    occurrence: u64;
+    region: u32;
+    replay: bool;
+    output_start: usize;
+    output_end: usize;
+    returned: bool;
+}
+struct IMTrace {
+    revision: u32;
+    limit: usize;
+    omitted: u64;
+    root_region: u32;
+    root_replay: bool;
+    rows: work_vector(IMTraceRow);
+    slots: work_vector(usize);
+    calls: work_vector(IMTraceCall);
+}
