@@ -1,0 +1,77 @@
+import tower;
+import raw_device;
+import descriptors;
+import raw_commands;
+
+var D3D12FeatureLevel11: u32 = 45056;
+var D3D12Direct: u32 = 0;
+var D3D12HeapDefault: u32 = 1;
+var D3D12HeapReadback: u32 = 3;
+var D3D12BufferDimension: u32 = 1;
+var D3D12Texture2D: u32 = 3;
+var D3D12RowMajor: u32 = 1;
+var D3D12Rgba8Unorm: u32 = 28;
+var D3D12AllowRenderTarget: u32 = 1;
+var D3D12RenderTargetState: u32 = 4;
+var D3D12CopyDest: u32 = 1024;
+var D3D12CopySource: u32 = 2048;
+var D3D12InvalidArgument: i32 = -2147024809;
+
+// Supply a live device (or adapter) and an initialized empty output slot.
+// Input descriptors, nested arrays and shader bytecode are synchronous borrows.
+fn d3d12_create_queue(device: ID3D12Device*, desc: D3D12_COMMAND_QUEUE_DESC*, out: ID3D12CommandQueue**): i32 {
+    if out == null || *out != null { return D3D12InvalidArgument; }
+    var iid: IID = {248017062, 23934, 19490, {140, 252, 91, 170, 224, 118, 22, 237}};
+    return d3d12_create_command_queue(device, desc, &iid, bits(void**, out));
+}
+fn d3d12_create_allocator(device: ID3D12Device*, kind: u32, out: ID3D12CommandAllocator**): i32 {
+    if out == null || *out != null { return D3D12InvalidArgument; }
+    var iid: IID = {1627578084, 44889, 19209, {185, 153, 180, 77, 115, 240, 155, 36}};
+    return device.lpVtbl.CreateCommandAllocator(device, kind, &iid, bits(void**, out));
+}
+fn d3d12_create_list(device: ID3D12Device*, kind: u32, allocator: ID3D12CommandAllocator*, out: ID3D12GraphicsCommandList**): i32 {
+    if out == null || *out != null { return D3D12InvalidArgument; }
+    var iid: IID = {1528171791, 44059, 16773, {139, 168, 179, 174, 66, 165, 164, 85}};
+    return device.lpVtbl.CreateCommandList(device, 0, kind, allocator, null, &iid, bits(void**, out));
+}
+fn d3d12_create_resource(device: ID3D12Device*, heap: u32, desc: D3D12ResourceDesc*, state: u32, out: ID3D12Resource**): i32 {
+    if out == null || *out != null { return D3D12InvalidArgument; }
+    var iid: IID = {1768178366, 42798, 16473, {188, 121, 91, 92, 152, 4, 15, 173}};
+    var props: D3D12HeapProperties = {kind: heap, creation_mask: 1, visible_mask: 1, ..default};
+    return device.lpVtbl.CreateCommittedResource(device, &props, 0, desc, state, null, &iid, bits(void**, out));
+}
+fn d3d12_create_buffer(device: ID3D12Device*, heap: u32, bytes: u64, flags: u32, state: u32, out: ID3D12Resource**): i32 {
+    var desc: D3D12ResourceDesc = {dimension: D3D12BufferDimension, width: bytes, height: 1, depth_or_layers: 1,
+        mips: 1, sample: {Count: 1, ..default}, layout: D3D12RowMajor, flags: flags, ..default};
+    return d3d12_create_resource(device, heap, &desc, state, out);
+}
+fn d3d12_create_fence(device: ID3D12Device*, initial: u64, out: ID3D12Fence**): i32 {
+    if out == null || *out != null { return D3D12InvalidArgument; }
+    var iid: IID = {175455695, 50392, 19345, {173, 246, 190, 90, 96, 217, 90, 118}};
+    return device.lpVtbl.CreateFence(device, initial, 0, &iid, bits(void**, out));
+}
+fn d3d12_create_descriptor_heap(device: ID3D12Device*, desc: D3D12HeapDesc*, out: ID3D12DescriptorHeap**): i32 {
+    if out == null || *out != null { return D3D12InvalidArgument; }
+    var iid: IID = {2398832413, 24940, 20297, {144, 247, 18, 123, 183, 99, 250, 81}};
+    return device.lpVtbl.CreateDescriptorHeap(device, desc, &iid, bits(void**, out));
+}
+fn d3d12_create_serialized_root(device: ID3D12Device*, bytes: void*, size: usize, out: ID3D12RootSignature**): i32 {
+    if out == null || *out != null { return D3D12InvalidArgument; }
+    var iid: IID = {3309988710, 29407, 20200, {139, 229, 169, 70, 161, 66, 146, 20}};
+    return d3d12_create_root_signature(device, 0, bytes, size, &iid, bits(void**, out));
+}
+fn d3d12_create_render_pipeline(device: ID3D12Device*, desc: D3D12_GRAPHICS_PIPELINE_STATE_DESC*, out: ID3D12PipelineState**): i32 {
+    if out == null || *out != null { return D3D12InvalidArgument; }
+    var iid: IID = {1985622259, 63012, 19567, {168, 40, 172, 233, 72, 98, 36, 69}};
+    return d3d12_create_graphics_pipeline_state(device, desc, &iid, bits(void**, out));
+}
+fn d3d12_create_compute_pipeline(device: ID3D12Device*, desc: D3D12_COMPUTE_PIPELINE_STATE_DESC*, out: ID3D12PipelineState**): i32 {
+    if out == null || *out != null { return D3D12InvalidArgument; }
+    var iid: IID = {1985622259, 63012, 19567, {168, 40, 172, 233, 72, 98, 36, 69}};
+    return d3d12_create_compute_pipeline_state(device, desc, &iid, bits(void**, out));
+}
+fn d3d12_create_command_signature(device: ID3D12Device*, desc: D3D12SignatureDesc*, root: ID3D12RootSignature*, out: ID3D12CommandSignature**): i32 {
+    if out == null || *out != null { return D3D12InvalidArgument; }
+    var iid: IID = {3278535036, 60544, 20234, {137, 133, 167, 178, 71, 80, 130, 209}};
+    return device.lpVtbl.CreateCommandSignature(device, desc, root, &iid, bits(void**, out));
+}

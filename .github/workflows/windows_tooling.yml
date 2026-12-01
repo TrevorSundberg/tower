@@ -34,6 +34,10 @@ jobs:
       - run: bootstrap/linux-x64/towerc scaffolding/tests/guest_windows_library.tower --foundation scaffolding/foundation.tower --bedrock scaffolding/bedrock.tower --library --target x86_64-pc-windows-msvc --emit llvm -o build/msvc_cases/runtime_unbound.ll
       - run: build/native_host/runtime_bind build/msvc_cases/runtime_unbound.ll build/msvc_cases/runtime.ll guest_runtime_allocate tower_allocate guest_runtime_reallocate tower_reallocate guest_runtime_deallocate tower_deallocate guest_runtime_float_binary tower_strict_float_binary guest_runtime_float_convert tower_strict_float_convert guest_runtime_float_from_integer tower_strict_float_from_integer guest_runtime_float_to_integer tower_strict_float_to_integer guest_runtime_float_print tower_strict_float_print --declare guest_runtime_output tower_print guest_runtime_print tower_print guest_runtime_trap tower_trap guest_runtime_copy memcpy guest_runtime_move memmove guest_runtime_fill memset --exports private
       - run: clang-19 --target=x86_64-pc-windows-msvc -O2 -ffreestanding -fno-builtin -fno-stack-protector -mllvm -disable-loop-idiom-all -c build/msvc_cases/runtime.ll -o build/msvc_cases/runtime.obj
+      - name: Compile the D3D12 conformance program for Windows x64
+        run: |
+          bootstrap/linux-x64/towerc scaffolding/tests/d3d12/clear.tower --emit object --jobs 1 --foundation scaffolding/foundation.tower --target x86_64-pc-windows-msvc -o build/msvc_cases/d3d12_clear.obj
+          clang-19 --target=x86_64-pc-windows-msvc -O2 -ffreestanding -fno-builtin -mllvm -disable-loop-idiom-all -c bootstrap/linux-x64/share/tower/runtime-windows-x64.ll -o build/msvc_cases/d3d12_runtime.obj
       - uses: actions/upload-artifact@v4
         with:
           name: windows-tooling-inputs
@@ -61,7 +65,23 @@ jobs:
           tower-driver-tests.exe
           if errorlevel 1 exit /b 1
           tower-driver-tests.exe --c-msvc "%VCToolsInstallDir%bin\Hostx64\x64\cl.exe"
+      - name: Check D3D12 SDK layouts, WARP submission and readback
+        timeout-minutes: 5
+        shell: cmd
+        working-directory: MSVC cases
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -no_logo -arch=amd64
+          if errorlevel 1 exit /b 1
+          cl /nologo /O2 /c /Folayout_sdk.obj "..\scaffolding\tests\d3d12\layout_sdk.c"
+          if errorlevel 1 exit /b 1
+          link /nologo /machine:x64 /nodefaultlib /subsystem:console /entry:mainCRTStartup /out:d3d12_clear.exe d3d12_clear.obj layout_sdk.obj d3d12_runtime.obj d3d12.lib d3dcompiler.lib dxgi.lib version.lib kernel32.lib ucrt.lib libvcruntime.lib libcmt.lib
+          if errorlevel 1 exit /b 1
+          dumpbin /imports d3d12_clear.exe
+          if errorlevel 1 exit /b 1
+          d3d12_clear.exe
       - uses: actions/upload-artifact@v4
         with:
           name: tower-windows-tooling
-          path: MSVC cases/tower-driver-tests.exe
+          path: |
+            MSVC cases/tower-driver-tests.exe
+            MSVC cases/d3d12_clear.exe

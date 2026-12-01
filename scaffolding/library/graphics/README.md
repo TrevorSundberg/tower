@@ -134,6 +134,9 @@ The [D3D12 device declarations](d3d12/raw_device.tower) expose
 compute and graphics pipeline descriptors. Supply DXIL bytes and a root
 signature when creating pipelines. The wrapper preserves the signed HRESULT
 and the caller's COM output pointer. Link against d3d12.lib on Windows x64.
+The [Windows x64 qualification](d3d12/README.md) covers resource creation,
+borrowed pipeline binding, buffer copies and barriers, fence retirement and the
+native clear and generated-draw reproducer.
 
 The [Metal device declarations](metal/raw_device.tower) cover selecting the
 system device, compiling MSL source, finding functions, setting the vertex

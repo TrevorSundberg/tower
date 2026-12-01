@@ -1,16 +1,10 @@
 import tower;
 import raw_commands;
+import descriptors;
 
 // Windows x64, ID3D12Device and D3D12CreateDevice in DirectX-Headers 61c77189.
 // HRESULT is signed. BOOL occupies four bytes. COM out parameters are void**.
-struct IUnknown {}
 struct IID { Data1: u32; Data2: u16; Data3: u16; Data4: u8[8]; }
-struct ID3D12DeviceVtbl {}
-struct ID3D12Device { lpVtbl: ID3D12DeviceVtbl*; }
-struct ID3D12RootSignature {}
-struct ID3D12PipelineState {}
-struct ID3D12CommandQueue {}
-struct DXGI_SAMPLE_DESC { Count: u32; Quality: u32; }
 
 
 var D3D_FEATURE_LEVEL: type = u32;
@@ -175,28 +169,85 @@ fn d3d12_create_device(adapter: IUnknown*, feature_level: D3D_FEATURE_LEVEL, out
 var CreateCommandQueueMethod: type = function(i32, ID3D12Device*, D3D12_COMMAND_QUEUE_DESC*, IID*, void**);
 var D3D12CreateCommandQueueSlot: usize = 8;
 fn d3d12_create_command_queue(device: ID3D12Device*, desc: D3D12_COMMAND_QUEUE_DESC*, riid: IID*, output: void**): i32 {
-    var method = bits(CreateCommandQueueMethod*, device.lpVtbl)[D3D12CreateCommandQueueSlot];
-    return method(device, desc, riid, output);
+    return device.lpVtbl.CreateCommandQueue(device, desc, riid, output);
 }
 
 var CreateGraphicsPipelineStateMethod: type = function(i32, ID3D12Device*, D3D12_GRAPHICS_PIPELINE_STATE_DESC*, IID*, void**);
 var D3D12CreateGraphicsPipelineStateSlot: usize = 10;
 fn d3d12_create_graphics_pipeline_state(device: ID3D12Device*, desc: D3D12_GRAPHICS_PIPELINE_STATE_DESC*, riid: IID*, output: void**): i32 {
-    var method = bits(CreateGraphicsPipelineStateMethod*, device.lpVtbl)[D3D12CreateGraphicsPipelineStateSlot];
-    return method(device, desc, riid, output);
+    return device.lpVtbl.CreateGraphicsPipelineState(device, desc, riid, output);
 }
 
 var CreateComputePipelineStateMethod: type = function(i32, ID3D12Device*, D3D12_COMPUTE_PIPELINE_STATE_DESC*, IID*, void**);
 var D3D12CreateComputePipelineStateSlot: usize = 11;
 fn d3d12_create_compute_pipeline_state(device: ID3D12Device*, desc: D3D12_COMPUTE_PIPELINE_STATE_DESC*, riid: IID*, output: void**): i32 {
-    var method = bits(CreateComputePipelineStateMethod*, device.lpVtbl)[D3D12CreateComputePipelineStateSlot];
-    return method(device, desc, riid, output);
+    return device.lpVtbl.CreateComputePipelineState(device, desc, riid, output);
 }
 
 var CreateRootSignatureMethod: type = function(i32, ID3D12Device*, u32, void*, usize, IID*, void**);
 var D3D12CreateRootSignatureSlot: usize = 16;
 fn d3d12_create_root_signature(device: ID3D12Device*, nodeMask: u32, blob: void*, size: usize,
     riid: IID*, output: void**): i32 {
-    var method = bits(CreateRootSignatureMethod*, device.lpVtbl)[D3D12CreateRootSignatureSlot];
-    return method(device, nodeMask, blob, size, riid, output);
+    return device.lpVtbl.CreateRootSignature(device, nodeMask, blob, size, riid, output);
+}
+
+// Microsoft x64 ABI. Every HRESULT is signed. Successful COM out parameters
+// own one reference. An interface used only as an argument is borrowed.
+struct IUnknown { lpVtbl: D3D12UnknownVtbl*; }
+struct D3D12UnknownVtbl {
+    QueryInterface: function(i32, IUnknown*, IID*, void**);
+    AddRef: function(u32, IUnknown*);
+    Release: function(u32, IUnknown*);
+}
+
+struct ID3D12CommandQueue { lpVtbl: ID3D12CommandQueueVtbl*; }
+struct ID3D12CommandQueueVtbl {
+    preceding: usize[10];
+    ExecuteCommandLists: function(void, ID3D12CommandQueue*, u32, ID3D12CommandList**);
+    markers: usize[3];
+    Signal: function(i32, ID3D12CommandQueue*, ID3D12Fence*, u64);
+    Wait: function(i32, ID3D12CommandQueue*, ID3D12Fence*, u64);
+}
+struct ID3D12Fence { lpVtbl: ID3D12FenceVtbl*; }
+struct ID3D12FenceVtbl {
+    inherited: usize[8];
+    GetCompletedValue: function(u64, ID3D12Fence*);
+    SetEventOnCompletion: function(i32, ID3D12Fence*, u64, void*);
+}
+struct ID3D12DescriptorHeap { lpVtbl: ID3D12DescriptorHeapVtbl*; }
+struct ID3D12DescriptorHeapVtbl {
+    preceding: usize[9];
+    GetCPUDescriptorHandleForHeapStart: function(D3D12CpuDescriptor*, ID3D12DescriptorHeap*, D3D12CpuDescriptor*);
+}
+struct ID3D12Device { lpVtbl: ID3D12DeviceVtbl*; }
+struct ID3D12DeviceVtbl {
+    preceding: usize[8];
+    CreateCommandQueue: CreateCommandQueueMethod;
+    CreateCommandAllocator: function(i32, ID3D12Device*, u32, IID*, void**);
+    CreateGraphicsPipelineState: CreateGraphicsPipelineStateMethod;
+    CreateComputePipelineState: CreateComputePipelineStateMethod;
+    CreateCommandList: function(i32, ID3D12Device*, u32, u32, ID3D12CommandAllocator*, ID3D12PipelineState*, IID*, void**);
+    features: usize;
+    CreateDescriptorHeap: function(i32, ID3D12Device*, D3D12HeapDesc*, IID*, void**);
+    increment: usize;
+    CreateRootSignature: CreateRootSignatureMethod;
+    other_views: usize[3];
+    CreateRenderTargetView: function(void, ID3D12Device*, ID3D12Resource*, D3D12RtvDesc*, usize);
+    descriptors_layout: usize[6];
+    CreateCommittedResource: function(i32, ID3D12Device*, D3D12HeapProperties*, u32, D3D12ResourceDesc*, u32, D3D12ClearValue*, IID*, void**);
+    heap_sharing_residency: usize[8];
+    CreateFence: function(i32, ID3D12Device*, u64, u32, IID*, void**);
+    GetDeviceRemovedReason: function(i32, ID3D12Device*);
+    footprints_queries_power: usize[3];
+    CreateCommandSignature: function(i32, ID3D12Device*, D3D12SignatureDesc*, ID3D12RootSignature*, IID*, void**);
+}
+
+// Consume one owned reference and clear its slot. Never release a pass,
+// a resource borrowed via the escape API, or a queued resource still in use.
+fn d3d12_release(T: type, slot: T**): void {
+    if *slot != null {
+        var unknown = bits(IUnknown*, *slot);
+        *slot = null;
+        unknown.lpVtbl.Release(unknown);
+    }
 }

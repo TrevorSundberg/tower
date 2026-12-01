@@ -1,0 +1,32 @@
+import tower;
+import raw_device;
+import raw_commands;
+
+// All COM references are borrowed for this synchronous operation. Use a
+// dedicated fence or coordinate a strictly increasing value with its owner.
+// Reserve UINT64_MAX for D3D12's device-removal sentinel.
+struct D3D12SubmissionResult { status: i32; submitted: bool; retired: bool; completed: u64; }
+
+fn d3d12_submit_and_wait(device: ID3D12Device*, queue: ID3D12CommandQueue*, list: ID3D12GraphicsCommandList*,
+        fence: ID3D12Fence*, value: u64): D3D12SubmissionResult {
+    var removed_value = ~convert(u64, 0);
+    var invalid_argument: i32 = -2147024809;
+    if value == 0 || value == removed_value { return {status: invalid_argument, ..default}; }
+    var status = list.lpVtbl.Close(list);
+    if status < 0 { return {status: status, ..default}; }
+    var command = bits(ID3D12CommandList*, list);
+    queue.lpVtbl.ExecuteCommandLists(queue, 1, &command);
+    status = queue.lpVtbl.Signal(queue, fence, value);
+    if status >= 0 { status = fence.lpVtbl.SetEventOnCompletion(fence, value, null); }
+    // A signal or wait can fail after ExecuteCommandLists. Only observed
+    // completion or confirmed removal permits retirement of submitted work.
+    var completed = fence.lpVtbl.GetCompletedValue(fence);
+    var removal = device.lpVtbl.GetDeviceRemovedReason(device);
+    if removal < 0 { return {status: removal, submitted: true, retired: true, completed: completed}; }
+    var retired = completed != removed_value && completed >= value;
+    if status >= 0 && !retired {
+        var unexpected: i32 = -2147418113;
+        status = unexpected;
+    }
+    return {status: status, submitted: true, retired: retired, completed: completed};
+}

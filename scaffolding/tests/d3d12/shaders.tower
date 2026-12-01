@@ -1,0 +1,69 @@
+import tower;
+import warp;
+import library.graphics.d3d12.device;
+import library.graphics.d3d12.raw_device;
+import library.graphics.d3d12.descriptors;
+
+struct D3DBlob { lpVtbl: D3DBlobVtbl*; }
+struct D3DBlobVtbl {
+    inherited: usize[3]; GetBufferPointer: function(void*, D3DBlob*); GetBufferSize: function(usize, D3DBlob*);
+}
+struct D3DShaderMacro {}
+struct ID3DInclude {}
+extern fn D3DCompile(data: void*, size: usize, source_name: u8*, defines: D3DShaderMacro*, include: ID3DInclude*,
+    entry: u8*, profile: u8*, flags: u32, flags2: u32, shader: D3DBlob**, errors: D3DBlob**): i32;
+extern fn strlen(text: u8*): usize;
+
+struct RootDescriptorPayload { shader_register: u32; register_space: u32; union_tail: u64; }
+struct RootParameter { kind: u32; descriptor: RootDescriptorPayload; visibility: u32; }
+struct StaticSamplerDesc {}
+struct RootSignatureDesc {
+    count: u32; parameters: RootParameter*; sampler_count: u32; samplers: StaticSamplerDesc*; flags: u32;
+}
+extern fn D3D12SerializeRootSignature(desc: RootSignatureDesc*, version: u32, blob: D3DBlob**, errors: D3DBlob**): i32;
+
+fn blob_bytecode(blob: D3DBlob*): D3D12_SHADER_BYTECODE {
+    return {pShaderBytecode: blob.lpVtbl.GetBufferPointer(blob), BytecodeLength: blob.lpVtbl.GetBufferSize(blob)};
+}
+fn compile_shader(text: u8*, profile: u8*, shader: D3DBlob**): void {
+    var errors: D3DBlob* = null;
+    var status = D3DCompile(bits(void*, text), strlen(text), null, null, null, "main", profile, 0, 0, shader, &errors);
+    if errors != null { puts(bits(u8*, errors.lpVtbl.GetBufferPointer(errors))); d3d12_release(&errors); }
+    require_hr(profile, status);
+}
+fn create_test_pipelines(device: ID3D12Device*, root: ID3D12RootSignature**, compute: ID3D12PipelineState**, raster: ID3D12PipelineState**): void {
+    var RootUav: u32 = 4;
+    var param: RootParameter = {kind: RootUav, ..default};
+    var desc: RootSignatureDesc = {count: 1, parameters: &param, ..default};
+    var serialized: D3DBlob* = null;
+    var errors: D3DBlob* = null;
+    var status = D3D12SerializeRootSignature(&desc, 1, &serialized, &errors);
+    if errors != null { puts(bits(u8*, errors.lpVtbl.GetBufferPointer(errors))); d3d12_release(&errors); }
+    require_hr("D3D12SerializeRootSignature", status);
+    var bytes = blob_bytecode(serialized);
+    require_hr("CreateRootSignature", d3d12_create_serialized_root(device, bytes.pShaderBytecode, bytes.BytecodeLength, root));
+    d3d12_release(&serialized);
+    var cs: D3DBlob* = null;
+    compile_shader("RWByteAddressBuffer args:register(u0); [numthreads(1,1,1)] void main(){args.Store4(0,uint4(3,1,0,0));}", "cs_5_0", &cs);
+    var cp: D3D12_COMPUTE_PIPELINE_STATE_DESC = {pRootSignature: *root, CS: blob_bytecode(cs), ..default};
+    require_hr("CreateComputePipelineState", d3d12_create_compute_pipeline(device, &cp, compute));
+    d3d12_release(&cs);
+
+    var vs: D3DBlob* = null;
+    var ps: D3DBlob* = null;
+    compile_shader("float4 main(uint id:SV_VertexID):SV_Position{return float4(id==1?3:-1,id==2?3:-1,0,1);}", "vs_5_0", &vs);
+    compile_shader("float4 main():SV_Target{return float4(1,0,1,1);}", "ps_5_0", &ps);
+    var TriangleType: u32 = 3; var SolidFill: u32 = 3; var CullNone: u32 = 1;
+    var BlendOne: u32 = 2; var BlendZero: u32 = 1; var BlendAdd: u32 = 1; var WriteRgba: u8 = 15;
+    var StencilKeep: u32 = 1; var CompareAlways: u32 = 8;
+    var face: D3D12_DEPTH_STENCILOP_DESC = {StencilKeep, StencilKeep, StencilKeep, CompareAlways};
+    var rp: D3D12_GRAPHICS_PIPELINE_STATE_DESC = {pRootSignature: *root, VS: blob_bytecode(vs), PS: blob_bytecode(ps),
+        SampleMask: 4294967295, RasterizerState: {FillMode: SolidFill, CullMode: CullNone, DepthClipEnable: 1, ..default},
+        DepthStencilState: {DepthFunc: CompareAlways, StencilReadMask: 255, StencilWriteMask: 255, FrontFace: face, BackFace: face, ..default},
+        PrimitiveTopologyType: TriangleType, NumRenderTargets: 1, SampleDesc: {Count: 1, ..default}, ..default};
+    rp.RTVFormats[0] = D3D12Rgba8Unorm;
+    rp.BlendState.RenderTarget[0] = {SrcBlend: BlendOne, DestBlend: BlendZero, BlendOp: BlendAdd,
+        SrcBlendAlpha: BlendOne, DestBlendAlpha: BlendZero, BlendOpAlpha: BlendAdd, RenderTargetWriteMask: WriteRgba, ..default};
+    require_hr("CreateGraphicsPipelineState", d3d12_create_render_pipeline(device, &rp, raster));
+    d3d12_release(&ps); d3d12_release(&vs);
+}

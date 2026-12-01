@@ -170016,3 +170016,85 @@ stdin. Each input started a fresh execution. Browser interaction and
 selective replay on a containing release remain open. This entry records
 qualification and delivery of an archive and makes no runtime or
 performance change.
+### D3D12 x64 command submission and SDK qualification
+
+Host 11, assignment `9ca18bc7-ac16-4dff-b298-87fb0374ab70`. Started at
+`41244fa15e30482d88e211f2b5283c540970f744`. Integrated the public device
+and PSO declarations from `abed75db` during development and checked the
+shared host contract at `e31311dd`. The D3D12 entry uses the existing shared
+types and preserves the previous recording helpers. The manager owns
+integration with neutral task `f3283a66`. The Windows build, COM ownership
+requirements and native acceptance outputs are in the
+[D3D12 reproducer](../scaffolding/library/graphics/d3d12/README.md).
+
+**Source and oracle.** Draw `7be8d020b07454789195427588712c72ee465637`
+and Tower `a580e70af42e67d5309c4121737fa9e21652a9dd` identify the
+agreed clear. Its direct child `3dd5f11fabb4b08cce2a12f2ef8109a277b35380`
+introduced readback_oracle.tower and readback_rows.tower. Reading those
+blobs with git show and hashing the current files gave the same SHA-256s,
+`eafff14f025e76b67a99b7f8e79a72fb89691d10034f496390b5e2fe4e456b66` and
+`18284e64a400afa23f2c8427d3cbdb5223a2a2d073e96960e6ee9d85d2ba763b`.
+On Linux the CPU short pitch, short destination and short source preserved
+all 32 guard bytes. The distinct second-row marker comparison passed.
+
+**Implementation.** Typed device outputs transfer one COM reference.
+Command recording borrows the list, DRAW signature, buffers and root/PSO
+pair. The native fixture orders a clear, transition, texture copy, submission
+and fence wait before mapping. Its second submission dispatches a compute
+shader to produce DrawArguments, transitions the UAV for indirect reading,
+executes the draw, then copies the command words and pixels to readback.
+The synchronous submit helper exposes failure after ExecuteCommandLists,
+including whether the caller may retire resources. A signal or wait failure
+with a still-live device and incomplete fence keeps ownership with the
+caller. The tests also cover completion observed after a wait error, device
+removal, the removal sentinel and failure before submission.
+
+**Observed ABI and release code.** Used Microsoft's NuGet Windows SDK CPP
+and x64 libraries 10.0.26100.3916, headers 10.0.26100.0 and the VS
+14.44.35207 CRT. SDK C and Tower agreed on all 177 layout and COM slot
+entries under the Microsoft x64 target. The arithmetic comparison returned
+0 on Linux using the Windows-generated values. Perturbing one SDK size
+returned 1. Clang's first ELF retarget of the comparison rejected the COFF
+linker option for uuid.lib. Removing that metadata only in the host control
+allowed the arithmetic to run. The independently linked PE uses the original
+SDK witness. The published Linux compiler (SHA-256 `45cf8ad4…`) and LLVM
+19.1.7 produced equal optimized IR and COFF objects at one and four jobs.
+
+The SDK lowers the heap's descriptor return to a heap pointer and an output
+pointer. A clear passes the descriptor word in RDX. The optimized Tower list
+calls use the matching receiver, result storage and scalar word. Release
+draw, dispatch and indirect draw use vtable byte offsets 96, 112 and 472.
+CopyBufferRegion and ResourceBarrier use 120 and 208. The SDK resolves device
+creation through d3d12.dll ordinal 101. The first link without the MSVC CRT
+reference failed on _fltused. The SDK/CRT link succeeded. The packet includes
+the import table, assembly, link map, SDK witness, raw IR and tool hashes.
+
+**Measurements.** Linux x86-64, Xeon E5-2676 v3, 12 physical cores and 24
+logical CPUs visible. Fresh compiler process per cell, shared filesystem
+cache, one observation, optimized Microsoft x64 output. Wall seconds, user
+plus system CPU seconds and maximum RSS in KiB were as follows.
+
+| Compilation | Jobs | Before | After |
+| --- | ---: | --- | --- |
+| Same shared recording caller | 1 | 0.48 / 0.47 / 90024 | 0.49 / 0.48 / 91128 |
+| Same shared recording caller | 4 | 0.50 / 0.53 / 96436 | 0.51 / 0.55 / 97528 |
+| Full new conformance program | 1 | new fixture | 0.95 / 0.94 / 126840 |
+| Full new conformance program | 4 | new fixture | 1.10 / 1.22 / 130628 |
+
+The host controls crossed 64-bit offsets, checked a UAV-to-indirect
+transition and buffer copy ordering, and passed the original device, pipeline
+and draw tests. Linux AddressSanitizer ran the CPU oracle and submission
+controls with 94 instrumented access checks in the submit function and
+exited 0. The front end emits LLVM IR directly. C/C++ UBSan frontend
+instrumentation does not cover Tower operations. This work adds no host
+threads. No GPU throughput, allocation or hardware timing measurement exists
+for this revision.
+
+**Open verification.** The existing Windows tooling job now builds its SDK
+witness with MSVC and runs both WARP submissions on windows-2022. Its latest
+public receipt available here was run 45894648924 on `a66187b0`, before this
+candidate. Native driver identity, completion, pixels and local hardware
+timings are unverified. The worker has no Windows host or publication
+authority, and did not enqueue CI. Native DXIL assets, binding-group/range
+mapping and presentation for the complete shared frame examples remain
+outside the qualified command path. No Playground assets changed.

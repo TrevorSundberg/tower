@@ -1,0 +1,145 @@
+import tower;
+import warp;
+import submission_checks;
+import layout;
+import shaders;
+import library.graphics.gpu;
+import library.graphics.d3d12.device;
+import library.graphics.d3d12.submission;
+import library.graphics.d3d12.raw_device;
+import library.graphics.d3d12.raw_commands;
+import library.graphics.d3d12.descriptors;
+import library.graphics.vulkan.readback_rows;
+import library.graphics.d3d12.gpu_commands;
+import library.graphics.vulkan.readback_oracle;
+
+fn check_frame(device: ID3D12Device*, generated: bool): bool {
+    var queue: ID3D12CommandQueue* = null;
+    var queue_desc: D3D12_COMMAND_QUEUE_DESC = {Type: D3D12Direct, ..default};
+    require_hr("CreateCommandQueue", d3d12_create_queue(device, &queue_desc, &queue));
+    defer d3d12_release(&queue);
+    var fence: ID3D12Fence* = null;
+    require_hr("CreateFence", d3d12_create_fence(device, 0, &fence));
+    defer d3d12_release(&fence);
+    var allocator: ID3D12CommandAllocator* = null;
+    require_hr("CreateCommandAllocator", d3d12_create_allocator(device, D3D12Direct, &allocator));
+    defer d3d12_release(&allocator);
+    var list: ID3D12GraphicsCommandList* = null;
+    require_hr("CreateCommandList", d3d12_create_list(device, D3D12Direct, allocator, &list));
+    defer d3d12_release(&list);
+
+    var target: ID3D12Resource* = null;
+    var texture: D3D12ResourceDesc = {dimension: D3D12Texture2D, width: 2, height: 2, depth_or_layers: 1,
+        mips: 1, format: D3D12Rgba8Unorm, sample: {Count: 1, ..default}, flags: D3D12AllowRenderTarget, ..default};
+    require_hr("CreateCommittedResource(texture)", d3d12_create_resource(device, D3D12HeapDefault, &texture, D3D12RenderTargetState, &target));
+    defer d3d12_release(&target);
+    var RowPitch: usize = 256;
+    var image_span = RowPitch + ReadbackRowBytes;
+    var span = generated ? image_span + sizeof(DrawArguments) : image_span;
+    var stage: ID3D12Resource* = null;
+    require_hr("CreateCommittedResource(readback)", d3d12_create_buffer(device, D3D12HeapReadback, convert(u64, span), 0, D3D12CopyDest, &stage));
+    defer d3d12_release(&stage);
+
+    var heap: ID3D12DescriptorHeap* = null;
+    var RtvHeap: u32 = 2;
+    var desc: D3D12HeapDesc = {kind: RtvHeap, count: 1, ..default};
+    require_hr("CreateDescriptorHeap", d3d12_create_descriptor_heap(device, &desc, &heap));
+    defer d3d12_release(&heap);
+    var handle: D3D12CpuDescriptor = default;
+    heap.lpVtbl.GetCPUDescriptorHandleForHeapStart(heap, &handle);
+    device.lpVtbl.CreateRenderTargetView(device, target, null, handle.ptr);
+    var color: f32[4] = {0.06666667, 0.13333334, 0.2, 1.0};
+    list.lpVtbl.ClearRenderTargetView(list, handle.ptr, &color[0], 0, null);
+    var root: ID3D12RootSignature* = null;
+    var raster: ID3D12PipelineState* = null;
+    var compute: ID3D12PipelineState* = null;
+    var signature: ID3D12CommandSignature* = null;
+    var arguments: ID3D12Resource* = null;
+    defer d3d12_release(&root);
+    defer d3d12_release(&raster);
+    defer d3d12_release(&compute);
+    defer d3d12_release(&signature);
+    defer d3d12_release(&arguments);
+    if generated {
+        create_test_pipelines(device, &root, &compute, &raster);
+        var DrawArgumentKind: u32 = 0;
+        var argument: D3D12IndirectArgument = {kind: DrawArgumentKind, ..default};
+        var signature_desc: D3D12SignatureDesc = {stride: convert(u32, sizeof(DrawArguments)),
+            count: 1, arguments: &argument, ..default};
+        require_hr("CreateCommandSignature", d3d12_create_command_signature(device, &signature_desc, null, &signature));
+        var AllowUnorderedAccess: u32 = 4;
+        require_hr("CreateCommittedResource(arguments)", d3d12_create_buffer(device, D3D12HeapDefault,
+            convert(u64, sizeof(DrawArguments)), AllowUnorderedAccess, D3D12UnorderedAccess, &arguments));
+
+        var cs: D3D12BoundPipeline = {root: root, state: compute};
+        var pass = d3d12_gpu_compute_pass(list);
+        gpu_set_compute_pipeline(pass, d3d12_gpu_compute_pipeline(&cs));
+        var native = d3d12_compute_command_list(pass);
+        native.lpVtbl.SetComputeRootUnorderedAccessView(native, 0, arguments.lpVtbl.GetGPUVirtualAddress(arguments));
+        gpu_dispatch(pass, 1, 1, 1);
+        var frame = d3d12_gpu_frame(list);
+        gpu_compute_to_indirect(frame, d3d12_gpu_buffer(arguments));
+
+        var commands: D3D12RenderCommands = {list: list, draw_signature: signature};
+        var render = d3d12_gpu_render_pass(&commands);
+        var rs: D3D12BoundPipeline = {root: root, state: raster};
+        gpu_set_render_pipeline(render, d3d12_gpu_render_pipeline(&rs));
+        var viewport: D3D12Viewport = {width: 2.0, height: 2.0, max_depth: 1.0, ..default};
+        var rect: D3D12Rect = {right: 2, bottom: 2, ..default};
+        var TriangleList: u32 = 4;
+        list.lpVtbl.IASetPrimitiveTopology(list, TriangleList);
+        list.lpVtbl.RSSetViewports(list, 1, &viewport);
+        list.lpVtbl.RSSetScissorRects(list, 1, &rect);
+        list.lpVtbl.OMSetRenderTargets(list, 1, &handle, 0, null);
+        gpu_draw_indirect(render, d3d12_gpu_buffer(arguments), 0);
+        d3d12_transition(list, arguments, D3D12IndirectArgumentState, D3D12CopySource);
+        gpu_copy_buffer(frame, d3d12_gpu_buffer(arguments), 0, d3d12_gpu_buffer(stage), convert(u64, image_span), convert(u64, sizeof(DrawArguments)));
+    }
+    d3d12_transition(list, target, D3D12RenderTargetState, D3D12CopySource);
+    var src: D3D12CopyLocation = {resource: target, ..default};
+    var PlacedFootprint: u32 = 1;
+    var dst: D3D12CopyLocation = {resource: stage, kind: PlacedFootprint,
+        placed: {footprint: {format: texture.format, width: convert(u32, texture.width), height: texture.height,
+            depth: 1, row_pitch: convert(u32, RowPitch)}, ..default}};
+    list.lpVtbl.CopyTextureRegion(list, &dst, 0, 0, 0, &src, null);
+    var result = d3d12_submit_and_wait(device, queue, list, fence, 1);
+    puts("Submitted, retired, completed fence"); print(result.submitted); print(result.retired); print(result.completed);
+    require_hr("D3D12 submission", result.status);
+    if !result.retired || result.completed != 1 { puts("Unexpected fence value"); ExitProcess(1); }
+
+    var mapped: void* = null;
+    var range: D3D12Range = {begin: 0, end: span};
+    require_hr("Map", stage.lpVtbl.Map(stage, 0, &range, &mapped));
+    var no_write: D3D12Range = default;
+    defer stage.lpVtbl.Unmap(stage, 0, &no_write);
+    var guard: u8[32];
+    var capacity = sizeof(decltype(guard));
+    fill(&guard[0], ReadbackGuard, capacity);
+    var output: ReadbackDestination = {data: &guard[0], capacity: capacity, offset: 4, pitch: 12, span: 24};
+    if generated {
+        var args = bits(DrawArguments*, bits(u8*, mapped) + image_span);
+        if args.vertices != 3 || args.instances != 1 || args.first_vertex != 0 || args.first_instance != 0 {
+            puts("Generated DrawArguments differ from 3,1,0,0"); return false;
+        }
+        puts("Generated DrawArguments matched 3,1,0,0");
+    }
+    var wanted = generated ? "a5a5a5a5ff00ffffff00ffffa5a5a5a5ff00ffffff00ffffa5a5a5a5a5a5a5a5" : readback_gpu_hex();
+    return readback_two_rows(&output, bits(u8*, mapped), span, RowPitch)
+        && readback_compare("D3D12 RGBA8 two rows", output.data, capacity, wanted);
+}
+
+if !enable_test_output() { ExitProcess(1); }
+var case_result = d3d12_submission_checks();
+if case_result != 0 { puts("Submission control failed"); print(case_result); ExitProcess(1); }
+var mismatch = d3d12_layout_check();
+if mismatch != 0 { puts("Windows SDK layout mismatch at one-based entry"); print(mismatch); ExitProcess(1); }
+puts("Windows SDK and Tower layouts matched");
+if !readback_controls() { ExitProcess(1); }
+var adapter: DxgiAdapter1* = null;
+warp_adapter(&adapter);
+var device: ID3D12Device* = null;
+require_hr("D3D12CreateDevice", d3d12_create_device(bits(IUnknown*, adapter), D3D12FeatureLevel11, &device));
+d3d12_release(&adapter);
+var passed = warp_driver_version() && check_frame(device, false) && check_frame(device, true);
+d3d12_release(&device);
+if !passed { ExitProcess(1); }

@@ -1,0 +1,27 @@
+import tower;
+
+// Windows SDK 10.0.26100.0, x64. Input arrays and shader blobs are borrowed
+// for the duration of the native call. Enum fields occupy one 32-bit word.
+struct ID3D12CommandAllocator {}
+struct ID3D12CommandList {}
+struct DXGI_SAMPLE_DESC { Count: u32; Quality: u32; }
+struct D3D12HeapProperties { kind: u32; cpu_page: u32; pool: u32; creation_mask: u32; visible_mask: u32; }
+struct D3D12ResourceDesc {
+    dimension: u32; alignment: u64; width: u64; height: u32; depth_or_layers: u16; mips: u16;
+    format: u32; sample: DXGI_SAMPLE_DESC; layout: u32; flags: u32;
+}
+struct D3D12Range { begin: usize; end: usize; }
+struct D3D12Viewport { x: f32; y: f32; width: f32; height: f32; min_depth: f32; max_depth: f32; }
+struct D3D12Rect { left: i32; top: i32; right: i32; bottom: i32; }
+struct D3D12VertexBufferView { address: u64; size: u32; stride: u32; }
+struct D3D12CpuDescriptor { ptr: usize; }
+struct D3D12HeapDesc { kind: u32; count: u32; flags: u32; node_mask: u32; }
+struct D3D12RtvDesc {}
+struct D3D12ClearValue { format: u32; color: f32[4]; }
+struct D3D12Box { left: u32; top: u32; front: u32; right: u32; bottom: u32; back: u32; }
+struct D3D12Footprint { format: u32; width: u32; height: u32; depth: u32; row_pitch: u32; }
+struct D3D12PlacedFootprint { offset: u64; footprint: D3D12Footprint; }
+struct D3D12IndirectArgument { kind: u32; arguments: u32[3]; }
+struct D3D12SignatureDesc { stride: u32; count: u32; arguments: D3D12IndirectArgument*; node_mask: u32; }
+struct ID3D12RootSignature {}
+struct ID3D12PipelineState {}
