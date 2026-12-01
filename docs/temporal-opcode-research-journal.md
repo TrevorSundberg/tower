@@ -174748,3 +174748,16 @@ Assignment `9659ad1f-f841-4623-adfa-9d519e095b33` completed the browser gate lef
 The manager verified all 122 evidence entries (archive SHA-256 `7f704490207551a50789f71c5dcfdc5fa2721de6f791537bf487a45b649e3080`), matched the seven project source files and browser spec to the deployed Git commit, and decoded all 18 diagnostic canvas screenshots. On each profile the four mapped 284-byte indirect buffers exactly matched the published three, three-with-first-vertex-four, zero-with-first-vertex-four and restored three fixtures, including every guard byte. All eight perspective captures matched their independent 64×32 references. The red-value edit changed 155 pixels on each profile and undo restored the original image. The edited two-triangle colors and six-vertex draw survived both closing and reopening Chromium and opening the exported ZIP.
 
 Both profiles produced the identical edited ZIP, SHA-256 `abff15431c7adfce55f0685dbc528b1a864df870c2ead2dd414a2d5417dc26ef`. In a separate Node 24.22.3 check, the pending content-based migration applied the checked Tower catalog to each actual export, retained the edited application source (`65c2c6ea`), and preserved the resulting files through another export and import. The manager delivered those exact ZIP bytes to the Tower-shader release assignment `95b2e936`. The hosted run exercised the WGSL assets delivered at 14917220. It does not measure the pending compiler or a physical phone. This receipt changes documentation only and reuses the existing Pages distribution. The next independent compute assignment, `c60ff714`, covers a target-specified two-dimensional workgroup shape.
+
+The manager subsequently delivered the actual hosted `14917220` swapped-color
+ZIP, SHA-256 `abff15431c7adfce55f0685dbc528b1a864df870c2ead2dd414a2d5417dc26ef`.
+Against restored Pages commit `9d7f0658`, desktop and Pixel 7 emulation both
+opened those bytes, migrated the historical shader, and preserved the edited
+`main.tower`. Graph, Fast and Wasm each compiled the two Tower stages, created
+one device module and submitted once. After a reload the dedicated graphics
+worker did the same. All four displayed frames had probes `119bf5ff`,
+`c50b39ff`, `112233ff`. Export preserved the application byte for byte and
+wrote the shader manifest and two editable Tower stages. The input, both
+migrated ZIPs, four screenshots and observed WebGPU/emitter calls are under
+`hosted-zip/` in the packet. The source also includes the concurrent hosted
+receipt commit `43c6327a`.
