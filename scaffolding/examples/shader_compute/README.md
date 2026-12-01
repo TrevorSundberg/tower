@@ -51,7 +51,7 @@ give the graphics entry contracts and editable examples.
 For WebGPU select `--target webgpu-spirv --shader-stage compute --entry mix_word`.
 Both targets use the same checked Foundation function, global invocation x
 and set-zero, binding-zero storage layout. The [browser example](webgpu/README.md)
-includes the converted WGSL, guarded input, native expected bytes and replay commands.
+packages the editable Tower application and stage for the Playground. It also supplies guarded native reference bytes and a headless Vulkan replay.
 
 ### Editing the shader in Tower
 
@@ -65,9 +65,8 @@ as the multiplier used by `OpIMul`.
 The [browser compiler entry](../../host/llvm_worker.tower) also accepts
 `mix_word` as a checked compute stage. Its WGSL reads and writes
 `words_main[gid.x]` and uses the edited multiplier. This output is what
-WebGPU's `createShaderModule` consumes. The standalone page currently loads
-the previously generated `mix_word.wgsl`. For an edit, run the shader and CPU
-generation commands in the [standalone recipe](webgpu/README.md#regenerate-from-the-checked-tower-source)
-against the edited Tower file. Serve a copy of the page with the resulting
-`mix_word.wgsl` and `expected.bin`. The recipe's final comparisons against
-the checked-in fixtures apply to the original source.
+WebGPU's `createShaderModule` consumes. Open the standalone source ZIP in the
+Playground, edit `transforms.tower`, and execute. The ordinary Tower application
+dispatches nine workgroups and checks the complete guarded buffer. The native
+runner compiles the same function to Vulkan SPIR-V and runs the same application.
+[Source ZIP, native build and hardware checks](webgpu/README.md)

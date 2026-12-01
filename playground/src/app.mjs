@@ -718,7 +718,7 @@ function execute(freshProgram = true) {
             if (graphics) panel.textContent = summary;
           }
           catch (error) { fail(error.message); return; }
-        } else data.graphicsFrame.bitmap.close();
+        } else data.graphicsFrame.bitmap?.close();
       }
       if (graphics) runnerPanes.get(backend).setGraphicsStatus(data.graphicsFrame?.summary ?? '');
       if (data.stream) runnerPanes.get(backend).showStream(runner.output,data.stream);

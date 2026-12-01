@@ -1,66 +1,102 @@
-# Run Tower's checked word transform on WebGPU
+# Run the nine-word Tower compute project
 
-Serve this directory from loopback on a machine with a WebGPU browser.
+From the repository root, package the editable sources and their Tower libraries.
 
-```sh
-sha256sum --strict -c SHA256SUMS
-python3 -m http.server 8080 --bind 127.0.0.1
+```bash
+site=$PWD/scaffolding/examples/shader_compute/webgpu
+bash "$site/package.sh" /tmp/compute.zip
 ```
 
-Open http://127.0.0.1:8080/. The page reports the adapter, dispatched workgroups,
-queue completion, mapped words, guard comparison and resource release. For the
-nine fixture words the expected hexadecimal results are
-`00000011 00000000 000000aa 000002df 00001111 80000022 80000011 00000033 00000022`.
+In a Playground with the surface-free command provider, choose **Open**, select
+`compute.zip`, then **Execute**. The Graphics panel reports **Compute submission
+complete** after the readback passes. Graph, Fast, Wasm and the dedicated
+graphics worker can run the project. To select the dedicated worker, clear the
+three program execution targets. The ZIP contains source files only.
 
-## Storage and completion contract
+Edit the multiplier from 17 to 19 in `transforms.tower` and execute again.
+The manifest selects its exported `mix_word`. The browser compiler emits WGSL
+for that function before the guest can submit. The application also calls
+`mix_word` on each input to prepare the expected bytes. The project's user
+interface, compiler worker and WebIDL calls use shared Playground JavaScript.
 
-Both binary fixtures are 304 bytes. The 256 leading bytes contain 0xa5 and
-the 12 trailing bytes contain 0x5a. The nine little-endian u32 words between
-them occupy bytes 256 through 291. The host borrows exactly those 36 bytes
-through group 0 binding 0 as read/write storage. The shader indexes its
-four-byte-stride array by global invocation x. With local size (1,1,1),
-dispatch (9,1,1) reaches precisely the nine bound words. The module has no
-shader-level bounds check. Changing the dispatch requires checking the
-binding extent and device limits again.
+## Packet and completion
 
-The queue writes the entire fixture to STORAGE | COPY_SRC | COPY_DST.
-One encoder dispatches the compute pass and copies the whole allocation
-to a separate MAP_READ | COPY_DST buffer. After submission and queue
-completion the page maps that buffer, copies the result into browser-owned
-memory and compares every byte against the native Tower result. It unmaps
-and destroys both buffers and destroys the device. Validation or byte
-mismatches surface in the trace.
+`main.tower` owns storage creation, pipeline selection, group 0 binding 0,
+dispatch (9,1,1), the staging copy, the expectation and submit. The read/write
+binding starts at byte 256 and covers nine little-endian u32s (36 bytes).
+A one-invocation workgroup transforms each word. Both the storage allocation
+and readable staging buffer are 304 bytes. The whole-buffer comparison covers
+the 256 leading 0xa5 bytes and 12 trailing 0x5a bytes.
 
-## Regenerate from the checked Tower source
+| Multiplier | All nine result words in hexadecimal |
+| --- | --- |
+| 17 | `00000011 00000000 000000aa 000002df 00001111 80000022 80000011 00000033 00000022` |
+| 19 | `00000011 00000006 00000094 00000373 00001311 8000003c 80000011 ffffffcf 0000003c` |
 
-Use the ordinary Linux x64 development compiler built by
-`bash playground/scripts/build-native.sh` from the review bundle. Put
-SPIRV-Tools on PATH. Set TC to that build's absolute towerc path,
-NAGA_TGZ to the supplied naga-wasi-cli 0.1.0 archive, and NATIVE to the
-native build directory containing guest-host-library.o. From this directory
-run in Bash with Node 20+ and the LLVM 19 toolchain available.
+The WebGPU provider uses one encoder, submits once, drains the queue, maps the
+staging buffer, checks the borrowed expectation copied during recording, then
+unmaps and destroys the buffer. The Vulkan provider orders shader writes before
+the transfer read and transfer writes before the host read. It waits for the
+submission fence and invalidates noncoherent staging memory before comparison.
+Both backends can finish this command batch without acquiring a surface.
 
-```sh
+## Verify on Linux x64
+
+Use LLVM 19 Clang, GNU ld, objcopy, make, SPIRV-Tools and a Vulkan 1.3 device
+with a compute queue and the Khronos validation layer. The Makefile uses the
+checked-in compiler and its adjacent runtime. Set `VULKAN_LOADER`,
+`ATOMIC_LIBRARY` or `CC` for a separate host SDK. Set `VK_DRIVER_FILES` to
+select an ICD. With `site` as above, run in Bash.
+
+```bash
 set -eu
-site=$PWD
-work=$(mktemp -d)
-cd "$work"
-echo "ecbdc446ba96dea8a26b8d89abb2969e3aa6f671f47386734f492e28a1ad1a5c  $NAGA_TGZ" | sha256sum --strict -c -
-tar xzf "$NAGA_TGZ"
-"$TC" "$site/../transforms.tower" --target webgpu-spirv --shader-stage compute --entry mix_word -o mix_word.spv
-spirv-val --target-env vulkan1.1 mix_word.spv
-node package/bin/naga.mjs mix_word.spv mix_word.wgsl
-cmp mix_word.spv "$site/mix_word.spv"
-cmp mix_word.wgsl "$site/mix_word.wgsl"
-"$TC" "$site/../transforms.tower" --library -o transforms.o
-"$TC" "$site/../guarded_words.tower" --library -o guarded.o
-"$TC" --link-executable guarded.o transforms.o "$NATIVE/guest-host-library.o" -o cpu
-./cpu input >input.bin
-./cpu expected >expected.bin
+out=$(mktemp -d)
+cd "$out"
+make -f "$site/Makefile" -j2
+./cpu input > input.bin
+./cpu expected > original.cpu
 cmp input.bin "$site/input.bin"
-cmp expected.bin "$site/expected.bin"
+cmp original.cpu "$site/expected.bin"
+spirv-val --target-env vulkan1.1 mix_word.spv
+./compute mix_word.spv "$(sha256sum mix_word.spv | cut -d' ' -f1)"
+cmp readback.bin original.cpu
 ```
 
-The CPU program links the same exported Tower function through the native
-backend. On an extracted Linux SDK pass its root with `--sysroot` when linking.
-The converter reads and writes files in its current directory.
+The CPU executable links the independent packet writer in `guarded_words.tower`
+with the same exported transform. The native guest is the browser application's
+ordinary entry linked to a headless Vulkan owner. The owner verifies the shader
+digest, selects device 0, runs synchronization validation and saves the mapped
+packet to `readback.bin`. It exits nonzero on a failed check.
+
+To qualify the edit, build the same sources with only the multiplier changed,
+then restore them. Use separate output directories when switching input paths.
+
+```bash
+mkdir -p edited/{src/webgpu,build}
+cp "$site/main.tower" edited/src/webgpu/
+sed 's/x \* 17/x * 19/' "$site/../transforms.tower" > edited/src/transforms.tower
+make -C edited/build -f "$site/Makefile" -j2 \
+  guest="$out/edited/src/webgpu/main.tower" transform="$out/edited/src/transforms.tower"
+(cd edited/build && ./compute mix_word.spv "$(sha256sum mix_word.spv | cut -d' ' -f1)")
+edited/build/cpu expected > edited.cpu
+cmp edited/build/readback.bin edited.cpu
+cp "$site/../transforms.tower" edited/src/transforms.tower
+make -C edited/build -f "$site/Makefile" -j2 \
+  guest="$out/edited/src/webgpu/main.tower" transform="$out/edited/src/transforms.tower"
+(cd edited/build && ./compute mix_word.spv "$(sha256sum mix_word.spv | cut -d' ' -f1)")
+edited/build/cpu expected > restored.cpu
+cmp edited/build/readback.bin restored.cpu
+cmp restored.cpu original.cpu
+```
+
+Against the matching Playground served on loopback, with its Playwright
+dependencies and Chromium installed, run the hardware check below. Set
+`CHROMIUM` to select a particular browser executable. The check opens the
+source ZIP, executes, edits the Tower source in the editor, checks a located
+malformed edit with zero submissions, restores and executes again. It records
+the actual device, shader text, bindings, dispatch dimensions, queue drain and
+mapped bytes, and compares the packets with the three native CPU files.
+
+```bash
+node "$site/../webgpu_check.mjs" http://127.0.0.1:4173/ /tmp/compute.zip "$out"
+```

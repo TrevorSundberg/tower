@@ -56,7 +56,7 @@ async function receive(event) {
     streamHistory.begin();
   }
   const send = data => postMessage({ id, backend, ...(testMode ? {testCount} : {}), ...data,
-    ...(data.result ? {result:projectDiagnostic(data.result, files)} : {}) }, data.graphicsFrame ? [data.graphicsFrame.bitmap] : []);
+    ...(data.result ? {result:projectDiagnostic(data.result, files)} : {}) }, data.graphicsFrame?.bitmap ? [data.graphicsFrame.bitmap] : []);
   async function openProjectGraphics() {
     const project = {files:drive, builtins:{...builtins, foundation, bedrock}, library, entry, compiler, shaderPackage:event.data.shaderPackage};
     return openGraphics(await resolveShaderAssets(project));
