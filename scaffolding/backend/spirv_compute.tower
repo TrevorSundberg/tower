@@ -20,7 +20,6 @@ extern fn semantic_operator(operation: u32): u8*;
 // The compiler's SemanticProgram and all entity handles are borrowed by this
 // synchronous traversal. Only per-emission text and binding IDs are owned here.
 struct ComputeBinding { declaration: void*; id: usize; }
-enum WordShaderStage: u32 { Compute, Fragment, Vertex }
 enum ShaderVarying: u32 { None, FlatU32, SmoothF32 }
 enum ShaderProfile: u32 { Vulkan, WebGPU }
 var ClipComponents: usize = 4;
@@ -487,11 +486,11 @@ fn emit_word_shader(program: SemanticProgram*, name: u8*, result: ByteBuffer*, s
 
 fn emit_word_shader_grid(program: SemanticProgram*, name: u8*, result: ByteBuffer*, stage: WordShaderStage, profile: ShaderProfile,
     entry_start: usize*, wgsl: WgslEntry*, local: WordWorkgroup): u8* {
-    return emit_word_shader_layout(program, name, result, stage, profile, entry_start, wgsl, local, null);
+    return emit_word_shader_layout(program, name, result, stage, profile, entry_start, wgsl, local, null, false);
 }
 
 fn emit_word_shader_layout(program: SemanticProgram*, name: u8*, result: ByteBuffer*, stage: WordShaderStage, profile: ShaderProfile,
-    entry_start: usize*, wgsl: WgslEntry*, local: WordWorkgroup, indexed: IndexedWordStorage*): u8* {
+    entry_start: usize*, wgsl: WgslEntry*, local: WordWorkgroup, indexed: IndexedWordStorage*, perspective: bool): u8* {
     if indexed != null && (stage != WordShaderStage.Compute || local.y != ScalarWordEdge) {
         return "indexed word storage requires the single-invocation compute profile";
     }
@@ -517,6 +516,9 @@ fn emit_word_shader_layout(program: SemanticProgram*, name: u8*, result: ByteBuf
         if shader_scalar(selected, SU32) { out.varying = ShaderVarying.FlatU32; }
         var error = vertex_interface(&out, selected);
         if error != null { return error; }
+    }
+    if perspective && (out.varying != ShaderVarying.SmoothF32 || (stage == WordShaderStage.Vertex && !out.vertex_attributes)) {
+        return "graphics packages require the smooth f32 perspective interface";
     }
     var draw_color = stage == WordShaderStage.Fragment && selected.parameters.length == 3;
     var xy = draw_color || (stage == WordShaderStage.Fragment && selected.parameters.length == 2);

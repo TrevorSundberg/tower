@@ -54,11 +54,11 @@ export fn driver_prepare(options: DriverOptions*, argc: usize, argv: u8**, targe
     }
     var package = driver_same(options.emit, "shader");
     if package && (options.providers == null || options.shader_asset == null || options.output[0] == 0
-        || options.shader_stage == null || !driver_same(options.shader_stage, "compute")) {
-        driver_error("--emit shader requires --providers, --shader-asset, --shader-stage compute and -o", ""); return 1;
+        || options.shader_stage == null) {
+        driver_error("--emit shader requires --providers, --shader-asset, --shader-stage and -o", ""); return 1;
     }
-    if !package && options.indexed_storage != null {
-        driver_error("--indexed-storage requires --emit shader", ""); return 1;
+    if options.indexed_storage != null && (!package || !driver_same(options.shader_stage, "compute")) {
+        driver_error("--indexed-storage requires --emit shader with --shader-stage compute", ""); return 1;
     }
     if !package && (options.shader_asset != null || options.shader_tools != null) {
         driver_error("--shader-asset and --shader-tools require --emit shader", ""); return 1;
@@ -107,7 +107,7 @@ export fn driver_prepare(options: DriverOptions*, argc: usize, argv: u8**, targe
         options.shader_stage = options.shader_stage ?? "compute";
         if !driver_same(options.shader_stage, "compute") && !driver_same(options.shader_stage, "vertex")
             && !driver_same(options.shader_stage, "fragment") {
-            driver_error(webgpu ? "Unknown WebGPU shader stage: " : "Unknown Vulkan shader stage: ", options.shader_stage); return 1;
+            driver_error(package ? "Unknown package shader stage: " : webgpu ? "Unknown WebGPU shader stage: " : "Unknown Vulkan shader stage: ", options.shader_stage); return 1;
         }
         if strstr(target, "linux") == null || options.entry == null || options.entry[0] == 0 {
             driver_error(options.target, " requires a Linux host and --entry exported_function"); return 1;

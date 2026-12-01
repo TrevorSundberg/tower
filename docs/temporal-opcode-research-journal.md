@@ -177813,3 +177813,48 @@ The formatter now records each emitted user operation that has a source span, in
 The publisher verified the pinned x64 compiler and its resources, compiled the old and new formatter units to Foundation, and called the actual range recorder using the Tower interpreter. A driver expression, an encoder statement and a node with an empty source span produced cumulative range counts of 0/1/1 before the fix and 1/2/2 afterward. The small probe used preallocated range storage. It does not measure full trace storage or browser latency. Browser syntax checks passed. Matched browser qualification and publication are pending.
 
 An independent control downloaded the served stream-history Wasm and verified its digest against the public manifest at site revision `39fef0a2`. Submitting the two outputs `AA` and `AB` with zero entries and zero writes produced an edge pair [1,2) on the second submission. The exact repeat then reported no edges. This proves that those stdout highlight ranges can arise solely from comparing snapshots. Job `1a2c425c` owns replacement of those ranges with executed Graph output effects, including same-value writes, and qualification of the resulting panes. This formatter change covers original source locations only.
+### Target-selected perspective vertex and fragment packages
+
+The Linux development driver's project command now accepts the checked smooth
+f32 vertex and fragment interface. It selects raw SPIR-V for Linux or Windows
+Vulkan and generated WGSL for wasm32 WebIDL. The application pins each stage's
+receipt, which includes the target, provider, logical module, Tower export,
+device entry, layout, interface and digest. The Linux project consumes the
+verified bytes directly. The existing compute manifests and legacy SPIR-V
+commands retain their outputs. The common D3D12 finalizer supports compute;
+graphics DXBC and Apple metallib still use their respective native recipes.
+
+Worker 2fb18dbc built both the original and three-quarter scenes with Ninja.
+A fragment-only edit left the vertex artifact and receipt intact. On an RTX 3070
+with NVIDIA 615.71.09, Vulkan and the worker's browser harness agreed on all
+2,048 RGBA pixels per scene. On Linux, with LLVM 19.1.7 and one compiler job,
+its three scored fresh-process compiles had median wall time 0.32 seconds for
+the Vulkan vertex and 0.31 seconds for the WebIDL scaled fragment, with peak
+RSS about 76 MiB each. At four jobs the medians were 0.35 and 0.34 seconds.
+Instrumented driver units reproduced the stages under ASan/LSan and TSan.
+Six TSan starts failed before subsequent runs succeeded. The worker replayed
+existing D3D12 and Metal artifacts. Windows Vulkan device execution is open.
+
+The manager verified the source bundle and 418 files in the 761d2dac evidence
+archive. All four Tower manifest tests passed. Re-emitting both stage pairs
+for all three application/provider combinations reproduced the raw stages
+and receipts. The archived browser frames matched the first 8,192 Vulkan
+bytes per scene (SHA-256 c621b242… and 39431a20…). The worker's standalone
+browser harness encoded the draw in JavaScript. The integrated browser
+package compiles the existing Playground main.tower with selected_provider
+into draw.wasm and uses the existing WebIDL adapter. A separate verifier
+allows the host to validate both files before opening the device. The manager
+built both browser installations and executed each guest against recording
+imports. Each issued one three-vertex draw and one submit. Substituting the
+wrong stage, target or scene failed before opening the adapter in all six
+cases. The integrated page still needs a real browser capture on a worker.
+The browser distribution needs matched builtin, compiler and cache receipts.
+
+The Playground currently discovers a logical module from the basename of its
+.shader.json file. For the perspective example, smooth_vertex.tower exports
+both vertex and perspective with identical parameter types. The sidecar
+chooses the latter. A proposed authoring improvement is to reference the
+checked entry in Tower and declare the stage there, with workgroup dimensions
+or binding metadata where needed. Target selection and generated package
+receipts would still be needed. Preserve the meaning of saved projects with
+multiple entries when changing discovery. This is a design direction.

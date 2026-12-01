@@ -1,5 +1,7 @@
 import tower;
 
+enum WordShaderStage: u32 { Compute, Fragment, Vertex }
+
 // Scalar uses the original global-x ABI. Tiled uses row-major global XY.
 struct WordWorkgroup { x: u32; y: u32; z: u32; }
 var ScalarWordEdge: u32 = 1;

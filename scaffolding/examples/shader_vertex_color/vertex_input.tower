@@ -111,6 +111,11 @@ fn vertex_value_pipeline(device: VkDeviceHandle*, layout: VkPipelineLayoutHandle
             || !checked_shader_file(vk_create_shader_module, device, "fragment.spv", 472,
             "cd6708d5765719ac37ee7e2b838c243b1fc0ac23f5c6f453481e686059b6e447", &fragment) { return false; }
     }
+    return bound_vertex_pipeline(device, layout, extent, format, dynamic_views, smooth, vertex, fragment, pipeline);
+}
+
+fn bound_vertex_pipeline(device: VkDeviceHandle*, layout: VkPipelineLayoutHandle*, extent: VkExtent2D, format: u32,
+    dynamic_views: bool, smooth: bool, vertex: VkShaderModuleHandle*, fragment: VkShaderModuleHandle*, pipeline: VkPipelineHandle**): bool {
     var bindings: VkVertexInputBindingDescription[2] = {
         {binding: 0, stride: convert(u32, sizeof(Point)), ..default},
         {binding: 1, stride: convert(u32, sizeof(u32)), ..default}};

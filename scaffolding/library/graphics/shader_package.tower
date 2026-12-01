@@ -3,7 +3,7 @@ import word_grid;
 import library.bytes_interface;
 import library.sha256;
 
-// Version 1 describes a single checked fn(u32): u32 compute stage.
+// Version 1 describes one checked stage of the application pipeline.
 enum ShaderArtifact: u8 { VulkanSpirv, BrowserWgsl, D3D12Dxil }
 struct ShaderAsset {
     target: u8*;
@@ -83,6 +83,12 @@ fn shader_coordinate_text(out: ByteBuffer*, value: u32): bool {
 }
 
 fn shader_storage_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, size: usize, indexed: IndexedWordStorage*): bool {
+    return shader_stage_manifest(out, asset, data, size, WordShaderStage.Compute, indexed);
+}
+
+fn shader_stage_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, size: usize, stage: WordShaderStage,
+    indexed: IndexedWordStorage*): bool {
+    if stage != WordShaderStage.Compute && (indexed != null || asset.format == ShaderArtifact.D3D12Dxil) { return false; }
     if indexed != null && asset.format == ShaderArtifact.D3D12Dxil { return false; }
     if data == null || size == 0 || !shader_token(asset.target) || !shader_token(asset.module)
         || !shader_token(asset.entry) { return false; }
@@ -109,11 +115,26 @@ fn shader_storage_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, siz
     var ok = shader_field(out, "tower.shader.v1\ntarget=") && shader_field(out, asset.target)
         && shader_field(out, profile) && shader_field(out, "module=") && shader_field(out, asset.module)
         && shader_field(out, "\nentry=") && shader_field(out, asset.entry)
-        && shader_field(out, "\ndeviceEntry=main\nstage=compute\nlayout=storage-rw-u32,group");
-    ok &&= shader_coordinate_text(out, indexed == null ? 0 : indexed.group) && shader_field(out, ",binding")
-        && shader_coordinate_text(out, indexed == null ? 0 : indexed.binding) && shader_field(out, ",stride4\n");
-    if indexed != null { ok &&= shader_field(out, "addressing=indexed\n"); }
-    return ok && shader_field(out, "workgroup=1,1,1\nspecialization=none\nsha256=")
+        && shader_field(out, "\ndeviceEntry=main\nstage=");
+    match stage {
+        WordShaderStage.Compute => {
+            ok &&= shader_field(out, "compute\nlayout=storage-rw-u32,group")
+                && shader_coordinate_text(out, indexed == null ? 0 : indexed.group) && shader_field(out, ",binding")
+                && shader_coordinate_text(out, indexed == null ? 0 : indexed.binding) && shader_field(out, ",stride4\n");
+            if indexed != null { ok &&= shader_field(out, "addressing=indexed\n"); }
+            ok &&= shader_field(out, "workgroup=1,1,1\n");
+        }
+        WordShaderStage.Vertex => {
+            ok &&= shader_field(out, "vertex\nlayout=buffer0:location0:sint16x2,buffer1:location1:float32,offset0,stride4,step-vertex\n")
+                && shader_field(out, "interface=out:position:vec4f,out:location0:f32:perspective-center\nworkgroup=none\n");
+        }
+        WordShaderStage.Fragment => {
+            ok &&= shader_field(out, "fragment\nlayout=color0:rgba8unorm\n")
+                && shader_field(out, "interface=in:location0:f32:perspective-center,out:location0:vec4f\nworkgroup=none\n");
+        }
+        _ => { return false; }
+    }
+    return ok && shader_field(out, "specialization=none\nsha256=")
         && shader_field(out, &hex[0]) && bytes_push(out, *"\n");
 }
 
@@ -126,6 +147,11 @@ fn shader_asset_matches(asset: ShaderAsset*, manifest_pin: u8*, manifest: u8*, m
 
 fn shader_storage_matches(asset: ShaderAsset*, manifest_pin: u8*, manifest: u8*, manifest_size: usize, data: u8*,
     size: usize, indexed: IndexedWordStorage*): bool {
+    return shader_stage_matches(asset, manifest_pin, manifest, manifest_size, data, size, WordShaderStage.Compute, indexed);
+}
+
+fn shader_stage_matches(asset: ShaderAsset*, manifest_pin: u8*, manifest: u8*, manifest_size: usize, data: u8*,
+    size: usize, stage: WordShaderStage, indexed: IndexedWordStorage*): bool {
     var hex: ShaderHex;
     if manifest_pin == null || manifest == null || !shader_digest(manifest, manifest_size, &hex) { return false; }
     for (var i: usize = 0; i < sizeof(ShaderHex); i++) {
@@ -133,7 +159,7 @@ fn shader_storage_matches(asset: ShaderAsset*, manifest_pin: u8*, manifest: u8*,
     }
     var computed: ByteBuffer = default;
     defer bytes_dispose(&computed);
-    if !shader_storage_manifest(&computed, asset, data, size, indexed) || manifest_size != computed.length { return false; }
+    if !shader_stage_manifest(&computed, asset, data, size, stage, indexed) || manifest_size != computed.length { return false; }
     for (var i: usize = 0; i < manifest_size; i++) {
         if manifest[i] != computed.data[i] { return false; }
     }

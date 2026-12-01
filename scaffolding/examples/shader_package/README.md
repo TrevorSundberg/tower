@@ -1,10 +1,10 @@
-# Package a Tower compute shader
+# Package Tower shader stages
 
-The Linux x64 development compiler builds one checked compute entry for an
-application triple and graphics provider. The example uses logical module
+The Linux x64 development compiler builds each checked shader entry for an
+application triple and graphics provider. The default compute project uses logical module
 `count`, Tower export `vertex_count` and device entry `main` throughout.
 The function transforms one u32 in group 0, binding 0 per invocation.
-Every package contains one raw device artifact and its sibling manifest.
+Each stage has a raw device artifact and a sibling manifest.
 
 ## Build a stage
 
@@ -43,7 +43,7 @@ Ninja tracks recipe changes and uses the depfile for file dependencies.
 | Windows x64, `d3d12` | `.dxil`, compute shader model 6.0. SPIRV-Cross translates validated Vulkan output with `--hlsl --shader-model 50`. DXC runs `-T cs_6_0 -E main`, then DXV validates the container. The loader checks the DXIL program part and compute profile. The SDK additionally supplies `bin/spirv-cross`, `bin/dxc`, `bin/dxv` and `lib/libdxcompiler.so`. The existing Windows FXC sample has its own SM5 DXBC contract. |
 | Apple arm64, `metal` | The Metal path requires a library finalized for the selected Apple SDK and deployment target. The native Metal package uses the Apple SDK to compile the generated MSL and load verified library bytes. The Linux-hosted selector reports the missing Apple finalizer before writing a file. [Mac package recipe](../native_metal/package_libraries.sh) |
 
-The packaged interface currently supports the scalar compute ABI. The existing
+Scalar and indexed compute and the perspective graphics interface have project profiles. The existing
 `--target vulkan1.1` and `--target webgpu-spirv` commands retain their stage and
 entry rules. The provider catalog diagnoses ambiguous desktop selections and
 unavailable target/provider combinations. Desktop `webgpu_native` has no
@@ -102,6 +102,73 @@ To exercise an edit, configure with `-DSTAGE_SOURCE=/absolute/path/to/count.towe
 Change the multiplier from 3 to 5 and rebuild. The selected artifact and its
 digest change. The subsequent invocation of `cmake --build` should be clean.
 Restoring the original source reproduces the original device bytes.
+
+## Build and draw a perspective pair
+
+Select `SCENE=perspective` for `smooth_vertex.perspective` and
+`smooth_fragment.pixel`. Select `SCENE=three_quarter` to pair the same
+vertex with `literal_factors.three_quarters`. Both stages export device
+entry `main`. The inputs live in [shader_vertex_color](../shader_vertex_color).
+The Vulkan and browser projects use these same Tower files.
+
+```bash
+TC="$PWD/build/shader-compiler/towerc"
+PROJECT=scaffolding/examples/shader_package
+PREFIX="$PWD/build/perspective-install"
+for scene in perspective three_quarter; do
+  for row in 'x86_64-pc-linux-gnu vulkan' 'x86_64-pc-windows-msvc vulkan' 'wasm32-unknown-unknown webgpu_browser'; do
+    read -r triple api <<< "$row"
+    b="build/project-$triple-$scene"
+    cmake -S "$PROJECT" -B "$b" -G Ninja -DTOWERC="$TC" -DAPP_TARGET="$triple" \
+      -DPROVIDER="$api" -DSCENE="$scene" -DSHADER_TOOLS=/usr -DCMAKE_INSTALL_PREFIX="$PREFIX"
+    cmake --build "$b" && cmake --install "$b" && cmake --build "$b"
+  done
+  (cd "$PREFIX/x86_64-pc-linux-gnu/vulkan/$scene" && ./draw)
+done
+python3 -m http.server 8080 --bind 127.0.0.1 --directory "$PREFIX/wasm32-unknown-unknown/webgpu_browser"
+```
+
+The Windows Vulkan installation contains the stage pair for an application
+to consume. The Linux installation includes a draw executable. Open
+`/perspective/` or `/three_quarter/` on the loopback server to display the
+64×32 frame. The browser verifies both packaged stages, then runs the
+[same Tower application as the Playground](../shader_vertex_color/webgpu/perspective/main.tower)
+in `draw.wasm`. Tower sets the vertex streams, encodes the draw and submits
+it through the build-selected WebGPU provider. The page supplies the
+Playground's WebIDL bindings and displays the completed bitmap.
+Linux records two frames and changes the second vertex's red input for the
+second draw. The four first-frame probe reds are 29/60/34/58 and 22/45/26/44.
+The [Tower pixel checker](../native_metal/check_pixels.tower) checks the
+entire first-frame capture with arguments `perspective` or
+`perspective --three-quarter` and RGBA bytes on stdin.
+
+Each graphics receipt records the actual Tower entry, device entry, stage,
+layout, inter-stage interface, `workgroup=none`, specialization and raw
+digest. Both inputs use vertex step mode, offset zero and a four-byte stride.
+Buffer 0 supplies `sint16x2` at location 0 and buffer 1 supplies `float32`
+at location 1. The vertex writes clip position and one perspective-interpolated
+f32 at location 0. The fragment reads it and writes a vec4 at color 0 in an
+RGBA8 UNORM attachment. The WebIDL vertex inverts clip Y to match the Vulkan
+positive-height viewport. Each consumer binds both trusted receipt pins and
+validates the exact borrowed bytes before its first GPU call.
+
+For an incremental check, copy `smooth_fragment.tower` and configure a
+`perspective` build using `-DFRAGMENT_SOURCE=/absolute/path/to/the/copy.tower`.
+Change `return *input;` to `return *input * 0.75;`. A verbose build runs the
+fragment command and updates the application's pin. The vertex file and its
+receipt keep their timestamps. The fragment device bytes match the named
+three-quarter stage while its receipt still names the export `pixel`.
+The following build is clean. `cmake --build "$b" --clean-first` reproduces
+the edited files. The Linux sample saves both frames before checking its
+configured scene, so the original oracle reports 22 at its first expected
+29 probe after this edit. Restoring the source reproduces the original pair.
+
+Windows D3D12 graphics uses the native FXC SM5 DXBC package. On macOS the
+Apple toolchain finalizes MSL into SDK-specific libraries. The Linux project
+command diagnoses both graphics finalization limits before publishing output.
+The checked artifacts and their pixel receipts are described in the
+[Windows qualification](../../../docs/temporal-opcode-research-journal.md#native-d3d12-perspective-readback-and-shader-package)
+and the [Metal SDK recipe](../native_metal/README.md#native-acceptance).
 
 ## Manifest and lifetime
 

@@ -1,2 +1,7 @@
-file(SHA256 "${receipt}" manifest_pin)
+if(DEFINED vertex_receipt)
+  file(SHA256 "${vertex_receipt}" vertex_pin)
+  file(SHA256 "${fragment_receipt}" fragment_pin)
+else()
+  file(SHA256 "${receipt}" manifest_pin)
+endif()
 configure_file("${entry}" "${client}" @ONLY)

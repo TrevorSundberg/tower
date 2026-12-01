@@ -183,9 +183,9 @@ The compiler host can differ from both deployment targets.
 | Windows with D3D12 | Compiled shader bytecode for the selected shader model | The Windows sample uses FXC SM5 `.cso` assets. The compute packager uses DXC and DXV for `cs_6_0` DXIL. |
 | Apple platforms with Metal | A Metal library compiled for the selected Apple SDK and deployment target | The arm64 macOS package contains checksummed SDK-compiled libraries. The compute and draw checks passed on Apple Paravirtual. Window presentation timestamps were zero for Tower and the SDK control. [Native Mac run](https://github.com/TrevorSundberg/tower/actions/runs/46668737532) |
 
-The Linux host driver's `--emit shader` path packages a checked u32 compute
-entry with its application triple, selected provider, device profile,
-binding layout and SHA-256. The browser and native example applications
+The Linux host driver's `--emit shader` path packages checked compute entries
+and matched perspective vertex/fragment stages. Each manifest records the
+application triple, selected provider, device profile, stage layout and SHA-256. The browser and native example applications
 verify the installed manifest and device bytes before opening a device.
 The example also builds separate Vulkan and DXIL files for the same Windows
 triple. On macOS the native Metal sample uses its own SDK packaging step. The common Linux-hosted command rejects Metal. [CLI, project build and load commands](../../examples/shader_package/README.md)

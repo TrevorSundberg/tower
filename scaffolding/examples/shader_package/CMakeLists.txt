@@ -13,6 +13,14 @@ set(catalog "${sources}/library/graphics/providers/catalog.tower")
 # The catalog in towerc checks eligibility. Distinct package directories let
 # two APIs for the same application triple coexist in an install prefix.
 set(package "${APP_TARGET}/${PROVIDER}")
+set(SCENE "count" CACHE STRING "count, perspective or three_quarter")
+set(sample "${sources}/examples/shader_vertex_color")
+if(SCENE STREQUAL "three_quarter" OR SCENE STREQUAL "perspective")
+  set(package "${package}/${SCENE}")
+  set(graphics TRUE)
+elseif(NOT SCENE STREQUAL "count")
+  message(FATAL_ERROR "Unknown shader scene ${SCENE}")
+endif()
 set(dir "${CMAKE_CURRENT_BINARY_DIR}/${package}")
 set(flags --jobs 1)
 set(select --providers "${catalog}" --api "${PROVIDER}")
@@ -23,35 +31,80 @@ set(suffix_metal metallib)
 if(NOT DEFINED suffix_${PROVIDER})
   message(FATAL_ERROR "No package format for ${PROVIDER}")
 endif()
-set(asset "${dir}/count.${suffix_${PROVIDER}}")
 if(PROVIDER STREQUAL "webgpu_browser")
   list(APPEND select --webidl)
 else()
   list(APPEND select --shader-tools "${SHADER_TOOLS}")
 endif()
-add_custom_command(OUTPUT "${asset}" "${asset}.manifest"
-  COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}"
-  COMMAND "${TOWERC}" "${STAGE_SOURCE}" ${flags} --emit shader --target "${APP_TARGET}" ${select}
-    --shader-asset count --entry vertex_count --shader-stage compute -o "${asset}" --depfile "${asset}.d"
-  DEPENDS "${TOWERC}" "${STAGE_SOURCE}" "${catalog}" DEPFILE "${asset}.d" VERBATIM)
-set(files "${asset}" "${asset}.manifest")
+function(package_stage module stage source entry)
+  set(asset "${dir}/${module}.${suffix_${PROVIDER}}")
+  add_custom_command(OUTPUT "${asset}" "${asset}.manifest"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}"
+    COMMAND "${TOWERC}" "${source}" --jobs 1 --emit shader --target "${APP_TARGET}" ${select}
+      --shader-asset "${module}" --entry "${entry}" --shader-stage "${stage}" -o "${asset}" --depfile "${asset}.d"
+    DEPENDS "${TOWERC}" "${source}" "${catalog}" DEPFILE "${asset}.d" VERBATIM)
+  set(files ${files} "${asset}" "${asset}.manifest" PARENT_SCOPE)
+  set(receipts ${receipts} "${asset}.manifest" PARENT_SCOPE)
+  set(${module}_receipt "${asset}.manifest" PARENT_SCOPE)
+endfunction()
+if(graphics)
+  if(SCENE STREQUAL "three_quarter")
+    set(default_fragment "${sample}/literal_factors.tower")
+    set(fragment_entry three_quarters)
+    set(pixel_mode ThreeQuarterPerspective)
+  else()
+    set(default_fragment "${sample}/smooth_fragment.tower")
+    set(fragment_entry pixel)
+    set(pixel_mode Perspective)
+  endif()
+  set(FRAGMENT_SOURCE "" CACHE FILEPATH "Override the selected perspective fragment source")
+  if(FRAGMENT_SOURCE)
+    set(default_fragment "${FRAGMENT_SOURCE}")
+  endif()
+  package_stage(vertex vertex "${sample}/smooth_vertex.tower" perspective)
+  package_stage(fragment fragment "${default_fragment}" "${fragment_entry}")
+  set(pins "-Dvertex_receipt=${vertex_receipt}" "-Dfragment_receipt=${fragment_receipt}"
+    "-Dfragment_entry=${fragment_entry}" "-Dpixel_mode=${pixel_mode}")
+else()
+  package_stage(count compute "${STAGE_SOURCE}" vertex_count)
+  set(pins "-Dreceipt=${count_receipt}")
+endif()
 
-# The two runnable consumers ask for the same module, stage and device entry.
 if(PROVIDER STREQUAL "webgpu_browser")
   set(entry browser.tower)
   set(app "${dir}/browser.wasm")
-  install(FILES index.html DESTINATION "${package}")
+  if(graphics)
+    set(entry perspective_browser.tower)
+    set(draw_entry "${CMAKE_CURRENT_LIST_DIR}/perspective_entry.tower")
+    set(draw "${dir}/draw.wasm")
+    add_custom_command(OUTPUT "${draw}"
+      COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}"
+      COMMAND "${TOWERC}" "${draw_entry}" ${flags}
+        --foundation "${sources}/foundation.tower" --target "${APP_TARGET}" ${select}
+        -o "${draw}" --depfile "${draw}.d"
+      DEPENDS "${TOWERC}" "${draw_entry}" "${catalog}" DEPFILE "${draw}.d" VERBATIM)
+    list(APPEND files "${draw}")
+    set(browser_host "${sources}/../playground/src")
+    install(FILES perspective.html DESTINATION "${package}" RENAME index.html)
+    install(FILES "${browser_host}/graphics-imports.mjs" "${browser_host}/host-bytes.mjs" DESTINATION "${package}")
+  else()
+    install(FILES index.html DESTINATION "${package}")
+  endif()
 elseif(APP_TARGET STREQUAL "x86_64-pc-linux-gnu" AND PROVIDER STREQUAL "vulkan")
   set(entry linux.tower)
   set(app "${dir}/load_count")
+  if(graphics)
+    set(entry perspective_linux.tower)
+    set(app "${dir}/draw")
+  endif()
   list(APPEND flags --sysroot "${APP_SYSROOT}" --link "${VULKAN_LOADER}")
 endif()
 if(DEFINED app)
   set(client "${CMAKE_CURRENT_BINARY_DIR}/client.tower")
   add_custom_command(OUTPUT "${client}"
-    COMMAND "${CMAKE_COMMAND}" "-Dreceipt=${asset}.manifest" "-Dentry=${CMAKE_CURRENT_LIST_DIR}/${entry}"
+    COMMAND "${CMAKE_COMMAND}" ${pins} "-Dentry=${CMAKE_CURRENT_LIST_DIR}/${entry}"
       "-Dclient=${client}" -P "${CMAKE_CURRENT_LIST_DIR}/pin_manifest.cmake"
-    DEPENDS "${asset}.manifest" "${CMAKE_CURRENT_LIST_DIR}/${entry}" pin_manifest.cmake VERBATIM)
+    DEPENDS ${receipts} "${CMAKE_CURRENT_LIST_DIR}/${entry}" pin_manifest.cmake VERBATIM)
   add_custom_command(OUTPUT "${app}"
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}"
     COMMAND "${TOWERC}" "${client}" ${flags}
@@ -59,5 +112,5 @@ if(DEFINED app)
     DEPENDS "${TOWERC}" "${client}" DEPFILE "${app}.d" VERBATIM)
   install(PROGRAMS "${app}" DESTINATION "${package}")
 endif()
-add_custom_target(package_count ALL DEPENDS ${files} ${app})
+add_custom_target(package_${SCENE} ALL DEPENDS ${files} ${app})
 install(FILES ${files} DESTINATION "${package}")

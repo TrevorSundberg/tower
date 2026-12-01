@@ -1,0 +1,62 @@
+import tower;
+import library.graphics.shader_package;
+import library.graphics.word_grid;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.readback_device;
+import library.graphics.vulkan.counted_abi;
+import library.graphics.vulkan.counted_pipeline;
+import library.graphics.vulkan.shader_module;
+import library.graphics.vulkan.shader_module_types;
+import library.bytes;
+import host.driver_files;
+import examples.shader_vertex_color.frame_capture;
+import examples.shader_vertex_color.vertex_input;
+
+extern fn exit(status: i32): void;
+
+fn read_stage(code: ByteBuffer*, path: u8*, manifest: u8*, module: u8*, entry: u8*, pin: u8*, stage: WordShaderStage): bool {
+    var receipt: ByteBuffer = default;
+    defer bytes_dispose(&receipt);
+    var asset: ShaderAsset = {target: "x86_64-pc-linux-gnu", format: ShaderArtifact.VulkanSpirv, module: module, entry: entry};
+    return driver_read_file(path, code) && driver_read_file(manifest, &receipt)
+        && shader_stage_matches(&asset, pin, receipt.data, receipt.length, code.data, code.length, stage, null);
+}
+
+fn create_stage(device: VkDeviceHandle*, code: ByteBuffer*, module: VkShaderModuleHandle**): bool {
+    var result = vk_create_shader_module(device, bits(u32*, code.data), code.length / sizeof(u32), module);
+    return result.called && vk_ok("vkCreateShaderModule", result.result);
+}
+
+fn draw_package(): bool {
+    var vertex: ByteBuffer = default; var fragment: ByteBuffer = default;
+    defer bytes_dispose(&vertex); defer bytes_dispose(&fragment);
+    if !read_stage(&vertex, "vertex.spv", "vertex.spv.manifest", "vertex", "perspective", "@vertex_pin@", WordShaderStage.Vertex)
+        || !read_stage(&fragment, "fragment.spv", "fragment.spv.manifest", "fragment", "@fragment_entry@", "@fragment_pin@", WordShaderStage.Fragment) {
+        return vk_failure("Invalid perspective stage package");
+    }
+    var app: VkApplicationInfo = {pApplicationName: "Tower perspective package", apiVersion: VkApi13, ..default};
+    var info: VkInstanceCreateInfo = {sType: 1, pApplicationInfo: &app, ..default};
+    var instance: VkInstanceHandle*;
+    if !vk_ok("vkCreateInstance", vkCreateInstance(&info, null, &instance)) { return false; }
+    defer vkDestroyInstance(instance, null);
+    var ctx: ReadbackDevice = default;
+    if !readback_open_device(instance, 0, &ctx) { return false; }
+    defer vkDestroyDevice(ctx.device, null);
+    var vs: VkShaderModuleHandle* = null; var fs: VkShaderModuleHandle* = null;
+    if !create_stage(ctx.device, &vertex, &vs) { return false; }
+    defer vkDestroyShaderModule(ctx.device, vs, null);
+    if !create_stage(ctx.device, &fragment, &fs) { return false; }
+    defer vkDestroyShaderModule(ctx.device, fs, null);
+    var layout_info: VkPipelineLayoutCreateInfo = {sType: VkPipelineLayoutTag, ..default};
+    var layout: VkPipelineLayoutHandle*;
+    if !vk_ok("vkCreatePipelineLayout", vkCreatePipelineLayout(ctx.device, &layout_info, null, &layout)) { return false; }
+    defer vkDestroyPipelineLayout(ctx.device, layout, null);
+    var extent: VkExtent2D = {width: VertexColorWidth, height: VertexColorHeight};
+    var pipeline: VkPipelineHandle*;
+    if !bound_vertex_pipeline(ctx.device, layout, extent, VkRgba8Unorm, false, true, vs, fs, &pipeline) { return false; }
+    defer vkDestroyPipeline(ctx.device, pipeline, null);
+    var request: CaptureRequest = {path: "frames.rgba", mode: VertexColorMode.@pixel_mode@};
+    return render_vertex_frames(&ctx, &request, extent, pipeline);
+}
+
+exit(draw_package() ? 0 : 1);

@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Tower perspective triangle</title>
+<canvas></canvas>
+<p role="status">Loading perspective shaders…</p>
+<script type="module">
+import {openGraphics} from './graphics-imports.mjs';
+
+async function load(path) {
+  const response = await fetch(path);
+  if (!response.ok) throw Error(path + ' HTTP ' + response.status);
+  return new Uint8Array(await response.arrayBuffer());
+}
+
+async function checkedStage(guest, name) {
+  const path = name + '.wgsl';
+  const [manifest, code] = await Promise.all([load(path + '.manifest'), load(path)]);
+  const copy = bytes => {
+    const ptr = guest.package_allocate(bytes.length);
+    if (!ptr) throw Error('Cannot allocate shader input');
+    new Uint8Array(guest.memory.buffer, ptr, bytes.length).set(bytes);
+    return ptr;
+  };
+  const receipt = copy(manifest);
+  try {
+    const data = copy(code);
+    try {
+      if (!guest.package_accept(name === 'vertex', receipt, manifest.length, data, code.length))
+        throw Error('Invalid perspective ' + name + ' package');
+    } finally { guest.package_free(data); }
+  } finally { guest.package_free(receipt); }
+  return {path, wgsl:new TextDecoder('utf-8', {fatal:true}).decode(code)};
+}
+
+async function present() {
+  const {instance:verifier} = await WebAssembly.instantiate(await load('browser.wasm'));
+  const [vertex, fragment, program] = await Promise.all([
+    checkedStage(verifier.exports, 'vertex'), checkedStage(verifier.exports, 'fragment'), load('draw.wasm')
+  ]);
+  const gpu = await openGraphics([vertex, fragment]);
+  let instance, frame, submitted = false;
+  try {
+    const context = {memory:() => new Uint8Array(instance.exports.memory.buffer)};
+    const env = {};
+    for (const [name, method] of Object.entries(gpu.imports))
+      env[name] = method.wasm ?? ((...args) => method(context, ...args));
+    ({instance} = await WebAssembly.instantiate(program, {env}));
+    instance.exports.tower_main();
+    submitted = true;
+  } finally { frame = await gpu.finish(submitted); }
+  if (!frame?.bitmap) throw Error('Tower did not present a frame');
+  try {
+    const canvas = document.querySelector('canvas');
+    canvas.width = frame.bitmap.width;
+    canvas.height = frame.bitmap.height;
+    canvas.getContext('bitmaprenderer').transferFromImageBitmap(frame.bitmap);
+  } finally { frame.bitmap.close(); }
+  return frame.summary;
+}
+
+const status = document.querySelector('[role=status]');
+present().then(summary => { status.textContent = summary; }, error => { status.textContent = error.message; });
+</script>
+</html>

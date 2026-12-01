@@ -1,0 +1,3 @@
+import tower;
+import selected_provider as provider;
+import examples.shader_vertex_color.webgpu.perspective.main as application;
