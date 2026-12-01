@@ -128,32 +128,8 @@ test('deployment bundles remove stale backends, require complete packs and check
       'shader_indirect/index.html', 'temporal_receipt/fare.wasm',
       'byte_inspector/byte_inspector.wasm'];
     for (const name of retired) await assert.rejects(readFile(path.join(dist, name)), {code:'ENOENT'});
-    for (const download of [
-      'index.html',
-      'tower-shader-window-a4586805-macos-universal.tar.gz',
-      'tower-shader-window-b63a32f8-macos-universal.tar.gz',
-      'tower-perspective-triangle-7f8d3bbb-macos-universal.tar.gz',
-      'tower-vertex-color-b4f16158-linux-x64.tar.gz',
-      'tower-perspective-triangle-e0f2fd12-win64.zip',
-      'tower-vulkan-window-b111f81d-linux-x64.tar.gz',
-      'tower-vulkan-window-b63a32f8-linux-x64.tar.gz',
-      'tower-vulkan-window-ad2b4b0f-linux-x64.tar.gz',
-      'tower-vulkan-window-f1b0892a-linux-x64.tar.gz',
-      'tower-vulkan-window-60c00e53-win64.zip',
-      'temporal_fare_meter.html',
-      'f6229d1e-script-import-linux-x64.tar.gz',
-      '50863cd6-script-watch-linux-x64.tar.gz',
-      '50863cd6-temporal-resources.tar.gz',
-      '3eb2381f-script-apps-linux-x64.tar.gz',
-      '01b6555f-lexer-replay-linux-x64.tar.gz',
-      'llvm_integer_replay.tsv',
-      '722cb137-script-sdk-linux-x64.tar.gz',
-      'native-watch-app-c04b594e.tar.gz',
-      'tower-linux-x64-c04b594e.tar.gz',
-    ]) {
-      assert.deepEqual(await readFile(path.join(dist, 'downloads', download)),
-        await readFile(path.join(repository, 'playground/examples/downloads', download)));
-    }
+    await assert.rejects(readdir(path.join(dist, 'downloads')), {code:'ENOENT'});
+    assert.doesNotMatch(await readFile(path.join(dist, 'index.html'), 'utf8'), /href=["'][^"']*downloads\//i);
     await rm(path.join(fixture, 'build/browser-wasi/script_runtime.wasm'));
     result = build(true, true);
     assert.notEqual(result.status, 0, 'script controls require the checked script runtime');

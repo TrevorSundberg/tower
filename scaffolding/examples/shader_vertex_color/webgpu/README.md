@@ -194,7 +194,7 @@ modules is available with its 72-file installation manifest. Extract the
 archive and keep `share/tower` beside `towerc`. Use LLVM 19 and the
 SPIRV-Tools listed above. The archive SHA-256 is
 `138bdc4ebdb74e1240ca2a1c8fa1a6c1cb0882bb0a1f278f37426f0bd6adb895`.
-[Download the checked compiler](../../../../playground/examples/downloads/e21eb196-linux-x64.tar.gz)
+[Download the checked compiler](../../../../distributions/e21eb196-linux-x64.tar.gz)
 
 Use the X11 browser dependencies above, the verified f61b8701 evidence
 directory as `E`, and the pinned tarball as `NAGA_TGZ`. From the repo root
@@ -306,7 +306,7 @@ development package built from `c560df41` emits both entries for
 `0b63a33b5d5e388f92776920475d4567341cdd99c1e5f08684c8c5bf6a74e43e`.
 Extract it to a fresh directory, run `(cd linux-x64 && sha256sum -c SHA256SUMS)`
 there, and set `TOWERC` to the absolute path of its `linux-x64/towerc`.
-[Download the Linux compiler and its resources](../../../../playground/examples/downloads/c560df41-linux-x64.tar.gz?raw=1)
+[Download the Linux compiler and its resources](../../../../distributions/c560df41-linux-x64.tar.gz?raw=1)
 
 ```bash
 set -euo pipefail

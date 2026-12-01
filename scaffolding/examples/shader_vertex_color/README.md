@@ -127,7 +127,7 @@ To use the tested Linux x86-64 compiler, extract the development package
 and point `TOWERC` at its `towerc` executable. Keep `share/tower` beside
 the executable and use the LLVM 19 and Vulkan tools listed above. The
 archive SHA-256 is `0e8073097e1736c36c250d783c8c88f4ac6d5b0528638ba905d6d2320821fdf5`.
-[Download the compiler](../../../playground/examples/downloads/f623ce4d-linux-x64.tar.gz)
+[Download the compiler](../../../distributions/f623ce4d-linux-x64.tar.gz)
 
 The check uses the same Vulkan device for the flat regression and the smooth
 pair. The smooth draw uses the first three XY vertices, one sample per pixel,
@@ -225,7 +225,7 @@ The Linux x86-64 development driver from `bb8ff1d4` requires LLVM 19 and
 SPIRV-Tools. The archive includes the matching runtime resources. Extract it,
 run `sha256sum -c SHA256SUMS` there, and set `TOWERC` to the extracted
 `towerc` when running the sample check.
-[Download the checked Linux compiler](../../../playground/examples/downloads/bb8ff1d4-linux-x64.tar.gz?raw=1)
+[Download the checked Linux compiler](../../../distributions/bb8ff1d4-linux-x64.tar.gz?raw=1)
 
 The example keeps the unequal-w vertex shader, vertex streams and second
 draw’s vertex edit from the preceding check. The additional pipeline binds this fragment.
@@ -328,7 +328,7 @@ fragment modules for these entries. [WebGPU replay](webgpu/README.md#checked-fra
 
 The Linux x86-64 development compiler at `cbc2c6a0` supports this operation.
 Extract the package and verify its files with `sha256sum -c SHA256SUMS`.
-[Download the offset-capable compiler](../../../playground/examples/downloads/cbc2c6a0-linux-x64.tar.gz?raw=1)
+[Download the offset-capable compiler](../../../distributions/cbc2c6a0-linux-x64.tar.gz?raw=1)
 
 Set `TOWERC` to the extracted executable, or build the driver as shown below.
 The offscreen check requires LLVM, SPIRV-Tools and a Vulkan device with the
@@ -349,7 +349,7 @@ pass-through frames byte for byte. [Tower offset entries](literal_offsets.tower)
 
 ## Run the Linux vertex-color sample
 
-[Download the Linux x86-64 vertex-color sample (1.30 MB)](../../../playground/examples/downloads/tower-vertex-color-b4f16158-linux-x64.tar.gz?raw=1)
+[Download the Linux x86-64 vertex-color sample (1.30 MB)](../../../distributions/tower-vertex-color-b4f16158-linux-x64.tar.gz?raw=1)
 
 From the download directory, verify and extract the archive, then launch a scene.
 The default draws two triangles. Press **C** to exchange their colors.
@@ -379,7 +379,7 @@ notices from the pinned desktop archive. Supply a new output filename.
 ```sh
 scaffolding/examples/shader_vertex_color/linux/package.sh \
     build/vertex-window-factor \
-    playground/examples/downloads/tower-vulkan-window-5824adeb-linux-x64.tar.gz \
+    distributions/tower-vulkan-window-5824adeb-linux-x64.tar.gz \
     ./vertex-color.tar.gz
 ```
 

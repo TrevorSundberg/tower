@@ -169121,3 +169121,29 @@ and incurred 25 emissions and three links. The hosted edit sequence and
 same-build cold comparison remain open pending delivery of a containing
 revision. This journal-only publication adds no executable changes or new
 performance measurements and reuses the qualified Pages tree.
+
+## Remove prebuilt distributions from the Playground
+
+The editor previously linked a download catalog and its site build copied the
+entire directory. The source directory at 7d546048 had 37 files (80,800,650
+bytes). The recorded Pages tree at 7ae62da0 had accumulated 68 files
+(184,951,194 bytes) under downloads/. The editor now serves its editable
+projects and their runtime dependencies. The archived SDKs, native samples
+and fixtures have moved to distributions/ in the repository. The macOS
+workflow still reads the identical bb8ff1d4 compiler archive, verified at
+1448e04120b9b3e6918282878556b77f4a6cd9d8d541a1085c56b36079c3fe07.
+
+With Node 24.22.3 and the retained Tower asset packager 3b1b760c,
+the packaging fixture passed all 19 example entries, 131 required-asset
+checksums, 119 optional-asset checksums and its missing-input controls.
+It asserts downloads/ is absent and checks the built homepage for catalog
+links. This change removes a directory copy from packaging. No GPU command
+path changed in this commit. Same-tab navigation coverage now uses the
+notices resource. Browser execution belongs to the manager queue.
+
+The existing GPU examples still depend on three scene-specific JavaScript
+imports. The requested replacement gives Tower callers explicit resource,
+pipeline, pass, dispatch and draw operations with a compile-time choice of
+backend. Browser interop supplies the WebGPU calls. Each native backend
+needs its own checked ABI and callable native handles. Native lowering,
+displayed pixels and direct-call cost require separate evidence.

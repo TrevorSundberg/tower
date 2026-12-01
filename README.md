@@ -53,7 +53,7 @@ coreutils, GNU tar and the packages `llvm-19-dev`, `clang-19`, `libc6-dev` and `
 
 ### Development compiler built from `841e48e5`
 
-This Ubuntu x64 build adds native tests that can check a child compiler's diagnostic against a sibling source and expected message. Download the versioned archive and run these commands from its directory. They verify the archive and all 61 compiler payloads. [Linux x64 archive](https://tower-lang.org/downloads/841e48e5-linux-x64.tar.gz)
+This Ubuntu x64 build adds native tests that can check a child compiler's diagnostic against a sibling source and expected message. Download the versioned archive and run these commands from its directory. They verify the archive and all 61 compiler payloads. [Linux x64 archive](https://raw.githubusercontent.com/TrevorSundberg/tower/7ae62da06d34354181591fa71bb0a6ba07f89b53/downloads/841e48e5-linux-x64.tar.gz)
 
 ```sh
 (
@@ -97,7 +97,7 @@ compiler="$HOME/.local/Tower Dev 841e48e5/linux-x64/towerc"
 Download the Ubuntu x64 archive and run these commands from the directory
 containing it. The first check authenticates the entire archive, including
 `development.json`. Extraction uses a new directory so an existing install
-stays usable. [Linux x64 archive](https://tower-lang.org/downloads/41de9006-linux-x64.tar.gz)
+stays usable. [Linux x64 archive](https://raw.githubusercontent.com/TrevorSundberg/tower/7ae62da06d34354181591fa71bb0a6ba07f89b53/downloads/41de9006-linux-x64.tar.gz)
 
 ```sh
 (
@@ -148,7 +148,7 @@ This Linux x64 compiler was built on Ubuntu 24.04.5 with LLVM 19.1.1.
 It supports inline tests, adjacent companions, fixture files and affected-test
 selection. To install from the versioned archive, download it and run these
 commands in the same directory. They verify the archive, extract it into a
-fresh prefix and check all 60 payloads. [Linux x64 archive](https://tower-lang.org/downloads/8bc867b6-linux-x64.tar.gz)
+fresh prefix and check all 60 payloads. [Linux x64 archive](https://raw.githubusercontent.com/TrevorSundberg/tower/7ae62da06d34354181591fa71bb0a6ba07f89b53/downloads/8bc867b6-linux-x64.tar.gz)
 
 ```sh
 (

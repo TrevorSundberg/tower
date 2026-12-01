@@ -1066,8 +1066,8 @@ silently survive a rebuild. A present cross compiler requires all target packs.
 For a packaging-only check, run `node --test tests/build-packaging.test.mjs`
 from `playground/` after installing its npm dependencies. The test runs the
 asset packager and esbuild with synthetic compiler inputs, checks the two
-project worker bundles and editable sources in the catalog, and compares the
-historical downloads byte for byte. Browser execution uses the built reactors.
+project worker bundles and editable sources in the catalog, and verifies that the distribution
+contains no prebuilt download catalog. Browser execution uses the built reactors.
 
 The Linux/Docker build uses Tower's `package_playground_assets` tool for gzip
 compression and the SHA-256 asset manifest. `build.mjs` bootstraps it through
@@ -1199,8 +1199,7 @@ The domain configuration is:
    Check the resulting Pages state with `gh api repos/TrevorSundberg/tower/pages`.
 5. Read the deployed Jenkins revision from
    [the live build receipt](https://tower-lang.org/kinmen-build.json).
-   For a new download, check that the live manifest lists its path and that an
-   HTTP GET from the domain matches the qualified bytes. A successful workflow
+   Check that the hosted manifest matches the deployed assets. A successful workflow
    can skip publication when the selected revision is already live.
    Run `node scripts/verify-deployment.mjs https://tower-lang.org/`, and verify that
    HTTP, `https://www.tower-lang.org/` and the old GitHub Pages URL redirect to

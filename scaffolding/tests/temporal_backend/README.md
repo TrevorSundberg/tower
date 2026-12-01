@@ -42,7 +42,7 @@ lease in this client.
 
 ## Reading the edit counts
 
-The [per-edit counts](../../../playground/examples/downloads/llvm_integer_replay.tsv)
+The [per-edit counts](../../../distributions/llvm_integer_replay.tsv)
 come from ten requests to one process at each frontend width. Unit 0 is the
 entry and unit 1 is its separately compiled library. Compare `width_reads`
 (one per submitted integer) with `retained_ctors` (first calls plus actual

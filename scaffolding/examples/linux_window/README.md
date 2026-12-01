@@ -1,6 +1,6 @@
 # Tower Vulkan Window for Linux x86-64
 
-[Download the Linux x86-64 castle with the selected-display desktop fullscreen repair (1.3 MB)](../../../playground/examples/downloads/tower-vulkan-window-f1b0892a-linux-x64.tar.gz?raw=1)
+[Download the Linux x86-64 castle with the selected-display desktop fullscreen repair (1.3 MB)](../../../distributions/tower-vulkan-window-f1b0892a-linux-x64.tar.gz?raw=1)
 
 Extract the archive, open a terminal in the extracted directory and run `./open`. A white castle appears in a resizable window. Its background changes color every 1.6 seconds. Close the window to quit. Use `./open --frames 120` for a bounded run.
 
@@ -55,7 +55,7 @@ GNU tar, gzip, findutils and coreutils, and supply a fresh output filename.
 ```sh
 scaffolding/examples/linux_window/package_display_modes.sh \
     /path/to/bin/tower_vulkan_window \
-    playground/examples/downloads/tower-vulkan-window-b63a32f8-linux-x64.tar.gz \
+    distributions/tower-vulkan-window-b63a32f8-linux-x64.tar.gz \
     ./tower-vulkan-window-f1b0892a-linux-x64.tar.gz
 ```
 

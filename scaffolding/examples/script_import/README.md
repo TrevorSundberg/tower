@@ -42,7 +42,7 @@ The three replies each report score 42 and one compilation.
 
 ## Importing the guest image library
 
-The [Linux resource supplement](../../../playground/examples/downloads/50863cd6-temporal-resources.tar.gz)
+The [Linux resource supplement](../../../distributions/50863cd6-temporal-resources.tar.gz)
 contains the public Tower sources used to count entries on a particular
 `TemporalGuestImage`. Extract it into a fresh copy of the development
 compiler installation, alongside its `towerc` and `share` directory.
@@ -55,7 +55,7 @@ on each repair. With `SDK` set to the extracted compiler directory, run
 the following from the checkout root in the Linux development environment.
 
 ```sh
-tar xzf playground/examples/downloads/50863cd6-temporal-resources.tar.gz -C "$SDK"
+tar xzf distributions/50863cd6-temporal-resources.tar.gz -C "$SDK"
 cp scaffolding/tests/temporal_guest_import.tower "$SDK/consumer.tower"
 "$SDK/towerc" "$SDK/consumer.tower" -o "$SDK/consumer"
 "$SDK/consumer"

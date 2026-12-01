@@ -101,7 +101,7 @@ jobs:
         run: |
           kit="$RUNNER_TEMP/bound-compiler"
           mkdir "$kit"
-          archive=application/playground/examples/downloads/bb8ff1d4-linux-x64.tar.gz
+          archive=application/distributions/bb8ff1d4-linux-x64.tar.gz
           echo "1448e04120b9b3e6918282878556b77f4a6cd9d8d541a1085c56b36079c3fe07  $archive" | sha256sum -c -
           tar xzf "$archive" -C "$kit"
           (cd "$kit" && sha256sum -c --quiet SHA256SUMS)
