@@ -3,8 +3,8 @@
     ".nojekyll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "CNAME": "98b2dc87ce088779cec3fd8c72bab57b6a45b4c1df747ded3a55d4205fecc34c",
     "THIRD-PARTY-NOTICES.txt": "0dc16637a51b681795fbde8494596c256b352a933dc1565f735cc58538f2d5b3",
-    "app.js": "1ea4785471cfdd8207739edf9cfb397f13cfdc582babfdf2014f1dcbf0a441c8",
-    "app.js.map": "cd89044534ed8d2e457f075ec1f9e6100983ca57dc9d3c603024559d3dc76193",
+    "app.js": "ad8b0f9eada02050e185c4015be4626cb078324a6280a00782e439a22430173b",
+    "app.js.map": "63e59a2db2a549a37db4f10cab01eede5e2bde86dd614e640ec696e217948c75",
     "backend/foreign_grammar.tower": "a976b1ed9c0f92b0d29c9fd266001f2bfc3ec647e17eb69aaa769796e5eb3dd1",
     "bedrock.tower": "98b34bc9ac22675431f275e48a97aab20f58dd38e5506426b6b968e3fd0e6dfa",
     "builtins.json": "af0805e258f0f77fe01c1433f95e2b1f574c3b4d827c30b40c8d1e66f4785c27",
@@ -131,7 +131,7 @@
     "script_runtime.wasm": "95376bb6ca5b0d12021ae95006376ee7d90c312316e1781ec680ea8958185f80",
     "script_watch.wasm": "b454854aaf6cbf4a8c827e7199e26aa745e33498b71361fc7fdfc17f85e899f1",
     "structs.tower": "df3029680fda14dd9f5c1ed61f1627e5850178de950de703be00286fae712fb7",
-    "style.css": "1ef4a7c1ffaa30503df1810addb36c4796ae11bde1bdf236c81756bfba1ac150",
+    "style.css": "330916ead4e4ebb111fee23b6a091b075c7f0dab99625ae9dde8904ab18646d1",
     "target-worker.js": "e531956cbc59eec7f538531d25aa34b0812b8fd88adc917329bbcef62096c395",
     "target-worker.js.map": "cbf305ab0974437500ba8e54c9ed139699e7b53de86e97ee9e567daf6ad1df75",
     "targets/aarch64-unknown-linux-gnu-runtime.o": "5728c32da23fd0a6223d397c4e55697af50e95b21bce15da5dcff35f93f51f26",
@@ -860,6 +860,17 @@
         "tower-llvm.wasm.gz",
         "tower-cross.wasm.gz"
       ]
+    },
+    "graphBranchEntry": {
+      "sourceCommit": "887fc8a1a28b985a7de51d4f6fa6432c0c907a56",
+      "baseDeployment": "3a1a626d8f52c80ab6b67950e9aee336d133928b",
+      "baseManifestSha256": "91b3d7562d4e974b046b53de1505fb7110be6a6ab7d32b57659f75bfd5e184ec",
+      "evidenceSha256": "57e566edf2729921a6ffe4dc610427519940af928b3dba98617b258003cd4535",
+      "updatedAssets": {
+        "app.js": "ad8b0f9eada02050e185c4015be4626cb078324a6280a00782e439a22430173b",
+        "app.js.map": "63e59a2db2a549a37db4f10cab01eede5e2bde86dd614e640ec696e217948c75",
+        "style.css": "330916ead4e4ebb111fee23b6a091b075c7f0dab99625ae9dde8904ab18646d1"
+      }
     }
   }
 }

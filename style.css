@@ -198,6 +198,7 @@ main{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;gap:6px;
 @media (prefers-reduced-motion:no-preference) { .execution-ping { animation:execution-ping .7s ease-out; } }
 
 .tw-executed { background-color: #30634a70; text-decoration: underline #79cc9b; }
+.tw-entered::before { content: "▸"; color: #79cc9b; cursor: help; }
 #source-trace:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .4rem .7rem; }
 #trace-call { max-width: min(65vw, 32rem); }
 #trace-detail { white-space: pre-line; }
