@@ -28,6 +28,7 @@ async function receive({data:{command,id,source,foundation,bedrock,targetKeys=[]
     tower = (await getTower(foundation, bedrock, project)).tower;
     tower.mountFiles(drive);
     handle = tower.compile(files?.[0]?.text ?? source,{pointerBytes:keys.length || targetKeys.includes('c') ? 8 : 4});
+    const usesGraphics = tower.dependencies().some(path => path.endsWith('/library/graphics/gpu.tower'));
     const checked = tower.execute(handle,0);
     if (checked.status === 'error') { const diagnostic = projectDiagnostic(checked,files); send({error:(diagnostic.errorFile ? diagnostic.errorFile + ': ' : '') + checked.error,diagnostic,done:true}); return; }
     if (!comments) tower.stripComments(handle);
@@ -76,7 +77,19 @@ async function receive({data:{command,id,source,foundation,bedrock,targetKeys=[]
       const selected = linkInputsForTarget(inputs,key);
       for (const name of Object.keys(selected)) if (Object.hasOwn(runtime,name)) throw new Error('Link input conflicts with runtime: '+name);
       const result = compiler.compile(formatted.source,{target:target.triple,emit:'executable',optimize,inputs:{...runtime,...selected}});
-      if (result.status === 'error') { send({target:key,error:result.error,diagnostic:originalDiagnostic(result,formatted.spans,formatted.sourceMap)}); continue; }
+      if (result.status === 'error') {
+        const failure = {target:key,error:result.error,diagnostic:originalDiagnostic(result,formatted.spans,formatted.sourceMap)};
+        // Native GPU imports may require a platform library at link time. The
+        // relocatable object still contains the application's target instructions.
+        if (usesGraphics) {
+          const object = compiler.compile(formatted.source,{target:target.triple,emit:'object',optimize});
+          if (object.status !== 'error')
+            Object.assign(failure,{objectAssembly:object.disassembly,before:object.before,after:object.after});
+          else failure.error += '\nObject emission: ' + object.error;
+        }
+        send(failure);
+        continue;
+      }
       const output = result.binary;
       postMessage({id,target:key,bytes:output,before:result.before,after:result.after,disassembly:result.disassembly,ms:performance.now()-start,timings:result.timings},[output.buffer]);
     }

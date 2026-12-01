@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {loadPerspectiveReference, renderPerspectiveReference} from './perspective-reference.mjs';
 import {observeFareReplies} from './pending-fare-reply.mjs';
 import {expectRows, openTemporalFixture} from './temporal-rows.mjs';
-import {observePendingDraw, observeGraphics, observePresentation, traceAdapter} from './pending-graphics-draw.mjs';
+import {observePendingDraw, observePresentation, traceAdapter} from './pending-graphics-draw.mjs';
 import {outputText} from './output-text.mjs';
 import {exportProject} from '../../src/project-archive.mjs';
 import {revealDiagnostics, savedProject} from './project-helpers.mjs';
@@ -19,7 +19,7 @@ if (process.platform === 'linux') {
 
 test.beforeEach(async ({page}) => {
   await page.addInitScript(observePresentation);
-  await page.context().route('**/graphics-worker.js', async route => {
+  await page.context().route('**/execution-worker.js', async route => {
     const response = await route.fetch();
     await route.fulfill({response,body:'(' + traceAdapter.toString() + ')();\n' + await response.text()});
   });
@@ -98,25 +98,25 @@ test('graphics projects diagnose an unavailable WebGPU adapter in the playground
   await expect(page.locator('#status')).toContainText('Complete');
   await page.locator('#auto-execute').uncheck();
   for (const id of ['gpu_indirect', 'gpu_vertex_color', 'gpu_perspective']) {
-    await observeGraphics(page, () => Object.defineProperty(navigator, 'gpu', {value:undefined}));
+    await page.evaluate(() => { window.testAdapter = 'missing'; });
     await select(page, id);
     await page.locator('#execute').click();
     await expect(page.locator('#project-output')).toHaveText('WebGPU adapter unavailable', {timeout:45000});
-    await expect(page.locator('#execution-status')).toHaveText('Failed');
+    await expect(page.locator('#execution-status')).toHaveText(/^Failed(?: · target build failed)?$/);
     await expect(page.locator('#project-kind')).toBeEnabled();
     await expect(page).toHaveURL(new URL('/', page.url()).href);
   }
 });
 
 test('perspective project reports adapter refusal after compilation', async ({page}) => {
-  await observeGraphics(page, () => Object.defineProperty(navigator, 'gpu', {value:{requestAdapter:async () => null}}));
+  await page.addInitScript(() => { window.testAdapter = 'refused'; });
   await page.goto('/');
   await expect(page.locator('#status')).toContainText('Complete');
   await page.locator('#auto-execute').uncheck();
   await select(page, 'gpu_perspective');
   await page.locator('#execute').click();
   await expect(page.locator('#project-output')).toHaveText('WebGPU adapter unavailable');
-  await expect(page.locator('#execution-status')).toHaveText('Failed');
+  await expect(page.locator('#execution-status')).toHaveText(/^Failed(?: · target build failed)?$/);
 });
 
 test('edited Tower draws appear on the shared canvas', async ({page}, info) => {
@@ -161,6 +161,17 @@ test('edited Tower draws appear on the shared canvas', async ({page}, info) => {
   const vertices = [[0.20,0.25],[0.80,0.75],[0.5,0.5]];
   const red = 'c50b39ff', blue = '119bf5ff';
   await checkPixels(canvas, vertices, [red, blue, clear]);
+  for (const id of ['core-instructions','fast-disassembly','llvm-before','llvm-after','wasm-disassembly']) {
+    await expect(page.locator('#'+id)).toBeVisible();
+    await expect.poll(() => outputText(page,id)).toMatch(/\S/);
+  }
+  for (const target of ['linux','linux-arm','windows','windows-arm','mac','mac-arm']) {
+    const option = page.locator('#target-'+target);
+    if (await option.count() && await option.isChecked())
+      await expect.poll(() => outputText(page,target+'-disassembly')).toMatch(/\S/);
+  }
+  for (const id of ['interpreter-column','fast-column','wasm-column'])
+    await expect(page.locator('#'+id)).toBeVisible();
   await changeSource(page, 'swap_colors = false', 'swap_colors = true');
   await execute.click();
   await checkPixels(canvas, vertices, [blue, red, clear]);
@@ -215,7 +226,7 @@ test('perspective edit reproduces the reference frames on the editor canvas', as
     await page.locator('#execute').click();
     await checkPresentedDevice(canvas);
     await expect(page.locator('#project-output')).toHaveText('3 vertices · 64 × 32', {timeout:45000});
-    await expect(page.locator('#execution-status')).toHaveText('Finished');
+    await expect(page.locator('#execution-status')).toContainText('Finished · backends match');
     info.annotations.push({type:name + '-execute-ms', description:String(performance.now() - start)});
     const shot = await comparePerspectiveFrame(canvas, info, name, inputs, edited);
     expect(controls.map(([x,y]) => shot.data[4*(y * shot.width + x)]))
@@ -223,12 +234,12 @@ test('perspective edit reproduces the reference frames on the editor canvas', as
     await canvas.screenshot({scale:'device', path:info.outputPath(name + '-device.png')});
   }
   await draw('original', false);
-  expect(await page.evaluate(() => window.reusedGraphicsProduct)).toBe(false);
+  await expect(page.locator('#wasm-build')).toContainText('Invoked LLVM');
   await draw('repeat', false);
-  expect(await page.evaluate(() => window.reusedGraphicsProduct)).toBe(true);
+  await expect(page.locator('#wasm-build')).toContainText('Reused executable');
   await changeSource(page, originalRed, editedRed);
   await draw('edited', true);
-  expect(await page.evaluate(() => window.reusedGraphicsProduct)).toBe(false);
+  await expect(page.locator('#wasm-build')).toContainText('Invoked LLVM');
   await page.locator('#editor .cm-content').focus();
   await page.keyboard.press('ControlOrMeta+z');
   expect(await outputText(page, 'editor')).toContain(originalRed);
@@ -238,7 +249,7 @@ test('perspective edit reproduces the reference frames on the editor canvas', as
   await page.locator('#file-tree button[data-path="fragment.wgsl"]').click();
   await changeSource(page, 'return _e3;', 'return @;');
   await page.locator('#execute').click();
-  await expect(page.locator('#execution-status')).toHaveText('Failed', {timeout:45000});
+  await expect(page.locator('#execution-status')).toHaveText(/^Failed(?: · target build failed)?$/, {timeout:45000});
   const diagnostic = await page.locator('#project-output').innerText();
   await info.attach('invalid-shader.txt', {body:diagnostic});
   expect(diagnostic).toContain('fragment.wgsl');
@@ -287,7 +298,7 @@ test('switching directly between fare and perspective drains the previous projec
   const workers = [];
   page.on('worker', worker => {
     const path = new URL(worker.url()).pathname;
-    if (!['/graphics-worker.js', '/temporal-project-worker.js'].includes(path)) return;
+    if (!['/execution-worker.js', '/temporal-project-worker.js'].includes(path)) return;
     const id = workers.length;
     workers.push({id, path, opened:performance.now()});
     worker.on('close', () => { workers[id].closed = performance.now(); });
@@ -308,7 +319,7 @@ test('switching directly between fare and perspective drains the previous projec
     await expect(output).toHaveText(/\S/, {timeout:45000});
     await checkPresentedDevice(canvas);
     await expect(output).toHaveText('3 vertices · 64 × 32');
-    await expect(page.locator('#execution-status')).toHaveText('Finished');
+    await expect(page.locator('#execution-status')).toContainText('Finished · backends match');
     await comparePerspectiveFrame(canvas, info, name, inputs, edited);
     await observe(name);
   }
