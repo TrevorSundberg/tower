@@ -34,9 +34,10 @@ mkdir -p build/target-checks
 (cd build/target-checks && "$native/tower-driver-tests" --target-packs "$native/towerc" "$repo/scaffolding" "$llvm_bin" "$repo/build/targets")
 (cd build/linking && "$native/tower-driver-tests" --windows-linking "$native/towerc" "$repo/scaffolding" \
   "$llvm_bin/clang" "$llvm_bin/llvm-ar" "$llvm_bin/lld-link" "${TOWER_KERNEL32:-$repo/build/targets/kernel32.lib}")
+(cd playground && npx playwright install chromium)
 TOWER_REQUIRE_THREADS=1 TOWER_REQUIRE_BACKENDS=1 npm run build --prefix playground
 TOWER_REQUIRE_THREADS=1 npm run test:node --prefix playground
 (cd build/cross && "$native/tower-driver-tests" --browser-exports "$(command -v qemu-aarch64 || true)")
-(cd playground && npx playwright install chromium && npm run test:browser)
+npm run test:browser --prefix playground
 npm run test:deployment --prefix playground
 printf 'Linux build and local deployment validation passed. Website: playground/dist/\n'

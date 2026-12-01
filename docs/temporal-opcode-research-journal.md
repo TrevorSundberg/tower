@@ -173278,3 +173278,19 @@ integrated Git revision. Pages commit `ee0bc029fa3d8fadbbe38f7c89eceb78f60652a4`
 preserves the other asset identities. The actual browser runs and timings
 above belong to the worker builds. The HTTPS receipt at review still served
 `149172208`, which lacks the trace control.
+### First-edit objects in the full playground release, host 4
+
+Assignment 95aa0f34 uses the 923 files and 25 unit plans from Pages
+`a2fbed2e`, a descendant of `d71bbbd7`. The recipe SHA-256 is
+`c416e346add58ec3e2821d52198341d1d980f02b88ca7ee027e66f5bb7f36df2`.
+The starting pull rebased three existing local commits onto published main
+`c518b84a`, giving source `1179f2eb`. The trial used an isolated export of
+that source and restored the actual reactor, target and support pack inputs
+from the Pages tree. All 153 prior asset digests verified. The 895-file
+experiment supplied the choice of edits and no build products.
+
+The full backend packaging path in `build.mjs` now collects the object set
+after the first Tower packaging pass. This positions the generator after
+worker stamping and LLVM compression and before indexing the final archive
+contents. The manifest outage controls run at the browser transport boundary
+with the normal coordinator, compiler inputs, linker and candidate checks.

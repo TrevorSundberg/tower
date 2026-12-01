@@ -108,4 +108,9 @@ for (const name of ['@codemirror/view', '@codemirror/state', '@codemirror/comman
 await writeFile(path.join(dist, 'THIRD-PARTY-NOTICES.txt'), licenses);
 await writeFile(path.join(dist, '.nojekyll'), '');
 tool(packager, [toolPath(dist), toolPath(path.join(root, '../scaffolding/examples'))], {stdio:'inherit'});
+if (process.env.TOWER_REQUIRE_BACKENDS === '1') {
+  const {collectFirstEdit} = await import('./package-first-edit.mjs');
+  await collectFirstEdit();
+  tool(packager, [toolPath(dist)], {stdio:'inherit'});
+}
 console.log(`Static playground built: ${dist} (LLVM module ${llvm ? 'included' : 'not built'})`);
