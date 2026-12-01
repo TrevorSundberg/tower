@@ -24,7 +24,7 @@ export function locateSourceTrace(trace, map) {
 }
 
 /** The only module which knows about Wasm pointers and the C ABI. */
-export async function loadTower(bytes, log = () => {}, bootstrap, foundation, bedrock, { imports = {}, tower, builtins = {}, project, threads = {} } = {}) {
+export async function loadTower(bytes, log = () => {}, bootstrap, foundation, bedrock, { imports = {}, tower, builtins = {}, project, moduleAliases, threads = {} } = {}) {
   const available = {...platformImports((stream, data, context) => context.output(data,stream)),...imports};
   const wasi = new TowerWASI({ log });
   const stdinReaders = new Map();
@@ -76,7 +76,7 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
   const exports = instance.exports;
   let modules;
   try {
-    modules = moduleInputs(exports, {...builtins, bedrock, foundation:foundation ?? bootstrap, tower}, project);
+    modules = moduleInputs(exports, {...builtins, bedrock, foundation:foundation ?? bootstrap, tower}, project, moduleAliases);
     if (exports.tw_abi_version() !== 3) throw new Error('Unsupported Tower IDE ABI');
     if (bedrock !== undefined) configureBedrock(exports, bedrock);
     modules.installFoundation(bootstrap);

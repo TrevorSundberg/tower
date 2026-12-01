@@ -18,8 +18,13 @@ function towerFiles(root, dir = '') {
   return files;
 }
 
-let paths, available, source, offsets, project, recipe, parser;
+let paths, available, source, offsets, project, recipe, parser, providerParser;
 const resolved = new Set();
+// Both WebIDL entry points are compiled with the browser graphics provider catalog.
+const providerEntries = new Set([
+  'examples/shader_package/perspective_entry.tower',
+  'examples/shader_compute/grid/webidl_entry.tower',
+]);
 const check = selectedCases('module_path_names_cases', {
   path_count: () => paths.length,
   path_source_count: () => available.size,
@@ -40,17 +45,18 @@ const check = selectedCases('module_path_names_cases', {
     const file = guestString(ctx, importer), suffix = source.slice(offsets[index]);
     const newline = suffix.indexOf('\n'), line = newline < 0 ? suffix : suffix.slice(0, newline);
     const key = path.posix.dirname(file) + '\0' + line;
-    if (resolved.has(key)) return true;
-    parser.configureModules({entry:file});
-    const handle = parser.createBedrock(suffix);
+    const loader = providerEntries.has(file) ? providerParser : parser;
+    if (loader === parser && resolved.has(key)) return true;
+    loader.configureModules({entry:file});
+    const handle = loader.createBedrock(suffix);
     try {
-      const step = parser.step(handle), root = step.nodes?.[0];
-      if (root?.label !== 'ImportDeclaration' || !parser.dependencies().every(input => available.has(input))) return false;
+      const step = loader.step(handle), root = step.nodes?.[0];
+      if (root?.label !== 'ImportDeclaration' || !loader.dependencies().every(input => available.has(input))) return false;
       const name = step.nodes.find(node => node.role === 'name');
       if (!name || name.production === null) return false; // Project-owned code uses unquoted imports.
-      if (root.end <= Buffer.byteLength(line)) resolved.add(key);
+      if (loader === parser && root.end <= Buffer.byteLength(line)) resolved.add(key);
       return true;
-    } finally { parser.destroy(handle); }
+    } finally { loader.destroy(handle); }
   },
   upgrade_open(ctx, saved, update) {
     const read = pointer => {
@@ -77,9 +83,17 @@ test('every owned Tower source path has an ordinary dotted import spelling', asy
   available.set(registry, path.join(native, registry));
   paths = [...available.keys(), ...towerFiles(fixtures).map(name => 'playground/tests/fixtures/' + name)];
   // Empty module bodies isolate each declaration's ordinary path resolution.
-  parser = await moduleHost({project:{library:'.', files:files.concat(registry).map(path => ({path, text:''}))}});
-  try { await check('owned_paths', 2000); }
-  finally { parser.close(); resolved.clear(); parser = paths = available = source = offsets = undefined; }
+  const project = {library:'.', files:[...available.keys()].map(path => ({path, text:''}))};
+  parser = await moduleHost({project});
+  try {
+    providerParser = await moduleHost({project, moduleAliases:{selected_provider:'library/graphics/providers/webgpu_browser.tower'}});
+    await check('owned_paths', 2000);
+  } finally {
+    providerParser?.close();
+    parser.close();
+    resolved.clear();
+    providerParser = parser = paths = available = source = offsets = undefined;
+  }
 });
 
 test('compiler project upgrades retire unchanged old names and preserve edits', async () => {
