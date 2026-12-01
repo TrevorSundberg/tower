@@ -173302,3 +173302,85 @@ linker generation, digest of the fetched recipe bytes, ordered verification
 resource names and texts, and browser capability settings. An input change,
 link call or missing receipt runs the original checks. Only the active build
 can publish the completed result. Reset drops it with the selected modules.
+
+The profiled candidate ran on cc6c4ef1 plus the verification change. The
+Xeon E5-2676 v3, Chromium 159.0.8154.6 and Node 24.22.3 used CPUs 2–5,
+one editor at a time under the host timing lock. The forced full check on
+a warmed unchanged request ran 33 timed operations in 1,070 ms. The parser
+run took 312 ms, qualified completion 219 ms and the three initializations
+118, 121 and 128 ms. The separate native object emission took 14 ms.
+The raw intervals include both LLVM Foundation profiles and their prepared
+and restored Fast executions. The Tower-owned C/Roku and execution probes
+are timed at their host call boundary. On the immediately following request
+the same module references and resource key took 0.25 ms to check. Its
+coordinator sent no verification phase and entered zero probe operations.
+Recipe hashing happens before this timer and is included in request wall time.
+
+Twenty-one full-path observations and their counterparts in the 33-record
+candidate sequence agreed on every returned reactor hash, guest pane and
+failure. Each link plan contributed its actual object digests. Editing a
+comment in compiler/interpreter.tower checked two units, which returned
+equal IR. Editing the same-length comment in the root tower.tower resource
+preserved all 25 object digests and three selected reactors. It ran the full
+suite. Substituting a different module wrapper in the previous receipt ran
+all 33 operations even with the same key. Changing the generator receipt
+relinked all three reactors and ran full checks. Adding a required export
+to the recipe produced the same missing-export diagnostic on both paths.
+Repair recovered the last successful receipt.
+
+The real XOR-to-OR edit changed compiler-interpreter.o and
+compiler-evaluation.o, relinked all three reactors and ran every probe.
+Both editors printed 7 / 4 / 4 in Graph, Fast and LLVM. Building again
+under the changed LLVM generator compiled 25 units and ran all probes.
+Cancellation during the next compilation drained every observed build
+worker, kept the active generation and preserved that guest output. Reset
+restored 4 / 4 / 4 and the next build took the fresh path. The compiler
+sources in the recipe and the reused runtime assets belong to 14917220.
+The observed generator hashes and 152 hosted file digests are in the
+assignment packet. Host 11 used the accepted e91ad1d6 measurements from
+the journal. Its original host 4 archive was unavailable locally.
+
+The uninstrumented production bundle on db79ff2c plus this change used the
+same public compiler recipe SHA-256
+`1b7973d3f420995d4a53f9b602fd03ab706568e2ff2125ed636ef06cf27bf34b`.
+Its worker host stamp was
+`cd06ec98eec42aee868a27eedb5117f552e443180435763ec05323c0b582db54`.
+The ordinary editor built the stock compiler in 52.922 s from a fresh page,
+then took 50.742 s to prepare the selected generator's retained objects.
+Each build compiled 25 units, linked three reactors and ran the full checks.
+The original profiled full-check build took 52.889 s cold on this host.
+The package receipt names source 1491722084cf3ed8a3b8a26d367b996049080163
+and archive 52f6d7a4c207c5b7ae05a93ba7c1f9519faa3a46caba17d06a8e5241771ba399.
+
+Four pairs per input alternated the order of keeping and withholding the
+verification receipt in the same tab. The worker bundle, selected modules,
+link/object receipts and resource bytes were otherwise identical. Median
+times include worker startup. Eligible unchanged requests dispatched zero
+unit workers. Comment requests dispatched two and retained both objects by
+IR equality. All 16 requests ran zero links and returned identical hashes.
+
+| Request and verification | Wall ms | Verification ms | Chrome CPU s | Peak summed RSS MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Unchanged, full | 2,210 | 1,032.20 | 8.55 | 1,536 |
+| Unchanged, reused | 1,005 | 0.24 | 4.19 | 1,495 |
+| Comment, full | 4,425 | 964.49 | 12.37 | 1,830 |
+| Comment, reused | 3,419 | 0.52 | 11.23 | 1,833 |
+
+The within-pair improvement was positive in all eight pairs. In the separate
+one-lane profiled sample the unchanged full/reused wall times were
+2.165/0.900 s and the comment times were 5.803/4.737 s. Verification is
+serial at either build width. RSS is summed over Chrome processes at 200 ms
+intervals. It includes shared pages, the editor and other live workers.
+CPU uses differences of process-inventory totals. The small RSS difference
+on comments does not establish a reduction in browser memory. The page
+retains one key and references to its already selected modules. It stores
+no probe instances, Wasm linear memories or second set of binary images.
+
+All three registered desktop compiler-project tests passed on the production
+bundle, including the added regression that installs a previously absent
+root resource. The mobile cancellation/persistence selection passed. All
+eight registered Node compiler-worker tests passed using the downloaded
+Wasm. Native ASan, UBSan and TSan do not instrument the changed browser
+JavaScript. These runs exercised cancellation and worker retirement with
+the production transport. They used the ordinary editor on loopback. The
+manager owns publication and hosted qualification of the candidate.
