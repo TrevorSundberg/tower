@@ -174934,3 +174934,54 @@ bundles, their maps and the manifest are the entire distribution change. The
 public site observed by this job still reported `14917220`. The hosted checks
 need a delivered Jenkins archive containing the repair. The pending checked
 Tower shader catalog has separate compiler and deployment qualification.
+
+### Packaged WebGPU gallery with concurrent script runtime and all-frame readbacks
+
+The previously reported constant-capture blocker was repaired on public
+main by `00cfc3fe`. At merged source `927f99766a067e3fc3dac3e924464f994d86192e`,
+the same one-worker pinned-bootstrap semantics check exited 0. The ordinary
+checked-in bootstrap and WASI SDK 34 built both standard and threaded
+reactors, the script watcher and runtime, and the required script image.
+The image includes the actual hashes of Graph, watcher, script runtime and
+the separately qualified release LLVM reactor. The native asset packager
+includes the new editable-script catalog row, Temporal Base64 and all
+three checked GPU projects. The previous failure logs and repair check
+remain available in the packet.
+
+Public `22852e250ea9670dda35e73a71c040f3d41dd629` added ownership and
+readback checks for each submitted frame. The source merge
+`f4b36f6f93ff2b7d7e86a3865b3aceb42924e037` preserves these workers and
+their browser regressions. The normal full build at that ref retains the
+previously qualified LLVM/cross pair and its editable recipe at
+`acbb74b56baa72ac4608538df0516a16432ace6b`. This is the compiler build
+identity throughout the gallery, exported projects, release receipt and
+Jenkins inputs. The changed core runtimes have their own build identity.
+A separate attempt to build a replacement LLVM pair on the newer source
+stopped in the host SDK/tablegen environment. No output from that attempt
+is used by the stage. Both shipped LLVM reactors and the LLVM and cross
+reactors of each of the two prior ordinary editable compiler generations
+ran the latest nine stages; all matched the native controls at one and
+four workers.
+
+The reconstructed candidate is Pages `ebd8821faf7cb4370dd4c8e00229589d2dd743a1`,
+tree `a7eccca9660faf43942f81236540ecb8f499d85c`, on published Pages
+`75a477960f5d64fb37293131555bd9ed207e10b1`. Its target-specific shader
+receipt SHA-256 is `ab1d71776e82e6dd03cb183d8c31b298db2c620667eb4db64e95d4e4884ef15e`.
+The two compiler and recipe digests in the preceding qualification are
+unchanged. The seven native target assets kept their parent hashes and
+provenance. No native executable download was added.
+
+On host 12, `npx --no-install playwright test graphics-projects.spec.mjs
+--workers=1 --retries=0` passed 30/30 on desktop Chromium and Pixel 7
+emulation on the same RTX 4070 Ti. The six new per-viewport cases exercised
+both submitted frames, readback mismatches, an unfinished frame and cancellation.
+The 12 project/packaging checks, two ordinary editable-script stdout cases
+and all six Graph source-trace cases passed. The ordinary hosted verifier
+matched 183 assets served from the independent Git restore. The actual
+`14917220` swapped-color ZIP again preserved its application bytes and
+three reference pixels. Desktop and mobile both exported the same migrated
+ZIP with the latest library snapshot, SHA-256
+`b76c54bf48af13946f592fd199b51e484415d8ef9f3d1f43ff1121dcd6a0e3d0`.
+Raw device and compiler calls, full frames, both exports, runtime and build
+receipts are in assignment `95b2e936-1087-41a1-b634-f4b3d09c97d6`.
+The manager owns publication and subsequent public Jenkins/hosted verification.
