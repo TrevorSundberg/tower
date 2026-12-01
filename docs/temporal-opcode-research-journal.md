@@ -177381,3 +177381,35 @@ Graph/Fast/Wasm draws, frozen ZIP modules with stale/forged controls and
 two-frame readback. The returned JSON and screenshots retain the device
 and pixel observations. Commands and environment for the catalog, controls
 and stage reconstruction are in the assignment archive.
+
+### Guarded word transform in the ordinary Playground catalog
+
+The rendering manager integrated worker return d77f6d55 with both original
+source commits reachable from main. The worker archive SHA-256 is
+86d555668a67cc5f5b39de3b0c35f7362b105302f23738cf0941f607ce1d6ad0.
+All 141 indexed evidence members verified. The staged Pages commit
+989ba281b471f36f1910eb2886210f4809a0577a changes examples.json,
+shader-receipts.json and deployment-manifest.json on 994e7a17. The manager
+verified all 185 files against the stage and loopback indexes, all 183
+manifest assets, and the packager source pin 663ce5bf. The other catalog
+entries and their packaged modules matched their parent entries exactly.
+
+The packaging regression passed on merged main using the returned packager.
+All four graphics projects passed the ordinary shader registry check. On the
+manager, the staged LLVM reactor independently reproduced the stock and edited
+WGSL consumed by the worker. Editing the Tower source invalidated the package
+key and the malformed edit produced the recorded diagnostic. The checked-in
+Linux bootstrap rebuilt the Tower packet writer and each scalar transform. Its
+304 output bytes matched the native Vulkan and browser results for the stock,
+edited and restored cases. The real device trace recorded one submission with
+nine single-invocation workgroups for each valid run, completion before map,
+256 intact prefix bytes, nine updated words, and 12 intact suffix bytes. The
+malformed edit at transforms.tower:4:23 submitted no work. The browser evidence
+for this catalog selection used desktop Chromium on the RTX 3070. The six
+compatibility regressions cover existing graphics projects. Public desktop and
+mobile qualification of the new selection depends on delivery of an archive
+containing example:gpu_compute.
+
+Immediately before publication the apex served Jenkins source 39fef0a2,
+archive SHA-256 4bd5de3884e5c37ece09f2bec33a39759af49304b7650aed502b064422ad85b8,
+and listed the three earlier graphics projects.
