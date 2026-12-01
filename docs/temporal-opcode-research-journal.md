@@ -173875,3 +173875,69 @@ For input 1 the original fixture contains 0 and the edited arithmetic gives 6. G
 The manager reproduced the parent app and target-worker JS and source maps byte for byte against Pages 59d2fe1e. The first esbuild invocation exhausted host thread capacity. With GOMAXPROCS=2 the parent comparison and candidate bundle build both completed. Node syntax checks passed on the rebuilt entry points and graphics regression. No browser was run on the manager.
 
 The existing picker regression reopens an intentionally edited Tests archive by its original ID. Limited the new recovery list to the two stdin lessons replaced by Base64 so that unrelated saved-project behavior is preserved. The ten project tests passed using the previously qualified Tower reactor. The rebuilt app and target-worker maps contained 29 and 16 byte-matched project source files. Desktop/mobile hardware, timings and the returning-user regression are pending in shared-pool assignment 3b991336-52e0-4293-899c-f893cb2b5cf3. Jenkins #200 on fbe4d709 stopped before browser testing because parser-nodes bootstrap IR contained the doubled zero string. Its existing repair owns that release gate.
+
+### Jenkins 204 numeric completion suffix
+
+Host 4 reproduced build #204 at `12f30dbe116ebac2e6402f39e159a60d7672a77f`.
+The supplied console hashes to `c2a32e778b909e177c415bbc4c0dccc01e20a203e2a15c76add526e774ecf7e8`.
+The driver/format and core checks preceded the first failed bootstrap comparison,
+ParserNodes for x86_64-pc-linux-gnu. On Debian 12 with LLVM 19.1.7, a fresh
+driver/format native build from the checked-in 100-member pin reproduced both
+Jenkins optimized IR hashes and both object hashes. In the numeric completion
+candidate the pin stored a second ASCII zero before the NUL. The successor
+stored one digit and its NUL. The production helper returned bytes 48, 48
+under the pin on a numeric-only candidate list.
+
+The source already includes the checker fix from `ae3b00bc`. During generic
+argument inference the pin decodes the literal into its Foundation node, then
+appends the same byte when checking the specialized call. The successor resets
+the decoded length on the second visit. Supplying the vector element type at
+this one call selects the same specialization on both compilers. The frontend
+regression requests a suffix for an unfinished `say Number ';'` statement and
+checks its complete text.
+
+The same frontend `grammar-equivalence` executable passed from the required
+`scaffolding` working directory. Relinking that fixture with just the
+pre-change ParserNodes provider (compiled from an overlay of the original
+lexical source) made it abort, exit 134. Eight four-job successor runs of
+the numeric helper probe returned 48, 0. The separate generic argument-order
+fixture matched its oracle at jobs 1 and 4.
+
+Host 4 has an Intel i7-11700KF, 8 cores / 16 threads and a 7.68-CPU quota.
+Three fresh processes per cell ran sequentially with warm files, affinity
+0–3, the public pin, explicit source grammars and the host timing locks.
+The smaller input interpreted the numeric-only helper probe with its real
+imports. The larger input emitted optimized IR and an object for the whole
+Linux ParserNodes unit. Every run checked both output bytes or both files
+against the corresponding pre-change artifacts. The candidate's reference
+was the original successor. Medians are wall seconds / CPU seconds / peak
+RSS KiB. These timings include compilation and do not isolate editor latency.
+
+| Input | Jobs | Original | Explicit argument |
+| --- | ---: | ---: | ---: |
+| Helper probe | 1 | 4.27 / 4.26 / 608752 | 4.29 / 4.29 / 608896 |
+| Helper probe | 4 | 3.12 / 4.62 / 616016 | 3.11 / 4.61 / 616732 |
+| ParserNodes | 1 | 10.62 / 10.62 / 736664 | 10.58 / 10.58 / 738108 |
+| ParserNodes | 4 | 9.17 / 10.89 / 761572 | 9.25 / 10.96 / 761064 |
+
+The ASan/leak and TSan frontend builds passed the same public API fixture.
+Link maps select the serial fixture transport and allocation-counting runtime.
+The changed helper has ASan load/store and TSan access instrumentation. Five
+TSan frontend launches failed its ASLR personality check before execution.
+Launch six passed. A separately linked TSan CLI using runtime-allocate.o and
+tower_work_host.o compiled and interpreted the helper probe with four jobs,
+returning 48, 0. Source-language UBSan is unavailable.
+
+The fresh default-pin candidate build passed the unchanged, unfiltered
+`verify_bootstrap_symbols --compare` gate: all 29 pairs of optimized IR and
+all 29 pairs of objects agreed, including the fifth host target. The symbol
+policy and explicit grammar success/missing-file controls passed. The Linux
+ParserNodes pair reproduces the original successor's IR (`0d0ebad2…`) and
+object (`5fb0b631…`). Both native driver/format CTests passed. The first
+host setup lacked a default system linker for Clang's CMake probe. The
+retry mapped Debian LLD as ld for Clang and used the public Tower linker
+for the actual native target. The packet retains the failed setup/build
+attempts and the initial fixture run from the wrong working directory.
+These results cover the reported bootstrap gate. Downstream Jenkins browser,
+packaging and deployment stages await a manager build of the integrated source.
+Evidence packet: `5fb5a2fb-a8c7-4bdc-8381-32fe7c2b740d.tar.gz`.

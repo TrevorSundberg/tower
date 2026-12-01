@@ -444,7 +444,8 @@ fn emission_suffix_candidates(value: SyntaxEmission*, words: vector(u8*)*, ids: 
     }
     var number = value.lexical.number;
     if number != convert(u32, SyntaxTokenId.End) {
-        ok = vector_push(words, "0");
+        // The pinned bootstrap decodes a literal twice during type inference.
+        ok = vector_push(u8*, words, "0");
         ok &&= vector_push(ids, number);
     }
     return ok;
