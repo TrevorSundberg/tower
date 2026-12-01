@@ -89,7 +89,31 @@ stops packaging before the prior library can be copied to the Mac.
 | Vertex colors | All 2,048 pixels match the original two-triangle CPU oracle, including alpha. CPU RGBA SHA-256 is `dbd33a51a2f6a24bea0dbbf5c6c1192dd4cb03f94a1a751d38bb8b8aa359272c`. |
 | Perspective | All 2,048 pixels pass the existing rational perspective/clear oracle and alpha check. The four discriminating probes require red values 29, 60, 34 and 58. The oracle permits the documented adjacent red code for the other covered pixels. |
 
-A nonzero presented time is required for each capture. The captures measure
-the drawable before compositor color management. The worker cross-linked all
-three executables and replayed the checkers on CPU bytes. A Metal-capable
-Mac must supply the native MSL, presentation and pixel results.
+A positive presented time is required for each capture. The captures measure
+the drawable before compositor color management. On macOS 15.8.2 the Apple
+Paravirtual device produced matching drawables for all three applications.
+Each window failed the presentation gate.
+[Native results at 42d84a17](https://github.com/TrevorSundberg/tower/actions/runs/46613424019)
+
+### Single-frame SDK comparison
+
+The native workflow's `check_window.sh` command also runs an SDK clear immediately
+after the indirect guest. Each process links the same `cocoa.o`, orders its
+window, acquires one 720×450 BGRA8 drawable and registers its presented handler.
+The [SDK control](sdk_control.m) takes the device from that drawable's texture,
+creates one queue and command buffer, clears to opaque magenta, blits to shared
+memory, calls `presentDrawable:`, commits and waits. The control has no Tower
+object or shader dependency. Its tight RGBA must hash to
+`f24d2008835e9ba099ea7813ea10d70e2d55b9d4931e94c56630c2d9d659182d`.
+
+Compare `indirect.log` and `sdk_control.log` from the same invocation. The
+runner compares device registry ID and display configuration. Within each log,
+the acquisition and callback carry the drawable ID and Core Animation clock
+time. The callback also records Metal's own `presentedTime`. A zero value
+fails the window even when its command completed and every captured byte
+matched. If both frames drop, preserve both logs, RGBA files, link inputs and
+`display.txt`. This establishes a drop through the common window setup with
+both submission paths. A positive SDK result alongside a Tower drop calls for
+isolating the Tower frame on that session. The window command can run on its
+own with the checksummed window package for the source revision.
+[Apple's presented-time contract](https://developer.apple.com/documentation/metal/mtldrawable/presentedtime)

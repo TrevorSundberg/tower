@@ -18,7 +18,7 @@ macflags = -arch arm64 -mmacosx-version-min=11.0 -isysroot "$(sdkroot)"
 .DELETE_ON_ERROR:
 .PHONY: objects native checked
 objects: $(objects)
-native: $(apps) check_pixels
+native: $(apps) check_pixels sdk_control.window
 checked: indirect.asan.window
 
 goals := $(if $(MAKECMDGOALS),$(MAKECMDGOALS),objects)
@@ -62,12 +62,16 @@ indirect.asan.o runtime.asan.o: %.asan.o: %.asan.ll $(recipe)
 	grep -Eq '__asan(_abi)?_(report_|load|store)' $*.asan-imports.txt
 
 cocoa.o: $(example)/cocoa_window.m
+sdk_control.o: $(example)/sdk_control.m
+cocoa.o sdk_control.o:
 	$(CC) $(macflags) -fobjc-arc -O2 -Wall -Wextra -Werror -MD -MF $@.d -c $< -o $@
 
 abi.o: $(sources)/library/graphics/metal/frame_abi.m
 	$(CC) $(macflags) -fno-objc-arc -O2 -Wall -Wextra -Werror -MD -MF $@.d -c $< -o $@
 
 $(apps): %.window: %.o runtime.o cocoa.o abi.o $(runtime) $(sdk_libs)
+sdk_control.window: sdk_control.o cocoa.o $(sdk_libs)
+$(apps) sdk_control.window:
 	$(CC) $(macflags) $(LDFLAGS) $(filter %.o,$^) $(addprefix -framework ,$(frameworks)) -lobjc -Wl,-dependency_info,$@.inputs -o $@
 	@printf '%s: %s\n' '$@' '$^' > $@.d
 
@@ -79,6 +83,6 @@ check_pixels: pixels.o runtime.o $(runtime) $(sdkroot)/usr/lib/libSystem.tbd
 	$(CC) $(macflags) $(LDFLAGS) $(filter %.o,$^) -Wl,-dependency_info,$@.inputs -o $@
 	@printf '%s: %s\n' '$@' '$^' > $@.d
 
-$(apps) indirect.asan.window check_pixels cocoa.o abi.o: $(recipe)
--include cocoa.o.d abi.o.d $(addsuffix .d,$(apps)) check_pixels.d indirect.asan.window.d
+$(apps) sdk_control.window indirect.asan.window check_pixels cocoa.o sdk_control.o abi.o: $(recipe)
+-include cocoa.o.d sdk_control.o.d abi.o.d $(addsuffix .d,$(apps)) sdk_control.window.d check_pixels.d indirect.asan.window.d
 endif

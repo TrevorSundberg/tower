@@ -58,8 +58,17 @@ id<CAMetalDrawable> window_drawable(unsigned width, unsigned height) {
     CFTimeInterval deadline = CACurrentMediaTime() + 5.0;
     while (!(window.occlusionState & NSWindowOcclusionStateVisible) && CACurrentMediaTime() < deadline) pump_event();
     drawable = [layer nextDrawable];
+    if (!drawable) { fputs("CAMetalLayer returned no drawable\n", stderr); return nil; }
+    NSNumber *screen = window.screen.deviceDescription[@"NSScreenNumber"];
+    printf("Acquired drawableID=%lu time=%.9f window=%ld\n",
+        (unsigned long)drawable.drawableID, CACurrentMediaTime(), (long)window.windowNumber);
+    printf("Metal display=%u displayPixels=%zux%zu backingScale=%.2f\n", screen.unsignedIntValue,
+        CGDisplayPixelsWide(screen.unsignedIntValue), CGDisplayPixelsHigh(screen.unsignedIntValue), window.backingScaleFactor);
     [drawable addPresentedHandler:^(id<MTLDrawable> displayed) {
-        atomic_store(&presented_time, displayed.presentedTime);
+        double time = displayed.presentedTime;
+        printf("Callback drawableID=%lu time=%.9f presentedTime=%.9f\n",
+            (unsigned long)displayed.drawableID, CACurrentMediaTime(), time);
+        atomic_store(&presented_time, time);
     }];
     report_device(device);
     printf("Metal drawable=%ux%u\n", width, height);
@@ -87,7 +96,7 @@ int main(int argc, char **argv) {
         CFTimeInterval deadline = CACurrentMediaTime() + 5.0;
         while (drawable && atomic_load(&presented_time) < 0 && CACurrentMediaTime() < deadline) pump_event();
         double time = atomic_load(&presented_time);
-        if (time <= 0) {
+        if (!(time > 0)) {
             fprintf(stderr, "Metal presentation %s (window visible=%d, unoccluded=%d)\n",
                 time < 0 ? "callback timed out" : "reported a dropped frame", window.visible,
                 !!(window.occlusionState & NSWindowOcclusionStateVisible));

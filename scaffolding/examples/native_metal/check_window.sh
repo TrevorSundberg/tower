@@ -23,18 +23,25 @@ run_window() {
     if (( result != 0 )); then window_status=$result; fi
     [[ -s "$out/$name.rgba" ]] || { echo "Missing $name drawable capture" >&2; return 1; }
 }
-for scene in indirect vertex_color perspective; do
+for scene in indirect sdk_control vertex_color perspective; do
     assets=$out
     if [[ $scene == perspective ]]; then assets=$example; fi
     run_window "$scene" "$assets"
     if [[ $scene == indirect ]]; then
         grep -A1 -x 'Metal vertex count' "$out/$scene.log" | grep -qx '3'
         (cd "$out" && echo 'e98131bb0d205c7e4b198feca209cb9d8b6aa3ba0f9d40b553dbbcd42b189b9d  indirect.rgba' | shasum -a 256 -c -)
+    elif [[ $scene == sdk_control ]]; then
+        (cd "$out" && echo 'f24d2008835e9ba099ea7813ea10d70e2d55b9d4931e94c56630c2d9d659182d  sdk_control.rgba' | shasum -a 256 -c -)
     else
         "$out/check_pixels" "$scene" < "$out/$scene.rgba" | tee -a "$out/$scene.log"
     fi
     shasum -a 256 "$out/$scene.rgba" | tee -a "$out/$scene.log"
 done
+for name in indirect sdk_control; do
+    grep '^Metal adapter=' "$out/$name.log" > "$out/$name-session.txt"
+    grep -E '^Metal display=[1-9][0-9]* ' "$out/$name.log" >> "$out/$name-session.txt"
+done
+diff -u "$out/indirect-session.txt" "$out/sdk_control-session.txt"
 make -j2 -C "$out" -f "$example/Makefile" checked 2>&1 | tee "$out/window-asan-link.log"
 run_window indirect.asan "$out"
 cmp "$out/indirect.rgba" "$out/indirect.asan.rgba"
