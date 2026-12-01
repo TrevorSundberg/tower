@@ -1,4 +1,6 @@
 import file_watch_linux;
+import driver_stat_linux_x64;
+import driver_stat_libc;
 import .library.script_watch;
 import .library.temporal_source_diff;
 
@@ -38,7 +40,7 @@ fn script_linux_observe(w: ScriptWatch*, ticket: ScriptWatchTicket, key: u64, re
 }
 
 struct ScriptLinuxPath { key: u64; parent: u8*; name: u8*; }
-struct ScriptLinuxBinding { path: ScriptLinuxPath; name_size: usize; wd: i32; pending: bool; }
+struct ScriptLinuxBinding { path: ScriptLinuxPath; name_size: usize; parent_row: usize; wd: i32; pending: bool; }
 struct ScriptLinuxSet { controller: ScriptWatch; sources: ScriptLinuxBinding*; count: usize; fd: i32; armed: bool; unreported_change: bool; }
 
 extern fn strcmp(a: u8*, b: u8*): i32;
@@ -85,12 +87,16 @@ fn script_linux_dependencies(set: ScriptLinuxSet*, epoch: u64, paths: ScriptLinu
         var path = paths[i];
         if path.key == 0 || path.parent == null || path.name == null { return ScriptWatchStatus.Invalid; }
         var j: usize = 0;
-        while j < size && keys[j] != path.key { j++; }
+        var parent_row = size;
+        while j < size && keys[j] != path.key {
+            if parent_row == size && strcmp(rows[j].path.parent, path.parent) == 0 { parent_row = j; }
+            j++;
+        }
         if j == size {
             keys[size] = path.key;
             var length = watch_name_size(path.name);
             if length == 0 { return ScriptWatchStatus.Invalid; }
-            rows[size++] = { path: path, name_size: length, ..default };
+            rows[size++] = { path: path, name_size: length, parent_row: parent_row, ..default };
         } else {
             if strcmp(rows[j].path.parent, path.parent) != 0 || strcmp(rows[j].path.name, path.name) != 0 {
                 return ScriptWatchStatus.Invalid;
@@ -106,6 +112,58 @@ fn script_linux_dependencies(set: ScriptLinuxSet*, epoch: u64, paths: ScriptLinu
     return closed ? ScriptWatchStatus.Ok : ScriptWatchStatus.Io;
 }
 
+extern fn lstat(path: u8*, data: void*): i32;
+var watch_attrib: u32 = 4;
+var watch_isdir: u32 = 1073741824;
+
+// Arm each lexical symlink before resolving the next component or following
+// the final directory. A trailing slash would defeat IN_DONT_FOLLOW.
+fn script_linux_arm(fd: i32, parent: u8*, wd: i32*): ScriptWatchStatus {
+    // Absent parents already get a bounded retry. Probe once before
+    // allocating a prefix buffer or walking their existing ancestors.
+    var stat: u64[32];
+    if driver_stat(parent, bits(void*, &stat[0])) != 0 {
+        if *__errno_location() == watch_no_entry { return ScriptWatchStatus.Ok; }
+        dprintf(2, "script watch stat on %s: %s\n", parent, strerror(*__errno_location()));
+        return ScriptWatchStatus.Io;
+    }
+    var size = strlen(parent);
+    var path = alloc(u8, size + 1);
+    if path == null { return ScriptWatchStatus.Memory; }
+    defer free(path);
+    copy(path, parent, size + 1);
+    var type_mask: u32 = 61440;
+    var symlink_type: u32 = 40960;
+    var dont_follow: u32 = 33554432;
+    var mask_add: u32 = 536870912;
+    for (var end: usize = 1; end <= size; end++) {
+        if path[end - 1] == *"/" || (path[end] != *"/" && path[end] != 0) { continue; }
+        path[end] = 0;
+        if lstat(path, bits(void*, &stat[0])) != 0 {
+            if *__errno_location() == watch_no_entry { return ScriptWatchStatus.Ok; }
+            dprintf(2, "script watch lstat on %s: %s\n", path, strerror(*__errno_location()));
+            return ScriptWatchStatus.Io;
+        }
+        if (driver_stat_mode(bits(u8*, &stat[0])) & type_mask) == symlink_type {
+            if inotify_add_watch(fd, path, dont_follow | mask_add | watch_parent_events | watch_attrib) < 0 {
+                if *__errno_location() == watch_no_entry { return ScriptWatchStatus.Waiting; }
+                dprintf(2, "script watch inotify_add_watch on symlink %s: %s\n", path, strerror(*__errno_location()));
+                return ScriptWatchStatus.Io;
+            }
+        }
+        path[end] = parent[end];
+    }
+    var mark = inotify_add_watch(fd, parent, watch_onlydir | watch_child_events | watch_parent_events);
+    if mark < 0 {
+        if *__errno_location() == watch_no_entry { return ScriptWatchStatus.Ok; }
+        dprintf(2, "script watch inotify_add_watch on %s (check directory access and per-user watch limit): %s\n",
+            parent, strerror(*__errno_location()));
+        return ScriptWatchStatus.Io;
+    }
+    *wd = mark;
+    return ScriptWatchStatus.Ok;
+}
+
 // The kernel interns equal directory inodes on the same instance (including
 // path aliases). A lost directory or overflow may hide a parent replacement.
 // Retire this entire queue and resample every lexical path on a fresh instance.
@@ -114,7 +172,10 @@ fn script_linux_dispatch(set: ScriptLinuxSet*, data: u8*, size: usize): ScriptWa
     while at < size {
         var event = watch_record(data, size, &at);
         if event == null { return ScriptWatchStatus.Io; }
-        if (event.mask & (watch_lost | watch_overflow)) != 0 {
+        // Removing one name of a hard-linked symlink can give IN_ATTRIB
+        // without IN_DELETE_SELF. File events from a directory have a name.
+        var link_attrib = event.length == 0 && (event.mask & (watch_attrib | watch_isdir)) == watch_attrib;
+        if link_attrib || (event.mask & (watch_lost | watch_overflow)) != 0 {
             var closed = script_linux_close_queue(set);
             for (var i: usize = 0; i < set.count; i++) { set.sources[i].wd = 0; }
             return closed ? ScriptWatchStatus.Waiting : ScriptWatchStatus.Io;
@@ -148,7 +209,8 @@ fn script_linux_read_events(set: ScriptLinuxSet*): ScriptWatchStatus {
 }
 
 fn script_linux_timeout(set: ScriptLinuxSet*, timeout: i32): i32 {
-    if set.unreported_change { return 0; }
+    // A retired queue has no fd that can wake the next rearm.
+    if set.unreported_change || (!set.armed && set.count != 0) { return 0; }
     for (var i: usize = 0; i < set.count; i++) {
         if set.sources[i].wd == 0 || set.sources[i].pending {
             if timeout < 0 || timeout > 100 { return 100; }
@@ -186,15 +248,11 @@ fn script_linux_pump(set: ScriptLinuxSet*, t: ScriptWatchTicket, revision: u64, 
         var row = &set.sources[i];
         var sample = WatchStatus.Missing;
         if row.wd == 0 {
-            var wd = inotify_add_watch(set.fd, row.path.parent, watch_onlydir | watch_child_events | watch_parent_events);
-            if wd < 0 {
-                var error = *__errno_location();
-                if error != watch_no_entry {
-                    dprintf(2, "script watch inotify_add_watch on %s (check directory access and per-user watch limit): %s\n",
-                        row.path.parent, strerror(error));
-                    return ScriptWatchStatus.Io;
-                }
-            } else { row.wd = wd; row.pending = true; }
+            if row.parent_row == i {
+                var status = script_linux_arm(set.fd, row.path.parent, &row.wd);
+                if status != ScriptWatchStatus.Ok { return status; }
+            } else { row.wd = set.sources[row.parent_row].wd; }
+            row.pending = row.wd != 0;
         }
         var size: usize = 0;
         if row.wd != 0 {

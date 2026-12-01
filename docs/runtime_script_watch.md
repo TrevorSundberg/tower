@@ -74,6 +74,13 @@ Measurements in the journal cover a single key.
 | macOS, Windows, or Linux polling | Enumerate the selected keys each polling tick. Call `script_poll_path` with the exact path, a fresh revision and a byte limit. Use `host.driver_input_windows` on Windows. On Linux and macOS use `host.driver_input_posix`, the matching `host.driver_file_*` and `host.driver_stat_*` modules for the target ABI. Windows uses the existing ANSI path convention and shares read, write and delete access. A regular-file open and counted read occur on each tick. |
 | Browser | Import `host.script_watch_vfs` in the service's Wasm instance. Its `script_vfs_push(owner, epoch, key, revision, now, present, pointer, length)` export takes i64 arguments as JS BigInts. Copy payload bytes into reachable instance memory before calling. The bytes can be reused immediately after return. A deletion carries false and zero length. The host schedules a flush after the quiet interval. |
 
+On Linux a directory symlink in a subscribed lexical parent also gets a
+mark on the link itself. Replacing that link wakes the queue even when the
+former target stays in place. On rearm the collector follows the current
+parent and samples the subscribed names. Equal bytes keep the service idle,
+including when the new directory inode differs. An independently subscribed
+path to the old directory still receives its own edits.
+
 The native backends read one opened regular file to EOF. Rename-over-target
 preserves that observation. Concurrent in-place writes can race the read.
 A multi-file batch contains independently observed images. `Io` reports an

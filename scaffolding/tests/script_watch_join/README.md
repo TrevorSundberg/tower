@@ -62,6 +62,7 @@ c=$SDK/towerc
 "$c" "$t/input_replay.tower" --jobs 1 -o "$out/input_replay"
 "$c" "$t/grammar_replay.tower" --jobs 1 -o "$out/grammar_replay"
 "$c" "$t/retired_import_replay.tower" --jobs 1 -o "$out/retired_import_replay"
+"$c" "$t/symlink_replay.tower" --jobs 1 -o "$out/symlink_replay"
 TOWER_PAIR_SETUP=1 "$out/install/app"
 cp -a "$out/install" "$out/edits"
 (cd "$out/edits" && timeout 90 "$out/replay")
@@ -80,6 +81,17 @@ checks each complete stdout line, the cold process exit, silence after
 the duplicate rename, and EOF after quit. It writes into the disposable
 copy. Setup mode checks the initial fixture, including the first
 post-publication service turn which arms the discovered paths.
+
+To check a native watch service containing the directory symlink repair,
+copy the installation once more and run the retarget replay. It replaces
+`scripts/common` by rename while keeping both targets, checks each
+snapshot with `./cold`, and keeps two apps live across the equal-byte
+replacement.
+
+```bash
+cp -a "$out/install" "$out/links"
+(cd "$out/links" && timeout 90 "$out/symlink_replay")
+```
 
 With an installed SDK containing the repaired native watch service, run the
 refused-read regression in a fresh fixture installation:

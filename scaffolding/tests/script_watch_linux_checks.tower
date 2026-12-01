@@ -182,3 +182,43 @@ fn check_partial_rearm(): void {
     assert(unlink("leaf") == 0 && unlink("blocked/leaf") == 0 && rmdir("blocked") == 0);
 }
 watch_fixture(check_partial_rearm);
+
+// Keep an independent reader on the former target and another hard link to
+// the symlink inode. The nested parent also exercises a trailing slash.
+extern fn symlink(target: u8*, path: u8*): i32;
+extern fn link(from: u8*, to: u8*): i32;
+fn check_link_replacement(): void {
+    assert(mkdir("one", 448) == 0 && mkdir("one/dir", 448) == 0);
+    assert(mkdir("two", 448) == 0 && mkdir("two/dir", 448) == 0);
+    assert(driver_write_file("one/dir/leaf", "A", 1) && driver_write_file("two/dir/leaf", "A", 1));
+    assert(symlink("one", "selected") == 0 && link("selected", "held") == 0);
+    var paths: ScriptLinuxPath[2] = {{key: 1, parent: "selected/dir/", name: "leaf"},
+        {key: 2, parent: "one/dir/", name: "leaf"}};
+    var set: ScriptLinuxSet = default;
+    var m: ScriptMirror = default;
+    defer script_mirror_close(&m);
+    var scratch: u8[8];
+    var room = sizeof(decltype(scratch));
+    assert(script_linux_dependencies(&set, 1, &paths[0], sizeof(decltype(paths)) / sizeof(ScriptLinuxPath)) == ScriptWatchStatus.Ok);
+    var t = script_ticket(&set.controller);
+    assert(script_linux_pump(&set, t, 1, 1, &scratch[0], room) == ScriptWatchStatus.Ok);
+    assert(script_publish(&set.controller, t, &m) == ScriptWatchStatus.Ok && m.edits == 2);
+    assert(set.sources[0].wd == set.sources[1].wd);
+    assert(symlink("two", "next") == 0 && rename("next", "selected") == 0);
+    var wake = false;
+    assert(script_linux_poll(&set, -1, 1000, &wake) == 1 && !wake, "link replacement did not wake the queue");
+    assert(script_linux_pump(&set, t, 2, 2, &scratch[0], room) == ScriptWatchStatus.Waiting);
+    assert(script_linux_timeout(&set, -1) == 0);
+    assert(script_linux_pump(&set, t, 3, 3, &scratch[0], room) == ScriptWatchStatus.Idle);
+    assert(script_publish(&set.controller, t, &m) == ScriptWatchStatus.Idle && m.edits == 2);
+    assert(set.sources[0].wd != set.sources[1].wd);
+    assert(driver_write_file("one/dir/leaf", "B", 1) && driver_write_file("two/dir/leaf", "C", 1));
+    assert(script_linux_pump(&set, t, 4, 4, &scratch[0], room) == ScriptWatchStatus.Ok);
+    assert(script_publish(&set.controller, t, &m) == ScriptWatchStatus.Ok && m.edits == 4);
+    assert(m.rows[1].bytes.data[0] == *"C" && m.rows[2].bytes.data[0] == *"B");
+    assert(script_linux_cancel(&set, t) == ScriptWatchStatus.Ok);
+    assert(unlink("held") == 0 && unlink("selected") == 0);
+    assert(unlink("one/dir/leaf") == 0 && rmdir("one/dir") == 0 && rmdir("one") == 0);
+    assert(unlink("two/dir/leaf") == 0 && rmdir("two/dir") == 0 && rmdir("two") == 0);
+}
+watch_fixture(check_link_replacement);

@@ -1,0 +1,64 @@
+import replay_client;
+
+extern fn mkdir(path: u8*, mode: u32): i32;
+extern fn symlink(target: u8*, path: u8*): i32;
+
+fn select_directory(target: u8*): void {
+    assert(symlink(target, "scripts/.next") == 0 && rename("scripts/.next", "scripts/common") == 0);
+}
+
+fn quiet(a: App*, label: u8*, accepted: u8*): void {
+    assert(!readable(a, 500), label);
+    record_cold(label, accepted, false);
+}
+
+var old_path = "scripts/first/shared.tower";
+var new_path = "scripts/second/shared.tower";
+var eight = "import tower; fn offset(): usize { return 8; }\n";
+var nine = "import tower; fn offset(): usize { return 9; }\n";
+assert(mkdir("scripts/first", 448) == 0 && mkdir("scripts/second", 448) == 0);
+assert(rename("scripts/shared.tower", old_path) == 0);
+save(new_path, eight);
+save("scripts/adjust.tower", "import tower; import \"common/shared.tower\"; fn adjusted(v: u8): usize { return convert(usize, v) + offset(); }\n");
+select_directory("first");
+
+var initial = "pair=1/1 values=18/25 sum=43 score=86 independent=14 compiles=1/1 guests=1/1 host=1/1/1 last_join=1/1\n";
+var switched = "pair=2/2 values=21/28 sum=49 score=98 independent=14 compiles=2/2 guests=1/1 host=1/1/0 last_join=2/2\n";
+var edited = "pair=3/3 values=22/29 sum=51 score=102 independent=14 compiles=3/3 guests=1/1 host=1/1/0 last_join=3/3\n";
+var final_line = "pair=4/4 values=21/28 sum=49 score=98 independent=14 compiles=4/4 guests=1/1 host=1/1/0 last_join=4/4\n";
+var start = now_us();
+var a = launch();
+record(&a, "initial", start, initial, false);
+quiet(&a, "armed-idle", initial);
+
+start = now_us();
+select_directory("second");
+record(&a, "changed-retarget", start, switched, false);
+start = now_us();
+save(new_path, nine);
+record(&a, "current-edit", start, edited, false);
+save(old_path, nine);
+quiet(&a, "former-edit", edited);
+
+// This owner starts with marks on the second tree. Returning to the first
+// tree cannot accidentally reuse a mark left there at the first launch.
+start = now_us();
+var b = launch();
+var second_initial = "pair=1/1 values=22/29 sum=51 score=102 independent=14 compiles=1/1 guests=1/1 host=1/1/1 last_join=1/1\n";
+record(&b, "second-owner", start, second_initial, false);
+
+// Both directories now have the same bytes, and both inodes remain live.
+select_directory("first");
+quiet(&a, "equal-retarget", edited);
+quiet(&b, "second-equal-retarget", second_initial);
+start = now_us();
+save(old_path, eight);
+record(&a, "equal-then-edit", start, final_line, false);
+record(&b, "second-equal-then-edit", start, switched, false);
+finish(&a);
+save(new_path, eight);
+quiet(&b, "former-after-equal", switched);
+start = now_us();
+save(old_path, nine);
+record(&b, "survivor", start, edited, false);
+finish(&b);
