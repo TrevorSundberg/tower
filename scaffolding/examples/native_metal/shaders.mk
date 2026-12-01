@@ -1,4 +1,4 @@
-# Linux x64. Invoke from an output directory; only draw.metal goes to the Mac.
+# Linux x64. Invoke from an output directory. The Mac consumes the .metal assets.
 recipe := $(abspath $(lastword $(MAKEFILE_LIST)))
 example := $(dir $(recipe))
 sources := $(abspath $(example)/../..)
@@ -12,7 +12,10 @@ CROSS_LIBDIR ?= /usr/lib/x86_64-linux-gnu
 cross := $(CROSS_LIBDIR)/libspirv-cross-c-shared.so.0
 cross_hash := 9ae0f964e6670dfef0d7166481cf741793294bea0f416e25d6dfb018fd007e10
 indirect := $(sources)/examples/shader_indirect/shaders
-.DEFAULT_GOAL := draw.metal
+color := $(sources)/examples/shader_vertex_color
+.DEFAULT_GOAL := shaders
+.PHONY: shaders
+shaders: draw.metal vertex.metal fragment.metal three_quarter/vertex.metal three_quarter/fragment.metal
 .DELETE_ON_ERROR:
 
 translate.o: $(example)translate.tower $(tc) $(recipe)
@@ -27,12 +30,12 @@ translate: translate.o translate_runtime.o $(host_runtime) $(cross) $(startup) $
 	$(tc) --jobs 1 --link-executable translate.o translate_runtime.o $(cross) --sysroot $(SYSROOT) -o $@
 	@printf '%s: %s\n' '$@' '$^' > $@.d
 
-# Metal export, Tower source, Vulkan stage, Tower export, optional fragment push-buffer index.
+# Metal export, Tower source, Vulkan stage, Tower export, optional push slot, optional standalone asset (host entry main).
 define shader
 $(1).spv: $(2) $(tc) $(recipe)
 	$(tc) $$< --jobs 1 --target vulkan1.1 --shader-stage $(3) --entry $(4) --depfile $$@.d -o $$@
-$(1).msl: $(1).spv translate
-	LD_LIBRARY_PATH="$(CROSS_LIBDIR):$$$$LD_LIBRARY_PATH" ./translate $$< $(3) $(1) $$@ $(5)
+$(or $(6),$(1).msl): $(1).spv translate
+	LD_LIBRARY_PATH="$(CROSS_LIBDIR):$$$$LD_LIBRARY_PATH" ./translate $$< $(3) $(if $(6),main,$(1)) $$@ $(5)
 entries += $(1)
 endef
 $(eval $(call shader,vertex_count,$(indirect)/count.tower,compute,vertex_count))
@@ -44,5 +47,15 @@ $(eval $(call shader,bound_vertex,$(sources)/examples/shader_vertex_color/vertex
 
 draw.metal: $(addsuffix .msl,$(entries))
 	cat $^ > $@.tmp && mv $@.tmp $@
+
+$(eval $(call shader,perspective_vertex,$(color)/smooth_vertex.tower,vertex,perspective,,vertex.metal))
+$(eval $(call shader,smooth_fragment,$(color)/smooth_fragment.tower,fragment,pixel,,fragment.metal))
+$(eval $(call shader,three_quarter_fragment,$(color)/literal_factors.tower,fragment,three_quarters,,three_quarter/fragment.metal))
+
+three_quarter:
+	mkdir -p $@
+three_quarter/fragment.metal three_quarter/vertex.metal: | three_quarter
+three_quarter/vertex.metal: vertex.metal
+	cp $< $@
 
 -include translate.o.d translate.d $(addsuffix .spv.d,$(entries))

@@ -14,6 +14,9 @@ on:
       - 'scaffolding/examples/native_metal/**'
       - 'scaffolding/examples/shader_indirect/shaders/*.tower'
       - 'scaffolding/examples/shader_vertex_color/vertex.tower'
+      - 'scaffolding/examples/shader_vertex_color/smooth_vertex.tower'
+      - 'scaffolding/examples/shader_vertex_color/smooth_fragment.tower'
+      - 'scaffolding/examples/shader_vertex_color/literal_factors.tower'
       - 'scaffolding/examples/playground_indirect/main.tower'
       - 'scaffolding/examples/playground_vertex_color/main.tower'
       - 'scaffolding/examples/shader_vertex_color/webgpu/perspective/main.tower'
@@ -47,11 +50,13 @@ jobs:
           mkdir -p "$out"
           PATH="/usr/lib/llvm-19/bin:$PATH" make -C "$out" -f "$PWD/scaffolding/examples/native_metal/Makefile" -j2 objects
           receipt=build/metal-package/window
-          mkdir "$receipt"
+          mkdir -p "$receipt/three_quarter"
           cp "$out"/{indirect,vertex_color,perspective,pixels,runtime}.o "$out"/{indirect,runtime}.asan.ll "$receipt/"
-          cp build/metal-package/draw.metal "$receipt/"
+          shaders=build/metal-package.shaders
+          cp "$shaders"/{draw,vertex,fragment}.metal "$receipt/"
+          cp "$shaders"/three_quarter/{vertex,fragment}.metal "$receipt/three_quarter/"
           git rev-parse HEAD > "$receipt/revision"
-          (cd "$receipt" && sha256sum *.o *.asan.ll draw.metal revision > SHA256SUMS)
+          (cd "$receipt" && sha256sum *.o *.asan.ll {draw,vertex,fragment}.metal three_quarter/{vertex,fragment}.metal revision > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
           name: metal-objects

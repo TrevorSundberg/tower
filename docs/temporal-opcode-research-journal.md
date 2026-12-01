@@ -173500,3 +173500,89 @@ Packet `3384df2d` has SHA-256 `aa1d1e9a7d83c373a436d6801c9c2c4fcd95021f1708b9bf5
 An older ABI-3 compiler can be selected in the editor. The portable image from `ee0bc029` has no `tw_exec_stream_foundation` export. The new execution worker attempted that call unconditionally for Base64 and aborted before execution. A worker-message transport check reproduced the exception with that image's export table. Checking the capability at the frontend and passing the full-run reason to sibling backends let all three message paths finish without a replay receipt. An error from an existing formatter still propagated. This check used a stub guest and the export tables of the actual releases. It covers dispatch and status reporting. Browser output and timing measurements above belong to the worker's qualified candidate.
 
 The publisher reproduced the candidate execution-worker bundle and source map byte for byte with pinned esbuild before applying the capability check. Only that worker and map require rebundling. During review the public receipt still identified `1491722084cf3ed8a3b8a26d367b996049080163`, and its catalog returned the previous two-file project. Source-trace mode continues to execute the original Graph in full.
+### Generating the standalone Metal perspective libraries
+
+Rendering assignment `3481cb47`, host 4, started from `db79ff2c`, a
+descendant of published `ac3b1e7a`. The `9d367cc3` input archive matched
+receipt SHA-256 `e8dacb9d5ebca98f563ec75516b60b05359d77b310b5d3f87ec5ec23bd493a0d`.
+Its member checks, Git bundle prerequisite and both package manifests passed.
+The baseline six-entry draw library reproduced its receipt byte for byte.
+
+The perspective application opens logical assets `vertex` and `fragment`
+and requests `main` in each library. Previously its runner changed into
+the source checkout to find two handwritten MSL files. The Linux recipe
+now compiles the same Tower exports as the Vulkan and browser projects.
+SPIRV-Cross renames the internal stage to `tower_stage`; the translator
+marks the unique stage definition with the MSL 2.2 host name `main`.
+The native package transfers both generated files. The runner repeats the
+same application with the checked three-quarter fragment in a separate
+asset directory. Both processes keep the existing drawable presentation gate.
+[Build recipe, interface and native invocation](../scaffolding/examples/native_metal/README.md#build-and-run)
+
+The vertex and fragment SPIR-V compared equal to the modules in the
+committed Win64 perspective package. Reflection reports signed int2 at 0
+and float at 1. The descriptor in the unchanged Metal provider fetches
+short2 and float from separate four-byte strides. Generated MSL sign-extends
+the position components, flips clip Y once, passes the smooth float through
+location 0, and writes red at color 0 with opaque alpha. The original
+vertex.metal hashes to `f8295665b8cc5afd1b1261ecf7e972886ff825d033964d6ee5c8db26c7077e72`,
+fragment.metal to `4b25322df359e3ff2c09e0e04f2de309329ce7901e6773955addd6934d6a642f`,
+and the edited fragment to `d08a88038733e312b1ea997f0aa7882e25dfcdd28548fb8f51af76bab312429c`.
+
+Fresh output directories, warm filesystem cache, one sample per cell.
+Host 4 ran Debian 12 x64 on an i7-11700KF, 16 visible CPUs, quota 7.68,
+Linux bootstrap, LLVM 19.1.7, SPIRV-Tools 2023.1 and the pinned Debian
+SPIRV-Cross. Each compiler used one worker. GNU time reports elapsed,
+user+system and maximum child RSS. Parallel RSS excludes aggregate memory.
+
+| Recipe | make jobs | Wall s | User + system s | KiB |
+| --- | ---: | ---: | ---: | ---: |
+| Baseline draw | 1 | 1.41 | 1.20 + 0.18 | 92552 |
+| Candidate draw | 1 | 1.37 | 1.17 + 0.18 | 93436 |
+| Baseline draw | 4 | 0.46 | 1.38 + 0.21 | 92560 |
+| Candidate draw | 4 | 0.46 | 1.40 + 0.22 | 93160 |
+| Candidate including both libraries and edit | 1 | 1.90 | 1.64 + 0.25 | 93420 |
+| Candidate including both libraries and edit | 4 | 0.62 | 1.94 + 0.30 | 93012 |
+
+All nine SPIR-V binaries and all Metal source products compared byte for
+byte across job counts. Editing the pass-through fragment in an isolated
+source copy to multiply by 0.75 rebuilt only its SPIR-V and MSL, identical
+to the separately packaged three-quarter control. An undefined red failed
+twice (make exit 2), preserving the last successful MSL. Repair restored
+the original bytes followed by a clean make query. A stage mismatch failed
+before writing MSL. Independent touches of both translator objects, selected
+runtime IR, SPIRV-Cross shared object and four startup/libc inputs each
+caused one relink and then a clean invocation. The runtime-only change left
+the translator source object clean.
+
+On host 4 the existing `shader_vertex_color/check --factors` fixture selected
+the discrete NVIDIA GeForce RTX 3070, driver 615.71.09. The first loader run
+failed to create a Vulkan instance. Adding Debian libegl1 to the private tool
+directory let the NVIDIA ICD initialize. All five submissions signaled their
+fences, with zero validation warnings/errors. The three corresponding
+SPIR-V modules were identical to the Metal translator inputs. The Linux
+build of the native pixel checker accepted 2,048 pixels in each replay:
+
+| Vulkan input to the checker | Exact reds at the four probes | Nearest / adjacent / clear |
+| --- | --- | --- |
+| Original | 29, 60, 34, 58 | 154 / 6 / 1888 |
+| Vertex 1 red changed to 0.75 | 39, 81, 38, 68 | 156 / 4 / 1888 |
+| Fragment red multiplied by 0.75, original vertices | 22, 45, 26, 44 | 156 / 4 / 1888 |
+
+Both edits failed the original oracle. Changing only the first original probe
+from 29 to 30 also failed. The original and vertex-edit pair matched the
+recorded SHA-256 `976b5fecd78ba058b23f521fdda8d7753d147911da14e811bad1775a5b452454`.
+AddressSanitizer with leak detection passed all three translations and all
+three pixel modes with instrumented Tower objects and runtime on Linux.
+The vendor shared object is prebuilt. The Tower frontend has no source-level
+UBSan pass. These commands run serial callbacks in separate OS processes.
+
+For presentation diagnosis, the existing `7294bb23` comparison at `10dfbda8`
+collected correct drawable bytes from both Tower and the SDK clear on the
+same Apple Paravirtual display. Both command buffers completed, both windows
+were visible and unoccluded, and both callbacks reported presentedTime zero.
+That run predates these standalone generated libraries. Host 4 has no
+Apple Metal device or AppKit session. The manager's native job must compile
+and resolve both `main` entries, check the original and scaled captures, and
+record positive presentation for acceptance. No GPU timing was taken here.
+[Same-display native run](https://github.com/TrevorSundberg/tower/actions/runs/46622618198)

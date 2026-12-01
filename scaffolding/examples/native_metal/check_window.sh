@@ -14,19 +14,17 @@ example="$PWD/scaffolding/examples/native_metal"
 make -j2 -C "$out" -f "$example/Makefile" native 2>&1 | tee "$out/window-link.log"
 window_status=0
 run_window() {
-    local name=$1 assets=$2
+    local name=$1 assets=$2 app=${3:-$1}
     # Use only the drawable captured by this invocation, including on a retry.
     rm -f "$out/$name.rgba"
     local result=0
-    (cd "$assets" && MTL_DEBUG_LAYER=1 "$out/$name.window" "$out/$name.rgba") 2>&1 | tee "$out/$name.log" || result=$?
+    (cd "$assets" && MTL_DEBUG_LAYER=1 "$out/$app.window" "$out/$name.rgba") 2>&1 | tee "$out/$name.log" || result=$?
     echo "$name window exit $result" | tee -a "$out/$name.log"
     if (( result != 0 )); then window_status=$result; fi
     [[ -s "$out/$name.rgba" ]] || { echo "Missing $name drawable capture" >&2; return 1; }
 }
 for scene in indirect sdk_control vertex_color perspective; do
-    assets=$out
-    if [[ $scene == perspective ]]; then assets=$example; fi
-    run_window "$scene" "$assets"
+    run_window "$scene" "$out"
     if [[ $scene == indirect ]]; then
         grep -A1 -x 'Metal vertex count' "$out/$scene.log" | grep -qx '3'
         (cd "$out" && echo 'e98131bb0d205c7e4b198feca209cb9d8b6aa3ba0f9d40b553dbbcd42b189b9d  indirect.rgba' | shasum -a 256 -c -)
@@ -37,6 +35,9 @@ for scene in indirect sdk_control vertex_color perspective; do
     fi
     shasum -a 256 "$out/$scene.rgba" | tee -a "$out/$scene.log"
 done
+run_window perspective_scaled "$out/three_quarter" perspective
+"$out/check_pixels" perspective --three-quarter < "$out/perspective_scaled.rgba" | tee -a "$out/perspective_scaled.log"
+shasum -a 256 "$out/perspective_scaled.rgba" | tee -a "$out/perspective_scaled.log"
 for name in indirect sdk_control; do
     grep '^Metal adapter=' "$out/$name.log" > "$out/$name-session.txt"
     grep -E '^Metal display=[1-9][0-9]* ' "$out/$name.log" >> "$out/$name-session.txt"

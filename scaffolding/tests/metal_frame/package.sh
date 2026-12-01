@@ -8,11 +8,11 @@ testdir=scaffolding/tests/metal_frame
 guest=scaffolding/examples/playground_indirect/main.tower
 (cd "$kit" && sha256sum -c --quiet SHA256SUMS)
 mkdir -p "$out.shaders"
-make -C "$out.shaders" -f "$PWD/scaffolding/examples/native_metal/shaders.mk" -j2 draw.metal
+make -C "$out.shaders" -f "$PWD/scaffolding/examples/native_metal/shaders.mk" -j2 shaders
 cp "$out.shaders/draw.metal" "$out/draw.metal"
 git rev-parse HEAD > "$out/revision"
 sha256sum "$kit/towerc" "$kit/share/tower/runtime-macos-arm64.ll" "$testdir/draw.metal" \
-    "$guest" scaffolding/examples/shader_indirect/shaders/*.tower scaffolding/examples/shader_vertex_color/vertex.tower \
+    "$guest" scaffolding/examples/shader_indirect/shaders/*.tower scaffolding/examples/shader_vertex_color/{vertex,smooth_vertex,smooth_fragment,literal_factors}.tower \
     scaffolding/examples/native_metal/{shaders.mk,translate.tower} > "$out/inputs.sha256"
 triple=arm64-apple-macos11
 flags=(--bedrock scaffolding/bedrock.tower --foundation scaffolding/foundation.tower --target "$triple" --jobs 1)
