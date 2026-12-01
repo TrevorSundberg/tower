@@ -179027,3 +179027,37 @@ The changed stdout characters were `D → E` at byte 3 and `a → X` at byte 19.
 At the Tower boundary the driver calls `write_group` for every group, including a replay hit. Each accepted four-byte `platform_write` therefore has its own interval in the worker receipt before the pane paints it. No step joined the two changed bytes into a spanning interval. The measured behavior agrees with the editor's [write-highlighting contract](../playground/README.md#temporal-base64), so the change is confined to the [browser regression](../playground/tests/browser/source-trace.spec.mjs) and this record.
 
 Host 9 used an Intel Core i7-12700KF, CPUs 0–19, quota 9.6 CPUs, Node 24.22.3, Playwright 1.65.1 and Chromium 159.0.8154.6. One browser job ran at a time under the host timing lock. The four ordinary desktop/Pixel 7 emulation probes over the portable and shared profiles each ran five requests in two fresh contexts. Wall time was 5.54–5.96 s, user CPU 1.83–2.41 s, system CPU 0.54–0.70 s and maximum child RSS 179,916–200,224 KiB. These are functional probe costs. Production code and its allocation, concurrency and sanitizer scope are unchanged. Eight selected Base64 browser cases passed. After binding the new assertion to the individual write IDs, the four bracketed cases passed again. From the workspace root, with the matched site served locally, run `playground/node_modules/.bin/playwright test --config=playground/playwright.config.mjs source-trace.spec.mjs -g 'between two stdin edits' --workers=1`. The host packet contains both source freezes, commands, per-request worker traces, DOM marks, individual admissions, verification and resource logs. Hosted release qualification belongs to its existing assignment.
+
+### Typed D3D12 GetDesc in the Playground shader and script caches
+
+Rendering receipt `dda0624b-2fc0-4a82-9ab6-d4e615dcbbda` qualified the existing
+[Pages tree at 014d037a](https://github.com/TrevorSundberg/tower/tree/014d037a77fde057e580b0182f11334864c0e1ce).
+The manager checked all 119 evidence checksums and all 185 Git manifest assets.
+The ordinary builtin and the copy in `compiler/project.json` both contain the
+typed D3D12 binding at SHA-256 `a52b88184313835ffd30bdf2499a539f2efc6b5ebea10c35c643d151c46dbdd3`.
+All 90 builtin sources match their editable copies. The catalog has 19 projects,
+including `gpu_compute`. The recorded build sources are reachable from main.
+
+Slot 12 replayed both release packagers. Replacing only the binding made the
+four prior Pages graphics projects, three prior hosted graphics projects and
+both prepared-script cache keys miss. With the matched release, stock,
+restored and reopened graphics used zero shader compilations on Graph, Fast
+and LLVM. Editing the indirect count, the vertex colors and the perspective
+red value caused 5, 2 and 2 compilations respectively on each backend.
+The manager decoded all 26 screenshots from the second run, checked the
+sampled indirect and bound colors and the full 64×32 perspective frame hashes,
+and checked one submission per backend per Execute. All three prepared script
+executions printed 1, 20, 4 and 99 in order in both profiles. The desktop and
+Pixel 7 profiles ran on the same RTX 4070 Ti in Chromium mobile emulation.
+The evidence archive SHA-256 is `232835f3b2b619a03b524d7cf2af4b833d159100abdcf41b725dacc9f514b51a`.
+
+At manager review, the public receipt identified `80015c29` and archive
+`a758624142b7ece10bbcf4d5d1b41ab04decbc07d0cec190e70d1923da341045`.
+The served binding digest began `c7302572` and matched the public manifest.
+The Pages workflow for `62c23eb2` skipped publication. Public qualification
+requires a Jenkins-delivered archive containing the typed binding. This
+journal change reuses the qualified Git distribution and changes no runtime
+assets. Shared-pool job `1399a79a` takes the next independent Vulkan task,
+creating vertex and fragment modules from caller-supplied shader bytes.
+[Pages run](https://github.com/TrevorSundberg/tower/actions/runs/46712886141) ·
+[Live build receipt](https://tower-lang.org/kinmen-build.json)
