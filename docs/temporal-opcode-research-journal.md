@@ -178896,7 +178896,9 @@ Tower resumed, produced `0x3f800000` and returned with the new state intact.
 The corpus passed under MXCSR `1f80, 3f80, 5f80, 7f80, 1fc0, 9f80, dfc0,
 6050` with exact restoration after each run. The last setting includes
 unmasked exceptions and a preexisting underflow flag. The unoptimized
-native path passed the same checks. A separately linked Wasm32 corpus ran
+native path passed the same checks. Four pthread callers also ran the corpus
+after a shared start barrier. Each got zero mismatches and read back its own
+MXCSR (6050, 9f80, 3fc0 and 5f80 respectively). A separately linked Wasm32 corpus ran
 in Node 24.22.3 with integer transport for the result bits.
 
 The three GNU x64 triple spellings passed execution. The Wasm32 Draw
