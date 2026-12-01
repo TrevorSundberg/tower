@@ -1,0 +1,8 @@
+import tower;
+
+export fn scatter_words(words: u32*): void {
+    var input = words[3];
+    words[0] = input + 1;
+    words[1] = input ^ 255;
+    words[2] = input * 17;
+}

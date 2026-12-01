@@ -22,3 +22,6 @@ fn word_dispatch_error(local: WordWorkgroup, groups: WordWorkgroup, bytes: u64):
     if bytes % convert(u64, sizeof(u32)) != 0 || words > bytes / convert(u64, sizeof(u32)) { return "short or unaligned word storage binding"; }
     return null;
 }
+
+// One read/write storage array with word addresses supplied by the checked body.
+struct IndexedWordStorage { group: u32; binding: u32; }

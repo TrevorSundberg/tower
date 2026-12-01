@@ -19,6 +19,7 @@ struct DriverOptions {
     entry: u8*;
     shader_stage: u8*;
     workgroup_size: u8*;
+    indexed_storage: u8*;
     shader_asset: u8*;
     shader_tools: u8*;
     cc: u8*;

@@ -71,3 +71,6 @@ Playground, edit `transforms.tower`, and execute. The ordinary Tower application
 dispatches nine workgroups and checks the complete guarded buffer. The native
 runner compiles the same function to Vulkan SPIR-V and runs the same application.
 [Source ZIP, native build and hardware checks](webgpu/README.md)
+
+The [indexed storage fixture](indexed/README.md) uses the offline provider-selected
+driver to compile an exported `fn(u32*): void` with explicit word accesses.

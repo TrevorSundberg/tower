@@ -1,5 +1,6 @@
 import tower;
 import driver_spirv;
+import .library.graphics.word_grid;
 import .library.graphics.shader_package;
 import driver_platform;
 import driver_paths;
@@ -157,12 +158,41 @@ fn driver_shader_binary(request: DriverRequest*, format: ShaderArtifact, tools: 
     return status;
 }
 
+// Consume two complete decimal u32 fields. The device owns its binding limits.
+fn shader_coordinate(cursor: u8**, delimiter: u8, result: u32*): bool {
+    var p = *cursor;
+    if *p < *"0" || *p > *"9" { return false; }
+    var value: u64 = 0;
+    while *p >= *"0" && *p <= *"9" {
+        value = value * 10 + convert(u64, *p - *"0");
+        if value > convert(u64, ~convert(u32, 0)) { return false; }
+        p++;
+    }
+    if *p != delimiter { return false; }
+    *result = convert(u32, value);
+    *cursor = p + 1;
+    return true;
+}
+
 fn driver_package_shader(request: DriverRequest*, program: SemanticProgram*): i32 {
     var options = request.options;
     var asset: ShaderAsset = { target: options.target, module: options.shader_asset, entry: options.entry, ..default };
     var tools: ShaderTools = default;
     defer bytes_dispose(&tools.library_env);
-    if !driver_shader_format(request, &asset) || !driver_shader_tools(request, asset.format, &tools) { return 1; }
+    if !driver_shader_format(request, &asset) { return 1; }
+    var layout: IndexedWordStorage;
+    var indexed: IndexedWordStorage* = null;
+    var coordinates = options.indexed_storage;
+    if coordinates != null {
+        if asset.format == ShaderArtifact.D3D12Dxil {
+            driver_error("Indexed word storage requires a Vulkan or WebGPU provider", ""); return 1;
+        }
+        if !shader_coordinate(&coordinates, *":", &layout.group) || !shader_coordinate(&coordinates, 0, &layout.binding) {
+            driver_error("Expected --indexed-storage group:binding as decimal u32 values, got ", options.indexed_storage); return 1;
+        }
+        indexed = &layout;
+    }
+    if !driver_shader_tools(request, asset.format, &tools) { return 1; }
     var receipt: ByteBuffer = default;
     defer bytes_dispose(&receipt);
     if !driver_text(&receipt, options.output) || !driver_text(&receipt, ".manifest") || !host_text_terminate(&receipt) {
@@ -177,8 +207,8 @@ fn driver_package_shader(request: DriverRequest*, program: SemanticProgram*): i3
     var code: ByteBuffer = default; defer bytes_dispose(&code);
     var unknown = ~convert(usize, 0);
     var start = unknown;
-    var error = emit_word_shader(program, asset.entry, &code, WordShaderStage.Compute,
-        browser ? ShaderProfile.WebGPU : ShaderProfile.Vulkan, &start, browser ? &wgsl : null);
+    var error = emit_word_shader_layout(program, asset.entry, &code, WordShaderStage.Compute,
+        browser ? ShaderProfile.WebGPU : ShaderProfile.Vulkan, &start, browser ? &wgsl : null, {ScalarWordEdge, ScalarWordEdge, 1}, indexed);
     if error != null {
         if start == unknown {
             driver_message(2, options.source, ": ", false); driver_error(error, ""); return 1;
@@ -195,7 +225,7 @@ fn driver_package_shader(request: DriverRequest*, program: SemanticProgram*): i3
     defer driver_platform_remove(binary.data);
     var status = driver_shader_binary(request, asset.format, &tools, &code, binary.data);
     if status != 0 { driver_error("Cannot finalize shader ", asset.module); return status; }
-    if !driver_read_file(binary.data, &data) || !shader_manifest(&metadata, &asset, data.data, data.length) {
+    if !driver_read_file(binary.data, &data) || !shader_storage_manifest(&metadata, &asset, data.data, data.length, indexed) {
         driver_error("Invalid finalized shader for ", asset.module); return 1;
     }
     if !driver_spirv_stage(receipt.data, &manifest) { return 1; }

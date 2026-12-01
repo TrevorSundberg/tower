@@ -3,6 +3,7 @@ import library.testing;
 import library.bytes;
 import library.bytes_types;
 import shader_package;
+import word_grid;
 
 // The manifest is supplied by the trusted install. Exercise the exact bytes
 // checked by the loader, including the last LF and a change to the artifact.
@@ -51,4 +52,25 @@ test() {
     assert(!shader_dxil_compute(&data[0], size));
     data[28] = 255;
     assert(!shader_dxil_compute(&data[0], size));
+}
+
+test() {
+    var asset: ShaderAsset = {target: "wasm32-unknown-unknown", format: ShaderArtifact.BrowserWgsl,
+        module: "words", entry: "update"};
+    var indexed: IndexedWordStorage = {group: 0, binding: 0};
+    var receipt: ByteBuffer = default;
+    defer bytes_dispose(&receipt);
+    var sample: u8[2] = {1, 2};
+    var data = &sample[0];
+    var size = sizeof(decltype(sample));
+    assert(shader_storage_manifest(&receipt, &asset, data, size, &indexed));
+    var pin: ShaderHex;
+    assert(shader_digest(receipt.data, receipt.length, &pin));
+    assert(shader_storage_matches(&asset, &pin[0], receipt.data, receipt.length, data, size, &indexed));
+    assert(!shader_asset_matches(&asset, &pin[0], receipt.data, receipt.length, data, size));
+    indexed.group++;
+    assert(!shader_storage_matches(&asset, &pin[0], receipt.data, receipt.length, data, size, &indexed));
+    indexed.group--;
+    indexed.binding++;
+    assert(!shader_storage_matches(&asset, &pin[0], receipt.data, receipt.length, data, size, &indexed));
 }

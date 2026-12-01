@@ -57,6 +57,9 @@ export fn driver_prepare(options: DriverOptions*, argc: usize, argv: u8**, targe
         || options.shader_stage == null || !driver_same(options.shader_stage, "compute")) {
         driver_error("--emit shader requires --providers, --shader-asset, --shader-stage compute and -o", ""); return 1;
     }
+    if !package && options.indexed_storage != null {
+        driver_error("--indexed-storage requires --emit shader", ""); return 1;
+    }
     if !package && (options.shader_asset != null || options.shader_tools != null) {
         driver_error("--shader-asset and --shader-tools require --emit shader", ""); return 1;
     }

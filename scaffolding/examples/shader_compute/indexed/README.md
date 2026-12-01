@@ -1,0 +1,100 @@
+# One indexed read/write storage buffer
+
+An offline compute package can bind the pointer parameter of an exported
+`fn(u32*): void` to a runtime array of four-byte unsigned words. Supply the decimal group and
+binding to the selected Vulkan or WebGPU target with `--indexed-storage G:B`.
+The package records those coordinates and `addressing=indexed` in its pinned
+manifest. Use `shader_storage_matches` with the expected `IndexedWordStorage`
+when checking it at installation. Omitting the option selects the existing scalar
+`fn(u32): u32` transform, including its implicit global-X load and store.
+
+[The fixture](words.tower) uses the resource shape reported by Draw. Its test
+arithmetic reads word 3 once and writes `x + 1`, `x ^ 255`, and `x * 17` to
+words 0, 1 and 2. All operations wrap in u32. Draw's downstream arithmetic is
+still unspecified. The device entry is `main`, local size is (1,1,1), and the
+caller dispatches (1,1,1). Bind exactly 16 bytes at offset zero in the 28-byte
+buffer at group 3, binding 23. The final three words are unbound guards.
+
+Supported addresses include word literals representable in u32, checked u32
+index expressions, copies of the storage pointer and dereferences of saved
+element addresses. Reads observe preceding stores. The caller must supply all
+accessed elements and avoid concurrent conflicting accesses. Indexing relative
+to a saved interior pointer, arbitrary pointer arithmetic, control flow, and
+multiple resources are outside this profile.
+
+## Emit and inspect
+
+Use the Linux x64 development build, the checked-in provider catalog and
+SPIRV-Tools. From the checkout root with Bash, select an SDK containing
+`bin/spirv-as` and `bin/spirv-val`. For Debian system tools use `SDK=/usr`.
+
+```bash
+set -eu
+root=$PWD
+bash playground/scripts/build_linux_x64.sh build/indexed-compiler
+TC="$root/build/indexed-compiler/towerc"
+SDK=${SDK:-/usr}
+S="$root/scaffolding"
+ex="$S/examples/shader_compute/indexed"
+work=$(mktemp -d)
+cd "$work"
+stage=("$ex/words.tower" --emit shader --providers "$S/library/graphics/providers/catalog.tower"
+       --shader-stage compute --entry scatter_words --shader-asset words --indexed-storage 3:23 --jobs 1)
+"$TC" "${stage[@]}" --target x86_64-pc-linux-gnu --api vulkan --shader-tools "$SDK" -o words.spv
+"$TC" "${stage[@]}" --target wasm32-unknown-unknown --webidl -o words.wgsl
+"$SDK/bin/spirv-val" --target-env vulkan1.1 words.spv
+"$SDK/bin/spirv-dis" words.spv
+cat words.wgsl words.*.manifest
+```
+
+The SPIR-V has one StorageBuffer, array stride 4, descriptor set 3 and binding
+23. Four access chains select the block's member zero followed by array indices
+3, 0, 1 and 2. The first chain feeds a load and the others feed stores.
+
+## Run both inputs
+
+The Linux fixture uses Tower's Vulkan libraries, a host-visible storage buffer,
+a transfer upload and a compute-to-host barrier. The checked fence precedes
+mapping and noncoherent invalidation when required. The host keeps all submitted
+resources live through completion. Install the Vulkan validation layer, loader
+and matching Clang. Install the Playground's pinned Playwright dependencies
+and Chromium headless shell for the WebGPU replay (`npm ci` followed by
+`npx playwright install chromium-headless-shell` in `playground`).
+Run the following from the same temporary directory and shell.
+
+```bash
+cc=${CC:-clang}
+"$cc" -O2 -ffunction-sections -fdata-sections -c "$(dirname "$TC")/share/tower/runtime-host-linux-x64.ll" -o runtime.o
+objcopy --localize-symbol main runtime.o
+for name in cpu vulkan; do
+  "$TC" "$ex/$name.tower" --jobs 1 --library --target x86_64-pc-linux-gnu \
+    --bedrock "$S/bedrock.tower" --foundation "$S/foundation.tower" -o "$name.o"
+done
+"$cc" -Wl,--gc-sections cpu.o runtime.o -o cpu
+"$cc" -Wl,--gc-sections vulkan.o runtime.o -l:libvulkan.so.1 -latomic -o vulkan
+for k in a b; do
+  ./cpu "$k" input > "$k.input"
+  ./cpu "$k" expected > "$k.cpu"
+  ./vulkan words.spv "$k.input" "$k.vulkan"
+  cmp "$k.cpu" "$k.vulkan"
+  node "$ex/webgpu.mjs" words.wgsl "$k.input" "$k.cpu" "$k.webgpu"
+  cmp "$k.cpu" "$k.webgpu"
+done
+```
+
+Chromium compiles the emitted WGSL and checks its compilation messages before
+creating the pipeline. The fixture requests four bind groups and a binding
+limit of at least 24. It submits one dispatch and a full-buffer copy, waits
+for queue completion and maps the copy. It prints the adapter, granted limits
+and bytes. On headless Linux supply a working display such as Xvfb and set
+`CHROMIUM` to select a local headless-shell executable if needed.
+
+| Input word 3 | Expected words 0, 1, 2 in hex | Full 28-byte SHA-256 |
+| --- | --- | --- |
+| fffffff0 | fffffff1, ffffff0f, fffffef0 | `42109dece82f475fa1dd6d34fc120b201409f4be7a2c9f9ca36d0954814906d9` |
+| 12345678 | 12345679, 12345687, 3579bdf8 | `888bcc640485c6b0f5f18f88b0c6decec2ad4a1b4403534da9c291a04a2a4b6e` |
+
+Words 0–2 initially hold 11, 22 and 33. Both outputs retain word 3 and
+`deadbeef a5a5a5a5 5a5a5a5a`. The native CPU oracle, Vulkan and Chromium
+WebGPU on host 11 produced the listed hashes. The replay is compute-only.
+[Device, validation and compiler measurements](../../../../docs/temporal-opcode-research-journal.md#indexed-compute-storage-for-the-draw-resource-fixture)

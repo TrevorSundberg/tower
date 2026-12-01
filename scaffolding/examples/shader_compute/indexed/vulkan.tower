@@ -1,0 +1,110 @@
+import tower;
+import library.graphics.vulkan.counted_capture;
+import library.graphics.vulkan.counted_abi;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.readback_clear;
+import library.graphics.vulkan.readback_device;
+import library.graphics.vulkan.shader_module;
+import library.graphics.vulkan.counted_pipeline;
+import library.graphics.vulkan.counted_record;
+import library.graphics.vulkan.counted_device;
+import library.graphics.vulkan.validation_instance;
+import library.graphics.vulkan.readback_mapping;
+import library.graphics.vulkan.readback_completion;
+import library.graphics.vulkan.primary_command;
+import library.graphics.vulkan.command_begin;
+import library.graphics.vulkan.command_end;
+import library.graphics.vulkan.bound_buffer;
+import library.bytes;
+import host.driver_files;
+
+var FixtureGroup: u32 = 3;
+var FixtureBinding: u32 = 23;
+var PayloadWords: usize = 4;
+var MaxUpdateBytes: usize = 65536; // vkCmdUpdateBuffer command limit.
+var ShaderRead: u32 = 32;
+
+struct Replay { module: ByteBuffer; packet: ByteBuffer; output: u8*; }
+
+fn save_packet(r: Replay*, bytes: u8*): bool {
+    return driver_write_file(r.output, bytes, r.packet.length) || vk_failure("cannot save completed buffer");
+}
+
+fn run(instance: VkInstanceHandle*, r: Replay*): bool {
+    var physical: VkPhysicalDeviceHandle*;
+    var props: VkPhysicalDeviceProperties;
+    if !readback_select_physical(instance, 0, &props, &physical) { return false; }
+    if props.limits.maxBoundDescriptorSets <= FixtureGroup { return vk_failure("insufficient descriptor sets"); }
+    var ctx: ReadbackDevice = default;
+    if !readback_create_device(physical, VkComputeQueue, "no compute queue", null, &ctx) { return false; }
+    var device = ctx.device;
+    defer vkDestroyDevice(device, null);
+    var p: CountedPipelines = default;
+    defer counted_destroy_pipelines(device, &p);
+    var info: VkDescriptorSetLayoutCreateInfo = {sType: VkSetLayoutTag, ..default};
+    var empty: VkDescriptorSetLayoutHandle*;
+    if !vk_ok("empty layout", vkCreateDescriptorSetLayout(device, &info, null, &empty)) { return false; }
+    defer vkDestroyDescriptorSetLayout(device, empty, null);
+    var binding: VkDescriptorSetLayoutBinding = {binding: FixtureBinding, descriptorType: VkDescriptorStorageBuffer,
+        descriptorCount: 1, stageFlags: VkComputeShader, ..default};
+    info.bindingCount = 1;
+    info.pBindings = &binding;
+    var storage_layout: VkDescriptorSetLayoutHandle*;
+    if !vk_ok("storage layout", vkCreateDescriptorSetLayout(device, &info, null, &storage_layout)) { return false; }
+    p.bindings = storage_layout;
+    var sets: VkDescriptorSetLayoutHandle*[FixtureGroup + 1];
+    for (var i: u32 = 0; i < FixtureGroup; i++) { sets[i] = empty; }
+    sets[FixtureGroup] = p.bindings;
+    var layout: VkPipelineLayoutCreateInfo = {sType: VkPipelineLayoutTag, setLayoutCount: FixtureGroup + 1, pSetLayouts: &sets[0], ..default};
+    var pipeline_layout: VkPipelineLayoutHandle*;
+    if !vk_ok("pipeline layout", vkCreatePipelineLayout(device, &layout, null, &pipeline_layout)) { return false; }
+    p.layout = pipeline_layout;
+    var module: VkShaderModuleHandle* = null;
+    var made = vk_create_shader_module(device, bits(u32*, r.module.data), r.module.length / sizeof(u32), &module);
+    if !made.called { return vk_failure("invalid shader module inputs"); }
+    if !vk_ok("create shader", made.result) { return false; }
+    defer vkDestroyShaderModule(device, module, null);
+    var pipeline: VkComputePipelineCreateInfo = {sType: VkComputePipelineTag, layout: p.layout,
+        stage: {sType: VkShaderStageTag, stage: VkComputeShader, module: module, pName: "main", ..default}, ..default};
+    if !vk_ok("compute pipeline", vkCreateComputePipelines(device, null, 1, &pipeline, null, &p.compute)) { return false; }
+
+    var buffer: BoundBuffer = default;
+    if !vk_create_bound_buffer(&ctx, &buffer, convert(u64, r.packet.length), VkStorageBufferUsage | VkTransferDstUsage,
+        VkHostVisible, {create: "storage buffer", bind: "bind host-visible memory"}) { return false; }
+    defer vk_release_bound_buffer(device, &buffer);
+    if !counted_buffer_set(device, p.bindings, VkDescriptorStorageBuffer, FixtureBinding, buffer.handle, 0,
+        convert(u64, PayloadWords * sizeof(u32)), &p.pool, &p.set) { return false; }
+    var owner: PrimaryCommand = default;
+    if !vk_acquire_primary(device, ctx.family, VkCountedResetCommandBuffer, {create: "pool", allocate: "command"}, &owner) { return false; }
+    defer vk_release_primary(&owner);
+    var cmd = owner.command;
+    if !vk_ok("begin", tower_vk_command_begin_v1(cmd)) { return false; }
+    vkCmdUpdateBuffer(cmd, buffer.handle, 0, convert(u64, r.packet.length), bits(void*, r.packet.data));
+    counted_buffer_barrier(cmd, buffer.handle, VkStageTransfer, VkStageCompute, VkTransferWrite, ShaderRead | VkShaderWrite);
+    vkCmdBindPipeline(cmd, VkComputeBindPoint, p.compute);
+    vkCmdBindDescriptorSets(cmd, VkComputeBindPoint, p.layout, FixtureGroup, 1, &p.set, 0, null);
+    vkCmdDispatch(cmd, 1, 1, 1);
+    counted_buffer_barrier(cmd, buffer.handle, VkStageCompute | VkStageTransfer, VkStageHost, VkShaderWrite | VkTransferWrite, VkHostRead);
+    var submit: VkSubmitInfo;
+    if !vk_ok("end", tower_vk_command_end_for_submit_v1(&submit, &cmd, null, null, null)) { return false; }
+    var fence: VkFenceHandle*;
+    if !vk_create_unsignaled_fence(device, "fence", &fence) { return false; }
+    defer vkDestroyFence(device, fence, null);
+    if !vk_complete_submission(device, ctx.queue, fence, vkQueueSubmit(ctx.queue, 1, &submit, fence),
+        {submit: "submit", submitted: "submitted", wait: "wait", signaled: "fence signaled"}) { return false; }
+    return vk_read_mapped(device, buffer.memory, buffer.flags, {map: "map", invalidate: "invalidate", report_visibility: true}, r, save_packet);
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 4 { puts("usage: vulkan shader.spv input.bin output.bin"); return 2; }
+    var r: Replay = {output: argv[3], ..default};
+    defer bytes_dispose(&r.packet);
+    defer bytes_dispose(&r.module);
+    if !driver_read_file(argv[1], &r.module) || r.module.length % sizeof(u32) != 0
+        || !driver_read_file(argv[2], &r.packet) || r.packet.length < PayloadWords * sizeof(u32)
+        || r.packet.length > MaxUpdateBytes || r.packet.length % sizeof(u32) != 0 { puts("invalid shader or packet"); return 1; }
+    var messages: u32 = 0;
+    var ok = with_validation_instance("Indexed storage", false, &messages, readback_validation_labels(), &r, run);
+    readback_number("validation_warnings_errors", messages);
+    return ok && messages == 0 ? 0 : 1;
+}

@@ -1,4 +1,5 @@
 import tower;
+import word_grid;
 import library.bytes_interface;
 import library.sha256;
 
@@ -74,6 +75,15 @@ fn shader_digest(data: u8*, size: usize, hex: ShaderHex*): bool {
 // Canonical UTF-8 key=value lines, LF terminated. Both the writer and a
 // project's runtime gate derive the expected interface from this contract.
 fn shader_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, size: usize): bool {
+    return shader_storage_manifest(out, asset, data, size, null);
+}
+
+fn shader_coordinate_text(out: ByteBuffer*, value: u32): bool {
+    return (value < 10 || shader_coordinate_text(out, value / 10)) && bytes_push(out, *"0" + convert(u8, value % 10));
+}
+
+fn shader_storage_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, size: usize, indexed: IndexedWordStorage*): bool {
+    if indexed != null && asset.format == ShaderArtifact.D3D12Dxil { return false; }
     if data == null || size == 0 || !shader_token(asset.target) || !shader_token(asset.module)
         || !shader_token(asset.entry) { return false; }
     var profile: u8* = null;
@@ -96,10 +106,14 @@ fn shader_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, size: usize
     }
     var hex: ShaderHex;
     if !shader_digest(data, size, &hex) { return false; }
-    return shader_field(out, "tower.shader.v1\ntarget=") && shader_field(out, asset.target)
+    var ok = shader_field(out, "tower.shader.v1\ntarget=") && shader_field(out, asset.target)
         && shader_field(out, profile) && shader_field(out, "module=") && shader_field(out, asset.module)
         && shader_field(out, "\nentry=") && shader_field(out, asset.entry)
-        && shader_field(out, "\ndeviceEntry=main\nstage=compute\nlayout=storage-rw-u32,group0,binding0,stride4\nworkgroup=1,1,1\nspecialization=none\nsha256=")
+        && shader_field(out, "\ndeviceEntry=main\nstage=compute\nlayout=storage-rw-u32,group");
+    ok &&= shader_coordinate_text(out, indexed == null ? 0 : indexed.group) && shader_field(out, ",binding")
+        && shader_coordinate_text(out, indexed == null ? 0 : indexed.binding) && shader_field(out, ",stride4\n");
+    if indexed != null { ok &&= shader_field(out, "addressing=indexed\n"); }
+    return ok && shader_field(out, "workgroup=1,1,1\nspecialization=none\nsha256=")
         && shader_field(out, &hex[0]) && bytes_push(out, *"\n");
 }
 
@@ -107,6 +121,11 @@ fn shader_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, size: usize
 // caller may pass these same live data bytes to its device. No filesystem or
 // device calls occur here.
 fn shader_asset_matches(asset: ShaderAsset*, manifest_pin: u8*, manifest: u8*, manifest_size: usize, data: u8*, size: usize): bool {
+    return shader_storage_matches(asset, manifest_pin, manifest, manifest_size, data, size, null);
+}
+
+fn shader_storage_matches(asset: ShaderAsset*, manifest_pin: u8*, manifest: u8*, manifest_size: usize, data: u8*,
+    size: usize, indexed: IndexedWordStorage*): bool {
     var hex: ShaderHex;
     if manifest_pin == null || manifest == null || !shader_digest(manifest, manifest_size, &hex) { return false; }
     for (var i: usize = 0; i < sizeof(ShaderHex); i++) {
@@ -114,7 +133,7 @@ fn shader_asset_matches(asset: ShaderAsset*, manifest_pin: u8*, manifest: u8*, m
     }
     var computed: ByteBuffer = default;
     defer bytes_dispose(&computed);
-    if !shader_manifest(&computed, asset, data, size) || manifest_size != computed.length { return false; }
+    if !shader_storage_manifest(&computed, asset, data, size, indexed) || manifest_size != computed.length { return false; }
     for (var i: usize = 0; i < manifest_size; i++) {
         if manifest[i] != computed.data[i] { return false; }
     }

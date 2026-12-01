@@ -176840,3 +176840,115 @@ for frame one and
 `ac79b5393b5ef7a9ba5f84a08e7c63e0faf228bfcc092f6d927fcf4fe50ae1d4`
 for frame two. The assignment archive contains an independent check of
 exit status, Vulkan calls, mapped words, capture files and CPU references.
+
+### Indexed compute storage for the Draw resource fixture
+
+Assignment `c2b37d11` started on host 11 at `a6377224`, including requested
+Tower ancestor `22852e25` and the local workgroup change `52cfbbcf`.
+The existing target selector from `e772970e` already selects Vulkan or browser
+WGSL and pins the interface in a manifest. The new option supplies one indexed
+storage parameter to that path. The scalar default and the raw workgroup driver
+keep their previous entry contracts. No reactor or catalog rebuild is needed
+to consume the offline WGSL. Draw supplied the resource shape and access order
+through the assignment. Its final arithmetic and a Draw source revision for
+that arithmetic were unavailable.
+
+The checked function records a pointer copy before a load and a saved indexed
+address before each RHS and store. The emitter follows declaration identity
+from the sole storage parameter, records the word index of each derived
+pointer, and emits the checked accesses in order. Device limits and the bound
+byte range belong to the caller. The native qualification binds only the first
+16 bytes and maps all 28 after the fence. Chromium copies all 28 bytes before
+mapping. Both inputs passed on the RTX 4060 Ti with driver 620.73.04.
+
+Implementation `c3c7ca56a7cc201357e2ec94fd23f8b9ac029950` was rebased onto
+public `a5b1c61ad33b02930587a8eef8546750de06d983`. Both intervening
+public commits changed documentation only. The package-workgroup follow-up is `4db50ec2`.
+The emitter takes the existing local-size argument together with the optional
+storage descriptor. This indexed package selects (1,1,1). The follow-up owns
+package workgroup selection. [Commands and expected words](../scaffolding/examples/shader_compute/indexed/README.md)
+
+| Qualified input or product | Identity |
+| --- | --- |
+| Tower source | `words.tower:scatter_words`, blob `83754369eacab072b03adbe4d0205492d75fbdbe`, SHA-256 `2a7400505c589c7e96a647e2d120231c627c7646c4119622e2c829fbb0676ce2` |
+| Vulkan | `x86_64-pc-linux-gnu/vulkan`, SPIR-V 1.3, Vulkan 1.1, entry `main`, 644 bytes, `975577b098f1afadc35300f793a458c53132dbb4131a501336da3e52c4bc0622` |
+| WebGPU | `wasm32-unknown-unknown/webgpu_browser`, WebIDL WGSL, entry `main`, 354 bytes, `c421dd9f113e80daff3db91193973a84985e3374f60e7bb25cf9c6722be5e9ec` |
+| Checked bootstrap and clean Linux driver | `022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688` and `89d15660d9ea09e482bef8289ba5f5671ee05a6e168bc6e151f124eed35c3fbd` |
+
+SPIRV-Tools v2025.4 validated the module. SPIRV-Cross reflected one SSBO at
+set 3 binding 23 with stride 4. The disassembly shows load index 3 and store
+indices 0, 1, 2. Naga-Wasm 30.2.0 parsed and validated the WGSL. Native Vulkan
+selected discrete GPU 0, 10de:2805, UUID `b19c442c295158d9dda54afd59491e5c`,
+compute queue family 0/index 0. Both fences signaled, the mapped memory was
+coherent and synchronization validation counted zero warnings or errors.
+Chromium headless shell 159.0.8154.6 selected NVIDIA 0x2805 through Dawn
+Vulkan with fallback=false. It requested maxBindGroups 4 and
+maxBindingsPerBindGroup 24 and received 4 and 1000. The shader compilation
+info and device validation scope were clear. Each queue completed before mapping.
+
+For input word `fffffff0`, native CPU, Vulkan and WebGPU returned 28 bytes
+with SHA-256 `42109dece82f475fa1dd6d34fc120b201409f4be7a2c9f9ca36d0954814906d9`.
+Changing only that word to `12345678` changed all three outputs and the packet
+digest to `888bcc640485c6b0f5f18f88b0c6decec2ad4a1b4403534da9c291a04a2a4b6e`.
+Both preserved the source word and all three guards. Another Tower body
+computed an index from the buffer, saved its pointer, wrote through it and
+read it back for later stores. All three paths returned
+`140f94b33cb194913a8d75105a895d9ed9d0420701902749a062152e7b8ed0fd`.
+The 2×2 clear CPU control matched the three checksummed inputs from the earlier
+packet, including the two library sources extracted from Tower `3dd5f11f`
+(parent `a580e70a`). Short pitch, source and span rejections and pitch-12
+guards passed. Draw ref `7be8d020` belongs to that historical clear contract.
+The indexed fixture has no render target.
+
+Selecting 1:7 changed both emitted declarations and receipts with the source
+held fixed. Malformed, negative and overflowing coordinates failed. Scalar
+and indexed signature mismatches, an oversized word literal and reindexing an
+interior pointer gave nonzero failures. Previously accepted device files and
+manifests kept their hashes. The D3D12 selector rejected this interface.
+One- and four-job package builds reproduced both indexed artifacts. The raw
+workgroup controls reproduced the 1×1 and 8×8 SPIR-V hashes above. The scalar
+provider packages and manifests remained byte-identical to the base build.
+The manifest companion's three tests passed natively and under interpretation,
+including a mismatch at group 0/binding 0 between scalar and indexed addressing.
+
+The initial CPU fixture used unsupported chained else-if syntax. The first
+Vulkan harness omitted a module import, then passed an uninitialized output
+slot to the checked shader-module constructor. Initializing the slot to null
+fixed the refusal. The native test runner rejects an explicit sysroot in
+discovery mode. It passed with the three missing Debian CRT objects mapped
+into its process. The clean compiler build used
+`playground/scripts/build_linux_x64.sh`, Debian LLVM 19.1.7, four build lanes
+and the pinned Linux x64 bootstrap with no private compiler override.
+
+On this Xeon E5-2676 v3, 24 visible CPUs, 11.52 CPU quota, each fresh process
+compiled from warm files. GNU time measured one warm-up and three samples per
+case. The larger input added 128 checked functions to the same scalar shader.
+Every sample checked the output bytes and full manifest. The table shows
+Vulkan package medians including assembly and validation. The archive also
+contains every WGSL sample. The interpreted suite overlapped early measurements
+on the shared host.
+
+| Input | Driver | Jobs | Wall s | User + system s | Peak RSS KiB |
+| --- | --- | --- | --- | --- | --- |
+| Scalar | Base / clean | 1 | 0.73 / 0.76 | 0.72 / 0.76 | 77012 / 77180 |
+| Scalar | Base / clean | 4 | 0.79 / 0.81 | 0.82 / 0.84 | 83412 / 81884 |
+| Larger scalar | Base / clean | 1 | 0.79 / 0.76 | 0.78 / 0.76 | 77360 / 77152 |
+| Larger scalar | Base / clean | 4 | 0.84 / 0.83 | 0.88 / 0.87 | 81988 / 82004 |
+| Indexed | Clean | 1 / 4 | 0.71 / 0.78 | 0.70 / 0.81 | 77224 / 83120 |
+
+Separate serial WGSL compiler runs with glibc libmemusage reported cumulative
+heap bytes of 663700649 (base scalar), 663694291 (clean scalar) and 663806550
+(clean indexed). Their live heap peaks were 25937376, 25936914 and 25936864
+bytes. These are process-wide measurements. The emitter borrows the checked
+program through the call and releases its pointer-index table and text scratch
+on return. No GPU timing comparison was made.
+
+ASan and TSan each instrumented the changed native driver and host units,
+including index loads in `storage_index`. Link maps identify
+`host.a(runtime-allocate.o)` and `host.a(tower_work_host.o)`. Both native
+four-worker compiles exited zero with the expected SPIR-V hash. The repository
+IR instrumenter supports address and thread passes. Source-level UBSan, GPU
+driver internals and browser runtime instrumentation remain uncovered.
+This qualification covers offline Vulkan and browser WGSL. Browser reactor
+compilation of indexed entries, other graphics APIs, final Draw arithmetic,
+Draw device runs and manager publication remain separate work.

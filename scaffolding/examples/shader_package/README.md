@@ -109,9 +109,11 @@ Restoring the original source reproduces the original device bytes.
 UTF-8 lines with LF endings. The first line is `tower.shader.v1`. The ordered
 fields are `target`, `provider`, `api`, `format`, `profile`, `environment`,
 `module`, `entry`, `deviceEntry`, `stage`, `layout`, `workgroup`,
-`specialization` and `sha256`. The current layout is
+`specialization` and `sha256`. The scalar layout is
 `storage-rw-u32,group0,binding0,stride4`, with workgroup `1,1,1` and
-specialization `none`. The lowercase digest covers the raw device bytes.
+specialization `none`. The [indexed compute profile](../shader_compute/indexed/README.md)
+uses target-supplied coordinates in the same layout and adds `addressing=indexed`
+immediately after it. The lowercase digest covers the raw device bytes.
 
 The build embeds the manifest SHA-256 in each consumer. At load time it calls
 `shader_asset_matches` with its expected `ShaderAsset`, the embedded pin and

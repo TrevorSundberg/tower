@@ -16,7 +16,7 @@ extern fn sem_name(node: FoundationNode*): u8*;
 extern fn sem_equal(left: u8*, right: u8*): bool;
 extern fn semantic_operator(operation: u32): u8*;
 
-// Each compute invocation owns one storage word in the selected grid ABI.
+// Scalar compute owns one word per invocation. Indexed compute follows explicit checked accesses.
 // The compiler's SemanticProgram and all entity handles are borrowed by this
 // synchronous traversal. Only per-emission text and binding IDs are owned here.
 struct ComputeBinding { declaration: void*; id: usize; }
@@ -31,6 +31,7 @@ struct ComputeEmission {
     profile: ShaderProfile;
     wgsl: WgslEntry*;
     local: WordWorkgroup;
+    indexed: IndexedWordStorage*;
     varying: ShaderVarying;
     vertex_attributes: bool;
     instance_index: bool;
@@ -75,6 +76,58 @@ fn varying_input_binding(out: ComputeEmission*, entity: void*): usize {
         && n.type.pointers == 1 && n.type.record == null { return compute_binding(out, n.binding); }
     out.error = out.varying == ShaderVarying.SmoothF32 ? "expected the smooth f32 input pointer" : "expected the flat u32 input pointer";
     return 0;
+}
+
+fn shader_integer_literal(out: ComputeEmission*, bits_value: u64): usize {
+    var id = out.next++;
+    if out.wgsl != null { return wgsl_literal(&out.constants, id, bits_value, false) ? id : 0; }
+    return compute_id(&out.constants, id) && shader_text(&out.constants, " = OpConstant %u32 ")
+        && host_json_unsigned(&out.constants, bits_value) && bytes_push(&out.constants, 10) ? id : 0;
+}
+
+// A pointer copy keeps the bound word index. Zero is the base pointer marker,
+// distinct from an SSA ID holding a literal zero. Only this parameter creates a root.
+fn storage_pointer(out: ComputeEmission*, entity: void*, index: usize*): bool {
+    var n = sem_get(entity);
+    if n.kind == KOperand && !n.constant {
+        foreach (var &place in &out.places) {
+            if place.declaration == n.binding { *index = place.id; return true; }
+        }
+    }
+    if n.kind == KAddress && sem_get(n.value).kind == KIndex {
+        *index = storage_index(out, sem_get(n.value));
+        return *index != 0;
+    }
+    out.error = "expected a pointer derived from the storage parameter"; return false;
+}
+
+fn storage_index(out: ComputeEmission*, n: FoundationNode*): usize {
+    var base: usize;
+    if n.kind == KLoad {
+        if !storage_pointer(out, n.value, &base) { return 0; }
+        return base == 0 ? shader_integer_literal(out, 0) : base;
+    }
+    if n.kind == KIndex {
+        if !storage_pointer(out, n.left, &base) { return 0; }
+        if base != 0 { out.error = "cannot index an interior storage pointer"; return 0; }
+        var index = sem_get(n.right);
+        if shader_scalar(index, SU32) { return compute_expression(out, n.right); }
+        if shader_scalar(index, SUSize) && index.kind == KOperand && index.constant && index.bits <= 4294967295 {
+            return shader_integer_literal(out, index.bits);
+        }
+        out.error = "storage index requires u32 or a representable word literal"; return 0;
+    }
+    out.error = "expected an indexed storage word"; return 0;
+}
+
+fn storage_element(out: ComputeEmission*, index: usize, address: usize): bool {
+    var body = &out.body;
+    if out.wgsl != null {
+        return shader_text(body, "words_") && shader_text(body, out.wgsl.name)
+            && bytes_push(body, *"[") && wgsl_value(body, index) && bytes_push(body, *"]");
+    }
+    return compute_id(body, address) && shader_text(body, " = OpAccessChain %word %buffer %zero ")
+        && compute_id(body, index) && bytes_push(body, 10);
 }
 
 fn compute_expression(out: ComputeEmission*, entity: void*): usize {
@@ -129,7 +182,18 @@ fn compute_expression(out: ComputeEmission*, entity: void*): usize {
         out.error = "expected smooth fragment input or input multiplied by an f32 literal or added to an f32 literal";
         return 0;
     }
+    if n.kind == KOperand && n.constant { return shader_integer_literal(out, n.bits & 4294967295); }
     var id = out.next++;
+    if out.indexed != null && (n.kind == KIndex || n.kind == KLoad) {
+        var index = storage_index(out, n);
+        if index == 0 { return 0; }
+        if out.wgsl != null {
+            return wgsl_let(&out.body, id) && storage_element(out, index, 0) && shader_text(&out.body, ";\n") ? id : 0;
+        }
+        var address = out.next++;
+        return storage_element(out, index, address) && compute_id(&out.body, id) && shader_text(&out.body, " = OpLoad %u32 ")
+            && compute_id(&out.body, address) && bytes_push(&out.body, 10) ? id : 0;
+    }
     if out.varying == ShaderVarying.FlatU32 && out.stage == WordShaderStage.Vertex && n.kind == KConvert
         && shader_scalar(n, SU32) && shader_scalar(sem_get(n.value), SI16) {
         var source = compute_expression(out, n.value);
@@ -152,12 +216,6 @@ fn compute_expression(out: ComputeEmission*, entity: void*): usize {
         }
         if compute_id(&out.body, id) && shader_text(&out.body, " = OpBitFieldSExtract %u32 ")
             && compute_id(&out.body, source) && shader_text(&out.body, " %zero %width\n") { return id; }
-        return 0;
-    }
-    if n.kind == KOperand && n.constant {
-        if out.wgsl != null { return wgsl_literal(&out.constants, id, n.bits & 4294967295, false) ? id : 0; }
-        if compute_id(&out.constants, id) && shader_text(&out.constants, " = OpConstant %u32 ")
-            && host_json_unsigned(&out.constants, n.bits & 4294967295) && bytes_push(&out.constants, 10) { return id; }
         return 0;
     }
     if n.kind != KBinary { out.error = "unsupported Foundation expression"; return 0; }
@@ -189,6 +247,29 @@ fn compute_statement(out: ComputeEmission*, entity: void*): bool {
         return true;
     }
     if out.returned != 0 { out.error = "statements after entry return"; return false; }
+    if out.indexed != null {
+        if n.kind == KDeclare && n.type.pointers == 1 && n.type.scalar == SU32 && n.value != null {
+            var index: usize;
+            if !storage_pointer(out, n.value, &index) { return false; }
+            var place: ComputeBinding = {declaration: entity, id: index};
+            return vector_push(&out.places, place);
+        }
+        if n.kind == KAssign {
+            var index = storage_index(out, sem_get(n.target));
+            if index == 0 { return false; }
+            var value = compute_expression(out, n.value);
+            if value == 0 { return false; }
+            if out.wgsl != null {
+                return storage_element(out, index, 0) && shader_text(&out.body, " = ")
+                    && wgsl_value(&out.body, value) && shader_text(&out.body, ";\n");
+            }
+            var address = out.next++;
+            return storage_element(out, index, address) && shader_text(&out.body, "OpStore ")
+                && compute_id(&out.body, address) && bytes_push(&out.body, 32)
+                && compute_id(&out.body, value) && bytes_push(&out.body, 10);
+        }
+        if n.kind == KReturn && n.value == null { out.returned = 1; return true; }
+    }
     if out.stage == WordShaderStage.Vertex {
         if n.kind == KDeclare && n.type.pointers != 0 {
             var lane = vertex_place(out, n.value);
@@ -406,6 +487,14 @@ fn emit_word_shader(program: SemanticProgram*, name: u8*, result: ByteBuffer*, s
 
 fn emit_word_shader_grid(program: SemanticProgram*, name: u8*, result: ByteBuffer*, stage: WordShaderStage, profile: ShaderProfile,
     entry_start: usize*, wgsl: WgslEntry*, local: WordWorkgroup): u8* {
+    return emit_word_shader_layout(program, name, result, stage, profile, entry_start, wgsl, local, null);
+}
+
+fn emit_word_shader_layout(program: SemanticProgram*, name: u8*, result: ByteBuffer*, stage: WordShaderStage, profile: ShaderProfile,
+    entry_start: usize*, wgsl: WgslEntry*, local: WordWorkgroup, indexed: IndexedWordStorage*): u8* {
+    if indexed != null && (stage != WordShaderStage.Compute || local.y != ScalarWordEdge) {
+        return "indexed word storage requires the single-invocation compute profile";
+    }
     if !word_workgroup_supported(local) { return "expected compute workgroup size 1x1x1 or 8x8x1"; }
     if local.y != ScalarWordEdge && stage != WordShaderStage.Compute { return "workgroup size requires compute stage"; }
     var selected: FoundationNode* = null;
@@ -418,7 +507,7 @@ fn emit_word_shader_grid(program: SemanticProgram*, name: u8*, result: ByteBuffe
     }
     if selected == null { return "exported function not found"; }
     if entry_start != null { *entry_start = selected.start; }
-    var out: ComputeEmission = {stage: stage, profile: profile, wgsl: wgsl, local: local, next: 1, error: "shader emission allocation failed", ..default};
+    var out: ComputeEmission = {stage: stage, profile: profile, wgsl: wgsl, local: local, indexed: indexed, next: 1, error: "shader emission allocation failed", ..default};
     defer vector_dispose(&out.places);
     if shader_scalar(selected, SF32) {
         if stage == WordShaderStage.Compute { return "smooth f32 requires a graphics stage"; }
@@ -436,7 +525,17 @@ fn emit_word_shader_grid(program: SemanticProgram*, name: u8*, result: ByteBuffe
         var input = &sem_get(selected.parameters.data[0]).type;
         if input.scalar != SF32 || input.pointers != 1 || input.record != null { return "expected fragment (value: f32*): f32"; }
     }
-    if out.varying != ShaderVarying.SmoothF32 && stage != WordShaderStage.Vertex && (!shader_scalar(selected, SU32) || (!xy && selected.parameters.length != 1) || selected.body == null) {
+    if indexed != null {
+        if !shader_scalar(selected, SVoid) || selected.parameters.length != 1 || selected.body == null {
+            return "indexed storage requires exported fn(u32*): void";
+        }
+        var parameter = selected.parameters.data[0];
+        var t = &sem_get(parameter).type;
+        if t.scalar != SU32 || t.pointers != 1 || t.record != null { return "indexed storage requires exported fn(u32*): void"; }
+        var root: ComputeBinding = {declaration: parameter, id: 0};
+        if !vector_push(&out.places, root) { return out.error; }
+    }
+    if indexed == null && out.varying != ShaderVarying.SmoothF32 && stage != WordShaderStage.Vertex && (!shader_scalar(selected, SU32) || (!xy && selected.parameters.length != 1) || selected.body == null) {
         return stage == WordShaderStage.Fragment ? "expected one, two or three scalar u32 fragment parameters and u32 result" : "expected exported fn(u32): u32";
     }
     var param = selected.parameters.data[0];
@@ -447,7 +546,7 @@ fn emit_word_shader_grid(program: SemanticProgram*, name: u8*, result: ByteBuffe
         }
         out.varying = ShaderVarying.FlatU32;
     }
-    if out.varying == ShaderVarying.None && !shader_word(&out, first) { return xy ? "expected scalar u32 first parameter" : "expected one scalar u32 parameter"; }
+    if indexed == null && out.varying == ShaderVarying.None && !shader_word(&out, first) { return xy ? "expected scalar u32 first parameter" : "expected one scalar u32 parameter"; }
     if xy && !shader_scalar(sem_get(selected.parameters.data[1]), SU32) { return "expected scalar u32 second parameter"; }
     if draw_color && !shader_scalar(sem_get(selected.parameters.data[2]), SU32) {
         return profile == ShaderProfile.WebGPU ? "expected scalar u32 uniform at group zero binding zero" : "expected scalar u32 push constant at offset zero";
@@ -458,7 +557,7 @@ fn emit_word_shader_grid(program: SemanticProgram*, name: u8*, result: ByteBuffe
     // Shader prologues load consecutive SSA inputs. The final vertex parameter
     // denotes output storage and has already been registered by vertex_interface.
     var inputs = selected.parameters.length;
-    if stage == WordShaderStage.Vertex { inputs--; }
+    if stage == WordShaderStage.Vertex || indexed != null { inputs--; }
     for (var i: usize = 0; i < inputs; i++) {
         var input: ComputeBinding = {declaration: selected.parameters.data[i], id: out.next++};
         if !vector_push(&out.bindings, input) { return out.error; }
@@ -470,26 +569,35 @@ fn emit_word_shader_grid(program: SemanticProgram*, name: u8*, result: ByteBuffe
     }
     if wgsl != null { return wgsl_module(&out, result, xy, draw_color); }
     if stage == WordShaderStage.Vertex { return vertex_module(&out, result); }
-    if out.returned == 0 { return "missing entry return"; }
+    if indexed == null && out.returned == 0 { return "missing entry return"; }
 
     if out.varying == ShaderVarying.SmoothF32 { return smooth_fragment_module(&out, result); }
     if stage == WordShaderStage.Fragment { return fragment_module(&out, result, xy, draw_color, profile); }
     // The first SPIR-V section describes only the fixed resource and grid ABI.
     // Constants and the instruction stream below come from the selected body.
     var tiled = local.y != ScalarWordEdge;
-    var ok = shader_text(result, "OpCapability Shader\nOpMemoryModel Logical GLSL450\nOpEntryPoint GLCompute %main \"main\" %gid");
+    var ok = shader_text(result, "OpCapability Shader\nOpMemoryModel Logical GLSL450\nOpEntryPoint GLCompute %main \"main\"");
+    if indexed == null { ok &&= shader_text(result, " %gid"); }
     if tiled { ok &&= shader_text(result, " %groups"); }
     ok &&= shader_text(result, "\nOpExecutionMode %main LocalSize ") && shader_dimensions(result, local, " ") && bytes_push(result, 10);
     if tiled { ok &&= shader_text(result, "OpDecorate %groups BuiltIn NumWorkgroups\n"); }
-    ok &&= shader_text(result, "OpDecorate %gid BuiltIn GlobalInvocationId\nOpDecorate %array ArrayStride 4\nOpMemberDecorate %block 0 Offset 0\nOpDecorate %block Block\nOpDecorate %buffer DescriptorSet 0\nOpDecorate %buffer Binding 0\n");
-    ok &&= shader_text(result, "%void = OpTypeVoid\n%fn = OpTypeFunction %void\n%u32 = OpTypeInt 32 0\n%xyz = OpTypeVector %u32 3\n%in = OpTypePointer Input %xyz\n%gid = OpVariable %in Input\n");
+    if indexed == null { ok &&= shader_text(result, "OpDecorate %gid BuiltIn GlobalInvocationId\n"); }
+    ok &&= shader_text(result, "OpDecorate %array ArrayStride 4\nOpMemberDecorate %block 0 Offset 0\nOpDecorate %block Block\nOpDecorate %buffer DescriptorSet ")
+        && host_json_unsigned(result, indexed == null ? 0 : convert(u64, indexed.group)) && shader_text(result, "\nOpDecorate %buffer Binding ")
+        && host_json_unsigned(result, indexed == null ? 0 : convert(u64, indexed.binding)) && bytes_push(result, 10);
+    ok &&= shader_text(result, "%void = OpTypeVoid\n%fn = OpTypeFunction %void\n%u32 = OpTypeInt 32 0\n");
+    if indexed == null { ok &&= shader_text(result, "%xyz = OpTypeVector %u32 3\n%in = OpTypePointer Input %xyz\n%gid = OpVariable %in Input\n"); }
     if tiled {
         ok &&= shader_text(result, "%groups = OpVariable %in Input\n%local_x = OpConstant %u32 ")
             && host_json_unsigned(result, convert(u64, local.x)) && bytes_push(result, 10);
     }
     ok &&= shader_text(result, "%array = OpTypeRuntimeArray %u32\n%block = OpTypeStruct %array\n%storage = OpTypePointer StorageBuffer %block\n%buffer = OpVariable %storage StorageBuffer\n%word = OpTypePointer StorageBuffer %u32\n%zero = OpConstant %u32 0\n");
     ok &&= bytes_append(result, out.constants.data, out.constants.length);
-    ok &&= shader_text(result, "%main = OpFunction %void None %fn\n%label = OpLabel\n%invocation = OpLoad %xyz %gid\n%x = OpCompositeExtract %u32 %invocation 0\n");
+    ok &&= shader_text(result, "%main = OpFunction %void None %fn\n%label = OpLabel\n");
+    if indexed != null {
+        return ok && bytes_append(result, out.body.data, out.body.length) && shader_text(result, "OpReturn\nOpFunctionEnd\n") ? null : out.error;
+    }
+    ok &&= shader_text(result, "%invocation = OpLoad %xyz %gid\n%x = OpCompositeExtract %u32 %invocation 0\n");
     if tiled {
         ok &&= shader_text(result, "%grid = OpLoad %xyz %groups\n%gx = OpCompositeExtract %u32 %grid 0\n%width = OpIMul %u32 %gx %local_x\n%y = OpCompositeExtract %u32 %invocation 1\n%row = OpIMul %u32 %y %width\n%index = OpIAdd %u32 %row %x\n");
     }
@@ -617,7 +725,8 @@ fn wgsl_module(out: ComputeEmission*, text: ByteBuffer*, xy: bool, uniform_color
     var varying = out.varying != ShaderVarying.None;
     var ok = true;
     if compute || uniform_color {
-        ok = shader_text(text, "@group(0) @binding(") && host_json_unsigned(text, convert(u64, entry.binding))
+        ok = shader_text(text, "@group(") && host_json_unsigned(text, out.indexed == null ? 0 : convert(u64, out.indexed.group))
+            && shader_text(text, ") @binding(") && host_json_unsigned(text, convert(u64, out.indexed == null ? entry.binding : out.indexed.binding))
             && shader_text(text, compute ? ") var<storage, read_write> words_" : ") var<uniform> color_")
             && shader_text(text, name) && shader_text(text, compute ? ": array<u32>;\n" : ": u32;\n");
     }
@@ -632,6 +741,10 @@ fn wgsl_module(out: ComputeEmission*, text: ByteBuffer*, xy: bool, uniform_color
             && shader_text(text, ") fn ");
     } else { ok &&= shader_text(text, compute ? "@compute @workgroup_size(1) fn " : vertex ? "@vertex fn " : "@fragment fn "); }
     ok &&= shader_text(text, name);
+    if out.indexed != null {
+        return ok && shader_text(text, "() {\n") && bytes_append(text, out.constants.data, out.constants.length)
+            && bytes_append(text, out.body.data, out.body.length) && shader_text(text, "}\n") ? null : out.error;
+    }
     if compute {
         ok &&= shader_text(text, "(@builtin(global_invocation_id) gid: vec3<u32>");
         if tiled {
