@@ -131,6 +131,13 @@ for (const grammar of ['ordinary', 'legacy']) {
       await page.keyboard.press('ControlOrMeta+a');
       await page.keyboard.insertText(text);
     }
+    const score = files.find(file => file.path === 'scripts/score.tower').text;
+    await page.locator('#file-tree button[data-path="scripts/score.tower"]').click();
+    await edit(score.replace('import divider;', '').replace('return divided();', 'return 10;'));
+    await expect.poll(paths).toEqual(['scripts/bonus.tower','scripts/offset.tower','scripts/score.tower']);
+    await edit(score);
+    await expect.poll(paths).toEqual(all);
+    await page.locator('#file-tree button[data-path="main.tower"]').click();
     const one = legacy ? host.replace('script import "scripts/score.tower" as score;', '')
       : host.replace('import script scripts.score;', 'import scripts.score as score;');
     await edit(one);

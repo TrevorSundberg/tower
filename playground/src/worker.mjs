@@ -3,13 +3,15 @@ import {openScriptService} from './script-service.mjs';
 import { runToEnd } from './tower-host.mjs';
 import {getCanonicalSources, getCanonicalTower, useCompiler} from './compiler-runtime.mjs';
 let tower, handle = 0, moduleHandle = 0, bedrockHandle = 0, installed, installedBedrock;
-let scriptService, watchProject;
+let scriptService, watchProject, descriptorUploads, descriptorLibrary;
+const descriptorImports = new Map();
 self.onmessage = async ({ data: { id, source, foundation, bedrock, editingModule, files=[], builtins={}, activePath='input.tower', entry, compiler, library='.tower', projectId, scriptCommand } }) => {
   try {
     const switched = useCompiler(compiler);
     if (switched) tower = undefined;
     if (switched || watchProject !== projectId) {
       scriptService?.close(); scriptService = undefined; watchProject = projectId;
+      descriptorImports.clear();
     }
     if (!tower) {
       // A broken project library must still open for editing.
@@ -100,15 +102,25 @@ self.onmessage = async ({ data: { id, source, foundation, bedrock, editingModule
         }
         // Legacy descriptors name a separate entry. Ask the same resolver for
         // its imports without publishing or entering a guest generation.
+        // The upload receipt advances on edits and full capability replacements.
+        // A changed library also changes resolution with identical source bytes.
+        const {uploads} = tower.inputReceipt();
+        if (uploads !== descriptorUploads || library !== descriptorLibrary) {
+          descriptorImports.clear();
+          descriptorUploads = uploads; descriptorLibrary = library;
+        }
         for (const path of descriptors) {
           if (roots.has(path)) continue;
           roots.add(path);
           marked.add(path);
           const file = files.find(file => file.path === path);
           if (!file) continue;
-          tower.configureModules({entry:path});
-          const imported = path === activePath ? activeDependencies : tower.readScriptDependencies(file.text);
-          for (const child of imported) marked.add(child);
+          if (!descriptorImports.has(path)) {
+            tower.configureModules({entry:path});
+            const imported = path === activePath && source === file.text ? activeDependencies : tower.readScriptDependencies(file.text);
+            descriptorImports.set(path, imported);
+          }
+          for (const child of descriptorImports.get(path)) marked.add(child);
         }
       }
     } finally { if (projectEntry?.path !== activePath || dependencies.includes(descriptorModule)) tower.configureModules({entry:activePath}); }
