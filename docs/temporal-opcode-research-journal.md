@@ -172599,3 +172599,118 @@ the actual optimized IR. The evidence includes that link failure, the TSan
 startup failure, package hashes, exact inputs, IR, maps and raw measurements.
 Browser LLVM, threaded Wasm and native Apple execution were outside this
 matrix. Manager integration and publication remain separate.
+
+
+### Atomic replacement of a watched directory symlink on Linux x64
+
+Assignment 8be628cd starts from 2a026f83. The published SDK and paired
+application at 219f19c5 both identify a4969039 as their build source. Their
+installed files passed both SHA256SUMS checks. The 52fac98c acceptance
+record covers the fixed symlink and shared queue. Here the link itself is
+the saved name. Under the lexical module contract the key survives, while
+a fresh read resolves its current target. The watch contract compares
+presence and bytes at that key before submitting edits. An equal retarget
+should therefore stay silent and still follow the next edit in the new tree.
+
+On the packaged app the first retarget exceeded the 30 s receipt deadline.
+The retained result was 18/25. A fresh native pair read 21/28. Replaying
+all edits with a diagnostic controller showed no receipt for an edit in the
+current directory either (fresh 22/29). Saving the former target then
+published 22/29. The trace shows that the queue was still armed on the
+first directory. A return to that first inode with equal bytes can mask
+the defect. A second live app opened on the second directory will exercise
+the equal-bytes retarget independently.
+
+Implementation e71bf2c0 marks each lexical symlink component with
+`IN_DONT_FOLLOW` before arming the resolved source directory and reading
+the file. The prefix scan strips the separator at each component boundary.
+The existing queue owner handles link loss through the same close, rearm
+and resample path as directory loss. A nameless non-directory `IN_ATTRIB`
+also triggers rearm. The nested transport fixture kept a second hard link
+to the replaced symlink and observed exactly this 16-byte record, with no
+`IN_DELETE_SELF`. Another subscribed path stayed on the former target and
+received its own edit after the two marks diverged. Identical parent strings
+reuse their first row's descriptor within an epoch. The OS can still give
+distinct lexical parents the same watch descriptor.
+
+The SDK rebuilt the unchanged packaged host byte for byte. For the candidate,
+the only source change in the a4969039 SDK build tree was
+`host/script_watch_linux.tower`. The public compiler emitted optimized LLVM
+for `compiler/units/script_native_linux_x64.tower`. The repository runtime
+binder applied `--imports temporal-frame-v1`, Clang 19.1.7 emitted the object
+at `-O2`, and llvm-ar replaced that member in a copy of the installed native
+archive. The ordinary packager installed the linked app separately from the
+sources and SDK. The first focused compile needed a direct import of the
+Linux stat layout. Final hashes and the depfile are in the packet.
+
+| Save | Published app | Candidate and fresh native values |
+| --- | --- | --- |
+| Replace common, first → second | Silent, still 18/25 | 21/28 |
+| Edit second | Silent | 22/29 |
+| Edit first to match second | Unexpected publication of 22/29 | Silent, 22/29 |
+| Start another owner on second, then switch back to first with equal bytes | Both silent | Both silent, 22/29 |
+| Edit first | Original owner sees 21/28. Second owner misses it. | Both 21/28 |
+| Close original owner, edit second | Survivor wakes on the former target | Silent, 21/28 |
+| Edit first again | Survivor misses it | Survivor publishes 22/29 |
+
+Each changed candidate publication entered both native guests once, then
+join and score once each. The independent host calculation entered once
+per owner at startup. The 12 cold checks reopened the same lexical paths
+in separate ordinary native processes. Independently, GDB breakpoints on
+the loaded frame entry and three framed host functions counted 8 guest and
+4/4/1 host entries in the first app, and 6 guest and 3/3/1 host entries
+in the survivor. These totals account for every entry including both quiet
+windows. In all 12 post-poll samples per version the app had four fds, one
+inotify instance and three stock or four candidate marks. The extra mark
+names the symlink inode. After the changed retarget, the stock child mark
+still named first while the candidate mark named second. Both versions
+slept in poll with unchanged CPU ticks across the candidate's idle windows.
+The regular packaged sample had one instance and two marks in both builds.
+The host limits stayed at 128 instances, 498822 marks and 16384 queued
+events. The 52fac98c 160-import release evidence remains the scale control.
+
+The first repair waited 100 ms to arm a retired queue. The final poll
+returns immediately when the queue needs arming. An initial zero-timeout
+microbenchmark also found about 35 μs per retry on a missing absolute
+parent because the prefix walk started at the root each time. The final
+version first probes the complete parent and walks its components only
+when it exists. Across three runs of five blocks of 2000 checked pumps
+on CPU 4, dropping the first block, stock/final medians were 3.54/3.55 μs
+per missing-parent call and 0.746/0.744 μs with the parent armed.
+
+Host 11 exposed a Xeon E5-2676 v3, 12 cores, 24 logical CPUs, an 11.52-CPU
+quota and Debian 12. The two paired resolver jobs and single-thread linker
+inherited each affinity below. The stable-symlink control launched one
+retained app, checked its first result, waited for silence, edited the
+active target twice and compared four snapshots with cold native processes.
+Inputs, lexical installation path, compiler, native code and callbacks
+were matched apart from the watcher repair. One warmup per variant preceded
+three serial, order-alternating pairs at each affinity. Times include the
+cold controls and wait. Edit latency ends at the retained stdout line.
+
+| Allowed CPUs | Stock/final median wall s | CPU s | Peak KiB | Pooled median stable edit ms |
+| --- | --- | --- | --- | --- |
+| 4 | 4.51 / 4.52 | 3.94 / 3.95 | 100560 / 100968 | 111.6 / 110.6 |
+| 4–7 | 4.97 / 5.04 | 4.40 / 4.47 | 100956 / 100592 | 138.6 / 140.3 |
+
+The four-CPU control was slower on this small workload. This sample does
+not establish compiler scaling. Prefix scratch lasts one arm attempt and
+the persistent binding gained one native-size row index. The packet records
+process RSS and anonymous retention, without a heap allocation census.
+
+All six registered Linux fixture bodies passed. Setup, ordinary burst and
+duplicate replay, input and grammar replays, retired imports, refused reads,
+native and interpreted bridge controls, and the real queue overflow and
+concurrent writer control passed. The isolated bridge link initially omitted
+target registry exports. Reinstating the ordinary exports let both modes run.
+Address (including leak detection) and thread instrumentation each completed
+the six checks and the two-owner installed replay. The instrumenter covered
+153 native-service and 37 fixture definitions, including the inlined arming
+path. The link maps name hosted.o for the Tower allocator and the SDK's
+tower_work_host.o for pthread transport. The first manual thread link needed
+libgcc_s for unwind symbols. The other SDK archive members, LLVM DSO and
+generated guest code were outside the instrumentation. Source-level UBSan
+is unavailable. The tested replacement is of a symlink component appearing
+in the lexical parent. Moving an ordinary ancestor and changing a link
+hidden inside a symlink destination remain open. The manager owns release
+integration and publication. [Module identity](modules.md) · [Watch contract](runtime_script_watch.md) · [Paired replay](../scaffolding/tests/script_watch_join/README.md)

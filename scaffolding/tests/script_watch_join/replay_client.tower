@@ -68,6 +68,10 @@ fn record(a: App*, label: u8*, start: usize, wanted: u8*, rejected: bool): void 
     assert(readable(a, 30000) && fgets(&line[0], convert(i32, sizeof(decltype(line))), a.out) != null, label);
     printf("%s retained_us=%zu %s", label, now_us() - start, &line[0]); fflush(null);
     assert(strcmp(&line[0], wanted) == 0, label);
+    record_cold(label, wanted, rejected);
+}
+
+fn record_cold(label: u8*, wanted: u8*, rejected: bool): void {
     // Fresh process, ordinary native guest entry and ordinary host object.
     var cold_start = now_us();
     var cold = popen("./cold", "r");
