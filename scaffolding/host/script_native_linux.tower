@@ -12,6 +12,8 @@ import .library.bytes_interface;
 import .library.temporal_guest;
 
 extern fn memcmp(a: u8*, b: u8*, length: usize): i32;
+extern fn backend_frame_script_binding(backend: void*): void*;
+extern fn backend_frame_script_export(backend: void*, binding: void*): bool;
 extern fn backend_frame_region_value(backend: void*): bool;
 extern fn backend_frame_bitcode(backend: void*): void*;
 extern fn LLVMGetBufferStart(buffer: void*): u8*;
@@ -93,13 +95,15 @@ fn script_lowering_error(b: void*, g: ScriptGeneration*): bool {
     return false;
 }
 
-fn script_native_object(g: ScriptGeneration*, path: u8*, framed: bool, compare: bool, m: ScriptNativeModule*, previous: ScriptNativeModule*): bool {
+fn script_native_object(g: ScriptGeneration*, path: u8*, framed: bool, compare: bool, m: ScriptNativeModule*, previous: ScriptNativeModule*,
+    binding: void**): bool {
     var b = backend_open("x86_64-pc-linux-gnu");
     if b == null { driver_error("Cannot allocate script backend", ""); return false; }
     defer backend_close(b);
     var program = &g.program.program;
     if backend_error(b)[0] != 0 || backend_pointer_bytes(b) != convert(u32, sizeof(usize))
         || (framed && !backend_enable_temporal_profile(b, BackendExecutionProfile.TemporalFrameV1))
+        || (*binding != null && !backend_frame_script_export(b, *binding))
         || !backend_retain_ir(b, false)
         || !backend_lower(b, program.root, program.functions.data, program.functions.length, backend_pointer_bytes(b), true) {
         return script_lowering_error(b, g);
@@ -107,7 +111,8 @@ fn script_native_object(g: ScriptGeneration*, path: u8*, framed: bool, compare: 
     // Only this provider constructs these entries. Every machine uses the same
     // process LLVM, x86_64-pc-linux-gnu, generic CPU, no features, default
     // codegen/model and PIC. The frame-v1 export and lowering are fixed above.
-    if compare && framed {
+    *binding = backend_frame_script_binding(b);
+    if compare && framed && *binding == null {
         m.lowered = backend_frame_bitcode(b);
         if m.lowered == null { driver_error("Cannot serialize lowered frame module: ", path); return false; }
         // Only a successfully optimized, verified and region-eligible incumbent
@@ -160,8 +165,24 @@ fn script_native_load(g: ScriptGeneration*, framed: bool, compare: bool, previou
         bytes_dispose(&m.path); driver_error("Cannot allocate script artifact paths", ""); return null;
     }
     defer { if !script_native_unlink(object.data) { trap("Script object cleanup failed", 0); } }
-    if !script_native_object(g, object.data, framed, compare, m, previous) { return null; }
-    var args: u8*[7] = { "ld.lld", "--threads=1", "-shared", "-o", m.path.data, object.data, null };
+    var binding: void* = null;
+    if !script_native_object(g, object.data, framed, compare, m, previous, &binding) { return null; }
+    var dependency: ByteBuffer = default;
+    defer bytes_dispose(&dependency);
+    var args: u8*[9] = { "ld.lld", "--threads=1", "-shared", "-o", m.path.data, object.data, null, null, null };
+    if binding != null {
+        if !script_native_path(&dependency, m.directory.data, "/import.o") {
+            driver_error("Cannot allocate script import path: ", m.directory.data); return null;
+        }
+    }
+    defer { if binding != null && !script_native_unlink(dependency.data) { trap("Script import cleanup failed", 0); } }
+    if binding != null {
+        // Both lowerings borrow the same frozen, type-checked definition.
+        // Bind the two objects locally for the entire lifetime of this image.
+        if !script_native_object(g, dependency.data, true, false, m, null, &binding) { return null; }
+        args[6] = dependency.data;
+        args[7] = "-Bsymbolic";
+    }
     if driver_platform_run(&args[0]) != 0 { driver_error("Cannot link native script: ", g.request.source_path.data); return null; }
     if m.bitcode != null && !driver_read_file(m.path.data, &m.artifact) {
         driver_error("Cannot read linked frame image: ", m.path.data); return null;

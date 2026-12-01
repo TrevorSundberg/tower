@@ -1009,8 +1009,7 @@ fn sem_call(c: SemanticContext*, n: void*): void* {
     }
     var value: FoundationNode* = sem_node_result(c, n, KCall);
     if value == null { return default; }
-    var step49 = sem_resolve(c, c.functions, step3, name);
-    value.binding = step49;
+    value.binding = sem_resolve_binding(c, c.functions, step3, name, sem_owner(c, step3), &value.script_call);
     if value.binding == null {
         var step51 = sem_cat(c, "Unknown function '", name);
         if !sem_ok(c) { return default; }

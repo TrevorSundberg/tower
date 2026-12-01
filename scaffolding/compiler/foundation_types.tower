@@ -42,6 +42,7 @@ struct FoundationNode {
     external: bool;
     exported: bool;
     global: bool;
+    script_call: bool; // Direct call through a resolved script import edge.
     comments: vector(u8); // Lexer-derived source metadata, never an operation.
     attributes: vector(void*); // Typed immutable values on this declaration entity.
 }

@@ -371,7 +371,11 @@ fn backend_call(b: Backend*, n: FoundationNode*): void* {
     }
     var definition = sem_get(n.binding);
     var function = b.functions.data[definition.index];
-    if b.execution_profile == BackendExecutionProfile.TemporalFrameV1 && !definition.external {
+    var imported = function == b.script_symbol && b.script_symbol != null;
+    if imported && !n.script_call {
+        backend_fail(b, "Temporal frame requires a resolved script import for this call");
+    }
+    if b.execution_profile == BackendExecutionProfile.TemporalFrameV1 && (!definition.external || imported) {
         backend_require(b, vector_push(&args, temporal_frame_parameter(b.current)));
     }
     var result = backend_call_values(b, function, args.data, convert(u32, args.length));
@@ -908,6 +912,21 @@ fn backend_reserved(name: u8*): bool {
     return backend_equal(name, "tower_deallocate");
 }
 
+export fn backend_frame_script_binding(b: Backend*): void* { return b.script_binding; }
+
+export fn backend_frame_script_export(b: Backend*, binding: void*): bool {
+    if b.source_root != null || b.execution_profile != BackendExecutionProfile.TemporalFrameV1 || binding == null { return false; }
+    var f = sem_get(binding);
+    if !f.exported || f.external || f.body == null {
+        b.source_offset = f.start;
+        backend_fail(b, "Temporal script declaration needs a matching Tower export in the resolved module");
+        return false;
+    }
+    b.script_binding = binding;
+    b.script_export = true;
+    return true;
+}
+
 export fn backend_lower(b: Backend*, root: void*, functions: void**, count: usize, pointer_bytes: u32, library: bool): bool {
     var phase = BackendPhase.Preparation;
     backend_observe(b, phase, true);
@@ -945,7 +964,13 @@ export fn backend_lower(b: Backend*, root: void*, functions: void**, count: usiz
     backend_runtime_declarations(b);
     var retained: vector(u8) = default;
     defer vector_dispose(&retained);
-    if !backend_execution_functions(root, functions, count, &retained) {
+    var framed = b.execution_profile == BackendExecutionProfile.TemporalFrameV1;
+    if framed && !b.script_export && !backend_execution_partition(root, functions, count, &retained, b, true) {
+        backend_fail(b, "Cannot discover checked temporal script imports");
+        return false;
+    }
+    if (!framed || b.script_binding != null)
+        && !backend_execution_partition(root, functions, count, &retained, framed ? b : null, false) {
         backend_fail(b, "Cannot index executable Foundation functions: allocation or function identity failure");
         return false;
     }
@@ -963,7 +988,8 @@ export fn backend_lower(b: Backend*, root: void*, functions: void**, count: usiz
         var omit = (entry && library) || retained.data[i] == 0;
         backend_require(b, vector_push(&b.source_functions, functions[i]));
         var symbol: BackendSymbol = default;
-        if !entry { symbol.external = n.external; symbol.exported = n.exported; }
+        var imported = !b.script_export && functions[i] == b.script_binding;
+        if !entry { symbol.external = n.external || imported; symbol.exported = n.exported && !imported; }
         if omit {
             backend_require(b, vector_push(&b.functions, null));
             backend_require(b, vector_push(&b.symbols, symbol));
@@ -995,7 +1021,7 @@ export fn backend_lower(b: Backend*, root: void*, functions: void**, count: usiz
             backend_require(b, vector_push(&args, backend_type(b, &p.type)));
             j++;
         }
-        if b.execution_profile == BackendExecutionProfile.TemporalFrameV1 && !n.external {
+        if framed && (!n.external || imported) {
             backend_require(b, vector_push(&args, b.pointer_type));
         }
         var type = LLVMFunctionType(backend_type(b, &n.type), args.data, convert(u32, args.length), 0);
@@ -1013,6 +1039,9 @@ export fn backend_lower(b: Backend*, root: void*, functions: void**, count: usiz
             if public {
                 var spelling = foreign_symbol(b.foreign_profile, backend_name(n));
                 var error = foreign_name_error(spelling);
+                if error[0] == 0 && imported && spelling.function != null {
+                    error = "Temporal script import requires an ordinary Tower symbol; explicit foreign ABI declarations cannot take a frame";
+                }
                 if error[0] != 0 {
                     b.source_offset = n.start;
                     backend_fail(b, error);
@@ -1021,7 +1050,7 @@ export fn backend_lower(b: Backend*, root: void*, functions: void**, count: usiz
                     return false;
                 }
                 convention = foreign_llvm_convention(spelling);
-                if b.execution_profile == BackendExecutionProfile.TemporalFrameV1 && !n.external {
+                if framed && (!n.external || imported) {
                     backend_require(b, backend_text(&name, "tower_history_v1_"));
                 }
                 backend_text(&name, foreign_name_text(spelling));
@@ -1044,6 +1073,7 @@ export fn backend_lower(b: Backend*, root: void*, functions: void**, count: usiz
             }
         }
         var function = LLVMAddFunction(b.module, name.data, type);
+        if imported { b.script_symbol = function; }
         LLVMSetFunctionCallConv(function, convention);
         var internal = !public;
         var nonentry = !entry;
@@ -1078,7 +1108,7 @@ export fn backend_lower(b: Backend*, root: void*, functions: void**, count: usiz
         var n = sem_get(functions[i]);
         var function = b.functions.data[i];
         var omit = function == null;
-        if n.external {
+        if n.external || function == b.script_symbol {
             omit = true;
         }
         if omit {

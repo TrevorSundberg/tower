@@ -1,0 +1,7 @@
+import tower;
+import script scripts.score;
+
+export fn script_entry(input: u8*): usize {
+    var rounds = bits(i32, convert(u32, input[0] & 15));
+    return convert(usize, bits(u32, score.score(rounds)));
+}

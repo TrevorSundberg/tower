@@ -170,6 +170,14 @@ function(tower_driver_integrate)
       foreach(asset IN ITEMS scripts/score.tower scripts/offset.tower scripts/score.tower.input)
         configure_file("${script_root}/${asset}" "${watch_project}/${asset}" COPYONLY)
       endforeach()
+      set(scalar_install "${CMAKE_CURRENT_BINARY_DIR}/native_scalar_app")
+      file(MAKE_DIRECTORY "${scalar_install}")
+      add_test(NAME tower-script-scalar-package COMMAND "$<TARGET_FILE:towerc>" "${script_root}/scalar/checks.tower"
+        --cc "${CMAKE_C_COMPILER}" --sysroot "${CMAKE_SYSROOT}" -o "${scalar_install}/checks")
+      set_tests_properties(tower-script-scalar-package PROPERTIES FIXTURES_REQUIRED script-import-watch FIXTURES_SETUP native-scalar-app)
+      add_test(NAME tower-script-scalar-import COMMAND "${scalar_install}/checks")
+      set_tests_properties(tower-script-scalar-import PROPERTIES FIXTURES_REQUIRED native-scalar-app WORKING_DIRECTORY "${scalar_install}"
+        TIMEOUT 60 LABELS "native;focused;script-package")
       add_test(NAME tower-script-native-app-package COMMAND "$<TARGET_FILE:towerc>" "${watch_project}/program.tower"
         --cc "${CMAKE_C_COMPILER}" --sysroot "${CMAKE_SYSROOT}" -o "${watch_project}/install/app")
       set_tests_properties(tower-script-native-app-package PROPERTIES FIXTURES_REQUIRED script-import-watch FIXTURES_SETUP native-watch-app)

@@ -174840,3 +174840,132 @@ exposed its own null-budget dereference after emitting its trace. The
 corrected driver checks for an optional budget and completed with the
 expected statuses. The full bootstrap gate and hosted Graph acceptance
 belong to their separate assignments.
+### Native scalar calls through a resolved script import (39c8f92d)
+
+Host 4 started at 62a9fdfc, a descendant of cc6c4ef1. The 6aad54d6
+archive and four required members matched the input receipt. Its pure caller
+failed at the foreign-call check before entering the code. The unchanged
+caller source against the first candidate emits a reference to
+`tower_history_v1_score(i32, ptr)` and passes the frame it received.
+
+The semantic world owns the import-edge kind and the checked call's binding.
+A native frame backend walks the frozen Foundation entities to identify the
+selected scalar. The caller object imports its framed declaration. A second
+backend starts at the same checked definition and emits its dependency closure
+as another object. The resolver joins these objects in a private, locally
+bound ELF image. The existing candidate and published history leases hold
+that image through recording, repair and visitation. Its compiler world can
+retire once both lowerings finish.
+
+The clean SDK for implementation `8fabafc749a7a05634541b2c09ee52fbfbb4f860`
+on `22852e25` used the public Linux x64 pin `022e5350fc8a6682`, Debian
+Clang/LLVM/LLD 19.1.7 and four build lanes. The command was
+`env -u TOWER_BOOTSTRAP_COMPILER TOWER_BUILD_JOBS=4 bash playground/scripts/build_linux_x64.sh /tmp/tower39/final`
+with the host's extracted Debian sysroot and LLVM root. It took 28.95 s
+wall, 65.45 s user, 2.64 s system and 796,268 KiB maximum RSS. The
+resulting towerc SHA-256 is
+`2a26201719a5259b7dc5071a89eac9773e9475c1c68efe632db835e7fff38675`.
+The [package instructions](../scaffolding/examples/script_import/README.md#calling-a-scalar-export-from-a-native-watch)
+use the matching script archives. The measured baseline was a clean build
+of 00cfc3fe. The update from that commit to 22852e25 touched graphics,
+browser tests and the journal.
+
+**Separate compilation and lifetime.** The exact retained
+`split/caller.tower`, with the declaration-only interface, emitted
+`call i32 @tower_history_v1_score(i32 %0, ptr %1)`. Its object hash is
+`542c7c03dabc213067375c8c33a533cdc9066fb01c9eaeac536bbb73ce54452f`.
+The independently compiled pure score object is `fb4e59fdcf6e7995…`.
+LLD linked both with `-shared -Bsymbolic -z defs`. Calling the exported
+consume function inside a real history returned 4. Objects, IR, and the
+linked library matched across `--jobs 1` and `--jobs 4`. Ordinary lowering
+still referenced `score(i32)` and the unmodified byte watch repeated all
+nine 6aad54d6 receipts.
+
+In the installed watch the resolver checks the whole source closure once per
+compilation. Its second backend starts at the checked export and follows its
+private helper. The two separately emitted objects share one loaded ELF
+image per revision. The caller is rebuilt on a helper edit. All five
+observed caller objects had SHA-256 `ee0f0a327bb4d4e51921afc01ea8d1bf2f524d78b4f0182968bb9d7b4a1e8017`.
+A helper-only edit changed its separately emitted callee object. This path
+has no persistent caller object cache.
+
+| Submission | Published generation | Guest result | Actual caller / callee / downstream entries |
+| --- | ---: | ---: | ---: |
+| Initial three rounds | 1 | 4 | 1 / 1 / 1 |
+| Change helper bonus | 2 | 6 | 1 / 1 / 1 |
+| Rewrite for equal result | 3 | 6 | 1 / 1 / 0 |
+| Candidate reads outside the registered region | 3 | 6 | 1 / 1 / 0 |
+| Restore accepted bytes | 3 | 6 | 0 / 0 / 0 |
+| Change input to four rounds | 3 | 7 | 1 / 1 / 1 |
+| Put a reached print in the helper | 3 | 7 | 0 / 0 / 0 |
+| Restore original helper | 5 | 5 | 1 / 1 / 1 |
+| Restore original input | 5 | 4 | 1 / 1 / 1 |
+
+GDB 13.1 breakpoints on both framed entries and `host_score` counted
+7 / 7 / 5. All seven calls passed the same non-null frame from caller to
+callee. GDB saw both images mapped during the refused recording. The next
+input repair entered the incumbent callee at its original address. Direct
+native programs compiled afresh at both worker counts matched every
+committed scalar result. Replacing the installed definition with the exact
+declaration-only interface refused before entry and restoration reused the
+incumbent. An ordinary import alias of the same foreign name still failed
+the frame check. An early candidate framed an explicitly spelled
+`c_name(int foreign_twice(int value))` through a script alias. The final
+declaration lowering consults the parsed foreign signature and refuses this
+case. Both worker counts also refused a nominal enum result with i32
+representation.
+
+**Effects and limits.** The new boundary admits one checked i32-to-i32
+export per frame-v1 caller image. Ordinary private calls and byte-entry
+owners retain their paths. With four rounds, direct execution of the print
+case wrote `20\n4\n`. The native frame compiler refused `tower_print`
+before entering the candidate. The incumbent value stayed 7. Ordered
+commit/rollback of guest print bytes remains open. The first example draft
+also exposed pre-optimization guards on signed/unsigned `convert` as
+unsupported `tower_trap` calls. The tested byte adapter widens the unsigned
+input and uses explicit same-width bit conversions at the scalar boundary.
+The installed package carries the source import graph. Standalone flattened
+Foundation of the declaration-only caller retains its ordinary binding but
+loses the script import edge. Recompiling it under the frame profile
+reports the ordinary foreign-call refusal.
+
+**Measurements.** Intel i7-11700KF, 8 cores / 16 threads, 7.68 CPU quota,
+affinity 2–5. Each cell is the median of three sequential fresh processes
+on a warm filesystem with the two host timing locks. Units are wall seconds,
+user + system seconds, and maximum process RSS in KiB. The identical-input
+controls compared emitted object bytes. The watch programs checked all
+nine receipts. One native resolver worker owns each runtime source check.
+The four-worker flag describes the outer compiler invocation.
+
+| Path | Jobs | Baseline | Final |
+| --- | ---: | --- | --- |
+| Direct interface caller object | 1 | 0.17 / 0.16 / 84012 | 0.16 / 0.16 / 83896 |
+| Direct interface caller object | 4 | 0.18 / 0.19 / 88612 | 0.19 / 0.19 / 89680 |
+| Pure framed callee object | 1 | 0.16 / 0.16 / 84544 | 0.17 / 0.16 / 85044 |
+| Pure framed callee object | 4 | 0.19 / 0.19 / 90160 | 0.19 / 0.19 / 90292 |
+| Larger watch test client object | 1 | 0.27 / 0.27 / 99928 | 0.27 / 0.27 / 99524 |
+| Larger watch test client object | 4 | 0.36 / 0.39 / 110984 | 0.35 / 0.38 / 109516 |
+| Framed interface caller object | 1 | refused | 0.16 / 0.16 / 85288 |
+| Framed interface caller object | 4 | refused | 0.19 / 0.19 / 90004 |
+
+The nine-submit private in-module watch control took 1.02 / 1.01 / 94660
+before and 1.03 / 1.02 / 94436 after. Switching that final program to
+the script import and exported callee took 1.05 / 1.04 / 94980. The three
+samples do not establish a four-worker speedup or isolate linker latency.
+Image counts, code hashes and process RSS are available. Allocator-grant
+totals were not instrumented for these timing runs.
+
+Five selected native CTests, the type-smoke selector, the existing native
+resolver/paired-owner checks and the new installed regression passed. The
+ASan and TSan builds of the production native host ran the complete edit
+sequence with the expected two refusals and zero sanitizer findings. Link
+maps identify `runtime-allocate.o` and `tower_work_host.o` and object
+disassembly shows instrumentation in the dependency walk and native loader.
+TSan's initial smoke and nine edit launches failed its ASLR personality
+check before execution. Edit launch ten completed. The runtime-generated
+guest machine code lacks that compiler instrumentation, and Tower has no
+source UBSan mode here. Logs retain the early build configuration failures,
+including the incomplete extracted sysroot. CMake shared-library probes
+used a private sysroot with the missing system runtime links. The normal
+SDK build used the public pin throughout. Source and evidence go to the
+manager for publication.
