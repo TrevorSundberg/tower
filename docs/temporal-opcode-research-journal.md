@@ -167227,6 +167227,58 @@ the perspective test changed to use a pinned offscreen reference. At review
 time the #167 console and API returned HTTP 401 to the manager. The console
 attached to the assigned repair identifies build #165. Its output establishes
 the failure stage for #165 only.
+### Jenkins #171 first editor draw and the headless NVIDIA EGL dependency
+
+Build #171 checked out `fde8fbb6cbdc2c7af6d5164cf03f27e6a7c9b4d1` on
+`linux-1-vast-63373646`. Its console (SHA-256
+`bcf1f1b4a3a8e86c61a7d00e2ec68642d3c7fab9ec27887556cf9f51d125e3b4`)
+records 2/2 formatting checks, 90/90 native core checks, 515 Node passes
+with two skips, and successful browser-exported executable checks. Of 270
+Playwright cases at two workers, 264 passed, two skipped and four failed.
+On both desktop and Pixel 7 emulation the first indirect draw and the first
+perspective editor draw finished with “WebGPU adapter unavailable”. The
+guard in `playground/src/graphics.mjs` handles an absent WebGPU interface
+or an empty adapter result before requesting a device. All four assertions
+failed before sampling the canvas. Jenkins skipped archiving.
+
+Host 2 served 131 SHA-256-verified Playground assets on loopback. The
+public Pages receipt before and after fetching listed the assigned revision
+and archive digest `caa61de1ca86c290e412aa4ab6252136688af3e6f7725222890a0410dbfad7c0`.
+The deployed manifest had SHA-256
+`bd41ca96d2bd4f4e649f0da90157be6a5a32362af7096c5a8fbb2210c7a3fe2b`.
+The selection omitted downloads and compiler rebuild support archives.
+The checkout supplied the unmodified spec and its pinned perspective inputs.
+
+Two sequential invocations of `playwright test graphics-projects.spec.mjs --workers=2`
+used the same site and default ICD discovery, fresh headless browsers,
+Node 24.22.3, Playwright 1.65.1 and Chromium 159.0.8154.6.
+Host 2 had an Intel Core Ultra 9 285K, 24 logical CPUs, an 11.52-CPU quota
+and an RTX 5060 Ti with NVIDIA driver 590.48.01. The added library
+directory contained Debian `libegl1` 1.6.0-1's `libEGL.so.1` and its target.
+
+| Host 2 library search | Graphics result | Wall s | User / system s | Peak RSS KiB |
+| --- | --- | ---: | ---: | ---: |
+| Without EGL | Four passed, same four failures as #171 | 18.92 | 25.07 / 6.30 | 381828 |
+| With EGL | Eight passed | 29.11 | 23.93 / 10.23 | 374368 |
+
+A separate `vulkaninfo --summary` pair used Chromium's bundled Vulkan
+loader and the NVIDIA ICD explicitly. Without EGL it found the driver but
+could not obtain `vkCreateInstance` and exited 1. Adding EGL enumerated the
+RTX and exited 0. The successful browser run recorded 22 nonfallback
+NVIDIA Blackwell canvas-device annotations. On both profiles the original,
+edited, restored and recovered editor frames matched their references.
+The timings cover different amounts of completed drawing. This
+investigation changes only the journal.
+
+The manager's executor record at `e1fd613b` reports that adding `libegl1`
+allowed the Jenkins build account to enumerate its RTX 4060 Ti with
+Chromium's loader. The same-revision Pages receipt identifies a published
+archive but carries no build number or per-test results. The assigned
+console establishes the #171 browser failure. The #172 console or test
+report is still needed to attribute a post-repair browser verdict to that
+retry. Assignment `7da32d5a-ec59-4dcb-8a81-62d90b537698` retains the
+raw console, loader output, browser reports, traces and asset checksums.
+
 ### Checked Vulkan smooth fragment with a binary32 offset
 
 Host 12, assignment `90f75e0a-0e90-4667-b710-a2188fed0d58`. Public input
