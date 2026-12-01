@@ -4,24 +4,48 @@ import raw_commands;
 import raw_device;
 import gpu_commands_arm64;
 import frame_objects;
+import library_digest;
 
-// Logical project asset "draw" resolves to draw.metal in the asset directory
-// (the process working directory). Entries in a library use their MSL names.
+struct NSData {}
+struct DispatchQueue {}
+struct DispatchBlock {}
+extern fn dispatch_data_create(bytes: u8*, size: usize, queue: DispatchQueue*, destructor: DispatchBlock*): MetalDispatchData*;
+extern fn dispatch_release(object: void*): void;
+extern fn strlen(text: u8*): usize;
+
+fn metal_file_data(path: NSString*): NSData* {
+    var read = bits(function(NSData*, ObjcClass*, ObjcSelector*, NSString*), objc_msgSend);
+    return read(objc_getClass("NSData"), sel_registerName("dataWithContentsOfFile:"), path);
+}
+
 export fn gpu_shader(handle: GpuFrame*, asset: u8*): GpuShader* {
-    var frame = metal_native_frame(handle);
+    if handle == null || asset == null { puts("Missing Metal frame or shader name"); return null; }
     var pool = objc_autoreleasePoolPush(); defer objc_autoreleasePoolPop(pool);
-    if asset == null { return null; }
     var path = metal_string(asset);
-    if path == null { return null; }
+    if path == null { puts("Invalid UTF-8 Metal shader name"); return null; }
     var suffix = bits(function(NSString*, NSString*, ObjcSelector*, NSString*), objc_msgSend);
-    path = suffix(path, sel_registerName("stringByAppendingString:"), metal_string(".metal"));
-    var read = bits(function(NSString*, ObjcClass*, ObjcSelector*, NSString*, usize, NSError**), objc_msgSend);
+    path = suffix(path, sel_registerName("stringByAppendingString:"), metal_string(".metallib"));
+    var filename = metal_get(u8*, NSString, path, "UTF8String");
+    if filename == null { puts("Invalid Metal library filename"); return null; }
+    puts("Loading macOS 11 arm64 Metal library"); puts(filename);
+    var receipt = metal_file_data(metal_string("SHA256SUMS"));
+    if receipt == null { puts("Missing Metal package SHA256SUMS"); return null; }
+    var wanted = metal_expected_digest(metal_get(u8*, NSData, receipt, "bytes"),
+        metal_get(usize, NSData, receipt, "length"), filename, strlen(filename));
+    if wanted == null { puts("Metal package needs one checksum for this library"); return null; }
+    var file = metal_file_data(path);
+    if file == null { puts("Cannot read packaged Metal library"); return null; }
+    var bytes = metal_get(u8*, NSData, file, "bytes");
+    var size = metal_get(usize, NSData, file, "length");
+    if !metal_digest_matches(wanted, bytes, size) { puts("Metal library SHA-256 mismatch"); return null; }
+    // DISPATCH_DATA_DESTRUCTOR_DEFAULT (NULL) copies the verified bytes.
+    var data = dispatch_data_create(bytes, size, null, null);
+    if data == null { puts("Cannot allocate Metal library data"); return null; }
+    defer dispatch_release(bits(void*, data));
+    var frame = metal_native_frame(handle);
     var error: NSError* = null;
-    var utf8: usize = 4;
-    var source = read(objc_getClass("NSString"), sel_registerName("stringWithContentsOfFile:encoding:error:"), path, utf8, &error);
-    if source == null { metal_error(error, "Cannot read Metal shader asset"); return null; }
-    var library = metal_new_library(frame.device, &frame.selectors, source, null, &error);
-    if library == null { metal_error(error, "Metal library compilation failed"); }
+    var library = metal_new_library(frame.device, &frame.selectors, data, &error);
+    if library == null { metal_error(error, "Device rejected packaged macOS Metal library"); }
     return bits(GpuShader*, metal_own(frame, library));
 }
 

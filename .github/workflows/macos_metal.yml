@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/macos_metal.yml'
       - 'scaffolding/library/graphics/metal/**'
+      - 'scaffolding/library/sha256.tower'
       - 'scaffolding/library/graphics/gpu*.tower'
       - 'scaffolding/library/graphics/draw_arguments.tower'
       - 'scaffolding/library/graphics/vulkan/readback_oracle.tower'
@@ -44,19 +45,6 @@ jobs:
           dpkg-deb -x "$RUNNER_TEMP/$pkg" "$RUNNER_TEMP/cross"
           export CROSS_LIBDIR="$RUNNER_TEMP/cross/usr/lib/x86_64-linux-gnu"
           PATH="/usr/lib/llvm-19/bin:$PATH" scaffolding/tests/metal_frame/package.sh build/metal-package
-      - name: Compile the three application entry points unchanged
-        run: |
-          out=build/metal-window
-          mkdir -p "$out"
-          PATH="/usr/lib/llvm-19/bin:$PATH" make -C "$out" -f "$PWD/scaffolding/examples/native_metal/Makefile" -j2 objects
-          receipt=build/metal-package/window
-          mkdir -p "$receipt/three_quarter"
-          cp "$out"/{indirect,vertex_color,perspective,pixels,runtime}.o "$out"/{indirect,runtime}.asan.ll "$receipt/"
-          shaders=build/metal-package.shaders
-          cp "$shaders"/{draw,vertex,fragment}.metal "$receipt/"
-          cp "$shaders"/three_quarter/{vertex,fragment}.metal "$receipt/three_quarter/"
-          git rev-parse HEAD > "$receipt/revision"
-          (cd "$receipt" && sha256sum *.o *.asan.ll {draw,vertex,fragment}.metal three_quarter/{vertex,fragment}.metal revision > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
           name: metal-objects
@@ -72,14 +60,25 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/download-artifact@v4
-        id: objects
         with:
           name: metal-objects
           path: build/metal-package
-      - run: scaffolding/tests/metal_frame/check_native.sh build/metal-package
+      - name: Compile the macOS Metal libraries with the installed SDK
+        id: libraries
+        run: |
+          out=build/metal-package
+          scaffolding/examples/native_metal/package_libraries.sh "$out"
+          mkdir "$out/libraries"
+          tar -xzf "$out/macos-arm64-metal.tar.gz" -C "$out/libraries"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-arm64-metal-libraries
+          path: build/metal-package/macos-arm64-metal.tar.gz
+          if-no-files-found: error
+      - run: scaffolding/tests/metal_frame/check_native.sh build/metal-package build/metal-package/libraries
       - name: Check the presented Metal drawables
-        if: ${{ !cancelled() && steps.objects.outcome == 'success' }}
-        run: scaffolding/examples/native_metal/check_window.sh build/metal-package/window
+        if: ${{ !cancelled() && steps.libraries.outcome == 'success' }}
+        run: scaffolding/examples/native_metal/check_window.sh build/metal-package/window build/metal-package/libraries
       - uses: actions/upload-artifact@v4
         if: always()
         with:

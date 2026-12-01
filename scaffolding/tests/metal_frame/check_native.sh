@@ -8,7 +8,9 @@ out=$(cd "${1:?usage: check_native.sh package-directory}" && pwd)
 shasum -a 256 -c "$out/inputs.sha256"
 testdir="$PWD/scaffolding/tests/metal_frame"
 metal="$PWD/scaffolding/library/graphics/metal"
-shader="$out/draw.metal"
+libs=$(cd "${2:?supply the extracted macos-arm64-metal shader package}" && pwd)
+[[ $(cat "$libs/revision") == "$(git rev-parse HEAD)" ]] || { echo "Metal library/source revision mismatch" >&2; exit 1; }
+(cd "$libs" && shasum -a 256 -c SHA256SUMS)
 {
     sw_vers
     sysctl hw.model hw.ncpu
@@ -29,7 +31,7 @@ for mode in release asan; do
     suffix='' san=()
     if [[ $mode == asan ]]; then
         suffix=.asan
-        san=(-fsanitize=address,undefined -fno-sanitize-recover=all)
+        san=("-fsanitize=address,undefined" -fno-sanitize-recover=all)
         for module in fixture flat uniform runtime; do
             xcrun clang -target arm64-apple-macos11 -O1 -fsanitize=address -c "$out/$module.asan.ll" \
                 -o "$out/$module.asan.o" 2>&1 | tee "$out/$module-instrument.log"
@@ -40,12 +42,29 @@ for mode in release asan; do
     xcrun clang "${flags[@]}" ${san[@]+"${san[@]}"} "$metal/frame_abi.m" "$testdir/sdk_reference.m" \
         "$out/fixture$suffix.o" "$out/runtime$suffix.o" -Wl,-dependency_info,"$out/link-$mode.inputs" \
         -framework Foundation -framework Metal -framework CoreGraphics -lobjc -o "$out/check-$mode" 2>&1 | tee "$out/link-$mode.log"
-    (cd "$testdir" && MTL_DEBUG_LAYER=1 "$out/check-$mode") 2>&1 | tee "$out/$mode.log"
+    (cd "$libs/fixture" && MTL_DEBUG_LAYER=1 "$out/check-$mode") 2>&1 | tee "$out/$mode.log"
+    # Keep valid MSL beside the rejected inputs. Only compiled bytes may load.
+    guard=$(mktemp -d "$out/guard-$mode.XXXXXX")
+    cp "$testdir/draw.metal" "$libs/fixture/SHA256SUMS" "$guard/"
+    reject() {
+        (cd "$guard" && MTL_DEBUG_LAYER=1 "$out/check-$mode" --reject-library) 2>&1 | tee "$out/$mode-$1.log"
+        grep -Fx 'draw.metallib' "$out/$mode-$1.log"
+        grep -Fx "$2" "$out/$mode-$1.log"
+    }
+    reject missing 'Cannot read packaged Metal library'
+    cp "$libs/window/draw.metallib" "$guard/"
+    reject swapped 'Metal library SHA-256 mismatch'
+    dd if="$libs/fixture/draw.metallib" of="$guard/draw.metallib" bs=1 count=16
+    reject truncated 'Metal library SHA-256 mismatch'
+    (cd "$guard" && shasum -a 256 draw.metallib > SHA256SUMS)
+    reject malformed 'Device rejected packaged macOS Metal library'
+    rm -r "$guard"
     for scene in flat uniform; do
         run="$out/$scene-$mode"
         mkdir -p "$run"
         rm -f "$run/surface.rgba" "$run/arguments.bin"
-        cp "$shader" "$run/draw.metal"
+        cp "$libs/window/draw.metallib" "$run/"
+        grep -F "  draw.metallib" "$libs/window/SHA256SUMS" > "$run/SHA256SUMS"
         xcrun clang "${flags[@]}" ${san[@]+"${san[@]}"} -DTOWER_METAL_INDIRECT_APP \
             "$metal/frame_abi.m" "$testdir/sdk_reference.m" "$out/$scene$suffix.o" "$out/runtime$suffix.o" \
             -Wl,-dependency_info,"$out/$scene-$mode.inputs" -framework Foundation -framework Metal \
@@ -60,4 +79,4 @@ for mode in release asan; do
     done
 done
 # Record CPU encoding time only after both release and checked executions pass.
-(cd "$testdir" && MTL_DEBUG_LAYER=0 /usr/bin/time -l "$out/check-release" --measure) 2>&1 | tee "$out/encoding.log"
+(cd "$libs/fixture" && MTL_DEBUG_LAYER=0 /usr/bin/time -l "$out/check-release" --measure) 2>&1 | tee "$out/encoding.log"

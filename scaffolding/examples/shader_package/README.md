@@ -41,7 +41,7 @@ Ninja tracks recipe changes and uses the depfile for file dependencies.
 | Wasm32 WebIDL, `webgpu_browser` | `.wgsl`, profile `tw_llvm_wgsl-v1`. The checked body goes to the same writer as the browser reactor. |
 | Desktop, `vulkan` | `.spv`, SPIR-V 1.3. Both SPIRV-Tools commands use `--target-env vulkan1.1`. |
 | Windows x64, `d3d12` | `.dxil`, compute shader model 6.0. SPIRV-Cross translates validated Vulkan output with `--hlsl --shader-model 50`. DXC runs `-T cs_6_0 -E main`, then DXV validates the container. The loader checks the DXIL program part and compute profile. The SDK additionally supplies `bin/spirv-cross`, `bin/dxc`, `bin/dxv` and `lib/libdxcompiler.so`. The existing Windows FXC sample has its own SM5 DXBC contract. |
-| Apple arm64, `metal` | The Metal path requires a library finalized for the selected Apple SDK and deployment target. The existing translator generates MSL from SPIR-V. This Linux build reports the missing Metal finalizer before publishing a file. [Existing Metal stage recipe](../native_metal/shaders.mk) |
+| Apple arm64, `metal` | The Metal path requires a library finalized for the selected Apple SDK and deployment target. The native Metal package uses the Apple SDK to compile the generated MSL and load verified library bytes. The Linux-hosted selector reports the missing Apple finalizer before writing a file. [Mac package recipe](../native_metal/package_libraries.sh) |
 
 The packaged interface currently supports the scalar compute ABI. The existing
 `--target vulkan1.1` and `--target webgpu-spirv` commands retain their stage and

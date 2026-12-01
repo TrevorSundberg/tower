@@ -1,0 +1,24 @@
+import tower;
+import library.testing;
+import library_digest;
+
+test() {
+    var receipt = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  draw.metallib\n";
+    var size: usize = 0;
+    while receipt[size] != 0 { size++; }
+    var path = "draw.metallib";
+    var length: usize = 0;
+    while path[length] != 0 { length++; }
+    assert(metal_expected_digest(receipt, size, path, length) == receipt);
+    assert(metal_expected_digest(receipt, size - 2, path, length) == null);
+    assert(metal_expected_digest(receipt, size, path + 1, length - 1) == null);
+    assert(metal_digest_matches(receipt, "abc", 3));
+    assert(!metal_digest_matches(receipt, "abd", 3));
+    assert(!metal_digest_matches(receipt, "ab", 2));
+    var both = alloc(u8, 2 * size); defer free(both);
+    copy(both, receipt, size);
+    copy(both + size, receipt, size);
+    assert(metal_expected_digest(both, size * 2, path, length) == null);
+    both[size - 2] = 120;
+    assert(metal_expected_digest(both, size * 2, path, length) == both + size);
+}

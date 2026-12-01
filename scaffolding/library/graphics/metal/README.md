@@ -14,11 +14,13 @@ compute, draw, indirect draw, copy and readback on one command buffer.
   `metal_begin_drawable` in `frame_objects`. The host lends its current
   single-sample BGRA8/RGBA8 UNORM drawable. The provider derives its texture
   and device, uses the texture's format for the pipeline and presents on submit.
-- `gpu_shader(frame, "draw")` reads UTF-8 MSL from `draw.metal` in the process
-  working directory. Supply the vertex, fragment and kernel entry names at
+- `gpu_shader(frame, "draw")` looks up `draw.metallib` in the current asset
+  directory's `SHA256SUMS`. It verifies the file and passes a copy of the
+  verified bytes to the device's `newLibraryWithData:error:` method.
+  Supply the vertex, fragment and kernel entry names at
   pipeline creation. Each frame creates its queue, command buffer, libraries
   and pipeline states. Resource creation can return null. Inspect the log for
-  Metal compilation and pipeline errors.
+  package, device compatibility and pipeline errors.
 - Vertex streams map to slots 0–15. The supported four-byte attributes are
   short2, uint and float. Group zero's render binding `n` maps to fragment
   buffer `n` and vertex buffer `16+n` for `n` from 0 to 14. Compute binding
@@ -59,14 +61,19 @@ bytes, even at odd pitches. [Apple texture readback](https://developer.apple.com
 ## Reproduce the qualification
 
 From the repository root on Linux x64 with the checked-in compiler and LLVM
-19, SPIRV-Tools and the [pinned SPIRV-Cross library](../../../examples/native_metal/README.md#build-and-run),
-package the generated shader library, Mach-O objects and LLVM inputs for Xcode instrumentation. Transfer the output
-directory to an arm64 Mac with the same Git revision and the Xcode SDK. Run
-the second command there.
+19, SPIRV-Tools and the pinned SPIRV-Cross library, prepare the Mach-O
+objects, generated MSL and LLVM instrumentation inputs. On the arm64 Mac,
+compile and extract the SDK package before running the checks.
+[Full build and transfer commands](../../../examples/native_metal/README.md#build-and-run)
 
 ```sh
 PATH="/usr/lib/llvm-19/bin:$PATH" scaffolding/tests/metal_frame/package.sh build/metal-package
-scaffolding/tests/metal_frame/check_native.sh build/metal-package
+# On the SDK host
+out=build/metal-package
+scaffolding/examples/native_metal/package_libraries.sh "$out"
+mkdir -p "$out/libraries"
+tar -xzf "$out/macos-arm64-metal.tar.gz" -C "$out/libraries"
+scaffolding/tests/metal_frame/check_native.sh "$out" "$out/libraries"
 ```
 
 The [workflow](../../../../.github/workflows/macos_metal.yml) packages on
@@ -80,7 +87,7 @@ fails the run. The native checks require all of the following.
 | 2×2 clear | `112233ff` four times, caller pitch 12, guards and padding `a5`. Reject span 19 and pitch 7 before writing. |
 | Compute and copy | Two workgroups of two threads change the four indirect words to `3,1,0,0`. Both surrounding guard words survive the blit. |
 | Direct and indirect draws | Fragment binding 1 reads four bytes at offsets 0 and 256 of one palette. Each row contains `ff0000ff 00ff00ff` after the direct red draw and the scissored indirect green draw. |
-| Public indirect application, flat | Load `draw.metal` with `vertex_count`, `flat_vertex` and `flat_fragment`. The 720×450 RGBA SHA-256 is `e98131bb0d205c7e4b198feca209cb9d8b6aa3ba0f9d40b553dbbcd42b189b9d`. |
+| Public indirect application, flat | Load `draw.metallib` with `vertex_count`, `flat_vertex` and `flat_fragment`. The 720×450 RGBA SHA-256 is `e98131bb0d205c7e4b198feca209cb9d8b6aa3ba0f9d40b553dbbcd42b189b9d`. |
 | Public indirect application, uniform | Set the example's `flat_color` switch to false. The same library supplies `uniform_vertex` and `uniform_fragment`. The four-byte fragment uniform uses group 0, binding 1, offset 0. RGBA SHA-256 is `2006e2dde3b82170c733d17bd4f8e72dbe634cebc7e175b675a070b706b9dfb3`. |
 | Failure and lifetime | Reject overlapping encoders and repeat submission. Dispose an open pass, detect a missing shader and reject mismatching completed bytes. |
 

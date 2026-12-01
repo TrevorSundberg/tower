@@ -7,7 +7,7 @@ import raw_commands;
 struct MTLDevice {}
 struct MTLLibrary {}
 struct MTLFunction {}
-struct MTLCompileOptions {}
+struct MetalDispatchData {}
 struct MTLRenderPipelineDescriptor {}
 struct MTLRenderPipelineState {}
 struct MTLComputePipelineState {}
@@ -29,7 +29,7 @@ struct MetalDeviceSelectors {
 
 fn metal_device_selectors(): MetalDeviceSelectors {
     return {
-        new_library: sel_registerName("newLibraryWithSource:options:error:"),
+        new_library: sel_registerName("newLibraryWithData:error:"),
         new_function: sel_registerName("newFunctionWithName:"),
         vertex_function: sel_registerName("setVertexFunction:"),
         fragment_function: sel_registerName("setFragmentFunction:"),
@@ -40,10 +40,10 @@ fn metal_device_selectors(): MetalDeviceSelectors {
     };
 }
 
-fn metal_new_library(device: MTLDevice*, selectors: MetalDeviceSelectors*, source: NSString*,
-    options: MTLCompileOptions*, error: NSError**): MTLLibrary* {
-    var send = bits(function(MTLLibrary*, MTLDevice*, ObjcSelector*, NSString*, MTLCompileOptions*, NSError**), objc_msgSend);
-    return send(device, selectors.new_library, source, options, error);
+fn metal_new_library(device: MTLDevice*, selectors: MetalDeviceSelectors*, data: MetalDispatchData*,
+    error: NSError**): MTLLibrary* {
+    var send = bits(function(MTLLibrary*, MTLDevice*, ObjcSelector*, MetalDispatchData*, NSError**), objc_msgSend);
+    return send(device, selectors.new_library, data, error);
 }
 
 fn metal_new_function(library: MTLLibrary*, selectors: MetalDeviceSelectors*, name: NSString*): MTLFunction* {

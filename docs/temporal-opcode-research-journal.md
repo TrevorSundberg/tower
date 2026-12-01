@@ -175946,3 +175946,110 @@ For assignment `4cc61b3c`, the manager verified the Git bundle, the SHA-256 inde
 The bitmap-free completion case exposed an extra UI dependency in review. With a canvas returning a null bitmap-renderer context, the result handler threw after the GPU had completed successfully. The compute completion handler now clears a stale image when that context exists and returns the successful readback summary in either case. A boundary replay covered both cases and checked transfer, size and release for an actual bitmap-shaped result. This change makes one availability check after completion. It adds no GPU call, per-word work or allocation. The worker's device measurements above cover the compute path.
 
 For Pages the manager reproduced the parent app, execution worker and graphics worker JavaScript byte for byte from the source maps of `707ded07`. Applying the compute changes to those sources preserved the shipped script runtime integration. Only the five reviewed JavaScript modules changed in the new maps. The shared GPU library and browser provider are inputs to the shader cache's namespace digest. The existing package builder therefore recompiled the three stock projects with the distributed reactor. All four generated WGSL modules kept their byte hashes, and all four received new keys and passed the actual package lookup. The existing source projects, compiler reactors and other worker assets retain their earlier provenance. Project tests initially lacked the local Graph reactor; using the verified Graph and LLVM reactors from Pages passed all 11 tests. The Open/Execute project runs from its source archive. Assignment `d77f6d55` covers direct catalog selection and its precompiled compute module.
+### Offline Metal library packaging on the existing macOS qualification path
+
+Assignment `1914244d`, host 11, audited local `f513f147` on published
+`ab687a0a`. The Metal qualification uses AppKit/CAMetalLayer directly.
+Linux handed five generated MSL files to the Mac, and the Tower provider
+called `newLibraryWithSource:options:error:`. The offscreen SDK fixture's
+handwritten `draw.metal` and the application library named `draw` have
+different functions. The three application entry files and nine checked Tower
+stage files match published `7ec2d379`.
+
+The new SDK step checks the Linux transport, compiles five distinct inputs
+with `xcrun --sdk macosx metal`, links each AIR file with `metallib`, and
+copies the identical perspective vertex library for the edited package.
+The archive retains the Tower sources, SDK and target information and
+ordinary SHA256SUMS receipts. The fixture, stock and edited asset directories
+are distinct. The Metal provider hashes the bytes and gives a dispatch-data
+copy to `newLibraryWithData:error:` on the frame's device. It reports the
+requested file, checksum failure or Metal error. The release and ASan
+runners include missing, swapped, truncated and SDK-rejected inputs with
+valid MSL still present. The Mac workflow archives the SDK-built libraries
+before running the pixel and presentation gates.
+[SDK packaging and native commands](../scaffolding/examples/native_metal/README.md#build-and-run)
+
+Common target selection and package metadata belong to assignment
+`b0290d3c`. The Metal handoff is the artifact bytes, logical name, profile,
+deployment target and SHA-256. This qualification reads ordinary shasum
+records in the selected asset directory. No shared selector API was
+available in the audited checkout. No Playground distribution was changed.
+
+Host 11 runs Debian 12 x86-64. Both `xcrun --sdk macosx --find metal` and
+`xcrun --sdk macosx --find metallib` returned 127. Neither Xcode nor an
+arm64 Mac session was available to this worker. Apple library compatibility,
+release/ASan GPU runs, current drawables and presentation remain open on the
+normal Mac job. In the earlier source-compiled run at `7ec2d379`, Tower and
+the SDK control both completed on Apple Paravirtual and both reported a
+dropped presentation. That result belongs to the predecessor.
+[Source-compiled qualification](https://github.com/TrevorSundberg/tower/actions/runs/46636717708)
+
+#### Linux qualification of the offline Metal handoff
+
+Source `ec0ca596afbb1cb0d96012b197834609bb528d22` includes the two
+pre-existing local guarded-compute commits rebased onto published
+`5fa8ba3b542bd9e2c5ecef0f242465269ca1c6aa`. The Metal patch starts after
+`c0aef621`. The checked-in Linux compiler SHA-256 was
+`022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`.
+Host 11 used LLVM 19.1.7, SPIRV-Tools 2023.1 and the pinned SPIRV-Cross DSO
+`9ae0f964e6670dfef0d7166481cf741793294bea0f416e25d6dfb018fd007e10`.
+Those tools and the glibc development inputs came from checksum-verified
+Debian packages extracted to a private sysroot.
+
+`scaffolding/tests/metal_frame/package.sh OUT` built the full Linux
+handoff. Both transport receipts and the source checksums verified. All
+nine SPIR-V inputs passed `spirv-val --target-env vulkan1.1` and matched
+the baseline byte for byte. Both perspective stages also matched the
+SPIR-V in the checked Windows package. All five MSL inputs matched the
+pre-change build. Inspection of six Mach-O fixture/application objects
+found the binary library selector and dispatch-data calls in each, with
+zero source-compilation selectors.
+
+On the same Intel Xeon E5-2676 v3 host (12 cores, 24 logical CPUs,
+11.52 CPU quota), the window object recipe used one compiler worker
+per process, empty build directories and warm filesystem inputs. Two
+samples per cell reproduced the corresponding baseline or candidate
+objects. Times are elapsed seconds, process CPU seconds (user + system)
+and maximum RSS in KiB as measured by GNU time on Make.
+
+| Make width | Baseline elapsed / CPU / RSS | Candidate elapsed / CPU / RSS |
+| --- | --- | --- |
+| One | 4.54 / 4.53 / 118064; 4.56 / 4.55 / 118268 | 4.94 / 4.93 / 125320; 5.00 / 4.99 / 125520 |
+| Two | 2.32 / 4.54 / 118456; 2.32 / 4.54 / 118040 | 2.55 / 5.01 / 125124; 2.60 / 5.11 / 125016 |
+
+The provider now includes receipt lookup and the Tower SHA-256
+implementation. Its optimized IR grew from 112,438 to 146,902 bytes and
+the indirect application object from 31,488 to 36,368 bytes. A separate
+cold-output full candidate preparation took 9.98 s elapsed, 14.70 s CPU
+and 130896 KiB maximum RSS. GPU loading, allocation, execution time and
+pixels remain unmeasured on this revision.
+
+The selector and receipt companions passed individually in the interpreter.
+All eight owner/imported tests passed in the Linux native test driver.
+The same receipt assertions passed with LLVM ASan on the Tower fixture and
+its allocator/trap runtime, including duplicate records, wrong names,
+truncation and changed bytes. There is no worker thread in this lookup.
+The SDK-side ASan/UBSan controls await the Mac. Early compilation found a
+reserved identifier and inconsistent libc declaration. The first interpreted
+attempt required an unavailable strlen binding. Running the owner's full
+imported SHA suite in the interpreter was stopped; the direct companion and
+native full suite completed. The built-in ELF linker rejected an ASan object
+relocation; LLD 19 linked the instrumented control. The native test runner
+needed the private glibc startup objects exposed at its normal SDK paths.
+
+The 2×2 CPU oracle from authorized rendering ref `cf53212c` matched a
+separate Linux execution of the 24-byte loan, pitch 12, four guard bytes
+before the output and both active rows in the 32-byte guarded allocation.
+Pitch 7, span 19 and a 263-byte staging source each preserved the guard
+array. The four active texels hash to
+`f02bfdb41309299de61af6a7613ead6e48ee54f0a5bcdab58078f87cf5baeb88`.
+The source pair and fixture lineage are in the
+[readback contract](draw_tower_rgba8_v1.md). The raw handoff includes the
+fixture source digests and complete before/after bytes.
+
+The Apple packager rejected Linux with exit 2 before creating an archive.
+The GitHub artifact index confirms the predecessor archive digest at
+`7ec2d379`; its ZIP endpoint returned HTTP 401 on this reader. The recorded
+predecessor pixel and presentation observations remain historical. No
+Apple compiler, metallib digest, new native capture, or published result
+was obtained on host 11.
