@@ -109,12 +109,43 @@ fn staging_extent_observe(root: u8*, bedrock: u8*, foundation: u8*, width: u32, 
     puts(text.text.data);
 }
 
+fn staging_flat_initializer(root: u8*, bedrock: u8*, foundation: u8*): void {
+    var count: usize = 1024;
+    var source: FormatResult = default;
+    defer format_dispose(&source);
+    var out: FormatEngine = { result: &source, ..default };
+    format_text(&out, "import tower; import tests.flat_initializer_size; var Hex: type = u8[Bytes * 2 + 1]; var code: usize[");
+    format_unsigned(&out, convert(u64, count));
+    format_text(&out, "] = {");
+    for(var i: usize = 1; i < count; i++) { format_text(&out, "42,"); }
+    var last = source.text.length;
+    var canonical: vector(u8) = default;
+    defer vector_dispose(&canonical);
+    var offset: usize = 0;
+    for(var workers: usize = 1; workers <= StagingExtentWorkers; workers *= StagingExtentWorkers) {
+        source.text.length = last;
+        format_text(&out, "43}; print(sizeof(Hex)); print(code[");
+        format_unsigned(&out, convert(u64, count - 1));
+        format_text(&out, "]);");
+        units_check(!source.failed && vector_push(&source.text, 0), "Flat initializer source terminator");
+        body_runs_trial_output(source.text.data, workers, 4, bedrock, foundation, root, &canonical, "65\n43\n");
+
+        source.text.length = last;
+        format_text(&out, "Bytes++};");
+        units_check(!source.failed && vector_push(&source.text, 0), "Mutating initializer source terminator");
+        integer_argument_failure(root, bedrock, foundation, source.text.data,
+            "Compile-time expression cannot capture runtime storage: binding is mutable, escaped or lacks an initializer",
+            4, workers, &offset);
+    }
+}
+
 fn staging_extent_checks(root: u8*): void {
     var bedrock: vector(u8) = default; var foundation: vector(u8) = default;
     var source: vector(u8) = default; var computed: vector(u8) = default; var invalid: vector(u8) = default;
     defer vector_dispose(&invalid); defer vector_dispose(&computed); defer vector_dispose(&source);
     defer vector_dispose(&foundation); defer vector_dispose(&bedrock);
     units_read(root, "/bedrock.tower", &bedrock); units_read(root, "/foundation.tower", &foundation);
+    staging_flat_initializer(root, bedrock.data, foundation.data);
     units_read(root, "/tests/staging_extent_helpers.tower", &source);
     dependency_unit_append(&source, "\nprint(check_extents());");
     units_check(vector_push(&source, 0), "Single-unit staging source");

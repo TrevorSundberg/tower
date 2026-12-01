@@ -180719,3 +180719,82 @@ numeric initializer with the shader package imported, while 1,024 and 8,192
 elements produced a compile-time storage capture diagnostic at Sha256DigestBytes.
 The guarded UTF-8 text path worked for their test. That compiler observation
 is from Draw and remains unverified here.
+
+### Imported array bounds and the source binding scan
+
+On Linux host 2, the ordinary compiler built from `d50355bed7ea0686f446a2bcf8e2e59f40221860`
+reproduced the two-module case recorded at `4d3598c754b3f865f82474572fcd630f123cbb0c`.
+The Wasm LLVM emission accepted 768 literal elements and rejected 1,024 at
+`size_source.tower:2:1`. A temporary Tower probe at the first incomplete scan
+and the capture consumer found a `TowerComma` at depth 1,025, starting at
+byte 91 and spanning 14 bytes of the 1,024-element input. Its parent and
+grandparent were both comma nodes. The 2,048-element case first truncated
+at the same depth and start, with a 3,086-byte span. For both, the source
+binding and initializer for `Bytes` existed, but the published immutable
+flag was false. For 768 elements the consumer received the flag set.
+
+The source-binding worker now follows an immediate first child named `left`
+while both nodes are `TowerComma`. It scans the innermost entry, then climbs
+the containment parents, visiting each remaining child in order. Every other
+child enters the ordinary lexical/effect scan at the next depth. The parser
+tree stays live and structurally frozen while the job owns its private scope,
+candidate and mutation lists. The traversal adds no allocation and holds no
+shared token scratch across an operand. The coordinator still joins all jobs
+before publishing the immutable flags.
+
+The ordinary Linux x64 build from the checked-in pin and a separately built
+work-test compiler emitted identical optimized Wasm LLVM for the original
+768, 1,024 and 2,048 cases at one and four workers. An exported function
+returning `sizeof(Hex)` returned constants 65, 67 and 65 as the same
+`size_source.tower` changed from 32 to 33 and back across fresh invocations.
+The new Tower regression in `staging-extents` executes the imported extent
+and last array element, compares canonical output and rejects a final
+`Bytes++`. Independent CLI cases compared exact diagnostics with the baseline
+for a runtime parameter, mutation, address escape, a late mutation or escape,
+550 nested parentheses and an unsupported statement. A custom comma production
+contained a `CoreAddress` sibling outside the operand list. Taking the address
+of another binding preserved extent 65. Taking the address of `Bytes` failed
+at the imported declaration. The runtime parameter failed at its own location.
+
+`tower-lr-work-tests scaffolding type-smoke`, `staging-extents` and six
+source-proof admission modes passed. AddressSanitizer with leak detection
+and ThreadSanitizer each completed the expanded `staging-extents` suite.
+Both maps located the allocator in `tower-compiler-host.o` and worker entry
+in `tower_work_host.o`. The changed function contains the corresponding
+instrumentation and both runs observed four simultaneous semantic workers
+in the suite's overlap control. The build offers address and thread modes.
+
+Host 2 used an Intel Core Ultra 9 285K, Linux x86-64 and LLVM 19. Matched
+default Release builds used pin `022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`.
+Each fresh process ran on CPUs 0–3 with both host timing locks held. The
+workload emitted optimized LLVM for wasm32-unknown-unknown with the checked
+Foundation and exported extent, alternating compiler order. Each cell gives
+the median of six warm-filesystem samples after one warm-up. Process wall
+and CPU are seconds, RSS is peak KiB. Driver total is milliseconds.
+
+| Entries | Jobs | Baseline → candidate driver total | Process wall | Process CPU | Peak RSS |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 16 | 1 | 123.65 → 124.64 | .145 → .150 | .140 → .140 | 86,434 → 86,328 |
+| 16 | 4 | 171.42 → 175.16 | .195 → .200 | .190 → .200 | 90,368 → 87,768 |
+| 768 | 1 | 145.46 → 145.54 | .170 → .170 | .165 → .160 | 90,064 → 89,926 |
+| 768 | 4 | 193.27 → 195.91 | .215 → .215 | .215 → .210 | 92,890 → 93,196 |
+| 1,024 | 1 | 121.93 → 157.27 | .140 → .180 | .140 → .170 | 80,224 → 93,652 |
+| 1,024 | 4 | 168.73 → 210.33 | .170 → .230 | .175 → .230 | 84,846 → 96,956 |
+| 2,048 | 1 | 123.20 → 232.06 | .150 → .250 | .140 → .250 | 80,354 → 109,638 |
+| 2,048 | 4 | 170.84 → 281.55 | .190 → .305 | .190 → .300 | 84,836 → 112,890 |
+
+For 1,024 and 2,048 the baseline timings end at the diagnostic. Only the
+candidate finished lowering and emission. All successful timing trials
+emitted identical LLVM. The smaller workloads showed no four-worker speedup.
+These are whole-process measurements. The test does not establish a maximum
+initializer length or retained-session edit behavior.
+
+Assignment `f93c2b89-e163-4770-984a-b6eeff513569` retains inputs, binaries,
+probe patch, build logs, command drivers, per-run output, measurements and
+maps. The first probe misplaced an extern before imports. The first test
+build lacked the backend-test CMake option, and importing the stress generator
+pulled a duplicate bytes implementation into the test executable. Moving the
+probe extern, enabling the supported target and reusing the test's formatter
+resolved these issues. The fresh default CLI differs from the work-test CLI
+in parser/test objects. Their changed semantics object is byte-identical.
+Successor qualification and pin adoption remain with the release owners.
