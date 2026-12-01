@@ -1136,7 +1136,10 @@ fn ix_returned(m: IMExecution*, value: u64): void {
         m.state.stack = im_base(m.state);
         if ix_strict(m) { m.context.initialized.length = m.state.stack; }
     }
-    if m.state.trace != null { im_trace_return(m.state, im_frame(m.state).invocation); }
+    if m.state.trace != null {
+        if m.state.trace.pending_root { im_trace_begin_root(m.state); }
+        im_trace_return(m.state, im_frame(m.state).invocation);
+    }
     im_frame_pop(m.state);
     if m.state.frame_count == 0 { m.state.entry_result = value; }
     if m.state.frame_count == 0 && m.context != null {
@@ -1430,11 +1433,6 @@ fn ix_print_value(m: IMExecution*, value: u64, type: FoundationType*): void {
 export fn ix_step(m: IMExecution*, budget: usize): void {
     if m.state.done {
         return;
-    }
-    if budget != 0 && m.state.trace != null && m.state.steps == 0 && m.state.frame_count == 1 {
-        var root = im_frame(m.state);
-        var t = m.state.trace;
-        root.invocation = im_trace_call(m.state, root.function, null, 0, 1, t.root_region, t.root_replay);
     }
     var count: usize = 0;
     loop {

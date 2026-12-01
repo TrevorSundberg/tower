@@ -401,6 +401,10 @@ export fn tw_exec_trace_enable(handle: u32, revision: u32, limit: u32): bool {
     if session == null || session.fast != null || session.machine.failed || session.machine.steps != 0 { return false; }
     var t = &bits(IdeExecution*, session).trace;
     if !im_trace_open(t, session.machine.budget, revision, convert(usize, limit)) { return false; }
+    if session.machine.done && session.machine.frame_count == 0 {
+        session.machine.trace = t;
+        return true;
+    }
     if im_trace_attach(&session.machine, t, 0, false) { return true; }
     im_trace_dispose(t);
     return false;
@@ -425,8 +429,12 @@ fn ide_trace_span(out: ByteBuffer*, node: void*): void {
 export fn tw_exec_trace(handle: u32): u8* {
     var session = ide_execution(handle);
     if session == null || session.machine.trace == null { return "null"; }
-    var t = session.machine.trace;
-    var out = &ide_state().execution;
+    return ide_source_trace_json(session.machine.trace, &ide_state().execution);
+}
+
+// The input engine can serialize the collector owned by its checked history
+// through the same transport without constructing an ordinary IDE handle.
+fn ide_source_trace_json(t: IMTrace*, out: ByteBuffer*): u8* {
     ide_assign(out, "{\"version\":1");
     ide_field(out, "revision", convert(usize, t.revision));
     ide_field(out, "limit", t.limit);

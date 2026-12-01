@@ -33,6 +33,7 @@ fn im_trace_open(t: IMTrace*, budget: WorkBudget*, revision: u32, limit: usize):
 
 fn im_trace_event(m: IMState*, node: void*, event: IMTraceEvent): u64 {
     var t = m.trace;
+    if t.pending_root { im_trace_begin_root(m); }
     var id = m.frames.data[m.frame_count - 1].invocation;
     if id == 0 { t.omitted++; return 0; }
     var mask = t.slots.length - 1;
@@ -65,9 +66,17 @@ fn im_trace_call(m: IMState*, function: void*, site: void*, parent: usize, occur
 fn im_trace_attach(m: IMState*, t: IMTrace*, region: u32, replay: bool): bool {
     if m.steps != 0 || m.frame_count != 1 || m.trace != null || t == null || t.limit == 0 { return false; }
     m.trace = t;
+    t.pending_root = true;
     t.root_region = region;
     t.root_replay = replay;
     return true;
+}
+
+fn im_trace_begin_root(m: IMState*): void {
+    var t = m.trace;
+    var root = &m.frames.data[0];
+    root.invocation = im_trace_call(m, root.function, null, 0, 1, t.root_region, t.root_replay);
+    t.pending_root = false;
 }
 
 fn im_trace_enter_call(m: IMState*, function: void*, site: void*): usize {

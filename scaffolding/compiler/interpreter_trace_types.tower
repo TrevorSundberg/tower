@@ -27,6 +27,7 @@ struct IMTrace {
     omitted: u64;
     root_region: u32;
     root_replay: bool;
+    pending_root: bool;
     rows: work_vector(IMTraceRow);
     slots: work_vector(usize);
     calls: work_vector(IMTraceCall);

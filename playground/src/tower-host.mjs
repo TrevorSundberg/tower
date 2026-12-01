@@ -7,6 +7,23 @@ import {graphicsImports} from './graphics-imports.mjs';
 import { platformImports, stdinReader } from './platform.mjs';
 import { moduleInputs, moduleDiagnostic } from './module-inputs.mjs';
 
+// The trace transport owns this freshly decoded snapshot. Resolve both ends
+// against the immutable module receipt from the corresponding compilation.
+export function locateSourceTrace(trace, map) {
+  const files = map?.files ?? [];
+  const locate = span => {
+    if (!span) return null;
+    const file = files.find(f => f.base <= span.start && span.end <= f.base + f.length);
+    return file ? {...span, file:file.path, start:span.start-file.base, end:span.end-file.base} : null;
+  };
+  for (const row of trace.rows) {
+    row.span = locate(row.span);
+    if ('body' in row) row.body = locate(row.body);
+  }
+  for (const call of trace.calls) call.site = locate(call.site);
+  return trace;
+}
+
 /** The only module which knows about Wasm pointers and the C ABI. */
 export async function loadTower(bytes, log = () => {}, bootstrap, foundation, bedrock, { imports = {}, tower, builtins = {}, project, threads = {} } = {}) {
   const available = {...platformImports((_stream, data, context) => context.output(data)),...imports};
@@ -201,18 +218,7 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
     sourceTrace(handle) {
       const trace = JSON.parse(string(exports.tw_exec_trace(handle)));
       if (!trace) throw new Error('No Graph source trace on this execution');
-      const files = sourceMaps.get(handle)?.files ?? [];
-      const locate = span => {
-        if (!span) return null;
-        const file = files.find(f => f.base <= span.start && span.end <= f.base + f.length);
-        return file ? {...span, file:file.path, start:span.start-file.base, end:span.end-file.base} : null;
-      };
-      for (const row of trace.rows) {
-        row.span = locate(row.span);
-        if ('body' in row) row.body = locate(row.body);
-      }
-      for (const call of trace.calls) call.site = locate(call.site);
-      return trace;
+      return locateSourceTrace(trace, sourceMaps.get(handle));
     },
     useFast(handle) {
       if (!exports.tw_exec_fast(handle)) throw new Error('Select the fast interpreter before executing a program');

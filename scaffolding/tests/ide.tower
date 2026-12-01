@@ -344,6 +344,45 @@ fn ide_test_execution(): u32 {
     return 0;
 }
 
+// Compare the public report at two pump widths. Compare semantic rows by
+// range and invocation because the two checked programs own distinct entities.
+fn ide_test_source_trace(width: u32): bool {
+    var source = "import foundation; fn sink(x:i32):void { print(x); } parse Statement |= 'emit' $value:CoreOperand ';' => replace { { sink($value); if false { sink(9); } } }; emit 3;";
+    var tiny = ide_test_compile(source, width);
+    defer tw_exec_destroy(tiny);
+    var whole = ide_test_compile(source, width);
+    defer tw_exec_destroy(whole);
+    var capped = ide_test_compile(source, width);
+    defer tw_exec_destroy(capped);
+    if !tw_exec_trace_enable(tiny, 7, 64) || !tw_exec_trace_enable(whole, 8, 64)
+        || tw_exec_trace_enable(capped, 9, 0) || !tw_exec_trace_enable(capped, 9, 1)
+        || tw_exec_fast(whole) != 0 || tw_exec_trace_enable(whole, 8, 64) { return false; }
+    tw_exec_step(tiny, 0);
+    if !ide_test_contains(tw_exec_trace(tiny), "\"calls\":[],\"rows\":[]") { return false; }
+    var a = ide_execution(tiny);
+    while !a.machine.done { tw_exec_step(tiny, 1); }
+    if a.machine.failed || !ide_test_contains(tw_exec_step(whole, 10000), "\"outputBytes\":[51,10]")
+        || !ide_test_contains(tw_exec_step(capped, 10000), "\"outputBytes\":[51,10]") { return false; }
+    var report = tw_exec_trace(whole);
+    if !ide_test_contains(report, "\"origin\":\"expansion\"") { return false; }
+    var t = a.machine.trace;
+    var u = ide_execution(whole).machine.trace;
+    var small = ide_execution(capped).machine.trace;
+    if small.rows.length != 1 || small.calls.length != 1 || small.omitted == 0
+        || t.omitted != 0 || t.calls.length != 2 || u.calls.length != t.calls.length
+        || t.rows.length == 0 || t.rows.length != u.rows.length { return false; }
+    var branch: u64 = 0;
+    for(var i: usize = 0; i < t.rows.length; i++) {
+        var row = &t.rows.data[i];
+        var other = &u.rows.data[i];
+        if row.invocation != other.invocation || row.event != other.event || row.count != other.count
+            || sem_get(row.node).start != sem_get(other.node).start || sem_get(row.node).end != sem_get(other.node).end { return false; }
+        if row.event == IMTraceEvent.TraceOtherwise { branch += row.count; }
+        if row.event == IMTraceEvent.TraceTaken { return false; }
+    }
+    return branch == 1 && t.calls.data[1].occurrence == 1 && t.calls.data[1].output_end == 2;
+}
+
 fn ide_test_requests(): u32 {
     var i: usize = 0;
     var nodes: usize = 0;
@@ -490,6 +529,7 @@ export fn ide_tests(): u32 {
     widths[0] = 4;
     widths[1] = 8;
     for(var i: usize = 0; i < sizeof(decltype(widths)) / sizeof(u32); i++) {
+        if !ide_test_source_trace(widths[i]) { return 111; }
         var resource = ide_test_resource_width(widths[i]);
         if resource != IdeResourceCheck.Passed { return convert(u32, resource); }
     }

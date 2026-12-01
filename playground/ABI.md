@@ -269,6 +269,11 @@ Ordinary playground program executions report full entries for every stdin
 edit. A consumer joining retained groups must use the engine's stable region
 and revision. Occurrence numbers alone identify calls only within one traversal.
 
+For a retained Graph caller, `ide_source_trace_json` serializes the owner's
+`IMTrace` into a caller-owned response buffer. The browser transport's
+`locateSourceTrace(trace, map)` resolves that decoded response using the
+checked program's module receipt.
+
 `tw_exec_create_foundation(source, bytes)` accepts bare foundation source using
 the installed module and reports offsets relative to that text. Both compile
 entry points share that baseline; no generated grammar prefix is required.
