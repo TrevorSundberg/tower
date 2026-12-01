@@ -168285,3 +168285,58 @@ the serial fault allocator. The initial tool link encountered a duplicate
 entry point and a later link lacked the runtime allocator. The successful
 instrumentation links use the host runtime with a localized entry. Browser
 workers and the complete installed SDK were outside that instrumentation.
+
+For manager integration the standard-path build used /usr/src/tower and
+/usr/lib/llvm-19 under Debian PRoot 5.4. Binding the source parent let the
+resolver enumerate the exact directory name. The leaf-only bind had failed
+the case check before compilation. All 74 base payloads then reproduced
+the distributed 88a98ff1 SDK byte for byte. The standard-path pair took
+31.48/30.94 s wall, 67.43/67.49 s total CPU and 795228/795600 KiB maximum
+RSS. The candidate replaces towerc and script-linux-x64.a. Its executable
+hashes to ef756f95399001686d4254726aac1a1fb2c5ce1133d1189a20e0ce5a8c94ea5a.
+The compressed candidate SDK is 3,133,137 bytes, SHA-256
+ad098e6013dcaf06979eabf0a0c38892bd67dbee0f80305bc58d64b3a269c421.
+After extraction into a path with a space, the ABI probe and ordinary
+watcher replays passed. Across the three installations, 82 output lines
+agreed after normalizing installation paths, time and memory counters.
+
+Chromium 159.0.8154.6 rebuilt the complete 895-row project with one and
+four workers. Each of the 16 retained submissions per width matched its
+same-width forced-cold control for 25 named object and LLVM digests,
+three reactors, the guest, active generation and diagnostic. The observer
+counted actual Wasm exports, returned object bytes and linker entries.
+In the table each group counts emitted objects, IR-only checks and links.
+
+| Submission | Retained work at 1 and 4 lanes | Cold work at 1 and 4 lanes | Retained wall s, 1 / 4 | Cold wall s, 1 / 4 |
+| --- | --- | --- | --- | --- |
+| Insert unused source | 0 / 0 / 0 | 25 / 0 / 3 | 0.824 / 0.818 | 53.590 / 20.636 |
+| Insert nearer parser source | 1 / 0 / 3 | 25 / 0 / 3 | 14.849 / 14.819 | 53.944 / 22.244 |
+| Refuse two-file save | 0 / 0 / 0 | 0 / 0 / 0 | 0.602 / 0.594 | 0.581 / 0.593 |
+| Edit Foundation grammar | 25 / 0 / 3 | 25 / 0 / 3 | 53.958 / 20.974 | 53.691 / 20.905 |
+
+On the original shipped worker the unused insertion emitted 25 objects
+and made zero links in 52.081/18.608 s at one/four lanes. Shadow insertion
+emitted 25 objects and made three links in 54.223/23.063 s. The candidate
+changed only compiler-parser-nodes.o there. Removing its shadow rebuilt
+all 25 under the changed generator and restored every original digest.
+The rejected save returned all 25 objects with identical reads and raw
+IR, kept generation 10 active and diagnosed compiler/utf8_test.tower.
+Recovery entered zero object or linker exports. All 25 complete lookup
+receipts matched the independent resolver observations in order, with
+1,045 completions and 1,077 misses. The previous generator lacked the three
+trace exports. The new host with that generator entered 21 IR checks and
+four emissions on both unused insertion and shadow insertion. All five
+historical submissions matched the cold products and diagnostics.
+
+The real browser linker yielded the same images on the initial and
+converged builds. Each of the three images supplied all required exports.
+The emitted 1,603-byte Wasm printed 4, SHA-256
+69868de97921510a205cd2cddefc28be84ef4b7e6c54fc3874de6e1df1476012.
+The complete set held 3,507,822 object bytes, 55,411 lookup bytes and
+32,629,509 raw IR bytes. The initial one/four-worker builds took
+56.202/24.345 s with overlapping compile intervals on one/four lanes,
+70.27/79.12 s browser CPU and summed sampled peak RSS 2590812/3415008 KiB.
+Each timing is one instrumented editor click. The second short job on the
+same live single-worker pool took 39.27 ms with tracking. Later enabled
+and disabled pairs' second calls took 37.11 and 37.28 ms. The cancellation
+and shadow/error desktop tests and the ordinary module-cache CTest passed.
