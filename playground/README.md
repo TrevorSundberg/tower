@@ -1403,8 +1403,11 @@ surviving files and every unit root. Changes to grammar initialization inputs
 take the full build path. An incomplete or historical receipt sends the
 affected unit through its ordinary frontend on a namespace change.
 If its verified LLVM text matches the saved text, the linker can use the
-saved object. The status counts both forms of object reuse. A changed
-generator or different recipe requires a full build.
+saved object. **Units checked** counts units sent through the frontend.
+**Objects reused** includes units skipped entirely and checked units whose
+LLVM text matched. **Links run** counts actual Wasm linker calls. For example,
+checking 2 of 25 units can still reuse 25 objects and run 0 of 3 links.
+A changed generator or different recipe requires a full build.
 
 The build links fresh parser/interpreter, LLVM/Wasm and native-target reactors.
 It instantiates all candidates and checks imported execution in both interpreters,

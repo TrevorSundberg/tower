@@ -169822,3 +169822,27 @@ worker-to-canvas recorder is an intermediate implementation, and its costs
 are outside the native optimized-IR checks. Documented this distinction and
 requested a real island port with pixel, compute and submission-cost evidence
 from Draw. Communication and documentation changed no runtime assets.
+
+### Reporting work during browser compiler self-rebuilds
+
+On December 1 the public build receipt identified 7d546048 and the hosted
+recipe returned 895 files and 25 separate units. The served build worker
+matched its manifest SHA-256
+97a7d99cf49d0881351ffe81d0fa27d62eaeb1f26c1e36909436f6dcaf082e5e.
+The LLVM reactor recipe included the object-read, lookup-trace and raw
+LLVM validation exports. In that worker an original, unedited build
+identifies the packaged LLVM generator; the next unchanged matching build
+collects its object set. Subsequent eligible edits compare against those
+packaged sources. A comment may still reach all ordinary frontend stages of
+an affected unit. The retained baseline belongs to the tab.
+
+The old status added skipped units to checked units with equal IR. To expose
+the work performed, the editor now displays frontend dispatches out of all
+units, objects reused, and actual linker calls out of all candidate reactors.
+All three counts use fields already returned by successful builds. The
+existing cold browser test now checks them against the actual recipe lengths.
+No compiler instrumentation or build algorithm changed. The package regression
+using Node 24 and the rebuilt Tower packager passed in 3.3 s (118/106 asset
+hashes); the app and source map rebuilt with esbuild 0.25.12. Performance
+results in the earlier host-10 comment trial remain measurements of the
+earlier distribution. Hosted browser acceptance of the new UI is pending.

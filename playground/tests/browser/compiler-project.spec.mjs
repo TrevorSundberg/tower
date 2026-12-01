@@ -124,6 +124,9 @@ test('browser rebuild activates edited compiler behavior and reset recovers the 
   expect(receipt.actual, `Posted compiler sources: ${JSON.stringify(receipt)}`).toEqual(receipt.expected);
   await expect(page.locator('#compiler-build-status')).toContainText(/generation 1 active|Build failed:/,{timeout:540000});
   await expect(page.locator('#compiler-build-status')).toContainText('generation 1 active');
+  const units = recipe.units.length, reactors = Object.keys(recipe.reactors).length;
+  await expect(page.locator('#compiler-build-status')).toContainText(
+    `Units checked ${units}/${units} · Objects reused 0 · Links run ${reactors}/${reactors}`);
   await expect(page.locator('#active-compiler')).toHaveText('Compiler generation 1');
   await page.locator('#project-kind').selectOption('example:execution');
   await page.locator('#auto-execute').uncheck();
