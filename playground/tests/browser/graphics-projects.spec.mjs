@@ -18,7 +18,7 @@ if (process.platform === 'linux') {
 async function select(page, id) {
   await page.locator('#project-kind').selectOption('example:' + id);
   await expect(page.locator('#filename')).toHaveText('main.tower');
-  await expect(page.getByRole('textbox', {name:'Tower source'})).toContainText(
+  await expect.poll(() => outputText(page, 'editor')).toContain(
     {gpu_indirect:'draw_triangle', gpu_vertex_color:'swap_colors', gpu_perspective:'vertex_one_red'}[id]);
   await expect(page.locator('#graphics-canvas')).toBeVisible();
 }
