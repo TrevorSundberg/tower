@@ -421,7 +421,8 @@ test('switching directly between fare and perspective drains the previous projec
   }
 });
 
-test('reload migrates stock shaders and keeps an edited archive available for export', async ({page}) => {
+test('reload migrates stock shaders and keeps an edited archive available for export', async ({page}, info) => {
+  const receipts = {};
   const prior = new URL('../../../scaffolding/examples/', import.meta.url);
   const oldFiles = new Map(await Promise.all([
     ['gpu_indirect','playground_indirect'], ['gpu_vertex_color','playground_vertex_color'],
@@ -462,6 +463,7 @@ test('reload migrates stock shaders and keeps an edited archive available for ex
   await expect.poll(() => page.evaluate(() => window.shaderCalls)).toMatchObject({
     interpreter:[0,0], fast:[0,0], llvm:[0,0],
   });
+  receipts.storedCustom = {diagnostic:await page.locator('#project-output').innerText(), calls:await page.evaluate(() => window.shaderCalls)};
   const download = page.waitForEvent('download');
   await page.locator('#save').click();
   const archive = await importProject(new Blob([await readFile(await (await download).path())]));
@@ -478,17 +480,21 @@ test('reload migrates stock shaders and keeps an edited archive available for ex
   await page.locator('#execute').click();
   await expect(page.locator('#project-output')).toContainText(message);
   await expect.poll(() => page.evaluate(() => window.shaderCalls)).toEqual({graphics:[0,0]});
-  await select(page, 'gpu_vertex_color');
+  receipts.openedCustom = {diagnostic:await page.locator('#project-output').innerText(), calls:await page.evaluate(() => window.shaderCalls)};
+  await page.locator('#project-kind').selectOption('example:gpu_vertex_color');
+  await expect(page.locator('#filename')).toHaveText('draw.shader.json');
   await expect(page.locator('#file-tree button[data-path="draw.shader.json"]')).toBeVisible();
   await expect(page.locator('#file-tree button[data-path="draw.wgsl"]')).toHaveCount(0);
   await page.locator('#execute').click();
   await checkPixels(canvas, [[0.20,0.25],[0.80,0.75]], ['c50b39ff','119bf5ff']);
-  expect(await page.evaluate(() => window.shaderCalls.graphics)).toEqual([1,1]);
+  receipts.migratedVertexColor = await page.evaluate(() => window.shaderCalls.graphics);
+  expect(receipts.migratedVertexColor).toEqual([1,1]);
   await page.locator('#build-targets summary').click();
   for (const id of ['interpreter','fast','wasm']) await page.locator('#target-' + id).check();
   await page.locator('#build-targets summary').click();
   await page.locator('#project-kind').selectOption(ordinaryId);
   await expect(page.locator('#file-tree button[data-path="fragment.shader.json"]')).toBeVisible();
+  await expect(page.locator('#filename')).toHaveText('fragment.shader.json');
   const ordinary = await savedProject(page);
   expect(ordinary.runtime).toBe('program');
   expect(ordinary.files.find(file => file.path === 'main.tower')).toEqual(oldFiles.get(ordinaryId)[0]);
@@ -523,6 +529,8 @@ test('reload migrates stock shaders and keeps an edited archive available for ex
   await expect.poll(() => page.evaluate(() => window.shaderCalls)).toEqual({
     interpreter:[0,0], fast:[0,0], llvm:[0,0],
   });
+  receipts.mixed = {diagnostic:await page.locator('#project-output').innerText(), calls:await page.evaluate(() => window.shaderCalls)};
+  await info.attach('shader-execution.json', {body:JSON.stringify(receipts), contentType:'application/json'});
 });
 
 test('an ordinary saved graphics program executes in Graph, Fast and Wasm', async ({page}) => {
