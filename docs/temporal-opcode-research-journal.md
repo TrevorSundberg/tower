@@ -178547,3 +178547,148 @@ Foundation for the reported ternaries assigns a local through a bound
 operand on both edges. A storage load may occur inside either arm. The
 planned lowering keeps assignments and loads in the originating block,
 allocating device function storage only for reassigned u32 declarations.
+### Shader imports, in-memory creation and reload without temporal execution
+
+**Status at eaaf2a0f.** The indexed compute application already calls the
+imported `scatter_words` on a CPU buffer to obtain its reference, then runs the
+same Tower source on the GPU. Its GPU call still selects the logical asset
+`"words"` and the device entry `"main"`. The perspective sidecar selects
+`perspective` from a Tower module that also exports `vertex`. Providers do
+different work behind that name. Vulkan looks up a frame asset and can create
+a compute module from resident words, while the Metal provider reads a
+checksum file and a metallib. Tower already has nominal declaration
+attributes and staged references to bound functions. Ordinary module imports
+and qualified script imports exist; selective symbol-import syntax is still
+listed in the language plan. The following is a proposed contract.
+[Indexed application](../scaffolding/examples/shader_compute/indexed/main.tower) ·
+[Metal provider](../scaffolding/library/graphics/metal/frame_resources.tower) ·
+[Module syntax](modules.md) · [Declaration attributes](attributes.md)
+
+**One runtime input.** Give shader creation an in-memory, typed artifact
+containing a bounded code span, format, target requirements and checked entry
+interface. Carry device entry, stage, bindings, workgroup shape and pipeline
+interface as needed. Package static artifacts as immutable program resources.
+Let dynamic callers provide owned storage or borrow bytes for an explicitly
+defined lifetime. Backend construction must retain or copy any input still
+needed by asynchronous pipeline creation. Keep file access, project lookup
+and source compilation outside this call. A runtime Tower source string
+goes to the compiler service with an explicit entry, target and import
+resolver. Its result feeds the same device operation. WebGPU receives generated
+WGSL text; Vulkan receives aligned SPIR-V words, D3D12 receives shader bytecode,
+and Metal can consume a library from memory. Keep JavaScript at the WebIDL
+boundary. This shader interface needs no JSON parser or authored sidecar.
+[Vulkan module creation](https://docs.vulkan.org/refpages/latest/refpages/source/VkShaderModuleCreateInfo.html) ·
+[WebGPU module creation](https://www.w3.org/TR/webgpu/#shader-module-creation)
+
+**Static selection and shared code.** Prefer an explicitly selected declaration
+at the use site, e.g. a shader-entry request for `perspective` or
+`scatter_words` after an ordinary import. A target-qualified import could
+expose the same request as an alias. Leave its spelling open. Typed stage and
+interface attributes belong on the exported entry; ordinary helpers need
+no shader annotations. Keep the existing platform-specific library escape.
+Request the selected provider's variant through the dependency graph and
+embed the resulting artifact. Emit a CPU body only when a CPU root needs it.
+The standalone compiler should accept the same entry and target description
+for offline WebGPU, Vulkan, D3D12 or Metal emission. Include the application
+triple and graphics API/profile because a Windows target can use Vulkan or
+D3D12. Keep stage, capability and numeric policy, compiler identity, and
+observed transitive source/configuration dependencies in artifact reuse.
+
+Share declaration identity and every target-independent binding, type and
+comptime result across requests. Track dependencies on pointer width, layout,
+provider selection and target-sensitive comptime reads; those results can
+legitimately differ. Model variant requests and capability requirements on
+the existing compiler worlds. Resolve eligible implementations per variant.
+When reachable shader code calls file I/O, diagnose the path from the shader
+entry to that call while preserving a valid CPU variant. When CPU code reaches
+a derivative with no implementation for its execution context, diagnose that
+path. A discarded compile-time branch contributes no such requirement; a
+runtime branch can execute either arm. A statically known function reference
+identifies a declaration before lowering. For indirect calls, specialize
+known targets or check an explicit target/capability contract against possible
+callees and backend support. A runtime choice among prebuilt shaders can
+select typed artifacts. Recovering source from a native instruction address
+would lose the declaration, revision and target information this query needs.
+
+**Editable imports.** Extend `import script` with a shader-entry consumer.
+Allow lazy first compilation and later recompilation after the entry or an
+observed helper changes, with temporal execution disabled. Freeze the source
+revision during each build. Publish the replacement only after the device
+accepts the module and all affected pipelines and layouts are ready. Report
+invalid edits or incompatible bindings, keep the last usable generation, and
+reject stale completions. New recording may select the new generation;
+previously recorded and in-flight work keeps the old generation until its
+last user completes. Statically linked shaders should work on a machine
+without the Tower compiler. Explicit runtime source compilation requires a
+compiler service and a resolver for dependencies.
+
+**Tasks and acceptance**
+
+1. Prove the static path with the existing 28-byte `scatter_words` fixture.
+   Use the same declaration for CPU reference and device dispatch. Move
+   stage, compute shape and binding declarations into typed Tower metadata.
+   Run Vulkan and WebGPU with no shader files or sidecars present, compare
+   every byte including the guards, and inspect a GPU-only link for an unused
+   CPU body or compiler dependency. Preserve old saved projects via explicit
+   import-time migration. Exercise the same memory contract with DXIL and
+   metallib on their native providers.
+2. Add runtime source and script paths for this entry. Test two valid edits,
+   an invalid edit, a delayed stale build and a dispatch still using the old
+   generation. Check pipeline-layout incompatibility, helper-only invalidation,
+   diagnostics and resource retirement. Measure cold compile, cache hit, edit
+   latency and retained bytes separately from draw or dispatch time.
+3. Start CPU shader simulation with an explicit compute context for invocation
+   IDs, workgroups, resource views and synchronization. Then exercise vertex
+   outputs and perspective-correct interpolation, and a fragment quad with
+   defined neighboring evaluations for derivatives, sampling and texture rules.
+   A CPU-only fixture can provide these contexts or inject controlled values;
+   plain scalar calls have no implicit quad. Use one ordinary wave-height
+   function from both a vertex entry and CPU buoyancy. Document supported
+   floating-point and half-precision behavior before comparing results.
+   A fast WARP-style software renderer is a longer-term consumer.
+
+This entry records design and acceptance tasks. The change is documentation
+only; runtime timing and memory measurements apply to the implementation.
+
+### First and unchanged compiler edits on the 933-file hosted browser release
+
+Assignment 2f2f9ba1 qualified the stock compiler project on tower-lang.org
+at revision 80015c29. The manager verified all 70 packet checksums (archive
+SHA-256 7d07b71fdea7356e79a48fc029edce00a5e36f726d7264a9533ea6c5ea3b5dee).
+The worker recorded 907 tracked sources, 26 generated sources and 25 units.
+The manager rebuilt the served Git tree e02567e29c93e33bcebb8d6903757a1ee6ddb063
+from the Pages baseline and packet delta in a private object directory. One
+baseline blob was absent in the sparse checkout. Fetching the public
+builtins.json reproduced its exact Git object ID. The 184 asset checksums,
+tree listing, release receipt and manifest all matched. The independently
+downloaded first-edit index matched 4d362c35dc01da240e82dcb952453a09dcaa4b372f15581895917b19d31aad87.
+The public receipt reported Jenkins archive SHA-256
+a758624142b7ece10bbcf4d5d1b41ab04decbc07d0cec190e70d1923da341045.
+The worker's direct request for that archive failed during TLS negotiation.
+Pages run 46703229939 passed its checksum and publication steps.
+
+Desktop Chromium made zero optional object requests at startup. A fresh
+interpreter comment edit fetched the index and 23 object files. The interpreter
+and evaluation units ran and all three compiler modules linked. The stock
+test measured 7.05 seconds and the guest printed 4. An XOR-to-OR edit in a
+fresh tab took 6.54 seconds with the index and 17.51 seconds with its 404
+fallback. Graph and Wasm printed 7 on both paths. These are single functional
+trial times, not a performance distribution.
+
+The first unchanged rebuild using the newly selected LLVM generator entered
+all 25 units and ran three links. It reproduced the selected generator.
+The *following* unchanged rebuild entered zero units, ran zero links and reused
+verification (16.55 s and 0.39 s respectively in the stock attachments).
+In the same-tab comparison the subsequent XOR-to-OR edit entered two units
+and ran three links. The manager compared all four retained generations to
+their independent cold counterparts, including source and selected-generator
+identities and the hashes and sizes of all three compiler modules. Every pair
+matched. The result depends on the build worker's explicit object, generator,
+link and verification receipts. It measures compilation units and leaves
+instruction-level replay as a separate question.
+
+No new compiler or distribution was required. The matched release was already
+public, and the Pages baseline contains concurrent rendering work. Assignment
+0806ea03 investigates the measured transition from the shipped LLVM generator
+0c48fe37 to the first rebuilt generator 393f0c3e. Browser timings and outputs
+came from the worker; the manager performed artifact and receipt checks only.
