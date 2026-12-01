@@ -1347,7 +1347,16 @@ The domain configuration is:
 3. Verify that the selected Jenkins main build succeeded and its `site.tar.gz`
    matches the revision and archive digest on its delivery receipt. The
    configured publisher handles the site artifact separately from source pushes.
-4. GitHub manages the domain certificate. Enforce HTTPS with
+4. Publish source on a topic branch. Open a PR to `main` and enable rebase
+   auto-merge. After `kinmen/jenkins` passes and the PR merges, fetch
+   `main` and `gh-pages`. Verify that the tested distribution's recorded
+   source and build revisions are reachable from published `main`. A rebase
+   merge can change commit IDs. If ancestry fails, qualify the distribution
+   on the merged revision before proceeding. Advance the complete tested
+   distribution, including `CNAME`, `.nojekyll` and the manifest, with
+   `git push origin <deployment-commit>:refs/heads/gh-pages`. If the Pages
+   parent advanced, reconcile and verify the combined distribution first.
+5. GitHub manages the domain certificate. Enforce HTTPS with
    `gh api --method PUT repos/TrevorSundberg/tower/pages -F https_enforced=true`.
    Check the resulting Pages state with `gh api repos/TrevorSundberg/tower/pages`.
 5. Read the deployed Jenkins revision from

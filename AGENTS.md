@@ -54,6 +54,18 @@ Do NOT modify todo.txt.
   against the [live receipt](https://tower-lang.org/kinmen-build.json).
   Keep new CI on Jenkins and existing Windows exceptions on their assigned
   workflows.
+- Start from current `origin/main`, preserving outstanding commits and edits.
+  Push the reviewed commits to a topic branch and open a pull request against
+  `main`. Enable rebase auto-merge. GitHub requires the `kinmen/jenkins`
+  check, including for documentation changes. For an assigned worker change,
+  use the assignment publication helper and record the job UUID and PR.
+- Resolve conflicts, validate the proposed tree and check the actual merge
+  revision. Use ordinary non-force pushes. Preserve others' work and report
+  any failed check or publication step.
+- For a Playground release, follow [the established process](playground/README.md#checks).
+  Verify source and build ancestry against the published `main` before
+  advancing the tested `gh-pages` distribution. Verify the hosted revision
+  and archive digest after Jenkins delivery.
 - Before work, read relevant entries in
   [the project journal](docs/temporal-opcode-research-journal.md) and applicable
   design/handoff docs. Maintain that journal throughout substantive work: sources,
