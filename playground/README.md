@@ -1399,12 +1399,18 @@ by about 500 MiB compared with two. Timing and memory use depend on the device.
 After the packaged generator converges, the page keeps one set of packaged
 objects (up to 4 MiB). Repeating the build can reuse them at any worker
 setting. A compiler with edit support can also retain up to 32 MiB of import
-receipts and raw LLVM text. When exactly one existing source under
-`compiler/` changes, Tower uses its completed import reads to select the
-units that need checking. Each selected unit checks its full import closure.
+receipts and raw LLVM text. For edits to existing sources under
+`compiler/`, Tower uses completed import reads to select the units that
+need checking. For additions, removals and renames under source directories,
+a generator with lookup tracing also records missing import candidates.
+Adding a nearer file therefore rechecks units that previously searched for
+it. The worker requires distinct canonical paths, unchanged order for the
+surviving files and every unit root. Changes to grammar initialization inputs
+take the full build path. An incomplete or historical receipt sends the
+affected unit through its ordinary frontend on a namespace change.
 If its verified LLVM text matches the saved text, the linker can use the
 saved object. The status counts both forms of object reuse. A changed
-generator, new path or different recipe requires a full build.
+generator or different recipe requires a full build.
 
 The build links fresh parser/interpreter, LLVM/Wasm and native-target reactors.
 It instantiates all candidates and checks imported execution in both interpreters,

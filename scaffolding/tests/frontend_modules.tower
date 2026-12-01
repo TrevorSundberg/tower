@@ -2,9 +2,11 @@ import tower;
 import module_cache_suite_test;
 import module_cache_cases.admission_test;
 import module_cache_cases.leases_test;
+import module_cache_cases.object_trace_test;
 import test_file_rule_checks;
 
 export fn frontend_modules_tests(): usize {
+    module_object_trace_owner_test();
     var result = module_resolution_checks();
     if result != 0 {
         return result;
