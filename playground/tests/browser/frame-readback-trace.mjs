@@ -1,7 +1,7 @@
 // Observe native objects in the device's realm. Send the trace with its
 // terminal reply so the editor can retire the worker immediately afterwards.
 export function traceFrameResources() {
-  let events = [], next = 0;
+  let events = [], next = 0, readbackAdapter;
   const buffers = new WeakMap(), images = new WeakMap();
   function record(op, id, value) {
     events.push({op,id,value,ms:performance.now()});
@@ -14,9 +14,13 @@ export function traceFrameResources() {
       return result;
     };
   }
-  wrap(GPUDevice,'createBuffer',(_,buffer) => {
+  wrap(GPUDevice,'createBuffer',(device,buffer) => {
     buffers.set(buffer,++next);
     record('buffer',next,buffer.usage);
+    if (buffer.usage & GPUBufferUsage.MAP_READ) {
+      const {vendor,device:id,description,isFallbackAdapter} = device.adapterInfo;
+      readbackAdapter = {vendor,device:id,description,isFallbackAdapter};
+    }
   });
   wrap(GPUQueue,'submit',() => record('submit'));
   const complete = GPUQueue.prototype.onSubmittedWorkDone;
@@ -39,8 +43,8 @@ export function traceFrameResources() {
   self.postMessage = (data,...args) => {
     const bitmap = data.graphicsFrame?.bitmap ?? data.bitmap;
     if (events.length && (data.error || data.result || data.summary || bitmap) && data.result?.status !== 'executing') {
-      data = {...data, frameEvents:events, frameImage:images.get(bitmap)};
-      events = []; next = 0;
+      data = {...data, frameEvents:events, frameImage:images.get(bitmap), readbackAdapter};
+      events = []; next = 0; readbackAdapter = undefined;
     }
     return send(data,...args);
   };
@@ -54,7 +58,8 @@ export function observeFrameReplies() {
       super(...args);
       this.addEventListener('message', ({data}) => {
         if (!data.frameEvents) return;
-        const reply = {backend:data.backend ?? 'graphics', events:data.frameEvents, image:data.frameImage, error:data.error || data.result?.error || undefined,
+        const reply = {backend:data.backend ?? 'graphics', id:data.id, heldWorker:this === window.pendingDraw?.worker,
+          readbackAdapter:data.readbackAdapter, events:data.frameEvents, image:data.frameImage, error:data.error || data.result?.error || undefined,
           summary:data.graphicsFrame?.summary ?? data.summary, adapter:data.observedAdapter, closes:0};
         window.frameReplies.push(reply);
         const bitmap = data.graphicsFrame?.bitmap ?? data.bitmap;

@@ -9,6 +9,7 @@ import {observePendingDraw, observePresentation, traceAdapter} from './pending-g
 import {outputText} from './output-text.mjs';
 import {observeFrameReplies, traceFrameResources} from './frame-readback-trace.mjs';
 import {exportProject, importProject} from '../../src/project-archive.mjs';
+import {newProject} from '../../src/projects.mjs';
 import {revealDiagnostics, savedProject} from './project-helpers.mjs';
 
 // Use native Vulkan for WebGPU and canvas presentation in Headless Shell.
@@ -68,15 +69,18 @@ async function checkPresentedDevice(canvas) {
   expect(adapter, 'completed draw requires a configured nonfallback canvas device').toMatchObject({isFallbackAdapter:false});
 }
 
-async function checkPixels(canvas, points, colors) {
+async function checkPixels(canvas, points, colors, path) {
   await checkPresentedDevice(canvas);
+  let pixels;
   await expect.poll(async () => {
-    const {width, height, data} = png.PNG.sync.read(await canvas.screenshot({scale:'css'}));
+    const {width, height, data} = png.PNG.sync.read(await canvas.screenshot({scale:'css', path}));
+    pixels = data;
     return points.map(([x,y]) => {
       const offset = 4 * (Math.floor(y * height) * width + Math.floor(x * width));
       return data.subarray(offset, offset + 4).toString('hex');
     });
   }, {timeout:45000}).toEqual(colors);
+  return pixels;
 }
 
 test('the stock bound-color draw keeps its selected result panes through refusal and cancel', async ({page}, info) => {
@@ -720,13 +724,17 @@ test('frozen WebGPU modules survive ZIP Open and both workers recompile stale or
   await info.attach('frozen-shader-paths.json', {body:JSON.stringify(receipts), contentType:'application/json'});
 });
 
-async function openFrameFixture(page, dedicated = false) {
+async function observeFrameWorker(page, dedicated = false) {
   await page.addInitScript(observeFrameReplies);
   await page.context().route(dedicated ? '**/graphics-worker.js' : '**/execution-worker.js', async route => {
     const response = await route.fetch();
     await route.fulfill({response,body:'(' + traceAdapter.toString() + ')();\n(' +
       traceFrameResources.toString() + ')();\n' + await response.text()});
   });
+}
+
+async function openFrameFixture(page, dedicated = false) {
+  await observeFrameWorker(page, dedicated);
   await page.goto('/');
   await expect(page.locator('#status')).toContainText('Complete');
   await page.locator('#auto-execute').uncheck();
@@ -738,6 +746,94 @@ async function openFrameFixture(page, dedicated = false) {
   }
   return readFile(new URL('../../../scaffolding/examples/playground_webgpu/frame_readbacks.tower', import.meta.url),'utf8');
 }
+
+test('a retired compute readback error leaves the current Bound results intact', async ({page}, info) => {
+  test.setTimeout(90000);
+  await observeFrameWorker(page);
+  await page.goto('/');
+  await expect(page.locator('#status')).toContainText('Complete');
+  await page.locator('#auto-execute').uncheck();
+  const fixture = new URL('../../../scaffolding/examples/shader_compute/', import.meta.url);
+  let zip = process.env.TOWER_TEST_COMPUTE_ZIP;
+  if (!zip) {
+    const paths = ['webgpu/main.tower','transforms.tower','webgpu/mix_word.shader.json'];
+    const files = await Promise.all(paths.map(async path => ({path, text:await readFile(new URL(path, fixture), 'utf8')})));
+    const project = newProject('Guarded word transform', (await savedProject(page)).builtins, files);
+    project.runtime = 'graphics';
+    zip = {name:'compute.zip', mimeType:'application/zip', buffer:Buffer.from(await exportProject(project).arrayBuffer())};
+  }
+  const chooser = page.waitForEvent('filechooser');
+  await page.locator('#open').click();
+  await (await chooser).setFiles(zip);
+  await expect(page.locator('#project-kind option:checked')).toHaveText('Guarded word transform');
+  await changeSource(page, '= mix_word(input.words[i]);', '= mix_word(input.words[i]) + 1;');
+  await observePendingDraw(page, 'readback');
+  const execute = page.locator('#execute');
+  await execute.click();
+  const mismatch = 'GPU readback differs at byte 256: expected 18, received 17';
+  for (const id of ['fast-error','llvm-error']) {
+    await expect(page.locator('#' + id)).toBeVisible();
+    await expect(page.locator('#' + id)).toContainText(mismatch);
+  }
+  await page.waitForFunction(() => window.pendingDraw.events.includes('map pending'), undefined, {timeout:10000});
+  const oldId = await page.evaluate(() => window.pendingDraw.id);
+  await expect(page.locator('#interpreter-column .graphics-status')).toHaveText('Drawing…');
+
+  const docs = ['core-instructions','fast-disassembly','llvm-before','llvm-after','wasm-disassembly'];
+  await select(page, 'gpu_vertex_color');
+  for (const id of docs) expect(await outputText(page, id), id).toBe('');
+  await changeSource(page, 'gpu_present(frame);', 'gpu_present(frame);\nprint(6432);');
+  await execute.click();
+  const canvas = page.locator('#graphics-canvas');
+  async function boundResults(label) {
+    await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
+    const receipt = '6 vertices · 64 × 32';
+    await expect(page.locator('#project-output')).toHaveText(receipt);
+    const panes = {};
+    for (const [pane,stdout] of [['interpreter-column','execution-output'],['fast-column','fast-output'],['wasm-column','llvm-output']]) {
+      const column = page.locator('#' + pane);
+      const status = column.locator('.graphics-status');
+      await expect(status).toBeVisible();
+      panes[pane] = {receipt:await status.innerText(), stdout:await page.locator('#' + stdout).textContent(),
+        diagnostics:await column.getByRole('alert').allTextContents()};
+      expect(panes[pane], label + ' ' + pane).toEqual({receipt, stdout:'6432\n', diagnostics:[]});
+    }
+    await expect(page.locator('#diagnostic')).toBeHidden();
+    await expect(page.locator('#project-kind')).toHaveValue('example:gpu_vertex_color');
+    const frame = await checkPixels(canvas, [[.2,.25],[.8,.75],[.5,.5]], ['c50b39ff','119bf5ff','112233ff'], info.outputPath(label + '.png'));
+    const hashes = {};
+    for (const id of docs) {
+      await expect(page.locator('#' + id)).toBeVisible();
+      const contents = await outputText(page, id);
+      expect(contents, id).toMatch(/\S/);
+      hashes[id] = createHash('sha256').update(contents).digest('hex');
+    }
+    const state = {panes, documents:hashes, pixels:createHash('sha256').update(frame).digest('hex')};
+    await info.attach(label + '.json', {body:JSON.stringify(state), contentType:'application/json'});
+    return state;
+  }
+  const before = await boundResults('before');
+  const draws = await page.evaluate(() => window.frameReplies.filter(r => r.image !== undefined));
+  expect(draws.map(r => r.backend).sort()).toEqual(['fast','interpreter','llvm']);
+  expect(new Set(draws.map(r => r.id)).size).toBe(1);
+  for (const draw of draws) {
+    expect(draw.id).not.toBe(oldId);
+    expect(draw.adapter).toMatchObject({isFallbackAdapter:false});
+  }
+  expect(await page.evaluate(() => window.frameReplies.some(r => r.heldWorker))).toBe(false);
+  await page.evaluate(() => window.pendingDraw.release());
+  await page.waitForFunction(id => window.frameReplies.some(r => r.heldWorker && r.id === id) &&
+    window.pendingDraw.events.includes('held device destroyed'), oldId);
+  const late = await page.evaluate(id => window.frameReplies.find(r => r.heldWorker && r.id === id), oldId);
+  await info.attach('transition.json', {body:JSON.stringify({oldId, late, drawId:draws[0].id, viewport:page.viewportSize(),
+    events:await page.evaluate(() => window.pendingDraw.events)}), contentType:'application/json'});
+  expect(late).toMatchObject({backend:'interpreter', error:mismatch, readbackAdapter:{isFallbackAdapter:false}});
+  expect(late.events.filter(e => e.op === 'capture')).toHaveLength(0);
+  const packet = await readFile(new URL('webgpu/expected.bin', fixture));
+  expect(late.events.filter(e => e.op === 'read').map(e => e.value)).toEqual([[...packet]]);
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  expect(await boundResults('after')).toEqual(before);
+});
 
 function checkFrameResources(reply, submissions, markers, returned) {
   const {events} = reply;

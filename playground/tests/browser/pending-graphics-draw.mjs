@@ -4,7 +4,11 @@ export function observePresentation() {
     postMessage(data, ...transfer) {
       if (data.backend && data.drive) {
         const hold = data.backend === 'interpreter' && window.holdNextDraw;
-        if (hold) window.holdNextDraw = false;
+        if (hold) {
+          window.holdNextDraw = false;
+          window.pendingDraw.worker = this;
+          window.pendingDraw.id = data.id;
+        }
         data = {...data, testAdapter:window.testAdapter, testHold:hold};
       }
       super.postMessage(data, ...transfer);
@@ -70,26 +74,34 @@ export function traceAdapter() {
   self.postMessage = (data,...rest) => send(data.bitmap || data.graphicsFrame || data.summary || data.error ? {...data,observedAdapter:adapter,observedCompiles:compiles,observedModules:modules,observedSubmits:submits} : data,...rest);
   const complete = GPUQueue.prototype.onSubmittedWorkDone, destroy = GPUDevice.prototype.destroy;
   let channel;
-  GPUQueue.prototype.onSubmittedWorkDone = async function() {
-    await complete.call(this);
-    if (!hold) return;
+  function waitForRelease(event) {
     hold = false;
     channel = new BroadcastChannel('pending-graphics');
-    await new Promise(resolve => {
+    return new Promise(resolve => {
       channel.onmessage = ({data}) => { if (data === 'release') resolve(); };
-      channel.postMessage('held');
+      channel.postMessage(event);
     });
+  }
+  GPUQueue.prototype.onSubmittedWorkDone = async function() {
+    await complete.call(this);
+    if (hold === 'queue') await waitForRelease('held');
+  };
+  const map = GPUBuffer.prototype.mapAsync;
+  GPUBuffer.prototype.mapAsync = function(mode, ...args) {
+    const mapped = map.call(this, mode, ...args);
+    if (hold !== 'readback' || mode !== GPUMapMode.READ) return mapped;
+    return Promise.all([mapped, waitForRelease('map ' + this.mapState)]).then(() => {});
   };
   GPUDevice.prototype.destroy = function() {
     destroy.call(this);
     if (channel) { channel.postMessage('held device destroyed'); channel.close(); channel = undefined; }
   };
 }
-export async function observePendingDraw(page) {
-  await page.evaluate(() => {
+export async function observePendingDraw(page, operation = 'queue') {
+  await page.evaluate(operation => {
     const channel = new BroadcastChannel('pending-graphics');
-    window.holdNextDraw = true;
+    window.holdNextDraw = operation;
     const gate = window.pendingDraw = {events:[],held:false,release:() => channel.postMessage('release')};
     channel.onmessage = ({data}) => { gate.events.push(data); if (data === 'held') gate.held = true; };
-  });
+  }, operation);
 }
