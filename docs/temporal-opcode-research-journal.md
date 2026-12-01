@@ -177803,3 +177803,13 @@ that binding and regenerating the associated receipts. No release overlay was
 needed for the qualified snapshots. This entry records verification only;
 runtime performance, physical Android and live-origin browser execution were
 outside the measured scope.
+
+### Mapping the Base64 driver and its I/O on a retained stdin edit
+
+The reported edit replaces `catdoge` with `cat` in one input event. The remaining three input bytes match the first recorded group. The driver still calls `read_group` for the data and EOF, and `write_group` for `Y2F0`. The stream formatter discarded all execution mappings outside the instrumented encoder body. The trace projector consequently discarded reached driver and I/O operations whose generated offsets had no original span. The existing browser test even required an empty source selection for a completed write.
+
+The formatter now records each emitted user operation that has a source span, including operations outside the encoder. The generated reuse loop is emitted as formatter text and has no user node. Graph execution events continue to select which mapped source operations appear in the editor. The bundled and standard worker regression now exercises the single deletion and checks the two reads, one write, driver and platform call sites, and the skipped encoder computation.
+
+The publisher verified the pinned x64 compiler and its resources, compiled the old and new formatter units to Foundation, and called the actual range recorder using the Tower interpreter. A driver expression, an encoder statement and a node with an empty source span produced cumulative range counts of 0/1/1 before the fix and 1/2/2 afterward. The small probe used preallocated range storage. It does not measure full trace storage or browser latency. Browser syntax checks passed. Matched browser qualification and publication are pending.
+
+An independent control downloaded the served stream-history Wasm and verified its digest against the public manifest at site revision `39fef0a2`. Submitting the two outputs `AA` and `AB` with zero entries and zero writes produced an edge pair [1,2) on the second submission. The exact repeat then reported no edges. This proves that those stdout highlight ranges can arise solely from comparing snapshots. Job `1a2c425c` owns replacement of those ranges with executed Graph output effects, including same-value writes, and qualification of the resulting panes. This formatter change covers original source locations only.

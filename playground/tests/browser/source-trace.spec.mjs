@@ -18,6 +18,19 @@ for (const profile of ['bundled', 'standard']) {
     const input = page.locator('#program-input'), editor = page.getByRole('textbox',{name:'Tower source'});
     const select = page.locator('#trace-call'), status = page.locator('#trace-status');
     let source = await outputText(page,'editor');
+    async function expectMarkAt(needle, reached) {
+      const position = source.indexOf(needle);
+      expect(position).toBeGreaterThanOrEqual(0);
+      const byte = Buffer.byteLength(source.slice(0,position));
+      const content = editor.locator('.cm-content');
+      await content.evaluate((element,pos) => {
+        const view = element.cmView.rootView.view;
+        view.dispatch({effects:view.constructor.scrollIntoView(pos,{y:'center'})});
+      },position);
+      await expect.poll(() => content.locator('.tw-executed').evaluateAll((marks,at) =>
+        marks.some(mark => Number(mark.dataset.traceStart) <= at && at < Number(mark.dataset.traceEnd)),byte),
+        {message:needle}).toBe(reached);
+    }
     async function run(text, changedGroups, multibyte = false) {
       await input.fill(text);
       await page.locator('#execute').click();
@@ -36,7 +49,7 @@ for (const profile of ['bundled', 'standard']) {
       for (let i = 0; i < groups; ++i) {
         if (changedGroups.includes(i)) continue;
         await select.selectOption({label:invocations[i]});
-        await expect(editor.locator('[data-trace-start]')).toHaveCount(0);
+        await expectMarkAt('var bits =',false);
       }
       if (!changedGroups.length) return;
       const index = changedGroups.at(-1);
@@ -68,6 +81,19 @@ for (const profile of ['bundled', 'standard']) {
       ['catdogowl',[2]], ['catdigowl',[1]], ['catdogx',[1,2]], ['catdogxy',[2]],
       ['catdogxyz',[2]], ['catdogxyz',[]], ['catXdogxyz',[1,2,3]],
     ]) await run(text,changed);
+    await run('catdoge',[1,2]);
+    await run('cat',[]);
+    await select.selectOption('0');
+    await expectMarkAt('read_group(&input',true);
+    await expectMarkAt('write_group(&output',true);
+    await expectMarkAt('platform_read(0',true);
+    await expectMarkAt('platform_write(1',true);
+    await expectMarkAt('var bits =',false);
+    const afterDelete = await select.locator('option').allTextContents();
+    expect(afterDelete.filter(label => label.includes(' read_group '))).toHaveLength(2);
+    expect(afterDelete.filter(label => label.includes(' write_group '))).toEqual([
+      expect.stringContaining('output [0, 4)'),
+    ]);
     source = '// é 🌍\n' + source;
     await editor.click(); await editor.press('ControlOrMeta+a'); await page.keyboard.insertText(source);
     await expect(page.locator('#source-trace')).toBeHidden();
@@ -76,7 +102,8 @@ for (const profile of ['bundled', 'standard']) {
     await page.locator('#execute').click();
     await expect(page.locator('#execution-status')).toContainText('Finished');
     await select.selectOption({label:(await select.locator('option').allTextContents()).find(call=>call.includes(' write_group '))});
-    await expect(editor.locator('[data-trace-start]')).toHaveCount(0);
+    await expectMarkAt('platform_write(1',true);
+    await expectMarkAt('platform_read(0',false);
     expect(errors).toEqual([]);
   });
 }
