@@ -172384,3 +172384,15 @@ The six changed assets and manifest are the exact tested overlay, SHA-256
 Applying it to a fresh base archive reproduced the tested directory exactly.
 The ordinary loopback deployment verifier passed both profiles in 39.210 s.
 The manager owns atomic publication, the hosted check and Jenkins.
+
+Final public main 7214b2a8 adds the same-display Mac SDK pixel and dropped
+presentation receipts. Its renderer and browser inputs equal 10dfbda8.
+The integration retains fb656fe6, the build-source commit named in the exact
+tested overlay on Pages 660e15f2. The original f6c22161 qualification bundle
+is included with the handoff for the later atomic asset migration.
+
+### Release review of the direct WebGPU provider with portable project assets
+
+For assignment `e26c31f3`, the manager checked all 125 indexed files in the returned archive (SHA-256 `970ea6c099782dadb6cf281bbd3d8e131b4eefe9fef8372c89c86aeb504b0a96`). The public implementation at `52e0c38e` already issues worker-realm WebGPU calls. This change adds Tower pipeline descriptors, a raw call to set the scissor on the active render pass, and an exact-byte readback diagnostic. The shipped catalog and shader files compare equal to the previous Pages parent. The 14 editor tests passed on an RTX 5070 Ti across desktop Chromium and Pixel 7 emulation. The manager compared eight complete perspective frames with the separately retained browser captures and seven guarded readbacks with the published Tower fixtures, including the saved project's reload and repair.
+
+The manager reconstructed the worker's exact deployment tree on `660e15f2`, checked all 153 asset digests and matched the bundled JavaScript sources in both worker source maps and both installed Tower files against the integrated checkout. Its manifest is `cd6b3048db934509173a9510eb82d9b4660e8e8f2186550378a11d03113a625f`. The merge retains the recorded source `fb656fe6` in main's ancestry. The rebuilt Linux descriptor fixture passed through a separate provider object using the checked bootstrap and the retained Bookworm linker. The control host lacks a system C driver and the newer bundled linker requires glibc 2.38. No browser run was repeated on the control host. A distinct follow-up checks whether an earlier frame's readback expectations survive a second presentation in the same guest execution.
