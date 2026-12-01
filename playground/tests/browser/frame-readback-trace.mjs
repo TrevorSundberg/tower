@@ -1,0 +1,69 @@
+// Observe native objects in the device's realm. Send the trace with its
+// terminal reply so the editor can retire the worker immediately afterwards.
+export function traceFrameResources() {
+  let events = [], next = 0;
+  const buffers = new WeakMap(), images = new WeakMap();
+  function record(op, id, value) {
+    events.push({op,id,value,ms:performance.now()});
+  }
+  function wrap(type, method, observe) {
+    const original = type.prototype[method];
+    type.prototype[method] = function(...args) {
+      const result = original.apply(this,args);
+      observe(this,result,args);
+      return result;
+    };
+  }
+  wrap(GPUDevice,'createBuffer',(_,buffer) => {
+    buffers.set(buffer,++next);
+    record('buffer',next,buffer.usage);
+  });
+  wrap(GPUQueue,'submit',() => record('submit'));
+  const complete = GPUQueue.prototype.onSubmittedWorkDone;
+  GPUQueue.prototype.onSubmittedWorkDone = async function() {
+    await complete.call(this);
+    record('queue done');
+  };
+  wrap(GPUBuffer,'getMappedRange',(buffer,range) => {
+    if (buffer.usage & GPUBufferUsage.MAP_READ) record('read',buffers.get(buffer),Array.from(new Uint8Array(range)));
+  });
+  wrap(GPUBuffer,'unmap',buffer => record('unmap',buffers.get(buffer)));
+  wrap(GPUBuffer,'destroy',buffer => record('destroy',buffers.get(buffer)));
+  wrap(OffscreenCanvas,'transferToImageBitmap',(_,image) => {
+    images.set(image,++next);
+    record('capture',next);
+  });
+  wrap(ImageBitmap,'close',image => record('close',images.get(image)));
+  wrap(GPUDevice,'destroy',() => record('release device'));
+  const send = self.postMessage.bind(self);
+  self.postMessage = (data,...args) => {
+    if (events.length && (data.error || data.result || data.graphicsFrame) && data.result?.status !== 'executing') {
+      data = {...data, frameEvents:events, frameImage:images.get(data.graphicsFrame?.bitmap)};
+      events = []; next = 0;
+    }
+    return send(data,...args);
+  };
+}
+
+export function observeFrameReplies() {
+  window.frameReplies = [];
+  const images = new WeakMap();
+  window.Worker = class extends Worker {
+    constructor(...args) {
+      super(...args);
+      this.addEventListener('message', ({data}) => {
+        if (!data.frameEvents) return;
+        const reply = {backend:data.backend, events:data.frameEvents, image:data.frameImage, error:data.error || data.result?.error || undefined,
+          summary:data.graphicsFrame?.summary, adapter:data.observedAdapter, closes:0};
+        window.frameReplies.push(reply);
+        if (data.graphicsFrame) images.set(data.graphicsFrame.bitmap,reply);
+      });
+    }
+  };
+  const close = ImageBitmap.prototype.close;
+  ImageBitmap.prototype.close = function() {
+    const reply = images.get(this);
+    if (reply) reply.closes++;
+    return close.call(this);
+  };
+}

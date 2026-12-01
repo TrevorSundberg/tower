@@ -174058,3 +174058,85 @@ Windows tooling run [46645761885](https://github.com/TrevorSundberg/tower/action
 The native console selected Microsoft Basic Render Driver, software flag 2, loaded d3d10warp.dll version 6.2.20348.5756 and completed fence 1. Each of the saved and generated shader layouts matched 1,296,000 RGBA bytes and all 284 indirect argument and guard bytes. The three two-stream captures matched their independently generated input images and the corresponding Wine hardware results: original and restored `dbd33a51`, swapped `7f2612ae`. The WARP evidence covers correctness. The earlier CPU recording timings use Wine, and Windows hardware timings remain open. Assignment `7272fc87` covers observing the first instance in a checked Tower shader.
 
 All 154 assets in the retained Pages manifest verified before the atomic source publication. The [Pages workflow](https://github.com/TrevorSundberg/tower/actions/runs/46645761952) skipped its publish job and the live site reported source `1491722084cf3ed8a3b8a26d367b996049080163` and archive `52f6d7a4c207c5b7ae05a93ba7c1f9519faa3a46caba17d06a8e5241771ba399`. A direct request for the Jenkins build state returned HTTP 401. These native changes do not alter the Playground assets. Recording this device receipt changes documentation only.
+### Readbacks from two presentations in one browser execution
+
+Assignment e2f3b057 starts at cdea40ad (contains f3f36a51). The application
+registers an expected marker copied from a function parameter on each call
+and presents twice. The first pass draws three vertices and requests a
+mapped count. The second draws zero and clears to RGBA 17/34/51/255.
+The old capture replaces its pending map and finish reads only the last
+capture. Test both disagreement orders before changing ownership. Use the
+previous single-frame matrix in the f3f36a51 release review.
+
+The initial tower-lang.org kinmen-build.json names revision 14917220 and
+archive 52f6d7a4c207c5b7ae05a93ba7c1f9519faa3a46caba17d06a8e5241771ba399.
+Its browser provider is the two-line stub (SHA-256
+3c4756087d0999ba60ce35fb44c904e9e06578be353cf9842d5fb2bc50078f67).
+The requested hosted scissor edit needs the later provider.
+
+**Reproduction.** After restoring the Bookworm browser dependencies, the
+configured worker device reported NVIDIA Lovelace, nonfallback. Vulkan
+enumerated a single RTX 4060 Ti, device 10de:2803, driver 595.91.07.
+On the parent, all three guest engines submitted twice. With marker 17
+and expected 19 in the first call, the editor reported success with zero
+vertices and only the second 12-byte packet was mapped. The reverse case
+reported `GPU readback differs at byte 8: expected 37, received 34`.
+The initial fixture used the reserved identifier `expected` and failed
+during parsing. The next attempt lacked libEGL.so.1 and the adapter
+request failed. Neither attempt reached the GPU.
+
+**Ownership.** The JS worker keeps each presented frame's expectation map
+through queue completion. It checks captured maps in submit order. A count
+read updates the frame that registered it. Presentation transfers only the
+last bitmap. An earlier bitmap closes on replacement. After submit,
+non-readback buffers can retire because WebGPU owns their queued accesses.
+Readbacks and buffers from an unfinished frame are destroyed on the common
+exit path. Successful mappings unmap even when an assertion throws. The
+Tower readback ABI already borrows expected bytes only during registration.
+The scoped marker and full render path live in the Tower guest.
+
+**Hardware results.** On the repaired worker the first mismatch reported
+`GPU readback differs at byte 4: expected 19, received 17`. Reversing it
+retained the byte-8 error. On success the first mapped count was 3 and the
+second frame's direct count was 0. Both final probes were 112233ff at
+64×32. On the one-frame control the probes were f59136ff and 000000ff with
+3 vertices. The observer identified the two staging packets by bytes as
+well as buffer identity. Each successfully mapped buffer unmapped once.
+Each created buffer was destroyed once. A missing shader after registering
+frame two drained frame one's submission and released both frames' buffers.
+Switching projects during a held two-submit completion drained the worker,
+released its device, and closed the transferred bitmap without displaying
+it on the selected project. A harness iteration compared an empty success
+error string to undefined. Normalizing the two success representations
+produced 14/14 passes including the scissor edit, six new cases on each
+profile, desktop and Pixel 7 emulation. For the stock double submissions
+the indirect project checked two guarded packets and triangle/clear probes,
+bound vertex colors matched both triangle probes, and the whole perspective
+image matched its independent reference. All three guest engines submitted
+twice in each project. The previous single-frame and ZIP qualifications
+remain at their published revisions.
+
+**Measurements.** Ryzen 5 9600X (6 cores/12 threads, 11.52-core quota),
+Node 24.22.3, Playwright 1.65.1, Chromium Headless Shell 159.0.8154.6,
+ANGLE Vulkan. One Playwright worker held the host timing locks. Each editor
+Execute ran Graph, Fast and Wasm. Both builds used Pages 59d2fe1e assets
+with the cdea40ad app, target worker and CSS. Only the two graphics-consuming
+worker bundles differed. Each case ran once cold and eight more times in
+the same page with the same guest, real readback and canvas pixel checks.
+Median warm click-to-idle was 368.69 → 369.43 ms for one frame and 345.46 →
+347.39 ms for two. First Executes were 1339.29 → 1371.71 and 1358.38 →
+1356.96 ms respectively. Combined suite wall/user/system time changed from
+13.10/4.91/1.29 to 13.34/5.20/1.17 s and peak child RSS from 414512 to
+380856 KiB. These are traced editor timings. Individual submit-to-device-
+destroy times include GPU queue waits and competition among the three
+engines. The checked payloads retained until drain were 4 or 8 expected
+bytes and one or two 12-byte staging buffers per engine. These counts are
+logical data sizes, not GPU allocator measurements. The browser test uses
+the stock Chromium binary and driver. Native sanitizers do not instrument
+this WebIDL/JS change. Physical mobile and instrumented Chromium/driver
+coverage remain open.
+
+The guarded CPU oracle and row copier from 3dd5f11f (parent a580e70a)
+matched the checkout at SHA-256 eafff14f025e76b67a99b7f8e79a72fb89691d10034f496390b5e2fe4e456b66
+and 18284e64a400afa23f2c8427d3cbdb5223a2a2d073e96960e6ee9d85d2ba763b.
+No native provider, stock file, selector or pipeline binding changed.
