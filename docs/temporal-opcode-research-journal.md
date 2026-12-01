@@ -170680,3 +170680,11 @@ record the controls, CPU/RSS, next read and instrumentation limits.
 The browser cancellation left zero worker targets. The invalid edit
 preserved the guest and reported the same byte 37408 as stock. Immediate
 repair and the guard with a nominal parameter matched the cold products.
+
+The manager verified all 139 indexed files in the returned archive
+(`16626af72a4187291d4c4112b13acd6bf9b80146631a83244801b41fcdaecd52`)
+and compared the archived research sources byte-for-byte with `37af8ed21`.
+Replaying the saved comparisons passed. Independently instantiating the
+submitted Wasm guests on Node gave 11 for both the rebound local and the
+fresh build on the non-null input. The forced old slot returned 0.
+The archived browser runs supply the timing and trap-position results.
