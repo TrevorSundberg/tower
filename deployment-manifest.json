@@ -29,15 +29,15 @@
     "compiler/support-llvm-3.a.gz": "c35d149a7f88e7689784add830ba133474c8e85b0947d21ca7599ef73d744e73",
     "compiler/support-tower-0.a.gz": "97af10beffbde7caa5e10470d20361b66572b4faa26f01fa46055c4161240ca4",
     "examples.json": "1d220b795c71fb3457d3265ca076316e75068194af184d5916c09d91ba8df3e8",
-    "execution-worker.js": "65c10321bbe83777660e74e52636041dd69c05197d7c3f83eb5676a567d3559f",
-    "execution-worker.js.map": "1ddf5a3b1a562e10c042ded6620dee6975d3051c826a7c6451265f329cd20a3c",
+    "execution-worker.js": "b0ab01a7138d2b764803bd8428ef1644087b7410dd82fd60c94ef356dcf61e2a",
+    "execution-worker.js.map": "e91309bbf1e395d941dbdf0c45ddf90954e1f5906e0a45570dace51c05244770",
     "execution.tower": "7680560d7859c93713a4a8bceb20ed493003e4645493374b9d4b3c9100be31f5",
     "foreach.tower": "384ab6a8436c6a6a712b57de7bc1c7779fd64e18835c126f16ee89d8440655cc",
     "foundation.tower": "e0caac02144c79f1e255160fd6eae8d0219218ea15967e5cd7730dc6ea2c96a5",
     "foundation_syntax.tower": "6e0433ca18790c68668ec7fb731d5bbe6e2b49375479bb1a372045ae3fee26aa",
     "functions.tower": "4c833691de9359bf32782051eccc0ff718b82b0e27d7a6ae11bf2aeed82940f9",
-    "graphics-worker.js": "c950bb18fb0f81ec9ff22831a37550afb857f5f2a58910d1d78dec814e83fe99",
-    "graphics-worker.js.map": "c4b4239255793ae5fd1cd7a2e9d0c76f45bda54ed5cc7be8b768c8a0dfd3d47a",
+    "graphics-worker.js": "6bde2d227b1cd48837b837775c4238c8639671dfc4bf99243e05dbe2e9223b54",
+    "graphics-worker.js.map": "70f53ea02f11d95d06ee6e4c5c51b7126222d57303391f4a204febc940f3190e",
     "increment.tower": "172a6029b1ea26dcded2851eb8b2f30f9a0beefcd53b3a6a6a2b1722b0b91850",
     "index.html": "d944e33e7ad26cb2123bf646e61a89d44780d48f2da92481c2e2eb0f2b22c53b",
     "inference.tower": "aa16ac0458c1520e110aae32067357f767b3026e62f6fa7645b9186fc655e914",
@@ -938,6 +938,16 @@
         "compiler-build-worker.js.map": "9bb0f9e5b5e1ba2f6e09a84077185bb1a2f2ab89ffd640caf5e237f0825fbbff"
       },
       "scope": "Merged frontend and build worker. The 925-file compiler recipe and reactors are inherited. A matching first-edit object index is pending a full release build."
+    },
+    "submittedFrameReadbacks": {
+      "sourceCommit": "520ed466d0a12823ca7d65e7c050c3982a005fed",
+      "baseDeployment": "59d2fe1eb9d3455bf9b06716f8e9e1dd64bed310",
+      "updatedAssets": {
+        "execution-worker.js": "b0ab01a7138d2b764803bd8428ef1644087b7410dd82fd60c94ef356dcf61e2a",
+        "execution-worker.js.map": "e91309bbf1e395d941dbdf0c45ddf90954e1f5906e0a45570dace51c05244770",
+        "graphics-worker.js": "6bde2d227b1cd48837b837775c4238c8639671dfc4bf99243e05dbe2e9223b54",
+        "graphics-worker.js.map": "70f53ea02f11d95d06ee6e4c5c51b7126222d57303391f4a204febc940f3190e"
+      }
     }
   }
 }
