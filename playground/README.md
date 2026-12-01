@@ -328,8 +328,8 @@ npm run serve
 ```
 
 Choose **Compute and indirect draw** or **Bound vertex colors** in the project
-selector. Each project opens its editable `main.tower` and `draw.wgsl` in the
-file tree. **Execute** compiles the Tower entry and displays the frame in the
+selector. The file tree includes `main.tower`, `draw.shader.json` and the editable
+Tower stage sources. **Execute** compiles the Tower entry and displays the frame in the
 **Graphics** panel. Use a browser with a WebGPU adapter over HTTPS or loopback.
 In the indirect project, set `draw_triangle` to `false` to see the clear color.
 In the bound vertex project, set `swap_colors` to `true` to exchange the two
@@ -340,7 +340,11 @@ Choose **Perspective triangle** in the same selector. In `main.tower`,
 change `vertex_one_red` from `0.5` to `0.75` and press **Execute**. The same
 64×32 triangle shows a brighter red near the second vertex. The Tower entry configures both vertex streams, selects the vertex and
 pixel stages, binds both buffers and issues the draw. The browser provider
-resolves logical shader names to editable WGSL project files. The reference
+resolves each logical shader name through its `NAME.shader.json` stage list.
+Each stage names an editable Tower file and exported function. Execute checks
+those files and emits WGSL before submitting the frame. In `smooth_fragment.tower`,
+change `return *input;` to `return *input * 0.5;` to halve the interpolated red
+channel. Saved WGSL-only projects keep their explicit modules. The reference
 renderer is part of the pixel comparison tests.
 [Checked stages, vertex streams and pixel replay](../scaffolding/examples/shader_vertex_color/webgpu/README.md#unequal-clip-w-on-webgpu)
 

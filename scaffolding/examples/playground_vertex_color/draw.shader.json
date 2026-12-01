@@ -1,0 +1,4 @@
+[
+  {"stage":"vertex","source":"vertex.tower","entry":"vertex","deviceEntry":"bound_vertex"},
+  {"stage":"fragment","source":"flat_fragment.tower","entry":"pixel","deviceEntry":"flat_fragment"}
+]

@@ -92,6 +92,20 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
         return new Uint8Array(e.memory.buffer, e.backend_reactor_bytes(link), e.backend_reactor_size(link)).slice();
       } finally { e.backend_link_close(link); }
     },
+    compileShader(source, {entry, stage, deviceEntry = 'main', binding = 0, flipY = true}) {
+      if (!e.tw_llvm_wgsl) throw Error('Selected compiler has no checked WGSL target');
+      const stages = ['compute', 'fragment', 'vertex'];
+      if (!stages.includes(stage) || typeof entry !== 'string' || !entry.length || entry.includes('\0') ||
+          typeof deviceEntry !== 'string' || deviceEntry.includes('\0') || typeof flipY !== 'boolean' ||
+          !Number.isInteger(binding) || binding < 0 || binding > 0xffffffff) throw Error('Invalid WebGPU stage descriptor');
+      const encoder = new TextEncoder(), text = encoder.encode(source);
+      const result = withBytes(text, p => withBytes(encoder.encode(entry + '\0'), n =>
+        withBytes(encoder.encode(deviceEntry + '\0'), d => JSON.parse(string(
+          e.tw_llvm_wgsl(p, text.length, modules.environment, n, stages.indexOf(stage), d, binding, flipY))))));
+      if (result.status !== 'error') return result;
+      if (result.errorOffset === 0xffffffff) return {...result, errorFile:modules.entry, errorOffset:0};
+      return moduleDiagnostic(result, modules.sourceMap());
+    },
     compile(source, { inputs = {}, emit = 'wasm', library = false, optimize = true, previousRaw, collect = false, target = 'wasm32-unknown-unknown' } = {}) {
       if (!['wasm', 'object', 'executable', 'foundation'].includes(emit)) throw new Error('Unknown output format: ' + emit);
       const triple = new TextEncoder().encode(target + '\0'), triplePointer = e.malloc(triple.length);

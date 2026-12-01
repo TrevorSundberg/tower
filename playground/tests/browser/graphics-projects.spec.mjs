@@ -131,24 +131,24 @@ test('edited Tower draws appear on the shared canvas', async ({page}, info) => {
   await execute.click();
   const triangle = [[0.25,0.25],[0.75,0.75]];
   await checkPixels(canvas, triangle, ['f59136ff', clear]);
-  await page.locator('#file-tree button[data-path="draw.wgsl"]').click();
-  await changeSource(page, 'count * 3u', 'count * 0u');
+  await page.locator('#file-tree button[data-path="count.tower"]').click();
+  await changeSource(page, 'enabled * 3', 'enabled * 0');
   await execute.click();
   await checkPixels(canvas, triangle, [clear, clear]);
   await expect(page.locator('#project-output')).toContainText('0 vertices');
   await page.reload();
-  await expect(page.locator('#filename')).toHaveText('draw.wgsl');
-  await expect.poll(() => outputText(page, 'editor')).toContain('count * 0u');
+  await expect(page.locator('#filename')).toHaveText('count.tower');
+  await expect.poll(() => outputText(page, 'editor')).toContain('enabled * 0');
   await execute.click();
   await checkPixels(canvas, triangle, [clear, clear]);
-  await changeSource(page, 'count * 0u', 'count * 3u');
+  await changeSource(page, 'enabled * 0', 'enabled * 3');
   await page.locator('#file-tree button[data-path="main.tower"]').click();
   await changeSource(page, 'first_vertex: u32 = 0', 'first_vertex: u32 = 4');
   await execute.click();
   await checkPixels(canvas, triangle, ['c1f6c6ff', clear]);
   await changeSource(page, 'flat_color = true', 'flat_color = false');
   await execute.click();
-  await checkPixels(canvas, [[0.25,0.25],[0.1,0.4],[0.75,0.75]], ['e15428ff', '1464b4ff', clear]);
+  await checkPixels(canvas, [triangle[0],[0.1,0.4],triangle[1]], ['e15428ff', '1464b4ff', clear]);
   await changeSource(page, 'draw_triangle = true', 'draw_triangle = false');
   await execute.click();
   await checkPixels(canvas, triangle, [clear, clear]);
@@ -165,11 +165,14 @@ test('edited Tower draws appear on the shared canvas', async ({page}, info) => {
   await execute.click();
   await checkPixels(canvas, vertices, [blue, red, clear]);
   await canvas.screenshot({path:info.outputPath('bound-colors-swapped.png')});
-  await page.locator('#file-tree button[data-path="draw.wgsl"]').click();
-  await changeSource(page, 'unpack4x8unorm(0xff000000u | (word * 2365747u + 5942056u))',
-    'vec4<f32>(1.0, 0.0, 1.0, 1.0)');
+  await page.locator('#file-tree button[data-path="flat_fragment.tower"]').click();
+  await changeSource(page, '*flat * 2365747 + 5942056', '16711935');
   await execute.click();
   await checkPixels(canvas, vertices, ['ff00ffff', 'ff00ffff', clear]);
+  await page.locator('#file-tree button[data-path="vertex.tower"]').click();
+  await changeSource(page, 'position.x = x;', 'position.x = 0;');
+  await execute.click();
+  await checkPixels(canvas, vertices, [clear, clear, clear]);
 });
 
 // Playwright encloses fractional CSS bounds. Chromium snaps the presented
@@ -235,16 +238,18 @@ test('perspective edit reproduces the reference frames on the editor canvas', as
   await revealDiagnostics(page);
   await draw('restored', false);
 
-  await page.locator('#file-tree button[data-path="fragment.wgsl"]').click();
-  await changeSource(page, 'return _e3;', 'return @;');
+  await page.locator('#file-tree button[data-path="smooth_fragment.tower"]').click();
+  await changeSource(page, 'return *input;', 'return input;');
   await page.locator('#execute').click();
   await expect(page.locator('#execution-status')).toHaveText('Failed', {timeout:45000});
   const diagnostic = await page.locator('#project-output').innerText();
   await info.attach('invalid-shader.txt', {body:diagnostic});
-  expect(diagnostic).toContain('fragment.wgsl');
-  expect(diagnostic).toMatch(/15:12.*expected/i);
-  await changeSource(page, 'return @;', 'return _e3;');
+  expect(diagnostic).toContain('smooth_fragment.tower');
+  expect(diagnostic).toMatch(/smooth_fragment\.tower:5:12.*fragment pixel.*fragment\.wgsl\/main/);
+  expect(await page.evaluate(() => window.observedSubmits)).toBe(0);
+  await changeSource(page, 'return input;', 'return *input;');
   await draw('recovered', false);
+  expect(await page.evaluate(() => window.observedSubmits)).toBe(1);
 
   await observePendingDraw(page);
   await page.locator('#execute').click();
@@ -403,6 +408,41 @@ test('switching directly between fare and perspective drains the previous projec
     await info.attach('project-switch.json', {body:JSON.stringify({...trace, observations, workers}, null, 2),
       contentType:'application/json'});
   }
+});
+
+test('reload migrates only unchanged WGSL projects and executes a saved shader edit', async ({page}) => {
+  const prior = new URL('../../../scaffolding/examples/', import.meta.url);
+  const oldFiles = new Map(await Promise.all([
+    ['gpu_indirect','playground_indirect'], ['gpu_vertex_color','playground_vertex_color'],
+  ].map(async ([id, dir]) => ['example:' + id, await Promise.all(['main.tower', 'draw.wgsl'].map(async path =>
+    ({path, text:await readFile(new URL(dir + '/' + path, prior), 'utf8')})))])));
+  await page.route('**/examples.json', async route => {
+    const response = await route.fetch();
+    const projects = await response.json();
+    for (const project of projects) if (oldFiles.has(project.id)) project.files = oldFiles.get(project.id);
+    await route.fulfill({response, json:projects});
+  });
+  await page.goto('/');
+  await expect(page.locator('#status')).toContainText('Complete');
+  await page.locator('#auto-execute').uncheck();
+  await select(page, 'gpu_indirect');
+  await page.locator('#file-tree button[data-path="draw.wgsl"]').click();
+  await changeSource(page, 'count * 3u', 'count * 0u');
+  const edited = await outputText(page, 'editor');
+  await expect.poll(async () => (await savedProject(page)).files.at(-1).text).toBe(edited);
+  await page.unroute('**/examples.json');
+  await page.reload();
+  await expect(page.locator('#filename')).toHaveText('draw.wgsl');
+  await expect.poll(() => outputText(page, 'editor')).toBe(edited);
+  await page.locator('#execute').click();
+  const canvas = page.locator('#graphics-canvas');
+  await checkPixels(canvas, [[0.25,0.25]], ['112233ff']);
+  await expect(page.locator('#project-output')).toContainText('0 vertices');
+  await select(page, 'gpu_vertex_color');
+  await expect(page.locator('#file-tree button[data-path="draw.shader.json"]')).toBeVisible();
+  await expect(page.locator('#file-tree button[data-path="draw.wgsl"]')).toHaveCount(0);
+  await page.locator('#execute').click();
+  await checkPixels(canvas, [[0.20,0.25],[0.80,0.75]], ['c50b39ff','119bf5ff']);
 });
 
 test('an ordinary saved graphics program executes in Graph, Fast and Wasm', async ({page}) => {

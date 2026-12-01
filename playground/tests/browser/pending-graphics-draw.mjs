@@ -12,6 +12,7 @@ export function observePresentation() {
     constructor(...args) {
       super(...args);
       this.addEventListener('message', ({data}) => {
+        if ('observedSubmits' in data) window.observedSubmits = data.observedSubmits;
         if (data.bitmap && data.observedAdapter) {
           devices.set(data.bitmap, data.observedAdapter);
           window.reusedGraphicsProduct = data.observedReuse;
@@ -29,14 +30,19 @@ export function observePresentation() {
 export function traceAdapter() {
   const configure = GPUCanvasContext.prototype.configure;
   const send = self.postMessage.bind(self);
-  let adapter, reused;
+  let adapter, reused, submits = 0;
+  const submit = GPUQueue.prototype.submit;
+  GPUQueue.prototype.submit = function(...args) {
+    ++submits;
+    return submit.apply(this, args);
+  };
   self.addEventListener('message', ({data}) => { if (data.files) reused = !!data.compiled; });
   GPUCanvasContext.prototype.configure = function(descriptor) {
     configure.call(this,descriptor);
     const {vendor,architecture,device,description,isFallbackAdapter} = this.getConfiguration().device.adapterInfo;
     adapter = {vendor,architecture,device,description,isFallbackAdapter};
   };
-  self.postMessage = (data,...rest) => send(data.bitmap ? {...data,observedAdapter:adapter,observedReuse:reused} : data,...rest);
+  self.postMessage = (data,...rest) => send((data.bitmap || data.error) ? {...data,observedAdapter:adapter,observedReuse:reused,observedSubmits:submits} : data,...rest);
 }
 export async function observePendingDraw(page) {
   await page.evaluate(() => {

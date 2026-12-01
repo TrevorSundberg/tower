@@ -99,9 +99,12 @@ test('deployment bundles remove stale backends, require complete packs and check
     const projectSources = {
       stdin:['stdin/main.tower'],
       base64:['base64/main.tower'],
-      gpu_perspective:['main.tower','vertex.wgsl','fragment.wgsl'].map(name => 'shader_vertex_color/webgpu/perspective/' + name),
-      gpu_indirect:['playground_indirect/main.tower', 'playground_indirect/draw.wgsl'],
-      gpu_vertex_color:['playground_vertex_color/main.tower', 'playground_vertex_color/draw.wgsl'],
+      gpu_perspective:['main.tower','vertex.shader.json','fragment.shader.json','../../smooth_vertex.tower','../../smooth_fragment.tower']
+        .map(name => 'shader_vertex_color/webgpu/perspective/' + name),
+      gpu_indirect:['playground_indirect/main.tower','playground_indirect/draw.shader.json',
+        ...['count','flat_vertex','flat_fragment','triangle','draw_color'].map(name => 'shader_indirect/shaders/' + name + '.tower')],
+      gpu_vertex_color:['playground_vertex_color/main.tower','playground_vertex_color/draw.shader.json',
+        'shader_vertex_color/vertex.tower','shader_indirect/shaders/flat_fragment.tower'],
     };
     for (const [name, sources] of Object.entries(projectSources)) {
       const project = catalog.find(entry => entry.id === 'example:' + name);

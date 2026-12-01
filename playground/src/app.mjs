@@ -13,7 +13,7 @@ import { selectFoundation } from './foundation-storage.mjs';
 import { targets, sourceTargets, targetChoices, nativeTargetKeys, emptySelection, savedTargetSelection, targetSelectionKey, linkInputsForTarget } from './targets.mjs';
 import { detectBrowserTarget, defaultTargetSelection } from './browser-target.mjs';
 import { OutputPane } from './output-pane.mjs';
-import {filePath, newProject, projectStore, validateProject, isRetiredExample, refreshStockSources, projectSources, refreshCompilerSources} from './projects.mjs';
+import {filePath, newProject, projectStore, validateProject, isRetiredExample, refreshStockSources, refreshGraphicsSources, projectSources, refreshCompilerSources} from './projects.mjs';
 import {exportProject, importProject} from './project-archive.mjs';
 import {compilerLinkReceipts, compilerObjectTransfers, compilerSelection, selectCompiler, onCompilerSelection} from './compiler-selection.mjs';
 import { LanguageService } from './language-service.mjs';
@@ -832,9 +832,9 @@ async function perform(method) {
   if (busy) { queued = method; return; }
   cancelAnimationFrame(frame); frame = 0; queued = null;
   const ticket = ++generation;
-  if (activePath.endsWith('.wgsl')) {
+  if (activePath.endsWith('.wgsl') || activePath.endsWith('.shader.json')) {
     dirty = false; result = null; clearInspection(); controls();
-    $('status').textContent = 'WGSL shader · checked when the program draws';
+    $('status').textContent = activePath.endsWith('.wgsl') ? 'WGSL shader · checked when the program draws' : 'WebGPU stage declarations';
     scheduleAutoExecution(); return;
   }
   method = 'analyze';
@@ -1013,7 +1013,7 @@ function selectFile(path, fresh = false) {
   editingModule = path.startsWith('.tower/') ? path.slice(7, -6) : '';
   foundation = project.builtins.foundation; bedrock = project.builtins.bedrock;
   const text = editingModule ? project.builtins[editingModule] : project.files.find(f => f.path === path).text;
-  $('file-language').textContent = path.endsWith('.wgsl') ? 'WGSL' : 'Tower';
+  $('file-language').textContent = path.endsWith('.wgsl') ? 'WGSL' : path.endsWith('.shader.json') ? 'JSON' : 'Tower';
   $('filename').textContent = editingModule ? editingModule + '.tower' : path;
   editor.setState(fileStates.get(path) ?? EditorState.create({doc:text, extensions:editorExtensions}));
   showPosition(editor.state);
@@ -1274,7 +1274,7 @@ async function start() {
     const saved = projects.find(p => p.id === id);
     if (saved) {
       saved.stdin ??= stdin; saved.runtime ??= runtime; saved.temporalInput ??= temporalInput;
-      if (await refreshStockSources(saved,files)) {
+      if (await refreshStockSources(saved,files) || (runtime === 'graphics' && await refreshGraphicsSources(saved, files))) {
         try { await storage.save(saved); }
         catch (error) { $('project-storage').textContent = 'Not saved: ' + error.message; }
       }

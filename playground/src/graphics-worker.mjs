@@ -1,19 +1,18 @@
-import {loadLLVM, executeWasm} from './llvm-host.mjs';
-import {fetchBytes} from './fetch-bytes.mjs';
+import {executeWasm} from './llvm-host.mjs';
+import {compileShaderAssets, projectShaderCompiler} from './shader-assets.mjs';
 import {graphicsEntry, openGraphics} from './graphics-imports.mjs';
 
 let retiring = false;
 async function compileProject({files, builtins, library, entry, compiler, inputs}) {
   const root = graphicsEntry(files, entry);
-  const bytes = compiler?.llvm ?? await fetchBytes('./tower-llvm.wasm.gz');
-  const backend = await loadLLVM(bytes, undefined, builtins.foundation, undefined, builtins.bedrock,
-    {tower:builtins.tower, builtins});
-  backend.configureModules({files, builtins, library, entry:root.path, replaceBuiltins:true});
+  const project = {files, builtins, library, entry:root.path, compiler};
+  const backend = await projectShaderCompiler(project);
+  const shaders = compileShaderAssets(backend, project);
   if (retiring) throw Error('Graphics run cancelled');
   const compiled = backend.compile(root.text, {inputs});
   if (compiled.status === 'error') throw Object.assign(Error(compiled.error), compiled);
   const {wasm, signatures, sourceMap} = compiled;
-  return {wasm, signatures, sourceMap};
+  return {wasm, signatures, sourceMap, shaders};
 }
 self.onmessage = async ({data}) => {
   if (data.command === 'retireGraphics') {
@@ -24,7 +23,7 @@ self.onmessage = async ({data}) => {
   const {files, stdin} = data;
   try {
     const compiled = data.compiled ?? await compileProject(data);
-    const gpu = await openGraphics(files);
+    const gpu = await openGraphics([...files, ...compiled.shaders]);
     let result, frame;
     try {
       if (retiring) throw Error('Graphics run cancelled');

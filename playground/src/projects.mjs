@@ -64,6 +64,22 @@ export async function refreshStockSources(project, files) {
   project.files = files;
   return true;
 }
+// Update the original stock shader bundles as a unit. A user's edits to
+// either their host or shader files keep the entire compatible snapshot.
+const previousGraphicsSources = new Map([
+  ['example:gpu_indirect','89733cd6c847cc5167180ddb2fcab01a9f4429069ac7523fd9d85d8845a18170'],
+  ['example:gpu_vertex_color','5c89537ca8a35e9222ee2c36d801efed80e92236359428f6833dd4164435cdfe'],
+  ['example:gpu_perspective','749e176061ab46bd383bbcd3e80628b54389b7952be63a883ee77203dfefd8a7'],
+]);
+export async function refreshGraphicsSources(project, files) {
+  const prior = previousGraphicsSources.get(project.id);
+  if (!prior || Object.entries(project.builtins).some(([name,text]) => text !== project.baseline?.[name]) ||
+      !globalThis.crypto?.subtle || await sourceDigest(project.files) !== prior) return false;
+  project.files = files.map(file => ({...file}));
+  if (!project.active.startsWith('.tower/') && !project.files.some(file => file.path === project.active))
+    project.active = files[0].path;
+  return true;
+}
 export function newProject(name, builtins, files = [{path:'main.tower', text:'import tower;\n\nprint(42);\n'}]) {
   return validateProject({version:1, id:crypto.randomUUID(), name, files, active:files[0].path, builtins:{...builtins}, baseline:{...builtins}, links:{}});
 }

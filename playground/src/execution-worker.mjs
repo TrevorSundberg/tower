@@ -1,5 +1,6 @@
 import {createStreamHistory} from './stream-history.mjs';
 import { executeWasm } from './llvm-host.mjs';
+import {compileShaderAssets, projectShaderCompiler} from './shader-assets.mjs';
 import {graphicsEntry, openGraphics} from './graphics-imports.mjs';
 import { originalDiagnostic } from './foundation-source.mjs';
 import { getTower, getCanonicalTower, getCompiler, warmCompiler, useCompiler } from './compiler-runtime.mjs';
@@ -48,6 +49,12 @@ async function receive(event) {
   }
   const send = data => postMessage({ id, backend, ...(testMode ? {testCount} : {}), ...data,
     ...(data.result ? {result:projectDiagnostic(data.result, files)} : {}) }, data.graphicsFrame ? [data.graphicsFrame.bitmap] : []);
+  async function openProjectGraphics() {
+    if (!drive.some(file => file.path.endsWith('.shader.json'))) return openGraphics(drive);
+    const project = {files:drive, builtins:{...builtins, foundation, bedrock}, library, entry, compiler};
+    const backend = await projectShaderCompiler(project);
+    return openGraphics([...drive, ...compileShaderAssets(backend, project)]);
+  }
   async function finishGraphics(result) {
     if (!gpu) return;
     send({draining:true});
@@ -157,7 +164,7 @@ async function receive(event) {
       await beginStream(formatted?.source);
       tower.setStdin(handle, stdin);
       if (formatted?.graphics) {
-        gpu = await openGraphics(drive);
+        gpu = await openProjectGraphics();
         if (retiring) throw Error('Graphics run cancelled');
       }
       tower.setExecutionImports(handle,{...gpu?.imports,...streamHistory?.imports});
@@ -213,13 +220,13 @@ async function receive(event) {
       }
       send({ llvm: { before: artifact.before, after: artifact.after, disassembly: artifact.disassembly, wasm: artifact.wasm }, timings });
       if (!await permitExecution(event, formatted?.graphics)) return;
-      send({ phase: 'Executing…', guestStarted:true });
-      const execution = performance.now();
       if (formatted.graphics) {
-        gpu = await openGraphics(drive);
+        gpu = await openProjectGraphics();
         if (retiring) throw Error('Graphics run cancelled');
       }
       await beginStream(formatted.source);
+      send({ phase: 'Executing…', guestStarted:true });
+      const execution = performance.now();
       let terminal;
       await executeWasm(compiled, result => {
         timings.execute = performance.now() - execution;
