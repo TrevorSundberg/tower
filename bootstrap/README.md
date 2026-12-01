@@ -6,7 +6,16 @@ with the platform `sha256sum` command and returns the compiler path. There is
 no installer, unpacking step, bootstrap cache or Python dependency on this path.
 `TOWER_BOOTSTRAP_COMPILER` remains an explicit development override.
 
-The current pin includes the Tower hosted ELF linker and `--link-executable`,
+The current Linux x64 pin supports ordinary script imports, their resolved
+file identities and their compiler-service package dependencies. It was built
+from `99d122f4952bdaeda0bf8459a5da892ca5825237` on Debian 12 with LLVM 19.1.7.
+The 2,391,456-byte executable has SHA-256
+`022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`.
+Its 100 checked members include the editable Bedrock grammar and the Linux x64
+script service archives. The ELF runpath points to `/usr/lib/llvm-19/lib`.
+See [module imports](../docs/modules.md) for the declaration and binding rules.
+
+The predecessor includes the Tower hosted ELF linker and `--link-executable`,
 world-owned compiler work, dependency scheduling and the published ECS storage
 improvements, SCC provider, parser optimizations, quota diagnostics and semantic
 scratch-memory repair, guarded import reuse, component-page buckets and checked
@@ -14,7 +23,7 @@ syntax reset/expansion ownership, literal-query filtering, lowering frontier,
 capture-scan reuse, LR range ordering, raw-owner page savings and LR shift indexing.
 The predecessor at `c49c8b37` added reachable-production grammar emission, shared
 LR predictions and budgeted worker scratch that transfers to the graph after joins.
-The checked-in Linux x64 compiler was built from
+That Linux x64 compiler was built from
 `c44c62d01dbe17081a477517020d8cfd17a5fe1e` on Ubuntu 24.04 with LLVM 19.1.1.
 The 2,333,336-byte executable has SHA-256
 `45cf8ad49f7f419825f096068183ea3b49ed9b865b6a8373621264d739926f3e`.
@@ -39,7 +48,7 @@ calls and immutable captures, and ordinary opaque type values with identity-pres
 Foundation output. See [computed type arguments](../docs/computed-type-arguments.md)
 and [type values](../docs/type-values.md) for their scope and remaining limits.
 
-This is a **Tower-built Linux x64 development bootstrap** for Ubuntu 24.04 with
+This is a **Tower-built Linux x64 development bootstrap** with
 system LLVM 19 and its runtime dependencies. All project-owned compiler/runtime
 implementation is Tower; LLVM and platform libraries remain external. It is not
 a standalone native Windows/macOS/Linux release. `docker/Dockerfile` supplies the

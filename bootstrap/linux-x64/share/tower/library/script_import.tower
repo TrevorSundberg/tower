@@ -1,0 +1,17 @@
+import tower;
+
+// Module paths are relative to the executable's directory. Declaring an
+// import performs no I/O. The native resolver checks its entry on demand.
+struct ScriptModule { path: u8*; }
+parse Statement |= 'script' 'import' $path:String 'as' $alias:Identifier ';'
+    => replace { var $alias: ScriptModule = { path: $path }; };
+
+// Borrow the status and absolute source path until script_session_close.
+// One coordinator owns each session. The first load seeds the registered bytes.
+struct ScriptSession {
+    source: u8*; ready: bool; value: usize; compilations: usize; reruns: usize; generation: u64;
+}
+extern fn script_session_open(module: ScriptModule*, namespace_id: u64): ScriptSession*;
+extern fn script_session_load(session: ScriptSession*, seed: u8*, size: usize): bool;
+extern fn script_session_repair(session: ScriptSession*, bytes: u8*, size: usize): bool;
+extern fn script_session_close(session: ScriptSession*): void;

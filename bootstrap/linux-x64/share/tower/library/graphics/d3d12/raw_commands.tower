@@ -1,0 +1,88 @@
+import tower;
+import descriptors;
+
+struct ID3D12CommandSignature {}
+struct ID3D12Resource { lpVtbl: ID3D12ResourceVtbl*; }
+struct ID3D12ResourceVtbl {
+    inherited: usize[8];
+    Map: function(i32, ID3D12Resource*, u32, D3D12Range*, void**);
+    Unmap: function(void, ID3D12Resource*, u32, D3D12Range*);
+    get_desc: usize;
+    GetGPUVirtualAddress: function(u64, ID3D12Resource*);
+}
+// Transition member of the SDK barrier union. Other interpretations require
+// their own matching tag. Likewise a zero copy location selects subresource 0.
+struct D3D12Transition {
+    resource: ID3D12Resource*; subresource: u32; before: u32; after: u32;
+}
+struct D3D12ResourceBarrier { kind: u32; flags: u32; transition: D3D12Transition; }
+struct D3D12CopyLocation { resource: ID3D12Resource*; kind: u32; placed: D3D12PlacedFootprint; }
+
+struct ID3D12GraphicsCommandList { lpVtbl: ID3D12GraphicsCommandListVtbl*; }
+struct ID3D12GraphicsCommandListVtbl {
+    inherited: usize[9];
+    Close: function(i32, ID3D12GraphicsCommandList*);
+    Reset: function(i32, ID3D12GraphicsCommandList*, ID3D12CommandAllocator*, ID3D12PipelineState*);
+    clear_state: usize;
+    DrawInstanced: DrawInstancedMethod;
+    draw_indexed: usize;
+    Dispatch: DispatchMethod;
+    CopyBufferRegion: function(void, ID3D12GraphicsCommandList*, ID3D12Resource*, u64, ID3D12Resource*, u64, u64);
+    CopyTextureRegion: function(void, ID3D12GraphicsCommandList*, D3D12CopyLocation*, u32, u32, u32, D3D12CopyLocation*, D3D12Box*);
+    copy_resolve: usize[3];
+    IASetPrimitiveTopology: function(void, ID3D12GraphicsCommandList*, u32);
+    RSSetViewports: function(void, ID3D12GraphicsCommandList*, u32, D3D12Viewport*);
+    RSSetScissorRects: function(void, ID3D12GraphicsCommandList*, u32, D3D12Rect*);
+    blend_stencil: usize[2];
+    SetPipelineState: function(void, ID3D12GraphicsCommandList*, ID3D12PipelineState*);
+    ResourceBarrier: function(void, ID3D12GraphicsCommandList*, u32, D3D12ResourceBarrier*);
+    execute_bundle: usize;
+    SetDescriptorHeaps: function(void, ID3D12GraphicsCommandList*, u32, ID3D12DescriptorHeap**);
+    SetComputeRootSignature: function(void, ID3D12GraphicsCommandList*, ID3D12RootSignature*);
+    SetGraphicsRootSignature: function(void, ID3D12GraphicsCommandList*, ID3D12RootSignature*);
+    SetComputeRootDescriptorTable: function(void, ID3D12GraphicsCommandList*, u32, u64);
+    tables_constants: usize[5];
+    SetComputeRootConstantBufferView: function(void, ID3D12GraphicsCommandList*, u32, u64);
+    SetGraphicsRootConstantBufferView: function(void, ID3D12GraphicsCommandList*, u32, u64);
+    SetComputeRootShaderResourceView: function(void, ID3D12GraphicsCommandList*, u32, u64);
+    SetGraphicsRootShaderResourceView: function(void, ID3D12GraphicsCommandList*, u32, u64);
+    SetComputeRootUnorderedAccessView: function(void, ID3D12GraphicsCommandList*, u32, u64);
+    SetGraphicsRootUnorderedAccessView: function(void, ID3D12GraphicsCommandList*, u32, u64);
+    index_buffer: usize;
+    IASetVertexBuffers: function(void, ID3D12GraphicsCommandList*, u32, u32, D3D12VertexBufferView*);
+    stream_targets: usize;
+    OMSetRenderTargets: function(void, ID3D12GraphicsCommandList*, u32, D3D12CpuDescriptor*, i32, D3D12CpuDescriptor*);
+    clear_depth: usize;
+    // MS x64 passes the single-field eight-byte descriptor handle in an integer argument slot.
+    ClearRenderTargetView: function(void, ID3D12GraphicsCommandList*, usize, f32*, u32, D3D12Rect*);
+    remaining: usize[10];
+    ExecuteIndirect: ExecuteIndirectMethod;
+}
+
+fn d3d12_draw_instanced(list: ID3D12GraphicsCommandList*, count: u32, instances: u32, first: u32, base: u32): void {
+    list.lpVtbl.DrawInstanced(list, count, instances, first, base);
+}
+fn d3d12_dispatch(list: ID3D12GraphicsCommandList*, x: u32, y: u32, z: u32): void {
+    list.lpVtbl.Dispatch(list, x, y, z);
+}
+fn d3d12_execute_indirect(list: ID3D12GraphicsCommandList*, signature: ID3D12CommandSignature*, count: u32,
+    arguments: ID3D12Resource*, offset: u64, counts: ID3D12Resource*, count_offset: u64): void {
+    list.lpVtbl.ExecuteIndirect(list, signature, count, arguments, offset, counts, count_offset);
+}
+var DrawInstancedMethod: type = function(void, ID3D12GraphicsCommandList*, u32, u32, u32, u32);
+var DispatchMethod: type = function(void, ID3D12GraphicsCommandList*, u32, u32, u32);
+var ExecuteIndirectMethod: type = function(void, ID3D12GraphicsCommandList*, ID3D12CommandSignature*,
+    u32, ID3D12Resource*, u64, ID3D12Resource*, u64);
+
+var D3D12DrawInstancedSlot: usize = 12;
+var D3D12DispatchSlot: usize = 14;
+var D3D12ExecuteIndirectSlot: usize = 59;
+fn d3d12_transition(list: ID3D12GraphicsCommandList*, resource: ID3D12Resource*, before: u32, after: u32): void {
+    var barrier: D3D12ResourceBarrier = {transition: {resource: resource, subresource: D3D12AllSubresources,
+        before: before, after: after}, ..default};
+    list.lpVtbl.ResourceBarrier(list, 1, &barrier);
+}
+
+var D3D12AllSubresources: u32 = 4294967295;
+var D3D12UnorderedAccess: u32 = 8;
+var D3D12IndirectArgumentState: u32 = 512;

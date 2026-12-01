@@ -1,7 +1,7 @@
 import tower;
 import vector;
 
-// Single-controller, fixed-shape native subset of temporal-core-api.md.
+// Single-controller native subset of temporal-core-api.md.
 // Handles borrow a live history until destroy. Treat their fields, the trace
 // and the region as read-only outside this module. A callback may use only its
 // immutable captured arguments, deterministic local computation and the compiler
@@ -10,7 +10,8 @@ import vector;
 // No ambient root, nested entry, external effects, concurrent access, dynamic
 // allocation or within-callback points. The default ABI requires fixed access
 // shapes. A paused controller can opt one recorded load into address selection
-// with temporal_allow_selected_byte (see its exact admission contract below).
+// with temporal_allow_selected_byte, or its executed owned byte reads into
+// trace replacement with temporal_allow_variable_reads.
 //
 // The ten temporal_* operations use Tower handles. A null owner / false
 // signals rejection. Run returns the entry word and sets history.status.
@@ -71,10 +72,12 @@ struct TemporalFrame {
     end: usize;
     replay: bool;
     failed: bool;
+    trace: TemporalByteTrace*; // Non-null only while replaying an opted-in call.
 }
 struct TemporalCall {
     entry: function(usize, TemporalFrame*, u8*);
-    argument_offset: usize;
+    argument_offset: u32; // Capture arena is bounded by temporal_row_limit.
+    byte_trace: u32; // Index + 1, zero retains strict ordered access matching.
     first: usize;
     end: usize;
     result: usize;
@@ -82,6 +85,15 @@ struct TemporalCall {
     next_work: u32;
     queued: bool;
     has_arguments: bool;
+}
+// Published read rows keep their global identities. Spare slots are unlinked
+// and reused on growth. Only producer IDs are staged during a callback.
+struct TemporalByteTrace {
+    slots: vector(u32);
+    active: usize;
+    producers: vector(u32);
+    extra_first: usize;
+    prepared: bool;
 }
 struct TemporalHistory {
     bytes: u8*;
@@ -112,6 +124,7 @@ struct TemporalHistory {
     reruns: usize;
     status: TemporalStatus;
     selections: vector(TemporalSelection); // Candidate links for address changes in this repair.
+    byte_traces: vector(TemporalByteTrace);
 }
 struct TemporalPoint { owner: TemporalHistory*; gap: u64; }
 struct TemporalEdit { owner: TemporalHistory*; generation: u64; }
@@ -137,6 +150,11 @@ fn temporal_create(): TemporalHistory* {
 
 fn temporal_destroy(h: TemporalHistory*): bool {
     if h == null || h.running || h.editing { return false; }
+    foreach(var &trace in &h.byte_traces) {
+        vector_dispose(&trace.slots);
+        vector_dispose(&trace.producers);
+    }
+    vector_dispose(&h.byte_traces);
     vector_dispose(&h.selections);
     vector_dispose(&h.captures);
     vector_dispose(&h.heap);
@@ -430,8 +448,28 @@ fn temporal_dequeue(h: TemporalHistory*): u32 {
     return root;
 }
 
+fn temporal_observed_change(version: TemporalVersion*): bool {
+    return version.value != version.candidate && version.links.readers != 0;
+}
+
+// A replacement-only edit with no changed subscribed producer can commit
+// through ordinary repair without a callback or allocation. The coordinator
+// keeps the edit open until its peers accept, or cancels it on refusal.
+fn temporal_unobserved_replacements(edit: TemporalEdit): bool {
+    if !temporal_open(edit) { return false; }
+    var h = edit.owner;
+    if h.invalid || h.removals != 0 || h.inputs.length != h.saved_inputs { return false; }
+    var link = h.changes;
+    while link != 0 {
+        var version = temporal_written(h, link - 1);
+        if temporal_observed_change(version) { return false; }
+        link = version.next_change;
+    }
+    return true;
+}
+
 fn temporal_notify(h: TemporalHistory*, version: TemporalVersion*): void {
-    if version.value == version.candidate { return; }
+    if !temporal_observed_change(version) { return; }
     var link = version.links.readers;
     while link != 0 {
         var read = &h.reads.data[link - 1];
@@ -450,7 +488,7 @@ fn temporal_matches(op: TemporalAccessRow*, offset: usize, width: usize, kind: T
 fn temporal_allow_selected_byte(h: TemporalHistory*, region: usize): bool {
     if h == null || h.running || h.editing || h.fixed_ranges_observed || region >= h.calls.length { return false; }
     var call = &h.calls.data[region];
-    if call.end - call.first != 3 { return false; }
+    if call.byte_trace != 0 || call.end - call.first != 3 { return false; }
     var ops = h.accesses.data + call.first;
     if ops[0].kind != TemporalAccessKind.Load || ops[0].width != 1
         || ops[1].kind != TemporalAccessKind.Load || ops[1].width != 1
@@ -459,24 +497,38 @@ fn temporal_allow_selected_byte(h: TemporalHistory*, region: usize): bool {
     return true;
 }
 
-fn temporal_select_byte(frame: TemporalFrame*, op: TemporalAccessRow*, offset: usize): u64 {
-    var h = frame.history;
-    if offset == convert(usize, op.address) { return convert(u64, temporal_read_byte(frame, &h.reads.data[op.first])); }
+fn temporal_gap_producer(h: TemporalHistory*, region: u32, offset: usize): u32 {
     // Approach the gap from both ends. Many later stores can hide an early
     // producer, and a late reader may have a long prefix of earlier stores.
     var id = h.latest[offset];
     var early = convert(u32, offset);
-    var gap = frame.region * 2;
+    var gap = region * 2;
     while convert(usize, id) >= h.size && temporal_written(h, id).phase > gap {
         var next = temporal_links(h, early).successor - 1;
         if temporal_written(h, next).phase > gap { id = early; break; }
         early = next;
         id = temporal_written(h, id).prior;
     }
-    id = temporal_survivor(h, id);
+    return temporal_survivor(h, id);
+}
+
+fn temporal_select_byte(frame: TemporalFrame*, op: TemporalAccessRow*, offset: usize): u64 {
+    var h = frame.history;
+    if offset == convert(usize, op.address) { return convert(u64, temporal_read_byte(frame, &h.reads.data[op.first])); }
+    var id = temporal_gap_producer(h, frame.region, offset);
     var selection: TemporalSelection = { access: convert(u32, frame.cursor - 1), producer: id };
     if !vector_push(&h.selections, selection) { frame.failed = true; return 0; }
     return convert(u64, temporal_candidate(h, id));
+}
+
+// Caller owns a settled external subscription. Insertion publication has
+// already moved it to the list named by its producer.
+fn temporal_detach_read(h: TemporalHistory*, slot: u32): void {
+    var read = &h.reads.data[slot];
+    var link = &temporal_links(h, read.producer).readers;
+    while *link != slot + 1 { link = &h.reads.data[*link - 1].next; }
+    *link = read.next;
+    read.next = 0;
 }
 
 // All callbacks have returned. Insertion has settled the old-address link.
@@ -486,15 +538,117 @@ fn temporal_publish_selections(h: TemporalHistory*): void {
         var change = h.selections.data[i - 1];
         var op = &h.accesses.data[change.access];
         var read = &h.reads.data[op.first];
-        var link = &temporal_links(h, read.producer).readers;
-        while *link != op.first + 1 { link = &h.reads.data[*link - 1].next; }
-        *link = read.next;
+        temporal_detach_read(h, op.first);
         var target = temporal_links(h, change.producer);
         read.next = target.readers;
         target.readers = op.first + 1;
         read.producer = change.producer;
         op.address = convert(usize, change.producer) < h.size ? change.producer : temporal_written(h, change.producer).address;
     }
+}
+
+// Paused single-owner opt-in. Preserve the identities and order of scalar
+// stores. Read slots refer to existing global rows, including unsubscribed
+// reads of a preceding store in the same invocation.
+fn temporal_allow_variable_reads(h: TemporalHistory*, region: usize): bool {
+    if h == null || h.running || h.editing || h.fixed_ranges_observed || region >= h.calls.length { return false; }
+    var call = &h.calls.data[region];
+    if call.byte_trace != 0 { return false; }
+    var loads: usize = 0;
+    for (var i = call.first; i < call.end; i++) {
+        var op = &h.accesses.data[i];
+        if op.kind == TemporalAccessKind.Store { continue; }
+        if op.kind != TemporalAccessKind.Load || op.width != 1 { return false; }
+        loads++;
+    }
+    var trace: TemporalByteTrace = {active: loads, ..default};
+    if !temporal_extend(&trace.slots, loads) { return false; }
+    var next: usize = 0;
+    for (var i = call.first; i < call.end; i++) {
+        var op = &h.accesses.data[i];
+        if op.kind == TemporalAccessKind.Load { trace.slots.data[next] = op.first; next++; }
+    }
+    if !vector_push(&h.byte_traces, trace) { vector_dispose(&trace.slots); return false; }
+    // Compact the fixed stores backwards into the tail of their original
+    // span. Other calls retain their offsets. Nothing below can fail.
+    var stores = call.end;
+    for (var i = call.end; i > call.first; i--) {
+        var op = h.accesses.data[i - 1];
+        if op.kind == TemporalAccessKind.Store { stores--; h.accesses.data[stores] = op; }
+    }
+    call.byte_trace = convert(u32, h.byte_traces.length);
+    call.first = stores;
+    return true;
+}
+
+// The replay cursor advances only on a matched store. Its prefix identifies
+// the latest executed writer of each byte even when later stores alias it.
+fn temporal_byte_producer(frame: TemporalFrame*, offset: usize): u32 {
+    var h = frame.history;
+    for (var i = frame.cursor; i > h.calls.data[frame.region].first; i--) {
+        var store = &h.accesses.data[i - 1];
+        var start = convert(usize, store.address);
+        if offset >= start && offset - start < convert(usize, store.width) {
+            return store.first + convert(u32, offset - start);
+        }
+    }
+    return temporal_gap_producer(h, frame.region, offset);
+}
+
+fn temporal_external_read(h: TemporalHistory*, region: u32, id: u32): bool {
+    return convert(usize, id) < h.size || temporal_written(h, id).phase != region * 2 + 1;
+}
+
+fn temporal_variable_load(frame: TemporalFrame*, address: u8*, width: usize): u64 {
+    var h = frame.history;
+    var offset = temporal_offset(h, address, width);
+    if width != 1 || offset >= h.size {
+        frame.failed = true; return 0;
+    }
+    var trace = frame.trace;
+    var id = temporal_byte_producer(frame, offset);
+    if trace.producers.length == temporal_row_limit || !vector_push(&trace.producers, id) {
+        frame.failed = true; return 0;
+    }
+    return convert(u64, temporal_candidate(h, id));
+}
+
+// Reserve every new row before any old subscription is unlinked. Lengths of
+// provisional rows can be restored even if a later callback fails.
+fn temporal_prepare_trace(h: TemporalHistory*, trace: TemporalByteTrace*): bool {
+    var count = trace.producers.length;
+    trace.extra_first = h.reads.length;
+    if count > trace.slots.length && (!vector_reserve(&trace.slots, count)
+        || !temporal_extend(&h.reads, count - trace.slots.length)) { return false; }
+    trace.prepared = true;
+    return true;
+}
+
+fn temporal_publish_trace(h: TemporalHistory*, region: u32, trace: TemporalByteTrace*): void {
+    var count = trace.producers.length;
+    for (var i = trace.active; i != 0; i--) {
+        var slot = trace.slots.data[i - 1];
+        var read = &h.reads.data[slot];
+        if (i <= count && read.producer == trace.producers.data[i - 1]) || !temporal_external_read(h, region, read.producer) { continue; }
+        temporal_detach_read(h, slot);
+    }
+    for (var i: usize = 0; i < count; i++) {
+        if i >= trace.slots.length {
+            trace.slots.data[i] = convert(u32, trace.extra_first + (i - trace.slots.length));
+        }
+        var slot = trace.slots.data[i];
+        var id = trace.producers.data[i];
+        if i < trace.active && h.reads.data[slot].producer == id { continue; }
+        var read = &h.reads.data[slot];
+        *read = {producer: id, region: region, ..default};
+        if temporal_external_read(h, region, id) {
+            var links = temporal_links(h, id);
+            read.next = links.readers;
+            links.readers = slot + 1;
+        }
+    }
+    if count > trace.slots.length { trace.slots.length = count; }
+    trace.active = count;
 }
 
 fn temporal_access(T: type, frame: TemporalFrame*, rows: vector(T)*, first_id: usize,
@@ -536,6 +690,7 @@ fn temporal_read_byte(frame: TemporalFrame*, read: TemporalRead*): u8 {
 export fn temporal_record_load(frame: TemporalFrame*, address: u8*, width: usize): u64 {
     if frame == null || frame.failed { return 0; }
     var h = frame.history;
+    if frame.trace != null { return temporal_variable_load(frame, address, width); }
     var value: u64 = 0;
     var op = temporal_access(frame, &h.reads, 0, address, width, TemporalAccessKind.Load, &value);
     if op == null { return value; }
@@ -671,7 +826,7 @@ fn temporal_run(h: TemporalHistory*, entry: function(usize, TemporalFrame*, u8*)
         temporal_links(h, v.prior).successor = convert(u32, i + 1);
         h.bytes[v.address] = v.value;
     }
-    h.calls.data[region] = { entry: entry, argument_offset: offset, has_arguments: capture != null,
+    h.calls.data[region] = { entry: entry, argument_offset: convert(u32, offset), has_arguments: capture != null,
         first: first, end: h.accesses.length, result: result, candidate: result, ..default };
     h.tail_input = 0; h.gap = convert(u64, h.calls.length) * 2; h.status = TemporalStatus.Ok;
     return result;
@@ -780,6 +935,14 @@ fn temporal_insert_readers(h: TemporalHistory*, step: TemporalSubscriptionStep):
 // A reattached reader may get the same byte, even when its new producer
 // changes during this very repair. Compare after earlier calls have settled.
 fn temporal_reads_changed(h: TemporalHistory*, call: TemporalCall*): bool {
+    if call.byte_trace != 0 {
+        var trace = &h.byte_traces.data[call.byte_trace - 1];
+        for (var i: usize = 0; i < trace.active; i++) {
+            var id = h.reads.data[trace.slots.data[i]].producer;
+            if temporal_value(h, id) != temporal_candidate(h, temporal_survivor(h, id)) { return true; }
+        }
+        return false;
+    }
     for(var i = call.first; i < call.end; i++) {
         var op = &h.accesses.data[i];
         if op.kind == TemporalAccessKind.Load || op.kind == TemporalAccessKind.SelectedByte || op.kind == TemporalAccessKind.MoveSource {
@@ -815,6 +978,7 @@ fn temporal_prepare_removals(h: TemporalHistory*): bool {
 fn temporal_repair(edit: TemporalEdit): TemporalStatus {
     if !temporal_open(edit) { return TemporalStatus.Trap; }
     var h = edit.owner;
+    var saved_reads = h.reads.length;
     h.reruns = 0;
     if !h.invalid && h.removals != 0 && !temporal_prepare_removals(h) {
         temporal_finish_edit(h, false);
@@ -842,10 +1006,15 @@ fn temporal_repair(edit: TemporalEdit): TemporalStatus {
             var call = &h.calls.data[region];
             if (inserting || h.removals != 0) && !temporal_reads_changed(h, call) { continue; }
             var frame: TemporalFrame = { history: h, region: region, cursor: call.first, end: call.end, replay: true, ..default };
+            if call.byte_trace != 0 {
+                frame.trace = &h.byte_traces.data[call.byte_trace - 1];
+                frame.trace.producers.length = 0;
+            }
             h.reruns++;
             var arguments: u8* = call.has_arguments ? h.captures.data + call.argument_offset : null;
             call.candidate = call.entry(&frame, arguments);
-            if frame.failed || frame.cursor != frame.end { h.invalid = true; break; }
+            if frame.failed || frame.cursor != frame.end
+                || (frame.trace != null && !temporal_prepare_trace(h, frame.trace)) { h.invalid = true; break; }
         }
         h.running = false;
         if inserting {
@@ -865,6 +1034,20 @@ fn temporal_repair(edit: TemporalEdit): TemporalStatus {
     if h.selections.length != 0 {
         if !h.invalid { temporal_publish_selections(h); }
         h.selections.length = 0;
+    }
+    if h.byte_traces.length != 0 {
+        var link = h.work;
+        while link != 0 {
+            var call = &h.calls.data[link - 1];
+            if call.byte_trace != 0 {
+                var trace = &h.byte_traces.data[call.byte_trace - 1];
+                if trace.prepared && !h.invalid { temporal_publish_trace(h, link - 1, trace); }
+                trace.prepared = false;
+                trace.producers.length = 0;
+            }
+            link = call.next_work;
+        }
+        if h.invalid { h.reads.length = saved_reads; }
     }
     temporal_finish_edit(h, !h.invalid);
     h.status = h.invalid ? TemporalStatus.Trap : TemporalStatus.Ok;
