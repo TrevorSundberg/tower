@@ -1,5 +1,6 @@
 import tower;
 import library.testing;
+import library.graphics.d3d12.descriptors;
 import library.graphics.d3d12.raw_commands;
 import library.graphics.d3d12.gpu_commands;
 import commands;
@@ -45,5 +46,52 @@ test() {
     record_workgroups(d3d12_gpu_compute_pass(&list), 2, 3, 4);
     record_draws(d3d12_gpu_render_pass(&render), d3d12_gpu_buffer(&buffer), offset, &args);
     assert(seen == 3);
+    list.lpVtbl = null;
+}
+
+var destination: ID3D12Resource;
+var root: ID3D12RootSignature;
+var state: ID3D12PipelineState;
+var bound: u32 = 0;
+
+fn compute_root(self: ID3D12GraphicsCommandList*, value: ID3D12RootSignature*): void {
+    assert(self == &list && value == &root && bound == 0);
+    bound += 1;
+}
+fn render_root(self: ID3D12GraphicsCommandList*, value: ID3D12RootSignature*): void {
+    assert(self == &list && value == &root && bound == 2);
+    bound += 1;
+}
+fn set_state(self: ID3D12GraphicsCommandList*, value: ID3D12PipelineState*): void {
+    assert(self == &list && value == &state && (bound == 1 || bound == 3));
+    bound += 1;
+}
+fn barrier(self: ID3D12GraphicsCommandList*, count: u32, barriers: D3D12ResourceBarrier*): void {
+    assert(self == &list && count == 1 && bound == 4 && barriers.kind == 0 && barriers.flags == 0);
+    assert(barriers.transition.resource == &buffer && barriers.transition.subresource == 4294967295
+        && barriers.transition.before == 8 && barriers.transition.after == 512);
+    bound += 1;
+}
+fn copy_region(self: ID3D12GraphicsCommandList*, dst: ID3D12Resource*, dst_at: u64,
+        src: ID3D12Resource*, src_at: u64, size: u64): void {
+    assert(self == &list && bound == 5 && dst == &destination && src == &buffer);
+    assert(src_at == offset && dst_at == offset + 4 && size == 8);
+    bound += 1;
+}
+test() {
+    var table: ID3D12GraphicsCommandListVtbl = {SetComputeRootSignature: compute_root,
+        SetGraphicsRootSignature: render_root, SetPipelineState: set_state, ResourceBarrier: barrier, CopyBufferRegion: copy_region, ..default};
+    list.lpVtbl = &table;
+    var pipeline: D3D12BoundPipeline = {root: &root, state: &state};
+    var render: D3D12RenderCommands = {list: &list, draw_signature: &signature};
+    assert(d3d12_native_render_pipeline(d3d12_gpu_render_pipeline(&pipeline)) == &pipeline);
+    assert(d3d12_native_compute_pipeline(d3d12_gpu_compute_pipeline(&pipeline)) == &pipeline);
+    gpu_set_compute_pipeline(d3d12_gpu_compute_pass(&list), d3d12_gpu_compute_pipeline(&pipeline));
+    gpu_set_render_pipeline(d3d12_gpu_render_pass(&render), d3d12_gpu_render_pipeline(&pipeline));
+    var frame = d3d12_gpu_frame(&list);
+    assert(d3d12_frame_command_list(frame) == &list);
+    gpu_compute_to_indirect(frame, d3d12_gpu_buffer(&buffer));
+    gpu_copy_buffer(frame, d3d12_gpu_buffer(&buffer), offset, d3d12_gpu_buffer(&destination), offset + 4, 8);
+    assert(bound == 6);
     list.lpVtbl = null;
 }

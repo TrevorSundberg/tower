@@ -1,0 +1,68 @@
+import tower;
+import library.graphics.d3d12.submission;
+import library.graphics.d3d12.raw_device;
+import library.graphics.d3d12.raw_commands;
+
+struct SubmitCase {
+    list: ID3D12GraphicsCommandList; queue: ID3D12CommandQueue; fence: ID3D12Fence; device: ID3D12Device;
+    close_hr: i32; signal_hr: i32; wait_hr: i32; removal_hr: i32; completed: u64; calls: u32; valid: bool;
+}
+var scene: SubmitCase;
+var TargetValue: u64 = 4294967303;
+
+fn close_list(list: ID3D12GraphicsCommandList*): i32 {
+    scene.valid = scene.valid && list == &scene.list && scene.calls == 0;
+    scene.calls += 1;
+    return scene.close_hr;
+}
+fn execute(queue: ID3D12CommandQueue*, count: u32, lists: ID3D12CommandList**): void {
+    scene.valid = scene.valid && queue == &scene.queue && count == 1 && *lists == bits(ID3D12CommandList*, &scene.list) && scene.calls == 1;
+    scene.calls += 1;
+}
+fn signal(queue: ID3D12CommandQueue*, fence: ID3D12Fence*, value: u64): i32 {
+    scene.valid = scene.valid && queue == &scene.queue && fence == &scene.fence && value == TargetValue && scene.calls == 2;
+    scene.calls += 1;
+    return scene.signal_hr;
+}
+fn wait_fence(fence: ID3D12Fence*, value: u64, event: void*): i32 {
+    scene.valid = scene.valid && fence == &scene.fence && value == TargetValue && event == null && scene.calls == 3;
+    scene.calls += 1;
+    return scene.wait_hr;
+}
+fn completed(fence: ID3D12Fence*): u64 {
+    scene.valid = scene.valid && fence == &scene.fence && scene.calls == (scene.signal_hr < 0 ? 3 : 4);
+    scene.calls += 1;
+    return scene.completed;
+}
+fn removed(device: ID3D12Device*): i32 {
+    scene.valid = scene.valid && device == &scene.device && scene.calls == (scene.signal_hr < 0 ? 4 : 5);
+    scene.calls += 1;
+    return scene.removal_hr;
+}
+fn run_case(close_hr: i32, signal_hr: i32, wait_hr: i32, removal_hr: i32, observed: u64,
+        status: i32, submitted: bool, retired: bool, calls: u32): bool {
+    var lv: ID3D12GraphicsCommandListVtbl = {Close: close_list, ..default};
+    var qv: ID3D12CommandQueueVtbl = {ExecuteCommandLists: execute, Signal: signal, ..default};
+    var fv: ID3D12FenceVtbl = {SetEventOnCompletion: wait_fence, GetCompletedValue: completed, ..default};
+    var dv: ID3D12DeviceVtbl = {GetDeviceRemovedReason: removed, ..default};
+    scene = {list: {lpVtbl: &lv}, queue: {lpVtbl: &qv}, fence: {lpVtbl: &fv}, device: {lpVtbl: &dv},
+        close_hr: close_hr, signal_hr: signal_hr, wait_hr: wait_hr, removal_hr: removal_hr, completed: observed, valid: true, ..default};
+    var result = d3d12_submit_and_wait(&scene.device, &scene.queue, &scene.list, &scene.fence, TargetValue);
+    var valid = scene.valid && scene.calls == calls && result.status == status && result.submitted == submitted
+        && result.retired == retired && result.completed == observed;
+    scene = default;
+    return valid;
+}
+export fn d3d12_submission_checks(): i32 {
+    if !run_case(0, 0, 0, 0, TargetValue, 0, true, true, 6) { return 1; }
+    if !run_case(-1, 0, 0, 0, 0, -1, false, false, 1) { return 2; }
+    if !run_case(0, -2, 0, 0, 0, -2, true, false, 5) { return 3; }
+    if !run_case(0, 0, -3, 0, 0, -3, true, false, 6) { return 4; }
+    if !run_case(0, 0, -3, 0, TargetValue, -3, true, true, 6) { return 5; }
+    if !run_case(0, 0, 0, -4, ~convert(u64, 0), -4, true, true, 6) { return 6; }
+    if !run_case(0, 0, 0, 0, ~convert(u64, 0), -2147418113, true, false, 6) { return 7; }
+    if !run_case(0, 0, 0, 0, TargetValue - 1, -2147418113, true, false, 6) { return 8; }
+    var invalid = d3d12_submit_and_wait(null, null, null, null, 0);
+    if invalid.submitted || invalid.status != -2147024809 { return 9; }
+    return 0;
+}

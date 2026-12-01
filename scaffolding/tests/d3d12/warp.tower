@@ -1,0 +1,97 @@
+import tower;
+import library.graphics.d3d12.device;
+import library.graphics.d3d12.raw_device;
+import library.graphics.d3d12.descriptors;
+
+struct DxgiAdapterDesc1 {
+    description: u16[128]; vendor: u32; device: u32; subsystem: u32; revision: u32;
+    dedicated_video: usize; dedicated_system: usize; shared_system: usize; luid_low: u32; luid_high: i32; flags: u32;
+}
+struct DxgiAdapter1 { lpVtbl: DxgiAdapter1Vtbl*; }
+struct DxgiAdapter1Vtbl { preceding: usize[10]; GetDesc1: function(i32, DxgiAdapter1*, DxgiAdapterDesc1*); }
+struct DxgiFactory4 { lpVtbl: DxgiFactory4Vtbl*; }
+struct DxgiFactory4Vtbl { preceding: usize[12]; EnumAdapters1: function(i32, DxgiFactory4*, u32, DxgiAdapter1**); preceding_warp: usize[14]; EnumWarpAdapter: function(i32, DxgiFactory4*, IID*, void**); }
+extern fn CreateDXGIFactory2(flags: u32, iid: IID*, out: void**): i32;
+extern fn WideCharToMultiByte(page: u32, flags: u32, input: u16*, length: i32,
+    output: u8*, capacity: i32, replacement: u8*, used_replacement: i32*): i32;
+extern fn puts(text: u8*): i32;
+extern fn ExitProcess(code: u32): void;
+
+fn require_hr(operation: u8*, status: i32): void {
+    if status < 0 {
+        puts(operation);
+        print(status);
+        // Process teardown owns any outstanding GPU work after a failed submit or wait.
+        ExitProcess(1);
+    }
+}
+fn select_test_adapter(out: DxgiAdapter1**, software: bool): void {
+    var factory_iid: IID = {466020866, 61238, 17999, {191,12,33,202,57,229,22,138}};
+    var adapter_iid: IID = {688099169, 14393, 17958, {145,253,8,104,121,1,26,5}};
+    var factory: DxgiFactory4* = null;
+    require_hr("CreateDXGIFactory2", CreateDXGIFactory2(0, &factory_iid, bits(void**, &factory)));
+    defer d3d12_release(&factory);
+    if software { require_hr("EnumWarpAdapter", factory.lpVtbl.EnumWarpAdapter(factory, &adapter_iid, bits(void**, out))); }
+    else { require_hr("EnumAdapters1(0)", factory.lpVtbl.EnumAdapters1(factory, 0, out)); }
+    var adapter = *out;
+    var desc: DxgiAdapterDesc1 = default;
+    require_hr("GetDesc1", adapter.lpVtbl.GetDesc1(adapter, &desc));
+    var name: u8[512];
+    if WideCharToMultiByte(65001, 0, &desc.description[0], -1, &name[0], convert(i32, sizeof(decltype(name))), null, null) == 0 {
+        puts("Cannot convert adapter description"); ExitProcess(1);
+    }
+    puts(software ? "DXGI adapter (WARP requested)" : "DXGI adapter (hardware index 0 requested)"); puts(&name[0]);
+    puts("VendorId, DeviceId, AdapterLuid.HighPart, AdapterLuid.LowPart, Flags");
+    print(desc.vendor); print(desc.device); print(desc.luid_high); print(desc.luid_low); print(desc.flags);
+    var Software: u32 = 2;
+    if ((desc.flags & Software) != 0) != software { puts("Selected adapter kind differs from request"); ExitProcess(1); }
+}
+
+fn warp_adapter(out: DxgiAdapter1**): void { select_test_adapter(out, true); }
+
+extern fn GetModuleHandleA(name: u8*): void*;
+extern fn GetModuleFileNameA(module: void*, path: u8*, capacity: u32): u32;
+extern fn GetFileVersionInfoSizeA(path: u8*, ignored: u32*): u32;
+extern fn GetFileVersionInfoA(path: u8*, ignored: u32, size: u32, data: void*): i32;
+extern fn VerQueryValueA(data: void*, query: u8*, value: void**, size: u32*): i32;
+struct FixedFileInfo {
+    signature: u32; layout_version: u32; version_ms: u32; version_ls: u32;
+    rest: u32[9];
+}
+fn warp_driver_version(): bool {
+    var module = GetModuleHandleA("d3d10warp.dll");
+    if module == null { puts("Cannot identify the loaded system WARP driver"); return false; }
+    var path: u8[32768];
+    var capacity = convert(u32, sizeof(decltype(path)));
+    var length = GetModuleFileNameA(module, &path[0], capacity);
+    if length == 0 || length >= capacity { puts("Cannot read WARP module path"); return false; }
+    puts("Loaded WARP driver"); puts(&path[0]);
+    var ignored: u32 = 0;
+    var size = GetFileVersionInfoSizeA(&path[0], &ignored);
+    if size == 0 { puts("Cannot size WARP version resource"); return false; }
+    var data = alloc(u8, convert(usize, size));
+    if data == null { puts("Cannot allocate WARP version resource"); return false; }
+    defer free(data);
+    var info: FixedFileInfo* = null;
+    var bytes: u32 = 0;
+    if GetFileVersionInfoA(&path[0], 0, size, bits(void*, data)) == 0
+        || VerQueryValueA(bits(void*, data), "\\", bits(void**, &info), &bytes) == 0
+        || convert(usize, bytes) < sizeof(FixedFileInfo) || info.signature != 4277077181 {
+        puts("Cannot read WARP file version"); return false;
+    }
+    puts("Driver version (major, minor, build, revision)");
+    print(info.version_ms >> 16); print(info.version_ms & 65535);
+    print(info.version_ls >> 16); print(info.version_ls & 65535);
+    return true;
+}
+
+// The pinned Windows guest exits through ExitProcess. Keep redirected CI
+// diagnostics visible even when the last attempted driver call fails.
+struct UcrtFile {}
+extern fn __acrt_iob_func(index: u32): UcrtFile*;
+extern fn setvbuf(stream: UcrtFile*, buffer: u8*, mode: i32, size: usize): i32;
+fn enable_test_output(): bool {
+    var StdoutIndex: u32 = 1;
+    var Unbuffered: i32 = 4;
+    return setvbuf(__acrt_iob_func(StdoutIndex), null, Unbuffered, 0) == 0;
+}

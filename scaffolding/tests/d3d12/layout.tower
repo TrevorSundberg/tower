@@ -1,0 +1,235 @@
+import tower;
+import warp;
+import shaders;
+import library.graphics.d3d12.descriptors;
+import library.graphics.d3d12.raw_device;
+import library.graphics.d3d12.raw_commands;
+
+extern fn d3d12_sdk_layout(count: usize*): usize*;
+
+// Zero means that every entry agrees. A positive result is the one-based
+// index of the first mismatch, and a negative result reports a length error.
+export fn d3d12_layout_check(): i32 {
+    var guid: IID;
+    var sample: DXGI_SAMPLE_DESC;
+    var queue: D3D12_COMMAND_QUEUE_DESC;
+    var bytecode: D3D12_SHADER_BYTECODE;
+    var compute: D3D12_COMPUTE_PIPELINE_STATE_DESC;
+    var raster: D3D12_GRAPHICS_PIPELINE_STATE_DESC;
+    var heapProperties: D3D12HeapProperties;
+    var resourceDesc: D3D12ResourceDesc;
+    var range: D3D12Range;
+    var viewport: D3D12Viewport;
+    var rect: D3D12Rect;
+    var vertexBufferView: D3D12VertexBufferView;
+    var cpuDescriptor: D3D12CpuDescriptor;
+    var heapDesc: D3D12HeapDesc;
+    var clearValue: D3D12ClearValue;
+    var transition: D3D12Transition;
+    var resourceBarrier: D3D12ResourceBarrier;
+    var footprint: D3D12Footprint;
+    var placedFootprint: D3D12PlacedFootprint;
+    var copyLocation: D3D12CopyLocation;
+    var indirectArgument: D3D12IndirectArgument;
+    var signatureDesc: D3D12SignatureDesc;
+    var dxgiAdapterDesc1: DxgiAdapterDesc1;
+    var rootParameter: RootParameter;
+    var rootSignatureDesc: RootSignatureDesc;
+    var unknownVtbl: D3D12UnknownVtbl;
+    var device_methods: ID3D12DeviceVtbl;
+    var queue_methods: ID3D12CommandQueueVtbl;
+    var list_methods: ID3D12GraphicsCommandListVtbl;
+    var resource_methods: ID3D12ResourceVtbl;
+    var descriptorheap_methods: ID3D12DescriptorHeapVtbl;
+    var fence_methods: ID3D12FenceVtbl;
+    var dxgiFactory4Vtbl: DxgiFactory4Vtbl;
+    var dxgiAdapter1Vtbl: DxgiAdapter1Vtbl;
+    var blob_methods: D3DBlobVtbl;
+    var uav: D3D12BufferUav;
+    var view: D3D12BufferUavDesc;
+    var range_desc: D3D12DescriptorRange;
+    var table: D3D12RootTable;
+    var tower_layout: usize[199] = {
+        sizeof(IID), alignof(IID),
+        bits(usize, &guid.Data1) - bits(usize, &guid),
+        bits(usize, &guid.Data2) - bits(usize, &guid),
+        bits(usize, &guid.Data3) - bits(usize, &guid),
+        bits(usize, &guid.Data4) - bits(usize, &guid),
+        sizeof(DXGI_SAMPLE_DESC), alignof(DXGI_SAMPLE_DESC),
+        bits(usize, &sample.Count) - bits(usize, &sample),
+        bits(usize, &sample.Quality) - bits(usize, &sample),
+        sizeof(D3D12_COMMAND_QUEUE_DESC), alignof(D3D12_COMMAND_QUEUE_DESC),
+        bits(usize, &queue.Priority) - bits(usize, &queue),
+        bits(usize, &queue.Flags) - bits(usize, &queue),
+        bits(usize, &queue.NodeMask) - bits(usize, &queue),
+        sizeof(D3D12_SHADER_BYTECODE), alignof(D3D12_SHADER_BYTECODE),
+        bits(usize, &bytecode.BytecodeLength) - bits(usize, &bytecode),
+        sizeof(D3D12_COMPUTE_PIPELINE_STATE_DESC), alignof(D3D12_COMPUTE_PIPELINE_STATE_DESC),
+        bits(usize, &compute.pRootSignature) - bits(usize, &compute),
+        bits(usize, &compute.CS) - bits(usize, &compute),
+        bits(usize, &compute.NodeMask) - bits(usize, &compute),
+        bits(usize, &compute.CachedPSO) - bits(usize, &compute),
+        bits(usize, &compute.Flags) - bits(usize, &compute),
+        sizeof(D3D12_GRAPHICS_PIPELINE_STATE_DESC), alignof(D3D12_GRAPHICS_PIPELINE_STATE_DESC),
+        bits(usize, &raster.VS) - bits(usize, &raster),
+        bits(usize, &raster.PS) - bits(usize, &raster),
+        bits(usize, &raster.DS) - bits(usize, &raster),
+        bits(usize, &raster.HS) - bits(usize, &raster),
+        bits(usize, &raster.GS) - bits(usize, &raster),
+        bits(usize, &raster.StreamOutput) - bits(usize, &raster),
+        bits(usize, &raster.BlendState) - bits(usize, &raster),
+        bits(usize, &raster.SampleMask) - bits(usize, &raster),
+        bits(usize, &raster.RasterizerState) - bits(usize, &raster),
+        bits(usize, &raster.DepthStencilState) - bits(usize, &raster),
+        bits(usize, &raster.InputLayout) - bits(usize, &raster),
+        bits(usize, &raster.IBStripCutValue) - bits(usize, &raster),
+        bits(usize, &raster.PrimitiveTopologyType) - bits(usize, &raster),
+        bits(usize, &raster.NumRenderTargets) - bits(usize, &raster),
+        bits(usize, &raster.RTVFormats) - bits(usize, &raster),
+        bits(usize, &raster.DSVFormat) - bits(usize, &raster),
+        bits(usize, &raster.SampleDesc) - bits(usize, &raster),
+        bits(usize, &raster.NodeMask) - bits(usize, &raster),
+        bits(usize, &raster.CachedPSO) - bits(usize, &raster),
+        bits(usize, &raster.Flags) - bits(usize, &raster),
+        sizeof(D3D12HeapProperties), alignof(D3D12HeapProperties),
+        bits(usize, &heapProperties.cpu_page) - bits(usize, &heapProperties),
+        bits(usize, &heapProperties.visible_mask) - bits(usize, &heapProperties),
+        sizeof(D3D12ResourceDesc), alignof(D3D12ResourceDesc),
+        bits(usize, &resourceDesc.alignment) - bits(usize, &resourceDesc),
+        bits(usize, &resourceDesc.width) - bits(usize, &resourceDesc),
+        bits(usize, &resourceDesc.height) - bits(usize, &resourceDesc),
+        bits(usize, &resourceDesc.depth_or_layers) - bits(usize, &resourceDesc),
+        bits(usize, &resourceDesc.mips) - bits(usize, &resourceDesc),
+        bits(usize, &resourceDesc.format) - bits(usize, &resourceDesc),
+        bits(usize, &resourceDesc.sample) - bits(usize, &resourceDesc),
+        bits(usize, &resourceDesc.layout) - bits(usize, &resourceDesc),
+        bits(usize, &resourceDesc.flags) - bits(usize, &resourceDesc),
+        sizeof(D3D12Range), alignof(D3D12Range),
+        bits(usize, &range.end) - bits(usize, &range),
+        sizeof(D3D12Viewport), alignof(D3D12Viewport),
+        bits(usize, &viewport.max_depth) - bits(usize, &viewport),
+        sizeof(D3D12Rect), alignof(D3D12Rect),
+        bits(usize, &rect.bottom) - bits(usize, &rect),
+        sizeof(D3D12VertexBufferView), alignof(D3D12VertexBufferView),
+        bits(usize, &vertexBufferView.stride) - bits(usize, &vertexBufferView),
+        sizeof(D3D12CpuDescriptor), alignof(D3D12CpuDescriptor),
+        bits(usize, &cpuDescriptor.ptr) - bits(usize, &cpuDescriptor),
+        sizeof(D3D12HeapDesc), alignof(D3D12HeapDesc),
+        bits(usize, &heapDesc.count) - bits(usize, &heapDesc),
+        bits(usize, &heapDesc.flags) - bits(usize, &heapDesc),
+        bits(usize, &heapDesc.node_mask) - bits(usize, &heapDesc),
+        sizeof(D3D12ClearValue), alignof(D3D12ClearValue),
+        bits(usize, &clearValue.color) - bits(usize, &clearValue),
+        sizeof(D3D12Transition), alignof(D3D12Transition),
+        bits(usize, &transition.subresource) - bits(usize, &transition),
+        bits(usize, &transition.before) - bits(usize, &transition),
+        bits(usize, &transition.after) - bits(usize, &transition),
+        sizeof(D3D12ResourceBarrier), alignof(D3D12ResourceBarrier),
+        bits(usize, &resourceBarrier.transition) - bits(usize, &resourceBarrier),
+        sizeof(D3D12Footprint), alignof(D3D12Footprint),
+        bits(usize, &footprint.row_pitch) - bits(usize, &footprint),
+        sizeof(D3D12PlacedFootprint), alignof(D3D12PlacedFootprint),
+        bits(usize, &placedFootprint.footprint) - bits(usize, &placedFootprint),
+        sizeof(D3D12CopyLocation), alignof(D3D12CopyLocation),
+        bits(usize, &copyLocation.kind) - bits(usize, &copyLocation),
+        bits(usize, &copyLocation.placed) - bits(usize, &copyLocation),
+        sizeof(D3D12IndirectArgument), alignof(D3D12IndirectArgument),
+        bits(usize, &indirectArgument.arguments) - bits(usize, &indirectArgument),
+        sizeof(D3D12SignatureDesc), alignof(D3D12SignatureDesc),
+        bits(usize, &signatureDesc.arguments) - bits(usize, &signatureDesc),
+        bits(usize, &signatureDesc.node_mask) - bits(usize, &signatureDesc),
+        sizeof(DxgiAdapterDesc1), alignof(DxgiAdapterDesc1),
+        bits(usize, &dxgiAdapterDesc1.vendor) - bits(usize, &dxgiAdapterDesc1),
+        bits(usize, &dxgiAdapterDesc1.revision) - bits(usize, &dxgiAdapterDesc1),
+        bits(usize, &dxgiAdapterDesc1.dedicated_video) - bits(usize, &dxgiAdapterDesc1),
+        bits(usize, &dxgiAdapterDesc1.luid_low) - bits(usize, &dxgiAdapterDesc1),
+        bits(usize, &dxgiAdapterDesc1.flags) - bits(usize, &dxgiAdapterDesc1),
+        sizeof(RootParameter), alignof(RootParameter),
+        bits(usize, &rootParameter.descriptor) - bits(usize, &rootParameter),
+        bits(usize, &rootParameter.visibility) - bits(usize, &rootParameter),
+        sizeof(RootSignatureDesc), alignof(RootSignatureDesc),
+        bits(usize, &rootSignatureDesc.parameters) - bits(usize, &rootSignatureDesc),
+        bits(usize, &rootSignatureDesc.samplers) - bits(usize, &rootSignatureDesc),
+        bits(usize, &rootSignatureDesc.flags) - bits(usize, &rootSignatureDesc),
+        bits(usize, &unknownVtbl.QueryInterface) - bits(usize, &unknownVtbl),
+        bits(usize, &unknownVtbl.AddRef) - bits(usize, &unknownVtbl),
+        bits(usize, &unknownVtbl.Release) - bits(usize, &unknownVtbl),
+        bits(usize, &device_methods.CreateCommandQueue) - bits(usize, &device_methods),
+        bits(usize, &device_methods.CreateCommandAllocator) - bits(usize, &device_methods),
+        bits(usize, &device_methods.CreateGraphicsPipelineState) - bits(usize, &device_methods),
+        bits(usize, &device_methods.CreateComputePipelineState) - bits(usize, &device_methods),
+        bits(usize, &device_methods.CreateCommandList) - bits(usize, &device_methods),
+        bits(usize, &device_methods.CreateDescriptorHeap) - bits(usize, &device_methods),
+        bits(usize, &device_methods.CreateRootSignature) - bits(usize, &device_methods),
+        bits(usize, &device_methods.CreateRenderTargetView) - bits(usize, &device_methods),
+        bits(usize, &device_methods.CreateCommittedResource) - bits(usize, &device_methods),
+        bits(usize, &device_methods.CreateFence) - bits(usize, &device_methods),
+        bits(usize, &device_methods.GetDeviceRemovedReason) - bits(usize, &device_methods),
+        bits(usize, &device_methods.CreateCommandSignature) - bits(usize, &device_methods),
+        bits(usize, &queue_methods.ExecuteCommandLists) - bits(usize, &queue_methods),
+        bits(usize, &queue_methods.Signal) - bits(usize, &queue_methods),
+        bits(usize, &queue_methods.Wait) - bits(usize, &queue_methods),
+        bits(usize, &list_methods.Close) - bits(usize, &list_methods),
+        bits(usize, &list_methods.Reset) - bits(usize, &list_methods),
+        bits(usize, &list_methods.DrawInstanced) - bits(usize, &list_methods),
+        bits(usize, &list_methods.Dispatch) - bits(usize, &list_methods),
+        bits(usize, &list_methods.CopyBufferRegion) - bits(usize, &list_methods),
+        bits(usize, &list_methods.CopyTextureRegion) - bits(usize, &list_methods),
+        bits(usize, &list_methods.IASetPrimitiveTopology) - bits(usize, &list_methods),
+        bits(usize, &list_methods.RSSetViewports) - bits(usize, &list_methods),
+        bits(usize, &list_methods.RSSetScissorRects) - bits(usize, &list_methods),
+        bits(usize, &list_methods.SetPipelineState) - bits(usize, &list_methods),
+        bits(usize, &list_methods.ResourceBarrier) - bits(usize, &list_methods),
+        bits(usize, &list_methods.SetComputeRootSignature) - bits(usize, &list_methods),
+        bits(usize, &list_methods.SetGraphicsRootSignature) - bits(usize, &list_methods),
+        bits(usize, &list_methods.SetComputeRootConstantBufferView) - bits(usize, &list_methods),
+        bits(usize, &list_methods.SetGraphicsRootConstantBufferView) - bits(usize, &list_methods),
+        bits(usize, &list_methods.SetComputeRootShaderResourceView) - bits(usize, &list_methods),
+        bits(usize, &list_methods.SetGraphicsRootShaderResourceView) - bits(usize, &list_methods),
+        bits(usize, &list_methods.SetComputeRootUnorderedAccessView) - bits(usize, &list_methods),
+        bits(usize, &list_methods.SetGraphicsRootUnorderedAccessView) - bits(usize, &list_methods),
+        bits(usize, &list_methods.IASetVertexBuffers) - bits(usize, &list_methods),
+        bits(usize, &list_methods.OMSetRenderTargets) - bits(usize, &list_methods),
+        bits(usize, &list_methods.ClearRenderTargetView) - bits(usize, &list_methods),
+        bits(usize, &list_methods.ExecuteIndirect) - bits(usize, &list_methods),
+        bits(usize, &resource_methods.Map) - bits(usize, &resource_methods),
+        bits(usize, &resource_methods.Unmap) - bits(usize, &resource_methods),
+        bits(usize, &resource_methods.GetGPUVirtualAddress) - bits(usize, &resource_methods),
+        bits(usize, &descriptorheap_methods.GetCPUDescriptorHandleForHeapStart) - bits(usize, &descriptorheap_methods),
+        bits(usize, &fence_methods.GetCompletedValue) - bits(usize, &fence_methods),
+        bits(usize, &fence_methods.SetEventOnCompletion) - bits(usize, &fence_methods),
+        bits(usize, &dxgiFactory4Vtbl.EnumWarpAdapter) - bits(usize, &dxgiFactory4Vtbl),
+        bits(usize, &dxgiAdapter1Vtbl.GetDesc1) - bits(usize, &dxgiAdapter1Vtbl),
+        bits(usize, &blob_methods.GetBufferPointer) - bits(usize, &blob_methods),
+        bits(usize, &blob_methods.GetBufferSize) - bits(usize, &blob_methods),
+        sizeof(D3D12BufferUav),
+        alignof(D3D12BufferUav),
+        bits(usize, &uav.first_element) - bits(usize, &uav),
+        bits(usize, &uav.num_elements) - bits(usize, &uav),
+        bits(usize, &uav.structure_stride) - bits(usize, &uav),
+        bits(usize, &uav.counter_offset) - bits(usize, &uav),
+        bits(usize, &uav.flags) - bits(usize, &uav),
+        sizeof(D3D12BufferUavDesc),
+        alignof(D3D12BufferUavDesc),
+        bits(usize, &view.buffer) - bits(usize, &view),
+        sizeof(D3D12DescriptorRange),
+        alignof(D3D12DescriptorRange),
+        bits(usize, &range_desc.space) - bits(usize, &range_desc),
+        bits(usize, &range_desc.offset) - bits(usize, &range_desc),
+        sizeof(D3D12RootTable),
+        alignof(D3D12RootTable),
+        bits(usize, &table.ranges) - bits(usize, &table),
+        bits(usize, &descriptorheap_methods.GetGPUDescriptorHandleForHeapStart) - bits(usize, &descriptorheap_methods),
+        bits(usize, &device_methods.CreateUnorderedAccessView) - bits(usize, &device_methods),
+        bits(usize, &list_methods.SetDescriptorHeaps) - bits(usize, &list_methods),
+        bits(usize, &list_methods.SetComputeRootDescriptorTable) - bits(usize, &list_methods),
+        bits(usize, &dxgiFactory4Vtbl.EnumAdapters1) - bits(usize, &dxgiFactory4Vtbl)
+    };
+    var count: usize = 0;
+    var sdk = d3d12_sdk_layout(&count);
+    if count != sizeof(decltype(tower_layout)) / sizeof(usize) { return -1; }
+    for (var i: usize = 0; i < count; i++) {
+        if sdk[i] != tower_layout[i] { return convert(i32, i + 1); }
+    }
+    return 0;
+}

@@ -1,0 +1,5 @@
+import tower;
+import library.testing;
+import submission_checks;
+
+test() { assert(d3d12_submission_checks() == 0); }

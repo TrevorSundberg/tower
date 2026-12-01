@@ -170103,3 +170103,174 @@ On December 1 the owner asked to retain this direction while continuing the curr
 * **Temporal and LLVM variants.** Explore an in-language compiler-service request for an ordinary or instrumented version of the same checked entities. Allow a whole program or an isolated region. Lazily specialize the reachable math, algorithms and container operations whose reads and writes participate, and invalidate affected variants after edits. Ordinary CPU, temporal CPU and GPU versions may coexist. Indirect calls are an open design question: investigate target-qualified function pointers and multiple callable variants, and test calls across the boundary before choosing a representation.
 
 The supporting notes include the target-legality and platform-library passages in [todo.txt](../todo.txt), [type values](type-values.md), [attributes](attributes.md), and this journal's earlier LLVM/MLIR research and native Vulkan frame evidence. This entry records design direction only and changes no runtime or performance characteristics.
+### D3D12 x64 command submission and SDK qualification
+
+Host 11, assignment `9ca18bc7-ac16-4dff-b298-87fb0374ab70`. Started at
+`41244fa15e30482d88e211f2b5283c540970f744`. Integrated the public device
+and PSO declarations from `abed75db` during development and checked the
+shared host contract at `e31311dd`. The D3D12 entry uses the existing shared
+types and preserves the previous recording helpers. The manager owns
+integration with neutral task `f3283a66`. The Windows build, COM ownership
+requirements and native acceptance outputs are in the
+[D3D12 reproducer](../scaffolding/library/graphics/d3d12/README.md).
+
+**Source and oracle.** Draw `7be8d020b07454789195427588712c72ee465637`
+and Tower `a580e70af42e67d5309c4121737fa9e21652a9dd` identify the
+agreed clear. Its direct child `3dd5f11fabb4b08cce2a12f2ef8109a277b35380`
+introduced readback_oracle.tower and readback_rows.tower. Reading those
+blobs with git show and hashing the current files gave the same SHA-256s,
+`eafff14f025e76b67a99b7f8e79a72fb89691d10034f496390b5e2fe4e456b66` and
+`18284e64a400afa23f2c8427d3cbdb5223a2a2d073e96960e6ee9d85d2ba763b`.
+On Linux the CPU short pitch, short destination and short source preserved
+all 32 guard bytes. The distinct second-row marker comparison passed.
+
+**Implementation.** Typed device outputs transfer one COM reference.
+Command recording borrows the list, DRAW signature, buffers and root/PSO
+pair. The native fixture orders a clear, transition, texture copy, submission
+and fence wait before mapping. Its second submission dispatches a compute
+shader to produce DrawArguments, transitions the UAV for indirect reading,
+executes the draw, then copies the command words and pixels to readback.
+The synchronous submit helper exposes failure after ExecuteCommandLists,
+including whether the caller may retire resources. A signal or wait failure
+with a still-live device and incomplete fence keeps ownership with the
+caller. The tests also cover completion observed after a wait error, device
+removal, the removal sentinel and failure before submission.
+
+**Observed ABI and release code.** Used Microsoft's NuGet Windows SDK CPP
+and x64 libraries 10.0.26100.3916, headers 10.0.26100.0 and the VS
+14.44.35207 CRT. SDK C and Tower agreed on all 177 layout and COM slot
+entries under the Microsoft x64 target. The arithmetic comparison returned
+0 on Linux using the Windows-generated values. Perturbing one SDK size
+returned 1. Clang's first ELF retarget of the comparison rejected the COFF
+linker option for uuid.lib. Removing that metadata only in the host control
+allowed the arithmetic to run. The independently linked PE uses the original
+SDK witness. The published Linux compiler (SHA-256 `45cf8ad4…`) and LLVM
+19.1.7 produced equal optimized IR and COFF objects at one and four jobs.
+
+The SDK lowers the heap's descriptor return to a heap pointer and an output
+pointer. A clear passes the descriptor word in RDX. The optimized Tower list
+calls use the matching receiver, result storage and scalar word. Release
+draw, dispatch and indirect draw use vtable byte offsets 96, 112 and 472.
+CopyBufferRegion and ResourceBarrier use 120 and 208. The SDK resolves device
+creation through d3d12.dll ordinal 101. The first link without the MSVC CRT
+reference failed on _fltused. The SDK/CRT link succeeded. The packet includes
+the import table, assembly, link map, SDK witness, raw IR and tool hashes.
+
+**Measurements.** Linux x86-64, Xeon E5-2676 v3, 12 physical cores and 24
+logical CPUs visible. Fresh compiler process per cell, shared filesystem
+cache, one observation, optimized Microsoft x64 output. Wall seconds, user
+plus system CPU seconds and maximum RSS in KiB were as follows.
+
+| Compilation | Jobs | Before | After |
+| --- | ---: | --- | --- |
+| Same shared recording caller | 1 | 0.48 / 0.47 / 90024 | 0.49 / 0.48 / 91128 |
+| Same shared recording caller | 4 | 0.50 / 0.53 / 96436 | 0.51 / 0.55 / 97528 |
+| Full new conformance program | 1 | new fixture | 0.95 / 0.94 / 126840 |
+| Full new conformance program | 4 | new fixture | 1.10 / 1.22 / 130628 |
+
+The host controls crossed 64-bit offsets, checked a UAV-to-indirect
+transition and buffer copy ordering, and passed the original device, pipeline
+and draw tests. Linux AddressSanitizer ran the CPU oracle and submission
+controls with 94 instrumented access checks in the submit function and
+exited 0. The front end emits LLVM IR directly. C/C++ UBSan frontend
+instrumentation does not cover Tower operations. This work adds no host
+threads. No GPU throughput, allocation or hardware timing measurement exists
+for this revision.
+
+**Open verification.** The existing Windows tooling job now builds its SDK
+witness with MSVC and runs both WARP submissions on windows-2022. Its latest
+public receipt available here was run 45894648924 on `a66187b0`, before this
+candidate. Native driver identity, completion, pixels and local hardware
+timings are unverified. The worker has no Windows host or publication
+authority, and did not enqueue CI. Native DXIL assets, binding-group/range
+mapping and presentation for the complete shared frame examples remain
+outside the qualified command path. No Playground assets changed.
+
+### Shared indirect sample on the Windows x64 D3D12 frame provider
+
+Rendering worker 9ca18bc7, host 11. The application and public calls come from
+`d5b14635440a12964a3920a13c84f91b643e2deb`; the original device/PSO vtables
+come from `abed75db5140f7fb1d2e6fd97dfb7b05e404c1c4`. The executable has a
+separate application object built directly from
+`scaffolding/examples/playground_indirect/main.tower`, Git blob
+`3b3241beba35729531ec3e0a09b01889d33c3610`, SHA-256
+`0c5842feff7896de173a698bad5ce3896621e822fa61cc5216ef2c6b8a81c16c`.
+The previous command-only provider required a host-owned command list and
+signature. The new link-time provider owns the full offscreen frame. It
+creates the device via the selected DXGI adapter, uses one direct command
+list for upload, compute, draw and readback, and releases its COM references
+after its fence. The explicit binding profile has a four-byte raw UAV subview
+at offset 256 for the stock shader, plus a scalar graphics CBV for the uniform
+variant. Shader lookup, adapter selection and the mapped image sink live in
+the target entry. The application file is unchanged.
+
+**Microsoft ABI.** LLVM 19.1.7 compiled the C witness using the
+10.0.26100.0 Microsoft headers from the SDK 10.0.26100.3916 packages. All 199
+size, alignment and offset observations agreed with the compiled Tower
+module. The x64 SDK assembly and optimized Tower code call CPU and GPU heap
+handle getters at vtable byte offsets 72 and 80, with a caller-owned result
+pointer. CreateUnorderedAccessView calls slot 19, passing the CPU descriptor
+as a single eight-byte stack argument. SetDescriptorHeaps uses byte offset
+224 and SetComputeRootDescriptorTable uses 248 with the GPU handle in R8.
+Dispatch, ExecuteIndirect and CopyBufferRegion use offsets 112, 472 and 120.
+The separate application object references the shared functions by symbol.
+The linked PE imports the SDK device entry at d3d12.dll ordinal 101, DXGI
+factory creation and root serialization. Optimized IR and disassembly show
+the receiver and a call through the selected method. Both builds used the
+repository bootstrap and Windows x64 runtime. Reproduction commands and host
+ownership are in the [backend README](../scaffolding/library/graphics/d3d12/README.md#run-the-shared-indirect-frame).
+
+**Hardware execution.** Debian 12, Wine 8, DXVK 2.5.3 and vkd3d-proton
+2.14.1 build `0d66699b1b1e250`, using the NVIDIA Vulkan ICD. With
+`TOWER_D3D12_ADAPTER=hardware` and `DXVK_CONFIG='dxgi.hideNvidiaGpu = False'`,
+DXGI adapter 0 reported NVIDIA GeForce RTX 4060 Ti, vendor/device
+`10de:2805`, LUID high/low 0/1013 and flags 0. The loader selected the
+same physical device, PCI bus 00000000:03:00.0, NVIDIA 620.73.04.
+The fence reached 1. Both readback guards including the remaining indirect
+words passed. The GPU produced vertex count 3. The integer pixel-center
+oracle matched 162,000 covered RGBA8 pixels `f59136ff` and 162,000 clear
+pixels `112233ff`. The 1,296,000 active bytes had SHA-256
+`e98131bb0d205c7e4b198feca209cb9d8b6aa3ba0f9d40b553dbbcd42b189b9d`,
+also recorded by the independent Vulkan run in `5767f1ae`. A separate run
+loaded Khronos validation 1.4.313 with synchronization validation enabled and
+completed without a VUID or synchronization error. The missing-INDIRECT
+variant failed at the transition before submission. A changed expected guard
+failed after retirement, before reporting the vertex count. An extra
+zero-workgroup dispatch before the normal dispatch exercised the UAV barrier
+and preserved the full image.
+
+**Other driver observations.** Wine's built-in DXGI reported a GTX 470 with
+vkd3d 1.6. The underlying Vulkan trace selected the 4060 Ti and the image
+matched. With Khronos 1.3.239 this older translator emitted descriptor limit
+errors. Disabling descriptor indexing produced count 1 and failed the check.
+Changing Wine's renderer exposed the real adapter name but failed in teardown
+after the image check. DXVK with default ID masking reported AMD numerical
+IDs alongside the NVIDIA name. The qualification run above disabled masking.
+The 1.3.239 layer also rejected an unrecognized format in vkd3d-proton
+device capability discovery. The evidence packet retains these logs and
+the clean 1.4.313 run. A WARP request under DXVK returned a hardware adapter;
+the software-flag check rejected it with exit 1.
+
+**Cost and coverage.** Host 11, Xeon E5-2676 v3, 24 logical CPUs, one
+compiler process at a time with warm filesystem cache. With 1 and 4 Tower
+jobs, the unchanged app took 0.45/0.50 s wall, 0.44/0.53 s CPU, 90,672/95,492
+KiB peak RSS. The provider and host took 1.11/1.20 s wall, 1.11/1.37 s CPU,
+130,816/137,084 KiB. One sample per cell. The optimized IR and COFF objects
+matched byte for byte across widths. All five recording, submit and device
+unit checks passed at both widths. Three sequential process runs of the same
+PE after a passing image check, warm translator cache and validation off,
+took 0.81/0.79/0.81 s wall, 0.75/0.72/0.74 s user plus system CPU,
+408,552/408,284/408,644 KiB peak RSS. These include Wine startup, resources,
+GPU wait, full CPU comparison, file output and teardown. GPU timestamps and
+allocation counts were not measured. No previous shared D3D12 executable
+exists for a like-for-like runtime comparison.
+
+**Open checks.** Microsoft Windows execution and WARP adapter/driver receipts
+for this source require the normal windows-2022 tooling job after integration.
+The most recent accessible Windows run, 45894648924 at `a66187b0`, predates
+this code. Host 11 has no Microsoft Windows runtime or Windows ASan runtime.
+The previous CPU-only ASan receipt covers fence and guarded copying.
+The new on-device validation covers resource use and synchronization under
+vkd3d-proton. The test host has no UI or swap chain. Native Windows hardware,
+native driver debug-layer validation, DXIL assets, and per-draw GPU timings
+remain unverified. No CI was dispatched.
