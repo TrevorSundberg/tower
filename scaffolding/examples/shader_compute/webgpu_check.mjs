@@ -1,13 +1,15 @@
-// Hardware qualification of the normal Open / Execute project path.
+// Hardware qualification through the stock project picker or Open / Execute.
 import assert from 'node:assert/strict';
 import {mkdir, readFile, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {chromium} from '../../../playground/node_modules/playwright/index.mjs';
 import {outputText} from '../../../playground/tests/browser/output-text.mjs';
 import {traceFrameResources} from '../../../playground/tests/browser/frame-readback-trace.mjs';
+import {traceAdapter} from '../../../playground/tests/browser/pending-graphics-draw.mjs';
 
 const [url, archive, out] = process.argv.slice(2);
-if (!out) throw Error('Usage: webgpu_check.mjs PLAYGROUND_URL SOURCE.zip EVIDENCE_DIRECTORY');
+if (!out) throw Error('Usage: webgpu_check.mjs PLAYGROUND_URL --catalog|SOURCE.zip EVIDENCE_DIRECTORY');
+const catalog = archive === '--catalog';
 await mkdir(out, {recursive:true});
 const browser = await chromium.launch({executablePath:process.env.CHROMIUM, args:[
   '--enable-unsafe-webgpu','--enable-webgpu-developer-features','--ignore-gpu-blocklist',
@@ -50,7 +52,8 @@ try {
   const page = await browser.newPage();
   await page.context().route('**/graphics-worker.js', async route => {
     const response = await route.fetch();
-    await route.fulfill({response,body:'(' + observeCompute + ')();\n(' + traceFrameResources + ')();\n' + await response.text()});
+    const observers = [observeCompute, traceFrameResources, traceAdapter];
+    await route.fulfill({response,body:observers.map(fn => '(' + fn + ')();\n').join('') + await response.text()});
   });
   await page.addInitScript(() => {
     window.replies = [];
@@ -58,7 +61,7 @@ try {
       constructor(...args) {
         super(...args);
         this.addEventListener('message',({data}) => {
-          if (data.probe) window.replies.push({probe:data.probe,events:data.frameEvents ?? [],summary:data.summary,
+          if (data.probe) window.replies.push({probe:data.probe,compiles:data.observedCompiles,events:data.frameEvents ?? [],summary:data.summary,
             error:data.error,file:data.errorFile,offset:data.errorOffset});
         });
       }
@@ -67,7 +70,8 @@ try {
   await page.goto(url);
   await page.waitForFunction(() => document.querySelector('#status').textContent.includes('Complete'));
   await page.locator('#auto-execute').uncheck();
-  await page.locator('#file').setInputFiles(archive);
+  if (catalog) await page.locator('#project-kind').selectOption('example:gpu_compute');
+  else await page.locator('#file').setInputFiles(archive);
   await page.waitForFunction(() => document.querySelector('#project-kind option:checked').textContent === 'Guarded word transform');
   await page.locator('#build-targets summary').click();
   for (const id of ['interpreter','fast','wasm']) await page.locator('#target-' + id).uncheck();
@@ -90,6 +94,7 @@ try {
     receipt.elapsedMs = performance.now()-start;
     await writeFile(join(out,name+'.json'),JSON.stringify(receipt,null,2));
     const {probe,events} = receipt;
+    if (catalog) assert.equal(receipt.compiles, source === original ? 0 : 1, name + ' checked shader invocations');
     if (name === 'malformed') {
       assert.equal(probe.submits,0);
       assert.equal(receipt.file,'transforms.tower');

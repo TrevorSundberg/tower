@@ -1,15 +1,18 @@
 # Run the nine-word Tower compute project
 
-From the repository root, package the editable sources and their Tower libraries.
+Choose **Guarded word transform** in the Playground project selector and press
+**Execute**. The stock project carries the checked WGSL in its shader package.
+The Graphics panel reports **Compute submission complete** after readback.
+
+To open the same sources from a ZIP, package them with their Tower libraries
+from the repository root.
 
 ```bash
 site=$PWD/scaffolding/examples/shader_compute/webgpu
 bash "$site/package.sh" /tmp/compute.zip
 ```
 
-In a Playground with the surface-free command provider, choose **Open**, select
-`compute.zip`, then **Execute**. The Graphics panel reports **Compute submission
-complete** after the readback passes. Graph, Fast, Wasm and the dedicated
+Choose **Open**, select `compute.zip`, then **Execute**. Graph, Fast, Wasm and the dedicated
 graphics worker can run the project. To select the dedicated worker, clear the
 three program execution targets. The ZIP contains source files only.
 
@@ -91,12 +94,16 @@ cmp restored.cpu original.cpu
 
 Against the matching Playground served on loopback, with its Playwright
 dependencies and Chromium installed, run the hardware check below. Set
-`CHROMIUM` to select a particular browser executable. The check opens the
-source ZIP, executes, edits the Tower source in the editor, checks a located
+`CHROMIUM` to select a particular browser executable. The check selects the
+catalog project, executes, edits the Tower source in the editor, checks a located
 malformed edit with zero submissions, restores and executes again. It records
 the actual device, shader text, bindings, dispatch dimensions, queue drain and
 mapped bytes, and compares the packets with the three native CPU files.
 
 ```bash
-node "$site/../webgpu_check.mjs" http://127.0.0.1:4173/ /tmp/compute.zip "$out"
+node "$site/../webgpu_check.mjs" http://127.0.0.1:4173/ --catalog "$out"
 ```
+
+Stock and restored selections reuse the precompiled module. Each edit invokes
+the checked shader compiler once. Pass a source ZIP in place of `--catalog`
+to exercise the Open path.

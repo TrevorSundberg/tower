@@ -63,7 +63,7 @@ export function traceAdapter() {
     const {vendor,architecture,device,description,isFallbackAdapter} = this.getConfiguration().device.adapterInfo;
     adapter = {vendor,architecture,device,description,isFallbackAdapter};
   };
-  self.postMessage = (data,...rest) => send(data.bitmap || data.graphicsFrame || data.error ? {...data,observedAdapter:adapter,observedCompiles:compiles,observedModules:modules,observedSubmits:submits} : data,...rest);
+  self.postMessage = (data,...rest) => send(data.bitmap || data.graphicsFrame || data.summary || data.error ? {...data,observedAdapter:adapter,observedCompiles:compiles,observedModules:modules,observedSubmits:submits} : data,...rest);
   const complete = GPUQueue.prototype.onSubmittedWorkDone, destroy = GPUDevice.prototype.destroy;
   let channel;
   GPUQueue.prototype.onSubmittedWorkDone = async function() {

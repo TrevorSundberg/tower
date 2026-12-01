@@ -121,6 +121,12 @@ test('deployment bundles remove stale backends, require complete packs and check
       gpu_vertex_color:['playground_vertex_color/main.tower','playground_vertex_color/draw.shader.json',
         'shader_vertex_color/vertex.tower','shader_indirect/shaders/flat_fragment.tower'],
     };
+    const compute = catalog.find(project => project.id === 'example:gpu_compute');
+    assert.equal(compute.runtime, 'graphics');
+    const computePaths = ['webgpu/main.tower', 'transforms.tower', 'webgpu/mix_word.shader.json'];
+    assert.deepEqual(compute.files.map(file => file.path), computePaths);
+    for (const file of compute.files)
+      assert.equal(file.text, await readFile(path.join(fixture, 'scaffolding/examples/shader_compute', file.path), 'utf8'));
     for (const [name, sources] of Object.entries(projectSources)) {
       const project = catalog.find(entry => entry.id === 'example:' + name);
       assert.ok(project, name + ' missing from catalog');
