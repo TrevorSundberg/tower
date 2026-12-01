@@ -295,8 +295,11 @@ including with intervening whitespace. Use the quoted `../` spelling for one
 parent. Script imports keep the ordinary import order, visibility, type
 checking, alias conflicts and case-sensitive search. A Linux x64 executable
 build packages the resolved modules and their transitive sources. Ordinary
-qualified calls currently use the checked program body. The separate script
-watch service has its own load and repair interface.
+qualified calls use the checked program body. In a Linux x64 frame-v1 library,
+a qualified call to an imported scalar export can cross a native object
+boundary. The watched resolver binds both objects in the candidate revision.
+The [scalar example](../scaffolding/examples/script_import/README.md#calling-a-scalar-export-from-a-native-watch)
+describes the signature, package and edit behavior.
 
 Saved hosts importing `library.script_import` can still use
 `script import "scripts/score.tower" as score;`. The declaration binds a

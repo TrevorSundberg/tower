@@ -321,3 +321,49 @@ rerun by input repair. `retained` counts calls in the published history.
 The example's `consumer_calls` counts executions of its own score function.
 A fresh source recording can keep the same score, and a refused image can
 consume a generation number before a later image publishes.
+
+## Calling a scalar export from a native watch
+
+The [caller](scalar/caller.tower) imports `script scripts.score` and calls
+`score.score(rounds)`. The [export](scalar/scripts/score.tower) takes and
+returns an `i32` and calls its own points helper. The watch takes the low
+four bits of the first input byte as the round count. The shipped input
+`30` selects three rounds. The helper returns 1, 2 and 1, and the host
+doubles their sum to print score 8.
+
+Build the Linux x64 SDK from these sources and install the example with its
+compiler. In the documented LLVM 19 environment, run from the checkout root
+
+```sh
+bash playground/scripts/build_linux_x64.sh build/scalar-sdk
+mkdir -p build/scalar-app
+build/scalar-sdk/towerc scaffolding/examples/script_import/scalar/watch.tower -o build/scalar-app/watch
+build/scalar-app/watch
+```
+
+A separate target SDK needs the usual `--cc` and `--sysroot` arguments.
+The build uses the matching `script-native-linux-x64.a` and
+`script-linux-x64.a`. Move the complete installation together. It contains
+the caller, its two-byte input, the score and points sources, and the
+language resources. At runtime provide glibc, loader-visible LLVM 19.1,
+LLVM 19's `ld.lld` on PATH and a writable `/tmp` allowing executable
+mappings. Edit the installed `scripts/points.tower` and change the bonus
+from 2 to 4. The next publication reports score 12. An equivalent rewrite
+enters the caller again and keeps the downstream `consumer_calls` count.
+
+The frame-v1 compiler admits one resolved scalar import per caller image.
+The caller object references the callee's framed export with one trailing
+history argument. A library build can use an imported declaration as its
+interface. The watch needs the exported Tower definition and its dependencies
+in the installed source graph. It lowers the two objects independently and
+binds them in a private ELF image. An edited source triggers a new candidate
+image. Its recording must succeed before the incumbent retires. A refused
+candidate leaves the old return and code available for input repair.
+
+An ordinary helper containing a reached `print(20)` can print during direct
+execution. The native frame profile refuses its `tower_print` call during
+lowering. This watch publishes scalar results and its own host status lines.
+The [regression](scalar/checks.tower) exercises accepted and refused edits,
+restoration and continued use of the accepted image. Run it in a private
+installation with `ctest -R tower-script-scalar --output-on-failure` in a
+native driver-test build.
