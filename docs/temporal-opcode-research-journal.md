@@ -170834,3 +170834,24 @@ The worker's ordinary editor report records 12 passes, zero skips and zero retri
 The package also changes the shared application that the native fixtures compile verbatim. In particular its first shader request is count/main. The current D3D12 and Vulkan example registries admit draw with legacy named entries, and the current Mac indirect fixture stages draw.metal. Publishing the default project migration now would break a previously qualified native execution path. Review of the submitted release is marked needs-repair. Shared-pool task e26c31f3 has the exact direct archive registered as input and will qualify releasing the direct runtime with the established shared example contract. The separate native shader and binding tasks continue. No changes to shipped browser runtime assets accompanied this review.
 
 The manager reconstructed the executed manifest from the final asset map and the worker's recorded pre-rebase provenance. Its SHA-256 exactly matched 48bb85c10db7b1b700066e009adf2eab230531cf39ee210851b04545602513cb. During review the public Playground receipt advanced to 219f19c5b8ed0826153b688eb9428ed616c7c1d4, archive 091f7f2c65b5e7a012bf90de9efc8bee43a75572129242a3f29652c41a5281ae. The live downloads route returned HTTP 404, the homepage had no downloads link, and the 128-entry live manifest had no downloads directory or executable archives. This hosted release predates the direct WebIDL candidate. [Hosted receipt](https://tower-lang.org/kinmen-build.json)
+
+### Base64 in the public project picker after Jenkins 181
+
+The verified Jenkins 180 console on `e31311dd` ended with 277 browser
+passes, two skips and one mobile failure. The graphics test looked for
+`swap_colors` in the rendered editor viewport. Commit `5b656a3c69`
+changed that assertion to read the complete document. Fleet reported 278
+passes and two skips in build 181. The manager confirmed the deployed
+revision `219f19c5b8ed0826153b688eb9428ed616c7c1d4` contains the fix.
+The Pages prepare and deploy steps succeeded. The public receipt names
+Jenkins archive `091f7f2c65b5e7a012bf90de9efc8bee43a75572129242a3f29652c41a5281ae`.
+[Pages run](https://github.com/TrevorSundberg/tower/actions/runs/46586150989)
+and [public receipt](https://tower-lang.org/kinmen-build.json).
+
+The hosted project catalog now lists one Base64 project. Its
+`main.tower` and `stdin_groups.tower` match the Git blobs' contents at
+the deployed revision (SHA-256 `00754465…` and `9c9bcf9c…`).
+The default stdin is `catdogx`. The fare and byte-inspector examples
+have left the picker. This release check verifies delivery. Interactive
+stdin edits and selective execution counts remain covered by their
+existing browser assignments. [Served catalog](https://tower-lang.org/examples.json).
