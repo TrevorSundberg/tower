@@ -179294,3 +179294,39 @@ The LLVM and cross reactors produced identical WGSL for each of the four
 tested stage configurations. This distribution predates the newer
 dispatch-header arithmetic profile. Shared-pool job `a4687c63` covers the
 remaining device case with the optional indirect feature disabled.
+
+### Installed Tower perspective draw matches the Vulkan capture on WebGPU
+
+On December 1, 2026, worker 11 built both browser scenes from the public
+Linux x64 bootstrap at [745266fd](https://github.com/TrevorSundberg/tower/commit/745266fd42e92061a3cfee9085bfeffa4907e047).
+Both installed the same `draw.wasm` from the Playground's Tower application.
+Inspection of the guest found 28 WebGPU method imports and nine browser
+support imports. The package verifier had zero imports. The installed
+WebIDL module matched the one in Git.
+
+Desktop Chromium 156.0.8078.114 ran on an RTX 4060 Ti with driver 620.73.04.
+Each accepted trace recorded a three-vertex draw, one submission and queue
+completion before capture. The manager decoded all four 64×32 PNGs and
+compared all four channels with the first frame in each applicable archived
+Vulkan capture. The original matched the perspective frame. Editing the
+Tower fragment to multiply its output by 0.75 matched the three-quarter
+frame byte for byte, as did the separately installed three-quarter scene.
+Restoring the source reproduced both the original frame and every installed
+file. For each scene, reversing the stages, supplying a foreign-target
+fragment and receipt, swapping only the receipt, or swapping another
+scene's valid fragment and receipt failed before the first adapter request.
+
+The six scored loads per client gave median navigation-to-success times of
+150.4 ms (archived JS) and 166.4 ms (installed Tower) for perspective, and
+157.4 ms and 153.6 ms respectively for three-quarter. The earlier client
+mapped a readback buffer and the installed client presented a bitmap.
+The ranges overlapped. These timings include the different completion paths.
+
+The manager verified all 298 evidence checksums in receipt `e1bb3bd0`
+(archive SHA-256 `b2609597502c5122248c824deb3159141bb40906c3b8c0e478ae8b909890cfe2`)
+and retrieved the Vulkan references independently from receipt `2fb18dbc`
+(archive SHA-256 `761d2dac94b31fbbb7498935c4d59ff52d370a2904a38880d7f0d423d8255a61`).
+This qualifies the standalone installations. The public Playground receipt
+still pointed to `80015c29` at review. Shared-pool job `196b7d97` will use
+the captured frames to check WebGPU shader creation and replacement from
+Tower-owned memory, alongside the Vulkan work in `1399a79a`.
