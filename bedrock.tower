@@ -34,9 +34,19 @@ parse GrammarTokenSet = $previous:GrammarTokenSet $literal:String | ;
 parse GrammarStyle = | 'as' $kind:Identifier;
 parse ImportPath = $previous:ImportPath '.' $segment:Identifier | $segment:Identifier;
 parse ImportName = '.' $parent:ImportName | $segments:ImportPath;
+// A single dot after an identifier is already an ordinary dotted import.
+// Quote "../file.tower" for one parent. Two leading dots are unambiguous.
+parse ScriptParentTail = '.' $parent:ImportName;
+parse ScriptParentName = '.' $parent:ScriptParentTail;
 parse ImportDeclaration = 'import' $name:ImportName ';' | 'import' $name:String ';'
                          | 'import' $name:ImportName 'as' $alias:Identifier ';'
-                         | 'import' $name:String 'as' $alias:Identifier ';';
+                         | 'import' $name:String 'as' $alias:Identifier ';'
+                         | 'import' $mode:ImportPath $name:ImportPath ';'
+                         | 'import' $mode:ImportPath $name:ImportPath 'as' $alias:Identifier ';'
+                         | 'import' $mode:ImportPath $name:ScriptParentName ';'
+                         | 'import' $mode:ImportPath $name:ScriptParentName 'as' $alias:Identifier ';'
+                         | 'import' $mode:ImportPath $name:String ';'
+                         | 'import' $mode:ImportPath $name:String 'as' $alias:Identifier ';';
 
 // Optional production binding power. Larger numbers bind more tightly.
 // Ordinary recursive/chained grammars need no annotation.
