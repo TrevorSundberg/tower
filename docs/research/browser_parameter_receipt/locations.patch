@@ -1,0 +1,16 @@
+--- a/locations-host.mjs
++++ b/locations-host.mjs
+@@ -28,6 +28,13 @@
+   }
+   return {
+     module,
++    location(absolute) {
++      const p=e.malloc(12); if(!p) throw Error("source location buffer");
++      try {
++        const path=string(e.frontend_modules_source_location(modules.environment,absolute,p,p+4,p+8));
++        return path ? [path,...new Uint32Array(e.memory.buffer,p,3)] : null;
++      } finally {e.free(p);}
++    },
+     memoryCapacityBytes: () => e.memory.buffer.byteLength,
+     configureModules: modules.configure, verifiedMap: modules.sourceMap, inputReceipt: modules.inputReceipt, verifiedText: () => string(e.tw_llvm_before()),
+     dependencies: modules.dependencies,

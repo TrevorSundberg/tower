@@ -1,0 +1,265 @@
+--- a/backend/source_session.tower
++++ b/backend/source_session.tower
+@@ -16,8 +16,10 @@
+ import .compiler.grammar_types;
+ import .compiler.compiler_kernel;
+ import .compiler.foundation_types;
++import .compiler.foundation_tags;
+ import disassembly;
+ import observation_types;
++import .library.temporal_history;
+
+ extern fn puts(text: u8*): i32;
+ extern fn fflush(file: void*): i32;
+@@ -28,6 +30,7 @@
+ extern fn frontend_modules_source_base(environment: void*, index: usize): usize;
+ extern fn frontend_modules_source_length(environment: void*, index: usize): usize;
+ struct TrialCounts {
++    environment: void*; rows: vector(ParameterRow); active: ParameterRow*; source: BackendSource*; owner: void*; first_gap: bool;
+     parse_entries: usize; tables: usize; builds: usize; checked: usize;
+     body: usize; lower: usize; ir: usize; emit: usize; dispose: usize;
+ }
+@@ -93,6 +96,7 @@
+ // Explicit request ownership above the graph backend. A caller pins its module
+ // environment for compilation; returned text/artifacts belong to this session.
+ struct BackendSource {
++    accepted: vector(ParameterRow);
+     backend: BackendSession*;
+     foundation: vector(u8);
+     unit_program: SemanticProgram;
+@@ -122,6 +126,7 @@
+         return;
+     }
+     if source.unit_program.root != null { backend_source_program_close(&source.unit_program); }
++    receipt_close(&source.accepted);
+     backend_session_close(source.backend);
+     vector_dispose(&source.foundation);
+     free(source);
+@@ -275,6 +280,8 @@
+     var transient: SemanticProgram = default;
+     var program = &transient;
+     var trial: TrialCounts = default;
++    trial.environment = environment; trial.source = source;
++    defer receipt_close(&trial.rows);
+     var observer = &compiler_world_grammar(world).observer;
+     var prior = *observer;
+     var old_backend_observer = backend.backend.observation;
+@@ -317,6 +324,9 @@
+             program.functions.length, width, flags);
+         }
+     }
++    if !hit && program.resource.error == WorkBudgetError.None && program.error.length == 0 && result != null && !backend_failed(backend.backend) {
++        receipt_commit(source, &trial);
++    }
+     if revision != 0 && created && program.resource.error == WorkBudgetError.None
+         && program.error.length == 0 && result != null && !backend_failed(backend.backend) {
+         source.unit_revision = revision;
+@@ -394,3 +404,166 @@
+         probe_graph(subject, n.items.data[i]);
+     }
+ }
++
++// Only this synchronous, unshared Wasm image installs the trial observer.
++// One row per function's first executed lexical load bounds the experiment.
++struct ParameterShape { slot: usize; scalar: u32; pointers: u32; pointer_bytes: u32; }
++struct ParameterRow {
++    module: vector(u8); function_name: vector(u8); relative: usize;
++    history: TemporalHistory*; input: TemporalWrite;
++    // Candidate-only borrows. Clear before transferring to the accepted owner.
++    owner: void*; binding: void*; operand: void*; start: usize;
++    unique: bool;
++}
++
++extern fn abort(): void;
++fn receipt_require(ok: bool): void { if !ok { puts("trial.parameter_invariant_failed"); abort(); } }
++
++fn receipt_close(rows: vector(ParameterRow)*): void {
++    foreach(var &r in rows) {
++        vector_dispose(&r.module); vector_dispose(&r.function_name);
++        if r.history != null { receipt_require(temporal_destroy(r.history)); }
++    }
++    vector_dispose(rows);
++}
++fn receipt_commit(source: BackendSource*, trial: TrialCounts*): void {
++    foreach(var &r in &trial.rows) {
++        r.owner = null; r.binding = null; r.operand = null; r.start = 0;
++    }
++    receipt_close(&source.accepted);
++    source.accepted = trial.rows; trial.rows = default;
++}
++
++fn receipt_module(env: void*, offset: usize): u8* {
++    for(var i: usize = 0; i < frontend_modules_source_count(env); i++) {
++        var base = frontend_modules_source_base(env,i);
++        if offset >= base && offset - base < frontend_modules_source_length(env,i) {
++            return frontend_modules_source_name(env,i);
++        }
++    }
++    return null;
++}
++
++// The lexical lookup supplies these bytes, including the complete parameter
++// name. Read every byte on both outcomes so repair preserves the access shape.
++fn receipt_slot(frame: TemporalFrame*, captured: u8*): usize {
++    var h = frame.history;
++    var same = true;
++    for(var i: usize = 0; i < h.size; i++) {
++        var byte = temporal_record_load(frame, h.bytes + i, sizeof(u8));
++        if byte != convert(u64, captured[i]) { same = false; }
++    }
++    return same ? bits(ParameterShape*, captured).slot + 1 : 0;
++}
++
++export fn receipt_lookup(root: void*, owner: void*, operand: void*, value: FoundationNode*, definition: FoundationNode*): void {
++    if owner == null || root == null { return; }
++    var observer = &compiler_world_grammar(compiler_node_world(root)).observer;
++    if observer.event != trial_grammar { return; }
++    var trial = bits(TrialCounts*, observer.context);
++    var f = sem_get(owner);
++    if f == null || f.kind != KFunction || f.name.data == null || value.start < f.start { return; }
++    // Index only this request. Stable correspondence below uses the lexical
++    // module and unique declaration, never this function index.
++    while trial.rows.length <= f.index {
++        var empty: ParameterRow = default;
++        receipt_require(vector_push(&trial.rows, empty));
++    }
++    var r = &trial.rows.data[f.index];
++    if r.owner != null { return; }
++    r.owner = owner; r.binding = value.binding; r.operand = operand; r.start = value.start;
++    if definition.kind != KParameter || definition.type.record != null || definition.name.data == null { return; }
++    var slot: usize = 0;
++    while slot < f.parameters.length && f.parameters.data[slot] != value.binding { slot++; }
++    if slot == f.parameters.length { return; }
++    var module_name = receipt_module(trial.environment,f.start);
++    if module_name == null { return; }
++    receipt_require(backend_text(&r.module,module_name) && backend_text(&r.function_name,f.name.data));
++    r.relative = value.start - f.start;
++    var shape: ParameterShape = {slot:slot, scalar:definition.type.scalar, pointers:definition.type.pointers, pointer_bytes:definition.type.pointer_bytes};
++    var data: vector(u8) = default;
++    defer vector_dispose(&data);
++    receipt_require(backend_text_append(&data,bits(u8*, &shape),sizeof(ParameterShape))
++        && backend_text_append(&data,definition.name.data,definition.name.length));
++    r.history = temporal_create();
++    var h = r.history;
++    receipt_require(h != null);
++    var bytes = temporal_record_region(h,data.length);
++    receipt_require(bytes != null);
++    var edit = temporal_edit(h);
++    r.input = temporal_store_at(edit,temporal_point(h),bytes,data.data,data.length);
++    receipt_require(r.input.owner == h && temporal_repair(edit) == TemporalStatus.Ok);
++    temporal_run(h,receipt_slot,data.data,data.length);
++    receipt_require(h.status == TemporalStatus.Ok && h.calls.data[0].result == slot + 1);
++    probe_record("receipt_lookup", owner, operand, value.binding, slot, h.reads.length);
++}
++
++export fn receipt_backend_function(b: Backend*, owner: void*, functions: void**, count: usize): void {
++    if b.observation.event != trial_backend { return; }
++    var t = bits(TrialCounts*, b.observation.context);
++    t.active = null; t.owner = owner; t.first_gap = false;
++    var f = sem_get(owner);
++    if f.index >= t.rows.length { return; }
++    var r = &t.rows.data[f.index];
++    if r.owner != owner || r.history == null { return; }
++    // Exclude ambiguous overloads or generated declarations sharing this key.
++    for(var i: usize = 0; i < count; i++) {
++        var other = sem_get(functions[i]);
++        if functions[i] != owner && other.name.data != null && backend_equal(other.name.data,r.function_name.data) {
++            var module_name = receipt_module(t.environment,other.start);
++            if module_name == null || backend_equal(module_name,r.module.data) { return; }
++        }
++    }
++    r.unique = true; t.active = r;
++}
++
++fn receipt_replace(r: ParameterRow*, bytes: u8*): usize {
++    var edit = temporal_edit(r.history);
++    receipt_require(temporal_replace(edit,r.input,bytes) && temporal_repair(edit) == TemporalStatus.Ok);
++    return r.history.calls.data[0].result;
++}
++
++export fn receipt_backend_binding(b: Backend*, operand: void*, value: FoundationNode*): void* {
++    if b.observation.event != trial_backend || value.binding == null { return value.binding; }
++    var t = bits(TrialCounts*, b.observation.context);
++    var r = t.active;
++    if r == null || r.operand != operand {
++        if !t.first_gap {
++            probe_record("uncovered_address",t.owner,operand,value.binding,convert(usize,value.kind),convert(usize,sem_get(value.binding).kind));
++            var target = sem_get(value.binding);
++            if target.kind == KDeclare && !target.global {
++                var f = sem_get(t.owner);
++                receipt_require(target.index < f.locals.length && f.locals.data[target.index] == value.binding && target.index < b.locals.length);
++                probe_record("uncovered_local_slot",t.owner,b.locals.data[target.index],value.binding,target.index,f.locals.length);
++            }
++            t.first_gap = true;
++        }
++        return value.binding;
++    }
++    // Publication can rewrite the checked operand. Decline if it did.
++    if value.binding != r.binding || value.start != r.start { return value.binding; }
++    var checked_type = &sem_get(r.binding).type;
++    if value.type.scalar != checked_type.scalar || value.type.pointers != checked_type.pointers
++        || value.type.record != checked_type.record || value.type.pointer_bytes != checked_type.pointer_bytes { return value.binding; }
++    var selected = r.history.calls.data[0].result;
++    foreach(var &prior in &t.source.accepted) {
++        if !prior.unique || prior.relative != r.relative || !backend_equal(prior.function_name.data,r.function_name.data)
++            || !backend_equal(prior.module.data,r.module.data) { continue; }
++        if prior.history.size != r.history.size {
++            probe_record("receipt_shape_miss",t.owner,operand,r.binding,prior.history.size,r.history.size);
++            break;
++        }
++        var old = receipt_replace(prior,r.history.bytes);
++        probe_record(old == 0 ? "receipt_reject" : "receipt_replay",t.owner,operand,r.binding,old,prior.history.reruns);
++        // Accepted state survives any later backend failure.
++        receipt_require(receipt_replace(prior,prior.history.captures.data) != 0);
++        if old != 0 { selected = old; }
++        break;
++    }
++    var f = sem_get(t.owner);
++    receipt_require(selected > 0 && selected <= f.parameters.length);
++    var rebound = f.parameters.data[selected - 1];
++    receipt_require(rebound == value.binding);
++    probe_record("address_parameter",t.owner,operand,rebound,selected - 1,sem_get(rebound).index);
++    return rebound;
++}
+--- a/compiler/semantic_values.tower
++++ b/compiler/semantic_values.tower
+@@ -98,6 +98,7 @@
+         if value.binding != null {
+             var step26 = sem_get(value.binding);
+             sem_set_type(&value.type, &step26.type);
++            receipt_lookup(c.program.root, c.current, n, value, step26);
+         }
+         return n;
+     }
+@@ -1221,3 +1222,5 @@
+         sem_fail(c, n, "Array values require indexing or a pointer; wrap an array in a struct for copying");
+     } else { c.surface_expressions = true; }
+ }
++
++extern fn receipt_lookup(root: void*, owner: void*, operand: void*, value: FoundationNode*, definition: FoundationNode*): void;
+--- a/backend/lowering.tower
++++ b/backend/lowering.tower
+@@ -259,7 +259,7 @@
+         }
+         return backend_gep(b, base, offset);
+     }
+-    var binding = n.binding;
++    var binding = receipt_backend_binding(b, entity, n);
+     var absent = binding == null;
+     if absent {
+         binding = entity;
+@@ -1086,6 +1086,7 @@
+             continue;
+         }
+         b.current = function;
++        receipt_backend_function(b, functions[i], functions, count);
+         b.locals.length = 0;
+         b.loops.length = 0;
+         b.labels.length = 0;
+@@ -1165,3 +1166,6 @@
+     }
+     return valid;
+ }
++
++extern fn receipt_backend_function(b: Backend*, owner: void*, functions: void**, count: usize): void;
++extern fn receipt_backend_binding(b: Backend*, operand: void*, value: FoundationNode*): void*;

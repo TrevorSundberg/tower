@@ -169644,3 +169644,17 @@ event listener API, the combined worker reproduced every script receipt.
 The stock worker from the same graphics tree reproduced the stale answer.
 This comparison exercises the bundled worker. Rendering and hosted delivery
 of the combined tree are separate browser checks.
+### Rebinding a checked parameter in the browser LLVM address reader
+
+Host 2, assignment 76e4c3f3, verified the 3bb9a793 archive and all five required members. The accepted minimal import emitted object 93c62cb6 before and after a 32-byte insertion. Its prior temporal observation covered copied flags and a source position. This opt-in successor captures the executed lexical parameter lookup and type in history owned by the source session. LLVM's actual address reader repairs that input, resolves the validated slot against the successor function and uses its declaration to address the local. No entity pointer crosses the accepted revision boundary. The three provider objects rebuilt on the frozen Pages recipe. A clean public-compiler build reproduced diagnostic LLVM a7c8b9f0.
+
+A same-width change from node to peer in the condition kept the signature and rejected slot 1 after one rerun. The successor emitted the cold object using slot 2. Changing the type alone also rejected, while moving the function from ordinal 4 to 5 preserved its validated result. Forcing the old slot into the backend produced ec1d0faa where cold emitted cde27b30. The next real LLVM load reads a generated local at slot 4 of 11. Its declaration, defining store and current LLVM allocation still belong to the checked function. Both Body and Lower must run.
+
+All 399 ordered trap positions across the two self-build readers matched fresh stock on each of four inputs. The insertion moved 72 interpreter and 25 evaluation positions. Twenty accepted browser requests matched cold on all named objects, reactor hashes, raw IRs and both guests. A rejected edit preserved the guest. Cancellation retired both workers and immediate recovery matched cold. On the same Intel 285K host, the candidate's one/four-lane comment took 2139/1488 ms and the insertion 6619/5038 ms. Neither edit saved a body kernel. Single observations provide no basis for ordinary adoption. The [source, commands, matched CPU and memory measurements, failures and coverage limits](research/browser_parameter_receipt/README.md) accompany the manager's raw packet. No public runtime changed.
+
+Manager review verified the 102 packet digests and reran source/verify.sh
+against the raw browser records. The valid parameter binding, forced
+stale-slot mismatch and four complete source-location comparisons support
+one reused operand. The next generated-local load still requires its
+successor declaration, store and allocation. This trial lives under
+docs/research and does not change the shipped LLVM compiler.
