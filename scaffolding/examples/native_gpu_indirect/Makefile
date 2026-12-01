@@ -27,6 +27,7 @@ perspective := $(color_sample)/webgpu/perspective/main.tower
 indirect_guest := $(sources)/examples/playground_indirect/main.tower
 scenes := bound perspective vertex_ranges vertex_rebind computed_color uniform_ranges swapped edited uniform wrong_format wrong_usage unknown_usage wrong_uniform frame_readbacks
 scenes += resident
+build_scenes = $(scenes) compiled_perspective
 frame_readbacks := $(sources)/examples/playground_webgpu/frame_readbacks.tower
 vertex_ranges := $(example)/vertex_ranges.tower
 vertex_rebind := $(example)/vertex_rebind.tower
@@ -53,22 +54,22 @@ wrong_uniform.tower: uniform.tower
 
 # Resolve one source per guest. Keep every variant's IR and executable independent.
 .SECONDEXPANSION:
-$(addsuffix .guest.ll,$(scenes)): %.guest.ll: $$(or $$($$*),$$*.tower) $(TOWERC)
+$(addsuffix .guest.ll,$(build_scenes)): %.guest.ll: $$(or $$($$*),$$*.tower) $(TOWERC)
 	$(TOWERC) $< $(native) --emit llvm-optimized --depfile $@.d -o $@
 
-$(addsuffix .opt.bc,$(scenes)): %.opt.bc: %.guest.ll window.ll
+$(addsuffix .opt.bc,$(build_scenes)): %.opt.bc: %.guest.ll window.ll
 	llvm-link $^ -o $*.joined.bc
 	opt -passes='default<O2>' $*.joined.bc -o $@
 
-$(addsuffix .joined.o,$(scenes)): %.joined.o: %.opt.bc
+$(addsuffix .joined.o,$(build_scenes)): %.joined.o: %.opt.bc
 	llc -relocation-model=pic -function-sections -data-sections -filetype=obj $< -o $@
 
 vertex_rebind.window: private scene_wrap := -Wl,--wrap=vkBindBufferMemory,--wrap=vkDestroyBuffer,--wrap=vkCmdBindVertexBuffers
 window: scene_object := joined.o
-$(addsuffix .window,$(scenes)): scene_object = $(@:.window=.joined.o)
+$(addsuffix .window,$(build_scenes)): scene_object = $(@:.window=.joined.o)
 window: joined.o
-$(addsuffix .window,$(scenes)): %.window: %.joined.o
-window $(addsuffix .window,$(scenes)): runtime.o $(libraries) $(runtime)
+$(addsuffix .window,$(build_scenes)): %.window: %.joined.o
+window $(addsuffix .window,$(build_scenes)): runtime.o $(libraries) $(runtime)
 	$(CC) $(scene_wrap) -Wl,--gc-sections,-Map,$@.map,--dependency-file=$@.d,-u,tower_main,--defsym=native_gpu_script=tower_main $(scene_object) runtime.o $(libraries) -o $@
 	@printf '%s: %s\n' '$@' '$(runtime)' >> $@.d
 
@@ -170,3 +171,39 @@ check-bindings: all $(addsuffix .window,$(scenes)) controls pixels check-residen
 .PHONY: check-resident
 check-resident: resident.window perspective.window pixels perspective_vertex.spv smooth_fragment.spv
 	bash $(example)/check_resident.sh
+
+# Build the two imported declarations separately, so a stage import edit
+# only invalidates its own SPIR-V, receipt and generated Tower module.
+compiled_rules := $(example)/Makefile
+SDK ?= /usr
+shader_jobs ?= 1
+compiled_flags := --foundation $(sources)/foundation.tower --jobs $(shader_jobs) --emit shader --target x86_64-pc-linux-gnu --api vulkan --providers $(sources)/library/graphics/providers/catalog.tower --shader-tools $(SDK)
+compiled_%.spv compiled_%.spv.manifest &: $(example)/compiled/%.tower $(SHADER_TOWERC) $(compiled_rules)
+	$(SHADER_TOWERC) $< $(compiled_flags) --shader-asset $* --shader-stage $* --symbol selected_$* --depfile compiled_$*.spv.d -o compiled_$*.spv
+
+embed_graphics.o: $(sources)/examples/shader_package/embed_graphics.tower $(TOWERC) $(compiled_rules)
+	$(TOWERC) $< $(native) --library --depfile $@.d -o $@
+
+embed_graphics: embed_graphics.o runtime.o $(runtime) $(ATOMIC_LIBRARY)
+	$(CC) -Wl,--gc-sections,--dependency-file=$@.d embed_graphics.o runtime.o $(ATOMIC_LIBRARY) -o $@
+	@printf '%s: %s\n' '$@' '$(runtime)' >> $@.d
+
+compiled_vertex.tower: entry := perspective
+compiled_fragment.tower: entry := pixel
+compiled_vertex.tower compiled_fragment.tower: compiled_%.tower: compiled_%.spv compiled_%.spv.manifest embed_graphics
+	./embed_graphics $* $(entry) $< $<.manifest $@.tmp && mv $@.tmp $@
+
+compiled_perspective.tower: $(perspective) $(compiled_rules)
+	sed -e '/^import library.graphics.gpu;/a import library.graphics.vulkan.memory_shader;\
+import compiled_vertex as vs;\
+import compiled_fragment as fs;' \
+	    -e 's/var vertex = gpu_shader(frame, "vertex");/var vi = vs.stage_input(); var vertex = vk_gpu_shader_memory(frame, \&vi);/' \
+	    -e 's/var pixel = gpu_shader(frame, "fragment");/var fi = fs.stage_input(); var pixel = vk_gpu_shader_memory(frame, \&fi);/' $< > $@
+
+compiled_perspective.guest.ll: compiled_vertex.tower compiled_fragment.tower
+
+-include compiled_vertex.spv.d compiled_fragment.spv.d embed_graphics.o.d embed_graphics.d
+
+.PHONY: check-compiled-perspective
+check-compiled-perspective: compiled_perspective.window perspective.window pixels perspective_vertex.spv smooth_fragment.spv
+	bash $(example)/check_compiled.sh

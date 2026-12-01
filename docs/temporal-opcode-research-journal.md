@@ -180719,3 +180719,15 @@ numeric initializer with the shader package imported, while 1,024 and 8,192
 elements produced a compile-time storage capture diagnostic at Sha256DigestBytes.
 The guarded UTF-8 text path worked for their test. That compiler observation
 is from Draw and remains unverified here.
+
+### Native perspective from two imported declarations
+
+Rendering assignment 920aab65 began at d2fede7b with bound shader production
+(0323b8ae) and frame-owned Vulkan graphics modules (048af483). The topic
+incorporates published main d50355be, including its shared graphics input
+type. The existing compute embedder checks a canonical receipt before
+generating Tower data. The perspective guest has one pair of logical shader
+lookups ahead of its stream and draw commands. The proposed build replaces
+those lookups with two checked generated stage inputs. Each selector has its
+own import closure. On host 12 the unmodified logical control passed the
+2,048-pixel CPU check on the RTX 4070 Ti through X11 at 64×32.

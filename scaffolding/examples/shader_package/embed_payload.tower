@@ -1,0 +1,31 @@
+import tower;
+import compiler.host_text;
+import library.bytes;
+import library.graphics.shader_package;
+import library.graphics.word_grid;
+
+extern fn memcmp(a: u8*, b: u8*, size: usize): i32;
+
+// Compare the complete compiler receipt, including the digest of these bytes,
+// with the interface the application is being built to consume.
+fn package_receipt_matches(receipt: ByteBuffer*, code: ByteBuffer*, asset: ShaderAsset*,
+    stage: WordShaderStage, indexed: IndexedWordStorage*, graphics: PackageGraphicsInterface): bool {
+    var canonical: ByteBuffer = default;
+    defer bytes_dispose(&canonical);
+    return shader_package_manifest(&canonical, asset, code.data, code.length, stage, {ScalarWordEdge, ScalarWordEdge, 1}, indexed, graphics)
+        && receipt.length == canonical.length && memcmp(receipt.data, canonical.data, receipt.length) == 0;
+}
+
+// A Vulkan stage is an array of little-endian SPIR-V words. Give it natural
+// alignment in the guest. Text artifacts retain their exact byte range.
+fn embed_payload(module: ByteBuffer*, code: ByteBuffer*, words: bool): bool {
+    var width = words ? sizeof(u32) : sizeof(u8);
+    if code.length == 0 || code.length % width != 0 { return false; }
+    var ok = shader_field(module, words ? "var payload: u32[" : "var payload: u8[")
+        && host_json_unsigned(module, convert(u64, code.length / width)) && shader_field(module, "] = {");
+    for (var i: usize = 0; ok && i < code.length; i += width) {
+        var value = words ? shader_little_word(code.data + i) : convert(u32, code.data[i]);
+        ok = (i == 0 || bytes_push(module, *",")) && host_json_unsigned(module, convert(u64, value));
+    }
+    return ok && shader_field(module, "};\n");
+}
