@@ -124,8 +124,10 @@ test('the stock bound-color draw keeps its selected result panes through refusal
   await execute.click();
   await page.waitForFunction(() => window.pendingDraw.held);
   await expect(page.locator('#interpreter-column .graphics-status')).toHaveText('Drawing…');
+  for (const id of panes) await expect(page.locator('#'+id+' [role="alert"]')).toBeHidden();
   await page.locator('#cancel-execution').click();
   await expect(page.locator('#interpreter-column .graphics-status')).toHaveText('Cancelled');
+  for (const id of panes) await expect(page.locator('#'+id+' [role="alert"]')).toBeHidden();
   await instructions();
   await page.evaluate(() => window.pendingDraw.release());
   await page.waitForFunction(() => window.pendingDraw.events.includes('held device destroyed'));

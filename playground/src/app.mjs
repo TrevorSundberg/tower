@@ -583,7 +583,10 @@ function execute(freshProgram = true) {
     const worker = idleExecutionWorkers.get(backend) ?? createCompilerWorker(new URL('./execution-worker.js', import.meta.url), { type: 'module' });
     idleExecutionWorkers.delete(backend);
     const runner = runners[backend] = { id, worker, output: '', timings: {} };
-    if (graphics) runnerPanes.get(backend).setGraphicsStatus('Preparing frame…');
+    if (graphics) {
+      reportProblem(errorId(backend),null);
+      runnerPanes.get(backend).setGraphicsStatus('Preparing frame…');
+    }
     setPhase(backend,'Loading…');
     const finish = () => {
       runner.request = null;
