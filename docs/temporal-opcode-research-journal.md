@@ -168675,3 +168675,91 @@ configured nonfallback NVIDIA Blackwell canvas and editor reference frames.
 The renderer qualified on host 12 was not rerun. The manager packet includes
 both the originally requested parent and the final fast-forward bundles
 against the newer public branches.
+
+### First-click navigation during Playground isolation startup
+
+Host 4, rendering job b9e5333c, December 1. On the public e1fd613b editor,
+job aeb84c12 recorded three fresh desktop failures. Its focused action trace
+resolved the ordinary `./downloads/` anchor and completed the click at
+2220.440 ms. The network trace recorded the isolation script response at
+01:09:37.754 UTC, `/downloads/` with `net::ERR_ABORTED` at 01:09:37.820,
+and a successful home document request at 01:09:38.215. Both emulated Pixel
+saves and the settled desktop save in that packet match the qualified Linux
+castle. The 40,288,648-byte evidence input matched manifest SHA-256
+`91e31e18bf8d671587387a85084b1844041ece940c4d1a8498779a8ed94d84ef`.
+The receipt lists the archive as a whole and specifies no individual members.
+
+At source 60bd447b, supplied checkout 088bd8ca and integrated parent
+4d9391c2 the home anchor precedes editor readiness. The app awaits
+`prepareCompilerIsolation()` before starting the editor. On a cold static
+host the worker claims the still-live home document while the browser
+waits for the destination response. The bootstrap then calls
+`location.reload()` on that home document and supersedes the link.
+The home, bundle, map and isolation worker match between Pages 7248db2d
+and the tested parent 0c1cd601. The latter carries the subsequent compiler
+and SDK updates.
+
+Source d81de244 installs a temporary `beforeunload` listener as the head
+is parsed, before the link or module can run. When a same-tab departure
+begins, it aborts a document-local signal. The bootstrap checks that signal
+immediately before writing its reload marker and reloading. When it returns,
+it removes the listener through the same signal. The anchor keeps its href
+and browser default action. A visitor who stays on the editor still gets
+the isolation reload. A canceled departure can continue down the ordinary
+portable startup path.
+
+The regression holds the real worker script response, delivers one mouse
+click or tap, then releases the script while the downloads document request
+is outstanding. The next fetch by the claimed worker distinguishes the
+home reload from editor startup. An initial fixture that evaluated script
+during pending navigation stalled. A registration wrapper reached the
+three-second portable fallback and could falsely pass. Gating the actual
+HTTP requests avoids both issues. An intermediate assertion inspected the
+destination's controller. The claim belongs to the outgoing home document,
+which the final check observes via the worker's actual request.
+
+Served the complete Pages tree over loopback with
+`PORT=4164 node playground/scripts/serve.mjs`, without isolation headers.
+Used `npm ci` and the pinned esbuild 0.25.12 production app entry and flags.
+Chromium Headless Shell 159.0.8154.6, Playwright 1.65.1, Node 24.22.3,
+Linux x86-64, i7-11700KF, 8 cores/16 threads, cgroup quota 7.68 CPUs.
+Both builds used serial browser tests, fresh contexts, desktop 1440×1000
+and emulated Pixel 7 at 393×851. One measured pair per build, warm static
+files, no retries. From `playground/` with `TOWER_TEST_URL=http://127.0.0.1:4164`:
+
+```sh
+npx playwright test tests/browser/isolation-navigation.spec.mjs --workers=1 --retries=0 --trace=on
+npx playwright test tests/browser/desktop-games.spec.mjs --workers=1 --retries=0
+npx playwright test tests/browser/compiler-threads.spec.mjs --workers=1 --retries=0
+```
+
+| Gated first input | Desktop | Pixel 7 | Wall / user / system seconds | Max RSS, KiB |
+| --- | --- | --- | --- | --- |
+| 0c1cd601 | Home reload, downloads aborted | Same | 1.99 / 2.19 / 0.48 | 248,952 |
+| Candidate | First click saved archive | First tap saved archive | 1.84 / 1.92 / 0.39 | 184,388 |
+
+GNU time covers the test command, including Chromium and trace output.
+The original exited on the wrong navigation and the candidate saved the
+file, so those timings describe different outcomes. The matched settled,
+returning-visit and registration-denial controls took 4.00 and 3.81 s
+wall, 2.96 and 2.85 s CPU, and 194,756 and 164,676 KiB max RSS. These are
+single samples. Heap allocations and total concurrent browser RSS were
+not measured.
+
+All twelve saved files from the final paired controls and repaired
+gated run have the suggested filename
+`tower-vulkan-window-f1b0892a-linux-x64.tar.gz`, 1,297,978 bytes and SHA-256
+`e4e4a86d2802a367eb1537ec57c003a2f54d01f2bff499cb38abfe0e182ca3a4`.
+The controls observed an isolated startup reload and a directly controlled
+return visit on both profiles. Enter followed the link in the same desktop
+tab and Ctrl-click opened another. A real HTTP 403 on registration selected
+portable Wasm. The existing static download tests passed on both profiles
+and all four existing threaded/blocked compiler tests passed.
+
+The staged Pages commit 29d37fdf updates index.html (8,560 to 8,843 bytes),
+app.js (415,195 to 415,277), its source map and the deployment manifest.
+All 209 asset hashes and the manifest itself verified over local HTTP.
+Compiler assets and the qualified package came from the Pages parent.
+This change exercises browser navigation and has no native code to
+sanitize. Hardware phones, other engines and hosted candidate delivery
+remain unverified. The manager owns integration and publication.
