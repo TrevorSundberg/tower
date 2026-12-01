@@ -1,6 +1,5 @@
 import session;
 import library.testing;
-import library.vector;
 import backend.text;
 
 fn letter(byte: u8): bool {
@@ -25,28 +24,6 @@ fn identifiers(text: u8*, length: usize, separator: u8): bool {
     return !at_start;
 }
 
-fn check_import(file: u8*, name: u8*): void {
-    var parents: usize = 0;
-    while name[parents] == *"." {
-        parents++;
-    }
-    var tail = name + parents;
-    var count = backend_length(tail);
-    assert(identifiers(tail, count, *"."), name);
-    var target: vector(u8) = default;
-    defer vector_dispose(&target);
-    for(var i: usize = 0; i < parents; i++) {
-        assert(backend_text(&target, "../"));
-    }
-    for(var i: usize = 0; i < count; i++) {
-        assert(vector_push(&target, tail[i] == *"." ? *"/": tail[i]));
-    }
-    assert(backend_text(&target, ".tower"));
-    var local = path_local(file, target.data);
-    defer free(local);
-    assert(path_available(local) ||(parents == 0 && path_available(target.data)), local);
-}
-
 test() {
     var count = path_count();
     var sources = path_source_count();
@@ -67,14 +44,13 @@ test() {
         }
 
         path_read(file);
-        assert(path_scan("^import\\s+['\"]") == 0, file);
-        // Capture the spelling up to the optional alias. Keep the original
-        // multiline whitespace semantics, including between 'as' and its name.
-        var imports = path_scan("^import\\s+([^;]+?)(?:\\s+as\\s+[^;]*)?;");
+        // Select the project's top-level import declarations. The Bedrock
+        // parser and module loader check their names against the source tree.
+        var imports = path_scan("^import\\s+[^;]*;");
         for (var j: usize = 0; j < imports; j++) {
-            var name = path_capture(j, 1);
-            defer free(name);
-            check_import(file, name);
+            var declaration = path_capture(j, 0);
+            defer free(declaration);
+            assert(path_import_resolves(file, declaration), declaration);
         }
     }
 }
