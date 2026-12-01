@@ -174284,3 +174284,88 @@ The Linux preparation and native PowerShell commands are in the [D3D12 instructi
 
 
 The manager rechecked the three archives for c1145594, 40ce8c87 and 5b229b85 (1,687, 116 and 324 indexed files). The two-stream D3D12 original and restored captures matched the same 8,192-byte reference. The swap matched its separate oracle. Each direct-draw layout and each instance probe matched its own 1,296,000-byte RGBA reference and the 284-byte guarded buffer. The SDK/Wine recording witness and its handwritten first-instance shader are preserved in the sealed worker evidence. The shipping Windows regression uses the existing checked Tower shaders and calls the public draw path for all 516 direct draws in both layouts. It checks retained page occupancy, interleaves the four GPU-generated draws, and compares the whole image and guarded packet after the fence. This stock vertex shader observes the first vertex; observing the first instance in a Tower shader requires compiler support. Native Windows qualification runs on the integrated revision. These native provider changes reuse the verified Playground assets and retain their build identity.
+
+### Frozen WebGPU shader modules travel with the three editable Tower projects
+
+Assignment `95b2e936-1087-41a1-b634-f4b3d09c97d6`, host 12. The previous
+Tower-only archive qualification at `fd398a86` remains in the handoff. Its
+paired normal reactor build is `acbb74b56baa72ac4608538df0516a16432ace6b`.
+The supplied three-target compute fixture passed all five SHA-256 checks.
+The shipped reactor reproduced its WebGPU `count.wgsl` byte for byte with the
+ordinary project library root `.tower`. An initial probe omitted that root
+and produced no shader. The corrected probe, failure and raw hashes are retained.
+
+The ordinary full playground build at `dc99fc39c9ad2125fc2d287742ad605706ce08a8`
+ran the shipped checked LLVM reactor on the sources and manifests produced
+by the Tower catalog packager. It assembled nine stages into four logical
+modules for three projects. Each catalog project and its normal ZIP carry
+the WGSL in project metadata. The file tree exposes the Tower stages and
+their manifests. The indirect draw and its fragment binding 1 still use the
+portable guest. The release manifest pins `shader-receipts.json` at
+`caa3ef1dc4cbe30462a03bdb89ce03beb332b4328e779e662a28bd52ca3d51af`.
+
+The two browser workers check the full ordered source namespace, including
+library contents and root, before admitting packaged bytes. This deliberately
+recompiles for an unrelated source edit too. The receipt covers the compiler
+image, application triple, WebIDL/WebGPU provider, output and compiler profile,
+logical module, source entry, stage, device entry, binding and clip-Y setting.
+An archived digest can select only a matching release-approved module. A
+selected editable LLVM compiler emits its own output. A missing or damaged
+receipt, missing module or stale key runs the checked compiler on the current
+sources. The other target-selector and native provider assignments retain
+their own implementation and qualification.
+
+On a Ryzen 5 5600X with Node 24.22.3, the shader-resolution measurement used
+one caller, a loopback release server and a separate process for each
+project/mode. Every result matched the same four output digests. The table
+gives medians of five calls following one cold call, plus whole-process peak
+RSS. Live calls included loading the release compiler as each fresh shader
+execution does. Packaged calls reused the worker's verified receipt.
+
+| Project | Live / packaged wall ms | Live / packaged process CPU ms | Live / packaged peak RSS KiB |
+| --- | ---: | ---: | ---: |
+| Compute and indirect draw | 532.81 / 1.91 | 871.78 / 3.96 | 330772 / 91768 |
+| Bound vertex colors | 505.93 / 1.93 | 821.50 / 3.95 | 318364 / 91612 |
+| Perspective triangle | 505.57 / 2.02 | 807.39 / 4.18 | 325248 / 92192 |
+
+Cold live resolution took 565–585 ms and cold packaged resolution 32–36 ms.
+The scope of these measurements ends at resolving checked WGSL. GPU and guest
+times are outside the measured interval. The native compiler, worker-count
+comparisons, editable compiler generations and native sanitizer receipts
+retain their original build identities in the first qualification archive.
+The new code uses the browser JavaScript/Web Crypto and Node release
+boundaries. It adds no native code or thread-pool implementation.
+
+The normal release used `TOWER_REQUIRE_THREADS=1 TOWER_REQUIRE_BACKENDS=1 npm run build`
+with the checked-in bootstrap's Tower asset packager. The source reconciles
+published main `17c6434b`. The unmodified target packs, support archives and
+25 first-edit object receipts matched the paired release. The site restored
+from the current Pages parent `59d2fe1eb9d3455bf9b06716f8e9e1dd64bed310`
+to commit `9d7f065809033b8fcb00d05a0f006583c1f8244c`, tree
+`c313935b7f68ed1a92161c92cae1de3e3a536b67`. All 181 checksummed assets
+matched the local distribution. Publication and the live Jenkins build belong
+to the rendering manager.
+
+On Chromium 159.0.8154.6, the gallery passed 18/18 desktop and emulated
+Pixel 7 cases with one Playwright worker and zero retries. The configured
+nonfallback adapter was NVIDIA Lovelace on the RTX 4070 Ti, driver
+595.99.02. On both viewports the stock bound-color module rendered with
+zero calls to `tw_llvm_wgsl` in Graph, Fast and Wasm; a reopened stock ZIP
+also made zero calls in the dedicated graphics worker. Each backend created
+one shader module and submitted once. Forged WGSL with a new self-declared
+digest, a different graphics API, a damaged release receipt, a library edit
+and a missing package each caused two real stage compilations per executing
+backend. Bound pixels stayed `c50b39ff` and `119bf5ff`. The stage-only
+compute edit produced zero vertices. The perspective test compared the
+full 64×32 frame to the CPU reference, then reported
+`smooth_fragment.tower:5:12` on an invalid return with zero submissions.
+Repair reproduced the original frame. Stored raw shaders remained exportable;
+the archived invalid path and mixed project made zero module and submit calls.
+
+The 12 packaging and project tests passed. The ordinary hosted verifier
+fetched the independently restored stage over loopback, matched its 181
+assets and passed desktop, mobile emulation and default Linux target checks.
+No physical phone, live Pages deployment or follow-up Jenkins run was used.
+Public main advanced during verification to `e1b637f7` with a new packaged
+script image and compiler changes. The preceding browser and asset checks
+identify the frozen build at `dc99fc39` only.
