@@ -359,7 +359,7 @@ struct VkRenderingInfo {
     pStencilAttachment: VkRenderingAttachmentInfo*;
 }
 
-struct VkMemoryBarrier {}
+struct VkMemoryBarrier { sType: u32; pNext: void*; srcAccessMask: u32; dstAccessMask: u32; }
 
 struct VkBufferMemoryBarrier {
     sType: u32;
