@@ -167,6 +167,32 @@ and fragment functions, creating render/compute pipeline states and uploading
 initial buffer bytes. Supply the existing Cocoa strings, descriptors and
 error pointers. The caller owns references returned by `new` methods.
 
+## Shader assets for a selected target
+
+Tower is the authoring language for new shaders. An application requests a
+logical module and entry from its selected graphics provider. For packaging,
+the target includes the application triple **and** the graphics API. For
+example, `x86_64-pc-windows-msvc` can use Vulkan or D3D12. The same CPU
+triple and the same Tower source can require two different shader artifacts.
+The compiler host can differ from both deployment targets.
+
+| Deployment target and API | Artifact the package should carry | Current implementation |
+| --- | --- | --- |
+| Browser Wasm with WebIDL and WebGPU | Compiler-generated WGSL for `createShaderModule` | The browser compiler emits WGSL from checked Tower stages. Bundling these outputs and the matching editable sources is in progress. |
+| Linux, Windows or macOS with Vulkan | SPIR-V validated for the selected Vulkan environment | The native driver emits Vulkan 1.1 SPIR-V. The deployment device must support the selected features and resource layout. |
+| Windows with D3D12 | Compiled shader bytecode for the selected shader model | The D3D12 sample uses compiled `.cso` assets. Record the compiler and bytecode profile for each build. |
+| Apple platforms with Metal | A Metal library compiled for the selected Apple SDK and deployment target | The Mac sample currently ships generated Metal source and compiles it when opening the device. Offline library packaging remains in progress. |
+
+The project package should record the application target, API, shader profile,
+logical module, stage, device entry point, and resource layout alongside the
+artifact digest. A build must account for the Tower source and transitive
+imports, compiler and translation tools, and target options such as vertex
+coordinate convention. An edit invalidates the affected compiled stages.
+At load time a missing or incompatible target artifact must identify the
+requested module and target. Changing backend on the same machine must select
+that backend's corresponding artifacts. This is the contract for the common
+packager under development.
+
 ## Selecting a recording provider
 
 Use the provider-aware native compiler with the checked catalog. The
