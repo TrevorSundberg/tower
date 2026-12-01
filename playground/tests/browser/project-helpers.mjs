@@ -57,7 +57,8 @@ export async function saveLegacyScript(context) {
     const catalog = await (await page.request.get('/examples.json')).json();
     const {files, stdin} = catalog.find(project => project.id === 'example:script_import');
     files[0].text = await readFile(new URL('../../../scaffolding/tests/script_project_legacy/browser_host.tower', import.meta.url), 'utf8');
-    const project = newProject('Saved script host', (await savedProject(page)).builtins, files);
+    const bedrock = await readFile(new URL('../../../scaffolding/tests/script_project_legacy/bedrock.tower', import.meta.url), 'utf8');
+    const project = newProject('Saved script host', {...(await savedProject(page)).builtins, bedrock}, files);
     project.stdin = stdin;
     await page.locator('#file').setInputFiles({name:'saved.zip', mimeType:'application/zip',
       buffer:Buffer.from(await exportProject(project).arrayBuffer())});

@@ -4,7 +4,6 @@ import path from 'node:path';
 import {homedir} from 'node:os';
 import {refreshCompilerSources} from '../src/projects.mjs';
 import {selectedCases, moduleHost, moduleText as copyText} from './module_case_host.mjs';
-import {runToEnd} from '../src/tower-host.mjs';
 import {guestString} from './guest_text.mjs';
 
 const scaffolding = new URL('../../scaffolding/', import.meta.url);
@@ -19,34 +18,40 @@ function towerFiles(root, dir = '') {
   return files;
 }
 
-let paths, available, source, matches, project, recipe, parser;
+let paths, available, source, offsets, project, recipe, parser;
 const resolved = new Set();
 const check = selectedCases('module_path_names_cases', {
   path_count: () => paths.length,
   path_source_count: () => available.size,
   path_name: (ctx, index) => copyText(ctx, paths[index]),
-  path_import_resolves(ctx, importer, text) {
-    const file = guestString(ctx, importer), declaration = guestString(ctx, text);
-    const key = path.posix.dirname(file) + '\0' + declaration;
+  path_read_imports(ctx, name) {
+    source = readFileSync(available.get(guestString(ctx, name)), 'utf8');
+    offsets = [];
+    let start = 0;
+    for (const line of source.split('\n')) {
+      // Project-owned imports begin at column zero. Bedrock reads the
+      // complete declaration at that position, including multiline imports.
+      if (line.startsWith('import') && !line.slice(6, 7).trim()) offsets.push(start);
+      start += line.length + 1;
+    }
+    return offsets.length;
+  },
+  path_import_resolves(ctx, importer, index) {
+    const file = guestString(ctx, importer), suffix = source.slice(offsets[index]);
+    const newline = suffix.indexOf('\n'), line = newline < 0 ? suffix : suffix.slice(0, newline);
+    const key = path.posix.dirname(file) + '\0' + line;
     if (resolved.has(key)) return true;
     parser.configureModules({entry:file});
-    const handle = parser.createBedrock(declaration);
+    const handle = parser.createBedrock(suffix);
     try {
-      const {events, end} = runToEnd(parser, handle);
-      if (end.status !== 'done' || !parser.dependencies().every(input => available.has(input))) return false;
-      const name = events.flatMap(event => event.nodes ?? []).find(node => node.role === 'name');
+      const step = parser.step(handle), root = step.nodes?.[0];
+      if (root?.label !== 'ImportDeclaration' || !parser.dependencies().every(input => available.has(input))) return false;
+      const name = step.nodes.find(node => node.role === 'name');
       if (!name || name.production === null) return false; // Project-owned code uses unquoted imports.
-      resolved.add(key);
+      if (root.end <= Buffer.byteLength(line)) resolved.add(key);
       return true;
     } finally { parser.destroy(handle); }
   },
-  path_read(ctx, file) { source = readFileSync(available.get(guestString(ctx, file)), 'utf8'); },
-  // Run the supplied ECMAScript multiline expression on the actual file.
-  path_scan(ctx, expression) {
-    matches = Array.from(source.matchAll(new RegExp(guestString(ctx, expression), 'gm')));
-    return matches.length;
-  },
-  path_capture: (ctx, index, group) => copyText(ctx, matches[index][group]),
   upgrade_open(ctx, saved, update) {
     const read = pointer => {
       const name = guestString(ctx, pointer);
@@ -74,7 +79,7 @@ test('every owned Tower source path has an ordinary dotted import spelling', asy
   // Empty module bodies isolate each declaration's ordinary path resolution.
   parser = await moduleHost({project:{library:'.', files:files.concat(registry).map(path => ({path, text:''}))}});
   try { await check('owned_paths', 2000); }
-  finally { parser.close(); resolved.clear(); parser = paths = available = source = matches = undefined; }
+  finally { parser.close(); resolved.clear(); parser = paths = available = source = offsets = undefined; }
 });
 
 test('compiler project upgrades retire unchanged old names and preserve edits', async () => {

@@ -170894,3 +170894,78 @@ The native path selection passed, including a two-parent import, wrong case,
 a duplicate alias and a real ordinary module under the script directory.
 The initial loopback Chromium selections passed the edited worker sequence,
 the stock example (21 from both engines), and two saved-project checks.
+
+The Linux package uses a common lexical directory for parent-relative roots
+and checks physical containment before writing. A regression installs
+`../score.tower` and its child beside a runnable host. Removing the child
+makes the next compilation fail and leaves the previous executable usable.
+Renaming the import and restoring its source installs the new child. A mixed
+package called the same source through its qualified name and a saved session
+descriptor and returned 84. A plain import of the session library with no
+descriptor returned 42 and omitted the service archive. Touching the explicit
+object, the selected script archive and the selected host runtime separately
+rebuilt the executable exactly once apiece. The object-only rule stayed clean.
+
+The Linux x64 build used source 99d122f4, Debian 12, LLVM 19.1.7 and
+predecessor 45cf8ad4. An extracted SDK gave the binary a scratch RUNPATH.
+PRoot opened the LLVM files but failed the build script's path check.
+After the normal build, patchelf set the standard /usr/lib/llvm-19/lib
+RUNPATH. All 100 pinned members passed sha256sum. A clean build through
+the new default pin reproduced every resource and the pre-relocation
+executable f2f6e578. The relocated executable SHA-256 is
+022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688.
+A later rebase incorporated journal changes only. The source candidate keeps
+the original build commit as a merge parent.
+
+The path audit formerly read the modifier and module name as one filename.
+It now feeds each import to Bedrock with the actual path inventory and empty
+module bodies. All 35 module selections and 14 Bedrock selections passed.
+Chromium exercised a cold import, cached wrapper, wrong case, rename,
+missing and repaired transitive dependency, ordinary import switch and the
+user-visible call. Saved descriptor archive tests include the predecessor
+Bedrock grammar. The native package control intentionally produces a failed
+rename and a missing-module diagnostic before retrying.
+
+Host 4 was an i7-11700KF, 8 cores/16 threads with a 7.68-CPU quota and
+80,060,874,752-byte memory ceiling. GNU time measured fresh processes
+on warm files, one at a time under the host timing locks. Each successful
+comparison checked literal 42. Five matched ordinary-import samples at
+one/four workers had median wall seconds 0.16/0.18 before and 0.16/0.19
+after on the small input. With 256 additional functions those medians
+were 0.17/0.19 before and 0.18/0.20 after. On the candidate the script
+form had the same wall medians as ordinary imports at both sizes.
+Three matched legacy package samples gave 0.56/0.59 before and 0.57/0.61
+after. Four workers took longer on these inputs. Small serial median peak
+RSS rose from 82,404 to 83,260 KiB. Separate glibc allocation tracing on
+that input measured 324,275,718 versus 335,414,100 cumulative heap bytes,
+and 20,390,460 versus 20,985,215 peak bytes. Ordinary requests process the
+larger declaration grammar too. The evidence contains every wall/CPU/RSS
+sample and allocation trace. The first legacy timing selected a mixed
+host requiring the new syntax. It failed on the baseline; the successful
+comparison used the same legacy-only host on both compilers.
+
+ASan with leak detection and TSan instrumented parser nodes, source
+formatting and the Linux driver on the executable packaging entry at one
+and four workers. Both widths returned 42. Link maps identify the release
+allocator and pthread transport in libtower-compiler-memory.a. One TSan
+startup failed the host personality check before main; the retry passed.
+The Tower instrumentation tool supports address and thread passes. UBSan
+coverage and exhaustive interleaving coverage remain open.
+
+The first browser generation used the Git Pages recipe. The public host
+reported revision 219f19c5 with newer watcher rows. For the final candidate
+the Tower packager enumerated 873 current sources. The generation used
+those sources, 22 current dependency fixtures, 26 matching wrappers, the
+existing Pages support archives and the hosted observer export. WASI SDK 34
+built the stock and threaded reactors. The editable compiler rebuilt all 25
+units and three reactors and passed its generation checks. The 921-row
+recipe includes the published watcher changes and current provider modules.
+Its SHA-256 is 59f45243fb52b49994bd11c6d27bb9ad191566c1fc65b3bf2e8dc5053afc55d8.
+The established loopback verifier checked all 153 served files, desktop,
+mobile emulation and Linux defaults. Eight focused browser selections
+passed on those bytes. The dedicated worker accepted the self-built
+standard reactor for the complete edit sequence. Pages candidate e0619e34
+retains Git Pages parent 45724efe and its publication receipt. Its manifest
+is 3650dc9a4caf42cf0df898ce7ce10048eb249493e2fea7350a1c0e8ac5ded3a3.
+The public installation was observed separately. The manager owns
+integration, publication and hosted verification of the candidates.

@@ -43,14 +43,9 @@ test() {
             continue;
         }
 
-        path_read(file);
-        // Select the project's top-level import declarations. The Bedrock
-        // parser and module loader check their names against the source tree.
-        var imports = path_scan("^import\\s+[^;]*;");
+        var imports = path_read_imports(file);
         for (var j: usize = 0; j < imports; j++) {
-            var declaration = path_capture(j, 0);
-            defer free(declaration);
-            assert(path_import_resolves(file, declaration), declaration);
+            assert(path_import_resolves(file, j), file);
         }
     }
 }

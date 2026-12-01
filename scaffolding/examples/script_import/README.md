@@ -1,6 +1,25 @@
 # An editable Tower module in a native Linux executable
 
-The host declares an executable-relative script in ordinary Tower source.
+The playground example imports a script as a module and calls its function
+with the first byte from standard input.
+
+```tower
+import library.platform;
+import script scripts.score;
+
+var first: u8 = 0;
+if platform_read(0, &first, 1) == 1 {
+    print(score.script_entry(&first));
+}
+```
+
+With the example input `P0`, the program prints `21`. The module also imports
+its sibling `offset.tower`. [Playground host](browser_host.tower) · [Score module](scripts/score.tower)
+
+## Loading a saved descriptor through the session API
+
+The native session example declares its executable-relative script descriptor
+using the spelling supported by saved projects.
 
 ```tower
 import library.script_import;

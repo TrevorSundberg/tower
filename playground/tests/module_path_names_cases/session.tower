@@ -6,13 +6,9 @@ extern fn path_source_count(): usize;
 
 extern fn path_name(index: usize): u8*;
 
-extern fn path_import_resolves(file: u8*, declaration: u8*): bool;
+extern fn path_read_imports(file: u8*): usize;
 
-extern fn path_read(file: u8*): void;
-
-extern fn path_scan(expression: u8*): usize;
-
-extern fn path_capture(index: usize, group: usize): u8*;
+extern fn path_import_resolves(file: u8*, index: usize): bool;
 
 extern fn upgrade_open(project: u8*, recipe: u8*): void;
 
