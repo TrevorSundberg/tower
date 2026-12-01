@@ -327,6 +327,11 @@ $env:HOST = '0.0.0.0'
 npm run serve
 ```
 
+Choose **Guarded word transform** and press **Execute** to run nine compute
+workgroups. The Graphics panel reports **Compute submission complete** after
+the 304-byte readback matches the CPU calculation. In `transforms.tower`,
+change `x * 17` to `x * 19` and execute again to compile the edited stage.
+
 Choose **Compute and indirect draw** or **Bound vertex colors** in the project
 selector. The file tree includes `main.tower`, `draw.shader.json` and the editable
 Tower stage sources. **Execute** compiles the Tower entry and displays the frame in the
