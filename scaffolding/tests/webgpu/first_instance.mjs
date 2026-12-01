@@ -5,10 +5,13 @@ import {join} from 'node:path';
 import {chromium} from '../../../playground/node_modules/playwright/index.mjs';
 
 const [site, reference, output, mode] = process.argv.slice(2);
-if (!output || (mode && !['parent','stock'].includes(mode)))
-  throw Error('Usage: node first_instance.mjs SITE MERGED_NATIVE_DIRECTORY OUTPUT [parent|stock]');
+if (!output || (mode && !['parent','stock','location15'].includes(mode)))
+  throw Error('Usage: node first_instance.mjs SITE MERGED_NATIVE_DIRECTORY OUTPUT [parent|stock|location15]');
 const main = await readFile(new URL('first_instance.tower', import.meta.url), 'utf8');
-const vertex = await readFile(new URL('../../examples/shader_indirect/shaders/instance_vertex.tower', import.meta.url), 'utf8');
+const stageRoot = new URL('../../examples/shader_indirect/shaders/', import.meta.url);
+const location = mode === 'location15' ? 15 : 0;
+const vertex = await readFile(new URL(location ? 'location_vertex.tower' : 'instance_vertex.tower', stageRoot), 'utf8');
+const fragment = location ? await readFile(new URL('location_fragment.tower', stageRoot), 'utf8') : null;
 await mkdir(output, {recursive:true});
 const browser = await chromium.launch({args:['--enable-unsafe-webgpu','--enable-webgpu-developer-features',
   '--ignore-gpu-blocklist','--enable-features=Vulkan','--disable-vulkan-surface','--use-angle=vulkan']});
@@ -58,7 +61,7 @@ try {
       process.exitCode = 2;
       continue;
     }
-    const result = await page.evaluate(async ({main,vertex,which}) => {
+    const result = await page.evaluate(async ({main,vertex,fragment,which}) => {
       const json = async path => (await fetch(path)).json();
       const stock = (await json('examples.json')).find(example => example.id === 'example:gpu_indirect');
       const names = await json('builtins.json');
@@ -67,6 +70,7 @@ try {
       const files = stock.files;
       if (which !== 'stock') {
         files.find(file => file.path === 'flat_vertex.tower').text = vertex;
+        if (fragment) files.find(file => file.path === 'flat_fragment.tower').text = fragment;
         if (which !== 'signature') {
           let text = main;
           if (which.endsWith('1')) text = text.replace('instances: u32 = 3','instances: u32 = 1')
@@ -96,8 +100,9 @@ try {
         const pixels = ctx.getImageData(0,0,canvas.width,canvas.height).data;
         return {trace,summary,workerMs,shaders:reply.compiled.shaders,pixels:new Uint8Array(pixels.buffer).toBase64()};
       } finally { worker.terminate(); }
-    }, {main,vertex,which});
+    }, {main,vertex,fragment,which});
     const {pixels,shaders,...record} = result;
+    if (shaders?.[0].varyings) record.varyings = shaders[0].varyings;
     await writeFile(join(output,which+'.json'),JSON.stringify(record,null,2)+'\n');
     if (which === 'signature') {
       assert.match(result.error ?? '',/expected exported fn\(i16, position\*\): void/);
@@ -113,8 +118,15 @@ try {
     adapter = trace;
     if (which === 'stock') continue;
     assert.match(shaders[0].wgsl,/@builtin\(instance_index\)/);
-    assert.match(shaders[0].wgsl,/struct Output_flat_vertex[^}]*@location\(0\) @interpolate\(flat\) value: u32/);
-    assert.match(shaders[0].wgsl,/@fragment fn flat_fragment\(@location\(0\) @interpolate\(flat\) v1: u32\) -> @location\(0\)/);
+    const varying = `@location(${location}) @interpolate(flat)`;
+    const vertexOutput = shaders[0].wgsl.match(/struct Output_flat_vertex\s*\{([^}]*)\}/);
+    assert.ok(vertexOutput?.[1].includes(varying + ' value: u32'));
+    assert.ok(shaders[0].wgsl.includes(`@fragment fn flat_fragment(${varying} v1: u32) -> @location(0)`));
+    if (location) {
+      const contracts = new Map(record.varyings);
+      assert.equal(contracts.get('flat_vertex'), 'flat u32 at 15');
+      assert.equal(contracts.get('flat_fragment'), 'flat u32 at 15');
+    }
     const indirect = which.startsWith('mixed');
     assert.equal(trace.direct,indirect ? 516 : 520);
     assert.equal(trace.indirect,indirect ? 4 : 0);

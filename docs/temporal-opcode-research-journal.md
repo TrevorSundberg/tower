@@ -178725,3 +178725,9 @@ public, and the Pages baseline contains concurrent rendering work. Assignment
 0806ea03 investigates the measured transition from the shipped LLVM generator
 0c48fe37 to the first rebuilt generator 393f0c3e. Browser timings and outputs
 came from the worker; the manager performed artifact and receipt checks only.
+
+### Combined browser release for instance indices, flat location 15 and indexed storage
+
+Host 11 froze source `01a73896daea62051e6b90579cb38c84e3f97dee`, a descendant of published rendering source `76928d08`. Pages parent `014d037a77fde057e580b0182f11334864c0e1ce` supplied the indexed compiler, seven target packs and the comparison catalog. All 185 parent assets matched manifest SHA-256 `c5a2ac2ac701ecb223339b3df00161ef70d8be4b6387798ffcf4030a148acbc1`. The earlier location-0 overlay `1fce8b8e` and its evidence archive `cd0b8017f591023ac70e22880951937dd0c685c29ccd6dd09e4197dd37e07f88` retain their original identities.
+
+The combined hardware check uses the same direct guest, 720 × 450 native images and 284-byte guarded packets at both flat locations. The optional `location15` argument to `scaffolding/tests/webgpu/first_instance.mjs` loads both attributed Tower stages and checks their compiler-reported interface and fragment attachment. The published shader tool archive (`248de1cb…`) passed both checksum inventories. Its native driver re-emitted the two checked-in location-15 Tower sources byte for byte against the published SPIR-V modules, and both passed Vulkan 1.1 validation. The indexed parent passed its shipped ZIP through open, edit, rejected edit, repair and reopen. The CPU oracle for the original and edited multipliers independently reproduced `42109dec…` and `adfb943d…`.
