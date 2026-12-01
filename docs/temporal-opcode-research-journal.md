@@ -178849,6 +178849,101 @@ cross-compiled ARM object from x86. Edit a shared helper and check that its
 requested variants invalidate while unrelated artifacts remain reusable.
 Shader creation continues to consume code already in memory.
 
+### An AArch64 object selected from an x86-64 Linux build
+
+Rendering assignment `137e4d60-4963-43d3-b7b5-189d29b0bad9` on host 2 used
+`8f341138bc7b27e2fe36fed76af8b33c3e148e93`, based on `d50355be` and containing
+the `0323b8ae` selector released at `d2fede7b`. The [fixture and replay](../scaffolding/examples/compiled_object/README.md)
+use the Linux ARM64 triple from the existing target pack. The driver opens the
+producer target before semantic checking. A synchronous interpreter invocation
+resolves the exported selector, including a forward call and a module alias.
+Its invocation scratch closes after resolving the declaration. The request's
+semantic program keeps the declaration and function index live through LLVM
+emission. The existing Foundation execution walk starts from this one binding.
+It retains the same function slots and follows call and function-value bindings
+without changing the source entities. Shader emission still uses the checked
+selection. Ordinary library emission still starts at all public roots.
+
+The x86-64 Tower application packaged the 560-byte ELF64 little-endian
+AArch64 relocatable in a GNU archive. Extraction reproduced SHA-256
+`08215faae0a171a8ab358a091a92b0dec3ca4980b01e9463a14e714745670037`.
+The only defined global was `transformed`. LLVM inlined the multiply by three
+into a shifted add, added five and returned. All 12 instruction bytes and
+the raw LLVM function body matched ordinary AArch64 library compilation.
+At `--no-optimize` the selected object contained a local 44-byte
+`tower.fn.scale` and a 60-byte `transformed` with a resolved direct branch
+to the helper. Two `R_AARCH64_PREL32` unwind relocations referred to `.text`.
+There were no unresolved helper symbols. The optimized object had zero
+relocations. The selector and sibling export were absent in both objects.
+The x86-64 application's depfile, unstripped symbol table and archive round
+trip confirm that it packages the bytes without compiling the producer for x86.
+
+QEMU user-mode ran a statically linked Tower caller on the selected archive,
+the unoptimized member and the ordinary AArch64 object. Each printed 5, 26
+and -7, as did a separately requested x86-64 native reference on the host.
+Changing only the producer's additive constant rebuilt the object and archive
+and returned 7, 28 and -5. Subsequently editing only the helper multiplier
+returned 7, 35 and -9. The packager's executable digest stayed fixed. A second
+Make invocation was clean after each edit. Touching only the x86 link runtime
+rebuilt the packager once and left the AArch64 object current. These were fresh
+compiler requests with module depfiles. No document, semantic world or checked
+result was retained across edits.
+
+An absent object target, an incomplete triple, a non-GNU producer ABI, an
+unknown selector, a function with the wrong selector signature and hardware
+float lowering for the AArch64 producer all returned nonzero. Passing the
+artifact as an x86 link input reported `unsupported ELF profile or relocation:
+transformed.o`. The linker does not distinguish a machine mismatch in that
+message. The initial package fixture failed checking until it imported the
+Tower byte operations directly. Ordinary full-module objects matched the
+base byte-for-byte at both optimization settings. The shader comparison
+covered selected WGSL and Vulkan SPIR-V and their manifests, plus the direct
+WGSL entry. The SPIR-V passed the Vulkan 1.1 validator.
+
+Two four-lane builds from the checked-in Linux x64 bootstrap on the candidate
+sources produced driver SHA-256
+`8bc603b21845ea048d3123c3149012322c63d6a41efe26bdacd2425be11aff98`.
+The baseline build on the same machine and extracted Debian LLVM 19.1.7
+toolchain produced `d8e1bf99bc4ff42b4f38078f255b989236f3d9ff9f69dfdcc4ca0fb88f7a1e84`.
+The binary runpath contains the assignment's LLVM directory. For replay
+elsewhere use the matching LLVM DSO through the loader search path. The
+archive includes source and toolchain inventories, raw IR, objects, disassembly,
+executables, diagnostics and command logs.
+
+On an Intel Core Ultra 9 285K, 24 visible cores and 11.52 CPU quota, two host
+timing locks serialized the fresh compiler processes. Affinity was 0–3. Each
+case used warm file pages, one warm-up and three measured runs with output
+comparison. The larger input additionally imported the ordinary parser unit.
+The table shows median elapsed seconds, user plus system seconds and peak KiB.
+Base and candidate full-module output matched at both widths. Selected output
+matched the original small artifact even with the parser unit imported.
+
+| Input and jobs | Base full module | Candidate full module | Candidate selected |
+| --- | --- | --- | --- |
+| Small, 1 | 0.15 / 0.14 / 89292 | 0.15 / 0.14 / 89716 | 0.14 / 0.13 / 89596 |
+| Small, 4 | 0.20 / 0.20 / 93636 | 0.20 / 0.19 / 94940 | 0.20 / 0.19 / 93080 |
+| Parser, 1 | 8.85 / 8.83 / 789296 | 8.84 / 8.84 / 788988 | 5.00 / 4.99 / 700300 |
+| Parser, 4 | 8.43 / 10.18 / 803440 | 8.47 / 10.01 / 804892 | 4.59 / 6.37 / 704732 |
+
+The parser fixture's full object was 828,696 bytes. Selecting one declaration
+saved backend work while the frontend still checked the imported parser.
+Separate serial glibc heap measurements of the candidate reported 8,527,779,296
+cumulative bytes for full emission and 6,883,452,560 for selected emission.
+Both peaked at 643,572,328 heap bytes. At four jobs the small selection slowed
+down and recorded 506 median voluntary switches against one at width one.
+The parser selection improved from 5.00 to 4.59 s while using more CPU time.
+
+The Tower LLVM instrumentation tool instrumented the production driver, backend,
+host-services and Linux worker units for address and thread checks. Their link
+maps retain the `host.a(runtime-allocate.o)` allocator and Linux work transport.
+At widths one and four each instrumented compiler completed its normal CLI
+request and produced the same object bytes with no sanitizer diagnostic.
+Ordinary builds also reproduced the selected bytes in eight fresh runs each at
+one, four and eight jobs. Other compiler units and LLVM were uninstrumented in
+these focused checks. Source-level UBSan is unsupported. AArch64 execution used
+QEMU 7.2.22. Physical ARM, GPU execution, retained per-symbol caching and
+runtime compilation were outside this test.
+
 ### Default scalar floating-point instruction selection
 
 Prefer hardware instructions by default wherever the selected target can
