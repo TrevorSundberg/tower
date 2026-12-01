@@ -171556,6 +171556,19 @@ files. The full predecessor/successor byte gate and the Graph source-trace
 tests run on the project CI worker. The source map and diagnostic checks
 above do not measure runtime performance.
 
+Jenkins #194 at `e5a337e7f` passed the complete original bootstrap gate on
+linux-1-vast-63373646, including all four interpreter and semantics targets,
+the symbol checks and explicit grammar inputs. The subsequent Node suite
+reported 511 passes, two skips and four failures. Both the portable and
+LLVM runs for `comptime_cycle` and `comptime_defer_cycle` observed rejection
+of the negative subject. The separate positive assertion project then
+reported a dependency cycle of its own at byte 199 or 206. The site did
+not deploy. The manager delivered the source map, tiny reproductions and
+#193 comparison to active repair 480010ae on slot 9. The upload receipt
+matched SHA-256 `a3819ab4afda9e07db1067be0d5ea068c2aff07d0a3220ea6196caa6a12c1f5b`.
+Focused runtime branch and sanitizer qualification is queued as ed0a390d.
+[Jenkins #194](https://kinmenkill.com/agents/jenkins/job/tower/194/console)
+
 ### Hosted Base64 and editable script archive acceptance
 
 The coordinator delivered worker 194149c8's final 9151676-byte packet
