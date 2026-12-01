@@ -319,6 +319,11 @@ function(tower_driver_integrate)
         endif()
         list(APPEND scalar_tests ${test}-link ${test}-repair)
       endforeach()
+      add_test(NAME tower-temporal-body-snapshot-escape COMMAND towerc
+        "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/temporal_body_snapshot/escape.tower" --jobs 1
+        --library --execution-profile "${frame_fixture}/execution.profile" -o "${work}/escape.o")
+      set_tests_properties(tower-temporal-body-snapshot-escape PROPERTIES WILL_FAIL TRUE)
+      list(APPEND scalar_tests tower-temporal-body-snapshot-escape)
       set_tests_properties(${scalar_tests}
         PROPERTIES TIMEOUT 90 LABELS "native;focused;temporal")
     endif()

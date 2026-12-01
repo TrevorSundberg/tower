@@ -3,6 +3,7 @@ import codegen_types;
 import context;
 import bindings;
 import text;
+import .library.vector;
 import .compiler.foundation_types;
 import import_bindings;
 
@@ -51,6 +52,9 @@ struct TemporalLowering {
     memmove: void*;
     site_kind: u32;
     next_site: u64;
+    origins: vector(BackendAssociation);
+    allowed: vector(BackendAssociation);
+    fields: vector(TemporalField);
     frame: void*;
 }
 
@@ -83,11 +87,160 @@ fn temporal_private_snapshot(t: TemporalLowering*, call: void*): bool {
         && LLVMConstIntGetZExtValue(count) == LLVMABISizeOfType(t.backend.layout, LLVMGetAllocatedType(destination));
 }
 
+extern fn LLVMStoreSizeOfType(layout: void*, type: void*): u64;
+
+// The proof runs on intact mem2reg IR before any recording hook replaces a
+// load. A field fact lives from its pointer store to its next complete write.
+// SSA aliases (readbacks and single-call formals) live through lowering.
+extern fn LLVMGetInstructionParent(instruction: void*): void*;
+
+struct TemporalField {
+    owner: void*;
+    offset: u64;
+    target: void*;
+}
+
+struct TemporalAddress {
+    owner: void*;
+    offset: u64;
+    exact: bool;
+    alias: bool;
+}
+
+fn temporal_address(t: TemporalLowering*, value: void*): TemporalAddress {
+    var address: TemporalAddress = { exact: true, ..default };
+    loop {
+        var origin = backend_find(&t.origins, value);
+        if origin != null {
+            address.alias = true;
+            value = origin;
+            continue;
+        }
+        if LLVMIsAInstruction(value) == null { return address; }
+        var op = LLVMGetInstructionOpcode(value);
+        if op == TemporalAlloca { address.owner = value; }
+        if op != TemporalGEP { return address; }
+        if LLVMGetNumOperands(value) == 2 && LLVMGetGEPSourceElementType(value) == t.backend.i8
+            && LLVMIsAConstantInt(LLVMGetOperand(value, 1)) != null {
+            var step = LLVMConstIntGetZExtValue(LLVMGetOperand(value, 1));
+            if address.offset + step < address.offset { address.exact = false; }
+            address.offset += step;
+        } else { address.exact = false; }
+        value = LLVMGetOperand(value, 0);
+    }
+}
+
+fn temporal_within(t: TemporalLowering*, address: TemporalAddress, width: u64): bool {
+    if !address.exact || address.owner == null { return false; }
+    var count = LLVMGetOperand(address.owner, 0);
+    var size = LLVMABISizeOfType(t.backend.layout, LLVMGetAllocatedType(address.owner));
+    return LLVMIsAConstantInt(count) != null && LLVMConstIntGetZExtValue(count) == 1
+        && address.offset <= size && width <= size - address.offset;
+}
+
+fn temporal_refuse(t: TemporalLowering*): void {
+    backend_fail(t.backend, "Temporal scalar profile cannot trace an escaping or merged address of stack storage");
+}
+
+fn temporal_field_access(t: TemporalLowering*, instruction: void*, store: bool, entry: void*): void {
+    var operand = LLVMGetOperand(instruction, 0);
+    var address = temporal_address(t, store ? LLVMGetOperand(instruction, 1) : operand);
+    var value = store ? operand : instruction;
+    var width = LLVMStoreSizeOfType(t.backend.layout, LLVMTypeOf(value));
+    var pointer = LLVMGetTypeKind(LLVMTypeOf(value)) == TemporalPointerType;
+    if address.alias && !temporal_within(t, address, width) { temporal_refuse(t); return; }
+    for (var i: usize = 0; i < t.fields.length; i++) {
+        var field = t.fields.data[i];
+        if address.owner != field.owner { continue; }
+        if !temporal_within(t, address, width) { temporal_refuse(t); return; }
+        if address.offset + width <= field.offset || address.offset >= field.offset + convert(u64, t.backend.pointer_bytes) { continue; }
+        if address.offset != field.offset || width != convert(u64, t.backend.pointer_bytes) || !pointer {
+            temporal_refuse(t); return;
+        }
+        if store { t.fields.length--; t.fields.data[i] = t.fields.data[t.fields.length]; }
+        else { backend_require(t.backend, backend_associate(&t.origins, instruction, field.target)); }
+        break;
+    }
+    if !store || !pointer { return; }
+    var source = temporal_address(t, value);
+    if source.owner == null { return; }
+    // Both objects belong to this invocation. A borrowed destination might
+    // outlive a callee local, even when every address is on a private stack.
+    if source.owner != value || !temporal_within(t, source, 1) || !temporal_within(t, address, width)
+        || source.owner == address.owner || address.alias || LLVMGetInstructionParent(value) != entry
+        || LLVMGetInstructionParent(address.owner) != entry { temporal_refuse(t); return; }
+    var field: TemporalField = { owner: address.owner, offset: address.offset, target: value };
+    backend_require(t.backend, vector_push(&t.fields, field));
+    backend_require(t.backend, backend_associate(&t.allowed, instruction, instruction));
+}
+
+fn temporal_check_block(t: TemporalLowering*, block: void*, entry: void*, borrowed: bool): void {
+    for (var v = LLVMGetFirstInstruction(block); v != null && !backend_failed(t.backend); v = LLVMGetNextInstruction(v)) {
+        var op = LLVMGetInstructionOpcode(v);
+        if op == TemporalStore || op == TemporalLoad {
+            temporal_field_access(t, v, op == TemporalStore, entry);
+        }
+        if op == TemporalBranch && t.fields.length != 0 { temporal_refuse(t); return; }
+        if op != TemporalCall { continue; }
+        var callee = LLVMGetCalledValue(v);
+        if callee == t.memmove {
+            var dest = LLVMGetOperand(v, 0);
+            var src = LLVMGetOperand(v, 1);
+            if temporal_address(t, src).owner != null || temporal_address(t, dest).alias {
+                backend_fail(t.backend, "Temporal frame copy requires two registered ranges or a whole fixed-size private stack destination");
+                return;
+            }
+            if temporal_private_snapshot(t, v) {
+                var i = t.fields.length;
+                while i != 0 {
+                    i--;
+                    if t.fields.data[i].owner == dest {
+                        t.fields.length--;
+                        t.fields.data[i] = t.fields.data[t.fields.length];
+                    }
+                }
+            }
+            continue;
+        }
+        var loan = false;
+        for (var i: u32 = 0; i < LLVMGetNumArgOperands(v); i++) {
+            var actual = LLVMGetOperand(v, i);
+            var address = temporal_address(t, actual);
+            if address.owner == null { continue; }
+            var use = LLVMGetFirstUse(callee);
+            // A single direct call fixes each formal's origin. Other call sites
+            // could require recording the same instruction against guest bytes.
+            if borrowed || LLVMIsAFunction(callee) == null || LLVMIsDeclaration(callee) != 0
+                || LLVMGetLinkage(callee) != TemporalInternalLinkage || LLVMGetNextUse(use) != null
+                || LLVMGetNextBasicBlock(LLVMGetFirstBasicBlock(callee)) != null || !temporal_within(t, address, 1) {
+                var length: usize = 0;
+                backend_fail(t.backend, "Temporal frame private borrow requires a single-site, single-block in-module callee: ");
+                backend_text(&t.backend.error, LLVMGetValueName2(callee, &length));
+                return;
+            }
+            loan = true;
+            backend_require(t.backend, backend_associate(&t.origins, LLVMGetParam(callee, i), actual));
+        }
+        if loan {
+            var child = LLVMGetFirstBasicBlock(callee);
+            // A leaf with no additional stack owners cannot extend a loan.
+            for (var inst = LLVMGetFirstInstruction(child); inst != null; inst = LLVMGetNextInstruction(inst)) {
+                if LLVMGetInstructionOpcode(inst) == TemporalAlloca { temporal_refuse(t); return; }
+            }
+            backend_require(t.backend, backend_associate(&t.allowed, v, v));
+            temporal_check_block(t, child, child, true);
+        }
+    }
+}
+
 fn temporal_stack_uses(t: TemporalLowering*, address: void*): void {
     var b = t.backend;
     for (var use = LLVMGetFirstUse(address); use != null; use = LLVMGetNextUse(use)) {
         var user = LLVMGetUser(use);
         var op = LLVMGetInstructionOpcode(user);
+        if t.origins.length != 0 && LLVMIsAInstruction(address) != null && temporal_address(t, address).alias
+            && LLVMGetInstructionParent(user) != LLVMGetInstructionParent(address) { temporal_refuse(t); return; }
+        if backend_find(&t.allowed, user) != null { continue; }
         if (op == TemporalGEP || op == TemporalLoad) && LLVMGetOperand(user, 0) == address { continue; }
         if op == TemporalStore && LLVMGetOperand(user, 1) == address && LLVMGetOperand(user, 0) != address { continue; }
         if op == TemporalCall && t.memmove != null && LLVMGetCalledValue(user) == t.memmove {
@@ -153,7 +306,7 @@ fn temporal_access(t: TemporalLowering*, instruction: void*, store: bool): void 
         backend_fail(b, "Temporal scalar profile cannot trace volatile or atomic access");
         return;
     }
-    if temporal_stack_address(address) { return; }
+    if temporal_stack_address(address) || (t.origins.length != 0 && temporal_address(t, address).owner != null) { return; }
     var value = store ? LLVMGetOperand(instruction, 0) : instruction;
     var type = LLVMTypeOf(value);
     var kind = LLVMGetTypeKind(type);
@@ -199,7 +352,7 @@ fn temporal_instruction(t: TemporalLowering*, instruction: void*): void {
     var op = LLVMGetInstructionOpcode(instruction);
     if op == TemporalLoad || op == TemporalStore { temporal_access(t, instruction, op == TemporalStore); return; }
     if op == TemporalAlloca || op == TemporalGEP {
-        if temporal_stack_address(instruction) { temporal_stack_uses(t, instruction); }
+        if t.frame == null && temporal_stack_address(instruction) { temporal_stack_uses(t, instruction); }
         return;
     }
     if op == TemporalCall {
@@ -289,6 +442,41 @@ fn temporal_scalar_lower(b: Backend*): bool {
             types[2] = b.pointer_type;
             t.move = LLVMAddFunction(b.module, "temporal_record_move",
                 LLVMFunctionType(LLVMVoidTypeInContext(b.context), &types[0], 4, 0));
+        }
+    }
+    defer vector_dispose(&t.origins);
+    defer vector_dispose(&t.allowed);
+    defer vector_dispose(&t.fields);
+    if framed {
+        for (var i: usize = 0; i < b.functions.length; i++) {
+            var function = b.functions.data[i];
+            if function == null || LLVMIsDeclaration(function) != 0 { continue; }
+            b.source_offset = sem_get(b.source_functions.data[i]).start;
+            var entry = LLVMGetFirstBasicBlock(function);
+            // A borrowed helper already consumed the caller's field state.
+            var use = LLVMGetFirstUse(function);
+            if use != null && backend_find(&t.allowed, LLVMGetUser(use)) != null { continue; }
+            for (var block = entry; block != null; block = LLVMGetNextBasicBlock(block)) {
+                t.fields.length = 0;
+                temporal_check_block(&t, block, entry, false);
+                if backend_failed(b) { return false; }
+            }
+        }
+        // Validate the complete use lists before rewriting any memory access.
+        for (var i: usize = 0; i < b.functions.length; i++) {
+            var function = b.functions.data[i];
+            if function == null || LLVMIsDeclaration(function) != 0 { continue; }
+            b.source_offset = sem_get(b.source_functions.data[i]).start;
+            for (var j: u32 = 0; j < LLVMCountParams(function); j++) {
+                var param = LLVMGetParam(function, j);
+                if backend_find(&t.origins, param) != null { temporal_stack_uses(&t, param); }
+            }
+            for (var block = LLVMGetFirstBasicBlock(function); block != null; block = LLVMGetNextBasicBlock(block)) {
+                for (var v = LLVMGetFirstInstruction(block); v != null; v = LLVMGetNextInstruction(v)) {
+                    if temporal_address(&t, v).owner != null { temporal_stack_uses(&t, v); }
+                    if backend_failed(b) { return false; }
+                }
+            }
         }
     }
     var key = "tower.temporal.site";

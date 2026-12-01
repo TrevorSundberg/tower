@@ -171037,3 +171037,139 @@ saved projects, usable standalone downloads and qualification against
 the generated catalog. Graph source-span tracing remains in fe79535c.
 This publisher change records the review. Runtime timings above belong
 to the worker's fixture.
+### Private program pointer inside the body worker's context
+
+Host 10, assignment `8c3653fa-eb7d-5d63-9596-0c7bb928b521`, started on
+`cbd525a91c0e7a172b92896e9581e19bf86daf64`. The preceding host 4
+archive and its 14 required members passed SHA-256 verification. The
+bundle's registered-to-stack implementation was already in this revision.
+The parent compiler rejected its standalone private link. The ordinary
+compiler emitted the same 2,184-byte context copy, 136-byte program copy
+and pointer store at context offset 32 as the retained prefix.
+
+**Implementation and scope.** The native frame lowering reads the intact
+mem2reg use lists before inserting history hooks. One pass-local table
+identifies live pointer fields by stack allocation and byte offset. Another
+records the referent of a private pointer readback or a borrowed formal.
+The source and destination of a new link must be distinct static allocations
+in the entry block of the same function. Tower emits native-size byte GEP
+indices. The proof checks constant ranges and the allocation extent on
+overlap and borrowed accesses. A pointer overwrite or whole-object snapshot
+kills the old field fact. Full use lists validate escapes before lowering.
+The compiler disposes its LLVM-value indexes at pass exit. The two native
+objects live through the synchronous call. Replay creates them afresh.
+The history keeps the registered reads of both copies.
+
+A borrow currently needs one direct call site, an internal definition with
+one block, no callee alloca, and no nested private borrow. A live embedded
+link across a branch is refused. The focused guest calls a helper through
+the context, overwrites the pointer with a registered one, then branches.
+The ordinary guest and frame guest agreed. An edit to an unused copied
+field reran the callback. Switching to another registered referent, an
+unregistered referent or a new branch with an additional registered load
+trapped repair and preserved the published result. Restoration succeeded.
+A later fresh call took the new branch and read the registered capacity.
+Ten negative fixtures refused and left no object, including publication
+through a borrowed helper, a callee-local pointer written to its caller,
+a returned pointer, merged origins, partial access and unsupported copies.
+
+**Real kernel boundary.** A Tower probe passed the unmodified, promoted
+ordinary semantics module's kernel entry block to the same proof. One
+field fact and one permitted store existed when it reported the call to
+`tower.fn.sem_editor_private`. Both the body and declaration workers call
+this helper. It branches on the editor pointer at context offset 8 and
+uses a 128-byte temporary. Proving such calls across contexts and control
+flow would require more analysis. Attempting the entire semantics unit
+with the frame profile also encountered the separate existing guest
+function-value refusal in `library/work_pool.tower:111:125`. The full unit
+did not produce a framed object.
+
+**Ordinary edit trail.** A three-way merge of each supplied driver-options
+image onto the assigned source retained the current provider options.
+Thirteen saves went through one live import-driven builder on the host
+driver entry. An observation-only service also counted at the first
+statement of both production kernels and exported the retained raw LLVM.
+Its providers stayed out of the SDK. Each accepted save matched cold
+compilation for the full LLVM text, selected object and depfile, 32 build
+objects, two independently built service objects and the 99-file package.
+Each distinct valid image also ran the linked script-import client. The
+radix 10/11 edit changed host option parsing and undo restored it.
+Both rejected images withdrew products, matched the cold diagnostics
+at 30:12 and 31:14, and also failed independent full cold SDK builds.
+
+Each changed valid save entered 156 bodies and 129 lowerings and linked
+once. Both invalid saves entered 151 bodies, zero lowerings and zero
+links. The unchanged repeat entered neither kernel and linked once.
+The same-width comment avoided object emission through the existing IR
+equality check. The shifted guard moved from 79133 to 79190 (+57).
+The counts and delta reproduce host 4. The new proof does not enable
+skipping the real body.
+
+**Measurements.** Debian 12, Ryzen 5 9600X (6 cores, 12 threads,
+11.52 CPUs of quota), Debian LLVM/Clang 19.1.7, Linux x64 public pin,
+four setup lanes on CPUs 2–5, edits at one worker on CPU 2. The toolchain
+and libc development files were extracted into the worktree's private
+sysroot. Clean builds used `playground/scripts/build_linux_x64.sh` with
+the bootstrap override unset. Independent cold and service builds used
+the same stock compiler and physical paths. Four untraced processes in
+parent/candidate/candidate/parent order each performed two nine-save
+cycles after startup. Median save-to-reply totals were 2.538/2.551 s wall
+and 2.536/2.547 s CPU. Peak service HWM was 145124/145268 KiB.
+The first comment in both arms used 40301441 world bytes, 132557 bytes of
+input storage and 520427 bytes of product capacity. These runs show no
+end-to-end saving. In the separate kernel-sized 100000-edit experiment,
+direct execution entered 100000 times and retained execution entered 1000
+times in both arms. All sums were 54250000. The new private link and helper
+added no historical reads to the old 2328 byte reads and 291 accesses.
+Both histories used 2400 versions and 2384 region bytes. Timing of these
+short processes was below GNU time's centisecond resolution. On two
+previously accepted frame fixtures both compilers emitted matching objects
+at one and four jobs. Wall times were 0.10–0.12 s.
+
+**Validation.** All 33 configured native temporal CTests passed against the
+cleanly built SDK with the extracted sysroot. Scoped ASan compiler runs
+passed three times each at jobs 1 and 4. The link maps identify the ordinary
+allocator and native worker transport. Generated code for the new address
+and block checks contains ASan and TSan accesses. One of three four-worker
+compiler TSan launches completed. The other two and all three single-worker
+launches failed during TSan startup at the denied personality operation.
+The instrumented guest passed twice each with ASan and TSan, with ten TSan
+startup failures. LLVM bounds-checking runs passed for guest and compiler.
+The pass produced no trap sites in the new raw-pointer proof functions,
+so its coverage is limited. Only the backend provider was instrumented in
+the compiler. No general UBSan frontend coverage or parallel speedup is
+established here. The evidence packet contains fixtures, independent
+receipts, counters, raw timings, commands, maps and failed launch logs.
+Publication is reserved for the manager.
+
+At the final pull, published main had advanced to `be08c405304c250d` and
+the development bootstrap had changed to `022e5350fc8a6682`. The packet
+preserves the experiment on the requested base as `measured.bundle`
+(commit `e3ca9004`). The local handoff rebases that change onto the newer
+main. A fresh default-pin SDK built from the combined sources, and the
+ordinary/framed lifetime and rollback comparison again returned 42.
+The actual kernel proof again admitted the same offset and stopped at
+the same helper. Both ordinary and separately observed 13-save trails
+matched new cold objects, diagnostics and 99-file SDK receipts. Direct
+body/lowering counts matched every row of the original experiment. On
+the newer source the guard moved from 79903 to 79960 and the same-width
+save kept 79960. The scoped backend ASan run at one and four jobs emitted
+the ordinary candidate's framed object byte for byte and diagnosed the
+escape at both widths. Timing pairs, CTest, TSan and bounds numbers above
+are from the assigned-base experiment. The integration evidence is in
+the packet's `integration` directory.
+
+#### Publisher verification of the private pointer field
+
+The manager verified all 1,251 indexed files in the returned archive
+`680e3ab7053915deb4339066b78a99b7f515caea5d1e0b9582c281f6f11b39f8`
+and the source bundle at 72f3e03d. The pre-rebase and integrated versions
+have identical body and lowering entry counts on every save. The two
+snapshots cover 2,184 and 136 bytes. The admitted store is at byte 32 of
+the private context. Both compiler callers of sem_editor_private are
+present in the combined source. The null-editor branch reads the pointer
+at byte 8, and the non-null branch copies the editor before redirecting
+the context field. These are the next accesses to qualify under actual
+caller lifetimes and recorded input reads. The current change is source
+integration. The hosted compiler and installed SDK keep their existing
+build and qualification receipts.
