@@ -171749,3 +171749,21 @@ On published `ac3b1e7a` the native Mac ran the generated library on AppleParavir
 The Pages selector skipped publication for this native change. The hosted index and example catalog matched the live manifest, which had no desktop-download paths. The public Jenkins receipt remained at `14917220` with archive `52f6d7a4c207c5b7ae05a93ba7c1f9519faa3a46caba17d06a8e5241771ba399`. The revision-specific Jenkins delivery endpoint returned HTTP 401. Browser execution verification remains on the existing worker assignment. [Pages run](https://github.com/TrevorSundberg/tower/actions/runs/46612324487) · [Live receipt](https://tower-lang.org/kinmen-build.json)
 
 Native run `46613424019` at `42d84a17` captured all three windows. The manager checked the published ZIP digest `8abb78d9988ef9e7415f9a91a2de072437ba3a4936011bd6ee5dce8e6ebf32d6` and compared the decoded members directly with the independent references. Release and ASan repeated both offscreen image hashes and the guarded indirect buffers. The indirect drawable (also under ASan) and the two bound-color triangles matched the expected bytes. The perspective drawable matched all 2,048 nearest-reference pixels, with red probes 29, 60, 34 and 58. This perspective test still used the existing separate Metal stage sources. Each of the four window processes completed its command buffer and exited 1 after Metal reported a dropped presentation. The native workflow therefore failed. The queued SDK comparison could not receive a live message before assignment. Its reproduction and exact artifact are recorded here. [Native Mac run](https://github.com/TrevorSundberg/tower/actions/runs/46613424019)
+
+### Rechecking a string literal during generic call inference
+
+Host 10, assignment `915d39e8-d926-4970-9b92-88a0e45ad4fd`, started
+from `49723e998cf75ef891c9872a6986cb09116edd46`. A clean Linux x64 build
+from the public seed reproduced the Graph results from the earlier Wasm
+report. Reading byte two of `"ab"` produced 97 for the inferred call
+and zero for the explicit, local and direct calls. The malformed
+`'abab'` was already present in canonical Foundation. The extended
+argument-order fixture also failed on the unmodified compiler.
+
+`sem_infer_types` requests the intrinsic type through `sem_operand`.
+Specialization checks the same syntax entity against its parameter type.
+`sem_tokens` gives the checker a copy of the token text. The Foundation
+component separately owns the decoded byte vector until
+`foundation_node_dispose`. Resetting that vector's logical length on
+each decode allows `foundation_name_append` to reuse its capacity and
+write the trailing zero. Both semantic visits still check the operand.

@@ -441,6 +441,8 @@ fn sem_operand_leaf(c: SemanticContext*, n: void*, expected_type: FoundationType
                     var step66 = sem_type_new(c, SU8, 1, null);
                     if !sem_ok(c) { return default; }
                     sem_set_type(&value.type, step66);
+                    // Inference and parameter checking can decode the same syntax node.
+                    value.name.length = 0;
                     var i: usize = 1;
                     var length: usize = sem_length(text);
                     loop {
