@@ -1,5 +1,6 @@
 import tower;
 import vector;
+import bytes_types;
 
 // Single-controller native subset of temporal-core-api.md.
 // Handles borrow a live history until destroy. Treat their fields, the trace
@@ -73,6 +74,7 @@ struct TemporalFrame {
     replay: bool;
     failed: bool;
     trace: TemporalByteTrace*; // Non-null only while replaying an opted-in call.
+    stdout: ByteBuffer*; // Optional private sink borrowed only during an output-capable guest call.
 }
 struct TemporalCall {
     entry: function(usize, TemporalFrame*, u8*);

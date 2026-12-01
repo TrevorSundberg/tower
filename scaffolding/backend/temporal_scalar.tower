@@ -5,6 +5,7 @@ import bindings;
 import text;
 import .library.vector;
 import .compiler.foundation_types;
+import .compiler.foundation_tags;
 import import_bindings;
 
 // LLVM 19 C ABI. This pass consumes only the native backend's own verified IR.
@@ -50,6 +51,7 @@ struct TemporalLowering {
     store: void*;
     move: void*;
     memmove: void*;
+    print_i32: void*;
     site_kind: u32;
     next_site: u64;
     origins: vector(BackendAssociation);
@@ -448,6 +450,14 @@ fn temporal_instruction(t: TemporalLowering*, instruction: void*): void {
             temporal_finish_hook(t, call, instruction);
             return;
         }
+        if b.script_stdout && callee == b.print_fn && LLVMIsAConstantInt(LLVMGetOperand(instruction, 0)) != null
+            && LLVMConstIntGetZExtValue(LLVMGetOperand(instruction, 0)) == convert(u64, SI32) {
+            LLVMPositionBuilderBefore(b.builder, instruction);
+            var args: void*[2] = {t.frame, LLVMGetOperand(instruction, 1)};
+            var call = LLVMBuildCall2(b.builder, LLVMGlobalGetValueType(t.print_i32), t.print_i32, &args[0], 2, "");
+            temporal_finish_hook(t, call, instruction);
+            return;
+        }
         if t.frame != null && callee == b.script_symbol && LLVMGetOperand(instruction, 1) == t.frame { return; }
         if LLVMIsAFunction(callee) == null {
             backend_fail(b, "Temporal scalar profile cannot trace an indirect call");
@@ -487,7 +497,9 @@ fn temporal_scalar_lower(b: Backend*): bool {
         store_name = "temporal_record_store";
         marker_name = "__tower_temporal_frame_v1";
     }
-    if LLVMGetNamedFunction(b.module, load_name) != null || LLVMGetNamedFunction(b.module, store_name) != null
+    var print_name = "temporal_record_print_i32";
+    if (b.script_stdout && LLVMGetNamedFunction(b.module, print_name) != null)
+        || LLVMGetNamedFunction(b.module, load_name) != null || LLVMGetNamedFunction(b.module, store_name) != null
         || LLVMGetNamedFunction(b.module, marker_name) != null
         || (framed && LLVMGetNamedFunction(b.module, "temporal_record_move") != null) {
         backend_fail(b, "Temporal scalar profile reserves its recording and profile symbols");
@@ -500,6 +512,10 @@ fn temporal_scalar_lower(b: Backend*): bool {
     types[2] = b.size_type;
     var t: TemporalLowering = default;
     t.backend = b;
+    if b.script_stdout {
+        var params: void*[2] = {b.pointer_type, b.i64};
+        t.print_i32 = LLVMAddFunction(b.module, print_name, LLVMFunctionType(LLVMVoidTypeInContext(b.context), &params[0], 2, 0));
+    }
     t.load = LLVMAddFunction(b.module, load_name, LLVMFunctionType(b.i64, &types[first], 3 - first, 0));
     types[2] = b.i64;
     types[3] = b.size_type;

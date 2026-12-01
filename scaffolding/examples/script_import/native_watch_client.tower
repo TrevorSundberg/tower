@@ -3,6 +3,7 @@ import library.script_import;
 import library.script_native_watch;
 import score_consumer;
 
+extern fn runtime_write_all(stream: u32, bytes: u8*, size: usize): bool;
 extern fn getchar(): i32;
 extern fn printf(format: u8*, a: usize, b: usize, c: usize, d: usize): i32;
 extern fn fflush(stream: void*): i32;
@@ -23,7 +24,10 @@ fn watch_score(module: ScriptModule*): i32 {
         if event == ScriptNativeEvent.Idle { continue; }
         if event == ScriptNativeEvent.Failed { return 1; }
         rejected = event == ScriptNativeEvent.Rejected;
-        if !rejected { update_score(&consumer, watch.value); }
+        if !rejected {
+            if watch.output_changed && !runtime_write_all(1, watch.output, watch.output_size) { return 1; }
+            update_score(&consumer, watch.value);
+        }
         var label = rejected ? "rejected score=%zu" : "score=%zu";
         if printf(label, consumer.score, 0, 0, 0) < 0
             || printf(" compiles=%zu generation=%zu entries=%zu repairs=%zu", watch.compilations,

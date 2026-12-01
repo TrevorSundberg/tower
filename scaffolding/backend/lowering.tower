@@ -914,7 +914,7 @@ fn backend_reserved(name: u8*): bool {
 
 export fn backend_frame_script_binding(b: Backend*): void* { return b.script_binding; }
 
-export fn backend_frame_script_export(b: Backend*, binding: void*): bool {
+export fn backend_frame_script_export(b: Backend*, binding: void*, capture_stdout: bool): bool {
     if b.source_root != null || b.execution_profile != BackendExecutionProfile.TemporalFrameV1 || binding == null { return false; }
     var f = sem_get(binding);
     if !f.exported || f.external || f.body == null {
@@ -924,6 +924,7 @@ export fn backend_frame_script_export(b: Backend*, binding: void*): bool {
     }
     b.script_binding = binding;
     b.script_export = true;
+    b.script_stdout = capture_stdout;
     return true;
 }
 

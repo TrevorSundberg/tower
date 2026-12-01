@@ -1,4 +1,10 @@
 import script_native_linux;
+import .compiler.foundation_tags;
+import .library.bytes_types;
+import .library.bytes_interface;
+import .library.temporal_guest;
+import .library.temporal_history;
+import script_resolver;
 import script_watch_resolver;
 import file_watch_linux;
 import driver_support;
@@ -7,16 +13,48 @@ import .library.script_native_watch;
 import .library.script_watch;
 import script_watch_linux;
 
+extern fn script_program_output_limit(): usize;
+extern fn runtime_format_value(output: u8*, capacity: usize, kind: u32, value: u64, pointer_bytes: u32): usize;
+
+export fn temporal_record_print_i32(frame: TemporalFrame*, value: u64): void {
+    if frame.failed { return; }
+    var sink = frame.stdout;
+    var line: u8[16]; // Signed i32 decimal with sign and newline.
+    var n = runtime_format_value(&line[0], sizeof(decltype(line)), SI32, value, convert(u32, sizeof(usize)));
+    if sink == null || n == 0 || n > script_program_output_limit() - sink.length || !bytes_append(sink, &line[0], n) {
+        frame.failed = true;
+    }
+}
+
+fn native_watch_invoke(frame: TemporalFrame*, argument: u8*): usize {
+    var image = *bits(TemporalGuestImage**, argument);
+    frame.stdout = &bits(ScriptNativeModule*, image.resource).pending_stdout;
+    frame.stdout.length = 0;
+    return temporal_guest_native_invoke(frame, argument);
+}
+
+fn native_watch_record(h: TemporalHistory*, image: TemporalGuestImage*, revision: TemporalGuestRevision): void {
+    temporal_run(h, native_watch_invoke, bits(u8*, &image), sizeof(decltype(image)));
+}
+
+fn native_watch_install(catalog: TemporalGuestCatalog*, g: ScriptGeneration*, revision: TemporalGuestRevision*): bool {
+    if !script_native_install_frame(catalog, g, revision, ScriptNativeMode.OutputFrame, null) { return false; }
+    g.image.record = native_watch_record;
+    return true;
+}
+
+
 struct NativeWatchClient {
     status: ScriptNativeWatch;
     bridge: ScriptWatchResolver;
+    published_stdout: ByteBuffer;
 }
 
 export fn script_native_watch_open(module: ScriptModule*, namespace_id: u64): ScriptNativeWatch* {
     var c = alloc(NativeWatchClient, 1);
     if c == null { return null; }
     *c = default;
-    if !script_watch_open_with(&c.bridge, *module, namespace_id, script_native_install) {
+    if !script_watch_open_with(&c.bridge, *module, namespace_id, native_watch_install) {
         free(c); return null;
     }
     c.status.source = c.bridge.resolver.source.data;
@@ -42,7 +80,20 @@ fn native_watch_tick(c: NativeWatchClient*): ScriptNativeEvent {
         }
         c.status.repairs = b.repairs;
         if status == ScriptWatchStatus.Rejected { return ScriptNativeEvent.Rejected; }
-        if status == ScriptWatchStatus.Ok || (refused && status == ScriptWatchStatus.Idle) { return ScriptNativeEvent.Published; }
+        if status == ScriptWatchStatus.Ok || (refused && status == ScriptWatchStatus.Idle) {
+            if b.calls != 0 {
+                var next = &bits(ScriptNativeModule*, r.active.image.resource).pending_stdout;
+                var old = c.published_stdout;
+                if next.length != old.length || (next.length != 0 && memcmp(next.data, old.data, next.length) != 0) {
+                    c.published_stdout = *next;
+                    *next = old;
+                    c.status.output = c.published_stdout.data;
+                    c.status.output_size = c.published_stdout.length;
+                    c.status.output_changed = true;
+                }
+            }
+            return ScriptNativeEvent.Published;
+        }
         if status == ScriptWatchStatus.Idle { return ScriptNativeEvent.Idle; }
     }
     driver_error("Cannot service Linux script watch: ", b.resolver.source.data);
@@ -64,6 +115,7 @@ fn native_watch_poll(b: ScriptWatchResolver*, wake_fd: i32, timeout_ms: i32): Sc
 
 export fn script_native_watch_service(watch: ScriptNativeWatch*, wake_fd: i32, timeout_ms: i32): ScriptNativeEvent {
     var c = bits(NativeWatchClient*, watch);
+    watch.output_changed = false;
     watch.entries = 0;
     watch.repairs = 0;
     var poll_event = native_watch_poll(&c.bridge, wake_fd, timeout_ms);
@@ -74,5 +126,6 @@ export fn script_native_watch_service(watch: ScriptNativeWatch*, wake_fd: i32, t
 export fn script_native_watch_close(watch: ScriptNativeWatch*): void {
     var c = bits(NativeWatchClient*, watch);
     if !script_watch_close(&c.bridge) { trap("Cannot retire native script watch", 0); }
+    bytes_dispose(&c.published_stdout);
     free(c);
 }

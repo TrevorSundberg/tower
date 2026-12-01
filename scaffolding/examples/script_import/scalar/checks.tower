@@ -11,8 +11,11 @@ extern fn fclose(file: void*): i32;
 extern fn rename(from: u8*, to: u8*): i32;
 extern fn realpath(path: u8*, result: u8*): u8*;
 extern fn strcmp(a: u8*, b: u8*): i32;
+extern fn memcmp(a: u8*, b: u8*, n: usize): i32;
 extern fn strlen(text: u8*): usize;
-extern fn printf(format: u8*, label: u8*, generation: u64, value: usize, calls: usize, consumers: usize): i32;
+extern fn runtime_write_all(stream: u32, bytes: u8*, size: usize): bool;
+extern fn dprintf(fd: i32, format: u8*, label: u8*, generation: u64, value: usize, entries: usize, consumers: usize,
+    bytes: usize, changed: usize): i32;
 
 fn save(path: u8*, source: u8*): void {
     var f = fopen(".scalar-save", "wb");
@@ -22,12 +25,17 @@ fn save(path: u8*, source: u8*): void {
 }
 
 fn check(w: ScriptNativeWatch*, c: ScoreConsumer*, label: u8*, event: ScriptNativeEvent,
-    generation: u64, value: usize, calls: usize, consumers: usize): void {
+    generation: u64, value: usize, entries: usize, consumers: usize, output: u8*, changed: bool): void {
     assert(script_native_watch_service(w, -1, 1000) == event, label);
+    assert(w.output_size == strlen(output) && w.output_changed == changed, label);
+    assert(w.output_size == 0 || memcmp(w.output, output, w.output_size) == 0, label);
+    if w.output_changed { assert(runtime_write_all(1, w.output, w.output_size)); }
+    var before = c.calls;
     if event == ScriptNativeEvent.Published { update_score(c, w.value); }
-    assert(printf("%s generation=%llu value=%zu caller_entries=%zu consumer_calls=%zu\n",
-        label, w.generation, w.value, w.entries, c.calls) > 0);
-    assert(w.generation == generation && w.value == value && w.entries == calls && w.retained == 1, label);
+    if c.calls != before { print(c.score); }
+    assert(dprintf(2, "%s generation=%llu value=%zu caller_entries=%zu consumer_calls=%zu output_bytes=%zu changed=%zu\n",
+        label, w.generation, w.value, w.entries, c.calls, w.output_size, w.output_changed ? 1 : 0) > 0);
+    assert(w.generation == generation && w.value == value && w.entries == entries && w.retained == 1, label);
     assert(c.calls == consumers && c.score == 2 * value, label);
 }
 
@@ -39,29 +47,43 @@ fn exercise(module: ScriptModule*): void {
     assert(entry != null && strcmp(entry, w.source) == 0, "Run in the installed fixture directory");
     free(entry);
     var c: ScoreConsumer = default;
-    var path = "scripts/points.tower";
-    var initial = "import tower;\n\nfn points(round: i32): i32 { return round == 1 ? 2 : 1; }\n";
-    var changed = "import tower; fn points(round:i32):i32 {return round==1 ? 4 : 1;}";
+    var score = "scripts/score.tower";
+    var points = "scripts/points.tower";
+    var input = "caller.tower.input";
     var ok = ScriptNativeEvent.Published;
     var refused = ScriptNativeEvent.Rejected;
-    check(w, &c, "initial", ok, 1, 4, 1, 1);
-    save(path, changed);
-    check(w, &c, "helper edit", ok, 2, 6, 1, 2);
-    var equal = "import tower; fn points(round:i32):i32 {return round!=1 ? 1 : 4;}";
-    save(path, equal);
-    check(w, &c, "equal result", ok, 3, 6, 1, 2);
-    save(path, "import tower; fn points(round:i32):i32 {var address:usize=1; return bits(i32,convert(u32,*bits(u8*,address)));}");
-    check(w, &c, "invalid read", refused, 3, 6, 1, 2);
-    save(path, equal);
-    check(w, &c, "restore accepted bytes", ok, 3, 6, 0, 2);
-    save("caller.tower.input", "40");
-    check(w, &c, "retained image repair", ok, 3, 7, 1, 3);
-    save(path, "import tower; fn points(round:i32):i32 {if round==1 {print(20);} return 1;}");
-    check(w, &c, "reached print in ordinary program", refused, 3, 7, 0, 3);
-    save(path, initial);
-    check(w, &c, "restore original helper", ok, 5, 5, 1, 4);
-    save("caller.tower.input", "30");
-    check(w, &c, "restore input", ok, 5, 4, 1, 5);
+    var initial = "20\n3\n";
+    var edited = "21\n3\n";
+    check(w, &c, "initial", ok, 1, 4, 1, 1, initial, true);
+    assert(rename(score, ".scalar-score-original") == 0);
+    var changed = "import tower; import points; export fn score(rounds:i32):i32 {print(21); if rounds==5 {print(-901); var p:usize=1; return bits(i32,convert(u32,*bits(u8*,p)));} var total=0; for(var i=0;i<rounds;i++){total+=points(i);} print(rounds); return total;}";
+    save(score, changed);
+    check(w, &c, "print edit", ok, 2, 4, 1, 1, edited, true);
+    save(input, "31");
+    check(w, &c, "unobserved input", ok, 2, 4, 0, 1, edited, false);
+    save(input, "51");
+    check(w, &c, "refused repair after prints", refused, 2, 4, 1, 1, edited, false);
+    save(input, "31");
+    check(w, &c, "restore input", ok, 2, 4, 0, 1, edited, false);
+    save(score, "import tower; export fn score(rounds:i32):i32 {print(-777); var p:usize=1; return bits(i32,convert(u32,*bits(u8*,p)));}");
+    check(w, &c, "refused image after print", refused, 2, 4, 1, 1, edited, false);
+    save(score, changed);
+    check(w, &c, "restore accepted bytes", ok, 2, 4, 0, 1, edited, false);
+    save(input, "41");
+    check(w, &c, "retained image repair", ok, 2, 5, 1, 2, "21\n4\n", true);
+    save(score, "import tower; export fn score(rounds:i32):i32 {return rounds+1;}");
+    check(w, &c, "clear guest output", ok, 4, 5, 1, 2, "", true);
+    assert(rename(".scalar-score-original", score) == 0);
+    check(w, &c, "restore original source", ok, 5, 5, 1, 2, "20\n4\n", true);
+    assert(rename(points, ".scalar-points-original") == 0);
+    save(points, "import tower; fn points(round:i32):i32 {return round==1 ? 4 : 1;}");
+    check(w, &c, "helper edit", ok, 6, 7, 1, 3, "20\n4\n", false);
+    save(points, "import tower; fn points(round:i32):i32 {return round!=1 ? 1 : 4;}");
+    check(w, &c, "equal helper", ok, 7, 7, 1, 3, "20\n4\n", false);
+    assert(rename(".scalar-points-original", points) == 0);
+    check(w, &c, "restore helper", ok, 8, 5, 1, 4, "20\n4\n", false);
+    save(input, "30");
+    check(w, &c, "restore original input", ok, 8, 4, 1, 5, initial, true);
 }
 
 script import "caller.tower" as guest;
