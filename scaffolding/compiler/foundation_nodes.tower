@@ -41,7 +41,7 @@ export fn foundation_execution_reference(node: FoundationNode*): void* {
     return node.kind == KCall || node.kind == KFunctionReference ? node.binding : null;
 }
 
-fn foundation_attribute_get(declaration: FoundationNode*, type: void*): FoundationNode* {
+export fn foundation_attribute_get(declaration: FoundationNode*, type: void*): FoundationNode* {
     foreach(var attribute in &declaration.attributes) {
         var value = sem_get(attribute);
         if value.kind == KMetadataValue && value.type.record == type { return value; }

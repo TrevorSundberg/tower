@@ -1,4 +1,6 @@
 import tower;
+import .compiler.syntax_version_types;
+import .compiler.frontend_revision_types;
 import driver_types;
 import .compiler.test_file_rule;
 import driver_support;
@@ -55,6 +57,8 @@ struct DriverRequest {
     previous: void*;
     canonical: bool;
     tests: TestFileSelection;
+    provider_inputs: DriverArguments;
+    provider_path: ByteBuffer;
 }
 
 fn driver_request_path(out: ByteBuffer*, override: u8*, root: u8*, name: u8*): bool {
@@ -285,10 +289,41 @@ export fn driver_request_close(request: DriverRequest*): void {
         bytes_dispose(&request.text[i]);
     }
     test_file_selection_dispose(&request.tests);
+    driver_arguments_dispose(&request.provider_inputs);
+    bytes_dispose(&request.provider_path);
     bytes_dispose(&request.source_path);
     bytes_dispose(&request.root_path);
     bytes_dispose(&request.bedrock_path);
     bytes_dispose(&request.foundation_path);
     bytes_dispose(&request.error);
     *request = default;
+}
+
+extern fn syntax_baseline_install(world: void*, environment: void*, source: u8*, foundation: bool, diagnostic: SyntaxVersionDiagnostic*): bool;
+extern fn syntax_version_diagnostic_text(diagnostic: SyntaxVersionDiagnostic*): u8*;
+extern fn syntax_version_diagnostic_dispose(diagnostic: SyntaxVersionDiagnostic*): void;
+
+fn driver_install_grammar(request: DriverRequest*, canonical: bool, baseline: u32): bool {
+    if baseline == SyntaxSeedBaseline { return true; }
+    if canonical && !driver_request_canonical(request) {
+        driver_error("", driver_request_error(request));
+        return false;
+    }
+    if canonical { driver_request_stage(request); }
+    var first = canonical ? DriverCanonicalBedrockText : DriverBedrockText;
+    var diagnostic: SyntaxVersionDiagnostic = default;
+    defer syntax_version_diagnostic_dispose(&diagnostic);
+    var modules = driver_request_modules(request);
+    var ok = syntax_baseline_install(request.world, modules, request.text[first].data, false, &diagnostic);
+    if ok && baseline == SyntaxFoundationBaseline {
+        ok = syntax_baseline_install(request.world, modules, request.text[first + 1].data, true, &diagnostic);
+    }
+    if !ok { driver_error("", syntax_version_diagnostic_text(&diagnostic)); }
+    return ok;
+}
+
+fn driver_library_paths(request: DriverRequest*, name: u8*, library: ByteBuffer*, fallback: ByteBuffer*): bool {
+    library.length = 0; fallback.length = 0;
+    return driver_parent(request.foundation_path.data, library) && driver_text(library, name) && host_text_terminate(library)
+        && driver_text(fallback, request.root) && driver_text(fallback, "/") && driver_text(fallback, name) && host_text_terminate(fallback);
 }

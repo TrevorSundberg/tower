@@ -116,9 +116,9 @@ export fn driver_platform_package_scripts(request: DriverRequest*, entries: vect
     var resources: ByteBuffer = default; defer bytes_dispose(&resources);
     var install: ByteBuffer = default; defer bytes_dispose(&install);
     var path: ByteBuffer = default; defer bytes_dispose(&path);
-    if !script_parent(request.source_path.data, &project) || !tool_path_identity(&project, project.data)
+    if !driver_parent(request.source_path.data, &project) || !tool_path_identity(&project, project.data)
         || !tool_path_identity(&resources, request.root) || !driver_platform_absolute(output, &path)
-        || !script_parent(path.data, &install) || !tool_path_identity(&install, install.data) {
+        || !driver_parent(path.data, &install) || !tool_path_identity(&install, install.data) {
         driver_error("Cannot resolve project, resource or install directory for ", output); return false;
     }
     // Exclude another packager from staging into or rolling back this install.

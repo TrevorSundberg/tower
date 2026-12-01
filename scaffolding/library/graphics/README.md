@@ -124,9 +124,9 @@ The optimized Darwin calls pass two 24-byte MTLSize values by reference to
 caller-owned copies, matching Clang for arm64. Intel macOS requires stack
 arguments for this call and needs a separate implementation. Native device
 creation and device execution of these providers still need qualification.
-The compiler's platform attribute work must resolve disjoint target declarations
-before linking and diagnose unsupported combinations. An application should
-be able to import the raw API for its selected backend and borrow the same
+The native driver can resolve disjoint provider declarations
+before linking and diagnose unsupported combinations. An application can
+import the raw API for its selected backend and borrow the same
 resources when it uses a platform-specific operation.
 
 The [D3D12 device declarations](d3d12/raw_device.tower) expose
@@ -140,3 +140,26 @@ system device, compiling MSL source, finding functions, setting the vertex
 and fragment functions, creating render/compute pipeline states and uploading
 initial buffer bytes. Supply the existing Cocoa strings, descriptors and
 error pointers. The caller owns references returned by `new` methods.
+
+## Selecting a recording provider
+
+Use the provider-aware native compiler with the checked catalog. The
+application imports `library.graphics.gpu` for the declarations it uses.
+Its build entry imports `selected_provider` to bring the winning provider
+into the same compilation unit. The recording fixture uses this entry.
+
+```sh
+towerc scaffolding/tests/gpu_recording/selected.tower --library \
+  --foundation scaffolding/foundation.tower --target x86_64-pc-linux-gnu \
+  --providers scaffolding/library/graphics/providers/catalog.tower --api vulkan \
+  --emit llvm-optimized -o vulkan.ll
+```
+
+The catalog offers Vulkan and native WebGPU on its three desktop platforms,
+D3D12 on Windows x64 and Metal on Apple arm64. Select `webgpu_native` for
+the webgpu.h C ABI. For the Playground command bridge, pass
+`--target wasm32-unknown-unknown --webidl`. Its sole applicable provider
+is `webgpu_browser`. A native library or browser host must implement the
+resulting externs. Provider selection establishes the call ABI at compile
+time. Device creation and on-device checks remain the backend owner's
+responsibility. See the [target provider catalog contract](../../../docs/attributes.md#target-provider-catalogs).

@@ -169990,3 +169990,22 @@ Touching the merged object, runtime object, SDL library, loader, libatomic and s
 The repository instrument_llvm tool instrumented the 49 definitions in the merged optimized guest/provider module. The map identifies runtime.o's Tower allocator and libc. GPU execution, SDL and the native driver remain outside Tower instrumentation. Address checking completed with matching pixels. Unfiltered LeakSanitizer exited 1 after the same pixel check with 9,447 bytes in 13 allocations. Loader maps place the immediate allocating callers in NVIDIA glcore, the validation layer and libstdc++. Whole-process leak qualification remains open. Seven final TSan launches failed the pre-main personality request. The eighth terminated with a fatal read at address 0x1048 and its program counter in libclang_rt.tsan-x86_64.so. This supplies no successful thread-sanitized frame. Source-level Tower UBSan is unavailable. The source bundle, commands, object/disassembly comparisons, shader resources, raw readback, failures and dependency checks are in the worker handoff. The manager retains main/Pages/Jenkins publication.
 
 Final integration base e31311dd35d08bc1bb93b9a3edb2cac03f21d58d adds the Draw/browser shared-call handoff. Rebased implementation 3594f56fb65c1e6455282da043d6e51e12418933 has the same provider, neutral script, build inputs and window sources as ddf698c7. The graphics library README now links the native run. The worker uses the frozen canonical gpu.tower and gpu_readback.tower signatures for the manager's f3283a66 coordination.
+### Rendering provider selection in the native compiler driver
+
+Assignment 3d46b8d0 on host 10 starts at 971ddae8. The recording examples
+already import a provider with direct ABI calls. Declaration attributes already
+carry evaluated nominal values, but the driver had no provider-selection
+consumer. A clean stock build from the checked-in bootstrap took 20.50 s
+wall, 47.21 s user plus system and 796440 KiB peak RSS with four compilation
+lanes on a Ryzen 5 9600X. LLVM 19.1.7 and the Debian GNU target SDK were
+unpacked from checksum-verified packages in this worktree. A probe using a
+staged string-pointer read was refused by the strict interpreter. The
+catalog design uses a scalar ABI mask and the name of a marker declaration.
+The selected module goes through ordinary Tower import and link resolution.
+
+The first driver trial faulted in libc strcmp while scanning the checked
+function table. GDB traced the call to driver_bind_provider. The table includes
+an unnamed function. Constraint lookup now considers named external declarations
+and verifies their provenance, parameter binding and scalar field layout.
+The repaired trial compiled the unchanged recording functions to direct calls
+to vkCmdDispatch, vkCmdDraw and vkCmdDrawIndirect.
