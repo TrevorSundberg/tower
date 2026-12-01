@@ -1038,6 +1038,44 @@
       "sourceCommit": "927f99766a067e3fc3dac3e924464f994d86192e",
       "compilerSourceCommit": "acbb74b56baa72ac4608538df0516a16432ace6b",
       "compilerSha256": "d9c6f91768515686626a5101a612955ae86914107910e67e4156066b97ae4fb3"
+    },
+    "firstEditObjects": {
+      "sourceCommit": "f4b36f6f93ff2b7d7e86a3865b3aceb42924e037",
+      "sourceTree": "fe6f6e35db19c836007d7c179776fdafc26e2cb0",
+      "baseDeployment": "ebd8821faf7cb4370dd4c8e00229589d2dd743a1",
+      "baseManifestSha256": "c3c08863ec524098c14c2e0b0d059eee2d389ed72c31b26186b13a3c71ac5cb4",
+      "fullArchiveSha256": "7770959ada8c8fde8b205015da009e617da5b85a35c048c3dbf0b8cd75af3bca",
+      "fullManifestSha256": "16336c4a40ab91337297d3d15dc0d989a79bf318bc973d02ad79ac95546f4c52",
+      "recipeSha256": "5b9e14d63fad8159e70368c9661fce27d92238998f3bcc9b92428bf31adbe573",
+      "workerSha256": "373e2e52ecbb6dd0f3639389032e8a9be3cb666a6247144acb3e1f6bb8a5c9dc",
+      "indexSha256": "277dc4bbb777d7ca81c87fba51104f6ad7513c8c27318c6869740c3fcedc480d",
+      "assetPackagerSha256": "c495e678fde3aecb5384863ad2ff462933ccf81102a5f8511e20bd29cb766586",
+      "bootstrapSha256": "022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688",
+      "workerStamp": "930b8714d800c7e01fc732521e6a2e65a5c155a8f3f11f8c1e762e5509c7437c",
+      "key": "f059d3215fdf95232d42c6cb4c035cd7ee0fc958d093d8be80fa768f54c4fce6",
+      "units": 25,
+      "files": 926,
+      "generatorSha256": "d9c6f91768515686626a5101a612955ae86914107910e67e4156066b97ae4fb3",
+      "objectBytes": 3633379,
+      "experiment": "c69a4683-e61c-45e1-9fa8-da9055c967f4",
+      "scope": "Independent ordinary full-package reproduction using the published compiler, recipe and support inputs.",
+      "qualification": {
+        "testBlob": "e73d927472c01f7cb2199bbc194371e070f9f08c",
+        "target": "wasm32-unknown-unknown",
+        "profiles": [
+          "desktop",
+          "mobile"
+        ],
+        "buildWorkers": 4,
+        "firstEditCompiledUnits": 2,
+        "forcedFullCompiledUnits": 25,
+        "startupObjectRequests": 0,
+        "commentStdout": "4\n",
+        "semanticStdout": "7\n",
+        "warmGeneration": 3,
+        "warmLinks": 0,
+        "warmVerificationReused": true
+      }
     }
   }
 }
