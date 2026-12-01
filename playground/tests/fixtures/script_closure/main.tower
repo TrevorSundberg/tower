@@ -1,0 +1,6 @@
+import tower;
+import script scripts.score;
+import script scripts.bonus;
+import static_only;
+
+print(score.points() + bonus.bonus() + fixed());

@@ -1,0 +1,4 @@
+import tower;
+import offset;
+
+fn bonus(): i32 { return offset() + 1; }

@@ -141,7 +141,19 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
     },
     hasAppliedBuiltins: modules.hasAppliedBuiltins,
     dependencies: modules.dependencies,
-    scriptRoots: modules.scriptRoots,
+    finishScriptImports: modules.finishScriptImports,
+    // A saved nominal descriptor names an independent source. The import reader
+    // does not allocate IDE event JSON for each statement or start a guest.
+    readScriptDependencies: source => withSource(source, (pointer, length) => {
+      if (string(exports.host_source_error(pointer, length))) return [];
+      const session = exports.syntax_completion_create(pointer, 0);
+      if (!session) throw new Error('Cannot open the script import reader');
+      try {
+        exports.syntax_read_import(session);
+        if (exports.syntax_session_resource_error(session)) throw new Error(string(exports.syntax_get_error(session)));
+        return modules.dependencies(); // Includes imports reached before a source diagnostic.
+      } finally { exports.syntax_destroy(session); }
+    }),
     mountFiles: files => wasi.mountFiles(files),
     configure(source) {
       modules.installFoundation(source);

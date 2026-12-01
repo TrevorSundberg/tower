@@ -315,7 +315,7 @@ function setExecutionStatus(text) {
 }
 try { $('auto-execute').checked = localStorage.getItem('tower-auto-execute-v1') !== 'false'; } catch {}
 function standaloneScript(path) {
-  return (markedScripts.has(path) || scriptDependencies.has(path)) && path !== projectSources(project)[0]?.path && !project.dependencies?.includes(path);
+  return markedScripts.has(path) && path !== projectSources(project)[0]?.path && !project.dependencies?.includes(path);
 }
 function hasProjectRuntime() {
   return project?.runtime === 'temporal' || project?.runtime === 'graphics';
@@ -829,14 +829,14 @@ async function perform(method) {
     const answer = await engine.request(method, source, command);
     if (ticket !== generation) return;
     result = answer; dirty = false;
-    project.dependencies = answer.dependencies ?? []; markedScripts = new Set(answer.scriptFiles);
-    renderScript(answer.script);
-    if (answer.script && !scriptPublication && !command && markedScripts.size && !pendingScriptCommand) submitScriptInput('load');
+    project.dependencies = answer.dependencies ?? []; scriptRoots = new Set(answer.scriptRoots);
+    renderScript(answer.script, answer.scriptFiles);
+    if (answer.script && !scriptPublication && !command && scriptRoots.size && !pendingScriptCommand) submitScriptInput('load');
     renderFiles();
     render(); scheduleAutoExecution();
   } catch (error) {
     if (ticket !== generation) return;
-    dirty = true; markedScripts.clear(); renderScript(); renderFiles(); clearInspection(); showError(error.message);
+    dirty = true; scriptRoots.clear(); renderScript(); renderFiles(); clearInspection(); showError(error.message);
     $('status').textContent = 'Unable to finish. Edit the source to retry.';
     $('runtime').classList.remove('ready'); $('runtime-text').textContent = 'WASM stopped';
   } finally {
@@ -906,15 +906,15 @@ function replaceSource(text) {
   editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: text } });
   schedule();
 }
-let markedScripts = new Set(), scriptDependencies = new Set(), pendingScriptCommand, scriptPublication;
-function renderScript(script) {
-  scriptDependencies = new Set(script?.dependencies);
+let scriptRoots = new Set(), markedScripts = new Set(), pendingScriptCommand, scriptPublication;
+function renderScript(script, files) {
+  markedScripts = new Set(files);
   scriptPublication = script?.receipt;
   const controls = $('script-controls'), status = $('script-source-status'), select = $('script-path');
   controls.hidden = status.hidden = !script;
   const previous = select.value;
-  select.replaceChildren(...[...markedScripts].map(path => new Option(path,path)));
-  if (markedScripts.has(previous)) select.value = previous;
+  select.replaceChildren(...[...scriptRoots].map(path => new Option(path,path)));
+  if (scriptRoots.has(previous)) select.value = previous;
   if (script) {
     const {files,ranges} = script.edit;
     status.textContent = script.edit.error ?? `Script sources · ${files} file update${files === 1 ? '' : 's'} · ${ranges} changed range${ranges === 1 ? '' : 's'}.`;
@@ -947,9 +947,9 @@ function renderFiles() {
     const button = node('button', 'file-entry', label); button.dataset.path = path;
     button.setAttribute('aria-current', String(path === activePath)); button.title = path;
     if (builtin) button.append(node('span', 'builtin-badge', 'library'));
-    if (!builtin && (markedScripts.has(path) || scriptDependencies.has(path))) {
+    if (!builtin && markedScripts.has(path)) {
       button.append(node('span', 'builtin-badge', 'script'));
-      button.title = markedScripts.has(path) ? path + ' · Direct script import' : path + ' · Imported by the script';
+      button.title = scriptRoots.has(path) ? path + ' · Direct script import' : path + ' · Imported by the script';
     }
     button.onclick = () => selectFile(path); parent.append(button);
   };
@@ -957,7 +957,7 @@ function renderFiles() {
     const name = path.startsWith('.tower/') ? path.slice(7, -6) : '';
     if (Object.hasOwn(project.builtins, name)) add(tree, path, name + '.tower', true);
   }
-  if (markedScripts.size) {
+  if (scriptRoots.size) {
     const service = node('div', 'file-entry', 'Script compiler services');
     service.title = 'The editor loads the script watcher and compiler runtime when the project uses a script import.';
     service.append(node('span', 'builtin-badge', 'implicit runtime'));
@@ -1018,7 +1018,7 @@ function selectProject(id) {
   $('project-output').hidden = true; $('project-output').replaceChildren();
   editorLanguage.stop(); fileStates.clear();
   cancelCompilerBuild();
-  markedScripts.clear(); pendingScriptCommand = undefined; renderScript(); project = next;
+  scriptRoots.clear(); pendingScriptCommand = undefined; renderScript(); project = next;
   $('program-input').disabled = false;
   project.stdin ??= '';
   $('program-input').value = project.stdin; linkInputs = project.links; activePath = '';
@@ -1093,7 +1093,7 @@ $('program-input').oninput = () => {
   project.stdin = $('program-input').value;
   ++saveSequence;
   persist();
-  if (markedScripts.size) {
+  if (scriptRoots.size) {
     submitScriptInput('input');
     return;
   }

@@ -1,0 +1,6 @@
+import library.script_import;
+import static_only;
+
+script import "scripts/score.tower" as score;
+script import "scripts/bonus.tower" as bonus;
+print(fixed() + 31);

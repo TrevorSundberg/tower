@@ -1,0 +1,4 @@
+import tower;
+import offset;
+
+fn divided(): i32 { return offset() / 2; }

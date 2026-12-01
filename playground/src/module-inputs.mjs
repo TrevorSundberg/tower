@@ -85,11 +85,27 @@ export function moduleInputs(exports, initial = {}, context = {}) {
       });
       return {files, errorFile:string(exports.frontend_modules_error_file(environment)), errorOffset:exports.frontend_modules_error_offset(environment)};
     },
-    scriptRoots() {
-      // Saved compiler generations predating module script edges only support
-      // the legacy nominal descriptor. Its checked discovery stays in the worker.
+    // Once per successfully parsed project entry, while its graph is still live.
+    finishScriptImports() {
       const count = exports.frontend_modules_script_count?.(environment) ?? 0;
-      return Array.from({length:count}, (_, i) => string(exports.frontend_modules_script_name(environment, i)));
+      if (!count) return {roots:[], files:[]}; // Includes saved pre-script compilers.
+      const module = exports.frontend_modules_root(environment);
+      if (!module) throw new Error('The script import graph has already closed');
+      exports.frontend_module_finish(module);
+      const error = string(exports.frontend_module_error(module));
+      if (error) throw new Error(error);
+      const roots = Array.from({length:count}, (_, i) => string(exports.frontend_modules_script_name(environment, i)));
+      const files = [];
+      // The wasm32 SyntaxSource prefix is {usize references; vector(u8) name}.
+      // Copy its counted name while the environment retains the immutable source.
+      const memory = new DataView(exports.memory.buffer), decoder = new TextDecoder('utf-8', {fatal:true});
+      const word = Uint32Array.BYTES_PER_ELEMENT;
+      for (let i = 0, n = exports.frontend_modules_script_file_count(environment); i < n; i++) {
+        const source = exports.frontend_modules_script_file(environment, i);
+        const data = memory.getUint32(source + word, true), size = memory.getUint32(source + 2 * word, true);
+        files.push(decodeBytes(decoder, new Uint8Array(memory.buffer, data, size)));
+      }
+      return {roots, files};
     },
     dependencies() {
       const result = [], count = exports.frontend_modules_used_count(environment);
