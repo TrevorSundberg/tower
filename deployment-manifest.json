@@ -17,7 +17,7 @@
     "compiler-thread-worker.js": "e76ca6bdb4d9b346a635a83cbf447a84452cb29e5b65c2b0c3eaf7b5cc26dea3",
     "compiler-thread-worker.js.map": "664e771493d76690b3c107173047794a0a13af8c37f5afc0527315937bdd508d",
     "compiler/imports-tower-13.txt.gz": "b18ec98ce40c786ff2c58916789929f975351b339b2bb5fe222597587be658aa",
-    "compiler/project.json": "9a8afbe3d4d1d6e64eb9b74809e71f8adf5a2dd40a4e48fc0da52e335305a7f7",
+    "compiler/project.json": "eac2ff26949f4ae2e251b7b2125c77d7c1d1b055273d203857adc819c657f96c",
     "compiler/support-cross-0.a.gz": "f2af459d22c38e77ea049b7d33be681e46fbab1a76f3546f1a2b1d822f343092",
     "compiler/support-cross-1.a.gz": "118fd126fe457b4fb8a1fdaacd68a5c8aa216b1668df5eae5b354d3fd5d2619d",
     "compiler/support-cross-2.a.gz": "6d2958596056ba0a3d713e0950916ac927a5adda34ad21db5554f5922e0ef9d1",
@@ -205,7 +205,8 @@
     "types.tower": "7683478fa002ecec079f1ddf2d7232bacdda249307ba6951b60a831f68e9acc9",
     "worker.js": "d2ae0c4817397f7a31cfaa93c24395421f9d814aa29fa7352f1e96ae1ef271cb",
     "worker.js.map": "36a71813ca94157aca877dd2db2a1fb811de5ba0cd15266dc6ff0668063cc9bd",
-    "downloads/tower-vulkan-window-f1b0892a-linux-x64.tar.gz": "e4e4a86d2802a367eb1537ec57c003a2f54d01f2bff499cb38abfe0e182ca3a4"
+    "downloads/tower-vulkan-window-f1b0892a-linux-x64.tar.gz": "e4e4a86d2802a367eb1537ec57c003a2f54d01f2bff499cb38abfe0e182ca3a4",
+    "downloads/88a98ff1-linux-x64.tar.gz": "66cbdc4c12836e09bc64091f16c0732ebf9185a900467a2bb61b17d169adc49a"
   },
   "provenance": {
     "bootstrapSha256": "45cf8ad49f7f419825f096068183ea3b49ed9b865b6a8373621264d739926f3e",
@@ -739,6 +740,14 @@
         "archiveSha256": "e4e4a86d2802a367eb1537ec57c003a2f54d01f2bff499cb38abfe0e182ca3a4",
         "executableSha256": "9f3e1f2b5034ad8539f98a23d593b2bae79b3e0f13db30e0b917c93ddad1816c",
         "sdlSha256": "a7bbfbb34f3218004388f3a70b8e8c4b6132e55d8debc064ccf44512a9618cbf"
+      },
+      "downloads/88a98ff1-linux-x64.tar.gz": {
+        "sourceCommit": "88a98ff1cff0ffbefea2ca77e0fd4949792cce66",
+        "sourceTree": "ea580098e6b2ae3559511c44618eeed761c4cf79",
+        "target": "x86_64-pc-linux-gnu",
+        "qualification": "c96dcdcb-7ed4-5600-b5e9-eea90a2fd059",
+        "archiveSha256": "66cbdc4c12836e09bc64091f16c0732ebf9185a900467a2bb61b17d169adc49a",
+        "executableSha256": "b29971ed5f1c178a01362fbff9543770ebebd764fa005936b60687dafa8c2f48"
       }
     },
     "exampleDelivery": {
@@ -14409,18 +14418,27 @@
     },
     "projectDelivery": {
       "asset": "compiler/project.json",
-      "sha256": "9a8afbe3d4d1d6e64eb9b74809e71f8adf5a2dd40a4e48fc0da52e335305a7f7",
-      "sourceCommit": "cbc2c6a0b42d33f5958030ef497e79cdb4f220d1",
-      "sourceTree": "ee3bd438c6846650f9e6b0cc81053634f0aa146b",
-      "rows": 894,
-      "changedRow": "backend/spirv_compute.tower",
-      "baseDeployment": "9fe8dffc413c0042807c78f13bc4cb0b5485b552",
-      "priorProjectSourceCommit": "bb8ff1d45efaa8ac37dc4dd78da8fc69dddaf80a"
+      "sha256": "eac2ff26949f4ae2e251b7b2125c77d7c1d1b055273d203857adc819c657f96c",
+      "sourceCommit": "88a98ff1cff0ffbefea2ca77e0fd4949792cce66",
+      "sourceTree": "ea580098e6b2ae3559511c44618eeed761c4cf79",
+      "rows": 895,
+      "updatedRows": [
+        "backend/frame_region_value.tower",
+        "backend/temporal_scalar.tower",
+        "compiler/frontend_modules.tower",
+        "compiler/units/backend_native_linux.tower",
+        "host/script_inputs.tower",
+        "host/script_native_linux.tower",
+        "host/script_native_watch_pair.tower",
+        "host/script_resolver.tower"
+      ],
+      "baseDeployment": "5385fde320ed518af3fa01b5ab5af97233878c3b",
+      "priorProjectSourceCommit": "cbc2c6a0b42d33f5958030ef497e79cdb4f220d1"
     },
     "projectPackagerBuildSourceCommit": "526186e7aeefba79327af920bc7b87ac421b9daf",
     "projectPackagerSha256": "4b61b647c4cdcaa289489a9e9743c3ce2f5f11ec8884f6ba265b265603991c06",
     "projectPackagerSourceCommit": "526186e7aeefba79327af920bc7b87ac421b9daf",
-    "projectSourceCommit": "cbc2c6a0b42d33f5958030ef497e79cdb4f220d1",
+    "projectSourceCommit": "88a98ff1cff0ffbefea2ca77e0fd4949792cce66",
     "releaseImages": {
       "tower.wasm": {
         "asset": "tower.wasm",
@@ -14604,6 +14622,24 @@
       "qualification": "9f5ae56c-ca15-5148-947a-d5af46ebee79",
       "evidenceSha256": "47b92276dc3ed8019e5e1dced1a646c6d6c135fbe464fcbaf83c5a7414ad3524",
       "appSha256": "9176e95de1a68370dc3f3806d883fb5600f22d562fda51bc2f6a576e9d8470bd"
+    },
+    "sizedSnapshot": {
+      "baseDeployment": "5385fde320ed518af3fa01b5ab5af97233878c3b",
+      "baseManifestSha256": "b7f7a698c702317c77ad059c7c0d7e943716727e226e09ca946212b3bdb601c1",
+      "priorProjectDelivery": {
+        "asset": "compiler/project.json",
+        "sha256": "9a8afbe3d4d1d6e64eb9b74809e71f8adf5a2dd40a4e48fc0da52e335305a7f7",
+        "sourceCommit": "cbc2c6a0b42d33f5958030ef497e79cdb4f220d1",
+        "sourceTree": "ee3bd438c6846650f9e6b0cc81053634f0aa146b",
+        "rows": 894,
+        "changedRow": "backend/spirv_compute.tower",
+        "baseDeployment": "9fe8dffc413c0042807c78f13bc4cb0b5485b552",
+        "priorProjectSourceCommit": "bb8ff1d45efaa8ac37dc4dd78da8fc69dddaf80a"
+      },
+      "sourceCommit": "88a98ff1cff0ffbefea2ca77e0fd4949792cce66",
+      "sourceTree": "ea580098e6b2ae3559511c44618eeed761c4cf79",
+      "archive": "downloads/88a98ff1-linux-x64.tar.gz",
+      "developmentBootstrapSha256": "45cf8ad49f7f419825f096068183ea3b49ed9b865b6a8373621264d739926f3e"
     }
   }
 }
