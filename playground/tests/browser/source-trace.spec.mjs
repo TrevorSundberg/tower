@@ -1,20 +1,25 @@
 import {test, expect} from './worker-lifecycle.mjs';
 import {outputText} from './output-text.mjs';
 
+async function openBase64Trace(page, profile) {
+  if (profile === 'standard') await page.addInitScript(() => sessionStorage.setItem('tower.compiler-isolation-attempt','1'));
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto('/');
+  await expect(page.locator('#status')).toContainText('Complete');
+  expect(await page.evaluate(() => crossOriginIsolated)).toBe(profile === 'bundled');
+  await page.locator('#auto-execute').uncheck();
+  await page.selectOption('#project-kind','example:base64');
+  await page.locator('#build-targets summary').click();
+  await page.locator('#trace-source').check();
+  await page.locator('#build-targets summary').click();
+  return errors;
+}
+
 for (const profile of ['bundled', 'standard']) {
   test(profile + ' Graph highlights reached Base64 arms in the ordinary editor', async ({page}, info) => {
     test.setTimeout(150000);
-    if (profile === 'standard') await page.addInitScript(() => sessionStorage.setItem('tower.compiler-isolation-attempt','1'));
-    const errors = [];
-    page.on('pageerror', error => errors.push(error.message));
-    await page.goto('/');
-    await expect(page.locator('#status')).toContainText('Complete');
-    expect(await page.evaluate(() => crossOriginIsolated)).toBe(profile === 'bundled');
-    await page.locator('#auto-execute').uncheck();
-    await page.selectOption('#project-kind','example:base64');
-    await page.locator('#build-targets summary').click();
-    await page.locator('#trace-source').check();
-    await page.locator('#build-targets summary').click();
+    const errors = await openBase64Trace(page,profile);
     const input = page.locator('#program-input'), editor = page.getByRole('textbox',{name:'Tower source'});
     const select = page.locator('#trace-call'), status = page.locator('#trace-status');
     let source = await outputText(page,'editor');
@@ -105,6 +110,70 @@ for (const profile of ['bundled', 'standard']) {
     await select.selectOption({label:(await select.locator('option').allTextContents()).find(call=>call.includes(' write_group '))});
     await expectMarkAt('platform_write(1',true);
     await expectMarkAt('platform_read(0',false);
+    expect(errors).toEqual([]);
+  });
+
+  test(profile + ' Base64 reuses each group between two stdin edits in one event', async ({page}, info) => {
+    test.setTimeout(90000);
+    const errors = await openBase64Trace(page,profile);
+    const input = page.locator('#program-input'), select = page.locator('#trace-call');
+    const status = page.locator('#trace-status'), editor = page.locator('#editor .cm-content');
+    // Start each profile with the other's edited value for a cold stdout control.
+    const pair = ['ABCcatcatdogXYZ','ABDcatcatdogXYW'];
+    const [initial,edited] = profile === 'bundled' ? pair : pair.reverse();
+    const observations = [];
+    const currentRevision = async () => Number((await status.textContent()).match(/^Revision (\d+)/)?.[1]);
+    let previous, revision = 0;
+    for (const [text,entered] of [[initial,5],[edited,2],[edited,0],[initial,2]]) {
+      if (text !== previous) await input.fill(text);
+      await page.locator('#execute').click();
+      await expect.poll(currentRevision).toBeGreaterThan(revision);
+      revision = await currentRevision();
+      await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
+      const encoded = Buffer.from(text).toString('base64');
+      const groups = encoded.match(/.{4}/g);
+      const calls = select.locator('option').filter({hasText:' encode_group '});
+      await expect(calls).toHaveCount(groups.length);
+      const markCounts = [];
+      for (const call of await calls.all()) {
+        await select.selectOption(await call.getAttribute('value'));
+        // Read the whole document's decorations, including offscreen source.
+        const count = await editor.evaluate(element => {
+          const view = element.cmView.rootView.view;
+          let count = 0;
+          for (const field of view.state.facet(view.constructor.decorations)) {
+            if (typeof field === 'function') continue;
+            for (const mark = field.iter(); mark.value; mark.next()) {
+              const spec = mark.value.spec;
+              if (spec.class === 'tw-executed' || spec.widget?.span) count++;
+            }
+          }
+          return count;
+        });
+        markCounts.push(count);
+      }
+      const panes = {};
+      const writeIds = await select.locator('option').filter({hasText:' platform_write '})
+        .evaluateAll(options => options.map(option => option.value));
+      if (previous !== undefined) expect(new Set(writeIds).size).toBe(groups.length);
+      for (const id of ['execution-output','fast-output','llvm-output']) {
+        const pane = page.locator('#'+id);
+        await expect(pane).toHaveText(encoded);
+        const stream = JSON.parse(await pane.getAttribute('data-stream'));
+        expect(stream).toMatchObject({entered,reused:groups.length-entered,retained:previous !== undefined,
+          writes:4*entered,replayedStores:4*(groups.length-entered)});
+        const marks = await pane.locator('mark').evaluateAll(elements => elements.map(mark =>
+          ({text:mark.textContent,invocation:mark.dataset.invocation})));
+        if (previous !== undefined) expect(marks).toEqual(id === 'execution-output'
+          ? groups.map((text,i) => ({text,invocation:writeIds[i]})) : []);
+        panes[id] = {encoded,stream,marks};
+      }
+      if (previous !== undefined) expect(markCounts.map(count => count > 0)).toEqual(
+        groups.map((_,i) => entered > 0 && (i === 0 || i === groups.length-1)));
+      observations.push({revision,text,markCounts,panes});
+      previous = text;
+    }
+    await info.attach('bracketed-stdin.json',{body:JSON.stringify(observations),contentType:'application/json'});
     expect(errors).toEqual([]);
   });
 }
