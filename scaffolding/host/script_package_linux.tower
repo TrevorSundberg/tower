@@ -12,6 +12,7 @@ import package_paths_posix;
 import driver_linux_libraries;
 import .tools.tool_file_identity_linux;
 import .compiler.module_read_status;
+import .compiler.syntax_types;
 import .library.bytes_interface;
 import .library.bytes_types;
 import .library.vector;
@@ -111,6 +112,27 @@ fn collect_watch_input(assets: vector(ScriptAsset)*, entry: u8*, project: u8*, r
 extern fn fread(data: u8*, size: usize, count: usize, file: void*): usize;
 extern fn feof(file: void*): i32;
 
+extern fn frontend_modules_script_file_count(modules: void*): usize;
+extern fn frontend_modules_script_file(modules: void*, index: usize): SyntaxSource*;
+
+// Place a parent-relative import and its siblings under their common source
+// directory. Compute this prefix lexically before the physical containment
+// check in collect_asset. A symlink cannot widen the accepted source root.
+fn script_source_directory(modules: void*, entry: u8*, resources: u8*, out: ByteBuffer*): bool {
+    var parent: ByteBuffer = default; defer bytes_dispose(&parent);
+    if !script_parent(entry, &parent) || !driver_path_normalize(parent.data, out) { return false; }
+    for (var i: usize = 0; i < frontend_modules_script_file_count(modules); i++) {
+        var path = frontend_modules_script_file(modules, i).name.data;
+        if tool_path_inside(path, resources) { continue; }
+        while out.length > 1 && !tool_path_inside(path, out.data) {
+            while out.length > 1 && out.data[out.length - 1] != *"/" { out.length--; }
+            if out.length > 1 { out.length--; }
+            out.data[out.length] = 0;
+        }
+    }
+    return tool_path_identity(out, out.data);
+}
+
 export fn driver_platform_package_scripts(request: DriverRequest*, entries: vector(u8*)*, output: u8*, package: ScriptPackage*): bool {
     var project: ByteBuffer = default; defer bytes_dispose(&project);
     var resources: ByteBuffer = default; defer bytes_dispose(&resources);
@@ -149,6 +171,20 @@ export fn driver_platform_package_scripts(request: DriverRequest*, entries: vect
     defer {
         foreach (var &asset in &assets) { free(asset.input); bytes_dispose(&asset.destination); bytes_dispose(&asset.data); }
         vector_dispose(&assets);
+    }
+    // These ordinary modules already passed the host program's checker. Ship
+    // its frozen sources, including their exact transitive resolver choices.
+    var ordinary_project: ByteBuffer = default; defer bytes_dispose(&ordinary_project);
+    if !script_source_directory(request.modules, request.source_path.data, resources.data, &ordinary_project) {
+        driver_error("Cannot locate ordinary script sources for ", request.source_path.data); return false;
+    }
+    for (var i: usize = 0; i < frontend_modules_script_file_count(request.modules); i++) {
+        var source = frontend_modules_script_file(request.modules, i);
+        var file: ScriptProbe = default;
+        defer bytes_dispose(&file.path); defer bytes_dispose(&file.bytes);
+        if !bytes_append(&file.path, source.name.data, source.name.length + 1)
+            || !bytes_append(&file.bytes, source.text.data, source.text.length)
+            || !collect_asset(&assets, &file, ordinary_project.data, resources.data, install.data) { return false; }
     }
     foreach (var entry in entries) {
         if !script_relative_path(entry) { driver_error("Invalid executable-relative script path: ", entry); return false; }

@@ -170863,3 +170863,34 @@ Base64 has runtime `program`. The input handler saves the edit and
 schedules a new execution. The coordinator recorded the build 180 repair
 as superseded after receiving its worker report and verifying the five
 members of evidence archive `8e8f7f36…`.
+### Ordinary module imports for editable scripts on host 4
+
+Assignment 1e03a658 began at 6c706758 after rebasing two pre-existing
+local commits onto 1885c070. The legacy descriptor is a replacement in
+library/script_import.tower and its path starts at the executable. Ordinary
+imports instead have a checked alias and an ordered edge to the module
+selected by module_resolve. Use that edge to label the script root while
+leaving declaration visibility and checking with the ordinary module graph.
+The proposed frontend receipt is request-owned and must also be populated
+when a cached importer is cloned. Host calls and runtime effect replay are
+separate assignments. Raw inputs and measurements belong to this assignment's
+evidence packet.
+
+The Bedrock seed and its editable grammar now accept the modifier on parsed
+import declarations. The reader uses the existing resolver, binds the final
+identifier or quoted basename, and retains the original explicit alias for
+formatting. A single dot after the identifier already separates ordinary
+components, even across whitespace. Quoted parent paths and unquoted two-or-more
+leading dots support relative scripts without changing old imports. The graph
+records direct targets and walks their settled dependencies for Linux packaging.
+Its environment holds immutable source references until reset or destruction.
+The editor uses only the direct resolved targets, including on a warm cache
+hit. The checked legacy descriptor scan remains available to saved projects.
+
+The first executable link forced a legacy worker callback into an ordinary
+program. After gating those callbacks on actual session descriptors, the
+program printed 42 and its executable depfile recorded the script archive.
+The native path selection passed, including a two-parent import, wrong case,
+a duplicate alias and a real ordinary module under the script directory.
+The initial loopback Chromium selections passed the edited worker sequence,
+the stock example (21 from both engines), and two saved-project checks.

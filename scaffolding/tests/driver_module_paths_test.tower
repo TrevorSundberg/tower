@@ -101,6 +101,14 @@ fn driver_mount_imports(files: DriverImportFiles*, resources: u8*): bool {
 }
 
 fn driver_import_checks(files: DriverImportFiles*, compiler: u8*): bool {
+    if !driver_import_add(files, "/a/b/script", null)
+        || !driver_import_add(files, "/a/b/script/tools.tower", "import tower; fn ordinary(): i32 { return 4; }")
+        || !driver_import_add(files, "/CaseDir/value.tower", "import tower; fn amount(): i32 { return 19; }")
+        || !driver_import_add(files, "/CaseDir/Report.FILE", "import tower; import value; fn read(): i32 { return amount(); }")
+        || !driver_import_run(files, compiler, "import tower; import script.tools; import script ..CaseDir.value; import script \"../../CaseDir/Report.FILE\" as report; print(ordinary() + report.read() + value.amount());", "42\n", null)
+        || !driver_import_run(files, compiler, "import script ..CaseDir.value; import script \"../../CaseDir/value.tower\";", "", "Duplicate import alias: value")
+        || !driver_import_run(files, compiler, "import script ..CaseDir.Missing;", "", "Cannot read imported module: ../../CaseDir/Missing")
+        || !driver_import_run(files, compiler, "import script \"../../CaseDir/Report.file\";", "", "Cannot read imported module: ../../CaseDir/Report.file") { return false; }
     if !driver_import_run(files, compiler, "import .one; import ..two;", "1\n2\n", null)
         || !driver_import_run(files, compiler, "import \"../../CaseDir/Exact.tower\";", "42\n", null)
         || !driver_import_run(files, compiler, "import \"../../casedir/Exact.tower\";", "", "Cannot read imported module: ../../casedir/Exact.tower\n")

@@ -100,6 +100,8 @@ struct ModuleEnvironment {
     library: vector(u8);
     fallback: vector(u8);
     used: vector(u8*);
+    script_roots: vector(SyntaxSource*);
+    script_files: vector(SyntaxSource*);
     sources: vector(SyntaxSource*);
     bases: vector(usize);
     diagnostic: SyntaxSource*;
@@ -157,6 +159,8 @@ struct FrontendModule {
     state: u32;
     body: bool;
     companion: bool;
+    script_root: bool;
+    script_file: bool;
     comments: vector(usize); // paired lexer byte spans, captured before session reset
     compilation_session: void*;
     session_generation: usize;
@@ -1460,7 +1464,46 @@ fn module_read_import(reader: SyntaxReader*, node: void*): bool {
             ok &&= node_text_set(&part.text, value.capture.data);
         }
     }
+    var mode = syntax_reader_member(node, "mode");
+    if ok && mode != null {
+        // The modifier shares the ordinary path prefix until the second name.
+        // Only the literal, unescaped single identifier selects script mode.
+        var span = syntax_reader_span(reader, mode);
+        if span == null || syntax_bytes_compare(reader.source.text.data + span.start, span.length, "script", 6) != 0 {
+            return false;
+        }
+        // Import text stores the default binding. Explicit aliases remain in
+        // capture, so the source formatter can reproduce the original choice.
+        if !value.literal && value.items.length != 0 {
+            var segment = frontend_syntax(value.items.data[value.items.length - 1], reader.syntax_kind);
+            return node_text_set(&value.text, segment.text.data);
+        }
+        var end = value.name.length;
+        var start = end;
+        while start != 0 && value.name.data[start - 1] != *"/" { start--; }
+        if value.literal && end - start > 6 && module_equal(value.name.data + end - 6, ".tower") { end -= 6; }
+        if end == start || !bytes_assign_text(&value.text, value.name.data + start, end - start) { return false; }
+    }
     return ok;
+}
+
+fn module_binding(value: SyntaxNode*): u8* {
+    return value.capture.length != 0 ? value.capture.data : module_text(&value.text);
+}
+
+// Copy the resolved path while this importing edge and its target are live.
+// Tracked roots outlive the graph for driver packaging and browser clients.
+fn module_script_root(graph: ModuleGraph*, value: SyntaxNode*, dependency: FrontendModule*): bool {
+    if !graph.tracked || value.text.length == 0 { return true; }
+    var roots = &graph.environment.script_roots;
+    if dependency.script_root { return true; }
+    if vector_push(roots, dependency.source) {
+        dependency.script_root = true;
+        syntax_source_retain(dependency.source);
+        return true;
+    }
+    module_clone_memory(graph);
+    return false;
 }
 
 export fn frontend_module_import(module: FrontendModule*, node: void*, source: SyntaxSource*): bool {
@@ -1470,7 +1513,6 @@ export fn frontend_module_import(module: FrontendModule*, node: void*, source: S
     };
     var ok = module_read_import(&reader, node);
     var value = frontend_syntax(node, reader.syntax_kind);
-    var aliased = syntax_reader_member(node, "alias") != null;
     if module.body {
         module_fail(module, "Imports must precede this file's declarations and statements", "");
         return false;
@@ -1479,17 +1521,19 @@ export fn frontend_module_import(module: FrontendModule*, node: void*, source: S
         module_fail(module, "Invalid import declaration", "");
         return false;
     }
-    if aliased {
+    var binding = module_binding(value);
+    if binding[0] != 0 {
         foreach(var & element in &module.imports) {
             var previous = frontend_syntax(*element, reader.syntax_kind);
-            if module_equal(module_text(&previous.capture), value.capture.data) {
-                module_fail(module, "Duplicate import alias: ", value.capture.data);
+            if module_equal(module_binding(previous), binding) {
+                module_fail(module, "Duplicate import alias: ", binding);
                 return false;
             }
         }
     }
     var dependency = module_load(module, value.name.data, value.literal);
     if dependency != null {
+        if !module_script_root(module.graph, value, dependency) { return false; }
         module_require(vector_push(&module.dependencies, dependency));
         entity_retain(node);
         module_require(vector_push(&module.imports, node));
@@ -1519,7 +1563,30 @@ export fn frontend_module_seed_only(module: FrontendModule*): bool {
 }
 
 export fn frontend_module_finish(module: FrontendModule*): void {
-    if module_complete_result(module) { module_validate_cycles(module.graph); }
+    if !module_complete_result(module) { return; }
+    var graph = module.graph;
+    module_validate_cycles(graph);
+    // Collect the installed closure from the settled graph, including cycles.
+    // Keep the accepted snapshots after semantic checking releases the edges.
+    if graph.environment.script_roots.length == 0 || frontend_module_error(module)[0] != 0 { return; }
+    var pending: vector(FrontendModule*) = default;
+    defer vector_dispose(&pending);
+    foreach (var current in &graph.order) {
+        if current.script_root {
+            if !vector_push(&pending, current) { module_clone_memory(graph); return; }
+            current.script_file = true;
+        }
+    }
+    for (var i: usize = 0; i < pending.length; i++) {
+        var current = pending.data[i];
+        if !vector_push(&graph.environment.script_files, current.source) { module_clone_memory(graph); return; }
+        syntax_source_retain(current.source);
+        foreach (var child in &current.dependencies) {
+            if child.script_file { continue; }
+            if !vector_push(&pending, child) { module_clone_memory(graph); return; }
+            child.script_file = true;
+        }
+    }
 }
 
 // Semantic declarations may depend on one another across files. A cyclic
@@ -1684,7 +1751,7 @@ export fn frontend_module_dependency_at(module: FrontendModule*, index: usize): 
 
 export fn frontend_module_alias(module: FrontendModule*, index: usize): u8* {
     var value = bits(SyntaxNode*, compiler_node_get(module.imports.data[index], CompilerSyntax));
-    return module_text(&value.capture);
+    return module_binding(value);
 }
 
 export fn frontend_module_tree(module: FrontendModule*, index: usize): void* {
@@ -1885,6 +1952,8 @@ export fn frontend_modules_destroy(environment: ModuleEnvironment*): void {
     vector_dispose(&environment.library);
     vector_dispose(&environment.fallback);
     vector_dispose(&environment.used);
+    vector_dispose(&environment.script_roots);
+    vector_dispose(&environment.script_files);
     frontend_modules_sources_clear(environment);
     vector_dispose(&environment.sources);
     vector_dispose(&environment.bases);
@@ -2024,6 +2093,9 @@ fn module_clone(graph: ModuleGraph*, source: FrontendModule*): FrontendModule* {
             module_clone_fail(graph, WorkBudgetError.Invalid, "Cannot reconstruct cached module import");
             return null;
         }
+        if !module_script_root(graph, frontend_syntax(declaration, reader.syntax_kind), result.dependencies.data[i]) {
+            entity_release(declaration); return null;
+        }
         if !vector_push(&result.imports, declaration) {
             entity_release(declaration);
             module_clone_memory(graph);
@@ -2082,6 +2154,26 @@ export fn frontend_modules_used_clear(environment: ModuleEnvironment*): void {
         free(*used_item);
     }
     environment.used.length = 0;
+    foreach (var root in &environment.script_roots) { syntax_source_release(root); }
+    foreach (var file in &environment.script_files) { syntax_source_release(file); }
+    environment.script_files.length = 0;
+    environment.script_roots.length = 0;
+}
+
+export fn frontend_modules_script_count(environment: ModuleEnvironment*): usize {
+    return environment.script_roots.length;
+}
+
+export fn frontend_modules_script_name(environment: ModuleEnvironment*, index: usize): u8* {
+    return environment.script_roots.data[index].name.data;
+}
+
+export fn frontend_modules_script_file_count(environment: ModuleEnvironment*): usize {
+    return environment.script_files.length;
+}
+
+export fn frontend_modules_script_file(environment: ModuleEnvironment*, index: usize): SyntaxSource* {
+    return environment.script_files.data[index];
 }
 
 export fn frontend_modules_used_count(environment: ModuleEnvironment*): usize {

@@ -327,6 +327,15 @@ export fn frontend_bedrock_create(kinds: FrontendKinds*): void* {
     frontend_bedrock_alternative(&b);
     frontend_bedrock_term(&b, b.alternative, "ImportPath", "segments", false);
 
+    frontend_bedrock_rule(&b, "ScriptParentTail");
+    frontend_bedrock_alternative(&b);
+    frontend_bedrock_term(&b, b.alternative, ".", "", true);
+    frontend_bedrock_term(&b, b.alternative, "ImportName", "parent", false);
+    frontend_bedrock_rule(&b, "ScriptParentName");
+    frontend_bedrock_alternative(&b);
+    frontend_bedrock_term(&b, b.alternative, ".", "", true);
+    frontend_bedrock_term(&b, b.alternative, "ScriptParentTail", "parent", false);
+
     frontend_bedrock_rule(&b, "ImportDeclaration");
     frontend_bedrock_alternative(&b);
     frontend_bedrock_term(&b, b.alternative, "import", "", true);
@@ -349,6 +358,20 @@ export fn frontend_bedrock_create(kinds: FrontendKinds*): void* {
     frontend_bedrock_term(&b, b.alternative, "Identifier", "alias", false);
     frontend_bedrock_term(&b, b.alternative, ";", "", true);
 
+    var targets: u8*[3] = {"ImportPath", "ScriptParentName", "String"};
+    foreach (var target in &targets) {
+        for (var alias = 0; alias < 2; alias++) {
+            frontend_bedrock_alternative(&b);
+            frontend_bedrock_term(&b, b.alternative, "import", "", true);
+            frontend_bedrock_term(&b, b.alternative, "ImportPath", "mode", false);
+            frontend_bedrock_term(&b, b.alternative, target, "name", false);
+            if alias != 0 {
+                frontend_bedrock_term(&b, b.alternative, "as", "", true);
+                frontend_bedrock_term(&b, b.alternative, "Identifier", "alias", false);
+            }
+            frontend_bedrock_term(&b, b.alternative, ";", "", true);
+        }
+    }
     frontend_table_dispose(&b.patterns);
     if b.failed {
         if b.document != null {

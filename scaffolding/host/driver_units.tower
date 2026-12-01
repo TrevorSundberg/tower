@@ -167,7 +167,8 @@ fn driver_units_compile(request: DriverRequest*, timing: DriverTiming*): i32 {
     defer driver_link_close(link);
     for (var i: usize = 0; i < count; i++) {
         var ordinal = i + 1;
-        if uses_script_library(frontend_units_environment(batch.frontend, ordinal)) {
+        var environment = frontend_units_environment(batch.frontend, ordinal);
+        if frontend_modules_script_count(environment) != 0 || uses_script_library(environment) {
             driver_error("Build editable script applications from one source root and ordinary imports: ", driver_units_path(options, i));
             return 1;
         }

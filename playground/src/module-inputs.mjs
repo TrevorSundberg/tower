@@ -85,6 +85,12 @@ export function moduleInputs(exports, initial = {}, context = {}) {
       });
       return {files, errorFile:string(exports.frontend_modules_error_file(environment)), errorOffset:exports.frontend_modules_error_offset(environment)};
     },
+    scriptRoots() {
+      // Saved compiler generations predating module script edges only support
+      // the legacy nominal descriptor. Its checked discovery stays in the worker.
+      const count = exports.frontend_modules_script_count?.(environment) ?? 0;
+      return Array.from({length:count}, (_, i) => string(exports.frontend_modules_script_name(environment, i)));
+    },
     dependencies() {
       const result = [], count = exports.frontend_modules_used_count(environment);
       for (let i = 0; i < count; ++i) {

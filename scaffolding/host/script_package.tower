@@ -18,6 +18,7 @@ fn script_parent(path: u8*, out: ByteBuffer*): bool {
 }
 extern fn driver_platform_package_scripts(request: DriverRequest*, entries: vector(u8*)*, output: u8*, package: ScriptPackage*): bool;
 
+extern fn frontend_modules_script_count(modules: void*): usize;
 extern fn frontend_modules_used_count(modules: void*): usize;
 extern fn frontend_modules_used_name(modules: void*, index: usize): u8*;
 fn uses_script_library(modules: void*): bool {
@@ -38,15 +39,18 @@ fn script_library_paths(request: DriverRequest*, name: u8*, library: ByteBuffer*
 }
 
 fn driver_script_package(request: DriverRequest*, program: SemanticProgram*, modules: void*, output: u8*, package: ScriptPackage*): bool {
-    if !uses_script_library(modules) { return true; }
+    var legacy = uses_script_library(modules);
+    var roots = frontend_modules_script_count(modules);
+    if !legacy && roots == 0 { return true; }
     var library: ByteBuffer = default; defer bytes_dispose(&library);
     var fallback: ByteBuffer = default; defer bytes_dispose(&fallback);
     var paths: vector(u8*) = default; defer vector_dispose(&paths);
-    if !script_library_paths(request, "library/script_import.tower", &library, &fallback)
-        || !script_descriptors(program, modules, library.data, fallback.data, &paths) {
+    if legacy && (!script_library_paths(request, "library/script_import.tower", &library, &fallback)
+        || !script_descriptors(program, modules, library.data, fallback.data, &paths)) {
         driver_error("Cannot inspect script import descriptors for ", request.source_path.data); return false;
     }
-    if paths.length == 0 { return true; }
+    package.session_descriptors = paths.length != 0;
+    if roots == 0 && !package.session_descriptors { return true; }
     if !backend_x64_gnu_target(request.options.target) {
         driver_error("Script packages require the Linux x64 GNU target: ", request.options.target); return false;
     }
@@ -64,7 +68,7 @@ fn driver_script_package(request: DriverRequest*, program: SemanticProgram*, mod
 
 struct ScriptOutput { destination: ByteBuffer; temporary: ByteBuffer; replaced: bool; }
 struct ScriptPackage {
-    native_watch: bool; link_count: usize;
+    session_descriptors: bool; native_watch: bool; link_count: usize;
     inputs: DriverArguments; outputs: vector(ScriptOutput); directories: DriverArguments;
     install_directory: void*; published: bool;
 }

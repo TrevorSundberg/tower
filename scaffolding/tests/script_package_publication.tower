@@ -59,6 +59,18 @@ fn package_publication_check(compiler: u8*, cc: u8*, sysroot: u8*): void {
     assert(!driver_platform_exists("install/nested") && driver_platform_run_status(&app[0]) == 22);
     args[12] = null;
     assert(driver_platform_run(&args[0]) == 0 && driver_platform_run_status(&app[0]) == 30);
+    var ordinary = "import tower; import script \"../score.tower\"; extern fn exit(code:i32):void; var seed:u8=0; exit(convert(i32,score.script_entry(&seed)));";
+    assert(mkdir("host", 448) == 0 && mkdir("ordinary", 448) == 0);
+    assert(driver_write_file("host/entry.tower", ordinary, strlen(ordinary)));
+    args[1] = "host/entry.tower"; args[9] = "ordinary/app.d"; args[11] = "ordinary/app";
+    app[0] = "./ordinary/app";
+    assert(driver_platform_run(&args[0]) == 0 && driver_platform_run_status(&app[0]) == 30);
+    assert(driver_platform_exists("ordinary/score.tower") && driver_platform_exists("ordinary/nested/bonus.tower"));
+    assert(unlink("nested/bonus.tower") == 0 && driver_platform_run_status(&args[0]) == 1);
+    assert(driver_platform_run_status(&app[0]) == 30);
+    var renamed = "import tower; import nested.updated; export fn script_entry(bytes:u8*):usize { return extra(); }";
+    assert(driver_write_file("score.tower", renamed, strlen(renamed)) && driver_write_file("nested/updated.tower", bonus, strlen(bonus)));
+    assert(driver_platform_run(&args[0]) == 0 && driver_platform_exists("ordinary/nested/updated.tower"));
     assert(chdir("..") == 0);
     var clean: u8*[5] = {"/bin/rm","-r","--",dir.data,null};
     assert(driver_platform_run(&clean[0]) == 0);

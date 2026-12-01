@@ -177,7 +177,7 @@ fn format_grammar(f: FormatEngine*, entity: void*): void {
     format_grammar_attributes(f, n);
     if n.kind == convert(u32, SyntaxKind.Attribute) { format_grammar_attribute(f, n); return; }
     if n.kind == 7 {
-        format_text(f, "import ");
+        format_text(f, n.text.length == 0 ? "import " : "import script ");
         if n.literal {
             format_quote(f, &n.name);
         }

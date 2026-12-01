@@ -1,0 +1,11 @@
+import library.script_import;
+import library.platform;
+
+script import "scripts/score.tower" as score;
+
+// This write belongs to the ordinary program. Script input and source edits
+// leave it committed. Execute starts this program from its entry again.
+var message: u8* = "Host started\n";
+var length: usize = 0;
+while message[length] != 0 { length++; }
+platform_write(1, message, length);

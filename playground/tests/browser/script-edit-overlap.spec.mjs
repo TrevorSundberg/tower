@@ -1,12 +1,11 @@
 import {writeFile} from 'node:fs/promises';
 import {test, expect} from './worker-lifecycle.mjs';
-import {savedProject} from './project-helpers.mjs';
+import {saveLegacyScript, savedProject} from './project-helpers.mjs';
 
 // Keep the real Engine promise pending. Releasing a held reply calls its original
 // handler with the original MessageEvent, including the worker's checked receipt.
 function observeAnalysis(holdInitialLoad) {
   const probe = window.scriptTrial = {events:[], armed:false};
-  localStorage.setItem('tower-project-selected-v1', 'example:script_import');
   const record = (kind, fields) => probe.events.push({ms:performance.now(), kind, ...fields});
   let owner = 0;
   window.Worker = class extends Worker {
@@ -91,6 +90,7 @@ function observeWrites() {
 async function startTrial(page, holdInitialLoad = false) {
   const errors = [], probes = [];
   page.on('pageerror', error => errors.push(error.message));
+  await saveLegacyScript(page.context());
   await page.addInitScript(observeAnalysis, holdInitialLoad);
   page.on('worker', worker => {
     if (new URL(worker.url()).pathname.endsWith('/execution-worker.js'))
