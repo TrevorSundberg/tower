@@ -172251,3 +172251,34 @@ subject/checker pairs matched the expected local rejection and successful
 checker completion. In the emitted Foundation the only changed value was the
 expected message. The worker's Linux CI run still requires a containing Jenkins
 build to qualify the complete site.
+### Editor badges from the resolved script import graph
+
+On host 11, assignment `71aebad4` started at `e98ff3f1`, which contains
+the published `be08c405` review and `2a400047` grammar. The Pages Git
+distribution at `853f1bfa` contained the dotted script import. The public
+site served Jenkins revision `14917220`. Its catalog still opened the
+descriptor host on desktop and Pixel 7 emulation. Graph, Fast and LLVM/Wasm
+each printed `Host started`. The separate descriptor session returned 21.
+The public receipt, catalog and deployment manifest matched the enclosed
+members of the [Pages workflow artifact](https://github.com/TrevorSundberg/tower/actions/runs/46591629105).
+The downloaded ZIP matched GitHub's SHA-256
+`fed0369055ef24ebd172bcaf087f91465668b2889504c28daef57934e2b22638`.
+All 152 manifest member hashes verified. The enclosed receipt identifies
+Jenkins archive `52f6d7a4c207c5b7ae05a93ba7c1f9519faa3a46caba17d06a8e5241771ba399`.
+The workflow head was be08c405. The archive revision determines the
+grammar that a fresh visitor receives.
+
+The first analysis of the staged dropdown with no guest command returned
+only `scripts/score.tower`. Its offset dependency appeared later when the
+selected guest published. The IDE parse had read the import edges but
+had not finished the entry module graph. The worker now finishes that
+graph at successful end of input, before disposing a temporary entry parser
+or inspecting another document. The environment retains the script files
+collected by Tower until its next parse. The Wasm adapter copies the names
+at that boundary. The worker sends direct roots to the script service and
+selector and projects the closure onto the user files for the tree.
+Legacy checked descriptors use a source-relative import read of each named
+module. The guest's private dependency set still determines which edits
+require publication. The shipped compiler, bootstrap and runtime inputs
+are reused. The change concerns editor discovery and leaves the runtime
+effect investigation with ca59ef4a.
