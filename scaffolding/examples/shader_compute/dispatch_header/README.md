@@ -101,3 +101,38 @@ inputs bring each batch to 160. Each backend builds one pipeline and submits
 the batch once. Vulkan maps the storage snapshots and guarded argument records
 after its fence. WebGPU waits for queue completion and maps the combined
 readback. Each comparison covers 46,080 bytes. This fixture has no render target.
+
+## Use the qualified compiler
+
+The [Linux x64 development archive](../../../../distributions/bc743d83-linux-x64.tar.gz)
+contains the compiler, the provider catalog, runtime resources and
+`development.json` with the build inputs. It uses Debian LLVM 19.1.7.
+From the checkout root, extract it into a new directory and check every member.
+
+```bash
+pkg=$PWD/distributions/bc743d83-linux-x64.tar.gz
+printf '%s  %s\n' 54f726bffc709c0eada5ba315f7ea62acdfdefadba39df3557c1dc3a092065da "$pkg" | sha256sum -c
+install_dir=$(mktemp -d)
+tar -xzf "$pkg" -C "$install_dir"
+(cd "$install_dir/linux-x64" && sha256sum -c SHA256SUMS)
+export TC="$install_dir/linux-x64/towerc"
+```
+
+For offline shader emission with just the extracted archive and the shader
+source, use `$(dirname "$TC")/share/tower/library/graphics/providers/catalog.tower`
+as the provider catalog. The package pins the following module and manifest
+hashes for the `words` asset name and `dispatch_header` entry.
+
+| Format | Module SHA-256 | Manifest SHA-256 |
+| --- | --- | --- |
+| SPIR-V | `aca980edbcf272c2d4368f0561928f2d9e36f1cd5e35f469e13ee13155bca9f8` | `a70e46de42c06a7327ca13ec0700526666720751d57da6fc55535f075e3bb0ff` |
+| WGSL | `0e370e89aa98b56fbbf70169882de6d34bbbdb2e647ac8120463232aa70631f0` | `60efffee8e80412477bbcac0d59e76846212e4244eeced292d74bb5de50b3025` |
+
+For diagnostic regressions, emit `controls.tower:lesser` and
+`controls.tower:quotients` with the same options. Both formats accept a
+division-free conditional and the two ends of the supported divisor range.
+Repeat each target command with `--entry zero_divisor` or
+`--entry runtime_divisor` and the same output path. Each must exit nonzero,
+report `indexed u32 division requires a nonzero u32 literal divisor`, and
+preserve the accepted module and manifest. The [worker qualification](../../../../docs/temporal-opcode-research-journal.md#dispatch-header-release-and-completed-device-comparisons)
+records timings, hardware identities, readback hashes and sanitizer limits.

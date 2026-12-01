@@ -178692,3 +178692,120 @@ public, and the Pages baseline contains concurrent rendering work. Assignment
 0806ea03 investigates the measured transition from the shipped LLVM generator
 0c48fe37 to the first rebuilt generator 393f0c3e. Browser timings and outputs
 came from the worker; the manager performed artifact and receipt checks only.
+
+### Dispatch header release and completed device comparisons
+
+Assignment `2538144e-38ad-4202-9aab-f3535a611b26`, rendering host 12.
+The base compiler at `eaaf2a0f` refused the literal quotient and division-free
+ternary independently on both offline targets. [Source, build and replay commands](../scaffolding/examples/shader_compute/dispatch_header/README.md)
+
+Implementation `bc743d83ef9438492d457d0cd6b39412c22de906` rebased the first
+candidate from `82a9a419` onto `eaaf2a0f`, including the concurrent flat varying,
+workgroup, editable indexed shader and native binding changes. The worker
+repeated the clean build, driver and device qualification on that revision.
+A local merge at `820f58f5` brought in the journal through `d6caf4de`.
+No compiler input changed in that merge. Manager publication remains pending.
+
+The shared emitter accepts division on the indexed u32 path when the checked
+right operand is a nonzero literal. Its new scan follows the checked entry's
+blocks and collects reassigned u32 declarations by binding identity. Only these
+locals need function storage. SPIR-V reserves the slots in the entry block.
+Initializers, loads and stores execute at their checked source positions on both
+targets. Both stages use the same ordered predicate and branch-opening helpers.
+Each block restores its value and pointer binding prefixes on exit. The emitter
+borrows the checked entities synchronously and frees the per-call slot table
+after the last read. A bool comparison already materialized in a local is read
+once. Early returns inside indexed branches receive an explicit diagnostic.
+
+Two clean four-lane builds from the checked-in Linux bootstrap used Debian
+19.1.7 at the standard LLVM path and reproduced the complete installed tree.
+The pin SHA-256 was `022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`.
+The first rebuilt candidate and baseline overlapped on separate frozen trees.
+The isolated repeat took 34.47 s wall and 78.17 s CPU. The release executable
+is 2,463,296 bytes with SHA-256 `ca9372a188935312d31cc9946cc15ac922828c846cd9ed2da3c47336e7b8d978`
+and runpath `/usr/lib/llvm-19/lib`. Tower's `package_bootstrap` included the
+LLVM license from gitlink `1e57ee22`, source hashes, build command and dependency
+record. All 104 checksums passed after extraction to a new location. The
+ordinary `--emit shader` CLI used the extracted compiler and extracted catalog,
+with both one and four workers. [Reader archive, 3,405,312 bytes, SHA-256 54f726bffc709c0eada5ba315f7ea62acdfdefadba39df3557c1dc3a092065da](../distributions/bc743d83-linux-x64.tar.gz)
+
+The accepted source file has SHA-256 `53767b6fd6a151e04a09bee445e692e00b4bf84ab00d76483f33b2f024e10c84`.
+SPIRV-Tools validated the 1,164-byte SPIR-V 1.3 module for Vulkan 1.1.
+Reflection shows one storage buffer with array stride four at 3:23 and a
+1×1×1 entry. Disassembly shows two OpUDiv, OpULessThan, OpUGreaterThan and two
+OpSelectionMerge/OpBranchConditional pairs. The 723-byte WGSL has two unsigned
+quotients and separate if/else assignments. The branch-effect control captures
+the destination before selecting an increment on word 7 or 5, reads the old
+value, and performs a nested conditional after the joined store. Both modules
+and manifests were byte-identical across worker counts. Literal divisors 1
+and UINT32_MAX and a standalone minimum compiled. Zero and runtime divisors
+failed explicitly on both targets and left accepted artifacts intact. Both
+Tower interpreters trapped on the deliberate zero. Scalar compute, perspective
+vertex and fragment packages and both raw SPIR-V nested fragment variants
+retained their base module bytes and applicable manifests.
+
+| Execution scope | Completion and observation |
+| --- | --- |
+| Native CPU | Linked Tower shader and independent widened/masked oracle matched for both 160-case batches. All five supplied headers matched, including count. At `7ffffff0` and `7ffffff1` the headers start with (65535,2049,1) and (0,1,1). Sixteen fixed counts repeat with different tails. The 128 other counts are distinct, including 55 with the top bit set. |
+| Linux Vulkan | Discrete NVIDIA RTX 4070 Ti, 10de:2782, UUID `baab6791a76b95400c20849e9156e6ff`, driver 595.99.02, queue family/index 0/0. Each batch reused the pipeline, descriptor set and storage allocation for 160 single-workgroup dispatches in one command buffer and submission. Fence signaled before both coherent mappings. Synchronization validation reported zero warnings or errors. |
+| Chromium WebGPU | Headless shell 159.0.8154.6, Dawn Vulkan, NVIDIA 0x2782, driver 595.99.02, fallback=false. Granted limits were 4 bind groups and 1000 bindings per group. No shader messages or scoped validation error. One queue submission per batch, completed before mapping. |
+
+Each dispatch bound **all 256 storage bytes**. The downstream command copied
+**16 bytes** from storage offset 0 into indirect offset 8. Separate readback
+captured all storage bytes and all 32 destination bytes. The two guards span
+eight bytes apiece. Every comparison covered the count, the live list, the
+copied count and both guards. Input SHA-256 was
+`a6fe0a4da24c1ebd48e118c54f6dbf73ca25f3945922929cdef7e9fd1ce221f9`.
+All three scopes reproduced `0f4a5d2c7a94547750a2572aa226ce9c1a8aac674d6440b660e11c447e1c72da`
+for the 46,080-byte header batch and
+`f086235374c8fb6dafdf264bab4afe68a7d4b8d3f550fa28a64eb3d714a5f70e`
+for the control. This is a compute and copy test. Draw owns physical renderer
+integration. The offline browser shader was compiled by real Chromium. No
+browser compiler reactor or pixel surface was part of this qualification.
+
+The first Vulkan harness released an empty descriptor set layout before
+binding the pipeline. Validation also reported a deprecated setting and an
+instance function query in the older loader. The caller now holds the empty
+layout until pipeline retirement. The successful run used the matched 1.4.335
+loader/layer and `VK_LAYER_VALIDATE_SYNC=1`. Chromium's first display refused
+the connection and provided no adapter. A worker-owned Xvfb supplied the
+display for all successful WebGPU runs. The large batch amortized startup and
+submission. One versus 160 header records took 0.18/0.15 s for the Vulkan
+process and 0.70/0.81 s for Chromium with its controller. Those single wall-time
+samples include startup and readback. There are no GPU-only timings.
+
+On the AMD Ryzen 5 5600X (6 cores, 12 visible CPUs, 11.52 CPU quota), GNU
+time measured fresh compiler processes with warm input files, one warm-up and
+three samples per width, alternating base and successor on common inputs.
+The larger input includes 512 additional checked functions. All samples
+verified the module and manifest. Median Vulkan package measurements follow.
+Full WGSL runs, voluntary and involuntary context switches, heap and timing
+logs are in the packet.
+
+| Input | Jobs | Wall s, base / successor | CPU s, base / successor | Peak KiB, base / successor |
+| --- | ---: | --- | --- | --- |
+| Indexed arithmetic | 1 | 0.33 / 0.33 | 0.33 / 0.33 | 77608 / 78116 |
+| Indexed arithmetic | 4 | 0.36 / 0.35 | 0.36 / 0.36 | 83412 / 81204 |
+| Larger indexed input | 1 | 0.39 / 0.38 | 0.38 / 0.37 | 87140 / 87320 |
+| Larger indexed input | 4 | 0.39 / 0.39 | 0.41 / 0.41 | 91136 / 91064 |
+| Dispatch header, successor only | 1 / 4 | 0.33 / 0.36 | 0.33 / 0.36 | 77876 / 83436 |
+
+At four workers the Vulkan header median recorded 487 voluntary switches
+versus 5 at one worker. These package runs show no multi-core speedup. The
+serial WGSL arithmetic control used 663448132 / 663450923 cumulative heap
+bytes and peaked at 25936366 / 25936513 bytes (base / successor). The header
+used 663891443 cumulative and 25936867 peak bytes. These counts include the
+whole compiler process. No per-worker idle-time attribution was collected.
+
+LLVM 19 ASan with leak checks and TSan instrumented driver, CLI host and
+worker transport units. The maps identify `host.a(runtime-allocate.o)` and
+`host.a(tower_work_host.o)`. Checked sites include `compute_expression`.
+Four-worker Vulkan header and WebGPU effect-control compilations reproduced
+the validated bytes and manifests. TSan's PIE executable failed twenty times
+at the pre-main personality request. With a non-PIE link, the header passed
+on its first launch and the control on its sixth. The five failed control
+launches are recorded separately. LLVM's bounds-checking pass added trap
+sites in the driver and both four-worker controls passed. Source-language
+UBSan, vendor GPU internals and Chromium runtime instrumentation remain
+unverified. Raw evidence includes the failed attempts, link maps, complete
+instruction streams, shader manifests and buffers.
