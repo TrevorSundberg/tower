@@ -35,3 +35,23 @@ fn element(T: type, p: T[2]*): T {
 var array: i32[2];
 array[1] = 17;
 print(element(&array));
+
+fn exact_bytes(name: u8*): bool {
+    return name[0] == 97 && name[1] == 9 && name[2] == 0;
+}
+
+fn named(T: type, obj: T*, name: u8*): bool {
+    return exact_bytes(name);
+}
+
+fn string_arguments(): bool {
+    var x: i32 = 0;
+    var local = "a\t";
+    var inferred = named(&x, "a\t");
+    var explicit = named(i32, &x, "a\t");
+    var bound = named(&x, local);
+    var direct = exact_bytes("a\t");
+    return inferred && explicit && bound && direct;
+}
+
+print(convert(i32, string_arguments()));

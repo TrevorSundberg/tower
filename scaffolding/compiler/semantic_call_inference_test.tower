@@ -31,6 +31,7 @@ test() {
     arguments.state = 0;
     assert(arguments.choose(arguments.next(), arguments.next()) == 1);
     assert(arguments.state == 2);
+    assert(arguments.string_arguments());
     var pair: i32[2];
     pair[1] = 17;
     assert(arguments.element(&pair) == 17);
