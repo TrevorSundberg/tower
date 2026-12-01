@@ -17,7 +17,7 @@ extern fn driver_platform_spirv_distinct(source: u8*, output: u8*): bool;
 extern fn frontend_modules_used_count(modules: void*): usize;
 extern fn frontend_modules_used_name(modules: void*, index: usize): u8*;
 extern fn frontend_modules_depfile_inputs(modules: void*, output: u8*, path: u8*, append: bool, inputs: u8**, count: usize): bool;
-extern fn rename(from: u8*, to: u8*): i32;
+extern fn driver_platform_replace(source: u8*, output: u8*): bool;
 
 fn driver_spirv_stage(output: u8*, path: ByteBuffer*): bool {
     if driver_platform_file_kind(output) == DriverFileKind.Unavailable || !driver_platform_temporary_beside(output, path) {
@@ -70,7 +70,7 @@ fn driver_shader_stage(name: u8*): WordShaderStage {
         : driver_same(name, "fragment") ? WordShaderStage.Fragment : WordShaderStage.Compute;
 }
 
-fn driver_spirv_output(request: DriverRequest*, program: SemanticProgram*): i32 {
+fn driver_spirv_output(request: DriverRequest*, program: SemanticProgram*, assembler: u8*, validator: u8*): i32 {
     var options = request.options;
     var output = options.output[0] == 0 ? "tower.spv" : options.output;
     if !driver_output_safe(options.source, output) { return 1; }
@@ -102,7 +102,7 @@ fn driver_spirv_output(request: DriverRequest*, program: SemanticProgram*): i32 
     defer bytes_dispose(&binary);
     if !driver_spirv_stage(output, &binary) { return 1; }
     defer driver_platform_remove(binary.data);
-    var status = driver_assemble_spirv(&assembly, options.source, output, binary.data, "spirv-as", "spirv-val");
+    var status = driver_assemble_spirv(&assembly, options.source, output, binary.data, assembler, validator);
     if status != 0 { return status; }
 
     if deps[0] != 0 {
@@ -111,8 +111,8 @@ fn driver_spirv_output(request: DriverRequest*, program: SemanticProgram*): i32 
         if !driver_spirv_stage(deps, &stage) { return 1; }
         defer driver_platform_remove(stage.data);
         if !frontend_modules_depfile_inputs(request.modules, output, stage.data, false, null, 0)
-            || rename(stage.data, deps) != 0 { driver_error("Cannot write dependency file: ", deps); return 1; }
+            || !driver_platform_replace(stage.data, deps) { driver_error("Cannot write dependency file: ", deps); return 1; }
     }
-    if rename(binary.data, output) != 0 { driver_error("Cannot publish Vulkan output: ", output); return 1; }
+    if !driver_platform_replace(binary.data, output) { driver_error("Cannot publish Vulkan output: ", output); return 1; }
     return 0;
 }

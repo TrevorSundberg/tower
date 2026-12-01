@@ -1,0 +1,33 @@
+import tower;
+import driver_request;
+import driver_execution;
+import driver_support;
+import .compiler.execution_session;
+import .library.work_budget_types;
+
+extern fn sem_resource_message(error: WorkBudgetError): u8*;
+
+fn driver_execution_report(request: DriverRequest*, execution: ExecutionSession*): void {
+    var text = execution.error.length != 0 ? execution.error.data : "Execution failed without a diagnostic";
+    var offset = execution.machine.error_offset;
+    if execution.program.resource.error != WorkBudgetError.None {
+        text = sem_resource_message(execution.program.resource.error);
+        offset = execution.program.resource.offset;
+    }
+    var source = &request.text[DriverSourceText];
+    driver_report(text, offset, source.data, source.length, request.options.source, request.modules);
+}
+
+fn driver_execution_checked(request: DriverRequest*, execution: ExecutionSession*, text: u8*, length: usize, width: u32): bool {
+    if driver_execution_compile(execution, text, length, width, driver_request_modules(request))
+        && execution.program.resource.error == WorkBudgetError.None { return true; }
+    driver_execution_report(request, execution);
+    return false;
+}
+
+fn driver_source_text_valid(text: u8*, length: usize): bool {
+    for (var i: usize = 0; i < length; i++) {
+        if text[i] == 0 { driver_error("Source contains NUL bytes", ""); return false; }
+    }
+    return true;
+}

@@ -5,7 +5,7 @@ import driver_support;
 import .library.bytes_types;
 import .library.bytes_interface;
 
-// The shader driver currently admits Linux hosts only.
+// The macOS host does not publish shader outputs.
 export fn driver_platform_lock_directory(path: u8*, wait: bool): void* { return null; }
 export fn driver_platform_spirv_distinct(source: u8*, output: u8*): bool { return false; }
 extern fn chmod(path: u8*, mode: u16): i32;

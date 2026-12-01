@@ -513,3 +513,7 @@ canonical Ubuntu route. Its package includes source and member hashes and
 LLVM license material. The [build-server matrix](#build-server-matrix-for-native-cli-releases)
 tracks the installed compiler, hardware execution and remaining distribution
 work for each host.
+
+The [Windows x64 Vulkan shader kit](../scaffolding/examples/shader_compiler_windows/README.md)
+packages the Tower frontend and Vulkan emitter with adjacent Windows SPIRV-Tools.
+Its source revision and payload hashes travel with the ZIP.

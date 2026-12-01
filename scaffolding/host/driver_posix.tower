@@ -201,3 +201,6 @@ export fn driver_platform_run_status(argv: u8**): i32 {
     bytes_dispose(&executable);
     return result;
 }
+
+extern fn rename(source: u8*, output: u8*): i32;
+export fn driver_platform_replace(source: u8*, output: u8*): bool { return rename(source, output) == 0; }

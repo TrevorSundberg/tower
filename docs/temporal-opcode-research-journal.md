@@ -180719,3 +180719,16 @@ numeric initializer with the shader package imported, while 1,024 and 8,192
 elements produced a compile-time storage capture diagnostic at Sha256DigestBytes.
 The guarded UTF-8 text path worked for their test. That compiler observation
 is from Draw and remains unverified here.
+
+### Draw Windows x64 Vulkan shader compiler
+
+Rendering assignment `474c3676-a08c-4e82-bda4-2422a2def4e7`, host 11.
+The input checkout is `d50355bed7ea0686f446a2bcf8e2e59f40221860`.
+All payloads in `distributions/tower-shader-tools-b1d8f215.tar.gz`
+verified against SHA256SUMS. The published LLVM reactor's shader entry
+uses ShaderProfile.WebGPU in host/llvm_worker.tower. The native Vulkan
+frontend/assembly path is available in the Linux CLI. The Windows CLI
+gate is in driver_prepare after option parsing. Windows staging and file
+identity are stubs, and CRT rename cannot replace an installed file.
+The planned Windows profile links the same CLI parser, frontend and checked
+Vulkan emitter with only their host and runtime dependencies.

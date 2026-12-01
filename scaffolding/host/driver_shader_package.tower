@@ -1,4 +1,5 @@
 import tower;
+
 import driver_spirv;
 import .library.graphics.word_grid;
 import .library.graphics.shader_package;
@@ -15,6 +16,7 @@ import .compiler.interpreter_context_types;
 import .library.bytes_interface;
 import .library.bytes_types;
 
+extern fn rename(from: u8*, to: u8*): i32;
 extern fn interpreter_invocation_dispose(invocation: IMInvocation*): void;
 
 extern fn strstr(text: u8*, part: u8*): u8*;
