@@ -3,10 +3,7 @@ $ErrorActionPreference = 'Stop'
 $fxc = Join-Path $env:WindowsSdkVerBinPath 'x64/fxc.exe'
 foreach ($s in 'count','flat_vertex','flat_fragment','triangle','draw_color') {
     $profile = if ($s -eq 'count') { 'cs_5_0' } elseif ($s -in 'flat_vertex','triangle') { 'vs_5_0' } else { 'ps_5_0' }
-    # The optimized DXBC miscolors the x < y region on the qualified Wine driver.
-    $options = @()
-    if ($s -eq 'draw_color') { $options += '/Od' }
-    & $fxc /nologo @options /T $profile /E main /Fo "$s.cso" "$s.hlsl"
+    & $fxc /nologo /T $profile /E main /Fo "$s.cso" "$s.hlsl"
     if ($LASTEXITCODE) { throw "FXC failed for $s" }
     & $fxc /nologo /dumpbin /Fc "$s.asm" "$s.cso"
     if ($LASTEXITCODE) { throw "FXC disassembly failed for $s" }

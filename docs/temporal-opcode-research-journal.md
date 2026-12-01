@@ -172101,3 +172101,9 @@ only the fragment HLSL from b0 to b2 produced `dcl_constantbuffer CB2[1]`.
 The disassembly check rejected it before linking or rendering. All these
 candidate device runs used Wine on hardware. The manager's normal main
 publication triggers the outstanding native WARP job.
+
+### D3D12 saved and single-stage binding review
+
+The manager verified the 546 checksums in assignment `a35ba354`, including the Git bundle on `10dfbda8`. For both logical layouts, each of the 14 successful Wine/RTX 3070 captures had 1,296,000 RGBA bytes equal to the CPU reference and a 284-byte packet equal to the checked-in fixture. The two swapped bindings produced the expected diagnostic and neither readback file. The worker generated the single-stage test guests from the published main program. Their stage names, entry names, bindings and guarded-buffer operations agree with the returned browser candidate `f6c22161`, whose application uses Tower descriptor convenience functions to reach the scalar pipeline ABI.
+
+The published Linux bootstrap passed the asset/binding and submission tests independently in the integrated checkout. The first manager launch selected a libLLVM requiring a newer glibc; the retained compatible LLVM 19 library allowed both checks to run. The worker used FXC /Od for the uniform fragment shader after the optimized shader produced the wrong color on Wine. The native Windows workflow uses FXC's default optimization on that shader and compares the full image for both binding layouts. Native results are tracked separately from the Wine run. The changed native frame and test host are outside the installed browser project and the Pages assets retain their existing sources and checksums.
