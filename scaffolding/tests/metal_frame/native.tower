@@ -135,6 +135,15 @@ fn frame_lifetime_checks(): bool {
     if clear == null { metal_dispose(metal_native_frame(final_frame)); return false; }
     gpu_end_render(clear);
     gpu_present(final_frame);
+    var commands = gpu_begin_commands();
+    if commands == null { return false; }
+    var encoder = gpu_begin_compute(commands);
+    if encoder == null || gpu_begin_render(commands, 0) != null || metal_submit(metal_native_frame(commands)) {
+        metal_dispose(metal_native_frame(commands)); return false;
+    }
+    gpu_end_compute(encoder);
+    if gpu_begin_render(commands, 0) != null { metal_dispose(metal_native_frame(commands)); return false; }
+    gpu_submit(commands);
     return true;
 }
 

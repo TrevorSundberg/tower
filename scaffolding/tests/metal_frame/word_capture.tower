@@ -1,0 +1,49 @@
+import tower;
+import selected_provider;
+import library.graphics.gpu;
+import library.graphics.metal.raw_commands;
+import library.graphics.metal.frame_objects;
+import library.graphics.metal.frame_resources;
+import library.graphics.metal.frame_submit;
+import host.driver_files;
+
+extern fn strcmp(a: u8*, b: u8*): i32;
+
+extern fn word_receipt_pin(): u8*;
+
+export fn gpu_begin_commands(): GpuFrame* {
+    var handle = metal_command_frame();
+    metal_require(handle != null, "Cannot open Metal word command batch");
+    var frame = metal_native_frame(handle);
+    frame.receipt_pin = word_receipt_pin();
+    var name = metal_get(NSString*, MTLDevice, frame.device, "name");
+    puts("Metal device"); puts(metal_get(u8*, NSString, name, "UTF8String"));
+    puts("Metal registryID"); fflush(null); print(metal_get(u64, MTLDevice, frame.device, "registryID"));
+    return handle;
+}
+
+// Use the production wait and expectation check. The staging mapping is
+// borrowed only between successful completion and disposal of this batch.
+fn capture(frame: MetalFrame*): bool {
+    var check = frame.checks;
+    if !frame.completed || frame.drawable != null || check == null || check.next != null
+        || check.vertex_count || check.offset != 0 || metal_submit(frame) { return false; }
+    var length = metal_get(usize, MTLBuffer, check.buffer, "length");
+    var mapped = metal_get(u8*, MTLBuffer, check.buffer, "contents");
+    return check.size == length && mapped != null && driver_write_file("readback.bin", mapped, length);
+}
+
+export fn gpu_submit(handle: GpuFrame*): void {
+    metal_require(metal_finish_commands(handle, capture), "Metal command batch or completed readback failed");
+    puts("Metal command buffer completed and readback saved");
+}
+
+export fn tower_metal_fixture(argc: i32, argv: u8**): i32 {
+    if argc != 2 || strcmp(argv[1], "--reject-library") != 0 { return 2; }
+    var handle = gpu_begin_commands();
+    if handle == null { return 1; }
+    var frame = metal_native_frame(handle); defer metal_dispose(frame);
+    if gpu_shader(handle, "webgpu/mix_word") != null { puts("Unexpectedly admitted word library"); return 1; }
+    puts("Rejected word library before encoding");
+    return 0;
+}

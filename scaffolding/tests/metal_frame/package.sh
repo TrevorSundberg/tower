@@ -41,7 +41,9 @@ for scene in flat uniform; do
     opt -verify-each -passes='default<O2>' "$out/$scene.linked.bc" -o "$out/$scene.bc"
     llc -mtriple="$triple" -relocation-model=pic -filetype=obj "$out/$scene.bc" -o "$out/$scene.o"
 done
-for module in fixture flat uniform; do llvm-nm --undefined-only "$out/$module.o"; done | sort -u > "$out/undefined.txt"
+mkdir -p "$out/words"
+"$testdir/prepare_words.sh" "$out/words" "$out.shaders/translate"
+for module in fixture flat uniform words/{stock,edited,restored}/words; do llvm-nm --undefined-only "$out/$module.o"; done | sort -u > "$out/undefined.txt"
 
 # Retain the actual runtime definitions reached by this object.
 exports=$(sed -n '/^_tower_metal_/d;s/^_\(tower_.*\)/\1/p' "$out/undefined.txt" | paste -sd , -)
@@ -55,7 +57,7 @@ for module in fixture.ll flat.bc uniform.bc runtime.bc; do
     name=${module%.*}
     opt -S -verify-each -passes=forceattrs -force-attribute=sanitize_address "$out/$module" -o "$out/$name.asan.ll"
 done
-(cd "$out" && sha256sum {fixture,flat,uniform,runtime}.{o,asan.ll} draw.metal uniform.tower fixture.d inputs.sha256 revision > SHA256SUMS)
+(cd "$out" && sha256sum {fixture,flat,uniform,runtime}.{o,asan.ll} draw.metal uniform.tower fixture.d inputs.sha256 words/SHA256SUMS revision > SHA256SUMS)
 
 # Transfer the unchanged window entry points with their generated SDK inputs.
 window="$out.window"

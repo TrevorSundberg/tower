@@ -113,3 +113,40 @@ GPU execution time fall outside this offscreen fixture.
 The [native Metal window](../../../examples/native_metal/README.md) selects
 a drawable for the same three published application entry points, captures
 its pixels and checks its presentation receipt.
+
+## Surface-free nine-word dispatch
+
+`gpu_begin_commands()` opens the default device, a queue and a command
+buffer. Compute and blit encoders use the frame-owned buffers. Opening a
+render pass on this batch returns null. End the encoder before
+`gpu_submit(commands)`, which waits for completed status, checks the
+snapshotted expectations and releases the batch. A host that needs the
+mapped bytes can supply a synchronous observer to `metal_finish_commands`.
+The staging mapping expires when that observer returns.
+
+The normal `macos_metal` workflow also runs the unchanged
+[guarded word guest](../../../examples/shader_compute/webgpu/main.tower).
+Linux prepares three guests for `arm64-apple-macos11` with the selected
+`metal` provider, validates the intermediate SPIR-V, and translates
+`transforms.mix_word` to MSL with device entry `main`. The SDK package
+builds a separate `webgpu/mix_word.metallib` for each variant using MSL
+2.2. Each executable carries the digest of its SDK-generated receipt.
+The provider checks this pin on the same receipt bytes it uses to verify
+the library. The stock executable rejects both a truncated library and
+the complete edited package at shader lookup before any encoder opens.
+
+Run the Linux `package.sh` and SDK packaging commands above, then run on
+the arm64 Mac from the same checkout:
+
+```sh
+scaffolding/tests/metal_frame/check_words.sh "$out" "$out/libraries"
+```
+
+Stock, the documented 17-to-19 edit and the restored source each bind nine
+u32s at byte 256 and submit nine one-thread workgroups. The release and
+ASan checks save the completed 304-byte copy, compare it to the corresponding
+Tower CPU packet and compare the 256-byte prefix and 12-byte suffix to the
+input. The CPU references are pinned to the native D3D12 results. Each trial
+records its actual OS, default Metal device name and registry ID under
+`words/results`. The linked SDK and display inventory are in `words/device.txt`.
+[Windows device receipt](https://github.com/TrevorSundberg/tower/actions/runs/46716790667)

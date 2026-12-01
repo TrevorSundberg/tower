@@ -12,6 +12,7 @@ for dir in "$out" "$out/window"; do
     (cd "$dir" && shasum -a 256 -c SHA256SUMS)
 done
 shasum -a 256 -c "$out/inputs.sha256"
+(cd "$out/words" && shasum -a 256 -c SHA256SUMS)
 cmp "$out/draw.metal" "$out/window/draw.metal"
 cmp "$out/window/vertex.metal" "$out/window/three_quarter/vertex.metal"
 stage=$(mktemp -d "$out/metal-build.XXXXXX")
@@ -48,6 +49,13 @@ compile "$out/window/three_quarter/fragment.metal" window/three_quarter/fragment
 cp "$pkg/window/vertex.metallib" "$pkg/window/three_quarter/"
 for dir in fixture window window/three_quarter; do
     (cd "$pkg/$dir" && shasum -a 256 *.metallib > SHA256SUMS && shasum -a 256 -c SHA256SUMS)
+done
+for variant in stock edited restored; do
+    dir="words/$variant"
+    mkdir -p "$pkg/$dir/webgpu"
+    compile "$out/$dir/mix_word.metal" "$dir/webgpu/mix_word" 2.2
+    (cd "$pkg/$dir" && shasum -a 256 webgpu/mix_word.metallib > SHA256SUMS)
+    cp -R "$out/$dir/src" "$pkg/$dir/"
 done
 # Keep the existing editable applications and their exact stage inputs together.
 git archive "$revision" scaffolding/examples/{playground_indirect,playground_vertex_color}/main.tower \

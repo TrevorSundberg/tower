@@ -180305,3 +180305,102 @@ pixel matched. This is the specified nonzero indirect base behavior on
 a device without the feature. A run on an adapter that cannot advertise
 it remains open. The change adds qualification code and leaves the tested
 Playground runtime at its original build identity. [WebGPU drawIndirect](https://www.w3.org/TR/webgpu/#dom-gpurendercommandsmixin-drawindirect)
+### Metal command batch for the nine-word project
+
+Worker assignment `ee75dbcb-3199-475d-86b9-e75cd6339241` started at
+`30177e359945bd408bb89a42a8f336633129c2d6`, which contains the validated
+Windows source `7dd8ec1baac3a2cadae7f65fc7724f41418deb26`.
+The native Windows receipt above supplies the independent full-packet hashes.
+The checked guest already records the entire dispatch, blit and comparison.
+Metal's previous frame constructor always required a render target. The new
+command owner can omit the target, retains the same device/queue/command and
+rejects a render pass on that owner. Both positive and negative qualifications
+use the selected arm64 provider. SDK-built executables pin their variant's
+receipt. The loader hashes that receipt and obtains the library digest from
+the same live NSData before copying verified library bytes to the device.
+The completion observer borrows the staging mapping after the wait and byte
+comparison, before frame disposal. It also checks rejection of a second submit.
+
+Linux and native qualification use the ordinary `macos_metal` workflow. The
+Linux compiler selects `arm64-apple-macos11` and `--api metal` for the provider.
+The existing SPIRV-Cross translator supplies MSL 2.2 with host entry `main`
+to the existing SDK finalizer. Its checked input is the compute entry that
+`webgpu/mix_word.shader.json` names. Only the multiplier changes in the edited
+source copy. Each run binds [256,292) as nine u32s, dispatches (9,1,1), then
+copies and compares all 304 bytes. See the Metal library README for commands.
+
+#### Linux worker verification and Apple device obligation
+
+The implementation rebased onto `914ec620574ae23033b6e806e43b5545f3e33a5a`.
+The first merged package stopped on a checksum for a browser-only test
+harness changed on main. Revision `7e48fa87220ab3d766a85c824552e3b8d19e2f1e`
+checks each of the six inputs used by this package against the existing
+guest manifest. The published guest still hashes to `b75a9bfa0cdcdc5081fc3fcf7be1dc8a15c9fb0c1bf22184615fe86982f8746a`.
+On Debian 12 x86-64, host 10 ran the checked-in Linux compiler
+`022e5350…`, LLVM 19.1.7, SPIRV-Tools 2023.1 and the workflow's pinned
+SPIRV-Cross DSO `9ae0f964…`. A clean `scaffolding/tests/metal_frame/package.sh OUT`
+built the offscreen, window and word packages in 4.93 s wall, 6.30 s CPU,
+131388 KiB maximum RSS. All transport and source checksums passed. All
+five existing window MSL files matched the baseline. The retained guest
+IR binds 36 bytes at offset 256, dispatches 9/1/1, copies 0/0/304 and
+expects 304 bytes at offset 0 before submit.
+
+| Variant | MSL SHA-256 | CPU packet SHA-256 |
+| --- | --- | --- |
+| Stock and restored | `b16178d378aafcbd90bc2621b6a930e1444a991f78ae3eb248bc1ff15fc1b792` | `d8c1664cce6b95e98a467528ee35cd26581f3a7272985190d45204df8869215b` |
+| Edited | `18d130842e8ebabf74ad3029325cf9005b056cc3c02991e4e24b4d393bdb6ab2` | `000ce322b2ba7f428bf261af3fa0bbedd84c5b636d70e579912f2dc9f69099de` |
+
+All three SPIR-V modules passed validation. The independent Linux CPU
+writer reproduced both D3D12 packet hashes and the six individual guard
+comparisons passed. Stock and restored reproduced the same 24,448-byte
+Mach-O object. All three release executables cross-linked against SDK
+15.5 (archive `c15cf0f3…`). The cross-link used MSL receipt hashes as
+link inputs only. On Apple the same Makefile pins the SDK-finalized
+metallib receipt. Each of the four explicit objects, four SDK stubs and
+the selected Darwin runtime IR independently triggered exactly one relink
+and a clean second make. Touching only the runtime IR left the objects clean.
+
+Four focused Tower tests passed (package digest, readback layout, raw
+device borrows and recording borrows). A Linux ASan process exercised the
+shared digest and lookup functions with each generated MSL file. It
+accepted all three matching receipts, rejected a truncated payload and
+rejected the edited receipt under the stock pin. The standalone probe
+needed an explicit sha256 import and LLD for the instrumented object's
+relocations. All three arm64 objects and the selected Darwin runtime
+compiled with ASan instrumentation; execution of those objects needs a
+Mac. The SDK boundary builds with ASan/UBSan on CI. This command stream
+has one CPU recorder. No new worker transport or race result is claimed.
+
+Host 10 has a Ryzen 5 9600X, 6 cores/12 logical CPUs, and an 11.52-CPU
+cgroup quota. The following warm-filesystem compilations use the identical
+pre-change native fixture source, compiled against each revision's Metal
+library. Each cell gives two process measurements as wall s / CPU s /
+peak RSS KiB. Within each revision all four objects were byte-identical.
+
+| Tower jobs | Base | Merged implementation |
+| --- | --- | --- |
+| 1 | 0.33 / 0.32 / 129196; 0.33 / 0.33 / 129368 | 0.33 / 0.32 / 129924; 0.33 / 0.32 / 129860 |
+| 4 | 0.32 / 0.35 / 133912; 0.33 / 0.36 / 135152 | 0.32 / 0.35 / 136972; 0.32 / 0.35 / 136572 |
+
+The new word provider object also reproduced at one and four jobs. One
+sample per width took 0.41 s wall in both cases, 0.41/0.45 s CPU and
+127804/133104 KiB peak RSS. These measurements cover compilation.
+No Metal device or Xcode metal/metallib toolchain exists on this worker.
+The native checker exited 2 at its platform check. Apple release and
+sanitizer readbacks, actual adapter and driver identity, two pre-encoding
+rejections and on-device lifetime checks remain open until the manager's
+publication triggers the normal macOS job. The job retains the selected
+device and OS per trial, SDK package, raw packets, guards and process logs.
+
+Final reconciliation onto published `0fbce9e8d67a468e1e8b5ca00570ac2053ae2be2`
+carries the implementation at `5e8dd93c` and the fixture-input correction
+at `4b59e905`. The canonical worker archive includes the final Git bundle,
+Linux build revision and independently verified checksums under assignment
+`ee75dbcb-3199-475d-86b9-e75cd6339241`. Manager publication owns the
+native result.
+
+### Manager review of the nine-word Metal command batch
+
+At worker tip `e9eaa03a3255f7217f1f0fc5a4833d69360888eb` I verified all 187 evidence checksums, the source bundle, the three Vulkan 1.1 SPIR-V modules and the arm64 Mach-O object headers. Each variant used the checked-in Playground application byte for byte. I reconstructed the nine unsigned results independently with 32-bit wrapping and compared all 304 bytes, including 256 prefix and 12 suffix guard bytes, with the worker's CPU packets and native Windows run 46716790667. Stock and restored SHA-256 was `d8c1664cce6b95e98a467528ee35cd26581f3a7272985190d45204df8869215b`. Changing the multiplier from 17 to 19 yielded `000ce322b2ba7f428bf261af3fa0bbedd84c5b636d70e579912f2dc9f69099de`.
+
+The shader compiled under the public Metal entry name `main`. The Linux handoff contains MSL and cross-linked objects. Apple SDK library production, release and AddressSanitizer device runs, and comparison of the actual Metal staging bytes are the remaining native checks at integration. The Playground distribution has no changed assets in this source update.
