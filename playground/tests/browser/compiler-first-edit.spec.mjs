@@ -123,6 +123,9 @@ for (const [name, original, replacement, fault, output] of [
               wallMs:performance.now()-warmStart}),contentType:'application/json'});
             expect(warm.verificationReused).toBe(sameGeneratorVerified);
             if (sameGeneratorVerified) {
+              expect(warm.stats.timings).toEqual([]);
+              expect(warm.stats.workers).toBe(0);
+              expect(warm.stats.objectHits).toBe(recipe.units.length);
               expect(warm.links).toEqual([]);
               expect(warm.hashes).toEqual(previous.hashes);
               break;

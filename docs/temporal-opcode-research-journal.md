@@ -177141,3 +177141,20 @@ and sanitizer records, exact digests, commands and baseline failures.
 The [Linux x64 development SDK](../distributions/tower-linux-x64-47303d72.tar.gz) was built from implementation 47303d72. SDK SHA-256 is `c6d919e8823926998a0379767dfdaa449478d8078cb70e1f7dfdd43f759e7500`. All 102 SDK payload checksums and all 620 entries in evidence archive `360b25eb9b7a295c18bf8ad5c78f77d633ad9fbd75418cdcd2a14caad9d30774` verified. The publisher reran nine fresh native controls at each build width with their original stdin and obtained the expected stdout in all 18 executions. The two retained-watch transcripts and actual entry traces agree across widths. Both refusal markers reached the print hook before the failed load and neither appears in accepted stdout. All eight caller, import and linked-image triples matched across widths, as did the address-, thread- and bounds-instrumented output snapshots. Retained execution used the worker's LLVM 19.1 installation. The control host lacks that shared library and replayed the standalone cold executables.
 
 The combined source preserves the concurrent graphics work. The candidate SDK retains its tested source identity. Existing browser deployment assets carry their original build provenance. Ordered publication across two independently compiled native imports remains a separate qualification.
+### Same-tab compiler units after an edited generator converges, host 2
+
+Assignment 4e4981dc verified the c69a4683 archive and four required members.
+The 926-document recipe at Pages ebd8821f has SHA-256 5b9e14d63fad8159e70368c9661fce27d92238998f3bcc9b92428bf31adbe573.
+The historical comment generation 2 compiled 25 units and reproduced the
+selected LLVM 5d6401ca. Generation 3 compiled 25 again in 14.927 s, with
+zero links and reused validation. The page's packaged generator identity
+was initialized only on a pristine shipped build. Independently, the
+build worker cleared its collection key for any edited source on a miss.
+Its admitted objects were local link inputs and the unit workers had no
+request to collect reads. The successful reply contained no transferable
+set for the page to give to the successor.
+
+The planned comparison uses the previous selection's admitted LLVM digest
+and a worker-local recipe/host key. It must associate each retained object
+with its actual source snapshot and observed reads before reusing the set.
+The shipped index, outputs, and release packaging remain owned by the release.

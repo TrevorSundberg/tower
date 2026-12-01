@@ -1,7 +1,7 @@
 import {compilerObjectTransfers} from './compiler-selection.mjs';
 import {getCompiler, loadCompilerWithBuiltins, useCompiler} from './compiler-runtime.mjs';
 import {fetchBytes, sha256} from './fetch-bytes.mjs';
-import {buildCompiler, compileUnits, linkCompiler} from './compiler-build.mjs';
+import {compileUnits, linkCompiler} from './compiler-build.mjs';
 import {compilerUnitMessages, objectHost} from './compiler-unit.mjs';
 import {receiptIndex, shippedObjectKey, downloadSparedObjects, maxObjectBytes} from './compiler-object-download.mjs';
 // A single transferred object set. The page owns it only between Builds.
@@ -16,7 +16,7 @@ function reportOptionalFailure(id, error) {
 
 self.onmessage = async ({data}) => {
   if (data.type === 'prepare' || data.type === 'compile') { await unitMessages(data); return; }
-  const {id,compiler,files,stockLLVM,buildWorkers} = data;
+  const {id,compiler,files,buildWorkers} = data;
   try {
     useCompiler(compiler);
     const recipeBytes = await fetch('./compiler/project.json').then(response => {
@@ -34,8 +34,8 @@ self.onmessage = async ({data}) => {
     const changedPaths = files.filter(file => file.text !== originals.get(file.path)).map(file => file.path);
     for (const file of recipe.files) if (!current.has(file.path)) changedPaths.push(file.path);
     const packaged = samePaths && !changedPaths.length;
-    // Retained inputs are the packaged set. Reordering or aliasing the VFS,
-    // changing the grammar inputs or losing a unit root takes the full path.
+    // Reordering or aliasing the VFS, changing the grammar inputs or
+    // losing a unit root takes the full path.
     const canonical = path => /^(?:[a-zA-Z0-9_]+\/)*[a-zA-Z0-9_]+\.[a-zA-Z0-9_]+$/.test(path);
     const common = samePaths ? undefined : files.filter(f => originals.has(f.path));
     const ordered = samePaths || recipe.files.filter(f => current.has(f.path)).every(
@@ -46,23 +46,28 @@ self.onmessage = async ({data}) => {
         recipe.files.every(f => canonical(f.path)) && files.every(f => canonical(f.path)) &&
         recipe.units.every(u => current.has(u.entry)) &&
         changedPaths.every(path => path.includes('/') && path.endsWith('.tower') && !path.startsWith('types/'));
-    const reusable = objectHost && eligible && compiler?.llvm && stockLLVM &&
-      recipe.units.length <= maxObjectCount;
-    let key;
-    if (reusable) {
-      const bytes = new TextEncoder().encode(JSON.stringify([objectHost,stockLLVM,recipe.version,recipe.files,recipe.entry,recipe.units]));
-      const digest = await crypto.subtle.digest('SHA-256',bytes);
-      key = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2,'0')).join('');
+    const generator = compiler?.llvm && compiler.revision === data.previousLinks?.revision
+      ? data.previousLinks?.generator : undefined;
+    const key = generator && objectHost && eligible && recipe.units.length <= maxObjectCount
+      ? await shippedObjectKey(objectHost,generator,recipeBytes) : undefined;
+    // A retained set covers the ordered recipe namespace. Only edited file
+    // digests need to travel with the rows; the key identifies the originals.
+    const prior = key && data.retained?.key === key ? data.retained : undefined;
+    const edits = new Map();
+    if (key) for (const path of changedPaths) {
+      if (current.has(path)) edits.set(path,await sha256(new TextEncoder().encode(current.get(path))));
     }
+    const differences = prior ? [...new Set([...changedPaths,...prior.edits.keys()])].filter(path =>
+      !current.has(path) || edits.get(path) !== prior.edits.get(path)) : changedPaths;
     // The selected modules and their receipts arrive together from the live page.
     // Only the admitted LLVM module supplies this generation's linker.
     let linkInputs;
-    if (compiler?.llvm && data.previousLinks?.generator && compiler.revision === data.previousLinks.revision && objectHost) {
+    if (generator && objectHost) {
       const response = await fetch('./deployment-manifest.json', {cache:'no-cache'});
       if (response.ok) {
         const {assets} = await response.json();
         if (!assets) throw new Error('Compiler support manifest is missing its asset index');
-        linkInputs = {assets, host:objectHost, selected:compiler, generator:data.previousLinks.generator,
+        linkInputs = {assets, host:objectHost, selected:compiler, generator,
           reactors:data.previousLinks.reactors, verification:data.previousLinks.verification,
           recipeHash:await sha256(recipeBytes)};
       } else if (response.status !== 404) {
@@ -112,70 +117,63 @@ self.onmessage = async ({data}) => {
     const options = {compiler:builder, recipe, files, workers, linkInputs,
       createWorker:() => new Worker(new URL('./compiler-build-worker.js',import.meta.url),{type:'module'}),
       support:(name,hash) => fetchBytes('./compiler/'+name,hash ?? assets?.['compiler/'+name]), progress:phase => postMessage({id,phase})};
-    let objects = [], receipts = [], totalBytes = 0, receiptBytes = 0, result;
-    if (sparedInputs || (key && data.retained?.key === key)) {
-      if (!sparedInputs) ({objects,receipts = []} = data.retained);
-      const unitStart = performance.now();
-      const inputs = Object.fromEntries(recipe.units.map(({object},i) => [object,sparedInputs?.get(object) ?? objects[i]]));
-      let stats = {workers:0,peak:0,timings:[]};
-      let hits = recipe.units.length;
-      if (changedPaths.length) {
-        // Validate the complete VFS upload, even if no unit reads the edit.
-        if (!sparedInputs) builder.configureModules({entry:recipe.entry,files,library:'.'});
-        const priorObjects = new Map();
-        const units = recipe.units.filter(({object},i) => {
-          if (sparedInputs) return !sparedInputs.has(object);
-          if (builder.sparesObject(receipts[i],changedPaths,!samePaths)) return false;
-          if (receipts[i]?.raw) priorObjects.set(object,{raw:receipts[i].raw,object:objects[i],host:objectHost});
-          return true;
-        });
-        hits -= units.length;
-        if (units.length) {
-          const compiled = await compileUnits({...options,recipe:{units},workers:Math.min(workers,units.length),priorObjects,
-            onObject(_unit,_bytes,host) {
-              if (sparedInputs && host !== objectHost) throw new Error('Compiler object host changed during partial build');
-            }});
-          Object.assign(inputs,compiled.inputs);
-          stats = compiled.stats;
+    const unitStart = performance.now();
+    if (prior && differences.length) builder.configureModules({entry:recipe.entry,files,library:'.'});
+    const inputs = {}, priorObjects = new Map();
+    const receipts = prior ? prior.receipts.slice() : new Array(recipe.units.length);
+    const slots = new Map(recipe.units.map(({object},i) => [object,i]));
+    const units = recipe.units.filter(({object},i) => {
+      if (sparedInputs?.has(object)) inputs[object] = sparedInputs.get(object);
+      else if (prior && (!differences.length || builder.sparesObject(receipts[i],differences,!samePaths)))
+        inputs[object] = prior.objects[i];
+      else {
+        if (prior && receipts[i]?.raw)
+          priorObjects.set(object,{raw:receipts[i].raw,object:prior.objects[i],host:objectHost});
+        return true;
+      }
+      return false;
+    });
+    let stats = {workers:0,peak:0,timings:[]};
+    let retain = !!key && samePaths;
+    if (units.length) {
+      const compiled = await compileUnits({...options,recipe:{units},workers:Math.min(workers,units.length),
+        priorObjects,collect:producing ? 'reads' : retain,onObject({object},bytes,host,receipt) {
+          if (host !== objectHost) {
+            if (producing || prior || sparedInputs) throw new Error('Compiler object host changed during build');
+            retain = false;
+          }
+          receipts[slots.get(object)] = receipt;
+        }});
+      Object.assign(inputs,compiled.inputs);
+      stats = compiled.stats;
+    }
+    stats.unitMs = performance.now()-unitStart;
+    stats.objectHits = recipe.units.length-units.length;
+    const result = await linkCompiler({...options,inputs});
+    let retained;
+    if (producing || (retain && generator === result.hashes.llvm)) {
+      const objects = recipe.units.map(({object}) => inputs[object]);
+      let receiptBytes = 0;
+      for (const [i,receipt] of receipts.entries()) {
+        if (producing && receipt?.lookupVersion !== 1) throw new Error('Missing observed reads for ' + recipe.units[i].object);
+        if (!receipt) continue;
+        if (receiptBytes + receipt.reads.byteLength > maxReceiptBytes) receipts[i] = undefined;
+        else {
+          receiptBytes += receipt.reads.byteLength;
+          if (receiptBytes + (receipt.raw?.byteLength ?? 0) > maxReceiptBytes) receipts[i] = {...receipt,raw:undefined};
+          else receiptBytes += receipt.raw?.byteLength ?? 0;
         }
       }
-      stats.unitMs = performance.now()-unitStart;
-      result = await linkCompiler({...options,inputs});
-      result.stats = {...stats,objectHits:hits};
-    } else {
-      if (!packaged) key = undefined;
-      // Drop an incompatible set before collecting its bounded replacement.
-      if (key) data.retained = undefined;
-      result = await buildCompiler({...options,collect:producing ? 'reads' : !!key,onObject(_unit,bytes,host,receipt) {
-        if (!producing && !key) return;
-        totalBytes += bytes.buffer.byteLength;
-        if (host !== objectHost || totalBytes > maxObjectBytes) {
-          if (producing) throw new Error('Shipped object host or size exceeds package contract');
-          key = undefined;
-          objects = []; receipts = [];
+      if (objects.reduce((sum,bytes) => sum+bytes.buffer.byteLength,0) <= maxObjectBytes) {
+        if (producing) {
+          const published = {key:shippedKey,objects,receipts};
+          postMessage({id,published,hashes:result.hashes}, compilerObjectTransfers(published));
           return;
         }
-        objects.push(bytes);
-        if (receipt && receiptBytes + receipt.reads.byteLength > maxReceiptBytes) receipt = undefined;
-        if (receipt) {
-          receiptBytes += receipt.reads.byteLength;
-          if (receiptBytes + (receipt.raw?.byteLength ?? 0) > maxReceiptBytes) receipt.raw = undefined;
-          receiptBytes += receipt.raw?.byteLength ?? 0;
-        }
-        if (producing && receipt?.lookupVersion !== 1) throw new Error('Missing observed reads for ' + _unit.object);
-        receipts.push(receipt);
-      }});
+        retained = {key,edits,objects,receipts};
+      } else if (producing) throw new Error('Shipped object size exceeds package contract');
     }
-    if (producing) {
-      const published = {key:shippedKey,objects,receipts};
-      postMessage({id,published,hashes:result.hashes}, compilerObjectTransfers(published));
-      return;
-    }
-    const packagedGeneratorHash = packaged && !compiler?.llvm ? result.hashes.llvm : undefined;
-    // These are always the original packaged products. Edited objects go only
-    // to this generation's linker. A changed generator retires the entire set.
-    const retained = key && stockLLVM === result.hashes.llvm ? {key,objects,receipts} : undefined;
-    postMessage({id,...result,packagedGeneratorHash,retained},compilerObjectTransfers(retained));
+    postMessage({id,...result,stats,retained},compilerObjectTransfers(retained));
   } catch (error) {
     // Only the buffers borrowed from the admitted generation can go back.
     // Edited unit results and partially collected receipts are build-local.

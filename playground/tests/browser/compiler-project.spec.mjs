@@ -191,7 +191,8 @@ test('editable compiler reuses a converged object set and rejects a new shadowin
           worker.onmessageerror = () => reject(new Error('Cannot read compiler Build reply'));
           worker.onmessage = ({data}) => { if (data.id === 1 && !data.phase) resolve(data); };
         });
-        const buffers = retained?.objects.map(o => o.buffer) ?? [];
+        const buffers = [...(retained?.objects ?? []), ...(retained?.receipts ?? [])
+          .flatMap(receipt => [receipt?.reads,receipt?.raw].filter(Boolean))].map(bytes => bytes.buffer);
         worker.postMessage({id:1,files:recipe.files,...request,retained},buffers);
         if (buffers.some(b => b.byteLength)) throw new Error('Build did not take object ownership');
         return await reply;
@@ -200,8 +201,7 @@ test('editable compiler reuses a converged object set and rejects a new shadowin
     // Older direct callers omit the selection to request the shipped compiler.
     const cold = await build({});
     if (cold.error) throw new Error(cold.error);
-    const stockLLVM = cold.packagedGeneratorHash;
-    const successor = (result,revision) => ({compiler:{...result.modules,revision},stockLLVM,
+    const successor = (result,revision) => ({compiler:{...result.modules,revision},
       previousLinks:{revision,generator:result.hashes.llvm,reactors:result.links,verification:result.verification}});
     let result = await build(successor(cold,1));
     if (result.error) throw new Error(result.error);
@@ -248,20 +248,19 @@ test('editable compiler reuses a converged object set and rejects a new shadowin
     const batch = {links:result.linkStats.calls,hashes:result.hashes,hits:result.stats.objectHits,
       compiled:result.stats.timings.map(unit => unit.entry)};
     const shadow = {path:'units/tower.tower',text:'import missing_shadow_dependency;'};
-    const failed = await build({...successor(result,6),files:[...recipe.files,shadow]},result.retained);
-    const repaired = await build(successor(result,6),failed.returnedInputs);
+    const failed = await build({...successor(result,6),files:[...batchFiles,shadow]},result.retained);
+    const repaired = await build({...successor(result,6),files:batchFiles},failed.returnedInputs);
     if (repaired.error) throw new Error(repaired.error);
     // An unused root resource is installed in the verification VFS. It
     // changes none of the linked objects, but requires a new candidate check.
     const resource = await build({...successor(repaired,7),files:[...recipe.files,
       {path:'extra_resource.tower',text:'import tower;'}]},repaired.retained);
     if (resource.error) throw new Error(resource.error);
-    return {units:recipe.units.length,stockLLVM,hashes:cold.hashes,misses,warm,supportsReads,comment,batch,
+    return {units:recipe.units.length,hashes:cold.hashes,misses,warm,supportsReads,comment,batch,
       resource:{hashes:resource.hashes,links:resource.linkStats.calls,verifiedEarlier:resource.linkStats.verificationReused},
       repair:{hits:repaired.stats.objectHits,compiles:repaired.stats.timings.length,links:repaired.linkStats.calls,hashes:repaired.hashes},
       error:failed.error,published:!!(failed.retained || failed.modules)};
   });
-  expect(receipt.stockLLVM).toBe(receipt.hashes.llvm);
   expect(receipt.misses).toBe(receipt.units);
   for (const generation of receipt.warm) {
     expect(generation).toEqual({links:[],verifiedEarlier:true,workers:0,hits:receipt.units,compiles:0,hashes:receipt.hashes});
@@ -277,7 +276,7 @@ test('editable compiler reuses a converged object set and rejects a new shadowin
     expect(receipt.comment.hits).toBe(receipt.units - readers.length);
     expect(receipt.comment.compiled).toEqual(readers);
     expect(receipt.comment.equalIR).toEqual(readers);
-    const rechecked = [...readers,'units/compiler_utf8.tower','units/compiler_ide.tower','units/compiler_parser_nodes.tower'].sort();
+    const rechecked = ['units/compiler_utf8.tower','units/compiler_ide.tower','units/compiler_parser_nodes.tower'].sort();
     expect(receipt.batch.compiled.sort()).toEqual(rechecked);
     expect(receipt.batch.hits).toBe(receipt.units - rechecked.length);
   } else {

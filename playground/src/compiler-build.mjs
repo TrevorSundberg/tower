@@ -41,6 +41,7 @@ export async function compileUnits({compiler, recipe, files, workers = 1, create
           if (result.reused) {
             if (result.objectHost !== prior.host) throw new Error('Compiler object host changed during IR validation');
             result.object = prior.object;
+            if (result.receipt && collect !== 'reads') result.receipt.raw = prior.raw;
           }
         }
         else {

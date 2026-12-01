@@ -1416,10 +1416,12 @@ On four physical cores of one Ryzen 9 7900X desktop, four workers cut the
 569-document project's build time by 28% and raised peak Chromium-tree RSS
 by about 500 MiB compared with two. Timing and memory use depend on the device.
 
-After the packaged generator converges, the page keeps one set of packaged
-objects (up to 4 MiB). Repeating the build can reuse them at any worker
-setting. A compiler with edit support can also retain up to 32 MiB of import
-receipts and raw LLVM text. For edits to existing sources under
+When a selected LLVM generator reproduces itself, the page can keep one
+set of admitted unit objects (up to 4 MiB) for the recipe's ordered file
+paths. The set records the host, generator and recipe identity and the
+digests of edited sources. Repeating the build can reuse these objects at
+any worker setting. A compiler with edit support can also retain up to
+32 MiB of import receipts and raw LLVM text. For edits to existing sources under
 `compiler/`, Tower uses completed import reads to select the units that
 need checking. For additions, removals and renames under source directories,
 a generator with lookup tracing also records missing import candidates.
@@ -1433,7 +1435,9 @@ saved object. **Units checked** counts units sent through the frontend.
 **Objects reused** includes units skipped entirely and checked units whose
 LLVM text matched. **Links run** counts actual Wasm linker calls. For example,
 checking 2 of 25 units can still reuse 25 objects and run 0 of 3 links.
-A changed generator or different recipe requires a full build.
+A changed generator or different recipe requires a full unit build.
+An accepted edit advances the source digests and the rechecked units'
+receipts together. A rejected build returns the previous inputs to the page.
 
 The build links fresh parser/interpreter, LLVM/Wasm and native-target reactors.
 It instantiates all candidates and checks imported execution in both interpreters,

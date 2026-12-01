@@ -77,8 +77,6 @@ function rebuildCompiler() {
       cancelCompilerBuild();
       ++compilerGeneration;
       retainedCompilerObjects = data.retained;
-      if (data.packagedGeneratorHash) packagedGeneratorHash = data.packagedGeneratorHash;
-      selectedPackagedGenerator = data.hashes.llvm === packagedGeneratorHash ? packagedGeneratorHash : undefined;
       selectCompiler(data.modules, {generator:data.hashes.llvm, reactors:data.links, verification:data.verification});
       const checked = data.stats.timings.length;
       const skipped = data.stats.objectHits ?? 0;
@@ -91,7 +89,7 @@ function rebuildCompiler() {
   const retained = retainedCompilerObjects;
   retainedCompilerObjects = undefined;
   worker.postMessage({id,files:project.files,compiler,
-    buildWorkers:$('compiler-build-workers').value,stockLLVM:selectedPackagedGenerator,previousLinks:compilerLinkReceipts(),retained},
+    buildWorkers:$('compiler-build-workers').value,previousLinks:compilerLinkReceipts(),retained},
     compilerObjectTransfers(retained));
 }
 
@@ -178,7 +176,7 @@ let editorExtensions, projects = [], project, storage, activePath = '', saveSequ
 const exampleSources = new Map(), noRestoreSources = new Map();
 function restoreSources() { return project.compilerProject ? compilerSources : exampleSources.get(project.id) ?? noRestoreSources; }
 const fileStates = new Map(), bundledExamples = new Map(), compilerSources = new Map();
-let retainedCompilerObjects, packagedGeneratorHash, selectedPackagedGenerator;
+let retainedCompilerObjects;
 let compilerBuildWorker, compilerBuildTimer, compilerBuildId = 0, compilerBuildSnapshot = '', compilerGeneration = 0;
 const backendIds = ['interpreter', 'fast', 'llvm'];
 const selectedBackends = () => backendIds.filter(key => selectedTargets[key === 'llvm' ? 'wasm' : key]);
@@ -979,7 +977,7 @@ async function persist() {
   }
 }
 window.addEventListener('pagehide', () => {
-  retainedCompilerObjects = packagedGeneratorHash = selectedPackagedGenerator = undefined;
+  retainedCompilerObjects = undefined;
   cancelCompilerBuild();
   storage?.checkpoint();
   editorLanguage.stop();
@@ -1183,7 +1181,7 @@ $('auto-rebuild-compiler').onchange = () => {
   else { compilerBuildSnapshot = ''; scheduleCompilerBuild(); }
 };
 $('reset-compiler').onclick = () => {
-  retainedCompilerObjects = packagedGeneratorHash = selectedPackagedGenerator = undefined;
+  retainedCompilerObjects = undefined;
   cancelCompilerBuild(); compilerGeneration = 0; selectCompiler();
   $('compiler-build-status').textContent = 'Original compiler restored · source edits retained';
 };

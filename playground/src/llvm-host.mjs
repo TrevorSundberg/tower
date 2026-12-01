@@ -146,7 +146,7 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
           response = withBytes(previousRaw,p => e.tw_llvm_check_library_object(pointer,text.length,modules.environment,p));
         } else response = e.tw_llvm_compile_options(pointer,text.length,flags,modules.environment);
         const result = JSON.parse(string(response));
-        if (result.status === 'reuse-object') return result;
+        if (result.status === 'reuse-object') return {...result,receipt:collectObject ? objectReceipt(trace,false) : undefined};
         if (result.status === 'error') return moduleDiagnostic(result, modules.sourceMap());
         if (emit === 'foundation') return {...result, foundation:string(e.tw_llvm_foundation()), before:string(e.tw_llvm_before()), after:string(e.tw_llvm_after())};
         return { ...result, receipt:collectObject ? objectReceipt(trace, collect !== 'reads') : undefined, sourceMap:modules.sourceMap(), before: string(e.tw_llvm_before()), after: string(e.tw_llvm_after()), disassembly: e.tw_llvm_disassembly ? string(e.tw_llvm_disassembly()) : '',
