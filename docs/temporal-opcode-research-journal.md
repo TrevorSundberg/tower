@@ -180774,3 +180774,32 @@ env -u TOWER_TEST_WASM -u TOWER_TEST_LLVM_WASM node --test --test-reporter=tap -
 | Total | 43 | 0 | 1 |
 
 The one optional case executes the native compiler's separately linked `build/linking/native-compiled.wasm` in the Wasm host. That artifact was absent from the host's build directory and retained rendering packets. The release report also retains the four passing shader-grid and WebIDL handle checks. The manager independently reported reproducing the checksum-matched guest. The staged device and desktop/mobile browser gates still require a successful Chromium launch. These Node checks did not execute a GPU draw.
+
+### Release review of the resident Playground stage
+
+The manager verified the SHA-256 of the `ad6f024e` return
+(`7c273c42c01b7164f50313c9635ac7e472a3317bec4691419b659838b3ea910c`),
+all 142 entries in its outer checksum file and the nested Node inventory.
+The stage bundle restored `b08e7bee61549c9eab80fa592655e395716eeda7`
+on the published Pages parent `9cdf1b71`. All 189 Git blobs matched the
+returned deployment manifest, SHA-256
+`eec0febb9a575a4b4f2556579787f5c03ed56f27bb9c34b731b4dcd6e13d6893`.
+Both reactors and the editor produced identical vertex and fragment bytes
+at locations 0 and 15. The three ordinary Node suites report 43 passes,
+one optional native-compiler comparison skipped and zero failures.
+
+Chromium 1255 could not load ten shared libraries on slot 11. Neither a
+desktop page nor a GPU submission reached the observer. The manager
+downloaded 22 Debian Bookworm runtime packages, verified all 22 hashes
+against the distro index and matched the 12 overlapping pins in the
+worker's `commands/deb-pins`. Extracting the packages into one private
+prefix resolved the ten SONAMEs and their transitive dependencies in the
+manager's loader check. The browser and device checks belong on the worker.
+
+Shared-pool assignment `cf6ee0b2-16ea-4897-ba61-5fc975ef3d23` takes the
+original sealed return as a required input. The dependency tar is
+`fd1cefb9e5e41312760584eaff529d19a29911469d286e55259cf64721b15385`.
+Run the normal desktop and Pixel 7 emulation checks, edit/restore and reopen,
+and the real uniform and replacement draws against that exact stage.
+Keep the published Pages ref at the last qualified distribution until
+those results are available.
