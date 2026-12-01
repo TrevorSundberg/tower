@@ -3,8 +3,8 @@
     ".nojekyll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "CNAME": "98b2dc87ce088779cec3fd8c72bab57b6a45b4c1df747ded3a55d4205fecc34c",
     "THIRD-PARTY-NOTICES.txt": "0dc16637a51b681795fbde8494596c256b352a933dc1565f735cc58538f2d5b3",
-    "app.js": "06187f973f81a78a367858eeba6d749ae388bb050f57cea242e445686d659e32",
-    "app.js.map": "2f03b250ba5144ee88c8aeee357945ce02f0121c6dfc4b1c257e688cd96c975a",
+    "app.js": "199acd30a8fc640793c6818fa130e19166c6a28fb7f0fa92f893da9fe04236ad",
+    "app.js.map": "ecd955dcebf5ef19c1215e13397a363c72d92eaaced875342220383df91e5edb",
     "backend/foreign_grammar.tower": "a976b1ed9c0f92b0d29c9fd266001f2bfc3ec647e17eb69aaa769796e5eb3dd1",
     "bedrock.tower": "3a64e4027c45ffe7742a7ff58abab617b5399de5101664b030c0e075d038d259",
     "builtins.json": "b52a4575e82067a28adfde79d1814667f8d233c828d91c3e8e54ede1e6ac8c4d",
@@ -28,9 +28,9 @@
     "compiler/support-llvm-2.a.gz": "86ac98961d4c0620fc02c0db72a8f9d0af1742f1da0860af00ced3ac4d01e092",
     "compiler/support-llvm-3.a.gz": "c35d149a7f88e7689784add830ba133474c8e85b0947d21ca7599ef73d744e73",
     "compiler/support-tower-0.a.gz": "97af10beffbde7caa5e10470d20361b66572b4faa26f01fa46055c4161240ca4",
-    "examples.json": "99e66faaa0d7280e110f1c838e03f0accb0767203e3c180cf0eb88e8f6e480dd",
+    "examples.json": "97ce2c0892dca82d1f7d2e6643d96da9eb66ac0d08d13ba8e9e14be36eb8466a",
     "execution-worker.js": "0f6a46410188d7cb479f3d7680a340ae08872592359983b6068ea0bbc507272c",
-    "execution-worker.js.map": "627cc480f9353e26694e7c5b295f9de61245c6ff0a673b302b92c792debf7aa3",
+    "execution-worker.js.map": "097fed157aadca1400b125c0eecf0c0062f6362672321c091b0a6fadd20503b8",
     "execution.tower": "7680560d7859c93713a4a8bceb20ed493003e4645493374b9d4b3c9100be31f5",
     "foreach.tower": "384ab6a8436c6a6a712b57de7bc1c7779fd64e18835c126f16ee89d8440655cc",
     "foundation.tower": "e0caac02144c79f1e255160fd6eae8d0219218ea15967e5cd7730dc6ea2c96a5",
@@ -108,8 +108,8 @@
     "script_watch.wasm": "b454854aaf6cbf4a8c827e7199e26aa745e33498b71361fc7fdfc17f85e899f1",
     "structs.tower": "df3029680fda14dd9f5c1ed61f1627e5850178de950de703be00286fae712fb7",
     "style.css": "d0f423cc42df67b9e01ad6b4ccda2fb3acfca79df40fe8794c0fd974f7c12520",
-    "target-worker.js": "55f7ce7fbda7294686d7bc3349f7b7eb061ce7931b87a6f4c30e43c16f2af74b",
-    "target-worker.js.map": "19b28a0debabd7c8c1e8419946f08a9d05e08c1285457bf741d320dbf10f206e",
+    "target-worker.js": "c9418f2adb3a381ff5905a24a07c95b3c7d465ca55f14545a923f8aec76b2581",
+    "target-worker.js.map": "9c253d279b92bf4ea891182a0a149f7507a1ee8c373dd7a5894ed5eb389fe7f4",
     "targets/aarch64-unknown-linux-gnu-runtime.o": "5728c32da23fd0a6223d397c4e55697af50e95b21bce15da5dcff35f93f51f26",
     "targets/arm64-apple-macos11-runtime.o": "705402237600f20bf697d4ce0669721954e5b326505af7679723b4d19cfe061e",
     "targets/kernel32.lib": "35bf3fe0b67270a8b6756709083f9981aaf520337f8a431531f3f5fd69de349c",
@@ -128,7 +128,7 @@
     "tower.wasm": "3d0301d6a1ecc3ce7d2d01bbcf40042dc241d6d94f11704f912e94194125dd5a",
     "types.tower": "7683478fa002ecec079f1ddf2d7232bacdda249307ba6951b60a831f68e9acc9",
     "worker.js": "338d39148b49121a5df7accd24448e6fcafd16a9da9ecd89a288096358b40c31",
-    "worker.js.map": "5655f184e7aca99c857a2921d6d8f733e5fd4f90080243d5c59b1eb91874b00e"
+    "worker.js.map": "b92c39db593d74ee87bca811e143bc8560293ee82b2b9f829d3eaf95710becd5"
   },
   "provenance": {
     "bootstrapSha256": "45cf8ad49f7f419825f096068183ea3b49ed9b865b6a8373621264d739926f3e",
@@ -185,8 +185,8 @@
       }
     },
     "crossCompilerSourceCommit": "8279c1da77d48eb4a192c3c144d9fec6f049d4b4",
-    "distributionSourceCommit": "41244fa15e30482d88e211f2b5283c540970f744",
-    "distributionSourceTree": "67e6bfaa945005e172f60d59c01aee7b22a447e0",
+    "distributionSourceCommit": "8a15fc201907c1f241e0f5b137e56ad444cbc593",
+    "distributionSourceTree": "aa16f7870802501bef77e84cde144465859a10b6",
     "exampleDelivery": {
       "asset": "examples.json",
       "sha256": "0010e4e1d1f6cb2931a119535ea6084c5782690fb117dff513559e6420a7194f",
@@ -13797,10 +13797,10 @@
       "baseDeployment": "eb6cc91b02ae3be5709f9119b7877a3da3eda33e",
       "priorProjectSourceCommit": "f21d672f3961bd7fa747e70f5fff14890334e066"
     },
-    "projectPackagerBuildSourceCommit": "d5b14635440a12964a3920a13c84f91b643e2deb",
-    "projectPackagerSha256": "780ffb2d8e8fbfb83c997b5dadb7b3f8e723aaab09b3e082ee0e7c0708e8282b",
-    "projectPackagerSourceCommit": "d5b14635440a12964a3920a13c84f91b643e2deb",
-    "projectSourceCommit": "d5b14635440a12964a3920a13c84f91b643e2deb",
+    "projectPackagerBuildSourceCommit": "8a15fc201907c1f241e0f5b137e56ad444cbc593",
+    "projectPackagerSha256": "7e460919ee8157f6f23df45c05557d516def6c0a2571bb0e7842e4c4a3b04852",
+    "projectPackagerSourceCommit": "8a15fc201907c1f241e0f5b137e56ad444cbc593",
+    "projectSourceCommit": "8a15fc201907c1f241e0f5b137e56ad444cbc593",
     "releaseImages": {
       "tower.wasm": {
         "asset": "tower.wasm",
@@ -13876,8 +13876,8 @@
     "targetPackSourceCommit": "8279c1da77d48eb4a192c3c144d9fec6f049d4b4",
     "targetPackagerSha256": "b1ed9d28804bfd6175013aebba69581293fcbcd82968425a3001f7875acf71b7",
     "threadedCompilerSourceCommit": "8279c1da77d48eb4a192c3c144d9fec6f049d4b4",
-    "uiBuildSourceCommit": "d5b14635440a12964a3920a13c84f91b643e2deb",
-    "uiSourceCommit": "d5b14635440a12964a3920a13c84f91b643e2deb",
+    "uiBuildSourceCommit": "8a15fc201907c1f241e0f5b137e56ad444cbc593",
+    "uiSourceCommit": "8a15fc201907c1f241e0f5b137e56ad444cbc593",
     "webgpuPerspectiveExample": {
       "sourceCommit": "55ef8ad752ea805ba4aac89cef982a6f48fb5450",
       "integratedMain": "04ac3d18b8ad80ae77ce1d3bf5e72c8980d18ee5",
@@ -14104,6 +14104,28 @@
       "retiredAssets": [
         "library/graphics/webgpu.tower"
       ]
+    },
+    "base64Editor": {
+      "source": "8a15fc201907c1f241e0f5b137e56ad444cbc593",
+      "previousDistribution": "3dad2867610e3acd4fa36fec09d462439d01c473",
+      "changedAssets": {
+        "app.js": "199acd30a8fc640793c6818fa130e19166c6a28fb7f0fa92f893da9fe04236ad",
+        "app.js.map": "ecd955dcebf5ef19c1215e13397a363c72d92eaaced875342220383df91e5edb",
+        "examples.json": "97ce2c0892dca82d1f7d2e6643d96da9eb66ac0d08d13ba8e9e14be36eb8466a",
+        "execution-worker.js.map": "097fed157aadca1400b125c0eecf0c0062f6362672321c091b0a6fadd20503b8",
+        "target-worker.js": "c9418f2adb3a381ff5905a24a07c95b3c7d465ca55f14545a923f8aec76b2581",
+        "target-worker.js.map": "9c253d279b92bf4ea891182a0a149f7507a1ee8c373dd7a5894ed5eb389fe7f4",
+        "worker.js.map": "b92c39db593d74ee87bca811e143bc8560293ee82b2b9f829d3eaf95710becd5"
+      },
+      "programChecks": {
+        "inputs": 16,
+        "engines": [
+          "graph",
+          "fast",
+          "llvm-wasm"
+        ],
+        "scenario": "fresh stdin to stdout"
+      }
     }
   }
 }
