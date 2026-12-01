@@ -177901,3 +177901,17 @@ still needs the containing formatter reactor from assignment 48354f91. Assignmen
 1a2c425c covers browser replay and output provenance beyond the stock platform
 write. Both were queued at this review. Browser timings, peak memory and the
 matched public release remain to be verified there.
+
+The site moved to `80015c29c20bd3e6584ac7f3d31cfd93ba44ae14` during
+review. Its receipt reported archive SHA-256
+`a758624142b7ece10bbcf4d5d1b41ab04decbc07d0cec190e70d1923da341045`.
+The manager downloaded its execution-worker.js and examples.json, verified
+both against its manifest, and sent the same edit through the served worker
+under Node with the shipped single-thread reactor. On catdoge there were
+184 mapped main.tower rows. Removing doge left zero mapped source rows and zero
+stdout highlight intervals, even though the Graph trace contained two platform
+reads and one write at [0,4). An identical cat repeated the observation.
+Both the source change bf85cfee and UI change a747891a are later than this
+deployed revision. The Pages workflow on a747891a prepared successfully and
+skipped publication. This check exercised the public assets without running
+a browser on the manager.
