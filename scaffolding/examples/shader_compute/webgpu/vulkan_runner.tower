@@ -39,7 +39,7 @@ fn capture(): void {
 }
 var ResetCommandBuffer: u32 = 2;
 
-fn run(instance: VkInstanceHandle*, shader: VkGpuEntry*): bool {
+fn run(instance: VkInstanceHandle*, asset: VkGpuAsset*): bool {
     var physical: VkPhysicalDeviceHandle*;
     var props: VkPhysicalDeviceProperties;
     if !readback_select_physical(instance, 0, &props, &physical) { return false; }
@@ -51,16 +51,19 @@ fn run(instance: VkInstanceHandle*, shader: VkGpuEntry*): bool {
     if !vk_acquire_primary(ctx.device, memory.family, ResetCommandBuffer, {create: "create compute pool", allocate: "allocate commands"}, &ctx.primary) {
         return false;
     }
-    var asset: VkGpuAsset = {name: "webgpu/mix_word", entries: shader, count: 1};
-    var frame: VkGpuFrame = {device: &ctx, assets: &asset, asset_count: 1, script: capture, frame_failure: failed, ..default};
+    var frame: VkGpuFrame = {device: &ctx, assets: asset, asset_count: 1, script: capture, frame_failure: failed, ..default};
     recording = &frame;
     defer recording = null;
     return vk_gpu_run_commands(&frame);
 }
 fn validate_word_dispatch(file: u8*, size: usize, digest: u8*): i32 {
     var shader: VkGpuEntry = {name: "main", stage: VkComputeShader, file: file, bytes: size, sha256: digest, ..default};
+    var asset: VkGpuAsset = {name: "webgpu/mix_word", entries: &shader, count: 1};
+    return validate_compute_asset(&asset);
+}
+fn validate_compute_asset(asset: VkGpuAsset*): i32 {
     var messages: u32 = 0;
-    var ok = with_validation_instance("Tower word transform", false, &messages, readback_validation_labels(), &shader, run);
+    var ok = with_validation_instance("Tower word transform", false, &messages, readback_validation_labels(), asset, run);
     readback_number("validation_warnings_errors", messages);
     return ok && messages == 0 ? 0 : 1;
 }

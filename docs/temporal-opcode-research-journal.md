@@ -178178,3 +178178,104 @@ loader's TSan coverage remains open, as do Tower source-level UBSan and
 browser-heap instrumentation. The rendering manager owns source review,
 publication and Jenkins verification. The browser catalog and distributed
 compilers were outside this worker's release scope.
+
+### Indexed storage through the neutral application on native Vulkan
+
+Rendering assignment `00cde35a` began on host 9 at `bf85cfee`, including
+the offline emitter at `e6e739e5` and the package qualification at
+`46265e3f`. The raw device runner had already dispatched the indexed
+shader. The ordinary provider still created one set layout with binding
+zero, rejected other coordinates at bind, and passed zero as firstSet.
+The [neutral application and run commands](../scaffolding/examples/shader_compute/indexed/README.md#dispatch-through-the-native-gpu-provider)
+exercise the existing surface-free recording and fenced observation path.
+
+Implementation `0c94fb907e510ac5b7d2e9b1f14baf59307c02aa` is based on
+`745266fd42e92061a3cfee9085bfeffa4907e047`. That concurrent revision
+extended the shared manifest writer to graphics stages. A fresh merged
+native guest and host replayed all positive and refusal cases against the
+same sealed compute packages. The runner uses the application-supplied
+manifest hash and the canonical package matcher. It lends the verified code
+bytes and coordinates to the selected pipeline through frame teardown.
+Existing file-and-digest entries default to set and binding zero.
+
+Before creating a compute layout the provider checks the device's set limit
+and capacity for one storage descriptor. The populated set layout has one
+descriptor at the package binding. Nonzero sets require one temporary array
+of group + 1 handles and one empty layout shared by all lower slots. Pipeline
+layout creation consumes both inputs. Each bind checks the selected pipeline,
+coordinates, alignment, device range, buffer usage and bounds before it writes
+a descriptor. The frame owns the populated layout, the sets' pools and buffer
+allocations through completion.
+
+The checked-in Linux x64 compiler `022e5350…` built the applications with
+one Tower job and Debian LLVM 19.1.7. The shader packaging command used the
+rendering team's already qualified development driver `7ae426d8…` from
+`5871cd97`. The integrated words.tower retained SHA-256
+`2a7400505c589c7e96a647e2d120231c627c7646c4119622e2c829fbb0676ce2`.
+For group 3 binding 23 the 644-byte module reproduced `975577b0…` from the
+original qualification. Group 1 binding 7 produced `966a47ee…`. Both
+passed spirv-val for Vulkan 1.1. The two manifest pins and full command are
+in the linked reproducer.
+
+Host 9 selected NVIDIA GeForce RTX 5070 Ti, discrete device 0, driver
+595.91.07, UUID `f155013d8af2ba5958e4e2ec1a6b3367`, queue family 0
+index 0. The set limit was 32, the storage-buffer offset alignment 16 bytes
+and the maximum storage range 4,294,967,295 bytes. The Tower call observer
+forwarded the calls to the device and recorded the created layouts, selected
+allocation layout, updated/bound set and pipeline layout handles. It observed
+layout counts 4 and 2, first sets 3 and 1, binding numbers 23 and 7,
+descriptor count 1 and a byte range of [0,16) in both cases. One workgroup
+ran. Each fence signaled before mapping, and synchronization validation
+counted zero warnings or errors. The 28-byte packets compared equal to
+the independently built CPU writer at both coordinates.
+
+| Input word 3 | First three result words, hex | SHA-256 of fenced packet including source and guards |
+| --- | --- | --- |
+| fffffff0 | fffffff1 ffffff0f fffffef0 | `42109dece82f475fa1dd6d34fc120b201409f4be7a2c9f9ca36d0954814906d9` |
+| 12345678 | 12345679 12345687 3579bdf8 | `888bcc640485c6b0f5f18f88b0c6decec2ad4a1b4403534da9c291a04a2a4b6e` |
+
+Same-group wrong binding, different group, wrong manifest pin, a second
+live pipeline passed in place of the selected one, a misaligned offset,
+a range past the allocation, and package group 4294967295 each exited 1.
+The refusal traces ended before descriptor write, bind, dispatch and submit.
+The original scalar invocation compared equal to its checked 304-byte packet.
+On a private Xvfb display the ordinary indirect frame returned vertex count 3
+and matched all 324,000 CPU pixels (`e98131bb…`). The indirect uniform
+variant matched its 324,000 CPU pixels (`2006e2dd…`). Both used Khronos
+validation with synchronization checks. An earlier display attempt lacked
+X authorization. Initial guest compilation rejected a reserved local name
+and an implicit conversion to void*. The corrected guest uses an explicit
+conversion at each byte-oriented API boundary.
+
+On the i7-12700KF (20 logical CPUs, 9.6 CPU quota), one recording thread ran
+one process at a time with validation enabled. After one warm-up, five
+alternating-order scalar launches compared the frozen base and merged binaries
+using identical SPIR-V and packet bytes. The indexed row uses the merged
+group 3, input A. Each sample checked the output. These measurements include
+process, driver and validation-layer startup, queue completion and teardown.
+
+| Workload | Median elapsed s | Median user/system s | Max RSS KiB | glibc heap cumulative / peak bytes, separate run |
+| --- | ---: | --- | ---: | --- |
+| Base scalar | 0.14 | 0.01 / 0.12 | 104756 | 28828265 / 11469936 |
+| Merged scalar | 0.13 | 0.01 / 0.12 | 104588 | 28808779 / 11465096 |
+| Merged indexed | 0.14 | 0.01 / 0.12 | 104612 | 28831620 / 11471749 |
+
+The ordinary host and guest IR ran through the repository's LLVM address and
+thread passes. Link maps identify the checked Linux runtime object (libc
+allocator), Vulkan loader and Clang sanitizer runtime. The changed bind function
+contains instrumented reads. ASan with leak detection enabled completed the
+merged 3:23/A and 1:7/B submissions with matching CPU bytes. The initial PIE
+TSan launch failed its personality request. The non-PIE merged run selected
+the hardware, then TSan faulted at address 0x1048 in its allocator, exit 66.
+The unmodified scalar control reached the same fault after six personality
+refusals. Hardware TSan completion remains open. The IR tool has no Tower
+source-level UBSan pass. The vendor driver and validation layer used their
+distributed binaries. GPU-only timing, multi-device scaling and any change to
+the browser provider or Draw's shader arithmetic are outside this run.
+
+The assignment archive contains the incremental Git bundle, original packages,
+CPU and device packets, Vulkan calls, link maps, sanitizer failures, raw timing
+rows and replay.sh. In a checkout with the bundle applied, set `packet` to
+the extracted archive directory and `out` to a fresh absolute directory, then
+run `bash "$packet/replay.sh"`. The rendering manager owns integration,
+publication and Jenkins verification.

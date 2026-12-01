@@ -1,18 +1,63 @@
 import tower;
-import vulkan_runner;
+import library.graphics.shader_package;
+import library.graphics.word_grid;
+import library.bytes;
+import library.bytes_types;
+import host.driver_files;
+import library.graphics.vulkan.gpu_frame;
 import library.graphics.vulkan.counted_pipeline;
 import library.graphics.vulkan.readback_device;
+import vulkan_runner;
 
 extern fn fseek(file: void*, offset: i64, origin: i32): i32;
+extern fn strlen(text: u8*): usize;
+extern fn strstr(text: u8*, pattern: u8*): u8*;
+extern fn strtoul(text: u8*, end: u8**, base: i32): u64;
 extern fn ftell(file: void*): i64;
+// driver_read_file supplies a terminated view. These candidates become usable
+// only after the canonical package, artifact and manifest pin match in full.
+fn indexed_package(path: u8*, pin: u8*, manifest_path: u8*, asset: ShaderAsset*, code: ByteBuffer*, shader: VkGpuEntry*): bool {
+    var receipt: ByteBuffer = default;
+    defer bytes_dispose(&receipt);
+    if strlen(pin) != sizeof(ShaderHex) - 1 || !driver_read_file(manifest_path, &receipt) || !driver_read_file(path, code) {
+        return vk_failure("missing indexed compute package or invalid manifest pin");
+    }
+    var prefix = "\nlayout=storage-rw-u32,group";
+    var line = strstr(receipt.data, prefix);
+    if line == null { return vk_failure("missing compute storage layout"); }
+    var end: u8*;
+    var group = strtoul(line + strlen(prefix), &end, 10);
+    var separator = ",binding";
+    if strstr(end, separator) != end { return vk_failure("invalid compute storage layout"); }
+    var binding = strtoul(end + strlen(separator), &end, 10);
+    var layout: IndexedWordStorage = {group: convert(u32, group), binding: convert(u32, binding)};
+    if !shader_storage_matches(asset, pin, receipt.data, receipt.length, code.data, code.length, &layout) {
+        return vk_failure("incompatible indexed compute package");
+    }
+    *shader = {name: asset.entry, stage: VkComputeShader, words: bits(u32*, code.data), bytes: code.length, storage: layout, ..default};
+    return true;
+}
 
 export fn main(argc: i32, argv: u8**): i32 {
-    if argc != 3 { puts("usage: compute module.spv expected-sha256"); return 2; }
-    var file = fopen(argv[1], "rb");
-    if file == null { puts("cannot open module"); return 1; }
-    defer fclose(file);
-    if fseek(file, 0, 2) != 0 { puts("cannot seek module"); return 1; }
-    var size = ftell(file);
-    if size <= 0 { puts("cannot size module"); return 1; }
-    return validate_word_dispatch(argv[1], convert(usize, size), argv[2]);
+    var shader: VkGpuEntry = default;
+    var asset: VkGpuAsset = {name: "webgpu/mix_word", entries: &shader, count: 1};
+    var code: ByteBuffer = default;
+    defer bytes_dispose(&code);
+    if argc == 3 {
+        var file = fopen(argv[1], "rb");
+        if file == null { puts("cannot open module"); return 1; }
+        defer fclose(file);
+        if fseek(file, 0, 2) != 0 { puts("cannot seek module"); return 1; }
+        var size = ftell(file);
+        if size <= 0 { puts("cannot size module"); return 1; }
+        shader = {name: "main", stage: VkComputeShader, file: argv[1], bytes: convert(usize, size), sha256: argv[2], ..default};
+    } else {
+        if argc != 7 || strcmp(argv[1], "--indexed") != 0 {
+            puts("usage: compute module.spv expected-sha256 | --indexed module.spv manifest manifest-sha256 module source-entry"); return 2;
+        }
+        var package: ShaderAsset = {target: "x86_64-pc-linux-gnu", format: ShaderArtifact.VulkanSpirv, module: argv[5], entry: argv[6]};
+        if !indexed_package(argv[2], argv[4], argv[3], &package, &code, &shader) { return 1; }
+        asset.name = package.module;
+    }
+    return validate_compute_asset(&asset);
 }
