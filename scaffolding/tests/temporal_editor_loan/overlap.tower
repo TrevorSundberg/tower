@@ -1,0 +1,20 @@
+import tower;
+struct Context { pointer: usize*; }
+
+fn read(context: Context*): usize {
+    if context.pointer == null { return 0; }
+    return *context.pointer;
+}
+
+export fn registered_field(value: usize*): usize {
+    var context: Context = { pointer: value };
+    return read(&context);
+}
+
+// The same load would expose this invocation's private link at the second
+// site. Classifying the helper solely from the first site would lose it.
+export fn private_field(value: usize): usize {
+    var local = value;
+    var context: Context = { pointer: &local };
+    return read(&context);
+}

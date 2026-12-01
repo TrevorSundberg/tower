@@ -1,0 +1,140 @@
+import tower;
+import work_types;
+import ..library.temporal_history;
+import library.testing;
+
+extern fn body(job: BodyJob*): usize;
+extern fn declaration(job: DeclarationJob*): usize;
+extern fn tower_history_v1_body(job: BodyJob*, frame: TemporalFrame*): usize;
+extern fn tower_history_v1_declaration(job: DeclarationJob*, frame: TemporalFrame*): usize;
+
+struct Image { body_job: BodyJob; decl_job: DeclarationJob; context: Context; program: Program; source: Editor; alternate: Editor; }
+
+fn invoke(frame: TemporalFrame*, arguments: u8*): usize {
+    var live = bits(Image*, frame.history.bytes);
+    if arguments[0] != 0 { return tower_history_v1_declaration(&live.decl_job, frame); }
+    return tower_history_v1_body(&live.body_job, frame);
+}
+
+fn check_access(h: TemporalHistory*, cursor: usize*, kind: TemporalAccessKind, p: u8*, width: usize): void {
+    assert(*cursor < h.accesses.length);
+    var row = &h.accesses.data[*cursor];
+    assert(row.kind == kind && convert(usize, row.address) == bits(usize, p) - bits(usize, h.bytes) && convert(usize, row.width) == width);
+    *cursor += 1;
+}
+
+fn compare(live: Image*, input: Image*, decl: bool, present: bool, result: usize): void {
+    var oracle: Image;
+    copy(&oracle, input, sizeof(Image));
+    oracle.context.program = &oracle.program;
+    oracle.context.editor = present ? &oracle.source : null;
+    oracle.body_job.context = &oracle.context;
+    oracle.decl_job.context = &oracle.context;
+    var direct = decl ? declaration(&oracle.decl_job) : body(&oracle.body_job);
+    assert(direct == result && result == oracle.program.words[0] + convert(usize, present));
+    var expected_bytes = bits(u8*, decl ? &oracle.decl_job.editor : &oracle.body_job.editor);
+    var actual_bytes = bits(u8*, decl ? &live.decl_job.editor : &live.body_job.editor);
+    for (var i: usize = 0; i < sizeof(Editor); i++) { assert(actual_bytes[i] == expected_bytes[i]); }
+}
+
+fn trial(decl: bool, present: bool): void {
+    var h = temporal_create();
+    assert(h != null && temporal_record_region(h, sizeof(Image)) != null);
+    defer temporal_destroy(h);
+    var live = bits(Image*, h.bytes);
+    var input: Image = default;
+    input.body_job.context = &live.context;
+    input.decl_job.context = &live.context;
+    input.context.program = &live.program;
+    input.context.editor = present ? &live.source : null;
+    input.program.words[0] = 41;
+    input.source.offset = 37;
+    input.source.loops = 12;
+    input.source.type_info.identity = bits(void*, &live.program);
+    // Use distinct destination padding to detect a whole-struct byte copy.
+    fill(&input.body_job.editor, 37, sizeof(Editor));
+    fill(&input.decl_job.editor, 87, sizeof(Editor));
+    var edit = temporal_edit(h);
+    var initial = temporal_store_at(edit, temporal_point(h), h.bytes, bits(u8*, &input), sizeof(Image));
+    assert(initial.owner == h && temporal_repair(edit) == TemporalStatus.Ok);
+    var selector = convert(u8, decl);
+    var result = temporal_run(h, invoke, &selector, sizeof(decltype(selector)));
+    assert(h.status == TemporalStatus.Ok);
+    compare(live, &input, decl, present, result);
+
+    var cursor: usize = 0;
+    check_access(h, &cursor, TemporalAccessKind.Load, bits(u8*, decl ? &live.decl_job.context : &live.body_job.context), sizeof(Context*));
+    for (var i: usize = 0; i < sizeof(Context); i += sizeof(usize)) {
+        check_access(h, &cursor, TemporalAccessKind.Load, bits(u8*, &live.context) + i, sizeof(usize));
+    }
+    for (var i: usize = 0; i < sizeof(Program); i += sizeof(usize)) {
+        check_access(h, &cursor, TemporalAccessKind.Load, bits(u8*, &live.program) + i, sizeof(usize));
+    }
+    if present {
+        // Named fields in the ordinary promoted helper, including both nested types.
+        var offsets: u8[22] = { 0,8,16,20,24,25,26,27,32,40,48,56,60,64,72,80,84,88,96,104,112,120 };
+        var widths: u8[22] = { 8,8,1,4,1,1,1,1,8,8,8,4,4,8,4,4,4,8,4,8,8,8 };
+        for (var pass: usize = 0; pass < 2; pass++) {
+            var start = pass == 0 ? &live.source : decl ? &live.decl_job.editor : &live.body_job.editor;
+            var kind = pass == 0 ? TemporalAccessKind.Load : TemporalAccessKind.Store;
+            for (var i: usize = 0; i < sizeof(decltype(widths)); i++) {
+                check_access(h, &cursor, kind, bits(u8*, start) + convert(usize, offsets[i]), convert(usize, widths[i]));
+            }
+        }
+    }
+    assert(cursor == h.accesses.length);
+    input.source.offset++;
+    edit = temporal_edit(h);
+    assert(temporal_replace(edit, initial, bits(u8*, &input)) && temporal_repair(edit) == TemporalStatus.Ok);
+    assert(h.reruns == convert(usize, present));
+    compare(live, &input, decl, present, h.calls.data[0].result);
+
+    var alternatives: Editor*[2] = { &live.alternate, &input.alternate };
+    for (var i: usize = 0; i < sizeof(decltype(alternatives)) / sizeof(Editor*); i++) {
+        input.context.editor = alternatives[i];
+        edit = temporal_edit(h);
+        assert(temporal_replace(edit, initial, bits(u8*, &input)) && temporal_repair(edit) == TemporalStatus.Trap);
+        assert(live.context.editor == (present ? &live.source : null) && cursor == h.accesses.length);
+        compare(live, &input, decl, present, h.calls.data[0].result);
+    }
+    input.context.editor = present ? &live.source : null;
+    input.program.words[0]++;
+    edit = temporal_edit(h);
+    assert(temporal_replace(edit, initial, bits(u8*, &input)) && temporal_repair(edit) == TemporalStatus.Ok);
+    compare(live, &input, decl, present, h.calls.data[0].result);
+}
+
+struct ShortRegion { context: Context; program: Program; source: Editor; job: BodyJob; }
+fn short_call(frame: TemporalFrame*, ignored: u8*): usize {
+    return tower_history_v1_body(&bits(ShortRegion*, frame.history.bytes).job, frame);
+}
+
+// The final editor field crosses the end of registered memory. Earlier
+// field stores have already run when the last recording hook fails.
+fn partial_destination(): void {
+    var h = temporal_create();
+    var size = sizeof(ShortRegion) - 1;
+    assert(h != null && temporal_record_region(h, size) != null);
+    defer temporal_destroy(h);
+    var live = bits(ShortRegion*, h.bytes);
+    var input: ShortRegion = default;
+    input.context.program = &live.program;
+    input.context.editor = &live.source;
+    input.job.context = &live.context;
+    input.source.offset = 42;
+    var edit = temporal_edit(h);
+    assert(temporal_store_at(edit, temporal_point(h), h.bytes, bits(u8*, &input), size).owner == h);
+    assert(temporal_repair(edit) == TemporalStatus.Ok);
+    var versions = h.versions.length;
+    temporal_run(h, short_call, null, 0);
+    assert(h.status == TemporalStatus.Trap && h.versions.length == versions && h.accesses.length == 0
+        && h.reads.length == 0 && h.calls.length == 0);
+    for (var i: usize = 0; i < size; i++) { assert(h.bytes[i] == bits(u8*, &input)[i]); }
+}
+
+trial(false, false);
+trial(false, true);
+trial(true, false);
+trial(true, true);
+partial_destination();
+print(42);
