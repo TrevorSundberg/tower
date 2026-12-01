@@ -3,7 +3,6 @@ import { compilerThreads } from './compiler-threads.mjs';
 import { TowerWASI } from './wasi-host.mjs';
 import { configureFoundation, configureBedrock } from './bootstrap.mjs';
 import { foreignArgument, foreignResult, invokeForeign } from './foreign.mjs';
-import {graphicsImports} from './graphics-imports.mjs';
 import { platformImports, stdinReader } from './platform.mjs';
 import { moduleInputs, moduleDiagnostic } from './module-inputs.mjs';
 
@@ -184,9 +183,9 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
       return remember(handle);
     },
     testCount: handle => exports.tw_exec_test_count(handle),
-    setGraphicsSink(handle, submit) {
+    setExecutionImports(handle, imports) {
       if (!sourceMaps.has(handle)) throw new Error('Invalid execution handle');
-      executionImports.set(handle, {...available, ...graphicsImports(submit)});
+      executionImports.set(handle, {...available, ...imports});
     },
     setStdin(handle, stdin) {
       if (!sourceMaps.has(handle)) throw new Error('Invalid execution handle');

@@ -1,25 +1,37 @@
 import {loadLLVM, executeWasm} from './llvm-host.mjs';
 import {fetchBytes} from './fetch-bytes.mjs';
-import {graphicsImports} from './graphics-imports.mjs';
+import {graphicsEntry, openGraphics} from './graphics-imports.mjs';
 
-self.onmessage = async ({data:{files, builtins, library, entry, compiler, stdin, inputs}}) => {
+let retiring = false;
+self.onmessage = async ({data}) => {
+  if (data.command === 'retireGraphics') {
+    retiring = true;
+    postMessage({draining:true});
+    return;
+  }
+  const {files, builtins, library, entry, compiler, stdin, inputs} = data;
   try {
-    const source = files.find(file => file.path === entry);
-    if (!source) throw Error('Missing Tower entry ' + entry);
-    const grammar = builtins;
+    const root = graphicsEntry(files, entry);
     const bytes = compiler?.llvm ?? await fetchBytes('./tower-llvm.wasm.gz');
-    const backend = await loadLLVM(bytes, undefined, grammar.foundation, undefined, grammar.bedrock,
-      {tower:grammar.tower, builtins:grammar});
-    backend.configureModules({files, builtins:grammar, library, entry, replaceBuiltins:true});
-    const compiled = backend.compile(source.text, {inputs});
+    const backend = await loadLLVM(bytes, undefined, builtins.foundation, undefined, builtins.bedrock,
+      {tower:builtins.tower, builtins});
+    backend.configureModules({files, builtins, library, entry:root.path, replaceBuiltins:true});
+    if (retiring) throw Error('Graphics run cancelled');
+    const compiled = backend.compile(root.text, {inputs});
     if (compiled.status === 'error') throw Object.assign(Error(compiled.error), compiled);
-    // This single-frame playground presents the last completed submission of a
-    // successful run. Earlier guest submissions never overwrite a later edit.
-    let frame;
-    const result = await executeWasm(compiled, undefined, {stdin, imports:graphicsImports(value => { frame = value; })});
+    const gpu = await openGraphics(files);
+    let result, frame;
+    try {
+      if (retiring) throw Error('Graphics run cancelled');
+      result = await executeWasm(compiled, undefined, {stdin, imports:gpu.imports});
+    }
+    finally {
+      postMessage({draining:true});
+      frame = await gpu.finish(result?.status === 'done');
+    }
     if (result.status === 'error') throw Object.assign(Error(result.error), result);
     if (!frame) throw Error('The program finished without submitting a WebGPU frame');
-    postMessage({frame, output:result.output, outputTruncated:result.outputTruncated});
+    postMessage({...frame, output:result.output, outputTruncated:result.outputTruncated}, [frame.bitmap]);
   } catch (error) {
     postMessage({error:error.message, errorFile:error.errorFile, errorOffset:error.errorOffset});
   }

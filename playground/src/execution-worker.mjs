@@ -1,17 +1,17 @@
 import { executeWasm } from './llvm-host.mjs';
-import {graphicsImports} from './graphics-imports.mjs';
+import {graphicsEntry, openGraphics} from './graphics-imports.mjs';
 import { originalDiagnostic } from './foundation-source.mjs';
 import { getTower, getCanonicalTower, getCompiler, warmCompiler, useCompiler } from './compiler-runtime.mjs';
 import {projectDiagnostic} from './projects.mjs';
 
 // Compilation is coalesced across edits. The UI grants execution explicitly,
 // after which edits/cancellation can terminate the worker and an infinite loop.
-let desired, executionPermit, wasmProduct;
-async function permitExecution(event) {
+let desired, executionPermit, wasmProduct, retiring = false;
+async function permitExecution(event, graphics) {
   if (desired !== event) return false;
   return new Promise(resolve => {
     executionPermit = {id:event.data.id,resolve};
-    postMessage({id:event.data.id,backend:event.data.backend,ready:true});
+    postMessage({id:event.data.id,backend:event.data.backend,ready:true,graphics});
   });
 }
 async function receive(event) {
@@ -22,10 +22,16 @@ async function receive(event) {
     catch (error) { postMessage({warm:true,error:error.message}); }
     return;
   }
-  let tower, handle, testCount, graphicsFrame;
+  let tower, handle, testCount, gpu;
   const timings = {};
   const send = data => postMessage({ id, backend, ...(testMode ? {testCount} : {}), ...data,
-    ...(data.result?.status === 'done' && graphicsFrame ? {graphicsFrame} : {}), ...(data.result ? {result:projectDiagnostic(data.result, files)} : {}) });
+    ...(data.result ? {result:projectDiagnostic(data.result, files)} : {}) }, data.graphicsFrame ? [data.graphicsFrame.bitmap] : []);
+  async function finishGraphics(result) {
+    if (!gpu) return;
+    send({draining:true});
+    const owner = gpu; gpu = undefined;
+    return owner.finish(result?.status === 'done');
+  }
   try {
     send({ phase: 'Loading…' });
     let formatted = backend === 'interpreter' ? undefined : event.data.formatted;
@@ -43,6 +49,13 @@ async function receive(event) {
       let at = performance.now();
       tower.mountFiles(drive);
       handle = testMode ? tower.compileTests({pointerBytes, suffix:testSuffix}) : tower.compile(files?.[0]?.text ?? source,{pointerBytes});
+      const graphics = !testMode && tower.dependencies().some(path => path.endsWith('/library/graphics/gpu.tower'));
+      if (graphics) {
+        const root = graphicsEntry(drive, entry);
+        tower.destroyExecution(handle); handle = undefined;
+        tower.configureModules({entry:root.path});
+        handle = tower.compile(root.text, {pointerBytes});
+      }
       if (testMode) testCount = tower.testCount(handle);
       timings.tower = performance.now() - at;
       const checked = tower.execute(handle, 0);
@@ -51,6 +64,7 @@ async function receive(event) {
         at = performance.now();
         if (!comments) tower.stripComments(handle);
         formatted = tower.foundation(handle);
+        formatted.graphics = graphics;
         timings.instructions = performance.now() - at;
       }
     } else {
@@ -81,11 +95,15 @@ async function receive(event) {
         send({optimizedFoundation:compiled.foundation,optimizationProfile:compiled.optimizationProfile,fastLLVM:{before:compiled.before,after:compiled.after},timings});
         send({bytecode:prepared.bytecode,disassembly,cache:tower.fastStats(handle),timings});
       }
-      if (!await permitExecution(event)) return;
+      if (!await permitExecution(event, formatted?.graphics)) return;
       const tracing = backend === 'interpreter' && event.data.trace;
       if (tracing) tower.enableSourceTrace(handle, id);
       tower.setStdin(handle, stdin);
-      tower.setGraphicsSink(handle, frame => { graphicsFrame = frame; });
+      if (formatted?.graphics) {
+        gpu = await openGraphics(drive);
+        if (retiring) throw Error('Graphics run cancelled');
+        tower.setExecutionImports(handle, gpu.imports);
+      }
       send({ phase: 'Executing…', guestStarted:true });
       const execution = performance.now();
       let pending = '', lastUpdate = execution;
@@ -95,11 +113,12 @@ async function receive(event) {
         if (result.status !== 'executing' || now - lastUpdate >= 50) {
           timings.execute = now - execution;
           const located=backend==='fast'?originalDiagnostic(result,formatted.spans,formatted.sourceMap):result;
-          send({ result: { ...located, output: pending }, timings,
+          const graphicsFrame = result.status !== 'executing' ? await finishGraphics(result) : undefined;
+          send({ graphicsFrame, result: { ...located, output: pending }, timings,
             ...(tracing && result.status !== 'executing' ? {trace:tower.sourceTrace(handle)} : {}), ...(backend === 'fast' ? {cache:tower.fastStats(handle)} : {}) }); pending = ''; lastUpdate = now;
         }
         if (result.status !== 'executing') break;
-        await new Promise(resolve => setTimeout(resolve, 0));
+        if (!gpu) await new Promise(resolve => setTimeout(resolve, 0));
       }
     } else {
       send({ phase: 'Loading LLVM…' });
@@ -127,16 +146,26 @@ async function receive(event) {
       const diagnostic = result => originalDiagnostic(result, formatted.spans, formatted.sourceMap);
       if (compiled.status === 'error') { send({ result: diagnostic(compiled), timings }); return; }
       send({ llvm: { before: compiled.before, after: compiled.after, disassembly: compiled.disassembly, wasm: compiled.wasm }, timings });
-      if (!await permitExecution(event)) return;
+      if (!await permitExecution(event, formatted?.graphics)) return;
       send({ phase: 'Executing…', guestStarted:true });
       const execution = performance.now();
+      if (formatted.graphics) {
+        gpu = await openGraphics(drive);
+        if (retiring) throw Error('Graphics run cancelled');
+      }
+      let terminal;
       await executeWasm(compiled, result => {
         timings.execute = performance.now() - execution;
-        send({ result: diagnostic(result), timings });
-      }, {stdin, imports:graphicsImports(frame => { graphicsFrame = frame; })});
+        if (result.status === 'executing') send({ result: diagnostic(result), timings });
+        else terminal = result;
+      }, {stdin, imports:gpu?.imports});
+      send({result:diagnostic(terminal), graphicsFrame:await finishGraphics(terminal), timings});
     }
-  } catch (error) { send({ error: error.message, timings }); }
-  finally { if (handle) tower.destroyExecution(handle); }
+  } catch (error) {
+    try { await finishGraphics(); }
+    catch (cleanup) { send({error:error.message + '\n' + cleanup.message,timings}); return; }
+    send({ error: error.message, timings });
+  } finally { if (handle) tower.destroyExecution(handle); }
 }
 // Source capability updates and reactor calls remain serialized. Yield once at
 // admission so already queued edit messages replace obsolete pending requests.
@@ -157,6 +186,11 @@ async function drain() {
 }
 self.onmessage = event => {
   const {command,id} = event.data;
+  if (command === 'retireGraphics') {
+    retiring = true;
+    postMessage({draining:true});
+    return;
+  }
   if (command === 'execute' || command === 'cancel') {
     if (command === 'cancel' && desired?.data.id === id) desired = null;
     if (executionPermit?.id === id) {

@@ -1,5 +1,5 @@
-// The guest runs synchronously in an execution worker. Snapshot foreign input
-// ranges here. The canvas owner resolves these handles into browser objects.
+import {decodeBytes} from './host-bytes.mjs';
+
 const decoder = new TextDecoder('utf-8', {fatal:true});
 const streamBytes = 4 * Uint32Array.BYTES_PER_ELEMENT;
 
@@ -16,7 +16,7 @@ function string(context, pointer) {
   const range = memory.subarray(start, start + 3073);
   const end = range.indexOf(0);
   if (end <= 0) throw Error('Expected a nonempty NUL-terminated GPU asset or entry point');
-  return decoder.decode(range.subarray(0,end));
+  return decodeBytes(decoder,range.subarray(0,end));
 }
 
 function integer(value) {
@@ -25,101 +25,174 @@ function integer(value) {
   return n;
 }
 
-export function graphicsImports(submit) {
-  let frame, next = 1;
-  const handles = new Map();
-  function handle(kind) {
+const formats = [null, 'rgba8unorm'];
+const vertexFormats = [null, 'sint16x2', 'uint32', 'float32'];
+const topologies = [null, 'triangle-list'];
+function translate(table, index) {
+  if (!table[index]) throw Error('Unsupported GPU descriptor value ' + index);
+  return table[index];
+}
+
+export function graphicsEntry(files, entry) {
+  // A separate root preserves the path and offsets of every editable module.
+  let path = 'browser_entry.tower';
+  while (files.some(file => file.path === path)) path = '_' + path;
+  return {path, text:'import tower; import library.graphics.providers.webgpu_browser as provider; import ' +
+    JSON.stringify(entry) + ' as application;'};
+}
+
+export async function openGraphics(files) {
+  const adapter = await navigator.gpu?.requestAdapter();
+  if (!adapter) throw Error('WebGPU adapter unavailable');
+  const device = await adapter.requestDevice();
+  const shaders = new Map(), objects = new Map();
+  let reads = new Map(), completedReads, presentedCount;
+  const queue = device.queue;
+  let framePointer, frameHandle;
+  let next = 1, canvas, bitmap, count = 0, submitted = false, lost;
+  device.lost.then(info => { lost = Error('WebGPU device lost: ' + (info.message || info.reason)); });
+  function handle(object) {
     const id = next++;
-    handles.set(id, kind);
+    objects.set(id, object);
     return id;
   }
-  function check(id, kind) {
-    if (handles.get(Number(id)) !== kind) throw Error('Invalid or expired GPU ' + kind);
-    return Number(id);
+  const deviceId = handle(device);
+  function get(id) {
+    const object = objects.get(Number(id));
+    if (!object) throw Error('Invalid or expired WebGPU handle');
+    return object;
   }
-  function append(op, ...args) {
-    if (!frame) throw Error('GPU frame is not open');
-    frame.commands.push([op, ...args]);
+  try {
+    for (const {path,text} of files.filter(f => f.path.endsWith('.wgsl'))) {
+      device.pushErrorScope('validation');
+      let module, error;
+      try { module = device.createShaderModule({label:path, code:text}); }
+      finally { error = await device.popErrorScope(); }
+      const info = await module.getCompilationInfo();
+      const messages = info.messages.filter(m => m.type === 'error');
+      shaders.set(path, {module, error:messages.map(m => path + ':' + m.lineNum + ':' + m.linePos + ' ' + m.message).join('\n') || error?.message});
+    }
+  } catch (error) { device.destroy(); throw error; }
+  device.pushErrorScope('out-of-memory');
+  device.pushErrorScope('internal');
+  device.pushErrorScope('validation');
+  function inspect(id, action) {
+    const buffer = get(id);
+    if (!reads.has(buffer)) reads.set(buffer, []);
+    reads.get(buffer).push(action);
   }
-  function create(kind, op, ...args) {
-    const id = handle(kind);
-    append(op, id, ...args);
-    return id;
-  }
-  function encoder(id) {
-    check(id, 'frame');
-    if (frame.pass) throw Error('GPU pass is still open');
-  }
-  function begin(id, kind, ...args) {
-    encoder(id);
-    frame.pass = create(kind, 'begin-' + kind, ...args);
-    return frame.pass;
-  }
-  function end(id, kind) {
-    append('end', check(id, kind));
-    handles.delete(Number(id));
-    frame.pass = 0;
-  }
-  function bind(pass, kind, pipeline, group, binding, buffer, offset, size) {
-    append('bind', check(pass, kind), check(pipeline, kind + '-pipeline'), group, binding,
-      check(buffer, 'buffer'), integer(offset), integer(size));
-  }
-  return {
-    gpu_begin_frame(context, width, height, format) {
-      if (frame) throw Error('GPU frame is already open');
-      if (!width || !height) throw Error('Canvas extent must be positive');
-      frame = {width, height, format, commands:[], pass:0};
-      return handle('frame');
+  // Handle/scalar calls can use the guest's native Wasm signature directly.
+  // The interpreter calls the same thunk after decoding its typed arguments.
+  const raw = wasm => ({wasm});
+  const bind = raw((device, layout, binding, buffer, offset, size) => handle(get(device).createBindGroup({
+    layout:get(layout), entries:[{binding, resource:{buffer:get(buffer), offset:integer(offset), size:integer(size)}}]})));
+  const layout = raw((pipeline, index) => handle(get(pipeline).getBindGroupLayout(index)));
+  const group = raw((pass, index, group) => get(pass).setBindGroup(index, get(group)));
+  const pipeline = raw((pass, p) => get(pass).setPipeline(get(p)));
+  const end = raw(pass => get(pass).end());
+  const imports = {
+    browser_attach_frame:raw((pointer,encoder) => {
+      if (framePointer) throw Error('GPU frame is already open');
+      framePointer = pointer; frameHandle = encoder;
+      return frameHandle;
+    }),
+    browser_frame:raw(handle => {
+      if (!framePointer || handle !== frameHandle) throw Error('Invalid or expired GPU frame');
+      return framePointer;
+    }),
+    browser_frame_error(ctx,ptr) { throw Error(string(ctx,ptr)); },
+    browser_device:raw(() => deviceId),
+    browser_shader_asset(ctx, pointer) {
+      const path = string(ctx,pointer) + '.wgsl', asset = shaders.get(path);
+      if (!asset) throw Error('Missing project shader ' + path);
+      if (asset.error) throw Error(asset.error);
+      return handle(asset.module);
     },
-    gpu_shader(ctx, id, asset) {
-      check(id, 'frame');
-      return create('shader','shader',string(ctx, asset));
+    browser_surface:raw((id,width,height,format,usage) => {
+      canvas = new OffscreenCanvas(width,height);
+      const context = canvas.getContext('webgpu');
+      context.configure({device:get(id), format:translate(formats,format), usage, alphaMode:'opaque'});
+      return handle(context.getCurrentTexture());
+    }),
+    browser_capture:raw(() => {
+      bitmap?.close();
+      bitmap = canvas.transferToImageBitmap();
+      completedReads = reads; reads = new Map();
+      presentedCount = count; count = 0;
+      framePointer = frameHandle = undefined;
+      objects.clear(); objects.set(deviceId,device);
+    }),
+    webgpu_device_texture:raw((id,width,height,format,usage) => handle(get(id).createTexture({
+      size:{width,height},format:translate(formats,format),usage}))),
+    webgpu_texture_view:raw(id => handle(get(id).createView())),
+    webgpu_device_encoder:raw(id => handle(get(id).createCommandEncoder())),
+    webgpu_device_buffer:raw((id,usage,size,mapped) => handle(get(id).createBuffer({size:integer(size),usage,mappedAtCreation:!!mapped}))),
+    webgpu_buffer_write_mapped(ctx,id,source,size) { new Uint8Array(get(id).getMappedRange()).set(bytes(ctx,source,integer(size))); },
+    webgpu_buffer_unmap:raw(id => get(id).unmap()),
+    webgpu_device_compute_pipeline(ctx,id,layout,shader,entry) {
+      return handle(get(id).createComputePipeline({layout:layout ? get(layout) : 'auto',compute:{module:get(shader),entryPoint:string(ctx,entry)}}));
     },
-    gpu_buffer(ctx, id, usage, size, initial) {
-      check(id, 'frame');
-      size = integer(size);
-      return create('buffer','buffer',usage,size,Number(initial) ? bytes(ctx, initial, size).slice() : null);
-    },
-    gpu_render_pipeline(ctx, id, vs, ve, fs, fe, topology, pointer, count) {
-      check(id, 'frame');
-      const streams = [];
+    webgpu_device_render_pipeline(ctx,id,layout,vs,ve,fs,fe,format,topology,ptr,count) {
+      const buffers = [];
       if (Number(count)) {
-        const data = bytes(ctx, pointer, integer(count) * streamBytes);
-        const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
-        for (let i = 0; i < data.byteLength; i += streamBytes) {
-          streams.push({format:view.getUint32(i,true), location:view.getUint32(i+4,true),
-            offset:view.getUint32(i+8,true), stride:view.getUint32(i+12,true)});
+        const source = bytes(ctx,ptr,integer(count)*streamBytes);
+        const view = new DataView(source.buffer,source.byteOffset,source.byteLength);
+        for (let i = 0; i < source.length; i += streamBytes) {
+          buffers.push({arrayStride:view.getUint32(i+12,true), attributes:[{format:translate(vertexFormats,view.getUint32(i,true)),
+            shaderLocation:view.getUint32(i+4,true),offset:view.getUint32(i+8,true)}]});
         }
       }
-      return create('render-pipeline','render-pipeline',check(vs,'shader'),string(ctx, ve),
-        check(fs,'shader'),string(ctx, fe),topology,streams);
+      return handle(get(id).createRenderPipeline({layout:layout ? get(layout) : 'auto',vertex:{module:get(vs),entryPoint:string(ctx,ve),buffers},
+        fragment:{module:get(fs),entryPoint:string(ctx,fe),targets:[{format:translate(formats,format)}]},
+        primitive:{topology:translate(topologies,topology)}}));
     },
-    gpu_compute_pipeline(ctx, id, shader, entry) {
-      check(id, 'frame');
-      return create('compute-pipeline','compute-pipeline',check(shader,'shader'),string(ctx,entry));
+    webgpu_encoder_copy_buffer:raw((id,src,from,dst,to,size) => get(id).copyBufferToBuffer(get(src),integer(from),get(dst),integer(to),integer(size))),
+    webgpu_encoder_copy_texture:raw((id,src,dst,width,height) => get(id).copyTextureToTexture({texture:get(src)},{texture:get(dst)},{width,height})),
+    webgpu_encoder_render:raw((id,view,load,store,rgb) => handle(get(id).beginRenderPass({colorAttachments:[{view:get(view),
+      loadOp:translate(['clear','load'],load),storeOp:translate(['store','discard'],store),clearValue:[(rgb&255)/255,(rgb>>>8&255)/255,(rgb>>>16&255)/255,1]}]}))),
+    webgpu_encoder_compute:raw(id => handle(get(id).beginComputePass())),
+    webgpu_render_pipeline:pipeline, webgpu_compute_pipeline:pipeline,
+    webgpu_render_layout:layout, webgpu_compute_layout:layout,
+    webgpu_device_group:bind, webgpu_render_group:group, webgpu_compute_group:group,
+    webgpu_render_vertex_buffer:raw((pass,slot,buffer) => get(pass).setVertexBuffer(slot,get(buffer))),
+    webgpu_compute_dispatch:raw((pass,x,y,z) => get(pass).dispatchWorkgroups(x,y,z)),
+    webgpu_render_draw:raw((pass,n,instances,first,base) => { get(pass).draw(n,instances,first,base); count = n >>> 0; }),
+    webgpu_render_draw_indirect:raw((pass,buffer,offset) => get(pass).drawIndirect(get(buffer),integer(offset))),
+    webgpu_compute_end:end, webgpu_render_end:end,
+    webgpu_encoder_finish:raw(id => handle(get(id).finish())),
+    webgpu_device_queue:raw(id => handle(get(id).queue)),
+    webgpu_queue_submit:raw((id,commands) => { get(id).submit([get(commands)]); submitted = true; }),
+    browser_expect_bytes(ctx,buf,start,ptr,size) {
+      const offset = integer(start), expected = bytes(ctx,ptr,integer(size)).slice();
+      inspect(buf, bytes => {
+        if (!expected.every((v,i) => bytes[offset+i] === v)) throw Error('GPU readback differs from the expected bytes at offset ' + offset);
+      });
     },
-    gpu_copy_buffer(ctx, id, src, srcOffset, dst, dstOffset, size) {
-      encoder(id);
-      append('copy',check(src,'buffer'),integer(srcOffset),check(dst,'buffer'),integer(dstOffset),integer(size));
-    },
-    gpu_begin_render: (ctx,id,clear) => begin(id,'render',clear),
-    gpu_begin_compute: (ctx,id) => begin(id,'compute'),
-    gpu_set_render_pipeline(ctx,pass,pipeline) { append('pipeline',check(pass,'render'),check(pipeline,'render-pipeline')); },
-    gpu_set_compute_pipeline(ctx,pass,pipeline) { append('pipeline',check(pass,'compute'),check(pipeline,'compute-pipeline')); },
-    gpu_set_vertex_buffer(ctx,pass,slot,buffer) { append('vertex',check(pass,'render'),slot,check(buffer,'buffer')); },
-    gpu_bind_render_buffer(ctx,...args) { bind(args[0],'render',...args.slice(1)); },
-    gpu_bind_compute_buffer(ctx,...args) { bind(args[0],'compute',...args.slice(1)); },
-    gpu_draw(ctx,pass,count,instances,first,base) { append('draw',check(pass,'render'),count,instances,first,base); },
-    gpu_draw_indirect(ctx,pass,buffer,offset) { append('indirect',check(pass,'render'),check(buffer,'buffer'),integer(offset)); },
-    gpu_dispatch(ctx,pass,x,y,z) { append('dispatch',check(pass,'compute'),x,y,z); },
-    gpu_end_render: (ctx,pass) => end(pass,'render'),
-    gpu_end_compute: (ctx,pass) => end(pass,'compute'),
-    gpu_compute_to_indirect(ctx,id,buffer) { encoder(id); check(buffer,'buffer'); },
-    gpu_expect_bytes(ctx,id,buf,offset,pointer,size) {
-      encoder(id);
-      append('expect',check(buf,'buffer'),integer(offset),bytes(ctx,pointer,integer(size)).slice());
-    },
-    gpu_report_vertex_count(ctx,id,buf,offset) { encoder(id); append('count',check(buf,'buffer'),integer(offset)); },
-    gpu_present(ctx,id) { encoder(id); submit(frame); frame = undefined; handles.clear(); },
+    browser_report_vertex_count:raw((buf,start) => {
+      const offset = integer(start);
+      inspect(buf, bytes => { presentedCount = new DataView(bytes.buffer).getUint32(offset,true); });
+    }),
   };
+  return {imports, async finish(success) {
+    try {
+      let errors;
+      try { errors = await Promise.all([device.popErrorScope(),device.popErrorScope(),device.popErrorScope()]); }
+      finally { if (submitted) await queue.onSubmittedWorkDone(); }
+      if (lost) throw lost;
+      if (!success) return;
+      const error = errors.find(Boolean);
+      if (error) throw Error(error.message);
+      if (!bitmap) return;
+      for (const [buffer,checks] of completedReads) {
+        await buffer.mapAsync(GPUMapMode.READ);
+        try {
+          const bytes = new Uint8Array(buffer.getMappedRange());
+          for (const check of checks) check(bytes);
+        } finally { buffer.unmap(); }
+      }
+      const frame = {bitmap, summary:presentedCount + ' vertices · ' + bitmap.width + ' × ' + bitmap.height};
+      bitmap = null;
+      return frame;
+    } finally { bitmap?.close(); device.destroy(); }
+  }};
 }

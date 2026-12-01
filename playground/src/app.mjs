@@ -24,7 +24,7 @@ import { createCompilerWorker } from './compiler-worker-group.mjs';
 
 import {paintTrace, executionMarks, traceMarks} from './source-trace.mjs';
 import {createTemporalProjectHost} from './temporal-project.mjs';
-import {startGraphicsProject, disposeGraphicsCanvas} from './graphics-project.mjs';
+import {startGraphicsProject, disposeGraphicsCanvas, presentGraphicsFrame, retireGraphicsWorker} from './graphics-project.mjs';
 
 await prepareCompilerIsolation();
 
@@ -400,7 +400,9 @@ function stopExecution(message, preserveCompilation = false) {
     const runner = runners[backend];
     if (runner?.worker) {
       const worker = runner.worker;
-      if (preserveCompilation && !runner.executing) {
+      if (runner.executing && runner.graphics) {
+        retireGraphicsWorker(worker, runner.draining);
+      } else if (preserveCompilation && !runner.executing) {
         worker.postMessage({command:'cancel',id:runner.id});
         worker.onmessage = null;
         worker.onerror = event => {
@@ -572,8 +574,10 @@ function execute() {
     worker.onerror = event => { event.preventDefault(); if (id === executionId) fail(event.message || 'Execution worker stopped'); };
     worker.onmessage = async ({ data }) => {
       if (id !== executionId || data.id !== id) return;
+      if (data.draining) { runner.draining = true; return; }
       if (data.trace?.revision === id) showSourceTrace(data.trace);
       if (data.ready) {
+        runner.graphics = data.graphics;
         runner.executing = true; worker.cancelledCompilation = false;
         worker.postMessage({command:'execute',id});
         return;
@@ -623,16 +627,11 @@ function execute() {
         const ran = runner.timings.execute !== undefined;
         $('guest-run').textContent = ran ? `Guest · ${answer.status === 'done' ? 'finished' : 'failed'}${answer.steps === undefined ? '' : ' · ' + answer.steps + ' steps'}` : 'Guest · compile failed before entry';
       }
-      if (data.graphicsFrame && backend === frontendBackend && answer.status === 'done') {
-        graphicsRun = startGraphicsProject({project, canvas:$('graphics-canvas'), frame:data.graphicsFrame});
-        try {
-          const {summary} = await graphicsRun.done;
-          if (id !== executionId) return;
-          $('guest-run').textContent += ' · ' + summary;
-        } catch (error) {
-          if (id === executionId) fail(error.message);
-          return;
-        }
+      if (data.graphicsFrame) {
+        if (backend === frontendBackend) {
+          try { $('guest-run').textContent += ' · ' + presentGraphicsFrame($('graphics-canvas'), data.graphicsFrame); }
+          catch (error) { fail(error.message); return; }
+        } else data.graphicsFrame.bitmap.close();
       }
       runner.result = { ...answer, output: runner.output };
       setPhase(backend,answer.status === 'error' ? 'Failed' : '');
