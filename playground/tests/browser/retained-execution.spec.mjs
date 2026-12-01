@@ -254,7 +254,8 @@ test('ordinary script calls publish ordered stdout per engine', async ({page}, i
     await revealDiagnostics(page);
   }
   await edit(0,4); await check('1\n20\n6\n99\n',5);
-  for (const id of outputs) await expect(page.locator('#'+id+' mark')).toHaveText(['6']);
+  for (const id of outputs)
+    await expect.poll(() => page.locator('#'+id+' mark').allTextContents()).toEqual(['20\n6\n']);
   await expect(page.locator('#editor [data-trace-start]').first()).toBeVisible();
   await expect(page.locator('#source-trace')).toBeHidden();
   await edit(9,4); await check('1\n3\n99\n',5);

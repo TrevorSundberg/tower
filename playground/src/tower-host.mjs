@@ -28,7 +28,7 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
   const available = {...platformImports((stream, data, context) => context.output(data,stream)),...imports};
   const wasi = new TowerWASI({ log });
   const stdinReaders = new Map();
-  let stderrRanges;
+  let stderrRanges, observeStdoutWrite;
   const executionImports = new Map();
   const module = bytes instanceof WebAssembly.Module ? bytes : await WebAssembly.compile(bytes);
   const foreignCall = (handle, request) => {
@@ -52,7 +52,10 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
               const exclude = stream === 2 && stderrRanges;
               const first = exclude && exports.tw_exec_pending_output_size(handle);
               new Uint8Array(exports.memory.buffer).set(copy,pointer);
+              const traceWrite = stream === 1 && name === 'platform_write' && observeStdoutWrite;
+              const start = traceWrite && exports.tw_exec_output_count(handle);
               exports.tw_exec_output(handle,pointer,copy.length);
+              if (traceWrite) traceWrite(start,exports.tw_exec_output_count(handle));
               if (exclude) stderrRanges.push([first,exports.tw_exec_pending_output_size(handle)]);
             } finally { exports.tw_free(pointer); }
           },
@@ -246,12 +249,13 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
       modules.configure({entry:files[0].path, files});
       return remember(withSource(files[0].text, (pointer, length) => exports.tw_exec_create_target(pointer, length, pointerBytes)));
     },
-    execute(handle, budget = 10000, onBytes) {
+    execute(handle, budget = 10000, onBytes, onStdoutWrite) {
       let result;
       const excluded = onBytes ? [] : undefined;
       stderrRanges = excluded;
+      observeStdoutWrite = exports.tw_exec_output_count && onStdoutWrite;
       try { result=JSON.parse(string(exports.tw_exec_step(handle,budget))); }
-      finally { stderrRanges=undefined; }
+      finally { stderrRanges=undefined; observeStdoutWrite=undefined; }
       let outputDecoder=outputDecoders.get(handle);
       if(!outputDecoder){outputDecoder=new TextDecoder();outputDecoders.set(handle,outputDecoder);}
       const raw = new Uint8Array(result.outputBytes??[]);

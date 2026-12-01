@@ -19,16 +19,11 @@ export async function createStreamHistory(key, source) {
   api.tower_main();
   const owner = api.stream_open();
   if (!owner) throw new Error('Cannot open stream history');
-  let accepted = false, chunks, bytes;
-  function upload(size) {
-    const ptr = api.stream_buffer(owner,size);
-    if (!ptr) throw new Error('Cannot allocate stream history input');
-    return new Uint8Array(api.memory.buffer,ptr,size);
-  }
+  let accepted = false, bytes, previousBytes = 0;
   return {
     key, source, close(){ api.stream_close(owner); },
-    begin(){ chunks=[]; bytes=0; api.stream_begin(owner); },
-    output(data){ chunks.push(data.slice()); bytes+=data.length; },
+    begin(){ bytes=0; api.stream_begin(owner); },
+    output(data){ bytes+=data.length; },
     imports:{
       tower_stream_enter(context, site, input, count, output, table, size) {
         memory = context.memory();
@@ -45,16 +40,13 @@ export async function createStreamHistory(key, source) {
       tower_stream_byte(_context, i){ return api.stream_byte(owner,Number(i)); },
     },
     finish() {
-      const data = upload(bytes);
-      let at = 0;
-      for (const chunk of chunks) { data.set(chunk,at); at+=chunk.length; }
-      if (!api.stream_finish(owner)) throw new Error('Cannot commit stream snapshot');
-      const ranges=[];
-      for(let i=0;i<api.stream_edge_count(owner);i+=2) ranges.push([api.stream_edge(owner,i),api.stream_edge(owner,i+1)]);
+      // Commit the observed calls and trim retired ordinals. No stdout image
+      // is submitted to the history or compared to a previous rendering.
+      if (!api.stream_finish(owner)) throw new Error('Cannot commit stream history');
       const receipt = {retained:accepted, entered:api.stream_entries(owner), reused:api.stream_reused(owner),
-        replayedStores:api.stream_replay_stores(owner), reads:api.stream_reads(owner), writes:api.stream_writes(owner), previousBytes:api.stream_previous_size(owner),
-        bytes, ranges, retainedBytes:api.stream_retained_bytes(owner)};
-      chunks=undefined; accepted=true;
+        replayedStores:api.stream_replay_stores(owner), reads:api.stream_reads(owner), writes:api.stream_writes(owner), previousBytes,
+        bytes, retainedBytes:api.stream_retained_bytes(owner)};
+      previousBytes=bytes; accepted=true;
       return receipt;
     },
   };

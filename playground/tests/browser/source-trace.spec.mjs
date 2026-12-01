@@ -73,16 +73,17 @@ for (const profile of ['bundled', 'standard']) {
     }
     await run('catdogx',[0,1,2]);
     await run('catdogxy',[2]);
-    const changedOutput = page.locator('#execution-output .stdout-change');
-    await expect(changedOutput).toHaveText('Hk');
+    const writtenOutput = page.locator('#execution-output .stdout-change');
+    await expect(writtenOutput).toHaveText(['Y2F0','ZG9n','eHk=']);
     await run('catdogxy',[]);
-    await expect(changedOutput).toHaveCount(0);
+    await expect(writtenOutput).toHaveText(['Y2F0','ZG9n','eHk=']);
     for (const [text,changed] of [
       ['catdogowl',[2]], ['catdigowl',[1]], ['catdogx',[1,2]], ['catdogxy',[2]],
       ['catdogxyz',[2]], ['catdogxyz',[]], ['catXdogxyz',[1,2,3]],
     ]) await run(text,changed);
     await run('catdoge',[1,2]);
     await run('cat',[]);
+    await expect(writtenOutput).toHaveText(['Y2F0']);
     await select.selectOption('0');
     await expectMarkAt('read_group(&input',true);
     await expectMarkAt('write_group(&output',true);

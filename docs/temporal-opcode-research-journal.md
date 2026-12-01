@@ -177858,3 +177858,46 @@ checked entry in Tower and declare the stage there, with workgroup dimensions
 or binding metadata where needed. Target selection and generated package
 receipts would still be needed. Preserve the meaning of saved projects with
 multiple entries when changing discovery. This is a design direction.
+
+### Which operation wrote the highlighted Base64 output?
+
+At hosted revision `39fef0a29969781aa4a60cc580d35bfabed3e043`, the editor
+took highlight intervals from `stream_finish` after uploading a complete
+stdout snapshot. Running the shipped history module with zero guest entries
+and zero observed stores still produced [1,2) when AA became AB. The genuine
+encoder load/store counters and this stdout comparison answered different
+questions.
+
+The worker now joins two observations from the same Graph execution. The
+foreign-call transport records the interval accepted into the machine's output
+for stdout `platform_write`. A returned leaf invocation in the Graph trace
+records that call's start and end offsets and its source site. The pane uses
+the matching invocation to mark the actual bytes, including repeated values.
+Coordinates include interleaved stderr in the display. A truncated or missing
+trace supplies no marks. Fast and Wasm keep their own plain stdout. The stream
+bridge no longer copies the output image into the history for comparison.
+In the editable script example the Tower recorder already supplies each engine's
+committed output rows and reuse decision. A rerun highlights the whole written
+row, and retaining it clears the mark.
+
+On the manager, Node 24.22.3 drove the normal execution-worker message handler
+and real bundled Graph reactor from the live manifest (SHA-256
+`e1ebccbea01cb094adccad69522a4613a265ad251fb6031eda48fac2b2ec5225`).
+The stock one-file program took three encoder entries on catdoge and wrote
+[0,4), [4,8), [8,12). Submitting cat in one edit took zero encoder entries,
+reused one group, called platform_read twice and wrote Y2F0 from invocation
+16 at [0,4). The identical input repeated that write. Empty input reached EOF
+with no stdout invocation. A mixed-stream fixture produced aa!aa with stdout
+intervals [0,2) and [3,5). In the ordinary printed script, changing a callee
+result reran the row containing both 20 and 6 and retained the 1 and 99 rows.
+Repeating the edited source retained all three rows. These were bounded worker
+transport checks without Chromium or a compiler rebuild. Elapsed time for the
+combined final check was about two seconds; it is a functional run.
+
+The browser regression now checks the single-edit deletion, unchanged output,
+stdout invocation IDs, and stderr exclusion. The returning-workspace test checks
+the same contract after migrating the old fare selection. Public source mapping
+still needs the containing formatter reactor from assignment 48354f91. Assignment
+1a2c425c covers browser replay and output provenance beyond the stock platform
+write. Both were queued at this review. Browser timings, peak memory and the
+matched public release remain to be verified there.
