@@ -7,13 +7,14 @@ import driver_support;
 import driver_platform;
 import driver_request;
 import .backend.codegen_types;
+import .library.vector;
 import .library.bytes_types;
 import .library.bytes_interface;
 import .library.temporal_guest;
 
 extern fn memcmp(a: u8*, b: u8*, length: usize): i32;
-extern fn backend_frame_script_binding(backend: void*): void*;
-extern fn backend_frame_script_export(backend: void*, binding: void*, capture_stdout: bool): bool;
+extern fn backend_lower_partition(backend: void*, root: void*, functions: void**, count: usize, pointer_bytes: u32, library: bool,
+    bindings: vector(void*)*, implementation: void*, capture_stdout: bool): bool;
 extern fn backend_frame_region_value(backend: void*): bool;
 extern fn backend_frame_bitcode(backend: void*): void*;
 extern fn LLVMGetBufferStart(buffer: void*): u8*;
@@ -101,23 +102,22 @@ fn script_lowering_error(b: void*, g: ScriptGeneration*): bool {
 }
 
 fn script_native_object(g: ScriptGeneration*, path: u8*, framed: bool, compare: bool, m: ScriptNativeModule*, previous: ScriptNativeModule*,
-    binding: void**): bool {
+    bindings: vector(void*)*, implementation: void*): bool {
     var b = backend_open("x86_64-pc-linux-gnu");
     if b == null { driver_error("Cannot allocate script backend", ""); return false; }
     defer backend_close(b);
     var program = &g.program.program;
     if backend_error(b)[0] != 0 || backend_pointer_bytes(b) != convert(u32, sizeof(usize))
         || (framed && !backend_enable_temporal_profile(b, BackendExecutionProfile.TemporalFrameV1))
-        || (*binding != null && !backend_frame_script_export(b, *binding, m.mode == ScriptNativeMode.OutputFrame))
         || !backend_retain_ir(b, false)
-        || !backend_lower(b, program.root, program.functions.data, program.functions.length, backend_pointer_bytes(b), true) {
+        || !backend_lower_partition(b, program.root, program.functions.data, program.functions.length, backend_pointer_bytes(b), true,
+            bindings, implementation, m.mode == ScriptNativeMode.OutputFrame) {
         return script_lowering_error(b, g);
     }
     // Only this provider constructs these entries. Every machine uses the same
     // process LLVM, x86_64-pc-linux-gnu, generic CPU, no features, default
     // codegen/model and PIC. The frame-v1 export and lowering are fixed above.
-    *binding = backend_frame_script_binding(b);
-    if compare && framed && *binding == null {
+    if compare && framed && bindings.length == 0 {
         m.lowered = backend_frame_bitcode(b);
         if m.lowered == null { driver_error("Cannot serialize lowered frame module: ", path); return false; }
         // Only a successfully optimized, verified and region-eligible incumbent
@@ -171,25 +171,35 @@ fn script_native_load(g: ScriptGeneration*, mode: ScriptNativeMode, previous: Sc
         bytes_dispose(&m.path); driver_error("Cannot allocate script artifact paths", ""); return null;
     }
     defer { if !script_native_unlink(object.data) { trap("Script object cleanup failed", 0); } }
-    var binding: void* = null;
-    if !script_native_object(g, object.data, framed, mode == ScriptNativeMode.ComparedFrame, m, previous, &binding) { return null; }
-    var dependency: ByteBuffer = default;
-    defer bytes_dispose(&dependency);
-    var args: u8*[9] = { "ld.lld", "--threads=1", "-shared", "-o", m.path.data, object.data, null, null, null };
-    if binding != null {
-        if !script_native_path(&dependency, m.directory.data, "/import.o") {
-            driver_error("Cannot allocate script import path: ", m.directory.data); return null;
+    var bindings: vector(void*) = default;
+    defer vector_dispose(&bindings);
+    if !script_native_object(g, object.data, framed, mode == ScriptNativeMode.ComparedFrame, m, previous, &bindings, null) { return null; }
+    var prefix: u8*[7] = { "ld.lld", "--threads=1", "-shared", "-o", m.path.data, object.data, "-Bsymbolic" };
+    var fixed = sizeof(decltype(prefix)) / sizeof(u8*);
+    if bindings.length == 0 { fixed--; }
+    var args: vector(u8*) = default;
+    defer vector_dispose(&args);
+    if !vector_reserve(&args, fixed + bindings.length + 1) { driver_error("Cannot allocate script linker arguments", ""); return null; }
+    copy(args.data, &prefix[0], fixed * sizeof(u8*));
+    args.length = fixed;
+    defer {
+        for (var i = fixed; i < args.length; i++) {
+            if !script_native_unlink(args.data[i]) { trap("Script import cleanup failed", 0); }
+            free(args.data[i]);
         }
     }
-    defer { if binding != null && !script_native_unlink(dependency.data) { trap("Script import cleanup failed", 0); } }
-    if binding != null {
-        // Both lowerings borrow the same frozen, type-checked definition.
-        // Bind the two objects locally for the entire lifetime of this image.
-        if !script_native_object(g, dependency.data, true, false, m, null, &binding) { return null; }
-        args[6] = dependency.data;
-        args[7] = "-Bsymbolic";
+    for (var i: usize = 0; i < bindings.length; i++) {
+        var path: ByteBuffer = default;
+        if !driver_text(&path, m.directory.data) || !driver_text(&path, "/import.")
+            || !host_json_unsigned(&path, convert(u64, i)) || !driver_text(&path, ".o") || !host_text_terminate(&path) {
+            bytes_dispose(&path);
+            driver_error("Cannot allocate script import path: ", m.directory.data); return null;
+        }
+        args.data[args.length++] = path.data;
+        if !script_native_object(g, path.data, true, false, m, null, &bindings, bindings.data[i]) { return null; }
     }
-    if driver_platform_run(&args[0]) != 0 { driver_error("Cannot link native script: ", g.request.source_path.data); return null; }
+    args.data[args.length] = null;
+    if driver_platform_run(args.data) != 0 { driver_error("Cannot link native script: ", g.request.source_path.data); return null; }
     if m.bitcode != null && !driver_read_file(m.path.data, &m.artifact) {
         driver_error("Cannot read linked frame image: ", m.path.data); return null;
     }

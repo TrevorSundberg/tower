@@ -75,9 +75,7 @@ struct Backend {
     source_functions: vector(void*);
     source_root: void*;
     script_stdout: bool; // The native watch supplies a provisional output buffer.
-    script_binding: void*; // Checked function entity in the frozen input graph.
-    script_export: bool; // Emit that function and its reachable dependencies.
-    script_symbol: void*; // LLVM declaration in the caller only.
+    script_symbols: vector(void*); // Exact LLVM import declarations for this object.
     locals: vector(void*);
     globals: vector(BackendAssociation);
     strings: vector(BackendAssociation);
@@ -138,6 +136,11 @@ fn backend_name(n: FoundationNode*): u8* {
         return "";
     }
     return n.name.data;
+}
+
+fn backend_has_pointer(values: vector(void*)*, value: void*): bool {
+    foreach (var member in values) { if member == value { return true; } }
+    return false;
 }
 
 fn backend_associate(values: vector(BackendAssociation)*, entity: void*, value: void*): bool {
@@ -261,6 +264,7 @@ export fn backend_close(b: Backend*): void {
     vector_dispose(&b.symbols);
     vector_dispose(&b.functions);
     vector_dispose(&b.source_functions);
+    vector_dispose(&b.script_symbols);
     vector_dispose(&b.locals);
     vector_dispose(&b.globals);
     vector_dispose(&b.strings);

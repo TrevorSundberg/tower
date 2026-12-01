@@ -373,7 +373,7 @@ fn backend_call(b: Backend*, n: FoundationNode*): void* {
     }
     var definition = sem_get(n.binding);
     var function = b.functions.data[definition.index];
-    var imported = function == b.script_symbol && b.script_symbol != null;
+    var imported = backend_has_pointer(&b.script_symbols, function);
     if imported && !n.script_call {
         backend_fail(b, "Temporal frame requires a resolved script import for this call");
     }
@@ -917,23 +917,25 @@ fn backend_reserved(name: u8*): bool {
     return backend_equal(name, "tower_deallocate");
 }
 
-export fn backend_frame_script_binding(b: Backend*): void* { return b.script_binding; }
-
-export fn backend_frame_script_export(b: Backend*, binding: void*, capture_stdout: bool): bool {
-    if b.source_root != null || b.execution_profile != BackendExecutionProfile.TemporalFrameV1 || binding == null { return false; }
-    var f = sem_get(binding);
-    if !f.exported || f.external || f.body == null {
-        b.source_offset = f.start;
-        backend_fail(b, "Temporal script declaration needs a matching Tower export in the resolved module");
-        return false;
-    }
-    b.script_binding = binding;
-    b.script_export = true;
-    b.script_stdout = capture_stdout;
-    return true;
+export fn backend_lower(b: Backend*, root: void*, functions: void**, count: usize, pointer_bytes: u32, library: bool): bool {
+    var bindings: vector(void*) = default;
+    defer vector_dispose(&bindings);
+    return backend_lower_partition(b, root, functions, count, pointer_bytes, library, &bindings, null, false);
 }
 
-export fn backend_lower(b: Backend*, root: void*, functions: void**, count: usize, pointer_bytes: u32, library: bool): bool {
+// The native loader owns bindings for one frozen program through the final
+// object build. Each backend owns only its LLVM declarations and private IR.
+export fn backend_lower_partition(b: Backend*, root: void*, functions: void**, count: usize, pointer_bytes: u32, library: bool,
+    bindings: vector(void*)*, implementation: void*, capture_stdout: bool): bool {
+    if implementation != null {
+        var f = sem_get(implementation);
+        if !f.exported || f.external || f.body == null {
+            b.source_offset = f.start;
+            backend_fail(b, "Temporal script declaration needs a matching Tower export in the resolved module");
+            return false;
+        }
+    }
+    b.script_stdout = capture_stdout;
     var phase = BackendPhase.Preparation;
     backend_observe(b, phase, true);
     defer backend_observe(b, phase, false);
@@ -971,12 +973,12 @@ export fn backend_lower(b: Backend*, root: void*, functions: void**, count: usiz
     var retained: vector(u8) = default;
     defer vector_dispose(&retained);
     var framed = b.execution_profile == BackendExecutionProfile.TemporalFrameV1;
-    if framed && !b.script_export && !backend_execution_partition(root, functions, count, &retained, b, true) {
+    if framed && implementation == null && !backend_execution_partition(root, functions, count, &retained, b, bindings, null, true) {
         backend_fail(b, "Cannot discover checked temporal script imports");
         return false;
     }
-    if (!framed || b.script_binding != null)
-        && !backend_execution_partition(root, functions, count, &retained, framed ? b : null, false) {
+    if (!framed || bindings.length != 0)
+        && !backend_execution_partition(root, functions, count, &retained, b, framed ? bindings : null, implementation, false) {
         backend_fail(b, "Cannot index executable Foundation functions: allocation or function identity failure");
         return false;
     }
@@ -994,7 +996,7 @@ export fn backend_lower(b: Backend*, root: void*, functions: void**, count: usiz
         var omit = (entry && library) || retained.data[i] == 0;
         backend_require(b, vector_push(&b.source_functions, functions[i]));
         var symbol: BackendSymbol = default;
-        var imported = !b.script_export && functions[i] == b.script_binding;
+        var imported = functions[i] != implementation && backend_has_pointer(bindings, functions[i]);
         if !entry { symbol.external = n.external || imported; symbol.exported = n.exported && !imported; }
         if omit {
             backend_require(b, vector_push(&b.functions, null));
@@ -1059,7 +1061,11 @@ export fn backend_lower(b: Backend*, root: void*, functions: void**, count: usiz
                 if framed && (!n.external || imported) {
                     backend_require(b, backend_text(&name, "tower_history_v1_"));
                 }
-                backend_text(&name, foreign_name_text(spelling));
+                if bindings.length > 1 && (imported || functions[i] == implementation) {
+                    // The function slot identifies this binding across lowerings of
+                    // this graph. The dot keeps it outside ordinary Tower spellings.
+                    backend_require(b, backend_text(&name, "import.") && backend_decimal(&name, convert(u64, i)));
+                } else { backend_text(&name, foreign_name_text(spelling)); }
                 foreign_name_close(spelling);
             } else {
                 backend_text(&name, backend_name(n));
@@ -1079,7 +1085,7 @@ export fn backend_lower(b: Backend*, root: void*, functions: void**, count: usiz
             }
         }
         var function = LLVMAddFunction(b.module, name.data, type);
-        if imported { b.script_symbol = function; }
+        if imported { backend_require(b, vector_push(&b.script_symbols, function)); }
         LLVMSetFunctionCallConv(function, convention);
         var internal = !public;
         var nonentry = !entry;
@@ -1114,7 +1120,7 @@ export fn backend_lower(b: Backend*, root: void*, functions: void**, count: usiz
         var n = sem_get(functions[i]);
         var function = b.functions.data[i];
         var omit = function == null;
-        if n.external || function == b.script_symbol {
+        if b.symbols.data[i].external {
             omit = true;
         }
         if omit {

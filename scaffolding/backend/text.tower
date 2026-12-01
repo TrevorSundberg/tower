@@ -70,3 +70,20 @@ fn backend_contains(text: u8*, part: u8*): bool {
         i++;
     }
 }
+
+fn backend_decimal(out: vector(u8)*, value: u64): bool {
+    var buffer: u8[20];
+    var i = sizeof(decltype(buffer));
+    loop {
+        i--;
+        var remainder = value % 10;
+        var digit = convert(u8, remainder);
+        buffer[i] = digit + 48;
+        value = value / 10;
+        if value == 0 {
+            break;
+        }
+    }
+    var length = sizeof(decltype(buffer)) - i;
+    return backend_text_append(out, &buffer[i], length);
+}
