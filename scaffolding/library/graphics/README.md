@@ -89,6 +89,27 @@ errors and readbacks and transfers the completed bitmap to the editor. A
 cancelled request releases the bitmap and the window discards its result.
 [WebGPU render commands](https://www.w3.org/TR/webgpu/#render-commands)
 
+`gpu_create_compute_pipeline` accepts a `GpuShaderStage`.
+`gpu_create_render_pipeline` accepts a `GpuRenderPipelineDescriptor` with
+two such stages, topology and optional vertex streams. Each stage names a
+module and its entry independently. The helpers call the provider's existing
+pipeline functions. The stream array is borrowed during creation.
+
+The shared indirect and bound-color projects select the `draw` module
+and named entries. The indirect compute entry uses group 0 binding 0.
+Its uniform fragment entry uses group 0 binding 1. The perspective project
+selects the separate `vertex` and `fragment` modules. The browser resolves
+each selected module to the project's editable WGSL file. The single-stage
+projects qualified at `f6c22161` pair individual modules with entry `main`,
+including a fragment uniform at binding 0. Keep those project files and
+their pipeline descriptions together when testing a native loader migration.
+
+To borrow the WebGPU render-pass encoder, open **Compute and indirect draw**
+and replace `main.tower` with the scissor example. Changing the width from
+16 to 32 makes pixel (24,8) orange. Both the raw scissor call and the
+portable draw operate on the pass returned by `gpu_begin_render`.
+[Scissor example](../../examples/playground_webgpu/scissor.tower)
+
 ## Remaining backend work
 
 The three editable Playground projects import `library.graphics.gpu`. Tower
