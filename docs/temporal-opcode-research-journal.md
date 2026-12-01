@@ -180724,3 +180724,23 @@ The rebuilt cross reactor compiled the repository's Tower asset packager to a Li
 Both execution and graphics worker source maps contain the frozen WebIDL source with SHA-256 `d9620db2dbd3e6d2d7996318f701c5b404530bb854bd15f64ebd9e447eecb006`. Their JavaScript SHA-256 digests are `eda2715e2765f74cff736498f2dd315819acf398fd30702698926fa6a307dd97` and `052085b97964c9d090c5d28c8267697007fdf8cdc4632fe4c9cc8f34065ee223`. The layout-handle regression failed for both pointer widths on the immediate parent. Both widths and both shader-grid checks passed on the freeze.
 
 **Publication prerequisite.** The normal deployment verifier matched all 189 files over loopback. The pinned Chromium 1255 executable then failed in the dynamic loader. Ten library SONAMEs are missing, beginning with `libnspr4.so`. The desktop and mobile first-edit and saved-project selections each failed at browser startup. The real uniform and original/replacement/rejection guests compiled from the frozen inputs, but Chromium exited before adapter selection. Host inventory reported NVIDIA GeForce RTX 4060 Ti, PCI `10de:2805`, driver `620.73.04`. This stage has zero observed GPU submissions, completions or pixels. The retained 196b7d97 gate on the earlier bridge passed its receiver checks and all three frame comparisons. Its evidence remains scoped to that revision. Complete the two Chromium profiles and the real device gates on this stage before publication. No performance benchmark or CI allocation was requested for this packaging work.
+
+### Ordinary Node checks on the staged resident Playground
+
+Host 11 ran the invocation, raw-memory and Wasm suites from source `328fdc5289f929fd21534a8994081263ac1ed379` on stage `b08e7bee61549c9eab80fa592655e395716eeda7`. The normal Node matrix includes all three files. The manager's earlier attempt stopped while opening `build/browser-wasi/tower.wasm`. For this run, host 11 verified the Pages bundle on its parent, restored the stage's Graph image to that path and decompressed its LLVM image to `build/browser-wasi-llvm/tower-llvm.wasm` in a scratch source tree. Both raw hashes matched the staged manifest. The portable Graph image has SHA-256 `cbdb906b7ee3f58302fdf7f89afdc59cd848fddc2b25fb8ea4b4bff185986ea6` and build source `01a73896daea62051e6b90579cb38c84e3f97dee`. The staged LLVM image has SHA-256 `3b353b968c8631be6d775cc61ea6bd19a79592e0eb6d538e1f33efaa9892022d` and build source `328fdc52`.
+
+The release test used Node 24.22.3 on Linux x86_64, three concurrent test files, the source fixtures at the freeze and the retained `wasm-fixture.a` with SHA-256 `750d573b3621cec09cc9226666e28146606b2fda13a912d0b4bc8ff1dac00e78`. The browser LLVM foreign-archive link and callback case passed. The command exited zero in 5.980 seconds.
+
+```sh
+env -u TOWER_TEST_WASM -u TOWER_TEST_LLVM_WASM node --test --test-reporter=tap --test-concurrency=3 \
+  playground/tests/interpreter-invocation.test.mjs playground/tests/raw-memory.test.mjs playground/tests/wasm.test.mjs
+```
+
+| Suite | Passed | Failed | Skipped |
+| --- | ---: | ---: | ---: |
+| Interpreter invocation | 3 | 0 | 0 |
+| Raw memory | 25 | 0 | 1 |
+| Wasm | 15 | 0 | 0 |
+| Total | 43 | 0 | 1 |
+
+The one optional case executes the native compiler's separately linked `build/linking/native-compiled.wasm` in the Wasm host. That artifact was absent from the host's build directory and retained rendering packets. The release report also retains the four passing shader-grid and WebIDL handle checks. The manager independently reported reproducing the checksum-matched guest. The staged device and desktop/mobile browser gates still require a successful Chromium launch. These Node checks did not execute a GPU draw.
