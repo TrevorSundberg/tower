@@ -168229,6 +168229,7 @@ Receiver verification of the frozen run
 A full browser self-build on the same commentB source took 39.388 seconds at one requested lane and 15.279 seconds at four. The filesystem was warm and all 25 unit objects and three reactors were rebuilt. Each full-build figure is one observation. The ordinary comment-edit figures above are medians of five alternating edits per width. The existing editor already avoided object emission and linking on those edits. The timings cover the complete editor rebuild request and include multiple reuse mechanisms.
 
 The receiver checked the coordinator packet (SHA-256 `97663108cd0287200b2a348ff2ecaf6a24dc44746fd6cd466fea0410f9462d6d`), all 154 indexed files and the 33 files in the committed replay archive. Comparing the raw browser records by source, generator and requested width reproduced 147 accepted observations, 12 expected rejections and two drained cancellations. For each acceptance, all 25 named object digests, both reader IR digests and guard lists, three reactor digests and the guest result matched the clean build. Recomputing the five-edit medians reproduced the table. The semantic edit changed the guest result from 4 to 7. The longer comment moved all eight recorded guard positions by 47 bytes. The next trial targets reuse of one independently checked function body after an actual imported edit, with these source positions as a correctness control.
+
 ### Retained browser object lookups with a cache observer on host 4
 
 Assignment cba357b9 received implementation 5aa770a1 on a04d5abb.
@@ -168340,3 +168341,15 @@ Each timing is one instrumented editor click. The second short job on the
 same live single-worker pool took 39.27 ms with tracking. Later enabled
 and disabled pairs' second calls took 37.11 and 37.28 ms. The cancellation
 and shadow/error desktop tests and the ordinary module-cache CTest passed.
+
+The manager verified all 200 indexed files in coordinator packet
+`a2afe9496245280e94919f7a02075bbac72e66dc4fa2646afae7759b84247f53`.
+Reconstructing the active object and IR sets from the raw export calls
+reproduced the same-width cold results for all 32 submissions. Both
+widths recorded 1,045 completed paths and 1,077 misses on convergence.
+The five historical-generator controls also matched. The source tree of
+`f21d672f` is the build input for the Linux SDK. Its production inputs
+match the integrated source byte for byte. The downloadable archive
+is `downloads/f21d672f-linux-x64.tar.gz`. The rebuilt reactors are
+successor outputs. The browser recipe and worker use the tested Pages
+7248db2d bootstrap images for the first generation.
