@@ -171282,3 +171282,15 @@ reactors byte for byte. Rebuilding the editable project there also reproduced
 all three reactor hashes. The final RC manifest retains this reachable build
 commit and Pages parent e0619e34. Its SHA-256 is
 16087cd0d04d53c3395a38e5b2bf87908e931bb56475f3356fe3c1c753bd9bb1.
+
+Publication of the temporal frame-lowering change at 9e268c67 superseded that
+candidate. At build source 8278883c, clean standard and shared Graph builds
+reproduced both measured binaries. The editable compiler project incorporated
+the changed backend and rebuilt all 25 objects and three reactors. The updated
+site passed the four standard/shared desktop/mobile trace tests and the full
+loopback verifier. Applying its overlay to Pages parent e0619e34 independently
+reconstructed all 153 asset digests. The resulting manifest SHA-256 is
+4441d40aab6385c3a3bddde88483473e394bef274ad75335d4dcbadb334a34f4.
+The eight focused native temporal checks also passed on this source. The first
+attempt to launch CTest lacked the extracted toolchain on PATH. Sourcing the
+recorded host environment and requiring a nonempty test selection ran all eight.
