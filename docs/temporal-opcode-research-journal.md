@@ -173662,3 +173662,96 @@ The LLVM/WASI targets then resumed outside PRoot in the same Ninja tree.
 The arm64 Mac workflow ran the published source `7ec2d379de0e8ddf1bfe9016a2d27d317ac93b04`. The downloaded package contained the five reviewed Metal shader files byte for byte. Native offscreen and ASan checks passed. The original and three-quarter fragment variants each rendered a 64×32 drawable on the Apple Paravirtual device. The Tower pixel checker accepted all 2,048 pixels per capture, including exact red probes of 29/60/34/58 and 22/45/26/44 respectively. The entire original RGBA capture also matched the earlier handwritten Metal capture from `f3f36a51`. The native results archive SHA-256 was `7d498f8574418ec325e8365ac8a205e7c7b3b2168a19e156131efd33d912d7fc`. [Mac workflow and artifacts](https://github.com/TrevorSundberg/tower/actions/runs/46636717708)
 
 The window check failed. Tower and the SDK control both completed their command buffers on the same device and reported a dropped frame with `presentedTime=0` while the window was visible and unoccluded. Positive presentation remains open for a Mac display that presents the SDK control. The next independent shader-generation task is D3D12 assignment `430ec371-9000-4f73-b752-f1df0326e81b`.
+
+### Checked shader gallery release build and Pages verification on host 12
+
+Assignment `95b2e936-1087-41a1-b634-f4b3d09c97d6` completed the three-project
+distribution. The producer archive SHA-256 was
+`aa884b950cf5a5a66fc398b12dec872687cf7af07a17ea6c670c6be8158f864f`.
+All 217 indexed files verified. The backend, host and CMake changes from
+`40fd52a90ff99f2ff50b941ed6abd0de26f15be8` on `89c51466` were already
+present by content. The GPU gallery UI and catalog were packaged from
+`0ed2f9daea62a7fc482a93fb99a99be198c7b215`. Its three portable entry files
+match public main byte for byte. The shipped projects compile nine entries
+into four logical WGSL modules. The indexed draw keeps its original named
+entry points and fragment uniform binding 1.
+
+The compiler build used `acbb74b56baa72ac4608538df0516a16432ace6b`,
+the Linux x64 bootstrap `022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`,
+LLVM `1e57ee22ca274b663eeb279fd86e7010a8441c99`, WASI SDK 34, native
+LLVM 19.1.7 and Release CMake 3.25.1/Ninja 1.11.1. The host lacked the
+Linux development CRT under /usr. PRoot made the CRT visible but failed
+the Wasm linker's file identity check. A local Debian SDK exposed with
+libfakechroot 2.20.1+ds-15 let the checked-in scripts run through ordinary
+native and Wasm links. The first libfakechroot run needed the tmp and home
+directory entries in its root for case-checked imports. Both original
+failures and the successful commands are in the packet.
+
+A final build started with an empty frontend build, no cross-build Tower
+products and the unchanged compiled LLVM libraries. The commands
+`bash playground/scripts/build-wasm.sh` and
+`TOWER_BROWSER_CROSS=ON bash playground/scripts/build-llvm.sh` succeeded
+with the checked-in bootstrap. Both releases matched the tested bytes.
+The regenerated 926 editable source files, 25 units, link arguments, exports
+and ten support archives reproduced the tested compiler package byte for
+byte. Both ordinary LLVM recipes declare `tw_llvm_wgsl`.
+
+| Product | Raw SHA-256 | Shipped gzip SHA-256 |
+| --- | --- | --- |
+| tower-llvm.wasm | d9c6f91768515686626a5101a612955ae86914107910e67e4156066b97ae4fb3 | e5a44dd23d2e0c59fc339ff9a04754e7ca1666c379e0bf5ed925592d7443376a |
+| tower-cross.wasm | abf062836c86880341ff91e45e2790039cd8ce199b84fc5cd55e44d1dfef0494 | aca96bed3cf74a5198185f64717b46d11fb75f18790a1ff758209200be1fc35c |
+
+The project recipe SHA-256 is `5b9e14d63fad8159e70368c9661fce27d92238998f3bcc9b92428bf31adbe573`.
+The ordinary editable build compiled 25 units with an edited diagnostic.
+Generation one took 41.9 s with two workers, generation two took 24.2 s
+with four. Each reached that width and drained all workers. The three
+reactor hashes matched across generations. Both LLVM reactors from each
+generation and both shipped releases compiled every stock stage. Their
+default entry output matched the producer's native and ASan controls at
+one and four workers. The desktop editor activated the edited compiler,
+reused eligible objects, rejected a shadowing import, and reset successfully.
+
+Chromium 159.0.8154.6 selected NVIDIA Lovelace through ANGLE Vulkan on
+the RTX 4070 Ti, driver 595.99.02. All 16 gallery cases passed on desktop
+and Pixel 7 emulation. The invalid fragment reported
+`smooth_fragment.tower:5:12` and no queue submits. After repair one submit
+completed and all 2,048 perspective pixels matched the reference. The suite
+also covered vertex/compute edits, guarded readbacks, ordinary Graph/Fast/Wasm
+execution, saved edited WGSL, stock migration, and customized project
+settings. Eight desktop integration cases passed for edited compiler/object
+reuse, nested Graph tracing and Base64 replay/migration. All 67 instrumented
+packager function definitions participated in the ASan build, which passed
+with leak detection and an identical catalog. Browser/GPU execution had no
+ASan, UBSan or TSan instrumentation. Native provider qualification remains
+with its owning assignment. The CPU contract again accepted its 2x2 RGBA8
+output at pitch 12 and preserved guards on short input, pitch and span.
+
+On this Ryzen 5 5600X host (12 logical CPUs), a single Node v24.22.3
+process per configuration ran six sequential guest/shader compilations
+using the same installed LLVM. Warm results are medians of the last five
+calls. For the two-stage perspective example static/checked cold wall time
+was 368.9/377.2 ms and warm wall time was 61.8/64.5 ms. Median warm process
+CPU was 205.8/206.5 ms and peak RSS was 231116/225188 KiB. For five-stage
+indirect, cold wall was 391.4/412.8 ms, warm wall 66.4/74.7 ms, warm CPU
+200.7/205.3 ms and peak RSS 231388/229960 KiB. Compiler linear memory held
+at 32 MiB. Guest bytes matched within each project. These measurements cover
+CPU compilation before submission. The raw samples retain output digests.
+
+The staged Pages commit is `460a4ec7cef9a8e200cc83e1dee484f7cfcb9d90`,
+tree `77b4113dbb7ccb51a516bad2513a032179d0ee75`, on published Pages
+`31b0c967aa9d62f1a2426d5ecbf246358354981f`. It includes 180 checksummed
+assets, the shipped first-edit object receipts and the previous target-pack
+and deployment provenance. Four independently built portable/script images
+matched their published bytes. The Pages tree contains no downloads directory
+or downloadable native executable. Standalone Metal changes through
+`7ec2d379` were integrated before packaging. The later Mac journal update
+`fbe4d709` was merged retaining the exact UI build revision in main's ancestry.
+
+The delivery archive contains the full tested stage as a Git bundle of the
+site files plus a lossless delta for the ten support archives. The restore
+command used only the Pages parent and repository asset packager in a fresh
+repository and reproduced the exact Git tree and commit above.
+`npm run test:deployment` passed against that reconstruction on desktop and
+mobile. The manifest SHA-256 is `5a728acf5735ab35a1930413ab8063dfa97ac7a0be3630106dd2a6d93cd84e74`.
+The preserved Jenkins receipt covers its previous revision `1b8caf7b`.
+The manager owns the publication decision and subsequent hosted/Jenkins check.
