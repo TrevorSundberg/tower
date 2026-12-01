@@ -169083,3 +169083,41 @@ operand across checker disposal and validate them in the successor world
 before handing the body to its backend reader. This publication adds
 research records only. The previously qualified Pages tree at `7ae62da0`
 supplies the distribution. There is no runtime change to profile here.
+
+### Hosted compiler import lookup, 1 December 2026
+
+The public site at 03:04 UTC served Jenkins revision `ff602f76`, an
+ancestor of the namespace-aware release `088bd8ca`. The public SDK request
+at `/downloads/f21d672f-linux-x64.tar.gz` returned 404. The manager's GET
+of `/compiler/project.json` matched the worker's capture byte for byte
+(SHA-256 `3df1d9eee57f8400334a49eafa120513416e83bc61871f9b9d6a940db124fe3f`).
+The live receipt recorded Jenkins archive SHA-256
+`b2287d6edbb60471b4327761629ea45290818263396973022271efbeed535ef2`.
+Pages run 396 skipped upload and publication. The available records do
+not identify a Jenkins build failure. The original Jenkins tarball was
+unavailable for an independent rehash.
+
+Host 2 returned evidence packet `1962c501-38d2-41d4-913b-56bc1ad27974`,
+SHA-256 `e0605f125f438d169461d773def28ebcbf0a1397ec293bac4a2cb4acb9fad65a`.
+Manager review verified all 175 checksum entries and recomputed the
+comparison of the hosted and staged compiler recipes against Git. Both
+contained the same 895 paths, entry and 25 units. All 869 authored files
+in each matched their revision. Only `compiler/frontend_modules.tower`
+differed between recipes. All three hosted reactor export lists and linker
+arguments matched the linked images. The hosted reactors lacked the three
+new trace exports. The existing packager derives these lists from the
+linked images. There is no evidence for changing the recipe by hand.
+
+The standard hosted verifier checked 176 assets. Desktop Chromium and
+Pixel 7 emulation each produced 42 with zero page errors. The staged SDK
+matched the source download SHA-256
+`ad098e6013dcaf06979eabf0a0c38892bd67dbee0f80305bc58d64b3a269c421`;
+its installed trace client produced 42. Reapplying the retained/cold
+comparison to the archived four-worker ledgers reproduced agreement on
+all 16 submissions. In staging, adding an unused source emitted zero
+objects and made zero links. Adding an import that took priority emitted
+one object and made three links. Removal restored the parser object and IR
+and incurred 25 emissions and three links. The hosted edit sequence and
+same-build cold comparison remain open pending delivery of a containing
+revision. This journal-only publication adds no executable changes or new
+performance measurements and reuses the qualified Pages tree.
