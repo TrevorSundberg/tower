@@ -1491,3 +1491,9 @@ only the objects it can spare and compiles the remaining units. Missing or
 incompatible optional objects take the full-build path. Raw IR stays out of
 the download. Candidate checks and reactor linking run through the ordinary
 compiler build. Self-built generations retain their own session receipts.
+
+From `playground/`, run `TOWER_REQUIRE_BACKENDS=1 npx playwright test compiler-first-edit.spec.mjs --workers=1`
+against the full dist to verify the first Rebuild on desktop and mobile.
+The test edits the interpreter, compares the three linked reactor hashes and
+sizes with a fresh full build, and executes a guest with the active compiler.
+The full builds exercise a 503 response and a rejected manifest fetch.
