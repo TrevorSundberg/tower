@@ -2,6 +2,7 @@ import tower;
 import shared_sample;
 import library.graphics.gpu;
 import library.graphics.d3d12.frame;
+import library.graphics.d3d12.frame_commands;
 
 export fn check_direct_bases(pass: GpuRenderPass*, command: GpuBuffer*, offset: u64, instances: u32): void {
     var f = bits(D3D12Frame*, pass);

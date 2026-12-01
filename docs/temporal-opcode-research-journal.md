@@ -177284,3 +177284,12 @@ dispatch and guarded-copy comparisons. Native neutral binding (00cde35a) and
 editable reactor metadata (ff558ce7) retain their existing assignments. Draw
 owns physical renderer integration. This review changes documentation only;
 no runtime timings or new GPU measurements apply.
+### D3D12 perspective Win32 swapchain qualification
+
+Assignment 720f0844, host 12, starts from canonical a5b1c61a after the
+offscreen WARP receipt at 075237c4. The workspace rebase conflicted in
+unrelated Playground commits and was aborted. A separate local main checkout
+preserves the original work. The proposed fixture will keep one HWND, device,
+direct queue and flip chain alive across guest calls and resize. Each frame
+will acquire the current buffer, render and read it before returning it to
+PRESENT. Desktop observation requires a separate check after Present.

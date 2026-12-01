@@ -3,8 +3,9 @@
 function NinjaPath([string]$path) {
     $path.Replace('$','$$').Replace(':','$:').Replace(' ','$ ')
 }
-function Link-Samples([string[]]$Names, [string]$Provider, [string]$RuntimeObject, [string]$Linker) {
-    $libs = foreach ($lib in 'd3d12.lib','dxgi.lib','version.lib','kernel32.lib','ucrt.lib','libvcruntime.lib','libcmt.lib') {
+function Link-Samples([string[]]$Names, [string[]]$Provider, [string]$RuntimeObject, [string]$Linker, [string[]]$ExtraLibraries = @()) {
+    $libraries = @('d3d12.lib','dxgi.lib','version.lib','kernel32.lib','ucrt.lib','libvcruntime.lib','libcmt.lib') + $ExtraLibraries
+    $libs = foreach ($lib in $libraries) {
         $path = $env:LIB.Split(';') | Where-Object { $_ } | ForEach-Object { Join-Path $_ $lib } |
             Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
         if (!$path) { throw "Missing $lib in LIB" }

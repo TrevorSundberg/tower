@@ -3,6 +3,7 @@ import sample_host;
 import perspective_pixels;
 import ..examples.shader_vertex_color.raster_oracle;
 import library.graphics.d3d12.frame;
+import library.graphics.d3d12.frame_commands;
 import host.driver_files;
 
 extern fn strcmp(a: u8*, b: u8*): i32;
@@ -18,6 +19,6 @@ export fn d3d12_host_pixels(data: u8*, width: u32, height: u32, pitch: usize): v
     frame_require(size > 0 && size < capacity, "Expected perspective reference name");
     var scaled = strcmp(&mode[0], "three_quarters") == 0;
     frame_require(scaled || strcmp(&mode[0], "original") == 0, "Unknown perspective reference");
-    frame_require(perspective_pixels_match(bits(u32*, data), scaled ? 3 : 4), "D3D12 perspective pixels differ");
+    frame_require(perspective_pixels_match(bits(u32*, data), width, height, pitch / sizeof(u32), scaled ? 3 : 4), "D3D12 perspective pixels differ");
     puts("Fence 1 complete. Matched RGBA8 pixels:"); print(width * height);
 }

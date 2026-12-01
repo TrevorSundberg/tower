@@ -17,6 +17,7 @@ on:
       - 'scaffolding/examples/shader_vertex_color/smooth_fragment.tower'
       - 'scaffolding/examples/shader_vertex_color/literal_factors.tower'
       - 'scaffolding/examples/shader_vertex_color/webgpu/perspective/main.tower'
+      - 'scaffolding/examples/vulkan_generated_draw/vertex_desktop.tower'
       - 'scaffolding/examples/shader_vertex_color/window_reference.tower'
       - 'scaffolding/examples/shader_vertex_color/smooth_oracle.tower'
       - 'scaffolding/examples/shader_vertex_color/raster_oracle.tower'
@@ -74,7 +75,7 @@ jobs:
           mkdir -p build/msvc_cases/perspective
           make -C build/msvc_cases/perspective -f "$PWD/scaffolding/tests/d3d12/perspective.mk" -j2 stock
           make -C build/msvc_cases/perspective -f "$PWD/scaffolding/tests/d3d12/perspective.mk" \
-            -q -W "$PWD/bootstrap/linux-x64/share/tower/runtime-windows-x64.ll" perspective.obj perspective_provider.obj
+            -q -W "$PWD/bootstrap/linux-x64/share/tower/runtime-windows-x64.ll" perspective.obj perspective_provider.obj perspective_window.obj window_provider.obj perspective_desktop.obj
       - uses: actions/upload-artifact@v4
         with:
           name: windows-tooling-inputs
@@ -155,7 +156,7 @@ jobs:
           call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -no_logo -arch=amd64
           if errorlevel 1 exit /b 1
           powershell -NoProfile -ExecutionPolicy Bypass -File "..\..\scaffolding\tests\d3d12\check_vertex.ps1"
-      - name: Check the optimized perspective stages and both frame references on WARP
+      - name: Check offscreen and visible resized perspective frames on WARP
         timeout-minutes: 5
         shell: cmd
         working-directory: MSVC cases/perspective
@@ -185,4 +186,5 @@ jobs:
             MSVC cases/perspective/**/*.asm
             MSVC cases/perspective/**/*.cso
             MSVC cases/perspective/captures/
+            MSVC cases/perspective/perspective_window.exe
             MSVC cases/perspective/*.exe.d

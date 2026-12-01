@@ -1,0 +1,419 @@
+import tower;
+import .gpu;
+import .gpu_readback;
+import ..bytes;
+import ..bytes_types;
+import raw_device;
+import raw_commands;
+import descriptors;
+import device;
+import submission;
+import frame_binding;
+
+// A statically selected host supplies one owned device and compatible root,
+// immutable shader assets, and a synchronous consumer for completed RGBA8.
+extern fn d3d12_host_device(): ID3D12Device*;
+extern fn d3d12_host_root(device: ID3D12Device*): ID3D12RootSignature*;
+extern fn d3d12_host_shader(asset: u8*): GpuShader*;
+extern fn d3d12_host_shader_entry(shader: GpuShader*, entry: u8*, stage: u32, out: ByteBuffer*, binding: FrameBinding*): bool;
+extern fn d3d12_host_pixels(data: u8*, width: u32, height: u32, pitch: usize): void;
+extern fn d3d12_host_count_readback(packet: u8*, size: usize, offset: usize): void;
+extern fn puts(message: u8*): i32;
+extern fn ExitProcess(code: u32): void;
+extern fn memcmp(a: void*, b: void*, size: usize): i32;
+
+struct FrameBuffer {
+    frame: D3D12Frame*; resource: ID3D12Resource*; upload: ID3D12Resource*;
+    usage: u32; state: u32; size: usize; uav_write: bool; next: FrameBuffer*;
+}
+struct FramePipeline {
+    frame: D3D12Frame*; state: ID3D12PipelineState*; strides: u32*; streams: usize; next: FramePipeline*;
+    stage: u32; binding: FrameBinding; vertex_info: FrameBinding;
+}
+struct FrameUav { heap: ID3D12DescriptorHeap*; next: FrameUav*; }
+var DirectBasePageBytes: usize = 65536;
+var DirectBaseAlignment: usize = 256;
+struct DrawBasePage {
+    resource: ID3D12Resource*; mapped: u8*; address: u64; used: usize; next: DrawBasePage*;
+}
+struct FrameReadback { buffer: FrameBuffer*; offset: usize; size: usize; expected_bytes: u8*; count: bool; next: FrameReadback*; }
+struct D3D12Frame {
+    device: ID3D12Device*; queue: ID3D12CommandQueue*; allocator: ID3D12CommandAllocator*;
+    list: ID3D12GraphicsCommandList*; fence: ID3D12Fence*; target: ID3D12Resource*;
+    heap: ID3D12DescriptorHeap*; rtv: D3D12CpuDescriptor; root: ID3D12RootSignature*; signature: ID3D12CommandSignature*;
+    width: u32; height: u32; buffers: FrameBuffer*; pipelines: FramePipeline*; uavs: FrameUav*;
+    readbacks: FrameReadback*; last_readback: FrameReadback*; active_pipeline: FramePipeline*; bound_uav: FrameBuffer*; color_bound: bool;
+    indirect_vertex_info: FrameBuffer*;
+    direct_bases: DrawBasePage*; backbuffer: bool;
+}
+var D3D12HeapUpload: u32 = 2;
+var D3D12GenericRead: u32 = 2755;
+var D3D12VertexOrConstant: u32 = 1;
+var D3D12AllowUav: u32 = 4;
+
+fn frame_require(condition: bool, message: u8*): void {
+    if !condition { puts(message); ExitProcess(1); }
+}
+fn frame_hr(result: i32, message: u8*): void {
+    if result < 0 { puts(message); print(result); ExitProcess(1); }
+}
+fn frame_new(T: type): T* {
+    var p = alloc(T, 1);
+    frame_require(p != null, "D3D12 frame allocation failed");
+    *p = default;
+    return p;
+}
+fn frame_buffer_access(f: D3D12Frame*, b: FrameBuffer*, usage: u32, offset: u64, size: u64): void {
+    frame_require(b != null && b.frame == f && (b.usage & usage) == usage, "D3D12 buffer ownership or usage mismatch");
+    var capacity = convert(u64, b.size);
+    frame_require(offset <= capacity && size <= capacity - offset, "D3D12 buffer range exceeds allocation");
+}
+fn frame_state(f: D3D12Frame*, b: FrameBuffer*, state: u32): void {
+    if b.state != state {
+        d3d12_transition(f.list, b.resource, b.state, state);
+        b.state = state; b.uav_write = false;
+    }
+}
+
+var D3D12PresentState: u32 = 0;
+// Consumes the supplied device, direct queue and target references.
+fn d3d12_frame_begin(f: D3D12Frame*): GpuFrame* {
+    frame_hr(d3d12_create_allocator(f.device, D3D12Direct, &f.allocator), "CreateCommandAllocator");
+    frame_hr(d3d12_create_list(f.device, D3D12Direct, f.allocator, &f.list), "CreateCommandList");
+    frame_hr(d3d12_create_fence(f.device, 0, &f.fence), "CreateFence");
+    f.root = d3d12_host_root(f.device);
+    var draw: D3D12IndirectArgument = default;
+    var sig: D3D12SignatureDesc = {stride: convert(u32, sizeof(DrawArguments)), count: 1, arguments: &draw, ..default};
+    frame_hr(d3d12_create_command_signature(f.device, &sig, null, &f.signature), "CreateCommandSignature(DRAW)");
+    if f.backbuffer { d3d12_transition(f.list, f.target, D3D12PresentState, D3D12RenderTargetState); }
+    var RtvHeap: u32 = 2;
+    var heap: D3D12HeapDesc = {kind: RtvHeap, count: 1, ..default};
+    frame_hr(d3d12_create_descriptor_heap(f.device, &heap, &f.heap), "CreateDescriptorHeap(RTV)");
+    f.heap.lpVtbl.GetCPUDescriptorHandleForHeapStart(f.heap, &f.rtv);
+    f.device.lpVtbl.CreateRenderTargetView(f.device, f.target, null, f.rtv.ptr);
+    return bits(GpuFrame*, f);
+}
+export fn gpu_shader(frame: GpuFrame*, asset: u8*): GpuShader* { return d3d12_host_shader(asset); }
+
+export fn gpu_buffer(frame: GpuFrame*, usage: u32, size: usize, initial: void*): GpuBuffer* {
+    var f = bits(D3D12Frame*, frame);
+    var b = frame_new(FrameBuffer);
+    b.frame = f; b.size = size; b.usage = usage; b.next = f.buffers; f.buffers = b;
+    frame_require(size > 0, "D3D12 buffer size is zero");
+    var readback = (usage & GpuMapRead) != 0;
+    frame_require(!readback || (usage == (GpuCopyDestination | GpuMapRead) && initial == null), "Invalid D3D12 readback buffer");
+    var flags: u32 = (usage & GpuStorage) != 0 ? D3D12AllowUav : 0;
+    b.state = D3D12CopyDest;
+    var capacity = convert(u64, size);
+    if (usage & GpuUniform) != 0 {
+        frame_require(capacity <= ~convert(u64, 0) - 255, "D3D12 uniform buffer size overflow");
+        capacity = (capacity + 255) & ~convert(u64, 255);
+    }
+    frame_hr(d3d12_create_buffer(f.device, readback ? D3D12HeapReadback : D3D12HeapDefault,
+        capacity, flags, b.state, &b.resource), "CreateCommittedResource(frame buffer)");
+    if initial != null {
+        frame_hr(d3d12_create_buffer(f.device, D3D12HeapUpload, convert(u64, size), 0, D3D12GenericRead, &b.upload), "CreateCommittedResource(upload)");
+        var empty: D3D12Range = default;
+        var dst: void* = null;
+        frame_hr(b.upload.lpVtbl.Map(b.upload, 0, &empty, &dst), "Map(upload)");
+        copy(bits(u8*, dst), bits(u8*, initial), size);
+        var written: D3D12Range = {0, size};
+        b.upload.lpVtbl.Unmap(b.upload, 0, &written);
+        f.list.lpVtbl.CopyBufferRegion(f.list, b.resource, 0, b.upload, 0, convert(u64, size));
+    }
+    return bits(GpuBuffer*, b);
+}
+fn frame_pipeline(f: D3D12Frame*, stage: u32): FramePipeline* {
+    var p = frame_new(FramePipeline);
+    p.frame = f; p.stage = stage; p.next = f.pipelines; f.pipelines = p;
+    return p;
+}
+fn frame_code(shader: GpuShader*, entry: u8*, stage: u32, owner: ByteBuffer*, binding: FrameBinding*): D3D12_SHADER_BYTECODE {
+    frame_require(d3d12_host_shader_entry(shader, entry, stage, owner, binding) && owner.length != 0, "D3D12 shader bytecode missing");
+    frame_require(binding.stage == 0 || binding.stage == stage, "D3D12 shader binding stage mismatch");
+    return {pShaderBytecode: bits(void*, owner.data), BytecodeLength: owner.length};
+}
+export fn gpu_compute_pipeline(frame: GpuFrame*, shader: GpuShader*, entry: u8*): GpuComputePipeline* {
+    var f = bits(D3D12Frame*, frame);
+    var p = frame_pipeline(f, D3D12ComputeStage);
+    var code: ByteBuffer = default; defer bytes_dispose(&code);
+    var d: D3D12_COMPUTE_PIPELINE_STATE_DESC = {pRootSignature: f.root, CS: frame_code(shader, entry, D3D12ComputeStage, &code, &p.binding), ..default};
+    frame_hr(d3d12_create_compute_pipeline(f.device, &d, &p.state), "CreateComputePipelineState");
+    return bits(GpuComputePipeline*, p);
+}
+export fn gpu_render_pipeline(frame: GpuFrame*, vertex: GpuShader*, ve: u8*, fragment: GpuShader*, pe: u8*,
+        topology: u32, streams: GpuVertexStream*, stream_count: usize): GpuRenderPipeline* {
+    var f = bits(D3D12Frame*, frame);
+    var MaxVertexSlots: usize = 32;
+    frame_require(topology == GpuTriangleList && stream_count <= MaxVertexSlots, "Unsupported D3D12 pipeline topology or stream count");
+    var p = frame_pipeline(f, D3D12PixelStage);
+    var vs: ByteBuffer = default; defer bytes_dispose(&vs);
+    var ps: ByteBuffer = default; defer bytes_dispose(&ps);
+    var d = d3d12_rgba8_triangle_pipeline(f.root, frame_code(vertex, ve, D3D12VertexStage, &vs, &p.vertex_info),
+        frame_code(fragment, pe, D3D12PixelStage, &ps, &p.binding));
+    var elements: D3D12_INPUT_ELEMENT_DESC[MaxVertexSlots];
+    if stream_count != 0 {
+        p.strides = alloc(u32, stream_count);
+        frame_require(p.strides != null && streams != null, "D3D12 vertex stream allocation");
+        p.streams = stream_count;
+        for (var i: usize = 0; i < stream_count; i++) {
+            var v = streams[i];
+            var R16G16Sint: u32 = 38; var R32Uint: u32 = 42; var R32Float: u32 = 41;
+            var format: u32 = v.format == GpuSint16x2 ? R16G16Sint : v.format == GpuUint32 ? R32Uint : v.format == GpuFloat32 ? R32Float : 0;
+            frame_require(format != 0 && v.offset <= v.stride && v.stride - v.offset >= 4, "Unsupported D3D12 vertex attribute");
+            p.strides[i] = v.stride;
+            elements[i] = {SemanticName: "TEXCOORD", SemanticIndex: v.location, Format: format,
+                InputSlot: convert(u32, i), AlignedByteOffset: v.offset, ..default};
+        }
+        d.InputLayout = {pInputElementDescs: &elements[0], NumElements: convert(u32, stream_count)};
+    }
+    frame_hr(d3d12_create_render_pipeline(f.device, &d, &p.state), "CreateGraphicsPipelineState");
+    return bits(GpuRenderPipeline*, p);
+}
+export fn gpu_begin_compute(frame: GpuFrame*): GpuComputePass* { return bits(GpuComputePass*, frame); }
+export fn gpu_end_compute(pass: GpuComputePass*): void { bits(D3D12Frame*, pass).active_pipeline = null; }
+export fn gpu_begin_render(frame: GpuFrame*, rgb: u32): GpuRenderPass* {
+    var f = bits(D3D12Frame*, frame);
+    var color: f32[4] = {convert(f32, rgb & 255) / 255.0, convert(f32, (rgb >> 8) & 255) / 255.0, convert(f32, (rgb >> 16) & 255) / 255.0, 1.0};
+    var v: D3D12Viewport = {width: convert(f32, f.width), height: convert(f32, f.height), max_depth: 1.0, ..default};
+    var r: D3D12Rect = {right: convert(i32, f.width), bottom: convert(i32, f.height), ..default};
+    var TriangleList: u32 = 4;
+    f.list.lpVtbl.RSSetViewports(f.list, 1, &v);
+    f.list.lpVtbl.RSSetScissorRects(f.list, 1, &r);
+    f.list.lpVtbl.IASetPrimitiveTopology(f.list, TriangleList);
+    f.list.lpVtbl.OMSetRenderTargets(f.list, 1, &f.rtv, 0, null);
+    f.list.lpVtbl.ClearRenderTargetView(f.list, f.rtv.ptr, &color[0], 0, null);
+    return bits(GpuRenderPass*, frame);
+}
+export fn gpu_end_render(pass: GpuRenderPass*): void { bits(D3D12Frame*, pass).active_pipeline = null; }
+export fn gpu_set_compute_pipeline(pass: GpuComputePass*, pipeline: GpuComputePipeline*): void {
+    var f = bits(D3D12Frame*, pass);
+    var p = bits(FramePipeline*, pipeline); frame_require(p != null && p.frame == f && p.stage == D3D12ComputeStage, "Invalid compute pipeline");
+    f.active_pipeline = p;
+    f.bound_uav = null;
+    f.list.lpVtbl.SetComputeRootSignature(f.list, f.root);
+    f.list.lpVtbl.SetPipelineState(f.list, p.state);
+}
+export fn gpu_set_render_pipeline(pass: GpuRenderPass*, pipeline: GpuRenderPipeline*): void {
+    var f = bits(D3D12Frame*, pass);
+    var p = bits(FramePipeline*, pipeline); frame_require(p != null && p.frame == f && p.stage == D3D12PixelStage, "Invalid render pipeline");
+    f.color_bound = false;
+    f.active_pipeline = p;
+    f.list.lpVtbl.SetGraphicsRootSignature(f.list, f.root);
+    f.list.lpVtbl.SetPipelineState(f.list, p.state);
+}
+export fn gpu_set_vertex_buffer(pass: GpuRenderPass*, slot: u32, buffer: GpuBuffer*): void {
+    var f = bits(D3D12Frame*, pass); var b = bits(FrameBuffer*, buffer);
+    frame_buffer_access(f, b, GpuVertex, 0, 0);
+    frame_require(f.active_pipeline != null && convert(usize, slot) < f.active_pipeline.streams
+        && b.size <= convert(usize, ~convert(u32, 0)), "D3D12 vertex view exceeds slot or size limit");
+    frame_state(f, b, D3D12VertexOrConstant);
+    var view: D3D12VertexBufferView = {b.resource.lpVtbl.GetGPUVirtualAddress(b.resource), convert(u32, b.size), f.active_pipeline.strides[slot]};
+    f.list.lpVtbl.IASetVertexBuffers(f.list, slot, 1, &view);
+}
+export fn gpu_bind_compute_buffer(pass: GpuComputePass*, pipeline: GpuComputePipeline*, group: u32, binding: u32,
+        buffer: GpuBuffer*, offset: u64, size: u64): void {
+    var f = bits(D3D12Frame*, pass); var b = bits(FrameBuffer*, buffer);
+    frame_buffer_access(f, b, GpuStorage, offset, size);
+    var p = f.active_pipeline;
+    frame_require(p != null && p == bits(FramePipeline*, pipeline)
+        && frame_accepts_binding(p.binding, D3D12ComputeStage, group, binding, offset, size), "D3D12 raw UAV binding or range");
+    frame_state(f, b, D3D12UnorderedAccess);
+    f.bound_uav = b;
+    var h = frame_new(FrameUav); h.next = f.uavs; f.uavs = h;
+    var ShaderVisible: u32 = 1;
+    var heap: D3D12HeapDesc = {count: 1, flags: ShaderVisible, ..default};
+    frame_hr(d3d12_create_descriptor_heap(f.device, &heap, &h.heap), "CreateDescriptorHeap(UAV)");
+    var cpu: D3D12CpuDescriptor = default; var gpu: D3D12GpuDescriptor = default;
+    h.heap.lpVtbl.GetCPUDescriptorHandleForHeapStart(h.heap, &cpu);
+    h.heap.lpVtbl.GetGPUDescriptorHandleForHeapStart(h.heap, &gpu);
+    var R32Typeless: u32 = 39; var BufferDimension: u32 = 1; var Raw: u32 = 1;
+    var uav: D3D12BufferUavDesc = {format: R32Typeless, dimension: BufferDimension,
+        buffer: {first_element: offset / 4, num_elements: convert(u32, size / 4), flags: Raw, ..default}};
+    f.device.lpVtbl.CreateUnorderedAccessView(f.device, b.resource, null, &uav, cpu.ptr);
+    f.list.lpVtbl.SetDescriptorHeaps(f.list, 1, &h.heap);
+    f.list.lpVtbl.SetComputeRootDescriptorTable(f.list, p.binding.root_slot, gpu.ptr);
+}
+export fn gpu_bind_render_buffer(pass: GpuRenderPass*, pipeline: GpuRenderPipeline*, group: u32, binding: u32,
+        buffer: GpuBuffer*, offset: u64, size: u64): void {
+    var f = bits(D3D12Frame*, pass); var b = bits(FrameBuffer*, buffer);
+    frame_buffer_access(f, b, GpuUniform, offset, size);
+    var p = f.active_pipeline;
+    frame_require(p != null && p == bits(FramePipeline*, pipeline)
+        && frame_accepts_binding(p.binding, D3D12PixelStage, group, binding, offset, size), "D3D12 scalar color uniform binding");
+    frame_state(f, b, D3D12VertexOrConstant);
+    f.list.lpVtbl.SetGraphicsRootConstantBufferView(f.list, p.binding.root_slot, b.resource.lpVtbl.GetGPUVirtualAddress(b.resource) + offset);
+    f.color_bound = true;
+}
+export fn gpu_dispatch(pass: GpuComputePass*, x: u32, y: u32, z: u32): void {
+    var f = bits(D3D12Frame*, pass);
+    var p = f.active_pipeline;
+    frame_require(p != null && p.stage == D3D12ComputeStage && (p.binding.stage == 0 || f.bound_uav != null), "D3D12 dispatch missing pipeline or UAV");
+    if f.bound_uav != null {
+        if f.bound_uav.uav_write {
+            // D3D12_RESOURCE_UAV_BARRIER.pResource occupies the start of the union.
+            var UavBarrier: u32 = 2;
+            var barrier: D3D12ResourceBarrier = {kind: UavBarrier, transition: {resource: f.bound_uav.resource, ..default}, ..default};
+            f.list.lpVtbl.ResourceBarrier(f.list, 1, &barrier);
+        }
+        f.bound_uav.uav_write = true;
+    }
+    d3d12_dispatch(f.list, x, y, z);
+}
+export fn gpu_compute_to_indirect(frame: GpuFrame*, buffer: GpuBuffer*): void {
+    var f = bits(D3D12Frame*, frame); var b = bits(FrameBuffer*, buffer);
+    frame_buffer_access(f, b, GpuStorage, 0, 0);
+    frame_require((b.usage & GpuIndirect) != 0, "Indirect draw requires INDIRECT buffer usage");
+    frame_state(f, b, D3D12IndirectArgumentState | D3D12CopySource);
+}
+fn frame_require_draw(f: D3D12Frame*): void {
+    var p = f.active_pipeline;
+    frame_require(p != null && p.stage == D3D12PixelStage && (p.binding.stage == 0 || f.color_bound), "D3D12 draw missing pipeline or uniform");
+}
+// SPIRV-Cross's private vertex-info cbuffer holds the two trailing DRAW words.
+// Direct and indirect draws both supply it when the selected VS consumes it.
+struct DrawBase { first_vertex: u32; first_instance: u32; }
+// Each recorded CBV owns a distinct aligned slot through queue completion.
+fn frame_direct_base_address(f: D3D12Frame*, bases: DrawBase): u64 {
+    var p = f.direct_bases;
+    if p == null || p.used == DirectBasePageBytes {
+        p = frame_new(DrawBasePage);
+        frame_hr(d3d12_create_buffer(f.device, D3D12HeapUpload, convert(u64, DirectBasePageBytes), 0, D3D12GenericRead, &p.resource),
+            "CreateCommittedResource(direct draw bases)");
+        var empty: D3D12Range = default;
+        var mapped: void* = null;
+        frame_hr(p.resource.lpVtbl.Map(p.resource, 0, &empty, &mapped), "Map(direct draw bases)");
+        p.mapped = bits(u8*, mapped);
+        p.address = p.resource.lpVtbl.GetGPUVirtualAddress(p.resource);
+        p.next = f.direct_bases; f.direct_bases = p;
+    }
+    var offset = p.used;
+    *bits(DrawBase*, p.mapped + offset) = bases;
+    p.used += DirectBaseAlignment;
+    return p.address + convert(u64, offset);
+}
+fn frame_bind_vertex_info(f: D3D12Frame*, b: FrameBuffer*): void {
+    frame_state(f, b, D3D12VertexOrConstant);
+    f.list.lpVtbl.SetGraphicsRootConstantBufferView(f.list, f.active_pipeline.vertex_info.root_slot,
+        b.resource.lpVtbl.GetGPUVirtualAddress(b.resource));
+}
+export fn gpu_draw(pass: GpuRenderPass*, n: u32, instances: u32, first: u32, base: u32): void {
+    var f = bits(D3D12Frame*, pass);
+    frame_require_draw(f);
+    if f.active_pipeline.vertex_info.stage != 0 {
+        var address = frame_direct_base_address(f, {first, base});
+        f.list.lpVtbl.SetGraphicsRootConstantBufferView(f.list, f.active_pipeline.vertex_info.root_slot, address);
+    }
+    d3d12_draw_instanced(f.list, n, instances, first, base);
+}
+export fn gpu_draw_indirect(pass: GpuRenderPass*, buffer: GpuBuffer*, offset: u64): void {
+    var f = bits(D3D12Frame*, pass); var b = bits(FrameBuffer*, buffer);
+    frame_require_draw(f);
+    frame_buffer_access(f, b, GpuIndirect, offset, convert(u64, sizeof(DrawArguments)));
+    frame_require(offset % 4 == 0, "D3D12 indirect offset alignment");
+    frame_state(f, b, D3D12IndirectArgumentState | D3D12CopySource);
+    if f.active_pipeline.vertex_info.stage != 0 {
+        if f.indirect_vertex_info == null {
+            f.indirect_vertex_info = bits(FrameBuffer*, gpu_buffer(bits(GpuFrame*, f), GpuUniform, sizeof(DrawBase), null));
+        }
+        var info = f.indirect_vertex_info;
+        frame_state(f, info, D3D12CopyDest);
+        var base_offset = offset + convert(u64, sizeof(DrawArguments) - sizeof(DrawBase));
+        f.list.lpVtbl.CopyBufferRegion(f.list, info.resource, 0, b.resource, base_offset, convert(u64, sizeof(DrawBase)));
+        frame_bind_vertex_info(f, info);
+    }
+    d3d12_execute_indirect(f.list, f.signature, 1, b.resource, offset, null, 0);
+}
+export fn gpu_copy_buffer(frame: GpuFrame*, source: GpuBuffer*, src_at: u64, destination: GpuBuffer*, dst_at: u64, size: u64): void {
+    var f = bits(D3D12Frame*, frame); var src = bits(FrameBuffer*, source); var dst = bits(FrameBuffer*, destination);
+    frame_buffer_access(f, src, GpuCopySource, src_at, size);
+    frame_buffer_access(f, dst, GpuCopyDestination, dst_at, size);
+    frame_require(src != dst, "D3D12 buffer copy needs distinct resources");
+    frame_state(f, src, D3D12CopySource); frame_state(f, dst, D3D12CopyDest);
+    f.list.lpVtbl.CopyBufferRegion(f.list, dst.resource, dst_at, src.resource, src_at, size);
+}
+
+fn frame_readback(frame: GpuFrame*, buffer: GpuBuffer*, offset: u64, size: usize): FrameReadback* {
+    var f = bits(D3D12Frame*, frame); var b = bits(FrameBuffer*, buffer);
+    frame_buffer_access(f, b, GpuMapRead, offset, convert(u64, size));
+    var r = frame_new(FrameReadback);
+    r.buffer = b; r.offset = convert(usize, offset); r.size = size;
+    if f.last_readback == null { f.readbacks = r; } else { f.last_readback.next = r; }
+    f.last_readback = r;
+    return r;
+}
+export fn gpu_expect_bytes(frame: GpuFrame*, buffer: GpuBuffer*, offset: u64, contents: void*, size: usize): void {
+    var r = frame_readback(frame, buffer, offset, size);
+    if size != 0 {
+        r.expected_bytes = alloc(u8, size);
+        frame_require(contents != null && r.expected_bytes != null, "D3D12 expectation allocation");
+        copy(r.expected_bytes, bits(u8*, contents), size);
+    }
+}
+export fn gpu_report_vertex_count(frame: GpuFrame*, buffer: GpuBuffer*, offset: u64): void {
+    frame_readback(frame, buffer, offset, sizeof(u32)).count = true;
+}
+fn frame_check_readbacks(f: D3D12Frame*): void {
+    var no_write: D3D12Range = default;
+    while f.readbacks != null {
+        var r = f.readbacks; f.readbacks = r.next;
+        var resource = r.buffer.resource;
+        var mapped: void* = null;
+        var range: D3D12Range = {r.offset, r.offset + r.size};
+        if r.count { range = {0, r.buffer.size}; }
+        frame_hr(resource.lpVtbl.Map(resource, 0, &range, &mapped), "Map(frame diagnostic)");
+        var data = bits(u8*, mapped) + r.offset;
+        if r.count {
+            d3d12_host_count_readback(bits(u8*, mapped), r.buffer.size, r.offset);
+        }
+        if r.expected_bytes != null {
+            frame_require(memcmp(bits(void*, data), bits(void*, r.expected_bytes), r.size) == 0, "D3D12 expected buffer bytes differ");
+        }
+        resource.lpVtbl.Unmap(resource, 0, &no_write);
+        free(r.expected_bytes); free(r);
+    }
+}
+fn d3d12_frame_finish(frame: GpuFrame*): u64 {
+    var f = bits(D3D12Frame*, frame);
+    var RowPitchAlignment: usize = 256;
+    var active = convert(usize, f.width) * 4;
+    var pitch = ((active + RowPitchAlignment - 1) / RowPitchAlignment) * RowPitchAlignment;
+    var size = pitch * convert(usize, f.height);
+    var stage: ID3D12Resource* = null;
+    frame_hr(d3d12_create_buffer(f.device, D3D12HeapReadback, convert(u64, size), 0, D3D12CopyDest, &stage), "CreateCommittedResource(frame pixels)");
+    d3d12_transition(f.list, f.target, D3D12RenderTargetState, D3D12CopySource);
+    var src: D3D12CopyLocation = {resource: f.target, ..default};
+    var PlacedFootprint: u32 = 1;
+    var dst: D3D12CopyLocation = {resource: stage, kind: PlacedFootprint, placed: {footprint: {format: D3D12Rgba8Unorm,
+        width: f.width, height: f.height, depth: 1, row_pitch: convert(u32, pitch)}, ..default}};
+    f.list.lpVtbl.CopyTextureRegion(f.list, &dst, 0, 0, 0, &src, null);
+    if f.backbuffer { d3d12_transition(f.list, f.target, D3D12CopySource, D3D12PresentState); }
+    var receipt = d3d12_submit_and_wait(f.device, f.queue, f.list, f.fence, 1);
+    frame_hr(receipt.status, "D3D12 frame submit/wait");
+    frame_require(receipt.retired && receipt.completed == 1, "D3D12 frame fence incomplete");
+    frame_check_readbacks(f);
+    var mapped: void* = null; var read: D3D12Range = {0, size}; var no_write: D3D12Range = default;
+    frame_hr(stage.lpVtbl.Map(stage, 0, &read, &mapped), "Map(frame pixels)");
+    d3d12_host_pixels(bits(u8*, mapped), f.width, f.height, pitch);
+    stage.lpVtbl.Unmap(stage, 0, &no_write);
+    d3d12_release(&stage);
+    while f.direct_bases != null {
+        var p = f.direct_bases; f.direct_bases = p.next;
+        var written: D3D12Range = {0, p.used};
+        p.resource.lpVtbl.Unmap(p.resource, 0, &written);
+        d3d12_release(&p.resource); free(p);
+    }
+    while f.uavs != null { var u = f.uavs; f.uavs = u.next; d3d12_release(&u.heap); free(u); }
+    while f.buffers != null {
+        var b = f.buffers; f.buffers = b.next;
+        d3d12_release(&b.upload); d3d12_release(&b.resource); free(b);
+    }
+    while f.pipelines != null {
+        var p = f.pipelines; f.pipelines = p.next;
+        d3d12_release(&p.state); free(p.strides); free(p);
+    }
+    d3d12_release(&f.signature); d3d12_release(&f.root); d3d12_release(&f.heap); d3d12_release(&f.target);
+    d3d12_release(&f.list); d3d12_release(&f.allocator); d3d12_release(&f.fence); d3d12_release(&f.queue);
+    d3d12_release(&f.device); free(f);
+    return receipt.completed;
+}

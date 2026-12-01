@@ -1,0 +1,195 @@
+import tower;
+import sample_host;
+import warp;
+import perspective_pixels;
+import ..examples.shader_vertex_color.raster_oracle;
+import library.graphics.gpu;
+import library.graphics.d3d12.frame_commands;
+import library.graphics.d3d12.descriptors;
+import library.graphics.d3d12.raw_commands;
+import library.graphics.d3d12.raw_device;
+import library.graphics.d3d12.device;
+import host.driver_files;
+
+struct Hwnd {}
+struct Point { x: i32; y: i32; }
+struct Message { window: Hwnd*; kind: u32; wparam: usize; lparam: i64; time: u32; point: Point; extra: u32; }
+struct SwapDesc { width: u32; height: u32; format: u32; stereo: i32; sample: DXGI_SAMPLE_DESC;
+    usage: u32; count: u32; scaling: u32; effect: u32; alpha: u32; flags: u32; }
+struct WindowFactory { lpVtbl: WindowFactoryMethods*; }
+struct WindowFactoryMethods { inherited: usize[15];
+    CreateSwapChainForHwnd: function(i32, WindowFactory*, ID3D12CommandQueue*, Hwnd*, SwapDesc*, void*, void*, IUnknown**); }
+struct SwapChain { lpVtbl: SwapMethods*; }
+struct SwapMethods { inherited: usize[8];
+    Present: function(i32, SwapChain*, u32, u32);
+    GetBuffer: function(i32, SwapChain*, u32, IID*, void**);
+    fullscreen_and_desc: usize[3];
+    ResizeBuffers: function(i32, SwapChain*, u32, u32, u32, u32, u32);
+    preceding_index: usize[22];
+    GetCurrentBackBufferIndex: function(u32, SwapChain*); }
+
+extern fn SetProcessDPIAware(): i32;
+extern fn CreateWindowExA(ex: u32, class_name: u8*, title: u8*, style: u32, x: i32, y: i32, w: i32, h: i32,
+    parent: Hwnd*, menu: void*, module: void*, param: void*): Hwnd*;
+extern fn SetWindowPos(hwnd: Hwnd*, after: Hwnd*, x: i32, y: i32, w: i32, h: i32, flags: u32): i32;
+extern fn IsWindowVisible(hwnd: Hwnd*): i32;
+extern fn GetClientRect(hwnd: Hwnd*, rect: D3D12Rect*): i32;
+extern fn DestroyWindow(hwnd: Hwnd*): i32;
+extern fn PeekMessageA(msg: Message*, hwnd: Hwnd*, first: u32, last: u32, remove: u32): i32;
+extern fn TranslateMessage(msg: Message*): i32;
+extern fn DispatchMessageA(msg: Message*): i64;
+extern fn SetPropA(hwnd: Hwnd*, name: u8*, value: void*): i32;
+extern fn GetPropA(hwnd: Hwnd*, name: u8*): void*;
+extern fn RemovePropA(hwnd: Hwnd*, name: u8*): void*;
+extern fn EnumThreadWindows(thread: u32, visit: function(i32, Hwnd*, WindowRun**), result: WindowRun**): i32;
+extern fn GetCurrentThreadId(): u32;
+extern fn ClientToScreen(hwnd: Hwnd*, origin: Point*): i32;
+extern fn Sleep(ms: u32): void;
+extern fn GetTickCount64(): u64;
+extern fn SetCurrentDirectoryA(path: u8*): i32;
+extern fn native_gpu_script(): void;
+extern fn perspective_desktop(path: u8*, x: i32, y: i32, width: i32, height: i32, scaled: bool): i32;
+
+struct WindowRun { hwnd: Hwnd*; device: ID3D12Device*; queue: ID3D12CommandQueue*; chain: SwapChain*;
+    width: u32; height: u32; scaled: bool; capture: u8*; submitted: bool; }
+
+fn find_run(hwnd: Hwnd*, out: WindowRun**): i32 {
+    var p = GetPropA(hwnd, "Tower.Perspective");
+    if p == null { return 1; }
+    *out = bits(WindowRun*, p);
+    return 0;
+}
+fn current_run(): WindowRun* {
+    var run: WindowRun* = null;
+    EnumThreadWindows(GetCurrentThreadId(), find_run, &run);
+    frame_require(run != null, "Missing Win32 frame owner");
+    return run;
+}
+fn pump(): void {
+    var msg: Message;
+    var RemoveMessage: u32 = 1;
+    while PeekMessageA(&msg, null, 0, 0, RemoveMessage) != 0 { TranslateMessage(&msg); DispatchMessageA(&msg); }
+}
+fn check_client(run: WindowRun*): void {
+    pump();
+    var rect: D3D12Rect;
+    frame_require(IsWindowVisible(run.hwnd) != 0 && GetClientRect(run.hwnd, &rect) != 0
+        && rect.right == convert(i32, run.width) && rect.bottom == convert(i32, run.height), "Visible client extent differs");
+    puts("Client width, height"); print(rect.right); print(rect.bottom);
+}
+fn keep(T: type, p: T*): T* {
+    var ref = bits(IUnknown*, p); ref.lpVtbl.AddRef(ref); return p;
+}
+export fn gpu_begin_frame(width: u32, height: u32, format: u32): GpuFrame* {
+    var run = current_run();
+    frame_require(width == VertexReferenceWidth && height == VertexReferenceHeight && format == GpuRgba8Unorm, "Unexpected guest request");
+    check_client(run);
+    var index = run.chain.lpVtbl.GetCurrentBackBufferIndex(run.chain);
+    puts("Current backbuffer index"); print(index);
+    var resource_iid: IID = {1768178366, 42798, 16473, {188, 121, 91, 92, 152, 4, 15, 173}};
+    var f = frame_new(D3D12Frame);
+    frame_hr(run.chain.lpVtbl.GetBuffer(run.chain, index, &resource_iid, bits(void**, &f.target)), "GetBuffer(current)");
+    var desc: D3D12ResourceDesc;
+    f.target.lpVtbl.GetDesc(f.target, &desc);
+    puts("Backbuffer width, height, format"); print(desc.width); print(desc.height); print(desc.format);
+    frame_require(desc.width == convert(u64, run.width) && desc.height == run.height && desc.format == D3D12Rgba8Unorm,
+        "Backbuffer differs from client dimensions or format");
+    f.device = keep(run.device); f.queue = keep(run.queue);
+    f.width = run.width; f.height = run.height; f.backbuffer = true;
+    return d3d12_frame_begin(f);
+}
+export fn d3d12_host_pixels(data: u8*, width: u32, height: u32, pitch: usize): void {
+    var run = current_run();
+    var active = convert(usize, width) * sizeof(u32);
+    frame_require(width == run.width && height == run.height && pitch >= active, "Stale window readback footprint");
+    puts("Readback pitch"); print(pitch);
+    var file = fopen(run.capture, "wb");
+    frame_require(file != null, "Open window capture");
+    for (var y: u32 = 0; y < height; y++) {
+        frame_require(fwrite(data + convert(usize, y)*pitch, 1, active, file) == active, "Write window capture");
+    }
+    frame_require(fclose(file) == 0, "Close window capture");
+    var pixels = bits(u32*, data);
+    var stride = pitch / sizeof(u32);
+    frame_require(perspective_pixels_match(pixels, width, height, stride, run.scaled ? 3 : 4), "Incorrect window pixels");
+    if run.scaled {
+        puts("Control: check scaled backbuffer against original stage");
+        frame_require(!perspective_pixels_match(pixels, width, height, stride, 4), "Wrong stage accepted");
+        puts("Wrong stage rejected");
+    }
+}
+export fn gpu_present(frame: GpuFrame*): void {
+    var run = current_run();
+    var completed = d3d12_frame_finish(frame);
+    puts("Completed frame fence"); print(completed);
+    var hr = run.chain.lpVtbl.Present(run.chain, 1, 0);
+    puts("Present(1,0) HRESULT"); print(hr);
+    frame_require(hr == 0, "Present did not return S_OK");
+    run.submitted = true;
+}
+
+fn resize(run: WindowRun*, width: u32, height: u32): void {
+    var NoMoveOrZOrder: u32 = 6;
+    frame_require(SetWindowPos(run.hwnd, null, 0, 0, convert(i32, width), convert(i32, height), NoMoveOrZOrder) != 0, "SetWindowPos");
+    run.width = width; run.height = height;
+    check_client(run);
+    var hr = run.chain.lpVtbl.ResizeBuffers(run.chain, 0, width, height, 0, 0);
+    puts("ResizeBuffers HRESULT"); print(hr);
+    frame_require(hr == 0, "ResizeBuffers");
+}
+
+fn draw(run: WindowRun*, scaled: bool, path: u8*, desktop: u8*): void {
+    run.scaled = scaled; run.capture = path; run.submitted = false;
+    puts(path);
+    if scaled { frame_require(SetCurrentDirectoryA("three_quarter") != 0, "Open scaled asset package"); }
+    native_gpu_script();
+    if scaled { frame_require(SetCurrentDirectoryA("..") != 0, "Restore original asset package"); }
+    frame_require(run.submitted, "Guest returned without presenting");
+    var origin: Point = default;
+    frame_require(ClientToScreen(run.hwnd, &origin) != 0, "ClientToScreen");
+    var deadline = GetTickCount64() + 2000;
+    loop {
+        var result = perspective_desktop(desktop, origin.x, origin.y, convert(i32, run.width), convert(i32, run.height), scaled);
+        if result == 0 { break; }
+        frame_require(result > 0 && GetTickCount64() < deadline, "Presented frame not observed on desktop");
+        pump(); Sleep(16);
+    }
+    puts("Full desktop RGB matched");
+}
+fn run_window(): void {
+    var run: WindowRun = {width: VertexReferenceWidth, height: VertexReferenceHeight, ..default};
+    frame_require(SetProcessDPIAware() != 0, "SetProcessDPIAware");
+    run.device = d3d12_host_device(); defer d3d12_release(&run.device);
+    var q: D3D12_COMMAND_QUEUE_DESC = {Type: D3D12Direct, ..default};
+    frame_hr(d3d12_create_queue(run.device, &q, &run.queue), "Create window queue");
+    defer d3d12_release(&run.queue);
+    var VisiblePopup: u32 = 2415919104;
+    run.hwnd = CreateWindowExA(0, "STATIC", "Tower D3D12 perspective", VisiblePopup, 40, 64,
+        convert(i32, run.width), convert(i32, run.height), null, null, GetModuleHandleA(null), null);
+    frame_require(run.hwnd != null, "CreateWindowExA");
+    defer DestroyWindow(run.hwnd);
+    frame_require(SetPropA(run.hwnd, "Tower.Perspective", bits(void*, &run)) != 0, "Set window owner");
+    defer RemovePropA(run.hwnd, "Tower.Perspective");
+    var factory_iid: IID = {466020866, 61238, 17999, {191,12,33,202,57,229,22,138}};
+    var factory: WindowFactory* = null;
+    frame_hr(CreateDXGIFactory2(0, &factory_iid, bits(void**, &factory)), "Create window factory");
+    defer d3d12_release(&factory);
+    var RenderTargetOutput: u32 = 32; var FlipDiscard: u32 = 4;
+    var desc: SwapDesc = {width: run.width, height: run.height, format: D3D12Rgba8Unorm, sample: {Count: 1, ..default},
+        usage: RenderTargetOutput, count: 2, effect: FlipDiscard, ..default};
+    var first: IUnknown* = null;
+    frame_hr(factory.lpVtbl.CreateSwapChainForHwnd(factory, run.queue, run.hwnd, &desc, null, null, &first), "CreateSwapChainForHwnd");
+    var chain_iid: IID = {2497289179, 61944, 19120, {178,54,125,160,23,14,218,177}};
+    frame_hr(first.lpVtbl.QueryInterface(first, &chain_iid, bits(void**, &run.chain)), "Query IDXGISwapChain3");
+    d3d12_release(&first);
+    defer d3d12_release(&run.chain);
+    draw(&run, false, "captures/window_original.rgba", "captures/window_original.bgrx");
+    draw(&run, true, "../captures/window_scaled.rgba", "captures/window_scaled.bgrx");
+    resize(&run, 96, 48);
+    draw(&run, false, "captures/window_large_original.rgba", "captures/window_large_original.bgrx");
+    draw(&run, true, "../captures/window_large_scaled.rgba", "captures/window_large_scaled.bgrx");
+    resize(&run, VertexReferenceWidth, VertexReferenceHeight);
+    draw(&run, false, "captures/window_restored.rgba", "captures/window_restored.bgrx");
+}
+
+run_window();

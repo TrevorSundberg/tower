@@ -6,7 +6,7 @@ import library.graphics.gpu;
 import library.graphics.d3d12.descriptors;
 import library.graphics.d3d12.device;
 import library.graphics.d3d12.raw_device;
-import library.graphics.d3d12.frame;
+import library.graphics.d3d12.frame_commands;
 import library.graphics.d3d12.frame_binding;
 import library.bytes;
 import library.bytes_types;

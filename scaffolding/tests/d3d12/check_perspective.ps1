@@ -83,18 +83,19 @@ foreach ($pair in @(@('restored','original'),@('wrong_reference','three_quarters
     }
 }
 
-if ($CheckLinkInputs) {
+function Check-LinkInputs([string]$Name, [string[]]$Provider, [string[]]$ExtraLibraries) {
+    if (!$CheckLinkInputs) { return }
     function LinkInputs {
-        $query = & ninja -f samples.ninja -t query perspective.exe
+        $query = & ninja -f samples.ninja -t query "$Name.exe"
         if ($LASTEXITCODE) { throw 'Unable to read the perspective link inputs' }
         foreach ($line in $query) {
             if ($line -match '^    (?:\| )?(.+)$') { Get-Item -LiteralPath $Matches[1] }
         }
     }
     function BuildPerspective {
-        & ninja -f samples.ninja perspective.exe | Out-Host
+        & ninja -f samples.ninja "$Name.exe" | Out-Host
         if ($LASTEXITCODE) { throw 'Perspective relink failed' }
-        (Get-Item perspective.exe).LastWriteTimeUtc
+        (Get-Item "$Name.exe").LastWriteTimeUtc
     }
     $sdk = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ([guid]::NewGuid()))
     $oldLib = $env:LIB
@@ -102,15 +103,15 @@ if ($CheckLinkInputs) {
         $libs = @(LinkInputs | Where-Object Extension -eq '.lib')
         foreach ($lib in $libs) { Copy-Item -LiteralPath $lib.FullName -Destination $sdk.FullName }
         $env:LIB = "$($sdk.FullName);$oldLib"
-        Link-Samples @('perspective') 'perspective_provider.obj' '../d3d12_runtime.obj' 'link.exe'
+        Link-Samples @($Name) $Provider '../d3d12_runtime.obj' 'link.exe' $ExtraLibraries
         $inputs = @(LinkInputs)
-        $expected = 'perspective.obj','perspective_provider.obj','d3d12_runtime.obj','runtime-windows-x64.ll',
-                    'd3d12.lib','dxgi.lib','version.lib','kernel32.lib','ucrt.lib','libvcruntime.lib','libcmt.lib'
+        $expected = @("$Name.obj",'d3d12_runtime.obj','runtime-windows-x64.ll',
+                    'd3d12.lib','dxgi.lib','version.lib','kernel32.lib','ucrt.lib','libvcruntime.lib','libcmt.lib') + $Provider + $ExtraLibraries
         if (Compare-Object $expected $inputs.Name) { throw 'Unexpected perspective link inputs' }
         foreach ($file in $inputs) {
             if ($file.Extension -eq '.lib' -and $file.Directory.FullName -ne $sdk.FullName) { throw "Unisolated SDK input: $file" }
             $saved = $file.LastWriteTimeUtc
-            $before = (Get-Item perspective.exe).LastWriteTimeUtc
+            $before = (Get-Item "$Name.exe").LastWriteTimeUtc
             try {
                 Start-Sleep -Milliseconds 40
                 $file.LastWriteTimeUtc = [DateTime]::UtcNow
@@ -121,7 +122,35 @@ if ($CheckLinkInputs) {
         }
     } finally {
         $env:LIB = $oldLib
-        Link-Samples @('perspective') 'perspective_provider.obj' '../d3d12_runtime.obj' 'link.exe'
+        Link-Samples @($Name) $Provider '../d3d12_runtime.obj' 'link.exe' $ExtraLibraries
         Remove-Item -LiteralPath $sdk.FullName -Recurse -Force
+    }
+}
+
+Check-LinkInputs 'perspective' @('perspective_provider.obj') @()
+$windowProvider = @('window_provider.obj','perspective_desktop.obj')
+$windowLibraries = @('user32.lib','gdi32.lib')
+Link-Samples @('perspective_window') $windowProvider '../d3d12_runtime.obj' 'link.exe' $windowLibraries
+Check-LinkInputs 'perspective_window' $windowProvider $windowLibraries
+$phases = 'original','scaled','large_original','large_scaled','restored'
+foreach ($phase in $phases) {
+    foreach ($extension in 'rgba','bgrx') {
+        $path = "$captures/window_$phase.$extension"
+        if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path }
+    }
+}
+& ./perspective_window.exe > "$captures/window.log"
+$status = $LASTEXITCODE
+Get-Content "$captures/window.log"
+if ($status) { throw "Window run failed on $Adapter (exit $status)" }
+foreach ($phase in $phases) {
+    $size = if ($phase -like 'large_*') { 96*48*4 } else { 64*32*4 }
+    foreach ($extension in 'rgba','bgrx') {
+        if ((Get-Item "$captures/window_$phase.$extension").Length -ne $size) { throw "Incorrect $phase $extension length" }
+    }
+}
+foreach ($pair in @(@('window_original','original'),@('window_scaled','three_quarters'),@('window_restored','original'))) {
+    if ((Get-FileHash "$captures/$($pair[0]).rgba").Hash -ne (Get-FileHash "$captures/$($pair[1]).rgba").Hash) {
+        throw "$($pair[0]) backbuffer differs from its offscreen control"
     }
 }
