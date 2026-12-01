@@ -44,13 +44,13 @@ fn metal_get(R: type, T: type, object: T*, name: u8*): R {
     var send = bits(function(R, T*, ObjcSelector*), objc_msgSend);
     return send(object, sel_registerName(name));
 }
-fn metal_call(T: type, object: T*, name: u8*): void {
+fn metal_call(T: type, object: T*, selector: ObjcSelector*): void {
     var send = bits(function(void, T*, ObjcSelector*), objc_msgSend);
-    send(object, sel_registerName(name));
+    send(object, selector);
 }
-fn metal_set(T: type, V: type, object: T*, name: u8*, value: V): void {
+fn metal_set(T: type, V: type, object: T*, selector: ObjcSelector*, value: V): void {
     var send = bits(function(void, T*, ObjcSelector*, V), objc_msgSend);
-    send(object, sel_registerName(name), value);
+    send(object, selector, value);
 }
 fn metal_string(text: u8*): NSString* {
     var send = bits(function(NSString*, ObjcClass*, ObjcSelector*, u8*), objc_msgSend);
@@ -156,11 +156,11 @@ fn metal_dispose(frame: MetalFrame*): void {
     var pool = objc_autoreleasePoolPush();
     defer objc_autoreleasePoolPop(pool);
     if frame.render.commands.encoder != null {
-        metal_call(frame.render.commands.encoder, "endEncoding");
+        metal_call(frame.render.commands.encoder, sel_registerName("endEncoding"));
         objc_release(bits(void*, frame.render.commands.encoder));
     }
     if frame.compute.commands.encoder != null {
-        metal_call(frame.compute.commands.encoder, "endEncoding");
+        metal_call(frame.compute.commands.encoder, sel_registerName("endEncoding"));
         objc_release(bits(void*, frame.compute.commands.encoder));
     }
     var kernel = frame.kernels;
@@ -231,8 +231,8 @@ fn metal_offscreen_frame(width: u32, height: u32, format: u32): GpuFrame* {
     var make = bits(function(MTLTextureDescriptor*, ObjcClass*, ObjcSelector*, usize, usize, usize, bool), objc_msgSend);
     var desc = make(objc_getClass("MTLTextureDescriptor"), sel_registerName("texture2DDescriptorWithPixelFormat:width:height:mipmapped:"),
         MetalRgba8, convert(usize, width), convert(usize, height), false);
-    metal_set(desc, "setUsage:", MetalTextureRenderTarget);
-    metal_set(desc, "setStorageMode:", MetalStorageShared);
+    metal_set(desc, sel_registerName("setUsage:"), MetalTextureRenderTarget);
+    metal_set(desc, sel_registerName("setStorageMode:"), MetalStorageShared);
     var create = bits(function(MTLTexture*, MTLDevice*, ObjcSelector*, MTLTextureDescriptor*), objc_msgSend);
     var target = create(device, sel_registerName("newTextureWithDescriptor:"), desc);
     if target == null { puts("Metal render target allocation failed"); return null; }

@@ -32,7 +32,7 @@ fn metal_capture_drawable(frame: MetalFrame*, capture: MetalCapture*): bool {
     var origin: MTLOrigin = default;
     var extent: MTLSize = {width: frame.width, height: frame.height, depth: 1};
     send(blit, selector, frame.target, 0, 0, origin, extent, metal_native_buffer(buffer), 0, pitch, 0);
-    metal_call(blit, "endEncoding");
+    metal_call(blit, sel_registerName("endEncoding"));
     *capture = {buffer: metal_native_buffer(buffer), pitch: pitch};
     return true;
 }

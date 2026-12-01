@@ -61,13 +61,13 @@ fn metal_vertex_layout(desc: MTLRenderPipelineDescriptor*, streams: GpuVertexStr
         if (locations & bit) != 0 { return false; }
         locations |= bit;
         var attr = metal_index(MTLVertexAttributeDescriptor, attrs, convert(usize, stream.location));
-        metal_set(attr, "setFormat:", format);
-        metal_set(attr, "setOffset:", convert(usize, stream.offset));
-        metal_set(attr, "setBufferIndex:", i);
+        metal_set(attr, sel_registerName("setFormat:"), format);
+        metal_set(attr, sel_registerName("setOffset:"), convert(usize, stream.offset));
+        metal_set(attr, sel_registerName("setBufferIndex:"), i);
         var slot = metal_index(MTLVertexBufferLayoutDescriptor, slots, i);
-        metal_set(slot, "setStride:", convert(usize, stream.stride));
+        metal_set(slot, sel_registerName("setStride:"), convert(usize, stream.stride));
     }
-    metal_set(desc, "setVertexDescriptor:", layout);
+    metal_set(desc, sel_registerName("setVertexDescriptor:"), layout);
     return true;
 }
 
@@ -91,7 +91,7 @@ export fn gpu_render_pipeline(handle: GpuFrame*, vertex: GpuShader*, vertex_entr
     metal_set_vertex_function(desc, &frame.selectors, v);
     metal_set_fragment_function(desc, &frame.selectors, f);
     var colors = metal_get(MetalDescriptorArray(MTLRenderPipelineColorAttachmentDescriptor)*, MTLRenderPipelineDescriptor, desc, "colorAttachments");
-    metal_set(metal_index(MTLRenderPipelineColorAttachmentDescriptor, colors, 0), "setPixelFormat:", frame.color_format);
+    metal_set(metal_index(MTLRenderPipelineColorAttachmentDescriptor, colors, 0), sel_registerName("setPixelFormat:"), frame.color_format);
     var error: NSError* = null;
     var state = metal_new_render_pipeline(frame.device, &frame.selectors, desc, &error);
     if state == null { metal_error(error, "Metal render pipeline creation failed"); }

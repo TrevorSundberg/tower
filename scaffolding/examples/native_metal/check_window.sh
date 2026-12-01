@@ -11,7 +11,7 @@ example="$PWD/scaffolding/examples/native_metal"
     sysctl hw.model hw.ncpu
     system_profiler SPDisplaysDataType
 } | tee "$out/display.txt"
-make -j2 -C "$out" -f "$example/Makefile" native checked
+make -j2 -C "$out" -f "$example/Makefile" native 2>&1 | tee "$out/window-link.log"
 for scene in indirect vertex_color perspective; do
     (cd "$example" && MTL_DEBUG_LAYER=1 "$out/$scene.window" "$out/$scene.rgba") 2>&1 | tee "$out/$scene.log"
     if [[ $scene == indirect ]]; then
@@ -22,5 +22,6 @@ for scene in indirect vertex_color perspective; do
     fi
     shasum -a 256 "$out/$scene.rgba" | tee -a "$out/$scene.log"
 done
+make -j2 -C "$out" -f "$example/Makefile" checked 2>&1 | tee "$out/window-asan-link.log"
 (cd "$example" && MTL_DEBUG_LAYER=1 "$out/indirect.asan.window" "$out/indirect.asan.rgba") 2>&1 | tee "$out/indirect.asan.log"
 cmp "$out/indirect.rgba" "$out/indirect.asan.rgba"

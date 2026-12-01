@@ -12,9 +12,9 @@ export fn gpu_begin_render(handle: GpuFrame*, clear_rgb: u32): GpuRenderPass* {
     var desc = metal_get(MTLRenderPassDescriptor*, ObjcClass, objc_getClass("MTLRenderPassDescriptor"), "renderPassDescriptor");
     var colors = metal_get(MetalDescriptorArray(MTLRenderPassColorAttachmentDescriptor)*, MTLRenderPassDescriptor, desc, "colorAttachments");
     var color = metal_index(MTLRenderPassColorAttachmentDescriptor, colors, 0);
-    metal_set(color, "setTexture:", frame.target);
-    metal_set(color, "setLoadAction:", MetalLoadClear);
-    metal_set(color, "setStoreAction:", MetalStore);
+    metal_set(color, sel_registerName("setTexture:"), frame.target);
+    metal_set(color, sel_registerName("setLoadAction:"), MetalLoadClear);
+    metal_set(color, sel_registerName("setStoreAction:"), MetalStore);
     tower_metal_clear_color(color, convert(f64, clear_rgb & 255) / 255.0,
         convert(f64, (clear_rgb >> 8) & 255) / 255.0, convert(f64, (clear_rgb >> 16) & 255) / 255.0);
     var send = bits(function(MTLRenderCommandEncoder*, MTLCommandBuffer*, ObjcSelector*, MTLRenderPassDescriptor*), objc_msgSend);
@@ -60,7 +60,7 @@ export fn gpu_bind_render_buffer(pass: GpuRenderPass*, pipeline: GpuRenderPipeli
 export fn gpu_end_render(pass: GpuRenderPass*): void {
     var scope = bits(MetalRenderScope*, pass);
     var pool = objc_autoreleasePoolPush(); defer objc_autoreleasePoolPop(pool);
-    metal_call(scope.commands.encoder, "endEncoding");
+    metal_call(scope.commands.encoder, sel_registerName("endEncoding"));
     objc_release(bits(void*, scope.commands.encoder));
     scope.commands.encoder = null;
 }
@@ -109,7 +109,7 @@ export fn gpu_bind_compute_buffer(pass: GpuComputePass*, pipeline: GpuComputePip
 export fn gpu_end_compute(pass: GpuComputePass*): void {
     var scope = bits(MetalComputeScope*, pass);
     var pool = objc_autoreleasePoolPush(); defer objc_autoreleasePoolPop(pool);
-    metal_call(scope.commands.encoder, "endEncoding");
+    metal_call(scope.commands.encoder, sel_registerName("endEncoding"));
     objc_release(bits(void*, scope.commands.encoder));
     scope.commands.encoder = null;
 }
@@ -132,5 +132,5 @@ export fn gpu_copy_buffer(handle: GpuFrame*, source: GpuBuffer*, source_offset: 
     var send = bits(function(void, MTLBlitCommandEncoder*, ObjcSelector*, MTLBuffer*, usize, MTLBuffer*, usize, usize), objc_msgSend);
     send(encoder, sel_registerName("copyFromBuffer:sourceOffset:toBuffer:destinationOffset:size:"), metal_native_buffer(source),
         convert(usize, source_offset), metal_native_buffer(destination), convert(usize, destination_offset), convert(usize, size));
-    metal_call(encoder, "endEncoding");
+    metal_call(encoder, sel_registerName("endEncoding"));
 }

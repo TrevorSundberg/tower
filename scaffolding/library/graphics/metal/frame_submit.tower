@@ -41,9 +41,9 @@ fn metal_submit(frame: MetalFrame*): bool {
     if !metal_idle(frame) { return false; }
     var pool = objc_autoreleasePoolPush(); defer objc_autoreleasePoolPop(pool);
     frame.finished = true;
-    if frame.drawable != null { metal_set(frame.command, "presentDrawable:", frame.drawable); }
-    metal_call(frame.command, "commit");
-    metal_call(frame.command, "waitUntilCompleted");
+    if frame.drawable != null { metal_set(frame.command, sel_registerName("presentDrawable:"), frame.drawable); }
+    metal_call(frame.command, sel_registerName("commit"));
+    metal_call(frame.command, sel_registerName("waitUntilCompleted"));
     if metal_get(usize, MTLCommandBuffer, frame.command, "status") != MetalCompleted {
         metal_error(metal_get(NSError*, MTLCommandBuffer, frame.command, "error"), "Metal command buffer failed");
         return false;
