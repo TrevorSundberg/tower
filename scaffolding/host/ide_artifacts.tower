@@ -238,6 +238,7 @@ export fn tw_exec_stream_foundation(handle: u32): u8* {
     var formatted: FormatResult = default;
     format_storage_begin(&formatted, session.machine.budget);
     defer format_dispose(&formatted);
+    formatted.map_execution = true;
     var admitted = format_stream_program(&formatted, session.program.root);
     if formatted.failed { ide_error("Cannot format stream instrumentation"); return null; }
     var out = &ide_state().execution;
@@ -247,17 +248,21 @@ export fn tw_exec_stream_foundation(handle: u32): u8* {
     ide_assign(out, "{\"admitted\":true,\"source\":");
     ide_quote_bytes(out, formatted.text.data, formatted.text.length);
     ide_spans(out, formatted.spans.data, formatted.spans.length);
+    ide_execution_ranges(out, &formatted);
     ide_text(out, "}");
     return ide_result(out);
 }
 
-export fn tw_exec_foundation(handle: u32): u8* {
+export fn tw_exec_foundation(handle: u32): u8* { return ide_foundation_output(handle, false); }
+export fn tw_exec_mapped_foundation(handle: u32): u8* { return ide_foundation_output(handle, true); }
+
+fn ide_foundation_output(handle: u32, map_execution: bool): u8* {
     var session = ide_execution(handle);
     if session != null && session.program.resource.error != WorkBudgetError.None {
         return "{\"status\":\"error\",\"error\":\"Compiler resource request failed\"}";
     }
     var formatted: FormatResult;
-    ide_program_format(session, &formatted);
+    ide_program_format_mapped(session, &formatted, map_execution);
     var state = ide_state();
     var out = &state.execution;
     ide_assign(out, "{\"source\":");
@@ -269,6 +274,7 @@ export fn tw_exec_foundation(handle: u32): u8* {
         ide_quote_bytes(out, formatted.text.data, formatted.text.length);
         ide_spans(out, formatted.spans.data, formatted.spans.length);
     }
+    if map_execution { ide_execution_ranges(out, &formatted); }
     ide_text(out, ",\"types\":[");
     var present = session != null;
     present &&= session.program.error.length == 0;

@@ -63,12 +63,17 @@ fn driver_script_package(request: DriverRequest*, program: SemanticProgram*, mod
         var file = frontend_modules_used_name(modules, i);
         if driver_same(file, library.data) || driver_same(file, fallback.data) { package.native_watch = true; break; }
     }
+    if !script_library_paths(request, "library/script_application.tower", &library, &fallback) { return false; }
+    for (var i: usize = 0; i < frontend_modules_used_count(modules); i++) {
+        var file = frontend_modules_used_name(modules, i);
+        if driver_same(file, library.data) || driver_same(file, fallback.data) { package.programs = true; break; }
+    }
     return driver_platform_package_scripts(request, &paths, output, package);
 }
 
 struct ScriptOutput { destination: ByteBuffer; temporary: ByteBuffer; replaced: bool; }
 struct ScriptPackage {
-    session_descriptors: bool; native_watch: bool; link_count: usize;
+    session_descriptors: bool; programs: bool; native_watch: bool; link_count: usize;
     inputs: DriverArguments; outputs: vector(ScriptOutput); directories: DriverArguments;
     install_directory: void*; published: bool;
 }

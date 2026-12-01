@@ -937,39 +937,48 @@ The parser module is approximately 3.9 MiB before HTTP compression. LLVM is a
 separate larger download. Opening the editor only loads the parser module and
 the small foundation module.
 
-## Base64
+## Temporal Base64
 
-Select **Base64** and execute with `catdogx` in **Input**. The program writes
+Select **Temporal Base64** and execute with `catdogx` in **Input**. The program writes
 `Y2F0ZG9neA==`. Replace `dog` with `dig` and the middle group changes to
 `ZGln`. Starting again from `catdogx`, append `y`. The final group changes from
 `eA==` to `eHk=` as the second-byte branch runs. Inserting a byte in
 the middle can change every group that follows. The encoder is
 in `main.tower`. Its helper fills a three-byte group even when stdin arrives
-in shorter reads. The final group uses standard `=` padding. The ordinary
-program uses the selected execution engines and their usual output panes.
+in shorter reads. The final group uses standard `=` padding. Graph, Fast and LLVM show changed encoded bytes in their usual stdout panes.
+With Graph selected, the editor marks operations that ran inside an encoding
+group. Execute again with identical input to clear those marks. The driver
+still reads stdin and writes the result. **Trace Graph execution** lets you
+inspect individual invocations.
 
 ## Editable script
 
-Choose **Editable script** in the project selector. The ordinary host prints
-`Host started`. The editor loads the marked file and its imports with
-Checked Fast. Edit the **Input** panel and watch the score and the entry
-count reported by the running Tower guest.
+Choose **Editable script** and open `main.tower`. The host calls `show_score(3)`,
+which prints the return value of the imported `score` function. The loop in
+`scripts/score.tower` calls `points` three times. Its second call prints 20.
+Graph, Fast and Wasm display the same four lines in their normal output panes.
 
-| Input | Score | Guest entries this time |
-| --- | ---: | ---: |
-| Initial `P0` | 21 | 1 |
-| Change to `P1` | 21 | 0 |
-| Change to `Q1` | 22 | 1 |
+```text
+1
+20
+4
+99
+```
 
-The guest reads only the first of the two bytes in the **Input** panel. With `Q1`
-in the retained history, change `+ 5` to `+ 8` in `scripts/offset.tower`.
-The editor records one entry on the new generation and the score becomes 25.
+In `scripts/points.tower`, change `return 2` to `return 4`. The score becomes
+6. Change the branch condition to `round == 9` and the 20 disappears while
+the score becomes 3. Restoring the original source restores both lines. The
+middle output row records five function entries on each of these edits. The
+startup and final rows keep their output. A refused edit leaves the previous
+output visible. **Execute** runs every row afresh.
 
-Insert `print(7);` before the return in `scripts/score.tower`. The candidate
-enters once, refuses the print before writing stdout, and leaves the accepted
-generation available. Apply `R1` to see that generation produce 26. The
-ordinary host's original output line survives these script edits. **Execute**
-runs the ordinary host again.
+A compiler-resolved `import script` selects the recorder when **Record ordinary
+script calls** is checked in Targets. Clear the checkbox to run the same host
+with ordinary stdin and mutable state. Downloads contain the ordinary program.
+Saved descriptor projects still open the byte-entry service. The packaged
+example includes a checked Foundation image and, in an LLVM build, optimized
+Fast and Wasm products. Other sources compile on demand. See the [Linux example
+and recording limits](../scaffolding/examples/editable_program/README.md).
 
 ## Checks
 

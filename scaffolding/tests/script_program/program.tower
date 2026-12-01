@@ -1,0 +1,17 @@
+import tower;
+import imports.first;
+import imports.second;
+
+fn report(x: i32): void {
+    var total = 0;
+    for (var i = 0; i < x; i = i + 1) {
+        if i == 1 { total = total + second(i); } else { total = total + first(i); }
+    }
+    print(total);
+}
+
+fn greeting(): void { print(10); }
+
+greeting();
+report(3);
+print(first(8));

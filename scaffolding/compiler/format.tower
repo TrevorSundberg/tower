@@ -123,6 +123,24 @@ fn format_newline(f: FormatEngine*, blank: bool): void {
     }
 }
 
+fn format_execution_range(f: FormatEngine*, begin: usize, n: FoundationNode*, kind: ExecutionRangeKind): void {
+    if !f.result.map_execution || f.result.failed || (f.stream_profile && !f.stream_body) { return; }
+    if begin >= f.result.text.length || n.start >= n.end { return; }
+    var ranges = &f.result.execution_ranges;
+    if ranges.length == ranges.capacity {
+        var storage = &f.result.execution_storage;
+        var error = work_buffer_grow_elements(storage, f.result.budget, ranges.length, ranges.capacity,
+            ranges.length + 1, sizeof(ExecutionSourceRange), alignof(ExecutionSourceRange));
+        if error != WorkBudgetError.None { format_storage_fail(f.result, error); return; }
+        ranges.data = bits(ExecutionSourceRange*, storage.data);
+        ranges.capacity = storage.capacity / sizeof(ExecutionSourceRange);
+    }
+    ranges.data[ranges.length] = init(ExecutionSourceRange) {
+        begin: begin, end: f.result.text.length, source: n.start, limit: n.end, kind: kind
+    };
+    ranges.length++;
+}
+
 fn format_span(f: FormatEngine*, begin: usize, source: usize): void {
     var spans = &f.result.spans;
     var needed = spans.length + 1;
@@ -378,6 +396,8 @@ fn format_column(f: FormatEngine*): usize {
 }
 
 export fn format_dispose(result: FormatResult*): void {
+    if result.execution_storage.data != null { work_buffer_dispose(&result.execution_storage); }
+    result.execution_ranges = default;
     if result.checked {
         work_buffer_dispose(&result.text_storage);
         work_buffer_dispose(&result.span_storage);

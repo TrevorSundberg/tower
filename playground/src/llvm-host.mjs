@@ -163,6 +163,7 @@ export async function executeWasm(compiled, update = () => {}, { imports = {}, s
     })));
   }
   const context = {
+    outputBytes: () => outputBytes,
     stdin: stdinReader(stdin),
     memory: () => new Uint8Array(instance.exports.memory.buffer),
     allocate: size => instance.exports.tower_allocate(size, 1),

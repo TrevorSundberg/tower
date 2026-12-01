@@ -214,6 +214,19 @@ export fn tw_inspect(handle: u32): u8* {
     return ide_result(out);
 }
 
+fn ide_execution_ranges(out: ByteBuffer*, formatted: FormatResult*): void {
+    ide_text(out, ",\"executionRanges\":[");
+    for (var i: usize = 0; i < formatted.execution_ranges.length; i++) {
+        var r = &formatted.execution_ranges.data[i];
+        ide_comma(out, i); ide_text(out, "[");
+        ide_number(out, r.begin); ide_text(out, ","); ide_number(out, r.end);
+        ide_text(out, ","); ide_number(out, r.source); ide_text(out, ","); ide_number(out, r.limit);
+        ide_text(out, ","); ide_number(out, convert(usize, r.kind));
+        ide_text(out, "]");
+    }
+    ide_text(out, "]");
+}
+
 fn ide_spans(out: ByteBuffer*, spans: FormatSpan*, count: usize): void {
     ide_text(out, ",\"spans\":[");
     var i: usize = 0;

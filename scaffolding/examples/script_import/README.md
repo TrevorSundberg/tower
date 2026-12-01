@@ -1,6 +1,6 @@
 # An editable Tower module in a native Linux executable
 
-The playground example imports a script as a module and calls its function
+The stdin example imports a script as a module and calls its function
 with the first byte from standard input.
 
 ```tower
@@ -14,7 +14,7 @@ if platform_read(0, &first, 1) == 1 {
 ```
 
 With the example input `P0`, the program prints `21`. The module also imports
-its sibling `offset.tower`. [Playground host](browser_host.tower) · [Score module](scripts/score.tower)
+its sibling `offset.tower`. [Stdin host](browser_host.tower) · [Score module](scripts/score.tower)
 
 ## Loading a saved descriptor through the session API
 

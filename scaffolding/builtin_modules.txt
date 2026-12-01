@@ -53,6 +53,7 @@ library/platform.tower
 library/provider_constraint.tower
 library/queue.tower
 library/script_import.tower
+library/script_application.tower
 library/script_native_watch.tower
 library/script_watch.tower
 library/sha256.tower

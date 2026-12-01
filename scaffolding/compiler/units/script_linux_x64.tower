@@ -1,5 +1,6 @@
 import tower;
 import host.script_session;
+import host.script_application_linux;
 import host.driver_execution;
 import host.driver_linux;
 import host.driver_paths_posix;

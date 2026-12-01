@@ -35,6 +35,10 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
       try {
         const {name, args, types, pointerBytes, returnType} = JSON.parse(string(request));
         const context = {
+          outputBytes() {
+            if (!exports.tw_exec_output_count) throw new Error('This compiler lacks the script stdout offset service');
+            return exports.tw_exec_output_count(handle);
+          },
           pointerBytes,
           returnType,
           stdin: stdinReaders.get(handle),
@@ -202,6 +206,17 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
       return remember(handle);
     },
     testCount: handle => exports.tw_exec_test_count(handle),
+    mappedScriptImage(handle) {
+      if (!exports.ide_script_mapped_program) return {source:host.scriptImage(handle)};
+      const pointer = exports.ide_script_mapped_program(handle);
+      if (!pointer) throw new Error(string(exports.tw_last_error()));
+      return {...JSON.parse(string(pointer)),sourceMap:sourceMaps.get(handle)};
+    },
+    scriptImage(handle) {
+      const pointer = exports.ide_script_program(handle);
+      if (!pointer) throw new Error(string(exports.tw_last_error()));
+      return string(pointer);
+    },
     setExecutionImports(handle, imports) {
       if (!sourceMaps.has(handle)) throw new Error('Invalid execution handle');
       executionImports.set(handle, {...available, ...imports});
@@ -315,7 +330,10 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
       if (!ptr) throw new Error(string(exports.tw_last_error()) || 'Cannot instrument this checked program');
       return {...JSON.parse(string(ptr)),sourceMap:sourceMaps.get(handle)};
     },
-    foundation: handle => ({...JSON.parse(string(exports.tw_exec_foundation(handle))), sourceMap:sourceMaps.get(handle)}),
+    foundation(handle, mapped = false) {
+      const format = mapped && exports.tw_exec_mapped_foundation || exports.tw_exec_foundation;
+      return {...JSON.parse(string(format(handle))),sourceMap:sourceMaps.get(handle)};
+    },
     cSource(handle, {comments=true}={}) {
       const pointer = exports.tw_exec_c(handle, comments ? 0 : 1);
       if (!pointer) throw new Error(string(exports.tw_last_error()));
