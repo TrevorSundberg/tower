@@ -169494,3 +169494,79 @@ reproduced the medians above. In both widths the stale link returned
 and executable-read assertion preserve the reproducer. The experimental
 compiler patch stays in the archive. The next native trial targets the
 checked body of the downstream caller whose staged input remained 4.
+### Coalesced editable script refusal and input on host 12
+
+The browser contract in the Playground README lets the admitted guest accept
+stdin after a source refusal. In `temporal_guest_publish` a refused candidate
+leaves the old history live. Its next replacement copies the committed input
+versions from that history. Changing the page's input or the initial seed
+alone cannot repair it.
+
+On source ae4314ee and Pages 7ae62da0, desktop Chromium and Pixel 7 emulation
+each passed the two published overlap cases. A third sequence held the real
+file-open reply, entered Q1 and introduced an unknown local into the imported
+offset before releasing the reply. The stock request carried both edits.
+Only ide_script_publish ran. Its generation 1 receipt retained 21 and zero
+entries. Restoring just the original source reused 21. A new page loaded the
+same files on Q1 and returned 22. A subsequent +8 body recorded 24 on the
+retained history. The unread-byte edit Q2 actually entered once and advanced
+that stale history to 25. An effect refusal paired with R2 lost that input
+too. Both profiles reproduced this sequence. The service suppressed the
+input operation whenever the same request's publication was refused.
+
+The browser worker now finishes source publication before applying a queued
+input to the image that owns the admitted generation. Its combined receipt
+takes the value from input repair, preserves diagnostics from both operations
+and sums their reported invocations when both counts are available. The
+ordinary browser spec observes the unmodified Tower counters at return from
+each Wasm export and delegates each operation once. Its cold page uses the
+same saved sources and Q1.
+
+| Editor request | Source and stdin | Result on the repaired worker | Guest entries |
+| --- | --- | --- | ---: |
+| 2 | Load shipped offset +5 on P0 | Generation 1, 21 | 1 |
+| 4 | Unknown local `missing`, Q1 | Source refused, generation 1, 22 | 0 + 1 |
+| 5 | Restore +5 only | Generation 1, 22, same as the cold page | 0 |
+| 6 | Change to +8 only | Generation 2, 25 | 1 |
+| 7 | Q2 only | Generation 2, 25 | 0 |
+| 8 | Insert `print(7);` in offset, R2 | Recording refused, generation 2, 26 | 1 + 1 |
+| 9 | Restore +8 only | Generation 2, 26 | 0 |
+| 10 | R3 only | Generation 2, 26 | 0 |
+| 11 | Unknown local, S (wrong width) | Source and input both refused, generation 2, 26 | 0 + 0 |
+| 12 | Restore +8 only | Generation 2, 26 on its last admitted input R3 | 0 |
+
+All eight captured stages kept the original output node. Graph, Fast and LLVM
+each entered once, accepted one 13-byte stream-1 write and returned
+`Host started\n`. The two published overlap tests on stock and repaired
+workers kept their original receipts. The first-load coalesced request
+recorded value 6 with two entries. The warm sequence ended at 11, with zero
+entries for the unread-byte edit and zero for the separate compile refusal.
+Both fresh controls agreed. All four other retained-execution cases passed
+on each profile with the repaired worker.
+
+Host 12 used a Ryzen 5 5600X (6 cores, 12 threads), CPU quota 11.52,
+CPUs 0–3, Linux x64, Node 24.22.3, Playwright 1.65.1 and Chromium headless
+shell 159.0.8154.6. Desktop was 1440×1000 and Pixel 7 emulation 393×851.
+Each timed command held the host timing lock, requested one Playwright worker
+and opened fresh browser contexts on warm files. On identical final tests
+with tracing off, one desktop stock/fixed pair took 6.88/6.46 s wall,
+2.55/2.29 s user, 0.90/0.85 s system, GNU time max RSS
+278376/258284 KiB. Mobile took 6.48/6.48 s wall, 2.44/2.28 s user,
+0.88/0.84 s system and 264408/259604 KiB. Stock exited 1 on the asserted
+loss in both runs. These are single whole-harness costs, including failure
+reporting. Guest allocation totals and aggregate browser-family peak were
+unmeasured. The change is in JavaScript and uses unchanged Wasm in release
+Chromium. Native sanitizer and guest-thread coverage do not apply to the
+changed worker logic.
+
+Only worker.js and its map include the changed browser service. The stock
+esbuild 0.25.12 command reproduced both qualified blobs byte for byte.
+All 16 embedded sources of the repaired map matched the worktree.
+The overlay SHA-256 values are
+`39d7dc8b669e50963f585be89b62b6b5c10c1a99a7ec9d6d7f429fec71fcafe6`
+(worker) and
+`ebbddabb4833f0487a91017a9fae6e9749dd15307cff871295411e01e19a1542`
+(map). The 141 checked non-download asset digests of 7ae62da0 and b3312dc7
+differ only at index.html. The assignment packet contains the overlay,
+source bundle, exact requests and replies, per-call counters, backend writes,
+timings, stock failure traces and lifecycle records.
