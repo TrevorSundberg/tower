@@ -1,0 +1,38 @@
+import tower;
+import .gpu;
+import raw_commands;
+import gpu_commands_arm64;
+import frame_objects;
+import frame_resources;
+
+// The buffer belongs to the frame. Read it only after successful submission.
+struct MetalCapture { buffer: MTLBuffer*; pitch: usize; }
+var MetalBlitAlignment: usize = 256;
+
+fn metal_capture_pitch(width: usize, height: usize): usize {
+    var maximum = ~convert(usize, 0);
+    if width == 0 || height == 0 || width > (maximum - (MetalBlitAlignment - 1)) / sizeof(u32) { return 0; }
+    var pitch = (width * sizeof(u32) + MetalBlitAlignment - 1) & ~(MetalBlitAlignment - 1);
+    return pitch <= maximum / height ? pitch : 0;
+}
+
+fn metal_capture_drawable(frame: MetalFrame*, capture: MetalCapture*): bool {
+    if !metal_idle(frame) || frame.drawable == null || metal_get(bool, MTLTexture, frame.target, "isFramebufferOnly") { return false; }
+    var pitch = metal_capture_pitch(frame.width, frame.height);
+    if pitch == 0 { return false; }
+    var size = pitch * frame.height;
+    var buffer = gpu_buffer(bits(GpuFrame*, frame), GpuCopyDestination | GpuMapRead, size, null);
+    if buffer == null { return false; }
+    var pool = objc_autoreleasePoolPush(); defer objc_autoreleasePoolPop(pool);
+    var blit = metal_get(MTLBlitCommandEncoder*, MTLCommandBuffer, frame.command, "blitCommandEncoder");
+    if blit == null { return false; }
+    var send = bits(function(void, MTLBlitCommandEncoder*, ObjcSelector*, MTLTexture*, usize, usize, MTLOrigin,
+        MTLSize, MTLBuffer*, usize, usize, usize), objc_msgSend);
+    var selector = sel_registerName("copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toBuffer:destinationOffset:destinationBytesPerRow:destinationBytesPerImage:");
+    var origin: MTLOrigin = default;
+    var extent: MTLSize = {width: frame.width, height: frame.height, depth: 1};
+    send(blit, selector, frame.target, 0, 0, origin, extent, metal_native_buffer(buffer), 0, pitch, 0);
+    metal_call(blit, "endEncoding");
+    *capture = {buffer: metal_native_buffer(buffer), pitch: pitch};
+    return true;
+}

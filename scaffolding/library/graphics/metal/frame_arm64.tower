@@ -1,0 +1,20 @@
+import tower;
+import .gpu;
+import frame_objects;
+import frame_submit as submission;
+
+export fn gpu_begin_frame(width: u32, height: u32, format: u32): GpuFrame* {
+    return metal_offscreen_frame(width, height, format);
+}
+
+fn metal_submit(frame: MetalFrame*): bool { return submission.metal_submit(frame); }
+fn metal_read_pixels(frame: MetalFrame*, destination: u8*, size: usize, pitch: usize): bool {
+    return submission.metal_read_pixels(frame, destination, size, pitch);
+}
+
+export fn gpu_present(handle: GpuFrame*): void {
+    var frame = metal_native_frame(handle);
+    var ok = metal_submit(frame);
+    metal_dispose(frame);
+    metal_require(ok, "Metal frame submission or readback failed");
+}

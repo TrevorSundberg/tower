@@ -169363,6 +169363,127 @@ macOS expects byval stack arguments instead, so this provider is arm64 only.
 These checks cover the call ABI. Native allocation, driver execution, live
 pixels and timings for these two providers remain unmeasured.
 
+### Metal arm64 offscreen frames and native qualification fixture
+
+Assignment c70bb98f on Linux host 2 started from abed75db. The recording
+layer already lowered each direct draw, indirect draw and dispatch to one
+Objective-C send. The missing paths were device-owned render targets,
+resources, pipelines, encoding, completion and reading the completed bytes.
+The worker sent the neutral API revision and MSL asset/workgroup questions
+to the rendering manager for job f3283a66 (receipt fcf9ac3f). The provider
+uses the existing declarations in graphics/gpu.tower.
+
+The manager's published e31311dd handoff uses the same neutral API
+(SHA-256 8e0d41f3d99ad8a9d7686867ffa91416cfd68d4dbad08c897cd24e176509472c).
+The provider creates RGBA8 offscreen frames or borrows a layer drawable,
+retains device resources, compiles named MSL entries, binds streams
+and records blits and serial render/compute encoders. It copies expected
+CPU data at registration and checks it after synchronous completion.
+[Provider contract and exact qualification commands](../scaffolding/library/graphics/metal/README.md)
+
+The SDK declares MTLCreateSystemDefaultDevice as a retained C export.
+Buffer, library, pipeline, encoder and queue operations are methods.
+The arm64 fixture and SDK reference compiled and linked on Linux with
+the published bootstrap 45cf8ad4, LLVM/Clang 19.1.7 and macOS 11.3
+headers and link stubs (phracker/MacOSX-SDKs release 11.3, archive SHA-256
+cd4f08a75577145b8f05245a2975f7c81401d75e9535dcffbb879ee1deefcbf4).
+The target was arm64-apple-macos11 with Clang -O2 -fno-objc-arc,
+Foundation, CoreGraphics, Metal, libobjc and the pruned runtime b1081ebb.
+Linked Mach-O SHA-256 8d2db58a30331ac82682f259804ab1b4544fb6d8612b61e2cc314a3827899f91.
+Apple's metal-cpp MTLVertexDescriptor.hpp at 8cdde68a also matched the
+three vertex format values in the SDK header checks.
+
+| Optimized arm64 entry | Tower instructions | Clang SDK reference instructions |
+| --- | ---: | ---: |
+| Direct draw | 10 | 11 |
+| Indirect draw | 8 | 6 |
+| Dispatch | 19 | 20 |
+
+Each body has one branch to objc_msgSend. Tower loads the encoder, selector
+and bound topology/local size from the pass. The reference takes the native
+receiver and arguments directly. Both dispatch calls pass caller copies at
+sp+24 and sp via x2 and x3. Clang passes the four-double clear color in
+d0–d3 and supplies an x8 result address for the device's 24-byte MTLSize.
+The two SDK helpers isolate those aggregate rules. These counts cover the
+function bodies and exclude driver execution.
+
+On Debian 12, Intel Core Ultra 9 285K, 24 visible CPUs (11.52 CPU quota),
+the original recording caller's Mach-O object was byte-identical before
+and after (d7bcb143). Three fresh processes with warm filesystem caches
+took 0.15–0.17 s wall, 0.14–0.16 s CPU and up to 90,372 KiB RSS before.
+Afterwards at one worker they took 0.15, 1.94 and 0.15 s wall, with
+0.15–0.16 s CPU and up to 90,360 KiB RSS. The long sample spent its
+excess time off CPU. The new full fixture produced identical objects at
+one and four workers (fbc34604), 0.37 s wall for each of three samples at
+both widths, 0.36–0.37 s CPU and up to 120,496 KiB RSS at one, 0.40–0.41 s
+CPU and up to 126,188 KiB at four. These measurements cover cross-compilation.
+Device allocations, GPU time and display presentation remain unmeasured.
+
+The CPU layout, handle identity and selector Tower tests passed. The
+guarded CPU replay and address-instrumented Linux replay had identical
+output, including short-span, short-pitch and short-source refusals.
+The two producer files matched 3dd5f11f, the direct child of a580e70a,
+at both Git and working-tree reads (oracle eafff14f, rows 18284e64).
+CPU active bytes are 112233ff four times. The Draw reference is 7be8d020
+in the [shared contract](draw_tower_rgba8_v1.md).
+
+The Mac workflow builds the same revision on each host and requires
+command completion, exact pixels and the computed indirect packet with
+both guards. Its ASan build instruments the Tower fixture and runtime.
+UBSan covers the SDK boundary compiled with Clang. The fixture has one
+recording thread. The host gate returned 2 on Linux. Native execution,
+driver identity, pixels, sanitizer results and paired native recording
+times await a Metal-capable Mac on the normal publication workflow.
+
+Local source commit 1312cfa3b6082fbc1a3c663e5e172a8485754362 was also
+checked against published main 41f5a49a591bf396e2af434f852855709a5c76db.
+Git computed a clean integration tree 98030eb845cf9e752e742bf1923149ed315dcf0e.
+An isolated extraction of that tree verified the compiler/resource manifest,
+passed all three focused Tower tests and reproduced the original full arm64
+fixture object byte for byte. The rendering manager owns publication and
+native CI receipt collection.
+
+### Unchanged Tower GPU examples on a Cocoa Metal drawable
+
+The three application sources at d5b14635440a12964a3920a13c84f91b643e2deb
+were compiled directly, with the neutral and raw Metal declarations from
+abed75db. Their SHA-256 prefixes are 0c5842fe (indirect), b3e50e3b
+(vertex colors) and 77026bbd (perspective). The worker reconciled its two
+previous local commits onto 5767f1ae, retaining the concurrent Vulkan
+window contract in graphics/README.md.
+
+The Cocoa main thread owns an NSWindow, CAMetalLayer and drawable. Tower
+selects the render attachment from that drawable, compiles MSL assets, drives
+the existing frame implementation and appends a texture-to-shared-buffer blit
+before presentation when capture is requested. The same command buffer orders
+render, blit, presentation and completion. A 2D blit uses zero bytes per image,
+a 256-byte aligned row pitch and arm64 caller-owned MTLOrigin and MTLSize
+copies. The writer strips padding and converts BGRA to RGBA only on completion.
+A missing drawable or absent presented-time receipt fails the native check.
+[Apple drawable capture](https://developer.apple.com/documentation/metal/reading-pixel-data-from-a-drawable-texture)
+
+The [window fixture](../scaffolding/examples/native_metal/README.md) gives the exact build and native commands. Debian 12 x86_64, Intel Core Ultra 9 285K, 24 logical CPUs with an 11.52-CPU cgroup limit, used the pinned Tower bootstrap, LLVM 19.1.7 and MacOSX11.3.sdk (archive SHA-256 cd4f08a75577145b8f05245a2975f7c81401d75e9535dcffbb879ee1deefcbf4). All seven arm64 objects built. Clang and LLD cross-linked all three windows and the pixel checker against the actual framework imports. The reference Clang message and the Tower texture blit use caller-owned 24-byte origin and size copies in x5/x6, destination buffer in x7, and offset, row pitch and zero image stride on the stack. The existing offscreen disassembly gates still found one objc_msgSend and no extra branch per draw, indirect draw and dispatch wrapper. Independent touches to objects, selected runtime and SDK linker inputs each relinked the applicable executables once, then make was clean. The runtime-only edit left guest objects clean. An early AppKit compile exposed a missing CATransaction header. The final host includes it.
+
+Four Tower tests passed (drawable_capture, readback_layout, raw_device and metal_arm64). On Linux, both release and ASan pixel checkers accepted 2,048 vertex-color pixels and 2,048 perspective pixels. The latter comprised 1,888 clear and 160 nearest covered samples, including the four perspective probes 29/60/34/58. Swapped colors failed at (8,4) and a truncated file failed the alpha check. CPU reference SHA-256 values are dbd33a51a2f6a24bea0dbbf5c6c1192dd4cb03f94a1a751d38bb8b8aa359272c (vertex color), b612a59bbe15625b8831926db93823e517f118a2dac45e64e3b1f2ceeb9c47ed (perspective) and e98131bb0d205c7e4b198feca209cb9d8b6aa3ba0f9d40b553dbbcd42b189b9d (indirect). The Linux perspective generator uses the existing rational CPU oracle. A CPU replay checks the oracle and file transport only.
+
+Three alternating warm offscreen fixture compilations at one worker took 0.27/0.71/0.29 s wall before the shared-submit extraction and 0.36/0.31/0.36 s after. User+system CPU ranged from 0.27 to 0.31 s before and 0.30 to 0.35 s after, peak RSS 119,932–120,336 and 121,248–121,752 KiB respectively. This also covers the new pipeline checks and readback ordering. The new window provider took 0.28/0.33/0.28 s wall at one worker and 0.29/0.32/0.30 s at four. Both settings emitted object SHA-256 ce1bd40314408bcce7db192b4bc86b8808a0b329d8c1ff4f6f589a1980a11ff9. One worker used 116,016–116,688 KiB peak and four used 121,012–121,764 KiB. These compile-time samples do not establish GPU throughput.
+
+The arm64 macOS execution gate exited 2 on this Linux worker. MSL compilation by the device, its identity/driver, on-device command completion, guarded count 3, drawable pixels, presented time and Apple ASan execution remain open. The existing macOS workflow exercises them on its normal main-branch trigger. The window and encoding calls are single-threaded on the AppKit thread. No hardware performance result is available.
+
+Rebased implementation 2cbd0c47ebfac416298622901d0b0b3fdb664320 at canonical b0215100c7235b2dcee12096803240fa584952a1 had merge tree 78f4085261d2ab8c4f411684dc213d3e8421452d. A fresh git archive of that tree reproduced all seven Mach-O objects, all three linked windows and the linked checker byte for byte. The pinned compiler and runtime were 45cf8ad4 and b1081ebb (SHA-256 prefixes). The first replay incorrectly combined Tower test discovery with a cross-target compile option and stopped. Using `towerc --test INPUT --bedrock scaffolding/bedrock.tower --foundation scaffolding/foundation.tower` passed all four files on Linux. The offscreen Mach-O build, raw-wrapper disassembly and sanitizer instrumentation checks passed again. The [Metal Shading Language specification](https://developer.apple.com/metal/Metal-Shading-Language-Specification.pdf) sections 5.1.10, 5.4 and 5.7 describe entry-point host names, fragment-input interpolation and vertex/fragment signature matching. The flat fragment target uses a named uint varying and flat interpolation on the fragment input.
+
+### Flat and uniform public indirect draws on an offscreen Metal target
+
+The shared GPU declarations and public indirect main are byte-identical to d5b14635440a12964a3920a13c84f91b643e2deb. Host 2 rebased its worker changes onto 0ab56d2f. The original offscreen fixture covered a different kernel and only a synthetic fragment uniform. The revised check compiles the original application and a second copy with only its documented flat_color switch changed to false. Both load the same native_metal/draw.metal as the window. The test supplies the offscreen begin/present endpoints. The unchanged guest records every bind, dispatch, draw, copy and guard expectation. A separate palette test binds offset 0 then 256 at fragment slot 1 with different four-byte values to expose a dropped offset.
+
+The optimized guest IR for both modes shows compute group 0, binding 0, offset 256 and size 4, followed by dispatch (1,1,1), end compute, transition and indirect draw at byte 256. The compiled public kernel uses one thread per group. Uniform mode additionally binds group 0, fragment binding 1, offset 0 and size 4. The fragment entry reads a single uint there. The target Metal setBuffer method accepts an object, offset and index. The provider checks the declared range against buffer length and the shader's scalar access stays within it. The secondary add_two test still exercises a two-thread local size and two workgroups. Both public guests register the original prefix at [0,256), trailing args and suffix at [260,284), and vertex count at 256. After the command buffer has completed, the fixture retains the frame long enough to write the staging buffer and full RGBA surface. The Mac workflow checks both files for each release and ASan run before timing the older draw fixture.
+
+Using the pinned Tower compiler 45cf8ad4, Linux x64 CPU runtime and the existing shader_indirect fixture/draw_color sources, the commands flat-zero 720 450 and triangle 720 450 each emitted 1,296,000 bytes with SHA-256 e98131bb0d205c7e4b198feca209cb9d8b6aa3ba0f9d40b553dbbcd42b189b9d and 2006e2dde3b82170c733d17bd4f8e72dbe634cebc7e175b675a070b706b9dfb3 respectively. The three command emitted 284 bytes with SHA-256 4517dfe9dea6c8ad7ff2cf883dbdcadbcedf77b7c2e16e3552d7447f872f5584. A second CPU replay using the retained previous fixture binary produced identical files.
+
+The [native check and commands](../scaffolding/library/graphics/metal/README.md) run on the repository's normal workflow. On Debian 12 x86_64, Core Ultra 9 285K, 24 visible CPUs, 11.52 CPUs of quota, LLVM/Clang 19.1.7, one Tower worker and the macOS 11.3 SDK, the release fixture, flat and uniform executables cross-linked against the SDK. The three raw wrappers still had a single objc_msgSend branch each. ASan instrumentation checks passed for each guest and runtime object. Four existing Tower tests passed on Linux. Linux arm64-Mach-O object generation for the same native.tower fixture took 0.37/0.37/0.37 s wall before the palette edit and 0.36/0.36/0.36 s after (warm file cache, user+system 0.35-0.36 s, peak RSS 121,212-121,696 and 121,116-121,192 KiB). Building the entire fixture set took 1.33 s before and 2.64 s with the two extra guest applications and their ASan variants (1.32/2.63 s CPU, 122,104/122,092 KiB peak). The new capture unit produced identical objects with one and four compiler workers in 0.32/0.33 s wall (114,124/118,844 KiB peak). Mac device selection, MSL compilation, actual GPU readbacks, ASan execution and encoding time remain outstanding. The native gate exited 2 on Linux.
+
+A clean archive of implementation 6de93f7126cbdec273ccb56a39f659464873fded, tree a560e0a3f7545aee0d399111c3685d98e0e16378 on main 0ab56d2fa8f98f165fc8a7302b76e70184fdfd70, repeated the workflow's relative-path build. The cross-linked flat and uniform executables were byte-identical at both roots (SHA-256 ebdadd85bb7c96da31d1e734e93e6152b71c10adb0594e2fc83cad5e76017ad7 and 13815d75f48c3daddaa5db1194f4c1fb23b59b1fe31750ef9695716b077a1d10). The older combined fixture's whole-file comparison failed after relocation. Its private function symbols include the absolute Tower module path, and ASan records the path of its input bitcode. Comparing the unlinked __TEXT,__text sections individually showed identical machine code for all eight release and ASan objects. The clean package passed its input and output checksums, all four focused Tower tests passed again, and the seven existing window objects reproduced the prior handoff exactly. On the CPU, flat and uniform each covered 162,000 pixels, with 99,554 uniform pixels reading the supplied fragment color. These counts describe the reference files.
+
 ### Native same-unit edits with distinct arguments to a shared staged leaf
 
 Host 4, assignment `70e5cf70-4854-413e-a0a9-ccd9699da1cf`. Changing one

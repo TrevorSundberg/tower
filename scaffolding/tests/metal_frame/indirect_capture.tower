@@ -1,0 +1,51 @@
+import tower;
+import library.graphics.gpu;
+import library.graphics.metal.raw_commands;
+import library.graphics.metal.frame_objects;
+import library.graphics.metal.frame_submit;
+
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fwrite(data: u8*, size: usize, count: usize, file: void*): usize;
+extern fn fclose(file: void*): i32;
+
+fn save(path: u8*, bytes: u8*, size: usize): bool {
+    if bytes == null { return false; }
+    var file = fopen(path, "wb");
+    if file == null { return false; }
+    var wrote = fwrite(bytes, 1, size, file);
+    return fclose(file) == 0 && wrote == size;
+}
+
+export fn gpu_begin_frame(width: u32, height: u32, format: u32): GpuFrame* {
+    var handle = metal_offscreen_frame(width, height, format);
+    metal_require(handle != null, "Cannot open offscreen Metal application frame");
+    var device = metal_native_frame(handle).device;
+    var name = metal_get(NSString*, MTLDevice, device, "name");
+    puts("Offscreen Metal device"); puts(metal_get(u8*, NSString, name, "UTF8String"));
+    puts("Offscreen Metal registryID"); fflush(null); print(metal_get(u64, MTLDevice, device, "registryID"));
+    return handle;
+}
+
+fn capture(frame: MetalFrame*): bool {
+    // The application registered its count on the staging copy of the packet.
+    var count = frame.last_check;
+    if count == null || !count.vertex_count || frame.width != 720 || frame.height != 450 { return false; }
+    var packet = metal_get(u8*, MTLBuffer, count.buffer, "contents");
+    var packet_size = metal_get(usize, MTLBuffer, count.buffer, "length");
+    if !save("arguments.bin", packet, packet_size) { return false; }
+    var pitch = frame.width * sizeof(u32);
+    var size = pitch * frame.height;
+    var pixels = alloc(u8, size);
+    if pixels == null { return false; }
+    defer free(pixels);
+    return metal_read_pixels(frame, pixels, size, pitch) && save("surface.rgba", pixels, size);
+}
+
+// Replace only the two host endpoints. All encoding calls come from the guest.
+export fn gpu_present(handle: GpuFrame*): void {
+    var frame = metal_native_frame(handle);
+    var ok = metal_submit(frame) && capture(frame);
+    metal_dispose(frame);
+    metal_require(ok, "Offscreen Metal submit, guard check or capture failed");
+    puts("Metal command buffer completed");
+}

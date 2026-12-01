@@ -117,21 +117,24 @@ readback from the acquired surface. The Vulkan vertex-stream examples and
 uniform fragment binding remain open. [Build and hardware check](../../examples/native_gpu_indirect/README.md)
 
 The Windows x64 D3D12 frame provider runs the same indirect application
-offscreen. Its test host selects the adapter and bytecode and checks the
-completed count, guards and full image. Host 11 qualified the Windows
-executable on an RTX 4060 Ti through Wine and vkd3d-proton. A native
-Windows WARP receipt remains open. [Source, link and run instructions](d3d12/README.md#run-the-shared-indirect-frame)
+offscreen. The Windows WARP and Wine/vkd3d-proton runs on an RTX 4060 Ti
+matched the completed vertex count, guards and full image. [Windows WARP run](https://github.com/TrevorSundberg/tower/actions/runs/46581085202) · [Build and run instructions](d3d12/README.md#run-the-shared-indirect-frame)
+
+The arm64 Metal provider creates native resources and pipelines, loads MSL,
+encodes the draw and compute work, submits it and checks readback. The Cocoa
+window links all three unchanged example programs and captures the acquired
+Metal drawable. Cross-build and CPU reference checks passed. Native pixels
+are checked by the macOS workflow. [Metal provider](metal/README.md) · [Cocoa window](../../examples/native_metal/README.md)
 
 Windows x64 recording uses the native COM vtable defined in DirectX-Headers
 61c77189. The recording test supplies its own vtable and checks all arguments.
 Apple arm64 recording uses the Metal selectors defined by metal-cpp 8cdde68a.
 The optimized Darwin calls pass two 24-byte MTLSize values by reference to
 caller-owned copies, matching Clang for arm64. Intel macOS requires stack
-arguments for this call and needs a separate implementation. Native device
-creation and device execution of these providers still need qualification.
-The native driver can resolve disjoint provider declarations
-before linking and diagnose unsupported combinations. An application can
-import the raw API for its selected backend and borrow the same
+arguments for this call and needs a separate implementation.
+The native driver resolves disjoint provider declarations before linking and
+diagnoses unsupported combinations. An application can import the raw API
+for its selected backend and borrow the same
 resources when it uses a platform-specific operation.
 
 The [D3D12 device declarations](d3d12/raw_device.tower) expose

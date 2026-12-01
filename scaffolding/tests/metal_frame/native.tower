@@ -1,0 +1,158 @@
+import tower;
+import library.graphics.gpu;
+import library.graphics.gpu_readback;
+import library.graphics.metal.raw_commands;
+import library.graphics.metal.raw_device;
+import library.graphics.metal.gpu_commands_arm64;
+import library.graphics.metal.frame_objects;
+import library.graphics.metal.frame_resources;
+import library.graphics.metal.frame_encoding;
+import library.graphics.metal.frame_arm64;
+import library.graphics.vulkan.readback_rows;
+import library.graphics.vulkan.readback_oracle;
+
+fn clear_reference(): bool {
+    var handle = gpu_begin_frame(2, 2, GpuRgba8Unorm);
+    if handle == null { return false; }
+    var frame = metal_native_frame(handle); defer metal_dispose(frame);
+    var name = metal_get(NSString*, MTLDevice, frame.device, "name");
+    puts("Selected Metal device"); puts(metal_get(u8*, NSString, name, "UTF8String"));
+    puts("Selected registryID (decimal)"); print(metal_get(u64, MTLDevice, frame.device, "registryID"));
+    var pass = gpu_begin_render(handle, 3351057);
+    if pass == null || gpu_begin_compute(handle) != null || metal_submit(frame) { return false; }
+    gpu_end_render(pass);
+    var pixels: u8[32]; var capacity = sizeof(decltype(pixels));
+    fill(&pixels[0], ReadbackGuard, capacity);
+    if metal_read_pixels(frame, &pixels[4], 24, 12) || !metal_submit(frame) || metal_submit(frame) { return false; }
+    if metal_read_pixels(frame, &pixels[4], 19, 12) || metal_read_pixels(frame, &pixels[4], 24, 7)
+        || !readback_compare("GPU rejected span/pitch", &pixels[0], capacity, readback_guard_hex()) { return false; }
+    return metal_read_pixels(frame, &pixels[4], 24, 12)
+        && readback_compare("GPU clear, pitch 12", &pixels[0], capacity, readback_gpu_hex());
+}
+
+struct Scissor { x: usize; y: usize; width: usize; height: usize; }
+// Both 4-byte fragment bindings use the same Metal buffer. The second color
+// starts on a 256-byte boundary and the first remains live for the direct draw.
+struct FixtureColors { first: u32[256 / sizeof(u32)]; second: u32; }
+fn right_column(pass: GpuRenderPass*): void {
+    var send = bits(function(void, MTLRenderCommandEncoder*, ObjcSelector*, Scissor), objc_msgSend);
+    var rect: Scissor = {x: 1, y: 0, width: 1, height: 2};
+    send(metal_render_encoder(pass), sel_registerName("setScissorRect:"), rect);
+}
+
+// Cycle only the recording loop. Completion and byte comparisons below gate
+// publication of each sample. mach_absolute_time uses one host clock for both.
+extern fn mach_absolute_time(): u64;
+extern fn sdk_draw_batch(encoder: MTLRenderCommandEncoder*, draws: u32): void;
+fn draw_compute(native_loop: bool, draws: u32, elapsed: u64*, registry: u64*): bool {
+    var handle = gpu_begin_frame(2, 2, GpuRgba8Unorm);
+    if handle == null { return false; }
+    var frame = metal_native_frame(handle); defer metal_dispose(frame);
+    var id = metal_get(u64, MTLDevice, frame.device, "registryID");
+    if *registry != 0 && *registry != id { puts("Metal default device changed"); return false; }
+    *registry = id;
+    var shader = gpu_shader(handle, "draw");
+    if shader == null { return false; }
+    var stream: GpuVertexStream = {format: GpuFloat32, location: 0, offset: 0, stride: convert(u32, sizeof(f32))};
+    var raster = gpu_render_pipeline(handle, shader, "cover", shader, "color", GpuTriangleList, &stream, 1);
+    var compute = gpu_compute_pipeline(handle, shader, "add_two");
+    if raster == null || compute == null { return false; }
+
+    // A four-lane launch changes all four indirect words. The final three
+    // lanes wrap into the required instance count and zero base offsets.
+    var packet: u32[6] = {2779096485, 1, 4294967295, 4294967294, 4294967294, 1515870810};
+    var length = sizeof(decltype(packet));
+    var indirect = gpu_buffer(handle, GpuStorage | GpuIndirect | GpuCopySource, length, bits(void*, &packet[0]));
+    var staging = gpu_buffer(handle, GpuMapRead | GpuCopyDestination, length, null);
+    var positions: f32[3] = {-1.0, 3.0, -1.0};
+    var xy = gpu_buffer(handle, GpuVertex, sizeof(decltype(positions)), bits(void*, &positions[0]));
+    var colors: FixtureColors = default;
+    colors.first[0] = 255;
+    colors.second = 65280;
+    var palette = gpu_buffer(handle, GpuUniform, sizeof(FixtureColors), bits(void*, &colors));
+    if indirect == null || staging == null || xy == null || palette == null { return false; }
+
+    var dispatch = gpu_begin_compute(handle);
+    if dispatch == null || metal_compute_encoder(dispatch) == null { return false; }
+    var invalid: MTLSize = {width: 0, height: 1, depth: 1};
+    var local: MTLSize = {width: 2, height: 1, depth: 1};
+    if metal_set_pipeline_local_size(compute, invalid) || !metal_set_pipeline_local_size(compute, local) { return false; }
+    gpu_set_compute_pipeline(dispatch, compute);
+    gpu_bind_compute_buffer(dispatch, compute, 0, 0, indirect, convert(u64, sizeof(u32)), convert(u64, sizeof(DrawArguments)));
+    gpu_dispatch(dispatch, 2, 1, 1);
+    gpu_end_compute(dispatch);
+    gpu_compute_to_indirect(handle, indirect);
+    var pass = gpu_begin_render(handle, 0);
+    if pass == null { return false; }
+    gpu_set_render_pipeline(pass, raster);
+    gpu_set_vertex_buffer(pass, 0, xy);
+    gpu_bind_render_buffer(pass, raster, 0, 1, palette, 0, convert(u64, sizeof(u32)));
+    var begin = mach_absolute_time();
+    if native_loop {
+        sdk_draw_batch(metal_render_encoder(pass), draws);
+    } else {
+        for (var n: u32 = 0; n < draws; n++) { gpu_draw(pass, 3, 1, 0, 0); }
+    }
+    var duration = mach_absolute_time() - begin;
+    right_column(pass);
+    gpu_bind_render_buffer(pass, raster, 0, 1, palette, convert(u64, sizeof(decltype(colors.first))), convert(u64, sizeof(u32)));
+    gpu_draw_indirect(pass, indirect, convert(u64, sizeof(u32)));
+    gpu_end_render(pass);
+    gpu_copy_buffer(handle, indirect, 0, staging, 0, convert(u64, length));
+    var wanted: u32[6] = {2779096485, 3, 1, 0, 0, 1515870810};
+    gpu_expect_bytes(handle, staging, 0, bits(void*, &wanted[0]), length);
+    wanted[1] = 0;
+    gpu_report_vertex_count(handle, staging, convert(u64, sizeof(u32)));
+    if !metal_submit(frame) { return false; }
+    var pixels: u8[16];
+    var ok = metal_read_pixels(frame, &pixels[0], sizeof(decltype(pixels)), 8)
+        && readback_compare("Completed direct red and computed indirect green", &pixels[0], sizeof(decltype(pixels)),
+            "ff0000ff00ff00ffff0000ff00ff00ff");
+    if ok { *elapsed = duration; }
+    return ok;
+}
+
+fn frame_lifetime_checks(): bool {
+    // A partially recorded frame can be discarded while another frame lives.
+    var abandoned = gpu_begin_frame(2, 2, GpuRgba8Unorm);
+    if abandoned == null { return false; }
+    var rejected = gpu_begin_frame(2, 2, GpuRgba8Unorm);
+    var opened = gpu_begin_compute(abandoned) != null;
+    metal_dispose(metal_native_frame(abandoned));
+    if rejected == null { return false; }
+    var frame = metal_native_frame(rejected); defer metal_dispose(frame);
+    if !opened || gpu_shader(rejected, "does_not_exist") != null { return false; }
+    var initial: u32 = 7;
+    var readback = gpu_buffer(rejected, GpuMapRead, sizeof(u32), bits(void*, &initial));
+    if readback == null { return false; }
+    var mismatch: u32 = 3;
+    gpu_expect_bytes(rejected, readback, 0, bits(void*, &mismatch), sizeof(u32));
+    if metal_submit(frame) { return false; }
+    // Exercise the neutral close on a separate command stream.
+    var final_frame = gpu_begin_frame(2, 2, GpuRgba8Unorm);
+    if final_frame == null { return false; }
+    var clear = gpu_begin_render(final_frame, 0);
+    if clear == null { metal_dispose(metal_native_frame(final_frame)); return false; }
+    gpu_end_render(clear);
+    gpu_present(final_frame);
+    return true;
+}
+
+export fn tower_metal_fixture(argc: i32, argv: u8**): i32 {
+    var ticks: u64 = 0; var registry: u64 = 0;
+    if !readback_controls() || !clear_reference() || !draw_compute(false, 1, &ticks, &registry) || !frame_lifetime_checks() { return 1; }
+    puts("Metal clear, draw, compute, indirect, copy and completion passed");
+    if argc == 1 { return 0; }
+    if argc != 2 || strcmp(argv[1], "--measure") != 0 { return 2; }
+    var draws: u32 = 1024;
+    puts("Timed direct draws per sample"); print(draws);
+    for (var pair: u32 = 0; pair < 4; pair++) {
+        for (var side: u32 = 0; side < 2; side++) {
+            var sdk = ((pair + side) & 1) != 0;
+            if !draw_compute(sdk, draws, &ticks, &registry) { return 1; }
+            puts(sdk ? "SDK encoding ticks" : "Tower encoding ticks"); print(ticks);
+        }
+    }
+    puts("Timed Metal registryID"); print(registry);
+    return 0;
+}

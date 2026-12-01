@@ -1,0 +1,13 @@
+import tower;
+import library.testing;
+import drawable_capture;
+
+test() {
+    assert(metal_capture_pitch(64, 32) == 256);
+    assert(metal_capture_pitch(720, 450) == 3072);
+    assert(metal_capture_pitch(0, 1) == 0);
+    assert(metal_capture_pitch(1, 0) == 0);
+    var maximum = ~convert(usize, 0);
+    assert(metal_capture_pitch(maximum / sizeof(u32), 1) == 0);
+    assert(metal_capture_pitch(1, maximum / 256 + 1) == 0);
+}

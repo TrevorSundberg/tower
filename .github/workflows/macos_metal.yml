@@ -1,0 +1,88 @@
+name: Native arm64 Metal frame
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/macos_metal.yml'
+      - 'scaffolding/library/graphics/metal/**'
+      - 'scaffolding/library/graphics/gpu*.tower'
+      - 'scaffolding/library/graphics/draw_arguments.tower'
+      - 'scaffolding/library/graphics/vulkan/readback_oracle.tower'
+      - 'scaffolding/library/graphics/vulkan/readback_rows.tower'
+      - 'scaffolding/tests/metal_frame/**'
+      - 'scaffolding/examples/native_metal/**'
+      - 'scaffolding/examples/playground_indirect/main.tower'
+      - 'scaffolding/examples/playground_vertex_color/main.tower'
+      - 'scaffolding/examples/shader_vertex_color/webgpu/perspective/main.tower'
+      - 'scaffolding/examples/shader_vertex_color/*oracle.tower'
+      - 'scaffolding/examples/shader_vertex_color/window_reference.tower'
+      - 'bootstrap/linux-x64/**'
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y llvm-19
+          PATH="/usr/lib/llvm-19/bin:$PATH" scaffolding/tests/metal_frame/package.sh build/metal-package
+      - name: Compile the three application entry points unchanged
+        run: |
+          out=build/metal-window
+          mkdir -p "$out"
+          PATH="/usr/lib/llvm-19/bin:$PATH" make -C "$out" -f "$PWD/scaffolding/examples/native_metal/Makefile" -j2 objects
+          receipt=build/metal-package/window
+          mkdir "$receipt"
+          cp "$out"/{indirect,vertex_color,perspective,pixels,runtime,indirect.asan,runtime.asan}.o "$receipt/"
+          git rev-parse HEAD > "$receipt/revision"
+          (cd "$receipt" && sha256sum *.o revision > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: metal-objects
+          path: build/metal-package/
+          if-no-files-found: error
+
+  metal:
+    needs: package
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        id: objects
+        with:
+          name: metal-objects
+          path: build/metal-package
+      - run: scaffolding/tests/metal_frame/check_native.sh build/metal-package
+      - name: Check the presented Metal drawables
+        if: ${{ !cancelled() && steps.objects.outcome == 'success' }}
+        run: scaffolding/examples/native_metal/check_window.sh build/metal-package/window
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-metal-results
+          path: |
+            build/metal-package/*.txt
+            build/metal-package/*.s
+            build/metal-package/*.inputs
+            build/metal-package/*.log
+            build/metal-package/revision
+            build/metal-package/*-release/surface.rgba
+            build/metal-package/*-release/arguments.bin
+            build/metal-package/*-asan/surface.rgba
+            build/metal-package/*-asan/arguments.bin
+            build/metal-package/window/*.txt
+            build/metal-package/window/*.log
+            build/metal-package/window/*.rgba
+            build/metal-package/window/*.inputs
+          if-no-files-found: error

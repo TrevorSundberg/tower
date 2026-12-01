@@ -1,0 +1,55 @@
+import tower;
+import library.graphics.gpu;
+import library.graphics.metal.raw_commands;
+import library.graphics.metal.raw_device;
+import library.graphics.metal.frame_objects;
+import library.graphics.metal.frame_submit;
+import library.graphics.metal.drawable_capture;
+
+extern fn window_drawable(width: u32, height: u32): CAMetalDrawable*;
+extern fn window_capture_path(): u8*;
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fwrite(data: u8*, size: usize, count: usize, file: void*): usize;
+extern fn fclose(file: void*): i32;
+
+export fn gpu_begin_frame(width: u32, height: u32, format: u32): GpuFrame* {
+    metal_require(format == GpuRgba8Unorm && width != 0 && height != 0, "Invalid Metal window extent or format");
+    var handle = metal_begin_drawable(window_drawable(width, height));
+    metal_require(handle != null, "Cannot acquire the Metal window drawable");
+    var frame = metal_native_frame(handle);
+    metal_require(frame.width == convert(usize, width) && frame.height == convert(usize, height),
+        "Drawable pixels differ from the requested extent");
+    return handle;
+}
+
+fn save_capture(frame: MetalFrame*, capture: MetalCapture*, path: u8*): bool {
+    var data = metal_get(u8*, MTLBuffer, capture.buffer, "contents");
+    if !frame.completed || data == null { return false; }
+    var file = fopen(path, "wb");
+    if file == null { return false; }
+    var ok = true;
+    var bytes = frame.width * sizeof(u32);
+    for (var y: usize = 0; y < frame.height && ok; y++) {
+        var row = data + y * capture.pitch;
+        if frame.color_format == MetalBgra8 {
+            // This frame-private staging buffer has no remaining GPU reader.
+            for (var x: usize = 0; x < bytes; x += sizeof(u32)) {
+                var blue = row[x]; row[x] = row[x + 2]; row[x + 2] = blue;
+            }
+        }
+        ok = fwrite(row, 1, bytes, file) == bytes;
+    }
+    return fclose(file) == 0 && ok;
+}
+
+export fn gpu_present(handle: GpuFrame*): void {
+    var frame = metal_native_frame(handle);
+    var path = window_capture_path();
+    var capture: MetalCapture = default;
+    var ok = path == null || metal_capture_drawable(frame, &capture);
+    ok = ok && metal_submit(frame);
+    if ok && path != null { ok = save_capture(frame, &capture, path); }
+    metal_dispose(frame);
+    if ok { puts("Metal command buffer completed"); }
+    metal_require(ok, "Metal window submit, completion, or drawable capture failed");
+}

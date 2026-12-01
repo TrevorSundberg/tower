@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# From the repository root, on Linux x64 with LLVM 19 on PATH.
+set -euo pipefail
+out=${1:?usage: package.sh output-directory}
+mkdir -p "$out"
+kit=bootstrap/linux-x64
+testdir=scaffolding/tests/metal_frame
+guest=scaffolding/examples/playground_indirect/main.tower
+(cd "$kit" && sha256sum -c --quiet SHA256SUMS)
+git rev-parse HEAD > "$out/revision"
+sha256sum "$kit/towerc" "$kit/share/tower/runtime-macos-arm64.ll" "$testdir/draw.metal" \
+    "$guest" scaffolding/examples/native_metal/draw.metal > "$out/inputs.sha256"
+triple=arm64-apple-macos11
+flags=(--bedrock scaffolding/bedrock.tower --foundation scaffolding/foundation.tower --target "$triple" --jobs 1)
+"$kit/towerc" "$testdir/native.tower" "${flags[@]}" --library --emit object --optimized-ir "$out/fixture.ll" \
+    --depfile "$out/fixture.d" -o "$out/fixture.o"
+llvm-objdump --macho --disassemble --no-show-raw-insn "$out/fixture.o" > "$out/fixture.dis"
+for call in gpu_draw gpu_draw_indirect gpu_dispatch; do
+    listing="$out/$call.dis"
+    llvm-objdump --macho --disassemble --no-show-raw-insn --dis-symname "_$call" "$out/fixture.o" > "$listing"
+    grep -Eq '[[:space:]](b|bl)[[:space:]]+_objc_msgSend$' "$listing"
+    if [[ $(grep -Ec '[[:space:]](b|bl|br|blr)[[:space:]]' "$listing") != 1 ]]; then
+        echo "Unexpected recording call or branch in $call" >&2
+        exit 1
+    fi
+done
+# Compile the published flat application verbatim. Change only its documented
+# flat_color switch in the uniform control, using the same provider and asset.
+[[ $(grep -cFx 'var flat_color = true;' "$guest") == 1 ]] || { echo 'Expected one flat_color switch in the indirect example' >&2; exit 1; }
+sed 's/^var flat_color = true;$/var flat_color = false;/' "$guest" > "$out/uniform.tower"
+"$kit/towerc" "$testdir/indirect_capture.tower" "${flags[@]}" --library --emit llvm-optimized -o "$out/capture.ll"
+for scene in flat uniform; do
+    source_file=$guest
+    if [[ $scene == uniform ]]; then source_file=$out/uniform.tower; fi
+    "$kit/towerc" "$source_file" "${flags[@]}" --emit llvm-optimized -o "$out/$scene.guest.ll"
+    llvm-link "$out/$scene.guest.ll" "$out/capture.ll" -o "$out/$scene.linked.bc"
+    opt -verify-each -passes='default<O2>' "$out/$scene.linked.bc" -o "$out/$scene.bc"
+    llc -mtriple="$triple" -relocation-model=pic -filetype=obj "$out/$scene.bc" -o "$out/$scene.o"
+done
+for module in fixture flat uniform; do llvm-nm --undefined-only "$out/$module.o"; done | sort -u > "$out/undefined.txt"
+
+# Retain the actual runtime definitions reached by this object.
+exports=$(sed -n '/^_tower_metal_/d;s/^_\(tower_.*\)/\1/p' "$out/undefined.txt" | paste -sd , -)
+test -n "$exports"
+opt -passes=internalize,globaldce -internalize-public-api-list="$exports" \
+    "$kit/share/tower/runtime-macos-arm64.ll" -o "$out/runtime.bc"
+llc -mtriple="$triple" -relocation-model=pic -filetype=obj "$out/runtime.bc" -o "$out/runtime.o"
+
+# Instrument both the emitted Tower code and the linked runtime for the
+# second native run. The normal object/disassembly remains the optimized build.
+for module in fixture.ll flat.bc uniform.bc runtime.bc; do
+    name=${module%.*}
+    opt -verify-each -passes=forceattrs,asan -force-attribute=sanitize_address \
+        "$out/$module" -o "$out/$name.asan.bc"
+    llc -mtriple="$triple" -relocation-model=pic -filetype=obj "$out/$name.asan.bc" -o "$out/$name.asan.o"
+    llvm-nm --undefined-only "$out/$name.asan.o" > "$out/$name.asan-imports"
+    grep -q '__asan_report_' "$out/$name.asan-imports"
+done
+(cd "$out" && sha256sum {fixture,flat,uniform,runtime}{,.asan}.o uniform.tower fixture.d inputs.sha256 revision > SHA256SUMS)
