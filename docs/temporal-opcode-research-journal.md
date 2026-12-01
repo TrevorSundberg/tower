@@ -173998,3 +173998,11 @@ libraries. In an isolated path containing spaces, touching each input
 independently caused one relink of each affected executable, then a clean
 invocation. The runtime-only touch left object hashes intact. Touching the
 native oracle object also relinked its executable once.
+
+**Merged source.** Local commit `71473527e485cac135758c0dda91cd33d2a3ddb1`
+includes published main `4eb37ac7ecc19d98f63df293c8ce7264b6743cc2`.
+A new output directory reproduced the three guest objects, shared provider
+object, two SPIR-V and HLSL stages and both CPU images byte for byte. Four
+compiler jobs emitted the same unchanged guest object as one. The three
+freshly linked Windows executables on Wine matched all three earlier captures.
+The source bundle and checksummed archive accompany assignment 40ce8c87.
