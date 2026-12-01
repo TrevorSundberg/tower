@@ -156,7 +156,9 @@ fn driver_shader_binary(request: DriverRequest*, format: ShaderArtifact, tools: 
     if status != 0 { return status; }
     if !driver_spirv_stage(binary, &hlsl) { return 1; }
     defer driver_platform_remove(hlsl.data);
-    var cross: u8*[8] = {tools.cross, spv.data, "--hlsl", "--shader-model", "50", "--output", hlsl.data, null};
+    // HLSL 5.0 drops descriptor sets. Register spaces require 5.1.
+    var model = request.options.indexed_storage == null ? "50" : "51";
+    var cross: u8*[8] = {tools.cross, spv.data, "--hlsl", "--shader-model", model, "--output", hlsl.data, null};
     status = driver_platform_run_status(&cross[0]);
     if status != 0 { driver_error("SPIRV-Cross failed for ", source); return status; }
     var compile: u8*[11] = {"/usr/bin/env", tools.library_env.data, tools.dxc, "-T", "cs_6_0", "-E", "main", "-Fo", binary, hlsl.data, null};
@@ -220,11 +222,11 @@ fn driver_package_shader(request: DriverRequest*, program: SemanticProgram*): i3
     var indexed: IndexedWordStorage* = null;
     var coordinates = options.indexed_storage;
     if coordinates != null {
-        if asset.format == ShaderArtifact.D3D12Dxil {
-            driver_error("Indexed word storage requires a Vulkan or WebGPU provider", ""); return 1;
-        }
         if !shader_coordinate(&coordinates, *":", &layout.group) || !shader_coordinate(&coordinates, 0, &layout.binding) {
             driver_error("Expected --indexed-storage group:binding as decimal u32 values, got ", options.indexed_storage); return 1;
+        }
+        if asset.format == ShaderArtifact.D3D12Dxil && layout.group >= D3D12SystemReservedSpaceStart {
+            driver_error("D3D12 register space reserved for the system: ", options.indexed_storage); return 1;
         }
         indexed = &layout;
     }
@@ -263,7 +265,10 @@ fn driver_package_shader(request: DriverRequest*, program: SemanticProgram*): i3
     var status = driver_shader_binary(request, asset.format, &tools, &code, binary.data);
     if status != 0 { driver_error("Cannot finalize shader ", asset.module); return status; }
     if !driver_read_file(binary.data, &data) || !shader_package_manifest(&metadata, &asset, data.data, data.length, stage, local, indexed, graphics) {
-        driver_error("Invalid finalized shader for ", asset.module); return 1;
+        if asset.format == ShaderArtifact.D3D12Dxil && indexed != null {
+            driver_error("Expected cs_6_0 DXIL with one raw UAV at group:binding ", options.indexed_storage);
+        } else { driver_error("Invalid finalized shader for ", asset.module); }
+        return 1;
     }
     if !driver_spirv_stage(receipt.data, &manifest) { return 1; }
     defer driver_platform_remove(manifest.data);

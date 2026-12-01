@@ -2,7 +2,7 @@
 
 An offline compute package can bind the pointer parameter of an exported
 `fn(u32*): void` to a runtime array of four-byte unsigned words. Supply the decimal group and
-binding to the selected Vulkan or WebGPU target with `--indexed-storage G:B`.
+binding to the selected Vulkan, WebGPU or D3D12 target with `--indexed-storage G:B`.
 The package records those coordinates and `addressing=indexed` in its pinned
 manifest. Use `shader_storage_matches` with the expected `IndexedWordStorage`
 when checking it at installation. Omitting the option selects the existing scalar
@@ -134,6 +134,18 @@ manifest pin `9a2e72a500e53968c0387d199264641a94bbfd827ef41430e2dce385511a84cc`.
 Both assignments produce the two CPU packet hashes above. The worker packet
 contains the generated packages and a four-case replay with Vulkan call traces
 and refusal controls.
+
+## Dispatch the same guest on Windows D3D12
+
+The target-selected packager maps group to UAV register space and binding to
+register number. For `--target x86_64-pc-windows-msvc --api d3d12`, use the
+same compute stage options as above, the DXC shader SDK and a `.dxil` output.
+The original guest and shader bind u23 in space 3. The second fixture binds
+u7 in space 1. Both use a raw view of elements 0 through 3, dispatch (1,1,1)
+and copy all 28 bytes. The sample checks the DXIL binding and the serialized
+root table before submitting. The existing word preparation and Windows check
+exercise both CPU packet hashes above and reject mismatched packages, spaces
+and registers. [Linux preparation and Windows replay](../../../library/graphics/d3d12/README.md#surface-free-command-batches)
 
 ## Open the indexed project in the Playground
 

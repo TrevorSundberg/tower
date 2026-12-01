@@ -180534,3 +180534,109 @@ The two formatting and 90 core cases passed in the 87 s native lane; ASan passed
 Vast 10 returned repair `feece390-b026-4c9a-8958-3f3e26582fae` without a compatible guest. The manager verified the Git bundle at `31af8fe60`, all 11 evidence checksums in archive `a1fe3862809313567567931cb1019e0dd926844c88a92864e8622f9a43cc218a`, and byte equality between its console and the independently retrieved #229 console. The worker reported zero new sanitizer executions.
 
 Qualification `80af8946-be81-44af-9ba9-8ec44178159f` is queued on slot 2 for the #229 revision. The race-free startup must exit zero. The existing `tower-sanitizer-race-control` must report conflicting accesses to its shared counter in `work_kernel_execute` and return the configured race status (default 66). Then all three release fixtures must pass. Both controls and the fixtures use the candidate runner's ordinary security profile. The historical control has a [recorded race report](compiler_thread_milestone_c8555971.md). Production qualification remains open.
+### Indexed word coordinates in the D3D12 compute package
+
+Host 12, assignment `176132a9`, began on canonical `d2fede7b` with the
+nine-word command batch from `2761d8a4`. The two required Vulkan readbacks
+and the archive from assignment `eb059490` matched the supplied SHA-256
+manifest. All three source members of its indexed-words ZIP compared equal
+to the checkout. The previous driver refused the indexed D3D12 request.
+Translating the retained 3:23 SPIR-V with the existing HLSL 5.0 setting
+produced u23 in space 0. Changing just the HLSL dialect to 5.1 produced
+u23 in space 3, confirmed by DXC disassembly in both cases.
+
+The indexed finalizer uses HLSL 5.1 and DXV. The canonical package writer
+and pinned loader check the DXIL program and the PSV0 resource table for
+one raw UAV, its register space and both ends of its register interval.
+The word host uses those same build coordinates for its descriptor table
+and guest bind check. It deserializes the root blob and checks slot, visibility,
+descriptor kind, count, offset, space and register before passing the bytes
+to CreateRootSignature. The scalar package keeps its existing HLSL dialect.
+
+**Hardware evidence.** Wine 11's Vulkan renderer and its built-in D3D12
+implementation selected the NVIDIA GeForce RTX 4070 Ti, DXGI hardware flag
+0, PCI 10de:2782, NVIDIA 595.99.02. The initial DXGI factory call on the
+default Wine renderer returned DXGI_ERROR_UNSUPPORTED. The hardware run
+used private Xvfb and `WINE_D3D_CONFIG=renderer=vulkan`. No new SDK or
+translation layer was downloaded. The retained Vulkan captures came from
+the RTX 5060 Ti with driver 590.48.01. This compute example has no pixels.
+
+| Group, register | DXIL SHA-256 | Serialized UAV root | Fenced comparisons |
+| --- | --- | --- | --- |
+| 3, 23 | `2e6364ed65220cc988408b0f41713887f23f227bc07a0c120d7e49aa6fadf1d4` | space3, u23 | A and B, all 28 bytes |
+| 1, 7 | `168a90769834dc13ba3a9549885d13be3b6c5d70824873b5d770cd25cd0a95ca` | space1, u7 | A and B, all 28 bytes |
+
+Each list bound a four-element raw UAV starting at element zero, dispatched
+(1,1,1), copied 28 bytes and completed fence 1. The bytes matched the
+rebuilt Tower CPU writer and their respective returned Vulkan files.
+Bytes 12–27 also compared equal to each input. A (`fffffff0`) hashed to
+`42109dece82f475fa1dd6d34fc120b201409f4be7a2c9f9ca36d0954814906d9`
+and B (`12345678`) to
+`888bcc640485c6b0f5f18f88b0c6decec2ad4a1b4403534da9c291a04a2a4b6e`.
+Swapping the complete package in each direction and changing just the
+guest group or just its register returned 1 before dispatch and capture.
+The scalar stock, edited and restored guests reproduced their accepted
+304-byte digests and complete traces. The truncated module and swapped
+scalar package also returned 1 at the package check.
+
+**Build and SDK limits.** The clean Linux build used
+`bash playground/scripts/build_linux_x64.sh OUTPUT`, the verified
+`022e5350` bootstrap, four build lanes and Debian Clang/LLVM 19.1.7.
+The host had the shared LLVM library and GNU ar. Its LLVM development
+headers and llvm-ar executable were absent. The local SDK view supplied
+target macro lists derived from the exported LLVM registration symbols and
+used GNU ar for the archive operations. The Wine PE used the CI guest
+object, the Windows runtime and the provider's optimized Windows IR
+lowered to MinGW COFF. Linking the unmodified MSVC provider against
+the local MinGW import libraries lacked the MSVC `_fltused` symbol.
+The prepared MSVC objects are included for the ordinary Windows link.
+
+The installed Vulkan SDK 1.4.335.0 supplies DXC 1.10 (dev, 5123-3f85295c)
+and DXV. With this SDK, HLSL u4294967295 in space3 compiled to u0 in space3
+and passed DXV. The finalizer rejected the mismatched PSV0 binding and
+preserved the accepted output. The driver also rejects malformed coordinates
+and system-reserved register spaces beginning at 0xfffffff0. DXV accepted
+a trial with that reserved space before the explicit check was added.
+[Microsoft D3D12 constants](https://learn.microsoft.com/en-us/windows/win32/direct3d12/constants)
+
+**Cost and validation.** Three warm-filesystem processes per configuration
+on the Ryzen 5 5600X (6 cores, 12 logical CPUs, cgroup quota 11.52 CPUs)
+included compiler startup and all SDK subprocesses. For the scalar input,
+median wall/CPU at jobs 1 was 359/359 ms with the published `0323b8ae`
+driver and 353/353 ms with the candidate. At jobs 4 it was 383/394 and
+382/392 ms. Maximum RSS in KiB was 78220/77996 at jobs 1 and 84148/83900
+at jobs 4, respectively. All scalar bytes and receipts matched. Indexed
+3:23 took 357/356 and 380/391 ms with peaks 78392 and 83404 KiB. Reflection
+borrows the existing bytes and allocates no new buffers. No device timing
+was taken. Three rounds of concurrent compiler processes at jobs 1 and 4
+produced both expected DXILs and manifests. The seven package unit checks
+passed, including truncated PSV0 records and incompatible ranges.
+
+Linux LLVM ASan exercised packaging at jobs 4 and a separate reader of
+every truncated prefix of the 2,844-byte container. The same prefix and
+wrong-space probes passed UBSan on the Tower-generated C reflection unit.
+The full harness's `main` is reserved by the C generator, so its driver
+used the LLVM backend. The available GCC 12 TSan library exports memory
+interceptors under different names from LLVM 19. After binding the three
+instrumented memory calls to its exported interceptors, run 9 completed a
+jobs-4 package with the expected bytes. Six startup attempts reported an
+unexpected memory mapping and two exited on SIGSEGV without a diagnostic.
+These checks cover native compiler paths. GPU and Windows execution use the
+device receipt and SDK checks. The manager's normal Windows tooling run
+still needs to link the MSVC objects and run the indexed matrix on native
+WARP with its pinned DXC. The earlier WARP receipt covers scalar words.
+
+Both build commands, reflection dumps, link maps, run logs, independent
+oracle and returned Vulkan bytes are in the assignment packet.
+[Linux preparation and Windows replay](../scaffolding/library/graphics/d3d12/README.md#surface-free-command-batches)
+
+**Rebased verification.** The review applies to canonical `3911ddae`. A
+fresh build on that parent reproduced compiler SHA-256
+`097c3546c0f7bd52417575e805bb6be4570baf0d129c6d202a6fb51d330bc89d`.
+Rerunning preparation, linking and all 13 Wine cases in fresh capture
+directories reproduced the four indexed readbacks, three scalar readbacks
+and six refusals. Eleven focused package, submission, asset and recording
+tests passed. The count, shared, perspective and window providers compiled
+through their ordinary object or library entries. A broader test discovery
+also selected the transitive million-byte SHA-256 interpreter fixture.
+That run was stopped and the four named companions were run directly.
