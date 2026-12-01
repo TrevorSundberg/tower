@@ -172126,3 +172126,50 @@ The published Linux bootstrap passed the asset/binding and submission tests inde
 At `58bd9797`, Windows Server 2022 selected the Microsoft Basic Render Driver (DXGI software flag 2, WARP 6.2.20348.5756). The manager checked both artifact ZIPs against GitHub's published SHA-256 digests. The prepared provider object, 16 guest objects and their source programs, test matrix and seven reference files matched the reviewed worker inputs byte for byte. The Windows result ZIP had SHA-256 `9b8bf69d302439bee94c0ec367b0fc27c2524fb2b7a4537ddca5257cb79effda`. Its 14 full RGBA captures and 14 guarded packets matched the Wine/RTX 3070 captures and their Tower references. Both wrong-binding cases exited 1 with the binding diagnostic before either readback was written.
 
 Native FXC compiled the uniform fragment shader with its default optimization. The resulting bytecode had SHA-256 `6a6a1af7d41d1861c465ea1e7a19502f98e2f9e441cdf57b9c2e824812cc4a69` and declared one constant buffer at pixel register b0. The Wine run needed /Od for that shader. Native Windows hardware and Windows sanitizer execution remain unverified. Follow-up assignment `5b229b85` measures the two resource allocations for vertex and instance bases on each direct draw and checks any change against interleaved direct and indirect draws. This receipt adds documentation only. [Windows tooling run](https://github.com/TrevorSundberg/tower/actions/runs/46624364718)
+
+### Scope lookup after browser checker disposal and native staged-caller reuse
+
+For the reduced browser compiler's `ix_queue`, changing a comment preserved the
+compiled result but still entered Body and Lower and created seven locals.
+The prior checked body had been disposed. The first read of the successor's
+lexical scope fell outside the three retained histories. Swapping the operands
+preserved the two guest outputs. Reversing the comparison exchanged them.
+Forcing the old predicate after reversal produced 0/11 where the fresh oracle
+returned 11/0. Recounting the actual entry events in both measured sequences
+and the clean bounds-checked sequence reproduced all nine successful requests
+and one rejected edit per sequence. The 895-source run was conditional on a
+work reduction. This result covers the narrow Wasm fixture.
+[Browser comparison trace and reproduction](research/browser_comparison_trace/README.md)
+
+The independent Linux staged-caller experiment preserved a bounded checked body
+across closing its frontend. The successor validated the callee value, rebound
+its local references, and skipped the caller on four of eleven saves at each
+width. An invalid edit withdrew its products. A one-byte snapshot budget forced
+ordinary checking. The median one-lane edit interval inside the driver was
+102.77 ms for ordinary retention and 103.38 ms with the snapshot. At four lanes
+it was 118.21 and 120.58 ms. The snapshot reduced peak budgeted frontend memory
+by 4,719,579 and 4,719,835 bytes relative to keeping the donor alive. Both
+widths used 37,024 bytes more than ordinary retention. The compiler source,
+raw timing samples, memory controls and limitations are preserved with the
+research result. [Native scalar snapshot](research/native_scalar_snapshot/README.md)
+
+Manager review verified the archive digests and all indexed regular files
+for browser assignment `ef0aef8e-7bd5-47cd-bede-10e2699a069e` (72 files,
+SHA-256 `2e4690550ca229119e6442ea564cb604ecb8359a8a012d36f949961036f7f478`)
+and native assignment `5ebea978-7cf8-4a06-930b-1eb5a53159a8` (5,935 files).
+The native medians were recomputed from the six measured rounds. Both
+implementations are research inputs. Their published records add no runtime
+dependency to a compiler or playground build.
+
+The manager rebuilt the ten input files for the browser patch from the
+checksum-verified predecessor archive and the frozen Pages compiler project.
+The patch applied cleanly and reproduced the worker's measured browser runner
+byte for byte. Both transport scripts passed Bash syntax checking. The native
+Git bundle verified against its prerequisite and its source and sample digests
+matched the worker archive. These documentation and research artifacts reuse
+the existing Pages runtime.
+
+The earlier request `c4f5df11` has an accepted replacement, `bde58267`, at
+`b935a65c`. The coordinator still lists the original as queued. It only accepts
+a superseding review for a returned report and a worker message for an active
+child, and rejected both operations while the original was queued.

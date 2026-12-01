@@ -1,0 +1,314 @@
+--- a/checked-source/backend/lowering.tower
++++ b/checked-source/backend/lowering.tower
+@@ -283,7 +283,9 @@
+         }
+         return global;
+     }
+-    return b.locals.data[definition.index];
++    var owner = probe_backend_owner(b);
++    var index_in_frame = observed_read(usize, owner, "address.index", entity, &definition.index);
++    return observed_read(void*, owner, "address.allocation", entity, &b.locals.data[index_in_frame]);
+ }
+
+ fn backend_read(b: Backend*, entity: void*): void* {
+@@ -329,9 +331,14 @@
+     }
+     if ordinary {
+         if n.constant {
+-            return backend_constant(b, &n.type, n.bits);
+-        }
+-        var value = LLVMBuildLoad2(b.builder, backend_type(b, &n.type), backend_address(b, entity), "");
++            var value = backend_constant(b, &n.type, observed_read(u64, probe_backend_owner(b), "constant.bits", entity, &n.bits));
++            probe_instruction(probe_backend_owner(b), "constant", entity, LLVMGetInsertBlock(b.builder), value, null, null);
++            return value;
++        }
++        var type = backend_type(b, &n.type);
++        var address = backend_address(b, entity);
++        var value = LLVMBuildLoad2(b.builder, type, address, "");
++        probe_instruction(probe_backend_owner(b), "load", entity, LLVMGetInsertBlock(b.builder), value, address, null);
+         LLVMSetAlignment(value, 1);
+         return value;
+     }
+@@ -632,7 +639,7 @@
+         return LLVMBuildURem(b.builder, a, right, "");
+     }
+     var predicate: u32 = 32;
+-    `match` = n.op == ONe;
++    `match` = observed_read(u32, probe_backend_owner(b), "compare.op", entity, &n.op) == ONe;
+     if `match` {
+         predicate = 33;
+     }
+@@ -665,7 +672,12 @@
+         }
+     }
+     var compare = LLVMBuildICmp(b.builder, predicate, a, right, "");
+-    return LLVMBuildZExt(b.builder, compare, b.i8, "");
++    var extended = LLVMBuildZExt(b.builder, compare, b.i8, "");
++    var owner = probe_backend_owner(b);
++    var block = LLVMGetInsertBlock(b.builder);
++    probe_instruction(owner, "icmp", entity, block, compare, a, right);
++    probe_instruction(owner, "zext", entity, block, extended, compare, null);
++    return extended;
+ }
+
+ fn backend_store(b: Backend*, destination: void*, value: void*): void* {
+@@ -679,6 +691,7 @@
+     var destination = backend_address(b, target);
+     var result = backend_expression(b, value);
+     var store = backend_store(b, destination, result);
++    probe_instruction(probe_backend_owner(b), "store", target, LLVMGetInsertBlock(b.builder), store, result, destination);
+     receipt_stored(b, target, value, destination, store);
+ }
+
+@@ -832,8 +845,14 @@
+         var yes = LLVMAppendBasicBlockInContext(b.context, b.current, "if.body");
+         var no = LLVMAppendBasicBlockInContext(b.context, b.current, "if.else");
+         var after = LLVMAppendBasicBlockInContext(b.context, b.current, "if.end");
+-        condition = LLVMBuildICmp(b.builder, 33, condition, LLVMConstNull(b.i8), "");
+-        LLVMBuildCondBr(b.builder, condition, yes, no);
++        var zero = LLVMConstNull(b.i8);
++        var test = LLVMBuildICmp(b.builder, 33, condition, zero, "");
++        var branch = LLVMBuildCondBr(b.builder, test, yes, no);
++        var owner = probe_backend_owner(b);
++        var block = LLVMGetInsertBlock(b.builder);
++        probe_instruction(owner, "test", entity, block, test, condition, zero);
++        probe_instruction(owner, "branch", entity, block, branch, test, null);
++        probe_instruction(owner, "successors", entity, block, branch, yes, no);
+         LLVMPositionBuilderAtEnd(b.builder, yes);
+         backend_block(b, n.body);
+         backend_branch(b, after);
+@@ -1108,6 +1127,7 @@
+                 LLVMSetAlignment(slot, convert(u32, semantic_alignment(&local.type)));
+             }
+             backend_require(b, vector_push(&b.locals, slot));
++            probe_instruction(functions[i], "allocation", n.locals.data[j], entry, slot, null, null);
+             receipt_allocated(b, n.locals.data[j], slot);
+             j++;
+         }
+@@ -1176,3 +1196,6 @@
+ extern fn receipt_allocated(b: Backend*, declaration: void*, slot: void*): void;
+ extern fn receipt_stored(b: Backend*, target: void*, rhs: void*, destination: void*, store: void*): void;
+ extern fn receipt_scope_end(b: Backend*, block: void*): void;
++
++extern fn probe_backend_owner(b: Backend*): void*;
++extern fn probe_instruction(subject: void*, site: u8*, entity: void*, block: void*, result: void*, first: void*, second: void*): void;
+--- a/checked-source/backend/source_session.tower
++++ b/checked-source/backend/source_session.tower
+@@ -21,6 +21,7 @@
+ import observation_types;
+ import bindings;
+ import .library.temporal_history;
++import .library.temporal_region;
+
+ extern fn puts(text: u8*): i32;
+ extern fn fflush(file: void*): i32;
+@@ -680,3 +681,64 @@
+     probe_record("scope_end",t.owner,block,r.generated,r.local_slot,bits(usize,t.local.allocation));
+     t.local = default;
+ }
++
++// The emitting site chooses the actual load. No slot, function name, operation
++// or graph shape governs its meaning. The inherited subject filter limits I/O.
++// Memory and LLVM handles are printed within the request and never retained.
++export fn probe_memory(subject: void*, site: u8*, entity: void*, address: u8*, width: usize, result: u8*): bool {
++    if !probe_subject(subject) { return false; }
++    var observer = &compiler_world_grammar(compiler_node_world(subject)).observer;
++    if observer.event != trial_grammar { return false; }
++    var t = bits(TrialCounts*, observer.context);
++    var event: TemporalMemoryEvent;
++    var region: TemporalRegion = {size: ~convert(u32, 0), events: &event, capacity: 1, ..default};
++    receipt_require(width > 0 && width <= sizeof(decltype(event.payload)));
++    receipt_require(temporal_record(&region, TemporalAccess.Load, convert(u64, bits(usize,address)),
++        address, 0, null, 0, width) && region.length == 1 && convert(usize,event.width) == width);
++    // wasm32 uses little-endian scalar representations.
++    copy(result, &event.payload, width);
++    var histories: usize = 0;
++    var registered: usize = 0;
++    foreach(var &row in &t.source.accepted) {
++        if row.history != null {
++            histories++;
++            if temporal_offset(row.history, address, width) < row.history.size { registered++; }
++        }
++    }
++    var out: vector(u8) = default;
++    defer vector_dispose(&out);
++    backend_text(&out,"trial.memory ");
++    backend_text(&out,site);
++    trial_number(&out,bits(usize,subject));
++    trial_number(&out,bits(usize,entity));
++    trial_number(&out,convert(usize,event.offset));
++    trial_number(&out,width);
++    backend_text(&out," ");
++    backend_decimal(&out,event.payload);
++    trial_number(&out,registered);
++    trial_number(&out,histories);
++    puts(out.data);
++    return true;
++}
++
++export fn probe_backend_owner(b: Backend*): void* {
++    if b.observation.event != trial_backend { return null; }
++    return bits(TrialCounts*, b.observation.context).owner;
++}
++
++// One actual LLVM call result with its SSA inputs and insertion block.
++export fn probe_instruction(subject: void*, site: u8*, entity: void*, block: void*,
++    result: void*, first: void*, second: void*): void {
++    if !probe_subject(subject) { return; }
++    var out: vector(u8) = default;
++    defer vector_dispose(&out);
++    backend_text(&out,"trial.llvm ");
++    backend_text(&out,site);
++    trial_number(&out,bits(usize,subject));
++    trial_number(&out,bits(usize,entity));
++    trial_number(&out,bits(usize,block));
++    trial_number(&out,bits(usize,result));
++    trial_number(&out,bits(usize,first));
++    trial_number(&out,bits(usize,second));
++    puts(out.data);
++}
+--- a/checked-source/compiler/foundation_types.tower
++++ b/checked-source/compiler/foundation_types.tower
+@@ -45,3 +45,11 @@
+     comments: vector(u8); // Lexer-derived source metadata, never an operation.
+     attributes: vector(void*); // Typed immutable values on this declaration entity.
+ }
++
++extern fn probe_memory(subject: void*, site: u8*, entity: void*, address: u8*, width: usize, result: u8*): bool;
++
++fn observed_read(T: type, subject: void*, site: u8*, entity: void*, address: T*): T {
++    var result: T;
++    if probe_memory(subject, site, entity, bits(u8*, address), sizeof(T), bits(u8*, &result)) { return result; }
++    return *address;
++}
+--- a/checked-source/compiler/semantic_body_work.tower
++++ b/checked-source/compiler/semantic_body_work.tower
+@@ -1682,6 +1682,10 @@
+
+ fn semantic_body_kernel(result: SemanticBodyWork*): void {
+     probe_record("body_enter", result.subject, result.stage, null, result.ordinal, result.cursor.next);
++    if probe_subject(result.subject) {
++        var f = sem_get(result.subject);
++        probe_record("entry_frame", result.subject, f.body, null, f.locals.length, f.frame_size);
++    }
+     var context: SemanticContext;
+     var program: SemanticProgram;
+     copy(&context, result.context, sizeof(SemanticContext));
+--- a/checked-source/compiler/semantic_control.tower
++++ b/checked-source/compiler/semantic_control.tower
+@@ -190,6 +190,7 @@
+         value.global = true;
+     }
+     if !sem_push_checked(c, &owner.items, entity) { return default; }
++    probe_record("create_local", c.current, initial, entity, value.index, value.byte_offset);
+     receipt_generated(c.program.root, c.current, block, entity, initial);
+     return entity;
+ }
+@@ -598,3 +599,5 @@
+     c.loops--;
+     return sem_control_for_finish(c, n, &state, flow);
+ }
++
++extern fn probe_record(tag: u8*, function: void*, operand: void*, binding: void*, at: usize, detail: usize): void;
+--- a/checked-source/compiler/semantic_expression_lowering.tower
++++ b/checked-source/compiler/semantic_expression_lowering.tower
+@@ -53,10 +53,10 @@
+ fn sem_lift_snapshot(c: SemanticContext*, block: void*, n: void*): void* {
+     if !sem_ok(c) { return default; }
+     var value = sem_get(n);
+-    if value.constant {
++    if observed_read(bool, c.current, "snapshot.constant", n, &value.constant) {
+         return n;
+     }
+-    if value.kind == KString {
++    if observed_read(u32, c.current, "snapshot.kind", n, &value.kind) == KString {
+         return n;
+     }
+     var local = sem_control_local(c, block, n);
+@@ -679,9 +679,9 @@
+         pair = true;
+     }
+     if pair {
+-        value.left = sem_lift_value(c, block, value.left);
+-        if !sem_ok(c) { return default; }
+-        value.right = sem_lift_value(c, block, value.right);
++        value.left = sem_lift_value(c, block, observed_read(void*, c.current, "lift.left", n, &value.left));
++        if !sem_ok(c) { return default; }
++        value.right = sem_lift_value(c, block, observed_read(void*, c.current, "lift.right", n, &value.right));
+         if !sem_ok(c) { return default; }
+         if shift {
+             return sem_lift_result(c, n, sem_lift_shift(c, block, value.left, value.right, value.op));
+--- a/checked-source/compiler/semantic_expressions.tower
++++ b/checked-source/compiler/semantic_expressions.tower
+@@ -405,9 +405,14 @@
+ }
+
+ fn sem_surface_binary(c: SemanticContext*, n: void*, left: void*, right: void*, op: u32, expected_type: FoundationType*): void* {
++    if probe_subject(c.current) {
++        var prior = sem_get(n);
++        probe_record("binary_input", c.current, n, null, bits(usize,prior), prior == null ? 0 : convert(usize,prior.kind));
++    }
+     var value = sem_node_result(c, n, KBinary);
+     if value == null { return default; }
+     value.op = op;
++    probe_record("check_binary", c.current, n, null, convert(usize,op), 0);
+     var comparison = op >= OEq;
+     var input = expected_type;
+     var infer = comparison;
+@@ -1008,3 +1013,7 @@
+     }
+     return sem_surface_binary(c, n, left, right, code, expected_type);
+ }
++
++extern fn probe_record(tag: u8*, function: void*, operand: void*, binding: void*, at: usize, detail: usize): void;
++
++extern fn probe_subject(subject: void*): bool;
+--- a/checked-source/compiler/semantic_lowering_work.tower
++++ b/checked-source/compiler/semantic_lowering_work.tower
+@@ -38,6 +38,10 @@
+
+ export fn semantic_lowering_kernel(result: SemanticLowering*): void {
+     probe_record("lower_enter", result.subject, result.stage, null, 0, 0);
++    if probe_subject(result.subject) {
++        var f = sem_get(result.subject);
++        probe_record("entry_frame", result.subject, f.body, null, f.locals.length, f.frame_size);
++    }
+     var context: SemanticContext;
+     sem_context_snapshot(&context, result.context);
+     var program = *context.program;
+--- a/checked-source/compiler/semantic_types.tower
++++ b/checked-source/compiler/semantic_types.tower
+@@ -1070,12 +1070,12 @@
+     }
+     var name: u8* = sem_identifier(c, n);
+     if !sem_ok(c) { return default; }
+-    var scope: SemanticScope* = c.scope;
++    var scope = observed_read(SemanticScope*, c.current, "lookup.scope", n, &c.scope);
+     loop {
+         if scope == null {
+             break;
+         }
+-        var found: void* = sem_lookup_table(scope.names, name);
++        var found: void* = sem_lookup_table(observed_read(SemanticTable*, c.current, "lookup.names", n, &scope.names), name);
+         if found != null {
+             if sem_declaration_type(c, found) {
+                 if probe_subject(c.current) { probe_record("lookup", c.current, n, found, sem_offset(c,n), sem_match(n).length); }
+--- a/evidence/replay/comparison.mjs
++++ b/evidence/replay/comparison.mjs
+@@ -21,6 +21,9 @@
+ const extended = caller.replace('n,7,4)', 'n,7,4,null)');
+ const revisions = [
+     ['prime',prime,caller],['comment',same,caller],['shift',shift,caller],
++    ['swapped',shift.replace('node != null','null != node'),caller],
++    ['reverse',shift.replace('node != null','node == null'),caller],
++    ['moved-equal',changed.replace('node != null','node == null'),extended],
+     ['slot',changed,extended],['initializer',changed.replace('if node','if peer'),extended],
+     ['bad',changed.replace('if node','if nope'),extended],['recover',changed,extended],
+ ];
+@@ -49,5 +52,5 @@
+     console.log(JSON.stringify({step,arm,source:sha(subject),caller:sha(unit),candidate,cold,trace:rows}));
+     assert.deepEqual(candidate,cold,step);
+     if(step==='bad') { assert.match(cold.error[2],/nope/); continue; }
+-    assert.deepEqual(cold.guest,step==='initializer'?[0,0]:[0,11]);
++    assert.deepEqual(cold.guest,step==='initializer' ? [0,0] : ['reverse','moved-equal'].includes(step) ? [11,0] : [0,11]);
+ }
