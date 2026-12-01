@@ -180689,3 +180689,33 @@ Integrated the three test files from slot 2 tip `dbea079e6` (assignment `760d032
 The manager verified all 775 file hashes in the matrix packet and all 118 in the focused entity-tables packet (combined archive SHA-256 `36f56349a2e00cb6958ea95d13a530383ba8faaee0ecb731beec93d6bf7934ba`). All four full Node TAP logs have identical sorted test names and outcomes, including nested tests: 513 passed, seven skipped, zero failures. The before/after and rebased phase vectors agreed for all 15 subjects, as did the SHA-256 inventories of all 255 semantic artifacts. All 19 tests in the rebased semantic files passed. Changing the Fast canonical text in one width or changing a guest output in one LLVM profile each triggered the expected Tower assertion in a separate negative control.
 
 Slot 2 used Node 24.22.3, Linux x64, an Intel Core Ultra 9 285K, a quota of 11.52 CPUs, and the default Node file concurrency. Each whole-suite run used fresh processes with the same release reactors and fixture inputs. Only reactor file pages were deliberately warmed or evicted. One sample per condition. With warm reactor pages, elapsed fell from 238.51 s to 121.14 s, total CPU from 573.23 s to 571.23 s, and sampled family peak RSS rose from 5,187,080 to 6,375,300 KiB. A short Git operation overlapped the warm baseline. With cold reactor pages, elapsed fell from 237.34 s to 145.69 s, CPU rose from 555.24 s to 592.22 s and peak family RSS from 5,453,084 to 6,363,100 KiB. These measurements exclude fixture construction and the rest of the release. Jenkins enables the threaded fixture, so its full-stage elapsed and peak memory still need measurement. All three integrated files passed Node syntax checking and match the returned blobs.
+
+### Native Windows readback for the imported indexed compute shader
+
+[Windows tooling run 46747444259](https://github.com/TrevorSundberg/tower/actions/runs/46747444259)
+passed both preparation and execution on source `7223138133564a0c8e5ebbac25f8c28671b789a5`.
+The manager verified the Windows artifact SHA-256
+`d3a1bafa5a0310b9bf760ffd0af7fd03fb17bc5733c6958ca2adb0427a4940ee`.
+Each positive trace identifies Microsoft Basic Render Driver, DXGI software
+flag 2 and WARP 6.2.20348.5756. The serialized root used u23 in space3 or
+u7 in space1. After fence 1, both seeds at each binding matched the RTX
+Wine captures, the Vulkan archive and the independently evaluated CPU result
+across all 28 bytes. The swapped packages and incorrect guest coordinates
+produced four refusals before dispatch. The three scalar regression captures
+also matched. This qualification covers the D3D12 package and submission
+on native Windows. The public Playground has its own delivery receipt.
+
+Draw peer report `8c605933` records a separate CPU test-double check of
+its resident presentation pair. Draw observed both exact shader text spans
+at the WebIDL boundary and preserved the active pipeline across rejection.
+Review of `playground/src/graphics-imports.mjs` confirms the current
+render format table contains only linear rgba8unorm, and the bind-group
+constructor accepts a single buffer entry. Draw needs sRGB RGBA and BGRA
+attachments and a compatible layout for a uniform, 3D float texture and
+sampler in group zero plus a read-only rgba16float storage texture in group
+one. Native browser validation of that layout and the final pass is open.
+Draw also reported that the pinned x64 bootstrap accepted a 256-element
+numeric initializer with the shader package imported, while 1,024 and 8,192
+elements produced a compile-time storage capture diagnostic at Sha256DigestBytes.
+The guarded UTF-8 text path worked for their test. That compiler observation
+is from Draw and remains unverified here.
