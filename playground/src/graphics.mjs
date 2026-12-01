@@ -6,6 +6,10 @@ const owners = new WeakMap();
 const lastProducts = new WeakMap();
 
 export function presentGraphicsFrame(canvas, {bitmap, summary}) {
+  if (!bitmap) {
+    canvas.getContext('bitmaprenderer').transferFromImageBitmap(null);
+    return summary;
+  }
   try {
     canvas.width = bitmap.width;
     canvas.height = bitmap.height;
@@ -27,8 +31,8 @@ export function retireGraphicsWorker(worker, draining) {
   const stop = () => { clearTimeout(timeout); worker.terminate(); };
   worker.onmessage = ({data}) => {
     if (data.draining) { clearTimeout(timeout); return; }
-    data.bitmap?.close(); data.graphicsFrame?.bitmap.close();
-    if (data.bitmap || data.result?.status === 'done' || data.result?.status === 'error' || data.error !== undefined) stop();
+    data.bitmap?.close(); data.graphicsFrame?.bitmap?.close();
+    if (data.summary || data.result?.status === 'done' || data.result?.status === 'error' || data.error !== undefined) stop();
   };
   worker.onerror = worker.onmessageerror = stop;
   if (!draining) {
