@@ -30,6 +30,13 @@ for name in uniform uniform_ranges; do
 done
 grep -qx 'vertex_count=3' uniform.log
 
+run frame_readbacks 0 ./frame_readbacks.window --small
+grep -qx 'vertex_count=3' frame_readbacks.log
+test "$(grep -c '^vertex_count=' frame_readbacks.log)" -eq 1
+test "$(grep -cx 'fenced_height=32' frame_readbacks.log)" -eq 2
+./reference clear 64 32 > clear-expected.rgba
+cmp clear-expected.rgba surface.rgba
+
 for name in wrong_format wrong_usage unknown_usage wrong_uniform; do
     args=(--small)
     if [[ $name == wrong_uniform ]]; then args=(); fi

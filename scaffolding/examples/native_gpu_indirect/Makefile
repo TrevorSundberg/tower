@@ -25,7 +25,8 @@ all: window bound.window perspective.window reference $(shaders) $(bound_shaders
 bound := $(sources)/examples/playground_vertex_color/main.tower
 perspective := $(color_sample)/webgpu/perspective/main.tower
 indirect_guest := $(sources)/examples/playground_indirect/main.tower
-scenes := bound perspective vertex_ranges vertex_rebind computed_color uniform_ranges swapped edited uniform wrong_format wrong_usage unknown_usage wrong_uniform
+scenes := bound perspective vertex_ranges vertex_rebind computed_color uniform_ranges swapped edited uniform wrong_format wrong_usage unknown_usage wrong_uniform frame_readbacks
+frame_readbacks := $(sources)/examples/playground_webgpu/frame_readbacks.tower
 vertex_ranges := $(example)/vertex_ranges.tower
 vertex_rebind := $(example)/vertex_rebind.tower
 computed_color := $(example)/computed_color.tower

@@ -36,7 +36,7 @@ struct VkGpuSetOwner { pool: VkDescriptorPoolHandle*; next: VkGpuSetOwner*; }
 struct VkGpuObservation {
     owner: VkGpuBufferOwner*; offset: u64; size: usize; wanted: u8*; next: VkGpuObservation*;
 }
-enum VkGpuPhase: u32 { Available, Encoding, Compute, Render, Finished }
+enum VkGpuPhase: u32 { Available, Encoding, Compute, Render, Finished, Reading }
 struct VkGpuFrame {
     device: PresentDevice*; swap: WindowSwapchain*; image: u32;
     memory: ReadbackDevice; limits: VkPhysicalDeviceLimits; raster: VkGpuPipelineOwner*;
@@ -49,6 +49,7 @@ struct VkGpuFrame {
     phase: VkGpuPhase; rendered: bool; compute_consumer_usage: u32;
     script: function(void);
     pixels: function(bool, VkExtent2D, u32, u8*);
+    acquire_next: function(bool);
     frame_failure: function(void);
 }
 
@@ -106,6 +107,16 @@ export fn gpu_begin_commands(): GpuFrame* {
 
 export fn gpu_begin_frame(width: u32, height: u32, format: u32): GpuFrame* {
     var f = vk_gpu_current_frame();
+    if f != null && f.swap != null && f.phase == VkGpuPhase.Finished && f.acquire_next != null {
+        // gpu_present has retired the submission and consumed its mapped observations.
+        vk_gpu_release(f);
+        f.raster = null;
+        f.rendered = false;
+        f.compute_consumer_usage = 0;
+        vk_gpu_require(f.acquire_next(), "Vulkan frame needs an acquired surface image");
+        vk_gpu_require(vk_ok("begin common GPU frame", tower_vk_command_begin_v1(f.device.primary.command)), "begin next Vulkan frame");
+        f.phase = VkGpuPhase.Available;
+    }
     vk_gpu_require(f != null && f.swap != null && f.phase == VkGpuPhase.Available, "Vulkan frame needs an acquired surface image");
     vk_gpu_require(f.swap.extent.width == width && f.swap.extent.height == height && format == GpuRgba8Unorm
         && (f.swap.format == VkBgra8Unorm || f.swap.format == VkRgba8Unorm), "Vulkan drawable extent or format differs from request");
@@ -491,8 +502,9 @@ export fn gpu_present(frame: GpuFrame*): void {
         present_idle(ctx.device);
         vk_gpu_require(false, "native frame did not present");
     }
-    f.phase = VkGpuPhase.Finished;
+    f.phase = VkGpuPhase.Reading;
     vk_gpu_require(vk_gpu_read_results(f), "native frame readback failed");
+    f.phase = VkGpuPhase.Finished;
 }
 
 extern fn memcmp(a: u8*, b: u8*, size: usize): i32;

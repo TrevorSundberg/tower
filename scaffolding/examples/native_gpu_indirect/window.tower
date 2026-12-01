@@ -63,23 +63,27 @@ fn save_rgba(extent: VkExtent2D, format: u32, data: u8*): bool {
     return fflush(file) == 0;
 }
 
-fn run_native(window: NativeWindow*, surface: SdlSurfaceOwner*, device: PresentDevice*): bool {
-    var swap: WindowSwapchain = default;
-    defer present_release(device, &swap);
+fn acquire_image(): bool {
+    var owner = recording_owner();
     var selected = VkFifoMode;
-    var index: u32;
     var status = FrameStatus.Retry;
     while status != FrameStatus.Ready {
         var event: NativeEvent;
         while SDL_PollEvent(&event) { if event.kind == SdlQuitEvent { return vk_failure("window closed before acquire"); } }
         var geometry: WindowState;
-        if !window_state(window, &geometry) { return false; }
-        status = present_acquire_frame_usage(device, &swap, sdl_present_drawable(&geometry), &selected,
-            false, false, VkColorAttachmentUsage | VkTransferSrcUsage, &index);
+        if !window_state(owner.window, &geometry) { return false; }
+        status = present_acquire_frame_usage(owner.frame.device, owner.frame.swap, sdl_present_drawable(&geometry), &selected,
+            false, false, VkColorAttachmentUsage | VkTransferSrcUsage, &owner.frame.image);
         if status == FrameStatus.Failed { return false; }
         if status == FrameStatus.Suspended { return vk_failure("window is suspended"); }
     }
 
+    return true;
+}
+
+fn run_native(window: NativeWindow*, surface: SdlSurfaceOwner*, device: PresentDevice*): bool {
+    var swap: WindowSwapchain = default;
+    defer present_release(device, &swap);
     var draw: VkGpuEntry[6] = {
         {name: "vertex_count", stage: VkComputeShader, file: "count.spv", bytes: 516, sha256: "4183cf7286a62dcdebe29cc7d556d99d657b82c782806f1db306212c15a2ebf7", ..default},
         {name: "flat_vertex", stage: VkVertexShader, file: "flat_vertex.spv", bytes: 956, sha256: "5c50568faf0bffbb73041fa643396efa7c6cf8a508d7aa7bb52ca7f4c7064fa9", varying: VkGpuVarying.FlatWord, ..default},
@@ -97,14 +101,14 @@ fn run_native(window: NativeWindow*, surface: SdlSurfaceOwner*, device: PresentD
     var assets: VkGpuAsset[3] = {
         {name: "draw", entries: &draw[0], count: sizeof(decltype(draw)) / sizeof(VkGpuEntry)},
         {name: "vertex", entries: &vertex, count: 1}, {name: "fragment", entries: &fragment, count: 1}};
-    var owner: IndirectWindow = {window: window, surface: surface, frame: {device: device, swap: &swap, image: index,
+    var owner: IndirectWindow = {window: window, surface: surface, frame: {device: device, swap: &swap,
         assets: &assets[0], asset_count: sizeof(decltype(assets)) / sizeof(VkGpuAsset), script: native_gpu_script,
-        pixels: save_rgba, frame_failure: frame_failed, ..default}};
+        pixels: save_rgba, acquire_next: acquire_image, frame_failure: frame_failed, ..default}};
     var props = SDL_GetGlobalProperties();
     if props == 0 || recording_owner() != null || !SDL_SetPointerProperty(props, "tower.vk.frame", bits(void*, &owner)) {
         return window_error("install native frame owner");
     }
-    var ok = vk_gpu_run_acquired(&owner.frame);
+    var ok = acquire_image() && vk_gpu_run_acquired(&owner.frame);
     return SDL_ClearProperty(props, "tower.vk.frame") && ok;
 }
 

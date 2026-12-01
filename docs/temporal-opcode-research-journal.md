@@ -176715,3 +176715,128 @@ Assignment `5871cd97` owns user-selectable flat varying locations on both target
 The resumed trial efac4ed8 returned the named Git checkpoint b941a0be on base 12f30dbe. The coordinator fetch expected an advertised HEAD. The publisher retrieved the same bundle and ran `git bundle verify` and `git bundle unbundle` using its advertised checkpoint ref. Its SHA-256 is `0c05032a8b44b8c6b5a1d30e6bc6fd90020b2773b8e15d3cf7dd54050cd24d2d`. Comparing the tree IDs showed that b941a0be and the previous checkpoint 55d78898 both contain tree `654c0ad7b100605eef0ab3ad15fba01a137de736`. The only tracked delta from the base is 19 journal lines describing the experiment. The checkout receipt lists docs/research/browser_scope_lookup as untracked. The coordinator evidence endpoint returned HTTP 404.
 
 This return leaves lookup reuse after disposal of the predecessor checker world unmeasured. The nine earlier Body and Lower entries in the setup belong to the comparison baseline. Review disposition is needs-repair. Slot 11 assignment d218181d-b448-4c4b-bc65-f44a4dd42579 requests the existing Tower fixture and any raw observations before another run. No runtime, compiler or release artifact changed in this documentation review.
+
+### Successive native Vulkan frame readbacks on rendering host 12
+
+Assignment 7c1ea557-1330-4013-a353-887377a6c8ff used canonical main
+`7273016f694390b430451f6eb055115c74926f6d`, containing `22852e25`.
+The original four native executions reproduced a one-image limit in the
+SDL sample. The single-frame control passed. The unedited pair presented
+and captured frame one, then exited 1 with “Vulkan frame needs an acquired
+surface image”. Changing only the expected second marker had the same
+result. A bad first marker failed immediately after the first presentation.
+The source of the limit was the single acquire before the guest entry and
+the provider staying in its Finished phase on the next begin.
+
+The sample now uses its existing window, queue, swapchain and fence for the
+next acquisition. The provider permits the next begin only after synchronous
+observations and the borrowed pixel callback have returned. It releases
+the old frame resources and resets the primary before recording again.
+Hosts opt into reacquisition by supplying the callback. The existing
+surface-free compute entry and command ABI are unchanged.
+
+The accepted 64×32 guest SHA-256 is
+`7c84206a1d624ec16f706d36951014364e6f14676a3ba208a7b465bd2e973b47`.
+The indirect project's `draw.shader.json` selects `flat_vertex.tower`
+(entry vertex, SHA-256 `adfef02a5d86adf48ec741bc8236644682f72acbac07d7b93155d88cb97b60cf`)
+and `flat_fragment.tower` (entry pixel,
+`cbb56ae09240593be0186ee8a76f1995cf4b2183f7298fca54c3f709951488c3`).
+The sample's f623ce4d compiler emitted vulkan1.1 modules ahead of execution.
+Both passed spirv-val and the loader's hash/length checks. The native vertex
+is 956 bytes, `5c50568faf0bffbb73041fa643396efa7c6cf8a508d7aa7bb52ca7f4c7064fa9`.
+The fragment is 472 bytes,
+`cd6708d5765719ac37ee7e2b838c243b1fc0ac23f5c6f453481e686059b6e447`.
+The checked-in WebGPU-oriented vertex binary has a different hash and clip
+convention. Both targets use the same Tower stage source.
+
+Khronos API dumps recorded one queue submission and one successful
+vkQueuePresentKHR per completed render pass. Physical device 0 was the
+discrete NVIDIA GeForce RTX 4070 Ti, NVIDIA 595.99.02, UUID
+baab6791a76b95400c20849e9156e6ff, X11/Xlib, BGRA8 UNORM FIFO.
+Graphics and presentation used family 0. The SDL thread owns the command
+pool, primary and device queues. The swapchain owns one fence. The host
+waits for acquisition, resets the fence for submission, waits for completion,
+queues presentation, then resets the fence for the next acquisition.
+The paired trace shows the same queue and fence reused in order. The
+readback mapping stays valid through the comparison and pixel callback.
+The captured RGBA measures the rendered swapchain image before presentation.
+Physical scanout was outside the observation.
+
+| Native guest | Successful submits / presents | Mapped marker bytes | Reported counts | Last saved RGBA |
+| --- | --- | --- | --- | --- |
+| Unedited pair, exit 0 | 2 / 2 | 4 = 17, 8 = 34 | 3 on frame one | All 2,048 pixels `112233ff` |
+| First expects 19, exit 1 | 1 / 1 | 4 = 17 | None | None in fresh directory |
+| Second expects 35, exit 1 | 2 / 2 | 4 = 17, 8 = 34 | 3 on frame one | Frame one |
+| Single first frame, exit 0 | 1 / 1 | 4 = 17 | 3 | Frame one |
+
+The debugger sampled the provider's actual comparison operands. The two
+little-endian mapped packets contain u32 words (3,17,0) and (0,0,34).
+Readback failure still prints “Vulkan buffer readback differs from the guest
+expectation” followed by “native frame readback failed”. The second draw
+submitted zero vertices and registered no vertex-count observation. The
+previously accepted browser run deferred readbacks until after both
+submissions, returned no frame for either mismatch, and reported 0 for
+the last frame on success. Its second mismatch expected 37. Browser tests
+were not repeated. The native CPU reference used `reference clear 64 32`
+and `reference flat-zero 64 32` with its background set to opaque black
+for frame one. The complete captures matched both references.
+
+The targeted runs used the pinned Linux x64 bootstrap, GNU ld, LLVM 19
+O2 and SDL3 from the checked-in 5824adeb distribution. Use the native
+sample README environment and `make check`; the new positive regression
+also runs in `make check-bindings`. The complete native check passed
+with validation and synchronization validation. In an initial check the
+stock window had been linked with the small guest IR from the earlier
+experiment and rejected the 720×450 extent. Regenerating the stock IR
+from its own source restored the stock oracle match and injected -2
+control. All four focused cases also passed a separate validation-layer
+run. The first combined capture/validation attempt emitted layer-setup
+warnings. Final API traces use the dump layer alone, and validation uses
+the matching SDK 1.4.335 loader and validation layer alone. A 64-frame
+alternating guest finished 64 captures, 32 count reports, clean validation
+and a final exact clear image. The unedited pair allocated and freed six
+device-memory objects and created and destroyed six buffers.
+
+Each timing launches the sample, creates its device, draws the single
+first frame and tears down. Both versions first matched the complete
+black-background CPU image. On host 12, AMD Ryzen 5 5600X, one SDL
+recording thread, affinity CPUs 0–3, the first sample was recorded separately
+and seven subsequent fresh processes used warm filesystem/driver caches.
+Median wall/user/system seconds were 0.20/0.02/0.17 before and after.
+Median peak RSS was 99,736 KiB before and 99,660 KiB after. These
+process timings include WSI and startup. The former provider could not
+complete the pair, so it supplies no paired throughput baseline.
+
+The repository's instrument_llvm applied LLVM 19 ASan and TSan to the
+optimized linked Tower guest, provider and host runtime IR. Link maps and
+disassembly cover gpu_begin_frame and acquire_image. Guest allocations
+use the host Tower runtime and libc. Recording uses one SDL thread and raw
+libvulkan queues; the driver also starts its own threads. ASan with leak
+detection disabled completed the pair and both expected failures without
+an address error. With leak detection enabled, all three reported 5,584
+bytes in three allocations. The original single-frame executable reproduced
+the identical leak under the same allocator. The allocation PCs fall in
+libnvidia-glcore.so.595.99.02 and the full unwind reaches
+vkDestroySwapchainKHR in present_release. The report remains open.
+The LLVM 19 TSan-linked pair stopped with a sanitizer-thread SIGSEGV
+before a verified result. A further attempt failed during sanitizer startup
+when the container denied its ASLR personality request. GCC's TSan shared
+library lacked the LLVM instrumentation's memory intrinsic symbols.
+Tower source-level UBSan instrumentation is unavailable in this toolchain.
+
+Assignment evidence includes raw driver calls, GDB comparison operands,
+complete CPU and device RGBA, source and stage hashes, command transcripts,
+instrumentation and a Git source bundle. No new sample distribution was
+downloaded. The rendering manager owns publication and hosted verification.
+
+The reviewed source is `4a053e24b3a2c9439fce7a91032f2d5a48e1424e`,
+rebased onto canonical `39fef0a29969781aa4a60cc580d35bfabed3e043`.
+A fresh build directory using this revision and the pinned bootstrap
+passed the complete native `make check`. The two-frame executable, CPU
+reference executable and both emitted SPIR-V files matched the preceding
+build byte for byte. The full RGBA hashes were
+`994caec7d5804e7f10f91db925d9073b5352aaf3b545c9d13670cb1b89e655ac`
+for frame one and
+`ac79b5393b5ef7a9ba5f84a08e7c63e0faf228bfcc092f6d927fcf4fe50ae1d4`
+for frame two. The assignment archive contains an independent check of
+exit status, Vulkan calls, mapped words, capture files and CPU references.
