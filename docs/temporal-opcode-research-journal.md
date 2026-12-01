@@ -123962,6 +123962,7 @@ separate from the 20,500 zero-width projection NaN-sign differences. The
 native streaming texture residency fade in
 `26655a915820c757ae0b227a6c7dc739e02ac7eb` is a second explicit
 library.float_bits caller. Draw reported no separate cost measurement for it.
+[Later replay on Draw SDK 971ddae8](#draw-camera-scalar-lowering-on-sdk-971ddae8)
 
 Rendering checked the fetched Tower main at `a580e70a` and the pinned
 compiler hash `7430bdb39f73b285687fedb2945d370eaf51d2cc2fa289e5e0041cc15ad1b896`.
@@ -178682,3 +178683,33 @@ public, and the Pages baseline contains concurrent rendering work. Assignment
 0806ea03 investigates the measured transition from the shipped LLVM generator
 0c48fe37 to the first rebuilt generator 393f0c3e. Browser timings and outputs
 came from the worker; the manager performed artifact and receipt checks only.
+
+### Draw camera scalar lowering on SDK 971ddae8
+
+Draw report `217e3480-3898-4811-8975-66fa68e0dc86` follows
+`4bd6d246-73fa-44e6-9c4c-410e30aef461` on the existing
+`draw-hardware-scalar-float/v1` dependency. Rendering independently verified
+the Linux x64 bootstrap and its resource manifest at Draw's pinned SDK
+`971ddae82ad26db14478822fa16ba48fc04963ea`. The executable SHA-256 was
+`45cf8ad49f7f419825f096068183ea3b49ed9b865b6a8373621264d739926f3e`.
+
+Using that bootstrap on Linux, we compiled the published `update32` and
+`update64` exports with `--library --jobs 1 --target <triple> --emit llvm-optimized`.
+Both evaluate `(a + b) / convert(T, span)` with a `u32` span. Under default
+lowering, all six optimized bodies called strict helpers for addition, integer
+conversion and division, in order. [Published two-export fixture](https://github.com/TrevorSundberg/tower/blob/fc7c4956bc261d5a321fb6ea69c970d0d50fb1c0/scaffolding/tests/rendering/draw_hardware_scalar_float_v1/update.tower)
+
+| Target | Same command with `--float-lowering hardware` |
+| --- | --- |
+| `x86_64-unknown-linux-gnu` | `u32` to `f32` emitted LLVM `uitofp`. The `f64` conversion and both widths of add and divide still called strict helpers. |
+| `x86_64-pc-windows-msvc` | Driver exited 1 and reported that hardware float lowering requires an x86-64 Linux GNU target. |
+| `wasm32-unknown-unknown` | Driver exited 1 with the same target restriction. |
+
+Draw reported that production C/Wasm and Tower/Wasm agreed on all 89 camera
+words in each of 1,032 frames. Its earlier EPYC 7302 camera-update medians
+were 0.205 µs for C and 8.076 µs for Tower on native x64, and 0.437 µs for C
+and 8.745 µs for Tower on Wasm. Those times cover the whole camera update,
+including Draw's explicit float helpers. They do not isolate the cost of this
+expression or measure frame presentation. This replay inspected compiler
+output only. The dependency remains open pending a published mode that meets
+Draw's scalar arithmetic and numeric requirements on native and Wasm.
