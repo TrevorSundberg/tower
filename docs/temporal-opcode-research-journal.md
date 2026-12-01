@@ -174273,6 +174273,13 @@ were uninstrumented. Tower source-level UBSan was unavailable. The handoff
 includes SDK and input hashes, manifests, device outputs, CLI commands,
 build logs, instrumentation receipts, compiler package and source bundle.
 
+Worker implementation `e772970e9859ba46f4c86c60ec46893c43f82883`
+merged cleanly in a Git merge-tree check with fetched main
+`5fa8ba3b542bd9e2c5ecef0f242465269ca1c6aa`. Four fresh Ninja project
+builds from tree `06a4323df21bfe3d1a5ca8cc32f916e3df9463e2` used the
+qualified compiler. All eleven installed files matched the worker hashes.
+The manager owns publication and Jenkins verification.
+
 ### Tower-only user shaders at both browser execution boundaries
 
 The owner revised assignment `95b2e936-1087-41a1-b634-f4b3d09c97d6` after
