@@ -76,6 +76,9 @@ self.onmessage = async ({ data: { id, source, foundation, bedrock, editingModule
         catch { entryParse = undefined; }
         dependencies = tower.dependencies();
       }
+      if (entryParse?.end.status === 'done') {
+        for (const path of tower.scriptRoots()) marked.add(path);
+      }
       if (entryParse?.end.status === 'done' && dependencies.includes(descriptorModule)) {
         for (const file of files) {
           if (file.path === descriptorModule || (file !== projectEntry && !dependencies.includes(file.path))) continue;

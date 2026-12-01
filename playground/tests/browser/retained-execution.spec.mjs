@@ -1,7 +1,7 @@
 import {test, expect} from './worker-lifecycle.mjs';
 import {exportProject} from '../../src/project-archive.mjs';
 import {newProject} from '../../src/projects.mjs';
-import {revealDiagnostics, savedProject} from './project-helpers.mjs';
+import {revealDiagnostics, saveLegacyScript, savedProject} from './project-helpers.mjs';
 import {expectRows, openTemporalFixture} from './temporal-rows.mjs';
 
 test('byte edits report actual callback entries and fresh runs', async ({page}, info) => {
@@ -123,8 +123,8 @@ test('checked script generations publish after VFS edits and preserve ordinary h
   test.setTimeout(120000);
   const pageErrors = [];
   page.on('pageerror', error => pageErrors.push(error.message));
+  await saveLegacyScript(page.context());
   await page.goto('/');
-  await page.locator('#project-kind').selectOption('example:script_import');
   const host = page.locator('#execution-output'), guest = page.locator('#script-result');
   const input = page.locator('#program-input');
   await expect(input).toHaveValue('P0');

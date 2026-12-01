@@ -507,6 +507,8 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
     for (var at: usize = 0; at < options.link_count; at++) { driver_link_input(link, options.links[at]); }
     if package.inputs.values.length != 0 {
         for (var at: usize = 0; at < package.link_count; at++) { driver_link_input(link, package.inputs.values.data[at]); }
+    }
+    if package.session_descriptors || package.native_watch {
         if package.native_watch {
             driver_link_export(link, "backend_register_targets");
             driver_link_export(link, "backend_thread_entry");

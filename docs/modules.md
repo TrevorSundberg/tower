@@ -274,7 +274,33 @@ does not satisfy the future standalone portable compiler release gates.
 
 ## Editable imports in a native executable
 
-On Linux x64, importing `library.script_import` enables
+Declare an editable module with the ordinary import path and call its functions
+through its module binding. The playground's Editable script project uses the
+same source and scope rules as the native compiler.
+
+```tower
+import library.platform;
+import script scripts.score;
+
+var first: u8 = 0;
+if platform_read(0, &first, 1) == 1 {
+    print(score.script_entry(&first));
+}
+```
+
+The default binding is the last path component. For a quoted file, the final
+`.tower` suffix is removed. An explicit `as` chooses another binding. For
+example, `import script "../scripts/score.tower" as rules;` binds `rules`.
+`import script ..shared.helpers;` moves up two directories. A single dot
+after `script` already names an ordinary module under the `script` directory,
+including with intervening whitespace. Use the quoted `../` spelling for one
+parent. Script imports keep the ordinary import order, visibility, type
+checking, alias conflicts and case-sensitive search. A Linux x64 executable
+build packages the resolved modules and their transitive sources. Ordinary
+qualified calls currently use the checked program body. The separate script
+watch service has its own load and repair interface.
+
+Saved hosts importing `library.script_import` can still use
 `script import "scripts/score.tower" as score;`. The declaration binds a
 typed module descriptor. The native host can resolve its exported byte-region
 entry on demand while ordinary Tower imports in the same program compile

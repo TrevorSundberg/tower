@@ -170824,3 +170824,34 @@ client in the assignment bundle.
 The published indirect Tower example requests the legacy `draw` module and binds the optional fragment uniform at group 0, binding 1. In the D3D12 sample, the asset resolver checks the legacy module and entry names. The frame provider requires binding 1, then sets root parameter 1. The Vulkan window registers a single `draw` module with the count and flat entries, and the current Vulkan frame provider rejects render-buffer bindings. A logical binding, a shader register and a root-parameter index are separate values even when two of them happen to agree.
 
 The browser worker reported that the generated uniform shader uses logical binding 0 and that a saved shader using binding 1 produces identical pixels with the same four bytes. Its evidence is pending independent review. Native qualification must retain the saved program and explicitly map each admitted pipeline layout. The Vulkan coverage is already assigned to 46174a46; the new D3D12 task a35ba354 covers both logical layouts in the existing WARP fixture. This source inspection changes no runtime code or assets.
+### Ordinary module imports for editable scripts on host 4
+
+Assignment 1e03a658 began at 6c706758 after rebasing two pre-existing
+local commits onto 1885c070. The legacy descriptor is a replacement in
+library/script_import.tower and its path starts at the executable. Ordinary
+imports instead have a checked alias and an ordered edge to the module
+selected by module_resolve. Use that edge to label the script root while
+leaving declaration visibility and checking with the ordinary module graph.
+The proposed frontend receipt is request-owned and must also be populated
+when a cached importer is cloned. Host calls and runtime effect replay are
+separate assignments. Raw inputs and measurements belong to this assignment's
+evidence packet.
+
+The Bedrock seed and its editable grammar now accept the modifier on parsed
+import declarations. The reader uses the existing resolver, binds the final
+identifier or quoted basename, and retains the original explicit alias for
+formatting. A single dot after the identifier already separates ordinary
+components, even across whitespace. Quoted parent paths and unquoted two-or-more
+leading dots support relative scripts without changing old imports. The graph
+records direct targets and walks their settled dependencies for Linux packaging.
+Its environment holds immutable source references until reset or destruction.
+The editor uses only the direct resolved targets, including on a warm cache
+hit. The checked legacy descriptor scan remains available to saved projects.
+
+The first executable link forced a legacy worker callback into an ordinary
+program. After gating those callbacks on actual session descriptors, the
+program printed 42 and its executable depfile recorded the script archive.
+The native path selection passed, including a two-parent import, wrong case,
+a duplicate alias and a real ordinary module under the script directory.
+The initial loopback Chromium selections passed the edited worker sequence,
+the stock example (21 from both engines), and two saved-project checks.

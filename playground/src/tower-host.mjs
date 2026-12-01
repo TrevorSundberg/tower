@@ -125,6 +125,7 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
     },
     hasAppliedBuiltins: modules.hasAppliedBuiltins,
     dependencies: modules.dependencies,
+    scriptRoots: modules.scriptRoots,
     mountFiles: files => wasi.mountFiles(files),
     configure(source) {
       modules.installFoundation(source);

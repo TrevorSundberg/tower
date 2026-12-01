@@ -1,6 +1,7 @@
 import {expect} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
-import {importProject} from '../../src/project-archive.mjs';
+import {exportProject, importProject} from '../../src/project-archive.mjs';
+import {newProject} from '../../src/projects.mjs';
 // The narrow layout stacks panes vertically. A user must be able to scroll
 // the bottom of the workspace into view without scrolling sideways.
 export async function expectWorkspaceViewport(page) {
@@ -46,6 +47,25 @@ export async function savedProject(page) {
     };
   }));
 }
+// Open an archive with the legacy descriptor before observing worker startup.
+// A fresh page in the same context subsequently reads this saved project.
+export async function saveLegacyScript(context) {
+  const page = await context.newPage();
+  try {
+    await page.goto('/');
+    await expect(page.locator('#status')).toContainText('Complete');
+    const catalog = await (await page.request.get('/examples.json')).json();
+    const {files, stdin} = catalog.find(project => project.id === 'example:script_import');
+    files[0].text = await readFile(new URL('../../../scaffolding/tests/script_project_legacy/browser_host.tower', import.meta.url), 'utf8');
+    const project = newProject('Saved script host', (await savedProject(page)).builtins, files);
+    project.stdin = stdin;
+    await page.locator('#file').setInputFiles({name:'saved.zip', mimeType:'application/zip',
+      buffer:Buffer.from(await exportProject(project).arrayBuffer())});
+    await expect(page.locator('#project-kind option:checked')).toHaveText('Saved script host');
+    await expect(page.locator('#execution-output')).toHaveText('Host started\n');
+  } finally { await page.close(); }
+}
+
 export async function savedSource(page) { return (await savedProject(page))?.files[0].text; }
 export async function downloadedProject(download) { return importProject(new Blob([await readFile(await download.path())])); }
 
