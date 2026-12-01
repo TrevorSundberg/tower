@@ -34,7 +34,7 @@ bash playground/scripts/build-wasm.sh --ide-test-only
 npm ci --prefix playground
 npm run test:ide --prefix playground
 # The compiler project and the static site both consume build/browser-wasi.
-bash playground/scripts/build-wasm.sh -DTOWER_IDE_TESTS=OFF
+bash playground/scripts/build-wasm.sh --with-llvm -DTOWER_IDE_TESTS=OFF
 TOWER_WORK_TESTS=ON bash playground/scripts/build-threads.sh
 TOWER_BROWSER_CROSS=ON bash playground/scripts/build-llvm.sh
 (cd build/linking && "$native/tower-driver-tests" --linking "$native/towerc" "$repo/scaffolding" \

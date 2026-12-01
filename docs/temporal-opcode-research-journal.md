@@ -179205,3 +179205,5 @@ both distinct provider objects. All nine package, binding, fence and command
 recording tests passed locally. The Windows link-input checks passed in the
 same run. This receipt records functional results. The next device is Apple
 Metal under shared-pool assignment `ee75dbcb-3199-475d-86b9-e75cd6339241`.
+
+Following the paired LLVM build through to its final consumer uncovered one more preparation of `script_program.json` in `build-llvm.sh`. The final package needs the LLVM reactor and its hashes. Neither the intervening threaded build nor `package_compiler_project` reads the provisional image. The paired release now prepares the script image at the LLVM step; standalone Wasm builds still produce their own image. Comparing the original `b296f7397` and revised release scripts with recorded command boundaries gave three image preparations versus one, two foreign fixture compilations versus one, and one full browser-suite invocation in each. The paired build also rejected a missing script runtime. These counts include the real orchestration in both build scripts with substituted external tools. Jenkins timing and binary validation remain worker tasks.
