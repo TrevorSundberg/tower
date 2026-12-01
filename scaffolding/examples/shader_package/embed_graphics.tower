@@ -7,19 +7,23 @@ import library.graphics.word_grid;
 
 extern fn strcmp(left: u8*, right: u8*): i32;
 extern fn puts(message: u8*): i32;
+extern fn getenv(key: u8*): u8*;
+extern fn exit(code: i32): void;
 
 // The perspective consumer accepts the two-stream smooth vertex interface
 // and its matching RGBA8 fragment. Only emit that descriptor after checking
 // the entire receipt against this stage, target, entry and code.
-export fn main(argc: i32, argv: u8**): i32 {
-    if argc != 6 { puts("usage: embed_graphics vertex|fragment ENTRY ARTIFACT MANIFEST OUTPUT"); return 2; }
-    var vertex = strcmp(argv[1], "vertex") == 0;
-    if !vertex && strcmp(argv[1], "fragment") != 0 { puts("expected vertex or fragment"); return 2; }
+fn embed_graphics(stage_name: u8*, entry: u8*, artifact: u8*, manifest: u8*, output: u8*): i32 {
+    if stage_name == null || entry == null || artifact == null || manifest == null || output == null {
+        puts("embed_graphics requires STAGE, ENTRY, ARTIFACT, MANIFEST and OUTPUT"); return 2;
+    }
+    var vertex = strcmp(stage_name, "vertex") == 0;
+    if !vertex && strcmp(stage_name, "fragment") != 0 { puts("expected vertex or fragment"); return 2; }
     var stage = vertex ? WordShaderStage.Vertex : WordShaderStage.Fragment;
-    var asset: ShaderAsset = {target: "x86_64-pc-linux-gnu", format: ShaderArtifact.VulkanSpirv, module: argv[1], entry: argv[2]};
+    var asset: ShaderAsset = {target: "x86_64-pc-linux-gnu", format: ShaderArtifact.VulkanSpirv, module: stage_name, entry: entry};
     var code: ByteBuffer = default; var receipt: ByteBuffer = default; var module: ByteBuffer = default;
     defer bytes_dispose(&code); defer bytes_dispose(&receipt); defer bytes_dispose(&module);
-    if !driver_read_file(argv[3], &code) || !driver_read_file(argv[4], &receipt) { puts("cannot read graphics package"); return 1; }
+    if !driver_read_file(artifact, &code) || !driver_read_file(manifest, &receipt) { puts("cannot read graphics package"); return 1; }
     var graphics: PackageGraphicsInterface = default;
     if !package_receipt_matches(&receipt, &code, &asset, stage, null, graphics) { puts("incompatible perspective package or bytes"); return 1; }
     var ok = shader_field(&module, "import tower;\nimport library.graphics.graphics_shader_input;\nimport library.graphics.word_grid;\nimport library.graphics.shader_package;\n")
@@ -29,6 +33,8 @@ export fn main(argc: i32, argv: u8**): i32 {
         && shader_field(&module, vertex ? "Vertex" : "Fragment")
         && shader_field(&module, ", device_entry: \"") && shader_field(&module, package_device_entry(stage, false, graphics))
         && shader_field(&module, "\", ..default};\n}\n");
-    if !ok || !driver_write_file(argv[5], module.data, module.length) { puts("cannot write embedded graphics input"); return 1; }
+    if !ok || !driver_write_file(output, module.data, module.length) { puts("cannot write embedded graphics input"); return 1; }
     return 0;
 }
+
+exit(embed_graphics(getenv("STAGE"), getenv("ENTRY"), getenv("ARTIFACT"), getenv("MANIFEST"), getenv("OUTPUT")));

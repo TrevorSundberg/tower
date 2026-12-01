@@ -181,17 +181,16 @@ compiled_flags := --foundation $(sources)/foundation.tower --jobs $(shader_jobs)
 compiled_%.spv compiled_%.spv.manifest &: $(example)/compiled/%.tower $(SHADER_TOWERC) $(compiled_rules)
 	$(SHADER_TOWERC) $< $(compiled_flags) --shader-asset $* --shader-stage $* --symbol selected_$* --depfile compiled_$*.spv.d -o compiled_$*.spv
 
-embed_graphics.o: $(sources)/examples/shader_package/embed_graphics.tower $(TOWERC) $(compiled_rules)
-	$(TOWERC) $< $(native) --library --depfile $@.d -o $@
-
-embed_graphics: embed_graphics.o runtime.o $(runtime) $(ATOMIC_LIBRARY)
-	$(CC) -Wl,--gc-sections,--dependency-file=$@.d embed_graphics.o runtime.o $(ATOMIC_LIBRARY) -o $@
-	@printf '%s: %s\n' '$@' '$(runtime)' >> $@.d
+# This host program uses the shader SDK's own link runtime. The guest uses
+# the application compiler's runtime through its existing native link rule.
+HOST_SYSROOT ?= /
+embed_graphics: $(sources)/examples/shader_package/embed_graphics.tower $(SHADER_TOWERC) $(compiled_rules)
+	$(SHADER_TOWERC) $< --foundation $(sources)/foundation.tower --jobs 1 --target x86_64-pc-linux-gnu --sysroot $(HOST_SYSROOT) --depfile $@.d -o $@
 
 compiled_vertex.tower: entry := perspective
 compiled_fragment.tower: entry := pixel
 compiled_vertex.tower compiled_fragment.tower: compiled_%.tower: compiled_%.spv compiled_%.spv.manifest embed_graphics
-	./embed_graphics $* $(entry) $< $<.manifest $@.tmp && mv $@.tmp $@
+	STAGE=$* ENTRY=$(entry) ARTIFACT=$< MANIFEST=$<.manifest OUTPUT=$@.tmp ./embed_graphics && mv $@.tmp $@
 
 compiled_perspective.tower: $(perspective) $(compiled_rules)
 	sed -e '/^import library.graphics.gpu;/a import library.graphics.vulkan.memory_shader;\
@@ -202,7 +201,7 @@ import compiled_fragment as fs;' \
 
 compiled_perspective.guest.ll: compiled_vertex.tower compiled_fragment.tower
 
--include compiled_vertex.spv.d compiled_fragment.spv.d embed_graphics.o.d embed_graphics.d
+-include compiled_vertex.spv.d compiled_fragment.spv.d embed_graphics.d
 
 .PHONY: check-compiled-perspective
 check-compiled-perspective: compiled_perspective.window perspective.window pixels perspective_vertex.spv smooth_fragment.spv

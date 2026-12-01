@@ -24,7 +24,7 @@ for pair in wrong_stage damaged; do
     receipt="$code.manifest"
     if [[ $pair == wrong_stage ]]; then receipt="$build/compiled_vertex.spv.manifest"; else code=damaged.spv; fi
     rc=0
-    "$build/embed_graphics" fragment pixel "$code" "$receipt" refused.tower > "$build/compiled-$pair.log" 2>&1 || rc=$?
+    STAGE=fragment ENTRY=pixel ARTIFACT="$code" MANIFEST="$receipt" OUTPUT=refused.tower "$build/embed_graphics" > "$build/compiled-$pair.log" 2>&1 || rc=$?
     test "$rc" = 1
     grep -Fxq 'incompatible perspective package or bytes' "$build/compiled-$pair.log"
     test ! -e refused.tower
