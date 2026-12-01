@@ -288,3 +288,131 @@ test('source and input queued during first load reach the same script history', 
     await info.attach('first load', {path, contentType:'application/json'});
   }
 });
+
+// Observe each reactor call at its return, before the next operation resets the
+// Tower invocation counter. Delegate once, including calls that return false.
+function observeScriptCalls() {
+  const instantiate = WebAssembly.instantiate;
+  self.scriptCalls = [];
+  WebAssembly.instantiate = async (...args) => {
+    const instance = await instantiate(...args);
+    const wasm = instance.exports;
+    if (!wasm?.ide_script_publish) return instance;
+    const exports = {...wasm};
+    for (const name of ['publish', 'input', 'reuse']) {
+      const entry = 'ide_script_' + name;
+      exports[entry] = (owner, ...args) => {
+        const ok = wasm[entry](owner, ...args);
+        self.scriptCalls.push({name, ok, generation:wasm.ide_script_generation(owner).toString(),
+          value:wasm.ide_script_value(owner), entries:wasm.ide_script_entries(owner),
+          compilations:wasm.ide_script_compilations(owner)});
+        return ok;
+      };
+    }
+    return {exports};
+  };
+}
+
+test('a refused imported source still applies coalesced stdin to the admitted script', async ({page, context}, info) => {
+  test.setTimeout(90000);
+  let analysis, installed, freshEvents;
+  const states = [];
+  page.on('worker', worker => {
+    if (new URL(worker.url()).pathname.endsWith('/worker.js')) {
+      analysis = worker;
+      installed = worker.evaluate(observeScriptCalls);
+    }
+  });
+  const {errors, probes} = await startTrial(page);
+  const guest = page.locator('#script-result'), input = page.locator('#program-input');
+  const path = 'scripts/offset.tower';
+  const arm = () => page.evaluate(() => {window.scriptTrial.armed = true;});
+  async function coalesce(source, bytes) {
+    await page.waitForFunction(() => window.scriptTrial.held);
+    await input.fill(bytes);
+    await editSource(page, source);
+    await page.evaluate(() => window.scriptTrial.release(false));
+  }
+  async function check(label, generation, value, entries, compilations, error) {
+    await expect(guest).toContainText(compilations + (compilations === 1 ? ' compilation' : ' compilations'));
+    const state = await page.evaluate(path => {
+      const events = window.scriptTrial.events, request = events.filter(e => e.kind === 'request').at(-1);
+      const host = document.querySelector('#execution-output');
+      return {id:request.id, worker:request.worker, command:request.command,
+        offset:request.files.find(f => f.path === path).text,
+        receipt:events.find(e => e.kind === 'reply' && e.id === request.id).script.receipt,
+        display:document.querySelector('#script-result').textContent, host:host.textContent,
+        sameLine:host.childNodes.length === 1 && host.firstChild === window.hostLine,
+        input:document.querySelector('#program-input').value,
+        hostEvents:events.filter(e => e.kind === 'stdout' || e.kind === 'host')};
+    }, path);
+    states.push({label, ...state, calls:await analysis.evaluate(() => self.scriptCalls.slice())});
+    expect.soft(state.receipt, label).toMatchObject({generation, value, entries, compilations});
+    if (error) {
+      expect(state.receipt.action).toBe('Refused');
+      expect(state.receipt.error).toContain(error);
+      expect(state.display).toContain(state.receipt.error);
+    } else expect(state.receipt.error).toBeUndefined();
+    expect.soft(state.display, label).toContain('generation ' + generation + ' · value ' + value);
+    expect(state.sameLine).toBe(true);
+    expect(state.host).toBe('Host started\n');
+    checkHost(state.hostEvents);
+    expect(state.hostEvents.filter(e => e.result).map(e => e.result.output)).toEqual(Array(3).fill(state.host));
+    return state;
+  }
+  try {
+    await expect(guest).toContainText('generation 1 · value 21');
+    await expect(page.locator('#execution-status')).toContainText('Finished');
+    await Promise.all([...probes, installed]);
+    await page.evaluate(() => {window.hostLine = document.querySelector('#execution-output').firstChild;});
+    const original = await savedProject(page);
+    const offset = original.files.find(f => f.path === path).text;
+    await check('load P0', '1', 21, 1, 1);
+    await arm();
+    await page.locator('#file-tree button[data-path="' + path + '"]').click();
+    const invalid = offset.replace('+ 5', '+ missing');
+    await coalesce(invalid, 'Q1');
+    const first = await check('compile refusal and Q1', '1', 22, 1, 2, 'missing');
+    expect(first.command).toMatchObject({action:'input', input:'Q1'});
+    expect(first.offset).toBe(invalid);
+    await editSource(page, offset);
+    const restored = await check('restore identical admitted body', '1', 22, 0, 3);
+    expect(restored.command).toBeUndefined();
+    await expect(page.locator('#project-storage')).toHaveText('Saved in browser');
+    freshEvents = await checkFresh(context, original.files.map(({path,text}) => ({path,text})), 'Q1', 22);
+
+    const next = offset.replace('+ 5', '+ 8');
+    await editSource(page, next);
+    const repaired = await check('new body on Q1', '2', 25, 1, 4);
+    expect(repaired.command).toBeUndefined();
+    await arm();
+    await input.fill('Q2'); // Hold the unread byte's reply while both next edits arrive.
+    const effect = next.replace('return convert', 'print(7); return convert');
+    await coalesce(effect, 'R2');
+    const second = await check('effect refusal and R2', '2', 26, 2, 5, 'Script recording refused');
+    expect(second.command).toMatchObject({action:'input', input:'R2'});
+    expect(second.offset).toBe(effect);
+    await editSource(page, next);
+    const recovered = await check('second source-only recovery', '2', 26, 0, 6);
+    expect(recovered.command).toBeUndefined();
+    await arm();
+    await input.fill('R3');
+    await coalesce(invalid, 'S'); // The replacement also violates the two-byte input contract.
+    const denied = await check('source and input both refused', '2', 26, 0, 7, 'missing');
+    expect.soft(denied.receipt.error).toContain('Script input refused');
+    await editSource(page, next);
+    await check('admitted input survives both refusals', '2', 26, 0, 8);
+    expect(new Set(states.map(state => state.worker)).size).toBe(1);
+    expect.soft(states.at(-1).calls.map(({name,ok,entries}) => [name,ok,entries])).toEqual([
+      ['publish',1,1], ['publish',0,0], ['input',1,1], ['publish',1,0],
+      ['publish',1,1], ['input',1,0], ['publish',0,1], ['input',1,1], ['publish',1,0],
+      ['input',1,0], ['publish',0,0], ['input',0,0], ['publish',1,0],
+    ]);
+    expect(errors).toEqual([]);
+  } finally {
+    const events = await page.evaluate(() => window.scriptTrial?.events);
+    const path = info.outputPath('coalesced-refusal.json');
+    await writeFile(path, JSON.stringify({states, events, errors, freshEvents}, null, 2));
+    await info.attach('coalesced refusal', {path, contentType:'application/json'});
+  }
+});

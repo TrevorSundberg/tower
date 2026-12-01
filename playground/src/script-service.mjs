@@ -42,8 +42,8 @@ export async function openScriptService() {
       paths = next;
       const relevant = topology || [...batch.changed].some(path => path === selected || dependencies.has(path) || rejected);
       const needsPublish = !attempted || relevant || (load && rejected);
+      let publication;
       try {
-        let publication;
         if (needsPublish) {
           const sources = batch.sources;
           const source = sources.get(selected);
@@ -77,17 +77,23 @@ export async function openScriptService() {
         } else if (load) {
           report('Reused',owner.reuse());
         }
-        if (command && !load && owner && !(needsPublish && rejected)) {
-          const fresh = command.action === 'fresh';
-          const applied = owner.input(command.input,fresh);
-          if (!applied.error) seed = command.input;
-          const action = fresh ? 'Fresh' : 'Input repair';
-          if (publication && applied.entries !== undefined) applied.entries += publication.entries;
-          report(publication ? publication.action + ' · ' + action : action,applied);
-        }
       } catch (error) {
         rejected = true; attempted = true;
-        report('Refused',{...owner?.published(),error:error.message});
+        publication = report('Refused',{...owner?.published(),error:error.message});
+      }
+      // Publication selects the image. Even a refused candidate can leave an
+      // admitted image that must consume this request's input exactly once.
+      if (command && !load && receipt?.generation && receipt.generation !== '0') {
+        const fresh = command.action === 'fresh';
+        const applied = owner.input(command.input,fresh);
+        if (!applied.error) seed = command.input;
+        const action = fresh ? 'Fresh' : 'Input repair';
+        if (publication) {
+          if (publication.entries === undefined || applied.entries === undefined) delete applied.entries;
+          else applied.entries += publication.entries;
+          if (publication.error) applied.error = [publication.error, applied.error].filter(Boolean).join('\n');
+        }
+        report(publication ? publication.action + ' · ' + action : action,applied);
       }
       return {edit, receipt, dependencies:[...dependencies]};
     },
