@@ -176952,3 +176952,56 @@ driver internals and browser runtime instrumentation remain uncovered.
 This qualification covers offline Vulkan and browser WGSL. Browser reactor
 compilation of indexed entries, other graphics APIs, final Draw arithmetic,
 Draw device runs and manager publication remain separate work.
+
+### Rendering manager review of indexed storage, successive frames and the hosted shader edit
+
+The indexed shader source and the native Vulkan frame change were integrated on
+main from worker revisions d8092bf5 and 0b0c71d3. The manager checked the 260
+and 217 archive entries respectively. The frame bundle advertises refs/heads/main
+and was fetched by that name. The separate hosted run returned 272 indexed files
+and no source patch.
+
+The manager used the clean Linux x64 development driver (SHA-256
+89d15660d9ea09e482bef8289ba5f5671ee05a6e168bc6e151f124eed35c3fbd)
+with the integrated provider catalog, --emit shader and --indexed-storage 3:23.
+The 644-byte SPIR-V and 354-byte WGSL and both manifests reproduced the worker
+outputs byte for byte. spirv-val --target-env vulkan1.1 passed. The four access
+chains select indices 3, 0, 1 and 2. Vulkan selection for Windows MSVC, Windows
+GNU and arm64 macOS produced the same device bytes with distinct application
+target manifests. These three checks covered packaging. The hardware evidence
+covers Linux Vulkan and Chromium WebGPU. All three interpreted package tests
+passed. The manager independently compiled and linked the CPU fixture with the
+checked-in Linux bootstrap. Each 28-byte result matched Vulkan and browser
+readback including the unbound guard words. The development compiler, adjacent
+resources, input, device modules, manifests and oracle packets were sealed into
+tower-indexed-storage-e6e739e5.tar.gz, SHA-256
+53014e15fdfc053d4a9ceaa172120cb8819b4f0599b6bdcc49fdb66845c9902b
+(3,234,045 bytes, 116 verified members). The public Playground compiler still
+needs its own qualification for editing this indexed resource shape.
+
+For the native two-frame check the manager rebuilt frame_readbacks.guest.ll and
+window.ll from integrated main and replayed the eight retained trace checks.
+Both successful presents waited for their submissions. The second-mismatch
+control presents twice but saves only frame one's capture. The first-mismatch
+control presents once and saves none. Baseline and candidate LSan stacks point
+to the same 5,584 bytes in driver teardown. The worker's TSan run did not finish.
+The two production code paths are disjoint. Their before/after measurements and
+sanitizer environments are in the preceding worker entries.
+
+On the public site, the rendered stock frame and reopened ZIP on desktop and
+Pixel 7 emulation have SHA-256
+5815359a5168774fce6047e45018c373231becf09f5661cd770a97838af48092.
+For each profile the edited RGBA equals the repaired RGBA. The invalid Tower
+edit reports flat_fragment.tower:4:12 and all three backends submit zero times.
+The valid first edit compiles two stages per backend and turns both colored
+probes magenta. The manager verified the raw bytes, probes, submit counts,
+and the apex manifest identity. Pages run 46680166047 served Jenkins source
+753dc99189b747f385335a1244f45c81c5980467 with archive digest
+6ec678feebba031d2ad39244dfd6ede07a32ebae016e28a5b1951e631e23b7a7.
+The worker's full hosted verifier passed 183 entries. Direct access to the
+Jenkins archive required authentication. The existing staged gh-pages
+distribution also passed its 183 checksums; it retains its separate compiler
+build provenance. The new indexed offline compiler and Vulkan runner do not
+change this hosted test result. The next provider work is to consume the indexed
+package from an ordinary Tower GPU application and to bring the indexed stage
+declaration through the editable browser compiler.
