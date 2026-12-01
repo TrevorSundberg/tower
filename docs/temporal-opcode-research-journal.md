@@ -170435,3 +170435,9 @@ a completed run at each width. LLVM bounds instrumentation also completed
 at both widths. General source-level UBSan remains unavailable.
 The worker archive contains the maps, command traces, failed trials, raw
 samples, link artifacts, hardware output and a Git bundle for manager review.
+
+### Installed selector and the D3D12 descriptor dependency
+
+The manager verified all 401 files in the platform-selector receipt 3d46b8d0 and verified the installed SDK's internal checksums. Its compiler emitted byte-identical optimized IR to the worker evidence for Vulkan, Metal, D3D12, native WebGPU and browser WebIDL. Three independent invocations refused ambiguous Linux selection, generic Wasm without WebIDL, and a Linux request for D3D12. The D3D12 provider integrated after the SDK was frozen imports a new descriptors module. The merged builtin inventory now includes that module. In an isolated directory containing only the two application files, installing the merged inventory beside the reviewed compiler produced the Windows recording IR and named the installed descriptors file in the depfile. The archived SDK retains its original inputs and source identity.
+
+The first packaging replay used a previously built tool and failed on the Base64 catalog entry. Recompiling the asset packager from current source and running the same test passed both distributions (142 and 130 asset hashes), all 18 examples and the missing-input controls. The selector is a native driver feature. The WebIDL IR check establishes the selected import surface, while the browser pixel run has its own assignment.

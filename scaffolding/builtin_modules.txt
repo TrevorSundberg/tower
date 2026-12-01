@@ -22,6 +22,7 @@ library/float_text.tower
 library/graph_components.tower
 library/graph_components_interface.tower
 library/graph_components_types.tower
+library/graphics/d3d12/descriptors.tower
 library/graphics/d3d12/gpu_commands.tower
 library/graphics/d3d12/raw_commands.tower
 library/graphics/draw_arguments.tower
