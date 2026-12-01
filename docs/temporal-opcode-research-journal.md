@@ -169570,3 +169570,37 @@ The overlay SHA-256 values are
 differ only at index.html. The assignment packet contains the overlay,
 source bundle, exact requests and replies, per-call counters, backend writes,
 timings, stock failure traces and lifecycle records.
+
+On b3312dc7 plus that overlay, both profiles passed the three overlap cases
+and three additional repetitions of the coalesced refusal each (12/12).
+For both published cases the worker request payloads, receipts, entry counts,
+host writes and host outputs matched the unmodified 7ae62da0 runs on each
+profile. All 36 local trial records, including four deliberately failing stock
+runs, reported zero remaining workers after context teardown.
+
+The apex initially served 34bea600, two commits behind 2a07c27b. At 03:50 UTC
+on December 1, [Pages run 404](https://github.com/TrevorSundberg/tower/actions/runs/46571301365)
+deployed Jenkins source `7d546048492584a5f4bf75fdca3a07fbed605802`.
+The apex receipt before and after the trials identified archive SHA-256
+`437f16985b35ffd85ce9b72e4b557a2223832430a05954bfcf70afad9df36468`.
+That receipt has no upstream Jenkins build number. The separate GitHub
+Pages ZIP (artifact 15450447532, 175960679 bytes) matched its API digest
+`d42767b2313d3ac1f6eb856dec18e2d297d87e77353d11a3adf0f923d1b9eb08`.
+Its embedded receipt, manifest and eight sampled files matched the HTTPS
+GETs. The app, analysis worker, their source maps, execution worker, both
+script reactors and catalog in that sample matched the qualified stock
+assets. The original Jenkins tarball was unavailable for a second hash.
+
+The unchanged 2a07c27b spec (SHA-256
+`62ed82e3949422eed28c7a0ad6f47023e8c80c5aa4fdd3f5488580d196c8a3a5`)
+passed both cases on desktop and Pixel 7 at https://tower-lang.org/.
+The actual worker commands, file payloads, generation/value/entry counts,
+compilations, three writes and three backend outputs matched their frozen
+7ae62da0 records on both profiles. Desktop took 13.18 s wall, 3.54 s user,
+1.27 s system and 293416 KiB max RSS. Mobile took 11.33 s wall, 3.17 s
+user, 1.24 s system and 297684 KiB. The new coalesced-refusal test then
+failed on the public editor on each profile. Both reproduced the local
+stock per-call counts, cold result and stale accepted values exactly.
+All six hosted lifecycle records ended empty. The hosted delivery covers
+the earlier overlap changes. The refusal repair and its two qualified
+bundle files are a local candidate for manager publication.
