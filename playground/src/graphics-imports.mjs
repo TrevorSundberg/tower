@@ -46,10 +46,12 @@ export async function openGraphics(files) {
   if (!adapter) throw Error('WebGPU adapter unavailable');
   const device = await adapter.requestDevice();
   const shaders = new Map(), objects = new Map();
-  let reads = new Map(), completedReads, presentedCount;
+  const pendingReads = [], buffers = [];
+  const newFrame = () => ({reads:new Map(), count:0});
+  let current = newFrame(), presented;
   const queue = device.queue;
   let framePointer, frameHandle;
-  let next = 1, canvas, bitmap, count = 0, submitted = false, lost;
+  let next = 1, canvas, bitmap, submitted = false, lost;
   device.lost.then(info => { lost = Error('WebGPU device lost: ' + (info.message || info.reason)); });
   function handle(object) {
     const id = next++;
@@ -78,6 +80,7 @@ export async function openGraphics(files) {
   device.pushErrorScope('validation');
   function inspect(id, action) {
     const buffer = get(id);
+    const {reads} = current;
     if (!reads.has(buffer)) reads.set(buffer, []);
     reads.get(buffer).push(action);
   }
@@ -115,10 +118,16 @@ export async function openGraphics(files) {
       return handle(context.getCurrentTexture());
     }),
     browser_capture:raw(() => {
+      const image = canvas.transferToImageBitmap();
       bitmap?.close();
-      bitmap = canvas.transferToImageBitmap();
-      completedReads = reads; reads = new Map();
-      presentedCount = count; count = 0;
+      bitmap = image;
+      presented = current;
+      if (current.reads.size) pendingReads.push(current);
+      // Submit has taken ownership of queued GPU uses. Only mapped reads
+      // have a later host consumer. Their handles live in the captured frame.
+      for (const buffer of buffers) if (!current.reads.has(buffer)) buffer.destroy();
+      buffers.length = 0;
+      current = newFrame();
       framePointer = frameHandle = undefined;
       objects.clear(); objects.set(deviceId,device);
     }),
@@ -126,7 +135,11 @@ export async function openGraphics(files) {
       size:{width,height},format:translate(formats,format),usage}))),
     webgpu_texture_view:raw(id => handle(get(id).createView())),
     webgpu_device_encoder:raw(id => handle(get(id).createCommandEncoder())),
-    webgpu_device_buffer:raw((id,usage,size,mapped) => handle(get(id).createBuffer({size:integer(size),usage,mappedAtCreation:!!mapped}))),
+    webgpu_device_buffer:raw((id,usage,size,mapped) => {
+      const buffer = get(id).createBuffer({size:integer(size),usage,mappedAtCreation:!!mapped});
+      buffers.push(buffer);
+      return handle(buffer);
+    }),
     webgpu_buffer_write_mapped(ctx,id,source,size) { new Uint8Array(get(id).getMappedRange()).set(bytes(ctx,source,integer(size))); },
     webgpu_buffer_unmap:raw(id => get(id).unmap()),
     webgpu_device_compute_pipeline(ctx,id,layout,shader,entry) {
@@ -157,7 +170,7 @@ export async function openGraphics(files) {
     webgpu_render_vertex_buffer:raw((pass,slot,buffer) => get(pass).setVertexBuffer(slot,get(buffer))),
     webgpu_render_scissor_rect:raw((pass,x,y,width,height) => get(pass).setScissorRect(x,y,width,height)),
     webgpu_compute_dispatch:raw((pass,x,y,z) => get(pass).dispatchWorkgroups(x,y,z)),
-    webgpu_render_draw:raw((pass,n,instances,first,base) => { get(pass).draw(n,instances,first,base); count = n >>> 0; }),
+    webgpu_render_draw:raw((pass,n,instances,first,base) => { get(pass).draw(n,instances,first,base); current.count = n >>> 0; }),
     webgpu_render_draw_indirect:raw((pass,buffer,offset) => get(pass).drawIndirect(get(buffer),integer(offset))),
     webgpu_compute_end:end, webgpu_render_end:end,
     webgpu_encoder_finish:raw(id => handle(get(id).finish())),
@@ -174,7 +187,7 @@ export async function openGraphics(files) {
     },
     browser_report_vertex_count:raw((buf,start) => {
       const offset = integer(start);
-      inspect(buf, bytes => { presentedCount = new DataView(bytes.buffer).getUint32(offset,true); });
+      inspect(buf, (bytes,frame) => { frame.count = new DataView(bytes.buffer).getUint32(offset,true); });
     }),
   };
   return {imports, async finish(success) {
@@ -187,16 +200,23 @@ export async function openGraphics(files) {
       const error = errors.find(Boolean);
       if (error) throw Error(error.message);
       if (!bitmap) return;
-      for (const [buffer,checks] of completedReads) {
-        await buffer.mapAsync(GPUMapMode.READ);
-        try {
-          const bytes = new Uint8Array(buffer.getMappedRange());
-          for (const check of checks) check(bytes);
-        } finally { buffer.unmap(); }
+      for (const frame of pendingReads) {
+        for (const [buffer,checks] of frame.reads) {
+          await buffer.mapAsync(GPUMapMode.READ);
+          try {
+            const bytes = new Uint8Array(buffer.getMappedRange());
+            for (const check of checks) check(bytes,frame);
+          } finally { buffer.unmap(); }
+        }
       }
-      const frame = {bitmap, summary:presentedCount + ' vertices · ' + bitmap.width + ' × ' + bitmap.height};
+      const frame = {bitmap, summary:presented.count + ' vertices · ' + bitmap.width + ' × ' + bitmap.height};
       bitmap = null;
       return frame;
-    } finally { bitmap?.close(); device.destroy(); }
+    } finally {
+      bitmap?.close();
+      for (const frame of pendingReads) for (const buffer of frame.reads.keys()) buffer.destroy();
+      for (const buffer of buffers) buffer.destroy();
+      device.destroy();
+    }
   }};
 }
