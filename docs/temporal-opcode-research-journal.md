@@ -173500,6 +173500,7 @@ Packet `3384df2d` has SHA-256 `aa1d1e9a7d83c373a436d6801c9c2c4fcd95021f1708b9bf5
 An older ABI-3 compiler can be selected in the editor. The portable image from `ee0bc029` has no `tw_exec_stream_foundation` export. The new execution worker attempted that call unconditionally for Base64 and aborted before execution. A worker-message transport check reproduced the exception with that image's export table. Checking the capability at the frontend and passing the full-run reason to sibling backends let all three message paths finish without a replay receipt. An error from an existing formatter still propagated. This check used a stub guest and the export tables of the actual releases. It covers dispatch and status reporting. Browser output and timing measurements above belong to the worker's qualified candidate.
 
 The publisher reproduced the candidate execution-worker bundle and source map byte for byte with pinned esbuild before applying the capability check. Only that worker and map require rebundling. During review the public receipt still identified `1491722084cf3ed8a3b8a26d367b996049080163`, and its catalog returned the previous two-file project. Source-trace mode continues to execute the original Graph in full.
+
 ### Generating the standalone Metal perspective libraries
 
 Rendering assignment `3481cb47`, host 4, started from `db79ff2c`, a
@@ -173586,3 +173587,16 @@ Apple Metal device or AppKit session. The manager's native job must compile
 and resolve both `main` entries, check the original and scaled captures, and
 record positive presentation for acceptance. No GPU timing was taken here.
 [Same-display native run](https://github.com/TrevorSundberg/tower/actions/runs/46622618198)
+
+The build inputs rebased onto published main `acbb74b5` as
+`2fce048a702a83fa80f5ef7499cda304ce695b04`. The Linux portion of the
+Mac workflow ran at that revision, including the three arm64 applications,
+checker, sanitizer IR, generated shaders and transfer checks. All files in
+both package manifests passed. The window manifest SHA-256 is
+`c08dc3b7b7f281deb14dc01d3135bd2057a3ff1a7ea1ed1c5f46a6f2372b8181`.
+The application and runtime objects matched the predecessor. The updated
+checker has a new object. The indirect sanitizer IR differed in local value
+names from that older receipt. Assembling both versions and reading them with
+LLVM's discard-value-names option produced identical nonempty IR, SHA-256
+`516d79bab7b0d1f6c0e7336dbad0f331554aec6bb54f56b2bd60891d746d8074`.
+The package retains the original IR and its own build-source revision.
