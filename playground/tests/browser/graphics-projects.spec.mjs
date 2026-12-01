@@ -402,6 +402,10 @@ test('an ordinary saved graphics program executes in Graph, Fast and Wasm', asyn
   project.id = crypto.randomUUID();
   project.name = 'Indirect comparison';
   project.runtime = 'program';
+  // Exercise Open on a ZIP from the previous release before any reload.
+  const provider = 'library/graphics/providers/webgpu_browser';
+  project.builtins[provider] = project.baseline[provider] =
+    '// The Playground supplies these imports at its WebIDL command bridge.\nimport .gpu;\n';
   // Mix a browser-native copy with the shared compute and draw operations.
   const main = project.files.find(file => file.path === 'main.tower');
   main.text = main.text.replace('import tower;', 'import tower; import library.graphics.providers.webgpu_browser as native;')

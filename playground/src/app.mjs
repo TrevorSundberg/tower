@@ -24,7 +24,7 @@ import { createCompilerWorker } from './compiler-worker-group.mjs';
 
 import {paintTrace, executionMarks, traceMarks} from './source-trace.mjs';
 import {createTemporalProjectHost} from './temporal-project.mjs';
-import {startGraphicsProject, disposeGraphicsCanvas, presentGraphicsFrame, retireGraphicsWorker} from './graphics-project.mjs';
+import {startGraphicsProject, disposeGraphicsCanvas, presentGraphicsFrame, retireGraphicsWorker, upgradeBrowserProvider} from './graphics-project.mjs';
 
 await prepareCompilerIsolation();
 
@@ -1212,6 +1212,7 @@ $('file').onchange = async () => {
   try {
     const next = await importProject(file);
     if (ticket !== documentLoadId) return;
+    upgradeBrowserProvider(next, bundledBuiltins);
     projects.push(next); selectProject(next.id);
   } catch (error) { showError(error.message); }
   $('file').value = '';
@@ -1295,6 +1296,7 @@ async function start() {
     }
   } catch (error) { $('project-storage').textContent = 'Previous workspace could not migrate: ' + error.message; }
   for (const p of projects) {
+    upgradeBrowserProvider(p, builtins);
     // Remove the retired bundled explanation from saved copies too, retaining
     // every other edit to the example.
     const example = p.files.find(file => file.path === 'foreach.tower');
