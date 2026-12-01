@@ -177967,3 +177967,88 @@ Worker archive `5871cd97` contains the source bundle, complete development
 driver package, reactor, emitted stages, replay commands, timings, sanitizer
 logs, full captures and checksums. The rendering manager owns public artifact
 URLs, atomic publication, hosted verification and the Jenkins receipt.
+
+### Which operation wrote the highlighted Base64 output?
+
+At hosted revision `39fef0a29969781aa4a60cc580d35bfabed3e043`, the editor
+took highlight intervals from `stream_finish` after uploading a complete
+stdout snapshot. Running the shipped history module with zero guest entries
+and zero observed stores still produced [1,2) when AA became AB. The genuine
+encoder load/store counters and this stdout comparison answered different
+questions.
+
+The worker now joins two observations from the same Graph execution. The
+foreign-call transport records the interval accepted into the machine's output
+for stdout `platform_write`. A returned leaf invocation in the Graph trace
+records that call's start and end offsets and its source site. The pane uses
+the matching invocation to mark the actual bytes, including repeated values.
+Coordinates include interleaved stderr in the display. A truncated or missing
+trace supplies no marks. Fast and Wasm keep their own plain stdout. The stream
+bridge no longer copies the output image into the history for comparison.
+In the editable script example the Tower recorder already supplies each engine's
+committed output rows and reuse decision. A rerun highlights the whole written
+row, and retaining it clears the mark.
+
+On the manager, Node 24.22.3 drove the normal execution-worker message handler
+and real bundled Graph reactor from the live manifest (SHA-256
+`e1ebccbea01cb094adccad69522a4613a265ad251fb6031eda48fac2b2ec5225`).
+The stock one-file program took three encoder entries on catdoge and wrote
+[0,4), [4,8), [8,12). Submitting cat in one edit took zero encoder entries,
+reused one group, called platform_read twice and wrote Y2F0 from invocation
+16 at [0,4). The identical input repeated that write. Empty input reached EOF
+with no stdout invocation. A mixed-stream fixture produced aa!aa with stdout
+intervals [0,2) and [3,5). In the ordinary printed script, changing a callee
+result reran the row containing both 20 and 6 and retained the 1 and 99 rows.
+Repeating the edited source retained all three rows. These were bounded worker
+transport checks without Chromium or a compiler rebuild. Elapsed time for the
+combined final check was about two seconds; it is a functional run.
+
+The browser regression now checks the single-edit deletion, unchanged output,
+stdout invocation IDs, and stderr exclusion. The returning-workspace test checks
+the same contract after migrating the old fare selection. Public source mapping
+still needs the containing formatter reactor from assignment 48354f91. Assignment
+1a2c425c covers browser replay and output provenance beyond the stock platform
+write. Both were queued at this review. Browser timings, peak memory and the
+matched public release remain to be verified there.
+
+The site moved to `80015c29c20bd3e6584ac7f3d31cfd93ba44ae14` during
+review. Its receipt reported archive SHA-256
+`a758624142b7ece10bbcf4d5d1b41ab04decbc07d0cec190e70d1923da341045`.
+The manager downloaded its execution-worker.js and examples.json, verified
+both against its manifest, and sent the same edit through the served worker
+under Node with the shipped single-thread reactor. On catdoge there were
+184 mapped main.tower rows. Removing doge left zero mapped source rows and zero
+stdout highlight intervals, even though the Graph trace contained two platform
+reads and one write at [0,4). An identical cat repeated the observation.
+Both the source change bf85cfee and UI change a747891a are later than this
+deployed revision. The Pages workflow on a747891a prepared successfully and
+skipped publication. This check exercised the public assets without running
+a browser on the manager.
+
+### Reviewing delayed LLVM replies and the hosted Base64 baseline
+
+For assignment a1f78823 the manager checked the eight delayed deliveries in
+orders.json against their before/after editor states. In each direction between
+Editable script and Temporal Base64, all three new terminals and the idle state
+preceded delivery of the retired LLVM reply. All three panes, five instruction
+documents, source marks and tooltips survived delivery on desktop and Pixel 7
+emulation. The 183 recorded asset object IDs matched Pages tree 994e7a17, and
+all 141 source-map entries matched their files at c89fe0e0. The evidence
+archive (SHA-256 d5b8331656e7e321b105dfd59618a4d62976fde2bada300a33ff1242ef873bf2)
+passed all 156 member hashes. This closes the LLVM switch check.
+
+For 569e876d the manager verified all 153 member hashes in archive
+74905946b7f6d7dccff369794220ab57f309737a8d7894fd7bfd4c0f8167f143.
+On public release 39fef0a2, all three panes agreed on catdogx, catdogxy and
+the identical repeat. The repeat reused all three groups and had zero source
+marks in both viewports. Eight enabled graphics targets preserved the expected
+canvas pixels on both. The archived 184-asset manifest and successful Pages
+publication support the hosted result. The Jenkins revision receipt returned
+HTTP 401. The build number and independent hash of the original Jenkins
+tarball remain open on the existing assignment. Both workers returned evidence
+only. This review changed no runtime code and required no new performance run.
+
+Assignment f98ec29a covers a different ordering: an old Graph trace and its
+stdout write receipts arriving after a new stdin revision of the same project.
+It uses the existing formatter and stdout qualifications. Neither historical
+report verifies the new driver source ranges or the executed-write marks.

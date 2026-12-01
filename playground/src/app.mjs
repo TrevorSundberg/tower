@@ -675,17 +675,8 @@ function execute(freshProgram = true) {
           for (const [i,row] of rows.entries()) {
             const text = decoder.decode(row.bytes,{stream:i + 1 < rows.length});
             const span = panel.children[i] ?? panel.appendChild(document.createElement('span'));
-            const previous = span.textContent;
-            if (row.reused || previous === text) {
-              if (span.firstElementChild || previous !== text) span.textContent = text;
-            } else {
-              let first = 0, end = text.length, oldEnd = previous.length;
-              while (first < end && previous[first] === text[first]) first++;
-              while (end > first && oldEnd > first && previous[oldEnd - 1] === text[end - 1]) { end--; oldEnd--; }
-              span.replaceChildren(text.slice(0,first));
-              if (first < end) span.append(node('mark','stdout-change',text.slice(first,end)));
-              span.append(text.slice(end));
-            }
+            if (row.reused || !text) span.textContent = text;
+            else span.replaceChildren(node('mark','stdout-change',text));
             span.dataset.entries = row.entries;
             span.dataset.reused = row.reused;
             span.title = row.reused ? 'Retained output' : row.entries + ' function entries';
