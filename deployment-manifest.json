@@ -29,8 +29,8 @@
     "compiler/support-llvm-3.a.gz": "c35d149a7f88e7689784add830ba133474c8e85b0947d21ca7599ef73d744e73",
     "compiler/support-tower-0.a.gz": "97af10beffbde7caa5e10470d20361b66572b4faa26f01fa46055c4161240ca4",
     "examples.json": "1d220b795c71fb3457d3265ca076316e75068194af184d5916c09d91ba8df3e8",
-    "execution-worker.js": "b1e2980e7f5824f96540019655b4bd732590ff5e6bd323c18858b49331ebdddb",
-    "execution-worker.js.map": "54c1af0db32b522d2f6a71fecc715a399a9486b78ffe3973d8a8d12e823be376",
+    "execution-worker.js": "65c10321bbe83777660e74e52636041dd69c05197d7c3f83eb5676a567d3559f",
+    "execution-worker.js.map": "1ddf5a3b1a562e10c042ded6620dee6975d3051c826a7c6451265f329cd20a3c",
     "execution.tower": "7680560d7859c93713a4a8bceb20ed493003e4645493374b9d4b3c9100be31f5",
     "foreach.tower": "384ab6a8436c6a6a712b57de7bc1c7779fd64e18835c126f16ee89d8440655cc",
     "foundation.tower": "e0caac02144c79f1e255160fd6eae8d0219218ea15967e5cd7730dc6ea2c96a5",
@@ -915,6 +915,16 @@
         "worker.js": "7afbbd6ba1edd929246dd4d2c31197d91ea5f601591ca6ea7dec968858511b88",
         "worker.js.map": "aaaf8f87ecef6d35d2c1a8663bfbd7ccda39e76f63cc0de66b52f23b6faaddb7"
       }
+    },
+    "stockStreamCompilerCompatibility": {
+      "source": "acbb74b56baa72ac4608538df0516a16432ace6b",
+      "parent": "77d61c2eaf569482010678dff313bbff90b1beb3",
+      "compilerBuildSource": "ed45bf930a0d36fdcb998e3a786b95847a39b52d",
+      "changedAssets": {
+        "execution-worker.js": "65c10321bbe83777660e74e52636041dd69c05197d7c3f83eb5676a567d3559f",
+        "execution-worker.js.map": "1ddf5a3b1a562e10c042ded6620dee6975d3051c826a7c6451265f329cd20a3c"
+      },
+      "scope": "Optional frontend stream-formatting export and full-run status. Retains the validated reactors and the one-file project from the parent."
     }
   }
 }
