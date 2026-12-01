@@ -172896,3 +172896,10 @@ in Pages tree commit `a2fbed2ea2930244095ae9cc9bc44dd01a891176`. Compiler
 binaries in that tree retain their existing identities. The combined source
 still needs an installed compiler check and a containing Jenkins release
 before any of these new changes can be attributed to the public runtime.
+### Hosted GPU editor check stopped before Chromium launch
+
+The public apex served `1491722084cf3ed8a3b8a26d367b996049080163` at 10:33:38 and 10:36:00 UTC on December 1. The manager's later HTTPS read returned the same receipt, catalog and 152-asset manifest. The manifest SHA-256 was `df8ee0c5338d7eff01c38230292bf5d293d4a19cda3afe40e2d005dd398cf3e5`. All seven Tower and WGSL sources in the three catalog entries equaled the deployed Git blobs. Four test helpers matched the same revision, which includes the full-document selection repair. [Public receipt](https://tower-lang.org/kinmen-build.json) · [Hosted catalog](https://tower-lang.org/examples.json)
+
+The manager verified all 44 indexed files in worker receipt `5c1cf93f` (archive SHA-256 `3156cef0ed6b2a3c416221703e3cd28a02355986f77ce97ab005743df1464fe3`). Slot 11 enumerated an RTX 4060 Ti, but Playwright could not find the pinned Chromium Headless Shell 1255. All four desktop and Pixel 7 emulation cases failed at browser launch. There was no page navigation, configured WebGPU device, submitted frame or timing sample. Hosted edits, saved-project reopen and the mobile selection behavior therefore remain open. The later direct provider release on main at `f3f36a51` has separate loopback evidence.
+
+Shared-pool job `9659ad1f-f841-4623-adfa-9d519e095b33` carries the sealed evidence and matching test inputs. The worker can use the installed browser cache or install the locked Playwright test shell, then run the focused cases against the apex. Installing this test prerequisite does not require downloading a sample executable from the Playground. This review changes only the journal and reuses the tested distribution.
