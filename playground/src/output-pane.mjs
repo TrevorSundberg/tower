@@ -1,3 +1,4 @@
+import {byteOffsets} from './offsets.mjs';
 import { CodeOutput } from './code-output.mjs';
 
 function element(tag, className, id, text) {
@@ -42,6 +43,39 @@ export class OutputPane {
       this.root.append(this.footer);
     }
     parent.append(this.root);
+  }
+  clearStream() {
+    delete this.output.dataset.stream;
+    this.output.removeAttribute('title');
+    this.streamSummary?.remove();
+  }
+  streamStatus(text) {
+    this.streamSummary ??= element('small','stream-summary');
+    this.streamSummary.textContent = this.output.title = text;
+    this.output.after(this.streamSummary);
+  }
+  showStream(text, receipt) {
+    const {entered, reused, reads, writes, ranges, bytes, previousBytes} = receipt;
+    const summary = `Driver from entry · ${entered} group entries · ${reused} reused · ${reads} loads · ${writes} stores`
+      + (previousBytes > bytes ? ' · '+(previousBytes-bytes)+' bytes removed' : '');
+    this.streamStatus(summary);
+    this.output.dataset.stream = JSON.stringify(receipt);
+    const offsets = ranges.length && byteOffsets(text);
+    if (offsets && offsets.length === bytes + 1) {
+      let cursor = 0;
+      const parts = [];
+      for (const [first, limit] of ranges) {
+        // Include the full displayed character for a partial UTF-8 edit.
+        let end = limit;
+        while (end < bytes && offsets[end] === offsets[limit-1]) end++;
+        const start = Math.max(cursor, offsets[first]);
+        if (start > cursor) parts.push(text.slice(cursor,start));
+        if (offsets[end] > start) parts.push(element('mark','stdout-change','',text.slice(start,offsets[end])));
+        cursor = Math.max(cursor,offsets[end]);
+      }
+      parts.push(text.slice(cursor));
+      this.output.replaceChildren(...parts);
+    }
   }
   setPhase(text = '') {
     if (text === this.phase.textContent) return;

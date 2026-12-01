@@ -1,0 +1,94 @@
+import tower;
+import ..host.stream_history;
+
+// These are the two compiled top-level entries. Only their ELF symbols and
+// stream imports are rebound for the fixture, so both use the project driver.
+extern fn stream_project_recorded(): void;
+extern fn stream_project_fresh(): void;
+
+var history: StreamHistory*;
+var stdin_bytes: u8*;
+var stdin_size: usize;
+var stdin_at: usize;
+var stdout_bytes: u8[256];
+var stdout_at: usize;
+var io_chunk: usize = 2;
+
+export fn stream_fixture_read(fd: u32, dst: u8*, size: usize): i64 {
+    if fd != 0 { return -1; }
+    var n = stdin_size - stdin_at;
+    if n > size { n = size; }
+    if n > io_chunk { n = io_chunk; }
+    if n != 0 { copy(dst, stdin_bytes + stdin_at, n); }
+    stdin_at += n;
+    return convert(i64, n);
+}
+export fn stream_fixture_write(fd: u32, src: u8*, size: usize): i64 {
+    if fd != 1 { return -1; }
+    var n = size > io_chunk ? io_chunk : size;
+    if n > sizeof(decltype(stdout_bytes)) - stdout_at { return -1; }
+    copy(&stdout_bytes[stdout_at], src, n);
+    stdout_at += n;
+    return convert(i64, n);
+}
+export fn tower_stream_enter(site: usize, input: u8*, count: usize, output: u8*, table: u8*, size: usize): bool {
+    var upload = stream_buffer(history, count + size);
+    if upload == null { trap("history upload", 0); }
+    copy(upload, input, count);
+    if size != 0 { copy(upload + count, table, size); }
+    var result = stream_enter(history, site, bits(u64,input),count,bits(u64,output),bits(u64,table),size);
+    if result < 0 { trap("history admission", 0); }
+    return result != 0;
+}
+export fn tower_stream_read(address: u8*, byte: u8, table: bool): void { stream_observe(history, bits(u64,address), byte, false, table); }
+export fn tower_stream_write(address: u8*, byte: u8): void { stream_observe(history, bits(u64,address), byte, true, false); }
+export fn tower_stream_byte(i: usize): u8 { return stream_byte(history,i); }
+
+fn check_stream(input: u8*, size: usize, oracle: u8*, length: usize, entered: usize, reused: usize): void {
+    stdin_bytes = input; stdin_size = size;
+    for (var mode: usize = 0; mode < 2; mode++) {
+        stdin_at = 0; stdout_at = 0;
+        if mode == 0 { stream_project_fresh(); } else {
+            stream_begin(history);
+            stream_project_recorded();
+            var snapshot = stream_buffer(history,stdout_at);
+            if snapshot == null { trap("snapshot upload",0); }
+            copy(snapshot, &stdout_bytes[0], stdout_at);
+            if !stream_finish(history) { trap("snapshot publication",0); }
+        }
+        if stdin_at != size || stdout_at != length { trap("stream extent",0); }
+        for (var i: usize = 0; i < length; i++) {
+            if stdout_bytes[i] != oracle[i] { trap("snapshot mismatch",convert(u32,i)); }
+        }
+    }
+    if stream_entries(history) != entered || stream_reused(history) != reused { trap("group work mismatch",0); }
+    if entered == 0 && (stream_reads(history) != 0 || stream_writes(history) != 0) { trap("unexpected group work",0); }
+    if stream_writes(history) != entered * StreamOutputBytes { trap("recorded store count",0); }
+}
+
+history = stream_open();
+if history == null { trap("history allocation",0); }
+check_stream("catdogx",7,"Y2F0ZG9neA==",12,3,0);
+check_stream("catdogxy",8,"Y2F0ZG9neHk=",12,1,2);
+if stream_edge_count(history) != 2 || stream_edge(history,0) != 9 || stream_edge(history,1) != 11 { trap("stdout edit",0); }
+check_stream("catdogxyz",9,"Y2F0ZG9neHl6",12,1,2);
+check_stream("catdogxyz",9,"Y2F0ZG9neHl6",12,0,3);
+if stream_edge_count(history) != 0 { trap("unchanged stdout",0); }
+check_stream("catXdogxyz",10,"Y2F0WGRvZ3h5eg==",16,3,1);
+check_stream("catdogxyz",9,"Y2F0ZG9neHl6",12,2,1);
+check_stream("日é",5,"5pelw6k=",8,2,0);
+check_stream("",0,"",0,0,0);
+if stream_previous_size(history) != 8 || stream_edge_count(history) != 0 { trap("deleted stdout",0); }
+check_stream("",0,"",0,0,0);
+check_stream("x",1,"eA==",4,1,0);
+// An input-derived load one byte beyond its declared span coincides with
+// the first literal byte. It must never establish a reusable literal read.
+stream_begin(history);
+var image = stream_buffer(history,2);
+if image == null { trap("span upload",0); }
+image[0] = 97; image[1] = 98;
+if stream_enter(history,1,10,1,20,11,1) != 0 { trap("span admission",0); }
+stream_observe(history,11,image[1],false,false);
+if history.slots.data[0].valid { trap("read attributed to coincident literal",0); }
+stream_close(history);
+print(42);

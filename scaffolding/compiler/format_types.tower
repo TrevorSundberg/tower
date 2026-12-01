@@ -44,6 +44,12 @@ struct FormatEngine {
     foundation_kind: void*;
     match_kind: void*;
     source_names: bool;
+    stream_profile: bool;
+    stream_body: bool;
+    stream_imports: bool;
+    stream_input: void*;
+    stream_output: void*;
+    stream_table: void*;
     substitutions: FormatSubstitution*;
     dependent_subject: void*;
     dependent_annotation: void*;

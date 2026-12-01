@@ -1,3 +1,4 @@
+import {outputText} from './output-text.mjs';
 import {expect} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
 import {newProject} from '../../src/projects.mjs';
@@ -25,6 +26,7 @@ export async function expectRows(page, mode, rows) {
     {timeout:60000});
   await expect(output.locator('[data-temporal-row]')).toHaveText(rows.map(([label, value, entries]) =>
     label + ' = ' + value + ' · ' + entries + (entries === 1 ? ' entry' : ' entries')));
+  await expect.poll(()=>outputText(page,'core-instructions'), {timeout:60000}).toContain('project_apply');
   const stdout = output.locator('.guest-stdout');
   if (total) {
     const writes = rows.filter(([, , entries]) => entries).map(([label, value, , printed = value]) =>

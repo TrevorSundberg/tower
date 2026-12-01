@@ -127,7 +127,7 @@ const editorLanguage = new LanguageService();
 let editor, source = '', offsets = [0], result = null, generation = 0;
 let frame = 0, queued = null, dirty = true, busy = false;
 let executionId = 0, executionError = null, runners = {};
-let temporalHost, graphicsRun, projectRunPending = false;
+let temporalHost, graphicsRun, projectRunError, projectRunPending = false;
 const idleExecutionWorkers = new Map();
 const settlingExecutionWorkers = new Map();
 let linkInputs = {}, llvmViews = {};
@@ -305,6 +305,7 @@ function clearCompiled() {
   runners = {}; showTimings();
   $('compiler-inputs').textContent = $('wasm-build').textContent = $('guest-run').textContent = '';
   for (const backend of backendIds) {
+    runnerPanes.get(backend).clearStream();
     $(outputId(backend)).textContent = ''; reportProblem(errorId(backend),null);
     setPhase(backend);
   }
@@ -388,7 +389,7 @@ function stopExecution(message, preserveCompilation = false) {
   clearTimeout(autoTimer); autoTimer = 0; ++executionId;
   if (projectRunPending) temporalHost?.cancel();
   graphicsRun?.dispose(); graphicsRun = undefined;
-  projectRunPending = false;
+  projectRunPending = false; projectRunError = undefined;
   if (!preserveCompilation) for (const [worker,timer] of settlingExecutionWorkers) {
     clearTimeout(timer); worker.terminate(); settlingExecutionWorkers.delete(worker);
   }
@@ -481,6 +482,7 @@ function updateComparison() {
     status = differences.length ? 'Backend mismatch · ' + [...new Set(differences)].join(', ') :
       (a.result.status === 'error' ? 'Failed' : 'Finished') + (active.length > 1 ? a.result.outputTruncated ? ' · captured results match (output limited)' : ' · backends match' : '');
   } else status = active.length ? 'Updating…' : 'No execution targets selected';
+  if (!isExecuting() && projectRunError) status = 'Failed';
   if(!nativeRunning && runners.native?.failure) status += ' · target build failed';
   if (complete && !isExecuting() && executedRevision !== documentRevision && standaloneScript(activePath))
     status += ' · ordinary stdout retained';
@@ -517,15 +519,17 @@ async function runEditorProject(id) {
       }
       if (receipt.output) panel.append(node('span', 'guest-stdout', receipt.output));
     }
-    setExecutionStatus('Finished');
+    if (project.runtime === 'graphics') setExecutionStatus('Finished');
   } catch (error) {
     if (id !== executionId) return;
     panel.textContent = error.message;
+    projectRunError = error;
     setExecutionStatus('Failed');
   } finally {
     if (id === executionId) {
       projectRunPending = false;
-      $('execution-panel').setAttribute('aria-busy', 'false');
+      if (project.runtime === 'graphics') $('execution-panel').setAttribute('aria-busy', 'false');
+      else updateComparison();
       controls();
     }
   }
@@ -539,7 +543,12 @@ function execute() {
   setExecutionStatus('Updating…');
   $('execute').disabled = true; $('cancel-execution').disabled = false;
   const id = executionId, text = editor.state.doc.toString();
-  if (hasProjectRuntime()) { runEditorProject(id); return; }
+  if (hasProjectRuntime()) {
+    runEditorProject(id);
+    if (project.runtime === 'graphics') return;
+    // Archived receipt projects retain their published callback ABI alongside
+    // the ordinary compiler, instruction and target columns.
+  }
   const backends = selectedBackends(), frontendBackend = backends[0];
   const dispatchDependents = formatted => {
     if (id !== executionId) return;
@@ -567,6 +576,7 @@ function execute() {
     const fail = message => {
       if (backend === frontendBackend) $('guest-run').textContent = runner.entered ? 'Guest · execution stopped' : 'Guest · compiler unavailable before entry';
       if (backend === 'fast') { outputPanes.get('fast-disassembly').clearDownload(); showCode('fast-disassembly',''); }
+      runnerPanes.get(backend).clearStream();
       $(outputId(backend)).textContent='';
       runner.failure = message; reportProblem(errorId(backend),message);
       setPhase(backend,'Unavailable'); finish();
@@ -617,6 +627,7 @@ function execute() {
       const answer = data.result;
       if (!answer) return;
       if (!runner.displayStarted) {
+        runnerPanes.get(backend).clearStream();
         $(outputId(backend)).textContent=''; reportProblem(errorId(backend),null);
         runner.displayStarted=true;
       }
@@ -633,6 +644,8 @@ function execute() {
           catch (error) { fail(error.message); return; }
         } else data.graphicsFrame.bitmap.close();
       }
+      if (data.stream) runnerPanes.get(backend).showStream(runner.output,data.stream);
+      else if (data.streamStatus) runnerPanes.get(backend).streamStatus(data.streamStatus);
       runner.result = { ...answer, output: runner.output };
       setPhase(backend,answer.status === 'error' ? 'Failed' : '');
       if (answer.status === 'error') {
@@ -645,6 +658,9 @@ function execute() {
       finish();
     };
     const request = {trace:backend === 'interpreter' && $('trace-source').checked, compiler:compilerSelection(), library:project.library ?? '.tower',  id, source: text, foundation, bedrock, backend, files:editingModule ? undefined : projectSources(project), drive:project.files, builtins:project.builtins, stdin:project.stdin ?? '', entry:editingModule ? activePath : projectSources(project)[0]?.path, pointerBytes:selectedTargets.wasm || !selectedNativeKeys().length ? 4 : 8, inputs:linkInputsForTarget(linkInputs,'wasm') ,optimize:$('optimize').checked,comments:$('preserve-comments').checked};
+    if (project.temporalInput && !editingModule && !Object.keys(request.inputs).length) {
+      request.streamKey = JSON.stringify([project.id,documentRevision,request.entry,request.pointerBytes,request.optimize,request.comments]);
+    }
     if (backend === frontendBackend) worker.postMessage(request);
     // Editing mutates project sources before the next compilation is admitted.
     // Installed reactor/link buffers are immutable; keep those borrowed until
@@ -1254,11 +1270,11 @@ async function start() {
     const retired = await Promise.all(saved.map(isRetiredExample));
     projects = saved.filter((_, i) => !retired[i]); }
   catch (error) { $('project-storage').textContent = 'Browser storage unavailable: ' + error.message; }
-  for (const {id, name, files, stdin = '', runtime} of exampleProjects) {
+  for (const {id, name, files, stdin = '', runtime, temporalInput} of exampleProjects) {
     const saved = projects.find(p => p.id === id);
-    if (saved) { saved.stdin ??= stdin; saved.runtime ??= runtime; continue; }
+    if (saved) { saved.stdin ??= stdin; saved.runtime ??= runtime; saved.temporalInput ??= temporalInput; continue; }
     const initial = newProject(name, builtins, files);
-    Object.assign(initial, {id, stdin, runtime}); projects.push(initial);
+    Object.assign(initial, {id, stdin, runtime, temporalInput}); projects.push(initial);
     if (storage) try { await storage.save(initial); }
     catch (error) { $('project-storage').textContent = 'Not saved: ' + error.message; }
   }

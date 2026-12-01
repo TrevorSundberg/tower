@@ -138,14 +138,17 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
 
 // This host formats output and reports explicit Tower traps. It does not execute
 // the instruction graph; tower_main is the program compiled by LLVM and LLD.
-export async function executeWasm(compiled, update = () => {}, { imports = {}, stdin } = {}) {
+export async function executeWasm(compiled, update = () => {}, { imports = {}, stdin, onBytes } = {}) {
   let output = '', pending = '', outputBytes = 0, outputTruncated = false, lastUpdate = performance.now();
   let failure = null;
   const decoder = new TextDecoder();
   function append(text,bytes=new TextEncoder().encode(text).length) {
     if(outputBytes+bytes<=65536){output+=text;pending+=text;outputBytes+=bytes;}else outputTruncated=true;
   }
-  imports={...platformImports((_stream,data)=>append(decodeBytes(decoder, data,{stream:true}),data.length)),...imports};
+  imports={...platformImports((stream,data)=>{
+    if (stream===1 && outputBytes+data.length<=65536) onBytes?.(data);
+    append(decodeBytes(decoder, data,{stream:true}),data.length);
+  }),...imports};
   const module = await WebAssembly.compile(compiled.wasm);
   const allowed = new Set(['print', 'trap']);
   const env = {};
@@ -173,8 +176,9 @@ export async function executeWasm(compiled, update = () => {}, { imports = {}, s
         kind === 2 ? bits ? 'true' : 'false' : kind === 0 ? BigInt.asIntN(32, bits) : kind === 6 ? BigInt.asIntN(64, bits) :
         kind === runtimePrintI8 ? BigInt.asIntN(8, bits) : kind === runtimePrintI16 ? BigInt.asIntN(16, bits) : BigInt.asUintN(64, bits);
       const text = String(value) + '\n';
-      const bytes = new TextEncoder().encode(text).length;
-      append(decodeBytes(decoder, new TextEncoder().encode(text),{stream:true}),bytes);
+      const raw = new TextEncoder().encode(text);
+      if (outputBytes+raw.length<=65536) onBytes?.(raw);
+      append(decodeBytes(decoder, raw,{stream:true}),raw.length);
       const now = performance.now();
       if (now - lastUpdate >= 50) { update({ status: 'executing', output: pending, outputTruncated }); pending = ''; lastUpdate = now; }
     },

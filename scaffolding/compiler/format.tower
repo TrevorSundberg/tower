@@ -6,6 +6,7 @@ import format_dependent;
 import tower;
 import component_kinds;
 import format_foundation;
+import format_stream;
 import foundation_types;
 import parser_types;
 import regex_lowering;
@@ -386,6 +387,13 @@ export fn format_dispose(result: FormatResult*): void {
         vector_dispose(&result.text);
         vector_dispose(&result.spans);
     }
+}
+
+export fn format_stream_program(result: FormatResult*, root: void*): bool {
+    var f: FormatEngine = { result: result, stream_profile: true, ..default };
+    if !stream_names_available(&f, root) { return false; }
+    format_node(&f, root);
+    return f.stream_imports;
 }
 
 export fn format_entity(result: FormatResult*, entity: void*, syntax: void*, foundation: void*, `match`: void*): void {

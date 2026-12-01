@@ -1,0 +1,134 @@
+import tower;
+import format;
+import foundation_tags;
+import foundation_types;
+
+// Admit the byte-group ABI by checked type. Walk only owned expression and
+// statement edges. Bindings refer back to declarations in this checked world.
+fn stream_byte_pointer(t: FoundationType*): bool {
+    return t.scalar == SU8 && t.pointers == 1;
+}
+
+fn stream_private_word(f: FormatEngine*, address: void*): bool {
+    var ref = format_foundation(f, address);
+    if ref.kind != KOperand || ref.constant { return false; }
+    var slot = format_foundation(f, ref.binding);
+    if slot.kind != KDeclare || slot.global || slot.value == null { return false; }
+    var init_node = format_foundation(f, slot.value);
+    if init_node.kind != KAddress { return false; }
+    var operand = format_foundation(f, init_node.value);
+    if operand.kind != KOperand || operand.constant { return false; }
+    var word = format_foundation(f, operand.binding);
+    return !word.global && word.type.pointers == 0;
+}
+
+// Follow single-assignment pointer aliases and address calculations to their
+// owning parameter or literal. An actual address alone cannot identify a span.
+fn stream_pointer_root(f: FormatEngine*, entity: void*): void* {
+    while entity != null {
+        var n = format_foundation(f, entity);
+        if n.kind == KAddress {
+            var element = format_foundation(f, n.value);
+            if element.kind != KIndex { return null; }
+            entity = element.left;
+        } else {
+            if n.kind != KOperand || n.constant || n.binding == null { return null; }
+            if n.binding == f.stream_input || n.binding == f.stream_output || n.binding == f.stream_table { return n.binding; }
+            var declaration = format_foundation(f, n.binding);
+            if declaration.kind != KDeclare || declaration.global || declaration.type.pointers == 0 { return null; }
+            entity = declaration.value;
+        }
+    }
+    return null;
+}
+
+fn stream_access(f: FormatEngine*, n: FoundationNode*, literal: void*, writing: bool): bool {
+    var pointer = n.kind == KLoad ? n.value : n.left;
+    if !stream_admit(f, pointer, literal) || (n.kind == KIndex && !stream_admit(f, n.right, literal)) { return false; }
+    if n.type.scalar != SU8 || n.type.pointers != 0 { return n.kind == KLoad && stream_private_word(f, pointer); }
+    var owner = stream_pointer_root(f, pointer);
+    return owner != null && (writing ? owner == f.stream_output : (owner == f.stream_input || owner == literal));
+}
+
+fn stream_admit(f: FormatEngine*, entity: void*, literal: void*): bool {
+    if entity == null { return true; }
+    var n = format_foundation(f, entity);
+    if n.kind == KBlock {
+        foreach(var item in &n.items) { if !stream_admit(f, item, literal) { return false; } }
+        return true;
+    }
+    if n.kind == KOperand { return n.constant || !format_foundation(f, n.binding).global; }
+    if n.kind == KDeclare {
+        if n.type.scalar == SArray || n.type.scalar == SStruct || n.value == null { return false; }
+        if format_foundation(f, n.value).kind == KString { return entity == literal; }
+        return stream_admit(f, n.value, literal);
+    }
+    if n.kind == KAssign {
+        var target = format_foundation(f, n.target);
+        // Pointer temporaries are single-assignment. Taking a pointer's address
+        // is also excluded below, so private-word provenance cannot be replaced.
+        if target.type.pointers != 0 { return false; }
+        if target.kind == KOperand { return stream_admit(f, n.target, literal) && stream_admit(f, n.value, literal); }
+        return (target.kind == KIndex || target.kind == KLoad) && stream_access(f,target,literal,true) && stream_admit(f,n.value,literal);
+    }
+    if n.kind == KLoad || n.kind == KIndex { return stream_access(f,n,literal,false); }
+    if n.kind == KAddress {
+        var value = format_foundation(f, n.value);
+        if value.type.pointers != 0 { return false; }
+        if value.kind == KIndex {
+            return value.type.scalar == SU8 && stream_admit(f,value.left,literal) && stream_admit(f,value.right,literal);
+        }
+        return value.kind == KOperand && stream_admit(f, n.value, literal);
+    }
+    if n.kind == KBinary {
+        return format_foundation(f, n.left).type.pointers == 0 && format_foundation(f, n.right).type.pointers == 0
+            && stream_admit(f, n.left, literal) && stream_admit(f, n.right, literal);
+    }
+    if n.kind == KConvert {
+        return n.type.pointers == 0 && format_foundation(f, n.value).type.pointers == 0
+            && stream_admit(f, n.value, literal);
+    }
+    if n.kind == KLoop || n.kind == KIf {
+        return stream_admit(f, n.value, literal) && stream_admit(f, n.body, literal) && stream_admit(f, n.otherwise, literal);
+    }
+    return n.kind == KBreak || n.kind == KContinue;
+}
+
+fn stream_function(f: FormatEngine*, n: FoundationNode*, literal: void**): bool {
+    if !n.exported || n.external || n.parameters.length != 3 || n.type.scalar != SVoid || n.type.pointers != 0 { return false; }
+    var a = format_foundation(f, n.parameters.data[0]);
+    var b = format_foundation(f, n.parameters.data[1]);
+    var c = format_foundation(f, n.parameters.data[2]);
+    if !stream_byte_pointer(&a.type) || b.type.pointers != 0 || b.type.scalar != SUSize || !stream_byte_pointer(&c.type) { return false; }
+    var body = format_foundation(f, n.body);
+    if body.items.length == 0 { return false; }
+    var first = format_foundation(f, body.items.data[0]);
+    if first.kind == KDeclare && first.value != null && format_foundation(f, first.value).kind == KString {
+        *literal = body.items.data[0];
+    }
+    f.stream_input = n.parameters.data[0]; f.stream_output = n.parameters.data[2]; f.stream_table = *literal;
+    return stream_admit(f, n.body, *literal);
+}
+
+// The generated import namespace must be fresh in this checked program.
+// An older or edited guest may already declare a hook or a local shadow.
+fn stream_reserved(f: FormatEngine*, entity: void*): bool {
+    var n = format_foundation(f, entity);
+    var prefix = "tower_stream_";
+    var length: usize = 0;
+    while prefix[length] != 0 { length++; }
+    if n.name.length < length { return false; }
+    for (var i: usize = 0; i < length; i++) { if n.name.data[i] != prefix[i] { return false; } }
+    return true;
+}
+
+fn stream_names_available(f: FormatEngine*, root: void*): bool {
+    foreach(var item in &format_foundation(f, root).items) {
+        if format_syntax(f, item) != null { continue; }
+        var n = format_foundation(f, item);
+        if stream_reserved(f, item) { return false; }
+        foreach (var parameter in &n.parameters) { if stream_reserved(f, parameter) { return false; } }
+        foreach (var local in &n.locals) { if stream_reserved(f, local) { return false; } }
+    }
+    return true;
+}

@@ -25,9 +25,10 @@ export function locateSourceTrace(trace, map) {
 
 /** The only module which knows about Wasm pointers and the C ABI. */
 export async function loadTower(bytes, log = () => {}, bootstrap, foundation, bedrock, { imports = {}, tower, builtins = {}, project, threads = {} } = {}) {
-  const available = {...platformImports((_stream, data, context) => context.output(data)),...imports};
+  const available = {...platformImports((stream, data, context) => context.output(data,stream)),...imports};
   const wasi = new TowerWASI({ log });
   const stdinReaders = new Map();
+  let stderrRanges;
   const executionImports = new Map();
   const module = bytes instanceof WebAssembly.Module ? bytes : await WebAssembly.compile(bytes);
   const foreignCall = (handle, request) => {
@@ -40,10 +41,16 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
           memory: () => new Uint8Array(exports.memory.buffer, exports.tw_exec_memory(handle), exports.tw_exec_memory_size(handle)),
           allocate: size => exports.tw_exec_allocate(handle, size),
           free: pointer => exports.tw_exec_deallocate(handle, Number(pointer)),
-          output: bytes => {
+          output: (bytes,stream) => {
             const copy=bytes.slice(), pointer=exports.tw_alloc(copy.length || 1);
             if(!pointer)throw new Error('Unable to allocate host output');
-            try{new Uint8Array(exports.memory.buffer).set(copy,pointer);exports.tw_exec_output(handle,pointer,copy.length);}finally{exports.tw_free(pointer);}
+            try {
+              const exclude = stream === 2 && stderrRanges;
+              const first = exclude && exports.tw_exec_pending_output_size(handle);
+              new Uint8Array(exports.memory.buffer).set(copy,pointer);
+              exports.tw_exec_output(handle,pointer,copy.length);
+              if (exclude) stderrRanges.push([first,exports.tw_exec_pending_output_size(handle)]);
+            } finally { exports.tw_free(pointer); }
           },
         };
         return foreignResult(invokeForeign(executionImports.get(handle) ?? available, name, context, args.map((a, i) => foreignArgument(a, types[i], pointerBytes))), returnType);
@@ -210,11 +217,24 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
       modules.configure({entry:files[0].path, files});
       return remember(withSource(files[0].text, (pointer, length) => exports.tw_exec_create_target(pointer, length, pointerBytes)));
     },
-    execute(handle, budget = 10000) {
-      const result=JSON.parse(string(exports.tw_exec_step(handle,budget)));
+    execute(handle, budget = 10000, onBytes) {
+      let result;
+      const excluded = onBytes ? [] : undefined;
+      stderrRanges = excluded;
+      try { result=JSON.parse(string(exports.tw_exec_step(handle,budget))); }
+      finally { stderrRanges=undefined; }
       let outputDecoder=outputDecoders.get(handle);
       if(!outputDecoder){outputDecoder=new TextDecoder();outputDecoders.set(handle,outputDecoder);}
-      result.output=decodeBytes(outputDecoder, new Uint8Array(result.outputBytes??[]),{stream:result.status==='executing'});
+      const raw = new Uint8Array(result.outputBytes??[]);
+      if (onBytes && raw.length) {
+        let first = 0;
+        for (const [start,end] of excluded) {
+          if (start > first) onBytes(raw.subarray(first,start));
+          first=end;
+        }
+        if (first < raw.length) onBytes(raw.subarray(first));
+      }
+      result.output=decodeBytes(outputDecoder, raw,{stream:result.status==='executing'});
       delete result.outputBytes;
       if(result.status!=='executing')outputDecoders.delete(handle);
       return moduleDiagnostic(result, sourceMaps.get(handle));
@@ -289,6 +309,12 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
       } finally { exports.tw_free(pointer); }
     },
     compileFoundation: source => remember(withSource(source, (pointer, length) => exports.tw_exec_create_foundation(pointer, length))),
+    streamFoundation(handle) {
+      if (!exports.tw_exec_stream_foundation) throw new Error('This compiler lacks stream instrumentation');
+      const ptr = exports.tw_exec_stream_foundation(handle);
+      if (!ptr) throw new Error(string(exports.tw_last_error()) || 'Cannot instrument this checked program');
+      return {...JSON.parse(string(ptr)),sourceMap:sourceMaps.get(handle)};
+    },
     foundation: handle => ({...JSON.parse(string(exports.tw_exec_foundation(handle))), sourceMap:sourceMaps.get(handle)}),
     cSource(handle, {comments=true}={}) {
       const pointer = exports.tw_exec_c(handle, comments ? 0 : 1);

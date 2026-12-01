@@ -35,15 +35,108 @@ async function executeProject(page, output) {
   for (const id of ['execution-output', 'fast-output', 'llvm-output'])
     await expect(page.locator('#' + id)).toHaveJSProperty('textContent', output);
 }
-test('Base64 encodes complete and padded groups in the ordinary output columns', async ({page}) => {
+for (const optimize of [true,false]) test('Base64 repairs group calls and publishes stdout · optimization '+optimize, async ({page}, info) => {
+  test.setTimeout(120000);
   await page.locator('#project-kind').selectOption('example:base64');
   const input = page.locator('#program-input');
-  await expect(input).toHaveValue('catdogx');
-  for (const [text, encoded] of [['catdogx','Y2F0ZG9neA=='], ['catdigx','Y2F0ZGlneA=='],
-    ['catdogxy','Y2F0ZG9neHk='], ['catdogxyz','Y2F0ZG9neHl6']]) {
+  await page.locator('#build-targets summary').click();
+  await page.locator('#optimize').setChecked(optimize);
+  await page.locator('#build-targets summary').click();
+  const outputs = ['execution-output','fast-output','llvm-output'];
+  const trace = [];
+  let previous = '';
+  async function check(text, encoded, entered, reused, retained) {
     await input.fill(text);
     await executeProject(page, encoded);
+    for (const id of outputs) {
+      const pane = page.locator('#'+id);
+      const receipt = JSON.parse(await pane.getAttribute('data-stream'));
+      trace.push({id,text,encoded,...receipt});
+      expect(receipt).toMatchObject({entered,reused,retained,bytes:encoded.length,previousBytes:previous.length});
+      const marks = [];
+      for (let i=0; i<encoded.length;) {
+        if (encoded[i]===previous[i]) { i++; continue; }
+        const start=i++;
+        while(i<encoded.length && encoded[i]!==previous[i]) i++;
+        marks.push([start,i]);
+      }
+      expect(receipt.ranges).toEqual(marks);
+      await expect(pane.locator('mark')).toHaveText(marks.map(([a,b])=>encoded.slice(a,b)));
+      expect(receipt.writes).toBe(entered*4);
+      if (!entered) expect(receipt.reads).toBe(0);
+    }
+    previous=encoded;
     await expect(page.locator('#project-output')).toBeHidden();
+  }
+  await expect(input).toHaveValue('catdogx');
+  for (const [text,entered,reused] of [
+    ['catdogx',3,0], ['catdogxy',1,2], ['catdogxyz',1,2], ['catdogxyz',0,3],
+    ['catXdogxyz',3,1], ['catdogxyz',2,1], ['catdigxyz',1,2],
+    ['日é',2,0], ['',0,0], ['',0,0], ['x',1,0], ['xy',1,0], ['xyz',1,0],
+  ]) await check(text,Buffer.from(text).toString('base64'),entered,reused,trace.length>0);
+  for (const id of ['core-instructions','fast-disassembly','wasm-disassembly']) {
+    await expect(page.locator('#'+id)).not.toBeEmpty();
+  }
+  await page.locator('#file-tree button[data-path="encoder.tower"]').click();
+  const original = await outputText(page,'editor');
+  const revised = original.replace('ABCDEFGHIJKLMNOPQRSTUVWXYZ','ZBCDEFGHIJKLMNOPQRSTUVWXYZ');
+  expect(revised).not.toBe(original);
+  await edit(page,revised);
+  previous='';
+  await check('abc','YWJj',1,0,false);
+  await check('a','YQ==',1,0,true);
+  await check('\u0000','ZZ==',1,0,true);
+  await info.attach('stream-calls.json', {body:JSON.stringify(trace),contentType:'application/json'});
+});
+
+test('byte group repair observes reached loads and keeps stderr outside the stdout snapshot', async ({page}) => {
+  test.setTimeout(90000);
+  const builtins = (await savedProject(page)).builtins;
+  const project = newProject('Group effects',builtins,[{path:'main.tower',text:
+    'import tower; import library.platform; import transform; var src:u8[3]; var dst:u8[4]; '+
+    'var n=platform_read(0,&src[0],3); transform(&src[0],convert(usize,n),&dst[0]); '+
+    'platform_write(1,&dst[0],2); platform_write(2,"!",1); platform_write(1,&dst[2],2);'},
+    {path:'transform.tower',text:'import tower; export fn transform(p:u8*, n:usize, q:u8*):void { '+
+      'var first=p[0]; q[0]=first; q[1]=first; q[2]=first; q[3]=first; }'}]);
+  Object.assign(project,{temporalInput:true,stdin:'abc'});
+  await page.locator('#file').setInputFiles({name:'effects.zip',mimeType:'application/zip',buffer:Buffer.from(await exportProject(project).arrayBuffer())});
+  await expect(page.locator('#project-kind option:checked')).toHaveText('Group effects');
+  for (const [input,expected,entered,reused,ranges] of [
+    ['abc','aa!aa',1,0,[[0,4]]], ['axy','aa!aa',0,1,[]], ['bxy','bb!bb',1,0,[[0,4]]],
+  ]) {
+    await page.locator('#program-input').fill(input);
+    await executeProject(page,expected);
+    for (const id of ['execution-output','fast-output','llvm-output']) {
+      const receipt = JSON.parse(await page.locator('#'+id).getAttribute('data-stream'));
+      expect(receipt).toMatchObject({bytes:4,ranges,entered,reused,reads:entered,writes:entered*4});
+    }
+  }
+  await page.locator('#file-tree button[data-path="transform.tower"]').click();
+  const edited = (await outputText(page,'editor')).replaceAll('first','tower_stream_saved');
+  await edit(page,edited);
+  await executeProject(page,'bb!bb');
+  for (const id of ['execution-output','fast-output','llvm-output']) {
+    const pane = page.locator('#'+id);
+    await expect(pane).toHaveAttribute('title','Full run · no eligible byte-group instrumentation');
+    expect(await pane.getAttribute('data-stream')).toBeNull();
+  }
+});
+
+test('a read through a relocated output pointer executes in full', async ({page}) => {
+  const project = newProject('Relocated output',(await savedProject(page)).builtins,[{path:'main.tower',text:
+    'import tower; import library.platform; import transform; var choice:u8; var m:u8[10]; '+
+    'platform_read(0,&choice,1); m[4]=97; m[9]=98; var dest=&m[0]; if choice==98 { dest=&m[5]; } '+
+    'transform(&m[4],1,dest); platform_write(1,dest,4);'},
+    {path:'transform.tower',text:'import tower; export fn transform(p:u8*, n:usize, q:u8*):void { '+
+      'var v=q[4]; q[0]=v; q[1]=v; q[2]=v; q[3]=v; }'}]);
+  Object.assign(project,{temporalInput:true,stdin:'a'});
+  await page.locator('#file').setInputFiles({name:'relocation.zip',mimeType:'application/zip',buffer:Buffer.from(await exportProject(project).arrayBuffer())});
+  await expect(page.locator('#project-kind option:checked')).toHaveText('Relocated output');
+  for (const [input,expected] of [['a','aaaa'],['b','bbbb']]) {
+    await page.locator('#program-input').fill(input);
+    await executeProject(page,expected);
+    for (const id of ['execution-output','fast-output','llvm-output'])
+      await expect(page.locator('#'+id)).toHaveAttribute('title','Full run · no eligible byte-group instrumentation');
   }
 });
 

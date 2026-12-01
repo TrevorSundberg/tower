@@ -9,6 +9,7 @@ export function validateProject(project) {
   if (!project || project.version !== 1 || typeof project.name !== 'string' || !project.name.trim() || !Array.isArray(project.files) || !project.files.length)
     throw new Error('Invalid Tower project.');
   if (project.stdin !== undefined && typeof project.stdin !== 'string') throw new Error('Invalid project stdin.');
+  if (project.temporalInput !== undefined && typeof project.temporalInput !== 'boolean') throw new Error('Invalid temporal input flag.');
   if (project.runtime !== undefined && !['program', 'temporal', 'graphics'].includes(project.runtime)) throw new Error('Unknown project runtime.');
   const paths = new Set();
   if (project.library !== undefined && !['.', '.tower'].includes(project.library)) throw new Error('Invalid project library root.');

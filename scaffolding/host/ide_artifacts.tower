@@ -230,6 +230,27 @@ fn ide_type_name(out: ByteBuffer*, type: FoundationType*): void {
     vector_dispose(&name);
 }
 
+extern fn format_stream_program(out: FormatResult*, root: void*): bool;
+
+export fn tw_exec_stream_foundation(handle: u32): u8* {
+    var session = ide_execution(handle);
+    if session == null || session.machine.failed || session.program.root == null { return null; }
+    var formatted: FormatResult = default;
+    format_storage_begin(&formatted, session.machine.budget);
+    defer format_dispose(&formatted);
+    var admitted = format_stream_program(&formatted, session.program.root);
+    if formatted.failed { ide_error("Cannot format stream instrumentation"); return null; }
+    var out = &ide_state().execution;
+    if !admitted {
+        ide_assign(out, "{\"admitted\":false}"); return ide_result(out);
+    }
+    ide_assign(out, "{\"admitted\":true,\"source\":");
+    ide_quote_bytes(out, formatted.text.data, formatted.text.length);
+    ide_spans(out, formatted.spans.data, formatted.spans.length);
+    ide_text(out, "}");
+    return ide_result(out);
+}
+
 export fn tw_exec_foundation(handle: u32): u8* {
     var session = ide_execution(handle);
     if session != null && session.program.resource.error != WorkBudgetError.None {

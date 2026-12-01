@@ -170614,6 +170614,111 @@ Native macOS run 46582401332 on 0f0b94f9 passed Linux packaging. The offscreen r
 
 A reduced Tower program with an inferred generic call `issue(obj, "setterA:")`, where `issue(T: type, obj: T*, name: u8*)` passes the name to an extern, emitted `setterA:setterA:` with the checked-in Linux compiler and arm64 macOS target. Supplying the type explicitly, binding the string to a local before the call, and passing a resolved selector each emitted the single literal. The Metal helpers now take a typed selector; ordinary `sel_registerName` resolves the string before the generic call. Recompiling the actual fixture restored all fifteen literal spellings. The window check retains the native and sanitizer link transcripts and exercises the release program before linking the sanitizer variant. This isolates the observed compiler defect from the GPU and preserves the native runtime checks. [Failed native run](https://github.com/TrevorSundberg/tower/actions/runs/46582401332)
 
+### Whole-stream input repair in the three ordinary editor runners
+
+Host 2 assignment `19b05bf7-0f8d-40a8-9792-f2fcedd9bb19` began on
+`1d725a41` with Pages `45724efe`. Its Base64 example had a single
+non-exported encoder in the entry module. For integration, the fixture
+moved those same lines into an exported `encoder.tower` and assembled
+the existing stdin loop and short-I/O helpers in `main.tower`. The
+catalog overlay enables `temporalInput: true`. The final rebase onto
+`be08c405` brought in a successor bootstrap and ordinary script imports. The
+merged build used that verified pin in two new build trees and inherited the
+concurrent Pages assets and provenance from `e0619e34`. The manager owns those
+source and catalog changes. The checked-in stock example is untouched.
+
+The checked Foundation program owns the input declarations and expression
+entities. The formatter visits bound nodes on the coordinator before any
+guest execution. An opt-in export with the byte-group ABI can use ordinary
+local calculations, control flow, byte loads/stores and an optional local
+string literal. A call or unproven effect excludes the body. A generated
+name collision selects the ordinary program. No function spelling selects a
+candidate. The same instrumented Foundation feeds Graph, Fast's LLVM
+reconstruction, and LLVM/Wasm. Their loads and stores perform the guest
+operation and report its actual address and value. Single-assignment pointer aliases carry the bound
+input, output or literal identity. Each read must fall inside its own span.
+A raw read through a relocated output buffer and an input overrun landing
+in the literal are explicit regressions. With address-only attribution all
+three backends wrongly replayed `aaaa` after relocation. All three now run
+that body in full and produce `bbbb`. The ordinary instructions
+panel shows that program. Instrumented Wasm and bytecode require their trace
+imports when executed outside the editor.
+
+One Tower history belongs to each execution worker and source/profile
+identity. The worker also checks the exact instrumented source before replay.
+It retains dynamic call ordinal, declaration site, argument count,
+reached input and literal bytes, and four output lanes. It records the
+observations and output deltas with the existing `temporal_record` and
+`TemporalMemoryEvent`. The JS boundary lends a copy of the live argument
+spans at admission. No guest pointer survives the request. A hit performs
+four guest stores and skips the group body. A miss executes and replaces
+that slot. The whole driver starts at entry every time, including all stdin
+reads and stdout writes. Compiler reuse and guest reuse have separate owners.
+
+The snapshot contains successful stdout bytes and compares them in Tower
+with the previous accepted snapshot. Deleted suffixes use the previous
+length. Stdout and stderr still share the ordinary terminal view. Receipts
+exclude stderr and suppress inline highlighting when the displayed text does
+not match the stdout byte extent. New source, profile, project or worker
+starts a new history. An execution error or truncated capture discards an
+in-progress history. Linked external objects use the ordinary execution path.
+History admission requires disjoint output and input/table spans, four
+written output bytes, at most 32 events, and at most 256 literal bytes.
+It retains up to 16,384 dynamic positions per worker within the existing
+64 KiB output capture. An inadmissible group executes in full. Archived
+receipt projects still run their saved callback ABI alongside ordinary
+compilation and execution. New stream projects use the ordinary columns.
+
+The first full `catdogx` run entered three bodies, performed 17 loads and
+12 stores, and produced `Y2F0ZG9neA==`. Appending `y` entered one body
+and reused two. It performed five loads and four stores, changing stdout
+bytes [9,11). Appending `z` changed [10,12). Repeating the image reused
+all three with zero body loads/stores. Insertion and deletion shifted the
+suffix, changing the corresponding ordinal admissions. A renamed one-load
+export reused its result after an unread input edit, including with stderr
+between two stdout writes. Editing the alphabet reset the history and
+changed the output for NUL. CodeMirror's virtualized view and the closed
+Build targets disclosure initially gave incorrect test observations. The
+corrected browser tests read the editor document and open the disclosure.
+
+The checked Linux x64 bootstrap built portable and threaded reactors against
+WASI SDK 34, with LLVM 19 and a rootless host sysroot. Rebuilding the
+portable frontend from all its editable recipe units produced the same
+instrumented Foundation as the bootstrap-built frontend. Playwright passed 26/26 Chromium desktop/mobile tests and 8/8 additional
+portable runs with service workers blocked, including both optimization
+settings. The archive lists each test and profile. Native x64 compared real fresh
+and instrumented project entries through short I/O in both profiles. Fourteen
+additional Linux pipe invocations matched GNU base64 exactly, including EOF.
+The predecessor bootstrap executable runtime lacked the current stdin provider.
+Linking the emitted object with the existing published Linux target runtime
+supplied it. The changed guest and history passed native ASan, LLVM bounds
+checking and TSan. Desktop and mobile also passed project persistence,
+isolation and graphics failure tests. After supplying the rootless Vulkan
+loader and EGL libraries, both profiles passed real canvas pixel checks and
+the fare/perspective switching sequence on the nonfallback RTX 5060 Ti.
+The first attempt had reported no adapter. The ASan reference guest stayed uninstrumented to avoid
+duplicate instrumentation globals in the differential executable. The history
+has a single owner. This TSan run covers its serial execution and supplies no
+evidence of threaded compiler race freedom.
+
+Performance samples used the Intel Core Ultra 9 285K on host 2, Linux x64,
+Node 24, one pinned CPU, one backend and one job at a time. Each fresh process
+ran the same four inputs with only the profile toggled. At 1,024 bytes the
+second input changed the final byte. All three retained runs entered one
+body and reused 341. Guest execution in milliseconds, ordinary / retained,
+was Graph 51.02 / 19.65, Fast 17.31 / 15.46 and LLVM/Wasm 1.21 / 2.25.
+Including compilation the corresponding times were 72.14 / 59.07,
+207.88 / 197.07 and 28.62 / 29.03. History capacity was 281,394 bytes per
+backend (4,618 bytes for seven-byte input). These are individual paired
+observations. The independent guest groups run serially on each backend.
+There is no measured multi-core speedup for this change.
+
+The assignment archive contains the frozen inputs and emitted Foundation,
+per-backend and per-event traces, native and browser results, exact commands,
+48 wall/CPU/peak-RSS samples, source and Pages deltas and parent identities.
+Production acceptance requires the manager's actual project/catalog and
+publication against the then-current Pages tree.
+
 ### String literal checked twice during generic call inference
 
 The compiler manager reproduced the doubled selector without Objective-C, LLVM or a GPU. A Linux Node host loaded the reviewed Wasm Graph reactor (SHA-256 `3d0301d6a1ecc3ce7d2d01bbcf40042dc241d6d94f11704f912e94194125dd5a`). The Tower function `byte_after(T: type, obj: T*, name: u8*): u8` returned `name[2]`. All four calls supplied the same two-byte string and should have read the zero terminator.

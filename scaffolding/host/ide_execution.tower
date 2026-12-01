@@ -340,6 +340,11 @@ export fn tw_exec_fail(handle: u32, error: u8*, length: usize): void {
     im_text_fail(&session.machine, &session.error, error, length, 0);
 }
 
+export fn tw_exec_pending_output_size(handle: u32): usize {
+    var session = ide_execution(handle);
+    return session == null ? 0 : session.output.length;
+}
+
 export fn tw_exec_output(handle: u32, data: u8*, length: usize): void {
     var session = ide_execution(handle);
     if session == null {

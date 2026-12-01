@@ -33,7 +33,7 @@ if (!workerText.includes(objectHostMarker)) throw new Error('Missing compiler ob
 const objectHost = createHash('sha256').update(workerText).digest('hex');
 await writeFile(workerPath, workerText.replaceAll(objectHostMarker, objectHost));
 for (const file of ['index.html', 'style.css', 'CNAME']) await copyFile(path.join(root, file), path.join(dist, file));
-for (const file of ['script_watch.wasm','script_runtime.wasm'])
+for (const file of ['script_watch.wasm','script_runtime.wasm','stream_history.wasm'])
   await copyFile(path.join(root, '../build/browser-wasi', file), path.join(dist, file));
 await copyFile(path.join(root, '../build/browser-wasi/tower.wasm'), path.join(dist, 'tower.wasm'));
 let threads = false;

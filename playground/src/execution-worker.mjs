@@ -1,3 +1,4 @@
+import {createStreamHistory} from './stream-history.mjs';
 import { executeWasm } from './llvm-host.mjs';
 import {graphicsEntry, openGraphics} from './graphics-imports.mjs';
 import { originalDiagnostic } from './foundation-source.mjs';
@@ -6,7 +7,7 @@ import {projectDiagnostic} from './projects.mjs';
 
 // Compilation is coalesced across edits. The UI grants execution explicitly,
 // after which edits/cancellation can terminate the worker and an infinite loop.
-let desired, executionPermit, wasmProduct, retiring = false;
+let desired, executionPermit, wasmProduct, streamHistory, retiring = false;
 async function permitExecution(event, graphics) {
   if (desired !== event) return false;
   return new Promise(resolve => {
@@ -16,7 +17,11 @@ async function permitExecution(event, graphics) {
 }
 async function receive(event) {
   const {command, id, source, foundation, bedrock, backend, stdin, testMode, testSuffix, pointerBytes=4, inputs={}, files, drive=[], builtins={}, entry='input.tower', bytecode, optimize=true, comments=true, compiler, library='.tower'} = event.data;
-  if (useCompiler(compiler)) wasmProduct = undefined;
+  if (useCompiler(compiler)) { wasmProduct = undefined; streamHistory?.close(); streamHistory = undefined; }
+  const streamKey = event.data.streamKey;
+  if (command !== 'warm' && streamHistory && streamHistory.key !== streamKey) {
+    streamHistory.close(); streamHistory = undefined;
+  }
   if (command === 'warm') {
     try { await warmCompiler('./tower-llvm.wasm.gz'); postMessage({warm:true}); }
     catch (error) { postMessage({warm:true,error:error.message}); }
@@ -24,6 +29,22 @@ async function receive(event) {
   }
   let tower, handle, testCount, gpu;
   const timings = {};
+  let admitted = false, recording = false;
+  function finishStream(result) {
+    if (result.status === 'done' && streamKey !== undefined && !admitted)
+      return {streamStatus:'Full run · no eligible byte-group instrumentation'};
+    if (!recording || result.status !== 'done' || result.outputTruncated) return {};
+    const stream = streamHistory.finish();
+    recording = false;
+    return {stream};
+  }
+  async function beginStream(source) {
+    if (!admitted) return;
+    if (streamHistory && streamHistory.source !== source) { streamHistory.close(); streamHistory = undefined; }
+    streamHistory ??= await createStreamHistory(streamKey, source);
+    recording = true;
+    streamHistory.begin();
+  }
   const send = data => postMessage({ id, backend, ...(testMode ? {testCount} : {}), ...data,
     ...(data.result ? {result:projectDiagnostic(data.result, files)} : {}) }, data.graphicsFrame ? [data.graphicsFrame.bitmap] : []);
   async function finishGraphics(result) {
@@ -65,6 +86,7 @@ async function receive(event) {
         if (!comments) tower.stripComments(handle);
         formatted = tower.foundation(handle);
         formatted.graphics = graphics;
+        if (streamKey !== undefined && !graphics) formatted.stream = tower.streamFoundation(handle);
         timings.instructions = performance.now() - at;
       }
     } else {
@@ -72,7 +94,18 @@ async function receive(event) {
       // this revision/profile. Each backend retains its own compiler and memory.
       timings.frontendShared = true;
     }
-    if (formatted) send({ foundation: formatted.source, formatted, timings });
+    admitted = streamKey !== undefined && formatted?.stream?.admitted === true;
+    if (formatted) send({ foundation: admitted ? formatted.stream.source : formatted.source, formatted, timings });
+    if (!admitted && streamHistory) { streamHistory.close(); streamHistory = undefined; }
+    if (admitted) {
+      formatted = formatted.stream;
+      if (backend === 'interpreter') {
+        tower.destroyExecution(handle); handle = undefined;
+        ({tower} = await getCanonicalTower());
+        tower.mountFiles(drive);
+        handle = tower.compile(formatted.source,{pointerBytes});
+      }
+    }
     if (backend === 'interpreter' || backend === 'fast') {
       if (backend === 'fast') {
         send({phase:optimize?'Optimizing with LLVM…':'Lowering through LLVM…'});
@@ -98,23 +131,24 @@ async function receive(event) {
       if (!await permitExecution(event, formatted?.graphics)) return;
       const tracing = backend === 'interpreter' && event.data.trace;
       if (tracing) tower.enableSourceTrace(handle, id);
+      await beginStream(formatted?.source);
       tower.setStdin(handle, stdin);
       if (formatted?.graphics) {
         gpu = await openGraphics(drive);
         if (retiring) throw Error('Graphics run cancelled');
-        tower.setExecutionImports(handle, gpu.imports);
       }
+      tower.setExecutionImports(handle,{...gpu?.imports,...streamHistory?.imports});
       send({ phase: 'Executing…', guestStarted:true });
       const execution = performance.now();
       let pending = '', lastUpdate = execution;
       for (;;) {
-        const result = tower.execute(handle, 10000); pending += result.output;
+        const result = tower.execute(handle, 10000,streamHistory?.output); pending += result.output;
         const now = performance.now();
         if (result.status !== 'executing' || now - lastUpdate >= 50) {
           timings.execute = now - execution;
-          const located=backend==='fast'?originalDiagnostic(result,formatted.spans,formatted.sourceMap):result;
+          const located=backend==='fast' || recording?originalDiagnostic(result,formatted.spans,formatted.sourceMap):result;
           const graphicsFrame = result.status !== 'executing' ? await finishGraphics(result) : undefined;
-          send({ graphicsFrame, result: { ...located, output: pending }, timings,
+          send({ graphicsFrame, ...finishStream(result), result: { ...located, output: pending }, timings,
             ...(tracing && result.status !== 'executing' ? {trace:tower.sourceTrace(handle)} : {}), ...(backend === 'fast' ? {cache:tower.fastStats(handle)} : {}) }); pending = ''; lastUpdate = now;
         }
         if (result.status !== 'executing') break;
@@ -153,19 +187,23 @@ async function receive(event) {
         gpu = await openGraphics(drive);
         if (retiring) throw Error('Graphics run cancelled');
       }
+      await beginStream(formatted.source);
       let terminal;
       await executeWasm(compiled, result => {
         timings.execute = performance.now() - execution;
         if (result.status === 'executing') send({ result: diagnostic(result), timings });
         else terminal = result;
-      }, {stdin, imports:gpu?.imports});
-      send({result:diagnostic(terminal), graphicsFrame:await finishGraphics(terminal), timings});
+      }, {stdin, onBytes:streamHistory?.output, imports:{...gpu?.imports,...streamHistory?.imports}});
+      send({...finishStream(terminal),result:diagnostic(terminal), graphicsFrame:await finishGraphics(terminal), timings});
     }
   } catch (error) {
     try { await finishGraphics(); }
     catch (cleanup) { send({error:error.message + '\n' + cleanup.message,timings}); return; }
     send({ error: error.message, timings });
-  } finally { if (handle) tower.destroyExecution(handle); }
+  } finally {
+    if (recording) { streamHistory.close(); streamHistory = undefined; }
+    if (handle) tower.destroyExecution(handle);
+  }
 }
 // Source capability updates and reactor calls remain serialized. Yield once at
 // admission so already queued edit messages replace obsolete pending requests.
