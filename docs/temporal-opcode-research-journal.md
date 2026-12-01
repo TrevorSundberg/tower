@@ -175826,3 +175826,41 @@ On the live custom domain the receipt still identified `14917220`. Integration
 requires the rendering manager to publish the surface-free provider and
 bitmap-optional worker/UI with the checked shader release from `95b2e936`.
 The manager owns hosted and Jenkins verification for that publication.
+
+### Offline Metal library packaging on the existing macOS qualification path
+
+Assignment `1914244d`, host 11, audited local `f513f147` on published
+`ab687a0a`. The Metal qualification uses AppKit/CAMetalLayer directly.
+Linux handed five generated MSL files to the Mac, and the Tower provider
+called `newLibraryWithSource:options:error:`. The offscreen SDK fixture's
+handwritten `draw.metal` and the application library named `draw` have
+different functions. The three application entry files and nine checked Tower
+stage files match published `7ec2d379`.
+
+The new SDK step checks the Linux transport, compiles five distinct inputs
+with `xcrun --sdk macosx metal`, links each AIR file with `metallib`, and
+copies the identical perspective vertex library for the edited package.
+The archive retains the Tower sources, SDK and target information and
+ordinary SHA256SUMS receipts. The fixture, stock and edited asset directories
+are distinct. The Metal provider hashes the bytes and gives a dispatch-data
+copy to `newLibraryWithData:error:` on the frame's device. It reports the
+requested file, checksum failure or Metal error. The release and ASan
+runners include missing, swapped, truncated and SDK-rejected inputs with
+valid MSL still present. The Mac workflow archives the SDK-built libraries
+before running the pixel and presentation gates.
+[SDK packaging and native commands](../scaffolding/examples/native_metal/README.md#build-and-run)
+
+Common target selection and package metadata belong to assignment
+`b0290d3c`. The Metal handoff is the artifact bytes, logical name, profile,
+deployment target and SHA-256. This qualification reads ordinary shasum
+records in the selected asset directory. No shared selector API was
+available in the audited checkout. No Playground distribution was changed.
+
+Host 11 runs Debian 12 x86-64. Both `xcrun --sdk macosx --find metal` and
+`xcrun --sdk macosx --find metallib` returned 127. Neither Xcode nor an
+arm64 Mac session was available to this worker. Apple library compatibility,
+release/ASan GPU runs, current drawables and presentation remain open on the
+normal Mac job. In the earlier source-compiled run at `7ec2d379`, Tower and
+the SDK control both completed on Apple Paravirtual and both reported a
+dropped presentation. That result belongs to the predecessor.
+[Source-compiled qualification](https://github.com/TrevorSundberg/tower/actions/runs/46636717708)

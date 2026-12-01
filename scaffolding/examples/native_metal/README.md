@@ -27,27 +27,28 @@ SPIRV-Tools and the Debian bookworm amd64 `libspirv-cross-c-shared0`
 package `2021.01.15+1.3.239.0-1`. The [Mac workflow](../../../.github/workflows/macos_metal.yml)
 shows the package URL, checksum and extraction command. Set `CROSS_LIBDIR`
 to its extracted `usr/lib/x86_64-linux-gnu` directory if installed privately.
-Translation runs offline. Only the resulting UTF-8 source travels to Metal.
+Linux generates the MSL inputs and arm64 objects. The macOS SDK turns those
+inputs into the shader libraries that the qualification applications load.
 
 ```sh
-out=build/metal-window
-mkdir -p "$out"
+out=build/metal-package
 export PATH="/usr/lib/llvm-19/bin:$PATH"
-make -C "$out" -f "$PWD/scaffolding/examples/native_metal/shaders.mk" -j2 shaders
-make -C "$out" -f "$PWD/scaffolding/examples/native_metal/Makefile" -j2 objects
-git rev-parse HEAD > "$out/revision"
-(cd "$out" && sha256sum {indirect,vertex_color,perspective,pixels,runtime}.o *.asan.ll {draw,vertex,fragment}.metal three_quarter/{vertex,fragment}.metal revision > SHA256SUMS)
+scaffolding/tests/metal_frame/package.sh "$out"
 ```
 
-Transfer the five Tower objects (three applications, pixel checker and runtime),
-the two `.asan.ll` inputs for Xcode instrumentation, the five `.metal` files
-with their relative paths, `revision` and `SHA256SUMS`
-from a clean build to the same revision on an arm64 Mac. The workflow does
-this between its existing Linux and macOS jobs. Use a logged-in window session
-with a Metal device and the Xcode SDK.
+Transfer the complete `build/metal-package` directory to the same revision
+on arm64 macOS. The workflow transfers it as `metal-objects`. The SDK step
+checks both input manifests, resolves `metal` and `metallib` with
+`xcrun --sdk macosx`, and publishes `macos-arm64-metal-libraries` before
+testing presentation. Use a logged-in window session with a Metal device.
 
 ```sh
-scaffolding/examples/native_metal/check_window.sh build/metal-window
+out=build/metal-package
+scaffolding/examples/native_metal/package_libraries.sh "$out"
+mkdir -p "$out/libraries"
+tar -xzf "$out/macos-arm64-metal.tar.gz" -C "$out/libraries"
+scaffolding/tests/metal_frame/check_native.sh "$out" "$out/libraries"
+scaffolding/examples/native_metal/check_window.sh "$out/window" "$out/libraries"
 ```
 
 To leave a window open, run its executable without a capture path, from the
@@ -55,7 +56,7 @@ shader directory. This example presents one frame and pumps AppKit events
 until the window closes.
 
 ```sh
-(cd build/metal-window && ./indirect.window)
+(cd build/metal-package/libraries/window && ../../window/indirect.window)
 ```
 
 ## Shader build contract
@@ -64,9 +65,15 @@ The [target recipe](shaders.mk) selects a Tower export and stage for each
 `towerc --target vulkan1.1` invocation. The compiler assembles and validates
 each SPIR-V module. The [Tower build tool](translate.tower) checks its entry
 and configures SPIRV-Cross to emit MSL 2.1 for the combined draw library.
-The indirect guest opens the logical
-asset `draw` and the provider compiles the assembled `draw.metal` from its
-working directory with `newLibraryWithSource`.
+The indirect guest opens the logical asset `draw`. The
+[SDK packaging step](package_libraries.sh) compiles MSL with
+`-mmacosx-version-min=11.0` and the selected language version, then links
+each AIR object with `metallib`. The archive records the source revision,
+editable Tower files, SDK/tool identity, target requirements and SHA-256 of
+each library. The provider checks `draw.metallib` against the selected
+directory's `SHA256SUMS` and supplies the verified bytes to
+`newLibraryWithData:error:`. Metal checks library compatibility on the
+frame's device. [Apple Metal library API](https://developer.apple.com/documentation/metal/mtldevice/makelibrary(data:))
 
 | Tower source and export | Metal stage and entry | Interface |
 | --- | --- | --- |
@@ -83,7 +90,7 @@ working directory with `newLibraryWithSource`.
 The perspective sources live in [shader_vertex_color](../shader_vertex_color).
 For its separate libraries the translator selects MSL 2.2 and applies
 `[[host_name("main")]]` to the single stage definition. The window provider
-compiles each library and looks up the name requested by the guest. The
+opens each compiled library and looks up the name requested by the guest. The
 vertex descriptor fetches Metal short2 and float attributes. The generated
 vertex accepts the signed pair as int2, emits clip (−3, −y, 0, w), and
 passes the float to the fragment with default perspective interpolation.

@@ -139,6 +139,13 @@ fn frame_lifetime_checks(): bool {
 }
 
 export fn tower_metal_fixture(argc: i32, argv: u8**): i32 {
+    if argc == 2 && strcmp(argv[1], "--reject-library") == 0 {
+        var frame = gpu_begin_frame(2, 2, GpuRgba8Unorm);
+        if frame == null { return 1; }
+        defer metal_dispose(metal_native_frame(frame));
+        if gpu_shader(frame, "draw") != null { puts("Unexpectedly accepted draw library"); return 1; }
+        return 0;
+    }
     var ticks: u64 = 0; var registry: u64 = 0;
     if !readback_controls() || !clear_reference() || !draw_compute(false, 1, &ticks, &registry) || !frame_lifetime_checks() { return 1; }
     puts("Metal clear, draw, compute, indirect, copy and completion passed");

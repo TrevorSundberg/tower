@@ -56,3 +56,16 @@ for module in fixture.ll flat.bc uniform.bc runtime.bc; do
     opt -S -verify-each -passes=forceattrs -force-attribute=sanitize_address "$out/$module" -o "$out/$name.asan.ll"
 done
 (cd "$out" && sha256sum {fixture,flat,uniform,runtime}.{o,asan.ll} draw.metal uniform.tower fixture.d inputs.sha256 revision > SHA256SUMS)
+
+# Transfer the unchanged window entry points with their generated SDK inputs.
+window="$out.window"
+mkdir -p "$window"
+make -C "$window" -f "$PWD/scaffolding/examples/native_metal/Makefile" -j2 objects
+receipt="$out/window"
+mkdir -p "$receipt/three_quarter"
+cp "$window"/{indirect,vertex_color,perspective,pixels,runtime}.o "$window"/{indirect,runtime}.asan.ll "$receipt/"
+shaders="$out.shaders"
+cp "$shaders"/{draw,vertex,fragment}.metal "$receipt/"
+cp "$shaders"/three_quarter/{vertex,fragment}.metal "$receipt/three_quarter/"
+git rev-parse HEAD > "$receipt/revision"
+(cd "$receipt" && sha256sum *.o *.asan.ll {draw,vertex,fragment}.metal three_quarter/{vertex,fragment}.metal revision > SHA256SUMS)

@@ -1,0 +1,41 @@
+import tower;
+import library.sha256;
+
+fn metal_bytes_equal(left: u8*, right: u8*, size: usize): bool {
+    for (var i: usize = 0; i < size; i++) {
+        if left[i] != right[i] { return false; }
+    }
+    return true;
+}
+
+// Look up one logical file in the package's ordinary shasum -a 256 receipt.
+// The returned 64 bytes borrow the receipt through library verification.
+fn metal_expected_digest(receipt: u8*, size: usize, path: u8*, length: usize): u8* {
+    var hex_size = Sha256DigestBytes * 2;
+    var name_offset = hex_size + 2;
+    var found: u8* = null;
+    var at: usize = 0;
+    while at < size {
+        var start = at;
+        while at < size && receipt[at] != 10 { at++; }
+        var line = receipt + start;
+        if at - start > name_offset && at - start - name_offset == length
+            && line[hex_size] == 32 && line[hex_size + 1] == 32
+            && metal_bytes_equal(line + name_offset, path, length) {
+            if found != null { return null; }
+            found = line;
+        }
+        if at < size { at++; }
+    }
+    return found;
+}
+
+fn metal_digest_matches(wanted: u8*, data: u8*, size: usize): bool {
+    var hash: Sha256;
+    sha256_init(&hash);
+    if size == 0 || !sha256_update(&hash, data, size) { return false; }
+    var digest = sha256_finish(&hash);
+    var hex: u8[65];
+    sha256_hex(&digest, &hex[0]);
+    return metal_bytes_equal(wanted, &hex[0], sizeof(decltype(hex)) - 1);
+}

@@ -1,4 +1,4 @@
-# Linux x64. Invoke from an output directory. The Mac consumes the .metal assets.
+# Linux x64. Invoke from an output directory. MSL is input to the offline Apple SDK build.
 recipe := $(abspath $(lastword $(MAKEFILE_LIST)))
 example := $(dir $(recipe))
 sources := $(abspath $(example)/../..)

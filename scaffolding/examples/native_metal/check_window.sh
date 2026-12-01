@@ -4,6 +4,9 @@ set -euo pipefail
 [[ $(uname -s) == Darwin && $(uname -m) == arm64 ]] || { echo "Requires arm64 macOS with a window session" >&2; exit 2; }
 out=$(cd "${1:?usage: check_window.sh object-directory}" && pwd)
 example="$PWD/scaffolding/examples/native_metal"
+libs=$(cd "${2:?supply the extracted macos-arm64-metal shader package}" && pwd)
+[[ $(cat "$libs/revision") == "$(git rev-parse HEAD)" ]] || { echo "Metal library/source revision mismatch" >&2; exit 1; }
+(cd "$libs" && shasum -a 256 -c SHA256SUMS)
 (cd "$out" && shasum -a 256 -c SHA256SUMS)
 [[ $(git rev-parse HEAD) == "$(cat "$out/revision")" ]] || { echo "Window object/source revision mismatch" >&2; exit 1; }
 {
@@ -30,7 +33,7 @@ run_window() {
     [[ -s "$out/$name.rgba" ]] || { echo "Missing $name drawable capture" >&2; return 1; }
 }
 for scene in indirect sdk_control vertex_color perspective; do
-    run_window "$scene" "$out"
+    run_window "$scene" "$libs/window"
     if [[ $scene == indirect ]]; then
         grep -A1 -x 'Metal vertex count' "$out/$scene.log" | grep -qx '3'
         (cd "$out" && echo 'e98131bb0d205c7e4b198feca209cb9d8b6aa3ba0f9d40b553dbbcd42b189b9d  indirect.rgba' | shasum -a 256 -c -)
@@ -41,7 +44,7 @@ for scene in indirect sdk_control vertex_color perspective; do
     fi
     shasum -a 256 "$out/$scene.rgba" | tee -a "$out/$scene.log"
 done
-run_window perspective_scaled "$out/three_quarter" perspective
+run_window perspective_scaled "$libs/window/three_quarter" perspective
 "$out/check_pixels" perspective --three-quarter < "$out/perspective_scaled.rgba" | tee -a "$out/perspective_scaled.log"
 shasum -a 256 "$out/perspective_scaled.rgba" | tee -a "$out/perspective_scaled.log"
 for name in indirect sdk_control; do
@@ -50,6 +53,6 @@ for name in indirect sdk_control; do
 done
 diff -u "$out/indirect-session.txt" "$out/sdk_control-session.txt"
 make -j2 -C "$out" -f "$example/Makefile" checked 2>&1 | tee "$out/window-asan-link.log"
-run_window indirect.asan "$out"
+run_window indirect.asan "$libs/window"
 cmp "$out/indirect.rgba" "$out/indirect.asan.rgba"
 exit "$window_status"
