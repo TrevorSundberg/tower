@@ -173253,3 +173253,28 @@ selection and verification of a containing Jenkins build remain open.
 The evidence packet includes the exact-base source bundle, UI overlay,
 raw Graph/DOM comparisons, screenshots and verifier logs. Publication
 belongs to the manager. [Hosted build receipt](https://tower-lang.org/kinmen-build.json)
+
+#### Manager review of the merged Graph editor
+
+The manager verified all 208 indexed members of worker packet `d1973ed3`,
+SHA-256 `57e566edf2729921a6ffe4dc610427519940af928b3dba98617b258003cd4535`.
+The baseline and repaired worker captured the same 66 Graph rows on desktop
+and Pixel 7. Running the integrated CodeMirror decoration code on the
+captured trace reproduced every recorded byte range, editor position and
+count for each selected invocation and for the combined view. Calls 2 and 3
+had 9 and 11 marks respectively. Across both calls there were 17. The
+unreached literals 33, 77 and 44 had no marks. These calls explicitly report
+full execution. Measuring a repair requires an execution with replay events.
+
+Pages had advanced to `3a1a626d8`, including the script tree and updated
+compiler recipe, since the worker captured its reference distribution. The
+publisher reproduced the parent app bundle, source map and stylesheet byte
+for byte using the pinned esbuild and CodeMirror dependencies, then rebuilt
+those three assets at integrated UI source `887fc8a1a`. The earlier local
+dependency subset omitted the transitive crelt import; restoring it reproduced
+the parent. The new source map differs in its embedded source text only for
+app.mjs and source-trace.mjs. All its project-owned module texts match the
+integrated Git revision. Pages commit `ee0bc029fa3d8fadbbe38f7c89eceb78f60652a4`
+preserves the other asset identities. The actual browser runs and timings
+above belong to the worker builds. The HTTPS receipt at review still served
+`149172208`, which lacks the trace control.
