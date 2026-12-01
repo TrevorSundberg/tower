@@ -48,6 +48,15 @@ export class OutputPane {
     delete this.output.dataset.stream;
     this.output.removeAttribute('title');
   }
+  setGraphicsStatus(text) {
+    if (!text) {
+      this.graphicsStatus?.remove();
+      return;
+    }
+    this.graphicsStatus ??= element('p','graphics-status');
+    this.graphicsStatus.textContent = text;
+    this.output.before(this.graphicsStatus);
+  }
   streamStatus(text) {
     this.output.title = text;
   }
@@ -79,9 +88,10 @@ export class OutputPane {
     this.phase.textContent = text;
     this.phase.title = text;
     this.phase.setAttribute('aria-label', text);
-    this.phase.dataset.state = text === 'Failed' || text === 'Unavailable' ? 'error' : 'busy';
+    const failed = ['Failed','Unavailable','Object emitted · link failed'].includes(text);
+    this.phase.dataset.state = failed ? 'error' : 'busy';
     this.phase.hidden = !text;
-    this.root.setAttribute('aria-busy', String(!!text && !['Failed','Unavailable','Cancelled'].includes(text)));
+    this.root.setAttribute('aria-busy', String(!!text && !failed && text !== 'Cancelled'));
   }
   setDownload(bytes, { label, filename, type = 'application/octet-stream' }) {
     if (this.url) URL.revokeObjectURL(this.url);

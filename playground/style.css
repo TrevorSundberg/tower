@@ -67,6 +67,7 @@ main{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;gap:6px;
 .output-body{display:flex;flex-direction:column;flex:1;overflow:auto;scrollbar-width:thin;min-height:0}
 .execution-panel pre{font:11px/1.55 ui-monospace,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;margin:0;padding:6px 8px}
 .runner-error{padding:5px 8px;font-size:11px;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--danger)}
+.graphics-status{padding:5px 8px;font-size:11px}
 .replacement-preview{border-left:2px solid #599b81;background:#111b1d;margin:4px 0!important;padding:3px;max-width:100%}.replacement-preview pre{margin:0;padding:4px 6px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:160px;overflow:auto;font:11px/1.6 ui-monospace,Consolas,monospace;user-select:text}
 #foundation-file[aria-pressed=true]{color:var(--accent);border-color:#599b81}
 .diagnostic{display:flex;gap:8px;padding:6px 10px;background:#302322;border:1px solid #775047;border-radius:4px;color:var(--danger);font-size:11px;flex:none;max-height:70px;overflow:auto}.diagnostic p{margin-top:2px;white-space:pre-wrap;overflow-wrap:anywhere}.error-icon{display:grid;place-content:center;height:18px;width:18px;flex-shrink:0;border:1px solid var(--danger);border-radius:50%;font-weight:700}

@@ -315,6 +315,7 @@ function clearCompiled() {
   runners = {}; showTimings();
   $('compiler-inputs').textContent = $('wasm-build').textContent = $('guest-run').textContent = '';
   for (const backend of backendIds) {
+    runnerPanes.get(backend).setGraphicsStatus('');
     runnerPanes.get(backend).clearStream();
     $(outputId(backend)).textContent = ''; reportProblem(errorId(backend),null);
     setPhase(backend);
@@ -452,6 +453,7 @@ function stopExecution(message, preserveCompilation = false) {
         };
       } else worker.terminate();
       runner.worker = null;
+      if (project.runtime === 'graphics' && backend !== 'native') runnerPanes.get(backend).setGraphicsStatus('Cancelled');
       for (const key of backend === 'native' ? runner.keys.filter(key=>!runner.completed.has(key)) : [backend]) setPhase(key,'Cancelled');
     }
   }
@@ -581,6 +583,7 @@ function execute(freshProgram = true) {
     const worker = idleExecutionWorkers.get(backend) ?? createCompilerWorker(new URL('./execution-worker.js', import.meta.url), { type: 'module' });
     idleExecutionWorkers.delete(backend);
     const runner = runners[backend] = { id, worker, output: '', timings: {} };
+    if (graphics) runnerPanes.get(backend).setGraphicsStatus('Preparing frame…');
     setPhase(backend,'Loading…');
     const finish = () => {
       runner.request = null;
@@ -592,6 +595,7 @@ function execute(freshProgram = true) {
       runner.worker = null; showTimings(); updateComparison();
     };
     const fail = message => {
+      if (graphics) runnerPanes.get(backend).setGraphicsStatus('');
       if (backend === frontendBackend) $('guest-run').textContent = runner.entered ? 'Guest · execution stopped' : 'Guest · compiler unavailable before entry';
       if (graphics && backend === frontendBackend) {
         panel.textContent = message;
@@ -612,6 +616,7 @@ function execute(freshProgram = true) {
       if (data.trace?.revision === id && !standaloneScript(activePath)) showSourceTrace(data.trace);
       if (data.ready) {
         runner.graphics = data.graphics;
+        if (graphics && runner.graphics) runnerPanes.get(backend).setGraphicsStatus('Drawing…');
         runner.executing = true; worker.cancelledCompilation = false;
         worker.postMessage({command:'execute',id});
         return;
@@ -712,6 +717,7 @@ function execute(freshProgram = true) {
           catch (error) { fail(error.message); return; }
         } else data.graphicsFrame.bitmap.close();
       }
+      if (graphics) runnerPanes.get(backend).setGraphicsStatus(data.graphicsFrame?.summary ?? '');
       if (data.stream) runnerPanes.get(backend).showStream(runner.output,data.stream);
       else if (data.streamStatus) runnerPanes.get(backend).streamStatus(data.streamStatus);
       runner.result = { ...answer, output: runner.output };
