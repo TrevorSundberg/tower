@@ -188,7 +188,7 @@ jobs:
           echo "$(brew --prefix coreutils)/bin" >> "$GITHUB_PATH"
       - name: Compare the bound vertex desktop before and after input and resize
         if: inputs.bound_vertex
-        run: scaffolding/examples/macos_window/check_bound_vertex.sh transport report --perspective 2>&1 | tee native-check.log
+        run: scaffolding/examples/macos_window/check_bound_vertex.sh transport report --three-quarter 2>&1 | tee native-check.log
       - name: Run the sealed app from an empty directory
         if: ${{ !inputs.bound_vertex && !inputs.display_modes_revision }}
         id: direct

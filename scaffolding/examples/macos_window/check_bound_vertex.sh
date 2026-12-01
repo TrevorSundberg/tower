@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Apple silicon desktop run from a checksummed Linux package transport.
 set -Eeuo pipefail
-if [[ ( $# != 2 && ! ( $# == 3 && $3 == --perspective ) ) || $(uname -sm) != 'Darwin arm64' ]]; then
-    echo "Usage on Apple silicon: $0 TRANSPORT NEW_REPORT [--perspective]" >&2; exit 2
+if [[ ( $# != 2 && ! ( $# == 3 && ( $3 == --perspective || $3 == --three-quarter ) ) ) || $(uname -sm) != 'Darwin arm64' ]]; then
+    echo "Usage on Apple silicon: $0 TRANSPORT NEW_REPORT [--perspective|--three-quarter]" >&2; exit 2
 fi
 here=$(cd "$(dirname "$0")" && pwd)
 transport=$(cd "$1" && pwd)
@@ -49,10 +49,15 @@ modules="$app/Contents/Resources/bound_vertex"
 5bcb21a74b862fe326274d4e22037deb10767225887ad22cae506354981adef7  vertex.spv
 cd6708d5765719ac37ee7e2b838c243b1fc0ac23f5c6f453481e686059b6e447  fragment.spv
 SUMS
-if [[ ${3:-} == --perspective ]]; then
+if [[ $# == 3 ]]; then
     (cd "$modules" && shasum -a 256 -c -) >>modules.log <<'SUMS'
 fc6e7255aec78c1d23dd93e13ae3cacd6e9cb5eac28a314650df3fee690f8ad7  perspective_vertex.spv
 42b2c8e137924f509b020c2133fcd9133a2542c00d205c6ad6179aee269f4094  smooth_fragment.spv
+SUMS
+fi
+if [[ ${3:-} == --three-quarter ]]; then
+    (cd "$modules" && shasum -a 256 -c -) >>modules.log <<'SUMS'
+79d06d1dc93a4795f6d5832af1a864aad3f8874228284072a07027416b8c452c  three_quarter_fragment.spv
 SUMS
 fi
 xcrun clang -arch arm64 -fobjc-arc "$here/bound_vertex_quartz.m" "$here/quartz_resize.m" \
@@ -77,10 +82,11 @@ check_scene() {
     local scene=$1 receipt=presented_swapped_colors status=0 field module digest wrong
     local args=(--bound-vertex)
     local stages=(vertex fragment)
-    if [[ $scene == perspective ]]; then
-        args+=(--perspective)
+    if [[ $scene != flat ]]; then
+        args+=("--$scene")
         receipt=presented_edited_value
         stages=(perspective_vertex smooth_fragment)
+        if [[ $scene == three-quarter ]]; then stages[1]=three_quarter_fragment; fi
     fi
     args+=(--undecorated --adapter 0)
     echo "${args[*]}" >app.args
@@ -123,10 +129,15 @@ check_scene() {
 }
 
 check_scene flat
-if [[ ${3:-} == --perspective ]]; then
-    mkdir perspective
-    cd perspective
+if [[ $# == 3 ]]; then
+    mkdir "$report/perspective"
+    cd "$report/perspective"
     check_scene perspective
+fi
+if [[ ${3:-} == --three-quarter ]]; then
+    mkdir "$report/three-quarter"
+    cd "$report/three-quarter"
+    check_scene three-quarter
 fi
 codesign --verify --deep --strict "$app"
 [[ $generated_status == 0 ]]

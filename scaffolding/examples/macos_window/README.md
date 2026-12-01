@@ -673,7 +673,7 @@ does not mask corner pixels.
 
 ```bash
 PATH="$(brew --prefix coreutils)/bin:$PATH" \
-  scaffolding/examples/macos_window/check_bound_vertex.sh transport report --perspective
+  scaffolding/examples/macos_window/check_bound_vertex.sh transport report --three-quarter
 ```
 
 The optional `--perspective` check also launches the app with
@@ -685,6 +685,18 @@ width and height. Clear RGB and covered green and blue must match exactly.
 Interior red may differ from nearest by one code, and all four probe reds
 must equal nearest and differ from affine by at least eight codes.
 [Unequal-w reference and stream layout](../shader_vertex_color/README.md#perspective-interpolation-with-unequal-clip-w)
+
+The candidate workflow uses `--three-quarter` to run the generated-draw,
+flat and ordinary perspective controls, then the scaled scene in
+`report/three-quarter/`. Use `--perspective` with the earlier unscaled
+transport. Both perspective scenes use the same vertex module. The scaled
+scene loads the `three_quarters` fragment entry from `literal_factors.tower`.
+The checker verifies both module hashes in the package and the running
+game's receipts. It compares the initial, C-edited and resized captures
+with the shared three-quarter reference at the observed backing size.
+Covered red must be within 5/8 of one code, and the four probes must equal
+the nearest code. During the ordinary perspective run, the observer also
+requires the scaled checker to reject a verified unscaled probe row.
 
 Each scene report pairs three whole-desktop PNGs and ICC profiles with the
 renderer's successful-present receipts, SDL input, MoltenVK entry log,

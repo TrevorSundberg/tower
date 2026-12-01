@@ -79,14 +79,16 @@ mkdir "$generated"
     src=$root/scaffolding
     runtime=$runtime_dir/runtime-host-linux-x64.ll
     export PATH="$(llvm-config-19 --bindir):$PATH"
-    source "$src/examples/vulkan_generated_draw/build_inputs" "${scene:+--perspective}"
+    source "$src/examples/vulkan_generated_draw/build_inputs" "${scene:+--three-quarter}"
     if [[ $scene ]]; then
         bound=$resources/bound_vertex
         mkdir "$bound"
         install -m 0644 vertex.spv fragment.spv "$src/examples/shader_vertex_color/vertex.tower" \
             "$indirect/shaders/flat_fragment.tower" "$bound/"
         install -m 0644 perspective_vertex.spv smooth_fragment.spv "$src/examples/shader_vertex_color/"{smooth_vertex,smooth_fragment}.tower "$bound/"
+        install -m 0644 three_quarter_fragment.spv "$src/examples/shader_vertex_color/literal_factors.tower" "$bound/"
         (cd "$bound" && sha256sum -c - <<'SUMS'
+79d06d1dc93a4795f6d5832af1a864aad3f8874228284072a07027416b8c452c  three_quarter_fragment.spv
 fc6e7255aec78c1d23dd93e13ae3cacd6e9cb5eac28a314650df3fee690f8ad7  perspective_vertex.spv
 42b2c8e137924f509b020c2133fcd9133a2542c00d205c6ad6179aee269f4094  smooth_fragment.spv
 5bcb21a74b862fe326274d4e22037deb10767225887ad22cae506354981adef7  vertex.spv

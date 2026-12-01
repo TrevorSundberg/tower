@@ -165677,6 +165677,86 @@ and 348-byte fragment modules identified above. This run qualifies the
 arm64 path on the virtual display. Intel perspective presentation,
 physical-panel scanout and performance remain unmeasured by this run.
 
+### Linux cross-build and replay for the three-quarter Apple silicon check
+
+Worker b13e62e4 started from public main `b935a65cfa31758d0ed73b10f39df6dc2c1f244f`,
+a descendant of `eb1886d6`. All tracked executable depfile inputs and the
+two shader sources matched between those revisions. The observer imports
+`smooth_oracle.tower`, where an unrelated offset checker changed. The two
+baseline arm64 observer objects differed. Rebuilding the changed observer
+against each revision's reference produced identical logs for all eight
+Linux capture replays. Fetched main `69cb2671` had no further changes to
+the Mac workflows, renderer, or graphics library used here.
+
+The bound-vertex package now requests the shared stage builder's
+three-quarter option. The native check runs the generated-draw, flat and
+unscaled perspective controls before a separate three-quarter process.
+It checks both selected shader digests against the game log, the stream
+receipts and every client pixel. The unscaled control also feeds its first
+verified probe row to the scaled checker and requires rejection in each
+phase. The observer reuses its existing row allocation and capture sequence.
+[Package and native commands](../scaffolding/examples/macos_window/README.md#bound-vertex-colors-on-apple-silicon)
+
+The published bb8ff1d4 compiler archive matched SHA-256
+`1448e04120b9b3e6918282878556b77f4a6cd9d8d541a1085c56b36079c3fe07`
+and all 74 internal checks. The verified 7f8d3bbb Mac download supplied
+the SDL framework, loader, MoltenVK, ICD and notices. The system stub and
+rcodesign matched the input fetcher's pins. The 6,380,431-byte signed
+candidate tar has SHA-256
+`ff3b5209b1b2aa2643734884f2ca712c49c1295510925377c6238c018c22b675`.
+Both executable slices matched the worker's baseline. LLVM checked the
+arm64 and x86_64 slices, dylib links and signature load commands. The
+arm64 observer object has SHA-256
+`4e6a9ae2b5cd9029ecf77adbe754a4c6764c5cbffee939b1b5f03d0b077a38ed`.
+
+The extracted perspective vertex (880 bytes,
+`fc6e7255aec78c1d23dd93e13ae3cacd6e9cb5eac28a314650df3fee690f8ad7`)
+and three-quarter fragment (384 bytes,
+`79d06d1dc93a4795f6d5832af1a864aad3f8874228284072a07027416b8c452c`)
+passed `spirv-val --target-env vulkan1.1`. Each matched independent
+one-job and four-job Tower output and the copy loaded by the released
+b4f16158 Linux window. The entries were `smooth_vertex.tower:perspective`
+and `literal_factors.tower:three_quarters`.
+
+On Linux, `check_window PACKAGE NEW_DIRECTORY --three-quarter` exercised
+a private 800×600 TigerVNC/Openbox X11 desktop. Adapter 0 was an RTX 3070
+(discrete, UUID `8f08ad2e1f6acbf5aa78c93c1d182e93`), NVIDIA 615.71.09,
+graphics and present family 0, BGRA8 UNORM, three images, FIFO.
+Synchronization validation passed with the 1.4.328.1 SDK. Both perspective
+modes and the flat control exited successfully after closing the window.
+The Linux-linked Mac observer read each client RGB crop and corresponding
+renderer log prefix.
+
+| Three-quarter capture | Backing size | Exact clear | Nearest / adjacent covered reds | Observed probe reds |
+| --- | --- | ---: | ---: | --- |
+| Initial | 64×32 | 1,888 | 156 / 4 | 22, 45, 26, 44 |
+| After C | 64×32 | 1,888 | 156 / 4 | 29, 61, 28, 51 |
+| After resize | 192×96 | 16,992 | 1,383 / 57 | 29, 61, 28, 51 |
+
+All 22,528 pixels passed. Replaying the unscaled frames as three-quarter
+returned 1 at (8,4), (8,4) and (25,12). Both flat frames also passed.
+The first launch lacked libxkbcommon and the older Debian 1.3.239 layer
+diagnosed the newer FIFO feature. The completed captures used the
+checksummed SDK and had zero validation warnings and errors. During
+bring-up the pinned compiler rejected an initial `else if` spelling.
+
+On the i7-11700KF (16 logical CPUs, cgroup quota 7.68 CPUs), LLVM
+19.1.7, one Tower/Ninja lane per slice, cached inputs and fresh output
+directories, baseline/candidate packaging took 6.30/6.56 s wall,
+6.36/6.65 s CPU and 212,912/211,972 KiB peak RSS (one sample each).
+Compiling the arm64 observer took 0.43/0.42 s wall and 125,376/126,312
+KiB. Three interleaved warm batches of 200 sequential unscaled 192×96
+observer replays took 0.12 s wall per batch on both revisions, including
+process startup. The worker archive retains CPU and RSS per sample.
+
+ASan and LLVM bounds-check instrumentation completed all three scaled
+observer replays. TSan failed during startup for both PIE and non-PIE
+links when the host denied `personality(ADDR_NO_RANDOMIZE)`. Replay was
+serial. Apple silicon process identity, strict signature verification,
+MoltenVK load and present receipts, ICC-tagged WindowServer pixels and
+native quit remain for the manager's logged-in arm64 workflow. The worker
+collected no Darwin runtime evidence or GPU timings.
+
 ### Win64 perspective vertex colors on host 11
 
 Assignment `8afc933d` required the two shaders from `93740ad6`, C and
