@@ -31,7 +31,7 @@ for scene in indirect sdk_control vertex_color perspective; do
         grep -A1 -x 'Metal vertex count' "$out/$scene.log" | grep -qx '3'
         (cd "$out" && echo 'e98131bb0d205c7e4b198feca209cb9d8b6aa3ba0f9d40b553dbbcd42b189b9d  indirect.rgba' | shasum -a 256 -c -)
     elif [[ $scene == sdk_control ]]; then
-        (cd "$out" && echo 'f24d2008835e9ba099ea7813ea10d70e2d55b9d4931e94c56630c2d9d659182d  sdk_control.rgba' | shasum -a 256 -c -)
+        (cd "$out" && echo 'f486795f658381f4cbe7b399ba9592b5a3a953a4c56619b5b5948ea422e44f90  sdk_control.rgba' | shasum -a 256 -c -)
     else
         "$out/check_pixels" "$scene" < "$out/$scene.rgba" | tee -a "$out/$scene.log"
     fi

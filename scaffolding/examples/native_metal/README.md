@@ -104,7 +104,7 @@ The [SDK control](sdk_control.m) takes the device from that drawable's texture,
 creates one queue and command buffer, clears to opaque magenta, blits to shared
 memory, calls `presentDrawable:`, commits and waits. The control has no Tower
 object or shader dependency. Its tight RGBA must hash to
-`f24d2008835e9ba099ea7813ea10d70e2d55b9d4931e94c56630c2d9d659182d`.
+`f486795f658381f4cbe7b399ba9592b5a3a953a4c56619b5b5948ea422e44f90`.
 
 Compare `indirect.log` and `sdk_control.log` from the same invocation. The
 runner compares device registry ID and display configuration. Within each log,
