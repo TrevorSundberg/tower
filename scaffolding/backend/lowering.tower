@@ -1039,6 +1039,9 @@ export fn backend_lower(b: Backend*, root: void*, functions: void**, count: usiz
             if public {
                 var spelling = foreign_symbol(b.foreign_profile, backend_name(n));
                 var error = foreign_name_error(spelling);
+                if error[0] == 0 && imported && spelling.function != null {
+                    error = "Temporal script import requires an ordinary Tower symbol; explicit foreign ABI declarations cannot take a frame";
+                }
                 if error[0] != 0 {
                     b.source_offset = n.start;
                     backend_fail(b, error);
