@@ -8,9 +8,14 @@ if (( $# > 1 )) || { (( $# == 1 )) && [[ $1 != --core ]]; }; then
   exit 2
 fi
 started=$SECONDS
+core_budget=595  # Reserve the final five seconds for process-group termination.
 printf 'Starting native, ASan and TSan core checks\n'
 # Verify the normal pin once. An explicit predecessor override still passes through.
-bootstrap="$(bash playground/scripts/build-bootstrap.sh)"
+bootstrap="$(timeout --kill-after=5s "${core_budget}s" bash playground/scripts/build-bootstrap.sh)" || {
+  result=$?
+  printf 'Core bootstrap verification failed in %ds (exit %d)\n' "$((SECONDS - started))" "$result" >&2
+  exit "$result"
+}
 export TOWER_BOOTSTRAP_COMPILER="$bootstrap"
 native="${TOWER_NATIVE_BUILD:-$HOME/.cache/tower/native}"
 budget="${TOWER_BUILD_JOBS:-4}"
@@ -32,7 +37,7 @@ done
 printf 'Core build jobs: %s=%s %s=%s %s=%s\n' "${lane_args[@]}"
 # Include the preceding pin verification in the budget and allow five seconds
 # for the whole process group to stop before enforcing the ten-minute ceiling.
-remaining=$((595 - (SECONDS - started)))
+remaining=$((core_budget - (SECONDS - started)))
 if (( remaining < 1 )); then echo 'Core time budget exhausted during bootstrap verification' >&2; exit 124; fi
 if printf '%s\n' "${lane_args[@]}" | timeout --kill-after=5s "${remaining}s" xargs -n 2 -P "$lanes" bash playground/scripts/check-core-lane.sh; then
   printf 'Native, ASan and TSan core checks passed in %ds (including builds)\n' "$((SECONDS - started))"
