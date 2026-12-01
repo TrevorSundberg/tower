@@ -175911,3 +175911,74 @@ The measured browser switches were slower on this host. These small
 end-to-end samples include frame-polled completion and guest work, so
 they do not isolate the cost of clearing the DOM attributes. The packet
 retains both orders, receipts, heap samples and phase-specific failures.
+
+#### Exact manager pin 00cfc3fe and project switching through graphics
+
+For assignment 6354d68f the manager requested a second artifact set built
+directly at public source `00cfc3fed491f0c4d684312f4e7f04072f9bba9a`, tree
+`7a325650ccd9fbac06fef36efeae9fd85f0b0c3c`. It already contains the #209
+enum change and both input projects. Host 2 exported the exact tree with
+git archive. The prior local source, qualification refs and artifacts were
+preserved. The pinned application sources received no edits.
+
+On the same Intel Core Ultra 9 285K host, the verified Linux pin built
+the portable and threaded reactors and Linux development SDK. LLVM
+submodule `1e57ee22ca`, Debian LLVM 19.1.7 host tools and WASI SDK 34
+produced the full 1,788-step LLVM/cross build. Host TableGen used ten lanes,
+portable and threaded builds six and five, cross twelve; Tower unit
+compilation used one. The final packager required all backends and threads,
+regenerated the script image and collected 25 first-edit objects for the
+930-file project. All 133 embedded project sources matched the named Git
+commit. The 19 Node tests, 24 stock browser cases and two focused compiler
+tests passed. The indexed comment build compiled two units and fetched 23
+objects plus the index; a forced 503 built all 25 units with equal reactor
+hashes. This correction covers packaging and acceptance. The earlier
+standalone performance and native sanitizer experiments were retained.
+
+Both desktop and Pixel 7 Chromium ran Graph, Fast and LLVM. The shipped
+main imports scripts.score and prints 1/20/4/99. Its cold entries were
+[1,5,0]. Changing the imported return from 2 to 4 gave 1/20/6/99 and
+[0,5,0]. Returning to the host file without a source change kept those bytes
+with [0,0,0]. Traced Base64 gave 3/0, 1/2 and 0/3 entered/reused groups,
+with 0/8/12 replayed stores. In both protocols the dedicated project output
+was hidden. All three stdout and all three compiled-code panes stayed
+visible with their original DOM identity through script, restored Base64
+ZIP, stock graphics, restored ZIP and script. The graphics frame showed
+f59136ff and 112233ff at the two checked pixels on both viewports.
+
+The archived script's four accepted generations matched all 85 locked
+bytes in six backend/viewport combinations and in the extracted native
+SDK. Refusal retained the row contents and generation. Both projects'
+displayed Foundation and standalone bytecode/Wasm downloads ran on fresh
+hosts. The edited legacy save and its stdin survived reopening.
+The independent imported-helper check confirmed no entries for the
+untaken helper and five in the affected row for the reached helper.
+An older compiler selected at the execution-worker transport ran correct
+Base64 and reported its missing stream instrumentation in all three panes.
+
+**Full UI acceptance fails on this exact source.** After script generation
+3, reopening a Base64 ZIP left data-generation=3 on all three panes. It
+also survived graphics and the second ZIP restore. Disabling recording
+retained the generation; enabling it again retained the old “Full run ·
+no eligible byte-group instrumentation” title on successfully recorded
+rows. The separate older-compiler run also retained a script generation.
+All four stricter desktop/mobile metadata regression cases returned
+failures. The cause is the pinned clearStream method clearing only the
+stream receipt and title, and successful script publication leaving the
+previous title in place. The subsequent cleanup and its evidence are in
+the earlier handoff. They do not describe the behavior of 00cfc3fe.
+
+Historical Pages candidate `45b8eb0c0620578f68c98346f412ca6b92051f59`
+descends from the requested Base64 Pages `31b0c967`. Neither the source
+build nor the candidate includes later gallery releases. Its 182 recorded
+entries, both UI profiles and the real Linux defaults passed the loopback
+deployment verifier. Manifest SHA-256 is
+`8794bb7860c36949117e896fe433583a0435842e21ee25573a97fccaa9fa9558`,
+script image SHA-256 is
+`e6f45aeba1b172b0956f56a826de481090e99a525ef2af4e2ddba1e1ef232e6d`,
+and SDK archive SHA-256 is
+`9e9a61d01946b83230aa38e075372bb7dbce9019bc5f9718a31228855e08decb`.
+A bare repository seeded with only the depth-one Pages parent restored
+the exact commit and passed fsck. This is local reproduction evidence.
+The manager owns publication. Physical-phone and independent original
+source-range qualification belong to their separate checks.
