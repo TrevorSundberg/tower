@@ -178944,6 +178944,54 @@ these focused checks. Source-level UBSan is unsupported. AArch64 execution used
 QEMU 7.2.22. Physical ARM, GPU execution, retained per-symbol caching and
 runtime compilation were outside this test.
 
+#### Extracting the actual object from the finished x86-64 consumer
+
+The first packager read an external object at runtime. Follow-up fixture
+`66245d83320090eded4eaf77f8a42d0126effd46` puts the selected bytes in a
+non-allocated, non-executable ELF section named `.tower.aarch64`. The running
+Linux program opens `/proc/self/exe` and borrows the bounded section span
+until the archive writer finishes. Copying only the executable to a fresh
+directory reproduced the archive. The x86-64 symbol table contains no
+function definitions for the producer, selector or shared helper.
+
+The finished executable SHA-256 was
+`9fedbe0daf83a1122cc9c7eb8df85678aa142e962473f76a45ceb3ea3084ca31`.
+Its section table gives file offset `0x7c63` and length `0x230` (560 bytes).
+The raw AArch64 object, LLVM's section dump, an independent `dd` slice at that
+offset and the member emitted by the isolated x86-64 process **each** had
+SHA-256 `08215faae0a171a8ab358a091a92b0dec3ca4980b01e9463a14e714745670037`.
+All byte comparisons passed. LLD linked the `dd` slice itself to the reference
+caller and guest runtime. QEMU AArch64 7.2.22 printed 5, 26 and -7 on
+separate lines. The same checks passed for the 992-byte unoptimized object
+and its extracted span, SHA-256
+`6204b983b15651ced36530b5767e217ab91fbfff7b536561e5e9a30a712a3cea`.
+A consumer missing its section exited 1. Changing the producer and then its
+helper rebuilt the final executable and archive. At each edit the extracted
+section and archive member again matched the new object and produced the
+previously checked edited outputs. The pre-embedding x86 executable stayed
+byte-identical.
+
+A numeric-array prototype first encountered an unresolved host import and
+then the library's restriction on executable initialization. Compiling the
+initializer in a complete program produced the right runtime bytes but put
+the array in BSS with startup stores. Its file contained zero contiguous
+copies of the object. Adding the ELF section provides the actual contiguous
+file span. This path uses no numeric array initializer.
+
+On the same host and LLVM toolchain, three warm samples after a warm-up gave
+median x86 consumer compile times of 0.43/0.61 s before/after at one job and
+0.49/0.70 s at four, with respective peak RSS of 98080/155960 and
+100732/159772 KiB. The new consumer imports the ELF section-reading code.
+In a separate single-process glibc measurement, cumulative/peak heap bytes
+were 11248/6472 before and 75664/70888 after. The consumer now reads the whole
+executable. A batch of 100 fresh invocations had median elapsed time 0.03 s
+for each version, with a 2.53 s baseline outlier. Output bytes were checked
+after each batch. The consumer and its guest runtime were also compiled with
+the Tower ASan and TSan passes. Both completed the native archive write with
+matching bytes and no diagnostics. The fixture is a single-threaded Linux
+file packager. Compiler and shader measurements above belong to the prior
+source commit.
+
 ### Default scalar floating-point instruction selection
 
 Prefer hardware instructions by default wherever the selected target can
