@@ -169520,6 +169520,87 @@ assets with required backends and 107 without, including the capability refusal
 controls. No backend timing or native rendering parity claim follows from these
 transport checks.
 
+### Live WebGPU pixels and submission order for the portable Tower examples
+
+Host 4 fetched the prerequisite `124d4429` and verified the complete input
+bundle against SHA-256
+`e62843a6d7cd254fe1bcdccf26bbd9a570a614fdd30bcfe735584dedeb537503`.
+Its main ref was `d5b14635440a12964a3920a13c84f91b643e2deb`.
+Stage `1859fdc287f66d57687733d134176a919c9aadba` names that source.
+All 130 asset digests verified before serving the immutable export on loopback.
+All seven catalog files for `example:gpu_indirect`, `example:gpu_vertex_color`
+and `example:gpu_perspective` matched their source bytes. Both GPU modules
+matched the files selected by builtins.json. The prior run used `124d4429`
+with all 141 verified assets from `b3312dc7`.
+
+Chromium Headless Shell 159.0.8154.6 selected the NVIDIA GeForce RTX 3070
+(8 GiB, PCI 01:00.0, device 2484, UUID 8f08ad2e-1f6a-cbf5-aa78-c93c1d182e93).
+The host driver was 615.71.09. ANGLE reported Vulkan 1.4.351 and the
+configured WebGPU canvas reported NVIDIA, Ampere and isFallbackAdapter=false.
+A preflight initially returned a null adapter. Supplying Debian libegl1
+1.6.0-1 in the private runtime search path let the NVIDIA ICD load. The
+stock suite used its Wasm-only storage settings, native Vulkan, offscreen
+presentation, Node 24.22.3 and Playwright 1.65.1. Desktop Chrome ran at
+1440×1000 and Pixel 7 emulation at 393×851 on the same GPU.
+
+**Observed pixels.** Live compute/indirect original and first-vertex edit
+produced RGBA `f59136ff` and `c1f6c6ff` at the triangle probe. The
+uniform edit produced `e15428ff` and `1464b4ff`, the zero-count edit
+left the clear `112233ff`, and dropping INDIRECT usage produced a device
+validation error. The bound-color probes exchanged `c50b39ff` and
+`119bf5ff` after the edit. Editing WGSL made both triangles magenta.
+
+On each profile the original, edited, undo and shader-repair perspective
+captures matched the separate WebGPU reference and the prior editor's
+corresponding frame byte for byte (8,192 bytes each, 64×32 RGBA).
+Original and edited SHA-256 were
+`c621b24236234dcfdc2edc82d40b107ad6b60cace7b3491d085113b98788f23d` and
+`bf6569a90ff5f3a7109918f94ef334577addd777664d376c44f741bda84749df`.
+The four red probes changed from 29/60/34/58 to 39/81/38/68.
+The invalid fragment reported line 15, column 12. Both adapter refusal
+cases passed. Cancelling a submitted frame destroyed the held device
+without reconfiguring the canvas. Each project-switch test retired all
+eight observed workers and kept the new frame through two stale fare replies.
+
+**Stock failure and retest.** The exact candidate suite passed 9/10.
+After the expected invalid-indirect refusal on Pixel 7, selection of the
+bound-color example timed out looking for `swap_colors`. CodeMirror's
+visible DOM showed the end of the new file. The test failed before the
+bound-color Execute click. The one-line test correction reads the complete
+CodeMirror document through the existing `outputText` helper. Repeating
+the full suite against the identical candidate site passed 10/10. The
+original failure, trace and both result sets are in the worker packet.
+
+**Independent call observation.** A separate browser run forwarded WebIDL
+calls to the native methods and retained eight traces and canvas screenshots.
+In both profiles, compute dispatched (1,1,1) on the four-byte binding at
+offset 256. After ending the compute pass, drawIndirect read the same buffer
+at 256. A 284-byte copy into a separate staging buffer preceded submission
+and map-for-read. The mapped words were (3,1,0,0) for seed one and
+(0,1,0,0) for seed zero. All 256 prefix bytes were A5 and all 12 suffix
+bytes were 5A. Configuration and the presentation copy preceded the second
+submit. Queue completion preceded texture and buffer destruction. Bound
+color used a 24-byte copy and, on edit, two additional four-byte copies
+at 0→12 and 12→0 before binding the destination and drawing six vertices.
+The separate observer's first run used the wrong pngjs import accessor.
+Correcting it completed all eight observations.
+
+| Two-worker suite, one run per row | Tests | Wall s | User / system s | Peak RSS KiB | Desktop original / edit ms | Pixel 7 original / edit ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Prior source and stage | 10/10 | 43.69 | 42.68 / 14.58 | 407,728 | 1049 / 963 | 907 / 987 |
+| Exact candidate and stock spec | 9/10 | 49.88 | 43.12 / 13.62 | 392,076 | 967 / 921 | 982 / 942 |
+| Candidate and corrected selector | 10/10 | 44.00 | 42.08 / 14.38 | 410,420 | 1016 / 963 | 997 / 956 |
+
+The command was `npm run test:browser -- graphics-projects.spec.mjs --project=desktop --project=mobile --workers=2 --reporter=list,json`
+from each source export's playground directory. Both host timing locks were
+held on the i7-11700KF, 16 logical CPUs, cgroup quota 7.68 CPUs, with cached
+files and fresh browser contexts. The per-frame values measure Execute click
+through the editor's finished result. Device timestamp queries, native phone
+execution, GPU allocation telemetry and driver sanitizer instrumentation
+were outside this browser check. The sole code change is a browser test
+assertion. Source, application packaging and Pages publication belong to
+the manager.
+
 ### Typed native GPU access from a portable pass
 
 Each recording provider exposes typed accessors for its original encoder or
