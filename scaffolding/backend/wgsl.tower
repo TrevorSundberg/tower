@@ -1,0 +1,45 @@
+import tower;
+import library.bytes_interface;
+import library.bytes_types;
+
+extern fn strlen(text: u8*): usize;
+extern fn host_json_unsigned(out: ByteBuffer*, value: u64): bool;
+
+fn shader_text(out: ByteBuffer*, text: u8*): bool { return bytes_append(out, text, strlen(text)); }
+
+// Device entry and resource layout are supplied by the program's pipeline.
+// The native entry continues to select the checked Foundation function.
+struct WgslEntry { name: u8*; binding: u32; flip_y: bool; }
+
+fn wgsl_value(text: ByteBuffer*, id: usize): bool {
+    return shader_text(text, "v") && host_json_unsigned(text, convert(u64, id));
+}
+
+fn wgsl_let(text: ByteBuffer*, id: usize): bool {
+    return shader_text(text, "let ") && wgsl_value(text, id) && shader_text(text, " = ");
+}
+
+fn wgsl_binary(text: ByteBuffer*, id: usize, left: usize, op: u8*, right: usize): bool {
+    return wgsl_let(text, id) && wgsl_value(text, left) && shader_text(text, op)
+        && wgsl_value(text, right) && shader_text(text, ";\n");
+}
+
+fn wgsl_literal(text: ByteBuffer*, id: usize, word: u64, floating: bool): bool {
+    return wgsl_let(text, id) && (!floating || shader_text(text, "bitcast<f32>("))
+        && host_json_unsigned(text, word) && shader_text(text, floating ? "u);\n" : "u;\n");
+}
+
+fn wgsl_i16(text: ByteBuffer*, id: usize): bool {
+    return shader_text(text, "extractBits(bitcast<i32>(") && wgsl_value(text, id)
+        && shader_text(text, "), 0u, 16u)");
+}
+
+fn wgsl_identifier(name: u8*): bool {
+    if name == null || name[0] == 0 { return false; }
+    for (var i: usize = 0; name[i] != 0; i++) {
+        var c = name[i];
+        if (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 { continue; }
+        if i == 0 || c < 48 || c > 57 { return false; }
+    }
+    return true;
+}

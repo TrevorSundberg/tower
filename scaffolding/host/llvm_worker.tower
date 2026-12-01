@@ -2,6 +2,13 @@ import tower;
 import syntax_baseline_api;
 import .compiler.syntax_version_types;
 import .backend.source_api;
+import .backend.spirv_compute;
+import .backend.wgsl;
+import .backend.context;
+import .compiler.semantic_program_types;
+import .library.bytes_types;
+import .library.bytes_interface;
+import .library.work_budget_types;
 import .backend.source_session;
 import .backend.session;
 import .backend.text;
@@ -133,6 +140,45 @@ export fn tw_llvm_compile_options(text: u8*, length: usize, flags: u32, environm
         syntax_destroy(lease);
     }
     return result;
+}
+
+// A synchronous browser request owns the checked graph until the WGSL writer
+// finishes. Return owned response bytes before accepting the next module path.
+export fn tw_llvm_wgsl(text: u8*, length: usize, environment: void*, entry: u8*, stage: u32,
+    device_entry: u8*, binding: u32, flip_y: bool): u8* {
+    var state = llvm_worker();
+    var source = state.source;
+    var backend = source.backend;
+    if backend_session_begin_codegen(backend, text, length, BackendCodegen.None) == 0 { return backend_session_response(backend); }
+    if state.foundation_error.length != 0 { return backend_session_failure(backend, state.foundation_error.data, 0); }
+    if stage > convert(u32, WordShaderStage.Vertex) || !wgsl_identifier(device_entry) || entry == null {
+        return backend_session_failure(backend, "Invalid WebGPU shader entry or stage", 0);
+    }
+    var world = frontend_modules_world(environment);
+    if world == null { return backend_session_failure(backend, "Missing shader module environment", 0); }
+    var terminated = alloc(u8, length + 1);
+    if terminated == null { return backend_session_failure(backend, "Cannot allocate shader source", 0); }
+    defer free(terminated);
+    copy(terminated, text, length);
+    terminated[length] = 0;
+    var program: SemanticProgram = default;
+    defer backend_source_program_close(&program);
+    if !backend_source_program(&program, world, terminated, length, ShaderFrontendPointerBytes, environment)
+        || program.resource.error != WorkBudgetError.None || program.error.length != 0 {
+        return backend_source_error(source, &program);
+    }
+    var output: ByteBuffer = default;
+    defer bytes_dispose(&output);
+    // No declaration offset exists when the named export is absent.
+    var offset = ~convert(usize, 0);
+    var options: WgslEntry = {name: device_entry, binding: binding, flip_y: flip_y};
+    var error = emit_word_shader(&program, entry, &output, convert(WordShaderStage, stage), ShaderProfile.WebGPU, &offset, &options);
+    if error != null { return backend_session_failure(backend, error, offset); }
+    if !bytes_push(&output, 0) || !backend_text(&backend.response, "{\"status\":\"ready\",\"wgsl\":")
+        || !backend_json_text(&backend.response, output.data) || !backend_text(&backend.response, "}") {
+        return backend_session_failure(backend, "Cannot allocate WGSL response", offset);
+    }
+    return backend_session_response(backend);
 }
 
 // The coordinator holds the matching object, exact generator and object-host

@@ -6,7 +6,9 @@ import library.bytes_interface;
 import library.bytes_types;
 import library.vector;
 import library.float_bits;
-import host.driver_support;
+import wgsl;
+
+extern fn host_json_unsigned(out: ByteBuffer*, value: u64): bool;
 
 extern fn sem_get(node: void*): FoundationNode*;
 extern fn sem_name(node: FoundationNode*): u8*;
@@ -21,10 +23,12 @@ enum WordShaderStage: u32 { Compute, Fragment, Vertex }
 enum ShaderVarying: u32 { None, FlatU32, SmoothF32 }
 enum ShaderProfile: u32 { Vulkan, WebGPU }
 var ClipComponents: usize = 4;
+var ShaderFrontendPointerBytes: u32 = 8;
 
 struct ComputeEmission {
     stage: WordShaderStage;
     profile: ShaderProfile;
+    wgsl: WgslEntry*;
     varying: ShaderVarying;
     vertex_attributes: bool;
     output_record: FoundationNode*;
@@ -45,7 +49,7 @@ fn shader_scalar(n: FoundationNode*, scalar: u32): bool {
 }
 
 fn compute_id(text: ByteBuffer*, id: usize): bool {
-    return driver_text(text, "%v") && host_json_unsigned(text, convert(u64, id));
+    return shader_text(text, "%v") && host_json_unsigned(text, convert(u64, id));
 }
 
 fn shader_word(out: ComputeEmission*, n: FoundationNode*): bool {
@@ -105,10 +109,14 @@ fn compute_expression(out: ComputeEmission*, entity: void*): usize {
                     }
                     var constant_id = out.next++;
                     var result = out.next++;
+                    if out.wgsl != null {
+                        return wgsl_literal(&out.constants, constant_id, convert(u64, word), true)
+                            && wgsl_binary(&out.body, result, input, add ? " + " : " * ", constant_id) ? result : 0;
+                    }
                     var opcode = add ? " = OpFAdd %f32 " : " = OpFMul %f32 ";
-                    if compute_id(&out.constants, constant_id) && driver_text(&out.constants, " = OpConstant %f32 !")
+                    if compute_id(&out.constants, constant_id) && shader_text(&out.constants, " = OpConstant %f32 !")
                         && host_json_unsigned(&out.constants, convert(u64, word)) && bytes_push(&out.constants, 10)
-                        && compute_id(&out.body, result) && driver_text(&out.body, opcode)
+                        && compute_id(&out.body, result) && shader_text(&out.body, opcode)
                         && compute_id(&out.body, input) && bytes_push(&out.body, 32)
                         && compute_id(&out.body, constant_id) && bytes_push(&out.body, 10) { return result; }
                     return 0;
@@ -124,40 +132,49 @@ fn compute_expression(out: ComputeEmission*, entity: void*): usize {
         var source = compute_expression(out, n.value);
         // Widen the signed low half after all wrapping i16 arithmetic.
         if source == 0 { return 0; }
+        if out.wgsl != null {
+            return wgsl_let(&out.body, id) && shader_text(&out.body, "bitcast<u32>(")
+                && wgsl_i16(&out.body, source) && shader_text(&out.body, ");\n") ? id : 0;
+        }
         if out.profile == ShaderProfile.WebGPU {
             // WGSL extractBits selects sign extension from its operand type.
             var signed_bits = out.next++;
             var extended = out.next++;
             var body = &out.body;
-            if compute_id(body, signed_bits) && driver_text(body, " = OpBitcast %i32 ") && compute_id(body, source)
-                && bytes_push(body, 10) && compute_id(body, extended) && driver_text(body, " = OpBitFieldSExtract %i32 ")
-                && compute_id(body, signed_bits) && driver_text(body, " %zero %width\n") && compute_id(body, id)
-                && driver_text(body, " = OpBitcast %u32 ") && compute_id(body, extended) && bytes_push(body, 10) { return id; }
+            if compute_id(body, signed_bits) && shader_text(body, " = OpBitcast %i32 ") && compute_id(body, source)
+                && bytes_push(body, 10) && compute_id(body, extended) && shader_text(body, " = OpBitFieldSExtract %i32 ")
+                && compute_id(body, signed_bits) && shader_text(body, " %zero %width\n") && compute_id(body, id)
+                && shader_text(body, " = OpBitcast %u32 ") && compute_id(body, extended) && bytes_push(body, 10) { return id; }
             return 0;
         }
-        if compute_id(&out.body, id) && driver_text(&out.body, " = OpBitFieldSExtract %u32 ")
-            && compute_id(&out.body, source) && driver_text(&out.body, " %zero %width\n") { return id; }
+        if compute_id(&out.body, id) && shader_text(&out.body, " = OpBitFieldSExtract %u32 ")
+            && compute_id(&out.body, source) && shader_text(&out.body, " %zero %width\n") { return id; }
         return 0;
     }
     if n.kind == KOperand && n.constant {
-        if compute_id(&out.constants, id) && driver_text(&out.constants, " = OpConstant %u32 ")
+        if out.wgsl != null { return wgsl_literal(&out.constants, id, n.bits & 4294967295, false) ? id : 0; }
+        if compute_id(&out.constants, id) && shader_text(&out.constants, " = OpConstant %u32 ")
             && host_json_unsigned(&out.constants, n.bits & 4294967295) && bytes_push(&out.constants, 10) { return id; }
         return 0;
     }
     if n.kind != KBinary { out.error = "unsupported Foundation expression"; return 0; }
     var opcode: u8* = null;
-    if n.op == OMul { opcode = " = OpIMul %u32 "; }
-    if n.op == OAdd { opcode = " = OpIAdd %u32 "; }
-    if n.op == OSub { opcode = " = OpISub %u32 "; }
-    if n.op == OAnd && out.stage == WordShaderStage.Vertex { opcode = " = OpBitwiseAnd %u32 "; }
-    if n.op == OXor { opcode = " = OpBitwiseXor %u32 "; }
-    if opcode == null { out.error = semantic_operator(n.op); return 0; }
+    if n.op == OMul { opcode = out.wgsl != null ? " * " : " = OpIMul %u32 "; }
+    if n.op == OAdd { opcode = out.wgsl != null ? " + " : " = OpIAdd %u32 "; }
+    if n.op == OSub { opcode = out.wgsl != null ? " - " : " = OpISub %u32 "; }
+    if n.op == OAnd && out.stage == WordShaderStage.Vertex { opcode = out.wgsl != null ? " & " : " = OpBitwiseAnd %u32 "; }
+    if n.op == OXor { opcode = out.wgsl != null ? " ^ " : " = OpBitwiseXor %u32 "; }
+    if opcode == null {
+        out.error = out.wgsl == null ? semantic_operator(n.op) : "unsupported binary operator in integer shader expression";
+        return 0;
+    }
     var left = compute_expression(out, n.left);
     if left == 0 { return 0; }
     var right = compute_expression(out, n.right);
     if right == 0 { return 0; }
     var body = &out.body;
-    if compute_id(body, id) && driver_text(body, opcode) && compute_id(body, left)
+    if out.wgsl != null { return wgsl_binary(body, id, left, opcode, right) ? id : 0; }
+    if compute_id(body, id) && shader_text(body, opcode) && compute_id(body, left)
         && bytes_push(body, 32) && compute_id(body, right) && bytes_push(body, 10) { return id; }
     return 0;
 }
@@ -221,10 +238,10 @@ fn fragment_predicate(out: ComputeEmission*, entity: void*): usize {
     }
     var opcode: u8* = null;
     if condition.kind == KBinary && shader_scalar(condition, SBool) {
-        if condition.op == OLt { opcode = " = OpULessThan %bool "; }
-        if condition.op == OGe { opcode = " = OpUGreaterThanEqual %bool "; }
-        if condition.op == OLe { opcode = " = OpULessThanEqual %bool "; }
-        if condition.op == OGt { opcode = " = OpUGreaterThan %bool "; }
+        if condition.op == OLt { opcode = out.wgsl != null ? " < " : " = OpULessThan %bool "; }
+        if condition.op == OGe { opcode = out.wgsl != null ? " >= " : " = OpUGreaterThanEqual %bool "; }
+        if condition.op == OLe { opcode = out.wgsl != null ? " <= " : " = OpULessThanEqual %bool "; }
+        if condition.op == OGt { opcode = out.wgsl != null ? " > " : " = OpUGreaterThan %bool "; }
     }
     if opcode == null { out.error = "expected an ordered comparison of u32 operands"; return 0; }
     var left = compute_expression(out, condition.left);
@@ -234,7 +251,8 @@ fn fragment_predicate(out: ComputeEmission*, entity: void*): usize {
     var test = out.next++;
     var body = &out.body;
     out.uses_bool = true;
-    return compute_id(body, test) && driver_text(body, opcode) && compute_id(body, left)
+    if out.wgsl != null { return wgsl_binary(body, test, left, opcode, right) ? test : 0; }
+    return compute_id(body, test) && shader_text(body, opcode) && compute_id(body, left)
         && bytes_push(body, 32) && compute_id(body, right) && bytes_push(body, 10) ? test : 0;
 }
 
@@ -248,8 +266,12 @@ fn fragment_selection(out: ComputeEmission*, block: FoundationNode*, index: usiz
     var yes_label = out.next++;
     var no_label = out.next++;
     var merge = out.next++;
-    if !(driver_text(body, "OpSelectionMerge ") && compute_id(body, merge)
-        && driver_text(body, " None\nOpBranchConditional ") && compute_id(body, test)
+    if out.wgsl != null {
+        if !(shader_text(body, "var ") && wgsl_value(body, merge) && shader_text(body, ": u32;\nif (")
+            && wgsl_value(body, test) && shader_text(body, ") {\n")) { return false; }
+    }
+    if out.wgsl == null && !(shader_text(body, "OpSelectionMerge ") && compute_id(body, merge)
+        && shader_text(body, " None\nOpBranchConditional ") && compute_id(body, test)
         && bytes_push(body, 32) && compute_id(body, yes_label)
         && bytes_push(body, 32) && compute_id(body, no_label) && bytes_push(body, 10)
         && fragment_label(out, yes_label)) { return false; }
@@ -261,7 +283,11 @@ fn fragment_selection(out: ComputeEmission*, block: FoundationNode*, index: usiz
     if yes == 0 { out.error = "fragment if arm must return a color"; return false; }
     out.bindings.length = outer;
     out.returned = 0;
-    if !fragment_jump(out, merge) || !fragment_label(out, no_label) { return false; }
+    if out.wgsl != null {
+        if !(wgsl_value(body, merge) && shader_text(body, " = ") && wgsl_value(body, yes)
+            && shader_text(body, ";\n} else {\n")) { return false; }
+    }
+    if out.wgsl == null && (!fragment_jump(out, merge) || !fragment_label(out, no_label)) { return false; }
     if branch.otherwise != null {
         if index + 1 != block.items.length { out.error = "statements after returning fragment if/else"; return false; }
         if !fragment_body(out, branch.otherwise) { return false; }
@@ -272,20 +298,24 @@ fn fragment_selection(out: ComputeEmission*, block: FoundationNode*, index: usiz
     var no_exit = out.label;
     if no == 0 { out.error = "fragment false path must return a color"; return false; }
     out.bindings.length = outer;
+    if out.wgsl != null {
+        out.returned = merge;
+        return wgsl_value(body, merge) && shader_text(body, " = ") && wgsl_value(body, no) && shader_text(body, ";\n}\n");
+    }
     out.returned = out.next++;
     return fragment_jump(out, merge) && fragment_label(out, merge) && compute_id(body, out.returned)
-        && driver_text(body, " = OpPhi %u32 ") && compute_id(body, yes) && bytes_push(body, 32)
+        && shader_text(body, " = OpPhi %u32 ") && compute_id(body, yes) && bytes_push(body, 32)
         && compute_id(body, yes_exit) && bytes_push(body, 32) && compute_id(body, no)
         && bytes_push(body, 32) && compute_id(body, no_exit) && bytes_push(body, 10);
 }
 
 fn fragment_jump(out: ComputeEmission*, target: usize): bool {
-    return driver_text(&out.body, "OpBranch ") && compute_id(&out.body, target) && bytes_push(&out.body, 10);
+    return shader_text(&out.body, "OpBranch ") && compute_id(&out.body, target) && bytes_push(&out.body, 10);
 }
 
 fn fragment_label(out: ComputeEmission*, label: usize): bool {
     out.label = label;
-    return compute_id(&out.body, label) && driver_text(&out.body, " = OpLabel\n");
+    return compute_id(&out.body, label) && shader_text(&out.body, " = OpLabel\n");
 }
 
 fn fragment_sequence(out: ComputeEmission*, block: FoundationNode*, start: usize): bool {
@@ -356,6 +386,10 @@ fn vertex_interface(out: ComputeEmission*, selected: FoundationNode*): u8* {
 }
 
 fn word_shader(program: SemanticProgram*, name: u8*, result: ByteBuffer*, stage: WordShaderStage, profile: ShaderProfile, entry_start: usize*): u8* {
+    return emit_word_shader(program, name, result, stage, profile, entry_start, null);
+}
+
+fn emit_word_shader(program: SemanticProgram*, name: u8*, result: ByteBuffer*, stage: WordShaderStage, profile: ShaderProfile, entry_start: usize*, wgsl: WgslEntry*): u8* {
     var selected: FoundationNode* = null;
     foreach (var entity in &program.functions) {
         var fn_node = sem_get(entity);
@@ -366,7 +400,7 @@ fn word_shader(program: SemanticProgram*, name: u8*, result: ByteBuffer*, stage:
     }
     if selected == null { return "exported function not found"; }
     if entry_start != null { *entry_start = selected.start; }
-    var out: ComputeEmission = {stage: stage, profile: profile, next: 1, error: "shader emission allocation failed", ..default};
+    var out: ComputeEmission = {stage: stage, profile: profile, wgsl: wgsl, next: 1, error: "shader emission allocation failed", ..default};
     defer vector_dispose(&out.places);
     if shader_scalar(selected, SF32) {
         if stage == WordShaderStage.Compute { return "smooth f32 requires a graphics stage"; }
@@ -416,6 +450,7 @@ fn word_shader(program: SemanticProgram*, name: u8*, result: ByteBuffer*, stage:
     } else {
         if !compute_statement(&out, selected.body) { return out.error; }
     }
+    if wgsl != null { return wgsl_module(&out, result, xy, draw_color); }
     if stage == WordShaderStage.Vertex { return vertex_module(&out, result); }
     if out.returned == 0 { return "missing entry return"; }
 
@@ -423,15 +458,15 @@ fn word_shader(program: SemanticProgram*, name: u8*, result: ByteBuffer*, stage:
     if stage == WordShaderStage.Fragment { return fragment_module(&out, result, xy, draw_color, profile); }
     // The first SPIR-V section describes only the fixed resource and grid ABI.
     // Constants and the instruction stream below come from the selected body.
-    var ok = driver_text(result, "OpCapability Shader\nOpMemoryModel Logical GLSL450\nOpEntryPoint GLCompute %main \"main\" %gid\nOpExecutionMode %main LocalSize 1 1 1\n");
-    ok &&= driver_text(result, "OpDecorate %gid BuiltIn GlobalInvocationId\nOpDecorate %array ArrayStride 4\nOpMemberDecorate %block 0 Offset 0\nOpDecorate %block Block\nOpDecorate %buffer DescriptorSet 0\nOpDecorate %buffer Binding 0\n");
-    ok &&= driver_text(result, "%void = OpTypeVoid\n%fn = OpTypeFunction %void\n%u32 = OpTypeInt 32 0\n%xyz = OpTypeVector %u32 3\n%in = OpTypePointer Input %xyz\n%gid = OpVariable %in Input\n");
-    ok &&= driver_text(result, "%array = OpTypeRuntimeArray %u32\n%block = OpTypeStruct %array\n%storage = OpTypePointer StorageBuffer %block\n%buffer = OpVariable %storage StorageBuffer\n%word = OpTypePointer StorageBuffer %u32\n%zero = OpConstant %u32 0\n");
+    var ok = shader_text(result, "OpCapability Shader\nOpMemoryModel Logical GLSL450\nOpEntryPoint GLCompute %main \"main\" %gid\nOpExecutionMode %main LocalSize 1 1 1\n");
+    ok &&= shader_text(result, "OpDecorate %gid BuiltIn GlobalInvocationId\nOpDecorate %array ArrayStride 4\nOpMemberDecorate %block 0 Offset 0\nOpDecorate %block Block\nOpDecorate %buffer DescriptorSet 0\nOpDecorate %buffer Binding 0\n");
+    ok &&= shader_text(result, "%void = OpTypeVoid\n%fn = OpTypeFunction %void\n%u32 = OpTypeInt 32 0\n%xyz = OpTypeVector %u32 3\n%in = OpTypePointer Input %xyz\n%gid = OpVariable %in Input\n");
+    ok &&= shader_text(result, "%array = OpTypeRuntimeArray %u32\n%block = OpTypeStruct %array\n%storage = OpTypePointer StorageBuffer %block\n%buffer = OpVariable %storage StorageBuffer\n%word = OpTypePointer StorageBuffer %u32\n%zero = OpConstant %u32 0\n");
     ok &&= bytes_append(result, out.constants.data, out.constants.length);
-    ok &&= driver_text(result, "%main = OpFunction %void None %fn\n%label = OpLabel\n%invocation = OpLoad %xyz %gid\n%x = OpCompositeExtract %u32 %invocation 0\n%element = OpAccessChain %word %buffer %zero %x\n%v1 = OpLoad %u32 %element\n");
+    ok &&= shader_text(result, "%main = OpFunction %void None %fn\n%label = OpLabel\n%invocation = OpLoad %xyz %gid\n%x = OpCompositeExtract %u32 %invocation 0\n%element = OpAccessChain %word %buffer %zero %x\n%v1 = OpLoad %u32 %element\n");
     ok &&= bytes_append(result, out.body.data, out.body.length);
-    ok &&= driver_text(result, "OpStore %element ") && compute_id(result, out.returned);
-    return ok && driver_text(result, "\nOpReturn\nOpFunctionEnd\n") ? null : out.error;
+    ok &&= shader_text(result, "OpStore %element ") && compute_id(result, out.returned);
+    return ok && shader_text(result, "\nOpReturn\nOpFunctionEnd\n") ? null : out.error;
 }
 
 fn compute_shader(program: SemanticProgram*, name: u8*, result: ByteBuffer*): u8* {
@@ -440,79 +475,79 @@ fn compute_shader(program: SemanticProgram*, name: u8*, result: ByteBuffer*): u8
 
 // Return the checked scalar expression in the red channel.
 fn smooth_fragment_module(out: ComputeEmission*, result: ByteBuffer*): u8* {
-    var ok = driver_text(result, "OpCapability Shader\nOpMemoryModel Logical GLSL450\nOpEntryPoint Fragment %main \"main\" %value %color\nOpExecutionMode %main OriginUpperLeft\n");
-    ok &&= driver_text(result, "OpDecorate %value Location 0\nOpDecorate %color Location 0\n%void = OpTypeVoid\n%fn = OpTypeFunction %void\n%f32 = OpTypeFloat 32\n%rgba = OpTypeVector %f32 4\n");
-    ok &&= driver_text(result, "%in = OpTypePointer Input %f32\n%value = OpVariable %in Input\n%out = OpTypePointer Output %rgba\n%color = OpVariable %out Output\n%zero = OpConstant %f32 0\n%one = OpConstant %f32 1\n");
+    var ok = shader_text(result, "OpCapability Shader\nOpMemoryModel Logical GLSL450\nOpEntryPoint Fragment %main \"main\" %value %color\nOpExecutionMode %main OriginUpperLeft\n");
+    ok &&= shader_text(result, "OpDecorate %value Location 0\nOpDecorate %color Location 0\n%void = OpTypeVoid\n%fn = OpTypeFunction %void\n%f32 = OpTypeFloat 32\n%rgba = OpTypeVector %f32 4\n");
+    ok &&= shader_text(result, "%in = OpTypePointer Input %f32\n%value = OpVariable %in Input\n%out = OpTypePointer Output %rgba\n%color = OpVariable %out Output\n%zero = OpConstant %f32 0\n%one = OpConstant %f32 1\n");
     ok &&= bytes_append(result, out.constants.data, out.constants.length);
-    ok &&= driver_text(result, "%main = OpFunction %void None %fn\n%label = OpLabel\n%v1 = OpLoad %f32 %value\n");
+    ok &&= shader_text(result, "%main = OpFunction %void None %fn\n%label = OpLabel\n%v1 = OpLoad %f32 %value\n");
     ok &&= bytes_append(result, out.body.data, out.body.length);
-    ok &&= driver_text(result, "%red = OpCompositeConstruct %rgba ") && compute_id(result, out.returned)
-        && driver_text(result, " %zero %zero %one\nOpStore %color %red\nOpReturn\nOpFunctionEnd\n");
+    ok &&= shader_text(result, "%red = OpCompositeConstruct %rgba ") && compute_id(result, out.returned)
+        && shader_text(result, " %zero %zero %one\nOpStore %color %red\nOpReturn\nOpFunctionEnd\n");
     return ok ? null : out.error;
 }
 
 // Both fragment signatures return the low three packed color bytes with opaque alpha.
 fn fragment_module(out: ComputeEmission*, result: ByteBuffer*, xy: bool, draw_color: bool, profile: ShaderProfile): u8* {
-    var ok = driver_text(result, "OpCapability Shader\n%glsl = OpExtInstImport \"GLSL.std.450\"\nOpMemoryModel Logical GLSL450\n");
+    var ok = shader_text(result, "OpCapability Shader\n%glsl = OpExtInstImport \"GLSL.std.450\"\nOpMemoryModel Logical GLSL450\n");
     if out.varying == ShaderVarying.FlatU32 {
-        ok &&= driver_text(result, "OpEntryPoint Fragment %main \"main\" %flat %color\nOpExecutionMode %main OriginUpperLeft\nOpDecorate %flat Flat\nOpDecorate %flat Location 0\nOpDecorate %color Location 0\n");
+        ok &&= shader_text(result, "OpEntryPoint Fragment %main \"main\" %flat %color\nOpExecutionMode %main OriginUpperLeft\nOpDecorate %flat Flat\nOpDecorate %flat Location 0\nOpDecorate %color Location 0\n");
     } else {
-        ok &&= driver_text(result, "OpEntryPoint Fragment %main \"main\" %coord %color\nOpExecutionMode %main OriginUpperLeft\nOpDecorate %coord BuiltIn FragCoord\nOpDecorate %color Location 0\n");
+        ok &&= shader_text(result, "OpEntryPoint Fragment %main \"main\" %coord %color\nOpExecutionMode %main OriginUpperLeft\nOpDecorate %coord BuiltIn FragCoord\nOpDecorate %color Location 0\n");
     }
     if draw_color {
-        ok &&= driver_text(result, "OpDecorate %block Block\nOpMemberDecorate %block 0 Offset 0\n");
-        if profile == ShaderProfile.WebGPU { ok &&= driver_text(result, "OpDecorate %draw DescriptorSet 0\nOpDecorate %draw Binding 0\n"); }
+        ok &&= shader_text(result, "OpDecorate %block Block\nOpMemberDecorate %block 0 Offset 0\n");
+        if profile == ShaderProfile.WebGPU { ok &&= shader_text(result, "OpDecorate %draw DescriptorSet 0\nOpDecorate %draw Binding 0\n"); }
     }
-    ok &&= driver_text(result, "%void = OpTypeVoid\n%fn = OpTypeFunction %void\n%u32 = OpTypeInt 32 0\n%f32 = OpTypeFloat 32\n%rgba = OpTypeVector %f32 4\n");
-    if out.varying == ShaderVarying.FlatU32 { ok &&= driver_text(result, "%in = OpTypePointer Input %u32\n%flat = OpVariable %in Input\n"); }
-    else { ok &&= driver_text(result, "%in = OpTypePointer Input %rgba\n%coord = OpVariable %in Input\n"); }
-    ok &&= driver_text(result, "%out = OpTypePointer Output %rgba\n%color = OpVariable %out Output\n%opaque = OpConstant %u32 4278190080\n");
+    ok &&= shader_text(result, "%void = OpTypeVoid\n%fn = OpTypeFunction %void\n%u32 = OpTypeInt 32 0\n%f32 = OpTypeFloat 32\n%rgba = OpTypeVector %f32 4\n");
+    if out.varying == ShaderVarying.FlatU32 { ok &&= shader_text(result, "%in = OpTypePointer Input %u32\n%flat = OpVariable %in Input\n"); }
+    else { ok &&= shader_text(result, "%in = OpTypePointer Input %rgba\n%coord = OpVariable %in Input\n"); }
+    ok &&= shader_text(result, "%out = OpTypePointer Output %rgba\n%color = OpVariable %out Output\n%opaque = OpConstant %u32 4278190080\n");
     if draw_color {
         var storage = profile == ShaderProfile.WebGPU ? "Uniform" : "PushConstant";
-        ok &&= driver_text(result, "%block = OpTypeStruct %u32\n%ptr = OpTypePointer ") && driver_text(result, storage)
-            && driver_text(result, " %block\n%draw = OpVariable %ptr ") && driver_text(result, storage)
-            && driver_text(result, "\n%word = OpTypePointer ") && driver_text(result, storage)
-            && driver_text(result, " %u32\n%member = OpConstant %u32 0\n");
+        ok &&= shader_text(result, "%block = OpTypeStruct %u32\n%ptr = OpTypePointer ") && shader_text(result, storage)
+            && shader_text(result, " %block\n%draw = OpVariable %ptr ") && shader_text(result, storage)
+            && shader_text(result, "\n%word = OpTypePointer ") && shader_text(result, storage)
+            && shader_text(result, " %u32\n%member = OpConstant %u32 0\n");
     }
-    if out.uses_bool { ok &&= driver_text(result, "%bool = OpTypeBool\n"); }
+    if out.uses_bool { ok &&= shader_text(result, "%bool = OpTypeBool\n"); }
     ok &&= bytes_append(result, out.constants.data, out.constants.length);
-    ok &&= driver_text(result, "%main = OpFunction %void None %fn\n%label = OpLabel\n");
-    if out.varying == ShaderVarying.FlatU32 { ok &&= driver_text(result, "%v1 = OpLoad %u32 %flat\n"); }
-    else { ok &&= driver_text(result, "%pixel = OpLoad %rgba %coord\n%x = OpCompositeExtract %f32 %pixel 0\n%v1 = OpConvertFToU %u32 %x\n"); }
-    if xy { ok &&= driver_text(result, "%y = OpCompositeExtract %f32 %pixel 1\n%v2 = OpConvertFToU %u32 %y\n"); }
-    if draw_color { ok &&= driver_text(result, "%address = OpAccessChain %word %draw %member\n%v3 = OpLoad %u32 %address\n"); }
+    ok &&= shader_text(result, "%main = OpFunction %void None %fn\n%label = OpLabel\n");
+    if out.varying == ShaderVarying.FlatU32 { ok &&= shader_text(result, "%v1 = OpLoad %u32 %flat\n"); }
+    else { ok &&= shader_text(result, "%pixel = OpLoad %rgba %coord\n%x = OpCompositeExtract %f32 %pixel 0\n%v1 = OpConvertFToU %u32 %x\n"); }
+    if xy { ok &&= shader_text(result, "%y = OpCompositeExtract %f32 %pixel 1\n%v2 = OpConvertFToU %u32 %y\n"); }
+    if draw_color { ok &&= shader_text(result, "%address = OpAccessChain %word %draw %member\n%v3 = OpLoad %u32 %address\n"); }
     ok &&= bytes_append(result, out.body.data, out.body.length);
-    ok &&= driver_text(result, "%packed = OpBitwiseOr %u32 %opaque ") && compute_id(result, out.returned);
-    ok &&= driver_text(result, "\n%value = OpExtInst %rgba %glsl UnpackUnorm4x8 %packed\nOpStore %color %value\nOpReturn\nOpFunctionEnd\n");
+    ok &&= shader_text(result, "%packed = OpBitwiseOr %u32 %opaque ") && compute_id(result, out.returned);
+    ok &&= shader_text(result, "\n%value = OpExtInst %rgba %glsl UnpackUnorm4x8 %packed\nOpStore %color %value\nOpReturn\nOpFunctionEnd\n");
     return ok ? null : out.error;
 }
 
 fn vertex_module(out: ComputeEmission*, result: ByteBuffer*): u8* {
     var varying_type = out.varying == ShaderVarying.SmoothF32 ? "%f32" : "%u32";
-    var ok = driver_text(result, "OpCapability Shader\nOpMemoryModel Logical GLSL450\nOpEntryPoint Vertex %main \"main\" ");
-    ok &&= driver_text(result, out.vertex_attributes ? "%xy %color %position" : "%index %position");
-    if out.varying != ShaderVarying.None { ok &&= driver_text(result, " %varying"); }
-    ok &&= driver_text(result, out.vertex_attributes ? "\nOpDecorate %xy Location 0\nOpDecorate %color Location 1\n"
+    var ok = shader_text(result, "OpCapability Shader\nOpMemoryModel Logical GLSL450\nOpEntryPoint Vertex %main \"main\" ");
+    ok &&= shader_text(result, out.vertex_attributes ? "%xy %color %position" : "%index %position");
+    if out.varying != ShaderVarying.None { ok &&= shader_text(result, " %varying"); }
+    ok &&= shader_text(result, out.vertex_attributes ? "\nOpDecorate %xy Location 0\nOpDecorate %color Location 1\n"
         : "\nOpDecorate %index BuiltIn VertexIndex\n");
-    ok &&= driver_text(result, "OpDecorate %position BuiltIn Position\n");
-    if out.varying == ShaderVarying.FlatU32 { ok &&= driver_text(result, "OpDecorate %varying Flat\n"); }
-    if out.varying != ShaderVarying.None { ok &&= driver_text(result, "OpDecorate %varying Location 0\n"); }
-    ok &&= driver_text(result, "%void = OpTypeVoid\n%fn = OpTypeFunction %void\n%u32 = OpTypeInt 32 0\n%i32 = OpTypeInt 32 1\n%f32 = OpTypeFloat 32\n%vec4 = OpTypeVector %f32 4\n");
+    ok &&= shader_text(result, "OpDecorate %position BuiltIn Position\n");
+    if out.varying == ShaderVarying.FlatU32 { ok &&= shader_text(result, "OpDecorate %varying Flat\n"); }
+    if out.varying != ShaderVarying.None { ok &&= shader_text(result, "OpDecorate %varying Location 0\n"); }
+    ok &&= shader_text(result, "%void = OpTypeVoid\n%fn = OpTypeFunction %void\n%u32 = OpTypeInt 32 0\n%i32 = OpTypeInt 32 1\n%f32 = OpTypeFloat 32\n%vec4 = OpTypeVector %f32 4\n");
     if out.vertex_attributes {
-        ok &&= driver_text(result, "%ivec2 = OpTypeVector %i32 2\n%in_xy = OpTypePointer Input %ivec2\n%xy = OpVariable %in_xy Input\n%in_attr = OpTypePointer Input ");
-        ok &&= driver_text(result, varying_type) && driver_text(result, "\n%color = OpVariable %in_attr Input\n");
-    } else { ok &&= driver_text(result, "%in = OpTypePointer Input %i32\n%index = OpVariable %in Input\n"); }
-    ok &&= driver_text(result, "%out = OpTypePointer Output %vec4\n%position = OpVariable %out Output\n%zero = OpConstant %u32 0\n%width = OpConstant %u32 16\n");
+        ok &&= shader_text(result, "%ivec2 = OpTypeVector %i32 2\n%in_xy = OpTypePointer Input %ivec2\n%xy = OpVariable %in_xy Input\n%in_attr = OpTypePointer Input ");
+        ok &&= shader_text(result, varying_type) && shader_text(result, "\n%color = OpVariable %in_attr Input\n");
+    } else { ok &&= shader_text(result, "%in = OpTypePointer Input %i32\n%index = OpVariable %in Input\n"); }
+    ok &&= shader_text(result, "%out = OpTypePointer Output %vec4\n%position = OpVariable %out Output\n%zero = OpConstant %u32 0\n%width = OpConstant %u32 16\n");
     if out.varying != ShaderVarying.None {
-        ok &&= driver_text(result, "%vary_ptr = OpTypePointer Output ") && driver_text(result, varying_type)
-            && driver_text(result, "\n%varying = OpVariable %vary_ptr Output\n");
+        ok &&= shader_text(result, "%vary_ptr = OpTypePointer Output ") && shader_text(result, varying_type)
+            && shader_text(result, "\n%varying = OpVariable %vary_ptr Output\n");
     }
     ok &&= bytes_append(result, out.constants.data, out.constants.length);
-    ok &&= driver_text(result, "%main = OpFunction %void None %fn\n%label = OpLabel\n");
+    ok &&= shader_text(result, "%main = OpFunction %void None %fn\n%label = OpLabel\n");
     if out.vertex_attributes {
-        ok &&= driver_text(result, "%point = OpLoad %ivec2 %xy\n%x = OpCompositeExtract %i32 %point 0\n%y = OpCompositeExtract %i32 %point 1\n%v1 = OpBitcast %u32 %x\n%v2 = OpBitcast %u32 %y\n%v3 = OpLoad ");
-        ok &&= driver_text(result, varying_type) && driver_text(result, " %color\n");
-    } else { ok &&= driver_text(result, "%vertex = OpLoad %i32 %index\n%v1 = OpBitcast %u32 %vertex\n"); }
+        ok &&= shader_text(result, "%point = OpLoad %ivec2 %xy\n%x = OpCompositeExtract %i32 %point 0\n%y = OpCompositeExtract %i32 %point 1\n%v1 = OpBitcast %u32 %x\n%v2 = OpBitcast %u32 %y\n%v3 = OpLoad ");
+        ok &&= shader_text(result, varying_type) && shader_text(result, " %color\n");
+    } else { ok &&= shader_text(result, "%vertex = OpLoad %i32 %index\n%v1 = OpBitcast %u32 %vertex\n"); }
     ok &&= bytes_append(result, out.body.data, out.body.length);
     // All supported integer operations preserve the low 16 bits under widening.
     // Extract signed low halves before converting; every i16 is exactly representable.
@@ -522,17 +557,87 @@ fn vertex_module(out: ComputeEmission*, result: ByteBuffer*): u8* {
         var signed_word = out.next++;
         var short_value = out.next++;
         coords[i] = out.next++;
-        ok &&= compute_id(result, signed_word) && driver_text(result, " = OpBitcast %i32 ") && compute_id(result, out.clip[i]) && bytes_push(result, 10);
-        ok &&= compute_id(result, short_value) && driver_text(result, " = OpBitFieldSExtract %i32 ") && compute_id(result, signed_word) && driver_text(result, " %zero %width\n");
-        ok &&= compute_id(result, coords[i]) && driver_text(result, " = OpConvertSToF %f32 ") && compute_id(result, short_value) && bytes_push(result, 10);
+        ok &&= compute_id(result, signed_word) && shader_text(result, " = OpBitcast %i32 ") && compute_id(result, out.clip[i]) && bytes_push(result, 10);
+        ok &&= compute_id(result, short_value) && shader_text(result, " = OpBitFieldSExtract %i32 ") && compute_id(result, signed_word) && shader_text(result, " %zero %width\n");
+        ok &&= compute_id(result, coords[i]) && shader_text(result, " = OpConvertSToF %f32 ") && compute_id(result, short_value) && bytes_push(result, 10);
     }
-    ok &&= driver_text(result, "%clip = OpCompositeConstruct %vec4");
+    ok &&= shader_text(result, "%clip = OpCompositeConstruct %vec4");
     for (var i: usize = 0; i < ClipComponents; i++) { ok &&= bytes_push(result, 32) && compute_id(result, coords[i]); }
-    ok &&= driver_text(result, "\nOpStore %position %clip\n");
+    ok &&= shader_text(result, "\nOpStore %position %clip\n");
     if out.varying != ShaderVarying.None {
         if out.returned == 0 { return "missing vertex varying result"; }
-        ok &&= driver_text(result, "OpStore %varying ") && compute_id(result, out.returned) && bytes_push(result, 10);
+        ok &&= shader_text(result, "OpStore %varying ") && compute_id(result, out.returned) && bytes_push(result, 10);
     }
-    ok &&= driver_text(result, "OpReturn\nOpFunctionEnd\n");
+    ok &&= shader_text(result, "OpReturn\nOpFunctionEnd\n");
     return ok ? null : out.error;
+}
+
+// Stage prologues implement the same scalar ABI as the SPIR-V modules. All
+// operations between input loads and final stores came from the selected body.
+fn wgsl_module(out: ComputeEmission*, text: ByteBuffer*, xy: bool, uniform_color: bool): u8* {
+    var entry = out.wgsl;
+    var name = entry.name;
+    var vertex = out.stage == WordShaderStage.Vertex;
+    var compute = out.stage == WordShaderStage.Compute;
+    var smooth = out.varying == ShaderVarying.SmoothF32;
+    var varying = out.varying != ShaderVarying.None;
+    var ok = true;
+    if compute || uniform_color {
+        ok = shader_text(text, "@group(0) @binding(") && host_json_unsigned(text, convert(u64, entry.binding))
+            && shader_text(text, compute ? ") var<storage, read_write> words_" : ") var<uniform> color_")
+            && shader_text(text, name) && shader_text(text, compute ? ": array<u32>;\n" : ": u32;\n");
+    }
+    if vertex && varying {
+        ok &&= shader_text(text, "struct Output_") && shader_text(text, name)
+            && shader_text(text, " { @builtin(position) clip: vec4<f32>, @location(0) ")
+            && shader_text(text, smooth ? "value: f32 }\n" : "@interpolate(flat) value: u32 }\n");
+    }
+    ok &&= shader_text(text, compute ? "@compute @workgroup_size(1) fn " : vertex ? "@vertex fn " : "@fragment fn ")
+        && shader_text(text, name);
+    if compute {
+        ok &&= shader_text(text, "(@builtin(global_invocation_id) gid: vec3<u32>) {\nlet v1 = words_")
+            && shader_text(text, name) && shader_text(text, "[gid.x];\n");
+    }
+    if vertex {
+        if out.vertex_attributes {
+            ok &&= shader_text(text, "(@location(0) xy: vec2<i32>, @location(1) v3: ")
+                && shader_text(text, smooth ? "f32" : "u32");
+        } else { ok &&= shader_text(text, "(@builtin(vertex_index) v1: u32"); }
+        ok &&= shader_text(text, ") -> ");
+        if varying { ok &&= shader_text(text, "Output_") && shader_text(text, name); }
+        else { ok &&= shader_text(text, "@builtin(position) vec4<f32>"); }
+        ok &&= shader_text(text, " {\n");
+        if out.vertex_attributes { ok &&= shader_text(text, "let v1 = bitcast<u32>(xy.x);\nlet v2 = bitcast<u32>(xy.y);\n"); }
+    }
+    if !compute && !vertex {
+        ok &&= shader_text(text, smooth ? "(@location(0) v1: f32" : varying ? "(@location(0) @interpolate(flat) v1: u32"
+            : "(@builtin(position) point: vec4<f32>") && shader_text(text, ") -> @location(0) vec4<f32> {\n");
+        if !varying { ok &&= shader_text(text, "let v1 = u32(point.x);\n"); }
+        if xy { ok &&= shader_text(text, "let v2 = u32(point.y);\n"); }
+        if uniform_color { ok &&= shader_text(text, "let v3 = color_") && shader_text(text, name) && shader_text(text, ";\n"); }
+    }
+    ok &&= bytes_append(text, out.constants.data, out.constants.length) && bytes_append(text, out.body.data, out.body.length);
+    if vertex {
+        ok &&= shader_text(text, "let clip = vec4<f32>(");
+        for (var i: usize = 0; i < ClipComponents; i++) {
+            if out.clip[i] == 0 { return "vertex body must write all four clip components"; }
+            ok &&= (i == 0 || shader_text(text, ", ")) && shader_text(text, i == 1 && entry.flip_y ? "-f32(" : "f32(")
+                && wgsl_i16(text, out.clip[i]) && shader_text(text, ")");
+        }
+        ok &&= shader_text(text, ");\nreturn ");
+        if varying {
+            if out.returned == 0 { return "missing vertex varying result"; }
+            ok &&= shader_text(text, "Output_") && shader_text(text, name) && shader_text(text, "(clip, ")
+                && wgsl_value(text, out.returned) && shader_text(text, ")");
+        } else { ok &&= shader_text(text, "clip"); }
+    } else {
+        if out.returned == 0 { return "missing entry return"; }
+        if compute {
+            ok &&= shader_text(text, "words_") && shader_text(text, name) && shader_text(text, "[gid.x] = ") && wgsl_value(text, out.returned);
+        } else {
+            ok &&= shader_text(text, smooth ? "return vec4<f32>(" : "return unpack4x8unorm(0xff000000u | ")
+                && wgsl_value(text, out.returned) && shader_text(text, smooth ? ", 0, 0, 1)" : ")");
+        }
+    }
+    return ok && shader_text(text, ";\n}\n") ? null : out.error;
 }

@@ -15,6 +15,7 @@ import driver_link;
 import driver_depfile;
 import script_package;
 import driver_spirv;
+import .backend.spirv_compute;
 import driver_paths;
 import driver_types;
 import driver_units;
@@ -571,7 +572,7 @@ fn driver_compile_run(state: DriverCompilation*): i32 {
         }
         if shader {
             // Check each selected Tower shader entry using the same 64-bit frontend address profile.
-            state.width = 8;
+            state.width = ShaderFrontendPointerBytes;
             if !driver_compile_program(state) { return 1; }
             return driver_spirv_output(state.request, &state.execution.program);
         }
