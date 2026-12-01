@@ -29,6 +29,7 @@ struct SwapMethods { inherited: usize[8];
     GetCurrentBackBufferIndex: function(u32, SwapChain*); }
 
 extern fn SetProcessDPIAware(): i32;
+extern fn IsProcessDPIAware(): i32;
 extern fn CreateWindowExA(ex: u32, class_name: u8*, title: u8*, style: u32, x: i32, y: i32, w: i32, h: i32,
     parent: Hwnd*, menu: void*, module: void*, param: void*): Hwnd*;
 extern fn SetWindowPos(hwnd: Hwnd*, after: Hwnd*, x: i32, y: i32, w: i32, h: i32, flags: u32): i32;
@@ -51,7 +52,8 @@ extern fn native_gpu_script(): void;
 extern fn perspective_desktop(path: u8*, x: i32, y: i32, width: i32, height: i32, scaled: bool): i32;
 
 struct WindowRun { hwnd: Hwnd*; device: ID3D12Device*; queue: ID3D12CommandQueue*; chain: SwapChain*;
-    width: u32; height: u32; scaled: bool; capture: u8*; submitted: bool; }
+    present_fence: ID3D12Fence*; serial: u64;
+    width: u32; height: u32; scaled: bool; capture: u8*; }
 
 fn find_run(hwnd: Hwnd*, out: WindowRun**): i32 {
     var p = GetPropA(hwnd, "Tower.Perspective");
@@ -125,7 +127,12 @@ export fn gpu_present(frame: GpuFrame*): void {
     var hr = run.chain.lpVtbl.Present(run.chain, 1, 0);
     puts("Present(1,0) HRESULT"); print(hr);
     frame_require(hr == 0, "Present did not return S_OK");
-    run.submitted = true;
+    run.serial++;
+    frame_hr(run.queue.lpVtbl.Signal(run.queue, run.present_fence, run.serial), "Signal after Present");
+    frame_hr(run.present_fence.lpVtbl.SetEventOnCompletion(run.present_fence, run.serial, null), "Wait after Present");
+    var retired = run.present_fence.lpVtbl.GetCompletedValue(run.present_fence);
+    puts("Completed post-Present queue fence"); print(retired);
+    frame_require(retired == run.serial, "Presentation queue fence incomplete");
 }
 
 fn resize(run: WindowRun*, width: u32, height: u32): void {
@@ -139,12 +146,13 @@ fn resize(run: WindowRun*, width: u32, height: u32): void {
 }
 
 fn draw(run: WindowRun*, scaled: bool, path: u8*, desktop: u8*): void {
-    run.scaled = scaled; run.capture = path; run.submitted = false;
+    var before = run.serial;
+    run.scaled = scaled; run.capture = path;
     puts(path);
     if scaled { frame_require(SetCurrentDirectoryA("three_quarter") != 0, "Open scaled asset package"); }
     native_gpu_script();
     if scaled { frame_require(SetCurrentDirectoryA("..") != 0, "Restore original asset package"); }
-    frame_require(run.submitted, "Guest returned without presenting");
+    frame_require(run.serial == before + 1, "Guest must present one frame");
     var origin: Point = default;
     frame_require(ClientToScreen(run.hwnd, &origin) != 0, "ClientToScreen");
     var deadline = GetTickCount64() + 2000;
@@ -158,11 +166,13 @@ fn draw(run: WindowRun*, scaled: bool, path: u8*, desktop: u8*): void {
 }
 fn run_window(): void {
     var run: WindowRun = {width: VertexReferenceWidth, height: VertexReferenceHeight, ..default};
-    frame_require(SetProcessDPIAware() != 0, "SetProcessDPIAware");
+    frame_require(SetProcessDPIAware() != 0 || IsProcessDPIAware() != 0, "SetProcessDPIAware");
     run.device = d3d12_host_device(); defer d3d12_release(&run.device);
     var q: D3D12_COMMAND_QUEUE_DESC = {Type: D3D12Direct, ..default};
     frame_hr(d3d12_create_queue(run.device, &q, &run.queue), "Create window queue");
     defer d3d12_release(&run.queue);
+    frame_hr(d3d12_create_fence(run.device, 0, &run.present_fence), "Create presentation queue fence");
+    defer d3d12_release(&run.present_fence);
     var VisiblePopup: u32 = 2415919104;
     run.hwnd = CreateWindowExA(0, "STATIC", "Tower D3D12 perspective", VisiblePopup, 40, 64,
         convert(i32, run.width), convert(i32, run.height), null, null, GetModuleHandleA(null), null);

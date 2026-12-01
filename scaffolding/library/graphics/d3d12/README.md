@@ -315,7 +315,9 @@ and 96×48 it draws both FXC packages, then restores 64×32 and the original
 fragment. Each call obtains the current DXGI buffer, checks its resource
 description against the client, draws into its RTV and copies the active
 RGBA rows before returning it to PRESENT. The frame fence precedes the map
-and release. The host checks for S_OK from Present and ResizeBuffers. The
+and release. After Present the host signals a second, monotonically increasing
+queue fence and checks completion before the next draw or resize. The host
+requires S_OK from Present and ResizeBuffers. The
 scaled backbuffer must fail the original oracle at each size.
 
 Run the same preparation and PowerShell commands above on an **interactive
