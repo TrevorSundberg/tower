@@ -18,6 +18,10 @@ fn sample_lookup(module: u8*, entry: u8*, stage: u32, layout: FrameBinding*): u8
     };
     var saved = backend_equal(module, "draw");
     if saved && entry == null { return "draw"; }
+    if saved && stage == D3D12VertexStage && backend_equal(entry, "bound_vertex") {
+        *layout = default;
+        return "bound_vertex.cso";
+    }
     foreach (var &e in &entries) {
         if entry == null {
             if backend_equal(module, e.module) { return e.module; }

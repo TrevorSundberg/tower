@@ -60,3 +60,13 @@ done
 grep -qx 'refused fragment descriptor allocation' descriptor.log
 if grep '^submitted_fence=' descriptor.log; then exit 1; fi
 sed -n '/^refused submission$/,/^released_pool=/p' submit.log | grep -x 'device_idle=0'
+
+for mode in range usage ended pass foreign retired; do
+    run "rebind-$mode" 1 env "TOWER_REBIND=$mode" ./vertex_rebind.window --small
+    grep -qx 'primed vertex slot' "rebind-$mode.log"
+    case $mode in
+        range|usage|foreign|retired) expected='Vulkan frame buffer lacks requested usage or range';;
+        ended|pass) expected='invalid Vulkan render pass';;
+    esac
+    grep -qx "$expected" "rebind-$mode.log"
+done

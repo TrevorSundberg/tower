@@ -174115,3 +174115,172 @@ The hosted verifier passed against all 180 assets in that restored tree,
 including its desktop and mobile editor checks. The original qualification
 archive is preserved verbatim in the new evidence packet under `historical/`.
 No publication or new Jenkins run was performed by this worker.
+### Vulkan vertex bind lookup on rendering host 2
+
+Job `c1145594` started at published `db79ff2c0e66ecd63b947b8394d2ecc85179bc20`, a descendant of `ac3b1e7a`. The acceptance check was a smaller checked recording interval with identical native command arguments, completion, pixels and rejections. Receipt `46174a46` matched SHA-256 `995f0eba69ab437eb2b850dc89b11d8e94e6725dbe634d9381f9291532aa06bf`. All 225 indexed files verified. Recomputing the original seven-pair medians gave 304,123 ns checked and 77,947 ns raw on the RTX 3070. The prior guest, SPIR-V and checked-in Linux x64 Tower compiler (022e5350…) match. Between the receipt and this base, gpu.tower gained pipeline descriptor helpers. This change preserves the current public module and both stock guest files. From authorized Tower ref `3dd5f11f`, the 2×2 CPU oracle and row-copy sources again matched eafff14f… and 18284e64… respectively. The 64×32 comparisons below use the separate bound and perspective oracles.
+
+Host 2 selected discrete RTX 5060 Ti, UUID aa7ef29608a0ef5b60b6f2f5ea324314, driver 590.48.01, Vulkan loader and Khronos layer 1.3.239, LLVM/Clang 19.1.7, GNU ld 2.40, Core Ultra 9 285K, 24 logical CPUs, 11.52-CPU quota. The Xvfb Xlib surface had no supported presentation queue. SDL offscreen lacked the required headless extension. A private Sway 1.7/wlroots 0.15.1 headless GLES2 compositor selected NVIDIA GBM on renderD128. The native Wayland window acquired a 64×32 RGBA8 FIFO image on family 0 and completed fenced readback. After startup, CPU 2 ran one pinned window process at a time with one guest recording thread. Each binary/configuration first passed the pixel check with synchronization validation enabled and then with explicit layers disabled. Subsequent samples used the latter configuration. Each of seven process rounds rotated the order of the variants, after a warmup. Each timed image matched all 8,192 CPU bytes.
+
+The unmodified receipt benchmark on this device recorded 217,387 vs 48,788 ns for 2,048 draws and 1,753 vs 1,365 ns for one. In the timed source, every draw uses slots 0 and 1, one buffer at offset zero per bind, then six vertices, one instance, first vertex and instance zero. A separate GNU link observer checked the command buffer, actual first and third allocated VkBuffers, argument values, order, count and scope while forwarding every call. It accepted all 16 combinations of before/after, checked/raw, one/repeated and 3/131 live buffers. Reversing the observer's expected buffer identities produced its explicit refusal. The ordinary guest also passed before any benchmark ran.
+
+| Live buffers | Draws | Checked before wall / thread CPU ns | Checked after wall / thread CPU ns | Raw after wall / thread CPU ns |
+| ---: | ---: | ---: | ---: | ---: |
+| 3 | 1 | 1,646 / 2,692 | 1,584 / 2,673 | 1,445 / 2,550 |
+| 3 | 2,048 | 213,398 / 214,487 | 160,025 / 161,216 | 45,750 / 46,881 |
+| 131 | 1 | 4,006 / 5,210 | 4,143 / 5,277 | 1,722 / 2,887 |
+| 131 | 2,048 | 863,050 / 864,511 | 160,860 / 161,947 | 44,114 / 45,208 |
+
+SDL_GetTicksNS brackets only the recording loop. CLOCK_THREAD_CPUTIME_ID brackets both wall-clock reads. Clock overhead matters at one draw. The populated case creates 128 real vertex buffers after the three original allocations and before recording. The first checked lookup still traverses that list. For the three-buffer repeated case process wall medians were 0.11 s both before and after, user medians 0.01 s both, system 0.09 and 0.08 s, peak RSS ranges 79,996–80,416 and 79,728–80,476 KiB. The Tower allocator observer balanced 14 grants/70,716 bytes in each small run and 142/76,860 bytes in each populated run. The two frame-owned hints add 16 stack bytes on x64. These figures concern one recording thread. GPU execution duration and multi-window scaling were unmeasured.
+
+On the original provider with three buffers, seven-sample repeated wall medians were 46,174 ns raw, 58,059 ns with an explicit frame and full list/usage/range/pass checks, 203,338 ns with host lookup and pass/slot checks alone, and 210,774 ns for the ordinary binder. With 131 buffers the explicit-frame variant reached 563,491 ns, while the scope-only path took 208,057 ns. These benchmark variants forward identical Vulkan commands. The checked binder calls survived the normal joined O2 pipeline. Forcing those two call sites inline in LLVM removed both calls in disassembly and yielded 208,098 ns at three buffers and 932,756 ns at 131, compared with 210,774 and 915,360 ns. Forced inlining did not address either lookup. A separate candidate binary with three buffers measured 49,918 ns for a known frame plus pass and slot checks, 46,102 ns through the raw loader entry points, and 46,112 ns through device proc addresses resolved inside NVIDIA glcore. The last two include the loop and real CPU-side command recording.
+
+Implementation keeps one non-owning buffer owner per slot on the current frame, clears hints before releasing buffers, and checks the current pipeline range even on a hit. On a miss the frame's existing list establishes membership. The native provider also uses a shorter private SDL property name for recording scope lookup. The key-only comparison on the cached build fell from 210,254 to 164,148 ns at three buffers. The cache-only comparison at 131 fell from 890,743 to 208,000 ns. Neither change skips a native command. A separate SDL TLS experiment needed mutable library-level key storage, which the published compiler rejected. The shipping build retains the existing scope install, lookup and teardown mechanism.
+
+From a fresh output directory, the README recipe `VK_LOADER_DEBUG=layer make -j2 -f "$root/scaffolding/examples/native_gpu_indirect/Makefile" check` passed with synchronization validation. The bound original and swap images exactly matched the retained GPU captures and CPU references (dbd33a51…, 7f2612ae…). Original and edited perspective images exactly matched the retained device captures (c621b242…, bf6569a9…) and passed the rational oracle at all 2,048 pixels including the four exact red probes, 29/60/34/58 and 39/81/38/68. The interleaved fixture replaced a degenerate stream before drawing. A primed bind then failed as expected for a larger pipeline range on the same buffer, a replacement missing vertex usage, a separate live native buffer sharing the same device memory, that buffer after destruction, a mismatched pass, and a bind after render end. The tests check exit status and exact diagnostics. Stock indirect, compute-to-graphics, fragment uniform and descriptor/submit controls also passed.
+
+The repository LLVM instrumenter covered the native provider/guest and Tower runtime. ASan reached the exact pixels with and without validation. With validation, LSan exited 1 for both the original and changed frames, reporting 3,807 bytes in ten allocations on each. The 3,040-byte allocation's first non-libstdc++ caller is in the Khronos layer's loader address range. Without the layer the unfiltered ASan/LSan run exited zero. TSan exited 66 before completing a frame. The non-PIE repeat located the fault in the TSan allocator. SDL and the ICD are vendor binaries. Source-level Tower UBSan is unavailable. The raw measurements, build inputs, independent command observer and sanitizer logs accompany the worker bundle. Publication and hosted verification belong to the rendering manager.
+
+Public main advanced to `fbe4d709fc66fc5f1c8322c7c77dad227d2234f2`. The rebase preserved the measured provider and guest sources. The merged Metal pixel checker added a third perspective option and argument checks. A clean README build passed on the rebased tree. A deliberately wrong perspective oracle exited 1 at (9,4). The link observer also accepted the unmodified stock guest before and after. All six negative fixtures reached exactly one healthy native bind and refused the second before dispatch. Independent touches of the regression object, runtime object, SDL, Vulkan loader, libatomic and selected runtime IR each caused one relink and a subsequent clean make query. The runtime IR touch left the guest/provider object clean.
+### Windows two-stream bound vertex qualification
+
+Rendering assignment 40ce8c87 on host 11 started at `7ec2d379`, a descendant
+of `10dfbda8`, and reconciled with `aa363bfc`. The intervening changes
+affect documentation. Guest blob `407b053c4f673f1372f48a00edad92f50b96fa17`
+supplies both descriptors, the copies and the draw through library.graphics.gpu.
+The previous Windows host reached the selected hardware device and exited 1
+on draw/bound_vertex. It also required a 720×450 reference. The host now
+resolves this vertex entry with an empty binding layout and checks the exact
+64×32 extent. The existing frame provider records all GPU operations. The
+guest, common ABI and browser sources retain their published contents.
+[Reproduction and input layout](../scaffolding/library/graphics/d3d12/README.md#two-bound-vertex-streams)
+
+**Inputs and results.** The checked-in Linux bootstrap (SHA-256
+`022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`)
+compiled the original, edited and restored guests for x86_64-pc-windows-msvc.
+Restored source and COFF matched the original. The Tower vertex and pixel
+sources reproduced the published 856- and 472-byte SPIR-V modules. Both
+passed Vulkan 1.1 validation. SPIRV-Cross 1.3.239 and FXC from Microsoft SDK
+10.0.26100.0 produced signed XY and unsigned color inputs and a constant
+uint fragment input. Host 11 used LLVM 19.1.7, MSVC CRT 14.44.35207, Wine
+8, DXVK 2.5.3 and vkd3d-proton 2.14.1. DXGI adapter 0 identified an NVIDIA
+GeForce RTX 4060 Ti, PCI 10de:2805, flags 0. Vulkan selected the same
+physical device at 00000000:03:00.0, driver 620.73.04.
+
+| Guest | Fence | Whole 64×32 RGBA8 SHA-256 |
+| --- | ---: | --- |
+| Original | 1 | `dbd33a51a2f6a24bea0dbbf5c6c1192dd4cb03f94a1a751d38bb8b8aa359272c` |
+| Swapped | 1 | `7f2612ae3fee4edad654a581446daece2988e6a118bf4ee0f1e84016bbf05233` |
+| Restored | 1 | `dbd33a51a2f6a24bea0dbbf5c6c1192dd4cb03f94a1a751d38bb8b8aa359272c` |
+
+The independent Tower pixel-center oracle gives 160 left, 192 right and
+1,696 clear pixels. Every byte, including alpha, matched. Changing only the
+last expected alpha to zero failed on row 31 and preserved the capture. The
+original clear-contract sources matched the published hashes at `3dd5f11f`,
+child of `a580e70a`. Its pitch, span, short-source and second-row controls
+and guarded pitch-12 CPU clear passed. [Draw and Tower reference revisions](draw_tower_rgba8_v1.md)
+
+**Command trace.** A separate Tower build logged the arguments adjacent to
+the typed COM calls and reproduced all three images. The input elements had
+semantic TEXCOORD, slot/location pairs 0/0 and 1/1, formats 38 (R16G16_SINT)
+and 42 (R32_UINT), offset 0 and stride 4. Two 24-byte uploads initialized
+XY and the color source. The latter transitioned from COPY_DEST to COPY_SOURCE.
+CopyBufferRegion copied all 24 bytes to the bound buffer and, in the edit,
+copied four bytes each from 0 to 12 and 12 to 0. XY and the bound colors
+transitioned from COPY_DEST to VERTEX_AND_CONSTANT_BUFFER. IASetVertexBuffers
+received two distinct GPU addresses, 24 bytes and stride 4 each. DrawInstanced
+received 6,1,0,0. The target transitioned from RENDER_TARGET to COPY_SOURCE.
+CopyTextureRegion wrote the readback at pitch 256. Submit returned status 0,
+submitted and retired true, completed 1 before Map. The provider keeps uploads,
+buffers and the pipeline live through that wait. The archive contains both the
+release IR and the separately instrumented source diff and trace.
+
+**Validation.** Four recording, submission and asset checks passed at both one
+and four compiler jobs. Linux AddressSanitizer with leak checking exercised
+the changed asset resolver and pixel callback with both CPU images. Separate
+device runs loaded Khronos validation 1.4.313 with synchronization checks
+beneath vkd3d-proton and matched each image with no VUID or sync hazard.
+Tower source-level UBSan and Windows sanitizer execution are unverified.
+The frame submits on one caller. Driver threads are outside the CPU sanitizer
+check. Initially Wine had no accessible X display and DXGI surface-extension
+discovery failed. An isolated Xvfb display allowed hardware selection. A
+Wine WARP request returned a hardware adapter and failed the software-flag
+check. This Linux worker has a read-only remote. Native Microsoft WARP and
+native Windows hardware have no receipt for this guest. The existing Windows
+tooling job runs the three cases on WARP after manager publication.
+
+**Same-host costs.** Intel Xeon E5-2676 v3, 24 logical CPUs, cgroup quota
+11.52 CPUs, one compiler or guest process at a time. Values are median wall
+seconds / user+system seconds / peak process RSS in KiB on warm inputs.
+Three samples per compiler cell produced identical objects across widths.
+Five interleaved stock process samples per revision used the same 720×450
+guest, shaders, adapter and full packet/image comparison. Bound process
+measurements followed successful pixel checks and include Wine/device startup,
+fence wait, capture and CPU comparison.
+
+| Path | Before | After |
+| --- | --- | --- |
+| Shared host/provider compilation, one job | 1.22 / 1.21 / 135544 | 1.23 / 1.22 / 133884 |
+| Shared host/provider compilation, four jobs | 1.26 / 1.45 / 140384 | 1.27 / 1.45 / 139508 |
+| Stock indirect process, five samples | 0.84 / 0.77 / 410560 | 0.84 / 0.76 / 411044 |
+| Bound process, original / swapped | Previous resolver refused the entry | 0.82 / 0.74 / 375992 and 0.80 / 0.73 / 375696 |
+
+The new extent uses an 8,192-byte reference and an 8,192-byte staging footprint
+per frame. GPU timestamps, driver allocation totals and worker idle time were
+unmeasured. Each Windows executable has a link dependency record for its
+guest, host/provider, runtime object, runtime source and seven resolved SDK/CRT
+libraries. In an isolated path containing spaces, touching each input
+independently caused one relink of each affected executable, then a clean
+invocation. The runtime-only touch left object hashes intact. Touching the
+native oracle object also relinked its executable once.
+
+**Merged source.** Local commit `71473527e485cac135758c0dda91cd33d2a3ddb1`
+includes published main `4eb37ac7ecc19d98f63df293c8ce7264b6743cc2`.
+A new output directory reproduced the three guest objects, shared provider
+object, two SPIR-V and HLSL stages and both CPU images byte for byte. Four
+compiler jobs emitted the same unchanged guest object as one. The three
+freshly linked Windows executables on Wine matched all three earlier captures.
+The source bundle and checksummed archive accompany assignment 40ce8c87.
+### D3D12 direct draw bases on a shared command list
+
+Rendering assignment `5b229b85`, host 10, base `fbe4d709fc66fc5f1c8322c7c77dad227d2234f2`. The saved and generated shader hosts both require a vertex root CBV at b1. The previous implementation initialized a frame buffer from eight CPU bytes on every base-aware direct draw. The default and upload committed resources both lived until the queue fence. The replacement appends the two u32 values to a mapped 64 KiB upload page in GENERIC_READ, advances 256 bytes for the next CBV and retains every page through frame completion. The published root signature admits this address directly. GPU-generated indirect arguments continue to use their separate default-heap scratch and ordered copies. No base cache or draw reordering is involved.
+
+**Device and controls.** Windows x64 COFF from the checked-in bootstrap (SHA-256 `022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`), LLVM 19.1.7, Microsoft SDK 10.0.26100 headers/libraries, FXC from 10.0.26100.3916, MSVC 14.44.35207. Linux 6.8.0-151-generic, Wine 8, DXVK 2.5.3, vkd3d-proton 2.14.1, actual DXGI adapter NVIDIA GeForce RTX 4060 Ti (10de:2803, flags 0), NVIDIA 595.91.07. One application recording thread on Ryzen 5 9600X, six cores/twelve logical CPUs, 11.52 CPU quota, shared host. Driver worker concurrency was uncontrolled. The setup's first DXGI attempt failed at instance creation without a usable X display. The runs below used an isolated Xvfb.
+
+The guest is the existing indirect example (SHA-256 `0c5842feff7896de173a698bad5ce3896621e822fa61cc5216ef2c6b8a81c16c`) with first vertex 4 and a test recording call substituted for its one indirect draw. Compute changes the vertex count at byte 256 from 1 to 3. The two panels on the same 720 × 450 target use the same live command list, PSO, guarded indirect buffer and frame ownership. Each panel has a 260 × 450 viewport, giving the two recorders identical local pixel coverage. A preliminary run used one viewport across both panels. Their different raster workloads prompted the viewport correction and a new timing and capture series. Each panel has two single direct draws, one indirect stripe, 128 direct stripes, one indirect stripe and 128 more direct stripes. Alternating first vertices 4 and 0 and instance bases 0 and 7 test distinct recorded values. Candidate Tower and direct-SDK recording use the same live upload pages, whichever recorder opens them. The SDK witness uses Microsoft's COM declarations. Reversing panel order exchanges the first page allocation. The CPU oracle independently evaluates pixel-center coverage and the first provoking vertex's flat color. The stock vertex shader only consumes the first word. An additional test wrapper adds SV_InstanceID and the second b1 word to the flat output. Using the stock image against that control failed at pixel comparison.
+
+Fence 1 completed. All 324,000 pixels in both layouts matched SHA-256 `1772095268e38f108aa1deebc15937ce274fa5742fe2bf239833ac691f46d243` (qualified flat vertex DXBC `fa3af67795b15c27719e3ea3197b5291fde274bbd0f10561fab58da3971bf20d`) or `b847f63d2374096ad5ab84c2850ce000f44b7c1dab38903fe8163b39cbf9b70c` (instance control). Every 284-byte packet matched `61ffc1df4399c3f6ef6498b6132b1094bb7f292183d1ab89d3fdf152df78cc0d`. The existing indirect matrix passed its 14 positive cases and both binding rejections via the same local PowerShell checks, using the previously documented Wine /Od setting for draw_color. The native Windows workflow uses its standard FXC options.
+
+**Actual recording calls.** An untimed typed forwarding view counted successful device creations and command-list methods over both panels and forwarded each call to the original native interface. Full readback also passed through this configuration. The SDK queried the descriptor and GetResourceAllocationInfo for every newly retained resource before submit.
+
+| Draw-region total | Previous | Paged |
+| --- | ---: | ---: |
+| Committed default buffers | 517 | 1 |
+| Committed upload buffers | 516 | 3 |
+| CopyBufferRegion calls / bytes | 520 / 4,160 | 4 / 32 |
+| Transition barriers | 523 | 7 |
+| Graphics root CBVs / DrawInstanced / ExecuteIndirect | 520 / 516 / 4 | 520 / 516 / 4 |
+| Retained allocation bytes, including indirect scratch | 67,698,688 | 262,144 |
+
+The four remaining copies supply the draw bases from GPU argument memory. The former direct resources had logical widths 256 and 8. Each reported a 65,536-byte allocation on this device. Three pages span the 516 direct calls. SDK allocation sizes exclude driver-private storage and residency. Windows x64 release disassembly shows root CBV at vtable offset 0x130 and DrawInstanced at 0x60 in both callers. On page reuse Tower stores the two words, advances the cursor by 0x100 and binds the resulting GPU address. The fourth DrawInstanced parameter, first instance, occupies the outgoing stack argument.
+
+**Recording time.** QueryPerformanceCounter at 10 MHz brackets each recording loop, including its one-pixel scissor calls. Submission and readback follow the timed regions. Twelve alternating process pairs after a warm-up pair, with each recorder going first six times. Every sample checked both complete outputs. Medians in microseconds for the recorder going first, with a page allocation in the candidate's first call and another during the second batch:
+
+| Caller and provider | First draw | Second draw | 128 draws | Next 128 draws |
+| --- | ---: | ---: | ---: | ---: |
+| SDK, committed pair | 23.90 | 6.55 | 656.05 | 2,849.05 |
+| SDK, upload pages | 22.65 | 0.50 | 8.30 | 12.90 |
+| Tower, committed pair | 23.90 | 6.60 | 658.15 | 2,843.80 |
+| Tower, upload pages | 22.80 | 0.50 | 8.55 | 13.35 |
+
+Tower going second recorded 6.80/4.95/656.85/2756.45 µs before and 0.60/0.20/8.60/12.20 µs after. Resolution limits apply to single warm draws. Median process wall/user/system seconds and process peak RSS in KiB were 0.45/0.06/0.36 and 343386 before, 0.43/0.06/0.35 and 309490 after. The full process includes device setup, recording by both paths and pixel comparisons. These measurements describe host recording through Wine. Native Windows hardware recording cost, GPU execution time and the cause of the previous second-batch timing variation are unmeasured.
+
+Two isolated provider mutations kept the guarded packet correct. Keeping the preceding direct CBV bound across ExecuteIndirect failed the stock oracle in row zero. Supplying zero for every direct instance base failed the instance control in row zero. Recording ABI, submission and asset/binding tests passed at one and four compiler jobs. Both widths produced byte-identical final Windows test provider objects.
+
+Linux LLVM AddressSanitizer and leak detection passed 1,025 calls through the ordinary gpu_draw entry using CPU-backed COM test resources. The test kept every recorded address through five page creations and checked all previous pairs before cleanup. The Windows provider object separately contained ASan-instrumented gpu_draw accesses. Under Wine the Microsoft runtime failed during interception before application entry. Allowing failed intercepts exited 5 without a pixel result. Native Windows sanitizer coverage and Tower source-level UBSan remain open. The implementation mutates a frame from its single recording thread. The tests exercised GPU fence retirement on Wine. Concurrent recording was outside this contract.
+
+The Linux preparation and native PowerShell commands are in the [D3D12 instructions](../scaffolding/library/graphics/d3d12/README.md#direct-draw-bases). The manager's normal Windows tooling workflow on the integrated source must supply the native WARP receipt. Prior native WARP evidence qualifies the earlier indirect provider. The worker has a read-only remote and made no CI dispatch.
+
+**Concurrent main verification.** Implementation commit `8ba84df79c7572ebbd93208dec356d21941736dd` merged without conflicts in a tree-only check with published main `cdea40ad8a460095ce60582a2e57a0de824916ed`, producing tree `4bc72ea7a9ef3c118eba3e4f98059ddc6a75fb58`. Both preparation scripts ran from a fresh archive of that tree with its checked-in bootstrap. Every Windows provider and guest object, generated guest source, CPU image and packet matched the locally exercised matrix byte for byte. This worker receipt precedes manager publication and the native Windows job.
+
+
+The manager rechecked the three archives for c1145594, 40ce8c87 and 5b229b85 (1,687, 116 and 324 indexed files). The two-stream D3D12 original and restored captures matched the same 8,192-byte reference. The swap matched its separate oracle. Each direct-draw layout and each instance probe matched its own 1,296,000-byte RGBA reference and the 284-byte guarded buffer. The SDK/Wine recording witness and its handwritten first-instance shader are preserved in the sealed worker evidence. The shipping Windows regression uses the existing checked Tower shaders and calls the public draw path for all 516 direct draws in both layouts. It checks retained page occupancy, interleaves the four GPU-generated draws, and compares the whole image and guarded packet after the fence. This stock vertex shader observes the first vertex; observing the first instance in a Tower shader requires compiler support. Native Windows qualification runs on the integrated revision. These native provider changes reuse the verified Playground assets and retain their build identity.

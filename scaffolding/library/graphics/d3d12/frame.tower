@@ -31,6 +31,11 @@ struct FramePipeline {
     stage: u32; binding: FrameBinding; vertex_info: FrameBinding;
 }
 struct FrameUav { heap: ID3D12DescriptorHeap*; next: FrameUav*; }
+var DirectBasePageBytes: usize = 65536;
+var DirectBaseAlignment: usize = 256;
+struct DrawBasePage {
+    resource: ID3D12Resource*; mapped: u8*; address: u64; used: usize; next: DrawBasePage*;
+}
 struct FrameReadback { buffer: FrameBuffer*; offset: usize; size: usize; expected_bytes: u8*; count: bool; next: FrameReadback*; }
 struct D3D12Frame {
     device: ID3D12Device*; queue: ID3D12CommandQueue*; allocator: ID3D12CommandAllocator*;
@@ -39,6 +44,7 @@ struct D3D12Frame {
     width: u32; height: u32; buffers: FrameBuffer*; pipelines: FramePipeline*; uavs: FrameUav*;
     readbacks: FrameReadback*; last_readback: FrameReadback*; active_pipeline: FramePipeline*; bound_uav: FrameBuffer*; color_bound: bool;
     indirect_vertex_info: FrameBuffer*;
+    direct_bases: DrawBasePage*;
 }
 var D3D12HeapUpload: u32 = 2;
 var D3D12GenericRead: u32 = 2755;
@@ -278,6 +284,25 @@ fn frame_require_draw(f: D3D12Frame*): void {
 // SPIRV-Cross's private vertex-info cbuffer holds the two trailing DRAW words.
 // Direct and indirect draws both supply it when the selected VS consumes it.
 struct DrawBase { first_vertex: u32; first_instance: u32; }
+// Each recorded CBV owns a distinct aligned slot through queue completion.
+fn frame_direct_base_address(f: D3D12Frame*, bases: DrawBase): u64 {
+    var p = f.direct_bases;
+    if p == null || p.used == DirectBasePageBytes {
+        p = frame_new(DrawBasePage);
+        frame_hr(d3d12_create_buffer(f.device, D3D12HeapUpload, convert(u64, DirectBasePageBytes), 0, D3D12GenericRead, &p.resource),
+            "CreateCommittedResource(direct draw bases)");
+        var empty: D3D12Range = default;
+        var mapped: void* = null;
+        frame_hr(p.resource.lpVtbl.Map(p.resource, 0, &empty, &mapped), "Map(direct draw bases)");
+        p.mapped = bits(u8*, mapped);
+        p.address = p.resource.lpVtbl.GetGPUVirtualAddress(p.resource);
+        p.next = f.direct_bases; f.direct_bases = p;
+    }
+    var offset = p.used;
+    *bits(DrawBase*, p.mapped + offset) = bases;
+    p.used += DirectBaseAlignment;
+    return p.address + convert(u64, offset);
+}
 fn frame_bind_vertex_info(f: D3D12Frame*, b: FrameBuffer*): void {
     frame_state(f, b, D3D12VertexOrConstant);
     f.list.lpVtbl.SetGraphicsRootConstantBufferView(f.list, f.active_pipeline.vertex_info.root_slot,
@@ -287,9 +312,8 @@ export fn gpu_draw(pass: GpuRenderPass*, n: u32, instances: u32, first: u32, bas
     var f = bits(D3D12Frame*, pass);
     frame_require_draw(f);
     if f.active_pipeline.vertex_info.stage != 0 {
-        var bases: DrawBase = {first, base};
-        var b = gpu_buffer(bits(GpuFrame*, f), GpuUniform, sizeof(DrawBase), bits(void*, &bases));
-        frame_bind_vertex_info(f, bits(FrameBuffer*, b));
+        var address = frame_direct_base_address(f, {first, base});
+        f.list.lpVtbl.SetGraphicsRootConstantBufferView(f.list, f.active_pipeline.vertex_info.root_slot, address);
     }
     d3d12_draw_instanced(f.list, n, instances, first, base);
 }
@@ -383,6 +407,12 @@ export fn gpu_present(frame: GpuFrame*): void {
     d3d12_host_pixels(bits(u8*, mapped), f.width, f.height, pitch);
     stage.lpVtbl.Unmap(stage, 0, &no_write);
     d3d12_release(&stage);
+    while f.direct_bases != null {
+        var p = f.direct_bases; f.direct_bases = p.next;
+        var written: D3D12Range = {0, p.used};
+        p.resource.lpVtbl.Unmap(p.resource, 0, &written);
+        d3d12_release(&p.resource); free(p);
+    }
     while f.uavs != null { var u = f.uavs; f.uavs = u.next; d3d12_release(&u.heap); free(u); }
     while f.buffers != null {
         var b = f.buffers; f.buffers = b.next;

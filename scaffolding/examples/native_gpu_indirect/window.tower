@@ -21,7 +21,7 @@ extern fn fwrite(bytes: u8*, size: usize, count: usize, file: void*): usize;
 
 struct IndirectWindow { frame: VkGpuFrame; window: NativeWindow*; surface: SdlSurfaceOwner*; }
 fn recording_owner(): IndirectWindow* {
-    return bits(IndirectWindow*, SDL_GetPointerProperty(SDL_GetGlobalProperties(), "tower.example.native_gpu_indirect.recording", null));
+    return bits(IndirectWindow*, SDL_GetPointerProperty(SDL_GetGlobalProperties(), "tower.vk.frame", null));
 }
 export fn vk_gpu_current_frame(): VkGpuFrame* {
     var owner = recording_owner();
@@ -33,7 +33,7 @@ export fn vk_gpu_current_frame(): VkGpuFrame* {
 // invocation before the guest can issue another primitive with a failed resource.
 fn frame_failed(): void {
     var o = recording_owner();
-    SDL_ClearProperty(SDL_GetGlobalProperties(), "tower.example.native_gpu_indirect.recording");
+    SDL_ClearProperty(SDL_GetGlobalProperties(), "tower.vk.frame");
     present_release(o.frame.device, o.frame.swap);
     present_close_device(o.frame.device);
     sdl_close_surface(o.surface);
@@ -101,11 +101,11 @@ fn run_native(window: NativeWindow*, surface: SdlSurfaceOwner*, device: PresentD
         assets: &assets[0], asset_count: sizeof(decltype(assets)) / sizeof(VkGpuAsset), script: native_gpu_script,
         pixels: save_rgba, frame_failure: frame_failed, ..default}};
     var props = SDL_GetGlobalProperties();
-    if props == 0 || recording_owner() != null || !SDL_SetPointerProperty(props, "tower.example.native_gpu_indirect.recording", bits(void*, &owner)) {
+    if props == 0 || recording_owner() != null || !SDL_SetPointerProperty(props, "tower.vk.frame", bits(void*, &owner)) {
         return window_error("install native frame owner");
     }
     var ok = vk_gpu_run_acquired(&owner.frame);
-    return SDL_ClearProperty(props, "tower.example.native_gpu_indirect.recording") && ok;
+    return SDL_ClearProperty(props, "tower.vk.frame") && ok;
 }
 
 export fn main(argc: i32, argv: u8**): i32 {
