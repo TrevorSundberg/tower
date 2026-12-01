@@ -174709,3 +174709,35 @@ Exercised the checked one-file example with the existing trace-capable Graph rea
 | catdogxy | Y2F0ZG9neHk= | 0 | 3 | empty | 877 |
 
 Even the no-op run enters the driver and visits the reuse guards. The compiler's stream-body source ranges exclude that machinery. Renderer verification on the newly built mapping exports belongs to release job 69ec8158. Public main e1b637f7 contains the merged implementation and #204 repair. GitHub Pages workflow 46647021572 finished preparation and skipped publishing. The HTTPS release receipt still reads 14917220.
+
+The source merge at `755e8a2c` preserves the editable-script project and
+Temporal Base64 catalog changes, and passes the shader package to the
+concurrent script-aware Execute request. The subsequent public journal commit
+`6d15bbc4bc766cf05410950716bf3b2c51a61e1d` is included at `57856e20`.
+The merged packager built with the checked-in bootstrap. Its new catalog
+compiled against the retained LLVM image to the same four module digests.
+The additional library source changed every namespace key, as expected.
+Both workers and the app bundled successfully. All 12 project and packaging
+tests passed on the reconciled source.
+
+**Current-main build blocker.** The retained script runtime lacks
+`ide_script_program`. Preparing the new mandatory `script_program.json`
+with that runtime raises a TypeError. After restoring the checksum-verified
+WASI SDK 34 and host build tools, `playground/scripts/build-wasm.sh` reached
+the ordinary bootstrap compilation. The semantics and evaluation-query
+objects fail at `scaffolding/library/entity_types.tower:33:1`. The generated
+parser-nodes unit fails at `scaffolding/library/work_buffer.tower:11:1`.
+The diagnostic is “Compile-time expression cannot capture runtime storage:
+binding is mutable, escaped or lacks an initializer”. The same one-worker
+semantics unit exited 1 on both the merged source and a clean Git archive of
+published main with the pinned compiler. Its executable SHA-256 is
+`022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`.
+
+The exact standalone reproduction is `integration/reproduce.sh OUTPUT_DIR`
+from either source root with the documented LLVM 19 host runtime. The packet
+includes the failed normal build log, both standalone logs and both source
+bundles. A successful pinned-bootstrap compile of that unit, followed by
+the ordinary runtime/image and full release build, is required before
+publishing the reconciled source and site as a pair. The verified Pages
+stage at `9d7f0658` retains its actual earlier build source. No remote ref
+was changed.
