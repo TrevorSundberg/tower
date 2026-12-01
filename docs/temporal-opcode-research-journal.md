@@ -177652,3 +177652,40 @@ The coordinator export for continuation `955ae877-6309-476a-8f57-553e4f7b6495` r
 The saved Playwright reports contain 30 passing browser cases and two passing compiler cases. For each of Graph, Fast and LLVM on desktop and Pixel 7 emulation, concatenating the four admitted stdout generations yielded the same 85 bytes as the SDK and native reference. The rejected edit retained generation 4 and its text, and the next accepted edit produced generation 5. The first audit assumed rejection was the final observation. Checking the recorded admission flags established the actual sequence. These are results of the original run. Packet pickup introduced no runtime changes or new timing samples.
 
 An independent HTTP check of tower-lang.org returned revision `39fef0a29969781aa4a60cc580d35bfabed3e043` and archive digest `4bd5de3884e5c37ece09f2bec33a39759af49304b7650aed502b064422ad85b8`. The served HTML, app and project catalog matched the served deployment manifest. The catalog contained 18 projects, including one-file Temporal Base64 and Editable script with ordinary prints and `import script scripts.score;`. The stock catalog omitted fare and the byte inspector. Interactive verification of this release remains with `569e876d`. Follow-up `edeb0b9b` checks actual replay and separate stdout highlights when one stdin edit changes two separated groups with repeated unchanged groups between them.
+
+### Native Windows result for the perspective swapchain and DXIL count
+
+[Windows tooling run 46694852842](https://github.com/TrevorSundberg/tower/actions/runs/46694852842)
+passed on source 3cdeafa3ac95ae6bb5074703c3e33295ff7c750a. The manager
+verified the GitHub digests of the inputs (82cf7cd952d566f8ea9705b8bb90543b7ce9eb2ec14e16204a816384d99179aa)
+and results (67440fab081eccf1a083e5278b1a888664636ea9d72cb4b1bb1992ef867c1fb7).
+Five prepared COFF objects matched the manager's serial compilation exactly.
+The Windows Server 2022 runner identified Microsoft Basic Render Driver,
+DXGI software flag 2, and d3d10warp.dll 6.2.20348.5756.
+
+The same visible Win32 window drew the stock and scaled fragments at 64×32
+and 96×48 and restored 64×32. Both resizes and all five presents returned
+S_OK. The swapchain returned indices 0,1,0,1,0 and the post-present fence
+reached 1 through 5. The manager replayed the merged Tower rational oracle
+on the archived backbuffers. All 15,360 pixels passed. Each captured desktop
+RGB triplet equalled the corresponding fenced pixel and every backbuffer
+alpha was 255. Across WARP and the Wine/RTX 4070 Ti run, 39 red samples
+differed by one UNORM step across the five frames. All other bytes matched.
+These runs cover a Windows software adapter and a translated NVIDIA path.
+Physical Windows scanout remains unmeasured.
+
+The cs_6_0 stock and restored dispatches admitted the pinned 2,888-byte
+module, ran five workgroups, and reached fence 1. Both native 44-byte packets
+and 32-byte guarded clear images exactly matched the manager's independently
+rebuilt CPU oracle. Four malformed or mismatched inputs failed package
+validation. Two missing-file cases identified the missing manifest or shader.
+All six failed before admission and produced neither capture. The same native
+job passed the existing SM5, draw-base, vertex-color and link-input checks.
+
+The push's Pages workflow skipped deployment. The apex still served Jenkins
+source 39fef0a2, archive 4bd5de3884e5c37ece09f2bec33a39759af49304b7650aed502b064422ad85b8.
+Its published raw D3D12 binding matched its own manifest. This native release
+retains the independently qualified browser distribution at 989ba281.
+Shared-pool job 1134ac60 will exercise the nine-word Playground application
+through a compute-only D3D12 submission. This entry records measured results
+and changes no runtime path.
