@@ -175456,3 +175456,85 @@ The manager checked the modified JavaScript modules and browser tests with Node 
 The deployed-label report 5d6496d0 has 244 matching indexed files. The earlier one-file Base64 qualification 46d56878 and bootstrap repair 5fb5a2fb retain their previous decisions. HTTPS still returned 1491722084cf3ed8a3b8a26d367b996049080163 during this review. Hosted verification of the new editor requires a containing Jenkins release. The interrupted scope-lookup checkpoint 55d7889835ec was fetched through its advertised Git ref. Its journal records setup only. Job efac4ed8 resumes the original workspace to recover the untracked fixtures and measure the actual consumer after disposal.
 
 Before pushing, the publisher integrated concurrent editable shader changes at 7ab5003b, preserving both journal histories. With those changes the same two Node suites passed all 19 cases. The staged Pages ref advanced independently to ebd8821f for the shader gallery. Its Graph reactors and worker bundles have different digests from the host 9 overlay based on 75a47796. The matched editor release must preserve the gallery when integrating the Graph changes.
+
+### D3D12 perspective stages and the three-quarter fragment
+
+Rendering assignment `430ec371`, host 4. Work began at `22852e25`, a
+descendant of `7ec2d379`. The integrated two-stream frame accepts both
+R16G16_SINT and R32_FLOAT. The original 64×32 application therefore ran
+through the existing allocations, bindings, draw, fence and readback.
+Implementation `4a1828fd` is based on `de25ba79`. The Windows tooling job
+packages the guest, test host and three translated stages. It checks FXC
+/O3 bytecode before submitting on WARP. The new host shares the existing
+device and asset resolution and checks the mapped image with the Vulkan
+and Metal rational oracle. [Linux and Windows commands](../scaffolding/library/graphics/d3d12/README.md#perspective-shader-assets)
+
+The published Metal packet matched SHA-256
+`ad0c903706a48a8b48ef9a33186ffdfee5c70e3b7736f61b880e4b140aba44ab`
+and its member manifest. From a fresh directory the public bootstrap and
+`perspective.mk -j3 stock` reproduced the three SPIR-V hashes, the HLSL
+and both x64 MSVC-target COFF inputs after rebase. The vertex and original
+fragment also matched the Win64 Vulkan distribution members. SPIRV-Cross
+reflected the public entry main, signed int2 and float vertex inputs and
+one smooth float varying. The vertex HLSL negates clip Y once. The original
+and edited pixel functions write (red,0,0,1) and (0.75 × red,0,0,1).
+Editing the original pixel source to multiply by 0.75 rebuilt just its SPIR-V
+and HLSL, identical to the named three_quarters products. An undefined red
+failed twice with make status 2. Restoring the source recovered both original
+files and a clean make query. The vertex and independent edit kept their
+timestamps throughout.
+
+**Wine device evidence.** Microsoft FXC was unavailable locally. Wine 11
+D3DCompile and D3DReflect used vkd3d-shader 1.18. It reported ignoring the
+requested optimization-level flag. The Wine DXBC has zero bound resources
+and zero constant buffers in each stage. TEXCOORD0.xy is signed, TEXCOORD1.x
+is float, and TEXCOORD0.x links the vertex output to a linear pixel input.
+Both fragment signatures write four floats to SV_Target0. Linux LLVM 19.1.7
+lowered the Windows-target IR to MinGW COFF for this separate Wine link.
+DXGI hardware index zero selected the RTX 3070 (10de:2484, flags zero),
+NVIDIA driver 615.71.09. Each passing draw completed fence 1, with 1,888
+clear pixels and 160 covered pixels. Both tight images also matched the
+retained Vulkan device captures byte for byte.
+
+| Frame | Exact reds at the four oracle probes | Nearest / adjacent covered | 8,192-byte SHA-256 |
+| --- | --- | --- | --- |
+| Original and restored | 29, 60, 34, 58 | 154 / 6 | c621b24236234dcfdc2edc82d40b107ad6b60cace7b3491d085113b98788f23d |
+| Three-quarter fragment | 22, 45, 26, 44 | 156 / 4 | 39431a20defe4e82485544e3a593aa4a3b2077ea3b613c8a942aea57b8363810 |
+
+Checking the second shader against the original oracle failed at (9,4)
+after saving the complete capture. The stock flat original, swap and restore
+still passed their independent full-image checks. The original 2×2 contract
+sources from `3dd5f11f` matched eafff14f… (oracle) and 18284e64… (rows).
+The guarded clear, short pitch, short span, short source and row marker
+controls passed on the CPU.
+
+The initial Wine factory failed with 0x887a0004. A private X display and
+Wine's Vulkan renderer enabled hardware selection. A separate synchronization
+validation run completed the same pixel cases. The layer reported a Wine
+instance-function lookup through vkGetDeviceProcAddr and a warning that
+fragment location 0 was never written. GFXReconstruct extracted the shader
+modules used on this path. Both fragment modules passed Vulkan 1.1 validation
+and copied the constructed float4 into location 0 with OpCopyMemory before
+return. The edited module multiplied the input by 0.75. The packet retains
+the warnings, extracted shaders and captures. Native Microsoft FXC signatures,
+SDK link dependency checks, Windows WARP and Windows hardware remain open.
+
+**Build costs and checks.** Debian 12 x64, i7-11700KF, 16 visible logical
+CPUs, quota 7.68. SPIRV-Cross vulkan-sdk-1.4.363.0, SPIRV-Tools 2026.4 and
+one Tower worker per stage. Three samples per cell under the host timing
+lock, fresh outputs and warm filesystem cache. Median elapsed / CPU seconds /
+peak child KiB were 0.52 / 0.51 / 73,308 at make -j1 and 0.20 / 0.59 / 72,944
+at -j3 for identical SPIR-V and HLSL. A first combined readback host increased
+ordinary one-worker provider compilation from 0.51 to 0.65 seconds. Giving
+the perspective executable its own oracle restored that build to 0.52 seconds
+and 134,348 KiB (same-host baseline 0.52 seconds, 134,664 KiB). Four compiler
+workers took 0.53 seconds and 140,812 KiB (baseline 0.52 seconds, 139,976 KiB).
+These measurements cover build processes. Each sample callback walks one
+stack row, with no added per-pixel allocation.
+
+All four recording, submission and resolver tests passed at one and four
+compiler workers. Linux ASan instrumented the resolver, rational checker
+and runtime. Both captured frames passed with leak detection. A one-code
+error at the first exact probe, a bad last alpha and a mismatched oracle all
+failed. The Tower frontend lacks source-level UBSan. The readback checker
+uses one caller, and these checks do not instrument Wine's driver threads.
