@@ -176474,3 +176474,24 @@ The Windows tooling workflow now compiles the checked instance vertex with the d
 Build #212 at `075237c4` recorded 345 browser passes, two skips and one failure on Pixel 7 emulation. Editing the descriptor target left the host's output at 42. The test expected “Finished”; the remaining backend completed and the shared panel displayed “Finished · backends match”. Commit `b7b93665` already waits for the panel to become idle, accepts either completed status, and checks the exact printed line in Graph, Fast and LLVM. The test blob on the reviewed main was identical to that fix.
 
 Worker 11 served Git Pages tree `ab93e7eb`, since Jenkins skipped archiving the failed build. Its ungated mobile run passed the original assertion. Holding two real LLVM requests through the edit reproduced the original failure; releasing the same requests with the repaired assertion passed on mobile (11.8 s). The repaired case also passed without the delay on desktop and mobile (20.4 s for both). The packet retains the initial browser startup failure and the controlled failure trace. Manager review of `2705ca9a` matched all 48 indexed files in archive SHA-256 `1a782c94161025f932b545fac270a1f3c10ca8cc055522ef50603580bde36de8`, the coordinator's Jenkins console byte for byte, and the 184 served asset digests against Git. These are focused browser results. A full Jenkins pass containing the repair and its hosted receipt were unverified at review. No runtime code changed or new performance comparison was required. Follow-up `a1f78823` checks delivery of a delayed LLVM reply across an actual project switch.
+### Host 9 matched editor distribution from the December 1 integrated main
+
+Assignment 69ec8158 started at public main 5fa8ba3b, which contains e1b637f7
+and the later ExecutionRangeKind spelling repair. The release input includes
+stock graphics qualification db5cf135. Pages parent 707ded07 contains the
+shader gallery and 926-file first-edit qualification. The public HTTPS receipt
+still identified 14917220 and the Jenkins lastSuccessfulBuild API returned
+HTTP 401. The following qualification uses a local build and manager handoff.
+
+The checked-in bootstrap built x86_64 Linux objects for compiler/format,
+compiler/format_foundation, compiler/units/script_linux_x64 and
+compiler/units/script_native_linux_x64 with the project Bedrock and
+Foundation, one compiler worker and no virtual-memory limit. The first two
+used 636,460 and 634,284 KiB maximum process RSS. The same bootstrap built
+both browser Graph profiles with WASI SDK 34. The portable build included
+script_runtime, stream_history and script_watch. The portable and threaded
+build steps took 16.91 and 16.76 seconds at eight outer jobs. The first native
+tablegen configure stopped at the missing libm.so.6 sysroot path. Adding the
+runtime and libmvec at their target paths allowed the real host tablegen to
+build. Clang/LLVM was Debian 19.1.7 on the i7-12700KF. Pages advanced to
+73dd6a62 with the guarded compute provider while the LLVM cross build ran.
