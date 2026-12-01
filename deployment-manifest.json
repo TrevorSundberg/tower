@@ -3,8 +3,8 @@
     ".nojekyll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "CNAME": "98b2dc87ce088779cec3fd8c72bab57b6a45b4c1df747ded3a55d4205fecc34c",
     "THIRD-PARTY-NOTICES.txt": "0dc16637a51b681795fbde8494596c256b352a933dc1565f735cc58538f2d5b3",
-    "app.js": "17ec718d1cb46f312cd66eb487d04ecb782b0629545bc3e52ae7f35233a742d3",
-    "app.js.map": "021d0c0c79794cc9b921104a35f1769aa3549ee329633b0dc3b05a8f2b1c8fb1",
+    "app.js": "1ea4785471cfdd8207739edf9cfb397f13cfdc582babfdf2014f1dcbf0a441c8",
+    "app.js.map": "cd89044534ed8d2e457f075ec1f9e6100983ca57dc9d3c603024559d3dc76193",
     "backend/foreign_grammar.tower": "a976b1ed9c0f92b0d29c9fd266001f2bfc3ec647e17eb69aaa769796e5eb3dd1",
     "bedrock.tower": "98b34bc9ac22675431f275e48a97aab20f58dd38e5506426b6b968e3fd0e6dfa",
     "builtins.json": "af0805e258f0f77fe01c1433f95e2b1f574c3b4d827c30b40c8d1e66f4785c27",
@@ -151,8 +151,8 @@
     "tower.tower": "7f856537d641e1e1c78b9781c98b18727bfc1210ff60381927dc7f4500fb66e9",
     "tower.wasm": "b944e1c13ecb5fcbf6727b21ceed6b1e4d5d57dfacf6214aceffe7d602a65af7",
     "types.tower": "7683478fa002ecec079f1ddf2d7232bacdda249307ba6951b60a831f68e9acc9",
-    "worker.js": "684cf701107c95f865302d99c48ef2ccd40d26e2d96ecfd59a9aae49971b09cd",
-    "worker.js.map": "ea16007a5913334c7d646011fe97abcf7ece4d1031eec67f70f9eeff1ca30c3a"
+    "worker.js": "fafd6185deafdf391ca20297915c9de1beefa82cc1d1a3941fe8131ec25837d8",
+    "worker.js.map": "d68b29484ea0e154fd1ac81928e696fc57f3507a7824560ab899aad7e0da6e36"
   },
   "provenance": {
     "bootstrapSha256": "022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688",
@@ -830,6 +830,16 @@
         "library/graphics/providers/webgpu_browser.tower"
       ],
       "esbuild": "0.25.12"
+    },
+    "editorScriptClosure": {
+      "sourceCommit": "12e2467226309752f54c74df5b7f4faeb001d792",
+      "baseDeployment": "660e15f2ae34695d0e8379eeb02fa95431089c4f",
+      "updatedAssets": {
+        "app.js": "1ea4785471cfdd8207739edf9cfb397f13cfdc582babfdf2014f1dcbf0a441c8",
+        "app.js.map": "cd89044534ed8d2e457f075ec1f9e6100983ca57dc9d3c603024559d3dc76193",
+        "worker.js": "fafd6185deafdf391ca20297915c9de1beefa82cc1d1a3941fe8131ec25837d8",
+        "worker.js.map": "d68b29484ea0e154fd1ac81928e696fc57f3507a7824560ab899aad7e0da6e36"
+      }
     }
   }
 }
