@@ -12,6 +12,12 @@ example="$PWD/scaffolding/examples/native_metal"
     system_profiler SPDisplaysDataType
 } | tee "$out/display.txt"
 make -j2 -C "$out" -f "$example/Makefile" native 2>&1 | tee "$out/window-link.log"
+usage_status=0
+"$out/check_pixels" </dev/null || usage_status=$?
+if (( usage_status != 2 )); then
+    echo "Expected check_pixels without a scene to exit 2, got $usage_status" >&2
+    exit 1
+fi
 window_status=0
 run_window() {
     local name=$1 assets=$2 app=${3:-$1}

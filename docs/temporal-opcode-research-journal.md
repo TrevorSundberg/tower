@@ -173600,3 +173600,9 @@ names from that older receipt. Assembling both versions and reading them with
 LLVM's discard-value-names option produced identical nonempty IR, SHA-256
 `516d79bab7b0d1f6c0e7336dbad0f331554aec6bb54f56b2bd60891d746d8074`.
 The package retains the original IR and its own build-source revision.
+
+### Review of the generated Metal perspective stages
+
+The manager verified the 119 indexed files in assignment `3481cb47` (archive SHA-256 `ad0c903706a48a8b48ef9a33186ffdfee5c70e3b7736f61b880e4b140aba44ab`). On the integrated source, the checked-in compiler reproduced the perspective vertex, pass-through fragment and three-quarter fragment SPIR-V byte for byte. All three passed Vulkan 1.1 SPIR-V validation. The generated Metal assets in the Windows-independent Mac window package matched the translator products, including the identical vertex stage for both fragment variants.
+
+The returned pixel checker dereferenced argv[1] before validating a missing scene. The manager reproduced SIGSEGV on Linux, restored the usage check and added the no-argument invocation to the normal Mac window test. The rebuilt checker returned 2 for missing and invalid arguments, accepted the three complete RTX 3070 reference captures (original, vertex edit, fragment edit), and rejected the one-unit probe corruption and the scaled image supplied as the original. The 64×32 images had original red probes 29/60/34/58 and fragment-edit probes 22/45/26/44. These reference inputs come from Vulkan. Native Metal compilation, drawable pixels, and positive presentation are separate results from the macOS workflow. The change affects the native package and reuses the existing Playground distribution.
