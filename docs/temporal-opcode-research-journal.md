@@ -168334,3 +168334,22 @@ The receiver towerc SHA-256 was
 Three local symbol names contained the build directory's absolute path.
 Both executables had the same ELF .text SHA-256,
 `61f40d444bcdef61936f82237e56fab486203b6fed556d0a2b51a3376aafe2cf`.
+
+## Release review of checked WebGPU fragment offsets
+
+The rendering manager integrated the three commits ending at `d3189361`
+onto `e1fd613b`. On the migrated manager, `spirv-val --target-env vulkan1.1`
+accepted the two SPIR-V modules from the clean receiver. Re-reading the final
+captures gave 40,960 exact pixel comparisons between GPU readback, canvas and
+desktop. At 64×32 both pairs also matched the native Vulkan captures. At
+both extents the zero-offset pair matched the pass-through pair.
+
+The packaging fixture initially stopped because the control host lacked
+`llvm-config-19`, then because its Playground dependencies were absent.
+After `npm ci`, it passed all 153 fixture asset hashes and its refusal checks
+with the previously verified `package_playground_assets` tool (SHA-256
+`3b1b760cdb059e0081bcb8f7f6b144c127179bc23b630d05a4cb8746681acef0`).
+These checks reused recorded frames. The timings and sanitizer runs above
+remain the measurements for this code. Release qualification still requires
+the installed compiler archive, matching editable sources and tested Pages
+distribution.
