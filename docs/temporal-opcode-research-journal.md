@@ -173440,3 +173440,55 @@ integrated Git revision. Pages commit `ee0bc029fa3d8fadbbe38f7c89eceb78f60652a4`
 preserves the other asset identities. The actual browser runs and timings
 above belong to the worker builds. The HTTPS receipt at review still served
 `149172208`, which lacks the trace control.
+
+### Host 2 stock dropdown replay qualification, December 1
+
+For 3384df2d, source `ed45bf93` builds the unexported one-file stock project
+and its browser instrumentation. Local Pages candidate `77d61c2e` descends
+from `ee0bc029`. Its 154 asset hashes verified against the candidate Git
+tree. The latest parent advanced the LLVM/cross reactors and editable
+recipe during the experiment. We used those published inputs, rebuilt the
+browser bundles and ordinary catalog, rebuilt the portable and threaded
+frontends with the checked-in bootstrap, and checked all five locally built
+Wasm files and the host packager for byte equality across the source rebase.
+The editable portable compiler rebuilt under the updated LLVM reactor and
+reproduced the instrumented Foundation byte for byte.
+
+Using the returned compiler on the previous two-file stock project, the
+one-file stock project, and the returned exported fixture gave admission
+false, false, true. This candidate gave true for all three. In the stock
+editor, initial `catdogx` entered three bodies. Appending `y` entered one and
+reused two. Each column marked bytes [9,11), displayed `Hk` there, performed
+four fresh body stores and restored eight stores. Repeating a three-group
+input entered zero bodies and restored all twelve stores. Newer source
+started a fresh history. The alternative sparse fixture's untouched bytes
+followed the new caller initialization, including when its conditional
+write was skipped. Node's encoder, GNU base64, the native fresh executable
+and fresh downloaded artifacts supplied independent comparisons. Native
+short-I/O execution passed at both optimization settings, as did native
+ASan, LLVM bounds instrumentation and TSan on the serial controller.
+
+The locked measurements used host 2's Core Ultra 9 285K and one logical
+CPU. Each process saw the same cold, edited, repeated and edited inputs.
+We ran the ordinary and tracked processes in both orders. For four warm
+1,024-byte last-byte mutation samples, ordinary and tracked median guest
+times in milliseconds were Graph 47.97 and 24.34, Fast 15.51 and 19.34,
+and LLVM/Wasm 0.98 and 2.82. All three tracked runs entered one body and
+reused 341. Retained controller capacity was 232,626 bytes. The corresponding
+seven-byte values were Graph 1.89 and 1.24, Fast 0.41 and 1.24, and LLVM/Wasm
+0.26 and 0.31, at 2,394 retained bytes. The driver still reads stdin, calls
+through the history, reissues stores and writes ordered stdout. These
+single-worker measurements include that guest work. The evidence separates
+guest times from total wall/CPU times and compiler process peak RSS.
+
+The bundle preserves the fe79535c original Graph source-trace path and the
+published compiler release identity of inherited components. Source-trace
+selection executes the full original Graph. The exported results and
+per-column sparse/stock traces qualify the local candidate. Hosting and ZIP
+qualification remain in their existing follow-ups.
+
+Before handoff the source-span job integrated branch-entry point marks.
+The final Pages candidate includes that job's app and stylesheet. Compared
+with the already timed candidate, the only changed served files are
+`app.js`, its source map, the stylesheet and the deployment manifest.
+The compiler, history and measured execution worker hashes are identical.
