@@ -173142,3 +173142,41 @@ A second default-pin SDK build after rebasing onto `f3f36a51` produced the
 same compiler executable. Two bundled WebGPU source files had new hashes.
 The ordinary entry traces, four-snapshot comparison, live DSO replacement,
 one/four-worker refusal checks and nine native watch events all repeated.
+
+### Manager check of the installed private-field compiler and ordinary native script call
+
+The Linux and browser release packet `63c05e62` matched archive SHA-256
+`8dc3b272d43fff8e5e22a6a4238286c8500e9f3bde35113cdc90962b9750c76c`.
+All 407 indexed files verified. The SDK in Git is byte-identical to the one in
+the packet, including all 102 indexed installed files. The repair returned
+42 at one and four workers. The native suite passed 33 of 33. Independently
+hashing the 898 authored browser project rows reproduced the Git blobs from
+build source `7214b2a8`. The other 26 rows and all 25 compilation units
+matched the previous project. The two successive clean compiler generations
+agreed on the portable, LLVM and cross reactor bytes after the initial
+mixed-generation difference.
+
+Pages commit `3a1a626d8f52c80ab6b67950e9aee336d133928b` combines the three
+qualified compiler assets with the previously integrated editor and graphics
+updates. All thirteen assets changed across the two histories matched the
+combined manifest. The raw bytes of both updated compressed reactors matched
+the clean build hashes. The Linux archive and browser recipe retain their
+measured build source. The public receipt still identified `149172208` at
+integration. The installed and browser checks above ran on the worker.
+
+The separate-call packet `6aad54d6` matched archive SHA-256
+`53b698ceecf747b73ededd166ab990f40ed7cd3041adc2276389d51cec2dd42c`.
+All 533 indexed files verified. For original, equivalent, changed, untaken
+and restored helper bodies, each observed shared-library stdout matched a
+fresh ordinary executable. On the equivalent edit the native trace still
+entered score once and points three times. The terminal kept earlier writes.
+With printing removed, the framed caller still failed on the external score
+at one and four workers. The backend checks the callee's linkage before
+admitting the call. Its frame export carries a trailing history argument;
+the current watched resolver selects a byte-entry signature. Both the
+signature rejection and the later recording rollback kept generation 1
+usable. This evidence identifies the next native implementation step:
+resolve an ordinary imported scalar at its checked call site, carry the
+caller's history and retain the selected revision through its last reader.
+The separate native caller still needs effect recording and publication
+before it can reconcile ordinary printed output.
