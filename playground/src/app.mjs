@@ -496,7 +496,7 @@ async function runEditorProject(id) {
   $('execution-panel').setAttribute('aria-busy', 'true');
   try {
     if (project.runtime === 'graphics') {
-      graphicsRun = startGraphicsProject({project, canvas});
+      graphicsRun = startGraphicsProject({project, canvas, revision:documentRevision});
       const result = await graphicsRun.done;
       if (id !== executionId) return;
       panel.textContent = [result.summary, result.output].filter(Boolean).join('\n');
