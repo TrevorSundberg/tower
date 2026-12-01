@@ -173058,6 +173058,164 @@ in Pages tree commit `a2fbed2ea2930244095ae9cc9bc44dd01a891176`. Compiler
 binaries in that tree retain their existing identities. The combined source
 still needs an installed compiler check and a containing Jenkins release
 before any of these new changes can be attributed to the public runtime.
+### Ordinary editable program execution on host 12
+
+The starting revision was `1491722084cf3ed8a3b8a26d367b996049080163`. Its
+browser example writes a host message and opens a separate fixed byte-entry
+script. A reached guest print refuses that recording. The native resolver
+already compares transitive module probes and can check a replacement on a
+worker while the coordinator reads the accepted generation.
+
+The implementation formats the checked host and imports as a single Foundation
+image. Independent top-level output rows call a selection hook. Entered
+function bodies call an observation hook. The coordinator compares the prior
+row's actual reads with canonical checked code identities, buffers this
+generation's stdout and publishes the rows after a successful return. Each
+engine owns its recording. The scalar admission check allows local loops and
+conditional effects and bounds literal writes to stdout. Cross-row mutable
+storage needs a memory dependency contract. The example uses an ordinary
+module import on this grammar freeze. The Linux application's outer loader
+uses the existing descriptor grammar.
+
+The first desktop Chromium run on this host exercised Graph, LLVM-normalized
+Fast and LLVM Wasm. All three kept the startup text node across helper edits,
+a missing-name refusal and restoration. Their score row entered five ordinary
+functions. The original, changed and branch-removed totals were 4, 6 and 3.
+A locally built Linux SDK installed and ran the program, including its
+transitive points helper. Initial stdout was four lines, ending in 20, 4 and
+99 after the startup message. Further package, cache and negative controls
+are recorded below.
+
+The Linux SDK now installs a `.recorded.towerbc` and an executable-relative
+`.recorded.inputs` manifest. The manifest hashes the verified image and each
+source and records missing resolver candidates. On a hit the loader skips the
+source frontend, reconstructs the canonical Foundation, checks the instruction
+cache and runs Fast. On a miss it checks the host and its imports on the
+resolver worker and runs the new recorded graph. The public compile count
+measures attempts to check the application source. It excludes Foundation
+package verification. An explicit plain application compiles on first use and
+keeps its checked graph until its observed inputs change.
+
+The Linux `script_program/checks.tower` fixture uses another host, function
+names, loop and import tree. Its three output rows recorded 1, 5 and 1 function
+entries. With no edit the same generation reported zero entries. Editing the
+nested bonus removed a print, reran the five middle-row entries and kept the
+first and last output allocations. Closing an application with a resolver
+worker outstanding drained it. A missing name and then a division by zero
+after a provisional print both preserved generation 2. Restoring the original
+source reused the verified package in generation 3. Changing an imported
+function on an untaken branch reran zero rows in generation 4. A separate
+plain application ran the complete input twice at each accepted step. All
+bytes matched. Two concurrent processes with separate installations and five
+consecutive single-process launches exercised the same assertions.
+
+The terminal watch emitted whole snapshots with scores 4, 6, 3 and 4 across
+disk edits and a refused generation. A fresh process on a changed installation
+printed 6 in plain and recorded modes. Appending a byte to the installed
+bytecode produced a verification diagnostic, a nonzero result and no stdout.
+A constant shared across prints can fold into independent rows. The
+mutable-global and allocation controls exercise the checked address-taking
+and heap operations respectively. A pointer-valued string literal printed by
+ordinary Tower denotes an address. The recorded example writes its startup
+text as literal bytes to stdout.
+
+In Chromium, the packaged initial graph and the LLVM-produced Fast and Wasm
+products use the same normalized source. The build binds the package to the
+graph reactor, script formatter, recorder and optional LLVM reactor by digest.
+A full input match admits the initial package. The live frontend caches the
+resolved file set, file topology, builtin sources and frontend options.
+Each engine owns a separate output history. The tests inspect all three
+panes, the source of the first Wasm executable, row entries and the identity
+of the original startup DOM node. A manual Execute reentered the startup
+and score functions. An independently archived invoice project changed an
+unimported file, reused the checked frontend and ran zero recorded calls.
+A checked replacement that printed 88 before dividing by zero preserved the
+accepted output on all engines. Editing its cost function again produced 15.
+Both desktop and mobile layouts passed. An early Wasm edit failed after a
+local variable masked the loaded LLVM compiler. The repaired fallback was
+exercised on edited source in both projects. The published LLVM reactor was
+used as an input to these local tests. The graph, formatter and recorder
+were built from the working sources with the checked-in Linux bootstrap.
+
+Host 12 used a Ryzen 5 5600X (six cores, twelve hardware threads), Linux x64,
+LLVM 19.1.7 and WASI SDK 34.0. The allocation exposed CPUs 0–11 and a quota
+of 11.52 CPUs. The matched native timing run pinned each process to CPUs 0
+and 1, one process at a time, with a single resolver worker and one caller.
+The Tower timing client checked all stdout after each phase. Four alternating
+pairs followed a discarded warm-up, with a warm filesystem and a fresh
+process per four-phase sequence. The comparator was the earlier recorded
+implementation from this assignment, which checked the full application
+source before using the package. The base revision has only the byte-entry
+script service. The table gives median monotonic wall milliseconds. Process
+CPU medians were within 0.13 ms of the corresponding wall medians.
+
+| Host workload and implementation | Initial | Unchanged | Edit | Restore | Process peak RSS, KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 3 iterations, earlier recorded loader | 175.63 | 2.16 | 165.93 | 158.19 | 47,122 |
+| 3 iterations, manifest loader | 55.96 | 2.07 | 170.54 | 52.53 | 42,504 |
+| 3 iterations, ordinary cached graph | 170.42 | 4.38 | 155.40 | 151.42 | 38,344 |
+| 99 iterations, earlier recorded loader | 176.69 | 2.10 | 167.77 | 157.48 | 47,208 |
+| 99 iterations, manifest loader | 55.45 | 2.17 | 171.28 | 52.78 | 42,514 |
+| 99 iterations, ordinary cached graph | 171.76 | 4.57 | 156.83 | 151.78 | 38,284 |
+
+The changed-file path verified the unchanged manifest prefix before compiling
+and took 3.5–4.6 ms longer in these comparisons. The recorded edit executed 5
+and 101 function entries respectively. The compiler checks the affected
+program closure as a unit. The larger fixture increases loop invocations
+without substantially increasing source size. These samples do not establish
+a multicore speedup or a large-project compilation result. The bundle records
+individual process times, peak RSS, binary sizes and stable retained pointers.
+Per-allocation counters were not enabled for these threaded runs.
+
+Linux validation built the SDK with `playground/scripts/build_linux_x64.sh`,
+compiled the alternate fixture with the installed compiler and ran it from
+its installed directory. Ninja touched the explicit object, script archive,
+selected link runtime, CRT and libc independently. Each touch rebuilt only
+the executable once and the next invocation was clean. The object-only edge
+stayed clean. The sanitizer builds used the project's LLVM instrumentation
+tool on the Linux script unit, parser/formatter unit and client, linked with
+the production script archive. Link maps and disassembly show the actual
+allocator and pthread create/join transport. ASan and TSan exercised the
+ordinary worker entry. The first PIE TSan process failed during startup at
+the sandbox's ADDR_NO_RANDOMIZE personality call. The non-PIE link ran the
+fixture. The rest of the archive and the browser workers were outside the
+instrumented unit set. Tower has no source UBSan pass on this configuration.
+
+The raw evidence includes the build and test commands, accepted output,
+failure diagnostics, script image and input identities, paired samples and
+local replay products. Integration with the separately owned grammar remains
+open. At this base the ordinary host and selected imports execute in one
+image. General dynamic storage dependencies, arbitrary foreign calls and
+automatic lowering of separately compiled native callers require additional
+work. No deployment or remote publication was performed for this assignment.
+
+On the final formatter build TSan also encountered the personality failure
+with the non-PIE binary. Four recorded retries failed at startup, and the
+fifth completed all fixture assertions without a TSan finding. The two
+negative format probes now identify heap allocation and taking the address
+of shared or non-scalar storage. Only refusal diagnostics and the browser
+ABI's invalid-handle check changed after the matched Linux timing freeze.
+
+### Ordinary script import recording on host 9
+
+Assignment 24975f54 verified ca59ef4a's 26,599,762-byte archive and all four
+required members. The source was e1778692 on 14917220. The earlier browser
+and terminal logs contain ordered output and actual callback counts. The
+integration starts at fe275ee0 and uses the published dotted script import and
+qualified call. Only independent top-level statements and the functions they
+actually enter participate in this recording.
+
+On registered worker vast-9 the stock Linux SDK and integrated SDK built from
+the verified in-tree bootstrap with four build lanes. The integrated installed
+loader printed the expected four lines in recorded and plain modes. The
+script_program fixture ran from its installation and passed entry counts,
+output reuse, refusal and restoration. Running it from the checkout first
+failed because its edits are relative to the working directory. The checked
+browser catalog, both ordinary and saved descriptor workers, and the three
+engines ran on desktop and mobile. Two new assertions used the wrong
+download element and expected generation 3 after a refused provisional
+generation had consumed its ticket. Both corrections passed on both layouts.
+These observations precede integration with the published badge changes.
 ### Hosted GPU editor check stopped before Chromium launch
 
 The public apex served `1491722084cf3ed8a3b8a26d367b996049080163` at 10:33:38 and 10:36:00 UTC on December 1. The manager's later HTTPS read returned the same receipt, catalog and 152-asset manifest. The manifest SHA-256 was `df8ee0c5338d7eff01c38230292bf5d293d4a19cda3afe40e2d005dd398cf3e5`. All seven Tower and WGSL sources in the three catalog entries equaled the deployed Git blobs. Four test helpers matched the same revision, which includes the full-document selection repair. [Public receipt](https://tower-lang.org/kinmen-build.json) · [Hosted catalog](https://tower-lang.org/examples.json)
@@ -173875,3 +174033,97 @@ For input 1 the original fixture contains 0 and the edited arithmetic gives 6. G
 The manager reproduced the parent app and target-worker JS and source maps byte for byte against Pages 59d2fe1e. The first esbuild invocation exhausted host thread capacity. With GOMAXPROCS=2 the parent comparison and candidate bundle build both completed. Node syntax checks passed on the rebuilt entry points and graphics regression. No browser was run on the manager.
 
 The existing picker regression reopens an intentionally edited Tests archive by its original ID. Limited the new recovery list to the two stdin lessons replaced by Base64 so that unrelated saved-project behavior is preserved. The ten project tests passed using the previously qualified Tower reactor. The rebuilt app and target-worker maps contained 29 and 16 byte-matched project source files. Desktop/mobile hardware, timings and the returning-user regression are pending in shared-pool assignment 3b991336-52e0-4293-899c-f893cb2b5cf3. Jenkins #200 on fbe4d709 stopped before browser testing because parser-nodes bootstrap IR contained the doubled zero string. Its existing repair owns that release gate.
+### Installed ordinary script recording and cached executable timing
+
+Host 9 integrated the published script-closure labels into the ordinary demo.
+The local build source is `6cb622a5`. The subsequent public main
+`cc6c4ef1` changed the journal and added the qualified Linux development
+archive. The local merge retained that release and the measured build source.
+
+The static deployment verifier checked 155 files and reached the normal memory
+example. On its second Execute, the LLVM load field was empty. The executable
+cache branch had skipped the existing compiler lookup that measured reuse.
+The worker now reads the compiler once and uses that handle for the displayed
+download and for compilation where needed. The engine still reports separately
+whether it invoked LLVM, reused an executable or opened a packaged executable.
+
+The final acceptance check compared the accepted terminal transaction with
+four fresh ordinary Linux executables at one job and again at four jobs.
+Each concatenation and the running installed watcher produced 85 bytes,
+SHA-256 `20664656443327abc2d88c4c807b71d7509ea1d739c2a31b6d6e8afcdcae368c`.
+The resulting scores were 4, 6, 3 and 4. The third snapshot omitted the
+nested print. A refused edit diagnosed the missing name and wrote no
+stdout. The three browser engines preserved the same rows across refusal.
+On a cold demo the measured entries were 1, 5 and 0. On each score edit
+they were 0, 5 and 0. Execute started a fresh recording.
+
+The released byte-entry fixtures kept their grammar and project resources.
+The new project selected its service from the compiler's resolved imports.
+Tests exercised the earlier unmodified stock project, an edited saved
+project, ZIP input, unused-file edits, a provisional print followed by
+division by zero, two marked import roots, and the older descriptor
+controller. A withheld descriptor update followed by stdin and a source
+repair reached the admitted generation. Three serial formatter trials on
+each input took 0.16 s for the stdin-pointer refusal and 0.15 s for the
+shared-address refusal. A separate top-level binding initialized by an
+effectful call and read in another row failed three times in 0.15 s with
+“Script replay cannot read a binding from another output row”. The plain
+path accepted ordinary stdin. Two reads of a literal that the compiler
+could independently materialize were accepted by the recorder.
+
+The registered worker was vast-9, a Core i7-12700KF with 20 logical CPUs,
+a 9.6-CPU quota and a 45,640,318,976-byte memory limit. Linux used clang
+19.1.7, the checked-in Linux x64 bootstrap, and four build lanes. Fresh
+output directories on warm filesystems produced these single SDK samples.
+
+| SDK source | Wall s | User s | System s | Peak RSS KiB |
+| --- | ---: | ---: | ---: | ---: |
+| 356557e2 | 24.68 | 54.58 | 2.40 | 793792 |
+| 6cb622a5 | 25.44 | 55.68 | 2.37 | 793436 |
+
+At one job the three ordinary package trials took 0.36–0.38 s on public
+source and 0.36–0.37 s after integration. Both printed 21 for P0 and 22
+for Q1 and installed the same two source assets. The saved descriptor
+control produced the same stdout. Both SDKs passed VFS, inotify, polling,
+input and grammar replay, retired imports, symlink replacement and refused
+reads with their own source and cold oracles. The first attempt mixed the
+old SDK with a new provider and stopped at the missing formatter symbol.
+The six registered script CTests, both native watch targets and 11 Node
+checks passed. The installed script program fixture passed normally, after
+relocation and under instrumented ASan and TSan units. Per-input touches
+of the extra object, selected script archive, host runtime, startup object
+and libc each rebuilt the executable once and left the object target clean.
+There was no source-level UBSan or full threaded browser sanitizer run.
+
+Pages advanced to `3a1a626d` during qualification. Its compiler recipe
+added the WGSL export. Rebuilding against the updated recipe retained all
+published compiler exports and every public asset path. Both successive
+25-unit generations gave identical portable, LLVM and cross reactor hashes.
+The script image binding check caught the prior LLVM hash and required a
+fresh image. All 909 authored recipe files matched the checkout. The 26
+generated rows, LLVM support archives and target resources are included.
+
+The final worker source is `372a0a89`, the local Pages candidate is
+`e63c7e67`, and the Linux SDK source is `6cb622a5`. Only the execution
+worker, its source map and the manifest changed for the cached-load repair.
+The real browser catalog, downloaded Wasm and downloaded bytecode yielded
+the same 22-byte initial stdout. Both downloads ran in fresh hosts. The
+first standalone probe omitted the platform_write ABI declaration and
+failed at import registration. The final loopback verifier matched all
+155 files and passed desktop, mobile, compiler, persistence and native
+download checks. Playwright ran one runner on Chromium 159. Public had
+24 passing tests in 114.51 s, 70.74 user, 23.08 system and 425268 KiB
+peak RSS. The candidate had 30 passing tests in 143.33 s, 90.25 user,
+29.29 system and 452728 KiB. The suite counts differ. These times describe
+coverage runs. No broader native memory-dependency or throughput result
+is inferred. The source and distribution bundles are local for the publisher.
+
+### Shared result panes, Temporal Base64 and ordinary printed script calls
+
+The public receipt during this review identified 1491722084cf3ed8a3b8a26d367b996049080163. Its catalog still supplied the two-file Base64 lesson and browser_host.tower for Editable script. The stock picker, saved-project upgrade and checked-in sources all participate in the correction. Keep user edits when replacing the previous stock projects. Main already contains the shared graphics pane fix from c03412f36 and saved stdin project correction from 12f30dbe1.
+
+Integrated the printed-script return 24975f54 (1a1f1317) with the one-file stdin compiler path. The stock example imports scripts.score, calls it from normal host code and prints four lines. The normal target panes display each engine's own published bytes. The stock script has no byte-entry selector or generation/value line. Older descriptor archives retain their explicit controls inside Details. The default Base64 example is named Temporal Base64. A separate row of stream statistics no longer occupies the target panes.
+
+Graph was previously selecting a full ordinary run whenever tracing was requested. Retain the same instrumented execution and collect its actual trace. The Tower formatter can now record expression, statement and branch body source ranges beside their emitted Foundation byte extents. For stream replay these ranges cover the admitted user body following the early return. For ordinary script imports the script-image and canonical-source maps compose. Browser decorations only consume trace events with matching compiler ranges. Source marks describe the observed Graph run; each stdout pane uses its own publication. Generated skip-loop events do not establish execution of the skipped user statements. A change of source invalidates old marks.
+
+Focused manager checks used the checked-in x64 compiler and its SHA256SUMS, Debian LLVM 19.1 in a temporary loader directory, and a frozen checkout. The checked-in compiler emitted Foundation for the stock script, formatter types, checked storage unit and the new range writer in isolation. The shipped reactor executed the ordinary example in Graph and Fast with stdout 1, 20, 4, 99 on separate lines. Both encoded catdogxy as Y2F0ZG9neHk=. These checks cover ordinary execution only. The ten Node project tests passed and the app and execution workers bundled. A direct two-stage mapping check covered empty, unmatched and wrong-file trace events. A bounded 650000 KiB address-space standalone formatter check failed during staging (work_buffer.tower binding on the merge, semantic allocation on the earlier source). This check gives no full-unit compilation verdict. The worker must compile the full unit and matched reactors, check source spans and branch hits against actual execution, measure mapped and unmapped runs on the same inputs, and verify the containing deployment. The existing 6354d68f, 07fec78f and 3b991336 assignments cover the integration, source events and persistent graphics panes. No hosted acceptance or new native performance figure is claimed here.

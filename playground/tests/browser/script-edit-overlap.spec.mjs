@@ -411,6 +411,13 @@ test('a refused imported source still applies coalesced stdin to the admitted sc
       ['publish',1,1], ['input',1,0], ['publish',0,1], ['input',1,1], ['publish',1,0],
       ['input',1,0], ['publish',0,0], ['input',0,0], ['publish',1,0],
     ]);
+    await arm();
+    await input.fill('R4');
+    const restoredOffset = next.replace('+ 8', '+ 9');
+    await coalesce(restoredOffset, 'T4');
+    const accepted = await check('new source and read byte after refusal', '4', 29, 2, 9);
+    expect(accepted.command).toMatchObject({action:'input', input:'T4'});
+    expect(accepted.offset).toBe(restoredOffset);
     expect(errors).toEqual([]);
   } finally {
     const events = await page.evaluate(() => window.scriptTrial?.events);

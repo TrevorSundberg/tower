@@ -64,11 +64,11 @@ self.onmessage = async ({ data: { id, source, foundation, bedrock, editingModule
     const activeDependencies = tower.dependencies();
     let dependencies = activeDependencies;
     const projectEntry = files.find(file => file.path === entry) ?? files.find(file => file.path.endsWith('.tower'));
-    const roots = new Set(), marked = new Set();
+    const ordinary = new Set(), descriptors = new Set(), marked = new Set();
     function collectImports(parsed) {
       if (parsed.end.status !== 'done') return;
       const imports = tower.finishScriptImports();
-      for (const path of imports.roots) roots.add(path);
+      for (const path of imports.roots) ordinary.add(path);
       for (const path of imports.files) marked.add(path);
     }
     const descriptorModule = (library === '.' ? '' : library + '/') + 'library/script_import.tower';
@@ -93,7 +93,6 @@ self.onmessage = async ({ data: { id, source, foundation, bedrock, editingModule
         catch (error) { entryParse = {end:{status:'error', error:error.message}}; }
       } else if (projectEntry) collectImports(entryParse);
       if (entryParse?.end.status === 'done' && dependencies.includes(descriptorModule)) {
-        const descriptors = new Set();
         for (const file of files) {
           if (file.path === descriptorModule || (file !== projectEntry && !dependencies.includes(file.path))) continue;
           tower.configureModules({entry:file.path});
@@ -110,8 +109,7 @@ self.onmessage = async ({ data: { id, source, foundation, bedrock, editingModule
           descriptorUploads = uploads; descriptorLibrary = library;
         }
         for (const path of descriptors) {
-          if (roots.has(path)) continue;
-          roots.add(path);
+          if (ordinary.has(path)) continue;
           marked.add(path);
           const file = files.find(file => file.path === path);
           if (!file) continue;
@@ -125,14 +123,15 @@ self.onmessage = async ({ data: { id, source, foundation, bedrock, editingModule
       }
     } finally { if (projectEntry?.path !== activePath || dependencies.includes(descriptorModule)) tower.configureModules({entry:activePath}); }
     let script;
-    if (roots.size) {
+    if (descriptors.size) {
       scriptService ??= await openScriptService();
-      script = await scriptService.update(roots, files, builtins, library, scriptCommand);
+      script = await scriptService.update(descriptors, files, builtins, library, scriptCommand);
     } else {
       scriptService?.close(); scriptService = undefined;
     }
     const scriptPaths = marked.size ? files.filter(file => marked.has(file.path)).map(file => file.path) : [];
-    self.postMessage({ id, result: { events, end, snapshot, dependencies, scriptRoots:[...roots], scriptFiles:scriptPaths,
+    self.postMessage({ id, result: { events, end, snapshot, dependencies, scriptRoots:[...new Set([...ordinary,...descriptors])], scriptFiles:scriptPaths,
+      ordinaryScriptRoots:entryParse?.end.status === 'done' ? [...ordinary] : undefined, descriptors:[...descriptors],
       script, ms: performance.now() - start } });
   } catch (error) { self.postMessage({ id, error: error.message || String(error) }); }
 };

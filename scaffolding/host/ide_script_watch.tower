@@ -1,4 +1,6 @@
 import tower;
+import .library.bytes;
+import .library.script_program;
 import script_watch_vfs;
 import .library.script_watch;
 

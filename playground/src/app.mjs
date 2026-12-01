@@ -325,8 +325,11 @@ function setExecutionStatus(text) {
   if ($('execution-status').textContent !== text) $('execution-status').textContent = text;
 }
 try { $('auto-execute').checked = localStorage.getItem('tower-auto-execute-v1') !== 'false'; } catch {}
+function recordingOrdinaryScript() {
+  return ordinaryScriptRoots.size > 0 && $('record-script').checked;
+}
 function standaloneScript(path) {
-  return markedScripts.has(path) && path !== projectSources(project)[0]?.path && !project.dependencies?.includes(path);
+  return descriptorRoots.size > 0 && markedScripts.has(path) && path !== projectSources(project)[0]?.path && !project.dependencies?.includes(path);
 }
 function hasProjectRuntime() {
   return project?.runtime === 'temporal' || project?.runtime === 'graphics';
@@ -336,7 +339,7 @@ function scheduleAutoExecution() {
   if (project?.compilerProject) return;
   if (!$('auto-execute').checked || dirty || executedRevision === documentRevision) return;
   if (standaloneScript(activePath)) {
-    if (!isExecuting()) setExecutionStatus('Script source updated · ordinary stdout retained');
+    if (!isExecuting()) setExecutionStatus('Finished');
     return;
   }
   if (!hasProjectRuntime() && result?.end?.status !== 'done' && (editingModule || activePath === projectSources(project)[0]?.path)) {
@@ -355,7 +358,7 @@ function scheduleAutoExecution() {
     autoTimer = 0;
     if (revision !== documentRevision || dirty || !$('auto-execute').checked) return;
     if (editor.composing) { scheduleAutoExecution(); return; }
-    execute();
+    execute(false);
   }, editor.composing ? compositionRetryMs : 0);
 }
 let sourceTrace;
@@ -369,15 +372,22 @@ function paintSourceTrace() {
 function showSourceTrace(trace) {
   sourceTrace = trace;
   const select = $('trace-call');
+  if (!$('trace-source').checked) {
+    $('source-trace').hidden = true;
+    select.replaceChildren();
+    paintSourceTrace();
+    return;
+  }
   select.replaceChildren(new Option('All invocations', '0'));
   for (const call of trace.calls) {
     const bytes = call.outputEnd > call.outputStart ? ' · output [' + call.outputStart + ', ' + call.outputEnd + ')' : '';
     select.add(new Option('#' + call.id + ' ' + (call.name || 'entry') + ' · occurrence ' + call.occurrence + bytes, String(call.id)));
   }
   const full = trace.calls.filter(call => call.mode === 'full').length;
-  $('trace-status').textContent = 'Revision ' + trace.revision + ' · recorded calls · full ' + full + ' · replay ' + (trace.calls.length - full)
+  $('trace-status').textContent = 'Revision ' + trace.revision + ' · recorded calls ' + trace.calls.length
+    + (trace.mapped ? '' : ' · full ' + full + ' · replay ' + (trace.calls.length - full))
     + (trace.omitted ? ' · truncated (' + trace.omitted + ' omitted)' : '');
-  $('source-trace').hidden = false;
+  $('source-trace').hidden = !$('trace-source').checked;
   paintSourceTrace();
 }
 $('trace-call').onchange = paintSourceTrace;
@@ -495,8 +505,6 @@ function updateComparison() {
   if (!active.length && !isExecuting() && project.runtime === 'graphics') status = 'Finished';
   if (!isExecuting() && projectRunError) status = 'Failed';
   if(!nativeRunning && runners.native?.failure) status += ' · target build failed';
-  if (complete && !isExecuting() && executedRevision !== documentRevision && standaloneScript(activePath))
-    status += ' · ordinary stdout retained';
   setExecutionStatus(status);
   $('execute').disabled = isExecuting();
   if (!isExecuting() && !executionError && result?.end?.status === 'done') executionDiagnostic(null);
@@ -544,7 +552,7 @@ async function runEditorProject(id) {
     }
   }
 }
-function execute() {
+function execute(freshProgram = true) {
   if (project?.compilerProject) { rebuildCompiler(); return; }
   stopExecution(undefined,true); runners = {};
   executedRevision = documentRevision; executionError = null;
@@ -553,6 +561,7 @@ function execute() {
   setExecutionStatus('Updating…');
   $('execute').disabled = true; $('cancel-execution').disabled = false;
   const id = executionId, text = editor.state.doc.toString();
+  const scriptProgram = recordingOrdinaryScript() && !editingModule ? project.id : undefined;
   const backends = selectedBackends(), frontendBackend = backends[0];
   const graphics = project.runtime === 'graphics';
   const panel = $('project-output');
@@ -579,7 +588,7 @@ function execute() {
       // diagnostic through the ordinary request path instead of stranding them.
       if (backend === frontendBackend) dispatchDependents();
       worker.onmessage = worker.onerror = null;
-      if (runner.failure) worker.terminate(); else { worker.cancelledCompilation=false; idleExecutionWorkers.set(backend, worker); }
+      if (runner.failure && (!scriptProgram || runner.crashed)) worker.terminate(); else { worker.cancelledCompilation=false; idleExecutionWorkers.set(backend, worker); }
       runner.worker = null; showTimings(); updateComparison();
     };
     const fail = message => {
@@ -589,12 +598,14 @@ function execute() {
         projectRunError = message;
       }
       if (backend === 'fast' && !runner.hasBytecode) { outputPanes.get('fast-disassembly').clearDownload(); showCode('fast-disassembly',''); }
-      runnerPanes.get(backend).clearStream();
-      $(outputId(backend)).textContent='';
+      if (!scriptProgram) {
+        runnerPanes.get(backend).clearStream();
+        $(outputId(backend)).textContent='';
+      }
       runner.failure = message; reportProblem(errorId(backend),message);
       setPhase(backend,'Unavailable'); finish();
     };
-    worker.onerror = event => { event.preventDefault(); if (id === executionId) fail(event.message || 'Execution worker stopped'); };
+    worker.onerror = event => { event.preventDefault(); runner.crashed = true; if (id === executionId) fail(event.message || 'Execution worker stopped'); };
     worker.onmessage = async ({ data }) => {
       if (id !== executionId || data.id !== id) return;
       if (data.draining) { runner.draining = true; return; }
@@ -610,6 +621,10 @@ function execute() {
         const {retained, uploads, bytes} = data.timings.compilerInputs;
         $('compiler-inputs').textContent = `Compiler · ${retained ? 'retained' : 'new'} module environment · ${uploads} source upload${uploads === 1 ? '' : 's'} (${bytes} bytes)`;
       }
+      if (backend === frontendBackend && data.timings?.packagedProgram)
+        $('compiler-inputs').textContent = 'Compiler · loaded packaged script image';
+      else if (backend === frontendBackend && data.timings?.reusedScriptFrontend)
+        $('compiler-inputs').textContent = 'Compiler · reused checked script inputs';
       if (data.error) { fail(data.error); return; }
       if (data.guestStarted) {
         runner.entered = true;
@@ -640,17 +655,52 @@ function execute() {
       }
       const answer = data.result;
       if (!answer) return;
-      if (!runner.displayStarted) {
-        runnerPanes.get(backend).clearStream();
-        $(outputId(backend)).textContent=''; reportProblem(errorId(backend),null);
-        runner.displayStarted=true;
+      if (scriptProgram) {
+        if (answer.status === 'executing') return;
+        reportProblem(errorId(backend),null);
+        if (answer.script) {
+          const panel = $(outputId(backend)), decoder = new TextDecoder();
+          const rows = answer.script.rows;
+          if (panel.firstChild?.nodeType === Node.TEXT_NODE) panel.replaceChildren();
+          panel.dataset.generation = answer.script.generation;
+          for (const [i,row] of rows.entries()) {
+            const text = decoder.decode(row.bytes,{stream:i + 1 < rows.length});
+            const span = panel.children[i] ?? panel.appendChild(document.createElement('span'));
+            const previous = span.textContent;
+            if (row.reused || previous === text) {
+              if (span.firstElementChild || previous !== text) span.textContent = text;
+            } else {
+              let first = 0, end = text.length, oldEnd = previous.length;
+              while (first < end && previous[first] === text[first]) first++;
+              while (end > first && oldEnd > first && previous[oldEnd - 1] === text[end - 1]) { end--; oldEnd--; }
+              span.replaceChildren(text.slice(0,first));
+              if (first < end) span.append(node('mark','stdout-change',text.slice(first,end)));
+              span.append(text.slice(end));
+            }
+            span.dataset.entries = row.entries;
+            span.dataset.reused = row.reused;
+            span.title = row.reused ? 'Retained output' : row.entries + ' function entries';
+            runner.output += text;
+          }
+          while (panel.children.length > rows.length) panel.lastElementChild.remove();
+        }
+      } else {
+        if (!runner.displayStarted) {
+          runnerPanes.get(backend).clearStream();
+          $(outputId(backend)).textContent=''; reportProblem(errorId(backend),null);
+          runner.displayStarted=true;
+        }
+        if (answer.output) { runner.output += answer.output; $(outputId(backend)).append(document.createTextNode(answer.output)); }
       }
-      if (answer.output) { runner.output += answer.output; $(outputId(backend)).append(document.createTextNode(answer.output)); }
       $(backend === 'interpreter' ? 'output-limit' : backend === 'fast' ? 'fast-limit' : 'llvm-output-limit').hidden = !answer.outputTruncated;
       if (answer.status === 'executing') return;
       if (backend === frontendBackend) {
         const ran = runner.timings.execute !== undefined;
         $('guest-run').textContent = ran ? `Guest · ${answer.status === 'done' ? 'finished' : 'failed'}${answer.steps === undefined ? '' : ' · ' + answer.steps + ' steps'}` : 'Guest · compile failed before entry';
+      }
+      if (answer.script && backend === frontendBackend) {
+        const entries = answer.script.rows.reduce((sum,row) => sum + row.entries,0);
+        $('guest-run').textContent = 'Guest · generation ' + answer.script.generation + ' · ' + entries + ' function entries';
       }
       if (data.graphicsFrame) {
         if (backend === frontendBackend) {
@@ -676,8 +726,8 @@ function execute() {
       }
       finish();
     };
-    const request = {trace:backend === 'interpreter' && $('trace-source').checked, compiler:compilerSelection(), library:project.library ?? '.tower',  id, source: text, foundation, bedrock, backend, files:editingModule ? undefined : projectSources(project), drive:project.files, builtins:project.builtins, stdin:project.stdin ?? '', entry:editingModule ? activePath : projectSources(project)[0]?.path, pointerBytes:selectedTargets.wasm || !selectedNativeKeys().length ? 4 : 8, inputs:linkInputsForTarget(linkInputs,'wasm') ,optimize:$('optimize').checked,comments:$('preserve-comments').checked};
-    if (project.temporalInput && !editingModule && !Object.keys(request.inputs).length) {
+    const request = {scriptProgram, freshProgram, trace:backend === 'interpreter' && $('trace-source').checked, compiler:compilerSelection(), library:project.library ?? '.tower',  id, source: text, foundation, bedrock, backend, files:editingModule ? undefined : projectSources(project), drive:project.files, builtins:project.builtins, stdin:project.stdin ?? '', entry:editingModule ? activePath : projectSources(project)[0]?.path, pointerBytes:selectedTargets.wasm || !selectedNativeKeys().length ? 4 : 8, inputs:linkInputsForTarget(linkInputs,'wasm') ,optimize:$('optimize').checked,comments:$('preserve-comments').checked};
+    if (!scriptProgram && project.temporalInput && !editingModule && !Object.keys(request.inputs).length) {
       request.streamKey = JSON.stringify([project.id,documentRevision,request.entry,request.pointerBytes,request.optimize,request.comments]);
     }
     if (backend === frontendBackend) worker.postMessage(request);
@@ -865,6 +915,8 @@ async function perform(method) {
     if (ticket !== generation) return;
     result = answer; dirty = false;
     project.dependencies = answer.dependencies ?? []; scriptRoots = new Set(answer.scriptRoots);
+    if (answer.ordinaryScriptRoots) ordinaryScriptRoots = new Set(answer.ordinaryScriptRoots);
+    descriptorRoots = new Set(answer.descriptors);
     renderScript(answer.script, answer.scriptFiles);
     if (answer.script && !scriptPublication && !command && scriptRoots.size && !pendingScriptCommand) submitScriptInput('load');
     renderFiles();
@@ -941,15 +993,15 @@ function replaceSource(text) {
   editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: text } });
   schedule();
 }
-let scriptRoots = new Set(), markedScripts = new Set(), pendingScriptCommand, scriptPublication;
+let scriptRoots = new Set(), ordinaryScriptRoots = new Set(), descriptorRoots = new Set(), markedScripts = new Set(), pendingScriptCommand, scriptPublication;
 function renderScript(script, files) {
   markedScripts = new Set(files);
   scriptPublication = script?.receipt;
   const controls = $('script-controls'), status = $('script-source-status'), select = $('script-path');
   controls.hidden = status.hidden = !script;
   const previous = select.value;
-  select.replaceChildren(...[...scriptRoots].map(path => new Option(path,path)));
-  if (scriptRoots.has(previous)) select.value = previous;
+  select.replaceChildren(...[...descriptorRoots].map(path => new Option(path,path)));
+  if (descriptorRoots.has(previous)) select.value = previous;
   if (script) {
     const {files,ranges} = script.edit;
     status.textContent = script.edit.error ?? `Script sources · ${files} file update${files === 1 ? '' : 's'} · ${ranges} changed range${ranges === 1 ? '' : 's'}.`;
@@ -993,9 +1045,9 @@ function renderFiles() {
     const name = path.startsWith('.tower/') ? path.slice(7, -6) : '';
     if (Object.hasOwn(project.builtins, name)) add(tree, path, name + '.tower', true);
   }
-  if (scriptRoots.size) {
+  if (descriptorRoots.size || recordingOrdinaryScript()) {
     const service = node('div', 'file-entry', 'Script compiler services');
-    service.title = 'The editor loads the script watcher and compiler runtime when the project uses a script import.';
+    service.title = descriptorRoots.size ? 'Checked byte-entry session' : 'Ordered output recording for ordinary script calls';
     service.append(node('span', 'builtin-badge', 'implicit runtime'));
     tree.append(service);
   }
@@ -1037,7 +1089,7 @@ function selectFile(path, fresh = false) {
   $('filename').textContent = editingModule ? editingModule + '.tower' : path;
   editor.setState(fileStates.get(path) ?? EditorState.create({doc:text, extensions:editorExtensions}));
   showPosition(editor.state);
-  if (!standaloneScript(path)) { stopExecution(); clearCompiled(); }
+  if (fresh || (!recordingOrdinaryScript() && !standaloneScript(path))) { stopExecution(); clearCompiled(); }
   clearInspection(); renderFiles(); changed(false); schedule();
 }
 function showPosition(state) {
@@ -1054,7 +1106,7 @@ function selectProject(id) {
   $('project-output').hidden = true; $('project-output').replaceChildren();
   editorLanguage.stop(); fileStates.clear();
   cancelCompilerBuild();
-  scriptRoots.clear(); pendingScriptCommand = undefined; renderScript(); project = next;
+  scriptRoots.clear(); descriptorRoots.clear(); ordinaryScriptRoots.clear(); pendingScriptCommand = undefined; renderScript(); project = next;
   $('program-input').disabled = false;
   project.stdin ??= '';
   $('program-input').value = project.stdin; linkInputs = project.links; activePath = '';
@@ -1129,16 +1181,17 @@ $('program-input').oninput = () => {
   project.stdin = $('program-input').value;
   ++saveSequence;
   persist();
-  if (scriptRoots.size) {
+  if (descriptorRoots.size) {
     submitScriptInput('input');
-    return;
+    if (!ordinaryScriptRoots.size) return;
   }
   if (project.compilerProject || (project.runtime === 'temporal' && projectRunPending && $('auto-execute').checked)) return;
   stopExecution(undefined, true);
   executedRevision = -1;
   scheduleAutoExecution();
 };
-$('trace-source').onchange = () => {
+$('record-script').onchange = $('trace-source').onchange = () => {
+  renderFiles();
   stopExecution(undefined, true);
   executedRevision = -1;
   scheduleAutoExecution();
@@ -1302,9 +1355,17 @@ async function start() {
   catch (error) { $('project-storage').textContent = 'Browser storage unavailable: ' + error.message; }
   for (const {id, name, files, stdin = '', runtime, temporalInput} of exampleProjects) {
     const saved = projects.find(p => p.id === id);
+    if (id === 'example:script_import' && saved && projectSources(saved)[0]?.path === 'browser_host.tower') {
+      const replacement = Object.assign(newProject(name,builtins,files),{id,stdin,runtime,temporalInput});
+      const upgraded = await storage.upgradeScriptProject(replacement);
+      projects.splice(projects.indexOf(saved),1,...upgraded);
+      continue;
+    }
     if (saved) {
       saved.stdin ??= stdin; saved.runtime ??= runtime; saved.temporalInput ??= temporalInput;
-      if (await refreshStockSources(saved,files)) {
+      const renamed = id === 'example:base64' && saved.name === 'Base64' && name === 'Temporal Base64';
+      if (renamed) saved.name = name;
+      if (await refreshStockSources(saved,files) || renamed) {
         try { await storage.save(saved); }
         catch (error) { $('project-storage').textContent = 'Not saved: ' + error.message; }
       }

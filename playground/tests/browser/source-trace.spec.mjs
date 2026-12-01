@@ -18,19 +18,29 @@ for (const profile of ['bundled', 'standard']) {
     const input = page.locator('#program-input'), editor = page.getByRole('textbox',{name:'Tower source'});
     const select = page.locator('#trace-call'), status = page.locator('#trace-status');
     let source = await outputText(page,'editor');
-    async function run(text, multibyte = false) {
+    async function run(text, changedGroups, multibyte = false) {
       await input.fill(text);
       await page.locator('#execute').click();
       await expect(page.locator('#execution-output')).toHaveText(Buffer.from(text).toString('base64'));
       await expect(page.locator('#execution-status')).toContainText('Finished');
-      await expect(status).toContainText('replay 0');
+      await expect(status).toContainText('recorded calls');
+      const receipt = JSON.parse(await page.locator('#execution-output').getAttribute('data-stream'));
+      expect(receipt.entered).toBe(changedGroups.length);
       const calls = await select.locator('option').allTextContents();
       const groups = Math.ceil(Buffer.byteLength(text)/3);
       expect(calls.filter(label => label.includes(' encode_group '))).toHaveLength(groups);
       expect(calls.filter(label => label.includes(' write_group '))).toEqual(Array.from({length:groups},(_,i) =>
         expect.stringContaining('output [' + i*4 + ', ' + (i+1)*4 + ')')));
-      await select.selectOption({label:calls.filter(label => label.includes(' encode_group ')).at(-1)});
-      const count = Buffer.byteLength(text) - 3*(groups-1);
+      const invocations = calls.filter(label => label.includes(' encode_group '));
+      for (let i = 0; i < groups; ++i) {
+        if (changedGroups.includes(i)) continue;
+        await select.selectOption({label:invocations[i]});
+        await expect(editor.locator('[data-trace-start]')).toHaveCount(0);
+      }
+      if (!changedGroups.length) return;
+      const index = changedGroups.at(-1);
+      await select.selectOption({label:invocations[index]});
+      const count = Math.min(3,Buffer.byteLength(text) - 3*index);
       for (const threshold of [1,2]) {
         const guard = 'count > '+threshold, taken = count > threshold;
         const position = source.indexOf(guard);
@@ -40,22 +50,24 @@ for (const profile of ['bundled', 'standard']) {
           const view=element.cmView.rootView.view;
           view.dispatch({effects:view.constructor.scrollIntoView(pos,{y:'center'})});
         },position);
-        const mark = editor.locator('[data-trace-start="'+byte+'"][title*="'+taken+' · full 1 · replay 0"]');
+        const mark = editor.locator('[data-trace-start="'+byte+'"][title*="'+taken+' · executed 1"]');
         await expect(mark.first()).toHaveText(guard);
       }
       if (multibyte) await page.screenshot({path:info.outputPath('source-trace.png')});
     }
-    for (const text of ['catdogowl','catdigowl','catdogx','catdogxy','catdogxyz','catdogxyz','catXdogxyz'])
-      await run(text);
+    for (const [text,changed] of [
+      ['catdogowl',[0,1,2]], ['catdigowl',[1]], ['catdogx',[1,2]], ['catdogxy',[2]],
+      ['catdogxyz',[2]], ['catdogxyz',[]], ['catXdogxyz',[1,2,3]],
+    ]) await run(text,changed);
     source = '// é 🌍\n' + source;
     await editor.click(); await editor.press('ControlOrMeta+a'); await page.keyboard.insertText(source);
     await expect(page.locator('#source-trace')).toBeHidden();
-    await run('catdogx', true);
+    await run('catdogx',[0,1,2],true);
     await expect(page.locator('#file-tree [data-path="stdin_groups.tower"]')).toHaveCount(0);
     await page.locator('#execute').click();
     await expect(page.locator('#execution-status')).toContainText('Finished');
     await select.selectOption({label:(await select.locator('option').allTextContents()).find(call=>call.includes(' write_group '))});
-    await expect(status).toContainText('replay 0');
+    await expect(editor.locator('[data-trace-start]')).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 }

@@ -32,6 +32,8 @@ struct ExecutionSession {
     used_foreign: bool;
     // Optional host sink borrowed only for this execution.
     output_context: void*;
+    // Optional synchronous foreign-call service, borrowed with output_context.
+    foreign_call: function(bool, ExecutionSession*, void*, u64*, usize, u64*);
     write_output: function(bool, void*, i32, u8*, usize);
 }
 

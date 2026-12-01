@@ -10,6 +10,10 @@ struct FormatSpan {
     source: usize;
 }
 
+// Byte intervals in the generated Foundation and its immutable source snapshot.
+enum ExecutionRangeKind: u32 { Expression, Statement, Block }
+struct ExecutionSourceRange { kind: ExecutionRangeKind; begin: usize; end: usize; source: usize; limit: usize; }
+
 struct FormatComment {
     start: usize;
     end: usize;
@@ -27,6 +31,9 @@ struct FormatResult {
     resource_error: WorkBudgetError;
     text_storage: WorkBuffer;
     span_storage: WorkBuffer;
+    map_execution: bool;
+    execution_ranges: vector(ExecutionSourceRange);
+    execution_storage: WorkBuffer;
 }
 
 // A disposable view of original syntax with bound arguments. The source tree

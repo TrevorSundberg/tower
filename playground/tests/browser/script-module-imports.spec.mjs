@@ -68,10 +68,10 @@ for (const selection of ['bundled', 'standard']) {
 test('the editable script example calls its imported function', async ({page}) => {
   await page.goto('/');
   await page.locator('#project-kind').selectOption('example:script_import');
-  await expect(page.locator('#execution-output')).toHaveText('21\n');
-  await expect(page.locator('#fast-output')).toHaveText('21\n');
-  await expect(page.locator('#llvm-output')).toHaveText('21\n');
-  await expect(page.locator('#script-path option')).toHaveText(['scripts/score.tower']);
+  await expect(page.locator('#execution-output')).toHaveText('1\n20\n4\n99\n');
+  await expect(page.locator('#fast-output')).toHaveText('1\n20\n4\n99\n');
+  await expect(page.locator('#llvm-output')).toHaveText('1\n20\n4\n99\n');
+  await expect(page.locator('#script-controls')).toBeHidden();
 });
 
 for (const grammar of ['ordinary', 'legacy']) {
@@ -112,18 +112,26 @@ for (const grammar of ['ordinary', 'legacy']) {
     try {
       await page.locator('#file').setInputFiles({name:'two.zip',mimeType:'application/zip',
         buffer:Buffer.from(await exportProject(project).arrayBuffer())});
-      await expect.poll(() => page.evaluate(() => window.scriptLaunches)).toEqual(['scripts/score.tower']);
+      if (legacy) await expect.poll(() => page.evaluate(() => window.scriptLaunches)).toEqual(['scripts/score.tower']);
       await expect(page.locator('#script-result')).toBeEmpty();
       await expect.poll(paths).toEqual(all);
-      await expect(choices).toHaveText(['scripts/score.tower','scripts/bonus.tower']);
+      await expect(choices).toHaveText(legacy ? ['scripts/score.tower','scripts/bonus.tower'] : []);
       await expect(service).toHaveCount(1);
       await page.locator('#file-tree').scrollIntoViewIfNeeded();
       await page.screenshot({path:info.outputPath('before-guest.png')});
     } finally { await page.evaluate(() => window.releaseLaunch?.()); }
-    await expect(page.locator('#script-result')).toContainText('value 21');
-    await page.locator('#script-path').selectOption('scripts/bonus.tower');
-    // The second ordinary module has no legacy guest entry point.
-    await expect(page.locator('#script-result')).toContainText('Refused');
+    if (legacy) {
+      await expect(page.locator('#script-result')).toContainText('value 21');
+      await page.locator('#timing-details').evaluate(el => { el.open = true; });
+      await page.locator('#script-path').selectOption('scripts/bonus.tower');
+      await expect(page.locator('#script-result')).toContainText('Refused');
+    } else {
+      await expect(page.locator('#script-controls')).toBeHidden();
+      await expect(page.locator('#execution-error')).toContainText('scalar parameters');
+      await page.locator('#build-targets summary').click();
+      await page.locator('#record-script').uncheck();
+      await page.locator('#build-targets summary').click();
+    }
     await expect.poll(paths).toEqual(all);
     for (const id of ['execution','fast','llvm']) await expect(page.locator('#'+id+'-output')).toHaveText('42\n');
     async function edit(text) {
@@ -142,13 +150,54 @@ for (const grammar of ['ordinary', 'legacy']) {
       : host.replace('import script scripts.score;', 'import scripts.score as score;');
     await edit(one);
     await expect.poll(paths).toEqual(['scripts/bonus.tower','scripts/offset.tower']);
-    await expect(choices).toHaveText(['scripts/bonus.tower']);
+    await expect(choices).toHaveText(legacy ? ['scripts/bonus.tower'] : []);
     await edit(legacy ? one.replace('script import "scripts/bonus.tower" as bonus;', '')
       : one.replace('import script scripts.bonus;', 'import scripts.bonus as bonus;'));
     await expect.poll(paths).toEqual([]);
     await expect(choices).toHaveCount(0);
     await expect(service).toHaveCount(0);
-    expect(await page.evaluate(() => window.scriptLaunches)).toEqual(['scripts/score.tower','scripts/bonus.tower']);
+    expect(await page.evaluate(() => window.scriptLaunches)).toEqual(legacy ? ['scripts/score.tower','scripts/bonus.tower'] : []);
     for (const id of ['execution','fast','llvm']) await expect(page.locator('#'+id+'-output')).toHaveText('42\n');
   });
 }
+test('unchanged saved example upgrades and an edited stdin project survives reopening', async ({page}, info) => {
+  test.setTimeout(90000);
+  await page.goto('/');
+  await expect(page.locator('#status')).toContainText('Complete');
+  const legacy = new URL('../../../scaffolding/examples/script_import/', import.meta.url);
+  const files = await Promise.all(['browser_host.tower','scripts/score.tower','scripts/offset.tower'].map(async path =>
+    ({path,text:await readFile(new URL(path,legacy),'utf8')})));
+  const seed = async () => {
+    await page.evaluate(files => new Promise((resolve,reject) => {
+      const open = indexedDB.open('tower-projects',1);
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const db = open.result, tx = db.transaction('projects','readwrite'), store = tx.objectStore('projects');
+        const id = 'example:script_import', request = store.get(id);
+        request.onsuccess = () => store.put({...request.result, files, stdin:'P0', active:files[0].path});
+        tx.oncomplete = () => { db.close(); localStorage.setItem('tower-project-selected-v1',id); resolve(); };
+        tx.onabort = () => { db.close(); reject(tx.error); };
+      };
+    }),files);
+    await page.reload();
+  };
+  await seed();
+  await expect(page.locator('#execution-output')).toHaveText('1\n20\n4\n99\n');
+  await expect(page.locator('#filename')).toHaveText('main.tower');
+  files[2].text = files[2].text.replace('+ 5','+ 8');
+  const start = Date.now();
+  await seed();
+  await expect(page.locator('#execution-output')).toHaveText('1\n20\n4\n99\n');
+  await page.locator('#project-kind').selectOption({label:'Editable script (saved copy)'});
+  for (const pane of ['execution-error','fast-error','llvm-error'])
+    await expect(page.locator('#'+pane)).toContainText('stdin');
+  await info.attach('cold stdin refusal', {body:JSON.stringify({wallMs:Date.now()-start, error:await page.locator('#execution-error').textContent()})});
+  await expect(page.locator('#script-controls')).toBeHidden();
+  await page.locator('#build-targets summary').click();
+  await page.locator('#record-script').uncheck();
+  await page.locator('#build-targets summary').click();
+  for (const pane of ['execution-output','fast-output','llvm-output']) await expect(page.locator('#'+pane)).toHaveText('24\n');
+  await page.locator('#program-input').fill('Q0');
+  for (const pane of ['execution-output','fast-output','llvm-output']) await expect(page.locator('#'+pane)).toHaveText('25\n');
+  expect((await savedProject(page)).files).toEqual(files);
+});

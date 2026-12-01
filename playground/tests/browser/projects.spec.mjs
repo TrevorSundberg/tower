@@ -72,6 +72,7 @@ for (const optimize of [true,false]) test('Base64 repairs group calls and publis
     previous=encoded;
     await expect(page.locator('#project-output')).toBeHidden();
   }
+  await expect(page.locator('#project-kind option:checked')).toHaveText('Temporal Base64');
   await expect(input).toHaveValue('catdogx');
   for (const [text,entered,reused] of [
     ['catdogx',3,0], ['catdogxy',1,2], ['catdogxyz',1,2], ['catdogxyz',0,3],

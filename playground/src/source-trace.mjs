@@ -48,12 +48,12 @@ export function traceMarks(trace, invocation, path, source) {
   for (const row of trace.rows) {
     if (invocation && row.invocation !== invocation) continue;
     const mode = trace.calls[row.invocation - 1].mode;
-    if (['statement','address'].includes(row.event)) continue;
+    if (row.event === 'address' || (row.event === 'statement' && !trace.mapped)) continue;
     add(row.span, row.event, mode, row.count);
     if (row.body) add(row.body, 'Entered ' + row.event + ' branch', mode, row.count, true);
   }
   return Decoration.set([...spans.values()].map(({span, entry, counts}) => {
-    const title = [...counts].map(([event, n]) => event + ' · full ' + n.full + ' · replay ' + n.replay).join('\n');
+    const title = [...counts].map(([event, n]) => trace.mapped ? event + ' · executed ' + (n.full + n.replay) : event + ' · full ' + n.full + ' · replay ' + n.replay).join('\n');
     if (entry) return Decoration.widget({widget:new BranchEntry(span, title), side:-1}).range(offsets[span.start]);
     return Decoration.mark({class:'tw-executed', attributes:{title,'data-trace-start':String(span.start),
       'data-trace-end':String(span.end)}}).range(offsets[span.start],offsets[span.end]);
