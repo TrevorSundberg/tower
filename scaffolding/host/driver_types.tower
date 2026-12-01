@@ -51,7 +51,7 @@ struct DriverOptions {
     link_executable: bool;
     test_mode: DriverTestMode;
     test_details: bool;
-    hardware_float: bool;
+    float_lowering: FloatLowering;
     test_state: u8*;
     test_oracle: u8*;
     test_runtime: u8*;

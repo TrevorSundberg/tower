@@ -1,0 +1,105 @@
+import tower;
+import bindings;
+import context;
+import import_bindings;
+import text;
+import .compiler.foundation_tags;
+import .library.float_bits;
+
+extern fn LLVMLookupIntrinsicID(name: u8*, length: usize): u32;
+extern fn LLVMGetIntrinsicDeclaration(module: void*, id: u32, types: void**, count: usize): void*;
+extern fn LLVMBuildFAdd(builder: void*, left: void*, right: void*, name: u8*): void*;
+extern fn LLVMBuildFDiv(builder: void*, left: void*, right: void*, name: u8*): void*;
+
+fn scalar_intrinsic(b: Backend*, name: u8*, types: void**, count: usize): void* {
+    return LLVMGetIntrinsicDeclaration(b.module, LLVMLookupIntrinsicID(name, backend_length(name)), types, count);
+}
+
+fn scalar_metadata(b: Backend*, text: u8*): void* {
+    return LLVMMetadataAsValue(b.context, LLVMMDStringInContext2(b.context, text, backend_length(text)));
+}
+
+// Arithmetic and unsigned conversion take a rounding mode. A quiet comparison
+// takes its predicate in the same metadata position. All preserve FP effects.
+fn scalar_constrained(b: Backend*, name: u8*, result: void*, left: void*, right: void*, control: u8*): void* {
+    var types: void*[2] = {result, LLVMTypeOf(left)};
+    var args: void*[4] = {left, right, null, null};
+    var binary = right != null;
+    var count: u32 = binary ? 2 : 1;
+    args[count] = scalar_metadata(b, control);
+    args[count + 1] = scalar_metadata(b, "fpexcept.strict");
+    var fn_ref = scalar_intrinsic(b, name, &types[0], binary ? 1 : 2);
+    b.uses_constrained_float = true;
+    return LLVMBuildCall2(b.builder, LLVMGlobalGetValueType(fn_ref), fn_ref, &args[0], count + 2, "");
+}
+
+fn scalar_float_from_u32(b: Backend*, value: void*, result: void*): void* {
+    if b.x64_gnu {
+        return scalar_constrained(b, "llvm.experimental.constrained.uitofp", result, value, null, "round.dynamic");
+    }
+    return LLVMBuildUIToFP(b.builder, value, result, "");
+}
+
+fn scalar_float_binary(b: Backend*, op: u32, left: void*, right: void*, width: u32): void* {
+    var type = LLVMTypeOf(left);
+    var result: void* = null;
+    var unordered: void* = null;
+    if b.x64_gnu {
+        var name = op == OAdd ? "llvm.experimental.constrained.fadd" : "llvm.experimental.constrained.fdiv";
+        result = scalar_constrained(b, name, type, left, right, "round.dynamic");
+        unordered = scalar_constrained(b, "llvm.experimental.constrained.fcmp", type, result, result, "uno");
+    } else {
+        result = op == OAdd ? LLVMBuildFAdd(b.builder, left, right, "") : LLVMBuildFDiv(b.builder, left, right, "");
+        unordered = LLVMBuildFCmp(b.builder, LLVMFloatPredicate.UNO, result, result, "");
+    }
+    var nan = LLVMConstInt(LLVMIntTypeInContext(b.context, width), float_nan(float_layout(width)), 0);
+    return LLVMBuildSelect(b.builder, unordered, LLVMConstBitCast(nan, type), result, "");
+}
+
+var ScalarMxcsrNearestMasked: u64 = 8064; // 0x1f80, gradual underflow, clear status
+
+fn scalar_mxcsr(b: Backend*, intrinsic: void*, slot: void*, strict: void*): void {
+    var call = LLVMBuildCall2(b.builder, LLVMGlobalGetValueType(intrinsic), intrinsic, &slot, 1, "");
+    LLVMAddCallSiteAttribute(call, BackendFunctionAttributeIndex, strict);
+}
+
+// The function's LLVM context owns these instructions. Before verification,
+// bracket each straight-line group of constrained calls in the same block.
+// Foreign and indirect calls, runtime traps and all control transfers see the
+// incoming MXCSR, including sticky flags. Stack slots are per invocation.
+fn scalar_float_scope_environment(b: Backend*, function: void*): void {
+    var strict = LLVMCreateEnumAttribute(b.context, LLVMGetEnumAttributeKindForName("strictfp", 8), 0);
+    LLVMAddAttributeAtIndex(function, BackendFunctionAttributeIndex, strict);
+    var save = scalar_intrinsic(b, "llvm.x86.sse.stmxcsr", null, 0);
+    var load = scalar_intrinsic(b, "llvm.x86.sse.ldmxcsr", null, 0);
+    var entry = LLVMGetFirstBasicBlock(function);
+    LLVMPositionBuilderBefore(b.builder, LLVMGetFirstInstruction(entry));
+    var saved = LLVMBuildAlloca(b.builder, b.i32, "caller.mxcsr");
+    var normal = LLVMBuildAlloca(b.builder, b.i32, "tower.mxcsr");
+    LLVMBuildStore(b.builder, LLVMConstInt(b.i32, ScalarMxcsrNearestMasked, 0), normal);
+    for (var block = entry; block != null; block = LLVMGetNextBasicBlock(block)) {
+        var active = false;
+        var end = LLVMGetBasicBlockTerminator(block);
+        for (var inst = LLVMGetFirstInstruction(block); inst != null; inst = LLVMGetNextInstruction(inst)) {
+            var constrained = false;
+            if LLVMIsACallInst(inst) != null {
+                LLVMAddCallSiteAttribute(inst, BackendFunctionAttributeIndex, strict);
+                var callee = LLVMGetCalledValue(inst);
+                if LLVMIsAFunction(callee) != null {
+                    var length: usize = 0;
+                    constrained = backend_prefix(LLVMGetValueName2(callee, &length), "llvm.experimental.constrained.");
+                }
+            } else { if inst != end { continue; } }
+            if active != constrained {
+                LLVMPositionBuilderBefore(b.builder, inst);
+                if constrained {
+                    scalar_mxcsr(b, save, saved, strict);
+                    scalar_mxcsr(b, load, normal, strict);
+                } else {
+                    scalar_mxcsr(b, load, saved, strict);
+                }
+                active = constrained;
+            }
+        }
+    }
+}

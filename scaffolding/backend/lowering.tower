@@ -6,6 +6,7 @@ import foreign_api;
 import foreign_reader;
 import foreign_symbol;
 import pipeline;
+import scalar_float;
 import temporal_scalar;
 import codegen_types;
 import observation_types;
@@ -14,9 +15,6 @@ import .compiler.foundation_tags;
 import .compiler.foundation_types;
 import .library.vector;
 import .library.float_bits;
-
-// LLVMAttributeFunctionIndex in the C API (the unsigned all-ones sentinel).
-var BackendFunctionAttributeIndex: u32 = ~convert(u32, 0);
 
 fn backend_type(b: Backend*, t: FoundationType*): void* {
     if t.pointers != 0 || t.scalar == SFunction {
@@ -74,16 +72,20 @@ fn backend_float_helper(b: Backend*, name: u8*, count: u32, binary: bool): void*
 }
 
 fn backend_float_conversion(b: Backend*, n: FoundationNode*, from: FoundationType*, value: void*): void* {
-    if b.hardware_float && semantic_float(from) && semantic_float(&n.type) {
+    if b.float_lowering == FloatLowering.Hardware && semantic_float(from) && semantic_float(&n.type) {
         var converted = LLVMBuildFPCast(b.builder, value, backend_type(b, &n.type), "");
         // Numeric conversion canonicalizes even same-width NaNs. A bitcast preserves their payload.
         var unordered = LLVMBuildFCmp(b.builder, LLVMFloatPredicate.UNO, value, value, "");
         var canonical = backend_constant(b, &n.type, float_nan(float_layout(semantic_width(&n.type))));
         return LLVMBuildSelect(b.builder, unordered, canonical, converted, "");
     }
-    if b.hardware_float && from.scalar == SU32 && from.pointers == 0 && from.record == null
+    if b.float_lowering == FloatLowering.Hardware && from.scalar == SU32 && from.pointers == 0 && from.record == null
         && n.type.scalar == SF32 && n.type.pointers == 0 {
         return LLVMBuildUIToFP(b.builder, value, backend_type(b, &n.type), "");
+    }
+    if b.float_lowering == FloatLowering.Automatic && from.scalar == SU32 && from.pointers == 0 && from.record == null
+        && semantic_float(&n.type) {
+        return scalar_float_from_u32(b, value, backend_type(b, &n.type));
     }
     var raw = backend_float_bits(b, value, from);
     if n.type.scalar == SBool {
@@ -546,7 +548,10 @@ fn backend_expression(b: Backend*, entity: void*): void* {
     }
     var right = backend_expression(b, n.right);
     if semantic_float(from) {
-        if b.hardware_float && from.scalar == SF32 {
+        if b.float_lowering == FloatLowering.Automatic && (n.op == OAdd || n.op == ODiv) {
+            return scalar_float_binary(b, n.op, a, right, semantic_width(from));
+        }
+        if b.float_lowering == FloatLowering.Hardware && from.scalar == SF32 {
             var predicate = backend_float_predicate(n.op);
             if predicate != LLVMFloatPredicate.False {
                 var comparison = LLVMBuildFCmp(b.builder, predicate, a, right, "");
@@ -1176,6 +1181,10 @@ export fn backend_lower(b: Backend*, root: void*, functions: void**, count: usiz
             else {
                 LLVMBuildUnreachable(b.builder);
             }
+        }
+        if b.uses_constrained_float {
+            scalar_float_scope_environment(b, function);
+            b.uses_constrained_float = false;
         }
         i++;
     }
