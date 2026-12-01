@@ -216,7 +216,7 @@ pages. Every recorded direct draw gets a distinct slot. The queue fence
 precedes page retirement. An indirect draw still copies its GPU-produced bases
 from the command buffer.
 
-After preparing the indirect cases, run `bash scaffolding/tests/d3d12/prepare_direct.sh build/msvc_cases`.
+After preparing the indirect cases, run `bash scaffolding/tests/d3d12/prepare_direct.sh build/msvc_cases`. It uses the development driver at `build/native_host/towerc` to compile the instance-aware vertex stage. Set `TOWER_SHADER_COMPILER` to use a driver built from the same source at another path.
 The Windows tooling workflow runs `check_direct.ps1` after compiling the
 Tower-derived shaders. In both saved and generated layouts it interleaves four
 indirect draws with 516 direct draws, crosses two page boundaries, and compares

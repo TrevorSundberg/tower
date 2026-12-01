@@ -3,7 +3,7 @@ import shared_sample;
 import library.graphics.gpu;
 import library.graphics.d3d12.frame;
 
-export fn check_direct_bases(pass: GpuRenderPass*, command: GpuBuffer*, offset: u64): void {
+export fn check_direct_bases(pass: GpuRenderPass*, command: GpuBuffer*, offset: u64, instances: u32): void {
     var f = bits(D3D12Frame*, pass);
     var columns: i32 = 260;
     var draw_count: usize = 0;
@@ -20,7 +20,7 @@ export fn check_direct_bases(pass: GpuRenderPass*, command: GpuBuffer*, offset: 
             else {
                 var first: u32 = col % 2 == 0 ? 4 : 0;
                 var base: u32 = col % 4 >= 2 ? 7 : 0;
-                gpu_draw(pass, 3, 1, first, base);
+                gpu_draw(pass, 3, instances, first, base);
                 draw_count++;
             }
         }

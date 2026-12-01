@@ -22,6 +22,8 @@ on:
       - 'scaffolding/examples/shader_vertex_color/raster_oracle.tower'
       - 'scaffolding/examples/shader_vertex_color/webgpu/fixture.tower'
       - 'scaffolding/examples/shader_vertex_color/webgpu/*.bin'
+      - 'scaffolding/backend/spirv_compute.tower'
+      - 'scaffolding/examples/shader_indirect/shaders/instance_vertex.tower'
       - 'scaffolding/examples/shader_indirect/shaders/flat_fragment.tower'
       - 'scaffolding/examples/playground_indirect/main.tower'
       - 'scaffolding/examples/shader_indirect/shaders/*.spv'
@@ -80,6 +82,7 @@ jobs:
             build/msvc_cases/*.obj
             build/msvc_cases/*.c
             build/msvc_cases/*.hlsl
+            build/msvc_cases/instance_vertex.spv
             build/msvc_cases/*.reflect.json
             build/msvc_cases/oracles/*.rgba
             build/msvc_cases/oracles/*.bin
