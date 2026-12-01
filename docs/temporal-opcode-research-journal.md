@@ -175685,3 +175685,129 @@ The manager verified 227 indexed members of the c69a4683 packet, SHA-256 a752b53
 The raw four-worker comparisons on desktop and mobile returned equal tower, llvm and cross module hashes and sizes for each full and indexed pair. The comment output was 4 and the XOR-to-OR output was 7. Each fresh indexed build fetched the index and 23 objects after startup. On a later unchanged same-tab build the records show 25 compiler unit entries, zero links and reuse of validation. The evidence for first-edit reuse does not establish reuse of those 25 same-tab compilations.
 
 The deployment diff at 707ded07 adds the qualification record to the manifest. The previous 183 asset entries are identical. The manager compared every asset hash in the candidate loopback verifier report with the candidate manifest and matched the report's manifest digest to the Git blob bytes. At review the custom domain served 14917220 and the index URL returned HTTP 404. Live first-edit qualification requires delivery of a containing Jenkins archive.
+
+### Standalone guarded compute through the ordinary project runner
+
+Rendering assignment `4cc61b3c`, host 11. Acceptance required the complete
+304-byte packet from a native CPU call, a Vulkan dispatch and a nonfallback
+browser dispatch to agree for the original Tower function, an arithmetic edit
+and restoration. A malformed edit had to identify the source location before
+submission. The first pull encountered an already integrated D3D12 change.
+Comparing local `71473527` with upstream `6c9b5cea` confirmed the same source
+patch and the journal's move. Skipping the duplicate preserved the newer
+Windows workflow. The implementation is `094b22a7` on `ab687a0a`.
+
+The input manifest supplied one receipt and specified no individual required
+members. Archive SHA-256 `aa884b950cf5a5a66fc398b12dec872687cf7af07a17ea6c670c6be8158f864f`
+and all 217 indexed members passed. Receipt 2662fdf1 qualified eight distinct
+stock stages. The subsequent manager review had emitted `mix_word` at both
+multipliers. Neither exercised this edited 304-byte packet on both devices.
+As a separate control, the retained CPU oracle and row copier matched the
+authorized files from `3dd5f11f` following `a580e70a`. Their SHA-256 values
+were `eafff14f025e76b67a99b7f8e79a72fb89691d10034f496390b5e2fe4e456b66` and
+`18284e64a400afa23f2c8427d3cbdb5223a2a2d073e96960e6ee9d85d2ba763b`.
+The rebuilt CPU control reproduced the two RGBA8 rows at pitch 12 with
+guards and rejected short pitch, span and source. The word-transform workload
+has buffer output only.
+
+**Entry and provider.** The original HTML loaded one JavaScript driver, a
+Naga-generated WGSL file and two fixtures. The caller audit found its
+Playwright observer, checksums and example documentation. The stock catalog
+used separate projects. From `scaffolding/examples/shader_compute/webgpu`,
+`bash package.sh /tmp/compute.zip` now packages only ordinary sources and
+project metadata. Playground Open and Execute run `webgpu/main.tower`.
+Its relative import and stage manifest both resolve to the one shared
+`transforms.tower`. The application initializes the packet, chooses the
+pipeline, binds exactly nine words, dispatches (9,1,1), copies the whole
+allocation, registers the expected bytes and submits. The direct provider
+uses shared JavaScript for WebIDL, handles, queue completion and mapping.
+The source ZIP has no precompiled guest or shader. The native CLI links the
+same application to the common Vulkan provider and writes the mapped bytes.
+
+Previously the browser provider tested for a bitmap before checking buffers,
+and the Vulkan provider could submit only a rendered swapchain image.
+`gpu_begin_commands` and `gpu_submit` support a surface-free batch.
+Vulkan orders compute writes before transfer reads for storage buffers with
+copy-source usage. The first native run flagged a command pool created without
+individual command buffer reset. Using the reset flag required by the common
+begin operation eliminated the validation error. An early native host
+experiment also confirmed that the compiler rejects a foreign aggregate
+argument. A program-owned pointer now borrows the frame on the single native
+recording thread, and the owner clears it on exit.
+
+**Hardware results.** The device was the NVIDIA GeForce RTX 4060 Ti, driver
+620.73.04, PCI device 0x2805. Chromium 159.0.8154.6 reported Vulkan and
+`isFallbackAdapter=false`. Native Vulkan reported a discrete GPU, queue family
+0 index 0 and UUID `b19c442c295158d9dda54afd59491e5c`. Every healthy browser
+run recorded one submit, queue completion, map and release. Each native run
+signaled its fence before reading host-coherent staging memory and reported
+zero validation warnings/errors. Both sides bound 36 bytes at offset 256 in
+group/set 0, binding 0. Both guards survived. All three implementations and
+the restored source matched these full-packet SHA-256 values.
+
+| Packet | SHA-256 | Active little-endian u32 words in hexadecimal |
+| --- | --- | --- |
+| Input | `758a2668228acfd805009fb9a3eae6fd1298d7aa9f46e2900a60a3696b0a16bd` | 00000000 00000001 00000007 0000002a 00000100 7fffffff 80000000 fffffffe ffffffff |
+| Original and restored | `d8c1664cce6b95e98a467528ee35cd26581f3a7272985190d45204df8869215b` | 00000011 00000000 000000aa 000002df 00001111 80000022 80000011 00000033 00000022 |
+| Edited 17 to 19 | `000ce322b2ba7f428bf261af3fa0bbedd84c5b636d70e579912f2dc9f69099de` | 00000011 00000006 00000094 00000373 00001311 8000003c 80000011 ffffffcf 0000003c |
+
+The checked SPIR-V pair was `0eca6fd3…` / `ea4f68a5…`. WGSL observed at
+`createShaderModule` was `ca64c430…` / `56874d03…`, matching the manager's
+earlier emission-only hashes. Restoration reproduced both modules. The
+malformed multiplier expression failed in both compilers at
+`transforms.tower:4:23` (browser byte offset 71). The dedicated worker made
+zero shader modules and zero submissions. Deliberately changing the CPU
+expectation instead produced the device readback diagnostic at byte 256,
+expected 18, received 17, followed by device release. Graph, Fast and Wasm
+also returned all three complete packets in the normal comparison UI. An early
+observer accumulated dispatches across reused workers. Resetting the observer
+for each request yielded one dispatch and one submission per backend.
+
+**Commands and measurements.** The Linux bootstrap `022e5350…`, LLVM 19.1.7,
+GNU ld, Vulkan SDK 1.4.328.1, Node 24.22.3 and a single desktop Chromium
+session ran on a Xeon E5-2676 v3 (24 logical CPUs, quota 11.52). The README
+contains the native make, SPIR-V validation, CPU comparator, ZIP and browser
+checker commands. Builds ran with two make slots and one Tower job per unit.
+A scratch SDK independently touched the guest, host, oracle, transform,
+compiled runtime, Vulkan loader, libatomic and selected runtime IR. Each
+affected executable relinked once and the next make query was clean. Touching
+the runtime IR left all four application/provider objects clean.
+
+The timing lock serialized profiling. Six old-page runs and six project runs
+used the same nine input words and verified each output. The original page's
+first navigation through readback took 409 ms. The next five had a 132 ms
+median. From enabled Execute to the dedicated worker reply the new project
+took 2301 ms first, 145 ms second, and a 165 ms median over the five repeats.
+These entry timings include different UI and compilation work. Median warm
+queue submit-to-completion was 5.20 ms and 5.07 ms respectively. A separate
+Playwright-click series included UI waits of up to 3.1 s. The old six-run
+process took 1.76 s wall, 1.12/0.21 s user/system, maximum RSS 141648 KiB.
+The six-run project session including startup and UI waits took 16.84 s,
+6.72/1.91 s, maximum RSS 175568 KiB. These RSS values are GNU time's process
+maxima. The retained-compiler workflow from 2662fdf1 compiled the same guest
+and stage six times: 966 ms first, 187 ms second, 176 ms warm median, same
+guest/WGSL hashes, 32 MiB Wasm memory, peak Node RSS 272228 KiB. The six
+fresh native processes took 0.21–0.24 s and 122256–123400 KiB peak RSS with
+validation enabled. The fixed nine-word dispatch gives no large-grid scaling
+measurement.
+
+**Coverage and integration.** Native ASan/LSan instrumented the application,
+provider and selected Tower runtime and completed the original packet.
+Instrumentation calls in `gpu_submit` and the executable link maps accompany
+the evidence. GCC's TSan library lacked LLVM 19 memory interceptors. The
+matching LLVM TSan library linked and then crashed in a secondary thread
+before returning a packet (exit 66). Source-level Tower UBSan and race
+freedom are unverified. Three additional desktop regressions passed, including
+custom WGSL preservation through reopen/export, ordinary saved-project
+execution and multi-frame readback.
+
+The paired checked-shader release arrived during this assignment. Local replay
+used its actual LLVM reactor (compressed `e5a44dd2…`, expanded `d9c6f917…`),
+without a reactor or catalog build. All 183 asset hashes of Pages `707ded07`
+verified before staging the changed JS and editable provider. The merged
+native matrix, dedicated worker and three comparison backends all passed.
+The final rebase added a separate compiler-edit test and journal entry only.
+On the live custom domain the receipt still identified `14917220`. Integration
+requires the rendering manager to publish the surface-free provider and
+bitmap-optional worker/UI with the checked shader release from `95b2e936`.
+The manager owns hosted and Jenkins verification for that publication.
