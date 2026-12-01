@@ -169990,3 +169990,29 @@ Touching the merged object, runtime object, SDL library, loader, libatomic and s
 The repository instrument_llvm tool instrumented the 49 definitions in the merged optimized guest/provider module. The map identifies runtime.o's Tower allocator and libc. GPU execution, SDL and the native driver remain outside Tower instrumentation. Address checking completed with matching pixels. Unfiltered LeakSanitizer exited 1 after the same pixel check with 9,447 bytes in 13 allocations. Loader maps place the immediate allocating callers in NVIDIA glcore, the validation layer and libstdc++. Whole-process leak qualification remains open. Seven final TSan launches failed the pre-main personality request. The eighth terminated with a fatal read at address 0x1048 and its program counter in libclang_rt.tsan-x86_64.so. This supplies no successful thread-sanitized frame. Source-level Tower UBSan is unavailable. The source bundle, commands, object/disassembly comparisons, shader resources, raw readback, failures and dependency checks are in the worker handoff. The manager retains main/Pages/Jenkins publication.
 
 Final integration base e31311dd35d08bc1bb93b9a3edb2cac03f21d58d adds the Draw/browser shared-call handoff. Rebased implementation 3594f56fb65c1e6455282da043d6e51e12418933 has the same provider, neutral script, build inputs and window sources as ddf698c7. The graphics library README now links the native run. The worker uses the frozen canonical gpu.tower and gpu_readback.tower signatures for the manager's f3283a66 coordination.
+
+### Opening Base64 with the deployed editor
+
+On December 1 at 04:51 UTC, the custom domain served revision 7d546048.
+Its catalog still listed Fare and Byte Inspector. The distribution at
+26351503 contains the two-file Base64 project. Jenkins #179 used abed75db
+and failed on the retired fixture directory before packaging. The
+packaging fix is on main at b4668bed. The Pages workflow for b0215100
+skipped publication.
+
+Used the editor's ZIP exporter to make an openable copy of the candidate
+project with the deployed editor's 62 library modules and default input
+`catdogx`. Compared the exporter and reader to the served app source map
+and verified every library against the hosted asset manifest. Reopening
+the 815,591-byte ZIP restored the source bytes, order, active file, stdin
+and library baseline. The staged conversation attachment has SHA-256
+`8961f4e08dd78949ba6fceff87ef7ca2b8baf3b3f9c4e244d3148d55ab9e7749`.
+
+Node 24 ran the reopened sources with the Graph and LLVM reactors fetched
+from the custom domain. Both reactor hashes matched the deployed manifest.
+Graph, LLVM-optimized Fast and LLVM/Wasm each matched reference output
+for the default input, appending `y`, substituting `catdigx`, and empty
+stdin. Each input started a fresh execution. Browser interaction and
+selective replay on a containing release remain open. This entry records
+qualification and delivery of an archive and makes no runtime or
+performance change.
