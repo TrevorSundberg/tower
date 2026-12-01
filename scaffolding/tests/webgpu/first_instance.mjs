@@ -53,6 +53,7 @@ try {
   });
   await page.goto(new URL('capabilities.json',site).href);
   const cases = mode === 'parent' ? ['stock','signature'] : mode === 'stock' ? ['stock'] : ['stock','direct1','mixed1','direct3','mixed3'];
+  if (location) cases.push('mismatch');
   let adapter;
   for (const which of cases) {
     if (which === 'mixed3' && !adapter.adapterFeatures.includes('indirect-first-instance')) {
@@ -70,7 +71,7 @@ try {
       const files = stock.files;
       if (which !== 'stock') {
         files.find(file => file.path === 'flat_vertex.tower').text = vertex;
-        if (fragment) files.find(file => file.path === 'flat_fragment.tower').text = fragment;
+        if (fragment && which !== 'mismatch') files.find(file => file.path === 'flat_fragment.tower').text = fragment;
         if (which !== 'signature') {
           let text = main;
           if (which.endsWith('1')) text = text.replace('instances: u32 = 3','instances: u32 = 1')
@@ -106,6 +107,11 @@ try {
     await writeFile(join(output,which+'.json'),JSON.stringify(record,null,2)+'\n');
     if (which === 'signature') {
       assert.match(result.error ?? '',/expected exported fn\(i16, position\*\): void/);
+      continue;
+    }
+    if (which === 'mismatch') {
+      assert.match(result.error ?? '',/flat_vertex outputs flat u32 at 15, flat_fragment requires flat u32 at 0/);
+      assert.equal(record.trace.direct + record.trace.indirect, 0);
       continue;
     }
     assert.ifError(result.error);
