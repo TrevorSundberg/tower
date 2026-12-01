@@ -1,10 +1,10 @@
 import tower;
+import pipeline;
 import library.graphics.vulkan.counted_capture;
 import library.graphics.vulkan.counted_abi;
 import library.graphics.vulkan.readback_abi;
 import library.graphics.vulkan.readback_clear;
 import library.graphics.vulkan.readback_device;
-import library.graphics.vulkan.shader_module;
 import library.graphics.vulkan.counted_pipeline;
 import library.graphics.vulkan.counted_record;
 import library.graphics.vulkan.counted_device;
@@ -18,8 +18,6 @@ import library.graphics.vulkan.bound_buffer;
 import library.bytes;
 import host.driver_files;
 
-var FixtureGroup: u32 = 3;
-var FixtureBinding: u32 = 23;
 var PayloadWords: usize = 4;
 var MaxUpdateBytes: usize = 65536; // vkCmdUpdateBuffer command limit.
 var ShaderRead: u32 = 32;
@@ -39,35 +37,11 @@ fn run(instance: VkInstanceHandle*, r: Replay*): bool {
     if !readback_create_device(physical, VkComputeQueue, "no compute queue", null, &ctx) { return false; }
     var device = ctx.device;
     defer vkDestroyDevice(device, null);
+    var empty: VkDescriptorSetLayoutHandle* = null;
+    defer vkDestroyDescriptorSetLayout(device, empty, null);
     var p: CountedPipelines = default;
     defer counted_destroy_pipelines(device, &p);
-    var info: VkDescriptorSetLayoutCreateInfo = {sType: VkSetLayoutTag, ..default};
-    var empty: VkDescriptorSetLayoutHandle*;
-    if !vk_ok("empty layout", vkCreateDescriptorSetLayout(device, &info, null, &empty)) { return false; }
-    defer vkDestroyDescriptorSetLayout(device, empty, null);
-    var binding: VkDescriptorSetLayoutBinding = {binding: FixtureBinding, descriptorType: VkDescriptorStorageBuffer,
-        descriptorCount: 1, stageFlags: VkComputeShader, ..default};
-    info.bindingCount = 1;
-    info.pBindings = &binding;
-    var storage_layout: VkDescriptorSetLayoutHandle*;
-    if !vk_ok("storage layout", vkCreateDescriptorSetLayout(device, &info, null, &storage_layout)) { return false; }
-    p.bindings = storage_layout;
-    var sets: VkDescriptorSetLayoutHandle*[FixtureGroup + 1];
-    for (var i: u32 = 0; i < FixtureGroup; i++) { sets[i] = empty; }
-    sets[FixtureGroup] = p.bindings;
-    var layout: VkPipelineLayoutCreateInfo = {sType: VkPipelineLayoutTag, setLayoutCount: FixtureGroup + 1, pSetLayouts: &sets[0], ..default};
-    var pipeline_layout: VkPipelineLayoutHandle*;
-    if !vk_ok("pipeline layout", vkCreatePipelineLayout(device, &layout, null, &pipeline_layout)) { return false; }
-    p.layout = pipeline_layout;
-    var module: VkShaderModuleHandle* = null;
-    var made = vk_create_shader_module(device, bits(u32*, r.module.data), r.module.length / sizeof(u32), &module);
-    if !made.called { return vk_failure("invalid shader module inputs"); }
-    if !vk_ok("create shader", made.result) { return false; }
-    defer vkDestroyShaderModule(device, module, null);
-    var pipeline: VkComputePipelineCreateInfo = {sType: VkComputePipelineTag, layout: p.layout,
-        stage: {sType: VkShaderStageTag, stage: VkComputeShader, module: module, pName: "main", ..default}, ..default};
-    if !vk_ok("compute pipeline", vkCreateComputePipelines(device, null, 1, &pipeline, null, &p.compute)) { return false; }
-
+    if !indexed_pipeline(device, &r.module, &p, &empty) { return false; }
     var buffer: BoundBuffer = default;
     if !vk_create_bound_buffer(&ctx, &buffer, convert(u64, r.packet.length), VkStorageBufferUsage | VkTransferDstUsage,
         VkHostVisible, {create: "storage buffer", bind: "bind host-visible memory"}) { return false; }
