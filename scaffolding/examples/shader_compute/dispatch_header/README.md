@@ -139,9 +139,18 @@ records timings, hardware identities, readback hashes and sanitizer limits.
 
 ## Execute the saved Playground project
 
-On a distribution containing this compiler, open `dispatch-header.zip` with
-**Open**, turn off automatic execution, and press **Execute**. The archive
-contains both checked shaders and the [Tower application](main.tower). One
+The [saved compatibility fixture](../../../../playground/tests/fixtures/dispatch-header.zip)
+captures a project from the Playground's named-asset API. Its legacy
+stage descriptors and compiled WGSL are part of the test input. The editable
+shader sources are [words.tower](words.tower) and [controls.tower](controls.tower).
+The archive SHA-256 is
+`b472930910b19103df40e0b3462be032785a3e802362f53e8515c67b12332924`.
+The recorded cache hit requires the matching shader registry and compiler.
+Receipt `a59801b1-a23a-4449-b722-909d6c0abb2b` contains the tested
+Pages bundle at `9103ddd576c7b532d45b15d5f83352e05dbc79f3` and its replay commands.
+
+On that distribution, use **Open** to load the fixture, turn off automatic
+execution and press **Execute**. One
 submission runs each entry against the first 16 fixed inputs from the CPU
 fixture. Each dispatch binds all 256 storage bytes at 3:23 and copies 16
 bytes into a separate 32-byte indirect buffer at offset 8. After queue
@@ -174,7 +183,7 @@ for stage in header control; do
   head -c $((16 * 288)) "$edited/$stage.expected" >> "$evidence/edited.cpu"
 done
 node scaffolding/examples/shader_compute/webgpu_check.mjs http://127.0.0.1:4173/ \
-  playground/dist/dispatch-header.zip "$evidence" --dispatch-header
+  playground/tests/fixtures/dispatch-header.zip "$evidence" --dispatch-header
 ```
 
 The replay opens the archive in a fresh browser context. It checks a packaged
