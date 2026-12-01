@@ -1,56 +1,118 @@
-// Run the served example in a fresh Chromium process and save its actual module and readback.
-import {chromium} from '../../../playground/node_modules/playwright/index.mjs';
-import {mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
+// Hardware qualification of the normal Open / Execute project path.
+import assert from 'node:assert/strict';
+import {mkdir, readFile, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import {tmpdir} from 'node:os';
+import {chromium} from '../../../playground/node_modules/playwright/index.mjs';
+import {outputText} from '../../../playground/tests/browser/output-text.mjs';
+import {traceFrameResources} from '../../../playground/tests/browser/frame-readback-trace.mjs';
 
-const [url, out, mode] = process.argv.slice(2);
-if (!url || !out || !['defaults', 'hardware', 'wrong-binding'].includes(mode))
-  throw Error('Expected URL OUTPUT_DIRECTORY defaults|hardware|wrong-binding');
-await mkdir(out, {recursive: true});
-const args = ['--no-sandbox', '--disable-dev-shm-usage', '--disable-background-networking',
-  '--no-first-run', '--remote-debugging-pipe', '--no-startup-window'];
-if (mode !== 'defaults') args.push('--enable-unsafe-webgpu', '--enable-webgpu-developer-features',
-  '--ignore-gpu-blocklist', '--enable-features=Vulkan', '--disable-vulkan-surface', '--use-angle=vulkan');
-const profile = await mkdtemp(join(tmpdir(), 'tower-compute-'));
-args.push('--user-data-dir=' + profile);
-const executablePath = process.env.CHROMIUM;
-console.log(JSON.stringify({mode, executablePath, args, icd: process.env.VK_DRIVER_FILES}));
-let browser;
-try {
-  browser = await chromium.launch({executablePath, headless: false, ignoreDefaultArgs: true, args});
-  const cdp = await browser.newBrowserCDPSession();
-  const {gpu} = await cdp.send('SystemInfo.getInfo');
-  await writeFile(join(out, 'gpu.json'), JSON.stringify(gpu, null, 2));
-  console.log(JSON.stringify(await cdp.send('Browser.getVersion')));
-  const page = await browser.newPage();
-  const errors = [];
-  page.on('pageerror', e => errors.push(e.message));
-  await page.addInitScript(wrong => {
-    if (!navigator.gpu) return;
-    const module = GPUDevice.prototype.createShaderModule;
-    GPUDevice.prototype.createShaderModule = function(descriptor) {
-      window.consumed = descriptor.code;
-      return module.call(this, descriptor);
+const [url, archive, out] = process.argv.slice(2);
+if (!out) throw Error('Usage: webgpu_check.mjs PLAYGROUND_URL SOURCE.zip EVIDENCE_DIRECTORY');
+await mkdir(out, {recursive:true});
+const browser = await chromium.launch({executablePath:process.env.CHROMIUM, args:[
+  '--enable-unsafe-webgpu','--enable-webgpu-developer-features','--ignore-gpu-blocklist',
+  '--enable-features=Vulkan','--disable-vulkan-surface','--use-angle=vulkan']});
+
+// Observe the descriptors passed to the browser, the shader actually used and
+// the terminal worker reply. All dispatch and submission still come from the guest.
+function observeCompute() {
+  const probe = {bindings:[], dispatches:[], shaders:[], renders:0, submits:0};
+  function observe(type, name, call) {
+    const original = type.prototype[name];
+    type.prototype[name] = function(...args) {
+      call(this,...args);
+      return original.apply(this,args);
     };
-    if (wrong) {
-      const group = GPUDevice.prototype.createBindGroup;
-      GPUDevice.prototype.createBindGroup = function(descriptor) {
-        const [entry] = descriptor.entries;
-        return group.call(this, {...descriptor, entries: [{...entry, binding: 1}]});
-      };
-    }
-  }, mode === 'wrong-binding');
-  await page.goto(url);
-  const result = await page.evaluate(() => window.computeResult);
-  await writeFile(join(out, 'trace.json'), JSON.stringify(result, null, 2));
-  const code = await page.evaluate(() => window.consumed);
-  if (code !== undefined) await writeFile(join(out, 'consumed.wgsl'), code);
-  console.log(JSON.stringify(result.events));
-  if (errors.length) throw Error(errors.join('\n'));
-  if (result.error) throw Error(result.error);
-  await writeFile(join(out, 'readback.bin'), Buffer.from(result.bytes));
-} finally {
-  await browser?.close();
-  await rm(profile, {recursive: true, force: true});
+  }
+  const uploads = new WeakMap();
+  const mappedRange = GPUBuffer.prototype.getMappedRange;
+  GPUBuffer.prototype.getMappedRange = function(...args) {
+    const range = mappedRange.apply(this,args);
+    if (this.usage & GPUBufferUsage.STORAGE) uploads.set(this,new Uint8Array(range));
+    return range;
+  };
+  observe(GPUBuffer,'unmap',buffer => {
+    if (uploads.has(buffer)) probe.upload = Array.from(uploads.get(buffer));
+  });
+  observe(GPUDevice,'createBindGroup',(device,d) => {
+    const info = device.adapterInfo;
+    probe.adapter = Object.fromEntries(['vendor','description','device','backend','driver','isFallbackAdapter'].map(k => [k,info[k]]));
+    for (const {binding,resource} of d.entries) probe.bindings.push([binding,resource.offset,resource.size]);
+  });
+  observe(GPUDevice,'createShaderModule',(_,d) => probe.shaders.push(d.code));
+  observe(GPUComputePassEncoder,'dispatchWorkgroups',(_,x,y,z) => probe.dispatches.push([x,y,z]));
+  observe(GPUCommandEncoder,'beginRenderPass',() => probe.renders++);
+  observe(GPUQueue,'submit',() => probe.submits++);
+  const send = self.postMessage.bind(self);
+  self.postMessage = (data,...rest) => send(data.summary || data.error ? {...data,probe} : data,...rest);
 }
+try {
+  const page = await browser.newPage();
+  await page.context().route('**/graphics-worker.js', async route => {
+    const response = await route.fetch();
+    await route.fulfill({response,body:'(' + observeCompute + ')();\n(' + traceFrameResources + ')();\n' + await response.text()});
+  });
+  await page.addInitScript(() => {
+    window.replies = [];
+    window.Worker = class extends Worker {
+      constructor(...args) {
+        super(...args);
+        this.addEventListener('message',({data}) => {
+          if (data.probe) window.replies.push({probe:data.probe,events:data.frameEvents ?? [],summary:data.summary,
+            error:data.error,file:data.errorFile,offset:data.errorOffset});
+        });
+      }
+    };
+  });
+  await page.goto(url);
+  await page.waitForFunction(() => document.querySelector('#status').textContent.includes('Complete'));
+  await page.locator('#auto-execute').uncheck();
+  await page.locator('#file').setInputFiles(archive);
+  await page.waitForFunction(() => document.querySelector('#project-kind option:checked').textContent === 'Guarded word transform');
+  await page.locator('#build-targets summary').click();
+  for (const id of ['interpreter','fast','wasm']) await page.locator('#target-' + id).uncheck();
+  await page.locator('#build-targets summary').click();
+  await page.locator('#file-tree button[data-path="transforms.tower"]').click();
+  const original = await outputText(page,'editor');
+  assert.ok(original.includes('x * 17'));
+  const cases = [['original',original],['edited',original.replace('x * 17','x * 19')],
+    ['malformed',original.replace('x * 17','x * )')],['restored',original]];
+  for (const [index,[name,source]] of cases.entries()) {
+    if (index) {
+      await page.locator('#editor .cm-content').click();
+      await page.keyboard.press('ControlOrMeta+a');
+      await page.keyboard.insertText(source);
+    }
+    const start = performance.now();
+    await page.locator('#execute').click();
+    await page.waitForFunction(n => window.replies.length > n,index,{timeout:60000});
+    const receipt = await page.evaluate(i => window.replies[i],index);
+    receipt.elapsedMs = performance.now()-start;
+    await writeFile(join(out,name+'.json'),JSON.stringify(receipt,null,2));
+    const {probe,events} = receipt;
+    if (name === 'malformed') {
+      assert.equal(probe.submits,0);
+      assert.equal(receipt.file,'transforms.tower');
+      assert.match(receipt.error,/transforms\.tower:4:\d+/);
+      continue;
+    }
+    assert.equal(receipt.error,undefined);
+    assert.equal(receipt.summary,'Compute submission complete');
+    assert.equal(probe.adapter.isFallbackAdapter,false);
+    assert.deepEqual(Buffer.from(probe.upload),await readFile(join(out,'input.bin')));
+    assert.equal(probe.submits,1);
+    assert.equal(probe.renders,0);
+    assert.deepEqual(probe.bindings,[[0,256,36]]);
+    assert.deepEqual(probe.dispatches,[[9,1,1]]);
+    assert.equal(probe.shaders.length,1);
+    const done = events.findIndex(e => e.op === 'queue done');
+    const read = events.findIndex(e => e.op === 'read');
+    const submitted = events.findIndex(e => e.op === 'submit');
+    assert.ok(submitted >= 0 && done > submitted && read > done);
+    const packet = Buffer.from(events[read].value);
+    assert.equal(packet.length,304);
+    await writeFile(join(out,name+'.wgsl'),probe.shaders[0]);
+    await writeFile(join(out,name+'.webgpu'),packet);
+    assert.deepEqual(packet,await readFile(join(out,name+'.cpu')));
+  }
+} finally { await browser.close(); }

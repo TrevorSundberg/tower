@@ -710,7 +710,7 @@ function execute(freshProgram = true) {
             if (graphics) panel.textContent = summary;
           }
           catch (error) { fail(error.message); return; }
-        } else data.graphicsFrame.bitmap.close();
+        } else data.graphicsFrame.bitmap?.close();
       }
       if (data.stream) runnerPanes.get(backend).showStream(runner.output,data.stream);
       else if (data.streamStatus) runnerPanes.get(backend).streamStatus(data.streamStatus);

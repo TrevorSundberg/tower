@@ -34,9 +34,11 @@ self.onmessage = async ({data}) => {
       frame = await gpu.finish(result?.status === 'done');
     }
     if (result.status === 'error') throw Object.assign(Error(result.error), result);
-    if (!frame) throw Error('The program finished without submitting a WebGPU frame');
+    if (!frame) throw Error('The program finished without submitting WebGPU commands');
+    const transfers = frame.bitmap ? [frame.bitmap] : [];
+    if (data.cacheable) transfers.push(compiled.wasm.buffer);
     postMessage({...frame, output:result.output, outputTruncated:result.outputTruncated,
-      compiled:data.cacheable ? compiled : undefined}, data.cacheable ? [frame.bitmap,compiled.wasm.buffer] : [frame.bitmap]);
+      compiled:data.cacheable ? compiled : undefined}, transfers);
   } catch (error) {
     postMessage({error:error.message, errorFile:error.errorFile, errorOffset:error.errorOffset});
   }

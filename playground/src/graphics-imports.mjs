@@ -118,7 +118,9 @@ export async function openGraphics(compiledShaders) {
       return handle(context.getCurrentTexture());
     }),
     browser_capture:raw(() => {
-      const image = canvas.transferToImageBitmap();
+      if (!canvas && !current.submitted) throw Error('Compute batch finished without queue submission');
+      const image = canvas?.transferToImageBitmap();
+      canvas = undefined;
       bitmap?.close();
       bitmap = image;
       presented = current;
@@ -175,7 +177,10 @@ export async function openGraphics(compiledShaders) {
     webgpu_compute_end:end, webgpu_render_end:end,
     webgpu_encoder_finish:raw(id => handle(get(id).finish())),
     webgpu_device_queue:raw(id => handle(get(id).queue)),
-    webgpu_queue_submit:raw((id,commands) => { get(id).submit([get(commands)]); submitted = true; }),
+    webgpu_queue_submit:raw((id,commands) => {
+      get(id).submit([get(commands)]);
+      current.submitted = submitted = true;
+    }),
     browser_expect_bytes(ctx,buf,start,ptr,size) {
       const offset = integer(start), expected = bytes(ctx,ptr,integer(size)).slice();
       inspect(buf, bytes => {
@@ -199,7 +204,7 @@ export async function openGraphics(compiledShaders) {
       if (!success) return;
       const error = errors.find(Boolean);
       if (error) throw Error(error.message);
-      if (!bitmap) return;
+      if (!presented) return;
       for (const frame of pendingReads) {
         for (const [buffer,checks] of frame.reads) {
           await buffer.mapAsync(GPUMapMode.READ);
@@ -209,6 +214,7 @@ export async function openGraphics(compiledShaders) {
           } finally { buffer.unmap(); }
         }
       }
+      if (!bitmap) return {summary:'Compute submission complete'};
       const frame = {bitmap, summary:presented.count + ' vertices · ' + bitmap.width + ' × ' + bitmap.height};
       bitmap = null;
       return frame;

@@ -42,6 +42,10 @@ var GpuUniform: u32 = 64;
 var GpuStorage: u32 = 128;
 var GpuIndirect: u32 = 256;
 
+// A command batch has no surface. Submit closes recording and schedules its
+// registered readbacks for validation after queue completion.
+extern fn gpu_begin_commands(): GpuFrame*;
+extern fn gpu_submit(commands: GpuFrame*): void;
 extern fn gpu_begin_frame(width: u32, height: u32, format: u32): GpuFrame*;
 // Asset names identify shader modules in the project. The provider resolves
 // the target representation. Entry points are specified at pipeline creation.
