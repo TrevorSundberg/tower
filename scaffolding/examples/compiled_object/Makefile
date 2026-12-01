@@ -15,13 +15,16 @@ all: libtransformed.a
 transformed.o: $(here)select.tower $(rules) $(TOWERC)
 	$(TOWERC) $< $(common) --emit object --symbol selected --object-target $(OBJECT_TARGET) --depfile $@.d -o $@
 
-package: $(here)package.tower $(rules) $(TOWERC)
+package_base: $(here)package.tower $(rules) $(TOWERC)
 	$(TOWERC) $< $(common) --cc $(CC) --sysroot $(SYSROOT) --depfile $@.d -o $@
 
-libtransformed.a: transformed.o package
-	OBJECT=$< ARCHIVE=$@.tmp ./package && mv $@.tmp $@
+package: package_base transformed.o
+	$(LLVM_BIN)/llvm-objcopy --add-section .tower.aarch64=transformed.o $< $@.tmp && mv $@.tmp $@
 
--include transformed.o.d package.d
+libtransformed.a: package
+	ARCHIVE=$@.tmp ./package && mv $@.tmp $@
+
+-include transformed.o.d package_base.d
 
 # The executable and its runtime are built for the reference target. QEMU runs
 # the resulting Linux process on the x86-64 development host.
@@ -41,7 +44,10 @@ reference: reference.o guest.o libtransformed.a
 .PHONY: check
 check: reference
 	$(LLVM_BIN)/llvm-ar p libtransformed.a transformed.o > member.o
-	cmp transformed.o member.o
+	$(LLVM_BIN)/llvm-objcopy --dump-section .tower.aarch64=extracted.o package /dev/null
+	cmp transformed.o extracted.o
+	cmp extracted.o member.o
+	sha256sum transformed.o extracted.o member.o > object.sha256
 	$(QEMU) ./reference > reference.stdout
 	cmp $(here)reference.expected reference.stdout
 

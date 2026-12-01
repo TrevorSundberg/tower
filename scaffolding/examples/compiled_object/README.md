@@ -3,8 +3,10 @@
 The selector in `select.tower` resolves a forward call and a module alias to
 the exported declaration `producer.transformed`. Both producer exports call
 `helper.scale`. Requesting the first export writes one relocatable object.
-The x86-64 application in `package.tower` packages that file in an indexed
-GNU archive. It has its own ordinary compilation and never imports the producer.
+The x86-64 consumer carries the complete object in its `.tower.aarch64`
+ELF section. Running it reads that section from `/proc/self/exe` and writes
+an indexed GNU archive to `ARCHIVE`. An executable copied on its own can
+produce the archive. The section is file data and has no execute flag.
 
 Build the development driver from the repository root. Run the fixture in a
 fresh output directory with LLVM 19, LLD and QEMU user-mode installed.
@@ -29,9 +31,11 @@ towerc select.tower --target x86_64-pc-linux-gnu --emit object \
   --depfile transformed.o.d -o transformed.o
 ```
 
-`check` extracts the member and compares every byte with the original object.
-It links an ordinary AArch64 Tower caller against the archive and the Linux
-Arm64 guest runtime. QEMU must print 5, 26 and -7 on separate lines. Override
+`check` dumps the section from the finished x86-64 executable to `extracted.o`
+and the archive member to `member.o`. It compares both with `transformed.o`
+and records all three SHA-256 digests in `object.sha256`. It links an ordinary
+AArch64 Tower caller against the consumer-produced archive and the Linux Arm64
+guest runtime. QEMU must print 5, 26 and -7 on separate lines. Override
 `LLVM_BIN`, `QEMU`, `SYSROOT` or `JOBS` for the local toolchain.
 
 ```sh
