@@ -105,11 +105,3 @@ fn driver_output_safe(source: u8*, output: u8*): bool {
     bytes_dispose(&output_normal);
     return ok;
 }
-
-extern fn bytes_assign_text(out: ByteBuffer*, text: u8*, length: usize): bool;
-
-fn driver_parent(path: u8*, out: ByteBuffer*): bool {
-    var end = strlen(path);
-    while end != 0 && path[end - 1] != *"/" { end--; }
-    return bytes_assign_text(out, path, end);
-}

@@ -18,6 +18,7 @@ import .library.provider_constraint;
 
 extern fn foundation_attribute_get(declaration: FoundationNode*, type: void*): FoundationNode*;
 
+extern fn frontend_modules_library_member(modules: void*, file: u8*, member: u8*): bool;
 extern fn frontend_modules_used_count(modules: void*): usize;
 extern fn frontend_modules_used_name(modules: void*, index: usize): u8*;
 
@@ -35,20 +36,12 @@ fn driver_provider_target(options: DriverOptions*): u32 {
 // A catalog explicitly imports the protocol. Validate the witness ABI before
 // reading a field. Unrelated nominal structs with this layout do not qualify.
 fn driver_constraint_type(catalog: DriverRequest*, program: SemanticProgram*): void* {
-    var library: ByteBuffer = default; defer bytes_dispose(&library);
-    var fallback: ByteBuffer = default; defer bytes_dispose(&fallback);
-    var local_path: ByteBuffer = default; defer bytes_dispose(&local_path);
-    var installed_path: ByteBuffer = default; defer bytes_dispose(&installed_path);
-    if !driver_library_paths(catalog, "library/provider_constraint.tower", &library, &fallback)
-        || !driver_path_normalize(library.data, &local_path) || !driver_path_normalize(fallback.data, &installed_path) {
-        driver_error("Cannot locate the provider constraint library", ""); return null;
-    }
     foreach (var fn_node in &program.functions) {
         var f = sem_get(fn_node);
         if !f.external || f.name.data == null || !driver_same(f.name.data, "tower_provider_constraint_v1") { continue; }
         var line: usize; var column: usize;
         var file = frontend_modules_location(catalog.modules, f.start, &line, &column);
-        if !driver_same(file, local_path.data) && !driver_same(file, installed_path.data) { continue; }
+        if !frontend_modules_library_member(catalog.modules, file, "library/provider_constraint.tower") { continue; }
         if f.type.scalar != SVoid || f.type.pointers != 0 || f.parameters.length != 1 { break; }
         var parameter = sem_get(f.parameters.data[0]);
         if parameter.type.pointers != 1 || parameter.type.scalar != SStruct { break; }

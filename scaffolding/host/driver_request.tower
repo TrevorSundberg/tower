@@ -321,9 +321,3 @@ fn driver_install_grammar(request: DriverRequest*, canonical: bool, baseline: u3
     if !ok { driver_error("", syntax_version_diagnostic_text(&diagnostic)); }
     return ok;
 }
-
-fn driver_library_paths(request: DriverRequest*, name: u8*, library: ByteBuffer*, fallback: ByteBuffer*): bool {
-    library.length = 0; fallback.length = 0;
-    return driver_parent(request.foundation_path.data, library) && driver_text(library, name) && host_text_terminate(library)
-        && driver_text(fallback, request.root) && driver_text(fallback, "/") && driver_text(fallback, name) && host_text_terminate(fallback);
-}

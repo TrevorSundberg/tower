@@ -11,6 +11,11 @@ import .library.vector;
 import .library.bytes_types;
 import .library.bytes_interface;
 
+fn script_parent(path: u8*, out: ByteBuffer*): bool {
+    var end = strlen(path);
+    while end != 0 && path[end - 1] != *"/" { end--; }
+    return bytes_assign_text(out, path, end);
+}
 extern fn driver_platform_package_scripts(request: DriverRequest*, entries: vector(u8*)*, output: u8*, package: ScriptPackage*): bool;
 
 extern fn frontend_modules_used_count(modules: void*): usize;
@@ -26,13 +31,18 @@ fn uses_script_library(modules: void*): bool {
     return false;
 }
 
+fn script_library_paths(request: DriverRequest*, name: u8*, library: ByteBuffer*, fallback: ByteBuffer*): bool {
+    library.length = 0; fallback.length = 0;
+    return script_parent(request.foundation_path.data, library) && driver_text(library, name) && host_text_terminate(library)
+        && driver_text(fallback, request.root) && driver_text(fallback, "/") && driver_text(fallback, name) && host_text_terminate(fallback);
+}
 
 fn driver_script_package(request: DriverRequest*, program: SemanticProgram*, modules: void*, output: u8*, package: ScriptPackage*): bool {
     if !uses_script_library(modules) { return true; }
     var library: ByteBuffer = default; defer bytes_dispose(&library);
     var fallback: ByteBuffer = default; defer bytes_dispose(&fallback);
     var paths: vector(u8*) = default; defer vector_dispose(&paths);
-    if !driver_library_paths(request, "library/script_import.tower", &library, &fallback)
+    if !script_library_paths(request, "library/script_import.tower", &library, &fallback)
         || !script_descriptors(program, modules, library.data, fallback.data, &paths) {
         driver_error("Cannot inspect script import descriptors for ", request.source_path.data); return false;
     }
@@ -42,7 +52,7 @@ fn driver_script_package(request: DriverRequest*, program: SemanticProgram*, mod
     }
     // Only the SDK module opts the link into LLVM. A same-named project import
     // can coexist with an ordinary checked script descriptor.
-    if !driver_library_paths(request, "library/script_native_watch.tower", &library, &fallback) {
+    if !script_library_paths(request, "library/script_native_watch.tower", &library, &fallback) {
         driver_error("Cannot resolve the native watch module for ", request.source_path.data); return false;
     }
     for (var i: usize = 0; i < frontend_modules_used_count(modules); i++) {
