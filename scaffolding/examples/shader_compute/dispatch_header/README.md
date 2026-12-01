@@ -136,3 +136,50 @@ Repeat each target command with `--entry zero_divisor` or
 report `indexed u32 division requires a nonzero u32 literal divisor`, and
 preserve the accepted module and manifest. The [worker qualification](../../../../docs/temporal-opcode-research-journal.md#dispatch-header-release-and-completed-device-comparisons)
 records timings, hardware identities, readback hashes and sanitizer limits.
+
+## Execute the saved Playground project
+
+On a distribution containing this compiler, open `dispatch-header.zip` with
+**Open**, turn off automatic execution, and press **Execute**. The archive
+contains both checked shaders and the [Tower application](main.tower). One
+submission runs each entry against the first 16 fixed inputs from the CPU
+fixture. Each dispatch binds all 256 storage bytes at 3:23 and copies 16
+bytes into a separate 32-byte indirect buffer at offset 8. After queue
+completion, the provider maps all 288 bytes of each result. The application
+checks them against its Tower calls. The browser replay additionally compares
+all 9,216 bytes against the native CPU oracle.
+
+In `controls.tower`, change `count / 7` to `count / 9`. At count 17 the
+second output word changes from 2 to 1. Word 7 increments and word 5 keeps
+its input value. At count 2147483648 word 5 increments and word 7 stays at
+zero. Replacing the divisor with `words[4]` produces a diagnostic on Execute.
+Repair the edit and reload to reopen the persisted project.
+
+For the automated editor check, run the native **CPU** build above once
+with the checked sources and once with a temporary copy containing the
+divide-by-nine edit in both `controls.tower` and the widened control quotient
+in `cpu.tower`. Save each CPU program's `header expected` and `control expected`
+as `header.expected` and `control.expected` in its own directory. Also save
+the stock CPU program's `header input` and `control input` as `header.input`
+and `control.input`. With the frozen stage served on loopback, run from the
+checkout root using Bash. Supply the two CPU output directories and an empty
+evidence directory.
+
+```bash
+set -eu
+mkdir -p "$evidence"
+for stage in header control; do
+  head -c $((16 * 288)) "$stock/$stage.input" >> "$evidence/input.bin"
+  head -c $((16 * 288)) "$stock/$stage.expected" >> "$evidence/original.cpu"
+  head -c $((16 * 288)) "$edited/$stage.expected" >> "$evidence/edited.cpu"
+done
+node scaffolding/examples/shader_compute/webgpu_check.mjs http://127.0.0.1:4173/ \
+  playground/dist/dispatch-header.zip "$evidence" --dispatch-header
+```
+
+The replay opens the archive in a fresh browser context. It checks a packaged
+hit, an editor compile after a source edit, a successful compiler rebuild
+followed by rejection of a broken successor, malformed and unsupported shader
+edits, repair, saved reopen, and restoration of the packaged source. Its JSON
+receipts include the selected device, indexed shader invocations, generation,
+bindings, dispatches, copy ranges, submissions, completions and raw mappings.

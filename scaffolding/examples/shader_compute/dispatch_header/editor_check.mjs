@@ -4,7 +4,7 @@ import {readFile, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {expect} from '../../../../playground/node_modules/@playwright/test/index.mjs';
 
-export async function checkCompilerGeneration(page, out) {
+export async function checkCompilerGeneration(page, out, compilerSha256) {
   const picker = page.locator('#project-kind');
   const archive = await picker.inputValue();
   await picker.selectOption('tower:compiler');
@@ -15,6 +15,8 @@ export async function checkCompilerGeneration(page, out) {
   await expect(status).toContainText(/generation 1 active|Build failed:/, {timeout:240000});
   const accepted = await status.innerText();
   assert.match(accepted, /generation 1 active/);
+  const hashes = await page.evaluate(() => window.compilerHashes);
+  assert.equal(hashes.llvm, compilerSha256);
   await page.locator('#editor .cm-content').focus();
   await page.keyboard.press('ControlOrMeta+End');
   await page.keyboard.insertText('\ninvalid compiler source;');
@@ -22,7 +24,8 @@ export async function checkCompilerGeneration(page, out) {
   await expect(status).toContainText('Build failed:', {timeout:90000});
   const rejected = await status.innerText();
   assert.equal(await page.locator('#active-compiler').textContent(), 'Compiler generation 1');
-  await writeFile(join(out,'compiler-generation.json'),JSON.stringify({accepted,rejected},null,2));
+  assert.deepEqual(await page.evaluate(() => window.compilerHashes), hashes);
+  await writeFile(join(out,'compiler-generation.json'),JSON.stringify({accepted,rejected,hashes},null,2));
   await picker.selectOption(archive);
 }
 

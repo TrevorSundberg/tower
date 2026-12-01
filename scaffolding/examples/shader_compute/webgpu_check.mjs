@@ -89,6 +89,7 @@ try {
       constructor(...args) {
         super(...args);
         this.addEventListener('message',({data}) => {
+          if (data.modules && data.hashes) window.compilerHashes = data.hashes;
           if (data.probe) window.replies.push({source:this.stageSource,probe:data.probe,compiles:data.observedCompiles,events:data.frameEvents ?? [],summary:data.summary,
             error:data.error,file:data.errorFile,offset:data.errorOffset});
         });
@@ -127,7 +128,7 @@ try {
       for (const id of ['interpreter','fast','wasm']) await page.locator('#target-' + id).uncheck();
       await page.locator('#build-targets summary').click();
     } else if (index) {
-      if (header && name === 'malformed') await checkCompilerGeneration(page, out);
+      if (header && name === 'malformed') await checkCompilerGeneration(page, out, saved.shaderPackage.compilerSha256);
       await selectShader();
       await page.evaluate(text => navigator.clipboard.writeText(text),source);
       await page.locator('#editor .cm-content').focus();
