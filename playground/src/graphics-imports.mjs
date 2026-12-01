@@ -155,6 +155,7 @@ export async function openGraphics(files) {
     webgpu_render_layout:layout, webgpu_compute_layout:layout,
     webgpu_device_group:bind, webgpu_render_group:group, webgpu_compute_group:group,
     webgpu_render_vertex_buffer:raw((pass,slot,buffer) => get(pass).setVertexBuffer(slot,get(buffer))),
+    webgpu_render_scissor_rect:raw((pass,x,y,width,height) => get(pass).setScissorRect(x,y,width,height)),
     webgpu_compute_dispatch:raw((pass,x,y,z) => get(pass).dispatchWorkgroups(x,y,z)),
     webgpu_render_draw:raw((pass,n,instances,first,base) => { get(pass).draw(n,instances,first,base); count = n >>> 0; }),
     webgpu_render_draw_indirect:raw((pass,buffer,offset) => get(pass).drawIndirect(get(buffer),integer(offset))),
