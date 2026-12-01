@@ -174024,3 +174024,31 @@ The existing picker regression reopens an intentionally edited Tests archive by 
 The owner requested Tower-only shader authoring and precompiled artifacts shipped with the project. A Windows Vulkan application and a Windows D3D12 application can share a CPU triple and require different shader bytecode. A Mac Vulkan application can likewise select SPIR-V while a Metal application needs an Apple-targeted library. The browser consumes generated WGSL after selection of the WebGPU/WebIDL provider. Source files, target-compatible package artifacts and editable compiler inputs have distinct roles.
 
 The manager inspected the provider catalog, the Vulkan and webgpu-spirv driver outputs, the D3D12 CSO asset table, the Metal source-library call, and the direct browser worker. The common artifact selector is assigned as `b0290d3c`, and Apple SDK compilation and library loading as `1914244d`. Existing browser work `95b2e936` owns the paired compilers, prebuilt stock WebGPU modules and invalidation on Tower edits. The target-aware package contract and current limits are in [the graphics library](../scaffolding/library/graphics/README.md#shader-assets-for-a-selected-target).
+
+### Tower-only user shaders at both browser execution boundaries
+
+The owner revised assignment `95b2e936-1087-41a1-b634-f4b3d09c97d6` after
+the previous stage qualified archived WGSL execution. The raw archive results
+at `aa363bfc`, and the first unpublished handoff at `4e8574f9` on Pages
+parent `31b0c967`, remain historical evidence. The new acceptance condition
+allows only compiler-generated shader modules into WebGPU. A recognized
+historical source can migrate to Tower. A custom shader must remain available
+to inspect and export, with a filename and replacement manifest on Execute.
+
+At `9159356f` the execution worker checks its project drive before loading the
+frontend. The dedicated worker checks its files before reusing a compiled
+guest. Both send only the generated shader list to the WebGPU provider. The
+provider takes a separate WGSL result field and never enumerates project files.
+The guest's shader handle names and fragment binding stay unchanged.
+The pull also integrated the ordinary shared panes, Base64 selection and
+the automatic first-edit object collection in the full release packager.
+
+On host 12, the desktop pre-integration check rejected an edited `draw.wgsl`
+in both execution paths. Instrumented WebGPU calls counted zero shader-module
+creations and zero submissions on Graph, Fast, Wasm and the dedicated worker.
+The ZIP export preserved the edited shader bytes. Fourteen stock gallery cases
+passed across desktop and Pixel 7 emulation, including the shared execution
+panes and the perspective pixel controls. The matched LLVM/cross releases
+still produced all stock modules byte-identically to their native controls.
+The release compiler sources, bootstrap, independent two-generation checks
+and CPU measurements from the previous qualification apply to this change.
