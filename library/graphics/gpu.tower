@@ -1,0 +1,73 @@
+import tower;
+import draw_arguments;
+
+// Borrowed from the selected backend. The recording scope and the resources
+// it references must stay live through the backend's required completion point.
+struct GpuRenderPass {}
+struct GpuComputePass {}
+struct GpuBuffer {}
+
+// Record using the bound pipeline and resources. A pass is valid only in its
+// own recording scope. A zero count is forwarded to the native API.
+extern fn gpu_draw(pass: GpuRenderPass*, vertices: u32, instances: u32,
+    first_vertex: u32, first_instance: u32): void;
+// offset is in bytes and identifies one DrawArguments record. The caller owns
+// the indirect usage, alignment and synchronization with a compute producer.
+extern fn gpu_draw_indirect(pass: GpuRenderPass*, buffer: GpuBuffer*, offset: u64): void;
+// x, y and z count workgroups. Their local size comes from the bound pipeline.
+extern fn gpu_dispatch(pass: GpuComputePass*, x: u32, y: u32, z: u32): void;
+
+// One presentation frame. All handles returned here are borrowed from the
+// frame owner. The backend retains them through queue completion and releases
+// them on completion or failure. One command stream orders copies and passes.
+struct GpuFrame {}
+struct GpuShader {}
+struct GpuRenderPipeline {}
+struct GpuComputePipeline {}
+
+// One vertex attribute per stream. Each stream occupies its position in the
+// array as a buffer slot. Offsets and strides are bytes.
+struct GpuVertexStream { format: u32; location: u32; offset: u32; stride: u32; }
+var GpuSint16x2: u32 = 1;
+var GpuUint32: u32 = 2;
+var GpuFloat32: u32 = 3;
+var GpuTriangleList: u32 = 1;
+var GpuRgba8Unorm: u32 = 1;
+
+var GpuMapRead: u32 = 1;
+var GpuCopySource: u32 = 4;
+var GpuCopyDestination: u32 = 8;
+var GpuVertex: u32 = 32;
+var GpuUniform: u32 = 64;
+var GpuStorage: u32 = 128;
+var GpuIndirect: u32 = 256;
+
+extern fn gpu_begin_frame(width: u32, height: u32, format: u32): GpuFrame*;
+// Asset names identify shader modules in the project. The provider resolves
+// the target representation. Entry points are specified at pipeline creation.
+extern fn gpu_shader(frame: GpuFrame*, asset: u8*): GpuShader*;
+// initial is null or points to size bytes copied before the call returns.
+extern fn gpu_buffer(frame: GpuFrame*, usage: u32, size: usize, initial: void*): GpuBuffer*;
+extern fn gpu_render_pipeline(frame: GpuFrame*, vertex: GpuShader*, vertex_entry: u8*,
+    fragment: GpuShader*, fragment_entry: u8*, topology: u32,
+    streams: GpuVertexStream*, stream_count: usize): GpuRenderPipeline*;
+extern fn gpu_compute_pipeline(frame: GpuFrame*, shader: GpuShader*, entry: u8*): GpuComputePipeline*;
+extern fn gpu_copy_buffer(frame: GpuFrame*, source: GpuBuffer*, source_offset: u64,
+    destination: GpuBuffer*, destination_offset: u64, size: u64): void;
+extern fn gpu_begin_render(frame: GpuFrame*, clear_rgb: u32): GpuRenderPass*;
+extern fn gpu_set_render_pipeline(pass: GpuRenderPass*, pipeline: GpuRenderPipeline*): void;
+extern fn gpu_set_vertex_buffer(pass: GpuRenderPass*, slot: u32, buffer: GpuBuffer*): void;
+// Bind a group with a single buffer entry. The shader supplies the resource
+// type. Group, binding, offset and range are application choices.
+extern fn gpu_bind_render_buffer(pass: GpuRenderPass*, pipeline: GpuRenderPipeline*, group: u32,
+    binding: u32, buffer: GpuBuffer*, offset: u64, size: u64): void;
+extern fn gpu_end_render(pass: GpuRenderPass*): void;
+extern fn gpu_begin_compute(frame: GpuFrame*): GpuComputePass*;
+extern fn gpu_set_compute_pipeline(pass: GpuComputePass*, pipeline: GpuComputePipeline*): void;
+extern fn gpu_bind_compute_buffer(pass: GpuComputePass*, pipeline: GpuComputePipeline*, group: u32,
+    binding: u32, buffer: GpuBuffer*, offset: u64, size: u64): void;
+extern fn gpu_end_compute(pass: GpuComputePass*): void;
+// Make prior compute writes available to indirect commands. Explicit-API
+// providers record the barrier. WebGPU orders usages at the pass boundary.
+extern fn gpu_compute_to_indirect(frame: GpuFrame*, buffer: GpuBuffer*): void;
+extern fn gpu_present(frame: GpuFrame*): void;
