@@ -31,7 +31,7 @@ for mode in release asan; do
     suffix='' san=()
     if [[ $mode == asan ]]; then
         suffix=.asan
-        san=(-fsanitize=address,undefined -fno-sanitize-recover=all)
+        san=("-fsanitize=address,undefined" -fno-sanitize-recover=all)
         for module in fixture flat uniform runtime; do
             xcrun clang -target arm64-apple-macos11 -O1 -fsanitize=address -c "$out/$module.asan.ll" \
                 -o "$out/$module.asan.o" 2>&1 | tee "$out/$module-instrument.log"

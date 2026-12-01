@@ -135,7 +135,7 @@ The Windows x64 D3D12 frame provider runs the same indirect application
 offscreen. The Windows WARP and Wine/vkd3d-proton runs on an RTX 4060 Ti
 matched the completed vertex count, guards and full image. [Windows WARP run](https://github.com/TrevorSundberg/tower/actions/runs/46581085202) · [Build and run instructions](d3d12/README.md#run-the-shared-indirect-frame)
 
-The arm64 Metal provider creates native resources and pipelines, loads MSL,
+The arm64 Metal provider creates native resources and pipelines, loads compiled libraries,
 encodes the draw and compute work, submits it and checks readback. The Cocoa
 window links all three unchanged example programs and captures the acquired
 Metal drawable. Cross-build and CPU reference checks passed. Native pixels
@@ -162,9 +162,9 @@ borrowed pipeline binding, buffer copies and barriers, fence retirement and the
 native clear and generated-draw reproducer.
 
 The [Metal device declarations](metal/raw_device.tower) cover selecting the
-system device, compiling MSL source, finding functions, setting the vertex
+system device, loading a Metal library from dispatch data, finding functions, setting the vertex
 and fragment functions, creating render/compute pipeline states and uploading
-initial buffer bytes. Supply the existing Cocoa strings, descriptors and
+initial buffer bytes. Supply the dispatch data, Cocoa strings, descriptors and
 error pointers. The caller owns references returned by `new` methods.
 
 ## Shader assets for a selected target

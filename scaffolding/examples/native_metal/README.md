@@ -83,9 +83,9 @@ frame's device. [Apple Metal library API](https://developer.apple.com/documentat
 | `triangle.tower` · `vertex` | vertex · `uniform_vertex` | Vertex ID → clip position. |
 | `draw_color.tower` · `pixel` | fragment · `uniform_fragment` | Fragment position and four-byte Vulkan push constant → color 0. The recipe maps the push constant to the guest's fragment buffer 1. |
 | `shader_vertex_color/vertex.tower` · `vertex` | vertex · `bound_vertex` | Stream attributes 0 and 1 → clip position and uint location 0 for the vertex-color guest that also opens `draw`. |
-| `smooth_vertex.tower` · `perspective` | vertex · `vertex.metal` / `main` | Signed short pair (clip w, y) in buffer 0, float red in buffer 1. Both offsets are zero and both strides are four bytes. |
-| `smooth_fragment.tower` · `pixel` | fragment · `fragment.metal` / `main` | Perspective-interpolated float at location 0 → red at color 0, opaque alpha. |
-| `literal_factors.tower` · `three_quarters` | fragment · `three_quarter/fragment.metal` / `main` | Shader edit control scales the interpolated red by 0.75 before conversion to UNORM. |
+| `smooth_vertex.tower` · `perspective` | vertex · `vertex.metallib` / `main` | Signed short pair (clip w, y) in buffer 0, float red in buffer 1. Both offsets are zero and both strides are four bytes. |
+| `smooth_fragment.tower` · `pixel` | fragment · `fragment.metallib` / `main` | Perspective-interpolated float at location 0 → red at color 0, opaque alpha. |
+| `literal_factors.tower` · `three_quarters` | fragment · `three_quarter/fragment.metallib` / `main` | Shader edit control scales the interpolated red by 0.75 before conversion to UNORM. |
 
 The perspective sources live in [shader_vertex_color](../shader_vertex_color).
 For its separate libraries the translator selects MSL 2.2 and applies
