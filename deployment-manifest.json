@@ -7,7 +7,7 @@
     "app.js.map": "e3b5c9342ac2c91d6d492ff86f97eb7cbf4f0b23b7756676873fd8d146a32a19",
     "backend/foreign_grammar.tower": "a976b1ed9c0f92b0d29c9fd266001f2bfc3ec647e17eb69aaa769796e5eb3dd1",
     "bedrock.tower": "98b34bc9ac22675431f275e48a97aab20f58dd38e5506426b6b968e3fd0e6dfa",
-    "builtins.json": "7d0567d2b44ff43c4de0ff2dce93ae5c1a4db130463efec60c0e5c40518e2593",
+    "builtins.json": "4f05e7b1f9d1a6c9a482def2612919061d314e3421e04925ec697aa505fbfc84",
     "capabilities.json": "beb929d7896b760e4a190875af67a895bc6599978a1566614dc7f39df7277bb2",
     "collections.tower": "3c17187dbdb4b8fe3868576bfd11ea37554098842e76d1e649cfcc3278b9f4d6",
     "compiler-build-worker.js": "373e2e52ecbb6dd0f3639389032e8a9be3cb666a6247144acb3e1f6bb8a5c9dc",
@@ -54,7 +54,7 @@
     "compiler/support-llvm-2.a.gz": "5c2d3eafb87c2c0067123a45f9a1ea0ea410e1c722e248591e5532adf3dcbad5",
     "compiler/support-llvm-3.a.gz": "d88c239b76d0af5a6d00c23cff5a63e31e13a2c5a663ca800cf0efdf2eaf21fe",
     "compiler/support-tower-0.a.gz": "7216dc812f75ede13f0ef78f803e1d98ec132537f4c995714f0cb4c59ef6ed5a",
-    "examples.json": "cc333ad247bffe3b8e95809c7902abc4141d245b21007383252c82643f1d1925",
+    "examples.json": "a2e20d5396a1d336592dffb232e1c3dc95e4924172ab1d8afdaa9768aee7904a",
     "execution-worker.js": "89e1afb50e321520166a3ea4b69f603973a8b585a7aa3809db8f14d459707b5a",
     "execution-worker.js.map": "f4554daab4c701f69311099def608fc5291965ba1cba6e7aecbbbb057cf0c3cd",
     "execution.tower": "7680560d7859c93713a4a8bceb20ed493003e4645493374b9d4b3c9100be31f5",
@@ -103,6 +103,7 @@
     "library/graphics/providers/vulkan.tower": "6ec8d6872899d5e56b81568d463ef9e3494ed3c27d4d67509b49276e3d8329ba",
     "library/graphics/providers/webgpu_browser.tower": "e1cd6a6e08b6f853a34131a7e057041027140e5b31da56c607e3b51a6560109b",
     "library/graphics/providers/webgpu_native.tower": "e03aa090227208cfa25533075790fca78e545494c0d6e98252d218eea89173eb",
+    "library/graphics/shader_package.tower": "eba74145889680f4bdca4dd81da82177a3415f91715a650864961f3be4dc24e6",
     "library/graphics/vulkan/command_submission_types.tower": "0bb9254804a891bca4aae0595eb5fab7e74e764577372002fdad950ed8969d31",
     "library/graphics/vulkan/counted_abi.tower": "919b4e21d392960b49f8930f78003cf18d122145dc3c3743a96c47cca79aeba3",
     "library/graphics/vulkan/gpu_commands.tower": "3aa2c50e2a229808cf44079b525d4d8c9f15ff43d7e86d8f30338ea56543fa5f",
@@ -155,10 +156,10 @@
     "match.tower": "e2764d547a971fd9d106106a4df8fb7c7540a8ec2d0db9e2ea9b99094e3e8cbb",
     "memory.tower": "8e5bbffd33b8cb0dabc48fcb7e49d251f4021677c5d3de24abe3a174e4f889f2",
     "replacements.tower": "0ba5f28f09f8158cc9dec49ecfa1f1a8fa2597cb31c7d43ad3fbb3cb92c09aba",
-    "script_program.json": "4c16d4fba7d6424f9e9f89d092cd25ccdc47fa7618e78e8eabc81188341a7e1b",
+    "script_program.json": "b869fbb25ec632e463f6c0ca3093bdb09a80512ef8da621f6e6fe7e67e848cdc",
     "script_runtime.wasm": "e8d698014dbbb0685d92a40213267d9b65c136edabc4a1617329f36611a992ab",
     "script_watch.wasm": "80b7cc3068498d672a36f755215edca5b57c2e071f717f05cb509c1d262801be",
-    "shader-receipts.json": "b178533e2e6826fd82c655d52c33eccc30f19a92d7cf0fd83a39d9473d2f1f84",
+    "shader-receipts.json": "7ffab2194a65f6af1e9835b5c3efa1511cb46e55dca756327dab13d34185682f",
     "stream_history.wasm": "794ff42d07b93e02ec52effc69f2736e00d0854bd284f895bfe05ea975db1139",
     "structs.tower": "df3029680fda14dd9f5c1ed61f1627e5850178de950de703be00286fae712fb7",
     "style.css": "1bd49abf3df6b3aa88e3798aa361373effa2f564dfdbc8208873bb195db5e010",
@@ -1034,8 +1035,8 @@
     },
     "scriptProgramImage": {
       "asset": "script_program.json",
-      "sha256": "4c16d4fba7d6424f9e9f89d092cd25ccdc47fa7618e78e8eabc81188341a7e1b",
-      "sourceCommit": "927f99766a067e3fc3dac3e924464f994d86192e",
+      "sha256": "b869fbb25ec632e463f6c0ca3093bdb09a80512ef8da621f6e6fe7e67e848cdc",
+      "sourceCommit": "753dc99189b747f385335a1244f45c81c5980467",
       "compilerSourceCommit": "acbb74b56baa72ac4608538df0516a16432ace6b",
       "compilerSha256": "d9c6f91768515686626a5101a612955ae86914107910e67e4156066b97ae4fb3"
     },
@@ -1126,6 +1127,42 @@
         "app.js": "5ef3d358ed7630481e0304b85476b0fb385c84a12549b212578119154835cab9",
         "app.js.map": "e3b5c9342ac2c91d6d492ff86f97eb7cbf4f0b23b7756676873fd8d146a32a19",
         "style.css": "1bd49abf3df6b3aa88e3798aa361373effa2f564dfdbc8208873bb195db5e010"
+      }
+    },
+    "targetShaderPackages": {
+      "sourceCommit": "753dc99189b747f385335a1244f45c81c5980467",
+      "baseDeployment": "d46dd34baedf4f18ac81d0d6f6e12bfe6f8adaeb",
+      "parentManifestSha256": "821b6f74a21b5cb4c9ad2bb956334f4c69e18c7ee598a3e78b5c2d2cb2e7b6e6",
+      "priorScriptProgramImage": {
+        "asset": "script_program.json",
+        "sha256": "4c16d4fba7d6424f9e9f89d092cd25ccdc47fa7618e78e8eabc81188341a7e1b",
+        "sourceCommit": "927f99766a067e3fc3dac3e924464f994d86192e",
+        "compilerSourceCommit": "acbb74b56baa72ac4608538df0516a16432ace6b",
+        "compilerSha256": "d9c6f91768515686626a5101a612955ae86914107910e67e4156066b97ae4fb3"
+      },
+      "updatedAssets": {
+        "builtins.json": "4f05e7b1f9d1a6c9a482def2612919061d314e3421e04925ec697aa505fbfc84",
+        "library/graphics/shader_package.tower": "eba74145889680f4bdca4dd81da82177a3415f91715a650864961f3be4dc24e6",
+        "examples.json": "a2e20d5396a1d336592dffb232e1c3dc95e4924172ab1d8afdaa9768aee7904a",
+        "shader-receipts.json": "7ffab2194a65f6af1e9835b5c3efa1511cb46e55dca756327dab13d34185682f",
+        "script_program.json": "b869fbb25ec632e463f6c0ca3093bdb09a80512ef8da621f6e6fe7e67e848cdc"
+      },
+      "packagedWebGPU": {
+        "target": {
+          "applicationTarget": "wasm32-unknown-unknown",
+          "hostAbi": "webidl",
+          "graphicsApi": "webgpu",
+          "output": "wgsl",
+          "compilerProfile": "tw_llvm_wgsl-v1"
+        },
+        "compilerSha256": "d9c6f91768515686626a5101a612955ae86914107910e67e4156066b97ae4fb3",
+        "compilerAssetSha256": "e5a44dd23d2e0c59fc339ff9a04754e7ca1666c379e0bf5ed925592d7443376a",
+        "modules": {
+          "d310128c743eca3e792f460da363f9619d5c56fd9de522d629a6edae85bb1aed": "736716f109cba1ad85c4a9247cf2c47038b0988bfaf3e79a9e7b065d8eab6d2f",
+          "c34f972b167df31789bf2372ae1da7a16e9d21740b148658ded5ac4c96e00876": "7a501aa9fa2459da56e024b0ef14f0d116b8ebc2c07db23e0b26da2ee38f4d4b",
+          "ff4aa5f9742eb1a26c94ad16e0f25f3165180843690fdc4a6a927ce76a6a1f94": "b31f59f4ceb2839d59506b40b34e30190cb45e19bafd934e9a3e9a4a7f233928",
+          "c6432136d12c2fef207f498f420639aee41c0936349fa8bc924d8b694a437a84": "d47e92985235193a828d473f32bbc431473ff6f0f7a03233d89a42bfaba5cda1"
+        }
       }
     }
   }
