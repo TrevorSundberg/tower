@@ -57,6 +57,10 @@ test.afterEach(async ({page}, info) => {
   if (info.status !== info.expectedStatus && !page.isClosed()) {
     const state = await page.evaluate(editorGraphicsState);
     await info.attach('editor graphics', {body:JSON.stringify(state)});
+    const transition = await page.evaluate(() => window.frameRequests && ({
+      requests:window.frameRequests, replies:window.frameReplies, events:window.pendingDraw?.events,
+    }));
+    if (transition) await info.attach('failed-transition.json', {body:JSON.stringify(transition), contentType:'application/json'});
   }
 });
 
@@ -747,6 +751,37 @@ async function openFrameFixture(page, dedicated = false) {
   return readFile(new URL('../../../scaffolding/examples/playground_webgpu/frame_readbacks.tower', import.meta.url),'utf8');
 }
 
+const boundDocuments = ['core-instructions','fast-disassembly','llvm-before','llvm-after','wasm-disassembly'];
+
+async function boundResults(page, info, label, output, colors) {
+  await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
+  const receipt = '6 vertices · 64 × 32';
+  await expect(page.locator('#project-output')).toHaveText(receipt);
+  const panes = {};
+  for (const [pane,stdout] of [['interpreter-column','execution-output'],['fast-column','fast-output'],['wasm-column','llvm-output']]) {
+    const column = page.locator('#' + pane);
+    const status = column.locator('.graphics-status');
+    await expect(status).toBeVisible();
+    panes[pane] = {receipt:await status.innerText(), stdout:await page.locator('#' + stdout).textContent(),
+      diagnostics:await column.getByRole('alert').allTextContents()};
+    expect(panes[pane], label + ' ' + pane).toEqual({receipt, stdout:output, diagnostics:[]});
+  }
+  await expect(page.locator('#diagnostic')).toBeHidden();
+  await expect(page.locator('#editor-error')).toBeHidden();
+  await expect(page.locator('#project-kind')).toHaveValue('example:gpu_vertex_color');
+  const frame = await checkPixels(page.locator('#graphics-canvas'), [[.2,.25],[.8,.75],[.5,.5]], colors, info.outputPath(label + '.png'));
+  const hashes = {};
+  for (const id of boundDocuments) {
+    await expect(page.locator('#' + id)).toBeVisible();
+    const contents = await outputText(page, id);
+    expect(contents, id).toMatch(/\S/);
+    hashes[id] = createHash('sha256').update(contents).digest('hex');
+  }
+  const state = {panes, documents:hashes, pixels:createHash('sha256').update(frame).digest('hex')};
+  await info.attach(label + '.json', {body:JSON.stringify(state), contentType:'application/json'});
+  return state;
+}
+
 test('a retired compute readback error leaves the current Bound results intact', async ({page}, info) => {
   test.setTimeout(90000);
   await observeFrameWorker(page);
@@ -779,40 +814,12 @@ test('a retired compute readback error leaves the current Bound results intact',
   const oldId = await page.evaluate(() => window.pendingDraw.id);
   await expect(page.locator('#interpreter-column .graphics-status')).toHaveText('Drawing…');
 
-  const docs = ['core-instructions','fast-disassembly','llvm-before','llvm-after','wasm-disassembly'];
   await select(page, 'gpu_vertex_color');
-  for (const id of docs) expect(await outputText(page, id), id).toBe('');
+  for (const id of boundDocuments) expect(await outputText(page, id), id).toBe('');
   await changeSource(page, 'gpu_present(frame);', 'gpu_present(frame);\nprint(6432);');
   await execute.click();
-  const canvas = page.locator('#graphics-canvas');
-  async function boundResults(label) {
-    await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
-    const receipt = '6 vertices · 64 × 32';
-    await expect(page.locator('#project-output')).toHaveText(receipt);
-    const panes = {};
-    for (const [pane,stdout] of [['interpreter-column','execution-output'],['fast-column','fast-output'],['wasm-column','llvm-output']]) {
-      const column = page.locator('#' + pane);
-      const status = column.locator('.graphics-status');
-      await expect(status).toBeVisible();
-      panes[pane] = {receipt:await status.innerText(), stdout:await page.locator('#' + stdout).textContent(),
-        diagnostics:await column.getByRole('alert').allTextContents()};
-      expect(panes[pane], label + ' ' + pane).toEqual({receipt, stdout:'6432\n', diagnostics:[]});
-    }
-    await expect(page.locator('#diagnostic')).toBeHidden();
-    await expect(page.locator('#project-kind')).toHaveValue('example:gpu_vertex_color');
-    const frame = await checkPixels(canvas, [[.2,.25],[.8,.75],[.5,.5]], ['c50b39ff','119bf5ff','112233ff'], info.outputPath(label + '.png'));
-    const hashes = {};
-    for (const id of docs) {
-      await expect(page.locator('#' + id)).toBeVisible();
-      const contents = await outputText(page, id);
-      expect(contents, id).toMatch(/\S/);
-      hashes[id] = createHash('sha256').update(contents).digest('hex');
-    }
-    const state = {panes, documents:hashes, pixels:createHash('sha256').update(frame).digest('hex')};
-    await info.attach(label + '.json', {body:JSON.stringify(state), contentType:'application/json'});
-    return state;
-  }
-  const before = await boundResults('before');
+  const results = label => boundResults(page, info, label, '6432\n', ['c50b39ff','119bf5ff','112233ff']);
+  const before = await results('before');
   const draws = await page.evaluate(() => window.frameReplies.filter(r => r.image !== undefined));
   expect(draws.map(r => r.backend).sort()).toEqual(['fast','interpreter','llvm']);
   expect(new Set(draws.map(r => r.id)).size).toBe(1);
@@ -832,7 +839,85 @@ test('a retired compute readback error leaves the current Bound results intact',
   const packet = await readFile(new URL('webgpu/expected.bin', fixture));
   expect(late.events.filter(e => e.op === 'read').map(e => e.value)).toEqual([[...packet]]);
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  expect(await boundResults('after')).toEqual(before);
+  expect(await results('after')).toEqual(before);
+});
+
+test('a retired Bound frame cannot replace the edited draw in the same project', async ({page, browser}, info) => {
+  test.setTimeout(90000);
+  async function openBound(tab) {
+    await observeFrameWorker(tab);
+    await tab.goto('/');
+    await expect(tab.locator('#status')).toContainText('Complete');
+    await tab.locator('#auto-execute').uncheck();
+    await select(tab, 'gpu_vertex_color');
+    await tab.evaluate(() => { window.frameRequests = []; });
+  }
+  await openBound(page);
+  const stock = await outputText(page, 'editor');
+  const original = stock.replace('gpu_present(frame);', 'gpu_present(frame);\nprint(6432);');
+  const edited = original.replace('swap_colors = false', 'swap_colors = true').replace('print(6432)', 'print(3264)');
+  await changeSource(page, stock, original);
+  await observePendingDraw(page);
+  const execute = page.locator('#execute');
+  await execute.click();
+  await page.waitForFunction(() => window.pendingDraw.held);
+  const oldId = await page.evaluate(() => window.pendingDraw.id);
+  for (const id of ['fast-output','llvm-output']) await expect(page.locator('#' + id)).toHaveText('6432');
+  await expect(execute).toBeDisabled();
+  await changeSource(page, original, edited);
+  await expect(page.locator('#execution-status')).toHaveText('Cancelled by edit');
+  await execute.click();
+
+  const colors = ['119bf5ff','c50b39ff','112233ff'];
+  const results = (tab, label) => boundResults(tab, info, label, '3264\n', colors);
+  const before = await results(page, 'edited');
+  const newId = await page.evaluate(() => window.frameRequests.at(-1).id);
+  expect(newId).toBeGreaterThan(oldId);
+  const snapshot = () => page.evaluate(() => ({requests:window.frameRequests, replies:window.frameReplies,
+    events:window.pendingDraw.events, time:performance.now()}));
+  const held = await snapshot();
+  expect(held.replies.filter(r => r.id === newId).map(r => r.backend).sort()).toEqual(['fast','interpreter','llvm']);
+  expect(held.replies.some(r => r.heldWorker)).toBe(false);
+  await page.evaluate(() => window.pendingDraw.release());
+  await page.waitForFunction(() => window.frameReplies.some(r => r.heldWorker) &&
+    window.pendingDraw.events.includes('held device destroyed'));
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const released = await snapshot();
+  await info.attach('bound-transition.json', {body:JSON.stringify({oldId, newId, held, released}), contentType:'application/json'});
+  expect(released.events.slice(held.events.length)).toEqual(['held device destroyed']);
+  for (const [id, source] of [[oldId, original], [newId, edited]]) {
+    const requests = released.requests.filter(r => r.id === id);
+    expect(requests.map(r => r.backend).sort()).toEqual(['fast','interpreter','llvm']);
+    const replies = released.replies.filter(r => r.id === id);
+    expect(replies).toHaveLength(3);
+    for (const request of requests) {
+      expect(request).toMatchObject({entry:'main.tower', source});
+      const reply = replies.find(r => r.backend === request.backend && r.worker === request.worker);
+      const graph = request.backend === 'interpreter';
+      expect(reply).toMatchObject({heldWorker:graph && id === oldId, status:'done', closes:1,
+        presents:Number(graph && id === newId), adapter:{isFallbackAdapter:false}, summary:'6 vertices · 64 × 32'});
+      expect(reply.events.filter(e => e.op === 'submit')).toHaveLength(1);
+      expect(reply.events.filter(e => e.op === 'queue done')).toHaveLength(1);
+      expect(reply.image).toBeDefined();
+      expect(reply.events.filter(e => e.op === 'capture').map(e => e.id)).toEqual([reply.image]);
+    }
+  }
+  expect(await results(page, 'released')).toEqual(before);
+
+  const cold = await browser.newContext();
+  try {
+    const tab = await cold.newPage();
+    await tab.addInitScript(observePresentation);
+    await openBound(tab);
+    expect(tab.viewportSize()).toEqual(page.viewportSize());
+    await changeSource(tab, stock, edited);
+    await tab.locator('#execute').click();
+    const control = await results(tab, 'cold');
+    const coldTrace = await tab.evaluate(() => ({requests:window.frameRequests, replies:window.frameReplies}));
+    await info.attach('cold-trace.json', {body:JSON.stringify(coldTrace), contentType:'application/json'});
+    expect(coldTrace.requests.map(r => r.source)).toEqual([edited, edited, edited]);
+    expect(control.pixels).toBe(before.pixels);
+  } finally { await cold.close(); }
 });
 
 function checkFrameResources(reply, submissions, markers, returned) {
