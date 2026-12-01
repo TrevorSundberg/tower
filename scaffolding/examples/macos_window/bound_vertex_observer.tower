@@ -9,6 +9,7 @@ extern fn mac_desktop_row(x: i32, y: i32, width: i32, rgb: u32*): bool;
 extern fn mac_drag_corner_by(window: u32, dx: i32, dy: i32): bool;
 
 struct VertexPresent { w: i32; h: i32; colors: i32; }
+enum DesktopVertexScene: i32 { Flat, Perspective, ThreeQuarter }
 struct Streams { xy: usize; words: usize; count: i32; positions_ok: bool; original: bool; swapped: bool; }
 extern fn getenv(name: u8*): u8*;
 extern fn strcmp(left: u8*, right: u8*): i32;
@@ -60,16 +61,25 @@ fn vertex_present(out: VertexPresent*, perspective: bool): bool {
     return feof(file) != 0;
 }
 
-fn desktop_matches(frame: MacFrame*, swapped: bool, perspective: bool, mismatches: u32*): bool {
+fn desktop_matches(frame: MacFrame*, swapped: bool, scene: DesktopVertexScene, mismatches: u32*): bool {
     var row = alloc(u32, convert(usize, frame.w));
     if row == null { return false; }
     defer free(row);
     *mismatches = 0;
     var counts: WindowPixelCounts = default;
+    var quarters: u64 = scene == DesktopVertexScene.ThreeQuarter ? 3 : 4;
     for (var y = 0; y < frame.h; y++) {
         if !mac_desktop_row(frame.x - frame.dx, frame.y - frame.dy + y, frame.w, row) { return false; }
-        if perspective {
-            if !check_window_row(row, convert(u32, y), convert(u32, frame.w), convert(u32, frame.h), swapped, &counts) { return false; }
+        if scene != DesktopVertexScene.Flat {
+            var probes_before = counts.probes;
+            if !check_window_row_scaled(row, convert(u32, y), convert(u32, frame.w), convert(u32, frame.h), swapped, quarters, &counts) { return false; }
+            if scene == DesktopVertexScene.Perspective && probes_before == 0 && counts.probes != 0 {
+                puts("checking three-quarter rejection on the first verified unscaled probe row");
+                var control: WindowPixelCounts = default;
+                if check_window_row_scaled(row, convert(u32, y), convert(u32, frame.w), convert(u32, frame.h), swapped, 3, &control) {
+                    return vk_failure("three-quarter reference accepted unscaled row");
+                }
+            }
             continue;
         }
         for (var x = 0; x < frame.w; x++) {
@@ -84,14 +94,15 @@ fn desktop_matches(frame: MacFrame*, swapped: bool, perspective: bool, mismatche
         }
     }
     readback_number("compared_rgb_pixels", convert(u32, frame.w * frame.h));
-    if perspective { return window_pixels_complete(&counts); }
+    if scene != DesktopVertexScene.Flat { return window_pixels_complete(&counts); }
     readback_number("mismatched_rgb_pixels", *mismatches);
     return true;
 }
 
 enum VertexPhase: i32 { Original, Edited, Resized }
 
-fn vertex_phase(name: u8*, phase: VertexPhase, initial: MacFrame*, perspective: bool): bool {
+fn vertex_phase(name: u8*, phase: VertexPhase, initial: MacFrame*, scene: DesktopVertexScene): bool {
+    var perspective = scene != DesktopVertexScene.Flat;
     var swapped = phase != VertexPhase.Original;
     for (var attempt = 0; attempt < 100; attempt++) {
         usleep(100000);
@@ -112,29 +123,34 @@ fn vertex_phase(name: u8*, phase: VertexPhase, initial: MacFrame*, perspective: 
         if !mac_frame(&after) || !same_frame(&frame, &after) || !vertex_present(&end, perspective)
             || end.w != state.w || end.h != state.h || end.colors != state.colors { return false; }
         var mismatches: u32;
-        if !desktop_matches(&frame, swapped, perspective, &mismatches) || mismatches != 0 { return false; }
+        if !desktop_matches(&frame, swapped, scene, &mismatches) || mismatches != 0 { return false; }
         if !perspective && phase == VertexPhase.Original {
             puts("checking the swapped oracle against the saved original desktop");
-            if !desktop_matches(&frame, true, false, &mismatches) || mismatches == 0 { return false; }
+            if !desktop_matches(&frame, true, scene, &mismatches) || mismatches == 0 { return false; }
         }
         return true;
     }
     puts(name); puts("timed out waiting for foreground geometry and matching vertex presentation"); return false;
 }
 
+fn observe_vertex_phases(scene: DesktopVertexScene): i32 {
+    var initial: MacFrame;
+    var key_c: u32 = 8; // kVK_ANSI_C
+    if !vertex_phase("original", VertexPhase.Original, &initial, scene)
+        || !mac_key(key_c, true, false) || !mac_key(key_c, false, false)
+        || !vertex_phase(scene == DesktopVertexScene.Flat ? "swapped" : "edited", VertexPhase.Edited, &initial, scene)
+        || !mac_drag_corner_by(initial.window, -128, -64)
+        || !vertex_phase("resized", VertexPhase.Resized, &initial, scene) { return 1; }
+    return 0;
+}
+
 export fn observe_bound_vertex(mode: i32, input: bool, capture: bool): i32 {
     if mode != convert(i32, WindowMode.Undecorated) || !input || !capture { return 1; }
-    var initial: MacFrame;
     var scene = getenv("TOWER_VERIFY_VERTEX_SCENE");
-    var perspective = scene != null && strcmp(scene, "perspective") == 0;
-    if scene != null && !perspective && strcmp(scene, "flat") != 0 { return 1; }
-    var key_c: u32 = 8; // kVK_ANSI_C
-    if !vertex_phase("original", VertexPhase.Original, &initial, perspective)
-        || !mac_key(key_c, true, false) || !mac_key(key_c, false, false)
-        || !vertex_phase(perspective ? "edited" : "swapped", VertexPhase.Edited, &initial, perspective)
-        || !mac_drag_corner_by(initial.window, -128, -64)
-        || !vertex_phase("resized", VertexPhase.Resized, &initial, perspective) { return 1; }
-    return 0;
+    if scene == null || strcmp(scene, "flat") == 0 { return observe_vertex_phases(DesktopVertexScene.Flat); }
+    if strcmp(scene, "perspective") == 0 { return observe_vertex_phases(DesktopVertexScene.Perspective); }
+    if strcmp(scene, "three-quarter") == 0 { return observe_vertex_phases(DesktopVertexScene.ThreeQuarter); }
+    return 1;
 }
 
 // Replay only after SDL and the driver have drained their streams.
