@@ -145,4 +145,8 @@ An external build cache must include the compiler, target, catalog path,
 Each CLI request checks a fresh catalog. Retained `--unit` compilation,
 test discovery, interpreter requests and bytecode packages do not accept
 provider selection. The checked-in predecessor can parse catalog attributes.
-The selection flags require a compiler built with this driver consumer.
+The [Linux x64 development SDK at 7156c92e](../distributions/tower-linux-x64-7156c92e.tar.gz)
+includes the consumer, the graphics catalog and its recording providers.
+The archive SHA-256 is `17b1353b94970208bdf9d78a02ab156197a572d92f7abc2d17946e6d57d9441d`.
+Run `sha256sum --check SHA256SUMS` in the extracted directory. Its README
+gives a recording example and the LLVM 19.1 dependency.

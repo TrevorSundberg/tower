@@ -170035,3 +170035,141 @@ stdin. Each input started a fresh execution. Browser interaction and
 selective replay on a containing release remain open. This entry records
 qualification and delivery of an archive and makes no runtime or
 performance change.
+
+### Qualified Linux provider selector and host 10 ABI evidence
+
+Implementation 644105c4 and resolver provenance fix 7156c92e add the
+[native driver consumer](../scaffolding/host/driver_providers.tower) and
+[recording catalog](../scaffolding/library/graphics/providers/catalog.tower).
+For the f3283a66 rendering entry, import `selected_provider`, keep the
+existing `library.graphics.gpu` signatures, and compile with
+`--providers scaffolding/library/graphics/providers/catalog.tower`.
+Use `--api vulkan`, `--api webgpu_native`, `--api d3d12` or `--api metal`
+on a supported native target. The browser command bridge takes
+`--target wasm32-unknown-unknown --webidl`. The manager progress transport
+twice returned TLS WRONG_VERSION_NUMBER on receipt 42823205-27d1-44ee-bbe6-871161205c80.
+The [selection contract](attributes.md#target-provider-catalogs) is the API handoff.
+
+The catalog has its own checked world, one worker, and the target's pointer
+width. The driver finds the versioned external witness through the resolver's
+actual library roots. Its bound nominal type and field layout identify the
+evaluated target mask. After checking the catalog the driver binds a single
+implementation path and compiles the application with the requested workers.
+The two worlds share file dependencies and a path selection through the
+driver. No checked node is borrowed across their lifetimes. Other attribute
+types stay ordinary metadata. This consumer covers single-source native
+driver requests. Retained compilation and the browser-hosted compiler would
+need their own integration before accepting these options.
+
+**Build and qualification.** Source 7156c92eb6e019d50c6cd55d69be1d6c451196a6
+includes canonical main through b0215100. Main 0ab56d2f subsequently added
+journal text only and was merged with the source revision preserved. On
+Debian 12, Linux 6.8.0-151 x86-64, Ryzen 5 9600X (6 cores, 12 threads,
+11.52-CPU quota), the checked-in Linux x64 pin 45cf8ad4… ran
+`playground/scripts/build_linux_x64.sh build/abi/final-default` with LLVM
+19.1.7, four compilation lanes and one worker per unit. The clean build
+took 20.45 s wall, 45.60 s user, 1.57 s system and 793684 KiB peak RSS.
+Two clean generations of that same Tower builder, the first from the pin,
+used the normal system LLVM runpath with the unpacked SDK. Every file
+compared equal at the same lexical checkout path. The [SDK archive](../distributions/tower-linux-x64-7156c92e.tar.gz)
+has SHA-256 17b1353b94970208bdf9d78a02ab156197a572d92f7abc2d17946e6d57d9441d.
+The extracted compiler has SHA-256 c0cbff2495d0671f73418223e4d9ea65cf0dd1cf6f0ab0291a6f3a763f55ff48.
+All 101 member checksums passed. The development-package verifier passed
+21 checks with the vendor SDK libraries visible. The separate restricted
+attempt reported missing Clang. A prior PRoot attempt to build against an
+overlaid LLVM directory failed preflight. The successful build used the
+direct unpacked SDK. This is a glibc/system-LLVM development package.
+The canonical pin stays at its published predecessor.
+
+**Selection and invalidation.** The new Tower driver fixture exercised
+disjoint masks, ambiguity, explicit selection, no match, foreign metadata
+with coincident name and layout, a counterfeit witness, a missing provider
+and its repair, and a missing entry import. On the extracted compiler the
+Ninja experiment returned 17, 34 and 51 across an API choice and provider
+edit. Removing Linux from an imported mask rejected that same request.
+Switching the target produced an x64 COFF object. Repair returned 17.
+Touching the inactive provider left the build clean. Touching only the
+explicit link object, then only the selected runtime IR, each rebuilt one
+executable, preserved the application object's timestamp and left the next
+build clean. Ninja records command identity and consumes the driver's depfile.
+
+**Lowering and foreign imports.** Ten target/API combinations emitted the
+expected optimized IR. Selected Vulkan Foundation was identical at one
+and four workers and round-tripped to the manual import's IR. Optimized
+manual/selected recording functions compared byte-for-byte for Vulkan,
+native WebGPU, Windows D3D12 and arm64 Metal. Vulkan emits the three direct
+vkCmd calls, native WebGPU emits wgpu calls, D3D12 calls through COM vtable
+slots, and Metal calls objc_msgSend. The four existing Tower recording
+tests passed. Three pairs of simultaneous four-worker compiler processes
+also matched the frozen per-API references.
+
+- Linux ELF imported the loader's vkEnumerateInstanceVersion and three
+  recording symbols. The real Debian Vulkan loader returned success and
+  API major 1. Windows x64 PE bound the same four symbols from vulkan-1.dll
+  using a generated import library. The arm64 Mach-O bound _objc_msgSend
+  to libobjc using a text stub. Removing each foreign library produced a
+  target-specific undefined-symbol error. The Windows and Apple checks
+  cover cross-linking. Device execution remains open on those hosts.
+- A Linux ELF linked a recording WebGPU C ABI shared library written in
+  Tower. Three ordered calls, including indirect offset 4294967312,
+  returned 3. Native WebGPU device execution remains open.
+- The compiled stock playground indirect entry used the actual Playground
+  graphics imports in Node. It recorded one frame, dispatch (1,1,1) and
+  an indirect draw at byte 256. Omitting the imports raised a Wasm LinkError.
+  Requesting native WebGPU with the browser ABI was refused. This measures
+  the host bridge through submission of a recording. It provides no new
+  browser GPU or pixel qualification.
+
+**Completed Vulkan readback.** The extracted compiler selected Vulkan and
+linked the existing clear/readback fixture on host 10. Its CPU oracle
+matched the copy at 3dd5f11f, SHA-256
+eafff14f025e76b67a99b7f8e79a72fb89691d10034f496390b5e2fe4e456b66.
+The [fixture contract](../scaffolding/library/graphics/vulkan/readback_v1.md)
+records Tower a580e70a and the Draw C oracle 36f61b4b. The
+[Draw comparison](../scaffolding/library/graphics/vulkan/counted_draw.md)
+identifies Draw revision 7be8d020.
+The NVIDIA ICD selected physical device 0, discrete RTX 4060 Ti,
+UUID fbac6a9277f67486b8c7d36cdb886099, driver 595.91.07, device API
+1.4.329. Queue 0 of family 0 submitted the clear and copy. Its fence
+signaled and the coherent staging memory had flags 6. Both RGBA8 rows were
+112233ff112233ff, with all guards intact at pitch 12, offset 4, span 20.
+The 16 active bytes hashed to
+f02bfdb41309299de61af6a7613ead6e48ee54f0a5bcdab58078f87cf5baeb88.
+CPU controls rejected pitch 7, span 19 and a short source. Khronos and
+synchronization validation reported zero warnings/errors. This run covers
+the clear path. Recording call comparisons above cover the draw path.
+No device timings were collected.
+
+**Compiler cost.** Three new processes per variant ran on the same host,
+with a warm page cache, LLVM optimized output and a frozen small recording
+fixture or larger generated-window source. Manual imports used the stock
+compiler and selected imports used generation two. The first larger
+fixture lacked a raw helper import. After restoring it, the only output
+difference was the source offset in a trap. Equalizing import spans gave
+identical whole-module IR in every measured pair. Times below are medians.
+CPU is user plus system. RSS is the largest process peak in KiB.
+
+| Fixture | Workers | Manual wall / CPU (s) | Selected wall / CPU (s) | Manual / selected peak RSS |
+| --- | ---: | ---: | ---: | ---: |
+| Small | 1 | 0.14 / 0.13 | 0.24 / 0.23 | 92844 / 96012 |
+| Small | 4 | 0.15 / 0.15 | 0.26 / 0.26 | 99976 / 101084 |
+| Larger | 1 | 0.51 / 0.50 | 0.60 / 0.60 | 176728 / 176284 |
+| Larger | 4 | 0.49 / 0.55 | 0.58 / 0.65 | 181892 / 182436 |
+
+The opt-in serial catalog compilation added 0.09–0.11 s per CLI request.
+Serial small-fixture Memcheck counted 488905 versus 899519 allocations,
+405841741 versus 765540104 cumulative bytes. Both retained 151102 bytes in
+2460 reachable blocks at exit, with zero lost bytes or reported errors.
+The initial Memcheck launch needed matching loader debug information.
+The extra grammar/metadata compile accounts for substantial cumulative
+allocation. Reuse would require the retained owner to track catalog imports
+and ABI identity through edits. No scheduler or device speedup is claimed.
+
+ASan and TSan instrumented the rebased driver and parser/module-access unit.
+The executable maps trace the production allocator and pthread transport.
+Both widths passed through the ordinary CLI with identical IR. TSan had
+five and eleven failed pre-main personality requests respectively before
+a completed run at each width. LLVM bounds instrumentation also completed
+at both widths. General source-level UBSan remains unavailable.
+The worker archive contains the maps, command traces, failed trials, raw
+samples, link artifacts, hardware output and a Git bundle for manager review.
