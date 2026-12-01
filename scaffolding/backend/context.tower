@@ -62,7 +62,7 @@ struct Backend {
     wasm: bool;
     // Keep float policy in the padding before foreign_profile for existing hosts.
     x64_gnu: bool;
-    hardware_float: bool;
+    float_lowering: FloatLowering;
     hardware_float_target_error: bool;
     foreign_profile: u32;
     i8: void*;
@@ -99,6 +99,7 @@ struct Backend {
     failed: bool;
     execution_profile: BackendExecutionProfile;
     resource_error: WorkBudgetError;
+    uses_constrained_float: bool;
 }
 
 fn backend_observe(b: Backend*, phase: BackendPhase, entering: bool): void {

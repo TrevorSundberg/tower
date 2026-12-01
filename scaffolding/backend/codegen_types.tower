@@ -4,6 +4,8 @@ import text;
 // LLVM19 C ABI values. Independent of the IR pass pipeline; fixed at creation.
 enum BackendCodegen: u32 { None = 0, Default = 2 }
 
+enum FloatLowering: u8 { Strict, Hardware, Automatic }
+
 enum BackendExecutionProfile: u8 { Ordinary, TemporalScalarV1, TemporalFrameV1 }
 
 fn backend_execution_profile_name(profile: BackendExecutionProfile): u8* {

@@ -11,18 +11,14 @@ import import_bindings;
 // LLVM 19 C ABI. This pass consumes only the native backend's own verified IR.
 extern fn LLVMIsAInstruction(value: void*): void*;
 extern fn LLVMIsAConstantInt(value: void*): void*;
-extern fn LLVMIsAFunction(value: void*): void*;
 extern fn LLVMGetLinkage(global: void*): u32;
-extern fn LLVMPositionBuilderBefore(builder: void*, instruction: void*): void;
 extern fn LLVMReplaceAllUsesWith(old: void*, replacement: void*): void;
 extern fn LLVMInstructionEraseFromParent(instruction: void*): void;
 extern fn LLVMSetGlobalConstant(global: void*, constant: i32): void;
 extern fn LLVMMDNodeInContext2(context: void*, operands: void**, count: usize): void*;
 extern fn LLVMValueAsMetadata(value: void*): void*;
-extern fn LLVMMetadataAsValue(context: void*, metadata: void*): void*;
 extern fn LLVMGetMDKindIDInContext(context: void*, name: u8*, length: u32): u32;
 extern fn LLVMSetMetadata(instruction: void*, kind: u32, metadata: void*): void;
-extern fn LLVMMDStringInContext2(context: void*, text: u8*, length: usize): void*;
 extern fn LLVMAddModuleFlag(module: void*, behavior: u32, key: u8*, length: usize, value: void*): void;
 
 var TemporalReturn: u32 = 1;

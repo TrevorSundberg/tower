@@ -9,12 +9,12 @@ test() {
     arguments[1] = "main.tower";
     arguments[2] = "--float-lowering";
     arguments[3] = "hardware";
-    assert(driver_parse(&options, 2, &arguments[0], "target") && !options.hardware_float, "Default strict lowering");
+    assert(driver_parse(&options, 2, &arguments[0], "target") && options.float_lowering == FloatLowering.Automatic, "Default automatic lowering");
     driver_dispose(&options);
-    assert(driver_parse(&options, 4, &arguments[0], "target") && options.hardware_float, "Hardware lowering");
+    assert(driver_parse(&options, 4, &arguments[0], "target") && options.float_lowering == FloatLowering.Hardware, "Hardware lowering");
     driver_dispose(&options);
     arguments[3] = "strict";
-    assert(driver_parse(&options, 4, &arguments[0], "target") && !options.hardware_float, "Explicit strict lowering");
+    assert(driver_parse(&options, 4, &arguments[0], "target") && options.float_lowering == FloatLowering.Strict, "Explicit strict lowering");
     driver_dispose(&options);
     arguments[3] = "fast";
     assert(!driver_parse(&options, 4, &arguments[0], "target")

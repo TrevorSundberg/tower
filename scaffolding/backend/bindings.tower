@@ -1,5 +1,8 @@
 import tower;
 
+// LLVMAttributeFunctionIndex in the C API (the unsigned all-ones sentinel).
+var BackendFunctionAttributeIndex: u32 = ~convert(u32, 0);
+
 // Direct upstream LLVM C ABI. LLVMBool is i32, never Tower bool.
 // Opaque LLVM references are handles to the third-party implementation.
 extern fn LLVMContextCreate(): void*;
@@ -72,6 +75,9 @@ extern fn LLVMGetParam(function: void*, index: u32): void*;
 
 extern fn LLVMAppendBasicBlockInContext(context: void*, function: void*, name: u8*): void*;
 
+extern fn LLVMMDStringInContext2(context: void*, text: u8*, length: usize): void*;
+extern fn LLVMMetadataAsValue(context: void*, metadata: void*): void*;
+extern fn LLVMPositionBuilderBefore(builder: void*, instruction: void*): void;
 extern fn LLVMPositionBuilderAtEnd(builder: void*, block: void*): void;
 
 extern fn LLVMGetInsertBlock(builder: void*): void*;

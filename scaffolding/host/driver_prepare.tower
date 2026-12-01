@@ -33,7 +33,7 @@ export fn driver_prepare(options: DriverOptions*, argc: usize, argv: u8**, targe
                 driver_error("Invalid finite --unit-retained-bytes value: ", options.argument);
             }
             DriverOptionError.FloatLowering => {
-                driver_error("Expected --float-lowering strict or hardware, got: ", options.argument);
+                driver_error("Expected --float-lowering auto, strict or hardware, got: ", options.argument);
             }
             _ => {
                 driver_error("Unable to allocate command-line inputs", "");
@@ -74,7 +74,7 @@ export fn driver_prepare(options: DriverOptions*, argc: usize, argv: u8**, targe
             driver_error("--webidl requires --target wasm32-unknown-unknown", ""); return 1;
         }
     }
-    if options.hardware_float {
+    if options.float_lowering == FloatLowering.Hardware {
         if !backend_x64_gnu_target(options.target) {
             driver_error("Hardware float lowering requires an x86-64 Linux GNU target: ", options.target);
             return 1;

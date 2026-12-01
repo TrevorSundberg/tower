@@ -49,6 +49,7 @@ extern fn LLVMGetValueKind(value: void*): u32;
 extern fn LLVMGetOperand(value: void*, index: u32): void*;
 
 extern fn LLVMGetNumOperands(value: void*): i32;
+extern fn LLVMIsAFunction(value: void*): void*;
 extern fn LLVMIsACallInst(value: void*): void*;
 extern fn LLVMIsAExtractValueInst(value: void*): void*;
 extern fn LLVMGetFirstUse(value: void*): void*;

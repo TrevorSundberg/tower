@@ -392,7 +392,7 @@ function(tower_driver_integrate)
         set_tests_properties(tower-driver-float-options PROPERTIES LABELS "native;focused")
         function(tower_driver_float_tests name suite count)
           set(entry "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/${suite}_test.tower")
-          foreach(mode IN ITEMS strict hardware)
+          foreach(mode IN ITEMS auto strict hardware)
             add_test(NAME tower-driver-${name}-${mode} COMMAND tower-selected-test-count "${count} tests passed for ${entry}"
               "$<TARGET_FILE:towerc>" --test "${entry}" --jobs 1 --test-details
               --float-lowering "${mode}" --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower"
@@ -402,6 +402,11 @@ function(tower_driver_integrate)
         endfunction()
         tower_driver_float_tests(f32 f32_lowering 2)
         tower_driver_float_tests(float-width float_width_conversion 3)
+        set(environment_test "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/f32_lowering_native_test.tower")
+        add_test(NAME tower-driver-float-environment COMMAND tower-selected-test-count "1 test passed for ${environment_test}"
+          "$<TARGET_FILE:towerc>" --test "${environment_test}" --test-suffix _native_test.tower
+          --jobs 1 --test-details --test-native-runtime "${test_runtime}" --link -lm)
+        set_tests_properties(tower-driver-float-environment PROPERTIES LABELS "native;focused")
         # External C callers can link the four hardware conversions without a Tower runtime.
         set(width_object "${CMAKE_CURRENT_BINARY_DIR}/tower-float-width.o")
         add_test(NAME tower-driver-float-width-object COMMAND towerc

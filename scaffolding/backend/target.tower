@@ -80,14 +80,24 @@ export fn backend_open_codegen(triple: u8*, codegen: BackendCodegen): Backend* {
 // Final target emission only. The caller selects the default IEEE environment
 // (nearest-even, masked exceptions and gradual underflow).
 export fn backend_enable_hardware_float(backend: Backend*): bool {
+    return backend_set_float_lowering(backend, FloatLowering.Hardware);
+}
+
+export fn backend_set_float_lowering(backend: Backend*, mode: FloatLowering): bool {
     if backend == null || backend_failed(backend)
         || backend.source_root != null || backend.raw != null || backend.optimized != null || backend.object != null { return false; }
-    if !backend.x64_gnu {
+    if mode != FloatLowering.Strict && mode != FloatLowering.Automatic && mode != FloatLowering.Hardware {
+        backend_fail(backend, "Unknown scalar float lowering mode");
+        return false;
+    }
+    if mode == FloatLowering.Hardware && !backend.x64_gnu {
         backend.failed = true;
         backend.hardware_float_target_error = true;
         return false;
     }
-    backend.hardware_float = true;
+    if mode == FloatLowering.Automatic && ((!backend.x64_gnu && !(backend.wasm && backend.pointer_bytes == 4))
+        || backend.execution_profile != BackendExecutionProfile.Ordinary) { mode = FloatLowering.Strict; }
+    backend.float_lowering = mode;
     return true;
 }
 
