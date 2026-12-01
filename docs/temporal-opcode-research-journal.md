@@ -180719,3 +180719,48 @@ numeric initializer with the shader package imported, while 1,024 and 8,192
 elements produced a compile-time storage capture diagnostic at Sha256DigestBytes.
 The guarded UTF-8 text path worked for their test. That compiler observation
 is from Draw and remains unverified here.
+
+### Imported array bound fails with a long numeric initializer
+
+Draw reported a compiler error while embedding a shader as numeric bytes. On
+Linux x64, the rendering manager reproduced it with two Tower files and the
+bootstrap from `328fdc5289f929fd21534a8994081263ac1ed379` (SHA-256
+`022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`).
+The imported file defines a size. The importing file uses it in a type and
+initializes a separate array. Neither file calls a function.
+
+Run this Bash recipe from that revision with the bootstrap dependencies
+installed. It writes both inputs and retains the diagnostics in a scratch directory.
+
+```bash
+scratch=$(mktemp -d)
+printf 'import tower;\nvar Bytes: usize = 32;\n' > "$scratch/size_source.tower"
+for n in 768 1024; do
+  {
+    printf 'import tower;\nimport size_source;\nvar Hex: type = u8[Bytes * 2 + 1];\n'
+    printf 'var code: u8[%d] = {42' "$n"
+    for ((i=1; i<n; i++)); do printf ',42'; done
+    printf '};\n'
+  } > "$scratch/case_$n.tower"
+  rc=0
+  bootstrap/linux-x64/towerc "$scratch/case_$n.tower" \
+    --foundation "$PWD/scaffolding/foundation.tower" --target wasm32-unknown-unknown \
+    --emit llvm-optimized --jobs 1 -o "$scratch/case_$n.ll" >"$scratch/$n.log" 2>&1 || rc=$?
+  printf '%d entries, exit %d\n' "$n" "$rc"
+  cat "$scratch/$n.log"
+done
+```
+
+768 entries produced LLVM IR and exited 0. 1,024 entries exited 1 at
+`size_source.tower:2:1` with `Compile-time expression cannot capture runtime
+storage: binding is mutable, escaped or lacks an initializer`. The original
+graphics-package reproducer passed with 256 entries and failed with 1,024.
+A plain 1,024-entry array compiled when the package import and its enum use
+were removed. The development SDK from `0323b8ae` reproduced those three
+package results with the same explicit Foundation sources.
+
+This evidence narrows the failure to the compiler independently of any GPU
+provider. The next compiler check is whether semantic binding analysis loses
+the proof for the imported size when traversing the longer initializer.
+Reference both cases when testing a repair and retain the diagnostic for an
+actual runtime-dependent bound. This entry records a reproducer only.
