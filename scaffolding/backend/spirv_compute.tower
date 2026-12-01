@@ -31,6 +31,7 @@ struct ComputeEmission {
     wgsl: WgslEntry*;
     varying: ShaderVarying;
     vertex_attributes: bool;
+    instance_index: bool;
     output_record: FoundationNode*;
     places: vector(ComputeBinding); // Output pointer aliases. ClipComponents denotes the whole record.
     clip: usize[ClipComponents];
@@ -357,6 +358,7 @@ fn vertex_place(out: ComputeEmission*, entity: void*): usize {
 
 fn vertex_interface(out: ComputeEmission*, selected: FoundationNode*): u8* {
     out.vertex_attributes = selected.parameters.length == 4;
+    out.instance_index = selected.parameters.length == 3;
     if out.vertex_attributes {
         if out.varying == ShaderVarying.None || selected.body == null
             || !shader_scalar(sem_get(selected.parameters.data[0]), SI16)
@@ -365,7 +367,14 @@ fn vertex_interface(out: ComputeEmission*, selected: FoundationNode*): u8* {
             if out.varying == ShaderVarying.SmoothF32 { return "expected vertex attributes (x: i16, y: i16, value: f32, position*): f32"; }
             return "expected vertex attributes (x: i16, y: i16, color: u32, position*): u32";
         }
-    } else {
+    }
+    if out.instance_index {
+        if selected.body == null || out.varying != ShaderVarying.FlatU32 || !shader_scalar(sem_get(selected.parameters.data[0]), SI16)
+            || !shader_scalar(sem_get(selected.parameters.data[1]), SU32) {
+            return "expected vertex indices (vertex: i16, instance: u32, position*): u32";
+        }
+    }
+    if !out.vertex_attributes && !out.instance_index {
         if (out.varying != ShaderVarying.FlatU32 && !shader_scalar(selected, SVoid)) || selected.parameters.length != 2 || selected.body == null
             || !shader_scalar(sem_get(selected.parameters.data[0]), SI16) {
             return "expected exported fn(i16, position*): void";
@@ -525,10 +534,11 @@ fn fragment_module(out: ComputeEmission*, result: ByteBuffer*, xy: bool, draw_co
 fn vertex_module(out: ComputeEmission*, result: ByteBuffer*): u8* {
     var varying_type = out.varying == ShaderVarying.SmoothF32 ? "%f32" : "%u32";
     var ok = shader_text(result, "OpCapability Shader\nOpMemoryModel Logical GLSL450\nOpEntryPoint Vertex %main \"main\" ");
-    ok &&= shader_text(result, out.vertex_attributes ? "%xy %color %position" : "%index %position");
+    ok &&= shader_text(result, out.vertex_attributes ? "%xy %color %position" : out.instance_index ? "%index %instance %position" : "%index %position");
     if out.varying != ShaderVarying.None { ok &&= shader_text(result, " %varying"); }
     ok &&= shader_text(result, out.vertex_attributes ? "\nOpDecorate %xy Location 0\nOpDecorate %color Location 1\n"
         : "\nOpDecorate %index BuiltIn VertexIndex\n");
+    if out.instance_index { ok &&= shader_text(result, "OpDecorate %instance BuiltIn InstanceIndex\n"); }
     ok &&= shader_text(result, "OpDecorate %position BuiltIn Position\n");
     if out.varying == ShaderVarying.FlatU32 { ok &&= shader_text(result, "OpDecorate %varying Flat\n"); }
     if out.varying != ShaderVarying.None { ok &&= shader_text(result, "OpDecorate %varying Location 0\n"); }
@@ -537,6 +547,7 @@ fn vertex_module(out: ComputeEmission*, result: ByteBuffer*): u8* {
         ok &&= shader_text(result, "%ivec2 = OpTypeVector %i32 2\n%in_xy = OpTypePointer Input %ivec2\n%xy = OpVariable %in_xy Input\n%in_attr = OpTypePointer Input ");
         ok &&= shader_text(result, varying_type) && shader_text(result, "\n%color = OpVariable %in_attr Input\n");
     } else { ok &&= shader_text(result, "%in = OpTypePointer Input %i32\n%index = OpVariable %in Input\n"); }
+    if out.instance_index { ok &&= shader_text(result, "%instance = OpVariable %in Input\n"); }
     ok &&= shader_text(result, "%out = OpTypePointer Output %vec4\n%position = OpVariable %out Output\n%zero = OpConstant %u32 0\n%width = OpConstant %u32 16\n");
     if out.varying != ShaderVarying.None {
         ok &&= shader_text(result, "%vary_ptr = OpTypePointer Output ") && shader_text(result, varying_type)
@@ -548,6 +559,7 @@ fn vertex_module(out: ComputeEmission*, result: ByteBuffer*): u8* {
         ok &&= shader_text(result, "%point = OpLoad %ivec2 %xy\n%x = OpCompositeExtract %i32 %point 0\n%y = OpCompositeExtract %i32 %point 1\n%v1 = OpBitcast %u32 %x\n%v2 = OpBitcast %u32 %y\n%v3 = OpLoad ");
         ok &&= shader_text(result, varying_type) && shader_text(result, " %color\n");
     } else { ok &&= shader_text(result, "%vertex = OpLoad %i32 %index\n%v1 = OpBitcast %u32 %vertex\n"); }
+    if out.instance_index { ok &&= shader_text(result, "%device_instance = OpLoad %i32 %instance\n%v2 = OpBitcast %u32 %device_instance\n"); }
     ok &&= bytes_append(result, out.body.data, out.body.length);
     // All supported integer operations preserve the low 16 bits under widening.
     // Extract signed low halves before converting; every i16 is exactly representable.
@@ -603,6 +615,7 @@ fn wgsl_module(out: ComputeEmission*, text: ByteBuffer*, xy: bool, uniform_color
             ok &&= shader_text(text, "(@location(0) xy: vec2<i32>, @location(1) v3: ")
                 && shader_text(text, smooth ? "f32" : "u32");
         } else { ok &&= shader_text(text, "(@builtin(vertex_index) v1: u32"); }
+        if out.instance_index { ok &&= shader_text(text, ", @builtin(instance_index) v2: u32"); }
         ok &&= shader_text(text, ") -> ");
         if varying { ok &&= shader_text(text, "Output_") && shader_text(text, name); }
         else { ok &&= shader_text(text, "@builtin(position) vec4<f32>"); }

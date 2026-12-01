@@ -228,6 +228,44 @@ The original, swap and restore matched all 8,192 bytes per frame. Each layout
 matched the full 324,000-pixel direct-draw image and 284-byte indirect buffer.
 [Windows tooling run](https://github.com/TrevorSundberg/tower/actions/runs/46645761885)
 
+### Checked vertex and instance indices
+
+The native shader compiler accepts
+`vertex(index: i16, instance: u32, position: ClipPosition*): u32`.
+The resolved scalar parameters correspond to Vulkan `VertexIndex` and
+`InstanceIndex` in declaration order. The final pointer receives the four
+i16 clip coordinates. The return supplies the flat u32 at location zero.
+The instance value includes the first instance of the draw.
+[Tower vertex entry](../../../examples/shader_indirect/shaders/instance_vertex.tower)
+
+Build the driver from this revision and run from the checkout root.
+
+```sh
+bash playground/scripts/build_linux_x64.sh build/instance-driver
+s=scaffolding/examples/shader_indirect/shaders
+build/instance-driver/towerc "$s/instance_vertex.tower" --target vulkan1.1 \
+    --shader-stage vertex --entry vertex -o instance.spv
+spirv-val --target-env vulkan1.1 instance.spv
+spirv-cross instance.spv --hlsl --shader-model 50 --flip-vert-y \
+    --hlsl-support-nonzero-basevertex-baseinstance \
+    --hlsl-basevertex-baseinstance-binding 1 0 --output instance.hlsl
+```
+
+In an x64 Windows SDK shell, compile the translated entry offline.
+
+```bat
+fxc /nologo /T vs_5_0 /E main /Fo flat_vertex.cso /Fc instance.asm instance.hlsl
+```
+
+The SM5 instructions add b1.x to `SV_VertexID` and b1.y to `SV_InstanceID`
+once each. The existing direct page writer and indirect copy provide those
+two u32 words. The single-instance page reference comes from
+`oracles/direct instance` after running `prepare_direct.sh`.
+`oracles/direct three-instances` emits the reference when all draws have
+three instances and the indirect first instance is seven. Both commands
+write tight RGBA8 rows to stdout. The [qualification record](../../../../docs/temporal-opcode-research-journal.md#checked-instance-index-for-vertex-draws)
+identifies the toolchain, artifact hashes and guarded captures.
+
 ## Perspective shader assets
 
 The 64×32 guest opens the logical modules `vertex` and `fragment` and requests
