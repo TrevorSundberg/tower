@@ -1,0 +1,119 @@
+import tower;
+import .gpu;
+import raw_commands;
+import raw_device;
+import gpu_commands_arm64;
+import frame_objects;
+
+// Logical project asset "draw" resolves to draw.metal in the asset directory
+// (the process working directory). Entries in a library use their MSL names.
+export fn gpu_shader(handle: GpuFrame*, asset: u8*): GpuShader* {
+    var frame = metal_native_frame(handle);
+    var pool = objc_autoreleasePoolPush(); defer objc_autoreleasePoolPop(pool);
+    if asset == null { return null; }
+    var path = metal_string(asset);
+    if path == null { return null; }
+    var suffix = bits(function(NSString*, NSString*, ObjcSelector*, NSString*), objc_msgSend);
+    path = suffix(path, sel_registerName("stringByAppendingString:"), metal_string(".metal"));
+    var read = bits(function(NSString*, ObjcClass*, ObjcSelector*, NSString*, usize, NSError**), objc_msgSend);
+    var error: NSError* = null;
+    var utf8: usize = 4;
+    var source = read(objc_getClass("NSString"), sel_registerName("stringWithContentsOfFile:encoding:error:"), path, utf8, &error);
+    if source == null { metal_error(error, "Cannot read Metal shader asset"); return null; }
+    var library = metal_new_library(frame.device, &frame.selectors, source, null, &error);
+    if library == null { metal_error(error, "Metal library compilation failed"); }
+    return bits(GpuShader*, metal_own(frame, library));
+}
+
+export fn gpu_buffer(handle: GpuFrame*, usage: u32, size: usize, initial: void*): GpuBuffer* {
+    if size == 0 || usage == 0 { return null; }
+    var pool = objc_autoreleasePoolPush(); defer objc_autoreleasePoolPop(pool);
+    var frame = metal_native_frame(handle);
+    var buffer: MTLBuffer* = null;
+    if initial != null {
+        buffer = metal_new_buffer(frame.device, &frame.selectors, initial, size, MetalStorageShared);
+    } else {
+        var send = bits(function(MTLBuffer*, MTLDevice*, ObjcSelector*, usize, usize), objc_msgSend);
+        buffer = send(frame.device, sel_registerName("newBufferWithLength:options:"), size, MetalStorageShared);
+    }
+    return metal_gpu_buffer(metal_own(frame, buffer));
+}
+
+fn metal_vertex_format(format: u32): usize {
+    if format == GpuSint16x2 { return MetalShort2; }
+    if format == GpuUint32 { return MetalUInt; }
+    if format == GpuFloat32 { return MetalFloat; }
+    return 0;
+}
+
+fn metal_vertex_layout(desc: MTLRenderPipelineDescriptor*, streams: GpuVertexStream*, count: usize): bool {
+    if count == 0 { return true; }
+    if streams == null || count > convert(usize, MetalVertexSlots) { return false; }
+    var layout = metal_get(MTLVertexDescriptor*, ObjcClass, objc_getClass("MTLVertexDescriptor"), "vertexDescriptor");
+    var attrs = metal_get(MetalDescriptorArray(MTLVertexAttributeDescriptor)*, MTLVertexDescriptor, layout, "attributes");
+    var slots = metal_get(MetalDescriptorArray(MTLVertexBufferLayoutDescriptor)*, MTLVertexDescriptor, layout, "layouts");
+    var locations: u32 = 0;
+    for (var i: usize = 0; i < count; i++) {
+        var stream = &streams[i];
+        var format = metal_vertex_format(stream.format);
+        if format == 0 || stream.location >= MetalBufferSlots || stream.stride < 4 || stream.offset > stream.stride - 4 { return false; }
+        var bit: u32 = 1 << stream.location;
+        if (locations & bit) != 0 { return false; }
+        locations |= bit;
+        var attr = metal_index(MTLVertexAttributeDescriptor, attrs, convert(usize, stream.location));
+        metal_set(attr, "setFormat:", format);
+        metal_set(attr, "setOffset:", convert(usize, stream.offset));
+        metal_set(attr, "setBufferIndex:", i);
+        var slot = metal_index(MTLVertexBufferLayoutDescriptor, slots, i);
+        metal_set(slot, "setStride:", convert(usize, stream.stride));
+    }
+    metal_set(desc, "setVertexDescriptor:", layout);
+    return true;
+}
+
+export fn gpu_render_pipeline(handle: GpuFrame*, vertex: GpuShader*, vertex_entry: u8*,
+    fragment: GpuShader*, fragment_entry: u8*, topology: u32,
+    streams: GpuVertexStream*, stream_count: usize): GpuRenderPipeline* {
+    if topology != GpuTriangleList || vertex == null || fragment == null || vertex_entry == null || fragment_entry == null { return null; }
+    var pool = objc_autoreleasePoolPush(); defer objc_autoreleasePoolPop(pool);
+    var frame = metal_native_frame(handle);
+    var vertex_name = metal_string(vertex_entry);
+    var fragment_name = metal_string(fragment_entry);
+    if vertex_name == null || fragment_name == null { return null; }
+    var v = metal_new_function(metal_native_library(vertex), &frame.selectors, vertex_name);
+    var f = metal_new_function(metal_native_library(fragment), &frame.selectors, fragment_name);
+    defer objc_release(bits(void*, v));
+    defer objc_release(bits(void*, f));
+    if v == null || f == null { puts("Missing Metal render entry"); return null; }
+    var desc = metal_get(MTLRenderPipelineDescriptor*, ObjcClass, objc_getClass("MTLRenderPipelineDescriptor"), "new");
+    defer objc_release(bits(void*, desc));
+    if desc == null || !metal_vertex_layout(desc, streams, stream_count) { return null; }
+    metal_set_vertex_function(desc, &frame.selectors, v);
+    metal_set_fragment_function(desc, &frame.selectors, f);
+    var colors = metal_get(MetalDescriptorArray(MTLRenderPipelineColorAttachmentDescriptor)*, MTLRenderPipelineDescriptor, desc, "colorAttachments");
+    metal_set(metal_index(MTLRenderPipelineColorAttachmentDescriptor, colors, 0), "setPixelFormat:", frame.color_format);
+    var error: NSError* = null;
+    var state = metal_new_render_pipeline(frame.device, &frame.selectors, desc, &error);
+    if state == null { metal_error(error, "Metal render pipeline creation failed"); }
+    return bits(GpuRenderPipeline*, metal_own(frame, state));
+}
+
+export fn gpu_compute_pipeline(handle: GpuFrame*, shader: GpuShader*, entry: u8*): GpuComputePipeline* {
+    if shader == null || entry == null { return null; }
+    var pool = objc_autoreleasePoolPush(); defer objc_autoreleasePoolPop(pool);
+    var frame = metal_native_frame(handle);
+    var name = metal_string(entry);
+    if name == null { return null; }
+    var kernel = metal_new_function(metal_native_library(shader), &frame.selectors, name);
+    defer objc_release(bits(void*, kernel));
+    if kernel == null { puts("Missing Metal compute entry"); return null; }
+    var error: NSError* = null;
+    var state = metal_new_compute_pipeline(frame.device, &frame.selectors, kernel, &error);
+    if state == null { metal_error(error, "Metal compute pipeline creation failed"); return null; }
+    var metadata = alloc(MetalComputePipeline, 1);
+    if metadata == null { objc_release(bits(void*, state)); return null; }
+    if metal_own(frame, state) == null { free(metadata); return null; }
+    *metadata = {state: state, local: {width: 1, height: 1, depth: 1}, next: frame.kernels};
+    frame.kernels = metadata;
+    return bits(GpuComputePipeline*, metadata);
+}

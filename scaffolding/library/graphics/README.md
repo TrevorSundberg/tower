@@ -114,16 +114,21 @@ The Linux x64 Vulkan frame provider runs the unchanged indirect example on
 the SDL swapchain. It resolves the project's compute, flat vertex and flat
 fragment entries, owns resources through fence completion and checks the
 readback from the acquired surface. The vertex-stream examples, uniform
-fragment binding and native frame implementations on other backends remain
-open. [Build and hardware check](../../examples/native_gpu_indirect/README.md)
+fragment binding and native frame implementations on other backends were
+open at that Vulkan handoff. [Build and hardware check](../../examples/native_gpu_indirect/README.md)
+
+The [arm64 Metal frame provider](metal/README.md) adds native target,
+resource and pipeline creation, MSL assets, command encoding, submission
+and checked readback. Device runs of the identical three example programs
+on each native backend remain outstanding.
 
 Windows x64 recording uses the native COM vtable defined in DirectX-Headers
 61c77189. The recording test supplies its own vtable and checks all arguments.
 Apple arm64 recording uses the Metal selectors defined by metal-cpp 8cdde68a.
 The optimized Darwin calls pass two 24-byte MTLSize values by reference to
 caller-owned copies, matching Clang for arm64. Intel macOS requires stack
-arguments for this call and needs a separate implementation. Native device
-creation and device execution of these providers still need qualification.
+arguments for this call and needs a separate implementation. The arm64 Metal workflow qualifies native execution after linking the frame
+provider against the installed macOS SDK.
 The compiler's platform attribute work must resolve disjoint target declarations
 before linking and diagnose unsupported combinations. An application should
 be able to import the raw API for its selected backend and borrow the same

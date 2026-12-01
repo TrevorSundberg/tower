@@ -1,0 +1,240 @@
+import tower;
+import raw_commands;
+import .gpu;
+import raw_device;
+import gpu_commands_arm64;
+import library.vector;
+
+struct ObjcClass {}
+struct MTLCommandQueue {}
+struct MTLCommandBuffer {}
+struct MTLBlitCommandEncoder {}
+struct MTLTexture {}
+struct MTLTextureDescriptor {}
+struct MTLRenderPassDescriptor {}
+struct MTLRenderPassColorAttachmentDescriptor {}
+struct MTLRenderPipelineColorAttachmentDescriptor {}
+struct MTLVertexDescriptor {}
+struct MTLVertexAttributeDescriptor {}
+struct MTLVertexBufferLayoutDescriptor {}
+struct MTLDrawable {}
+struct CAMetalDrawable {}
+struct MTLOrigin { x: usize; y: usize; z: usize; }
+struct MTLRegion { origin: MTLOrigin; size: MTLSize; }
+
+extern fn objc_getClass(name: u8*): ObjcClass*;
+extern fn objc_autoreleasePoolPush(): void*;
+extern fn objc_autoreleasePoolPop(pool: void*): void;
+extern fn objc_retain(object: void*): void*;
+extern fn objc_release(object: void*): void;
+extern fn tower_metal_clear_color(attachment: MTLRenderPassColorAttachmentDescriptor*,
+    red: f64, green: f64, blue: f64): void;
+extern fn tower_metal_group_limits(device: MTLDevice*, limits: MTLSize*): void;
+extern fn puts(text: u8*): i32;
+extern fn fflush(stream: void*): i32;
+extern fn abort(): void;
+
+fn metal_require(ok: bool, message: u8*): void {
+    if !ok { puts(message); fflush(null); abort(); }
+}
+
+// Each specialization casts objc_msgSend to the complete method prototype.
+// Class factories and autoreleased getters borrow until the local pool drains.
+fn metal_get(R: type, T: type, object: T*, name: u8*): R {
+    var send = bits(function(R, T*, ObjcSelector*), objc_msgSend);
+    return send(object, sel_registerName(name));
+}
+fn metal_call(T: type, object: T*, name: u8*): void {
+    var send = bits(function(void, T*, ObjcSelector*), objc_msgSend);
+    send(object, sel_registerName(name));
+}
+fn metal_set(T: type, V: type, object: T*, name: u8*, value: V): void {
+    var send = bits(function(void, T*, ObjcSelector*, V), objc_msgSend);
+    send(object, sel_registerName(name), value);
+}
+fn metal_string(text: u8*): NSString* {
+    var send = bits(function(NSString*, ObjcClass*, ObjcSelector*, u8*), objc_msgSend);
+    return send(objc_getClass("NSString"), sel_registerName("stringWithUTF8String:"), text);
+}
+fn metal_error(error: NSError*, message: u8*): void {
+    puts(message);
+    if error != null {
+        var description = metal_get(NSString*, NSError, error, "localizedDescription");
+        var text = metal_get(u8*, NSString, description, "UTF8String");
+        if text != null { puts(text); }
+    }
+}
+
+fn MetalDescriptorArray(T: type): type { struct Array {} return Array; }
+fn metal_index(T: type, array: MetalDescriptorArray(T)*, index: usize): T* {
+    var send = bits(function(T*, MetalDescriptorArray(T)*, ObjcSelector*, usize), objc_msgSend);
+    return send(array, sel_registerName("objectAtIndexedSubscript:"), index);
+}
+
+var MetalRgba8: usize = 70;
+var MetalBgra8: usize = 80;
+var MetalStorageShared: usize = 0;
+var MetalTextureRenderTarget: usize = 4;
+var MetalLoadClear: usize = 2;
+var MetalStore: usize = 1;
+var MetalTriangle: usize = 3;
+var MetalCompleted: usize = 4;
+var MetalShort2: usize = 16;
+var MetalUInt: usize = 36;
+var MetalFloat: usize = 28;
+var MetalVertexSlots: u32 = 16;
+var MetalBufferSlots: u32 = 31;
+
+struct MetalRenderScope {
+    commands: MetalRenderCommands;
+    set_pipeline: ObjcSelector*;
+    set_vertex: ObjcSelector*;
+    set_fragment: ObjcSelector*;
+}
+struct MetalComputeScope {
+    commands: MetalComputeCommands;
+    set_pipeline: ObjcSelector*;
+    set_buffer: ObjcSelector*;
+}
+struct MetalComputePipeline {
+    state: MTLComputePipelineState*;
+    local: MTLSize;
+    next: MetalComputePipeline*;
+}
+struct MetalReadCheck {
+    buffer: MTLBuffer*;
+    offset: usize;
+    size: usize;
+    wanted: u8*;
+    vertex_count: bool;
+    next: MetalReadCheck*;
+}
+struct MetalFrame {
+    device: MTLDevice*;
+    queue: MTLCommandQueue*;
+    command: MTLCommandBuffer*;
+    target: MTLTexture*;
+    drawable: MTLDrawable*;
+    color_format: usize;
+    width: usize;
+    height: usize;
+    selectors: MetalDeviceSelectors;
+    commands: MetalCommandSelectors;
+    render: MetalRenderScope;
+    compute: MetalComputeScope;
+    objects: vector(void*);
+    checks: MetalReadCheck*;
+    kernels: MetalComputePipeline*;
+    finished: bool;
+    completed: bool;
+}
+
+// Adopt a +1 reference. Callers can dispose a partially constructed frame.
+fn metal_own(T: type, frame: MetalFrame*, object: T*): T* {
+    if object != null && !vector_push(&frame.objects, bits(void*, object)) {
+        objc_release(bits(void*, object));
+        return null;
+    }
+    return object;
+}
+
+fn metal_native_frame(frame: GpuFrame*): MetalFrame* { return bits(MetalFrame*, frame); }
+fn metal_native_library(shader: GpuShader*): MTLLibrary* { return bits(MTLLibrary*, shader); }
+fn metal_native_render_pipeline(pipeline: GpuRenderPipeline*): MTLRenderPipelineState* {
+    return bits(MTLRenderPipelineState*, pipeline);
+}
+fn metal_native_compute_pipeline(pipeline: GpuComputePipeline*): MTLComputePipelineState* {
+    return bits(MetalComputePipeline*, pipeline).state;
+}
+
+fn metal_idle(frame: MetalFrame*): bool {
+    return !frame.finished && frame.render.commands.encoder == null && frame.compute.commands.encoder == null;
+}
+
+fn metal_dispose(frame: MetalFrame*): void {
+    var pool = objc_autoreleasePoolPush();
+    defer objc_autoreleasePoolPop(pool);
+    if frame.render.commands.encoder != null {
+        metal_call(frame.render.commands.encoder, "endEncoding");
+        objc_release(bits(void*, frame.render.commands.encoder));
+    }
+    if frame.compute.commands.encoder != null {
+        metal_call(frame.compute.commands.encoder, "endEncoding");
+        objc_release(bits(void*, frame.compute.commands.encoder));
+    }
+    var kernel = frame.kernels;
+    while kernel != null {
+        var next = kernel.next;
+        free(kernel);
+        kernel = next;
+    }
+    var check = frame.checks;
+    while check != null {
+        var next = check.next;
+        free(check.wanted);
+        free(check);
+        check = next;
+    }
+    for (var i = frame.objects.length; i > 0; i--) { objc_release(frame.objects.data[i - 1]); }
+    vector_dispose(&frame.objects);
+    free(frame);
+}
+
+fn metal_frame(device: MTLDevice*, target: MTLTexture*, drawable: MTLDrawable*, width: usize, height: usize): GpuFrame* {
+    var frame = alloc(MetalFrame, 1);
+    if frame == null { return null; }
+    *frame = default;
+    frame.color_format = metal_get(usize, MTLTexture, target, "pixelFormat");
+    frame.width = width;
+    frame.height = height;
+    frame.device = metal_own(frame, bits(MTLDevice*, objc_retain(bits(void*, device))));
+    frame.target = metal_own(frame, bits(MTLTexture*, objc_retain(bits(void*, target))));
+    frame.drawable = metal_own(frame, bits(MTLDrawable*, objc_retain(bits(void*, drawable))));
+    frame.queue = metal_own(frame, metal_get(MTLCommandQueue*, MTLDevice, device, "newCommandQueue"));
+    var command = metal_get(MTLCommandBuffer*, MTLCommandQueue, frame.queue, "commandBuffer");
+    frame.command = metal_own(frame, bits(MTLCommandBuffer*, objc_retain(bits(void*, command))));
+    if frame.device == null || frame.target == null || frame.command == null || (drawable != null && frame.drawable == null) {
+        metal_dispose(frame); return null;
+    }
+    frame.selectors = metal_device_selectors();
+    frame.commands = metal_command_selectors();
+    frame.render.commands.selectors = &frame.commands;
+    frame.render.commands.primitive_type = MetalTriangle;
+    frame.render.set_pipeline = sel_registerName("setRenderPipelineState:");
+    frame.render.set_vertex = sel_registerName("setVertexBuffer:offset:atIndex:");
+    frame.render.set_fragment = sel_registerName("setFragmentBuffer:offset:atIndex:");
+    frame.compute.commands.selector = frame.commands.dispatch;
+    frame.compute.set_pipeline = sel_registerName("setComputePipelineState:");
+    frame.compute.set_buffer = sel_registerName("setBuffer:offset:atIndex:");
+    return bits(GpuFrame*, frame);
+}
+
+// The host supplies its layer's current drawable. Derive both the
+// texture and the device from it so presentation uses the recorded target.
+fn metal_begin_drawable(drawable: CAMetalDrawable*): GpuFrame* {
+    var pool = objc_autoreleasePoolPush(); defer objc_autoreleasePoolPop(pool);
+    var target = metal_get(MTLTexture*, CAMetalDrawable, drawable, "texture");
+    var format = metal_get(usize, MTLTexture, target, "pixelFormat");
+    if (format != MetalBgra8 && format != MetalRgba8) || metal_get(usize, MTLTexture, target, "sampleCount") != 1 { return null; }
+    var device = metal_get(MTLDevice*, MTLTexture, target, "device");
+    return metal_frame(device, target, bits(MTLDrawable*, drawable), metal_get(usize, MTLTexture, target, "width"),
+        metal_get(usize, MTLTexture, target, "height"));
+}
+
+export fn gpu_begin_frame(width: u32, height: u32, format: u32): GpuFrame* {
+    if width == 0 || height == 0 || format != GpuRgba8Unorm { return null; }
+    var pool = objc_autoreleasePoolPush(); defer objc_autoreleasePoolPop(pool);
+    var device = MTLCreateSystemDefaultDevice();
+    if device == null { puts("No default Metal device"); return null; }
+    defer objc_release(bits(void*, device));
+    var make = bits(function(MTLTextureDescriptor*, ObjcClass*, ObjcSelector*, usize, usize, usize, bool), objc_msgSend);
+    var desc = make(objc_getClass("MTLTextureDescriptor"), sel_registerName("texture2DDescriptorWithPixelFormat:width:height:mipmapped:"),
+        MetalRgba8, convert(usize, width), convert(usize, height), false);
+    metal_set(desc, "setUsage:", MetalTextureRenderTarget);
+    metal_set(desc, "setStorageMode:", MetalStorageShared);
+    var create = bits(function(MTLTexture*, MTLDevice*, ObjcSelector*, MTLTextureDescriptor*), objc_msgSend);
+    var target = create(device, sel_registerName("newTextureWithDescriptor:"), desc);
+    if target == null { puts("Metal render target allocation failed"); return null; }
+    defer objc_release(bits(void*, target));
+    return metal_frame(device, target, null, convert(usize, width), convert(usize, height));
+}

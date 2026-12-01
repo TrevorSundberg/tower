@@ -1,0 +1,91 @@
+# Metal frames on arm64 macOS
+
+A build entry imports the application and `library.graphics.metal.frame_arm64`.
+The application imports `library.graphics.gpu` and, for buffer diagnostics,
+`library.graphics.gpu_readback`. Link the Tower object, the matching Darwin
+runtime, and `frame_abi.m` with Foundation, CoreGraphics, Metal and libobjc.
+The [native fixture](../../../tests/metal_frame/native.tower) shows a complete
+compute, draw, indirect draw, copy and readback on one command buffer.
+
+## Resources and commands
+
+- `gpu_begin_frame` selects the system default device and a shared, single-sample
+  RGBA8 offscreen texture. A window host can start a frame with
+  `metal_begin_drawable` in `frame_objects`. The host lends its current
+  single-sample BGRA8/RGBA8 UNORM drawable. The provider derives its texture
+  and device, uses the texture's format for the pipeline and presents on submit.
+- `gpu_shader(frame, "draw")` reads UTF-8 MSL from `draw.metal` in the process
+  working directory. Supply the vertex, fragment and kernel entry names at
+  pipeline creation. Each frame creates its queue, command buffer, libraries
+  and pipeline states. Resource creation can return null. Inspect the log for
+  Metal compilation and pipeline errors.
+- Vertex streams map to slots 0–15. The supported four-byte attributes are
+  short2, uint and float. Group zero's render binding `n` maps to fragment
+  buffer `n` and vertex buffer `16+n` for `n` from 0 to 14. Compute binding
+  `n` uses Metal buffer `n` for `n` from 0 to 30. Binding validates the
+  declared byte range. Metal receives an offset, so the shader must honor the
+  declared extent and alignment. The provider allocates shared, tracked buffers.
+  The caller supplies compatible uses for each buffer.
+- A neutral compute pipeline starts at one thread per workgroup. When the MSL
+  asset needs another local size, call `metal_set_pipeline_local_size` in
+  `frame_encoding` before binding. It checks the device axes and pipeline
+  total. Binding the pipeline installs that size for subsequent dispatches.
+- End the active encoder before starting a blit or another pass. A device-owned
+  tracked buffer written by compute can be used as indirect input by the next
+  encoder on the same command buffer. [Apple resource synchronization](https://developer.apple.com/documentation/metal/resource-synchronization)
+- Native code can borrow the typed render/compute encoder, buffer, shader
+  library and pipeline states. `metal_native_frame` exposes the owning device,
+  queue, command buffer and target. Use the frame on one recording thread.
+  The pass borrow ends at end-encoding. The frame owner controls submission
+  and disposal. The fixture mixes a native scissor with portable draws.
+
+## Completion and ownership
+
+The framework export `MTLCreateSystemDefaultDevice` returns a retained device.
+Method calls use the Objective-C runtime. Each creation scope drains its local
+autorelease pool. The frame takes ownership of new resources and retains borrowed
+objects that must survive those pools. Each active encoder holds a reference
+until end-encoding. A command buffer retains encoded resources through execution.
+
+`gpu_present` commits once, waits for completed status, checks readbacks and
+releases the frame. A failed void operation reports the error and terminates.
+A native host needing a recoverable submit result can call `metal_submit`,
+inspect the command buffer or read the completed offscreen texture, then call
+`metal_dispose`. The latter also discards a partially recorded frame. Each
+expectation snapshots its CPU bytes at registration. Pixel readback checks
+capacity and pitch before copying. Padded destinations receive only active
+bytes, even at odd pitches. [Apple texture readback](https://developer.apple.com/documentation/metal/mtltexture/getbytes(_:bytesperrow:from:mipmaplevel:))
+
+## Reproduce the qualification
+
+From the repository root on Linux x64 with the checked-in compiler and LLVM
+19, package the Mach-O objects and instrumented variants. Transfer the output
+directory to an arm64 Mac with the same Git revision and the Xcode SDK. Run
+the second command there.
+
+```sh
+PATH="/usr/lib/llvm-19/bin:$PATH" scaffolding/tests/metal_frame/package.sh build/metal-package
+scaffolding/tests/metal_frame/check_native.sh build/metal-package
+```
+
+The [workflow](../../../../.github/workflows/macos_metal.yml) packages on
+Ubuntu and links against the installed SDK on macOS. It records the selected
+device name and registry ID, OS and SDK versions, display/driver inventory,
+SDK assembly, link dependencies, release and sanitizer logs. A missing device
+fails the run. The native checks require all of the following.
+
+| Check | Expected result |
+| --- | --- |
+| 2×2 clear | `112233ff` four times, caller pitch 12, guards and padding `a5`. Reject span 19 and pitch 7 before writing. |
+| Compute and copy | Two workgroups of two threads change the four indirect words to `3,1,0,0`. Both surrounding guard words survive the blit. |
+| Direct and indirect draws | Each row contains `ff0000ff 00ff00ff` after the direct red draw and the scissored indirect green draw. |
+| Failure and lifetime | Reject overlapping encoders and repeat submission. Dispose an open pass, detect a missing shader and reject mismatching completed bytes. |
+
+Only after release and AddressSanitizer executions pass does the workflow run
+four alternating pairs of 1,024 direct draws, using one CPU recording thread
+and the same Metal registry ID. Each sample checks its output before printing
+Mach absolute-time ticks. The timed loop excludes pipeline creation, submit,
+wait and readback. The script keeps the OS time/RSS report separately. A native
+run needs its own adapter classification before its ticks support a physical
+hardware claim. Drawable presentation, Intel macOS, shader translation and
+GPU execution time fall outside this offscreen fixture.

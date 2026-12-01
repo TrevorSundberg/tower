@@ -1,0 +1,134 @@
+import tower;
+import .gpu;
+import raw_commands;
+import raw_device;
+import gpu_commands_arm64;
+import frame_objects;
+
+export fn gpu_begin_render(handle: GpuFrame*, clear_rgb: u32): GpuRenderPass* {
+    var frame = metal_native_frame(handle);
+    if !metal_idle(frame) { return null; }
+    var pool = objc_autoreleasePoolPush(); defer objc_autoreleasePoolPop(pool);
+    var desc = metal_get(MTLRenderPassDescriptor*, ObjcClass, objc_getClass("MTLRenderPassDescriptor"), "renderPassDescriptor");
+    var colors = metal_get(MetalDescriptorArray(MTLRenderPassColorAttachmentDescriptor)*, MTLRenderPassDescriptor, desc, "colorAttachments");
+    var color = metal_index(MTLRenderPassColorAttachmentDescriptor, colors, 0);
+    metal_set(color, "setTexture:", frame.target);
+    metal_set(color, "setLoadAction:", MetalLoadClear);
+    metal_set(color, "setStoreAction:", MetalStore);
+    tower_metal_clear_color(color, convert(f64, clear_rgb & 255) / 255.0,
+        convert(f64, (clear_rgb >> 8) & 255) / 255.0, convert(f64, (clear_rgb >> 16) & 255) / 255.0);
+    var send = bits(function(MTLRenderCommandEncoder*, MTLCommandBuffer*, ObjcSelector*, MTLRenderPassDescriptor*), objc_msgSend);
+    var encoder = send(frame.command, sel_registerName("renderCommandEncoderWithDescriptor:"), desc);
+    if encoder == null { return null; }
+    frame.render.commands.encoder = bits(MTLRenderCommandEncoder*, objc_retain(bits(void*, encoder)));
+    return metal_gpu_render_pass(&frame.render.commands);
+}
+
+export fn gpu_set_render_pipeline(pass: GpuRenderPass*, pipeline: GpuRenderPipeline*): void {
+    var scope = bits(MetalRenderScope*, pass);
+    var send = bits(function(void, MTLRenderCommandEncoder*, ObjcSelector*, MTLRenderPipelineState*), objc_msgSend);
+    send(scope.commands.encoder, scope.set_pipeline, metal_native_render_pipeline(pipeline));
+}
+
+var MetalVertexBufferMessage: type = function(void, MTLRenderCommandEncoder*, ObjcSelector*, MTLBuffer*, usize, usize);
+export fn gpu_set_vertex_buffer(pass: GpuRenderPass*, slot: u32, buffer: GpuBuffer*): void {
+    metal_require(slot < MetalVertexSlots, "Metal vertex stream slot out of range");
+    var scope = bits(MetalRenderScope*, pass);
+    var send = bits(MetalVertexBufferMessage, objc_msgSend);
+    send(scope.commands.encoder, scope.set_vertex, metal_native_buffer(buffer), 0, convert(usize, slot));
+}
+
+fn metal_range(buffer: GpuBuffer*, offset: u64, size: u64): bool {
+    var length = convert(u64, metal_get(usize, MTLBuffer, metal_native_buffer(buffer), "length"));
+    return buffer != null && offset <= length && size <= length - offset;
+}
+
+// Group zero maps to fragment/compute slots starting at zero. At the vertex
+// stage, streams occupy 0..15 and ordinary buffers occupy 16..30.
+export fn gpu_bind_render_buffer(pass: GpuRenderPass*, pipeline: GpuRenderPipeline*, group: u32,
+    binding: u32, buffer: GpuBuffer*, offset: u64, size: u64): void {
+    metal_require(group == 0 && binding < MetalBufferSlots - MetalVertexSlots && size != 0 && metal_range(buffer, offset, size),
+        "Metal render binding or byte range out of range");
+    var scope = bits(MetalRenderScope*, pass);
+    var send = bits(MetalVertexBufferMessage, objc_msgSend);
+    var native = metal_native_buffer(buffer);
+    send(scope.commands.encoder, scope.set_vertex, native, convert(usize, offset), convert(usize, MetalVertexSlots + binding));
+    send(scope.commands.encoder, scope.set_fragment, native, convert(usize, offset), convert(usize, binding));
+}
+
+export fn gpu_end_render(pass: GpuRenderPass*): void {
+    var scope = bits(MetalRenderScope*, pass);
+    var pool = objc_autoreleasePoolPush(); defer objc_autoreleasePoolPop(pool);
+    metal_call(scope.commands.encoder, "endEncoding");
+    objc_release(bits(void*, scope.commands.encoder));
+    scope.commands.encoder = null;
+}
+
+export fn gpu_begin_compute(handle: GpuFrame*): GpuComputePass* {
+    var frame = metal_native_frame(handle);
+    if !metal_idle(frame) { return null; }
+    var pool = objc_autoreleasePoolPush(); defer objc_autoreleasePoolPop(pool);
+    var encoder = metal_get(MTLComputeCommandEncoder*, MTLCommandBuffer, frame.command, "computeCommandEncoder");
+    if encoder == null { return null; }
+    frame.compute.commands.encoder = bits(MTLComputeCommandEncoder*, objc_retain(bits(void*, encoder)));
+    return metal_gpu_compute_pass(&frame.compute.commands);
+}
+
+export fn gpu_set_compute_pipeline(pass: GpuComputePass*, pipeline: GpuComputePipeline*): void {
+    var scope = bits(MetalComputeScope*, pass);
+    var send = bits(function(void, MTLComputeCommandEncoder*, ObjcSelector*, MTLComputePipelineState*), objc_msgSend);
+    send(scope.commands.encoder, scope.set_pipeline, metal_native_compute_pipeline(pipeline));
+    scope.commands.threads_per_threadgroup = bits(MetalComputePipeline*, pipeline).local;
+}
+
+// Metal local size is selected at dispatch. Neutral kernels in this profile
+// use one thread per group. Native callers can select a different local size.
+fn metal_set_pipeline_local_size(pipeline: GpuComputePipeline*, size: MTLSize): bool {
+    var state = metal_native_compute_pipeline(pipeline);
+    var device = metal_get(MTLDevice*, MTLComputePipelineState, state, "device");
+    var limits: MTLSize;
+    tower_metal_group_limits(device, &limits);
+    var total = metal_get(usize, MTLComputePipelineState, state, "maxTotalThreadsPerThreadgroup");
+    if size.width == 0 || size.height == 0 || size.depth == 0 || size.width > limits.width
+        || size.height > limits.height || size.depth > limits.depth || size.width > total / size.height / size.depth { return false; }
+    bits(MetalComputePipeline*, pipeline).local = size;
+    return true;
+}
+
+export fn gpu_bind_compute_buffer(pass: GpuComputePass*, pipeline: GpuComputePipeline*, group: u32,
+    binding: u32, buffer: GpuBuffer*, offset: u64, size: u64): void {
+    metal_require(group == 0 && binding < MetalBufferSlots && size != 0 && metal_range(buffer, offset, size),
+        "Metal compute binding or byte range out of range");
+    var scope = bits(MetalComputeScope*, pass);
+    var send = bits(function(void, MTLComputeCommandEncoder*, ObjcSelector*, MTLBuffer*, usize, usize), objc_msgSend);
+    send(scope.commands.encoder, scope.set_buffer, metal_native_buffer(buffer), convert(usize, offset), convert(usize, binding));
+}
+
+export fn gpu_end_compute(pass: GpuComputePass*): void {
+    var scope = bits(MetalComputeScope*, pass);
+    var pool = objc_autoreleasePoolPush(); defer objc_autoreleasePoolPop(pool);
+    metal_call(scope.commands.encoder, "endEncoding");
+    objc_release(bits(void*, scope.commands.encoder));
+    scope.commands.encoder = null;
+}
+
+export fn gpu_compute_to_indirect(handle: GpuFrame*, buffer: GpuBuffer*): void {
+    // A conventional command queue tracks hazards between serial encoders for
+    // resources created directly by the device with default hazard tracking.
+    metal_require(metal_idle(metal_native_frame(handle)) && buffer != null, "End compute before indirect use");
+}
+
+export fn gpu_copy_buffer(handle: GpuFrame*, source: GpuBuffer*, source_offset: u64,
+    destination: GpuBuffer*, destination_offset: u64, size: u64): void {
+    var frame = metal_native_frame(handle);
+    metal_require(metal_idle(frame) && metal_range(source, source_offset, size) && metal_range(destination, destination_offset, size),
+        "Metal copy requires an idle command buffer and valid byte ranges");
+    if size == 0 { return; }
+    var pool = objc_autoreleasePoolPush(); defer objc_autoreleasePoolPop(pool);
+    var encoder = metal_get(MTLBlitCommandEncoder*, MTLCommandBuffer, frame.command, "blitCommandEncoder");
+    metal_require(encoder != null, "Cannot create Metal blit encoder");
+    var send = bits(function(void, MTLBlitCommandEncoder*, ObjcSelector*, MTLBuffer*, usize, MTLBuffer*, usize, usize), objc_msgSend);
+    send(encoder, sel_registerName("copyFromBuffer:sourceOffset:toBuffer:destinationOffset:size:"), metal_native_buffer(source),
+        convert(usize, source_offset), metal_native_buffer(destination), convert(usize, destination_offset), convert(usize, size));
+    metal_call(encoder, "endEncoding");
+}

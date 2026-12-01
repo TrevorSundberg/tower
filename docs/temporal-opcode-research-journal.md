@@ -169363,6 +169363,78 @@ macOS expects byval stack arguments instead, so this provider is arm64 only.
 These checks cover the call ABI. Native allocation, driver execution, live
 pixels and timings for these two providers remain unmeasured.
 
+### Metal arm64 offscreen frames and native qualification fixture
+
+Assignment c70bb98f on Linux host 2 started from abed75db. The recording
+layer already lowered each direct draw, indirect draw and dispatch to one
+Objective-C send. The missing paths were device-owned render targets,
+resources, pipelines, encoding, completion and reading the completed bytes.
+The worker sent the neutral API revision and MSL asset/workgroup questions
+to the rendering manager for job f3283a66 (receipt fcf9ac3f). The provider
+uses the existing declarations in graphics/gpu.tower.
+
+The manager's published e31311dd handoff uses the same neutral API
+(SHA-256 8e0d41f3d99ad8a9d7686867ffa91416cfd68d4dbad08c897cd24e176509472c).
+The provider creates RGBA8 offscreen frames or borrows a layer drawable,
+retains device resources, compiles named MSL entries, binds streams
+and records blits and serial render/compute encoders. It copies expected
+CPU data at registration and checks it after synchronous completion.
+[Provider contract and exact qualification commands](../scaffolding/library/graphics/metal/README.md)
+
+The SDK declares MTLCreateSystemDefaultDevice as a retained C export.
+Buffer, library, pipeline, encoder and queue operations are methods.
+The arm64 fixture and SDK reference compiled and linked on Linux with
+the published bootstrap 45cf8ad4, LLVM/Clang 19.1.7 and macOS 11.3
+headers and link stubs (phracker/MacOSX-SDKs release 11.3, archive SHA-256
+cd4f08a75577145b8f05245a2975f7c81401d75e9535dcffbb879ee1deefcbf4).
+The target was arm64-apple-macos11 with Clang -O2 -fno-objc-arc,
+Foundation, CoreGraphics, Metal, libobjc and the pruned runtime b1081ebb.
+Linked Mach-O SHA-256 8d2db58a30331ac82682f259804ab1b4544fb6d8612b61e2cc314a3827899f91.
+Apple's metal-cpp MTLVertexDescriptor.hpp at 8cdde68a also matched the
+three vertex format values in the SDK header checks.
+
+| Optimized arm64 entry | Tower instructions | Clang SDK reference instructions |
+| --- | ---: | ---: |
+| Direct draw | 10 | 11 |
+| Indirect draw | 8 | 6 |
+| Dispatch | 19 | 20 |
+
+Each body has one branch to objc_msgSend. Tower loads the encoder, selector
+and bound topology/local size from the pass. The reference takes the native
+receiver and arguments directly. Both dispatch calls pass caller copies at
+sp+24 and sp via x2 and x3. Clang passes the four-double clear color in
+d0–d3 and supplies an x8 result address for the device's 24-byte MTLSize.
+The two SDK helpers isolate those aggregate rules. These counts cover the
+function bodies and exclude driver execution.
+
+On Debian 12, Intel Core Ultra 9 285K, 24 visible CPUs (11.52 CPU quota),
+the original recording caller's Mach-O object was byte-identical before
+and after (d7bcb143). Three fresh processes with warm filesystem caches
+took 0.15–0.17 s wall, 0.14–0.16 s CPU and up to 90,372 KiB RSS before.
+Afterwards at one worker they took 0.15, 1.94 and 0.15 s wall, with
+0.15–0.16 s CPU and up to 90,360 KiB RSS. The long sample spent its
+excess time off CPU. The new full fixture produced identical objects at
+one and four workers (fbc34604), 0.37 s wall for each of three samples at
+both widths, 0.36–0.37 s CPU and up to 120,496 KiB RSS at one, 0.40–0.41 s
+CPU and up to 126,188 KiB at four. These measurements cover cross-compilation.
+Device allocations, GPU time and display presentation remain unmeasured.
+
+The CPU layout, handle identity and selector Tower tests passed. The
+guarded CPU replay and address-instrumented Linux replay had identical
+output, including short-span, short-pitch and short-source refusals.
+The two producer files matched 3dd5f11f, the direct child of a580e70a,
+at both Git and working-tree reads (oracle eafff14f, rows 18284e64).
+CPU active bytes are 112233ff four times. The Draw reference is 7be8d020
+in the [shared contract](draw_tower_rgba8_v1.md).
+
+The Mac workflow builds the same revision on each host and requires
+command completion, exact pixels and the computed indirect packet with
+both guards. Its ASan build instruments the Tower fixture and runtime.
+UBSan covers the SDK boundary compiled with Clang. The fixture has one
+recording thread. The host gate returned 2 on Linux. Native execution,
+driver identity, pixels, sanitizer results and paired native recording
+times await a Metal-capable Mac on the normal publication workflow.
+
 ### Native same-unit edits with distinct arguments to a shared staged leaf
 
 Host 4, assignment `70e5cf70-4854-413e-a0a9-ccd9699da1cf`. Changing one

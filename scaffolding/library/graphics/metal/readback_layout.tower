@@ -1,0 +1,8 @@
+import tower;
+
+// Check the last active row before lending any caller memory to Metal.
+fn metal_rgba8_span(width: usize, height: usize, size: usize, pitch: usize): bool {
+    if width == 0 || height == 0 || width > (~convert(usize, 0)) / 4 { return false; }
+    var row = width * 4;
+    return pitch >= row && size >= row && (size - row) / pitch >= height - 1;
+}

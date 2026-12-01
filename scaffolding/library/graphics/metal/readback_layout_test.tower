@@ -1,0 +1,16 @@
+import tower;
+import library.testing;
+import readback_layout;
+
+test() {
+    assert(metal_rgba8_span(2, 2, 20, 12));
+    assert(metal_rgba8_span(2, 2, 17, 9));
+    assert(metal_rgba8_span(2, 1, 8, 12));
+    assert(!metal_rgba8_span(2, 2, 19, 12));
+    assert(!metal_rgba8_span(2, 2, 24, 7));
+    assert(!metal_rgba8_span(0, 2, 24, 12));
+    assert(!metal_rgba8_span(2, 0, 24, 12));
+    var maximum = ~convert(usize, 0);
+    assert(!metal_rgba8_span(maximum / 4 + 1, 1, maximum, maximum));
+    assert(!metal_rgba8_span(1, maximum, maximum, maximum));
+}
