@@ -358,7 +358,12 @@ fn run_edits():void {
     }
     if zero_hits { different_products(visit_edit); return; }
     if body_sequence { body_product_edits(visit_edit); return; }
-    if getenv("TOWER_FUNCTION_EDITS") != null { function_edits(visit_edit); return; }
+    var functions = getenv("TOWER_FUNCTION_EDITS");
+    if functions != null {
+        if strcmp(functions, "shared-leaf") == 0 { shared_leaf_edits(visit_edit); }
+        else { function_edits(visit_edit); }
+        return;
+    }
     unit_edits(visit_edit);
     if getenv("TOWER_EDIT_PRODUCTS") != null { product_edits(visit_edit); }
 }

@@ -189,6 +189,21 @@ body with `TOWER_REQUIRE_FUNCTION_REPLAY=1`. The separate graph probe
 uses `observer.patch` and `scripts/require_edge.sh` from worker evidence
 `e8b5880f-6cf6-45bd-b4ee-dbad3b8aa726`.
 
+Set `TOWER_FUNCTION_EDITS=shared-leaf` to run the eight-request same-unit
+corpus. Use a fresh working directory per width and run `direct`, `retained`
+and `body` in that order with `TOWER_UNIT_JOBS=1` or `4`. The guest prints
+the changed consumer, the stable consumer, its downstream caller and the
+conditional consumer on separate lines. Changing one byte in the leaf
+moves the first line from 6 to 9. The others stay at 4, 5 and 7. Taking
+the branch moves the fourth line to 32. Zero trips restore 7. A broken
+leaf withdraws all four products. Repair and an identical save exercise
+the restored unit.
+
+In a build with the live graph probe, `TOWER_REQUIRE_EXECUTABLE_READ=1`
+requires a path from the evaluation to the executable query for each
+observed call. A body dependency alone can leave the selected executable
+unobserved. The ordinary client runs the corpus without the probe.
+
 ## Imported struct layout edits
 
 Build the client and live-edits test as above. Set `TOWER_LAYOUT_EDITS=1`

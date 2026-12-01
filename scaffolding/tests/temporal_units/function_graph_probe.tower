@@ -67,6 +67,10 @@ fn trace_reads(graph:WorkGraph*, result:SemanticEvaluation*, reads:vector(void*)
         printf("read=%s callee=%s executable=%zu reachable=%zu body=%zu reachable_body=%zu\n",
             bits(usize,name), bits(usize,sem_get(callee).name.data), executable, convert(usize,marked.data[executable]),
             body, convert(usize,marked.data[body]));
+        if getenv("TOWER_REQUIRE_EXECUTABLE_READ") != null {
+            assert(fflush(null) == 0);
+            assert(marked.data[executable], "executed callee has no dependency path to its executable");
+        }
         if getenv("TOWER_REQUIRE_EXECUTED_EDGE") != null {
             assert(fflush(null) == 0);
             assert(marked.data[executable] || marked.data[body], "executed callee has no dependency path to its checked body");

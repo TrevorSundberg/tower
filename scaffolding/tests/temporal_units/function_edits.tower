@@ -21,6 +21,40 @@ fn staged_edit(visit:function(void, UnitEdit), label:u8*, body:u8*, other:u8*, o
 
 extern fn strlen(text:u8*):usize;
 
+// Keep the reached values independently visible to the linked guest. The
+// following stage calls the stable consumer after its literal is published.
+fn shared_leaf_edit(visit:function(void, UnitEdit), label:u8*, leaf:u8*, take:u8*, trips:u8*,
+                    output:u8*, initial:bool, restore:u8*):void {
+    var source:ByteBuffer = default;
+    defer bytes_dispose(&source);
+    var parts:u8*[7] = {
+        "import tower;\nexport fn leaf(x:i32):i32 { return ", leaf,
+        "; }\nexport fn through(x:i32):i32 { return leaf(x); }\nexport fn changed(x:i32):i32 { return comptime(through(3)); }\nexport fn stable(x:i32):i32 { return comptime(leaf(2)); }\nexport fn following(x:i32):i32 { return comptime(stable(11)) + 1; }\nexport fn branch(n:i32):i32 { var sum=7; for(var i=0;i<n;i++){ if ",
+        take, " { sum+=leaf(5); } } return sum; }\nexport fn cold(x:i32):i32 { return comptime(branch(",
+        trips, ")); }\n"
+    };
+    foreach (var part in &parts) { assert(bytes_append(&source, part, strlen(part))); }
+    assert(bytes_push(&source, 0));
+    var entry = "import tower;\nextern fn changed(x:i32):i32;\nextern fn stable(x:i32):i32;\nextern fn following(x:i32):i32;\nextern fn cold(x:i32):i32;\nprint(changed(0)); print(stable(0)); print(following(0)); print(cold(0));\n";
+    visit({label:label, entry:initial ? entry : null, grammar:initial ? "import tower;" : null,
+        library:source.data, output:output, restore:restore, library_error:output == null, ..default});
+}
+
+fn shared_leaf_edits(visit:function(void, UnitEdit)):void {
+    var twice = "x * 2";
+    var square = "x * x";
+    var original = "6\n4\n5\n7\n";
+    var edited = "9\n4\n5\n7\n";
+    shared_leaf_edit(visit, "base", twice, "false", "1", original, true, null);
+    shared_leaf_edit(visit, "leaf_edit", square, "false", "1", edited, false, null);
+    shared_leaf_edit(visit, "taken", square, "true", "1", "9\n4\n5\n32\n", false, null);
+    shared_leaf_edit(visit, "zero", square, "true", "0", edited, false, null);
+    shared_leaf_edit(visit, "zero_leaf", twice, "true", "0", original, false, null);
+    shared_leaf_edit(visit, "broken", "missing", "true", "0", null, false, null);
+    shared_leaf_edit(visit, "restore", twice, "false", "1", original, false, "base");
+    visit({label:"repeat", output:original, restore:"base", ..default});
+}
+
 fn function_edits(visit:function(void, UnitEdit)):void {
     var entry = "import tower;\nextern fn sample(x:i32):i32;\nextern fn neighbor(x:i32):i32;\nprint(sample(13) + neighbor(13));\n";
     var start = "import tower;\nexport fn sample(x:i32):i32 { return x; }\nexport fn neighbor(x:i32):i32 { return x * 12; }\nexport fn after(x:i32):i32 { return x; }\n";
