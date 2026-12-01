@@ -172282,3 +172282,12 @@ one job emitted Linux x64, Windows x64 and macOS arm64 objects before and
 after adding the descriptor helpers. All nine object pairs matched. The
 first invocation without explicit object emission tried to link and reported
 a missing Scrt1.o. Repeating with --emit object selected the intended product.
+
+Against the first overlay from 877021f1, the legacy editor cases passed
+14/14. Opening all three generated projects as ZIPs worked with both the
+candidate libraries and the full f6c22161 saved libraries. Editing the
+generated compute multiplier correctly refused the draw, but the public
+provider reported only the start of its 284-byte expected range (offset 0).
+The earlier provider identified the differing count byte at offset 256.
+Use its bounds and first-difference check in the public provider and assert
+the expected and observed bytes on the frozen release overlay.
