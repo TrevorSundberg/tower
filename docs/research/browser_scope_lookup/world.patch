@@ -1,0 +1,87 @@
+--- a/world-source/backend/source_session.tower
++++ b/world-source/backend/source_session.tower
+@@ -25,6 +25,11 @@
+ 
+ extern fn puts(text: u8*): i32;
+ extern fn fflush(file: void*): i32;
++extern fn compiler_world_create_workers(count: usize): void*;
++extern fn compiler_world_dispose(world: void*): bool;
++extern fn frontend_world_clear(world: void*): bool;
++extern fn trial_modules_open(host: void*, world: void*): void*;
++extern fn trial_modules_finish(host: void*, modules: void*): void;
+ extern fn trial_cached(environment: void*): usize;
+ extern fn trial_unit_revision(env: void*, text: u8*, length: usize): u64;
+ extern fn frontend_modules_source_count(environment: void*): usize;
+@@ -251,8 +256,18 @@
+ export fn backend_source_compile(source: BackendSource*, text: u8*, length: usize, flags: u32, environment: void*, foundation_error: u8*): u8* {
+     // Compatibility selection stays at this boundary; the entire request,
+     // including optimized Foundation reconstruction, uses one explicit world.
+-    var world = frontend_modules_world(environment) ?? compiler_host_world();
+-    return backend_source_compile_world(source, world, text, length, flags, environment, foundation_error);
++    var world = compiler_world_create_workers(1);
++    receipt_require(world != null);
++    var modules = trial_modules_open(environment, world);
++    var result = backend_source_compile_world(source, world, text, length, flags, modules, foundation_error);
++    if source.unit_program.root != null { backend_source_program_close(&source.unit_program); }
++    source.unit_revision = 0;
++    source.unit_environment = null;
++    trial_modules_finish(environment, modules);
++    receipt_require(frontend_world_clear(world) && compiler_world_dispose(world));
++    puts("trial.world_disposed");
++    fflush(null);
++    return result;
+ }
+ 
+ export fn backend_source_compile_world(source: BackendSource*, world: void*, text: u8*, length: usize, flags: u32, environment: void*, foundation_error: u8*): u8* {
+--- a/world-source/compiler/frontend_modules.tower
++++ b/world-source/compiler/frontend_modules.tower
+@@ -24,6 +24,8 @@
+ import .library.work_vector;
+ import .library.work_vector_types;
+ 
++extern fn syntax_host_set(world: void*, source: u8*, length: usize, foundation: bool, environment: void*): u8*;
++
+ // Imports retain source, declaration and ordinary parse entities in one graph.
+ // Grammar views below are derived indexes over those entities, never another IR.
+ extern fn compiler_host_world(): void*;
+@@ -48,6 +50,40 @@
+ extern fn puts(text: u8*): i32;
+ export fn trial_cached(environment: ModuleEnvironment*): usize { return environment.cache.length; }
+ 
++// The harness owns a new checked world for each synchronous request. Only
++// source inputs enter it. Return the public source map before destroying it.
++export fn trial_modules_open(host: ModuleEnvironment*, world: void*): ModuleEnvironment* {
++    var env = frontend_modules_create();
++    module_require(env != null && frontend_modules_bind_world(env, world));
++    foreach(var &input in &host.inputs) {
++        module_require(frontend_modules_source(env, input.name.data, input.text.data, input.text.length));
++    }
++    frontend_modules_configure(env, ".tower/foundation.tower", host.library.data);
++    var bedrock = module_registered_input(env, ".tower/bedrock.tower");
++    var foundation = module_registered_input(env, ".tower/foundation.tower");
++    module_require(bedrock != null && foundation != null);
++    var message = syntax_host_set(world, bedrock.text.data, bedrock.text.length, false, null);
++    if message[0] != 0 { puts(message); abort(); }
++    message = syntax_host_set(world, foundation.text.data, foundation.text.length, true, bits(void*, env));
++    if message[0] != 0 { puts(message); abort(); }
++    frontend_modules_configure(env, host.entry.data, host.library.data);
++    return env;
++}
++
++export fn trial_modules_finish(host: ModuleEnvironment*, env: ModuleEnvironment*): void {
++    frontend_modules_sources_clear(host);
++    var empty_sources = host.sources;
++    host.sources = env.sources;
++    env.sources = empty_sources;
++    var empty_bases = host.bases;
++    host.bases = env.bases;
++    env.bases = empty_bases;
++    host.diagnostic = env.diagnostic;
++    host.diagnostic_offset = env.diagnostic_offset;
++    env.diagnostic = null;
++    frontend_modules_destroy(env);
++}
++
+ extern fn syntax_capture_comments(session: void*, module: FrontendModule*): void;
+ 
+ extern fn semantic_source_comments(root: void*, source: u8*, spans: usize*, count: usize, base: usize, length: usize): void;

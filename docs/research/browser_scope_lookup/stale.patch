@@ -1,0 +1,16 @@
+--- a/stale-source/compiler/semantic_types.tower
++++ b/stale-source/compiler/semantic_types.tower
+@@ -1079,6 +1079,13 @@
+         var table = observed_read(SemanticTable*, c.current, "lookup.names", n, &scope.names);
+         var found = sem_lookup_table_read(table, name, c.current, n);
+         if found != null {
++            // Fault control: consume the outer result despite a nearer hit.
++            var ancestor = scope.parent;
++            while ancestor != null {
++                var outer = sem_lookup_table(ancestor.names, name);
++                if outer != null { found = outer; break; }
++                ancestor = ancestor.parent;
++            }
+             if sem_declaration_type(c, found) {
+                 if probe_subject(c.current) { probe_record("lookup", c.current, n, found, sem_offset(c,n), sem_match(n).length); }
+                 return found;

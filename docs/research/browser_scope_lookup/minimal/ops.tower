@@ -1,0 +1,11 @@
+import tower;
+struct IMExecution { last: usize; }
+fn ix_schedule(m: IMExecution*, node: void*, loop_resume: bool, phase: usize, offset: usize): bool {
+    m.last = phase + offset;
+    return true;
+}
+fn ix_queue(m: IMExecution*, node: void*, phase: usize, offset: usize): void {
+    if node != null {
+        ix_schedule(m, node, false, phase, offset);
+    }
+}

@@ -1,0 +1,340 @@
+--- a/scope-source/backend/source_session.tower
++++ b/scope-source/backend/source_session.tower
+@@ -443,7 +443,16 @@
+ fn receipt_close(rows: vector(ParameterRow)*): void {
+     foreach(var &r in rows) {
+         vector_dispose(&r.module); vector_dispose(&r.function_name);
+-        if r.history != null { receipt_require(temporal_destroy(r.history)); }
++        if r.history != null {
++            // Positive control on the same callback at the end of this
++            // owner's lifetime, after the last consumer of its rerun counts.
++            var h = r.history;
++            var owned: LookupAccess = {address: h.bytes, width: sizeof(u8)};
++            var value = temporal_run(h, lookup_load, bits(u8*, &owned), sizeof(LookupAccess));
++            receipt_require(h.status == TemporalStatus.Ok && value == convert(usize, h.bytes[0]));
++            puts("trial.owned_load_ok");
++            receipt_require(temporal_destroy(h));
++        }
+     }
+     vector_dispose(rows);
+ }
+@@ -485,6 +494,11 @@
+     var trial = bits(TrialCounts*, observer.context);
+     var f = sem_get(owner);
+     if f == null || f.kind != KFunction || f.name.data == null || value.start < f.start { return; }
++    if probe_subject(owner) && !definition.global && (definition.kind == KParameter || definition.kind == KDeclare) {
++        receipt_require(compiler_node_world(value.binding) == compiler_node_world(root)
++            && definition.index < f.locals.length && f.locals.data[definition.index] == value.binding);
++        probe_record("operand_bound", owner, operand, value.binding, definition.index, convert(usize, definition.kind));
++    }
+     // Index only this request. Stable correspondence below uses the lexical
+     // module and unique declaration, never this function index.
+     while trial.rows.length <= f.index {
+@@ -714,10 +728,25 @@
+     copy(result, &event.payload, width);
+     var histories: usize = 0;
+     var registered: usize = 0;
++    var refused: usize = 0;
+     foreach(var &row in &t.source.accepted) {
+         if row.history != null {
+             histories++;
+-            if temporal_offset(row.history, address, width) < row.history.size { registered++; }
++            var h = row.history;
++            if temporal_offset(h, address, width) < h.size { registered++; }
++            if backend_prefix(site, "lookup.") {
++                // Try the live address in the predecessor's real, still-owned history.
++                // Trap rolls back the captured pointer before leaving this invocation.
++                var access: LookupAccess = {address: address, width: width};
++                var calls = h.calls.length;
++                var reads = h.reads.length;
++                var captures = h.captures.length;
++                var accesses = h.accesses.length;
++                temporal_run(h, lookup_load, bits(u8*, &access), sizeof(LookupAccess));
++                receipt_require(h.status == TemporalStatus.Trap && h.calls.length == calls
++                    && h.reads.length == reads && h.accesses.length == accesses && h.captures.length == captures);
++                refused++;
++            }
+         }
+     }
+     var out: vector(u8) = default;
+@@ -732,10 +761,17 @@
+     backend_decimal(&out,event.payload);
+     trial_number(&out,registered);
+     trial_number(&out,histories);
++    trial_number(&out,refused);
+     puts(out.data);
+     return true;
+ }
+ 
++struct LookupAccess { address: u8*; width: usize; }
++fn lookup_load(frame: TemporalFrame*, captured: u8*): usize {
++    var access = bits(LookupAccess*, captured);
++    return convert(usize, temporal_record_load(frame, access.address, access.width));
++}
++
+ export fn probe_backend_owner(b: Backend*): void* {
+     if b.observation.event != trial_backend { return null; }
+     return bits(TrialCounts*, b.observation.context).owner;
+--- a/scope-source/compiler/foundation_types.tower
++++ b/scope-source/compiler/foundation_types.tower
+@@ -49,6 +49,7 @@
+ extern fn probe_memory(subject: void*, site: u8*, entity: void*, address: u8*, width: usize, result: u8*): bool;
+ 
+ fn observed_read(T: type, subject: void*, site: u8*, entity: void*, address: T*): T {
++    if subject == null { return *address; }
+     var result: T;
+     if probe_memory(subject, site, entity, bits(u8*, address), sizeof(T), bits(u8*, &result)) { return result; }
+     return *address;
+--- a/scope-source/compiler/semantic_body_work.tower
++++ b/scope-source/compiler/semantic_body_work.tower
+@@ -421,6 +421,7 @@
+ fn sem_body_sources(c: SemanticContext*, result: SemanticBodyWork*): void {
+     var scope = c.scope;
+     c.scope = null;
++    probe_record("admission_scope", result.subject, null, null, bits(usize, &c.scope), bits(usize, c.scope));
+     defer {
+         c.scope = scope;
+     }
+@@ -1694,6 +1695,7 @@
+     sem_editor_private(&context, &result.editor);
+     // A required producer can be outside the completion hole. Check its real
+     // body with private scratch, without capturing the caller's editor scope.
++    probe_record("body_context", result.subject, null, null, bits(usize, &context), sizeof(SemanticContext));
+     if context.editor != null && !sem_editor_contains(&context, result.subject) {
+         context.editor = null;
+         result.editor = default;
+@@ -1773,6 +1775,13 @@
+     vector_dispose(void*, &context.type_arguments);
+     vector_dispose(void*, &context.constant_arguments);
+     vector_dispose(void*, &context.generated);
++    if probe_subject(result.subject) {
++        var chunk = context.scratch.arena.first;
++        while chunk != null {
++            probe_record("free_chunk", result.subject, null, null, bits(usize, chunk.storage.data), chunk.storage.capacity);
++            chunk = chunk.next;
++        }
++    }
+     sem_scratch_dispose(&context.scratch);
+ }
+ 
+--- a/scope-source/compiler/semantic_statements.tower
++++ b/scope-source/compiler/semantic_statements.tower
+@@ -29,6 +29,7 @@
+ extern fn type_object_abi_safe(type: FoundationType*): bool;
+ extern fn node_match_set_label_result(value: ParserMatchData*, label: u8*): WorkBudgetError;
+ 
++extern fn probe_record(tag: u8*, subject: void*, operand: void*, binding: void*, at: usize, detail: usize): void;
+ // Semantic compiler over shared Foundation components.
+ // Temporary indexes and scratch allocations are scoped to one compilation.
+ 
+@@ -224,6 +225,8 @@
+     var step4 = sem_table(c);
+     if !sem_ok(c) { return default; }
+     scope.names = step4;
++    probe_record("new_scope", c.current, null, null, bits(usize, scope), bits(usize, parent));
++    probe_record("new_names", c.current, null, null, bits(usize, scope), bits(usize, step4));
+     return scope;
+ }
+ 
+@@ -378,6 +381,7 @@
+     var scope = sem_scope(c, c.scope);
+     if !sem_ok(c) { return default; }
+     c.scope = scope;
++    probe_record("block_enter", c.current, n, null, bits(usize, &c.scope), bits(usize, scope));
+     return true;
+ }
+ 
+--- a/scope-source/compiler/semantic_support.tower
++++ b/scope-source/compiler/semantic_support.tower
+@@ -15,6 +15,7 @@
+ import .library.work_arena_types;
+ import .library.work_budget_types;
+ import .library.work_buffer;
++extern fn probe_record(tag: u8*, subject: void*, operand: void*, binding: void*, at: usize, detail: usize): void;
+ 
+ extern fn compiler_buffer_allocate(bytes: usize): void*;
+ extern fn compiler_buffer_free(pointer: void*): void;
+@@ -270,11 +271,16 @@
+ }
+ 
+ export fn sem_equal(a: u8*, b: u8*): bool {
++    return sem_equal_read(a, b, null, null);
++}
++
++fn sem_equal_read(a: u8*, b: u8*, subject: void*, operand: void*): bool {
+     if a == null || b == null { return false; }
+-    for(var i: usize = 0; a[i] == b[i]; i++) {
+-        if a[i] == 0 {
+-            return true;
+-        }
++    for(var i: usize = 0; ; i++) {
++        var left = observed_read(u8, subject, "lookup.stored_byte", operand, a + i);
++        var right = observed_read(u8, subject, "lookup.query_byte", operand, b + i);
++        if left != right { return false; }
++        if left == 0 { return true; }
+     }
+     return false;
+ }
+@@ -643,10 +649,15 @@
+ }
+ 
+ fn sem_hash(key: u8*): usize {
++    return sem_hash_read(key, null, null);
++}
++
++fn sem_hash_read(key: u8*, subject: void*, operand: void*): usize {
+     var h: usize = 2166136261;
+-    for(var i: usize = 0; key[i] != 0; i++) {
+-        var step3 = convert(usize, key[i]);
+-        h = h ^ step3;
++    for(var i: usize = 0; ; i++) {
++        var byte = observed_read(u8, subject, "lookup.hash_byte", operand, key + i);
++        if byte == 0 { break; }
++        h = h ^ convert(usize, byte);
+         h = h * 16777619;
+     }
+     return h;
+@@ -662,26 +673,34 @@
+ }
+ 
+ export fn sem_find(t: SemanticTable*, text: u8*, entity: void*): SemanticEntry* {
+-    if t == null || t.capacity == 0 {
++    return sem_find_read(t, text, entity, null, null);
++}
++
++fn sem_find_read(t: SemanticTable*, text: u8*, entity: void*, subject: void*, operand: void*): SemanticEntry* {
++    if t == null { return null; }
++    var capacity = observed_read(usize, subject, "lookup.capacity", operand, &t.capacity);
++    if capacity == 0 {
+         return null;
+     }
+     var h: usize = bits(usize, entity);
+     if text != null {
+-        h = sem_hash(text) ^ h;
++        h = sem_hash_read(text, subject, operand) ^ h;
+     } else {
+         h = h / 8;
+     }
+-    var i: usize = h % t.capacity;
++    var i: usize = h % capacity;
++    var entries = observed_read(SemanticEntry**, subject, "lookup.entries", operand, &t.entries);
+     loop {
+-        if t.entries[i] == null {
++        var entry = observed_read(SemanticEntry*, subject, "lookup.bucket", operand, &entries[i]);
++        if entry == null {
+             break;
+         }
+-        var entry: SemanticEntry* = t.entries[i];
+         if text != null {
+-            var step11 = entry.text != null;
++            var key = observed_read(u8*, subject, "lookup.key", operand, &entry.text);
++            var step11 = key != null;
+             if step11 {
+-                step11 = sem_equal(entry.text, text);
+-                step11 &&= entry.entity == entity;
++                step11 = sem_equal_read(key, text, subject, operand);
++                step11 &&= observed_read(void*, subject, "lookup.entity", operand, &entry.entity) == entity;
+             }
+             if step11 {
+                 return entry;
+@@ -691,7 +710,7 @@
+                 return entry;
+             }
+         }
+-        i =(i + 1) % t.capacity;
++        i =(i + 1) % capacity;
+     }
+     return null;
+ }
+@@ -757,11 +776,15 @@
+ }
+ 
+ fn sem_lookup_table(t: SemanticTable*, text: u8*): void* {
+-    var found: SemanticEntry* = sem_find(t, text, null);
++    return sem_lookup_table_read(t, text, null, null);
++}
++
++fn sem_lookup_table_read(t: SemanticTable*, text: u8*, subject: void*, operand: void*): void* {
++    var found = sem_find_read(t, text, null, subject, operand);
+     if found == null {
+         return null;
+     }
+-    return found.value;
++    return observed_read(void*, subject, "lookup.value", operand, &found.value);
+ }
+ 
+ fn sem_put(c: SemanticContext*, t: SemanticTable*, text: u8*, value: void*): bool {
+@@ -770,6 +793,7 @@
+         return false;
+     }
+     found.value = value;
++    probe_record("bind_value", c.current, null, null, bits(usize, &found.value), bits(usize, value));
+     return true;
+ }
+ 
+--- a/scope-source/compiler/semantic_types.tower
++++ b/scope-source/compiler/semantic_types.tower
+@@ -977,11 +977,12 @@
+     var module = sem_namespace(c, n);
+     if module != null { return sem_owned(c.globals, module, sem_identifier(c, sem_member(n, "field"))); }
+     if sem_member(n, "base") != null { return null; }
+-    var scope = c.scope;
++    var scope = observed_read(SemanticScope*, c.current, "lookup.classify", n, &c.scope);
+     while scope != null {
+-        var found = sem_lookup_table(scope.names, name);
++        var table = observed_read(SemanticTable*, c.current, "lookup.names", n, &scope.names);
++        var found = sem_lookup_table_read(table, name, c.current, n);
+         if found != null { return found; }
+-        scope = scope.parent;
++        scope = observed_read(SemanticScope*, c.current, "lookup.parent", n, &scope.parent);
+     }
+     return sem_resolve(c, c.globals, n, name);
+ }
+@@ -1075,7 +1076,8 @@
+         if scope == null {
+             break;
+         }
+-        var found: void* = sem_lookup_table(observed_read(SemanticTable*, c.current, "lookup.names", n, &scope.names), name);
++        var table = observed_read(SemanticTable*, c.current, "lookup.names", n, &scope.names);
++        var found = sem_lookup_table_read(table, name, c.current, n);
+         if found != null {
+             if sem_declaration_type(c, found) {
+                 if probe_subject(c.current) { probe_record("lookup", c.current, n, found, sem_offset(c,n), sem_match(n).length); }
+@@ -1083,7 +1085,7 @@
+             }
+             return null;
+         }
+-        scope = scope.parent;
++        scope = observed_read(SemanticScope*, c.current, "lookup.parent", n, &scope.parent);
+     }
+     var found: void* = sem_resolve(c, c.globals, n, name);
+     if found != null {
+--- a/evidence/replay/scope.mjs
++++ b/evidence/replay/scope.mjs
+@@ -14,13 +14,18 @@
+ const signature = 'offset: usize): void';
+ const prime = '// label A\n'+original.replace(signature,'offset: usize'+' '.repeat(extra.length)+'): void');
+ const same = prime.replace('label A','label B');
++const local = '    var node: void* = null;';
++const padded = same.replace('    if node', ' '.repeat(local.length)+'\n    if node');
++const shadow = padded.replace(' '.repeat(local.length)+'\n', local+'\n');
++assert.equal(padded.indexOf('if node'),shadow.indexOf('if node'));
+ const shift = '// inserted before declarations\n'+same;
+ const changed = shift.replace(' '.repeat(extra.length)+'): void',extra+'): void');
+ assert.equal(changed.length,shift.length);
+ const caller = (await readFile('minimal/caller.tower','utf8')).trimEnd();
+ const extended = caller.replace('n,7,4)', 'n,7,4,null)');
+ const revisions = [
+-    ['prime',prime,caller],['comment',same,caller],['shift',shift,caller],
++    ['prime',prime,caller],['comment',same,caller],['padded',padded,caller],
++    ['shadow',shadow,caller],['remove',padded,caller],['shift',shift,caller],
+     ['swapped',shift.replace('node != null','null != node'),caller],
+     ['reverse',shift.replace('node != null','node == null'),caller],
+     ['moved-equal',changed.replace('node != null','node == null'),extended],
+@@ -52,5 +57,5 @@
+     console.log(JSON.stringify({step,arm,source:sha(subject),caller:sha(unit),candidate,cold,trace:rows}));
+     assert.deepEqual(candidate,cold,step);
+     if(step==='bad') { assert.match(cold.error[2],/nope/); continue; }
+-    assert.deepEqual(cold.guest,step==='initializer' ? [0,0] : ['reverse','moved-equal'].includes(step) ? [11,0] : [0,11]);
++    assert.deepEqual(cold.guest,['initializer','shadow'].includes(step) ? [0,0] : ['reverse','moved-equal'].includes(step) ? [11,0] : [0,11]);
+ }
