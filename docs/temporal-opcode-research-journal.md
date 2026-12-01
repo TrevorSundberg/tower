@@ -169435,6 +169435,14 @@ recording thread. The host gate returned 2 on Linux. Native execution,
 driver identity, pixels, sanitizer results and paired native recording
 times await a Metal-capable Mac on the normal publication workflow.
 
+Local source commit 1312cfa3b6082fbc1a3c663e5e172a8485754362 was also
+checked against published main 41f5a49a591bf396e2af434f852855709a5c76db.
+Git computed a clean integration tree 98030eb845cf9e752e742bf1923149ed315dcf0e.
+An isolated extraction of that tree verified the compiler/resource manifest,
+passed all three focused Tower tests and reproduced the original full arm64
+fixture object byte for byte. The rendering manager owns publication and
+native CI receipt collection.
+
 ### Native same-unit edits with distinct arguments to a shared staged leaf
 
 Host 4, assignment `70e5cf70-4854-413e-a0a9-ccd9699da1cf`. Changing one
