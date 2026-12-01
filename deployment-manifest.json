@@ -128,8 +128,8 @@
     "tower.tower": "7f856537d641e1e1c78b9781c98b18727bfc1210ff60381927dc7f4500fb66e9",
     "tower.wasm": "3d0301d6a1ecc3ce7d2d01bbcf40042dc241d6d94f11704f912e94194125dd5a",
     "types.tower": "7683478fa002ecec079f1ddf2d7232bacdda249307ba6951b60a831f68e9acc9",
-    "worker.js": "189da8b3d997940a1ec17323b6587c7086c0688f6aa82400267b5e964b484f53",
-    "worker.js.map": "63c397b7f0c91ef7d5b312fb6f8cd4518cf85f3ed493f64bfa99c88068e43248"
+    "worker.js": "338d39148b49121a5df7accd24448e6fcafd16a9da9ecd89a288096358b40c31",
+    "worker.js.map": "5655f184e7aca99c857a2921d6d8f733e5fd4f90080243d5c59b1eb91874b00e"
   },
   "provenance": {
     "bootstrapSha256": "45cf8ad49f7f419825f096068183ea3b49ed9b865b6a8373621264d739926f3e",
@@ -186,8 +186,8 @@
       }
     },
     "crossCompilerSourceCommit": "8279c1da77d48eb4a192c3c144d9fec6f049d4b4",
-    "distributionSourceCommit": "d5b14635440a12964a3920a13c84f91b643e2deb",
-    "distributionSourceTree": "041cd6387d806f179b46e2e83b4c0318aac68826",
+    "distributionSourceCommit": "41244fa15e30482d88e211f2b5283c540970f744",
+    "distributionSourceTree": "67e6bfaa945005e172f60d59c01aee7b22a447e0",
     "exampleDelivery": {
       "asset": "examples.json",
       "sha256": "0010e4e1d1f6cb2931a119535ea6084c5782690fb117dff513559e6420a7194f",
@@ -14086,6 +14086,15 @@
         "shader_vertex_color/presentation.mjs",
         "shader_vertex_color/vertex.wgsl"
       ]
+    },
+    "scriptInputRefusal": {
+      "sourceCommit": "41244fa15e30482d88e211f2b5283c540970f744",
+      "baseDeployment": "1859fdc287f66d57687733d134176a919c9aadba",
+      "evidenceSha256": "feef34240251adc0272a8e22836a36488902528214b892932925e6dec900f24a",
+      "updatedAssets": {
+        "worker.js": "338d39148b49121a5df7accd24448e6fcafd16a9da9ecd89a288096358b40c31",
+        "worker.js.map": "5655f184e7aca99c857a2921d6d8f733e5fd4f90080243d5c59b1eb91874b00e"
+      }
     }
   }
 }
