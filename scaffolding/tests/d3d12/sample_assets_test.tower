@@ -1,0 +1,28 @@
+import tower;
+import library.testing;
+import sample_assets;
+import library.graphics.d3d12.frame_binding;
+
+test() {
+    var layout: FrameBinding = default;
+    assert(sample_lookup("draw", "main", D3D12ComputeStage, &layout) == null);
+    assert(sample_lookup("count", "vertex_count", D3D12ComputeStage, &layout) == null);
+    assert(sample_lookup("count", "main", D3D12PixelStage, &layout) == null);
+    assert(sample_lookup("unknown", null, 0, null) == null);
+    assert(sample_lookup("count", "main", D3D12ComputeStage, &layout) != null);
+    assert(frame_accepts_binding(layout, D3D12ComputeStage, 0, 0, 256, 4));
+    assert(!frame_accepts_binding(layout, D3D12ComputeStage, 0, 0, 252, 4));
+    assert(!frame_accepts_binding(layout, D3D12ComputeStage, 0, 0, 256, 3));
+    assert(!frame_accepts_binding(layout, D3D12PixelStage, 0, 0, 256, 4));
+    assert(sample_lookup("draw", "uniform_fragment", D3D12PixelStage, &layout) != null);
+    assert(frame_accepts_binding(layout, D3D12PixelStage, 0, 1, 256, 4));
+    assert(!frame_accepts_binding(layout, D3D12PixelStage, 0, 0, 256, 4));
+    assert(sample_lookup("draw_color", "main", D3D12PixelStage, &layout) != null);
+    assert(frame_accepts_binding(layout, D3D12PixelStage, 0, 0, 256, 4));
+    assert(!frame_accepts_binding(layout, D3D12PixelStage, 0, 1, 256, 4));
+    assert(!frame_accepts_binding(layout, D3D12PixelStage, 1, 0, 256, 4));
+    assert(!frame_accepts_binding(layout, D3D12PixelStage, 0, 0, 4, 4));
+    assert(!frame_accepts_binding(layout, D3D12PixelStage, 0, 0, 256, 8));
+    assert(sample_lookup("flat_fragment", "main", D3D12PixelStage, &layout) != null);
+    assert(!frame_accepts_binding(layout, D3D12PixelStage, 0, 0, 0, 4));
+}

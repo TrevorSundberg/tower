@@ -171983,3 +171983,107 @@ At `10dfbda8e42ce9dd9add17c5518ef066251309df`, the package and offscreen native 
 The manager verified the result ZIP against GitHub's artifact digest `3f6d1f077ab62bee56bc823d64d941c659c57910d8c70a49065215797d689581`. All 1,296,000 SDK bytes matched opaque magenta. The four Tower window captures, both offscreen color images in each profile and all four 284-byte indirect packets equaled the independently retained baseline files. This comparison covers GPU encoding and pre-presentation readback. It supplies no scanout timing or WindowServer image.
 
 The source repair changed how Make selects the Objective-C input and reused the qualified Playground runtime. The Pages workflow for that repair skipped the upload and publish jobs. The public site still reported Jenkins source `1491722084cf3ed8a3b8a26d367b996049080163` and archive `52f6d7a4c207c5b7ae05a93ba7c1f9519faa3a46caba17d06a8e5241771ba399`. The public downloads path returned HTTP 404. The new shared-pool assignment `40ce8c87` covers the two-stream bound-vertex application on D3D12, alongside the existing D3D12 indirect binding assignment. [Pages workflow](https://github.com/TrevorSundberg/tower/actions/runs/46622618081)
+### D3D12 saved and single-stage compute-to-indirect qualification
+
+Rendering assignment a35ba354, host 4. The input was published main
+`64e99ddb3c9215daddf7e7e2e1dbdc55df6ea805`, including `1885c070`.
+The real saved application is blob `3b3241beba35729531ec3e0a09b01889d33c3610`.
+The single-stage guests are edits of this source using the reported
+count/flat_vertex/flat_fragment and count/triangle/draw_color modules with
+entry main. The browser worker revision f3283a66 was unavailable locally.
+The public graphics interfaces, examples, five SPIR-V modules and checked
+packet inputs retain their original contents.
+
+**Bindings and failure experiments.** In the previous provider, lookup required
+module draw, and the render binder accepted guest binding 1 for every active
+render pipeline. Both fragment layouts need the same native b0, so inspecting
+pixels alone cannot distinguish mistaken logical acceptance. The shader entry
+now returns its binding metadata with its bytecode. Root slot 0 supplies the
+compute raw u0 view (group 0, binding 0, four bytes at 256 in the sample).
+Root slot 1 supplies pixel b0 for saved binding 1 or generated binding 0.
+The flat PS has no resource declaration. The offset control puts the uniform
+at byte 256, with zero at byte 0. The script checks the declarations in the
+actual FXC disassembly and archives the SPIRV-Cross reflections separately.
+Swapping only the logical uniform binding failed with the binding diagnostic
+in both directions before pixel readback.
+
+The first hardware run reused all five FXC blobs from native Windows run
+46581085202 on f8dff50b. The GitHub-reported ZIP hash was independently
+matched, `3f7156a1cb191bc432dd936169bbdfda08b6b3c4f7954a92a8117a649784c1a1`.
+All positive packets matched. With firstVertex 4 the old flat shader still
+produced the vertex-zero color. Its DXBC read only SV_VertexID. Both vertex
+translations now request SPIRV-Cross's nonzero-base support at b1, vertex
+root slot 2. For ExecuteIndirect the GPU copies the two trailing DRAW
+words from the selected packet to a frame-owned vertex-info CBV. The command
+still consumes the original 16 bytes. This works with GPU-produced bases,
+without a host map between compute and draw.
+
+The original uniform DXBC contained the expected literal 0xffb46414 and read
+cb0[0].x. Under this Wine stack all 62,169 covered x < y pixels instead
+had bytes 14 64 f4 ff. The uniform-dependent region, equality edge and clear
+region matched. Recompiling the same HLSL at /O3 reproduced the mismatch.
+FXC /Od on draw_color alone gave the CPU bytes in every region. This is a
+bounded compiler-option workaround for the tested device path. The individual
+translator/driver responsible is unresolved. vkd3d-proton 3.1 refused device
+creation with the Wine Vulkan capabilities (maintenance5/6). That trial has
+no pixel result.
+
+**Device and oracle.** Windows x64 COFF from the checked-in Linux compiler
+(SHA-256 `022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`),
+LLVM 19.1.7, Microsoft SDK 10.0.26100.3916, MSVC CRT 14.44.35207,
+Wine 8, DXVK 2.5.3 with NVIDIA IDs exposed, vkd3d-proton 2.14.1
+(0d66699b1b1e250), DXGI adapter 0 NVIDIA GeForce RTX 3070, PCI
+10de:2484, flags 0, driver 615.71.09. LUID high/low for the generated
+offset run was 0/1214. Fence 1 retired on all 14 positive submissions.
+The native Tower fixture compared equal to the versioned packet files.
+Saved and generated applications matched every guarded byte and every
+720 × 450 RGBA8 pixel, including the following SHA-256 results.
+
+| Case | DRAW words | Full packet SHA-256 | Full RGBA8 SHA-256 |
+| --- | --- | --- | --- |
+| Flat | 3,1,0,0 | 4517dfe9dea6c8ad7ff2cf883dbdcadbcedf77b7c2e16e3552d7447f872f5584 | e98131bb0d205c7e4b198feca209cb9d8b6aa3ba0f9d40b553dbbcd42b189b9d |
+| Flat, first vertex 4 | 3,1,4,0 | 61ffc1df4399c3f6ef6498b6132b1094bb7f292183d1ab89d3fdf152df78cc0d | 64462fc35597f7da7b9e0cda3b3b402ccbfa954a2e35f1c356c5cdc1d880333a |
+| Uniform, either first vertex | 3,1,0,0 or 3,1,4,0 | corresponding packet above | 2006e2dde3b82170c733d17bd4f8e72dbe634cebc7e175b675a070b706b9dfb3 |
+| Count disabled, either color | 0,1,0,0 | 708445d0e9c33c22a5e1b499d52d381fecc5b22eba4e86b1bcc247ff7e85442a | 4bf63ef350dca49e566ec0df59539993eab340f0b982f5ae45eaf01f1507286f |
+
+The independent CPU fixture uses pixel centers and the first provoking
+vertex. First vertices 0 and 4 produce the same positions, hence the same
+uniform image. The flat image distinguishes the two vertex IDs. Additional
+direct and repeated indirect draws matched the edited flat image. Khronos
+validation 1.4.313 with synchronization checks loaded for those draws and
+the generated offset case. Their logs contain no VUID or sync hazard.
+The validation layer observes Vulkan below the translator.
+
+**Commands and cost.** The backend README gives the Linux preparation and
+Windows PowerShell commands. On host 4 the same guest/provider objects were
+linked with lld-link and the matching Windows runtime. The evidence includes
+the generated guests, shader disassembly, link maps, raw outputs and commands.
+The PowerShell assertions were also exercised with Linux host process launch
+adapted to lld-link and Wine hardware selection. Linux preparation initially
+lacked the bootstrap LLVM library and a complete libc link environment.
+Extracted LLVM 19 and a matching Debian sysroot supplied them.
+
+Intel i7-11700KF (8 cores/16 threads, 7.68 CPU quota), one compiler process
+at a time, warm input files, three samples per cell. Median provider compile
+wall/CPU seconds and peak process RSS (KiB) were 0.49/0.49/132032 before
+and 0.52/0.52/135064 after at one compiler job. Four jobs gave
+0.50/0.55/137704 and 0.53/0.58/140880. Objects matched across widths.
+After a passing stock-image run, five interleaved warm process measurements
+on the same GPU gave median 0.59/0.54 seconds and 397492 KiB before,
+0.58/0.54 seconds and 399712 KiB after. These include device startup,
+completion, host comparison and capture. The candidate also reads the
+offline oracle files. A frame now retains one extra GPU scratch allocation
+(256 logical resource bytes after CBV rounding) on the first indirect draw
+that consumes vertex bases. The host temporarily holds the 1,296,000-byte
+image oracle. GPU-only time, driver allocation totals and scheduling idle
+time were unmeasured.
+
+Linux ASan with leak detection passed the asset resolver and range controls.
+The Windows provider was separately instrumented with LLVM's address pass
+and linked to Microsoft's ASan runtime. Under Wine the runtime stopped during
+NT interception before the application ran. Tower source-level UBSan and
+Windows TSan were unavailable. The changed provider records from one caller;
+driver worker internals were outside sanitizer coverage. Native Microsoft
+WARP, its driver identity and the candidate's native pixel results require
+the existing Windows tooling job after manager publication. The earlier WARP
+receipt covers only the stock predecessor. [Reproduction](../scaffolding/library/graphics/d3d12/README.md#run-the-shared-indirect-frame)

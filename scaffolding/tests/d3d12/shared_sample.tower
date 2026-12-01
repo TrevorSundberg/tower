@@ -1,18 +1,19 @@
 import tower;
 import warp;
 import shaders;
+import sample_assets;
 import library.graphics.gpu;
 import library.graphics.d3d12.descriptors;
 import library.graphics.d3d12.device;
 import library.graphics.d3d12.raw_device;
 import library.graphics.d3d12.frame;
-import library.graphics.vulkan.readback_oracle;
+import library.graphics.d3d12.frame_binding;
 import library.bytes;
 import library.bytes_types;
 import host.driver_files;
 
-extern fn GetEnvironmentVariableA(name: u8*, value: u8*, capacity: u32): u32;
 extern fn strcmp(a: u8*, b: u8*): i32;
+extern fn GetEnvironmentVariableA(name: u8*, value: u8*, capacity: u32): u32;
 
 export fn d3d12_host_device(): ID3D12Device* {
     frame_require(enable_test_output(), "Cannot enable Windows diagnostic output");
@@ -31,11 +32,16 @@ export fn d3d12_host_device(): ID3D12Device* {
 }
 export fn d3d12_host_root(device: ID3D12Device*): ID3D12RootSignature* {
     var UavRange: u32 = 1; var RootCbv: u32 = 2; var AllowInputAssembler: u32 = 1;
-    var range: D3D12DescriptorRange = {kind: UavRange, count: 1, ..default};
-    var params: RootParameter[2] = default;
-    var table = bits(D3D12RootTable*, &params[0].descriptor);
+    var range: D3D12DescriptorRange = {kind: UavRange, count: 1, shader_register: 0, space: 0, ..default};
+    var params: RootParameter[3] = default;
+    var table = bits(D3D12RootTable*, &params[CountRootSlot].descriptor);
     table.count = 1; table.ranges = &range;
-    params[1].kind = RootCbv;
+    var PixelVisibility: u32 = 5;
+    params[ColorRootSlot] = {kind: RootCbv, descriptor: {shader_register: 0, register_space: 0, ..default},
+        visibility: PixelVisibility};
+    var VertexVisibility: u32 = 1;
+    params[VertexInfoRootSlot] = {kind: RootCbv, descriptor: {shader_register: 1, register_space: 0, ..default},
+        visibility: VertexVisibility};
     var desc: RootSignatureDesc = {count: convert(u32, sizeof(decltype(params)) / sizeof(RootParameter)),
         parameters: &params[0], flags: AllowInputAssembler, ..default};
     var blob: D3DBlob* = null; var errors: D3DBlob* = null;
@@ -49,47 +55,43 @@ export fn d3d12_host_root(device: ID3D12Device*): ID3D12RootSignature* {
     return root;
 }
 export fn d3d12_host_shader(asset: u8*): GpuShader* {
-    frame_require(strcmp(asset, "draw") == 0, "Unknown shader module");
-    return bits(GpuShader*, "draw");
+    var module = sample_lookup(asset, null, 0, null);
+    frame_require(module != null, "Unknown D3D12 shader module");
+    return bits(GpuShader*, module);
 }
-export fn d3d12_host_bytecode(shader: GpuShader*, entry: u8*, stage: u32, out: ByteBuffer*): bool {
-    if strcmp(bits(u8*, shader), "draw") != 0 { return false; }
-    if stage == D3D12ComputeStage && strcmp(entry, "vertex_count") == 0 { return driver_read_file("count.cso", out); }
-    if stage == D3D12VertexStage && strcmp(entry, "flat_vertex") == 0 { return driver_read_file("flat_vertex.cso", out); }
-    if stage == D3D12PixelStage && strcmp(entry, "flat_fragment") == 0 { return driver_read_file("flat_fragment.cso", out); }
-    if stage == D3D12VertexStage && strcmp(entry, "uniform_vertex") == 0 { return driver_read_file("triangle.cso", out); }
-    if stage == D3D12PixelStage && strcmp(entry, "uniform_fragment") == 0 { return driver_read_file("draw_color.cso", out); }
-    return false;
+export fn d3d12_host_shader_entry(shader: GpuShader*, entry: u8*, stage: u32, out: ByteBuffer*, binding: FrameBinding*): bool {
+    var module = bits(u8*, shader);
+    var file = sample_lookup(module, entry, stage, binding);
+    if file == null { puts("Unsupported D3D12 module, entry or stage"); puts(module); puts(entry); print(stage); return false; }
+    puts(module); puts(entry); puts(file);
+    return driver_read_file(file, out);
 }
-export fn d3d12_host_count(value: u32): void {
+export fn d3d12_host_count_readback(packet: u8*, size: usize, offset: usize): void {
+    var value: u32;
+    copy(bits(u8*, &value), packet + offset, sizeof(u32));
     puts("Fence 1 complete. Vertex count:"); print(value);
-    frame_require(value == 3, "Expected three vertices from sample");
+    frame_require(driver_write_file("d3d12_packet.bin", packet, size), "Cannot save D3D12 packet");
+    var reference: ByteBuffer = default; defer bytes_dispose(&reference);
+    frame_require(driver_read_file("expected.bin", &reference), "Cannot read reference packet");
+    frame_require(offset == 256 && size == reference.length && memcmp(bits(void*, packet), bits(void*, reference.data), size) == 0, "D3D12 guarded indirect packet differs");
 }
 export fn d3d12_host_pixels(data: u8*, width: u32, height: u32, pitch: usize): void {
-    frame_require(width == 720 && height == 450, "Unexpected sample extent");
-    var passed = readback_compare("Covered sample at one quarter", data + convert(usize, height / 4) * pitch + convert(usize, width / 4) * 4,
-        4, "f59136ff");
-    passed = readback_compare("Clear sample at three quarters", data + convert(usize, height * 3 / 4) * pitch
-        + convert(usize, width * 3 / 4) * 4, 4, "112233ff") && passed;
-    frame_require(passed, "D3D12 shared sample pixels differ");
-    var covered: usize = 0;
+    var active = convert(usize, width) * sizeof(u32);
+    var reference: ByteBuffer = default; defer bytes_dispose(&reference);
+    frame_require(driver_read_file("expected.rgba", &reference), "Cannot read reference image");
+    frame_require(width == 720 && height == 450 && reference.length == active * convert(usize, height), "Unexpected sample extent");
     var capture = fopen("d3d12_sample.rgba", "wb");
     frame_require(capture != null, "Cannot open D3D12 pixel capture");
-    for (var y: u32 = 0; y < height; y++) {
-        var row = data + convert(usize, y) * pitch;
-        var active = convert(usize, width) * 4;
+    var matched = true;
+    for (var y: usize = 0; y < convert(usize, height); y++) {
+        var row = data + y * pitch;
         frame_require(fwrite(row, 1, active, capture) == active, "Short D3D12 pixel capture write");
-        for (var x: u32 = 0; x < width; x++) {
-            // Pixel centers against the diagonal of the half-screen triangle.
-            var inside = (2 * x + 1) * height + (2 * y + 1) * width < 2 * width * height;
-            var word: u32 = 0;
-            copy(bits(u8*, &word), row + convert(usize, x) * 4, sizeof(u32));
-            var wanted: u32 = inside ? 4281766389 : 4281541137;
-            if word != wanted { puts("Pixel mismatch at x,y, observed and expected RGBA8 words"); print(x); print(y); print(word); print(wanted); ExitProcess(1); }
-            if inside { covered += 1; }
+        if memcmp(bits(void*, row), bits(void*, reference.data + y * active), active) != 0 {
+            if matched { puts("First differing RGBA8 row"); print(y); }
+            matched = false;
         }
     }
     frame_require(fclose(capture) == 0, "Cannot close D3D12 pixel capture");
-    puts("Frame guards and all pixels matched. Covered and clear pixel counts:");
-    print(covered); print(convert(usize, width) * convert(usize, height) - covered);
+    frame_require(matched, "D3D12 full image differs");
+    puts("Guarded packet and all 324000 pixels matched");
 }

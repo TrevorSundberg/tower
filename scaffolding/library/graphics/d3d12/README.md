@@ -123,48 +123,45 @@ CPU short-pitch, short-span, short-source and second-row marker controls run
 before device creation. An HRESULT or data mismatch exits nonzero. [Draw/Tower contract v1](../../../../docs/draw_tower_rgba8_v1.md)
 
 Host 11 verified the cross-link, release call sites, SDK layouts, submission
-failure controls and CPU oracle. Native WARP execution of this smaller fixture
-is open. A Windows run must capture the two completed
-submissions and both pixel comparisons for the candidate revision.
+failure controls and CPU oracle. The Windows tooling job subsequently passed the SDK layout, WARP submission and readback check at `f8dff50b`. [Windows result](https://github.com/TrevorSundberg/tower/actions/runs/46581085202)
 
 ## Run the shared indirect frame
 
 The frame provider implements `library.graphics.gpu` and `gpu_readback` against a D3D12 direct queue. Link the ordinary application object with one Windows entry that imports `library.graphics.d3d12.frame`. That entry supplies an owned device and root signature, resolves shader names to bytecode and consumes the completed count and mapped RGBA8 rows. The stock application uses the same source as the Vulkan and browser hosts. [Application](../../../examples/playground_indirect/main.tower) · [Frame provider](frame.tower) · [Windows test host](../../../tests/d3d12/shared_sample.tower)
 
-The sample host maps storage group 0 binding 0 to a raw `u0` descriptor table with exactly the requested word range, and uniform group 0 binding 1 to a scalar `b0` root CBV. The shader assets determine this root layout. The provider owns the descriptor heap for each compute binding through fence retirement. It uploads initial bytes before returning the handle, orders successive UAV writes, transitions to `INDIRECT_ARGUMENT`, records `ExecuteIndirect`, and transitions to `COPY_SOURCE` for the packet readback. It snapshots expected bytes during registration. The host receives the mapped pixels only during its callback, after fence value 1. `gpu_present` consumes the frame and releases its COM references. Native issues and contract violations terminate this standalone host with a diagnostic and exit code 1.
+The host resolves the tuple of module, entry and stage to one Shader Model 5 file and its resource layout. The saved application uses the entries in the first column. Single-stage modules use `main`. Both forms use the checked SPIR-V assets from the indirect example.
 
-`d3d12_frame_native_list`, `d3d12_frame_render_list`, `d3d12_frame_compute_list` and `d3d12_frame_native_buffer` borrow the actual interfaces. A native caller recording its own barriers must restore the state tracked by the frame before returning to shared calls. This host renders to an offscreen RGBA8 texture and copies its rows to `d3d12_sample.rgba`.
+| Saved entry in `draw` | Single-stage module | Logical buffer (group, binding) | D3D12 register in space 0 | Root parameter |
+| --- | --- | --- | --- | --- |
+| `vertex_count` | `count` | storage (0, 0) | compute raw UAV `u0` | 0, descriptor table |
+| `flat_vertex` | `flat_vertex` | internal draw bases | vertex CBV `b1` | 2 |
+| `flat_fragment` | `flat_fragment` | none | none | — |
+| `uniform_vertex` | `triangle` | internal draw bases | vertex CBV `b1` | 2 |
+| `uniform_fragment` | `draw_color` | saved uniform (0, 1), single-stage uniform (0, 0) | pixel CBV `b0` | 1 |
 
-From the repository root, prepare the two additional objects alongside `runtime.obj` from the preceding recipe. Use Bash with SPIRV-Cross on PATH.
+The provider validates frame ownership, the active pipeline, logical binding and byte range before recording. The count shader receives a raw UAV over the requested word range. The scalar pixel CBV reads four bytes at a 256-byte-aligned offset. Selecting a pipeline clears its binding state. The flat fragment entry accepts no buffer. Unsupported module, entry, stage, binding and range requests produce a diagnostic and failure.
+
+The direct queue orders uploads, compute writes, the indirect draw and readback. At the transition to indirect use, the argument buffer enters the combined indirect-argument and copy-source read state. To supply the absolute vertex index used by the shared shaders, SPIRV-Cross adds its vertex-info cbuffer to both vertex entries. For an indirect draw the list copies the last eight bytes of the selected DRAW packet into a frame-owned constant buffer and transitions it to vertex/constant read before `ExecuteIndirect`. The source GPU buffer supplies both the DRAW arguments and these base values. Each later copy transitions the scratch buffer back to copy destination. Direct draws supply their explicit base values through the same vertex CBV. Pending uploads, descriptor heaps and resources stay live through fence completion.
+
+The native escapes `d3d12_frame_native_list`, `d3d12_frame_render_list`, `d3d12_frame_compute_list` and `d3d12_frame_native_buffer` borrow the actual interfaces. A caller recording its own barriers must restore the tracked state. The sample host writes the complete guarded packet and the active RGBA8 rows after fence value 1, then compares them to independently supplied files. The mapped pointers are borrowed during the callbacks. `gpu_present` consumes the frame.
+
+### Run the matrix
+
+Use the existing Windows tooling workflow. On its Linux preparation host with LLVM 19, a C linker and SPIRV-Cross, run from the repository root:
 
 ```bash
-out=build/d3d12
-cc=bootstrap/linux-x64/towerc
-flags=(--jobs 1 --foundation scaffolding/foundation.tower --target x86_64-pc-windows-msvc)
-"$cc" scaffolding/examples/playground_indirect/main.tower "${flags[@]}" --emit object -o "$out/sample.obj"
-"$cc" scaffolding/tests/d3d12/shared_sample.tower "${flags[@]}" --library -o "$out/provider.obj"
-for s in count flat_vertex flat_fragment triangle draw_color; do
-  flip=()
-  case "$s" in flat_vertex|triangle) flip=(--flip-vert-y);; esac
-  spirv-cross "scaffolding/examples/shader_indirect/shaders/$s.spv" --hlsl --shader-model 50 "${flip[@]}" --output "$out/$s.hlsl" || exit 1
-done
+PATH="/usr/lib/llvm-19/bin:$PATH" bash scaffolding/tests/d3d12/prepare_indirect.sh build/msvc_cases
+clang-19 --target=x86_64-pc-windows-msvc -O2 -ffreestanding -fno-builtin \
+  -mllvm -disable-loop-idiom-all -c bootstrap/linux-x64/share/tower/runtime-windows-x64.ll \
+  -o build/msvc_cases/d3d12_runtime.obj
 ```
 
-In PowerShell with the x64 Visual Studio developer environment, enter the directory containing these objects and HLSL files. The vertex conversion accounts for Direct3D viewport Y orientation. FXC produces the five entry-specific DXBC files at build time.
+Transfer the resulting objects, HLSL, `cases.csv` and `oracles` directory together. From that directory in an x64 Visual Studio developer shell, run the following, supplying the checkout path.
 
 ```powershell
-$fxc = Join-Path $env:WindowsSdkVerBinPath 'x64\fxc.exe'
-foreach ($s in 'count','flat_vertex','flat_fragment','triangle','draw_color') {
-  $profile = if ($s -eq 'count') { 'cs_5_0' } elseif ($s -in 'flat_vertex','triangle') { 'vs_5_0' } else { 'ps_5_0' }
-  & $fxc /nologo /T $profile /E main /Fo "$s.cso" "$s.hlsl"
-  if ($LASTEXITCODE) { exit $LASTEXITCODE }
-}
-link.exe /nologo /machine:x64 /nodefaultlib /subsystem:console /entry:mainCRTStartup /out:d3d12_sample.exe sample.obj provider.obj runtime.obj d3d12.lib dxgi.lib version.lib kernel32.lib ucrt.lib libvcruntime.lib libcmt.lib
-if ($LASTEXITCODE) { exit $LASTEXITCODE }
-$env:TOWER_D3D12_ADAPTER = 'warp'
-.\d3d12_sample.exe
-if ($LASTEXITCODE) { exit $LASTEXITCODE }
-if ((Get-FileHash d3d12_sample.rgba).Hash -ne 'e98131bb0d205c7e4b198feca209cb9d8b6aa3ba0f9d40b553dbbcd42b189b9d') { exit 1 }
+& "$checkout/scaffolding/tests/d3d12/check_indirect.ps1"
 ```
 
-Select `hardware` to request DXGI adapter 0. Both modes print the actual adapter name, IDs, LUID and software flag, and reject a mismatch. Expect count 3, preserved packet guards, 162,000 triangle pixels `f59136ff` and 162,000 clear pixels `112233ff`. Host 11 observed all of these in the Windows x64 executable on Linux through Wine 8, DXVK 2.5.3 and vkd3d-proton 2.14.1. Both DXGI and Vulkan identified the NVIDIA GeForce RTX 4060 Ti, PCI `10de:2805`, NVIDIA driver `620.73.04`, with DXVK's NVIDIA ID masking disabled. Khronos validation 1.4.313 with synchronization checks reported zero validation errors. The Microsoft WARP run belongs to the existing `windows-2022` tooling job and awaits a receipt for the candidate. [Windows tooling job](../../../../.github/workflows/windows_tooling.yml)
+The Windows step checks FXC's disassembly for each resource declaration, selects WARP and logs the selected DXGI adapter, software flag and driver version. Each successful process compares all 284 packet bytes and all 324,000 pixels against the native Tower CPU fixture. The checked-in packet files also gate the generated references. Both layouts run count 3, the count-zero edit and the first-vertex-4 edit in both color modes. Two controls put the uniform at byte 256 with a different first word. Two more swap only the guest binding and require the specific binding diagnostic and exit 1. The Windows artifact retains per-case captures and logs, compiled shaders, disassembly and the stock executable with its reference files. [Windows tooling job](../../../../.github/workflows/windows_tooling.yml)
+
+Host 4 passed the matrix through Wine 8, DXVK 2.5.3 and vkd3d-proton 2.14.1 on an NVIDIA RTX 3070. Native Windows WARP passed the older stock case at `f8dff50b`. The expanded matrix awaits the normal Windows job on its published revision. [Previous WARP run](https://github.com/TrevorSundberg/tower/actions/runs/46581085202)

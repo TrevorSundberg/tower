@@ -1,0 +1,20 @@
+import tower;
+
+var D3D12VertexStage: u32 = 1;
+var D3D12PixelStage: u32 = 2;
+var D3D12ComputeStage: u32 = 3;
+
+// Zero stage means the entry consumes no buffer. The host resolves this
+// alongside the bytecode and uses the same root slot to serialize its root.
+struct FrameBinding { stage: u32; group: u32; binding: u32; root_slot: u32; }
+
+fn frame_accepts_binding(layout: FrameBinding, stage: u32, group: u32, binding: u32, offset: u64, size: u64): bool {
+    if layout.stage != stage || group != layout.group || binding != layout.binding { return false; }
+    if stage == D3D12ComputeStage {
+        var RawUavAlignment: u64 = 16;
+        var word = convert(u64, sizeof(u32));
+        return offset % RawUavAlignment == 0 && size != 0 && size % word == 0 && size / word <= convert(u64, ~convert(u32, 0));
+    }
+    var CbvAlignment: u64 = 256;
+    return stage == D3D12PixelStage && offset % CbvAlignment == 0 && size == convert(u64, sizeof(u32));
+}
