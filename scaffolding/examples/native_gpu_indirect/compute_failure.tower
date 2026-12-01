@@ -1,0 +1,19 @@
+import tower;
+import library.graphics.vulkan.readback_completion;
+import library.graphics.vulkan.counted_abi;
+import library.graphics.vulkan.counted_pipeline;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.readback_device;
+
+// Link only into the failure control. The shader, device and pipeline layout are real.
+export fn __wrap_vkCreateComputePipelines(device: VkDeviceHandle*, cache: VkPipelineCacheHandle*, count: u32,
+    info: VkComputePipelineCreateInfo*, allocator: VkAllocationCallbacks*, out: VkPipelineHandle**): i32 {
+    if device == null || cache != null || count != 1 || info == null || allocator != null || out == null
+        || info.sType != VkComputePipelineTag || info.layout == null || info.stage.stage != VkComputeShader
+        || info.stage.module == null { puts("unexpected compute pipeline descriptor"); abort(); }
+    *out = null;
+    return VkOutOfDeviceMemory;
+}
+export fn __wrap_vkQueueSubmit(queue: VkQueueHandle*, count: u32, info: VkSubmitInfo*, fence: VkFenceHandle*): i32 {
+    puts("unexpected submission after compute pipeline failure"); abort(); return VkDeviceLost;
+}

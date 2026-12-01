@@ -1,0 +1,362 @@
+import tower;
+import .gpu;
+import counted_abi;
+import counted_pipeline;
+import readback_abi;
+import readback_clear;
+import readback_device;
+import presentation_device;
+import shader_module;
+import gpu_commands;
+import command_begin;
+import .gpu_readback;
+import counted_record;
+import bound_buffer;
+import readback_mapping;
+import swapchain;
+
+// One native entry can represent one of several stages/entries in a project asset.
+struct VkGpuEntry { name: u8*; stage: u32; file: u8*; bytes: usize; sha256: u8*; }
+struct VkGpuAsset { name: u8*; entries: VkGpuEntry*; count: usize; }
+struct VkGpuBufferOwner { allocation: BoundBuffer; size: u64; usage: u32; next: VkGpuBufferOwner*; }
+struct VkGpuPipelineOwner { native: CountedPipelines; next: VkGpuPipelineOwner*; }
+struct VkGpuSetOwner { pool: VkDescriptorPoolHandle*; next: VkGpuSetOwner*; }
+struct VkGpuObservation {
+    owner: VkGpuBufferOwner*; offset: u64; size: usize; wanted: u8*; next: VkGpuObservation*;
+}
+enum VkGpuPhase: u32 { Available, Encoding, Compute, Render, Finished }
+struct VkGpuFrame {
+    device: PresentDevice*; swap: WindowSwapchain*; image: u32;
+    memory: ReadbackDevice; storage_alignment: u64; storage_limit: u32;
+    assets: VkGpuAsset*; asset_count: usize;
+    buffers: VkGpuBufferOwner*; pipelines: VkGpuPipelineOwner*; sets: VkGpuSetOwner*;
+    observations: VkGpuObservation*; last_observation: VkGpuObservation*; capture: BoundBuffer;
+    phase: VkGpuPhase; rendered: bool;
+    script: function(void);
+    pixels: function(bool, VkExtent2D, u32, u8*);
+    frame_failure: function(void);
+}
+
+// The no-context guest entry requires exclusive access on the single window thread.
+// The host installs its stack-owned frame only while the guest is recording.
+extern fn vk_gpu_current_frame(): VkGpuFrame*;
+fn vk_gpu_release(f: VkGpuFrame*): void {
+    var device = f.device.device;
+    while f.sets != null {
+        var node = f.sets; f.sets = node.next;
+        vkDestroyDescriptorPool(device, node.pool, null); free(node);
+    }
+    while f.pipelines != null {
+        var node = f.pipelines; f.pipelines = node.next;
+        counted_destroy_pipelines(device, &node.native); free(node);
+    }
+    while f.observations != null {
+        var node = f.observations; f.observations = node.next;
+        if node.wanted != null { free(node.wanted); }
+        free(node);
+    }
+    f.last_observation = null;
+    while f.buffers != null {
+        var node = f.buffers; f.buffers = node.next;
+        vk_release_bound_buffer(device, &node.allocation); free(node);
+    }
+    vk_release_bound_buffer(device, &f.capture);
+}
+
+fn vk_gpu_require(ok: bool, reason: u8*): void {
+    if ok { return; }
+    puts(reason); fflush(null);
+    var f = vk_gpu_current_frame();
+    if f != null {
+        // Recording has either not submitted or the submission has been retired.
+        vk_gpu_release(f);
+        f.frame_failure();
+    }
+    abort();
+}
+
+fn vk_gpu_frame(handle: GpuFrame*, phase: VkGpuPhase): VkGpuFrame* {
+    var f = bits(VkGpuFrame*, handle);
+    vk_gpu_require(f != null && f.phase == phase, "invalid Vulkan frame or recording phase");
+    return f;
+}
+
+export fn gpu_begin_frame(width: u32, height: u32, format: u32): GpuFrame* {
+    var f = vk_gpu_current_frame();
+    vk_gpu_require(f != null && f.phase == VkGpuPhase.Available, "Vulkan frame needs an acquired surface image");
+    vk_gpu_require(f.swap.extent.width == width && f.swap.extent.height == height && format == GpuRgba8Unorm
+        && (f.swap.format == VkBgra8Unorm || f.swap.format == VkRgba8Unorm), "Vulkan drawable extent or format differs from request");
+    f.phase = VkGpuPhase.Encoding;
+    return bits(GpuFrame*, f);
+}
+
+export fn gpu_shader(frame: GpuFrame*, asset: u8*): GpuShader* {
+    var f = vk_gpu_frame(frame, VkGpuPhase.Encoding);
+    for (var i: usize = 0; i < f.asset_count; i++) {
+        if strcmp(asset, f.assets[i].name) == 0 { return bits(GpuShader*, &f.assets[i]); }
+    }
+    vk_gpu_require(false, "unknown native shader asset"); return null;
+}
+
+fn vk_gpu_module(f: VkGpuFrame*, shader: GpuShader*, entry: u8*, stage: u32, out: VkShaderModuleHandle**): bool {
+    var asset = bits(VkGpuAsset*, shader);
+    for (var i: usize = 0; i < asset.count; i++) {
+        var e = &asset.entries[i];
+        if e.stage == stage && strcmp(e.name, entry) == 0 {
+            return checked_shader_file(vk_create_shader_module, f.device.device, e.file, e.bytes, e.sha256, out);
+        }
+    }
+    puts(entry); return vk_failure("unavailable Vulkan shader entry or stage");
+}
+
+fn vk_gpu_pipeline(f: VkGpuFrame*): VkGpuPipelineOwner* {
+    var p = alloc(VkGpuPipelineOwner, 1);
+    vk_gpu_require(p != null, "allocate frame pipeline owner");
+    *p = {next: f.pipelines, ..default}; f.pipelines = p; return p;
+}
+
+fn vk_gpu_create_compute(f: VkGpuFrame*, shader: GpuShader*, entry: u8*, p: CountedPipelines*): bool {
+    var device = f.device.device;
+    var module: VkShaderModuleHandle* = null;
+    if !vk_gpu_module(f, shader, entry, VkComputeShader, &module) { return false; }
+    defer vkDestroyShaderModule(device, module, null);
+    if !counted_storage_layout(device, p, false) { return false; }
+    var info: VkComputePipelineCreateInfo = {sType: VkComputePipelineTag, layout: p.layout,
+        stage: {sType: VkShaderStageTag, stage: VkComputeShader, module: module, pName: "main", ..default}, ..default};
+    return vk_ok("vkCreateComputePipelines", vkCreateComputePipelines(device, null, 1, &info, null, &p.compute));
+}
+
+export fn gpu_compute_pipeline(frame: GpuFrame*, shader: GpuShader*, entry: u8*): GpuComputePipeline* {
+    var f = vk_gpu_frame(frame, VkGpuPhase.Encoding);
+    var compute_queue_bit: u32 = 2;
+    vk_gpu_require((f.device.graphics_flags & compute_queue_bit) != 0, "surface graphics queue lacks compute");
+    var p = vk_gpu_pipeline(f);
+    vk_gpu_require(vk_gpu_create_compute(f, shader, entry, &p.native), "create Vulkan compute pipeline");
+    return bits(GpuComputePipeline*, p);
+}
+
+fn vk_gpu_create_render(f: VkGpuFrame*, vertex: GpuShader*, vertex_entry: u8*, fragment: GpuShader*,
+        fragment_entry: u8*, p: CountedPipelines*): bool {
+    var device = f.device.device;
+    var vs: VkShaderModuleHandle* = null; var fs: VkShaderModuleHandle* = null;
+    if !vk_gpu_module(f, vertex, vertex_entry, VkVertexShader, &vs) { return false; }
+    defer vkDestroyShaderModule(device, vs, null);
+    if !vk_gpu_module(f, fragment, fragment_entry, VkFragmentShader, &fs) { return false; }
+    defer vkDestroyShaderModule(device, fs, null);
+    var layout: VkPipelineLayoutCreateInfo = {sType: VkPipelineLayoutTag, ..default};
+    if !vk_ok("vkCreatePipelineLayout", vkCreatePipelineLayout(device, &layout, null, &p.layout)) { p.layout = null; return false; }
+    return fullscreen_pipeline(device, p.layout, vs, fs, f.swap.extent, f.swap.format, &p.raster);
+}
+
+export fn gpu_render_pipeline(frame: GpuFrame*, vertex: GpuShader*, vertex_entry: u8*,
+        fragment: GpuShader*, fragment_entry: u8*, topology: u32, streams: GpuVertexStream*, stream_count: usize): GpuRenderPipeline* {
+    var f = vk_gpu_frame(frame, VkGpuPhase.Encoding);
+    vk_gpu_require(topology == GpuTriangleList && stream_count == 0, "native frame requires triangle list with generated vertices");
+    var p = vk_gpu_pipeline(f);
+    vk_gpu_require(vk_gpu_create_render(f, vertex, vertex_entry, fragment, fragment_entry, &p.native), "create Vulkan render pipeline");
+    return bits(GpuRenderPipeline*, p);
+}
+
+var FrameStorageUsage: u32 = 32;
+var FrameIndirectUsage: u32 = 256;
+extern fn vkFlushMappedMemoryRanges(device: VkDeviceHandle*, count: u32, ranges: VkMappedMemoryRange*): i32;
+
+fn vk_gpu_upload(f: VkGpuFrame*, b: BoundBuffer*, data: void*, size: usize): bool {
+    var mapped: void*;
+    if !vk_ok("map frame upload", vkMapMemory(f.device.device, b.memory, 0, VkWholeSize, 0, &mapped)) { return false; }
+    defer vkUnmapMemory(f.device.device, b.memory);
+    copy(bits(u8*, mapped), bits(u8*, data), size);
+    if (b.flags & VkHostCoherent) != 0 { return true; }
+    var range: VkMappedMemoryRange = {sType: VkMappedRangeTag, memory: b.memory, size: VkWholeSize, ..default};
+    return vk_ok("flush frame upload", vkFlushMappedMemoryRanges(f.device.device, 1, &range));
+}
+
+export fn gpu_buffer(frame: GpuFrame*, usage: u32, size: usize, initial: void*): GpuBuffer* {
+    var f = vk_gpu_frame(frame, VkGpuPhase.Encoding);
+    var supported = GpuStorage | GpuIndirect | GpuCopySource | GpuCopyDestination | GpuMapRead;
+    vk_gpu_require((usage & ~supported) == 0 && size != 0, "unsupported native buffer usage or extent");
+    var flags: u32 = 0;
+    if (usage & GpuStorage) != 0 { flags |= FrameStorageUsage; }
+    if (usage & GpuIndirect) != 0 { flags |= FrameIndirectUsage; }
+    if (usage & GpuCopySource) != 0 { flags |= VkTransferSrcUsage; }
+    if (usage & GpuCopyDestination) != 0 { flags |= VkTransferDstUsage; }
+    vk_gpu_require(flags != 0, "no Vulkan buffer usage");
+    var b = alloc(VkGpuBufferOwner, 1);
+    vk_gpu_require(b != null, "allocate frame buffer owner");
+    *b = {size: convert(u64, size), usage: usage, next: f.buffers, ..default}; f.buffers = b;
+    var memory = initial != null || (usage & GpuMapRead) != 0 ? VkHostVisible : 0;
+    vk_gpu_require(vk_create_bound_buffer(&f.memory, &b.allocation, b.size, flags, memory,
+        {create: "create frame buffer", bind: "bind frame buffer"}), "allocate Vulkan frame buffer");
+    if initial != null { vk_gpu_require(vk_gpu_upload(f, &b.allocation, initial, size), "initialize Vulkan frame buffer"); }
+    return vk_gpu_buffer(b.allocation.handle);
+}
+
+fn vk_gpu_buffer_range(f: VkGpuFrame*, buffer: GpuBuffer*, usage: u32, offset: u64, size: u64): VkGpuBufferOwner* {
+    var b = f.buffers;
+    while b != null && b.allocation.handle != vk_native_buffer(buffer) { b = b.next; }
+    vk_gpu_require(b != null && (b.usage & usage) == usage && offset <= b.size && size <= b.size - offset,
+        "Vulkan frame buffer lacks requested usage or range");
+    return b;
+}
+
+export fn gpu_begin_compute(frame: GpuFrame*): GpuComputePass* {
+    var f = vk_gpu_frame(frame, VkGpuPhase.Encoding); f.phase = VkGpuPhase.Compute;
+    return vk_gpu_compute_pass(f.device.primary.command);
+}
+
+export fn gpu_set_compute_pipeline(pass: GpuComputePass*, pipeline: GpuComputePipeline*): void {
+    vkCmdBindPipeline(vk_compute_command_buffer(pass), VkComputeBindPoint, bits(VkGpuPipelineOwner*, pipeline).native.compute);
+}
+
+export fn gpu_bind_compute_buffer(pass: GpuComputePass*, pipeline: GpuComputePipeline*, group: u32,
+        binding: u32, buffer: GpuBuffer*, offset: u64, size: u64): void {
+    var f = vk_gpu_current_frame();
+    vk_gpu_require(group == 0 && binding == 0 && size != 0 && size <= convert(u64, f.storage_limit)
+        && offset % f.storage_alignment == 0, "unsupported compute storage binding or range");
+    var b = vk_gpu_buffer_range(f, buffer, GpuStorage, offset, size);
+    var p = &bits(VkGpuPipelineOwner*, pipeline).native;
+    var owner = alloc(VkGpuSetOwner, 1);
+    vk_gpu_require(owner != null, "allocate frame descriptor owner");
+    *owner = {next: f.sets, ..default}; f.sets = owner;
+    var set: VkDescriptorSetHandle*;
+    vk_gpu_require(counted_storage_set(f.device.device, p.bindings, b.allocation.handle, offset, size, &owner.pool, &set),
+        "create and write frame storage descriptor");
+    vkCmdBindDescriptorSets(vk_compute_command_buffer(pass), VkComputeBindPoint, p.layout, group, 1, &set, 0, null);
+}
+export fn gpu_end_compute(pass: GpuComputePass*): void {
+    var f = vk_gpu_current_frame();
+    vk_gpu_require(f.phase == VkGpuPhase.Compute && f.device.primary.command == vk_compute_command_buffer(pass), "invalid compute pass end");
+    f.phase = VkGpuPhase.Encoding;
+}
+export fn gpu_compute_to_indirect(frame: GpuFrame*, buffer: GpuBuffer*): void {
+    var f = vk_gpu_frame(frame, VkGpuPhase.Encoding);
+    var b = vk_gpu_buffer_range(f, buffer, GpuStorage | GpuIndirect, 0, 0);
+    counted_buffer_barrier(f.device.primary.command, b.allocation.handle, VkStageCompute,
+        VkStageDrawIndirect | VkStageTransfer, VkShaderWrite, VkIndirectRead | VkTransferRead);
+}
+
+export fn gpu_begin_render(frame: GpuFrame*, clear_rgb: u32): GpuRenderPass* {
+    var f = vk_gpu_frame(frame, VkGpuPhase.Encoding);
+    vk_gpu_require(!f.rendered, "frame color attachment already rendered");
+    var clear: VkClearValue = default;
+    for (var i: u32 = 0; i < 3; i++) { clear.float32[i] = convert(f32, (clear_rgb >> (8 * i)) & 255) / 255.0; }
+    clear.float32[3] = 1.0;
+    present_begin_color(f.device.primary.command, f.swap, f.image, clear);
+    f.phase = VkGpuPhase.Render;
+    return vk_gpu_render_pass(f.device.primary.command);
+}
+export fn gpu_set_render_pipeline(pass: GpuRenderPass*, pipeline: GpuRenderPipeline*): void {
+    vkCmdBindPipeline(vk_render_command_buffer(pass), VkGraphicsBindPoint, bits(VkGpuPipelineOwner*, pipeline).native.raster);
+}
+export fn gpu_bind_render_buffer(pass: GpuRenderPass*, pipeline: GpuRenderPipeline*, group: u32,
+        binding: u32, buffer: GpuBuffer*, offset: u64, size: u64): void {
+    vk_gpu_require(false, "native generated-vertex profile has no render buffer bindings");
+}
+export fn gpu_end_render(pass: GpuRenderPass*): void {
+    var f = vk_gpu_current_frame();
+    vk_gpu_require(f.phase == VkGpuPhase.Render && f.device.primary.command == vk_render_command_buffer(pass), "invalid render pass end");
+    vkCmdEndRendering(vk_render_command_buffer(pass));
+    f.rendered = true; f.phase = VkGpuPhase.Encoding;
+}
+
+export fn gpu_copy_buffer(frame: GpuFrame*, source: GpuBuffer*, source_offset: u64,
+        destination: GpuBuffer*, destination_offset: u64, size: u64): void {
+    var f = vk_gpu_frame(frame, VkGpuPhase.Encoding);
+    var src = vk_gpu_buffer_range(f, source, GpuCopySource, source_offset, size);
+    var dst = vk_gpu_buffer_range(f, destination, GpuCopyDestination, destination_offset, size);
+    vk_gpu_require(size != 0 && (source != destination || source_offset + size <= destination_offset
+        || destination_offset + size <= source_offset), "empty or overlapping frame copy");
+    var cmd = f.device.primary.command;
+    var region: VkBufferCopy = {srcOffset: source_offset, dstOffset: destination_offset, size: size};
+    vkCmdCopyBuffer(cmd, src.allocation.handle, dst.allocation.handle, 1, &region);
+    counted_buffer_barrier(cmd, dst.allocation.handle, VkStageTransfer, VkStageTransfer | VkStageHost | VkStageCompute | VkStageDrawIndirect,
+        VkTransferWrite, VkTransferRead | VkTransferWrite | VkHostRead | VkShaderWrite | VkIndirectRead | FrameShaderRead);
+}
+
+var FrameShaderRead: u32 = 32;
+fn vk_gpu_observe(frame: GpuFrame*, buffer: GpuBuffer*, offset: u64, size: usize): VkGpuObservation* {
+    var f = vk_gpu_frame(frame, VkGpuPhase.Encoding);
+    var b = vk_gpu_buffer_range(f, buffer, GpuMapRead, offset, convert(u64, size));
+    var o = alloc(VkGpuObservation, 1); vk_gpu_require(o != null, "allocate readback observation");
+    *o = {owner: b, offset: offset, size: size, ..default};
+    if f.last_observation == null { f.observations = o; } else { f.last_observation.next = o; }
+    f.last_observation = o;
+    return o;
+}
+export fn gpu_expect_bytes(frame: GpuFrame*, readback: GpuBuffer*, offset: u64, contents: void*, size: usize): void {
+    if size == 0 {
+        vk_gpu_buffer_range(vk_gpu_frame(frame, VkGpuPhase.Encoding), readback, GpuMapRead, offset, 0);
+        return;
+    }
+    vk_gpu_require(contents != null, "missing expected readback bytes");
+    var o = vk_gpu_observe(frame, readback, offset, size);
+    o.wanted = alloc(u8, size); vk_gpu_require(o.wanted != null, "copy readback expectation");
+    copy(o.wanted, bits(u8*, contents), size);
+}
+export fn gpu_report_vertex_count(frame: GpuFrame*, readback: GpuBuffer*, offset: u64): void {
+    vk_gpu_require(offset % convert(u64, sizeof(u32)) == 0, "unaligned vertex count observation");
+    vk_gpu_observe(frame, readback, offset, sizeof(u32));
+}
+
+export fn gpu_present(frame: GpuFrame*): void {
+    var f = vk_gpu_frame(frame, VkGpuPhase.Encoding);
+    vk_gpu_require(f.rendered, "present requires a completed render pass");
+    var image = f.swap.images[f.image]; var cmd = f.device.primary.command;
+    if f.pixels == null { present_finish_image(cmd, image, VkColorLayout, VkColorWrite, VkStageColor); }
+    else {
+        var extent = f.swap.extent;
+        var pixels = convert(u64, extent.width) * convert(u64, extent.height);
+        vk_gpu_require(pixels <= ~convert(u64, 0) / convert(u64, sizeof(u32)), "capture byte count overflow");
+        vk_gpu_require(vk_create_bound_buffer(&f.memory, &f.capture, pixels * convert(u64, sizeof(u32)), VkTransferDstUsage,
+            VkHostVisible, {create: "create surface capture", bind: "bind surface capture"}), "allocate surface capture");
+        var range: VkImageSubresourceRange = {aspectMask: VkColorAspect, levelCount: 1, layerCount: 1, ..default};
+        vk_copy_color_extent(cmd, image, range, f.capture.handle, 0, extent);
+        counted_buffer_barrier(cmd, f.capture.handle, VkStageTransfer, VkStageHost, VkTransferWrite, VkHostRead);
+        present_finish_image(cmd, image, VkCopyLayout, VkTransferRead, VkStageTransfer);
+    }
+    var ctx = f.device;
+    if !present_submit_recorded(ctx, f.swap) || present_completed_image(ctx, f.swap, f.image) != FrameStatus.Presented {
+        // The driver can fail after queuing work. Establish retirement before releasing the frame.
+        present_idle(ctx.device);
+        vk_gpu_require(false, "native frame did not present");
+    }
+    f.phase = VkGpuPhase.Finished;
+    vk_gpu_require(vk_gpu_read_results(f), "native frame readback failed");
+}
+
+extern fn memcmp(a: u8*, b: u8*, size: usize): i32;
+fn vk_gpu_check_bytes(o: VkGpuObservation*, bytes: u8*): bool {
+    var data = &bytes[convert(usize, o.offset)];
+    if o.wanted == null { readback_number("vertex_count", *bits(u32*, data)); return true; }
+    return memcmp(o.wanted, data, o.size) == 0 || vk_failure("Vulkan buffer readback differs from the guest expectation");
+}
+fn vk_gpu_consume_capture(f: VkGpuFrame*, bytes: u8*): bool { return f.pixels(f.swap.extent, f.swap.format, bytes); }
+fn vk_gpu_read_results(f: VkGpuFrame*): bool {
+    var ctx = f.device;
+    var mapping: ReadbackMapMessages = {map: "map completed frame", invalidate: "invalidate completed frame", ..default};
+    var o = f.observations;
+    while o != null {
+        var b = &o.owner.allocation;
+        if !vk_read_mapped(ctx.device, b.memory, b.flags, mapping, o, vk_gpu_check_bytes) { return false; }
+        o = o.next;
+    }
+    return f.pixels == null || vk_read_mapped(ctx.device, f.capture.memory, f.capture.flags, mapping, f, vk_gpu_consume_capture);
+}
+
+// The native host installs f for vk_gpu_current_frame on its recording thread, and owns the
+// acquired image, device and command buffer through synchronous submission and readback.
+fn vk_gpu_run_acquired(f: VkGpuFrame*): bool {
+    if vk_gpu_current_frame() != f || f.phase != VkGpuPhase.Available || f.script == null || f.frame_failure == null {
+        return vk_failure("native frame needs an installed recording scope and callbacks");
+    }
+    var ctx = f.device;
+    f.memory.device = ctx.device;
+    vkGetPhysicalDeviceMemoryProperties(ctx.physical, &f.memory.memory);
+    var props: VkPhysicalDeviceProperties;
+    vkGetPhysicalDeviceProperties(ctx.physical, &props);
+    f.storage_alignment = props.limits.minStorageBufferOffsetAlignment; f.storage_limit = props.limits.maxStorageBufferRange;
+    defer vk_gpu_release(f);
+    if !vk_ok("begin common GPU frame", tower_vk_command_begin_v1(ctx.primary.command)) { return false; }
+    f.script();
+    return f.phase == VkGpuPhase.Finished || vk_failure("guest returned without presenting");
+}
