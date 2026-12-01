@@ -1,0 +1,13 @@
+--- a/run.mjs
++++ b/run.mjs
+@@ -32,7 +32,9 @@
+  const shifted=edited.replace('fn ix_binary_scalar(', '\n// Shift checked arithmetic source locations.\nfn ix_binary_scalar(');
+  const other=edited.replace('behavior!', 'equations');
+  assert.equal(other.length,edited.length);
+- const edits={same:edited,operand:edited.replace('return x ^ y;', 'return y ^ y;'),prime:edited,commentA:edited,commentB:other,shifted,semantic:read('semantic'),invalid:read('refusal'),repair:edited,restore:src,undo:src,cancel:other,recover:other};
++ const binding=edited.replace("if node != null {\n        ix_schedule(m, node, false, phase, offset);","if m != null && node != null {\n        ix_schedule(m, node, false, phase, offset);");
++ assert.notEqual(binding,edited);
++ const edits={binding,same:edited,operand:edited.replace('return x ^ y;', 'return y ^ y;'),prime:edited,commentA:edited,commentB:other,shifted,semantic:read('semantic'),invalid:read('refusal'),repair:edited,restore:src,undo:src,cancel:other,recover:other};
+  for(const label of steps){
+    const [step,explicitWidth]=label.split(':');
+    const workers=explicitWidth??width;

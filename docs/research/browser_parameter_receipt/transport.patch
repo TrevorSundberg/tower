@@ -1,0 +1,24 @@
+--- a/llvm-host.mjs
++++ b/llvm-host.mjs
+@@ -29,7 +29,7 @@
+   return {
+     module,
+     memoryCapacityBytes: () => e.memory.buffer.byteLength,
+-    configureModules: modules.configure, inputReceipt: modules.inputReceipt, verifiedText: () => string(e.tw_llvm_before()),
++    configureModules: modules.configure, verifiedMap: modules.sourceMap, inputReceipt: modules.inputReceipt, verifiedText: () => string(e.tw_llvm_before()),
+     dependencies: modules.dependencies,
+     objectReceipt() {
+       if (!e.frontend_object_reads || !e.tw_llvm_check_library_object) return undefined;
+--- a/compiler-unit.mjs
++++ b/compiler-unit.mjs
+@@ -38,7 +38,9 @@
+       const selected=raw?.match(/^define .*@tower\.fn\.ix_binary_scalar\([^]*?^}/m)?.[0]??'';
+       const guards=[...selected.matchAll(/call void @tower_trap\(ptr @[^,]+, i32 ([0-9]+)\)/g)].map(m=>Number(m[1]));
+       const ir=raw===null?null:await crypto.subtle.digest('SHA-256',new TextEncoder().encode(raw));
+-      const metrics={seq,entry,buildMs:end-start,capacity:compiler.memoryCapacityBytes(),uploads:inputAfter.uploads-inputBefore.uploads,uploadBytes:inputAfter.bytes-inputBefore.bytes,ir:ir?Array.from(new Uint8Array(ir),n=>n.toString(16).padStart(2,'0')).join(''):null,guards,diag:error?{message:result.error,file:result.errorFile,offset:result.errorOffset}:null,trace:traces.slice()};
++      const trapCalls=raw?.split("\n").filter(line=>line.includes("call void @tower_trap(")).map(line=>line.trim());
++      const map=raw ? compiler.verifiedMap().files : undefined;
++      const metrics={trapCalls,map,seq,entry,buildMs:end-start,capacity:compiler.memoryCapacityBytes(),uploads:inputAfter.uploads-inputBefore.uploads,uploadBytes:inputAfter.bytes-inputBefore.bytes,ir:ir?Array.from(new Uint8Array(ir),n=>n.toString(16).padStart(2,'0')).join(''):null,guards,diag:error?{message:result.error,file:result.errorFile,offset:result.errorOffset}:null,trace:traces.slice()};
+       send({type:'result',metrics,unit:data.unit,revision,profile,objectHost,object,reused,receipt,error,start,end},transfer);
+     } catch (error) {
+       send({type:'fatal',error:error.message || String(error)});
