@@ -173606,3 +173606,55 @@ The package retains the original IR and its own build-source revision.
 The manager verified the 119 indexed files in assignment `3481cb47` (archive SHA-256 `ad0c903706a48a8b48ef9a33186ffdfee5c70e3b7736f61b880e4b140aba44ab`). On the integrated source, the checked-in compiler reproduced the perspective vertex, pass-through fragment and three-quarter fragment SPIR-V byte for byte. All three passed Vulkan 1.1 SPIR-V validation. The generated Metal assets in the Windows-independent Mac window package matched the translator products, including the identical vertex stage for both fragment variants.
 
 The returned pixel checker dereferenced argv[1] before validating a missing scene. The manager reproduced SIGSEGV on Linux, restored the usage check and added the no-argument invocation to the normal Mac window test. The rebuilt checker returned 2 for missing and invalid arguments, accepted the three complete RTX 3070 reference captures (original, vertex edit, fragment edit), and rejected the one-unit probe corruption and the scaled image supplied as the original. The 64×32 images had original red probes 29/60/34/58 and fragment-edit probes 22/45/26/44. These reference inputs come from Vulkan. Native Metal compilation, drawable pixels, and positive presentation are separate results from the macOS workflow. The change affects the native package and reuses the existing Playground distribution.
+### Checked shader stages in the stock browser graphics projects on host 12
+
+Rendering assignment 95b2e936 began from published main cc6c4ef1 and Pages
+3a1a626d. The worker's original main had ten unpublished direct-provider
+commits. A pull stopped on its first conflict. The worker aborted that
+rebase and used main in a separate checkout of the published tree. The
+producer archive aa884b950cf5a5a66fc398b12dec872687cf7af07a17ea6c670c6be8158f864f
+passed all 217 recorded member hashes. Its bundle advertises 40fd52a9 on
+89c51466. The two backend files, two host files and CMake export selection
+already match the producer. The measured d22ab38e reactor and direct-provider
+patches belong to the previous experiment. The combined Pages deployment
+already contains the export in **both** installed reactors, both editable
+link argument lists and both expected export lists.
+
+The gallery implementation at f84696e3 includes the newer Graph branch
+highlight at db79ff2c. Each program keeps its portable main.tower. Its stages
+compile in the project module environment before GPU acquisition. The
+dedicated worker keeps the generated modules with the checked guest across
+an unchanged editor revision. Ordinary program execution supplies the same
+modules to the existing WebIDL provider in the interpreting and Wasm workers.
+A changed saved WGSL project keeps its original files. The migration uses
+the exact former catalog hashes.
+
+The initial manifest from the packet disabled vertex Y inversion for the
+two index-based entries. The old draw.wgsl negates clip Y. With the packet
+convention, the scissor expansion left a clear pixel and all three ordinary
+backends read [17,34,51,255] where [245,145,54,255] was expected. Ten of
+fourteen desktop and Pixel 7 cases passed in that run, including the previous
+stage-only probes. Restoring the existing coordinate convention retains the
+named entries of draw and the four-byte fragment uniform at binding 1.
+The saved-state regression at 0e196419 seeds two historical IndexedDB rows.
+An initial request interception missed the service-worker-controlled catalog.
+
+The two-generation editable build at the Pages parent compiled all 25 units
+at two and four workers. Both edited successors reproduced the same three
+reactors and the edited diagnostic. The LLVM and cross backends in both
+generations compiled the eight distinct shader inputs identically to the
+producer's native and ASan results at one and four workers. The packager
+built with the checked-in Linux compiler. Its focused negative packaging
+checks passed. The separately ASan-instrumented packager generated the
+same catalog with leak detection enabled. Browser JavaScript and the GPU
+driver were outside that instrumentation.
+
+The full native WASI build uses SDK 34.0 with the repository checksum and
+LLVM 1e57ee22. Host 12 runs Debian 12 on a Ryzen 5 5600X with 12 logical
+CPUs and an 11.52-CPU quota. The RTX 4070 Ti reports NVIDIA driver
+595.99.02. PRoot supplied missing development paths when linking native
+build tools. Under PRoot the WASI link tool refused its statx file-identity
+check. Executing the same parser build outside the tracer successfully
+linked both outputs. A traced TableGen command and a later traced Ninja
+process failed. The host TableGen build completed with the Debian sysroot.
+The LLVM/WASI targets then resumed outside PRoot in the same Ninja tree.
