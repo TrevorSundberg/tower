@@ -1,6 +1,6 @@
 import tower;
-import library.graphics.webgpu;
-import library.graphics.draw_arguments;
+import library.graphics.gpu;
+import library.graphics.gpu_readback;
 
 // The compute shader turns a seed of one into a three-vertex draw.
 // A seed of zero leaves only the clear color. Try first vertex 0 or 4.
@@ -9,16 +9,44 @@ var first_vertex: u32 = 0;
 var flat_color = true;
 var canvas_width: u32 = 720;
 var canvas_height: u32 = 450;
-// Set true to ask WebGPU to validate a draw buffer missing its INDIRECT usage.
+// Set true to exercise validation of a draw buffer missing its INDIRECT usage.
 var test_missing_indirect = false;
 
 // Packed RGB stores red in the low byte.
 var uniform_rgb: u32 = 2643169;
 var clear_rgb: u32 = 3351057;
 
-// The browser copies these four u32 words during the call. The compute pass
-// updates the vertex count in GPU storage before the render pass reads the command.
-var command: DrawArguments = {vertices: draw_triangle ? 1 : 0, instances: 1,
-    first_vertex: first_vertex, first_instance: 0};
-webgpu_draw_indirect("draw.wgsl", canvas_width, canvas_height, clear_rgb,
-    &command, flat_color, uniform_rgb, test_missing_indirect);
+// Bind only the vertex count for compute. The render pass consumes all four
+// indirect words. Check the arguments and guards that the shader may not write.
+struct GuardedDraw { before: u8[256]; args: DrawArguments; after: u8[12]; }
+var packet: GuardedDraw = default;
+packet.args = {vertices: draw_triangle ? 1 : 0, instances: 1, first_vertex: first_vertex, first_instance: 0};
+for (var i: usize = 0; i < sizeof(decltype(packet.before)); i += 1) { packet.before[i] = 165; }
+for (var i: usize = 0; i < sizeof(decltype(packet.after)); i += 1) { packet.after[i] = 90; }
+var offset = sizeof(decltype(packet.before));
+var frame = gpu_begin_frame(canvas_width, canvas_height, GpuRgba8Unorm);
+var shader = gpu_shader(frame, "draw");
+var compute = gpu_compute_pipeline(frame, shader, "vertex_count");
+var raster = gpu_render_pipeline(frame, shader, flat_color ? "flat_vertex" : "uniform_vertex",
+    shader, flat_color ? "flat_fragment" : "uniform_fragment", GpuTriangleList, null, 0);
+var usage = GpuStorage | GpuCopySource | (test_missing_indirect ? 0 : GpuIndirect);
+var command = gpu_buffer(frame, usage, sizeof(GuardedDraw), bits(void*, &packet));
+var dispatch = gpu_begin_compute(frame);
+gpu_set_compute_pipeline(dispatch, compute);
+gpu_bind_compute_buffer(dispatch, compute, 0, 0, command, convert(u64, offset), convert(u64, sizeof(u32)));
+gpu_dispatch(dispatch, 1, 1, 1);
+gpu_end_compute(dispatch);
+gpu_compute_to_indirect(frame, command);
+var uniform: GpuBuffer* = null;
+if !flat_color { uniform = gpu_buffer(frame, GpuUniform, sizeof(u32), bits(void*, &uniform_rgb)); }
+var pass = gpu_begin_render(frame, clear_rgb);
+gpu_set_render_pipeline(pass, raster);
+if !flat_color { gpu_bind_render_buffer(pass, raster, 0, 1, uniform, 0, convert(u64, sizeof(u32))); }
+gpu_draw_indirect(pass, command, convert(u64, offset));
+gpu_end_render(pass);
+var readback = gpu_buffer(frame, GpuCopyDestination | GpuMapRead, sizeof(GuardedDraw), null);
+gpu_copy_buffer(frame, command, 0, readback, 0, convert(u64, sizeof(GuardedDraw)));
+gpu_expect_bytes(frame, readback, 0, bits(void*, &packet.before[0]), offset);
+gpu_expect_bytes(frame, readback, convert(u64, offset + sizeof(u32)), bits(void*, &packet.args.instances), sizeof(GuardedDraw) - offset - sizeof(u32));
+gpu_report_vertex_count(frame, readback, convert(u64, offset));
+gpu_present(frame);

@@ -327,7 +327,7 @@ $env:HOST = '0.0.0.0'
 npm run serve
 ```
 
-Choose **WebGPU indirect draw** or **WebGPU bound vertex colors** in the project
+Choose **Compute and indirect draw** or **Bound vertex colors** in the project
 selector. Each project opens its editable `main.tower` and `draw.wgsl` in the
 file tree. **Execute** compiles the Tower entry and displays the frame in the
 **Graphics** panel. Use a browser with a WebGPU adapter over HTTPS or loopback.
@@ -336,11 +336,12 @@ In the bound vertex project, set `swap_colors` to `true` to exchange the two
 triangles' colors. [Indirect draw source](../scaffolding/examples/playground_indirect/main.tower)
 and [bound vertex source](../scaffolding/examples/playground_vertex_color/main.tower)
 
-Choose **WebGPU perspective triangle** in the same selector. In `main.tower`,
+Choose **Perspective triangle** in the same selector. In `main.tower`,
 change `vertex_one_red` from `0.5` to `0.75` and press **Execute**. The same
-64×32 triangle shows a brighter red near the second vertex. Both original
-shader stages are editable files in the project. The two-frame reference
-pages remain available at `./shader_perspective/` and `./shader_vertex_color/`.
+64×32 triangle shows a brighter red near the second vertex. The Tower entry configures both vertex streams, selects the vertex and
+pixel stages, binds both buffers and issues the draw. The browser provider
+resolves logical shader names to editable WGSL project files. The reference
+renderer is part of the pixel comparison tests.
 [Checked stages, vertex streams and pixel replay](../scaffolding/examples/shader_vertex_color/webgpu/README.md#unequal-clip-w-on-webgpu)
 
 Alternatively upload the **contents of `dist/`** to any ordinary static HTTP(S)

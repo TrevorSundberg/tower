@@ -19,7 +19,7 @@ async function select(page, id) {
   await page.locator('#project-kind').selectOption('example:' + id);
   await expect(page.locator('#filename')).toHaveText('main.tower');
   await expect(page.getByRole('textbox', {name:'Tower source'})).toContainText(
-    {shader_indirect:'draw_triangle', shader_vertex_color:'swap_colors', shader_perspective:'vertex_one_red'}[id]);
+    {gpu_indirect:'draw_triangle', gpu_vertex_color:'swap_colors', gpu_perspective:'vertex_one_red'}[id]);
   await expect(page.locator('#graphics-canvas')).toBeVisible();
 }
 
@@ -77,7 +77,7 @@ test('graphics projects diagnose an unavailable WebGPU adapter in the playground
   await page.goto('/');
   await expect(page.locator('#status')).toContainText('Complete');
   await page.locator('#auto-execute').uncheck();
-  for (const id of ['shader_indirect', 'shader_vertex_color', 'shader_perspective']) {
+  for (const id of ['gpu_indirect', 'gpu_vertex_color', 'gpu_perspective']) {
     await select(page, id);
     await page.locator('#execute').click();
     await expect(page.locator('#project-output')).toHaveText('WebGPU adapter unavailable', {timeout:45000});
@@ -92,7 +92,7 @@ test('perspective project reports adapter refusal after compilation', async ({pa
   await page.goto('/');
   await expect(page.locator('#status')).toContainText('Complete');
   await page.locator('#auto-execute').uncheck();
-  await select(page, 'shader_perspective');
+  await select(page, 'gpu_perspective');
   await page.locator('#execute').click();
   await expect(page.locator('#project-output')).toHaveText('WebGPU adapter unavailable');
   await expect(page.locator('#execution-status')).toHaveText('Failed');
@@ -106,7 +106,7 @@ test('edited Tower draws appear on the shared canvas', async ({page}, info) => {
   const canvas = page.locator('#graphics-canvas');
   const execute = page.locator('#execute');
   const clear = '112233ff';
-  await select(page, 'shader_indirect');
+  await select(page, 'gpu_indirect');
   await execute.click();
   const triangle = [[0.25,0.25],[0.75,0.75]];
   await checkPixels(canvas, triangle, ['f59136ff', clear]);
@@ -123,7 +123,7 @@ test('edited Tower draws appear on the shared canvas', async ({page}, info) => {
   await execute.click();
   await expect(page.locator('#project-output')).toContainText(/indirect.*usage|usage.*indirect/i, {timeout:45000});
 
-  await select(page, 'shader_vertex_color');
+  await select(page, 'gpu_vertex_color');
   await execute.click();
   const vertices = [[0.20,0.25],[0.80,0.75],[0.5,0.5]];
   const red = 'c50b39ff', blue = '119bf5ff';
@@ -173,7 +173,7 @@ test('perspective edit reproduces the reference frames on the editor canvas', as
   await page.goto('/');
   await expect(page.locator('#status')).toContainText('Complete');
   await page.locator('#auto-execute').uncheck();
-  await select(page, 'shader_perspective');
+  await select(page, 'gpu_perspective');
   const canvas = page.locator('#graphics-canvas');
   const controls = [[13,6],[17,7],[10,11],[13,13]];
   const originalRed = 'vertex_one_red: f32 = 0.5', editedRed = 'vertex_one_red: f32 = 0.75';
@@ -283,7 +283,7 @@ test('switching directly between fare and perspective drains the previous projec
   const readTrace = () => page.evaluate(() => ({fare:window.fareReplies.events, gpu:window.pendingDraw?.events}));
   let trace;
   try {
-    await select(page, 'shader_perspective');
+    await select(page, 'gpu_perspective');
     await execute.click();
     await frame('before-switch', false);
     await page.evaluate(observePendingDraw);
@@ -331,7 +331,7 @@ test('switching directly between fare and perspective drains the previous projec
       expect(held.result.output).toBe('Cars needed = ' + values[0] + '\nPrice per car = ' + values[1] + '\nTotal fare = ' + values[2] + '\n');
       await expect(page.locator('#execution-panel')).toHaveAttribute('aria-busy', 'true');
       await observe('holding ' + trip);
-      await select(page, 'shader_perspective');
+      await select(page, 'gpu_perspective');
       const name = edited ? 'edited' : 'original';
       if (edited) {
         await page.locator('#auto-execute').uncheck();
@@ -348,7 +348,7 @@ test('switching directly between fare and perspective drains the previous projec
         return context.getConfiguration()?.device === device && boundary === window.pendingDraw.events.length;
       });
       expect(sameDevice).toBe(true);
-      await expect(picker).toHaveValue('example:shader_perspective');
+      await expect(picker).toHaveValue('example:gpu_perspective');
       await frame(name + '-after-reply', edited);
       await picker.selectOption('example:fare');
       await expect(input).toHaveValue(trip);

@@ -3,11 +3,6 @@ import {projectSources} from './projects.mjs';
 import {linkInputsForTarget} from './targets.mjs';
 
 const owners = new WeakMap();
-const word = Uint32Array.BYTES_PER_ELEMENT;
-const format = 'rgba8unorm';
-// The Vulkan DrawPacket reserves a 256-byte guard before the four draw words.
-const commandOffset = 256;
-
 function ownCanvas(canvas, signal) {
   if (signal?.aborted) throw new DOMException('Graphics run cancelled', 'AbortError');
   owners.get(canvas)?.cancel();
@@ -77,170 +72,135 @@ async function shaderModule(device, path, code) {
   return module;
 }
 
+// These tables translate the public Tower descriptor values to WebIDL enums.
+const targetFormats = new Map([[1,'rgba8unorm']]);
+const vertexFormats = new Map([[1,'sint16x2'],[2,'uint32'],[3,'float32']]);
+const topologies = new Map([[1,'triangle-list']]);
+
+function translate(table, value, label) {
+  if (!table.has(value)) throw Error('Unsupported GPU ' + label + ' ' + value);
+  return table.get(value);
+}
+
 async function draw(owner, canvas, frame, files) {
-  const code = shaderSource(frame.shader, files);
-  const perspective = frame.kind === 'perspective';
-  const fragmentCode = perspective && shaderSource(frame.fragment, files);
   const {signal} = owner;
   signal.throwIfAborted();
-  const adapter = await navigator.gpu?.requestAdapter().catch(error => {
-    throw Error('WebGPU adapter request failed: ' + error.message, {cause:error});
-  });
+  const {width, height} = frame;
+  const format = translate(targetFormats, frame.format, 'target format');
+  const adapter = await navigator.gpu?.requestAdapter();
   signal.throwIfAborted();
   if (!adapter) throw Error('WebGPU adapter unavailable');
-  const device = await adapter.requestDevice().catch(error => {
-    throw Error('WebGPU device request failed: ' + error.message, {cause:error});
-  });
-  const resources = [];
-  const {width, height, clearRGB} = frame;
-  const size = {width, height};
-  const clearValue = [clearRGB & 255, (clearRGB >>> 8) & 255, (clearRGB >>> 16) & 255, 255].map(v => v / 255);
+  const device = await adapter.requestDevice();
+  const objects = new Map(), resources = [], reads = new Map();
   const queue = device.queue;
-  let lost;
+  let lost, count = 0;
   device.lost.then(info => { lost = Error('WebGPU device lost: ' + (info.message || info.reason)); });
   function current() {
     signal.throwIfAborted();
     if (lost) throw lost;
   }
-  function buffer(label, usage, size, data) {
-    const result = device.createBuffer({label, usage, size, mappedAtCreation:data !== undefined});
-    resources.push(result);
-    if (data) {
-      new Uint8Array(result.getMappedRange()).set(data);
-      result.unmap();
-    }
-    return result;
-  }
   try {
     current();
-    if (width > device.limits.maxTextureDimension2D || height > device.limits.maxTextureDimension2D)
-      throw Error('Canvas extent exceeds the WebGPU device limit');
-    const indirect = frame.kind === 'indirect';
-    if (!indirect && !perspective && frame.kind !== 'vertex-color') throw Error('Unknown graphics submission');
-    let readback, packet;
-    const {target, commands} = await checked(device, async () => {
-      const module = await shaderModule(device, frame.shader, code);
-      const vertex = {module, entryPoint:'main'};
-      const fragment = {module, entryPoint:'main', targets:[{format}]};
-      if (indirect) {
-        vertex.entryPoint = frame.flat ? 'flat_vertex' : 'uniform_vertex';
-        fragment.entryPoint = frame.flat ? 'flat_fragment' : 'uniform_fragment';
-      } else {
-        vertex.buffers = ['sint16x2', perspective ? 'float32' : 'uint32'].map((format, shaderLocation) => ({
-          arrayStride:word, stepMode:'vertex', attributes:[{format, shaderLocation, offset:0}],
-        }));
-        if (perspective) fragment.module = await shaderModule(device, frame.fragment, fragmentCode);
-        else {
-          vertex.entryPoint = 'bound_vertex';
-          fragment.entryPoint = 'flat_fragment';
-        }
-      }
-      current();
-      const raster = await device.createRenderPipelineAsync({layout:'auto', vertex, fragment,
-        primitive:{topology:'triangle-list'}});
-      current();
-      const target = device.createTexture({label:'Tower frame', size, format,
-        usage:GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC});
-      resources.push(target);
+    const size = {width, height};
+    const target = await checked(device, async () => {
+      const texture = device.createTexture({size, format, usage:GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC});
+      resources.push(texture);
+      const view = texture.createView();
       const encoder = device.createCommandEncoder();
-      const beginPass = () => {
-        const pass = encoder.beginRenderPass({colorAttachments:[{
-          view:target.createView(), loadOp:'clear', storeOp:'store', clearValue,
-        }]});
-        pass.setPipeline(raster);
-        return pass;
-      };
-      if (indirect) {
-        const compute = await device.createComputePipelineAsync({layout:'auto', compute:{module, entryPoint:'vertex_count'}});
+      for (const [op,id,...args] of frame.commands) {
         current();
-        if (commandOffset % device.limits.minStorageBufferOffsetAlignment !== 0)
-          throw Error('Device cannot bind the guarded command at byte ' + commandOffset);
-        packet = new Uint8Array(commandOffset + frame.command.byteLength + 3 * word);
-        packet.fill(0xa5, 0, commandOffset);
-        packet.set(frame.command, commandOffset);
-        packet.fill(0x5a, commandOffset + frame.command.byteLength);
-        const usage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC |
-          (frame.missingIndirect ? 0 : GPUBufferUsage.INDIRECT);
-        const command = buffer('Guarded drawIndirect command', usage, packet.length, packet);
-        const storage = device.createBindGroup({layout:compute.getBindGroupLayout(0), entries:[
-          {binding:0, resource:{buffer:command, offset:commandOffset, size:word}},
-        ]});
-        const dispatch = encoder.beginComputePass();
-        dispatch.setPipeline(compute);
-        dispatch.setBindGroup(0, storage);
-        dispatch.dispatchWorkgroups(1);
-        dispatch.end();
-        const pass = beginPass();
-        if (!frame.flat) {
-          const rgb = new Uint8Array(word);
-          new DataView(rgb.buffer).setUint32(0,frame.uniformRGB,true);
-          const uniform = buffer('Fragment color', GPUBufferUsage.UNIFORM, word, rgb);
-          pass.setBindGroup(0, device.createBindGroup({layout:raster.getBindGroupLayout(0), entries:[
-            {binding:1, resource:{buffer:uniform}},
-          ]}));
-        }
-        pass.drawIndirect(command, commandOffset);
-        pass.end();
-        readback = buffer('Draw command readback', GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ, packet.length);
-        encoder.copyBufferToBuffer(command, 0, readback, 0, packet.length);
-      } else {
-        const positions = buffer('Signed XY positions', GPUBufferUsage.VERTEX, frame.positions.byteLength, frame.positions);
-        let colors;
-        if (perspective) {
-          colors = buffer('Vertex red values', GPUBufferUsage.VERTEX, frame.colors.byteLength, frame.colors);
-        } else {
-          const source = buffer('Original color words', GPUBufferUsage.COPY_SRC, frame.colors.byteLength, frame.colors);
-          colors = buffer('Bound colors', GPUBufferUsage.COPY_DST | GPUBufferUsage.VERTEX, frame.colors.byteLength);
-          encoder.copyBufferToBuffer(source, 0, colors, 0, frame.colors.byteLength);
-          if (frame.swapA !== frame.swapB) {
-            encoder.copyBufferToBuffer(source, frame.swapA * word, colors, frame.swapB * word, word);
-            encoder.copyBufferToBuffer(source, frame.swapB * word, colors, frame.swapA * word, word);
+        const obj = objects.get(id);
+        switch (op) {
+          case 'shader': {
+            const path = args[0] + '.wgsl';
+            objects.set(id,await shaderModule(device,path,shaderSource(path,files)));
+            break;
           }
+          case 'buffer': {
+            const [usage,length,initial] = args;
+            const buffer = device.createBuffer({size:length,usage,mappedAtCreation:initial !== null});
+            resources.push(buffer);
+            if (initial) { new Uint8Array(buffer.getMappedRange()).set(initial); buffer.unmap(); }
+            objects.set(id,buffer);
+            break;
+          }
+          case 'render-pipeline': {
+            const [vs,ve,fs,fe,topology,streams] = args;
+            const buffers = streams.map(s => ({arrayStride:s.stride,stepMode:'vertex',attributes:[{
+              format:translate(vertexFormats,s.format,'vertex format'),shaderLocation:s.location,offset:s.offset}]}));
+            objects.set(id,await device.createRenderPipelineAsync({layout:'auto',
+              vertex:{module:objects.get(vs),entryPoint:ve,buffers},
+              fragment:{module:objects.get(fs),entryPoint:fe,targets:[{format}]},
+              primitive:{topology:translate(topologies,topology,'topology')}}));
+            break;
+          }
+          case 'compute-pipeline':
+            objects.set(id,await device.createComputePipelineAsync({layout:'auto',
+              compute:{module:objects.get(args[0]),entryPoint:args[1]}}));
+            break;
+          case 'copy':
+            encoder.copyBufferToBuffer(obj,args[0],objects.get(args[1]),args[2],args[3]);
+            break;
+          case 'begin-render': {
+            const rgb = args[0];
+            const clearValue = [(rgb & 255)/255,((rgb >>> 8) & 255)/255,((rgb >>> 16) & 255)/255,1];
+            objects.set(id,encoder.beginRenderPass({colorAttachments:[{view,loadOp:'clear',storeOp:'store',clearValue}]}));
+            break;
+          }
+          case 'begin-compute': objects.set(id,encoder.beginComputePass()); break;
+          case 'pipeline': obj.setPipeline(objects.get(args[0])); break;
+          case 'vertex': obj.setVertexBuffer(args[0],objects.get(args[1])); break;
+          case 'bind': {
+            const [pipeline,group,binding,buf,offset,length] = args;
+            obj.setBindGroup(group,device.createBindGroup({layout:objects.get(pipeline).getBindGroupLayout(group),
+              entries:[{binding,resource:{buffer:objects.get(buf),offset,size:length}}]}));
+            break;
+          }
+          case 'dispatch': obj.dispatchWorkgroups(...args); break;
+          case 'draw': obj.draw(...args); count = args[0]; break;
+          case 'indirect': obj.drawIndirect(objects.get(args[0]),args[1]); break;
+          case 'end': obj.end(); break;
+          case 'expect':
+          case 'count': {
+            if (!reads.has(obj)) reads.set(obj,[]);
+            reads.get(obj).push([op,...args]);
+            break;
+          }
+          default: throw Error('Unknown GPU command ' + op);
         }
-        const pass = beginPass();
-        pass.setVertexBuffer(0, positions);
-        pass.setVertexBuffer(1, colors);
-        pass.draw(frame.count);
-        pass.end();
       }
-      return {target, commands:encoder.finish()};
+      current();
+      return {texture,commands:encoder.finish()};
     });
     current();
-    // Validate before submitting, particularly the missing-INDIRECT control.
-    await checked(device, () => queue.submit([commands]));
-    let count = frame.count;
-    if (indirect) {
-      await readback.mapAsync(GPUMapMode.READ);
+    await checked(device, () => queue.submit([target.commands]));
+    for (const [buffer,requests] of reads) {
+      await buffer.mapAsync(GPUMapMode.READ);
       try {
-        const bytes = new Uint8Array(readback.getMappedRange());
-        if (!packet.every((v,i) => (i >= commandOffset && i < commandOffset + word) || v === bytes[i]))
-          throw Error('Compute modified a guard or a draw argument outside vertexCount');
-        count = new DataView(bytes.buffer).getUint32(commandOffset,true);
-      } finally { readback.unmap(); }
+        const bytes = new Uint8Array(buffer.getMappedRange());
+        for (const [kind,offset,expected] of requests) {
+          if (kind === 'count') count = new DataView(bytes.buffer).getUint32(offset,true);
+          else if (offset + expected.byteLength > bytes.byteLength || !expected.every((v,i) => bytes[offset+i] === v))
+            throw Error('GPU readback differs from the expected bytes at offset ' + offset);
+        }
+      } finally { buffer.unmap(); }
     }
     current();
-    // Only the current request can configure or acquire the visible texture.
-    // No await separates its ownership check from recording and submitting the copy.
-    try {
-      await checked(device, () => {
-        const context = canvas.getContext('webgpu');
-        if (!context) throw Error('Canvas does not support WebGPU');
-        owner.context = context;
-        canvas.width = width;
-        canvas.height = height;
-        context.configure({device, format, alphaMode:'opaque',
-          usage:GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT});
-        const encoder = device.createCommandEncoder();
-        encoder.copyTextureToTexture({texture:target}, {texture:context.getCurrentTexture()}, size);
-        queue.submit([encoder.finish()]);
-      });
-      await queue.onSubmittedWorkDone();
-    } catch (error) {
-      throw Error('WebGPU canvas presentation failed: ' + error.message, {cause:error});
-    }
+    await checked(device, () => {
+      const context = canvas.getContext('webgpu');
+      if (!context) throw Error('Canvas does not support WebGPU');
+      owner.context = context;
+      canvas.width = width;
+      canvas.height = height;
+      context.configure({device,format,alphaMode:'opaque',usage:GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT});
+      const encoder = device.createCommandEncoder();
+      encoder.copyTextureToTexture({texture:target.texture},{texture:context.getCurrentTexture()},size);
+      queue.submit([encoder.finish()]);
+    });
+    await queue.onSubmittedWorkDone();
     current();
     owner.presentedDevice = device;
-    return {width, height, summary:count + ' vertices · ' + width + ' × ' + height};
+    return {width,height,summary:count + ' vertices · ' + width + ' × ' + height};
   } finally {
     try { if (!owner.presentedDevice) await queue.onSubmittedWorkDone(); }
     finally {

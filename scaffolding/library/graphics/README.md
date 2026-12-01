@@ -40,17 +40,23 @@ These fixtures compile without a GPU. Device execution is a separate test.
 
 ## Remaining backend work
 
-Portable examples need Tower-owned descriptors for shader stages, vertex
-formats, buffer usage and binding ranges, pipeline creation, pass boundaries
-and submission. The indirect example also needs a storage-write to indirect-read
-dependency. Shader source and entry points belong to the project. The backend
-selects the target shader representation. A missing shader stage or capability
-must report an error at its use site.
+The three editable Playground projects import `library.graphics.gpu`. Tower
+selects vertex formats, shader assets and entry points, pipeline topology,
+buffer usages and ranges, copies, passes and draw/dispatch counts. Resources
+in this frame API belong to the frame through completion. The indirect sample
+binds a four-byte range for compute, orders it before the indirect draw, copies
+the result into a map-readable buffer and supplies its expected guard bytes.
+The browser resolves a logical shader asset to the project's WGSL file. The
+execution worker snapshots foreign input ranges synchronously, then the canvas
+owner replays the API calls against WebIDL objects, handles asynchronous
+errors and releases resources after completion. Legacy projects with their
+own declarations of the former scene-specific imports can migrate by copying
+the equivalent calls from the current examples.
 
-For the browser, WebGPU exposes JavaScript objects and asynchronous device and
-queue operations. The bridge must marshal the descriptors supplied by Tower,
-track the browser objects and propagate failures. The current Playground still
-has scene-specific JavaScript that selects pipelines and records passes.
+The native recording providers above cover three commands on borrowed handles.
+Native frame, resource and pipeline creation for this entry-point contract,
+native shader asset selection, and a device run of the identical three example
+programs on each backend remain outstanding.
 
 Windows x64 recording uses the native COM vtable defined in DirectX-Headers
 61c77189. The recording test supplies its own vtable and checks all arguments.

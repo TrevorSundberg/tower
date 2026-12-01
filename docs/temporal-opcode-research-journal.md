@@ -169494,3 +169494,28 @@ reproduced the medians above. In both widths the stale link returned
 and executable-read assertion preserve the reproducer. The experimental
 compiler patch stays in the archive. The next native trial targets the
 checked body of the downstream caller whose staged input remained 4.
+### The Playground GPU examples record their own commands in Tower
+
+The indirect, bound-color and perspective entries now import library.graphics.gpu.
+Tower sets shader entry points and vertex layouts, creates buffers and pipelines,
+records explicit copies and passes, binds resources, dispatches compute, orders
+its writes and issues the indirect or direct draw. Tower supplies the indirect
+guard ranges and readback expectation. The browser host marshals input ranges
+during synchronous guest execution and replays those operations at the WebIDL
+boundary. The former per-example JavaScript rendering branches and separately
+packaged HTML reference renderers were removed. Saved legacy project edits
+retain their own IDs; new stock examples have different IDs. A name without a
+file extension selects the WGSL asset in the browser. Portable shader source
+compilation on every target and native frame providers are separate work.
+
+All three entries compile as ordinary wasm32-unknown-unknown through the public
+Linux towerc. Node 24 ran each stock program and its normal edit through the
+existing Pages tower.wasm and the actual graphics foreign-call bridge. Verified
+the three/six vertex counts, typed stream layouts, 0.5/0.75 f32 upload, copy
+count before/after color swap, indirect offset 256, compute-before-draw order,
+0/1 seed and both guard patterns. These are executed guest commands and CPU
+input checks. Adapter execution, visible pixels and browser timing are assigned
+to the GPU worker. The rebuilt Tower asset packager verified 19 projects, 119
+assets with required backends and 107 without, including the capability refusal
+controls. No backend timing or native rendering parity claim follows from these
+transport checks.

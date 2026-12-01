@@ -30,14 +30,21 @@ export function validateProject(project) {
   if (Object.keys(project.links).length > 60) throw new Error('At most 60 link inputs');
   return project;
 }
-// Omit the retired stock Tests project from the picker while leaving its
-// stored snapshot intact. Keep edits to sources, imports, link files or grammar.
+// Only omit exact stock snapshots. The database retains edited sources,
+// grammar, links and inputs under their original IDs.
+const retiredExamples = new Map([
+  ['example:tests', ['Tests','ec6095670a35f751a1f209c9018b629d562825f8475953079074f7500f484285']],
+  ['example:shader_indirect',['WebGPU indirect draw','dc46ad66a6686e9f6334d0cf55a7e98560463ed7b6a3926e4308a570e9d2a380']],
+  ['example:shader_vertex_color',['WebGPU bound vertex colors','38560f4045fd8d170664732fd0253593807dc3b2fb28bfa6c8038b6f975de2c8']],
+  ['example:shader_perspective',['WebGPU perspective triangle','988c4d8f0c10a3bebe3b34b55371cb58a83f4fb2e560d3a053c17a2e13ddc25c']],
+]);
 export async function isRetiredExample(project) {
-  if (project.id !== 'example:tests' || project.name !== 'Tests' || project.files.length !== 4 ||
-      Object.keys(project.links ?? {}).length || project.stdin ||
+  const retired = retiredExamples.get(project.id);
+  if (!retired || project.name !== retired[0] || Object.keys(project.links ?? {}).length || project.stdin ||
+      Object.keys(project.builtins).length !== Object.keys(project.baseline ?? {}).length ||
       Object.entries(project.builtins).some(([key,text]) => text !== project.baseline?.[key])) return false;
   if (!globalThis.crypto?.subtle) return false;
-  const original = 'ec6095670a35f751a1f209c9018b629d562825f8475953079074f7500f484285';
+  const original = retired[1];
   const bytes = new TextEncoder().encode(JSON.stringify(project.files.map(({path,text}) => [path,text])));
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
   return Array.from(hash,byte => byte.toString(16).padStart(2,'0')).join('') === original;

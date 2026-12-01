@@ -1,4 +1,5 @@
 import tower;
+import library.graphics.gpu;
 
 // Each position supplies (clip w, clip y). The vertex shader sets clip x to -3.
 // Change vertex_one_red to 0.75 and Execute to compare perspective interpolation.
@@ -8,8 +9,20 @@ var vertex_count: usize = sizeof(decltype(positions)) / (2 * sizeof(i16));
 var reds: f32[vertex_count] = {0.0, vertex_one_red, 0.25};
 var clear_rgb: u32 = 3351057;
 
-extern fn webgpu_draw_perspective(vertex_shader: u8*, fragment_shader: u8*,
-    width: u32, height: u32, clear_rgb: u32, positions: i16*, values: f32*, count: usize): void;
-
-webgpu_draw_perspective("vertex.wgsl", "fragment.wgsl", 64, 32, clear_rgb,
-    &positions[0], &reds[0], vertex_count);
+var frame = gpu_begin_frame(64, 32, GpuRgba8Unorm);
+var vertex = gpu_shader(frame, "vertex");
+var pixel = gpu_shader(frame, "fragment");
+var streams: GpuVertexStream[2] = {
+    {format: GpuSint16x2, location: 0, offset: 0, stride: convert(u32, 2 * sizeof(i16))},
+    {format: GpuFloat32, location: 1, offset: 0, stride: convert(u32, sizeof(f32))}};
+var pipeline = gpu_render_pipeline(frame, vertex, "main", pixel, "main", GpuTriangleList,
+    &streams[0], sizeof(decltype(streams)) / sizeof(GpuVertexStream));
+var xy = gpu_buffer(frame, GpuVertex, sizeof(decltype(positions)), bits(void*, &positions[0]));
+var red = gpu_buffer(frame, GpuVertex, sizeof(decltype(reds)), bits(void*, &reds[0]));
+var pass = gpu_begin_render(frame, clear_rgb);
+gpu_set_render_pipeline(pass, pipeline);
+gpu_set_vertex_buffer(pass, 0, xy);
+gpu_set_vertex_buffer(pass, 1, red);
+gpu_draw(pass, convert(u32, vertex_count), 1, 0, 0);
+gpu_end_render(pass);
+gpu_present(frame);

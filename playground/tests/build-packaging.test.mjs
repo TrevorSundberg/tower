@@ -63,19 +63,8 @@ test('deployment bundles remove stale backends, require complete packs and check
       const manifest = JSON.parse(await readFile(path.join(dist, 'deployment-manifest.json')));
       for (const worker of ['temporal-project-worker.js', 'graphics-worker.js'])
         assert.ok(manifest.assets[worker], 'missing project worker: ' + worker);
-      for (const scene of ['shader_vertex_color', 'shader_perspective']) {
-        for (const file of ['index.html','page.mjs','presentation.mjs','vertex.wgsl','fragment.wgsl','positions.bin','colors.bin'])
-          assert.ok(manifest.assets[scene + '/' + file], scene + '/' + file);
-      }
-      // e21eb196 Tower stages translated by Naga and the checked Tower vertex fixture.
-      const perspective = {
-        'vertex.wgsl':'bb1498c8ee8c8c8830f8db700a30a456328074b53ab57a1f1b4fb1287d93706e',
-        'fragment.wgsl':'8d0b8d8464be94e4197a6179ae73330c6d5900fd808b3b52effa9805b271363c',
-        'positions.bin':'8844b781327e7e8e50af8b4ced2ff4b11e398e55a4fad14189e251d0b7d7c7c5',
-        'colors.bin':'c215755794210e90d92868eb5012e9d07820ff8605477a9de6e9744d7ba3cbe9',
-      };
-      for (const [file, hash] of Object.entries(perspective))
-        assert.equal(manifest.assets['shader_perspective/' + file], hash, file);
+      for (const scene of ['shader_vertex_color', 'shader_perspective'])
+        await assert.rejects(readdir(path.join(dist, scene)), {code:'ENOENT'});
       const files = (await readdir(dist, {recursive:true, withFileTypes:true})).filter(entry => entry.isFile());
       assert.equal(Object.keys(manifest.assets).length, files.length - 1);
       for (const [name, hash] of Object.entries(manifest.assets))
@@ -108,13 +97,17 @@ test('deployment bundles remove stale backends, require complete packs and check
       stdin:['stdin/main.tower'],
       fare:['temporal_receipt/fare_project.tower', 'temporal_receipt/meter.tower'],
       byte_inspector:['byte_inspector/byte_project.tower', 'byte_inspector/browser.tower'],
-      shader_perspective:['main.tower','vertex.wgsl','fragment.wgsl'].map(name => 'shader_vertex_color/webgpu/perspective/' + name),
-      shader_indirect:['playground_indirect/main.tower', 'playground_indirect/draw.wgsl'],
-      shader_vertex_color:['playground_vertex_color/main.tower', 'playground_vertex_color/draw.wgsl'],
+      gpu_perspective:['main.tower','vertex.wgsl','fragment.wgsl'].map(name => 'shader_vertex_color/webgpu/perspective/' + name),
+      gpu_indirect:['playground_indirect/main.tower', 'playground_indirect/draw.wgsl'],
+      gpu_vertex_color:['playground_vertex_color/main.tower', 'playground_vertex_color/draw.wgsl'],
     };
     for (const [name, sources] of Object.entries(projectSources)) {
       const project = catalog.find(entry => entry.id === 'example:' + name);
       assert.ok(project, name + ' missing from catalog');
+      if (project.runtime === 'graphics') {
+        assert.match(project.files[0].text, /import library\.graphics\.gpu;/);
+        assert.doesNotMatch(project.files[0].text, /webgpu_draw_|\.wgsl"/);
+      }
       for (const [i, source] of sources.entries()) {
         const expected = await readFile(path.join(fixture, 'scaffolding/examples', source), 'utf8');
         const file = i === 0 ? project.files[0] : project.files.find(file => file.path === path.basename(source));
