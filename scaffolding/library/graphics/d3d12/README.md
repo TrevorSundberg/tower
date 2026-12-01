@@ -207,3 +207,17 @@ the adapter and completion logs and all 8,192 bytes per frame to `captures/`.
 On Wine 8 with vkd3d-proton 2.14.1 and an RTX 4060 Ti, the original and
 restored captures both matched `dbd33a51a2f6a24bea0dbbf5c6c1192dd4cb03f94a1a751d38bb8b8aa359272c`.
 The edited capture matched `7f2612ae3fee4edad654a581446daece2988e6a118bf4ee0f1e84016bbf05233`.
+
+### Direct draw bases
+
+For vertex stages that consume the first vertex and instance, the D3D12 frame
+allocates 256-byte constant-buffer slots from persistently mapped 64 KiB upload
+pages. Every recorded direct draw gets a distinct slot. The queue fence
+precedes page retirement. An indirect draw still copies its GPU-produced bases
+from the command buffer.
+
+After preparing the indirect cases, run `bash scaffolding/tests/d3d12/prepare_direct.sh build/msvc_cases`.
+The Windows tooling workflow runs `check_direct.ps1` after compiling the
+Tower-derived shaders. In both saved and generated layouts it interleaves four
+indirect draws with 516 direct draws, crosses two page boundaries, and compares
+the complete frame and guarded argument buffer with the Tower references.
