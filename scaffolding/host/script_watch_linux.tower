@@ -17,6 +17,13 @@ fn script_linux_collect(w: ScriptWatch*, ticket: ScriptWatchTicket, key: u64, re
     if ready != WatchStatus.Ready { return ScriptWatchStatus.Io; }
     var size: usize = 0;
     var read_status = watch_sample_presence(source, scratch, room, &size);
+    var status = script_linux_observe(w, ticket, key, revision, now, read_status, scratch, size);
+    source.pending = status != ScriptWatchStatus.Ok && status != ScriptWatchStatus.Idle;
+    return status;
+}
+
+fn script_linux_observe(w: ScriptWatch*, ticket: ScriptWatchTicket, key: u64, revision: u64,
+    now: u64, read_status: WatchStatus, scratch: u8*, size: usize): ScriptWatchStatus {
     var status = ScriptWatchStatus.Io;
     if read_status == WatchStatus.Ready {
         status = script_push(w, ticket, key, revision, now, ScriptPresence.Present,
@@ -27,22 +34,29 @@ fn script_linux_collect(w: ScriptWatch*, ticket: ScriptWatchTicket, key: u64, re
     }
     if read_status == WatchStatus.TooLarge { status = ScriptWatchStatus.Limit; }
     if read_status == WatchStatus.Again { status = ScriptWatchStatus.Waiting; }
-    source.pending = status != ScriptWatchStatus.Ok && status != ScriptWatchStatus.Idle;
     return status;
 }
 
 struct ScriptLinuxPath { key: u64; parent: u8*; name: u8*; }
-struct ScriptLinuxBinding { path: ScriptLinuxPath; watch: FileWatch; }
-struct ScriptLinuxSet { controller: ScriptWatch; sources: ScriptLinuxBinding*; count: usize; unreported_change: bool; }
+struct ScriptLinuxBinding { path: ScriptLinuxPath; name_size: usize; wd: i32; pending: bool; }
+struct ScriptLinuxSet { controller: ScriptWatch; sources: ScriptLinuxBinding*; count: usize; fd: i32; armed: bool; unreported_change: bool; }
 
 extern fn strcmp(a: u8*, b: u8*): i32;
 
+extern fn perror(label: u8*): void;
+extern fn strerror(code: i32): u8*;
+extern fn dprintf(fd: i32, format: u8*, parent: u8*, detail: u8*): i32;
+
+// The coordinator is the only queue reader. Closing its instance retires every
+// kernel mark and any unread records before paths from this epoch are released.
+fn script_linux_close_queue(set: ScriptLinuxSet*): bool {
+    var ok = !set.armed || close(set.fd) == 0;
+    set.armed = false;
+    return ok;
+}
+
 fn script_linux_dispose_sources(set: ScriptLinuxSet*): bool {
-    var ok = true;
-    for (var i: usize = 0; i < set.count; i++) {
-        var watch = &set.sources[i].watch;
-        if watch.name != null && !watch_close(watch) { ok = false; }
-    }
+    var ok = script_linux_close_queue(set);
     free(set.sources);
     set.sources = null;
     set.count = 0;
@@ -74,7 +88,9 @@ fn script_linux_dependencies(set: ScriptLinuxSet*, epoch: u64, paths: ScriptLinu
         while j < size && keys[j] != path.key { j++; }
         if j == size {
             keys[size] = path.key;
-            rows[size++] = { path: path, ..default };
+            var length = watch_name_size(path.name);
+            if length == 0 { return ScriptWatchStatus.Invalid; }
+            rows[size++] = { path: path, name_size: length, ..default };
         } else {
             if strcmp(rows[j].path.parent, path.parent) != 0 || strcmp(rows[j].path.name, path.name) != 0 {
                 return ScriptWatchStatus.Invalid;
@@ -90,6 +106,66 @@ fn script_linux_dependencies(set: ScriptLinuxSet*, epoch: u64, paths: ScriptLinu
     return closed ? ScriptWatchStatus.Ok : ScriptWatchStatus.Io;
 }
 
+// The kernel interns equal directory inodes on the same instance (including
+// path aliases). A lost directory or overflow may hide a parent replacement.
+// Retire this entire queue and resample every lexical path on a fresh instance.
+fn script_linux_dispatch(set: ScriptLinuxSet*, data: u8*, size: usize): ScriptWatchStatus {
+    var at: usize = 0;
+    while at < size {
+        var event = watch_record(data, size, &at);
+        if event == null { return ScriptWatchStatus.Io; }
+        if (event.mask & (watch_lost | watch_overflow)) != 0 {
+            var closed = script_linux_close_queue(set);
+            for (var i: usize = 0; i < set.count; i++) { set.sources[i].wd = 0; }
+            return closed ? ScriptWatchStatus.Waiting : ScriptWatchStatus.Io;
+        }
+        for (var i: usize = 0; i < set.count; i++) {
+            var row = &set.sources[i];
+            if row.wd == event.wd && watch_matches(event, row.path.name, row.name_size) { row.pending = true; }
+        }
+    }
+    return ScriptWatchStatus.Ok;
+}
+
+fn script_linux_read_events(set: ScriptLinuxSet*): ScriptWatchStatus {
+    var storage: u32[1024];
+    var data = bits(u8*, &storage[0]);
+    // Bound each service turn so a busy writer cannot starve the wake fd.
+    var batch_limit: usize = 16;
+    for (var batch: usize = 0; batch < batch_limit; batch++) {
+        var count = read(set.fd, data, sizeof(decltype(storage)));
+        if count < 0 {
+            var error = *__errno_location();
+            if error == watch_eagain { break; }
+            if error == watch_eintr { continue; }
+            return ScriptWatchStatus.Io;
+        }
+        if count == 0 { return ScriptWatchStatus.Io; }
+        var status = script_linux_dispatch(set, data, convert(usize, count));
+        if status != ScriptWatchStatus.Ok { return status; }
+    }
+    return ScriptWatchStatus.Ok;
+}
+
+fn script_linux_timeout(set: ScriptLinuxSet*, timeout: i32): i32 {
+    if set.unreported_change { return 0; }
+    for (var i: usize = 0; i < set.count; i++) {
+        if set.sources[i].wd == 0 || set.sources[i].pending {
+            if timeout < 0 || timeout > 100 { return 100; }
+            break;
+        }
+    }
+    return timeout;
+}
+
+fn script_linux_poll(set: ScriptLinuxSet*, wake_fd: i32, timeout: i32, wake: bool*): i32 {
+    var fds: WatchPoll[2] = {{fd: wake_fd, events: 1, ..default},
+        {fd: set.armed ? set.fd : -1, events: 1, ..default}};
+    var n = poll(&fds[0], sizeof(decltype(fds)) / sizeof(WatchPoll), script_linux_timeout(set, timeout));
+    *wake = n > 0 && fds[0].returned != 0;
+    return n;
+}
+
 // One owner-thread tick. All paths share one caller scratch buffer. Any
 // failed read leaves unpublished observations available for the next tick.
 fn script_linux_pump(set: ScriptLinuxSet*, t: ScriptWatchTicket, revision: u64, now: u64,
@@ -97,24 +173,37 @@ fn script_linux_pump(set: ScriptLinuxSet*, t: ScriptWatchTicket, revision: u64, 
     var check = script_check(&set.controller, t);
     if check != ScriptWatchStatus.Ok { return check; }
     if scratch == null || room == 0 { return ScriptWatchStatus.Invalid; }
+    if !set.armed && set.count != 0 {
+        set.fd = inotify_init1(watch_nonblock | watch_cloexec);
+        if set.fd < 0 { perror("script watch inotify_init1 (check fd and per-user instance limits)"); return ScriptWatchStatus.Io; }
+        set.armed = true;
+    }
+    if set.armed {
+        var status = script_linux_read_events(set);
+        if status != ScriptWatchStatus.Ok { return status; }
+    }
     for (var i: usize = 0; i < set.count; i++) {
         var row = &set.sources[i];
-        var status = ScriptWatchStatus.Ok;
-        if row.watch.name == null {
-            var opened = watch_subscribe(&row.watch, row.path.parent, row.path.name);
-            if opened == WatchStatus.Missing {
-                status = script_push(&set.controller, t, row.path.key, revision, now, ScriptPresence.Missing, default);
-            } else { if opened != WatchStatus.Ready { return ScriptWatchStatus.Io; } }
+        var sample = WatchStatus.Missing;
+        if row.wd == 0 {
+            var wd = inotify_add_watch(set.fd, row.path.parent, watch_onlydir | watch_child_events | watch_parent_events);
+            if wd < 0 {
+                var error = *__errno_location();
+                if error != watch_no_entry {
+                    dprintf(2, "script watch inotify_add_watch on %s (check directory access and per-user watch limit): %s\n",
+                        row.path.parent, strerror(error));
+                    return ScriptWatchStatus.Io;
+                }
+            } else { row.wd = wd; row.pending = true; }
         }
-        if row.watch.name != null {
-            status = script_linux_collect(&set.controller, t, row.path.key, revision, now, &row.watch, scratch, room);
-            if status == ScriptWatchStatus.Lost {
-                if !watch_close(&row.watch) { return ScriptWatchStatus.Io; }
-                return ScriptWatchStatus.Waiting;
-            }
+        var size: usize = 0;
+        if row.wd != 0 {
+            if !row.pending { continue; }
+            sample = watch_sample_path(row.path.parent, row.path.name, scratch, room, &size);
         }
+        var status = script_linux_observe(&set.controller, t, row.path.key, revision, now, sample, scratch, size);
         if status != ScriptWatchStatus.Ok && status != ScriptWatchStatus.Idle { return status; }
-        // A later row can lose its watch and defer this batch to another pump.
+        row.pending = false;
         set.unreported_change ||= status == ScriptWatchStatus.Ok;
     }
     var changed = set.unreported_change;
