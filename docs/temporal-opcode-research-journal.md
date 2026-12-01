@@ -168353,3 +168353,25 @@ These checks reused recorded frames. The timings and sanitizer runs above
 remain the measurements for this code. Release qualification still requires
 the installed compiler archive, matching editable sources and tested Pages
 distribution.
+
+## Hosted Linux castle download and first desktop navigation
+
+On December 1, Pages run 383 deployed the site built from
+`e1fd613bfb26ba780f7914b157e82332b4fb7fe2`. The hosted receipt and the
+one in the Pages artifact both record site archive SHA-256
+`9689a1c1c36e15eddfbc33aea16ba166eb6486f4cd50fbd310f514de0e46706a`.
+The rendering manager fetched the linked Linux castle and matched its
+1,297,978 bytes by SHA-256
+`e4e4a86d2802a367eb1537ec57c003a2f54d01f2bff499cb38abfe0e182ca3a4`.
+The deployment verifier matched all 175 assets. The public checks did
+not expose the upstream Jenkins build number. [Pages run 383](https://github.com/TrevorSundberg/tower/actions/runs/46550505779)
+
+The hosted download test passed twice in Chromium with Pixel 7 emulation.
+In three fresh desktop runs, Playwright clicked the downloads link, saw
+the root page load again and timed out waiting for the downloads heading.
+A separate desktop run clicked after the reload and saved the expected
+filename and bytes. Job `b9e5333c-8696-4316-b3c6-d83e4038371f` covers
+the cause and repair of that first-navigation failure. The manager
+verified all 445 indexed evidence files in receipt
+`aeb84c12-0632-4d07-9b9a-6ec4abaabb86`. This review measured delivery
+and browser behavior and introduced no runtime change.
