@@ -38,6 +38,9 @@ test() {
     slots[59] = bits(function(void), execute_indirect);
     list.lpVtbl = bits(ID3D12GraphicsCommandListVtbl*, &slots[0]);
     var render: D3D12RenderCommands = {list: &list, draw_signature: &signature};
+    assert(d3d12_render_command_list(d3d12_gpu_render_pass(&render)) == &list);
+    assert(d3d12_compute_command_list(d3d12_gpu_compute_pass(&list)) == &list);
+    assert(d3d12_native_resource(d3d12_gpu_buffer(&buffer)) == &buffer);
     var args: DrawArguments = {vertices: 0, instances: 3, first_vertex: 2, first_instance: 7};
     record_workgroups(d3d12_gpu_compute_pass(&list), 2, 3, 4);
     record_draws(d3d12_gpu_render_pass(&render), d3d12_gpu_buffer(&buffer), offset, &args);

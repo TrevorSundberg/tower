@@ -169519,6 +169519,32 @@ to the GPU worker. The rebuilt Tower asset packager verified 19 projects, 119
 assets with required backends and 107 without, including the capability refusal
 controls. No backend timing or native rendering parity claim follows from these
 transport checks.
+
+### Typed native GPU access from a portable pass
+
+Each recording provider exposes typed accessors for its original encoder or
+command list and buffer. The same scope can mix shared GPU commands and raw
+native commands. All four Tower fixtures checked identity on return from the
+native accessor, including Metal render and compute encoders. These are CPU
+checks on borrowed resources.
+
+Native WebGPU device declarations use webgpu-native/webgpu-headers revision
+a1dc77409bb2b8bd80540cbf4b8db219e123e909. The layout comparison compiled
+sizeof and every field offset in 31 native C structs against the corresponding
+Tower queries (175 values per target). All matched on Linux x64, Windows x64,
+Apple arm64 and wasm32 using Clang 19's target layout and the published
+towerc. A Tower recorder also checked the WGSL chained shader descriptor,
+source and label lengths, borrowed pointers and module returned by the driver
+call. This verifies descriptor and call construction; it does not exercise a
+native WebGPU device. The browser examples use browser WebIDL.
+
+The three Playground entries at d5b14635 additionally ran as compiled Wasm
+under Node, linked with wasm-ld 19 using bulk memory. Their actual foreign
+calls matched the direct/indirect/dispatch recording paths. The packaged
+browser tree 1859fdc2 verified every listed asset and omitted the two standalone
+sample pages. The first Pages workflow for d5b14635 skipped its artifact
+upload. The live receipt still named 7d546048 on the first check.
+
 ### Coalesced editable script refusal and input on host 12
 
 The browser contract in the Playground README lets the admitted guest accept

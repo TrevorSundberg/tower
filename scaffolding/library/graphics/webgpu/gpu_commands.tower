@@ -14,15 +14,20 @@ fn wgpu_gpu_buffer(buffer: WGPUBuffer): GpuBuffer* {
     return bits(GpuBuffer*, buffer);
 }
 
+// These accessors borrow the original backend objects for native commands.
+fn wgpu_render_encoder(pass: GpuRenderPass*): WGPURenderPassEncoder { return bits(WGPURenderPassEncoder, pass); }
+fn wgpu_compute_encoder(pass: GpuComputePass*): WGPUComputePassEncoder { return bits(WGPUComputePassEncoder, pass); }
+fn wgpu_native_buffer(buffer: GpuBuffer*): WGPUBuffer { return bits(WGPUBuffer, buffer); }
+
 export fn gpu_draw(pass: GpuRenderPass*, vertices: u32, instances: u32,
     first_vertex: u32, first_instance: u32): void {
-    wgpuRenderPassEncoderDraw(bits(WGPURenderPassEncoder, pass), vertices, instances, first_vertex, first_instance);
+    wgpuRenderPassEncoderDraw(wgpu_render_encoder(pass), vertices, instances, first_vertex, first_instance);
 }
 
 export fn gpu_draw_indirect(pass: GpuRenderPass*, buffer: GpuBuffer*, offset: u64): void {
-    wgpuRenderPassEncoderDrawIndirect(bits(WGPURenderPassEncoder, pass), bits(WGPUBuffer, buffer), offset);
+    wgpuRenderPassEncoderDrawIndirect(wgpu_render_encoder(pass), wgpu_native_buffer(buffer), offset);
 }
 
 export fn gpu_dispatch(pass: GpuComputePass*, x: u32, y: u32, z: u32): void {
-    wgpuComputePassEncoderDispatchWorkgroups(bits(WGPUComputePassEncoder, pass), x, y, z);
+    wgpuComputePassEncoderDispatchWorkgroups(wgpu_compute_encoder(pass), x, y, z);
 }

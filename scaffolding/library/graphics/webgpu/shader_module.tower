@@ -1,0 +1,10 @@
+import tower;
+import raw_device;
+
+// The device consumes both string ranges during creation. The caller owns the
+// returned module reference and releases it with wgpuShaderModuleRelease.
+fn wgpu_shader_from_wgsl(device: WGPUDevice, label: WGPUStringView, source: WGPUStringView): WGPUShaderModule {
+    var wgsl: WGPUShaderSourceWGSL = {chain: {next: null, sType: WGPUSType_ShaderSourceWGSL}, code: source};
+    var descriptor: WGPUShaderModuleDescriptor = {nextInChain: &wgsl.chain, label: label};
+    return wgpuDeviceCreateShaderModule(device, &descriptor);
+}

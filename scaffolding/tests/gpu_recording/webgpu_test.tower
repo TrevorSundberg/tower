@@ -28,6 +28,9 @@ export fn wgpuComputePassEncoderDispatchWorkgroups(pass: WGPUComputePassEncoder,
 }
 test() {
     var args: DrawArguments = {vertices: 0, instances: 3, first_vertex: 2, first_instance: 7};
+    assert(wgpu_render_encoder(wgpu_gpu_render_pass(&render_object)) == &render_object);
+    assert(wgpu_compute_encoder(wgpu_gpu_compute_pass(&compute_object)) == &compute_object);
+    assert(wgpu_native_buffer(wgpu_gpu_buffer(&buffer_object)) == &buffer_object);
     record_workgroups(wgpu_gpu_compute_pass(&compute_object), 2, 3, 4);
     record_draws(wgpu_gpu_render_pass(&render_object), wgpu_gpu_buffer(&buffer_object), offset, &args);
     assert(calls == 3 && observed == 3);

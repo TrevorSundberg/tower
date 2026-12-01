@@ -20,6 +20,25 @@ encoder, inspect GPU data or submit a second command buffer.
 | D3D12 (Windows x64) | `DrawInstanced`, `ExecuteIndirect`, `Dispatch` | The [COM provider](d3d12/gpu_commands.tower) borrows the command list, resource and a device-owned DRAW command signature. |
 | Metal (Apple arm64) | Direct and indirect `drawPrimitives`, `dispatchThreadgroups` | The [Objective-C provider](metal/gpu_commands_arm64.tower) borrows the corresponding encoder and uses cached selectors, the selected primitive topology and the bound kernel’s local size. |
 
+For Vulkan-specific commands inside a shared pass, import the Vulkan provider
+in that target's module and borrow the existing command buffer:
+
+```tower
+fn set_native_scissor(pass: GpuRenderPass*, rect: VkRect2D*) {
+    vkCmdSetScissor(vk_render_command_buffer(pass), 0, 1, rect);
+}
+```
+
+The WebGPU C ABI has corresponding encoder and buffer accessors. D3D12
+exposes the original command list and resource, and Metal exposes the original
+render or compute encoder and buffer. Each accessor requires its provider's
+pass. A borrowed handle stays valid for the owner's recording interval.
+The [native WebGPU device declarations](webgpu/raw_device.tower) cover buffer
+and shader creation, render/compute pipelines, binding groups, command
+encoders, queue submission and release. The [WGSL shader helper](webgpu/shader_module.tower)
+passes the source and label lengths to the native device without copying them.
+The browser WebIDL provider has a different ABI.
+
 The [vertex-color window](../../examples/shader_vertex_color/window_scene.tower)
 records its draw this way. The [generated-draw window](../../examples/vulkan_generated_draw/window_draw.tower)
 uses all three operations, with its Vulkan memory barrier between dispatch and

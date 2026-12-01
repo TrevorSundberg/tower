@@ -30,6 +30,11 @@ fn metal_gpu_buffer(buffer: MTLBuffer*): GpuBuffer* {
     return bits(GpuBuffer*, buffer);
 }
 
+// These accessors borrow the original backend objects for native commands.
+fn metal_render_encoder(pass: GpuRenderPass*): MTLRenderCommandEncoder* { return bits(MetalRenderCommands*, pass).encoder; }
+fn metal_compute_encoder(pass: GpuComputePass*): MTLComputeCommandEncoder* { return bits(MetalComputeCommands*, pass).encoder; }
+fn metal_native_buffer(buffer: GpuBuffer*): MTLBuffer* { return bits(MTLBuffer*, buffer); }
+
 export fn gpu_draw(pass: GpuRenderPass*, vertices: u32, instances: u32,
     first_vertex: u32, first_instance: u32): void {
     var commands = bits(MetalRenderCommands*, pass);
@@ -42,7 +47,7 @@ export fn gpu_draw_indirect(pass: GpuRenderPass*, buffer: GpuBuffer*, offset: u6
     var commands = bits(MetalRenderCommands*, pass);
     var send = bits(DrawIndirectMessage, objc_msgSend);
     send(commands.encoder, commands.selectors.draw_indirect, commands.primitive_type,
-        bits(MTLBuffer*, buffer), convert(usize, offset));
+        metal_native_buffer(buffer), convert(usize, offset));
 }
 
 export fn gpu_dispatch(pass: GpuComputePass*, x: u32, y: u32, z: u32): void {

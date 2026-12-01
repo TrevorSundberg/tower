@@ -16,16 +16,21 @@ fn vk_gpu_buffer(buffer: VkBufferHandle*): GpuBuffer* {
     return bits(GpuBuffer*, buffer);
 }
 
+// These accessors borrow the original backend objects for native commands.
+fn vk_render_command_buffer(pass: GpuRenderPass*): VkCommandBufferHandle* { return bits(VkCommandBufferHandle*, pass); }
+fn vk_compute_command_buffer(pass: GpuComputePass*): VkCommandBufferHandle* { return bits(VkCommandBufferHandle*, pass); }
+fn vk_native_buffer(buffer: GpuBuffer*): VkBufferHandle* { return bits(VkBufferHandle*, buffer); }
+
 export fn gpu_draw(pass: GpuRenderPass*, vertices: u32, instances: u32,
     first_vertex: u32, first_instance: u32): void {
-    vkCmdDraw(bits(VkCommandBufferHandle*, pass), vertices, instances, first_vertex, first_instance);
+    vkCmdDraw(vk_render_command_buffer(pass), vertices, instances, first_vertex, first_instance);
 }
 
 export fn gpu_draw_indirect(pass: GpuRenderPass*, buffer: GpuBuffer*, offset: u64): void {
-    vkCmdDrawIndirect(bits(VkCommandBufferHandle*, pass), bits(VkBufferHandle*, buffer),
+    vkCmdDrawIndirect(vk_render_command_buffer(pass), vk_native_buffer(buffer),
         offset, 1, convert(u32, sizeof(DrawArguments)));
 }
 
 export fn gpu_dispatch(pass: GpuComputePass*, x: u32, y: u32, z: u32): void {
-    vkCmdDispatch(bits(VkCommandBufferHandle*, pass), x, y, z);
+    vkCmdDispatch(vk_compute_command_buffer(pass), x, y, z);
 }

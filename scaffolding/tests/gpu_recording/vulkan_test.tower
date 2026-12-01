@@ -29,6 +29,9 @@ export fn vkCmdDispatch(pass: VkCommandBufferHandle*, x: u32, y: u32, z: u32): v
 }
 test() {
     var args: DrawArguments = {vertices: 0, instances: 3, first_vertex: 2, first_instance: 7};
+    assert(vk_render_command_buffer(vk_gpu_render_pass(&render_object)) == &render_object);
+    assert(vk_compute_command_buffer(vk_gpu_compute_pass(&compute_object)) == &compute_object);
+    assert(vk_native_buffer(vk_gpu_buffer(&buffer_object)) == &buffer_object);
     record_workgroups(vk_gpu_compute_pass(&compute_object), 2, 3, 4);
     record_draws(vk_gpu_render_pass(&render_object), vk_gpu_buffer(&buffer_object), offset, &args);
     assert(calls == 3 && observed == 3);
