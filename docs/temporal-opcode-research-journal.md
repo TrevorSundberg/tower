@@ -171367,3 +171367,57 @@ Jenkins builds 178 and 179 stopped when a packaging fixture tried to copy the re
 The manager checked all 138 indexed files in worker receipt `0c98b217`, then fetched the later Pages run's ZIP independently. Its SHA-256 matched GitHub's `fed0369055ef24ebd172bcaf087f91465668b2889504c28daef57934e2b22638`. All 152 files indexed by its manifest matched their hashes. The enclosed receipt, manifest, builtin list and project catalog matched the HTTPS apex byte for byte. The receipt names source `1491722084cf3ed8a3b8a26d367b996049080163` and Jenkins archive SHA-256 `52f6d7a4c207c5b7ae05a93ba7c1f9519faa3a46caba17d06a8e5241771ba399`. The original Jenkins delivery endpoint returned HTTP 401 to the worker and HTTP 403 to the manager. The upstream build number and an independent checksum of that tarball remain unverified. [Pages artifact run](https://github.com/TrevorSundberg/tower/actions/runs/46591629105) · [Public receipt](https://tower-lang.org/kinmen-build.json)
 
 The live home page has no downloads link. Both `/downloads/` and `/library/graphics/webgpu.tower` returned HTTP 404. All seven source files in the compute-to-indirect, bound vertex color and perspective projects matched Git at the deployed revision. Shared-pool job `5c1cf93f-e01d-4969-b9b4-d357ab932df4` covers Execute, edits and saved-project reopening on the live desktop and emulated mobile site. The direct WebIDL candidate remains under separate qualification in `e26c31f3`. This delivery review changed only the journal and reused the published runtime. [Live project catalog](https://tower-lang.org/examples.json)
+
+### Live compiler self-build counters and cold comparisons
+
+On host 4, worker e91ad1d6 opened the ordinary compiler project on the public
+site at 14917220 and on a loopback copy of Pages 26351503. The public recipe
+had 921 source files, the older recipe 895. Both had 25 build units. The
+publisher verified all 922 indexed packet files, matched 25 selected asset
+hashes to the current hosted manifest and compared both live Base64 sources
+with Git. The archive is 7,937,835 bytes with SHA-256
+`3d93249f776d12888f65c0291e0512d1a805909d7e52aeafbd7b75d8445a1edb`.
+The worker submitted evidence only. Its starting Git tip was already integrated.
+
+The publisher ran the packet audit on all four browser recordings. It reconstructs
+the object set from unit results and retained inputs, compares it with the
+bytes seen by the linker and pairs the three retained builds with forced cold
+controls. The status line agreed with worker dispatch, IR reuse and actual Wasm
+link calls. All 25 object and three reactor digests matched each cold control.
+On hosted desktop the following wall times include observer overhead. Each row
+is one observation with four CPUs assigned on an i7-11700KF. Mobile was Pixel 7
+emulation on that same Linux host.
+
+| Build in the compiler dropdown | Units checked | Objects reused | Link calls | Desktop seconds | Mobile seconds |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| First stock build | 25 | 0 | 3 | 22.96 | 23.60 |
+| First action is a comment edit in a fresh tab | 25 | 0 | 3 | 23.63 | 22.72 |
+| Unchanged after two stock builds | 0 | 25 | 0 | 0.76 | 0.77 |
+| Comment edit after preparation | 2 | 25 | 0 | 1.95 | 1.94 |
+| XOR-to-OR interpreter edit after preparation | 2 | 23 | 3 | 5.39 | 5.42 |
+
+For the prepared comment and semantic inputs, forcing cold compilation took
+20.13 and 20.02 seconds respectively on desktop. The comment dispatched the
+interpreter and evaluation units; both produced an IR cache hit. The semantic
+edit changed both objects and the Graph XOR probe then printed 7 while Fast and
+LLVM printed 4. Reset restored 4 in all panes without starting a build or
+discarding the source edit. The public build worker explicitly selects reusable
+units from compiler import receipts and checks link inputs for each reactor.
+These timings include those compiler-specific mechanisms. An unchanged build
+still spent 431 ms validating the candidate; dddfae32 covers that measured
+cost. Existing job 2a68acf4 owns first-edit reuse in a fresh tab.
+
+The public Base64 project opened with catdogx and printed Y2F0ZG9neA== in all
+three standard panes. The nested scripts/offset.tower row displayed its script
+badge. The test did not exercise selective stdin replay. This evidence records
+the already-deployed build and changes only the journal. [Live build receipt](https://tower-lang.org/kinmen-build.json)
+
+The manager also read the original Jenkins #186 console on 9edc0200f. Both
+CTest groups passed (2 and 90 tests). Bootstrap comparison reached the Linux
+x86-64 interpreter after 21 preceding target pairs. Fleet's inspection of the
+retained LLVM files places the difference at line 14115 of ix_print_value, where
+tower_trap receives 118190 versus 119320. Fleet reports the two differing
+objects are both 127488 bytes. The manager verified the failing unit from the
+console; locating the expression in the predecessor and successor source maps
+and rerunning the byte comparison remain with existing repair b1695b5c. The
+coordinator had not leased the repair and declined the message and file upload.
