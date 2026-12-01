@@ -173352,3 +173352,74 @@ cache branch had skipped the existing compiler lookup that measured reuse.
 The worker now reads the compiler once and uses that handle for the displayed
 download and for compilation where needed. The engine still reports separately
 whether it invoked LLVM, reused an executable or opened a packaged executable.
+
+The final acceptance check compared the accepted terminal transaction with
+four fresh ordinary Linux executables at one job and again at four jobs.
+Each concatenation and the running installed watcher produced 85 bytes,
+SHA-256 `20664656443327abc2d88c4c807b71d7509ea1d739c2a31b6d6e8afcdcae368c`.
+The resulting scores were 4, 6, 3 and 4. The third snapshot omitted the
+nested print. A refused edit diagnosed the missing name and wrote no
+stdout. The three browser engines preserved the same rows across refusal.
+On a cold demo the measured entries were 1, 5 and 0. On each score edit
+they were 0, 5 and 0. Execute started a fresh recording.
+
+The released byte-entry fixtures kept their grammar and project resources.
+The new project selected its service from the compiler's resolved imports.
+Tests exercised the earlier unmodified stock project, an edited saved
+project, ZIP input, unused-file edits, a provisional print followed by
+division by zero, two marked import roots, and the older descriptor
+controller. A withheld descriptor update followed by stdin and a source
+repair reached the admitted generation. Three serial formatter trials on
+each input took 0.16 s for the stdin-pointer refusal and 0.15 s for the
+shared-address refusal. A separate top-level binding initialized by an
+effectful call and read in another row failed three times in 0.15 s with
+“Script replay cannot read a binding from another output row”. The plain
+path accepted ordinary stdin. Two reads of a literal that the compiler
+could independently materialize were accepted by the recorder.
+
+The registered worker was vast-9, a Core i7-12700KF with 20 logical CPUs,
+a 9.6-CPU quota and a 45,640,318,976-byte memory limit. Linux used clang
+19.1.7, the checked-in Linux x64 bootstrap, and four build lanes. Fresh
+output directories on warm filesystems produced these single SDK samples.
+
+| SDK source | Wall s | User s | System s | Peak RSS KiB |
+| --- | ---: | ---: | ---: | ---: |
+| 356557e2 | 24.68 | 54.58 | 2.40 | 793792 |
+| 6cb622a5 | 25.44 | 55.68 | 2.37 | 793436 |
+
+At one job the three ordinary package trials took 0.36–0.38 s on public
+source and 0.36–0.37 s after integration. Both printed 21 for P0 and 22
+for Q1 and installed the same two source assets. The saved descriptor
+control produced the same stdout. Both SDKs passed VFS, inotify, polling,
+input and grammar replay, retired imports, symlink replacement and refused
+reads with their own source and cold oracles. The first attempt mixed the
+old SDK with a new provider and stopped at the missing formatter symbol.
+The six registered script CTests, both native watch targets and 11 Node
+checks passed. The installed script program fixture passed normally, after
+relocation and under instrumented ASan and TSan units. Per-input touches
+of the extra object, selected script archive, host runtime, startup object
+and libc each rebuilt the executable once and left the object target clean.
+There was no source-level UBSan or full threaded browser sanitizer run.
+
+Pages advanced to `3a1a626d` during qualification. Its compiler recipe
+added the WGSL export. Rebuilding against the updated recipe retained all
+published compiler exports and every public asset path. Both successive
+25-unit generations gave identical portable, LLVM and cross reactor hashes.
+The script image binding check caught the prior LLVM hash and required a
+fresh image. All 909 authored recipe files matched the checkout. The 26
+generated rows, LLVM support archives and target resources are included.
+
+The final worker source is `372a0a89`, the local Pages candidate is
+`e63c7e67`, and the Linux SDK source is `6cb622a5`. Only the execution
+worker, its source map and the manifest changed for the cached-load repair.
+The real browser catalog, downloaded Wasm and downloaded bytecode yielded
+the same 22-byte initial stdout. Both downloads ran in fresh hosts. The
+first standalone probe omitted the platform_write ABI declaration and
+failed at import registration. The final loopback verifier matched all
+155 files and passed desktop, mobile, compiler, persistence and native
+download checks. Playwright ran one runner on Chromium 159. Public had
+24 passing tests in 114.51 s, 70.74 user, 23.08 system and 425268 KiB
+peak RSS. The candidate had 30 passing tests in 143.33 s, 90.25 user,
+29.29 system and 452728 KiB. The suite counts differ. These times describe
+coverage runs. No broader native memory-dependency or throughput result
+is inferred. The source and distribution bundles are local for the publisher.
