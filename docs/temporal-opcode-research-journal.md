@@ -177936,3 +177936,16 @@ Hardware without the optional feature remains untested. The runner reports the u
 After checking pixels, the same host ran one excluded warm-up round and three measured paired stock runs, parent then candidate, warm files, fresh Chromium per sample, one graphics worker, 24 visible logical CPUs and an 11.52-CPU quota on Xeon E5-2676 v3. The worker message to completed reply took median 1653.6/1664.7 ms (parent/candidate). The process command took 2.59/2.62 s wall, 1.40/1.38 s user+system and 132000/131864 KiB maximum RSS. These process and worker timings include shader compilation, guest compilation and delivery. The new execution path is WebIDL plus a Tower guest running in validated Wasm. No native thread/allocator code changed and there is no native sanitizer measurement of this browser run.
 
 The local overlay is `1fce8b8e379e7db727b584a72a65b2b908f7099b`, child of `989ba281b471f36f1910eb2886210f4809a0577a`. Its manifest is `6d2f8de0710ccc47c39f3942018807891f87d533899bae854c2c500590959492`. Verification checked 184 indexed assets, the parent's workflow-owned receipt, a fresh receiver's strict Git object check and a full comparison of the restored tree. The rendering manager owns publication.
+The site moved to `80015c29c20bd3e6584ac7f3d31cfd93ba44ae14` during
+review. Its receipt reported archive SHA-256
+`a758624142b7ece10bbcf4d5d1b41ab04decbc07d0cec190e70d1923da341045`.
+The manager downloaded its execution-worker.js and examples.json, verified
+both against its manifest, and sent the same edit through the served worker
+under Node with the shipped single-thread reactor. On catdoge there were
+184 mapped main.tower rows. Removing doge left zero mapped source rows and zero
+stdout highlight intervals, even though the Graph trace contained two platform
+reads and one write at [0,4). An identical cat repeated the observation.
+Both the source change bf85cfee and UI change a747891a are later than this
+deployed revision. The Pages workflow on a747891a prepared successfully and
+skipped publication. This check exercised the public assets without running
+a browser on the manager.
