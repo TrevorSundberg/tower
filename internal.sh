@@ -8,26 +8,42 @@ if (( $# > 1 )) || { (( $# == 1 )) && [[ $1 != --core ]]; }; then
   exit 2
 fi
 started=$SECONDS
-printf 'Starting native language checks\n'
+printf 'Starting native, ASan and TSan core checks\n'
 # Verify the normal pin once. An explicit predecessor override still passes through.
 bootstrap="$(bash playground/scripts/build-bootstrap.sh)"
 export TOWER_BOOTSTRAP_COMPILER="$bootstrap"
 native="${TOWER_NATIVE_BUILD:-$HOME/.cache/tower/native}"
-bash playground/scripts/build-native.sh -DTOWER_DRIVER_TESTS=ON -DTOWER_FORMAT_TESTS=ON
-cmake --build "$native" --target tower-driver-tests tower-format-tests --parallel "${TOWER_BUILD_JOBS:-2}"
-ctest --test-dir "$native" -R '^(tower-format|tower-driver-formatting)$' --no-tests=error --output-on-failure
-tools="$(bash playground/scripts/build-bootstrap.sh --tools verify_compiler)"
-"$tools/verify_compiler" --development-package "$repo/build/native/towerc" "$repo/scaffolding/tests" "$repo/build/distribution"
-core_tools="$(bash playground/scripts/build-bootstrap.sh --tools check_core)"
-"$core_tools/check_core" native "$repo" "${TOWER_CORE_TEST_BUILD:-$HOME/.cache/tower/core}" "$bootstrap"
-printf 'Native language checks passed in %ds (including build)\n' "$((SECONDS - started))"
+budget="${TOWER_BUILD_JOBS:-4}"
+if ! [[ $budget =~ ^[1-9][0-9]{0,8}$ ]]; then
+  echo 'TOWER_BUILD_JOBS must be a positive integer' >&2
+  exit 2
+fi
+lanes=3
+if (( budget < lanes )); then lanes=$budget; fi
+# A two-slot host starts both sanitizer builds together. At width three all
+# modes start together. Each child owns a separate CMake tree.
+order=(address thread native)
+if (( lanes == 1 )); then order=(native address thread); fi
+printf 'Core checks: %s concurrent lanes, %s build jobs per lane\n' "$lanes" "$((budget / lanes))"
+# Include the preceding pin verification in the budget and allow five seconds
+# for the whole process group to stop before enforcing the ten-minute ceiling.
+remaining=$((595 - (SECONDS - started)))
+if (( remaining < 1 )); then echo 'Core time budget exhausted during bootstrap verification' >&2; exit 124; fi
+if printf '%s\n' "${order[@]}" | TOWER_BUILD_JOBS=$((budget / lanes)) \
+    timeout --kill-after=5s "${remaining}s" xargs -n 1 -P "$lanes" bash playground/scripts/check-core-lane.sh; then
+  printf 'Native, ASan and TSan core checks passed in %ds (including builds)\n' "$((SECONDS - started))"
+else
+  result=$?
+  printf 'Core checks failed in %ds (runner exit %d)\n' "$((SECONDS - started))" "$result" >&2
+  exit "$result"
+fi
 if [[ ${1:-} == --core ]]; then exit 0; fi
 
 sdk="${WASI_SDK_PATH:-$HOME/.cache/tower/wasi-sdk/wasi-sdk-34.0-x86_64-linux}"
 llvm_bin="$("${LLVM_CONFIG:-llvm-config-19}" --bindir)"
 llvm_lib="$("${LLVM_CONFIG:-llvm-config-19}" --libdir)"
 bash playground/scripts/setup-wasi.sh
-"$core_tools/check_core" wasi "$repo" "${TOWER_HOST_WASI_TEST_BUILD:-$HOME/.cache/tower/host-wasi-tests}" "$bootstrap" "$sdk"
+"${TOWER_TOOLS_BUILD:-$HOME/.cache/tower/tools}/bin/check_core" wasi "$repo" "${TOWER_HOST_WASI_TEST_BUILD:-$HOME/.cache/tower/host-wasi-tests}" "$bootstrap" "$sdk"
 tools="$(bash playground/scripts/build-bootstrap.sh --tools verify_bootstrap_symbols)"
 "$tools/verify_bootstrap_symbols" --compare "$bootstrap" "$native/towerc" "$repo/scaffolding" "$native" "$llvm_bin/llvm-nm" "$repo/build/bootstrap-check"
 bash playground/scripts/build-wasm.sh --ide-test-only

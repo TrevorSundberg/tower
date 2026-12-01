@@ -1009,23 +1009,27 @@ and recording limits](../scaffolding/examples/editable_program/README.md).
 
 ## Checks
 
-For a native language verdict on Linux, run the following from the repository root:
+For the native language and sanitizer verdict on Linux, run the following from the repository root:
 
 ```bash
 bash internal.sh --core
 ```
 
 Use `./build.sh --core` for the same command in the documented Docker environment.
-The elapsed time in the console includes bootstrap selection, the native compiler
-build, formatting, the development-package compiler checks and the native core
-CTest suite. Keep the tool, native and core build caches between invocations
-to measure an ordinary source edit. Report a fresh-cache build separately.
+The console records the exit status and elapsed time of the native, ASan and
+TSan lanes, then reports their combined wall time. The native lane builds the
+compiler and runs formatting, installed-compiler and core CTest checks.
+Each sanitizer lane builds instrumented Tower code and exercises real worker
+overlap, ECS page reuse and compiler alias queries. The sanitizer caches are
+siblings of `TOWER_NATIVE_BUILD` with `-address` and `-thread` suffixes.
 
-Jenkins runs that same gate first in the full `internal.sh` invocation. A core
-failure stops the build. After a pass, the release continues through WASI,
-bootstrap IR/object agreement, linking, the Node and browser suites, and
-deployment validation. The sanitizer configurations and their commands are
-documented in [compiler sanitizer checks](../docs/compiler_sanitizer_checks.md).
+`TOWER_BUILD_JOBS` sets the shared build budget. Three or more slots start all
+three lanes together. A skipped overlap check or a sanitizer startup failure
+fails the gate. The core target is five minutes, with a ten-minute watchdog
+including compilation. Measure cold and edited builds separately. After a
+pass the full Linux build continues through WASI, bootstrap IR/object agreement,
+linking, Node, Playwright and deployment validation.
+See [compiler sanitizer checks](../docs/compiler_sanitizer_checks.md).
 
 For compiler body/continuation development, use the existing Linux native build
 with `TOWER_WORK_TESTS=ON` and `TOWER_BACKEND_TESTS=ON`. This target incrementally

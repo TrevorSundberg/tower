@@ -179555,3 +179555,11 @@ verifiers in Node. Flipping one shader byte also caused rejection. All six
 Tower package tests passed on the merged sources with the Linux bootstrap
 and LLVM 19.1. The worker measured the installed applications. The previously
 staged Playground distribution identifies its compiler source as `01a73896`.
+
+### Standard parallel native language and sanitizer gate
+
+December 1, 2026. The latest retrieved Linux console was Jenkins #220 at `b296f739`. It took 3,599.954 seconds before failing in Playwright. Node took 522.364 s, Playwright 37.9 minutes (348 passed, two skipped, ten failures), formatting 3.59 s and the 90 native core tests 124.27 s after compilation. This run predates both the native-first and parallel sanitizer changes. Earlier slot-9 trials built byte-identical IDE reactors and passed the real IDE fixtures in both configurations: median wall 14.87 → 14.05 s, CPU 38.19 → 33.13 s at four Ninja jobs (job da0c3b6e). The cold LLVM 19 prerequisite was missing on slot 10; no test ran in that attempt.
+
+The Linux entry now schedules three required lanes with a shared build-job limit. ASan and TSan each configure a private native cache and use the existing LLVM 19 Tower IR instrumentation. Each runs the actual worker pool, entity page reuse and compiler alias-type query fixtures. Direct execution makes exit 77 visible as failure. Native formatting, the installed compiler and the native CTest matrix run in the third lane. The five-minute goal applies to their combined wall time. A ten-minute watchdog terminates and fails overdue work before subsequent release stages. The separate full release still runs all its existing browser and backend checks.
+
+Shell checks using tool-boundary fixtures exercised all three lanes, disjoint cache selection, sanitizer options, all three binary selectors, and both release and core-only entries. Simulated overlap refusal and native failure reported their original lane codes and prevented release. They are orchestration evidence; combined clean/warm/edited timings and actual sanitizer execution are awaiting worker results. Slot 2 received the candidate patch; job fa114335 requests instrumented execution, real transport and observed timings. Temporal source, stdin, script and GPU follow-ups remain checkpointed while CI speed has priority.
