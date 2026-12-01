@@ -3,8 +3,8 @@
     ".nojekyll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "CNAME": "98b2dc87ce088779cec3fd8c72bab57b6a45b4c1df747ded3a55d4205fecc34c",
     "THIRD-PARTY-NOTICES.txt": "0dc16637a51b681795fbde8494596c256b352a933dc1565f735cc58538f2d5b3",
-    "app.js": "661d3a1656922f85d190206d4bebf17ff08424102c45844468f7c645ead97d1a",
-    "app.js.map": "5a388749641fcceb63f113a146a22b7bbe030c5fd02ff43af91c54852285d73b",
+    "app.js": "17ec718d1cb46f312cd66eb487d04ecb782b0629545bc3e52ae7f35233a742d3",
+    "app.js.map": "021d0c0c79794cc9b921104a35f1769aa3549ee329633b0dc3b05a8f2b1c8fb1",
     "backend/foreign_grammar.tower": "a976b1ed9c0f92b0d29c9fd266001f2bfc3ec647e17eb69aaa769796e5eb3dd1",
     "bedrock.tower": "98b34bc9ac22675431f275e48a97aab20f58dd38e5506426b6b968e3fd0e6dfa",
     "builtins.json": "af0805e258f0f77fe01c1433f95e2b1f574c3b4d827c30b40c8d1e66f4785c27",
@@ -767,6 +767,16 @@
         "graphics-worker.js",
         "graphics-worker.js.map",
         "library/graphics/providers/webgpu_browser.tower"
+      ],
+      "esbuild": "0.25.12"
+    },
+    "savedGpuProviderMigration": {
+      "sourceCommit": "b8581fe0197540504279bd0ab31ac4984c0948f8",
+      "baseDeployment": "e957769fa0b038d74df2e92fc5155efef8fad391",
+      "baseManifestSha256": "a7ed2248ed211ec818d563440856569d7657cd935a508741e15e3200e0b1f8ae",
+      "updatedAssets": [
+        "app.js",
+        "app.js.map"
       ],
       "esbuild": "0.25.12"
     }
