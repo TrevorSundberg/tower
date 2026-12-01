@@ -33,6 +33,10 @@ The WebGPU C ABI has corresponding encoder and buffer accessors. D3D12
 exposes the original command list and resource, and Metal exposes the original
 render or compute encoder and buffer. Each accessor requires its provider's
 pass. A borrowed handle stays valid for the owner's recording interval.
+Import the file that declares a raw operation. For example, native
+`wgpuDeviceCreateRenderPipeline` is in `library.graphics.webgpu.raw_device`,
+and `vkCmdDraw` is in `library.graphics.vulkan.counted_abi`. The Playground
+bundles the shared application interface and supplies its canvas provider.
 The [native WebGPU device declarations](webgpu/raw_device.tower) cover buffer
 and shader creation, render/compute pipelines, binding groups, command
 encoders, queue submission and release. The [WGSL shader helper](webgpu/shader_module.tower)

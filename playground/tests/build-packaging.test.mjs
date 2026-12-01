@@ -118,7 +118,7 @@ test('deployment bundles remove stale backends, require complete packs and check
     assert.ok(!ids.includes('tower:compiler'), 'the compiler project comes from its own recipe');
     t.diagnostic(`Verified ${ids.length} catalog examples`);
     const retired = ['temporal_receipt/index.html', 'byte_inspector/index.html',
-      'shader_indirect/index.html', 'temporal_receipt/fare.wasm',
+      'shader_indirect/index.html', 'library/graphics/webgpu.tower', 'temporal_receipt/fare.wasm',
       'byte_inspector/byte_inspector.wasm'];
     for (const name of retired) await assert.rejects(readFile(path.join(dist, name)), {code:'ENOENT'});
     await assert.rejects(readdir(path.join(dist, 'downloads')), {code:'ENOENT'});

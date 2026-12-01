@@ -25,7 +25,6 @@ library/graph_components_types.tower
 library/graphics/draw_arguments.tower
 library/graphics/gpu.tower
 library/graphics/gpu_readback.tower
-library/graphics/webgpu.tower
 library/gzip.tower
 library/platform.tower
 library/queue.tower

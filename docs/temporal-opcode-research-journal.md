@@ -169701,3 +169701,31 @@ are present in these device calls. They compiled to arm64 and x86_64 Darwin
 objects; this does not extend the separate MTLSize dispatch ABI to Intel.
 Native driver execution and per-frame allocation cost remain open for the
 shared full-frame abstraction.
+
+### Retiring the Playground scene imports
+
+The three editable GPU entries at d5b14635 use the shared GPU commands.
+A search of project code still found two declarations for removed host
+functions in the browser builtins. Removed that module from the source and
+distribution. Existing personal projects that used those functions must use
+the shared commands to run. Native users import the module declaring a raw
+function directly. The current language does not re-export functions through
+an intermediate import. A caller through an import-only module failed with
+an unknown-function diagnostic. Compiling the direct imports produced calls
+to wgpuDeviceCreateShaderModule, vkQueuePresentKHR, vkCmdDraw,
+MTLCreateSystemDefaultDevice and D3D12CreateDevice on their respective
+targets. No native runtime was executed for that import check.
+
+The released Playground interpreter ran all three original and edited shared
+application programs with the shortened builtin inventory. Checked both
+vertex layouts and changed red bytes, the additional color-buffer copies,
+and the compute dispatch followed by the indirect draw at byte offset 256.
+The source inventory change removes one module and leaves those command
+counts at 11/11, 12/14 and 18/18. Node 24 passed all ten project regressions
+with TOWER_TEST_WASM pointing at the released reactor. Without that setting
+the fixture expected a local build/browser-wasi/tower.wasm that this checkout
+does not have. The packaging check rebuilt all 19 catalog projects with
+118 assets in the full fixture and 106 in the optional fixture and rejected
+the obsolete host module in the browser distribution. The native device
+selector test for abed75db also passed. These checks do not measure GPU
+frame time. Desktop/mobile pixel checks are assigned to the browser worker.
