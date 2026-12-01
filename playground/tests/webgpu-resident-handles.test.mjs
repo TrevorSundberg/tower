@@ -1,0 +1,53 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {setImmediate} from 'node:timers/promises';
+import {openGraphics} from '../src/graphics-imports.mjs';
+import {foreignArgument} from '../src/foreign.mjs';
+
+for (const width of [4, 8]) {
+  test(`a resident pipeline supplies the bind group layout with ${width}-byte guest pointers`, async t => {
+    const layout = {};
+    const pipeline = {getBindGroupLayout(group) {
+      assert.equal(this, pipeline);
+      assert.equal(group, 0);
+      return layout;
+    }};
+    const buffer = {destroy() {}};
+    const device = {
+      lost:new Promise(() => {}), queue:{}, pushErrorScope() {}, popErrorScope:async () => null,
+      createShaderModule:() => ({}), createRenderPipelineAsync:async () => pipeline,
+      createBuffer:() => buffer, destroy() {},
+      createBindGroup(descriptor) {
+        assert.equal(this, device);
+        assert.equal(descriptor.layout, layout);
+        assert.deepEqual(descriptor.entries, [{binding:1, resource:{buffer, offset:0, size:4}}]);
+        return {};
+      },
+    };
+    const adapter = {features:new Set(), requestDevice:async () => device};
+    const previous = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    Object.defineProperty(globalThis, 'navigator', {configurable:true, value:{gpu:{requestAdapter:async () => adapter}}});
+    t.after(() => {
+      if (previous) Object.defineProperty(globalThis, 'navigator', previous);
+      else delete globalThis.navigator;
+    });
+    const graphics = await openGraphics([]);
+    t.after(() => graphics.finish(false));
+    const api = graphics.imports;
+    const memory = new TextEncoder().encode('\0main\0');
+    const ctx = {memory:() => memory};
+    const ptr = n => foreignArgument(n, 'void*', width);
+    const dev = ptr(api.browser_device.wasm());
+    const shader = ptr(api.webgpu_device_shader_module(ctx, dev, ptr(1), 4));
+    const request = ptr(api.webgpu_request_pipeline(ctx, dev, shader, ptr(1), shader, ptr(1), 1, 1, ptr(0), 0));
+    await setImmediate();
+    assert.equal(api.webgpu_request_status.wasm(request), 1);
+    const active = ptr(api.webgpu_take_pipeline.wasm(request));
+    api.webgpu_release_request.wasm(request);
+    const groupLayout = ptr(api.webgpu_render_layout.wasm(active, 0));
+    const uniform = ptr(api.webgpu_device_buffer.wasm(dev, 64, 4, false));
+    assert.ok(api.webgpu_device_group.wasm(dev, groupLayout, 1, uniform, 0, 4));
+    api.webgpu_release_pipeline.wasm(active);
+    assert.throws(() => api.webgpu_render_layout.wasm(active, 0), /expired WebGPU handle/);
+  });
+}

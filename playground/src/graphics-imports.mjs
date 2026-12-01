@@ -46,7 +46,7 @@ export async function openGraphics(compiledShaders) {
   if (!adapter) throw Error('WebGPU adapter unavailable');
   const requiredFeatures = adapter.features.has('indirect-first-instance') ? ['indirect-first-instance'] : [];
   const device = await adapter.requestDevice({requiredFeatures});
-  const shaders = new Map(), persistent = new Map(), pending = new Set();
+  const shaders = new Map(), requests = new Map(), pipelines = new Map(), pending = new Set();
   let objects = new Map();
   const stageVaryings = new WeakMap(), moduleChecks = new WeakMap();
   const pendingReads = [], buffers = [];
@@ -62,8 +62,8 @@ export async function openGraphics(compiledShaders) {
     return id;
   }
   const deviceId = handle(device);
-  function get(id) {
-    const object = objects.get(Number(id));
+  function get(id, owner = objects) {
+    const object = owner.get(Number(id));
     if (!object) throw Error('Invalid or expired WebGPU handle');
     return object;
   }
@@ -222,36 +222,38 @@ export async function openGraphics(compiledShaders) {
       };
       const done = build().catch(error => { request.error = error.message || String(error); });
       track(done);
-      return handle(request,persistent);
+      return handle(request,requests);
     },
     webgpu_request_status:raw(id => {
-      const request = persistent.get(id);
+      const request = get(id,requests);
       return request.pipeline ? 1 : request.error ? 2 : 0;
     }),
-    webgpu_take_pipeline:raw(id => handle(persistent.get(id).pipeline,persistent)),
+    webgpu_take_pipeline:raw(id => handle(get(id,requests).pipeline,pipelines)),
     webgpu_request_message(ctx,id,ptr,capacity) {
       const out = bytes(ctx,ptr,integer(capacity));
-      const encoded = new TextEncoder().encode(persistent.get(id).error);
+      if (!out.length) return;
+      const encoded = new TextEncoder().encode(get(id,requests).error);
       let length = Math.min(encoded.length,out.length-1);
       while (length && (encoded[length] & 0xc0) === 0x80) --length;
       out.set(encoded.subarray(0,length));
       out[length] = 0;
     },
-    webgpu_release_request:raw(id => { persistent.delete(id); }),
-    webgpu_release_pipeline:raw(id => { persistent.delete(id); }),
+    webgpu_release_request:raw(id => { requests.delete(Number(id)); }),
+    webgpu_release_pipeline:raw(id => { pipelines.delete(Number(id)); }),
     webgpu_encoder_copy_buffer:raw((id,src,from,dst,to,size) => get(id).copyBufferToBuffer(get(src),integer(from),get(dst),integer(to),integer(size))),
     webgpu_encoder_copy_texture:raw((id,src,dst,width,height) => get(id).copyTextureToTexture({texture:get(src)},{texture:get(dst)},{width,height})),
     webgpu_encoder_render:raw((id,view,load,store,rgb) => handle(get(id).beginRenderPass({colorAttachments:[{view:get(view),
       loadOp:translate(['clear','load'],load),storeOp:translate(['store','discard'],store),clearValue:[(rgb&255)/255,(rgb>>>8&255)/255,(rgb>>>16&255)/255,1]}]}))),
     webgpu_encoder_compute:raw(id => handle(get(id).beginComputePass())),
     webgpu_render_pipeline:raw((pass,id) => {
-      const resident = persistent.get(id);
+      const resident = pipelines.get(Number(id));
       if (resident) {
         get(pass).setPipeline(resident);
         (current.pipelines ??= new Set()).add(resident);
       } else pipeline.wasm(pass,id);
     }), webgpu_compute_pipeline:pipeline,
-    webgpu_render_layout:layout, webgpu_compute_layout:layout,
+    webgpu_render_layout:raw((id,index) => handle((pipelines.get(Number(id)) ?? get(id)).getBindGroupLayout(index))),
+    webgpu_compute_layout:layout,
     webgpu_device_group:bind, webgpu_render_group:group, webgpu_compute_group:group,
     webgpu_render_vertex_buffer:raw((pass,slot,buffer) => get(pass).setVertexBuffer(slot,get(buffer))),
     webgpu_render_viewport:raw((pass,x,y,width,height,minDepth,maxDepth) => get(pass).setViewport(x,y,width,height,minDepth,maxDepth)),
@@ -308,7 +310,8 @@ export async function openGraphics(compiledShaders) {
       bitmap?.close();
       for (const frame of pendingReads) for (const buffer of frame.reads.keys()) buffer.destroy();
       for (const buffer of buffers) buffer.destroy();
-      persistent.clear();
+      requests.clear();
+      pipelines.clear();
       device.destroy();
     }
   }};

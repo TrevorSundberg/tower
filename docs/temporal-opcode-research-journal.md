@@ -180508,3 +180508,9 @@ Assignment 196b7d97's evidence includes the source commit, bridge and guest,
 package inputs and references, `build.sh`, `sample.sh`, `receivers.jq`,
 `samples.tsv`, the CDP observations and raw frames. Static symbol selection
 remains with 09e15d50. The rendering manager owns release and hosted verification.
+
+### Reviewing the WebGPU replacement with a bound buffer
+
+At `7e579faf` the manager verified all 321 archive checksums and compared 60 original, edited and rejection-replay images with the two independent 8,192-byte frames from `e1bb3bd0`. All matched. The recorded WebGPU receivers, queue notifications and buffer retirements matched across all 28 runs. On six matched two-frame samples the median ready-to-completion time was 19.60 ms with the updated named-asset path, 21.35 ms with resident modules and synchronous pipeline creation, and 27.85 ms with asynchronous replacement. These figures include pipeline creation.
+
+The perspective shader has no uniform. A WebIDL boundary regression exercised the next consumer of a replacement pipeline, the ordinary render buffer binding helper. With four-byte guest pointers the pipeline was already accepted but its bind group layout lookup failed. With eight-byte guest pointers polling failed earlier because the interpreter supplied a BigInt handle and the request table had numeric keys. Both failures reproduced on the returned bridge. The bridge now resolves the same persistent pipeline for drawing and layout lookup, stores request handles separately, and converts handles at the object-table boundary. The same test reaches bind group creation with the correct receiver, binding and byte range at both pointer widths, then verifies that the released pipeline expires. The focused shader-package tests also passed. The boundary regression runs in Node with WebIDL stand-ins. Slot 11 owns the integrated browser distribution and device checks under `ad6f024e`.
