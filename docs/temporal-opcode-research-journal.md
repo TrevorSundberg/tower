@@ -175685,6 +175685,303 @@ The manager verified 227 indexed members of the c69a4683 packet, SHA-256 a752b53
 The raw four-worker comparisons on desktop and mobile returned equal tower, llvm and cross module hashes and sizes for each full and indexed pair. The comment output was 4 and the XOR-to-OR output was 7. Each fresh indexed build fetched the index and 23 objects after startup. On a later unchanged same-tab build the records show 25 compiler unit entries, zero links and reuse of validation. The evidence for first-edit reuse does not establish reuse of those 25 same-tab compilations.
 
 The deployment diff at 707ded07 adds the qualification record to the manifest. The previous 183 asset entries are identical. The manager compared every asset hash in the candidate loopback verifier report with the candidate manifest and matched the report's manifest digest to the Git blob bytes. At review the custom domain served 14917220 and the index URL returned HTTP 404. Live first-edit qualification requires delivery of a containing Jenkins archive.
+### Printed script and Base64 in one editor session on host 2
+
+Assignment 6354d68f started at 22852e25. The 24975f54 packet and both bundle
+prerequisites verified, including all 327 indexed files. Source 1a1f1317
+and acbb74b5 were already ancestors through 96b8134c. Pages 75a47796
+also carries the intervening warm compiler and graphics changes. The earlier
+script-only Pages e63c7e67 and SDK 6cb622a5 establish the reference. The
+current stock host prints 1 at startup. The original host prints
+`Match started` through platform_write. Preserve each project's source.
+
+A Linux SDK built from 22852e25 with the checked-in pin reproduced the four
+accepted snapshots of the original installed watch application, byte for byte
+against the 85-byte live2.stdout. The refusal produced no snapshot. On the
+preliminary editor build, switching from Editable script to a saved Base64 ZIP
+left data-generation=1 on a pane with a valid new stream receipt. Clearing
+the publication metadata when replacing output fixes that stale receipt.
+The same browser exercised a recorded transitive import in the native fixture.
+Editing the never-called dormant function entered zero functions. Editing
+the reached bonus function entered five in the middle row.
+
+Switching an archived stdin project back from plain execution to script
+recording also left the old full-run reason in the pane's title. The first
+successful script publication now clears the prior receipt and its nodes.
+Later publications keep the row nodes, including the surviving rows after
+refusal. The browser regression checks the plain output between the two
+recorded runs.
+
+#### Frozen build and coexistence evidence
+
+The build source is `5704059db98a0c2ba8b7b66555f653cb6c05705c`, tree
+`882467dc97d8407f0f12b1c0380925aa2bedcdc8`. Host 2 used the checked-in
+Linux bootstrap (SHA-256 `022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`),
+WASI SDK 34, LLVM 19.1.7 host tools and the project's LLVM submodule at
+`1e57ee22ca274b663eeb279fd86e7010a8441c99`. The portable and threaded
+CMake graphs used 6 and 5 build jobs. Host TableGen used 10 and the full
+1,788-step LLVM/cross graph used 12. Tower units used one job. The initial
+local links failed for missing sysroot inputs. After installing the host
+headers and startup objects without root, the host-tool link steps used the
+explicit sysroot. The recipe packager required Ninja at /usr/bin/ninja. A
+proot bind supplied the matching executable. The final packaging run required
+all compiler backends and threads, compiled the stock script image with the
+new compiler and collected 25 first-edit objects. The packet records the
+commands and failed attempts. The earlier mixed-reactor preflight only
+reproduced the editor failures.
+
+The 930-file compiler project retains every path in the parent's 925-file
+recipe. The release audit checked 133 bundled source-map entries against
+the build source, the cross/LLVM support archives and the image exports.
+The stock script image SHA-256 is
+`a06809009a5b36a80d112797226432e1b03479171a565ca4c096101401cef864`.
+The first-edit index SHA-256 is
+`2e4f5b8c7cdd2b8fca01495afdd7d9423a29cdfe65383814f8aac06fd5ca7940`.
+Both desktop compiler regressions passed. The healthy first edit received
+the index and 23 objects. Forcing the index request to return 503 performed
+a full build with matching reactor hashes. The warm compiler also rejected
+a newly shadowed import. No first-edit assets were fetched at startup.
+
+The 28 focused Playwright cases passed with one runner on Chromium 159,
+desktop and Pixel 7 emulation. Graph, Fast and LLVM agreed throughout. The
+Base64 sequence entered/reused 3/0 groups on catdogx, 1/2 after appending
+y and 0/3 after repeating a three-group input. Every reused group replayed
+four ordered stores. Separate sparse-write and stderr fixtures covered
+overlap, untaken reads and output capture. The saved ZIP switched protocols
+in the same page. Legacy saved source and stdin survived reopening.
+Standard and bundled Graph source traces highlighted the reached branches.
+The transitive import regression waited for different canonical Foundation
+and completed execution before testing zero entries on an edit to the
+never-entered helper. Four focused desktop/mobile reruns passed.
+
+In each of six backend/viewport combinations, the four accepted archived
+script snapshots matched the 85-byte Linux reference (SHA-256
+`20664656443327abc2d88c4c807b71d7509ea1d739c2a31b6d6e8afcdcae368c`).
+Cold entry counts were [1,5,0]. Editing points and then changing its branch
+gave [0,5,0]. An unresolved name kept the previous generation, text and row
+entries. Restoring the source published the fourth snapshot. The SDK
+rebuilt at the frozen source, unpacked and run through the original native
+watch application, also reproduced the 85 bytes. Its Linux x64 archive
+SHA-256 is `c3a102bb9611743476c662ad1fd007718b4f6e085d10373ae1a3d10a59a8f18b`.
+The executable SHA-256 is `b8c7a82c95c2f2e2871f8bff5464ef122d1a11658e6e231e2c1639adef23bd50`.
+
+Both viewports executed the standalone script's displayed Foundation and
+the two downloads (Tower bytecode and Wasm) on fresh hosts. A real older
+`ee0bc029` portable compiler selected at the execution-worker transport
+ran both Base64 inputs in all three panes. Each pane reported
+“Full run · selected compiler has no stream instrumentation” and published
+the expected encoded text. The 19 focused Node checks passed. Independent
+top-level scalar rows retain entered function identities. Editing an untaken
+arm inside an entered function can rerun that row. Cross-row mutable
+effects, unsupported pointers and input effects use full execution. Script
+publication retains its 64 KiB cap. The mobile run used emulation.
+
+For the changed UI path the isolated before/after measurement used an
+Intel Core Ultra 9 285K, 24 visible CPUs, a quota of 11.52 CPUs, and
+affinity to CPUs 0–3. One desktop browser used the portable compiler and
+all three guest paths. Only the editor bundle varied. After a warm pair of
+switches, four checked switches per project gave median Base64 times of
+164.67 and 171.46 ms and script times of 102.52 and 100.29 ms. The ranges
+overlap. The two processes took 3.73 and 3.59 wall seconds, 1.14/0.38 and
+1.19/0.43 user/system seconds, with maximum child RSS of 149,848 and
+150,240 KiB. The packet includes per-switch times and JS heap samples.
+The focused 28-case run took 168.34 wall seconds and 87.48/29.60 CPU seconds
+with 513,624 KiB maximum child RSS. Earlier standalone performance and
+native sanitizer results remain tied to the builds named in the input
+packet. This change touches browser JS and tests. Native sanitizers do
+not instrument those JS receipt updates.
+
+Local Pages `71b39ea60ea6307c6a92b2eaea7f03d09e04bd3c` descends from
+`75a477960f5d64fb37293131555bd9ed207e10b1`. The verifier fetched all 182
+indexed assets and passed desktop, mobile and real Linux default-target
+checks on loopback. Its manifest SHA-256 is
+`f13f41e7e9b4619332c77d241f98bc341547243d723ed60514a6080473f0cc13`.
+The parent publication receipt is preserved. An independent bare repository
+with only that depth-one parent reconstructed the exact candidate from the
+packet and passed Git fsck. Hosted verification follows manager publication.
+One build issue remains observable on a second cross-build invocation.
+Ninja expects the embed-runtime depfile to name tower-embed-runtime, finds
+tower-embed-runtime.o, and schedules six commands again. The raw Ninja
+explanation is in cross-incremental.log.
+A ten-case stream rerun retained each pane's group and store counts in the
+JSON reporter. On both profiles the standalone Base64 check also compiled
+and ran the displayed Foundation on a fresh host with a different Unicode
+stdin, alongside the two downloads. All ten cases passed. These and the
+stronger dormant-edit witness change test sources only.
+
+#### Release handoff after the concurrent shader and Graph publications
+
+The first frozen cut above was superseded during final integration. Source
+`7ab5003b` and Pages `ebd8821f` added the checked shader catalog and both
+frame readbacks. Host 2 rebuilt the changed packager and regenerated the
+distribution on that release. All nine worker JS files then matched the
+published parent byte for byte. Its 28 browser cases, two desktop compiler
+cases, 20 Node checks and all 183 loopback asset checks passed. The next
+main, `de25ba79`, changed Graph callbacks, trace source ranges, and the
+native scalar script ABI. The shader-cut results in the packet identify
+that intermediate build separately.
+
+The final build source is `636d37d71a13759b00405659fbbe70196a3a65f2`,
+tree `0f7bf79006615e9d733bb07e359ed80a244bbc2b` on `de25ba79`. The
+portable and threaded build directories were created empty and built from
+the checked-in Linux pin. The full cross CMake graph retained the unchanged
+LLVM build and rebuilt 13 steps including the affected Tower units and
+both final reactors. Host 2 rebuilt the native distribution, the three
+Tower packagers, target resources, script image, first-edit collection and
+all four checked shader modules from the same source. Build-current.sh in
+the evidence packet gives the invocations and flags.
+
+The Linux x64 SDK archive SHA-256 is
+`fb9a39e4acf974d7b803ba925f1cb0894f166f583f0346fef8118606e699bce3`.
+Its executable SHA-256 is
+`921f9978e834b2be700577b216826092fd08ba21a8fd191b0eedfe676b2f7ed9`.
+The extracted SDK's watcher reproduced the locked 85-byte stream and the
+silent refusal. The concurrent native scalar package fixture passed in a
+fresh installed application. The stock script image SHA-256 is
+`0ee60b4b185829b4d25b7acb56d2f98ae1bb2e8eb2f50fc6587dce015d6297c8`.
+The 25-object first-edit index SHA-256 is
+`6fdbabda22b072eb1239525b1885c6b354d41bb374f092c7445dd0610f115bf5`.
+
+The matched Pages commit is `0b50e9307797d2c967fb4178c0d3f0d06278c06d`,
+tree `10c4c92bf9eb9a5be979814ae43e69e5b2be5a23`, on `ebd8821f`.
+Manifest SHA-256 is
+`b09b0fbe220c9cc6765a99375f8d3c63deda30ea10bbffe5fcb7fc95d9dcf100`.
+The audit compared all 141 project source-map entries with the checkout,
+and each changed bundle's embedded modules with the published shader
+release. The only changed project modules were app, output-pane,
+tower-host, script-service and worker. First-edit collection and warm
+validation remain the manager's implementations. An initial comparison
+failed on a node_modules path with the publisher's absolute host prefix.
+Matching from the package path and comparing the embedded text confirmed
+identical dependencies. All prior recipe paths and exports survived.
+Fourteen obsolete content-addressed objects belonged to the superseded
+index. The Pages verifier fetched all 183 indexed entries, checked the four
+shader receipts and passed desktop, mobile emulation and Linux defaults.
+A separate parent-only bare repository fetched the 56,826,542-byte standard
+Pages bundle and passed fsck. The source and Pages transfers are local.
+Hosted verification awaits manager publication.
+
+On the final assets 30/30 focused desktop/Pixel 7 browser cases passed in
+201.6 seconds with one Playwright runner. Both source-trace profiles
+checked all four Base64 predicates, and both viewports checked that the
+reported Graph operations belonged to the current retained script repair.
+The 192 Base64 pane receipts include optimized and unoptimized runs.
+Graph, Fast and LLVM matched the native stream on both viewports, preserved
+the accepted rows on refusal, and ran the independent Foundation, bytecode
+and Wasm outputs. Both profiles showed the exact older-compiler full-run
+reason. All 20 Node checks passed with the final Tower asset packager.
+After the release inputs froze, main advanced to `075237c4` with Windows
+tooling, D3D12 sample fixtures and documentation. It changes no compiler,
+native runtime, editor or asset build logic exercised here. The handoff
+includes those source changes. The SDK, Pages and compiler project identify
+their actual frozen source at `636d37d7`.
+
+The manager's subsequent source `ab687a0a` expanded the first-edit tests,
+and Pages `707ded07` added its qualification receipt to the manifest.
+Host 2 compared all 183 hashes and all other parent provenance entries
+with `ebd8821f`. Only the firstEditObjects receipt was new. The final Pages
+commit is `2ca44cd2c2de8e1a9e9faa7e3a9ae3e55d3b04b8`, child of
+`707ded07a2387f6215dc64d6782bba46895aa5e6`. It retains the publisher's
+receipt and its measured compiler, worker and index hashes. Its own build
+and first-edit image continue to identify `636d37d7`. The only changed
+file from the preceding matched cut `0b50e930` is deployment-manifest.json.
+The final manifest SHA-256 is
+`fcc5003bf465a6fdbeae1fd36e12e6a2725e68d8d0a57cf3ee07d20bd6410954`.
+The refreshed loopback verifier passed against this exact manifest, as did
+the isolated parent-only Pages fetch and fsck. The manager's expanded
+desktop tests passed both edits. For both the comment (output 4) and the
+operation (output 7), the indexed path compiled two units and fetched the
+index plus 23 objects. The full controls compiled all 25 and matched the
+three reactor hashes for each respective edit. A missing-index 404 also
+took the full path. Unchanged generation 3 recorded 25 compilation entries,
+zero links and reused validation. The other warm fixture passed the
+new-shadowing-import check. These runs qualify the combined producer.
+
+For the final editor release, the same four-CPU-affinity browser comparison
+used one warm pair and four checked pairs per variant, first in before/after
+order and then in reverse order. Each pair ran all three backends and
+checked stdout. Across eight warm samples per project and variant, Base64
+median switch time went from 147.03 to 161.92 ms, script from 87.72 to
+95.97 ms. The reverse-order medians were 160.60/165.92 ms for Base64 and
+89.90/97.10 ms for script. The first comparison took 3.66/3.68 wall
+seconds before/after and 1.06+0.43/1.11+0.38 user+system seconds. RSS was
+149,996/150,196 KiB. The reverse comparison took 3.82/3.81 wall seconds
+after/before, 0.98+0.42/0.99+0.37 CPU seconds and 150,212/151,452 KiB.
+The measured browser switches were slower on this host. These small
+end-to-end samples include frame-polled completion and guest work, so
+they do not isolate the cost of clearing the DOM attributes. The packet
+retains both orders, receipts, heap samples and phase-specific failures.
+
+#### Exact manager pin 00cfc3fe and project switching through graphics
+
+For assignment 6354d68f the manager requested a second artifact set built
+directly at public source `00cfc3fed491f0c4d684312f4e7f04072f9bba9a`, tree
+`7a325650ccd9fbac06fef36efeae9fd85f0b0c3c`. It already contains the #209
+enum change and both input projects. Host 2 exported the exact tree with
+git archive. The prior local source, qualification refs and artifacts were
+preserved. The pinned application sources received no edits.
+
+On the same Intel Core Ultra 9 285K host, the verified Linux pin built
+the portable and threaded reactors and Linux development SDK. LLVM
+submodule `1e57ee22ca`, Debian LLVM 19.1.7 host tools and WASI SDK 34
+produced the full 1,788-step LLVM/cross build. Host TableGen used ten lanes,
+portable and threaded builds six and five, cross twelve; Tower unit
+compilation used one. The final packager required all backends and threads,
+regenerated the script image and collected 25 first-edit objects for the
+930-file project. All 133 embedded project sources matched the named Git
+commit. The 19 Node tests, 24 stock browser cases and two focused compiler
+tests passed. The indexed comment build compiled two units and fetched 23
+objects plus the index; a forced 503 built all 25 units with equal reactor
+hashes. This correction covers packaging and acceptance. The earlier
+standalone performance and native sanitizer experiments were retained.
+
+Both desktop and Pixel 7 Chromium ran Graph, Fast and LLVM. The shipped
+main imports scripts.score and prints 1/20/4/99. Its cold entries were
+[1,5,0]. Changing the imported return from 2 to 4 gave 1/20/6/99 and
+[0,5,0]. Returning to the host file without a source change kept those bytes
+with [0,0,0]. Traced Base64 gave 3/0, 1/2 and 0/3 entered/reused groups,
+with 0/8/12 replayed stores. In both protocols the dedicated project output
+was hidden. All three stdout and all three compiled-code panes stayed
+visible with their original DOM identity through script, restored Base64
+ZIP, stock graphics, restored ZIP and script. The graphics frame showed
+f59136ff and 112233ff at the two checked pixels on both viewports.
+
+The archived script's four accepted generations matched all 85 locked
+bytes in six backend/viewport combinations and in the extracted native
+SDK. Refusal retained the row contents and generation. Both projects'
+displayed Foundation and standalone bytecode/Wasm downloads ran on fresh
+hosts. The edited legacy save and its stdin survived reopening.
+The independent imported-helper check confirmed no entries for the
+untaken helper and five in the affected row for the reached helper.
+An older compiler selected at the execution-worker transport ran correct
+Base64 and reported its missing stream instrumentation in all three panes.
+
+**Full UI acceptance fails on this exact source.** After script generation
+3, reopening a Base64 ZIP left data-generation=3 on all three panes. It
+also survived graphics and the second ZIP restore. Disabling recording
+retained the generation; enabling it again retained the old “Full run ·
+no eligible byte-group instrumentation” title on successfully recorded
+rows. The separate older-compiler run also retained a script generation.
+All four stricter desktop/mobile metadata regression cases returned
+failures. The cause is the pinned clearStream method clearing only the
+stream receipt and title, and successful script publication leaving the
+previous title in place. The subsequent cleanup and its evidence are in
+the earlier handoff. They do not describe the behavior of 00cfc3fe.
+
+Historical Pages candidate `45b8eb0c0620578f68c98346f412ca6b92051f59`
+descends from the requested Base64 Pages `31b0c967`. Neither the source
+build nor the candidate includes later gallery releases. Its 182 recorded
+entries, both UI profiles and the real Linux defaults passed the loopback
+deployment verifier. Manifest SHA-256 is
+`8794bb7860c36949117e896fe433583a0435842e21ee25573a97fccaa9fa9558`,
+script image SHA-256 is
+`e6f45aeba1b172b0956f56a826de481090e99a525ef2af4e2ddba1e1ef232e6d`,
+and SDK archive SHA-256 is
+`9e9a61d01946b83230aa38e075372bb7dbce9019bc5f9718a31228855e08decb`.
+A bare repository seeded with only the depth-one Pages parent restored
+the exact commit and passed fsck. This is local reproduction evidence.
+The manager owns publication. Physical-phone and independent original
+source-range qualification belong to their separate checks.
 
 ### Native D3D12 perspective readback and shader package
 
@@ -175877,3 +176174,11 @@ Jenkins #211 on `00cfc3fed` passed native compilation and bootstrap agreement. T
 During review, guarded compute advanced the Pages parent from `707ded07` to `73dd6a62` and changed the editor bundle. The worker's standalone Pages candidate cannot fast-forward that release. The containing distribution must preserve the new compute provider and the per-backend graphics receipts. The custom domain at review served `14917220`, whose stock choices included “Base64” and whose editable script host still used the legacy descriptor.
 
 Source integration `5917eab0d` includes the guarded compute changes. For the Pages distribution the manager reproduced the guarded-compute parent app.js byte for byte with pinned esbuild; the parent map differs only in the path prefix of its installed node modules. A direct patch against the older bundled app failed its context check. Reapplying both sets of source-map inputs by three-way merge from their shared `707ded07` parent then succeeded. Only app.js, its source map, the pane stylesheet and the manifest differ from `73dd6a62`. The combined Pages commit is `d46dd34baedf4f18ac81d0d6f6e12bfe6f8adaeb`, manifest SHA-256 `821b6f74a21b5cb4c9ad2bb956334f4c69e18c7ee598a3e78b5c2d2cb2e7b6e6`. Every one of its 183 listed assets (113,769,885 bytes) was read from Git and independently hashed. The nine local Tower checks and 86 Playwright registrations were repeated on the merged source. The browser evidence above applies to the worker distribution. The remaining interaction to check on the combined assets is a surface-free compute submission followed by a drawing project in the same editor, including per-backend receipt ownership. Jenkins selects the artifact for the custom domain.
+
+### Switching between printed scripts and Temporal Base64 in the existing output panes
+
+Manager review of `6354d68f` verified the returned Git tip `a04ba7e9` and the coordinator packet `5e78d63843971b9b8092f18e1ec13888f65f4632ef6473669b90e184447c5ee5`. All 154 indexed files match. The packet records the public pin `00cfc3fe`. On desktop, the three panes kept script generation 4 when a saved Base64 project reopened; on Pixel 7 emulation they kept generation 3. The stock script printed 1, 20, 4 and 99 on separate lines; editing the imported helper changed the third line to 6. The Base64 append changed the correct bytes. The recorded failure concerns stale attribution in the panes.
+
+The fix clears the old script generation, stream receipt and tooltip together when another execution mode takes ownership. An accepted script revision can keep its previous rows for highlighting. All four call sites in the editor use the same reset. The merge also keeps the separate graphics-status reset. A direct check using the actual old and merged pane methods retained generation 4 in the old method and cleared it in the new method; repeated cleanup preserved stdout. Twenty focused Tower/Node tests passed with the existing Pages reactor, and both browser regression cases register on desktop and mobile. An initial scratch extraction omitted the existing perspective WGSL fixture; restoring its tracked directory resolved the single fixture error. No browser was run on the coordinator.
+
+The worker reports 30 passing browser cases for the separate qualified source `636d37d7`. Its handoff digest is `d411b16787eb7634b56c6fb87888ad6dc97daa3110151ae5cd8e38ac842f67c4`. The coordinator export verified above is the historical packet. Continuation `955ae877` requests the separate file, and release worker `69ec8158` has the checked source bundle. Original performance measurements and SDKs retain their recorded source identities. The release candidate changes the editor JavaScript and map only; the newly published shader resources, script image and compiler package are separate inputs. An unchanged cross-build of the runtime embedding tool also rescheduled six commands. The follow-up `26e93e3a` covers that depfile and its link-only inputs.

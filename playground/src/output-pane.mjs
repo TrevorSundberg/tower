@@ -44,7 +44,8 @@ export class OutputPane {
     }
     parent.append(this.root);
   }
-  clearStream() {
+  clearOutputReceipt() {
+    delete this.output.dataset.generation;
     delete this.output.dataset.stream;
     this.output.removeAttribute('title');
   }
