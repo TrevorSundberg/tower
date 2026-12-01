@@ -172251,6 +172251,152 @@ subject/checker pairs matched the expected local rejection and successful
 checker completion. In the emitted Foundation the only changed value was the
 expected message. The worker's Linux CI run still requires a containing Jenkins
 build to qualify the complete site.
+### Direct WebGPU with the published project asset contract on host 9
+
+Assignment e26c31f3 verified the 74 indexed files of the f3283a66 handoff
+(archive d513aeccdea664869ec49db1edad40b8e7d443c74dfa9c5b4e103270c1daa59c).
+The source bundle advertises refs/heads/main at f6c22161 on 1d725a41.
+Fetching HEAD failed because the bundle advertises only the named branch.
+Fetching that branch succeeded. During intake, public main advanced from
+64e99ddb to e98ff3f1 and the Pages branch advanced to 853f1bfa. The latter
+contains the independently published worker provider, repeated-Execute
+cache, and saved-ZIP stub upgrade. Replacing that implementation with the
+older bundle would withdraw those paths.
+
+The integration takes the Tower pipeline descriptor helpers from f6c22161
+and applies its render-pass scissor operation to the typed WebIDL provider
+already on main. The backend receives the existing scalar ABI; the raw
+operation takes the same live pass as the portable draw. The three public
+application entries, shaders, project packager and native providers retain
+their published source. The single-stage generated applications and their
+checked assets remain available together in the input bundle and staged
+catalog. Test the split by executing a legacy shader edit, both indirect
+bindings, the raw pass operation, a saved project, and the generated-stage
+catalog. Compare full guarded packets and perspective images against the
+previously accepted bytes. The release boundary here is a local source
+bundle and tested overlay for the rendering publisher.
+
+The checked-in Linux x64 bootstrap compiled the scissor example to a Wasm
+object. For each of the three stock applications the same bootstrap with
+one job emitted Linux x64, Windows x64 and macOS arm64 objects before and
+after adding the descriptor helpers. All nine object pairs matched. The
+first invocation without explicit object emission tried to link and reported
+a missing Scrt1.o. Repeating with --emit object selected the intended product.
+
+Against the first overlay from 877021f1, the legacy editor cases passed
+14/14. Opening all three generated projects as ZIPs worked with both the
+candidate libraries and the full f6c22161 saved libraries. Editing the
+generated compute multiplier correctly refused the draw, but the public
+provider reported only the start of its 284-byte expected range (offset 0).
+The earlier provider identified the differing count byte at offset 256.
+Use its bounds and first-difference check in the public provider and assert
+the expected and observed bytes on the frozen release overlay.
+The first native run of the comparison at `a3536ad3` passed the offscreen release and ASan step. It stopped during the window build. The Xcode command in `window-link.log` used `-c .../native_metal/Makefile -o cocoa.o`. The two Objective-C targets had separate prerequisite and recipe rules, and the recipe's first prerequisite resolved differently on the Mac. Filtering the prerequisites for the Objective-C source leaves the Makefile and headers as tracked dependencies. A manager dry run checked both compile commands against their source and output names. The archived native results SHA-256 was `666d7f6fdc00751855c7fe8535e83c18104873ab2add7bc454e7ab54e7b35a61`. This run produced no window captures or presentation timestamps. [Run 46621984559](https://github.com/TrevorSundberg/tower/actions/runs/46621984559)
+
+**Split release qualification.** Rebased renderer source fb656fe6dc24f019a04c8344e5320ec147ce98f7
+incorporates the descriptor and scissor change and the readback diagnostic.
+The scope advanced to published main a3536ad3 and Pages 660e15f2. The
+latter adds a concurrent qualification receipt to the manifest. All 153
+served asset hashes match those exercised on the preceding overlay from
+8eaff323. The overlay based on 660e15f2 preserves that receipt, the prior
+compiler identities, the complete example catalog and the saved-ZIP repair.
+Integration 3f9963e4 retains the tested source as an ancestor while taking
+the native Makefile correction from public main 10dfbda8. Browser code,
+Tower graphics sources, tests, example entries and shader bytes compare
+equal to fb656fe6. The source bundle is incremental over public main.
+Fetch the advertised bundle branch to preserve the build commit in Git.
+
+On host 9, Chromium Headless Shell 159.0.8154.6 used ANGLE Vulkan 1.4.329
+on the NVIDIA RTX 5070 Ti, driver 595.91.07, nonfallback Blackwell.
+Node 24.22.3, Playwright 1.65.1 and esbuild 0.25.12 came from the locked
+Playground environment. The i7-12700KF has 20 logical CPUs and a 9.6-core
+quota. With two Playwright workers the final graphics-projects.spec.mjs run
+passed 14/14 on desktop and Pixel 7 emulation with no skips, failures or
+retries. The command with its children took 48.549 s wall, 50.321 s user
+and 16.926 s system, maximum RSS 454412 KiB. This measures the suite.
+The previously accepted direct-versus-recorder benchmarks were reused.
+
+The ordinary editor executed the published named flat entries, the uniform
+entries at binding 1 and raw setScissorRect on the actual pass. Widening
+the scissor from 16 to 32 changed the second probe from 112233ff to
+f59136ff. ZIP Open of a project built from the prior d71bbbd7 libraries
+preserved its edited main and draw.wgsl, including the active shader after
+reload. The compute group bound four bytes at offset 256, and the render
+group bound four bytes at binding 1. The edited compute shader produced
+the accepted zero packet on Open and after reload. Repair reproduced the
+complete three-vertex packet and e15428ff uniform pixel. The ordinary
+saved-program comparison exercised the raw command-encoder copy in Graph,
+Fast and Wasm. A clean context used the published selector for the four
+seed-one/seed-zero packet comparisons on desktop and mobile emulation.
+Each 284-byte mapped packet matched the d5b14635 fixture and the f3283a66
+capture. The eight 8192-byte original, edited, restored and recovered images
+matched their independent references and f3283a66 captures byte-for-byte.
+
+All three exact f3283a66 generated file sets also opened as ZIPs, once with
+the candidate libraries and once with the reconstructed original 158-asset
+stage's libraries. Both sets rendered the flat, binding-0 uniform, bound
+vertex and perspective cases. Editing the generated multiplier to zero
+reported the differing byte at 256, expected 3 and received 0. Repair
+restored the uniform frame. Original and edited generated perspective
+hashes matched the accepted images. The source and catalog for the later
+asset migration accompany the evidence; the shipped catalog stays on
+the qualified native contracts.
+
+The native comparison lists 299 identical application, asset, loader,
+provider and packaging files versus 10dfbda8. The common gpu.tower adds the
+two descriptor helpers; the prior ABI declarations and all nine emitted
+guest objects match. The Windows inputs compared against f8dff50b cover
+the shared indirect program exercised by the earlier WARP software-adapter
+job. The Metal programs, shader inputs, generation rules and frame provider
+match the earlier 42d84a17 run. Later native Cocoa control, Makefile,
+orchestration and documentation edits are enumerated separately. The
+earlier AppleParavirtGPU run completed the command buffers and matched
+the acquired images, but all four presentation checks reported dropped
+frames and the workflow failed. The existing Vulkan 8c4d2d31 input set
+also compares equal. Host 9 exercised browser WebGPU; native Vulkan,
+Windows and Mac graphics devices were not rerun for this split. The v1 CPU
+oracle and row-copy blobs at 3dd5f11f matched eafff14f and 18284e64,
+respectively. Their prior pitch-12, guard and refusal evidence applies.
+[Windows WARP run](https://github.com/TrevorSundberg/tower/actions/runs/46581085202) ·
+[Mac drawable and presentation results](https://github.com/TrevorSundberg/tower/actions/runs/46613424019).
+
+A two-unit Tower boundary fixture passed Linux x64 ASan with leak detection
+using LLVM 19.1.7 and its matching compiler-rt runtime. It calls both
+descriptor helpers and checks the entry names, stream fields and returned
+handles in the scalar provider. The initial library fixture's top-level
+state was refused. The corrected fixture uses borrowed stack values.
+A trial with the system GCC ASan runtime hit a recursive startup signal and
+was terminated. The evidence retains the log, successful link map and
+instrumentation. This serial ABI check does not exercise Chromium, device
+drivers or GPU memory under sanitizers. No native worker transport changed;
+Tower source-level UBSan and instrumented WebGPU execution remain uncovered.
+Physical mobile execution and native presentation work retain their prior
+status.
+
+The mechanical reproduction commands and raw reports are in the worker
+packet. Build the asset packager from the checked bootstrap, archive Pages
+660e15f2, bundle the two consuming workers with esbuild, copy gpu.tower
+and the WebGPU browser provider, and run package_playground_assets on that
+directory. The final manifest SHA-256 is
+cd6b3048db934509173a9510eb82d9b4660e8e8f2186550378a11d03113a625f.
+The six changed assets and manifest are the exact tested overlay, SHA-256
+968e25545242d88cae113bc281a44cfc2be4c56e5113759d9e921e12f970b0ee.
+Applying it to a fresh base archive reproduced the tested directory exactly.
+The ordinary loopback deployment verifier passed both profiles in 39.210 s.
+The manager owns atomic publication, the hosted check and Jenkins.
+
+Final public main 7214b2a8 adds the same-display Mac SDK pixel and dropped
+presentation receipts. Its renderer and browser inputs equal 10dfbda8.
+The integration retains fb656fe6, the build-source commit named in the exact
+tested overlay on Pages 660e15f2. The original f6c22161 qualification bundle
+is included with the handoff for the later atomic asset migration.
+
+### Release review of the direct WebGPU provider with portable project assets
+
+For assignment `e26c31f3`, the manager checked all 125 indexed files in the returned archive (SHA-256 `970ea6c099782dadb6cf281bbd3d8e131b4eefe9fef8372c89c86aeb504b0a96`). The public implementation at `52e0c38e` already issues worker-realm WebGPU calls. This change adds Tower pipeline descriptors, a raw call to set the scissor on the active render pass, and an exact-byte readback diagnostic. The shipped catalog and shader files compare equal to the previous Pages parent. The 14 editor tests passed on an RTX 5070 Ti across desktop Chromium and Pixel 7 emulation. The manager compared eight complete perspective frames with the separately retained browser captures and seven guarded readbacks with the published Tower fixtures, including the saved project's reload and repair.
+
+The manager reconstructed the worker's exact deployment tree on `660e15f2`, checked all 153 asset digests and matched the bundled JavaScript sources in both worker source maps and both installed Tower files against the integrated checkout. Its manifest is `cd6b3048db934509173a9510eb82d9b4660e8e8f2186550378a11d03113a625f`. The merge retains the recorded source `fb656fe6` in main's ancestry. The rebuilt Linux descriptor fixture passed through a separate provider object using the checked bootstrap and the retained Bookworm linker. The control host lacks a system C driver and the newer bundled linker requires glibc 2.38. No browser run was repeated on the control host. A distinct follow-up checks whether an earlier frame's readback expectations survive a second presentation in the same guest execution.
+
 ### Editor badges from the resolved script import graph
 
 On host 11, assignment `71aebad4` started at `e98ff3f1`, which contains

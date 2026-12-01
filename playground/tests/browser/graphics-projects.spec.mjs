@@ -1,5 +1,6 @@
 import {test, expect} from '@playwright/test';
 import png from 'pngjs';
+import {readFile} from 'node:fs/promises';
 import {loadPerspectiveReference, renderPerspectiveReference} from './perspective-reference.mjs';
 import {observeFareReplies} from './pending-fare-reply.mjs';
 import {expectRows, openTemporalFixture} from './temporal-rows.mjs';
@@ -76,6 +77,21 @@ async function checkPixels(canvas, points, colors) {
   }, {timeout:45000}).toEqual(colors);
 }
 
+test('a borrowed WebIDL render pass clips the shared Tower draw', async ({page}) => {
+  const source = await readFile(new URL('../../../scaffolding/examples/playground_webgpu/scissor.tower', import.meta.url), 'utf8');
+  await page.goto('/');
+  await expect(page.locator('#status')).toContainText('Complete');
+  await page.locator('#auto-execute').uncheck();
+  await select(page, 'gpu_indirect');
+  await changeSource(page, await outputText(page, 'editor'), source);
+  await page.locator('#execute').click();
+  const canvas = page.locator('#graphics-canvas');
+  await checkPixels(canvas, [[0.125,0.25],[0.375,0.25]], ['f59136ff','112233ff']);
+  await changeSource(page, '0, 0, 16, 32', '0, 0, 32, 32');
+  await page.locator('#execute').click();
+  await checkPixels(canvas, [[0.125,0.25],[0.375,0.25]], ['f59136ff','f59136ff']);
+});
+
 test('graphics projects diagnose an unavailable WebGPU adapter in the playground', async ({page}) => {
   test.setTimeout(120000);
   await page.goto('/');
@@ -115,6 +131,18 @@ test('edited Tower draws appear on the shared canvas', async ({page}, info) => {
   await execute.click();
   const triangle = [[0.25,0.25],[0.75,0.75]];
   await checkPixels(canvas, triangle, ['f59136ff', clear]);
+  await page.locator('#file-tree button[data-path="draw.wgsl"]').click();
+  await changeSource(page, 'count * 3u', 'count * 0u');
+  await execute.click();
+  await checkPixels(canvas, triangle, [clear, clear]);
+  await expect(page.locator('#project-output')).toContainText('0 vertices');
+  await page.reload();
+  await expect(page.locator('#filename')).toHaveText('draw.wgsl');
+  await expect.poll(() => outputText(page, 'editor')).toContain('count * 0u');
+  await execute.click();
+  await checkPixels(canvas, triangle, [clear, clear]);
+  await changeSource(page, 'count * 0u', 'count * 3u');
+  await page.locator('#file-tree button[data-path="main.tower"]').click();
   await changeSource(page, 'first_vertex: u32 = 0', 'first_vertex: u32 = 4');
   await execute.click();
   await checkPixels(canvas, triangle, ['c1f6c6ff', clear]);
