@@ -170638,3 +170638,45 @@ For the next run the Cocoa observer registers the SDK presentation handler on th
 Run 46583747005 at 4b6bd6b7 reproduced the offscreen release hashes. On the window the presentation callback ran with a zero timestamp and AppKit reported visible=1, unoccluded=0. The first draw completed on the GPU but the compositor dropped it. The single-frame window now requests foreground ordering and processes AppKit events before acquiring the drawable so that the first frame can be displayed. The timestamp and pixel requirements remain in force.
 
 The archived linker transcript identified the missing symbol as __asan_version_mismatch_check_v8 in both Mach-O sanitizer objects produced by the Linux LLVM instrumentation pass. The updated qualification transfers the optimized Tower IR with sanitize_address attributes and lets the Mac's own Xcode instrument it and supply the runtime. Each instrumented object must import sanitizer memory-access checks before the program links. The optimized release objects and expected pixels retain their existing build path. [Native diagnostics](https://github.com/TrevorSundberg/tower/actions/runs/46583747005)
+
+### Rebinding the first generated local read in the browser LLVM backend
+
+Host 2, assignment 7d1220f4, verified both predecessor packets and rebuilt
+the e436778a parameter trial on the 895-source recipe eac2ff26. The raw
+reader rows identify slot 4 of 11 in both units. The interpreter calls the
+temporary `control value 201.0` and evaluation calls it `control value 194.0`.
+This opt-in Tower overlay follows the executed parameter lookup through
+`sem_control_local` in Lower. The local occupies the function frame and the
+body's lexical locals list. The body's first item initializes it. The left
+operand of the next item's inequality reads it. LLVM creates the function's
+alloca, addresses the checked parameter and emits the initializing store
+before addressing the local in the same basic block. The trial expires its
+LLVM cursor at block exit. Accepted rows contain the existing owned parameter
+history and scalar local coordinates. The coordinator clears all temporary
+entity references before transferring the rows to the source session.
+
+The minimal same-width comment selected a new declaration and allocation
+at frame offset 16. Replacing header padding with an extra pointer parameter
+kept the operand position and parameter receipt, moved the temporary from
+slot 4 to 5 and raised the offset to 20. The local reader rejected the old
+slot. Forcing that slot into the actual load selected the successor's null
+peer parameter and returned 0 for an input whose fresh guest returned 11.
+Changing only the initializer from node to peer also rejected the local
+receipt even with slot 5 unchanged. The first subsequent uncovered load
+reads the boolean comparison result at slot 5 of 11 in the original body.
+
+At each of one and four lanes, the prime, comment and insertion matched
+independent cold builds on both raw reader IRs, all 25 objects, three reactor
+hashes and both guest outputs. Each of four compiler-entry inputs matched
+fresh and archived output on all 399 ordered trap locations. The two
+readers entered the sibling's Body and Lower once each per genuine edit.
+Interpreter totals remained 649/457 and evaluation 481/376. On the same
+Intel Core Ultra 9 285K allocation, the one/four-lane comment took 2079/1602
+ms with this trial and 2158/1453 ms with the parameter trial. The insertion
+took 6578/5371 versus 6357/5225 ms. Each cell is one traced observation.
+Production adoption would require saved compilation work and a repeatable
+benefit. The [full report, source and reproduction commands](research/browser_local_receipt/README.md)
+record the controls, CPU/RSS, next read and instrumentation limits.
+The browser cancellation left zero worker targets. The invalid edit
+preserved the guest and reported the same byte 37408 as stock. Immediate
+repair and the guard with a nominal parameter matched the cold products.

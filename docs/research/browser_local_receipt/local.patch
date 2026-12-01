@@ -1,0 +1,232 @@
+--- a/compiler/semantic_control.tower
++++ b/compiler/semantic_control.tower
+@@ -190,9 +190,12 @@
+         value.global = true;
+     }
+     if !sem_push_checked(c, &owner.items, entity) { return default; }
++    receipt_generated(c.program.root, c.current, block, entity, initial);
+     return entity;
+ }
+
++extern fn receipt_generated(root: void*, function: void*, block: void*, entity: void*, initial: void*): void;
++
+ fn sem_control_branch(c: SemanticContext*, block: void*, condition: void*, body: void*): void* {
+     if !sem_ok(c) { return null; }
+     var entity = sem_control_node(c, block, KIf);
+--- a/backend/lowering.tower
++++ b/backend/lowering.tower
+@@ -668,16 +668,18 @@
+     return LLVMBuildZExt(b.builder, compare, b.i8, "");
+ }
+
+-fn backend_store(b: Backend*, destination: void*, value: void*): void {
++fn backend_store(b: Backend*, destination: void*, value: void*): void* {
+     var store = LLVMBuildStore(b.builder, value, destination);
+     LLVMSetAlignment(store, 1);
++    return store;
+ }
+
+ fn backend_assign(b: Backend*, target: void*, value: void*): void {
+     // Capture the destination before any RHS side effects.
+     var destination = backend_address(b, target);
+     var result = backend_expression(b, value);
+-    backend_store(b, destination, result);
++    var store = backend_store(b, destination, result);
++    receipt_stored(b, target, value, destination, store);
+ }
+
+ fn backend_terminated(b: Backend*): bool {
+@@ -690,6 +692,7 @@
+     var i: usize = 0;
+     loop {
+         if i == n.items.length {
++            receipt_scope_end(b, entity);
+             return;
+         }
+         var item = sem_get(n.items.data[i]);
+@@ -1105,6 +1108,7 @@
+                 LLVMSetAlignment(slot, convert(u32, semantic_alignment(&local.type)));
+             }
+             backend_require(b, vector_push(&b.locals, slot));
++            receipt_allocated(b, n.locals.data[j], slot);
+             j++;
+         }
+         j = 0;
+@@ -1169,3 +1173,6 @@
+
+ extern fn receipt_backend_function(b: Backend*, owner: void*, functions: void**, count: usize): void;
+ extern fn receipt_backend_binding(b: Backend*, operand: void*, value: FoundationNode*): void*;
++extern fn receipt_allocated(b: Backend*, declaration: void*, slot: void*): void;
++extern fn receipt_stored(b: Backend*, target: void*, rhs: void*, destination: void*, store: void*): void;
++extern fn receipt_scope_end(b: Backend*, block: void*): void;
+--- a/backend/source_session.tower
++++ b/backend/source_session.tower
+@@ -19,6 +19,7 @@
+ import .compiler.foundation_tags;
+ import disassembly;
+ import observation_types;
++import bindings;
+ import .library.temporal_history;
+
+ extern fn puts(text: u8*): i32;
+@@ -30,6 +31,7 @@
+ extern fn frontend_modules_source_base(environment: void*, index: usize): usize;
+ extern fn frontend_modules_source_length(environment: void*, index: usize): usize;
+ struct TrialCounts {
++    local: LocalTrial;
+     environment: void*; rows: vector(ParameterRow); active: ParameterRow*; source: BackendSource*; owner: void*; first_gap: bool;
+     parse_entries: usize; tables: usize; builds: usize; checked: usize;
+     body: usize; lower: usize; ir: usize; emit: usize; dispose: usize;
+@@ -409,6 +411,9 @@
+ // One row per function's first executed lexical load bounds the experiment.
+ struct ParameterShape { slot: usize; scalar: u32; pointers: u32; pointer_bytes: u32; }
+ struct ParameterRow {
++    local_slot: usize; local_offset: usize; scope_slot: usize;
++    // Only populated in the candidate, while its graph is live.
++    generated: void*; scope: void*;
+     module: vector(u8); function_name: vector(u8); relative: usize;
+     history: TemporalHistory*; input: TemporalWrite;
+     // Candidate-only borrows. Clear before transferring to the accepted owner.
+@@ -429,6 +434,7 @@
+ fn receipt_commit(source: BackendSource*, trial: TrialCounts*): void {
+     foreach(var &r in &trial.rows) {
+         r.owner = null; r.binding = null; r.operand = null; r.start = 0;
++        r.generated = null; r.scope = null;
+     }
+     receipt_close(&source.accepted);
+     source.accepted = trial.rows; trial.rows = default;
+@@ -502,6 +508,7 @@
+     if b.observation.event != trial_backend { return; }
+     var t = bits(TrialCounts*, b.observation.context);
+     t.active = null; t.owner = owner; t.first_gap = false;
++    t.local = default;
+     var f = sem_get(owner);
+     if f.index >= t.rows.length { return; }
+     var r = &t.rows.data[f.index];
+@@ -528,6 +535,9 @@
+     var t = bits(TrialCounts*, b.observation.context);
+     var r = t.active;
+     if r == null || r.operand != operand {
++        if r != null && t.local.consumer == operand && operand != null {
++            return receipt_local_read(b, t, r, operand, value);
++        }
+         if !t.first_gap {
+             probe_record("uncovered_address",t.owner,operand,value.binding,convert(usize,value.kind),convert(usize,sem_get(value.binding).kind));
+             var target = sem_get(value.binding);
+@@ -554,6 +564,10 @@
+             break;
+         }
+         var old = receipt_replace(prior,r.history.bytes);
++        t.local.old_slot = prior.local_slot;
++        t.local.old_offset = prior.local_offset;
++        t.local.old_scope_slot = prior.scope_slot;
++        t.local.same_parameter = old != 0;
+         probe_record(old == 0 ? "receipt_reject" : "receipt_replay",t.owner,operand,r.binding,old,prior.history.reruns);
+         // Accepted state survives any later backend failure.
+         receipt_require(receipt_replace(prior,prior.history.captures.data) != 0);
+@@ -564,6 +578,105 @@
+     receipt_require(selected > 0 && selected <= f.parameters.length);
+     var rebound = f.parameters.data[selected - 1];
+     receipt_require(rebound == value.binding);
++    t.local.parameter_read = true;
+     probe_record("address_parameter",t.owner,operand,rebound,selected - 1,sem_get(rebound).index);
+     return rebound;
+ }
++
++// The relation covered here is body.items[0] initialized by the checked
++// parameter, then body.items[1].value.left reading that snapshot. All graph
++// and LLVM handles in this cursor belong to the current compilation.
++struct LocalTrial {
++    consumer: void*; allocation: void*; store_block: void*;
++    parameter_read: bool; same_parameter: bool;
++    old_slot: usize; old_offset: usize; old_scope_slot: usize;
++}
++
++export fn receipt_generated(root: void*, function: void*, block: void*, entity: void*, initial: void*): void {
++    if root == null || function == null { return; }
++    var observer = &compiler_world_grammar(compiler_node_world(root)).observer;
++    if observer.event != trial_grammar { return; }
++    var t = bits(TrialCounts*, observer.context);
++    var f = sem_get(function);
++    if f == null || f.kind != KFunction || block != f.body || f.index >= t.rows.length { return; }
++    var r = &t.rows.data[f.index];
++    if r.owner != function || r.operand != initial || r.history == null { return; }
++    var scope = sem_get(block);
++    if scope.items.length != 1 || scope.items.data[0] != entity || scope.locals.length == 0 { return; }
++    var index = scope.locals.length - 1;
++    if scope.locals.data[index] != entity { return; }
++    r.generated = entity; r.scope = block; r.scope_slot = index;
++    probe_record("generated",function,block,entity,sem_get(entity).index,index);
++    probe_record("initializer",function,entity,initial,sem_get(entity).byte_offset,r.relative);
++}
++
++fn local_parameter_type(value: FoundationNode*, parameter: FoundationNode*): bool {
++    return value.type.scalar == parameter.type.scalar && value.type.pointers == parameter.type.pointers
++        && value.type.pointer_bytes == parameter.type.pointer_bytes && value.type.record == null;
++}
++
++export fn receipt_allocated(b: Backend*, declaration: void*, slot: void*): void {
++    if b.observation.event != trial_backend { return; }
++    var t = bits(TrialCounts*, b.observation.context);
++    var r = t.active;
++    if r == null || r.generated != declaration || slot == null { return; }
++    var f = sem_get(t.owner);
++    var scope = sem_get(r.scope);
++    var d = sem_get(declaration);
++    if f.body != r.scope || scope.kind != KBlock || scope.items.length < 2 || scope.items.data[0] != declaration
++        || r.scope_slot >= scope.locals.length || scope.locals.data[r.scope_slot] != declaration
++        || d.kind != KDeclare || d.global || d.value != r.operand || d.index >= f.locals.length
++        || f.locals.data[d.index] != declaration || d.index >= b.locals.length || b.locals.data[d.index] != slot { return; }
++    var initial_value = sem_get(d.value);
++    var parameter = sem_get(r.binding);
++    var next = sem_get(scope.items.data[1]);
++    if initial_value.kind != KOperand || initial_value.constant || initial_value.binding != r.binding || !local_parameter_type(initial_value,parameter)
++        || !local_parameter_type(d,parameter) || next.kind != KDeclare || next.value == null { return; }
++    var binary = sem_get(next.value);
++    if binary.kind != KBinary || binary.op != ONe || binary.left == null { return; }
++    var use = sem_get(binary.left);
++    if use.kind != KOperand || use.constant || use.binding != declaration || !local_parameter_type(use,parameter) { return; }
++    t.local.consumer = binary.left;
++    t.local.allocation = slot;
++    probe_record("allocated",t.owner,slot,declaration,d.index,scope.items.length);
++}
++
++export fn receipt_stored(b: Backend*, target: void*, rhs: void*, destination: void*, store: void*): void {
++    if b.observation.event != trial_backend { return; }
++    var t = bits(TrialCounts*, b.observation.context);
++    var r = t.active;
++    if r == null || r.generated != target || t.local.consumer == null { return; }
++    receipt_require(rhs == r.operand && t.local.parameter_read && destination == t.local.allocation && store != null);
++    t.local.store_block = LLVMGetInsertBlock(b.builder);
++    probe_record("stored",t.owner,store,target,bits(usize,destination),bits(usize,t.local.store_block));
++}
++
++fn receipt_local_read(b: Backend*, t: TrialCounts*, r: ParameterRow*, operand: void*, value: FoundationNode*): void* {
++    var edge = &t.local;
++    var declaration = sem_get(r.generated);
++    receipt_require(value.binding == r.generated && edge.store_block != null && edge.store_block == LLVMGetInsertBlock(b.builder));
++    var selected = declaration.index + 1;
++    if edge.old_slot != 0 {
++        var valid = edge.same_parameter && edge.old_slot == selected && edge.old_offset == declaration.byte_offset
++            && edge.old_scope_slot == r.scope_slot;
++        probe_record(valid ? "local_replay" : "local_reject",t.owner,operand,r.generated,edge.old_slot,selected);
++        if valid { selected = edge.old_slot; }
++    }
++    var f = sem_get(t.owner);
++    receipt_require(selected > 0 && selected <= f.locals.length);
++    var rebound = f.locals.data[selected - 1];
++    receipt_require(rebound == value.binding && b.locals.data[sem_get(rebound).index] == edge.allocation);
++    probe_record("local_read",t.owner,operand,rebound,selected - 1,bits(usize,b.locals.data[sem_get(rebound).index]));
++    r.local_slot = selected; r.local_offset = declaration.byte_offset;
++    edge.consumer = null;
++    return rebound;
++}
++
++export fn receipt_scope_end(b: Backend*, block: void*): void {
++    if b.observation.event != trial_backend { return; }
++    var t = bits(TrialCounts*, b.observation.context);
++    var r = t.active;
++    if r == null || block != r.scope { return; }
++    probe_record("scope_end",t.owner,block,r.generated,r.local_slot,bits(usize,t.local.allocation));
++    t.local = default;
++}
