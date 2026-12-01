@@ -1031,8 +1031,10 @@ pass the full Linux build continues through WASI, bootstrap IR/object agreement,
 linking, Node, Playwright and deployment validation.
 See [compiler sanitizer checks](../docs/compiler_sanitizer_checks.md).
 
-Native CTest shares the native lane's job budget. A case with a named compiler
-width reserves that many CTest slots, and aggregate cases run alone. The full
+At CTest entry the native lane uses its reservation plus slots already returned
+by finished sanitizer lanes. At width two the first returned slot starts native.
+Standalone `check_core native` uses `TOWER_BUILD_JOBS`. A case with a named
+compiler width reserves that many CTest slots, and aggregate cases run alone. The full
 build prints the duration and result of each Playwright case by device profile.
 For timing comparisons, pin the checkout and site artifacts, run one experiment
 at a time on the executor, and record the build caches used, worker counts and
