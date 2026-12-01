@@ -55,6 +55,35 @@ async function sourceDigest(files) {
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
   return Array.from(hash,byte => byte.toString(16).padStart(2,'0')).join('');
 }
+// ZIP exports have fresh IDs. Match the complete published shader set, then
+// check the replacement against the Tower stages qualified with that set.
+const stockShaderReleases = new Map([
+  ['8277922d0205e76fe32dfc7001dd6741ff8a2b9eb288ea9b979462ab484f358a', ['example:gpu_indirect', '407220b86c89ce3239e27d3d99d56aff189b8daa257714ca702a50c38a38bf17']],
+  ['1b8278df162cf5d5e4ad7ac01ca2b453e387f168939e3a73509a0f1c044b83dd', ['example:gpu_vertex_color', 'ac05f1c8cd2996547ef34e7390954756206fbc8b014b1f1ca417d36ebf15cf00']],
+  ['abeeeed8b5e1b4f85f9336737f78846405b55fa25f19ecc0d4a6f1169c0a01ee', ['example:gpu_perspective', '0436d236847c734ab1911d4a9dbdbff9cbe486395f7c61ad0562041d604ab777']],
+]);
+const byPath = (a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0;
+export async function migrateStockGpuShaders(project, exampleSources) {
+  const shaders = project.files.filter(file => /\.wgsl$/i.test(file.path));
+  if (!shaders.length || !globalThis.crypto?.subtle || !project.builtins['library/graphics/gpu']) return false;
+  const release = stockShaderReleases.get(await sourceDigest(shaders.sort(byPath)));
+  if (!release) return false;
+  const [id, digest] = release, catalog = exampleSources.get(id);
+  if (!catalog?.has('main.tower') || !catalog.has(shaders[0].path.slice(0, -5) + '.shader.json')) return false;
+  const stages = Array.from(catalog, ([path, text]) => ({path, text})).filter(file => file.path !== 'main.tower');
+  if (await sourceDigest([...stages].sort(byPath)) !== digest) return false;
+
+  // Keep the first Tower source as the application entry. A conflicting user
+  // file or directory leaves the whole project available to open and export.
+  const files = project.files.filter(file => !file.path.endsWith('.wgsl'));
+  if (!files.some(file => file.path.endsWith('.tower'))) return false;
+  const next = {...project, files:[...files, ...stages]};
+  if (shaders.some(file => file.path === project.active)) next.active = project.active.slice(0, -5) + '.shader.json';
+  try { validateProject(next); } catch { return false; }
+  project.files = next.files;
+  project.active = next.active;
+  return true;
+}
 // Only the two byte-identical source files from the previous catalog move.
 // Preserve user code, stdin, links, grammar and other saved settings.
 export async function refreshStockSources(project, files) {
@@ -62,24 +91,6 @@ export async function refreshStockSources(project, files) {
   if (await sourceDigest(project.files) !== 'd53b37ce77e71adc7249415076c563a83c94ae57c807bcf398d62e8285b5b577') return false;
   if (project.active === 'stdin_groups.tower') project.active = files[0].path;
   project.files = files;
-  return true;
-}
-// Update the original stock shader bundles as a unit. A user's edits to
-// either their host or shader files keep the entire compatible snapshot.
-const previousGraphicsSources = new Map([
-  ['example:gpu_indirect','89733cd6c847cc5167180ddb2fcab01a9f4429069ac7523fd9d85d8845a18170'],
-  ['example:gpu_vertex_color','5c89537ca8a35e9222ee2c36d801efed80e92236359428f6833dd4164435cdfe'],
-  ['example:gpu_perspective','749e176061ab46bd383bbcd3e80628b54389b7952be63a883ee77203dfefd8a7'],
-]);
-export async function refreshGraphicsSources(project, {files, name, stdin, runtime}) {
-  const prior = previousGraphicsSources.get(project.id);
-  if (!prior || project.runtime !== runtime || project.name !== name || (project.stdin ?? '') !== (stdin ?? '') ||
-      Object.keys(project.links ?? {}).length || Object.keys(project.builtins).length !== Object.keys(project.baseline ?? {}).length ||
-      Object.entries(project.builtins).some(([name,text]) => text !== project.baseline?.[name]) ||
-      !globalThis.crypto?.subtle || await sourceDigest(project.files) !== prior) return false;
-  project.files = files.map(file => ({...file}));
-  if (!project.active.startsWith('.tower/') && !project.files.some(file => file.path === project.active))
-    project.active = files[0].path;
   return true;
 }
 export function newProject(name, builtins, files = [{path:'main.tower', text:'import tower;\n\nprint(42);\n'}]) {

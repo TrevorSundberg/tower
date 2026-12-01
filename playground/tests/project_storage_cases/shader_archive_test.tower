@@ -1,0 +1,38 @@
+import session;
+
+extern fn storage_perspective_shader(name: u8*): void;
+extern fn storage_migrate_shaders(): void;
+
+fn reopen_shaders(): void {
+    storage_create("Renamed scene");
+    storage_activate("fragment.wgsl");
+    storage_export();
+    import_archive();
+    require_success();
+    storage_migrate_shaders();
+    while storage_busy() {}
+}
+
+test() {
+    storage_file("main.tower", "// edited guest");
+    storage_perspective_shader("fragment.wgsl");
+    storage_perspective_shader("vertex.wgsl");
+    reopen_shaders();
+    assert(archive_count("files") == 5, "Replace the two stock stages");
+    check_text(archive_file_text(0), "// edited guest", "Keep the application entry and edit");
+    check_text(archive_field("active"), "fragment.shader.json", "Select the replacement declaration");
+
+    storage_file("smooth_vertex.tower", "// user file");
+    reopen_shaders();
+    assert(archive_count("files") == 4, "Keep all four files on collision");
+    check_text(archive_file_text(3), "// user file", "Preserve conflicting file");
+    check_text(archive_field("active"), "fragment.wgsl", "Preserve the active file");
+
+    storage_clear_files();
+    storage_file("main.tower", "// edited guest");
+    storage_perspective_shader("vertex.wgsl");
+    storage_file("fragment.wgsl", "// custom shader");
+    reopen_shaders();
+    assert(archive_count("files") == 3, "Keep custom shader set intact");
+    check_text(archive_file_text(2), "// custom shader", "Preserve custom shader text");
+}
