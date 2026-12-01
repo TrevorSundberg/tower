@@ -25,6 +25,7 @@ struct VkGpuEntry {
     name: u8*; stage: u32; file: u8*; bytes: usize; sha256: u8*;
     varying: VkGpuVarying; formats: u32[FrameMaxStreams]; stream_count: u32;
     uniform: bool; guest_binding: u32; native_binding: u32;
+    varying_location: u32;
 }
 struct VkGpuAsset { name: u8*; entries: VkGpuEntry*; count: usize; }
 struct VkGpuBufferOwner { allocation: BoundBuffer; size: u64; usage: u32; next: VkGpuBufferOwner*; }
@@ -190,7 +191,14 @@ fn vk_gpu_format(format: u32): u32 {
 
 fn vk_gpu_create_render(f: VkGpuFrame*, owner: VkGpuPipelineOwner*, streams: GpuVertexStream*, count: usize): bool {
     var v = owner.vertex; var frag = owner.fragment; var p = &owner.native;
-    if v.varying != frag.varying || count != convert(usize, v.stream_count) || count > convert(usize, FrameMaxStreams)
+    if v.varying != frag.varying || (v.varying != VkGpuVarying.None && v.varying_location != frag.varying_location) {
+        return vk_failure("incompatible Vulkan vertex output and fragment input varying type or location");
+    }
+    if v.varying != VkGpuVarying.None && (v.varying_location >= f.limits.maxVertexOutputComponents / 4
+        || frag.varying_location >= f.limits.maxFragmentInputComponents / 4) {
+        return vk_failure("Vulkan varying location exceeds the selected device interface limits");
+    }
+    if count != convert(usize, v.stream_count) || count > convert(usize, FrameMaxStreams)
         || (count != 0 && streams == null) { return vk_failure("incompatible Vulkan shader interface or stream count"); }
     var bindings: VkVertexInputBindingDescription[FrameMaxStreams];
     var attrs: VkVertexInputAttributeDescription[FrameMaxStreams];

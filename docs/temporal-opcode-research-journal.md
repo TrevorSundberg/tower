@@ -177858,3 +177858,112 @@ checked entry in Tower and declare the stage there, with workgroup dimensions
 or binding metadata where needed. Target selection and generated package
 receipts would still be needed. Preserve the meaning of saved projects with
 multiple entries when changing discovery. This is a design direction.
+### Explicit locations on the checked flat u32 stage interface
+
+Worker 5871cd97 on host 9 started at `75ba644f`, a descendant of
+`6627726f`. The supplied 7272fc87 archive (`9056fab9…`) and all four
+manifest members passed SHA-256 checks. Its instance vertex and fragment
+use location 0. The retained 720×450 frames exercise first vertex 4,
+first instances 0 and 7, and counts 1 and 3. Their complete images and
+guarded indirect packets are the references for the location-15 runs.
+
+The stage writer previously emitted a literal zero at the varying in both
+target languages. The Vulkan project manifest compared only the varying
+type. The proposed change consumes nominal, staged metadata on the selected
+export and checks the location of the hash-pinned entries at pipeline
+creation. The fragment color attachment keeps its independent location.
+
+**Implementation and pin.** Implementation `b1d8f2155f894f24196651936412fc3306512e35`
+is based on main `5a6f7576b1c6bb037eef1c2fe50aa487e43b26ed`. Import
+`library.graphics.flat_location` and apply `[flat_location(15)]` to the
+exported `vertex` and `pixel` declarations. The checked writer reads the
+staged attribute by the nominal record bound to the reserved foreign witness.
+A different record with the same spelling and fields left the location at
+zero. Both canonical Foundation files recompiled to the original modules.
+[Stage declarations and CLI commands](../scaffolding/examples/shader_indirect/README.md#selecting-a-flat-stage-location)
+
+| Artifact | Device entry | Bytes | SHA-256 |
+| --- | --- | ---: | --- |
+| Vulkan 1.1 vertex SPIR-V | main | 1044 | d16fd4ee99021bf9a7736a23d292b445835dbed685179200bd17c50c884c8426 |
+| Vulkan 1.1 fragment SPIR-V | main | 472 | 26516043f953825a25143686d504dd24e1a84e846143c1bec7efa9c9f67310e0 |
+| Generated WebGPU vertex WGSL | vs | 740 | 2c274352508cfd1a6d3cbf7a5983247385f1da72ccae0e1f2a980e7b8b67e4f5 |
+| Generated WebGPU fragment WGSL | fs | 203 | 936f063bed5408b92a7dd2ebbbad841a24e6001854e2120f33179403ce417a23 |
+
+SPIRV-Tools validated both stages. The vertex has VertexIndex, InstanceIndex,
+Position and a Flat Location 15 u32 output. The fragment consumes that
+input and writes attachment 0. The generated WebGPU vertex has both index
+builtins and zero streams. The fragment computes packed RGB from its flat
+input. The project WebGPU host rejected `vs outputs flat u32 at 15, fs
+requires flat u32 at 0` before recording. Dawn independently rejected the
+pair. Vulkan's project pipeline rejected the mismatch before module creation
+or submission and loaded both pinned files for the matched pair. The WebGPU
+package restored both entry contracts from the verified registry. Forged
+contract data in the archive did not change the restored contracts.
+
+**On-device acceptance.** Vulkan selected NVIDIA GeForce RTX 5070 Ti
+(10de:2c05, UUID f155013d8af2ba5958e4e2ec1a6b3367), NVIDIA 595.91.07.
+Chromium headless shell 159.0.8154.6 selected the same non-fallback adapter
+through Dawn Vulkan and reported maxInterStageShaderVariables 28. Each
+frame used 516 direct and four indirect draws. The direct columns include
+first vertex 4 at first instances 0 and 7. Three overlapping instances
+expose the final instance including base 7 plus 2. Native compute updated
+the indirect vertex count. WebGPU uploaded the verified packet with
+indirect-first-instance enabled. Vulkan fences signaled before coherent
+readback, with zero validation warnings or errors. WebGPU awaited queue
+completion and mapped the copy. Every pixel in every frame matched the
+retained captures and the independently replayed Tower CPU oracle.
+
+| Instances | Native Vulkan, WebGPU and CPU RGBA8 (1,296,000 bytes) | Native guarded packet (284 bytes) |
+| ---: | --- | --- |
+| 1 | b847f63d2374096ad5ab84c2850ce000f44b7c1dab38903fe8163b39cbf9b70c | 61ffc1df4399c3f6ef6498b6132b1094bb7f292183d1ab89d3fdf152df78cc0d |
+| 3 | e87c09d7a448c5b095a9a9c457eb12b7e279186f5fc8751d1869bc917be77d49 | 76106d1cd18145f4a5f64b71f8d36d4ad3e2e267a3b0442705105400f1cabbc1 |
+
+The readback oracle and row copier matched the retained SHA-256 pins from
+`3dd5f11f`, child of `a580e70a`. The CPU pitch, span, short-source, marker
+and guard checks passed. The native 2×2 check returned `11 22 33 ff` at
+pitch 12 with tight digest `f02bfdb4…`. No GPU timing was taken.
+
+**Compatibility and cost.** Eighteen old-source comparisons across
+vulkan1.1 and webgpu-spirv matched bit for bit. Explicit zero reproduced
+the original SPIR-V. Locations 0, 6 and 15 validated at jobs 1 and 4.
+Both default WGSL stages matched the baseline reactor. A compute annotation
+returned a diagnostic and preserved the previous SPIR-V. Twelve further
+four-job compiles matched. Debian LLVM 19.1.7 ran on a shared i7-12700KF
+with 20 visible CPUs and a 9.6 CPU quota. Three measured samples per case
+followed a warm-up. Median wall seconds for the default instance vertex
+were 0.16 to 0.16 at one job and 0.18 to 0.19 at four. Median CPU seconds
+were 0.16 to 0.16 and 0.19 to 0.20 respectively. Median peak RSS was
+72,420 to 72,788 and 77,696 to 77,600 KiB. A larger vertex with 256 extra
+clip stores measured 0.17 to 0.17 and 0.20 to 0.20 wall seconds. Raw samples
+include the fragment timings. A preliminary workload using unsupported
+mutable locals failed lowering. These whole-process measurements support
+no scaling or allocation improvement claim.
+
+**Toolchain and coverage.** The checked bootstrap rebuilt the merged Linux
+driver using `bash playground/scripts/build_linux_x64.sh` without a private
+bootstrap override. Driver SHA-256 is
+`7ae426d8f8a0769080a7f2af0a3163b17f118eb7d852a8810bf3114a5a81b4c5`.
+The LLVM reactor used the verified editable-project objects and support
+archives from Pages `989ba281b471f36f1910eb2886210f4809a0577a` and the
+implementation's rebuilt backend object. The post-rebase object matched.
+Reactor SHA-256 is `80aa421c3df7c5737ffff7fafbe30508f77b044816e8185c38be0af6a8811bf8`.
+The Pages reactor linker resolved the SDK symbol that Debian wasm-ld 19
+could not resolve. The initial SDK root lacked libc. A private sysroot and
+a fresh X display supplied the successful device runs. The project mismatch
+probe also caught an earlier stale test reactor.
+
+ASan and TSan instrumented the shader driver. Both four-job stage emissions
+matched the accepted bytes. Link maps identify the ordinary worker and
+allocator. Two TSan starts failed at the address-layout personality request
+before successful retries. Both sanitizers passed the isolated Vulkan
+project mismatch and device-limit checks. ASan passed the fenced readback
+and project rejection on hardware. Hardware TSan exited 66 with a read
+fault at offset 0xd57cb of libclang_rt.tsan-x86_64.so. The unchanged
+location-0 harness and the location-15 positive and mismatch controls
+reproduced the same runtime PC. On-device TSan and source-level UBSan
+coverage remain open.
+
+Worker archive `5871cd97` contains the source bundle, complete development
+driver package, reactor, emitted stages, replay commands, timings, sanitizer
+logs, full captures and checksums. The rendering manager owns public artifact
+URLs, atomic publication, hosted verification and the Jenkins receipt.

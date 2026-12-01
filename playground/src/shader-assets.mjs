@@ -63,7 +63,7 @@ export function compileShaderAssets(backend, project, requests = shaderRequests(
   const generated = [];
   try {
     for (const {path, stages} of requests) {
-      const parts = [];
+      const parts = [], varyings = [];
       for (const spec of stages) {
         const input = byPath.get(spec.source);
         const {deviceEntry} = spec;
@@ -81,8 +81,9 @@ export function compileShaderAssets(backend, project, requests = shaderRequests(
             ' (' + identity + '): ' + result.error), {errorFile:file, errorOffset:offset});
         }
         parts.push(result.wgsl);
+        if (result.varying !== undefined) varyings.push([deviceEntry,result.varying]);
       }
-      generated.push({path, wgsl:parts.join('\n')});
+      generated.push({path, wgsl:parts.join('\n'), ...(varyings.length && {varyings})});
     }
   } finally { backend.configureModules({entry}); }
   return generated;

@@ -26,6 +26,7 @@ library/graphics/d3d12/descriptors.tower
 library/graphics/d3d12/gpu_commands.tower
 library/graphics/d3d12/raw_commands.tower
 library/graphics/draw_arguments.tower
+library/graphics/flat_location.tower
 library/graphics/gpu.tower
 library/graphics/gpu_readback.tower
 library/graphics/metal/gpu_commands_arm64.tower
