@@ -170744,3 +170744,65 @@ downstream line from 5 to 6. The rejected source withdrew both units'
 products. Restore reproduced the original bytes. The experimental driver
 and its traced counterpart travel as source and executables in assignment
 `97a29c97-d0f4-40d0-a287-a7098d843b4c` for manager review.
+
+On the integration freeze `9f710c70` (parent `9503505d`), the quiet
+experiment is `7acb964b` and the traced build is `e32f95a5`.
+Both are local evidence commits in the assignment bundle. Their link-time
+observers are supplied by the retained-unit client. The default compiler
+continues to supply the independent CLI oracle.
+
+At each width, the existing `following require-skip` check failed before
+the change and passed on four revisions afterwards. On the first edit,
+`changed` and `stable` each still entered Body and Lower once. Their
+stage evaluators entered twice each, reaching 9 at argument 3 and 4 at
+argument 2. The downstream `following` went from one Body, one Lower and
+three stage evaluator entries to zero of each. Its independent validator
+entered the interpreter twice. Library totals fell from 9/10 to 8/9
+Body/Lower entries. Both the edit returning 6 at argument 2 and the edit
+changing only the newly reached dependency restored ordinary downstream
+checking and lowering. The two units' Foundation and objects matched
+fresh CLI processes for each successful revision at one and four lanes.
+Diagnostics matched after normalizing root directories. Every linked
+guest produced the fresh CLI's stdout. Three additional four-lane
+processes repeated all eleven edits and all four kernel-count checks.
+
+On host 4 (i7-11700KF, eight cores, 16 hardware threads, cgroup quota
+7.68 CPUs), the baseline and quiet candidate used identical source paths,
+two saves and a warm filesystem. One host lock serialized the processes.
+One warmup pair preceded six pairs at each width, alternating launch
+order and pinning CPU 0 or CPUs 0 through 3. The following are edit-only
+medians. CPU time uses 10 ms process ticks. RSS is sampled at the reply,
+and HWM includes the preceding base request in that process.
+
+| Lanes | Driver | Wall ms | Process CPU ms | RSS KiB | HWM KiB | Live frontend bytes at reply |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | Ordinary retained | 163.83 | 170 | 99,192 | 101,068 | 9,021,148 |
+| 1 | Candidate | 164.60 | 165 | 104,776 | 106,750 | 8,982,517 |
+| 4 | Ordinary retained | 186.44 | 190 | 111,278 | 112,748 | 9,021,660 |
+| 4 | Candidate | 189.71 | 195 | 121,664 | 122,802 | 8,983,029 |
+
+Paired median wall changes were +0.82 ms (range −0.11 to +13.67) and
++3.42 ms (−2.06 to +8.38). File histories held 5,142,557 bytes in both
+drivers. The candidate receiver peaked at 19,186,372 and 23,169,785
+charged bytes with donors of 4,704,505 and 4,704,761 bytes still live.
+The ordinary receiver peaked at 19,186,367 and 23,169,780 bytes. Two
+record vectors had capacity for 832 bytes each, and the validation record
+occupied 1,576 bytes before interpreter storage. A preliminary quiet link
+had accidentally selected compiler units from the default resource root.
+It entered 9/10 kernels and its timings were discarded. The corrected
+build pinned both language paths to the experimental sources, recorded
+the depfiles, and demonstrated 8/9 in the same binary used for timing.
+The measured edit showed no latency gain. Reducing donor lifetime or
+retaining fewer live bytes is the next performance experiment.
+
+ASan with leak detection and TSan completed the eleven edits at both widths
+with the final quiet kernels. Twelve TSan controller or driver startups
+failed before main under the host personality restriction. The serial and
+four-lane jobs completed on attempts eight and six. Link maps, hook checks
+and all attempt logs accompany the results. The changed Tower compiler
+units, retained client and controller were instrumented. The production
+allocator, pthread transport and LLVM were linked as release objects.
+No Tower UBSan profile was available. This exercise covers the stock Linux
+x64 target and one-argument scalar results under the same session
+profile. Broader value shapes, portable targets and in-flight cancellation
+remain outside this evidence.
