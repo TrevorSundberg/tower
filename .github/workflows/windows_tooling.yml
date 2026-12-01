@@ -71,6 +71,8 @@ jobs:
         run: |
           mkdir -p build/msvc_cases/perspective
           make -C build/msvc_cases/perspective -f "$PWD/scaffolding/tests/d3d12/perspective.mk" -j2 stock
+          make -C build/msvc_cases/perspective -f "$PWD/scaffolding/tests/d3d12/perspective.mk" \
+            -q -W "$PWD/bootstrap/linux-x64/share/tower/runtime-windows-x64.ll" perspective.obj perspective_provider.obj
       - uses: actions/upload-artifact@v4
         with:
           name: windows-tooling-inputs
@@ -157,7 +159,7 @@ jobs:
         run: |
           call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -no_logo -arch=amd64
           if errorlevel 1 exit /b 1
-          powershell -NoProfile -ExecutionPolicy Bypass -File "..\..\scaffolding\tests\d3d12\check_perspective.ps1"
+          powershell -NoProfile -ExecutionPolicy Bypass -File "..\..\scaffolding\tests\d3d12\check_perspective.ps1" -CheckLinkInputs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
