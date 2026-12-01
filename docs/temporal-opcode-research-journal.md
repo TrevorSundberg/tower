@@ -170688,3 +170688,8 @@ Replaying the saved comparisons passed. Independently instantiating the
 submitted Wasm guests on Node gave 11 for both the rebound local and the
 fresh build on the non-null input. The forced old slot returned 0.
 The archived browser runs supply the timing and trap-position results.
+### Metal offscreen qualification and remaining window test
+
+Mac workflow 46584379912 built 9360d505 for arm64 and completed the offscreen release and Xcode ASan runs with Metal API validation. The manager checked the Actions artifact digest (3cba519ffd36c0b60b93cb074b09c4d599b89712330ef1df695f5fba65b10c40) and independently hashed both instrumented RGBA captures. Flat matched e98131bb and uniform matched 2006e2dd. The native encoding fixture took 0.36 s wall time with an 8,732,672-byte peak resident set in the reported run. That is one fixture invocation, with no cross-backend throughput claim.
+
+The Cocoa window reported visible=1 and unoccluded=1 on the Apple Paravirtual device, rendered the correct 720 × 450 flat drawable and returned the expected guarded count of three. The presentation callback still reported a dropped frame. The window gate failed at the first example. The shared-pool follow-up 7294bb23 compares the same layer and display against an SDK control before changing the Tower submit path. [Native job and artifacts](https://github.com/TrevorSundberg/tower/actions/runs/46584379912)
