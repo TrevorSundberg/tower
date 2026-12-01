@@ -170613,3 +170613,16 @@ The manager verified the 130 indexed files in the 38a0e27f window packet and the
 Native macOS run 46582401332 on 0f0b94f9 passed Linux packaging. The offscreen release program on macOS 15.8.2 aborted at its first texture descriptor setter. The exception named the selector `setUsage:setUsage:`. GitHub's two artifact ZIP digests matched the copies inspected by the manager. Fifteen distinct selectors in the packaged fixture LLVM IR were doubled, including `presentDrawable:` and `commit`. The window check exited 2 before a captured frame. Its artifact lacked the link transcript.
 
 A reduced Tower program with an inferred generic call `issue(obj, "setterA:")`, where `issue(T: type, obj: T*, name: u8*)` passes the name to an extern, emitted `setterA:setterA:` with the checked-in Linux compiler and arm64 macOS target. Supplying the type explicitly, binding the string to a local before the call, and passing a resolved selector each emitted the single literal. The Metal helpers now take a typed selector; ordinary `sel_registerName` resolves the string before the generic call. Recompiling the actual fixture restored all fifteen literal spellings. The window check retains the native and sanitizer link transcripts and exercises the release program before linking the sanitizer variant. This isolates the observed compiler defect from the GPU and preserves the native runtime checks. [Failed native run](https://github.com/TrevorSundberg/tower/actions/runs/46582401332)
+
+### String literal checked twice during generic call inference
+
+The compiler manager reproduced the doubled selector without Objective-C, LLVM or a GPU. A Linux Node host loaded the reviewed Wasm Graph reactor (SHA-256 `3d0301d6a1ecc3ce7d2d01bbcf40042dc241d6d94f11704f912e94194125dd5a`). The Tower function `byte_after(T: type, obj: T*, name: u8*): u8` returned `name[2]`. All four calls supplied the same two-byte string and should have read the zero terminator.
+
+| Argument path | Literal in canonical Foundation | Graph return |
+| --- | --- | ---: |
+| `byte_after(&x, "ab")` | `'abab'` | 97 |
+| `byte_after(i32, &x, "ab")` | `'ab'` | 0 |
+| `byte_after(&x, local)` | `'ab'` in the local initializer | 0 |
+| `direct("ab")` | `'ab'` | 0 |
+
+At `9503505d4`, `sem_infer_types` calls `sem_operand` to obtain the argument's intrinsic type. The specialized call checks that operand again against the parameter type. The string path retrieves the existing Foundation node and appends the decoded bytes to its name on each visit. The malformed value is visible before backend emission. Compiler repair `915d39e8-d926-4970-9b92-88a0e45ad4fd` tracks making repeated checks preserve the literal and verifying the result through Graph, Foundation round-trip and optimized LLVM. These measurements establish the defect on the existing reactor. This entry changes documentation only.
