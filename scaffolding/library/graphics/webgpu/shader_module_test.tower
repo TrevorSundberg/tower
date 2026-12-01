@@ -1,0 +1,21 @@
+import tower;
+import library.testing;
+import shader_module;
+import raw_device;
+
+var device: WGPUDeviceImpl;
+var shader: WGPUShaderModuleImpl;
+var source: u8* = "example";
+var label: u8* = "pixel";
+
+export fn wgpuDeviceCreateShaderModule(owner: WGPUDevice, descriptor: WGPUShaderModuleDescriptor*): WGPUShaderModule {
+    assert(owner == &device);
+    assert(descriptor.label.data == label && descriptor.label.length == 5);
+    var wgsl = bits(WGPUShaderSourceWGSL*, descriptor.nextInChain);
+    assert(wgsl.chain.next == null && wgsl.chain.sType == WGPUSType_ShaderSourceWGSL);
+    assert(wgsl.code.data == source && wgsl.code.length == 7);
+    return &shader;
+}
+test() {
+    assert(wgpu_shader_from_wgsl(&device, {data: label, length: 5}, {data: source, length: 7}) == &shader);
+}

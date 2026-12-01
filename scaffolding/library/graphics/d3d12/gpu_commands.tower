@@ -20,18 +20,22 @@ fn d3d12_gpu_buffer(buffer: ID3D12Resource*): GpuBuffer* {
     return bits(GpuBuffer*, buffer);
 }
 
+// These accessors borrow the original backend objects for native commands.
+fn d3d12_render_command_list(pass: GpuRenderPass*): ID3D12GraphicsCommandList* { return bits(D3D12RenderCommands*, pass).list; }
+fn d3d12_compute_command_list(pass: GpuComputePass*): ID3D12GraphicsCommandList* { return bits(ID3D12GraphicsCommandList*, pass); }
+fn d3d12_native_resource(buffer: GpuBuffer*): ID3D12Resource* { return bits(ID3D12Resource*, buffer); }
+
 export fn gpu_draw(pass: GpuRenderPass*, vertices: u32, instances: u32,
     first_vertex: u32, first_instance: u32): void {
-    var commands = bits(D3D12RenderCommands*, pass);
-    d3d12_draw_instanced(commands.list, vertices, instances, first_vertex, first_instance);
+    d3d12_draw_instanced(d3d12_render_command_list(pass), vertices, instances, first_vertex, first_instance);
 }
 
 export fn gpu_draw_indirect(pass: GpuRenderPass*, buffer: GpuBuffer*, offset: u64): void {
     var commands = bits(D3D12RenderCommands*, pass);
     d3d12_execute_indirect(commands.list, commands.draw_signature, 1,
-        bits(ID3D12Resource*, buffer), offset, null, 0);
+        d3d12_native_resource(buffer), offset, null, 0);
 }
 
 export fn gpu_dispatch(pass: GpuComputePass*, x: u32, y: u32, z: u32): void {
-    d3d12_dispatch(bits(ID3D12GraphicsCommandList*, pass), x, y, z);
+    d3d12_dispatch(d3d12_compute_command_list(pass), x, y, z);
 }

@@ -1,0 +1,353 @@
+import tower;
+import raw_commands;
+
+// Native WebGPU C ABI. Mirrors webgpu.h at a1dc77409bb2b8bd80540cbf4b8db219e123e909.
+// C const input pointers are borrowed. WGPUBool is uint32_t and flag masks are uint64_t.
+
+struct WGPUBindGroupImpl {}
+var WGPUBindGroup: type = WGPUBindGroupImpl*;
+struct WGPUBindGroupLayoutImpl {}
+var WGPUBindGroupLayout: type = WGPUBindGroupLayoutImpl*;
+struct WGPUCommandBufferImpl {}
+var WGPUCommandBuffer: type = WGPUCommandBufferImpl*;
+struct WGPUCommandEncoderImpl {}
+var WGPUCommandEncoder: type = WGPUCommandEncoderImpl*;
+struct WGPUComputePipelineImpl {}
+var WGPUComputePipeline: type = WGPUComputePipelineImpl*;
+struct WGPUDeviceImpl {}
+var WGPUDevice: type = WGPUDeviceImpl*;
+struct WGPUPipelineLayoutImpl {}
+var WGPUPipelineLayout: type = WGPUPipelineLayoutImpl*;
+struct WGPUQuerySetImpl {}
+var WGPUQuerySet: type = WGPUQuerySetImpl*;
+struct WGPUQueueImpl {}
+var WGPUQueue: type = WGPUQueueImpl*;
+struct WGPURenderPipelineImpl {}
+var WGPURenderPipeline: type = WGPURenderPipelineImpl*;
+struct WGPUSamplerImpl {}
+var WGPUSampler: type = WGPUSamplerImpl*;
+struct WGPUShaderModuleImpl {}
+var WGPUShaderModule: type = WGPUShaderModuleImpl*;
+struct WGPUTextureViewImpl {}
+var WGPUTextureView: type = WGPUTextureViewImpl*;
+
+var WGPUBool: type = u32;
+var WGPUBufferUsage: type = u64;
+var WGPUColorWriteMask: type = u64;
+var WGPUBlendFactor: type = u32;
+var WGPUBlendOperation: type = u32;
+var WGPUCompareFunction: type = u32;
+var WGPUCullMode: type = u32;
+var WGPUFrontFace: type = u32;
+var WGPUIndexFormat: type = u32;
+var WGPULoadOp: type = u32;
+var WGPUOptionalBool: type = u32;
+var WGPUPrimitiveTopology: type = u32;
+var WGPUSType: type = u32;
+var WGPUStencilOperation: type = u32;
+var WGPUStoreOp: type = u32;
+var WGPUTextureFormat: type = u32;
+var WGPUVertexFormat: type = u32;
+var WGPUVertexStepMode: type = u32;
+
+var WGPUSType_ShaderSourceWGSL: WGPUSType = 2;
+var WGPUSType_ShaderSourceSPIRV: WGPUSType = 1;
+var WGPUPrimitiveTopology_TriangleList: WGPUPrimitiveTopology = 4;
+var WGPUVertexFormat_Sint16x2: WGPUVertexFormat = 17;
+var WGPUVertexFormat_Float32: WGPUVertexFormat = 28;
+var WGPUVertexFormat_Uint32: WGPUVertexFormat = 32;
+var WGPUVertexStepMode_Vertex: WGPUVertexStepMode = 1;
+var WGPUTextureFormat_RGBA8Unorm: WGPUTextureFormat = 22;
+var WGPUColorWriteMask_All: WGPUColorWriteMask = 15;
+var WGPULoadOp_Clear: WGPULoadOp = 2;
+var WGPUStoreOp_Store: WGPUStoreOp = 1;
+var WGPUBufferUsage_Vertex: WGPUBufferUsage = 32;
+var WGPUBufferUsage_CopySrc: WGPUBufferUsage = 4;
+var WGPUBufferUsage_CopyDst: WGPUBufferUsage = 8;
+var WGPUBufferUsage_Indirect: WGPUBufferUsage = 256;
+var WGPUBufferUsage_Storage: WGPUBufferUsage = 128;
+var WGPUBufferUsage_Uniform: WGPUBufferUsage = 64;
+
+struct WGPUStringView {
+    data: u8*;
+    length: usize;
+}
+
+struct WGPUChainedStruct {
+    next: WGPUChainedStruct*;
+    sType: WGPUSType;
+}
+
+struct WGPUBlendComponent {
+    operation: WGPUBlendOperation;
+    srcFactor: WGPUBlendFactor;
+    dstFactor: WGPUBlendFactor;
+}
+
+struct WGPUBufferDescriptor {
+    nextInChain: WGPUChainedStruct*;
+    label: WGPUStringView;
+    usage: WGPUBufferUsage;
+    size: u64;
+    mappedAtCreation: WGPUBool;
+}
+
+struct WGPUColor {
+    r: f64;
+    g: f64;
+    b: f64;
+    a: f64;
+}
+
+struct WGPUCommandBufferDescriptor {
+    nextInChain: WGPUChainedStruct*;
+    label: WGPUStringView;
+}
+
+struct WGPUCommandEncoderDescriptor {
+    nextInChain: WGPUChainedStruct*;
+    label: WGPUStringView;
+}
+
+struct WGPUConstantEntry {
+    nextInChain: WGPUChainedStruct*;
+    key: WGPUStringView;
+    value: f64;
+}
+
+struct WGPUMultisampleState {
+    nextInChain: WGPUChainedStruct*;
+    count: u32;
+    mask: u32;
+    alphaToCoverageEnabled: WGPUBool;
+}
+
+struct WGPUPassTimestampWrites {
+    nextInChain: WGPUChainedStruct*;
+    querySet: WGPUQuerySet;
+    beginningOfPassWriteIndex: u32;
+    endOfPassWriteIndex: u32;
+}
+
+struct WGPUPrimitiveState {
+    nextInChain: WGPUChainedStruct*;
+    topology: WGPUPrimitiveTopology;
+    stripIndexFormat: WGPUIndexFormat;
+    frontFace: WGPUFrontFace;
+    cullMode: WGPUCullMode;
+    unclippedDepth: WGPUBool;
+}
+
+struct WGPURenderPassDepthStencilAttachment {
+    nextInChain: WGPUChainedStruct*;
+    view: WGPUTextureView;
+    depthLoadOp: WGPULoadOp;
+    depthStoreOp: WGPUStoreOp;
+    depthClearValue: f32;
+    depthReadOnly: WGPUBool;
+    stencilLoadOp: WGPULoadOp;
+    stencilStoreOp: WGPUStoreOp;
+    stencilClearValue: u32;
+    stencilReadOnly: WGPUBool;
+}
+
+struct WGPUShaderSourceSPIRV {
+    chain: WGPUChainedStruct;
+    codeSize: u32;
+    code: u32*;
+}
+
+struct WGPUShaderSourceWGSL {
+    chain: WGPUChainedStruct;
+    code: WGPUStringView;
+}
+
+struct WGPUStencilFaceState {
+    compare: WGPUCompareFunction;
+    failOp: WGPUStencilOperation;
+    depthFailOp: WGPUStencilOperation;
+    passOp: WGPUStencilOperation;
+}
+
+struct WGPUVertexAttribute {
+    nextInChain: WGPUChainedStruct*;
+    format: WGPUVertexFormat;
+    offset: u64;
+    shaderLocation: u32;
+}
+
+struct WGPUBindGroupEntry {
+    nextInChain: WGPUChainedStruct*;
+    binding: u32;
+    buffer: WGPUBuffer;
+    offset: u64;
+    size: u64;
+    sampler: WGPUSampler;
+    textureView: WGPUTextureView;
+}
+
+struct WGPUBlendState {
+    color: WGPUBlendComponent;
+    alpha: WGPUBlendComponent;
+}
+
+struct WGPUComputePassDescriptor {
+    nextInChain: WGPUChainedStruct*;
+    label: WGPUStringView;
+    timestampWrites: WGPUPassTimestampWrites*;
+}
+
+struct WGPUComputeState {
+    nextInChain: WGPUChainedStruct*;
+    module: WGPUShaderModule;
+    entryPoint: WGPUStringView;
+    constantCount: usize;
+    constants: WGPUConstantEntry*;
+}
+
+struct WGPUDepthStencilState {
+    nextInChain: WGPUChainedStruct*;
+    format: WGPUTextureFormat;
+    depthWriteEnabled: WGPUOptionalBool;
+    depthCompare: WGPUCompareFunction;
+    stencilFront: WGPUStencilFaceState;
+    stencilBack: WGPUStencilFaceState;
+    stencilReadMask: u32;
+    stencilWriteMask: u32;
+    depthBias: i32;
+    depthBiasSlopeScale: f32;
+    depthBiasClamp: f32;
+}
+
+struct WGPURenderPassColorAttachment {
+    nextInChain: WGPUChainedStruct*;
+    view: WGPUTextureView;
+    depthSlice: u32;
+    resolveTarget: WGPUTextureView;
+    loadOp: WGPULoadOp;
+    storeOp: WGPUStoreOp;
+    clearValue: WGPUColor;
+}
+
+struct WGPUShaderModuleDescriptor {
+    nextInChain: WGPUChainedStruct*;
+    label: WGPUStringView;
+}
+
+struct WGPUVertexBufferLayout {
+    nextInChain: WGPUChainedStruct*;
+    stepMode: WGPUVertexStepMode;
+    arrayStride: u64;
+    attributeCount: usize;
+    attributes: WGPUVertexAttribute*;
+}
+
+struct WGPUBindGroupDescriptor {
+    nextInChain: WGPUChainedStruct*;
+    label: WGPUStringView;
+    layout: WGPUBindGroupLayout;
+    entryCount: usize;
+    entries: WGPUBindGroupEntry*;
+}
+
+struct WGPUColorTargetState {
+    nextInChain: WGPUChainedStruct*;
+    format: WGPUTextureFormat;
+    blend: WGPUBlendState*;
+    writeMask: WGPUColorWriteMask;
+}
+
+struct WGPUComputePipelineDescriptor {
+    nextInChain: WGPUChainedStruct*;
+    label: WGPUStringView;
+    layout: WGPUPipelineLayout;
+    compute: WGPUComputeState;
+}
+
+struct WGPURenderPassDescriptor {
+    nextInChain: WGPUChainedStruct*;
+    label: WGPUStringView;
+    colorAttachmentCount: usize;
+    colorAttachments: WGPURenderPassColorAttachment*;
+    depthStencilAttachment: WGPURenderPassDepthStencilAttachment*;
+    occlusionQuerySet: WGPUQuerySet;
+    timestampWrites: WGPUPassTimestampWrites*;
+}
+
+struct WGPUVertexState {
+    nextInChain: WGPUChainedStruct*;
+    module: WGPUShaderModule;
+    entryPoint: WGPUStringView;
+    constantCount: usize;
+    constants: WGPUConstantEntry*;
+    bufferCount: usize;
+    buffers: WGPUVertexBufferLayout*;
+}
+
+struct WGPUFragmentState {
+    nextInChain: WGPUChainedStruct*;
+    module: WGPUShaderModule;
+    entryPoint: WGPUStringView;
+    constantCount: usize;
+    constants: WGPUConstantEntry*;
+    targetCount: usize;
+    targets: WGPUColorTargetState*;
+}
+
+struct WGPURenderPipelineDescriptor {
+    nextInChain: WGPUChainedStruct*;
+    label: WGPUStringView;
+    layout: WGPUPipelineLayout;
+    vertex: WGPUVertexState;
+    primitive: WGPUPrimitiveState;
+    depthStencil: WGPUDepthStencilState*;
+    multisample: WGPUMultisampleState;
+    fragment: WGPUFragmentState*;
+}
+
+extern fn wgpuDeviceGetQueue(device: WGPUDevice): WGPUQueue;
+extern fn wgpuDeviceCreateBuffer(device: WGPUDevice, descriptor: WGPUBufferDescriptor*): WGPUBuffer;
+extern fn wgpuBufferGetMappedRange(buffer: WGPUBuffer, offset: usize, size: usize): void*;
+extern fn wgpuBufferUnmap(buffer: WGPUBuffer): void;
+extern fn wgpuBufferDestroy(buffer: WGPUBuffer): void;
+extern fn wgpuBufferRelease(buffer: WGPUBuffer): void;
+extern fn wgpuDeviceCreateShaderModule(device: WGPUDevice, descriptor: WGPUShaderModuleDescriptor*): WGPUShaderModule;
+extern fn wgpuShaderModuleRelease(shaderModule: WGPUShaderModule): void;
+extern fn wgpuDeviceCreateComputePipeline(device: WGPUDevice, descriptor: WGPUComputePipelineDescriptor*): WGPUComputePipeline;
+extern fn wgpuDeviceCreateRenderPipeline(device: WGPUDevice, descriptor: WGPURenderPipelineDescriptor*): WGPURenderPipeline;
+extern fn wgpuComputePipelineRelease(computePipeline: WGPUComputePipeline): void;
+extern fn wgpuRenderPipelineRelease(renderPipeline: WGPURenderPipeline): void;
+extern fn wgpuDeviceCreateBindGroup(device: WGPUDevice, descriptor: WGPUBindGroupDescriptor*): WGPUBindGroup;
+extern fn wgpuBindGroupRelease(bindGroup: WGPUBindGroup): void;
+extern fn wgpuBindGroupLayoutRelease(bindGroupLayout: WGPUBindGroupLayout): void;
+extern fn wgpuComputePipelineGetBindGroupLayout(computePipeline: WGPUComputePipeline, groupIndex: u32): WGPUBindGroupLayout;
+extern fn wgpuRenderPipelineGetBindGroupLayout(renderPipeline: WGPURenderPipeline, groupIndex: u32): WGPUBindGroupLayout;
+extern fn wgpuDeviceCreateCommandEncoder(device: WGPUDevice, descriptor: WGPUCommandEncoderDescriptor*): WGPUCommandEncoder;
+extern fn wgpuCommandEncoderBeginComputePass(commandEncoder: WGPUCommandEncoder,
+    descriptor: WGPUComputePassDescriptor*): WGPUComputePassEncoder;
+extern fn wgpuCommandEncoderBeginRenderPass(commandEncoder: WGPUCommandEncoder,
+    descriptor: WGPURenderPassDescriptor*): WGPURenderPassEncoder;
+extern fn wgpuCommandEncoderCopyBufferToBuffer(commandEncoder: WGPUCommandEncoder, source: WGPUBuffer,
+    sourceOffset: u64, destination: WGPUBuffer, destinationOffset: u64, size: u64): void;
+extern fn wgpuCommandEncoderFinish(commandEncoder: WGPUCommandEncoder,
+    descriptor: WGPUCommandBufferDescriptor*): WGPUCommandBuffer;
+extern fn wgpuCommandEncoderRelease(commandEncoder: WGPUCommandEncoder): void;
+extern fn wgpuCommandBufferRelease(commandBuffer: WGPUCommandBuffer): void;
+extern fn wgpuComputePassEncoderSetPipeline(computePassEncoder: WGPUComputePassEncoder,
+    pipeline: WGPUComputePipeline): void;
+extern fn wgpuComputePassEncoderSetBindGroup(computePassEncoder: WGPUComputePassEncoder, groupIndex: u32,
+    group: WGPUBindGroup, dynamicOffsetCount: usize, dynamicOffsets: u32*): void;
+extern fn wgpuComputePassEncoderEnd(computePassEncoder: WGPUComputePassEncoder): void;
+extern fn wgpuComputePassEncoderRelease(computePassEncoder: WGPUComputePassEncoder): void;
+extern fn wgpuRenderPassEncoderSetPipeline(renderPassEncoder: WGPURenderPassEncoder,
+    pipeline: WGPURenderPipeline): void;
+extern fn wgpuRenderPassEncoderSetBindGroup(renderPassEncoder: WGPURenderPassEncoder, groupIndex: u32,
+    group: WGPUBindGroup, dynamicOffsetCount: usize, dynamicOffsets: u32*): void;
+extern fn wgpuRenderPassEncoderSetVertexBuffer(renderPassEncoder: WGPURenderPassEncoder, slot: u32,
+    buffer: WGPUBuffer, offset: u64, size: u64): void;
+extern fn wgpuRenderPassEncoderEnd(renderPassEncoder: WGPURenderPassEncoder): void;
+extern fn wgpuRenderPassEncoderRelease(renderPassEncoder: WGPURenderPassEncoder): void;
+extern fn wgpuQueueWriteBuffer(queue: WGPUQueue, buffer: WGPUBuffer, bufferOffset: u64, data: void*,
+    size: usize): void;
+extern fn wgpuQueueSubmit(queue: WGPUQueue, commandCount: usize, commands: WGPUCommandBuffer*): void;
+extern fn wgpuQueueRelease(queue: WGPUQueue): void;
