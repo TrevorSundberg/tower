@@ -7,6 +7,7 @@ import {observeFareReplies} from './pending-fare-reply.mjs';
 import {expectRows, openTemporalFixture} from './temporal-rows.mjs';
 import {observePendingDraw, observePresentation, traceAdapter} from './pending-graphics-draw.mjs';
 import {outputText} from './output-text.mjs';
+import {observeFrameReplies, traceFrameResources} from './frame-readback-trace.mjs';
 import {exportProject, importProject} from '../../src/project-archive.mjs';
 import {revealDiagnostics, savedProject} from './project-helpers.mjs';
 
@@ -654,4 +655,106 @@ test('frozen WebGPU modules survive ZIP Open and both workers recompile stale or
   await open(stock, 'Missing package');
   await run('missing', {interpreter:2, fast:2, llvm:2});
   await info.attach('frozen-shader-paths.json', {body:JSON.stringify(receipts), contentType:'application/json'});
+});
+
+async function openFrameFixture(page) {
+  await page.addInitScript(observeFrameReplies);
+  await page.context().route('**/execution-worker.js', async route => {
+    const response = await route.fetch();
+    await route.fulfill({response,body:'(' + traceAdapter.toString() + ')();\n(' +
+      traceFrameResources.toString() + ')();\n' + await response.text()});
+  });
+  await page.goto('/');
+  await expect(page.locator('#status')).toContainText('Complete');
+  await page.locator('#auto-execute').uncheck();
+  await select(page,'gpu_indirect');
+  return readFile(new URL('../../../scaffolding/examples/playground_webgpu/frame_readbacks.tower', import.meta.url),'utf8');
+}
+
+function checkFrameResources(reply, submissions, markers, returned) {
+  const {events} = reply;
+  const named = op => events.filter(event => event.op === op);
+  const ids = op => named(op).map(event => event.id);
+  expect(named('submit')).toHaveLength(submissions);
+  expect(named('capture')).toHaveLength(submissions);
+  expect(named('queue done')).toHaveLength(1);
+  const completed = events.indexOf(named('queue done')[0]);
+  expect(completed).toBeGreaterThan(events.indexOf(named('submit').at(-1)));
+  for (const read of named('read')) expect(events.indexOf(read)).toBeGreaterThan(completed);
+  expect(named('read').map(event => event.value)).toEqual(markers);
+  expect(ids('destroy').sort()).toEqual(ids('buffer').sort());
+  for (const {id} of named('buffer')) {
+    const uses = events.filter(event => event.id === id);
+    expect(uses.at(-1).op).toBe('destroy');
+    if (uses.some(event => event.op === 'read'))
+      expect(uses.map(event => event.op)).toEqual(['buffer','read','unmap','destroy']);
+  }
+  expect(named('release device')).toHaveLength(1);
+  expect(events.at(-1).op).toBe('release device');
+  const captures = ids('capture');
+  expect(ids('close')).toEqual(returned ? captures.slice(0,-1) : captures);
+  expect(reply.image).toBe(returned ? captures.at(-1) : undefined);
+  expect(reply.closes).toBe(returned ? 1 : 0);
+}
+
+const firstPacket = [3,0,0,0,17,0,0,0,0,0,0,0];
+const lastPacket = [0,0,0,0,0,0,0,0,34,0,0,0];
+
+for (const variant of ['one frame','two frames','first mismatch','second mismatch','unfinished frame']) {
+  test('frame readbacks · ' + variant, async ({page}, info) => {
+    let source = await openFrameFixture(page);
+    if (variant === 'one frame') source = source.replace('draw_frame(false, 34, 34);','');
+    if (variant === 'first mismatch') source = source.replace('17, 17','17, 19');
+    if (variant === 'second mismatch') source = source.replace('34, 34','34, 37');
+    const unfinished = variant === 'unfinished frame';
+    if (unfinished) source = source.replace('gpu_present(frame);','if !first { gpu_shader(frame, "absent"); } gpu_present(frame);');
+    await changeSource(page,await outputText(page,'editor'),source);
+    const single = variant === 'one frame';
+    const expected = variant === 'first mismatch' ? 'GPU readback differs at byte 4: expected 19, received 17' :
+      variant === 'second mismatch' ? 'GPU readback differs at byte 8: expected 37, received 34' :
+      unfinished ? 'Missing project shader absent.wgsl' : undefined;
+    const start = performance.now();
+    await page.locator('#execute').click();
+    await expect(page.locator('#execution-panel')).toHaveAttribute('aria-busy','false',{timeout:45000});
+    const elapsed = performance.now() - start;
+    const output = await page.locator('#project-output').innerText();
+    const replies = await page.evaluate(() => window.frameReplies);
+    await info.attach('frame-observations.json',{body:JSON.stringify({elapsed,output,replies}),contentType:'application/json'});
+    expect(output).toBe(expected ?? ((single ? 3 : 0) + ' vertices · 64 × 32'));
+    if (!expected) {
+      await checkPixels(page.locator('#graphics-canvas'),[[0.25,0.25],[0.75,0.75]],
+        single ? ['f59136ff','000000ff'] : ['112233ff','112233ff']);
+    }
+    expect(replies.map(r => r.backend).sort()).toEqual(['fast','interpreter','llvm']);
+    for (const reply of replies) {
+      const packets = unfinished ? [] : single || variant === 'first mismatch' ? [firstPacket] : [firstPacket,lastPacket];
+      checkFrameResources(reply,single || unfinished ? 1 : 2,packets,!expected);
+      expect(reply.error).toBe(expected);
+    }
+  });
+}
+
+test('cancelling a two-frame Execute drains its worker and discards the last bitmap', async ({page},info) => {
+  const source = await openFrameFixture(page);
+  await changeSource(page,await outputText(page,'editor'),source);
+  await observePendingDraw(page);
+  await page.locator('#execute').click();
+  await page.waitForFunction(() => window.pendingDraw.held);
+  await page.locator('#project-kind').selectOption('example:foreach');
+  await expect(page.locator('#filename')).toHaveText('foreach.tower');
+  const boundary = await page.evaluate(() => {
+    const boundary = window.pendingDraw.events.length;
+    window.pendingDraw.release();
+    return boundary;
+  });
+  await page.waitForFunction(() => window.frameReplies.some(reply => reply.backend === 'interpreter' && reply.closes === 1));
+  await page.waitForFunction(() => window.pendingDraw.events.includes('held device destroyed'));
+  const {reply,events,adapter} = await page.evaluate(() => ({
+    reply:window.frameReplies.find(reply => reply.backend === 'interpreter'),
+    events:window.pendingDraw.events,adapter:window.presentedAdapter
+  }));
+  await info.attach('retired-frame.json',{body:JSON.stringify({reply,events,boundary}),contentType:'application/json'});
+  expect(events.slice(boundary)).toEqual(['held device destroyed']);
+  expect(adapter).toBeNull();
+  checkFrameResources(reply,2,[firstPacket,lastPacket],true);
 });

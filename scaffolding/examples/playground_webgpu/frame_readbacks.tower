@@ -1,0 +1,29 @@
+import tower;
+import library.graphics.gpu;
+import library.graphics.gpu_readback;
+
+// Use as main.tower in the Playground indirect draw project. Each invocation
+// reuses the local packet storage. Change either expected marker to fail.
+fn draw_frame(first: bool, marker: u32, wanted: u32): void {
+    var frame = gpu_begin_frame(64, 32, GpuRgba8Unorm);
+    var shader = gpu_shader(frame, "draw");
+    var pipeline = gpu_render_pipeline(frame, shader, "flat_vertex", shader, "flat_fragment", GpuTriangleList, null, 0);
+    var vertices: u32 = first ? 3 : 0;
+    var pass = gpu_begin_render(frame, first ? 0 : 3351057);
+    gpu_set_render_pipeline(pass, pipeline);
+    gpu_draw(pass, vertices, 1, 0, 0);
+    gpu_end_render(pass);
+
+    var packet: u32[3] = {vertices, 0, 0};
+    var slot: usize = first ? 1 : 2;
+    packet[slot] = marker;
+    var upload = gpu_buffer(frame, GpuCopySource, sizeof(decltype(packet)), bits(void*, &packet[0]));
+    var readback = gpu_buffer(frame, GpuCopyDestination | GpuMapRead, sizeof(decltype(packet)), null);
+    gpu_copy_buffer(frame, upload, 0, readback, 0, convert(u64, sizeof(decltype(packet))));
+    gpu_expect_bytes(frame, readback, convert(u64, slot * sizeof(u32)), bits(void*, &wanted), sizeof(u32));
+    if first { gpu_report_vertex_count(frame, readback, 0); }
+    gpu_present(frame);
+}
+
+draw_frame(true, 17, 17);
+draw_frame(false, 34, 34);

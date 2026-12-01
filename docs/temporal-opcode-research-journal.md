@@ -174697,6 +174697,88 @@ Windows tooling run [46645761885](https://github.com/TrevorSundberg/tower/action
 The native console selected Microsoft Basic Render Driver, software flag 2, loaded d3d10warp.dll version 6.2.20348.5756 and completed fence 1. Each of the saved and generated shader layouts matched 1,296,000 RGBA bytes and all 284 indirect argument and guard bytes. The three two-stream captures matched their independently generated input images and the corresponding Wine hardware results: original and restored `dbd33a51`, swapped `7f2612ae`. The WARP evidence covers correctness. The earlier CPU recording timings use Wine, and Windows hardware timings remain open. Assignment `7272fc87` covers observing the first instance in a checked Tower shader.
 
 All 154 assets in the retained Pages manifest verified before the atomic source publication. The [Pages workflow](https://github.com/TrevorSundberg/tower/actions/runs/46645761952) skipped its publish job and the live site reported source `1491722084cf3ed8a3b8a26d367b996049080163` and archive `52f6d7a4c207c5b7ae05a93ba7c1f9519faa3a46caba17d06a8e5241771ba399`. A direct request for the Jenkins build state returned HTTP 401. These native changes do not alter the Playground assets. Recording this device receipt changes documentation only.
+### Readbacks from two presentations in one browser execution
+
+Assignment e2f3b057 starts at cdea40ad (contains f3f36a51). The application
+registers an expected marker copied from a function parameter on each call
+and presents twice. The first pass draws three vertices and requests a
+mapped count. The second draws zero and clears to RGBA 17/34/51/255.
+The old capture replaces its pending map and finish reads only the last
+capture. Test both disagreement orders before changing ownership. Use the
+previous single-frame matrix in the f3f36a51 release review.
+
+The initial tower-lang.org kinmen-build.json names revision 14917220 and
+archive 52f6d7a4c207c5b7ae05a93ba7c1f9519faa3a46caba17d06a8e5241771ba399.
+Its browser provider is the two-line stub (SHA-256
+3c4756087d0999ba60ce35fb44c904e9e06578be353cf9842d5fb2bc50078f67).
+The requested hosted scissor edit needs the later provider.
+
+**Reproduction.** After restoring the Bookworm browser dependencies, the
+configured worker device reported NVIDIA Lovelace, nonfallback. Vulkan
+enumerated a single RTX 4060 Ti, device 10de:2803, driver 595.91.07.
+On the parent, all three guest engines submitted twice. With marker 17
+and expected 19 in the first call, the editor reported success with zero
+vertices and only the second 12-byte packet was mapped. The reverse case
+reported `GPU readback differs at byte 8: expected 37, received 34`.
+The initial fixture used the reserved identifier `expected` and failed
+during parsing. The next attempt lacked libEGL.so.1 and the adapter
+request failed. Neither attempt reached the GPU.
+
+**Ownership.** The JS worker keeps each presented frame's expectation map
+through queue completion. It checks captured maps in submit order. A count
+read updates the frame that registered it. Presentation transfers only the
+last bitmap. An earlier bitmap closes on replacement. After submit,
+non-readback buffers can retire because WebGPU owns their queued accesses.
+Readbacks and buffers from an unfinished frame are destroyed on the common
+exit path. Successful mappings unmap even when an assertion throws. The
+Tower readback ABI already borrows expected bytes only during registration.
+The scoped marker and full render path live in the Tower guest.
+
+**Hardware results.** On the repaired worker the first mismatch reported
+`GPU readback differs at byte 4: expected 19, received 17`. Reversing it
+retained the byte-8 error. On success the first mapped count was 3 and the
+second frame's direct count was 0. Both final probes were 112233ff at
+64×32. On the one-frame control the probes were f59136ff and 000000ff with
+3 vertices. The observer identified the two staging packets by bytes as
+well as buffer identity. Each successfully mapped buffer unmapped once.
+Each created buffer was destroyed once. A missing shader after registering
+frame two drained frame one's submission and released both frames' buffers.
+Switching projects during a held two-submit completion drained the worker,
+released its device, and closed the transferred bitmap without displaying
+it on the selected project. A harness iteration compared an empty success
+error string to undefined. Normalizing the two success representations
+produced 14/14 passes including the scissor edit, six new cases on each
+profile, desktop and Pixel 7 emulation. For the stock double submissions
+the indirect project checked two guarded packets and triangle/clear probes,
+bound vertex colors matched both triangle probes, and the whole perspective
+image matched its independent reference. All three guest engines submitted
+twice in each project. The previous single-frame and ZIP qualifications
+remain at their published revisions.
+
+**Measurements.** Ryzen 5 9600X (6 cores/12 threads, 11.52-core quota),
+Node 24.22.3, Playwright 1.65.1, Chromium Headless Shell 159.0.8154.6,
+ANGLE Vulkan. One Playwright worker held the host timing locks. Each editor
+Execute ran Graph, Fast and Wasm. Both builds used Pages 59d2fe1e assets
+with the cdea40ad app, target worker and CSS. Only the two graphics-consuming
+worker bundles differed. Each case ran once cold and eight more times in
+the same page with the same guest, real readback and canvas pixel checks.
+Median warm click-to-idle was 368.69 → 369.43 ms for one frame and 345.46 →
+347.39 ms for two. First Executes were 1339.29 → 1371.71 and 1358.38 →
+1356.96 ms respectively. Combined suite wall/user/system time changed from
+13.10/4.91/1.29 to 13.34/5.20/1.17 s and peak child RSS from 414512 to
+380856 KiB. These are traced editor timings. Individual submit-to-device-
+destroy times include GPU queue waits and competition among the three
+engines. The checked payloads retained until drain were 4 or 8 expected
+bytes and one or two 12-byte staging buffers per engine. These counts are
+logical data sizes, not GPU allocator measurements. The browser test uses
+the stock Chromium binary and driver. Native sanitizers do not instrument
+this WebIDL/JS change. Physical mobile and instrumented Chromium/driver
+coverage remain open.
+
+The guarded CPU oracle and row copier from 3dd5f11f (parent a580e70a)
+matched the checkout at SHA-256 eafff14f025e76b67a99b7f8e79a72fb89691d10034f496390b5e2fe4e456b66
+and 18284e64a400afa23f2c8427d3cbdb5223a2a2d073e96960e6ee9d85d2ba763b.
+No native provider, stock file, selector or pipeline binding changed.
 
 ### Base64 stdout and Graph trace collected on the same execution
 
@@ -174773,3 +174855,82 @@ The merged source reproduced the formatter check failure without the manager mem
 | ExpressionSpan, StatementSpan, BlockSpan | 0 |
 
 The pinned compiler's source-binding proof uses the grammar label Statement and conservatively withdraws immutability if any scanned statement is unfamiliar. Renaming the formatter's enum members removes the collision while preserving the numeric source map interface. The same capped direct formatter check now reaches semantic allocation capacity instead of rejecting a constant. Full #209 gates belong to the existing CI assignment; its first failing console is retained. A general correction distinguishing grammar productions from terminal labels is separate from the source compatibility repair.
+### Packaging and delivery check for submitted frame readbacks
+
+The source built at `520ed466` includes canonical main `62a9fdfc`. The
+four-file overlay on Pages `59d2fe1e` includes both worker bundles and
+their source maps. The manifest SHA-256 is
+`f8efc86de1089a090b558fb1ebca58f11f47067b60405697cf3bfa6ff6175463`.
+The stock catalog, installed Tower libraries and earlier provenance
+entries compared equal. Both maps contain the checked-in graphics import
+source byte for byte. The Tower asset packager was linked using the
+published pin, an object for its library entry, and the four required
+symbols from the host runtime. A direct executable build first lacked
+Clang and then produced a duplicate main. An unrestricted Pages history
+fetch was stopped and its private partial pack removed. A depth-one fetch
+of the exact Pages revision supplied the immutable assets.
+
+The standalone graphics editor on that Pages distribution ran the same
+Tower case, with one worker/device per Execute. Across 14 warm desktop
+samples per input, median click-to-idle was 108.25 → 108.97 ms for one
+frame and 108.54 → 109.08 ms for two. From first submit to device destruction
+the corresponding medians were 5.235 → 4.250 ms and 5.685 → 5.865 ms.
+Timing includes host and queue synchronization. Both mismatch orders and
+both success controls passed on desktop and Pixel 7 emulation. No physical
+phone was used.
+
+The existing `npm run test:deployment` passed on desktop and Pixel 7
+emulation for the four-file overlay, and separately for the integrated
+three-engine editor. The latter's 14 graphics cases passed again with
+screenshots and four additional cancellation repetitions passed. The
+newer main at `e1b637f7` changed the app, execution worker and compiler
+recording paths. Merge `54b39e68` retains the original tested source and
+the concurrent work. With its app, main worker, execution worker, graphics
+worker, target worker, index and CSS rebuilt over the same published
+reactors, the 14 graphics cases and the local deployment verifier passed
+again. Its execution/graphics worker hashes are fb333f41364f359e1bb1db66ba14386ebff7b02b1c485591b3a2fdd6087871e9
+and e9f7e990049cc6610d0fc01bb7f39c22152114f4308ea76c04add671a0aa54f1.
+The later main `6d15bbc4` adds a journal receipt. These checks exercise
+graphics; compilation and qualification of the concurrent recording
+reactors and image belong to their own release.
+
+On host 10 the focused command from playground was
+`node_modules/.bin/playwright test graphics-projects.spec.mjs --workers=1 -g 'frame readbacks|cancelling a two-frame|borrowed WebIDL'`
+with TOWER_TEST_URL set to the loopback site and the NVIDIA ICD selected.
+The initial and final HTTP receipts from the apex agreed. Each of the
+following live HTTP bodies matched the live manifest independently.
+
+| Installed asset | Live SHA-256 at 14917220 | Qualified Pages overlay at 520ed466 |
+| --- | --- | --- |
+| gpu.tower | 8e0d41f3d99ad8a9d7686867ffa91416cfd68d4dbad08c897cd24e176509472c | 47aab633a07f2dba29230ce52f519b8e11b08460819ab85af97b275e9cebec5f |
+| providers/webgpu_browser.tower | 3c4756087d0999ba60ce35fb44c904e9e06578be353cf9842d5fb2bc50078f67 | f6cfb678a54ae6c5959b6a0f659e3431b51d9dfead35ac892ff06a028e252d90 |
+| execution-worker.js | 0f6a46410188d7cb479f3d7680a340ae08872592359983b6068ea0bbc507272c | b0ab01a7138d2b764803bd8428ef1644087b7410dd82fd60c94ef356dcf61e2a |
+| graphics-worker.js | 4c1c3efdb62f5dfc227a07df93b500df1438954479f3eab0f2f3e82aa74c1ef6 | 6bde2d227b1cd48837b837775c4238c8639671dfc4bf99243e05dbe2e9223b54 |
+
+The live provider still lacks the scissor import. The hosted verifier and
+scissor edit await delivery. Packet e2f3b057 contains the incremental
+source bundle, small Tower case, matched timings, test commands, worker
+traces, asset digests and local deployment reports for manager publication.
+
+#### Manager verification of readbacks across two presentations
+
+For job `e2f3b057` the manager verified the 117 indexed files in archive
+`ee0986b14a2d4f501f5b2315e59cee8c5caf32f7fd3f429575c13cdcddb985e0`
+and the incremental Git bundle at `23ae406c`. On the parent, all three engines
+submitted both frames and read only the second marker. The first mismatch
+therefore returned success. On the candidate the manager replayed 32 archived
+worker replies, including the two cancellation replies. Every mapped read
+followed queue completion, every observed buffer was destroyed once, and each
+bitmap was either closed in the worker or returned to the receiver and closed
+there. The two failure cases reported byte 4 (19 expected, 17 received) and
+byte 8 (37 expected, 34 received). A passing pair displayed the second,
+zero-vertex frame. The 14 focused desktop/Pixel 7 emulation tests, three
+stock-project double presentations and four cancellation repeats passed.
+
+The manager verified all 154 assets of the Pages tree based on `59d2fe1e`.
+The worker source maps retain every other embedded source byte for byte and
+identify `520ed466` as the build source for the repaired GPU imports. The two
+bundles, their maps and the manifest are the entire distribution change. The
+public site observed by this job still reported `14917220`. The hosted checks
+need a delivered Jenkins archive containing the repair. The pending checked
+Tower shader catalog has separate compiler and deployment qualification.
