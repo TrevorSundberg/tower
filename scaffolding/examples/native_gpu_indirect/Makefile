@@ -26,6 +26,7 @@ bound := $(sources)/examples/playground_vertex_color/main.tower
 perspective := $(color_sample)/webgpu/perspective/main.tower
 indirect_guest := $(sources)/examples/playground_indirect/main.tower
 scenes := bound perspective vertex_ranges vertex_rebind computed_color uniform_ranges swapped edited uniform wrong_format wrong_usage unknown_usage wrong_uniform frame_readbacks
+scenes += resident
 frame_readbacks := $(sources)/examples/playground_webgpu/frame_readbacks.tower
 vertex_ranges := $(example)/vertex_ranges.tower
 vertex_rebind := $(example)/vertex_rebind.tower
@@ -35,6 +36,10 @@ swapped.tower: $(bound)
 	sed 's/swap_colors = false/swap_colors = true/' $< > $@
 edited.tower: $(perspective)
 	sed 's/vertex_one_red: f32 = 0.5/vertex_one_red: f32 = 0.75/' $< > $@
+resident.tower: $(perspective)
+	sed -e '/^import library.graphics.gpu;/a import examples.native_gpu_indirect.resident_stages;' \
+	    -e 's/var vertex = gpu_shader(frame, "vertex");/var stages = resident_stages(frame); var vertex = stages.vertex;/' \
+	    -e 's/gpu_shader(frame, "fragment")/stages.fragment/' $< > $@
 uniform.tower: $(indirect_guest)
 	sed 's/flat_color = true/flat_color = false/' $< > $@
 wrong_format.tower: $(bound)
@@ -159,5 +164,9 @@ controls: uniform.joined.o descriptor_checks.o runtime.o $(libraries) $(runtime)
 
 
 .PHONY: check-bindings
-check-bindings: all $(addsuffix .window,$(scenes)) controls pixels
+check-bindings: all $(addsuffix .window,$(scenes)) controls pixels check-resident
 	bash $(example)/check_bindings.sh
+
+.PHONY: check-resident
+check-resident: resident.window perspective.window pixels perspective_vertex.spv smooth_fragment.spv
+	bash $(example)/check_resident.sh

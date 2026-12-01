@@ -1,0 +1,50 @@
+import tower;
+import library.graphics.gpu;
+import library.graphics.vulkan.memory_shader;
+import library.graphics.word_grid;
+import library.graphics.shader_package;
+
+extern fn getchar(): i32;
+extern fn getenv(key: u8*): u8*;
+extern fn strcmp(a: u8*, b: u8*): i32;
+extern fn puts(message: u8*): i32;
+
+// The two pinned entries from the b4f16158 package. Reuse one aligned stack
+// buffer with a prefix guard for both loads, then return only the shader handles.
+var PerspectiveVertexBytes: usize = 880;
+var PerspectiveFragmentBytes: usize = 348;
+struct ResidentStages { vertex: GpuShader*; fragment: GpuShader*; }
+
+fn read_pinned(data: u8*, size: usize, pin: u8*): bool {
+    for (var i: usize = 0; i < size; i++) {
+        var byte = getchar();
+        if byte < 0 { puts("short resident shader input"); return false; }
+        data[i] = convert(u8, byte);
+    }
+    var hex: ShaderHex;
+    if !shader_digest(data, size, &hex) || strcmp(&hex[0], pin) != 0 { puts("resident shader digest mismatch"); return false; }
+    return true;
+}
+
+fn resident_stages(frame: GpuFrame*): ResidentStages {
+    var storage: u32[1 + PerspectiveVertexBytes / sizeof(u32)];
+    var input: VkGraphicsShaderInput = {data: bits(u8*, &storage[0]), capacity: sizeof(decltype(storage)),
+        offset: sizeof(u32), size: PerspectiveVertexBytes, format: ShaderArtifact.VulkanSpirv,
+        stage: WordShaderStage.Vertex, device_entry: "main", ..default};
+    var code = input.data + input.offset;
+    if !read_pinned(code, input.size, "fc6e7255aec78c1d23dd93e13ae3cacd6e9cb5eac28a314650df3fee690f8ad7") { return default; }
+    var vertex = vk_gpu_shader_memory(frame, &input);
+    input.stage = WordShaderStage.Fragment;
+    input.size = PerspectiveFragmentBytes;
+    if !read_pinned(code, input.size, "42b2c8e137924f509b020c2133fcd9133a2542c00d205c6ad6179aee269f4094") { return default; }
+    var mode = getenv("TOWER_RESIDENT_REFUSE");
+    if mode != null {
+        if strcmp(mode, "format") == 0 { input.format = ShaderArtifact.BrowserWgsl; }
+        if strcmp(mode, "range") == 0 { input.size = input.capacity; }
+        if strcmp(mode, "alignment") == 0 { input.offset--; }
+        if strcmp(mode, "stage") == 0 { input.stage = WordShaderStage.Vertex; }
+        if strcmp(mode, "entry") == 0 { input.device_entry = "pixel"; }
+    }
+    var fragment = vk_gpu_shader_memory(frame, &input);
+    return {vertex: vertex, fragment: fragment};
+}

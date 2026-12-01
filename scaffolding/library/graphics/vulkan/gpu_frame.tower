@@ -8,6 +8,7 @@ import readback_clear;
 import readback_device;
 import presentation_device;
 import shader_module;
+import memory_shader;
 import gpu_commands;
 import command_begin;
 import .gpu_readback;
@@ -26,11 +27,13 @@ struct VkGpuEntry {
     name: u8*; stage: u32; file: u8*; bytes: usize; sha256: u8*;
     // A packaged compute entry borrows its verified SPIR-V for this frame.
     words: u32*; storage: IndexedWordStorage;
+    module: VkShaderModuleHandle*; // Owned by the frame for in-memory graphics inputs.
     varying: VkGpuVarying; formats: u32[FrameMaxStreams]; stream_count: u32;
     uniform: bool; guest_binding: u32; native_binding: u32;
     varying_location: u32;
 }
 struct VkGpuAsset { name: u8*; entries: VkGpuEntry*; count: usize; }
+struct VkGpuShaderOwner { entry: VkGpuEntry; asset: VkGpuAsset; next: VkGpuShaderOwner*; }
 struct VkGpuBufferOwner { allocation: BoundBuffer; size: u64; usage: u32; next: VkGpuBufferOwner*; }
 struct VkGpuPipelineOwner {
     native: CountedPipelines; compute: VkGpuEntry*; vertex: VkGpuEntry*; fragment: VkGpuEntry*;
@@ -45,6 +48,7 @@ struct VkGpuFrame {
     device: PresentDevice*; swap: WindowSwapchain*; image: u32;
     memory: ReadbackDevice; limits: VkPhysicalDeviceLimits; compute: VkGpuPipelineOwner*; raster: VkGpuPipelineOwner*;
     assets: VkGpuAsset*; asset_count: usize;
+    shaders: VkGpuShaderOwner*;
     buffers: VkGpuBufferOwner*; pipelines: VkGpuPipelineOwner*; sets: VkGpuSetOwner*;
     // Non-owning hints into this frame's live buffer list. A pipeline change can
     // change the required range even when the same slot and handle are rebound.
@@ -69,6 +73,11 @@ fn vk_gpu_release(f: VkGpuFrame*): void {
     while f.pipelines != null {
         var node = f.pipelines; f.pipelines = node.next;
         counted_destroy_pipelines(device, &node.native); free(node);
+    }
+    while f.shaders != null {
+        var node = f.shaders; f.shaders = node.next;
+        if node.entry.module != null { vkDestroyShaderModule(device, node.entry.module, null); }
+        free(node);
     }
     while f.observations != null {
         var node = f.observations; f.observations = node.next;
@@ -137,6 +146,7 @@ export fn gpu_shader(frame: GpuFrame*, asset: u8*): GpuShader* {
 }
 
 fn vk_gpu_entry(shader: GpuShader*, entry: u8*, stage: u32): VkGpuEntry* {
+    vk_gpu_require(shader != null && entry != null, "missing Vulkan shader or entry");
     var asset = bits(VkGpuAsset*, shader);
     for (var i: usize = 0; i < asset.count; i++) {
         var e = &asset.entries[i];
@@ -148,7 +158,61 @@ fn vk_gpu_entry(shader: GpuShader*, entry: u8*, stage: u32): VkGpuEntry* {
 }
 
 fn vk_gpu_module(f: VkGpuFrame*, e: VkGpuEntry*, out: VkShaderModuleHandle**): bool {
+    if e.module != null { *out = e.module; return true; }
     return checked_shader_file(vk_create_shader_module, f.device.device, e.file, e.bytes, e.sha256, out);
+}
+
+// The package profile exports device entry "main". Check its execution model
+// against the resident words before passing the producer's module to Vulkan.
+fn vk_gpu_graphics_main(words: u32*, count: usize, stage: WordShaderStage): bool {
+    var magic: u32 = 119734787;
+    var spirv13: u32 = 66304;
+    var op_entry_point: u32 = 15;
+    var vertex_model: u32 = 0;
+    var fragment_model: u32 = 4;
+    var model = stage == WordShaderStage.Vertex ? vertex_model : fragment_model;
+    if words[0] != magic || words[1] != spirv13 { return false; }
+    for (var at = SpirvHeaderWords; at < count;) {
+        var op = words[at];
+        var length = convert(usize, op >> 16);
+        if length == 0 || length > count - at { return false; }
+        // Opcode, execution model, entry ID and the two words holding "main\0".
+        if (op & 65535) == op_entry_point && length >= 5 && words[at + 1] == model
+            && memcmp(bits(u8*, &words[at + 3]), "main", 5) == 0 { return true; }
+        at += length;
+    }
+    return false;
+}
+
+export fn vk_gpu_shader_memory(frame: GpuFrame*, input: VkGraphicsShaderInput*): GpuShader* {
+    var f = vk_gpu_frame(frame, VkGpuPhase.Encoding);
+    vk_gpu_require(input != null && input.format == ShaderArtifact.VulkanSpirv, "Vulkan graphics shader requires SPIR-V");
+    vk_gpu_require(input.stage == WordShaderStage.Vertex || input.stage == WordShaderStage.Fragment,
+        "Vulkan graphics shader requires a vertex or fragment stage");
+    vk_gpu_require(input.device_entry != null && strcmp(input.device_entry, "main") == 0, "unsupported Vulkan device entry");
+    vk_gpu_require(input.graphics.flat_indices || input.graphics.location == 0, "unsupported perspective varying location");
+    vk_gpu_require(input.data != null && input.capacity <= ~bits(usize, input.data)
+        && input.offset <= input.capacity && input.size <= input.capacity - input.offset
+        && input.size >= SpirvHeaderWords * sizeof(u32) && input.size % sizeof(u32) == 0
+        && bits(usize, input.data + input.offset) % alignof(u32) == 0, "invalid Vulkan graphics shader byte span");
+    var words = bits(u32*, input.data + input.offset);
+    var count = input.size / sizeof(u32);
+    vk_gpu_require(vk_gpu_graphics_main(words, count, input.stage), "SPIR-V 1.3 stage or device entry mismatch");
+    var owner = alloc(VkGpuShaderOwner, 1);
+    vk_gpu_require(owner != null, "allocate Vulkan shader owner");
+    *owner = {next: f.shaders, ..default}; f.shaders = owner;
+    var vertex = input.stage == WordShaderStage.Vertex;
+    owner.entry = {name: "main", stage: vertex ? VkVertexShader : VkFragmentShader,
+        varying: input.graphics.flat_indices ? VkGpuVarying.FlatWord : VkGpuVarying.SmoothFloat,
+        varying_location: input.graphics.location, ..default};
+    if vertex && !input.graphics.flat_indices {
+        owner.entry.formats = {GpuSint16x2, GpuFloat32};
+        owner.entry.stream_count = convert(u32, sizeof(decltype(owner.entry.formats)) / sizeof(u32));
+    }
+    var created = vk_create_shader_module(f.device.device, words, count, &owner.entry.module);
+    vk_gpu_require(created.called && vk_ok("vkCreateShaderModule", created.result), "create resident Vulkan graphics shader");
+    owner.asset = {entries: &owner.entry, count: 1, ..default};
+    return bits(GpuShader*, &owner.asset);
 }
 
 fn vk_gpu_pipeline(f: VkGpuFrame*): VkGpuPipelineOwner* {
@@ -242,9 +306,9 @@ fn vk_gpu_create_render(f: VkGpuFrame*, owner: VkGpuPipelineOwner*, streams: Gpu
     var device = f.device.device;
     var vs: VkShaderModuleHandle* = null; var fs: VkShaderModuleHandle* = null;
     if !vk_gpu_module(f, v, &vs) { return false; }
-    defer vkDestroyShaderModule(device, vs, null);
+    defer { if v.module == null { vkDestroyShaderModule(device, vs, null); } }
     if !vk_gpu_module(f, frag, &fs) { return false; }
-    defer vkDestroyShaderModule(device, fs, null);
+    defer { if frag.module == null { vkDestroyShaderModule(device, fs, null); } }
     if frag.uniform {
         var binding: VkDescriptorSetLayoutBinding = {binding: frag.native_binding, descriptorType: FrameUniformDescriptor,
             descriptorCount: 1, stageFlags: VkFragmentShader, ..default};

@@ -62,3 +62,38 @@ first frame and two completed 64×32 captures. Compare the last capture with
 vertices and requests no count observation. A failed expectation stops that
 native call after queue presentation and before the pixel consumer. The file
 then contains the last successful capture, if any.
+
+## Draw from a resident shader
+
+A Vulkan caller can import `library.graphics.vulkan.memory_shader` and call
+`vk_gpu_shader_memory(frame, &input)` while the frame is encoding.
+`VkGraphicsShaderInput` describes a readable allocation in bytes and selects
+`size` bytes starting at `offset`. Supply a nonempty, word-aligned range
+containing device-valid Vulkan 1.1 SPIR-V 1.3. The constructor checks the
+format, span, header and the vertex or fragment `OpEntryPoint` for device
+entry `main`. Supply the producer's checked `PackageGraphicsInterface` for
+these bytes. The supported layouts are the package's two-stream perspective
+pair at location zero and its zero-stream flat-index pair at the specified
+varying location. The pipeline still checks that the two interfaces match.
+
+The raw module creation call consumes the code synchronously. The caller
+can reuse or release all input storage immediately. Pass the returned
+`GpuShader*` and entry `"main"` to the ordinary pipeline builder in the
+same frame. The frame retains each native module for pipeline reuse and
+destroys it during its existing retirement or failure cleanup.
+
+With the build environment above, run the focused device check from the checkout.
+
+```bash
+make -C "$out" -f "$root/scaffolding/examples/native_gpu_indirect/Makefile" check-resident
+```
+
+The target extracts two already generated stages from the versioned archive.
+The resident guest reads them from stdin, checks their pinned digests and
+uses the perspective guest's regular stream setup and direct draw. It runs
+in a directory with no stage files, with its input stream unlinked before
+launch. The check compares all 8,192 bytes against the logical-asset draw
+and checks all 2,048 pixels with the CPU oracle. It also rejects a WGSL format
+tag, an out-of-range span, an unaligned span, a swapped stage and a wrong
+device entry after accepting the vertex. It saves the image in
+`resident.rgba` and the individual diagnostics in `resident-*.log`.

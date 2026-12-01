@@ -180059,3 +180059,83 @@ with jemalloc 5.3.0 instrumentation counted 416,049/416,055 small arena
 allocations and 3,140/3,140 large allocations. Exit-time allocated bytes
 were 1,255,856/1,255,920 across the process. There is no retained selector
 cache. These samples do not establish a throughput gain.
+### Resident Vulkan graphics stages on rendering host 11
+
+Assignment `1399a79a-8d5f-4e61-8d83-b8e7f8497427` started from canonical
+`67f489647ab46417531e68981abeb20c7b836d00`. The flat package and indexed
+compute changes on main already provide checked stage metadata and a resident
+compute path. The separate declaration/target producer belongs to `09e15d50`.
+The device consumer uses the existing b4f16158 perspective pair and the native
+frame's direct draw, without invoking a shader compiler.
+
+The constructor checks the format, bounded word span, supported graphics
+profile and SPIR-V execution model and entry. It calls the existing raw
+module binding while the caller's bytes are live. The frame owns the resulting
+module and copies the checked layout into its entry. Pipeline creation can
+therefore follow caller storage reuse. The probe reads the pinned vertex into a
+stack buffer, overwrites it with the fragment and leaves that scope before
+calling the regular pipeline builder. The host destroys frame-owned modules on
+retirement or recording failure. [Constructor and input contract](../scaffolding/library/graphics/vulkan/memory_shader.tower)
+
+**Device evidence.** The checked Linux x64 bootstrap `022e5350…`, LLVM
+19.1.7 and GNU ld 2.40 built the two guests with one Tower job each and
+LLVM O2. `make check-resident` exercised both through SDL3, Vulkan 1.3
+dynamic rendering and the same acquired-frame provider. The selected device
+was the NVIDIA GeForce RTX 4060 Ti, 10de:2805, UUID
+`b19c442c295158d9dda54afd59491e5c`, driver 620.73.04, graphics/present
+family 0. Native Xlib and Wayland mode enumeration returned −13, also in
+vulkaninfo. SDL offscreen acquired two RGBA8 FIFO images through the external
+headless WSI layer. Its older master revision reported an invalid fence import
+on the control. Upstream revision `bf7d090fdca174ec1ad7903645ec02f8b4afeacd`
+fixed that diagnostic. All acceptance runs used the fixed layer and Khronos
+synchronization validation. This exercises physical GPU execution and fenced
+readback on a headless swapchain. Desktop presentation remains unverified on
+this host. [WSI fence fix](https://gitlab.freedesktop.org/mesa/vulkan-wsi-layer/-/commit/bf7d090fdca174ec1ad7903645ec02f8b4afeacd)
+
+The vertex and fragment were 880 and 348 bytes with SHA-256 `fc6e7255…` and
+`42b2c8e1…`. Both passed spirv-val for vulkan1.1. The Vulkan-call observer
+saw the same input address twice, distinct module handles, stage flags 1/16
+and device entry `main`. Two pipelines reused the same two modules in a
+second run. The actual direct draw used three vertices and one instance.
+A single graphics submit completed on its fence before capture. Both module
+destructions followed the capture. The 64×32 tight RGBA8 image matched the
+file-backed control byte for byte, SHA-256
+`c621b24236234dcfdc2edc82d40b107ad6b60cace7b3491d085113b98788f23d`.
+The rational CPU checker accepted all 2,048 pixels and observed exact reds
+29/60/34/58. The resident process made zero SPIR-V file opens in strace.
+
+A WGSL format, range exceeding the backing allocation, unaligned range,
+swapped stage and incorrect entry each exited 1 before submission and released
+the already accepted vertex. Injected −2 from fragment module creation or
+graphics pipeline creation preserved the signed VkResult and released one or
+two native modules respectively. Every created handle had exactly one matching
+destruction in the traces. There were no validation diagnostics on these runs.
+
+**Cost.** The Xeon E5-2676 v3 has 24 logical CPUs and an 11.52-CPU quota.
+One application recording thread and one process at a time used CPUs 0–3,
+including driver threads. Seven rotating-order process samples followed a
+warm-up per configuration. All 21 fenced images matched the same reference.
+Median wall time was 0.45 s for base logical, candidate logical and resident.
+Median user/system times were 0.05/0.14, 0.05/0.13 and 0.05/0.13 s. Maximum
+RSS was 111456, 111376 and 111112 KiB respectively. These samples include
+driver startup, validation, input verification, image capture and teardown.
+On x64 the constructor allocates one 128-byte frame owner per stage and keeps
+zero caller bytes. This excludes opaque driver allocations.
+
+The LLVM address-instrumented guest/provider passed the draw and all five
+refusals with LeakSanitizer enabled and the Khronos layer disabled. With
+Khronos 1.3.239 loaded, baseline and candidate both reported 76,415 bytes in
+11 allocations at exit. With 1.4.328 the candidate reported 72,704 bytes.
+ThreadSanitizer faulted in a secondary thread on both base and candidate
+before a completed frame, including with validation disabled on the candidate.
+The evidence contains link maps and instrumented constructor disassembly.
+Tower source-level UBSan and a completed TSan device run remain open.
+
+After rebasing onto `30177e359945bd408bb89a42a8f336633129c2d6`, a fresh
+build with the checked-in bootstrap reproduced both executables and the CPU
+checker byte for byte. The device check and a separate LLVM bounds-checking
+build reproduced the capture. In a disposable bootstrap copy, touching the
+guest/provider object, runtime object, SDL3, Vulkan loader, libatomic and
+selected runtime IR separately caused one executable relink per input. The
+next invocation and the guest/provider object target were clean each time.
+The rendering manager owns publication.
