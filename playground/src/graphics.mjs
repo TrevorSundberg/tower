@@ -3,6 +3,7 @@ import {projectSources} from './projects.mjs';
 import {linkInputsForTarget} from './targets.mjs';
 
 const owners = new WeakMap();
+const lastProducts = new WeakMap();
 
 export function presentGraphicsFrame(canvas, {bitmap, summary}) {
   try {
@@ -13,6 +14,7 @@ export function presentGraphicsFrame(canvas, {bitmap, summary}) {
   } finally { bitmap.close(); }
 }
 export function disposeGraphicsCanvas(canvas) {
+  lastProducts.delete(canvas);
   owners.get(canvas)?.abort();
   canvas.getContext('bitmaprenderer')?.transferFromImageBitmap(null);
 }
@@ -35,7 +37,7 @@ export function retireGraphicsWorker(worker, draining) {
   }
 }
 
-export function runGraphicsProject({project, canvas, signal:external}) {
+export function runGraphicsProject({project, canvas, revision, signal:external}) {
   const controller = new AbortController();
   const signal = external ? AbortSignal.any([controller.signal, external]) : controller.signal;
   return new Promise((resolve, reject) => {
@@ -48,6 +50,13 @@ export function runGraphicsProject({project, canvas, signal:external}) {
         canvas.getContext('bitmaprenderer')?.transferFromImageBitmap(null);
       }
     }, {once:true});
+    const compiler = compilerSelection();
+    const inputs = linkInputsForTarget(project.links ?? {}, 'wasm');
+    const cacheable = revision !== undefined && Object.keys(inputs).length === 0;
+    const last = lastProducts.get(canvas);
+    const compiled = cacheable && last?.project === project && last.revision === revision &&
+      last.compiler === compiler ? last.compiled : undefined;
+    if (!compiled) lastProducts.delete(canvas);
     const worker = new Worker(new URL(import.meta.url.endsWith('.mjs') ?
       './graphics-worker.mjs' : './graphics-worker.js', import.meta.url), {type:'module'});
     let draining = false;
@@ -69,16 +78,19 @@ export function runGraphicsProject({project, canvas, signal:external}) {
       if (data.error !== undefined) reject(Object.assign(Error(data.error), data));
       else {
         try {
-          resolve({summary:presentGraphicsFrame(canvas,data),output:data.output,outputTruncated:data.outputTruncated});
+          const summary = presentGraphicsFrame(canvas,data);
+          if (cacheable && data.compiled) lastProducts.set(canvas, {project, revision, compiler, compiled:data.compiled});
+          resolve({summary,output:data.output,outputTruncated:data.outputTruncated});
         } catch (error) { reject(error); }
       }
     };
     worker.onerror = event => { stop(); reject(Error(event.message || 'Graphics worker failed')); };
     worker.onmessageerror = () => { stop(); reject(Error('Invalid graphics worker message')); };
     try {
-      worker.postMessage({files:project.files, builtins:project.builtins, library:project.library ?? '.tower',
-        entry:projectSources(project)[0]?.path, compiler:compilerSelection(), stdin:project.stdin,
-        inputs:linkInputsForTarget(project.links ?? {}, 'wasm')});
+      worker.postMessage({files:project.files, stdin:project.stdin, ...(compiled ? {compiled} : {
+        builtins:project.builtins, library:project.library ?? '.tower', entry:projectSources(project)[0]?.path,
+        compiler, inputs, cacheable,
+      })});
     } catch (error) { stop(); reject(error); }
   });
 }

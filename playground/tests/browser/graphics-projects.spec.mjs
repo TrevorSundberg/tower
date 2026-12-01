@@ -195,8 +195,12 @@ test('perspective edit reproduces the reference frames on the editor canvas', as
     await canvas.screenshot({scale:'device', path:info.outputPath(name + '-device.png')});
   }
   await draw('original', false);
+  expect(await page.evaluate(() => window.reusedGraphicsProduct)).toBe(false);
+  await draw('repeat', false);
+  expect(await page.evaluate(() => window.reusedGraphicsProduct)).toBe(true);
   await changeSource(page, originalRed, editedRed);
   await draw('edited', true);
+  expect(await page.evaluate(() => window.reusedGraphicsProduct)).toBe(false);
   await page.locator('#editor .cm-content').focus();
   await page.keyboard.press('ControlOrMeta+z');
   expect(await outputText(page, 'editor')).toContain(originalRed);
