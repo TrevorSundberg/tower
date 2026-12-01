@@ -168196,3 +168196,36 @@ Their manifests differed. This public check covers the served application
 and its recovery behavior. The separate snapshot SDK delivery has its own
 verification assignment, `717046d9`. This journal entry reuses the
 existing distribution because the trial changed no production code.
+
+### A browser worker retaining a unit's module environment between Rebuild requests
+
+Assignment `987377c8-7562-5d66-a43b-3102beb2cdd0` started at `e1fd613b`. Host 4's profile recorded two ordinary raw IR comparisons on an interpreter source edit. Both workers re-entered parsing, semantic checking and backend lowering. Neither emitted a new object. On that host, four requested lanes admitted two workers and the stock unit timer had a 1,707 ms median. Those measurements used the 894-file recipe at Pages `0b448140`.
+
+The trial measures the editor with the published 895-file recipe at Pages `7248db2d`. A page-owned dedicated worker can keep one unit's Wasm instance and its Tower module environment across builds. The environment owns the import snapshots and an idle parser. The next request still checks paths and source bytes through the ordinary resolver. Each request owns its semantic program, the function entities passed to backend lowering and the source positions used to emit arithmetic guards. The trial supplies complete project inputs and the existing raw IR argument. The comparison includes moving the checked guard and refusing an invalid revision.
+
+In the first instrumented compile, the checked `ix_binary_scalar` function had local byte offset 36,133 in `compiler/interpreter.tower`. Its module base was 115,019 in both units. The interpreter passed function 194 and the evaluation unit passed function 187. At `backend_execution_functions`, the entity pointer, program root, ordinal and assembled offset 151,152 matched the pre-call record for each reader. That loop reads the function's export and external flags while constructing the pending set. The entity and its root belonged to the same world in each instance. The checked program was disposed after lowering.
+
+The first paired four-lane correctness run reproduced all 25 cold object hashes, both reader IR hashes, the three reactor hashes, and both guests on each successful request. A 47-byte insertion moved all eight trap arguments in the checked function by 47. The XOR-to-OR edit produced 7. The rejected operand was at local byte 37,408 and kept the active generation. Generator-sensitive undo also matched its cold control. The raw trace, matched timings and cancellation receipts are in the assignment packet.
+
+On the Ryzen 5 9600X, all browser processes used CPUs 0–3 under the host timing locks. The five alternating edits per width used Chromium 159.0.8154.6 and the same generated stock LLVM, `cf5e4c1e90fea49e0ecc527d520f0f2e0840cd0f749ca9bae3e1f2e161592132`. The interpreter's resident module environment reduced imported parser calls from 53 to 46, table entries from 95 to 22 and grammar builds from 225 to 41. The changed file still entered parsing and all 649 Body and 457 Lower kernels. Evaluation entered 481 Body and 376 Lower kernels. Both compared equal IR and emitted zero objects. The fully cold controls executed 25 frontend and backend IR entries, 11,425 Body and 7,913 Lower kernels, 25 emissions and three actual reactor-link calls at both widths.
+
+| Requested lanes | Workers on the comment edit | Median click ms | Median browser CPU s | Median sampled peak RSS KiB |
+| ---: | --- | ---: | ---: | ---: |
+| 1 | Ordinary | 1,802 | 4.23 | 2,117,932 |
+| 1 | Fresh reader on the experimental transport | 1,970 | 4.39 | 2,123,940 |
+| 1 | Interpreter resident | 1,823 | 4.24 | 2,295,284 |
+| 1 | Both readers resident | 1,654 | 4.14 | 2,410,700 |
+| 4 | Ordinary | 1,489 | 4.51 | 2,160,624 |
+| 4 | Fresh reader on the experimental transport | 1,515 | 4.51 | 2,126,628 |
+| 4 | Interpreter resident | 1,332 | 4.40 | 2,195,556 |
+| 4 | Both readers resident | 1,345 | 4.24 | 2,298,648 |
+
+A separate Tower generator retained the entire checked interpreter program inside its worker's BackendSource. On an identical resubmission, the same root and function entity reached the backend index with zero frontend, Body and Lower entries at both widths. Backend IR still entered once. Changing the imported source invalidated the input revision, disposed the held graph and re-ran all 649 Body and 457 Lower kernels. Moving a guard by 47 bytes changed its LLVM trap argument. Validating or repairing a checked consumer with a changed source map remains the first unsupported operation in this trial.
+
+A single resident interpreter saved 157 ms against ordinary four-lane Rebuild and cost 21 ms against ordinary one-lane Rebuild. In the four-lane comparison, median post-reply browser RSS rose by 184,396 KiB. The complete checked program supplied no additional checker saving on an actual edit. The [standalone trial sources and replay](evidence/browser_unit_frontend_987377c8.tar.gz) preserve the opt-in worker transport and both Tower generators. Production worker ownership and the LLVM guard use their published implementations. This is a frozen desktop Chromium trial. Mobile memory behavior, general project/generator lifetimes and browser sanitizer execution remain open.
+
+Receiver verification of the frozen run
+
+A full browser self-build on the same commentB source took 39.388 seconds at one requested lane and 15.279 seconds at four. The filesystem was warm and all 25 unit objects and three reactors were rebuilt. Each full-build figure is one observation. The ordinary comment-edit figures above are medians of five alternating edits per width. The existing editor already avoided object emission and linking on those edits. The timings cover the complete editor rebuild request and include multiple reuse mechanisms.
+
+The receiver checked the coordinator packet (SHA-256 `97663108cd0287200b2a348ff2ecaf6a24dc44746fd6cd466fea0410f9462d6d`), all 154 indexed files and the 33 files in the committed replay archive. Comparing the raw browser records by source, generator and requested width reproduced 147 accepted observations, 12 expected rejections and two drained cancellations. For each acceptance, all 25 named object digests, both reader IR digests and guard lists, three reactor digests and the guest result matched the clean build. Recomputing the five-edit medians reproduced the table. The semantic edit changed the guest result from 4 to 7. The longer comment moved all eight recorded guard positions by 47 bytes. The next trial targets reuse of one independently checked function body after an actual imported edit, with these source positions as a correctness control.
