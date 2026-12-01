@@ -8,7 +8,8 @@ history come from the [explicit-submission control](../script_host_join/README.m
 
 The Linux pair service takes distinct resolver namespaces and a nonnegative
 quiet interval in milliseconds. This example uses 10 ms. An equal observation
-leaves the deadline unchanged. Each path has one kernel subscription. On a
+leaves the deadline unchanged. Each armed pair owns one inotify instance. Paths in the same directory
+share a kernel watch and are matched by basename. On a
 completed collection, the coordinator copies the accepted and pending bytes
 in dependency order. A newly discovered import is read through the ordinary
 resolver. The second owner receives discoveries made by the first. Dependency
@@ -30,7 +31,7 @@ and writes stdout after service returns.
 
 ## Try the packaged example
 
-On Linux x86-64 with glibc, libLLVM.so.19.1 and `ld.lld` on PATH, extract the application, enter `tower-paired-watch` and run `./app` with stdin open. Save a change to the left or right input in `scripts/` and watch the per-guest entry counts. Each input file contains two bytes. Saving the same bytes leaves the watcher idle. To see a source edit converge, append a comment to `scripts/shared.tower`. Both compilation counters advance. When the lowered LLVM modules match the accepted ones byte for byte, the Linux provider reuses their optimized objects. It still links and loads each script. Both guest entry counts are zero, the host keeps its score, and the publication prints one line. Change the number returned by the shared function to see both guests run. Enter `q` to close. The matching SDK rebuilds the application from the included Tower sources. [Application](../../../distributions/tower-paired-watch-013adc5c.tar.gz) · [SDK](../../../distributions/tower-linux-x64-013adc5c.tar.gz)
+On Linux x86-64 with glibc, libLLVM.so.19.1 and `ld.lld` on PATH, extract the application, enter `tower-paired-watch` and run `./app` with stdin open. Save a change to the left or right input in `scripts/` and watch the per-guest entry counts. Each input file contains two bytes. Saving the same bytes leaves the watcher idle. To see a source edit converge, append a comment to `scripts/shared.tower`. Both compilation counters advance. When the lowered LLVM modules match the accepted ones byte for byte, the Linux provider reuses their optimized objects. It still links and loads each script. Both guest entry counts are zero, the host keeps its score, and the publication prints one line. Change the number returned by the shared function to see both guests run. Enter `q` to close. The matching SDK rebuilds the application from the included Tower sources. [Application](../../../distributions/tower-paired-watch-a4969039.tar.gz) · [SDK](../../../distributions/tower-linux-x64-a4969039.tar.gz)
 
 ## Build and replay
 

@@ -170016,3 +170016,77 @@ stdin. Each input started a fresh execution. Browser interaction and
 selective replay on a containing release remain open. This entry records
 qualification and delivery of an archive and makes no runtime or
 performance change.
+### Linux x64 SDK installation of the one-queue script watcher
+
+Host 4 qualified the published merge `a49690390020667f24a124bb55b5518c7d25af5a`
+for assignment `52fac98c-8fdf-42dc-a72a-315b33c1d53a`. The acceptance check
+was a subsequent save on the same installed PID after reaching 113 and then
+160 imports. The producer had replaced one member in an older SDK. Its
+archive and all 13 required members matched their size and SHA-256 receipts.
+
+From a Git archive of the merge, `playground/scripts/build_linux_x64.sh`
+built all 74 SDK payloads in a fresh destination. The recipe used the
+checked-in `45cf8ad4` bootstrap, four outer lanes and one job per unit,
+with the source at /usr/src/tower and LLVM at /usr/lib/llvm-19 under PRoot.
+The extracted SDK built the ordinary program.tower and linked the joined,
+plain and framed objects into a separate install directory. Setup ran from
+a third directory. Rebuilding from the sources in the application tarball
+reproduced all three objects, the executable, scripts and resources.
+The depfile and file-open trace identify both SDK archives, the host
+runtime, libLLVM and glibc. The native archive supplies the pair service
+exports from script-native-session.o. The installed hashes are SHA-256.
+
+| Input or output | Digest |
+| --- | --- |
+| SDK tar.gz | `560c53ab341693cf71c7240ddc4a6fe910e1df7637ebc788c0980c119a4304ad` |
+| Application tar.gz | `7403e87e070813bda1f2578514fa028fc8e11bbd81ca0d6292dd360d67dc200e` |
+| towerc | `f1a0a3a781543fc1c5a7ff6331f062130f4171a477887a4cd33e1d8775258e4e` |
+| script-native-session.o | `a7e1378b144ae21567db12de6ef2f57f4f1cc79bd047aebe374cff775ba186ab` |
+| joined.o (application host) | `338fb26213073a263cd8af493e5a22d0345d2354888a14803d10d2fefb286d48` |
+| Application executable | `91776e67ca4771c8e2549486532a4dcb82997c83cb571d1a939872048d1b9347` |
+
+The producer's Tower controllers ran against a relocated installation. All
+16 saved trees matched the producer's snapshots, including the exact
+113-import failure snapshot. All 16 retained receipts and all 16 fresh
+receipts matched their respective producer streams byte for byte. PID
+131628 continued from 113/1 to 160/1. A shared save produced 161/2,
+with guest entries 1/1 and host entries 1/1/0. The comment and refused
+edit kept 161/2 with entries 0/0 and 0/0/0. Repair published 160/1.
+After import removal, recreation and parent replacement, the last private
+save published 164/4 with entries 1/0 and 1/1/0. Both refusal diagnostics
+matched fresh processes byte for byte and matched the producer after changing
+only the absolute installation prefix.
+
+All 32 post-poll samples recorded one inotify instance and two marks.
+Retained RSS/anonymous memory at 113 imports, 160 imports and the final
+save was 99,060/37,884, 101,420/40,244 and 97,468/36,292 KiB. Two
+simultaneous watchers each had one instance and three marks. After A
+closed, B (PID 132299) published 165/4 and its fresh control agreed.
+The headroom probe found 122 slots before and after. The host's limits
+were 128 instances per real user, 909,324 watches and 16,384 queued events.
+
+The Debian 12 i7-11700KF had 8 cores, 16 threads and 7.68 CPUs of quota.
+With LLVM 19.1.7 and CPUs 0–3, the SDK build took 31.03 s wall, 66.58 s
+user plus system CPU and 796,356 KiB peak RSS. Three sequential fresh
+application builds on CPU 4 produced identical files. Wall times were
+1.79, 1.78 and 1.78 s, CPU 1.79, 1.77 and 1.78 s, and peaks
+137,484, 137,336 and 137,664 KiB. Three retained sequences with the same
+installed binary, snapshots and post-poll sampler took 2.58, 2.60 and
+2.55 s wall, 1.59, 1.57 and 1.56 s CPU, and peaked at 101,416, 101,184
+and 101,428 KiB. These ordinary warm-filesystem runs include saves, sampling
+and shutdown. The stock benchmark and sanitizer evidence are in the producer
+entry above.
+
+The installed SDK passed setup, the ordinary paired replay and cold oracle,
+input and grammar edits, retired imports, refused reads, the Linux watcher
+and the regular temporal-file watcher check. The separately configured CMake
+build of the same merge passed all 14 selected CTests in 37.45 s, including
+the native and interpreted resolver bridge, VFS, poll and Linux backends,
+package rollback and native package execution. Its first fixture build
+failed finding crti.o because only Scrt1.o had been exposed to the rootless
+bootstrap host-tool link. The packet retains the nonzero result and 13
+unrun tests from that attempt. Exposing the extracted glibc startup objects
+under their ordinary system paths allowed the unchanged tests to run.
+The raw packet includes compiler and archive provenance, all post-poll
+fdinfo, input trees, both refusal streams and per-run resource measurements.
+The package candidates are staged for manager publication. [Linux x64 SDK](../distributions/tower-linux-x64-a4969039.tar.gz) · [Paired watcher](../distributions/tower-paired-watch-a4969039.tar.gz)
