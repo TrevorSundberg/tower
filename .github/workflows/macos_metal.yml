@@ -77,6 +77,10 @@ jobs:
             build/metal-package/*.inputs
             build/metal-package/*.log
             build/metal-package/revision
+            build/metal-package/*-release/surface.rgba
+            build/metal-package/*-release/arguments.bin
+            build/metal-package/*-asan/surface.rgba
+            build/metal-package/*-asan/arguments.bin
             build/metal-package/window/*.txt
             build/metal-package/window/*.log
             build/metal-package/window/*.rgba

@@ -31,6 +31,9 @@ fn clear_reference(): bool {
 }
 
 struct Scissor { x: usize; y: usize; width: usize; height: usize; }
+// Both 4-byte fragment bindings use the same Metal buffer. The second color
+// starts on a 256-byte boundary and the first remains live for the direct draw.
+struct FixtureColors { first: u32[256 / sizeof(u32)]; second: u32; }
 fn right_column(pass: GpuRenderPass*): void {
     var send = bits(function(void, MTLRenderCommandEncoder*, ObjcSelector*, Scissor), objc_msgSend);
     var rect: Scissor = {x: 1, y: 0, width: 1, height: 2};
@@ -63,10 +66,11 @@ fn draw_compute(native_loop: bool, draws: u32, elapsed: u64*, registry: u64*): b
     var staging = gpu_buffer(handle, GpuMapRead | GpuCopyDestination, length, null);
     var positions: f32[3] = {-1.0, 3.0, -1.0};
     var xy = gpu_buffer(handle, GpuVertex, sizeof(decltype(positions)), bits(void*, &positions[0]));
-    var red: u32 = 255; var green: u32 = 65280;
-    var first_color = gpu_buffer(handle, GpuUniform, sizeof(u32), bits(void*, &red));
-    var next_color = gpu_buffer(handle, GpuUniform, sizeof(u32), bits(void*, &green));
-    if indirect == null || staging == null || xy == null || first_color == null || next_color == null { return false; }
+    var colors: FixtureColors = default;
+    colors.first[0] = 255;
+    colors.second = 65280;
+    var palette = gpu_buffer(handle, GpuUniform, sizeof(FixtureColors), bits(void*, &colors));
+    if indirect == null || staging == null || xy == null || palette == null { return false; }
 
     var dispatch = gpu_begin_compute(handle);
     if dispatch == null || metal_compute_encoder(dispatch) == null { return false; }
@@ -82,7 +86,7 @@ fn draw_compute(native_loop: bool, draws: u32, elapsed: u64*, registry: u64*): b
     if pass == null { return false; }
     gpu_set_render_pipeline(pass, raster);
     gpu_set_vertex_buffer(pass, 0, xy);
-    gpu_bind_render_buffer(pass, raster, 0, 0, first_color, 0, convert(u64, sizeof(u32)));
+    gpu_bind_render_buffer(pass, raster, 0, 1, palette, 0, convert(u64, sizeof(u32)));
     var begin = mach_absolute_time();
     if native_loop {
         sdk_draw_batch(metal_render_encoder(pass), draws);
@@ -91,7 +95,7 @@ fn draw_compute(native_loop: bool, draws: u32, elapsed: u64*, registry: u64*): b
     }
     var duration = mach_absolute_time() - begin;
     right_column(pass);
-    gpu_bind_render_buffer(pass, raster, 0, 0, next_color, 0, convert(u64, sizeof(u32)));
+    gpu_bind_render_buffer(pass, raster, 0, 1, palette, convert(u64, sizeof(decltype(colors.first))), convert(u64, sizeof(u32)));
     gpu_draw_indirect(pass, indirect, convert(u64, sizeof(u32)));
     gpu_end_render(pass);
     gpu_copy_buffer(handle, indirect, 0, staging, 0, convert(u64, length));

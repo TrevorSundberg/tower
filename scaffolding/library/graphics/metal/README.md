@@ -78,8 +78,20 @@ fails the run. The native checks require all of the following.
 | --- | --- |
 | 2×2 clear | `112233ff` four times, caller pitch 12, guards and padding `a5`. Reject span 19 and pitch 7 before writing. |
 | Compute and copy | Two workgroups of two threads change the four indirect words to `3,1,0,0`. Both surrounding guard words survive the blit. |
-| Direct and indirect draws | Each row contains `ff0000ff 00ff00ff` after the direct red draw and the scissored indirect green draw. |
+| Direct and indirect draws | Fragment binding 1 reads four bytes at offsets 0 and 256 of one palette. Each row contains `ff0000ff 00ff00ff` after the direct red draw and the scissored indirect green draw. |
+| Public indirect application, flat | Load `draw.metal` with `vertex_count`, `flat_vertex` and `flat_fragment`. The 720×450 RGBA SHA-256 is `e98131bb0d205c7e4b198feca209cb9d8b6aa3ba0f9d40b553dbbcd42b189b9d`. |
+| Public indirect application, uniform | Set the example's `flat_color` switch to false. The same library supplies `uniform_vertex` and `uniform_fragment`. The four-byte fragment uniform uses group 0, binding 1, offset 0. RGBA SHA-256 is `2006e2dde3b82170c733d17bd4f8e72dbe634cebc7e175b675a070b706b9dfb3`. |
 | Failure and lifetime | Reject overlapping encoders and repeat submission. Dispose an open pass, detect a missing shader and reject mismatching completed bytes. |
+
+Both application modes bind the count at group 0, compute binding 0, byte
+offset 256, length 4. One workgroup of one thread updates the count. The
+indirect draw consumes the 16-byte packet there before a blit copies the
+entire allocation. After completion the test saves the actual texture and
+284 staging bytes. The CPU packet has 256 bytes of `a5`, little-endian
+words `3,1,0,0` and 12 bytes of `5a`. Its SHA-256 is
+`4517dfe9dea6c8ad7ff2cf883dbdcadbcedf77b7c2e16e3552d7447f872f5584`.
+The expected files come from the [Tower CPU fixture](../../../examples/shader_indirect/fixture.tower)
+invoked with `flat-zero 720 450`, `triangle 720 450` and `three`.
 
 Only after release and AddressSanitizer executions pass does the workflow run
 four alternating pairs of 1,024 direct draws, using one CPU recording thread

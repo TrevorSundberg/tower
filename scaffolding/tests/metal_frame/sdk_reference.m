@@ -46,7 +46,15 @@ void sdk_draw_batch(id<MTLRenderCommandEncoder> encoder, unsigned draws) {
     }
 }
 
+#ifdef TOWER_METAL_INDIRECT_APP
+extern void tower_main(void);
+int main(void) {
+    @autoreleasepool { tower_main(); }
+    return 0;
+}
+#else
 int tower_metal_fixture(int argc, char **argv);
 int main(int argc, char **argv) {
     @autoreleasepool { return tower_metal_fixture(argc, argv); }
 }
+#endif
