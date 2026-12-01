@@ -1,0 +1,16 @@
+import tower;
+
+// Bits describe the target's machine and host ABI. A catalog can opt into
+// more than one of the explicitly supported contracts.
+var ProviderLinuxX64Gnu: u32 = 1;
+var ProviderWindowsX64Msvc: u32 = 2;
+var ProviderMacArm64: u32 = 4;
+var ProviderBrowserWebIDL: u32 = 8;
+var ProviderWindowsX64Gnu: u32 = 16;
+
+struct ProviderConstraint { targets: u32; }
+fn provider_for(targets: u32): ProviderConstraint { return { targets: targets }; }
+
+// Its bound parameter identifies the nominal attribute type inside a checked
+// catalog. Catalogs are compiler inputs and never become guest link inputs.
+extern fn tower_provider_constraint_v1(value: ProviderConstraint*): void;

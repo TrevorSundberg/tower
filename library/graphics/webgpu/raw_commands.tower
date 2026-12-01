@@ -1,0 +1,17 @@
+import tower;
+
+// webgpu-native/webgpu-headers, webgpu.h at a1dc77409bb2. These are C ABI
+// imports for a host providing webgpu.h. Browser GPU objects use WebIDL.
+struct WGPURenderPassEncoderImpl {}
+struct WGPUComputePassEncoderImpl {}
+struct WGPUBufferImpl {}
+var WGPURenderPassEncoder: type = WGPURenderPassEncoderImpl*;
+var WGPUComputePassEncoder: type = WGPUComputePassEncoderImpl*;
+var WGPUBuffer: type = WGPUBufferImpl*;
+
+extern fn wgpuRenderPassEncoderDraw(renderPassEncoder: WGPURenderPassEncoder, vertexCount: u32,
+    instanceCount: u32, firstVertex: u32, firstInstance: u32): void;
+extern fn wgpuRenderPassEncoderDrawIndirect(renderPassEncoder: WGPURenderPassEncoder,
+    indirectBuffer: WGPUBuffer, indirectOffset: u64): void;
+extern fn wgpuComputePassEncoderDispatchWorkgroups(computePassEncoder: WGPUComputePassEncoder,
+    workgroupCountX: u32, workgroupCountY: u32, workgroupCountZ: u32): void;

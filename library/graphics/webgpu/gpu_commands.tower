@@ -1,0 +1,65 @@
+import tower;
+import .gpu;
+import raw_commands;
+import raw_device;
+
+fn wgpu_gpu_render_pass(encoder: WGPURenderPassEncoder): GpuRenderPass* {
+    return bits(GpuRenderPass*, encoder);
+}
+
+fn wgpu_gpu_compute_pass(encoder: WGPUComputePassEncoder): GpuComputePass* {
+    return bits(GpuComputePass*, encoder);
+}
+
+fn wgpu_gpu_buffer(buffer: WGPUBuffer): GpuBuffer* {
+    return bits(GpuBuffer*, buffer);
+}
+
+fn wgpu_gpu_render_pipeline(pipeline: WGPURenderPipeline): GpuRenderPipeline* {
+    return bits(GpuRenderPipeline*, pipeline);
+}
+
+fn wgpu_gpu_compute_pipeline(pipeline: WGPUComputePipeline): GpuComputePipeline* {
+    return bits(GpuComputePipeline*, pipeline);
+}
+
+// These accessors borrow the original backend objects for native commands.
+fn wgpu_render_encoder(pass: GpuRenderPass*): WGPURenderPassEncoder { return bits(WGPURenderPassEncoder, pass); }
+fn wgpu_compute_encoder(pass: GpuComputePass*): WGPUComputePassEncoder { return bits(WGPUComputePassEncoder, pass); }
+fn wgpu_native_buffer(buffer: GpuBuffer*): WGPUBuffer { return bits(WGPUBuffer, buffer); }
+fn wgpu_native_render_pipeline(pipeline: GpuRenderPipeline*): WGPURenderPipeline { return bits(WGPURenderPipeline, pipeline); }
+fn wgpu_native_compute_pipeline(pipeline: GpuComputePipeline*): WGPUComputePipeline { return bits(WGPUComputePipeline, pipeline); }
+
+export fn gpu_draw(pass: GpuRenderPass*, vertices: u32, instances: u32,
+    first_vertex: u32, first_instance: u32): void {
+    wgpuRenderPassEncoderDraw(wgpu_render_encoder(pass), vertices, instances, first_vertex, first_instance);
+}
+
+export fn gpu_draw_indirect(pass: GpuRenderPass*, buffer: GpuBuffer*, offset: u64): void {
+    wgpuRenderPassEncoderDrawIndirect(wgpu_render_encoder(pass), wgpu_native_buffer(buffer), offset);
+}
+
+export fn gpu_dispatch(pass: GpuComputePass*, x: u32, y: u32, z: u32): void {
+    wgpuComputePassEncoderDispatchWorkgroups(wgpu_compute_encoder(pass), x, y, z);
+}
+
+export fn gpu_set_vertex_buffer(pass: GpuRenderPass*, slot: u32, buffer: GpuBuffer*): void {
+    wgpuRenderPassEncoderSetVertexBuffer(wgpu_render_encoder(pass), slot, wgpu_native_buffer(buffer), 0, WGPU_WHOLE_SIZE);
+}
+
+export fn gpu_set_render_pipeline(pass: GpuRenderPass*, pipeline: GpuRenderPipeline*): void {
+    wgpuRenderPassEncoderSetPipeline(wgpu_render_encoder(pass), wgpu_native_render_pipeline(pipeline));
+}
+
+export fn gpu_set_compute_pipeline(pass: GpuComputePass*, pipeline: GpuComputePipeline*): void {
+    wgpuComputePassEncoderSetPipeline(wgpu_compute_encoder(pass), wgpu_native_compute_pipeline(pipeline));
+}
+
+// Ending recording and releasing the owner's reference are separate operations.
+export fn gpu_end_render(pass: GpuRenderPass*): void {
+    wgpuRenderPassEncoderEnd(wgpu_render_encoder(pass));
+}
+
+export fn gpu_end_compute(pass: GpuComputePass*): void {
+    wgpuComputePassEncoderEnd(wgpu_compute_encoder(pass));
+}

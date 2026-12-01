@@ -1,0 +1,58 @@
+import tower;
+import .gpu;
+import raw_commands;
+
+// Apple arm64 passes each 24-byte MTLSize by reference to a caller-owned copy.
+// Intel macOS needs a different aggregate calling convention for this method.
+var DispatchThreadgroupsMessage: type =
+    function(void, MTLComputeCommandEncoder*, ObjcSelector*, MTLSize, MTLSize);
+
+struct MetalRenderCommands {
+    encoder: MTLRenderCommandEncoder*;
+    selectors: MetalCommandSelectors*;
+    primitive_type: usize;
+}
+struct MetalComputeCommands {
+    encoder: MTLComputeCommandEncoder*;
+    selector: ObjcSelector*;
+    threads_per_threadgroup: MTLSize;
+}
+
+fn metal_gpu_render_pass(commands: MetalRenderCommands*): GpuRenderPass* {
+    return bits(GpuRenderPass*, commands);
+}
+
+fn metal_gpu_compute_pass(commands: MetalComputeCommands*): GpuComputePass* {
+    return bits(GpuComputePass*, commands);
+}
+
+fn metal_gpu_buffer(buffer: MTLBuffer*): GpuBuffer* {
+    return bits(GpuBuffer*, buffer);
+}
+
+// These accessors borrow the original backend objects for native commands.
+fn metal_render_encoder(pass: GpuRenderPass*): MTLRenderCommandEncoder* { return bits(MetalRenderCommands*, pass).encoder; }
+fn metal_compute_encoder(pass: GpuComputePass*): MTLComputeCommandEncoder* { return bits(MetalComputeCommands*, pass).encoder; }
+fn metal_native_buffer(buffer: GpuBuffer*): MTLBuffer* { return bits(MTLBuffer*, buffer); }
+
+export fn gpu_draw(pass: GpuRenderPass*, vertices: u32, instances: u32,
+    first_vertex: u32, first_instance: u32): void {
+    var commands = bits(MetalRenderCommands*, pass);
+    var send = bits(DrawPrimitivesMessage, objc_msgSend);
+    send(commands.encoder, commands.selectors.draw, commands.primitive_type,
+        convert(usize, first_vertex), convert(usize, vertices), convert(usize, instances), convert(usize, first_instance));
+}
+
+export fn gpu_draw_indirect(pass: GpuRenderPass*, buffer: GpuBuffer*, offset: u64): void {
+    var commands = bits(MetalRenderCommands*, pass);
+    var send = bits(DrawIndirectMessage, objc_msgSend);
+    send(commands.encoder, commands.selectors.draw_indirect, commands.primitive_type,
+        metal_native_buffer(buffer), convert(usize, offset));
+}
+
+export fn gpu_dispatch(pass: GpuComputePass*, x: u32, y: u32, z: u32): void {
+    var commands = bits(MetalComputeCommands*, pass);
+    var groups: MTLSize = {width: convert(usize, x), height: convert(usize, y), depth: convert(usize, z)};
+    var send = bits(DispatchThreadgroupsMessage, objc_msgSend);
+    send(commands.encoder, commands.selector, groups, commands.threads_per_threadgroup);
+}
