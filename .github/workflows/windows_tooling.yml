@@ -118,6 +118,7 @@ jobs:
             build/msvc_cases/words/**/*.obj
             build/msvc_cases/words/**/*.dxil
             build/msvc_cases/words/**/*.manifest
+            build/msvc_cases/words/**/reflection.txt
             build/msvc_cases/dxil/*.obj
             build/msvc_cases/vertex/*.obj
             build/msvc_cases/vertex/*.hlsl

@@ -422,3 +422,10 @@ and a 304-byte comparison. The CI check compares the captured bytes' digest
 against the independent CPU fixture for each variant. The first 256 and last
 12 bytes are guards. Adapter identification, driver version and captures are
 in the per-case logs and artifacts.
+
+The same commands prepare and check the indexed `words.scatter_words` project.
+The Linux preparation retains DXC reflection for u23/space3 and u7/space1.
+The Windows check deserializes each root signature, checks its UAV table,
+dispatches one workgroup and compares each complete 28-byte readback with the
+CPU digest. Supplying the other package or changing just the guest register or
+space must exit 1 before dispatch. [Packets and CPU oracle](../../../examples/shader_compute/indexed/README.md#run-both-inputs)

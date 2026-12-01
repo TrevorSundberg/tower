@@ -142,3 +142,26 @@ test() {
         assert(!shader_package_manifest(&receipt, &asset, code, size, WordShaderStage.Compute, local, null, input));
     }
 }
+
+// PSV0 v0 runtime info, one v0 resource binding. Keep the table valid while
+// changing only the requested coordinate or one field in the reflected range.
+test() {
+    var payload: u32[13] = {24, 0, 0, 0, 0, 0, 4294967295, 1, 16, 7, 3, 23, 23};
+    var bytes = bits(u8*, &payload[0]);
+    var size = sizeof(decltype(payload));
+    var layout: IndexedWordStorage = {group: 3, binding: 23};
+    assert(shader_dxil_uav(bytes, size, &layout));
+    for (var n: usize = 0; n < size; n++) { assert(!shader_dxil_uav(bytes, n, &layout)); }
+    layout.group = 0;
+    assert(!shader_dxil_uav(bytes, size, &layout));
+    layout.group = 3; layout.binding = 7;
+    assert(!shader_dxil_uav(bytes, size, &layout));
+    layout.binding = 23;
+    for (var i: usize = 7; i < sizeof(decltype(payload)) / sizeof(u32); i++) {
+        payload[i]++;
+        assert(!shader_dxil_uav(bytes, size, &layout));
+        payload[i]--;
+    }
+    payload[0] = 4294967295;
+    assert(!shader_dxil_uav(bytes, size, &layout));
+}

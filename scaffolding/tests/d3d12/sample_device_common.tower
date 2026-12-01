@@ -1,0 +1,77 @@
+import tower;
+import warp;
+import shaders;
+import sample_assets;
+import library.graphics.word_grid;
+import library.graphics.d3d12.descriptors;
+import library.graphics.d3d12.device;
+import library.graphics.d3d12.raw_device;
+import library.graphics.d3d12.frame_commands;
+
+extern fn strcmp(a: u8*, b: u8*): i32;
+extern fn GetEnvironmentVariableA(name: u8*, value: u8*, capacity: u32): u32;
+
+export fn d3d12_host_device(): ID3D12Device* {
+    frame_require(enable_test_output(), "Cannot enable Windows diagnostic output");
+    var selection: u8[32] = default;
+    var length = GetEnvironmentVariableA("TOWER_D3D12_ADAPTER", &selection[0], convert(u32, sizeof(decltype(selection))));
+    frame_require(length < convert(u32, sizeof(decltype(selection))), "Invalid adapter selection");
+    var software = length == 0 || strcmp(&selection[0], "warp") == 0;
+    frame_require(software || strcmp(&selection[0], "hardware") == 0, "Expected hardware or warp");
+    var adapter: DxgiAdapter1* = null;
+    select_test_adapter(&adapter, software);
+    defer d3d12_release(&adapter);
+    var device: ID3D12Device* = null;
+    require_hr("D3D12CreateDevice", d3d12_create_device(bits(IUnknown*, adapter), D3D12FeatureLevel11, &device));
+    if software { frame_require(warp_driver_version(), "Unknown WARP driver"); }
+    return device;
+}
+struct RootDeserializer { lpVtbl: RootDeserializerMethods*; }
+struct RootDeserializerMethods {
+    unknown: usize[3]; GetRootSignatureDesc: function(RootSignatureDesc*, RootDeserializer*);
+}
+extern fn D3D12CreateRootSignatureDeserializer(data: void*, length: usize, iid: IID*, result: void**): i32;
+
+fn sample_check_uav_root(code: D3D12_SHADER_BYTECODE, layout: IndexedWordStorage*, kind: u32): void {
+    var iid: IID = {883647611, 15560, 18092, {132,27,192,150,86,69,192,70}};
+    var reader: RootDeserializer* = null;
+    require_hr("Deserialize word root", D3D12CreateRootSignatureDeserializer(code.pShaderBytecode,
+        code.BytecodeLength, &iid, bits(void**, &reader)));
+    defer d3d12_release(&reader);
+    var desc = reader.lpVtbl.GetRootSignatureDesc(reader);
+    var RootTable: u32 = 0; var AllStages: u32 = 0;
+    frame_require(desc != null && desc.count > CountRootSlot, "Missing word root parameter");
+    var param = &desc.parameters[CountRootSlot];
+    var table = bits(D3D12RootTable*, &param.descriptor);
+    frame_require(param.kind == RootTable && param.visibility == AllStages && table.count == 1, "Expected one word descriptor range");
+    var range = table.ranges[0];
+    frame_require(range.kind == kind && range.count == 1 && range.offset == 0
+        && range.space == layout.group && range.shader_register == layout.binding, "Wrong word root range");
+    puts("Serialized raw UAV space, register"); print(range.space); print(range.shader_register);
+}
+fn sample_device_root(device: ID3D12Device*, indexed: IndexedWordStorage*): ID3D12RootSignature* {
+    var UavRange: u32 = 1; var RootCbv: u32 = 2; var AllowInputAssembler: u32 = 1;
+    var range: D3D12DescriptorRange = {kind: UavRange, count: 1, ..default};
+    if indexed != null { range.shader_register = indexed.binding; range.space = indexed.group; }
+    var params: RootParameter[3] = default;
+    var table = bits(D3D12RootTable*, &params[CountRootSlot].descriptor);
+    table.count = 1; table.ranges = &range;
+    var PixelVisibility: u32 = 5;
+    params[ColorRootSlot] = {kind: RootCbv, descriptor: {shader_register: 0, register_space: 0, ..default},
+        visibility: PixelVisibility};
+    var VertexVisibility: u32 = 1;
+    params[VertexInfoRootSlot] = {kind: RootCbv, descriptor: {shader_register: 1, register_space: 0, ..default},
+        visibility: VertexVisibility};
+    var desc: RootSignatureDesc = {count: convert(u32, sizeof(decltype(params)) / sizeof(RootParameter)),
+        parameters: &params[0], flags: AllowInputAssembler, ..default};
+    var blob: D3DBlob* = null; var errors: D3DBlob* = null;
+    var hr = D3D12SerializeRootSignature(&desc, 1, &blob, &errors);
+    if errors != null { puts(bits(u8*, errors.lpVtbl.GetBufferPointer(errors))); d3d12_release(&errors); }
+    require_hr("Serialize sample UAV table and CBV", hr);
+    defer d3d12_release(&blob);
+    var code = blob_bytecode(blob);
+    if indexed != null { sample_check_uav_root(code, indexed, UavRange); }
+    var root: ID3D12RootSignature* = null;
+    require_hr("Create sample root", d3d12_create_serialized_root(device, code.pShaderBytecode, code.BytecodeLength, &root));
+    return root;
+}
