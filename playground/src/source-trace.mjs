@@ -45,12 +45,19 @@ export function traceMarks(trace, invocation, path, source) {
     if (!counts.has(label)) counts.set(label, {full:0,replay:0});
     counts.get(label)[mode] += count;
   };
+  let hasRows = false;
   for (const row of trace.rows) {
     if (invocation && row.invocation !== invocation) continue;
+    hasRows = true;
     const mode = trace.calls[row.invocation - 1].mode;
     if (row.event === 'address' || (row.event === 'statement' && !trace.mapped)) continue;
     add(row.span, row.event, mode, row.count);
     if (row.body) add(row.body, 'Entered ' + row.event + ' branch', mode, row.count, true);
+  }
+  // A foreign invocation has a recorded call site and no guest body to paint.
+  if (trace.mapped && invocation && !hasRows) {
+    const call = trace.calls[invocation - 1];
+    if (call?.site) add(call.site, 'call', call.mode, 1);
   }
   return Decoration.set([...spans.values()].map(({span, entry, counts}) => {
     const title = [...counts].map(([event, n]) => trace.mapped ? event + ' · executed ' + (n.full + n.replay) : event + ' · full ' + n.full + ' · replay ' + n.replay).join('\n');

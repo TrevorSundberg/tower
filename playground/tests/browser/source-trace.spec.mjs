@@ -35,12 +35,16 @@ for (const profile of ['bundled', 'standard']) {
         marks.some(mark => Number(mark.dataset.traceStart) <= at && at < Number(mark.dataset.traceEnd)),byte),
         {message:needle}).toBe(reached);
     }
+    const currentRevision = async () => Number((await status.textContent()).match(/^Revision (\d+)/)?.[1] ?? 0);
     async function run(text, changedGroups, multibyte = false) {
-      await input.fill(text);
+      const previousRevision = await currentRevision();
+      if (await input.inputValue() !== text) await input.fill(text);
       await page.locator('#execute').click();
+      await expect.poll(currentRevision).toBeGreaterThan(previousRevision);
       await expect(page.locator('#execution-output')).toHaveText(Buffer.from(text).toString('base64'));
       await expect(page.locator('#execution-status')).toContainText('Finished');
       await expect(status).toContainText('recorded calls');
+      await expect(select).toHaveValue('0');
       const receipt = JSON.parse(await page.locator('#execution-output').getAttribute('data-stream'));
       expect(receipt.entered).toBe(changedGroups.length);
       const calls = await select.locator('option').allTextContents();
@@ -86,19 +90,37 @@ for (const profile of ['bundled', 'standard']) {
       ['catdogxyz',[2]], ['catdogxyz',[]], ['catXdogxyz',[1,2,3]],
     ]) await run(text,changed);
     await run('catdoge',[1,2]);
-    await run('cat',[]);
-    await expect(writtenOutput).toHaveText(['Y2F0']);
-    await select.selectOption('0');
-    await expectMarkAt('read_group(&input',true);
-    await expectMarkAt('write_group(&output',true);
-    await expectMarkAt('platform_read(0',true);
-    await expectMarkAt('platform_write(1',true);
-    await expectMarkAt('var bits =',false);
-    const afterDelete = await select.locator('option').allTextContents();
-    expect(afterDelete.filter(label => label.includes(' read_group '))).toHaveLength(2);
-    expect(afterDelete.filter(label => label.includes(' write_group '))).toEqual([
-      expect.stringContaining('output [0, 4)'),
-    ]);
+    for (let request = 0; request < 2; ++request) {
+      await run('cat',[]);
+      await expect(writtenOutput).toHaveText(['Y2F0']);
+      await select.selectOption('0');
+      await expectMarkAt('read_group(&input',true);
+      await expectMarkAt('write_group(&output',true);
+      await expectMarkAt('platform_read(0',true);
+      await expectMarkAt('platform_write(1',true);
+      await expectMarkAt('var bits =',false);
+      const calls = await select.locator('option').allTextContents();
+      const reads = calls.filter(label => label.includes(' read_group '));
+      expect(reads).toHaveLength(2);
+      expect(calls.filter(label => label.includes(' write_group '))).toEqual([
+        expect.stringContaining('output [0, 4)'),
+      ]);
+      const eofByte = Buffer.byteLength(source.slice(0,source.indexOf('n == 0')));
+      for (const [i,label] of reads.entries()) {
+        await select.selectOption({label});
+        await expectMarkAt('platform_read(0',true);
+        await expectMarkAt('convert(usize, n)',i === 0);
+        const guard = editor.locator(`[data-trace-start="${eofByte}"][title*="${i === 1} · executed 1"]`);
+        await expect(guard.first()).toHaveText('n == 0');
+      }
+      const leaves = calls.filter(label => / platform_(read|write) /.test(label));
+      expect(leaves).toHaveLength(3);
+      for (const label of leaves) {
+        await select.selectOption({label});
+        await expectMarkAt('platform_read(0',label.includes(' platform_read '));
+        await expectMarkAt('platform_write(1',label.includes(' platform_write '));
+      }
+    }
     source = '// é 🌍\n' + source;
     await editor.click(); await editor.press('ControlOrMeta+a'); await page.keyboard.insertText(source);
     await expect(page.locator('#source-trace')).toBeHidden();
@@ -137,19 +159,32 @@ for (const profile of ['bundled', 'standard']) {
       for (const call of await calls.all()) {
         await select.selectOption(await call.getAttribute('value'));
         // Read the whole document's decorations, including offscreen source.
-        const count = await editor.evaluate(element => {
+        const marks = await editor.evaluate(element => {
           const view = element.cmView.rootView.view;
-          let count = 0;
+          const texts = [];
           for (const field of view.state.facet(view.constructor.decorations)) {
             if (typeof field === 'function') continue;
             for (const mark = field.iter(); mark.value; mark.next()) {
               const spec = mark.value.spec;
-              if (spec.class === 'tw-executed' || spec.widget?.span) count++;
+              if (spec.class === 'tw-executed' || spec.widget?.span) texts.push(view.state.doc.sliceString(mark.from,mark.to));
             }
           }
-          return count;
+          return texts;
         });
-        markCounts.push(count);
+        // The literal table is bound before the reuse decision. Every
+        // other encoder operation belongs to a group that was entered.
+        const alphabet = '"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"';
+        const index = markCounts.length;
+        if (previous !== undefined) {
+          if (entered && (index === 0 || index === groups.length - 1))
+            expect(marks.some(text => text.startsWith('var bits ='))).toBe(true);
+          else {
+            const binding = 'var alphabet: u8* = ' + alphabet + ';';
+            expect(marks).toContain(binding);
+            expect(marks.filter(text => text !== binding && text !== alphabet)).toEqual([]);
+          }
+        }
+        markCounts.push(marks.length);
       }
       const panes = {};
       const writeIds = await select.locator('option').filter({hasText:' platform_write '})
@@ -167,8 +202,6 @@ for (const profile of ['bundled', 'standard']) {
           ? groups.map((text,i) => ({text,invocation:writeIds[i]})) : []);
         panes[id] = {encoded,stream,marks};
       }
-      if (previous !== undefined) expect(markCounts.map(count => count > 0)).toEqual(
-        groups.map((_,i) => entered > 0 && (i === 0 || i === groups.length-1)));
       observations.push({revision,text,markCounts,panes});
       previous = text;
     }
