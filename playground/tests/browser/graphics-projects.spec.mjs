@@ -556,11 +556,15 @@ test('an ordinary saved graphics program executes in Graph, Fast and Wasm', asyn
     '// The Playground supplies these imports at its WebIDL command bridge.\nimport .gpu;\n';
   // Mix a browser-native copy with the shared compute and draw operations.
   const main = project.files.find(file => file.path === 'main.tower');
+  const rawDraw = new URL('../../../scaffolding/examples/playground_indirect/draw.wgsl', import.meta.url);
+  project.files = [main, {path:'draw.wgsl', text:await readFile(rawDraw, 'utf8')}];
   main.text = main.text.replace('import tower;', 'import tower; import library.graphics.providers.webgpu_browser as native;')
     .replace('gpu_copy_buffer(frame, command', 'native.webgpu_encoder_copy_buffer(native.browser_native_encoder(frame), command');
   await page.locator('#file').setInputFiles({name:'compare.zip', mimeType:'application/zip',
     buffer:Buffer.from(await exportProject(project).arrayBuffer())});
   await expect(page.locator('#project-kind option:checked')).toHaveText(project.name);
+  await expect(page.locator('#file-tree button[data-path="draw.shader.json"]')).toBeVisible();
+  expect((await savedProject(page)).files.some(file => file.path.endsWith('.wgsl'))).toBe(false);
   await page.locator('#execute').click();
   await expect(page.locator('#execution-status')).toHaveText('Finished · backends match', {timeout:60000});
   await expect(page.locator('#guest-run')).toContainText('3 vertices');
