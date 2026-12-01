@@ -175530,3 +175530,68 @@ verification receipt and preserved all three generation 3 hashes. It took
 deployment verifier passed. Downloading the 11 declared compiler support
 files reproduced their parent bytes. The old parent and candidate are
 retained for comparison. Pages moved to ebd8821f during this work.
+
+#### Reproduction after the script and gallery release advanced
+
+Pages `ebd8821f` replaced the recipe, worker, generator and support files.
+It already includes a first-edit index and the one-file Temporal Base64
+catalog. Its manifest identifies the packaging freeze as `f4b36f6f`,
+the compiler project and LLVM as `acbb74b56` and the portable reactor
+and script image source as `927f9976`. Main `7ab5003b` contains the
+packaging freeze. Main subsequently integrated the retained Graph editor.
+Its new worker sources are outside this Pages build.
+
+Host 9 exported the new freeze into an empty directory and supplied the
+actual Pages inputs through the same ordinary full-release entry. Only the
+recipe and its declared support files were installed in build/compiler-project.
+No indexed objects were supplied. The ordinary packaging fixture passed
+145/133 asset checks and 18 catalog projects. The full build took 28.55 s
+wall, 8.73 s user, 4.00 s system and 407,856 KiB maximum process RSS.
+Its index and 25 object files reproduced the new Pages bytes exactly. Three
+object digests changed from the 925-file run. The new index uses worker
+stamp 930b8714, recipe 5b9e14d6 and generator d9c6f917. Its key is
+`f059d3215fdf95232d42c6cb4c035cd7ee0fc958d093d8be80fa768f54c4fce6`
+and its SHA-256 is
+`277dc4bbb777d7ca81c87fba51104f6ad7513c8c27318c6869740c3fcedc480d`.
+The site archive contained the index and all 25 objects. All 182 asset
+digests in its manifest verified after extraction. The 98,142,089-byte
+archive reproduced from the handoff overlay with SHA-256
+`7770959ada8c8fde8b205015da009e617da5b85a35c048c3dbf0b8cd75af3bca`.
+The loopback server returned the original 11 support files byte for byte.
+
+| Profile and edit, four requested workers | Healthy wall s | Forced full wall s | Unit-interval CPU s, healthy / full | Sampled family peak KiB, healthy / full |
+| --- | ---: | ---: | ---: | ---: |
+| Desktop comment | 5.88 | 18.50 | 12.92 / 67.20 | 2,382,636 / 3,681,088 |
+| Desktop XOR to OR | 5.87 | 19.97 | 12.58 / 72.66 | 2,429,348 / 3,813,020 |
+| Pixel 7 emulation, comment | 5.86 | 19.46 | 11.55 / 70.38 | 2,418,512 / 3,649,756 |
+| Pixel 7 emulation, XOR to OR | 5.87 | 18.98 | 13.21 / 67.33 | 2,380,560 / 3,761,440 |
+
+These are sequential single samples on the same host and stock compiler as
+the forced controls for this table. The browser profiles ran under Chromium
+159 with one Playwright worker and tracing disabled. CPU and summed RSS were
+sampled every 500 ms across the Playwright process family. RSS includes
+shared pages. Startup made zero optional requests in every fresh arm. A
+healthy build downloaded the index and 23 objects (3,495,914 bytes total),
+compiled the interpreter and evaluation units and linked three reactors.
+The manifest 503 and rejected-fetch controls compiled 25 units. The extra
+control kept the manifest intact and returned 404 for the advertised index.
+It compiled all 25, downloaded zero objects and activated in 18.98/18.94 s
+on desktop/mobile. The two execution panes printed 4 for the comment and 7
+for XOR to OR. Full and partial hashes and sizes agreed for tower, llvm and
+cross on both edits and both profiles. At one requested worker the desktop
+comment took 7.38 s healthy and 48.63 s full. Raw timings and hashes are in
+the c69a4683 evidence archive.
+
+Generation 2 reproduced the comment build's selected LLVM (5d6401ca) and
+verified the resulting modules. The unchanged same-tab generation 3 took
+14.93 s, compiled 25 units, ran zero links, reused the validation receipt
+and kept all three hashes. Six focused registrations passed with zero skips.
+The one-lane comparison passed separately. All runtime code came from the
+published freeze. These browser transport tests changed no Tower compiler
+code and exercised no native sanitizer path.
+
+The manager's Pages delta `707ded07`, parent `ebd8821f`, adds the
+qualification receipt to the manifest. All 183 parent asset hashes and the
+prior provenance remain intact. The public HTTPS check still returned
+Jenkins revision `14917220` and HTTP 404 for the index. The manager owns
+publication and matching hosted verification.
