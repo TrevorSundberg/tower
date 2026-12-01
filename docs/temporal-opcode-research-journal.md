@@ -174302,3 +174302,71 @@ Integrated the printed-script return 24975f54 (1a1f1317) with the one-file stdin
 Graph was previously selecting a full ordinary run whenever tracing was requested. Retain the same instrumented execution and collect its actual trace. The Tower formatter can now record expression, statement and branch body source ranges beside their emitted Foundation byte extents. For stream replay these ranges cover the admitted user body following the early return. For ordinary script imports the script-image and canonical-source maps compose. Browser decorations only consume trace events with matching compiler ranges. Source marks describe the observed Graph run; each stdout pane uses its own publication. Generated skip-loop events do not establish execution of the skipped user statements. A change of source invalidates old marks.
 
 Focused manager checks used the checked-in x64 compiler and its SHA256SUMS, Debian LLVM 19.1 in a temporary loader directory, and a frozen checkout. The checked-in compiler emitted Foundation for the stock script, formatter types, checked storage unit and the new range writer in isolation. The shipped reactor executed the ordinary example in Graph and Fast with stdout 1, 20, 4, 99 on separate lines. Both encoded catdogxy as Y2F0ZG9neHk=. These checks cover ordinary execution only. The ten Node project tests passed and the app and execution workers bundled. A direct two-stage mapping check covered empty, unmatched and wrong-file trace events. A bounded 650000 KiB address-space standalone formatter check failed during staging (work_buffer.tower binding on the merge, semantic allocation on the earlier source). This check gives no full-unit compilation verdict. The worker must compile the full unit and matched reactors, check source spans and branch hits against actual execution, measure mapped and unmapped runs on the same inputs, and verify the containing deployment. The existing 6354d68f, 07fec78f and 3b991336 assignments cover the integration, source events and persistent graphics panes. No hosted acceptance or new native performance figure is claimed here.
+
+### Jenkins 204 numeric completion suffix
+
+Host 4 reproduced build #204 at `12f30dbe116ebac2e6402f39e159a60d7672a77f`.
+The supplied console hashes to `c2a32e778b909e177c415bbc4c0dccc01e20a203e2a15c76add526e774ecf7e8`.
+The driver/format and core checks preceded the first failed bootstrap comparison,
+ParserNodes for x86_64-pc-linux-gnu. On Debian 12 with LLVM 19.1.7, a fresh
+driver/format native build from the checked-in 100-member pin reproduced both
+Jenkins optimized IR hashes and both object hashes. In the numeric completion
+candidate the pin stored a second ASCII zero before the NUL. The successor
+stored one digit and its NUL. The production helper returned bytes 48, 48
+under the pin on a numeric-only candidate list.
+
+The source already includes the checker fix from `ae3b00bc`. During generic
+argument inference the pin decodes the literal into its Foundation node, then
+appends the same byte when checking the specialized call. The successor resets
+the decoded length on the second visit. Supplying the vector element type at
+this one call selects the same specialization on both compilers. The frontend
+regression requests a suffix for an unfinished `say Number ';'` statement and
+checks its complete text.
+
+The same frontend `grammar-equivalence` executable passed from the required
+`scaffolding` working directory. Relinking that fixture with just the
+pre-change ParserNodes provider (compiled from an overlay of the original
+lexical source) made it abort, exit 134. Eight four-job successor runs of
+the numeric helper probe returned 48, 0. The separate generic argument-order
+fixture matched its oracle at jobs 1 and 4.
+
+Host 4 has an Intel i7-11700KF, 8 cores / 16 threads and a 7.68-CPU quota.
+Three fresh processes per cell ran sequentially with warm files, affinity
+0–3, the public pin, explicit source grammars and the host timing locks.
+The smaller input interpreted the numeric-only helper probe with its real
+imports. The larger input emitted optimized IR and an object for the whole
+Linux ParserNodes unit. Every run checked both output bytes or both files
+against the corresponding pre-change artifacts. The candidate's reference
+was the original successor. Medians are wall seconds / CPU seconds / peak
+RSS KiB. These timings include compilation and do not isolate editor latency.
+
+| Input | Jobs | Original | Explicit argument |
+| --- | ---: | ---: | ---: |
+| Helper probe | 1 | 4.27 / 4.26 / 608752 | 4.29 / 4.29 / 608896 |
+| Helper probe | 4 | 3.12 / 4.62 / 616016 | 3.11 / 4.61 / 616732 |
+| ParserNodes | 1 | 10.62 / 10.62 / 736664 | 10.58 / 10.58 / 738108 |
+| ParserNodes | 4 | 9.17 / 10.89 / 761572 | 9.25 / 10.96 / 761064 |
+
+The ASan/leak and TSan frontend builds passed the same public API fixture.
+Link maps select the serial fixture transport and allocation-counting runtime.
+The changed helper has ASan load/store and TSan access instrumentation. Five
+TSan frontend launches failed its ASLR personality check before execution.
+Launch six passed. A separately linked TSan CLI using runtime-allocate.o and
+tower_work_host.o compiled and interpreted the helper probe with four jobs,
+returning 48, 0. Source-language UBSan is unavailable.
+
+The fresh default-pin candidate build passed the unchanged, unfiltered
+`verify_bootstrap_symbols --compare` gate: all 29 pairs of optimized IR and
+all 29 pairs of objects agreed, including the fifth host target. The symbol
+policy and explicit grammar success/missing-file controls passed. The Linux
+ParserNodes pair reproduces the original successor's IR (`0d0ebad2…`) and
+object (`5fb0b631…`). Both native driver/format CTests passed. The first
+host setup lacked a default system linker for Clang's CMake probe. The
+retry mapped Debian LLD as ld for Clang and used the public Tower linker
+for the actual native target. The packet retains the failed setup/build
+attempts and the initial fixture run from the wrong working directory.
+These results cover the reported bootstrap gate. Downstream Jenkins browser,
+packaging and deployment stages await a manager build of the integrated source.
+Evidence packet: `5fb5a2fb-a8c7-4bdc-8381-32fe7c2b740d.tar.gz`.
+
+Manager review of the #204 archive ef33e143 verified matching SHA-256 values for each of the 29 IR and 29 object pairs from the worker run. The containing editor merge still requires a Jenkins result.
