@@ -170693,3 +170693,54 @@ The archived browser runs supply the timing and trap-position results.
 Mac workflow 46584379912 built 9360d505 for arm64 and completed the offscreen release and Xcode ASan runs with Metal API validation. The manager checked the Actions artifact digest (3cba519ffd36c0b60b93cb074b09c4d599b89712330ef1df695f5fba65b10c40) and independently hashed both instrumented RGBA captures. Flat matched e98131bb and uniform matched 2006e2dd. The native encoding fixture took 0.36 s wall time with an 8,732,672-byte peak resident set in the reported run. That is one fixture invocation, with no cross-backend throughput claim.
 
 The Cocoa window reported visible=1 and unoccluded=1 on the Apple Paravirtual device, rendered the correct 720 × 450 flat drawable and returned the expected guarded count of three. The presentation callback still reported a dropped frame. The window gate failed at the first example. The shared-pool follow-up 7294bb23 compares the same layer and display against an SDK control before changing the Tower submit path. [Native job and artifacts](https://github.com/TrevorSundberg/tower/actions/runs/46584379912)
+### Validating the downstream staged call before Body admission
+
+Host 4 continued the shared-leaf trial from `7931e091` on local main
+`219f19c5`. The supplied archive and all eleven required members matched
+the input manifest. The existing following/require-skip control exited 1
+at one and four lanes. The edited library entered nine Body and ten Lower
+kernels. The downstream function entered one of each, and its stage entered
+the interpreter three times.
+
+The experimental retained client kept the previous unit alive while opening
+the successor against the remaining unit budget. The joined scalar evaluation
+recorded the actual directly entered declaration, one argument and its frame
+return. The same file, stock resources, native target/profile and scalar
+signature bounded this trial. The client matched the parameter and source
+position in the receiving environment. One changed byte outside the identical
+caller interval was eligible. Moving the caller selected ordinary checking.
+
+At the first ready Body ticket for the caller the new declaration existed,
+but the producer had no executable task. The coordinator requested that
+executable, suspended the caller and let the ordinary compilation pumps
+run. Executing the new callee with the observed argument suspended once
+more on its staged literal. Both invocations retained their own state.
+The second validator entry returned 4 before the caller entered Body.
+The coordinator resolved the source call in the current module, cloned
+the closed scalar Foundation operations, mapped the parameter to the
+current declaration and remapped local bindings. The resulting expression
+already had its ordinary lowered form. Both the Body and Lower tickets
+completed without dispatching their kernels. The driver retired the
+previous unit before formatting and object emission.
+
+An earlier late-copy trial remapped internal locals but kept the direct
+KCall binding to the previous declaration. Both worlds were live. That
+wrapper returned 4 where the fresh call returned 6. Rebinding gave 6.
+A consecutive equal-result save subsequently exposed a null read in the
+diagnostic build, reproduced under ASan in owner_trial_validate. A fresh
+parsed call has no Foundation payload when its body is skipped. Keeping
+the syntax use separately from the rebound checked call fixed the second
+transfer. A parameter-sensitive caller using argument 13 returned 17 on
+two successive real skips. Editing only its runtime arithmetic entered
+both kernels and returned 32.
+
+The committed shared-leaf-owner selector covers eleven revisions. At
+argument 3 the first edit changed 6 to 9. At argument 2 the result stayed
+4. The downstream caller added one and printed 5. Inserting a dormant
+route shifted the declaration and forced checking. A one-byte switch then
+reached branch(0) and preserved 4. Changing only that branch's initializer
+changed its return from 7 to 8, the staged input from 4 to 5 and the linked
+downstream line from 5 to 6. The rejected source withdrew both units'
+products. Restore reproduced the original bytes. The experimental driver
+and its traced counterpart travel as source and executables in assignment
+`97a29c97-d0f4-40d0-a287-a7098d843b4c` for manager review.

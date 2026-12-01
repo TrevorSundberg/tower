@@ -199,6 +199,14 @@ the branch moves the fourth line to 32. Zero trips restore 7. A broken
 leaf withdraws all four products. Repair and an identical save exercise
 the restored unit.
 
+Use `TOWER_FUNCTION_EDITS=shared-leaf-owner` with the same direct and
+retained clients to exercise the downstream caller. After the one-byte
+edit, multiplying by three changes the stable and downstream lines to
+6 and 7. Restoring the square and routing argument 2 through
+`branch(0) - 3` leaves both lines at 4 and 5. Changing only the branch
+initializer then moves them to 5 and 6. The final saves check diagnostic
+withdrawal and restoration of the original products.
+
 In a build with the live graph probe, `TOWER_REQUIRE_EXECUTABLE_READ=1`
 requires a path from the evaluation to the executable query for each
 observed call. A body dependency alone can leave the selected executable

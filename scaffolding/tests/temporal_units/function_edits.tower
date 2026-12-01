@@ -23,13 +23,13 @@ extern fn strlen(text:u8*):usize;
 
 // Keep the reached values independently visible to the linked guest. The
 // following stage calls the stable consumer after its literal is published.
-fn shared_leaf_edit(visit:function(void, UnitEdit), label:u8*, leaf:u8*, take:u8*, trips:u8*,
-                    output:u8*, initial:bool, restore:u8*):void {
+fn shared_leaf_input(visit:function(void, UnitEdit), label:u8*, leaf:u8*, take:u8*, trips:u8*, seed:u8*,
+                     output:u8*, initial:bool, restore:u8*):void {
     var source:ByteBuffer = default;
     defer bytes_dispose(&source);
-    var parts:u8*[7] = {
+    var parts:u8*[9] = {
         "import tower;\nexport fn leaf(x:i32):i32 { return ", leaf,
-        "; }\nexport fn through(x:i32):i32 { return leaf(x); }\nexport fn changed(x:i32):i32 { return comptime(through(3)); }\nexport fn stable(x:i32):i32 { return comptime(leaf(2)); }\nexport fn following(x:i32):i32 { return comptime(stable(11)) + 1; }\nexport fn branch(n:i32):i32 { var sum=7; for(var i=0;i<n;i++){ if ",
+        "; }\nexport fn through(x:i32):i32 { return leaf(x); }\nexport fn changed(x:i32):i32 { return comptime(through(3)); }\nexport fn stable(x:i32):i32 { return comptime(leaf(2)); }\nexport fn following(x:i32):i32 { return comptime(stable(11)) + 1; }\nexport fn branch(n:i32):i32 { var sum=", seed, "; for(var i=0;i<n;i++){ if ",
         take, " { sum+=leaf(5); } } return sum; }\nexport fn cold(x:i32):i32 { return comptime(branch(",
         trips, ")); }\n"
     };
@@ -38,6 +38,29 @@ fn shared_leaf_edit(visit:function(void, UnitEdit), label:u8*, leaf:u8*, take:u8
     var entry = "import tower;\nextern fn changed(x:i32):i32;\nextern fn stable(x:i32):i32;\nextern fn following(x:i32):i32;\nextern fn cold(x:i32):i32;\nprint(changed(0)); print(stable(0)); print(following(0)); print(cold(0));\n";
     visit({label:label, entry:initial ? entry : null, grammar:initial ? "import tower;" : null,
         library:source.data, output:output, restore:restore, library_error:output == null, ..default});
+}
+
+fn shared_leaf_edit(visit:function(void, UnitEdit), label:u8*, leaf:u8*, take:u8*, trips:u8*,
+                    output:u8*, initial:bool, restore:u8*):void {
+    shared_leaf_input(visit, label, leaf, take, trips, "7", output, initial, restore);
+}
+
+fn shared_leaf_owner_edits(visit:function(void, UnitEdit)):void {
+    var original = "6\n4\n5\n7\n";
+    var squared = "9\n4\n5\n7\n";
+    var dormant = "x == 2 && 0 == 1 ? branch(0) - 3 : x * x";
+    var routed = "x == 2 && 1 == 1 ? branch(0) - 3 : x * x";
+    shared_leaf_edit(visit, "base", "x * 2", "false", "1", original, true, null);
+    shared_leaf_edit(visit, "leaf_edit", "x * x", "false", "1", squared, false, null);
+    shared_leaf_edit(visit, "sum", "x + x", "false", "1", original, false, null);
+    shared_leaf_edit(visit, "square_again", "x * x", "false", "1", squared, false, "leaf_edit");
+    shared_leaf_edit(visit, "changed_stable", "x * 3", "false", "1", "9\n6\n7\n7\n", false, null);
+    shared_leaf_edit(visit, "square", "x * x", "false", "1", squared, false, "leaf_edit");
+    shared_leaf_edit(visit, "route_setup", dormant, "false", "1", squared, false, null);
+    shared_leaf_edit(visit, "route", routed, "false", "1", squared, false, null);
+    shared_leaf_input(visit, "new_dependency", routed, "false", "1", "8", "9\n5\n6\n8\n", false, null);
+    shared_leaf_edit(visit, "broken", "missing", "false", "1", null, false, null);
+    shared_leaf_edit(visit, "restore", "x * 2", "false", "1", original, false, "base");
 }
 
 fn shared_leaf_edits(visit:function(void, UnitEdit)):void {

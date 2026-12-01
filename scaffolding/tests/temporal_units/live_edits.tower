@@ -360,6 +360,7 @@ fn run_edits():void {
     if body_sequence { body_product_edits(visit_edit); return; }
     var functions = getenv("TOWER_FUNCTION_EDITS");
     if functions != null {
+        if strcmp(functions, "shared-leaf-owner") == 0 { shared_leaf_owner_edits(visit_edit); return; }
         if strcmp(functions, "shared-leaf") == 0 { shared_leaf_edits(visit_edit); }
         else { function_edits(visit_edit); }
         return;
