@@ -172,6 +172,41 @@ and the [Metal SDK recipe](../native_metal/README.md#native-acceptance).
 
 See the [installed grid replay](../shader_compute/grid/README.md#replay-the-installed-grid-package) for shape-only rebuilds, the Vulkan manifest gate and the browser dispatch loader.
 
+## Create a WebGPU shader from resident code
+
+Pass the checked package's code allocation, capacity, offset, byte count,
+format, stage, device entry and graphics interface in a
+`GpuGraphicsShaderInput`. Its Vulkan spelling is `VkGraphicsShaderInput`.
+The frame-scoped `browser_gpu_shader_memory` returns a module suitable for the
+ordinary `gpu_render_pipeline` call. The producer owns the code and may reuse
+its allocation as soon as the constructor returns.
+
+For replacement, zero-initialize a `BrowserPipelineSlot`. A non-null return
+from `browser_request_replacement` describes a refusal before a request was
+queued. After a successful request, poll `browser_finish_replacement` on
+subsequent browser turns. On acceptance, bind `slot.active` in the next draw.
+On rejection the UTF-8 diagnostic goes into the caller's buffer and the
+previous pipeline remains available. Use one slot per device and call
+`browser_dispose_pipeline_slot` before closing the device.
+
+Build the [qualification guest](resident_browser.tower) from the repository root.
+
+```sh
+bootstrap/linux-x64/towerc scaffolding/examples/shader_package/resident_browser.tower \
+  --foundation scaffolding/foundation.tower --target wasm32-unknown-unknown \
+  --jobs 1 -o /tmp/resident.wasm
+```
+
+Use the original and edited packages described above. With the direct provider
+open on an empty asset list, call `tower_main` and copy vertex, original
+fragment and edited fragment into the three spans returned by
+`resident_reserve(0..2, size)`. Call `resident_tick(true)` once per browser
+turn until it returns true. Save all three presentations, call `resident_close`
+and await the provider's `finish`. The first image matches the original
+perspective reference. The next two match the edited reference, including the
+draw after rejection. The [device report](../../../docs/temporal-opcode-research-journal.md#webgpu-replacement-from-resident-tower-shader-code-on-host-11)
+identifies the captures, browser transport and observer commands.
+
 ## Build and draw a flat u32 pair
 
 Configure the same project with `-DSCENE=flat`. The default sources are

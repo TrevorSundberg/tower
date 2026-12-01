@@ -180412,3 +180412,99 @@ The Apple SDK built the libraries for `73f2f7b315aa4e2c3b1d7739f5820539ecaef640`
 On arm64 macOS 15.8.2 the default adapter identified itself as Apple Paravirtual, registry ID 4294967706. All six stock, edited and restored compute submissions completed across release and AddressSanitizer builds. I downloaded the native results ZIP, verified GitHub's SHA-256 `2fcd0213b751346491705b3a15520fdd41f8aea08a032c8edc0a9d732125beee`, and compared each 304-byte mapping with both the CPU calculation and its Windows D3D12 capture. All nine words and both guard regions matched. Both builds rejected the 16-byte truncated library and the edited package given to the stock executable before opening an encoder. [Native Metal job](https://github.com/TrevorSundberg/tower/actions/runs/46741268732/job/142979526334)
 
 The offscreen suite passed. The separate window step failed. On virtual display 1 the Tower draw and Apple SDK control both completed and captured their drawable, then reported a dropped frame with `presentedTime=0`. The earlier run 46672311460 recorded the same result. Verifying visible presentation still needs a display session that presents the SDK control. Shared-pool assignment `cd00a05c-d9e8-4679-84f4-42ade4521765` will exercise passing a typed, resident metallib byte range to the Metal provider. [Earlier window control](https://github.com/TrevorSundberg/tower/actions/runs/46672311460)
+### WebGPU replacement from resident Tower shader code on host 11
+
+Assignment 196b7d97 uses the two 64×32 RGBA8 frames and the installed stages
+from e1bb3bd0 at 745266fd. The receipt SHA-256 is
+`b2609597502c5122248c824deb3159141bb40906c3b8c0e478ae8b909890cfe2`.
+The original frame hashes to `c621b24236234dcfdc2edc82d40b107ad6b60cace7b3491d085113b98788f23d`
+and the edited frame to `39431a20defe4e82485544e3a593aa4a3b2077ea3b613c8a942aea57b8363810`.
+Both installed pages reproduced those bytes on host 11 before the change.
+
+The browser input uses the field order and ownership of Vulkan assignment
+1399a79a (integrated at 2ae5dac6). The producer supplies checked package
+metadata and a live allocation, capacity, offset and length. The browser
+checks the format, stage, entry, interface and span in Tower. WebIDL decodes
+only that span and consumes the string during GPUDevice.createShaderModule.
+The ordinary constructor yields a frame-scoped module. The replacement API
+holds one pending request per slot. On a later browser turn the Tower caller
+polls it and installs the device-accepted pipeline, or reads the error and
+keeps the previous pipeline. Dropping a pending slot prevents later adoption.
+The WebIDL bridge retains the submitted frame's objects and bound generation
+until its queue completion notification. The raw code and descriptor have no
+asynchronous reader. Saved applications retain their asset-name entry point.
+[Browser consumer](../scaffolding/library/graphics/webgpu/memory_shader.tower)
+· [Tower fixture](../scaffolding/examples/shader_package/resident_browser.tower)
+
+A first device run used one non-fallback RTX 4060 Ti. The original frame,
+edited frame and replay after a rejected fragment matched the supplied buffers.
+The fixture also refused a range extending past the allocation. A one-byte
+WGSL fragment reached the device and produced a line 1, column 2 parser
+diagnostic. The first completion notification was held across both replacements.
+The observer saw both original vertex buffers destroyed after that notification.
+The initial fixture build diagnosed a reserved identifier and an unsupported
+unbraced else-if. Both source corrections preceded device testing.
+
+**Frozen device qualification.** The shared descriptor is now the type behind
+the existing Vulkan spelling. Both the Vulkan resident guest and its provider
+compiled with the original Makefile. Their optimized IR changed generated
+local names and trap source offsets. The backend implementation stayed at
+2ae5dac6. The tested WebGPU consumer used the canonical Linux x64 bootstrap,
+LLVM 19.1.7, one compiler job and target wasm32-unknown-unknown. The provider
+and fixture built in 1.36 s wall, 1.26 s user, 0.09 s system, 109,408 KiB peak
+RSS. Wasm SHA-256 was `e101b66c855555616b1786fe6d31ccfe481a1aa2f1dfc78df1ef38360402fe29`.
+The browser compiler and saved application binaries were not rebuilt.
+
+Each input came from the verified installation. The 516-byte vertex and
+101/155-byte fragments had digests `b31f59f4…`, `d47e9298…` and `3b5fc434…`.
+The observer compared the entire string passed to the WebIDL method with the
+corresponding installed payload. Tower overwrote the valid fragment's last
+byte immediately after each request. Neither mutation affected the image.
+Across three ordinary and three delayed-notification rejection runs, the
+observer saw a single non-fallback device per run, two accepted pipelines,
+one rejected pipeline, and three queue submissions. The out-of-range span,
+incompatible varying and attempt to supersede a pending request all failed in
+Tower. In trace delay-3 the shader and pipeline calls used device 3, queue 4
+received the command buffers, and the three passes bound pipelines 8, 16, 16.
+Chromium reported a WGSL parser diagnostic for the one-byte fragment. The
+observer counted zero asset lookups, fetches, XHR opens and JSON parses after
+preload. The Wasm import table has WebGPU, browser support and trap calls only.
+
+All 18 rejection-run images and 48 timing-run images matched their 8,192-byte
+references. The independent Tower oracle checked all 2,048 pixels of each
+image in delay-3 and observed probe reds 29/60/34/58 and 22/45/26/44. The two
+originally saved Wasm applications also passed with only their host WebIDL
+module updated. Each image was checked after completion. The observation
+harness initially omitted its mode in the navigation URL and captured two
+frames for a three-frame check. The scored runs use the corrected URL.
+
+**Matched measurements.** Chromium 156.0.8078.114 on X11 selected NVIDIA
+RTX 4060 Ti, device 0x2805, driver 620.73.04, ANGLE Vulkan 1.4.357. Xeon
+E5-2676 v3, 24 visible logical CPUs, 11.52-CPU quota. Each arm drew the
+original and edited stages using the same guest, geometry, RGBA8 captures,
+one application thread and one device per fresh document. One excluded warmup
+preceded six samples per arm in alternating order on the same browser.
+The asset arms compiled three named modules when opening the device. The
+two resident arms created the vertex and fragment for each request. The
+checked replacement also waited for async pipeline validation on each edit.
+
+| Two-frame path | Preloaded bytes to finish, median ms | Ready guest to finish, median ms (range) | Renderer CPU, median ms | Browser tree peak sampled RSS, MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Parent asset API | 127.45 | 19.75 (17.1–20.7) | 70 | 1321.2 |
+| Candidate asset API | 120.25 | 19.60 (18.0–23.4) | 75 | 1324.7 |
+| Bounded modules, ordinary pipeline | 119.90 | 21.35 (19.8–22.0) | 75 | 1324.2 |
+| Bounded modules, checked replacement | 135.00 | 27.85 (23.2–30.9) | 80 | 1323.4 |
+
+The first interval includes adapter/device acquisition. The second starts
+after byte installation. Renderer CPU includes capture and observation. RSS
+samples sum Chromium processes and can count shared pages more than once.
+The guest's linear memory was 4,259,840 bytes. These two short draws measure
+application work on one recording thread. GPU execution time and multi-core
+speedup were not isolated. The registered ASan/TSan path supports native
+Linux x64 objects. Browser Wasm/WebIDL ran with real device validation and
+the delayed ownership check, without source-level ASan, UBSan or TSan.
+
+Assignment 196b7d97's evidence includes the source commit, bridge and guest,
+package inputs and references, `build.sh`, `sample.sh`, `receivers.jq`,
+`samples.tsv`, the CDP observations and raw frames. Static symbol selection
+remains with 09e15d50. The rendering manager owns release and hosted verification.

@@ -1,0 +1,95 @@
+import tower;
+import .gpu;
+import .graphics_shader_input;
+import .shader_package;
+import .word_grid;
+import .providers.webgpu_browser as browser;
+
+struct BrowserPipelineRequest {}
+struct BrowserPipelineSlot {
+    active: GpuRenderPipeline*;
+    pending: BrowserPipelineRequest*;
+}
+
+enum BrowserPipelineStatus: u32 { Pending, Accepted, Rejected }
+extern fn webgpu_device_shader_module(device: browser.BrowserDevice*, code: u8*, size: usize): GpuShader*;
+extern fn webgpu_request_pipeline(device: browser.BrowserDevice*, vertex: GpuShader*, vertex_entry: u8*,
+    fragment: GpuShader*, fragment_entry: u8*, format: u32, topology: u32,
+    streams: GpuVertexStream*, count: usize): BrowserPipelineRequest*;
+extern fn webgpu_request_status(request: BrowserPipelineRequest*): BrowserPipelineStatus;
+extern fn webgpu_take_pipeline(request: BrowserPipelineRequest*): GpuRenderPipeline*;
+extern fn webgpu_request_message(request: BrowserPipelineRequest*, output: u8*, capacity: usize): void;
+extern fn webgpu_release_request(request: BrowserPipelineRequest*): void;
+extern fn webgpu_release_pipeline(pipeline: GpuRenderPipeline*): void;
+
+fn browser_shader_input_error(input: GpuGraphicsShaderInput*): u8* {
+    if input == null || input.format != ShaderArtifact.BrowserWgsl { return "WebGPU graphics stage requires WGSL"; }
+    if input.stage != WordShaderStage.Vertex && input.stage != WordShaderStage.Fragment { return "Expected a WebGPU graphics stage"; }
+    if input.data == null || input.capacity > ~bits(usize, input.data) || input.offset > input.capacity
+        || input.size == 0 || input.size > input.capacity - input.offset { return "Invalid WebGPU shader byte span"; }
+    if !input.graphics.flat_indices && input.graphics.location != 0 { return "Perspective varying must use location zero"; }
+    var entry = package_device_entry(input.stage, true, input.graphics);
+    if input.device_entry == null { return "Missing WebGPU device entry"; }
+    for (var i: usize = 0; true; i++) {
+        if entry[i] != input.device_entry[i] { return "Wrong WebGPU package device entry"; }
+        if entry[i] == 0 { return null; }
+    }
+}
+
+// The frame owns the returned module. A null result signals an invalid
+// descriptor (see browser_shader_input_error) or invalid UTF-8. Device shader
+// validation completes asynchronously, including for well-formed UTF-8.
+fn browser_gpu_shader_memory(frame: GpuFrame*, input: GpuGraphicsShaderInput*): GpuShader* {
+    if browser_shader_input_error(input) != null { return null; }
+    return browser_create_checked_module(browser.browser_frame(frame).device, input);
+}
+
+fn browser_create_checked_module(device: browser.BrowserDevice*, input: GpuGraphicsShaderInput*): GpuShader* {
+    return webgpu_device_shader_module(device, input.data + input.offset, input.size);
+}
+
+// Input bytes, strings and streams are borrowed through this call only.
+// Initialize the single-owner slot with default and pass it to dispose when done.
+fn browser_request_replacement(slot: BrowserPipelineSlot*, frame: GpuFrame*, vertex: GpuGraphicsShaderInput*,
+    fragment: GpuGraphicsShaderInput*, topology: u32, streams: GpuVertexStream*, count: usize): u8* {
+    if slot.pending != null { return "WebGPU pipeline replacement already pending"; }
+    var error = browser_shader_input_error(vertex);
+    if error != null { return error; }
+    error = browser_shader_input_error(fragment);
+    if error != null { return error; }
+    if vertex.stage != WordShaderStage.Vertex || fragment.stage != WordShaderStage.Fragment { return "Wrong WebGPU graphics stage"; }
+    if vertex.graphics.flat_indices != fragment.graphics.flat_indices || vertex.graphics.location != fragment.graphics.location {
+        return "Incompatible vertex output and fragment input varying";
+    }
+    var f = browser.browser_frame(frame);
+    var vs = browser_create_checked_module(f.device, vertex);
+    if vs == null { return "Invalid UTF-8 in WebGPU vertex code"; }
+    var fs = browser_create_checked_module(f.device, fragment);
+    if fs == null { return "Invalid UTF-8 in WebGPU fragment code"; }
+    slot.pending = webgpu_request_pipeline(f.device, vs, vertex.device_entry, fs, fragment.device_entry,
+        f.format, topology, streams, count);
+    return null;
+}
+
+// Poll on a later browser turn. On rejection copy the WebGPU diagnostic into
+// the supplied UTF-8 buffer (NUL terminated if nonempty). Active stays usable.
+fn browser_finish_replacement(slot: BrowserPipelineSlot*, message: u8*, capacity: usize): BrowserPipelineStatus {
+    var status = webgpu_request_status(slot.pending);
+    if status == BrowserPipelineStatus.Pending { return status; }
+    if status == BrowserPipelineStatus.Accepted {
+        var next = webgpu_take_pipeline(slot.pending);
+        if slot.active != null { webgpu_release_pipeline(slot.active); }
+        slot.active = next;
+    } else {
+        if capacity != 0 { webgpu_request_message(slot.pending, message, capacity); }
+    }
+    webgpu_release_request(slot.pending);
+    slot.pending = null;
+    return status;
+}
+
+fn browser_dispose_pipeline_slot(slot: BrowserPipelineSlot*): void {
+    if slot.pending != null { webgpu_release_request(slot.pending); }
+    if slot.active != null { webgpu_release_pipeline(slot.active); }
+    *slot = default;
+}

@@ -1,15 +1,9 @@
 import tower;
 import .gpu;
-import .shader_package;
-import .word_grid;
+import .graphics_shader_input;
 
-// The producer supplies device-valid SPIR-V and its checked package interface.
-// data covers capacity live bytes. Only [offset, offset + size) is shader code.
-struct VkGraphicsShaderInput {
-    data: u8*; capacity: usize; offset: usize; size: usize;
-    format: ShaderArtifact; stage: WordShaderStage; device_entry: u8*;
-    graphics: PackageGraphicsInterface;
-}
+// Preserve the Vulkan public spelling of the portable input descriptor.
+var VkGraphicsShaderInput: type = GpuGraphicsShaderInput;
 
 // Borrows the descriptor, code and entry string only through return. The
 // returned shader belongs to the current frame and can serve multiple pipelines.

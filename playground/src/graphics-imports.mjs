@@ -46,18 +46,19 @@ export async function openGraphics(compiledShaders) {
   if (!adapter) throw Error('WebGPU adapter unavailable');
   const requiredFeatures = adapter.features.has('indirect-first-instance') ? ['indirect-first-instance'] : [];
   const device = await adapter.requestDevice({requiredFeatures});
-  const shaders = new Map(), objects = new Map();
-  const stageVaryings = new WeakMap();
+  const shaders = new Map(), persistent = new Map(), pending = new Set();
+  let objects = new Map();
+  const stageVaryings = new WeakMap(), moduleChecks = new WeakMap();
   const pendingReads = [], buffers = [];
   const newFrame = () => ({reads:new Map(), count:0});
   let current = newFrame(), presented;
   const queue = device.queue;
-  let framePointer, frameHandle;
+  let framePointer, frameHandle, asynchronousError;
   let next = 1, canvas, bitmap, submitted = false, lost;
   device.lost.then(info => { lost = Error('WebGPU device lost: ' + (info.message || info.reason)); });
-  function handle(object) {
+  function handle(object, owner = objects) {
     const id = next++;
-    objects.set(id, object);
+    owner.set(id, object);
     return id;
   }
   const deviceId = handle(device);
@@ -81,6 +82,24 @@ export async function openGraphics(compiledShaders) {
   device.pushErrorScope('out-of-memory');
   device.pushErrorScope('internal');
   device.pushErrorScope('validation');
+  function renderDescriptor(ctx,layout,vs,ve,fs,fe,format,topology,ptr,count) {
+    const vertex = {module:vs,entryPoint:string(ctx,ve),buffers:[]};
+    const fragment = {module:fs,entryPoint:string(ctx,fe),targets:[{format:translate(formats,format)}]};
+    const output = stageVaryings.get(vertex.module)?.get(vertex.entryPoint);
+    const input = stageVaryings.get(fragment.module)?.get(fragment.entryPoint);
+    if (input !== undefined && output !== undefined && input !== 'none' && input !== output)
+      throw Error('Incompatible stage varying: '+vertex.entryPoint+' outputs '+output+', '+fragment.entryPoint+' requires '+input);
+    if (Number(count)) {
+      const source = bytes(ctx,ptr,integer(count)*streamBytes);
+      const view = new DataView(source.buffer,source.byteOffset,source.byteLength);
+      for (let i = 0; i < source.length; i += streamBytes) {
+        vertex.buffers.push({arrayStride:view.getUint32(i+12,true), attributes:[{format:translate(vertexFormats,view.getUint32(i,true)),
+          shaderLocation:view.getUint32(i+4,true),offset:view.getUint32(i+8,true)}]});
+      }
+    }
+    return {layout:layout ? get(layout) : 'auto',vertex,fragment,
+      primitive:{topology:translate(topologies,topology)}};
+  }
   function inspect(id, action) {
     const buffer = get(id);
     const {reads} = current;
@@ -96,6 +115,11 @@ export async function openGraphics(compiledShaders) {
   const group = raw((pass, index, group) => get(pass).setBindGroup(index, get(group)));
   const pipeline = raw((pass, p) => get(pass).setPipeline(get(p)));
   const end = raw(pass => get(pass).end());
+  function track(promise) {
+    const done = promise.catch(error => { asynchronousError ??= error; });
+    pending.add(done);
+    done.then(() => pending.delete(done));
+  }
   const imports = {
     browser_attach_frame:raw((pointer,encoder) => {
       if (framePointer) throw Error('GPU frame is already open');
@@ -128,13 +152,25 @@ export async function openGraphics(compiledShaders) {
       bitmap = image;
       presented = current;
       if (current.reads.size) pendingReads.push(current);
-      // Submit has taken ownership of queued GPU uses. Only mapped reads
-      // have a later host consumer. Their handles live in the captured frame.
-      for (const buffer of buffers) if (!current.reads.has(buffer)) buffer.destroy();
-      buffers.length = 0;
+      if (current.pipelines) {
+        // Expire guest handles now. Retain submitted generations and their
+        // frame resources until this specific submission has finished.
+        const frameObjects = objects, frame = current, owned = buffers.splice(0);
+        objects = new Map();
+        const retire = () => {
+          for (const buffer of owned) if (!frame.reads.has(buffer)) buffer.destroy();
+          frame.pipelines.clear();
+          frameObjects.clear();
+        };
+        track(queue.onSubmittedWorkDone().finally(retire));
+      } else {
+        for (const buffer of buffers) if (!current.reads.has(buffer)) buffer.destroy();
+        buffers.length = 0;
+        objects.clear();
+      }
       current = newFrame();
       framePointer = frameHandle = undefined;
-      objects.clear(); objects.set(deviceId,device);
+      objects.set(deviceId,device);
     }),
     webgpu_device_texture:raw((id,width,height,format,usage) => handle(get(id).createTexture({
       size:{width,height},format:translate(formats,format),usage}))),
@@ -150,30 +186,71 @@ export async function openGraphics(compiledShaders) {
     webgpu_device_compute_pipeline(ctx,id,layout,shader,entry) {
       return handle(get(id).createComputePipeline({layout:layout ? get(layout) : 'auto',compute:{module:get(shader),entryPoint:string(ctx,entry)}}));
     },
-    webgpu_device_render_pipeline(ctx,id,layout,vs,ve,fs,fe,format,topology,ptr,count) {
-      const vertex = {module:get(vs),entryPoint:string(ctx,ve),buffers:[]};
-      const fragment = {module:get(fs),entryPoint:string(ctx,fe),targets:[{format:translate(formats,format)}]};
-      const output = stageVaryings.get(vertex.module)?.get(vertex.entryPoint);
-      const input = stageVaryings.get(fragment.module)?.get(fragment.entryPoint);
-      if (input !== undefined && output !== undefined && input !== 'none' && input !== output)
-        throw Error('Incompatible stage varying: '+vertex.entryPoint+' outputs '+output+', '+fragment.entryPoint+' requires '+input);
-      if (Number(count)) {
-        const source = bytes(ctx,ptr,integer(count)*streamBytes);
-        const view = new DataView(source.buffer,source.byteOffset,source.byteLength);
-        for (let i = 0; i < source.length; i += streamBytes) {
-          vertex.buffers.push({arrayStride:view.getUint32(i+12,true), attributes:[{format:translate(vertexFormats,view.getUint32(i,true)),
-            shaderLocation:view.getUint32(i+4,true),offset:view.getUint32(i+8,true)}]});
-        }
-      }
-      return handle(get(id).createRenderPipeline({layout:layout ? get(layout) : 'auto',vertex,fragment,
-        primitive:{topology:translate(topologies,topology)}}));
+    webgpu_device_render_pipeline(ctx,id,layout,vs,ve,fs,fe,...args) {
+      return handle(get(id).createRenderPipeline(renderDescriptor(ctx,layout,get(vs),ve,get(fs),fe,...args)));
     },
+    webgpu_device_shader_module(ctx,id,ptr,size) {
+      const device = get(id), source = bytes(ctx,ptr,integer(size));
+      let code;
+      try { code = decodeBytes(decoder,source); }
+      catch (error) { if (error instanceof TypeError) return 0; throw error; }
+      device.pushErrorScope('validation');
+      let module;
+      try { module = device.createShaderModule({code}); }
+      finally {
+        const validation = device.popErrorScope();
+        if (module) moduleChecks.set(module,validation);
+      }
+      return handle(module);
+    },
+    webgpu_request_pipeline(ctx,id,vs,ve,fs,fe,format,topology,ptr,count) {
+      const vertex = get(vs), fragment = get(fs), device = get(id);
+      const request = {};
+      // Build the descriptor while all guest pointers are live. The promises
+      // retain WebIDL values only. Preserve the device's module diagnostic.
+      const build = async () => {
+        let pipeline;
+        try {
+          const descriptor = renderDescriptor(ctx,0,vertex,ve,fragment,fe,format,topology,ptr,count);
+          pipeline = await device.createRenderPipelineAsync(descriptor);
+        } finally {
+          const errors = await Promise.all([moduleChecks.get(vertex),moduleChecks.get(fragment)]);
+          const error = errors.find(Boolean);
+          if (error) throw Error(error.message);
+        }
+        request.pipeline = pipeline;
+      };
+      const done = build().catch(error => { request.error = error.message || String(error); });
+      track(done);
+      return handle(request,persistent);
+    },
+    webgpu_request_status:raw(id => {
+      const request = persistent.get(id);
+      return request.pipeline ? 1 : request.error ? 2 : 0;
+    }),
+    webgpu_take_pipeline:raw(id => handle(persistent.get(id).pipeline,persistent)),
+    webgpu_request_message(ctx,id,ptr,capacity) {
+      const out = bytes(ctx,ptr,integer(capacity));
+      const encoded = new TextEncoder().encode(persistent.get(id).error);
+      let length = Math.min(encoded.length,out.length-1);
+      while (length && (encoded[length] & 0xc0) === 0x80) --length;
+      out.set(encoded.subarray(0,length));
+      out[length] = 0;
+    },
+    webgpu_release_request:raw(id => { persistent.delete(id); }),
+    webgpu_release_pipeline:raw(id => { persistent.delete(id); }),
     webgpu_encoder_copy_buffer:raw((id,src,from,dst,to,size) => get(id).copyBufferToBuffer(get(src),integer(from),get(dst),integer(to),integer(size))),
     webgpu_encoder_copy_texture:raw((id,src,dst,width,height) => get(id).copyTextureToTexture({texture:get(src)},{texture:get(dst)},{width,height})),
     webgpu_encoder_render:raw((id,view,load,store,rgb) => handle(get(id).beginRenderPass({colorAttachments:[{view:get(view),
       loadOp:translate(['clear','load'],load),storeOp:translate(['store','discard'],store),clearValue:[(rgb&255)/255,(rgb>>>8&255)/255,(rgb>>>16&255)/255,1]}]}))),
     webgpu_encoder_compute:raw(id => handle(get(id).beginComputePass())),
-    webgpu_render_pipeline:pipeline, webgpu_compute_pipeline:pipeline,
+    webgpu_render_pipeline:raw((pass,id) => {
+      const resident = persistent.get(id);
+      if (resident) {
+        get(pass).setPipeline(resident);
+        (current.pipelines ??= new Set()).add(resident);
+      } else pipeline.wasm(pass,id);
+    }), webgpu_compute_pipeline:pipeline,
     webgpu_render_layout:layout, webgpu_compute_layout:layout,
     webgpu_device_group:bind, webgpu_render_group:group, webgpu_compute_group:group,
     webgpu_render_vertex_buffer:raw((pass,slot,buffer) => get(pass).setVertexBuffer(slot,get(buffer))),
@@ -205,10 +282,11 @@ export async function openGraphics(compiledShaders) {
   };
   return {imports, async finish(success) {
     try {
+      if (pending.size) await Promise.all(pending);
       let errors;
       try { errors = await Promise.all([device.popErrorScope(),device.popErrorScope(),device.popErrorScope()]); }
       finally { if (submitted) await queue.onSubmittedWorkDone(); }
-      if (lost) throw lost;
+      if (lost || asynchronousError) throw lost || asynchronousError;
       if (!success) return;
       const error = errors.find(Boolean);
       if (error) throw Error(error.message);
@@ -230,6 +308,7 @@ export async function openGraphics(compiledShaders) {
       bitmap?.close();
       for (const frame of pendingReads) for (const buffer of frame.reads.keys()) buffer.destroy();
       for (const buffer of buffers) buffer.destroy();
+      persistent.clear();
       device.destroy();
     }
   }};

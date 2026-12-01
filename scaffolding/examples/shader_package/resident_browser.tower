@@ -1,0 +1,138 @@
+import tower;
+import library.testing;
+import library.graphics.providers.webgpu_browser as provider;
+import library.graphics.gpu;
+import library.graphics.graphics_shader_input;
+import library.graphics.webgpu.memory_shader;
+import library.graphics.shader_package;
+import library.graphics.word_grid;
+
+// Browser test entry. Load the three verified package payloads before opening
+// a frame. Poison both sides so a NUL scan or widened span changes the module.
+enum SampleStage: u32 { Vertex, Original, Edited, Count }
+var stages: GpuGraphicsShaderInput[convert(usize, SampleStage.Count)];
+var slot: BrowserPipelineSlot;
+var frame: GpuFrame*;
+var positions: i16[6] = {4,-3,12,-9,4,2};
+var reds: f32[3] = {0.0,0.5,0.25};
+var streams: GpuVertexStream[2] = {
+    {format: GpuSint16x2, location: 0, offset: 0, stride: convert(u32, 2 * sizeof(i16))},
+    {format: GpuFloat32, location: 1, offset: 0, stride: convert(u32, sizeof(f32))}};
+var message: u8[2048];
+
+export fn resident_reserve(which: SampleStage, size: usize): u8* {
+    if convert(usize, which) >= convert(usize, SampleStage.Count) || size > ~convert(usize, 0) - 2 { return null; }
+    var input = &stages[convert(usize, which)];
+    if input.data != null { return null; }
+    var data = alloc(u8, size + 2);
+    if data == null { return null; }
+    data[0] = *"!";
+    data[size + 1] = *"!";
+    *input = {data: data, capacity: size + 2, offset: 1, size: size, format: ShaderArtifact.BrowserWgsl,
+        stage: which == SampleStage.Vertex ? WordShaderStage.Vertex : WordShaderStage.Fragment, device_entry: "main", ..default};
+    return data + input.offset;
+}
+
+fn resident_begin(): void { frame = gpu_begin_frame(64, 32, GpuRgba8Unorm); }
+
+enum SampleEdit: u32 { Original, Edited, BadRange, BadVarying, Malformed }
+fn resident_request(edit: SampleEdit): u8* {
+    var fragment = stages[convert(usize, edit == SampleEdit.Original ? SampleStage.Original : SampleStage.Edited)];
+    if edit == SampleEdit.BadRange { fragment.size = fragment.capacity; }
+    if edit == SampleEdit.BadVarying { fragment.graphics.flat_indices = true; fragment.device_entry = "fs"; }
+    if edit == SampleEdit.Malformed { fragment.size = 1; }
+    return browser_request_replacement(&slot, frame, &stages[convert(usize, SampleStage.Vertex)], &fragment,
+        GpuTriangleList, &streams[0], sizeof(decltype(streams)) / sizeof(GpuVertexStream));
+}
+
+// Reuse the tail of the caller's allocation before the browser can poll
+// completion. Each accepted pipeline must still use the original WGSL string.
+fn overwrite_tail(which: SampleStage): void {
+    var code = &stages[convert(usize, which)];
+    code.data[code.offset + code.size - 1] = *"!";
+}
+
+export fn resident_message(): u8* { return &message[0]; }
+fn resident_draw(pipeline: GpuRenderPipeline*): void {
+    var xy = gpu_buffer(frame, GpuVertex, sizeof(decltype(positions)), bits(void*, &positions[0]));
+    var red = gpu_buffer(frame, GpuVertex, sizeof(decltype(reds)), bits(void*, &reds[0]));
+    var pass = gpu_begin_render(frame, 3351057);
+    gpu_set_render_pipeline(pass, pipeline);
+    gpu_set_vertex_buffer(pass, 0, xy);
+    gpu_set_vertex_buffer(pass, 1, red);
+    gpu_draw(pass, convert(u32, sizeof(decltype(reds)) / sizeof(f32)), 1, 0, 0);
+    gpu_end_render(pass);
+    gpu_present(frame);
+    frame = null;
+}
+
+// Matched control through the ordinary frame-scoped pipeline constructor.
+// Use either the original asset API or the bounded module constructor.
+export fn sample_frame(edited: bool, resident: bool): void {
+    resident_begin();
+    var vertex: GpuShader*;
+    var fragment: GpuShader*;
+    if resident {
+        vertex = browser_gpu_shader_memory(frame, &stages[convert(usize, SampleStage.Vertex)]);
+        fragment = browser_gpu_shader_memory(frame, &stages[convert(usize, edited ? SampleStage.Edited : SampleStage.Original)]);
+    } else {
+        vertex = gpu_shader(frame, "vertex");
+        fragment = gpu_shader(frame, edited ? "edited" : "fragment");
+    }
+    assert(vertex != null && fragment != null);
+    resident_draw(gpu_render_pipeline(frame, vertex, "main", fragment, "main", GpuTriangleList,
+        &streams[0], sizeof(decltype(streams)) / sizeof(GpuVertexStream)));
+}
+
+enum SampleStep: u32 { Start, Original, Edited, Rejected, Done }
+var step: SampleStep;
+var accepted: GpuRenderPipeline*;
+var range_error: u8*;
+export fn resident_range_error(): u8* { return range_error; }
+
+// Every poll after submission can start recording a new frame immediately.
+export fn resident_tick(check_refusal: bool): bool {
+    if step == SampleStep.Done { return true; }
+    if step == SampleStep.Start {
+        resident_begin();
+        assert(resident_request(SampleEdit.Original) == null);
+        overwrite_tail(SampleStage.Original);
+        step = SampleStep.Original;
+        return false;
+    }
+    var status = browser_finish_replacement(&slot, &message[0], sizeof(decltype(message)));
+    if status == BrowserPipelineStatus.Pending { return false; }
+    if step == SampleStep.Rejected {
+        assert(status == BrowserPipelineStatus.Rejected && message[0] != 0);
+        assert(slot.active == accepted);
+        resident_draw(slot.active);
+        step = SampleStep.Done;
+        return true;
+    }
+    assert(status == BrowserPipelineStatus.Accepted && slot.active != null);
+    assert(slot.active != accepted);
+    accepted = slot.active;
+    resident_draw(slot.active);
+    if step == SampleStep.Edited && !check_refusal { step = SampleStep.Done; return true; }
+    resident_begin();
+    if step == SampleStep.Original {
+        assert(resident_request(SampleEdit.Edited) == null);
+        overwrite_tail(SampleStage.Edited);
+        step = SampleStep.Edited;
+    } else {
+        range_error = resident_request(SampleEdit.BadRange);
+        assert(range_error != null && slot.pending == null && slot.active == accepted);
+        assert(resident_request(SampleEdit.BadVarying) != null && slot.pending == null && slot.active == accepted);
+        assert(resident_request(SampleEdit.Malformed) == null);
+        assert(resident_request(SampleEdit.Edited) != null && slot.active == accepted);
+        step = SampleStep.Rejected;
+    }
+    return false;
+}
+export fn resident_close(): void {
+    browser_dispose_pipeline_slot(&slot);
+    for (var i: usize = 0; i < sizeof(decltype(stages)) / sizeof(GpuGraphicsShaderInput); i++) {
+        free(stages[i].data);
+        stages[i] = default;
+    }
+}
