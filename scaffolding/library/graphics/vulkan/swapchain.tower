@@ -305,6 +305,11 @@ fn present_render_commands(T: type, ctx: PresentDevice*, swap: WindowSwapchain*,
         if !vk_ok("begin custom frame", tower_vk_command_begin_v1(cmd)) || !record(cmd, swap, index, data)
             || !present_submit_recorded(ctx, swap) { return FrameStatus.Failed; }
     } else { if !present_draw(T, ctx, swap, index, color, data, paint) { return FrameStatus.Failed; } }
+    return present_completed_image(ctx, swap, index);
+}
+
+// The acquired image's rendering submission has already completed its fence wait.
+fn present_completed_image(ctx: PresentDevice*, swap: WindowSwapchain*, index: u32): FrameStatus {
     var present: PresentInfo = { tag: VkPresentTag, count: 1, chains: &swap.chain, indices: &index, ..default };
     var result = vkQueuePresentKHR(ctx.present, &present);
     var log = ctx.fence_probe != null && ctx.fence_probe.log_calls;

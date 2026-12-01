@@ -110,10 +110,12 @@ errors and releases resources after completion. Legacy projects with their
 own declarations of the former scene-specific imports can migrate by copying
 the equivalent calls from the current examples.
 
-The native recording providers above cover three commands on borrowed handles.
-Native frame, resource and pipeline creation for this entry-point contract,
-native shader asset selection, and a device run of the identical three example
-programs on each backend remain outstanding.
+The Linux x64 Vulkan frame provider runs the unchanged indirect example on
+the SDL swapchain. It resolves the project's compute, flat vertex and flat
+fragment entries, owns resources through fence completion and checks the
+readback from the acquired surface. The vertex-stream examples, uniform
+fragment binding and native frame implementations on other backends remain
+open. [Build and hardware check](../../examples/native_gpu_indirect/README.md)
 
 Windows x64 recording uses the native COM vtable defined in DirectX-Headers
 61c77189. The recording test supplies its own vtable and checks all arguments.

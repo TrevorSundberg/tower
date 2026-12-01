@@ -1,0 +1,111 @@
+import tower;
+import library.graphics.native_window;
+import library.graphics.vulkan.gpu_frame;
+import library.graphics.vulkan.gpu_commands;
+import library.graphics.vulkan.counted_abi;
+import library.graphics.vulkan.counted_pipeline;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.readback_device;
+import library.graphics.vulkan.presentation_device;
+import library.graphics.vulkan.sdl3_presentation;
+import library.graphics.vulkan.swapchain;
+
+extern fn native_gpu_script(): void;
+extern fn SDL_GetGlobalProperties(): u32;
+extern fn SDL_SetPointerProperty(props: u32, name: u8*, data: void*): bool;
+extern fn SDL_GetPointerProperty(props: u32, name: u8*, fallback: void*): void*;
+extern fn SDL_ClearProperty(props: u32, name: u8*): bool;
+extern fn exit(code: i32): void;
+extern fn fwrite(bytes: u8*, size: usize, count: usize, file: void*): usize;
+
+struct IndirectWindow { frame: VkGpuFrame; window: NativeWindow*; surface: SdlSurfaceOwner*; }
+fn recording_owner(): IndirectWindow* {
+    return bits(IndirectWindow*, SDL_GetPointerProperty(SDL_GetGlobalProperties(), "tower.example.native_gpu_indirect.recording", null));
+}
+export fn vk_gpu_current_frame(): VkGpuFrame* {
+    var owner = recording_owner();
+    if owner == null { return null; }
+    return &owner.frame;
+}
+
+// The neutral ABI has no recoverable error return for command recording. End this CLI
+// invocation before the guest can issue another primitive with a failed resource.
+fn frame_failed(): void {
+    var o = recording_owner();
+    SDL_ClearProperty(SDL_GetGlobalProperties(), "tower.example.native_gpu_indirect.recording");
+    present_release(o.frame.device, o.frame.swap);
+    present_close_device(o.frame.device);
+    sdl_close_surface(o.surface);
+    SDL_DestroyWindow(o.window);
+    SDL_QuitSubSystem(SdlVideo);
+    exit(1);
+}
+
+fn save_rgba(extent: VkExtent2D, format: u32, data: u8*): bool {
+    var file = fopen("surface.rgba", "wb");
+    if file == null { return vk_failure("open surface.rgba"); }
+    defer fclose(file);
+    var bytes = convert(usize, extent.width) * sizeof(u32);
+    var row = alloc(u8, bytes); if row == null { return vk_failure("allocate RGBA output row"); }
+    defer free(row);
+    for (var y: u32 = 0; y < extent.height; y++) {
+        copy(row, data, bytes);
+        if format == VkBgra8Unorm {
+            for (var x: usize = 0; x < bytes; x += sizeof(u32)) {
+                var blue = row[x]; row[x] = row[x+2]; row[x+2] = blue;
+            }
+        }
+        if fwrite(row, 1, bytes, file) != bytes { return vk_failure("write surface.rgba"); }
+        data += bytes;
+    }
+    readback_number("fenced_width", extent.width); readback_number("fenced_height", extent.height);
+    return fflush(file) == 0;
+}
+
+fn run_native(window: NativeWindow*, surface: SdlSurfaceOwner*, device: PresentDevice*): bool {
+    var swap: WindowSwapchain = default;
+    defer present_release(device, &swap);
+    var selected = VkFifoMode;
+    var index: u32;
+    var status = FrameStatus.Retry;
+    while status != FrameStatus.Ready {
+        var event: NativeEvent;
+        while SDL_PollEvent(&event) { if event.kind == SdlQuitEvent { return vk_failure("window closed before acquire"); } }
+        var geometry: WindowState;
+        if !window_state(window, &geometry) { return false; }
+        status = present_acquire_frame_usage(device, &swap, sdl_present_drawable(&geometry), &selected,
+            false, false, VkColorAttachmentUsage | VkTransferSrcUsage, &index);
+        if status == FrameStatus.Failed { return false; }
+        if status == FrameStatus.Suspended { return vk_failure("window is suspended"); }
+    }
+
+    var stages: VkGpuEntry[3] = {
+        {name: "vertex_count", stage: VkComputeShader, file: "count.spv", bytes: 516, sha256: "4183cf7286a62dcdebe29cc7d556d99d657b82c782806f1db306212c15a2ebf7"},
+        {name: "flat_vertex", stage: VkVertexShader, file: "flat_vertex.spv", bytes: 956, sha256: "5c50568faf0bffbb73041fa643396efa7c6cf8a508d7aa7bb52ca7f4c7064fa9"},
+        {name: "flat_fragment", stage: VkFragmentShader, file: "flat_fragment.spv", bytes: 472, sha256: "cd6708d5765719ac37ee7e2b838c243b1fc0ac23f5c6f453481e686059b6e447"}};
+    var asset: VkGpuAsset = {name: "draw", entries: &stages[0], count: sizeof(decltype(stages)) / sizeof(VkGpuEntry)};
+    var owner: IndirectWindow = {window: window, surface: surface, frame: {device: device, swap: &swap, image: index,
+        assets: &asset, asset_count: 1, script: native_gpu_script, pixels: save_rgba, frame_failure: frame_failed, ..default}};
+    var props = SDL_GetGlobalProperties();
+    if props == 0 || recording_owner() != null || !SDL_SetPointerProperty(props, "tower.example.native_gpu_indirect.recording", bits(void*, &owner)) {
+        return window_error("install native frame owner");
+    }
+    var ok = vk_gpu_run_acquired(&owner.frame);
+    return SDL_ClearProperty(props, "tower.example.native_gpu_indirect.recording") && ok;
+}
+
+export fn main(): i32 {
+    if !SDL_InitSubSystem(SdlVideo) { window_error("initialize SDL video"); return 1; }
+    defer SDL_QuitSubSystem(SdlVideo);
+    puts(SDL_GetCurrentVideoDriver());
+    var window = native_vulkan_window_density("Tower GPU indirect", 720, 450, false);
+    if window == null { return 1; }
+    defer SDL_DestroyWindow(window);
+    var surface: SdlSurfaceOwner;
+    if !sdl_open_surface(window, &surface) { return 1; }
+    defer sdl_close_surface(&surface);
+    var device: PresentDevice = default;
+    defer present_close_device(&device);
+    if !present_attach_modes(surface.instance, surface.surface, 0, null, null, false, &device) { return 1; }
+    return run_native(window, &surface, &device) ? 0 : 1;
+}

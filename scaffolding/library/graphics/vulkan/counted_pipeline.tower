@@ -86,6 +86,11 @@ fn counted_descriptors(device: VkDeviceHandle*, p: CountedPipelines*, buffer: Vk
 }
 
 fn counted_storage_range(device: VkDeviceHandle*, p: CountedPipelines*, buffer: VkBufferHandle*, offset: u64, size: u64, push_count: bool): bool {
+    return counted_storage_layout(device, p, push_count)
+        && counted_storage_set(device, p.bindings, buffer, offset, size, &p.pool, &p.set);
+}
+
+fn counted_storage_layout(device: VkDeviceHandle*, p: CountedPipelines*, push_count: bool): bool {
     var binding: VkDescriptorSetLayoutBinding = { descriptorType: VkDescriptorStorageBuffer,
         descriptorCount: 1, stageFlags: VkComputeShader, ..default };
     var set_info: VkDescriptorSetLayoutCreateInfo = { sType: VkSetLayoutTag, bindingCount: 1, pBindings: &binding, ..default };
@@ -95,14 +100,20 @@ fn counted_storage_range(device: VkDeviceHandle*, p: CountedPipelines*, buffer: 
         pushConstantRangeCount: 1, pPushConstantRanges: &push, ..default };
     if !push_count { info.pushConstantRangeCount = 0; info.pPushConstantRanges = null; }
     if !vk_ok("vkCreatePipelineLayout", vkCreatePipelineLayout(device, &info, null, &p.layout)) { p.layout = null; return false; }
+    return true;
+}
+
+// Each recorded binding can keep its own set through queue completion.
+fn counted_storage_set(device: VkDeviceHandle*, bindings: VkDescriptorSetLayoutHandle*, buffer: VkBufferHandle*,
+    offset: u64, size: u64, result_pool: VkDescriptorPoolHandle**, result_set: VkDescriptorSetHandle**): bool {
     var counts: VkDescriptorPoolSize = { descriptorType: VkDescriptorStorageBuffer, descriptorCount: 1 };
     var pool: VkDescriptorPoolCreateInfo = { sType: VkDescriptorPoolTag, maxSets: 1, poolSizeCount: 1, pPoolSizes: &counts, ..default };
-    if !vk_ok("vkCreateDescriptorPool", vkCreateDescriptorPool(device, &pool, null, &p.pool)) { p.pool = null; return false; }
-    var alloc_info: VkDescriptorSetAllocateInfo = { sType: VkSetAllocateTag, descriptorPool: p.pool, descriptorSetCount: 1,
-        pSetLayouts: &p.bindings, ..default };
-    if !vk_ok("vkAllocateDescriptorSets", vkAllocateDescriptorSets(device, &alloc_info, &p.set)) { return false; }
+    if !vk_ok("vkCreateDescriptorPool", vkCreateDescriptorPool(device, &pool, null, result_pool)) { *result_pool = null; return false; }
+    var alloc_info: VkDescriptorSetAllocateInfo = { sType: VkSetAllocateTag, descriptorPool: *result_pool, descriptorSetCount: 1,
+        pSetLayouts: &bindings, ..default };
+    if !vk_ok("vkAllocateDescriptorSets", vkAllocateDescriptorSets(device, &alloc_info, result_set)) { return false; }
     var span: VkDescriptorBufferInfo = { buffer: buffer, offset: offset, range: size, ..default };
-    var write: VkWriteDescriptorSet = { sType: VkWriteDescriptorTag, dstSet: p.set, descriptorCount: 1,
+    var write: VkWriteDescriptorSet = { sType: VkWriteDescriptorTag, dstSet: *result_set, descriptorCount: 1,
         descriptorType: VkDescriptorStorageBuffer, pBufferInfo: &span, ..default };
     vkUpdateDescriptorSets(device, 1, &write, 0, null);
     return true;
