@@ -179773,3 +179773,148 @@ Assignment `b3c32c63` returned the original combined warm evidence on `85c989076
 Jenkins #220 ran on `linux-1-vast-63373646` at `b296f7397`. The build log records reuse of native outputs and compilation of WASI objects. Browser cache state was unrecorded. The formatting and core suites passed 2/2 in 3.59 s and 90/90 in 124.27 s. Node took 522.36 s with 518 passes and two skips. The completed desktop and mobile Playwright stage took 37.9 min with two workers, 348 passes, ten failures and two skips. Total job time was 3599.954 s with a failed result. The agent disconnects in #218, #219 and #221 leave incomplete job durations. Keep them out of the timing comparison.
 
 The ordinary full build now requests Playwright's list reporter to retain timing for passing cases as well as individual failures. The pinned 1.65.1 CLI ran a small reporter fixture without launching browsers. Two passes, two failures and two skips returned exit 1, and the control with both failures filtered returned exit 0. The shell command-flow fixture also preserved the failed-browser deployment gate. Browser timing changes go through the existing slot 4 assignment on a frozen site and test inventory, one trial at a time. The separate loopback Freestyle reconnect canary is queued as `485692cc-147c-4b33-9c47-ac5a75ec402d` on that slot. Standard Shell baseline is pending. The candidate needs its owner-supplied revision.
+### Dispatch-header Playground qualification on host 10
+
+Assignment a59801b1 started at 593fc12d, which contains rendering integration
+02abf265. HTTPS returned Jenkins revision 80015c29. Its actual decompressed
+LLVM reactor (0c48fe37) lacked the indexed export. Pages 9cdf1b71 had the
+indexed export in the 01a73896 compiler (142c0ffa), but rejected the checked
+header's division and the control's Foundation statement. A four-worker build
+using the Pages support packs and current emitter produced LLVM 7003fec4.
+Chromium reproduced the three reactor hashes and generated 25 first-edit objects.
+On this initial stage, Open / Execute on the saved project, edit, malformed
+source, nonliteral divisor, repair to the edited source, reload and stock
+restoration passed. Each successful run returned 32 complete 288-byte packets.
+The rendering manager owns integration and public verification.
+
+### Interactive dispatch-header compiler and package ready for rendering review
+
+Rendering assignment a59801b1, host 10. The first integrated emitter is
+02abf265. During qualification, main added the scalar lowering at 83db0dc4.
+We rebuilt the development compiler from the checked Linux bootstrap,
+incorporated the scalar sources into the browser recipe, and reran the
+editor with those inputs. The subsequent 30177e35 changed the journal.
+Implementation 79095593 and the editor check are based on that revision.
+The [saved project application and replay](../scaffolding/examples/shader_compute/dispatch_header/README.md#execute-the-saved-playground-project)
+use the checked words.tower (53767b6f) and controls.tower (be759791).
+The separate [Draw RGBA8 contract](draw_tower_rgba8_v1.md) retains its
+original CPU, pixel and backend evidence.
+
+**Package identity.** The live receipt was 80015c29. Hashing its HTTPS
+reactor and executing it against both sources confirmed the missing indexed
+entry. The published Pages tree at 9cdf1b71 contained the indexed and flat
+location support from 01a73896. Its reactor rejected the header's binary
+operator and the control's conditional. The final build used that reactor
+to compile 25 units with four workers, plus its exact support archives and
+generated entry sources. Of the final recipe's 935 files, 26 were generated
+entries/resources from that parent. The remaining files came from the merged
+source. A second build in Chromium reproduced all three raw reactor hashes.
+The archive carries the build recipe assembler and the recorded link inputs.
+The regenerated first-edit index has 25 rows, including 23 unchanged object
+payloads. The prepared script image pins the installed LLVM hash. All 19
+catalog entries retained their sources and all six earlier WGSL hashes matched.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Decompressed LLVM shader compiler | `91b7ce84d5e142b2a97f9d82df43dc79e7722daa6dea37132f74b8f4b6ae5421` |
+| Shipped LLVM gzip | `7f315dfe8de40eefedb3f77c00af378bedb7683b5c653ce28ab1b72e69b157a7` |
+| Decompressed cross compiler | `70ce52e470ad3276d0387963d36a0615033f3b83575d8ab8252cb1f71feacfa0` |
+| WebIDL/WebGPU WGSL target (UTF-8 JSON) | `7ec688f0208cb7c6b90fc4b5716d1c89424999ee63b17cc339f8352af2c71068` |
+| Saved dispatch-header.zip | `b472930910b19103df40e0b3462be032785a3e802362f53e8515c67b12332924` |
+| Header WGSL, 723 bytes | `0e370e89aa98b56fbbf70169882de6d34bbbdb2e647ac8120463232aa70631f0` |
+| Stock branch control WGSL, 1,019 bytes | `8b0e0cb5fd6d358f308059faaf2e8493196ca127c22bba6341cd5f25954afed7` |
+| Edited branch control WGSL, 1,019 bytes | `82c67f515e839ad8c7fa4280385c1aa18eb07b79aa20d3aa72a822a150c88293` |
+
+**Editor.** Chromium Headless Shell 159.0.8154.6 selected Dawn Vulkan on the
+NVIDIA GeForce RTX 4060 Ti (10de:2803), driver 595.91.07, fallback=false.
+Playwright opened the ZIP, pasted through CodeMirror and pressed Execute.
+The worker observer counted the actual Wasm shader entry calls. Stock,
+divide-by-nine edit, malformed edit, storage divisor, repair to nine, saved
+reopen and stock restoration produced counts 0, 2, 2, 2, 2, 2 and 0.
+The first edit ran with the installed compiler. The user-facing compiler
+project then built generation 1. A malformed compiler edit failed in
+units/compiler_parser_nodes.tower. The editor retained generation 1 and
+its three recorded reactor hashes through both shader refusals and repair.
+Reload restored the bundled compiler and kept the saved divide-by-nine
+source. The checked stock receipt survived the entire sequence.
+
+Each valid Execute issued 32 single-workgroup dispatches and one submission.
+Queue completion preceded all 32 maps. The CPU fixture independently
+reconstructed all storage words, the 16-byte header copy at byte 8 and
+both eight-byte guards. At count 17, control word 7 advanced from 0 to 1
+and word 5 remained 3583721422. At count 2147483648, word 5 advanced from
+3595350286 to 3595350287, word 7 stayed zero, and word 0 received the old
+word 5. At 4294967281 the nested branch selected the updated word 5.
+The stock 9,216-byte result was `87d0b06df357f9695321102e0d3150577fa5fc805332e5de1f1766fb0747d2e8`.
+Edit, repair and saved reopen each gave `a71402eb30af869b25d9261374f2cfe5949cafe592aded0b5378fb0f81b3dd1f`.
+Both invalid shaders failed before GPU module creation, dispatch, submission
+or mapping. The parser identified controls.tower:8:16. The runtime divisor
+reported the nonzero-literal requirement. This is a compute-only readback.
+
+**Measurements and limits.** Ryzen 5 9600X, 12 logical CPUs, 11.52 CPU quota,
+Node 24.22.3, LLVM/Clang 19.1.7. Building the merged Linux SDK with four
+lanes took 24.92 s wall, 64.13 s CPU, 796,128 KiB peak. The separate Node
+browser build overlapped that build and used 21.27 s wall, 87.67 s CPU and
+2,056,752 KiB peak. For the packaging comparison each version read the same
+catalog, builtin files and compiler on this host. In three sequential calls
+in one fresh Node process per version, median shader packaging wall time
+went from 813 to 944 ms and median CPU from 1.09 to 1.23 s. Process peaks
+were 307,720 and 312,668 KiB. The extra project compiled two additional
+stages. The scalar catalog and indexed ZIP compared byte for byte between
+the two packagers. No GPU kernel timing or pixel measurement was taken.
+
+The CPU generator's first attempt used a module-scope aggregate initializer
+and failed the library-source check. A local array with a named type fixed
+it. The shared packet generator and the original CPU program produced the
+same six complete 160-case streams. In three paired compiles per width, their
+median wall times were both 0.13 s at one worker and 0.14 s at four.
+Peak RSS across these runs was 91,544–99,108 KiB. Native ASan and LLVM bounds
+instrumentation of the changed packet function each passed all six complete
+streams. Applying the ASan pass twice caused a sanitizer crash in the first
+trial. Compiling the instrumented IR once and linking the ASan runtime
+passed. Clang 19 refused ASan and TSan for the browser target. These checks
+cover the native CPU fixture and actual browser executions. Driver
+internals and the browser runtime have no sanitizer result.
+
+**Handoff.** The local Pages candidate is `9103ddd576c7b532d45b15d5f83352e05dbc79f3`
+with parent `9cdf1b716b9e6d0ca683aea7b6ee2140a9428d84`. Its manifest
+SHA-256 is `69136388d821b33ab239b44e9102071a219ba7d205fac9c850501b4aa9a2daed`.
+The staged verifier matched 187 loopback responses and passed the desktop,
+mobile-emulation and Linux default-target checks. The release retains the
+parent UI, installed Graph and threaded reactors, Jenkins receipt and prior
+deployment provenance. The source and exact-parent Pages bundles are in
+assignment a59801b1's evidence packet. Atomic publication, Jenkins status
+for the accepted revision and hosted verification belong to the rendering
+publisher. The live domain still needs a containing release.
+
+### Manager review of the dispatch-header editor return
+
+Slot 10 tested the Playground harness at `d2a0bc0e` with package source
+`79095593` and shader reactor source `83db0dc4`. The RTX 4060 Ti run used
+loopback Pages candidate `9103ddd5`. The manager verified the 114 checksums
+in evidence archive `8ebd804001b996e24727b284835795953d671226305c2706983363bfc477dd4a`,
+the 187 staged asset digests and the recorded HTTP response hashes. Using the
+uploaded input bytes, the manager independently recomputed all 32 storage
+packets, their indirect copies and both guard ranges for each valid editor
+run. Both stock results matched, as did the divide-by-nine edit, repair and
+reopen. Neither invalid input created a shader module or submitted work.
+The accepted and rejected compiler rebuild records identify the same three
+reactor digests.
+
+Main retains the shared Tower packet generator, browser observation harness
+and [frozen saved project](../playground/tests/fixtures/dispatch-header.zip).
+The two named shader lookups and serialized stage descriptors belong to the
+compatibility fixture. The stock Playground packager and deployment verifier
+keep their existing inputs. New application authoring should resolve the
+Tower entry through the target-qualified symbol work. The source revisions
+and evidence preserve the original worker packager and its saved-project run.
+
+The proposed Pages tree contains two versions of the public graphics library.
+Its installed `library/graphics/word_grid.tower` lacks `PackageGraphicsInterface`
+and its installed `shader_package.tower` lacks `shader_package_manifest`.
+The editable compiler recipe already contains both definitions. The staged
+compute test passed with the indexed interface it used. Keep the previous Pages
+ref until the existing distribution job `ad6f024e` reconciles the two installed
+files and checks their dependent caches and flat-stage clients. The reviewed
+reactors and the original Pages bundle are available under receipt `a59801b1`.
+Jenkins and the public receipt require independent revision and archive checks.

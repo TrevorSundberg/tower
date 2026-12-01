@@ -1,0 +1,21 @@
+import tower;
+import packet;
+
+fn sample(state: u32*): u32 {
+    *state = *state * 1664525 + 1013904223;
+    return *state;
+}
+
+var FixedCounts: type = u32[16];
+
+fn next_packet(seed: u32*, index: usize): Packet {
+    var fixed: FixedCounts = {0, 17, 1048560, 1048561, 8294400, 2147483631, 2147483632, 2147483633,
+        2147483647, 2147483648, 2147483649, 4294967279, 4294967280, 4294967281, 4294967294, 4294967295};
+    var p: Packet;
+    foreach (var &word in &p.storage) { *word = sample(seed); }
+    foreach (var &word in &p.indirect) { *word = sample(seed); }
+    var fixed_count = sizeof(FixedCounts) / sizeof(u32);
+    if index < fixed_count * 2 { p.storage[3] = fixed[index % fixed_count]; }
+    p.storage[7] = 0;
+    return p;
+}
