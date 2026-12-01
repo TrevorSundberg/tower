@@ -177293,3 +177293,111 @@ preserves the original work. The proposed fixture will keep one HWND, device,
 direct queue and flip chain alive across guest calls and resize. Each frame
 will acquire the current buffer, render and read it before returning it to
 PRESENT. Desktop observation requires a separate check after Present.
+
+**Implementation and replay.** Source `8d9b9f41f43359b468f5d99b949824ff03a21b56`
+includes the swapchain host from `1fd333fc` on canonical `381dad67`. The app,
+three stage sources and rational oracle match `075237c4` byte for byte. The
+window host reuses the recorder, device selection, checked shader resolution
+and native desktop observer. Offscreen and swapchain hosts select their own
+targets. The window owns the device, direct queue and two-buffer flip-discard
+chain through all five guest calls. Each frame owns a reference from
+GetBuffer(GetCurrentBackBufferIndex()), its RTV, command list and readback
+through fence 1. The target transitions from PRESENT to RENDER_TARGET to
+COPY_SOURCE and back to PRESENT. A second fence on the presenting queue
+completed at 1, 2, 3, 4 and 5. Both ResizeBuffers calls and all five Present(1,0)
+calls returned S_OK. The current indices were 0, 1, 0, 1 and 0. The host
+checked the visible client against ID3D12Resource::GetDesc on every draw.
+[Windows reproduction](../scaffolding/library/graphics/d3d12/README.md#perspective-shader-assets)
+· [DXGI buffer ownership](https://learn.microsoft.com/en-us/windows/win32/direct3d12/swap-chains)
+
+On host 12, Debian 12, LLVM 19.1.7 and the pinned Linux x64 bootstrap
+`022e5350…`, a clean `perspective.mk -j2 stock` rebuilt the Windows MSVC guest
+and both hosts. FXC /O3 from Microsoft SDK package 10.0.26100.3916 reproduced
+the three published CSOs `01e2c1a2…`, `4a486400…` and `1bd35c5e…`.
+Microsoft LINK 14.44.35230.0 produced the delivered console PE
+`ccaae5fd3963621dbef85e59cc64babb3bba69af7e0ebcbd4b7fb8b5008f8784`.
+Its guest object derives from the unchanged application object by renaming
+only the entry symbol so the host can call it again after resize. The stock
+GPU inputs include the signed XY stream, float red stream, shader bytecode
+and original viewport mapping. Scaling uses the generated three-quarter
+fragment package with the same vertex bytecode.
+
+**Hardware through translation.** Wine 8, DXVK 2.5.3 and vkd3d-proton
+2.14.1 selected DXGI hardware adapter zero, NVIDIA GeForce RTX 4070 Ti,
+10de:2782, flags 0, NVIDIA 595.99.02. Each complete RGBA capture passed the
+rational oracle and all four exact-red probes. The separate Win32 desktop
+observer captured a top-down BGRX DIB from the screen DC after Present and
+checked every RGB value. A Tower replay compared all three desktop channels
+exactly with the corresponding backbuffer and verified every backbuffer
+alpha was 255. Three runs reproduced all ten files.
+
+| Client and real buffer | Stage | GPU pitch | Clear / covered pixels | SHA-256 of tight RGBA8 |
+| --- | --- | ---: | ---: | --- |
+| 64×32, initial and restored | Original | 256 | 1,888 / 160 | `c621b24236234dcfdc2edc82d40b107ad6b60cace7b3491d085113b98788f23d` |
+| 64×32 | Three-quarter | 256 | 1,888 / 160 | `39431a20defe4e82485544e3a593aa4a3b2077ea3b613c8a942aea57b8363810` |
+| 96×48 | Original | 512 | 4,248 / 360 | `1a4561b3b887dd0cb2c7c87dd5894399fb2d7efe43ecb23504401a3484855d2e` |
+| 96×48 | Three-quarter | 512 | 4,248 / 360 | `b1da52e216d88522baead9f434c92b69c0c5ab701ad4e18da2621ea022b7809a` |
+
+Both scaled captures failed the original oracle. In a separate process,
+replacing only the scaled fragment CSO with the original produced the original
+image, failed the scaled oracle at (8,4) and exited 1. The historical CPU
+2×2 row copier and oracle from `3dd5f11f` (parent `a580e70a`) matched
+`18284e64…` and `eafff14f…`. A native CPU replay passed the pitch-12 guarded
+clear, short pitch/span/source controls and second-row marker. Draw's reference
+remains `7be8d020` with C oracle `36f61b4b`. [CPU contract](draw_tower_rgba8_v1.md)
+
+**Measurement.** The Ryzen 5 5600X had six cores, twelve hardware threads and
+an 11.52-CPU quota. The app used one recording thread. Wine and driver worker
+concurrency were uncontrolled. After a warmup, five alternating pairs ran
+the stock and refactored 64×32 offscreen paths with the same verified pixels.
+Median process wall/user/system seconds and peak RSS in KiB were
+0.65/0.08/0.53 and 391,428 before, 0.64/0.08/0.54 and 391,380 after.
+Three complete five-frame window runs gave 2.88/0.11/0.74 and 409,236.
+These process measurements include startup, captures and oracle checks.
+No per-draw GPU timing or driver allocator count was collected. The new
+oracle borrows each mapped row and allocates one RGB scratch row per check.
+Both offscreen fixture hosts still compile. The PowerShell/Ninja input test
+ran under Linux with LLD 19 and private SDK libraries. All 11 offscreen and
+14 window link inputs each triggered one relink followed by a clean build.
+A newer link runtime left all five Linux-prepared COFF outputs clean.
+
+**Diagnostics and limits.** The first Wine launch lacked the relocated
+zlib1.dll. The first swapchain submission on private Xvfb then completed
+its drawing fence but encountered division by zero inside the translator at
+Present. XRandR reported a zero-Hz mode. Setting the private Wine X11 driver's
+UseXRandR to N allowed repeated presents to complete. Layer 1.3.239 reported
+one unrecognized VkFormat and two semaphore destruction diagnostics during
+resizes. They persisted with the extra post-Present queue fence. Layer
+1.4.313 with synchronization validation explicitly active and no checks
+disabled completed the same final executable, captures and desktop checks
+without a validation error. A separate vkd3d-proton 3.1 trial refused device
+creation for missing maintenance5/6 in this Wine stack. The packet preserves
+these failed runs. Linux ASan with leak detection passed the actual pitched
+pixel-oracle replay. The instrumented Windows host linked, but Microsoft ASan
+failed during Wine instruction interception before application entry. The
+Win32 host has no Tower worker pool. Windows ASan, UBSan and race-sanitized
+GPU execution remain unverified.
+
+An explicit WARP request in Wine returned the hardware adapter and the
+fixture rejected its software flag. The desktop evidence covers Wine's
+visible HWND on an Xvfb virtual screen. The hardware receipt establishes
+rendering and software-visible desktop pixels. Physical scanout was not
+measured. Native Windows WARP at `075237c4` covers the earlier offscreen
+target only. The new Windows workflow needs the manager's accepted source
+on an interactive Windows runner. The worker has read-only upstream access
+and the rendering manager owns publication and CI. [Earlier Windows run](https://github.com/TrevorSundberg/tower/actions/runs/46658096919)
+
+**Rebased verification.** The review implementation is `34637b83` on
+`80015c29`. Intervening upstream work changed the Playground compiler worker,
+the indexed shader handoff and documentation. The application, compiler pin,
+recorder, fixtures and all five objects' source inputs remained identical.
+A second clean preparation reproduced all five Tower-derived COFF objects
+and all stage assets. The two clang runtime objects differed only in their
+COFF timestamps. The normal MSVC link likewise records a PE timestamp.
+Specifying /timestamp produced LNK4044 and was discarded as a reproducibility
+method. Independent Microsoft LINK /Brepro links of both input sets produced
+the same x64 executable, SHA-256
+`4eff9b57f09012646e9fe763df851646e589d2085a6d53c50800a94eac2af97f`.
+Running that executable and the normal relink both reproduced the ten
+reviewed capture hashes. The manager packet includes the PE files, objects,
+stage assets, depfiles, raw logs, captures, replay commands and source bundle.
