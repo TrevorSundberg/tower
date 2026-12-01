@@ -3,9 +3,10 @@ import png from 'pngjs';
 import {loadPerspectiveReference, renderPerspectiveReference} from './perspective-reference.mjs';
 import {observeFareReplies} from './pending-fare-reply.mjs';
 import {expectRows, openTemporalFixture} from './temporal-rows.mjs';
-import {observePendingDraw} from './pending-graphics-draw.mjs';
+import {observePendingDraw, observeGraphics, observePresentation, traceAdapter} from './pending-graphics-draw.mjs';
 import {outputText} from './output-text.mjs';
-import {revealDiagnostics} from './project-helpers.mjs';
+import {exportProject} from '../../src/project-archive.mjs';
+import {revealDiagnostics, savedProject} from './project-helpers.mjs';
 
 // Use native Vulkan for WebGPU and canvas presentation in Headless Shell.
 // The offscreen compositor does not need an X display or a window surface.
@@ -14,6 +15,14 @@ if (process.platform === 'linux') {
     await use({args:['--use-angle=vulkan', '--enable-features=Vulkan', '--disable-vulkan-surface'], ...launchOptions});
   }});
 }
+
+test.beforeEach(async ({page}) => {
+  await page.addInitScript(observePresentation);
+  await page.context().route('**/graphics-worker.js', async route => {
+    const response = await route.fetch();
+    await route.fulfill({response,body:'(' + traceAdapter.toString() + ')();\n' + await response.text()});
+  });
+});
 
 async function select(page, id) {
   await page.locator('#project-kind').selectOption('example:' + id);
@@ -33,11 +42,7 @@ async function changeSource(page, before, after) {
 }
 
 function editorGraphicsState() {
-  const canvas = document.querySelector('#graphics-canvas');
-  const info = canvas?.getContext('webgpu')?.getConfiguration()?.device.adapterInfo;
-  const configuredAdapter = info ? {vendor:info.vendor, architecture:info.architecture,
-    isFallbackAdapter:info.isFallbackAdapter, device:info.device, description:info.description,
-    driver:info.driver, backend:info.backend} : null;
+  const configuredAdapter = window.presentedAdapter;
   return {status:document.querySelector('#execution-status')?.innerText, configuredAdapter,
     output:document.querySelector('#project-output')?.innerText};
 }
@@ -73,11 +78,11 @@ async function checkPixels(canvas, points, colors) {
 
 test('graphics projects diagnose an unavailable WebGPU adapter in the playground', async ({page}) => {
   test.setTimeout(120000);
-  await page.addInitScript(() => Object.defineProperty(navigator, 'gpu', {value:undefined}));
   await page.goto('/');
   await expect(page.locator('#status')).toContainText('Complete');
   await page.locator('#auto-execute').uncheck();
   for (const id of ['gpu_indirect', 'gpu_vertex_color', 'gpu_perspective']) {
+    await observeGraphics(page, () => Object.defineProperty(navigator, 'gpu', {value:undefined}));
     await select(page, id);
     await page.locator('#execute').click();
     await expect(page.locator('#project-output')).toHaveText('WebGPU adapter unavailable', {timeout:45000});
@@ -88,7 +93,7 @@ test('graphics projects diagnose an unavailable WebGPU adapter in the playground
 });
 
 test('perspective project reports adapter refusal after compilation', async ({page}) => {
-  await page.addInitScript(() => Object.defineProperty(navigator, 'gpu', {value:{requestAdapter:async () => null}}));
+  await observeGraphics(page, () => Object.defineProperty(navigator, 'gpu', {value:{requestAdapter:async () => null}}));
   await page.goto('/');
   await expect(page.locator('#status')).toContainText('Complete');
   await page.locator('#auto-execute').uncheck();
@@ -209,12 +214,12 @@ test('perspective edit reproduces the reference frames on the editor canvas', as
   await changeSource(page, 'return @;', 'return _e3;');
   await draw('recovered', false);
 
-  await page.evaluate(observePendingDraw);
+  await observePendingDraw(page);
   await page.locator('#execute').click();
   await page.waitForFunction(() => window.pendingDraw.held);
   await page.locator('#project-kind').selectOption('example:foreach');
   await expect(page.locator('#filename')).toHaveText('foreach.tower');
-  expect(await canvas.evaluate(c => c.getContext('webgpu').getConfiguration())).toBeNull();
+  expect(await page.evaluate(() => window.presentedAdapter)).toBeNull();
   const held = await captureFrame(canvas, info.outputPath('held.png'));
   const boundary = await page.evaluate(() => {
     const gate = window.pendingDraw;
@@ -237,7 +242,7 @@ test('perspective edit reproduces the reference frames on the editor canvas', as
   // The isolation service worker can reload the root in this same tab.
   expect(new Set(requests.filter(r => r.type === 'document').map(r => r.path))).toEqual(new Set(['/']));
   expect(otherPages).toHaveLength(0);
-  expect(await canvas.evaluate(c => c.getContext('webgpu').getConfiguration())).toBeNull();
+  expect(await page.evaluate(() => window.presentedAdapter)).toBeNull();
 });
 
 test('switching directly between fare and perspective drains the previous project', async ({page}, info) => {
@@ -287,7 +292,7 @@ test('switching directly between fare and perspective drains the previous projec
     await select(page, 'gpu_perspective');
     await execute.click();
     await frame('before-switch', false);
-    await page.evaluate(observePendingDraw);
+    await observePendingDraw(page);
     await execute.click();
     await page.waitForFunction(() => window.pendingDraw.held);
     await picker.selectOption(fareId);
@@ -296,7 +301,7 @@ test('switching directly between fare and perspective drains the previous projec
     await fare('opened', 'Initial', [2,3,6], [1,1,1]);
     await input.fill('73');
     await fare('edited while draw held', 'Retained', [2,3,6], [1,0,0]);
-    expect(await canvas.evaluate(c => c.getContext('webgpu').getConfiguration())).toBeNull();
+    expect(await page.evaluate(() => window.presentedAdapter)).toBeNull();
     const clear = await captureFrame(canvas, info.outputPath('held.png'));
     const boundary = await page.evaluate(() => {
       const boundary = window.pendingDraw.events.length;
@@ -306,7 +311,7 @@ test('switching directly between fare and perspective drains the previous projec
     await page.waitForFunction(() => window.pendingDraw.events.includes('held device destroyed'));
     await expect(picker).toHaveValue(fareId);
     await fare('after draw drain', 'Retained', [2,3,6], [1,0,0]);
-    expect(await canvas.evaluate(c => c.getContext('webgpu').getConfiguration())).toBeNull();
+    expect(await page.evaluate(() => window.presentedAdapter)).toBeNull();
     const drained = await captureFrame(canvas, info.outputPath('drained.png'));
     expect(clear.data.equals(drained.data)).toBe(true);
     expect(new Set(new Uint32Array(drained.data.buffer, drained.data.byteOffset, drained.data.length / 4)).size).toBe(1);
@@ -342,11 +347,11 @@ test('switching directly between fare and perspective drains the previous projec
       await frame(name + '-before-reply', edited);
       expect(await page.evaluate(id => window.fareReplies.events.some(e => e.kind === 'terminate' && e.owner === id), held.owner)).toBe(true);
       const sameDevice = await canvas.evaluate(async c => {
-        const context = c.getContext('webgpu'), device = context.getConfiguration().device;
+        const adapter = window.presentedAdapter;
         const boundary = window.pendingDraw.events.length;
         window.fareReplies.release();
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        return context.getConfiguration()?.device === device && boundary === window.pendingDraw.events.length;
+        return window.presentedAdapter === adapter && boundary === window.pendingDraw.events.length;
       });
       expect(sameDevice).toBe(true);
       await expect(picker).toHaveValue('example:gpu_perspective');
@@ -366,4 +371,47 @@ test('switching directly between fare and perspective drains the previous projec
     await info.attach('project-switch.json', {body:JSON.stringify({...trace, observations, workers}, null, 2),
       contentType:'application/json'});
   }
+});
+
+test('an ordinary saved graphics program executes in Graph, Fast and Wasm', async ({page}) => {
+  test.setTimeout(120000);
+  await page.addInitScript(() => {
+    window.comparedPixels = {};
+    window.Worker = class extends Worker {
+      constructor(...args) {
+        super(...args);
+        this.addEventListener('message', ({data}) => {
+          const image = data.graphicsFrame?.bitmap;
+          if (!image) return;
+          const probe = new OffscreenCanvas(1,1).getContext('2d');
+          probe.drawImage(image, Math.floor(image.width/4), Math.floor(image.height/4), 1,1, 0,0,1,1);
+          window.comparedPixels[data.backend] = Array.from(probe.getImageData(0,0,1,1).data);
+        });
+      }
+    };
+  });
+  await page.goto('/');
+  await expect(page.locator('#status')).toContainText('Complete');
+  await page.locator('#auto-execute').uncheck();
+  await select(page, 'gpu_indirect');
+  const project = await savedProject(page);
+  project.id = crypto.randomUUID();
+  project.name = 'Indirect comparison';
+  project.runtime = 'program';
+  // Mix a browser-native copy with the shared compute and draw operations.
+  const main = project.files.find(file => file.path === 'main.tower');
+  main.text = main.text.replace('import tower;', 'import tower; import library.graphics.providers.webgpu_browser as native;')
+    .replace('gpu_copy_buffer(frame, command', 'native.webgpu_encoder_copy_buffer(native.browser_native_encoder(frame), command');
+  await page.locator('#file').setInputFiles({name:'compare.zip', mimeType:'application/zip',
+    buffer:Buffer.from(await exportProject(project).arrayBuffer())});
+  await expect(page.locator('#project-kind option:checked')).toHaveText(project.name);
+  await page.locator('#execute').click();
+  await expect(page.locator('#execution-status')).toHaveText('Finished · backends match', {timeout:60000});
+  await expect(page.locator('#guest-run')).toContainText('3 vertices');
+  const pixel = [245,145,54,255];
+  expect(await page.evaluate(() => window.comparedPixels)).toEqual({interpreter:pixel, fast:pixel, llvm:pixel});
+  const canvas = page.locator('#graphics-canvas');
+  const shot = png.PNG.sync.read(await canvas.screenshot({scale:'css'}));
+  const offset = 4 * (Math.floor(shot.height / 4) * shot.width + Math.floor(shot.width / 4));
+  expect(shot.data.subarray(offset, offset+4).toString('hex')).toBe('f59136ff');
 });

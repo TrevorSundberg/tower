@@ -72,28 +72,22 @@ binds two vertex streams and the vertex and fragment stages explicitly.
 A native-only operation belongs in the selected provider or in a
 backend-specific Tower module borrowing that provider's active encoder.
 
-For a browser host, our intended call path is a Tower call, a typed Wasm
-import, then the WebGPU method on its actual receiver. For example,
-`gpu_draw` takes a borrowed render pass and four integers. The browser
-binding resolves the pass to its `GPURenderPassEncoder` and calls its
-`draw` method with those integers. A statically linked extern can call the
-import directly. A backend requiring a function pointer can put a Wasm
-function of the same signature in a function table. The encoder, buffer and
-pipeline are browser objects and belong to their creating device.
-[WebGPU render commands](https://www.w3.org/TR/webgpu/#render-commands) ·
-[WebAssembly JavaScript interface](https://www.w3.org/TR/wasm-js-api-2/)
+The Playground compiles a root importing the browser provider and the project
+entry, in that order. The entry retains its project path and source offsets.
+For a draw, the shared `gpu_draw` calls the typed `webgpu_render_draw` extern.
+The compiled Wasm import resolves the pass handle and invokes
+`pass.draw(vertices, instances, firstVertex, firstInstance)` in the same
+worker. Graph and Fast install those same bindings on their execution handle.
+A browser-specific Tower call can borrow `browser_native_encoder(frame)`
+for a raw copy in the active command stream. [Browser provider](providers/webgpu_browser.tower)
 
-JavaScript locates or transfers the canvas, wires imports, marshals the
-fields required by WebIDL and reports asynchronous results or device loss.
-Keep the guest and its GPU objects in the same worker when that host owns the
-canvas. Keep shader selection, pipeline descriptions, pass ordering,
-resource retirement policy and scene-specific code in Tower.
-
-In the currently published source the Playground execution worker records
-shared commands and the canvas owner replays them through WebGPU. This still
-allocates JavaScript records and crosses a worker boundary. A direct binding
-should be qualified on the same frame by checking the compute result,
-rendered pixels and CPU submission cost before adopting it in Draw.
+The worker requests the device and prepares the project's WGSL modules.
+Tower selects the resources, pass descriptors and pipeline entries, encodes
+copies and finishes and submits the encoder. WebIDL imports convert handles,
+strings and descriptor fields. After submission the worker checks device
+errors and readbacks and transfers the completed bitmap to the editor. A
+cancelled request releases the bitmap and the window discards its result.
+[WebGPU render commands](https://www.w3.org/TR/webgpu/#render-commands)
 
 ## Remaining backend work
 
@@ -104,9 +98,8 @@ in this frame API belong to the frame through completion. The indirect sample
 binds a four-byte range for compute, orders it before the indirect draw, copies
 the result into a map-readable buffer and supplies its expected guard bytes.
 The browser resolves a logical shader asset to the project's WGSL file. The
-execution worker snapshots foreign input ranges synchronously, then the canvas
-owner replays the API calls against WebIDL objects, handles asynchronous
-errors and releases resources after completion. Legacy projects with their
+execution worker resolves those imports on its device, copies borrowed upload
+bytes during each call and retains readback expectations until completion. Legacy projects with their
 own declarations of the former scene-specific imports can migrate by copying
 the equivalent calls from the current examples.
 

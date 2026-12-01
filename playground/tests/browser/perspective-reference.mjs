@@ -26,7 +26,8 @@ export async function loadPerspectiveReference() {
 // The canvas supplies only its device and format. All pipeline inputs, bindings,
 // target pixels and transfer buffers belong to the reference draw.
 export async function renderPerspectiveReference(canvas, {inputs, edited}) {
-  const {device, format} = canvas.getContext('webgpu').getConfiguration();
+  const adapter = await navigator.gpu.requestAdapter();
+  const device = await adapter.requestDevice(), format = 'rgba8unorm';
   const width = 64, height = 32, bytesPerRow = width * 4;
   const size = {width, height};
   const resources = [];
@@ -78,6 +79,7 @@ export async function renderPerspectiveReference(canvas, {inputs, edited}) {
   } finally {
     for (const resource of resources) resource.destroy();
     const error = await device.popErrorScope();
+    device.destroy();
     if (error) throw Error('Perspective reference: ' + error.message);
   }
 }
