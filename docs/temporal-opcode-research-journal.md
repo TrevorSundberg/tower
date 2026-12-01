@@ -171983,3 +171983,34 @@ At `10dfbda8e42ce9dd9add17c5518ef066251309df`, the package and offscreen native 
 The manager verified the result ZIP against GitHub's artifact digest `3f6d1f077ab62bee56bc823d64d941c659c57910d8c70a49065215797d689581`. All 1,296,000 SDK bytes matched opaque magenta. The four Tower window captures, both offscreen color images in each profile and all four 284-byte indirect packets equaled the independently retained baseline files. This comparison covers GPU encoding and pre-presentation readback. It supplies no scanout timing or WindowServer image.
 
 The source repair changed how Make selects the Objective-C input and reused the qualified Playground runtime. The Pages workflow for that repair skipped the upload and publish jobs. The public site still reported Jenkins source `1491722084cf3ed8a3b8a26d367b996049080163` and archive `52f6d7a4c207c5b7ae05a93ba7c1f9519faa3a46caba17d06a8e5241771ba399`. The public downloads path returned HTTP 404. The new shared-pool assignment `40ce8c87` covers the two-stream bound-vertex application on D3D12, alongside the existing D3D12 indirect binding assignment. [Pages workflow](https://github.com/TrevorSundberg/tower/actions/runs/46622618081)
+### Direct WebGPU with the published project asset contract on host 9
+
+Assignment e26c31f3 verified the 74 indexed files of the f3283a66 handoff
+(archive d513aeccdea664869ec49db1edad40b8e7d443c74dfa9c5b4e103270c1daa59c).
+The source bundle advertises refs/heads/main at f6c22161 on 1d725a41.
+Fetching HEAD failed because the bundle advertises only the named branch.
+Fetching that branch succeeded. During intake, public main advanced from
+64e99ddb to e98ff3f1 and the Pages branch advanced to 853f1bfa. The latter
+contains the independently published worker provider, repeated-Execute
+cache, and saved-ZIP stub upgrade. Replacing that implementation with the
+older bundle would withdraw those paths.
+
+The integration takes the Tower pipeline descriptor helpers from f6c22161
+and applies its render-pass scissor operation to the typed WebIDL provider
+already on main. The backend receives the existing scalar ABI; the raw
+operation takes the same live pass as the portable draw. The three public
+application entries, shaders, project packager and native providers retain
+their published source. The single-stage generated applications and their
+checked assets remain available together in the input bundle and staged
+catalog. Test the split by executing a legacy shader edit, both indirect
+bindings, the raw pass operation, a saved project, and the generated-stage
+catalog. Compare full guarded packets and perspective images against the
+previously accepted bytes. The release boundary here is a local source
+bundle and tested overlay for the rendering publisher.
+
+The checked-in Linux x64 bootstrap compiled the scissor example to a Wasm
+object. For each of the three stock applications the same bootstrap with
+one job emitted Linux x64, Windows x64 and macOS arm64 objects before and
+after adding the descriptor helpers. All nine object pairs matched. The
+first invocation without explicit object emission tried to link and reported
+a missing Scrt1.o. Repeating with --emit object selected the intended product.
