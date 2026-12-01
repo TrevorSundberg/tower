@@ -177141,3 +177141,100 @@ and sanitizer records, exact digests, commands and baseline failures.
 The [Linux x64 development SDK](../distributions/tower-linux-x64-47303d72.tar.gz) was built from implementation 47303d72. SDK SHA-256 is `c6d919e8823926998a0379767dfdaa449478d8078cb70e1f7dfdd43f759e7500`. All 102 SDK payload checksums and all 620 entries in evidence archive `360b25eb9b7a295c18bf8ad5c78f77d633ad9fbd75418cdcd2a14caad9d30774` verified. The publisher reran nine fresh native controls at each build width with their original stdin and obtained the expected stdout in all 18 executions. The two retained-watch transcripts and actual entry traces agree across widths. Both refusal markers reached the print hook before the failed load and neither appears in accepted stdout. All eight caller, import and linked-image triples matched across widths, as did the address-, thread- and bounds-instrumented output snapshots. Retained execution used the worker's LLVM 19.1 installation. The control host lacks that shared library and replayed the standalone cold executables.
 
 The combined source preserves the concurrent graphics work. The candidate SDK retains its tested source identity. Existing browser deployment assets carry their original build provenance. Ordered publication across two independently compiled native imports remains a separate qualification.
+
+### Guarded word transform in the packaged Playground catalog
+
+Rendering worker d77f6d55 on host 4 verified the 238,080-byte input archive
+(27a8dc8ea53d6e91259a389cd219619b9ef3a115d03ec7b3ce374743bfaa6808),
+its required source.bundle (39c726edb32901d0d618b4cdd2901e0d065611235ec8318a832748ef58bcfe30)
+and all 133 indexed files. The two-commit tip f513f147 on ab687a0a was
+already reachable from 46265e3f. The ZIP, neutral Tower commands, browser
+provider and Vulkan runner were present. The missing release input was a
+catalog entry. Implementation 663ce5bf516a6282c3e5055ea15891c3474dffd6
+adds the verified project's three files in their existing relative paths.
+The shared packager emits webgpu/mix_word.wgsl into project metadata and
+registers its digest with the four existing drawing modules. The native
+package selector and compiler distribution are separate release inputs.
+
+The release qualification used the checked-in Linux x64 bootstrap, its
+adjacent runtime, LLVM 19 and the project's ordinary package_playground_assets
+and packageShaders steps against the files archived from Pages 994e7a17.
+The unchanged packager first reproduced the parent catalog and shader
+registry byte for byte. Parent checksum verification passed all 183 assets.
+An initial Clang link could not resolve the dynamic loader in the extracted
+sysroot. Linking the same objects with LLD, explicit CRT objects and the host
+libc succeeded. Canonical main moved to 381dad67 during qualification.
+The rebased packager executable, catalog and shader registry reproduced the
+pre-rebase bytes. Its shader inputs use the release's ordered builtins.json,
+library bytes and c7b8ac79… LLVM reactor. The 18 older catalog entries and
+their shader packages compare equal. The new namespace key is
+1849fa9c1490f6e5197fe47f700b0cbbac0306c3a30d4a501288613c7726251a.
+
+On the final stage, the existing hardware checker selected
+example:gpu_compute in a fresh Chromium 159 editor, switched to the dedicated
+graphics worker and executed from the picker. Host 4 selected NVIDIA GeForce
+RTX 3070, 0x2484, Dawn Vulkan, driver 615.71.09, fallback false. Stock,
+multiplier 19 and restored each bound 36 bytes at offset 256, dispatched
+(9,1,1), submitted once with zero render passes, drained the queue and
+mapped 304 bytes. All three readbacks matched the corresponding CPU,
+Vulkan and WebGPU packets from 4cc61b3c, including both guards. Stock and
+restored compiled zero shader stages, used WGSL ca64c430… and returned
+d8c1664c…. The edit compiled one stage, used WGSL 56874d03… and returned
+000ce322…. Malformed source reported transforms.tower:4:23, one checked
+compiler call and zero submissions. See packet-comparison.log in the handoff
+for the full digests. Hardware output here is a storage buffer.
+
+The stock and edited checked Tower inputs also reproduced the retained SPIR-V
+with the checked-in driver, --target vulkan1.1 --shader-stage compute --entry
+mix_word. All three modules passed spirv-val --target-env vulkan1.1. Native
+Vulkan readbacks and signaled fences are the retained RTX 4060 Ti, 620.73.04
+runs. Separately, Git blobs readback_oracle.tower and readback_rows.tower at
+3dd5f11f, a descendant of a580e70a, matched the packet's eafff14f… and
+18284e64… checksums. The retained RGBA8 CPU control reports two rows of
+112233ff pixels at pitch 12 and guarded short-pitch, span and source rejection.
+
+Host 4 has an i7-11700KF (16 logical CPUs, cgroup quota 7.68 CPUs). The
+baseline and candidate each ran the three packaging steps serially with
+warm filesystem inputs, one Node process and default V8 settings. The new
+registration adds one compilation to the four-module shader package.
+GNU time measured these single samples. CPU is user plus system seconds.
+
+| Packaging step | Parent wall / CPU / max RSS KiB | Candidate wall / CPU / max RSS KiB |
+| --- | --- | --- |
+| Tower catalog and initial manifest | 0.41 / 0.40 / 47468 | 0.42 / 0.41 / 47328 |
+| Release reactor shader packaging | 0.86 / 1.15 / 233988 | 1.04 / 1.35 / 235180 |
+| Tower final manifest | 0.39 / 0.39 / 47420 | 0.41 / 0.41 / 47216 |
+
+Browser startup initially lacked shared libraries, and the first loader
+configuration yielded no WebGPU adapter. The successful runs used the
+installed Linux SDK Vulkan loader and browser dependencies with the NVIDIA
+ICD and no display. The build-packaging test passed through its normal
+entry point including nested file identities, missing assets and stale
+output controls. Native ASan/LSan and TSan packager executions produced
+the exact registered source catalog. TSan initially lacked the GCC unwind
+library at link, then failed once at startup on the container's personality
+restriction. A retry of the linked executable completed. The maps trace the
+allocator to the Tower host runtime. These checks cover the serial asset
+packager. Source-level Tower UBSan, driver internals and browser heap
+instrumentation were unavailable. No runtime allocation or threading
+contract changed.
+
+Stage 989ba281b471f36f1910eb2886210f4809a0577a has tree
+0854e77f89c8341ef315d50c5bd1cd88b8c90fc7 and parent
+994e7a179d19f36ccdd1720de904000f73c26a04 (tree
+4f714fe4b99e901db3380feb5ff392a49a90610c). Only examples.json,
+shader-receipts.json and deployment-manifest.json differ. The stage retains
+the parent compiler, client, SDK, script image, provider, nested provenance
+and delivery receipt. All 183 deployment asset hashes and all 185 Git blobs
+including the manifest and independent kinmen-build.json were checked on
+disk and the complete tree served on loopback. The deployment manifest
+SHA-256 is 0f1899dbc2dadb83442c883ad98e5abe0f9862860c2756a73f9ae3f0eda0e998.
+The rendering manager owns atomic publication, Jenkins and hosted replay.
+
+Final desktop Playwright replay on the exact overlay passed 6/6 (one worker,
+76.26 seconds, zero retries, skips or failures). It covered edited shared
+draws, reference perspective pixels and recovery, archive migration, saved
+Graph/Fast/Wasm draws, frozen ZIP modules with stale/forged controls and
+two-frame readback. The returned JSON and screenshots retain the device
+and pixel observations. Commands and environment for the catalog, controls
+and stage reconstruction are in the assignment archive.
