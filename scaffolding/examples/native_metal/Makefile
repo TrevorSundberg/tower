@@ -9,7 +9,7 @@ runtime := $(kit)/share/tower/runtime-macos-arm64.ll
 triple := arm64-apple-macos11
 flags := --target $(triple) --jobs 1 --bedrock $(sources)/bedrock.tower --foundation $(sources)/foundation.tower
 scenes := indirect vertex_color perspective
-objects := $(addsuffix .o,$(scenes)) pixels.o runtime.o indirect.asan.o runtime.asan.o
+objects := $(addsuffix .o,$(scenes)) pixels.o runtime.o indirect.asan.ll runtime.asan.ll
 apps := $(addsuffix .window,$(scenes))
 sdkroot ?= $(shell xcrun --sdk macosx --show-sdk-path)
 frameworks := AppKit QuartzCore Metal CoreGraphics Foundation CoreFoundation IOKit
@@ -42,9 +42,8 @@ $(addsuffix .bc,$(scenes)): %.bc: %.ll window.ll
 $(addsuffix .o,$(scenes)) runtime.o: %.o: %.bc
 	llc -mtriple=$(triple) -relocation-model=pic -filetype=obj $< -o $@
 
-indirect.asan.o runtime.asan.o: %.asan.o: %.bc
-	opt -verify-each -passes=forceattrs,asan -force-attribute=sanitize_address $< -o $*.asan.bc
-	llc -mtriple=$(triple) -relocation-model=pic -filetype=obj $*.asan.bc -o $@
+indirect.asan.ll runtime.asan.ll: %.asan.ll: %.bc
+	opt -S -verify-each -passes=forceattrs -force-attribute=sanitize_address $< -o $@
 
 pixels.o: $(example)/check_pixels.tower $(tc)
 	$(tc) $< $(flags) --library --depfile $@.d -o $@
@@ -57,6 +56,11 @@ $(objects) $(addsuffix .ll,$(scenes)) $(addsuffix .bc,$(scenes)) window.ll runti
 endif
 
 ifneq ($(filter native checked,$(MAKECMDGOALS)),)
+indirect.asan.o runtime.asan.o: %.asan.o: %.asan.ll $(recipe)
+	$(CC) $(macflags) -O1 -fsanitize=address -c $< -o $@
+	xcrun nm -u $@ > $*.asan-imports.txt
+	grep -Eq '__asan(_abi)?_(report_|load|store)' $*.asan-imports.txt
+
 cocoa.o: $(example)/cocoa_window.m
 	$(CC) $(macflags) -fobjc-arc -O2 -Wall -Wextra -Werror -MD -MF $@.d -c $< -o $@
 

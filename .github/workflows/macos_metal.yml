@@ -41,9 +41,9 @@ jobs:
           PATH="/usr/lib/llvm-19/bin:$PATH" make -C "$out" -f "$PWD/scaffolding/examples/native_metal/Makefile" -j2 objects
           receipt=build/metal-package/window
           mkdir "$receipt"
-          cp "$out"/{indirect,vertex_color,perspective,pixels,runtime,indirect.asan,runtime.asan}.o "$receipt/"
+          cp "$out"/{indirect,vertex_color,perspective,pixels,runtime}.o "$out"/{indirect,runtime}.asan.ll "$receipt/"
           git rev-parse HEAD > "$receipt/revision"
-          (cd "$receipt" && sha256sum *.o revision > SHA256SUMS)
+          (cd "$receipt" && sha256sum *.o *.asan.ll revision > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
           name: metal-objects

@@ -59,7 +59,7 @@ bytes, even at odd pitches. [Apple texture readback](https://developer.apple.com
 ## Reproduce the qualification
 
 From the repository root on Linux x64 with the checked-in compiler and LLVM
-19, package the Mach-O objects and instrumented variants. Transfer the output
+19, package the Mach-O objects and LLVM inputs for Xcode instrumentation. Transfer the output
 directory to an arm64 Mac with the same Git revision and the Xcode SDK. Run
 the second command there.
 

@@ -13,6 +13,7 @@ static NSWindow *window;
 static id<CAMetalDrawable> drawable;
 static _Atomic double presented_time = -1.0;
 static const char *capture_path;
+static void pump_event(void);
 
 const char *window_capture_path(void) { return capture_path; }
 
@@ -46,10 +47,16 @@ id<CAMetalDrawable> window_drawable(unsigned width, unsigned height) {
     view.wantsLayer = YES;
     window.contentView = view;
     [window center];
+    if (@available(macOS 14.0, *)) [NSApp activate];
+    else [NSApp activateIgnoringOtherApps:YES];
     [window makeKeyAndOrderFront:nil];
+    [window orderFrontRegardless];
     [window displayIfNeeded];
     layer.drawableSize = CGSizeMake(width, height);
     [CATransaction flush];
+    // The example submits a single frame. Give AppKit a chance to expose it first.
+    CFTimeInterval deadline = CACurrentMediaTime() + 5.0;
+    while (!(window.occlusionState & NSWindowOcclusionStateVisible) && CACurrentMediaTime() < deadline) pump_event();
     drawable = [layer nextDrawable];
     [drawable addPresentedHandler:^(id<MTLDrawable> displayed) {
         atomic_store(&presented_time, displayed.presentedTime);

@@ -46,14 +46,9 @@ opt -passes=internalize,globaldce -internalize-public-api-list="$exports" \
     "$kit/share/tower/runtime-macos-arm64.ll" -o "$out/runtime.bc"
 llc -mtriple="$triple" -relocation-model=pic -filetype=obj "$out/runtime.bc" -o "$out/runtime.o"
 
-# Instrument both the emitted Tower code and the linked runtime for the
-# second native run. The normal object/disassembly remains the optimized build.
+# Xcode instruments this IR with the toolchain that supplies its ASan runtime.
 for module in fixture.ll flat.bc uniform.bc runtime.bc; do
     name=${module%.*}
-    opt -verify-each -passes=forceattrs,asan -force-attribute=sanitize_address \
-        "$out/$module" -o "$out/$name.asan.bc"
-    llc -mtriple="$triple" -relocation-model=pic -filetype=obj "$out/$name.asan.bc" -o "$out/$name.asan.o"
-    llvm-nm --undefined-only "$out/$name.asan.o" > "$out/$name.asan-imports"
-    grep -q '__asan_report_' "$out/$name.asan-imports"
+    opt -S -verify-each -passes=forceattrs -force-attribute=sanitize_address "$out/$module" -o "$out/$name.asan.ll"
 done
-(cd "$out" && sha256sum {fixture,flat,uniform,runtime}{,.asan}.o uniform.tower fixture.d inputs.sha256 revision > SHA256SUMS)
+(cd "$out" && sha256sum {fixture,flat,uniform,runtime}.{o,asan.ll} uniform.tower fixture.d inputs.sha256 revision > SHA256SUMS)

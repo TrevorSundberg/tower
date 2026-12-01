@@ -29,11 +29,11 @@ out=build/metal-window
 mkdir -p "$out"
 PATH="/usr/lib/llvm-19/bin:$PATH" make -C "$out" -f "$PWD/scaffolding/examples/native_metal/Makefile" -j2 objects
 git rev-parse HEAD > "$out/revision"
-(cd "$out" && sha256sum *.o revision > SHA256SUMS)
+(cd "$out" && sha256sum *.o *.asan.ll revision > SHA256SUMS)
 ```
 
-Transfer the seven Tower objects (three applications, pixel checker, runtime,
-ASan indirect application and ASan runtime), `revision` and `SHA256SUMS`
+Transfer the five Tower objects (three applications, pixel checker and runtime),
+the two `.asan.ll` inputs for Xcode instrumentation, `revision` and `SHA256SUMS`
 from a clean build to the same revision on an arm64 Mac. The workflow does
 this between its existing Linux and macOS jobs. Use a logged-in window session
 with a Metal device and the Xcode SDK.

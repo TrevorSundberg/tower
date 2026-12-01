@@ -27,7 +27,16 @@ xcrun clang "${flags[@]}" -S "$testdir/sdk_reference.m" -o "$out/sdk-reference.s
 xcrun clang "${flags[@]}" -S "$metal/frame_abi.m" -o "$out/aggregate-abi.s"
 for mode in release asan; do
     suffix='' san=()
-    if [[ $mode == asan ]]; then suffix=.asan; san=(-fsanitize=address,undefined -fno-sanitize-recover=all); fi
+    if [[ $mode == asan ]]; then
+        suffix=.asan
+        san=(-fsanitize=address,undefined -fno-sanitize-recover=all)
+        for module in fixture flat uniform runtime; do
+            xcrun clang -target arm64-apple-macos11 -O1 -fsanitize=address -c "$out/$module.asan.ll" \
+                -o "$out/$module.asan.o" 2>&1 | tee "$out/$module-instrument.log"
+            xcrun nm -u "$out/$module.asan.o" > "$out/$module-asan-imports.txt"
+            grep -Eq '__asan(_abi)?_(report_|load|store)' "$out/$module-asan-imports.txt"
+        done
+    fi
     xcrun clang "${flags[@]}" ${san[@]+"${san[@]}"} "$metal/frame_abi.m" "$testdir/sdk_reference.m" \
         "$out/fixture$suffix.o" "$out/runtime$suffix.o" -Wl,-dependency_info,"$out/link-$mode.inputs" \
         -framework Foundation -framework Metal -framework CoreGraphics -lobjc -o "$out/check-$mode" 2>&1 | tee "$out/link-$mode.log"
