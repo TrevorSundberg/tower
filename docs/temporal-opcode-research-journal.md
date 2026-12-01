@@ -172251,3 +172251,122 @@ subject/checker pairs matched the expected local rejection and successful
 checker completion. In the emitted Foundation the only changed value was the
 expected message. The worker's Linux CI run still requires a containing Jenkins
 build to qualify the complete site.
+
+### Installed SDK and editable recipe for the private context field
+
+Host 4 qualified the published lowering from 9e268c67 in assignment
+63c05e62-362d-46fe-8da5-26deb08b8e23. All four required members and all 1,251
+checksums of the host 10 corpus passed. Its two 13-save body/lowering ledgers
+are byte-identical. The distribution check used the retained cases and compared
+their results with the ordinary installed compiler. Further kernel proof work
+belongs to 78cce23b.
+
+The Git Pages parent 660e15f2 already had the accepted backend in the 8278883c
+recipe. The 153 asset digests and 897 authored rows matched. The prior clean
+25-unit rebuild was reusable. A fresh semantic diagnostic edit passed the stock
+two-generation reactor test. On that source the default native build and its
+successor differed in eight runtime IR files, script-linux-x64.a and towerc.
+The runtime comparison showed changed conditional trap locations. The next two
+native generations matched. The published conditional-arm repair at e5a337e7
+was present on the 7214b2a8 source used for the paired distribution.
+
+**Installed native result.** The [Linux x64 development SDK](../distributions/tower-linux-x64-7214b2a8.tar.gz)
+is built from public 7214b2a8d3e93aa699ad796117bc2c643387fbcf. Archive SHA-256
+is `2e6aeb9e3e2ef0adcfa9792a7ffd3fe0a7b2adde7803b1d9e6487d77d08ddb5f`.
+Two clean invocations of `playground/scripts/build_linux_x64.sh` used the
+022e5350 public pin then its own successor. Every output file matched before
+relocation. On Debian 12, Clang/LLVM 19.1.7, i7-11700KF, four lanes on CPUs
+2–5 and one compiler worker per unit, the builds took 27.91/28.29 s wall,
+65.80/66.59 s user plus system and 794612/794596 KiB peak RSS. The SDK was
+extracted from the versioned archive into a directory with a space. As in
+the Linux pin qualification, patchelf replaced the unpacked toolchain runpath
+with /usr/lib/llvm-19/lib before packaging. The installed ELF hashes to
+`caf9cca942d9c2fe09097667179aeac53f4df40335f8f56576d49fdb76e62d77`.
+All 102 checksums passed. Its checksum list hashes to
+`7bcf5e076a8d782a6470a6124e27e8ea8e5e9014c933f12cad2f4bd8d73e5c45`.
+All 87 builtin modules matched the frozen source. All 97 resource paths
+from the 7156c92e SDK survived, including its selector and provider catalog.
+82 had identical bytes. The historical 88a98ff1 snapshot SDK also contained
+the since-retired library/graphics/webgpu.tower. Its replacement follows
+the current source inventory.
+
+The installed compiler at one and four workers admitted both straight-line
+controls and refused all ten negative cases at the expected diagnostic with
+no object. Ordinary and accepted framed objects matched across widths.
+The compiled rollback, branch and repair guest printed 42 at both widths.
+The 88a98ff1 and 7156c92e SDKs accepted the earlier two snapshots and
+refused the added private pointer in the sized case. In 100,000 edits
+ordinary and framed runs summed to 54,250,000. The framed run entered 1,000
+times with 2,328 reads, 291 accesses, 2,400 versions and 2,384 region bytes.
+The kernel probe on the retained promoted IR and on a freshly compiled
+semantics unit measured the 2,184-byte context, offset 32 and 136-byte
+referent. Both reported the same unsupported call to sem_editor_private.
+The native x64 driver rejected this profile for a wasm32 target.
+
+All 33 native temporal CTests passed. The installed script client on stdin
+bbf emitted the worker's three score=42 lines. The packaged a4969039 paired
+watcher rebuilt and printed values=18/25, sum=43 and score=86 before quit.
+Its initial controller sent quit before publication. The final controller
+waited for the first result line before closing. The ordinary development
+verifier passed the 21 checks inside PRoot with the Debian SDK paths visible.
+Its restricted run produced the expected missing-Clang failure. The package
+has a system LLVM and glibc dependency.
+
+Warm-file, fresh-process ABBA checks used the old 88a98ff1 package and
+the installed candidate under the two host timing locks. On each of the two
+previously accepted framed fixtures, one-worker old/new times were
+0.16/0.17–0.18 s. At four workers the times were 0.18–0.19/0.19–0.20 s.
+All 16 objects matched their respective controls. Total user plus system
+CPU spanned 0.15–0.20 s and peaks spanned 88,652–97,228 KiB. These short
+samples include changes accumulated between SDKs. They establish neither a
+speedup nor an isolated cost of the field proof. The host 10 scoped
+sanitizer, allocator, per-save body counts and concurrency observations
+retain their original build identities. This packaging task changed no
+compiler implementation.
+
+**Editable compiler.** The matching 7214b2a8 recipe has 898 authored
+rows matching Git and 26 generated rows byte-identical to the Pages parent.
+It retains the parent's 25 unit definitions and all support archives. The
+Tower source inventory and row emitter supplied the current sources, including
+the downstream WGSL backend. The LLVM and cross link recipes expose the
+new export selected by TowerBackend.cmake. All 80 LLVM calls in the field
+lowering resolve in the installed executable's imports, the system libLLVM,
+and both Wasm support archive sets. The recipe hashes to
+`2c6b32515c9abd07b99b9383c0062df3c321a8d4d5da0a031a3f71d45a57d3d9`.
+
+Using the old LLVM reactor to seed the new source built all units and the
+edited diagnostic worked, but the stock test rejected unequal image hashes
+between its first two generations. With the production buildCompiler entry,
+clean generations two and three agreed on every reactor. Starting from
+that unedited result, the stock two-generation edit test passed at two
+then four workers. Chromium activated the edited compiler, checked its
+diagnostic and reset it. The desktop and mobile loopback verifier passed.
+These browser checks build, link and execute the compiler. The shipped
+x64 temporal frame profile remains a native library compilation.
+
+The reviewed Pages candidate `9aeb31973bc2817ddf9a40c7165b548197985ab0`
+has parent `660e15f2ae34695d0e8379eeb02fa95431089c4f` and manifest
+SHA-256 `4781b68ac0aa445bfa95e98345f40fcdadef526aa99db07b6e05982347dfc993`.
+Only the editable project and compressed LLVM and cross reactors changed
+among 153 indexed files. Each indexed digest verified. The native SDK goes
+under distributions on main. The inherited kinmen-build.json belongs to
+its prior delivery.
+
+**Public delivery.** At 10:27 UTC on December 1 the actual HTTPS receipt
+still identified 1491722084cf3ed8a3b8a26d367b996049080163 and archive
+`52f6d7a4c207c5b7ae05a93ba7c1f9519faa3a46caba17d06a8e5241771ba399`.
+The served 921-row project matched its live manifest and its older backend
+source. Pages run 456 skipped upload and publish. The manager recorded that
+Jenkins 194 passed the original bootstrap byte gate and then failed four
+cycle-assertion tests. Its console API required authentication on this host.
+The paired candidate and transfer bundles are local for manager review.
+[Pages run](https://github.com/TrevorSundberg/tower/actions/runs/46623255738)
+[Public receipt](https://tower-lang.org/kinmen-build.json)
+
+The final rebase preserved the intervening D3D12 sources and cycle-oracle
+updates through 71a33705. All 898 authored editable rows still match that
+tree, and the 26 generated units still match the tested parent. A clean
+default-pin build on the combined source, at the same lexical path and with
+the same SDK, reproduced the entire pre-relocation 7214b2a8 package. The
+release receipts retain 7214b2a8 as their measured build revision. The
+later cycle-oracle edits have their own CI gate.
