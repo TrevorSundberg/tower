@@ -174572,3 +174572,19 @@ bundles, their maps and the manifest are the entire distribution change. The
 public site observed by this job still reported `14917220`. The hosted checks
 need a delivered Jenkins archive containing the repair. The pending checked
 Tower shader catalog has separate compiler and deployment qualification.
+### Native scalar calls through a resolved script import (39c8f92d)
+
+Host 4 started at 62a9fdfc, a descendant of cc6c4ef1. The 6aad54d6
+archive and four required members matched the input receipt. Its pure caller
+failed at the foreign-call check before entering the code. The unchanged
+caller source against the first candidate emits a reference to
+`tower_history_v1_score(i32, ptr)` and passes the frame it received.
+
+The semantic world owns the import-edge kind and the checked call's binding.
+A native frame backend walks the frozen Foundation entities to identify the
+selected scalar. The caller object imports its framed declaration. A second
+backend starts at the same checked definition and emits its dependency closure
+as another object. The resolver joins these objects in a private, locally
+bound ELF image. The existing candidate and published history leases hold
+that image through recording, repair and visitation. Its compiler world can
+retire once both lowerings finish.

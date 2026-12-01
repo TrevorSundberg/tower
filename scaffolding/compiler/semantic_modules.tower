@@ -21,6 +21,7 @@ struct SemanticModuleLink {
     module: void*;
     base: usize;
     cyclic: bool;
+    script: bool;
     test_role: ModuleTestRole;
 }
 
@@ -94,7 +95,7 @@ export fn sem_module_scope(program: SemanticProgram*, module: void*, base: usize
     defer entity_release(scope);
     var link = bits(SemanticModuleLink*, entity_component_data(entity_component_add_result(scope, registry.owner_kind, &error)));
     if link == null { sem_module_error(program, error, base); return null; }
-    *link = { module: scope, base: base, cyclic: cyclic, test_role: frontend_module_test_role(module) };
+    *link = { module: scope, base: base, cyclic: cyclic, test_role: frontend_module_test_role(module), ..default };
     error = entity_attach_result(scope, registry.scopes, path);
     if error != WorkBudgetError.None { sem_module_error(program, error, base); return null; }
     return scope;
@@ -161,6 +162,8 @@ export fn sem_module_record(program: SemanticProgram*, module: void*, base: usiz
         if !sem_module_link(program, tree, registry.import_kind, target, base)
             || !sem_module_link(program, declaration, registry.import_kind, target, base)
             || !sem_module_link(program, declaration, registry.owner_kind, scope, base) { return false; }
+        var edge = bits(SemanticModuleLink*, entity_component_data(entity_component_get(tree, registry.import_kind)));
+        edge.script = sem_member(declaration, "mode") != null;
         var error = entity_attach_result(tree, scope, alias);
         if error != WorkBudgetError.None { return sem_module_error(program, error, sem_module_offset(declaration, base)); }
     }
@@ -265,13 +268,13 @@ fn sem_import_alias(owner: void*, index: usize): u8* {
     return name;
 }
 
-fn sem_alias(c: SemanticContext*, owner: void*, name: u8*): void* {
+fn sem_alias_edge(owner: void*, name: u8*): void* {
     var i: usize = 0;
     var count = sem_child_count(owner);
     for(; i < count; i++) {
         var alias = sem_import_alias(owner, i);
         if sem_equal(alias, name) {
-            return sem_import_target(c, sem_child(owner, i));
+            return sem_child(owner, i);
         }
     }
     return null;
@@ -426,6 +429,11 @@ fn sem_resolve(c: SemanticContext*, table: SemanticTable*, node: void*, spelling
 }
 
 fn sem_resolve_from(c: SemanticContext*, table: SemanticTable*, node: void*, spelling: u8*, owner: void*): void* {
+    return sem_resolve_binding(c, table, node, spelling, owner, null);
+}
+
+fn sem_resolve_binding(c: SemanticContext*, table: SemanticTable*, node: void*, spelling: u8*, owner: void*, script_call: bool*): void* {
+    if script_call != null { *script_call = false; }
     var name = sem_name_node(node);
     if sem_member(name, "index") != null {
         return null;
@@ -435,11 +443,13 @@ fn sem_resolve_from(c: SemanticContext*, table: SemanticTable*, node: void*, spe
     var qualified = base != null;
     qualified &&= field != null;
     if qualified {
-        var target = sem_namespace_from(c, name, owner);
-        if target != null {
-            return sem_owned(table, target, sem_identifier(c, field));
-        }
-        return null;
+        var edge = sem_namespace_edge(c, name, owner);
+        if edge == null { return null; }
+        var link = bits(SemanticModuleLink*, entity_component_data(entity_component_get(edge, c.program.modules.import_kind)));
+        if link == null { return null; }
+        var binding = sem_owned(table, link.module, sem_identifier(c, field));
+        if script_call != null { *script_call = link.script && binding != null && sem_owner(c, binding) == link.module; }
+        return binding;
     }
     var callable = table == c.functions;
     callable ||= table == c.templates;
@@ -455,6 +465,11 @@ fn sem_namespace(c: SemanticContext*, node: void*): void* {
 }
 
 fn sem_namespace_from(c: SemanticContext*, node: void*, owner: void*): void* {
+    var edge = sem_namespace_edge(c, node, owner);
+    return edge == null ? null : sem_import_target(c, edge);
+}
+
+fn sem_namespace_edge(c: SemanticContext*, node: void*, owner: void*): void* {
     node = sem_name_node(node);
     var base = sem_member(node, "base");
     var field = sem_member(node, "field");
@@ -479,7 +494,7 @@ fn sem_namespace_from(c: SemanticContext*, node: void*, owner: void*): void* {
     if shadowed {
         return null;
     }
-    return sem_alias(c, owner, name);
+    return sem_alias_edge(owner, name);
 }
 
 fn sem_editor_symbol(c: SemanticContext*, node: void*, kind: u32): bool {

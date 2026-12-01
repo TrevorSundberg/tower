@@ -1,0 +1,3 @@
+import tower;
+
+fn points(round: i32): i32 { return round == 1 ? 2 : 1; }

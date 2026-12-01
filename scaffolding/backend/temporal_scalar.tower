@@ -448,6 +448,7 @@ fn temporal_instruction(t: TemporalLowering*, instruction: void*): void {
             temporal_finish_hook(t, call, instruction);
             return;
         }
+        if t.frame != null && callee == b.script_symbol && LLVMGetOperand(instruction, 1) == t.frame { return; }
         if LLVMIsAFunction(callee) == null {
             backend_fail(b, "Temporal scalar profile cannot trace an indirect call");
         } else { if LLVMIsDeclaration(callee) != 0 || LLVMGetLinkage(callee) != TemporalInternalLinkage {

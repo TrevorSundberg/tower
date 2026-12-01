@@ -1,0 +1,8 @@
+import tower;
+import library.script_import;
+import .native_watch_client;
+
+extern fn exit(code: i32): void;
+
+script import "caller.tower" as guest;
+exit(watch_score(&guest));
