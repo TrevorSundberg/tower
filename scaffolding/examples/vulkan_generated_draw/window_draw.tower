@@ -11,14 +11,11 @@ import library.graphics.vulkan.sdl3_presentation;
 import library.graphics.vulkan.swapchain;
 import library.graphics.vulkan.counted_pipeline;
 import library.graphics.vulkan.counted_abi;
+import library.graphics.vulkan.gpu_commands;
 import library.graphics.vulkan.bound_buffer;
 import library.graphics.vulkan.readback_clear;
 import library.graphics.vulkan.readback_mapping;
 
-extern fn vkCmdDrawIndirect(cmd: VkCommandBufferHandle*, buffer: VkBufferHandle*, offset: u64, count: u32, stride: u32): void;
-extern fn vkCmdDraw(cmd: VkCommandBufferHandle*, vertices: u32, instances: u32, first_vertex: u32, first_instance: u32): void;
-extern fn vkCmdSetViewport(cmd: VkCommandBufferHandle*, first: u32, count: u32, views: VkViewport*): void;
-extern fn vkCmdSetScissor(cmd: VkCommandBufferHandle*, first: u32, count: u32, scissors: VkRect2D*): void;
 extern fn fwrite(data: u8*, size: usize, count: usize, file: void*): usize;
 
 var StorageBufferUsage: u32 = 32;
@@ -166,7 +163,7 @@ fn generated_record(cmd: VkCommandBufferHandle*, swap: WindowSwapchain*, index: 
         VkTransferWrite, AccessShaderRead | AccessShaderWrite | AccessIndirect | VkTransferRead);
     vkCmdBindPipeline(cmd, ComputeBind, state.compute.compute);
     vkCmdBindDescriptorSets(cmd, ComputeBind, state.compute.layout, 0, 1, &state.compute.set, 0, null);
-    vkCmdDispatch(cmd, 1, 1, 1);
+    gpu_dispatch(vk_gpu_compute_pass(cmd), 1, 1, 1);
     draw_barrier(cmd, packet, StageCompute, StageIndirect | VkStageTransfer, AccessShaderWrite, AccessIndirect | VkTransferRead);
     var clear: VkClearValue = default;
     var maximum: f32 = 255.0;
@@ -180,8 +177,9 @@ fn generated_record(cmd: VkCommandBufferHandle*, swap: WindowSwapchain*, index: 
     if !state.flat_draw {
         vkCmdPushConstants(cmd, state.graphics_layout, VkFragmentShader, 0, convert(u32, sizeof(u32)), bits(void*, &state.color));
     }
-    if phase < 4 { vkCmdDrawIndirect(cmd, packet, CountOffset, 1, convert(u32, sizeof(DrawArguments))); }
-    else { vkCmdDraw(cmd, enabled ? 3 : 0, 1, state.flat_draw ? 4 : 0, 0); }
+    var pass = vk_gpu_render_pass(cmd);
+    if phase < 4 { gpu_draw_indirect(pass, vk_gpu_buffer(packet), CountOffset); }
+    else { gpu_draw(pass, enabled ? 3 : 0, 1, state.flat_draw ? 4 : 0, 0); }
     vkCmdEndRendering(cmd);
     var copy: VkBufferCopy = {size: convert(u64, sizeof(DrawPacket)), ..default};
     var staging = state.staging[state.slot].handle;

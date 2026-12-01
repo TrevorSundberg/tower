@@ -1,0 +1,35 @@
+import tower;
+import library.testing;
+import library.graphics.vulkan.gpu_commands;
+import library.graphics.vulkan.counted_abi;
+import commands;
+
+var calls: u32 = 0;
+var observed: u32 = 0;
+var render_object: VkCommandBufferHandle;
+var compute_object: VkCommandBufferHandle;
+var buffer_object: VkBufferHandle;
+var offset: u64 = 4294967312;
+
+export fn vkCmdDraw(pass: VkCommandBufferHandle*, vertices: u32, instances: u32,
+        first_vertex: u32, first_instance: u32): void {
+    if calls == 1 && pass == &render_object && vertices == 0 && instances == 3 && first_vertex == 2 && first_instance == 7 {
+        observed += 1;
+    }
+    calls += 1;
+}
+export fn vkCmdDrawIndirect(pass: VkCommandBufferHandle*, buf: VkBufferHandle*, byte_offset: u64, count: u32, stride: u32): void {
+    if calls == 2 && pass == &render_object && buf == &buffer_object && byte_offset == offset
+        && count == 1 && stride == convert(u32, sizeof(DrawArguments)) { observed += 1; }
+    calls += 1;
+}
+export fn vkCmdDispatch(pass: VkCommandBufferHandle*, x: u32, y: u32, z: u32): void {
+    if calls == 0 && pass == &compute_object && x == 2 && y == 3 && z == 4 { observed += 1; }
+    calls += 1;
+}
+test() {
+    var args: DrawArguments = {vertices: 0, instances: 3, first_vertex: 2, first_instance: 7};
+    record_workgroups(vk_gpu_compute_pass(&compute_object), 2, 3, 4);
+    record_draws(vk_gpu_render_pass(&render_object), vk_gpu_buffer(&buffer_object), offset, &args);
+    assert(calls == 3 && observed == 3);
+}

@@ -6,7 +6,6 @@ import library.graphics.vulkan.readback_abi;
 import library.graphics.vulkan.readback_device;
 import library.graphics.vulkan.swapchain;
 
-extern fn vkCmdDraw(cmd: VkCommandBufferHandle*, vertices: u32, instances: u32, first_vertex: u32, first_instance: u32): void;
 var WindowGraphicsBindPoint: u32 = 0;
 
 struct WindowModuleFile { path: u8*; bytes: u32; digest: u8*; }

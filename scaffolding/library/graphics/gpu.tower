@@ -1,0 +1,18 @@
+import tower;
+import draw_arguments;
+
+// Borrowed from the selected backend. The recording scope and the resources
+// it references must stay live through the backend's required completion point.
+struct GpuRenderPass {}
+struct GpuComputePass {}
+struct GpuBuffer {}
+
+// Record using the bound pipeline and resources. A pass is valid only in its
+// own recording scope. A zero count is forwarded to the native API.
+extern fn gpu_draw(pass: GpuRenderPass*, vertices: u32, instances: u32,
+    first_vertex: u32, first_instance: u32): void;
+// offset is in bytes and identifies one DrawArguments record. The caller owns
+// the indirect usage, alignment and synchronization with a compute producer.
+extern fn gpu_draw_indirect(pass: GpuRenderPass*, buffer: GpuBuffer*, offset: u64): void;
+// x, y and z count workgroups. Their local size comes from the bound pipeline.
+extern fn gpu_dispatch(pass: GpuComputePass*, x: u32, y: u32, z: u32): void;

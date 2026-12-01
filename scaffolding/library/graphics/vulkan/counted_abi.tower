@@ -313,6 +313,11 @@ extern fn vkUpdateDescriptorSets(device: VkDeviceHandle*, descriptorWriteCount: 
 extern fn vkCmdBindPipeline(commandBuffer: VkCommandBufferHandle*, pipelineBindPoint: u32, pipeline: VkPipelineHandle*): void;
 extern fn vkCmdBindDescriptorSets(commandBuffer: VkCommandBufferHandle*, pipelineBindPoint: u32, layout: VkPipelineLayoutHandle*, firstSet: u32, descriptorSetCount: u32, pDescriptorSets: VkDescriptorSetHandle**, dynamicOffsetCount: u32, pDynamicOffsets: u32*): void;
 extern fn vkCmdBindIndexBuffer(commandBuffer: VkCommandBufferHandle*, buffer: VkBufferHandle*, offset: u64, indexType: u32): void;
+extern fn vkCmdSetViewport(commandBuffer: VkCommandBufferHandle*, firstViewport: u32, viewportCount: u32, pViewports: VkViewport*): void;
+extern fn vkCmdSetScissor(commandBuffer: VkCommandBufferHandle*, firstScissor: u32, scissorCount: u32, pScissors: VkRect2D*): void;
+extern fn vkCmdBindVertexBuffers(commandBuffer: VkCommandBufferHandle*, firstBinding: u32, bindingCount: u32, pBuffers: VkBufferHandle**, pOffsets: u64*): void;
+extern fn vkCmdDraw(commandBuffer: VkCommandBufferHandle*, vertexCount: u32, instanceCount: u32, firstVertex: u32, firstInstance: u32): void;
+extern fn vkCmdDrawIndirect(commandBuffer: VkCommandBufferHandle*, buffer: VkBufferHandle*, offset: u64, drawCount: u32, stride: u32): void;
 extern fn vkCmdDispatch(commandBuffer: VkCommandBufferHandle*, groupCountX: u32, groupCountY: u32, groupCountZ: u32): void;
 extern fn vkCmdCopyBuffer(commandBuffer: VkCommandBufferHandle*, srcBuffer: VkBufferHandle*, dstBuffer: VkBufferHandle*, regionCount: u32, pRegions: VkBufferCopy*): void;
 extern fn vkCmdUpdateBuffer(commandBuffer: VkCommandBufferHandle*, dstBuffer: VkBufferHandle*, dstOffset: u64, dataSize: u64, pData: void*): void;

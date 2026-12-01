@@ -3,15 +3,13 @@ import vertex_input;
 import library.sha256;
 import library.graphics.vulkan.bound_buffer;
 import library.graphics.vulkan.counted_abi;
+import library.graphics.vulkan.gpu_commands;
 import library.graphics.vulkan.counted_pipeline;
 import library.graphics.vulkan.presentation_device;
 import library.graphics.vulkan.readback_abi;
 import library.graphics.vulkan.readback_clear;
 import library.graphics.vulkan.readback_device;
 import library.graphics.vulkan.swapchain;
-
-extern fn vkCmdSetViewport(cmd: VkCommandBufferHandle*, first: u32, count: u32, views: VkViewport*): void;
-extern fn vkCmdSetScissor(cmd: VkCommandBufferHandle*, first: u32, count: u32, scissors: VkRect2D*): void;
 
 struct VertexColorScene {
     device: VkDeviceHandle*;
@@ -73,7 +71,7 @@ fn vertex_color_record(cmd: VkCommandBufferHandle*, swap: WindowSwapchain*, inde
     var rect: VkRect2D = {extent: swap.extent, ..default};
     vkCmdSetViewport(cmd, 0, 1, &view); vkCmdSetScissor(cmd, 0, 1, &rect);
     bind_vertex_colors(cmd, scene.pipeline, scene.positions.handle, scene.colors.handle);
-    vkCmdDraw(cmd, scene.vertices, 1, 0, 0);
+    gpu_draw(vk_gpu_render_pass(cmd), scene.vertices, 1, 0, 0);
     vkCmdEndRendering(cmd);
     present_finish_image(cmd, swap.images[index], VkColorLayout, VkColorWrite, VkStageColor);
     return true;

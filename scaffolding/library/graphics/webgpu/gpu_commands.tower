@@ -1,0 +1,28 @@
+import tower;
+import .gpu;
+import raw_commands;
+
+fn wgpu_gpu_render_pass(encoder: WGPURenderPassEncoder): GpuRenderPass* {
+    return bits(GpuRenderPass*, encoder);
+}
+
+fn wgpu_gpu_compute_pass(encoder: WGPUComputePassEncoder): GpuComputePass* {
+    return bits(GpuComputePass*, encoder);
+}
+
+fn wgpu_gpu_buffer(buffer: WGPUBuffer): GpuBuffer* {
+    return bits(GpuBuffer*, buffer);
+}
+
+export fn gpu_draw(pass: GpuRenderPass*, vertices: u32, instances: u32,
+    first_vertex: u32, first_instance: u32): void {
+    wgpuRenderPassEncoderDraw(bits(WGPURenderPassEncoder, pass), vertices, instances, first_vertex, first_instance);
+}
+
+export fn gpu_draw_indirect(pass: GpuRenderPass*, buffer: GpuBuffer*, offset: u64): void {
+    wgpuRenderPassEncoderDrawIndirect(bits(WGPURenderPassEncoder, pass), bits(WGPUBuffer, buffer), offset);
+}
+
+export fn gpu_dispatch(pass: GpuComputePass*, x: u32, y: u32, z: u32): void {
+    wgpuComputePassEncoderDispatchWorkgroups(bits(WGPUComputePassEncoder, pass), x, y, z);
+}

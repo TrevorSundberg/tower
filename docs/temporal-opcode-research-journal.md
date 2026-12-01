@@ -169147,3 +169147,32 @@ pipeline, pass, dispatch and draw operations with a compile-time choice of
 backend. Browser interop supplies the WebGPU calls. Each native backend
 needs its own checked ABI and callable native handles. Native lowering,
 displayed pixels and direct-call cost require separate evidence.
+
+## Static GPU command recording in Tower
+
+A GPU caller can import library.graphics.gpu, receive separate borrowed render
+and compute passes and record direct draw, indirect draw and workgroup dispatch.
+The application entry imports one provider. The generated-draw and vertex-color
+Vulkan window sources now use these commands. The raw Vulkan declarations for
+vertex buffers, viewport, scissor and draw moved from the individual clients
+to counted_abi.tower. The second provider uses the webgpu.h C entry points at
+webgpu-headers a1dc7740. It has a different host boundary from browser WebIDL.
+
+Using the canonical Linux bootstrap (SHA-256 45cf8ad4), both ordinary
+towerc --test fixtures in scaffolding/tests/gpu_recording passed. Their recording
+functions observe three native operations, all draw/dispatch arguments and an
+indirect byte offset above 4 GiB. The offset fixture first failed Tower type
+checking on a usize-to-u32 comparison. It now explicitly converts the known
+four-word record size. For each provider the same caller compiled to optimized
+LLVM for Linux x86-64, MSVC x64 and macOS arm64. Its two entry points contained
+only the three corresponding API calls, with no wrapper call, indirect dispatch,
+allocation or backend-selection branch. This compares generated calls, not
+frame time. The tests use recording doubles. Hardware timing, native driver
+execution for these revisions, browser adoption, platform attributes, D3D12
+and Metal remain separate qualification work.
+
+The preceding cleanup published ae4314ee on main and b3312dc7 on gh-pages.
+All 141 retained manifest assets were independently hashed. Pages workflow
+46566903441 skipped its upload and publish steps. At the time of verification
+the apex still served 34bea600 and /downloads/ returned HTTP 200. The public
+Jenkins API returned HTTP 401. No hosted cleanup is inferred from the Git push.

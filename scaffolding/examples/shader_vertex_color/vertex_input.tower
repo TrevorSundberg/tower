@@ -7,9 +7,6 @@ import library.graphics.vulkan.readback_clear;
 import library.graphics.vulkan.counted_abi;
 import library.graphics.vulkan.shader_module;
 
-extern fn vkCmdBindVertexBuffers(cmd: VkCommandBufferHandle*, first: u32, count: u32, buffers: VkBufferHandle**, offsets: u64*): void;
-extern fn vkCmdDraw(cmd: VkCommandBufferHandle*, vertices: u32, instances: u32, first_vertex: u32, first_instance: u32): void;
-
 var VkVertexUsage: u32 = 128;
 var VkAttributeRead: u32 = 4;
 var R16G16Sint: u32 = 82;
