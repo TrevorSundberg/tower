@@ -195,6 +195,13 @@ From the checkout root, use a Linux x64 build containing `--symbol`,
 GNU Make 4.3 or later and the SDK from **Emit and inspect**. Run in a new
 directory. Set `SYSROOT` for an extracted Linux SDK.
 
+The [Linux x64 development compiler](../../../../distributions/tower-linux-x64-0323b8ae.tar.gz)
+contains the driver built at `0323b8ae`, its runtime resources and the
+two-file selector example. The archive SHA-256 is
+`adbcc68cc67e7994a4b2088005bc707691192b4efbc489cae4b3e24211b64269`.
+To use it in the recipe below, set `tc` to the extracted `tower-linux-x64/towerc`
+and start at the `ex=` line after setting `root` to your checkout.
+
 ```bash
 set -eu
 root=$PWD

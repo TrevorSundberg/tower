@@ -180139,3 +180139,41 @@ guest/provider object, runtime object, SDL3, Vulkan loader, libatomic and
 selected runtime IR separately caused one executable relink per input. The
 next invocation and the guest/provider object target were clean each time.
 The rendering manager owns publication.
+
+### Replaying bound shader selection and resident Vulkan graphics
+
+Slot 12 built the Linux x64 driver at `0323b8ae`. In review the manager
+verified the source bundle, all 840 evidence checksums, and every one of
+the 92 installed builtin sources against that commit. A fresh extraction
+of the [development SDK](../distributions/tower-linux-x64-0323b8ae.tar.gz)
+reproduced both outputs and both package receipts using its installed
+provider catalog. The merged checkout also reproduced the WGSL from the
+imported selector and the Vulkan 1.1 SPIR-V from its staged forward alias.
+The SPIR-V passed spirv-val. Supplying it to the typed browser constructor
+failed at the call and produced no output. The static path selects the
+checked declaration at build time. Its current driver surface is
+`--emit shader --symbol`. See the [working example](../scaffolding/examples/shader_compute/indexed/README.md#build-two-static-artifacts-for-one-webgpu-application).
+
+Starting from each archived input, the manager recomputed the wrapping sum,
+XOR and product and checked the four untouched words. All 28 bytes agreed
+with the CPU, WebGPU and Vulkan results for both seeds and both multipliers.
+The browser read back the same embedded SPIR-V digest for both seeds, and
+a new digest following the source edit. These device observations belong to
+the slot 12 RTX 4070 Ti. The control host replayed the producer and inspected
+the recorded results. The evidence archive SHA-256 is
+`2266ca336bb3080a4a4e302714d8feaf434751166cf9aa146855588d91193983`.
+
+Slot 11 independently tested the resident graphics consumer at `048af483`.
+Review verified the 139 evidence checksums and replayed the checked-in
+Tower pixel oracle on the 8,192-byte resident capture. All 2,048 pixels
+passed and the capture matched the logical-asset control byte for byte.
+The reuse trace records two creates, the same ordered module pair on both
+pipelines, a completed submission and one destroy per module. Each of the
+five input refusals and two injected driver failures recorded zero submits
+and released all previously created modules. The worker used a headless
+swapchain on a physical RTX 4060 Ti. The archive SHA-256 is
+`6de13bbbbcac25d734382c9445207e1936392140b80e8cf27068bf871060dbbc`.
+The resident fixture consumes pinned graphics stages. An application that
+feeds newly selected vertex and fragment symbols through this constructor
+still needs an end-to-end run. ARM object production from a bound symbol
+and Playground edit/reopen remain separate qualification work.
