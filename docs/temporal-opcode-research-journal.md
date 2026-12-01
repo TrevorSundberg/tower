@@ -170604,3 +170604,6 @@ Its browser suite finished with 277 passes, two skips and one mobile failure
 looking for `swap_colors` in the editor viewport. Jenkins skipped archiving.
 Commit `5b656a3c` changed that assertion to read the complete document.
 A browser replay on the apex after a containing release is still pending.
+### Review of the native Metal frame return
+
+The manager verified the 130 indexed files in the 38a0e27f window packet and the checksums on both sets of cross-built objects. Its production code matches the corresponding 410d44e4 checkpoint in the returned 169d6ac8 history. The later change adds native qualification of the two offscreen indirect sample variants. The integrated repository passed three focused Tower tests for the raw device, readback layout and drawable capture, and emitted arm64 macOS optimized IR for the window provider. The submission and pre-presentation blit live in Tower. Cocoa owns the window and drawable acquisition. The two aggregate ABI calls in frame_abi.m use Apple's Objective-C types. The macOS workflow checks release and instrumented programs on the native SDK and tests real drawable presentation. The manager's Linux checks establish no native device result.
