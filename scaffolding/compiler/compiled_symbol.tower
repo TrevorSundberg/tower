@@ -1,0 +1,54 @@
+import tower;
+import semantic_program_types;
+import interpreter_context_types;
+import interpreter_types;
+import foundation_types;
+import foundation_tags;
+import .library.vector;
+
+extern fn sem_get(node: void*): FoundationNode*;
+extern fn sem_name(node: FoundationNode*): u8*;
+extern fn sem_equal(left: u8*, right: u8*): bool;
+
+// CLI discovery stops at the exported request. The returned function belongs
+// to this checked program and stays live through synchronous target emission.
+fn compiled_export(program: SemanticProgram*, name: u8*, result: void**): u8* {
+    var found: void* = null;
+    foreach (var entity in &program.functions) {
+        var node = sem_get(entity);
+        if node.kind == KFunction && node.exported && !node.external && sem_equal(sem_name(node), name) {
+            if found != null { return "ambiguous exported function"; }
+            found = entity;
+        }
+    }
+    if found == null { return "exported function not found"; }
+    *result = found;
+    return null;
+}
+
+extern fn interpreter_invocation_init(invocation: IMInvocation*, function: void*, width: usize,
+    arguments: u64*, count: usize, strict: bool, fuel: u64): bool;
+extern fn interpreter_invocation_step(invocation: IMInvocation*, budget: usize): void;
+extern fn interpreter_function_result(invocation: IMInvocation*, reference: u64, type: FoundationType*, offset: usize): void*;
+
+var CompiledSelectorFuel: u64 = 1000000;
+
+// The caller owns invocation scratch and consumes its diagnostic before disposal.
+// Only the relocated declaration handle survives that disposal.
+fn compiled_symbol_binding(selector: void*, invocation: IMInvocation*, result: void**): u8* {
+    var node = sem_get(selector);
+    if node.parameters.length != 0 || node.type.scalar != SFunction || node.type.pointers != 0 {
+        return "expected a parameterless selector returning a function";
+    }
+    if interpreter_invocation_init(invocation, selector, convert(usize, node.type.pointer_bytes), null, 0, true, CompiledSelectorFuel) {
+        invocation.context.require_relocatable = true;
+        while !invocation.state.failed && !invocation.state.done {
+            interpreter_invocation_step(invocation, convert(usize, CompiledSelectorFuel));
+        }
+        if !invocation.state.failed {
+            *result = interpreter_function_result(invocation, invocation.context.result, &node.type, node.start);
+            if *result != null { return null; }
+        }
+    }
+    return invocation.context.error.data ?? "selector did not return a defined function reference";
+}

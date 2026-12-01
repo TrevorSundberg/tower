@@ -1,0 +1,5 @@
+import tower;
+
+// Borrowed ranges of finalized code. The byte owner must outlive the consumer.
+struct BrowserWgslCode { data: u8*; size: usize; }
+struct VulkanSpirvCode { data: u8*; size: usize; }

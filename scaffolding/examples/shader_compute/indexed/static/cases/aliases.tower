@@ -1,0 +1,14 @@
+import tower;
+import ..words as first;
+import ..words as second;
+
+// Same spelling as the imported export, different declaration and body.
+fn scatter_words(words: u32*): void { words[0] = 0; }
+
+export fn alias_words(): function(void, u32*) { return first.scatter_words; }
+export fn staged_words(): function(void, u32*) { return comptime(later()); }
+fn later(): function(void, u32*) { return second.scatter_words; }
+
+export fn private_words(): function(void, u32*) { return scatter_words; }
+export fn no_words(): function(void, u32*) { return null; }
+export fn noisy_words(): function(void, u32*) { print(7); return second.scatter_words; }

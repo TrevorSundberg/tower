@@ -10,8 +10,12 @@ import driver_request;
 import .backend.spirv_compute;
 import .backend.wgsl;
 import .compiler.semantic_program_types;
+import .compiler.compiled_symbol;
+import .compiler.interpreter_context_types;
 import .library.bytes_interface;
 import .library.bytes_types;
+
+extern fn interpreter_invocation_dispose(invocation: IMInvocation*): void;
 
 extern fn strstr(text: u8*, part: u8*): u8*;
 
@@ -182,7 +186,28 @@ fn shader_coordinate(cursor: u8**, delimiter: u8, result: u32*): bool {
 
 fn driver_package_shader(request: DriverRequest*, program: SemanticProgram*): i32 {
     var options = request.options;
-    var asset: ShaderAsset = { target: options.target, module: options.shader_asset, entry: options.entry, ..default };
+    var declaration: void* = null;
+    var selection_error = compiled_export(program, options.symbol ?? options.entry, &declaration);
+    if selection_error != null {
+        driver_error(selection_error, ""); return 1;
+    }
+    if options.symbol != null {
+        var invocation: IMInvocation = default;
+        defer interpreter_invocation_dispose(&invocation);
+        var selector = sem_get(declaration);
+        var error = compiled_symbol_binding(declaration, &invocation, &declaration);
+        if error != null {
+            var input = &request.text[DriverSourceText];
+            driver_report(error, invocation.state.failed ? invocation.state.error_offset : selector.start,
+                input.data, input.length, options.source, request.modules);
+            return 1;
+        }
+    }
+    var selected = sem_get(declaration);
+    if !selected.exported || selected.external || selected.body == null {
+        driver_error("Shader package requires a defined exported function from selector ", options.symbol ?? options.entry); return 1;
+    }
+    var asset: ShaderAsset = { target: options.target, module: options.shader_asset, entry: sem_name(selected), ..default };
     var tools: ShaderTools = default;
     defer bytes_dispose(&tools.library_env);
     var local = driver_word_workgroup(options);
@@ -219,7 +244,7 @@ fn driver_package_shader(request: DriverRequest*, program: SemanticProgram*): i3
     var unknown = ~convert(usize, 0);
     var start = unknown;
     var graphics: PackageGraphicsInterface = default;
-    var error = emit_word_shader_layout(program, asset.entry, &code, stage,
+    var error = emit_bound_word_shader(program, selected, &code, stage,
         browser ? ShaderProfile.WebGPU : ShaderProfile.Vulkan, &start, browser ? &wgsl : null, local, indexed, &graphics);
     if error != null {
         if start == unknown {

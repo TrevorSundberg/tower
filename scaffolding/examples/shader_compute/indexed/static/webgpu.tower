@@ -1,0 +1,8 @@
+import tower;
+import library.graphics.shader_code;
+
+// The WebIDL host decodes this exact range and immediately creates the module.
+extern fn browser_create_module(data: u8*, size: usize): u32;
+fn create_module(code: BrowserWgslCode): u32 {
+    return browser_create_module(code.data, code.size);
+}

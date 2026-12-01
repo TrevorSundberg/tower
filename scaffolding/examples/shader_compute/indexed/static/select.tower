@@ -1,0 +1,6 @@
+import tower;
+import .words as kernels;
+
+export fn selected_words(): function(void, u32*) {
+    return kernels.scatter_words;
+}

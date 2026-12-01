@@ -179763,3 +179763,20 @@ From the slot-4 archive for `0806ea03`, the manager verified all 503 inventory h
 The slot-2 archive for `82f5b2a8` verified against all 366 inventory hashes. The recorded cold and watched clients at widths one and four all wrote the ordered lines −4, 103, 34 and 9. The subsequent replay transcripts also matched byte for byte at both widths. ASan, TSan and the LLVM bounds trial recorded exit zero. The checked source uses a separate frame symbol for each distinct imported binding and retains the caller and all resolved objects in one revision-owned image. The implementation patch in the evidence bundle at `5ff81d46` is byte-identical to the returned patch at `d508bf34` outside the research journal.
 
 Since those runs, main has published automatic scalar-float lowering and a new Linux SDK at `83db0dc4b`. The manager merged the nine changed files into a temporary Git index on that revision. The resulting patch has SHA-256 `a1458aba05a877dada75188630e6e3aa722668edb72e13ae2a0983665b7c4d61`. Assignment `cc067119` qualifies the merged backend, both native binding widths and the bootstrap byte comparison before the new SDK can ship. The earlier SDK remains evidence for its original revision. The 80.06 s combined core result belongs to a separate timing packet; these 366 checksums cover the native import experiment.
+### Static requests for a checked function declaration
+
+Host 12 started assignment `09e15d50` from published main `46d38819`
+and the design at `124225b9`. The current shader package driver searched
+exported functions by spelling after checking the source. A small aliased
+import of the indexed fixture already produced a checked function reference
+to `scatter_words`. This slice uses that binding in the synchronous compiler
+request and keeps the existing provider catalog, stage emitters and manifests.
+
+The direct-return shape probe failed. Foundation had already introduced a
+temporary for the function value. The implementation now runs the ordinary
+strict interpreter on the selector and relocates its result through the live
+invocation's function table with an exact signature check. Shader emission
+borrows the declaration from the checked program through completion. One
+negative probe selected a private same-named function. Its internal name
+cannot be used in the public stage manifest. The package boundary now
+requires a defined export and diagnoses that case explicitly.

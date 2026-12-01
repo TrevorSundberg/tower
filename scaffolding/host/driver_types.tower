@@ -61,4 +61,5 @@ struct DriverOptions {
     providers: u8*;
     api: u8*;
     webidl: bool;
+    symbol: u8*;
 }
