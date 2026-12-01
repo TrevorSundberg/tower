@@ -103,8 +103,11 @@ test('file tree marks only targets of checked script descriptors', async ({page}
   await expect(page.locator('#script-source-status')).toContainText('0 file updates');
   await replace(project.files[2].text.replace('return 7', 'return 9'));
   await expect(page.locator('#script-source-status')).toContainText('1 file update · 1 changed range');
-  await expect(page.locator('#execution-status')).toHaveText('Finished');
-  await expect(page.locator('#execution-output')).toHaveText('42\n');
+  await expect(page.locator('#execution-panel')).toHaveAttribute('aria-busy', 'false');
+  await expect(page.locator('#execution-status')).toHaveText(/^Finished(?: · backends match)?$/);
+  for (const output of ['execution-output', 'fast-output', 'llvm-output']) {
+    await expect(page.locator('#' + output)).toHaveText('42\n');
+  }
   await page.locator('#file-tree button[data-path="descriptors.tower"]').click();
   await expect(page.locator('#status')).toContainText('Complete');
   async function replace(text) {

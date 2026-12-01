@@ -79,6 +79,69 @@ async function checkPixels(canvas, points, colors) {
   }, {timeout:45000}).toEqual(colors);
 }
 
+test('the stock bound-color draw keeps its selected result panes through refusal and cancel', async ({page}, info) => {
+  test.setTimeout(120000);
+  await page.goto('/');
+  await expect(page.locator('#status')).toContainText('Complete');
+  await page.locator('#auto-execute').uncheck();
+  await select(page, 'gpu_vertex_color');
+  await page.locator('#build-targets summary').click();
+  await page.locator('#target-linux').check();
+  for (const key of ['interpreter','fast','wasm','linux']) await expect(page.locator('#target-'+key)).toBeChecked();
+  await page.locator('#build-targets summary').click();
+  const execute = page.locator('#execute'), canvas = page.locator('#graphics-canvas');
+  const panes = ['interpreter-column','fast-column','wasm-column'];
+  async function instructions() {
+    for (const id of ['core-instructions','fast-disassembly','llvm-before','llvm-after','wasm-disassembly','linux-disassembly']) {
+      await expect(page.locator('#'+id)).toBeVisible();
+      expect(await outputText(page,id),id).toMatch(/\S/);
+    }
+  }
+  await execute.click();
+  await checkPixels(canvas, [[.2,.25],[.8,.75],[.5,.5]], ['c50b39ff','119bf5ff','112233ff']);
+  await instructions();
+  for (const id of panes) {
+    const summary = page.locator('#'+id+' .graphics-status');
+    await expect(summary).toBeVisible();
+    await expect(summary).toHaveText('6 vertices · 64 × 32');
+  }
+  await expect(page.locator('#linux-error')).toContainText('undefined ELF symbol: gpu_begin_frame');
+  await expect(page.locator('#linux-column')).toHaveAttribute('aria-busy','false');
+  await page.screenshot({path:info.outputPath('bound-results.png')});
+
+  await page.evaluate(() => { window.testAdapter = 'refused'; });
+  await execute.click();
+  await expect(page.locator('#project-output')).toHaveText('WebGPU adapter unavailable');
+  await expect(page.locator('#execution-panel')).toHaveAttribute('aria-busy','false');
+  await instructions();
+  for (const id of panes) {
+    const error = page.locator('#'+id+' .runner-error[role="alert"]');
+    await expect(error).toBeVisible();
+    await expect(error).toContainText('WebGPU adapter unavailable');
+  }
+  await page.evaluate(() => { window.testAdapter = undefined; });
+  await observePendingDraw(page);
+  await execute.click();
+  await page.waitForFunction(() => window.pendingDraw.held);
+  await expect(page.locator('#interpreter-column .graphics-status')).toHaveText('Drawing…');
+  for (const id of panes) await expect(page.locator('#'+id+' [role="alert"]')).toBeHidden();
+  await page.locator('#cancel-execution').click();
+  await expect(page.locator('#interpreter-column .graphics-status')).toHaveText('Cancelled');
+  for (const id of panes) await expect(page.locator('#'+id+' [role="alert"]')).toBeHidden();
+  await instructions();
+  await page.evaluate(() => window.pendingDraw.release());
+  await page.waitForFunction(() => window.pendingDraw.events.includes('held device destroyed'));
+  await expect(page.locator('#execution-status')).toHaveText('Cancelled');
+  await page.locator('#project-kind').selectOption('example:base64');
+  await expect(page.locator('.graphics-status')).toHaveCount(0);
+  await execute.click();
+  await expect(page.locator('#execution-status')).toContainText('Finished · backends match');
+  for (const id of ['execution-output','fast-output','llvm-output']) {
+    await expect(page.locator('#'+id)).toHaveText('Y2F0ZG9neA==');
+    await expect(page.locator('#'+id+' mark')).toBeVisible();
+  }
+});
+
 test('a borrowed WebIDL render pass clips the shared Tower draw', async ({page}) => {
   const source = await readFile(new URL('../../../scaffolding/examples/playground_webgpu/scissor.tower', import.meta.url), 'utf8');
   await page.goto('/');
@@ -254,7 +317,7 @@ test('perspective edit reproduces the reference frames on the editor canvas', as
   await page.locator('#file-tree button[data-path="smooth_fragment.tower"]').click();
   await changeSource(page, 'return *input;', 'return input;');
   await page.locator('#execute').click();
-  await expect(page.locator('#execution-status')).toHaveText(/^Failed(?: · target build failed)?$/, {timeout:45000});
+  await expect(page.locator('#execution-status')).toHaveText(/^Failed(?: · backends match)?(?: · target build failed)?$/, {timeout:45000});
   const diagnostic = await page.locator('#project-output').innerText();
   await info.attach('invalid-shader.txt', {body:diagnostic});
   expect(diagnostic).toContain('smooth_fragment.tower');

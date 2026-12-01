@@ -225,7 +225,7 @@ test('a read through a relocated output pointer executes in full', async ({page}
   }
 });
 
-test('a returning fare workspace opens Base64 and keeps the old edit recoverable', async ({page}) => {
+test('a returning fare workspace opens Base64 and keeps the old edit recoverable', async ({page,request},info) => {
   const snapshot = await savedProject(page);
   const text = 'import tower; print(896);';
   Object.assign(snapshot, {id:'example:fare', name:'Temporal fare meter', stdin:'73',
@@ -242,7 +242,24 @@ test('a returning fare workspace opens Base64 and keeps the old edit recoverable
   }), snapshot);
   await page.reload();
   await expect(page.locator('#project-kind')).toHaveValue('example:base64');
-  await expect(page.locator('#project-kind option[value="example:fare"]')).toHaveCount(0);
+  const catalog = await request.get('/examples.json');
+  await expect(catalog).toBeOK();
+  const ids = (await catalog.json()).map(p => p.id);
+  for (const id of ['fare','byte_inspector','tests','shader_indirect','shader_vertex_color','shader_perspective']) {
+    expect(ids).not.toContain('example:'+id);
+    await expect(page.locator('#project-kind option[value="example:'+id+'"]')).toHaveCount(0);
+  }
+  expect((await savedProject(page)).files.map(f => f.path)).toEqual(['main.tower']);
+  await executeProject(page,'Y2F0ZG9neA==');
+  await page.locator('#program-input').fill('catdogxy');
+  await executeProject(page,'Y2F0ZG9neHk=');
+  for (const id of ['execution-output','fast-output','llvm-output']) {
+    const mark = page.locator('#'+id+' mark');
+    await expect(mark).toHaveText('Hk');
+    await expect(mark).toBeVisible();
+    await mark.scrollIntoViewIfNeeded();
+    await page.locator('#'+id).screenshot({path:info.outputPath(id+'-highlight.png')});
+  }
   await page.locator('#earlier-projects summary').click();
   await page.getByRole('button',{name:'Temporal fare meter',exact:true}).click();
   await expect(page.locator('#program-input')).toHaveValue('73');
