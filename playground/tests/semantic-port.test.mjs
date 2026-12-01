@@ -148,6 +148,11 @@ for (const name of subjects) {
           () => phase(`execute ${bits}-bit ${mode}`), () => phase(`format ${bits}-bit ${mode}`));
         const canonical = row[mode].foundation;
         if (mode === 'fast') await save(bits + '_canonical.tower', canonical);
+        // Both round trips use Graph on a fresh handle with the same width and imports.
+        if (mode === 'fast' && canonical === row.graph.foundation) {
+          phase(`identical ${bits}-bit Foundation checked by graph replay`);
+          continue;
+        }
         phase(`canonical reparse ${bits}-bit`);
         row[mode + ' replay'] = portable(canonical, width, false, true, () => phase(`canonical execute ${bits}-bit`));
       }

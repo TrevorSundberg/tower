@@ -1,6 +1,7 @@
 import results;
 import backend.text;
 import library.testing;
+import library.test_fixtures;
 
 test() {
     var subject = observation(0, "case", "subject");
@@ -11,8 +12,18 @@ test() {
     var wanted = observation(0, "expected", file);
     defer free(wanted.data);
     for (var width: usize = 4; width <= 8; width *= 2) {
-        expect_replay(width, "graph", "graph replay", wanted);
-        expect_replay(width, "fast", "fast replay", wanted);
+        var graph = observation(width, "graph", "foundation");
+        defer free(graph.data);
+        var fast = observation(width, "fast", "foundation");
+        defer free(fast.data);
+        expect_output(width, "graph", wanted);
+        expect_output(width, "fast", wanted);
+        expect_output(width, "graph replay", wanted);
+        expect_field(width, "graph replay", "foundation", graph);
+        if !fixture_equal(graph, fast) {
+            expect_output(width, "fast replay", wanted);
+            expect_field(width, "fast replay", "foundation", fast);
+        }
         expect_output(width, "unoptimized", wanted);
         expect_output(width, "optimized", wanted);
         if backend_equal(subject.data, "backend_popcount") {
