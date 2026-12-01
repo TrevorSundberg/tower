@@ -88,3 +88,15 @@ The compiler's platform attribute work must resolve disjoint target declarations
 before linking and diagnose unsupported combinations. An application should
 be able to import the raw API for its selected backend and borrow the same
 resources when it uses a platform-specific operation.
+
+The [D3D12 device declarations](d3d12/raw_device.tower) expose
+`D3D12CreateDevice`, command queue creation, root signatures and native
+compute and graphics pipeline descriptors. Supply DXIL bytes and a root
+signature when creating pipelines. The wrapper preserves the signed HRESULT
+and the caller's COM output pointer. Link against d3d12.lib on Windows x64.
+
+The [Metal device declarations](metal/raw_device.tower) cover selecting the
+system device, compiling MSL source, finding functions, setting the vertex
+and fragment functions, creating render/compute pipeline states and uploading
+initial buffer bytes. Supply the existing Cocoa strings, descriptors and
+error pointers. The caller owns references returned by `new` methods.

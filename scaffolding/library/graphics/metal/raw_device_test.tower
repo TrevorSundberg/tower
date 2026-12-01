@@ -1,0 +1,26 @@
+import tower;
+import library.testing;
+import raw_commands;
+import raw_device;
+
+// Selectors are opaque at the ABI. The recording test interns the literal
+// address so it can check the spelling selected for each method.
+export fn sel_registerName(name: u8*): ObjcSelector* { return bits(ObjcSelector*, name); }
+
+fn matches(selector: ObjcSelector*, name: u8*): bool {
+    var text = bits(u8*, selector);
+    var i: usize = 0;
+    while text[i] == name[i] && text[i] != 0 { i++; }
+    return text[i] == name[i];
+}
+test() {
+    var s = metal_device_selectors();
+    assert(matches(s.new_library, "newLibraryWithSource:options:error:"));
+    assert(matches(s.new_function, "newFunctionWithName:"));
+    assert(matches(s.vertex_function, "setVertexFunction:"));
+    assert(matches(s.fragment_function, "setFragmentFunction:"));
+    assert(matches(s.new_render_pipeline, "newRenderPipelineStateWithDescriptor:error:"));
+    assert(matches(s.new_compute_pipeline, "newComputePipelineStateWithFunction:error:"));
+    assert(matches(s.new_buffer, "newBufferWithBytes:length:options:"));
+    assert(matches(s.release, "release"));
+}

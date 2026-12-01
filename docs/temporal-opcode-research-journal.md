@@ -169684,3 +169684,20 @@ stale-slot mismatch and four complete source-location comparisons support
 one reused operand. The next generated-local load still requires its
 successor declaration, store and allocation. This trial lives under
 docs/research and does not change the shipped LLVM compiler.
+### Native D3D12 and Metal shader creation boundaries
+
+The Windows x64 raw module now exposes D3D12CreateDevice from d3d12.dll and
+the base device's COM creation methods for queues, root signatures, graphics
+and compute pipelines. The full native pipeline descriptors include stage
+bytecode pointers and lengths. DirectX-Headers 61c77189 provided the field
+and vtable definitions. All 104 sizes and field offsets for the 14 D3D12
+descriptor structs matched an independent Win64 C translation of the
+MinGW-w64 header. A Tower recording test exercised the real device IID, both
+graphics stages, compute bytecode, output pointer and a signed failure.
+On Metal, Apple's metal-cpp 8cdde68a headers supplied the selector signatures
+for library creation, function lookup, buffer allocation and shader pipelines.
+The named selectors are cached up front. Only pointer and NSUInteger arguments
+are present in these device calls. They compiled to arm64 and x86_64 Darwin
+objects; this does not extend the separate MTLSize dispatch ABI to Intel.
+Native driver execution and per-frame allocation cost remain open for the
+shared full-frame abstraction.

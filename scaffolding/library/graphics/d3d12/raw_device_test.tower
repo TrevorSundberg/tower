@@ -1,0 +1,51 @@
+import tower;
+import library.testing;
+import raw_device;
+
+var device: ID3D12Device;
+var root: ID3D12RootSignature;
+var pso: ID3D12PipelineState;
+var bytes: u8[4];
+var requested: IID;
+var seen: u32 = 0;
+
+export fn D3D12CreateDevice(adapter: IUnknown*, level: D3D_FEATURE_LEVEL, iid: IID*, output: void**): i32 {
+    assert(adapter == null && level == 45056);
+    assert(iid.Data1 == 412621297 && iid.Data2 == 7606 && iid.Data3 == 19287);
+    assert(iid.Data4[0] == 190 && iid.Data4[7] == 247);
+    *output = bits(void*, &device);
+    seen += 1;
+    return 0;
+}
+fn compute(owner: ID3D12Device*, desc: D3D12_COMPUTE_PIPELINE_STATE_DESC*, iid: IID*, output: void**): i32 {
+    assert(owner == &device && desc.pRootSignature == &root && iid == &requested);
+    assert(desc.CS.pShaderBytecode == bits(void*, &bytes[0]) && desc.CS.BytecodeLength == sizeof(decltype(bytes)));
+    *output = bits(void*, &pso);
+    seen += 1;
+    return 0;
+}
+fn raster(owner: ID3D12Device*, desc: D3D12_GRAPHICS_PIPELINE_STATE_DESC*, iid: IID*, output: void**): i32 {
+    assert(owner == &device && iid == &requested && desc.NumRenderTargets == 1 && output != null);
+    assert(desc.VS.pShaderBytecode == bits(void*, &bytes[0]) && desc.PS.pShaderBytecode == bits(void*, &bytes[2]));
+    seen += 1;
+    return -1;
+}
+test() {
+    var slots: function(void)[12] = default;
+    slots[10] = bits(function(void), raster);
+    slots[11] = bits(function(void), compute);
+    device.lpVtbl = bits(ID3D12DeviceVtbl*, &slots[0]);
+    var selected: ID3D12Device* = null;
+    assert(d3d12_create_device(null, 45056, &selected) == 0 && selected == &device);
+    var cs: D3D12_COMPUTE_PIPELINE_STATE_DESC = default;
+    cs.pRootSignature = &root;
+    cs.CS = {pShaderBytecode: bits(void*, &bytes[0]), BytecodeLength: sizeof(decltype(bytes))};
+    var pipeline: void* = null;
+    assert(d3d12_create_compute_pipeline_state(selected, &cs, &requested, &pipeline) == 0 && pipeline == bits(void*, &pso));
+    var rs: D3D12_GRAPHICS_PIPELINE_STATE_DESC = default;
+    rs.NumRenderTargets = 1;
+    rs.VS = {pShaderBytecode: bits(void*, &bytes[0]), BytecodeLength: 2};
+    rs.PS = {pShaderBytecode: bits(void*, &bytes[2]), BytecodeLength: 2};
+    assert(d3d12_create_graphics_pipeline_state(selected, &rs, &requested, &pipeline) == -1 && seen == 3);
+    device.lpVtbl = null;
+}

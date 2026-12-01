@@ -1,0 +1,202 @@
+import tower;
+import raw_commands;
+
+// Windows x64, ID3D12Device and D3D12CreateDevice in DirectX-Headers 61c77189.
+// HRESULT is signed. BOOL occupies four bytes. COM out parameters are void**.
+struct IUnknown {}
+struct IID { Data1: u32; Data2: u16; Data3: u16; Data4: u8[8]; }
+struct ID3D12DeviceVtbl {}
+struct ID3D12Device { lpVtbl: ID3D12DeviceVtbl*; }
+struct ID3D12RootSignature {}
+struct ID3D12PipelineState {}
+struct ID3D12CommandQueue {}
+struct DXGI_SAMPLE_DESC { Count: u32; Quality: u32; }
+
+
+var D3D_FEATURE_LEVEL: type = u32;
+var D3D12_BLEND: type = u32;
+var D3D12_BLEND_OP: type = u32;
+var D3D12_COMMAND_LIST_TYPE: type = u32;
+var D3D12_COMMAND_QUEUE_FLAGS: type = u32;
+var D3D12_COMPARISON_FUNC: type = u32;
+var D3D12_CONSERVATIVE_RASTERIZATION_MODE: type = u32;
+var D3D12_CULL_MODE: type = u32;
+var D3D12_DEPTH_WRITE_MASK: type = u32;
+var D3D12_FILL_MODE: type = u32;
+var D3D12_INDEX_BUFFER_STRIP_CUT_VALUE: type = u32;
+var D3D12_INPUT_CLASSIFICATION: type = u32;
+var D3D12_LOGIC_OP: type = u32;
+var D3D12_PIPELINE_STATE_FLAGS: type = u32;
+var D3D12_PRIMITIVE_TOPOLOGY_TYPE: type = u32;
+var D3D12_STENCIL_OP: type = u32;
+var DXGI_FORMAT: type = u32;
+
+struct D3D12_COMMAND_QUEUE_DESC {
+    Type: D3D12_COMMAND_LIST_TYPE;
+    Priority: i32;
+    Flags: D3D12_COMMAND_QUEUE_FLAGS;
+    NodeMask: u32;
+}
+
+struct D3D12_INPUT_ELEMENT_DESC {
+    SemanticName: u8*;
+    SemanticIndex: u32;
+    Format: DXGI_FORMAT;
+    InputSlot: u32;
+    AlignedByteOffset: u32;
+    InputSlotClass: D3D12_INPUT_CLASSIFICATION;
+    InstanceDataStepRate: u32;
+}
+
+struct D3D12_INPUT_LAYOUT_DESC {
+    pInputElementDescs: D3D12_INPUT_ELEMENT_DESC*;
+    NumElements: u32;
+}
+
+struct D3D12_SO_DECLARATION_ENTRY {
+    Stream: u32;
+    SemanticName: u8*;
+    SemanticIndex: u32;
+    StartComponent: u8;
+    ComponentCount: u8;
+    OutputSlot: u8;
+}
+
+struct D3D12_STREAM_OUTPUT_DESC {
+    pSODeclaration: D3D12_SO_DECLARATION_ENTRY*;
+    NumEntries: u32;
+    pBufferStrides: u32*;
+    NumStrides: u32;
+    RasterizedStream: u32;
+}
+
+struct D3D12_RENDER_TARGET_BLEND_DESC {
+    BlendEnable: i32;
+    LogicOpEnable: i32;
+    SrcBlend: D3D12_BLEND;
+    DestBlend: D3D12_BLEND;
+    BlendOp: D3D12_BLEND_OP;
+    SrcBlendAlpha: D3D12_BLEND;
+    DestBlendAlpha: D3D12_BLEND;
+    BlendOpAlpha: D3D12_BLEND_OP;
+    LogicOp: D3D12_LOGIC_OP;
+    RenderTargetWriteMask: u8;
+}
+
+struct D3D12_BLEND_DESC {
+    AlphaToCoverageEnable: i32;
+    IndependentBlendEnable: i32;
+    RenderTarget: D3D12_RENDER_TARGET_BLEND_DESC[8];
+}
+
+struct D3D12_RASTERIZER_DESC {
+    FillMode: D3D12_FILL_MODE;
+    CullMode: D3D12_CULL_MODE;
+    FrontCounterClockwise: i32;
+    DepthBias: i32;
+    DepthBiasClamp: f32;
+    SlopeScaledDepthBias: f32;
+    DepthClipEnable: i32;
+    MultisampleEnable: i32;
+    AntialiasedLineEnable: i32;
+    ForcedSampleCount: u32;
+    ConservativeRaster: D3D12_CONSERVATIVE_RASTERIZATION_MODE;
+}
+
+struct D3D12_DEPTH_STENCILOP_DESC {
+    StencilFailOp: D3D12_STENCIL_OP;
+    StencilDepthFailOp: D3D12_STENCIL_OP;
+    StencilPassOp: D3D12_STENCIL_OP;
+    StencilFunc: D3D12_COMPARISON_FUNC;
+}
+
+struct D3D12_DEPTH_STENCIL_DESC {
+    DepthEnable: i32;
+    DepthWriteMask: D3D12_DEPTH_WRITE_MASK;
+    DepthFunc: D3D12_COMPARISON_FUNC;
+    StencilEnable: i32;
+    StencilReadMask: u8;
+    StencilWriteMask: u8;
+    FrontFace: D3D12_DEPTH_STENCILOP_DESC;
+    BackFace: D3D12_DEPTH_STENCILOP_DESC;
+}
+
+struct D3D12_SHADER_BYTECODE {
+    pShaderBytecode: void*;
+    BytecodeLength: usize;
+}
+
+struct D3D12_CACHED_PIPELINE_STATE {
+    pCachedBlob: void*;
+    CachedBlobSizeInBytes: usize;
+}
+
+struct D3D12_GRAPHICS_PIPELINE_STATE_DESC {
+    pRootSignature: ID3D12RootSignature*;
+    VS: D3D12_SHADER_BYTECODE;
+    PS: D3D12_SHADER_BYTECODE;
+    DS: D3D12_SHADER_BYTECODE;
+    HS: D3D12_SHADER_BYTECODE;
+    GS: D3D12_SHADER_BYTECODE;
+    StreamOutput: D3D12_STREAM_OUTPUT_DESC;
+    BlendState: D3D12_BLEND_DESC;
+    SampleMask: u32;
+    RasterizerState: D3D12_RASTERIZER_DESC;
+    DepthStencilState: D3D12_DEPTH_STENCIL_DESC;
+    InputLayout: D3D12_INPUT_LAYOUT_DESC;
+    IBStripCutValue: D3D12_INDEX_BUFFER_STRIP_CUT_VALUE;
+    PrimitiveTopologyType: D3D12_PRIMITIVE_TOPOLOGY_TYPE;
+    NumRenderTargets: u32;
+    RTVFormats: DXGI_FORMAT[8];
+    DSVFormat: DXGI_FORMAT;
+    SampleDesc: DXGI_SAMPLE_DESC;
+    NodeMask: u32;
+    CachedPSO: D3D12_CACHED_PIPELINE_STATE;
+    Flags: D3D12_PIPELINE_STATE_FLAGS;
+}
+
+struct D3D12_COMPUTE_PIPELINE_STATE_DESC {
+    pRootSignature: ID3D12RootSignature*;
+    CS: D3D12_SHADER_BYTECODE;
+    NodeMask: u32;
+    CachedPSO: D3D12_CACHED_PIPELINE_STATE;
+    Flags: D3D12_PIPELINE_STATE_FLAGS;
+}
+
+extern fn D3D12CreateDevice(adapter: IUnknown*, minimumFeatureLevel: D3D_FEATURE_LEVEL, riid: IID*, ppDevice: void**): i32;
+
+// Ask specifically for the base device interface and preserve the HRESULT.
+fn d3d12_create_device(adapter: IUnknown*, feature_level: D3D_FEATURE_LEVEL, output: ID3D12Device**): i32 {
+    var iid: IID = {Data1: 412621297, Data2: 7606, Data3: 19287,
+    Data4: {190, 84, 24, 33, 51, 155, 133, 247}};
+    return D3D12CreateDevice(adapter, feature_level, &iid, bits(void**, output));
+}
+
+var CreateCommandQueueMethod: type = function(i32, ID3D12Device*, D3D12_COMMAND_QUEUE_DESC*, IID*, void**);
+var D3D12CreateCommandQueueSlot: usize = 8;
+fn d3d12_create_command_queue(device: ID3D12Device*, desc: D3D12_COMMAND_QUEUE_DESC*, riid: IID*, output: void**): i32 {
+    var method = bits(CreateCommandQueueMethod*, device.lpVtbl)[D3D12CreateCommandQueueSlot];
+    return method(device, desc, riid, output);
+}
+
+var CreateGraphicsPipelineStateMethod: type = function(i32, ID3D12Device*, D3D12_GRAPHICS_PIPELINE_STATE_DESC*, IID*, void**);
+var D3D12CreateGraphicsPipelineStateSlot: usize = 10;
+fn d3d12_create_graphics_pipeline_state(device: ID3D12Device*, desc: D3D12_GRAPHICS_PIPELINE_STATE_DESC*, riid: IID*, output: void**): i32 {
+    var method = bits(CreateGraphicsPipelineStateMethod*, device.lpVtbl)[D3D12CreateGraphicsPipelineStateSlot];
+    return method(device, desc, riid, output);
+}
+
+var CreateComputePipelineStateMethod: type = function(i32, ID3D12Device*, D3D12_COMPUTE_PIPELINE_STATE_DESC*, IID*, void**);
+var D3D12CreateComputePipelineStateSlot: usize = 11;
+fn d3d12_create_compute_pipeline_state(device: ID3D12Device*, desc: D3D12_COMPUTE_PIPELINE_STATE_DESC*, riid: IID*, output: void**): i32 {
+    var method = bits(CreateComputePipelineStateMethod*, device.lpVtbl)[D3D12CreateComputePipelineStateSlot];
+    return method(device, desc, riid, output);
+}
+
+var CreateRootSignatureMethod: type = function(i32, ID3D12Device*, u32, void*, usize, IID*, void**);
+var D3D12CreateRootSignatureSlot: usize = 16;
+fn d3d12_create_root_signature(device: ID3D12Device*, nodeMask: u32, blob: void*, size: usize,
+    riid: IID*, output: void**): i32 {
+    var method = bits(CreateRootSignatureMethod*, device.lpVtbl)[D3D12CreateRootSignatureSlot];
+    return method(device, nodeMask, blob, size, riid, output);
+}

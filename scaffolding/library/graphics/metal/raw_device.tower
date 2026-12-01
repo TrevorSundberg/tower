@@ -1,0 +1,85 @@
+import tower;
+import raw_commands;
+
+// Metal.framework and libobjc. Object references are borrowed unless the
+// selector returns a new object. The owner releases each new object once.
+// Only pointer and NSUInteger arguments occur in these device methods.
+struct MTLDevice {}
+struct MTLLibrary {}
+struct MTLFunction {}
+struct MTLCompileOptions {}
+struct MTLRenderPipelineDescriptor {}
+struct MTLRenderPipelineState {}
+struct MTLComputePipelineState {}
+struct NSString {}
+struct NSError {}
+
+extern fn MTLCreateSystemDefaultDevice(): MTLDevice*;
+
+struct MetalDeviceSelectors {
+    new_library: ObjcSelector*;
+    new_function: ObjcSelector*;
+    vertex_function: ObjcSelector*;
+    fragment_function: ObjcSelector*;
+    new_render_pipeline: ObjcSelector*;
+    new_compute_pipeline: ObjcSelector*;
+    new_buffer: ObjcSelector*;
+    release: ObjcSelector*;
+}
+
+fn metal_device_selectors(): MetalDeviceSelectors {
+    return {
+        new_library: sel_registerName("newLibraryWithSource:options:error:"),
+        new_function: sel_registerName("newFunctionWithName:"),
+        vertex_function: sel_registerName("setVertexFunction:"),
+        fragment_function: sel_registerName("setFragmentFunction:"),
+        new_render_pipeline: sel_registerName("newRenderPipelineStateWithDescriptor:error:"),
+        new_compute_pipeline: sel_registerName("newComputePipelineStateWithFunction:error:"),
+        new_buffer: sel_registerName("newBufferWithBytes:length:options:"),
+        release: sel_registerName("release")
+    };
+}
+
+fn metal_new_library(device: MTLDevice*, selectors: MetalDeviceSelectors*, source: NSString*,
+    options: MTLCompileOptions*, error: NSError**): MTLLibrary* {
+    var send = bits(function(MTLLibrary*, MTLDevice*, ObjcSelector*, NSString*, MTLCompileOptions*, NSError**), objc_msgSend);
+    return send(device, selectors.new_library, source, options, error);
+}
+
+fn metal_new_function(library: MTLLibrary*, selectors: MetalDeviceSelectors*, name: NSString*): MTLFunction* {
+    var send = bits(function(MTLFunction*, MTLLibrary*, ObjcSelector*, NSString*), objc_msgSend);
+    return send(library, selectors.new_function, name);
+}
+
+fn metal_set_vertex_function(desc: MTLRenderPipelineDescriptor*, selectors: MetalDeviceSelectors*, shader: MTLFunction*): void {
+    var send = bits(function(void, MTLRenderPipelineDescriptor*, ObjcSelector*, MTLFunction*), objc_msgSend);
+    send(desc, selectors.vertex_function, shader);
+}
+
+fn metal_set_fragment_function(desc: MTLRenderPipelineDescriptor*, selectors: MetalDeviceSelectors*, shader: MTLFunction*): void {
+    var send = bits(function(void, MTLRenderPipelineDescriptor*, ObjcSelector*, MTLFunction*), objc_msgSend);
+    send(desc, selectors.fragment_function, shader);
+}
+
+fn metal_new_render_pipeline(device: MTLDevice*, selectors: MetalDeviceSelectors*, desc: MTLRenderPipelineDescriptor*,
+    error: NSError**): MTLRenderPipelineState* {
+    var send = bits(function(MTLRenderPipelineState*, MTLDevice*, ObjcSelector*, MTLRenderPipelineDescriptor*, NSError**), objc_msgSend);
+    return send(device, selectors.new_render_pipeline, desc, error);
+}
+
+fn metal_new_compute_pipeline(device: MTLDevice*, selectors: MetalDeviceSelectors*, shader: MTLFunction*,
+    error: NSError**): MTLComputePipelineState* {
+    var send = bits(function(MTLComputePipelineState*, MTLDevice*, ObjcSelector*, MTLFunction*, NSError**), objc_msgSend);
+    return send(device, selectors.new_compute_pipeline, shader, error);
+}
+
+fn metal_new_buffer(device: MTLDevice*, selectors: MetalDeviceSelectors*, bytes: void*, length: usize,
+    options: usize): MTLBuffer* {
+    var send = bits(function(MTLBuffer*, MTLDevice*, ObjcSelector*, void*, usize, usize), objc_msgSend);
+    return send(device, selectors.new_buffer, bytes, length, options);
+}
+
+fn metal_release(object: void*, selectors: MetalDeviceSelectors*): void {
+    var send = bits(function(void, void*, ObjcSelector*), objc_msgSend);
+    send(object, selectors.release);
+}
