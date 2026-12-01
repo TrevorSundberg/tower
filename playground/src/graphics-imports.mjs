@@ -46,6 +46,7 @@ export async function openGraphics(compiledShaders) {
   if (!adapter) throw Error('WebGPU adapter unavailable');
   const device = await adapter.requestDevice();
   const shaders = new Map(), objects = new Map();
+  const stageVaryings = new WeakMap();
   const pendingReads = [], buffers = [];
   const newFrame = () => ({reads:new Map(), count:0});
   let current = newFrame(), presented;
@@ -65,11 +66,12 @@ export async function openGraphics(compiledShaders) {
     return object;
   }
   try {
-    for (const {path,wgsl} of compiledShaders) {
+    for (const {path,wgsl,varyings} of compiledShaders) {
       device.pushErrorScope('validation');
       let module, error;
       try { module = device.createShaderModule({label:path, code:wgsl}); }
       finally { error = await device.popErrorScope(); }
+      if (varyings) stageVaryings.set(module,new Map(varyings));
       const info = await module.getCompilationInfo();
       const messages = info.messages.filter(m => m.type === 'error');
       shaders.set(path, {module, error:messages.map(m => path + ':' + m.lineNum + ':' + m.linePos + ' ' + m.message).join('\n') || error?.message});
@@ -148,17 +150,21 @@ export async function openGraphics(compiledShaders) {
       return handle(get(id).createComputePipeline({layout:layout ? get(layout) : 'auto',compute:{module:get(shader),entryPoint:string(ctx,entry)}}));
     },
     webgpu_device_render_pipeline(ctx,id,layout,vs,ve,fs,fe,format,topology,ptr,count) {
-      const buffers = [];
+      const vertex = {module:get(vs),entryPoint:string(ctx,ve),buffers:[]};
+      const fragment = {module:get(fs),entryPoint:string(ctx,fe),targets:[{format:translate(formats,format)}]};
+      const output = stageVaryings.get(vertex.module)?.get(vertex.entryPoint);
+      const input = stageVaryings.get(fragment.module)?.get(fragment.entryPoint);
+      if (input !== undefined && output !== undefined && input !== 'none' && input !== output)
+        throw Error('Incompatible stage varying: '+vertex.entryPoint+' outputs '+output+', '+fragment.entryPoint+' requires '+input);
       if (Number(count)) {
         const source = bytes(ctx,ptr,integer(count)*streamBytes);
         const view = new DataView(source.buffer,source.byteOffset,source.byteLength);
         for (let i = 0; i < source.length; i += streamBytes) {
-          buffers.push({arrayStride:view.getUint32(i+12,true), attributes:[{format:translate(vertexFormats,view.getUint32(i,true)),
+          vertex.buffers.push({arrayStride:view.getUint32(i+12,true), attributes:[{format:translate(vertexFormats,view.getUint32(i,true)),
             shaderLocation:view.getUint32(i+4,true),offset:view.getUint32(i+8,true)}]});
         }
       }
-      return handle(get(id).createRenderPipeline({layout:layout ? get(layout) : 'auto',vertex:{module:get(vs),entryPoint:string(ctx,ve),buffers},
-        fragment:{module:get(fs),entryPoint:string(ctx,fe),targets:[{format:translate(formats,format)}]},
+      return handle(get(id).createRenderPipeline({layout:layout ? get(layout) : 'auto',vertex,fragment,
         primitive:{topology:translate(topologies,topology)}}));
     },
     webgpu_encoder_copy_buffer:raw((id,src,from,dst,to,size) => get(id).copyBufferToBuffer(get(src),integer(from),get(dst),integer(to),integer(size))),

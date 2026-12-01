@@ -1,5 +1,6 @@
 import tower;
 import .library.graphics.word_grid;
+import .library.graphics.flat_location;
 import compiler.foundation_tags;
 import compiler.foundation_types;
 import compiler.semantic_program_types;
@@ -11,6 +12,7 @@ import wgsl;
 
 extern fn host_json_unsigned(out: ByteBuffer*, value: u64): bool;
 
+extern fn foundation_attribute_get(declaration: FoundationNode*, type: void*): FoundationNode*;
 extern fn sem_get(node: void*): FoundationNode*;
 extern fn sem_name(node: FoundationNode*): u8*;
 extern fn sem_equal(left: u8*, right: u8*): bool;
@@ -21,7 +23,6 @@ extern fn semantic_operator(operation: u32): u8*;
 // synchronous traversal. Only per-emission text and binding IDs are owned here.
 struct ComputeBinding { declaration: void*; id: usize; }
 enum WordShaderStage: u32 { Compute, Fragment, Vertex }
-enum ShaderVarying: u32 { None, FlatU32, SmoothF32 }
 enum ShaderProfile: u32 { Vulkan, WebGPU }
 var ClipComponents: usize = 4;
 var ShaderFrontendPointerBytes: u32 = 8;
@@ -33,6 +34,7 @@ struct ComputeEmission {
     local: WordWorkgroup;
     indexed: IndexedWordStorage*;
     varying: ShaderVarying;
+    location: u32;
     vertex_attributes: bool;
     instance_index: bool;
     output_record: FoundationNode*;
@@ -439,6 +441,27 @@ fn vertex_place(out: ComputeEmission*, entity: void*): usize {
     return ClipComponents + 1;
 }
 
+fn shader_flat_location(program: SemanticProgram*, selected: FoundationNode*, out: ComputeEmission*): u8* {
+    if selected.attributes.length == 0 { return null; }
+    foreach (var entity in &program.functions) {
+        var witness = sem_get(entity);
+        if !witness.external || !sem_equal(sem_name(witness), "tower_shader_flat_location_v1") { continue; }
+        var invalid = "invalid tower_shader_flat_location_v1 attribute protocol";
+        if !shader_scalar(witness, SVoid) || witness.parameters.length != 1 { return invalid; }
+        var parameter = &sem_get(witness.parameters.data[0]).type;
+        if parameter.scalar != SStruct || parameter.pointers != 1 || parameter.record == null { return invalid; }
+        var record = sem_get(parameter.record);
+        if record.items.length != 1 { return invalid; }
+        var field = sem_get(record.items.data[0]);
+        if !shader_scalar(field, SU32) || !sem_equal(sem_name(field), "location") { return invalid; }
+        var value = foundation_attribute_get(selected, parameter.record);
+        if value == null { continue; }
+        if out.varying != ShaderVarying.FlatU32 { return "flat_location requires a flat u32 vertex output or fragment input"; }
+        out.location = convert(u32, sem_get(sem_get(value.items.data[0]).value).bits);
+    }
+    return null;
+}
+
 fn vertex_interface(out: ComputeEmission*, selected: FoundationNode*): u8* {
     out.vertex_attributes = selected.parameters.length == 4;
     out.instance_index = selected.parameters.length == 3;
@@ -551,6 +574,8 @@ fn emit_word_shader_layout(program: SemanticProgram*, name: u8*, result: ByteBuf
     if draw_color && !shader_scalar(sem_get(selected.parameters.data[2]), SU32) {
         return profile == ShaderProfile.WebGPU ? "expected scalar u32 uniform at group zero binding zero" : "expected scalar u32 push constant at offset zero";
     }
+    var location_error = shader_flat_location(program, selected, &out);
+    if location_error != null { return location_error; }
     defer bytes_dispose(&out.constants);
     defer bytes_dispose(&out.body);
     defer vector_dispose(&out.bindings);
@@ -567,7 +592,11 @@ fn emit_word_shader_layout(program: SemanticProgram*, name: u8*, result: ByteBuf
     } else {
         if !compute_statement(&out, selected.body) { return out.error; }
     }
-    if wgsl != null { return wgsl_module(&out, result, xy, draw_color); }
+    if wgsl != null {
+        wgsl.varying = out.varying;
+        wgsl.location = out.location;
+        return wgsl_module(&out, result, xy, draw_color);
+    }
     if stage == WordShaderStage.Vertex { return vertex_module(&out, result); }
     if indexed == null && out.returned == 0 { return "missing entry return"; }
 
@@ -629,7 +658,8 @@ fn smooth_fragment_module(out: ComputeEmission*, result: ByteBuffer*): u8* {
 fn fragment_module(out: ComputeEmission*, result: ByteBuffer*, xy: bool, draw_color: bool, profile: ShaderProfile): u8* {
     var ok = shader_text(result, "OpCapability Shader\n%glsl = OpExtInstImport \"GLSL.std.450\"\nOpMemoryModel Logical GLSL450\n");
     if out.varying == ShaderVarying.FlatU32 {
-        ok &&= shader_text(result, "OpEntryPoint Fragment %main \"main\" %flat %color\nOpExecutionMode %main OriginUpperLeft\nOpDecorate %flat Flat\nOpDecorate %flat Location 0\nOpDecorate %color Location 0\n");
+        ok &&= shader_text(result, "OpEntryPoint Fragment %main \"main\" %flat %color\nOpExecutionMode %main OriginUpperLeft\nOpDecorate %flat Flat\nOpDecorate %flat Location ")
+            && host_json_unsigned(result, convert(u64, out.location)) && shader_text(result, "\nOpDecorate %color Location 0\n");
     } else {
         ok &&= shader_text(result, "OpEntryPoint Fragment %main \"main\" %coord %color\nOpExecutionMode %main OriginUpperLeft\nOpDecorate %coord BuiltIn FragCoord\nOpDecorate %color Location 0\n");
     }
@@ -671,7 +701,10 @@ fn vertex_module(out: ComputeEmission*, result: ByteBuffer*): u8* {
     if out.instance_index { ok &&= shader_text(result, "OpDecorate %instance BuiltIn InstanceIndex\n"); }
     ok &&= shader_text(result, "OpDecorate %position BuiltIn Position\n");
     if out.varying == ShaderVarying.FlatU32 { ok &&= shader_text(result, "OpDecorate %varying Flat\n"); }
-    if out.varying != ShaderVarying.None { ok &&= shader_text(result, "OpDecorate %varying Location 0\n"); }
+    if out.varying != ShaderVarying.None {
+        ok &&= shader_text(result, "OpDecorate %varying Location ") && host_json_unsigned(result, convert(u64, out.location))
+            && shader_text(result, "\n");
+    }
     ok &&= shader_text(result, "%void = OpTypeVoid\n%fn = OpTypeFunction %void\n%u32 = OpTypeInt 32 0\n%i32 = OpTypeInt 32 1\n%f32 = OpTypeFloat 32\n%vec4 = OpTypeVector %f32 4\n");
     if out.vertex_attributes {
         ok &&= shader_text(result, "%ivec2 = OpTypeVector %i32 2\n%in_xy = OpTypePointer Input %ivec2\n%xy = OpVariable %in_xy Input\n%in_attr = OpTypePointer Input ");
@@ -732,7 +765,8 @@ fn wgsl_module(out: ComputeEmission*, text: ByteBuffer*, xy: bool, uniform_color
     }
     if vertex && varying {
         ok &&= shader_text(text, "struct Output_") && shader_text(text, name)
-            && shader_text(text, " { @builtin(position) clip: vec4<f32>, @location(0) ")
+            && shader_text(text, " { @builtin(position) clip: vec4<f32>, @location(") && host_json_unsigned(text, convert(u64, out.location))
+            && shader_text(text, ") ")
             && shader_text(text, smooth ? "value: f32 }\n" : "@interpolate(flat) value: u32 }\n");
     }
     var tiled = compute && out.local.y != ScalarWordEdge;
@@ -766,8 +800,11 @@ fn wgsl_module(out: ComputeEmission*, text: ByteBuffer*, xy: bool, uniform_color
         if out.vertex_attributes { ok &&= shader_text(text, "let v1 = bitcast<u32>(xy.x);\nlet v2 = bitcast<u32>(xy.y);\n"); }
     }
     if !compute && !vertex {
-        ok &&= shader_text(text, smooth ? "(@location(0) v1: f32" : varying ? "(@location(0) @interpolate(flat) v1: u32"
-            : "(@builtin(position) point: vec4<f32>") && shader_text(text, ") -> @location(0) vec4<f32> {\n");
+        if varying {
+            ok &&= shader_text(text, "(@location(") && host_json_unsigned(text, convert(u64, out.location))
+                && shader_text(text, smooth ? ") v1: f32" : ") @interpolate(flat) v1: u32");
+        } else { ok &&= shader_text(text, "(@builtin(position) point: vec4<f32>"); }
+        ok &&= shader_text(text, ") -> @location(0) vec4<f32> {\n");
         if !varying { ok &&= shader_text(text, "let v1 = u32(point.x);\n"); }
         if xy { ok &&= shader_text(text, "let v2 = u32(point.y);\n"); }
         if uniform_color { ok &&= shader_text(text, "let v3 = color_") && shader_text(text, name) && shader_text(text, ";\n"); }

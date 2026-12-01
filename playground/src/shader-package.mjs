@@ -56,7 +56,8 @@ export async function verifyShaderPackage(project, requests, registry) {
     const key = await moduleKey(registry.compilerSha256, sourceSha256, path, stages);
     if (asset.key !== key || asset.sha256 !== registry.modules[key] ||
         await textDigest(asset.wgsl) !== asset.sha256) return;
-    modules.push({path, wgsl:asset.wgsl});
+    const varyings = registry.varyings?.[key];
+    modules.push({path, wgsl:asset.wgsl, ...(varyings && {varyings})});
   }
   return modules;
 }

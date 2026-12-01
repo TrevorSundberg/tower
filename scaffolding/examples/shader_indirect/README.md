@@ -142,3 +142,44 @@ The supplied Tower evidence identifies Draw's C oracle at
 `36f61b4b312e41846742985bab4884f99f2c62ed`. This example exercises the
 browser WebGPU contract. The native Vulkan sibling has its own [flat draw qualification](../vulkan_generated_draw/README.md#flat-vertex-to-fragment-draw).
 Other WebGPU implementations, device loss and physical monitor scanout remain open.
+
+## Selecting a flat stage location
+
+Import `library.graphics.flat_location` and put `[flat_location(15)]` on
+each exported stage function. The attribute constructor takes a `u32`.
+The vertex result and fragment input use the selected location. Omitting
+the attribute selects zero. The selected device must support the location.
+The fragment color attachment stays at location 0.
+
+| Tower export | Device interface |
+| --- | --- |
+| [vertex(index: i16, instance: u32, position: ClipPosition*): u32](shaders/location_vertex.tower) | No vertex streams. The two device indices include the draw bases. The four i16 position fields are x, y, z and w. The return is the flat u32 output. |
+| [pixel(flat: u32*): u32](shaders/location_fragment.tower) | Reads the flat u32 and returns packed RGB. The checked fragment backend supplies opaque alpha. |
+
+From the repository root, build the Linux driver and compile both modules.
+The Vulkan 1.1 driver invokes SPIRV-Tools. Both device entries are `main`.
+
+```sh
+bash playground/scripts/build_linux_x64.sh build/location_driver
+s=scaffolding/examples/shader_indirect/shaders
+build/location_driver/towerc "$s/location_vertex.tower" --target vulkan1.1 \
+    --shader-stage vertex --entry vertex -o location_vertex.spv
+build/location_driver/towerc "$s/location_fragment.tower" --target vulkan1.1 \
+    --shader-stage fragment --entry pixel -o location_fragment.spv
+spirv-dis location_vertex.spv
+spirv-dis location_fragment.spv
+```
+
+For a Vulkan project asset, pin each module's byte count and SHA-256 on
+its `VkGpuEntry` and set `varying: VkGpuVarying.FlatWord, varying_location: 15`
+on both entries. The project checks these declarations before creating the
+pipeline and checks the pinned bytes when loading the modules. In a WebGPU
+shader manifest select `entry: "vertex", deviceEntry: "vs"` and
+`entry: "pixel", deviceEntry: "fs"`. Use the normal Playground shader
+compiler with the location library available in its module namespace.
+The project compares the selected entries' checked interfaces before
+creating the render pipeline. Packaged stages obtain their interfaces from
+the verified deployment receipt.
+
+The [qualification record](../../../docs/temporal-opcode-research-journal.md#explicit-locations-on-the-checked-flat-u32-stage-interface)
+identifies the tested modules, adapter, readbacks and development toolchain.

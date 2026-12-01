@@ -177803,3 +177803,17 @@ that binding and regenerating the associated receipts. No release overlay was
 needed for the qualified snapshots. This entry records verification only;
 runtime performance, physical Android and live-origin browser execution were
 outside the measured scope.
+### Explicit locations on the checked flat u32 stage interface
+
+Worker 5871cd97 on host 9 started at `75ba644f`, a descendant of
+`6627726f`. The supplied 7272fc87 archive (`9056fab9…`) and all four
+manifest members passed SHA-256 checks. Its instance vertex and fragment
+use location 0. The retained 720×450 frames exercise first vertex 4,
+first instances 0 and 7, and counts 1 and 3. Their complete images and
+guarded indirect packets are the references for the location-15 runs.
+
+The stage writer previously emitted a literal zero at the varying in both
+target languages. The Vulkan project manifest compared only the varying
+type. The proposed change consumes nominal, staged metadata on the selected
+export and checks the location of the hash-pinned entries at pipeline
+creation. The fragment color attachment keeps its independent location.

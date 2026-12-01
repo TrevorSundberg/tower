@@ -13,6 +13,7 @@ import .library.work_budget_types;
 import .backend.source_session;
 import .backend.session;
 import .backend.text;
+import .backend.disassembly;
 import .library.vector;
 import .library.entity_types;
 import .library.entity_api;
@@ -156,6 +157,12 @@ export fn tw_llvm_wgsl_grid(text: u8*, length: usize, environment: void*, entry:
     return llvm_worker_wgsl(text, length, environment, entry, stage, device_entry, binding, flip_y, &local);
 }
 
+fn wgsl_varying_contract(out: vector(u8)*, entry: WgslEntry*): bool {
+    if entry.varying == ShaderVarying.None { return backend_text(out, "none"); }
+    return backend_text(out, entry.varying == ShaderVarying.FlatU32 ? "flat u32 at " : "smooth f32 at ")
+        && backend_decimal(out, convert(u64, entry.location));
+}
+
 fn llvm_worker_wgsl(text: u8*, length: usize, environment: void*, entry: u8*, stage: u32,
     device_entry: u8*, binding: u32, flip_y: bool, local: WordWorkgroup*): u8* {
     var state = llvm_worker();
@@ -190,11 +197,14 @@ fn llvm_worker_wgsl(text: u8*, length: usize, environment: void*, entry: u8*, st
     defer bytes_dispose(&output);
     // No declaration offset exists when the named export is absent.
     var offset = ~convert(usize, 0);
-    var options: WgslEntry = {name: device_entry, binding: binding, flip_y: flip_y};
+    var options: WgslEntry = {name: device_entry, binding: binding, flip_y: flip_y, ..default};
     var error = emit_word_shader_grid(&program, entry, &output, convert(WordShaderStage, stage), ShaderProfile.WebGPU, &offset, &options, size);
     if error != null { return backend_session_failure(backend, error, offset); }
     if !bytes_push(&output, 0) || !backend_text(&backend.response, "{\"status\":\"ready\",\"wgsl\":")
-        || !backend_json_text(&backend.response, output.data) || !backend_text(&backend.response, "}") {
+        || !backend_json_text(&backend.response, output.data)
+        || (stage != convert(u32, WordShaderStage.Compute) && (!backend_text(&backend.response, ",\"varying\":\"")
+            || !wgsl_varying_contract(&backend.response, &options) || !backend_text(&backend.response, "\"")))
+        || !backend_text(&backend.response, "}") {
         return backend_session_failure(backend, "Cannot allocate WGSL response", offset);
     }
     return backend_session_response(backend);

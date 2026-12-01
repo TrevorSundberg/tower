@@ -27,11 +27,12 @@ export async function packageShaders(dist, names) {
     const outputs = compileShaderAssets(backend, project, requests);
     const sourceSha256 = await shaderSourceDigest(project);
     const modules = [];
-    for (const [i, {path, wgsl}] of outputs.entries()) {
+    for (const [i, {path, wgsl, varyings}] of outputs.entries()) {
       const {stages} = requests[i];
       const key = await moduleKey(compilerSha256, sourceSha256, path, stages);
       const hash = await textDigest(wgsl);
       registry.modules[key] = hash;
+      if (varyings) (registry.varyings ??= {})[key] = varyings;
       modules.push({path, stages, key, sha256:hash, wgsl});
     }
     example.shaderPackage = {target:shaderTarget, compilerSha256, sourceSha256, modules};
