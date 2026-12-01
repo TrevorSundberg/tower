@@ -779,6 +779,43 @@
         "app.js.map"
       ],
       "esbuild": "0.25.12"
+    },
+    "platformProviderQualification": {
+      "assignment": "e6c6808e-f7f7-4db9-9e18-ec22ca4a9ab6",
+      "sourceCommit": "1059b18d14b5b3dc68c140319389962daf14caec",
+      "baseDeployment": "d71bbbd78ca40b9399ca42cca190fd2e288a3cd1",
+      "parentManifestSha256": "4441d40aab6385c3a3bddde88483473e394bef274ad75335d4dcbadb334a34f4",
+      "exactSourceControl": {
+        "compilerProjectSha256": "902ebc5ee9b8dadf010825b6b107bb4e38a640ffa59960164d01359e98addc21",
+        "files": 921,
+        "reactorRecipeBase": "45724efe",
+        "assetPackagerSha256": "a2325784609dfe4daa55597ad3776bc98233a607ea0a85fe1c931aaa449e3b37"
+      },
+      "integratedProject": {
+        "sourceCommit": "8278883c4f1c8fefd63984ea8ad775bba563f761",
+        "files": 923,
+        "sha256": "c416e346add58ec3e2821d52198341d1d980f02b88ca7ee027e66f5bb7f36df2"
+      },
+      "validation": {
+        "runtimeSupply": "d71bbbd78ca40b9399ca42cca190fd2e288a3cd1",
+        "browser": "Chromium 159.0.8154.6",
+        "adapter": "NVIDIA GeForce RTX 4070 Ti",
+        "driver": "595.99.02",
+        "desktopAndPixel7": [
+          "graphics-projects.spec.mjs",
+          "saved vertex edit after reload",
+          "edited Windows descriptor import after reload",
+          "static deployment verifier"
+        ],
+        "desktopCompiler": "edited compiler generation activated",
+        "isolatedProviderIr": [
+          "d3d12",
+          "metal",
+          "vulkan",
+          "webgpu_native",
+          "webgpu_browser"
+        ]
+      }
     }
   }
 }
