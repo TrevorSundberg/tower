@@ -1,0 +1,10 @@
+import tower;
+
+export fn dispatch_header(words: u32*): void {
+    var count = words[3];
+    var groups = (count * 2 + 31) / 32;
+    var rows = (groups + 65534) / 65535;
+    words[0] = groups < 65535 ? groups : 65535;
+    words[1] = rows > 1 ? rows : 1;
+    words[2] = 1;
+}

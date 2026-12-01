@@ -4,7 +4,7 @@ import { decodeBytes } from './host-bytes.mjs';
 // execute in Tower; this adapter supplies explicit project source capabilities.
 // `builtins` is the saved project's library-file collection, not a resolver
 // privilege: .tower/tower.tower follows the same lookup as any supplied file.
-export function moduleInputs(exports, initial = {}, context = {}) {
+export function moduleInputs(exports, initial = {}, context = {}, aliases = {}) {
   const allocate = exports.tw_alloc || exports.malloc, free = exports.tw_free || exports.free;
   const environment = exports.frontend_modules_create();
   let state = {entry:'input.tower', files:[], library:'.tower', ...context, builtins:initial};
@@ -49,6 +49,11 @@ export function moduleInputs(exports, initial = {}, context = {}) {
     setEntry(state.entry);
     accepted = distinct ? next : undefined;
     applied = true;
+  }
+  // Like towerc's --providers binding, these paths belong to this host
+  // instance. They are never restored from an editable project or ZIP.
+  for (const [name, path] of Object.entries(aliases)) {
+    text(name, key => text(path, target => exports.frontend_modules_builtin(environment, key, target)));
   }
   configure();
   function string(pointer) {

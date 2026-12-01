@@ -123962,6 +123962,7 @@ separate from the 20,500 zero-width projection NaN-sign differences. The
 native streaming texture residency fade in
 `26655a915820c757ae0b227a6c7dc739e02ac7eb` is a second explicit
 library.float_bits caller. Draw reported no separate cost measurement for it.
+[Later replay on Draw SDK 971ddae8](#draw-camera-scalar-lowering-on-sdk-971ddae8)
 
 Rendering checked the fetched Tower main at `a580e70a` and the pinned
 compiler hash `7430bdb39f73b285687fedb2945d370eaf51d2cc2fa289e5e0041cc15ad1b896`.
@@ -178580,6 +178581,16 @@ each width. The rejected batch preserved generation 2 and the accepted
 four bytes. This integrates the reproducer and identifies the next runtime
 change. The two-import watch still cannot publish an ordered stdout snapshot.
 
+### Indexed dispatch header on rendering worker 12
+
+The initial pull of canonical main at `82a9a419` conflicted with ten
+unpublished local commits in the older Playground checkout. The worker
+aborted that rebase and used a separate main checkout of the fetched tip.
+The ordinary Linux bootstrap built the base driver on the RTX 4070 Ti host.
+Foundation for the reported ternaries assigns a local through a bound
+operand on both edges. A storage load may occur inside either arm. The
+planned lowering keeps assignments and loads in the originating block,
+allocating device function storage only for reassigned u32 declarations.
 ### Shader imports, in-memory creation and reload without temporal execution
 
 **Status at eaaf2a0f.** The indexed compute application already calls the
@@ -178612,6 +178623,8 @@ and Metal can consume a library from memory. Keep JavaScript at the WebIDL
 boundary. This shader interface needs no JSON parser or authored sidecar.
 [Vulkan module creation](https://docs.vulkan.org/refpages/latest/refpages/source/VkShaderModuleCreateInfo.html) ·
 [WebGPU module creation](https://www.w3.org/TR/webgpu/#shader-module-creation)
+
+The [generic target request](#requesting-a-compiled-symbol-for-another-target) below refines the static selection proposal.
 
 **Static selection and shared code.** Prefer an explicitly selected declaration
 at the use site, e.g. a shader-entry request for `perspective` or
@@ -178743,3 +178756,368 @@ The indexed editor used one (1,1,1) dispatch and a 16-byte binding into a 28-byt
 Three paired stock runs followed one excluded warm-up, using fresh Chromium processes, one graphics worker and the same Xeon E5-2676 v3 host (24 visible logical processors, CPU quota 11.52). Median worker time was 1708.6 ms on the indexed parent and 1719.0 ms on the combined distribution. Median elapsed process time was 2.61 and 2.69 s, CPU time 1.37 and 1.47 s, and peak RSS 132148 and 131952 KiB. All stock captures matched. These are compile-and-deliver timings. The browser runs supplied no GPU timestamp or native sanitizer result. An adapter lacking the optional feature remains untested.
 
 The full deployment verifier passed all 186 loopback assets and reported zero desktop and mobile browser errors. The focused four-case editor run passed result-pane selection across refusal/cancellation and compiler operation-edit fallback to a full rebuild on both profiles. Fourteen Node checks passed. A separate serial build from the editable recipe used no saved objects. Every generated object matched its shipped first-edit hash and size. All three linked editor outputs matched the four-worker Chromium build, with hashes and sizes in `qualification/serial-project.log`. The stripped CMake release images have the distinct recorded installed hashes. These are functional equivalence checks across worker counts. During qualification, the public source acquired a separate dispatch-header compute profile and editor changes. The combined hardware captures identify source `01a73896` and Pages `9cdf1b71`. The public site still reported Jenkins build `80015c29`; publication and hosted/Jenkins verification of this overlay remain with the rendering manager.
+### Draw camera scalar lowering on SDK 971ddae8
+
+Draw report `217e3480-3898-4811-8975-66fa68e0dc86` follows
+`4bd6d246-73fa-44e6-9c4c-410e30aef461` on the existing
+`draw-hardware-scalar-float/v1` dependency. Rendering independently verified
+the Linux x64 bootstrap and its resource manifest at Draw's pinned SDK
+`971ddae82ad26db14478822fa16ba48fc04963ea`. The executable SHA-256 was
+`45cf8ad49f7f419825f096068183ea3b49ed9b865b6a8373621264d739926f3e`.
+
+Using that bootstrap on Linux, we compiled the published `update32` and
+`update64` exports with `--library --jobs 1 --target <triple> --emit llvm-optimized`.
+Both evaluate `(a + b) / convert(T, span)` with a `u32` span. Under default
+lowering, all six optimized bodies called strict helpers for addition, integer
+conversion and division, in order. [Published two-export fixture](https://github.com/TrevorSundberg/tower/blob/fc7c4956bc261d5a321fb6ea69c970d0d50fb1c0/scaffolding/tests/rendering/draw_hardware_scalar_float_v1/update.tower)
+
+| Target | Same command with `--float-lowering hardware` |
+| --- | --- |
+| `x86_64-unknown-linux-gnu` | `u32` to `f32` emitted LLVM `uitofp`. The `f64` conversion and both widths of add and divide still called strict helpers. |
+| `x86_64-pc-windows-msvc` | Driver exited 1 and reported that hardware float lowering requires an x86-64 Linux GNU target. |
+| `wasm32-unknown-unknown` | Driver exited 1 with the same target restriction. |
+
+Draw reported that production C/Wasm and Tower/Wasm agreed on all 89 camera
+words in each of 1,032 frames. Its earlier EPYC 7302 camera-update medians
+were 0.205 µs for C and 8.076 µs for Tower on native x64, and 0.437 µs for C
+and 8.745 µs for Tower on Wasm. Those times cover the whole camera update,
+including Draw's explicit float helpers. They do not isolate the cost of this
+expression or measure frame presentation. This replay inspected compiler
+output only. The dependency remains open pending a published mode that meets
+Draw's scalar arithmetic and numeric requirements on native and Wasm.
+
+### Requesting a compiled symbol for another target
+
+The proposed operation takes a bound Tower declaration and a requested target.
+Use the same nominal attributes and target descriptions as provider selection.
+The declaration and its reachable dependencies determine which implementations
+are legal. The caller can leave target details to its build configuration or
+supply them explicitly. Today the driver supports `[provider_for(...)]`
+catalogs and `--emit shader`. The in-language operation below is a design,
+with its spelling open. [Existing provider selection](attributes.md#target-provider-catalogs)
+
+| Request from the application | Expected result |
+| --- | --- |
+| Request `shader` for the imported `perspective` vertex entry | The configured graphics provider supplies the target defaults. Browser WebGPU requests WGSL, Vulkan requests SPIR-V, D3D12 requests the matching DXIL stage profile, and Metal requests a library for the selected Apple SDK. |
+| Explicitly request Vulkan-profile SPIR-V for the same entry in a WebGPU application | Produce a typed SPIR-V artifact when the compiler has the required emitter and tools. The application may retain or export those bytes. Passing it directly to the WebGPU shader constructor gives a format mismatch. Request WGSL or an explicit supported translation to use that constructor. |
+| Request an AArch64 Linux object for an imported function from an x86-64 application | Resolve the function and its imports for AArch64 Linux. The x86-64 program can package or transmit the object. A local x86-64 call to the function requires its own x86-64 variant. |
+
+Explicit fields take precedence over defaults. Resolve missing fields from the
+consumer's selected target and provider where compatible. Diagnose an ambiguous
+partial request with the missing choice (for example the ABI for an ARM object).
+A known artifact format remains meaningful even when the calling application
+cannot execute it. Reject an unsupported producer with the missing backend,
+capability or tool. Check compatibility with the device or execution ABI at
+the point of use. [WebGPU shader module descriptor](https://www.w3.org/TR/webgpu/#dom-gpushadermoduledescriptor-code)
+
+Static imports, editable script imports and the runtime compiler should issue
+the same dependency query. Key code generation by the declaration and its
+observed dependencies, fully resolved target, output kind, entry contract,
+numeric policy and compiler/toolchain identity. Equivalent inferred and
+explicit requests can reuse one artifact. A CPU body is emitted when a CPU
+consumer requests it. First tests should request both WGSL and SPIR-V from
+one browser project, verify the mismatch at consumption, and package a
+cross-compiled ARM object from x86. Edit a shared helper and check that its
+requested variants invalidate while unrelated artifacts remain reusable.
+Shader creation continues to consume code already in memory.
+
+### Default scalar floating-point instruction selection
+
+Prefer hardware instructions by default wherever the selected target can
+produce Tower's specified bits and traps. Keep the strict implementation as
+the reference and for operations that still need it. On SDK `971ddae8`,
+`--float-lowering hardware` uses ordinary LLVM `fcmp`, `uitofp` and
+floating-width casts. LLVM selects the target instructions. Tower currently
+admits that mode on x86-64 Linux GNU. Add and divide still call helpers in
+the tested native and Wasm scalar fixture. [SDK replay](#draw-camera-scalar-lowering-on-sdk-971ddae8)
+
+We checked why setting the existing flag globally would change observable
+behavior. We compiled the pinned `scaffolding/tests/f32_lowering.tower` as
+a Linux x86-64 library, once per explicit lowering mode, with one worker.
+LLVM 19 emitted `cvtsi2ss` for the hardware `f32_from_u32` conversion.
+We linked each object with LLD, using the pinned runtime for strict mode,
+then called the exports on one thread with dynamic input 16,777,217.
+Under glibc `FE_TONEAREST`, both returned bits `0x4b800000` (16,777,216).
+Under `FE_UPWARD`, strict returned `0x4b800000` and hardware returned
+`0x4b800001` (16,777,218). The caller restored its initial rounding mode.
+[Numeric contract](floating-point.md#native-scalar-lowering) · [LLVM floating-point environment](https://llvm.org/docs/LangRef.html#floating-point-environment)
+
+The default should select per operation and execution target. Preserve
+ties-to-even, signed zero, subnormals, canonical arithmetic NaNs and
+conversion traps. Keep reassociation and contraction disabled. Account for
+foreign callers' floating-point settings at the boundary and measure that
+cost. Check emitted instructions and compare result bits across the ordinary
+native, Wasm and staged paths. Shared-pool assignment
+`5af47ec4-8b15-4692-8e3a-344cf002bd22` covers implementation and measurement.
+The rounding probe was a correctness check. This journal change does not
+change the shipping compiler default.
+
+### Guarded word transform on the staged desktop and mobile Playground
+
+Worker receipt `477a9126-b1dd-4320-9472-67c81ec7076d` returned a checkout
+already reachable from main at `b1f6cec3`. The manager verified all 304
+listed evidence members in the collected archive (SHA-256
+`0d7c2e348becd8a967b697b292e8d7954e97d0d8f3f14f7c3d7a6e65dacd5815`).
+We compared the raw browser replies and saved readbacks against the four
+inputs from the prior `d77f6d55` archive. The two loopback distributions
+were Pages commits `989ba281` and `014d037a`. Slot 9 ran Chromium
+159.0.8154.6 on a physical RTX 5070 Ti with desktop and Pixel 7 emulation.
+
+Across stock, edited, restored and saved/reopened executions, all 68 GPU
+readbacks matched the full 304-byte reference, including nine transformed
+words and both guard regions. Each recorded one dispatch of nine workgroups,
+one submission and completion before readback. In all 17 malformed runs,
+the worker reported byte offset 71 in `transforms.tower` with zero GPU
+submissions. Valid stock, restore and reopen used the packaged shader. Each
+valid edit compiled it once. The separate desktop executable link reported
+unresolved `gpu_begin_commands` for COFF and ELF. These browser execution
+results do not qualify that link or physical Android.
+
+The indexed project archive is a separate fixture. Using the Playground
+importer and registry verifier from distribution source `bc30376e`, the
+manager opened the exact 508,544-byte `indexed-words.zip` from `014d037a`
+(SHA-256 `b97a9d7f3c491d45abe24604d104beb68aaa982ed4e14e6c03b6e74ecfde1fd0`).
+Its checked `scatter_words` entry uses group 3, binding 23. Its generated
+WGSL matched the registry digest
+`c421dd9f113e80daff3db91193973a84985e3374f60e7bb25cf9c6722be5e9ec`.
+This independently confirms the substantive staged result in the worker's
+supplemental report. The collector supplied the original archive above.
+
+At manager review the public HTTPS catalog still listed 18 entries, omitted
+`example:gpu_compute` and returned 404 for the indexed archive. The live
+Jenkins receipt identified `80015c29c20bd3e6584ac7f3d31cfd93ba44ae14`,
+archive `a758624142b7ece10bbcf4d5d1b41ab04decbc07d0cec190e70d1923da341045`.
+Pages runs 46707118628 and 46710562842 completed preparation and skipped
+publication. The per-revision delivery receipt for `124225b9` required
+authentication (HTTP 401). The hosted edit/reopen check awaits delivery of
+a catalog containing the project. The independent shared-pool assignment
+`09e15d50-2ad4-4997-8883-b65d0188749a` takes the first static compiled-symbol
+request for the indexed compute entry. This review changed only the journal.
+[Pages run](https://github.com/TrevorSundberg/tower/actions/runs/46710562842) ·
+[Live build receipt](https://tower-lang.org/kinmen-build.json)
+### Dispatch header release and completed device comparisons
+
+Assignment `2538144e-38ad-4202-9aab-f3535a611b26`, rendering host 12.
+The base compiler at `eaaf2a0f` refused the literal quotient and division-free
+ternary independently on both offline targets. [Source, build and replay commands](../scaffolding/examples/shader_compute/dispatch_header/README.md)
+
+Implementation `bc743d83ef9438492d457d0cd6b39412c22de906` rebased the first
+candidate from `82a9a419` onto `eaaf2a0f`, including the concurrent flat varying,
+workgroup, editable indexed shader and native binding changes. The worker
+repeated the clean build, driver and device qualification on that revision.
+A local merge at `820f58f5` brought in the journal through `d6caf4de`.
+No compiler input changed in that merge. Manager publication remains pending.
+
+The shared emitter accepts division on the indexed u32 path when the checked
+right operand is a nonzero literal. Its new scan follows the checked entry's
+blocks and collects reassigned u32 declarations by binding identity. Only these
+locals need function storage. SPIR-V reserves the slots in the entry block.
+Initializers, loads and stores execute at their checked source positions on both
+targets. Both stages use the same ordered predicate and branch-opening helpers.
+Each block restores its value and pointer binding prefixes on exit. The emitter
+borrows the checked entities synchronously and frees the per-call slot table
+after the last read. A bool comparison already materialized in a local is read
+once. Early returns inside indexed branches receive an explicit diagnostic.
+
+Two clean four-lane builds from the checked-in Linux bootstrap used Debian
+19.1.7 at the standard LLVM path and reproduced the complete installed tree.
+The pin SHA-256 was `022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`.
+The first rebuilt candidate and baseline overlapped on separate frozen trees.
+The isolated repeat took 34.47 s wall and 78.17 s CPU. The release executable
+is 2,463,296 bytes with SHA-256 `ca9372a188935312d31cc9946cc15ac922828c846cd9ed2da3c47336e7b8d978`
+and runpath `/usr/lib/llvm-19/lib`. Tower's `package_bootstrap` included the
+LLVM license from gitlink `1e57ee22`, source hashes, build command and dependency
+record. All 104 checksums passed after extraction to a new location. The
+ordinary `--emit shader` CLI used the extracted compiler and extracted catalog,
+with both one and four workers. [Reader archive, 3,405,312 bytes, SHA-256 54f726bffc709c0eada5ba315f7ea62acdfdefadba39df3557c1dc3a092065da](../distributions/bc743d83-linux-x64.tar.gz)
+
+The accepted source file has SHA-256 `53767b6fd6a151e04a09bee445e692e00b4bf84ab00d76483f33b2f024e10c84`.
+SPIRV-Tools validated the 1,164-byte SPIR-V 1.3 module for Vulkan 1.1.
+Reflection shows one storage buffer with array stride four at 3:23 and a
+1×1×1 entry. Disassembly shows two OpUDiv, OpULessThan, OpUGreaterThan and two
+OpSelectionMerge/OpBranchConditional pairs. The 723-byte WGSL has two unsigned
+quotients and separate if/else assignments. The branch-effect control captures
+the destination before selecting an increment on word 7 or 5, reads the old
+value, and performs a nested conditional after the joined store. Both modules
+and manifests were byte-identical across worker counts. Literal divisors 1
+and UINT32_MAX and a standalone minimum compiled. Zero and runtime divisors
+failed explicitly on both targets and left accepted artifacts intact. Both
+Tower interpreters trapped on the deliberate zero. Scalar compute, perspective
+vertex and fragment packages and both raw SPIR-V nested fragment variants
+retained their base module bytes and applicable manifests.
+
+| Execution scope | Completion and observation |
+| --- | --- |
+| Native CPU | Linked Tower shader and independent widened/masked oracle matched for both 160-case batches. All five supplied headers matched, including count. At `7ffffff0` and `7ffffff1` the headers start with (65535,2049,1) and (0,1,1). Sixteen fixed counts repeat with different tails. The 128 other counts are distinct, including 55 with the top bit set. |
+| Linux Vulkan | Discrete NVIDIA RTX 4070 Ti, 10de:2782, UUID `baab6791a76b95400c20849e9156e6ff`, driver 595.99.02, queue family/index 0/0. Each batch reused the pipeline, descriptor set and storage allocation for 160 single-workgroup dispatches in one command buffer and submission. Fence signaled before both coherent mappings. Synchronization validation reported zero warnings or errors. |
+| Chromium WebGPU | Headless shell 159.0.8154.6, Dawn Vulkan, NVIDIA 0x2782, driver 595.99.02, fallback=false. Granted limits were 4 bind groups and 1000 bindings per group. No shader messages or scoped validation error. One queue submission per batch, completed before mapping. |
+
+Each dispatch bound **all 256 storage bytes**. The downstream command copied
+**16 bytes** from storage offset 0 into indirect offset 8. Separate readback
+captured all storage bytes and all 32 destination bytes. The two guards span
+eight bytes apiece. Every comparison covered the count, the live list, the
+copied count and both guards. Input SHA-256 was
+`a6fe0a4da24c1ebd48e118c54f6dbf73ca25f3945922929cdef7e9fd1ce221f9`.
+All three scopes reproduced `0f4a5d2c7a94547750a2572aa226ce9c1a8aac674d6440b660e11c447e1c72da`
+for the 46,080-byte header batch and
+`f086235374c8fb6dafdf264bab4afe68a7d4b8d3f550fa28a64eb3d714a5f70e`
+for the control. This is a compute and copy test. Draw owns physical renderer
+integration. The offline browser shader was compiled by real Chromium. No
+browser compiler reactor or pixel surface was part of this qualification.
+
+The first Vulkan harness released an empty descriptor set layout before
+binding the pipeline. Validation also reported a deprecated setting and an
+instance function query in the older loader. The caller now holds the empty
+layout until pipeline retirement. The successful run used the matched 1.4.335
+loader/layer and `VK_LAYER_VALIDATE_SYNC=1`. Chromium's first display refused
+the connection and provided no adapter. A worker-owned Xvfb supplied the
+display for all successful WebGPU runs. The large batch amortized startup and
+submission. One versus 160 header records took 0.18/0.15 s for the Vulkan
+process and 0.70/0.81 s for Chromium with its controller. Those single wall-time
+samples include startup and readback. There are no GPU-only timings.
+
+On the AMD Ryzen 5 5600X (6 cores, 12 visible CPUs, 11.52 CPU quota), GNU
+time measured fresh compiler processes with warm input files, one warm-up and
+three samples per width, alternating base and successor on common inputs.
+The larger input includes 512 additional checked functions. All samples
+verified the module and manifest. Median Vulkan package measurements follow.
+Full WGSL runs, voluntary and involuntary context switches, heap and timing
+logs are in the packet.
+
+| Input | Jobs | Wall s, base / successor | CPU s, base / successor | Peak KiB, base / successor |
+| --- | ---: | --- | --- | --- |
+| Indexed arithmetic | 1 | 0.33 / 0.33 | 0.33 / 0.33 | 77608 / 78116 |
+| Indexed arithmetic | 4 | 0.36 / 0.35 | 0.36 / 0.36 | 83412 / 81204 |
+| Larger indexed input | 1 | 0.39 / 0.38 | 0.38 / 0.37 | 87140 / 87320 |
+| Larger indexed input | 4 | 0.39 / 0.39 | 0.41 / 0.41 | 91136 / 91064 |
+| Dispatch header, successor only | 1 / 4 | 0.33 / 0.36 | 0.33 / 0.36 | 77876 / 83436 |
+
+At four workers the Vulkan header median recorded 487 voluntary switches
+versus 5 at one worker. These package runs show no multi-core speedup. The
+serial WGSL arithmetic control used 663448132 / 663450923 cumulative heap
+bytes and peaked at 25936366 / 25936513 bytes (base / successor). The header
+used 663891443 cumulative and 25936867 peak bytes. These counts include the
+whole compiler process. No per-worker idle-time attribution was collected.
+
+LLVM 19 ASan with leak checks and TSan instrumented driver, CLI host and
+worker transport units. The maps identify `host.a(runtime-allocate.o)` and
+`host.a(tower_work_host.o)`. Checked sites include `compute_expression`.
+Four-worker Vulkan header and WebGPU effect-control compilations reproduced
+the validated bytes and manifests. TSan's PIE executable failed twenty times
+at the pre-main personality request. With a non-PIE link, the header passed
+on its first launch and the control on its sixth. The five failed control
+launches are recorded separately. LLVM's bounds-checking pass added trap
+sites in the driver and both four-worker controls passed. Source-language
+UBSan, vendor GPU internals and Chromium runtime instrumentation remain
+unverified. Raw evidence includes the failed attempts, link maps, complete
+instruction streams, shader manifests and buffers.
+
+### Manager replay of the indexed dispatch-header compiler
+
+Receipt `2538144e-38ad-4202-9aab-f3535a611b26` includes the implementation
+and release bundle inside the evidence archive. The manager verified its 327
+indexed files (archive SHA-256
+`342843cca86714659913c7db889d27d87fd7efd9cf4f4acb3e5fea27435bd9ef`),
+the bundle prerequisites, the distribution archive against its Git blob,
+and all 104 installed checksums. The Linux development compiler at
+`bc743d83` accepts division by a nonzero u32 literal and lazy conditional
+word assignments. [Compiler archive](../distributions/bc743d83-linux-x64.tar.gz) ·
+[Source, reproduction commands and module hashes](../scaffolding/examples/shader_compute/dispatch_header/README.md)
+
+With the extracted Linux compiler and its adjacent resources, one worker
+and SPIRV-Tools 2023.1, both fixture entries reproduced the worker's WGSL,
+Vulkan SPIR-V and manifests byte for byte. SPIR-V validation passed for
+Vulkan 1.1. On each target, a zero divisor and a divisor read from storage
+returned the documented error and preserved the previously written module
+and manifest. The earlier Draw `cloud_repair_prepare` source also compiled
+through both package commands with logical asset `words`, group 3 binding 23
+and workgroup size 1. Its SPIR-V and WGSL hashes were
+`daa60d8c6c3476d1cefc2269fb55dd1893dc2c470882789db7e64ba5246fc4a9` and
+`51f64580f78209f644f5b83f32deca0ffa050f82f4a3b2793a8b96d4a7679738`.
+
+From each raw input packet the manager recomputed the expected storage words,
+16-byte copy and indirect-buffer guards. All 46,080 bytes in each of the
+header and branch-effect batches matched the CPU guest and both GPU readbacks.
+Slot 12 ran the 160 cases per batch on Vulkan and Chromium WebGPU on the RTX
+4070 Ti. The fixture produced and copied dispatch arguments. Running Draw's
+consumer and qualifying interactive compilation in the shipped Playground
+remain separate checks. The installed browser reactors retain their existing
+build-source identity.
+
+### Focused editor regression for a retired compute error
+
+Assignment `a125b912` starts at `eaaf2a0f`. All four required inputs in the `dc04b6b2` manifest and its evidence archive verified by SHA-256. The retained desktop control ties the retired interpreter's byte-256 error to worker 66, request 37. Before and after that delivery the new Bound panes contained 6432 and the same five instruction documents. The regression will open the ordinary compute project, change its CPU expectation, hold the Graph readback and run Bound once. The historical 28 switches already cover the broader matrix. The initial public receipt here identifies `80015c29`, a descendant of `39fef0a2`.
+
+The registered [graphics project test](../playground/tests/browser/graphics-projects.spec.mjs) uses Open, Execute and the project picker. It builds a source ZIP from the ordinary example and editor libraries by default. `TOWER_TEST_COMPUTE_ZIP` selects the archived ZIP for replay. The shared worker probe calls native `mapAsync(READ)` and holds its delivery to Graph. Fast and LLVM show the real mismatch while Graph is held. The probe retains the submitting worker and request ID, reads the physical device from the staging buffer's creator, and observes the retired terminal reply. The Bound check reads full CodeMirror documents and samples the visible canvas.
+
+On host 10, Chromium Headless Shell 159.0.8154.6 and Playwright 1.65.1 used the existing Linux Vulkan flags on a GeForce RTX 4060 Ti, driver 595.91.07. Each run used one Playwright worker, both host timing locks and a fresh browser context. The Ryzen 5 9600X had 6 cores, 12 logical CPUs and an 11.52-CPU quota. From `playground`, `TOWER_TEST_URL=https://tower-lang.org npx playwright test graphics-projects.spec.mjs -g 'a retired compute readback error' --workers 1` passed with the default fixture (desktop 6.458 s, Pixel 7 emulation 7.159 s). The final exact-ZIP replay took 6.605 s and 6.594 s respectively, 14.18 s whole invocation, 8.66 s user, 2.70 s system and 402,440 KiB peak RSS reported by GNU time. These are instrumented UI test costs. The change only affects browser tests and adds no application or native memory-management path.
+
+Both final profiles observed `map pending`, then presentation, then destruction of the held device. Request 11 on the held Graph worker returned the byte-256 error and the archived 304-byte CPU packet after all three Bound receipts for request 17. Current stdout was `6432\n` on each backend with no visible alert. All five document hashes matched the historical Bound control. The visible red, blue and clear probes matched it as well, and each viewport's complete screenshot matched before and after release. The configured draw devices and the compute readback device had a false fallback bit. The public receipt and deployment manifest were byte-identical before and after, at revision `80015c29c20bd3e6584ac7f3d31cfd93ba44ae14`, archive digest `a758624142b7ece10bbcf4d5d1b41ab04decbc07d0cec190e70d1923da341045`. Direct downloads of app, execution worker and compressed LLVM matched that manifest.
+
+The first run reached “WebGPU adapter unavailable”. Vulkan could not obtain `vkCreateInstance` and the NVIDIA ICD could not load `libEGL.so.1`. Unpacking Debian's `libegl1` into the private browser library path restored the discrete device with the original suite flags. For sensitivity, a browser-local mutation of the frozen app's retirement handler copied the actual retired error into the current Graph stdout. A page-scoped route did not exercise the mutation. With the browser-context route the otherwise successful run exited 1 at the after-release Graph assertion, showing the byte-256 error in place of 6432. The restored test passed on both profiles. Historical releases retain their earlier qualification. This run covers one physical adapter and mobile emulation.
+
+Manager review verified the 79 hashes in the worker packet and compared the before/after Playwright attachments for both viewports. The late readback belonged to Graph request 11 and the completed draw to request 17. The negative control failed its Graph stdout assertion. The checked site identified revision `80015c29`. This change adds test coverage to that existing runtime behavior.
+
+### Shader package provider binding in the source path audit
+
+Jenkins #216 stopped in the owned-source import audit at the perspective entry. On the merged sources a focused Node run failed at the same Tower assertion, byte 1552, for the grid WebIDL entry. Both package recipes supply the graphics provider catalog. The driver binds `selected_provider` to the selected module's actual path through `frontend_modules_builtin`. The audit had supplied ordinary source files and the generated native registry but no package binding.
+
+The audit now gives those two entry files a distinct parser instance with the same host binding to `library/graphics/providers/webgpu_browser.tower`. Every import still goes through Bedrock and its dependencies must exist in the input inventory. Ordinary files use the original parser. The module alias is an explicit host creation option. The project archive cannot set it.
+
+Node 24.22.3 ran the same path assertion with public reactor SHA-256 `e1ebccbea01cb094adccad69522a4613a265ad251fb6031eda48fac2b2ec5225` and the existing generated native registry. The control stopped after 3.01 seconds. With the binding, the complete audit passed in 4.44 seconds. The project-upgrade case and all 14 module-resolution cases passed. A deliberately missing provider still failed at the grid entry. A second control added an unconfigured sibling of the perspective entry with the same import and failed at that sibling. These timings cover different amounts of completed audit work. CI folded assignment 37693654 into the #217 repair da0c3b6e. Full Jenkins and public deployment verification belong to the containing revision.
+
+### Bracketed stdin edits in the one-file Temporal Base64 project
+
+Assignment `edeb0b9b` exercised editor `d6caf4de97b9238ba56176fa605469468de0782d` with the existing reactor distribution `014d037a77fde057e580b0182f11334864c0e1ce`. The editor and worker JS came from the assigned checkout. The stock catalog's sole file matched [main.tower](../scaffolding/examples/base64/main.tower) byte for byte (SHA-256 `2e33d65f05510a2af833de8421711449524e1b90d9b0181fb17e181f8df7ffa1`). The portable and shared Graph/Fast reactors and the history module identify source `db5cf1354e942fadf91fab680f5fe15916772421`. The LLVM reactor identifies `bc30376e7c3088e06c3cb3d59f24064e2c68535a`. The evidence includes both manifests and hashes of the actual browser inputs.
+
+With automatic execution off and Graph source tracing on, Chromium submitted each replacement in one input event. A second Execute repeated the edited input without another event. A fresh browser context supplied an independent cold control for the edited value. Each pane matched both the corresponding cold stdout and Node's Base64 encoder. The table gives counts observed separately in each of Graph, Fast and LLVM. The last column counts all source decorations for each selected Graph encoder invocation, including offscreen text and branch entry widgets.
+
+| Request | Stdout | Entered / reused | Body loads / stores / replayed stores | Graph marks in input order |
+| --- | --- | --- | --- | --- |
+| Cold `ABCcatcatdogXYZ` | `QUJDY2F0Y2F0ZG9nWFla` | 5 / 0 | 35 / 20 / 0 | 62, 62, 62, 62, 62 |
+| Cold `ABDcatcatdogXYW` | `QUJEY2F0Y2F0ZG9nWFlX` | 5 / 0 | 35 / 20 / 0 | 62, 62, 62, 62, 62 |
+| Edit to `ABDcatcatdogXYW` | `QUJEY2F0Y2F0ZG9nWFlX` | 2 / 3 | 14 / 8 / 12 | 62, 0, 0, 0, 62 |
+| Repeat | `QUJEY2F0Y2F0ZG9nWFlX` | 0 / 5 | 0 / 0 / 20 | 0, 0, 0, 0, 0 |
+| Restore | `QUJDY2F0Y2F0ZG9nWFla` | 2 / 3 | 14 / 8 / 12 | 62, 0, 0, 0, 62 |
+
+A separate browser run copied the five actual return values of the [history admission call](../scaffolding/host/stream_history.tower) at each engine's existing import boundary. The input triples in order were `ABD, cat, cat, dog, XYW` on edit. Each engine returned `0,1,1,1,0` on edit and restore, and `1,1,1,1,1` on repeat. The two equal triples occupied separate history ordinals. Graph encoder calls 32, 47 and 62 had zero marks on both edit and restore. The observed and ordinary runs agreed on the panes, complete encoder decoration sets and history receipts after removing the observation field. Each history reported 3,488 retained bytes.
+
+The changed stdout characters were `D → E` at byte 3 and `a → X` at byte 19. The older snapshot UI from `ab93e7eb` marked exactly those characters in all three panes and cleared them on repeat. With identical reactor bytes and the assigned editor JS, Graph marked the five individual writes and Fast and LLVM displayed plain stdout. Repeating with the matched `014d037a` runtime set gave the same current behavior. On edit and restore Graph marked [0,4), [4,8), [8,12), [12,16) and [16,20) with five distinct leaf invocation IDs, 29, 44, 59, 74 and 102. The repeat marked the same intervals with IDs 16, 31, 46, 61 and 76. On both cold inputs the trace reported 30 omissions, so the worker withheld output marks. The three retained traces reported zero omissions. These reactor builds map the encoder body. The returned platform write calls have null source sites. The later formatter's driver and I/O source locations remain a separate qualification.
+
+At the Tower boundary the driver calls `write_group` for every group, including a replay hit. Each accepted four-byte `platform_write` therefore has its own interval in the worker receipt before the pane paints it. No step joined the two changed bytes into a spanning interval. The measured behavior agrees with the editor's [write-highlighting contract](../playground/README.md#temporal-base64), so the change is confined to the [browser regression](../playground/tests/browser/source-trace.spec.mjs) and this record.
+
+Host 9 used an Intel Core i7-12700KF, CPUs 0–19, quota 9.6 CPUs, Node 24.22.3, Playwright 1.65.1 and Chromium 159.0.8154.6. One browser job ran at a time under the host timing lock. The four ordinary desktop/Pixel 7 emulation probes over the portable and shared profiles each ran five requests in two fresh contexts. Wall time was 5.54–5.96 s, user CPU 1.83–2.41 s, system CPU 0.54–0.70 s and maximum child RSS 179,916–200,224 KiB. These are functional probe costs. Production code and its allocation, concurrency and sanitizer scope are unchanged. Eight selected Base64 browser cases passed. After binding the new assertion to the individual write IDs, the four bracketed cases passed again. From the workspace root, with the matched site served locally, run `playground/node_modules/.bin/playwright test --config=playground/playwright.config.mjs source-trace.spec.mjs -g 'between two stdin edits' --workers=1`. The host packet contains both source freezes, commands, per-request worker traces, DOM marks, individual admissions, verification and resource logs. Hosted release qualification belongs to its existing assignment.
+
+### Typed D3D12 GetDesc in the Playground shader and script caches
+
+Rendering receipt `dda0624b-2fc0-4a82-9ab6-d4e615dcbbda` qualified the existing
+[Pages tree at 014d037a](https://github.com/TrevorSundberg/tower/tree/014d037a77fde057e580b0182f11334864c0e1ce).
+The manager checked all 119 evidence checksums and all 185 Git manifest assets.
+The ordinary builtin and the copy in `compiler/project.json` both contain the
+typed D3D12 binding at SHA-256 `a52b88184313835ffd30bdf2499a539f2efc6b5ebea10c35c643d151c46dbdd3`.
+All 90 builtin sources match their editable copies. The catalog has 19 projects,
+including `gpu_compute`. The recorded build sources are reachable from main.
+
+Slot 12 replayed both release packagers. Replacing only the binding made the
+four prior Pages graphics projects, three prior hosted graphics projects and
+both prepared-script cache keys miss. With the matched release, stock,
+restored and reopened graphics used zero shader compilations on Graph, Fast
+and LLVM. Editing the indirect count, the vertex colors and the perspective
+red value caused 5, 2 and 2 compilations respectively on each backend.
+The manager decoded all 26 screenshots from the second run, checked the
+sampled indirect and bound colors and the full 64×32 perspective frame hashes,
+and checked one submission per backend per Execute. All three prepared script
+executions printed 1, 20, 4 and 99 in order in both profiles. The desktop and
+Pixel 7 profiles ran on the same RTX 4070 Ti in Chromium mobile emulation.
+The evidence archive SHA-256 is `232835f3b2b619a03b524d7cf2af4b833d159100abdcf41b725dacc9f514b51a`.
+
+At manager review, the public receipt identified `80015c29` and archive
+`a758624142b7ece10bbcf4d5d1b41ab04decbc07d0cec190e70d1923da341045`.
+The served binding digest began `c7302572` and matched the public manifest.
+The Pages workflow for `62c23eb2` skipped publication. Public qualification
+requires a Jenkins-delivered archive containing the typed binding. This
+journal change reuses the qualified Git distribution and changes no runtime
+assets. Shared-pool job `1399a79a` takes the next independent Vulkan task,
+creating vertex and fragment modules from caller-supplied shader bytes.
+[Pages run](https://github.com/TrevorSundberg/tower/actions/runs/46712886141) ·
+[Live build receipt](https://tower-lang.org/kinmen-build.json)

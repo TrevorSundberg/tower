@@ -1,0 +1,23 @@
+import tower;
+
+// Changing the same storage through a different index would expose either
+// speculative arm evaluation or a second evaluation of the destination.
+export fn branch_effect(words: u32*): void {
+    var count = words[3];
+    words[words[7]] = count < 2147483648 ? words[7]++ : words[5]++;
+    words[1] = count / 7;
+    words[2] = count >= 2147483648 ? (count > 4294967280 ? words[5] : words[4]) : words[6];
+}
+
+export fn zero_divisor(words: u32*): void { words[0] = words[3] / 0; }
+export fn runtime_divisor(words: u32*): void { words[0] = words[3] / words[4]; }
+
+export fn lesser(words: u32*): void {
+    var count = words[3];
+    words[0] = count <= words[4] ? count : words[4];
+}
+
+export fn quotients(words: u32*): void {
+    words[0] = words[3] / 1;
+    words[1] = words[3] / 4294967295;
+}
