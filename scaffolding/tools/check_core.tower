@@ -73,7 +73,9 @@ fn core_check(root: u8*, build: u8*, compiler: u8*, sdk: u8*): i32 {
     status = core_check_run(&args); if status != 0 { return status; }
     if !wasm {
         if !core_check_command(&args, "ctest") || !tool_process_argument(&args, "--test-dir")
-            || !tool_process_argument(&args, build) || !tool_process_argument(&args, "--output-on-failure") { return failure; }
+            || !tool_process_argument(&args, build) || !tool_process_argument(&args, "--parallel")
+            || !tool_process_argument(&args, jobs) || !tool_process_argument(&args, "--output-on-failure")
+            || !tool_process_argument(&args, "--no-tests=error") { return failure; }
         return core_check_run(&args);
     }
     var runner: ByteBuffer = default; defer bytes_dispose(&runner);

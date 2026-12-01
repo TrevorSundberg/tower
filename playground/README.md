@@ -1031,6 +1031,13 @@ pass the full Linux build continues through WASI, bootstrap IR/object agreement,
 linking, Node, Playwright and deployment validation.
 See [compiler sanitizer checks](../docs/compiler_sanitizer_checks.md).
 
+Native CTest shares the native lane's job budget. A case with a named compiler
+width reserves that many CTest slots, and aggregate cases run alone. The full
+build prints the duration and result of each Playwright case by device profile.
+For timing comparisons, pin the checkout and site artifacts, run one experiment
+at a time on the executor, and record the build caches used, worker counts and
+pass/fail/skip totals. Use completed stages for elapsed-time comparisons.
+
 For compiler body/continuation development, use the existing Linux native build
 with `TOWER_WORK_TESTS=ON` and `TOWER_BACKEND_TESTS=ON`. This target incrementally
 builds the production worker runner and runs a short serial/four-worker check:
