@@ -172173,3 +172173,81 @@ The earlier request `c4f5df11` has an accepted replacement, `bde58267`, at
 `b935a65c`. The coordinator still lists the original as queued. It only accepts
 a superseding review for a returned report and a worker message for an active
 child, and rejected both operations while the original was queued.
+
+### Jenkins 194 staged self-cycle witnesses
+
+At `e5a337e7f9cabf29c1157490d4049370889c51d2` Jenkins reported 511 passes,
+four failures and two skips in 517 Node registrations. Both invalid subjects
+were rejected on portable and LLVM at the expected local byte (73 and 135).
+The selected Tower assertions failed when comparing the text of the cycle path.
+Host 9 reproduced all four failures with the release reactors and the same
+resource and fixture sources. The native staged rejection suite also failed
+its exact message comparison with the checked-in Linux x64 bootstrap.
+
+`sem_evaluation_cycle` prints each cycle subject's Foundation start offset.
+`frontend_compilation.tower` concatenates imported source bytes with one LF
+after each module. The five language inputs total 20,635 bytes, so the subject
+starts at 20,640. The recursive `comptime` starts at local byte 39 or 83,
+giving self-edges 20679 → 20679 and 20723 → 20723. The earlier rejection
+record used base 19,870. Commit `d2de0676` added 770 bytes to Bedrock.
+Update both raw native goldens and their browser assertions to the derived
+positions. Keep exact cycle text, path and location checks for each fixture.
+
+The complete `node --test --test-concurrency=1 playground/tests/compiletime.test.mjs`
+passed 88/88, including all 48 staged rejection registrations on portable and
+LLVM, each at four- and eight-byte guest widths. The two Wasm images matched
+the release manifest at Pages `660e15f2`, built from `8278883c`. The checked
+Linux x64 bootstrap (`022e5350…`) ran all 24 declarations in
+`--test scaffolding/tests/semantic_invalid/staged_rejections.tower --test-details`
+at jobs 1 and 4. Separate ordinary interpretations at each width of the native
+worker pool exited 1 with empty stdout and exact stderr for each subject. The
+first comparison expected a relative path. Using the absolute source path
+emitted by the CLI gave byte equality at 3:14 and 7:7.
+
+Host 9 used an i7-12700KF, affinity 0–19, 9.6 CPU quota and Node 24.22.3.
+Runs took the host timing lock one at a time, one sample per selection in a
+fresh process. The four browser registrations alone took 1.27 s wall / 1.76 s
+CPU / 303,336 KiB peak RSS before and 1.36 s / 1.89 s / 302,504 KiB after.
+The old assertions stopped at four-byte pointers. The one-job native suite
+took 2.16 s / 2.16 s / 88,596 KiB through the first failure and
+3.48 s / 3.47 s / 89,388 KiB through completion. The complete browser file
+took 14.28 s / 17.12 s / 437,152 KiB. These are test costs. Only expected
+diagnostic bytes changed. The packet contains the build console, commands,
+input identities, output, exit statuses and process measurements. A full
+Jenkins run using freshly built candidate reactors remains for integration.
+
+Host 9 also rebuilt the portable checker reactor from the compiler sources at
+`e5a337e7` using the public bootstrap and verified WASI SDK 34.0. The initial
+build could not find the Linux development object `Scrt1.o`. Supplying an
+explicit sysroot to the two native tool links completed the build. Reactor
+SHA-256 is `956de019122630e4e232f7d6ac756401733de5cd1de7dec709535f58e98465b0`.
+LLVM subject observations used the previously identified Pages image. Both
+backends used the freshly built portable reactor to compile and run the checker.
+
+On the original fixtures each checker selected one test and returned
+`executing` at zero steps with an empty error. Its emitted Foundation read
+the subject's diagnostic, checked its file and local offset, compared the
+message with the old literal and passed the subject text to `trap` on mismatch.
+The final traps at combined offsets 22,531 and 22,538 map through checker base
+22,332 to bytes 199 and 206, the final assertions. Jenkins reached
+`selected_test.mjs` line 18 in all four stack traces. On host 9 the old
+checkers ran 7,198–7,743 steps before trapping. Selecting eight-byte pointers
+first reproduced the same four runtime failures at that width.
+
+For each fixture and width, portable and LLVM observations used byte-identical
+checker Foundation. Substituting only the corrected expected witness reproduced
+the entire new Foundation text in each comparison. All eight combinations
+completed with `done` and empty output. The uninstrumented compiletime file
+passed 88/88 on the fresh checker (14.27 s wall, 17.14 s CPU, 437,564 KiB
+peak RSS). The packet includes the preflight and execution records, full
+Foundation, source maps, link recovery and fresh reactor. Full Jenkins
+integration remains open.
+
+The manager verified 42 checksums in the returned packet and 66 in its original
+evidence archive. From the merged language sources, counting each separator
+gave a 20,640-byte prefix. Adding the first recursive call's local offset in
+each subject independently reproduced the exact cycle witness. All eight fixed
+subject/checker pairs matched the expected local rejection and successful
+checker completion. In the emitted Foundation the only changed value was the
+expected message. The worker's Linux CI run still requires a containing Jenkins
+build to qualify the complete site.
