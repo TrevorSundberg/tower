@@ -1,0 +1,128 @@
+import tower;
+import .compiler.execution_session;
+import .compiler.interpreter_types;
+import .library.script_import;
+import .library.bytes_interface;
+import driver_support;
+import driver_platform;
+import script_inputs;
+import script_entry;
+import script_resolver;
+import driver_execution;
+import .compiler.execution_fixtures;
+import .library.script_program;
+import .library.script_application;
+
+struct ApplicationOwner {
+    status: ScriptApplication; resolver: ScriptResolver; history: ScriptProgram; ordinary: ByteBuffer;
+    unchanged: bool;
+}
+export fn script_application_open(module: ScriptModule*, recorded: bool): ScriptApplication* {
+    var a = alloc(ApplicationOwner, 1);
+    if a == null { return null; }
+    *a = default;
+    if module == null || !script_open(&a.resolver, *module, 1) { free(a); return null; }
+    a.resolver.contract = recorded ? ScriptContract.RecordedProgram : ScriptContract.Program;
+    return &a.status;
+}
+export fn script_application_begin(app: ScriptApplication*): bool {
+    return script_begin(&bits(ApplicationOwner*, app).resolver);
+}
+
+fn application_foreign(s: ExecutionSession*, node: void*, args: u64*, count: usize, result: u64*): bool {
+    var name = sem_get(node).name.data; var history = bits(ScriptProgram*, s.output_context);
+    if driver_same(name, "tower_script_code") && count == 2 {
+        var key = interpreter_bytes(&s.machine, args[1], ScriptKeyBytes, 0);
+        if key == null || !script_program_key(history, convert(u32, args[0]), key) {
+            execution_session_fail(s, "Cannot register script code identity", 0);
+        }
+    } else { if driver_same(name, "tower_script_enter") && count == 1 {
+        if !script_program_enter(history, convert(u32, args[0])) { execution_session_fail(s, "Cannot record script call", 0); }
+    } else { if driver_same(name, "tower_script_row") && count == 1 {
+        var entered = script_program_select(history, convert(u32, args[0]), s.output.length);
+        if entered < 0 { execution_session_fail(s, "Cannot select script output row", 0); }
+        *result = entered == 1 ? 1 : 0;
+    } else {
+        return execution_fixture_foreign(s, node, args, count, true, result);
+    } } }
+    return true;
+}
+fn application_capture(context: void*, fd: i32, data: u8*, length: usize): bool {
+    return fd == 1 && bytes_append(bits(ByteBuffer*, context), data, length);
+}
+fn application_run(a: ApplicationOwner*, g: ScriptGeneration*): bool {
+    // The generation owns the checked root and budget throughout this call.
+    var fresh: ExecutionSession = {program: g.program.program, ..default};
+    fresh.machine.budget = g.program.machine.budget;
+    fresh.machine.stack = InterpreterRootBase; fresh.machine.heap = InterpreterStackBytes;
+    defer { fresh.program = default; execution_session_close(&fresh); }
+    var s = g.prebuilt ? &g.program : &fresh;
+    defer { s.foreign_call = null; s.write_output = null; s.output_context = null; }
+    var recorded = a.resolver.contract == ScriptContract.RecordedProgram;
+    var plain: ByteBuffer = default; defer bytes_dispose(&plain);
+    if recorded {
+        if !script_program_begin(&a.history, false) { return false; }
+        s.foreign_call = application_foreign; s.output_context = bits(void*, &a.history);
+    } else {
+        s.write_output = application_capture; s.output_context = bits(void*, &plain);
+    }
+    defer { if recorded { script_program_discard(&a.history); } }
+    execution_session_step(s, ScriptFuel);
+    if s.machine.failed || !s.machine.done || s.machine.output_truncated {
+        driver_error("Script execution refused: ", s.error.data ?? "step or output limit"); return false;
+    }
+    if recorded {
+        if !script_program_commit(&a.history, s.output.data, s.output.length) {
+            driver_error("Cannot commit script output within the 64 KiB limit", ""); return false;
+        }
+        a.status.generation = a.history.generation;
+        a.status.rows = a.history.published.rows.length;
+    } else {
+        if !driver_execution_flush(s) { return false; }
+        bytes_dispose(&a.ordinary); a.ordinary = plain; plain = default;
+        a.status.generation++; a.status.rows = 1;
+    }
+    return true;
+}
+export fn script_application_finish(app: ScriptApplication*): bool {
+    var a = bits(ApplicationOwner*, app); var r = &a.resolver;
+    if r.worker == null { return false; }
+    script_join(r); a.status.compilations = r.compilations;
+    defer script_inputs_close(&r.load.offered);
+    var g = r.load.candidate; r.load.candidate = null;
+    defer script_dispose_generation(g);
+    if !r.load.ready {
+        if g != null && r.load.diagnostic.length != 0 {
+            script_clear_rejection(&r.rejected);
+            r.rejected = {inputs: g.inputs, diagnostic: r.load.diagnostic};
+            g.inputs = default; r.load.diagnostic = default;
+            driver_platform_write(2, r.rejected.diagnostic.data, r.rejected.diagnostic.length);
+        }
+        return false;
+    }
+    script_clear_rejection(&r.rejected);
+    if r.load.unchanged {
+        if r.contract == ScriptContract.RecordedProgram { a.unchanged = true; return true; }
+        return application_run(a, r.active);
+    }
+    if !application_run(a, g) { return false; }
+    a.unchanged = false;
+    a.status.prebuilt = g.prebuilt;
+    var old = r.active; r.active = g; g = old; return true;
+}
+export fn script_application_output(app: ScriptApplication*, i: usize, row: ScriptApplicationOutput*): bool {
+    if i >= app.rows || row == null { return false; }
+    var a = bits(ApplicationOwner*, app);
+    if a.resolver.contract == ScriptContract.Program {
+        *row = {data: a.ordinary.data, length: a.ordinary.length, ..default};
+    } else {
+        var r = &a.history.published.rows.data[i];
+        *row = {data: r.output.data, length: r.output.length, entries: a.unchanged ? 0 : r.entries, reused: a.unchanged || r.reused};
+    }
+    return true;
+}
+export fn script_application_close(app: ScriptApplication*): void {
+    var a = bits(ApplicationOwner*, app);
+    if !script_close(&a.resolver) { trap("Script program still in use", 0); }
+    script_recording_close(&a.history.published); bytes_dispose(&a.ordinary); free(a);
+}

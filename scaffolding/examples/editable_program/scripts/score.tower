@@ -1,0 +1,10 @@
+import tower;
+import points;
+
+fn score(rounds: i32): i32 {
+    var total = 0;
+    for (var round = 0; round < rounds; round = round + 1) {
+        total = total + points(round);
+    }
+    return total;
+}

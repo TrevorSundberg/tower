@@ -279,13 +279,11 @@ through its module binding. The playground's Editable script project uses the
 same source and scope rules as the native compiler.
 
 ```tower
-import library.platform;
+import tower;
 import script scripts.score;
 
-var first: u8 = 0;
-if platform_read(0, &first, 1) == 1 {
-    print(score.script_entry(&first));
-}
+fn show_score(rounds: i32): void { print(score.score(rounds)); }
+show_score(3);
 ```
 
 The default binding is the last path component. For a quoted file, the final

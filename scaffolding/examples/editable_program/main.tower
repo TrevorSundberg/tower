@@ -1,0 +1,15 @@
+import tower;
+import script scripts.score;
+import library.platform;
+
+fn start(): void {
+    platform_write(1, "Match started\n", 14);
+}
+
+fn show_score(rounds: i32): void {
+    print(score.score(rounds));
+}
+
+start();
+show_score(3);
+print(99);

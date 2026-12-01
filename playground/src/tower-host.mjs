@@ -34,6 +34,10 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
       try {
         const {name, args, types, pointerBytes, returnType} = JSON.parse(string(request));
         const context = {
+          outputBytes() {
+            if (!exports.tw_exec_output_count) throw new Error('This compiler lacks the script stdout offset service');
+            return exports.tw_exec_output_count(handle);
+          },
           pointerBytes,
           returnType,
           stdin: stdinReaders.get(handle),
@@ -195,6 +199,11 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
       return remember(handle);
     },
     testCount: handle => exports.tw_exec_test_count(handle),
+    scriptImage(handle) {
+      const pointer = exports.ide_script_program(handle);
+      if (!pointer) throw new Error(string(exports.tw_last_error()));
+      return string(pointer);
+    },
     setExecutionImports(handle, imports) {
       if (!sourceMaps.has(handle)) throw new Error('Invalid execution handle');
       executionImports.set(handle, {...available, ...imports});
@@ -210,10 +219,11 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
       modules.configure({entry:files[0].path, files});
       return remember(withSource(files[0].text, (pointer, length) => exports.tw_exec_create_target(pointer, length, pointerBytes)));
     },
-    execute(handle, budget = 10000) {
+    execute(handle, budget = 10000, capture) {
       const result=JSON.parse(string(exports.tw_exec_step(handle,budget)));
       let outputDecoder=outputDecoders.get(handle);
       if(!outputDecoder){outputDecoder=new TextDecoder();outputDecoders.set(handle,outputDecoder);}
+      if (capture && result.outputBytes?.length) capture(Uint8Array.from(result.outputBytes));
       result.output=decodeBytes(outputDecoder, new Uint8Array(result.outputBytes??[]),{stream:result.status==='executing'});
       delete result.outputBytes;
       if(result.status!=='executing')outputDecoders.delete(handle);

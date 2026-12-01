@@ -1,3 +1,4 @@
+import {writeFile} from 'node:fs/promises';
 import {test, expect} from './worker-lifecycle.mjs';
 import {exportProject} from '../../src/project-archive.mjs';
 import {newProject} from '../../src/projects.mjs';
@@ -210,4 +211,91 @@ test('checked script generations publish after VFS edits and preserve ordinary h
     await expect(page.locator('#editor-error')).toContainText('scripts/offset.tower:' + line + ':');
   }
   expect(pageErrors).toEqual([]);
+});
+
+test('ordinary script calls publish ordered stdout per engine', async ({page}, info) => {
+  test.setTimeout(180000);
+  await page.goto('/');
+  await page.locator('#project-kind').selectOption('example:script_import');
+  const outputs = ['execution-output','fast-output','llvm-output'];
+  const receipts = [];
+  const check = async (text, entries) => {
+    for (const id of outputs) {
+      const out = page.locator('#' + id);
+      await expect(out).toHaveText(text,{timeout:45000});
+      await expect(out.locator('span').nth(1)).toHaveAttribute('data-entries', String(entries));
+      receipts.push(await out.evaluate(panel => ({
+        engine:panel.id,generation:panel.dataset.generation,stdout:panel.textContent,
+        rows:Array.from(panel.children, row => ({...row.dataset,stdout:row.textContent})),
+      })));
+    }
+  };
+  await check('Match started\n20\n4\n99\n',5);
+  await expect(page.locator('#wasm-build')).toContainText('Loaded packaged executable');
+  const downloads = await page.evaluate(async () => {
+    const bytes = async id => new Uint8Array(await (await fetch(document.getElementById(id).href)).arrayBuffer());
+    const wasm = await WebAssembly.compile(await bytes('llvm-download'));
+    const bytecode = await bytes('fast-download');
+    return {imports:WebAssembly.Module.imports(wasm).map(x => x.name), bytecodeHasHooks:new TextDecoder().decode(bytecode).includes('tower_script_row')};
+  });
+  expect(downloads.imports).toContain('platform_write');
+  expect(downloads.imports.join(' ')).not.toContain('tower_script_');
+  expect(downloads.bytecodeHasHooks).toBe(false);
+  await page.evaluate(ids => window.originalPrints = ids.map(id => document.getElementById(id).firstChild),outputs);
+  await page.locator('#file-tree button[data-path="scripts/points.tower"]').click();
+  async function edit(condition, bonus) {
+    await page.locator('#editor').click({position:{x:50,y:15}});
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.insertText('import tower; fn points(round:i32):i32 { if round == '+condition+
+      ' { print(20); return '+bonus+'; } return 1; }');
+    await revealDiagnostics(page);
+  }
+  await edit(0,4); await check('Match started\n20\n6\n99\n',5);
+  await edit(9,4); await check('Match started\n3\n99\n',5);
+  await edit(1,'missing');
+  await expect(page.locator('#execution-status')).toContainText('Failed');
+  await check('Match started\n3\n99\n',5);
+  await edit(1,2); await check('Match started\n20\n4\n99\n',5);
+  expect(await page.evaluate(ids => ids.every((id,i) =>
+    document.getElementById(id).firstChild === window.originalPrints[i]),outputs)).toBe(true);
+  for (const id of outputs) await expect(page.locator('#'+id+' span').first()).toHaveAttribute('data-reused','true');
+  await page.locator('#execute').click();
+  for (const id of outputs) await expect(page.locator('#'+id+' span').first()).toHaveAttribute('data-entries','1');
+  await check('Match started\n20\n4\n99\n',5);
+  await writeFile(info.outputPath('script-generations.json'),JSON.stringify(receipts,null,2));
+});
+
+test('script input cache tracks the imported closure of an archived project', async ({page}) => {
+  await page.goto('/');
+  await expect(page.locator('#status')).toContainText('Complete');
+  const project = newProject('Invoice', (await savedProject(page)).builtins, [
+    {path:'invoice.tower',text:'import tower; import script cost; print(9); print(cost.cost(3));'},
+    {path:'cost.tower',text:'import tower; fn cost(n:i32):i32 { return n * 2; }'},
+    {path:'unused.tower',text:'import tower;'},
+  ]);
+  await page.locator('#file').setInputFiles({name:'invoice.zip',mimeType:'application/zip',
+    buffer:Buffer.from(await exportProject(project).arrayBuffer())});
+  const outputs = ['execution-output','fast-output','llvm-output'];
+  const check = async (value, calls) => {
+    for (const id of outputs) {
+      const out = page.locator('#' + id);
+      await expect(out).toHaveText('9\n' + value + '\n');
+      await expect(out.locator('span').last()).toHaveAttribute('data-entries',String(calls));
+    }
+  };
+  await check(6,1);
+  async function edit(path,text) {
+    await page.locator('#file-tree button[data-path="'+path+'"]').click();
+    await page.locator('#editor').click({position:{x:50,y:15}});
+    await page.keyboard.press('ControlOrMeta+a'); await page.keyboard.insertText(text);
+    await revealDiagnostics(page);
+  }
+  await edit('unused.tower','import tower; fn extra():i32 { return 7; }');
+  await expect(page.locator('#compiler-inputs')).toContainText('reused checked script inputs');
+  await check(6,0);
+  await edit('cost.tower','import tower; fn cost(n:i32):i32 { print(88); return n / (n - 3); }');
+  await expect(page.locator('#execution-status')).toContainText('Failed');
+  await check(6,0);
+  await edit('cost.tower','import tower; fn cost(n:i32):i32 { return n * 5; }');
+  await check(15,1);
 });

@@ -2,6 +2,15 @@ import tower;
 import script_package;
 import script_resolver;
 import script_inputs;
+import script_program_cache;
+import .compiler.format_types;
+import .compiler.format_api;
+import .compiler.execution_session;
+import .compiler.execution_package;
+import .compiler.execution_profiles;
+import .library.work_vector;
+import .library.work_vector_types;
+import .library.work_budget_types;
 import driver_request;
 import driver_support;
 import driver_api;
@@ -22,19 +31,6 @@ extern fn fileno(file: void*): i32;
 extern fn flock(fd: i32, operation: i32): i32;
 extern fn mkdir(path: u8*, mode: u32): i32;
 
-fn script_relative_path(path: u8*): bool {
-    var start: usize = 0;
-    for (var i: usize = 0; ; i++) {
-        var ch = path[i];
-        if ch == 0 || ch == *"/" {
-            var count = i - start;
-            if count == 0 || (path[start] == *"." && (count == 1 || (count == 2 && path[start+1] == *"."))) { return false; }
-            if ch == 0 { return true; }
-            start = i + 1;
-        } else { if ch < 32 || ch == 92 || ch == *":" { return false; } }
-    }
-    return false;
-}
 // The install root is a resolved directory. Reject a redirected child before
 // creating any files in it. Build directory names are frozen during packaging.
 fn script_asset_parents(root: u8*, path: u8*, directories: DriverArguments*): bool {
@@ -95,6 +91,64 @@ fn collect_asset(assets: vector(ScriptAsset)*, file: ScriptProbe*, project: u8*,
     file.path = default; file.bytes = default; dest = default;
     return true;
 }
+// A plain application can use the full ordinary interpreter. Ship a recorded
+// package when its checked graph also admits independent output rows.
+fn collect_program_image(assets: vector(ScriptAsset)*, g: ScriptGeneration*, source: u8*, project: u8*, resources: u8*, install: u8*, entry: u8*): bool {
+    var image: FormatResult = {checked: true, budget: g.program.machine.budget, ..default};
+    defer format_dispose(&image);
+    var reason = format_script_program(&image, g.program.program.root);
+    if reason != null {
+        driver_error("Recorded image unavailable: ", reason);
+        return !image.failed;
+    }
+    var compiled: ExecutionSession = default; defer execution_session_close(&compiled);
+    frontend_modules_observe_disk(g.request.modules, bits(void*, &g.inputs), script_observe);
+    defer frontend_modules_observe_disk(g.request.modules, null, null);
+    if !execution_session_compile(&compiled, image.text.data, image.text.length, convert(u32, sizeof(usize)), g.request.modules)
+        || !execution_session_fast(&compiled) || g.inputs.failed { driver_error("Cannot prepare packaged script: ", compiled.error.data ?? source); return false; }
+    var encoded: work_vector(u8) = default; defer work_vector_dispose(&encoded);
+    if bytecode_encode(compiled.fast, image.text.data, image.text.length, sizeof(usize), convert(u32, ExecutionProfile.Canonical),
+        &encoded) != WorkBudgetError.None { return false; }
+    var manifest: ByteBuffer = default; defer bytes_dispose(&manifest);
+    var hex: ProgramHashText;
+    if !program_hash(&hex[0], encoded.data, encoded.length) || !driver_text(&manifest, "tower.script.program.v1.linux-x64\n")
+        || !driver_text(&manifest, &hex[0]) || !bytes_push(&manifest, 10) { return false; }
+    foreach (var &probe in &g.inputs.files) {
+        var relative: ByteBuffer = default; defer bytes_dispose(&relative);
+        var library = false;
+        if probe.status == ModuleMissing {
+            var path: ByteBuffer = default; defer bytes_dispose(&path);
+            if !driver_path_normalize(probe.path.data, &path) { return false; }
+            library = tool_path_inside(path.data, resources);
+            if !library && !tool_path_inside(path.data, project) { continue; }
+            var suffix = path.data + strlen(library ? resources : project) + 1;
+            if !bytes_assign_text(&relative, suffix, strlen(suffix)) { return false; }
+        } else { library = tool_path_relative(&relative, probe.path.data, resources); }
+        if probe.status != ModuleMissing && !library && !tool_path_relative(&relative, probe.path.data, project) {
+            driver_error("Cannot relocate script cache probe: ", probe.path.data); return false;
+        }
+        if !script_relative_path(relative.data) { return false; }
+        if probe.status == ModuleReady {
+            if !program_hash(&hex[0], probe.bytes.data, probe.bytes.length) || !driver_text(&manifest, &hex[0]) { return false; }
+        } else { if probe.status != ModuleMissing || !bytes_push(&manifest, *"-") { return false; } }
+        if !bytes_push(&manifest, 32) || (library && !driver_text(&manifest, "share/tower/"))
+            || !driver_text(&manifest, relative.data) || !bytes_push(&manifest, 10) { return false; }
+    }
+    return program_asset(assets, source, install, entry, ".recorded.towerbc", encoded.data, encoded.length)
+        && program_asset(assets, source, install, entry, ".recorded.inputs", manifest.data, manifest.length);
+}
+fn program_asset(assets: vector(ScriptAsset)*, source: u8*, install: u8*, entry: u8*, suffix: u8*, data: u8*, length: usize): bool {
+    var input: ByteBuffer = default; var dest: ByteBuffer = default; var bytes: ByteBuffer = default;
+    defer bytes_dispose(&input); defer bytes_dispose(&dest); defer bytes_dispose(&bytes);
+    if !tool_join(&dest, install, entry) || !driver_text(&dest, suffix) || !host_text_terminate(&dest)
+        || !bytes_assign_text(&input, source, strlen(source)) || !bytes_append(&bytes, data, length) { return false; }
+    foreach (var &a in assets) { if driver_same(a.destination.data, dest.data) { driver_error("Duplicate script image: ", dest.data); return false; } }
+    var asset: ScriptAsset = {input: input.data, destination: dest, data: bytes};
+    if !vector_push(assets, asset) { return false; }
+    input = default; dest = default; bytes = default;
+    return true;
+}
+
 // Snapshot the watcher's two-byte application input into the same install
 // transaction as the script. Read one extra byte to reject a longer file.
 fn collect_watch_input(assets: vector(ScriptAsset)*, entry: u8*, project: u8*, resources: u8*, install: u8*): bool {
@@ -192,7 +246,7 @@ export fn driver_platform_package_scripts(request: DriverRequest*, entries: vect
         var g = alloc(ScriptGeneration, 1);
         if g == null { driver_error("Cannot allocate script build request for ", entry); return false; }
         *g = default; defer script_dispose_generation(g);
-        var load: ScriptLoad = { path: path.data, resources: resources.data, ..default };
+        var load: ScriptLoad = { contract: package.programs ? ScriptContract.Program : ScriptContract.ByteEntry, path: path.data, resources: resources.data, ..default };
         defer bytes_dispose(&load.diagnostic);
         if !driver_platform_regular(load.path) { driver_error("Missing script entry: ", load.path); return false; }
         if !script_compile(&load, g) {
@@ -200,6 +254,7 @@ export fn driver_platform_package_scripts(request: DriverRequest*, entries: vect
             if load.diagnostic.length != 0 { driver_platform_write(2, load.diagnostic.data, load.diagnostic.length); }
             return false;
         }
+        if package.programs && !collect_program_image(&assets, g, load.path, project.data, resources.data, install.data, entry) { return false; }
         if package.native_watch && !collect_watch_input(&assets, load.path, project.data, resources.data, install.data) { return false; }
         foreach (var &file in &g.inputs.files) {
             if file.status == ModuleMissing && !script_missing_stays_absent(file.path.data, project.data, resources.data, install.data) { return false; }

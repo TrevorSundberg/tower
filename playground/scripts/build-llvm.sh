@@ -48,3 +48,8 @@ if [ "${TOWER_BROWSER_CROSS:-OFF}" = ON ]; then
   "$tools/package_compiler_project" "$repo" "$repo/build/browser-wasi" "$cross" \
     "$repo/build/compiler-project"
 fi
+
+if [ -f "$repo/build/browser-wasi/script_runtime.wasm" ]; then
+  node "$repo/playground/scripts/prepare-script-image.mjs" "$repo/build/browser-wasi" "$repo/scaffolding" \
+    "$repo/scaffolding/examples/editable_program" main.tower scripts/score.tower scripts/points.tower
+fi

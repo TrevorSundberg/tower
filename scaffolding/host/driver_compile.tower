@@ -106,6 +106,8 @@ fn driver_backend_failed(state: DriverCompilation*): bool {
     return false;
 }
 
+extern fn format_script_program(out: FormatResult*, root: void*): u8*;
+
 fn driver_compile_format(state: DriverCompilation*, root: void*, out: ByteBuffer*): bool {
     var formatted: FormatResult = default;
     format_entity(&formatted, root, compiler_node_type(root, CompilerSyntax), null,
@@ -258,17 +260,18 @@ fn driver_compile_text_output(state: DriverCompilation*): i32 {
             return 1;
         }
         return driver_write_file(output, package.data, package.length) ? 0 : 1;
+    }
+    if driver_same(emit, "script-foundation") {
+        var image: FormatResult = {checked: true, budget: state.execution.machine.budget, ..default};
+        defer format_dispose(&image);
+        var reason = format_script_program(&image, program.root);
+        if reason != null { driver_error("", reason); return 1; }
+        ok = bytes_assign_text(&text, image.text.data, image.text.length);
     } else {
-        if driver_same(emit, "foundation") {
-            ok = driver_compile_format(state, program.root, &text);
-        }
+        if driver_same(emit, "foundation") { ok = driver_compile_format(state, program.root, &text); }
         else {
-            if driver_same(emit, "c") {
-                c_emit(&text, &error, program.root, state.width, options.comments);
-            }
-            else {
-                roku_emit(&text, &error, program.root, state.width, options.comments);
-            }
+            if driver_same(emit, "c") { c_emit(&text, &error, program.root, state.width, options.comments); }
+            else { roku_emit(&text, &error, program.root, state.width, options.comments); }
         }
     }
     if error.length != 0 {
@@ -591,13 +594,13 @@ fn driver_compile_run(state: DriverCompilation*): i32 {
             return 1;
         }
         if options.providers != null && !driver_provider_loaded(state.request) { return 1; }
-        var textual = driver_same(options.emit, "foundation") || driver_same(options.emit, "bytecode")
+        var textual = driver_same(options.emit, "foundation") || driver_same(options.emit, "script-foundation") || driver_same(options.emit, "bytecode")
         || driver_same(options.emit, "c") || driver_same(options.emit, "brightscript");
         if !textual && !options.interpret {
             return driver_compile_object(state, started, null);
         }
     }
-    if driver_same(options.emit, "foundation") || driver_same(options.emit, "bytecode")
+    if driver_same(options.emit, "foundation") || driver_same(options.emit, "script-foundation") || driver_same(options.emit, "bytecode")
     || driver_same(options.emit, "c") || driver_same(options.emit, "brightscript") {
         return driver_compile_text_output(state);
     }

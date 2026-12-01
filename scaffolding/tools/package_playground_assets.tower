@@ -79,7 +79,7 @@ fn playground_project(json: ByteBuffer*, source: u8*, folder: u8*, id: u8*, titl
 fn playground_examples(root: u8*, source: u8*): bool {
     var json: ByteBuffer = default; defer bytes_dispose(&json);
     var echo: u8*[1] = {"main.tower"};
-    var script: u8*[3] = {"browser_host.tower", "scripts/score.tower", "scripts/offset.tower"};
+    var script: u8*[3] = {"main.tower", "scripts/score.tower", "scripts/points.tower"};
     var base64: u8*[2] = {"main.tower", "stdin_groups.tower"};
     var graphics: u8*[2] = {"main.tower", "draw.wgsl"};
     var perspective: u8*[3] = {"main.tower", "vertex.wgsl", "fragment.wgsl"};
@@ -97,7 +97,7 @@ fn playground_examples(root: u8*, source: u8*): bool {
         && playground_example(&json, source, root, "replacements", "Replacements")
         && playground_example(&json, source, root, "tokens", "Tokens")
         && playground_project(&json, source, "stdin", "stdin", "Standard input", "program", "Hello, Tower!\n", &echo[0], sizeof(decltype(echo)) / sizeof(u8*))
-        && playground_project(&json, source, "script_import", "script_import", "Editable script", "program", "P0", &script[0], sizeof(decltype(script)) / sizeof(u8*))
+        && playground_project(&json, source, "editable_program", "script_import", "Editable script", "program", "", &script[0], sizeof(decltype(script)) / sizeof(u8*))
         && playground_project(&json, source, "base64", "base64", "Base64", "program", "catdogx", &base64[0], sizeof(decltype(base64)) / sizeof(u8*))
         && playground_project(&json, source, "playground_indirect", "gpu_indirect", "Compute and indirect draw", "graphics", "", &graphics[0], sizeof(decltype(graphics)) / sizeof(u8*))
         && playground_project(&json, source, "playground_vertex_color", "gpu_vertex_color", "Bound vertex colors", "graphics", "", &graphics[0], sizeof(decltype(graphics)) / sizeof(u8*))

@@ -172896,3 +172896,161 @@ in Pages tree commit `a2fbed2ea2930244095ae9cc9bc44dd01a891176`. Compiler
 binaries in that tree retain their existing identities. The combined source
 still needs an installed compiler check and a containing Jenkins release
 before any of these new changes can be attributed to the public runtime.
+### Ordinary editable program execution on host 12
+
+The starting revision was `1491722084cf3ed8a3b8a26d367b996049080163`. Its
+browser example writes a host message and opens a separate fixed byte-entry
+script. A reached guest print refuses that recording. The native resolver
+already compares transitive module probes and can check a replacement on a
+worker while the coordinator reads the accepted generation.
+
+The implementation formats the checked host and imports as a single Foundation
+image. Independent top-level output rows call a selection hook. Entered
+function bodies call an observation hook. The coordinator compares the prior
+row's actual reads with canonical checked code identities, buffers this
+generation's stdout and publishes the rows after a successful return. Each
+engine owns its recording. The scalar admission check allows local loops and
+conditional effects and bounds literal writes to stdout. Cross-row mutable
+storage needs a memory dependency contract. The example uses an ordinary
+module import on this grammar freeze. The Linux application's outer loader
+uses the existing descriptor grammar.
+
+The first desktop Chromium run on this host exercised Graph, LLVM-normalized
+Fast and LLVM Wasm. All three kept the startup text node across helper edits,
+a missing-name refusal and restoration. Their score row entered five ordinary
+functions. The original, changed and branch-removed totals were 4, 6 and 3.
+A locally built Linux SDK installed and ran the program, including its
+transitive points helper. Initial stdout was four lines, ending in 20, 4 and
+99 after the startup message. Further package, cache and negative controls
+are recorded below.
+
+The Linux SDK now installs a `.recorded.towerbc` and an executable-relative
+`.recorded.inputs` manifest. The manifest hashes the verified image and each
+source and records missing resolver candidates. On a hit the loader skips the
+source frontend, reconstructs the canonical Foundation, checks the instruction
+cache and runs Fast. On a miss it checks the host and its imports on the
+resolver worker and runs the new recorded graph. The public compile count
+measures attempts to check the application source. It excludes Foundation
+package verification. An explicit plain application compiles on first use and
+keeps its checked graph until its observed inputs change.
+
+The Linux `script_program/checks.tower` fixture uses another host, function
+names, loop and import tree. Its three output rows recorded 1, 5 and 1 function
+entries. With no edit the same generation reported zero entries. Editing the
+nested bonus removed a print, reran the five middle-row entries and kept the
+first and last output allocations. Closing an application with a resolver
+worker outstanding drained it. A missing name and then a division by zero
+after a provisional print both preserved generation 2. Restoring the original
+source reused the verified package in generation 3. Changing an imported
+function on an untaken branch reran zero rows in generation 4. A separate
+plain application ran the complete input twice at each accepted step. All
+bytes matched. Two concurrent processes with separate installations and five
+consecutive single-process launches exercised the same assertions.
+
+The terminal watch emitted whole snapshots with scores 4, 6, 3 and 4 across
+disk edits and a refused generation. A fresh process on a changed installation
+printed 6 in plain and recorded modes. Appending a byte to the installed
+bytecode produced a verification diagnostic, a nonzero result and no stdout.
+A constant shared across prints can fold into independent rows. The
+mutable-global and allocation controls exercise the checked address-taking
+and heap operations respectively. A pointer-valued string literal printed by
+ordinary Tower denotes an address. The recorded example writes its startup
+text as literal bytes to stdout.
+
+In Chromium, the packaged initial graph and the LLVM-produced Fast and Wasm
+products use the same normalized source. The build binds the package to the
+graph reactor, script formatter, recorder and optional LLVM reactor by digest.
+A full input match admits the initial package. The live frontend caches the
+resolved file set, file topology, builtin sources and frontend options.
+Each engine owns a separate output history. The tests inspect all three
+panes, the source of the first Wasm executable, row entries and the identity
+of the original startup DOM node. A manual Execute reentered the startup
+and score functions. An independently archived invoice project changed an
+unimported file, reused the checked frontend and ran zero recorded calls.
+A checked replacement that printed 88 before dividing by zero preserved the
+accepted output on all engines. Editing its cost function again produced 15.
+Both desktop and mobile layouts passed. An early Wasm edit failed after a
+local variable masked the loaded LLVM compiler. The repaired fallback was
+exercised on edited source in both projects. The published LLVM reactor was
+used as an input to these local tests. The graph, formatter and recorder
+were built from the working sources with the checked-in Linux bootstrap.
+
+Host 12 used a Ryzen 5 5600X (six cores, twelve hardware threads), Linux x64,
+LLVM 19.1.7 and WASI SDK 34.0. The allocation exposed CPUs 0–11 and a quota
+of 11.52 CPUs. The matched native timing run pinned each process to CPUs 0
+and 1, one process at a time, with a single resolver worker and one caller.
+The Tower timing client checked all stdout after each phase. Four alternating
+pairs followed a discarded warm-up, with a warm filesystem and a fresh
+process per four-phase sequence. The comparator was the earlier recorded
+implementation from this assignment, which checked the full application
+source before using the package. The base revision has only the byte-entry
+script service. The table gives median monotonic wall milliseconds. Process
+CPU medians were within 0.13 ms of the corresponding wall medians.
+
+| Host workload and implementation | Initial | Unchanged | Edit | Restore | Process peak RSS, KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 3 iterations, earlier recorded loader | 175.63 | 2.16 | 165.93 | 158.19 | 47,122 |
+| 3 iterations, manifest loader | 55.96 | 2.07 | 170.54 | 52.53 | 42,504 |
+| 3 iterations, ordinary cached graph | 170.42 | 4.38 | 155.40 | 151.42 | 38,344 |
+| 99 iterations, earlier recorded loader | 176.69 | 2.10 | 167.77 | 157.48 | 47,208 |
+| 99 iterations, manifest loader | 55.45 | 2.17 | 171.28 | 52.78 | 42,514 |
+| 99 iterations, ordinary cached graph | 171.76 | 4.57 | 156.83 | 151.78 | 38,284 |
+
+The changed-file path verified the unchanged manifest prefix before compiling
+and took 3.5–4.6 ms longer in these comparisons. The recorded edit executed 5
+and 101 function entries respectively. The compiler checks the affected
+program closure as a unit. The larger fixture increases loop invocations
+without substantially increasing source size. These samples do not establish
+a multicore speedup or a large-project compilation result. The bundle records
+individual process times, peak RSS, binary sizes and stable retained pointers.
+Per-allocation counters were not enabled for these threaded runs.
+
+Linux validation built the SDK with `playground/scripts/build_linux_x64.sh`,
+compiled the alternate fixture with the installed compiler and ran it from
+its installed directory. Ninja touched the explicit object, script archive,
+selected link runtime, CRT and libc independently. Each touch rebuilt only
+the executable once and the next invocation was clean. The object-only edge
+stayed clean. The sanitizer builds used the project's LLVM instrumentation
+tool on the Linux script unit, parser/formatter unit and client, linked with
+the production script archive. Link maps and disassembly show the actual
+allocator and pthread create/join transport. ASan and TSan exercised the
+ordinary worker entry. The first PIE TSan process failed during startup at
+the sandbox's ADDR_NO_RANDOMIZE personality call. The non-PIE link ran the
+fixture. The rest of the archive and the browser workers were outside the
+instrumented unit set. Tower has no source UBSan pass on this configuration.
+
+The raw evidence includes the build and test commands, accepted output,
+failure diagnostics, script image and input identities, paired samples and
+local replay products. Integration with the separately owned grammar remains
+open. At this base the ordinary host and selected imports execute in one
+image. General dynamic storage dependencies, arbitrary foreign calls and
+automatic lowering of separately compiled native callers require additional
+work. No deployment or remote publication was performed for this assignment.
+
+On the final formatter build TSan also encountered the personality failure
+with the non-PIE binary. Four recorded retries failed at startup, and the
+fifth completed all fixture assertions without a TSan finding. The two
+negative format probes now identify heap allocation and taking the address
+of shared or non-scalar storage. Only refusal diagnostics and the browser
+ABI's invalid-handle check changed after the matched Linux timing freeze.
+
+### Ordinary script import recording on host 9
+
+Assignment 24975f54 verified ca59ef4a's 26,599,762-byte archive and all four
+required members. The source was e1778692 on 14917220. The earlier browser
+and terminal logs contain ordered output and actual callback counts. The
+integration starts at fe275ee0 and uses the published dotted script import and
+qualified call. Only independent top-level statements and the functions they
+actually enter participate in this recording.
+
+On registered worker vast-9 the stock Linux SDK and integrated SDK built from
+the verified in-tree bootstrap with four build lanes. The integrated installed
+loader printed the expected four lines in recorded and plain modes. The
+script_program fixture ran from its installation and passed entry counts,
+output reuse, refusal and restoration. Running it from the checkout first
+failed because its edits are relative to the working directory. The checked
+browser catalog, both ordinary and saved descriptor workers, and the three
+engines ran on desktop and mobile. Two new assertions used the wrong
+download element and expected generation 3 after a refused provisional
+generation had consumed its ticket. Both corrections passed on both layouts.
+These observations precede integration with the published badge changes.

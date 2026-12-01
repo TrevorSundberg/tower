@@ -1,0 +1,3 @@
+import tower;
+
+fn bonus(x: i32): i32 { print(21); return x + 2; }

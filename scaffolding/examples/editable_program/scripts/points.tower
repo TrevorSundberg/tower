@@ -1,0 +1,9 @@
+import tower;
+
+fn points(round: i32): i32 {
+    if round == 1 {
+        print(20);
+        return 2;
+    }
+    return 1;
+}

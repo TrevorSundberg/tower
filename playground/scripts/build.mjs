@@ -33,7 +33,7 @@ if (!workerText.includes(objectHostMarker)) throw new Error('Missing compiler ob
 const objectHost = createHash('sha256').update(workerText).digest('hex');
 await writeFile(workerPath, workerText.replaceAll(objectHostMarker, objectHost));
 for (const file of ['index.html', 'style.css', 'CNAME']) await copyFile(path.join(root, file), path.join(dist, file));
-for (const file of ['script_watch.wasm','script_runtime.wasm'])
+for (const file of ['script_watch.wasm','script_runtime.wasm','script_program.json'])
   await copyFile(path.join(root, '../build/browser-wasi', file), path.join(dist, file));
 await copyFile(path.join(root, '../build/browser-wasi/tower.wasm'), path.join(dist, 'tower.wasm'));
 let threads = false;
@@ -57,6 +57,17 @@ try {
   llvm = true;
 } catch (error) { if (error.code !== 'ENOENT') throw error; }
 let cross = false;
+const imagePath = path.join(dist,'script_program.json');
+const image = JSON.parse(await readFile(imagePath,'utf8'));
+for (const [file, hash] of [['tower.wasm',image.graphHash],['script_runtime.wasm',image.runtimeHash],
+  ['script_watch.wasm',image.recorderHash]]) {
+  if (hash !== createHash('sha256').update(await readFile(path.join(dist,file))).digest('hex'))
+    throw new Error('Packaged script image runtime mismatch for ' + file + '. Rebuild the script image.');
+}
+if (image.compilerHash && (!llvm || image.compilerHash !== createHash('sha256')
+    .update(await readFile(path.join(dist,'tower-llvm.wasm'))).digest('hex'))) {
+  throw new Error('Packaged script image belongs to a different LLVM compiler. Run prepare-script-image.mjs with the installed reactors.');
+}
 let crossBytes;
 try { crossBytes = await readFile(path.join(root, '../build/browser-wasi-llvm/tower-cross.wasm')); }
 catch (error) { if (error.code !== 'ENOENT') throw error; }

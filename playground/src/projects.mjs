@@ -9,7 +9,7 @@ export function validateProject(project) {
   if (!project || project.version !== 1 || typeof project.name !== 'string' || !project.name.trim() || !Array.isArray(project.files) || !project.files.length)
     throw new Error('Invalid Tower project.');
   if (project.stdin !== undefined && typeof project.stdin !== 'string') throw new Error('Invalid project stdin.');
-  if (project.runtime !== undefined && !['program', 'temporal', 'graphics'].includes(project.runtime)) throw new Error('Unknown project runtime.');
+  if (project.runtime !== undefined && !['program', 'temporal', 'graphics', 'script'].includes(project.runtime)) throw new Error('Unknown project runtime.');
   const paths = new Set();
   if (project.library !== undefined && !['.', '.tower'].includes(project.library)) throw new Error('Invalid project library root.');
   if (project.compilerProject !== undefined && typeof project.compilerProject !== 'boolean') throw new Error('Invalid compiler project flag.');
@@ -33,6 +33,7 @@ export function validateProject(project) {
 // Only omit exact stock snapshots. The database retains edited sources,
 // grammar, links and inputs under their original IDs.
 const retiredExamples = new Map([
+  ['example:script_import', ['Editable script','ab513b11a339f560f052ecc74ec975e66b3f7d892cdc8642cbb325fef8591dd8','P0']],
   ['example:fare',['Temporal fare meter','c52a8d04ea7e1a6a29db4a856cd7c7e7693dc153ac755766666f0c7937eea724','63']],
   ['example:byte_inspector',['Temporal byte inspector','41a65df98060a6cf7da68a5db43e69f77ba190e63065f60360af300cd6eacbff','A']],
   ['example:tests', ['Tests','ec6095670a35f751a1f209c9018b629d562825f8475953079074f7500f484285']],
@@ -49,7 +50,13 @@ export async function isRetiredExample(project) {
   const original = retired[1];
   const bytes = new TextEncoder().encode(JSON.stringify(project.files.map(({path,text}) => [path,text])));
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
-  return Array.from(hash,byte => byte.toString(16).padStart(2,'0')).join('') === original;
+  const digest = Array.from(hash,byte => byte.toString(16).padStart(2,'0')).join('');
+  if (project.id === 'example:script_import') {
+    if (project.runtime && project.runtime !== 'program') return false;
+    // The earlier stock host used the nominal byte-entry descriptor.
+    if (digest === '756ad1d1ebfc0071011b16a73a7322c6dd7db9b209a133c35e1e3d120c85959a') return true;
+  }
+  return digest === original;
 }
 export function newProject(name, builtins, files = [{path:'main.tower', text:'import tower;\n\nprint(42);\n'}]) {
   return validateProject({version:1, id:crypto.randomUUID(), name, files, active:files[0].path, builtins:{...builtins}, baseline:{...builtins}, links:{}});

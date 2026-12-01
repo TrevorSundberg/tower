@@ -78,6 +78,7 @@ export fn im_foreign(machine: IMState*, node: void*, args: u64*, count: usize): 
     var session = bits(ExecutionSession*, machine);
     session.used_foreign = true;
     var result: u64 = 0;
+    if session.foreign_call != null && session.foreign_call(session, node, args, count, &result) { return result; }
     if session.fixtures != null && execution_fixture_foreign(session, node, args, count, false, &result) { return result; }
     var function = sem_get(node);
     var reading = driver_same(function.name.data, "platform_read");

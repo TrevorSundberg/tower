@@ -1,4 +1,6 @@
 import tower;
+import .compiler.format_types;
+import ide_syntax;
 import ide_state;
 import ide_types;
 import ide_text;
@@ -112,4 +114,17 @@ export fn ide_script_reuse(g: IdeScriptGuest*): bool {
     var change = temporal_guest_publish(&g.owner, g.active, g.owner.revision, null, 0);
     g.value = g.owner.history.calls.data[0].result;
     return change == TemporalGuestChange.Reused;
+}
+
+extern fn format_script_program(out: FormatResult*, root: void*): u8*;
+export fn ide_script_program(handle: u32): u8* {
+    var session = ide_execution(handle);
+    if session == null || session.machine.failed { ide_error("Script requires a checked program"); return null; }
+    var out: FormatResult = {checked: true, budget: session.machine.budget, ..default};
+    defer format_dispose(&out);
+    var error = format_script_program(&out, session.program.root);
+    if error != null { ide_error(error); return null; }
+    var buffer = &ide_state().execution;
+    if !bytes_assign_text(buffer, out.text.data, out.text.length) { ide_error("Cannot copy script image"); return null; }
+    return ide_result(buffer);
 }

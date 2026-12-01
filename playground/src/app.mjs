@@ -314,6 +314,9 @@ function setExecutionStatus(text) {
   if ($('execution-status').textContent !== text) $('execution-status').textContent = text;
 }
 try { $('auto-execute').checked = localStorage.getItem('tower-auto-execute-v1') !== 'false'; } catch {}
+function recordingOrdinaryScript() {
+  return ordinaryScriptRoots.size > 0 && $('record-script').checked;
+}
 function standaloneScript(path) {
   return markedScripts.has(path) && path !== projectSources(project)[0]?.path && !project.dependencies?.includes(path);
 }
@@ -344,7 +347,7 @@ function scheduleAutoExecution() {
     autoTimer = 0;
     if (revision !== documentRevision || dirty || !$('auto-execute').checked) return;
     if (editor.composing) { scheduleAutoExecution(); return; }
-    execute();
+    execute(false);
   }, editor.composing ? compositionRetryMs : 0);
 }
 let sourceTrace;
@@ -530,7 +533,7 @@ async function runEditorProject(id) {
     }
   }
 }
-function execute() {
+function execute(freshProgram = true) {
   if (project?.compilerProject) { rebuildCompiler(); return; }
   stopExecution(undefined,true); runners = {};
   executedRevision = documentRevision; executionError = null;
@@ -540,6 +543,7 @@ function execute() {
   $('execute').disabled = true; $('cancel-execution').disabled = false;
   const id = executionId, text = editor.state.doc.toString();
   if (hasProjectRuntime()) { runEditorProject(id); return; }
+  const scriptProgram = recordingOrdinaryScript() && !editingModule ? project.id : undefined;
   const backends = selectedBackends(), frontendBackend = backends[0];
   const dispatchDependents = formatted => {
     if (id !== executionId) return;
@@ -561,17 +565,17 @@ function execute() {
       // diagnostic through the ordinary request path instead of stranding them.
       if (backend === frontendBackend) dispatchDependents();
       worker.onmessage = worker.onerror = null;
-      if (runner.failure) worker.terminate(); else { worker.cancelledCompilation=false; idleExecutionWorkers.set(backend, worker); }
+      if (runner.failure && (!scriptProgram || runner.crashed)) worker.terminate(); else { worker.cancelledCompilation=false; idleExecutionWorkers.set(backend, worker); }
       runner.worker = null; showTimings(); updateComparison();
     };
     const fail = message => {
       if (backend === frontendBackend) $('guest-run').textContent = runner.entered ? 'Guest · execution stopped' : 'Guest · compiler unavailable before entry';
       if (backend === 'fast') { outputPanes.get('fast-disassembly').clearDownload(); showCode('fast-disassembly',''); }
-      $(outputId(backend)).textContent='';
+      if (!scriptProgram) $(outputId(backend)).textContent='';
       runner.failure = message; reportProblem(errorId(backend),message);
       setPhase(backend,'Unavailable'); finish();
     };
-    worker.onerror = event => { event.preventDefault(); if (id === executionId) fail(event.message || 'Execution worker stopped'); };
+    worker.onerror = event => { event.preventDefault(); runner.crashed = true; if (id === executionId) fail(event.message || 'Execution worker stopped'); };
     worker.onmessage = async ({ data }) => {
       if (id !== executionId || data.id !== id) return;
       if (data.draining) { runner.draining = true; return; }
@@ -587,6 +591,10 @@ function execute() {
         const {retained, uploads, bytes} = data.timings.compilerInputs;
         $('compiler-inputs').textContent = `Compiler · ${retained ? 'retained' : 'new'} module environment · ${uploads} source upload${uploads === 1 ? '' : 's'} (${bytes} bytes)`;
       }
+      if (backend === frontendBackend && data.timings?.packagedProgram)
+        $('compiler-inputs').textContent = 'Compiler · loaded packaged script image';
+      else if (backend === frontendBackend && data.timings?.reusedScriptFrontend)
+        $('compiler-inputs').textContent = 'Compiler · reused checked script inputs';
       if (data.error) { fail(data.error); return; }
       if (data.guestStarted) {
         runner.entered = true;
@@ -616,16 +624,41 @@ function execute() {
       }
       const answer = data.result;
       if (!answer) return;
-      if (!runner.displayStarted) {
-        $(outputId(backend)).textContent=''; reportProblem(errorId(backend),null);
-        runner.displayStarted=true;
+      if (scriptProgram) {
+        if (answer.status === 'executing') return;
+        reportProblem(errorId(backend),null);
+        if (answer.script) {
+          const panel = $(outputId(backend)), decoder = new TextDecoder();
+          const rows = answer.script.rows;
+          if (panel.firstChild?.nodeType === Node.TEXT_NODE) panel.replaceChildren();
+          panel.dataset.generation = answer.script.generation;
+          for (const [i,row] of rows.entries()) {
+            const text = decoder.decode(row.bytes,{stream:i + 1 < rows.length});
+            const span = panel.children[i] ?? panel.appendChild(document.createElement('span'));
+            if (span.textContent !== text) span.textContent = text;
+            span.dataset.entries = row.entries;
+            span.dataset.reused = row.reused;
+            span.title = row.reused ? 'Retained output' : row.entries + ' function entries';
+            runner.output += text;
+          }
+          while (panel.children.length > rows.length) panel.lastElementChild.remove();
+        }
+      } else {
+        if (!runner.displayStarted) {
+          $(outputId(backend)).textContent=''; reportProblem(errorId(backend),null);
+          runner.displayStarted=true;
+        }
+        if (answer.output) { runner.output += answer.output; $(outputId(backend)).append(document.createTextNode(answer.output)); }
       }
-      if (answer.output) { runner.output += answer.output; $(outputId(backend)).append(document.createTextNode(answer.output)); }
       $(backend === 'interpreter' ? 'output-limit' : backend === 'fast' ? 'fast-limit' : 'llvm-output-limit').hidden = !answer.outputTruncated;
       if (answer.status === 'executing') return;
       if (backend === frontendBackend) {
         const ran = runner.timings.execute !== undefined;
         $('guest-run').textContent = ran ? `Guest · ${answer.status === 'done' ? 'finished' : 'failed'}${answer.steps === undefined ? '' : ' · ' + answer.steps + ' steps'}` : 'Guest · compile failed before entry';
+      }
+      if (answer.script && backend === frontendBackend) {
+        const entries = answer.script.rows.reduce((sum,row) => sum + row.entries,0);
+        $('guest-run').textContent = 'Guest · generation ' + answer.script.generation + ' · ' + entries + ' function entries';
       }
       if (data.graphicsFrame) {
         if (backend === frontendBackend) {
@@ -644,7 +677,7 @@ function execute() {
       }
       finish();
     };
-    const request = {trace:backend === 'interpreter' && $('trace-source').checked, compiler:compilerSelection(), library:project.library ?? '.tower',  id, source: text, foundation, bedrock, backend, files:editingModule ? undefined : projectSources(project), drive:project.files, builtins:project.builtins, stdin:project.stdin ?? '', entry:editingModule ? activePath : projectSources(project)[0]?.path, pointerBytes:selectedTargets.wasm || !selectedNativeKeys().length ? 4 : 8, inputs:linkInputsForTarget(linkInputs,'wasm') ,optimize:$('optimize').checked,comments:$('preserve-comments').checked};
+    const request = {scriptProgram, freshProgram, trace:backend === 'interpreter' && $('trace-source').checked, compiler:compilerSelection(), library:project.library ?? '.tower',  id, source: text, foundation, bedrock, backend, files:editingModule ? undefined : projectSources(project), drive:project.files, builtins:project.builtins, stdin:project.stdin ?? '', entry:editingModule ? activePath : projectSources(project)[0]?.path, pointerBytes:selectedTargets.wasm || !selectedNativeKeys().length ? 4 : 8, inputs:linkInputsForTarget(linkInputs,'wasm') ,optimize:$('optimize').checked,comments:$('preserve-comments').checked};
     if (backend === frontendBackend) worker.postMessage(request);
     // Editing mutates project sources before the next compilation is admitted.
     // Installed reactor/link buffers are immutable; keep those borrowed until
@@ -830,6 +863,8 @@ async function perform(method) {
     if (ticket !== generation) return;
     result = answer; dirty = false;
     project.dependencies = answer.dependencies ?? []; scriptRoots = new Set(answer.scriptRoots);
+    if (answer.ordinaryScriptRoots) ordinaryScriptRoots = new Set(answer.ordinaryScriptRoots);
+    descriptorRoots = new Set(answer.descriptors);
     renderScript(answer.script, answer.scriptFiles);
     if (answer.script && !scriptPublication && !command && scriptRoots.size && !pendingScriptCommand) submitScriptInput('load');
     renderFiles();
@@ -906,15 +941,15 @@ function replaceSource(text) {
   editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: text } });
   schedule();
 }
-let scriptRoots = new Set(), markedScripts = new Set(), pendingScriptCommand, scriptPublication;
+let scriptRoots = new Set(), ordinaryScriptRoots = new Set(), descriptorRoots = new Set(), markedScripts = new Set(), pendingScriptCommand, scriptPublication;
 function renderScript(script, files) {
   markedScripts = new Set(files);
   scriptPublication = script?.receipt;
   const controls = $('script-controls'), status = $('script-source-status'), select = $('script-path');
   controls.hidden = status.hidden = !script;
   const previous = select.value;
-  select.replaceChildren(...[...scriptRoots].map(path => new Option(path,path)));
-  if (scriptRoots.has(previous)) select.value = previous;
+  select.replaceChildren(...[...descriptorRoots].map(path => new Option(path,path)));
+  if (descriptorRoots.has(previous)) select.value = previous;
   if (script) {
     const {files,ranges} = script.edit;
     status.textContent = script.edit.error ?? `Script sources · ${files} file update${files === 1 ? '' : 's'} · ${ranges} changed range${ranges === 1 ? '' : 's'}.`;
@@ -957,9 +992,9 @@ function renderFiles() {
     const name = path.startsWith('.tower/') ? path.slice(7, -6) : '';
     if (Object.hasOwn(project.builtins, name)) add(tree, path, name + '.tower', true);
   }
-  if (scriptRoots.size) {
+  if (descriptorRoots.size || recordingOrdinaryScript()) {
     const service = node('div', 'file-entry', 'Script compiler services');
-    service.title = 'The editor loads the script watcher and compiler runtime when the project uses a script import.';
+    service.title = descriptorRoots.size ? 'Checked byte-entry session' : 'Ordered output recording for ordinary script calls';
     service.append(node('span', 'builtin-badge', 'implicit runtime'));
     tree.append(service);
   }
@@ -1001,7 +1036,7 @@ function selectFile(path, fresh = false) {
   $('filename').textContent = editingModule ? editingModule + '.tower' : path;
   editor.setState(fileStates.get(path) ?? EditorState.create({doc:text, extensions:editorExtensions}));
   showPosition(editor.state);
-  if (!standaloneScript(path)) { stopExecution(); clearCompiled(); }
+  if (fresh || (!recordingOrdinaryScript() && !standaloneScript(path))) { stopExecution(); clearCompiled(); }
   clearInspection(); renderFiles(); changed(false); schedule();
 }
 function showPosition(state) {
@@ -1018,7 +1053,7 @@ function selectProject(id) {
   $('project-output').hidden = true; $('project-output').replaceChildren();
   editorLanguage.stop(); fileStates.clear();
   cancelCompilerBuild();
-  scriptRoots.clear(); pendingScriptCommand = undefined; renderScript(); project = next;
+  scriptRoots.clear(); descriptorRoots.clear(); ordinaryScriptRoots.clear(); pendingScriptCommand = undefined; renderScript(); project = next;
   $('program-input').disabled = false;
   project.stdin ??= '';
   $('program-input').value = project.stdin; linkInputs = project.links; activePath = '';
@@ -1093,16 +1128,17 @@ $('program-input').oninput = () => {
   project.stdin = $('program-input').value;
   ++saveSequence;
   persist();
-  if (scriptRoots.size) {
+  if (descriptorRoots.size) {
     submitScriptInput('input');
-    return;
+    if (!ordinaryScriptRoots.size) return;
   }
   if (project.compilerProject || (project.runtime === 'temporal' && projectRunPending && $('auto-execute').checked)) return;
   stopExecution(undefined, true);
   executedRevision = -1;
   scheduleAutoExecution();
 };
-$('trace-source').onchange = () => {
+$('record-script').onchange = $('trace-source').onchange = () => {
+  renderFiles();
   stopExecution(undefined, true);
   executedRevision = -1;
   scheduleAutoExecution();

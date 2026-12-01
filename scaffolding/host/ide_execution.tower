@@ -309,6 +309,11 @@ export fn tw_exec_memory(handle: u32): u8* {
     return session.machine.memory.data;
 }
 
+export fn tw_exec_output_count(handle: u32): usize {
+    var session = ide_execution(handle);
+    return session == null ? 0 : session.machine.output_bytes;
+}
+
 export fn tw_exec_memory_size(handle: u32): usize {
     var session = ide_execution(handle);
     if session == null {

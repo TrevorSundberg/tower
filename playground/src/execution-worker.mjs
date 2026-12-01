@@ -1,3 +1,5 @@
+import {scriptImageKey} from './script-image-inputs.mjs';
+import {initialScriptImage, openProgramRecording, scriptImage} from './script-program.mjs';
 import { executeWasm } from './llvm-host.mjs';
 import {graphicsEntry, openGraphics} from './graphics-imports.mjs';
 import { originalDiagnostic } from './foundation-source.mjs';
@@ -6,7 +8,7 @@ import {projectDiagnostic} from './projects.mjs';
 
 // Compilation is coalesced across edits. The UI grants execution explicitly,
 // after which edits/cancellation can terminate the worker and an infinite loop.
-let desired, executionPermit, wasmProduct, retiring = false;
+let desired, executionPermit, wasmProduct, retiring = false, recording, recordingKey, checkedScript;
 async function permitExecution(event, graphics) {
   if (desired !== event) return false;
   return new Promise(resolve => {
@@ -16,7 +18,13 @@ async function permitExecution(event, graphics) {
 }
 async function receive(event) {
   const {command, id, source, foundation, bedrock, backend, stdin, testMode, testSuffix, pointerBytes=4, inputs={}, files, drive=[], builtins={}, entry='input.tower', bytecode, optimize=true, comments=true, compiler, library='.tower'} = event.data;
-  if (useCompiler(compiler)) wasmProduct = undefined;
+  const temporal = event.data.scriptProgram;
+  const changedCompiler = useCompiler(compiler);
+  if (changedCompiler) wasmProduct = undefined;
+  const key = temporal && JSON.stringify([temporal,backend,pointerBytes,optimize]);
+  if (changedCompiler || recordingKey !== key) {
+    recording?.close(); recording = undefined; checkedScript = undefined; recordingKey = key;
+  }
   if (command === 'warm') {
     try { await warmCompiler('./tower-llvm.wasm.gz'); postMessage({warm:true}); }
     catch (error) { postMessage({warm:true,error:error.message}); }
@@ -35,6 +43,16 @@ async function receive(event) {
   try {
     send({ phase: 'Loading…' });
     let formatted = backend === 'interpreter' ? undefined : event.data.formatted;
+    let bundle, reads, plainSource;
+    const projectInputs = {entry,files:drive,builtins,library,pointerBytes,comments};
+    if (temporal && !formatted && checkedScript && checkedScript.key === await scriptImageKey(projectInputs,checkedScript.reads)) {
+      formatted = checkedScript.formatted;
+      timings.reusedScriptFrontend = true;
+    }
+    if (temporal && !compiler?.tower && !compiler?.llvm && Object.keys(inputs).length === 0) {
+      bundle = await initialScriptImage(projectInputs);
+      if (bundle) { formatted ??= bundle.formatted; timings.packagedProgram = true; }
+    }
     if (!formatted) {
       if (command === 'disassemble') {
         ({tower} = await getCanonicalTower());
@@ -65,6 +83,7 @@ async function receive(event) {
         if (!comments) tower.stripComments(handle);
         formatted = tower.foundation(handle);
         formatted.graphics = graphics;
+        if (temporal) reads = new Set([entry,...tower.dependencies()]);
         timings.instructions = performance.now() - at;
       }
     } else {
@@ -72,28 +91,62 @@ async function receive(event) {
       // this revision/profile. Each backend retains its own compiler and memory.
       timings.frontendShared = true;
     }
-    if (formatted) send({ foundation: formatted.source, formatted, timings });
+    if (temporal && formatted) {
+      plainSource = formatted.source;
+      const source = formatted.scriptImage ?? await scriptImage(formatted.source,pointerBytes);
+      formatted = {...formatted,scriptImage:source};
+      if (!reads && bundle && !event.data.formatted) reads = new Set([entry,...formatted.sourceMap.files.map(f => f.path)]);
+      if (reads) checkedScript = {key:await scriptImageKey(projectInputs,reads),reads,formatted};
+      send({foundation:formatted.source, formatted, timings});
+      // Instrumented Foundation has its own offsets.
+      formatted = {source,spans:[]};
+      if (backend === 'interpreter') {
+        if (handle) tower.destroyExecution(handle); handle = undefined;
+        ({tower} = await getCanonicalTower());
+        handle = tower.compile(source,{pointerBytes});
+        const checked = tower.execute(handle,0);
+        if (checked.status === 'error') { send({result:checked,timings}); return; }
+      }
+      recording ??= await openProgramRecording();
+      recording.begin(!!event.data.freshProgram);
+    } else if (formatted) send({ foundation: formatted.source, formatted, timings });
+    const finish = result => {
+      if (!temporal || result.status !== 'done') return result;
+      if (result.outputTruncated) throw new Error('Script publication exceeds the engine output limit');
+      return {...result, script:recording.publish()};
+    };
     if (backend === 'interpreter' || backend === 'fast') {
       if (backend === 'fast') {
         send({phase:optimize?'Optimizing with LLVM…':'Lowering through LLVM…'});
-        const llvmCompiler = await getCompiler('./tower-llvm.wasm.gz');
+        const prebuilt = optimize && bundle?.fast;
+        const llvmCompiler = prebuilt ? undefined : await getCompiler('./tower-llvm.wasm.gz');
         const optimizationStart = performance.now();
-        const compiled = llvmCompiler.compiler.compile(formatted.source,{emit:'foundation',optimize,target:pointerBytes===8?'wasm64-unknown-unknown':'wasm32-unknown-unknown'});
+        const compiled = prebuilt || llvmCompiler.compiler.compile(formatted.source,{emit:'foundation',optimize,target:pointerBytes===8?'wasm64-unknown-unknown':'wasm32-unknown-unknown'});
         timings.optimize = performance.now() - optimizationStart;
-        timings.llvmLoad = llvmCompiler.loadMs; timings.llvmLoadCached = llvmCompiler.cached;
+        if (llvmCompiler) { timings.llvmLoad = llvmCompiler.loadMs; timings.llvmLoadCached = llvmCompiler.cached; }
         if(compiled.status==='error'){send({result:originalDiagnostic(compiled,formatted.spans,formatted.sourceMap),timings});return;}
+        if (handle) { tower.destroyExecution(handle); handle = undefined; }
         const canonical = await getCanonicalTower();
         timings.canonicalLoad = canonical.loadMs; timings.canonicalLoadCached = canonical.cached;
         tower = canonical.tower;
         tower.mountFiles(drive);
-        if (handle) tower.destroyExecution(handle); handle = undefined;
         const packageStart = performance.now();
-        const prepared = tower.prepareFoundationPackage(compiled.foundation,{pointerBytes,optimizationProfile:compiled.optimizationProfile});
+        const bytes = prebuilt && Uint8Array.from(prebuilt.bytecode);
+        const prepared = bytes ? {handle:tower.loadBytecode(bytes),bytecode:bytes} : tower.prepareFoundationPackage(compiled.foundation,{pointerBytes,optimizationProfile:compiled.optimizationProfile});
         handle = prepared.handle;
-        const disassembly = tower.foundation(handle).source;
-        timings.package = performance.now() - packageStart;
-        send({optimizedFoundation:compiled.foundation,optimizationProfile:compiled.optimizationProfile,fastLLVM:{before:compiled.before,after:compiled.after},timings});
-        send({bytecode:prepared.bytecode,disassembly,cache:tower.fastStats(handle),timings});
+        let artifact = prepared, listing = compiled;
+        if (temporal) {
+          const {compiler} = llvmCompiler ?? await getCompiler('./tower-llvm.wasm.gz');
+          listing = compiler.compile(plainSource,{emit:'foundation',optimize,target:pointerBytes === 8 ? 'wasm64-unknown-unknown' : 'wasm32-unknown-unknown'});
+          if (listing.status === 'error') throw new Error(listing.error);
+          artifact = tower.prepareFoundationPackage(listing.foundation,{pointerBytes,optimizationProfile:listing.optimizationProfile});
+        }
+        try {
+          const disassembly = tower.foundation(artifact.handle).source;
+          timings.package = performance.now() - packageStart;
+          send({optimizedFoundation:listing.foundation,optimizationProfile:listing.optimizationProfile,fastLLVM:{before:listing.before,after:listing.after},timings});
+          send({bytecode:artifact.bytecode,disassembly,cache:tower.fastStats(artifact.handle),timings});
+        } finally { if (artifact !== prepared) tower.destroyExecution(artifact.handle); }
       }
       if (!await permitExecution(event, formatted?.graphics)) return;
       const tracing = backend === 'interpreter' && event.data.trace;
@@ -104,17 +157,18 @@ async function receive(event) {
         if (retiring) throw Error('Graphics run cancelled');
         tower.setExecutionImports(handle, gpu.imports);
       }
+      if (temporal) tower.setExecutionImports(handle, recording.imports);
       send({ phase: 'Executing…', guestStarted:true });
       const execution = performance.now();
       let pending = '', lastUpdate = execution;
       for (;;) {
-        const result = tower.execute(handle, 10000); pending += result.output;
+        const result = tower.execute(handle, 10000, temporal ? recording.capture : undefined); pending += result.output;
         const now = performance.now();
         if (result.status !== 'executing' || now - lastUpdate >= 50) {
           timings.execute = now - execution;
           const located=backend==='fast'?originalDiagnostic(result,formatted.spans,formatted.sourceMap):result;
           const graphicsFrame = result.status !== 'executing' ? await finishGraphics(result) : undefined;
-          send({ graphicsFrame, result: { ...located, output: pending }, timings,
+          send({ graphicsFrame, result: { ...finish(located), output: pending }, timings,
             ...(tracing && result.status !== 'executing' ? {trace:tower.sourceTrace(handle)} : {}), ...(backend === 'fast' ? {cache:tower.fastStats(handle)} : {}) }); pending = ''; lastUpdate = now;
         }
         if (result.status !== 'executing') break;
@@ -124,28 +178,37 @@ async function receive(event) {
       send({ phase: 'Loading LLVM…' });
       // Canonical text uses the bundled foundation spelling, even when the
       // editable input module gives those same semantic nodes different syntax.
-      const loaded = await getCompiler('./tower-llvm.wasm.gz'), compiler = loaded.compiler;
-      timings.llvmLoad = loaded.loadMs; timings.llvmLoadCached = loaded.cached;
+      const shipped = optimize && bundle?.wasm;
       // The backend consumes canonical Foundation in the bundled grammar.
       // Linked objects are separate inputs. Keep only the last unlinked result.
       const cacheable = Object.keys(inputs).length === 0;
       const reused = cacheable && wasmProduct?.source === formatted.source && wasmProduct.optimize === optimize;
       let compiled;
-      if (reused) {
+      if (shipped) {
+        compiled = {...shipped,wasm:Uint8Array.from(shipped.wasm)};
+      } else if (reused) {
         compiled = wasmProduct.compiled;
       } else {
         wasmProduct = undefined;
         send({ phase: 'Compiling LLVM…' });
+        const loaded = await getCompiler('./tower-llvm.wasm.gz');
+        timings.llvmLoad = loaded.loadMs; timings.llvmLoadCached = loaded.cached;
         const at = performance.now();
-        compiled = compiler.compile(formatted.source,{inputs,optimize});
+        compiled = loaded.compiler.compile(formatted.source,{inputs,optimize});
         timings.llvm = performance.now() - at;
         Object.assign(timings, compiled.timings);
         if (cacheable && compiled.status !== 'error') wasmProduct = {source:formatted.source,optimize,compiled};
       }
-      timings.wasmBuild = reused ? 'Reused executable' : 'Invoked LLVM';
+      timings.wasmBuild = shipped ? 'Loaded packaged executable' : reused ? 'Reused executable' : 'Invoked LLVM';
       const diagnostic = result => originalDiagnostic(result, formatted.spans, formatted.sourceMap);
       if (compiled.status === 'error') { send({ result: diagnostic(compiled), timings }); return; }
-      send({ llvm: { before: compiled.before, after: compiled.after, disassembly: compiled.disassembly, wasm: compiled.wasm }, timings });
+      let artifact = compiled;
+      if (temporal) {
+        const {compiler} = await getCompiler('./tower-llvm.wasm.gz');
+        artifact = compiler.compile(plainSource,{inputs,optimize});
+        if (artifact.status === 'error') throw new Error(artifact.error);
+      }
+      send({ llvm: { before: artifact.before, after: artifact.after, disassembly: artifact.disassembly, wasm: artifact.wasm }, timings });
       if (!await permitExecution(event, formatted?.graphics)) return;
       send({ phase: 'Executing…', guestStarted:true });
       const execution = performance.now();
@@ -158,14 +221,14 @@ async function receive(event) {
         timings.execute = performance.now() - execution;
         if (result.status === 'executing') send({ result: diagnostic(result), timings });
         else terminal = result;
-      }, {stdin, imports:gpu?.imports});
-      send({result:diagnostic(terminal), graphicsFrame:await finishGraphics(terminal), timings});
+      }, {stdin, capture:temporal ? recording.capture : undefined, imports:{...gpu?.imports,...(temporal && recording.imports)}});
+      send({result:finish(diagnostic(terminal)), graphicsFrame:await finishGraphics(terminal), timings});
     }
   } catch (error) {
     try { await finishGraphics(); }
     catch (cleanup) { send({error:error.message + '\n' + cleanup.message,timings}); return; }
     send({ error: error.message, timings });
-  } finally { if (handle) tower.destroyExecution(handle); }
+  } finally { if (temporal) recording?.discard(); if (handle) tower.destroyExecution(handle); }
 }
 // Source capability updates and reactor calls remain serialized. Yield once at
 // admission so already queued edit messages replace obsolete pending requests.
