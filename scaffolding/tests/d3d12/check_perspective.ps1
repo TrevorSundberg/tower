@@ -2,6 +2,7 @@
 param(
     [ValidateSet('warp','hardware')] [string]$Adapter = 'warp',
     [switch]$ShadersOnly,
+    [switch]$CheckLinkInputs,
     [string]$Fxc = "$env:WindowsSdkVerBinPath/x64/fxc.exe"
 )
 $ErrorActionPreference = 'Stop'
@@ -79,5 +80,48 @@ foreach ($name in 'original','three_quarters','wrong_reference','restored') {
 foreach ($pair in @(@('restored','original'),@('wrong_reference','three_quarters'))) {
     if ((Get-FileHash "$captures/$($pair[0]).rgba").Hash -ne (Get-FileHash "$captures/$($pair[1]).rgba").Hash) {
         throw "Repeated $($pair[1]) draw differs"
+    }
+}
+
+if ($CheckLinkInputs) {
+    function LinkInputs {
+        $query = & ninja -f samples.ninja -t query perspective.exe
+        if ($LASTEXITCODE) { throw 'Unable to read the perspective link inputs' }
+        foreach ($line in $query) {
+            if ($line -match '^    (?:\| )?(.+)$') { Get-Item -LiteralPath $Matches[1] }
+        }
+    }
+    function BuildPerspective {
+        & ninja -f samples.ninja perspective.exe | Out-Host
+        if ($LASTEXITCODE) { throw 'Perspective relink failed' }
+        (Get-Item perspective.exe).LastWriteTimeUtc
+    }
+    $sdk = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ([guid]::NewGuid()))
+    $oldLib = $env:LIB
+    try {
+        $libs = @(LinkInputs | Where-Object Extension -eq '.lib')
+        foreach ($lib in $libs) { Copy-Item -LiteralPath $lib.FullName -Destination $sdk.FullName }
+        $env:LIB = "$($sdk.FullName);$oldLib"
+        Link-Samples @('perspective') 'perspective_provider.obj' '../d3d12_runtime.obj' 'link.exe'
+        $inputs = @(LinkInputs)
+        $expected = 'perspective.obj','perspective_provider.obj','d3d12_runtime.obj','runtime-windows-x64.ll',
+                    'd3d12.lib','dxgi.lib','version.lib','kernel32.lib','ucrt.lib','libvcruntime.lib','libcmt.lib'
+        if (Compare-Object $expected $inputs.Name) { throw 'Unexpected perspective link inputs' }
+        foreach ($file in $inputs) {
+            if ($file.Extension -eq '.lib' -and $file.Directory.FullName -ne $sdk.FullName) { throw "Unisolated SDK input: $file" }
+            $saved = $file.LastWriteTimeUtc
+            $before = (Get-Item perspective.exe).LastWriteTimeUtc
+            try {
+                Start-Sleep -Milliseconds 40
+                $file.LastWriteTimeUtc = [DateTime]::UtcNow
+                $built = BuildPerspective
+                if ($built -le $before -or (BuildPerspective) -ne $built) { throw "Expected one relink for $file" }
+                Write-Output "One relink followed by a clean build for $($file.Name)"
+            } finally { $file.LastWriteTimeUtc = $saved }
+        }
+    } finally {
+        $env:LIB = $oldLib
+        Link-Samples @('perspective') 'perspective_provider.obj' '../d3d12_runtime.obj' 'link.exe'
+        Remove-Item -LiteralPath $sdk.FullName -Recurse -Force
     }
 }

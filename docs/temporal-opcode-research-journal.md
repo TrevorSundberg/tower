@@ -175982,3 +175982,19 @@ A bare repository seeded with only the depth-one Pages parent restored
 the exact commit and passed fsck. This is local reproduction evidence.
 The manager owns publication. Physical-phone and independent original
 source-range qualification belong to their separate checks.
+
+### Native D3D12 perspective readback and shader package
+
+Windows tooling built Tower `075237c4ba64b730c9983b6ccba48a91d1312c18` with SDK 10.0.26100.0. The manager downloaded both CI artifacts and verified their archive digests against the run. The eight perspective inputs (three SPIR-V modules, three generated HLSL files and two COFF objects) matched the worker packet byte for byte. FXC compiled the vertex as `vs_5_0` and both pixel stages as `ps_5_0` with optimization. The stock and scaled packages use the identical vertex binary. [Windows tooling run 46658096919](https://github.com/TrevorSundberg/tower/actions/runs/46658096919)
+
+| Compiled D3D12 asset | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `vertex.cso` | 736 | `01e2c1a228aa59c700f42ab94f9fd37f1967e34bb189ed5cbcc0b1f52035b17c` |
+| `fragment.cso` | 520 | `4a486400d083f78fbafcd8f847841ea5716b68541b7ceb1f293240066ceb3bba` |
+| `three_quarter/fragment.cso` | 528 | `1bd35c5e7cf97308455f025903dc033cccdd2a9aa0fa9b116c1c8d8b352f626f` |
+
+On the Microsoft Basic Render Driver (WARP 6.2.20348.5756), all 1,888 clear pixels and all 160 triangle pixels passed the rational reference after fence 1 in each positive case. The edit changed 160 pixels. Original and restored RGBA SHA-256 was `b612a59bbe15625b8831926db93823e517f118a2dac45e64e3b1f2ceeb9c47ed`. The scaled image was `e913ff315a3419bcfed217394af541d5bd6400fe68668b04370896a1120a185d`. The wrong-reference run captured that same scaled image and rejected it at (9,4). Compared with the retained Wine/RTX 3070 captures, six original and four scaled red values differed by one UNORM code. All four diagnostic probes and all alpha bytes agreed. This run used offscreen targets. Shared-pool assignment `720f0844` exercises presentation and resize. The Windows artifact and its shader hashes went to the running target-package selector assignment `b0290d3c`.
+
+The native link record lists the guest object, provider object, runtime object, seven SDK/CRT libraries and the selected Windows runtime IR. The Windows tooling check now exercises each edge separately by touching one input, linking, and immediately building again. It copies the SDK libraries into a private test directory for these timestamp changes and restores the installed SDK paths in the final depfile. The Linux preparation step checks the object-only targets with a newer link runtime. These changes affect build verification only. The application, linked provider, shader generation and runtime performance measurements retain their previous build identity.
+
+The source push reused the existing Playground distribution. Its [Pages workflow](https://github.com/TrevorSundberg/tower/actions/runs/46658096908) skipped upload and publication. The public receipt still identified `1491722084cf3ed8a3b8a26d367b996049080163` and archive `52f6d7a4c207c5b7ae05a93ba7c1f9519faa3a46caba17d06a8e5241771ba399`. The direct Jenkins receipt endpoint returned HTTP 401 to the manager. The hosted gallery check remains with `0b473708`.
