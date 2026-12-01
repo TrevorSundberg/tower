@@ -174378,3 +174378,15 @@ Windows tooling run [46645761885](https://github.com/TrevorSundberg/tower/action
 The native console selected Microsoft Basic Render Driver, software flag 2, loaded d3d10warp.dll version 6.2.20348.5756 and completed fence 1. Each of the saved and generated shader layouts matched 1,296,000 RGBA bytes and all 284 indirect argument and guard bytes. The three two-stream captures matched their independently generated input images and the corresponding Wine hardware results: original and restored `dbd33a51`, swapped `7f2612ae`. The WARP evidence covers correctness. The earlier CPU recording timings use Wine, and Windows hardware timings remain open. Assignment `7272fc87` covers observing the first instance in a checked Tower shader.
 
 All 154 assets in the retained Pages manifest verified before the atomic source publication. The [Pages workflow](https://github.com/TrevorSundberg/tower/actions/runs/46645761952) skipped its publish job and the live site reported source `1491722084cf3ed8a3b8a26d367b996049080163` and archive `52f6d7a4c207c5b7ae05a93ba7c1f9519faa3a46caba17d06a8e5241771ba399`. A direct request for the Jenkins build state returned HTTP 401. These native changes do not alter the Playground assets. Recording this device receipt changes documentation only.
+
+### Base64 stdout and Graph trace collected on the same execution
+
+Exercised the checked one-file example with the existing trace-capable Graph reactor and the stream_history.wasm blob 4b50627f from the reviewed Pages package. The first host attempt mounted only the test grammar and failed to resolve library/platform. Loading the ordinary builtin_modules.txt resources and using the .tower library root fixed the test environment. The three runs used one live stream history, new execution handles, and source tracing enabled on every handle. Read the counters from stream_finish and independently compared each stdout with Node Buffer's Base64 result.
+
+| stdin | stdout | groups entered | groups reused | changed output byte interval | raw Graph trace rows |
+| --- | --- | --- | --- | --- | --- |
+| catdogx | Y2F0ZG9neA== | 3 | 0 | [0,12) | 2310 |
+| catdogxy | Y2F0ZG9neHk= | 1 | 2 | [9,11) | 1353 |
+| catdogxy | Y2F0ZG9neHk= | 0 | 3 | empty | 877 |
+
+Even the no-op run enters the driver and visits the reuse guards. The compiler's stream-body source ranges exclude that machinery. Renderer verification on the newly built mapping exports belongs to release job 69ec8158. Public main e1b637f7 contains the merged implementation and #204 repair. GitHub Pages workflow 46647021572 finished preparation and skipped publishing. The HTTPS release receipt still reads 14917220.
