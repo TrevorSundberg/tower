@@ -3,6 +3,7 @@
 // browsers and denied registrations keep the portable compiler.
 export async function prepareCompilerIsolation() {
   const attempt = 'tower.compiler-isolation-attempt';
+  const startup = globalThis.towerIsolationStartup;
   try {
     if (globalThis.crossOriginIsolated) { sessionStorage.removeItem(attempt); return; }
     if (!globalThis.isSecureContext || !navigator.serviceWorker || sessionStorage.getItem(attempt)) return;
@@ -33,10 +34,13 @@ export async function prepareCompilerIsolation() {
       });
       if (!controlled) return;
     }
+    // A same-tab navigation can still be waiting for its response here.
+    if (startup?.signal.aborted) return;
     sessionStorage.setItem(attempt, '1');
     location.reload();
     // The replacement document will start the editor. Do not launch workers on
     // the outgoing, non-isolated document while navigation is being scheduled.
     await new Promise(() => {});
   } catch { /* Storage/service-worker policies may require the portable path. */ }
+  finally { startup?.abort(); }
 }
