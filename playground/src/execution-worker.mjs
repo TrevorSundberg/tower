@@ -178,6 +178,8 @@ async function receive(event) {
       send({ phase: 'Loading LLVM…' });
       // Canonical text uses the bundled foundation spelling, even when the
       // editable input module gives those same semantic nodes different syntax.
+      const loaded = await getCompiler('./tower-llvm.wasm.gz');
+      timings.llvmLoad = loaded.loadMs; timings.llvmLoadCached = loaded.cached;
       const shipped = optimize && bundle?.wasm;
       // The backend consumes canonical Foundation in the bundled grammar.
       // Linked objects are separate inputs. Keep only the last unlinked result.
@@ -191,8 +193,6 @@ async function receive(event) {
       } else {
         wasmProduct = undefined;
         send({ phase: 'Compiling LLVM…' });
-        const loaded = await getCompiler('./tower-llvm.wasm.gz');
-        timings.llvmLoad = loaded.loadMs; timings.llvmLoadCached = loaded.cached;
         const at = performance.now();
         compiled = loaded.compiler.compile(formatted.source,{inputs,optimize});
         timings.llvm = performance.now() - at;
@@ -204,8 +204,7 @@ async function receive(event) {
       if (compiled.status === 'error') { send({ result: diagnostic(compiled), timings }); return; }
       let artifact = compiled;
       if (temporal) {
-        const {compiler} = await getCompiler('./tower-llvm.wasm.gz');
-        artifact = compiler.compile(plainSource,{inputs,optimize});
+        artifact = loaded.compiler.compile(plainSource,{inputs,optimize});
         if (artifact.status === 'error') throw new Error(artifact.error);
       }
       send({ llvm: { before: artifact.before, after: artifact.after, disassembly: artifact.disassembly, wasm: artifact.wasm }, timings });

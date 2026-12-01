@@ -173338,3 +173338,17 @@ resolve an ordinary imported scalar at its checked call site, carry the
 caller's history and retain the selected revision through its last reader.
 The separate native caller still needs effect recording and publication
 before it can reconcile ordinary printed output.
+
+### Installed ordinary script recording and cached executable timing
+
+Host 9 integrated the published script-closure labels into the ordinary demo.
+The local build source is `6cb622a5`. The subsequent public main
+`cc6c4ef1` changed the journal and added the qualified Linux development
+archive. The local merge retained that release and the measured build source.
+
+The static deployment verifier checked 155 files and reached the normal memory
+example. On its second Execute, the LLVM load field was empty. The executable
+cache branch had skipped the existing compiler lookup that measured reuse.
+The worker now reads the compiler once and uses that handle for the displayed
+download and for compilation where needed. The engine still reports separately
+whether it invoked LLVM, reused an executable or opened a packaged executable.
