@@ -165,3 +165,45 @@ Transfer the resulting objects, HLSL, `cases.csv` and `oracles` directory togeth
 The Windows step checks FXC's disassembly for each resource declaration, selects WARP and logs the selected DXGI adapter, software flag and driver version. Each successful process compares all 284 packet bytes and all 324,000 pixels against the native Tower CPU fixture. The checked-in packet files also gate the generated references. Both layouts run count 3, the count-zero edit and the first-vertex-4 edit in both color modes. Two controls put the uniform at byte 256 with a different first word. Two more swap only the guest binding and require the specific binding diagnostic and exit 1. The Windows artifact retains per-case captures and logs, compiled shaders, disassembly and the stock executable with its reference files. [Windows tooling job](../../../../.github/workflows/windows_tooling.yml)
 
 Native Windows WARP passed all 14 draw cases and both wrong-binding controls at `58bd9797` with FXC's default optimization. Every captured image and guarded packet matched the Wine 8 run on an NVIDIA RTX 3070. That run used DXVK 2.5.3 and vkd3d-proton 2.14.1 and required FXC `/Od` for the uniform fragment shader. [Windows run and artifacts](https://github.com/TrevorSundberg/tower/actions/runs/46624364718)
+
+## Two bound vertex streams
+
+The Windows tooling job also builds the ordinary 64×32 vertex-color guest,
+changes `swap_colors` to true in a copy, then compiles a restored copy.
+The test host resolves `draw/bound_vertex` without a vertex constant buffer.
+SPIRV-Cross translates the checked vertex and flat fragment modules to Shader
+Model 5 HLSL. The vertex translation flips Y for the D3D viewport. FXC's
+input signature must contain signed `TEXCOORD0.xy` and unsigned
+`TEXCOORD1.x`. [Guest](../../../examples/playground_vertex_color/main.tower) · [Tower stage and oracle contract](../../../examples/shader_vertex_color/README.md#checked-interface)
+
+| Input | D3D12 layout and command |
+| --- | --- |
+| Six signed XY pairs | Slot 0, `DXGI_FORMAT_R16G16_SINT`, per-vertex, offset 0, stride 4, view size 24 |
+| Six unsigned color words | Slot 1, `DXGI_FORMAT_R32_UINT`, per-vertex, offset 0, stride 4, view size 24 |
+| Color copies | Copy 24 bytes from source to bound buffer. The edit adds two 4-byte copies, from byte 0 to 12 and from byte 12 to 0 of separate resources. |
+| Draw and readback | Bind both views, issue `DrawInstanced(6,1,0,0)`, copy the RGBA8 target at row pitch 256 and map after fence 1. |
+
+After preparing the provider and Windows runtime objects as above, run this
+from the Linux checkout with SPIRV-Tools, SPIRV-Cross and a C linker with
+dependency-file support.
+
+```sh
+mkdir -p build/msvc_cases/vertex
+make -C build/msvc_cases/vertex -f "$PWD/scaffolding/tests/d3d12/vertex.mk"
+```
+
+The normal Windows job transfers the three guest objects, the HLSL and both
+oracle images. From the transferred `vertex` directory, with the parent
+directory holding `provider.obj` and `d3d12_runtime.obj`, run the following
+in an x64 Visual Studio developer PowerShell with Ninja on PATH.
+
+```powershell
+& "$checkout/scaffolding/tests/d3d12/check_vertex.ps1"
+```
+
+The default adapter is WARP. An explicit `-Adapter hardware` requests DXGI
+adapter zero and requires its software flag to be clear. The checker writes
+the adapter and completion logs and all 8,192 bytes per frame to `captures/`.
+On Wine 8 with vkd3d-proton 2.14.1 and an RTX 4060 Ti, the original and
+restored captures both matched `dbd33a51a2f6a24bea0dbbf5c6c1192dd4cb03f94a1a751d38bb8b8aa359272c`.
+The edited capture matched `7f2612ae3fee4edad654a581446daece2988e6a118bf4ee0f1e84016bbf05233`.

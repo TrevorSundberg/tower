@@ -5,6 +5,11 @@ import library.graphics.d3d12.frame_binding;
 
 test() {
     var layout: FrameBinding = default;
+    layout.stage = D3D12VertexStage;
+    assert(sample_lookup("draw", "bound_vertex", D3D12VertexStage, &layout) != null);
+    assert(layout.stage == 0);
+    assert(sample_lookup("draw", "bound_vertex", D3D12PixelStage, &layout) == null);
+    assert(sample_lookup("triangle", "bound_vertex", D3D12VertexStage, &layout) == null);
     assert(sample_lookup("draw", "main", D3D12ComputeStage, &layout) == null);
     assert(sample_lookup("count", "vertex_count", D3D12ComputeStage, &layout) == null);
     assert(sample_lookup("count", "main", D3D12PixelStage, &layout) == null);

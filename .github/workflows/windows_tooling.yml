@@ -11,6 +11,12 @@ on:
       - 'scaffolding/tests/d3d12/**'
       - 'scaffolding/library/graphics/d3d12/**'
       - 'scaffolding/library/graphics/gpu*.tower'
+      - 'scaffolding/examples/playground_vertex_color/main.tower'
+      - 'scaffolding/examples/shader_vertex_color/vertex.tower'
+      - 'scaffolding/examples/shader_vertex_color/raster_oracle.tower'
+      - 'scaffolding/examples/shader_vertex_color/webgpu/fixture.tower'
+      - 'scaffolding/examples/shader_vertex_color/webgpu/*.bin'
+      - 'scaffolding/examples/shader_indirect/shaders/flat_fragment.tower'
       - 'scaffolding/examples/playground_indirect/main.tower'
       - 'scaffolding/examples/shader_indirect/shaders/*.spv'
       - 'scaffolding/examples/shader_indirect/shaders/draw_color.tower'
@@ -29,7 +35,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update
-      - run: sudo apt-get install -y clang-19 llvm-19-dev lld-19 ninja-build spirv-cross
+      - run: sudo apt-get install -y clang-19 llvm-19-dev lld-19 ninja-build spirv-cross spirv-tools
       - run: bash playground/scripts/build-native.sh -DTOWER_DRIVER_TESTS=ON
         env:
           TOWER_NATIVE_BUILD: ${{ github.workspace }}/build/native_host
@@ -49,6 +55,10 @@ jobs:
           clang-19 --target=x86_64-pc-windows-msvc -O2 -ffreestanding -fno-builtin -mllvm -disable-loop-idiom-all -c bootstrap/linux-x64/share/tower/runtime-windows-x64.ll -o build/msvc_cases/d3d12_runtime.obj
       - name: Prepare the D3D12 indirect samples, shaders and CPU references
         run: PATH="/usr/lib/llvm-19/bin:$PATH" bash scaffolding/tests/d3d12/prepare_indirect.sh build/msvc_cases
+      - name: Prepare the two-stream D3D12 guests and full-image references
+        run: |
+          mkdir -p build/msvc_cases/vertex
+          make -C build/msvc_cases/vertex -f "$PWD/scaffolding/tests/d3d12/vertex.mk"
       - uses: actions/upload-artifact@v4
         with:
           name: windows-tooling-inputs
@@ -62,6 +72,11 @@ jobs:
             build/msvc_cases/guests/*.tower
             build/msvc_cases/cases.csv
             build/msvc_cases/expected.json
+            build/msvc_cases/vertex/*.obj
+            build/msvc_cases/vertex/*.hlsl
+            build/msvc_cases/vertex/*.spv
+            build/msvc_cases/vertex/*.tower
+            build/msvc_cases/vertex/oracles/*.rgba
 
   execute:
     needs: prepare
@@ -104,6 +119,14 @@ jobs:
           call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -no_logo -arch=amd64
           if errorlevel 1 exit /b 1
           powershell -NoProfile -ExecutionPolicy Bypass -File "..\scaffolding\tests\d3d12\check_indirect.ps1"
+      - name: Compare original, swapped and restored two-stream frames on WARP
+        timeout-minutes: 5
+        shell: cmd
+        working-directory: MSVC cases/vertex
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -no_logo -arch=amd64
+          if errorlevel 1 exit /b 1
+          powershell -NoProfile -ExecutionPolicy Bypass -File "..\..\scaffolding\tests\d3d12\check_vertex.ps1"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -118,3 +141,8 @@ jobs:
             MSVC cases/captures/
             MSVC cases/*.asm
             MSVC cases/*.cso
+            MSVC cases/vertex/captures/
+            MSVC cases/vertex/*.asm
+            MSVC cases/vertex/*.cso
+            MSVC cases/vertex/*.exe.d
+            MSVC cases/vertex/*.map

@@ -173907,3 +173907,94 @@ From a fresh output directory, the README recipe `VK_LOADER_DEBUG=layer make -j2
 The repository LLVM instrumenter covered the native provider/guest and Tower runtime. ASan reached the exact pixels with and without validation. With validation, LSan exited 1 for both the original and changed frames, reporting 3,807 bytes in ten allocations on each. The 3,040-byte allocation's first non-libstdc++ caller is in the Khronos layer's loader address range. Without the layer the unfiltered ASan/LSan run exited zero. TSan exited 66 before completing a frame. The non-PIE repeat located the fault in the TSan allocator. SDL and the ICD are vendor binaries. Source-level Tower UBSan is unavailable. The raw measurements, build inputs, independent command observer and sanitizer logs accompany the worker bundle. Publication and hosted verification belong to the rendering manager.
 
 Public main advanced to `fbe4d709fc66fc5f1c8322c7c77dad227d2234f2`. The rebase preserved the measured provider and guest sources. The merged Metal pixel checker added a third perspective option and argument checks. A clean README build passed on the rebased tree. A deliberately wrong perspective oracle exited 1 at (9,4). The link observer also accepted the unmodified stock guest before and after. All six negative fixtures reached exactly one healthy native bind and refused the second before dispatch. Independent touches of the regression object, runtime object, SDL, Vulkan loader, libatomic and selected runtime IR each caused one relink and a subsequent clean make query. The runtime IR touch left the guest/provider object clean.
+### Windows two-stream bound vertex qualification
+
+Rendering assignment 40ce8c87 on host 11 started at `7ec2d379`, a descendant
+of `10dfbda8`, and reconciled with `aa363bfc`. The intervening changes
+affect documentation. Guest blob `407b053c4f673f1372f48a00edad92f50b96fa17`
+supplies both descriptors, the copies and the draw through library.graphics.gpu.
+The previous Windows host reached the selected hardware device and exited 1
+on draw/bound_vertex. It also required a 720×450 reference. The host now
+resolves this vertex entry with an empty binding layout and checks the exact
+64×32 extent. The existing frame provider records all GPU operations. The
+guest, common ABI and browser sources retain their published contents.
+[Reproduction and input layout](../scaffolding/library/graphics/d3d12/README.md#two-bound-vertex-streams)
+
+**Inputs and results.** The checked-in Linux bootstrap (SHA-256
+`022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`)
+compiled the original, edited and restored guests for x86_64-pc-windows-msvc.
+Restored source and COFF matched the original. The Tower vertex and pixel
+sources reproduced the published 856- and 472-byte SPIR-V modules. Both
+passed Vulkan 1.1 validation. SPIRV-Cross 1.3.239 and FXC from Microsoft SDK
+10.0.26100.0 produced signed XY and unsigned color inputs and a constant
+uint fragment input. Host 11 used LLVM 19.1.7, MSVC CRT 14.44.35207, Wine
+8, DXVK 2.5.3 and vkd3d-proton 2.14.1. DXGI adapter 0 identified an NVIDIA
+GeForce RTX 4060 Ti, PCI 10de:2805, flags 0. Vulkan selected the same
+physical device at 00000000:03:00.0, driver 620.73.04.
+
+| Guest | Fence | Whole 64×32 RGBA8 SHA-256 |
+| --- | ---: | --- |
+| Original | 1 | `dbd33a51a2f6a24bea0dbbf5c6c1192dd4cb03f94a1a751d38bb8b8aa359272c` |
+| Swapped | 1 | `7f2612ae3fee4edad654a581446daece2988e6a118bf4ee0f1e84016bbf05233` |
+| Restored | 1 | `dbd33a51a2f6a24bea0dbbf5c6c1192dd4cb03f94a1a751d38bb8b8aa359272c` |
+
+The independent Tower pixel-center oracle gives 160 left, 192 right and
+1,696 clear pixels. Every byte, including alpha, matched. Changing only the
+last expected alpha to zero failed on row 31 and preserved the capture. The
+original clear-contract sources matched the published hashes at `3dd5f11f`,
+child of `a580e70a`. Its pitch, span, short-source and second-row controls
+and guarded pitch-12 CPU clear passed. [Draw and Tower reference revisions](draw_tower_rgba8_v1.md)
+
+**Command trace.** A separate Tower build logged the arguments adjacent to
+the typed COM calls and reproduced all three images. The input elements had
+semantic TEXCOORD, slot/location pairs 0/0 and 1/1, formats 38 (R16G16_SINT)
+and 42 (R32_UINT), offset 0 and stride 4. Two 24-byte uploads initialized
+XY and the color source. The latter transitioned from COPY_DEST to COPY_SOURCE.
+CopyBufferRegion copied all 24 bytes to the bound buffer and, in the edit,
+copied four bytes each from 0 to 12 and 12 to 0. XY and the bound colors
+transitioned from COPY_DEST to VERTEX_AND_CONSTANT_BUFFER. IASetVertexBuffers
+received two distinct GPU addresses, 24 bytes and stride 4 each. DrawInstanced
+received 6,1,0,0. The target transitioned from RENDER_TARGET to COPY_SOURCE.
+CopyTextureRegion wrote the readback at pitch 256. Submit returned status 0,
+submitted and retired true, completed 1 before Map. The provider keeps uploads,
+buffers and the pipeline live through that wait. The archive contains both the
+release IR and the separately instrumented source diff and trace.
+
+**Validation.** Four recording, submission and asset checks passed at both one
+and four compiler jobs. Linux AddressSanitizer with leak checking exercised
+the changed asset resolver and pixel callback with both CPU images. Separate
+device runs loaded Khronos validation 1.4.313 with synchronization checks
+beneath vkd3d-proton and matched each image with no VUID or sync hazard.
+Tower source-level UBSan and Windows sanitizer execution are unverified.
+The frame submits on one caller. Driver threads are outside the CPU sanitizer
+check. Initially Wine had no accessible X display and DXGI surface-extension
+discovery failed. An isolated Xvfb display allowed hardware selection. A
+Wine WARP request returned a hardware adapter and failed the software-flag
+check. This Linux worker has a read-only remote. Native Microsoft WARP and
+native Windows hardware have no receipt for this guest. The existing Windows
+tooling job runs the three cases on WARP after manager publication.
+
+**Same-host costs.** Intel Xeon E5-2676 v3, 24 logical CPUs, cgroup quota
+11.52 CPUs, one compiler or guest process at a time. Values are median wall
+seconds / user+system seconds / peak process RSS in KiB on warm inputs.
+Three samples per compiler cell produced identical objects across widths.
+Five interleaved stock process samples per revision used the same 720×450
+guest, shaders, adapter and full packet/image comparison. Bound process
+measurements followed successful pixel checks and include Wine/device startup,
+fence wait, capture and CPU comparison.
+
+| Path | Before | After |
+| --- | --- | --- |
+| Shared host/provider compilation, one job | 1.22 / 1.21 / 135544 | 1.23 / 1.22 / 133884 |
+| Shared host/provider compilation, four jobs | 1.26 / 1.45 / 140384 | 1.27 / 1.45 / 139508 |
+| Stock indirect process, five samples | 0.84 / 0.77 / 410560 | 0.84 / 0.76 / 411044 |
+| Bound process, original / swapped | Previous resolver refused the entry | 0.82 / 0.74 / 375992 and 0.80 / 0.73 / 375696 |
+
+The new extent uses an 8,192-byte reference and an 8,192-byte staging footprint
+per frame. GPU timestamps, driver allocation totals and worker idle time were
+unmeasured. Each Windows executable has a link dependency record for its
+guest, host/provider, runtime object, runtime source and seven resolved SDK/CRT
+libraries. In an isolated path containing spaces, touching each input
+independently caused one relink of each affected executable, then a clean
+invocation. The runtime-only touch left object hashes intact. Touching the
+native oracle object also relinked its executable once.
