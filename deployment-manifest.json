@@ -3,8 +3,8 @@
     ".nojekyll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "CNAME": "98b2dc87ce088779cec3fd8c72bab57b6a45b4c1df747ded3a55d4205fecc34c",
     "THIRD-PARTY-NOTICES.txt": "0dc16637a51b681795fbde8494596c256b352a933dc1565f735cc58538f2d5b3",
-    "app.js": "d71e6e92ad935e7fc65409b7cbe4602f28454007436f408ca0387da9c507b3e3",
-    "app.js.map": "6da1663965da48edf94bc9706d004ac81024ae9c04b8eb532fec3bb8c6a3e287",
+    "app.js": "d3f755ab0cfed900ced09d4093ced21e9e584a67f715cfa089dcfdbfe40cb466",
+    "app.js.map": "9face05f1c862eafd199231b2544b10b00e5e4e24b5c9f14b1f766834f404c79",
     "backend/foreign_grammar.tower": "a976b1ed9c0f92b0d29c9fd266001f2bfc3ec647e17eb69aaa769796e5eb3dd1",
     "bedrock.tower": "3a64e4027c45ffe7742a7ff58abab617b5399de5101664b030c0e075d038d259",
     "builtins.json": "a1c3ad22afff157992ce0fb417db4aae332a42a23944439f75d4d1aca606578d",
@@ -97,8 +97,8 @@
     "downloads/tower-vulkan-window-b63a32f8-linux-x64.tar.gz": "354c643e1d54e42ab975ca7714516b5ae345701dff1c3ab9bd70a8326769d174",
     "downloads/tower-vulkan-window-f1b0892a-linux-x64.tar.gz": "e4e4a86d2802a367eb1537ec57c003a2f54d01f2bff499cb38abfe0e182ca3a4",
     "examples.json": "85e303f77ccaf9b673d32b3f80cbce5789bacfb2ab9f38c1a5a60330208e4d61",
-    "execution-worker.js": "c0f523ebfb9d2e43c31d525f7699f548345b28c476cd1ded1311b925a5194ccb",
-    "execution-worker.js.map": "26ad500645d2ffe447ab063279a26b2db1a220b1a45272cbba38da413796a303",
+    "execution-worker.js": "2a3d59a0dcd1e105664686a85116b1d645037c5a8aacc494fbc211508b6fd53f",
+    "execution-worker.js.map": "00f3637e8f8356e79f471957da7671099785ad2c31c7828f5025131833078d2f",
     "execution.tower": "7680560d7859c93713a4a8bceb20ed493003e4645493374b9d4b3c9100be31f5",
     "foreach.tower": "384ab6a8436c6a6a712b57de7bc1c7779fd64e18835c126f16ee89d8440655cc",
     "foundation.tower": "e0caac02144c79f1e255160fd6eae8d0219218ea15967e5cd7730dc6ea2c96a5",
@@ -109,7 +109,7 @@
     "increment.tower": "172a6029b1ea26dcded2851eb8b2f30f9a0beefcd53b3a6a6a2b1722b0b91850",
     "index.html": "003e06c6cca7e3f8ba5fa745e2bff1709bda12e28de44a29d0644612026629ec",
     "inference.tower": "aa16ac0458c1520e110aae32067357f767b3026e62f6fa7645b9186fc655e914",
-    "language-worker.js": "385eb2afee54e02ca981e91e5b138a1979284b6fa3fc75e6f0f4987796420002",
+    "language-worker.js": "e16682f2fdd2f346b8293f29164ce7e2bb392e975285d1e6f5a7990ea3904447",
     "language-worker.js.map": "f230bf5a73a4a04fc5a38f3dabc92e958655ef116b5765640249c0f7e85b32d5",
     "library/ar_archive.tower": "275f4c462ca75b1da26ea9ac4b30707ff3ba3e34c918d83b5abade24826132a0",
     "library/bytes.tower": "06dc60d568aaa993fc5eadc9a9d2398d0f9d1b6d6272d8d704deb1a8b1d630a8",
@@ -207,8 +207,8 @@
     "tower.tower": "7f856537d641e1e1c78b9781c98b18727bfc1210ff60381927dc7f4500fb66e9",
     "tower.wasm": "3d0301d6a1ecc3ce7d2d01bbcf40042dc241d6d94f11704f912e94194125dd5a",
     "types.tower": "7683478fa002ecec079f1ddf2d7232bacdda249307ba6951b60a831f68e9acc9",
-    "worker.js": "d2ae0c4817397f7a31cfaa93c24395421f9d814aa29fa7352f1e96ae1ef271cb",
-    "worker.js.map": "36a71813ca94157aca877dd2db2a1fb811de5ba0cd15266dc6ff0668063cc9bd"
+    "worker.js": "a55c89c95ac1a4bba019f05d92da5a841ca7eaa2809b81ba1e1cb848bcaba860",
+    "worker.js.map": "668cb4eb0c81d9ee2c9d5baf4ac81dac7af5b35e2fe959fc206831228b172179"
   },
   "provenance": {
     "bootstrapSha256": "45cf8ad49f7f419825f096068183ea3b49ed9b865b6a8373621264d739926f3e",
@@ -14711,6 +14711,20 @@
         "index.html": "003e06c6cca7e3f8ba5fa745e2bff1709bda12e28de44a29d0644612026629ec",
         "app.js": "d71e6e92ad935e7fc65409b7cbe4602f28454007436f408ca0387da9c507b3e3",
         "app.js.map": "6da1663965da48edf94bc9706d004ac81024ae9c04b8eb532fec3bb8c6a3e287"
+      }
+    },
+    "scriptInputOverlap": {
+      "sourceCommit": "2a07c27b2267114e937a57e92e580f1c50a94ce7",
+      "baseDeployment": "29d37fdf8dfbc81034b2292bc983f9e9852263ad",
+      "evidenceSha256": "9f66fb2ee2e9088d6179380547fec9b89e93848c18acac247496835bede02374",
+      "updatedAssets": {
+        "app.js": "d3f755ab0cfed900ced09d4093ced21e9e584a67f715cfa089dcfdbfe40cb466",
+        "app.js.map": "9face05f1c862eafd199231b2544b10b00e5e4e24b5c9f14b1f766834f404c79",
+        "worker.js": "a55c89c95ac1a4bba019f05d92da5a841ca7eaa2809b81ba1e1cb848bcaba860",
+        "worker.js.map": "668cb4eb0c81d9ee2c9d5baf4ac81dac7af5b35e2fe959fc206831228b172179",
+        "execution-worker.js": "2a3d59a0dcd1e105664686a85116b1d645037c5a8aacc494fbc211508b6fd53f",
+        "execution-worker.js.map": "00f3637e8f8356e79f471957da7671099785ad2c31c7828f5025131833078d2f",
+        "language-worker.js": "e16682f2fdd2f346b8293f29164ce7e2bb392e975285d1e6f5a7990ea3904447"
       }
     }
   }
