@@ -1,0 +1,24 @@
+import tower;
+import library.graphics.gpu;
+
+// A transfer fills only the word at the aligned descriptor offset. A second
+// binding after the draw must not change the descriptor captured by that draw.
+var frame = gpu_begin_frame(720, 450, GpuRgba8Unorm);
+var shader = gpu_shader(frame, "draw");
+var pipeline = gpu_render_pipeline(frame, shader, "uniform_vertex", shader, "uniform_fragment", GpuTriangleList, null, 0);
+var orange: u32 = 2643169;
+var word = convert(u64, sizeof(u32));
+var aligned_offset: usize = 256;
+var source = gpu_buffer(frame, GpuCopySource, sizeof(u32), bits(void*, &orange));
+var zero: u32 = 0;
+var other = gpu_buffer(frame, GpuUniform, sizeof(u32), bits(void*, &zero));
+var target = gpu_buffer(frame, GpuUniform | GpuCopyDestination, aligned_offset + sizeof(u32), null);
+gpu_copy_buffer(frame, source, 0, target, convert(u64, aligned_offset), word);
+var pass = gpu_begin_render(frame, 3351057);
+gpu_set_render_pipeline(pass, pipeline);
+gpu_bind_render_buffer(pass, pipeline, 0, 1, target, convert(u64, aligned_offset), word);
+gpu_draw(pass, 3, 1, 0, 0);
+gpu_bind_render_buffer(pass, pipeline, 0, 1, other, 0, word);
+gpu_draw(pass, 0, 1, 0, 0);
+gpu_end_render(pass);
+gpu_present(frame);

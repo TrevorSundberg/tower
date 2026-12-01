@@ -9,7 +9,8 @@ extern fn getchar(): i32;
 // Read a tightly packed RGBA surface from stdin. The same CPU geometry and
 // rational interpolation checks also qualify the native Vulkan window.
 export fn main(argc: i32, argv: u8**): i32 {
-    if argc != 2 { return 2; }
+    var edited = argc == 3 && strcmp(argv[2], "--edited") == 0;
+    if argc != 2 && !edited { return 2; }
     var perspective = strcmp(argv[1], "perspective") == 0;
     if !perspective && strcmp(argv[1], "vertex_color") != 0 { return 2; }
     var row: u32[VertexReferenceWidth];
@@ -21,13 +22,13 @@ export fn main(argc: i32, argv: u8**): i32 {
             row[x] = convert(u32, r | (g << 8) | (b << 16));
             if !perspective {
                 var wanted = vertex_reference_pixel(convert(i32, x), convert(i32, y),
-                    convert(i32, VertexReferenceWidth), convert(i32, VertexReferenceHeight), false);
+                    convert(i32, VertexReferenceWidth), convert(i32, VertexReferenceHeight), edited);
                 if row[x] != (wanted & 16777215) {
                     readback_number("mismatch_x", x); readback_number("mismatch_y", y); return 1;
                 }
             }
         }
-        if perspective && !check_window_row(&row[0], y, VertexReferenceWidth, VertexReferenceHeight, false, &counts) { return 1; }
+        if perspective && !check_window_row(&row[0], y, VertexReferenceWidth, VertexReferenceHeight, edited, &counts) { return 1; }
     }
     if getchar() >= 0 || (perspective && !window_pixels_complete(&counts)) { return 1; }
     readback_number("checked_drawable_pixels", VertexReferenceWidth * VertexReferenceHeight);

@@ -1,0 +1,22 @@
+import tower;
+import library.graphics.gpu;
+
+struct Vertex { guard: u32; color: u32; x: i16; y: i16; }
+var data: Vertex[6] = {{7, 3735928559, -3, -3}, {8, 19473, -1, -3}, {9, 854991, -3, 2},
+    {10, 1161423475, 3, 3}, {11, 33717, 0, 3}, {12, 7265, 3, -1}};
+var frame = gpu_begin_frame(64, 32, GpuRgba8Unorm);
+var shader = gpu_shader(frame, "draw");
+var stride = convert(u32, sizeof(Vertex));
+var streams: GpuVertexStream[2] = {
+    {format: GpuUint32, location: 1, offset: convert(u32, sizeof(u32)), stride: stride},
+    {format: GpuSint16x2, location: 0, offset: convert(u32, 2 * sizeof(u32)), stride: stride}};
+var pipeline = gpu_render_pipeline(frame, shader, "bound_vertex", shader, "flat_fragment",
+    GpuTriangleList, &streams[0], sizeof(decltype(streams)) / sizeof(GpuVertexStream));
+var buffer = gpu_buffer(frame, GpuVertex, sizeof(decltype(data)), bits(void*, &data[0]));
+var pass = gpu_begin_render(frame, 3351057);
+gpu_set_render_pipeline(pass, pipeline);
+gpu_set_vertex_buffer(pass, 0, buffer);
+gpu_set_vertex_buffer(pass, 1, buffer);
+gpu_draw(pass, convert(u32, sizeof(decltype(data)) / sizeof(Vertex)), 1, 0, 0);
+gpu_end_render(pass);
+gpu_present(frame);

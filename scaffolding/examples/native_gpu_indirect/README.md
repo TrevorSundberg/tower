@@ -1,6 +1,6 @@
-# Run the common indirect example on native Vulkan
+# Run the shared Playground frames on native Vulkan
 
-The executable links the unchanged [common main](../playground_indirect/main.tower) with the [Vulkan frame provider](../../library/graphics/vulkan/gpu_frame.tower). The SDL window owns a Vulkan instance, surface, device, graphics queue, primary command buffer and swapchain. It lends one acquired image to the script. The runner selects physical device index 0 from the configured ICD and prints the selected device, driver and queue families.
+The Linux executables link each ordinary Playground script with the same acquired-frame provider. [Indirect](../playground_indirect/main.tower) · [Bound vertex colors](../playground_vertex_color/main.tower) · [Perspective](../shader_vertex_color/webgpu/perspective/main.tower) · [Vulkan frame provider](../../library/graphics/vulkan/gpu_frame.tower) The SDL window owns a Vulkan instance, surface, device, graphics queue, primary command buffer and swapchain. It lends one acquired image to the script. The runner selects physical device index 0 from the configured ICD and prints the selected device, driver and queue families.
 
 ## Build and check on Linux x64
 
@@ -23,7 +23,16 @@ make -C "$out" -f "$root/scaffolding/examples/native_gpu_indirect/Makefile" chec
 
 Set `VK_DRIVER_FILES` to the desired ICD manifest when multiple drivers are present. For an extracted SDK, set `libdir` to its x86-64 library directory and provide its library directories on `LD_LIBRARY_PATH`. `SDL3_LIBRARY`, `VULKAN_LOADER` and `ATOMIC_LIBRARY` can identify separate shared libraries at link time. The check expects an active display. The pinned bootstrap emits the ordinary script as `tower_main`. GNU ld binds the host's `native_gpu_script` callback to that symbol. LLVM combines the unmodified script IR and the provider IR with its O2 pipeline. This selection uses the Linux link recipe.
 
-The shaders come from the Tower [indirect example](../shader_indirect/shaders). The project asset named `draw` maps its `vertex_count`, `flat_vertex` and `flat_fragment` entries to separate validated SPIR-V modules, each exporting `main`. The native manifest in window.tower pins their sizes and SHA-256 values. The flat Vulkan vertex module is 956 bytes. The browser-profile SPIR-V in the shader source directory has a different coordinate conversion.
+Run `./window` for indirect, `./bound.window --small` for bound colors and `./perspective.window --small` for perspective from the build directory. The option selects a 64×32 window. Each guest still requests its own extent, entries, streams and draw. A mismatch with the acquired image fails before recording. Each successful run writes tight top-down RGBA to `surface.rgba`.
+
+The host manifest pins the byte length, SHA-256 and interface of each stage. The native modules each export `main`. The provider resolves the guest's asset, entry name and stage before matching the vertex and fragment interfaces. The checked position-only triangle uses the Vulkan coordinate convention. The 908-byte uniform fragment from the shader directory has a real descriptor at native set 0 binding 0. The manifest maps guest binding 1 to it. The bound and perspective stages come from the versioned b4f16158 Linux archive in this checkout. [Indirect shader sources](../shader_indirect/shaders) · [Manifest](window.tower)
+
+| Guest pipeline entries | Vertex stream locations in the stock guest | Fragment input |
+| --- | --- | --- |
+| draw.flat_vertex / draw.flat_fragment | Generated | Flat u32 |
+| draw.uniform_vertex / draw.uniform_fragment | Generated | Fragment position and four-byte uniform |
+| draw.bound_vertex / draw.flat_fragment | 0 R16G16_SINT, 1 R32_UINT | Flat u32 |
+| vertex.main / fragment.main | 0 R16G16_SINT, 1 R32_SFLOAT | Smooth f32 |
 
 ## Frame contract
 
@@ -33,4 +42,12 @@ The script's render pass clears and stores the acquired image and draws using th
 
 The CLI's failure callback tears down and exits on a failed recording or readback. This lets the existing void recording ABI stop an unchecked guest before it calls a raw primitive with an invalid handle. Driver failures retain their signed VkResult in the diagnostic. The failure control injects -2 at compute pipeline creation on the real device and fails if the frame reaches queue submission.
 
-The stock run must report `vertex_count=3` and match the CPU fixture's 1,296,000 bytes at 720×450. The SHA-256 is `e98131bb0d205c7e4b198feca209cb9d8b6aa3ba0f9d40b553dbbcd42b189b9d`. The failure executable must exit 1 and report `VkResult=-2`. The provider currently accepts generated-vertex triangle lists, one color pass, and compute storage at group 0, binding 0. Vertex streams, graphics buffer bindings, the uniform-color shader variant, multi-frame script execution and concurrent window threads remain outside this profile.
+The stock run must report `vertex_count=3` and match the CPU fixture's 1,296,000 bytes at 720×450. The SHA-256 is `e98131bb0d205c7e4b198feca209cb9d8b6aa3ba0f9d40b553dbbcd42b189b9d`. The failure executable must exit 1 and report `VkResult=-2`.
+
+The vertex declaration supplies the binding slot by array order, the shader location and the byte stride and offset. This profile accepts up to two per-vertex streams with a four-byte attribute, four-byte aligned stride and offset, and an attribute contained within the stride. The provider checks the shader interface, device format capabilities and vertex layout limits. It binds the allocation's typed VkBuffer handle with a base offset of zero. The declaration's attribute offset applies during fetch. The application supplies a valid vertex range for its draw. Native callers can borrow the same command buffer and VkBuffer through `vk_render_command_buffer` and `vk_native_buffer`.
+
+A transfer into a graphics buffer makes its writes visible to vertex input or fragment uniform reads according to the destination usages. Ending a compute pass makes shader writes visible to those graphics usages when a bound storage buffer declares them. Fragment descriptor writes validate the selected pipeline, binding, byte offset alignment, buffer bounds and uniform range limit. Rebinding allocates another set and retains the earlier set and its buffer until the submission retires. One window thread owns the recording scope and one render pass stores the frame.
+
+`make check-bindings` exercises initial and swapped colors, initial and edited perspective, the graphics uniform variant, aliased slots with nonzero offsets and reversed locations, compute-produced color, and a transferred uniform rebound after a draw. It also checks format and buffer usage refusals, a failed graphics descriptor allocation and a refused submission. `make check` adds the flat indirect regression. Both targets use the build directory and Makefile shown above.
+
+On the RTX 3070, the bound guest matched all 2,048 exact CPU pixels in both states. The perspective oracle checks coverage, alpha and all red codes against its rational interpolation rule. Four probes require exact answers. The original values were 29, 60, 34 and 58. The edit from 0.5 to 0.75 yielded 39, 81, 38 and 68. The flat and uniform indirect images each matched all 324,000 CPU pixels. The uniform result hashes to `2006e2dde3b82170c733d17bd4f8e72dbe634cebc7e175b675a070b706b9dfb3`. [CPU pixel checker](../native_metal/check_pixels.tower) · [Indirect CPU fixture](../shader_indirect/fixture.tower)

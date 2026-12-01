@@ -1,0 +1,63 @@
+import tower;
+import library.graphics.vulkan.readback_completion;
+import library.graphics.vulkan.readback_device;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.counted_abi;
+
+extern fn strcmp(a: u8*, b: u8*): i32;
+extern fn getenv(name: u8*): u8*;
+extern fn SDL_GetGlobalProperties(): u32;
+extern fn SDL_SetPointerProperty(props: u32, name: u8*, data: void*): bool;
+extern fn SDL_GetPointerProperty(props: u32, name: u8*, fallback: void*): void*;
+extern fn __real_vkCreateDescriptorPool(device: VkDeviceHandle*, info: VkDescriptorPoolCreateInfo*, allocator: VkAllocationCallbacks*, pool: VkDescriptorPoolHandle**): i32;
+extern fn __real_vkAllocateDescriptorSets(device: VkDeviceHandle*, info: VkDescriptorSetAllocateInfo*, sets: VkDescriptorSetHandle**): i32;
+extern fn __real_vkDestroyDescriptorPool(device: VkDeviceHandle*, pool: VkDescriptorPoolHandle*, allocator: VkAllocationCallbacks*): void;
+extern fn __real_vkQueueSubmit(queue: VkQueueHandle*, count: u32, info: VkSubmitInfo*, fence: VkFenceHandle*): i32;
+extern fn __real_vkWaitForFences(device: VkDeviceHandle*, count: u32, fences: VkFenceHandle**, all: u32, timeout: u64): i32;
+extern fn __real_vkDeviceWaitIdle(device: VkDeviceHandle*): i32;
+
+fn inject(point: u8*): bool {
+    var selected = getenv("TOWER_FRAME_FAILURE");
+    return selected != null && strcmp(selected, point) == 0;
+}
+
+export fn __wrap_vkCreateDescriptorPool(device: VkDeviceHandle*, info: VkDescriptorPoolCreateInfo*, allocator: VkAllocationCallbacks*, pool: VkDescriptorPoolHandle**): i32 {
+    var result = __real_vkCreateDescriptorPool(device, info, allocator, pool);
+    var uniform_descriptor: u32 = 6;
+    if result == 0 && info.poolSizeCount == 1 && info.pPoolSizes.descriptorType == uniform_descriptor
+        && !SDL_SetPointerProperty(SDL_GetGlobalProperties(), "test.fragment_pool", bits(void*, *pool)) { abort(); }
+    return result;
+}
+
+export fn __wrap_vkAllocateDescriptorSets(device: VkDeviceHandle*, info: VkDescriptorSetAllocateInfo*, sets: VkDescriptorSetHandle**): i32 {
+    trace_handle("descriptor_pool", bits(usize, info.descriptorPool));
+    if inject("descriptor") && bits(void*, info.descriptorPool) == SDL_GetPointerProperty(SDL_GetGlobalProperties(), "test.fragment_pool", null) {
+        puts("refused fragment descriptor allocation"); return VkOutOfDeviceMemory;
+    }
+    var result = __real_vkAllocateDescriptorSets(device, info, sets);
+    if result == 0 { trace_handle("allocated_set", bits(usize, *sets)); }
+    return result;
+}
+
+export fn __wrap_vkDestroyDescriptorPool(device: VkDeviceHandle*, pool: VkDescriptorPoolHandle*, allocator: VkAllocationCallbacks*): void {
+    __real_vkDestroyDescriptorPool(device, pool, allocator);
+    if pool != null { trace_handle("released_pool", bits(usize, pool)); }
+}
+
+export fn __wrap_vkQueueSubmit(queue: VkQueueHandle*, count: u32, info: VkSubmitInfo*, fence: VkFenceHandle*): i32 {
+    trace_handle("submitted_fence", bits(usize, fence));
+    if inject("submit") { puts("refused submission"); return VkOutOfDeviceMemory; }
+    return __real_vkQueueSubmit(queue, count, info, fence);
+}
+
+export fn __wrap_vkWaitForFences(device: VkDeviceHandle*, count: u32, fences: VkFenceHandle**, all: u32, timeout: u64): i32 {
+    var result = __real_vkWaitForFences(device, count, fences, all, timeout);
+    if result == 0 && count == 1 { trace_handle("completed_fence", bits(usize, *fences)); }
+    return result;
+}
+
+export fn __wrap_vkDeviceWaitIdle(device: VkDeviceHandle*): i32 {
+    var result = __real_vkDeviceWaitIdle(device);
+    trace_status("device_idle", result);
+    return result;
+}

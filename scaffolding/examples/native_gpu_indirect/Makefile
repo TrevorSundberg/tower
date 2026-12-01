@@ -12,14 +12,67 @@ runtime := $(dir $(TOWERC))share/tower/runtime-host-linux-x64.ll
 api := tower_allocate,tower_deallocate,tower_reallocate,tower_trap,tower_print,tower_strict_float_binary,tower_strict_float_from_integer,tower_strict_float_to_integer
 native := --target x86_64-unknown-linux-gnu --jobs 1 --bedrock $(sources)/bedrock.tower --foundation $(sources)/foundation.tower
 indirect := $(sources)/examples/shader_indirect
-shaders := count.spv flat_vertex.spv flat_fragment.spv
+color_sample := $(sources)/examples/shader_vertex_color
+bound_archive := $(repo)/distributions/tower-vertex-color-b4f16158-linux-x64.tar.gz
+shaders := count.spv flat_vertex.spv flat_fragment.spv triangle.spv
+bound_shaders := vertex.spv perspective_vertex.spv smooth_fragment.spv
 libraries := $(SDL3_LIBRARY) $(VULKAN_LOADER) $(ATOMIC_LIBRARY)
 
 .PHONY: all check
 .DELETE_ON_ERROR:
-all: window reference $(shaders)
+all: window bound.window perspective.window reference $(shaders) $(bound_shaders) draw_color.spv
 
-guest.ll: $(sources)/examples/playground_indirect/main.tower $(TOWERC)
+bound := $(sources)/examples/playground_vertex_color/main.tower
+perspective := $(color_sample)/webgpu/perspective/main.tower
+indirect_guest := $(sources)/examples/playground_indirect/main.tower
+scenes := bound perspective vertex_ranges computed_color uniform_ranges swapped edited uniform wrong_format wrong_usage unknown_usage wrong_uniform
+vertex_ranges := $(example)/vertex_ranges.tower
+computed_color := $(example)/computed_color.tower
+uniform_ranges := $(example)/uniform_ranges.tower
+swapped.tower: $(bound)
+	sed 's/swap_colors = false/swap_colors = true/' $< > $@
+edited.tower: $(perspective)
+	sed 's/vertex_one_red: f32 = 0.5/vertex_one_red: f32 = 0.75/' $< > $@
+uniform.tower: $(indirect_guest)
+	sed 's/flat_color = true/flat_color = false/' $< > $@
+wrong_format.tower: $(bound)
+	sed 's/format: GpuUint32/format: GpuFloat32/' $< > $@
+unknown_usage.tower: $(bound)
+	sed 's/GpuCopyDestination | GpuVertex/GpuCopyDestination | ~convert(u32, 0)/' $< > $@
+wrong_usage.tower: $(bound)
+	sed 's/GpuCopyDestination | GpuVertex/GpuCopyDestination/' $< > $@
+wrong_uniform.tower: uniform.tower
+	sed 's/gpu_buffer(frame, GpuUniform/gpu_buffer(frame, GpuCopySource/' $< > $@
+
+# Resolve one source per guest. Keep every variant's IR and executable independent.
+.SECONDEXPANSION:
+$(addsuffix .guest.ll,$(scenes)): %.guest.ll: $$(or $$($$*),$$*.tower) $(TOWERC)
+	$(TOWERC) $< $(native) --emit llvm-optimized --depfile $@.d -o $@
+
+$(addsuffix .opt.bc,$(scenes)): %.opt.bc: %.guest.ll window.ll
+	llvm-link $^ -o $*.joined.bc
+	opt -passes='default<O2>' $*.joined.bc -o $@
+
+$(addsuffix .joined.o,$(scenes)): %.joined.o: %.opt.bc
+	llc -relocation-model=pic -function-sections -data-sections -filetype=obj $< -o $@
+
+window: scene_object := joined.o
+$(addsuffix .window,$(scenes)): scene_object = $(@:.window=.joined.o)
+window: joined.o
+$(addsuffix .window,$(scenes)): %.window: %.joined.o
+window $(addsuffix .window,$(scenes)): runtime.o $(libraries) $(runtime)
+	$(CC) -Wl,--gc-sections,-Map,$@.map,--dependency-file=$@.d,-u,tower_main,--defsym=native_gpu_script=tower_main $(scene_object) runtime.o $(libraries) -o $@
+	@printf '%s: %s\n' '$@' '$(runtime)' >> $@.d
+
+$(bound_shaders): %.spv: $(bound_archive)
+	tar -xOzf $< tower-vertex-color/$@ > $@
+	spirv-val --target-env vulkan1.1 $@
+
+draw_color.spv: $(indirect)/shaders/draw_color.spv
+	cp $< $@
+	spirv-val --target-env vulkan1.1 $@
+
+guest.ll: $(indirect_guest) $(TOWERC)
 	$(TOWERC) $< $(native) --emit llvm-optimized --depfile $@.d -o $@
 
 window.ll: $(example)/window.tower $(TOWERC)
@@ -40,10 +93,6 @@ runtime.bc: $(runtime)
 runtime.o: runtime.bc
 	llc -relocation-model=pic -function-sections -data-sections -filetype=obj $< -o $@
 
-window: joined.o runtime.o $(libraries) $(runtime)
-	$(CC) -Wl,--gc-sections,-Map,$@.map,--dependency-file=$@.d,-u,tower_main,--defsym=native_gpu_script=tower_main joined.o runtime.o $(libraries) -o $@
-	@printf '%s: %s\n' '$@' '$(runtime)' >> $@.d
-
 reference.o: $(indirect)/fixture.tower $(TOWERC)
 	$(TOWERC) $< $(native) --library --depfile $@.d -o $@
 
@@ -54,6 +103,8 @@ reference: reference.o color.o runtime.o $(runtime) $(ATOMIC_LIBRARY)
 	$(CC) -Wl,--gc-sections,--dependency-file=$@.d reference.o color.o runtime.o $(ATOMIC_LIBRARY) -o $@
 	@printf '%s: %s\n' '$@' '$(runtime)' >> $@.d
 
+triangle.spv: stage := vertex
+triangle.spv: entry := vertex
 count.spv: stage := compute
 count.spv: entry := vertex_count
 flat_vertex.spv: stage := vertex
@@ -71,7 +122,7 @@ failure: joined.o runtime.o compute_failure.o $(libraries) $(runtime)
 	$(CC) -Wl,--gc-sections,--dependency-file=$@.d,-u,tower_main,--defsym=native_gpu_script=tower_main,--wrap=vkCreateComputePipelines,--wrap=vkQueueSubmit joined.o runtime.o compute_failure.o $(libraries) -o $@
 	@printf '%s: %s\n' '$@' '$(runtime)' >> $@.d
 
-check: all failure
+check: all failure check-bindings
 	./reference flat-zero 720 450 > expected.rgba
 	./window > window.log 2>&1 || { cat window.log; exit 1; }
 	cat window.log
@@ -83,4 +134,27 @@ check: all failure
 	grep -qx 'VkResult=-2' failure.log
 	if grep -Ei 'VUID-|validation (error|warning)|SYNC-HAZARD|unexpected submission' failure.log; then exit 1; fi
 
--include guest.ll.d window.ll.d reference.o.d color.o.d $(addsuffix .d,$(shaders)) window.d reference.d compute_failure.o.d failure.d
+-include $(wildcard *.guest.ll.d *.window.d) guest.ll.d window.ll.d reference.o.d color.o.d $(addsuffix .d,$(shaders)) window.d reference.d compute_failure.o.d failure.d
+
+pixels.o: $(sources)/examples/native_metal/check_pixels.tower $(TOWERC)
+	$(TOWERC) $< $(native) --library --depfile $@.d -o $@
+
+pixels: pixels.o runtime.o $(runtime) $(ATOMIC_LIBRARY)
+	$(CC) -Wl,--gc-sections,--dependency-file=$@.d pixels.o runtime.o $(ATOMIC_LIBRARY) -o $@
+	@printf '%s: %s\n' '$@' '$(runtime)' >> $@.d
+
+descriptor_checks.o: $(example)/descriptor_checks.tower $(TOWERC)
+	$(TOWERC) $< $(native) --library --depfile $@.d -o $@
+
+comma := ,
+wrap := vkCreateDescriptorPool vkAllocateDescriptorSets vkDestroyDescriptorPool vkQueueSubmit vkWaitForFences vkDeviceWaitIdle
+controls: uniform.joined.o descriptor_checks.o runtime.o $(libraries) $(runtime)
+	$(CC) $(addprefix -Wl$(comma)--wrap=,$(wrap)) -Wl,--gc-sections,--dependency-file=$@.d,-u,tower_main,--defsym=native_gpu_script=tower_main uniform.joined.o descriptor_checks.o runtime.o $(libraries) -o $@
+	@printf '%s: %s\n' '$@' '$(runtime)' >> $@.d
+
+-include pixels.o.d pixels.d descriptor_checks.o.d controls.d
+
+
+.PHONY: check-bindings
+check-bindings: all $(addsuffix .window,$(scenes)) controls pixels
+	bash $(example)/check_bindings.sh

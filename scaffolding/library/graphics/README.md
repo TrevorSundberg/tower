@@ -110,11 +110,12 @@ errors and releases resources after completion. Legacy projects with their
 own declarations of the former scene-specific imports can migrate by copying
 the equivalent calls from the current examples.
 
-The Linux x64 Vulkan frame provider runs the unchanged indirect example on
-the SDL swapchain. It resolves the project's compute, flat vertex and flat
-fragment entries, owns resources through fence completion and checks the
-readback from the acquired surface. The Vulkan vertex-stream examples and
-uniform fragment binding remain open. [Build and hardware check](../../examples/native_gpu_indirect/README.md)
+The Linux x64 Vulkan frame provider runs all three Playground scripts on the
+SDL swapchain. The native manifest resolves the selected shader entries and
+vertex layouts. The provider binds the guest's buffers, retains descriptor
+sets through fence completion and reads back the acquired surface. The RTX
+3070 check covers both indirect color paths, swapped vertex colors and the
+edited perspective value. [Build and hardware check](../../examples/native_gpu_indirect/README.md)
 
 The Windows x64 D3D12 frame provider runs the same indirect application
 offscreen. The Windows WARP and Wine/vkd3d-proton runs on an RTX 4060 Ti

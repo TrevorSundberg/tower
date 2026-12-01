@@ -1,5 +1,6 @@
 import tower;
 import library.graphics.native_window;
+import library.graphics.gpu;
 import library.graphics.vulkan.gpu_frame;
 import library.graphics.vulkan.gpu_commands;
 import library.graphics.vulkan.counted_abi;
@@ -79,13 +80,26 @@ fn run_native(window: NativeWindow*, surface: SdlSurfaceOwner*, device: PresentD
         if status == FrameStatus.Suspended { return vk_failure("window is suspended"); }
     }
 
-    var stages: VkGpuEntry[3] = {
-        {name: "vertex_count", stage: VkComputeShader, file: "count.spv", bytes: 516, sha256: "4183cf7286a62dcdebe29cc7d556d99d657b82c782806f1db306212c15a2ebf7"},
-        {name: "flat_vertex", stage: VkVertexShader, file: "flat_vertex.spv", bytes: 956, sha256: "5c50568faf0bffbb73041fa643396efa7c6cf8a508d7aa7bb52ca7f4c7064fa9"},
-        {name: "flat_fragment", stage: VkFragmentShader, file: "flat_fragment.spv", bytes: 472, sha256: "cd6708d5765719ac37ee7e2b838c243b1fc0ac23f5c6f453481e686059b6e447"}};
-    var asset: VkGpuAsset = {name: "draw", entries: &stages[0], count: sizeof(decltype(stages)) / sizeof(VkGpuEntry)};
+    var draw: VkGpuEntry[6] = {
+        {name: "vertex_count", stage: VkComputeShader, file: "count.spv", bytes: 516, sha256: "4183cf7286a62dcdebe29cc7d556d99d657b82c782806f1db306212c15a2ebf7", ..default},
+        {name: "flat_vertex", stage: VkVertexShader, file: "flat_vertex.spv", bytes: 956, sha256: "5c50568faf0bffbb73041fa643396efa7c6cf8a508d7aa7bb52ca7f4c7064fa9", varying: VkGpuVarying.FlatWord, ..default},
+        {name: "flat_fragment", stage: VkFragmentShader, file: "flat_fragment.spv", bytes: 472, sha256: "cd6708d5765719ac37ee7e2b838c243b1fc0ac23f5c6f453481e686059b6e447", varying: VkGpuVarying.FlatWord, ..default},
+        {name: "bound_vertex", stage: VkVertexShader, file: "vertex.spv", bytes: 856, sha256: "5bcb21a74b862fe326274d4e22037deb10767225887ad22cae506354981adef7",
+            varying: VkGpuVarying.FlatWord, stream_count: 2, formats: {GpuSint16x2, GpuUint32}, ..default},
+        {name: "uniform_vertex", stage: VkVertexShader, file: "triangle.spv", bytes: 820, sha256: "5a694b3ee348be8f3a2957845acf0976c7564601f500e7c934a2fb9766f030d1", ..default},
+        {name: "uniform_fragment", stage: VkFragmentShader, file: "draw_color.spv", bytes: 908, sha256: "cdccd4df66aabd9443d726a0a2a0f9680be27d7eca2cfe442ed336eac0e4f873",
+            uniform: true, guest_binding: 1, native_binding: 0, ..default}};
+    var vertex: VkGpuEntry = {name: "main", stage: VkVertexShader, file: "perspective_vertex.spv", bytes: 880,
+        sha256: "fc6e7255aec78c1d23dd93e13ae3cacd6e9cb5eac28a314650df3fee690f8ad7",
+        varying: VkGpuVarying.SmoothFloat, stream_count: 2, formats: {GpuSint16x2, GpuFloat32}, ..default};
+    var fragment: VkGpuEntry = {name: "main", stage: VkFragmentShader, file: "smooth_fragment.spv", bytes: 348,
+        sha256: "42b2c8e137924f509b020c2133fcd9133a2542c00d205c6ad6179aee269f4094", varying: VkGpuVarying.SmoothFloat, ..default};
+    var assets: VkGpuAsset[3] = {
+        {name: "draw", entries: &draw[0], count: sizeof(decltype(draw)) / sizeof(VkGpuEntry)},
+        {name: "vertex", entries: &vertex, count: 1}, {name: "fragment", entries: &fragment, count: 1}};
     var owner: IndirectWindow = {window: window, surface: surface, frame: {device: device, swap: &swap, image: index,
-        assets: &asset, asset_count: 1, script: native_gpu_script, pixels: save_rgba, frame_failure: frame_failed, ..default}};
+        assets: &assets[0], asset_count: sizeof(decltype(assets)) / sizeof(VkGpuAsset), script: native_gpu_script,
+        pixels: save_rgba, frame_failure: frame_failed, ..default}};
     var props = SDL_GetGlobalProperties();
     if props == 0 || recording_owner() != null || !SDL_SetPointerProperty(props, "tower.example.native_gpu_indirect.recording", bits(void*, &owner)) {
         return window_error("install native frame owner");
@@ -94,11 +108,13 @@ fn run_native(window: NativeWindow*, surface: SdlSurfaceOwner*, device: PresentD
     return SDL_ClearProperty(props, "tower.example.native_gpu_indirect.recording") && ok;
 }
 
-export fn main(): i32 {
+export fn main(argc: i32, argv: u8**): i32 {
+    var small = argc == 2 && strcmp(argv[1], "--small") == 0;
+    if argc != 1 && !small { puts("usage: window [--small]"); return 2; }
     if !SDL_InitSubSystem(SdlVideo) { window_error("initialize SDL video"); return 1; }
     defer SDL_QuitSubSystem(SdlVideo);
     puts(SDL_GetCurrentVideoDriver());
-    var window = native_vulkan_window_density("Tower GPU indirect", 720, 450, false);
+    var window = native_vulkan_window_density("Tower GPU", small ? 64 : 720, small ? 32 : 450, false);
     if window == null { return 1; }
     defer SDL_DestroyWindow(window);
     var surface: SdlSurfaceOwner;
