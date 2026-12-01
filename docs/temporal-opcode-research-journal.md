@@ -171173,3 +171173,50 @@ the context field. These are the next accesses to qualify under actual
 caller lifetimes and recorded input reads. The current change is source
 integration. The hosted compiler and installed SDK keep their existing
 build and qualification receipts.
+
+#### Publisher replay of ordinary script prints
+
+The manager verified the ca59ef4a archive
+`11f1f2a3153d5ca1f382bbcf0da94abd67d9c305b0f3ffe7e2b06c8a558f0a61`
+and all 761 indexed files. Its source bundle resolves to e17786922 on
+14917220. The worker's twelve Chromium checks passed on desktop and mobile.
+They exercised Graph, Fast and LLVM/Wasm, retained the startup DOM node and
+discarded provisional output on refusal. The Linux terminal trace contains
+four complete accepted snapshots. An observer can replace a buffered
+display, while bytes previously written to the terminal remain visible.
+
+The publisher compiled the stock trial host with two changes. It imported
+`script scripts.score` through the released grammar and printed the result
+of `score.score(rounds)`. The frontend was the Graph reactor and builtin
+sources from Pages e0619e34. Its canonical Foundation went to the returned
+script formatter and Graph executor with the returned Tower recorder in one
+Node process. The initial stdout contained four lines, `Match started`,
+`20`, `4` and `99`. The three top-level statements entered 1, 5 and 0
+functions. Editing the bonus changed 4 to 6. Moving its branch beyond the
+loop removed the 20 line and changed the score to 3. Restoring the helper
+restored the original bytes. On each edit the function-entry counts were
+0, 5 and 0, and the first and last statements reused their output.
+
+The submitted formatter conservatively admits independent scalar statements.
+It keys their output by the checked identities of functions actually entered.
+The checked host and imports run in one image. The publisher also tried the
+previous dropdown's stdin and byte-entry project with this formatter. It
+refused the pointer parameter. The ordinary import in the returned catalog
+bypassed the current language worker's legacy byte-entry service, and its
+runtime selection uses project metadata. Qualification of the stock dotted
+import and users' saved projects on matched artifacts is queued as 24975f54.
+The separately compiled native caller and its effects are under 6aad54d6.
+The coordinator records needs-repair for the submitted runtime.
+
+The saved-descriptor browser fixture previously obtained its guest files
+and stdin from whichever project occupied the Editable script dropdown.
+It now reads the existing descriptor example's score and offset modules and
+opens its original P0 input. The current catalog can evolve independently.
+On Node 24 the reference and updated fixtures produced identical 965,334-byte
+ZIPs using the e0619e34 builtin resources and the fixture's saved Bedrock.
+Reopening recovered all three sources and stdin. The first archive check
+omitted Foundation and failed the project's required builtin validation.
+The repeat used the complete builtin set. This test setup change removes
+one catalog HTTP read per setup and changes no compiler or application
+execution path. The matched browser run for the revised catalog is delegated.
+At review the public receipt named 14917220 and still served script_entry.
