@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFile, mkdir, writeFile} from 'node:fs/promises';
 import {newProject} from '../src/projects.mjs';
-import {exportProject} from '../src/project-archive.mjs';
+import {exportProject, importProject} from '../src/project-archive.mjs';
 import {gunzipSync} from 'node:zlib';
 import {requireTowerShaderSources, shaderRequests} from '../src/shader-assets.mjs';
 import {verifyShaderPackage, shaderReceiptsPath, shaderTarget} from '../src/shader-package.mjs';
@@ -53,6 +53,16 @@ for (const project of catalog.filter(project => project.runtime === 'graphics'))
   assert.equal(modules?.length, requests.length, project.id + ' missing verified shader output');
   report.shaderPackages.push({project:project.id, modules:modules.map(({path,wgsl}) => ({path,sha256:digest(wgsl)}))});
 }
+const indexed = await importProject(new Blob([await readFile(new URL('../dist/indexed-words.zip', import.meta.url))]));
+requireTowerShaderSources(indexed.files);
+const indexedRequests = shaderRequests(indexed.files);
+assert.equal(indexedRequests.length, 1);
+const [indexedStage] = indexedRequests[0].stages;
+assert.deepEqual(indexedStage.workgroupSize, [1,1,1]);
+assert.deepEqual(indexedStage.indexedStorage, {group:3, binding:23});
+const indexedModules = await verifyShaderPackage(indexed, indexedRequests, registry);
+assert.equal(indexedModules?.length, 1);
+report.shaderPackages.push({project:'indexed-words.zip', modules:indexedModules.map(({path,wgsl}) => ({path,sha256:digest(wgsl)}))});
 const {foundation, bedrock} = builtins;
 const legacy = await readFile(new URL('../tests/fixtures/foundation_legacy.tower', import.meta.url), 'utf8');
 const program = 'import foundation; import types;\n// deployment C comment\nfn answer(): i32 { return state.value; }\nvar state: Later;\nstate.value = add(20, 22);\nvar result: i32 = answer();\nprint(result);\nstruct Later { value: i32; }\nfn add(a: i32, b: i32): i32 { var sum: i32 = a + b; return sum; }';

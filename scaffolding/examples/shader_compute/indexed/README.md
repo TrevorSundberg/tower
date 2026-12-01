@@ -101,3 +101,39 @@ Words 0–2 initially hold 11, 22 and 33. Both outputs retain word 3 and
 `deadbeef a5a5a5a5 5a5a5a5a`. The native CPU oracle, Vulkan and Chromium
 WebGPU on host 11 produced the listed hashes. The replay is compute-only.
 [Device, validation and compiler measurements](../../../../docs/temporal-opcode-research-journal.md#indexed-compute-storage-for-the-draw-resource-fixture)
+
+## Open the indexed project in the Playground
+
+A full Playground build packages `indexed-words.zip` alongside `examples.json`.
+Download it from the same installation, choose **Open**, and press **Execute**.
+The archive contains the [application](main.tower), [editable shader](words.tower)
+and [stage manifest](words.shader.json). The package receipt carries the generated
+WGSL. The application computes its expected packet by calling the Tower function,
+binds the first four words and submits one workgroup through the browser provider.
+Change `input * 17` to `input * 19` in the editor. Both the reference and the
+device result change. An invalid expression reports a location in `words.tower`.
+
+Version 3 selects `applicationTarget: "wasm32-unknown-unknown"` and
+`graphicsApi: "webgpu"`. Each stage declares an indexed compute function,
+`workgroupSize: [1,1,1]` and `indexedStorage` with unsigned 32-bit `group` and
+`binding` coordinates. Changing coordinates requires the same change at the
+application's bind call. The browser passes both coordinates and the shape to
+`tw_llvm_wgsl_indexed`. The receiver checks the selected function and invokes
+the same layout emitter as the native packager. Version 2 explicitly sized
+stages and older array manifests use their existing reactor entries.
+
+To run the editor check on a staged installation, put the native CPU fixture's
+`a input` and `a expected` in an evidence directory as `input.bin` and
+`original.cpu`. Build the oracle again in a separate directory using the
+multiply-by-19 edit and save its `a expected` as `edited.cpu`. From the repo root:
+
+```sh
+node scaffolding/examples/shader_compute/webgpu_check.mjs http://127.0.0.1:4173/ \
+  playground/dist/indexed-words.zip "$evidence" --indexed
+node --test playground/tests/shader-grid.test.mjs
+```
+
+The editor check observes compilation, group and binding, dispatch, submission,
+queue completion and all 28 mapped bytes. It repeats after repair and after
+reopening the persisted project. An archive edited to another binding can be
+checked with `--edited-binding`, which requires a cache miss on every cold run.

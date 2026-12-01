@@ -147,17 +147,24 @@ export fn tw_llvm_compile_options(text: u8*, length: usize, flags: u32, environm
 // finishes. Return owned response bytes before accepting the next module path.
 export fn tw_llvm_wgsl(text: u8*, length: usize, environment: void*, entry: u8*, stage: u32,
     device_entry: u8*, binding: u32, flip_y: bool): u8* {
-    return llvm_worker_wgsl(text, length, environment, entry, stage, device_entry, binding, flip_y, null);
+    return llvm_worker_wgsl(text, length, environment, entry, stage, device_entry, binding, flip_y, null, null);
 }
 
 export fn tw_llvm_wgsl_grid(text: u8*, length: usize, environment: void*, entry: u8*, stage: u32,
     device_entry: u8*, binding: u32, flip_y: bool, x: u32, y: u32, z: u32): u8* {
     var local: WordWorkgroup = {x, y, z};
-    return llvm_worker_wgsl(text, length, environment, entry, stage, device_entry, binding, flip_y, &local);
+    return llvm_worker_wgsl(text, length, environment, entry, stage, device_entry, binding, flip_y, &local, null);
+}
+
+export fn tw_llvm_wgsl_indexed(text: u8*, length: usize, environment: void*, entry: u8*, stage: u32,
+    device_entry: u8*, binding: u32, flip_y: bool, x: u32, y: u32, z: u32, group: u32): u8* {
+    var local: WordWorkgroup = {x, y, z};
+    var indexed: IndexedWordStorage = {group: group, binding: binding};
+    return llvm_worker_wgsl(text, length, environment, entry, stage, device_entry, binding, flip_y, &local, &indexed);
 }
 
 fn llvm_worker_wgsl(text: u8*, length: usize, environment: void*, entry: u8*, stage: u32,
-    device_entry: u8*, binding: u32, flip_y: bool, local: WordWorkgroup*): u8* {
+    device_entry: u8*, binding: u32, flip_y: bool, local: WordWorkgroup*, indexed: IndexedWordStorage*): u8* {
     var state = llvm_worker();
     var source = state.source;
     var backend = source.backend;
@@ -191,7 +198,7 @@ fn llvm_worker_wgsl(text: u8*, length: usize, environment: void*, entry: u8*, st
     // No declaration offset exists when the named export is absent.
     var offset = ~convert(usize, 0);
     var options: WgslEntry = {name: device_entry, binding: binding, flip_y: flip_y};
-    var error = emit_word_shader_grid(&program, entry, &output, convert(WordShaderStage, stage), ShaderProfile.WebGPU, &offset, &options, size);
+    var error = emit_word_shader_layout(&program, entry, &output, convert(WordShaderStage, stage), ShaderProfile.WebGPU, &offset, &options, size, indexed, false);
     if error != null { return backend_session_failure(backend, error, offset); }
     if !bytes_push(&output, 0) || !backend_text(&backend.response, "{\"status\":\"ready\",\"wgsl\":")
         || !backend_json_text(&backend.response, output.data) || !backend_text(&backend.response, "}") {
