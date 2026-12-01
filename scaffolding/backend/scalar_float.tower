@@ -3,12 +3,13 @@ import bindings;
 import context;
 import import_bindings;
 import text;
-import .compiler.foundation_tags;
 import .library.float_bits;
 
 extern fn LLVMLookupIntrinsicID(name: u8*, length: usize): u32;
 extern fn LLVMGetIntrinsicDeclaration(module: void*, id: u32, types: void**, count: usize): void*;
 extern fn LLVMBuildFAdd(builder: void*, left: void*, right: void*, name: u8*): void*;
+extern fn LLVMBuildFSub(builder: void*, left: void*, right: void*, name: u8*): void*;
+extern fn LLVMBuildFMul(builder: void*, left: void*, right: void*, name: u8*): void*;
 extern fn LLVMBuildFDiv(builder: void*, left: void*, right: void*, name: u8*): void*;
 
 fn scalar_intrinsic(b: Backend*, name: u8*, types: void**, count: usize): void* {
@@ -41,15 +42,23 @@ fn scalar_float_from_u32(b: Backend*, value: void*, result: void*): void* {
 }
 
 fn scalar_float_binary(b: Backend*, op: u32, left: void*, right: void*, width: u32): void* {
+    var name: u8*;
+    var build: function(void*, void*, void*, void*, u8*);
+    match convert(FloatOperation, op) {
+        FloatOperation.Add => { name = "llvm.experimental.constrained.fadd"; build = LLVMBuildFAdd; }
+        FloatOperation.Subtract => { name = "llvm.experimental.constrained.fsub"; build = LLVMBuildFSub; }
+        FloatOperation.Multiply => { name = "llvm.experimental.constrained.fmul"; build = LLVMBuildFMul; }
+        FloatOperation.Divide => { name = "llvm.experimental.constrained.fdiv"; build = LLVMBuildFDiv; }
+        _ => { return null; }
+    }
     var type = LLVMTypeOf(left);
     var result: void* = null;
     var unordered: void* = null;
     if b.x64_gnu {
-        var name = op == OAdd ? "llvm.experimental.constrained.fadd" : "llvm.experimental.constrained.fdiv";
         result = scalar_constrained(b, name, type, left, right, "round.dynamic");
         unordered = scalar_constrained(b, "llvm.experimental.constrained.fcmp", type, result, result, "uno");
     } else {
-        result = op == OAdd ? LLVMBuildFAdd(b.builder, left, right, "") : LLVMBuildFDiv(b.builder, left, right, "");
+        result = build(b.builder, left, right, "");
         unordered = LLVMBuildFCmp(b.builder, LLVMFloatPredicate.UNO, result, result, "");
     }
     var nan = LLVMConstInt(LLVMIntTypeInContext(b.context, width), float_nan(float_layout(width)), 0);

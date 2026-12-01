@@ -31,10 +31,17 @@ test() {
     var between: GnuFloatEnvironment;
     assert(fegetenv(&between) == 0 && between.mxcsr == altered.mxcsr, "Foreign call between operations sees caller state");
     var gradual = bits(u64, environment_update64(bits(f64, 2 + convert(u64, one)), 0.0, 2));
+    var product32 = bits(u32, bits(f32, 2 + one) * 0.5);
+    var product64 = bits(u64, bits(f64, 2 + convert(u64, one)) * 0.5);
+    var difference32 = bits(u32, bits(f32, 1065353215 + one) - bits(f32, 3011510272));
+    var difference64 = bits(u64, bits(f64, 4607182418800017407 + convert(u64, one))
+        - bits(f64, 13591863675404156928));
     var invalid = bits(u64, environment_update64(bits(f64, 9218868437227405313), 0.0, 0));
     var zero = bits(u64, environment_update64(-0.0, -0.0, 3));
     var observed: GnuFloatEnvironment;
     assert(fegetenv(&observed) == 0 && observed.mxcsr == altered.mxcsr, "Restore caller controls and sticky flags");
     assert(midpoint == 1266679808 && gradual == 2, "Nearest-even conversion and subnormal division");
+    assert(product32 == 2 && product64 == 2, "Gradual underflow in subnormal product ties");
+    assert(difference32 == 1065353216 && difference64 == 4607182418800017408, "Subtraction rounds ties to even");
     assert(invalid == 9221120237041090560 && zero == 9223372036854775808, "Canonical NaN and negative zero");
 }

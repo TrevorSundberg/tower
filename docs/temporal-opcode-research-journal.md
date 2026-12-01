@@ -180719,3 +180719,15 @@ numeric initializer with the shader package imported, while 1,024 and 8,192
 elements produced a compile-time storage capture diagnostic at Sha256DigestBytes.
 The guarded UTF-8 text path worked for their test. That compiler observation
 is from Draw and remains unverified here.
+
+### Automatic scalar multiplication and subtraction for Draw
+
+Rendering assignment `edc3b6b4-ff18-43c9-90a2-347407ada94b` began on
+`d50355bed7ea0686f446a2bcf8e2e59f40221860`. All 108 checksums in the
+Linux SDK published at `83db0dc4` passed. Its examples supply the frozen
+operation and update exports. The driver at `08668176` selects add and divide
+on both targets. Multiply and subtract still call the runtime. The change
+selects multiply and subtract on the same Foundation nodes, through the
+existing constrained-instruction group on GNU x64 and ordinary LLVM scalar
+instructions on Wasm32. Both use the existing canonical arithmetic NaN.
+The staged interpreter and the checked runtime supply the bit oracle.

@@ -79,8 +79,9 @@ journal for the vector direction and validation/publication receipts.
 ## Native scalar lowering
 
 The development driver built from this source defaults to `--float-lowering auto`.
-The [Linux x64 development compiler and probes](../distributions/tower-linux-x64-08668176.tar.gz)
-reproduce this behavior on both targets. Extract the archive, enter
+The [Linux x64 compiler and probes at 08668176](../distributions/tower-linux-x64-08668176.tar.gz)
+provide the baseline for add, divide and unsigned conversion. That compiler
+uses the strict runtime for multiply and subtract. Extract the archive, enter
 `tower-linux-x64` and run `sha256sum -c SHA256SUMS`. To inspect the
 default output for `(a + b) / convert(f32, span)` and its `f64` equivalent:
 
@@ -97,7 +98,7 @@ it selects these operations independently of the compiler host.
 
 | Ordinary Tower operation | x86-64 Linux GNU | Wasm32 |
 | --- | --- | --- |
-| `f32` or `f64` addition and division | Constrained LLVM add or divide, followed by a canonical quiet NaN on an unordered result | LLVM add or divide with the same NaN selection |
+| `f32` or `f64` addition, subtraction, multiplication and division | Constrained LLVM scalar operation followed by a canonical quiet NaN on an unordered result | LLVM scalar operation with the same NaN selection |
 | `convert(f32, u32)` and `convert(f64, u32)` | Constrained unsigned conversion | LLVM unsigned conversion |
 | Other scalar operations | Existing reference lowering | Existing reference lowering |
 
@@ -108,7 +109,8 @@ exceptions, and restores the saved value, including status flags. Adjacent
 qualified operations in one basic block share the save and restore. Calls
 into foreign code see the incoming environment. A subsequent group saves
 the environment again, including changes made by the callee. Wasm32 scalar
-instructions supply the rounding and underflow behavior directly.
+instructions supply the rounding and underflow behavior directly. In
+`a * b + c` the product rounds to the operand width before the addition.
 [LLVM constrained floating-point intrinsics](https://releases.llvm.org/19.1.0/docs/LangRef.html#constrained-floating-point-intrinsics) · [WebAssembly floating-point operations](https://webassembly.github.io/spec/core/exec/numerics.html#floating-point-operations)
 
 `--float-lowering strict` selects the integer reference throughout.

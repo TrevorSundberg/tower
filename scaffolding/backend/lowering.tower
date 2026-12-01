@@ -548,8 +548,9 @@ fn backend_expression(b: Backend*, entity: void*): void* {
     }
     var right = backend_expression(b, n.right);
     if semantic_float(from) {
-        if b.float_lowering == FloatLowering.Automatic && (n.op == OAdd || n.op == ODiv) {
-            return scalar_float_binary(b, n.op, a, right, semantic_width(from));
+        if b.float_lowering == FloatLowering.Automatic {
+            var result = scalar_float_binary(b, n.op, a, right, semantic_width(from));
+            if result != null { return result; }
         }
         if b.float_lowering == FloatLowering.Hardware && from.scalar == SF32 {
             var predicate = backend_float_predicate(n.op);
