@@ -79,12 +79,13 @@ function rebuildCompiler() {
       retainedCompilerObjects = data.retained;
       if (data.packagedGeneratorHash) packagedGeneratorHash = data.packagedGeneratorHash;
       selectedPackagedGenerator = data.hashes.llvm === packagedGeneratorHash ? packagedGeneratorHash : undefined;
-      selectCompiler(data.modules, {generator:data.hashes.llvm, reactors:data.links});
+      selectCompiler(data.modules, {generator:data.hashes.llvm, reactors:data.links, verification:data.verification});
       const checked = data.stats.timings.length;
       const skipped = data.stats.objectHits ?? 0;
       const reused = skipped + data.stats.timings.filter(unit => unit.irHit).length;
       const buildWork = `Units checked ${checked}/${checked + skipped} · Objects reused ${reused} · Links run ${data.linkStats.calls.length}/${Object.keys(data.modules).length}`;
-      $('compiler-build-status').textContent = 'Compiler generation '+compilerGeneration+' active · '+buildWork+' · import, interpreter and LLVM checks passed';
+      const checks = data.linkStats.verificationReused ? 'Reused compiler checks' : 'import, interpreter and LLVM checks passed';
+      $('compiler-build-status').textContent = 'Compiler generation '+compilerGeneration+' active · '+buildWork+' · '+checks;
     }
   };
   const retained = retainedCompilerObjects;
