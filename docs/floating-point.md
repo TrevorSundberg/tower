@@ -79,19 +79,21 @@ journal for the vector direction and validation/publication receipts.
 ## Native scalar lowering
 
 The development driver built from this source defaults to `--float-lowering auto`.
-The [Linux x64 compiler and probes at 08668176](../distributions/tower-linux-x64-08668176.tar.gz)
-provide the baseline for add, divide and unsigned conversion. That compiler
-uses the strict runtime for multiply and subtract. Extract the archive, enter
-`tower-linux-x64` and run `sha256sum -c SHA256SUMS`. To inspect the
-default output for `(a + b) / convert(f32, span)` and its `f64` equivalent:
+The Linux x64 SDK at `87ea23e1` includes probes for ordinary scalar add,
+subtract, multiply, divide and unsigned conversion. Its archive SHA-256 is
+`3a811474ec5ef2374c75f9a00c05ddac24fc1a9a599c431e046c17db7c7decc1`.
+[Download the development SDK](../distributions/tower-linux-x64-87ea23e1.tar.gz).
+
+Extract the archive, enter `tower-linux-x64` and run `sha256sum -c SHA256SUMS`.
+Use the operations probe to inspect both float widths.
 
 ```sh
-./towerc examples/update.tower --library --target wasm32-unknown-unknown --optimized-ir update.ll -o update.o
+./towerc examples/operations.tower --library --target wasm32-unknown-unknown --optimized-ir operations.ll -o operations.o
 ```
 
 Use `--target x86_64-unknown-linux-gnu` for native output. The driver requires
-LLVM 19.1 on the Linux host. The archive SHA-256 is
-`6d8efcaed3cca7c36da236fb21643800110f06fd88ed17402c685556af79adbe`.
+LLVM 19.1 on the Linux host. The earlier add/divide compiler remains available
+for reproducing the baseline. [Baseline SDK at 08668176](../distributions/tower-linux-x64-08668176.tar.gz).
 
 For native objects, executables, LLVM output and native test executables,
 it selects these operations independently of the compiler host.

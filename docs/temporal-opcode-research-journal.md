@@ -180824,3 +180824,14 @@ took 0.95/0.94 s native and 0.96/0.96 s Wasm. At four workers they took
 RSS, commands, disassemblies, startup failures, per-file checksums and
 SDK are in the assignment packet. These measurements cover the Linux
 driver, the guest arithmetic and the stated compilation fixtures.
+
+The rendering manager checked all 404 entries in assignment
+`edc3b6b4-ff18-43c9-90a2-347407ada94b` and the installed SDK's 113 checksums.
+The archive SHA-256 is
+`3a811474ec5ef2374c75f9a00c05ddac24fc1a9a599c431e046c17db7c7decc1`.
+Its compiler identifies source `87ea23e1fd9d703068a0de337fa13e683e0970ad`.
+Compiling the packaged operations example at one worker produced ordinary
+Wasm LLVM multiply/subtract and constrained x64 GNU multiply/subtract. The
+14-test result and performance samples above came from the worker. Adding
+the verified archive to the SDK distribution has no effect on the compiler
+or the Playground. Jenkins status belongs to the PR for the integrated tree.
