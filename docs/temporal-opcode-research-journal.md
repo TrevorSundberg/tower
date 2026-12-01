@@ -170818,3 +170818,9 @@ expected output at both widths. The raw samples reproduce the reported
 six-pair edit medians. The public fixture exercises these edits with
 ordinary clients. The measured skip requires the experimental retained
 client in the assignment bundle.
+
+### Native binding compatibility for saved and single-stage shaders
+
+The published indirect Tower example requests the legacy `draw` module and binds the optional fragment uniform at group 0, binding 1. In the D3D12 sample, the asset resolver checks the legacy module and entry names. The frame provider requires binding 1, then sets root parameter 1. The Vulkan window registers a single `draw` module with the count and flat entries, and the current Vulkan frame provider rejects render-buffer bindings. A logical binding, a shader register and a root-parameter index are separate values even when two of them happen to agree.
+
+The browser worker reported that the generated uniform shader uses logical binding 0 and that a saved shader using binding 1 produces identical pixels with the same four bytes. Its evidence is pending independent review. Native qualification must retain the saved program and explicitly map each admitted pipeline layout. The Vulkan coverage is already assigned to 46174a46; the new D3D12 task a35ba354 covers both logical layouts in the existing WARP fixture. This source inspection changes no runtime code or assets.
