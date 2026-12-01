@@ -79,7 +79,8 @@ export fn d3d12_host_pixels(data: u8*, width: u32, height: u32, pitch: usize): v
     var active = convert(usize, width) * sizeof(u32);
     var reference: ByteBuffer = default; defer bytes_dispose(&reference);
     frame_require(driver_read_file("expected.rgba", &reference), "Cannot read reference image");
-    frame_require(width == 720 && height == 450 && reference.length == active * convert(usize, height), "Unexpected sample extent");
+    frame_require(((width == 720 && height == 450) || (width == 64 && height == 32))
+        && pitch >= active && reference.length == active * convert(usize, height), "Unexpected sample extent");
     var capture = fopen("d3d12_sample.rgba", "wb");
     frame_require(capture != null, "Cannot open D3D12 pixel capture");
     var matched = true;
@@ -93,5 +94,5 @@ export fn d3d12_host_pixels(data: u8*, width: u32, height: u32, pitch: usize): v
     }
     frame_require(fclose(capture) == 0, "Cannot close D3D12 pixel capture");
     frame_require(matched, "D3D12 full image differs");
-    puts("Guarded packet and all 324000 pixels matched");
+    puts("Fence 1 complete. Matched RGBA8 pixels:"); print(width * height);
 }

@@ -1,0 +1,39 @@
+import tower;
+import shared_sample;
+import library.graphics.gpu;
+import library.graphics.d3d12.frame;
+
+export fn check_direct_bases(pass: GpuRenderPass*, command: GpuBuffer*, offset: u64): void {
+    var f = bits(D3D12Frame*, pass);
+    var columns: i32 = 260;
+    var draw_count: usize = 0;
+    for (var panel: i32 = 0; panel < 2; panel++) {
+        var left = panel * columns;
+        var viewport: D3D12Viewport = {x: convert(f32, left), width: convert(f32, columns),
+            height: convert(f32, f.height), max_depth: 1.0, ..default};
+        f.list.lpVtbl.RSSetViewports(f.list, 1, &viewport);
+        for (var col: i32 = 0; col < columns; col++) {
+            var x = left + col;
+            var rect: D3D12Rect = {left: x, right: x + 1, bottom: convert(i32, f.height), ..default};
+            f.list.lpVtbl.RSSetScissorRects(f.list, 1, &rect);
+            if col == 2 || col == 131 { gpu_draw_indirect(pass, command, offset); }
+            else {
+                var first: u32 = col % 2 == 0 ? 4 : 0;
+                var base: u32 = col % 4 >= 2 ? 7 : 0;
+                gpu_draw(pass, 3, 1, first, base);
+                draw_count++;
+            }
+        }
+    }
+    // Pages are linked newest first. Check that each CBV still has its own
+    // aligned slot until the ordinary frame owner submits and waits.
+    var page = f.direct_bases;
+    var capacity = DirectBasePageBytes / DirectBaseAlignment;
+    while draw_count > 0 {
+        var slots = ((draw_count - 1) % capacity) + 1;
+        frame_require(page != null && page.used == slots * DirectBaseAlignment, "Unexpected direct draw page occupancy");
+        draw_count -= slots;
+        page = page.next;
+    }
+    frame_require(page == null && f.indirect_vertex_info != null, "Unexpected draw base storage");
+}
