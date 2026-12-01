@@ -79,6 +79,19 @@ journal for the vector direction and validation/publication receipts.
 ## Native scalar lowering
 
 The development driver built from this source defaults to `--float-lowering auto`.
+The [Linux x64 development compiler and probes](../distributions/tower-linux-x64-08668176.tar.gz)
+reproduce this behavior on both targets. Extract the archive, enter
+`tower-linux-x64` and run `sha256sum -c SHA256SUMS`. To inspect the
+default output for `(a + b) / convert(f32, span)` and its `f64` equivalent:
+
+```sh
+./towerc examples/update.tower --library --target wasm32-unknown-unknown --optimized-ir update.ll -o update.o
+```
+
+Use `--target x86_64-unknown-linux-gnu` for native output. The driver requires
+LLVM 19.1 on the Linux host. The archive SHA-256 is
+`6d8efcaed3cca7c36da236fb21643800110f06fd88ed17402c685556af79adbe`.
+
 For native objects, executables, LLVM output and native test executables,
 it selects these operations independently of the compiler host.
 

@@ -179720,3 +179720,38 @@ Two related packets were retained. The optional writer-ABI qualification (`1a2c4
 Slot 2 reported a real warm run of `bash internal.sh --core` at `85c989076` using LLVM, Clang and compiler-rt 19.1.7. Elapsed time was **80.06 s** (99.38 s user, 23.75 s system). Native used two build slots and finished in 80 s, including 2/2 formatting cases, 90/90 core cases and the installed-compiler checks. ASan used one slot and finished in 10 s, and TSan used one slot and finished in 30 s. Both ran the worker pool, page reuse and alias-query fixtures. All three lanes exited zero. The worker reports an 80-file timing packet with SHA-256 `6b50bd4330f055f0869db45501b3738c5d46e685b77fa48ce29298a1f96fa155`. The original job exporter supplied its earlier temporal packet. Existing slot-2 timing assignment `b3c32c63` is returning the measurement archive and checking the same four-slot configuration with empty caches. The prior 136.91 s run was cold native only. The 92.27 s trial used six slots and mixed caches. These are different workloads and cannot establish a paired speedup.
 
 Slot 4 reported an 82-case Playwright selection from tests `506353e3` against site `2fd4775c` on a 7.68-CPU quota. Two workers passed 82/82 in 160.67 s with peak sampled process-family RSS of 3.92 GiB. Four workers took 341.60 s, used 6.42 GiB and failed nine cases. Of the 73 cases passing both configurations, 72 slowed down. Both widths ran the same IDs once with zero retries. Keep two browser workers on this runner. Full-suite timing remains separate. The last measured Jenkins run was #220 at 3,599.954 s, including 37.9 minutes for Playwright. Slot 9 has the frozen-input Node matrix comparison at `593fc12d6`; shared-pool assignment `bcd36fbe` will check whether ASan and TSan compile identical pre-instrumentation IR twice.
+### Downloadable scalar float compiler and independent default-mode replay
+
+The rendering manager reviewed the lowering, target selection, test-cache
+key and foreign-call boundaries in worker tip `d0668111`. The returned
+archive had 456 verified checksum entries and SHA-256
+`1ce5294166e2e15ae54ff1b96560ecfac561e7f0a339278a696b8e715cbf482c`.
+All 91 installed Tower source resources matched the builtin inventory at
+implementation `08668176b8b33a3370260eb5c0cc21df237f3832`. The Linux x64
+ELF matched the worker's clean bootstrap build. The four input files
+matched Tower fixture `fc7c4956`.
+
+With the returned executable and LLVM 19.1, we omitted the lowering flag
+and compiled the update and both sets of operation exports at one worker
+for Linux x64 GNU and Wasm32. All six objects and all six optimized LLVM
+listings matched the frozen automatic-mode outputs byte for byte. The x64
+update used SSE scalar add, conversion and divide within one MXCSR scope
+per export. The Wasm update used the corresponding Wasm instructions and
+instantiated in Node 24.22.3 with zero imports. The manager also executed
+the native foreign-caller probe and the Wasm bit corpus. The native
+tie under upward rounding gave `0x4b800000`. Eight control-word settings
+and four concurrent callers each recovered their exact incoming MXCSR,
+including sticky flags. Nine invalid integer conversions trapped on Wasm.
+Multiplication still calls the strict helper for both targets.
+
+The [downloadable Linux x64 compiler](../distributions/tower-linux-x64-08668176.tar.gz)
+contains the reviewed executable, its adjacent resources, two operation
+fixtures, the build revision and per-file hashes. It is 3,168,027 bytes,
+SHA-256 `6d8efcaed3cca7c36da236fb21643800110f06fd88ed17402c685556af79adbe`.
+A second extraction passed all 108 checksums and reproduced both update
+objects and LLVM listings. The archive ships via the repository's
+`distributions/` directory. Its scope is the Linux-hosted driver. The
+bootstrap, editable Playground reactor and Draw's camera each have separate
+build identities. The next scalar work is multiplication and subtraction
+with the same strict-bit and foreign-environment controls. The shader
+import work continues independently.
