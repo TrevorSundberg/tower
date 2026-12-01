@@ -6,7 +6,7 @@ import host.script_watch_resolver;
 import host.driver_platform;
 import host.file_watch_linux;
 import library.script_watch;
-import library.vector;
+import host.script_watch_linux;
 import host.driver_support;
 import library.bytes_types;
 import library.bytes_interface;
@@ -25,8 +25,6 @@ fn watch_score(module: ScriptModule, native: bool): i32 {
         driver_error("Cannot open script watch: ", module.path); return 1;
     }
     defer { if !script_watch_close(&b) { trap("Cannot retire script watch", 0); } }
-    var fds: vector(WatchPoll) = default;
-    defer vector_dispose(&fds);
     var retry = true;
     var consumer: ScoreConsumer = default;
     var previous_status = ScriptWatchStatus.Idle;
@@ -66,24 +64,16 @@ fn watch_score(module: ScriptModule, native: bool): i32 {
         }
         previous_status = status;
         retry = shortage || status == ScriptWatchStatus.Waiting;
-        fds.length = 0;
-        if !vector_push(&fds, init(WatchPoll) { fd: 0, events: 1, ..default }) { driver_error("Cannot poll stdin", ""); return 1; }
         var wait: i32 = -1;
-        for (var i: usize = 0; i < b.linux.count; i++) {
-            var source = &b.linux.sources[i].watch;
-            if source.name == null { wait = 100; continue; }
-            if !vector_push(&fds, init(WatchPoll) { fd: source.fd, events: 1, ..default }) {
-                driver_error("Cannot poll watched path: ", source.name); return 1;
-            }
-        }
         if b.dirty || status == ScriptWatchStatus.Waiting { wait = 0; }
         if shortage { wait = 250; }
-        var n = poll(fds.data, fds.length, wait);
+        var wake = false;
+        var n = script_linux_poll(&b.linux, 0, wait, &wake);
         if n < 0 {
             if *__errno_location() == watch_eintr { continue; }
             driver_error("Cannot poll script watch descriptors", ""); return 1;
         }
-        if fds.data[0].returned != 0 {
+        if wake {
             var c: u8;
             var size = read(0, &c, 1);
             if size < 0 { driver_error("Cannot read script watch command", ""); return 1; }

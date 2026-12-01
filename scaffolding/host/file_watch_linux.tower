@@ -37,12 +37,18 @@ struct FileWatch {
 enum WatchStatus: u8 { Idle, Ready, Unavailable, TooLarge, Lost, Error, Again, Missing }
 struct WatchEvent { wd: i32; mask: u32; cookie: u32; length: u32; }
 
-fn watch_subscribe(w: FileWatch*, parent: u8*, name: u8*): WatchStatus {
-    if w.name != null || parent == null || name == null { return WatchStatus.Error; }
+fn watch_name_size(name: u8*): usize {
     var n = strlen(name);
     var max_name: usize = 255;
-    if n == 0 || n > max_name || (name[0] == 46 && (n == 1 || (n == 2 && name[1] == 46))) { return WatchStatus.Error; }
-    for (var i: usize = 0; i < n; i++) { if name[i] == 47 { return WatchStatus.Error; } }
+    if n == 0 || n > max_name || (name[0] == 46 && (n == 1 || (n == 2 && name[1] == 46))) { return 0; }
+    for (var i: usize = 0; i < n; i++) { if name[i] == 47 { return 0; } }
+    return n;
+}
+
+fn watch_subscribe(w: FileWatch*, parent: u8*, name: u8*): WatchStatus {
+    if w.name != null || parent == null || name == null { return WatchStatus.Error; }
+    var n = watch_name_size(name);
+    if n == 0 { return WatchStatus.Error; }
     // A missing parent is polled. Avoid creating an inotify instance on each miss.
     var stat: u64[32];
     if driver_stat(parent, bits(void*, &stat[0])) != 0 {
@@ -85,23 +91,32 @@ fn watch_close(w: FileWatch*): bool {
 
 // Kernel records start on aligned boundaries. length includes the name's
 // terminator and kernel padding. Overflow carries wd=-1 and has no name.
+fn watch_record(data: u8*, size: usize, at: usize*): WatchEvent* {
+    if size - *at < sizeof(WatchEvent) { return null; }
+    var event = bits(WatchEvent*, data + *at);
+    var length = convert(usize, event.length);
+    *at += sizeof(WatchEvent);
+    if length > size - *at || (length % sizeof(u32)) != 0 { return null; }
+    *at += length;
+    return event;
+}
+
+fn watch_matches(event: WatchEvent*, name: u8*, size: usize): bool {
+    var text = bits(u8*, event) + sizeof(WatchEvent);
+    return (event.mask & watch_child_events) != 0 && convert(usize, event.length) > size
+        && text[size] == 0 && memcmp(text, name, size) == 0;
+}
+
 fn watch_collect(w: FileWatch*, data: u8*, size: usize): WatchStatus {
     var at: usize = 0;
     while at < size {
-        if size - at < sizeof(WatchEvent) { return WatchStatus.Error; }
-        var event = bits(WatchEvent*, data + at);
-        at += sizeof(WatchEvent);
-        var length = convert(usize, event.length);
-        if length > size - at || (length % sizeof(u32)) != 0 { return WatchStatus.Error; }
+        var event = watch_record(data, size, &at);
+        if event == null { return WatchStatus.Error; }
         if (event.mask & watch_overflow) != 0 { w.pending = true; w.overflows++; }
         if event.wd == w.wd {
             if (event.mask & watch_lost) != 0 { return WatchStatus.Lost; }
-            if (event.mask & watch_child_events) != 0 && length > w.name_size
-                && data[at + w.name_size] == 0 && memcmp(data + at, w.name, w.name_size) == 0 {
-                w.pending = true;
-            }
+            if watch_matches(event, w.name, w.name_size) { w.pending = true; }
         }
-        at += length;
     }
     return WatchStatus.Ready;
 }
@@ -175,10 +190,14 @@ fn watch_snapshot(directory: i32, name: u8*, data: u8*, room: usize, size: usize
 
 fn watch_sample_presence(w: FileWatch*, data: u8*, room: usize, size: usize*): WatchStatus {
     if w.directory >= 0 { return watch_snapshot_presence(w.directory, w.name, data, room, size); }
+    return watch_sample_path(w.parent, w.name, data, room, size);
+}
+
+fn watch_sample_path(parent: u8*, name: u8*, data: u8*, room: usize, size: usize*): WatchStatus {
     // Resolve after arming and pin only for this read. An open directory
     // can postpone IN_DELETE_SELF across rmdir and recreation.
-    var dir = open(w.parent, watch_directory | watch_cloexec);
+    var dir = open(parent, watch_directory | watch_cloexec);
     if dir < 0 { return *__errno_location() == watch_no_entry ? WatchStatus.Missing : watch_source_error(); }
-    var status = watch_snapshot_presence(dir, w.name, data, room, size);
+    var status = watch_snapshot_presence(dir, name, data, room, size);
     return close(dir) == 0 ? status : WatchStatus.Error;
 }

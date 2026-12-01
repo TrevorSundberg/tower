@@ -25,7 +25,6 @@ struct NativePairClient {
     directory: ScriptWatchResolver;
     right: ScriptResolver;
     right_input: ByteBuffer;
-    descriptors: vector(WatchPoll);
     quiet_ns: u64; waiting: bool;
 }
 
@@ -235,7 +234,6 @@ export fn script_native_pair_close(pair: ScriptNativePair*): void {
     var c = bits(NativePairClient*, pair);
     if !script_watch_close(&c.directory) || !script_close(&c.right) { trap("Cannot retire pair", 0); }
     bytes_dispose(&c.right_input);
-    vector_dispose(&c.descriptors);
     free(c);
 }
 
@@ -269,9 +267,12 @@ export fn script_native_pair_service(pair: ScriptNativePair*, wake_fd: i32, time
         if elapsed < c.quiet_ns { remaining = convert(i32, (c.quiet_ns - elapsed + 999999) / 1000000); }
         if timeout_ms < 0 || remaining < timeout_ms { timeout_ms = remaining; }
     }
-    var event = native_watch_poll(b, &c.descriptors, wake_fd, timeout_ms);
+    var event = native_watch_poll(b, wake_fd, timeout_ms);
     if event != ScriptNativeEvent.Published { return event; }
-    if b.dirty && !pair_rearm(c) { return ScriptNativeEvent.Failed; }
+    if b.dirty && !pair_rearm(c) {
+        driver_error("Cannot install paired script watch dependencies for ", b.resolver.source.data);
+        return ScriptNativeEvent.Failed;
+    }
     var now = driver_clock();
     var status = script_watch_collect(b, now);
     if status == ScriptWatchStatus.Waiting || (b.refused && !c.waiting && status == ScriptWatchStatus.Idle) { return ScriptNativeEvent.Idle; }

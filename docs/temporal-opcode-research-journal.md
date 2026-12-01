@@ -169212,3 +169212,136 @@ This clears the earlier delivery prerequisite for the hosted browser
 import edit sequence in `833a3e57`. For a later build that contains
 `ae4314ee`, use the repository distribution link for the SDK. Compiler
 behavior is still to be verified on the hosted editor itself.
+### One inotify instance per live Linux script-watch session
+
+Host 2, assignment `e33d5a14-6586-48dd-b5f8-99e15ef59c9c`, started at
+published main `692ef250ed58`. The parent archive and its 24 required
+members matched their receipts. Its installed application and SDK came
+from build source `b1b32edd`. Rebuilding the unchanged application with
+the packet's SDK and glibc/LLVM 19.1.7 inputs reproduced executable
+`b2e19f84bf76aa0fa39f8a6e1cde7ae539079ae026ae5583a26bc916bcb2e0d9`.
+
+The acceptance check required a later edit on the same PID after the
+113-import publication. At startup a short-lived Tower probe opened 122
+instances before EMFILE, then closed every fd. That measured six occupied
+slots against the unchanged per-real-user limit of 128. The worker had
+1,048,576 open files available per process. Stock stayed live at 110 imports.
+At 111, 112 and on the exact 113-import parent snapshot it printed the
+correct value, failed `inotify_init1` with EMFILE, and exited 1. The parent
+measured a different local boundary of 112 live and 113 failed. Its 180 ms
+EOF check also proved too short on host 2. The fixed-snapshot traces here
+waited for the actual process exit.
+
+Previously, `pair_rearm` installed the union of both resolvers' lookup paths,
+`script_linux_pump` called `watch_subscribe` separately for each row, and
+`native_watch_poll` polled all their fds. Each row owned a kernel instance
+even when every basename was in the same directory. Now `ScriptLinuxSet`
+owns one nonblocking fd per armed dependency epoch. The kernel assigns the
+same watch descriptor to subscriptions for the same directory inode. Each
+bounded read routes records by descriptor and full basename to every matching
+row. The coordinator samples dirty rows with one borrowed scratch buffer.
+The existing pair submitter maps each changed path to both interested guests.
+Independent sessions read independent queues. Single-file clients keep their
+fixed-parent API and share the validated event decoder.
+
+A parent-loss or overflow record retires the entire instance, including
+unread records, invalidates every mark, then re-arms and samples the lexical
+paths before the next submission. Missing parents remain eligible for a
+bounded retry. Directory descriptors live only through the sample. On an arm
+error, the operation reports the syscall and reason. A failed row stays
+unarmed and prior observations remain available on retry. The coordinator
+alone reads the queue. Resolver jobs get copies of frozen probes, and
+`pair_record` joins each before publication. Closing the owner releases its
+queue before releasing the row array and the path strings it borrows.
+
+The build used the checked-in Linux x64 bootstrap to emit the current
+`compiler/units/script_native_linux_x64.tower`, the repository runtime binder
+with `--imports temporal-frame-v1`, and clang-19 -O2. Replacing only
+`script-native-session.o` in a copy of the SDK archive allowed the ordinary
+packaged program, guest/host objects and resources to stay fixed. The extended
+driver preserved every file of the 113-import snapshot. Its first 160-input
+sum exceeded Foundation's expression nesting limit of 128. Splitting the
+larger expression into ordinary additions preserved all 160 live imports.
+
+Later the real user's ambient use fell to four. In the matched stock and
+repaired trials, the probe measured 124 free slots before each retained
+launch and the fresh controls. Both installed programs published 96/1,
+110/1, 112/1 and 113/1 on the same path and saves. The controller waited
+for EOF and reaped stock with status 1 at 113. The repaired PID published
+160/1, then 161/2 on a shared edit. A comment kept 161/2 with guest counts
+0/0 and host counts 0/0/0. An unknown local preserved the pair and repair
+produced 160/1. The 16 observations included coalesced and duplicate atomic
+saves, shrink to one, regrowth, active import removal/recreation and a
+parent replacement. The last private edit returned 164/4. Fresh processes
+checked every snapshot and matched the rejection diagnostics byte for byte.
+All retained and fresh armed samples in this sequence had one instance and
+two kernel directory marks. At 113 and 160, retained RSS/anonymous KiB
+were 98,288/37,724 and 96,544/35,980. At the final poll they were
+96,688/36,124.
+
+Two simultaneous 160-import installations had one instance and three marks
+each, with a shared directory alias and private script directories. Both
+reacted to a shared edit, only B reacted to its private edit, and B published
+165/4 after A closed. Both final values matched separate fresh launches.
+All 122 initially available slots were again available after close. Queue
+saturation with the app stopped used 16,385 alternating attribute changes
+against a queue limit of 16,384, followed by a shared edit. The app rebuilt
+the queue, published 161/2 and handled a further edit (162/3). Syscall
+injection after publication produced the expected nonzero exits for EMFILE
+on instance creation and ENOSPC on adding a mark. A separate Tower fixture
+retried a partial rearm, preserved a prior pending observation, checked the
+closed fd with F_GETFD, and recovered from a failed close.
+
+Both versions reproduced the parent controller's 104 retained and 104
+fresh receipts including callback counts. The two 0–96–0 cycles restored
+stock from 108 instances/108 marks to 12/12. The repair held at 1/2. After
+the last zero-import comment the sampled stock and repaired RSS/anonymous
+KiB were 99,348/37,016 and 99,880/37,088. A separate glibc observer relink
+saw zero live notification fds or marks after the pair closed and before
+process exit. Its estimated occupied bytes fell from 27,838,571 to 821,681
+on stock and from 27,840,417 to 822,830 on the repair. This includes other
+process allocations and allocator bookkeeping.
+
+On the Core Ultra 9 285K, Debian 12, 24 CPUs, 11.52 CPUs of quota, the
+installed serial coordinator and linker children inherited CPU 4. With warm
+filesystem caches and 124 available instances at each start, six sequential
+retained sequences used the same installation path and callback checks.
+The three stock wall times were 9.78–10.75 s (median 10.09 s), user plus
+system CPU 3.38–3.41 s (median 3.39 s). Repaired wall was 4.91–5.28 s
+(median 5.15 s), CPU 2.62–2.82 s (median 2.73 s). Peak RSS ranges were
+100,632–100,828 and 100,876–101,216 KiB. Timings include saves, waits, child
+processes and clean exit. The expensive /proc sampler ran separately. A
+single identical no-op observation command remained at each timed receipt.
+Pooled median comment save-to-stdout at zero imports was 25.41/24.34 ms
+(stock/repaired, 36 each). At 96 it was 48.15/47.42 ms (24 each). An earlier
+timing series mixed starting headrooms and was retained separately.
+
+The standalone file-watch checks passed real kernel overflow, descriptor
+retirement and a concurrent writer. Five focused Linux fixture directories
+passed Memcheck with 188 allocations, 188 frees and zero reported errors.
+The repository LLVM instrumentation tool instrumented the changed native
+service object separately for address and thread checking. Both installed
+applications completed the 16-step retained sequence with exactly the
+ordinary receipts and diagnostics. Their link maps identify the guest
+host runtime allocator and the SDK's pthread transport. Coverage includes
+the changed collector and paired service, with the other archive members,
+libc, LLVM and guest DSOs outside the instrumentation. General source-level
+UBSan coverage and other hosts remain open. The packet records the initial
+tool-link and debug-symbol setup failures. Manager review and publication
+are separate from this local source change.
+
+Manager review verified all 39,340 files listed in the evidence manifest and
+the source bundle at `9c1d02d1`. Replaying the packet's receipt comparisons
+matched all 104 retained observations and all 104 fresh controls with the
+parent trial. In the matched 113-import run, both executables printed the
+same four pairs up to that point. The stock process then exited with status
+1. The fixed process accepted the next edit at 160 imports. On the shared
+comment edit both compile counters advanced while the two guest and three
+host callback counters stayed at zero. In the independent session trial,
+PID 146047 published 165/4 after PID 146042 closed. The packet SHA-256 is
+`da90d81ba87eb6c126a5f367d878c0f539aa6ba5170b485c44fbdd5b96939d59`.
+
+This integration carries the measured Linux sources. The worker relinked an
+installed application with one replacement SDK member. Building and running
+the ordinary SDK and paired application distribution from the integrated
+source is a separate qualification step.
