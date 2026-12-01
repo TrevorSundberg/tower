@@ -74,6 +74,7 @@ test('project binds across files, preserves effect order and canonical round tri
 test('imported project files have isolated grammars and byte-correct diagnostics', () => checkFrontend('grammar'));
 test('cross-file semantic and specialized template diagnostics retain file coordinates', () => checkFrontend('template'));
 test('ZIP round trips large Unicode files, builtins, order and link bytes', () => checkStorage('archive'));
+test('ZIP migration preserves the application and custom shader files', () => checkStorage('shader_archive'));
 test('project paths and damaged archives cannot corrupt a drive', () => checkStorage('rejection'));
 test('mounting replaces the WASI drive, directories and open file descriptors', () => checkStorage('remount'));
 test('compilation accepts source above the previous 128 KiB limit', () => checkFrontend('large'));
