@@ -169810,3 +169810,15 @@ Tower asset packager then passed the full packaging regression in 3.7 s,
 including 18 catalog entries, 118 full-package hashes, 106 optional-package
 hashes, and the missing-input failure checks. This fixture change affects
 test setup only.
+### Draw and Playground browser GPU boundary
+
+Draw was sent the shared API source, available native bindings and current
+limits. The intended direct browser binding keeps the guest and its WebGPU
+encoder in the same realm. A Tower extern can directly import the WebIDL
+receiver thunk; a function pointer may use a typed Wasm function-table
+entry. Browser object references and completion callbacks still belong to
+the browser. The three examples in main use shared commands. Their current
+worker-to-canvas recorder is an intermediate implementation, and its costs
+are outside the native optimized-IR checks. Documented this distinction and
+requested a real island port with pixel, compute and submission-cost evidence
+from Draw. Communication and documentation changed no runtime assets.

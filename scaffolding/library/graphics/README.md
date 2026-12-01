@@ -61,6 +61,40 @@ Use `webgpu.tower` to inspect the WebGPU C ABI. In the optimized output, look
 inside `record_workgroups` and `record_draws` for the selected native calls.
 These fixtures compile without a GPU. Device execution is a separate test.
 
+## Using the same application in Draw and the Playground
+
+The application selects its shaders, describes pipelines and buffer ranges,
+and orders copies, compute dispatches, barriers and draws in Tower. The
+[indirect example](../../examples/playground_indirect/main.tower) shows a
+compute pass writing the vertex count consumed by the following draw. The
+[perspective example](../../examples/shader_vertex_color/webgpu/perspective/main.tower)
+binds two vertex streams and the vertex and fragment stages explicitly.
+A native-only operation belongs in the selected provider or in a
+backend-specific Tower module borrowing that provider's active encoder.
+
+For a browser host, our intended call path is a Tower call, a typed Wasm
+import, then the WebGPU method on its actual receiver. For example,
+`gpu_draw` takes a borrowed render pass and four integers. The browser
+binding resolves the pass to its `GPURenderPassEncoder` and calls its
+`draw` method with those integers. A statically linked extern can call the
+import directly. A backend requiring a function pointer can put a Wasm
+function of the same signature in a function table. The encoder, buffer and
+pipeline are browser objects and belong to their creating device.
+[WebGPU render commands](https://www.w3.org/TR/webgpu/#render-commands) ·
+[WebAssembly JavaScript interface](https://www.w3.org/TR/wasm-js-api-2/)
+
+JavaScript locates or transfers the canvas, wires imports, marshals the
+fields required by WebIDL and reports asynchronous results or device loss.
+Keep the guest and its GPU objects in the same worker when that host owns the
+canvas. Keep shader selection, pipeline descriptions, pass ordering,
+resource retirement policy and scene-specific code in Tower.
+
+In the currently published source the Playground execution worker records
+shared commands and the canvas owner replays them through WebGPU. This still
+allocates JavaScript records and crosses a worker boundary. A direct binding
+should be qualified on the same frame by checking the compute result,
+rendered pixels and CPU submission cost before adopting it in Draw.
+
 ## Remaining backend work
 
 The three editable Playground projects import `library.graphics.gpu`. Tower
