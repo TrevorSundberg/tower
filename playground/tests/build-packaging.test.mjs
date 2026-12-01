@@ -17,7 +17,8 @@ const packager = process.env.TOWER_PLAYGROUND_ASSET_PACKAGER || path.join(execFi
 test('deployment bundles remove stale backends, require complete packs and checksum all assets', async t => {
   const fixture = await mkdtemp(path.join(tmpdir(), 'tower-package-'));
   try {
-    for (const name of ['playground/scripts/build.mjs', 'playground/src', 'playground/index.html',
+    for (const name of ['playground/scripts/build.mjs', 'playground/scripts/package-first-edit.mjs',
+      'playground/scripts/serve.mjs', 'playground/src', 'playground/index.html',
       'playground/style.css', 'playground/CNAME', 'playground/licenses', 'scaffolding/examples', 'scaffolding/bedrock.tower',
       'scaffolding/builtin_modules.txt', 'scaffolding/foundation.tower', 'scaffolding/foundation_syntax.tower', 'scaffolding/types.tower',
       'scaffolding/tower.tower', 'scaffolding/library', 'scaffolding/backend/foreign_grammar.tower']) {
@@ -49,6 +50,8 @@ test('deployment bundles remove stale backends, require complete packs and check
     const build = (backends = false, threads = false) => {
       const result = spawnSync(process.execPath, [path.join(fixture, 'playground/scripts/build.mjs')], {
         encoding:'utf8', env:{...process.env, TOWER_PLAYGROUND_ASSET_PACKAGER:packager,
+          // Exercise the producer failure boundary without installing Chromium for the Node suite.
+          CHROME:path.join(fixture, 'missing-fixture-chromium'),
           TOWER_REQUIRE_BACKENDS:backends ? '1' : '0', TOWER_REQUIRE_THREADS:threads ? '1' : '0'},
       });
       assert.ifError(result.error);
@@ -56,6 +59,9 @@ test('deployment bundles remove stale backends, require complete packs and check
       return result;
     };
     let result = build(true, true);
+    assert.notEqual(result.status, 0, 'release must propagate a producer error');
+    assert.match(result.stderr, /missing-fixture-chromium/);
+    result = build(false, true);
     assert.equal(result.status, 0, result.stderr);
     const dist = path.join(fixture, 'playground/dist');
     const cname = await readFile(path.join(repository, 'playground/CNAME'), 'utf8');

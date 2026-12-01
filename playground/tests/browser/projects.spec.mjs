@@ -224,6 +224,30 @@ test('a read through a relocated output pointer executes in full', async ({page}
   }
 });
 
+test('a returning fare workspace opens Base64 and keeps the old edit recoverable', async ({page}) => {
+  const snapshot = await savedProject(page);
+  const text = 'import tower; print(896);';
+  Object.assign(snapshot, {id:'example:fare', name:'Temporal fare meter', stdin:'73',
+    active:'fare_project.tower', files:[{path:'fare_project.tower',text}]});
+  await page.evaluate(project => new Promise((resolve,reject) => {
+    const open = indexedDB.open('tower-projects',1);
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result, tx = db.transaction('projects','readwrite');
+      tx.objectStore('projects').put(project);
+      tx.onerror = () => reject(tx.error);
+      tx.oncomplete = () => { db.close(); localStorage.setItem('tower-project-selected-v1',project.id); resolve(); };
+    };
+  }), snapshot);
+  await page.reload();
+  await expect(page.locator('#project-kind')).toHaveValue('example:base64');
+  await expect(page.locator('#project-kind option[value="example:fare"]')).toHaveCount(0);
+  await page.locator('#earlier-projects summary').click();
+  await page.getByRole('button',{name:'Temporal fare meter',exact:true}).click();
+  await expect(page.locator('#program-input')).toHaveValue('73');
+  expect(await outputText(page,'editor')).toBe(text);
+});
+
 test('projects own folders, built-ins, undo, links and execution state',async({page,request},info) => {
   await expect(page.locator('#example-kind')).toHaveCount(0);
   const catalog = await request.get('/examples.json');

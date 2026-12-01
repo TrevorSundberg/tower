@@ -202,7 +202,7 @@ test('editable compiler reuses a converged object set and rejects a new shadowin
     if (cold.error) throw new Error(cold.error);
     const stockLLVM = cold.packagedGeneratorHash;
     const successor = (result,revision) => ({compiler:{...result.modules,revision},stockLLVM,
-      previousLinks:{revision,generator:result.hashes.llvm,reactors:result.links}});
+      previousLinks:{revision,generator:result.hashes.llvm,reactors:result.links,verification:result.verification}});
     let result = await build(successor(cold,1));
     if (result.error) throw new Error(result.error);
     const misses = result.stats.timings.length;
@@ -211,7 +211,8 @@ test('editable compiler reuses a converged object set and rejects a new shadowin
       if (!result.retained) throw new Error('Missing converged compiler objects');
       result = await build({...successor(result,revision),buildWorkers},result.retained);
       if (result.error) throw new Error(result.error);
-      warm.push({links:result.linkStats.calls,workers:result.stats.workers,hits:result.stats.objectHits,compiles:result.stats.timings.length,hashes:result.hashes});
+      warm.push({links:result.linkStats.calls,verifiedEarlier:result.linkStats.verificationReused,
+        workers:result.stats.workers,hits:result.stats.objectHits,compiles:result.stats.timings.length,hashes:result.hashes});
     }
     const files = recipe.files.map(file => {
       if (file.path !== 'compiler/interpreter.tower') return file;
@@ -222,7 +223,7 @@ test('editable compiler reuses a converged object set and rejects a new shadowin
     const supportsReads = WebAssembly.Module.exports(result.modules.llvm).some(({name}) => name === 'frontend_object_reads');
     result = await build({...successor(result,4),files},result.retained);
     if (result.error) throw new Error(result.error);
-    const comment = {links:result.linkStats.calls,hashes:result.hashes, hits:result.stats.objectHits,
+    const comment = {links:result.linkStats.calls,verifiedEarlier:result.linkStats.verificationReused,hashes:result.hashes, hits:result.stats.objectHits,
       compiled:result.stats.timings.map(unit => unit.entry),
       equalIR:result.stats.timings.filter(unit => unit.irHit).map(unit => unit.entry)};
     const batchFiles = files.map(file => {
@@ -250,15 +251,23 @@ test('editable compiler reuses a converged object set and rejects a new shadowin
     const failed = await build({...successor(result,6),files:[...recipe.files,shadow]},result.retained);
     const repaired = await build(successor(result,6),failed.returnedInputs);
     if (repaired.error) throw new Error(repaired.error);
+    // An unused root resource is installed in the verification VFS. It
+    // changes none of the linked objects, but requires a new candidate check.
+    const resource = await build({...successor(repaired,7),files:[...recipe.files,
+      {path:'extra_resource.tower',text:'import tower;'}]},repaired.retained);
+    if (resource.error) throw new Error(resource.error);
     return {units:recipe.units.length,stockLLVM,hashes:cold.hashes,misses,warm,supportsReads,comment,batch,
+      resource:{hashes:resource.hashes,links:resource.linkStats.calls,verifiedEarlier:resource.linkStats.verificationReused},
       repair:{hits:repaired.stats.objectHits,compiles:repaired.stats.timings.length,links:repaired.linkStats.calls,hashes:repaired.hashes},
       error:failed.error,published:!!(failed.retained || failed.modules)};
   });
   expect(receipt.stockLLVM).toBe(receipt.hashes.llvm);
   expect(receipt.misses).toBe(receipt.units);
   for (const generation of receipt.warm) {
-    expect(generation).toEqual({links:[],workers:0,hits:receipt.units,compiles:0,hashes:receipt.hashes});
+    expect(generation).toEqual({links:[],verifiedEarlier:true,workers:0,hits:receipt.units,compiles:0,hashes:receipt.hashes});
   }
+  expect(receipt.resource).toEqual({links:[],verifiedEarlier:false,hashes:receipt.hashes});
+  expect(receipt.comment.verifiedEarlier).toBe(true);
   expect(receipt.comment.links).toEqual([]);
   expect(receipt.comment.hashes).toEqual(receipt.hashes);
   expect(receipt.batch.links).toEqual([]);

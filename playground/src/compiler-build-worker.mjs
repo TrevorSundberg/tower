@@ -63,7 +63,8 @@ self.onmessage = async ({data}) => {
         const {assets} = await response.json();
         if (!assets) throw new Error('Compiler support manifest is missing its asset index');
         linkInputs = {assets, host:objectHost, selected:compiler, generator:data.previousLinks.generator,
-          reactors:data.previousLinks.reactors};
+          reactors:data.previousLinks.reactors, verification:data.previousLinks.verification,
+          recipeHash:await sha256(recipeBytes)};
       } else if (response.status !== 404) {
         throw new Error('Unable to load compiler support manifest: HTTP ' + response.status);
       }

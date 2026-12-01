@@ -79,12 +79,13 @@ function rebuildCompiler() {
       retainedCompilerObjects = data.retained;
       if (data.packagedGeneratorHash) packagedGeneratorHash = data.packagedGeneratorHash;
       selectedPackagedGenerator = data.hashes.llvm === packagedGeneratorHash ? packagedGeneratorHash : undefined;
-      selectCompiler(data.modules, {generator:data.hashes.llvm, reactors:data.links});
+      selectCompiler(data.modules, {generator:data.hashes.llvm, reactors:data.links, verification:data.verification});
       const checked = data.stats.timings.length;
       const skipped = data.stats.objectHits ?? 0;
       const reused = skipped + data.stats.timings.filter(unit => unit.irHit).length;
       const buildWork = `Units checked ${checked}/${checked + skipped} · Objects reused ${reused} · Links run ${data.linkStats.calls.length}/${Object.keys(data.modules).length}`;
-      $('compiler-build-status').textContent = 'Compiler generation '+compilerGeneration+' active · '+buildWork+' · import, interpreter and LLVM checks passed';
+      const checks = data.linkStats.verificationReused ? 'Reused compiler checks' : 'import, interpreter and LLVM checks passed';
+      $('compiler-build-status').textContent = 'Compiler generation '+compilerGeneration+' active · '+buildWork+' · '+checks;
     }
   };
   const retained = retainedCompilerObjects;
@@ -172,6 +173,7 @@ const diagnosticDelay = new DiagnosticDelay((channel, value) => {
 const reportProblem = (channel, value) => diagnosticDelay.update(channel, value, documentRevision);
 let foundation = '', bundledFoundation = '', editingModule = '', bedrock = '', bundledBedrock = '', bundledTower = '', bundledBuiltins = {};
 let documentLoadId = 0;
+const earlierProjects = new Set();
 let editorExtensions, projects = [], project, storage, activePath = '', saveSequence = 0;
 const exampleSources = new Map(), noRestoreSources = new Map();
 function restoreSources() { return project.compilerProject ? compilerSources : exampleSources.get(project.id) ?? noRestoreSources; }
@@ -251,7 +253,15 @@ function compileNative(id,text) {
     if(id!==executionId || data.id!==id)return;
     if (data.foundation !== undefined && !selectedBackends().length) showCode('core-instructions',data.foundation);
     if(data.phase && !data.done) for (const key of data.target ? [data.target] : keys) setPhase(key,data.phase);
-    if(data.error) { fail(data.error,data.target); renderLLVM(); }
+    if(data.error) {
+      fail(data.error,data.target);
+      if (data.objectAssembly) {
+        showCode(data.target+'-disassembly', data.objectAssembly);
+        showLLVM(data.target,data.before,data.after);
+        setPhase(data.target,'Object emitted · link failed');
+      }
+      renderLLVM();
+    }
     if(data.bytes) {
       const target=targets[data.target] ?? sourceTargets[data.target];
       reportProblem(data.target+'-error',null);
@@ -482,6 +492,7 @@ function updateComparison() {
     status = differences.length ? 'Backend mismatch · ' + [...new Set(differences)].join(', ') :
       (a.result.status === 'error' ? 'Failed' : 'Finished') + (active.length > 1 ? a.result.outputTruncated ? ' · captured results match (output limited)' : ' · backends match' : '');
   } else status = active.length ? 'Updating…' : 'No execution targets selected';
+  if (!active.length && !isExecuting() && project.runtime === 'graphics') status = 'Finished';
   if (!isExecuting() && projectRunError) status = 'Failed';
   if(!nativeRunning && runners.native?.failure) status += ' · target build failed';
   if (complete && !isExecuting() && executedRevision !== documentRevision && standaloneScript(activePath))
@@ -519,7 +530,7 @@ async function runEditorProject(id) {
       }
       if (receipt.output) panel.append(node('span', 'guest-stdout', receipt.output));
     }
-    if (project.runtime === 'graphics') setExecutionStatus('Finished');
+
   } catch (error) {
     if (id !== executionId) return;
     panel.textContent = error.message;
@@ -528,8 +539,7 @@ async function runEditorProject(id) {
   } finally {
     if (id === executionId) {
       projectRunPending = false;
-      if (project.runtime === 'graphics') $('execution-panel').setAttribute('aria-busy', 'false');
-      else updateComparison();
+      updateComparison();
       controls();
     }
   }
@@ -543,13 +553,12 @@ function execute() {
   setExecutionStatus('Updating…');
   $('execute').disabled = true; $('cancel-execution').disabled = false;
   const id = executionId, text = editor.state.doc.toString();
-  if (hasProjectRuntime()) {
-    runEditorProject(id);
-    if (project.runtime === 'graphics') return;
-    // Archived receipt projects retain their published callback ABI alongside
-    // the ordinary compiler, instruction and target columns.
-  }
   const backends = selectedBackends(), frontendBackend = backends[0];
+  const graphics = project.runtime === 'graphics';
+  const panel = $('project-output');
+  panel.replaceChildren();
+  panel.hidden = !hasProjectRuntime();
+  if (project.runtime === 'temporal' || (graphics && !frontendBackend)) runEditorProject(id);
   const dispatchDependents = formatted => {
     if (id !== executionId) return;
     for (const backend of backends) {
@@ -575,7 +584,11 @@ function execute() {
     };
     const fail = message => {
       if (backend === frontendBackend) $('guest-run').textContent = runner.entered ? 'Guest · execution stopped' : 'Guest · compiler unavailable before entry';
-      if (backend === 'fast') { outputPanes.get('fast-disassembly').clearDownload(); showCode('fast-disassembly',''); }
+      if (graphics && backend === frontendBackend) {
+        panel.textContent = message;
+        projectRunError = message;
+      }
+      if (backend === 'fast' && !runner.hasBytecode) { outputPanes.get('fast-disassembly').clearDownload(); showCode('fast-disassembly',''); }
       runnerPanes.get(backend).clearStream();
       $(outputId(backend)).textContent='';
       runner.failure = message; reportProblem(errorId(backend),message);
@@ -613,6 +626,7 @@ function execute() {
         if (backend === selectedBackends()[0]) showCode('core-instructions',data.foundation);
       }
       if (data.bytecode) {
+        runner.hasBytecode = true;
         showCode('fast-disassembly',data.disassembly);
         outputPanes.get('fast-disassembly').setDownload(data.bytecode,{label:'.towerbc v1',filename:downloadName('fast','towerbc')});
         $('fast-size').title = `${data.cache.codeBytes} bytes of packed code; ${data.cache.cacheCapacityBytes} bytes of cache storage. Package also includes canonical foundation for validation and reconstruction.`;
@@ -640,7 +654,11 @@ function execute() {
       }
       if (data.graphicsFrame) {
         if (backend === frontendBackend) {
-          try { $('guest-run').textContent += ' · ' + presentGraphicsFrame($('graphics-canvas'), data.graphicsFrame); }
+          try {
+            const summary = presentGraphicsFrame($('graphics-canvas'), data.graphicsFrame);
+            $('guest-run').textContent += ' · ' + summary;
+            if (graphics) panel.textContent = summary;
+          }
           catch (error) { fail(error.message); return; }
         } else data.graphicsFrame.bitmap.close();
       }
@@ -649,6 +667,7 @@ function execute() {
       runner.result = { ...answer, output: runner.output };
       setPhase(backend,answer.status === 'error' ? 'Failed' : '');
       if (answer.status === 'error') {
+        if (graphics && backend === frontendBackend) panel.textContent = answer.error;
         if (backend === 'fast' && !runner.formatted) { outputPanes.get('fast-disassembly').clearDownload(); showCode('fast-disassembly',''); }
         if (backend === selectedBackends()[0] && !runner.formatted) showCode('core-instructions','');
         if (backend === 'llvm' && !data.llvm && !runner.compiled) { clearWasm(); renderLLVM(); }
@@ -954,7 +973,8 @@ function submitScriptInput(action) {
 }
 $('script-path').onchange = () => submitScriptInput('load');
 function renderFiles() {
-  $('project-kind').replaceChildren(...projects.map(p => new Option(p.name, p.id)));
+  const visible = projects.filter(p => !earlierProjects.has(p.id) || p === project);
+  $('project-kind').replaceChildren(...visible.map(p => new Option(p.name, p.id)));
   $('project-kind').value = project.id;
   const tree = $('file-tree');
   const opened = new Map([...tree.querySelectorAll('details')].map(el => [el.dataset.path, el.open]));
@@ -1268,7 +1288,17 @@ async function start() {
   }
   try { storage = await projectStore(); const saved = (await storage.list()).map(validateProject);
     const retired = await Promise.all(saved.map(isRetiredExample));
-    projects = saved.filter((_, i) => !retired[i]); }
+    projects = saved.filter((_, i) => !retired[i]);
+    // Old example IDs can contain personal edits. Keep those accessible without
+    // advertising a retired project as a bundled example on the next visit.
+    for (const p of projects) {
+      if (typeof p.id !== 'string' || !p.id.startsWith('example:') || exampleSources.has(p.id)) continue;
+      earlierProjects.add(p.id);
+      const button = node('button', 'quiet', p.name);
+      button.onclick = () => selectProject(p.id);
+      $('earlier-projects').append(button);
+    }
+    $('earlier-projects').hidden = earlierProjects.size === 0; }
   catch (error) { $('project-storage').textContent = 'Browser storage unavailable: ' + error.message; }
   for (const example of exampleProjects) {
     const {id, name, files, stdin = '', runtime, temporalInput} = example;
@@ -1359,7 +1389,8 @@ async function start() {
   ];
   editor = new EditorView({ parent: $('editor'), state: EditorState.create({ doc: '', extensions: editorExtensions }) });
   let selected; try { selected = localStorage.getItem('tower-project-selected-v1'); } catch {}
-  selectProject(projects.find(p => p.id === selected)?.id ?? 'example:foreach');
+  selectProject(['example:fare','example:byte_inspector'].includes(selected) ? 'example:base64' :
+    projects.find(p => p.id === selected && !earlierProjects.has(p.id))?.id ?? 'example:foreach');
   clearCompiled(); clearInspection(); showTab('tree'); controls();
   warmSelectedTargets();
   await perform('analyze');
