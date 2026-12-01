@@ -172847,3 +172847,52 @@ is unavailable. The tested replacement is of a symlink component appearing
 in the lexical parent. Moving an ordinary ancestor and changing a link
 hidden inside a symlink destination remain open. The manager owns release
 integration and publication. [Module identity](modules.md) · [Watch contract](runtime_script_watch.md) · [Paired replay](../scaffolding/tests/script_watch_join/README.md)
+
+### Manager review of script dependency labels, saved input and compiler evidence
+
+The public Base64 and saved-script Open run used site revision
+`1491722084cf3ed8a3b8a26d367b996049080163`. Desktop and Pixel 7 each opened
+the exact Base64 ZIP, edited stdin and exercised the normal Graph, Fast and
+LLVM outputs. That archive contains two source files. The ordinary single-file
+Base64 replay assignment remains separate.
+
+Report `04d337c9-ae35-401e-bbdb-4a366b8bde19` exercised a different Open case.
+The desktop and Pixel 7 records show that an invalid saved script reopened with
+its edited source and stdin `Q1`. A fresh process recorded zero guest entries.
+Fixing the source alone produced 22 with one guest entry. With Auto execute
+off, the three host output panes received the host print on Execute. Selecting
+the script again reused its compilation. This records the tested edit order
+and distinguishes the host writes from the retained guest result.
+
+The manager compared the SHA-256 index of each new evidence packet with the
+unpacked member bytes and reviewed the relevant source differences.
+
+| Worker | Indexed files | Packet SHA-256 |
+| --- | ---: | --- |
+| 8be628cd, installed Linux watcher | 253 | `b13e2dab91002cf355c6a4d42c1a405730caaec2899a12be1c6654247d518626` |
+| 04d337c9, rejected script Open | 109 | `7476f97a19cd5c1d077fbeff686f45e0e9812cd0a1fc9825e0c763719e0529fb` |
+| 915d39e8, inferred string argument | 408 | `f64f36972899b625aabab82a7dd88122459be734c69cd628a2d4fae3eb000f1c` |
+| 71aebad4, resolved script files | 471 | `fa947008da49aa41f0755a24268bef5f852dd8b43460655914ac51bc69642a5f` |
+| 78cce23b, private frame borrows | 1,127 | `f43f24fa970d0c8353f38e10a5cb75655a9b513a00fb1b07f81d86aa33497476` |
+
+The editor worker traced the active compiler's resolved script dependencies
+before launching the guest. Its two viewport runs tagged both score and offset
+and printed 21 in all three host panes. Only score is directly launchable.
+The Linux watcher worker followed an atomic retarget of a lexical symlink in
+two running applications, preserving four descriptors per application. The
+string-literal regression exercised inferred calls, explicit type arguments
+and ordinary calls through native Graph, Fast and linked LLVM. The frame
+worker observed 156 body entries and 129 lowerings on the measured edit, then
+zero of each on the unchanged repeat. The observed 2.600 and 2.606 second
+runs do not establish a speed improvement. The detailed worker entries
+preserve the configurations, failed baselines and unsupported cases.
+
+At integration, 30 affected non-journal files matched the four reviewed
+source tips and the six modified editor modules/tests passed Node syntax
+checking. The editor distribution combines source `12e246722` with the
+concurrent graphics distribution from `2b604f6be`. Ten changed assets match
+their respective manifests. Both per-component build receipts are preserved
+in Pages tree commit `a2fbed2ea2930244095ae9cc9bc44dd01a891176`. Compiler
+binaries in that tree retain their existing identities. The combined source
+still needs an installed compiler check and a containing Jenkins release
+before any of these new changes can be attributed to the public runtime.
