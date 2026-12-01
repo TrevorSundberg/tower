@@ -173492,3 +173492,11 @@ The final Pages candidate includes that job's app and stylesheet. Compared
 with the already timed candidate, the only changed served files are
 `app.js`, its source map, the stylesheet and the deployment manifest.
 The compiler, history and measured execution worker hashes are identical.
+
+#### Publisher review of the one-file Base64 project
+
+Packet `3384df2d` has SHA-256 `aa1d1e9a7d83c373a436d6801c9c2c4fcd95021f1708b9bf54b385b0f13d1301`. The publisher verified all 177 indexed members and all 154 asset digests in Pages candidate `77d61c2e`. The only Base64 catalog file matches the committed `main.tower` byte for byte. Across eight worker configurations, 384 pane observations matched the reference encoding or the deliberately edited alphabet. On appending y, each pane recorded one body entry, two reused bodies, four new stores and eight replayed stores. The two highlighted bytes were Hk. On identical three-group input, each pane entered zero bodies. The instrumented driver still reads stdin and writes to stdout on each invocation. Each downloaded Wasm lists only platform I/O and trap imports. The isolated and portable Playwright reports respectively recorded 22 and 14 passes.
+
+An older ABI-3 compiler can be selected in the editor. The portable image from `ee0bc029` has no `tw_exec_stream_foundation` export. The new execution worker attempted that call unconditionally for Base64 and aborted before execution. A worker-message transport check reproduced the exception with that image's export table. Checking the capability at the frontend and passing the full-run reason to sibling backends let all three message paths finish without a replay receipt. An error from an existing formatter still propagated. This check used a stub guest and the export tables of the actual releases. It covers dispatch and status reporting. Browser output and timing measurements above belong to the worker's qualified candidate.
+
+The publisher reproduced the candidate execution-worker bundle and source map byte for byte with pinned esbuild before applying the capability check. Only that worker and map require rebundling. During review the public receipt still identified `1491722084cf3ed8a3b8a26d367b996049080163`, and its catalog returned the previous two-file project. Source-trace mode continues to execute the original Graph in full.

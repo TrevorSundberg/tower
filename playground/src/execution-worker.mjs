@@ -30,9 +30,10 @@ async function receive(event) {
   let tower, handle, testCount, gpu;
   const timings = {};
   let admitted = false, recording = false;
+  let fullRunReason = 'no eligible byte-group instrumentation';
   function finishStream(result) {
     if (result.status === 'done' && streamKey !== undefined && !admitted)
-      return {streamStatus:event.data.trace ? 'Full run · tracing original Graph source' : 'Full run · no eligible byte-group instrumentation'};
+      return {streamStatus:'Full run · ' + (event.data.trace ? 'tracing original Graph source' : fullRunReason)};
     if (!recording || result.status !== 'done' || result.outputTruncated) return {};
     const stream = streamHistory.finish();
     recording = false;
@@ -86,7 +87,11 @@ async function receive(event) {
         if (!comments) tower.stripComments(handle);
         formatted = tower.foundation(handle);
         formatted.graphics = graphics;
-        if (streamKey !== undefined && !graphics) formatted.stream = tower.streamFoundation(handle);
+        if (streamKey !== undefined && !graphics) {
+          formatted.stream = tower.exports.tw_exec_stream_foundation
+            ? tower.streamFoundation(handle)
+            : {admitted:false, reason:'selected compiler has no stream instrumentation'};
+        }
         timings.instructions = performance.now() - at;
       }
     } else {
@@ -95,6 +100,7 @@ async function receive(event) {
       timings.frontendShared = true;
     }
     const ordinary = formatted;
+    if (formatted?.stream?.reason) fullRunReason = formatted.stream.reason;
     admitted = !event.data.trace && streamKey !== undefined && formatted?.stream?.admitted === true;
     if (formatted) send({ foundation: admitted ? formatted.stream.source : formatted.source, formatted, timings });
     if (!admitted && streamHistory) { streamHistory.close(); streamHistory = undefined; }
