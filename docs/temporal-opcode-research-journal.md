@@ -172116,3 +172116,9 @@ The six changed assets and manifest are the exact tested overlay, SHA-256
 Applying it to a fresh base archive reproduced the tested directory exactly.
 The ordinary loopback deployment verifier passed both profiles in 39.210 s.
 The manager owns atomic publication, the hosted check and Jenkins.
+
+Final public main 7214b2a8 adds the same-display Mac SDK pixel and dropped
+presentation receipts. Its renderer and browser inputs equal 10dfbda8.
+The integration retains fb656fe6, the build-source commit named in the exact
+tested overlay on Pages 660e15f2. The original f6c22161 qualification bundle
+is included with the handoff for the later atomic asset migration.
