@@ -38,7 +38,7 @@ export function traceFrameResources() {
   const send = self.postMessage.bind(self);
   self.postMessage = (data,...args) => {
     const bitmap = data.graphicsFrame?.bitmap ?? data.bitmap;
-    if (events.length && (data.error || data.result || bitmap) && data.result?.status !== 'executing') {
+    if (events.length && (data.error || data.result || data.summary || bitmap) && data.result?.status !== 'executing') {
       data = {...data, frameEvents:events, frameImage:images.get(bitmap)};
       events = []; next = 0;
     }
