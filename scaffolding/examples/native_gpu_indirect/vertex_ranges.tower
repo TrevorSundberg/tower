@@ -13,9 +13,12 @@ var streams: GpuVertexStream[2] = {
 var pipeline = gpu_render_pipeline(frame, shader, "bound_vertex", shader, "flat_fragment",
     GpuTriangleList, &streams[0], sizeof(decltype(streams)) / sizeof(GpuVertexStream));
 var buffer = gpu_buffer(frame, GpuVertex, sizeof(decltype(data)), bits(void*, &data[0]));
+var degenerate: decltype(data) = default;
+var replaced = gpu_buffer(frame, GpuVertex, sizeof(decltype(degenerate)), bits(void*, &degenerate[0]));
 var pass = gpu_begin_render(frame, 3351057);
 gpu_set_render_pipeline(pass, pipeline);
 gpu_set_vertex_buffer(pass, 0, buffer);
+gpu_set_vertex_buffer(pass, 1, replaced);
 gpu_set_vertex_buffer(pass, 1, buffer);
 gpu_draw(pass, convert(u32, sizeof(decltype(data)) / sizeof(Vertex)), 1, 0, 0);
 gpu_end_render(pass);

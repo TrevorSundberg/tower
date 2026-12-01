@@ -39,6 +39,9 @@ struct VkGpuFrame {
     memory: ReadbackDevice; limits: VkPhysicalDeviceLimits; raster: VkGpuPipelineOwner*;
     assets: VkGpuAsset*; asset_count: usize;
     buffers: VkGpuBufferOwner*; pipelines: VkGpuPipelineOwner*; sets: VkGpuSetOwner*;
+    // Non-owning hints into this frame's live buffer list. A pipeline change can
+    // change the required range even when the same slot and handle are rebound.
+    vertex_buffers: VkGpuBufferOwner*[FrameMaxStreams];
     observations: VkGpuObservation*; last_observation: VkGpuObservation*; capture: BoundBuffer;
     phase: VkGpuPhase; rendered: bool; compute_graphics_usage: u32;
     script: function(void);
@@ -65,6 +68,7 @@ fn vk_gpu_release(f: VkGpuFrame*): void {
         free(node);
     }
     f.last_observation = null;
+    for (var slot: u32 = 0; slot < FrameMaxStreams; slot++) { f.vertex_buffers[slot] = null; }
     while f.buffers != null {
         var node = f.buffers; f.buffers = node.next;
         vk_release_bound_buffer(device, &node.allocation); free(node);
@@ -258,11 +262,20 @@ export fn gpu_buffer(frame: GpuFrame*, usage: u32, size: usize, initial: void*):
     return vk_gpu_buffer(b.allocation.handle);
 }
 
-fn vk_gpu_buffer_range(f: VkGpuFrame*, buffer: GpuBuffer*, usage: u32, offset: u64, size: u64): VkGpuBufferOwner* {
+fn vk_gpu_find_buffer(f: VkGpuFrame*, buffer: GpuBuffer*): VkGpuBufferOwner* {
     var b = f.buffers;
     while b != null && b.allocation.handle != vk_native_buffer(buffer) { b = b.next; }
+    return b;
+}
+
+fn vk_gpu_check_range(b: VkGpuBufferOwner*, usage: u32, offset: u64, size: u64): void {
     vk_gpu_require(b != null && (b.usage & usage) == usage && offset <= b.size && size <= b.size - offset,
         "Vulkan frame buffer lacks requested usage or range");
+}
+
+fn vk_gpu_buffer_range(f: VkGpuFrame*, buffer: GpuBuffer*, usage: u32, offset: u64, size: u64): VkGpuBufferOwner* {
+    var b = vk_gpu_find_buffer(f, buffer);
+    vk_gpu_check_range(b, usage, offset, size);
     return b;
 }
 
@@ -342,7 +355,12 @@ fn vk_gpu_render_frame(pass: GpuRenderPass*): VkGpuFrame* {
 export fn gpu_set_vertex_buffer(pass: GpuRenderPass*, slot: u32, buffer: GpuBuffer*): void {
     var f = vk_gpu_render_frame(pass);
     vk_gpu_require(f.raster != null && slot < f.raster.vertex.stream_count, "invalid Vulkan vertex slot");
-    var b = vk_gpu_buffer_range(f, buffer, GpuVertex, 0, convert(u64, f.raster.first_element_end[slot]));
+    var b = f.vertex_buffers[slot];
+    if b == null || b.allocation.handle != vk_native_buffer(buffer) {
+        b = vk_gpu_find_buffer(f, buffer);
+        f.vertex_buffers[slot] = b;
+    }
+    vk_gpu_check_range(b, GpuVertex, 0, convert(u64, f.raster.first_element_end[slot]));
     var offset: u64 = 0;
     vkCmdBindVertexBuffers(vk_render_command_buffer(pass), slot, 1, &b.allocation.handle, &offset);
 }

@@ -25,8 +25,9 @@ all: window bound.window perspective.window reference $(shaders) $(bound_shaders
 bound := $(sources)/examples/playground_vertex_color/main.tower
 perspective := $(color_sample)/webgpu/perspective/main.tower
 indirect_guest := $(sources)/examples/playground_indirect/main.tower
-scenes := bound perspective vertex_ranges computed_color uniform_ranges swapped edited uniform wrong_format wrong_usage unknown_usage wrong_uniform
+scenes := bound perspective vertex_ranges vertex_rebind computed_color uniform_ranges swapped edited uniform wrong_format wrong_usage unknown_usage wrong_uniform
 vertex_ranges := $(example)/vertex_ranges.tower
+vertex_rebind := $(example)/vertex_rebind.tower
 computed_color := $(example)/computed_color.tower
 uniform_ranges := $(example)/uniform_ranges.tower
 swapped.tower: $(bound)
@@ -56,12 +57,13 @@ $(addsuffix .opt.bc,$(scenes)): %.opt.bc: %.guest.ll window.ll
 $(addsuffix .joined.o,$(scenes)): %.joined.o: %.opt.bc
 	llc -relocation-model=pic -function-sections -data-sections -filetype=obj $< -o $@
 
+vertex_rebind.window: private scene_wrap := -Wl,--wrap=vkBindBufferMemory,--wrap=vkDestroyBuffer,--wrap=vkCmdBindVertexBuffers
 window: scene_object := joined.o
 $(addsuffix .window,$(scenes)): scene_object = $(@:.window=.joined.o)
 window: joined.o
 $(addsuffix .window,$(scenes)): %.window: %.joined.o
 window $(addsuffix .window,$(scenes)): runtime.o $(libraries) $(runtime)
-	$(CC) -Wl,--gc-sections,-Map,$@.map,--dependency-file=$@.d,-u,tower_main,--defsym=native_gpu_script=tower_main $(scene_object) runtime.o $(libraries) -o $@
+	$(CC) $(scene_wrap) -Wl,--gc-sections,-Map,$@.map,--dependency-file=$@.d,-u,tower_main,--defsym=native_gpu_script=tower_main $(scene_object) runtime.o $(libraries) -o $@
 	@printf '%s: %s\n' '$@' '$(runtime)' >> $@.d
 
 $(bound_shaders): %.spv: $(bound_archive)

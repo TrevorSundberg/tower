@@ -1,0 +1,78 @@
+import tower;
+import library.graphics.gpu;
+import library.graphics.vulkan.bound_buffer;
+import library.graphics.vulkan.readback_abi;
+
+extern fn getenv(name: u8*): u8*;
+extern fn strcmp(left: u8*, right: u8*): i32;
+extern fn puts(message: u8*): i32;
+extern fn abort(): void;
+
+var mode = getenv("TOWER_REBIND");
+if mode == null { abort(); }
+var foreign_case = strcmp(mode, "foreign") == 0 || strcmp(mode, "retired") == 0;
+var foreign: VkBufferHandle* = null;
+var backing: VkBufferHandle* = null;
+var device: VkDeviceHandle* = null;
+var forwarded = false;
+
+extern fn __real_vkCmdBindVertexBuffers(cmd: VkCommandBufferHandle*, slot: u32, count: u32, buffers: VkBufferHandle**, offsets: u64*): void;
+export fn __wrap_vkCmdBindVertexBuffers(cmd: VkCommandBufferHandle*, slot: u32, count: u32, buffers: VkBufferHandle**, offsets: u64*): void {
+    if forwarded { puts("unexpected second native vertex bind"); abort(); }
+    forwarded = true;
+    __real_vkCmdBindVertexBuffers(cmd, slot, count, buffers, offsets);
+}
+
+// The fixture owns another real vertex buffer on the first allocation. It never
+// submits work on that handle. Destroy it before the frame releases the memory.
+extern fn __real_vkBindBufferMemory(d: VkDeviceHandle*, b: VkBufferHandle*, m: VkDeviceMemoryHandle*, offset: u64): i32;
+extern fn __real_vkDestroyBuffer(d: VkDeviceHandle*, b: VkBufferHandle*, callbacks: VkAllocationCallbacks*): void;
+export fn __wrap_vkBindBufferMemory(d: VkDeviceHandle*, b: VkBufferHandle*, m: VkDeviceMemoryHandle*, offset: u64): i32 {
+    var result = __real_vkBindBufferMemory(d, b, m, offset);
+    if result == 0 && foreign_case && backing == null {
+        var vertex_usage: u32 = 128;
+        var info: VkBufferCreateInfo = {sType: VkBufferCreateTag, size: convert(u64, sizeof(u32)), usage: vertex_usage, ..default};
+        if vkCreateBuffer(d, &info, null, &foreign) != 0 || __real_vkBindBufferMemory(d, foreign, m, offset) != 0 { abort(); }
+        backing = b;
+        device = d;
+    }
+    return result;
+}
+export fn __wrap_vkDestroyBuffer(d: VkDeviceHandle*, b: VkBufferHandle*, callbacks: VkAllocationCallbacks*): void {
+    if b == backing && foreign != null { __real_vkDestroyBuffer(d, foreign, null); foreign = null; }
+    __real_vkDestroyBuffer(d, b, callbacks);
+}
+var frame = gpu_begin_frame(64, 32, GpuRgba8Unorm);
+var shader = gpu_shader(frame, "draw");
+var word = convert(u32, sizeof(u32));
+var streams: GpuVertexStream[2] = {
+    {format: GpuSint16x2, location: 0, stride: word, ..default},
+    {format: GpuUint32, location: 1, stride: word, ..default}};
+var count = sizeof(decltype(streams)) / sizeof(GpuVertexStream);
+var narrow = gpu_render_pipeline(frame, shader, "bound_vertex", shader, "flat_fragment",
+    GpuTriangleList, &streams[0], count);
+streams[0].offset = word;
+streams[0].stride += word;
+var wide = gpu_render_pipeline(frame, shader, "bound_vertex", shader, "flat_fragment",
+    GpuTriangleList, &streams[0], count);
+var vertex = gpu_buffer(frame, GpuVertex, sizeof(u32), null);
+var source = gpu_buffer(frame, GpuCopySource, sizeof(u32), null);
+var pass = gpu_begin_render(frame, 0);
+gpu_set_render_pipeline(pass, narrow);
+gpu_set_vertex_buffer(pass, 0, vertex);
+if !forwarded { abort(); }
+puts("primed vertex slot");
+if strcmp(mode, "range") == 0 { gpu_set_render_pipeline(pass, wide); }
+if strcmp(mode, "usage") == 0 { vertex = source; }
+if strcmp(mode, "ended") == 0 { gpu_end_render(pass); }
+if strcmp(mode, "pass") == 0 { pass = null; }
+if foreign_case {
+    if foreign == null { abort(); }
+    vertex = bits(GpuBuffer*, foreign);
+    if strcmp(mode, "retired") == 0 {
+        __real_vkDestroyBuffer(device, foreign, null);
+        foreign = null;
+    }
+}
+gpu_set_vertex_buffer(pass, 0, vertex);
+abort();
