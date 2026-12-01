@@ -1,0 +1,50 @@
+import tower;
+import library.graphics.gpu;
+import library.graphics.gpu_readback;
+import library.graphics.providers.webgpu_browser as browser;
+
+// These three inputs select the native direct_bases reference case.
+var instances: u32 = 3;
+var indirect_base: u32 = 7;
+var use_indirect = true;
+var first_vertex: u32 = 4;
+var columns: u32 = 260;
+var height: u32 = 450;
+struct GuardedDraw { before: u8[256]; args: DrawArguments; after: u8[12]; }
+var packet: GuardedDraw = {args: {vertices: 1, instances: instances, first_vertex: first_vertex, first_instance: indirect_base}, ..default};
+for (var i: usize = 0; i < sizeof(decltype(packet.before)); i++) { packet.before[i] = 165; }
+for (var i: usize = 0; i < sizeof(decltype(packet.after)); i++) { packet.after[i] = 90; }
+var offset = sizeof(decltype(packet.before));
+var frame = gpu_begin_frame(720, height, GpuRgba8Unorm);
+var shader = gpu_shader(frame, "draw");
+var compute = gpu_compute_pipeline(frame, shader, "vertex_count");
+var pipeline = gpu_render_pipeline(frame, shader, "flat_vertex", shader, "flat_fragment", GpuTriangleList, null, 0);
+var command = gpu_buffer(frame, GpuStorage | GpuIndirect | GpuCopySource, sizeof(GuardedDraw), bits(void*, &packet));
+var dispatch = gpu_begin_compute(frame);
+gpu_set_compute_pipeline(dispatch, compute);
+gpu_bind_compute_buffer(dispatch, compute, 0, 0, command, convert(u64, offset), convert(u64, sizeof(u32)));
+gpu_dispatch(dispatch, 1, 1, 1);
+gpu_end_compute(dispatch);
+gpu_compute_to_indirect(frame, command);
+var pass = gpu_begin_render(frame, 3351057);
+gpu_set_render_pipeline(pass, pipeline);
+for (var panel: u32 = 0; panel < 2; panel++) {
+    var left = panel * columns;
+    browser.webgpu_render_viewport(pass, convert(f32, left), 0.0, convert(f32, columns), convert(f32, height), 0.0, 1.0);
+    for (var col: u32 = 0; col < columns; col++) {
+        browser.webgpu_render_scissor_rect(pass, left + col, 0, 1, height);
+        if col == 2 || col == 131 {
+            if use_indirect { gpu_draw_indirect(pass, command, convert(u64, offset)); }
+            else { gpu_draw(pass, 3, instances, first_vertex, indirect_base); }
+        } else {
+            gpu_draw(pass, 3, instances, col % 2 == 0 ? first_vertex : 0, col % 4 >= 2 ? 7 : 0);
+        }
+    }
+}
+gpu_end_render(pass);
+var readback = gpu_buffer(frame, GpuCopyDestination | GpuMapRead, sizeof(GuardedDraw), null);
+gpu_copy_buffer(frame, command, 0, readback, 0, convert(u64, sizeof(GuardedDraw)));
+packet.args.vertices = 3;
+gpu_expect_bytes(frame, readback, 0, bits(void*, &packet), sizeof(GuardedDraw));
+gpu_report_vertex_count(frame, readback, convert(u64, offset));
+gpu_present(frame);
