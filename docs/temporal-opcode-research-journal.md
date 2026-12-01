@@ -180719,3 +180719,21 @@ numeric initializer with the shader package imported, while 1,024 and 8,192
 elements produced a compile-time storage capture diagnostic at Sha256DigestBytes.
 The guarded UTF-8 text path worked for their test. That compiler observation
 is from Draw and remains unverified here.
+
+### Refresh the guarded compute fixture checksum after the editor test changed
+
+At `d50355be`, the WebGPU nine-word fixture manifest rejected
+`../webgpu_check.mjs`. The other eleven entries passed. The harness on
+disk matches the copy in integrated commit `18c5021e` byte for byte.
+That commit records the compiler generation selected after an editor change.
+The fixture manifest still pinned the older harness. Updating that one digest
+made all twelve entries pass with `sha256sum -c SHA256SUMS` from
+`scaffolding/examples/shader_compute/webgpu`. This changes test metadata
+only. The harness, shader, compiler and runtime bytes are identical, so
+runtime and memory performance measurements do not apply.
+
+This surfaced during Metal assignment `cd00a05c`. Its stock, edited and
+restored CPU packets matched all six 304-byte native readbacks from the
+named loader in Apple run `46741268732`, including the guard regions.
+The in-memory Metal entry still requires implementation and its own
+native execution. Job `7f3410a2-5cba-4563-9acf-25be2cc9dfd4` owns it.
