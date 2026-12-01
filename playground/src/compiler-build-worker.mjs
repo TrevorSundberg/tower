@@ -23,11 +23,23 @@ self.onmessage = async ({data}) => {
     const workers = Math.min(requested, recipe.units.length, Number.isSafeInteger(available) && available > 0 ? available : 1);
     const loaded = await getCompiler('./tower-llvm.wasm.gz');
     const samePaths = files.length === recipe.files.length && files.every((file,i) => file.path === recipe.files[i].path);
-    const changedPaths = samePaths ? files.filter((file,i) => file.text !== recipe.files[i].text).map(file => file.path) : [];
+    const originals = new Map(recipe.files.map(file => [file.path,file.text]));
+    const current = new Map(files.map(file => [file.path,file.text]));
+    const changedPaths = files.filter(file => file.text !== originals.get(file.path)).map(file => file.path);
+    for (const file of recipe.files) if (!current.has(file.path)) changedPaths.push(file.path);
     const packaged = samePaths && !changedPaths.length;
-    // Positive resolver reads cover replacements in the frozen compiler namespace.
-    // Path changes and grammar initialization inputs require a full build.
-    const eligible = samePaths && changedPaths.every(path => /^compiler\/(?:[a-zA-Z0-9_]+\/)*[a-zA-Z0-9_]+\.tower$/.test(path));
+    // Retained inputs are the packaged set. Reordering or aliasing the VFS,
+    // changing the grammar inputs or losing a unit root takes the full path.
+    const canonical = path => /^(?:[a-zA-Z0-9_]+\/)*[a-zA-Z0-9_]+\.[a-zA-Z0-9_]+$/.test(path);
+    const common = samePaths ? undefined : files.filter(f => originals.has(f.path));
+    const ordered = samePaths || recipe.files.filter(f => current.has(f.path)).every(
+      (f,i) => f.path === common[i]?.path);
+    const eligible = samePaths
+      ? changedPaths.every(path => /^compiler\/(?:[a-zA-Z0-9_]+\/)*[a-zA-Z0-9_]+\.tower$/.test(path))
+      : ordered && originals.size === recipe.files.length && current.size === files.length &&
+        recipe.files.every(f => canonical(f.path)) && files.every(f => canonical(f.path)) &&
+        recipe.units.every(u => current.has(u.entry)) &&
+        changedPaths.every(path => path.includes('/') && path.endsWith('.tower') && !path.startsWith('types/'));
     const reusable = objectHost && eligible && compiler?.llvm && stockLLVM &&
       recipe.units.length <= maxObjectCount;
     let key;
@@ -65,7 +77,7 @@ self.onmessage = async ({data}) => {
         loaded.compiler.configureModules({entry:recipe.entry,files,library:'.'});
         const priorObjects = new Map();
         const units = recipe.units.filter(({object},i) => {
-          if (loaded.compiler.sparesObject(receipts[i],changedPaths)) return false;
+          if (loaded.compiler.sparesObject(receipts[i],changedPaths,!samePaths)) return false;
           if (receipts[i]?.raw) priorObjects.set(object,{raw:receipts[i].raw,object:objects[i],host:objectHost});
           return true;
         });

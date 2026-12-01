@@ -168102,3 +168102,24 @@ and site archive caa61de1ca86c290e412aa4ab6252136688af3e6f7725222890a0410dbfad7c
 That page served the Project picker, Input and Graphics panes, and the five
 editable temporal and graphics catalog entries. It had already removed the
 old Test settings and standalone demo links.
+### Retained browser object lookups with a cache observer on host 4
+
+Assignment cba357b9 received implementation 5aa770a1 on a04d5abb.
+All five named input members, their archive and the producer file index
+verified. The producer's retained and cold four-worker ledgers agreed on
+the named products, selected generations and diagnostics for 14 submissions.
+Host 4 applied the five implementation files to e1fd613b, a descendant of
+the reviewed fde8fbb6. The newer module cache takes a mark before validating
+a snapshot and can rewind a failed lookup. Both callbacks use disk_context
+even if observe_disk is empty. An object trace now requires an empty owner,
+disk observer and cache callbacks before taking that slot. The browser unit
+worker owns its synchronous compile, copies the receipt and closes the trace
+before returning the object. The installed native watch service sets its
+observers before the compile and releases them afterward. Namespace admission
+also requires the complete trace export group on the active generator.
+
+The module-cache regression reserves the context with just a mark and rewind,
+checks refusal, calls both through the preserved owner, and checks refusal
+with a null context and live callbacks. Releasing the callbacks permits a new
+trace. The native projection replay denies the trace allocation and the
+missing-path buffer growth independently with the serial test allocator.
