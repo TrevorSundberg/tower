@@ -169345,3 +169345,20 @@ This integration carries the measured Linux sources. The worker relinked an
 installed application with one replacement SDK member. Building and running
 the ordinary SDK and paired application distribution from the integrated
 source is a separate qualification step.
+
+### Tower GPU recording on D3D12 x64 and Metal arm64
+
+The same caller in scaffolding/tests/gpu_recording/commands.tower was compiled
+with the published Linux bootstrap. The Windows x64 provider selects the three
+ID3D12GraphicsCommandList methods at inherited slots 12, 14 and 59 from
+DirectX-Headers 61c77189. The Tower recording test checked the borrowed list
+and DRAW signature, all draw/dispatch arguments, a zero vertex count, and an
+indirect offset above 4 GiB. Optimized IR calls those vtable entries directly
+with the compiler's ordinary null-function checks. No per-command allocation
+or backend selection appears. The Metal provider uses cached Objective-C
+selectors, bound topology and workgroup size. Apple arm64 optimized IR calls
+objc_msgSend directly. Cross-target Clang 19 output for the corresponding
+Objective-C send agreed on two caller-owned 24-byte MTLSize copies. Intel
+macOS expects byval stack arguments instead, so this provider is arm64 only.
+These checks cover the call ABI. Native allocation, driver execution, live
+pixels and timings for these two providers remain unmeasured.

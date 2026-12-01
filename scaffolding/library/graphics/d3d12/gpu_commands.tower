@@ -1,0 +1,37 @@
+import tower;
+import .gpu;
+import raw_commands;
+
+// The owner keeps this value live for the render scope. draw_signature is a
+// device-owned signature for one DRAW argument, stride sizeof(DrawArguments).
+struct D3D12RenderCommands {
+    list: ID3D12GraphicsCommandList*;
+    draw_signature: ID3D12CommandSignature*;
+}
+fn d3d12_gpu_render_pass(commands: D3D12RenderCommands*): GpuRenderPass* {
+    return bits(GpuRenderPass*, commands);
+}
+
+fn d3d12_gpu_compute_pass(list: ID3D12GraphicsCommandList*): GpuComputePass* {
+    return bits(GpuComputePass*, list);
+}
+
+fn d3d12_gpu_buffer(buffer: ID3D12Resource*): GpuBuffer* {
+    return bits(GpuBuffer*, buffer);
+}
+
+export fn gpu_draw(pass: GpuRenderPass*, vertices: u32, instances: u32,
+    first_vertex: u32, first_instance: u32): void {
+    var commands = bits(D3D12RenderCommands*, pass);
+    d3d12_draw_instanced(commands.list, vertices, instances, first_vertex, first_instance);
+}
+
+export fn gpu_draw_indirect(pass: GpuRenderPass*, buffer: GpuBuffer*, offset: u64): void {
+    var commands = bits(D3D12RenderCommands*, pass);
+    d3d12_execute_indirect(commands.list, commands.draw_signature, 1,
+        bits(ID3D12Resource*, buffer), offset, null, 0);
+}
+
+export fn gpu_dispatch(pass: GpuComputePass*, x: u32, y: u32, z: u32): void {
+    d3d12_dispatch(bits(ID3D12GraphicsCommandList*, pass), x, y, z);
+}

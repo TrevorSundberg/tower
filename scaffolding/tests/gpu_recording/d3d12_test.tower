@@ -1,0 +1,46 @@
+import tower;
+import library.testing;
+import library.graphics.d3d12.raw_commands;
+import library.graphics.d3d12.gpu_commands;
+import commands;
+
+var list: ID3D12GraphicsCommandList;
+var signature: ID3D12CommandSignature;
+var buffer: ID3D12Resource;
+var seen: u32 = 0;
+var offset: u64 = 4294967312;
+
+fn draw_instanced(self: ID3D12GraphicsCommandList*, count: u32, instances: u32, first: u32, base: u32): void {
+    assert(self == &list && seen == 1);
+    assert(count == 0 && instances == 3 && first == 2 && base == 7);
+    seen += 1;
+}
+
+fn dispatch(self: ID3D12GraphicsCommandList*, x: u32, y: u32, z: u32): void {
+    assert(self == &list && seen == 0);
+    assert(x == 2 && y == 3 && z == 4);
+    seen += 1;
+}
+
+fn execute_indirect(self: ID3D12GraphicsCommandList*, command: ID3D12CommandSignature*, count: u32,
+    source: ID3D12Resource*, byte_offset: u64, counts: ID3D12Resource*, count_offset: u64): void {
+    assert(self == &list && seen == 2);
+    assert(command == &signature && count == 1 && source == &buffer && byte_offset == offset);
+    assert(counts == null && count_offset == 0);
+    seen += 1;
+}
+
+test() {
+    // Slot numbers fixed by the base ID3D12GraphicsCommandList in d3d12.h.
+    var slots: function(void)[60] = default;
+    slots[12] = bits(function(void), draw_instanced);
+    slots[14] = bits(function(void), dispatch);
+    slots[59] = bits(function(void), execute_indirect);
+    list.lpVtbl = bits(ID3D12GraphicsCommandListVtbl*, &slots[0]);
+    var render: D3D12RenderCommands = {list: &list, draw_signature: &signature};
+    var args: DrawArguments = {vertices: 0, instances: 3, first_vertex: 2, first_instance: 7};
+    record_workgroups(d3d12_gpu_compute_pass(&list), 2, 3, 4);
+    record_draws(d3d12_gpu_render_pass(&render), d3d12_gpu_buffer(&buffer), offset, &args);
+    assert(seen == 3);
+    list.lpVtbl = null;
+}
