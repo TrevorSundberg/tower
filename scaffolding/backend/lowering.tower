@@ -934,6 +934,10 @@ export fn backend_frame_script_export(b: Backend*, binding: void*, capture_stdou
 }
 
 export fn backend_lower(b: Backend*, root: void*, functions: void**, count: usize, pointer_bytes: u32, library: bool): bool {
+    return backend_lower_from(b, root, functions, count, pointer_bytes, library, null);
+}
+
+export fn backend_lower_from(b: Backend*, root: void*, functions: void**, count: usize, pointer_bytes: u32, library: bool, selected: void*): bool {
     var phase = BackendPhase.Preparation;
     backend_observe(b, phase, true);
     defer backend_observe(b, phase, false);
@@ -971,12 +975,12 @@ export fn backend_lower(b: Backend*, root: void*, functions: void**, count: usiz
     var retained: vector(u8) = default;
     defer vector_dispose(&retained);
     var framed = b.execution_profile == BackendExecutionProfile.TemporalFrameV1;
-    if framed && !b.script_export && !backend_execution_partition(root, functions, count, &retained, b, true) {
+    if framed && !b.script_export && !backend_execution_partition(root, functions, count, &retained, b, true, null) {
         backend_fail(b, "Cannot discover checked temporal script imports");
         return false;
     }
     if (!framed || b.script_binding != null)
-        && !backend_execution_partition(root, functions, count, &retained, framed ? b : null, false) {
+        && !backend_execution_partition(root, functions, count, &retained, framed ? b : null, false, selected) {
         backend_fail(b, "Cannot index executable Foundation functions: allocation or function identity failure");
         return false;
     }

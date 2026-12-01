@@ -15,6 +15,7 @@ import driver_link;
 import driver_depfile;
 import script_package;
 import driver_shader_package;
+import driver_symbol;
 import driver_spirv;
 import .backend.spirv_compute;
 import driver_paths;
@@ -429,7 +430,17 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
     if !backend_retain_ir(state.backend, retain_ir) {
         driver_error("Cannot configure backend IR retention after lowering", ""); return 1;
     }
-    if !backend_lower(state.backend, program.root, program.functions.data, program.functions.length, state.width, options.library) {
+    var binding: void* = null;
+    if options.object_target != null {
+        binding = driver_select_function(state.request, program);
+        if binding == null { return 1; }
+        var selected = sem_get(binding);
+        if !selected.exported || selected.external || selected.body == null {
+            driver_compile_report(state, "Selected object requires a defined exported function", selected.start); return 1;
+        }
+    }
+    if !backend_lower_from(state.backend, program.root, program.functions.data, program.functions.length, state.width,
+        options.library || binding != null, binding) {
         driver_backend_failed(state);
         return 1;
     }
@@ -554,6 +565,9 @@ fn driver_compile_run(state: DriverCompilation*): i32 {
     var package_shader = driver_same(options.emit, "shader");
     var shader = package_shader || driver_same(options.emit, "spirv");
     if options.providers != null && state.packaged { driver_error("--providers requires Tower source input", ""); return 1; }
+    if options.object_target != null && !driver_same(options.source + driver_extension(options.source), ".tower") {
+        driver_error("Selected object requires a .tower source: ", options.source); return 1;
+    }
     if shader && state.packaged { driver_error(options.target, " requires Tower source"); return 1; }
     if state.packaged {
         if options.execution_profile != null {
@@ -590,7 +604,7 @@ fn driver_compile_run(state: DriverCompilation*): i32 {
             if package_shader { return driver_package_shader(state.request, &state.execution.program); }
             return driver_spirv_output(state.request, &state.execution.program);
         }
-        if !driver_compile_backend(state, options.target, options.optimize ? BackendCodegen.Default : BackendCodegen.None) {
+        if !driver_compile_backend(state, options.object_target ?? options.target, options.optimize ? BackendCodegen.Default : BackendCodegen.None) {
             return 1;
         }
         state.width = backend_pointer_bytes(state.backend);

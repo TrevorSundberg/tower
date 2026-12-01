@@ -53,8 +53,28 @@ export fn driver_prepare(options: DriverOptions*, argc: usize, argv: u8**, targe
         driver_error("--api and --webidl require --providers", ""); return 1;
     }
     var package = driver_same(options.emit, "shader");
-    if options.symbol != null && (!package || options.entry != null || options.symbol[0] == 0) {
-        driver_error("--symbol requires --emit shader and a selector in place of --entry", ""); return 1;
+    var selected_object = options.symbol != null && driver_same(options.emit, "object");
+    if options.symbol != null && ((!package && !selected_object) || options.entry != null || options.symbol[0] == 0) {
+        driver_error("--symbol requires shader or object output and a selector in place of --entry", ""); return 1;
+    }
+    if options.object_target != null && !selected_object {
+        driver_error("--object-target requires --emit object and --symbol", ""); return 1;
+    }
+    if selected_object {
+        if options.object_target == null || options.object_target[0] == 0 {
+            driver_error("Missing --object-target (expected a complete Linux AArch64 GNU triple)", ""); return 1;
+        }
+        if !driver_same(options.object_target, "aarch64-unknown-linux-gnu") && !driver_same(options.object_target, "aarch64-linux-gnu") {
+            driver_error("Unsupported compiled-symbol object target: ", options.object_target); return 1;
+        }
+        if !backend_x64_gnu_target(options.target) {
+            driver_error("Unsupported compiled-symbol application target: ", options.target); return 1;
+        }
+        if options.source[0] == 0 || options.output[0] == 0 || options.providers != null || options.execution_profile != null
+            || options.interpret || options.link_executable || options.link_count != 0 || options.unit_count != 0
+            || options.test_mode != DriverTestMode.None || options.sysroot[0] != 0 || options.linker[0] != 0 || !driver_same(options.cc, "clang") {
+            driver_error("Selected object requires one Tower library source and -o without provider, execution or link options", ""); return 1;
+        }
     }
     if package && (options.providers == null || options.shader_asset == null || options.output[0] == 0
         || options.shader_stage == null) {
@@ -78,8 +98,8 @@ export fn driver_prepare(options: DriverOptions*, argc: usize, argv: u8**, targe
         }
     }
     if options.float_lowering == FloatLowering.Hardware {
-        if !backend_x64_gnu_target(options.target) {
-            driver_error("Hardware float lowering requires an x86-64 Linux GNU target: ", options.target);
+        if !backend_x64_gnu_target(options.object_target ?? options.target) {
+            driver_error("Hardware float lowering requires an x86-64 Linux GNU target: ", options.object_target ?? options.target);
             return 1;
         }
         var native_output = driver_same(options.emit, "object") || driver_same(options.emit, "exe")

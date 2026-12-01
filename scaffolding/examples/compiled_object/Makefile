@@ -1,0 +1,48 @@
+# Invoke from a private output directory with make -f /path/to/this/Makefile.
+here := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
+src := $(abspath $(here)../..)
+rules := $(here)Makefile
+TOWERC ?= $(src)/../build/linux_x64/towerc
+APP_TARGET ?= x86_64-pc-linux-gnu
+OBJECT_TARGET ?= aarch64-unknown-linux-gnu
+SYSROOT ?= /
+JOBS ?= 1
+common := --foundation $(src)/foundation.tower --jobs $(JOBS) --target $(APP_TARGET)
+
+.PHONY: all
+all: libtransformed.a
+
+transformed.o: $(here)select.tower $(rules) $(TOWERC)
+	$(TOWERC) $< $(common) --emit object --symbol selected --object-target $(OBJECT_TARGET) --depfile $@.d -o $@
+
+package: $(here)package.tower $(rules) $(TOWERC)
+	$(TOWERC) $< $(common) --cc $(CC) --sysroot $(SYSROOT) --depfile $@.d -o $@
+
+libtransformed.a: transformed.o package
+	OBJECT=$< ARCHIVE=$@.tmp ./package && mv $@.tmp $@
+
+-include transformed.o.d package.d
+
+# The executable and its runtime are built for the reference target. QEMU runs
+# the resulting Linux process on the x86-64 development host.
+LLVM_BIN ?= /usr/lib/llvm-19/bin
+QEMU ?= qemu-aarch64
+arm_runtime := $(dir $(TOWERC))share/tower/runtime-linux-arm64.ll
+
+reference.o: $(here)reference.tower $(TOWERC) $(rules)
+	$(TOWERC) $< --foundation $(src)/foundation.tower --jobs $(JOBS) --target $(OBJECT_TARGET) --emit object --depfile $@.d -o $@
+
+guest.o: $(arm_runtime) $(rules)
+	$(LLVM_BIN)/clang --target=$(OBJECT_TARGET) -O2 -ffreestanding -fno-builtin -fno-stack-protector -mllvm -disable-loop-idiom-all -c $< -o $@
+
+reference: reference.o guest.o libtransformed.a
+	$(LLVM_BIN)/ld.lld -static --build-id=none -e _start $^ -o $@
+
+.PHONY: check
+check: reference
+	$(LLVM_BIN)/llvm-ar p libtransformed.a transformed.o > member.o
+	cmp transformed.o member.o
+	$(QEMU) ./reference > reference.stdout
+	cmp $(here)reference.expected reference.stdout
+
+-include reference.o.d

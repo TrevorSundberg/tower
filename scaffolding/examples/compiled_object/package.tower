@@ -1,0 +1,28 @@
+import tower;
+import host.driver_files;
+import library.ar_archive;
+import library.bytes;
+import library.bytes_types;
+
+extern fn getenv(name: u8*): u8*;
+extern fn strlen(text: u8*): usize;
+extern fn puts(text: u8*): i32;
+extern fn exit(status: i32): void;
+
+// This application consumes the producer's file as data. Its import graph
+// contains neither the selector nor the implementation.
+fn package_object(input: u8*, output: u8*): bool {
+    var object: ByteBuffer = default;
+    var archive: ByteBuffer = default;
+    defer bytes_dispose(&object);
+    defer bytes_dispose(&archive);
+    if input == null || output == null || !driver_read_file(input, &object) { return false; }
+    var name = "transformed.o";
+    var entry = "transformed";
+    var member: ArMember = {name: name, name_length: strlen(name), data: object.data, length: object.length};
+    var symbol: ArSymbol = {name: entry, length: strlen(entry), member: 0};
+    return ar32_write(&member, 1, &symbol, 1, ArMaximumOffset, &archive) == ArResult.Ok
+        && driver_write_file(output, archive.data, archive.length);
+}
+
+if !package_object(getenv("OBJECT"), getenv("ARCHIVE")) { puts("Cannot package OBJECT into ARCHIVE"); exit(1); }

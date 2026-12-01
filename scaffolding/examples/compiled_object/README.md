@@ -1,0 +1,53 @@
+# Package an imported AArch64 function from a Linux x86-64 build
+
+The selector in `select.tower` resolves a forward call and a module alias to
+the exported declaration `producer.transformed`. Both producer exports call
+`helper.scale`. Requesting the first export writes one relocatable object.
+The x86-64 application in `package.tower` packages that file in an indexed
+GNU archive. It has its own ordinary compilation and never imports the producer.
+
+Build the development driver from the repository root. Run the fixture in a
+fresh output directory with LLVM 19, LLD and QEMU user-mode installed.
+
+```sh
+repo=$PWD
+bash playground/scripts/build_linux_x64.sh "$repo/build/object-sdk"
+mkdir "$repo/build/object-check"
+cd "$repo/build/object-check"
+make -f "$repo/scaffolding/examples/compiled_object/Makefile" check \
+  TOWERC="$repo/build/object-sdk/towerc" CC=clang-19
+```
+
+The build issues this request. The application triple and the object triple
+are separate inputs. The driver creates the LLVM target machine for the
+object before checking the library source. The selector and the backend
+borrow the checked declaration from the same live compilation.
+
+```sh
+towerc select.tower --target x86_64-pc-linux-gnu --emit object \
+  --object-target aarch64-unknown-linux-gnu --symbol selected \
+  --depfile transformed.o.d -o transformed.o
+```
+
+`check` extracts the member and compares every byte with the original object.
+It links an ordinary AArch64 Tower caller against the archive and the Linux
+Arm64 guest runtime. QEMU must print 5, 26 and -7 on separate lines. Override
+`LLVM_BIN`, `QEMU`, `SYSROOT` or `JOBS` for the local toolchain.
+
+```sh
+llvm-readelf-19 -h -s -r transformed.o
+llvm-objdump-19 -dr transformed.o
+llvm-nm-19 --defined-only package
+```
+
+The optimized object exports only `transformed` for this fixture. With
+`--no-optimize` the object also contains a local `tower.fn.scale` and a
+direct call to it. The packager sees only object bytes. Passing this object
+to an x86-64 ELF link fails.
+
+The current static driver accepts an x86-64 Linux GNU application triple and
+an explicit AArch64 Linux GNU object triple. Use a single Tower library source
+with a parameterless exported selector returning a defined exported function.
+The module depfile covers imports. Each request checks a fresh program and
+lowers the selected function and its reachable bindings using ordinary LLVM
+linkage. A reachable foreign declaration can require a later link input.

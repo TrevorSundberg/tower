@@ -10,12 +10,9 @@ import driver_request;
 import .backend.spirv_compute;
 import .backend.wgsl;
 import .compiler.semantic_program_types;
-import .compiler.compiled_symbol;
-import .compiler.interpreter_context_types;
+import driver_symbol;
 import .library.bytes_interface;
 import .library.bytes_types;
-
-extern fn interpreter_invocation_dispose(invocation: IMInvocation*): void;
 
 extern fn strstr(text: u8*, part: u8*): u8*;
 
@@ -188,23 +185,8 @@ fn shader_coordinate(cursor: u8**, delimiter: u8, result: u32*): bool {
 
 fn driver_package_shader(request: DriverRequest*, program: SemanticProgram*): i32 {
     var options = request.options;
-    var declaration: void* = null;
-    var selection_error = compiled_export(program, options.symbol ?? options.entry, &declaration);
-    if selection_error != null {
-        driver_error(selection_error, ""); return 1;
-    }
-    if options.symbol != null {
-        var invocation: IMInvocation = default;
-        defer interpreter_invocation_dispose(&invocation);
-        var selector = sem_get(declaration);
-        var error = compiled_symbol_binding(declaration, &invocation, &declaration);
-        if error != null {
-            var input = &request.text[DriverSourceText];
-            driver_report(error, invocation.state.failed ? invocation.state.error_offset : selector.start,
-                input.data, input.length, options.source, request.modules);
-            return 1;
-        }
-    }
+    var declaration = driver_select_function(request, program);
+    if declaration == null { return 1; }
     var selected = sem_get(declaration);
     if !selected.exported || selected.external || selected.body == null {
         driver_error("Shader package requires a defined exported function from selector ", options.symbol ?? options.entry); return 1;

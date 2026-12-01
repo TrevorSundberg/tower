@@ -16,22 +16,22 @@ fn backend_execution_child(pending: vector(void*)*, child: void*): bool {
 // Private declarations become executable through calls or function values;
 // exported/foreign signatures retain their existing native ABI validation.
 fn backend_execution_functions(root: void*, functions: void**, count: usize, retained: vector(u8)*): bool {
-    return backend_execution_partition(root, functions, count, retained, null, false);
+    return backend_execution_partition(root, functions, count, retained, null, false, null);
 }
 
 // A caller stops at its selected script declaration. The second backend
 // starts at that same checked definition and follows its real body bindings.
 fn backend_execution_partition(root: void*, functions: void**, count: usize, retained: vector(u8)*,
-    b: Backend*, discover: bool): bool {
+    b: Backend*, discover: bool, selected: void*): bool {
     if count == 0 || functions[0] != root || !vector_reserve(retained, count) { return false; }
     retained.length = count;
     fill(retained.data, 0, count);
     retained.data[0] = 1;
     var pending: vector(void*) = default;
     defer vector_dispose(&pending);
-    var implementation = b != null && b.script_export;
-    if !vector_push(&pending, implementation ? b.script_binding : root) { return false; }
-    for(var index: usize = 1; !implementation && index < count; index++) {
+    if b != null && b.script_export { selected = b.script_binding; }
+    if !vector_push(&pending, selected ?? root) { return false; }
+    for(var index: usize = 1; selected == null && index < count; index++) {
         var node = sem_get(functions[index]);
         if (node.exported || node.external) && !vector_push(&pending, functions[index]) { return false; }
     }
@@ -44,7 +44,7 @@ fn backend_execution_partition(root: void*, functions: void**, count: usize, ret
             if node.index >= count || functions[node.index] != subject { return false; }
             if retained.data[node.index] != 0 { continue; }
             retained.data[node.index] = 1;
-            if b != null && !discover && !implementation && subject == b.script_binding { continue; }
+            if b != null && !discover && selected == null && subject == b.script_binding { continue; }
         }
         if discover && node.script_call {
             var f = sem_get(node.binding);
