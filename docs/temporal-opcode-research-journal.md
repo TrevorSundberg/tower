@@ -171822,3 +171822,30 @@ took 14.28 s / 17.12 s / 437,152 KiB. These are test costs. Only expected
 diagnostic bytes changed. The packet contains the build console, commands,
 input identities, output, exit statuses and process measurements. A full
 Jenkins run using freshly built candidate reactors remains for integration.
+
+Host 9 also rebuilt the portable checker reactor from the compiler sources at
+`e5a337e7` using the public bootstrap and verified WASI SDK 34.0. The initial
+build could not find the Linux development object `Scrt1.o`. Supplying an
+explicit sysroot to the two native tool links completed the build. Reactor
+SHA-256 is `956de019122630e4e232f7d6ac756401733de5cd1de7dec709535f58e98465b0`.
+LLVM subject observations used the previously identified Pages image. Both
+backends used the freshly built portable reactor to compile and run the checker.
+
+On the original fixtures each checker selected one test and returned
+`executing` at zero steps with an empty error. Its emitted Foundation read
+the subject's diagnostic, checked its file and local offset, compared the
+message with the old literal and passed the subject text to `trap` on mismatch.
+The final traps at combined offsets 22,531 and 22,538 map through checker base
+22,332 to bytes 199 and 206, the final assertions. Jenkins reached
+`selected_test.mjs` line 18 in all four stack traces. On host 9 the old
+checkers ran 7,198–7,743 steps before trapping. Selecting eight-byte pointers
+first reproduced the same four runtime failures at that width.
+
+For each fixture and width, portable and LLVM observations used byte-identical
+checker Foundation. Substituting only the corrected expected witness reproduced
+the entire new Foundation text in each comparison. All eight combinations
+completed with `done` and empty output. The uninstrumented compiletime file
+passed 88/88 on the fresh checker (14.27 s wall, 17.14 s CPU, 437,564 KiB
+peak RSS). The packet includes the preflight and execution records, full
+Foundation, source maps, link recovery and fresh reactor. Full Jenkins
+integration remains open.
