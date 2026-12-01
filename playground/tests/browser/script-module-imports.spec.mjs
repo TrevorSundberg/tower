@@ -1,4 +1,8 @@
+import {readFile} from 'node:fs/promises';
 import {test, expect} from './worker-lifecycle.mjs';
+import {newProject} from '../../src/projects.mjs';
+import {exportProject} from '../../src/project-archive.mjs';
+import {savedProject} from './project-helpers.mjs';
 
 for (const selection of ['bundled', 'standard']) {
   test(`one ${selection} analysis worker follows resolved script edges across project edits`, async ({page}) => {
@@ -28,7 +32,7 @@ for (const selection of ['bundled', 'standard']) {
           worker.postMessage({id:++id, projectId:'ordinary-import-check', compiler, files, entry:entry.path,
             activePath:active.path, source:active.text, builtins});
         });
-        results.push({marked:reply.scriptFiles, used:reply.dependencies, end:reply.end.status, error:reply.end.error});
+        results.push({roots:reply.scriptRoots, marked:reply.scriptFiles, receipt:reply.script?.receipt, used:reply.dependencies, end:reply.end.status, error:reply.end.error});
       }
       try {
         await request();
@@ -46,8 +50,13 @@ for (const selection of ['bundled', 'standard']) {
         return results;
       } finally { worker.terminate(); }
     }, selection);
-    expect(rows.map(row => row.marked)).toEqual([['layers/tasks/Order.FILE'], ['layers/tasks/Order.FILE'], [],
+    expect(rows.map(row => row.roots)).toEqual([['layers/tasks/Order.FILE'], ['layers/tasks/Order.FILE'], [],
       ['layers/tasks/order.tower'], [], ['layers/tasks/order.tower'], []]);
+    expect(rows.map(row => row.marked)).toEqual([
+      ['layers/tasks/Order.FILE','layers/tasks/value.tower'], ['layers/tasks/Order.FILE','layers/tasks/value.tower'], [],
+      ['layers/tasks/order.tower','layers/tasks/value.tower'], [], ['layers/tasks/order.tower','layers/tasks/renamed.tower'], [],
+    ]);
+    expect(rows.every(row => !row.receipt)).toBe(true);
     expect(rows.map(row => row.end)).toEqual(['done','done','error','done','error','done','done']);
     expect(rows[2].error).toContain('Order.FILE');
     expect(rows[4].error).toContain('value');
@@ -60,6 +69,79 @@ test('the editable script example calls its imported function', async ({page}) =
   await page.goto('/');
   await page.locator('#project-kind').selectOption('example:script_import');
   await expect(page.locator('#execution-output')).toHaveText('21\n');
+  await expect(page.locator('#fast-output')).toHaveText('21\n');
   await expect(page.locator('#llvm-output')).toHaveText('21\n');
   await expect(page.locator('#script-path option')).toHaveText(['scripts/score.tower']);
 });
+
+for (const grammar of ['ordinary', 'legacy']) {
+  test(`the editor marks both ${grammar} script closures before startup and across selection and edits`, async ({page}, info) => {
+    test.setTimeout(90000);
+    await page.goto('/');
+    await expect(page.locator('#status')).toContainText('Complete');
+    const fixture = new URL('../fixtures/script_closure/', import.meta.url);
+    const builtins = (await savedProject(page)).builtins;
+    const legacy = grammar === 'legacy';
+    if (legacy) builtins.bedrock = await readFile(new URL('../../../scaffolding/tests/script_project_legacy/bedrock.tower', import.meta.url), 'utf8');
+    const pathsInProject = ['main.tower','scripts/score.tower','scripts/divider.tower','scripts/offset.tower','scripts/bonus.tower','static_only.tower'];
+    const files = await Promise.all(pathsInProject.map(async path => ({
+      path, text: await readFile(new URL(legacy && path === 'main.tower' ? 'legacy.tower' : path, fixture), 'utf8'),
+    })));
+    const host = files[0].text;
+    const project = newProject('Two scripts', builtins, files);
+    project.stdin = 'P0';
+    await page.evaluate(() => {
+      const send = Worker.prototype.postMessage;
+      window.scriptLaunches = [];
+      Worker.prototype.postMessage = function(request, ...rest) {
+        if (request.scriptCommand?.action === 'load') {
+          window.scriptLaunches.push(request.scriptCommand.path);
+          if (window.scriptLaunches.length === 1) {
+            window.releaseLaunch = () => send.call(this, request, ...rest);
+            return;
+          }
+        }
+        return send.call(this, request, ...rest);
+      };
+    });
+    const marked = page.locator('#file-tree button').filter({has:page.getByText('script',{exact:true})});
+    const paths = () => marked.evaluateAll(buttons => buttons.map(b=>b.dataset.path).sort());
+    const all = ['scripts/bonus.tower','scripts/divider.tower','scripts/offset.tower','scripts/score.tower'];
+    const choices = page.locator('#script-path option');
+    const service = page.getByText('Script compiler services',{exact:false});
+    try {
+      await page.locator('#file').setInputFiles({name:'two.zip',mimeType:'application/zip',
+        buffer:Buffer.from(await exportProject(project).arrayBuffer())});
+      await expect.poll(() => page.evaluate(() => window.scriptLaunches)).toEqual(['scripts/score.tower']);
+      await expect(page.locator('#script-result')).toBeEmpty();
+      await expect.poll(paths).toEqual(all);
+      await expect(choices).toHaveText(['scripts/score.tower','scripts/bonus.tower']);
+      await expect(service).toHaveCount(1);
+      await page.locator('#file-tree').scrollIntoViewIfNeeded();
+      await page.screenshot({path:info.outputPath('before-guest.png')});
+    } finally { await page.evaluate(() => window.releaseLaunch?.()); }
+    await expect(page.locator('#script-result')).toContainText('value 21');
+    await page.locator('#script-path').selectOption('scripts/bonus.tower');
+    // The second ordinary module has no legacy guest entry point.
+    await expect(page.locator('#script-result')).toContainText('Refused');
+    await expect.poll(paths).toEqual(all);
+    for (const id of ['execution','fast','llvm']) await expect(page.locator('#'+id+'-output')).toHaveText('42\n');
+    async function edit(text) {
+      await page.locator('#editor .cm-content').click();
+      await page.keyboard.press('ControlOrMeta+a');
+      await page.keyboard.insertText(text);
+    }
+    const one = legacy ? host.replace('script import "scripts/score.tower" as score;', '')
+      : host.replace('import script scripts.score;', 'import scripts.score as score;');
+    await edit(one);
+    await expect.poll(paths).toEqual(['scripts/bonus.tower','scripts/offset.tower']);
+    await expect(choices).toHaveText(['scripts/bonus.tower']);
+    await edit(legacy ? one.replace('script import "scripts/bonus.tower" as bonus;', '')
+      : one.replace('import script scripts.bonus;', 'import scripts.bonus as bonus;'));
+    await expect.poll(paths).toEqual([]);
+    await expect(choices).toHaveCount(0);
+    await expect(service).toHaveCount(0);
+    expect(await page.evaluate(() => window.scriptLaunches)).toEqual(['scripts/score.tower','scripts/bonus.tower']);
+    for (const id of ['execution','fast','llvm']) await expect(page.locator('#'+id+'-output')).toHaveText('42\n');
+  });
+}

@@ -20,9 +20,9 @@ export async function openScriptService() {
   }
   return {
     close() { retire(); watch.close(); },
-    async update(marked, files, builtins, library, command) {
-      if (selected && !marked.has(selected)) retire();
-      if (command && !marked.has(command.path)) throw new Error('The script descriptor is no longer active');
+    async update(roots, files, builtins, library, command) {
+      if (selected && !roots.has(selected)) retire();
+      if (command && !roots.has(command.path)) throw new Error('The script descriptor is no longer active');
       // The worker can have committed a load whose reply the page never displayed.
       const load = command?.action === 'load' || (command?.action === 'input' &&
         (selected !== command.path || !receipt?.generation || receipt.generation === '0'));
@@ -30,14 +30,14 @@ export async function openScriptService() {
       if (load) seed = command.input;
       const all = selected ? [...files, ...Object.entries(builtins).map(([key,text])=>({path:'.tower/'+key+'.tower',text}))] : files;
       const next = new Set(all.map(file=>file.path));
-      const keys = selected ? new Set([...marked,...next,...dependencies]) : marked;
+      const keys = selected ? new Set([...roots,...next,...dependencies]) : roots;
       let batch;
       try { batch = watch.submit(keys, all); }
       catch (error) {
-        return {edit:{error:error.message}, receipt, dependencies:[...dependencies]};
+        return {edit:{error:error.message}, receipt};
       }
       const edit = {files:batch.files, ranges:batch.ranges};
-      if (!selected) return {edit, dependencies:[]};
+      if (!selected) return {edit};
       const topology = next.size !== paths.size || [...next].some(path => !paths.has(path));
       paths = next;
       const relevant = topology || [...batch.changed].some(path => path === selected || dependencies.has(path) || rejected);
@@ -95,7 +95,7 @@ export async function openScriptService() {
         }
         report(publication ? publication.action + ' · ' + action : action,applied);
       }
-      return {edit, receipt, dependencies:[...dependencies]};
+      return {edit, receipt};
     },
   };
 }

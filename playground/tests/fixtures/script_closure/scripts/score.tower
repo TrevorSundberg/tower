@@ -1,0 +1,5 @@
+import tower;
+import divider;
+
+fn points(): i32 { return divided(); }
+export fn script_entry(bytes: u8*): usize { return 21; }

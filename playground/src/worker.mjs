@@ -59,42 +59,68 @@ self.onmessage = async ({ data: { id, source, foundation, bedrock, editingModule
       if (!snapshot.tokens.length || bytes > 65536) Object.assign(end, { status: 'error', errorOffset: 0,
         error: bytes > 65536 ? name + ' limit is 64 KiB' : name + ' must define at least one token or skip rule' });
     }
-    let dependencies = tower.dependencies();
+    const activeDependencies = tower.dependencies();
+    let dependencies = activeDependencies;
     const projectEntry = files.find(file => file.path === entry) ?? files.find(file => file.path.endsWith('.tower'));
-    const marked = new Set();
+    const roots = new Set(), marked = new Set();
+    function collectImports(parsed) {
+      if (parsed.end.status !== 'done') return;
+      const imports = tower.finishScriptImports();
+      for (const path of imports.roots) roots.add(path);
+      for (const path of imports.files) marked.add(path);
+    }
     const descriptorModule = (library === '.' ? '' : library + '/') + 'library/script_import.tower';
     let entryParse = {events, end};
-    function parseFile(file) {
+    function parseFile(file, collect = false) {
       tower.configureModules({entry:file.path});
       const graph = tower.create(file.text);
-      try { return runToEnd(tower, graph); }
+      try {
+        const parsed = runToEnd(tower, graph);
+        if (collect) {
+          dependencies = tower.dependencies();
+          collectImports(parsed);
+        }
+        return parsed;
+      }
       finally { tower.destroy(graph); }
     }
     try {
       if (projectEntry && projectEntry.path !== activePath) {
-        try { entryParse = parseFile(projectEntry); }
-        catch { entryParse = undefined; }
-        dependencies = tower.dependencies();
-      }
-      if (entryParse?.end.status === 'done') {
-        for (const path of tower.scriptRoots()) marked.add(path);
-      }
+        // A broken host must leave the active library document inspectable.
+        try { entryParse = parseFile(projectEntry, true); }
+        catch (error) { entryParse = {end:{status:'error', error:error.message}}; }
+      } else if (projectEntry) collectImports(entryParse);
       if (entryParse?.end.status === 'done' && dependencies.includes(descriptorModule)) {
+        const descriptors = new Set();
         for (const file of files) {
           if (file.path === descriptorModule || (file !== projectEntry && !dependencies.includes(file.path))) continue;
           tower.configureModules({entry:file.path});
           const parsed = file === projectEntry ? entryParse : file.path === activePath ? {events,end} : parseFile(file);
-          for (const path of scriptFiles(tower, file, parsed, descriptorModule)) marked.add(path);
+          for (const path of scriptFiles(tower, file, parsed, descriptorModule)) descriptors.add(path);
+        }
+        // Legacy descriptors name a separate entry. Ask the same resolver for
+        // its imports without publishing or entering a guest generation.
+        for (const path of descriptors) {
+          if (roots.has(path)) continue;
+          roots.add(path);
+          marked.add(path);
+          const file = files.find(file => file.path === path);
+          if (!file) continue;
+          tower.configureModules({entry:path});
+          const imported = path === activePath ? activeDependencies : tower.readScriptDependencies(file.text);
+          for (const child of imported) marked.add(child);
         }
       }
     } finally { if (projectEntry?.path !== activePath || dependencies.includes(descriptorModule)) tower.configureModules({entry:activePath}); }
     let script;
-    if (marked.size) {
+    if (roots.size) {
       scriptService ??= await openScriptService();
-      script = await scriptService.update(marked, files, builtins, library, scriptCommand);
+      script = await scriptService.update(roots, files, builtins, library, scriptCommand);
     } else {
       scriptService?.close(); scriptService = undefined;
     }
-    self.postMessage({ id, result: { events, end, snapshot, dependencies, scriptFiles:[...marked], script, ms: performance.now() - start } });
+    const scriptPaths = marked.size ? files.filter(file => marked.has(file.path)).map(file => file.path) : [];
+    self.postMessage({ id, result: { events, end, snapshot, dependencies, scriptRoots:[...roots], scriptFiles:scriptPaths,
+      script, ms: performance.now() - start } });
   } catch (error) { self.postMessage({ id, error: error.message || String(error) }); }
 };

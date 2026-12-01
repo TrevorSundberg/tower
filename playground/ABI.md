@@ -385,3 +385,20 @@ them back to the original path/byte position. Grammar changes remain file-local;
 module declarations bind across the ordered compilation unit and effects retain
 source order. This additive ABI entry point requires a rebuilt frontend reactor;
 ABI version 3's existing exports retain their contracts except the raised limit.
+
+### Script import paths in the editor
+
+After a successful entry parse the analysis worker reads the direct roots with
+`frontend_modules_script_count/name`. When there are roots, it calls
+`frontend_module_finish` once while the entry graph is live. Tower validates
+the graph and retains the union of the sources reachable from its script edges.
+`frontend_modules_script_file_count/file` exposes those immutable snapshots
+until the environment starts its next graph. The wasm32 transport reads the
+published `SyntaxSource` prefix (one reference-count word followed by the name
+vector's data pointer and UTF-8 byte length). It copies the names before
+another parse or document inspection can replace the receipt.
+
+The file tree marks the intersection with the project's files. Only roots
+appear in the launch selector. For saved nominal descriptors the worker reads
+each named module's imports with the project's grammar in its own source
+directory. The retained guest session can then open any selected root.
