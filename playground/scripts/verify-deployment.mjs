@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import {readFile, mkdir, writeFile} from 'node:fs/promises';
 import {newProject} from '../src/projects.mjs';
 import {exportProject} from '../src/project-archive.mjs';
+import {gunzipSync} from 'node:zlib';
+import {requireTowerShaderSources, shaderRequests} from '../src/shader-assets.mjs';
+import {verifyShaderPackage, shaderReceiptsPath, shaderTarget} from '../src/shader-package.mjs';
 import {targets} from '../src/targets.mjs';
 import {expectWorkspaceViewport, selectDocument, savedProject, downloadedProject, revealDiagnostics} from '../tests/browser/project-helpers.mjs';
 import {outputText} from '../tests/browser/output-text.mjs';
@@ -37,6 +40,19 @@ const bundledIds = [...catalog.map(project => project.id), 'tower:compiler'].sor
 const builtinNames = JSON.parse(await readFile(new URL('../dist/builtins.json', import.meta.url), 'utf8'));
 const builtins = Object.fromEntries(await Promise.all(builtinNames.map(async name =>
   [name, await readFile(new URL('../dist/' + name + '.tower', import.meta.url), 'utf8')])));
+const registry = JSON.parse(await readFile(new URL('../dist/' + shaderReceiptsPath, import.meta.url)));
+assert.deepEqual(registry.target, shaderTarget);
+assert.equal(registry.compilerAssetSha256, manifest.assets['tower-llvm.wasm.gz']);
+assert.equal(registry.compilerSha256, digest(gunzipSync(await readFile(new URL('../dist/tower-llvm.wasm.gz', import.meta.url)))));
+report.shaderPackages = [];
+for (const project of catalog.filter(project => project.runtime === 'graphics')) {
+  requireTowerShaderSources(project.files);
+  const requests = shaderRequests(project.files);
+  assert.ok(requests.length, project.id + ' missing stage manifest');
+  const modules = await verifyShaderPackage({...project, builtins}, requests, registry);
+  assert.equal(modules?.length, requests.length, project.id + ' missing verified shader output');
+  report.shaderPackages.push({project:project.id, modules:modules.map(({path,wgsl}) => ({path,sha256:digest(wgsl)}))});
+}
 const {foundation, bedrock} = builtins;
 const legacy = await readFile(new URL('../tests/fixtures/foundation_legacy.tower', import.meta.url), 'utf8');
 const program = 'import foundation; import types;\n// deployment C comment\nfn answer(): i32 { return state.value; }\nvar state: Later;\nstate.value = add(20, 22);\nvar result: i32 = answer();\nprint(result);\nstruct Later { value: i32; }\nfn add(a: i32, b: i32): i32 { var sum: i32 = a + b; return sum; }';

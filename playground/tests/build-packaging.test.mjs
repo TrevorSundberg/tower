@@ -17,7 +17,7 @@ const packager = process.env.TOWER_PLAYGROUND_ASSET_PACKAGER || path.join(execFi
 test('deployment bundles remove stale backends, require complete packs and checksum all assets', async t => {
   const fixture = await mkdtemp(path.join(tmpdir(), 'tower-package-'));
   try {
-    for (const name of ['playground/scripts/build.mjs', 'playground/scripts/package-first-edit.mjs',
+    for (const name of ['playground/scripts/build.mjs', 'playground/scripts/package-first-edit.mjs', 'playground/scripts/package-shaders.mjs',
       'playground/scripts/serve.mjs', 'playground/src', 'playground/index.html',
       'playground/style.css', 'playground/CNAME', 'playground/licenses', 'scaffolding/examples', 'scaffolding/bedrock.tower',
       'scaffolding/builtin_modules.txt', 'scaffolding/foundation.tower', 'scaffolding/foundation_syntax.tower', 'scaffolding/types.tower',
@@ -114,9 +114,12 @@ test('deployment bundles remove stale backends, require complete packs and check
     const projectSources = {
       stdin:['stdin/main.tower'],
       base64:['base64/main.tower'],
-      gpu_perspective:['main.tower','vertex.wgsl','fragment.wgsl'].map(name => 'shader_vertex_color/webgpu/perspective/' + name),
-      gpu_indirect:['playground_indirect/main.tower', 'playground_indirect/draw.wgsl'],
-      gpu_vertex_color:['playground_vertex_color/main.tower', 'playground_vertex_color/draw.wgsl'],
+      gpu_perspective:['main.tower','vertex.shader.json','fragment.shader.json','../../smooth_vertex.tower','../../smooth_fragment.tower']
+        .map(name => 'shader_vertex_color/webgpu/perspective/' + name),
+      gpu_indirect:['playground_indirect/main.tower','playground_indirect/draw.shader.json',
+        ...['count','flat_vertex','flat_fragment','triangle','draw_color'].map(name => 'shader_indirect/shaders/' + name + '.tower')],
+      gpu_vertex_color:['playground_vertex_color/main.tower','playground_vertex_color/draw.shader.json',
+        'shader_vertex_color/vertex.tower','shader_indirect/shaders/flat_fragment.tower'],
     };
     for (const [name, sources] of Object.entries(projectSources)) {
       const project = catalog.find(entry => entry.id === 'example:' + name);

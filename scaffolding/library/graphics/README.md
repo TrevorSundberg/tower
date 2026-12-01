@@ -178,7 +178,7 @@ The compiler host can differ from both deployment targets.
 
 | Deployment target and API | Artifact the package should carry | Current implementation |
 | --- | --- | --- |
-| Browser Wasm with WebIDL and WebGPU | Compiler-generated WGSL for `createShaderModule` | The browser compiler emits WGSL from checked Tower stages. Bundling these outputs and the matching editable sources is in progress. |
+| Browser Wasm with WebIDL and WebGPU | Compiler-generated WGSL for `createShaderModule` | Full playground builds package WGSL from the checked Tower stages. Both workers verify the selected output against the release receipt or regenerate it from the editable sources. |
 | Linux, Windows or macOS with Vulkan | SPIR-V validated for the selected Vulkan environment | The native driver emits Vulkan 1.1 SPIR-V. The deployment device must support the selected features and resource layout. |
 | Windows with D3D12 | Compiled shader bytecode for the selected shader model | The D3D12 sample uses compiled `.cso` assets. Record the compiler and bytecode profile for each build. |
 | Apple platforms with Metal | A Metal library compiled for the selected Apple SDK and deployment target | The Mac sample currently ships generated Metal source and compiles it when opening the device. Offline library packaging remains in progress. |
