@@ -173054,3 +173054,287 @@ engines ran on desktop and mobile. Two new assertions used the wrong
 download element and expected generation 3 after a refused provisional
 generation had consumed its ticket. Both corrections passed on both layouts.
 These observations precede integration with the published badge changes.
+### Hosted GPU editor check stopped before Chromium launch
+
+The public apex served `1491722084cf3ed8a3b8a26d367b996049080163` at 10:33:38 and 10:36:00 UTC on December 1. The manager's later HTTPS read returned the same receipt, catalog and 152-asset manifest. The manifest SHA-256 was `df8ee0c5338d7eff01c38230292bf5d293d4a19cda3afe40e2d005dd398cf3e5`. All seven Tower and WGSL sources in the three catalog entries equaled the deployed Git blobs. Four test helpers matched the same revision, which includes the full-document selection repair. [Public receipt](https://tower-lang.org/kinmen-build.json) · [Hosted catalog](https://tower-lang.org/examples.json)
+
+The manager verified all 44 indexed files in worker receipt `5c1cf93f` (archive SHA-256 `3156cef0ed6b2a3c416221703e3cd28a02355986f77ce97ab005743df1464fe3`). Slot 11 enumerated an RTX 4060 Ti, but Playwright could not find the pinned Chromium Headless Shell 1255. All four desktop and Pixel 7 emulation cases failed at browser launch. There was no page navigation, configured WebGPU device, submitted frame or timing sample. Hosted edits, saved-project reopen and the mobile selection behavior therefore remain open. The later direct provider release on main at `f3f36a51` has separate loopback evidence.
+
+Shared-pool job `9659ad1f-f841-4623-adfa-9d519e095b33` carries the sealed evidence and matching test inputs. The worker can use the installed browser cache or install the locked Playwright test shell, then run the focused cases against the apex. Installing this test prerequisite does not require downloading a sample executable from the Playground. This review changes only the journal and reuses the tested distribution.
+
+
+### Installed SDK and editable recipe for the private context field
+
+Host 4 qualified the published lowering from 9e268c67 in assignment
+63c05e62-362d-46fe-8da5-26deb08b8e23. All four required members and all 1,251
+checksums of the host 10 corpus passed. Its two 13-save body/lowering ledgers
+are byte-identical. The distribution check used the retained cases and compared
+their results with the ordinary installed compiler. Further kernel proof work
+belongs to 78cce23b.
+
+The Git Pages parent 660e15f2 already had the accepted backend in the 8278883c
+recipe. The 153 asset digests and 897 authored rows matched. The prior clean
+25-unit rebuild was reusable. A fresh semantic diagnostic edit passed the stock
+two-generation reactor test. On that source the default native build and its
+successor differed in eight runtime IR files, script-linux-x64.a and towerc.
+The runtime comparison showed changed conditional trap locations. The next two
+native generations matched. The published conditional-arm repair at e5a337e7
+was present on the 7214b2a8 source used for the paired distribution.
+
+**Installed native result.** The [Linux x64 development SDK](../distributions/tower-linux-x64-7214b2a8.tar.gz)
+is built from public 7214b2a8d3e93aa699ad796117bc2c643387fbcf. Archive SHA-256
+is `2e6aeb9e3e2ef0adcfa9792a7ffd3fe0a7b2adde7803b1d9e6487d77d08ddb5f`.
+Two clean invocations of `playground/scripts/build_linux_x64.sh` used the
+022e5350 public pin then its own successor. Every output file matched before
+relocation. On Debian 12, Clang/LLVM 19.1.7, i7-11700KF, four lanes on CPUs
+2–5 and one compiler worker per unit, the builds took 27.91/28.29 s wall,
+65.80/66.59 s user plus system and 794612/794596 KiB peak RSS. The SDK was
+extracted from the versioned archive into a directory with a space. As in
+the Linux pin qualification, patchelf replaced the unpacked toolchain runpath
+with /usr/lib/llvm-19/lib before packaging. The installed ELF hashes to
+`caf9cca942d9c2fe09097667179aeac53f4df40335f8f56576d49fdb76e62d77`.
+All 102 checksums passed. Its checksum list hashes to
+`7bcf5e076a8d782a6470a6124e27e8ea8e5e9014c933f12cad2f4bd8d73e5c45`.
+All 87 builtin modules matched the frozen source. All 97 resource paths
+from the 7156c92e SDK survived, including its selector and provider catalog.
+82 had identical bytes. The historical 88a98ff1 snapshot SDK also contained
+the since-retired library/graphics/webgpu.tower. Its replacement follows
+the current source inventory.
+
+The installed compiler at one and four workers admitted both straight-line
+controls and refused all ten negative cases at the expected diagnostic with
+no object. Ordinary and accepted framed objects matched across widths.
+The compiled rollback, branch and repair guest printed 42 at both widths.
+The 88a98ff1 and 7156c92e SDKs accepted the earlier two snapshots and
+refused the added private pointer in the sized case. In 100,000 edits
+ordinary and framed runs summed to 54,250,000. The framed run entered 1,000
+times with 2,328 reads, 291 accesses, 2,400 versions and 2,384 region bytes.
+The kernel probe on the retained promoted IR and on a freshly compiled
+semantics unit measured the 2,184-byte context, offset 32 and 136-byte
+referent. Both reported the same unsupported call to sem_editor_private.
+The native x64 driver rejected this profile for a wasm32 target.
+
+All 33 native temporal CTests passed. The installed script client on stdin
+bbf emitted the worker's three score=42 lines. The packaged a4969039 paired
+watcher rebuilt and printed values=18/25, sum=43 and score=86 before quit.
+Its initial controller sent quit before publication. The final controller
+waited for the first result line before closing. The ordinary development
+verifier passed the 21 checks inside PRoot with the Debian SDK paths visible.
+Its restricted run produced the expected missing-Clang failure. The package
+has a system LLVM and glibc dependency.
+
+Warm-file, fresh-process ABBA checks used the old 88a98ff1 package and
+the installed candidate under the two host timing locks. On each of the two
+previously accepted framed fixtures, one-worker old/new times were
+0.16/0.17–0.18 s. At four workers the times were 0.18–0.19/0.19–0.20 s.
+All 16 objects matched their respective controls. Total user plus system
+CPU spanned 0.15–0.20 s and peaks spanned 88,652–97,228 KiB. These short
+samples include changes accumulated between SDKs. They establish neither a
+speedup nor an isolated cost of the field proof. The host 10 scoped
+sanitizer, allocator, per-save body counts and concurrency observations
+retain their original build identities. This packaging task changed no
+compiler implementation.
+
+**Editable compiler.** The matching 7214b2a8 recipe has 898 authored
+rows matching Git and 26 generated rows byte-identical to the Pages parent.
+It retains the parent's 25 unit definitions and all support archives. The
+Tower source inventory and row emitter supplied the current sources, including
+the downstream WGSL backend. The LLVM and cross link recipes expose the
+new export selected by TowerBackend.cmake. All 80 LLVM calls in the field
+lowering resolve in the installed executable's imports, the system libLLVM,
+and both Wasm support archive sets. The recipe hashes to
+`2c6b32515c9abd07b99b9383c0062df3c321a8d4d5da0a031a3f71d45a57d3d9`.
+
+Using the old LLVM reactor to seed the new source built all units and the
+edited diagnostic worked, but the stock test rejected unequal image hashes
+between its first two generations. With the production buildCompiler entry,
+clean generations two and three agreed on every reactor. Starting from
+that unedited result, the stock two-generation edit test passed at two
+then four workers. Chromium activated the edited compiler, checked its
+diagnostic and reset it. The desktop and mobile loopback verifier passed.
+These browser checks build, link and execute the compiler. The shipped
+x64 temporal frame profile remains a native library compilation.
+
+The reviewed Pages candidate `9aeb31973bc2817ddf9a40c7165b548197985ab0`
+has parent `660e15f2ae34695d0e8379eeb02fa95431089c4f` and manifest
+SHA-256 `4781b68ac0aa445bfa95e98345f40fcdadef526aa99db07b6e05982347dfc993`.
+Only the editable project and compressed LLVM and cross reactors changed
+among 153 indexed files. Each indexed digest verified. The native SDK goes
+under distributions on main. The inherited kinmen-build.json belongs to
+its prior delivery.
+
+**Public delivery.** At 10:27 UTC on December 1 the actual HTTPS receipt
+still identified 1491722084cf3ed8a3b8a26d367b996049080163 and archive
+`52f6d7a4c207c5b7ae05a93ba7c1f9519faa3a46caba17d06a8e5241771ba399`.
+The served 921-row project matched its live manifest and its older backend
+source. Pages run 456 skipped upload and publish. The manager recorded that
+Jenkins 194 passed the original bootstrap byte gate and then failed four
+cycle-assertion tests. Its console API required authentication on this host.
+The paired candidate and transfer bundles are local for manager review.
+[Pages run](https://github.com/TrevorSundberg/tower/actions/runs/46623255738)
+[Public receipt](https://tower-lang.org/kinmen-build.json)
+
+The final rebase preserved the intervening D3D12 sources and cycle-oracle
+updates through 71a33705. All 898 authored editable rows still match that
+tree, and the 26 generated units still match the tested parent. A clean
+default-pin build on the combined source, at the same lexical path and with
+the same SDK, reproduced the entire pre-relocation 7214b2a8 package. The
+release receipts retain 7214b2a8 as their measured build revision. The
+later cycle-oracle edits have their own CI gate.
+
+
+### Ordinary Linux x64 calls across an editable scalar module
+
+Host 10 tested whether a separately compiled caller of `score.score(3)` could
+record its scalar return and the print reached in its imported helper, then
+reuse the caller, callee and unaffected output after an edit. The first
+blocking operation is the call across the object boundary. The frame profile
+refuses it even when the caller only returns the scalar and has no effects.
+
+The source freeze was `71a33705e9104072526e18f957aeedaaadada255`. The
+checked-in Linux bootstrap passed its resource checks. A fresh default-pin
+`playground/scripts/build_linux_x64.sh` build with Debian LLVM 19.1.7 and
+four build lanes produced towerc SHA-256
+`b140838be61e5c47c18ad0c433e291e98bec6d5298037d80ab8d49a1fd048fc4`.
+The test target was x86_64-pc-linux-gnu on a Ryzen 5 9600X, 6 cores and
+12 logical CPUs, with an 11.52-CPU quota. The call traces used one compile
+worker, no optimization and GDB 13.1. The ordinary and refused builds also
+ran with four workers.
+
+**Which image owns the call.** With the dotted script import, the unchanged
+ca59ef4a score and points bodies both appear as internal definitions in the
+ordinary caller's LLVM module. Changing only the installed helper and running
+the existing executable again printed the original score. Giving score a
+public symbol and explicitly linking its separate object with the full
+source import failed with `duplicate ELF symbol: score`.
+
+For a separate-compilation control, the imported interface contained only
+`extern fn score(rounds: i32): i32;`. The implementation exported the same
+signature and imported points. The ordinary call site stayed
+`print(score.score(rounds));`. Tower linked and ran the separate objects.
+The same guest object also ran as an ELF shared library. That control used
+`ld.lld -shared --threads=1` and Tower's `--link-executable` with an explicit
+dynamic export for the runtime's `tower_print`. The first ordinary DSO link
+omitted the export. Its process wrote the 14-byte startup line and stopped at
+the first guest print with an undefined symbol. The source driver's
+`--link` option also refused the export flag as a missing file. Both failed
+attempts are in the packet.
+
+**Measured execution.** GDB stopped in points with score in the DSO and the
+ordinary show_score caller in the executable. On each fresh launch, start,
+show_score, score and finish each entered once. Points entered three times
+with arguments 0, 1 and 2. The startup write preceded these integer prints.
+
+| Helper at launch | Values passed to tower_print, in order |
+| --- | --- |
+| Original | 20, 4, 99 |
+| Equal return and effect after rewriting the condition | 20, 4, 99 |
+| Bonus changed | 20, 6, 99 |
+| Print branch untaken | 3, 99 |
+| Original behavior restored | 20, 4, 99 |
+
+Each DSO process's stdout matched an independent ordinary executable built
+from that revision. Four fresh outputs concatenated in the order of the
+retained terminal trace matched all 85 bytes. The verified input archive
+was `11f1f2a3153d5ca1f382bbcf0da94abd67d9c305b0f3ffe7e2b06c8a558f0a61`.
+Its desktop Graph, Fast and LLVM/Wasm records report statement entry counts
+1/5/0 initially and 0/5/0 on accepted helper edits. Their buffer reuses the
+startup and last lines. In the separate native control, replacing the DSO
+pathname while stopped in the first points invocation left the old executable
+mapping live, marked deleted in the kernel map. The active call finished
+and a second call in the same process still used that mapping. Counts doubled
+to 2/2/2/6/2 for start/show_score/score/points/finish. All six integer prints
+ran. A new process using the same caller printed the edited score. Regular
+stdout accumulated each write. This experiment observed ELF mapping lifetime
+and direct output. No native scalar revision or reconciled output buffer
+was published.
+
+**Minimal frame refusal.** Compile the following caller with `--library
+--execution-profile execution.profile --no-optimize`, using the repository's
+temporal frame profile and the declaration-only score module above.
+
+```tower
+import tower;
+import script scripts.score;
+export fn consume(rounds: i32): i32 { return score.score(rounds); }
+```
+
+The diagnostic was `Temporal scalar profile requires a private in-module
+callee; unsupported call: score`. Compiling the separately defined score
+and helper together under that profile reached the same check at
+`tower_print`. Removing the print allowed the guest to compile. Even
+`export fn score(rounds: i32): i32 { return rounds; }` emitted
+`i32 @tower_history_v1_score(i32, ptr)`. The ordinary caller requests
+`i32 @score(i32)` and linking failed with `undefined ELF symbol: score`.
+At one and four workers the ordinary guest object, pure framed objects and
+two profile diagnostics matched byte for byte. Four serially launched
+compilations of the small pure framed guest took 0.11/0.12/0.12/0.11 s wall
+at 1/4/4/1 workers, with peak RSS 83,852–89,008 KiB. These observations use
+a warm filesystem and measure compiler processes. The experiment changed no
+production code.
+
+**Refusal and rollback in the existing owner.** The native watch first
+published its supported byte-entry image at generation 1. Presenting the same
+scalar score used above yielded the signature diagnostic
+`Expected export fn script_entry(bytes: u8*): usize`. It entered zero
+candidate callbacks. Restoring the byte source reused generation 1. A valid
+byte-entry replacement then reached a load outside the registered two bytes.
+It entered once, refused recording and kept the original score, generation
+and one retained call. After restoration, changing the observed input reran
+the old code and advanced the consumer. Changing only the unread byte entered
+zero callbacks. Changing a read byte while preserving its masked value entered
+one callback and left the consumer count unchanged.
+
+The current native resolver binds one byte-entry export. Its framed callback
+takes a byte pointer and a borrowed TemporalFrame. The ordinary scalar site
+has neither a revision lease nor a frame parameter. A scalar-call adaptation
+would have to publish a typed callable with its dependency closure, keep it
+live through the caller's return, and commit reached effect bytes only after
+the request succeeds. Scalar revision rollback, result-dependent caller
+suppression and provisional stdout remain open at this boundary. The
+6aad54d6 packet contains replay commands, sources, generated IR, objects,
+raw process output, actual entry traces, accepted/refused watch counters
+and the compared receipts.
+
+A second default-pin SDK build after rebasing onto `f3f36a51` produced the
+same compiler executable. Two bundled WebGPU source files had new hashes.
+The ordinary entry traces, four-snapshot comparison, live DSO replacement,
+one/four-worker refusal checks and nine native watch events all repeated.
+
+### Manager check of the installed private-field compiler and ordinary native script call
+
+The Linux and browser release packet `63c05e62` matched archive SHA-256
+`8dc3b272d43fff8e5e22a6a4238286c8500e9f3bde35113cdc90962b9750c76c`.
+All 407 indexed files verified. The SDK in Git is byte-identical to the one in
+the packet, including all 102 indexed installed files. The repair returned
+42 at one and four workers. The native suite passed 33 of 33. Independently
+hashing the 898 authored browser project rows reproduced the Git blobs from
+build source `7214b2a8`. The other 26 rows and all 25 compilation units
+matched the previous project. The two successive clean compiler generations
+agreed on the portable, LLVM and cross reactor bytes after the initial
+mixed-generation difference.
+
+Pages commit `3a1a626d8f52c80ab6b67950e9aee336d133928b` combines the three
+qualified compiler assets with the previously integrated editor and graphics
+updates. All thirteen assets changed across the two histories matched the
+combined manifest. The raw bytes of both updated compressed reactors matched
+the clean build hashes. The Linux archive and browser recipe retain their
+measured build source. The public receipt still identified `149172208` at
+integration. The installed and browser checks above ran on the worker.
+
+The separate-call packet `6aad54d6` matched archive SHA-256
+`53b698ceecf747b73ededd166ab990f40ed7cd3041adc2276389d51cec2dd42c`.
+All 533 indexed files verified. For original, equivalent, changed, untaken
+and restored helper bodies, each observed shared-library stdout matched a
+fresh ordinary executable. On the equivalent edit the native trace still
+entered score once and points three times. The terminal kept earlier writes.
+With printing removed, the framed caller still failed on the external score
+at one and four workers. The backend checks the callee's linkage before
+admitting the call. Its frame export carries a trailing history argument;
+the current watched resolver selects a byte-entry signature. Both the
+signature rejection and the later recording rollback kept generation 1
+usable. This evidence identifies the next native implementation step:
+resolve an ordinary imported scalar at its checked call site, carry the
+caller's history and retain the selected revision through its last reader.
+The separate native caller still needs effect recording and publication
+before it can reconcile ordinary printed output.
