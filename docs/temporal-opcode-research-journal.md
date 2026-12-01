@@ -168229,3 +168229,24 @@ Receiver verification of the frozen run
 A full browser self-build on the same commentB source took 39.388 seconds at one requested lane and 15.279 seconds at four. The filesystem was warm and all 25 unit objects and three reactors were rebuilt. Each full-build figure is one observation. The ordinary comment-edit figures above are medians of five alternating edits per width. The existing editor already avoided object emission and linking on those edits. The timings cover the complete editor rebuild request and include multiple reuse mechanisms.
 
 The receiver checked the coordinator packet (SHA-256 `97663108cd0287200b2a348ff2ecaf6a24dc44746fd6cd466fea0410f9462d6d`), all 154 indexed files and the 33 files in the committed replay archive. Comparing the raw browser records by source, generator and requested width reproduced 147 accepted observations, 12 expected rejections and two drained cancellations. For each acceptance, all 25 named object digests, both reader IR digests and guard lists, three reactor digests and the guest result matched the clean build. Recomputing the five-edit medians reproduced the table. The semantic edit changed the guest result from 4 to 7. The longer comment moved all eight recorded guard positions by 47 bytes. The next trial targets reuse of one independently checked function body after an actual imported edit, with these source positions as a correctness control.
+### Retained browser object lookups with a cache observer on host 4
+
+Assignment cba357b9 received implementation 5aa770a1 on a04d5abb.
+All five named input members, their archive and the producer file index
+verified. The producer's retained and cold four-worker ledgers agreed on
+the named products, selected generations and diagnostics for 14 submissions.
+Host 4 applied the five implementation files to e1fd613b, a descendant of
+the reviewed fde8fbb6. The newer module cache takes a mark before validating
+a snapshot and can rewind a failed lookup. Both callbacks use disk_context
+even if observe_disk is empty. An object trace now requires an empty owner,
+disk observer and cache callbacks before taking that slot. The browser unit
+worker owns its synchronous compile, copies the receipt and closes the trace
+before returning the object. The installed native watch service sets its
+observers before the compile and releases them afterward. Namespace admission
+also requires the complete trace export group on the active generator.
+
+The module-cache regression reserves the context with just a mark and rewind,
+checks refusal, calls both through the preserved owner, and checks refusal
+with a null context and live callbacks. Releasing the callbacks permits a new
+trace. The native projection replay denies the trace allocation and the
+missing-path buffer growth independently with the serial test allocator.

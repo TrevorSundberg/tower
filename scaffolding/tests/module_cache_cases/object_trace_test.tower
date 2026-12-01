@@ -1,0 +1,32 @@
+import tower;
+import ..compiler.frontend_modules;
+import ..library.testing;
+
+fn lookup_cache_mark(context: void*): usize {
+    return *bits(usize*, context);
+}
+
+fn lookup_cache_rewind(context: void*, mark: usize): void {
+    *bits(usize*, context) = mark;
+}
+
+fn module_object_trace_owner_test(): void {
+    var environment: ModuleEnvironment = default;
+    var owner: usize = 42;
+    frontend_modules_observe_disk(&environment, bits(void*, &owner), null);
+    frontend_modules_cache_observer(&environment, lookup_cache_mark, lookup_cache_rewind);
+    assert(frontend_object_trace_open(&environment) == null, "Cache observer owns the disk context");
+    assert(environment.disk_context == bits(void*, &owner) && environment.observe_disk == null);
+    var mark = environment.read_mark(environment.disk_context);
+    owner++;
+    environment.read_rewind(environment.disk_context, mark);
+    assert(owner == 42);
+
+    frontend_modules_observe_disk(&environment, null, null);
+    assert(frontend_object_trace_open(&environment) == null, "Callbacks may have a null context");
+    frontend_modules_cache_observer(&environment, null, null);
+    var trace = frontend_object_trace_open(&environment);
+    assert(trace != null && frontend_object_trace_open(&environment) == null);
+    frontend_object_trace_close(trace);
+    assert(environment.disk_context == null && environment.observe_disk == null);
+}
