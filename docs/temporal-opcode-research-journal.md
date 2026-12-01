@@ -173023,3 +173023,122 @@ default-pin build on the combined source, at the same lexical path and with
 the same SDK, reproduced the entire pre-relocation 7214b2a8 package. The
 release receipts retain 7214b2a8 as their measured build revision. The
 later cycle-oracle edits have their own CI gate.
+
+
+### Ordinary Linux x64 calls across an editable scalar module
+
+Host 10 tested whether a separately compiled caller of `score.score(3)` could
+record its scalar return and the print reached in its imported helper, then
+reuse the caller, callee and unaffected output after an edit. The first
+blocking operation is the call across the object boundary. The frame profile
+refuses it even when the caller only returns the scalar and has no effects.
+
+The source freeze was `71a33705e9104072526e18f957aeedaaadada255`. The
+checked-in Linux bootstrap passed its resource checks. A fresh default-pin
+`playground/scripts/build_linux_x64.sh` build with Debian LLVM 19.1.7 and
+four build lanes produced towerc SHA-256
+`b140838be61e5c47c18ad0c433e291e98bec6d5298037d80ab8d49a1fd048fc4`.
+The test target was x86_64-pc-linux-gnu on a Ryzen 5 9600X, 6 cores and
+12 logical CPUs, with an 11.52-CPU quota. The call traces used one compile
+worker, no optimization and GDB 13.1. The ordinary and refused builds also
+ran with four workers.
+
+**Which image owns the call.** With the dotted script import, the unchanged
+ca59ef4a score and points bodies both appear as internal definitions in the
+ordinary caller's LLVM module. Changing only the installed helper and running
+the existing executable again printed the original score. Giving score a
+public symbol and explicitly linking its separate object with the full
+source import failed with `duplicate ELF symbol: score`.
+
+For a separate-compilation control, the imported interface contained only
+`extern fn score(rounds: i32): i32;`. The implementation exported the same
+signature and imported points. The ordinary call site stayed
+`print(score.score(rounds));`. Tower linked and ran the separate objects.
+The same guest object also ran as an ELF shared library. That control used
+`ld.lld -shared --threads=1` and Tower's `--link-executable` with an explicit
+dynamic export for the runtime's `tower_print`. The first ordinary DSO link
+omitted the export. Its process wrote the 14-byte startup line and stopped at
+the first guest print with an undefined symbol. The source driver's
+`--link` option also refused the export flag as a missing file. Both failed
+attempts are in the packet.
+
+**Measured execution.** GDB stopped in points with score in the DSO and the
+ordinary show_score caller in the executable. On each fresh launch, start,
+show_score, score and finish each entered once. Points entered three times
+with arguments 0, 1 and 2. The startup write preceded these integer prints.
+
+| Helper at launch | Values passed to tower_print, in order |
+| --- | --- |
+| Original | 20, 4, 99 |
+| Equal return and effect after rewriting the condition | 20, 4, 99 |
+| Bonus changed | 20, 6, 99 |
+| Print branch untaken | 3, 99 |
+| Original behavior restored | 20, 4, 99 |
+
+Each DSO process's stdout matched an independent ordinary executable built
+from that revision. Four fresh outputs concatenated in the order of the
+retained terminal trace matched all 85 bytes. The verified input archive
+was `11f1f2a3153d5ca1f382bbcf0da94abd67d9c305b0f3ffe7e2b06c8a558f0a61`.
+Its desktop Graph, Fast and LLVM/Wasm records report statement entry counts
+1/5/0 initially and 0/5/0 on accepted helper edits. Their buffer reuses the
+startup and last lines. In the separate native control, replacing the DSO
+pathname while stopped in the first points invocation left the old executable
+mapping live, marked deleted in the kernel map. The active call finished
+and a second call in the same process still used that mapping. Counts doubled
+to 2/2/2/6/2 for start/show_score/score/points/finish. All six integer prints
+ran. A new process using the same caller printed the edited score. Regular
+stdout accumulated each write. This experiment observed ELF mapping lifetime
+and direct output. No native scalar revision or reconciled output buffer
+was published.
+
+**Minimal frame refusal.** Compile the following caller with `--library
+--execution-profile execution.profile --no-optimize`, using the repository's
+temporal frame profile and the declaration-only score module above.
+
+```tower
+import tower;
+import script scripts.score;
+export fn consume(rounds: i32): i32 { return score.score(rounds); }
+```
+
+The diagnostic was `Temporal scalar profile requires a private in-module
+callee; unsupported call: score`. Compiling the separately defined score
+and helper together under that profile reached the same check at
+`tower_print`. Removing the print allowed the guest to compile. Even
+`export fn score(rounds: i32): i32 { return rounds; }` emitted
+`i32 @tower_history_v1_score(i32, ptr)`. The ordinary caller requests
+`i32 @score(i32)` and linking failed with `undefined ELF symbol: score`.
+At one and four workers the ordinary guest object, pure framed objects and
+two profile diagnostics matched byte for byte. Four serially launched
+compilations of the small pure framed guest took 0.11/0.12/0.12/0.11 s wall
+at 1/4/4/1 workers, with peak RSS 83,852–89,008 KiB. These observations use
+a warm filesystem and measure compiler processes. The experiment changed no
+production code.
+
+**Refusal and rollback in the existing owner.** The native watch first
+published its supported byte-entry image at generation 1. Presenting the same
+scalar score used above yielded the signature diagnostic
+`Expected export fn script_entry(bytes: u8*): usize`. It entered zero
+candidate callbacks. Restoring the byte source reused generation 1. A valid
+byte-entry replacement then reached a load outside the registered two bytes.
+It entered once, refused recording and kept the original score, generation
+and one retained call. After restoration, changing the observed input reran
+the old code and advanced the consumer. Changing only the unread byte entered
+zero callbacks. Changing a read byte while preserving its masked value entered
+one callback and left the consumer count unchanged.
+
+The current native resolver binds one byte-entry export. Its framed callback
+takes a byte pointer and a borrowed TemporalFrame. The ordinary scalar site
+has neither a revision lease nor a frame parameter. A scalar-call adaptation
+would have to publish a typed callable with its dependency closure, keep it
+live through the caller's return, and commit reached effect bytes only after
+the request succeeds. Scalar revision rollback, result-dependent caller
+suppression and provisional stdout remain open at this boundary. The
+6aad54d6 packet contains replay commands, sources, generated IR, objects,
+raw process output, actual entry traces, accepted/refused watch counters
+and the compared receipts.
+
+A second default-pin SDK build after rebasing onto `f3f36a51` produced the
+same compiler executable. Two bundled WebGPU source files had new hashes.
+The ordinary entry traces, four-snapshot comparison, live DSO replacement,
+one/four-worker refusal checks and nine native watch events all repeated.
