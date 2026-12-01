@@ -174572,3 +174572,125 @@ bundles, their maps and the manifest are the entire distribution change. The
 public site observed by this job still reported `14917220`. The hosted checks
 need a delivered Jenkins archive containing the repair. The pending checked
 Tower shader catalog has separate compiler and deployment qualification.
+
+### Retained byte-entry Graph trace in the source editor (host 9)
+
+Assignment 07fec78f starts at 6d15bbc4 with Pages 59d2fe1e. The required
+d1973ed3 archive and both extracted members matched their manifest hashes.
+Its nested editor receipt contains 66 full-run rows. The fe79535c native
+callback fixture resets an ExecutionHistory collector between edits and counts
+2, 1 and 0 replay roots. The browser descriptor fixture independently edits a
+two-byte input while preserving ordinary host stdout. Its checked guest image
+always selects CheckedFastV1 and passes a null trace to historical_record.
+This is the missing transport. The acceptance check compares the actual
+callback mode, count and original source offsets with live CodeMirror marks
+for the same input request, including the first zero-callback edit.
+
+At implementation f412e158 (public parent 22852e25), the trace checkbox
+selects CheckedGraphV1 for the saved descriptor service. Its checked image
+owns the collector through the last callback. historical_invoke attaches it
+to the real Graph machine with the region and replay bit from TemporalFrame.
+The analysis worker begins the trace before publication or input repair,
+serializes it after the callback returns and uses the module map captured
+when the image was published. An accepted analysis reply can paint the
+selected script document. An input request, source edit or refused checked
+image clears old marks. The untraced service retains its CheckedFast profile.
+A relevant traced source change publishes new code and locations. Changing
+the debug profile records a fresh image on the published input. The one-file
+Base64 engine uses its existing stream instrumentation.
+
+The browser regression edits the guest in the existing saved descriptor
+fixture and uses the normal Input field, Graph invocation picker and
+CodeMirror editor. Its checked entry calls choose twice. The second call
+always receives 1. Desktop Chromium and Pixel 7 emulation agreed on the
+following complete, untruncated traces for generation 3. The marks column
+counts all-invocations decorations in the active file.
+
+| Input | Revision | Guest value | Actual root callbacks | Graph calls | Rows | Marks |
+| --- | ---: | ---: | --- | ---: | ---: | ---: |
+| P0 | 5 | 22 | 1 full | 3 | 73 | 17 |
+| Q0 | 6 | 33 | 1 replay | 3 | 73 | 19 |
+| Q1 | 7 | 33 | 0 | 0 | 0 | 0 |
+| Q1 again | 8 | 33 | 0 | 0 | 0 | 0 |
+
+For Q0 the second choose invocation reran inside the replayed root even
+though its argument stayed 1. The two invocations took opposite edges at
+`x == 17`. The UTF-8 interval [77,84) mapped to editor offsets [74,81).
+Selecting the first showed true with full 0, replay 1 and a point widget at
+82. Selecting the second showed false with full 0, replay 1. No decoration
+covered the unreached return 33. The test compared every eligible range,
+mode and count in all four selections, including split DOM marks. Redelivery
+of the actual marked reply after Q1 left the revision 7 display empty.
+Retyping identical input left revision 8 empty. The retained ordinary host
+stdout text node survived the repairs. A fresh controller separately
+produced value 33, and executing the ordinary host from entry reproduced
+`Host started\n`. The source display covers attributable value, call and
+branch rows. Addresses, statements, source-less operations and omitted rows
+can limit what a source highlight represents.
+
+All ten final Playwright cases passed with one test worker, covering both
+viewports, the unchanged full-run nested control, disabled-probe script
+behavior and both Base64 reactor profiles. Comparing the nested JSON with
+the required d1973ed3 desktop member gave deep equality including all
+three full calls, 66 rows and their source spans. The staged desktop/mobile
+and Linux deployment verifier checked 156 served assets. The final staged
+manifest on Pages parent 75a47796 hashes to
+`d1e91a1078a805f7f96cf861cae3a18f462299ade4bed6e199622a0fc991cfa2`.
+The staging overlay retains that parent's provenance and records local
+source f412e158 and individual replacements. The combined app, workers and
+portable/shared Graph, byte-entry and stream/script service modules were
+built locally. LLVM/cross, target packs and the editable compiler recipe
+come from the Pages parent. The new byte-entry reactor hashes to
+`ab3dfb2fc16e6881563468cdea30262c6b5771090fb50756009ca83ad49c6373`.
+
+The first WASI SDK 34 configure lacked native tool discovery. A private
+Debian sysroot supplied LLVM 19.1.7 and the startup objects to the public
+bootstrap's native helper links. Clang 14 failed to compile opaque-pointer
+native IR. On correcting that tool, the pristine 6d15bbc4 script unit,
+ParserNodes, query tests and semantics failed capture checking. A local
+control qualified the formatter's three enum member names and the same
+build passed. Public 00cfc3fe independently repaired that collision. The
+worker dropped its control and ran fresh standard and shared builds using
+the checked-in pin and upstream enum. A thread build that overlapped removal
+of the local enum control failed. Final sanitizer builds ran after the
+upstream source was frozen. The packet keeps the preflight failures.
+
+Two forward/reverse passes measured the same four input repairs in the
+release script reactor, using Node 24.22.3 on host 9 (Core i7-12700KF,
+20 logical CPUs, 9.6-CPU quota). One process at a time held the host
+timing lock, pinned to CPU 4. Each process timed one initial and eight
+warm batches of 64 repairs, checking every callback count and value.
+Tracing includes reading and locating every report. Median warm wall/CPU
+milliseconds per batch and maximum process RSS KiB were:
+
+| Input bytes | Public parent Fast | Candidate Fast | Candidate traced Graph |
+| ---: | --- | --- | --- |
+| 2 | 0.321 / 0.324 / 86660 | 0.176 / 0.176 / 85552 | 3.029 / 3.031 / 90372 |
+| 256 | 0.671 / 0.673 / 85336 | 0.608 / 0.610 / 86692 | 3.354 / 3.357 / 90592 |
+
+Each traced batch had 32 root callbacks, 96 Graph calls and 2,336 rows.
+The bounded collector reserved 327,680 bytes in wasm32. These single-owner
+measurements include the change of execution profile and serialization.
+The initial Node setup omitted the Tower builtin override and failed its
+publication check. All reported samples include the complete builtin set.
+
+Native LLVM 19 ASan with leak detection and TSan passed a Tower harness
+against the ordinary script publish, input, trace and close ABI. Each run
+alternated 12 observed edits with 12 unobserved edits. Link maps identify
+runtime-allocate.o and tower_work_host.o. The generated IDE functions,
+trace reset and historical callback contain instrumented accesses. Eight
+existing temporal entry controls also passed under each sanitizer. All
+eight first TSan CTest launches failed at personality setup. The packet
+records another 48 startup failures separately from the eight completed
+retries. The browser worker owns its controller serially. The renderer ran
+in release Chromium. Source-level UBSan is unavailable.
+
+On the final HTTPS probe the apex still reported revision
+`1491722084cf3ed8a3b8a26d367b996049080163`, Jenkins archive SHA-256
+`52f6d7a4c207c5b7ae05a93ba7c1f9519faa3a46caba17d06a8e5241771ba399`.
+The verifier again stopped at manifest
+`df8ee0c5338d7eff01c38230292bf5d293d4a19cda3afe40e2d005dd398cf3e5`.
+The served script reactor lacks both history-trace exports. Hosted replay
+qualification awaits manager publication of a containing build. Evidence
+packet 07fec78f includes the code bundle, overlay, commands, full API/DOM
+snapshots, source controls, link maps, timings and two-viewport reports.
