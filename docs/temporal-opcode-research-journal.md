@@ -168325,3 +168325,12 @@ Corrected compilation and control runs, original diagnostics, raw traces,
 PNGs, timing samples, sanitizer maps and the source bundle are in
 assignment 47207158-4f5a-4c1b-9daf-a1b123b37c99. Manager integration,
 publication and Jenkins verification follow worker handoff.
+
+A clean receiver fast-forwarded from the public prerequisite to review
+`a75273eb821f0325d70fcaa62c7afe1826e56a67` and built the implementation
+from the repository pin. Both WebGPU fragments reproduced byte for byte.
+The receiver towerc SHA-256 was
+`36eea1f1634ce5b243dfe8eaf02bdfcf524e0cde10c37d86171fbd0c5d729ce4`.
+Three local symbol names contained the build directory's absolute path.
+Both executables had the same ELF .text SHA-256,
+`61f40d444bcdef61936f82237e56fab486203b6fed556d0a2b51a3376aafe2cf`.
