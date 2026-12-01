@@ -676,7 +676,7 @@ function execute() {
       }
       finish();
     };
-    const request = {trace:backend === 'interpreter' && $('trace-source').checked, compiler:compilerSelection(), library:project.library ?? '.tower',  id, source: text, foundation, bedrock, backend, files:editingModule ? undefined : projectSources(project), drive:project.files, builtins:project.builtins, stdin:project.stdin ?? '', entry:editingModule ? activePath : projectSources(project)[0]?.path, pointerBytes:selectedTargets.wasm || !selectedNativeKeys().length ? 4 : 8, inputs:linkInputsForTarget(linkInputs,'wasm') ,optimize:$('optimize').checked,comments:$('preserve-comments').checked};
+    const request = {trace:backend === 'interpreter' && $('trace-source').checked, compiler:compilerSelection(), library:project.library ?? '.tower',  id, source: text, foundation, bedrock, backend, files:editingModule ? undefined : projectSources(project), drive:project.files, shaderPackage:project.shaderPackage, builtins:project.builtins, stdin:project.stdin ?? '', entry:editingModule ? activePath : projectSources(project)[0]?.path, pointerBytes:selectedTargets.wasm || !selectedNativeKeys().length ? 4 : 8, inputs:linkInputsForTarget(linkInputs,'wasm') ,optimize:$('optimize').checked,comments:$('preserve-comments').checked};
     if (project.temporalInput && !editingModule && !Object.keys(request.inputs).length) {
       request.streamKey = JSON.stringify([project.id,documentRevision,request.entry,request.pointerBytes,request.optimize,request.comments]);
     }
@@ -1313,6 +1313,7 @@ async function start() {
       continue;
     }
     const initial = newProject(name, builtins, files);
+    if (example.shaderPackage) initial.shaderPackage = example.shaderPackage;
     Object.assign(initial, {id, stdin, runtime, temporalInput}); projects.push(initial);
     if (storage) try { await storage.save(initial); }
     catch (error) { $('project-storage').textContent = 'Not saved: ' + error.message; }

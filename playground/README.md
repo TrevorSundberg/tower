@@ -341,8 +341,13 @@ change `vertex_one_red` from `0.5` to `0.75` and press **Execute**. The same
 64×32 triangle shows a brighter red near the second vertex. The Tower entry configures both vertex streams, selects the vertex and
 pixel stages, binds both buffers and issues the draw. The browser provider
 resolves each logical shader name through its `NAME.shader.json` stage list.
-Each stage names an editable Tower file and exported function. Execute checks
-those files and emits WGSL before submitting the frame. In `smooth_fragment.tower`,
+Each stage names an editable Tower file and exported function. Full releases carry
+the compiler-generated WebGPU modules in project metadata, including in saved
+ZIPs. Execute verifies each module against the release's `shader-receipts.json`.
+The key covers the ordered project and library sources, library root, compiler,
+application triple, provider, output profile, stage, binding and entry points.
+A source edit, different compiler, missing asset or failed verification invokes
+the checked compiler on the current Tower stages before device submission. In `smooth_fragment.tower`,
 change `return *input;` to `return *input * 0.5;` to halve the interpolated red
 channel. Open and reload migrate recognized historical shader modules to Tower stages. Customized WGSL remains available for inspection and ZIP export. Execute identifies the archived file to replace with Tower source and a stage manifest. The reference
 renderer is part of the pixel comparison tests.

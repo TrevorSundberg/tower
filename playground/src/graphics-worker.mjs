@@ -1,13 +1,13 @@
 import {executeWasm} from './llvm-host.mjs';
-import {compileShaderAssets, projectShaderCompiler, requireTowerShaderSources} from './shader-assets.mjs';
+import {resolveShaderAssets, projectShaderCompiler, requireTowerShaderSources} from './shader-assets.mjs';
 import {graphicsEntry, openGraphics} from './graphics-imports.mjs';
 
 let retiring = false;
-async function compileProject({files, builtins, library, entry, compiler, inputs}) {
+async function compileProject({files, builtins, library, entry, compiler, shaderPackage, inputs}) {
   const root = graphicsEntry(files, entry);
-  const project = {files, builtins, library, entry:root.path, compiler};
+  const project = {files, builtins, library, entry:root.path, compiler, shaderPackage};
   const backend = await projectShaderCompiler(project);
-  const shaders = compileShaderAssets(backend, project);
+  const shaders = await resolveShaderAssets(project, backend);
   if (retiring) throw Error('Graphics run cancelled');
   const compiled = backend.compile(root.text, {inputs});
   if (compiled.status === 'error') throw Object.assign(Error(compiled.error), compiled);

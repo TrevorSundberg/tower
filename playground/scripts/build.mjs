@@ -111,6 +111,8 @@ tool(packager, [toolPath(dist), toolPath(path.join(root, '../scaffolding/example
 if (process.env.TOWER_REQUIRE_BACKENDS === '1') {
   const {collectFirstEdit} = await import('./package-first-edit.mjs');
   await collectFirstEdit();
+  const {packageShaders} = await import('./package-shaders.mjs');
+  await packageShaders(dist, builtinModules);
   tool(packager, [toolPath(dist)], {stdio:'inherit'});
 }
 console.log(`Static playground built: ${dist} (LLVM module ${llvm ? 'included' : 'not built'})`);

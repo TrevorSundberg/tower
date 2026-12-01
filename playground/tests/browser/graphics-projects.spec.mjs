@@ -591,3 +591,58 @@ test('an ordinary saved graphics program executes in Graph, Fast and Wasm', asyn
   expect(await page.evaluate(() => window.comparedPixels)).toEqual({interpreter:clear, fast:clear, llvm:clear});
   await expect(page.locator('#guest-run')).toContainText('0 vertices');
 });
+
+test('frozen WebGPU modules survive ZIP Open and both workers recompile stale or forged output', async ({page}, info) => {
+  test.setTimeout(150000);
+  const receipts = {};
+  await page.goto('/');
+  await expect(page.locator('#status')).toContainText('Complete');
+  await page.locator('#auto-execute').uncheck();
+  await select(page, 'gpu_vertex_color');
+  const canvas = page.locator('#graphics-canvas');
+  async function run(label, expected) {
+    await page.evaluate(() => { window.shaderCompiles = {}; window.shaderCalls = {}; });
+    await page.locator('#execute').click();
+    await checkPixels(canvas, [[0.20,0.25],[0.80,0.75]], ['c50b39ff','119bf5ff']);
+    await expect.poll(() => page.evaluate(() => window.shaderCompiles)).toEqual(expected);
+    receipts[label] = await page.evaluate(() => ({
+      shaderCompiles:window.shaderCompiles, webgpu:window.shaderCalls, adapter:window.presentedAdapter,
+    }));
+  }
+  async function open(project, name) {
+    project.name = name;
+    await page.locator('#file').setInputFiles({name:'gpu.zip', mimeType:'application/zip',
+      buffer:Buffer.from(await exportProject(project).arrayBuffer())});
+    await expect(page.locator('#project-kind option:checked')).toHaveText(name);
+  }
+  await run('catalog', {interpreter:0, fast:0, llvm:0});
+  const download = page.waitForEvent('download');
+  await page.locator('#save').click();
+  const stock = await importProject(new Blob([await readFile(await (await download).path())]));
+  expect(stock.files.some(file => /\.wgsl$/i.test(file.path))).toBe(false);
+  expect(stock.shaderPackage.modules).toHaveLength(1);
+  expect(stock.shaderPackage.target).toMatchObject({applicationTarget:'wasm32-unknown-unknown', graphicsApi:'webgpu'});
+  await page.locator('#build-targets summary').click();
+  for (const id of ['interpreter','fast','wasm']) await page.locator('#target-' + id).uncheck();
+  await page.locator('#build-targets summary').click();
+  await open(stock, 'Frozen ZIP');
+  await run('zip', {graphics:0});
+  const forged = structuredClone(stock);
+  const module = forged.shaderPackage.modules[0];
+  module.wgsl = 'archived text must never reach WebGPU';
+  const {createHash} = await import('node:crypto');
+  module.sha256 = createHash('sha256').update(module.wgsl).digest('hex');
+  await open(forged, 'Forged ZIP');
+  await run('forged', {graphics:2});
+  await page.locator('#build-targets summary').click();
+  for (const id of ['interpreter','fast','wasm']) await page.locator('#target-' + id).check();
+  await page.locator('#build-targets summary').click();
+  const edited = structuredClone(stock);
+  edited.builtins['library/graphics/gpu'] += '\n// Edited project library.\n';
+  await open(edited, 'Edited import');
+  await run('importEdit', {interpreter:2, fast:2, llvm:2});
+  delete stock.shaderPackage;
+  await open(stock, 'Missing package');
+  await run('missing', {interpreter:2, fast:2, llvm:2});
+  await info.attach('frozen-shader-paths.json', {body:JSON.stringify(receipts), contentType:'application/json'});
+});

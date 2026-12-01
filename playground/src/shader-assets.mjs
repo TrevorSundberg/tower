@@ -1,6 +1,7 @@
 import {loadLLVM} from './llvm-host.mjs';
 import {fetchBytes} from './fetch-bytes.mjs';
 import {byteOffsets} from './offsets.mjs';
+import {verifiedShaderModules} from './shader-package.mjs';
 import {sourceLocation} from './source-location.mjs';
 
 const suffix = '.shader.json';
@@ -22,28 +23,43 @@ export async function projectShaderCompiler({compiler, files, builtins, entry, l
   return backend;
 }
 
-// Manifests describe the shader handles and entry points the guest requests.
-// Compile from this invocation's project snapshot before the guest can submit.
-export function compileShaderAssets(backend, project) {
+export function shaderRequests(files) {
+  return files.filter(file => file.path.endsWith(suffix)).map(manifest => {
+    const path = manifest.path.slice(0, -suffix.length) + '.wgsl';
+    let specs;
+    try { specs = JSON.parse(manifest.text); }
+    catch (error) { throw Error(manifest.path + ': ' + error.message); }
+    if (!Array.isArray(specs) || !specs.length) throw Error('Expected shader stages in ' + manifest.path);
+    const entries = new Set();
+    const stages = specs.map(spec => {
+      if (!files.some(f => f.path === spec?.source && f.path.endsWith('.tower')))
+        throw Error(manifest.path + ': missing Tower shader ' + spec?.source);
+      const {source, stage, entry, deviceEntry = 'main', binding = 0, flipY = true} = spec;
+      if (entries.has(deviceEntry)) throw Error(manifest.path + ': duplicate device entry ' + deviceEntry);
+      entries.add(deviceEntry);
+      return {source, stage, entry, deviceEntry, binding, flipY};
+    });
+    return {path, stages};
+  });
+}
+
+export async function resolveShaderAssets(project, backend) {
+  const requests = shaderRequests(project.files);
+  if (!requests.length) return [];
+  return await verifiedShaderModules(project, requests) ??
+    compileShaderAssets(backend ?? await projectShaderCompiler(project), project, requests);
+}
+
+export function compileShaderAssets(backend, project, requests = shaderRequests(project.files)) {
   const {files, builtins, entry} = project;
   const byPath = new Map(files.map(file => [file.path, file]));
   const generated = [];
-  const manifests = files.filter(file => file.path.endsWith(suffix));
-  if (!manifests.length) return generated;
   try {
-    for (const manifest of manifests) {
-      const path = manifest.path.slice(0, -suffix.length) + '.wgsl';
-      let stages;
-      try { stages = JSON.parse(manifest.text); }
-      catch (error) { throw Error(manifest.path + ': ' + error.message); }
-      if (!Array.isArray(stages) || !stages.length) throw Error('Expected shader stages in ' + manifest.path);
-      const entries = new Set(), parts = [];
+    for (const {path, stages} of requests) {
+      const parts = [];
       for (const spec of stages) {
-        const input = byPath.get(spec?.source);
-        if (!input || !input.path.endsWith('.tower')) throw Error(manifest.path + ': missing Tower shader ' + spec?.source);
-        const deviceEntry = spec.deviceEntry ?? 'main';
-        if (entries.has(deviceEntry)) throw Error(manifest.path + ': duplicate device entry ' + deviceEntry);
-        entries.add(deviceEntry);
+        const input = byPath.get(spec.source);
+        const {deviceEntry} = spec;
         backend.configureModules({entry:input.path});
         const identity = spec.stage + ' ' + spec.entry + ' → ' + path + '/' + deviceEntry;
         let result;

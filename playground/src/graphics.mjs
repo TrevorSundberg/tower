@@ -89,7 +89,7 @@ export function runGraphicsProject({project, canvas, revision, signal:external})
     try {
       worker.postMessage({files:project.files, stdin:project.stdin, ...(compiled ? {compiled} : {
         builtins:project.builtins, library:project.library ?? '.tower', entry:projectSources(project)[0]?.path,
-        compiler, inputs, cacheable,
+        compiler, inputs, cacheable, shaderPackage:project.shaderPackage,
       })});
     } catch (error) { stop(); reject(error); }
   });

@@ -1,6 +1,6 @@
 import {createStreamHistory} from './stream-history.mjs';
 import { executeWasm } from './llvm-host.mjs';
-import {compileShaderAssets, projectShaderCompiler, requireTowerShaderSources} from './shader-assets.mjs';
+import {resolveShaderAssets, requireTowerShaderSources} from './shader-assets.mjs';
 import {graphicsEntry, openGraphics} from './graphics-imports.mjs';
 import { originalDiagnostic } from './foundation-source.mjs';
 import { getTower, getCanonicalTower, getCompiler, warmCompiler, useCompiler } from './compiler-runtime.mjs';
@@ -50,10 +50,8 @@ async function receive(event) {
   const send = data => postMessage({ id, backend, ...(testMode ? {testCount} : {}), ...data,
     ...(data.result ? {result:projectDiagnostic(data.result, files)} : {}) }, data.graphicsFrame ? [data.graphicsFrame.bitmap] : []);
   async function openProjectGraphics() {
-    if (!drive.some(file => file.path.endsWith('.shader.json'))) return openGraphics([]);
-    const project = {files:drive, builtins:{...builtins, foundation, bedrock}, library, entry, compiler};
-    const backend = await projectShaderCompiler(project);
-    return openGraphics(compileShaderAssets(backend, project));
+    const project = {files:drive, builtins:{...builtins, foundation, bedrock}, library, entry, compiler, shaderPackage:event.data.shaderPackage};
+    return openGraphics(await resolveShaderAssets(project));
   }
   async function finishGraphics(result) {
     if (!gpu) return;
