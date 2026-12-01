@@ -3,8 +3,8 @@
     ".nojekyll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "CNAME": "98b2dc87ce088779cec3fd8c72bab57b6a45b4c1df747ded3a55d4205fecc34c",
     "THIRD-PARTY-NOTICES.txt": "0dc16637a51b681795fbde8494596c256b352a933dc1565f735cc58538f2d5b3",
-    "app.js": "c13a21e10964805d614bed85ef14f41be6a9910c4e5e3b21acd173b00a3414ad",
-    "app.js.map": "017436f1d073f12fec41e4be16a6d92672ad5ba26758fd9b71bd16479a8073d7",
+    "app.js": "1a2fd2b17b1751a47e578c7af064339d00b748bd11f6cdeb63ed76b69a605599",
+    "app.js.map": "d677eb275c0a7888963e5e458a1756eb50ab05c5a38edef6bd9797dc6032caee",
     "backend/foreign_grammar.tower": "a976b1ed9c0f92b0d29c9fd266001f2bfc3ec647e17eb69aaa769796e5eb3dd1",
     "bedrock.tower": "98b34bc9ac22675431f275e48a97aab20f58dd38e5506426b6b968e3fd0e6dfa",
     "builtins.json": "7d0567d2b44ff43c4de0ff2dce93ae5c1a4db130463efec60c0e5c40518e2593",
@@ -161,7 +161,7 @@
     "shader-receipts.json": "ab1d71776e82e6dd03cb183d8c31b298db2c620667eb4db64e95d4e4884ef15e",
     "stream_history.wasm": "794ff42d07b93e02ec52effc69f2736e00d0854bd284f895bfe05ea975db1139",
     "structs.tower": "df3029680fda14dd9f5c1ed61f1627e5850178de950de703be00286fae712fb7",
-    "style.css": "d649095b02c4a99c26e465ce39966fe572f51a9823659eabf6f1f690718f7b19",
+    "style.css": "1bd49abf3df6b3aa88e3798aa361373effa2f564dfdbc8208873bb195db5e010",
     "target-worker.js": "255ca21851c466db1f4b115f1b4a6e48bc1ac79a2a426eaec7c94cad3e197896",
     "target-worker.js.map": "20698cc34c5d5dbfb89eabf1f345954dc29d5069fdbc48d0db38105d9e83cd2e",
     "targets/aarch64-unknown-linux-gnu-runtime.o": "5728c32da23fd0a6223d397c4e55697af50e95b21bce15da5dcff35f93f51f26",
@@ -1075,6 +1075,17 @@
         "warmGeneration": 3,
         "warmLinks": 0,
         "warmVerificationReused": true
+      }
+    },
+    "stockGraphicsResultPanes": {
+      "source": "30f1cb0cd05525a61410545922c465e4f9089f53",
+      "parent": "707ded07a2387f6215dc64d6782bba46895aa5e6",
+      "parentManifestSha256": "045d44507cb99e3e7f4ec1741ac3ac9289c8cd602a107adc88c698575655aa48",
+      "assignment": "3b991336-52e0-4293-899c-f893cb2b5cf3",
+      "changedAssets": {
+        "app.js": "1a2fd2b17b1751a47e578c7af064339d00b748bd11f6cdeb63ed76b69a605599",
+        "app.js.map": "d677eb275c0a7888963e5e458a1756eb50ab05c5a38edef6bd9797dc6032caee",
+        "style.css": "1bd49abf3df6b3aa88e3798aa361373effa2f564dfdbc8208873bb195db5e010"
       }
     }
   }
