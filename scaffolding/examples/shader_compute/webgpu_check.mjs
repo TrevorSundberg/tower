@@ -127,7 +127,7 @@ try {
       for (const id of ['interpreter','fast','wasm']) await page.locator('#target-' + id).uncheck();
       await page.locator('#build-targets summary').click();
     } else if (index) {
-      if (header && name === 'edited') await checkCompilerGeneration(page, out);
+      if (header && name === 'malformed') await checkCompilerGeneration(page, out);
       await selectShader();
       await page.evaluate(text => navigator.clipboard.writeText(text),source);
       await page.locator('#editor .cm-content').focus();
@@ -147,7 +147,7 @@ try {
     const {probe,events} = receipt;
     if (header) {
       assert.equal(receipt.source, source);
-      const rebuilt = ['edited','malformed','runtime-divisor','restored'].includes(name);
+      const rebuilt = ['malformed','runtime-divisor','restored'].includes(name);
       assert.equal(receipt.generation, rebuilt ? 'Compiler generation 1' : 'Original compiler');
       assert.deepEqual((await savedProject(page)).shaderPackage, saved.shaderPackage);
       assert.equal(receipt.compiles, source === original ? 0 : 2, name + ' checked shader invocations');
