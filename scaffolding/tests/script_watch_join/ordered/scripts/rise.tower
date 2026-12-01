@@ -1,0 +1,6 @@
+import tower;
+
+export fn rise(value: i32): i32 {
+    print(value + 30);
+    return value + 2;
+}

@@ -1,0 +1,11 @@
+import tower;
+import script scripts.rise;
+import script scripts.fall;
+
+export fn script_entry(bytes: u8*): usize {
+    var x = bits(i32, convert(u32, bytes[0] & 15));
+    var first = fall.fall(x);
+    print(first + 100);
+    var second = rise.rise(x);
+    return convert(usize, bits(u32, first + second));
+}

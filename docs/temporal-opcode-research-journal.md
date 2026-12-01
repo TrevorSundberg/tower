@@ -178425,3 +178425,114 @@ separate source pin preserves the actual build identity. Device testing of
 the combined distribution and the target-selected flat package is the next
 qualification. The existing Windows default-selection job retains the desktop
 failure as an input.
+
+### Two native scalar imports with an intervening host print (host 9)
+
+Assignment 150d4d6e uses the published 47303d72 Linux SDK. Its archive
+SHA-256 is `c6d919e8823926998a0379767dfdaa449478d8078cb70e1f7dfdd43f759e7500`.
+All 102 indexed members verified. Worktree base a747891a contains the
+requested 381dad67 main revision. The two revisions have identical paired
+and single native watcher, frame partition and Linux image-loader sources.
+The preceding 5a976c4c fourteen-event receipt covers one imported scalar
+export and its private callees.
+
+The [ordinary caller](../scaffolding/tests/script_watch_join/ordered/caller.tower)
+declares rise before fall, calls fall first, prints a value derived from its
+return, then calls rise. Initial cold execution with input `40` printed
+`-4\n103\n34\n` and returned 9. At compiler widths 1 and 4 the installed
+watch and the standalone frame-v1 library build both diagnosed one imported
+scalar export per caller image at the call to fall. The watch reported one
+compilation, zero entries, zero retained calls and generation zero.
+
+**Execution order and controls.** The final cold harness also prints the
+returned scalar through its downstream consumer and checks the two-byte
+stdin size. At both widths its 12 stdout bytes were `-4\n103\n34\n9\n`
+(SHA-256 `f7ee664937b452f1cee68295bdd06bdc60b21b7206cdc0b7040ffaa8f6b97c97`).
+A no-optimization control at each width broke on the real functions and
+`tower_print`. Fall, rise and the downstream consumer each entered once.
+The print return addresses, in order, belonged to fall, script_entry,
+rise and consume. Editing only the private notice function changed the
+first line to −14 and kept the scalar at 9.
+
+Removing all three prints in the caller and its exports still produced the
+two-binding diagnostic. Reducing the caller to the fall import while keeping
+the host print exposed a subsequent frame-lowering refusal for `tower_print`
+in the caller. Removing the host print as well admitted fall, published three
+guest bytes and returned 3. The [backend partition](../scaffolding/backend/execution_functions.tower)
+discovers checked bindings before lowering the effects. The
+[Linux loader](../scaffolding/host/script_native_linux.tower) has one selected
+binding and one import object per caller image.
+
+**Two separate owners.** The packet also runs the same fall and rise exports
+through separate byte-entry wrappers in one native pair. Each owner compiled
+once. Both diagnosed the unsupported `tower_print` in their own source before
+either guest entered. Each generation and scalar stayed zero. With the prints
+removed, both owners entered once and published generations 1/1, values 3/6.
+The [pair service](../scaffolding/host/script_native_watch_pair.tower) records
+both candidates inside the service call using ComparedFrame. The existing
+[host](../scaffolding/tests/script_watch_join/program.tower) receives the values
+after the service returns. Its pair status supplies neither guest stdout nor a
+call site at which the ordinary host can execute between the two candidates.
+Joining buffers in resolver order would lose the source host's effect order.
+
+**A live revision at the refusal boundary.** The initial accepted caller in
+this control has only fall. The third submission simultaneously replaces its
+caller with the two-import program and changes its input from `40` to `50`.
+Both widths produced these results. Consumer counts are cumulative.
+
+| Submission | Generation / scalar | Guest entries / consumer count | Accepted guest bytes | Bytes changed |
+| --- | --- | --- | --- | --- |
+| First recording | 1 / 3 | 1 / 1 | `-4\n` | yes |
+| Private print edit | 2 / 3 | 1 / 1 | `-14\n` | yes |
+| Add second import and change input, rejected | 2 / 3 | 0 / 1 | `-14\n` | no |
+| Restore both accepted files | 2 / 3 | 0 / 1 | `-14\n` | no |
+| Change input on incumbent | 2 / 4 | 1 / 2 | `-15\n` | yes |
+| Remove guest print | 3 / 4 | 1 / 2 | empty | yes |
+
+Each row saved the watch's actual byte span. Independent cold processes
+reproduced the accepted bytes and scalar for all six rows. Direct execution
+of the refused candidate on its proposed input succeeded with
+`-15\n104\n35\n11\n`. Both debugger runs saw four framed caller and four
+callee entries, three print hooks with matching live frames, and three
+`dlclose` calls. The successful post-restore input invoked the edited
+incumbent at the same entry address. The rejected revision entered no hook.
+
+The unmodified paired `input_replay.tower` also passed at widths 1 and 4,
+including its nine comparisons to independent cold executions and silence
+after the equal saves. Its mixed rejection held scalars 41/47, with guest
+counts 1/0 and host counts 0/0/0. Repair entered both guests and published
+42/48. This control exercises scalar rollback without a printed candidate.
+
+**Measurements.** Host 9, i7-12700KF, 12 cores/20 logical CPUs, quota 9.6
+CPUs, Debian 12.15, LLVM/Clang 19.1.7, x86_64 Linux. Three fresh processes
+per arm and installing width on a warm filesystem. The host timing lock
+serialized trials on CPUs 0,2,4,6, with the width order reversed for the
+middle trial. Cells are median wall seconds / user + system seconds /
+maximum RSS in KiB (median of the three peaks). Every timed output and
+refusal diagnostic was checked.
+
+| Operation | Jobs 1 | Jobs 4 |
+| --- | --- | --- |
+| Compile and package cold host | 0.42 / 0.42 / 97240 | 0.48 / 0.49 / 106140 |
+| Service one two-import caller, rejected | 0.16 / 0.15 / 80252 | 0.16 / 0.16 / 80076 |
+| Service separate pair, both printed exports rejected | 0.31 / 0.30 / 101728 | 0.31 / 0.30 / 101240 |
+
+The measured programs use the same published SDK. The resolver uses one
+frontend worker per request. No runtime source changed, so there is no
+successor SDK, before/after runtime comparison, sanitizer delta or new
+allocation census. A two-import accepted snapshot, two provisional print
+hooks before a joint refusal, and subsequent replay from that two-image
+revision remain open. The ordinary caller first needs frame-v1 binding and
+linking for both exports, together with recording of its intervening host
+effect. The packet preserves the failing and successful cases for that work.
+
+The manager verified the Git bundle, all 332 evidence members and the seven
+reproducer files against commit 058734ef. The public SDK and its 102 indexed
+files verified. An initial manager invocation lacked libLLVM.so.19.1. With
+the verified Debian LLVM 19 library and its Z3 dependency loaded from a
+temporary directory, the SDK independently refused the committed caller at
+7:17 with exit 1 at both widths. Neither run created an object. The recorded
+stdout snapshots and consumer counts matched their six direct controls at
+each width. The rejected batch preserved generation 2 and the accepted
+four bytes. This integrates the reproducer and identifies the next runtime
+change. The two-import watch still cannot publish an ordered stdout snapshot.

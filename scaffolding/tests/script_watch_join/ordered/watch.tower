@@ -1,0 +1,24 @@
+import tower;
+import library.script_native_watch;
+import result;
+
+extern fn dprintf(fd: i32, format: u8*, generation: u64, value: usize, compilations: usize, entries: usize, retained: usize, bytes: usize): i32;
+extern fn exit(code: i32): void;
+extern fn runtime_write_all(stream: u32, bytes: u8*, size: usize): bool;
+
+fn run(module: ScriptModule*): i32 {
+    var watch = script_native_watch_open(module, 1);
+    if watch == null { return 2; }
+    defer script_native_watch_close(watch);
+    var event = script_native_watch_service(watch, -1, 0);
+    if dprintf(2, "generation=%llu scalar=%zu compilations=%zu entries=%zu retained=%zu output_bytes=%zu\n",
+        watch.generation, watch.value, watch.compilations, watch.entries, watch.retained, watch.output_size) < 0 { return 2; }
+    if event == ScriptNativeEvent.Rejected { return 1; }
+    if event != ScriptNativeEvent.Published { return 2; }
+    if watch.output_size != 0 && !runtime_write_all(1, watch.output, watch.output_size) { return 2; }
+    consume(watch.value);
+    return 0;
+}
+
+script import "caller.tower" as caller;
+exit(run(&caller));
