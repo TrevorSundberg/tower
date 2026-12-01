@@ -171525,6 +171525,37 @@ the differing-pair check without a finding. The serial comparison has no
 concurrent writers. Full compiler builds and performance runs remain on
 the worker queue.
 
+### Trap locations inherited from conditional arms
+
+The retained #191 capture and the #193 Jenkins console agree on all four
+SHA-256 values. The #191 IR files were each 1,208,545 bytes. Their sole
+difference was line 14115 of `ix_print_value`. The two 127,488-byte objects
+also differed. Only the project journal changed between #191 and #192.
+
+Using the verified Linux x64 pin on the #193 sources, the manager ran
+`--list-test-files` on `compiler/units/interpreter.tower` with a fresh depfile,
+one worker, and the checkout's Bedrock and Foundation. The module completion
+order and the newline appended by `frontend_compilation.tower` put
+`library/float_text.tower` at byte 108504. The pinned offset 118190 maps to
+the function's opening brace at line 231, column 57. The self-built offset
+119320 maps to `convert(i32, count)` at line 253, column 60. A small library
+that exported a caller of `float_text` independently reproduced the pinned
+conversion guard at byte 43811, the same file-local byte 9686.
+
+During conditional-expression lowering, `sem_node_offset` takes a generated
+child's location from its parent. Recording the debugger's range on the
+synthetic arm before creating child statements therefore changed the source
+offset that native lowering passed to `tower_trap`. Both value and void
+conditionals now record the two ranges after lowering their children.
+This reorders the existing four calls without adding allocations or changing
+the branch decision. Graph readers still receive the arm ranges.
+
+The pin parsed and formatted the isolated edited `sem_lift_value`. Whole-file
+formatting returned “Unable to format source” on the original and edited
+files. The full predecessor/successor byte gate and the Graph source-trace
+tests run on the project CI worker. The source map and diagnostic checks
+above do not measure runtime performance.
+
 ### Hosted Base64 and editable script archive acceptance
 
 The coordinator delivered worker 194149c8's final 9151676-byte packet

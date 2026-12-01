@@ -587,12 +587,14 @@ export fn sem_lift_value(c: SemanticContext*, block: void*, n: void*): void* {
             if yes == null { return default; }
             var no = sem_control_branch(c, block, condition, yes);
             if !sem_ok(c) { return default; }
-            sem_lift_span(yes, value.left);
-            sem_lift_span(no, value.right);
             sem_lift_value(c, yes, value.left);
             if !sem_ok(c) { return default; }
             sem_lift_value(c, no, value.right);
             if !sem_ok(c) { return default; }
+            // Generated statements inherit their parent's offset during lowering.
+            // Publish the debugger's arm ranges after creating those statements.
+            sem_lift_span(yes, value.left);
+            sem_lift_span(no, value.right);
             value.kind = KBlock;
             value.left = null;
             value.right = null;
@@ -607,8 +609,6 @@ export fn sem_lift_value(c: SemanticContext*, block: void*, n: void*): void* {
         if yes == null { return default; }
         var no = sem_control_branch(c, block, condition, yes);
         if !sem_ok(c) { return default; }
-        sem_lift_span(yes, value.left);
-        sem_lift_span(no, value.right);
         var left = sem_lift_value(c, yes, value.left);
         if !sem_ok(c) { return default; }
         sem_lift_store(c, yes, sem_control_read(c, yes, result), left);
@@ -617,6 +617,8 @@ export fn sem_lift_value(c: SemanticContext*, block: void*, n: void*): void* {
         if !sem_ok(c) { return default; }
         sem_lift_store(c, no, sem_control_read(c, no, result), right);
         if !sem_ok(c) { return default; }
+        sem_lift_span(yes, value.left);
+        sem_lift_span(no, value.right);
         return sem_lift_result(c, n, sem_control_read(c, block, result));
     }
     var assign = value.kind == SurfaceAssign;
