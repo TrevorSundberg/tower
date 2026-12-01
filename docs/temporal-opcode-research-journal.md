@@ -178571,6 +178571,8 @@ boundary. This shader interface needs no JSON parser or authored sidecar.
 [Vulkan module creation](https://docs.vulkan.org/refpages/latest/refpages/source/VkShaderModuleCreateInfo.html) ·
 [WebGPU module creation](https://www.w3.org/TR/webgpu/#shader-module-creation)
 
+The [generic target request](#requesting-a-compiled-symbol-for-another-target) below refines the static selection proposal.
+
 **Static selection and shared code.** Prefer an explicitly selected declaration
 at the use site, e.g. a shader-entry request for `perspective` or
 `scatter_words` after an ordinary import. A target-qualified import could
@@ -178713,3 +178715,69 @@ including Draw's explicit float helpers. They do not isolate the cost of this
 expression or measure frame presentation. This replay inspected compiler
 output only. The dependency remains open pending a published mode that meets
 Draw's scalar arithmetic and numeric requirements on native and Wasm.
+
+### Requesting a compiled symbol for another target
+
+The proposed operation takes a bound Tower declaration and a requested target.
+Use the same nominal attributes and target descriptions as provider selection.
+The declaration and its reachable dependencies determine which implementations
+are legal. The caller can leave target details to its build configuration or
+supply them explicitly. Today the driver supports `[provider_for(...)]`
+catalogs and `--emit shader`. The in-language operation below is a design,
+with its spelling open. [Existing provider selection](attributes.md#target-provider-catalogs)
+
+| Request from the application | Expected result |
+| --- | --- |
+| Request `shader` for the imported `perspective` vertex entry | The configured graphics provider supplies the target defaults. Browser WebGPU requests WGSL, Vulkan requests SPIR-V, D3D12 requests the matching DXIL stage profile, and Metal requests a library for the selected Apple SDK. |
+| Explicitly request Vulkan-profile SPIR-V for the same entry in a WebGPU application | Produce a typed SPIR-V artifact when the compiler has the required emitter and tools. The application may retain or export those bytes. Passing it directly to the WebGPU shader constructor gives a format mismatch. Request WGSL or an explicit supported translation to use that constructor. |
+| Request an AArch64 Linux object for an imported function from an x86-64 application | Resolve the function and its imports for AArch64 Linux. The x86-64 program can package or transmit the object. A local x86-64 call to the function requires its own x86-64 variant. |
+
+Explicit fields take precedence over defaults. Resolve missing fields from the
+consumer's selected target and provider where compatible. Diagnose an ambiguous
+partial request with the missing choice (for example the ABI for an ARM object).
+A known artifact format remains meaningful even when the calling application
+cannot execute it. Reject an unsupported producer with the missing backend,
+capability or tool. Check compatibility with the device or execution ABI at
+the point of use. [WebGPU shader module descriptor](https://www.w3.org/TR/webgpu/#dom-gpushadermoduledescriptor-code)
+
+Static imports, editable script imports and the runtime compiler should issue
+the same dependency query. Key code generation by the declaration and its
+observed dependencies, fully resolved target, output kind, entry contract,
+numeric policy and compiler/toolchain identity. Equivalent inferred and
+explicit requests can reuse one artifact. A CPU body is emitted when a CPU
+consumer requests it. First tests should request both WGSL and SPIR-V from
+one browser project, verify the mismatch at consumption, and package a
+cross-compiled ARM object from x86. Edit a shared helper and check that its
+requested variants invalidate while unrelated artifacts remain reusable.
+Shader creation continues to consume code already in memory.
+
+### Default scalar floating-point instruction selection
+
+Prefer hardware instructions by default wherever the selected target can
+produce Tower's specified bits and traps. Keep the strict implementation as
+the reference and for operations that still need it. On SDK `971ddae8`,
+`--float-lowering hardware` uses ordinary LLVM `fcmp`, `uitofp` and
+floating-width casts. LLVM selects the target instructions. Tower currently
+admits that mode on x86-64 Linux GNU. Add and divide still call helpers in
+the tested native and Wasm scalar fixture. [SDK replay](#draw-camera-scalar-lowering-on-sdk-971ddae8)
+
+We checked why setting the existing flag globally would change observable
+behavior. We compiled the pinned `scaffolding/tests/f32_lowering.tower` as
+a Linux x86-64 library, once per explicit lowering mode, with one worker.
+LLVM 19 emitted `cvtsi2ss` for the hardware `f32_from_u32` conversion.
+We linked each object with LLD, using the pinned runtime for strict mode,
+then called the exports on one thread with dynamic input 16,777,217.
+Under glibc `FE_TONEAREST`, both returned bits `0x4b800000` (16,777,216).
+Under `FE_UPWARD`, strict returned `0x4b800000` and hardware returned
+`0x4b800001` (16,777,218). The caller restored its initial rounding mode.
+[Numeric contract](floating-point.md#native-scalar-lowering) · [LLVM floating-point environment](https://llvm.org/docs/LangRef.html#floating-point-environment)
+
+The default should select per operation and execution target. Preserve
+ties-to-even, signed zero, subnormals, canonical arithmetic NaNs and
+conversion traps. Keep reassociation and contraction disabled. Account for
+foreign callers' floating-point settings at the boundary and measure that
+cost. Check emitted instructions and compare result bits across the ordinary
+native, Wasm and staged paths. Shared-pool assignment
+`5af47ec4-8b15-4692-8e3a-344cf002bd22` covers implementation and measurement.
+The rounding probe was a correctness check. This journal change does not
+change the shipping compiler default.
