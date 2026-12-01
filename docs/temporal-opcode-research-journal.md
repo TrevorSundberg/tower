@@ -172282,3 +172282,81 @@ module. The guest's private dependency set still determines which edits
 require publication. The shipped compiler, bootstrap and runtime inputs
 are reused. The change concerns editor discovery and leaves the runtime
 effect investigation with ca59ef4a.
+
+The final implementation is `12e24672` on `fe275ee0`. The first legacy
+implementation reread every descriptor root even for an unchanged project.
+In six warm browser requests, median worker analysis for the stock legacy
+fixture rose from 68.0 to 81.6 ms, and from 58.0 to 90.0 ms with 256 more
+functions in the imported offset file. The worker now retains those path
+lists across unchanged uploads. A source edit, namespace replacement, library
+change, compiler change or project switch invalidates reuse. With that change
+the corresponding medians were 59.2 and 67.2 ms. The fixture changes a
+producer's imports while the other guest is selected, then restores them.
+
+Timing used one process at a time on an Intel Xeon E5-2676 v3 at 2.40 GHz,
+24 logical CPUs, 11.52 CPU quota, 45,652,901,888-byte memory limit, affinity
+0–3 and the host timing lock. Node 24.22.3, Playwright 1.65.1 and Chromium
+159.0.8154.6 used the same frozen wasm32 reactors, builtins and project texts
+on warm filesystem caches. The browser ran one analysis worker. For the
+ordinary example the first two order-reversed pairs had warm worker medians
+of 29.1/27.9 ms before/after and 37.8/43.3 ms on the 256-function fixture.
+An additional pair gave 27.8/34.0 and 44.8/37.0 ms. These whole-request
+differences varied in sign.
+
+In a separate Node transport run, each input used one cold and eight warm
+parses on the same module environment. The median serial graph path read
+on the stock fixture went from 0.045 ms for roots to 0.057 ms for the
+finished closure. Its second invocation took 0.075 ms. With 64 more
+imported modules the medians were 0.045/0.097 ms serial and 0.057/0.177 ms
+with shared memory and four available child slots. The import reader itself
+runs on the coordinator. The complete small/256-function serial process
+took 1.58/1.58 seconds wall, 2.06/2.06 seconds CPU and 103,156/104,220 KiB
+peak RSS. With the pool it took 2.84/2.89 seconds wall, 4.23/4.33 seconds
+CPU and 196,560/198,712 KiB peak RSS. Both builds returned to 11,862 live
+nodes after each parser closed. The legacy allocation counter reported zero
+on both builds and does not measure allocation traffic. The packet includes
+linear memory sizes and individual warm samples.
+
+The two updated editor bundles and their source maps are in local Pages
+candidate `92271898`, parent `660e15f2`. The manifest SHA-256 is
+`21103cbee516d353416a09fe83a7424c60376565b39bfbff37d04d52546ea297`.
+All 154 staged files matched their Git blobs, including the concurrent
+platform-provider receipt. In the actual dropdown both viewports displayed
+the dotted import and printed 21 in Graph, Fast and LLVM/Wasm. Clicks on
+the offset file followed by Execute sent all three backends the host entry.
+The parent and candidate emitted identical canonical Foundation, bytecode,
+raw and optimized LLVM IR, Wasm and both disassemblies. The two downloaded
+guest Wasm copies have SHA-256
+`e735e9cd7dd2f74ac65930411e5447c8e1afd65668ac060e1bc7c8b0c09ebd43`.
+
+Validation used the source browser suite and `node playground/scripts/verify-local.mjs`.
+The two-root fixture holds the real load command before dispatch, checks a
+shared leaf and a static-only sibling, then selects a root that refuses the
+legacy guest entry. Changing the first root's imports, converting script
+edges to static imports and removing saved descriptors update the badges.
+The service row disappears with the last launch target. Initial attempts to
+hold a worker fetch and fill CodeMirror on mobile did not establish these
+conditions. Holding the worker command and using keyboard selection did.
+An intermediate suite lost a renamed test during execution. The final
+source, assets and test names were frozen before the repeat.
+
+The checked V8 runs exercised the serial reactor with heap verification
+and explicit Wasm bounds checks. Node refused a forwarded heap-verification
+flag at threaded startup. Separate heap and explicit-bounds runs completed
+on the threaded reactor. Native ASan, UBSan and TSan do not instrument this
+JavaScript path. The unchanged compiler has its separate predecessor
+qualification. The browser checks used mobile emulation and do not establish
+physical-device coverage. Both revision-specific Jenkins downloads returned
+HTTP 401. An independent digest of the original tarball and live execution
+of the newer catalog await access and public rollout.
+
+On the final rebased assets Chromium passed 20/20 focused tests with two
+Playwright workers across desktop and Pixel 7 emulation (2.5 minutes).
+Four further two-root runs with cross-origin isolation and the actual
+shared-memory compiler passed in 23.7 seconds. Each worker lifecycle trace
+ended with zero remaining targets. The ordinary loopback verifier compared
+all 153 served resources, exercised both viewports, checked the backend
+downloads and confirmed the real Linux target defaults. Nine public UI,
+grammar and runtime files also matched the older Pages archive byte for
+byte. The fresh custom-domain receipt still identified `14917220` at
+handoff. Publication belongs to the manager.
