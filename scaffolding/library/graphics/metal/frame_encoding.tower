@@ -7,7 +7,7 @@ import frame_objects;
 
 export fn gpu_begin_render(handle: GpuFrame*, clear_rgb: u32): GpuRenderPass* {
     var frame = metal_native_frame(handle);
-    if !metal_idle(frame) { return null; }
+    if frame.target == null || !metal_idle(frame) { return null; }
     var pool = objc_autoreleasePoolPush(); defer objc_autoreleasePoolPop(pool);
     var desc = metal_get(MTLRenderPassDescriptor*, ObjcClass, objc_getClass("MTLRenderPassDescriptor"), "renderPassDescriptor");
     var colors = metal_get(MetalDescriptorArray(MTLRenderPassColorAttachmentDescriptor)*, MTLRenderPassDescriptor, desc, "colorAttachments");

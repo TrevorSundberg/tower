@@ -54,7 +54,16 @@ int main(void) {
 }
 #else
 int tower_metal_fixture(int argc, char **argv);
+#ifdef TOWER_METAL_WORD_RECEIPT
+extern void tower_main(void);
+const char *word_receipt_pin(void) { return TOWER_METAL_WORD_RECEIPT; }
+#endif
 int main(int argc, char **argv) {
-    @autoreleasepool { return tower_metal_fixture(argc, argv); }
+    @autoreleasepool {
+#ifdef TOWER_METAL_WORD_RECEIPT
+        if (argc == 1) { tower_main(); return 0; }
+#endif
+        return tower_metal_fixture(argc, argv);
+    }
 }
 #endif

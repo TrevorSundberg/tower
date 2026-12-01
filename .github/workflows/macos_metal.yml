@@ -6,6 +6,8 @@ on:
     paths:
       - '.github/workflows/macos_metal.yml'
       - 'scaffolding/library/graphics/metal/**'
+      - 'scaffolding/library/graphics/providers/metal.tower'
+      - 'scaffolding/library/graphics/providers/catalog.tower'
       - 'scaffolding/library/sha256.tower'
       - 'scaffolding/library/graphics/gpu*.tower'
       - 'scaffolding/library/graphics/draw_arguments.tower'
@@ -13,6 +15,9 @@ on:
       - 'scaffolding/library/graphics/vulkan/readback_rows.tower'
       - 'scaffolding/tests/metal_frame/**'
       - 'scaffolding/examples/native_metal/**'
+      - 'scaffolding/examples/shader_compute/webgpu/**'
+      - 'scaffolding/examples/shader_compute/transforms.tower'
+      - 'scaffolding/examples/shader_compute/guarded_words.tower'
       - 'scaffolding/examples/shader_indirect/shaders/*.tower'
       - 'scaffolding/examples/shader_vertex_color/vertex.tower'
       - 'scaffolding/examples/shader_vertex_color/smooth_vertex.tower'
@@ -76,6 +81,9 @@ jobs:
           path: build/metal-package/macos-arm64-metal.tar.gz
           if-no-files-found: error
       - run: scaffolding/tests/metal_frame/check_native.sh build/metal-package build/metal-package/libraries
+      - name: Check the nine-word command batch
+        if: ${{ !cancelled() && steps.libraries.outcome == 'success' }}
+        run: scaffolding/tests/metal_frame/check_words.sh build/metal-package build/metal-package/libraries
       - name: Check the presented Metal drawables
         if: ${{ !cancelled() && steps.libraries.outcome == 'success' }}
         run: scaffolding/examples/native_metal/check_window.sh build/metal-package/window build/metal-package/libraries
@@ -97,4 +105,8 @@ jobs:
             build/metal-package/window/*.log
             build/metal-package/window/*.rgba
             build/metal-package/window/*.inputs
+            build/metal-package/words/results/
+            build/metal-package/words/device.txt
+            build/metal-package/words/*/*.inputs
+            build/metal-package/words/*/*.imports
           if-no-files-found: error

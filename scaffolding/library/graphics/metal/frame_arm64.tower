@@ -3,6 +3,8 @@ import .gpu;
 import frame_objects;
 import frame_submit as submission;
 
+export fn gpu_begin_commands(): GpuFrame* { return metal_command_frame(); }
+
 export fn gpu_begin_frame(width: u32, height: u32, format: u32): GpuFrame* {
     return metal_offscreen_frame(width, height, format);
 }
@@ -10,6 +12,10 @@ export fn gpu_begin_frame(width: u32, height: u32, format: u32): GpuFrame* {
 fn metal_submit(frame: MetalFrame*): bool { return submission.metal_submit(frame); }
 fn metal_read_pixels(frame: MetalFrame*, destination: u8*, size: usize, pitch: usize): bool {
     return submission.metal_read_pixels(frame, destination, size, pitch);
+}
+
+export fn gpu_submit(handle: GpuFrame*): void {
+    metal_require(submission.metal_finish_commands(handle, null), "Metal command batch submission or readback failed");
 }
 
 export fn gpu_present(handle: GpuFrame*): void {

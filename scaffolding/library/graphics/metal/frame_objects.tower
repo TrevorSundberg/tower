@@ -111,6 +111,8 @@ struct MetalReadCheck {
 }
 struct MetalFrame {
     device: MTLDevice*;
+    // Optional 64 hex digits borrowed from the application's static SDK receipt pin.
+    receipt_pin: u8*;
     queue: MTLCommandQueue*;
     command: MTLCommandBuffer*;
     target: MTLTexture*;
@@ -185,16 +187,18 @@ fn metal_frame(device: MTLDevice*, target: MTLTexture*, drawable: MTLDrawable*, 
     var frame = alloc(MetalFrame, 1);
     if frame == null { return null; }
     *frame = default;
-    frame.color_format = metal_get(usize, MTLTexture, target, "pixelFormat");
     frame.width = width;
     frame.height = height;
     frame.device = metal_own(frame, bits(MTLDevice*, objc_retain(bits(void*, device))));
-    frame.target = metal_own(frame, bits(MTLTexture*, objc_retain(bits(void*, target))));
+    if target != null {
+        frame.color_format = metal_get(usize, MTLTexture, target, "pixelFormat");
+        frame.target = metal_own(frame, bits(MTLTexture*, objc_retain(bits(void*, target))));
+    }
     frame.drawable = metal_own(frame, bits(MTLDrawable*, objc_retain(bits(void*, drawable))));
     frame.queue = metal_own(frame, metal_get(MTLCommandQueue*, MTLDevice, device, "newCommandQueue"));
     var command = metal_get(MTLCommandBuffer*, MTLCommandQueue, frame.queue, "commandBuffer");
     frame.command = metal_own(frame, bits(MTLCommandBuffer*, objc_retain(bits(void*, command))));
-    if frame.device == null || frame.target == null || frame.command == null || (drawable != null && frame.drawable == null) {
+    if frame.device == null || frame.command == null || (target != null && frame.target == null) || (drawable != null && frame.drawable == null) {
         metal_dispose(frame); return null;
     }
     frame.selectors = metal_device_selectors();
@@ -208,6 +212,14 @@ fn metal_frame(device: MTLDevice*, target: MTLTexture*, drawable: MTLDrawable*, 
     frame.compute.set_pipeline = sel_registerName("setComputePipelineState:");
     frame.compute.set_buffer = sel_registerName("setBuffer:offset:atIndex:");
     return bits(GpuFrame*, frame);
+}
+
+fn metal_command_frame(): GpuFrame* {
+    var pool = objc_autoreleasePoolPush(); defer objc_autoreleasePoolPop(pool);
+    var device = MTLCreateSystemDefaultDevice();
+    if device == null { puts("No default Metal device"); return null; }
+    defer objc_release(bits(void*, device));
+    return metal_frame(device, null, null, 0, 0);
 }
 
 // The host supplies its layer's current drawable. Derive both the

@@ -180193,3 +180193,26 @@ npm run test:browser -- "$files" -g 'the stock bound-color draw keeps|Graph high
 ```
 
 The manager verified selection with `--list`. A combined ten-case execution and a complete Jenkins result on a containing revision are outstanding. This repair keeps its existing queue ID.
+### Metal command batch for the nine-word project
+
+Worker assignment `ee75dbcb-3199-475d-86b9-e75cd6339241` started at
+`30177e359945bd408bb89a42a8f336633129c2d6`, which contains the validated
+Windows source `7dd8ec1baac3a2cadae7f65fc7724f41418deb26`.
+The native Windows receipt above supplies the independent full-packet hashes.
+The checked guest already records the entire dispatch, blit and comparison.
+Metal's previous frame constructor always required a render target. The new
+command owner can omit the target, retains the same device/queue/command and
+rejects a render pass on that owner. Both positive and negative qualifications
+use the selected arm64 provider. SDK-built executables pin their variant's
+receipt. The loader hashes that receipt and obtains the library digest from
+the same live NSData before copying verified library bytes to the device.
+The completion observer borrows the staging mapping after the wait and byte
+comparison, before frame disposal. It also checks rejection of a second submit.
+
+Linux and native qualification use the ordinary `macos_metal` workflow. The
+Linux compiler selects `arm64-apple-macos11` and `--api metal` for the provider.
+The existing SPIRV-Cross translator supplies MSL 2.2 with host entry `main`
+to the existing SDK finalizer. Its checked input is the compute entry that
+`webgpu/mix_word.shader.json` names. Only the multiplier changes in the edited
+source copy. Each run binds [256,292) as nine u32s, dispatches (9,1,1), then
+copies and compares all 304 bytes. See the Metal library README for commands.

@@ -67,6 +67,13 @@ fn metal_submit(frame: MetalFrame*): bool {
     return true;
 }
 
+// A native observer may borrow completed staging bytes until it returns.
+fn metal_finish_commands(handle: GpuFrame*, observe: function(bool, MetalFrame*)): bool {
+    if handle == null { return false; }
+    var frame = metal_native_frame(handle); defer metal_dispose(frame);
+    return frame.target == null && metal_submit(frame) && (observe == null || observe(frame));
+}
+
 fn metal_read_pixels(frame: MetalFrame*, destination: u8*, size: usize, pitch: usize): bool {
     if !frame.completed || destination == null || frame.drawable != null { return false; }
     if !metal_rgba8_span(frame.width, frame.height, size, pitch) { return false; }
