@@ -181,7 +181,7 @@ The compiler host can differ from both deployment targets.
 | Browser Wasm with WebIDL and WebGPU | Compiler-generated WGSL for `createShaderModule` | Full playground builds package WGSL from the checked Tower stages. Both workers verify the selected output against the release receipt or regenerate it from the editable sources. |
 | Linux, Windows or macOS with Vulkan | SPIR-V validated for the selected Vulkan environment | The native driver emits Vulkan 1.1 SPIR-V. The deployment device must support the selected features and resource layout. |
 | Windows with D3D12 | Compiled shader bytecode for the selected shader model | The Windows sample uses FXC SM5 `.cso` assets. The compute packager uses DXC and DXV for `cs_6_0` DXIL. |
-| Apple platforms with Metal | A Metal library compiled for the selected Apple SDK and deployment target | The macOS qualification recipe packages checksummed SDK-compiled libraries for arm64 macOS 11. Native execution of the offline package awaits qualification. |
+| Apple platforms with Metal | A Metal library compiled for the selected Apple SDK and deployment target | The arm64 macOS package contains checksummed SDK-compiled libraries. The compute and draw checks passed on Apple Paravirtual. Window presentation timestamps were zero for Tower and the SDK control. [Native Mac run](https://github.com/TrevorSundberg/tower/actions/runs/46668737532) |
 
 The Linux host driver's `--emit shader` path packages a checked u32 compute
 entry with its application triple, selected provider, device profile,
