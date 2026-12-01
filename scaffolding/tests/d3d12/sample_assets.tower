@@ -6,15 +6,17 @@ import backend.text;
 var CountRootSlot: u32 = 0;
 var ColorRootSlot: u32 = 1;
 var VertexInfoRootSlot: u32 = 2;
-struct SampleEntry { module: u8*; saved_entry: u8*; stage: u32; file: u8*; }
+struct SampleEntry { module: u8*; saved_entry: u8*; stage: u32; file: u8*; vertex_info: bool; }
 // A null entry looks up a module and returns its static name.
 fn sample_lookup(module: u8*, entry: u8*, stage: u32, layout: FrameBinding*): u8* {
-    var entries: SampleEntry[5] = {
-        {"count", "vertex_count", D3D12ComputeStage, "count.cso"},
-        {"flat_vertex", "flat_vertex", D3D12VertexStage, "flat_vertex.cso"},
-        {"flat_fragment", "flat_fragment", D3D12PixelStage, "flat_fragment.cso"},
-        {"triangle", "uniform_vertex", D3D12VertexStage, "triangle.cso"},
-        {"draw_color", "uniform_fragment", D3D12PixelStage, "draw_color.cso"}
+    var entries: SampleEntry[7] = {
+        {"count", "vertex_count", D3D12ComputeStage, "count.cso", false},
+        {"flat_vertex", "flat_vertex", D3D12VertexStage, "flat_vertex.cso", true},
+        {"flat_fragment", "flat_fragment", D3D12PixelStage, "flat_fragment.cso", false},
+        {"triangle", "uniform_vertex", D3D12VertexStage, "triangle.cso", true},
+        {"draw_color", "uniform_fragment", D3D12PixelStage, "draw_color.cso", false},
+        {"vertex", null, D3D12VertexStage, "vertex.cso", false},
+        {"fragment", null, D3D12PixelStage, "fragment.cso", false}
     };
     var saved = backend_equal(module, "draw");
     if saved && entry == null { return "draw"; }
@@ -28,10 +30,11 @@ fn sample_lookup(module: u8*, entry: u8*, stage: u32, layout: FrameBinding*): u8
             continue;
         }
         if e.stage != stage { continue; }
+        if saved && e.saved_entry == null { continue; }
         if !saved && !backend_equal(module, e.module) { continue; }
         if !backend_equal(entry, saved ? e.saved_entry : "main") { continue; }
         *layout = default;
-        if stage == D3D12VertexStage { *layout = {stage: stage, root_slot: VertexInfoRootSlot, ..default}; }
+        if e.vertex_info { *layout = {stage: stage, root_slot: VertexInfoRootSlot, ..default}; }
         if stage == D3D12ComputeStage { *layout = {stage: stage, root_slot: CountRootSlot, ..default}; }
         if stage == D3D12PixelStage && backend_equal(e.module, "draw_color") {
             *layout = {stage: stage, binding: saved ? 1 : 0, root_slot: ColorRootSlot, ..default};

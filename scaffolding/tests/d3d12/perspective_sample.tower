@@ -1,0 +1,23 @@
+import tower;
+import sample_host;
+import perspective_pixels;
+import ..examples.shader_vertex_color.raster_oracle;
+import library.graphics.d3d12.frame;
+import host.driver_files;
+
+extern fn strcmp(a: u8*, b: u8*): i32;
+extern fn puts(text: u8*): i32;
+
+export fn d3d12_host_pixels(data: u8*, width: u32, height: u32, pitch: usize): void {
+    var active = convert(usize, width) * sizeof(u32);
+    frame_require(width == VertexReferenceWidth && height == VertexReferenceHeight && pitch == active, "Unexpected perspective footprint");
+    frame_require(driver_write_file("d3d12_sample.rgba", data, pitch * convert(usize, height)), "Cannot save perspective capture");
+    var mode: u8[32] = default;
+    var capacity = convert(u32, sizeof(decltype(mode)));
+    var size = GetEnvironmentVariableA("TOWER_D3D12_PERSPECTIVE", &mode[0], capacity);
+    frame_require(size > 0 && size < capacity, "Expected perspective reference name");
+    var scaled = strcmp(&mode[0], "three_quarters") == 0;
+    frame_require(scaled || strcmp(&mode[0], "original") == 0, "Unknown perspective reference");
+    frame_require(perspective_pixels_match(bits(u32*, data), scaled ? 3 : 4), "D3D12 perspective pixels differ");
+    puts("Fence 1 complete. Matched RGBA8 pixels:"); print(width * height);
+}

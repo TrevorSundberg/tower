@@ -1,80 +1,12 @@
 import tower;
-import warp;
-import shaders;
-import sample_assets;
-import library.graphics.gpu;
-import library.graphics.d3d12.descriptors;
-import library.graphics.d3d12.device;
-import library.graphics.d3d12.raw_device;
+import sample_host;
 import library.graphics.d3d12.frame;
-import library.graphics.d3d12.frame_binding;
 import library.bytes;
 import library.bytes_types;
 import host.driver_files;
 
-extern fn strcmp(a: u8*, b: u8*): i32;
-extern fn GetEnvironmentVariableA(name: u8*, value: u8*, capacity: u32): u32;
+extern fn puts(text: u8*): i32;
 
-export fn d3d12_host_device(): ID3D12Device* {
-    frame_require(enable_test_output(), "Cannot enable Windows diagnostic output");
-    var selection: u8[32] = default;
-    var length = GetEnvironmentVariableA("TOWER_D3D12_ADAPTER", &selection[0], convert(u32, sizeof(decltype(selection))));
-    frame_require(length < convert(u32, sizeof(decltype(selection))), "Invalid adapter selection");
-    var software = length == 0 || strcmp(&selection[0], "warp") == 0;
-    frame_require(software || strcmp(&selection[0], "hardware") == 0, "Expected hardware or warp");
-    var adapter: DxgiAdapter1* = null;
-    select_test_adapter(&adapter, software);
-    defer d3d12_release(&adapter);
-    var device: ID3D12Device* = null;
-    require_hr("D3D12CreateDevice", d3d12_create_device(bits(IUnknown*, adapter), D3D12FeatureLevel11, &device));
-    if software { frame_require(warp_driver_version(), "Unknown WARP driver"); }
-    return device;
-}
-export fn d3d12_host_root(device: ID3D12Device*): ID3D12RootSignature* {
-    var UavRange: u32 = 1; var RootCbv: u32 = 2; var AllowInputAssembler: u32 = 1;
-    var range: D3D12DescriptorRange = {kind: UavRange, count: 1, shader_register: 0, space: 0, ..default};
-    var params: RootParameter[3] = default;
-    var table = bits(D3D12RootTable*, &params[CountRootSlot].descriptor);
-    table.count = 1; table.ranges = &range;
-    var PixelVisibility: u32 = 5;
-    params[ColorRootSlot] = {kind: RootCbv, descriptor: {shader_register: 0, register_space: 0, ..default},
-        visibility: PixelVisibility};
-    var VertexVisibility: u32 = 1;
-    params[VertexInfoRootSlot] = {kind: RootCbv, descriptor: {shader_register: 1, register_space: 0, ..default},
-        visibility: VertexVisibility};
-    var desc: RootSignatureDesc = {count: convert(u32, sizeof(decltype(params)) / sizeof(RootParameter)),
-        parameters: &params[0], flags: AllowInputAssembler, ..default};
-    var blob: D3DBlob* = null; var errors: D3DBlob* = null;
-    var hr = D3D12SerializeRootSignature(&desc, 1, &blob, &errors);
-    if errors != null { puts(bits(u8*, errors.lpVtbl.GetBufferPointer(errors))); d3d12_release(&errors); }
-    require_hr("Serialize sample UAV table and CBV", hr);
-    defer d3d12_release(&blob);
-    var code = blob_bytecode(blob);
-    var root: ID3D12RootSignature* = null;
-    require_hr("Create sample root", d3d12_create_serialized_root(device, code.pShaderBytecode, code.BytecodeLength, &root));
-    return root;
-}
-export fn d3d12_host_shader(asset: u8*): GpuShader* {
-    var module = sample_lookup(asset, null, 0, null);
-    frame_require(module != null, "Unknown D3D12 shader module");
-    return bits(GpuShader*, module);
-}
-export fn d3d12_host_shader_entry(shader: GpuShader*, entry: u8*, stage: u32, out: ByteBuffer*, binding: FrameBinding*): bool {
-    var module = bits(u8*, shader);
-    var file = sample_lookup(module, entry, stage, binding);
-    if file == null { puts("Unsupported D3D12 module, entry or stage"); puts(module); puts(entry); print(stage); return false; }
-    puts(module); puts(entry); puts(file);
-    return driver_read_file(file, out);
-}
-export fn d3d12_host_count_readback(packet: u8*, size: usize, offset: usize): void {
-    var value: u32;
-    copy(bits(u8*, &value), packet + offset, sizeof(u32));
-    puts("Fence 1 complete. Vertex count:"); print(value);
-    frame_require(driver_write_file("d3d12_packet.bin", packet, size), "Cannot save D3D12 packet");
-    var reference: ByteBuffer = default; defer bytes_dispose(&reference);
-    frame_require(driver_read_file("expected.bin", &reference), "Cannot read reference packet");
-    frame_require(offset == 256 && size == reference.length && memcmp(bits(void*, packet), bits(void*, reference.data), size) == 0, "D3D12 guarded indirect packet differs");
-}
 export fn d3d12_host_pixels(data: u8*, width: u32, height: u32, pitch: usize): void {
     var active = convert(usize, width) * sizeof(u32);
     var reference: ByteBuffer = default; defer bytes_dispose(&reference);

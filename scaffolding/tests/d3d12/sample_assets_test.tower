@@ -1,5 +1,6 @@
 import tower;
 import library.testing;
+import backend.text;
 import sample_assets;
 import library.graphics.d3d12.frame_binding;
 
@@ -8,6 +9,18 @@ test() {
     layout.stage = D3D12VertexStage;
     assert(sample_lookup("draw", "bound_vertex", D3D12VertexStage, &layout) != null);
     assert(layout.stage == 0);
+    assert(backend_equal(sample_lookup("vertex", null, 0, null), "vertex"));
+    assert(backend_equal(sample_lookup("fragment", null, 0, null), "fragment"));
+    layout.stage = D3D12VertexStage;
+    assert(backend_equal(sample_lookup("vertex", "main", D3D12VertexStage, &layout), "vertex.cso"));
+    assert(layout.stage == 0);
+    layout.stage = D3D12PixelStage;
+    assert(backend_equal(sample_lookup("fragment", "main", D3D12PixelStage, &layout), "fragment.cso"));
+    assert(layout.stage == 0);
+    assert(sample_lookup("vertex", "main", D3D12PixelStage, &layout) == null);
+    assert(sample_lookup("fragment", "main", D3D12VertexStage, &layout) == null);
+    assert(sample_lookup("vertex", "perspective", D3D12VertexStage, &layout) == null);
+    assert(sample_lookup("fragment", "three_quarters", D3D12PixelStage, &layout) == null);
     assert(sample_lookup("draw", "bound_vertex", D3D12PixelStage, &layout) == null);
     assert(sample_lookup("triangle", "bound_vertex", D3D12VertexStage, &layout) == null);
     assert(sample_lookup("draw", "main", D3D12ComputeStage, &layout) == null);

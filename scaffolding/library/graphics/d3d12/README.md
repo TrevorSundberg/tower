@@ -227,3 +227,46 @@ frames at `17c6434b` using Microsoft Basic Render Driver 6.2.20348.5756.
 The original, swap and restore matched all 8,192 bytes per frame. Each layout
 matched the full 324,000-pixel direct-draw image and 284-byte indirect buffer.
 [Windows tooling run](https://github.com/TrevorSundberg/tower/actions/runs/46645761885)
+
+## Perspective shader assets
+
+The 64×32 guest opens the logical modules `vertex` and `fragment` and requests
+`main` from each. The build selects `smooth_vertex.tower` export `perspective`
+and `smooth_fragment.tower` export `pixel`. The second package uses the same
+vertex bytecode with `literal_factors.tower` export `three_quarters` for its
+fragment. All three SPIR-V modules have the same hashes as their Vulkan and
+Metal inputs. [Guest source](../../../examples/shader_vertex_color/webgpu/perspective/main.tower) · [Reference hashes](../../../tests/d3d12/perspective.sha256)
+
+| Stage | D3D12 interface |
+| --- | --- |
+| Vertex input | Slot 0 supplies signed clip W and Y as R16G16_SINT at TEXCOORD0.xy. Slot 1 supplies R32_FLOAT red at TEXCOORD1.x. Each stream has offset 0 and stride 4. |
+| Rasterizer | Clip position is (-3, -Y, 0, W) at SV_Position. SPIRV-Cross applies the Y flip once. TEXCOORD0 carries one perspective-interpolated float to the pixel stage. |
+| Pixel output | SV_Target0 receives (red, 0, 0, 1) or (0.75 × red, 0, 0, 1) before RGBA8 UNORM conversion. All three stages have zero shader resource bindings. |
+
+Prepare the guest, its Windows host and the SDK shader inputs from the checkout
+on Linux x64 with LLVM 19, SPIRV-Tools and SPIRV-Cross on PATH.
+
+```sh
+mkdir -p build/msvc_cases/perspective
+make -C build/msvc_cases/perspective -f "$PWD/scaffolding/tests/d3d12/perspective.mk" -j3 stock
+```
+
+The `shaders` target alone builds the HLSL and honors Tower import depfiles.
+`stock` also checks the three published SPIR-V hashes. In an x64 SDK developer
+PowerShell with Ninja on PATH, change to the transferred `perspective` directory
+and run the following. The frame check also uses the normal Windows runtime
+object `../d3d12_runtime.obj` from the preparation job.
+
+```powershell
+& "$checkout/scaffolding/tests/d3d12/check_perspective.ps1"
+```
+
+Use `-ShadersOnly` to package the CSOs and inspect FXC's optimized disassembly.
+Each package directory holds `vertex.cso` and `fragment.cso`.
+The full check defaults to WARP. `-Adapter hardware` selects DXGI adapter zero
+and checks its software flag. The same executable submits the original and
+three-quarter shaders and restores the original pair. It saves each complete
+capture after fence 1. The independent rational oracle checks every pixel,
+including alpha and exact red at (13,6), (17,7), (10,11) and (13,13). The reds
+must be 29/60/34/58 or 22/45/26/44 respectively. A control must reject the
+three-quarter capture under the original oracle. [Pixel oracle](../../../examples/shader_vertex_color/window_reference.tower)
