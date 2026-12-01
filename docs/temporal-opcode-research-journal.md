@@ -169729,3 +169729,15 @@ does not have. The packaging check rebuilt all 19 catalog projects with
 the obsolete host module in the browser distribution. The native device
 selector test for abed75db also passed. These checks do not measure GPU
 frame time. Desktop/mobile pixel checks are assigned to the browser worker.
+
+### Native WebGPU pass state
+
+The webgpu.h provider now borrows typed native render and compute pipelines.
+It sets pipelines, binds an entire vertex buffer and ends recording on an
+existing pass. The frame owner retains its native references. The recording
+fixture checks the original encoders and pipelines, slot, zero offset and
+WGPU_WHOLE_SIZE against raw callbacks. The Linux x64 optimized IR contains
+one tail call to the matching webgpu.h function in each of the five operations,
+with no allocation or backend-selection branch. This is static code-generation
+evidence. The CPU fixture passed with the checked-in bootstrap; GPU costs
+and native device execution of these five operations are unmeasured.

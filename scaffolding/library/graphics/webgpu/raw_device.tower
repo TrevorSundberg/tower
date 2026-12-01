@@ -61,6 +61,7 @@ var WGPUTextureFormat_RGBA8Unorm: WGPUTextureFormat = 22;
 var WGPUColorWriteMask_All: WGPUColorWriteMask = 15;
 var WGPULoadOp_Clear: WGPULoadOp = 2;
 var WGPUStoreOp_Store: WGPUStoreOp = 1;
+var WGPU_WHOLE_SIZE: u64 = ~convert(u64, 0);
 var WGPUBufferUsage_Vertex: WGPUBufferUsage = 32;
 var WGPUBufferUsage_CopySrc: WGPUBufferUsage = 4;
 var WGPUBufferUsage_CopyDst: WGPUBufferUsage = 8;

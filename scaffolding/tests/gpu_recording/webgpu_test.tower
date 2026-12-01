@@ -2,6 +2,7 @@ import tower;
 import library.testing;
 import library.graphics.webgpu.gpu_commands;
 import library.graphics.webgpu.raw_commands;
+import library.graphics.webgpu.raw_device;
 import commands;
 
 var calls: u32 = 0;
@@ -9,6 +10,8 @@ var observed: u32 = 0;
 var render_object: WGPURenderPassEncoderImpl;
 var compute_object: WGPUComputePassEncoderImpl;
 var buffer_object: WGPUBufferImpl;
+var render_pipeline: WGPURenderPipelineImpl;
+var compute_pipeline: WGPUComputePipelineImpl;
 var offset: u64 = 4294967312;
 
 export fn wgpuRenderPassEncoderDraw(pass: WGPURenderPassEncoder, vertices: u32, instances: u32,
@@ -26,6 +29,28 @@ export fn wgpuComputePassEncoderDispatchWorkgroups(pass: WGPUComputePassEncoder,
     if calls == 0 && pass == &compute_object && x == 2 && y == 3 && z == 4 { observed += 1; }
     calls += 1;
 }
+export fn wgpuRenderPassEncoderSetVertexBuffer(pass: WGPURenderPassEncoder, slot: u32, buffer: WGPUBuffer,
+        byte_offset: u64, size: u64): void {
+    assert(calls == 3 && pass == &render_object && slot == 1 && buffer == &buffer_object);
+    assert(byte_offset == 0 && size == ~convert(u64, 0));
+    calls += 1;
+}
+export fn wgpuRenderPassEncoderEnd(pass: WGPURenderPassEncoder): void {
+    assert(calls == 4 && pass == &render_object);
+    calls += 1;
+}
+export fn wgpuComputePassEncoderEnd(pass: WGPUComputePassEncoder): void {
+    assert(calls == 5 && pass == &compute_object);
+    calls += 1;
+}
+export fn wgpuRenderPassEncoderSetPipeline(pass: WGPURenderPassEncoder, pipeline: WGPURenderPipeline): void {
+    assert(pass == &render_object && pipeline == &render_pipeline);
+    observed += 1;
+}
+export fn wgpuComputePassEncoderSetPipeline(pass: WGPUComputePassEncoder, pipeline: WGPUComputePipeline): void {
+    assert(pass == &compute_object && pipeline == &compute_pipeline);
+    observed += 1;
+}
 test() {
     var args: DrawArguments = {vertices: 0, instances: 3, first_vertex: 2, first_instance: 7};
     assert(wgpu_render_encoder(wgpu_gpu_render_pass(&render_object)) == &render_object);
@@ -34,4 +59,10 @@ test() {
     record_workgroups(wgpu_gpu_compute_pass(&compute_object), 2, 3, 4);
     record_draws(wgpu_gpu_render_pass(&render_object), wgpu_gpu_buffer(&buffer_object), offset, &args);
     assert(calls == 3 && observed == 3);
+    gpu_set_render_pipeline(wgpu_gpu_render_pass(&render_object), wgpu_gpu_render_pipeline(&render_pipeline));
+    gpu_set_compute_pipeline(wgpu_gpu_compute_pass(&compute_object), wgpu_gpu_compute_pipeline(&compute_pipeline));
+    gpu_set_vertex_buffer(wgpu_gpu_render_pass(&render_object), 1, wgpu_gpu_buffer(&buffer_object));
+    gpu_end_render(wgpu_gpu_render_pass(&render_object));
+    gpu_end_compute(wgpu_gpu_compute_pass(&compute_object));
+    assert(calls == 6 && observed == 5);
 }
