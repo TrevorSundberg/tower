@@ -170969,3 +170969,24 @@ retains Git Pages parent 45724efe and its publication receipt. Its manifest
 is 3650dc9a4caf42cf0df898ce7ce10048eb249493e2fea7350a1c0e8ac5ded3a3.
 The public installation was observed separately. The manager owns
 integration, publication and hosted verification of the candidates.
+
+#### Publisher review of ordinary script module imports
+
+The publisher verified all 312 indexed files in the worker archive
+`c38cd2d5ed75fc09e643801393749be9190ffc9c6c2a590dc52f88c889922f64`.
+All 100 Linux bootstrap hashes and 153 Pages asset hashes matched their
+respective Git blobs. The source tip 2a400047 contains its compiler build
+commit 99d122f4. Its production compiler, driver, Bedrock and playground
+worker inputs match that build. The Pages candidate e0619e34 descends
+directly from the prior published distribution 45724efe.
+
+The example host now reads one stdin byte and calls the qualified function
+in Tower. The worker's browser tests observed 21 on the execution and LLVM
+outputs. The ordinary compiled call and the independently selected legacy
+script session still have separate execution paths. Arbitrary host/guest
+effect replay is under ca59ef4a. The browser currently obtains ordinary
+script roots from the import graph and transitive badges from the selected
+runtime session. Checking the badges before activation and across multiple
+roots requires the resolved graph closure independently of that selection.
+The public receipt at review time named 219f19c5. Local asset checks here
+do not establish delivery of the new grammar to the custom domain.
