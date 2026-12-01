@@ -3,23 +3,34 @@
 set -euo pipefail
 repo="$(cd "$(dirname "$0")" && pwd)"
 cd "$repo"
+if (( $# > 1 )) || { (( $# == 1 )) && [[ $1 != --core ]]; }; then
+  echo 'Usage: internal.sh [--core]' >&2
+  exit 2
+fi
+started=$SECONDS
+printf 'Starting native language checks\n'
+# All subprocesses in this build use the same verified compiler and resources.
+bootstrap="$(bash playground/scripts/build-bootstrap.sh)"
+export TOWER_BOOTSTRAP_COMPILER="$bootstrap"
 native="${TOWER_NATIVE_BUILD:-$HOME/.cache/tower/native}"
+bash playground/scripts/build-native.sh -DTOWER_DRIVER_TESTS=ON -DTOWER_FORMAT_TESTS=ON
+cmake --build "$native" --target tower-driver-tests tower-format-tests --parallel "${TOWER_BUILD_JOBS:-2}"
+ctest --test-dir "$native" -R '^(tower-format|tower-driver-formatting)$' --no-tests=error --output-on-failure
+tools="$(bash playground/scripts/build-bootstrap.sh --tools verify_compiler)"
+"$tools/verify_compiler" --development-package "$repo/build/native/towerc" "$repo/scaffolding/tests" "$repo/build/distribution"
+core_tools="$(bash playground/scripts/build-bootstrap.sh --tools check_core)"
+"$core_tools/check_core" native "$repo" "${TOWER_CORE_TEST_BUILD:-$HOME/.cache/tower/core}" "$bootstrap"
+printf 'Native language checks passed in %ds (including build)\n' "$((SECONDS - started))"
+if [[ ${1:-} == --core ]]; then exit 0; fi
+
 sdk="${WASI_SDK_PATH:-$HOME/.cache/tower/wasi-sdk/wasi-sdk-34.0-x86_64-linux}"
 llvm_bin="$("${LLVM_CONFIG:-llvm-config-19}" --bindir)"
 llvm_lib="$("${LLVM_CONFIG:-llvm-config-19}" --libdir)"
 bash playground/scripts/setup-wasi.sh
-bash playground/scripts/build-native.sh -DTOWER_DRIVER_TESTS=ON -DTOWER_FORMAT_TESTS=ON
-cmake --build "$native" --target tower-driver-tests tower-format-tests --parallel "${TOWER_BUILD_JOBS:-2}"
-ctest --test-dir "$native" -R '^(tower-format|tower-driver-formatting)$' --output-on-failure
-tools="$(bash playground/scripts/build-bootstrap.sh --tools verify_compiler)"
-"$tools/verify_compiler" --development-package "$repo/build/native/towerc" "$repo/scaffolding/tests" "$repo/build/distribution"
-bootstrap="$(bash playground/scripts/build-bootstrap.sh)"
-core_tools="$(bash playground/scripts/build-bootstrap.sh --tools check_core)"
-"$core_tools/check_core" native "$repo" "${TOWER_CORE_TEST_BUILD:-$HOME/.cache/tower/core}" "$bootstrap"
 "$core_tools/check_core" wasi "$repo" "${TOWER_HOST_WASI_TEST_BUILD:-$HOME/.cache/tower/host-wasi-tests}" "$bootstrap" "$sdk"
 tools="$(bash playground/scripts/build-bootstrap.sh --tools verify_bootstrap_symbols)"
 "$tools/verify_bootstrap_symbols" --compare "$bootstrap" "$native/towerc" "$repo/scaffolding" "$native" "$llvm_bin/llvm-nm" "$repo/build/bootstrap-check"
-bash playground/scripts/build-wasm.sh -DTOWER_IDE_TESTS=ON
+bash playground/scripts/build-wasm.sh --ide-test-only
 npm ci --prefix playground
 npm run test:ide --prefix playground
 # The compiler project and the static site both consume build/browser-wasi.

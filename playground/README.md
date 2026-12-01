@@ -1009,6 +1009,24 @@ and recording limits](../scaffolding/examples/editable_program/README.md).
 
 ## Checks
 
+For a native language verdict on Linux, run the following from the repository root:
+
+```bash
+bash internal.sh --core
+```
+
+Use `./build.sh --core` for the same command in the documented Docker environment.
+The elapsed time in the console includes bootstrap selection, the native compiler
+build, formatting, the development-package compiler checks and the native core
+CTest suite. Keep the tool, native and core build caches between invocations
+to measure an ordinary source edit. Report a fresh-cache build separately.
+
+Jenkins runs that same gate first in the full `internal.sh` invocation. A core
+failure stops the build. After a pass, the release continues through WASI,
+bootstrap IR/object agreement, linking, the Node and browser suites, and
+deployment validation. The sanitizer configurations and their commands are
+documented in [compiler sanitizer checks](../docs/compiler_sanitizer_checks.md).
+
 For compiler body/continuation development, use the existing Linux native build
 with `TOWER_WORK_TESTS=ON` and `TOWER_BACKEND_TESTS=ON`. This target incrementally
 builds the production worker runner and runs a short serial/four-worker check:
