@@ -177158,3 +177158,79 @@ The planned comparison uses the previous selection's admitted LLVM digest
 and a worker-local recipe/host key. It must associate each retained object
 with its actual source snapshot and observed reads before reusing the set.
 The shipped index, outputs, and release packaging remain owned by the release.
+
+The browser coordinator now requests read receipts when compiling a
+candidate set with the admitted selection's generator. The identity uses
+the host stamp, LLVM hash, optimized wasm32 object contract and full recipe
+digest. With the recipe's ordered paths, a sparse map of edited-source
+digests identifies the actual input snapshot. For a subsequent edit, the
+coordinator checks differences against that snapshot using Tower's normal
+read and lookup receipts. A checked unit whose raw IR still matches gets a
+fresh read list from that invocation. On success the coordinator transfers
+the complete accepted object set only if the output LLVM reproduces the
+input generator. Receipt replacement is private until link and verification
+succeed. An error returns the original inputs. The page clears its reference
+on dispatch, checks the request, project and selection on reply, and drops
+superseded replies. Cancellation can discard the transferred set.
+
+The archive's 183 frozen assets verified. Bundling just the page and build
+worker from f4b36f6f reproduced both published scripts byte for byte. The
+two-worker functional run on the patched transport and unmodified 926-file
+index correctly fell back on the first edit because the worker stamp
+changed. In the paired runs the ordinary shipped first-edit worker and
+all its children read the immutable index and entered two units in both
+arms. Subsequent requests used the chosen coordinator and its own children.
+No index or release package was rebuilt.
+
+The independent cold browser received the same selected modules, sources
+and width without prior links, validation or unit inputs. All seven accepted
+requests agreed on the three reactor hashes and sizes. The unchanged and
+repaired requests printed 4 in Graph and Wasm. Reverting the interpreter
+comment checked only compiler_interpreter and compiler_evaluation, both
+equal-IR hits. The other 23 skipped the frontend. A missing operand
+failed with the same file and error on both paths. The candidate returned
+the previous 25 objects and repaired with zero unit entries. Switching
+XOR to OR compiled two units and changed the selected LLVM from 5d6401ca
+to 8b470eae. This retired all retained inputs. Its successor entered all
+25 units and produced LLVM e1e16913, matching the cold successor and
+printing 7 in both panes. These are separate generator transitions.
+
+At two lanes the page received 3,633,379 bytes of admitted objects,
+56,759 bytes of input reads and 28,839,833 bytes of raw LLVM. Its next
+request transferred all 70 buffers (32,529,971 bytes) to the coordinator.
+The test observed every outgoing buffer detach synchronously. The worker
+returned the set on the zero-entry hit. These byte counts describe browser
+transfer-list ownership. The ordinary structured clone of editor files and
+the selected WebAssembly module handles travels separately.
+
+Host 2 ran one Playwright registration at a time under the host timing
+locks. Chromium headless shell 159.0.8154.6, Playwright 1.65.1 and Node
+24.22.3 ran on an Intel Core Ultra 9 285K with 24 visible logical CPUs
+and an 11.52-CPU quota. The table uses one paired loopback sample per
+arm on the 926-file freeze. Wall time runs from the button click through
+activation. CPU and peak RSS sample the test process family at 50 ms
+over the worker round trip. RSS includes shared mappings. Both candidate
+hits had four in-interval samples.
+
+| Requested workers | Generation 3 unit entries, before / after | Wall s | Sampled CPU s | Sampled family peak RSS KiB |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 25 / 0 | 47.575 / 0.358 | 51.90 / 0.87 | 2,493,212 / 1,728,136 |
+| 2 | 25 / 0 | 22.438 / 0.310 | 44.43 / 1.01 | 3,025,128 / 1,786,200 |
+
+Both controls and hits ran zero links and reused validation. Collection
+can add work to the preceding generation. At two lanes generation 2
+took 25.563 / 28.510 s before / after, with peak RSS 3,028,080 /
+3,035,152 KiB. At one lane it took 52.661 / 42.190 s. These single
+samples do not isolate a collection cost.
+
+With the integrated browser sources on the frozen inputs, the ordinary
+converged-object, incomplete-read, shadowing, repair and resource test
+passed. The separate shipped producer and advertised-generator fault test
+also passed. An initial Playwright loader invocation failed before any
+test ran because the copied helpers were at the wrong relative depth.
+The corrected run passed both registrations with zero skips. The tested
+changes are browser transport and ownership code around the existing
+Tower services. No native sanitizer path changed or ran. The packet's
+reproduce.md records the commands, scripts, source identities, sampled
+process records, transfer counts, diagnostics and independent cold output
+comparisons. Publication belongs to the manager.
