@@ -76,13 +76,14 @@ function(tower_backend_integrate)
     set(runtime_source "${CMAKE_CURRENT_BINARY_DIR}/tower_runtime.tower")
     tower_guest_runtime(wasm32 wasm32-unknown-unknown wasm OFF)
     get_property(guest_runtime GLOBAL PROPERTY TOWER_GUEST_wasm32_OBJECT)
-    add_custom_command(OUTPUT "${embed_tool}"
+    add_custom_command(OUTPUT "${embed_object}"
       COMMAND "${TOWER_BOOTSTRAP_COMPILER}" "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/backend/embed_runtime.tower"
         --jobs "${TOWER_COMPILER_JOBS}" --library --target "${foreign_host_triple}" -o "${embed_object}" --depfile "${embed_object}.d"
-      COMMAND ${host_link} "${embed_object}" "${foreign_runtime}" -o "${embed_tool}"
       DEPFILE "${embed_object}.d"
-      DEPENDS scaffolding/backend/embed_runtime.tower "${TOWER_BOOTSTRAP_COMPILER}" "${foreign_runtime}"
-      BYPRODUCTS "${embed_object}" VERBATIM)
+      DEPENDS scaffolding/backend/embed_runtime.tower "${TOWER_BOOTSTRAP_COMPILER}" VERBATIM)
+    add_custom_command(OUTPUT "${embed_tool}"
+      COMMAND ${host_link} "${embed_object}" "${foreign_runtime}" -o "${embed_tool}"
+      DEPENDS "${embed_object}" "${foreign_runtime}" VERBATIM)
     add_custom_command(OUTPUT "${runtime_source}"
       COMMAND "${embed_tool}" "${guest_runtime}" "${runtime_source}"
       DEPENDS "${embed_tool}" "${guest_runtime}" VERBATIM)
