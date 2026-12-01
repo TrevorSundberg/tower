@@ -177931,3 +177931,113 @@ hardware replays on host 2 reproduced the retained modules and guarded
 packets. The paired graphics package arrived in public 745266fd during
 qualification. Its stage selection, per-stage manifest interface, build
 commands and loaders are integration inputs for the final verification below.
+
+**Qualification.** Compute sources `eaee9aca` and the selected WebIDL replay
+`9623d191` are on public `5c45cece`, which contains the paired graphics work.
+Both paths compiled the same `transforms.tower` (SHA-256 `e4499243…17d09e9`)
+with `--entry mix_word --shader-asset mix_word --shader-stage compute`.
+The [installed grid recipe](../scaffolding/examples/shader_compute/grid/README.md#replay-the-installed-grid-package)
+gives the full package, install, loader and readback commands. The manifest's
+ordered `workgroup` field, artifact digest and pinned manifest digest bind
+the local dimensions to the installed bytes.
+
+| Application/provider | Local size | Device artifact SHA-256 | Manifest SHA-256 |
+| --- | --- | --- | --- |
+| Linux x64 Vulkan | 1×1×1 | `0eca6fd3812c2a70c198308bad644a521028027afbc65149685f9e4d9a2dafd1` | `87b3cbdcc4629c4ce678798a044a88b587593ca39a04d2aafe87e72d01b6eb97` |
+| Linux x64 Vulkan | 8×8×1 | `da730332834d2fbbba701f8ae44326753e84e871ee4568b26eb01cd8b0ad5898` | `7dd76d28658de7a61b7ef2ba832387444b80da98fb7f9ec64907678f99d3e0cd` |
+| Wasm32 WebIDL WebGPU | 1×1×1 | `ca64c430db5dc85744d51c573b94435377ecebbbb7db2f1ae668e170f999c89a` | `5c976e53d4d4d8088cdb0d6f3f794c79d0a20e0067bf47f5a9be441433b3d9d7` |
+| Wasm32 WebIDL WebGPU | 8×8×1 | `fa1cfef9142fe24e1cb9b86f404f922a131f1dfbf55345706b23c3a0ac925889` | `22a0511d16fbb814b5b6985a0d820788274d5ecef71cf2116fd3f1894b3df4d1` |
+
+CMake/Ninja changed only the shape through 1→8→1→8 in each build directory.
+A second build after each change was clean. One early install kept an older
+shader and manifest when their file timestamps fell in the same second.
+For compute packages the install script now forces copying for that install
+and restores the previous copy policy afterward. Both install prefixes
+reproduced the table in the final replay. Eighteen alternating four-job
+compiles reproduced the corresponding bytes. Unsupported 0×8×1, 4×4×1 and
+8×8×2 requests, a size on a vertex and indexed storage with tiles returned
+errors. The accepted artifact, manifest and depfile kept their digests.
+
+Vulkan 1.1 validation passed. The tiled SPIR-V contains LocalSize 8 8 1,
+GlobalInvocationId and NumWorkgroups. The native grid fixture rejected
+a crossed receipt and a valid scalar pair with its real manifest pin. The
+WebIDL loader rejected an altered receipt, a requested scalar shape and
+a 1,532-byte binding before opening the device. The native short binding
+reached the Tower bounds check before command recording. Chromium's
+actual shader-module descriptor matched the installed 401-byte WGSL,
+including `@workgroup_size(8, 8, 1)` and `@builtin(num_workgroups)`.
+The manifest requested `workgroupSize: [8,8,1]`.
+
+Both devices selected the physical RTX 5060 Ti, PCI 10de:2d04, NVIDIA
+590.48.01. Native device 0, UUID aa7ef29608a0ef5b60b6f2f5ea324314, signaled
+its fence and used coherent staging memory with zero validation messages.
+Chromium 159.0.8154.6 selected Dawn Vulkan with fallback=false. The trace
+recorded binding 0 at byte 256 for 1,536 bytes, dispatch (3,2,1), one
+submit, queue completion and mapping. All 384 words and 268 guard bytes
+matched the locally rebuilt Tower oracle and the separately returned
+`cpu.bin` (`9a044b55e8aa19e2d2f3eabc1100dcbff61734f00f12696b9636084bc9e9d9d5`).
+The earlier pitch-12 2×2 RGBA8 control also passed, including its short
+pitch/span/source cases, using verified `3dd5f11f` blobs from the
+`a580e70a` lineage.
+
+The parent and candidate produced identical scalar packages for Linux,
+Windows MSVC/GNU and Darwin Vulkan, WebIDL WebGPU and both Windows DXIL
+rows with a fixed SDK. The 3:23 indexed fixture also matched on WebGPU and
+Vulkan. Debian 12 could run the v1.8.2505.1 Linux DXC tools. The newer
+v1.9.2609 tools required glibc 2.38. The checked-in Windows DXIL kept its
+original pin and passed the Tower loader. Tiled DXIL and Metal report their
+missing num_workgroups backend contracts. Windows and Metal device execution
+was outside this host run.
+
+The shared `package_stage` CMake command and stage manifest writer also
+reproduced the parent's perspective and three-quarter vertex/fragment
+packages on Vulkan and WebGPU. Native checked both 2,048-pixel frames
+per scene. On the same GPU, the installed Chromium pages ran the
+build-selected Tower draw, displayed three vertices at 64×32, and matched
+the entire first Vulkan frame in each case. Frame digests were `c621b242…f23d`
+and `39431a20…3810`. Raw images and the displayed-canvas check are in
+`merged/` and `handoff/recipes/scene-browser.mjs` in the worker archive.
+
+**Measurements.** Debian 12, Core Ultra 9 285K, 24 visible CPUs, 11.52 CPU
+quota, LLVM 19.1.7 and SPIRV-Tools 2023.1. One unscored run preceded three
+fresh-process samples with warm files. Values are median wall seconds / CPU
+seconds / maximum resident KiB per process. Each compile included validation
+for its selected artifact and an external byte comparison after timing.
+
+| Package | One job | Four jobs |
+| --- | --- | --- |
+| Parent scalar Vulkan | 0.26 / 0.25 / 77860 | 0.29 / 0.28 / 80676 |
+| Candidate scalar Vulkan | 0.26 / 0.26 / 77428 | 0.30 / 0.29 / 80000 |
+| Candidate tiled Vulkan | 0.26 / 0.26 / 76772 | 0.29 / 0.28 / 79480 |
+| Parent scalar WebIDL | 0.25 / 0.24 / 77220 | 0.30 / 0.28 / 80932 |
+| Candidate scalar WebIDL | 0.25 / 0.24 / 77256 | 0.32 / 0.29 / 80664 |
+| Candidate tiled WebIDL | 0.25 / 0.24 / 77320 | 0.29 / 0.28 / 81524 |
+
+Scalar Vulkan load and pipeline creation measured 0.15 / 0.14 / 89668 for
+the parent and 0.15 / 0.14 / 89368 for the candidate. These are host
+process measurements. Device kernel timing and per-allocation accounting
+were not collected.
+
+The clean merged Linux development build used the repository bootstrap and
+`playground/scripts/build_linux_x64.sh` with the extracted LLVM/sysroot.
+An early baseline builder lacked its final OUTPUT path, and the first guest
+build lacked objcopy. The retained logs include those failures. The clean
+build and independent base build completed with all required inputs. The
+NVIDIA ICD initially failed to expose vkCreateInstance. Installing the
+matching EGL loader dependencies in the private SDK enabled both devices.
+The subsequent public revisions changed editor sources and the journal.
+Compiler, provider, shader and WebIDL import inputs matched across the final
+rebase. Five shader-package tests, dispatch bounds and the browser stage-key
+test passed.
+
+ASan/LSan and TSan instrumented driver units and each four-job package command
+produced the expected artifact and manifest. The maps identify host.a's
+runtime-allocate and tower_work_host, and the saved instrumentation sites
+cover driver_package_shader. ASan completed the installed Vulkan load.
+The TSan-instrumented hardware loader exited 66 with a nested signal in a
+secondary thread on the parent and twice on the candidate. A crossed
+package reached the expected pre-device rejection under TSan. The hardware
+loader's TSan coverage remains open, as do Tower source-level UBSan and
+browser-heap instrumentation. The rendering manager owns source review,
+publication and Jenkins verification. The browser catalog and distributed
+compilers were outside this worker's release scope.
