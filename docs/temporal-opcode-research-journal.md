@@ -169470,6 +169470,8 @@ Three alternating warm offscreen fixture compilations at one worker took 0.27/0.
 
 The arm64 macOS execution gate exited 2 on this Linux worker. MSL compilation by the device, its identity/driver, on-device command completion, guarded count 3, drawable pixels, presented time and Apple ASan execution remain open. The existing macOS workflow exercises them on its normal main-branch trigger. The window and encoding calls are single-threaded on the AppKit thread. No hardware performance result is available.
 
+Rebased implementation 2cbd0c47ebfac416298622901d0b0b3fdb664320 at canonical b0215100c7235b2dcee12096803240fa584952a1 had merge tree 78f4085261d2ab8c4f411684dc213d3e8421452d. A fresh git archive of that tree reproduced all seven Mach-O objects, all three linked windows and the linked checker byte for byte. The pinned compiler and runtime were 45cf8ad4 and b1081ebb (SHA-256 prefixes). The first replay incorrectly combined Tower test discovery with a cross-target compile option and stopped. Using `towerc --test INPUT --bedrock scaffolding/bedrock.tower --foundation scaffolding/foundation.tower` passed all four files on Linux. The offscreen Mach-O build, raw-wrapper disassembly and sanitizer instrumentation checks passed again. The [Metal Shading Language specification](https://developer.apple.com/metal/Metal-Shading-Language-Specification.pdf) sections 5.1.10, 5.4 and 5.7 describe entry-point host names, fragment-input interpolation and vertex/fragment signature matching. The flat fragment target uses a named uint varying and flat interpolation on the fragment input.
+
 ### Native same-unit edits with distinct arguments to a shared staged leaf
 
 Host 4, assignment `70e5cf70-4854-413e-a0a9-ccd9699da1cf`. Changing one
