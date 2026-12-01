@@ -387,6 +387,12 @@ fn format_stream_address(f: FormatEngine*, n: FoundationNode*): void {
 }
 
 fn format_expression(f: FormatEngine*, entity: void*): void {
+    var begin = f.result.text.length;
+    format_expression_body(f, entity);
+    if f.result.map_execution { format_execution_range(f, begin, format_foundation(f, entity), ExecutionRangeKind.Expression); }
+}
+
+fn format_expression_body(f: FormatEngine*, entity: void*): void {
     var n = format_foundation(f, entity);
     if f.stream_body && (n.kind == KIndex || n.kind == KLoad) && n.type.scalar == SU8 && n.type.pointers == 0 {
         format_text(f, "tower_stream_load(");
@@ -594,6 +600,12 @@ fn format_expression(f: FormatEngine*, entity: void*): void {
 }
 
 fn format_block(f: FormatEngine*, entity: void*): void {
+    var begin = f.result.text.length;
+    format_block_body(f, entity);
+    if f.result.map_execution { format_execution_range(f, begin, format_foundation(f, entity), ExecutionRangeKind.Block); }
+}
+
+fn format_block_body(f: FormatEngine*, entity: void*): void {
     var n = format_foundation(f, entity);
     var prefix = f.type_prefix;
     defer { f.type_prefix = prefix; }
@@ -936,6 +948,11 @@ fn format_statement(f: FormatEngine*, entity: void*): void {
     format_indent(f);
     var begin = f.result.text.length;
     format_statement_body(f, entity);
+    // Structure has separate expression and branch-body origins. A container
+    // entry alone does not establish that any of its children executed.
+    if f.result.map_execution && n.kind != KBlock && n.kind != KFunction && n.kind != KLoop && n.kind != KIf {
+        format_execution_range(f, begin, n, ExecutionRangeKind.Statement);
+    }
     format_span(f, begin, n.start);
     format_text(f, "\n");
 }

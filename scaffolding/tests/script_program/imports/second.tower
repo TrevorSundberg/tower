@@ -1,0 +1,8 @@
+import tower;
+import bonus;
+import dormant;
+
+fn second(x: i32): i32 {
+    if x == 1 { return bonus(x); }
+    return dormant(x);
+}

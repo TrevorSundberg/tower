@@ -27,3 +27,4 @@ import compiler.syntax_expansion;
 import compiler.syntax_replacements;
 import compiler.syntax_template;
 import compiler.syntax_scan;
+import compiler.format_script_program;

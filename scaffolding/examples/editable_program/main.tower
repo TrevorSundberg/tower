@@ -1,0 +1,14 @@
+import tower;
+import script scripts.score;
+
+fn start(): void {
+    print(1);
+}
+
+fn show_score(rounds: i32): void {
+    print(score.score(rounds));
+}
+
+start();
+show_score(3);
+print(99);

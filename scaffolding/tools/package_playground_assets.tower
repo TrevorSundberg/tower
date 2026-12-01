@@ -86,7 +86,7 @@ fn playground_project(json: ByteBuffer*, source: u8*, folder: u8*, id: u8*, titl
 fn playground_examples(root: u8*, source: u8*): bool {
     var json: ByteBuffer = default; defer bytes_dispose(&json);
     var main_file: u8*[1] = {"main.tower"};
-    var script: u8*[3] = {"browser_host.tower", "scripts/score.tower", "scripts/offset.tower"};
+    var script: u8*[3] = {"main.tower", "scripts/score.tower", "scripts/points.tower"};
     var indirect: u8*[7] = {"main.tower", "draw.shader.json", "../shader_indirect/shaders/count.tower",
         "../shader_indirect/shaders/flat_vertex.tower", "../shader_indirect/shaders/flat_fragment.tower",
         "../shader_indirect/shaders/triangle.tower", "../shader_indirect/shaders/draw_color.tower"};
@@ -108,8 +108,8 @@ fn playground_examples(root: u8*, source: u8*): bool {
         && playground_example(&json, source, root, "replacements", "Replacements")
         && playground_example(&json, source, root, "tokens", "Tokens")
         && playground_project(&json, source, "stdin", "stdin", "Standard input", "program", "Hello, Tower!\n", &main_file[0], sizeof(decltype(main_file)) / sizeof(u8*), false)
-        && playground_project(&json, source, "script_import", "script_import", "Editable script", "program", "P0", &script[0], sizeof(decltype(script)) / sizeof(u8*), false)
-        && playground_project(&json, source, "base64", "base64", "Base64", "program", "catdogx", &main_file[0], sizeof(decltype(main_file)) / sizeof(u8*), true)
+        && playground_project(&json, source, "editable_program", "script_import", "Editable script", "program", "", &script[0], sizeof(decltype(script)) / sizeof(u8*), false)
+        && playground_project(&json, source, "base64", "base64", "Temporal Base64", "program", "catdogx", &main_file[0], sizeof(decltype(main_file)) / sizeof(u8*), true)
         && playground_project(&json, source, "playground_indirect", "gpu_indirect", "Compute and indirect draw", "graphics", "", &indirect[0], sizeof(decltype(indirect)) / sizeof(u8*), false)
         && playground_project(&json, source, "playground_vertex_color", "gpu_vertex_color", "Bound vertex colors", "graphics", "", &bound[0], sizeof(decltype(bound)) / sizeof(u8*), false)
         && playground_project(&json, source, "shader_vertex_color/webgpu/perspective", "gpu_perspective", "Perspective triangle", "graphics", "", &perspective[0], sizeof(decltype(perspective)) / sizeof(u8*), false)

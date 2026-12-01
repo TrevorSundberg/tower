@@ -47,12 +47,9 @@ export class OutputPane {
   clearStream() {
     delete this.output.dataset.stream;
     this.output.removeAttribute('title');
-    this.streamSummary?.remove();
   }
   streamStatus(text) {
-    this.streamSummary ??= element('small','stream-summary');
-    this.streamSummary.textContent = this.output.title = text;
-    this.output.after(this.streamSummary);
+    this.output.title = text;
   }
   showStream(text, receipt) {
     const {entered, reused, reads, writes, replayedStores, ranges, bytes, previousBytes} = receipt;

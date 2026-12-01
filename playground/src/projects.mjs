@@ -10,7 +10,7 @@ export function validateProject(project) {
     throw new Error('Invalid Tower project.');
   if (project.stdin !== undefined && typeof project.stdin !== 'string') throw new Error('Invalid project stdin.');
   if (project.temporalInput !== undefined && typeof project.temporalInput !== 'boolean') throw new Error('Invalid temporal input flag.');
-  if (project.runtime !== undefined && !['program', 'temporal', 'graphics'].includes(project.runtime)) throw new Error('Unknown project runtime.');
+  if (project.runtime !== undefined && !['program', 'temporal', 'graphics', 'script'].includes(project.runtime)) throw new Error('Unknown project runtime.');
   const paths = new Set();
   if (project.library !== undefined && !['.', '.tower'].includes(project.library)) throw new Error('Invalid project library root.');
   if (project.compilerProject !== undefined && typeof project.compilerProject !== 'boolean') throw new Error('Invalid compiler project flag.');
@@ -34,6 +34,7 @@ export function validateProject(project) {
 // Only omit exact stock snapshots. The database retains edited sources,
 // grammar, links and inputs under their original IDs.
 const retiredExamples = new Map([
+  ['example:script_import', ['Editable script','ab513b11a339f560f052ecc74ec975e66b3f7d892cdc8642cbb325fef8591dd8','P0']],
   ['example:fare',['Temporal fare meter','c52a8d04ea7e1a6a29db4a856cd7c7e7693dc153ac755766666f0c7937eea724','63']],
   ['example:byte_inspector',['Temporal byte inspector','41a65df98060a6cf7da68a5db43e69f77ba190e63065f60360af300cd6eacbff','A']],
   ['example:tests', ['Tests','ec6095670a35f751a1f209c9018b629d562825f8475953079074f7500f484285']],
@@ -48,7 +49,12 @@ export async function isRetiredExample(project) {
       Object.entries(project.builtins).some(([key,text]) => text !== project.baseline?.[key])) return false;
   if (!globalThis.crypto?.subtle) return false;
   const original = retired[1];
-  return await sourceDigest(project.files) === original;
+  const digest = await sourceDigest(project.files);
+  if (project.id === 'example:script_import') {
+    if (project.runtime && project.runtime !== 'program') return false;
+    if (digest === '756ad1d1ebfc0071011b16a73a7322c6dd7db9b209a133c35e1e3d120c85959a') return true;
+  }
+  return digest === original;
 }
 async function sourceDigest(files) {
   const bytes = new TextEncoder().encode(JSON.stringify(files.map(({path,text}) => [path,text])));
@@ -179,7 +185,28 @@ export async function projectStore() {
       }
     }
   }
-  return {list, save, checkpoint};
+  async function upgradeScriptProject(replacement) {
+    let recovered, current;
+    await transaction('readwrite', store => {
+      const request = store.get(replacement.id);
+      request.onsuccess = () => {
+        current = request.result;
+        if (current && projectSources(current)[0]?.path === 'browser_host.tower') {
+          recovered = {...current,id:crypto.randomUUID(),name:current.name+' (saved copy)'};
+          store.add(recovered);
+        } else if (current) return;
+        current = {...replacement,storageRevision:crypto.randomUUID()};
+        store.put(current);
+      };
+      return request;
+    });
+    for (const project of [recovered,current].filter(Boolean)) {
+      revisions.set(project.id,project.storageRevision);
+      delete project.storageRevision;
+    }
+    return [current,...(recovered ? [recovered] : [])];
+  }
+  return {list, save, checkpoint, upgradeScriptProject};
 }
 
 // The first Tower file is the project entry. Tower resolves its import closure.

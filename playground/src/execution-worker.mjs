@@ -1,14 +1,16 @@
 import {createStreamHistory} from './stream-history.mjs';
+import {scriptImageKey} from './script-image-inputs.mjs';
+import {initialScriptImage, openProgramRecording, scriptImage} from './script-program.mjs';
 import { executeWasm } from './llvm-host.mjs';
 import {resolveShaderAssets, requireTowerShaderSources} from './shader-assets.mjs';
 import {graphicsEntry, openGraphics} from './graphics-imports.mjs';
-import { originalDiagnostic } from './foundation-source.mjs';
+import { originalDiagnostic, projectExecutionTrace } from './foundation-source.mjs';
 import { getTower, getCanonicalTower, getCompiler, warmCompiler, useCompiler } from './compiler-runtime.mjs';
 import {projectDiagnostic} from './projects.mjs';
 
 // Compilation is coalesced across edits. The UI grants execution explicitly,
 // after which edits/cancellation can terminate the worker and an infinite loop.
-let desired, executionPermit, wasmProduct, download, streamHistory, retiring = false;
+let desired, executionPermit, wasmProduct, download, streamHistory, retiring = false, programRecording, recordingKey, checkedScript;
 async function permitExecution(event, graphics) {
   if (desired !== event) return false;
   return new Promise(resolve => {
@@ -18,10 +20,16 @@ async function permitExecution(event, graphics) {
 }
 async function receive(event) {
   const {command, id, source, foundation, bedrock, backend, stdin, testMode, testSuffix, pointerBytes=4, inputs={}, files, drive=[], builtins={}, entry='input.tower', bytecode, optimize=true, comments=true, compiler, library='.tower'} = event.data;
-  if (useCompiler(compiler)) { download = undefined; wasmProduct = undefined; streamHistory?.close(); streamHistory = undefined; }
+  const changedCompiler = useCompiler(compiler);
+  const temporal = event.data.scriptProgram;
   const streamKey = event.data.streamKey;
-  if (command !== 'warm' && streamHistory && streamHistory.key !== streamKey) {
-    streamHistory.close(); streamHistory = undefined;
+  if (changedCompiler) { download = undefined; wasmProduct = undefined; }
+  if (changedCompiler || (command !== 'warm' && streamHistory && streamHistory.key !== streamKey)) {
+    streamHistory?.close(); streamHistory = undefined;
+  }
+  const key = temporal && JSON.stringify([temporal,backend,pointerBytes,optimize]);
+  if (changedCompiler || recordingKey !== key) {
+    programRecording?.close(); programRecording = undefined; checkedScript = undefined; recordingKey = key;
   }
   if (command === 'warm') {
     try { await warmCompiler('./tower-llvm.wasm.gz'); postMessage({warm:true}); }
@@ -34,7 +42,7 @@ async function receive(event) {
   let fullRunReason = 'no eligible byte-group instrumentation';
   function finishStream(result) {
     if (result.status === 'done' && streamKey !== undefined && !admitted)
-      return {streamStatus:'Full run · ' + (event.data.trace ? 'tracing original Graph source' : fullRunReason)};
+      return {streamStatus:'Full run · ' + (fullRunReason)};
     if (!recording || result.status !== 'done' || result.outputTruncated) return {};
     const stream = streamHistory.finish();
     recording = false;
@@ -63,6 +71,16 @@ async function receive(event) {
     requireTowerShaderSources(drive);
     send({ phase: 'Loading…' });
     let formatted = backend === 'interpreter' ? undefined : event.data.formatted;
+    let bundle, reads, traceStages;
+    const projectInputs = {entry,files:drive,builtins,library,pointerBytes,comments};
+    if (temporal && !formatted && checkedScript && checkedScript.key === await scriptImageKey(projectInputs,checkedScript.reads)) {
+      formatted = checkedScript.formatted;
+      timings.reusedScriptFrontend = true;
+    }
+    if (temporal && !compiler?.tower && !compiler?.llvm && Object.keys(inputs).length === 0) {
+      bundle = await initialScriptImage(projectInputs);
+      if (bundle) { formatted ??= bundle.formatted; timings.packagedProgram = true; }
+    }
     if (!formatted) {
       if (command === 'disassemble') {
         ({tower} = await getCanonicalTower());
@@ -91,13 +109,14 @@ async function receive(event) {
       if (!testMode) {
         at = performance.now();
         if (!comments) tower.stripComments(handle);
-        formatted = tower.foundation(handle);
+        formatted = tower.foundation(handle,!!temporal);
         formatted.graphics = graphics;
         if (streamKey !== undefined && !graphics) {
           formatted.stream = tower.exports.tw_exec_stream_foundation
             ? tower.streamFoundation(handle)
             : {admitted:false, reason:'selected compiler has no stream instrumentation'};
         }
+        if (temporal) reads = new Set([entry,...tower.dependencies()]);
         timings.instructions = performance.now() - at;
       }
     } else {
@@ -107,11 +126,12 @@ async function receive(event) {
     }
     const ordinary = formatted;
     if (formatted?.stream?.reason) fullRunReason = formatted.stream.reason;
-    admitted = !event.data.trace && streamKey !== undefined && formatted?.stream?.admitted === true;
-    if (formatted) send({ foundation: admitted ? formatted.stream.source : formatted.source, formatted, timings });
+    admitted = !temporal && streamKey !== undefined && formatted?.stream?.admitted === true;
+    if (formatted && !temporal) send({ foundation: formatted.source, formatted, timings });
     if (!admitted && streamHistory) { streamHistory.close(); streamHistory = undefined; }
     if (admitted) {
       formatted = formatted.stream;
+      if (formatted.executionRanges) traceStages = [formatted];
       if (backend === 'interpreter') {
         tower.destroyExecution(handle); handle = undefined;
         ({tower} = await getCanonicalTower());
@@ -119,29 +139,57 @@ async function receive(event) {
         handle = tower.compile(formatted.source,{pointerBytes});
       }
     }
+    if (temporal && formatted) {
+      const image = formatted.scriptImage ?? await scriptImage(formatted.source,pointerBytes);
+      const source = typeof image === 'string' ? image : image.source;
+      if (image.executionRanges && ordinary.executionRanges) traceStages = [image,ordinary];
+      formatted = {...formatted,scriptImage:image};
+      if (!reads && bundle && !event.data.formatted) reads = new Set([entry,...formatted.sourceMap.files.map(f => f.path)]);
+      if (reads) checkedScript = {key:await scriptImageKey(projectInputs,reads),reads,formatted};
+      send({foundation:formatted.source, formatted, timings});
+      // Instrumented Foundation has its own offsets.
+      formatted = {source,spans:[]};
+      if (backend === 'interpreter') {
+        if (handle) tower.destroyExecution(handle); handle = undefined;
+        ({tower} = await getCanonicalTower());
+        handle = tower.compile(source,{pointerBytes});
+        const checked = tower.execute(handle,0);
+        if (checked.status === 'error') { send({result:checked,timings}); return; }
+      }
+      programRecording ??= await openProgramRecording();
+      programRecording.begin(!!event.data.freshProgram);
+    }
+    const finish = result => {
+      if (!temporal || result.status !== 'done') return result;
+      if (result.outputTruncated) throw new Error('Script publication exceeds the engine output limit');
+      return {...result, script:programRecording.publish()};
+    };
     if (backend === 'interpreter' || backend === 'fast') {
       if (backend === 'fast') {
         send({phase:optimize?'Optimizing with LLVM…':'Lowering through LLVM…'});
-        const llvmCompiler = await getCompiler('./tower-llvm.wasm.gz');
+        const prebuilt = optimize && bundle?.fast;
+        const llvmCompiler = prebuilt ? undefined : await getCompiler('./tower-llvm.wasm.gz');
         const optimizationStart = performance.now();
-        const compiled = llvmCompiler.compiler.compile(formatted.source,{emit:'foundation',optimize,target:pointerBytes===8?'wasm64-unknown-unknown':'wasm32-unknown-unknown'});
+        const compiled = prebuilt || llvmCompiler.compiler.compile(formatted.source,{emit:'foundation',optimize,target:pointerBytes===8?'wasm64-unknown-unknown':'wasm32-unknown-unknown'});
         timings.optimize = performance.now() - optimizationStart;
-        timings.llvmLoad = llvmCompiler.loadMs; timings.llvmLoadCached = llvmCompiler.cached;
+        if (llvmCompiler) { timings.llvmLoad = llvmCompiler.loadMs; timings.llvmLoadCached = llvmCompiler.cached; }
         if(compiled.status==='error'){send({result:originalDiagnostic(compiled,formatted.spans,formatted.sourceMap),timings});return;}
+        if (handle) { tower.destroyExecution(handle); handle = undefined; }
         const canonical = await getCanonicalTower();
         timings.canonicalLoad = canonical.loadMs; timings.canonicalLoadCached = canonical.cached;
-        if (handle) tower.destroyExecution(handle); handle = undefined;
         tower = canonical.tower;
         tower.mountFiles(drive);
         const packageStart = performance.now();
-        const prepared = tower.prepareFoundationPackage(compiled.foundation,{pointerBytes,optimizationProfile:compiled.optimizationProfile});
+        const bytes = prebuilt && Uint8Array.from(prebuilt.bytecode);
+        const prepared = bytes ? {handle:tower.loadBytecode(bytes),bytecode:bytes} : tower.prepareFoundationPackage(compiled.foundation,{pointerBytes,optimizationProfile:compiled.optimizationProfile});
         handle = prepared.handle;
         let artifact = {bytecode:prepared.bytecode, disassembly:tower.foundation(handle).source,
           foundation:compiled.foundation,before:compiled.before,after:compiled.after,cache:tower.fastStats(handle)};
         timings.package = performance.now() - packageStart;
-        if (admitted) {
+        if (admitted || temporal) {
           if (download?.source !== ordinary.source || download.optimize !== optimize || download.pointerBytes !== pointerBytes) {
-            const standalone = llvmCompiler.compiler.compile(ordinary.source,{emit:'foundation',optimize,target:pointerBytes===8?'wasm64-unknown-unknown':'wasm32-unknown-unknown'});
+            const {compiler} = llvmCompiler ?? await getCompiler('./tower-llvm.wasm.gz');
+            const standalone = compiler.compile(ordinary.source,{emit:'foundation',optimize,target:pointerBytes===8?'wasm64-unknown-unknown':'wasm32-unknown-unknown'});
             if (standalone.status === 'error') throw Error(standalone.error);
             const pack = tower.prepareFoundationPackage(standalone.foundation,{pointerBytes,optimizationProfile:standalone.optimizationProfile});
             try {
@@ -158,7 +206,8 @@ async function receive(event) {
         send({bytecode:artifact.bytecode,disassembly:artifact.disassembly,cache:artifact.cache,timings});
       }
       if (!await permitExecution(event, formatted?.graphics)) return;
-      const tracing = backend === 'interpreter' && event.data.trace;
+      const tracing = backend === 'interpreter' && (traceStages ? !!tower.exports.tw_exec_trace_enable :
+        event.data.trace && !admitted && !temporal);
       if (tracing) tower.enableSourceTrace(handle, id);
       await beginStream(formatted?.source);
       tower.setStdin(handle, stdin);
@@ -166,19 +215,20 @@ async function receive(event) {
         gpu = await openProjectGraphics();
         if (retiring) throw Error('Graphics run cancelled');
       }
-      tower.setExecutionImports(handle,{...gpu?.imports,...streamHistory?.imports});
+      tower.setExecutionImports(handle,{...gpu?.imports,...streamHistory?.imports,...(temporal && programRecording.imports)});
       send({ phase: 'Executing…', guestStarted:true });
       const execution = performance.now();
       let pending = '', lastUpdate = execution;
       for (;;) {
-        const result = tower.execute(handle, 10000,streamHistory?.output); pending += result.output;
+        const result = tower.execute(handle, 10000,temporal ? programRecording.capture : streamHistory?.output); pending += result.output;
         const now = performance.now();
         if (result.status !== 'executing' || now - lastUpdate >= 50) {
           timings.execute = now - execution;
           const located=backend==='fast' || recording?originalDiagnostic(result,formatted.spans,formatted.sourceMap):result;
           const graphicsFrame = result.status !== 'executing' ? await finishGraphics(result) : undefined;
-          send({ graphicsFrame, ...finishStream(result), result: { ...located, output: pending }, timings,
-            ...(tracing && result.status !== 'executing' ? {trace:tower.sourceTrace(handle)} : {}), ...(backend === 'fast' ? {cache:tower.fastStats(handle)} : {}) }); pending = ''; lastUpdate = now;
+          send({ graphicsFrame, ...finishStream(result), result: { ...finish(located), output: pending }, timings,
+            ...(tracing && result.status === 'done' ? {trace:traceStages
+              ? projectExecutionTrace(tower.sourceTrace(handle),traceStages) : tower.sourceTrace(handle)} : {}), ...(backend === 'fast' ? {cache:tower.fastStats(handle)} : {}) }); pending = ''; lastUpdate = now;
         }
         if (result.status !== 'executing') break;
         if (!gpu) await new Promise(resolve => setTimeout(resolve, 0));
@@ -187,31 +237,34 @@ async function receive(event) {
       send({ phase: 'Loading LLVM…' });
       // Canonical text uses the bundled foundation spelling, even when the
       // editable input module gives those same semantic nodes different syntax.
-      const loaded = await getCompiler('./tower-llvm.wasm.gz'), compiler = loaded.compiler;
+      const loaded = await getCompiler('./tower-llvm.wasm.gz');
       timings.llvmLoad = loaded.loadMs; timings.llvmLoadCached = loaded.cached;
+      const shipped = optimize && bundle?.wasm;
       // The backend consumes canonical Foundation in the bundled grammar.
       // Linked objects are separate inputs. Keep only the last unlinked result.
       const cacheable = Object.keys(inputs).length === 0;
       const reused = cacheable && wasmProduct?.source === formatted.source && wasmProduct.optimize === optimize;
       let compiled;
-      if (reused) {
+      if (shipped) {
+        compiled = {...shipped,wasm:Uint8Array.from(shipped.wasm)};
+      } else if (reused) {
         compiled = wasmProduct.compiled;
       } else {
         wasmProduct = undefined;
         send({ phase: 'Compiling LLVM…' });
         const at = performance.now();
-        compiled = compiler.compile(formatted.source,{inputs,optimize});
+        compiled = loaded.compiler.compile(formatted.source,{inputs,optimize});
         timings.llvm = performance.now() - at;
         Object.assign(timings, compiled.timings);
         if (cacheable && compiled.status !== 'error') wasmProduct = {source:formatted.source,optimize,compiled};
       }
-      timings.wasmBuild = reused ? 'Reused executable' : 'Invoked LLVM';
+      timings.wasmBuild = shipped ? 'Loaded packaged executable' : reused ? 'Reused executable' : 'Invoked LLVM';
       const diagnostic = result => originalDiagnostic(result, formatted.spans, formatted.sourceMap);
       if (compiled.status === 'error') { send({ result: diagnostic(compiled), timings }); return; }
       let artifact = compiled;
-      if (admitted) {
+      if (admitted || temporal) {
         if (download?.source !== ordinary.source || download.optimize !== optimize) {
-          const standalone = compiler.compile(ordinary.source,{inputs,optimize});
+          const standalone = loaded.compiler.compile(ordinary.source,{inputs,optimize});
           if (standalone.status === 'error') throw Error(standalone.error);
           download = {source:ordinary.source,optimize,artifact:standalone};
         }
@@ -231,14 +284,15 @@ async function receive(event) {
         timings.execute = performance.now() - execution;
         if (result.status === 'executing') send({ result: diagnostic(result), timings });
         else terminal = result;
-      }, {stdin, onBytes:streamHistory?.output, imports:{...gpu?.imports,...streamHistory?.imports}});
-      send({...finishStream(terminal),result:diagnostic(terminal), graphicsFrame:await finishGraphics(terminal), timings});
+      }, {stdin, onBytes:temporal ? programRecording.capture : streamHistory?.output, imports:{...gpu?.imports,...streamHistory?.imports,...(temporal && programRecording.imports)}});
+      send({...finishStream(terminal),result:finish(diagnostic(terminal)), graphicsFrame:await finishGraphics(terminal), timings});
     }
   } catch (error) {
     try { await finishGraphics(); }
     catch (cleanup) { send({error:error.message + '\n' + cleanup.message,timings}); return; }
     send({ error: error.message, timings });
   } finally {
+    if (temporal) programRecording?.discard();
     if (recording) { streamHistory.close(); streamHistory = undefined; }
     if (handle) tower.destroyExecution(handle);
   }

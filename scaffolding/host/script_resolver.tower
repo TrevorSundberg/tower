@@ -1,4 +1,7 @@
 import tower;
+import .compiler.format_types;
+import .compiler.format_api;
+import script_program_cache;
 import .library.vector;
 import script_inputs;
 import script_entry;
@@ -20,6 +23,7 @@ import .library.work_budget_types;
 extern fn driver_resource_root(out: ByteBuffer*, executable: u8*): bool;
 extern fn syntax_baseline_install(world: void*, environment: void*, source: u8*, foundation: bool, diagnostic: SyntaxVersionDiagnostic*): bool;
 extern fn work_thread_open_named(argument: void*, posix_entry: u8*, windows_entry: u8*): void*;
+extern fn format_script_program(out: FormatResult*, root: void*): u8*;
 extern fn work_thread_close(thread: void*): void;
 
 // A paired resolver lends its installed world to one joined worker at a time.
@@ -36,13 +40,15 @@ struct ScriptGeneration {
     inputs: ScriptInputs;
     program: ExecutionSession;
     image: TemporalGuestImage;
-    entry: usize;
+    entry: usize; prebuilt: bool;
 }
 
 var ScriptInstaller: type = function(bool, TemporalGuestCatalog*, ScriptGeneration*, TemporalGuestRevision*);
 
 struct ScriptRejection { inputs: ScriptInputs; diagnostic: ByteBuffer; }
+enum ScriptContract: u8 { ByteEntry, Program, RecordedProgram }
 struct ScriptLoad {
+    contract: ScriptContract;
     retain_frontend: bool; frontend: ScriptFrontend*;
     offered: ScriptInputs; cached_rejection: bool; calls: usize;
     path: u8*; resources: u8*; previous: ScriptInputs*;
@@ -56,7 +62,7 @@ struct ScriptLoad {
 struct ScriptResolver {
     source: ByteBuffer; resources: ByteBuffer; catalog: TemporalGuestCatalog;
     active: ScriptGeneration*; owner: TemporalGuestOwner; worker: void*; load: ScriptLoad;
-    install: ScriptInstaller;
+    install: ScriptInstaller; contract: ScriptContract;
     compilations: usize;
     failed_reads: ScriptInputs;
     rejected: ScriptRejection;
@@ -190,6 +196,11 @@ fn script_compile(load: ScriptLoad*, g: ScriptGeneration*): bool {
     if load.retain_frontend { frontend_modules_cache_observer(request.modules, script_read_mark, script_read_rewind); }
     defer { if load.retain_frontend { frontend_modules_cache_observer(request.modules, null, null); } }
     var source = &request.text[DriverSourceText];
+    if load.contract == ScriptContract.RecordedProgram {
+        var cache = program_cached_load(&g.program, request.modules, load.path, load.resources, &load.offered, &g.inputs);
+        if cache == ProgramCacheStatus.Ready { g.prebuilt = true; return !g.inputs.failed; }
+        if cache == ProgramCacheStatus.Failed { driver_error("Cannot verify recorded script package: ", load.path); return false; }
+    }
     load.compiled = true;
     if !execution_session_compile(&g.program, source.data, source.length, convert(u32, sizeof(usize)), request.modules) {
         var reason = g.program.error.data ?? "Cannot compile script";
@@ -202,6 +213,18 @@ fn script_compile(load: ScriptLoad*, g: ScriptGeneration*): bool {
         return false;
     }
     if g.inputs.failed { driver_error("Cannot retain a consistent script input snapshot: ", load.path); return false; }
+    if load.contract == ScriptContract.Program { return true; }
+    if load.contract == ScriptContract.RecordedProgram {
+        var image: FormatResult = {checked: true, budget: g.program.machine.budget, ..default};
+        defer format_dispose(&image);
+        var diagnostic = format_script_program(&image, g.program.program.root);
+        if diagnostic != null { driver_error(diagnostic, ""); return false; }
+        if !execution_session_compile(&g.program, image.text.data, image.text.length,
+            convert(u32, sizeof(usize)), request.modules) {
+            driver_error("Cannot check recorded Foundation: ", g.program.error.data ?? "resource failure"); return false;
+        }
+        return !g.inputs.failed;
+    }
     var reason = script_find_checked_entry(&g.program, request.modules, request.source_path.data, &g.entry);
     if reason != null {
         if !driver_text(&load.diagnostic, load.path) || !driver_text(&load.diagnostic, ": ")
@@ -251,7 +274,7 @@ fn script_begin_owned(r: ScriptResolver*, offered: ScriptInputs*): bool {
 fn script_begin_frontend(r: ScriptResolver*, offered: ScriptInputs*, retain: bool, frontend: ScriptFrontend*): bool {
     if r.catalog.namespace_id == 0 || r.worker != null || offered.failed { return false; }
     script_inputs_close(&r.failed_reads);
-    r.load = { retain_frontend: retain, frontend: frontend, offered: *offered, path: r.source.data, resources: r.resources.data, ..default };
+    r.load = { contract: r.contract, retain_frontend: retain, frontend: frontend, offered: *offered, path: r.source.data, resources: r.resources.data, ..default };
     *offered = default;
     if r.active != null { r.load.previous = &r.active.inputs; }
     if r.rejected.diagnostic.length != 0 { r.load.rejected = &r.rejected; }
@@ -344,7 +367,7 @@ fn script_close(r: ScriptResolver*): bool {
     bytes_dispose(&r.load.diagnostic);
     script_inputs_close(&r.failed_reads);
     script_clear_rejection(&r.rejected);
-    if r.active != null && !temporal_guest_close(&r.owner) { return false; }
+    if r.owner.image != null && !temporal_guest_close(&r.owner) { return false; }
     script_dispose_generation(r.active);
     bytes_dispose(&r.source); bytes_dispose(&r.resources);
     *r = default;

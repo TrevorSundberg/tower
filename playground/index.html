@@ -42,7 +42,6 @@
       <aside class="project-panel panel" aria-label="Project files">
         <div class="panel-heading"><label for="project-kind">Project</label><select id="project-kind" aria-label="Project"></select></div>
         <nav id="file-tree" aria-label="Files"></nav>
-        <small id="script-source-status" role="status" hidden></small>
         <div class="project-actions"><button id="new-file" class="quiet">New file</button><button id="rename-file" class="quiet" disabled>Rename</button><button id="delete-file" class="quiet" disabled>Delete</button><button id="move-file-up" class="quiet" title="Compile this file earlier" disabled>Earlier</button></div>
         <details id="earlier-projects" hidden><summary>Earlier saved projects</summary></details>
         <span id="project-storage" role="status">Loading projects...</span>
@@ -70,21 +69,24 @@
     <section id="execution-panel" class="execution-panel panel" aria-label="Program execution">
       <div class="panel-heading execution-heading">
         <div class="execution-title"><strong>Instructions &amp; results</strong><span id="execution-status" role="status" aria-live="polite">Ready</span></div>
-        <div class="execution-controls"><details id="build-targets" class="target-picker"><summary>Targets</summary><div class="target-menu"><div id="target-options"></div><label title="LLVM O2 optimization for C, native, WebAssembly and the fast interpreter. Unchecked emits unoptimized C and uses the fast interpreter's debug lowering profile."><input id="optimize" type="checkbox" checked> Optimize with LLVM (O2)</label><label><input id="trace-source" type="checkbox"> Trace Graph execution</label><label title="Carry source comments into Tower instructions, C and reconstructed bytecode. Optimized output retains comments at module scope."><input id="preserve-comments" type="checkbox" checked> Preserve source comments</label></div></details><label class="auto-execute"><input id="auto-execute" type="checkbox" checked> Auto execute</label><button id="execute" disabled>Execute</button><button id="cancel-execution" disabled>Cancel</button></div>
+        <div class="execution-controls"><details id="build-targets" class="target-picker"><summary>Targets</summary><div class="target-menu"><div id="target-options"></div><label title="LLVM O2 optimization for C, native, WebAssembly and the fast interpreter. Unchecked emits unoptimized C and uses the fast interpreter's debug lowering profile."><input id="optimize" type="checkbox" checked> Optimize with LLVM (O2)</label><label><input id="record-script" type="checkbox" checked> Record ordinary script calls</label><label><input id="trace-source" type="checkbox"> Trace Graph execution</label><label title="Carry source comments into Tower instructions, C and reconstructed bytecode. Optimized output retains comments at module scope."><input id="preserve-comments" type="checkbox" checked> Preserve source comments</label></div></details><label class="auto-execute"><input id="auto-execute" type="checkbox" checked> Auto execute</label><button id="execute" disabled>Execute</button><button id="cancel-execution" disabled>Cancel</button></div>
       </div>
       <div id="source-trace" hidden>
         <label>Graph invocation <select id="trace-call"></select></label>
         <output id="trace-status"></output><output id="trace-detail" aria-live="polite"></output>
       </div>
-      <section id="script-controls" hidden aria-label="Retained script">
-        <label>Script (bundled Checked Fast runtime) <select id="script-path"></select></label>
-        <output id="script-result" role="status"></output>
-      </section>
+
       <pre id="project-output" role="log" aria-label="Project output" hidden></pre>
       <div class="execution-body"></div>
     </section>
     <div id="diagnostic" class="diagnostic" role="alert" hidden><span class="error-icon" aria-hidden="true">!</span><div><strong>Unable to continue</strong><p id="error-message"></p></div></div>
-    <footer class="statusbar"><details id="timing-details"><summary>Details</summary><div class="timing-popover"><div class="status-summary"><span id="status">Loading Tower…</span><span id="revision"></span><span id="steps"></span></div><div id="run-receipt" class="status-summary" aria-label="Latest execution"><span id="compiler-inputs"></span><span id="wasm-build"></span><span id="guest-run"></span></div><div id="timings" class="timings" aria-label="Compilation and execution timings"></div></div></details><span id="build-status" role="status" aria-live="polite"></span><button id="clear-link-files" hidden>Clear link files</button><a href="./THIRD-PARTY-NOTICES.txt" target="_blank" rel="noopener">Notices</a></footer>
+    <footer class="statusbar"><details id="timing-details"><summary>Details</summary><div class="timing-popover"><div class="status-summary"><span id="status">Loading Tower…</span><span id="revision"></span><span id="steps"></span></div><div id="run-receipt" class="status-summary" aria-label="Latest execution"><span id="compiler-inputs"></span><span id="wasm-build"></span><span id="guest-run"></span></div>
+      <section id="script-controls" hidden aria-label="Retained script">
+        <label>Script input <select id="script-path"></select></label>
+        <output id="script-result"></output>
+      </section>
+        <small id="script-source-status" hidden></small>
+<div id="timings" class="timings" aria-label="Compilation and execution timings"></div></div></details><span id="build-status" role="status" aria-live="polite"></span><button id="clear-link-files" hidden>Clear link files</button><a href="./THIRD-PARTY-NOTICES.txt" target="_blank" rel="noopener">Notices</a></footer>
   </main>
   <noscript>This playground needs JavaScript to host Tower’s WebAssembly module.</noscript>
 </body>

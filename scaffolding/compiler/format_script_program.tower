@@ -1,0 +1,187 @@
+import format_foundation;
+import format;
+import format_types;
+import format_storage;
+import foundation_types;
+import foundation_tags;
+import .library.sha256;
+import tower;
+
+// Independent root effects share no mutable guest storage. Compiler-created
+// address temporaries for scalar local assignments live in the caller's frame.
+fn script_scalar(t: FoundationType*): bool {
+    return t.pointers == 0 && t.record == null && t.scalar != SType && t.scalar != SFunction;
+}
+
+fn script_local_address(f: FormatEngine*, entity: void*): bool {
+    if entity == null { return false; }
+    var n = format_foundation(f, entity);
+    if n.kind != KAddress { return false; }
+    var ref = format_foundation(f, n.value);
+    return ref.kind == KOperand && !ref.constant && ref.binding != null && script_scalar(&ref.type)
+        && !format_foundation(f, ref.binding).global;
+}
+
+fn script_local_load(f: FormatEngine*, entity: void*): bool {
+    var pointer = format_foundation(f, entity);
+    if pointer.kind != KOperand || pointer.binding == null { return false; }
+    var local = format_foundation(f, pointer.binding);
+    return local.kind == KDeclare && !local.global && script_local_address(f, local.value);
+}
+
+fn script_validate_write(f: FormatEngine*, call: FoundationNode*, callee: FoundationNode*): u8* {
+    if format_name_is(&callee.name, "platform_read") { return "Script replay cannot track stdin reads across output rows. Use plain execution."; }
+    if !format_name_is(&callee.name, "platform_write") || call.items.length != 3 || callee.parameters.length != 3 {
+        return "Script replay admits only platform_write on stdout";
+    }
+    var stream = format_foundation(f, callee.parameters.data[0]).type;
+    var buffer = format_foundation(f, callee.parameters.data[1]).type;
+    var length = format_foundation(f, callee.parameters.data[2]).type;
+    if callee.type.scalar != SI64 || !script_scalar(&callee.type) || stream.scalar != SU32 || !script_scalar(&stream)
+        || length.scalar != SUSize || !script_scalar(&length) || buffer.scalar != SU8 || buffer.pointers != 1 || buffer.record != null {
+        return "Script replay requires platform_write(u32, u8*, usize): i64";
+    }
+    var fd = format_foundation(f, call.items.data[0]); var data = format_foundation(f, call.items.data[1]);
+    var size = format_foundation(f, call.items.data[2]);
+    return fd.kind == KOperand && fd.constant && fd.bits == 1 && data.kind == KString && size.kind == KOperand
+        && size.constant && size.bits <= convert(u64, data.name.length) ? null : "Script replay needs a bounded literal write to stdout";
+}
+
+struct ScriptLocals { root: FoundationNode*; begin: usize; end: usize; }
+fn script_validate(f: FormatEngine*, entity: void*, locals: ScriptLocals): u8* {
+    if entity == null { return null; }
+    var n = format_foundation(f, entity);
+    if n.kind == KCall {
+        if n.value != null || n.binding == null { return "Script replay requires a direct call"; }
+        var callee = format_foundation(f, n.binding);
+        if callee.external { return script_validate_write(f, n, callee); }
+    }
+    if n.kind == KDeclare {
+        if n.value == null { return "Script replay requires initialized locals"; }
+        if n.type.pointers != 0 {
+            if script_local_address(f, n.value) { return null; }
+            var initializer = format_foundation(f, n.value);
+            if initializer.kind == KAddress { return "Script replay cannot take the address of shared or non-scalar storage"; }
+            if initializer.kind == KAllocate || initializer.kind == KReallocate { return "Script replay cannot record heap allocation"; }
+            return "Script replay cannot retain a pointer local";
+        }
+    }
+    if n.kind == KLoad {
+        return script_local_load(f, n.value) ? null : "Script replay requires a local scalar load or store";
+    }
+    if n.kind == KOperand && !n.constant && format_foundation(f, n.binding).global {
+        var local = false;
+        for (var i = locals.begin; i < locals.end; i++) {
+            if locals.root.items.data[i] == n.binding { local = true; break; }
+        }
+        if !local { return "Script replay cannot read a binding from another output row"; }
+    }
+    if !(n.kind == KCall || n.kind == KDeclare || n.kind == KOperand || n.kind == KAssign || n.kind == KBinary
+        || n.kind == KConvert || n.kind == KBits || n.kind == KBlock || n.kind == KLoop || n.kind == KIf
+        || n.kind == KBreak || n.kind == KContinue || n.kind == KReturn || n.kind == KPrint || n.kind == KTrap) {
+        if n.kind == KAllocate || n.kind == KReallocate || n.kind == KFree { return "Script replay cannot record heap allocation or release"; }
+        if n.kind == KFill || n.kind == KCopy { return "Script replay cannot record bulk memory writes"; }
+        if n.kind == KFunctionReference { return "Script replay cannot retain a function reference"; }
+        if n.kind == KAddress { return "Script replay cannot expose an address"; }
+        if n.kind == KString { return "Script replay accepts string literals in bounded stdout writes"; }
+        if n.kind == KIndex || n.kind == KField { return "Script replay cannot track array or field addresses"; }
+        return "Script replay requires scalar structured control flow";
+    }
+    if !script_scalar(&n.type) { return "Script replay requires scalar values"; }
+    var children: void*[6] = {n.left, n.right, n.value, n.target, n.body, n.otherwise};
+    for (var i: usize = 0; i < sizeof(decltype(children)) / sizeof(void*); i++) {
+        var reason = script_validate(f, children[i], locals); if reason != null { return reason; }
+    }
+    foreach (var item in &n.items) {
+        var reason = script_validate(f, item, locals); if reason != null { return reason; }
+    }
+    return null;
+}
+
+// Lowering can introduce root temporaries between a call and its print.
+// Put initializers in the same lexical row as their consuming statement.
+fn script_row_end_index(f: FormatEngine*, root: FoundationNode*, begin: usize): usize {
+    var end = begin;
+    while end < root.items.length && format_foundation(f, root.items.data[end]).kind == KDeclare { end++; }
+    if end == root.items.length { return end; }
+    var kind = format_foundation(f, root.items.data[end]).kind;
+    return kind == KType || kind == KFunction ? end : end + 1;
+}
+
+// Each entry is keyed by the canonical checked operation, including resolved
+// callees. Scalar admission excludes mutable root bindings and layout-dependent
+// aggregates. The caller fixes the target, compiler and numeric policy per owner.
+export fn format_script_program(out: FormatResult*, root: void*): u8* {
+    var f: FormatEngine = {result: out, type_scope: root, ..default};
+    var program = format_foundation(&f, root);
+    format_text(&f, "import foundation_syntax;\n");
+    format_text(&f, "extern fn tower_script_code(id: integer_type(32, 0), digest: integer_type(8, 0)*): empty_type();\n");
+    format_text(&f, "extern fn tower_script_row(id: integer_type(32, 0)): boolean_type();\n");
+    format_text(&f, "extern fn tower_script_enter(id: integer_type(32, 0)): empty_type();\n");
+    // A type alias can keep its canonical spelling while changing width.
+    // Include all type definitions and foreign declarations in every identity.
+    var ambient: Sha256; sha256_init(&ambient);
+    for (var i: usize = 0; i < program.items.length; i++) {
+        var item = program.items.data[i]; var n = format_foundation(&f, item);
+        if n.kind != KType && !(n.kind == KFunction && (n.external || n.type.scalar == SType)) { continue; }
+        var definition: FormatResult = default; format_storage_child(&definition, out);
+        defer format_dispose(&definition);
+        var key = f; key.type_prefix = i; key.result = &definition;
+        format_statement(&key, item);
+        if definition.failed || !sha256_update(&ambient, definition.text.data, definition.text.length) {
+            out.failed = true; return "Cannot register script type and ABI inputs";
+        }
+    }
+    for (var i: usize = 0; i < program.items.length; i++) {
+        var item = program.items.data[i];
+        var n = format_foundation(&f, item);
+        f.type_prefix = i;
+        var end = i + 1;
+        if n.kind == KType { format_statement(&f, item); continue; }
+        if n.kind == KFunction {
+            if format_name_is(&n.name, "tower_script_row") || format_name_is(&n.name, "tower_script_enter")
+                || format_name_is(&n.name, "tower_script_code") { return "Reserved script observation symbol"; }
+            if n.external || n.type.scalar == SType { format_statement(&f, item); continue; }
+            if n.attributes.length != 0 { return "Script replay requires unattributed functions"; }
+            if !script_scalar(&n.type) { return "Script replay requires a scalar function result"; }
+            foreach (var p in &n.parameters) {
+                if !script_scalar(&format_foundation(&f, p).type) { return "Script replay requires scalar parameters. Pointer inputs, including stdin buffers, require plain execution."; }
+            }
+        } else { end = script_row_end_index(&f, program, i); }
+        var identity: FormatResult = default; format_storage_child(&identity, out);
+        defer format_dispose(&identity);
+        var key = f; key.result = &identity;
+        for (var j = i; j < end; j++) {
+            var op = program.items.data[j];
+            var reason = script_validate(&f, n.kind == KFunction ? n.body : op,
+                init(ScriptLocals) {root: program, begin: i, end: end});
+            if reason != null { return reason; }
+            format_statement(&key, op);
+        }
+        if identity.failed { out.failed = true; return "Cannot format script code identity"; }
+        var hash = ambient;
+        if !sha256_update(&hash, identity.text.data, identity.text.length) { out.failed = true; return "Script code identity too large"; }
+        var digest = sha256_finish(&hash);
+        var hex: u8[Sha256DigestBytes * 2 + 1]; sha256_hex(&digest, &hex[0]);
+        // Register all identities before the first root is selected, even when
+        // a declaration follows its first use in the input.
+        format_text(&f, "tower_script_code("); format_unsigned(&f, convert(u64, i));
+        format_text(&f, ", '"); format_text(&f, &hex[0]); format_text(&f, "');\n");
+        if n.kind == KFunction {
+            format_function_header(&f, item, n);
+            format_text(&f, " {\ntower_script_enter("); format_unsigned(&f, convert(u64, i)); format_text(&f, ");\n");
+            format_block(&f, n.body); format_text(&f, "\n}\n");
+        }
+        i = end - 1;
+    }
+    for (var i: usize = 0; i < program.items.length; i++) {
+        var item = program.items.data[i]; var n = format_foundation(&f, item);
+        if n.kind == KType || n.kind == KFunction { continue; }
+        f.type_prefix = i;
+        format_text(&f, "if tower_script_row("); format_unsigned(&f, convert(u64, i)); format_text(&f, ") {\n");
+        var end = script_row_end_index(&f, program, i);
+        for (var j = i; j < end; j++) { format_statement(&f, program.items.data[j]); }
+        format_text(&f, "}\n"); i = end - 1;
+    }
+    return out.failed ? "Cannot allocate script program image" : null;
+}

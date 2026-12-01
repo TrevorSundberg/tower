@@ -1,0 +1,127 @@
+import tower;
+import vector;
+import bytes_interface;
+import bytes_types;
+
+var ScriptProgramOutputLimit: usize = 65536;
+var ScriptKeyBytes: usize = 64;
+struct ScriptCodeKey { bytes: u8[ScriptKeyBytes]; present: bool; }
+struct ScriptOutputRow {
+    reads: vector(u32); output: ByteBuffer; begin: usize; end: usize;
+    reused: bool; entries: usize;
+}
+struct ScriptRecording { keys: vector(ScriptCodeKey); rows: vector(ScriptOutputRow); }
+struct ScriptProgram {
+    published: ScriptRecording; candidate: ScriptRecording; generation: u64;
+    pending: bool; failed: bool; fresh: bool;
+}
+
+fn script_recording_close(r: ScriptRecording*): void {
+    foreach (var &row in &r.rows) {
+        vector_dispose(&row.reads); bytes_dispose(&row.output);
+    }
+    vector_dispose(&r.rows); vector_dispose(&r.keys);
+}
+export fn script_program_open(): ScriptProgram* {
+    var p = alloc(ScriptProgram, 1);
+    if p != null { *p = default; }
+    return p;
+}
+export fn script_program_discard(p: ScriptProgram*): void {
+    script_recording_close(&p.candidate);
+    p.pending = false; p.failed = false;
+}
+export fn script_program_close(p: ScriptProgram*): void {
+    script_program_discard(p); script_recording_close(&p.published); free(p);
+}
+export fn script_program_begin(p: ScriptProgram*, fresh: bool): bool {
+    if p.pending || p.generation == ~convert(u64, 0) { return false; }
+    p.pending = true; p.fresh = fresh; return true;
+}
+export fn script_program_key(p: ScriptProgram*, id: u32, hex: u8*): bool {
+    if !p.pending || p.failed { return false; }
+    var keys = &p.candidate.keys; var at = convert(usize, id);
+    if hex == null || p.candidate.rows.length != 0 || at + 1 <= at || at < keys.length
+        || !vector_reserve(keys, at + 1) { p.failed = true; return false; }
+    while keys.length <= at { keys.data[keys.length] = default; keys.length++; }
+    var key = &keys.data[at]; key.present = true;
+    copy(&key.bytes[0], hex, ScriptKeyBytes);
+    return true;
+}
+fn script_key_equal(a: ScriptRecording*, b: ScriptRecording*, id: u32): bool {
+    var i = convert(usize, id);
+    if i >= a.keys.length || i >= b.keys.length { return false; }
+    var left = &a.keys.data[i]; var right = &b.keys.data[i];
+    if !left.present || !right.present { return false; }
+    for (var k: usize = 0; k < ScriptKeyBytes; k++) { if left.bytes[k] != right.bytes[k] { return false; } }
+    return true;
+}
+export fn script_program_enter(p: ScriptProgram*, id: u32): bool {
+    var c = &p.candidate;
+    if !p.pending || p.failed || c.rows.length == 0 || convert(usize, id) >= c.keys.length
+        || !c.keys.data[id].present { p.failed = true; return false; }
+    var row = &c.rows.data[c.rows.length - 1];
+    if row.reused { p.failed = true; return false; }
+    row.entries++;
+    foreach (var read in &row.reads) { if read == id { return true; } }
+    if !vector_push(&row.reads, id) { p.failed = true; return false; }
+    return true;
+}
+fn script_row_end(rows: vector(ScriptOutputRow)*, offset: usize): bool {
+    if rows.length == 0 { return offset == 0; }
+    var row = &rows.data[rows.length - 1];
+    row.end = offset;
+    return offset >= row.begin && (!row.reused || offset == row.begin);
+}
+// -1 refuses a malformed or unallocatable recording, zero skips the row.
+export fn script_program_select(p: ScriptProgram*, id: u32, offset: usize): i32 {
+    var c = &p.candidate; var old = &p.published;
+    var at = c.rows.length;
+    if !p.pending || p.failed || convert(usize, id) >= c.keys.length || !c.keys.data[id].present
+        || !script_row_end(&c.rows, offset) || !vector_reserve(&c.rows, at + 1) { p.failed = true; return -1; }
+    var row = &c.rows.data[at]; *row = {begin: offset, ..default}; c.rows.length++;
+    if !p.fresh && at < old.rows.length {
+        var previous = &old.rows.data[at];
+        var same = previous.reads.length != 0 && previous.reads.data[0] == id;
+        foreach (var read in &previous.reads) {
+            if !script_key_equal(old, c, read) { same = false; break; }
+        }
+        if same { row.reused = true; return 0; }
+    }
+    if !vector_push(&row.reads, id) { p.failed = true; return -1; }
+    return 1;
+}
+export fn script_program_commit(p: ScriptProgram*, output: u8*, length: usize): bool {
+    var c = &p.candidate;
+    if !p.pending || p.failed || (length != 0 && output == null) || !script_row_end(&c.rows, length) { return false; }
+    var total: usize = 0;
+    for (var i: usize = 0; i < c.rows.length; i++) {
+        var r = &c.rows.data[i];
+        var size = r.reused ? p.published.rows.data[i].output.length : r.end - r.begin;
+        if size > ScriptProgramOutputLimit - total { p.failed = true; return false; }
+        total += size;
+    }
+    // All fallible copies finish before transferring even one published row.
+    for (var i: usize = 0; i < c.rows.length; i++) {
+        var r = &c.rows.data[i];
+        if !r.reused && r.end > r.begin && !bytes_append(&r.output, &output[r.begin], r.end - r.begin) {
+            p.failed = true; return false;
+        }
+    }
+    for (var i: usize = 0; i < c.rows.length; i++) {
+        if c.rows.data[i].reused {
+            var previous = &p.published.rows.data[i]; c.rows.data[i] = *previous;
+            c.rows.data[i].reused = true; c.rows.data[i].entries = 0; *previous = default;
+        }
+    }
+    script_recording_close(&p.published);
+    p.published = *c; *c = default; p.generation++; p.pending = false;
+    return true;
+}
+export fn script_program_generation(p: ScriptProgram*): u64 { return p.generation; }
+export fn script_program_output_limit(): usize { return ScriptProgramOutputLimit; }
+export fn script_program_rows(p: ScriptProgram*): usize { return p.published.rows.length; }
+export fn script_program_output(p: ScriptProgram*, i: usize): u8* { return p.published.rows.data[i].output.data; }
+export fn script_program_length(p: ScriptProgram*, i: usize): usize { return p.published.rows.data[i].output.length; }
+export fn script_program_entries(p: ScriptProgram*, i: usize): usize { return p.published.rows.data[i].entries; }
+export fn script_program_reused(p: ScriptProgram*, i: usize): bool { return p.published.rows.data[i].reused; }

@@ -1,0 +1,82 @@
+import tower;
+import library.testing;
+import library.script_import;
+import library.script_application;
+
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fwrite(data: u8*, size: usize, count: usize, file: void*): usize;
+extern fn fclose(file: void*): i32;
+extern fn strcmp(a: u8*, b: u8*): i32;
+extern fn strlen(s: u8*): usize;
+extern fn memcmp(a: u8*, b: u8*, size: usize): i32;
+extern fn printf(format: u8*, generation: u64, row: usize, entries: usize, reused: i32, prebuilt: i32): i32;
+extern fn puts(s: u8*): i32;
+
+fn save(path: u8*, source: u8*): void {
+    var f = fopen(path, "wb"); assert(f != null);
+    var size = strlen(source); assert(fwrite(source, 1, size, f) == size && fclose(f) == 0);
+}
+fn check_row(app: ScriptApplication*, i: usize, wanted: u8*, entries: usize, reused: bool): u8* {
+    var row: ScriptApplicationOutput;
+    assert(script_application_output(app, i, &row) && row.length == strlen(wanted));
+    assert(memcmp(row.data, wanted, row.length) == 0 && row.entries == entries && row.reused == reused);
+    printf("generation=%llu row=%zu entered=%zu reuse=%d prebuilt=%d\n", app.generation, i, row.entries,
+        convert(i32, row.reused), convert(i32, app.prebuilt));
+    return row.data;
+}
+fn fresh(module: ScriptModule*, wanted: u8*): void {
+    var app = script_application_open(module, false); assert(app != null && app.compilations == 0);
+    defer script_application_close(app);
+    for (var i = 0; i < 2; i++) {
+        assert(script_application_begin(app) && script_application_finish(app));
+        assert(app.compilations == 1 && app.rows == 1);
+        check_row(app, 0, wanted, 0, false);
+    }
+}
+fn run(): void {
+    script import "program.tower" as program;
+    var app = script_application_open(&program, true); assert(app != null && app.compilations == 0);
+    defer script_application_close(app);
+    assert(script_application_begin(app) && !script_application_begin(app) && script_application_finish(app));
+    assert(app.generation == 1 && app.rows == 3 && app.prebuilt && app.compilations == 0);
+    var first = check_row(app, 0, "10\n", 1, false);
+    check_row(app, 1, "21\n7\n", 5, false);
+    var last = check_row(app, 2, "9\n", 1, false);
+    assert(script_application_begin(app) && script_application_finish(app) && app.generation == 1 && app.compilations == 0);
+    assert(check_row(app, 0, "10\n", 0, true) == first);
+    check_row(app, 1, "21\n7\n", 0, true);
+    fresh(&program, "10\n21\n7\n9\n");
+    var path = "imports/bonus.tower";
+    var original = "import tower;\n\nfn bonus(x: i32): i32 { print(21); return x + 2; }\n";
+    var changed = "import tower; fn bonus(x:i32):i32 { if x == 2 { print(88); } return 5; }";
+    defer save(path, original);
+    save(path, changed);
+    assert(script_application_begin(app));
+    // The coordinator reads the published row while the worker checks the edit.
+    assert(check_row(app, 0, "10\n", 0, true) == first && script_application_finish(app));
+    assert(app.generation == 2 && !app.prebuilt && app.compilations == 1);
+    assert(check_row(app, 0, "10\n", 0, true) == first);
+    check_row(app, 1, "9\n", 5, false); assert(check_row(app, 2, "9\n", 0, true) == last);
+    fresh(&program, "10\n9\n9\n");
+    save(path, "import tower; fn bonus(x:i32):i32 { return unknown; }");
+    assert(script_application_begin(app) && !script_application_finish(app) && app.generation == 2);
+    assert(check_row(app, 2, "9\n", 0, true) == last);
+    save(path, "import tower; fn bonus(x:i32):i32 { print(999); return 10 / (x-1); }");
+    assert(script_application_begin(app) && !script_application_finish(app) && app.generation == 2);
+    check_row(app, 1, "9\n", 5, false);
+    save(path, original);
+    assert(script_application_begin(app) && script_application_finish(app) && app.generation == 3 && app.prebuilt);
+    assert(check_row(app, 0, "10\n", 0, true) == first && check_row(app, 2, "9\n", 0, true) == last);
+    check_row(app, 1, "21\n7\n", 5, false); fresh(&program, "10\n21\n7\n9\n");
+    var dormant_path = "imports/dormant.tower";
+    defer save(dormant_path, "import tower;\n\nfn dormant(x: i32): i32 { return x + 7; }\n");
+    save(dormant_path, "import tower; fn dormant(x:i32):i32 { return x + 5; }");
+    assert(script_application_begin(app) && script_application_finish(app));
+    assert(check_row(app, 0, "10\n", 0, true) == first);
+    check_row(app, 1, "21\n7\n", 0, true);
+    assert(check_row(app, 2, "9\n", 0, true) == last);
+    fresh(&program, "10\n21\n7\n9\n");
+    assert(script_application_begin(app)); // close joins and discards this load
+}
+run();
+puts("ordinary script program checks passed");

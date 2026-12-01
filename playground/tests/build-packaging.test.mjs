@@ -38,6 +38,9 @@ test('deployment bundles remove stale backends, require complete packs and check
     await put('build/browser-wasi/script_watch.wasm');
     await put('build/browser-wasi/stream_history.wasm');
     await put('build/browser-wasi/script_runtime.wasm');
+    const fixtureHash = createHash('sha256').update('fixture').digest('hex');
+    await put('build/browser-wasi/script_program.json',
+      JSON.stringify({graphHash:fixtureHash,runtimeHash:fixtureHash,recorderHash:fixtureHash}));
     await put('build/browser-wasi-threads/tower.wasm');
     await put('build/browser-wasi-llvm/tower-llvm.wasm');
     await put('build/browser-wasi-llvm/tower-cross.wasm');
@@ -100,8 +103,14 @@ test('deployment bundles remove stale backends, require complete packs and check
     assert.equal(stdin?.runtime, 'program');
     assert.equal(stdin?.stdin, 'Hello, Tower!\n');
     assert.deepEqual(stdin.files.map(file => file.path), ['main.tower']);
+    assert.equal(catalog.find(p => p.id === 'example:base64').name, 'Temporal Base64');
     assert.deepEqual(catalog.filter(p => p.temporalInput).map(p => p.id), ['example:base64']);
     assert.deepEqual(catalog.find(p => p.id === 'example:base64').files.map(f => f.path), ['main.tower']);
+    const script = catalog.find(project => project.id === 'example:script_import');
+    for (const name of ['main.tower','scripts/score.tower','scripts/points.tower']) {
+      const expected = await readFile(path.join(fixture, 'scaffolding/examples/editable_program', name), 'utf8');
+      assert.equal(script.files.find(file => file.path === name)?.text, expected);
+    }
     const projectSources = {
       stdin:['stdin/main.tower'],
       base64:['base64/main.tower'],
@@ -138,6 +147,10 @@ test('deployment bundles remove stale backends, require complete packs and check
     result = build(true, true);
     assert.notEqual(result.status, 0, 'script controls require the checked script runtime');
     assert.match(result.stderr, /script_runtime\.wasm/);
+    await put('build/browser-wasi/script_runtime.wasm', 'different compiler');
+    result = build(true, true);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /script image runtime mismatch for script_runtime\.wasm/);
     await put('build/browser-wasi/script_runtime.wasm');
     await rm(path.join(fixture, 'build/browser-wasi-threads/tower.wasm'));
     result = build(true, true);

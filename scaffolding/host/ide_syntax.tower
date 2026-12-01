@@ -28,7 +28,12 @@ fn ide_syntax_session(opaque: void*): SyntaxSession* { return bits(SyntaxSession
 extern fn compiler_node_type(node: void*, kind: u32): void*;
 
 fn ide_program_format(session: ExecutionSession*, formatted: FormatResult*): void {
+    ide_program_format_mapped(session, formatted, false);
+}
+
+fn ide_program_format_mapped(session: ExecutionSession*, formatted: FormatResult*, map_execution: bool): void {
     *formatted = default;
+    formatted.map_execution = map_execution;
     var present = session != null;
     present &&= session.program.error.length == 0;
     present &&= session.program.resource.error == WorkBudgetError.None;

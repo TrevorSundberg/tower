@@ -13,6 +13,7 @@ extern fn syntax_completion_enable(session: void*): void;
 extern fn syntax_completion_identifier(session: void*, text: u8*): bool;
 extern fn syntax_completion_accepts(session: void*, text: u8*, literal: bool): bool;
 extern fn syntax_completion_callable(session: void*): bool;
+extern fn syntax_completion_close(session: void*, type_name: u8*): u8*;
 extern fn syntax_session_lexemes(session: SyntaxSession*, result: SyntaxHighlights*): bool;
 
 extern fn frontend_session_scan_choice_tests(version: SyntaxVersion*): void;
@@ -39,6 +40,9 @@ fn frontend_session_scan_tests(): void {
     frontend_world_check(syntax_get_error(session)[0] != 0);
     frontend_world_check(syntax_completion_accepts(session, ")", true));
     frontend_world_check(!syntax_completion_accepts(session, ";", true));
+    syntax_reset(session, "token Number = /[0-9]+/; parse Statement = 'say' Number ';'; say", null);
+    diagnostic_revision_read(session);
+    frontend_format_text(syntax_completion_close(session, "void"), " 0 ;");
     syntax_reset(session, "parse Statement = String ';';'text'; @ 'suffix';", null);
     diagnostic_revision_read(session);
     frontend_world_check(syntax_get_error(session)[0] != 0);
