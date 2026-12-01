@@ -169481,3 +169481,16 @@ those release objects were outside instrumentation. There is no Tower
 source UBSan profile. Scope is the native same-unit path and this fixture.
 The packet includes exact source, build commands, probe and stale controls,
 individual counters, cold products, sanitizer logs and raw timing samples.
+
+Manager review matched 5,666 manifest entries in the evidence archive
+`c686bde3790fe30a28d057c28eb1104b4120df7e06bc61ad1c6b77b9aeb4c3d7`.
+The 192 request comparisons cover the eight saves at both widths across
+the ordinary and instrumented driver configurations. Successful Foundation
+files, objects and guest stdout matched the independent CLI snapshots.
+The rejected save removed the products and reported the same source
+location and message. The six scored leaf-edit samples per configuration
+reproduced the medians above. In both widths the stale link returned
+6/4/5/7 and the edited link returned 9/4/5/7. The new public test mode
+and executable-read assertion preserve the reproducer. The experimental
+compiler patch stays in the archive. The next native trial targets the
+checked body of the downstream caller whose staged input remained 4.
