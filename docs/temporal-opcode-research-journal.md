@@ -173278,3 +173278,27 @@ integrated Git revision. Pages commit `ee0bc029fa3d8fadbbe38f7c89eceb78f60652a4`
 preserves the other asset identities. The actual browser runs and timings
 above belong to the worker builds. The HTTPS receipt at review still served
 `149172208`, which lacks the trace control.
+### Browser compiler verification across live selections (dddfae32)
+
+Host 4's accepted e91ad1d6 run measured 431 ms of candidate validation in a
+764 ms unchanged editor build. Host 11 started at f3f36a51 with the public
+14917220 compiler project, modules and support archives. Its loopback editor
+uses the checkout's HTML and bundled JavaScript. The 152 hosted asset hashes
+were checked before the overlay. An initial mixed HTML/JS launch stopped at
+a missing editor control. A timing-only observer then read the guest output
+from the wrong DOM element. The raw logs retain both attempts.
+
+On the first warmed baseline, the 25 retained objects and three selected
+reactors required zero compilation and zero linking. The 24 measured
+verification intervals took 1,020 ms. The parser and fixture setup took
+298 ms, member completion 151 ms, and Tower, LLVM and cross initialization
+111, 140 and 143 ms. All three modules were instantiated on every check.
+
+The implementation keeps one successful verification with the page's active
+link receipts. The worker compares the live module references in the same
+structured-clone message after checking every link plan. It also compares the
+worker bundle stamp (including the verification program and host adapters),
+linker generation, digest of the fetched recipe bytes, ordered verification
+resource names and texts, and browser capability settings. An input change,
+link call or missing receipt runs the original checks. Only the active build
+can publish the completed result. Reset drops it with the selected modules.

@@ -138,7 +138,29 @@ export async function linkCompiler({compiler, recipe, files, inputs, support, li
     }
   }
   const verifyStart = performance.now();
-  progress('Checking new compiler');
+  // The page sends a single structured clone of the selected modules and
+  // their last successful check. Reference equality survives within that clone.
+  // The worker bundle stamp covers the probes, fixtures and Wasm host adapters.
+  let verification, verificationReused = false;
+  if (linkInputs?.recipeHash && linkInputs.host && linkInputs.generator && !onReactor) {
+    const key = await sha256(new TextEncoder().encode(JSON.stringify([
+      linkInputs.host, linkInputs.generator, linkInputs.recipeHash, globalThis.crossOriginIsolated,
+      globalThis.navigator?.hardwareConcurrency, typeof SharedArrayBuffer, Object.entries(grammar),
+    ])));
+    const previous = linkInputs.verification;
+    verificationReused = calls.length === 0 && key === previous?.key &&
+      Object.entries(modules).every(([name, module]) => module === previous.modules?.[name]);
+    verification = {key,modules};
+  }
+  if (!verificationReused) {
+    progress('Checking new compiler');
+    await verifyCompiler(modules,recipe,grammar);
+  }
+  return {modules, hashes, sizes, links, verification, linkStats:{calls,retainedBytes,verificationReused,
+    prepareAndLinkMs:verifyStart-linkStart, verifyMs:performance.now()-verifyStart}};
+}
+
+async function verifyCompiler(modules, recipe, grammar) {
   for (const [name, reactor] of Object.entries(recipe.reactors)) {
     const exported = new Set(WebAssembly.Module.exports(modules[name]).map(item => item.name));
     for (const symbol of reactor.exports) if (!exported.has(symbol)) throw new Error(name+' reactor is missing export '+symbol);
@@ -220,6 +242,4 @@ export async function linkCompiler({compiler, recipe, files, inputs, support, li
   const cross = await loadLLVM(modules.cross, undefined, grammar.foundation, undefined, grammar.bedrock, {tower:grammar.tower,builtins:grammar});
   const native = cross.compile(foundation,{emit:'object',target:'x86_64-unknown-linux-gnu'});
   if (native.status === 'error' || !native.object?.length) throw new Error('Candidate native target check failed: '+native.error);
-  return {modules, hashes, sizes, links, linkStats:{calls,retainedBytes,
-    prepareAndLinkMs:verifyStart-linkStart, verifyMs:performance.now()-verifyStart}};
 }
