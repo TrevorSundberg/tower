@@ -176559,3 +176559,80 @@ peak RSS was at most 111,808/111,820/113,212 KiB. These intervals measure
 execution, history completion and selected trace work, excluding compilation
 and rendering. The 126 executions returned identical expected bytes and
 group counts. No compiler algorithm was changed by this release qualification.
+
+#### Matched Pages handoff after the shader package and stdout ownership fixes
+
+The final editor build uses public main `c89fe0e0747727b3a2e9c55c36a1ff31c3f88cfc`.
+The Graph, threaded Graph and script runtime inputs came from `db5cf135`.
+The package validator changed compiler inputs at `753dc991`. On those
+inputs the pinned bootstrap rebuilt the affected script host units, both
+LLVM reactors, the compiler project, first-edit objects and script image.
+The later pane fix changed the app and its map. Comparing the last two local
+Pages candidates found changes in those two files and the deployment manifest.
+All ten JS source maps matched all 141 project and 11 dependency entries.
+The compiler project has 906 source-backed files and 26 generated files.
+Its 25 indexed objects match the recipe and the recorded sizes and hashes.
+Two successive browser compiler generations completed at two and four workers
+in 49.07 seconds wall, 146.10 seconds user CPU and 2,826,688 KiB peak RSS.
+The desktop first-edit and convergence regressions also passed on the final site.
+
+The local Pages commit is `994e7a179d19f36ccdd1720de904000f73c26a04`,
+tree `4f714fe4b99e901db3380feb5ff392a49a90610c`, with public parent
+`ab93e7eb7bec42ab8d755190a74e8ab3388126bf`. The manifest SHA-256 is
+`befc78c5a35dbae3b495bf84ffe16cff1dc1cea361297096be5f602047679553`.
+All seven target SDK files agree with the parent. Fourteen superseded
+content-addressed objects were replaced. The parent's complete provenance
+and workflow-owned receipt were retained. The verifier checked 183 served
+entries and returned empty browser-error lists for both viewports. The full
+98,209,037-byte normalized site archive has SHA-256
+`86841016e4c83bc89dc0ef5da58306257b6475a0c7d203111fc932e6a9b23fe1`.
+A fresh receiver with only the depth-one parent fetched the Pages bundle,
+passed strict Git fsck and reproduced the archive digest.
+
+On the i7-12700KF and RTX 5070 Ti, the final distribution passed 36 focused
+Playwright cases with one runner, including stock interactions, native panes,
+real Graph source coordinates, retained script callbacks, project recovery
+and browser compiler edits. Pixel 7 used Chromium emulation. With Graph,
+Fast, Wasm and all five native targets checked, switching Base64 to script
+to Bound vertex colors and back preserved the selected panes. All ten code
+documents had content after the draw. Three delivered pixels matched
+c50b39ff, 119bf5ff and 112233ff on both profiles. The stock Linux graphics
+object retained its disassembly and missing gpu_begin_frame link diagnostic.
+Final raw Graph rows, mappings, stdout and per-pane changes for both stock
+programs matched the preceding cut byte for byte after excluding timings.
+The browser tests used serial scheduling. A general 350-case run on an
+earlier distribution stopped for the advancing Pages parent after 13 passes,
+one interruption and 336 unrun cases. The two interrupted-area compiler
+regressions passed separately on the final site.
+
+All 21 selected Node cases passed with the installed Tower asset packager.
+An earlier invocation omitted its explicit path and failed when CMake
+sought /usr/lib/llvm-19/bin/clang. The packet preserves both invocations.
+The local manager-facing handoff includes the two published SDKs from
+`356557e2` and `7156c92e` with 102 and 101 verified payloads. The
+[matched Linux x64 development SDK](../distributions/tower-linux-x64-c89fe0e0.tar.gz)
+has SHA-256 `1fb9a763629b8ba29fee42b0e2c0d794c854bf736e1ab4efa6bbfeadbea71ac4`.
+The normal build_linux_x64.sh entry used the verified public pin, eight outer
+jobs and one compiler worker per unit. It took 25.10 seconds wall, 61.08
+user and 2.70 system seconds with 795,088 KiB peak RSS. A first attempt
+to bind LLVM below /usr/lib failed the launcher's toolchain check. The build
+succeeded with its supported explicit LLVM root. Packaging changed the
+ELF RUNPATH from the temporary sysroot to /usr/lib/llvm-19/lib with
+patchelf 0.14.3. After extraction all 104 payload hashes verified. The
+installed SDK built the shipped native script loader, which printed
+1/20/4/99 and then 1/20/6/99 after changing only its installed points file.
+
+The host rehashed the 07fec78f Graph and 3b991336 graphics packets.
+The manager's journal supplies the 6354d68f metadata reproduction at pin
+00cfc3fe and its independent receipt. Its coordinator digest is
+`5e78d63843971b9b8092f18e1ec13888f65f4632ef6473669b90e184447c5ee5`.
+Both corrected metadata cases passed on this candidate on both viewports.
+The live HTTPS receipt still identified 14917220. Publication and the
+post-publication HTTPS checks belong to the manager.
+
+After the editor and SDK froze, public main `24d957db` contained the
+Windows instance-index change and the Jenkins 212 mobile receipt. The
+manager assigned its browser compiler distribution to `6edf5f74`.
+The SDK and Pages build identities above stay at their frozen inputs.
+The final source delivery carries the later main and these release notes.
+Pages still pointed to `ab93e7eb` at this rebase.
