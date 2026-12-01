@@ -170,3 +170,64 @@ The editor check observes compilation, group and binding, dispatch, submission,
 queue completion and all 28 mapped bytes. It repeats after repair and after
 reopening the persisted project. An archive edited to another binding can be
 checked with `--edited-binding`, which requires a cache miss on every cold run.
+
+## Build two static artifacts for one WebGPU application
+
+The [selector](static/select.tower) returns the imported function value.
+With `--symbol selected_words`, the native driver checks the program, runs
+that parameterless export in the strict Tower interpreter and passes its
+resolved declaration to the stage emitter. Its return type can be any function
+signature. The shader producer checks the selected export against its stage
+and layout. The direct `--entry scatter_words` interface remains available.
+
+The [build](static/Makefile) makes two requests. Its Wasm32 WebIDL target
+inherits WGSL from the checked provider catalog, with no explicit API. The
+second request supplies the supported desktop target tuple
+`x86_64-pc-linux-gnu` and `vulkan`, producing SPIR-V 1.3 for Vulkan 1.1.
+Each gets a separate depfile, binary and canonical receipt. The [fixture
+packager](static/embed.tower) checks the receipt against the exact bytes
+and indexed interface, then generates a typed data module. Both modules
+are compiled into one Wasm application. The SPIR-V file is independently
+usable. The browser constructor accepts `BrowserWgslCode`; passing the
+standalone `VulkanSpirvCode` to it gives a Tower type error at the call.
+
+From the checkout root, use a Linux x64 build containing `--symbol`,
+GNU Make 4.3 or later and the SDK from **Emit and inspect**. Run in a new
+directory. Set `SYSROOT` for an extracted Linux SDK.
+
+```bash
+set -eu
+root=$PWD
+bash playground/scripts/build_linux_x64.sh build/static-symbol-compiler
+tc="$root/build/static-symbol-compiler/towerc"
+ex="$root/scaffolding/examples/shader_compute/indexed"
+cd "$(mktemp -d)"
+make -f "$ex/static/Makefile" -j2 TOWERC="$tc" SDK="${SDK:-/usr}" SYSROOT="${SYSROOT:-/}" CC=clang
+"${SDK:-/usr}/bin/spirv-val" --target-env vulkan1.1 words.spv
+# Point oracle at the cpu executable built above in Run both inputs.
+for k in a b; do
+  "$oracle" "$k" input > "$k.input"
+  "$oracle" "$k" expected > "$k.cpu"
+  node "$ex/webgpu.mjs" app.wasm "$k.input" "$k.cpu" "$k.webgpu" words.spv
+done
+```
+
+The browser reads both ranges from guest memory. It checks the complete
+cross-produced range against the standalone file and checks the GPU packet
+against the CPU result after queue completion. To reproduce the type error:
+
+```bash
+"$tc" "$ex/static/cases/incompatible.tower" --target wasm32-unknown-unknown \
+  --foundation "$root/scaffolding/foundation.tower" --emit foundation -o refused.foundation
+```
+
+Expect a nonzero exit and `Expected BrowserWgslCode, got VulkanSpirvCode`.
+In the stage invocations printed by Make, substitute
+`static/cases/aliases.tower` for `static/select.tower`.
+Selectors `alias_words` and `staged_words` reproduce the original
+bytes. The latter uses a forward reference through `comptime`.
+`private_words`, `no_words` and `noisy_words` exercise the non-export,
+null and compile-time effect refusals. The checked-in bootstrap predates
+the option. This slice supports static shader packages. CPU symbol
+artifact production, live script requests and retained per-declaration
+artifact caching remain open.

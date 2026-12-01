@@ -179941,3 +179941,121 @@ A sensitivity run removed only the retired graphics bitmap close in the local ap
 The manager independently verified all 68 manifest hashes and the five harness inputs against worker commit `f12c1b688`. For both profiles, the two revisions sent the recorded Tower sources to all three backends. The six replies matched their request and worker IDs. Old and edited stdout were 6432 and 3264 respectively, each followed by a newline. Only the current Graph bitmap reached the canvas. Every bitmap closed exactly once. The edited, released and fresh-context PNGs matched within each profile, and the visible pane and document receipts matched before and after releasing the old reply. The deliberately omitted close yielded a count of zero on the retired reply. Both changed harness files matched the worker versions after integration. Playwright discovery registered the new case and the existing retired-readback error case on desktop and mobile. This adds two browser selections to the full suite. The native core gate has the same test inventory.
 
 The native scheduling return `b3c32c63` already has its accepted review at `3d70558de`. The slot 9 Node timing archive has a separate transfer-only follow-up `2ed7aa1d`. The active slot 2 worker also received the expected digest and path for including the original cold core timing packet with its next handoff. Neither handoff requires another benchmark run.
+### Static requests for a checked function declaration
+
+Host 12 started assignment `09e15d50` from published main `46d38819`
+and the design at `124225b9`. The current shader package driver searched
+exported functions by spelling after checking the source. A small aliased
+import of the indexed fixture already produced a checked function reference
+to `scatter_words`. This slice uses that binding in the synchronous compiler
+request and keeps the existing provider catalog, stage emitters and manifests.
+
+The direct-return shape probe failed. Foundation had already introduced a
+temporary for the function value. The implementation now runs the ordinary
+strict interpreter on the selector and relocates its result through the live
+invocation's function table with an exact signature check. Shader emission
+borrows the declaration from the checked program through completion. One
+negative probe selected a private same-named function. Its internal name
+cannot be used in the public stage manifest. The package boundary now
+requires a defined export and diagnoses that case explicitly.
+
+**Build and device evidence.** Implementation `0323b8ae` is based on
+`30177e35`. Reconciliation retained the concurrent `--float-lowering auto`
+help and the new `--symbol` option. The checked-in bootstrap
+(`022e5350fc8a…`) rejects `--symbol`. A clean
+`bash playground/scripts/build_linux_x64.sh OUTPUT` with Debian LLVM 19.1.7,
+four build lanes and the checked-in predecessor produced compiler
+`41480b1fccad…` and its resources. The worker packet includes their hashes.
+[Build, inputs and commands](../scaffolding/examples/shader_compute/indexed/README.md#build-two-static-artifacts-for-one-webgpu-application)
+
+A single Wasm application (`cf4d38a1ed5f…`) held the 354-byte WGSL
+(`c421dd9f113e…`) and all 644 bytes of the Vulkan module (`975577b098f1…`).
+The receipts retain the bound export name `scatter_words`. With one and four
+jobs, both the ordinary alias and the staged forward selector matched the
+direct export's code and receipt. Selecting a same-named private declaration,
+returning null, printing during selection and requesting an absent selector
+all failed, preserving prior outputs. A missing SPIRV-Tools installation
+identified the missing assembler and validator. Passing the Vulkan value to
+the browser constructor failed during Wasm compilation at
+`incompatible.tower:6:57` with `Expected BrowserWgslCode, got VulkanSpirvCode`.
+
+Host 12 used a discrete RTX 4070 Ti (PCI device `10de:2782`), NVIDIA
+595.99.02. Chromium 159.0.8154.6 selected its Vulkan backend, compiled
+the WGSL from Wasm memory with zero messages, completed the queue and
+mapped the 28-byte packet. Its copy of the SPIR-V matched the standalone
+file byte for byte. `spirv-val --target-env vulkan1.1` accepted it. The
+existing Vulkan runner signaled its fence and reported zero validation
+warnings/errors with matched SDK loader and layer. The earlier mixed
+loader/layer run reported an instance-procedure lookup warning. The
+desktop display initially refused X authorization. Both browser inputs
+ran on a private Xvfb display.
+
+| Word 3 | CPU, WebGPU and Vulkan SHA-256, first 12 hex digits | After multiplying by 19 |
+| --- | --- | --- |
+| `fffffff0` | `42109dece82f` | `adfb943dd887` |
+| `12345678` | `888bcc640485` | `95b97d3f4ad0` |
+
+All comparisons included the unbound guards. This compute fixture has no
+pixels or frame timing. The separate CPU RGBA8 row oracle and copier matched
+the published hashes at `3dd5f11f` (parent `a580e70a`). The 2×2 clear
+at pitch 12 retained its guards and the short pitch, span and source controls
+passed.
+
+**Invalidation.** Each producer invocation created a fresh world. The build
+retained files and per-output depfiles across saves. Touching only the
+assembler, validator or Vulkan provider rebuilt only SPIR-V. Touching the
+browser provider rebuilt only WGSL. Each next Make invocation was clean.
+Editing the shared imported multiply from 17 to 19 changed both outputs
+and the Wasm application. Restoring the source recovered all three original
+hashes. The executable depfiles recorded the two respective link runtimes.
+Separate touches rebuilt the host embed tool or the Wasm application and
+left both shader producer outputs clean. There were no explicit object
+inputs on either of those Tower link commands.
+
+**Coverage and limits.** The stage emitter still receives the checked
+64-bit shader frontend profile. The first explicit Vulkan request supplies
+a compatible catalog triple and API. Selection uses an effect-restricted,
+fuel-limited invocation. Shader packaging requires a defined export. The
+fixture embedder admits this indexed layout. CPU object variants, runtime
+compiler requests and dependency retention finer than the module depfiles
+remain open. The raw Wasm emitter unit compiled. Sixteen package and
+imported-library checks passed on the first reconciled compiler. Twelve
+four-job repetitions of each static shader agreed with the direct outputs.
+The saved-project path, native provider and hosted catalog were outside
+this change.
+
+On the final compiler, instrumented driver, host and pthread worker units
+ran both formats at one and four jobs. ASan with leak detection, LLVM bounds
+instrumentation and TSan completed both the successful staged request and
+the effect refusal. The link maps identify the real worker archive member
+and sanitizer allocator interception. ASan and TSan sites are visible in
+the package function containing the inlined selector. LLVM's bounds pass
+inserted no check in that function. Sixteen TSan startup attempts failed
+when the container denied the runtime's personality change. The packet
+keeps those logs separately from the eight completed cases. This covers
+the instrumented units and exercised paths. Whole-compiler sanitization
+and the hosted publication gate remain with the normal release workflow.
+
+**Build cost.** On the same Ryzen 5 5600X (6 cores, 12 hardware threads),
+Debian 12, LLVM 19.1.7, three fresh processes per cell with warm file cache
+compared `30177e35 --entry scatter_words` to `0323b8ae --symbol selected_words`.
+Both compilers checked the identical input and used the same target, catalog
+and tools. The larger selector additionally imported the native Vulkan
+fixture. All 48 outputs and receipts compared byte for byte. Times below
+are median wall seconds, ordered as direct export / static selector.
+
+| Input | Jobs | WGSL | SPIR-V |
+| --- | ---: | --- | --- |
+| Indexed | 1 | 0.33 / 0.33 | 0.33 / 0.34 |
+| Indexed | 4 | 0.35 / 0.35 | 0.36 / 0.36 |
+| With Vulkan fixture | 1 | 0.57 / 0.57 | 0.58 / 0.59 |
+| With Vulkan fixture | 4 | 0.56 / 0.56 | 0.58 / 0.58 |
+
+For one-job WGSL the small direct/static medians were 0.32/0.32 CPU
+seconds and 76,888/77,020 KiB peak RSS. The larger four-job SPIR-V medians
+were 0.66/0.65 CPU seconds and 126,412/126,272 KiB. The packet includes
+all wall, user, system and RSS samples. A separate serial small-WGSL replay
+with jemalloc 5.3.0 instrumentation counted 416,049/416,055 small arena
+allocations and 3,140/3,140 large allocations. Exit-time allocated bytes
+were 1,255,856/1,255,920 across the process. There is no retained selector
+cache. These samples do not establish a throughput gain.

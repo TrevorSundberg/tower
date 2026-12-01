@@ -1,0 +1,12 @@
+import tower;
+import library.graphics.shader_code;
+import webgpu;
+
+// Definitions come from the two finalized packages in this application build.
+// Each descriptor and its code live in the guest for the instance's lifetime.
+extern fn browser_words(): BrowserWgslCode*;
+extern fn vulkan_words(): VulkanSpirvCode*;
+
+export fn install_words(): u32 { return create_module(*browser_words()); }
+export fn cross_data(): u8* { return vulkan_words().data; }
+export fn cross_size(): usize { return vulkan_words().size; }

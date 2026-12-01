@@ -37,6 +37,7 @@ library/graphics/providers/metal.tower
 library/graphics/providers/vulkan.tower
 library/graphics/providers/webgpu_browser.tower
 library/graphics/providers/webgpu_native.tower
+library/graphics/shader_code.tower
 library/graphics/shader_package.tower
 library/graphics/vulkan/command_submission_types.tower
 library/graphics/vulkan/counted_abi.tower

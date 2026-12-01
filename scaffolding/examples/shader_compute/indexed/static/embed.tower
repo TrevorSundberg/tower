@@ -1,0 +1,59 @@
+import tower;
+import host.driver_files;
+import compiler.host_text;
+import library.bytes;
+import library.bytes_types;
+import library.graphics.shader_package;
+import library.graphics.word_grid;
+
+extern fn memcmp(a: u8*, b: u8*, size: usize): i32;
+
+// This fixture has a fixed entry contract. Recover the type from the compiler's
+// receipt and the actual bytes before making either available to the guest.
+fn matches(receipt: ByteBuffer*, code: ByteBuffer*, format: ShaderArtifact, target: u8*): bool {
+    var asset: ShaderAsset = {target: target, format: format, module: "words", entry: "scatter_words"};
+    var layout: IndexedWordStorage = {group: 3, binding: 23};
+    var canonical: ByteBuffer = default;
+    defer bytes_dispose(&canonical);
+    return shader_storage_manifest(&canonical, &asset, code.data, code.length, &layout)
+        && receipt.length == canonical.length && memcmp(receipt.data, canonical.data, receipt.length) == 0;
+}
+
+extern fn puts(text: u8*): i32;
+extern fn getenv(name: u8*): u8*;
+extern fn exit(status: i32): void;
+
+fn embed(artifact: u8*, manifest: u8*, output: u8*): i32 {
+    if artifact == null || manifest == null || output == null { puts("embed requires ARTIFACT, MANIFEST and OUTPUT"); return 2; }
+    var code: ByteBuffer = default;
+    var receipt: ByteBuffer = default;
+    var module: ByteBuffer = default;
+    defer bytes_dispose(&code);
+    defer bytes_dispose(&receipt);
+    defer bytes_dispose(&module);
+    if !driver_read_file(artifact, &code) || !driver_read_file(manifest, &receipt) {
+        puts("cannot read indexed shader package"); return 1;
+    }
+    var kind: u8* = null;
+    var getter: u8* = null;
+    if matches(&receipt, &code, ShaderArtifact.BrowserWgsl, "wasm32-unknown-unknown") {
+        kind = "BrowserWgslCode"; getter = "browser_words";
+    }
+    if matches(&receipt, &code, ShaderArtifact.VulkanSpirv, "x86_64-pc-linux-gnu") {
+        kind = "VulkanSpirvCode"; getter = "vulkan_words";
+    }
+    if kind == null { puts("incompatible indexed shader receipt or bytes"); return 1; }
+    var ok = shader_field(&module, "import tower;\nimport library.graphics.shader_code;\nvar payload: u8[")
+        && host_json_unsigned(&module, convert(u64, code.length)) && shader_field(&module, "] = {");
+    for (var i: usize = 0; ok && i < code.length; i++) {
+        ok = (i == 0 || bytes_push(&module, *",")) && host_json_unsigned(&module, convert(u64, code.data[i]));
+    }
+    ok &&= shader_field(&module, "};\nvar descriptor: ") && shader_field(&module, kind)
+        && shader_field(&module, " = {data: &payload[0], size: sizeof(decltype(payload))};\nexport fn ")
+        && shader_field(&module, getter) && shader_field(&module, "(): ") && shader_field(&module, kind)
+        && shader_field(&module, "* { return &descriptor; }\n");
+    if !ok || !driver_write_file(output, module.data, module.length) { puts("cannot write shader module"); return 1; }
+    return 0;
+}
+
+exit(embed(getenv("ARTIFACT"), getenv("MANIFEST"), getenv("OUTPUT")));

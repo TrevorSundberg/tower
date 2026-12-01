@@ -1,0 +1,6 @@
+import tower;
+import .app;
+import .webgpu;
+
+// The same standalone artifact that app.cross_data exposes stays SPIR-V.
+export fn invalid_install(): u32 { return create_module(*vulkan_words()); }

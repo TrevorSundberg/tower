@@ -1,6 +1,7 @@
 import tower;
 import .library.graphics.word_grid;
 import .library.graphics.flat_location;
+import compiler.compiled_symbol;
 import compiler.foundation_tags;
 import compiler.foundation_types;
 import compiler.semantic_program_types;
@@ -603,20 +604,20 @@ fn emit_word_shader_grid(program: SemanticProgram*, name: u8*, result: ByteBuffe
 
 fn emit_word_shader_layout(program: SemanticProgram*, name: u8*, result: ByteBuffer*, stage: WordShaderStage, profile: ShaderProfile,
     entry_start: usize*, wgsl: WgslEntry*, local: WordWorkgroup, indexed: IndexedWordStorage*, package: PackageGraphicsInterface*): u8* {
+    var declaration: void* = null;
+    var error = compiled_export(program, name, &declaration);
+    if error != null { return error; }
+    return emit_bound_word_shader(program, sem_get(declaration), result, stage, profile, entry_start, wgsl, local, indexed, package);
+}
+
+fn emit_bound_word_shader(program: SemanticProgram*, selected: FoundationNode*, result: ByteBuffer*, stage: WordShaderStage,
+    profile: ShaderProfile, entry_start: usize*, wgsl: WgslEntry*, local: WordWorkgroup, indexed: IndexedWordStorage*,
+    package: PackageGraphicsInterface*): u8* {
     if indexed != null && (stage != WordShaderStage.Compute || local.y != ScalarWordEdge) {
         return "indexed word storage requires the single-invocation compute profile";
     }
     if !word_workgroup_supported(local) { return "expected compute workgroup size 1x1x1 or 8x8x1"; }
     if local.y != ScalarWordEdge && stage != WordShaderStage.Compute { return "workgroup size requires compute stage"; }
-    var selected: FoundationNode* = null;
-    foreach (var entity in &program.functions) {
-        var fn_node = sem_get(entity);
-        if fn_node.kind == KFunction && fn_node.exported && !fn_node.external && sem_equal(sem_name(fn_node), name) {
-            if selected != null { return "ambiguous exported function"; }
-            selected = fn_node;
-        }
-    }
-    if selected == null { return "exported function not found"; }
     if entry_start != null { *entry_start = selected.start; }
     var out: ComputeEmission = {stage: stage, profile: profile, wgsl: wgsl, local: local, indexed: indexed, next: 1, error: "shader emission allocation failed", ..default};
     defer vector_dispose(&out.places);

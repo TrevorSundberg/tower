@@ -53,6 +53,9 @@ export fn driver_prepare(options: DriverOptions*, argc: usize, argv: u8**, targe
         driver_error("--api and --webidl require --providers", ""); return 1;
     }
     var package = driver_same(options.emit, "shader");
+    if options.symbol != null && (!package || options.entry != null || options.symbol[0] == 0) {
+        driver_error("--symbol requires --emit shader and a selector in place of --entry", ""); return 1;
+    }
     if package && (options.providers == null || options.shader_asset == null || options.output[0] == 0
         || options.shader_stage == null) {
         driver_error("--emit shader requires --providers, --shader-asset, --shader-stage and -o", ""); return 1;
@@ -109,8 +112,8 @@ export fn driver_prepare(options: DriverOptions*, argc: usize, argv: u8**, targe
             && !driver_same(options.shader_stage, "fragment") {
             driver_error(package ? "Unknown package shader stage: " : webgpu ? "Unknown WebGPU shader stage: " : "Unknown Vulkan shader stage: ", options.shader_stage); return 1;
         }
-        if strstr(target, "linux") == null || options.entry == null || options.entry[0] == 0 {
-            driver_error(options.target, " requires a Linux host and --entry exported_function"); return 1;
+        if strstr(target, "linux") == null || (options.symbol == null && (options.entry == null || options.entry[0] == 0)) {
+            driver_error(options.target, package ? " requires a Linux host and --entry or --symbol" : " requires a Linux host and --entry exported_function"); return 1;
         }
         if (!package && !driver_same(options.emit, "spirv")) || options.source[0] == 0
             || options.unit_count != 0 || options.unit_retained_policy || options.link_count != 0 || options.link_executable
