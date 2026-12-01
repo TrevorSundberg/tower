@@ -177689,3 +177689,69 @@ retains the independently qualified browser distribution at 989ba281.
 Shared-pool job 1134ac60 will exercise the nine-word Playground application
 through a compute-only D3D12 submission. This entry records measured results
 and changes no runtime path.
+
+### Browser LLVM runtime embedder depfile and incremental links
+
+Host 2 assignment `26e93e3a` reproduced the six operations recorded at
+`636d37d7` using source `1e72aaef`. The old cross cache had been removed.
+A fresh 1,788-step Release build of `tower-browser-llvm tower-browser-cross`
+used the checked-in Linux x64 bootstrap (`022e5350fc8a6682…`), LLVM
+`1e57ee22ca`, WASI SDK 34 and Debian Clang 19.1.7. The first TableGen
+configure lacked Clang's stddef.h. Adding libclang-common-19-dev to the
+worker sysroot and rerunning the failed probe produced the pinned host tool.
+Both builds used the worker's original explicit host-link sysroot procedure.
+
+The command was `cmake --build "$cross" --target tower-browser-llvm tower-browser-cross --parallel 12 -- -d explain`.
+On the second invocation Ninja expected `tower-embed-runtime` as the depfile
+target and read `tower-embed-runtime.o`. It reran the combined compile/link
+edge, generated `tower_runtime.tower`, compiled `tower-backend-wasm.o` and
+`tower-backend-native.o`, and linked `tower-llvm.wasm` and `tower-cross.wasm`.
+Splitting the host-tool compile and link in `cmake/TowerBackend.cmake` gives
+the object edge the compiler's depfile. Its raw target is the absolute object
+path and CMake's transformed target is `tower-embed-runtime.o` in both
+graphs. The link edge depends on that object and `guest-host-library.o`.
+
+Warm samples below used one timing job at a time on an Intel Core Ultra 9
+285K, CPUs 0–23, quota 11.52 CPUs, Ninja 1.11.1, CMake 3.25.1 and
+`TOWER_COMPILER_JOBS=1`. Times include CMake and Ninja. RSS is GNU time's
+maximum child RSS. The clean reference took 374.08 s wall.
+
+| Ninja lanes | Rule | Commands | Wall s | User s | System s | Peak KiB |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 12 | Original | 6 | 6.84 | 9.25 | 0.59 | 590072 |
+| 12 | Original | 6 | 7.00 | 10.26 | 0.59 | 591604 |
+| 12 | Split | 0 | 0.11 | 0.07 | 0.03 | 51408 |
+| 12 | Split | 0 | 0.08 | 0.03 | 0.04 | 51432 |
+| 1 | Original | 6 | 10.27 | 9.70 | 0.59 | 589860 |
+| 1 | Split | 0 | 0.08 | 0.04 | 0.04 | 51256 |
+
+Touching the actual imported bootstrap resource `share/tower/tower.tower`
+rebuilt the embedder object and executable. An initial assertion expected
+two operations in the whole target. The log showed a third, the existing
+order-only `link_wasi` prerequisite that imports the same resource. The
+rerun checked the embedder operations and retained the complete schedule.
+Touching only `guest-host-library.o` left the embedder object timestamp
+unchanged and relinked the executable. The object-only request serviced
+the shared `link_wasi` prerequisite. Independently touching only
+`tower-embed-runtime.o` ran one link. For each touch, two subsequent
+embedder requests ran zero commands. After the distribution consumed the
+change, two further full requests ran zero commands.
+
+All 18,906 guest runtime bytes and the generated size matched the Wasm
+object. Nine products, including both backend objects and both linked
+reactors, matched the clean unfixed build byte for byte. The LLVM reactor
+compiled `scaffolding/tests/cross_target_program.tower` to the same
+3,902-byte guest, which printed 5, 84, 42, 4, 41 and 42 on separate lines.
+The change affects build scheduling only. Runtime sanitizers and compiler
+self-build timings do not measure this rule. The assignment archive retains
+the clean products, both depfiles, generated edges, commands, schedules,
+touch timestamps, timings, hashes and guest output.
+
+After rebasing onto `3d541e16`, the worker transferred the concurrent
+source edits into the frozen source directory and reconfigured the cross
+cache. Two full invocations executed zero commands. The nine comparisons
+and the guest execution passed again.
+
+Publisher review matched all 230 indexed evidence files in the 583,203-byte coordinator packet (SHA-256 `3d5a1234bf031cefafa0ebd693fc7636e9f735151d83f2e9cb460b0d5c10070a`). Seven of the nine product binaries or generated texts were included for direct hashing. For the two large reactors, the recorded clean and four subsequent product manifests matched. Decoding the generated runtime string reproduced all 18,906 bytes of the enclosed Wasm object. Running the archived 3,902-byte guest with the repository's Node host reproduced its six-line stdout. Replaying the archived guest required the host module's imports in the sparse publisher checkout and the normal compiled-artifact argument to `executeWasm`. The concurrent main change since the worker revision is journal-only.
+
+One measured rebuild remains after touching just the embedder object and relinking the host tool. The next distribution build regenerated the same Tower runtime text, compiled both backend objects and relinked both reactors in 5.77 s. The two subsequent unchanged builds ran no commands. This gives the next trial an isolated input, measured downstream work and a clean reference for the generated bytes.
