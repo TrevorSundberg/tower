@@ -180193,6 +180193,7 @@ npm run test:browser -- "$files" -g 'the stock bound-color draw keeps|Graph high
 ```
 
 The manager verified selection with `--list`. A combined ten-case execution and a complete Jenkins result on a containing revision are outstanding. This repair keeps its existing queue ID.
+
 ### Metal command batch for the nine-word project
 
 Worker assignment `ee75dbcb-3199-475d-86b9-e75cd6339241` started at
@@ -180216,3 +180217,73 @@ to the existing SDK finalizer. Its checked input is the compute entry that
 `webgpu/mix_word.shader.json` names. Only the multiplier changes in the edited
 source copy. Each run binds [256,292) as nine u32s, dispatches (9,1,1), then
 copies and compares all 304 bytes. See the Metal library README for commands.
+
+#### Linux worker verification and Apple device obligation
+
+The implementation rebased onto `914ec620574ae23033b6e806e43b5545f3e33a5a`.
+The first merged package stopped on a checksum for a browser-only test
+harness changed on main. Revision `7e48fa87220ab3d766a85c824552e3b8d19e2f1e`
+checks each of the six inputs used by this package against the existing
+guest manifest. The published guest still hashes to `b75a9bfa0cdcdc5081fc3fcf7be1dc8a15c9fb0c1bf22184615fe86982f8746a`.
+On Debian 12 x86-64, host 10 ran the checked-in Linux compiler
+`022e5350…`, LLVM 19.1.7, SPIRV-Tools 2023.1 and the workflow's pinned
+SPIRV-Cross DSO `9ae0f964…`. A clean `scaffolding/tests/metal_frame/package.sh OUT`
+built the offscreen, window and word packages in 4.93 s wall, 6.30 s CPU,
+131388 KiB maximum RSS. All transport and source checksums passed. All
+five existing window MSL files matched the baseline. The retained guest
+IR binds 36 bytes at offset 256, dispatches 9/1/1, copies 0/0/304 and
+expects 304 bytes at offset 0 before submit.
+
+| Variant | MSL SHA-256 | CPU packet SHA-256 |
+| --- | --- | --- |
+| Stock and restored | `b16178d378aafcbd90bc2621b6a930e1444a991f78ae3eb248bc1ff15fc1b792` | `d8c1664cce6b95e98a467528ee35cd26581f3a7272985190d45204df8869215b` |
+| Edited | `18d130842e8ebabf74ad3029325cf9005b056cc3c02991e4e24b4d393bdb6ab2` | `000ce322b2ba7f428bf261af3fa0bbedd84c5b636d70e579912f2dc9f69099de` |
+
+All three SPIR-V modules passed validation. The independent Linux CPU
+writer reproduced both D3D12 packet hashes and the six individual guard
+comparisons passed. Stock and restored reproduced the same 24,448-byte
+Mach-O object. All three release executables cross-linked against SDK
+15.5 (archive `c15cf0f3…`). The cross-link used MSL receipt hashes as
+link inputs only. On Apple the same Makefile pins the SDK-finalized
+metallib receipt. Each of the four explicit objects, four SDK stubs and
+the selected Darwin runtime IR independently triggered exactly one relink
+and a clean second make. Touching only the runtime IR left the objects clean.
+
+Four focused Tower tests passed (package digest, readback layout, raw
+device borrows and recording borrows). A Linux ASan process exercised the
+shared digest and lookup functions with each generated MSL file. It
+accepted all three matching receipts, rejected a truncated payload and
+rejected the edited receipt under the stock pin. The standalone probe
+needed an explicit sha256 import and LLD for the instrumented object's
+relocations. All three arm64 objects and the selected Darwin runtime
+compiled with ASan instrumentation; execution of those objects needs a
+Mac. The SDK boundary builds with ASan/UBSan on CI. This command stream
+has one CPU recorder. No new worker transport or race result is claimed.
+
+Host 10 has a Ryzen 5 9600X, 6 cores/12 logical CPUs, and an 11.52-CPU
+cgroup quota. The following warm-filesystem compilations use the identical
+pre-change native fixture source, compiled against each revision's Metal
+library. Each cell gives two process measurements as wall s / CPU s /
+peak RSS KiB. Within each revision all four objects were byte-identical.
+
+| Tower jobs | Base | Merged implementation |
+| --- | --- | --- |
+| 1 | 0.33 / 0.32 / 129196; 0.33 / 0.33 / 129368 | 0.33 / 0.32 / 129924; 0.33 / 0.32 / 129860 |
+| 4 | 0.32 / 0.35 / 133912; 0.33 / 0.36 / 135152 | 0.32 / 0.35 / 136972; 0.32 / 0.35 / 136572 |
+
+The new word provider object also reproduced at one and four jobs. One
+sample per width took 0.41 s wall in both cases, 0.41/0.45 s CPU and
+127804/133104 KiB peak RSS. These measurements cover compilation.
+No Metal device or Xcode metal/metallib toolchain exists on this worker.
+The native checker exited 2 at its platform check. Apple release and
+sanitizer readbacks, actual adapter and driver identity, two pre-encoding
+rejections and on-device lifetime checks remain open until the manager's
+publication triggers the normal macOS job. The job retains the selected
+device and OS per trial, SDK package, raw packets, guards and process logs.
+
+Final reconciliation onto published `0fbce9e8d67a468e1e8b5ca00570ac2053ae2be2`
+carries the implementation at `5e8dd93c` and the fixture-input correction
+at `4b59e905`. The canonical worker archive includes the final Git bundle,
+Linux build revision and independently verified checksums under assignment
+`ee75dbcb-3199-475d-86b9-e75cd6339241`. Manager publication owns the
+native result.
