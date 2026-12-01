@@ -177910,3 +177910,29 @@ still needs the containing formatter reactor from assignment 48354f91. Assignmen
 1a2c425c covers browser replay and output provenance beyond the stock platform
 write. Both were queued at this review. Browser timings, peak memory and the
 matched public release remain to be verified there.
+
+#### Packaged browser instance readback on host 11
+
+The frozen compiler build `4ac2e78d196f22a3124bd12f6cb27a97fd178c9d` includes the concurrent Graph source-range change and perspective packager on `745266fd`. WASI SDK 34 and the pinned Linux x64 bootstrap rebuilt both Graph profiles and both LLVM reactors. Native LLVM TableGen and the WASI libraries used LLVM `1e57ee22`. The build recorded the upstream LLVM repository in its version header. The Debian 12 host SDK had an extracted Ninja executable. The first editable-project packager invocation failed to find its required `/usr/bin/ninja`. Binding the extracted binary at that path and rerunning `TOWER_BROWSER_CROSS=ON bash playground/scripts/build-llvm.sh` completed packaging. All ten library support archives, the import list and all seven target SDK files matched the Pages parent byte for byte.
+
+The initial full package passed both Vulkan-reference comparisons. A subsequent merge incorporated stdout highlighting `a747891a`. Merge `4442ae965da6b52f2ce7ee6079687a0805f550fa` retains the frozen compiler build as an ancestor. There is no diff between the two revisions in CMake or scaffolding. The full `TOWER_REQUIRE_THREADS=1 TOWER_REQUIRE_BACKENDS=1 npm run build --prefix playground` regenerated the UI, shader receipts and first-edit index with the merged workers. The 25 first-edit objects have verified sizes, hashes and unit names. The index changed with its generator host, and the object contents matched the previous build. Of the 933 editable files, 907 matched their checked-in sources and 26 were generated. Every sample's original source list, paths, settings and text matched parent `989ba281`. All five packaged WGSL modules from its four graphics projects were reproduced byte for byte.
+
+| Installed image | SHA-256 of executable bytes |
+| --- | --- |
+| Portable Graph | `cbdb906b7ee3f58302fdf7f89afdc59cd848fddc2b25fb8ea4b4bff185986ea6` |
+| Threaded Graph | `a0dddf807caeec6799dd4dd2098ee051eb1c87eff1400bc4f7e530b4a49ee69b` |
+| LLVM / Wasm | `b85f0ce338c1696ff38982d9240b38c55e861a2c920db4523e2182bb0162e634` |
+| LLVM cross | `2ce7cab5e4e61445ff7e9ad95ee68effc87f628519b866ae6bffc014ddd8ece0` |
+
+The final worker compiled the checked vertex source `56244e96…` with the stock Tower stages. The generated module `26d6ed6deb6e18febbe2fc94074c07f475709a2fd2ed5cb01691f30623ff614d` contains both index builtins, a flat u32 vertex output and fragment input at location 0, and the fragment color attachment at 0. Each run submitted on the nonfallback RTX 4060 Ti, PCI device 0x2805, Chromium 159.0.8154.6 Dawn Vulkan, NVIDIA driver 620.73.04. The adapter advertised `indirect-first-instance`. The backend requested it and the device granted it. The worker observed queue completion, then mapped the complete packet. The browser check captured all 324,000 presented pixels. Both retained D3D12 guest layouts and native Vulkan agree with the independent Tower oracle on these captures.
+
+| Guest calls | Instances per draw | Indirect arguments after compute | SHA-256 of 1,296,000 RGBA8 bytes | SHA-256 of 284 guarded bytes |
+| --- | ---: | --- | --- | --- |
+| 520 direct, or 516 direct and four indirect | 1 | (3,1,4,0) | `b847f63d2374096ad5ab84c2850ce000f44b7c1dab38903fe8163b39cbf9b70c` | `61ffc1df4399c3f6ef6498b6132b1094bb7f292183d1ab89d3fdf152df78cc0d` |
+| 520 direct, or 516 direct and four indirect | 3 | (3,3,4,7) | `e87c09d7a448c5b095a9a9c457eb12b7e279186f5fc8751d1869bc917be77d49` | `76106d1cd18145f4a5f64b71f8d36d4ad3e2e267a3b0442705105400f1cabbc1` |
+
+Hardware without the optional feature remains untested. The runner reports the unavailable case separately and returns status 2. The predecessor on this same feature-capable adapter requested no optional features and rejected the checked vertex. Its unmodified stock sample returned the same image, packet and shader bytes as the release. The retained `36f61b4b` Draw C fixture was verified from the authorized local mirror and replayed with Clang 19. It passed pitch 12, all four clear pixels, guards, short-input rejections and the independent second-row marker.
+
+After checking pixels, the same host ran one excluded warm-up round and three measured paired stock runs, parent then candidate, warm files, fresh Chromium per sample, one graphics worker, 24 visible logical CPUs and an 11.52-CPU quota on Xeon E5-2676 v3. The worker message to completed reply took median 1653.6/1664.7 ms (parent/candidate). The process command took 2.59/2.62 s wall, 1.40/1.38 s user+system and 132000/131864 KiB maximum RSS. These process and worker timings include shader compilation, guest compilation and delivery. The new execution path is WebIDL plus a Tower guest running in validated Wasm. No native thread/allocator code changed and there is no native sanitizer measurement of this browser run.
+
+The local overlay is `1fce8b8e379e7db727b584a72a65b2b908f7099b`, child of `989ba281b471f36f1910eb2886210f4809a0577a`. Its manifest is `6d2f8de0710ccc47c39f3942018807891f87d533899bae854c2c500590959492`. Verification checked 184 indexed assets, the parent's workflow-owned receipt, a fresh receiver's strict Git object check and a full comparison of the restored tree. The rendering manager owns publication.
