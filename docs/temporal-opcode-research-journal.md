@@ -178536,3 +178536,14 @@ stdout snapshots and consumer counts matched their six direct controls at
 each width. The rejected batch preserved generation 2 and the accepted
 four bytes. This integrates the reproducer and identifies the next runtime
 change. The two-import watch still cannot publish an ordered stdout snapshot.
+
+### Indexed dispatch header on rendering worker 12
+
+The initial pull of canonical main at `82a9a419` conflicted with ten
+unpublished local commits in the older Playground checkout. The worker
+aborted that rebase and used a separate main checkout of the fetched tip.
+The ordinary Linux bootstrap built the base driver on the RTX 4070 Ti host.
+Foundation for the reported ternaries assigns a local through a bound
+operand on both edges. A storage load may occur inside either arm. The
+planned lowering keeps assignments and loads in the originating block,
+allocating device function storage only for reassigned u32 declarations.

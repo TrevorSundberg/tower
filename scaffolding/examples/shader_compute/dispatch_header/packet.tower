@@ -1,0 +1,9 @@
+import tower;
+
+// Each case is serialized as one complete storage binding followed by a
+// separate indirect buffer with two guard words on either side of the copy.
+var StorageWords: usize = 64;
+var IndirectWords: usize = 8;
+var HeaderWords: usize = 4;
+var ArgumentOffsetWords: usize = 2;
+struct Packet { storage: u32[StorageWords]; indirect: u32[IndirectWords]; }

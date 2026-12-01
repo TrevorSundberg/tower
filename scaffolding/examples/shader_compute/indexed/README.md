@@ -10,8 +10,7 @@ when checking it at installation. Omitting the option selects the existing scala
 
 [The fixture](words.tower) uses the resource shape reported by Draw. Its test
 arithmetic reads word 3 once and writes `x + 1`, `x ^ 255`, and `x * 17` to
-words 0, 1 and 2. All operations wrap in u32. Draw's dispatch header also
-needs unsigned quotients and clamps. The fixture's device entry is `main`, local size is (1,1,1), and the
+words 0, 1 and 2. All operations wrap in u32. The [dispatch header](../dispatch_header/README.md) exercises the unsigned quotients and clamps. The fixture's device entry is `main`, local size is (1,1,1), and the
 caller dispatches (1,1,1). Bind exactly 16 bytes at offset zero in the 28-byte
 buffer at group 3, binding 23. The final three words are unbound guards.
 
@@ -19,11 +18,11 @@ Supported addresses include word literals representable in u32, checked u32
 index expressions, copies of the storage pointer and dereferences of saved
 element addresses. Reads observe preceding stores. The caller must supply all
 accessed elements and avoid concurrent conflicting accesses. Indexing relative
-to a saved interior pointer, arbitrary pointer arithmetic, control flow, and
-multiple resources are outside this profile. The qualified offline compiler
-supports wrapping addition, subtraction, multiplication and bitwise XOR on
-word values. A dispatch header that uses unsigned division and ternary clamps
-still requires emitter support. [Compiler checks and dispatch-header boundary cases](../../../../docs/temporal-opcode-research-journal.md#unsigned-dispatch-header-arithmetic-in-the-indexed-shader-profile)
+to a saved interior pointer, arbitrary pointer arithmetic and multiple resources are
+outside this profile. Word arithmetic includes wrapping addition, subtraction,
+multiplication, bitwise XOR and division by a nonzero u32 literal. Ordered
+unsigned comparisons can select between word expressions. The selected arm
+executes before its result is consumed.
 
 ## Emit and inspect
 
