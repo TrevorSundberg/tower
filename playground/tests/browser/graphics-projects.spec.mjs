@@ -416,21 +416,26 @@ test('reload migrates only unchanged WGSL projects and executes a saved shader e
     ['gpu_indirect','playground_indirect'], ['gpu_vertex_color','playground_vertex_color'],
   ].map(async ([id, dir]) => ['example:' + id, await Promise.all(['main.tower', 'draw.wgsl'].map(async path =>
     ({path, text:await readFile(new URL(dir + '/' + path, prior), 'utf8')})))])));
-  await page.route('**/examples.json', async route => {
-    const response = await route.fetch();
-    const projects = await response.json();
-    for (const project of projects) if (oldFiles.has(project.id)) project.files = oldFiles.get(project.id);
-    await route.fulfill({response, json:projects});
-  });
   await page.goto('/');
   await expect(page.locator('#status')).toContainText('Complete');
   await page.locator('#auto-execute').uncheck();
   await select(page, 'gpu_indirect');
-  await page.locator('#file-tree button[data-path="draw.wgsl"]').click();
-  await changeSource(page, 'count * 3u', 'count * 0u');
-  const edited = await outputText(page, 'editor');
-  await expect.poll(async () => (await savedProject(page)).files.at(-1).text).toBe(edited);
-  await page.unroute('**/examples.json');
+  const edited = oldFiles.get('example:gpu_indirect')[1].text.replace('count * 3u','count * 0u');
+  oldFiles.get('example:gpu_indirect')[1].text = edited;
+  // Install the two historical snapshots in the same store read on startup.
+  await page.evaluate(rows => new Promise((resolve,reject) => {
+    const open = indexedDB.open('tower-projects',1);
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result, tx = db.transaction('projects','readwrite'), store = tx.objectStore('projects');
+      for (const [id, files] of rows) {
+        const get = store.get(id);
+        get.onsuccess = () => store.put({...get.result, files, active:'draw.wgsl'});
+      }
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onabort = () => { db.close(); reject(tx.error); };
+    };
+  }), [...oldFiles]);
   await page.reload();
   await expect(page.locator('#filename')).toHaveText('draw.wgsl');
   await expect.poll(() => outputText(page, 'editor')).toBe(edited);
