@@ -174183,6 +174183,96 @@ The owner requested Tower-only shader authoring and precompiled artifacts shippe
 
 The manager inspected the provider catalog, the Vulkan and webgpu-spirv driver outputs, the D3D12 CSO asset table, the Metal source-library call, and the direct browser worker. The common artifact selector is assigned as `b0290d3c`, and Apple SDK compilation and library loading as `1914244d`. Existing browser work `95b2e936` owns the paired compilers, prebuilt stock WebGPU modules and invalidation on Tower edits. The target-aware package contract and current limits are in [the graphics library](../scaffolding/library/graphics/README.md#shader-assets-for-a-selected-target).
 
+### Provider-selected compute asset packages (worker b0290d3c)
+
+Base `de25ba7926b6f6eedec701f6a06c5a50366900b1`. The driver previously
+checked the provider catalog only when emitting applications. The new
+Linux-hosted `--emit shader` checks the same catalog at the application's
+pointer width, then compiles the selected shader entry at the existing
+eight-byte shader frontend width. The browser reactor and CLI share the
+WGSL writer. Vulkan and D3D12 share SPIR-V lowering, assembly and
+validation. [CLI, project installation and loader](../scaffolding/examples/shader_package/README.md)
+
+Host 4, Debian 12, Intel i7-11700KF, 16 logical CPUs, 7.68 CPUs of cgroup
+quota, locally staged LLVM 19.1.7. The published bootstrap (`022e5350…`)
+built clean base and successor compilers with
+`playground/scripts/build_linux_x64.sh`, four build lanes and one frontend
+worker per unit. Successor SHA-256
+`6e78c3f00d67f903a9369c16ba1333595058bc101f065726dbaf711c6d8c52bc`.
+The shader was `shader_indirect/shaders/count.tower` (`17e69054…`), logical
+module `count`, Tower entry `vertex_count`, device entry `main`, read/write
+storage words at group 0/binding 0, workgroup (1,1,1), no specialization.
+
+| Installed target | Device bytes | SHA-256 |
+| --- | ---: | --- |
+| Wasm32 WebIDL WebGPU, WGSL | 241 | `1d8b060047fd6860fee62a86156f5a77b18dabcf57de9dc8460ac97d23420c8e` |
+| Linux and Windows x64 Vulkan 1.1, SPIR-V 1.3 | 516 | `4183cf7286a62dcdebe29cc7d556d99d657b82c782806f1db306212c15a2ebf7` |
+| Windows x64 D3D12, DXIL cs_6_0 | 2,888 | `5719e2dd89f5bd89008a14bcb909b5f330eaa4b967043b4599c1378be2c73487` |
+
+The two Vulkan manifests distinguished the application triples even with
+identical device bytes. Windows Vulkan and D3D12 coexisted under one install
+prefix. SPIRV-Tools 2026.4 validated Vulkan. SPIRV-Cross emitted SM5 HLSL,
+DXC 1.9.0.5512 compiled SM6 DXIL and DXV accepted the container. Disassembly
+identified compute, (1,1,1), main and UAV u0. Removing DXV preserved the
+prior pair and failed the build. SDK evidence from a35ba354 contained FXC
+cs_5_0 bytecode (`5da5115c…`). The Metal stage from 3481cb47 used identical
+SPIR-V and produced MSL (`032208b1…`) with buffer 0. Metal selection
+reported the missing Apple SDK library finalizer. Windows device execution
+and Apple SDK metallib compilation/loading remain open for these packages.
+
+The first loader checked the payload against the sibling manifest. Both files
+could be replaced together. The project now pins the manifest SHA-256 in
+its executable. Chromium 159.0.8154.6 initially returned no adapter. After
+GPU startup, the installed Wasm guest and WebIDL host created the compute
+pipeline on an NVIDIA GeForce RTX 3070, device 0x2484, fallback=false.
+Wrong stage, changed bytes, a forged digest over changed WGSL, and a missing
+file each caused zero adapter requests and zero shader module creations.
+Repair restored one of each. Linux Vulkan initially reported no driver.
+Staging the installed libEGL.so.1 allowed the NVIDIA ICD to open. The native
+consumer created the pipeline on the same physical RTX 3070, driver 615.71.09.
+It rejected the Windows Vulkan manifest over identical SPIR-V, foreign bytes
+and a missing file before vkCreateInstance. SwiftShader also created the
+pipeline in a separate software run. These calls issue no dispatch or draw.
+There is no rendered image, queue completion claim or GPU timing.
+
+Changing 3 to 5 in a transitive Tower import rebuilt each format and its
+dependent consumer once. Clean repeats did no work. Restoring the import
+reproduced all three digests. Independent touches of the six D3D12 SDK
+inputs each rebuilt the selected stage once. Independent touches of the
+Vulkan loader, CRT startup object, libc and selected native/Wasm runtime
+rebuilt the corresponding executable once. Changing just the SDK root in the
+Ninja command rebuilt the stage. Twelve pairs of concurrent compilations
+to one destination left consistent device bytes, manifest and depfile
+from one writer. The directory lock covers final publication. The script
+session sharing the Linux lock helper returned score 42, compiles 1 three
+times. The existing raw SPIR-V CLI regression passed both legacy targets.
+Ambiguity, wrong provider or host ABI, authored WGSL input, hard-linked
+stage/manifest outputs, catalog and SDK aliases, and aliased missing output
+paths all failed. Prior successful outputs survived the refusal cases.
+
+The following wall times are medians of three warm-cache launches after a
+warmup, with run order alternated. Every output matched the same reference.
+The larger input adds 256 independent functions. The raw CSV includes
+user/system CPU, maximum RSS and context switches.
+
+| Input, workers | Base raw SPIR-V, s | Successor raw SPIR-V, s | Package, s | Package user/system, s | Package peak RSS, KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Count, 1 | 0.17 | 0.17 | 0.32 | 0.29 / 0.02 | 77,748 |
+| Count, 4 | 0.19 | 0.19 | 0.34 | 0.32 / 0.02 | 81,220 |
+| Larger, 1 | 0.18 | 0.18 | 0.33 | 0.31 / 0.02 | 78,300 |
+| Larger, 4 | 0.21 | 0.21 | 0.36 | 0.35 / 0.02 | 84,844 |
+
+Package emission checks a second compiler world for the catalog. These
+short builds showed no worker-width speedup. ASan/LSan ran the instrumented
+driver at four workers for all three formats and the Linux consumer through
+pipeline creation. TSan completed all three driver paths on successful
+starts. Seven final TSan starts exited 139 at the container's denied
+personality(ADDR_NO_RANDOMIZE) request. The instrumented driver linked the
+ordinary allocator and pthread transport in host.a. Other compiler units
+were uninstrumented. Tower source-level UBSan was unavailable. The handoff
+includes SDK and input hashes, manifests, device outputs, CLI commands,
+build logs, instrumentation receipts, compiler package and source bundle.
+
 ### Tower-only user shaders at both browser execution boundaries
 
 The owner revised assignment `95b2e936-1087-41a1-b634-f4b3d09c97d6` after

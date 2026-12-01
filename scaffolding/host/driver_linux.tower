@@ -10,6 +10,19 @@ extern fn chmod(path: u8*, mode: u32): i32;
 export fn driver_platform_spirv_distinct(source: u8*, output: u8*): bool {
     return tool_output_distinct(source, output);
 }
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fclose(file: void*): i32;
+extern fn flock(fd: i32, operation: i32): i32;
+
+// The caller owns the FILE until it finishes publishing the matching outputs.
+export fn driver_platform_lock_directory(path: u8*, wait: bool): void* {
+    var directory = fopen(path, "re");
+    if directory == null { return null; }
+    var exclusive: i32 = 2; var nonblocking: i32 = 4;
+    if flock(fileno(directory), wait ? exclusive : exclusive | nonblocking) == 0 { return directory; }
+    fclose(directory); return null;
+}
+
 export fn driver_posix_chmod(path: u8*, mode: u32): i32 { return chmod(path, mode); }
 
 extern fn readlink(path: u8*, output: u8*, capacity: usize): i64;

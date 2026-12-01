@@ -26,9 +26,6 @@ import .library.bytes_interface;
 import .library.bytes_types;
 import .library.vector;
 
-extern fn fopen(path: u8*, mode: u8*): void*;
-extern fn fileno(file: void*): i32;
-extern fn flock(fd: i32, operation: i32): i32;
 extern fn mkdir(path: u8*, mode: u32): i32;
 
 // The install root is a resolved directory. Reject a redirected child before
@@ -199,10 +196,8 @@ export fn driver_platform_package_scripts(request: DriverRequest*, entries: vect
     }
     // Exclude another packager from staging into or rolling back this install.
     // The close-on-exec directory handle remains live through linker exit and cleanup.
-    var exclusive: i32 = 2;
-    var nonblocking: i32 = 4;
-    package.install_directory = fopen(install.data, "re");
-    if package.install_directory == null || flock(fileno(package.install_directory), exclusive | nonblocking) != 0 {
+    package.install_directory = driver_platform_lock_directory(install.data, false);
+    if package.install_directory == null {
         driver_error("Cannot lock script install directory: ", install.data); return false;
     }
     driver_arguments_init(&package.directories);
