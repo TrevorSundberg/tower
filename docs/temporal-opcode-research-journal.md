@@ -169789,3 +169789,24 @@ spans for the accepted revision. Compiler-generated nodes can share
 provenance and optimized targets can remove a branch. The Graph trace and
 three-engine replay trials are assigned separately from the new module
 syntax and ordinary script-call/effect work.
+
+The emitted Foundation kept both count guards and both padding choices as
+conditionals. In a separate diagnostic copy of the same Tower source, print
+the count on entry and a marker inside each guarded byte read. Fresh Graph
+runs entered all three groups. The last group read neither optional byte
+for x, only the second for xy, and both for xyz. Changing dog to dig kept
+the same reached arms while changing the middle output. The shipping
+encoder contains no probes. This control distinguishes branch reachability
+from retained replay.
+
+The first atomic publication reached main 8a15fc20 and gh-pages 7e529ea2.
+GitHub run 46575217760 skipped deployment; the live build receipt was
+7d546048 and the served catalog still contained fare and byte inspector.
+Jenkins #178 had failed in the packaging regression before running its build
+because the fixture tried to copy the deleted playground/examples directory.
+Reproduced on a clean Git export. Removed that stale copy from the fixture;
+the actual packager consumes scaffolding/examples. Node 24 with the rebuilt
+Tower asset packager then passed the full packaging regression in 3.7 s,
+including 18 catalog entries, 118 full-package hashes, 106 optional-package
+hashes, and the missing-input failure checks. This fixture change affects
+test setup only.

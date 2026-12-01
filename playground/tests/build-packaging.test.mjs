@@ -17,7 +17,7 @@ const packager = process.env.TOWER_PLAYGROUND_ASSET_PACKAGER || path.join(execFi
 test('deployment bundles remove stale backends, require complete packs and checksum all assets', async t => {
   const fixture = await mkdtemp(path.join(tmpdir(), 'tower-package-'));
   try {
-    for (const name of ['playground/scripts/build.mjs', 'playground/examples', 'playground/src', 'playground/index.html',
+    for (const name of ['playground/scripts/build.mjs', 'playground/src', 'playground/index.html',
       'playground/style.css', 'playground/CNAME', 'playground/licenses', 'scaffolding/examples', 'scaffolding/bedrock.tower',
       'scaffolding/builtin_modules.txt', 'scaffolding/foundation.tower', 'scaffolding/foundation_syntax.tower', 'scaffolding/types.tower',
       'scaffolding/tower.tower', 'scaffolding/library', 'scaffolding/backend/foreign_grammar.tower']) {
