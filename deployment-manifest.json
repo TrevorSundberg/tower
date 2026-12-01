@@ -3,15 +3,15 @@
     ".nojekyll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "CNAME": "98b2dc87ce088779cec3fd8c72bab57b6a45b4c1df747ded3a55d4205fecc34c",
     "THIRD-PARTY-NOTICES.txt": "0dc16637a51b681795fbde8494596c256b352a933dc1565f735cc58538f2d5b3",
-    "app.js": "e7971c832d1a6c968589548cdb8af2a9457b4459846379ab6351334f2bcfa5ce",
-    "app.js.map": "aedee26fc488e307e267ffc45671221b80e62e492acad1dff3d019aed6bdfa83",
+    "app.js": "90eebc689af115b3168c8e69c347548332efe7f3b550e7eae95831b52edfc3f6",
+    "app.js.map": "279701b0a075535cb9d8ca36400d2bc5f647c6a34b35f4145b2313664b8d7f4a",
     "backend/foreign_grammar.tower": "a976b1ed9c0f92b0d29c9fd266001f2bfc3ec647e17eb69aaa769796e5eb3dd1",
     "bedrock.tower": "98b34bc9ac22675431f275e48a97aab20f58dd38e5506426b6b968e3fd0e6dfa",
     "builtins.json": "af0805e258f0f77fe01c1433f95e2b1f574c3b4d827c30b40c8d1e66f4785c27",
     "capabilities.json": "beb929d7896b760e4a190875af67a895bc6599978a1566614dc7f39df7277bb2",
     "collections.tower": "3c17187dbdb4b8fe3868576bfd11ea37554098842e76d1e649cfcc3278b9f4d6",
-    "compiler-build-worker.js": "2500311321c773f1b057f30834080f7384e898c715563674de47876274785ad8",
-    "compiler-build-worker.js.map": "007fae8525afdcb1d5604310d789c8ae86827e7b15e264a01bc58671124818a0",
+    "compiler-build-worker.js": "f16d7884420744ccc2db498898b4e403a72d70bf99d0daf17801f9cc0d32385e",
+    "compiler-build-worker.js.map": "9bb0f9e5b5e1ba2f6e09a84077185bb1a2f2ab89ffd640caf5e237f0825fbbff",
     "compiler-isolation-worker.js": "735b5aed5d46be215c7d192205a24bb260151467a38b0ef354817530617456eb",
     "compiler-isolation-worker.js.map": "abfa9b625a5aebf4e502f458196329f01c259433d8234b36f00f2b5539b7021c",
     "compiler-thread-worker.js": "e76ca6bdb4d9b346a635a83cbf447a84452cb29e5b65c2b0c3eaf7b5cc26dea3",
@@ -925,6 +925,19 @@
         "execution-worker.js.map": "1ddf5a3b1a562e10c042ded6620dee6975d3051c826a7c6451265f329cd20a3c"
       },
       "scope": "Optional frontend stream-formatting export and full-run status. Retains the validated reactors and the one-file project from the parent."
+    },
+    "liveCompilerVerification": {
+      "source": "4073e000ae4e199116a8b3d70e20e9e20c8594ef",
+      "parent": "31b0c967aa9d62f1a2426d5ecbf246358354981f",
+      "experiment": "dddfae32-dde8-4833-ba7f-224f6b2253e0",
+      "implementation": "3b0d41ff5",
+      "assetHashes": {
+        "app.js": "90eebc689af115b3168c8e69c347548332efe7f3b550e7eae95831b52edfc3f6",
+        "app.js.map": "279701b0a075535cb9d8ca36400d2bc5f647c6a34b35f4145b2313664b8d7f4a",
+        "compiler-build-worker.js": "f16d7884420744ccc2db498898b4e403a72d70bf99d0daf17801f9cc0d32385e",
+        "compiler-build-worker.js.map": "9bb0f9e5b5e1ba2f6e09a84077185bb1a2f2ab89ffd640caf5e237f0825fbbff"
+      },
+      "scope": "Merged frontend and build worker. The 925-file compiler recipe and reactors are inherited. A matching first-edit object index is pending a full release build."
     }
   }
 }
