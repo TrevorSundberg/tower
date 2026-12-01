@@ -7,7 +7,7 @@ import {openScriptWatch} from './script-files.mjs';
 export async function openScriptService() {
   const watch = await openScriptWatch();
   let runtime, owner, selected, attempted, receipt, installed, namespace = 0n;
-  let seed = '';
+  let seed = '', tracing = false;
   let dependencies = new Set(), paths = new Set(), rejected = false;
   function retire() {
     owner?.close(); runtime?.close();
@@ -20,7 +20,7 @@ export async function openScriptService() {
   }
   return {
     close() { retire(); watch.close(); },
-    async update(roots, files, builtins, library, command) {
+    async update(roots, files, builtins, library, command, traceRevision = 0) {
       if (selected && !roots.has(selected)) retire();
       if (command && !roots.has(command.path)) throw new Error('The script descriptor is no longer active');
       // The worker can have committed a load whose reply the page never displayed.
@@ -34,14 +34,15 @@ export async function openScriptService() {
       let batch;
       try { batch = watch.submit(keys, all); }
       catch (error) {
-        return {edit:{error:error.message}, receipt};
+        return {edit:{error:error.message}, receipt:receipt && {...receipt,trace:undefined}};
       }
       const edit = {files:batch.files, ranges:batch.ranges};
       if (!selected) return {edit};
       const topology = next.size !== paths.size || [...next].some(path => !paths.has(path));
       paths = next;
       const relevant = topology || [...batch.changed].some(path => path === selected || dependencies.has(path) || rejected);
-      const needsPublish = !attempted || relevant || (load && rejected);
+      const profileChanged = tracing !== !!traceRevision;
+      const needsPublish = profileChanged || !attempted || relevant || (load && rejected);
       let publication;
       try {
         if (needsPublish) {
@@ -67,15 +68,18 @@ export async function openScriptService() {
             }
           }
           owner ??= runtime.openScript(++namespace);
+          owner.beginTrace(traceRevision);
+          tracing = !!traceRevision;
           attempted = true;
-          const result = owner.publish(selected, source, seed);
+          const result = owner.publish(selected, source, seed, tracing);
           const found = runtime.dependencies();
           // Keep the accepted generation's paths across a refused replacement.
           dependencies = new Set(result.error ? [...dependencies,...found] : found);
           rejected = !!result.error;
           publication = report(receipt && receipt.generation === result.generation ? 'Reused' : 'Recorded',result);
-        } else if (load) {
-          report('Reused',owner.reuse());
+        } else if (command) {
+          owner.beginTrace(traceRevision);
+          if (load) report('Reused',owner.reuse());
         }
       } catch (error) {
         rejected = true; attempted = true;
@@ -94,6 +98,9 @@ export async function openScriptService() {
           if (publication.error) applied.error = [publication.error, applied.error].filter(Boolean).join('\n');
         }
         report(publication ? publication.action + ' · ' + action : action,applied);
+      }
+      if (traceRevision && (needsPublish || command) && !rejected && !receipt.error) {
+        receipt.trace = owner.trace();
       }
       return {edit, receipt};
     },

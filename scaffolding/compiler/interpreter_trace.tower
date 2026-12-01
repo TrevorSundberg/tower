@@ -31,6 +31,14 @@ fn im_trace_open(t: IMTrace*, budget: WorkBudget*, revision: u32, limit: usize):
     return true;
 }
 
+fn im_trace_reset(t: IMTrace*, revision: u32): void {
+    t.revision = revision;
+    t.rows.length = 0;
+    t.calls.length = 0;
+    t.omitted = 0;
+    fill(t.slots.data, 0, t.slots.length * sizeof(usize));
+}
+
 fn im_trace_event(m: IMState*, node: void*, event: IMTraceEvent): u64 {
     var t = m.trace;
     if t.pending_root { im_trace_begin_root(m); }

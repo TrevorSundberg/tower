@@ -119,7 +119,7 @@ class Engine {
       // Stop and active project switches dispose the worker; edits coalesce.
       // A large valid grammar must not fail because of a wall-clock deadline.
       this.pending = { id, resolve, reject };
-      this.worker.postMessage({ compiler:compilerSelection(), library:project.library ?? '.tower', id, method, source, foundation, bedrock, editingModule, projectId:project.id, scriptCommand, files:project.files, builtins:project.builtins, activePath, entry:projectSources(project)[0]?.path });
+      this.worker.postMessage({ compiler:compilerSelection(), library:project.library ?? '.tower', id, method, source, foundation, bedrock, editingModule, projectId:project.id, scriptCommand, traceScript:$('trace-source').checked, files:project.files, builtins:project.builtins, activePath, entry:projectSources(project)[0]?.path });
     });
   }
 }
@@ -609,7 +609,7 @@ function execute(freshProgram = true) {
     worker.onmessage = async ({ data }) => {
       if (id !== executionId || data.id !== id) return;
       if (data.draining) { runner.draining = true; return; }
-      if (data.trace?.revision === id) showSourceTrace(data.trace);
+      if (data.trace?.revision === id && !standaloneScript(activePath)) showSourceTrace(data.trace);
       if (data.ready) {
         runner.graphics = data.graphics;
         runner.executing = true; worker.cancelledCompilation = false;
@@ -918,6 +918,10 @@ async function perform(method) {
     if (answer.ordinaryScriptRoots) ordinaryScriptRoots = new Set(answer.ordinaryScriptRoots);
     descriptorRoots = new Set(answer.descriptors);
     renderScript(answer.script, answer.scriptFiles);
+    if (standaloneScript(activePath) && $('trace-source').checked) {
+      if (scriptPublication?.trace) showSourceTrace(scriptPublication.trace);
+      else clearSourceTrace();
+    }
     if (answer.script && !scriptPublication && !command && scriptRoots.size && !pendingScriptCommand) submitScriptInput('load');
     renderFiles();
     render(); scheduleAutoExecution();
@@ -978,7 +982,8 @@ function changed(deferDiagnostics = editor.hasFocus) {
   ++documentRevision;
   if (deferDiagnostics) diagnosticDelay.edit(documentRevision);
   else diagnosticDelay.reset(documentRevision);
-  if (!standaloneScript(activePath)) stopExecution($('auto-execute').checked ? 'Updating…' : isExecuting() ? 'Cancelled by edit' : 'Ready',true);
+  if (standaloneScript(activePath)) clearSourceTrace();
+  else stopExecution($('auto-execute').checked ? 'Updating…' : isExecuting() ? 'Cancelled by edit' : 'Ready',true);
   executionError = null; captureDocument();
   ++generation;
   dirty = true; controls();
@@ -1020,6 +1025,7 @@ function renderScript(script, files) {
 function submitScriptInput(action) {
   // A reply already in flight describes the previous script selection or input.
   ++generation;
+  if (standaloneScript(activePath)) clearSourceTrace();
   pendingScriptCommand = {action, path:$('script-path').value, input:project.stdin ?? ''};
   schedule();
 }
@@ -1190,7 +1196,11 @@ $('program-input').oninput = () => {
   executedRevision = -1;
   scheduleAutoExecution();
 };
-$('record-script').onchange = $('trace-source').onchange = () => {
+$('record-script').onchange = $('trace-source').onchange = event => {
+  if (event.target.id === 'trace-source' && descriptorRoots.size) {
+    ++generation;
+    schedule();
+  }
   renderFiles();
   stopExecution(undefined, true);
   executedRevision = -1;

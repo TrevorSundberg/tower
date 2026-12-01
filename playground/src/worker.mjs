@@ -5,7 +5,7 @@ import {getCanonicalSources, getCanonicalTower, useCompiler} from './compiler-ru
 let tower, handle = 0, moduleHandle = 0, bedrockHandle = 0, installed, installedBedrock;
 let scriptService, watchProject, descriptorUploads, descriptorLibrary;
 const descriptorImports = new Map();
-self.onmessage = async ({ data: { id, source, foundation, bedrock, editingModule, files=[], builtins={}, activePath='input.tower', entry, compiler, library='.tower', projectId, scriptCommand } }) => {
+self.onmessage = async ({ data: { id, source, foundation, bedrock, editingModule, files=[], builtins={}, activePath='input.tower', entry, compiler, library='.tower', projectId, scriptCommand, traceScript } }) => {
   try {
     const switched = useCompiler(compiler);
     if (switched) tower = undefined;
@@ -125,7 +125,7 @@ self.onmessage = async ({ data: { id, source, foundation, bedrock, editingModule
     let script;
     if (descriptors.size) {
       scriptService ??= await openScriptService();
-      script = await scriptService.update(descriptors, files, builtins, library, scriptCommand);
+      script = await scriptService.update(descriptors, files, builtins, library, scriptCommand, traceScript ? id : 0);
     } else {
       scriptService?.close(); scriptService = undefined;
     }

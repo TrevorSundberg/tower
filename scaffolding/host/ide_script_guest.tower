@@ -1,6 +1,8 @@
 import tower;
 import .compiler.format_types;
 import ide_syntax;
+import .compiler.interpreter_trace;
+import ide_execution;
 import ide_state;
 import ide_types;
 import ide_text;
@@ -17,6 +19,7 @@ import .library.temporal_history;
 // compiled candidate owns a separate checked root. The IDE module environment
 // outlives both and is borrowed only during the synchronous compiler call.
 struct IdeScriptGuest {
+    trace_revision: u32;
     catalog: TemporalGuestCatalog; owner: TemporalGuestOwner;
     active: TemporalGuestImage*; value: usize; entries: usize; compilations: usize;
 }
@@ -37,6 +40,21 @@ export fn ide_script_close(g: IdeScriptGuest*): void {
     ide_script_retire(g.active);
     free(g);
 }
+// One worker serializes publication, repair and inspection. The checked
+// image owns the collector for as long as any callback can borrow its nodes.
+export fn ide_script_trace_begin(g: IdeScriptGuest*, revision: u32): void {
+    g.trace_revision = revision;
+    if g.active != null {
+        var checked = bits(CheckedGuestImage*, g.active.resource);
+        if checked.trace.limit != 0 { im_trace_reset(&checked.trace, revision); }
+    }
+}
+export fn ide_script_trace(g: IdeScriptGuest*): u8* {
+    if g.active == null || g.trace_revision == 0 { return "null"; }
+    var checked = bits(CheckedGuestImage*, g.active.resource);
+    if checked.trace.limit == 0 { return "null"; }
+    return ide_source_trace_json(&checked.trace, &ide_state().execution);
+}
 export fn ide_script_publish(g: IdeScriptGuest*, environment: void*, path: u8*, source: u8*, length: usize, seed: u8*, size: usize): bool {
     g.entries = 0; g.compilations++;
     if g.active != null { g.value = g.owner.history.calls.data[0].result; }
@@ -55,7 +73,7 @@ export fn ide_script_publish(g: IdeScriptGuest*, environment: void*, path: u8*, 
     if reason != null { ide_error(reason); return false; }
     var product: CheckedGuestProduct = default;
     defer { if product.fast != null { fast_interpreter_dispose(bits(void*, product.fast)); } }
-    if g.active != null {
+    if g.active != null && g.trace_revision == 0 {
         var root = sem_get(program.program.root);
         var failure: FMPreparationError = default;
         product.root_frame = root.frame_size;
@@ -74,7 +92,14 @@ export fn ide_script_publish(g: IdeScriptGuest*, environment: void*, path: u8*, 
         if !work_vector_push(&checked.prepared, program.machine.budget, product.fast) { ide_error("Cannot retain prepared script"); return false; }
         product.fast = null;
     }
-    var revision = temporal_guest_revision(image, item, TemporalGuestProfile.CheckedFastV1, ScriptFuel);
+    var profile = TemporalGuestProfile.CheckedFastV1;
+    if g.trace_revision != 0 {
+        profile = TemporalGuestProfile.CheckedGraphV1;
+        if !im_trace_open(&checked.trace, program.machine.budget, g.trace_revision, 4096) {
+            ide_error("Cannot allocate script Graph trace"); return false;
+        }
+    }
+    var revision = temporal_guest_revision(image, item, profile, ScriptFuel);
     if g.active != null { seed = null; size = 0; }
     var change = temporal_guest_publish(&g.owner, image, revision, seed, size);
     g.entries = checked.invocations;

@@ -975,7 +975,15 @@ output visible. **Execute** runs every row afresh.
 A compiler-resolved `import script` selects the recorder when **Record ordinary
 script calls** is checked in Targets. Clear the checkbox to run the same host
 with ordinary stdin and mutable state. Downloads contain the ordinary program.
-Saved descriptor projects still open the byte-entry service. The packaged
+Saved descriptor projects still open the byte-entry service. Open the selected
+script file and enable **Targets → Trace Graph execution** to record its
+checked Graph entry. Editing **Input** repairs the retained bytes. Select an
+invocation to inspect its source marks. An edit confined to unread bytes can
+show zero calls and clear every mark. Changing the execution profile or
+editing the traced script records a new image. Ordinary host stdout stays in
+its execution pane.
+
+The packaged
 example includes a checked Foundation image and, in an LLVM build, optimized
 Fast and Wasm products. Other sources compile on demand. See the [Linux example
 and recording limits](../scaffolding/examples/editable_program/README.md).

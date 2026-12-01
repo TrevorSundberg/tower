@@ -1,0 +1,12 @@
+import tower;
+// é 🌍
+fn choose(x: u8): usize {
+    if x > 0 {
+        if x == 17 { return 22; }
+        return 11;
+    }
+    return 33;
+}
+export fn script_entry(bytes: u8*): usize {
+    return choose(bytes[0] & 31) + choose(1);
+}

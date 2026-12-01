@@ -60,11 +60,7 @@ fn execution_history_trace(owner: ExecutionHistory*, revision: u32, limit: usize
         return im_trace_open(t, compiler_world_work_budget(compiler_node_world(owner.root)), revision, limit);
     }
     if t.limit != limit { return false; }
-    t.revision = revision;
-    t.rows.length = 0;
-    t.calls.length = 0;
-    t.omitted = 0;
-    fill(t.slots.data, 0, t.slots.length * sizeof(usize));
+    im_trace_reset(t, revision);
     return true;
 }
 
@@ -176,10 +172,11 @@ fn historical_record(h: TemporalHistory*, checked: void*, entries: work_vector(F
 
 // The catalog leases this stable descriptor to every published or candidate
 // history. Unload runs only after the last possible repair callback retires.
-struct CheckedGuestImage { invocations: usize; root: void*; prepared: work_vector(FMState*); storage: WorkBuffer; }
+struct CheckedGuestImage { trace: IMTrace; invocations: usize; root: void*; prepared: work_vector(FMState*); storage: WorkBuffer; }
 
 fn execution_guest_release(resource: void*): bool {
     var checked = bits(CheckedGuestImage*, resource);
+    im_trace_dispose(&checked.trace);
     historical_dispose_prepared(&checked.prepared);
     entity_release(checked.root);
     var storage = checked.storage;
@@ -189,7 +186,8 @@ fn execution_guest_release(resource: void*): bool {
 
 fn execution_guest_record(h: TemporalHistory*, image: TemporalGuestImage*, revision: TemporalGuestRevision): void {
     var checked = bits(CheckedGuestImage*, image.resource);
-    historical_record(h, checked.root, &checked.prepared, revision.item, revision.profile == TemporalGuestProfile.CheckedFastV1, revision.fuel, &checked.invocations, null);
+    historical_record(h, checked.root, &checked.prepared, revision.item, revision.profile == TemporalGuestProfile.CheckedFastV1, revision.fuel, &checked.invocations,
+        revision.profile == TemporalGuestProfile.CheckedGraphV1 && checked.trace.limit != 0 ? &checked.trace : null);
 }
 
 // The compiler world and its budget outlive the image (including unload).

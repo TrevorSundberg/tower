@@ -120,6 +120,7 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
     openScript(namespace) {
       const owner = exports.ide_script_open(namespace);
       if (!owner) throw new Error('Cannot allocate script controller');
+      let sourceMap;
       const result = () => ({
         generation:exports.ide_script_generation(owner).toString(), entries:exports.ide_script_entries(owner) >>> 0,
         value:exports.ide_script_value(owner) >>> 0, compilations:exports.ide_script_compilations(owner) >>> 0,
@@ -141,10 +142,23 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
       };
       return {
         published,
+        beginTrace(revision) {
+          if (!exports.ide_script_trace_begin && revision) throw new Error('Script runtime lacks Graph history tracing');
+          exports.ide_script_trace_begin?.(owner, revision);
+        },
+        trace() {
+          const snapshot = JSON.parse(string(exports.ide_script_trace(owner)));
+          if (!snapshot) throw new Error('No Graph trace on the selected script history');
+          return locateSourceTrace(snapshot, sourceMap);
+        },
         close:() => exports.ide_script_close(owner),
-        publish:(path, source, input) => invoke(done => withSource(path + '\0', name =>
-          withSource(source, (data, length) => withSource(input, (seed, size) =>
-            done(exports.ide_script_publish(owner, modules.environment, name, data, length, seed, size)))))),
+        publish(path, source, input, traced = false) {
+          const result = invoke(done => withSource(path + '\0', name =>
+            withSource(source, (data, length) => withSource(input, (seed, size) =>
+              done(exports.ide_script_publish(owner, modules.environment, name, data, length, seed, size))))));
+          if (!result.error && result.entries) sourceMap = traced ? modules.sourceMap() : undefined;
+          return result;
+        },
         input:(input, fresh) => invoke(done => withSource(input, (data, length) =>
           done(exports.ide_script_input(owner, data, length, Number(fresh))))),
         reuse:() => invoke(done => done(exports.ide_script_reuse(owner))),
