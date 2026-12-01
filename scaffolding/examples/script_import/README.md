@@ -328,8 +328,14 @@ The [caller](scalar/caller.tower) imports `script scripts.score` and calls
 `score.score(rounds)`. The [export](scalar/scripts/score.tower) takes and
 returns an `i32` and calls its own points helper. The watch takes the low
 four bits of the first input byte as the round count. The shipped input
-`30` selects three rounds. The helper returns 1, 2 and 1, and the host
-doubles their sum to print score 8.
+`30` selects three rounds. The export prints 20 and then the round count, 3.
+The helper returns 1, 2 and 1, and the host doubles their sum. The first three terminal lines are
+
+```text
+20
+3
+score=8 compiles=1 generation=1 entries=1 repairs=0 retained=1 consumer_calls=1
+```
 
 Build the Linux x64 SDK from these sources and install the example with its
 compiler. In the documented LLVM 19 environment, run from the checkout root
@@ -347,7 +353,10 @@ The build uses the matching `script-native-linux-x64.a` and
 the caller, its two-byte input, the score and points sources, and the
 language resources. At runtime provide glibc, loader-visible LLVM 19.1,
 LLVM 19's `ld.lld` on PATH and a writable `/tmp` allowing executable
-mappings. Edit the installed `scripts/points.tower` and change the bonus
+mappings. In the installed `scripts/score.tower`, change `print(20)` to
+`print(21)`. The terminal appends the replacement guest output, `21` and
+`3`, then reports score 8 with one caller entry and one cumulative consumer
+call. Edit the installed `scripts/points.tower` and change the bonus
 from 2 to 4. The next publication reports score 12. An equivalent rewrite
 enters the caller again and keeps the downstream `consumer_calls` count.
 
@@ -360,10 +369,16 @@ binds them in a private ELF image. An edited source triggers a new candidate
 image. Its recording must succeed before the incumbent retires. A refused
 candidate leaves the old return and code available for input repair.
 
-An ordinary helper containing a reached `print(20)` can print during direct
-execution. The native frame profile refuses its `tower_print` call during
-lowering. This watch publishes scalar results and its own host status lines.
-The [regression](scalar/checks.tower) exercises accepted and refused edits,
-restoration and continued use of the accepted image. Run it in a private
-installation with `ctest -R tower-script-scalar --output-on-failure` in a
-native driver-test build.
+The single Linux watch records ordinary `print(i32)` calls in the separate
+export and its private helpers, up to 65,536 bytes per invocation. The
+watch exposes the committed guest bytes in `output[0..output_size)`, in
+call order, until the next service call or close. `output_changed` reports
+a change to those bytes, including replacement with empty output. On
+`Rejected`, the previous bytes, value and generation remain available.
+The terminal appends changed guest bytes before the host status line.
+
+The [regression](scalar/checks.tower) checks output-only edits, suppressed
+downstream calls, an unread input edit, clearing the output, and restoration.
+Both a refused source candidate and a failed input repair reach a print
+before failure. Run it in a private installation with
+`ctest -R tower-script-scalar --output-on-failure` in a native driver-test build.

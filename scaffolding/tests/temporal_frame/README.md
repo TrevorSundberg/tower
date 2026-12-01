@@ -43,9 +43,13 @@ object.
 
 The archived scalar profile retains its original entry names and
 `builtin_temporal_load/store` imports. The frame profile supports the history
-runtime's fixed-shape, synchronous recording contract. It provides no protocol
-for capturing host effects, guest allocation, indirect calls or changing the
-recorded sequence during repair.
+runtime's fixed-shape, synchronous recording contract. General host effects,
+guest allocation and indirect calls remain outside this contract.
+
+The Linux single-script watcher can grant a separate scalar export a
+borrowed output buffer for ordinary signed 32-bit integer prints. Its
+coordinator publishes that buffer after the history accepts the call.
+See the [installed example and edit checks](../../examples/script_import/README.md#calling-a-scalar-export-from-a-native-watch).
 
 ## Checked byte moves
 

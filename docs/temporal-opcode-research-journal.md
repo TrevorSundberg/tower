@@ -176746,3 +176746,102 @@ did the lowering and watch units. The initial installed regression compared
 published bytes after both a rejected source recording and a rejected
 input replay. In both cases the old generation, scalar and guest bytes
 remained usable. Final measurements and instrumentation follow below.
+
+**Installed qualification.** The default-pin Linux SDK from the integrated
+change on 1bd45fec reproduced all files of the first candidate SDK. The
+intervening main commits changed the journal. Bootstrap SHA-256 was
+`022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`.
+The [package and live edit](../scaffolding/examples/script_import/README.md#calling-a-scalar-export-from-a-native-watch)
+use its matching compiler, archives and installed sources. The frozen
+39fef0a2 baseline SDK also reproduced the zero-entry print diagnostic at
+both widths. The prior archive SHA-256 was
+`30f7bd010b58e85087809f81b81d66c05a2089cadd3a06a33fe7072c9c94763b`.
+
+| Submission | Generation / scalar | Caller / callee / host entries | Accepted guest stdout (lines) |
+| --- | --- | --- | --- |
+| Initial | 1 / 4 | 1 / 1 / 1 | 20, 3 |
+| Edit print, equal scalar | 2 / 4 | 1 / 1 / 0 | 21, 3 |
+| Edit unread input byte | 2 / 4 | 0 / 0 / 0 | 21, 3 |
+| Failed input replay after prints 21 and −901 | 2 / 4 | 1 / 1 / 0 | 21, 3 |
+| Restore accepted input | 2 / 4 | 0 / 0 / 0 | 21, 3 |
+| Refused source image after printing −777 | 2 / 4 | 1 / 1 / 0 | 21, 3 |
+| Restore accepted source bytes | 2 / 4 | 0 / 0 / 0 | 21, 3 |
+| Change observed input on retained image | 2 / 5 | 1 / 1 / 1 | 21, 4 |
+| Remove prints, equal scalar | 4 / 5 | 1 / 1 / 0 | empty |
+| Restore original source | 5 / 5 | 1 / 1 / 0 | 20, 4 |
+| Edit private helper | 6 / 7 | 1 / 1 / 1 | 20, 4 |
+| Equivalent helper | 7 / 7 | 1 / 1 / 0 | 20, 4 |
+| Restore helper | 8 / 5 | 1 / 1 / 1 | 20, 4 |
+| Restore original input | 8 / 4 | 1 / 1 / 1 | 20, 3 |
+
+Each of the two GDB runs observed 11 real caller entries, 11 callee entries,
+19 print hooks, two rejected loads and five downstream entries. Each hook
+and callee received the active caller frame. The first failed load followed
+−901 on the incumbent. The second followed −777 on a new image. Input
+repair after restoration entered the incumbent at its original address.
+The installed [Tower test](../scaffolding/examples/script_import/scalar/checks.tower)
+compared the entire guest buffer after every submission. Its actual stdout,
+including host output, was 38 bytes with SHA-256
+`6da98dc2ada8f0e9e661549bbcf6b4e3fb2a6d8a007f07a74916a4eee639183f`.
+The jobs-1 and jobs-4 transcripts, executables, entry receipts and eight
+linked-image triples matched. Fresh ordinary executables for nine cases
+per width matched the expected complete snapshots, starting with
+`20\n3\n8\n`. A separate capacity check committed exactly 65,536 bytes
+(32,768 lines), refused a subsequent extra line and compared every previous
+byte through restoration. The interactive terminal also rejected the
+declaration-only installed export before entry and recovered on restoration.
+The retained byte-entry watch passed its original nine-row oracle. The
+pure scalar caller, callee, identity, direct, explicit C ABI, nominal and
+linked controls retained their previous objects or refusal diagnostics.
+
+**Performance.** Intel i7-11700KF, eight cores and 16 hardware threads,
+7.68-CPU quota, affinity 2–5, Debian Clang/LLVM 19.1.7, x86_64 Linux.
+Timings used both host locks, three sequential fresh processes on a warm
+filesystem per arm and width, with the order reversed in the second sample.
+Cells give median wall seconds / user + system seconds / peak RSS in KiB.
+The one- and four-job options control the installing compiler. The runtime
+resolver uses one frontend worker per source request.
+
+| Operation | Jobs | 39fef0a2 | Candidate |
+| --- | ---: | --- | --- |
+| Pure framed caller object | 1 | 0.18 / 0.17 / 88584 | 0.18 / 0.16 / 88384 |
+| Pure framed caller object | 4 | 0.21 / 0.20 / 94144 | 0.21 / 0.20 / 93984 |
+| Larger original watch test object | 1 | 0.28 / 0.27 / 99812 | 0.28 / 0.27 / 99284 |
+| Larger original watch test object | 4 | 0.36 / 0.39 / 110840 | 0.36 / 0.39 / 110624 |
+| Same nine submissions, unsigned print refusal | 1 | 1.05 / 1.04 / 95320 | 1.05 / 1.05 / 95016 |
+| Same nine submissions, unsigned print refusal | 4 | 1.04 / 1.03 / 95068 | 1.05 / 1.03 / 95488 |
+| Fourteen printed submissions | 1 | unsupported | 1.40 / 1.39 / 95296 |
+| Fourteen printed submissions | 4 | unsupported | 1.39 / 1.38 / 95376 |
+
+The first object comparison used the two installations' respective headers.
+Eight assertion trap locations in the old watch client moved by 138 bytes.
+Repeating the comparisons with the same resource tree yielded identical
+objects at both widths. The printed runs verified stdout and stderr on each
+sample. The clean SDK rebuild took 29.46 s wall, 66.56 s user, 2.87 s system
+and 792940 KiB peak RSS on four build lanes. These samples measure startup,
+compilation or watch service as indicated. They provide no parallel
+speedup estimate or allocator-grant census.
+
+**Instrumentation and limits.** Five focused scalar/import native CTests
+passed, including the two watch bridge paths. The unchanged paired-watch
+replay compared its accepted results with fresh cold runs. Instrumented
+Tower backend and native service archives, application and hosted runtime
+completed the fourteen-event test under ASan and TSan. Both matched all
+stderr receipts and stdout on their first launch. Link maps identify the
+hosted runtime allocator and the archive's pthread work transport. The
+disassemblies include instrumented print-hook loads and stores. The LLVM
+bounds pass also completed the sequence. It added no bound trap in the
+raw-pointer print hook. There is no Tower source-level UBSan pass and the
+runtime-emitted guest machine code was outside these sanitizer passes.
+The initial CMake check passed a Clang link option to the bootstrap's
+standalone linker. Clearing that option for the ordinary configuration
+allowed the registered checks to run. The first GDB assertion used an
+untyped convenience variable before the second entry set it; initializing
+its type allowed both complete traces.
+
+The output capability here covers i32 printing in the single watched
+scalar export and its private callees. Other print types, paired output
+transactions, and arbitrary interleaving of host and guest effects across
+multiple calls remain open. The evidence includes the SDK, source bundle,
+both installed programs, fresh oracles, candidate ELF images, raw debugger
+and sanitizer records, exact digests, commands and baseline failures.
