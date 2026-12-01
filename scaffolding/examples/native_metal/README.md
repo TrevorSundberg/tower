@@ -33,14 +33,15 @@ Translation runs offline. Only the resulting UTF-8 source travels to Metal.
 out=build/metal-window
 mkdir -p "$out"
 export PATH="/usr/lib/llvm-19/bin:$PATH"
-make -C "$out" -f "$PWD/scaffolding/examples/native_metal/shaders.mk" -j2 draw.metal
+make -C "$out" -f "$PWD/scaffolding/examples/native_metal/shaders.mk" -j2 shaders
 make -C "$out" -f "$PWD/scaffolding/examples/native_metal/Makefile" -j2 objects
 git rev-parse HEAD > "$out/revision"
-(cd "$out" && sha256sum {indirect,vertex_color,perspective,pixels,runtime}.o *.asan.ll draw.metal revision > SHA256SUMS)
+(cd "$out" && sha256sum {indirect,vertex_color,perspective,pixels,runtime}.o *.asan.ll {draw,vertex,fragment}.metal three_quarter/{vertex,fragment}.metal revision > SHA256SUMS)
 ```
 
 Transfer the five Tower objects (three applications, pixel checker and runtime),
-the two `.asan.ll` inputs for Xcode instrumentation, `draw.metal`, `revision` and `SHA256SUMS`
+the two `.asan.ll` inputs for Xcode instrumentation, the five `.metal` files
+with their relative paths, `revision` and `SHA256SUMS`
 from a clean build to the same revision on an arm64 Mac. The workflow does
 this between its existing Linux and macOS jobs. Use a logged-in window session
 with a Metal device and the Xcode SDK.
@@ -62,7 +63,8 @@ until the window closes.
 The [target recipe](shaders.mk) selects a Tower export and stage for each
 `towerc --target vulkan1.1` invocation. The compiler assembles and validates
 each SPIR-V module. The [Tower build tool](translate.tower) checks its entry
-and configures SPIRV-Cross to emit MSL 2.1. The guest opens the logical
+and configures SPIRV-Cross to emit MSL 2.1 for the combined draw library.
+The indirect guest opens the logical
 asset `draw` and the provider compiles the assembled `draw.metal` from its
 working directory with `newLibraryWithSource`.
 
@@ -74,10 +76,21 @@ working directory with `newLibraryWithSource`.
 | `triangle.tower` · `vertex` | vertex · `uniform_vertex` | Vertex ID → clip position. |
 | `draw_color.tower` · `pixel` | fragment · `uniform_fragment` | Fragment position and four-byte Vulkan push constant → color 0. The recipe maps the push constant to the guest's fragment buffer 1. |
 | `shader_vertex_color/vertex.tower` · `vertex` | vertex · `bound_vertex` | Stream attributes 0 and 1 → clip position and uint location 0 for the vertex-color guest that also opens `draw`. |
+| `smooth_vertex.tower` · `perspective` | vertex · `vertex.metal` / `main` | Signed short pair (clip w, y) in buffer 0, float red in buffer 1. Both offsets are zero and both strides are four bytes. |
+| `smooth_fragment.tower` · `pixel` | fragment · `fragment.metal` / `main` | Perspective-interpolated float at location 0 → red at color 0, opaque alpha. |
+| `literal_factors.tower` · `three_quarters` | fragment · `three_quarter/fragment.metal` / `main` | Shader edit control scales the interpolated red by 0.75 before conversion to UNORM. |
+
+The perspective sources live in [shader_vertex_color](../shader_vertex_color).
+For its separate libraries the translator selects MSL 2.2 and applies
+`[[host_name("main")]]` to the single stage definition. The window provider
+compiles each library and looks up the name requested by the guest. The
+vertex descriptor fetches Metal short2 and float attributes. The generated
+vertex accepts the signed pair as int2, emits clip (−3, −y, 0, w), and
+passes the float to the fragment with default perspective interpolation.
 
 The first five sources live in [shader_indirect/shaders](../shader_indirect/shaders).
 Vertex translation flips clip Y for the Metal viewport. The produced modules
-retain their individual `.spv`, dependency and `.msl` files in the build
+retain their individual SPIR-V, dependency and Metal source files in the build
 directory. Re-run the same make command after an edit. A failed prerequisite
 stops packaging before the prior library can be copied to the Mac.
 
@@ -88,6 +101,12 @@ stops packaging before the prior library can be copied to the Mac.
 | Indirect | Completed count 3 with intact prefix and suffix. All 1,296,000 RGBA bytes at 720×450 hash to `e98131bb0d205c7e4b198feca209cb9d8b6aa3ba0f9d40b553dbbcd42b189b9d`. The ASan run must match the same file. |
 | Vertex colors | All 2,048 pixels match the original two-triangle CPU oracle, including alpha. CPU RGBA SHA-256 is `dbd33a51a2f6a24bea0dbbf5c6c1192dd4cb03f94a1a751d38bb8b8aa359272c`. |
 | Perspective | All 2,048 pixels pass the existing rational perspective/clear oracle and alpha check. The four discriminating probes require red values 29, 60, 34 and 58. The oracle permits the documented adjacent red code for the other covered pixels. |
+
+The runner repeats the unchanged perspective executable from the
+`three_quarter` asset directory, which has the same vertex shader. Its
+fragment edit must pass the scaled rational oracle on all 2,048 pixels and
+give exact probe reds 22, 45, 26 and 44. Each run records a fresh capture,
+adapter, command completion and presented time.
 
 A positive presented time is required for each capture. The captures measure
 the drawable before compositor color management. On macOS 15.8.2 the Apple

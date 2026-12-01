@@ -30,6 +30,7 @@ extern fn spvc_compiler_msl_add_resource_binding(c: CrossCompiler*, b: ResourceB
 extern fn spvc_compiler_msl_is_resource_used(c: CrossCompiler*, stage: Stage, set: u32, binding: u32): u8;
 extern fn spvc_compiler_compile(c: CrossCompiler*, msl: u8**): i32;
 extern fn strcmp(a: u8*, b: u8*): i32;
+extern fn strstr(text: u8*, part: u8*): u8*;
 extern fn strlen(text: u8*): usize;
 extern fn strtol(value: u8*, end: u8**, base: i32): i64;
 extern fn puts(text: u8*): i32;
@@ -75,9 +76,13 @@ export fn main(argc: i32, argv: u8**): i32 {
     if count != 1 || entries.stage != stage || strcmp(entries.name, "main") != 0 {
         return fail("Expected one towerc entry named main at the requested stage");
     }
-    if spvc_compiler_rename_entry_point(c, "main", argv[3], stage) != 0
+    // MSL reserves main. Single-stage libraries expose it to Metal by host name.
+    var public_main = strcmp(argv[3], "main") == 0;
+    var Metal22: u32 = 20200;
+    var entry = public_main ? "tower_stage" : argv[3];
+    if spvc_compiler_rename_entry_point(c, "main", entry, stage) != 0
         || spvc_compiler_create_compiler_options(c, &options) != 0
-        || spvc_compiler_options_set_uint(options, MslVersion, Metal21) != 0
+        || spvc_compiler_options_set_uint(options, MslVersion, public_main ? Metal22 : Metal21) != 0
         || spvc_compiler_options_set_bool(options, FlipVertexY, 1) != 0
         || spvc_compiler_options_set_bool(options, DecorationBinding, 1) != 0
         || spvc_compiler_install_compiler_options(c, options) != 0 {
@@ -117,6 +122,23 @@ export fn main(argc: i32, argv: u8**): i32 {
     if stage == Stage.Fragment && (spvc_compiler_msl_is_resource_used(c, stage, binding.set, binding.binding) != 0) != wants_push {
         return fail("Fragment push constant and requested Metal buffer disagree");
     }
-    if !driver_write_file(argv[4], msl, strlen(msl)) { return fail("Cannot write Metal source"); }
+    var source: ByteBuffer = default;
+    defer bytes_dispose(&source);
+    var length = strlen(msl);
+    if public_main {
+        // The pinned emitter starts each stage definition on its own line.
+        var marker = stage == Stage.Vertex ? "\nvertex " : (stage == Stage.Fragment ? "\nfragment " : "\nkernel ");
+        var declaration = strstr(msl, marker);
+        if declaration == null || strstr(declaration + 1, marker) != null {
+            return fail("Expected exactly one MSL stage definition for host name main");
+        }
+        var prefix = bits(usize, declaration + 1) - bits(usize, msl);
+        var attribute = "[[host_name(\"main\")]]\n";
+        if !bytes_append(&source, msl, prefix) || !bytes_append(&source, attribute, strlen(attribute))
+            || !bytes_append(&source, msl + prefix, length - prefix) { return fail("Cannot allocate Metal source"); }
+        msl = source.data;
+        length = source.length;
+    }
+    if !driver_write_file(argv[4], msl, length) { return fail("Cannot write Metal source"); }
     return 0;
 }
