@@ -95,7 +95,7 @@ fn stream_admit(f: FormatEngine*, entity: void*, literal: void*): bool {
 }
 
 fn stream_function(f: FormatEngine*, n: FoundationNode*, literal: void**): bool {
-    if !n.exported || n.external || n.parameters.length != 3 || n.type.scalar != SVoid || n.type.pointers != 0 { return false; }
+    if n.external || n.parameters.length != 3 || n.type.scalar != SVoid || n.type.pointers != 0 { return false; }
     var a = format_foundation(f, n.parameters.data[0]);
     var b = format_foundation(f, n.parameters.data[1]);
     var c = format_foundation(f, n.parameters.data[2]);

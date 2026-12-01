@@ -2,26 +2,21 @@ import tower;
 import .library.temporal_region;
 import .library.vector;
 
-// One controller per worker and checked product. Slots follow dynamic calls
-// of the byte-group ABI. No guest address is retained between submissions.
-var StreamInputBytes: usize = 3;
-var StreamResult: type = u8[4];
-var StreamOutputBytes: usize = sizeof(StreamResult);
-var StreamTableLimit: usize = 256;
-// The editor captures at most this many bytes. Beyond that prefix each group
-// executes and no more retained slots are allocated.
-var StreamCaptureLimit: usize = 65536;
-
+// Each reached byte owns a one-byte temporal region. The relative address
+// is kept separately so native pointers need not fit the region offset type.
+struct StreamEvent { offset: u64; byte: TemporalMemoryEvent; }
 struct StreamSlot {
-    events: TemporalMemoryEvent[32];
-    result: StreamResult;
-    count: usize;
-    table_size: usize;
+    input_reads: vector(StreamEvent);
+    table_reads: vector(StreamEvent);
+    stores: vector(StreamEvent);
+    count: u64;
+    table_size: u64;
     site: usize;
-    length: usize;
-    written: u32;
     valid: bool;
 }
+var StreamCaptureLimit: usize = 65536; // stdout capture policy of the editor
+extern fn stream_guest_byte(address: u64): i32;
+
 struct StreamHistory {
     slots: vector(StreamSlot);
     ordinal: usize;
@@ -32,7 +27,7 @@ struct StreamHistory {
     input: u64;
     output: u64;
     table: u64;
-    // The host lends the current input and table during admission only.
+    replay_stores: usize;
     snapshot: vector(u8);
     upload: vector(u8);
     changes: vector(usize);
@@ -42,88 +37,94 @@ export fn stream_open(): StreamHistory* {
     if h != null { *h = default; }
     return h;
 }
+fn stream_trim(h: StreamHistory*, size: usize): void {
+    while h.slots.length > size {
+        h.slots.length--;
+        var slot = &h.slots.data[h.slots.length];
+        vector_dispose(&slot.input_reads); vector_dispose(&slot.table_reads); vector_dispose(&slot.stores);
+    }
+}
 export fn stream_close(h: StreamHistory*): void {
-    vector_dispose(&h.slots); vector_dispose(&h.snapshot);
+    stream_trim(h,0); vector_dispose(&h.slots); vector_dispose(&h.snapshot);
     vector_dispose(&h.upload); vector_dispose(&h.changes);
     free(h);
 }
 export fn stream_begin(h: StreamHistory*): void {
-    h.ordinal = 0; h.entered = 0; h.reused = 0; h.reads = 0; h.writes = 0;
+    h.ordinal = 0; h.entered = 0; h.reused = 0; h.reads = 0; h.writes = 0; h.replay_stores = 0;
 }
 export fn stream_buffer(h: StreamHistory*, size: usize): u8* {
     if size > StreamCaptureLimit || !vector_reserve(&h.upload, size + 1) { return null; }
     h.upload.length = size;
     return h.upload.data;
 }
-fn stream_disjoint(a: u64, count: usize, b: u64, size: usize): bool {
-    return size == 0 || count == 0 || (a <= b ? b - a >= convert(u64, count) : a - b >= convert(u64, size));
+fn stream_contains(base: u64, size: u64, address: u64): bool {
+    return address >= base && address - base < size;
 }
-// Upload is count input bytes followed by the live literal. Missing or larger
-// spans still execute normally. A complete four-byte write is required for reuse.
-export fn stream_admission_size(count: u64, size: u64): i32 {
-    if count > convert(u64, StreamInputBytes) || size > convert(u64, StreamTableLimit) { return -1; }
-    return convert(i32, count + size);
-}
-export fn stream_enter(h: StreamHistory*, site: usize, input: u64, count: usize, output: u64, table: u64, size: usize): i32 {
-    var index = h.ordinal;
-    h.ordinal++;
-    if index >= StreamCaptureLimit / StreamOutputBytes { h.entered++; return 0; }
-    h.input = input; h.output = output; h.table = table;
-    var eligible = count <= StreamInputBytes && size <= StreamTableLimit && h.upload.length == count + size
-        && stream_disjoint(input, count, output, StreamOutputBytes) && stream_disjoint(table, size, output, StreamOutputBytes);
-    if index == h.slots.length {
-        if !vector_reserve(&h.slots, index + 1) { return -1; }
-        h.slots.length++; h.slots.data[index] = default;
+fn stream_matches(reads: vector(StreamEvent)*, base: u64): bool {
+    foreach (var &read in reads) {
+        var addr = base + read.offset;
+        if addr < base || stream_guest_byte(addr) != convert(i32,read.byte.payload) { return false; }
     }
+    return true;
+}
+fn stream_safe_store(h: StreamHistory*, slot: StreamSlot*, address: u64): bool {
+    return address >= h.output && !stream_contains(h.input,slot.count,address)
+        && !stream_contains(h.table,slot.table_size,address);
+}
+fn stream_can_replay(h: StreamHistory*, slot: StreamSlot*): bool {
+    foreach (var &write in &slot.stores) {
+        if !stream_safe_store(h,slot,h.output + write.offset) { return false; }
+    }
+    return stream_matches(&slot.input_reads,h.input) && stream_matches(&slot.table_reads,h.table);
+}
+export fn stream_enter(h: StreamHistory*, site: usize, input: u64, count: u64, output: u64, table: u64, size: u64): i32 {
+    var index = h.ordinal;
+    if index == h.slots.length && !vector_push(&h.slots, default) { return -1; }
+    h.ordinal++; h.input = input; h.output = output; h.table = table;
     var slot = &h.slots.data[index];
-    if eligible && slot.valid && slot.site == site && slot.count == count && slot.table_size == size
-        && slot.written == (convert(u32, 1) << StreamOutputBytes) - 1 {
-        var same = true;
-        for (var i: usize = 0; i < slot.length; i++) {
-            var event = &slot.events[i];
-            if !event.write && h.upload.data[event.offset] != convert(u8, event.payload) { same = false; break; }
-        }
-        if same { h.reused++; return 1; }
+    if slot.valid && slot.site == site && slot.count == count && slot.table_size == size && stream_can_replay(h,slot) {
+        h.reused++; h.replay_stores += slot.stores.length; return 1;
     }
     h.entered++;
-    slot.length = 0; slot.written = 0; slot.valid = eligible;
-    slot.site = site; slot.count = count; slot.table_size = size;
+    slot.input_reads.length = 0; slot.table_reads.length = 0; slot.stores.length = 0;
+    slot.valid = true; slot.site = site; slot.count = count; slot.table_size = size;
     return 0;
 }
 export fn stream_observe(h: StreamHistory*, address: u64, byte: u8, writing: bool, table: bool): void {
     if writing { h.writes++; } else { h.reads++; }
-    if h.ordinal == 0 { trap("Stream access outside a group",0); }
-    if h.ordinal > h.slots.length { return; }
+    if h.ordinal == 0 { trap("Stream access outside a call",0); }
     var slot = &h.slots.data[h.ordinal - 1];
     if !slot.valid { return; }
-    var offset: usize;
-    var previous = byte;
+    var base = table ? h.table : h.input;
+    var events = table ? &slot.table_reads : &slot.input_reads;
+    var before = byte;
     if writing {
-        if address < h.output || address - h.output >= convert(u64, StreamOutputBytes) { slot.valid = false; return; }
-        offset = convert(usize, address - h.output);
-        var mask = convert(u32, 1) << offset;
-        previous = (slot.written & mask) == 0 ? 0 : slot.result[offset];
-        slot.result[offset] = byte;
-        slot.written |= mask;
-        offset += slot.count + slot.table_size;
+        if !stream_safe_store(h,slot,address) { slot.valid = false; return; }
+        base = h.output; events = &slot.stores;
+        // An ordered effect owns its own initialized image. Repeated stores
+        // have distinct rows, and an unwritten offset never has a row.
+        before = 0;
     } else {
-        var base = table ? h.table : h.input;
-        var size = table ? slot.table_size : slot.count;
-        if address < base || address - base >= convert(u64, size) { slot.valid = false; return; }
-        offset = convert(usize, address - base) + (table ? slot.count : 0);
+        if !stream_contains(base,table ? slot.table_size : slot.count,address) { slot.valid = false; return; }
     }
-    // The history records actual reached reads and the writes to a fresh
-    // output snapshot. Store deltas are relative to its previous byte.
-    var region: TemporalRegion = { size: convert(u32, slot.count + slot.table_size + StreamOutputBytes),
-        events: &slot.events[0], capacity: sizeof(decltype(slot.events)) / sizeof(TemporalMemoryEvent), length: slot.length, ..default };
-    slot.valid = temporal_record(&region, writing ? TemporalAccess.Store : TemporalAccess.Load,
-        convert(u64, offset), &previous, 0, null, convert(u64, byte), 1);
-    slot.length = region.length;
+    var row: StreamEvent = { offset: address - base, ..default };
+    var region: TemporalRegion = { base: address, size: 1, events: &row.byte, capacity: 1, ..default };
+    if !temporal_record(&region,writing ? TemporalAccess.Store : TemporalAccess.Load,address,&before,0,null,convert(u64,byte),1)
+        || !vector_push(events,row) { trap("Cannot record stream byte",0); }
 }
+export fn stream_store_count(h: StreamHistory*): usize { return h.slots.data[h.ordinal - 1].stores.length; }
+fn stream_store(h: StreamHistory*, i: usize): StreamEvent* {
+    if h.ordinal == 0 || i >= stream_store_count(h) { trap("Stream store index out of range",0); }
+    return &h.slots.data[h.ordinal - 1].stores.data[i];
+}
+export fn stream_offset(h: StreamHistory*, i: usize): u64 { return stream_store(h,i).offset; }
 export fn stream_byte(h: StreamHistory*, i: usize): u8 {
-    if h.ordinal == 0 || h.ordinal > h.slots.length || i >= StreamOutputBytes { trap("Stream output index out of range", 0); }
-    return h.slots.data[h.ordinal - 1].result[i];
+    var region: TemporalRegion = { size: 1, events: &stream_store(h,i).byte, length: 1, capacity: 1, ..default };
+    var image: u8 = 0;
+    if !temporal_region_seek(&region,&image,1,0,1) { trap("Cannot restore stream byte",0); }
+    return image;
 }
+export fn stream_replay_stores(h: StreamHistory*): usize { return h.replay_stores; }
 // Commit the actual successful stream's stdout bytes. Deleted suffixes have
 // no range in the new image. The old length remains in the receipt.
 export fn stream_finish(h: StreamHistory*): bool {
@@ -138,7 +139,7 @@ export fn stream_finish(h: StreamHistory*): bool {
     }
     if changed && !vector_push(&h.changes, h.upload.length) { return false; }
     var old = h.snapshot; h.snapshot = h.upload; h.upload = old;
-    if h.ordinal < h.slots.length { h.slots.length = h.ordinal; }
+    stream_trim(h,h.ordinal);
     return true;
 }
 export fn stream_entries(h: StreamHistory*): usize { return h.entered; }
@@ -149,6 +150,10 @@ export fn stream_previous_size(h: StreamHistory*): usize { return h.upload.lengt
 export fn stream_edge_count(h: StreamHistory*): usize { return h.changes.length; }
 export fn stream_edge(h: StreamHistory*, i: usize): usize { return h.changes.data[i]; }
 export fn stream_retained_bytes(h: StreamHistory*): usize {
-    return sizeof(StreamHistory) + h.slots.capacity * sizeof(StreamSlot) + h.changes.capacity * sizeof(usize)
+    var event_bytes: usize = 0;
+    foreach (var &s in &h.slots) {
+        event_bytes += (s.input_reads.capacity + s.table_reads.capacity + s.stores.capacity) * sizeof(StreamEvent);
+    }
+    return event_bytes + sizeof(StreamHistory) + h.slots.capacity * sizeof(StreamSlot) + h.changes.capacity * sizeof(usize)
         + h.snapshot.capacity + h.upload.capacity;
 }

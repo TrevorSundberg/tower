@@ -32,14 +32,13 @@ export fn stream_fixture_write(fd: u32, src: u8*, size: usize): i64 {
     return convert(i64, n);
 }
 export fn tower_stream_enter(site: usize, input: u8*, count: usize, output: u8*, table: u8*, size: usize): bool {
-    var upload = stream_buffer(history, count + size);
-    if upload == null { trap("history upload", 0); }
-    copy(upload, input, count);
-    if size != 0 { copy(upload + count, table, size); }
-    var result = stream_enter(history, site, bits(u64,input),count,bits(u64,output),bits(u64,table),size);
+    var result = stream_enter(history, site, bits(u64,input),convert(u64,count),bits(u64,output),bits(u64,table),convert(u64,size));
     if result < 0 { trap("history admission", 0); }
     return result != 0;
 }
+export fn stream_guest_byte(address: u64): i32 { return convert(i32,*bits(u8*,address)); }
+export fn tower_stream_store_count(): usize { return stream_store_count(history); }
+export fn tower_stream_offset(i: usize): usize { return convert(usize,stream_offset(history,i)); }
 export fn tower_stream_read(address: u8*, byte: u8, table: bool): void { stream_observe(history, bits(u64,address), byte, false, table); }
 export fn tower_stream_write(address: u8*, byte: u8): void { stream_observe(history, bits(u64,address), byte, true, false); }
 export fn tower_stream_byte(i: usize): u8 { return stream_byte(history,i); }
@@ -63,7 +62,7 @@ fn check_stream(input: u8*, size: usize, oracle: u8*, length: usize, entered: us
     }
     if stream_entries(history) != entered || stream_reused(history) != reused { trap("group work mismatch",0); }
     if entered == 0 && (stream_reads(history) != 0 || stream_writes(history) != 0) { trap("unexpected group work",0); }
-    if stream_writes(history) != entered * StreamOutputBytes { trap("recorded store count",0); }
+    if stream_writes(history) != entered * 4 { trap("recorded store count",0); }
 }
 
 history = stream_open();

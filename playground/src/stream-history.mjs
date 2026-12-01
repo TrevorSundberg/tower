@@ -6,7 +6,13 @@ export async function createStreamHistory(key, source) {
     moduleReady = undefined;
     throw error;
   });
-  const instance = await WebAssembly.instantiate(await moduleReady, {tower:{
+  let memory;
+  const instance = await WebAssembly.instantiate(await moduleReady, {env:{
+    stream_guest_byte(address) {
+      const index = Number(address);
+      return index >= 0 && index < memory.length ? memory[index] : -1;
+    },
+  },tower:{
     trap(){ throw new Error('Stream history trapped'); },
   }});
   const api = instance.exports;
@@ -25,20 +31,17 @@ export async function createStreamHistory(key, source) {
     output(data){ chunks.push(data.slice()); bytes+=data.length; },
     imports:{
       tower_stream_enter(context, site, input, count, output, table, size) {
-        const memory = context.memory(), n = Number(count), literal = Number(size);
-        const span = api.stream_admission_size(BigInt(count),BigInt(size));
-        input=Number(input); table=Number(table);
-        if (span >= 0 && input + n <= memory.length && table + literal <= memory.length) {
-          const dst = upload(span);
-          dst.set(memory.subarray(input,input+n));
-          dst.set(memory.subarray(table,table+literal),n);
-        } else upload(0);
-        const hit = api.stream_enter(owner,Number(site),BigInt(input),span < 0 ? -1 : n,BigInt(output),BigInt(table),literal);
+        memory = context.memory();
+        let hit;
+        try { hit = api.stream_enter(owner,Number(site),BigInt(input),BigInt(count),BigInt(output),BigInt(table),BigInt(size)); }
+        finally { memory = undefined; }
         if (hit < 0) throw new Error('Cannot grow stream history');
         return hit;
       },
       tower_stream_read(_context, address, value, table){ api.stream_observe(owner,BigInt(address),value,0,Number(table)); },
       tower_stream_write(_context, address, value){ api.stream_observe(owner,BigInt(address),value,1,0); },
+      tower_stream_store_count(){ return api.stream_store_count(owner); },
+      tower_stream_offset(context,i){ const offset=api.stream_offset(owner,Number(i)); return context.pointerBytes===8 ? offset : Number(offset); },
       tower_stream_byte(_context, i){ return api.stream_byte(owner,Number(i)); },
     },
     finish() {
@@ -49,7 +52,7 @@ export async function createStreamHistory(key, source) {
       const ranges=[];
       for(let i=0;i<api.stream_edge_count(owner);i+=2) ranges.push([api.stream_edge(owner,i),api.stream_edge(owner,i+1)]);
       const receipt = {retained:accepted, entered:api.stream_entries(owner), reused:api.stream_reused(owner),
-        reads:api.stream_reads(owner), writes:api.stream_writes(owner), previousBytes:api.stream_previous_size(owner),
+        replayedStores:api.stream_replay_stores(owner), reads:api.stream_reads(owner), writes:api.stream_writes(owner), previousBytes:api.stream_previous_size(owner),
         bytes, ranges, retainedBytes:api.stream_retained_bytes(owner)};
       chunks=undefined; accepted=true;
       return receipt;

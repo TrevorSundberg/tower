@@ -94,9 +94,11 @@ test('deployment bundles remove stale backends, require complete packs and check
     assert.equal(stdin?.runtime, 'program');
     assert.equal(stdin?.stdin, 'Hello, Tower!\n');
     assert.deepEqual(stdin.files.map(file => file.path), ['main.tower']);
+    assert.deepEqual(catalog.filter(p => p.temporalInput).map(p => p.id), ['example:base64']);
+    assert.deepEqual(catalog.find(p => p.id === 'example:base64').files.map(f => f.path), ['main.tower']);
     const projectSources = {
       stdin:['stdin/main.tower'],
-      base64:['base64/main.tower','base64/stdin_groups.tower'],
+      base64:['base64/main.tower'],
       gpu_perspective:['main.tower','vertex.wgsl','fragment.wgsl'].map(name => 'shader_vertex_color/webgpu/perspective/' + name),
       gpu_indirect:['playground_indirect/main.tower', 'playground_indirect/draw.wgsl'],
       gpu_vertex_color:['playground_vertex_color/main.tower', 'playground_vertex_color/draw.wgsl'],

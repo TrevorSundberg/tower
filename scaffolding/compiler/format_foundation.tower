@@ -805,7 +805,7 @@ fn format_statement_body(f: FormatEngine*, entity: void*): void {
             if !f.stream_imports {
                 format_text(f, "extern fn tower_stream_enter(site: usize, input: u8*, count: usize, output: u8*, table: u8*, size: usize): bool;\n");
                 format_text(f, "extern fn tower_stream_read(address: u8*, byte: u8, table: bool): void;\nextern fn tower_stream_write(address: u8*, byte: u8): void;\n");
-                format_text(f, "extern fn tower_stream_byte(i: usize): u8;\n");
+                format_text(f, "extern fn tower_stream_store_count(): usize;\nextern fn tower_stream_offset(i: usize): usize;\nextern fn tower_stream_byte(i: usize): u8;\n");
                 format_text(f, "fn tower_stream_load(p: u8*, table: bool): u8 { var v: u8 = *p; tower_stream_read(p, v, table); return v; }\n");
                 format_text(f, "fn tower_stream_store(p: u8*, v: u8): void { *p = v; tower_stream_write(p, v); }\n");
                 f.stream_imports = true;
@@ -827,16 +827,20 @@ fn format_statement_body(f: FormatEngine*, entity: void*): void {
                 format_unsigned(f, convert(u64, format_foundation(f, declaration.value).name.length + 1));
             }
             format_text(f, ") {\n");
-            // The stream ABI publishes four bytes. Use ordinary target byte
-            // stores on a hit, with the same memory checks as a guest write.
-            for (var i: usize = 0; i < 4; i++) {
-                format_identifier(f, &format_foundation(f, n.parameters.data[2]).name);
-                format_text(f, "["); format_unsigned(f, convert(u64, i));
-                format_text(f, "] = tower_stream_byte(");
-                format_unsigned(f, convert(u64, i));
-                format_text(f, ");\n");
-            }
-            format_text(f, "return; }\n");
+            f.result.depth++;
+            format_indent(f); format_text(f, "var tower_stream_i: usize = 0;\n");
+            format_indent(f); format_text(f, "var tower_stream_count: usize = tower_stream_store_count();\n");
+            format_indent(f); format_text(f, "loop {\n");
+            f.result.depth++;
+            format_indent(f); format_text(f, "var tower_stream_done: bool = tower_stream_i == tower_stream_count;\n");
+            format_indent(f); format_text(f, "if tower_stream_done { break; }\n");
+            format_indent(f); format_identifier(f, &format_foundation(f, n.parameters.data[2]).name);
+            format_text(f, "[tower_stream_offset(tower_stream_i)] = tower_stream_byte(tower_stream_i);\n");
+            format_indent(f); format_text(f, "tower_stream_i = tower_stream_i + 1;\n");
+            f.result.depth--;
+            format_indent(f); format_text(f, "}\n"); format_indent(f); format_text(f, "return;\n");
+            f.result.depth--;
+            format_indent(f); format_text(f, "}\n");
             f.stream_body = true;
             foreach(var item in &format_foundation(f, n.body).items) {
                 if item != literal { format_statement(f, item); }

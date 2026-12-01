@@ -65,7 +65,7 @@ fn playground_example(json: ByteBuffer*, source: u8*, root: u8*, stem: u8*, titl
 }
 
 fn playground_project(json: ByteBuffer*, source: u8*, folder: u8*, id: u8*, title: u8*,
-    runtime: u8*, stdin: u8*, files: u8**, count: usize): bool {
+    runtime: u8*, stdin: u8*, files: u8**, count: usize, temporal_input: bool): bool {
     var directory: ByteBuffer = default; defer bytes_dispose(&directory);
     if !tool_join(&directory, source, folder) || !playground_example_header(json, id, title) { return false; }
     for (var i: usize = 0; i < count; i++) {
@@ -73,14 +73,14 @@ fn playground_project(json: ByteBuffer*, source: u8*, folder: u8*, id: u8*, titl
     }
     return playground_asset_text(json, "],\"stdin\":") && host_json_quote(json, stdin, strlen(stdin))
         && playground_asset_text(json, ",\"runtime\":") && host_json_quote(json, runtime, strlen(runtime))
+        && (!temporal_input || playground_asset_text(json, ",\"temporalInput\":true"))
         && playground_asset_text(json, "}");
 }
 
 fn playground_examples(root: u8*, source: u8*): bool {
     var json: ByteBuffer = default; defer bytes_dispose(&json);
-    var echo: u8*[1] = {"main.tower"};
+    var main_file: u8*[1] = {"main.tower"};
     var script: u8*[3] = {"browser_host.tower", "scripts/score.tower", "scripts/offset.tower"};
-    var base64: u8*[2] = {"main.tower", "stdin_groups.tower"};
     var graphics: u8*[2] = {"main.tower", "draw.wgsl"};
     var perspective: u8*[3] = {"main.tower", "vertex.wgsl", "fragment.wgsl"};
     return playground_asset_text(&json, "[")
@@ -96,12 +96,12 @@ fn playground_examples(root: u8*, source: u8*): bool {
         && playground_example(&json, source, root, "memory", "Memory")
         && playground_example(&json, source, root, "replacements", "Replacements")
         && playground_example(&json, source, root, "tokens", "Tokens")
-        && playground_project(&json, source, "stdin", "stdin", "Standard input", "program", "Hello, Tower!\n", &echo[0], sizeof(decltype(echo)) / sizeof(u8*))
-        && playground_project(&json, source, "script_import", "script_import", "Editable script", "program", "P0", &script[0], sizeof(decltype(script)) / sizeof(u8*))
-        && playground_project(&json, source, "base64", "base64", "Base64", "program", "catdogx", &base64[0], sizeof(decltype(base64)) / sizeof(u8*))
-        && playground_project(&json, source, "playground_indirect", "gpu_indirect", "Compute and indirect draw", "graphics", "", &graphics[0], sizeof(decltype(graphics)) / sizeof(u8*))
-        && playground_project(&json, source, "playground_vertex_color", "gpu_vertex_color", "Bound vertex colors", "graphics", "", &graphics[0], sizeof(decltype(graphics)) / sizeof(u8*))
-        && playground_project(&json, source, "shader_vertex_color/webgpu/perspective", "gpu_perspective", "Perspective triangle", "graphics", "", &perspective[0], sizeof(decltype(perspective)) / sizeof(u8*))
+        && playground_project(&json, source, "stdin", "stdin", "Standard input", "program", "Hello, Tower!\n", &main_file[0], sizeof(decltype(main_file)) / sizeof(u8*), false)
+        && playground_project(&json, source, "script_import", "script_import", "Editable script", "program", "P0", &script[0], sizeof(decltype(script)) / sizeof(u8*), false)
+        && playground_project(&json, source, "base64", "base64", "Base64", "program", "catdogx", &main_file[0], sizeof(decltype(main_file)) / sizeof(u8*), true)
+        && playground_project(&json, source, "playground_indirect", "gpu_indirect", "Compute and indirect draw", "graphics", "", &graphics[0], sizeof(decltype(graphics)) / sizeof(u8*), false)
+        && playground_project(&json, source, "playground_vertex_color", "gpu_vertex_color", "Bound vertex colors", "graphics", "", &graphics[0], sizeof(decltype(graphics)) / sizeof(u8*), false)
+        && playground_project(&json, source, "shader_vertex_color/webgpu/perspective", "gpu_perspective", "Perspective triangle", "graphics", "", &perspective[0], sizeof(decltype(perspective)) / sizeof(u8*), false)
         && playground_asset_text(&json, "]") && playground_asset_write(root, "examples.json", &json);
 }
 

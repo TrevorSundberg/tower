@@ -33,7 +33,13 @@ for (const profile of ['bundled', 'standard']) {
       const count = Buffer.byteLength(text) - 3*(groups-1);
       for (const threshold of [1,2]) {
         const guard = 'count > '+threshold, taken = count > threshold;
-        const byte = Buffer.byteLength(source.slice(0,source.indexOf(guard)));
+        const position = source.indexOf(guard);
+        const byte = Buffer.byteLength(source.slice(0,position));
+        // The stock input and I/O helpers share one virtualized document.
+        await page.locator('#editor .cm-content').evaluate((element,pos)=>{
+          const view=element.cmView.rootView.view;
+          view.dispatch({effects:view.constructor.scrollIntoView(pos,{y:'center'})});
+        },position);
         const mark = editor.locator('[data-trace-start="'+byte+'"][title*="'+taken+' · full 1 · replay 0"]');
         await expect(mark.first()).toHaveText(guard);
       }
@@ -45,10 +51,11 @@ for (const profile of ['bundled', 'standard']) {
     await editor.click(); await editor.press('ControlOrMeta+a'); await page.keyboard.insertText(source);
     await expect(page.locator('#source-trace')).toBeHidden();
     await run('catdogx', true);
-    await page.locator('#file-tree [data-path="stdin_groups.tower"]').click();
+    await expect(page.locator('#file-tree [data-path="stdin_groups.tower"]')).toHaveCount(0);
     await page.locator('#execute').click();
     await expect(page.locator('#execution-status')).toContainText('Finished');
-    await expect(editor.locator('.tw-executed').first()).toBeVisible();
+    await select.selectOption({label:(await select.locator('option').allTextContents()).find(call=>call.includes(' write_group '))});
+    await expect(status).toContainText('replay 0');
     expect(errors).toEqual([]);
   });
 }

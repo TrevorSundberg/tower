@@ -13,7 +13,7 @@ import { selectFoundation } from './foundation-storage.mjs';
 import { targets, sourceTargets, targetChoices, nativeTargetKeys, emptySelection, savedTargetSelection, targetSelectionKey, linkInputsForTarget } from './targets.mjs';
 import { detectBrowserTarget, defaultTargetSelection } from './browser-target.mjs';
 import { OutputPane } from './output-pane.mjs';
-import {filePath, newProject, projectStore, validateProject, isRetiredExample, projectSources, refreshCompilerSources} from './projects.mjs';
+import {filePath, newProject, projectStore, validateProject, isRetiredExample, refreshStockSources, projectSources, refreshCompilerSources} from './projects.mjs';
 import {exportProject, importProject} from './project-archive.mjs';
 import {compilerLinkReceipts, compilerObjectTransfers, compilerSelection, selectCompiler, onCompilerSelection} from './compiler-selection.mjs';
 import { LanguageService } from './language-service.mjs';
@@ -1272,7 +1272,14 @@ async function start() {
   catch (error) { $('project-storage').textContent = 'Browser storage unavailable: ' + error.message; }
   for (const {id, name, files, stdin = '', runtime, temporalInput} of exampleProjects) {
     const saved = projects.find(p => p.id === id);
-    if (saved) { saved.stdin ??= stdin; saved.runtime ??= runtime; saved.temporalInput ??= temporalInput; continue; }
+    if (saved) {
+      saved.stdin ??= stdin; saved.runtime ??= runtime; saved.temporalInput ??= temporalInput;
+      if (await refreshStockSources(saved,files)) {
+        try { await storage.save(saved); }
+        catch (error) { $('project-storage').textContent = 'Not saved: ' + error.message; }
+      }
+      continue;
+    }
     const initial = newProject(name, builtins, files);
     Object.assign(initial, {id, stdin, runtime, temporalInput}); projects.push(initial);
     if (storage) try { await storage.save(initial); }

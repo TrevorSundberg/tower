@@ -1,0 +1,19 @@
+import tower;
+import library.platform;
+
+// Unwritten lanes belong to the caller. Two ordered stores share one lane.
+fn scatter(input: u8*, count: usize, out: u8*): void {
+    var table: u8* = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdefABCXYZ";
+    var first = input[0];
+    out[1] = first;
+    out[1] = first + convert(u8,1);
+    if first == 66 && count > 4 { out[5] = table[256 + convert(usize,input[4] - convert(u8,65))]; }
+}
+
+var input: u8[6];
+var out: u8[6];
+var n = platform_read(0,&input[0],sizeof(decltype(input)));
+if n != convert(i64,sizeof(decltype(input))) { trap("Expected six input bytes",0); }
+for (var i: usize = 0; i < sizeof(decltype(out)); i++) { out[i] = input[5]; }
+scatter(&input[0],convert(usize,n),&out[0]);
+platform_write(1,&out[0],sizeof(decltype(out)));

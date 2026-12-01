@@ -170719,6 +170719,63 @@ per-backend and per-event traces, native and browser results, exact commands,
 Production acceptance requires the manager's actual project/catalog and
 publication against the then-current Pages tree.
 
+#### Unexported calls in the one-file Base64 editor project
+
+Assignment `3384df2d-79ca-4b2d-aa22-19b2606d701a` compared the predecessor
+`5627c682` with the manager's ordinary dropdown project. The manifest's
+archive, source bundle and desktop trace matched their hashes. The received
+inline stock patch was reproduced against `be08c405` with SHA-256
+`35a9307b1ec1ff86d4c9e43b12ef4d208f8aa658ed7f954044d8ac2eb6ff2352`.
+The packager reads the single `main.tower`, SHA-256
+`2e33d65f05510a2af833de8421711449524e1b90d9b0181fb17e181f8df7ffa1`.
+The previous formatter reported admitted=false for that checked program.
+Its three-body trace came from a separate exported fixture. Changing the
+visibility check admitted the stock call without changing its Tower source.
+
+The supported body still takes two byte pointers and a scalar count and
+returns void. The formatter resolves aliases of their checked declarations.
+The history retains each reached read relative to its input or literal
+binding, and each ordered store relative to its output binding. Each event
+uses the shared temporal recorder for a one-byte region. A write has a private
+zero-initialized image, independent of the destination's prior contents.
+On reuse the controller validates reached reads through the new guest's
+memory, checks output offsets and aliasing, and restores each write with
+`temporal_region_seek` and an ordinary guest store. No operation copies a
+whole literal or an inferred output span. Executions with unknown effects
+take the ordinary path. Releasing an ordinal disposes all three event vectors.
+The worker drops an unfinished history on failure. Stdout retains the editor's
+64 KiB capture policy. Packet sizes and address offsets do not depend on it.
+
+Opening the dropdown uses the packaged file directly. Reopening an exact
+stock pair migrates its files while preserving stdin and settings. An edited
+pair survives reopening byte for byte. Stock and edited sources run in the
+normal columns. Each backend still reads stdin and writes stdout from the
+driver entry. The counters distinguish original body stores and replayed
+stores. Standalone bytecode and Wasm downloads use the ordinary host ABI,
+and the target views show their corresponding disassembly. The optional Graph
+source-trace mode continues to trace the original program in full under the
+fe79535c source-span contract. Instrumentation receipts describe execution
+with that optional source trace off.
+
+Desktop tests compared ordinary stdout with Node's independent Base64
+encoding, checked exact highlighted ranges, and ran both downloads with fresh
+host state. A separate unexported operation takes six input bytes, uses a
+262-byte lookup literal and writes the same lane twice. With its conditional
+untaken, changing two unread bytes ran zero bodies, observed zero new body
+loads/stores and replayed two stores. The output changed from `.B....` to
+`!B!!!!` because the driver initialized the other lanes. Taking the arm
+added one store and two reads. Native checks compare fresh and instrumented
+entries under short I/O, with both optimization settings. The earlier
+formatter experiment emitted a binary expression directly in a Foundation
+condition, which failed native parsing. Naming its boolean result made the
+generated program compilable by the checked-in bootstrap.
+
+All timing runs use a single CPU on the host 2 Core Ultra 9 285K, one process
+and backend at a time, with equivalent input images. The follow-up evidence
+includes wall/CPU time, process peak RSS, controller capacity, independent
+byte oracles, downloads and per-column execution receipts. The earlier host
+report and the later publication/ZIP checks keep their own revisions.
+
 ### String literal checked twice during generic call inference
 
 The compiler manager reproduced the doubled selector without Objective-C, LLVM or a GPU. A Linux Node host loaded the reviewed Wasm Graph reactor (SHA-256 `3d0301d6a1ecc3ce7d2d01bbcf40042dc241d6d94f11704f912e94194125dd5a`). The Tower function `byte_after(T: type, obj: T*, name: u8*): u8` returned `name[2]`. All four calls supplied the same two-byte string and should have read the zero terminator.

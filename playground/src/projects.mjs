@@ -48,9 +48,21 @@ export async function isRetiredExample(project) {
       Object.entries(project.builtins).some(([key,text]) => text !== project.baseline?.[key])) return false;
   if (!globalThis.crypto?.subtle) return false;
   const original = retired[1];
-  const bytes = new TextEncoder().encode(JSON.stringify(project.files.map(({path,text}) => [path,text])));
+  return await sourceDigest(project.files) === original;
+}
+async function sourceDigest(files) {
+  const bytes = new TextEncoder().encode(JSON.stringify(files.map(({path,text}) => [path,text])));
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
-  return Array.from(hash,byte => byte.toString(16).padStart(2,'0')).join('') === original;
+  return Array.from(hash,byte => byte.toString(16).padStart(2,'0')).join('');
+}
+// Only the two byte-identical source files from the previous catalog move.
+// Preserve user code, stdin, links, grammar and other saved settings.
+export async function refreshStockSources(project, files) {
+  if (project.id !== 'example:base64' || project.files.length !== 2 || files.length !== 1 || !globalThis.crypto?.subtle) return false;
+  if (await sourceDigest(project.files) !== 'd53b37ce77e71adc7249415076c563a83c94ae57c807bcf398d62e8285b5b577') return false;
+  if (project.active === 'stdin_groups.tower') project.active = files[0].path;
+  project.files = files;
+  return true;
 }
 export function newProject(name, builtins, files = [{path:'main.tower', text:'import tower;\n\nprint(42);\n'}]) {
   return validateProject({version:1, id:crypto.randomUUID(), name, files, active:files[0].path, builtins:{...builtins}, baseline:{...builtins}, links:{}});

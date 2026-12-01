@@ -1,5 +1,5 @@
 import tower;
-import stdin_groups;
+import library.platform;
 
 // Each three input bytes produce four characters. Append y to catdogx
 // and the last group changes from eA== to eHk=.
@@ -24,4 +24,25 @@ loop {
     if count == 0 { break; }
     encode_group(&input[0], count, &output[0]);
     write_group(&output[0], sizeof(decltype(output)));
+}
+
+// A short read can happen before EOF. Fill the group unless stdin ends.
+fn read_group(bytes: u8*, capacity: usize): usize {
+    var count: usize = 0;
+    while count < capacity {
+        var n = platform_read(0, bytes + count, capacity - count);
+        if n < 0 { trap("Could not read stdin", 0); }
+        if n == 0 { break; }
+        count += convert(usize, n);
+    }
+    return count;
+}
+
+fn write_group(bytes: u8*, count: usize): void {
+    var offset: usize = 0;
+    while offset < count {
+        var n = platform_write(1, bytes + offset, count - offset);
+        if n <= 0 { trap("Could not write stdout", 0); }
+        offset += convert(usize, n);
+    }
 }

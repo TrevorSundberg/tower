@@ -1,4 +1,7 @@
 import {test, expect} from '@playwright/test';
+import {readFile} from 'node:fs/promises';
+import {loadTower} from '../../src/tower-host.mjs';
+import {executeWasm} from '../../src/llvm-host.mjs';
 import {outputText} from './output-text.mjs';
 import {newProject} from '../../src/projects.mjs';
 import {exportProject} from '../../src/project-archive.mjs';
@@ -63,6 +66,7 @@ for (const optimize of [true,false]) test('Base64 repairs group calls and publis
       expect(receipt.ranges).toEqual(marks);
       await expect(pane.locator('mark')).toHaveText(marks.map(([a,b])=>encoded.slice(a,b)));
       expect(receipt.writes).toBe(entered*4);
+      expect(receipt.replayedStores).toBe(reused*4);
       if (!entered) expect(receipt.reads).toBe(0);
     }
     previous=encoded;
@@ -77,7 +81,8 @@ for (const optimize of [true,false]) test('Base64 repairs group calls and publis
   for (const id of ['core-instructions','fast-disassembly','wasm-disassembly']) {
     await expect(page.locator('#'+id)).not.toBeEmpty();
   }
-  await page.locator('#file-tree button[data-path="encoder.tower"]').click();
+  await expect(page.locator('#filename')).toHaveText('main.tower');
+  expect((await savedProject(page)).files.map(f=>f.path)).toEqual(['main.tower']);
   const original = await outputText(page,'editor');
   const revised = original.replace('ABCDEFGHIJKLMNOPQRSTUVWXYZ','ZBCDEFGHIJKLMNOPQRSTUVWXYZ');
   expect(revised).not.toBe(original);
@@ -87,6 +92,85 @@ for (const optimize of [true,false]) test('Base64 repairs group calls and publis
   await check('a','YQ==',1,0,true);
   await check('\u0000','ZZ==',1,0,true);
   await info.attach('stream-calls.json', {body:JSON.stringify(trace),contentType:'application/json'});
+});
+
+test('downloaded Base64 artifacts run on the ordinary host ABI', async ({page,request},info) => {
+  await page.locator('#project-kind').selectOption('example:base64');
+  await executeProject(page,'Y2F0ZG9neA==');
+  const input = '猫ab', expected = Buffer.from(input).toString('base64');
+  async function bytes(id) {
+    const pending = page.waitForEvent('download');
+    await page.locator('#'+id).click();
+    const download = await pending;
+    return readFile(await download.path());
+  }
+  for (const id of ['fast-disassembly','wasm-disassembly']) expect(await outputText(page,id)).not.toContain('tower_stream_');
+  const wasm = await bytes('llvm-download');
+  const imports = WebAssembly.Module.imports(await WebAssembly.compile(wasm));
+  expect(imports.every(e=>!e.name.startsWith('tower_stream_'))).toBe(true);
+  const signatures = {platform_read:['u32','u8*','usize'],platform_write:['u32','u8*','usize']};
+  const result = await executeWasm({wasm,signatures},undefined,{stdin:input});
+  expect(result).toMatchObject({status:'done',output:expected});
+  const binary = await bytes('fast-download');
+  const {builtins} = await savedProject(page);
+  const host = await loadTower(await (await request.get('/tower.wasm')).body(),undefined,builtins.foundation,undefined,builtins.bedrock,{tower:builtins.tower,builtins});
+  const handle = host.loadBytecode(binary);
+  try {
+    host.setStdin(handle,input);
+    let run, output='';
+    do { run=host.execute(handle,10000); output+=run.output; } while(run.status==='executing');
+    expect(run.status).toBe('done'); expect(output).toBe(expected);
+  } finally { host.destroyExecution(handle); }
+  await info.attach('downloaded-abi.json',{body:JSON.stringify({imports,input,expected,wasm:wasm.length,bytecode:binary.length}),contentType:'application/json'});
+});
+
+test('sparse writes retain their order and skip the untaken arm',async({page},info)=>{
+  const source=await readFile(new URL('../../../scaffolding/tests/stream_repair/sparse.tower',import.meta.url),'utf8');
+  const project=newProject('Sparse writes',(await savedProject(page)).builtins,[{path:'main.tower',text:source}]);
+  Object.assign(project,{temporalInput:true,stdin:'A123A.'});
+  await page.locator('#file').setInputFiles({name:'sparse.zip',mimeType:'application/zip',buffer:Buffer.from(await exportProject(project).arrayBuffer())});
+  await expect(page.locator('#project-kind option:checked')).toHaveText('Sparse writes');
+  const records=[];
+  for(const [input,output,entered,reused,reads,writes,replayedStores] of [
+    ['A123A.','.B....',1,0,1,2,0],['A123D!','!B!!!!',0,1,0,0,2],
+    ['B123D!','!C!!!X',1,0,3,3,0],['BxxxD?','?C???X',0,1,0,0,3],['BxxxA?','?C???A',1,0,3,3,0],
+  ]){
+    await page.locator('#program-input').fill(input); await executeProject(page,output);
+    for(const id of ['execution-output','fast-output','llvm-output']){
+      const receipt=JSON.parse(await page.locator('#'+id).getAttribute('data-stream'));
+      expect(receipt).toMatchObject({entered,reused,reads,writes,replayedStores});
+      records.push({id,input,output,...receipt});
+    }
+  }
+  await info.attach('sparse.json',{body:JSON.stringify(records),contentType:'application/json'});
+});
+
+test('reopen migrates only the original Base64 source pair',async({page})=>{
+  await page.locator('#project-kind').selectOption('example:base64');
+  const one=await outputText(page,'editor');
+  const split=one.indexOf('// A short read');
+  expect(split).toBeGreaterThan(0);
+  const legacy=[{path:'main.tower',text:one.slice(0,split-1).replace('import library.platform;','import stdin_groups;')},
+    {path:'stdin_groups.tower',text:'import library.platform;\n\n'+one.slice(split)}];
+  for(const edited of [false,true]){
+    const old=structuredClone(legacy); if(edited)old[0].text+='\n// user change\n';
+    await page.evaluate(async files=>{
+      const db=await new Promise(resolve=>{const open=indexedDB.open('tower-projects',1);open.onsuccess=()=>resolve(open.result);});
+      await new Promise((resolve,reject)=>{const tx=db.transaction('projects','readwrite'),store=tx.objectStore('projects'),get=store.get('example:base64');
+        get.onsuccess=()=>{const saved=get.result;Object.assign(saved,{files,active:'stdin_groups.tower',stdin:'lamp'});delete saved.temporalInput;store.put(saved);};
+        tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});db.close();
+    },old);
+    await page.reload();
+    await expect(page.locator('#program-input')).toHaveValue('lamp');
+    await page.locator('#auto-execute').uncheck();
+    await expect(page.locator('#filename')).toHaveText(edited?'stdin_groups.tower':'main.tower');
+    const actual=await savedProject(page);
+    expect(actual.files).toEqual(edited?old:[{path:'main.tower',text:one}]);
+    await executeProject(page,'bGFtcA==');
+    await executeProject(page,'bGFtcA==');
+    for(const id of ['execution-output','fast-output','llvm-output'])
+      expect(JSON.parse(await page.locator('#'+id).getAttribute('data-stream'))).toMatchObject({entered:0,reused:2});
+  }
 });
 
 test('byte group repair observes reached loads and keeps stderr outside the stdout snapshot', async ({page}) => {
