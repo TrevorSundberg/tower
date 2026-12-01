@@ -168164,3 +168164,35 @@ and site archive caa61de1ca86c290e412aa4ab6252136688af3e6f7725222890a0410dbfad7c
 That page served the Project picker, Input and Graphics panes, and the five
 editable temporal and graphics catalog entries. It had already removed the
 old Test settings and standalone demo links.
+
+### Recovery after a failed draw in the hosted project editor
+
+On December 1, assignment `90834b84-97d4-4fe0-8ddb-245acc23f9a3`
+exercised the editable perspective triangle in desktop Chromium and Pixel 7
+emulation on an RTX 5060 Ti. Each profile ran once on loopback and once on
+tower-lang.org. On each page the worker refused one device request and one
+canvas configuration. The editor identified the failed operation, preserved
+the original reason and cleared the canvas. Editing the red constant in
+`main.tower` then produced the expected changed frame. An invalid WGSL
+edit produced a line 15, column 12 diagnostic and cleared that frame.
+Repairing the shader restored the edited pixels. Restoring the constant
+reproduced the original pixels. The same project, document and canvas
+remained active throughout each sequence.
+
+The manager verified the archive SHA-256
+`6828308f04fcf16619ae38ef808236e3f9ea524f09a3b69d24bfa5d2d692ff98`
+and all 268 indexed files. Across the four event traces, all 28 successful
+8,192-byte editor frames matched their independent references. Each used
+a nonfallback NVIDIA adapter. All 16 failed draws had no configured
+adapter and every captured pixel was `121a1eff`.
+
+The stock verifier passed against all 206 selected loopback assets from
+Pages `5385fde3`. The manager compared those file sizes and hashes to Git.
+The live receipt during the browser runs was `e1fd613b`, archive
+`9689a1c1c36e15eddfbc33aea16ba166eb6486f4cd50fbd310f514de0e46706a`.
+Both origins served identical application JavaScript, SHA-256
+`9176e95de1a68370dc3f3806d883fb5600f22d562fda51bc2f6a576e9d8470bd`.
+Their manifests differed. This public check covers the served application
+and its recovery behavior. The separate snapshot SDK delivery has its own
+verification assignment, `717046d9`. This journal entry reuses the
+existing distribution because the trial changed no production code.
