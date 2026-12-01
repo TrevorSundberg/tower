@@ -177867,3 +177867,46 @@ All four required handoff members and all 261 files in the `7272fc87` archive ve
 The WebIDL device boundary requests the optional feature when advertised. A typed viewport import lets a Tower test borrow the existing render pass and reproduce the two native viewports. The [Tower fixture](../scaffolding/tests/webgpu/first_instance.tower) dispatches the count transform, draws 260 single-column scissors in each panel and checks all guarded words after submission. Four normally indirect columns can also use ordinary direct draws with the same parameters. The [browser check](../scaffolding/tests/webgpu/first_instance.mjs) submits stock Tower stage sources with the checked instance vertex, records actual device grants, counts direct and indirect calls and awaits the worker's mapped packet and presented bitmap. From the checkout root run `node scaffolding/tests/webgpu/first_instance.mjs http://127.0.0.1:4376/ /path/to/7272fc87/merged /path/to/output` against a served build. Optional mode `parent` checks the stock draw and predecessor signature rejection.
 
 An initial trial with the previously qualified development reactor `a076edea` matched the native bytes for 520 direct calls and for 516 direct plus four indirect calls, at both instance counts. Chromium 159.0.8154.6 selected the RTX 4060 Ti over Vulkan, driver 620.73.04. The nonzero indirect case requested and received the feature. The initial adapter request with the older loader search path failed. An isolated Xvfb and the LunarG Vulkan loader first on the library path supplied the hardware run. These are development results pending a repeated run on the packaged reactors. The ordinary release build uses the checked-in bootstrap, WASI SDK 34, upstream LLVM revision `1e57ee22` and an extracted Debian 12 native SDK. The first Graph host-tool link could not find Scrt1.o. Binding the extracted startup files for the host links and compiling the Tower units directly produced the portable Graph reactor.
+
+### Which operation wrote the highlighted Base64 output?
+
+At hosted revision `39fef0a29969781aa4a60cc580d35bfabed3e043`, the editor
+took highlight intervals from `stream_finish` after uploading a complete
+stdout snapshot. Running the shipped history module with zero guest entries
+and zero observed stores still produced [1,2) when AA became AB. The genuine
+encoder load/store counters and this stdout comparison answered different
+questions.
+
+The worker now joins two observations from the same Graph execution. The
+foreign-call transport records the interval accepted into the machine's output
+for stdout `platform_write`. A returned leaf invocation in the Graph trace
+records that call's start and end offsets and its source site. The pane uses
+the matching invocation to mark the actual bytes, including repeated values.
+Coordinates include interleaved stderr in the display. A truncated or missing
+trace supplies no marks. Fast and Wasm keep their own plain stdout. The stream
+bridge no longer copies the output image into the history for comparison.
+In the editable script example the Tower recorder already supplies each engine's
+committed output rows and reuse decision. A rerun highlights the whole written
+row, and retaining it clears the mark.
+
+On the manager, Node 24.22.3 drove the normal execution-worker message handler
+and real bundled Graph reactor from the live manifest (SHA-256
+`e1ebccbea01cb094adccad69522a4613a265ad251fb6031eda48fac2b2ec5225`).
+The stock one-file program took three encoder entries on catdoge and wrote
+[0,4), [4,8), [8,12). Submitting cat in one edit took zero encoder entries,
+reused one group, called platform_read twice and wrote Y2F0 from invocation
+16 at [0,4). The identical input repeated that write. Empty input reached EOF
+with no stdout invocation. A mixed-stream fixture produced aa!aa with stdout
+intervals [0,2) and [3,5). In the ordinary printed script, changing a callee
+result reran the row containing both 20 and 6 and retained the 1 and 99 rows.
+Repeating the edited source retained all three rows. These were bounded worker
+transport checks without Chromium or a compiler rebuild. Elapsed time for the
+combined final check was about two seconds; it is a functional run.
+
+The browser regression now checks the single-edit deletion, unchanged output,
+stdout invocation IDs, and stderr exclusion. The returning-workspace test checks
+the same contract after migrating the old fare selection. Public source mapping
+still needs the containing formatter reactor from assignment 48354f91. Assignment
+1a2c425c covers browser replay and output provenance beyond the stock platform
+write. Both were queued at this review. Browser timings, peak memory and the
+matched public release remain to be verified there.

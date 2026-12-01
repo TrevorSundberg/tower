@@ -56,15 +56,13 @@ for (const optimize of [true,false]) test('Base64 repairs group calls and publis
       const receipt = JSON.parse(await pane.getAttribute('data-stream'));
       trace.push({id,text,encoded,...receipt});
       expect(receipt).toMatchObject({entered,reused,retained,bytes:encoded.length,previousBytes:previous.length});
-      const marks = [];
-      for (let i=0; i<encoded.length;) {
-        if (encoded[i]===previous[i]) { i++; continue; }
-        const start=i++;
-        while(i<encoded.length && encoded[i]!==previous[i]) i++;
-        marks.push([start,i]);
-      }
-      expect(receipt.ranges).toEqual(marks);
-      await expect(pane.locator('mark')).toHaveText(marks.map(([a,b])=>encoded.slice(a,b)));
+      const writes = id === 'execution-output' ? Array.from({length:encoded.length / 4},(_,group) =>
+        [4 * group,4 * (group + 1)]) : [];
+      const calls = receipt.outputCalls ?? [];
+      expect(calls.map(call => [call.outputStart,call.outputEnd])).toEqual(writes);
+      await expect(pane.locator('mark')).toHaveText(writes.map(([a,b]) => encoded.slice(a,b)));
+      expect(await pane.locator('mark').evaluateAll(marks => marks.map(mark => Number(mark.dataset.invocation))))
+        .toEqual(calls.map(call => call.id));
       expect(receipt.writes).toBe(entered*4);
       expect(receipt.replayedStores).toBe(reused*4);
       if (!entered) expect(receipt.reads).toBe(0);
@@ -192,14 +190,17 @@ test('byte group repair observes reached loads and keeps stderr outside the stdo
   Object.assign(project,{temporalInput:true,stdin:'abc'});
   await page.locator('#file').setInputFiles({name:'effects.zip',mimeType:'application/zip',buffer:Buffer.from(await exportProject(project).arrayBuffer())});
   await expect(page.locator('#project-kind option:checked')).toHaveText('Group effects');
-  for (const [input,expected,entered,reused,ranges] of [
-    ['abc','aa!aa',1,0,[[0,4]]], ['axy','aa!aa',0,1,[]], ['bxy','bb!bb',1,0,[[0,4]]],
+  for (const [input,expected,entered,reused] of [
+    ['abc','aa!aa',1,0], ['axy','aa!aa',0,1], ['bxy','bb!bb',1,0],
   ]) {
     await page.locator('#program-input').fill(input);
     await executeProject(page,expected);
     for (const id of ['execution-output','fast-output','llvm-output']) {
       const receipt = JSON.parse(await page.locator('#'+id).getAttribute('data-stream'));
-      expect(receipt).toMatchObject({bytes:4,ranges,entered,reused,reads:entered,writes:entered*4});
+      expect(receipt).toMatchObject({bytes:4,entered,reused,reads:entered,writes:entered*4});
+      const writes = id === 'execution-output' ? [[0,2],[3,5]] : [];
+      expect((receipt.outputCalls ?? []).map(call => [call.outputStart,call.outputEnd])).toEqual(writes);
+      await expect(page.locator('#'+id+' mark')).toHaveText(writes.map(([a,b]) => expected.slice(a,b)));
     }
   }
   await page.locator('#file-tree button[data-path="transform.tower"]').click();
@@ -261,9 +262,8 @@ test('a returning fare workspace opens Base64 and keeps the old edit recoverable
   await executeProject(page,'Y2F0ZG9neHk=');
   for (const id of ['execution-output','fast-output','llvm-output']) {
     const mark = page.locator('#'+id+' mark');
-    await expect(mark).toHaveText('Hk');
-    await expect(mark).toBeVisible();
-    await mark.scrollIntoViewIfNeeded();
+    await expect(mark).toHaveText(id === 'execution-output' ? ['Y2F0','ZG9n','eHk='] : []);
+    await page.locator('#'+id).scrollIntoViewIfNeeded();
     await page.locator('#'+id).screenshot({path:info.outputPath(id+'-highlight.png')});
   }
   await page.locator('#earlier-projects summary').click();

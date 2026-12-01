@@ -218,17 +218,31 @@ async function receive(event) {
       tower.setExecutionImports(handle,{...gpu?.imports,...streamHistory?.imports,...(temporal && programRecording.imports)});
       send({ phase: 'Executing…', guestStarted:true });
       const execution = performance.now();
+      // Join accepted stdout writes to this Graph machine's temporal run.
+      // The stream may share the displayed pane with stderr and ordinary prints.
+      const writes = tracing && admitted ? new Map() : undefined;
+      const onStdoutWrite = writes && ((start,end) => {
+        if (end > start) writes.set(start,end);
+      });
       let pending = '', lastUpdate = execution;
       for (;;) {
-        const result = tower.execute(handle, 10000,temporal ? programRecording.capture : streamHistory?.output); pending += result.output;
+        const result = tower.execute(handle, 10000,temporal ? programRecording.capture : streamHistory?.output,onStdoutWrite); pending += result.output;
         const now = performance.now();
         if (result.status !== 'executing' || now - lastUpdate >= 50) {
           timings.execute = now - execution;
           const located=backend==='fast' || recording?originalDiagnostic(result,formatted.spans,formatted.sourceMap):result;
           const graphicsFrame = result.status !== 'executing' ? await finishGraphics(result) : undefined;
-          send({ graphicsFrame, ...finishStream(result), result: { ...finish(located), output: pending }, timings,
-            ...(tracing && result.status === 'done' ? {trace:traceStages
-              ? projectExecutionTrace(tower.sourceTrace(handle),traceStages) : tower.sourceTrace(handle)} : {}), ...(backend === 'fast' ? {cache:tower.fastStats(handle)} : {}) }); pending = ''; lastUpdate = now;
+          const trace = tracing && result.status === 'done' ? tower.sourceTrace(handle) : undefined;
+          if (trace && traceStages) projectExecutionTrace(trace,traceStages);
+          const streamResult = finishStream(result);
+          if (streamResult.stream && trace && trace.omitted === 0 && writes && tower.exports.tw_exec_output_count) {
+            const parents = new Set(trace.calls.map(call => call.parent));
+            streamResult.stream.displayBytes = tower.exports.tw_exec_output_count(handle);
+            streamResult.stream.outputCalls = trace.calls.filter(call => call.name === 'platform_write'
+              && !parents.has(call.id) && call.outputEnd > call.outputStart && writes.get(call.outputStart) === call.outputEnd);
+          }
+          send({ graphicsFrame, ...streamResult, result: { ...finish(located), output: pending }, timings,
+            trace, ...(backend === 'fast' ? {cache:tower.fastStats(handle)} : {}) }); pending = ''; lastUpdate = now;
         }
         if (result.status !== 'executing') break;
         if (!gpu) await new Promise(resolve => setTimeout(resolve, 0));

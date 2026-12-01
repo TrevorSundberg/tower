@@ -959,11 +959,15 @@ Select **Temporal Base64** and execute with `catdogx` in **Input**. The program 
 `eA==` to `eHk=` as the second-byte branch runs. Inserting a byte in
 the middle can change every group that follows. The encoder is
 in `main.tower`. Its helper fills a three-byte group even when stdin arrives
-in shorter reads. The final group uses standard `=` padding. Graph, Fast and LLVM show changed encoded bytes in their usual stdout panes.
-With Graph selected, the editor marks operations that ran inside an encoding
-group. Execute again with identical input to clear those marks. The driver
-still reads stdin and writes the result. **Trace Graph execution** lets you
-inspect individual invocations.
+in shorter reads. The final group uses standard `=` padding.
+
+Try replacing `catdoge` with `cat` in one edit. The Graph driver reads `cat`,
+reuses its four encoded bytes, writes `Y2F0`, and reads once more to check
+for EOF. The source highlights show the driver and I/O helpers that ran.
+The Graph stdout pane marks the four bytes written by that invocation, even
+on a repeat with identical input. Hover over a marked write for its invocation.
+**Trace Graph execution** lets you inspect individual calls. Fast and Wasm
+display their own stdout as plain text.
 
 ## Editable script
 
@@ -982,7 +986,8 @@ Graph, Fast and Wasm display the same four lines in their normal output panes.
 In `scripts/points.tower`, change `return 2` to `return 4`. The score becomes
 6. Change the branch condition to `round == 9` and the 20 disappears while
 the score becomes 3. Restoring the original source restores both lines. The
-middle output row records five function entries on each of these edits. The
+middle output row records five function entries on each of these edits. Each
+engine highlights the full output row it executed, including repeated text. The
 startup and final rows keep their output. A refused edit leaves the previous
 output visible. **Execute** runs every row afresh.
 
