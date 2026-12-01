@@ -177234,3 +177234,9 @@ Tower services. No native sanitizer path changed or ran. The packet's
 reproduce.md records the commands, scripts, source identities, sampled
 process records, transfer counts, diagnostics and independent cold output
 comparisons. Publication belongs to the manager.
+
+#### Publisher review of same-tab unit reuse after generator convergence
+
+For worker 4e4981dc the publisher verified both Git bundles, the evidence archive SHA-256 `edd454ab631520b01f09eeb3ad687477caece22601239268a24c4216b0b78349` and all 87 indexed members. Comparing the raw request rows from the retained and independent cold runs reproduced seven matches across parser/interpreter, LLVM and cross reactor hashes and sizes, plus the same missing-operand diagnostic on rejection. The unchanged successor had 0/25 unit entries, zero links and reused validation. Editing the interpreter input entered two units. Restoring the accepted source after rejection entered zero. Selecting the changed LLVM generator forced the next request to enter all 25. The independently executed Graph and Wasm outputs matched through both generator identities.
+
+One matched Chromium run per compiler width on the 926-file freeze measured 47.575 to 0.358 seconds at one worker and 22.438 to 0.310 seconds at two for the unchanged third build. Both fast runs still transferred 32,529,971 bytes in 70 buffers. The two-worker collection build preceding the hit took 28.510 seconds against 25.563 seconds in the control. The ordinary integrated browser run passed both registered cases with zero skips after correcting the first test-loader setup. The publisher checked module syntax and source ancestry. These transport changes preserve the generator, worker and recipe identity checks. The shipping first-edit index must be produced against the final worker stamp before qualifying downloads and retained builds together on the current release.
