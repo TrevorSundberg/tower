@@ -179420,3 +179420,110 @@ qualification. After rebasing the journal, the Tower source inputs listed in
 the runner depfiles compared equal. Six fresh builds against the rebased tree
 passed the same packet, fence and validation checks. The worker handed the
 journal commit to the rendering manager for publication.
+
+### Target-selected flat u32 packages on Vulkan and WebGPU
+
+Assignment `a3337624`, host 4. Work began at
+`27208d4964e64ff5f7ecaea520f085cd2b4a9e41`, which contains the requested
+`76928d08`. Implementation `2e0e2602b71a2833388f1d7b7a30a89fba0c268b`
+includes main `99b175eaaaed5649db9c5721a24a3f72fd71eb38`. Its bootstrap,
+compiler, rendering and Playground sources are byte-identical to the measured
+implementation. After rebase the package tests, installs, byte comparisons,
+mismatch cases and both hardware replays passed again.
+
+The acceptance check was byte equality with the qualified shader
+stages and both complete frames, plus refusal of a location-mismatched pair
+whose two manifests have **valid installed pins**. The input archive from
+`5871cd97` (SHA-256 `3296a2807e0a7ef30e4b707c5f3bc8d966425f43f1ea90e9e648b06c3d171360`)
+and all six required members verified.
+
+The package driver previously required smooth f32 before the emitter had
+classified a flat fragment parameter. It now receives the interface from the
+same checked export that produces the bytes. The flat vertex requires both
+index builtins and zero streams. The installed Tower verifier reconstructs
+each manifest with the location from the pinned vertex. The WebIDL device
+entries are `vs` and `fs`, as in the qualified output. Both Vulkan entries
+are `main`. The editable `location_vertex.tower` and `location_fragment.tower`
+were used verbatim at 15. For 0 only the attribute arguments changed.
+[Build, edit and replay commands](../scaffolding/examples/shader_package/README.md#build-and-draw-a-flat-u32-pair)
+
+| Checked result | Observed evidence |
+| --- | --- |
+| Raw stages | Linux and Windows-target Vulkan modules validated and matched both SPIR-V references at each location. Each WGSL stage and the combined location-15 text matched the archive. At 15, vertex/fragment SHA-256 start with `d16fd4ee`/`26516043` (SPIR-V) and `2c274352`/`936f063b` (WGSL). |
+| Installed Vulkan | RTX 3070, 10de:2484, UUID `8f08ad2e1f6acbf5aa78c93c1d182e93`, NVIDIA 615.71.09. Fences signaled and coherent staging mapped. The two locations passed synchronization validation. |
+| Installed WebGPU | Chromium 159.0.8154.6, Dawn Vulkan, nonfallback NVIDIA RTX 3070. Each accepted trace recorded zero vertex streams, 520 direct draws, one submit and one queue completion before canvas readback. |
+| Pixels | At both locations and on both backends, all 1,296,000 bytes per frame matched the retained files and a freshly compiled independent Tower oracle. One instance gave `b847f63d2374096ad5ab84c2850ce000f44b7c1dab38903fe8163b39cbf9b70c`. Three gave `e87c09d7a448c5b095a9a9c457eb12b7e279186f5fc8751d1869bc917be77d49`. The direct-draw control exercises first vertices 0/4 and first instances 0/7. |
+| Mismatch | Installing a 15 vertex with a 0 fragment rejected before Vulkan instance creation. Chromium recorded zero adapter requests, draws and submits. |
+| Compatibility | Both perspective scenes, scalar compute and 8×8×1 compute reproduced the parent device bytes **and receipts** on all three application targets. The perspective browser canvases matched the corresponding first Vulkan captures. Both compute shapes created pipelines on each API. Windows D3D12 graphics and macOS Metal retained their native-finalizer diagnostics and produced no device file. |
+
+Both compilers were built by `bash playground/scripts/build_linux_x64.sh`
+with the published bootstrap, Debian LLVM 19.1.7 and extracted Debian 12
+sysroot. The parent driver SHA-256 was `152f61c1f86094e59f5230145502c482df8fefddfb34dfeff96e1ab7038796ac`;
+the successor was `3ad0c1a5dbe8fe2bb195ec78986ee07e968758d3fce431d6ffb172fbcb62867c`.
+The worker used Ninja with `SCENE=flat`, the ordinary provider catalog, and
+SPIRV-Tools v2026.4. Editing and restoring each stage independently preserved
+the sibling timestamps and reproduced the installed bytes. Touching the
+Vulkan loader and selected Linux link runtime individually rebuilt the
+executable once and left the stages clean. The first edit harness shared
+its editable input paths across configurations, dirtying the other build.
+Separate source copies isolated the linker input checks.
+
+Six shader package tests and both module path tests passed. The edited
+Wasm compiler unit compiled. Twelve additional four-job compiles of the
+larger vertex reproduced its WGSL and receipt. The 2×2 readback used the
+row copier and oracle checked against Git `3dd5f11f`, descended from
+`a580e70a`. Short pitch, short span, short source, marker and guard checks
+passed. The Vulkan fixture reported zero warnings/errors and tight SHA-256
+`f02bfdb41309299de61af6a7613ead6e48ee54f0a5bcdab58078f87cf5baeb88`.
+An initial Vulkan run lacked X authorization. A private display worked.
+The first installed Wasm draw exposed a required Tower trap import, which
+the page now supplies.
+
+**Compiler measurements.** Intel i7-11700KF, 16 visible logical CPUs,
+7.68 CPU quota. A host timing lock serialized fresh compiler processes,
+with one warm-up and three measured samples per case. Values below are
+medians of elapsed seconds, user plus system seconds, and peak KiB. Both
+sides used the same files, flags and host. The baseline rejected flat
+packages, so the successful before/after flat comparison uses the existing
+low-level Vulkan command. The larger fixture adds 256 clip stores.
+
+| Successful command | Jobs | Parent wall / CPU / RSS | Successor wall / CPU / RSS |
+| --- | ---: | --- | --- |
+| Vulkan flat vertex, low-level | 1 | 0.17 / 0.17 / 73,108 | 0.17 / 0.17 / 73,256 |
+| Vulkan flat vertex, low-level | 4 | 0.20 / 0.20 / 77,732 | 0.19 / 0.20 / 78,264 |
+| Larger flat vertex, low-level | 1 | 0.19 / 0.18 / 75,064 | 0.19 / 0.19 / 75,360 |
+| Larger flat vertex, low-level | 4 | 0.22 / 0.22 / 80,776 | 0.23 / 0.23 / 80,120 |
+| WebGPU smooth vertex package | 1 | 0.31 / 0.30 / 78,372 | 0.31 / 0.30 / 78,576 |
+| WebGPU smooth vertex package | 4 | 0.34 / 0.34 / 81,284 | 0.34 / 0.34 / 83,440 |
+
+The successor flat Vulkan package took 0.32/0.35 s wall at one/four jobs;
+WebGPU took 0.33/0.34 s. These small compiles favored one worker. A separate
+glibc heap profile of one-job WebGPU smooth emission measured 667,559,139
+to 667,558,971 cumulative bytes and 25,942,788 to 25,942,739 peak bytes.
+The successor flat emission reached 25,942,609 peak bytes. The raw samples
+cover both providers and both widths. No GPU performance claim was measured.
+
+**Instrumentation and open checks.** The repository's LLVM instrumenter
+applied ASan and TSan to the driver unit. Both four-job compilers reproduced
+the ordinary stage bytes and manifests on Vulkan and WebGPU. The maps
+identify the production allocator and pthread transport. The ASan Vulkan
+consumer passed the full fenced captures and mixed-pair refusal. TSan
+passed the installed refusal. Some TSan starts failed at the host
+`ADDR_NO_RANDOMIZE` personality request before successful retries. On
+the actual device the matched TSan loader exited 66 with a read SEGV at
+`0x1048` and a nested TSan fault. The unchanged parent perspective loader
+reproduced the same read address and exit. On-device race coverage remains
+open. The instrumenter supplies no Tower source-level UBSan pass.
+Publication, Jenkins and hosted verification belong to the rendering manager.
+
+The manager verified all 443 evidence checksums and 54 installed-file
+checksums from receipt `a3337624` (archive SHA-256
+`6143d210e48de7440c1f9bf640ca32cc65b7c7053ebb83e96cf3ef22f582ac1d`).
+All 12 packaged stages matched the separately retrieved reference archive.
+SPIRV-Tools 2023.1 validated all eight Vulkan modules for Vulkan 1.1.
+The manager reconstructed both CPU images, compared all eight GPU captures,
+and exercised both matched and mixed pairs through the installed Tower Wasm
+verifiers in Node. Flipping one shader byte also caused rejection. All six
+Tower package tests passed on the merged sources with the Linux bootstrap
+and LLVM 19.1. The worker measured the installed applications. The previously
+staged Playground distribution identifies its compiler source as `01a73896`.

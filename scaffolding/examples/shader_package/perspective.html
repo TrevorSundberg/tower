@@ -1,9 +1,9 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<title>Tower perspective triangle</title>
+<title>@title@</title>
 <canvas></canvas>
-<p role="status">Loading perspective shaders…</p>
+<p role="status">Loading shaders…</p>
 <script type="module">
 import {openGraphics} from './graphics-imports.mjs';
 
@@ -27,7 +27,7 @@ async function checkedStage(guest, name) {
     const data = copy(code);
     try {
       if (!guest.package_accept(name === 'vertex', receipt, manifest.length, data, code.length))
-        throw Error('Invalid perspective ' + name + ' package');
+        throw Error('Invalid ' + name + ' package');
     } finally { guest.package_free(data); }
   } finally { guest.package_free(receipt); }
   return {path, wgsl:new TextDecoder('utf-8', {fatal:true}).decode(code)};
@@ -45,8 +45,14 @@ async function present() {
     const env = {};
     for (const [name, method] of Object.entries(gpu.imports))
       env[name] = method.wasm ?? ((...args) => method(context, ...args));
-    ({instance} = await WebAssembly.instantiate(program, {env}));
+    ({instance} = await WebAssembly.instantiate(program, {env, tower:{trap(message, offset) {
+      const memory = context.memory();
+      const end = memory.indexOf(0, message);
+      throw Error(new TextDecoder().decode(memory.subarray(message, end)) + ' at byte ' + (offset >>> 0));
+    }}}));
     instance.exports.tower_main();
+    if (instance.exports.draw_instances)
+      instance.exports.draw_instances(new URL(location.href).searchParams.get('instances') === '3' ? 3 : 1);
     submitted = true;
   } finally { frame = await gpu.finish(submitted); }
   if (!frame?.bitmap) throw Error('Tower did not present a frame');

@@ -1,0 +1,24 @@
+import tower;
+import selected_provider as provider;
+import library.graphics.gpu;
+import examples.shader_package.flat_columns;
+
+export fn draw_instances(instances: u32): void {
+    var frame = gpu_begin_frame(FlatWidth, FlatHeight, GpuRgba8Unorm);
+    var vertex = gpu_shader(frame, "vertex");
+    var fragment = gpu_shader(frame, "fragment");
+    var pipeline = gpu_render_pipeline(frame, vertex, "vs", fragment, "fs", GpuTriangleList, null, 0);
+    var pass = gpu_begin_render(frame, 3351057);
+    gpu_set_render_pipeline(pass, pipeline);
+    for (var panel: u32 = 0; panel < FlatPanels; panel++) {
+        var left = panel * FlatPanelWidth;
+        provider.webgpu_render_viewport(pass, convert(f32, left), 0.0, convert(f32, FlatPanelWidth), convert(f32, FlatHeight), 0.0, 1.0);
+        for (var col: u32 = 0; col < FlatPanelWidth; col++) {
+            provider.webgpu_render_scissor_rect(pass, left + col, 0, 1, FlatHeight);
+            var draw = flat_column(col, instances);
+            gpu_draw(pass, draw.vertices, draw.instances, draw.first_vertex, draw.first_instance);
+        }
+    }
+    gpu_end_render(pass);
+    gpu_present(frame);
+}

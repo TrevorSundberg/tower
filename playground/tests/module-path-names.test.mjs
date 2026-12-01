@@ -20,9 +20,10 @@ function towerFiles(root, dir = '') {
 
 let paths, available, source, offsets, project, recipe, parser, providerParser;
 const resolved = new Set();
-// Both WebIDL entry points are compiled with the browser graphics provider catalog.
+// These WebIDL entry points are compiled with the browser graphics provider catalog.
 const providerEntries = new Set([
   'examples/shader_package/perspective_entry.tower',
+  'examples/shader_package/flat_browser.tower',
   'examples/shader_compute/grid/webidl_entry.tower',
 ]);
 const check = selectedCases('module_path_names_cases', {

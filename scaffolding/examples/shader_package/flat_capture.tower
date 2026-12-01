@@ -1,0 +1,60 @@
+import tower;
+import flat_columns;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.readback_device;
+import library.graphics.vulkan.readback_completion;
+import library.graphics.vulkan.readback_clear;
+import library.graphics.vulkan.readback_image;
+import library.graphics.vulkan.readback_mapping;
+import library.graphics.vulkan.primary_command;
+import library.graphics.vulkan.bound_buffer;
+import library.graphics.vulkan.counted_abi;
+import library.graphics.vulkan.counted_pipeline;
+import library.graphics.vulkan.counted_record;
+import host.driver_files;
+
+fn save_flat_frame(instances: u32, bytes: u8*): bool {
+    return driver_write_file(instances == 1 ? "one.rgba" : "three.rgba", bytes, convert(usize, FlatWidth * FlatHeight) * sizeof(u32));
+}
+
+fn render_flat_frame(ctx: ReadbackDevice*, extent: VkExtent2D, pipeline: VkPipelineHandle*, instances: u32): bool {
+    var device = ctx.device;
+    var target: ReadbackImage = default;
+    if !vk_acquire_color_image(ctx, extent, &target) { return false; }
+    defer vk_release_readback_image(&target);
+    var staging: BoundBuffer = default;
+    if !vk_create_bound_buffer(ctx, &staging, convert(u64, extent.width * extent.height) * convert(u64, sizeof(u32)), VkTransferDstUsage, VkHostVisible,
+        {create: "create capture", bind: "bind capture"}) { return false; }
+    defer vk_release_bound_buffer(device, &staging);
+    var primary: PrimaryCommand = default;
+    if !vk_acquire_primary(device, ctx.family, 0, {create: "create pool", allocate: "allocate command"}, &primary) { return false; }
+    defer vk_release_primary(&primary);
+    var cmd = primary.command;
+    var begin: VkCommandBufferBeginInfo = {sType: VkCommandBeginTag, ..default};
+    if !vk_ok("vkBeginCommandBuffer", vkBeginCommandBuffer(cmd, &begin)) { return false; }
+    vk_begin_readback_extent(cmd, target.image, target.view, target.range, ReadbackColorUse.FirstUse, extent);
+    vkCmdBindPipeline(cmd, VkGraphicsBindPoint, pipeline);
+    for (var panel: u32 = 0; panel < FlatPanels; panel++) {
+        var left = panel * FlatPanelWidth;
+        var view: VkViewport = {x: convert(f32, left), width: convert(f32, FlatPanelWidth), height: convert(f32, extent.height), maxDepth: 1.0, ..default};
+        vkCmdSetViewport(cmd, 0, 1, &view);
+        for (var col: u32 = 0; col < FlatPanelWidth; col++) {
+            var rect: VkRect2D = {offset: {x: convert(i32, left + col), ..default}, extent: {width: 1, height: extent.height}};
+            vkCmdSetScissor(cmd, 0, 1, &rect);
+            var draw = flat_column(col, instances);
+            vkCmdDraw(cmd, draw.vertices, draw.instances, draw.first_vertex, draw.first_instance);
+        }
+    }
+    vkCmdEndRendering(cmd);
+    vk_copy_color_extent(cmd, target.image, target.range, staging.handle, 0, extent);
+    counted_buffer_barrier(cmd, staging.handle, VkStageTransfer, VkStageHost, VkTransferWrite, VkHostRead);
+    if !vk_ok("vkEndCommandBuffer", vkEndCommandBuffer(cmd)) { return false; }
+    var fence: VkFenceHandle*;
+    if !vk_create_unsignaled_fence(device, "create fence", &fence) { return false; }
+    defer vkDestroyFence(device, fence, null);
+    var submit: VkSubmitInfo = {sType: VkSubmitTag, commandBufferCount: 1, pCommandBuffers: &cmd, ..default};
+    if !vk_complete_submission(device, ctx.queue, fence, vkQueueSubmit(ctx.queue, 1, &submit, fence),
+        {submit: "vkQueueSubmit", submitted: "submitted=1", wait: "vkWaitForFences", signaled: "fence=signaled"}) { return false; }
+    return vk_read_mapped(device, staging.memory, staging.flags, {map: "map frame", invalidate: "invalidate frame", report_visibility: true},
+        instances, save_flat_frame);
+}

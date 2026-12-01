@@ -598,11 +598,11 @@ fn emit_word_shader(program: SemanticProgram*, name: u8*, result: ByteBuffer*, s
 
 fn emit_word_shader_grid(program: SemanticProgram*, name: u8*, result: ByteBuffer*, stage: WordShaderStage, profile: ShaderProfile,
     entry_start: usize*, wgsl: WgslEntry*, local: WordWorkgroup): u8* {
-    return emit_word_shader_layout(program, name, result, stage, profile, entry_start, wgsl, local, null, false);
+    return emit_word_shader_layout(program, name, result, stage, profile, entry_start, wgsl, local, null, null);
 }
 
 fn emit_word_shader_layout(program: SemanticProgram*, name: u8*, result: ByteBuffer*, stage: WordShaderStage, profile: ShaderProfile,
-    entry_start: usize*, wgsl: WgslEntry*, local: WordWorkgroup, indexed: IndexedWordStorage*, perspective: bool): u8* {
+    entry_start: usize*, wgsl: WgslEntry*, local: WordWorkgroup, indexed: IndexedWordStorage*, package: PackageGraphicsInterface*): u8* {
     if indexed != null && (stage != WordShaderStage.Compute || local.y != ScalarWordEdge) {
         return "indexed word storage requires the single-invocation compute profile";
     }
@@ -629,9 +629,6 @@ fn emit_word_shader_layout(program: SemanticProgram*, name: u8*, result: ByteBuf
         if shader_scalar(selected, SU32) { out.varying = ShaderVarying.FlatU32; }
         var error = vertex_interface(&out, selected);
         if error != null { return error; }
-    }
-    if perspective && (out.varying != ShaderVarying.SmoothF32 || (stage == WordShaderStage.Vertex && !out.vertex_attributes)) {
-        return "graphics packages require the smooth f32 perspective interface";
     }
     var draw_color = stage == WordShaderStage.Fragment && selected.parameters.length == 3;
     var xy = draw_color || (stage == WordShaderStage.Fragment && selected.parameters.length == 2);
@@ -668,6 +665,15 @@ fn emit_word_shader_layout(program: SemanticProgram*, name: u8*, result: ByteBuf
     }
     var location_error = shader_flat_location(program, selected, &out);
     if location_error != null { return location_error; }
+    if package != null && stage != WordShaderStage.Compute {
+        var flat = out.varying == ShaderVarying.FlatU32;
+        if !flat && out.varying != ShaderVarying.SmoothF32
+            || stage == WordShaderStage.Vertex && !(flat ? out.instance_index : out.vertex_attributes) {
+            return "graphics packages require smooth f32 attributes or flat u32 with vertex and instance indices";
+        }
+        *package = {flat_indices: flat, location: out.location};
+        if wgsl != null { wgsl.name = package_device_entry(stage, true, *package); }
+    }
     defer bytes_dispose(&out.constants);
     defer bytes_dispose(&out.body);
     defer vector_dispose(&out.bindings);

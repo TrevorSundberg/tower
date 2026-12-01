@@ -218,8 +218,9 @@ fn driver_package_shader(request: DriverRequest*, program: SemanticProgram*): i3
     var code: ByteBuffer = default; defer bytes_dispose(&code);
     var unknown = ~convert(usize, 0);
     var start = unknown;
+    var graphics: PackageGraphicsInterface = default;
     var error = emit_word_shader_layout(program, asset.entry, &code, stage,
-        browser ? ShaderProfile.WebGPU : ShaderProfile.Vulkan, &start, browser ? &wgsl : null, local, indexed, stage != WordShaderStage.Compute);
+        browser ? ShaderProfile.WebGPU : ShaderProfile.Vulkan, &start, browser ? &wgsl : null, local, indexed, &graphics);
     if error != null {
         if start == unknown {
             driver_message(2, options.source, ": ", false); driver_error(error, ""); return 1;
@@ -236,7 +237,7 @@ fn driver_package_shader(request: DriverRequest*, program: SemanticProgram*): i3
     defer driver_platform_remove(binary.data);
     var status = driver_shader_binary(request, asset.format, &tools, &code, binary.data);
     if status != 0 { driver_error("Cannot finalize shader ", asset.module); return status; }
-    if !driver_read_file(binary.data, &data) || !shader_workgroup_manifest(&metadata, &asset, data.data, data.length, stage, local, indexed) {
+    if !driver_read_file(binary.data, &data) || !shader_package_manifest(&metadata, &asset, data.data, data.length, stage, local, indexed, graphics) {
         driver_error("Invalid finalized shader for ", asset.module); return 1;
     }
     if !driver_spirv_stage(receipt.data, &manifest) { return 1; }
