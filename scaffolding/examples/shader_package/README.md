@@ -43,7 +43,7 @@ Ninja tracks recipe changes and uses the depfile for file dependencies.
 | Windows x64, `d3d12` | `.dxil`, compute shader model 6.0. SPIRV-Cross translates validated Vulkan output with `--hlsl --shader-model 50`. DXC runs `-T cs_6_0 -E main`, then DXV validates the container. The loader checks the DXIL program part and compute profile. The SDK additionally supplies `bin/spirv-cross`, `bin/dxc`, `bin/dxv` and `lib/libdxcompiler.so`. The existing Windows FXC sample has its own SM5 DXBC contract. |
 | Apple arm64, `metal` | The Metal path requires a library finalized for the selected Apple SDK and deployment target. The native Metal package uses the Apple SDK to compile the generated MSL and load verified library bytes. The Linux-hosted selector reports the missing Apple finalizer before writing a file. [Mac package recipe](../native_metal/package_libraries.sh) |
 
-Scalar and indexed compute and the perspective graphics interface have project profiles. The existing
+Vulkan and WebIDL WebGPU also accept `--workgroup-size 8x8x1` for the checked word transform. The indexed and D3D12 compute profiles require a scalar workgroup. The perspective graphics profiles use `workgroup=none`. The existing
 `--target vulkan1.1` and `--target webgpu-spirv` commands retain their stage and
 entry rules. The provider catalog diagnoses ambiguous desktop selections and
 unavailable target/provider combinations. Desktop `webgpu_native` has no
@@ -170,6 +170,8 @@ The checked artifacts and their pixel receipts are described in the
 [Windows qualification](../../../docs/temporal-opcode-research-journal.md#native-d3d12-perspective-readback-and-shader-package)
 and the [Metal SDK recipe](../native_metal/README.md#native-acceptance).
 
+See the [installed grid replay](../shader_compute/grid/README.md#replay-the-installed-grid-package) for shape-only rebuilds, the Vulkan manifest gate and the browser dispatch loader.
+
 ## Manifest and lifetime
 
 `count.wgsl.manifest` and its Vulkan and D3D12 counterparts use canonical
@@ -182,9 +184,9 @@ specialization `none`. The [indexed compute profile](../shader_compute/indexed/R
 uses target-supplied coordinates in the same layout and adds `addressing=indexed`
 immediately after it. The lowercase digest covers the raw device bytes.
 
-The build embeds the manifest SHA-256 in each consumer. At load time it calls
-`shader_asset_matches` with its expected `ShaderAsset`, the embedded pin and
-the two file ranges. Replacing both the manifest and device file fails the
+The build embeds the manifest SHA-256 in each consumer. The compute loader calls
+`shader_workgroup_matches` with its expected stage, local dimensions, embedded
+pin and the two file ranges. Existing scalar consumers can call `shader_asset_matches`. Replacing both the manifest and device file fails the
 installed application’s pin. A true result admits those same borrowed device bytes. Keep both
 buffers live during verification and the shader bytes live until device
 creation consumes them. The consumer executable is the trust root for that installation. Editable browser projects continue to use their compiler and

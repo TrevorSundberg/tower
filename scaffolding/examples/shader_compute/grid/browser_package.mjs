@@ -6,6 +6,7 @@ import {chromium} from '../../../../playground/node_modules/playwright/index.mjs
 
 const [install, guest, reference, output] = process.argv.slice(2);
 if (!output) throw Error('usage: node browser_package.mjs installed-directory grid-guest.wasm cpu.bin output.bin');
+const {stages:[stage]} = JSON.parse(await readFile(new URL('mix_word.shader.json', import.meta.url), 'utf8'));
 const files = new Map(['browser.wasm', 'loader.mjs', 'mix_word.wgsl', 'mix_word.wgsl.manifest']
   .map(file => [file, path.join(install, file)]));
 files.set('grid.wasm', guest);
@@ -29,15 +30,15 @@ try {
   await page.goto('http://localhost/');
   for (const mode of ['short', 'shape', 'metadata', 'tiled']) {
     mismatch = mode === 'metadata';
-    const result = await page.evaluate(async mode => {
+    const result = await page.evaluate(async ({mode, workgroupSize}) => {
       const {loadComputeShader} = await import('./loader.mjs');
-      const dispatch = {workgroupSize:mode === 'shape' ? [1,1,1] : [8,8,1], groups:[3,2,1],
+      const dispatch = {workgroupSize:mode === 'shape' ? [1,1,1] : workgroupSize, groups:[3,2,1],
         bytes:mode === 'short' ? 1532 : 1536};
       let wgsl;
       try { wgsl = await loadComputeShader('mix_word', dispatch); }
       catch (error) { return {rejected:error.message}; }
       const {openGraphics} = await import('./graphics-imports.mjs');
-      const trace = {shaders:[], bindings:[], dispatch:[], events:[]};
+      const trace = {workgroupSize, shaders:[], bindings:[], dispatch:[], events:[]};
       function observe(type, method, callback) {
         const original = type.prototype[method];
         type.prototype[method] = function(...args) {
@@ -75,7 +76,7 @@ try {
         success = true;
       } finally { trace.frame = await gpu.finish(success); }
       return trace;
-    }, mode);
+    }, {mode, workgroupSize:stage.workgroupSize});
     console.log(JSON.stringify({mode, chromium:browser.version(), ...result}));
     if (mode !== 'tiled') {
       assert.match(result.rejected, mode === 'metadata' ? /Incompatible mix_word compute asset/ : /Incompatible workgroup or binding/);
@@ -83,7 +84,8 @@ try {
     }
     assert.equal(result.frame.summary, 'Compute submission complete');
     assert.deepEqual(result.shaders, [await readFile(files.get('mix_word.wgsl'), 'utf8')]);
-    assert.match(result.shaders[0], /@workgroup_size\(8, 8, 1\)/);
+    assert.deepEqual(result.workgroupSize, [8,8,1]);
+    assert.ok(result.shaders[0].includes('@workgroup_size(' + result.workgroupSize.join(', ') + ')'));
     assert.match(result.shaders[0], /@builtin\(num_workgroups\)/);
     assert.deepEqual(result.bindings, [[0,256,1536]]);
     assert.deepEqual(result.dispatch, [[3,2,1]]);
