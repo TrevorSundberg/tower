@@ -495,4 +495,12 @@ test('an ordinary saved graphics program executes in Graph, Fast and Wasm', asyn
   const shot = png.PNG.sync.read(await canvas.screenshot({scale:'css'}));
   const offset = 4 * (Math.floor(shot.height / 4) * shot.width + Math.floor(shot.width / 4));
   expect(shot.data.subarray(offset, offset+4).toString('hex')).toBe('f59136ff');
+  await page.locator('#file-tree button[data-path="count.tower"]').click();
+  await changeSource(page, 'enabled * 3', 'enabled * 0');
+  await page.evaluate(() => { window.comparedPixels = {}; });
+  await page.locator('#execute').click();
+  await expect(page.locator('#execution-status')).toHaveText('Finished · backends match', {timeout:60000});
+  const clear = [17,34,51,255];
+  expect(await page.evaluate(() => window.comparedPixels)).toEqual({interpreter:clear, fast:clear, llvm:clear});
+  await expect(page.locator('#guest-run')).toContainText('0 vertices');
 });
