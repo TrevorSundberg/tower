@@ -173606,3 +173606,126 @@ Wasm. Native ASan, UBSan and TSan do not instrument the changed browser
 JavaScript. These runs exercised cancellation and worker retirement with
 the production transport. They used the ordinary editor on loopback. The
 manager owns publication and hosted qualification of the candidate.
+### First-edit objects in the full playground release, host 4
+
+Assignment 95aa0f34 uses the 923 files and 25 unit plans from Pages
+`a2fbed2e`, a descendant of `d71bbbd7`. The recipe SHA-256 is
+`c416e346add58ec3e2821d52198341d1d980f02b88ca7ee027e66f5bb7f36df2`.
+The starting pull rebased three existing local commits onto published main
+`c518b84a`, giving source `1179f2eb`. The trial used an isolated export of
+that source and restored the actual reactor, target and support pack inputs
+from the Pages tree. All 153 prior asset digests verified. The 895-file
+experiment supplied the choice of edits and no build products.
+
+The full backend packaging path in `build.mjs` now collects the object set
+after the first Tower packaging pass. This positions the generator after
+worker stamping and LLVM compression and before indexing the final archive
+contents. The manifest outage controls run at the browser transport boundary
+with the normal coordinator, compiler inputs, linker and candidate checks.
+
+During qualification, Pages `3a1a626d` added a 924th compiler file and
+replaced the LLVM and cross images. The next run restored all three inputs
+from that release. Pages `ee0bc029` then integrated the Graph editor and
+stylesheet. The matching source changes reached public main `db79ff2c`.
+A normal rebase dropped the previously local copies of the SDK and editor
+commits. The final build source is `6968e8fd`. The isolated clean release
+used its checked-in Linux x64 bootstrap, SHA-256
+`022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`,
+the exact recipe, six runtimes and declared support and target inputs from
+the containing Pages release. The full npm command built its own Tower
+asset packager from a new CMake cache. Its compiler and packager overrides
+were both unset. The earlier manually linked packager produced the same
+release manifest. A direct native link initially selected two main symbols.
+A subsequent Clang sysroot link lacked libgcc_s. The published bootstrap's
+ordinary build succeeded under PRoot with Debian LLVM 19.1.7, its development
+files and `LDFLAGS=-fuse-ld=lld` in a fresh cache. The package trial reuses
+qualified runtime inputs. It does not exercise Jenkins' bootstrap build.
+
+The 924-file recipe hashes to
+`2c6b32515c9abd07b99b9383c0062df3c321a8d4d5da0a031a3f71d45a57d3d9`.
+The shipped LLVM image decompresses to 35,554,866 bytes with SHA-256
+`664670d91559ebf708d6c23fabd06b75d60793fb4f04e6915400370d8655a945`.
+The clean release and an independent run on the final Pages layout produced
+the same 79,813-byte index, 56,709 read-list bytes and 25 objects totaling
+3,613,900 bytes. Review recomputed the bundled worker stamp, generator hash,
+recipe key, all object hashes, sizes, read lengths and row order. Pages
+candidate `1d0f2df7` changes the worker and its source map, adds 26 optional
+assets and updates the manifest. It preserves every earlier provenance
+record, including the native archive qualifications, and keeps the prior
+Jenkins receipt bytes. The clean and staged manifests hash to
+`5c49d5caac4f13a2755e259b83f75d3f544a85a40852ca7120c8bf9e83dd5d18`
+and `b3793488e761b9920abcdb496580f347026ba9963414ffa8a0c666cbb750bec5`.
+
+Host 4 ran Linux x64 on an i7-11700KF with 16 logical CPUs and a 7.68-CPU
+quota, Node 24.22.3, esbuild 0.25.12, Playwright 1.65.1 and Chromium
+159.0.8154.6. The matched ordinary packaging commands used one host timing
+lock and the same prebuilt tool and runtime inputs. The old clean package
+took 5.81 s wall, 5.46 s user, 0.16 s system and 141,204 KiB max RSS.
+Including the object build took 27.44 s wall, 6.43 s user, 0.51 s system
+and 212,344 KiB max RSS. The final clean run with the new tool build under
+PRoot took 32.28 s. GNU time's child accounting does not capture all
+Chromium CPU and its maximum RSS is a single process high-water mark.
+The packager fixture passed its 142- and 130-asset inventories, including
+failure propagation with Chromium unavailable.
+
+An initial browser observer counted both the service worker's network
+response and its response to the client. The trace identified both
+initiators. The corrected observer counts network responses and verifies
+each response body. A separate loopback server ledger records each finished
+delivery with its byte count and SHA-256. The browser tests start each arm
+in a fresh desktop or Pixel 7 context. They edit the source before the first
+Rebuild, capture the ordinary worker reply, wait for generation 1 to become
+active and execute a staged XOR guest through the interpreter and LLVM.
+The 503 and fetch rejection runs serve the actual compiler and link inputs.
+Producer requests fail on both faults. A malformed generator digest and a
+validly encoded wrong digest both fail the consumer build.
+
+On the final Pages candidate the healthy comment and operation edits both
+compiled `units/compiler_interpreter.tower` and
+`units/compiler_evaluation.tower` and ran all three links. Each tab fetched
+zero optional assets during startup. Each healthy Rebuild received the
+index plus 23 objects, 3,476,367 response-body bytes in 24 GETs. The
+independent server recorded the same paths, sizes, digests and successful
+responses as the browser. Each unavailable-manifest build received zero
+optional assets, compiled all 25 units, passed candidate admission and
+activated. The three reactor sizes and SHA-256 values matched between
+each healthy build and its full control. Comment output totaled 94,019,452
+bytes. The semantic change produced 94,019,419 bytes. The guest printed
+`4` and `7` respectively through both execution paths.
+
+| Fresh context, four requested lanes | Healthy click through activation (s) | Full control (s) | CPU in sampled unit interval, healthy / full (s) | Peak family RSS in that interval, healthy / full (KiB) |
+| --- | ---: | ---: | ---: | ---: |
+| Desktop, comment | 7.14 | 23.18 | 13.28 / 77.45 | 2,553,888 / 3,603,224 |
+| Desktop, XOR to OR | 7.13 | 23.23 | 13.47 / 77.24 | 2,539,040 / 3,768,068 |
+| Pixel 7 emulation, comment | 7.16 | 23.14 | 15.23 / 77.04 | 2,431,988 / 3,635,464 |
+| Pixel 7 emulation, XOR to OR | 7.13 | 23.14 | 15.23 / 77.57 | 2,478,440 / 3,713,476 |
+
+Each cell is one loopback observation with one Playwright test worker.
+The partial build dispatched two lanes and the full build dispatched four.
+CPU and RSS cover the observed process family between the samples bracketing
+the first and last compiler-unit entries. Polling was every half second.
+RSS sums shared mappings, and processes that start and retire between polls
+can escape the CPU sample. The click timing includes Playwright's status
+observation. No new compiler, allocator or worker-transport implementation
+required native sanitizer qualification. The runs exercised the shipped Wasm
+bounds checks. Mobile results use emulation on this Linux host.
+
+With one requested lane on desktop, the same fresh comment took 8.72 s
+with downloads and 56.87 s with HTTP 503. Both produced the same three
+reactors as the four-lane run. The sampled unit intervals accounted for
+14.79 / 63.32 s family CPU and 2,403,108 / 2,515,884 KiB peak summed RSS,
+respectively. The final desktop/mobile first-edit suite passed all six
+cases. The existing project selection passed three cancellation, persistence
+and edit/activation cases. Its existing mobile reset case is marked desktop
+only. The new mobile cases built and activated both edits.
+
+The clean site archive has 96,786,501 bytes and SHA-256
+`2b166ff422b5fd55e5c046b8baf0b101bfde1d6938912bce0a85299f75d41874`.
+Applying the packet's clean overlay to a fresh export of the candidate
+reproduced the complete archive byte for byte. The ordinary loopback
+deployment verifier checked 179 assets on the final Pages stage and passed
+its desktop, mobile and Linux-default checks. The clean release carries 178
+indexed assets. The staged tree retains the earlier Jenkins receipt as its
+179th. At handoff the apex still identified Jenkins revision `14917220`
+and advertised recipe `1b7973d3` without the optional index. Publication and
+the subsequent verification against the public host belong to the manager.

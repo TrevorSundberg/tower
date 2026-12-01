@@ -1473,14 +1473,16 @@ only normalizes/restores the upstream configuration scripts needed by the build.
 
 ### Optional objects for the first compiler edit
 
-On a frozen, unpublished playground distribution, run
-`node playground/scripts/package-first-edit.mjs /absolute/path/to/package_playground_assets`
-after the ordinary build. This optional step needs the locked Playwright Chromium
-and a distribution containing the compiler project, LLVM image and linker support.
-It starts a loopback server, builds the unedited recipe with the shipped LLVM
-image, checks the three reactors, and passes the resulting objects and observed
-lookup receipts to the normal asset packager. Use a fresh dist for each run.
-A failed command leaves the distribution unpublished.
+The full release command `TOWER_REQUIRE_THREADS=1 TOWER_REQUIRE_BACKENDS=1 npm run build --prefix playground`
+starts with a clean dist. Install the locked Chromium with `npx playwright install chromium`
+from `playground/` first. The Linux pipeline in `internal.sh` runs both steps.
+After hashing the shipped assets, the build serves them on loopback and runs
+`package-first-edit.mjs` with the bundled worker and LLVM image. The worker
+builds the packaged recipe and checks all three reactors. The Tower asset
+packager indexes the resulting `compiler/first-edit/index.json` and object
+files in the final deployment manifest before Jenkins archives the site.
+A failed producer fails the release build. Local builds without the release
+backend requirement can still package a playground without running Chromium.
 
 On the first eligible compiler edit, the build worker verifies the index for
 the actual LLVM bytes, bundled worker, full recipe and optimized Wasm object
@@ -1489,3 +1491,9 @@ only the objects it can spare and compiles the remaining units. Missing or
 incompatible optional objects take the full-build path. Raw IR stays out of
 the download. Candidate checks and reactor linking run through the ordinary
 compiler build. Self-built generations retain their own session receipts.
+
+From `playground/`, run `TOWER_REQUIRE_BACKENDS=1 npx playwright test compiler-first-edit.spec.mjs --workers=1`
+against the full dist to verify the first Rebuild on desktop and mobile.
+The test edits the interpreter, compares the three linked reactor hashes and
+sizes with a fresh full build, and executes a guest with the active compiler.
+The full builds exercise a 503 response and a rejected manifest fetch.
