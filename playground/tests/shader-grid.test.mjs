@@ -24,3 +24,28 @@ test('compute workgroup size participates in the module key with the compiler an
     {source:source.path, stage:'compute', entry:'mix_word', deviceEntry:'main', binding:0, flipY:true},
   ]);
 });
+
+test('indexed word storage requires its target, shape and both descriptor coordinates', async () => {
+  const root = new URL('../../scaffolding/examples/shader_compute/indexed/', import.meta.url);
+  const input = {path:'words.tower', text:await readFile(new URL('words.tower', root), 'utf8')};
+  const descriptor = JSON.parse(await readFile(new URL('words.shader.json', root), 'utf8'));
+  const request = value => shaderRequests([input, {path:'words.shader.json', text:JSON.stringify(value)}])[0];
+  const key = () => moduleKey('compiler', 'sources', 'words.wgsl', request(descriptor).stages);
+  const stage = descriptor.stages[0];
+  const original = await key();
+  assert.deepEqual(request(descriptor).stages[0].indexedStorage, {group:3, binding:23});
+  for (const [group,binding] of [[1,23],[3,7],[1,7],[0,0]]) {
+    stage.indexedStorage = {group, binding};
+    assert.notEqual(await key(), original);
+  }
+  for (const storage of [{group:-1,binding:0},{group:0,binding:2**32},{binding:23},null]) {
+    stage.indexedStorage = storage;
+    assert.throws(() => request(descriptor), /indexed compute/);
+  }
+  stage.indexedStorage = {group:3,binding:23};
+  assert.equal(await key(), original);
+  for (const change of [{graphicsApi:'vulkan'},{applicationTarget:'x86_64-pc-linux-gnu'},{version:2}])
+    assert.throws(() => request({...descriptor,...change}));
+  for (const change of [{workgroupSize:[8,8,1]},{workgroupSize:undefined},{stage:'fragment'},{binding:0}])
+    assert.throws(() => request({...descriptor, stages:[{...stage,...change}]}), /indexed compute/);
+});

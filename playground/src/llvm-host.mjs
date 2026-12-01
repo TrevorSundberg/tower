@@ -92,13 +92,18 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
         return new Uint8Array(e.memory.buffer, e.backend_reactor_bytes(link), e.backend_reactor_size(link)).slice();
       } finally { e.backend_link_close(link); }
     },
-    compileShader(source, {entry, stage, deviceEntry = 'main', binding = 0, flipY = true, workgroupSize}) {
+    compileShader(source, {entry, stage, deviceEntry = 'main', binding = 0, flipY = true, workgroupSize, indexedStorage}) {
       if (!e.tw_llvm_wgsl) throw Error('Selected compiler has no checked WGSL target');
       const explicit = workgroupSize !== undefined;
       if (explicit && (stage !== 'compute' || !Array.isArray(workgroupSize) || workgroupSize.length !== 3 ||
           !Array.from(workgroupSize).every(n => Number.isInteger(n) && n >= 0 && n <= 0xffffffff)))
         throw Error('Expected three unsigned compute workgroup dimensions');
-      const emit = explicit ? e.tw_llvm_wgsl_grid : e.tw_llvm_wgsl;
+      const indexed = indexedStorage !== undefined;
+      if (indexed && (!indexedStorage || !explicit || ![indexedStorage.group, indexedStorage.binding].every(
+          n => Number.isInteger(n) && n >= 0 && n <= 0xffffffff)))
+        throw Error('Invalid indexed storage descriptor');
+      if (indexed && !e.tw_llvm_wgsl_indexed) throw Error('Selected compiler lacks indexed word storage support');
+      const emit = indexed ? e.tw_llvm_wgsl_indexed : explicit ? e.tw_llvm_wgsl_grid : e.tw_llvm_wgsl;
       if (!emit) throw Error('Selected compiler lacks explicit compute workgroup size support');
       const stages = ['compute', 'fragment', 'vertex'];
       if (!stages.includes(stage) || typeof entry !== 'string' || !entry.length || entry.includes('\0') ||
@@ -107,7 +112,8 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
       const encoder = new TextEncoder(), text = encoder.encode(source);
       const result = withBytes(text, p => withBytes(encoder.encode(entry + '\0'), n =>
         withBytes(encoder.encode(deviceEntry + '\0'), d => JSON.parse(string(
-          emit(p, text.length, modules.environment, n, stages.indexOf(stage), d, binding, flipY, ...(explicit ? workgroupSize : [])))))));
+          emit(p, text.length, modules.environment, n, stages.indexOf(stage), d, indexed ? indexedStorage.binding : binding, flipY,
+            ...(explicit ? workgroupSize : []), ...(indexed ? [indexedStorage.group] : [])))))));
       if (result.status !== 'error') return result;
       if (result.errorOffset === 0xffffffff) return {...result, errorFile:modules.entry, errorOffset:0};
       return moduleDiagnostic(result, modules.sourceMap());

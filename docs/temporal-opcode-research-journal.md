@@ -178279,3 +178279,107 @@ rows and replay.sh. In a checkout with the bundle applied, set `packet` to
 the extracted archive directory and `out` to a fresh absolute directory, then
 run `bash "$packet/replay.sh"`. The rendering manager owns integration,
 publication and Jenkins verification.
+### Editable indexed word storage on the Playground WebGPU device
+
+Rendering assignment `ff558ce7` started on host 10 at `745266fd`, including
+the offline implementation at `e6e739e5`. That Pages installation's LLVM
+reactor exported the scalar WGSL entry. Asking it to compile the indexed
+fixture with the new host produced the missing-capability diagnostic.
+Implementation `bc30376e7c3088e06c3cb3d59f24064e2c68535a` includes the
+concurrent main changes through `82a9a419`. A version 3 shader manifest
+selects the WebGPU application target, a single-invocation compute entry and
+one indexed storage descriptor. The versioned envelope also makes an older
+host reject this contract. The synchronous reactor call owns its two stack
+descriptors until the checked layout emitter returns. The module key covers
+the normalized stage, immutable target profile, complete source namespace
+and actual compiler digest. The full packager writes an openable indexed ZIP
+and includes its generated module in the same release registry as the stock
+projects. All 19 gallery projects retained their ordered source files.
+[Application, metadata and replay commands](../scaffolding/examples/shader_compute/indexed/README.md#open-the-indexed-project-in-the-playground)
+
+The strict local build used Node 24.22.3, the locked npm dependencies,
+the published Linux x64 bootstrap, Debian Clang/LLVM 19.1.7 and the support
+archives from Pages `989ba281b471f36f1910eb2886210f4809a0577a`. A full
+four-worker build from the 933-file editable recipe checked all three
+generated reactors. A second full build in Chromium reproduced their hashes
+and supplied all 25 first-edit objects. Both native SDK builds compared
+identically, including resources. Local Pages candidate
+`014d037a77fde057e580b0182f11334864c0e1ce` has that Pages parent. Its
+manifest preserves the parent provenance and the installed Jenkins receipt.
+The stage verifier compared 185 served responses and exercised the editor,
+stock packages, downloads and target selection on desktop and mobile.
+The candidate and its two Git prerequisites are identified in the worker
+packet. The publisher owns the hosted and Jenkins checks.
+
+| Product | SHA-256 |
+| --- | --- |
+| Linux x64 development towerc | `9b3d4161b34ede4aa76fce2d78340e3e030b34769f293a0525ab1706d0d5aac6` |
+| LLVM reactor, decompressed | `c47ea92bd2af9e2e0ace2f0eebb624e1fe32c2596736ba989eff1531f223cfb7` |
+| Installed LLVM gzip | `f9fbca10f5c68f9bcfa29bd895f00df197a067b1e9c243210135623b20c01c99` |
+| Cross reactor, decompressed | `61242810ea0c6268c56ea7c2315f33c5bdb596ff9914f09ca3a9585eaf753cbd` |
+| Editable compiler recipe | `73134d9cade395415efdcc6b8e1fbe712e202a0d4d929b7cd907025280db6830` |
+| Shipped indexed project | `b97a9d7f3c491d45abe24604d104beb68aaa982ed4e14e6c03b6e74ecfde1fd0` |
+| Shader receipt registry | `b3348e5669e0e3a164ef6e589806686aefd5b20fc050af4951cf4c48d999b656` |
+
+The checked words.tower has SHA-256
+`2a7400505c589c7e96a647e2d120231c627c7646c4119622e2c829fbb0676ce2`.
+With that source held fixed, group 3 binding 23 produced 354 WGSL bytes
+(`c421dd9f113e80daff3db91193973a84985e3374f60e7bb25cf9c6722be5e9ec`).
+Group 1 binding 7 produced 353
+(`4ef787b1fdee3471cca11f6f7ca8ee0b21faae6df4dab406367eb1751e6403bf`).
+The raw reactor outputs matched both native WebIDL packages. With even the
+source digest fixed, the two module keys were `a4fc16e1…` and `0b14b4be…`.
+Changing group alone or binding alone also changed the key. The explicit
+8×8 scalar transform compiled through the grid export to `fa1cfef9…`.
+Its dispatch qualification belongs to the earlier grid experiment.
+
+Chromium Headless Shell 159 used the Tower provider's requested device,
+Dawn Vulkan, discrete NVIDIA RTX 4060 Ti 10de:2803, driver 595.91.07,
+fallback=false. For each valid indexed run the observer saw the specified
+group, its binding at offset 0 with size 16, one (1,1,1) dispatch, one
+submission, queue completion and a 28-byte mapped copy. No surface was
+required. The 3:23 archive invoked the shader compiler 0, 1, 1, 0 and 0 times
+on open, edit, invalid edit, repair and saved-project reopen. The 1:7
+archive carried the earlier receipt and compiled on all five runs. Both
+invalid edits located the unexpected ')' at words.tower:7:24, with zero
+submissions. Both archives' eight successful packets matched their native
+Tower CPU oracle, including word 3 and the three unbound guard words.
+
+| Multiplier with input fffffff0 | Words 0 through 2 | All 28 mapped bytes, SHA-256 |
+| --- | --- | --- |
+| 17 | fffffff1, ffffff0f, fffffef0 | `42109dece82f475fa1dd6d34fc120b201409f4be7a2c9f9ca36d0954814906d9` |
+| 19 | fffffff1, ffffff0f, fffffed0 | `adfb943dd8874965daf7602e1a210b4f5f2eb80ff4e3a66d85c26ddb639b4ee6` |
+
+The scalar picker hit its new receipt on stock and repair; its prior Pages
+ZIP recompiled successfully. All six accepted 304-byte scalar reads matched.
+The historical RGBA8 controls were also recompiled from the two authorized
+`3dd5f11f` blobs (SHA-256 `eafff14f…` and `18284e64…`). Guards, pitch 12,
+short pitch, span and source passed. The [Draw contract](draw_tower_rgba8_v1.md)
+records both original revisions. This compute dispatch produces buffer words.
+
+Host 10 has a Ryzen 5 9600X (6 cores, 12 logical CPUs, 11.52 CPU quota).
+The merged clean native build took 22.72 s wall, 53.53 s user+system with
+a 792,624 KiB peak. The first four-worker browser-recipe build took 17.32 s
+wall, 70.50 s user+system and peaked at 2,011,452 KiB. On three paired
+single-request Node processes with identical scalar source, the parent and
+candidate had median first calls of 100.20 and 97.42 ms, second calls of 2.36
+and 2.39 ms, and fifth calls of 1.49 and 1.52 ms. Both reserved 32 MiB of
+Wasm linear memory after reuse. Peak process RSS ranged from 215,240–215,852
+KiB for the parent and 221,204–222,884 KiB for the new reactor. The process
+includes decoding and compiling the reactor. Raw process CPU samples and
+per-editor elapsed times are in the packet. These measurements cover host
+compilation and editor round trips; no GPU kernel duration was measured.
+
+The initial checkout lacked LLVM and Chromium DSOs. Hash-checked Debian
+packages supplied a private sysroot. An initial host-tool link duplicated
+main; linking the library object with a localized runtime main fixed it. A
+reserved Tower identifier in the first application failed before submission.
+The headless Vulkan device became available with the NVIDIA ICD selected
+and DISPLAY unset. A keyboard replacement following the diagnostic initially
+left the malformed editor text in place. The check now pastes through the
+editor and waits for the exact document and saved source before executing.
+The repository sanitizer build targets native Linux. Clang 19 rejects ASan
+and TSan for this wasm32 target. The browser export has no instrumented run
+or heap allocation counts. The changes qualify the existing scatter body and
+these two descriptor locations. Other devices and the separate Draw dispatch
+header are outside these measurements.

@@ -34,7 +34,7 @@ fn indexed_package(path: u8*, pin: u8*, manifest_path: u8*, asset: ShaderAsset*,
     if !shader_storage_matches(asset, pin, receipt.data, receipt.length, code.data, code.length, &layout) {
         return vk_failure("incompatible indexed compute package");
     }
-    *shader = {name: asset.entry, stage: VkComputeShader, words: bits(u32*, code.data), bytes: code.length, storage: layout, ..default};
+    *shader = {name: "main", stage: VkComputeShader, words: bits(u32*, code.data), bytes: code.length, storage: layout, ..default};
     return true;
 }
 

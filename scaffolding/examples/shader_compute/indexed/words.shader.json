@@ -1,0 +1,12 @@
+{
+  "version": 3,
+  "applicationTarget": "wasm32-unknown-unknown",
+  "graphicsApi": "webgpu",
+  "stages": [{
+    "stage": "compute",
+    "source": "words.tower",
+    "entry": "scatter_words",
+    "workgroupSize": [1, 1, 1],
+    "indexedStorage": {"group": 3, "binding": 23}
+  }]
+}

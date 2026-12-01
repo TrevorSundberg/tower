@@ -36,9 +36,13 @@ export function traceAdapter() {
   const instantiate = WebAssembly.instantiate;
   WebAssembly.instantiate = async function(...args) {
     const instance = await instantiate(...args);
-    const emit = instance.exports?.tw_llvm_wgsl;
-    if (!emit) return instance;
-    return {exports:{...instance.exports, tw_llvm_wgsl(...stage) { ++compiles; return emit(...stage); }}};
+    if (!instance.exports?.tw_llvm_wgsl) return instance;
+    const exports = {...instance.exports};
+    for (const name of ['tw_llvm_wgsl','tw_llvm_wgsl_grid','tw_llvm_wgsl_indexed']) {
+      const emit = exports[name];
+      if (emit) exports[name] = (...stage) => { ++compiles; return emit(...stage); };
+    }
+    return {exports};
   };
   const create = GPUDevice.prototype.createShaderModule;
   GPUDevice.prototype.createShaderModule = function(...args) {
