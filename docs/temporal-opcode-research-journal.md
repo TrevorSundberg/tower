@@ -177240,3 +177240,47 @@ comparisons. Publication belongs to the manager.
 For worker 4e4981dc the publisher verified both Git bundles, the evidence archive SHA-256 `edd454ab631520b01f09eeb3ad687477caece22601239268a24c4216b0b78349` and all 87 indexed members. Comparing the raw request rows from the retained and independent cold runs reproduced seven matches across parser/interpreter, LLVM and cross reactor hashes and sizes, plus the same missing-operand diagnostic on rejection. The unchanged successor had 0/25 unit entries, zero links and reused validation. Editing the interpreter input entered two units. Restoring the accepted source after rejection entered zero. Selecting the changed LLVM generator forced the next request to enter all 25. The independently executed Graph and Wasm outputs matched through both generator identities.
 
 One matched Chromium run per compiler width on the 926-file freeze measured 47.575 to 0.358 seconds at one worker and 22.438 to 0.310 seconds at two for the unchanged third build. Both fast runs still transferred 32,529,971 bytes in 70 buffers. The two-worker collection build preceding the hit took 28.510 seconds against 25.563 seconds in the control. The ordinary integrated browser run passed both registered cases with zero skips after correcting the first test-loader setup. The publisher checked module syntax and source ancestry. These transport changes preserve the generator, worker and recipe identity checks. The shipping first-edit index must be produced against the final worker stamp before qualifying downloads and retained builds together on the current release.
+
+### Unsigned dispatch-header arithmetic in the indexed shader profile
+
+Draw identified its first consumer of the group 3, binding 23 indexed buffer.
+The shader reads the fourth u32, computes the dispatch dimensions with wrapping
+multiplication and addition, unsigned division by 32 and 65,535, and two
+conditional clamps. It writes the first three words. The full pixel list stays
+bound. The downstream command copies the first 16 bytes, including the original
+count. This differs from the initial scatter qualification, where the three
+guard words were outside the descriptor range.
+
+On the Linux x64 manager, the released 47303d72 SDK driver (executable SHA-256
+c088bba406bfcfcee0c145e877756c2268384821904ccd384ebd58fadb415864) rejected
+`--indexed-storage` on both targets. The e6e739e5 development compiler
+(89d15660d9ea09e482bef8289ba5f5671ee05a6e168bc6e151f124eed35c3fbd)
+accepted `--emit shader --indexed-storage 3:23`. The reported function body
+failed on the first division in the Linux Vulkan and wasm32 WebIDL package
+commands. The respective diagnostics were `/` and
+`unsupported binary operator in integer shader expression`. A separate u32
+minimum expressed as a ternary, with no division, failed on both targets with
+`unsupported Foundation statement`. All four commands failed before writing
+a module. The shared emitter at a77c1941 is byte-identical to e6e739e5.
+
+Ordinary `--emit foundation` showed the two unsigned divisions, a saved bool
+for each comparison, an initialized u32 local, and an if/else assigning the
+selected value before storing through the saved element address. The existing
+fragment conditional handles arms that return colors. This compute case must
+join the assigned value and continue executing subsequent stores. Preserve
+unsigned comparisons, lazy arms, and Tower's division-by-zero contract when
+adding support. Both divisors used here are nonzero literals.
+
+A one-worker Tower interpreter replay of the communicated source body passed
+all five downstream header examples and six full-width boundary counts with
+unchanged suffix words. The adjacent counts 2,147,483,632 and 2,147,483,633
+produced dimensions (65535,2049,1) and (0,1,1), respectively. The difference
+comes from u32 wrap before division. This checks source semantics on CPU.
+The previously qualified scatter GPU outputs do not cover this new shader.
+
+Shared-pool job 2538144e-38ad-4202-9aab-f3535a611b26 owns emitter implementation,
+a reproducible reader-accessible compiler package, and actual Vulkan/WebGPU
+dispatch and guarded-copy comparisons. Native neutral binding (00cde35a) and
+editable reactor metadata (ff558ce7) retain their existing assignments. Draw
+owns physical renderer integration. This review changes documentation only;
+no runtime timings or new GPU measurements apply.
