@@ -190,6 +190,15 @@ verify the installed manifest and device bytes before opening a device.
 The example also builds separate Vulkan and DXIL files for the same Windows
 triple. On macOS the native Metal sample uses its own SDK packaging step. The common Linux-hosted command rejects Metal. [CLI, project build and load commands](../../examples/shader_package/README.md)
 
+The same checked Tower `fn(u32): u32` can run as an 8×8 workgroup. Pass
+`--workgroup-size 8x8x1` for raw Vulkan SPIR-V, or set
+`stages[].workgroupSize` to `[8,8,1]` in a version 2 WebGPU stage manifest.
+Dispatch counts are in workgroups. A 3×2 dispatch covers 24 columns and
+16 rows, so the application binds at least 384 words. The row width comes
+from the actual X workgroup count. The default is 1×1×1. The
+application-triple `--emit shader` installer currently accepts the scalar
+shape. [Tower example and reproduction commands](../../examples/shader_compute/grid/README.md)
+
 ## Selecting a recording provider
 
 Use the provider-aware native compiler with the checked catalog. The
