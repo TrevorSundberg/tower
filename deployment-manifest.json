@@ -3,8 +3,8 @@
     ".nojekyll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "CNAME": "98b2dc87ce088779cec3fd8c72bab57b6a45b4c1df747ded3a55d4205fecc34c",
     "THIRD-PARTY-NOTICES.txt": "0dc16637a51b681795fbde8494596c256b352a933dc1565f735cc58538f2d5b3",
-    "app.js": "9176e95de1a68370dc3f3806d883fb5600f22d562fda51bc2f6a576e9d8470bd",
-    "app.js.map": "c36eb80f65e9720b10f948e335fae878635890f59bb858e9de18acdc9f24190b",
+    "app.js": "d71e6e92ad935e7fc65409b7cbe4602f28454007436f408ca0387da9c507b3e3",
+    "app.js.map": "6da1663965da48edf94bc9706d004ac81024ae9c04b8eb532fec3bb8c6a3e287",
     "backend/foreign_grammar.tower": "a976b1ed9c0f92b0d29c9fd266001f2bfc3ec647e17eb69aaa769796e5eb3dd1",
     "bedrock.tower": "3a64e4027c45ffe7742a7ff58abab617b5399de5101664b030c0e075d038d259",
     "builtins.json": "a1c3ad22afff157992ce0fb417db4aae332a42a23944439f75d4d1aca606578d",
@@ -107,7 +107,7 @@
     "graphics-worker.js": "e94a676689b634803f2f8f07e9f495e5ba0b761cb0e5e1217f1fba01a5ee762f",
     "graphics-worker.js.map": "2c776d6dcfdcbd3a21da23db0827b1890c51ebed5414df747bbd0e30f13280b0",
     "increment.tower": "172a6029b1ea26dcded2851eb8b2f30f9a0beefcd53b3a6a6a2b1722b0b91850",
-    "index.html": "e1e15df0a86d313c677fe64f3aaa960d4814c19b832b22a93785f33dfaa16c8a",
+    "index.html": "003e06c6cca7e3f8ba5fa745e2bff1709bda12e28de44a29d0644612026629ec",
     "inference.tower": "aa16ac0458c1520e110aae32067357f767b3026e62f6fa7645b9186fc655e914",
     "language-worker.js": "385eb2afee54e02ca981e91e5b138a1979284b6fa3fc75e6f0f4987796420002",
     "language-worker.js.map": "f230bf5a73a4a04fc5a38f3dabc92e958655ef116b5765640249c0f7e85b32d5",
@@ -14703,6 +14703,15 @@
         "priorProjectSourceCommit": "88a98ff1cff0ffbefea2ca77e0fd4949792cce66"
       },
       "editableProjectSourceCommit": "883df8eb5d26a5e6fc3f3ad176ad2ad768ebfb00"
+    },
+    "isolationNavigation": {
+      "sourceCommit": "d81de244414c9ec38b0ce44905ea2d464e54bea9",
+      "baseDeployment": "0c1cd6013573f0afda2a00036fae5e7ffcf2578a",
+      "updatedAssets": {
+        "index.html": "003e06c6cca7e3f8ba5fa745e2bff1709bda12e28de44a29d0644612026629ec",
+        "app.js": "d71e6e92ad935e7fc65409b7cbe4602f28454007436f408ca0387da9c507b3e3",
+        "app.js.map": "6da1663965da48edf94bc9706d004ac81024ae9c04b8eb532fec3bb8c6a3e287"
+      }
     }
   }
 }
