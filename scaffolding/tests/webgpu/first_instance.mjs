@@ -1,12 +1,14 @@
 // Drive the published worker and observe the WebGPU calls in its realm.
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {readFile, writeFile, mkdir} from 'node:fs/promises';
 import {join} from 'node:path';
 import {chromium} from '../../../playground/node_modules/playwright/index.mjs';
 
 const [site, reference, output, mode] = process.argv.slice(2);
-if (!output || (mode && !['parent','stock','location15'].includes(mode)))
-  throw Error('Usage: node first_instance.mjs SITE MERGED_NATIVE_DIRECTORY OUTPUT [parent|stock|location15]');
+if (!output || (mode && !['parent','stock','location15','baseline'].includes(mode)))
+  throw Error('Usage: node first_instance.mjs SITE MERGED_NATIVE_DIRECTORY OUTPUT [parent|stock|location15|baseline]');
+const baseline = mode === 'baseline';
 const main = await readFile(new URL('first_instance.tower', import.meta.url), 'utf8');
 const stageRoot = new URL('../../examples/shader_indirect/shaders/', import.meta.url);
 const location = mode === 'location15' ? 15 : 0;
@@ -16,22 +18,62 @@ await mkdir(output, {recursive:true});
 const browser = await chromium.launch({args:['--enable-unsafe-webgpu','--enable-webgpu-developer-features',
   '--ignore-gpu-blocklist','--enable-features=Vulkan','--disable-vulkan-surface','--use-angle=vulkan']});
 
-function observe() {
+function observe(baseline) {
   const trace = {direct:0, indirect:0, completion:0};
   const request = GPUAdapter.prototype.requestDevice;
   GPUAdapter.prototype.requestDevice = async function(options) {
-    const device = await request.call(this, options);
     trace.adapterFeatures = Array.from(this.features).sort();
+    if (baseline) {
+      trace.workerRequestedFeatures = options?.requiredFeatures ?? [];
+      options = {...options, requiredFeatures:trace.workerRequestedFeatures.filter(f => f !== 'indirect-first-instance')};
+    }
     trace.requestedFeatures = options?.requiredFeatures ?? [];
+    const device = await request.call(this, options);
     trace.deviceFeatures = Array.from(device.features).sort();
     const info = device.adapterInfo;
     trace.adapter = Object.fromEntries(['vendor','architecture','device','description','driver','backend','isFallbackAdapter']
       .map(key => [key,info[key]]));
     return device;
   };
+  let scissor;
+  if (baseline) {
+    trace.directArguments = [];
+    trace.indirectDraws = [];
+    trace.dispatches = [];
+    trace.scopes = [];
+    const setScissor = GPURenderPassEncoder.prototype.setScissorRect;
+    GPURenderPassEncoder.prototype.setScissorRect = function(...args) {
+      scissor = args;
+      return setScissor.apply(this,args);
+    };
+    const dispatch = GPUComputePassEncoder.prototype.dispatchWorkgroups;
+    GPUComputePassEncoder.prototype.dispatchWorkgroups = function(...args) {
+      trace.dispatches.push(args);
+      return dispatch.apply(this,args);
+    };
+    const stack = [];
+    const push = GPUDevice.prototype.pushErrorScope, pop = GPUDevice.prototype.popErrorScope;
+    GPUDevice.prototype.pushErrorScope = function(filter) {
+      push.call(this,filter);
+      const scope = {filter};
+      trace.scopes.push(scope);
+      stack.push(scope);
+    };
+    GPUDevice.prototype.popErrorScope = async function() {
+      const scope = stack.pop();
+      const error = await pop.call(this);
+      scope.error = error ? error.message : null;
+      return error;
+    };
+  }
   for (const [name, key] of [['draw','direct'],['drawIndirect','indirect']]) {
     const method = GPURenderPassEncoder.prototype[name];
-    GPURenderPassEncoder.prototype[name] = function(...args) { ++trace[key]; return method.apply(this,args); };
+    GPURenderPassEncoder.prototype[name] = function(...args) {
+      ++trace[key];
+      if (baseline && name === 'draw') trace.directArguments.push(args);
+      if (baseline && name === 'drawIndirect') trace.indirectDraws.push({offset:args[1],scissor});
+      return method.apply(this,args);
+    };
   }
   const done = GPUQueue.prototype.onSubmittedWorkDone;
   GPUQueue.prototype.onSubmittedWorkDone = async function() { await done.call(this); ++trace.completion; };
@@ -49,14 +91,15 @@ try {
   const page = await browser.newPage();
   await page.route('**/graphics-worker.js', async route => {
     const response = await route.fetch();
-    await route.fulfill({response, body:'(' + observe.toString() + ')();\n' + await response.text()});
+    await route.fulfill({response, body:'(' + observe.toString() + ')(' + baseline + ');\n' + await response.text()});
   });
   await page.goto(new URL('capabilities.json',site).href);
-  const cases = mode === 'parent' ? ['stock','signature'] : mode === 'stock' ? ['stock'] : ['stock','direct1','mixed1','direct3','mixed3'];
+  const cases = baseline ? ['direct3','mixed1','mixed3'] :
+    mode === 'parent' ? ['stock','signature'] : mode === 'stock' ? ['stock'] : ['stock','direct1','mixed1','direct3','mixed3'];
   if (location) cases.push('mismatch');
   let adapter;
   for (const which of cases) {
-    if (which === 'mixed3' && !adapter.adapterFeatures.includes('indirect-first-instance')) {
+    if (!baseline && which === 'mixed3' && !adapter.adapterFeatures.includes('indirect-first-instance')) {
       await writeFile(join(output,'unsupported.json'),JSON.stringify({which,adapter:adapter.adapter,features:adapter.adapterFeatures}));
       console.log('Unsupported nonzero indirect first instance on selected adapter');
       process.exitCode = 2;
@@ -136,13 +179,31 @@ try {
     const indirect = which.startsWith('mixed');
     assert.equal(trace.direct,indirect ? 516 : 520);
     assert.equal(trace.indirect,indirect ? 4 : 0);
-    if (indirect && which.endsWith('3')) {
+    if (baseline) {
+      const feature = 'indirect-first-instance';
+      assert.equal(trace.workerRequestedFeatures.includes(feature),trace.adapterFeatures.includes(feature));
+      assert.deepEqual(trace.requestedFeatures,trace.workerRequestedFeatures.filter(f => f !== feature));
+      assert.ok(!trace.deviceFeatures.includes(feature));
+      assert.deepEqual(trace.dispatches,[[1,1,1]]);
+      assert.ok(trace.directArguments.some(([vertices,instances,first,base]) =>
+        vertices === 3 && instances === Number(which.at(-1)) && first === 4 && base === 7));
+      assert.deepEqual(trace.indirectDraws,indirect ? [2,131,262,391].map(x =>
+        ({offset:256,scissor:[x,0,1,450]})) : []);
+      assert.deepEqual(trace.scopes.slice(-3).map(s => s.filter),['out-of-memory','internal','validation']);
+      assert.ok(trace.scopes.every(s => s.error === null), 'GPU error scope failed or was left open');
+    } else if (indirect && which.endsWith('3')) {
       assert.ok(trace.adapterFeatures.includes('indirect-first-instance'));
       assert.ok(trace.requestedFeatures.includes('indirect-first-instance'));
       assert.ok(trace.deviceFeatures.includes('indirect-first-instance'));
     }
     const ref = join(reference,'vk'+which.at(-1));
-    assert.ok(image.equals(await readFile(join(ref,'image.rgba'))),which+' RGBA differs from native');
+    if (baseline && which === 'mixed3') {
+      // SHA-256 of direct_oracle three-instances-no-indirect, including all four cleared scissors.
+      assert.equal(createHash('sha256').update(image).digest('hex'),
+        'fd7135da7c435c196f24c239f23827760b3ca146b74ab5c0132c26403ded6ae7', 'Feature-disabled mixed3 RGBA');
+    } else {
+      assert.ok(image.equals(await readFile(join(ref,'image.rgba'))),which+' RGBA differs from native');
+    }
     assert.ok(packet.equals(await readFile(join(ref,'packet.bin'))),which+' packet differs from native');
     console.log(which, image.length, packet.length, trace.adapter);
   }

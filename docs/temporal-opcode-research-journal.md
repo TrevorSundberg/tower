@@ -179454,6 +179454,84 @@ tested stage configurations. This distribution predates the newer
 dispatch-header arithmetic profile. Shared-pool job `a4687c63` covers the
 remaining device case with the optional indirect feature disabled.
 
+#### Baseline WebGPU device and nonzero indirect first instance
+
+Assignment `a4687c63-28d2-4881-93e7-eb4bb77a4806`, host 12. The
+enabled-device controls in receipt `6edf5f74` use the RTX 4060 Ti. This run
+used the published Pages tree `9cdf1b716b9e6d0ca683aea7b6ee2140a9428d84`
+from source `01a73896daea62051e6b90579cb38c84e3f97dee`. All 186 assets
+matched manifest SHA-256 `384bb18494738c0a666e0319f384f207d77537d17506b9df5ca28e93353ace83`.
+The merged Tower fixture was `789a445e…`, the worker was `05a8e364…`,
+and the compiled location-0 shader was `26d6ed6d…` in all three cases.
+The worker compiled the guest and shaders from the served assets.
+
+Chromium 159.0.8154.6 selected Dawn Vulkan on the nonfallback NVIDIA
+GeForce RTX 4070 Ti, Lovelace device 0x2782, driver 595.99.02. The adapter
+advertised `indirect-first-instance`, and the worker requested it. In
+`baseline` mode the browser test removes that feature from the descriptor
+before calling the real adapter's `requestDevice`. The actual request
+was `requiredFeatures: []`. Each device granted only `core-features-and-limits`.
+With the ordinary descriptor the same adapter granted both features.
+A physically incapable adapter remains untested.
+
+| Baseline case | Direct / indirect calls | Readback arguments | SHA-256 of the full 720 × 450 RGBA8 frame |
+| --- | ---: | --- | --- |
+| Direct, three instances, 260 calls with base 7 | 520 / 0 | (3,3,4,7) | `e87c09d7a448c5b095a9a9c457eb12b7e279186f5fc8751d1869bc917be77d49` |
+| Mixed, one instance, indirect base 0 | 516 / 4 | (3,1,4,0) | `b847f63d2374096ad5ab84c2850ce000f44b7c1dab38903fe8163b39cbf9b70c` |
+| Mixed, three instances, indirect base 7 | 516 / 4 | (3,3,4,7) | `fd7135da7c435c196f24c239f23827760b3ca146b74ab5c0132c26403ded6ae7` |
+
+Each guest dispatched the count producer once at (1,1,1) and mapped the
+284-byte packet after queue completion. The original vertex count was 1.
+All indirect calls used offset 256. The 256 leading A5 bytes and 12 trailing
+5A bytes survived. The one-instance packet matched SHA-256 `61ffc1df…` and
+the three-instance packet matched `76106d1c…`. Shader validation and the
+frame's out-of-memory, internal and validation scopes all returned null.
+The baseline's direct and zero-base mixed captures matched every native
+reference byte. All 450 pixels of each nonzero indirect scissor at x = 2,
+131, 262 and 391 retained clear RGBA `112233ff`. Compared with the
+enabled native frame, only 446, 222, 446 and 222 previously covered pixels
+in those columns differed. The actual calls, readback and bitmap implement
+the specified no-op without a public API change. [WebGPU drawIndirect](https://www.w3.org/TR/webgpu/#dom-gpurendercommandsmixin-drawindirect)
+
+Serve an archive of the Pages tree with the Playground loopback server and
+run from the source checkout. The reference directory contains
+`vk{1,3}/{image.rgba,packet.bin}` from the native comparison. This worker
+recreated the images with the release's checked Tower pixel oracle and
+serialized the recorded packets. All four SHA-256 values matched the native
+receipt before the browser ran. The evidence includes these inputs.
+
+```sh
+node scaffolding/tests/webgpu/first_instance.mjs http://127.0.0.1:4376/ "$REF" "$OUT" baseline
+direct_oracle three-instances-no-indirect > expected.rgba
+cmp "$OUT/mixed3.rgba" expected.rgba
+```
+
+The native oracle now accepts that last selector. Clearing the four
+excluded pixels after constructing each row kept the existing three-instance
+case at median 35.8 ms for 25 checked invocations (original 36.4 ms, three
+warm samples). An initial per-pixel condition took 44.4 ms. ASan on the
+emitted oracle and LLVM bounds checking both passed default, one instance,
+three instances, the no-op case and invalid-selector refusal. The unoptimized
+IR required the bootstrap's trap implementation. Linking the complete
+runtime initially collided with the executable entry. Localizing the host
+runtime entry and linking with section GC retained the needed trap.
+Promoting locals before the bounds pass produced a checked row access.
+These binary checks cover the serial CPU oracle. The browser checks use the
+release Chromium driver and Wasm runtime. There is no new threaded code.
+
+On the Ryzen 5 5600X (12 logical CPUs, quota 11.52), serial cases, one
+graphics worker per case, warm files and a fresh Chromium per command, the
+five ordinary cases before/after took 5.535/5.528 s wall, 1.858/2.082 s
+child user+system and 158064/147564 KiB maximum child RSS (one command
+each). All images, packets and shaders matched. The qualifying three-case
+command took 3.628 s wall, 1.545 s child CPU and 159368 KiB maximum child
+RSS. These are harness costs including compilation and readback. The CPU
+row-copy controls at `3dd5f11f` (parent `a580e70a`) and the Draw C fixture
+at `36f61b4b` also passed pitch 12, guards, short pitch/buffers and the
+second-row marker. Raw captures, traces, input pins and replay commands
+are in the assignment archive. Publication and hosted/Jenkins verification
+belong to the rendering manager.
+
 ### Installed Tower perspective draw matches the Vulkan capture on WebGPU
 
 On December 1, 2026, worker 11 built both browser scenes from the public

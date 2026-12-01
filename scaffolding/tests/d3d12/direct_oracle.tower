@@ -6,17 +6,23 @@ extern fn strcmp(left: u8*, right: u8*): i32;
 // Each panel covers one triangle. A one-pixel scissor exposes each draw's base.
 export fn main(argc: i32, argv: u8**): i32 {
     var single = argc == 2 && strcmp(argv[1], "instance") == 0;
-    var triple = argc == 2 && strcmp(argv[1], "three-instances") == 0;
+    var skip_indirect = argc == 2 && strcmp(argv[1], "three-instances-no-indirect") == 0;
+    var triple = skip_indirect || (argc == 2 && strcmp(argv[1], "three-instances") == 0);
     if argc != 1 && !single && !triple { return 2; }
     var row: u32[720];
     var width = convert(u32, sizeof(decltype(row)) / sizeof(u32));
     var height: u32 = 450;
+    var columns: u32 = 260;
+    var panels: u32 = 2;
+    var first_indirect: u32 = 2;
+    var second_indirect: u32 = 131;
+    var clear: u32 = 4281541137;
     for (var y: u32 = 0; y < height; y++) {
         for (var x: u32 = 0; x < width; x++) {
-            var color: u32 = 4281541137;
-            var col = x % 260;
-            if x < 520 && (2*col+1)*height + (2*y+1)*260 < 2*260*height {
-                var indirect = col == 2 || col == 131;
+            var color = clear;
+            var col = x % columns;
+            if x < panels*columns && (2*col+1)*height + (2*y+1)*columns < 2*columns*height {
+                var indirect = col == first_indirect || col == second_indirect;
                 var first: u32 = indirect || col % 2 == 0 ? 4 : 0;
                 var instance: u32 = 0;
                 if single || triple {
@@ -27,6 +33,12 @@ export fn main(argc: i32, argv: u8**): i32 {
                 color = 4278190080 | ((first - 1 + instance) * 2365747 + 5942056);
             }
             row[x] = color;
+        }
+        if skip_indirect {
+            for (var panel: u32 = 0; panel < panels; panel++) {
+                row[panel * columns + first_indirect] = clear;
+                row[panel * columns + second_indirect] = clear;
+            }
         }
         if write(1, bits(u8*, &row[0]), sizeof(decltype(row))) != convert(i64, sizeof(decltype(row))) { return 1; }
     }
