@@ -180731,3 +180731,87 @@ lookups ahead of its stream and draw commands. The proposed build replaces
 those lookups with two checked generated stage inputs. Each selector has its
 own import closure. On host 12 the unmodified logical control passed the
 2,048-pixel CPU check on the RTX 4070 Ti through X11 at 64×32.
+
+Implementation `0c0767d3` supplies the per-stage selectors and shares
+canonical receipt comparison and payload serialization with indexed compute.
+At `4c842be4` the host generator links through the published 0323b8ae SDK
+while the application uses the checked-in Linux x64 bootstrap. No new syntax
+or compiler change was needed. A private sysroot supplied Scrt1.o and libc
+on Debian 12. The initial incomplete sysroot failed before linking. The
+first implementation shared the guest runtime with the generator. Touching
+the runtime then recompiled the guest. An order-only Make stamp experiment
+missed an edited import on the first invocation. Separate host and guest
+link inputs passed both tests. Independent touches of each explicit object,
+SDL3, Vulkan, libatomic and the guest runtime produced one window relink and
+then a clean build. A guest-runtime-only touch left its joined object clean.
+Touching each of the host tool's two system inputs and selected runtime
+also rebuilt the tool once. The existing compute build reproduced both
+generated Tower modules, SPIR-V, WGSL, both manifests and the Wasm application
+byte for byte against the 09e15d50 packet.
+
+**Device and capture.** Host 12 used SDL3, X11/Xlib on desktop display 91,
+NVIDIA RTX 4070 Ti (10de:2782), driver 595.99.02, and device UUID
+baab6791a76b95400c20849e9156e6ff. Queue family 0 handled graphics and
+presentation. Vulkan acquired one of three 64×32 BGRA8 UNORM FIFO images,
+drew three vertices, completed one graphics submit on its fence and presented.
+The readback stores tight RGBA8. An empty launch directory and strace with
+stdin at EOF recorded zero reads from fd 0 and zero shader or manifest opens.
+A second-stage creation refusal released the accepted vertex. A graphics
+pipeline refusal released both modules. The GDB controls returned −2 at the
+actual loader calls and the app exited 1 in both cases. The API dumps show
+zero submits and a matching destroy for each created handle. On success
+both module destructions followed queue presentation.
+
+| Selected inputs | Vertex / fragment bytes | Exact probe reds | Whole 8,192-byte capture SHA-256 |
+| --- | ---: | --- | --- |
+| perspective + pixel | 880 / 348 | 29, 60, 34, 58 | `c621b24236234dcfdc2edc82d40b107ad6b60cace7b3491d085113b98788f23d` |
+| Same declarations, pixel result multiplied by 0.75 | 880 / 384 | 22, 45, 26, 44 | `39431a20defe4e82485544e3a593aa4a3b2077ea3b613c8a942aea57b8363810` |
+
+Both captures passed all 2,048 CPU pixel checks, including alpha and 1,888
+background pixels. The stock capture matched the named-asset window.
+Independent file-backed CMake `shader_package` controls for `perspective`
+and `three_quarter` matched both full first frames. The edit changed 160 red
+bytes. The edited fragment matched the separately compiled `three_quarters`
+SPIR-V. Touching only the vertex producer preserved the fragment timestamps.
+Editing only the imported fragment preserved the vertex timestamps. Each
+next Make request was clean, and restoring the source reproduced the first
+executable in the same build root. The supplied 2×2 row oracle and copier
+at 3dd5f11f (parent a580e70a) matched their published SHA-256 values
+eafff14f… and 18284e64… and passed the clear, guard and short-input controls.
+
+**Cost.** The Ryzen 5 5600X has six cores and twelve logical CPUs. Trials
+held the host timing lock, with 98% host idle and 0% GPU utilization before
+the first sample. Six alternating-order fresh-process samples followed one
+warmup per configuration, using LLVM 19.1.7 and the same driver, device,
+validation settings and checked output. The logical and embedded window
+ran one application recording thread with process affinity to CPU 2 or
+CPUs 0–3. Each measurement includes startup, rendering, fence, capture and
+teardown. Medians are process wall/user/system seconds and peak RSS in KiB.
+
+| CPU affinity | Logical asset | Embedded declarations |
+| --- | --- | --- |
+| 2 | 0.22 / 0.02 / 0.185, 118850 | 0.21 / 0.02 / 0.175, 118800 |
+| 0–3 | 0.21 / 0.02 / 0.18, 118714 | 0.21 / 0.02 / 0.18, 118762 |
+
+On identical selector sources, `--entry` and `--symbol` each took 0.34 s
+per stage with one compiler worker and 0.36 s with four. All output and
+receipt comparisons passed. Separate single-CPU jemalloc runs counted
+27,672 small and 386 large grants for logical, 27,462 and 387 for embedded.
+Process-wide allocated bytes at exit were 1,501,000 and 1,698,288. These
+counts include SDL, the driver and validation. The measurements cover
+this sample's construction and execution, without isolating GPU draw time.
+
+**Instrumentation.** The host embed tool passed valid and mismatched receipts
+through its normal entry under LLVM ASan with leak detection, bounds checking
+and TSan. The packet records link maps, instrumented functions and TSan
+startup refusals. The joined guest and Vulkan provider passed the pixel
+comparison under LLVM bounds instrumentation and ASan address checks.
+LeakSanitizer reported 5,584 bytes in three allocations on both the original
+logical window and the embedded window. Retaining NVIDIA glcore identified
+the same two driver allocation sites in both. Device TSan reached the same
+secondary-thread fault at address 0x1048 on both windows, following separate
+ASLR startup failures. Device race qualification and Tower source-level
+UBSan remain open. The SDK's synchronization validation passed. Combining
+its modern and deprecated settings produced a configuration warning and the
+check correctly failed. Replaying with `VK_LAYER_VALIDATE_SYNC=1` alone
+passed. [Build and edit commands](../scaffolding/examples/native_gpu_indirect/README.md#build-the-perspective-stages-into-the-native-application)
