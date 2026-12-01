@@ -364,7 +364,7 @@ fn ide_test_source_trace(width: u32): bool {
     if a.machine.failed || !ide_test_contains(tw_exec_step(whole, 10000), "\"outputBytes\":[51,10]")
         || !ide_test_contains(tw_exec_step(capped, 10000), "\"outputBytes\":[51,10]") { return false; }
     var report = tw_exec_trace(whole);
-    if !ide_test_contains(report, "\"origin\":\"expansion\"") { return false; }
+    if !ide_test_contains(report, "\"origin\":\"expansion\"") || ide_test_contains(report, "\"storageBytes\":0,") { return false; }
     var t = a.machine.trace;
     var u = ide_execution(whole).machine.trace;
     var small = ide_execution(capped).machine.trace;

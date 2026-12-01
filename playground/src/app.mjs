@@ -364,7 +364,7 @@ function showSourceTrace(trace) {
     select.add(new Option('#' + call.id + ' ' + (call.name || 'entry') + ' · occurrence ' + call.occurrence + bytes, String(call.id)));
   }
   const full = trace.calls.filter(call => call.mode === 'full').length;
-  $('trace-status').textContent = 'Revision ' + trace.revision + ' · full ' + full + ' · replay ' + (trace.calls.length - full)
+  $('trace-status').textContent = 'Revision ' + trace.revision + ' · recorded calls · full ' + full + ' · replay ' + (trace.calls.length - full)
     + (trace.omitted ? ' · truncated (' + trace.omitted + ' omitted)' : '');
   $('source-trace').hidden = false;
   paintSourceTrace();

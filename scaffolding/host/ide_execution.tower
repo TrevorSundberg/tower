@@ -438,7 +438,8 @@ fn ide_source_trace_json(t: IMTrace*, out: ByteBuffer*): u8* {
     ide_assign(out, "{\"version\":1");
     ide_field(out, "revision", convert(usize, t.revision));
     ide_field(out, "limit", t.limit);
-    ide_field(out, "storageBytes", t.rows.reservation.bytes + t.calls.reservation.bytes + t.slots.reservation.bytes);
+    ide_field(out, "storageBytes", t.rows.capacity * sizeof(IMTraceRow) + t.calls.capacity * sizeof(IMTraceCall)
+        + t.slots.capacity * sizeof(usize));
     ide_key(out, "omitted");
     ide_require(host_json_unsigned(out, t.omitted));
     ide_text(out, ",\"calls\":[");

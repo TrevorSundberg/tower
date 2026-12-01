@@ -236,8 +236,8 @@ leaves both tables empty. Call `sourceTrace(handle)` between steps or after
 completion to copy a cumulative snapshot. Reading or changing the step size
 does not consume events. Destroying the handle releases its buffers.
 
-Version 1 provides `revision`, `limit`, `storageBytes` (Tower row, call and
-lookup-table reservations), `omitted`, `calls` and `rows`. The limit applies
+Version 1 provides `revision`, `limit`, `storageBytes` (allocated capacities of the row, call and
+lookup tables), `omitted`, `calls` and `rows`. The limit applies
 to each of the row and call tables. Known rows can still accumulate at the
 limit. Omitted counts include unrecorded invocation and event observations.
 Calls have one-based IDs, parent ID (zero at entry), call-site occurrence within
