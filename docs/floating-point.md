@@ -47,10 +47,10 @@ requires equal storage widths and is not a numeric conversion. For example,
 `bits(f64, 9223372036854775808)` constructs negative zero; an integer literal in
 that position takes the destination storage width and accepts its full bit range.
 
-The implementation is ordinary Tower integer code in `library/float_bits.tower`,
+The reference implementation is ordinary Tower integer code in `library/float_bits.tower`,
 shared by staged evaluation, both interpreters, and linked native/Wasm runtime
 helpers. Native and Wasm values use LLVM float/double types and their scalar
-calling conventions. The default lowering (`strict`) computes the same bits
+calling conventions. The default lowering computes the same bits
 regardless of the native rounding mode or flush-to-zero settings.
 
 Canonical Foundation spells floating constants with `bits(f32, ...)` or
@@ -77,6 +77,34 @@ swizzles and hardware SIMD selection remain follow-up work. See the project
 journal for the vector direction and validation/publication receipts.
 
 ## Native scalar lowering
+
+The development driver built from this source defaults to `--float-lowering auto`.
+For native objects, executables, LLVM output and native test executables,
+it selects these operations independently of the compiler host.
+
+| Ordinary Tower operation | x86-64 Linux GNU | Wasm32 |
+| --- | --- | --- |
+| `f32` or `f64` addition and division | Constrained LLVM add or divide, followed by a canonical quiet NaN on an unordered result | LLVM add or divide with the same NaN selection |
+| `convert(f32, u32)` and `convert(f64, u32)` | Constrained unsigned conversion | LLVM unsigned conversion |
+| Other scalar operations | Existing reference lowering | Existing reference lowering |
+
+The accepted native triples are `x86_64-linux-gnu`, `x86_64-pc-linux-gnu`
+and `x86_64-unknown-linux-gnu`. Generated code saves the calling thread's
+MXCSR, selects nearest-even rounding with gradual underflow and masked
+exceptions, and restores the saved value, including status flags. Adjacent
+qualified operations in one basic block share the save and restore. Calls
+into foreign code see the incoming environment. A subsequent group saves
+the environment again, including changes made by the callee. Wasm32 scalar
+instructions supply the rounding and underflow behavior directly.
+[LLVM constrained floating-point intrinsics](https://releases.llvm.org/19.1.0/docs/LangRef.html#constrained-floating-point-intrinsics) · [WebAssembly floating-point operations](https://webassembly.github.io/spec/core/exec/numerics.html#floating-point-operations)
+
+`--float-lowering strict` selects the integer reference throughout.
+Auto uses the existing reference path for other targets, temporal execution
+profiles, Foundation normalization, bytecode and interpretation. Both auto
+and strict retain checked float-to-integer conversion. The checked-in bootstrap
+has its own earlier compiler behavior. [Draw fixture qualification](temporal-opcode-research-journal.md#draw-scalar-default-lowering-on-the-linux-x64-gnu-and-wasm32-targets)
+
+### Explicit hardware option
 
 In a development driver built from this source, use `--float-lowering hardware`
 on x86-64 Linux GNU for six `f32` comparisons (`==`, `!=`, `<`, `<=`, `>`,
@@ -105,7 +133,7 @@ The option applies to native objects, executables (including additional
 `--unit` inputs), emitted LLVM IR, and tests linked with `--test-native-runtime`.
 Staged expressions use Tower's strict evaluator. The interpreter, Foundation
 and bytecode use the existing strict profile. Include the flag in external
-native build-cache keys when sharing outputs between the two modes.
+native build-cache keys when sharing outputs across modes.
 
 ## Linking strict conversions into a C application
 

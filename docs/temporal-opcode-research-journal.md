@@ -178852,6 +178852,135 @@ native, Wasm and staged paths. Shared-pool assignment
 The rounding probe was a correctness check. This journal change does not
 change the shipping compiler default.
 
+### Draw scalar default lowering on the Linux x64 GNU and Wasm32 targets
+
+Worker 5af47ec4 built implementation `08668176b8b33a3370260eb5c0cc21df237f3832`
+on assigned base `894cd1dff9b6ccb2e82e3f21bacdb0b7a31f292a`.
+The four Draw sources came from `fc7c4956bc261d5a321fb6ea69c970d0d50fb1c0`.
+The dynamic update source SHA-256 was
+`3c8ab07a862a150a0a5fad89963de549ba644bcab27e8673c51bc624d73081c5`.
+The SDK at `971ddae82ad26db14478822fa16ba48fc04963ea` passed its package
+checksums. With a C caller using glibc `FE_UPWARD` and dynamic input
+16,777,217, its strict conversion returned `0x4b800000` and its explicit
+hardware conversion returned `0x4b800001`.
+
+The development driver now selects add, divide and `u32` conversion for
+each of binary32 and binary64. The backend works on the existing Foundation
+nodes. During lowering each unit owns its LLVM context, builder and function.
+The coordinator makes a target and mode decision before the unit lowers its
+frozen input. A native function that uses constrained arithmetic receives
+`strictfp` on its definition and calls. Before verification, the backend
+brackets consecutive constrained calls in a block with MXCSR save, setup
+and restore. Foreign calls and control transfers end a group. The two slots
+are stack storage belonging to the invocation. An unordered comparison
+selects the canonical NaN after each arithmetic operation. Wasm32 uses
+ordinary LLVM instructions and the same canonicalization. The explicit
+hardware option retains its documented caller contract. [Numeric contract](floating-point.md#native-scalar-lowering)
+
+**Target evidence.** Each Linux update export contains one `stmxcsr`, two
+`ldmxcsr` and scalar add, conversion and divide instructions ending in
+`ss` or `sd`. The Wasm exports contain `f32.add/div/convert_i32_u` or their
+`f64` equivalents. The linked automatic update module has zero imports.
+The strict update object references the binary and unsigned conversion helpers.
+Separate operation exports agreed bit-for-bit with Tower's integer reference
+on 729 directed operand pairs and 65,536 seeded pairs per run. Cases include
+both zero signs, subnormals, normal boundaries, infinities, signaling and
+quiet NaNs, tie directions and unsigned extrema. The candidate and strict
+objects passed the original Draw acceptance suite. All nine out-of-range
+integer conversion exports trapped with the expected diagnostic on each target.
+
+An ordinary C caller independently invoked the existing `f32_from_u32`.
+The default returned `0x4b800000` and restored MXCSR `0x5f80`. A callback
+between add and divide saw the caller's state and changed it to `0xdfc0`.
+Tower resumed, produced `0x3f800000` and returned with the new state intact.
+The corpus passed under MXCSR `1f80, 3f80, 5f80, 7f80, 1fc0, 9f80, dfc0,
+6050` with exact restoration after each run. The last setting includes
+unmasked exceptions and a preexisting underflow flag. The unoptimized
+native path passed the same checks. A separately linked Wasm32 corpus ran
+in Node 24.22.3 with integer transport for the result bits.
+
+The three GNU x64 triple spellings passed execution. The Wasm32 Draw
+exports built for bare `wasm32`, `wasm32-unknown-unknown`, `wasm32-wasi`,
+`wasm32-unknown-wasi` and `wasm32-unknown-emscripten` ran as core Wasm
+modules. OS-specific Wasm SDK services were outside the fixture.
+AArch64 Linux, Win64 MSVC, x64 Darwin and Wasm64 emitted identical strict
+and auto LLVM for the fixture. Float-width casts, signed and 64-bit integer
+conversions, float-to-integer traps, multiply, subtract and comparisons
+continue through their existing default paths. Shader, script service and
+browser editor packages have no new release qualification here.
+
+**Build and tests.** Debian 12 on host 9, LLVM/Clang 19.1.7, Intel Core
+i7-12700KF, 20 visible CPUs, quota 9.6 CPUs and 42.5 GiB memory limit.
+The environment lacked system LLVM and Linux development objects.
+We unpacked Debian packages locally. The first build stopped at missing
+`Scrt1.o`, then `crti.o`. Parallel PRoot runs also failed, including
+a signal 11. Initial iterative and sanitizer builds supplied the extracted
+sysroot to generated linker commands. Final validation used a separate
+empty build directory, the checked public bootstrap without an override,
+and the documented `bash playground/scripts/build-native.sh -DTOWER_DRIVER_TESTS=ON`.
+Serial build transport exposed the system startup objects through PRoot.
+The compiler SHA-256 matched the iterative build,
+`ddc267ec00a7d0a8c88cfb15c2681bbe4e2ae2f338527783b9d3559f752da6a4`.
+
+`ctest --test-dir "$TOWER_NATIVE_BUILD" -R '^tower-driver-(float|f32|affected)' --output-on-failure`
+passed 11 tests. Native and Wasm four-unit executables printed 942 at one
+and four workers. Switching auto to strict and back invalidated the affected
+receipt. Consecutive identical requests skipped as expected. Foundation and
+bytecode matched byte for byte across auto and strict. The ordinary and
+fast interpreters and saved bytecode ran the floating language suite with
+zero failures. C and BrightScript retained the reference diagnostic.
+
+ASan with leak detection and TSan ran the changed compiler through ordinary
+single-unit emission and the four-worker multi-unit build. Both built a guest
+that printed 942. The link maps identify `runtime-allocate.o` routing through
+`compiler_memory_reallocate`, and `tower_work_host.o` with the pthread worker
+entry. Both instrumented versions of the changed scope function contain
+sanitizer accesses. TSan initially failed before compilation when this
+container denied its ASLR personality request. The multi-unit retry succeeded
+on attempt nine, and the subsequent single-unit retry passed. Logs preserve
+startup failures separately. Tower has no source-level UBSan mode.
+
+**Timing.** The microbenchmark called the original Draw exports from a
+separate Tower object. Each iteration makes one call per width, using
+varying finite inputs. Across five fresh processes, after 100,000 warm-up
+pairs, every million-pair run returned checksum 10866434120708693841.
+One guest thread ran on logical CPU 8, a P-core. The table uses median
+elapsed nanoseconds per pair and median whole-process resource measurements.
+
+| Guest and lowering | ns per pair | Process wall / user / sys (s) | Peak RSS (KiB) |
+| --- | ---: | --- | ---: |
+| Linux x64 automatic | 19.05 | 0.02 / 0.02 / 0.00 | 1500 |
+| Linux x64 explicit strict | 244.22 | 0.27 / 0.26 / 0.00 | 1480 |
+| Linux x64 pinned SDK default | 244.01 | 0.27 / 0.26 / 0.00 | 1508 |
+| Linux x64 automatic IR with MXCSR operations removed, nearest-even environment only | 2.04 | below 0.01 in each field | 1488 |
+| Wasm32 automatic | 2.23 | 0.02 / 0.01 / 0.00 | 52680 |
+| Wasm32 explicit strict, LLVM O2 runtime | 203.48 | 0.25 / 0.24 / 0.00 | 54892 |
+| Wasm32 pinned SDK default, same O2 runtime | 203.70 | 0.25 / 0.24 / 0.00 | 54888 |
+
+The native environment setup and restoration cost about 17.01 ns per pair,
+including both boundaries. Guest arithmetic has no heap allocation. In an
+initial Wasm link the reference helper IR received only internalization
+and dead-code elimination. That reference took 3318 ns per pair. The table
+uses the faster O2 reference. Neither series measures the full Draw camera
+update, frame rendering or GPU throughput.
+
+Five paired compile samples after a warm-up used the same P-core affinity
+set and checked each output. The one-worker update compile took 0.15 s
+on both compilers, with median peak RSS changing from 89,748 to 90,396 KiB.
+The two-export object shrank from 1,352 to 1,056 bytes. The larger floating
+language executable took 0.38 then 0.39 s with one worker and 0.40 s on
+both builds at four. The four-unit build took 0.82 s on each compiler at one
+worker. At four workers the parent and candidate took 0.63 and 0.62 s,
+with peak RSS 167,976 and 167,000 KiB. Raw timing rows include user/system
+time and context switches. The new compiler stores one function-use flag in
+the backend. LLVM owns IR allocation in the existing per-unit context.
+We did not instrument its internal heap or individual worker idle intervals.
+
+The review archive contains the source bundle, checksums, reproduction scripts,
+compiled probes, raw IR and disassembly, sanitizer link maps, per-run logs
+and timing rows. The manager owns integration, the release build, hosted
+verification and any Draw end-to-end measurement.
+
 ### Guarded word transform on the staged desktop and mobile Playground
 
 Worker receipt `477a9126-b1dd-4320-9472-67c81ec7076d` returned a checkout
