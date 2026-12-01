@@ -169362,3 +169362,122 @@ Objective-C send agreed on two caller-owned 24-byte MTLSize copies. Intel
 macOS expects byval stack arguments instead, so this provider is arm64 only.
 These checks cover the call ABI. Native allocation, driver execution, live
 pixels and timings for these two providers remain unmeasured.
+
+### Native same-unit edits with distinct arguments to a shared staged leaf
+
+Host 4, assignment `70e5cf70-4854-413e-a0a9-ccd9699da1cf`. Changing one
+byte in `leaf` from `x * 2` to `x * x` changed the reached result at 3 and
+preserved the reached result at 2. The public retained client rebuilt the
+library, including the stable consumer and its downstream caller. Recording
+the missing live executable dependency fixed the graph assertion. The same
+four stages still ran and all seven user functions still entered the body
+checker and lowerer. Selective checked-body reuse remains open.
+
+The experiment started on published `ae4314ee`. The supplied bde58267
+archive and its seven required members matched their hashes. Its four scalar
+hits still checked eight bodies on the private merged client. Its timed
+untaken edit was within 1 ms of ordinary retention. This experiment used
+the public native driver, fresh same-unit inputs and no private scalar
+replay. Local test commit `31172779` is based on the subsequent public
+`124d4429`. Rebuilding there updated the native script archive. The
+compiler, retained driver and final test controller retained their exact
+executable hashes. The eight-request matrix and fresh CLI checks passed
+again, as did the original 15 function requests in direct, retained and
+body modes at both widths.
+
+| Consumer on the leaf edit | Observed interpreter calls and returns | Completed stage before / after | Body / Lower entries after | Interpreter step entries / executed steps after | Linked line before / after |
+| --- | --- | ---: | ---: | ---: | ---: |
+| changed | through(3) entered leaf(3), which returned 9 | 6 / 9 | 1 / 1 | 2 / 25 | 6 / 9 |
+| stable | leaf(2) returned 4 | 4 / 4 | 1 / 1 | 2 / 13 | 4 / 4 |
+| following | stable(11) returned 4 | 4 / 4 | 1 / 1 | 3 / 10 | 5 / 5 |
+| cold | branch(1) returned 7 without a leaf call | 7 / 7 | 1 / 1 | 2 / 34 | 7 / 7 |
+
+These counts agreed at one and four lanes. The interpreter-entry counter
+records calls to `interpreter_invocation_step`, including resumptions.
+The downstream caller adds one outside its stage. On the next edit the
+conditional branch entered leaf(5), received 25 and returned 32. Passing
+zero trips kept the branch enabled, made zero leaf calls inside the loop
+and returned 7 even after another leaf edit. The missing local in the broken
+leaf produced the same line 2, column 36 diagnostic as the fresh compiler.
+The failed library entered nine Body kernels, including all seven user
+bodies, and zero Lower kernels. Its reported successful local results
+were zero. Both units withdrew both products. Repair restored the initial
+Foundation, objects and stdout. An identical save ran zero semantic
+kernels or staged interpreter entries and rematerialized both units' output
+with one backend lowering and one object emission per unit.
+
+The earliest spread across requests occurs in `disk_session.refresh`.
+The changed source retires the library batch before the compiler has a
+per-consumer result to validate. The optional literal projection also
+rejects the digit-to-identifier replacement. On the successful leaf edit,
+the library ran nine Body and ten Lower kernels. The entry kept its frontend
+and ran zero of each. Both units formatted, lowered through the backend,
+emitted objects and wrote both products. Comparing only output values or
+the successful local definition count would miss the work.
+
+Inside the live evaluation, the first missing read was the ready leaf
+binding in `ix_call` under `through(3)`. Before `work_finish` there was a
+path from the evaluation to the leaf Body query and none to its
+ExecutableFunction query. The older disjunctive check accepted that graph.
+A stricter control exited 134 on the executable lookup at both widths.
+The directly reached stable evaluation already had its leaf edge from a
+wait. The conditional evaluation gained a missing ready read only when
+its arm actually executed. A diagnostic build logged arguments at the
+ordinary call and values before the corresponding frame popped. It joined
+them by invocation and frame depth. No source scan inferred a dependency.
+
+In a separate build of the current compiler sources, the three compiler
+hunks from `faae8aa4` recorded the source declarations in worker-owned
+invocation storage. After the join the coordinator attached the reads to
+the current evaluation ticket. The strict executable check then passed,
+including the nested leaf. The probe rejected altered revision, profile
+and dispatch tickets. A stale linked product control used the edited entry
+object with the preceding library object. It printed 6/4/5/7 and failed the
+new 9/4/5/7 oracle at both widths. Separate checks requiring a body skip
+for stable and following each exited 1 even with the added edge. This
+compiler overlay is in the evidence packet. The committed changes exercise
+the public client and its optional probe. After semantic cleanup the joined
+unit still needs an owner for revision- and profile-bound per-evaluation
+inputs and values, and a way to validate and reuse its checked consumer.
+
+The checked-in Linux x64 bootstrap built the native retained target and
+ordinary CLI. The Debian 19.1.7 SDK was unpacked locally. LLD linked the
+host executables against its CRT objects because the container lacked the
+system development files. All guest comparisons used the current runtime
+and static LLD. Separate CLI processes compiled each source snapshot in
+both formats at both widths. Seven valid requests per width matched both
+units byte-for-byte, including cross-width comparison and real linked
+stdout. The invalid snapshot also compiled its valid entry independently.
+The complete controller matrix exercised withdrawal and repeated saves.
+
+| Lanes | Mode | Initial request ms | Leaf edit ms | Leaf edit CPU ms | RSS / process HWM KiB after edit |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 1 | Fresh owners | 326.16 | 312.05 | 305 | 92,754 / 96,772 |
+| 1 | Ordinary retained | 329.05 | 161.21 | 150 | 98,872 / 100,778 |
+| 1 | Retained with executed edges | 326.80 | 160.05 | 155 | 98,804 / 100,598 |
+| 4 | Fresh owners | 377.33 | 363.93 | 375 | 108,034 / 109,104 |
+| 4 | Ordinary retained | 377.01 | 187.07 | 190 | 111,160 / 112,806 |
+| 4 | Retained with executed edges | 373.77 | 186.25 | 190 | 113,028 / 113,028 |
+
+These are medians of six scored two-request processes per configuration
+after one warm-up. Both host locks serialized all timings. Mode order
+rotated. The Intel Core i7-11700KF had eight cores, 16 logical CPUs and
+7.68 CPUs of cgroup quota. Affinity was CPU 0 or CPUs 0–3. Compiler
+observers were off, files were warm, and four products were compared after
+each successful reply. The edge build retained 4,320 additional charged
+frontend bytes after this edit at either width. In the focused series
+paired edge-minus-retained latency ranged from −5.00 to +0.81 ms and
+−5.25 to +1.53 ms. A separate eight-request series with four scored blocks
+was noisier, with paired median differences of +2.44 and +51.36 ms.
+Ordinary retention accounts for the reproducible latency saving.
+
+Separate ASan with leak detection and TSan runs instrumented the Tower
+controller, retained driver, frontend units, semantics and interpreter.
+Each completed the full sequence at one and four lanes. TSan had eleven
+pre-main personality failures across the controller and driver before its
+successful runs. The maps identify the release host allocator and pthread
+transport, and the evidence includes the instrumentation hooks. LLVM and
+those release objects were outside instrumentation. There is no Tower
+source UBSan profile. Scope is the native same-unit path and this fixture.
+The packet includes exact source, build commands, probe and stale controls,
+individual counters, cold products, sanitizer logs and raw timing samples.
