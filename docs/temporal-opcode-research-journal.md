@@ -171767,3 +171767,77 @@ component separately owns the decoded byte vector until
 `foundation_node_dispose`. Resetting that vector's logical length on
 each decode allows `foundation_name_append` to reuse its capacity and
 write the trailing zero. Both semantic visits still check the operand.
+
+The implementation and regression are in `ae3b00bc`. The package was built
+with `playground/scripts/build_linux_x64.sh`, four outer lanes, the 100-member
+public pin (compiler SHA-256 `022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`),
+Debian's extracted x64 GNU SDK and LLVM 19.1.7. The baseline compiler hashed
+to `d4cbe35ff05537a5a404337405652f2a1d8672c3480085a0e37978da42055c44`,
+the corrected compiler to `2e59d0a1f6c8f0aa1a9525dd32eb650d60951801127556c86f12e35b7048e257`.
+After rebasing onto `64e99ddb` the clean build reproduced all 99 package
+files byte for byte. The incoming change affected the comparison tool and journal.
+
+* The [ordinary fixture](../scaffolding/tests/generic_call_inputs/argument_order.tower)
+  checks 97, 9 and 0 for `"a\t"` through inferred, explicit, local and direct
+  calls. The baseline failed the new assertion. At jobs 1 and 4 the corrected
+  Linux Graph, Fast and linked optimized LLVM ran both the source and its
+  Foundation with exact stdout `1, 2, 42, 17, 1` (one number per line).
+  The first two numbers check argument order and exactly two increments.
+  All seven tests in the inference companion passed at both widths.
+  The four-call `byte_after` input returned four zeros on the same matrix.
+  Both fixtures' reparsed Foundation matched byte for byte and matched across
+  job counts. A string passed to an inferred function expecting an i32 still
+  failed at 4:17 with the same diagnostic. Twelve additional four-worker
+  processes per output reproduced the fixture's Foundation and Graph stdout.
+* The corrected WASI reactor hashes to
+  `ae7a369e9c303111eeb1752559c1fd02bc36c1311895d2131d97a1045a936eff`.
+  On Node 24.22.3 its Graph ran the reported source and canonical reparse
+  at guest pointer widths 32 and 64. A separate call with an incrementing
+  first argument, an escaped literal and a third argument reading the counter
+  produced 100 and 1 on source and replay. The existing interpreter-only
+  generic-inference suite passed 7/7 including Graph/Fast at both widths.
+* Cross-emitting `scaffolding/tests/metal_frame/native.tower` and its actual
+  imports from `0f0b94f9301207a8b1ba15050230470649428ba4` for
+  `arm64-apple-macos11 --library --emit llvm-optimized` restored exactly
+  the 15 doubled selector constants. The optimized array for `setUsage:`
+  shrank from 19 bytes to 10 including NUL. IR SHA-256 changed from
+  `743f40549f6b2e203bdb069030076280355b1524305e59a4b1b41141aecbd370`
+  to `dc2e3bf6ce7bd822fb9432c263da89bdda412a15570ceef763e252b11e8fec60`.
+  The historical window was the first probe. It emits other setters but
+  omits the offscreen texture creation that uses `setUsage:`. Both corrected
+  modules passed LLVM verification. The Mac result here covers cross-emission.
+* GDB observed `foundation_name_append` in the ordinary executables on
+  `"~abcde}"`. The first decode filled seven of eight bytes, leaving room
+  for the terminator. On revisit the baseline started at length seven,
+  grew capacity to 16 and returned 126 from index seven. The repair
+  restarted at zero in the same allocation, retained capacity eight, and
+  returned zero. The existing append failure check and node finalizer
+  still own their respective failure and cleanup paths.
+
+Median wall seconds / CPU seconds / peak RSS KiB are from five fresh-process
+pairs after a warm-up pair. The order alternated under the host timing locks,
+one invocation at a time on CPUs 0–3 of the assigned AMD Ryzen 5 9600X
+(6 cores, 12 logical CPUs). Each trial checked its version's exact stdout
+or full optimized IR. The small input used `--interpret`; the larger input
+used the historical arm64 fixture above. Both enabled `--timings`.
+
+| Input | Jobs | Baseline | Corrected |
+| --- | ---: | ---: | ---: |
+| Argument-order fixture | 1 | 0.11 / 0.10 / 86812 | 0.11 / 0.11 / 87076 |
+| Argument-order fixture | 4 | 0.12 / 0.13 / 92228 | 0.12 / 0.12 / 91904 |
+| Metal fixture | 1 | 0.28 / 0.27 / 121768 | 0.28 / 0.27 / 122100 |
+| Metal fixture | 4 | 0.28 / 0.30 / 128476 | 0.28 / 0.30 / 128040 |
+
+Wall medians were unchanged to the timer's 0.01 s resolution. The samples
+do not establish a throughput change. ASan with leak detection passed the
+ordinary compiler fixture at jobs 1/4 and the LR worker's full `type-smoke`.
+The TSan CLI passed the four-worker fixture on launch two. Launch one exited
+139 during TSan's denied ASLR personality request. Both maps identify
+`runtime-allocate.o` and `tower_work_host.o`, and the instrumented IR for
+`sem_operand_leaf` contains the corresponding write checks. Tower source-level
+UBSan is unavailable. The initial manual native LLVM link included two
+startup entries. Using `clang -nostartfiles` with Tower's Linux runtime ran
+the actual optimized IR. The evidence includes that link failure, the TSan
+startup failure, package hashes, exact inputs, IR, maps and raw measurements.
+Browser LLVM, threaded Wasm and native Apple execution were outside this
+matrix. Manager integration and publication remain separate.
