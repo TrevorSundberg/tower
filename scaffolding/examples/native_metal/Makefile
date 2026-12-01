@@ -64,7 +64,7 @@ indirect.asan.o runtime.asan.o: %.asan.o: %.asan.ll $(recipe)
 cocoa.o: $(example)/cocoa_window.m
 sdk_control.o: $(example)/sdk_control.m
 cocoa.o sdk_control.o:
-	$(CC) $(macflags) -fobjc-arc -O2 -Wall -Wextra -Werror -MD -MF $@.d -c $< -o $@
+	$(CC) $(macflags) -fobjc-arc -O2 -Wall -Wextra -Werror -MD -MF $@.d -c $(filter %.m,$^) -o $@
 
 abi.o: $(sources)/library/graphics/metal/frame_abi.m
 	$(CC) $(macflags) -fno-objc-arc -O2 -Wall -Wextra -Werror -MD -MF $@.d -c $< -o $@
