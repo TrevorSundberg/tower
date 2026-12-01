@@ -119,8 +119,9 @@ open at that Vulkan handoff. [Build and hardware check](../../examples/native_gp
 
 The [arm64 Metal frame provider](metal/README.md) adds native target,
 resource and pipeline creation, MSL assets, command encoding, submission
-and checked readback. Device runs of the identical three example programs
-on each native backend remain outstanding.
+and checked readback. The [Cocoa window](../../examples/native_metal/README.md)
+links all three unchanged example programs and captures their Metal drawables.
+The cross-build and CPU checks passed. Native Mac pixel qualification is open.
 
 Windows x64 recording uses the native COM vtable defined in DirectX-Headers
 61c77189. The recording test supplies its own vtable and checks all arguments.

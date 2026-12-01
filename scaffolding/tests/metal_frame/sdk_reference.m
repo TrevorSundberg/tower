@@ -33,6 +33,13 @@ void sdk_scissor(id<MTLRenderCommandEncoder> encoder, const MTLScissorRect *rect
     [encoder setScissorRect:*rect];
 }
 
+void sdk_capture(id<MTLBlitCommandEncoder> blit, id<MTLTexture> source, MTLSize extent,
+                 id<MTLBuffer> buffer, NSUInteger pitch) {
+    [blit copyFromTexture:source sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0, 0, 0)
+               sourceSize:extent toBuffer:buffer destinationOffset:0 destinationBytesPerRow:pitch
+               destinationBytesPerImage:0];
+}
+
 void sdk_draw_batch(id<MTLRenderCommandEncoder> encoder, unsigned draws) {
     for (unsigned i = 0; i < draws; ++i) {
         [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3 instanceCount:1 baseInstance:0];

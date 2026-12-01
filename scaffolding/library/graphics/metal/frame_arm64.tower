@@ -1,90 +1,15 @@
 import tower;
 import .gpu;
-import .gpu_readback;
-import raw_commands;
-import raw_device;
-import gpu_commands_arm64;
 import frame_objects;
-import frame_resources;
-import frame_encoding;
-import readback_layout;
+import frame_submit as submission;
 
-extern fn memcmp(a: void*, b: void*, size: usize): i32;
-
-fn metal_add_check(handle: GpuFrame*, buffer: GpuBuffer*, offset: u64, size: usize): MetalReadCheck* {
-    var frame = metal_native_frame(handle);
-    metal_require(!frame.finished && metal_range(buffer, offset, convert(u64, size)), "Invalid Metal readback range");
-    var check = alloc(MetalReadCheck, 1);
-    metal_require(check != null, "Cannot allocate Metal readback check");
-    *check = {buffer: metal_native_buffer(buffer), offset: convert(usize, offset), size: size,
-        wanted: null, vertex_count: false, next: frame.checks};
-    frame.checks = check;
-    return check;
-}
-export fn gpu_expect_bytes(handle: GpuFrame*, buffer: GpuBuffer*, offset: u64, contents: void*, size: usize): void {
-    var check = metal_add_check(handle, buffer, offset, size);
-    if size != 0 {
-        check.wanted = alloc(u8, size);
-        metal_require(contents != null && check.wanted != null, "Cannot snapshot expected Metal bytes");
-        copy(check.wanted, bits(u8*, contents), size);
-    }
-}
-export fn gpu_report_vertex_count(handle: GpuFrame*, buffer: GpuBuffer*, offset: u64): void {
-    var check = metal_add_check(handle, buffer, offset, sizeof(u32));
-    check.vertex_count = true;
+export fn gpu_begin_frame(width: u32, height: u32, format: u32): GpuFrame* {
+    return metal_offscreen_frame(width, height, format);
 }
 
-// Synchronous submission. All +1 references survive the wait. On failure
-// the caller can inspect the native command buffer until metal_dispose.
-fn metal_submit(frame: MetalFrame*): bool {
-    if !metal_idle(frame) { return false; }
-    var pool = objc_autoreleasePoolPush(); defer objc_autoreleasePoolPop(pool);
-    frame.finished = true;
-    if frame.drawable != null { metal_set(frame.command, "presentDrawable:", frame.drawable); }
-    metal_call(frame.command, "commit");
-    metal_call(frame.command, "waitUntilCompleted");
-    if metal_get(usize, MTLCommandBuffer, frame.command, "status") != MetalCompleted {
-        metal_error(metal_get(NSError*, MTLCommandBuffer, frame.command, "error"), "Metal command buffer failed");
-        return false;
-    }
-    var check = frame.checks;
-    while check != null {
-        var data = metal_get(u8*, MTLBuffer, check.buffer, "contents");
-        if data == null { puts("Metal buffer has no CPU mapping"); return false; }
-        if check.vertex_count {
-            var count: u32;
-            copy(bits(u8*, &count), data + check.offset, sizeof(u32));
-            puts("Metal vertex count"); print(count);
-        } else {
-            if check.size != 0 && memcmp(bits(void*, data + check.offset), bits(void*, check.wanted), check.size) != 0 {
-                puts("Metal completed buffer bytes differ"); return false;
-            }
-        }
-        check = check.next;
-    }
-    frame.completed = true;
-    return true;
-}
-
+fn metal_submit(frame: MetalFrame*): bool { return submission.metal_submit(frame); }
 fn metal_read_pixels(frame: MetalFrame*, destination: u8*, size: usize, pitch: usize): bool {
-    if !frame.completed || destination == null || frame.drawable != null { return false; }
-    if !metal_rgba8_span(frame.width, frame.height, size, pitch) { return false; }
-    var row = frame.width * 4;
-    if metal_get(usize, MTLTexture, frame.target, "storageMode") != MetalStorageShared { return false; }
-    var region: MTLRegion = {origin: {x: 0, y: 0, z: 0}, size: {width: frame.width, height: frame.height, depth: 1}};
-    var read = bits(function(void, MTLTexture*, ObjcSelector*, u8*, usize, MTLRegion, usize), objc_msgSend);
-    var selector = sel_registerName("getBytes:bytesPerRow:fromRegion:mipmapLevel:");
-    if pitch == row {
-        read(frame.target, selector, destination, row, region, 0);
-    } else {
-        // Metal sees tightly packed pixel-aligned rows even with an odd caller pitch.
-        region.size.height = 1;
-        for (var y: usize = 0; y < frame.height; y++) {
-            region.origin.y = y;
-            read(frame.target, selector, destination + y * pitch, row, region, 0);
-        }
-    }
-    return true;
+    return submission.metal_read_pixels(frame, destination, size, pitch);
 }
 
 export fn gpu_present(handle: GpuFrame*): void {

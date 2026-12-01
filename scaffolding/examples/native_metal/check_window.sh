@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# From the repository root after receiving the arm64 objects for this revision.
+set -euo pipefail
+[[ $(uname -s) == Darwin && $(uname -m) == arm64 ]] || { echo "Requires arm64 macOS with a window session" >&2; exit 2; }
+out=$(cd "${1:?usage: check_window.sh object-directory}" && pwd)
+example="$PWD/scaffolding/examples/native_metal"
+(cd "$out" && shasum -a 256 -c SHA256SUMS)
+[[ $(git rev-parse HEAD) == "$(cat "$out/revision")" ]] || { echo "Window object/source revision mismatch" >&2; exit 1; }
+{
+    sw_vers
+    sysctl hw.model hw.ncpu
+    system_profiler SPDisplaysDataType
+} | tee "$out/display.txt"
+make -j2 -C "$out" -f "$example/Makefile" native checked
+for scene in indirect vertex_color perspective; do
+    (cd "$example" && MTL_DEBUG_LAYER=1 "$out/$scene.window" "$out/$scene.rgba") 2>&1 | tee "$out/$scene.log"
+    if [[ $scene == indirect ]]; then
+        grep -A1 -x 'Metal vertex count' "$out/$scene.log" | grep -qx '3'
+        (cd "$out" && echo 'e98131bb0d205c7e4b198feca209cb9d8b6aa3ba0f9d40b553dbbcd42b189b9d  indirect.rgba' | shasum -a 256 -c -)
+    else
+        "$out/check_pixels" "$scene" < "$out/$scene.rgba" | tee -a "$out/$scene.log"
+    fi
+    shasum -a 256 "$out/$scene.rgba" | tee -a "$out/$scene.log"
+done
+(cd "$example" && MTL_DEBUG_LAYER=1 "$out/indirect.asan.window" "$out/indirect.asan.rgba") 2>&1 | tee "$out/indirect.asan.log"
+cmp "$out/indirect.rgba" "$out/indirect.asan.rgba"

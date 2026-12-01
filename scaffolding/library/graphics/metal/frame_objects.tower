@@ -124,6 +124,7 @@ struct MetalFrame {
     compute: MetalComputeScope;
     objects: vector(void*);
     checks: MetalReadCheck*;
+    last_check: MetalReadCheck*;
     kernels: MetalComputePipeline*;
     finished: bool;
     completed: bool;
@@ -221,7 +222,7 @@ fn metal_begin_drawable(drawable: CAMetalDrawable*): GpuFrame* {
         metal_get(usize, MTLTexture, target, "height"));
 }
 
-export fn gpu_begin_frame(width: u32, height: u32, format: u32): GpuFrame* {
+fn metal_offscreen_frame(width: u32, height: u32, format: u32): GpuFrame* {
     if width == 0 || height == 0 || format != GpuRgba8Unorm { return null; }
     var pool = objc_autoreleasePoolPush(); defer objc_autoreleasePoolPop(pool);
     var device = MTLCreateSystemDefaultDevice();

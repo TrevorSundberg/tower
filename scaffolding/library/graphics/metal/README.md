@@ -89,3 +89,7 @@ wait and readback. The script keeps the OS time/RSS report separately. A native
 run needs its own adapter classification before its ticks support a physical
 hardware claim. Drawable presentation, Intel macOS, shader translation and
 GPU execution time fall outside this offscreen fixture.
+
+The [native Metal window](../../../examples/native_metal/README.md) selects
+a drawable for the same three published application entry points, captures
+its pixels and checks its presentation receipt.

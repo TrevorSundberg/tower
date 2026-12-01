@@ -169443,6 +169443,33 @@ passed all three focused Tower tests and reproduced the original full arm64
 fixture object byte for byte. The rendering manager owns publication and
 native CI receipt collection.
 
+### Unchanged Tower GPU examples on a Cocoa Metal drawable
+
+The three application sources at d5b14635440a12964a3920a13c84f91b643e2deb
+were compiled directly, with the neutral and raw Metal declarations from
+abed75db. Their SHA-256 prefixes are 0c5842fe (indirect), b3e50e3b
+(vertex colors) and 77026bbd (perspective). The worker reconciled its two
+previous local commits onto 5767f1ae, retaining the concurrent Vulkan
+window contract in graphics/README.md.
+
+The Cocoa main thread owns an NSWindow, CAMetalLayer and drawable. Tower
+selects the render attachment from that drawable, compiles MSL assets, drives
+the existing frame implementation and appends a texture-to-shared-buffer blit
+before presentation when capture is requested. The same command buffer orders
+render, blit, presentation and completion. A 2D blit uses zero bytes per image,
+a 256-byte aligned row pitch and arm64 caller-owned MTLOrigin and MTLSize
+copies. The writer strips padding and converts BGRA to RGBA only on completion.
+A missing drawable or absent presented-time receipt fails the native check.
+[Apple drawable capture](https://developer.apple.com/documentation/metal/reading-pixel-data-from-a-drawable-texture)
+
+The [window fixture](../scaffolding/examples/native_metal/README.md) gives the exact build and native commands. Debian 12 x86_64, Intel Core Ultra 9 285K, 24 logical CPUs with an 11.52-CPU cgroup limit, used the pinned Tower bootstrap, LLVM 19.1.7 and MacOSX11.3.sdk (archive SHA-256 cd4f08a75577145b8f05245a2975f7c81401d75e9535dcffbb879ee1deefcbf4). All seven arm64 objects built. Clang and LLD cross-linked all three windows and the pixel checker against the actual framework imports. The reference Clang message and the Tower texture blit use caller-owned 24-byte origin and size copies in x5/x6, destination buffer in x7, and offset, row pitch and zero image stride on the stack. The existing offscreen disassembly gates still found one objc_msgSend and no extra branch per draw, indirect draw and dispatch wrapper. Independent touches to objects, selected runtime and SDK linker inputs each relinked the applicable executables once, then make was clean. The runtime-only edit left guest objects clean. An early AppKit compile exposed a missing CATransaction header. The final host includes it.
+
+Four Tower tests passed (drawable_capture, readback_layout, raw_device and metal_arm64). On Linux, both release and ASan pixel checkers accepted 2,048 vertex-color pixels and 2,048 perspective pixels. The latter comprised 1,888 clear and 160 nearest covered samples, including the four perspective probes 29/60/34/58. Swapped colors failed at (8,4) and a truncated file failed the alpha check. CPU reference SHA-256 values are dbd33a51a2f6a24bea0dbbf5c6c1192dd4cb03f94a1a751d38bb8b8aa359272c (vertex color), b612a59bbe15625b8831926db93823e517f118a2dac45e64e3b1f2ceeb9c47ed (perspective) and e98131bb0d205c7e4b198feca209cb9d8b6aa3ba0f9d40b553dbbcd42b189b9d (indirect). The Linux perspective generator uses the existing rational CPU oracle. A CPU replay checks the oracle and file transport only.
+
+Three alternating warm offscreen fixture compilations at one worker took 0.27/0.71/0.29 s wall before the shared-submit extraction and 0.36/0.31/0.36 s after. User+system CPU ranged from 0.27 to 0.31 s before and 0.30 to 0.35 s after, peak RSS 119,932–120,336 and 121,248–121,752 KiB respectively. This also covers the new pipeline checks and readback ordering. The new window provider took 0.28/0.33/0.28 s wall at one worker and 0.29/0.32/0.30 s at four. Both settings emitted object SHA-256 ce1bd40314408bcce7db192b4bc86b8808a0b329d8c1ff4f6f589a1980a11ff9. One worker used 116,016–116,688 KiB peak and four used 121,012–121,764 KiB. These compile-time samples do not establish GPU throughput.
+
+The arm64 macOS execution gate exited 2 on this Linux worker. MSL compilation by the device, its identity/driver, on-device command completion, guarded count 3, drawable pixels, presented time and Apple ASan execution remain open. The existing macOS workflow exercises them on its normal main-branch trigger. The window and encoding calls are single-threaded on the AppKit thread. No hardware performance result is available.
+
 ### Native same-unit edits with distinct arguments to a shared staged leaf
 
 Host 4, assignment `70e5cf70-4854-413e-a0a9-ccd9699da1cf`. Changing one
