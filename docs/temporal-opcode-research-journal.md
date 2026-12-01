@@ -169846,3 +169846,47 @@ using Node 24 and the rebuilt Tower packager passed in 3.3 s (118/106 asset
 hashes); the app and source map rebuilt with esbuild 0.25.12. Performance
 results in the earlier host-10 comment trial remain measurements of the
 earlier distribution. Hosted browser acceptance of the new UI is pending.
+
+### Hosted compiler import edits and the LLVM generator boundary
+
+On December 1, desktop Chromium built the Tower Compiler project at
+tower-lang.org from its 895 files and 25 units. The opening and closing
+receipts identified 7d546048492584a5f4bf75fdca3a07fbed605802 and Jenkins
+archive SHA-256 437f16985b35ffd85ce9b72e4b557a2223832430a05954bfcf70afad9df36468.
+This completes the custom-domain import qualification left open by 1962c501.
+
+| Editor action | Objects emitted | Wasm links | Wall time |
+| --- | ---: | ---: | ---: |
+| First build | 25 | 3 | 31.652 s |
+| Build again to retain the packaged objects | 25 | 3 | 19.947 s |
+| Add a file outside every observed lookup | 0 | 0 | 0.851 s |
+| Remove that file | 0 | 0 | 0.871 s |
+| Add a higher-priority parser import | 1 | 3 | 14.867 s |
+| Remove that import using the new generator | 25 | 3 | 16.794 s |
+
+The insertion tested all 25 lists of observed import paths. Only
+compiler-parser-nodes.o read the new path. The new object also changed the
+linked LLVM generator from bc7bd4bf to f1102430. Restoring the source
+restored the original parser object and its raw LLVM text. The worker first
+checks the generator identity when admitting prior objects. In two removal
+controls, both workers received the same files and 25 objects, and each made
+three linker calls. The original generator reused all 25 objects in 2.978 s.
+The successor emitted all 25 in 18.916 s. Keep the generator in the key.
+
+After a refused two-file edit, generation 7 still ran. Repair reused all
+25 objects and activated generation 8 with zero links. Recomputing the
+retained, cold and identity ledgers from the worker logs matched all 11
+paired submissions on the named objects, raw IR, 3,395 guard locations,
+diagnostics, reactors and guest output. The timing rows are individual
+instrumented samples from a Core Ultra 9 285K with four requested workers.
+This was a desktop run. The earlier mobile smoke covered a different build.
+
+Coordinator evidence 833a3e57-50b3-46d5-9d58-d447009b7aaa has SHA-256
+455bb508c4a53a28f9caeb92c50c941ad85b80abdb534abe8fcdea60b9b9f45b.
+Review verified all 75 member checksums, compared the 18 worker source-map
+inputs to the deployed Git revision, and independently downloaded the SDK
+with digest ad098e6013dcaf06979eabf0a0c38892bd67dbee0f80305bc58d64b3a269c421.
+The archive identity is taken from the live receipt. This journal-only
+change reuses the existing website artifacts. The remaining first-edit
+question is whether the shipped generator can consume a matching set of
+packaged objects on demand in a fresh tab.
