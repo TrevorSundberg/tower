@@ -171973,3 +171973,35 @@ The selector receipt names the tested Pages parent `d71bbbd7` and its manifest d
 The separate slot 12 transfer `63733acb` reproduced the sealed archive SHA-256 `d513aeccdea664869ec49db1edad40b8e7d443c74dfa9c5b4e103270c1daa59c`. All 74 member checksums passed. Its source bundle at `f6c22161` and checksum list match the previously retained evidence byte for byte. The active direct browser implementation and the checked native example contract remain at their newer revisions.
 
 Review of the SDK control found an incorrect expected digest in the worker's runner and README. Tight 720 × 450 RGBA8 contains 324,000 copies of `ff 00 ff ff`, including opaque alpha. Independent byte generation with Python/hashlib and Perl/coreutils gave `f486795f658381f4cbe7b399ba9592b5a3a953a4c56619b5b5948ea422e44f90`. The comparison now uses this digest and still requires positive Metal presentation time. This correction changes only the expected test output. The control's 56 evidence hashes and both baseline Mac workflow artifact digests passed on the manager.
+
+### Direct WebGPU with the published project asset contract on host 9
+
+Assignment e26c31f3 verified the 74 indexed files of the f3283a66 handoff
+(archive d513aeccdea664869ec49db1edad40b8e7d443c74dfa9c5b4e103270c1daa59c).
+The source bundle advertises refs/heads/main at f6c22161 on 1d725a41.
+Fetching HEAD failed because the bundle advertises only the named branch.
+Fetching that branch succeeded. During intake, public main advanced from
+64e99ddb to e98ff3f1 and the Pages branch advanced to 853f1bfa. The latter
+contains the independently published worker provider, repeated-Execute
+cache, and saved-ZIP stub upgrade. Replacing that implementation with the
+older bundle would withdraw those paths.
+
+The integration takes the Tower pipeline descriptor helpers from f6c22161
+and applies its render-pass scissor operation to the typed WebIDL provider
+already on main. The backend receives the existing scalar ABI; the raw
+operation takes the same live pass as the portable draw. The three public
+application entries, shaders, project packager and native providers retain
+their published source. The single-stage generated applications and their
+checked assets remain available together in the input bundle and staged
+catalog. Test the split by executing a legacy shader edit, both indirect
+bindings, the raw pass operation, a saved project, and the generated-stage
+catalog. Compare full guarded packets and perspective images against the
+previously accepted bytes. The release boundary here is a local source
+bundle and tested overlay for the rendering publisher.
+
+The checked-in Linux x64 bootstrap compiled the scissor example to a Wasm
+object. For each of the three stock applications the same bootstrap with
+one job emitted Linux x64, Windows x64 and macOS arm64 objects before and
+after adding the descriptor helpers. All nine object pairs matched. The
+first invocation without explicit object emission tried to link and reported
+a missing Scrt1.o. Repeating with --emit object selected the intended product.

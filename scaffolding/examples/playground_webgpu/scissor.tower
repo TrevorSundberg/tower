@@ -1,0 +1,17 @@
+import tower;
+import library.graphics.gpu;
+import library.graphics.providers.webgpu_browser as browser;
+
+// Use as main.tower in the Playground indirect draw project.
+var frame = gpu_begin_frame(64, 32, GpuRgba8Unorm);
+var shader = gpu_shader(frame, "draw");
+var pipeline = gpu_create_render_pipeline(frame, {
+    vertex: {module: shader, entry: "flat_vertex"},
+    fragment: {module: shader, entry: "flat_fragment"},
+    topology: GpuTriangleList, ..default});
+var pass = gpu_begin_render(frame, 3351057);
+gpu_set_render_pipeline(pass, pipeline);
+browser.webgpu_render_scissor_rect(pass, 0, 0, 16, 32);
+gpu_draw(pass, 3, 1, 0, 0);
+gpu_end_render(pass);
+gpu_present(frame);
