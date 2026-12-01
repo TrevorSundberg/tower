@@ -7,6 +7,7 @@ import host.driver_files;
 import library.graphics.vulkan.gpu_frame;
 import library.graphics.vulkan.counted_pipeline;
 import library.graphics.vulkan.readback_device;
+import library.graphics.vulkan.presentation_device;
 import vulkan_runner;
 
 extern fn fseek(file: void*, offset: i64, origin: i32): i32;
@@ -14,6 +15,7 @@ extern fn strlen(text: u8*): usize;
 extern fn strstr(text: u8*, pattern: u8*): u8*;
 extern fn strtoul(text: u8*, end: u8**, base: i32): u64;
 extern fn ftell(file: void*): i64;
+
 // driver_read_file supplies a terminated view. These candidates become usable
 // only after the canonical package, artifact and manifest pin match in full.
 fn indexed_package(path: u8*, pin: u8*, manifest_path: u8*, asset: ShaderAsset*, code: ByteBuffer*, shader: VkGpuEntry*): bool {

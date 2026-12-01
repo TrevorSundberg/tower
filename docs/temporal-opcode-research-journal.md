@@ -178383,3 +178383,45 @@ and TSan for this wasm32 target. The browser export has no instrumented run
 or heap allocation counts. The changes qualify the existing scatter body and
 these two descriptor locations. Other devices and the separate Draw dispatch
 header are outside these measurements.
+
+### Manager replay of flat location 15 and compute packages
+
+For 5871cd97 the manager reproduced both Vulkan modules from the authored Tower
+files with the qualified Linux compiler. SPIRV-Tools validated the two location
+15 declarations, both vertex builtins and color attachment zero. The qualified
+Wasm reactor and the project packager reproduced the recorded WGSL bytes.
+Both 720×450 frame buffers matched the CPU reference on both paths. The
+[development tools](../distributions/tower-shader-tools-b1d8f215.tar.gz) have
+archive SHA-256 `248de1cbae919057e0177b7dfd355b235b73110da14a2ee38d1636d1c343fb26`.
+They correspond to `b1d8f215`. The default bootstrap has its own release identity.
+
+Receipts 4db50ec2 and 49bad964 cover different entry points. The first
+packaged an 8×8×1 workgroup for Vulkan and WebGPU. The second used the live
+Playground at Jenkins source `39fef0a2` on an RTX 3070. The manager compared
+all 30 returned desktop and Pixel 7 emulation readbacks with their CPU
+references across original, edit, restore, reopen and legacy scalar cases.
+The six short bindings failed before submission. Desktop default selection
+also attempted a Windows executable and encountered an unresolved
+`gpu_begin_commands`. The browser panes completed. Physical Android is open.
+
+Receipts 00cde35a and ff558ce7 supplied the native and editor halves of one
+indexed compute project. Both exercise a 16-byte binding in a 28-byte buffer
+at 3:23 and 1:7. The manager compared the four native buffers and eight
+editor buffers with their respective reference files. The editor's packaged
+device entry is `main`; `scatter_words` remains the checked source export
+and manifest identity. The integrated Vulkan loader registers the same device
+entry, so both platforms use the exact editor application. The scalar and
+tiled Linux runners now share validation and recording with the indexed
+runner. Serial compilation caught a missing import for the command-line
+argument comparison; the corrected runners and the shared application emitted
+LLVM IR. The Wasm compiler unit and package driver also compiled, five Tower
+package tests passed, and both Node shader identity tests passed. The
+integrated application's hardware replay is distinct from the two individual
+worker measurements.
+
+Pages stage `014d037a` carries the indexed compiler built from `bc30376e`.
+The manager verified every asset in its manifest against the Git blobs. Its
+separate source pin preserves the actual build identity. Device testing of
+the combined distribution and the target-selected flat package is the next
+qualification. The existing Windows default-selection job retains the desktop
+failure as an input.
