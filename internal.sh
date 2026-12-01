@@ -9,7 +9,7 @@ if (( $# > 1 )) || { (( $# == 1 )) && [[ $1 != --core ]]; }; then
 fi
 started=$SECONDS
 printf 'Starting native language checks\n'
-# All subprocesses in this build use the same verified compiler and resources.
+# Verify the normal pin once. An explicit predecessor override still passes through.
 bootstrap="$(bash playground/scripts/build-bootstrap.sh)"
 export TOWER_BOOTSTRAP_COMPILER="$bootstrap"
 native="${TOWER_NATIVE_BUILD:-$HOME/.cache/tower/native}"
@@ -46,8 +46,15 @@ mkdir -p build/target-checks
 (cd build/linking && "$native/tower-driver-tests" --windows-linking "$native/towerc" "$repo/scaffolding" \
   "$llvm_bin/clang" "$llvm_bin/llvm-ar" "$llvm_bin/lld-link" "${TOWER_KERNEL32:-$repo/build/targets/kernel32.lib}")
 (cd playground && npx playwright install chromium)
-TOWER_REQUIRE_THREADS=1 TOWER_REQUIRE_BACKENDS=1 npm run build --prefix playground
-TOWER_REQUIRE_THREADS=1 npm run test:node --prefix playground
+# The site build and the isolated packaging test run the same host program on
+# different inputs. Compile that program once for this frozen checkout.
+packager=${TOWER_PLAYGROUND_ASSET_PACKAGER:-}
+if [[ -z $packager ]]; then
+  tools="$(bash playground/scripts/build-bootstrap.sh --tools package_playground_assets)"
+  packager="$tools/package_playground_assets"
+fi
+TOWER_PLAYGROUND_ASSET_PACKAGER="$packager" TOWER_REQUIRE_THREADS=1 TOWER_REQUIRE_BACKENDS=1 npm run build --prefix playground
+TOWER_PLAYGROUND_ASSET_PACKAGER="$packager" TOWER_REQUIRE_THREADS=1 npm run test:node --prefix playground
 (cd build/cross && "$native/tower-driver-tests" --browser-exports "$(command -v qemu-aarch64 || true)")
 TOWER_REQUIRE_BACKENDS=1 npm run test:browser --prefix playground
 npm run test:deployment --prefix playground
