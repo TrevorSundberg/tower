@@ -308,3 +308,46 @@ capture after fence 1. The independent rational oracle checks every pixel,
 including alpha and exact red at (13,6), (17,7), (10,11) and (13,13). The reds
 must be 29/60/34/58 or 22/45/26/44 respectively. A control must reject the
 three-quarter capture under the original oracle. [Pixel oracle](../../../examples/shader_vertex_color/window_reference.tower)
+
+## Pinned DXIL count dispatch
+
+The Windows tooling job links a separate guest for the precompiled
+`count:vertex_count` compute stage from b0290d3c. Its host requests WARP
+and records the selected DXGI adapter and loaded driver. Before
+`CreateComputePipelineState`, the resolver checks the Windows x64,
+D3D12, cs_6_0 manifest pin and payload using `shader_asset_matches`.
+It passes the same verified buffer to D3D12 while the buffer is live.
+[Input package](../../../tests/d3d12/count_package/) · [Tower guest](../../../tests/d3d12/count_dispatch.tower)
+
+From the checkout root, prepare the two objects beside the existing Windows
+tooling inputs using the checked-in bootstrap and LLVM 19.
+
+```bash
+out=build/msvc_cases/dxil
+mkdir -p "$out"
+flags=(--target x86_64-pc-windows-msvc --jobs 1 --foundation scaffolding/foundation.tower --emit object)
+bootstrap/linux-x64/towerc scaffolding/tests/d3d12/count_dispatch.tower "${flags[@]}" --depfile "$out/count_dispatch.obj.d" -o "$out/count_dispatch.obj"
+bootstrap/linux-x64/towerc scaffolding/tests/d3d12/count_sample.tower "${flags[@]}" --library --depfile "$out/count_sample.obj.d" -o "$out/count_sample.obj"
+```
+
+On the Windows job, run the following in its x64 SDK developer shell
+from `MSVC cases/dxil`. The preceding preparation and indirect checks
+supply `../d3d12_runtime.obj` and the FXC cs_5_0 negative input
+`../count.cso`. The package lives in the checkout.
+
+```bat
+powershell -NoProfile -ExecutionPolicy Bypass -File "..\..\scaffolding\tests\d3d12\check_count.ps1"
+```
+
+Five workgroups transform five u32s bound at byte offset 16. The frame
+copies the entire 44-byte buffer, then checks the fence's completed value
+before mapping. The CPU calls the original Tower function on each input.
+The expected words, including guards, are
+`11 22 33 44 | 3 51 0 2147483651 4294967293 | 55 66`.
+The same submission clears a 2×2 RGBA8 target to `11 22 33 ff` and
+checks both rows at CPU pitch 12. The test saves the packet, the 32-byte
+guarded pixel result, and the adapter/fence log under `captures/<case>/`.
+The stock and restored cases must match both CPU digests. The SPIR-V,
+SM5 DXBC, missing-file and damaged-file cases must refuse admission
+with their expected diagnostics and leave no readback.
+[RGBA8 contract and CPU reference](../../../../docs/draw_tower_rgba8_v1.md)

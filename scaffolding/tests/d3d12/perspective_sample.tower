@@ -1,5 +1,6 @@
 import tower;
 import sample_host;
+import sample_device;
 import perspective_pixels;
 import ..examples.shader_vertex_color.raster_oracle;
 import library.graphics.d3d12.frame;

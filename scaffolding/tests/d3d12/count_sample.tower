@@ -1,0 +1,37 @@
+import tower;
+import sample_device;
+import sample_assets;
+import count_asset;
+import library.graphics.gpu;
+import library.graphics.d3d12.frame;
+import library.graphics.d3d12.frame_binding;
+import library.graphics.vulkan.readback_oracle;
+import library.graphics.vulkan.readback_rows;
+import library.bytes_types;
+import host.driver_files;
+
+export fn d3d12_host_shader(asset: u8*): GpuShader* {
+    frame_require(strcmp(asset, "count") == 0, "Unknown DXIL shader module");
+    return bits(GpuShader*, asset);
+}
+export fn d3d12_host_shader_entry(shader: GpuShader*, entry: u8*, stage: u32, out: ByteBuffer*, binding: FrameBinding*): bool {
+    if stage != D3D12ComputeStage || strcmp(bits(u8*, shader), "count") != 0 || strcmp(entry, "vertex_count") != 0 {
+        return false;
+    }
+    *binding = {stage: stage, root_slot: CountRootSlot, ..default};
+    return load_count_dxil(out);
+}
+export fn d3d12_host_count_readback(packet: u8*, size: usize, offset: usize): void {
+    frame_require(driver_write_file("packet.bin", packet, size), "Cannot save DXIL readback");
+    puts("Fence 1 complete. Captured guarded DXIL packet");
+}
+export fn d3d12_host_pixels(data: u8*, width: u32, height: u32, pitch: usize): void {
+    frame_require(width == 2 && height == 2, "Unexpected frame extent");
+    var capture: u8[32];
+    var size = sizeof(decltype(capture));
+    fill(&capture[0], ReadbackGuard, size);
+    var dst: ReadbackDestination = {data: &capture[0], capacity: size, offset: 4, span: 20, pitch: 12};
+    frame_require(readback_two_rows(&dst, data, pitch + ReadbackRowBytes, pitch), "Cannot copy RGBA rows");
+    frame_require(driver_write_file("pixels.bin", dst.data, size), "Cannot save DXIL frame pixels");
+    frame_require(readback_compare("DXIL frame clear", dst.data, size, readback_gpu_hex()), "DXIL frame pixels differ");
+}

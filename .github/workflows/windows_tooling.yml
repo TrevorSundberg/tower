@@ -11,6 +11,8 @@ on:
       - 'scaffolding/tests/d3d12/**'
       - 'scaffolding/library/graphics/d3d12/**'
       - 'scaffolding/library/graphics/gpu*.tower'
+      - 'scaffolding/library/graphics/shader_package.tower'
+      - 'scaffolding/examples/shader_indirect/shaders/count.tower'
       - 'scaffolding/examples/playground_vertex_color/main.tower'
       - 'scaffolding/examples/shader_vertex_color/vertex.tower'
       - 'scaffolding/examples/shader_vertex_color/smooth_vertex.tower'
@@ -69,6 +71,13 @@ jobs:
         run: |
           mkdir -p build/msvc_cases/vertex
           make -C build/msvc_cases/vertex -f "$PWD/scaffolding/tests/d3d12/vertex.mk"
+      - name: Prepare the pinned DXIL count guest and provider
+        run: |
+          out=build/msvc_cases/dxil
+          mkdir -p "$out"
+          flags=(--target x86_64-pc-windows-msvc --jobs 1 --foundation scaffolding/foundation.tower --emit object)
+          bootstrap/linux-x64/towerc scaffolding/tests/d3d12/count_dispatch.tower "${flags[@]}" --depfile "$out/count_dispatch.obj.d" -o "$out/count_dispatch.obj"
+          bootstrap/linux-x64/towerc scaffolding/tests/d3d12/count_sample.tower "${flags[@]}" --library --depfile "$out/count_sample.obj.d" -o "$out/count_sample.obj"
       - name: Prepare the checked perspective shader stages and guest
         run: |
           mkdir -p build/msvc_cases/perspective
@@ -89,6 +98,7 @@ jobs:
             build/msvc_cases/guests/*.tower
             build/msvc_cases/cases.csv
             build/msvc_cases/expected.json
+            build/msvc_cases/dxil/*.obj
             build/msvc_cases/vertex/*.obj
             build/msvc_cases/vertex/*.hlsl
             build/msvc_cases/vertex/*.spv
@@ -163,6 +173,14 @@ jobs:
           call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -no_logo -arch=amd64
           if errorlevel 1 exit /b 1
           powershell -NoProfile -ExecutionPolicy Bypass -File "..\..\scaffolding\tests\d3d12\check_perspective.ps1" -CheckLinkInputs
+      - name: Check the pinned count DXIL on Windows WARP
+        timeout-minutes: 5
+        shell: cmd
+        working-directory: MSVC cases/dxil
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -no_logo -arch=amd64
+          if errorlevel 1 exit /b 1
+          powershell -NoProfile -ExecutionPolicy Bypass -File "..\..\scaffolding\tests\d3d12\check_count.ps1"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -186,3 +204,7 @@ jobs:
             MSVC cases/perspective/**/*.cso
             MSVC cases/perspective/captures/
             MSVC cases/perspective/*.exe.d
+            MSVC cases/dxil/count_dispatch.exe
+            MSVC cases/dxil/*.exe.d
+            MSVC cases/dxil/*.map
+            MSVC cases/dxil/captures/

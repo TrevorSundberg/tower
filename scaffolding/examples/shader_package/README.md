@@ -95,7 +95,7 @@ FXC DXBC with entry `main`. It pairs the `vs_5_0` vertex with a `ps_5_0`
 fragment. The edited draw keeps the vertex and selects the
 `three_quarter/fragment.cso` variant. Windows tooling verified both pairs
 and restoration on WARP. The compute project above requires DXIL
-`cs_6_0`. Its Windows device check remains open.
+`cs_6_0`. The [pinned count dispatch](../../library/graphics/d3d12/README.md#pinned-dxil-count-dispatch) exercises this package in the Windows tooling job.
 [Artifact hashes and WARP pixel results](https://github.com/TrevorSundberg/tower/blob/5fa8ba3b542bd9e2c5ecef0f242465269ca1c6aa/docs/temporal-opcode-research-journal.md#native-d3d12-perspective-readback-and-shader-package)
 
 To exercise an edit, configure with `-DSTAGE_SOURCE=/absolute/path/to/count.tower`.

@@ -1,0 +1,25 @@
+import tower;
+import library.graphics.gpu;
+import library.graphics.gpu_readback;
+import ..examples.shader_indirect.shaders.count;
+
+struct CountPacket { prefix: u32[4]; words: u32[5]; suffix: u32[2]; }
+var packet: CountPacket = {{11, 22, 33, 44}, {1, 17, 0, 2147483649, 4294967295}, {55, 66}};
+var frame = gpu_begin_frame(2, 2, GpuRgba8Unorm);
+var pipeline = gpu_compute_pipeline(frame, gpu_shader(frame, "count"), "vertex_count");
+var buffer = gpu_buffer(frame, GpuStorage | GpuCopySource, sizeof(CountPacket), bits(void*, &packet));
+var pass = gpu_begin_compute(frame);
+gpu_set_compute_pipeline(pass, pipeline);
+var start = sizeof(decltype(packet.prefix));
+var span = sizeof(decltype(packet.words));
+gpu_bind_compute_buffer(pass, pipeline, 0, 0, buffer, convert(u64, start), convert(u64, span));
+gpu_dispatch(pass, convert(u32, span / sizeof(u32)), 1, 1);
+gpu_end_compute(pass);
+
+foreach (var &word in &packet.words) { *word = vertex_count(*word); }
+var readback = gpu_buffer(frame, GpuCopyDestination | GpuMapRead, sizeof(CountPacket), null);
+gpu_copy_buffer(frame, buffer, 0, readback, 0, convert(u64, sizeof(CountPacket)));
+gpu_report_vertex_count(frame, readback, convert(u64, start));
+gpu_expect_bytes(frame, readback, 0, bits(void*, &packet), sizeof(CountPacket));
+gpu_end_render(gpu_begin_render(frame, 3351057));
+gpu_present(frame);

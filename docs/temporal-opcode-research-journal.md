@@ -177413,3 +177413,85 @@ containing example:gpu_compute.
 Immediately before publication the apex served Jenkins source 39fef0a2,
 archive SHA-256 4bd5de3884e5c37ece09f2bec33a39759af49304b7650aed502b064422ad85b8,
 and listed the three earlier graphics projects.
+
+### Pinned count DXIL on the Windows WARP workflow (228d02c1)
+
+Base `381dad67c695c2ea74c9aba4c68f9020302b5555`. Host 4 verified the
+b0290d3c archive SHA-256 `ff377bc63b39c972fbf03c36a1ec232b76ea33536b92754e00c52427ed644682`
+and all three requested members. The source bundle names `b555529d` with
+prerequisite `de25ba79`. The 2,888-byte DXIL and its 333-byte manifest
+have SHA-256 `5719e2dd89f5bd89008a14bcb909b5f330eaa4b967043b4599c1378be2c73487`
+and `ee7e3b402040e81119ddbe2e36f85221838b852bdc1cf05276adc2b36c5b748f`.
+The producer and checkout copies of count.tower both hash to
+`17e69054f7f02baf0529fa4de49a3190bee92036e6a68ac444a927c691d1de39`.
+DXV accepted the producer's cs_6_0 container. Its disassembly reads and
+writes u0 at four times the x invocation index. Native acceptance requires
+the Windows job's WARP identity, completed fence and guarded readback.
+
+The new Windows job step uses the stock and repaired pair, Vulkan SPIR-V,
+FXC cs_5_0 from the existing indirect step, each missing file, a changed
+DXIL byte and an edited profile line. The Tower host pins the manifest and
+checks the live bytecode before the frame provider creates its PSO. The
+guest dispatches five 1×1×1 groups against a raw UAV slice. It registers a
+full-buffer expectation built by calling the checked Tower `vertex_count`
+on the original inputs. The frame waits on its queue fence and requires
+completed value 1 before invoking either capture callback.
+[Inputs, exact commands and expected words](../scaffolding/library/graphics/d3d12/README.md#pinned-dxil-count-dispatch)
+
+**Observed on Linux.** A fresh DXV check passed, and DXC disassembly matched
+the producer's text byte for byte. The same Tower file loader used by the
+Windows host accepted the original and restored inputs. Seven invocations
+returned 1 for SPIR-V, FXC DXBC, a foreign Windows Vulkan pair, missing
+manifest, missing shader, damaged shader and edited profile. The nine
+results repeated with LLVM 19 address instrumentation and leak detection.
+This exercises CPU admission. The fixture adds no multithreaded host code.
+Tower source-level undefined-behavior instrumentation and Windows device
+instrumentation are unavailable here.
+
+The CPU packet before dispatch hashed to `86fcc042dc973370434f014d18892484d4349ed4271be51164b6245289bcdfad`.
+Independent native CPU replay produced the expected full packet
+`d99b9d2a6431c3be24511fbe688254311130b372a19c71ec70f7597bf78efb72`
+and the guarded RGBA8 reference
+`19e6f721a40fd19ec72a3985f0a91989fb4c3faa85f7b207088a80922303d374`.
+The short pitch, short destination, short source and second-row controls
+passed. Seven portable package, binding, recording and submission tests
+passed. The checked-in bootstrap produced identical guest and provider
+COFF at one and four workers. All three stock perspective SPIR-V stages
+matched perspective.sha256 and the existing HLSL preparation passed.
+
+Debian 12, i7-11700KF, 16 logical CPUs, 7.68 CPU quota, LLVM 19.1.7 and
+bootstrap `022e5350`. Single warm-filesystem observations with
+`--target x86_64-pc-windows-msvc --emit object` follow. The raw times
+include system CPU. These measure cross-compilation only.
+
+| Target | Workers | Wall s | User + system s | Peak KiB |
+| --- | ---: | ---: | ---: | ---: |
+| Perspective provider before | 1 / 4 | 0.66 / 0.67 | 0.66 / 0.74 | 151724 / 156616 |
+| Perspective provider after | 1 / 4 | 0.66 / 0.66 | 0.65 / 0.73 | 151564 / 155928 |
+| DXIL provider | 1 / 4 | 0.68 / 0.63 | 0.68 / 0.70 | 145748 / 151456 |
+| DXIL guest | 1 / 4 | 0.21 / 0.20 | 0.20 / 0.21 | 91824 / 97024 |
+
+Initial local preparation exposed a borrowed foreach element requiring
+dereference, a guest compile needing explicit object emission, and a
+perspective environment query needing a direct import after sharing the
+test device entry. The standalone bootstrap needed the staged LLVM
+library. The first perspective stage build lacked spirv-as; the local
+producer tools matched all seven SDK hashes and completed it. The
+file-mutation checks used writable copies of the read-only inputs.
+
+**Native acceptance pending.** Host 4 runs Linux. No native Windows,
+Wine or physical-device submission of this candidate was observed. The
+read-only worker hands back the candidate for the rendering manager's
+normal main publication and Windows job. Native WARP link dependency
+touches, adapter and driver identity, fence, packet and pixel checks must
+come from that revision. The latest reviewed normal Windows job at
+`46265e3f` passed the existing SM5 cases and predates this DXIL step.
+[Windows run 46686378261](https://github.com/TrevorSundberg/tower/actions/runs/46686378261)
+
+Rebased onto published `1e72aaef29bd1b2f0cec8a772f7c649b0309ae53`.
+All seven focused tests passed again. The four Tower COFF objects, the
+Linux probe IR, its nine exit/diagnostic pairs, and the CPU oracle output
+matched before and after rebase. The Clang-compiled Windows runtime had
+a different raw hash on the second build. A controlled repeat matched
+every byte outside the four-byte COFF timestamp. Both headers and the
+exact shipped runtime object accompany the worker evidence.

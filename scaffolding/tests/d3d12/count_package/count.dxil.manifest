@@ -1,0 +1,15 @@
+tower.shader.v1
+target=x86_64-pc-windows-msvc
+provider=d3d12
+api=d3d12
+format=dxil
+profile=cs_6_0
+environment=d3d12
+module=count
+entry=vertex_count
+deviceEntry=main
+stage=compute
+layout=storage-rw-u32,group0,binding0,stride4
+workgroup=1,1,1
+specialization=none
+sha256=5719e2dd89f5bd89008a14bcb909b5f330eaa4b967043b4599c1378be2c73487

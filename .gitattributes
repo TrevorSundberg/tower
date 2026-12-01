@@ -43,3 +43,6 @@ playground/dist/** linguist-generated=true
 
 # Scope-test fixtures are editor tests, not upstream classifier samples.
 editors/tower/tests/** linguist-detectable=false
+
+scaffolding/tests/d3d12/count_package/*.dxil binary
+scaffolding/tests/d3d12/count_package/*.manifest text eol=lf

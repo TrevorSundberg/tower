@@ -1,0 +1,26 @@
+import tower;
+import library.graphics.shader_package;
+import library.bytes;
+import library.bytes_types;
+import host.driver_files;
+
+extern fn puts(text: u8*): i32;
+
+fn load_count_dxil(code: ByteBuffer*): bool {
+    var manifest: ByteBuffer = default;
+    defer bytes_dispose(&manifest);
+    if !driver_read_file("count.dxil.manifest", &manifest) {
+        puts("Cannot read count.dxil.manifest"); return false;
+    }
+    if !driver_read_file("count.dxil", code) {
+        puts("Cannot read count.dxil"); return false;
+    }
+    var asset: ShaderAsset = {target: "x86_64-pc-windows-msvc", format: ShaderArtifact.D3D12Dxil,
+        module: "count", entry: "vertex_count"};
+    var pin = "ee7e3b402040e81119ddbe2e36f85221838b852bdc1cf05276adc2b36c5b748f";
+    if !shader_asset_matches(&asset, pin, manifest.data, manifest.length, code.data, code.length) {
+        puts("Rejected Windows D3D12 count package"); return false;
+    }
+    puts("Admitted Windows D3D12 count cs_6_0");
+    return true;
+}

@@ -21,3 +21,46 @@ function Link-Samples([string[]]$Names, [string]$Provider, [string]$RuntimeObjec
     & ninja -f samples.ninja
     if ($LASTEXITCODE) { throw 'D3D12 sample link failed' }
 }
+
+function Check-SampleLinkInputs([string]$Name, [string]$Provider, [string]$RuntimeObject) {
+    function LinkInputs {
+        $query = & ninja -f samples.ninja -t query "$Name.exe"
+        if ($LASTEXITCODE) { throw "Unable to read the link inputs for $Name" }
+        foreach ($line in $query) {
+            if ($line -match '^    (?:\| )?(.+)$') { Get-Item -LiteralPath $Matches[1] }
+        }
+    }
+    function BuildSample {
+        & ninja -f samples.ninja "$Name.exe" | Out-Host
+        if ($LASTEXITCODE) { throw "Relink failed for $Name" }
+        (Get-Item "$Name.exe").LastWriteTimeUtc
+    }
+    $sdk = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ([guid]::NewGuid()))
+    $oldLib = $env:LIB
+    try {
+        $libs = @(LinkInputs | Where-Object Extension -eq '.lib')
+        foreach ($lib in $libs) { Copy-Item -LiteralPath $lib.FullName -Destination $sdk.FullName }
+        $env:LIB = "$($sdk.FullName);$oldLib"
+        Link-Samples @($Name) $Provider $RuntimeObject 'link.exe'
+        $inputs = @(LinkInputs)
+        $expected = "$Name.obj",(Split-Path -Leaf $Provider),(Split-Path -Leaf $RuntimeObject),'runtime-windows-x64.ll',
+                    'd3d12.lib','dxgi.lib','version.lib','kernel32.lib','ucrt.lib','libvcruntime.lib','libcmt.lib'
+        if (Compare-Object $expected $inputs.Name) { throw "Unexpected link inputs for $Name" }
+        foreach ($file in $inputs) {
+            if ($file.Extension -eq '.lib' -and $file.Directory.FullName -ne $sdk.FullName) { throw "Unisolated SDK input: $file" }
+            $saved = $file.LastWriteTimeUtc
+            $before = (Get-Item "$Name.exe").LastWriteTimeUtc
+            try {
+                Start-Sleep -Milliseconds 40
+                $file.LastWriteTimeUtc = [DateTime]::UtcNow
+                $built = BuildSample
+                if ($built -le $before -or (BuildSample) -ne $built) { throw "Expected one relink for $file" }
+                Write-Output "One relink followed by a clean build for $($file.Name)"
+            } finally { $file.LastWriteTimeUtc = $saved }
+        }
+    } finally {
+        $env:LIB = $oldLib
+        Link-Samples @($Name) $Provider $RuntimeObject 'link.exe'
+        Remove-Item -LiteralPath $sdk.FullName -Recurse -Force
+    }
+}
