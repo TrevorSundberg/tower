@@ -1270,11 +1270,12 @@ async function start() {
     const retired = await Promise.all(saved.map(isRetiredExample));
     projects = saved.filter((_, i) => !retired[i]); }
   catch (error) { $('project-storage').textContent = 'Browser storage unavailable: ' + error.message; }
-  for (const {id, name, files, stdin = '', runtime, temporalInput} of exampleProjects) {
+  for (const example of exampleProjects) {
+    const {id, name, files, stdin = '', runtime, temporalInput} = example;
     const saved = projects.find(p => p.id === id);
     if (saved) {
       saved.stdin ??= stdin; saved.runtime ??= runtime; saved.temporalInput ??= temporalInput;
-      if (await refreshStockSources(saved,files) || (runtime === 'graphics' && await refreshGraphicsSources(saved, files))) {
+      if (await refreshStockSources(saved,files) || (runtime === 'graphics' && await refreshGraphicsSources(saved, example))) {
         try { await storage.save(saved); }
         catch (error) { $('project-storage').textContent = 'Not saved: ' + error.message; }
       }

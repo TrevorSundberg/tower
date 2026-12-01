@@ -71,9 +71,11 @@ const previousGraphicsSources = new Map([
   ['example:gpu_vertex_color','5c89537ca8a35e9222ee2c36d801efed80e92236359428f6833dd4164435cdfe'],
   ['example:gpu_perspective','749e176061ab46bd383bbcd3e80628b54389b7952be63a883ee77203dfefd8a7'],
 ]);
-export async function refreshGraphicsSources(project, files) {
+export async function refreshGraphicsSources(project, {files, name, stdin, runtime}) {
   const prior = previousGraphicsSources.get(project.id);
-  if (!prior || Object.entries(project.builtins).some(([name,text]) => text !== project.baseline?.[name]) ||
+  if (!prior || project.runtime !== runtime || project.name !== name || (project.stdin ?? '') !== (stdin ?? '') ||
+      Object.keys(project.links ?? {}).length || Object.keys(project.builtins).length !== Object.keys(project.baseline ?? {}).length ||
+      Object.entries(project.builtins).some(([name,text]) => text !== project.baseline?.[name]) ||
       !globalThis.crypto?.subtle || await sourceDigest(project.files) !== prior) return false;
   project.files = files.map(file => ({...file}));
   if (!project.active.startsWith('.tower/') && !project.files.some(file => file.path === project.active))

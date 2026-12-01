@@ -420,22 +420,26 @@ test('reload migrates only unchanged WGSL projects and executes a saved shader e
   await expect(page.locator('#status')).toContainText('Complete');
   await page.locator('#auto-execute').uncheck();
   await select(page, 'gpu_indirect');
+  const ordinaryId = 'example:gpu_perspective';
+  oldFiles.set(ordinaryId, await Promise.all(['main.tower','vertex.wgsl','fragment.wgsl'].map(async path =>
+    ({path, text:await readFile(new URL('shader_vertex_color/webgpu/perspective/' + path, prior), 'utf8')}))));
   const edited = oldFiles.get('example:gpu_indirect')[1].text.replace('count * 3u','count * 0u');
   oldFiles.get('example:gpu_indirect')[1].text = edited;
   // Install the two historical snapshots in the same store read on startup.
-  await page.evaluate(rows => new Promise((resolve,reject) => {
+  await page.evaluate(({rows,ordinaryId}) => new Promise((resolve,reject) => {
     const open = indexedDB.open('tower-projects',1);
     open.onerror = () => reject(open.error);
     open.onsuccess = () => {
       const db = open.result, tx = db.transaction('projects','readwrite'), store = tx.objectStore('projects');
       for (const [id, files] of rows) {
         const get = store.get(id);
-        get.onsuccess = () => store.put({...get.result, files, active:'draw.wgsl'});
+        get.onsuccess = () => store.put({...get.result, files, active:files.at(-1).path,
+          runtime:id === ordinaryId ? 'program' : 'graphics'});
       }
       tx.oncomplete = () => { db.close(); resolve(); };
       tx.onabort = () => { db.close(); reject(tx.error); };
     };
-  }), [...oldFiles]);
+  }), {rows:[...oldFiles],ordinaryId});
   await page.reload();
   await expect(page.locator('#filename')).toHaveText('draw.wgsl');
   await expect.poll(() => outputText(page, 'editor')).toBe(edited);
@@ -448,6 +452,9 @@ test('reload migrates only unchanged WGSL projects and executes a saved shader e
   await expect(page.locator('#file-tree button[data-path="draw.wgsl"]')).toHaveCount(0);
   await page.locator('#execute').click();
   await checkPixels(canvas, [[0.20,0.25],[0.80,0.75]], ['c50b39ff','119bf5ff']);
+  await page.locator('#project-kind').selectOption(ordinaryId);
+  await expect(page.locator('#filename')).toHaveText('fragment.wgsl');
+  expect((await savedProject(page)).files).toEqual(oldFiles.get(ordinaryId));
 });
 
 test('an ordinary saved graphics program executes in Graph, Fast and Wasm', async ({page}) => {
