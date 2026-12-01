@@ -1,0 +1,66 @@
+import tower;
+import library.graphics.vulkan.gpu_frame;
+import library.graphics.vulkan.counted_pipeline;
+import library.graphics.vulkan.counted_device;
+import library.graphics.vulkan.validation_instance;
+import library.graphics.vulkan.primary_command;
+import library.graphics.vulkan.readback_mapping;
+import library.graphics.vulkan.presentation_device;
+import library.graphics.vulkan.readback_device;
+import library.graphics.vulkan.readback_abi;
+
+// The single CLI recording thread installs this borrow only while the guest runs.
+var recording: VkGpuFrame* = null;
+extern fn native_gpu_script(): void;
+extern fn exit(code: i32): void;
+extern fn fwrite(data: u8*, size: usize, count: usize, file: void*): usize;
+
+export fn vk_gpu_current_frame(): VkGpuFrame* {
+    return recording;
+}
+fn failed(): void { exit(1); }
+
+fn save_packet(size: usize, bytes: u8*): bool {
+    var file = fopen("readback.bin", "wb");
+    if file == null { return false; }
+    var wrote = fwrite(bytes, 1, size, file);
+    return fclose(file) == 0 && wrote == size;
+}
+fn capture(): void {
+    native_gpu_script();
+    var f = vk_gpu_current_frame();
+    var o = f.observations;
+    vk_gpu_require(f.phase == VkGpuPhase.Finished && o != null && o.next == null && o.offset == 0
+        && convert(u64, o.size) == o.owner.size, "expected one completed whole-buffer observation");
+    var b = &o.owner.allocation;
+    vk_gpu_require(vk_read_mapped(f.device.device, b.memory, b.flags,
+        {map: "map completed packet", invalidate: "invalidate packet", report_visibility: true},
+        o.size, save_packet), "write readback.bin");
+}
+var ResetCommandBuffer: u32 = 2;
+
+fn run(instance: VkInstanceHandle*, shader: VkGpuEntry*): bool {
+    var physical: VkPhysicalDeviceHandle*;
+    var props: VkPhysicalDeviceProperties;
+    if !readback_select_physical(instance, 0, &props, &physical) { return false; }
+    var memory: ReadbackDevice = default;
+    if !readback_create_device(physical, VkComputeQueue, "no compute queue", null, &memory) { return false; }
+    var ctx: PresentDevice = {physical: physical, device: memory.device, graphics: memory.queue,
+        graphics_flags: VkComputeQueue, graphics_family: memory.family, ..default};
+    defer present_close_device(&ctx);
+    if !vk_acquire_primary(ctx.device, memory.family, ResetCommandBuffer, {create: "create compute pool", allocate: "allocate commands"}, &ctx.primary) {
+        return false;
+    }
+    var asset: VkGpuAsset = {name: "webgpu/mix_word", entries: shader, count: 1};
+    var frame: VkGpuFrame = {device: &ctx, assets: &asset, asset_count: 1, script: capture, frame_failure: failed, ..default};
+    recording = &frame;
+    defer recording = null;
+    return vk_gpu_run_commands(&frame);
+}
+fn validate_word_dispatch(file: u8*, size: usize, digest: u8*): i32 {
+    var shader: VkGpuEntry = {name: "main", stage: VkComputeShader, file: file, bytes: size, sha256: digest, ..default};
+    var messages: u32 = 0;
+    var ok = with_validation_instance("Tower word transform", false, &messages, readback_validation_labels(), &shader, run);
+    readback_number("validation_warnings_errors", messages);
+    return ok && messages == 0 ? 0 : 1;
+}

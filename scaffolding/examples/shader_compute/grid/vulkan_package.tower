@@ -1,0 +1,26 @@
+import tower;
+import .webgpu.vulkan_runner;
+import library.graphics.shader_package;
+import library.graphics.word_grid;
+import library.bytes;
+import host.driver_files;
+import library.graphics.vulkan.readback_device;
+
+// This runner links grid/main.tower, whose dispatch requires whole 8x8 tiles.
+// The caller supplies the manifest pin from the trusted install.
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 4 { puts("usage: grid_compute module.spv manifest installed-manifest-sha256"); return 2; }
+    var code: ByteBuffer = default; var receipt: ByteBuffer = default;
+    defer bytes_dispose(&code); defer bytes_dispose(&receipt);
+    var stage: ShaderAsset = {target: "x86_64-pc-linux-gnu", format: ShaderArtifact.VulkanSpirv,
+        module: "mix_word", entry: "mix_word"};
+    if !driver_read_file(argv[1], &code) || !driver_read_file(argv[2], &receipt)
+        || !shader_workgroup_matches(&stage, argv[3], receipt.data, receipt.length, code.data, code.length,
+            WordShaderStage.Compute, {TiledWordEdge, TiledWordEdge, 1}, null) {
+        puts("Incompatible installed mix_word grid package"); return 1;
+    }
+    var digest: ShaderHex;
+    if !shader_digest(code.data, code.length, &digest) { return 1; }
+    // The file-backed Vulkan provider rechecks these exact bytes at module creation.
+    return validate_word_dispatch(argv[1], code.length, &digest[0]);
+}

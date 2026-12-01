@@ -1,5 +1,6 @@
 import tower;
 import library.graphics.shader_package;
+import library.graphics.word_grid;
 import library.bytes;
 
 // WebIDL host copies the two fetched files into this instance, then checks
@@ -8,6 +9,13 @@ export fn package_allocate(size: usize): u8* { return alloc(u8, size); }
 export fn package_free(data: u8*): void { free(data); }
 export fn package_accept(receipt: u8*, receipt_size: usize, data: u8*, size: usize): bool {
     var asset: ShaderAsset = {target: "wasm32-unknown-unknown", format: ShaderArtifact.BrowserWgsl,
-        module: "count", entry: "vertex_count"};
-    return shader_asset_matches(&asset, "@manifest_pin@", receipt, receipt_size, data, size);
+        module: "@SHADER_ASSET@", entry: "@STAGE_ENTRY@"};
+    return shader_workgroup_matches(&asset, "@manifest_pin@", receipt, receipt_size, data, size, WordShaderStage.Compute, {@local@}, null);
+}
+
+// Check the binding against the same installed dimensions used by package_accept.
+export fn package_dispatch_fits(local_x: u32, local_y: u32, local_z: u32, x: u32, y: u32, z: u32, bytes: u64): bool {
+    var local: WordWorkgroup = {@local@};
+    return local.x == local_x && local.y == local_y && local.z == local_z
+        && word_dispatch_error(local, {x, y, z}, bytes) == null;
 }

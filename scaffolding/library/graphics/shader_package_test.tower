@@ -98,3 +98,23 @@ test() {
         assert(!shader_stage_manifest(&receipt, &asset, &data[0], size, stage, &storage));
     }
 }
+
+test() {
+    var stage: ShaderAsset = {target: "wasm32-unknown-unknown", format: ShaderArtifact.BrowserWgsl,
+        module: "mix_word", entry: "mix_word"};
+    var tiled: WordWorkgroup = {TiledWordEdge, TiledWordEdge, 1};
+    var sample: u8[2] = {1, 2};
+    var code = &sample[0];
+    var size = sizeof(decltype(sample));
+    var manifest: ByteBuffer = default;
+    defer bytes_dispose(&manifest);
+    assert(shader_workgroup_manifest(&manifest, &stage, code, size, WordShaderStage.Compute, tiled, null));
+    var pin: ShaderHex;
+    assert(shader_digest(manifest.data, manifest.length, &pin));
+    assert(shader_workgroup_matches(&stage, &pin[0], manifest.data, manifest.length, code, size, WordShaderStage.Compute, tiled, null));
+    assert(!shader_asset_matches(&stage, &pin[0], manifest.data, manifest.length, code, size));
+    var indexed: IndexedWordStorage = default;
+    assert(!shader_workgroup_manifest(&manifest, &stage, code, size, WordShaderStage.Compute, tiled, &indexed));
+    tiled.z++;
+    assert(!shader_workgroup_manifest(&manifest, &stage, code, size, WordShaderStage.Compute, tiled, null));
+}
