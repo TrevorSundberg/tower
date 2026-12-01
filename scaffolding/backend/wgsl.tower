@@ -1,4 +1,5 @@
 import tower;
+import .library.graphics.word_grid;
 import library.bytes_interface;
 import library.bytes_types;
 
@@ -6,6 +7,12 @@ extern fn strlen(text: u8*): usize;
 extern fn host_json_unsigned(out: ByteBuffer*, value: u64): bool;
 
 fn shader_text(out: ByteBuffer*, text: u8*): bool { return bytes_append(out, text, strlen(text)); }
+
+fn shader_dimensions(text: ByteBuffer*, local: WordWorkgroup, separator: u8*): bool {
+    return host_json_unsigned(text, convert(u64, local.x)) && shader_text(text, separator)
+        && host_json_unsigned(text, convert(u64, local.y)) && shader_text(text, separator)
+        && host_json_unsigned(text, convert(u64, local.z));
+}
 
 // Device entry and resource layout are supplied by the program's pipeline.
 // The native entry continues to select the checked Foundation function.

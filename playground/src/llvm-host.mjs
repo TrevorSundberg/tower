@@ -92,8 +92,14 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
         return new Uint8Array(e.memory.buffer, e.backend_reactor_bytes(link), e.backend_reactor_size(link)).slice();
       } finally { e.backend_link_close(link); }
     },
-    compileShader(source, {entry, stage, deviceEntry = 'main', binding = 0, flipY = true}) {
+    compileShader(source, {entry, stage, deviceEntry = 'main', binding = 0, flipY = true, workgroupSize}) {
       if (!e.tw_llvm_wgsl) throw Error('Selected compiler has no checked WGSL target');
+      const explicit = workgroupSize !== undefined;
+      if (explicit && (stage !== 'compute' || !Array.isArray(workgroupSize) || workgroupSize.length !== 3 ||
+          !Array.from(workgroupSize).every(n => Number.isInteger(n) && n >= 0 && n <= 0xffffffff)))
+        throw Error('Expected three unsigned compute workgroup dimensions');
+      const emit = explicit ? e.tw_llvm_wgsl_grid : e.tw_llvm_wgsl;
+      if (!emit) throw Error('Selected compiler lacks explicit compute workgroup size support');
       const stages = ['compute', 'fragment', 'vertex'];
       if (!stages.includes(stage) || typeof entry !== 'string' || !entry.length || entry.includes('\0') ||
           typeof deviceEntry !== 'string' || deviceEntry.includes('\0') || typeof flipY !== 'boolean' ||
@@ -101,7 +107,7 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
       const encoder = new TextEncoder(), text = encoder.encode(source);
       const result = withBytes(text, p => withBytes(encoder.encode(entry + '\0'), n =>
         withBytes(encoder.encode(deviceEntry + '\0'), d => JSON.parse(string(
-          e.tw_llvm_wgsl(p, text.length, modules.environment, n, stages.indexOf(stage), d, binding, flipY))))));
+          emit(p, text.length, modules.environment, n, stages.indexOf(stage), d, binding, flipY, ...(explicit ? workgroupSize : [])))))));
       if (result.status !== 'error') return result;
       if (result.errorOffset === 0xffffffff) return {...result, errorFile:modules.entry, errorOffset:0};
       return moduleDiagnostic(result, modules.sourceMap());

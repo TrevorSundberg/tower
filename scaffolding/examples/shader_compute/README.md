@@ -25,10 +25,11 @@ source and its imports. The frontend uses the pilot's eight-byte address
 profile, then lowers the selected checked definition before LLVM
 optimization. The compute ABI supports an exported `fn(u32): u32` with
 initialized u32 locals, reads, constants, multiply, add, subtract, xor and
-one return. Each output module contains a GLCompute entry named `main`,
+one return. The default compute module contains a GLCompute entry named `main`,
 a 1×1×1 workgroup, and a read/write storage buffer at set 0 binding 0.
 Each invocation uses its global x index to transform one four-byte word.
 Bind one word per invocation. The module uses SPIR-V 1.3 logical addressing.
+The [checked 2D grid](grid/README.md) also supports 8×8×1 workgroups.
 
 Run the CPU-only driver regression from a temporary directory with the same
 development environment. The test builds and validates two exports and checks
@@ -49,7 +50,7 @@ Compute is the default shader stage for vulkan1.1. The same Linux x64 driver als
 give the graphics entry contracts and editable examples.
 
 For WebGPU select `--target webgpu-spirv --shader-stage compute --entry mix_word`.
-Both targets use the same checked Foundation function, global invocation x
+Both targets use the same checked Foundation function, workgroup profile
 and set-zero, binding-zero storage layout. The [browser example](webgpu/README.md)
 packages the editable Tower application and stage for the Playground. It also supplies guarded native reference bytes and a headless Vulkan replay.
 

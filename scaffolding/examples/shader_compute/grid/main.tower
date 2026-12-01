@@ -1,0 +1,30 @@
+import tower;
+import library.graphics.gpu;
+import library.graphics.gpu_readback;
+import library.graphics.word_grid;
+import packet;
+
+var input: GridPacket = default;
+var reference: GridPacket = default;
+grid_packet(&input, false);
+grid_packet(&reference, true);
+
+var local: WordWorkgroup = {TiledWordEdge, TiledWordEdge, 1};
+var groups: WordWorkgroup = {convert(u32, GridWidth) / local.x, convert(u32, GridHeight) / local.y, 1};
+var bytes = convert(u64, sizeof(decltype(input.words)));
+var error = word_dispatch_error(local, groups, bytes);
+if error != null { trap(error, 0); }
+
+var commands = gpu_begin_commands();
+var shader = gpu_shader(commands, "webgpu/mix_word");
+var pipeline = gpu_compute_pipeline(commands, shader, "main");
+var storage = gpu_buffer(commands, GpuStorage | GpuCopySource, sizeof(GridPacket), bits(void*, &input));
+var readback = gpu_buffer(commands, GpuMapRead | GpuCopyDestination, sizeof(GridPacket), null);
+var pass = gpu_begin_compute(commands);
+gpu_set_compute_pipeline(pass, pipeline);
+gpu_bind_compute_buffer(pass, pipeline, 0, 0, storage, convert(u64, sizeof(decltype(input.prefix))), bytes);
+gpu_dispatch(pass, groups.x, groups.y, groups.z);
+gpu_end_compute(pass);
+gpu_copy_buffer(commands, storage, 0, readback, 0, convert(u64, sizeof(GridPacket)));
+gpu_expect_bytes(commands, readback, 0, bits(void*, &reference), sizeof(GridPacket));
+gpu_submit(commands);

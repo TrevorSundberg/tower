@@ -1,0 +1,15 @@
+import tower;
+import .transforms;
+
+var GridWidth: usize = 24;
+var GridHeight: usize = 16;
+struct GridPacket { prefix: u8[256]; words: u32[GridWidth * GridHeight]; suffix: u8[12]; }
+
+fn grid_packet(packet: GridPacket*, transformed: bool): void {
+    for (var i: usize = 0; i < sizeof(decltype(packet.prefix)); i++) { packet.prefix[i] = 165; }
+    for (var i: usize = 0; i < sizeof(decltype(packet.words)) / sizeof(u32); i++) {
+        var seed = convert(u32, i) * 2654435761;
+        packet.words[i] = transformed ? mix_word(seed) : seed;
+    }
+    for (var i: usize = 0; i < sizeof(decltype(packet.suffix)); i++) { packet.suffix[i] = 90; }
+}

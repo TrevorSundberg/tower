@@ -1,4 +1,5 @@
 import tower;
+import .library.graphics.word_grid;
 import syntax_baseline_api;
 import .compiler.syntax_version_types;
 import .backend.source_api;
@@ -146,6 +147,17 @@ export fn tw_llvm_compile_options(text: u8*, length: usize, flags: u32, environm
 // finishes. Return owned response bytes before accepting the next module path.
 export fn tw_llvm_wgsl(text: u8*, length: usize, environment: void*, entry: u8*, stage: u32,
     device_entry: u8*, binding: u32, flip_y: bool): u8* {
+    return llvm_worker_wgsl(text, length, environment, entry, stage, device_entry, binding, flip_y, null);
+}
+
+export fn tw_llvm_wgsl_grid(text: u8*, length: usize, environment: void*, entry: u8*, stage: u32,
+    device_entry: u8*, binding: u32, flip_y: bool, x: u32, y: u32, z: u32): u8* {
+    var local: WordWorkgroup = {x, y, z};
+    return llvm_worker_wgsl(text, length, environment, entry, stage, device_entry, binding, flip_y, &local);
+}
+
+fn llvm_worker_wgsl(text: u8*, length: usize, environment: void*, entry: u8*, stage: u32,
+    device_entry: u8*, binding: u32, flip_y: bool, local: WordWorkgroup*): u8* {
     var state = llvm_worker();
     var source = state.source;
     var backend = source.backend;
@@ -153,6 +165,13 @@ export fn tw_llvm_wgsl(text: u8*, length: usize, environment: void*, entry: u8*,
     if state.foundation_error.length != 0 { return backend_session_failure(backend, state.foundation_error.data, 0); }
     if stage > convert(u32, WordShaderStage.Vertex) || !wgsl_identifier(device_entry) || entry == null {
         return backend_session_failure(backend, "Invalid WebGPU shader entry or stage", 0);
+    }
+    var size: WordWorkgroup = {ScalarWordEdge, ScalarWordEdge, 1};
+    if local != null {
+        if stage != convert(u32, WordShaderStage.Compute) || !word_workgroup_supported(*local) {
+            return backend_session_failure(backend, "expected compute workgroup size 1x1x1 or 8x8x1", 0);
+        }
+        size = *local;
     }
     var world = frontend_modules_world(environment);
     if world == null { return backend_session_failure(backend, "Missing shader module environment", 0); }
@@ -172,7 +191,7 @@ export fn tw_llvm_wgsl(text: u8*, length: usize, environment: void*, entry: u8*,
     // No declaration offset exists when the named export is absent.
     var offset = ~convert(usize, 0);
     var options: WgslEntry = {name: device_entry, binding: binding, flip_y: flip_y};
-    var error = emit_word_shader(&program, entry, &output, convert(WordShaderStage, stage), ShaderProfile.WebGPU, &offset, &options);
+    var error = emit_word_shader_grid(&program, entry, &output, convert(WordShaderStage, stage), ShaderProfile.WebGPU, &offset, &options, size);
     if error != null { return backend_session_failure(backend, error, offset); }
     if !bytes_push(&output, 0) || !backend_text(&backend.response, "{\"status\":\"ready\",\"wgsl\":")
         || !backend_json_text(&backend.response, output.data) || !backend_text(&backend.response, "}") {

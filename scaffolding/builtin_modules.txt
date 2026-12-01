@@ -48,6 +48,7 @@ library/graphics/vulkan/shader_module_types.tower
 library/graphics/vulkan/upload_types.tower
 library/graphics/webgpu/gpu_commands.tower
 library/graphics/webgpu/raw_commands.tower
+library/graphics/word_grid.tower
 library/graphics/webgpu/raw_device.tower
 library/gzip.tower
 library/platform.tower

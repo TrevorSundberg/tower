@@ -1,4 +1,5 @@
 import tower;
+import .library.graphics.word_grid;
 import driver_request;
 import driver_paths;
 import driver_support;
@@ -71,7 +72,9 @@ fn driver_spirv_output(request: DriverRequest*, program: SemanticProgram*): i32 
         : driver_same(options.shader_stage, "fragment") ? WordShaderStage.Fragment : WordShaderStage.Compute;
     var profile = driver_same(options.target, "webgpu-spirv") ? ShaderProfile.WebGPU : ShaderProfile.Vulkan;
     var entry_start: usize = 0;
-    var error = word_shader(program, options.entry, &assembly, stage, profile, &entry_start);
+    var local: WordWorkgroup = {ScalarWordEdge, ScalarWordEdge, 1};
+    if options.workgroup_size != null && driver_same(options.workgroup_size, "8x8x1") { local = {TiledWordEdge, TiledWordEdge, 1}; }
+    var error = emit_word_shader_grid(program, options.entry, &assembly, stage, profile, &entry_start, null, local);
     if error != null {
         if profile == ShaderProfile.WebGPU {
             driver_message(2, "WebGPU cannot lower entry: ", options.entry, true);

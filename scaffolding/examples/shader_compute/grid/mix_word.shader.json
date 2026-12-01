@@ -1,0 +1,1 @@
+{"version":2,"stages":[{"stage":"compute","entry":"mix_word","source":"transforms.tower","workgroupSize":[8,8,1]}]}

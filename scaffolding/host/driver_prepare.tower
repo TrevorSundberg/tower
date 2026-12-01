@@ -85,6 +85,15 @@ export fn driver_prepare(options: DriverOptions*, argc: usize, argv: u8**, targe
         }
     }
     var webgpu = driver_same(options.target, "webgpu-spirv");
+    if options.workgroup_size != null {
+        if package || (!webgpu && !driver_same(options.target, "vulkan1.1"))
+            || (options.shader_stage != null && !driver_same(options.shader_stage, "compute")) {
+            driver_error("--workgroup-size requires a compute SPIR-V target", ""); return 1;
+        }
+        if !driver_same(options.workgroup_size, "1x1x1") && !driver_same(options.workgroup_size, "8x8x1") {
+            driver_error("Expected --workgroup-size 1x1x1 or 8x8x1, got: ", options.workgroup_size); return 1;
+        }
+    }
     if package && (webgpu || driver_same(options.target, "vulkan1.1")) {
         driver_error("--emit shader requires an application triple", ""); return 1;
     }

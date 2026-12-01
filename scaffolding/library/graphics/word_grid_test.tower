@@ -1,0 +1,22 @@
+import tower;
+import library.testing;
+import word_grid;
+
+test() {
+    var local: WordWorkgroup = {8, 8, 1};
+    var groups: WordWorkgroup = {3, 2, 1};
+    var bytes: u64 = 3 * 2 * 8 * 8 * 4;
+    assert(word_dispatch_error(local, groups, bytes) == null);
+    assert(word_dispatch_error(local, groups, bytes - 4) != null);
+    assert(word_dispatch_error(local, groups, bytes + 1) != null);
+    assert(word_dispatch_error({8, 0, 1}, groups, bytes) != null);
+    assert(word_dispatch_error({8, 8, 2}, groups, bytes) != null);
+    assert(word_dispatch_error(local, {3, 2, 2}, bytes) != null);
+    assert(word_dispatch_error(local, {0, 2, 1}, bytes) != null);
+    assert(word_dispatch_error(local, {65536, 1, 1}, bytes) != null);
+    var max_span: u64 = 17179869184;
+    assert(word_dispatch_error(local, {8192, 8192, 1}, max_span) == null);
+    assert(word_dispatch_error(local, {8193, 8192, 1}, max_span + 2097152) != null);
+    assert(word_dispatch_error({1, 1, 1}, groups, bytes) != null);
+    assert(word_dispatch_error({1, 1, 1}, {1, 1, 1}, 4) == null);
+}

@@ -26,18 +26,25 @@ export async function projectShaderCompiler({compiler, files, builtins, entry, l
 export function shaderRequests(files) {
   return files.filter(file => file.path.endsWith(suffix)).map(manifest => {
     const path = manifest.path.slice(0, -suffix.length) + '.wgsl';
-    let specs;
-    try { specs = JSON.parse(manifest.text); }
+    let descriptor;
+    try { descriptor = JSON.parse(manifest.text); }
     catch (error) { throw Error(manifest.path + ': ' + error.message); }
+    // Older hosts ignore unknown stage fields in a bare array. They reject the
+    // versioned envelope before they can dispatch a tiled shader as scalar.
+    const gridProfile = descriptor?.version === 2;
+    const specs = gridProfile ? descriptor.stages : descriptor;
     if (!Array.isArray(specs) || !specs.length) throw Error('Expected shader stages in ' + manifest.path);
     const entries = new Set();
     const stages = specs.map(spec => {
       if (!files.some(f => f.path === spec?.source && f.path.endsWith('.tower')))
         throw Error(manifest.path + ': missing Tower shader ' + spec?.source);
       const {source, stage, entry, deviceEntry = 'main', binding = 0, flipY = true} = spec;
+      if (spec.workgroupSize !== undefined && !gridProfile)
+        throw Error(manifest.path + ': explicit workgroupSize requires a version 2 shader manifest');
       if (entries.has(deviceEntry)) throw Error(manifest.path + ': duplicate device entry ' + deviceEntry);
       entries.add(deviceEntry);
-      return {source, stage, entry, deviceEntry, binding, flipY};
+      return {source, stage, entry, deviceEntry, binding, flipY,
+        ...(spec.workgroupSize !== undefined && {workgroupSize:spec.workgroupSize})};
     });
     return {path, stages};
   });
