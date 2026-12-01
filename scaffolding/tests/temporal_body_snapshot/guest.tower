@@ -1,11 +1,20 @@
 import tower;
 import snapshot_types;
 
-// The body worker copies the borrowed dispatch context and then its program.
+fn position(context: Context*): usize {
+    return context.program.position;
+}
+
+// The field first holds a registered address, then a pointer to this call's
+// private program. Both borrows end before either local goes out of scope.
 export fn body_snapshot(job: Job*): usize {
     var context: Context;
     var program: Program;
     copy(&context, job.context, sizeof(Context));
     copy(&program, context.program, sizeof(Program));
-    return program.position + context.limit;
+    context.program = &program;
+    var value = position(&context);
+    context.program = job.context.program;
+    if context.limit == 0 { return context.program.capacity; }
+    return value + context.limit;
 }

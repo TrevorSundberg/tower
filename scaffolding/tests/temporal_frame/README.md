@@ -71,3 +71,16 @@ bytes. The private destination lasts for that invocation. See
 [the body worker snapshot regression](../temporal_body_snapshot/checks.tower)
 and its four `tower-temporal-body-snapshot` CTests. The regression redirects
 the context's program pointer to another allocation and checks rollback.
+
+After a snapshot, a pointer field can hold the base address of another
+fixed-size local in the same invocation. The checker tracks the field's byte
+range through constant byte offsets. Reading the complete pointer recovers
+its private referent. A complete pointer overwrite or a new snapshot ends
+that association. The original snapshot still records every source byte.
+
+A direct internal helper with one call site, one basic block and no stack
+allocation can borrow these addresses synchronously. Its loads and stores
+must respect the same ranges. The checker rejects private address escapes,
+partial field reads, a live link across a branch and a further private
+borrow by the helper. The body snapshot fixture overwrites the pointer before
+branching and checks both the subsequent registered read and replay rollback.

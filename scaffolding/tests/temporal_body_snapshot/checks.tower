@@ -55,12 +55,25 @@ for (var i: usize = 0; i < sizeof(decltype(choices)) / sizeof(Program*); i++) {
         && history.calls.data[0].result == 99);
 }
 initial.context.program = &live.first;
-initial.context.limit++;
+// Switching the branch consumes a registered field after the overwrite.
+initial.context.limit = 0;
+edit = temporal_edit(history);
+assert(temporal_replace(edit, input, bits(u8*, &initial)) && temporal_repair(edit) == TemporalStatus.Trap);
+assert(live.context.limit == 5 && history.calls.data[0].result == 99);
+initial.context.limit = 6;
 edit = temporal_edit(history);
 assert(temporal_replace(edit, input, bits(u8*, &initial)) && temporal_repair(edit) == TemporalStatus.Ok);
 assert(history.reruns == 1 && history.calls.data[0].result == 100);
 edit = temporal_edit(history);
 assert(temporal_remove(edit, overlay) && temporal_repair(edit) == TemporalStatus.Ok);
 assert(history.calls.data[0].result == body_snapshot(&live.job) && history.reruns == 0);
+// A new invocation can record the other branch after a later write. Its
+// overwritten pointer reads the registered program again.
+var zero: usize = 0;
+edit = temporal_edit(history);
+assert(temporal_store_at(edit, temporal_point(history), bits(u8*, &live.context.limit),
+    bits(u8*, &zero), sizeof(usize)).owner == history && temporal_repair(edit) == TemporalStatus.Ok);
+assert(temporal_run(history, invoke, null, 0) == body_snapshot(&live.job)
+    && history.status == TemporalStatus.Ok && history.calls.data[1].result == initial.first.capacity);
 assert(temporal_destroy(history));
 print(42);
