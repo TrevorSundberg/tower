@@ -33,11 +33,15 @@ async function loadShaderReceipts() {
       JSON.stringify(registry.target) === JSON.stringify(shaderTarget)) return registry;
 }
 
+export function shaderReceipts() {
+  return release ??= loadShaderReceipts().catch(() => undefined);
+}
+
 export async function verifiedShaderModules(project, requests) {
   const candidate = project.shaderPackage;
   if (!candidate || project.compiler?.llvm || !globalThis.crypto?.subtle) return;
   // A missing deployment receipt is recoverable by invoking the checked compiler.
-  const registry = await (release ??= loadShaderReceipts().catch(() => undefined));
+  const registry = await shaderReceipts();
   if (registry) return verifyShaderPackage(project, requests, registry);
 }
 

@@ -180719,3 +180719,85 @@ numeric initializer with the shader package imported, while 1,024 and 8,192
 elements produced a compile-time storage capture diagnostic at Sha256DigestBytes.
 The guarded UTF-8 text path worked for their test. That compiler observation
 is from Draw and remains unverified here.
+
+### Saved indexed compute declaration in the editor
+
+Rendering assignment 432c04a4 on host 12 starts at 87aea924, reconciled through
+99033c29 (both original parents, including 4fa5c33f) to d50355be. The two
+input archives and all six required members match the assignment manifest.
+Pages 9103ddd5 supplies the baseline reactor, first-edit objects and application.
+The last 16 packets in each a59801b1 stream select branch_effect. Each packet
+includes the complete 256-byte storage image and 32-byte guarded indirect copy.
+The acceptance run will compare that half of each independent stream across
+open, edit, refusal, repair and reopen. ad6f024e owns distribution matching.
+
+**Implementation.** The new browser ABI checks the selector module, calls
+`compiled_export` and `compiled_symbol_binding` in the same live program as
+the native driver, and hands the resulting declaration to
+`emit_bound_word_shader`. The interpreter invocation and checked world stay
+live through their respective last readers. The synchronous host copies out
+WGSL before the next request. The browser provider copies the exact code
+range into guest memory and consumes a borrowed `BrowserWgslCode` before its
+owner frees the bytes. A successful current frame publishes the payload to
+the saved project. A ZIP carries the source, request and last completed code.
+Local receipt authority stays in the browser database. The old stage
+descriptor and named shader API still serve older archives.
+
+**Measured on host 12.** The baseline Pages tree matched all 187 entries in
+the retained asset list. The private overlay replaced one of 21 LLVM link
+objects using the existing reactor, first-edit cache and support archives.
+Its uncompressed reactor SHA-256 is
+`5b09d0097e18191a0e2a19f6cb2fb9eaf371418e41d378326c813a32bf2e086c`.
+The original is `91b7ce84d5e142b2a97f9d82df43dc79e7722daa6dea37132f74b8f4b6ae5421`.
+The loopback-only registration covered the new fixture alone. Sources and
+commands are in the [saved project replay](../scaffolding/examples/shader_compute/dispatch_header/README.md#open-the-single-checked-compute-declaration).
+The archive digest is `0f60ff77064743e5b241addb24a466eafaeba1bcfa5508b999580bcf5df35e4d`.
+
+Chromium 159.0.8154.6 selected Vulkan on NVIDIA RTX 4070 Ti device 0x2782,
+driver 595.99.02. On the pinned cold Open it issued zero shader compiler
+calls. The divide-by-nine edit called `tw_llvm_compute_symbol` once with
+`selected_compute` and 3:23. The two refused edits made one compiler call
+each, created zero shader modules and submitted zero commands. Their
+diagnostics identified controls.tower. Restoring the accepted edit and
+reloading its browser save both hit the retained payload. The downloaded
+edited ZIP reopened with all five source files, checked its unregistered
+payload once and ran. The 16 storage mappings and indirect copies on each
+success followed queue completion. Every byte including the guards matched
+the independent CPU packet. SHA-256 for the original and edited mappings
+was `0de2670c4ec9d3ff8a01b5a1d6830690139d96eb32a27118be243b1e54a99ac9`
+and `48821ef817888447399ab2ba4f069c830ae0f42dc514eac7a4e546455f9c2431`.
+Each valid case had a single queue submission. The stock and edited WGSL
+hashes were `8b0e0cb5fd6d358f308059faaf2e8493196ca127c22bba6341cd5f25954afed7`
+and `82c67f515e839ad8c7fa4280385c1aa18eb07b79aa20d3aa72a822a150c88293`.
+The 09e15d50 native SDK reproduced the first using the same selector and
+`--target wasm32-unknown-unknown --webidl --symbol selected_compute`.
+Ordinary Graph, Fast and Wasm each independently matched the 4,608-byte
+reference. All three also matched 9,216 bytes from the legacy archive.
+
+**Compiler call timing.** On the same Ryzen 5 5600X (6 cores / 12 logical
+CPUs), Node 24.22.3 ran four processes in direct/bound/bound/direct order
+under the host timing lock on logical CPU 2. Each process loaded its reactor
+and identical project namespace, then made six synchronous requests from
+select.tower. Each emission matched the retained WGSL. The two first-call
+wall medians were 174.77 ms direct and 175.08 ms bound, with process CPU
+175.49 and 175.82 ms. The corresponding ten warm-call medians were 11.62
+and 11.49 ms wall, 11.63 and 11.50 ms CPU. Peak process RSS was 221736 and
+222288 KiB. Reactor memory capacity stayed at 32 MiB. These timings cover
+single-entry emission. GPU time, allocator traffic and multicore speedup
+were not measured.
+
+**Checks and limits.** Thirteen focused Node checks passed. The first attempt
+lacked build/browser-wasi/tower.wasm. Pointing that test input at the retained
+Pages reactor resolved it. An early backend probe missed worker-realm messages
+with a page-only route. The corrected context route captured all six hardware
+readbacks. The initial edited reactor unit placed an extern ahead of imports
+and failed before linking. The fixture packager initially omitted the default
+library root. Both were corrected. The normal and LLVM bounds-pass reactors
+passed the valid selection, corrupt cached payload, wrong target, unsupported
+format, missing selector, effect and runtime-divisor controls. LLVM 19 required
+the raw pre-optimization IR for the bounds pass. Its 318 trap sites across the
+unit include zero in the new ABI or its shared WGSL request function. Clang
+19 rejected address and thread sanitizers for wasm32-unknown-unknown before
+execution. This work covers a synchronous browser compute request and one
+device. Matched distribution, flat-stage clients, Jenkins publication and
+hosted qualification belong to the separate release process.

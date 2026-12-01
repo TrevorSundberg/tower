@@ -14,7 +14,7 @@ function header(size, fields) {
 // Standard ZIP, stored entries: no dependency, no compression memory spike.
 export function exportProject(project) {
   validateProject(project);
-  const {id, files, links, builtins, ...metadata} = project;
+  const {id, files, links, builtins, checkedShader, ...metadata} = project;
   const entries = [ ['.tower/project.json', encoder.encode(JSON.stringify({...metadata, order:files.map(f => f.path)}))],
     ...Object.entries(builtins).map(([name, text]) => ['.tower/' + name + '.tower', encoder.encode(text)]),
     ...files.map(f => [f.path, encoder.encode(f.text)]),
@@ -68,5 +68,5 @@ export async function importProject(blob) {
   const builtins = Object.fromEntries([...entries].filter(([path]) => path.startsWith('.tower/') && path.endsWith('.tower'))
     .map(([path, bytes]) => [path.slice(7, -6), decoder.decode(bytes)]));
   if (entries.size !== 1 + Object.keys(builtins).length + files.length + Object.keys(links).length) throw new Error('ZIP contains files absent from its manifest.');
-  return validateProject({...metadata, id:crypto.randomUUID(), files, links, builtins});
+  return validateProject({...metadata, checkedShader:undefined, id:crypto.randomUUID(), files, links, builtins});
 }
