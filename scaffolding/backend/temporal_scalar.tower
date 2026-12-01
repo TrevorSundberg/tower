@@ -55,6 +55,7 @@ struct TemporalLowering {
     origins: vector(BackendAssociation);
     allowed: vector(BackendAssociation);
     fields: vector(TemporalField);
+    private_accesses: vector(BackendAssociation);
     frame: void*;
 }
 
@@ -174,6 +175,63 @@ fn temporal_field_access(t: TemporalLowering*, instruction: void*, store: bool, 
     backend_require(t.backend, backend_associate(&t.allowed, instruction, instruction));
 }
 
+// Walk the uses of the address, never the uses of a value loaded through it.
+// A pointer read outside a live private link still needs the history hooks
+// when it is dereferenced. Field facts in the caller must survive every exit.
+fn temporal_bounded_uses(t: TemporalLowering*, value: void*, address: TemporalAddress): bool {
+    for (var use = LLVMGetFirstUse(value); use != null; use = LLVMGetNextUse(use)) {
+        var user = LLVMGetUser(use);
+        if LLVMIsAInstruction(user) == null { return false; }
+        var op = LLVMGetInstructionOpcode(user);
+        if op == TemporalGEP && LLVMGetOperand(user, 0) == value {
+            var step = temporal_address(t, user);
+            // temporal_address includes the full GEP chain from the root.
+            step.owner = address.owner;
+            if !temporal_within(t, step, 0) || !temporal_bounded_uses(t, user, step) { return false; }
+            continue;
+        }
+        if !(op == TemporalLoad && LLVMGetOperand(user, 0) == value)
+            && !(op == TemporalStore && LLVMGetOperand(user, 1) == value && LLVMGetOperand(user, 0) != value) { return false; }
+        var type = LLVMTypeOf(op == TemporalLoad ? user : LLVMGetOperand(user, 0));
+        var width = LLVMStoreSizeOfType(t.backend.layout, type);
+        if !temporal_within(t, address, width) { return false; }
+        foreach (var &field in &t.fields) {
+            if field.owner == address.owner && address.offset < field.offset + convert(u64, t.backend.pointer_bytes)
+                && field.offset < address.offset + width { return false; }
+        }
+        if !temporal_stack_address(value) && backend_find(&t.private_accesses, user) == null {
+            backend_require(t.backend, backend_associate(&t.private_accesses, user, user));
+            if backend_failed(t.backend) { return false; }
+        }
+    }
+    return true;
+}
+
+// A shared instruction can bypass history only when every invocation gives
+// its formal private storage. Check the extent and live fields separately at
+// each request. Other arguments keep their ordinary access classification.
+fn temporal_leaf_loan(t: TemporalLowering*, callee: void*, slot: u32, actual: TemporalAddress): bool {
+    for (var use = LLVMGetFirstUse(callee); use != null; use = LLVMGetNextUse(use)) {
+        var site = LLVMGetUser(use);
+        if LLVMIsAInstruction(site) == null || LLVMGetInstructionOpcode(site) != TemporalCall
+            || LLVMGetCalledValue(site) != callee { return false; }
+        var owner = LLVMGetOperand(site, slot);
+        if LLVMIsAInstruction(owner) == null || LLVMGetInstructionOpcode(owner) != TemporalAlloca { return false; }
+    }
+    var entry = LLVMGetFirstBasicBlock(callee);
+    for (var block = entry; block != null; block = LLVMGetNextBasicBlock(block)) {
+        for (var v = LLVMGetFirstInstruction(block); v != null; v = LLVMGetNextInstruction(v)) {
+            var op = LLVMGetInstructionOpcode(v);
+            if op == TemporalCall { return false; }
+            if op == TemporalAlloca {
+                var local = temporal_address(t, v);
+                if block != entry || !temporal_within(t, local, 1) || !temporal_bounded_uses(t, v, local) { return false; }
+            }
+        }
+    }
+    return temporal_bounded_uses(t, LLVMGetParam(callee, slot), actual);
+}
+
 fn temporal_check_block(t: TemporalLowering*, block: void*, entry: void*, borrowed: bool): void {
     for (var v = LLVMGetFirstInstruction(block); v != null && !backend_failed(t.backend); v = LLVMGetNextInstruction(v)) {
         var op = LLVMGetInstructionOpcode(v);
@@ -208,8 +266,17 @@ fn temporal_check_block(t: TemporalLowering*, block: void*, entry: void*, borrow
             var address = temporal_address(t, actual);
             if address.owner == null { continue; }
             var use = LLVMGetFirstUse(callee);
-            // A single direct call fixes each formal's origin. Other call sites
-            // could require recording the same instruction against guest bytes.
+            var defined = LLVMIsAFunction(callee) != null && LLVMIsDeclaration(callee) == 0
+                && LLVMGetLinkage(callee) == TemporalInternalLinkage;
+            if !borrowed && defined && (LLVMGetNextUse(use) != null || LLVMGetNextBasicBlock(LLVMGetFirstBasicBlock(callee)) != null) {
+                if address.owner != actual || LLVMGetInstructionParent(actual) != entry || !temporal_within(t, address, 1)
+                    || !temporal_leaf_loan(t, callee, i, address) {
+                    backend_fail(t.backend, "Temporal frame shared or branching private borrow requires bounded nonescaping leaf accesses");
+                    return;
+                }
+                backend_require(t.backend, backend_associate(&t.allowed, v, v));
+                continue;
+            }
             if borrowed || LLVMIsAFunction(callee) == null || LLVMIsDeclaration(callee) != 0
                 || LLVMGetLinkage(callee) != TemporalInternalLinkage || LLVMGetNextUse(use) != null
                 || LLVMGetNextBasicBlock(LLVMGetFirstBasicBlock(callee)) != null || !temporal_within(t, address, 1) {
@@ -306,7 +373,8 @@ fn temporal_access(t: TemporalLowering*, instruction: void*, store: bool): void 
         backend_fail(b, "Temporal scalar profile cannot trace volatile or atomic access");
         return;
     }
-    if temporal_stack_address(address) || (t.origins.length != 0 && temporal_address(t, address).owner != null) { return; }
+    if temporal_stack_address(address) || (t.origins.length != 0 && temporal_address(t, address).owner != null)
+        || backend_find(&t.private_accesses, instruction) != null { return; }
     var value = store ? LLVMGetOperand(instruction, 0) : instruction;
     var type = LLVMTypeOf(value);
     var kind = LLVMGetTypeKind(type);
@@ -447,6 +515,7 @@ fn temporal_scalar_lower(b: Backend*): bool {
     defer vector_dispose(&t.origins);
     defer vector_dispose(&t.allowed);
     defer vector_dispose(&t.fields);
+    defer vector_dispose(&t.private_accesses);
     if framed {
         for (var i: usize = 0; i < b.functions.length; i++) {
             var function = b.functions.data[i];

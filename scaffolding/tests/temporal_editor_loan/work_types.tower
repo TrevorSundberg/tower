@@ -1,0 +1,15 @@
+import tower;
+
+// Linux x64 layout of the two semantic job prefixes. The worker copies
+// named editor fields, leaving padding in the destination untouched.
+struct TypeInfo { kind: u32; depth: u32; identity: void*; flags: u32; }
+struct Editor {
+    offset: usize; length: usize; found: bool; kind: u32;
+    has_expected: bool; value_required: bool; require_pointer: bool; require_integer: bool;
+    current: void*; loops: usize; blocks: usize; type_info: TypeInfo; receiver: TypeInfo;
+    scope: void*; node: void*; module: void*;
+}
+struct Program { words: usize[17]; }
+struct Context { flags: usize; editor: Editor*; other: usize[2]; program: Program*; rest: usize[268]; }
+struct BodyJob { header: usize[6]; context: Context*; editor: Editor; }
+struct DeclarationJob { header: usize[9]; context: Context*; editor: Editor; }

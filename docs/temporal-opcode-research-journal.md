@@ -171242,6 +171242,139 @@ caller lifetimes and recorded input reads. The current change is source
 integration. The hosted compiler and installed SDK keep their existing
 build and qualification receipts.
 
+#### The editor borrow in both semantic workers
+
+Host 10, assignment `78cce23b-c097-4494-9502-502e6d9ca005`, qualified
+the call on Linux x64 at `10dfbda8e42ce9dd9add17c5518ef066251309df`.
+The predecessor archive (SHA-256 `680e3ab7053915deb4339066b78a99b7f515caea5d1e0b9582c281f6f11b39f8`),
+its four required members and its internal digest list verified. The parent
+reproduced the single-site, single-block refusal on the frozen kernel and
+on the new two-caller control.
+
+| Owner in the ordinary promoted semantics unit | Reached range and lifetime |
+| --- | --- |
+| Body work component on the body subject | The worker loads the shared context pointer at [48,56). The second argument addresses the embedded editor at [56,184). The job survives dispatch, join and coordinator publication. |
+| Declaration state component on the declaration node | The corresponding ranges are [72,80) and [80,208). The coordinator owns the component through the worker's return and reads the editor during publication. |
+| Worker stack | Each caller snapshots 2,184 context bytes and 136 program bytes and stores the private program address at context [32,40). Argument one borrows that invocation's context. The synchronous helper accesses context [8,16). |
+| Completion query | `completion_analyze` lends `q.editor` to the semantic context across `sem_run` and clears the binding on exit. The copy of this pointer into a worker context retains its referent. On the non-null path, ordinary lowering reads 22 named fields (113 bytes) into an invocation-local 128-byte temporary, writes those fields into the job, then redirects the worker's context. Editor padding is skipped. The helper copies embedded pointer values without dereferencing them. On null the helper returns after the context pointer test. |
+
+**Actual execution.** A separate Tower observer checked the shared-to-local
+editor binding before each call and the redirected or null binding on
+return. The single-worker typed-document and six completion requests from
+`editor_observation_trial` entered body null/non-null 5/15 times and
+declaration null/non-null 146/811 times. Each destination address had the
+offset above. Every non-null source equaled the active query's editor.
+The ordinary and observed executables produced the same 35,327-byte
+editor snapshot. These production jobs use ECS-owned memory. A framed
+caller must supply registered storage for the reached job and source
+bytes. The ordinary compiler service does not register its work components
+in a temporal frame. [Completion query](../scaffolding/compiler/completion.tower)
+· [Body](../scaffolding/compiler/semantic_body_work.tower)
+· [Declarations](../scaffolding/compiler/semantic_declarations.tower)
+
+**Implementation.** The frame backend checks all uses of an internal leaf
+definition before classifying a shared formal. Each call must pass an
+alloca in that argument slot. At each request the pass checks its own
+entry allocation, fixed extent and currently live pointer fields. Only
+constant byte derivations and in-range scalar memory uses may consume the
+borrow. Both reads and writes overlapping a live private link refuse.
+Callee stack temporaries undergo the same range and escape checks.
+A pass-local instruction list identifies proven private accesses during
+lowering. Reading a pointer through a private field does not grant private
+access to its referent. The existing hooks still record registered reads
+and writes in executed order. No runtime ABI or helper symbol participates
+in this decision. [Lowering](../scaffolding/backend/temporal_scalar.tower)
+
+**Differential and rollback controls.** The ordinary control's promoted
+helper matched the production definition byte for byte after normalizing
+the helper and temporary names (SHA-256 `b16f948f2cea13dd2cbad9134ae0c970c5bc76de4bbf032f9b3aca33af46b6a3`).
+At both job offsets the regression checked null and non-null results,
+every destination byte against ordinary execution, and every recorded
+address, width and direction. The null path had 291 accesses. The non-null
+path added 22 registered loads and 22 stores. Editing the source field
+reran only the non-null call. Changing to another registered editor or
+an unregistered editor refused strict repair and preserved the published
+state. Restoring the owner and changing the program succeeded. A fresh
+call with the last destination field crossing the region end rolled back
+the preceding writes, reads, access rows and call record. Five malformed
+borrow controls refused, including a later site's smaller owner and a
+private link at a field that was safe at the first site. The predecessor's
+two positive and ten negative controls kept their outcomes.
+[Regression](../scaffolding/tests/temporal_editor_loan/checks.tower)
+
+**Real boundary and edits.** A probe checked both complete entry blocks in
+the intact, newly promoted semantics module. It found the original
+program link, the allowed call, and three private accesses to context
+offset 8. Checking the prefix through the instruction immediately before
+each terminator succeeded. After the call the body worker computes the
+address at context +8 and the declaration worker computes context +24.
+Both refuse the first caller conditional branch while the program link
+is live (`br i1 %11` and `br i1 %19`). The independent full-unit CLI
+still refuses the guest function value at `library/work_pool.tower:111:125`.
+
+The ordinary retained builder and its separately instrumented service
+replayed the packet's 13 saves. Accepted saves matched the independent
+cold object and depfile, all 32 build objects, both service objects, full
+raw LLVM and the 99-file SDK. The script-import client passed for each
+distinct valid image. Both invalid cold SDK builds refused, and the live
+service withdrew products with the same diagnostics at 30:12 and 31:14.
+All 13 actual entry-count rows and all seven guard extracts matched the
+retained integration evidence. Changed valid saves entered 156 bodies
+and 129 lowerings with one link. Invalid saves entered 151 bodies with
+zero lowerings or links. The unchanged repeat entered neither kernel
+and linked once. The expression guard was 79903, the comment moved it to
+79960, and the same-width comment kept 79960 and avoided object emission.
+The initial base guard was 79908.
+
+**Cost.** Debian 12, Ryzen 5 9600X, six cores/twelve hardware threads,
+11.52 CPUs of quota, LLVM/Clang 19.1.7. The default-pin build used
+`playground/scripts/build_linux_x64.sh`, bootstrap `022e5350fc8a6682`,
+four setup lanes on CPUs 2–5 and a worktree-private sysroot. The clean
+parent and successor builds used the public pin with no override. Cold
+receipts and resident services used the same stock compiler and physical
+input paths. Timings held the host lock. Four untraced processes in
+parent/successor/successor/parent order each ran two warm nine-save
+cycles on CPU 2. Median cycle wall/CPU was 2.600/2.597 s on the parent
+and 2.606/2.603 s on the successor. Peak service HWM across processes
+was 145588/145648 KiB. The first comment in both arms charged 40614180
+world bytes, 133271 input bytes and 520427 product bytes. Previously
+accepted framed objects matched at one and four jobs, with build times
+of 0.11–0.13 s. There was no observed whole-unit work saving.
+
+The focused body-size experiment used the packet's 100000-edit sequence
+with every hundredth edit reaching the program. Both paths summed to
+54250000. Direct execution entered 100000 times and history reran 1000
+times. The new non-null shape used 2441 byte reads, 335 access rows,
+2769 versions and 2640 region bytes. Across four processes per arm, the
+direct executable took 1.21–1.58 ms and history took 8.51–9.20 ms,
+including process launch. GNU time rounded process CPU to 0.00 s.
+The smaller entry count did not offset recording and repair on this
+short operation.
+
+**Instrumentation and limits.** All 38 native temporal CTests passed.
+Backend-provider ASan and LLVM bounds runs each compiled and executed
+the control three times at each of jobs 1 and 4. The link maps name
+`runtime-allocate.o` and `tower_work_host.o`. ASan and TSan sites are
+present in the new proof. The bounds pass inserted no traps in these
+raw-pointer functions. One four-job compiler TSan launch completed.
+Three one-job launches and two four-job launches failed at the denied
+TSan personality operation. Guest ASan and bounds checks passed twice.
+Twelve PIE guest TSan launches failed at startup. Relinking the same
+instrumented guest objects without PIE yielded one pass after four
+startup failures. These runs cover the native frame profile. They do
+not establish whole-compiler UBSan coverage, browser execution or a
+parallel speedup. An early fixture hit a checked numeric conversion
+after the call. The final control retires the private program link and
+uses an ordinary conditional result to isolate the requested call. An
+early two-kernel checker retained the first diagnostic flag. Reinitializing
+its per-run error state let each kernel report independently. The observer
+link needed the driver object's runtime providers with its main symbol
+renamed. The packet carries the failed checks and final commands.
+
+A continuation at the caller branches needs a control-flow proof for
+the lifetime of the [32,40) link and its uses on successor paths. Full
+semantics-unit admission and savings on real saves remain open.
+
 #### Publisher replay of ordinary script prints
 
 The manager verified the ca59ef4a archive

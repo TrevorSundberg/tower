@@ -1,0 +1,22 @@
+import tower;
+import work_types;
+
+fn redirect(c: Context*, destination: Editor*): void {
+    if c.editor == null { return; }
+    *destination = *c.editor;
+    c.editor = destination;
+}
+
+fn visit(T: type, job: T*): usize {
+    var c: Context;
+    var program: Program;
+    copy(&c, job.context, sizeof(Context));
+    copy(&program, c.program, sizeof(Program));
+    c.program = &program;
+    redirect(&c, &job.editor);
+    c.program = null;
+    return program.words[0] + (c.editor == &job.editor ? 1 : 0);
+}
+
+export fn body(job: BodyJob*): usize { return visit(job); }
+export fn declaration(job: DeclarationJob*): usize { return visit(job); }
