@@ -174472,3 +174472,60 @@ Exercised the checked one-file example with the existing trace-capable Graph rea
 | catdogxy | Y2F0ZG9neHk= | 0 | 3 | empty | 877 |
 
 Even the no-op run enters the driver and visits the reuse guards. The compiler's stream-body source ranges exclude that machinery. Renderer verification on the newly built mapping exports belongs to release job 69ec8158. Public main e1b637f7 contains the merged implementation and #204 repair. GitHub Pages workflow 46647021572 finished preparation and skipped publishing. The HTTPS release receipt still reads 14917220.
+
+### Packaging and delivery check for submitted frame readbacks
+
+The source built at `520ed466` includes canonical main `62a9fdfc`. The
+four-file overlay on Pages `59d2fe1e` includes both worker bundles and
+their source maps. The manifest SHA-256 is
+`f8efc86de1089a090b558fb1ebca58f11f47067b60405697cf3bfa6ff6175463`.
+The stock catalog, installed Tower libraries and earlier provenance
+entries compared equal. Both maps contain the checked-in graphics import
+source byte for byte. The Tower asset packager was linked using the
+published pin, an object for its library entry, and the four required
+symbols from the host runtime. A direct executable build first lacked
+Clang and then produced a duplicate main. An unrestricted Pages history
+fetch was stopped and its private partial pack removed. A depth-one fetch
+of the exact Pages revision supplied the immutable assets.
+
+The standalone graphics editor on that Pages distribution ran the same
+Tower case, with one worker/device per Execute. Across 14 warm desktop
+samples per input, median click-to-idle was 108.25 → 108.97 ms for one
+frame and 108.54 → 109.08 ms for two. From first submit to device destruction
+the corresponding medians were 5.235 → 4.250 ms and 5.685 → 5.865 ms.
+Timing includes host and queue synchronization. Both mismatch orders and
+both success controls passed on desktop and Pixel 7 emulation. No physical
+phone was used.
+
+The existing `npm run test:deployment` passed on desktop and Pixel 7
+emulation for the four-file overlay, and separately for the integrated
+three-engine editor. The latter's 14 graphics cases passed again with
+screenshots and four additional cancellation repetitions passed. The
+newer main at `e1b637f7` changed the app, execution worker and compiler
+recording paths. Merge `54b39e68` retains the original tested source and
+the concurrent work. With its app, main worker, execution worker, graphics
+worker, target worker, index and CSS rebuilt over the same published
+reactors, the 14 graphics cases and the local deployment verifier passed
+again. Its execution/graphics worker hashes are fb333f41364f359e1bb1db66ba14386ebff7b02b1c485591b3a2fdd6087871e9
+and e9f7e990049cc6610d0fc01bb7f39c22152114f4308ea76c04add671a0aa54f1.
+The later main `6d15bbc4` adds a journal receipt. These checks exercise
+graphics; compilation and qualification of the concurrent recording
+reactors and image belong to their own release.
+
+On host 10 the focused command from playground was
+`node_modules/.bin/playwright test graphics-projects.spec.mjs --workers=1 -g 'frame readbacks|cancelling a two-frame|borrowed WebIDL'`
+with TOWER_TEST_URL set to the loopback site and the NVIDIA ICD selected.
+The initial and final HTTP receipts from the apex agreed. Each of the
+following live HTTP bodies matched the live manifest independently.
+
+| Installed asset | Live SHA-256 at 14917220 | Qualified Pages overlay at 520ed466 |
+| --- | --- | --- |
+| gpu.tower | 8e0d41f3d99ad8a9d7686867ffa91416cfd68d4dbad08c897cd24e176509472c | 47aab633a07f2dba29230ce52f519b8e11b08460819ab85af97b275e9cebec5f |
+| providers/webgpu_browser.tower | 3c4756087d0999ba60ce35fb44c904e9e06578be353cf9842d5fb2bc50078f67 | f6cfb678a54ae6c5959b6a0f659e3431b51d9dfead35ac892ff06a028e252d90 |
+| execution-worker.js | 0f6a46410188d7cb479f3d7680a340ae08872592359983b6068ea0bbc507272c | b0ab01a7138d2b764803bd8428ef1644087b7410dd82fd60c94ef356dcf61e2a |
+| graphics-worker.js | 4c1c3efdb62f5dfc227a07df93b500df1438954479f3eab0f2f3e82aa74c1ef6 | 6bde2d227b1cd48837b837775c4238c8639671dfc4bf99243e05dbe2e9223b54 |
+
+The live provider still lacks the scissor import. The hosted verifier and
+scissor edit await delivery. Packet e2f3b057 contains the incremental
+source bundle, small Tower case, matched timings, test commands, worker
+traces, asset digests and local deployment reports for manager publication.
