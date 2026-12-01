@@ -170855,3 +170855,11 @@ The default stdin is `catdogx`. The fare and byte-inspector examples
 have left the picker. This release check verifies delivery. Interactive
 stdin edits and selective execution counts remain covered by their
 existing browser assignments. [Served catalog](https://tower-lang.org/examples.json).
+
+Using Node with the deployed Graph reactor and manifest-verified sources,
+three fresh executions encoded `catdogx` as `Y2F0ZG9neA==`, `catdogxy`
+as `Y2F0ZG9neHk=`, and empty stdin as empty stdout. In this revision
+Base64 has runtime `program`. The input handler saves the edit and
+schedules a new execution. The coordinator recorded the build 180 repair
+as superseded after receiving its worker report and verifying the five
+members of evidence archive `8e8f7f36…`.
