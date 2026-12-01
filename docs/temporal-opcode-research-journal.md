@@ -180177,3 +180177,19 @@ The resident fixture consumes pinned graphics stages. An application that
 feeds newly selected vertex and fragment symbols through this constructor
 still needs an end-to-end run. ARM object production from a bound symbol
 and Playground edit/reopen remain separate qualification work.
+
+### Focused verification for the existing Jenkins 220 repair
+
+Repair `1c3f5d32-1bef-466d-880d-231f651db975` remains open. On source `914ec6205`, Playwright discovery matched the ten (file, title, device) entries in the Jenkins failure summary for `b296f7397`. Two cases exercise the bound-color project switch, four exercise Graph source selection and four exercise two separated stdin edits. The selector corrections landed in `5a5731298`. The Base64 reuse assertions landed in `67f489647`. The native CTest and retired-frame worker returns already have accepted reviews at `3d70558de` and `914ec6205`.
+
+The manager decoded the four `bracketed-stdin.json` attachments in slot 4's `integrated-spec.json` (receipt `48354f91`). Every profile recorded five entered groups on cold execution, two entered and three reused after changing the first and last groups, zero entered on an unchanged input, and two entered after reversing the edit. The three reused groups each had one source decoration for the alphabet binding. The test checks the actual source ranges and rejects encoder arithmetic on those groups. All three backends had the same entered/reused counts and stdout on each edit. The integrated Playwright report recorded eight Base64 passes, zero skips and zero retries in 66.723 s. The two bound-color profiles passed in the separate qualification at `5a5731298`.
+
+For the worker with the matching site and compiler assets, run these commands from `playground` on the same pinned checkout. The first selects one desktop case from each failure site. The second selects the exact ten Jenkins cases.
+
+```sh
+files='/(graphics-projects|source-trace)\.spec\.mjs$'
+npm run test:browser -- "$files" --project=desktop -g 'the stock bound-color draw keeps|bundled Graph highlights reached Base64 arms|bundled Base64 reuses each group between two stdin edits' --reporter=list
+npm run test:browser -- "$files" -g 'the stock bound-color draw keeps|Graph highlights reached Base64 arms|Base64 reuses each group between two stdin edits' --reporter=list
+```
+
+The manager verified selection with `--list`. A combined ten-case execution and a complete Jenkins result on a containing revision are outstanding. This repair keeps its existing queue ID.
