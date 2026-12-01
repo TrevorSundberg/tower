@@ -168927,3 +168927,66 @@ inherited blobs retained their parent Git identities. The resulting manifest
 has SHA-256 `27497101927aa61f44016a6ecdee6cb2f8129971f01f1d00c41f3b7eeb34b934`.
 The loopback measurements above describe these qualified files. The public
 build receipt before publication identified `ff602f76`.
+
+### Following the checked interpreter sibling across a browser import edit
+
+Host 2, assignment 3bb9a793, froze source at ff602f76 and restored the
+895-source compiler project from Pages 7248db2d. The producer archive and all
+ten required members passed their manifest checks. The 207 Pages asset checks
+passed and the three stock reactor digests reproduced. The ordinary editor
+runs use the producer's reader transport. The new Tower observation points
+record individual entries to semantic_body_kernel and semantic_lowering_kernel,
+resolved lexical operands, declaration queries, the published Foundation body
+and its first backend function-index read. Selection by function name only
+controls logging. The input revision and raw IR guards still control reuse.
+
+The selected sibling ix_queue lies after ix_binary_scalar in the imported
+interpreter source. On the four-lane same-width comment its definition in
+the interpreter unit was [160895,161055), at module base 115019. Actual
+lookups linked both uses of node to its parameter. The callee declaration
+query selected ix_schedule. The 47-byte insertion moved the definition to
+[160942,161102) and both uses still resolved in the successor graph. The
+first backend_execution_functions scan received the new function entity,
+body and root. Both subjects entered Body and Lower once per reporting
+reader on each accepted genuine edit observed here. On exact repeat the
+resident interpreter reused both function entities. The fresh evaluation
+unit still ran its kernels. No default distribution change is involved.
+
+The query IDs observed during checking are consumed by the current ticket.
+sem_context_dispose destroys that graph before the checked BackendSource
+program reaches the backend. Its function still contains direct entity
+bindings and assembled spans. A changed input drops the program, disposes
+its vectors and releases its root before constructing the successor.
+The missing operation is publishing and validating a cross-revision body
+receipt for those operands and their owners. The small compiler-entry
+reproducer prepends one line to an import. It emits an identical object.
+The old position then resolves to line 5, column 17 and the correct
+declaration resolves to line 8, column 1.
+
+The frozen TemporalHistory refused a recorded load of the actual live
+Foundation flag outside its registered allocation. A separate owned scalar
+copy let the recorder reuse the exported/external predicate and repair a
+start word. On the full editor insertion its two regions made three accesses
+and only the position reader reran. Resolving old position 160895 through
+the new module map gave line 1265, column 60. The fresh checked position
+160942 gave the declaration at line 1270, column 1. Both ordinary function
+kernels still ran. The 25 ordered sibling operation-span/binding records
+matched after accounting for the move. Changing the left XOR operand to y
+bound both operands to one parameter, emitted both reader objects, entered
+three links and changed both guest results to 0. XOR to OR gave 7. A bad
+operand at byte 37408 produced no candidate. Repair matched the cold build.
+
+On the Intel Core Ultra 9 285K, CPUs 0–3, the one/four-lane same-width
+comment clicks took 2128/1443 ms, 4.33/4.43 CPU seconds and
+2179208/2281396 KiB peak summed browser RSS. For the insertion the
+corresponding figures were 6588/5465 ms, 12.86/12.53 CPU seconds and
+2976552/3174312 KiB. Each cell is one traced observation. Cancellation
+retired both workers and immediate recovery matched cold. All 24 accepted
+measured rows matched 25 named objects, two raw IR texts and guard lists,
+three reactors and both guests at their own width. Two refusals and one
+cancellation completed the ledger. Browser sanitizers and mobile memory
+were outside this run. See the [Tower patches, fixtures, transport commands
+and report](evidence/browser_checked_body_3bb9a793.tar.gz). Raw JSON lines,
+both diagnostic generators, emitted products, failed experiments and the
+source bundle are in the assignment archive. The public compiler and worker
+sources retain their existing implementations.
