@@ -174748,3 +174748,95 @@ source receipts, the raw Graph control, per-invocation decorations, the
 two rebuilt reactors and the regression. This follow-up changes tests
 and the journal only. The runtime, allocation and performance evidence
 remains attached to the executable source identified above.
+
+### Native Graph and LLVM qualification of the #193 conditional arms
+
+Host 10 rebuilt the semantic unit from `64e99ddb` and `e5a337e7` with
+the same verified Linux x64 pin (`022e5350…`). The source diff moves four
+calls to `sem_lift_span`. The remaining native units were built once from
+their common source. Both local CLI executables use the Linux pthread
+transport, production allocator and Debian LLVM 19.1.7. Their SHA-256
+prefixes in revision order are `63b01870` and `a91161e9`. The focused
+link uses the repository's native target registry for X86, AArch64 and
+WebAssembly. The assignment packet contains the full hashes, depfiles,
+link maps, build commands and executables.
+
+For the single Linux x64 interpreter unit, the pin and fixed compiler
+produced identical optimized IR (1,208,545 bytes) and objects (127,488
+bytes). The earlier rebuild reproduced the differing object and the sole
+LLVM difference at line 14115 in `ix_print_value`. The live module map
+contained 52 entries. Entry 29, `library/float_text.tower`, started at
+108504. The earlier compiler emitted 119320, local 10816 at
+`convert(i32, count)`. The fixed compiler and pin emitted 118190, local
+9686 at the opening brace of `float_text`. The packet retains all three
+pairs, the original discovery depfile from this run and the exact source
+bytes. Each file length and intervening LF was checked against the map.
+
+Equivalent compact fixtures used an exported value function and an
+exported void function with nested conditional expressions. In the real
+`tw_exec_create_target`, `tw_exec_trace_enable`, `tw_exec_step` and
+`tw_exec_trace` path, the arm library started at byte 20640 and each
+entry at 21062. At eight-byte guest width the outer true case printed
+11/11/44 (53 steps), the nested false case 33/33/66 (59), and the nested
+true conversion of 37 printed 22/15/37 (66). Reaching the out-of-range
+conversion in the value or void case produced the numeric diagnostic and
+empty output at steps 19 and 15 respectively. All ten before/after
+traces had zero omissions. Every nonempty row interval resolved into the
+saved guest bytes. The selected predicate and body slices, exact branch
+counts, complete call lists and printed bytes agreed with the expected
+arms. The three successful native LLVM guests printed the same bytes;
+both failing native guests exited 1 with the numeric diagnostic on all
+three emitters. The compact value/void guards carried 20867/21018 before
+and 20824/20983 after. Graph error offsets agreed. All five fixed entry
+objects and optimized IR files matched the pin byte for byte.
+
+The existing IDE source trace test checks statement branches. The added
+Tower regression checks a reached numeric guard in each kind of conditional
+expression. It locates the function body on the checked call, checks the
+guard offset and selected arm bounds, and rejects an extra call, effect or
+branch hit. The complete edited IDE unit compiled, and a native test driver
+invoked the new check independently at four- and eight-byte guest widths.
+Both cases failed on the earlier lowering and passed on the fixed lowering
+at both widths. The host qualification uses equivalent compact inputs.
+The historical handoff packet delivered to slot 9 was unavailable here.
+
+The ordinary CLI compiled frozen inputs in fresh processes with warm
+filesystem caches, one process at a time under both host timing locks.
+An observation-only link registered the existing `SemanticLowering`
+observer on the request world. Wall and process CPU clocks bracketed
+each lowering pump. Six measured pairs followed one warm-up pair per
+selection, alternating run order. Each measured IR and object had to
+match its revision's unobserved output. The host had a Ryzen 5 9600X,
+six cores, 12 hardware threads, affinity 0–11 and an 11.52-CPU quota.
+The target was `x86_64-pc-linux-gnu` with normal LLVM optimization.
+
+| Input and jobs | Lowering wall ms, before / fixed | Lowering CPU ms, before / fixed | Process wall s, before / fixed | Process CPU s, before / fixed | Peak RSS KiB, before / fixed |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Compact, 1 | 0.031 / 0.031 | 0.030 / 0.029 | 0.11 / 0.11 | 0.11 / 0.10 | 86310 / 86486 |
+| Compact, 4 | 0.028 / 0.037 | 0.050 / 0.063 | 0.12 / 0.12 | 0.13 / 0.13 | 91322 / 91282 |
+| Interpreter, 1 | 40.99 / 41.24 | 40.99 / 41.24 | 1.44 / 1.44 | 1.435 / 1.435 | 265418 / 265354 |
+| Interpreter, 4 | 24.71 / 24.83 | 49.99 / 50.13 | 1.320 / 1.325 | 1.51 / 1.51 | 274100 / 274012 |
+
+A second 24-pair compact run at four workers measured median lowering
+wall 28.65/29.33 µs and CPU 47.93/50.28 µs. Wall samples ranged from
+26.82–49.37 µs before and 27.74–36.44 µs after. The initial nine-microsecond
+difference did not recur at that magnitude. The clocks cover the complete
+lowering pumps, including dispatch and joins. A separate one-worker link
+using the repository's single-owner counting allocator and portable
+serial transport observed exactly 131 allocation calls across the two
+compact lowering pumps, and 65,983 across the four interpreter pumps,
+on each revision. Both serial counting links reproduced their production
+IR and object bytes.
+
+LLVM AddressSanitizer instrumented the fixed semantics object, including
+`sem_lift_value`. The ordinary native CLI compiled the compact library
+at jobs 1 and 4 with identical expected raw IR and empty sanitizer logs.
+The link map identifies `memory_runtime` and `work_linux`; these objects
+and LLVM were uninstrumented. The repository's thread pass instrumented
+the same function. The TSan runtime stopped during startup on its address
+layout check, before the workload ran. UBSan coverage is unavailable in
+this Tower IR instrumentation tool. The preliminary Graph driver also
+exposed its own null-budget dereference after emitting its trace. The
+corrected driver checks for an optional budget and completed with the
+expected statuses. The full bootstrap gate and hosted Graph acceptance
+belong to their separate assignments.

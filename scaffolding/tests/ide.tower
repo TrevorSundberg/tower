@@ -383,6 +383,34 @@ fn ide_test_source_trace(width: u32): bool {
     return branch == 1 && t.calls.data[1].occurrence == 1 && t.calls.data[1].output_end == 2;
 }
 
+// A generated conversion guard inherits the function block's offset. The
+// debugger still needs the selected expression's complete byte interval.
+fn ide_test_arm_guard(width: u32, source: u8*, before_arm: u8*, arm: u8*): bool {
+    var handle = ide_test_compile(source, width);
+    defer tw_exec_destroy(handle);
+    if !tw_exec_trace_enable(handle, 1, 64) { return false; }
+    var result = tw_exec_step(handle, 10000);
+    var session = ide_execution(handle);
+    var trace = session.machine.trace;
+    if !session.machine.failed || !ide_test_contains(result, "Numeric conversion out of range")
+        || !ide_test_contains(result, "\"outputBytes\":[]") || trace.omitted != 0 || trace.calls.length != 2 { return false; }
+    var body = sem_get(trace.calls.data[1].function).body;
+    var brace = sem_get(body).start;
+    if session.machine.error_offset != brace { return false; }
+    var selected = brace + ide_length(before_arm);
+    var hits: u64 = 0;
+    for (var i: usize = 0; i < trace.rows.length; ++i) {
+        var row = &trace.rows.data[i];
+        if row.event == IMTraceEvent.TraceOtherwise { return false; }
+        if row.event == IMTraceEvent.TraceTaken {
+            var span = sem_get(sem_get(row.node).body);
+            if row.invocation != 2 || span.start != selected || span.end != selected + ide_length(arm) { return false; }
+            hits += row.count;
+        }
+    }
+    return hits == 1;
+}
+
 fn ide_test_requests(): u32 {
     var i: usize = 0;
     var nodes: usize = 0;
@@ -530,6 +558,10 @@ export fn ide_tests(): u32 {
     widths[1] = 8;
     for(var i: usize = 0; i < sizeof(decltype(widths)) / sizeof(u32); i++) {
         if !ide_test_source_trace(widths[i]) { return 111; }
+        if !ide_test_arm_guard(widths[i], "import tower; fn choose(flag: bool, n: u32): i32 { return flag ? convert(i32, n) - 1 : 7; } print(choose(true, 4294967295));",
+            "{ return flag ? ", "convert(i32, n) - 1") { return 112; }
+        if !ide_test_arm_guard(widths[i], "import tower; fn sink(n: i32): void { print(n); } fn choose(flag: bool, n: u32): void { flag ? sink(convert(i32, n)) : sink(7); } choose(true, 4294967295);",
+            "{ flag ? ", "sink(convert(i32, n))") { return 113; }
         var resource = ide_test_resource_width(widths[i]);
         if resource != IdeResourceCheck.Passed { return convert(u32, resource); }
     }
