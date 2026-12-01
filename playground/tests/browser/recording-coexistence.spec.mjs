@@ -1,5 +1,6 @@
 import {readFile} from 'node:fs/promises';
 import {test, expect} from './worker-lifecycle.mjs';
+import {outputText} from './output-text.mjs';
 import {savedProject, revealDiagnostics} from './project-helpers.mjs';
 import {exportProject} from '../../src/project-archive.mjs';
 import {newProject} from '../../src/projects.mjs';
@@ -81,7 +82,11 @@ test('editing an imported helper replays only rows that called it', async ({page
     await revealDiagnostics(page);
   };
   await check('10\n21\n7\n9\n',[1,5,1]);
+  const originalFoundation = await outputText(page,'core-instructions');
   await edit('imports/dormant.tower','x + 7','x + 5');
+  // The unchanged stdout could still belong to file selection before the edit.
+  await expect.poll(() => outputText(page,'core-instructions')).not.toBe(originalFoundation);
+  await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
   await check('10\n21\n7\n9\n',[0,0,0]);
   await edit('imports/bonus.tower','x + 2','x + 4');
   await check('10\n21\n9\n9\n',[0,5,0]);

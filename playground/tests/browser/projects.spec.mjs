@@ -113,16 +113,22 @@ test('downloaded Base64 artifacts run on the ordinary host ABI', async ({page,re
   const result = await executeWasm({wasm,signatures},undefined,{stdin:input});
   expect(result).toMatchObject({status:'done',output:expected});
   const binary = await bytes('fast-download');
+  const foundation = await outputText(page,'core-instructions');
   const {builtins} = await savedProject(page);
   const host = await loadTower(await (await request.get('/tower.wasm')).body(),undefined,builtins.foundation,undefined,builtins.bedrock,{tower:builtins.tower,builtins});
-  const handle = host.loadBytecode(binary);
+  function check(handle) {
+    try {
+      host.setStdin(handle,input);
+      let run, output='';
+      do { run=host.execute(handle,10000); output+=run.output; } while(run.status==='executing');
+      expect(run.status).toBe('done'); expect(output).toBe(expected);
+    } finally { host.destroyExecution(handle); }
+  }
   try {
-    host.setStdin(handle,input);
-    let run, output='';
-    do { run=host.execute(handle,10000); output+=run.output; } while(run.status==='executing');
-    expect(run.status).toBe('done'); expect(output).toBe(expected);
-  } finally { host.destroyExecution(handle); }
-  await info.attach('downloaded-abi.json',{body:JSON.stringify({imports,input,expected,wasm:wasm.length,bytecode:binary.length}),contentType:'application/json'});
+    check(host.compile(foundation,{pointerBytes:4}));
+    check(host.loadBytecode(binary));
+  } finally { host.close(); }
+  await info.attach('downloaded-abi.json',{body:JSON.stringify({imports,input,expected,wasm:wasm.length,bytecode:binary.length,foundationBytes:Buffer.byteLength(foundation)}),contentType:'application/json'});
 });
 
 test('sparse writes retain their order and skip the untaken arm',async({page},info)=>{
