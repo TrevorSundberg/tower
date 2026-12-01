@@ -1,0 +1,8 @@
+import tower;
+import ..examples.vulkan_generated_draw.vertex_desktop;
+import ..examples.vulkan_generated_draw.transition_report;
+
+// This observer has its own CRT declarations and uses only desktop pixels.
+export fn perspective_desktop(path: u8*, x: i32, y: i32, width: i32, height: i32, scaled: bool): i32 {
+    return capture_vertex_client(path, x, y, width, height, false, scaled ? ProbeCase.ThreeQuarter : ProbeCase.Perspective);
+}

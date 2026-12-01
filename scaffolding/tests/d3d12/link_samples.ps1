@@ -3,8 +3,9 @@
 function NinjaPath([string]$path) {
     $path.Replace('$','$$').Replace(':','$:').Replace(' ','$ ')
 }
-function Link-Samples([string[]]$Names, [string]$Provider, [string]$RuntimeObject, [string]$Linker) {
-    $libs = foreach ($lib in 'd3d12.lib','dxgi.lib','version.lib','kernel32.lib','ucrt.lib','libvcruntime.lib','libcmt.lib') {
+function Link-Samples([string[]]$Names, [string[]]$Provider, [string]$RuntimeObject, [string]$Linker, [string[]]$ExtraLibraries = @()) {
+    $libraries = @('d3d12.lib','dxgi.lib','version.lib','kernel32.lib','ucrt.lib','libvcruntime.lib','libcmt.lib') + $ExtraLibraries
+    $libs = foreach ($lib in $libraries) {
         $path = $env:LIB.Split(';') | Where-Object { $_ } | ForEach-Object { Join-Path $_ $lib } |
             Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
         if (!$path) { throw "Missing $lib in LIB" }
@@ -22,7 +23,7 @@ function Link-Samples([string[]]$Names, [string]$Provider, [string]$RuntimeObjec
     if ($LASTEXITCODE) { throw 'D3D12 sample link failed' }
 }
 
-function Check-SampleLinkInputs([string]$Name, [string]$Provider, [string]$RuntimeObject) {
+function Check-SampleLinkInputs([string]$Name, [string[]]$Provider, [string]$RuntimeObject, [string[]]$ExtraLibraries = @()) {
     function LinkInputs {
         $query = & ninja -f samples.ninja -t query "$Name.exe"
         if ($LASTEXITCODE) { throw "Unable to read the link inputs for $Name" }
@@ -41,10 +42,11 @@ function Check-SampleLinkInputs([string]$Name, [string]$Provider, [string]$Runti
         $libs = @(LinkInputs | Where-Object Extension -eq '.lib')
         foreach ($lib in $libs) { Copy-Item -LiteralPath $lib.FullName -Destination $sdk.FullName }
         $env:LIB = "$($sdk.FullName);$oldLib"
-        Link-Samples @($Name) $Provider $RuntimeObject 'link.exe'
+        Link-Samples @($Name) $Provider $RuntimeObject 'link.exe' $ExtraLibraries
         $inputs = @(LinkInputs)
-        $expected = "$Name.obj",(Split-Path -Leaf $Provider),(Split-Path -Leaf $RuntimeObject),'runtime-windows-x64.ll',
-                    'd3d12.lib','dxgi.lib','version.lib','kernel32.lib','ucrt.lib','libvcruntime.lib','libcmt.lib'
+        $expected = @("$Name.obj",(Split-Path -Leaf $RuntimeObject),'runtime-windows-x64.ll',
+                    'd3d12.lib','dxgi.lib','version.lib','kernel32.lib','ucrt.lib','libvcruntime.lib','libcmt.lib') +
+                    @($Provider | ForEach-Object { Split-Path -Leaf $_ }) + $ExtraLibraries
         if (Compare-Object $expected $inputs.Name) { throw "Unexpected link inputs for $Name" }
         foreach ($file in $inputs) {
             if ($file.Extension -eq '.lib' -and $file.Directory.FullName -ne $sdk.FullName) { throw "Unisolated SDK input: $file" }
@@ -60,7 +62,7 @@ function Check-SampleLinkInputs([string]$Name, [string]$Provider, [string]$Runti
         }
     } finally {
         $env:LIB = $oldLib
-        Link-Samples @($Name) $Provider $RuntimeObject 'link.exe'
+        Link-Samples @($Name) $Provider $RuntimeObject 'link.exe' $ExtraLibraries
         Remove-Item -LiteralPath $sdk.FullName -Recurse -Force
     }
 }

@@ -84,5 +84,33 @@ foreach ($pair in @(@('restored','original'),@('wrong_reference','three_quarters
 }
 
 if ($CheckLinkInputs) {
-    Check-SampleLinkInputs 'perspective' 'perspective_provider.obj' '../d3d12_runtime.obj'
+    Check-SampleLinkInputs 'perspective' @('perspective_provider.obj') '../d3d12_runtime.obj'
+}
+$windowProvider = @('window_provider.obj','perspective_desktop.obj')
+$windowLibraries = @('user32.lib','gdi32.lib')
+Link-Samples @('perspective_window') $windowProvider '../d3d12_runtime.obj' 'link.exe' $windowLibraries
+if ($CheckLinkInputs) {
+    Check-SampleLinkInputs 'perspective_window' $windowProvider '../d3d12_runtime.obj' $windowLibraries
+}
+$phases = 'original','scaled','large_original','large_scaled','restored'
+foreach ($phase in $phases) {
+    foreach ($extension in 'rgba','bgrx') {
+        $path = "$captures/window_$phase.$extension"
+        if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path }
+    }
+}
+& ./perspective_window.exe > "$captures/window.log"
+$status = $LASTEXITCODE
+Get-Content "$captures/window.log"
+if ($status) { throw "Window run failed on $Adapter (exit $status)" }
+foreach ($phase in $phases) {
+    $size = if ($phase -like 'large_*') { 96*48*4 } else { 64*32*4 }
+    foreach ($extension in 'rgba','bgrx') {
+        if ((Get-Item "$captures/window_$phase.$extension").Length -ne $size) { throw "Incorrect $phase $extension length" }
+    }
+}
+foreach ($pair in @(@('window_original','original'),@('window_scaled','three_quarters'),@('window_restored','original'))) {
+    if ((Get-FileHash "$captures/$($pair[0]).rgba").Hash -ne (Get-FileHash "$captures/$($pair[1]).rgba").Hash) {
+        throw "$($pair[0]) backbuffer differs from its offscreen control"
+    }
 }

@@ -309,6 +309,28 @@ including alpha and exact red at (13,6), (17,7), (10,11) and (13,13). The reds
 must be 29/60/34/58 or 22/45/26/44 respectively. A control must reject the
 three-quarter capture under the original oracle. [Pixel oracle](../../../examples/shader_vertex_color/window_reference.tower)
 
+The same PowerShell check also links a Win32 swapchain host. It calls the
+unchanged guest five times on one visible HWND and direct queue. At 64×32
+and 96×48 it draws both FXC packages, then restores 64×32 and the original
+fragment. Each call obtains the current DXGI buffer, checks its resource
+description against the client, draws into its RTV and copies the active
+RGBA rows before returning it to PRESENT. The frame fence precedes the map
+and release. After Present the host signals a second, monotonically increasing
+queue fence and checks completion before the next draw or resize. The host
+requires S_OK from Present and ResizeBuffers. The
+scaled backbuffer must fail the original oracle at each size.
+
+Run the same preparation and PowerShell commands above on an **interactive
+Windows desktop** with the window unobstructed. The five
+`captures/window_*.rgba` files contain fenced backbuffer pixels. The matching
+`.bgrx` files come from a top-down desktop BitBlt after Present. The observer
+retries while composition catches up and checks every RGB pixel against the
+same rational reference. Its fourth byte is reserved. The log records the
+selected adapter, buffer index, client and resource dimensions, footprint
+pitch, fence value, HRESULTs and pixel checks. These desktop captures cover
+the OS-visible client. Physical scanout requires an independent observation
+of the display output.
+
 ## Pinned DXIL count dispatch
 
 The Windows tooling job links a separate guest for the precompiled

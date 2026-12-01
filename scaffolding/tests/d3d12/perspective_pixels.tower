@@ -1,19 +1,19 @@
 import tower;
-import ..examples.shader_vertex_color.raster_oracle;
 import ..examples.shader_vertex_color.window_reference;
 extern fn puts(text: u8*): i32;
 
-// The 64-pixel target has one tightly packed 256-byte D3D12 footprint row.
-fn perspective_pixels_match(data: u32*, quarters: u64): bool {
+fn perspective_pixels_match(data: u32*, width: u32, height: u32, stride: usize, quarters: u64): bool {
     var counts: WindowPixelCounts = default;
-    var rgb: u32[VertexReferenceWidth];
-    for (var y: u32 = 0; y < VertexReferenceHeight; y++) {
-        for (var x: u32 = 0; x < VertexReferenceWidth; x++) {
-            var pixel = data[y * VertexReferenceWidth + x];
+    var rgb = alloc(u32, convert(usize, width));
+    if rgb == null { puts("Cannot allocate oracle row"); return false; }
+    defer free(rgb);
+    for (var y: u32 = 0; y < height; y++) {
+        for (var x: u32 = 0; x < width; x++) {
+            var pixel = data[convert(usize, y) * stride + convert(usize, x)];
             if pixel >> 24 != 255 { puts("Incorrect perspective alpha"); return false; }
             rgb[x] = pixel & 16777215;
         }
-        if !check_window_row_scaled(&rgb[0], y, VertexReferenceWidth, VertexReferenceHeight, false, quarters, &counts) {
+        if !check_window_row_scaled(&rgb[0], y, width, height, false, quarters, &counts) {
             return false;
         }
     }

@@ -5,7 +5,7 @@ import sample_assets;
 import library.graphics.d3d12.descriptors;
 import library.graphics.d3d12.device;
 import library.graphics.d3d12.raw_device;
-import library.graphics.d3d12.frame;
+import library.graphics.d3d12.frame_commands;
 
 extern fn strcmp(a: u8*, b: u8*): i32;
 extern fn GetEnvironmentVariableA(name: u8*, value: u8*, capacity: u32): u32;

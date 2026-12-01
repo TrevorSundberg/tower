@@ -4,6 +4,7 @@ import sample_assets;
 import count_asset;
 import library.graphics.gpu;
 import library.graphics.d3d12.frame;
+import library.graphics.d3d12.frame_commands;
 import library.graphics.d3d12.frame_binding;
 import library.graphics.vulkan.readback_oracle;
 import library.graphics.vulkan.readback_rows;

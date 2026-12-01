@@ -7,7 +7,8 @@ struct ID3D12ResourceVtbl {
     inherited: usize[8];
     Map: function(i32, ID3D12Resource*, u32, D3D12Range*, void**);
     Unmap: function(void, ID3D12Resource*, u32, D3D12Range*);
-    get_desc: usize;
+    // Win64 COM struct return uses caller storage immediately after this.
+    GetDesc: function(D3D12ResourceDesc*, ID3D12Resource*, D3D12ResourceDesc*);
     GetGPUVirtualAddress: function(u64, ID3D12Resource*);
 }
 // Transition member of the SDK barrier union. Other interpretations require
