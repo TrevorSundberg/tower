@@ -170806,3 +170806,15 @@ No Tower UBSan profile was available. This exercise covers the stock Linux
 x64 target and one-argument scalar results under the same session
 profile. Broader value shapes, portable targets and in-flight cancellation
 remain outside this evidence.
+
+The manager checked the 5,053 indexed evidence files in archive
+`352267c783d66bd431fb45f18c2c26d4b3071d9062aa490f8d4ebaa7c0c30971`.
+Across direct and retained requests at both widths, the ten successful
+revisions matched the fresh executable, both objects, both Foundation
+texts and stdout byte-for-byte. The rejected revision withdrew all four
+unit products and matched the fresh diagnostic after path normalization.
+Executing the 20 retained Linux guests independently reproduced the
+expected output at both widths. The raw samples reproduce the reported
+six-pair edit medians. The public fixture exercises these edits with
+ordinary clients. The measured skip requires the experimental retained
+client in the assignment bundle.
