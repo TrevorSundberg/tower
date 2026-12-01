@@ -175456,3 +175456,77 @@ The manager checked the modified JavaScript modules and browser tests with Node 
 The deployed-label report 5d6496d0 has 244 matching indexed files. The earlier one-file Base64 qualification 46d56878 and bootstrap repair 5fb5a2fb retain their previous decisions. HTTPS still returned 1491722084cf3ed8a3b8a26d367b996049080163 during this review. Hosted verification of the new editor requires a containing Jenkins release. The interrupted scope-lookup checkpoint 55d7889835ec was fetched through its advertised Git ref. Its journal records setup only. Job efac4ed8 resumes the original workspace to recover the untracked fixtures and measure the actual consumer after disposal.
 
 Before pushing, the publisher integrated concurrent editable shader changes at 7ab5003b, preserving both journal histories. With those changes the same two Node suites passed all 19 cases. The staged Pages ref advanced independently to ebd8821f for the shader gallery. Its Graph reactors and worker bundles have different digests from the host 9 overlay based on 75a47796. The matched editor release must preserve the gallery when integrating the Graph changes.
+
+### First-edit objects for the shipped 925-file compiler, host 9
+
+Assignment `c69a4683` tested the checker and one-file Base64 release on the
+containing published main `22852e25`. Pages `75a47796` inherits its recipe
+and reactors from the Base64 release, its build worker from `4073e000`, and
+four newer GPU worker assets from the subsequent readback publication. The
+required predecessor evidence and both named members matched their SHA-256
+receipts. Its 924-file index key begins `b348eb36`.
+
+An isolated Git export of `4073e000` supplied the production build scripts,
+worker sources and asset packager. The 154 parent asset digests verified
+before staging. The full build used the parent's exact recipe, compiler
+reactors, script runtimes, target inputs and compiler support files, the
+lockfile dependencies and both LLVM notices from the pinned submodule.
+On Debian 12 the unprivileged host toolchain used PRoot and Debian LLVM
+19.1.7. The checked-in bootstrap built the host packager. With compiler
+and packager overrides unset, `TOWER_REQUIRE_THREADS=1 TOWER_REQUIRE_BACKENDS=1
+npm run build --prefix playground` took 27.52 s wall, 7.73 s user and 3.80 s
+system, with 222,984 KiB maximum process RSS. The tool cache had already built
+the packager. GNU time does not capture all Chromium child CPU under PRoot.
+
+The resulting index has 25 rows, 79,881 index bytes, 56,759 observed-read
+bytes and 3,633,380 object bytes. Eight object digests and one read list
+differ from the earlier package. The prior and current decompressed LLVM
+hashes agree. The actual bundled worker reproduced the published worker
+byte for byte. Its stamp begins `54f3d325`; the recipe SHA-256 begins
+`a6a0e56c`. Independent review recomputed the entire key
+`949bc15d3a67a5c8bd71f4ee8dd06e400cf2849a83bd688cf534c08cb1d1de9e`,
+checked the row order against the recipe and verified every size, digest
+and read-list length. The index hashes to
+`7e9bc46b093bda588fd5633c17bd93daa76b3f74218ebec594d7996f6ac032e7`.
+
+The full-build archive's manifest includes the index and all objects.
+Extracting local Pages candidate `0d915410` verified 180 asset digests,
+including all 154 inherited assets. The patch adds the 26 first-edit
+assets and updates the manifest. A separate reconstruction from the Pages
+candidate and the five-file packaging overlay reproduced the 97,998,471-byte
+full archive, SHA-256
+`c22e12248269ed4853e2dff48d7e870714b6a909a884f77c0a0d58e0d31bcf4e`.
+
+The ordinary packaging fixture at `4073e000` verified the 143-asset full
+and 131-asset reduced synthetic packages. On containing main `22852e25`,
+a fresh tool cache and the same public bootstrap built the newer script
+packager. Its clean fixture verified 145/133 assets, 18 catalog projects
+and the missing-input controls in 7.78 s including host tool build. The
+fixture's compiler inputs are synthetic. The shipped compiler, support
+archives and one-file Base64 catalog used for browser qualification come
+from the published Pages parent.
+
+On an i7-12700KF (20 logical CPUs, 9.6 CPU quota), Node 24.22.3 and
+Chromium 159.0.8154.6 ran one Playwright registration at a time under the
+host timing lock. The healthy desktop/mobile comment edits took 5.85/5.88 s
+through activation. Their HTTP 503 controls took 18.47/18.45 s. For XOR
+to OR, healthy edits took 5.88/5.40 s and the rejected-fetch controls took
+18.95/19.00 s. Each healthy build requested four lanes, dispatched two
+units and downloaded 23 objects plus the index. All fresh tabs fetched zero
+optional assets before Rebuild. An unadvertised index also forced a full
+25-unit semantic build on both profiles. All three output hashes and sizes
+matched each edit's full controls. Graph and Wasm printed 4 for the comment
+and 7 for XOR to OR. The single-lane desktop comment took 6.92 s healthy
+and 48.61 s full. These are single loopback samples. The packet includes
+per-arm CPU and summed family RSS over the sampled unit interval.
+
+The 924-file run had converged earlier. A trial expecting cached validation
+on generation 3 failed here. Generation 2 changed the selected generator
+from f934e5b6 to 5b18d577. Generation 3 first reproduced that generator,
+linked all three reactors and passed the checks. With the sources still
+unchanged, generation 4 compiled 25 units, performed zero links, reused the
+verification receipt and preserved all three generation 3 hashes. It took
+14.94 s. The six focused browser registrations and the ordinary loopback
+deployment verifier passed. Downloading the 11 declared compiler support
+files reproduced their parent bytes. The old parent and candidate are
+retained for comparison. Pages moved to ebd8821f during this work.

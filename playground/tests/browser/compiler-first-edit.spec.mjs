@@ -31,7 +31,8 @@ for (const [name, original, replacement, fault, output] of [
     const readers = index?.rows.filter(row => Buffer.from(row.reads,'base64').toString().split('\0').includes(sourcePath));
     const compiled = readers ? recipe.units.filter(unit => readers.some(row => row.name === unit.object)).map(u => u.entry) : fullUnits;
     let reference;
-    for (const transport of [fault, 'healthy']) {
+    const transports = name === 'operation' ? [fault, 'missing-index', 'healthy'] : [fault, 'healthy'];
+    for (const transport of transports) {
       const context = await browser.newContext();
       try {
         const page = await context.newPage();
@@ -45,9 +46,13 @@ for (const [name, original, replacement, fault, output] of [
           })));
         });
         let failures = 0;
-        if (transport !== 'healthy') await context.route('**/deployment-manifest.json', route => {
+        if (transport === 'missing-index' && indexed) await context.route('**/'+indexPath, route => {
           failures++;
-          return fault === '503' ? route.fulfill({status:503, body:'Unavailable'}) : route.abort('failed');
+          return route.fulfill({status:404, body:'Missing'});
+        });
+        if (transport === fault) await context.route('**/deployment-manifest.json', route => {
+          failures++;
+          return transport === '503' ? route.fulfill({status:503, body:'Unavailable'}) : route.abort('failed');
         });
         await page.goto('/');
         await expect(page.locator('#status')).toContainText('Complete');
@@ -64,10 +69,9 @@ for (const [name, original, replacement, fault, output] of [
             constructor(url, options) {
               super(url,options);
               if (!new URL(url,document.baseURI).pathname.endsWith('/compiler-build-worker.js')) return;
-              window.Worker = Original;
               this.addEventListener('message', ({data}) => {
-                if (data.stats) window.firstBuild = {hashes:data.hashes,sizes:data.sizes,
-                  stats:data.stats,links:data.linkStats.calls};
+                if (data.stats) window.lastBuild = {hashes:data.hashes,sizes:data.sizes,
+                  stats:data.stats,links:data.linkStats.calls,verificationReused:data.linkStats.verificationReused};
               });
             }
           };
@@ -77,18 +81,19 @@ for (const [name, original, replacement, fault, output] of [
         await expect(page.locator('#compiler-build-status')).toContainText(/generation 1 active|Build failed:/, {timeout:240000});
         await expect(page.locator('#active-compiler')).toHaveText('Compiler generation 1');
         const wallMs = performance.now() - start;
-        const result = await page.evaluate(() => window.firstBuild);
+        const result = await page.evaluate(() => window.lastBuild);
         const delivered = await Promise.all(deliveries);
         const hits = transport === 'healthy' && indexed;
         expect(result.stats.timings.map(t => t.entry)).toEqual(hits ? compiled : fullUnits);
         expect(result.links).toEqual(Object.keys(recipe.reactors));
-        expect(failures).toBe(transport === 'healthy' ? 0 : 1);
+        const missingIndex = transport === 'missing-index' && indexed;
+        expect(failures).toBe(transport === fault || missingIndex ? 1 : 0);
         const expectedPaths = hits ? [indexPath,...index.rows.filter(row => !readers.includes(row))
-          .map(row => 'compiler/first-edit/'+row.hash+'.o')] : [];
+          .map(row => 'compiler/first-edit/'+row.hash+'.o')] : missingIndex ? [indexPath] : [];
         expect(delivered.map(row => row.path).sort()).toEqual(expectedPaths.sort());
         for (const asset of delivered) {
-          expect(asset.status).toBe(200);
-          expect(asset.sha256).toBe(manifest.assets[asset.path]);
+          expect(asset.status).toBe(missingIndex ? 404 : 200);
+          if (!missingIndex) expect(asset.sha256).toBe(manifest.assets[asset.path]);
         }
         if (reference) {
           expect(result.hashes).toEqual(reference.hashes);
@@ -104,6 +109,29 @@ for (const [name, original, replacement, fault, output] of [
         const observation = {profile:info.project.name, name, transport, wallMs, failures,
           startupRequests:0, delivered, ...result, output};
         await info.attach(name+'-'+transport,{body:JSON.stringify(observation),contentType:'application/json'});
+        if (hits && name === 'comment' && info.project.name === 'desktop') {
+          await page.locator('#project-kind').selectOption('tower:compiler');
+          // The shipped generator can differ from the first self-built one.
+          // The receipt becomes eligible after the selected generator reproduces itself.
+          let previous = result, sameGeneratorVerified = false;
+          for (const generation of [2,3,4]) {
+            const warmStart = performance.now();
+            await page.locator('#rebuild-compiler').click();
+            await expect(page.locator('#active-compiler')).toHaveText('Compiler generation '+generation,{timeout:240000});
+            const warm = await page.evaluate(() => window.lastBuild);
+            await info.attach('unchanged-'+generation,{body:JSON.stringify({...warm,generation,
+              wallMs:performance.now()-warmStart}),contentType:'application/json'});
+            expect(warm.verificationReused).toBe(sameGeneratorVerified);
+            if (sameGeneratorVerified) {
+              expect(warm.links).toEqual([]);
+              expect(warm.hashes).toEqual(previous.hashes);
+              break;
+            }
+            sameGeneratorVerified = warm.hashes.llvm === previous.hashes.llvm;
+            previous = warm;
+          }
+          await expect(page.locator('#compiler-build-status')).toContainText('Reused compiler checks');
+        }
       } finally { await context.close(); }
     }
   });
