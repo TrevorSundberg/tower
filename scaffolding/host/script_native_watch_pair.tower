@@ -130,7 +130,7 @@ fn pair_record(r: ScriptResolver*, input_path: u8*, status: ScriptNativeResult*,
     var revision: TemporalGuestRevision;
     var previous: ScriptNativeModule* = null;
     if r.active != null { previous = bits(ScriptNativeModule*, r.active.image.resource); }
-    var installed = trial.load.ready && script_native_install_frame(&r.catalog, g, &revision, true, previous);
+    var installed = trial.load.ready && script_native_install_frame(&r.catalog, g, &revision, ScriptNativeMode.ComparedFrame, previous);
     // The native frame borrows only loaded code. Close the source request
     // before opening the sibling. The generation retains the grammar owner.
     execution_session_close(&g.program);

@@ -176715,3 +176715,34 @@ Assignment `5871cd97` owns user-selectable flat varying locations on both target
 The resumed trial efac4ed8 returned the named Git checkpoint b941a0be on base 12f30dbe. The coordinator fetch expected an advertised HEAD. The publisher retrieved the same bundle and ran `git bundle verify` and `git bundle unbundle` using its advertised checkpoint ref. Its SHA-256 is `0c05032a8b44b8c6b5a1d30e6bc6fd90020b2773b8e15d3cf7dd54050cd24d2d`. Comparing the tree IDs showed that b941a0be and the previous checkpoint 55d78898 both contain tree `654c0ad7b100605eef0ab3ad15fba01a137de736`. The only tracked delta from the base is 19 journal lines describing the experiment. The checkout receipt lists docs/research/browser_scope_lookup as untracked. The coordinator evidence endpoint returned HTTP 404.
 
 This return leaves lookup reuse after disposal of the predecessor checker world unmeasured. The nine earlier Body and Lower entries in the setup belong to the comparison baseline. Review disposition is needs-repair. Slot 11 assignment d218181d-b448-4c4b-bc65-f44a4dd42579 requests the existing Tower fixture and any raw observations before another run. No runtime, compiler or release artifact changed in this documentation review.
+### Committing printed i32 values from a separately compiled native import (5a976c4c)
+
+The starting public main was 39fef0a29969781aa4a60cc580d35bfabed3e043.
+The 39c8f92d archive and all 645 indexed members verified. The unpacked
+SDK installed the scalar watch. Adding an ordinary print(20) to the
+separate score export refused at score.tower:4:1 before its first entry.
+The resolver reported compilation 1, generation 0 and zero retained calls.
+The adjacent loose bundle differs from the old sidecar. This run uses the
+verified archive, installed SDK, and integrated Git ancestor d4511e8ed.
+
+The single-watch installer gives its scalar export backend an explicit
+stdout capability. The pass recognizes the existing compiler print
+declaration and the i32 type tag before general optimization. Each reached
+call forwards its original payload and live frame to the recorder. The
+native invocation borrows one image-owned scratch buffer until return.
+The recorder uses the native value formatter and the script program's
+64 KiB bound. The existing history transaction decides whether the call
+and its scalar result survive. After a successful flush with an entry the
+coordinator compares the complete candidate byte sequence and transfers
+the buffer on change. The watch owns the accepted bytes independently of
+the loaded image. An unread edit leaves them available without a callback.
+A changed empty sequence can retire previous output. The terminal client
+writes changed guest bytes before its host status line. Terminal history
+is append-only. Snapshot consumers can read all accepted bytes on demand.
+
+Initial focused compilation found a missing direct Foundation tag import
+and a misplaced host import. The isolated backend unit then compiled, as
+did the lowering and watch units. The initial installed regression compared
+published bytes after both a rejected source recording and a rejected
+input replay. In both cases the old generation, scalar and guest bytes
+remained usable. Final measurements and instrumentation follow below.

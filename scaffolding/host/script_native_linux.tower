@@ -13,7 +13,7 @@ import .library.temporal_guest;
 
 extern fn memcmp(a: u8*, b: u8*, length: usize): i32;
 extern fn backend_frame_script_binding(backend: void*): void*;
-extern fn backend_frame_script_export(backend: void*, binding: void*): bool;
+extern fn backend_frame_script_export(backend: void*, binding: void*, capture_stdout: bool): bool;
 extern fn backend_frame_region_value(backend: void*): bool;
 extern fn backend_frame_bitcode(backend: void*): void*;
 extern fn LLVMGetBufferStart(buffer: void*): u8*;
@@ -29,7 +29,11 @@ extern fn dlclose(handle: void*): i32;
 extern fn dlsym(handle: void*, name: u8*): void*;
 extern fn dlerror(): u8*;
 
+enum ScriptNativeMode: u8 { Direct, Frame, ComparedFrame, OutputFrame }
+
 struct ScriptNativeModule {
+    mode: ScriptNativeMode;
+    pending_stdout: ByteBuffer;
     directory: ByteBuffer;
     path: ByteBuffer;
     handle: void*;
@@ -68,6 +72,7 @@ fn script_native_release(resource: void*): bool {
     if m.lowered != null { LLVMDisposeMemoryBuffer(m.lowered); }
     bytes_dispose(&m.object);
     bytes_dispose(&m.artifact);
+    bytes_dispose(&m.pending_stdout);
     free(m);
     return true;
 }
@@ -103,7 +108,7 @@ fn script_native_object(g: ScriptGeneration*, path: u8*, framed: bool, compare: 
     var program = &g.program.program;
     if backend_error(b)[0] != 0 || backend_pointer_bytes(b) != convert(u32, sizeof(usize))
         || (framed && !backend_enable_temporal_profile(b, BackendExecutionProfile.TemporalFrameV1))
-        || (*binding != null && !backend_frame_script_export(b, *binding))
+        || (*binding != null && !backend_frame_script_export(b, *binding, m.mode == ScriptNativeMode.OutputFrame))
         || !backend_retain_ir(b, false)
         || !backend_lower(b, program.root, program.functions.data, program.functions.length, backend_pointer_bytes(b), true) {
         return script_lowering_error(b, g);
@@ -148,10 +153,11 @@ fn script_native_object(g: ScriptGeneration*, path: u8*, framed: bool, compare: 
 }
 
 
-fn script_native_load(g: ScriptGeneration*, framed: bool, compare: bool, previous: ScriptNativeModule*): ScriptNativeModule* {
+fn script_native_load(g: ScriptGeneration*, mode: ScriptNativeMode, previous: ScriptNativeModule*): ScriptNativeModule* {
     var m = alloc(ScriptNativeModule, 1);
     if m == null { driver_error("Cannot allocate script module", ""); return null; }
-    *m = default;
+    *m = {mode: mode, ..default};
+    var framed = mode != ScriptNativeMode.Direct;
     var keep = false;
     defer { if !keep && !script_native_release(bits(void*, m)) { trap("Script module release failed", 0); } }
     if !driver_text(&m.directory, "/tmp/tower-script-XXXXXX") || !host_text_terminate(&m.directory)
@@ -166,7 +172,7 @@ fn script_native_load(g: ScriptGeneration*, framed: bool, compare: bool, previou
     }
     defer { if !script_native_unlink(object.data) { trap("Script object cleanup failed", 0); } }
     var binding: void* = null;
-    if !script_native_object(g, object.data, framed, compare, m, previous, &binding) { return null; }
+    if !script_native_object(g, object.data, framed, mode == ScriptNativeMode.ComparedFrame, m, previous, &binding) { return null; }
     var dependency: ByteBuffer = default;
     defer bytes_dispose(&dependency);
     var args: u8*[9] = { "ld.lld", "--threads=1", "-shared", "-o", m.path.data, object.data, null, null, null };
@@ -197,11 +203,11 @@ fn script_native_load(g: ScriptGeneration*, framed: bool, compare: bool, previou
 }
 
 fn script_native_install(catalog: TemporalGuestCatalog*, g: ScriptGeneration*, revision: TemporalGuestRevision*): bool {
-    return script_native_install_frame(catalog, g, revision, false, null);
+    return script_native_install_frame(catalog, g, revision, ScriptNativeMode.Frame, null);
 }
 
-fn script_native_install_frame(catalog: TemporalGuestCatalog*, g: ScriptGeneration*, revision: TemporalGuestRevision*, compare: bool, previous: ScriptNativeModule*): bool {
-    var m = script_native_load(g, true, compare, previous);
+fn script_native_install_frame(catalog: TemporalGuestCatalog*, g: ScriptGeneration*, revision: TemporalGuestRevision*, mode: ScriptNativeMode, previous: ScriptNativeModule*): bool {
+    var m = script_native_load(g, mode, previous);
     if m == null { return false; }
     if !temporal_guest_native(catalog, &g.image, bits(void*, m), bits(TemporalFramedEntry, m.symbol), script_native_release) {
         if !script_native_release(bits(void*, m)) { trap("Script module release failed", 0); }
@@ -226,7 +232,7 @@ fn script_native_once(r: ScriptResolver*, input: u8*, result: usize*): bool {
         if r.load.diagnostic.length != 0 { driver_platform_write(2, r.load.diagnostic.data, r.load.diagnostic.length); }
         return false;
     }
-    var m = script_native_load(g, false, false, null);
+    var m = script_native_load(g, ScriptNativeMode.Direct, null);
     if m == null { return false; }
     defer { if !script_native_release(bits(void*, m)) { trap("Script module release failed", 0); } }
     var ordinary = bits(function(usize, u8*), m.symbol);

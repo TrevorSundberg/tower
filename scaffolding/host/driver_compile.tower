@@ -520,6 +520,7 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
             driver_link_export(link, "temporal_record_load");
             driver_link_export(link, "temporal_record_store");
             driver_link_export(link, "temporal_record_move");
+            driver_link_export(link, "temporal_record_print_i32");
         }
         driver_link_export(link, "script_resolve_worker");
         driver_link_export(link, "work_thread_entry");

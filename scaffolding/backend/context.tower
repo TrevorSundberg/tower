@@ -74,6 +74,7 @@ struct Backend {
     symbols: vector(BackendSymbol);
     source_functions: vector(void*);
     source_root: void*;
+    script_stdout: bool; // The native watch supplies a provisional output buffer.
     script_binding: void*; // Checked function entity in the frozen input graph.
     script_export: bool; // Emit that function and its reachable dependencies.
     script_symbol: void*; // LLVM declaration in the caller only.
