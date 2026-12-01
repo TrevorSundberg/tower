@@ -173180,3 +173180,76 @@ resolve an ordinary imported scalar at its checked call site, carry the
 caller's history and retain the selected revision through its last reader.
 The separate native caller still needs effect recording and publication
 before it can reconcile ordinary printed output.
+
+### Graph branch entry and expression marks in the ordinary source editor
+
+Assignment `d1973ed3-57d0-4326-b7c2-84cef528e316` on host 4 compared main
+`36bf9449` and all 153 indexed assets of Pages `d71bbbd7`. The
+[fixture](../playground/tests/fixtures/nested_trace.tower) starts with a
+UTF-8 comment and calls the same ordinary function with 1 and 2. Graph
+printed 11 and 22. Both Chromium desktop and Pixel 7 emulation reproduced
+the same false highlighting with Targets → Trace Graph execution enabled.
+
+In the first invocation (#2), outer branch node 122386 recorded a true
+predicate at foreach.tower bytes [59,64) and a chosen body at [66,183).
+Nested node 122331 took its true edge at [76,82). Control returned 11.
+The previous renderer painted every line in the outer body, including
+`return 33;`, `return 22;` and `print(77);`. In #3 the same nested
+node took its false edge. Value node 122360 supplied 22 at [161,163).
+The all-invocations view still underlined 33 and 77 although neither
+invocation reached them. The test captured both failures before the change.
+
+Exact-base commit `71ec6489` renders a chosen body as a CodeMirror point
+widget at its start. It retains the body's full byte interval and separate
+full/replay counts. Predicate and expression decorations keep their own
+intervals. A click on the marker shows its branch-entry count. For #3,
+clicking the equality operator shows the false count for `x == 1`.
+Its UTF-8 extent [76,82) maps to UTF-16 [73,79). The two operands have
+independent value marks. An initial screenshot probe hit an operand and
+correctly displayed its value count. The operator probe captured the
+branch detail on both viewports.
+
+The [browser regression](../playground/tests/browser/nested-source-trace.spec.mjs)
+compares the actual mark coordinates to every eligible selected worker row.
+#2 had 22 rows and nine rendered decorations. #3 had 32 and eleven. All
+calls had 66 rows and seventeen decorations. The complete desktop/mobile
+Graph JSON matched before and after, SHA-256
+`1201a0eda99eb99aff963cf40d2d6715a062f03e42fb276aca11961b79f269c7`.
+Source edits cleared both decoration kinds. Redelivering revision 8 after
+the edit and after revision 10 completed preserved the respective empty
+and current displays. Disabling the checkbox also cleared the trace.
+
+On the exact-base UI, Playwright ran the new regression and the existing
+standard/shared Base64 trace checks with one test worker. All six passed.
+Both deployment verifiers on loopback passed the desktop, mobile and Linux
+controls. The parent manifest hash was `4441d40aab6385c3a3bddde88483473e394bef274ad75335d4dcbadb334a34f4`.
+The exact-base overlay changed app.js, its map and style.css. Its local
+manifest hash was `e1a3397817df64d74ed69d91aa30f683da80f656eeb0b5b7ccec8468a5bfae08`.
+The rebased editor at `370ac7b1` passed both viewport regressions with
+the same frozen runtime. The existing fe79535c worker, sanitizer and
+execution measurements apply to the reused reactor. The DOM checks ran
+in ordinary release Chromium.
+
+Host 4 used an i7-11700KF, 16 logical CPUs, a 7.68-CPU quota and Node
+24.22.3. For the display comparison, CPU 4 ran one desktop browser at a
+time under both host timing locks. One warmup and five measured batches
+each selected first, last and all twenty times, forcing layout. For two
+calls the median before/after batch used 139.34/99.40 ms wall and
+43.52/39.68 ms renderer-main-thread CPU. For 64 calls those medians were
+193.28/171.57 ms wall and 84.16/77.76 ms CPU. The largest renderer RSS
+high-water observations for two and 64 calls were 744424/730164 and
+752708/748044 KiB. Median sampled JS heap grew from 33.34 to 36.85 MB
+and from 30.99 to 32.96 MB respectively. These heap samples include
+garbage awaiting collection. The raw wall samples varied with scheduling.
+These measurements cover editor selection on a completed trace.
+
+The custom domain served Jenkins revision
+`1491722084cf3ed8a3b8a26d367b996049080163` with receipt archive SHA-256
+`52f6d7a4c207c5b7ae05a93ba7c1f9519faa3a46caba17d06a8e5241771ba399`.
+The deployment verifier stopped at the first asset, the hosted manifest
+`df8ee0c5338d7eff01c38230292bf5d293d4a19cda3afe40e2d005dd398cf3e5`.
+Neither hosted Targets menu contained the source trace checkbox. Hosted
+selection and verification of a containing Jenkins build remain open.
+The evidence packet includes the exact-base source bundle, UI overlay,
+raw Graph/DOM comparisons, screenshots and verifier logs. Publication
+belongs to the manager. [Hosted build receipt](https://tower-lang.org/kinmen-build.json)
