@@ -170447,3 +170447,39 @@ The first packaging replay used a previously built tool and failed on the Base64
 GitHub Actions run 46581085202 completed successfully on f8dff50b. Its windows-2022 job passed the SDK layout, WARP submission and readback step and the unchanged Tower indirect application. The latter step compares the complete RGBA file to e98131bb0d205c7e4b198feca209cb9d8b6aa3ba0f9d40b553dbbcd42b189b9d. This is a Microsoft software-adapter result. The earlier NVIDIA measurement used Wine. [Windows job](https://github.com/TrevorSundberg/tower/actions/runs/46581085202)
 
 The rendering manager checked the 129-asset parent distribution, staged the 24 added editable library sources from 1059b18d and regenerated the manifest with the current Tower packager. The resulting 153 assets preserve the existing compiler project and reactor build identities. The first packaging test used a stale packager whose example catalog lacked Base64. Rebuilding that tool from current source passed the full and optional fixture checks (142 and 130 asset hashes), 18 catalog examples and the missing-input controls. The packaged native CLI implements provider selection. Browser execution and an editable compiler rebuild of the combined sources are tracked separately in e6c6808e.
+
+### Retained stdin after the editor refuses a script edit
+
+On December 1, desktop Chromium and Pixel 7 emulation sent invalid source
+and the full input `Q1` in the same editor request. The initial script on
+`P0` had returned 21. The following counts come from the actual guest entry
+calls in assignment `fe6f7668-e496-5882-b348-010562b59bd3`.
+
+| Run | Calls for the refused source | Calls applying stdin | Result |
+| --- | ---: | ---: | ---: |
+| Public revision `7d546048` | 0 | 0 | 21 |
+| Pages candidate `bdd8a8c6` | 0 | 1 | 22 |
+| Fresh accepted script on `Q1` | — | 1 | 22 |
+
+On the candidate the editor retained the unknown-local diagnostic. Restoring
+the same source preserved 22 with zero entries. Changing the body produced
+25 with one entry. Changing the unread second byte to make `Q2` kept 25
+with zero entries. Each of Graph, Fast and LLVM emitted the host startup line
+once. The desktop and mobile project-switch trials both drew the expected
+two sampled pixels on a hardware NVIDIA adapter and released the canvas
+device on return. All eight candidate cases ended with zero dedicated workers.
+
+The manager checked all 121 member hashes in evidence
+`4a3a307131d47d0a291fd81475670438ad4c43b262228279f9643b7091c554b1`,
+read the raw traces and checked worker and source-map digests against the
+candidate Git blobs and the files served by the apex. The candidate worker
+was `338d3914`; the live worker was `a55c89c9`. The live receipt named
+archive `437f1698`; the original Jenkins tarball was unavailable for a
+separate checksum. The published source fix is `9cbddb328`. This entry
+records functional verification using existing runtime assets.
+
+Jenkins #180 on `e31311dd` passed the packaging regression in 8.020 s.
+Its browser suite finished with 277 passes, two skips and one mobile failure
+looking for `swap_colors` in the editor viewport. Jenkins skipped archiving.
+Commit `5b656a3c` changed that assertion to read the complete document.
+A browser replay on the apex after a containing release is still pending.
