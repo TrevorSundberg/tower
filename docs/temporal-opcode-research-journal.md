@@ -169176,3 +169176,39 @@ All 141 retained manifest assets were independently hashed. Pages workflow
 46566903441 skipped its upload and publish steps. At the time of verification
 the apex still served 34bea600 and /downloads/ returned HTTP 200. The public
 Jenkins API returned HTTP 401. No hosted cleanup is inferred from the Git push.
+
+### SDK and watcher download compatibility after moving the archives
+
+Host 4, assignment `683ac537-5ecb-4318-b438-bd887cd9ee5a`, compared
+the published documentation at `ae4314ee` with the ordinary Jenkins site
+and the archived `7248db2d` candidate. The source bundle ended at the
+already published main commit. Manager review checked all 263 digest
+entries in packet `a09dbf3e6af60ef973ee32096fd25f4f83abbae9e252f59063791453ea5daffa`.
+Subtracting the archived Jenkins download inventory recovered the same
+31 candidate-only filenames. Each had a recorded 404 on the domain and a
+200 with the qualified bytes at its immutable Git URL. The three archive
+links in the current installation instructions resolve. The worker fetched
+the installer, its pinned checksum list and all 61 payloads without
+executing the installer. All 36 moved resources retained the same Git blob
+under `distributions/`. The website build at `ae4314ee` omits the old
+catalog, and the `b3312dc7` Pages tree has no downloads directory.
+
+The live Jenkins revision during review was `34bea600`. Its picker offered
+19 examples plus the compiler project. The worker's six browser download
+receipts matched that revision's own manifest. The manager independently
+rehashed the documented `f6229d1e` script-import package, the current
+`013adc5c` paired watcher application and the served `88a98ff1` snapshot
+SDK. The legacy `b1b32edd` pair remains available by its release revision.
+These observations cover delivery. They add no new runtime or installer
+execution measurements. The migration on the custom domain still awaits
+a deployment containing `ae4314ee`.
+
+The same live revision contains the namespace release `088bd8ca`. Its
+receipt records archive digest
+`fb39abbca39bba3e01f9eb30aea9f943929ccb2d6e1ab3ead508f7c0ef5700ae`.
+The public `f21d672f` SDK GET now matches
+`ad098e6013dcaf06979eabf0a0c38892bd67dbee0f80305bc58d64b3a269c421`.
+This clears the earlier delivery prerequisite for the hosted browser
+import edit sequence in `833a3e57`. For a later build that contains
+`ae4314ee`, use the repository distribution link for the SDK. Compiler
+behavior is still to be verified on the hosted editor itself.
