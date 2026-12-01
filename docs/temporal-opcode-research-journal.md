@@ -168250,3 +168250,38 @@ checks refusal, calls both through the preserved owner, and checks refusal
 with a null context and live callbacks. Releasing the callbacks permits a new
 trace. The native projection replay denies the trace allocation and the
 missing-path buffer growth independently with the serial test allocator.
+
+The first SDK pair and 16 retained four-lane submissions used e1fd613b
+and the 894-row Pages parent 5385fde3. Before integration finished,
+c96dcdcb landed its stack-snapshot changes through e9636411. Host 4
+repeated the clean SDK builds from an identical source path and the
+browser qualification from Pages 7248db2d. All 869 authored rows of that
+candidate match the corresponding integrated Git blobs. The 26 generated
+rows and the support inputs retain their published bytes. The browser
+project changes the resolver provider and adds three exports to each
+reactor contract. The measured worker and source map come from the actual
+compiler-build-worker entry and its production bundler stamp.
+
+On Debian 12 with LLVM 19.1.7, bootstrap 45cf8ad4 and no private compiler
+override, build_linux_x64.sh produced both 74-file SDKs. The four build
+lanes used CPUs 0–3 of an i7-11700KF. The base and candidate took 27.87
+and 28.07 seconds wall, 65.80 and 66.13 seconds total CPU, and 795768 and
+790900 KiB maximum RSS. Only towerc and script-linux-x64.a differed.
+Within the archive only tower-compiler-parser-nodes.o differed. The
+comparison used the same worker-local LLVM runpath and sysroot for both
+builds. Against the separately published 88a98ff1 SDK, the base also
+differs in towerc and the script archive's entities object. The matched
+base separates that difference from the resolver change.
+
+The installed candidate linked a declaration-only client against its script
+archive. It declined a cache-only observer, acquired an empty environment,
+declined nested acquisition, read the empty projection and closed. The
+normal paired watcher passed setup and replay, input edits, grammar
+replacement, retired import and refused-read checks through the fresh
+installation. Reverting just the acquisition guard in a scratch provider
+made the focused ownership assertion fail. The integrated fixture passed
+plain, ASan with leak detection, LLVM bounds-pass and TSan executions using
+the serial fault allocator. The initial tool link encountered a duplicate
+entry point and a later link lacked the runtime allocator. The successful
+instrumentation links use the host runtime with a localized entry. Browser
+workers and the complete installed SDK were outside that instrumentation.
