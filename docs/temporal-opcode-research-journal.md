@@ -180275,3 +180275,33 @@ The manager verified selection with `--list`. A combined ten-case execution and 
 Jenkins #222 subsequently completed at `25419a79` on `linux-1-vast-63373646`. The coordinator marked #220 covered by `3857d181-ebe9-429e-8f4a-7e54c2c13967`, retaining its queue age. The two selector fixes are present in #222. The alphabet-binding correction is later. Six of the previous ten failures cleared. The four separated-edit cases still failed the old source-mark assertion. A fifth failure was desktop’s retired-compute readback test: while expecting the Fast backend mismatch diagnostic, `#fast-error` stayed hidden for 10 s. The captured status was “Updating…” with empty project output. This observation does not distinguish slow execution from a missing or retired reply. Preserve the exact mismatch, request ownership and close/presentation assertions during diagnosis.
 
 From `playground`, the file selector above with `-g 'desktop.*a retired compute readback error|Base64 reuses each group between two stdin edits'` selects exactly the five #222 failures. Manager discovery matched all five IDs to the verified console. For the new desktop case, capture the Fast, Wasm and held Graph request IDs, terminal replies, adapter and pane states on the same edit to locate the first missing event. The complete #222 run took 56m 42s with mixed build caches. Browser cache state was unrecorded. Playwright finished 353 passed, five failed and two skipped in 34.6 min at two workers. This revision predates the integrated core scheduling change.
+### Manager replay of WebGPU indirect draws with the optional feature disabled
+
+The manager verified the 176 checksums and source bundle in slot 12 receipt
+`a4687c63`, archive SHA-256
+`eaa77af76d9e0cf54307d264a23bdaa114fd4388f91ea3ecd8a32fc20c9d3919`.
+The browser ran the 186-asset Pages tree `9cdf1b71` from source `01a73896`
+on loopback. The test source is `b9aed2ed`. Its three feature-disabled
+traces identify the nonfallback RTX 4070 Ti running NVIDIA 595.99.02. The
+adapter advertised `indirect-first-instance`. The test removed it from
+the requested feature list and the real device granted only
+`core-features-and-limits`.
+
+The manager rebuilt the [Tower CPU oracle](../scaffolding/tests/d3d12/direct_oracle.tower)
+with the checked-in Linux x64 compiler. Its three complete images matched
+the browser captures. The single- and three-instance references and both
+argument buffers also matched the original fenced Vulkan captures in
+`7272fc87` byte for byte. For every feature-disabled case the manager
+reconstructed each direct argument tuple, all 284 buffer bytes and the four
+error-scope results from the recorded calls. Each case dispatched one
+workgroup and completed its queue. The mixed cases issued four indirect
+calls at byte offset 256.
+
+In the mixed three-instance frame, the manager cleared just the four
+recorded scissor columns in the enabled frame and compared all 1,296,000
+bytes. All 1,800 pixels in those columns retained clear RGBA `112233ff`.
+Of those pixels, 1,336 had been covered in the enabled frame. Every other
+pixel matched. This is the specified nonzero indirect base behavior on
+a device without the feature. A run on an adapter that cannot advertise
+it remains open. The change adds qualification code and leaves the tested
+Playground runtime at its original build identity. [WebGPU drawIndirect](https://www.w3.org/TR/webgpu/#dom-gpurendercommandsmixin-drawindirect)
