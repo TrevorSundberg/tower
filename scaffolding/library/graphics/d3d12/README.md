@@ -373,3 +373,52 @@ The stock and restored cases must match both CPU digests. The SPIR-V,
 SM5 DXBC, missing-file and damaged-file cases must refuse admission
 with their expected diagnostics and leave no readback.
 [RGBA8 contract and CPU reference](../../../../docs/draw_tower_rgba8_v1.md)
+
+## Surface-free command batches
+
+A host importing `library.graphics.d3d12.frame` also supplies the ordinary
+`gpu_begin_commands` and `gpu_submit` guest entries. Each batch owns a
+direct queue, allocator, list, fence and root signature. A batch can create
+buffers, bind a compute pipeline, dispatch, copy and register expectations.
+End the compute pass before submitting. Submit closes the list, executes it,
+waits for its fence, checks the mapped expectations and releases the owners.
+The batch allocates no render target, RTV heap, DRAW signature or pixel staging
+buffer.
+
+For synchronous inspection, import `library.graphics.d3d12.command_batch`
+and implement `d3d12_host_command_owner`. Return a fresh owner from
+`d3d12_command_owner()`. Set its `trace` flag for the actual UAV descriptor,
+dispatch, buffer copy and fence values. Its optional `observe` callback
+borrows the compared bytes until it returns, before Unmap. The
+[guarded word host](../../../tests/d3d12/word_sample.tower) saves that range.
+
+The [Windows workflow](../../../../.github/workflows/windows_tooling.yml)
+packages the stock, edited and restored guest sources on Linux. The checked
+project requests `webgpu/mix_word` at device entry `main`. Its sidecar selects
+the Tower export `mix_word` in `transforms.tower`. The common packager selects
+the Windows D3D12 provider and DXV validates its cs_6_0 output. The build embeds
+each manifest digest in the matching provider object. A damaged module or an
+edited package supplied to the stock executable fails before PSO creation.
+
+From the repository root with the Linux development compiler, jq and the
+[shader SDK](../../../examples/shader_package/README.md#build-a-stage), prepare
+the inputs alongside the workflow's Windows runtime object.
+
+```sh
+TOWER_SHADER_COMPILER=build/native_host/towerc bash scaffolding/tests/d3d12/prepare_words.sh \
+    build/msvc_cases/words "$SHADER_SDK"
+```
+
+In the x64 Visual Studio developer shell, run the following in the downloaded
+`MSVC cases/words` directory.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File "..\..\scaffolding\tests\d3d12\check_words.ps1"
+```
+
+The expected trace is a raw UAV starting at element 64 for nine elements,
+one (9,1,1) dispatch, a 304-byte copy from offset zero to offset zero, fence 1,
+and a 304-byte comparison. The CI check compares the captured bytes' digest
+against the independent CPU fixture for each variant. The first 256 and last
+12 bytes are guards. Adapter identification, driver version and captures are
+in the per-case logs and artifacts.

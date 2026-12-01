@@ -12,6 +12,11 @@ on:
       - 'scaffolding/library/graphics/d3d12/**'
       - 'scaffolding/library/graphics/gpu*.tower'
       - 'scaffolding/library/graphics/shader_package.tower'
+      - 'scaffolding/examples/shader_compute/webgpu/main.tower'
+      - 'scaffolding/examples/shader_compute/webgpu/mix_word.shader.json'
+      - 'scaffolding/examples/shader_compute/transforms.tower'
+      - 'scaffolding/host/driver_shader_package.tower'
+      - 'scaffolding/library/graphics/providers/catalog.tower'
       - 'scaffolding/examples/shader_indirect/shaders/count.tower'
       - 'scaffolding/examples/playground_vertex_color/main.tower'
       - 'scaffolding/examples/shader_vertex_color/vertex.tower'
@@ -72,6 +77,16 @@ jobs:
         run: |
           mkdir -p build/msvc_cases/vertex
           make -C build/msvc_cases/vertex -f "$PWD/scaffolding/tests/d3d12/vertex.mk"
+      - name: Package the guarded word project for Windows D3D12
+        run: |
+          sdk="$RUNNER_TEMP/word-shader-sdk"
+          mkdir -p "$sdk"
+          curl -fLsS --retry 3 https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.8.2505.1/linux_dxc_2025_07_14.x86_64.tar.gz -o "$sdk/dxc.tar.gz"
+          echo "f2213da1fc99dc8778c8823078e16ba97c7f80f86a1d4520ab1adf4b462bc48c  $sdk/dxc.tar.gz" | sha256sum -c -
+          tar -xf "$sdk/dxc.tar.gz" -C "$sdk"
+          chmod +x "$sdk/bin/dxv"
+          for tool in spirv-as spirv-val spirv-cross; do ln -s "$(command -v "$tool")" "$sdk/bin/$tool"; done
+          bash scaffolding/tests/d3d12/prepare_words.sh build/msvc_cases/words "$sdk"
       - name: Prepare the pinned DXIL count guest and provider
         run: |
           out=build/msvc_cases/dxil
@@ -99,6 +114,10 @@ jobs:
             build/msvc_cases/guests/*.tower
             build/msvc_cases/cases.csv
             build/msvc_cases/expected.json
+            build/msvc_cases/words/**/*.tower
+            build/msvc_cases/words/**/*.obj
+            build/msvc_cases/words/**/*.dxil
+            build/msvc_cases/words/**/*.manifest
             build/msvc_cases/dxil/*.obj
             build/msvc_cases/vertex/*.obj
             build/msvc_cases/vertex/*.hlsl
@@ -175,6 +194,14 @@ jobs:
           call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -no_logo -arch=amd64
           if errorlevel 1 exit /b 1
           powershell -NoProfile -ExecutionPolicy Bypass -File "..\..\scaffolding\tests\d3d12\check_perspective.ps1" -CheckLinkInputs
+      - name: Check surface-free word dispatch and package rejection on WARP
+        timeout-minutes: 5
+        shell: cmd
+        working-directory: MSVC cases/words
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -no_logo -arch=amd64
+          if errorlevel 1 exit /b 1
+          powershell -NoProfile -ExecutionPolicy Bypass -File "..\..\scaffolding\tests\d3d12\check_words.ps1"
       - name: Check the pinned count DXIL on Windows WARP
         if: ${{ !cancelled() && steps.indirect.outcome == 'success' }}
         timeout-minutes: 5
@@ -208,6 +235,9 @@ jobs:
             MSVC cases/perspective/captures/
             MSVC cases/perspective/perspective_window.exe
             MSVC cases/perspective/*.exe.d
+            MSVC cases/words/captures/
+            MSVC cases/words/**/*.exe.d
+            MSVC cases/words/**/*.map
             MSVC cases/dxil/count_dispatch.exe
             MSVC cases/dxil/*.exe.d
             MSVC cases/dxil/*.map

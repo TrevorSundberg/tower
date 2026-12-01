@@ -1,0 +1,12 @@
+import tower;
+import .gpu;
+import frame_commands;
+
+// The host transfers a fresh direct queue and device. It may install a
+// synchronous readback observer before handing the owner to the recorder.
+extern fn d3d12_host_command_owner(): D3D12Frame*;
+export fn gpu_begin_commands(): GpuFrame* {
+    var f = d3d12_host_command_owner();
+    frame_require(f != null && f.target == null, "D3D12 command batch requires a surface-free owner");
+    return d3d12_frame_begin(f);
+}

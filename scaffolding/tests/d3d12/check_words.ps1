@@ -1,0 +1,49 @@
+# Run in the prepared words directory in the x64 developer shell.
+$ErrorActionPreference = 'Stop'
+. "$PSScriptRoot/link_samples.ps1"
+foreach ($variant in 'stock','edited','restored') {
+    Push-Location $variant
+    try {
+        Link-Samples @('words') 'word_sample.obj' '../../d3d12_runtime.obj' 'link.exe'
+    } finally { Pop-Location }
+}
+$env:TOWER_D3D12_ADAPTER = 'warp'
+$build = $PWD.Path
+$stockHash = 'd8c1664cce6b95e98a467528ee35cd26581f3a7272985190d45204df8869215b'
+$editedHash = '000ce322b2ba7f428bf261af3fa0bbedd84c5b636d70e579912f2dc9f69099de'
+$trace = @('Raw UAV first element, element count',64,9,'Dispatch x, y, z',9,1,1,
+    'Copy buffer source offset, destination offset, bytes',0,0,304,'Completed fence',1,'Compared and captured bytes',304) -join "`n"
+
+foreach ($case in 'stock','edited','damaged','wrong_package','restored') {
+    $valid = $case -in 'stock','edited','restored'
+    $variant = if ($valid) { $case } else { 'stock' }
+    $directory = New-Item -ItemType Directory -Path "captures/$case" -Force
+    Push-Location $directory.FullName
+    try {
+        if (Test-Path readback.bin) { Remove-Item readback.bin }
+        $package = if ($case -eq 'wrong_package') { 'edited' } else { $variant }
+        Copy-Item "$build/$package/mix_word.dxil*" . -Exclude '*.d' -Force
+        if ($case -eq 'damaged') {
+            $path = (Resolve-Path mix_word.dxil).Path
+            $bytes = [IO.File]::ReadAllBytes($path)
+            $bytes[-1] = $bytes[-1] -bxor 1
+            [IO.File]::WriteAllBytes($path, $bytes)
+        }
+        & "$build/$variant/words.exe" > run.log
+        $status = $LASTEXITCODE
+        $lines = Get-Content run.log
+        $lines | Out-Host
+        if ($valid) {
+            if ($status -ne 0 -or !(($lines -join "`n").EndsWith($trace))) { throw "Incomplete $case trace ($status)" }
+            $hash = (Get-FileHash readback.bin).Hash
+            $expected = if ($case -eq 'edited') { $editedHash } else { $stockHash }
+            if ($hash -ne $expected) { throw "$case CPU fixture differs ($hash)" }
+            Write-Output "$case readback SHA-256 $hash"
+        } elseif ($status -ne 1 -or $lines -notcontains 'Rejected word DXIL package' -or
+            $lines -contains 'Dispatch x, y, z' -or (Test-Path readback.bin)) { throw "Unexpected $case result ($status)" }
+    } finally { Pop-Location }
+}
+Push-Location stock
+try {
+    Check-SampleLinkInputs 'words' 'word_sample.obj' '../../d3d12_runtime.obj'
+} finally { Pop-Location }

@@ -1,19 +1,19 @@
 import tower;
 import frame_commands;
+import command_batch;
 import .gpu;
 import raw_device;
 import raw_commands;
 import descriptors;
 import device;
 
+export fn d3d12_host_command_owner(): D3D12Frame* { return d3d12_command_owner(); }
+
 export fn gpu_begin_frame(width: u32, height: u32, format: u32): GpuFrame* {
     var Texture2DLimit: u32 = 16384;
     frame_require(width > 0 && height > 0 && width <= Texture2DLimit && height <= Texture2DLimit && format == GpuRgba8Unorm, "Unsupported D3D12 frame size or format");
-    var f = frame_new(D3D12Frame);
+    var f = d3d12_command_owner();
     f.width = width; f.height = height;
-    f.device = d3d12_host_device();
-    var q: D3D12_COMMAND_QUEUE_DESC = {Type: D3D12Direct, ..default};
-    frame_hr(d3d12_create_queue(f.device, &q, &f.queue), "CreateCommandQueue");
     var texture: D3D12ResourceDesc = {dimension: D3D12Texture2D, width: convert(u64, width), height: height,
         depth_or_layers: 1, mips: 1, format: D3D12Rgba8Unorm, sample: {Count: 1, ..default}, flags: D3D12AllowRenderTarget, ..default};
     frame_hr(d3d12_create_resource(f.device, D3D12HeapDefault, &texture, D3D12RenderTargetState, &f.target), "CreateCommittedResource(RGBA8)");

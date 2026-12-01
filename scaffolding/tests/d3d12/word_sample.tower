@@ -1,0 +1,48 @@
+import tower;
+import tests.d3d12.sample_device;
+import tests.d3d12.sample_assets;
+import library.graphics.gpu;
+import library.graphics.shader_package;
+import library.graphics.d3d12.frame_commands;
+import library.graphics.d3d12.command_batch;
+import library.graphics.d3d12.frame_binding;
+import library.bytes;
+import library.bytes_types;
+import host.driver_files;
+
+fn capture_words(data: u8*, size: usize): void {
+    frame_require(driver_write_file("readback.bin", data, size), "Cannot save completed word readback");
+    puts("Compared and captured bytes"); print(size);
+}
+export fn d3d12_host_command_owner(): D3D12Frame* {
+    var f = d3d12_command_owner();
+    f.trace = true; f.observe = capture_words;
+    return f;
+}
+
+export fn d3d12_host_shader(asset: u8*): GpuShader* {
+    frame_require(strcmp(asset, "webgpu/mix_word") == 0, "Unknown word shader asset");
+    return bits(GpuShader*, asset);
+}
+export fn d3d12_host_shader_entry(shader: GpuShader*, entry: u8*, stage: u32, code: ByteBuffer*, binding: FrameBinding*): bool {
+    if stage != D3D12ComputeStage || strcmp(bits(u8*, shader), "webgpu/mix_word") != 0 || strcmp(entry, "main") != 0 {
+        return false;
+    }
+    var asset: ShaderAsset = {target: "x86_64-pc-windows-msvc", format: ShaderArtifact.D3D12Dxil,
+        module: "transforms", entry: "mix_word"};
+    var manifest: ByteBuffer = default;
+    defer bytes_dispose(&manifest);
+    frame_require(driver_read_file("mix_word.dxil.manifest", &manifest) && driver_read_file("mix_word.dxil", code),
+        "Missing word package");
+    frame_require(shader_asset_matches(&asset, "@manifest_pin@", manifest.data, manifest.length, code.data, code.length),
+        "Rejected word DXIL package");
+    *binding = {stage: stage, root_slot: CountRootSlot, ..default};
+    puts("Admitted webgpu/mix_word from transforms.mix_word, device entry main");
+    return true;
+}
+export fn d3d12_host_pixels(data: u8*, width: u32, height: u32, pitch: usize): void {
+    frame_require(false, "Unexpected render target readback in word command batch");
+}
+export fn d3d12_host_count_readback(packet: u8*, size: usize, offset: usize): void {
+    frame_require(false, "Unexpected vertex count in word command batch");
+}

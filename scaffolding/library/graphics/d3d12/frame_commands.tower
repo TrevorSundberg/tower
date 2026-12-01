@@ -44,7 +44,9 @@ struct D3D12Frame {
     width: u32; height: u32; buffers: FrameBuffer*; pipelines: FramePipeline*; uavs: FrameUav*;
     readbacks: FrameReadback*; last_readback: FrameReadback*; active_pipeline: FramePipeline*; bound_uav: FrameBuffer*; color_bound: bool;
     indirect_vertex_info: FrameBuffer*;
-    direct_bases: DrawBasePage*; backbuffer: bool;
+    direct_bases: DrawBasePage*; backbuffer: bool; compute_open: bool;
+    // Optional synchronous inspection of a completed expectation's mapped range.
+    observe: function(void, u8*, usize); trace: bool;
 }
 var D3D12HeapUpload: u32 = 2;
 var D3D12GenericRead: u32 = 2755;
@@ -76,12 +78,20 @@ fn frame_state(f: D3D12Frame*, b: FrameBuffer*, state: u32): void {
 }
 
 var D3D12PresentState: u32 = 0;
-// Consumes the supplied device, direct queue and target references.
+fn d3d12_command_owner(): D3D12Frame* {
+    var f = frame_new(D3D12Frame);
+    f.device = d3d12_host_device();
+    var q: D3D12_COMMAND_QUEUE_DESC = {Type: D3D12Direct, ..default};
+    frame_hr(d3d12_create_queue(f.device, &q, &f.queue), "CreateCommandQueue");
+    return f;
+}
+// Consumes the supplied device and direct queue, plus a target for rendering.
 fn d3d12_frame_begin(f: D3D12Frame*): GpuFrame* {
     frame_hr(d3d12_create_allocator(f.device, D3D12Direct, &f.allocator), "CreateCommandAllocator");
     frame_hr(d3d12_create_list(f.device, D3D12Direct, f.allocator, &f.list), "CreateCommandList");
     frame_hr(d3d12_create_fence(f.device, 0, &f.fence), "CreateFence");
     f.root = d3d12_host_root(f.device);
+    if f.target == null { return bits(GpuFrame*, f); }
     var draw: D3D12IndirectArgument = default;
     var sig: D3D12SignatureDesc = {stride: convert(u32, sizeof(DrawArguments)), count: 1, arguments: &draw, ..default};
     frame_hr(d3d12_create_command_signature(f.device, &sig, null, &f.signature), "CreateCommandSignature(DRAW)");
@@ -170,10 +180,20 @@ export fn gpu_render_pipeline(frame: GpuFrame*, vertex: GpuShader*, ve: u8*, fra
     frame_hr(d3d12_create_render_pipeline(f.device, &d, &p.state), "CreateGraphicsPipelineState");
     return bits(GpuRenderPipeline*, p);
 }
-export fn gpu_begin_compute(frame: GpuFrame*): GpuComputePass* { return bits(GpuComputePass*, frame); }
-export fn gpu_end_compute(pass: GpuComputePass*): void { bits(D3D12Frame*, pass).active_pipeline = null; }
+export fn gpu_begin_compute(frame: GpuFrame*): GpuComputePass* {
+    var f = bits(D3D12Frame*, frame);
+    frame_require(!f.compute_open, "A D3D12 compute pass is already open");
+    f.compute_open = true;
+    return bits(GpuComputePass*, frame);
+}
+export fn gpu_end_compute(pass: GpuComputePass*): void {
+    var f = bits(D3D12Frame*, pass);
+    frame_require(f.compute_open, "No open D3D12 compute pass");
+    f.compute_open = false; f.active_pipeline = null;
+}
 export fn gpu_begin_render(frame: GpuFrame*, rgb: u32): GpuRenderPass* {
     var f = bits(D3D12Frame*, frame);
+    frame_require(f.target != null, "D3D12 render pass requires a frame");
     var color: f32[4] = {convert(f32, rgb & 255) / 255.0, convert(f32, (rgb >> 8) & 255) / 255.0, convert(f32, (rgb >> 16) & 255) / 255.0, 1.0};
     var v: D3D12Viewport = {width: convert(f32, f.width), height: convert(f32, f.height), max_depth: 1.0, ..default};
     var r: D3D12Rect = {right: convert(i32, f.width), bottom: convert(i32, f.height), ..default};
@@ -230,6 +250,9 @@ export fn gpu_bind_compute_buffer(pass: GpuComputePass*, pipeline: GpuComputePip
     var R32Typeless: u32 = 39; var BufferDimension: u32 = 1; var Raw: u32 = 1;
     var uav: D3D12BufferUavDesc = {format: R32Typeless, dimension: BufferDimension,
         buffer: {first_element: offset / 4, num_elements: convert(u32, size / 4), flags: Raw, ..default}};
+    if f.trace {
+        puts("Raw UAV first element, element count"); print(uav.buffer.first_element); print(uav.buffer.num_elements);
+    }
     f.device.lpVtbl.CreateUnorderedAccessView(f.device, b.resource, null, &uav, cpu.ptr);
     f.list.lpVtbl.SetDescriptorHeaps(f.list, 1, &h.heap);
     f.list.lpVtbl.SetComputeRootDescriptorTable(f.list, p.binding.root_slot, gpu.ptr);
@@ -258,6 +281,7 @@ export fn gpu_dispatch(pass: GpuComputePass*, x: u32, y: u32, z: u32): void {
         }
         f.bound_uav.uav_write = true;
     }
+    if f.trace { puts("Dispatch x, y, z"); print(x); print(y); print(z); }
     d3d12_dispatch(f.list, x, y, z);
 }
 export fn gpu_compute_to_indirect(frame: GpuFrame*, buffer: GpuBuffer*): void {
@@ -330,6 +354,7 @@ export fn gpu_copy_buffer(frame: GpuFrame*, source: GpuBuffer*, src_at: u64, des
     frame_buffer_access(f, dst, GpuCopyDestination, dst_at, size);
     frame_require(src != dst, "D3D12 buffer copy needs distinct resources");
     frame_state(f, src, D3D12CopySource); frame_state(f, dst, D3D12CopyDest);
+    if f.trace { puts("Copy buffer source offset, destination offset, bytes"); print(src_at); print(dst_at); print(size); }
     f.list.lpVtbl.CopyBufferRegion(f.list, dst.resource, dst_at, src.resource, src_at, size);
 }
 
@@ -368,6 +393,7 @@ fn frame_check_readbacks(f: D3D12Frame*): void {
         }
         if r.expected_bytes != null {
             frame_require(memcmp(bits(void*, data), bits(void*, r.expected_bytes), r.size) == 0, "D3D12 expected buffer bytes differ");
+            if f.observe != null { f.observe(data, r.size); }
         }
         resource.lpVtbl.Unmap(resource, 0, &no_write);
         free(r.expected_bytes); free(r);
@@ -375,6 +401,7 @@ fn frame_check_readbacks(f: D3D12Frame*): void {
 }
 fn d3d12_frame_finish(frame: GpuFrame*): u64 {
     var f = bits(D3D12Frame*, frame);
+    frame_require(f.target != null, "D3D12 present requires a frame");
     var RowPitchAlignment: usize = 256;
     var active = convert(usize, f.width) * 4;
     var pitch = ((active + RowPitchAlignment - 1) / RowPitchAlignment) * RowPitchAlignment;
@@ -388,15 +415,25 @@ fn d3d12_frame_finish(frame: GpuFrame*): u64 {
         width: f.width, height: f.height, depth: 1, row_pitch: convert(u32, pitch)}, ..default}};
     f.list.lpVtbl.CopyTextureRegion(f.list, &dst, 0, 0, 0, &src, null);
     if f.backbuffer { d3d12_transition(f.list, f.target, D3D12CopySource, D3D12PresentState); }
-    var receipt = d3d12_submit_and_wait(f.device, f.queue, f.list, f.fence, 1);
-    frame_hr(receipt.status, "D3D12 frame submit/wait");
-    frame_require(receipt.retired && receipt.completed == 1, "D3D12 frame fence incomplete");
-    frame_check_readbacks(f);
+    var completed = frame_submit_readbacks(f);
     var mapped: void* = null; var read: D3D12Range = {0, size}; var no_write: D3D12Range = default;
     frame_hr(stage.lpVtbl.Map(stage, 0, &read, &mapped), "Map(frame pixels)");
     d3d12_host_pixels(bits(u8*, mapped), f.width, f.height, pitch);
     stage.lpVtbl.Unmap(stage, 0, &no_write);
     d3d12_release(&stage);
+    frame_release(f);
+    return completed;
+}
+
+fn frame_submit_readbacks(f: D3D12Frame*): u64 {
+    var receipt = d3d12_submit_and_wait(f.device, f.queue, f.list, f.fence, 1);
+    frame_hr(receipt.status, "D3D12 frame submit/wait");
+    frame_require(receipt.retired && receipt.completed == 1, "D3D12 frame fence incomplete");
+    if f.trace { puts("Completed fence"); print(receipt.completed); }
+    frame_check_readbacks(f);
+    return receipt.completed;
+}
+fn frame_release(f: D3D12Frame*): void {
     while f.direct_bases != null {
         var p = f.direct_bases; f.direct_bases = p.next;
         var written: D3D12Range = {0, p.used};
@@ -415,5 +452,11 @@ fn d3d12_frame_finish(frame: GpuFrame*): u64 {
     d3d12_release(&f.signature); d3d12_release(&f.root); d3d12_release(&f.heap); d3d12_release(&f.target);
     d3d12_release(&f.list); d3d12_release(&f.allocator); d3d12_release(&f.fence); d3d12_release(&f.queue);
     d3d12_release(&f.device); free(f);
-    return receipt.completed;
+}
+
+export fn gpu_submit(commands: GpuFrame*): void {
+    var f = bits(D3D12Frame*, commands);
+    frame_require(f != null && f.target == null && !f.compute_open, "D3D12 submit requires a command batch with closed passes");
+    frame_submit_readbacks(f);
+    frame_release(f);
 }
