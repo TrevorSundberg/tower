@@ -177915,3 +177915,31 @@ Both the source change bf85cfee and UI change a747891a are later than this
 deployed revision. The Pages workflow on a747891a prepared successfully and
 skipped publication. This check exercised the public assets without running
 a browser on the manager.
+
+### Reviewing delayed LLVM replies and the hosted Base64 baseline
+
+For assignment a1f78823 the manager checked the eight delayed deliveries in
+orders.json against their before/after editor states. In each direction between
+Editable script and Temporal Base64, all three new terminals and the idle state
+preceded delivery of the retired LLVM reply. All three panes, five instruction
+documents, source marks and tooltips survived delivery on desktop and Pixel 7
+emulation. The 183 recorded asset object IDs matched Pages tree 994e7a17, and
+all 141 source-map entries matched their files at c89fe0e0. The evidence
+archive (SHA-256 d5b8331656e7e321b105dfd59618a4d62976fde2bada300a33ff1242ef873bf2)
+passed all 156 member hashes. This closes the LLVM switch check.
+
+For 569e876d the manager verified all 153 member hashes in archive
+74905946b7f6d7dccff369794220ab57f309737a8d7894fd7bfd4c0f8167f143.
+On public release 39fef0a2, all three panes agreed on catdogx, catdogxy and
+the identical repeat. The repeat reused all three groups and had zero source
+marks in both viewports. Eight enabled graphics targets preserved the expected
+canvas pixels on both. The archived 184-asset manifest and successful Pages
+publication support the hosted result. The Jenkins revision receipt returned
+HTTP 401. The build number and independent hash of the original Jenkins
+tarball remain open on the existing assignment. Both workers returned evidence
+only. This review changed no runtime code and required no new performance run.
+
+Assignment f98ec29a covers a different ordering: an old Graph trace and its
+stdout write receipts arriving after a new stdin revision of the same project.
+It uses the existing formatter and stdout qualifications. Neither historical
+report verifies the new driver source ranges or the executed-write marks.
