@@ -8,7 +8,7 @@ out=$(cd "${1:?usage: check_native.sh package-directory}" && pwd)
 shasum -a 256 -c "$out/inputs.sha256"
 testdir="$PWD/scaffolding/tests/metal_frame"
 metal="$PWD/scaffolding/library/graphics/metal"
-shader="$PWD/scaffolding/examples/native_metal/draw.metal"
+shader="$out/draw.metal"
 {
     sw_vers
     sysctl hw.model hw.ncpu

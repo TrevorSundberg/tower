@@ -170639,6 +170639,74 @@ Run 46583747005 at 4b6bd6b7 reproduced the offscreen release hashes. On the wind
 
 The archived linker transcript identified the missing symbol as __asan_version_mismatch_check_v8 in both Mach-O sanitizer objects produced by the Linux LLVM instrumentation pass. The updated qualification transfers the optimized Tower IR with sanitize_address attributes and lets the Mac's own Xcode instrument it and supply the runtime. Each instrumented object must import sanitizer memory-access checks before the program links. The optimized release objects and expected pixels retain their existing build path. [Native diagnostics](https://github.com/TrevorSundberg/tower/actions/runs/46583747005)
 
+### 2026-12-01 — Building the Metal indirect library from editable Tower shaders
+
+Host 11, assignment `9d367cc3-5803-4003-95cc-0999ca2f0d30`, started
+at published `89c51466`, a descendant of `b0215100`. Its Metal provider
+compiles one UTF-8 file per logical asset. The indirect guest opens
+`draw`, dispatches one workgroup, binds four bytes at offset 256 to
+compute slot 0, and binds its optional four-byte color to fragment slot 1.
+The bound-vertex guest also opens this library. All six entries now come
+from existing Tower sources. The [recipe and interface table](../scaffolding/examples/native_metal/README.md#shader-build-contract)
+give the source files, exports, layout and reproducible commands.
+
+The checked-in Linux bootstrap (SHA-256
+`022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`)
+already accepts `--target vulkan1.1 --shader-stage STAGE --entry EXPORT`.
+Its normal output path invoked SPIRV-Tools 2023.1. A first CLI translation
+put the Vulkan fragment push constant at Metal buffer 0. The Tower build
+tool uses the SPIRV-Cross C API to map it to the requested buffer, check
+its use, rename the entry and flip vertex Y. The pinned Debian amd64 shared
+library 2021.01.15+1.3.239.0-1 hashes to
+`9ae0f964e6670dfef0d7166481cf741793294bea0f416e25d6dfb018fd007e10`.
+A wrong-stage control initially terminated in SPIRV-Cross during entry
+selection. The tool now checks the entry list before renaming. Wrong stage,
+local size 2×1×1, missing or surplus push bindings and a short SPIR-V header
+each produced a diagnostic and exit 1.
+
+| Linux asset build | Wall s | User + system s | Max child RSS KiB |
+| --- | ---: | ---: | ---: |
+| Six validated SPIR-V modules, serial | 2.47 | 2.24 + 0.23 | 73,080 |
+| Complete Metal library including translator, make -j1 | 3.21 | 2.90 + 0.31 | 92,872 |
+| Same complete build, make -j4 | 0.96 | 3.05 + 0.28 | 91,876 |
+
+Debian 12 x64, LLVM 19.1.7, Xeon E5-2676 v3, 24 visible CPUs and an
+11.52-CPU quota. Each cell used a fresh build directory, warm file caches
+and one sample. Each towerc compile used one worker. GNU time reports the
+largest child, excluding aggregate parallel memory. Both complete builds
+produced draw.metal SHA-256
+`80a0eaf9430e02a3a97cdbe88e5d2b74ffdc8f16af4099e7e9ffdf3f99b54219`.
+
+Changing the count multiplier from 3 to 6 rebuilt its module and the
+library (`c8d58a69`). Changing the flat fragment addend from 5942056 to
+5942057 then produced `7a3d1614`. The MSL arithmetic changed at both
+sites. SPIR-V disassembly and reflection showed local size 1×1×1, storage
+set 0 binding 0, a flat location-0 uint varying and a four-byte fragment
+push constant. MSL used kernel buffer 0, matching uint `user(locn0)`,
+fragment buffer 1 and color 0. Integer fragment inputs use flat
+interpolation. [Metal shading language specification](https://developer.apple.com/metal/Metal-Shading-Language-Specification.pdf#page=175)
+
+An undefined `missing_color` gave towerc exit 1 and make exit 2 twice.
+The aggregate recipe never ran. Restoring both sources reproduced the
+original library followed by a clean make query. Touching each explicit
+link object, selected runtime IR, shared library and four Linux SDK inputs
+independently triggered one translator relink followed by a clean check.
+A runtime-only change kept the translator source object clean.
+AddressSanitizer instrumented the Tower translator and its runtime on
+Linux. All six translations matched release output and the refusal paths
+passed. The shared library was prebuilt. Source-level Tower UBSan coverage
+is unavailable on pre-lowered IR. Translation is single-threaded; parallel
+make jobs operate in separate processes.
+
+Linux packaging produced the arm64 offscreen objects and generated MSL.
+Native CPU `fixture flat-zero 720 450` and `fixture triangle 720 450`
+produced the established 1,296,000-byte references (`e98131bb`,
+`2006e2dd`). `fixture three` emitted the 284-byte guarded packet
+(`4517dfe9`). The existing Mac workflow verifies the transferred shader
+and uses it for offscreen and window runs. This host lacks the Apple SDK
+and Metal device. Metal compilation, adapter identity, completed submission
+and pixel checks for these assets await the normal Mac job.
+
 ### Rebinding the first generated local read in the browser LLVM backend
 
 Host 2, assignment 7d1220f4, verified both predecessor packets and rebuilt

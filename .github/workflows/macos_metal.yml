@@ -12,6 +12,8 @@ on:
       - 'scaffolding/library/graphics/vulkan/readback_rows.tower'
       - 'scaffolding/tests/metal_frame/**'
       - 'scaffolding/examples/native_metal/**'
+      - 'scaffolding/examples/shader_indirect/shaders/*.tower'
+      - 'scaffolding/examples/shader_vertex_color/vertex.tower'
       - 'scaffolding/examples/playground_indirect/main.tower'
       - 'scaffolding/examples/playground_vertex_color/main.tower'
       - 'scaffolding/examples/shader_vertex_color/webgpu/perspective/main.tower'
@@ -32,7 +34,12 @@ jobs:
           persist-credentials: false
       - run: |
           sudo apt-get update
-          sudo apt-get install -y llvm-19
+          sudo apt-get install -y llvm-19 spirv-tools
+          pkg=libspirv-cross-c-shared0_2021.01.15+1.3.239.0-1_amd64.deb
+          curl -fsSLo "$RUNNER_TEMP/$pkg" "https://deb.debian.org/debian/pool/main/s/spirv-cross/$pkg"
+          echo "5896a7f64157a2c82892255edd47cd84b8493006e8aec5003c7c5631db37637b  $RUNNER_TEMP/$pkg" | sha256sum -c -
+          dpkg-deb -x "$RUNNER_TEMP/$pkg" "$RUNNER_TEMP/cross"
+          export CROSS_LIBDIR="$RUNNER_TEMP/cross/usr/lib/x86_64-linux-gnu"
           PATH="/usr/lib/llvm-19/bin:$PATH" scaffolding/tests/metal_frame/package.sh build/metal-package
       - name: Compile the three application entry points unchanged
         run: |
@@ -42,8 +49,9 @@ jobs:
           receipt=build/metal-package/window
           mkdir "$receipt"
           cp "$out"/{indirect,vertex_color,perspective,pixels,runtime}.o "$out"/{indirect,runtime}.asan.ll "$receipt/"
+          cp build/metal-package/draw.metal "$receipt/"
           git rev-parse HEAD > "$receipt/revision"
-          (cd "$receipt" && sha256sum *.o *.asan.ll revision > SHA256SUMS)
+          (cd "$receipt" && sha256sum *.o *.asan.ll draw.metal revision > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
           name: metal-objects

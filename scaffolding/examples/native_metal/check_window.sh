@@ -13,7 +13,9 @@ example="$PWD/scaffolding/examples/native_metal"
 } | tee "$out/display.txt"
 make -j2 -C "$out" -f "$example/Makefile" native 2>&1 | tee "$out/window-link.log"
 for scene in indirect vertex_color perspective; do
-    (cd "$example" && MTL_DEBUG_LAYER=1 "$out/$scene.window" "$out/$scene.rgba") 2>&1 | tee "$out/$scene.log"
+    assets=$out
+    if [[ $scene == perspective ]]; then assets=$example; fi
+    (cd "$assets" && MTL_DEBUG_LAYER=1 "$out/$scene.window" "$out/$scene.rgba") 2>&1 | tee "$out/$scene.log"
     if [[ $scene == indirect ]]; then
         grep -A1 -x 'Metal vertex count' "$out/$scene.log" | grep -qx '3'
         (cd "$out" && echo 'e98131bb0d205c7e4b198feca209cb9d8b6aa3ba0f9d40b553dbbcd42b189b9d  indirect.rgba' | shasum -a 256 -c -)
@@ -23,5 +25,5 @@ for scene in indirect vertex_color perspective; do
     shasum -a 256 "$out/$scene.rgba" | tee -a "$out/$scene.log"
 done
 make -j2 -C "$out" -f "$example/Makefile" checked 2>&1 | tee "$out/window-asan-link.log"
-(cd "$example" && MTL_DEBUG_LAYER=1 "$out/indirect.asan.window" "$out/indirect.asan.rgba") 2>&1 | tee "$out/indirect.asan.log"
+(cd "$out" && MTL_DEBUG_LAYER=1 ./indirect.asan.window "$out/indirect.asan.rgba") 2>&1 | tee "$out/indirect.asan.log"
 cmp "$out/indirect.rgba" "$out/indirect.asan.rgba"

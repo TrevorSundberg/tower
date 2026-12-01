@@ -7,9 +7,13 @@ kit=bootstrap/linux-x64
 testdir=scaffolding/tests/metal_frame
 guest=scaffolding/examples/playground_indirect/main.tower
 (cd "$kit" && sha256sum -c --quiet SHA256SUMS)
+mkdir -p "$out.shaders"
+make -C "$out.shaders" -f "$PWD/scaffolding/examples/native_metal/shaders.mk" -j2 draw.metal
+cp "$out.shaders/draw.metal" "$out/draw.metal"
 git rev-parse HEAD > "$out/revision"
 sha256sum "$kit/towerc" "$kit/share/tower/runtime-macos-arm64.ll" "$testdir/draw.metal" \
-    "$guest" scaffolding/examples/native_metal/draw.metal > "$out/inputs.sha256"
+    "$guest" scaffolding/examples/shader_indirect/shaders/*.tower scaffolding/examples/shader_vertex_color/vertex.tower \
+    scaffolding/examples/native_metal/{shaders.mk,translate.tower} > "$out/inputs.sha256"
 triple=arm64-apple-macos11
 flags=(--bedrock scaffolding/bedrock.tower --foundation scaffolding/foundation.tower --target "$triple" --jobs 1)
 "$kit/towerc" "$testdir/native.tower" "${flags[@]}" --library --emit object --optimized-ir "$out/fixture.ll" \
@@ -51,4 +55,4 @@ for module in fixture.ll flat.bc uniform.bc runtime.bc; do
     name=${module%.*}
     opt -S -verify-each -passes=forceattrs -force-attribute=sanitize_address "$out/$module" -o "$out/$name.asan.ll"
 done
-(cd "$out" && sha256sum {fixture,flat,uniform,runtime}.{o,asan.ll} uniform.tower fixture.d inputs.sha256 revision > SHA256SUMS)
+(cd "$out" && sha256sum {fixture,flat,uniform,runtime}.{o,asan.ll} draw.metal uniform.tower fixture.d inputs.sha256 revision > SHA256SUMS)

@@ -22,18 +22,25 @@ matching IOKit driver information where available, and drawable presented time.
 
 ## Build and run
 
-In the Tower checkout on Linux x64, use the checked-in compiler and LLVM 19.
+In the Tower checkout on Linux x64, use the checked-in compiler, LLVM 19,
+SPIRV-Tools and the Debian bookworm amd64 `libspirv-cross-c-shared0`
+package `2021.01.15+1.3.239.0-1`. The [Mac workflow](../../../.github/workflows/macos_metal.yml)
+shows the package URL, checksum and extraction command. Set `CROSS_LIBDIR`
+to its extracted `usr/lib/x86_64-linux-gnu` directory if installed privately.
+Translation runs offline. Only the resulting UTF-8 source travels to Metal.
 
 ```sh
 out=build/metal-window
 mkdir -p "$out"
-PATH="/usr/lib/llvm-19/bin:$PATH" make -C "$out" -f "$PWD/scaffolding/examples/native_metal/Makefile" -j2 objects
+export PATH="/usr/lib/llvm-19/bin:$PATH"
+make -C "$out" -f "$PWD/scaffolding/examples/native_metal/shaders.mk" -j2 draw.metal
+make -C "$out" -f "$PWD/scaffolding/examples/native_metal/Makefile" -j2 objects
 git rev-parse HEAD > "$out/revision"
-(cd "$out" && sha256sum *.o *.asan.ll revision > SHA256SUMS)
+(cd "$out" && sha256sum {indirect,vertex_color,perspective,pixels,runtime}.o *.asan.ll draw.metal revision > SHA256SUMS)
 ```
 
 Transfer the five Tower objects (three applications, pixel checker and runtime),
-the two `.asan.ll` inputs for Xcode instrumentation, `revision` and `SHA256SUMS`
+the two `.asan.ll` inputs for Xcode instrumentation, `draw.metal`, `revision` and `SHA256SUMS`
 from a clean build to the same revision on an arm64 Mac. The workflow does
 this between its existing Linux and macOS jobs. Use a logged-in window session
 with a Metal device and the Xcode SDK.
@@ -47,9 +54,32 @@ shader directory. This example presents one frame and pumps AppKit events
 until the window closes.
 
 ```sh
-exe="$PWD/build/metal-window/indirect.window"
-(cd scaffolding/examples/native_metal && "$exe")
+(cd build/metal-window && ./indirect.window)
 ```
+
+## Shader build contract
+
+The [target recipe](shaders.mk) selects a Tower export and stage for each
+`towerc --target vulkan1.1` invocation. The compiler assembles and validates
+each SPIR-V module. The [Tower build tool](translate.tower) checks its entry
+and configures SPIRV-Cross to emit MSL 2.1. The guest opens the logical
+asset `draw` and the provider compiles the assembled `draw.metal` from its
+working directory with `newLibraryWithSource`.
+
+| Tower source and export | Metal stage and entry | Interface |
+| --- | --- | --- |
+| `count.tower` · `vertex_count` | compute · `vertex_count` | Group 0 storage binding 0 → Metal buffer 0. The build checks local size 1×1×1 against the neutral pipeline default. |
+| `flat_vertex.tower` · `vertex` | vertex · `flat_vertex` | Vertex ID → clip position and uint location 0. |
+| `flat_fragment.tower` · `pixel` | fragment · `flat_fragment` | Flat uint location 0 → color 0. |
+| `triangle.tower` · `vertex` | vertex · `uniform_vertex` | Vertex ID → clip position. |
+| `draw_color.tower` · `pixel` | fragment · `uniform_fragment` | Fragment position and four-byte Vulkan push constant → color 0. The recipe maps the push constant to the guest's fragment buffer 1. |
+| `shader_vertex_color/vertex.tower` · `vertex` | vertex · `bound_vertex` | Stream attributes 0 and 1 → clip position and uint location 0 for the vertex-color guest that also opens `draw`. |
+
+The first five sources live in [shader_indirect/shaders](../shader_indirect/shaders).
+Vertex translation flips clip Y for the Metal viewport. The produced modules
+retain their individual `.spv`, dependency and `.msl` files in the build
+directory. Re-run the same make command after an edit. A failed prerequisite
+stops packaging before the prior library can be copied to the Mac.
 
 ## Native acceptance
 

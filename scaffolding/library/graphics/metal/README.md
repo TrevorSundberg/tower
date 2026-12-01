@@ -59,7 +59,8 @@ bytes, even at odd pitches. [Apple texture readback](https://developer.apple.com
 ## Reproduce the qualification
 
 From the repository root on Linux x64 with the checked-in compiler and LLVM
-19, package the Mach-O objects and LLVM inputs for Xcode instrumentation. Transfer the output
+19, SPIRV-Tools and the [pinned SPIRV-Cross library](../../../examples/native_metal/README.md#build-and-run),
+package the generated shader library, Mach-O objects and LLVM inputs for Xcode instrumentation. Transfer the output
 directory to an arm64 Mac with the same Git revision and the Xcode SDK. Run
 the second command there.
 
@@ -99,7 +100,7 @@ and the same Metal registry ID. Each sample checks its output before printing
 Mach absolute-time ticks. The timed loop excludes pipeline creation, submit,
 wait and readback. The script keeps the OS time/RSS report separately. A native
 run needs its own adapter classification before its ticks support a physical
-hardware claim. Drawable presentation, Intel macOS, shader translation and
+hardware claim. Drawable presentation, Intel macOS and
 GPU execution time fall outside this offscreen fixture.
 
 The [native Metal window](../../../examples/native_metal/README.md) selects
