@@ -88,6 +88,13 @@ fn shader_storage_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, siz
 
 fn shader_stage_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, size: usize, stage: WordShaderStage,
     indexed: IndexedWordStorage*): bool {
+    return shader_workgroup_manifest(out, asset, data, size, stage, {ScalarWordEdge, ScalarWordEdge, 1}, indexed);
+}
+
+fn shader_workgroup_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, size: usize, stage: WordShaderStage,
+    local: WordWorkgroup, indexed: IndexedWordStorage*): bool {
+    if !word_workgroup_supported(local) { return false; }
+    if local.y != ScalarWordEdge && (indexed != null || asset.format == ShaderArtifact.D3D12Dxil || stage != WordShaderStage.Compute) { return false; }
     if stage != WordShaderStage.Compute && (indexed != null || asset.format == ShaderArtifact.D3D12Dxil) { return false; }
     if indexed != null && asset.format == ShaderArtifact.D3D12Dxil { return false; }
     if data == null || size == 0 || !shader_token(asset.target) || !shader_token(asset.module)
@@ -122,7 +129,9 @@ fn shader_stage_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, size:
                 && shader_coordinate_text(out, indexed == null ? 0 : indexed.group) && shader_field(out, ",binding")
                 && shader_coordinate_text(out, indexed == null ? 0 : indexed.binding) && shader_field(out, ",stride4\n");
             if indexed != null { ok &&= shader_field(out, "addressing=indexed\n"); }
-            ok &&= shader_field(out, "workgroup=1,1,1\n");
+            ok &&= shader_field(out, "workgroup=") && shader_coordinate_text(out, local.x)
+                && bytes_push(out, *",") && shader_coordinate_text(out, local.y)
+                && bytes_push(out, *",") && shader_coordinate_text(out, local.z) && bytes_push(out, *"\n");
         }
         WordShaderStage.Vertex => {
             ok &&= shader_field(out, "vertex\nlayout=buffer0:location0:sint16x2,buffer1:location1:float32,offset0,stride4,step-vertex\n")
@@ -152,6 +161,11 @@ fn shader_storage_matches(asset: ShaderAsset*, manifest_pin: u8*, manifest: u8*,
 
 fn shader_stage_matches(asset: ShaderAsset*, manifest_pin: u8*, manifest: u8*, manifest_size: usize, data: u8*,
     size: usize, stage: WordShaderStage, indexed: IndexedWordStorage*): bool {
+    return shader_workgroup_matches(asset, manifest_pin, manifest, manifest_size, data, size, stage, {ScalarWordEdge, ScalarWordEdge, 1}, indexed);
+}
+
+fn shader_workgroup_matches(asset: ShaderAsset*, manifest_pin: u8*, manifest: u8*, manifest_size: usize,
+    data: u8*, size: usize, stage: WordShaderStage, local: WordWorkgroup, indexed: IndexedWordStorage*): bool {
     var hex: ShaderHex;
     if manifest_pin == null || manifest == null || !shader_digest(manifest, manifest_size, &hex) { return false; }
     for (var i: usize = 0; i < sizeof(ShaderHex); i++) {
@@ -159,7 +173,7 @@ fn shader_stage_matches(asset: ShaderAsset*, manifest_pin: u8*, manifest: u8*, m
     }
     var computed: ByteBuffer = default;
     defer bytes_dispose(&computed);
-    if !shader_stage_manifest(&computed, asset, data, size, stage, indexed) || manifest_size != computed.length { return false; }
+    if !shader_workgroup_manifest(&computed, asset, data, size, stage, local, indexed) || manifest_size != computed.length { return false; }
     for (var i: usize = 0; i < manifest_size; i++) {
         if manifest[i] != computed.data[i] { return false; }
     }

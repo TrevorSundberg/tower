@@ -57,6 +57,14 @@ fn driver_assemble_spirv(assembly: ByteBuffer*, source: u8*, output: u8*, binary
     return 0;
 }
 
+// driver_prepare validates the spelling before either emitter selects its profile.
+fn driver_word_workgroup(options: DriverOptions*): WordWorkgroup {
+    if options.workgroup_size != null && driver_same(options.workgroup_size, "8x8x1") {
+        return {TiledWordEdge, TiledWordEdge, 1};
+    }
+    return {ScalarWordEdge, ScalarWordEdge, 1};
+}
+
 fn driver_shader_stage(name: u8*): WordShaderStage {
     return driver_same(name, "vertex") ? WordShaderStage.Vertex
         : driver_same(name, "fragment") ? WordShaderStage.Fragment : WordShaderStage.Compute;
@@ -76,8 +84,7 @@ fn driver_spirv_output(request: DriverRequest*, program: SemanticProgram*): i32 
     var stage = driver_shader_stage(options.shader_stage);
     var profile = driver_same(options.target, "webgpu-spirv") ? ShaderProfile.WebGPU : ShaderProfile.Vulkan;
     var entry_start: usize = 0;
-    var local: WordWorkgroup = {ScalarWordEdge, ScalarWordEdge, 1};
-    if options.workgroup_size != null && driver_same(options.workgroup_size, "8x8x1") { local = {TiledWordEdge, TiledWordEdge, 1}; }
+    var local = driver_word_workgroup(options);
     var error = emit_word_shader_grid(program, options.entry, &assembly, stage, profile, &entry_start, null, local);
     if error != null {
         if profile == ShaderProfile.WebGPU {

@@ -2,38 +2,18 @@
 <html lang="en">
 <meta charset="utf-8">
 <title>Tower compute package</title>
-<pre id="result">Loading count compute shader…</pre>
+<pre id="result">Loading @SHADER_ASSET@ compute shader…</pre>
 <script type="module">
-async function load(file) {
-  const response = await fetch(file);
-  if (!response.ok) throw Error(file + ' HTTP ' + response.status);
-  return new Uint8Array(await response.arrayBuffer());
-}
+import {loadComputeShader} from './loader.mjs';
 async function openPipeline() {
-  const [wasm, manifest, code] = await Promise.all(['browser.wasm', 'count.wgsl.manifest', 'count.wgsl'].map(load));
-  const {instance} = await WebAssembly.instantiate(wasm);
-  const guest = instance.exports;
-  const copy = bytes => {
-    const ptr = guest.package_allocate(bytes.length);
-    if (!ptr) throw Error('Cannot allocate ' + bytes.length + ' bytes');
-    new Uint8Array(guest.memory.buffer, ptr, bytes.length).set(bytes);
-    return ptr;
-  };
-  const receipt = copy(manifest);
-  try {
-    const data = copy(code);
-    try {
-      if (!guest.package_accept(receipt, manifest.length, data, code.length))
-        throw Error('Incompatible count compute asset for wasm32 WebIDL/WebGPU');
-    } finally { guest.package_free(data); }
-  } finally { guest.package_free(receipt); }
+  const code = await loadComputeShader('@SHADER_ASSET@');
   const adapter = await navigator.gpu.requestAdapter();
   if (!adapter) throw Error('No WebGPU adapter');
   const device = await adapter.requestDevice();
   try {
-    const module = device.createShaderModule({code: new TextDecoder('utf-8', {fatal:true}).decode(code)});
+    const module = device.createShaderModule({code});
     await device.createComputePipelineAsync({layout:'auto', compute:{module, entryPoint:'main'}});
-    return 'Created count compute pipeline on ' + adapter.info.description;
+    return 'Created @SHADER_ASSET@ compute pipeline on ' + adapter.info.description;
   } finally { device.destroy(); }
 }
 openPipeline().then(text => result.textContent = text, e => result.textContent = String(e));

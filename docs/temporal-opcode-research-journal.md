@@ -177915,3 +177915,19 @@ Both the source change bf85cfee and UI change a747891a are later than this
 deployed revision. The Pages workflow on a747891a prepared successfully and
 skipped publication. This check exercised the public assets without running
 a browser on the manager.
+### Installed compute workgroup packages
+
+Rendering worker 4db50ec2 on host 2 verified the 14,546,625-byte c60ff714 archive
+and its indexed contents. The source bundle advertises a6377224 on 7273016f,
+both ancestors of assignment base 5a6f7576. Its retained 756-byte SPIR-V,
+401-byte WGSL and 1,804-byte Tower oracle define the acceptance comparison.
+On the assignment base the checked emitter could already generate both
+shapes. The application-triple driver rejected an explicit size, supplied
+a scalar literal to the emitter, and wrote a scalar literal into the receipt.
+
+The compute package now carries the selected shape through emission, the
+manifest digest and the installed loader. The first native and WebIDL
+hardware replays on host 2 reproduced the retained modules and guarded
+packets. The paired graphics package arrived in public 745266fd during
+qualification. Its stage selection, per-stage manifest interface, build
+commands and loaders are integration inputs for the final verification below.
