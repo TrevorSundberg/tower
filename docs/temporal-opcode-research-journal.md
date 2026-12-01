@@ -180787,3 +180787,37 @@ incorrect Wasm MIME each produced the expected assertion and exit 1 in all
 three source versions. The final fixture manifest and all asset digests were
 checked again. This changes the Node/Chromium verifier only. Native sanitizer
 coverage and other Jenkins stages belong to their respective assignments.
+
+### Returning finished sanitizer reservations at native CTest entry
+
+The distributed compiler manager assigned host 10 trial `6425a2d7-66b4-4b76-b6f1-0b553a680974` on `d50355bed7ea0686f446a2bcf8e2e59f40221860`. Jenkins #234 reported native/address/thread grants of 5/5/4. Both sanitizer processes had exited before its native CTest stage. Its TSan startup exit 139 made the gate fail. The earlier slot 2 serial/two-slot trial and the 80-second combined gate used different schedules from the comparison below.
+
+**Matched native phase.** Debian 12, AMD Ryzen 5 9600X, six physical cores, affinity 0–11, CPU quota 1,152,000/100,000 µs and 31,950,110,720 bytes of cgroup memory. The checkout and build trees used overlayfs. The floor of the CPU quota gave 11 total jobs. The stock allocator assigned 4/4/3. Both cooperative host timing locks were held for each trial. The checked-in Linux x64 compiler and its resources passed the bootstrap checksum check. The executable SHA-256 was `022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`. The private SDK used Debian Clang/LLVM 19.1.7, CMake/CTest 3.25.1 and Ninja 1.11.1. Rootless SDK path translation supplied the system link inputs. Setup logs retain the missing Scrt1.o, failed concurrent PRoot builds and unsuccessful first library-path smoke check. The matched CTests used libfakechroot for SDK paths and ran without a ptrace supervisor.
+
+Every arm ran the real `check_core native REPO BUILD COMPILER`, with four build jobs, the same warm Ninja outputs and warm filesystem. A measurement launcher changed only the value passed to CTest's `--parallel`. Before every CTest invocation it compared the entire JSON discovery inventory and the restored CTest cost history with the frozen copies. Their respective SHA-256 values were `190857efac7852199424f2ca5801c0c6179c76b92dec7f11915f61c4d198d84f` and `bc5021aa0c37484f1620a92162ad139b7aea555d55b9409354c9712752450067`. The four runs passed all 90 IDs. Ordered by case, all four output transcripts hashed to `e8ee10c9db9abb6a63ca2fe59f1248cff78e8e8a794932c8d7ccc5f5323a6fae`.
+
+| CTest slots in execution order | Wall s | User s | System s | Sampled peak family RSS KiB |
+| ---: | ---: | ---: | ---: | ---: |
+| 4 | 28.16 | 43.73 | 3.20 | 920284 |
+| 11 | 15.46 | 53.86 | 4.05 | 1310540 |
+| 11 | 15.40 | 53.59 | 3.91 | 1320440 |
+| 4 | 28.21 | 43.78 | 3.25 | 901548 |
+
+The wider schedule saved 12.70 and 12.81 seconds per pair. It consumed more CPU and resident memory. GNU time accounted for CTest and waited-for children. The separate observer summed RSS for CTest and its descendants approximately every 100 ms. Shared pages count in each resident mapping and peaks between samples can be missed.
+
+**Implementation.** The Linux supervisor creates a private slot-count file for multi-lane invocations. A sanitizer returning from its last foreground command, or from a failed command, adds its reservation. The two writers serialize the addition and rename the result into place. At CTest entry the native reader opens the file once and validates the decimal count. Standalone native runs retain the caller's width. The build allocation, CTest properties, fixture commands, sanitizer status and watchdog stay with their existing owners. At budget two the initial available count is zero because the two sanitizers own both slots. The first completed sanitizer provides the slot that starts native. A shell-only TERM probe exposed an early-release hazard in an initial EXIT-hook implementation. Its foreground child drained 392 ms after the shell's EXIT hook fired. The implementation publishes and reports a lane status on synchronous command return. An interrupted shell leaves the count alone and logs the interruption.
+
+**Warm combined gate.** Stock and candidate each ran `bash internal.sh --core` under the same host locks, with the same native, ASan and TSan products and restored CTest cost file. The rootless native lane used PRoot so the stripped-environment installed-compiler checks could resolve the SDK. Both sanitizer executables ran directly on Linux. Initial untimed provisioning needed serial compilation and a tools-cache reconfiguration in the bound SDK. The first real TSan launch, including its stack, ELF and seccomp diagnostics, is preserved in the packet under `stock-first`. It exited 139 at compiler-rt's failed `personality(ADDR_NO_RANDOMIZE)` check before running a test. Host policy and compiler-rt were unchanged throughout.
+
+| Warm core run | Grants at build start | Native CTest slots | CTest s | Combined wall / user / system s | Native / ASan / TSan exit | Runner exit |
+| --- | --- | ---: | ---: | --- | --- | ---: |
+| Stock | 4/4/3 | 4 | 31.37 | 39.12 / 58.05 / 10.73 | 0 / 0 / 139 | 123 |
+| Candidate | 4/4/3 | 11 | 15.98 | 23.73 / 65.39 / 11.72 | 0 / 0 / 139 | 123 |
+
+Formatting passed 2/2 in both runs. ASan completed the work, page reuse and alias query fixtures. All 90 native transcripts matched the isolated arms byte for byte. These are failed-gate timings. Timing a passing warm combined gate still requires an executor on which the first and subsequent TSan fixtures start under normal policy. The change leaves initial build allocations intact, so there is no cold build allocation tradeoff to qualify.
+
+**Ordering and failures.** A separate shell transport fixture ran the real supervisor, lane scripts and compiled Tower helper. It held each simulated sanitizer across CTest entry in turn. At a total budget of 11, native received 4/8/7/11 slots for neither/address/thread/both released. Twenty more two-writer runs returned all 11. At budget two it received one slot while a sanitizer remained active and two when both finished. A one-job invocation used one. Simulated sanitizer exit 66 before and after native admission produced runner exit 123. Sending TERM solely to a lane shell left its child's reservation intact. Shortening only the external watchdog's fixture deadline to one second produced exit 124, retired both sleepers and removed the invocation directory. The original 595-second budget and five-second kill grace were present in its arguments.
+
+Changing the single byte in the formatter oracle `replacement.expected` from `show 42;` to `show 43;` returned CTest exit 8 through the helper at width 11. The four owner/direct registrations at jobs 1/4 and the aggregate parser test all failed. Restoring the exact file and invoking standalone `check_core native` passed 90/90 with the original transcripts.
+
+The repository's LLVM 19 instrumentation tool instrumented the changed `core_check` function and guest host runtime. The ASan/LSan helper ran its ordinary native entry, passed 90/90 and returned 1 before CTest for missing, empty, zero, negative, nonnumeric, overlong and embedded-NUL counts. The separately linked TSan helper exited 139 during compiler-rt startup. The packet retains the link map excerpts and instrumented function evidence. Tower source-level UBSan is unavailable. Orchestration fixture timings do not measure sanitizer or compiler performance. No browser or production Jenkins run was launched for this experiment.
