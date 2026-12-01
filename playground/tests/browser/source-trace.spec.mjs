@@ -27,12 +27,11 @@ for (const profile of ['bundled', 'standard']) {
       const position = source.indexOf(needle);
       expect(position).toBeGreaterThanOrEqual(0);
       const byte = Buffer.byteLength(source.slice(0,position));
-      const content = editor.locator('.cm-content');
-      await content.evaluate((element,pos) => {
+      await editor.evaluate((element,pos) => {
         const view = element.cmView.rootView.view;
         view.dispatch({effects:view.constructor.scrollIntoView(pos,{y:'center'})});
       },position);
-      await expect.poll(() => content.locator('.tw-executed').evaluateAll((marks,at) =>
+      await expect.poll(() => editor.locator('.tw-executed').evaluateAll((marks,at) =>
         marks.some(mark => Number(mark.dataset.traceStart) <= at && at < Number(mark.dataset.traceEnd)),byte),
         {message:needle}).toBe(reached);
     }

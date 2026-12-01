@@ -44,7 +44,8 @@ export function graphicsEntry(files, entry) {
 export async function openGraphics(compiledShaders) {
   const adapter = await navigator.gpu?.requestAdapter();
   if (!adapter) throw Error('WebGPU adapter unavailable');
-  const device = await adapter.requestDevice();
+  const requiredFeatures = adapter.features.has('indirect-first-instance') ? ['indirect-first-instance'] : [];
+  const device = await adapter.requestDevice({requiredFeatures});
   const shaders = new Map(), objects = new Map();
   const stageVaryings = new WeakMap();
   const pendingReads = [], buffers = [];
@@ -176,6 +177,7 @@ export async function openGraphics(compiledShaders) {
     webgpu_render_layout:layout, webgpu_compute_layout:layout,
     webgpu_device_group:bind, webgpu_render_group:group, webgpu_compute_group:group,
     webgpu_render_vertex_buffer:raw((pass,slot,buffer) => get(pass).setVertexBuffer(slot,get(buffer))),
+    webgpu_render_viewport:raw((pass,x,y,width,height,minDepth,maxDepth) => get(pass).setViewport(x,y,width,height,minDepth,maxDepth)),
     webgpu_render_scissor_rect:raw((pass,x,y,width,height) => get(pass).setScissorRect(x,y,width,height)),
     webgpu_compute_dispatch:raw((pass,x,y,z) => get(pass).dispatchWorkgroups(x,y,z)),
     webgpu_render_draw:raw((pass,n,instances,first,base) => { get(pass).draw(n,instances,first,base); current.count = n >>> 0; }),
