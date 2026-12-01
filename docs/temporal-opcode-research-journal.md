@@ -175808,3 +175808,70 @@ JSON reporter. On both profiles the standalone Base64 check also compiled
 and ran the displayed Foundation on a fresh host with a different Unicode
 stdin, alongside the two downloads. All ten cases passed. These and the
 stronger dormant-edit witness change test sources only.
+
+#### Release handoff after the concurrent shader and Graph publications
+
+The first frozen cut above was superseded during final integration. Source
+`7ab5003b` and Pages `ebd8821f` added the checked shader catalog and both
+frame readbacks. Host 2 rebuilt the changed packager and regenerated the
+distribution on that release. All nine worker JS files then matched the
+published parent byte for byte. Its 28 browser cases, two desktop compiler
+cases, 20 Node checks and all 183 loopback asset checks passed. The next
+main, `de25ba79`, changed Graph callbacks, trace source ranges, and the
+native scalar script ABI. The shader-cut results in the packet identify
+that intermediate build separately.
+
+The final build source is `636d37d71a13759b00405659fbbe70196a3a65f2`,
+tree `0f7bf79006615e9d733bb07e359ed80a244bbc2b` on `de25ba79`. The
+portable and threaded build directories were created empty and built from
+the checked-in Linux pin. The full cross CMake graph retained the unchanged
+LLVM build and rebuilt 13 steps including the affected Tower units and
+both final reactors. Host 2 rebuilt the native distribution, the three
+Tower packagers, target resources, script image, first-edit collection and
+all four checked shader modules from the same source. Build-current.sh in
+the evidence packet gives the invocations and flags.
+
+The Linux x64 SDK archive SHA-256 is
+`fb9a39e4acf974d7b803ba925f1cb0894f166f583f0346fef8118606e699bce3`.
+Its executable SHA-256 is
+`921f9978e834b2be700577b216826092fd08ba21a8fd191b0eedfe676b2f7ed9`.
+The extracted SDK's watcher reproduced the locked 85-byte stream and the
+silent refusal. The concurrent native scalar package fixture passed in a
+fresh installed application. The stock script image SHA-256 is
+`0ee60b4b185829b4d25b7acb56d2f98ae1bb2e8eb2f50fc6587dce015d6297c8`.
+The 25-object first-edit index SHA-256 is
+`6fdbabda22b072eb1239525b1885c6b354d41bb374f092c7445dd0610f115bf5`.
+
+The matched Pages commit is `0b50e9307797d2c967fb4178c0d3f0d06278c06d`,
+tree `10c4c92bf9eb9a5be979814ae43e69e5b2be5a23`, on `ebd8821f`.
+Manifest SHA-256 is
+`b09b0fbe220c9cc6765a99375f8d3c63deda30ea10bbffe5fcb7fc95d9dcf100`.
+The audit compared all 141 project source-map entries with the checkout,
+and each changed bundle's embedded modules with the published shader
+release. The only changed project modules were app, output-pane,
+tower-host, script-service and worker. First-edit collection and warm
+validation remain the manager's implementations. An initial comparison
+failed on a node_modules path with the publisher's absolute host prefix.
+Matching from the package path and comparing the embedded text confirmed
+identical dependencies. All prior recipe paths and exports survived.
+Fourteen obsolete content-addressed objects belonged to the superseded
+index. The Pages verifier fetched all 183 indexed entries, checked the four
+shader receipts and passed desktop, mobile emulation and Linux defaults.
+A separate parent-only bare repository fetched the 56,826,542-byte standard
+Pages bundle and passed fsck. The source and Pages transfers are local.
+Hosted verification awaits manager publication.
+
+On the final assets 30/30 focused desktop/Pixel 7 browser cases passed in
+201.6 seconds with one Playwright runner. Both source-trace profiles
+checked all four Base64 predicates, and both viewports checked that the
+reported Graph operations belonged to the current retained script repair.
+The 192 Base64 pane receipts include optimized and unoptimized runs.
+Graph, Fast and LLVM matched the native stream on both viewports, preserved
+the accepted rows on refusal, and ran the independent Foundation, bytecode
+and Wasm outputs. Both profiles showed the exact older-compiler full-run
+reason. All 20 Node checks passed with the final Tower asset packager.
+After the release inputs froze, main advanced to `075237c4` with Windows
+tooling, D3D12 sample fixtures and documentation. It changes no compiler,
+native runtime, editor or asset build logic exercised here. The handoff
+includes those source changes. The SDK, Pages and compiler project identify
+their actual frozen source at `636d37d7`.
