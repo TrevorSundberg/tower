@@ -180732,3 +180732,69 @@ gate is in driver_prepare after option parsing. Windows staging and file
 identity are stubs, and CRT rename cannot replace an installed file.
 The planned Windows profile links the same CLI parser, frontend and checked
 Vulkan emitter with only their host and runtime dependencies.
+
+Implementation `58511c5f085723f8bdbced727d05dde490206594` links the
+ordinary option parser, syntax baseline, execution session and Vulkan
+emitter to the Windows file/process and worker transports. The package
+builder verified the checked-in Linux bootstrap and the reference archive,
+then built fresh Windows x64 COFF from optimized Tower IR with Clang/LLD
+19.1.7 and the MinGW x64 CRT. The kernel32/CRT-only compiler PE has SHA-256
+`686ae7c4329f5d3e7386ca5e1cfba7c67e0db2172ebbd23ad1836dc64541ecf1`.
+The [relocatable ZIP](../distributions/tower-vulkan-compiler-win64.zip)
+has SHA-256 `5fe735cd3e7364a5cefb3e7b92d70b47fdaed8239785b428803e269292e86b50`.
+Its manifest lists the per-resource and Windows SPIRV-Tools hashes.
+PE import inspection found MSVCP140, VCRUNTIME140, VCRUNTIME140_1 and
+UCRT dependencies for the upstream tools. The package README gives the
+download pin, build recipe, cmd.exe commands and path/filesystem limits.
+
+**Cross-build and Wine.** A new extraction verified every manifest entry.
+On Debian 12 with Wine 8.0, cmd.exe ran the packaged check from a different
+directory with spaces in both paths. Vertex (1 worker) and fragment (4)
+were 1,044 and 472 bytes, identical to the Linux fixtures. External Vulkan
+1.1 validation succeeded. Disassembly shows both `main` entries, both draw
+indices, an unsigned 32-bit flat output/input at location 15 and zero vertex
+descriptor bindings. Changing 5942056 to 5942057 through the Tower fixture
+checker replaced the fragment with SHA-256
+`758603218890db14594b72789381c03a16bf765aedbc86be12de7ddcf1ae71e9`.
+Hard links to the root shader and imported flat_location were refused.
+The malformed import diagnostic identified the source and missing module.
+A private copy with an assembler substituted for its validator produced
+child stderr and the driver diagnostic. All failures preserved source and
+the last good shader. Three rounds of four concurrent compilers with
+worker counts 1, 2, 3 and 4 published identical bytes to one output and
+drained with zero staging files. Each run used the production allocator.
+
+The failure experiment initially trapped on narrowing DWORD 0xffffffff to
+i32. Preserving the 32 status bits allowed normal deferred file cleanup.
+Wine's fc.exe returned 0 for different binaries. The committed Tower
+checker hashes actual files and checks the edited output against an
+independent Linux result. The first extracted launcher was named verify.cmd,
+which Wine interpreted as its VERIFY builtin. The rerun used a distinct
+launcher name and checked its files independently. The initial Wine prefix
+needed a private wineserver and x64 zlib1.dll before wineboot. These are
+Wine prerequisites. Native Windows execution is scheduled in the existing
+Windows tooling workflow after a qualifying main push.
+
+**Linux regression cost.** The checked-in bootstrap built the parent and
+successor on the same Linux x64 host, Intel Xeon E5-2676 v3 at 2.40 GHz,
+24 visible CPUs, 11.52 CPU quota. For each sample a fresh compiler process
+compiled and validated the same vertex, or the same variant with 256 extra
+position stores, and its output was compared with the appropriate reference.
+One warm-up followed by three interleaved samples showed variation in the
+one-worker result. A repeat balanced the order across five measured pairs
+after warm-up, pinned serial to CPU 18 and width four to CPUs 18,23,20,16.
+These CPUs were 99–99.5% idle at selection, and the host timing lock covered
+the runs. Medians are wall seconds / user + system seconds / peak KiB.
+
+| Input | Workers | Parent | Successor |
+| --- | ---: | --- | --- |
+| Vertex | 1 | 0.36 / 0.36 / 73124 | 0.37 / 0.36 / 72908 |
+| Vertex | 4 | 0.48 / 0.50 / 78328 | 0.48 / 0.51 / 78256 |
+| Larger vertex | 1 | 0.39 / 0.38 / 72992 | 0.39 / 0.38 / 72972 |
+| Larger vertex | 4 | 0.53 / 0.56 / 79404 | 0.49 / 0.52 / 79148 |
+
+The original Linux build attempt found its private target sysroot missing
+libdl.so.2. With the matching system library available the ordinary clean
+build passed. An independent build through the documented edit entry at
+the frozen source reproduced the measured successor byte for byte.
+No native Windows timing or renderer measurement was taken.

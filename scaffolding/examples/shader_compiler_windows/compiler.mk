@@ -48,6 +48,7 @@ towerc.exe check.exe: $(recipe)
 	$(coff) -fuse-ld=lld --sysroot="$(mingw_root)" -L"$(mingw_lib)" \
 	  -Wl,--verbose,--gc-sections,--no-insert-timestamp,-Map,$@.map -o "$@" $(link_objects) $(filter %.def,$^) > "$@.link" 2>&1 || { cat "$@.link" >&2; exit 1; }
 	@awk '/^ld.lld: Reading / && /\.(obj|o|a|def)$$/ { sub(/^ld.lld: Reading /, ""); gsub(/ /, "\\ "); print "$@: " $$0; inputs++ } END { if (!inputs) exit 1 }' "$@.link" > "$@.d"
+	@printf '%s: %s\n' '$@' '$(filter %.def,$^)' >> "$@.d"
 
 .SECONDARY:
 -include $(addsuffix .ll.d,$(units) $(runtime) $(checker)) runtime_bind.o.d towerc.exe.d check.exe.d
