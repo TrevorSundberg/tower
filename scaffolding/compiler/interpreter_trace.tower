@@ -1,0 +1,95 @@
+import tower;
+import interpreter_types;
+import .library.work_vector;
+import .library.work_budget_types;
+
+// Borrow this collector on one running Graph machine at a time. The program
+// and budget must outlive every reader. Initialization reserves both reporting
+// tables so reaching the cap never changes guest behavior.
+var InterpreterTraceLimit: usize = 8192;
+
+fn im_trace_dispose(t: IMTrace*): void {
+    work_vector_dispose(&t.rows);
+    work_vector_dispose(&t.slots);
+    work_vector_dispose(&t.calls);
+    *t = default;
+}
+
+fn im_trace_open(t: IMTrace*, budget: WorkBudget*, revision: u32, limit: usize): bool {
+    if t.limit != 0 || limit == 0 || limit > InterpreterTraceLimit { return false; }
+    var slots: usize = 2;
+    while slots < limit * 2 { slots *= 2; }
+    if !work_vector_reserve(&t.rows, budget, limit) || !work_vector_reserve(&t.calls, budget, limit)
+        || !work_vector_reserve(&t.slots, budget, slots) {
+        im_trace_dispose(t);
+        return false;
+    }
+    t.slots.length = slots;
+    fill(t.slots.data, 0, slots * sizeof(usize));
+    t.limit = limit;
+    t.revision = revision;
+    return true;
+}
+
+fn im_trace_event(m: IMState*, node: void*, event: IMTraceEvent): u64 {
+    var t = m.trace;
+    if t.pending_root { im_trace_begin_root(m); }
+    var id = m.frames.data[m.frame_count - 1].invocation;
+    if id == 0 { t.omitted++; return 0; }
+    var mask = t.slots.length - 1;
+    var hash = (bits(usize, node) >> 3) ^ (id * 2654435761) ^ convert(usize, event);
+    var slot = (hash ^ (hash >> 16)) & mask;
+    while t.slots.data[slot] != 0 {
+        var row = &t.rows.data[t.slots.data[slot] - 1];
+        if row.node == node && row.invocation == id && row.event == event {
+            row.count++;
+            return row.count;
+        }
+        slot = (slot + 1) & mask;
+    }
+    if t.rows.length == t.limit { t.omitted++; return 0; }
+    t.rows.data[t.rows.length] = { node: node, invocation: id, event: event, count: 1 };
+    t.rows.length++;
+    t.slots.data[slot] = t.rows.length;
+    return 1;
+}
+
+fn im_trace_call(m: IMState*, function: void*, site: void*, parent: usize, occurrence: u64, region: u32, replay: bool): usize {
+    var t = m.trace;
+    if t.calls.length == t.limit || occurrence == 0 { t.omitted++; return 0; }
+    t.calls.data[t.calls.length] = { function: function, site: site, parent: parent, occurrence: occurrence,
+        region: region, replay: replay, output_start: m.output_bytes, ..default };
+    t.calls.length++;
+    return t.calls.length;
+}
+
+fn im_trace_attach(m: IMState*, t: IMTrace*, region: u32, replay: bool): bool {
+    if m.steps != 0 || m.frame_count != 1 || m.trace != null || t == null || t.limit == 0 { return false; }
+    m.trace = t;
+    t.pending_root = true;
+    t.root_region = region;
+    t.root_replay = replay;
+    return true;
+}
+
+fn im_trace_begin_root(m: IMState*): void {
+    var t = m.trace;
+    var root = &m.frames.data[0];
+    root.invocation = im_trace_call(m, root.function, null, 0, 1, t.root_region, t.root_replay);
+    t.pending_root = false;
+}
+
+fn im_trace_enter_call(m: IMState*, function: void*, site: void*): usize {
+    var occurrence = im_trace_event(m, site, IMTraceEvent.TraceCall);
+    var parent = m.frames.data[m.frame_count - 1].invocation;
+    if parent == 0 { m.trace.omitted++; return 0; }
+    var caller = &m.trace.calls.data[parent - 1];
+    return im_trace_call(m, function, site, parent, occurrence, caller.region, caller.replay);
+}
+
+fn im_trace_return(m: IMState*, invocation: usize): void {
+    if invocation == 0 { return; }
+    var call = &m.trace.calls.data[invocation - 1];
+    call.returned = true;
+    call.output_end = m.output_bytes;
+}

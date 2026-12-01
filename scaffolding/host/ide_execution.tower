@@ -13,6 +13,7 @@ import .library.bytes_types;
 import .library.bytes_interface;
 import .library.vector;
 import .compiler.interpreter_types;
+import .compiler.interpreter_trace;
 import .compiler.interpreter_text;
 import .library.work_vector;
 import .compiler.semantic_program_types;
@@ -28,6 +29,8 @@ extern fn sem_resource_message(error: WorkBudgetError): u8*;
 // Destruction takes the handle first; a stale handle cannot reach freed state.
 fn ide_execution_close(session: ExecutionSession*): void {
     var owner = bits(IdeExecution*, session);
+    session.machine.trace = null;
+    im_trace_dispose(&owner.trace);
     execution_session_close(session);
     if owner.format_inputs != null { frontend_modules_destroy(owner.format_inputs); }
     if owner.access.modules != null { frontend_modules_destroy(owner.access.modules); }
@@ -112,7 +115,7 @@ fn ide_execution_capacity(): bool {
 
 fn ide_execution_fast(session: ExecutionSession*): bool {
     if session.machine.failed || session.program.resource.error != WorkBudgetError.None { return false; }
-    if session.machine.steps != 0 {
+    if session.machine.steps != 0 || session.machine.trace != null {
         return false;
     }
     if session.fast == null {
@@ -390,6 +393,104 @@ export fn tw_exec_step(handle: u32, budget: u32): u8* {
     }
     ide_require(host_execution_json(out, message, length, session.machine.error_offset, session.machine.done, session.output.data, session.output.length, session.machine.steps, session.machine.output_truncated));
     session.output.length = 0;
+    return ide_result(out);
+}
+
+export fn tw_exec_trace_enable(handle: u32, revision: u32, limit: u32): bool {
+    var session = ide_execution(handle);
+    if session == null || session.fast != null || session.machine.failed || session.machine.steps != 0 { return false; }
+    var t = &bits(IdeExecution*, session).trace;
+    if !im_trace_open(t, session.machine.budget, revision, convert(usize, limit)) { return false; }
+    if session.machine.done && session.machine.frame_count == 0 {
+        session.machine.trace = t;
+        return true;
+    }
+    if im_trace_attach(&session.machine, t, 0, false) { return true; }
+    im_trace_dispose(t);
+    return false;
+}
+
+extern fn sem_match(node: void*): ParserMatchData*;
+
+// Emit only a complete semantic span. The source map captured by the host
+// names the file and subtracts its base from both ends of this interval.
+fn ide_trace_span(out: ByteBuffer*, node: void*): void {
+    if node == null { ide_text(out, "null"); return; }
+    var n = sem_get(node);
+    if n == null || n.start >= n.end { ide_text(out, "null"); return; }
+    var origin = syntax_get_origin(node);
+    ide_text(out, "{\"start\":");
+    ide_number(out, n.start);
+    ide_field(out, "end", n.end);
+    ide_string(out, "origin", origin != null && origin.generated ? "expansion" : sem_match(node) == null ? "lowered" : "source");
+    ide_text(out, "}");
+}
+
+export fn tw_exec_trace(handle: u32): u8* {
+    var session = ide_execution(handle);
+    if session == null || session.machine.trace == null { return "null"; }
+    return ide_source_trace_json(session.machine.trace, &ide_state().execution);
+}
+
+// The input engine can serialize the collector owned by its checked history
+// through the same transport without constructing an ordinary IDE handle.
+fn ide_source_trace_json(t: IMTrace*, out: ByteBuffer*): u8* {
+    ide_assign(out, "{\"version\":1");
+    ide_field(out, "revision", convert(usize, t.revision));
+    ide_field(out, "limit", t.limit);
+    ide_field(out, "storageBytes", t.rows.capacity * sizeof(IMTraceRow) + t.calls.capacity * sizeof(IMTraceCall)
+        + t.slots.capacity * sizeof(usize));
+    ide_key(out, "omitted");
+    ide_require(host_json_unsigned(out, t.omitted));
+    ide_text(out, ",\"calls\":[");
+    for(var i: usize = 0; i < t.calls.length; i++) {
+        var call = &t.calls.data[i];
+        ide_comma(out, i);
+        ide_text(out, "{\"id\":");
+        ide_number(out, i + 1);
+        ide_field(out, "parent", call.parent);
+        ide_key(out, "occurrence");
+        ide_require(host_json_unsigned(out, call.occurrence));
+        ide_field(out, "region", convert(usize, call.region));
+        ide_string(out, "mode", call.replay ? "replay" : "full");
+        var name = &sem_get(call.function).name;
+        ide_key(out, "name");
+        ide_quote_bytes(out, name.data, name.length);
+        ide_key(out, "site");
+        ide_trace_span(out, call.site);
+        ide_field(out, "outputStart", call.output_start);
+        ide_key(out, "outputEnd");
+        if call.returned { ide_number(out, call.output_end); } else { ide_text(out, "null"); }
+        ide_text(out, "}");
+    }
+    ide_text(out, "],\"rows\":[");
+    for(var i: usize = 0; i < t.rows.length; i++) {
+        var row = &t.rows.data[i];
+        ide_comma(out, i);
+        ide_text(out, "{\"invocation\":");
+        ide_number(out, row.invocation);
+        ide_field(out, "node", entity_id(row.node));
+        var event = row.event;
+        var subject = row.node;
+        var kind = "value";
+        if event == IMTraceEvent.TraceAddress { kind = "address"; }
+        if event == IMTraceEvent.TraceStatement { kind = "statement"; }
+        if event == IMTraceEvent.TraceCall { kind = "call"; }
+        if event == IMTraceEvent.TraceTaken || event == IMTraceEvent.TraceOtherwise {
+            var branch = sem_get(row.node);
+            kind = event == IMTraceEvent.TraceTaken ? "true" : "false";
+            ide_key(out, "body");
+            ide_trace_span(out, event == IMTraceEvent.TraceTaken ? branch.body : branch.otherwise);
+            subject = branch.value;
+        }
+        ide_string(out, "event", kind);
+        ide_key(out, "span");
+        ide_trace_span(out, subject);
+        ide_key(out, "count");
+        ide_require(host_json_unsigned(out, row.count));
+        ide_text(out, "}");
+    }
+    ide_text(out, "]}");
     return ide_result(out);
 }
 

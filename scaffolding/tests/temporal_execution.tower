@@ -80,6 +80,8 @@ fn compare(f: EntryFixture*, input: u8, unrelated: u8): void {
 
 fn directed(f: EntryFixture*): void {
     var h = f.owner.history;
+    var trace_limit: usize = 1024;
+    if !f.fast { execution_check(execution_history_trace(&f.owner, 1, trace_limit), "enable Graph trace"); }
     var unrelated = initial_input(h, 7, 13);
     var base = initial_input(h, 0, 5);
     var overlay = initial_input(h, 0, 6);
@@ -89,9 +91,37 @@ fn directed(f: EntryFixture*): void {
         "second ordinary historical entry");
     execution_check(h.accesses.length == 6, "only persistent accesses recorded");
     compare(f, 6, 13);
+    if !f.fast {
+        execution_check(f.owner.trace.rows.length != 0 && f.owner.trace.omitted == 0, "ordinary Graph rows");
+        foreach(var &call in &f.owner.trace.calls) { execution_check(!call.replay, "initial recording"); }
+        execution_check(execution_history_trace(&f.owner, 2, trace_limit), "start repair trace");
+    }
     replacement(overlay, 8, TemporalStatus.Ok, 2); compare(f, 8, 13);
+    if !f.fast {
+        var roots: usize = 0;
+        foreach(var &call in &f.owner.trace.calls) {
+            execution_check(call.replay && call.returned, "actual callback replay");
+            if call.parent == 0 { roots++; }
+        }
+        execution_check(roots == 2 && f.owner.trace.rows.length != 0, "two replay entries");
+        execution_check(execution_history_trace(&f.owner, 3, trace_limit), "start single repair");
+    }
     replacement(overlay, 12, TemporalStatus.Ok, 1); compare(f, 12, 13);
+    if !f.fast {
+        var roots: usize = 0;
+        foreach(var &call in &f.owner.trace.calls) {
+            if call.parent == 0 {
+                execution_check(call.function == sem_get(f.root).items.data[f.produce], "only producer replayed");
+                roots++;
+            }
+        }
+        execution_check(roots == 1, "unchanged consumer absent");
+        execution_check(execution_history_trace(&f.owner, 4, trace_limit), "start unrelated edit");
+    }
     replacement(unrelated, 29, TemporalStatus.Ok, 0); compare(f, 12, 29);
+    if !f.fast {
+        execution_check(f.owner.trace.calls.length == 0 && f.owner.trace.rows.length == 0, "unrelated edit ran no Graph nodes");
+    }
     var edit = temporal_edit(h);
     execution_check(temporal_remove(edit, overlay) && temporal_repair(edit) == TemporalStatus.Ok && h.reruns == 2,
         "remove overlay and reconnect both entries");

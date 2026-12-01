@@ -225,6 +225,55 @@ stop the machine and preserve output already produced. Step counters are JSON
 numbers; exact display of counts beyond JavaScript's safe-integer range is not
 promised.
 
+### Graph source trace
+
+Call `enableSourceTrace(handle, revision, limit)` on the Tower host before the
+first nonzero step. The revision is a caller-supplied uint32 execution ticket.
+The optional Wasm export `tw_exec_trace_enable` returns false for invalid
+handles, Fast sessions, previous admission, insufficient storage, and limits
+outside 1 through 8192. Each session owns its collector. A zero-step inspection
+leaves both tables empty. Call `sourceTrace(handle)` between steps or after
+completion to copy a cumulative snapshot. Reading or changing the step size
+does not consume events. Destroying the handle releases its buffers.
+
+Version 1 provides `revision`, `limit`, `storageBytes` (allocated capacities of the row, call and
+lookup tables), `omitted`, `calls` and `rows`. The limit applies
+to each of the row and call tables. Known rows can still accumulate at the
+limit. Omitted counts include unrecorded invocation and event observations.
+Calls have one-based IDs, parent ID (zero at entry), call-site occurrence within
+the parent, callee name, source site, mode, owner-supplied history region and
+captured-output byte range. An open or failed call has a null output end.
+A call that fills a caller buffer can have an empty output range. The call that
+writes that buffer records the bytes actually appended to the output stream.
+
+Rows identify a checked entity within its live program world, dynamic invocation,
+event and count. Value, address, statement and call observations count distinct
+semantic operations. True and false observations refer to the condition and
+the selected body. A missing else has no body range. Different lowered nodes
+can share one interval. The raw `tw_exec_trace` response borrows JSON storage
+until the next response. Its half-open offsets use the compiler module map.
+The host returns file-local UTF-8 byte ranges or null, and the editor maps those
+bytes to UTF-16. Generated grammar syntax retains its invocation range, captured
+syntax retains its source range, and selected lowered predicates and arms can
+carry a copied interval. Internal operations with only a byte anchor have no
+source interval. A reparsed Foundation program can identify its own text.
+
+Tower clients can open an `IMTrace` with `im_trace_open`, attach it to an
+initialized Graph machine before stepping, then detach it and dispose it while
+the source world and budget are live. One collector serves one machine at a
+time. For checked Graph histories, call `execution_history_trace` before the
+first recording, then again before each edit to reset the revision. Keep that
+owner at a stable address through history close. The historical callback uses
+the scheduler's actual replay flag and region. Skipped callbacks add no rows.
+Ordinary playground program executions report full entries for every stdin
+edit. A consumer joining retained groups must use the engine's stable region
+and revision. Occurrence numbers alone identify calls only within one traversal.
+
+For a retained Graph caller, `ide_source_trace_json` serializes the owner's
+`IMTrace` into a caller-owned response buffer. The browser transport's
+`locateSourceTrace(trace, map)` resolves that decoded response using the
+checked program's module receipt.
+
 `tw_exec_create_foundation(source, bytes)` accepts bare foundation source using
 the installed module and reports offsets relative to that text. Both compile
 entry points share that baseline; no generated grammar prefix is required.

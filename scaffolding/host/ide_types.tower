@@ -4,6 +4,7 @@ import .library.vector;
 import .compiler.host_handle_types;
 import .compiler.semantic_program_types;
 import .compiler.execution_session;
+import .compiler.interpreter_types;
 import .compiler.test_file_rule;
 import .library.work_vector_types;
 
@@ -21,6 +22,7 @@ struct IdeExecution {
     tests: TestFileSelection;
     access: ExecutionFixtureAccess;
     format_inputs: void*;
+    trace: IMTrace;
 }
 
 struct IdeState {

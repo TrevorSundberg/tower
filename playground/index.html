@@ -69,7 +69,11 @@
     <section id="execution-panel" class="execution-panel panel" aria-label="Program execution">
       <div class="panel-heading execution-heading">
         <div class="execution-title"><strong>Instructions &amp; results</strong><span id="execution-status" role="status" aria-live="polite">Ready</span></div>
-        <div class="execution-controls"><details id="build-targets" class="target-picker"><summary>Targets</summary><div class="target-menu"><div id="target-options"></div><label title="LLVM O2 optimization for C, native, WebAssembly and the fast interpreter. Unchecked emits unoptimized C and uses the fast interpreter's debug lowering profile."><input id="optimize" type="checkbox" checked> Optimize with LLVM (O2)</label><label title="Carry source comments into Tower instructions, C and reconstructed bytecode. Optimized output retains comments at module scope."><input id="preserve-comments" type="checkbox" checked> Preserve source comments</label></div></details><label class="auto-execute"><input id="auto-execute" type="checkbox" checked> Auto execute</label><button id="execute" disabled>Execute</button><button id="cancel-execution" disabled>Cancel</button></div>
+        <div class="execution-controls"><details id="build-targets" class="target-picker"><summary>Targets</summary><div class="target-menu"><div id="target-options"></div><label title="LLVM O2 optimization for C, native, WebAssembly and the fast interpreter. Unchecked emits unoptimized C and uses the fast interpreter's debug lowering profile."><input id="optimize" type="checkbox" checked> Optimize with LLVM (O2)</label><label><input id="trace-source" type="checkbox"> Trace Graph execution</label><label title="Carry source comments into Tower instructions, C and reconstructed bytecode. Optimized output retains comments at module scope."><input id="preserve-comments" type="checkbox" checked> Preserve source comments</label></div></details><label class="auto-execute"><input id="auto-execute" type="checkbox" checked> Auto execute</label><button id="execute" disabled>Execute</button><button id="cancel-execution" disabled>Cancel</button></div>
+      </div>
+      <div id="source-trace" hidden>
+        <label>Graph invocation <select id="trace-call"></select></label>
+        <output id="trace-status"></output><output id="trace-detail" aria-live="polite"></output>
       </div>
       <section id="script-controls" hidden aria-label="Retained script">
         <label>Script (bundled Checked Fast runtime) <select id="script-path"></select></label>

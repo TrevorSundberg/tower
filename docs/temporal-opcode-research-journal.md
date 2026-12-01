@@ -171220,3 +171220,143 @@ The repeat used the complete builtin set. This test setup change removes
 one catalog HTTP read per setup and changes no compiler or application
 execution path. The matched browser run for the revised catalog is delegated.
 At review the public receipt named 14917220 and still served script_entry.
+
+### Opt-in Graph source execution tracing on host 4
+
+Assignment fe79535c started at cfb5d806 after preserving four local commits
+through rebase. The ordinary execution worker starts a new Graph handle from
+entry for each stdin edit. The retained module cache supplies compiler inputs.
+Only an actual historical callback receives TemporalFrame.replay. Collect rows
+after expression cache lookup, at statement dispatch and after the condition
+read in KIf. Use the chosen block and condition entities as separate locations.
+Replacement expansion copies a matched use range to generated syntax. Synthetic
+control temporaries can carry a zero-length anchor. An anchor alone cannot
+identify an expression. The editor should resolve complete byte ranges against
+the handle's original module map. The unchanged two-file Base64 input is the
+project under test. Only the manager integrates and publishes this assignment.
+
+The implementation at d9bdb52c builds on be08c405. The collector borrows
+checked entities from a live program and preallocates call records, operation
+rows and a bounded open-address index. Keys combine the entity, invocation
+and event. Repeated hits still count when the table fills. Distinct omitted
+observations increment a separate counter. Trace enable and zero-step
+inspection leave both tables empty. Uncached reads, actual address and value
+evaluation, entered calls, statements and chosen KIf edges supply observations.
+Neither scheduling nor retrieving a suspended call's cached result supplies an
+event. Each call carries its parent, occurrence at that site and actual captured
+output range. The history adapter takes region and replay directly from the
+entered TemporalFrame. Resetting the revision before an unrelated edit produced
+empty call and operation tables. The tested repair sequence recorded 2, 1 and
+0 root callbacks. A failed callback is still observable as attempted work.
+
+Lowering now carries the known condition and ternary arm byte extents to their
+generated control operands and blocks. Generated grammar operations retain a
+use interval, with splice text at its captured location when available. Shifts
+lowered to internal tests, generated temporary storage and nodes with zero
+length often have no identifiable source expression. The report preserves
+these rows with null spans. The ordinary editor can select one invocation,
+map a complete interval into its exact file, and display full and replay counts
+for an executed value or selected path. The [debugger ABI](../playground/ABI.md#graph-source-trace)
+defines the lifetime of the result and the reusable history serializer.
+
+With the two unchanged project files, catdogowl produced Y2F0ZG9nb3ds and
+catdigowl produced Y2F0ZGlnb3ds. Both made three full encoder calls and zero
+replay calls. write_group reported [0,4), [4,8), [8,12). encode_group filled
+its caller's buffer and emitted zero output bytes itself. The final group of
+catdogx, catdogxy and catdogxyz took FFFF, TFTF and TTTT in source order
+(two if guards followed by two padding choices). Output tails were eA==,
+eHk= and eHl6. Repeating the final input still ran from entry. Inserting X
+in the middle of catdogxyz produced four groups. A source comment containing
+é and 🌍 moved the first guard from bytes [401,410) to [412,421). Both browser
+reactors marked the exact guard in CodeMirror. The Node host tests used both
+32-bit and 64-bit guest pointer profiles. The Base64 replay engine and its
+retained output-group mapping were absent at this freeze. Replay counts for
+selective edits of this program cannot be qualified until that engine enters
+the traced machine. No comparison of stdout bytes was used to infer execution.
+
+The canonical Linux pin built the standard and shared reactors with WASI SDK
+34. The shipped IDE ABI fixtures passed, including a generated grammar call,
+one-task versus whole-run counts, a false arm and a one-row cap. Sixteen
+interleaved pairs destroyed one live session early and checked the survivor.
+The eight native temporal entry tests passed. Instrumented LLVM 19 interpreter,
+lowering and historical callback objects passed the Graph checks at both
+guest widths under ASan with leaks and TSan. The final 64-bit TSan check
+failed during personality setup once before starting successfully. Link maps
+identify the release allocator and Linux work transport; the collector has
+one execution owner. The instrumenter has no UBSan mode and the browser
+reactors ran without sanitizer instrumentation.
+
+The first unit command lacked the documented grammar roots. A later candidate
+failed capture checking on EntityComponentPoolBuckets in two large units.
+An isolated variant changing the trace enum members to qualified trace-specific
+names passed with the published compiler; the underlying compiler diagnostic
+was not repaired here. Chromium initially lacked its extracted support library
+path. Restoring that path allowed the actual desktop/mobile shared/standard
+tests to pass 4/4. A first storage-byte report used reservation charges and
+returned zero in an unmetered IDE session. The final report measures allocated
+table capacities. A 4,096-row cap on wasm32 uses 327,680 bytes. Serialization,
+JS objects and editor decorations have additional costs.
+
+The raw packet compares identical Base64 inputs using one Graph lane, Node
+24.22.3 on CPU 4 of an i7-11700KF, with both host timing locks. Three
+counterbalanced batches per size and mode separate process startup from six
+subsequent samples. On the three-group input the median predecessor, disabled
+and enabled Graph times were 1.201, 1.235 and 1.283 ms. The shorter 96-group
+series showed 10.682, 11.822 and 13.309 ms respectively. In a follow-up with
+12 warmups and 24 samples per process, forward and reverse order, the medians
+were 7.443, 7.428 and 9.927 ms. The bounded report cost a further 2.466 ms
+median and recorded 174,579 omitted observations on this input. The longest
+run still executed 64,865 tasks and emitted 384 correct output bytes. These
+single-machine measurements do not establish multi-core speedup.
+
+The editable compiler rebuilt 25 objects and three checked reactors from the
+923-file recipe. A separate build with the normal esbuild and Tower asset
+packager produced the candidate overlay for Pages parent e0619e34. The
+loopback verifier checked 153 served assets and all desktop, mobile and real
+Linux default checks. Candidate manifest SHA-256 is
+0693b6e4f337b8b067fee96b70ec8b347a8481ce80e6c2f9e22e8a8ecde2e680.
+Publication remains with the manager. The assignment packet includes source
+patches and bundle, loopback overlay and receipts, inputs, per-invocation
+control traces, sanitizer logs, serial performance data and reproduction
+commands. The separate input-engine integration is the outstanding Base64
+acceptance check.
+
+The final pull incorporated publisher review 5b970b16. It identifies the
+engine dependency as continuation 3384df2d. The predecessor 5627c682 declined
+to instrument the stock encoder. Its reuse numbers apply to its exported
+trial helper. The added upstream file content was journal text only. After
+rebase, clean standard and shared builds at c633f972 reproduced the qualified
+reactors byte for byte. Rebuilding the editable project there also reproduced
+all three reactor hashes. The final RC manifest retains this reachable build
+commit and Pages parent e0619e34. Its SHA-256 is
+16087cd0d04d53c3395a38e5b2bf87908e931bb56475f3356fe3c1c753bd9bb1.
+
+Publication of the temporal frame-lowering change at 9e268c67 superseded that
+candidate. At build source 8278883c, clean standard and shared Graph builds
+reproduced both measured binaries. The editable compiler project incorporated
+the changed backend and rebuilt all 25 objects and three reactors. The updated
+site passed the four standard/shared desktop/mobile trace tests and the full
+loopback verifier. Applying its overlay to Pages parent e0619e34 independently
+reconstructed all 153 asset digests. The resulting manifest SHA-256 is
+4441d40aab6385c3a3bddde88483473e394bef274ad75335d4dcbadb334a34f4.
+The eight focused native temporal checks also passed on this source. The first
+attempt to launch CTest lacked the extracted toolchain on PATH. Sourcing the
+recorded host environment and requiring a nonempty test selection ran all eight.
+
+#### Publisher verification of Graph source highlighting
+
+The publisher checked all 373 hashes in packet fe79535c (archive SHA-256
+`5b25cb1876d88b08998db903fc62f719eb57689675697b593da4ac0bee27aa6e`).
+Applying the returned overlay to e0619e34 reproduced all 153 manifest assets.
+The manifest identifies 8278883c as its build source. The concurrent main
+change touches the journal and the saved-script browser fixture only.
+
+Independent checks of the raw Graph records covered seven inputs at both
+guest pointer widths. They compared the number and occurrence of encoder
+entries, the four source predicate events of the final group and the output
+interval of each writer. Both the middle replacement and an explicit repeat
+recorded three full encoder entries and zero replay entries. Single-byte,
+two-byte and complete tails took different paths at the four guard sites.
+The historical callback checks give independent evidence of actual replay.
+The stock input engine remains tracked in 3384df2d. Browser qualification
+covers four worker runs on the assembled site, two profiles on each viewport.
