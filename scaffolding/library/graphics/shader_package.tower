@@ -1,0 +1,122 @@
+import tower;
+import library.bytes_interface;
+import library.sha256;
+
+// Version 1 describes a single checked fn(u32): u32 compute stage.
+enum ShaderArtifact: u8 { VulkanSpirv, BrowserWgsl, D3D12Dxil }
+struct ShaderAsset {
+    target: u8*;
+    format: ShaderArtifact;
+    module: u8*;
+    entry: u8*;
+}
+
+fn shader_field(out: ByteBuffer*, text: u8*): bool {
+    var size: usize = 0;
+    while text[size] != 0 { size++; }
+    return bytes_append(out, text, size);
+}
+
+fn shader_token(text: u8*): bool {
+    if text == null || text[0] == 0 { return false; }
+    for (var i: usize = 0; text[i] != 0; i++) {
+        var c = text[i];
+        if !(c >= *"a" && c <= *"z" || c >= *"A" && c <= *"Z" || c >= *"0" && c <= *"9"
+            || c == *"_" || c == *"-" || c == *".") { return false; }
+    }
+    return true;
+}
+
+fn shader_little_word(data: u8*): u32 {
+    return convert(u32, data[0]) | convert(u32, data[1]) << 8
+        | convert(u32, data[2]) << 16 | convert(u32, data[3]) << 24;
+}
+
+// FXC SHDR/SHEX and DXC DXIL share the outer DXBC signature. Require the
+// DXIL program part, compute shader model 6.0 and the DXIL bitcode header.
+fn shader_dxil_compute(data: u8*, size: usize): bool {
+    var container_size: usize = 24;
+    var count_offset = container_size + sizeof(u32);
+    var header = count_offset + sizeof(u32);
+    var word = sizeof(u32);
+    var chunk_header = 2 * word;
+    var program_header = 6 * word;
+    if size < header || shader_little_word(data) != shader_little_word("DXBC")
+        || convert(usize, shader_little_word(data + container_size)) != size { return false; }
+    var parts = convert(usize, shader_little_word(data + count_offset));
+    if parts > (size - header) / word { return false; }
+    for (var i: usize = 0; i < parts; i++) {
+        var at = convert(usize, shader_little_word(data + header + i * word));
+        if at < header + parts * word || at > size - chunk_header { return false; }
+        var length = convert(usize, shader_little_word(data + at + word));
+        if length > size - at - chunk_header { return false; }
+        if shader_little_word(data + at) == shader_little_word("DXIL") {
+            var program = data + at + chunk_header;
+            var compute_kind: u32 = 5; var shader_model_major: u32 = 6;
+            var compute_sm60 = (compute_kind << 16) | (shader_model_major << 4);
+            return length >= program_header && shader_little_word(program) == compute_sm60
+                && shader_little_word(program + 2 * word) == shader_little_word("DXIL");
+        }
+    }
+    return false;
+}
+
+var ShaderHex: type = u8[Sha256DigestBytes * 2 + 1];
+fn shader_digest(data: u8*, size: usize, hex: ShaderHex*): bool {
+    var hash: Sha256;
+    sha256_init(&hash);
+    if !sha256_update(&hash, data, size) { return false; }
+    var digest = sha256_finish(&hash);
+    sha256_hex(&digest, &(*hex)[0]);
+    return true;
+}
+
+// Canonical UTF-8 key=value lines, LF terminated. Both the writer and a
+// project's runtime gate derive the expected interface from this contract.
+fn shader_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, size: usize): bool {
+    if data == null || size == 0 || !shader_token(asset.target) || !shader_token(asset.module)
+        || !shader_token(asset.entry) { return false; }
+    var profile: u8* = null;
+    match asset.format {
+        ShaderArtifact.VulkanSpirv => {
+            var magic: u32 = 119734787;
+            var version: u32 = 66304;
+            if size < 5 * sizeof(u32) || size % sizeof(u32) != 0 || shader_little_word(data) != magic
+                || shader_little_word(data + sizeof(u32)) != version { return false; }
+            profile = "\nprovider=vulkan\napi=vulkan\nformat=spirv\nprofile=spv1.3\nenvironment=vulkan1.1\n";
+        }
+        ShaderArtifact.BrowserWgsl => {
+            profile = "\nprovider=webgpu_browser\napi=webgpu\nformat=wgsl\nprofile=tw_llvm_wgsl-v1\nenvironment=webidl\n";
+        }
+        ShaderArtifact.D3D12Dxil => {
+            if !shader_dxil_compute(data, size) { return false; }
+            profile = "\nprovider=d3d12\napi=d3d12\nformat=dxil\nprofile=cs_6_0\nenvironment=d3d12\n";
+        }
+        _ => { return false; }
+    }
+    var hex: ShaderHex;
+    if !shader_digest(data, size, &hex) { return false; }
+    return shader_field(out, "tower.shader.v1\ntarget=") && shader_field(out, asset.target)
+        && shader_field(out, profile) && shader_field(out, "module=") && shader_field(out, asset.module)
+        && shader_field(out, "\nentry=") && shader_field(out, asset.entry)
+        && shader_field(out, "\ndeviceEntry=main\nstage=compute\nlayout=storage-rw-u32,group0,binding0,stride4\nworkgroup=1,1,1\nspecialization=none\nsha256=")
+        && shader_field(out, &hex[0]) && bytes_push(out, *"\n");
+}
+
+// The build pins the manifest SHA-256 in its application. On success the
+// caller may pass these same live data bytes to its device. No filesystem or
+// device calls occur here.
+fn shader_asset_matches(asset: ShaderAsset*, manifest_pin: u8*, manifest: u8*, manifest_size: usize, data: u8*, size: usize): bool {
+    var hex: ShaderHex;
+    if manifest_pin == null || manifest == null || !shader_digest(manifest, manifest_size, &hex) { return false; }
+    for (var i: usize = 0; i < sizeof(ShaderHex); i++) {
+        if hex[i] != manifest_pin[i] { return false; }
+    }
+    var computed: ByteBuffer = default;
+    defer bytes_dispose(&computed);
+    if !shader_manifest(&computed, asset, data, size) || manifest_size != computed.length { return false; }
+    for (var i: usize = 0; i < manifest_size; i++) {
+        if manifest[i] != computed.data[i] { return false; }
+    }
+    return true;
+}

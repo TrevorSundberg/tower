@@ -174183,6 +174183,118 @@ The owner requested Tower-only shader authoring and precompiled artifacts shippe
 
 The manager inspected the provider catalog, the Vulkan and webgpu-spirv driver outputs, the D3D12 CSO asset table, the Metal source-library call, and the direct browser worker. The common artifact selector is assigned as `b0290d3c`, and Apple SDK compilation and library loading as `1914244d`. Existing browser work `95b2e936` owns the paired compilers, prebuilt stock WebGPU modules and invalidation on Tower edits. The target-aware package contract and current limits are in [the graphics library](../scaffolding/library/graphics/README.md#shader-assets-for-a-selected-target).
 
+### Provider-selected compute asset packages (worker b0290d3c)
+
+Base `de25ba7926b6f6eedec701f6a06c5a50366900b1`. The driver previously
+checked the provider catalog only when emitting applications. The new
+Linux-hosted `--emit shader` checks the same catalog at the application's
+pointer width, then compiles the selected shader entry at the existing
+eight-byte shader frontend width. The browser reactor and CLI share the
+WGSL writer. Vulkan and D3D12 share SPIR-V lowering, assembly and
+validation. [CLI, project installation and loader](../scaffolding/examples/shader_package/README.md)
+
+Host 4, Debian 12, Intel i7-11700KF, 16 logical CPUs, 7.68 CPUs of cgroup
+quota, locally staged LLVM 19.1.7. The published bootstrap (`022e5350…`)
+built clean base and successor compilers with
+`playground/scripts/build_linux_x64.sh`, four build lanes and one frontend
+worker per unit. Successor SHA-256
+`6e78c3f00d67f903a9369c16ba1333595058bc101f065726dbaf711c6d8c52bc`.
+The shader was `shader_indirect/shaders/count.tower` (`17e69054…`), logical
+module `count`, Tower entry `vertex_count`, device entry `main`, read/write
+storage words at group 0/binding 0, workgroup (1,1,1), no specialization.
+
+| Installed target | Device bytes | SHA-256 |
+| --- | ---: | --- |
+| Wasm32 WebIDL WebGPU, WGSL | 241 | `1d8b060047fd6860fee62a86156f5a77b18dabcf57de9dc8460ac97d23420c8e` |
+| Linux and Windows x64 Vulkan 1.1, SPIR-V 1.3 | 516 | `4183cf7286a62dcdebe29cc7d556d99d657b82c782806f1db306212c15a2ebf7` |
+| Windows x64 D3D12, DXIL cs_6_0 | 2,888 | `5719e2dd89f5bd89008a14bcb909b5f330eaa4b967043b4599c1378be2c73487` |
+
+The two Vulkan manifests distinguished the application triples even with
+identical device bytes. Windows Vulkan and D3D12 coexisted under one install
+prefix. SPIRV-Tools 2026.4 validated Vulkan. SPIRV-Cross emitted SM5 HLSL,
+DXC 1.9.0.5512 compiled SM6 DXIL and DXV accepted the container. Disassembly
+identified compute, (1,1,1), main and UAV u0. Removing DXV preserved the
+prior pair and failed the build. SDK evidence from a35ba354 contained FXC
+cs_5_0 bytecode (`5da5115c…`). The Metal stage from 3481cb47 used identical
+SPIR-V and produced MSL (`032208b1…`) with buffer 0. Metal selection
+reported the missing Apple SDK library finalizer. Windows device execution
+and Apple SDK metallib compilation/loading remain open for these packages.
+
+The first loader checked the payload against the sibling manifest. Both files
+could be replaced together. The project now pins the manifest SHA-256 in
+its executable. Chromium 159.0.8154.6 initially returned no adapter. After
+GPU startup, the installed Wasm guest and WebIDL host created the compute
+pipeline on an NVIDIA GeForce RTX 3070, device 0x2484, fallback=false.
+Wrong stage, changed bytes, a forged digest over changed WGSL, and a missing
+file each caused zero adapter requests and zero shader module creations.
+Repair restored one of each. Linux Vulkan initially reported no driver.
+Staging the installed libEGL.so.1 allowed the NVIDIA ICD to open. The native
+consumer created the pipeline on the same physical RTX 3070, driver 615.71.09.
+It rejected the Windows Vulkan manifest over identical SPIR-V, foreign bytes
+and a missing file before vkCreateInstance. SwiftShader also created the
+pipeline in a separate software run. These calls issue no dispatch or draw.
+There is no rendered image, queue completion claim or GPU timing.
+
+Changing 3 to 5 in a transitive Tower import rebuilt each format and its
+dependent consumer once. Clean repeats did no work. Restoring the import
+reproduced all three digests. Independent touches of the six D3D12 SDK
+inputs each rebuilt the selected stage once. Independent touches of the
+Vulkan loader, CRT startup object, libc and selected native/Wasm runtime
+rebuilt the corresponding executable once. Changing just the SDK root in the
+Ninja command rebuilt the stage. Twelve pairs of concurrent compilations
+to one destination left consistent device bytes, manifest and depfile
+from one writer. The directory lock covers final publication. The script
+session sharing the Linux lock helper returned score 42, compiles 1 three
+times. The existing raw SPIR-V CLI regression passed both legacy targets.
+Ambiguity, wrong provider or host ABI, authored WGSL input, hard-linked
+stage/manifest outputs, catalog and SDK aliases, and aliased missing output
+paths all failed. Prior successful outputs survived the refusal cases.
+
+The following wall times are medians of three warm-cache launches after a
+warmup, with run order alternated. Every output matched the same reference.
+The larger input adds 256 independent functions. The raw CSV includes
+user/system CPU, maximum RSS and context switches.
+
+| Input, workers | Base raw SPIR-V, s | Successor raw SPIR-V, s | Package, s | Package user/system, s | Package peak RSS, KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Count, 1 | 0.17 | 0.17 | 0.32 | 0.29 / 0.02 | 77,748 |
+| Count, 4 | 0.19 | 0.19 | 0.34 | 0.32 / 0.02 | 81,220 |
+| Larger, 1 | 0.18 | 0.18 | 0.33 | 0.31 / 0.02 | 78,300 |
+| Larger, 4 | 0.21 | 0.21 | 0.36 | 0.35 / 0.02 | 84,844 |
+
+Package emission checks a second compiler world for the catalog. These
+short builds showed no worker-width speedup. ASan/LSan ran the instrumented
+driver at four workers for all three formats and the Linux consumer through
+pipeline creation. TSan completed all three driver paths on successful
+starts. Seven final TSan starts exited 139 at the container's denied
+personality(ADDR_NO_RANDOMIZE) request. The instrumented driver linked the
+ordinary allocator and pthread transport in host.a. Other compiler units
+were uninstrumented. Tower source-level UBSan was unavailable. The handoff
+includes SDK and input hashes, manifests, device outputs, CLI commands,
+build logs, instrumentation receipts, compiler package and source bundle.
+
+Worker implementation `e772970e9859ba46f4c86c60ec46893c43f82883`
+merged cleanly in a Git merge-tree check with fetched main
+`5fa8ba3b542bd9e2c5ecef0f242465269ca1c6aa`. Four fresh Ninja project
+builds from tree `06a4323df21bfe3d1a5ca8cc32f916e3df9463e2` used the
+qualified compiler. All eleven installed files matched the worker hashes.
+The manager owns publication and Jenkins verification.
+
+#### Windows perspective evidence for D3D12 package selection
+
+The rendering manager supplied Windows tooling run `46658096919` on Tower
+`075237c4ba64b730c9983b6ccba48a91d1312c18`, artifact `15493047384`,
+archive SHA-256 `59d3c8b35b6676a12267017f4d5183052072a6e928957aa38f35b169ed8ca4b6`.
+At `5fa8ba3b542bd9e2c5ecef0f242465269ca1c6aa` the published receipt
+matches all three supplied CSO sizes and digests. Its Windows recipe uses
+FXC `/O3 /E main`. The original and restored draws select the same
+`vs_5_0` vertex and `ps_5_0` fragment. The edit selects the
+`three_quarter` fragment. After fence 1, WARP 6.2.20348.5756 matched all
+2,048 pixels for each draw. The selector's compute package retains its DXV
+validation and pending Windows device check. This documentation update
+reuses the published WARP run and changes no measured runtime path.
+[Published per-asset hashes and pixel checks](https://github.com/TrevorSundberg/tower/blob/5fa8ba3b542bd9e2c5ecef0f242465269ca1c6aa/docs/temporal-opcode-research-journal.md#native-d3d12-perspective-readback-and-shader-package)
+
 ### Tower-only user shaders at both browser execution boundaries
 
 The owner revised assignment `95b2e936-1087-41a1-b634-f4b3d09c97d6` after
@@ -176131,6 +176243,113 @@ For assignment `4cc61b3c`, the manager verified the Git bundle, the SHA-256 inde
 The bitmap-free completion case exposed an extra UI dependency in review. With a canvas returning a null bitmap-renderer context, the result handler threw after the GPU had completed successfully. The compute completion handler now clears a stale image when that context exists and returns the successful readback summary in either case. A boundary replay covered both cases and checked transfer, size and release for an actual bitmap-shaped result. This change makes one availability check after completion. It adds no GPU call, per-word work or allocation. The worker's device measurements above cover the compute path.
 
 For Pages the manager reproduced the parent app, execution worker and graphics worker JavaScript byte for byte from the source maps of `707ded07`. Applying the compute changes to those sources preserved the shipped script runtime integration. Only the five reviewed JavaScript modules changed in the new maps. The shared GPU library and browser provider are inputs to the shader cache's namespace digest. The existing package builder therefore recompiled the three stock projects with the distributed reactor. All four generated WGSL modules kept their byte hashes, and all four received new keys and passed the actual package lookup. The existing source projects, compiler reactors and other worker assets retain their earlier provenance. Project tests initially lacked the local Graph reactor; using the verified Graph and LLVM reactors from Pages passed all 11 tests. The Open/Execute project runs from its source archive. Assignment `d77f6d55` covers direct catalog selection and its precompiled compute module.
+### Offline Metal library packaging on the existing macOS qualification path
+
+Assignment `1914244d`, host 11, audited local `f513f147` on published
+`ab687a0a`. The Metal qualification uses AppKit/CAMetalLayer directly.
+Linux handed five generated MSL files to the Mac, and the Tower provider
+called `newLibraryWithSource:options:error:`. The offscreen SDK fixture's
+handwritten `draw.metal` and the application library named `draw` have
+different functions. The three application entry files and nine checked Tower
+stage files match published `7ec2d379`.
+
+The new SDK step checks the Linux transport, compiles five distinct inputs
+with `xcrun --sdk macosx metal`, links each AIR file with `metallib`, and
+copies the identical perspective vertex library for the edited package.
+The archive retains the Tower sources, SDK and target information and
+ordinary SHA256SUMS receipts. The fixture, stock and edited asset directories
+are distinct. The Metal provider hashes the bytes and gives a dispatch-data
+copy to `newLibraryWithData:error:` on the frame's device. It reports the
+requested file, checksum failure or Metal error. The release and ASan
+runners include missing, swapped, truncated and SDK-rejected inputs with
+valid MSL still present. The Mac workflow archives the SDK-built libraries
+before running the pixel and presentation gates.
+[SDK packaging and native commands](../scaffolding/examples/native_metal/README.md#build-and-run)
+
+Common target selection and package metadata belong to assignment
+`b0290d3c`. The Metal handoff is the artifact bytes, logical name, profile,
+deployment target and SHA-256. This qualification reads ordinary shasum
+records in the selected asset directory. No shared selector API was
+available in the audited checkout. No Playground distribution was changed.
+
+Host 11 runs Debian 12 x86-64. Both `xcrun --sdk macosx --find metal` and
+`xcrun --sdk macosx --find metallib` returned 127. Neither Xcode nor an
+arm64 Mac session was available to this worker. Apple library compatibility,
+release/ASan GPU runs, current drawables and presentation remain open on the
+normal Mac job. In the earlier source-compiled run at `7ec2d379`, Tower and
+the SDK control both completed on Apple Paravirtual and both reported a
+dropped presentation. That result belongs to the predecessor.
+[Source-compiled qualification](https://github.com/TrevorSundberg/tower/actions/runs/46636717708)
+
+#### Linux qualification of the offline Metal handoff
+
+Source `ec0ca596afbb1cb0d96012b197834609bb528d22` includes the two
+pre-existing local guarded-compute commits rebased onto published
+`5fa8ba3b542bd9e2c5ecef0f242465269ca1c6aa`. The Metal patch starts after
+`c0aef621`. The checked-in Linux compiler SHA-256 was
+`022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`.
+Host 11 used LLVM 19.1.7, SPIRV-Tools 2023.1 and the pinned SPIRV-Cross DSO
+`9ae0f964e6670dfef0d7166481cf741793294bea0f416e25d6dfb018fd007e10`.
+Those tools and the glibc development inputs came from checksum-verified
+Debian packages extracted to a private sysroot.
+
+`scaffolding/tests/metal_frame/package.sh OUT` built the full Linux
+handoff. Both transport receipts and the source checksums verified. All
+nine SPIR-V inputs passed `spirv-val --target-env vulkan1.1` and matched
+the baseline byte for byte. Both perspective stages also matched the
+SPIR-V in the checked Windows package. All five MSL inputs matched the
+pre-change build. Inspection of six Mach-O fixture/application objects
+found the binary library selector and dispatch-data calls in each, with
+zero source-compilation selectors.
+
+On the same Intel Xeon E5-2676 v3 host (12 cores, 24 logical CPUs,
+11.52 CPU quota), the window object recipe used one compiler worker
+per process, empty build directories and warm filesystem inputs. Two
+samples per cell reproduced the corresponding baseline or candidate
+objects. Times are elapsed seconds, process CPU seconds (user + system)
+and maximum RSS in KiB as measured by GNU time on Make.
+
+| Make width | Baseline elapsed / CPU / RSS | Candidate elapsed / CPU / RSS |
+| --- | --- | --- |
+| One | 4.54 / 4.53 / 118064; 4.56 / 4.55 / 118268 | 4.94 / 4.93 / 125320; 5.00 / 4.99 / 125520 |
+| Two | 2.32 / 4.54 / 118456; 2.32 / 4.54 / 118040 | 2.55 / 5.01 / 125124; 2.60 / 5.11 / 125016 |
+
+The provider now includes receipt lookup and the Tower SHA-256
+implementation. Its optimized IR grew from 112,438 to 146,902 bytes and
+the indirect application object from 31,488 to 36,368 bytes. A separate
+cold-output full candidate preparation took 9.98 s elapsed, 14.70 s CPU
+and 130896 KiB maximum RSS. GPU loading, allocation, execution time and
+pixels remain unmeasured on this revision.
+
+The selector and receipt companions passed individually in the interpreter.
+All eight owner/imported tests passed in the Linux native test driver.
+The same receipt assertions passed with LLVM ASan on the Tower fixture and
+its allocator/trap runtime, including duplicate records, wrong names,
+truncation and changed bytes. There is no worker thread in this lookup.
+The SDK-side ASan/UBSan controls await the Mac. Early compilation found a
+reserved identifier and inconsistent libc declaration. The first interpreted
+attempt required an unavailable strlen binding. Running the owner's full
+imported SHA suite in the interpreter was stopped; the direct companion and
+native full suite completed. The built-in ELF linker rejected an ASan object
+relocation; LLD 19 linked the instrumented control. The native test runner
+needed the private glibc startup objects exposed at its normal SDK paths.
+
+The 2×2 CPU oracle from authorized rendering ref `cf53212c` matched a
+separate Linux execution of the 24-byte loan, pitch 12, four guard bytes
+before the output and both active rows in the 32-byte guarded allocation.
+Pitch 7, span 19 and a 263-byte staging source each preserved the guard
+array. The four active texels hash to
+`f02bfdb41309299de61af6a7613ead6e48ee54f0a5bcdab58078f87cf5baeb88`.
+The source pair and fixture lineage are in the
+[readback contract](draw_tower_rgba8_v1.md). The raw handoff includes the
+fixture source digests and complete before/after bytes.
+
+The Apple packager rejected Linux with exit 2 before creating an archive.
+The GitHub artifact index confirms the predecessor archive digest at
+`7ec2d379`; its ZIP endpoint returned HTTP 401 on this reader. The recorded
+predecessor pixel and presentation observations remain historical. No
+Apple compiler, metallib digest, new native capture, or published result
+was obtained on host 11.
 
 ### Stock Bound vertex colors through the selected result panes on host 9
 
@@ -176174,6 +176393,14 @@ Jenkins #211 on `00cfc3fed` passed native compilation and bootstrap agreement. T
 During review, guarded compute advanced the Pages parent from `707ded07` to `73dd6a62` and changed the editor bundle. The worker's standalone Pages candidate cannot fast-forward that release. The containing distribution must preserve the new compute provider and the per-backend graphics receipts. The custom domain at review served `14917220`, whose stock choices included “Base64” and whose editable script host still used the legacy descriptor.
 
 Source integration `5917eab0d` includes the guarded compute changes. For the Pages distribution the manager reproduced the guarded-compute parent app.js byte for byte with pinned esbuild; the parent map differs only in the path prefix of its installed node modules. A direct patch against the older bundled app failed its context check. Reapplying both sets of source-map inputs by three-way merge from their shared `707ded07` parent then succeeded. Only app.js, its source map, the pane stylesheet and the manifest differ from `73dd6a62`. The combined Pages commit is `d46dd34baedf4f18ac81d0d6f6e12bfe6f8adaeb`, manifest SHA-256 `821b6f74a21b5cb4c9ad2bb956334f4c69e18c7ee598a3e78b5c2d2cb2e7b6e6`. Every one of its 183 listed assets (113,769,885 bytes) was read from Git and independently hashed. The nine local Tower checks and 86 Playwright registrations were repeated on the merged source. The browser evidence above applies to the worker distribution. The remaining interaction to check on the combined assets is a surface-free compute submission followed by a drawing project in the same editor, including per-backend receipt ownership. Jenkins selects the artifact for the custom domain.
+
+### Selecting a compute package on Windows and shipping compiled Metal libraries
+
+The rendering manager merged selector `4c627356` and Metal package `e4725b53` with the concurrent graphics result-pane change `8de81fba`. The Metal handoff carried an earlier copy of the guarded-compute change. The merge retains the released canvas null-context handling and all three workers' source histories. The Linux-hosted selector accepts the checked scalar compute ABI. The Apple SDK recipe finalizes the native Metal examples separately. Both start with Tower-authored stages.
+
+The manager rehashed the two evidence archives (selector `ff377bc63b39c972fbf03c36a1ec232b76ea33536b92754e00c52427ed644682`, Metal `445b7167e21b8c97064e2ae15b27e074f0624389af3eaf7a09a5ff751b5d61e6`), verified their file indexes and Git prerequisites, and checked all four installed manifests against the raw artifacts and expected target, API, stage, module and entry. Using the returned Linux compiler and LLVM 19, the ordinary `--emit shader` invocations on merged source reproduced the Wasm WebIDL WGSL and Windows Vulkan SPIR-V, including both manifest files. Both installed Vulkan modules passed `spirv-val --target-env vulkan1.1`. The Windows Vulkan and D3D12 packages carry the same Tower entry and different device formats, profiles and digests. The worker created Vulkan and browser pipelines on an RTX 3070. Native Windows execution of the new DXIL has its own queue assignment `228d02c1`. The native Metal receipt and typed-device companion tests each passed on the manager, as did both portable manifest tests. Apple SDK results belong to the macOS workflow on the published revision.
+
+Adding the package validator to the distributed Tower libraries changes the key for packaged shaders and the prepared script image. Starting with Pages `d46dd34b`, the manager regenerated both through the regular Node packaging entry points using the retained release reactors. All four generated WGSL modules and the prepared script's 2,447 Wasm bytes reproduced exactly. The prepare step produced fresh timing metadata. The merged source passed all eleven project tests using the staged reactor. The queue carries desktop and mobile-emulated browser qualification as `c6ace11e`. No performance conclusion follows from those manager checks; the worker entries above record the compiler and loader measurements.
 
 ### Switching between printed scripts and Temporal Base64 in the existing output panes
 

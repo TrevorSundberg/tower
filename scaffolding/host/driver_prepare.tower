@@ -52,12 +52,20 @@ export fn driver_prepare(options: DriverOptions*, argc: usize, argv: u8**, targe
     if options.providers == null && (options.api != null || options.webidl) {
         driver_error("--api and --webidl require --providers", ""); return 1;
     }
+    var package = driver_same(options.emit, "shader");
+    if package && (options.providers == null || options.shader_asset == null || options.output[0] == 0
+        || options.shader_stage == null || !driver_same(options.shader_stage, "compute")) {
+        driver_error("--emit shader requires --providers, --shader-asset, --shader-stage compute and -o", ""); return 1;
+    }
+    if !package && (options.shader_asset != null || options.shader_tools != null) {
+        driver_error("--shader-asset and --shader-tools require --emit shader", ""); return 1;
+    }
     if options.providers != null {
-        var output = driver_same(options.emit, "object") || driver_same(options.emit, "exe")
+        var output = package || driver_same(options.emit, "object") || driver_same(options.emit, "exe")
             || driver_same(options.emit, "llvm") || driver_same(options.emit, "llvm-optimized") || driver_same(options.emit, "foundation");
         if !output || options.unit_count != 0 || options.link_executable || options.test_mode != DriverTestMode.None
             || options.interpret || driver_same(options.target, "roku") {
-            driver_error("--providers requires single-source Foundation, LLVM, object or executable emission", ""); return 1;
+            driver_error("--providers requires single-source shader, Foundation, LLVM, object or executable emission", ""); return 1;
         }
         if options.webidl && !driver_same(options.target, "wasm32-unknown-unknown") {
             driver_error("--webidl requires --target wasm32-unknown-unknown", ""); return 1;
@@ -77,7 +85,10 @@ export fn driver_prepare(options: DriverOptions*, argc: usize, argv: u8**, targe
         }
     }
     var webgpu = driver_same(options.target, "webgpu-spirv");
-    if webgpu || driver_same(options.target, "vulkan1.1") {
+    if package && (webgpu || driver_same(options.target, "vulkan1.1")) {
+        driver_error("--emit shader requires an application triple", ""); return 1;
+    }
+    if package || webgpu || driver_same(options.target, "vulkan1.1") {
         if webgpu && options.shader_stage == null {
             driver_error("webgpu-spirv requires --shader-stage compute, vertex or fragment", ""); return 1;
         }
@@ -89,12 +100,13 @@ export fn driver_prepare(options: DriverOptions*, argc: usize, argv: u8**, targe
         if strstr(target, "linux") == null || options.entry == null || options.entry[0] == 0 {
             driver_error(options.target, " requires a Linux host and --entry exported_function"); return 1;
         }
-        if !driver_same(options.emit, "spirv") || options.source[0] == 0
+        if (!package && !driver_same(options.emit, "spirv")) || options.source[0] == 0
             || options.unit_count != 0 || options.unit_retained_policy || options.link_count != 0 || options.link_executable
             || options.interpret || options.library || options.check_format || options.test_mode != DriverTestMode.None
             || options.raw[0] != 0 || options.optimized[0] != 0 || options.sysroot[0] != 0
             || options.linker[0] != 0 || !driver_same(options.cc, "clang") {
-            driver_error(options.target, " requires a single Tower source and SPIR-V output"); return 1;
+            driver_error(options.target, package ? " requires one Tower shader source without native code or link options"
+                : " requires a single Tower source and SPIR-V output"); return 1;
         }
     } else {
         if options.shader_stage != null { driver_error("--shader-stage requires --target vulkan1.1 or webgpu-spirv", ""); return 1; }

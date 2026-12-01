@@ -98,10 +98,15 @@ the explicit primitive bootstrap contract remain separate implementation work.
 
 ## Target provider catalogs
 
-The native driver accepts `--providers catalog.tower` on a single Tower
-source request for Foundation, LLVM, object or executable output. An
+The native driver accepts `--providers catalog.tower` for single-source
+Foundation, LLVM, object, executable and compute shader emission. An
 application imports its ordinary interface and its entry imports
-`selected_provider`. The catalog is a separate Tower input. For example,
+`selected_provider`. For `--emit shader` the selected marker determines
+the device artifact profile. The driver checks the shader source in its
+existing shader frontend without importing application device code.
+[Shader package invocation](../scaffolding/examples/shader_package/README.md)
+
+The catalog is a separate Tower input. For example,
 the following catalog selects between two sibling implementation files.
 
 ```tower

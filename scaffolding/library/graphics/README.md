@@ -135,7 +135,7 @@ The Windows x64 D3D12 frame provider runs the same indirect application
 offscreen. The Windows WARP and Wine/vkd3d-proton runs on an RTX 4060 Ti
 matched the completed vertex count, guards and full image. [Windows WARP run](https://github.com/TrevorSundberg/tower/actions/runs/46581085202) · [Build and run instructions](d3d12/README.md#run-the-shared-indirect-frame)
 
-The arm64 Metal provider creates native resources and pipelines, loads MSL,
+The arm64 Metal provider creates native resources and pipelines, loads compiled libraries,
 encodes the draw and compute work, submits it and checks readback. The Cocoa
 window links all three unchanged example programs and captures the acquired
 Metal drawable. Cross-build and CPU reference checks passed. Native pixels
@@ -162,9 +162,9 @@ borrowed pipeline binding, buffer copies and barriers, fence retirement and the
 native clear and generated-draw reproducer.
 
 The [Metal device declarations](metal/raw_device.tower) cover selecting the
-system device, compiling MSL source, finding functions, setting the vertex
+system device, loading a Metal library from dispatch data, finding functions, setting the vertex
 and fragment functions, creating render/compute pipeline states and uploading
-initial buffer bytes. Supply the existing Cocoa strings, descriptors and
+initial buffer bytes. Supply the dispatch data, Cocoa strings, descriptors and
 error pointers. The caller owns references returned by `new` methods.
 
 ## Shader assets for a selected target
@@ -180,18 +180,15 @@ The compiler host can differ from both deployment targets.
 | --- | --- | --- |
 | Browser Wasm with WebIDL and WebGPU | Compiler-generated WGSL for `createShaderModule` | Full playground builds package WGSL from the checked Tower stages. Both workers verify the selected output against the release receipt or regenerate it from the editable sources. |
 | Linux, Windows or macOS with Vulkan | SPIR-V validated for the selected Vulkan environment | The native driver emits Vulkan 1.1 SPIR-V. The deployment device must support the selected features and resource layout. |
-| Windows with D3D12 | Compiled shader bytecode for the selected shader model | The D3D12 sample uses compiled `.cso` assets. Record the compiler and bytecode profile for each build. |
-| Apple platforms with Metal | A Metal library compiled for the selected Apple SDK and deployment target | The Mac sample currently ships generated Metal source and compiles it when opening the device. Offline library packaging remains in progress. |
+| Windows with D3D12 | Compiled shader bytecode for the selected shader model | The Windows sample uses FXC SM5 `.cso` assets. The compute packager uses DXC and DXV for `cs_6_0` DXIL. |
+| Apple platforms with Metal | A Metal library compiled for the selected Apple SDK and deployment target | The macOS qualification recipe packages checksummed SDK-compiled libraries for arm64 macOS 11. Native execution of the offline package awaits qualification. |
 
-The project package should record the application target, API, shader profile,
-logical module, stage, device entry point, and resource layout alongside the
-artifact digest. A build must account for the Tower source and transitive
-imports, compiler and translation tools, and target options such as vertex
-coordinate convention. An edit invalidates the affected compiled stages.
-At load time a missing or incompatible target artifact must identify the
-requested module and target. Changing backend on the same machine must select
-that backend's corresponding artifacts. This is the contract for the common
-packager under development.
+The Linux host driver's `--emit shader` path packages a checked u32 compute
+entry with its application triple, selected provider, device profile,
+binding layout and SHA-256. The browser and native example applications
+verify the installed manifest and device bytes before opening a device.
+The example also builds separate Vulkan and DXIL files for the same Windows
+triple. On macOS the native Metal sample uses its own SDK packaging step. The common Linux-hosted command rejects Metal. [CLI, project build and load commands](../../examples/shader_package/README.md)
 
 ## Selecting a recording provider
 

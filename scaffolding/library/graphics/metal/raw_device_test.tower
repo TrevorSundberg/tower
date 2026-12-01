@@ -15,7 +15,7 @@ fn matches(selector: ObjcSelector*, name: u8*): bool {
 }
 test() {
     var s = metal_device_selectors();
-    assert(matches(s.new_library, "newLibraryWithSource:options:error:"));
+    assert(matches(s.new_library, "newLibraryWithData:error:"));
     assert(matches(s.new_function, "newFunctionWithName:"));
     assert(matches(s.vertex_function, "setVertexFunction:"));
     assert(matches(s.fragment_function, "setFragmentFunction:"));

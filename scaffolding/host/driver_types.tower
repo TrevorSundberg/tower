@@ -18,6 +18,8 @@ struct DriverOptions {
     emit: u8*;
     entry: u8*;
     shader_stage: u8*;
+    shader_asset: u8*;
+    shader_tools: u8*;
     cc: u8*;
     linker: u8*;
     sysroot: u8*;

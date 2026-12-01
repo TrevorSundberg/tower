@@ -1,0 +1,49 @@
+import tower;
+import library.graphics.shader_package;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.readback_device;
+import library.graphics.vulkan.shader_module;
+import library.graphics.vulkan.shader_module_types;
+import library.graphics.vulkan.counted_abi;
+import library.graphics.vulkan.counted_pipeline;
+import library.bytes;
+import library.bytes_types;
+import host.driver_files;
+
+extern fn exit(status: i32): void;
+
+fn open_package(): i32 {
+    var code: ByteBuffer = default; var receipt: ByteBuffer = default;
+    defer bytes_dispose(&code); defer bytes_dispose(&receipt);
+    var asset: ShaderAsset = {target: "x86_64-pc-linux-gnu", format: ShaderArtifact.VulkanSpirv,
+        module: "count", entry: "vertex_count"};
+    if !driver_read_file("count.spv.manifest", &receipt) || !driver_read_file("count.spv", &code)
+        || !shader_asset_matches(&asset, "@manifest_pin@", receipt.data, receipt.length, code.data, code.length) {
+        puts("Missing or incompatible count compute asset for x86_64-pc-linux-gnu Vulkan"); return 1;
+    }
+    var app: VkApplicationInfo = { pApplicationName: "Tower shader package", apiVersion: VkApi13, ..default };
+    var info: VkInstanceCreateInfo = { sType: 1, pApplicationInfo: &app, ..default };
+    var instance: VkInstanceHandle*;
+    if !vk_ok("vkCreateInstance", vkCreateInstance(&info, null, &instance)) { return 1; }
+    defer vkDestroyInstance(instance, null);
+    var physical: VkPhysicalDeviceHandle*; var properties: VkPhysicalDeviceProperties;
+    if !readback_select_physical(instance, 0, &properties, &physical) { return 1; }
+    var device: ReadbackDevice = default;
+    var compute_queue: u32 = 2;
+    if !readback_create_device(physical, compute_queue, "No compute queue", null, &device) { return 1; }
+    defer vkDestroyDevice(device.device, null);
+    var module: VkShaderModuleHandle* = null;
+    var result = vk_create_shader_module(device.device, bits(u32*, code.data), code.length / sizeof(u32), &module);
+    if !result.called || !vk_ok("vkCreateShaderModule", result.result) { return 1; }
+    defer vkDestroyShaderModule(device.device, module, null);
+    var pipelines: CountedPipelines = default;
+    defer counted_destroy_pipelines(device.device, &pipelines);
+    if !counted_storage_layout(device.device, &pipelines, false) { return 1; }
+    var pipeline: VkComputePipelineCreateInfo = { sType: VkComputePipelineTag, layout: pipelines.layout,
+        stage: {sType: VkShaderStageTag, stage: VkComputeShader, module: module, pName: "main", ..default}, ..default };
+    var handle: VkPipelineHandle*;
+    if !vk_ok("vkCreateComputePipelines", vkCreateComputePipelines(device.device, null, 1, &pipeline, null, &handle)) { return 1; }
+    pipelines.compute = handle;
+    puts("Created count compute pipeline"); return 0;
+}
+exit(open_package());

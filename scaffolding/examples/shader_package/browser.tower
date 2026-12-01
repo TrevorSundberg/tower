@@ -1,0 +1,13 @@
+import tower;
+import library.graphics.shader_package;
+import library.bytes;
+
+// WebIDL host copies the two fetched files into this instance, then checks
+// them before requesting an adapter. They remain borrowed through the check.
+export fn package_allocate(size: usize): u8* { return alloc(u8, size); }
+export fn package_free(data: u8*): void { free(data); }
+export fn package_accept(receipt: u8*, receipt_size: usize, data: u8*, size: usize): bool {
+    var asset: ShaderAsset = {target: "wasm32-unknown-unknown", format: ShaderArtifact.BrowserWgsl,
+        module: "count", entry: "vertex_count"};
+    return shader_asset_matches(&asset, "@manifest_pin@", receipt, receipt_size, data, size);
+}

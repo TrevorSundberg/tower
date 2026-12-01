@@ -1,0 +1,228 @@
+import tower;
+import driver_spirv;
+import .library.graphics.shader_package;
+import driver_platform;
+import driver_paths;
+import driver_support;
+import driver_types;
+import driver_request;
+import .backend.spirv_compute;
+import .backend.wgsl;
+import .compiler.semantic_program_types;
+import .library.bytes_interface;
+import .library.bytes_types;
+
+extern fn strstr(text: u8*, part: u8*): u8*;
+
+fn shader_basename(path: u8*): usize {
+    var start: usize = 0;
+    for (var i: usize = 0; path[i] != 0; i++) {
+        if driver_platform_separator(path[i]) { start = i + 1; }
+    }
+    return start;
+}
+
+fn driver_shader_format(request: DriverRequest*, asset: ShaderAsset*): bool {
+    var selected = request.provider_path.data + shader_basename(request.provider_path.data);
+    var suffix: u8* = null;
+    if driver_same(selected, "vulkan.tower") {
+        asset.format = ShaderArtifact.VulkanSpirv; suffix = ".spv";
+    }
+    if driver_same(selected, "webgpu_browser.tower") {
+        asset.format = ShaderArtifact.BrowserWgsl; suffix = ".wgsl";
+    }
+    if driver_same(selected, "d3d12.tower") {
+        asset.format = ShaderArtifact.D3D12Dxil; suffix = ".dxil";
+    }
+    if driver_same(selected, "metal.tower") {
+        driver_error("Metal packaging requires an Apple SDK metal + metallib finalizer for ", asset.target); return false;
+    }
+    if suffix == null {
+        driver_error("No compute shader package profile for provider ", selected); return false;
+    }
+    var output = request.options.output;
+    if !driver_same(output + driver_extension(output), suffix) {
+        driver_error("Selected provider requires output extension ", suffix); return false;
+    }
+    if !shader_token(asset.module) || !shader_token(asset.entry) {
+        driver_error("Invalid shader asset or entry identifier for ", output); return false;
+    }
+    return true;
+}
+
+struct ShaderTools {
+    assembler: u8*; validator: u8*; cross: u8*; dxc: u8*; dxv: u8*;
+    library_env: ByteBuffer;
+}
+
+fn shader_sdk_input(inputs: DriverArguments*, sdk: u8*, suffix: u8*): u8* {
+    driver_argument(inputs, sdk, suffix);
+    if !inputs.ok { return null; }
+    var path = inputs.values.data[inputs.values.length - 1];
+    if driver_platform_regular(path) { return path; }
+    driver_error("Missing shader SDK input: ", path); return null;
+}
+
+fn driver_shader_tools(request: DriverRequest*, format: ShaderArtifact, tools: ShaderTools*): bool {
+    var inputs = &request.provider_inputs;
+    var compiler: ByteBuffer = default;
+    defer bytes_dispose(&compiler);
+    if !driver_platform_executable(&compiler) { driver_error("Cannot resolve shader compiler executable", ""); return false; }
+    driver_argument(inputs, "", compiler.data);
+    driver_argument(inputs, "", request.provider_path.data);
+    if !inputs.ok { driver_error("Cannot retain shader dependencies", ""); return false; }
+    var root = request.options.shader_tools;
+    if format == ShaderArtifact.BrowserWgsl {
+        if root == null { return true; }
+        driver_error("WebIDL WGSL uses the Tower compiler; omit --shader-tools", ""); return false;
+    }
+    var sdk: ByteBuffer = default;
+    defer bytes_dispose(&sdk);
+    if root == null || root[0] == 0 || !driver_platform_absolute(root, &sdk) {
+        driver_error("Supply --shader-tools SDK_ROOT for ", request.options.target); return false;
+    }
+    tools.assembler = shader_sdk_input(inputs, sdk.data, "/bin/spirv-as");
+    tools.validator = shader_sdk_input(inputs, sdk.data, "/bin/spirv-val");
+    if tools.assembler == null || tools.validator == null { return false; }
+    if format == ShaderArtifact.D3D12Dxil {
+        tools.cross = shader_sdk_input(inputs, sdk.data, "/bin/spirv-cross");
+        tools.dxc = shader_sdk_input(inputs, sdk.data, "/bin/dxc");
+        tools.dxv = shader_sdk_input(inputs, sdk.data, "/bin/dxv");
+        if tools.cross == null || tools.dxc == null || tools.dxv == null
+            || shader_sdk_input(inputs, sdk.data, "/lib/libdxcompiler.so") == null { return false; }
+        // Run DXC with the library from the same declared SDK.
+        driver_argument(inputs, "", "/usr/bin/env");
+        if !inputs.ok || strstr(sdk.data, ":") != null || strstr(sdk.data, ";") != null
+            || !driver_text(&tools.library_env, "LD_LIBRARY_PATH=") || !driver_text(&tools.library_env, sdk.data)
+            || !driver_text(&tools.library_env, "/lib") || !host_text_terminate(&tools.library_env) {
+            driver_error("Cannot construct DXC library search path for ", sdk.data); return false;
+        }
+    }
+    return true;
+}
+
+fn shader_output_distinct(left: u8*, right: u8*): bool {
+    if !driver_output_safe(left, right) { return false; }
+    if driver_platform_regular(left) && !driver_platform_spirv_distinct(left, right) { return false; }
+    // Even absent sibling outputs may refer to the same path via two directory aliases.
+    var a = shader_basename(left); var b = shader_basename(right);
+    if !driver_same(left + a, right + b) { return true; }
+    var first: ByteBuffer = default; var second: ByteBuffer = default;
+    defer bytes_dispose(&first); defer bytes_dispose(&second);
+    return bytes_append(&first, left, a) && driver_text(&first, ".") && host_text_terminate(&first)
+        && bytes_append(&second, right, b) && driver_text(&second, ".") && host_text_terminate(&second)
+        && driver_platform_spirv_distinct(first.data, second.data);
+}
+
+fn driver_shader_outputs(request: DriverRequest*, paths: u8**, count: usize): bool {
+    for (var i: usize = 0; i < count; i++) {
+        var path = paths[i];
+        if driver_platform_file_kind(path) == DriverFileKind.Unavailable
+            || !driver_spirv_preserves_inputs(request.modules, path) { return false; }
+        foreach (var input in &request.provider_inputs.values) {
+            if !driver_platform_spirv_distinct(input, path) { driver_error("Shader output overlaps input: ", input); return false; }
+        }
+        for (var j: usize = 0; j < i; j++) {
+            if !shader_output_distinct(paths[j], path) { driver_error("Shader output paths overlap: ", path); return false; }
+        }
+    }
+    return true;
+}
+
+fn driver_shader_binary(request: DriverRequest*, format: ShaderArtifact, tools: ShaderTools*, code: ByteBuffer*, binary: u8*): i32 {
+    if format == ShaderArtifact.BrowserWgsl {
+        return driver_write_file(binary, code.data, code.length) ? 0 : 1;
+    }
+    var source = request.options.source;
+    if format == ShaderArtifact.VulkanSpirv {
+        return driver_assemble_spirv(code, source, binary, binary, tools.assembler, tools.validator);
+    }
+    var spv: ByteBuffer = default; var hlsl: ByteBuffer = default;
+    defer bytes_dispose(&spv); defer bytes_dispose(&hlsl);
+    if !driver_spirv_stage(binary, &spv) { return 1; }
+    defer driver_platform_remove(spv.data);
+    var status = driver_assemble_spirv(code, source, binary, spv.data, tools.assembler, tools.validator);
+    if status != 0 { return status; }
+    if !driver_spirv_stage(binary, &hlsl) { return 1; }
+    defer driver_platform_remove(hlsl.data);
+    var cross: u8*[8] = {tools.cross, spv.data, "--hlsl", "--shader-model", "50", "--output", hlsl.data, null};
+    status = driver_platform_run_status(&cross[0]);
+    if status != 0 { driver_error("SPIRV-Cross failed for ", source); return status; }
+    var compile: u8*[11] = {"/usr/bin/env", tools.library_env.data, tools.dxc, "-T", "cs_6_0", "-E", "main", "-Fo", binary, hlsl.data, null};
+    status = driver_platform_run_status(&compile[0]);
+    if status != 0 { driver_error("DXC failed for ", source); return status; }
+    var validate: u8*[5] = {"/usr/bin/env", tools.library_env.data, tools.dxv, binary, null};
+    status = driver_platform_run_status(&validate[0]);
+    if status != 0 { driver_error("DXIL validation failed for ", source); }
+    return status;
+}
+
+fn driver_package_shader(request: DriverRequest*, program: SemanticProgram*): i32 {
+    var options = request.options;
+    var asset: ShaderAsset = { target: options.target, module: options.shader_asset, entry: options.entry, ..default };
+    var tools: ShaderTools = default;
+    defer bytes_dispose(&tools.library_env);
+    if !driver_shader_format(request, &asset) || !driver_shader_tools(request, asset.format, &tools) { return 1; }
+    var receipt: ByteBuffer = default;
+    defer bytes_dispose(&receipt);
+    if !driver_text(&receipt, options.output) || !driver_text(&receipt, ".manifest") || !host_text_terminate(&receipt) {
+        driver_error("Cannot allocate shader manifest path", ""); return 1;
+    }
+    var paths: u8*[3] = {options.output, receipt.data, options.depfile};
+    if !driver_shader_outputs(request, &paths[0], options.depfile[0] == 0 ? 2 : 3) {
+        driver_error("Cannot publish shader outputs for ", asset.module); return 1;
+    }
+    var wgsl: WgslEntry = { name: "main", ..default };
+    var browser = asset.format == ShaderArtifact.BrowserWgsl;
+    var code: ByteBuffer = default; defer bytes_dispose(&code);
+    var unknown = ~convert(usize, 0);
+    var start = unknown;
+    var error = emit_word_shader(program, asset.entry, &code, WordShaderStage.Compute,
+        browser ? ShaderProfile.WebGPU : ShaderProfile.Vulkan, &start, browser ? &wgsl : null);
+    if error != null {
+        if start == unknown {
+            driver_message(2, options.source, ": ", false); driver_error(error, ""); return 1;
+        }
+        var input = &request.text[DriverSourceText];
+        driver_report(error, start, input.data, input.length, options.source, request.modules); return 1;
+    }
+
+    var binary: ByteBuffer = default; var manifest: ByteBuffer = default;
+    var metadata: ByteBuffer = default; var data: ByteBuffer = default;
+    defer bytes_dispose(&binary); defer bytes_dispose(&manifest);
+    defer bytes_dispose(&metadata); defer bytes_dispose(&data);
+    if !driver_spirv_stage(options.output, &binary) { return 1; }
+    defer driver_platform_remove(binary.data);
+    var status = driver_shader_binary(request, asset.format, &tools, &code, binary.data);
+    if status != 0 { driver_error("Cannot finalize shader ", asset.module); return status; }
+    if !driver_read_file(binary.data, &data) || !shader_manifest(&metadata, &asset, data.data, data.length) {
+        driver_error("Invalid finalized shader for ", asset.module); return 1;
+    }
+    if !driver_spirv_stage(receipt.data, &manifest) { return 1; }
+    defer driver_platform_remove(manifest.data);
+    if !driver_write_file(manifest.data, metadata.data, metadata.length) { driver_error("Cannot write ", receipt.data); return 1; }
+    var deps: ByteBuffer = default; defer bytes_dispose(&deps);
+    defer { if deps.data != null { driver_platform_remove(deps.data); } }
+    if options.depfile[0] != 0 {
+        if !driver_spirv_stage(options.depfile, &deps) { return 1; }
+        var inputs = &request.provider_inputs.values;
+        if !frontend_modules_depfile_inputs(request.modules, options.output, deps.data, false, inputs.data, inputs.length) {
+            driver_error("Cannot write shader depfile: ", options.depfile); return 1;
+        }
+    }
+    // Writers to the same package directory serialize only the renames. A
+    // reader crossing publications rejects a mixed pair against its digest.
+    var parent: ByteBuffer = default; defer bytes_dispose(&parent);
+    if !bytes_append(&parent, options.output, shader_basename(options.output))
+        || !driver_text(&parent, ".") || !host_text_terminate(&parent) {
+        driver_error("Cannot resolve shader package directory: ", options.output); return 1;
+    }
+    var lock = driver_platform_lock_directory(parent.data, true);
+    if lock == null { driver_error("Cannot lock shader package directory: ", parent.data); return 1; }
+    defer fclose(lock);
+    if deps.data != null && rename(deps.data, options.depfile) != 0 { driver_error("Cannot publish shader depfile: ", options.depfile); return 1; }
+    if rename(binary.data, options.output) != 0 || rename(manifest.data, receipt.data) != 0 {
+        driver_error("Cannot publish shader asset and manifest: ", options.output); return 1;
+    }
+    return 0;
+}
