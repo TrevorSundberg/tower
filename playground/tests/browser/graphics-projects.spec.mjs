@@ -1,5 +1,6 @@
 import {test, expect} from '@playwright/test';
 import png from 'pngjs';
+import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {loadPerspectiveReference, renderPerspectiveReference} from './perspective-reference.mjs';
 import {observeFareReplies} from './pending-fare-reply.mjs';
@@ -630,10 +631,18 @@ test('frozen WebGPU modules survive ZIP Open and both workers recompile stale or
   const forged = structuredClone(stock);
   const module = forged.shaderPackage.modules[0];
   module.wgsl = 'archived text must never reach WebGPU';
-  const {createHash} = await import('node:crypto');
   module.sha256 = createHash('sha256').update(module.wgsl).digest('hex');
   await open(forged, 'Forged ZIP');
   await run('forged', {graphics:2});
+  const otherApi = structuredClone(stock);
+  otherApi.shaderPackage.target.graphicsApi = 'vulkan';
+  await open(otherApi, 'Different API');
+  await run('otherApi', {graphics:2});
+  const receiptRoute = '**/shader-receipts.json';
+  await page.context().route(receiptRoute, route => route.fulfill({contentType:'application/json', body:'{}'}));
+  await open(stock, 'Damaged receipt');
+  await run('receiptMismatch', {graphics:2});
+  await page.context().unroute(receiptRoute);
   await page.locator('#build-targets summary').click();
   for (const id of ['interpreter','fast','wasm']) await page.locator('#target-' + id).check();
   await page.locator('#build-targets summary').click();

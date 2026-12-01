@@ -27,7 +27,8 @@ async function loadShaderReceipts() {
   const pin = assets[shaderReceiptsPath];
   if (!/^[a-f0-9]{64}$/.test(pin)) return;
   const registry = JSON.parse(new TextDecoder().decode(await fetchBytes('./' + shaderReceiptsPath, pin)));
-  if (registry.compilerAssetSha256 === assets['tower-llvm.wasm.gz'] &&
+  if (registry.modules && typeof registry.modules === 'object' &&
+      /^[a-f0-9]{64}$/.test(registry.compilerAssetSha256) && registry.compilerAssetSha256 === assets['tower-llvm.wasm.gz'] &&
       /^[a-f0-9]{64}$/.test(registry.compilerSha256) &&
       JSON.stringify(registry.target) === JSON.stringify(shaderTarget)) return registry;
 }
