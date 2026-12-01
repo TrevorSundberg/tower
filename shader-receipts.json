@@ -6,14 +6,56 @@
     "output": "wgsl",
     "compilerProfile": "tw_llvm_wgsl-v1"
   },
-  "compilerSha256": "c47ea92bd2af9e2e0ace2f0eebb624e1fe32c2596736ba989eff1531f223cfb7",
-  "compilerAssetSha256": "f9fbca10f5c68f9bcfa29bd895f00df197a067b1e9c243210135623b20c01c99",
+  "compilerSha256": "142c0ffa3b87dc3e547c5b7495f14a108cde4dc2332d24139e12175fbfd7248c",
+  "compilerAssetSha256": "7d270428fec2304a75bbf031ac8086761c4dd97a6071dd2d848077ba7b34b892",
   "modules": {
-    "e96b47ce0fcbc9d6092c58cd676e26786927c77cac0069dbea8364aa631d49da": "736716f109cba1ad85c4a9247cf2c47038b0988bfaf3e79a9e7b065d8eab6d2f",
-    "5defe80048f9149f675e764cbcb00463ff0e5d49d3a31d0c75e13e3718055ba5": "7a501aa9fa2459da56e024b0ef14f0d116b8ebc2c07db23e0b26da2ee38f4d4b",
-    "dfe8021a94b29f9f480d479145307ffa42531ea0700bd1dd7c70658a7317f7c9": "b31f59f4ceb2839d59506b40b34e30190cb45e19bafd934e9a3e9a4a7f233928",
-    "8df07ff0ee1807090e350aeaea525f6ab3884a4c7569867f192173198ca7ae4c": "d47e92985235193a828d473f32bbc431473ff6f0f7a03233d89a42bfaba5cda1",
-    "37bffe7d0332bdd2b87ea9bee4e76f8ee85f6687340136c23c43e9a84c0f27f1": "ca64c430db5dc85744d51c573b94435377ecebbbb7db2f1ae668e170f999c89a",
-    "a4fc16e11583e122e0b4f8bc601c0e67c82129b1b4400e7066c700bdc4baf184": "c421dd9f113e80daff3db91193973a84985e3374f60e7bb25cf9c6722be5e9ec"
+    "9a405b5b88fbe305f61bb0fa9501b8b5389da8c2ad866f42fb491aedbcc0eea1": "736716f109cba1ad85c4a9247cf2c47038b0988bfaf3e79a9e7b065d8eab6d2f",
+    "6f8a318b4cc0ac4651bf5e5c7a675ea2593828ee17ce3ff62ac06fff6930b169": "7a501aa9fa2459da56e024b0ef14f0d116b8ebc2c07db23e0b26da2ee38f4d4b",
+    "44bbd63fd5a7c59859605ce24a67c335d083d65f3854980a475bd3812c2e8449": "b31f59f4ceb2839d59506b40b34e30190cb45e19bafd934e9a3e9a4a7f233928",
+    "091e14c086417733ed928d28a52b3d5dbe64ac092285485b8719745d491a4f2c": "d47e92985235193a828d473f32bbc431473ff6f0f7a03233d89a42bfaba5cda1",
+    "12f01194d5ded9d529423efe92dfc22f83dc43619bc3e625d59bcda440063854": "ca64c430db5dc85744d51c573b94435377ecebbbb7db2f1ae668e170f999c89a",
+    "f4a7bedcb9a9f8bd72bc9f29e053f78398a89da072bd31edfba8277852a61cb6": "c421dd9f113e80daff3db91193973a84985e3374f60e7bb25cf9c6722be5e9ec"
+  },
+  "varyings": {
+    "9a405b5b88fbe305f61bb0fa9501b8b5389da8c2ad866f42fb491aedbcc0eea1": [
+      [
+        "flat_vertex",
+        "flat u32 at 0"
+      ],
+      [
+        "flat_fragment",
+        "flat u32 at 0"
+      ],
+      [
+        "uniform_vertex",
+        "none"
+      ],
+      [
+        "uniform_fragment",
+        "none"
+      ]
+    ],
+    "6f8a318b4cc0ac4651bf5e5c7a675ea2593828ee17ce3ff62ac06fff6930b169": [
+      [
+        "bound_vertex",
+        "flat u32 at 0"
+      ],
+      [
+        "flat_fragment",
+        "flat u32 at 0"
+      ]
+    ],
+    "44bbd63fd5a7c59859605ce24a67c335d083d65f3854980a475bd3812c2e8449": [
+      [
+        "main",
+        "smooth f32 at 0"
+      ]
+    ],
+    "091e14c086417733ed928d28a52b3d5dbe64ac092285485b8719745d491a4f2c": [
+      [
+        "main",
+        "smooth f32 at 0"
+      ]
+    ]
   }
 }
