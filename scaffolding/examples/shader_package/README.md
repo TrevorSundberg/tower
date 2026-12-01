@@ -90,6 +90,14 @@ For Windows, configure two build directories with the same
 Both builds can install into the same prefix. Each installs only the stage
 and manifest under its own triple and provider.
 
+For a D3D12 perspective draw, the existing Windows sample loads optimized
+FXC DXBC with entry `main`. It pairs the `vs_5_0` vertex with a `ps_5_0`
+fragment. The edited draw keeps the vertex and selects the
+`three_quarter/fragment.cso` variant. Windows tooling verified both pairs
+and restoration on WARP. The compute project above requires DXIL
+`cs_6_0`. Its Windows device check remains open.
+[Artifact hashes and WARP pixel results](https://github.com/TrevorSundberg/tower/blob/5fa8ba3b542bd9e2c5ecef0f242465269ca1c6aa/docs/temporal-opcode-research-journal.md#native-d3d12-perspective-readback-and-shader-package)
+
 To exercise an edit, configure with `-DSTAGE_SOURCE=/absolute/path/to/count.tower`.
 Change the multiplier from 3 to 5 and rebuild. The selected artifact and its
 digest change. The subsequent invocation of `cmake --build` should be clean.

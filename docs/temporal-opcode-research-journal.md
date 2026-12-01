@@ -174280,6 +174280,21 @@ builds from tree `06a4323df21bfe3d1a5ca8cc32f916e3df9463e2` used the
 qualified compiler. All eleven installed files matched the worker hashes.
 The manager owns publication and Jenkins verification.
 
+#### Windows perspective evidence for D3D12 package selection
+
+The rendering manager supplied Windows tooling run `46658096919` on Tower
+`075237c4ba64b730c9983b6ccba48a91d1312c18`, artifact `15493047384`,
+archive SHA-256 `59d3c8b35b6676a12267017f4d5183052072a6e928957aa38f35b169ed8ca4b6`.
+At `5fa8ba3b542bd9e2c5ecef0f242465269ca1c6aa` the published receipt
+matches all three supplied CSO sizes and digests. Its Windows recipe uses
+FXC `/O3 /E main`. The original and restored draws select the same
+`vs_5_0` vertex and `ps_5_0` fragment. The edit selects the
+`three_quarter` fragment. After fence 1, WARP 6.2.20348.5756 matched all
+2,048 pixels for each draw. The selector's compute package retains its DXV
+validation and pending Windows device check. This documentation update
+reuses the published WARP run and changes no measured runtime path.
+[Published per-asset hashes and pixel checks](https://github.com/TrevorSundberg/tower/blob/5fa8ba3b542bd9e2c5ecef0f242465269ca1c6aa/docs/temporal-opcode-research-journal.md#native-d3d12-perspective-readback-and-shader-package)
+
 ### Tower-only user shaders at both browser execution boundaries
 
 The owner revised assignment `95b2e936-1087-41a1-b634-f4b3d09c97d6` after
