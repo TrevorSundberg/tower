@@ -168191,6 +168191,8 @@ In a separate SDK relink, a Tower observer called glibc `malloc_info` after each
 
 The job packet contains the unmodified packages, Tower controllers, observer source, fixture bytes, per-save checks, whole-run costs, kernel and allocator observations, and the 112/113 reproduction. A traced incremental pass saw the same failed syscall but missed the process exit during the controller's 180 ms check. The independent fixed-snapshot trace waited for exit and reproduced status 1. The experiment used the installed serial paired coordinator; parallel scaling and larger per-user inotify allowances were not measured.
 
+Manager verification covered all 54,372 entries in the evidence checksum inventory (archive SHA-256 `08532962c19f9fde73d513348a49805a4173108a93c5d88f807a869d236f9e8b`). The two packages matched the published Pages blobs at `7248db2d`. Across three stock runs, 309 accepted publications, including startup, matched both the fixture arithmetic and the fresh process. Each of the three refusals retained the prior valid pair. All 204 comment saves recorded zero guest and host entries. The descriptor snapshots, RSS samples and syscall traces support a focused Linux repair to share inotify instances across paths, then exercise a further save after the former 113-import exit point.
+
 ### Recovery after a failed draw in the hosted project editor
 
 On December 1, assignment `90834b84-97d4-4fe0-8ddb-245acc23f9a3`
