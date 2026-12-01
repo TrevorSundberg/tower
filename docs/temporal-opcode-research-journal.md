@@ -175482,3 +175482,100 @@ successful script publication now clears the prior receipt and its nodes.
 Later publications keep the row nodes, including the surviving rows after
 refusal. The browser regression checks the plain output between the two
 recorded runs.
+
+#### Frozen build and coexistence evidence
+
+The build source is `5704059db98a0c2ba8b7b66555f653cb6c05705c`, tree
+`882467dc97d8407f0f12b1c0380925aa2bedcdc8`. Host 2 used the checked-in
+Linux bootstrap (SHA-256 `022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`),
+WASI SDK 34, LLVM 19.1.7 host tools and the project's LLVM submodule at
+`1e57ee22ca274b663eeb279fd86e7010a8441c99`. The portable and threaded
+CMake graphs used 6 and 5 build jobs. Host TableGen used 10 and the full
+1,788-step LLVM/cross graph used 12. Tower units used one job. The initial
+local links failed for missing sysroot inputs. After installing the host
+headers and startup objects without root, the host-tool link steps used the
+explicit sysroot. The recipe packager required Ninja at /usr/bin/ninja. A
+proot bind supplied the matching executable. The final packaging run required
+all compiler backends and threads, compiled the stock script image with the
+new compiler and collected 25 first-edit objects. The packet records the
+commands and failed attempts. The earlier mixed-reactor preflight only
+reproduced the editor failures.
+
+The 930-file compiler project retains every path in the parent's 925-file
+recipe. The release audit checked 133 bundled source-map entries against
+the build source, the cross/LLVM support archives and the image exports.
+The stock script image SHA-256 is
+`a06809009a5b36a80d112797226432e1b03479171a565ca4c096101401cef864`.
+The first-edit index SHA-256 is
+`2e4f5b8c7cdd2b8fca01495afdd7d9423a29cdfe65383814f8aac06fd5ca7940`.
+Both desktop compiler regressions passed. The healthy first edit received
+the index and 23 objects. Forcing the index request to return 503 performed
+a full build with matching reactor hashes. The warm compiler also rejected
+a newly shadowed import. No first-edit assets were fetched at startup.
+
+The 28 focused Playwright cases passed with one runner on Chromium 159,
+desktop and Pixel 7 emulation. Graph, Fast and LLVM agreed throughout. The
+Base64 sequence entered/reused 3/0 groups on catdogx, 1/2 after appending
+y and 0/3 after repeating a three-group input. Every reused group replayed
+four ordered stores. Separate sparse-write and stderr fixtures covered
+overlap, untaken reads and output capture. The saved ZIP switched protocols
+in the same page. Legacy saved source and stdin survived reopening.
+Standard and bundled Graph source traces highlighted the reached branches.
+The transitive import regression waited for different canonical Foundation
+and completed execution before testing zero entries on an edit to the
+never-entered helper. Four focused desktop/mobile reruns passed.
+
+In each of six backend/viewport combinations, the four accepted archived
+script snapshots matched the 85-byte Linux reference (SHA-256
+`20664656443327abc2d88c4c807b71d7509ea1d739c2a31b6d6e8afcdcae368c`).
+Cold entry counts were [1,5,0]. Editing points and then changing its branch
+gave [0,5,0]. An unresolved name kept the previous generation, text and row
+entries. Restoring the source published the fourth snapshot. The SDK
+rebuilt at the frozen source, unpacked and run through the original native
+watch application, also reproduced the 85 bytes. Its Linux x64 archive
+SHA-256 is `c3a102bb9611743476c662ad1fd007718b4f6e085d10373ae1a3d10a59a8f18b`.
+The executable SHA-256 is `b8c7a82c95c2f2e2871f8bff5464ef122d1a11658e6e231e2c1639adef23bd50`.
+
+Both viewports executed the standalone script's displayed Foundation and
+the two downloads (Tower bytecode and Wasm) on fresh hosts. A real older
+`ee0bc029` portable compiler selected at the execution-worker transport
+ran both Base64 inputs in all three panes. Each pane reported
+“Full run · selected compiler has no stream instrumentation” and published
+the expected encoded text. The 19 focused Node checks passed. Independent
+top-level scalar rows retain entered function identities. Editing an untaken
+arm inside an entered function can rerun that row. Cross-row mutable
+effects, unsupported pointers and input effects use full execution. Script
+publication retains its 64 KiB cap. The mobile run used emulation.
+
+For the changed UI path the isolated before/after measurement used an
+Intel Core Ultra 9 285K, 24 visible CPUs, a quota of 11.52 CPUs, and
+affinity to CPUs 0–3. One desktop browser used the portable compiler and
+all three guest paths. Only the editor bundle varied. After a warm pair of
+switches, four checked switches per project gave median Base64 times of
+164.67 and 171.46 ms and script times of 102.52 and 100.29 ms. The ranges
+overlap. The two processes took 3.73 and 3.59 wall seconds, 1.14/0.38 and
+1.19/0.43 user/system seconds, with maximum child RSS of 149,848 and
+150,240 KiB. The packet includes per-switch times and JS heap samples.
+The focused 28-case run took 168.34 wall seconds and 87.48/29.60 CPU seconds
+with 513,624 KiB maximum child RSS. Earlier standalone performance and
+native sanitizer results remain tied to the builds named in the input
+packet. This change touches browser JS and tests. Native sanitizers do
+not instrument those JS receipt updates.
+
+Local Pages `71b39ea60ea6307c6a92b2eaea7f03d09e04bd3c` descends from
+`75a477960f5d64fb37293131555bd9ed207e10b1`. The verifier fetched all 182
+indexed assets and passed desktop, mobile and real Linux default-target
+checks on loopback. Its manifest SHA-256 is
+`f13f41e7e9b4619332c77d241f98bc341547243d723ed60514a6080473f0cc13`.
+The parent publication receipt is preserved. An independent bare repository
+with only that depth-one parent reconstructed the exact candidate from the
+packet and passed Git fsck. Hosted verification follows manager publication.
+One build issue remains observable on a second cross-build invocation.
+Ninja expects the embed-runtime depfile to name tower-embed-runtime, finds
+tower-embed-runtime.o, and schedules six commands again. The raw Ninja
+explanation is in cross-incremental.log.
+A ten-case stream rerun retained each pane's group and store counts in the
+JSON reporter. On both profiles the standalone Base64 check also compiled
+and ran the displayed Foundation on a fresh host with a different Unicode
+stdin, alongside the two downloads. All ten cases passed. These and the
+stronger dormant-edit witness change test sources only.
