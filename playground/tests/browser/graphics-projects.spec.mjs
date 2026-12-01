@@ -1,5 +1,6 @@
 import {test, expect} from '@playwright/test';
 import png from 'pngjs';
+import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {loadPerspectiveReference, renderPerspectiveReference} from './perspective-reference.mjs';
 import {observeFareReplies} from './pending-fare-reply.mjs';
@@ -7,7 +8,7 @@ import {expectRows, openTemporalFixture} from './temporal-rows.mjs';
 import {observePendingDraw, observePresentation, traceAdapter} from './pending-graphics-draw.mjs';
 import {outputText} from './output-text.mjs';
 import {observeFrameReplies, traceFrameResources} from './frame-readback-trace.mjs';
-import {exportProject} from '../../src/project-archive.mjs';
+import {exportProject, importProject} from '../../src/project-archive.mjs';
 import {revealDiagnostics, savedProject} from './project-helpers.mjs';
 
 // Use native Vulkan for WebGPU and canvas presentation in Headless Shell.
@@ -20,7 +21,7 @@ if (process.platform === 'linux') {
 
 test.beforeEach(async ({page}) => {
   await page.addInitScript(observePresentation);
-  await page.context().route('**/execution-worker.js', async route => {
+  await page.context().route(/\/(?:execution|graphics)-worker\.js$/, async route => {
     const response = await route.fetch();
     await route.fulfill({response,body:'(' + traceAdapter.toString() + ')();\n' + await response.text()});
   });
@@ -132,24 +133,24 @@ test('edited Tower draws appear on the shared canvas', async ({page}, info) => {
   await execute.click();
   const triangle = [[0.25,0.25],[0.75,0.75]];
   await checkPixels(canvas, triangle, ['f59136ff', clear]);
-  await page.locator('#file-tree button[data-path="draw.wgsl"]').click();
-  await changeSource(page, 'count * 3u', 'count * 0u');
+  await page.locator('#file-tree button[data-path="count.tower"]').click();
+  await changeSource(page, 'enabled * 3', 'enabled * 0');
   await execute.click();
   await checkPixels(canvas, triangle, [clear, clear]);
   await expect(page.locator('#project-output')).toContainText('0 vertices');
   await page.reload();
-  await expect(page.locator('#filename')).toHaveText('draw.wgsl');
-  await expect.poll(() => outputText(page, 'editor')).toContain('count * 0u');
+  await expect(page.locator('#filename')).toHaveText('count.tower');
+  await expect.poll(() => outputText(page, 'editor')).toContain('enabled * 0');
   await execute.click();
   await checkPixels(canvas, triangle, [clear, clear]);
-  await changeSource(page, 'count * 0u', 'count * 3u');
+  await changeSource(page, 'enabled * 0', 'enabled * 3');
   await page.locator('#file-tree button[data-path="main.tower"]').click();
   await changeSource(page, 'first_vertex: u32 = 0', 'first_vertex: u32 = 4');
   await execute.click();
   await checkPixels(canvas, triangle, ['c1f6c6ff', clear]);
   await changeSource(page, 'flat_color = true', 'flat_color = false');
   await execute.click();
-  await checkPixels(canvas, [[0.25,0.25],[0.1,0.4],[0.75,0.75]], ['e15428ff', '1464b4ff', clear]);
+  await checkPixels(canvas, [triangle[0],[0.1,0.4],triangle[1]], ['e15428ff', '1464b4ff', clear]);
   await changeSource(page, 'draw_triangle = true', 'draw_triangle = false');
   await execute.click();
   await checkPixels(canvas, triangle, [clear, clear]);
@@ -177,11 +178,14 @@ test('edited Tower draws appear on the shared canvas', async ({page}, info) => {
   await execute.click();
   await checkPixels(canvas, vertices, [blue, red, clear]);
   await canvas.screenshot({path:info.outputPath('bound-colors-swapped.png')});
-  await page.locator('#file-tree button[data-path="draw.wgsl"]').click();
-  await changeSource(page, 'unpack4x8unorm(0xff000000u | (word * 2365747u + 5942056u))',
-    'vec4<f32>(1.0, 0.0, 1.0, 1.0)');
+  await page.locator('#file-tree button[data-path="flat_fragment.tower"]').click();
+  await changeSource(page, '*flat * 2365747 + 5942056', '16711935');
   await execute.click();
   await checkPixels(canvas, vertices, ['ff00ffff', 'ff00ffff', clear]);
+  await page.locator('#file-tree button[data-path="vertex.tower"]').click();
+  await changeSource(page, 'position.x = x;', 'position.x = 0;');
+  await execute.click();
+  await checkPixels(canvas, vertices, [clear, clear, clear]);
 });
 
 // Playwright encloses fractional CSS bounds. Chromium snaps the presented
@@ -247,16 +251,18 @@ test('perspective edit reproduces the reference frames on the editor canvas', as
   await revealDiagnostics(page);
   await draw('restored', false);
 
-  await page.locator('#file-tree button[data-path="fragment.wgsl"]').click();
-  await changeSource(page, 'return _e3;', 'return @;');
+  await page.locator('#file-tree button[data-path="smooth_fragment.tower"]').click();
+  await changeSource(page, 'return *input;', 'return input;');
   await page.locator('#execute').click();
   await expect(page.locator('#execution-status')).toHaveText(/^Failed(?: · target build failed)?$/, {timeout:45000});
   const diagnostic = await page.locator('#project-output').innerText();
   await info.attach('invalid-shader.txt', {body:diagnostic});
-  expect(diagnostic).toContain('fragment.wgsl');
-  expect(diagnostic).toMatch(/15:12.*expected/i);
-  await changeSource(page, 'return @;', 'return _e3;');
+  expect(diagnostic).toContain('smooth_fragment.tower');
+  expect(diagnostic).toMatch(/smooth_fragment\.tower:5:12.*fragment pixel.*fragment\.wgsl\/main/);
+  expect(await page.evaluate(() => window.observedSubmits)).toBe(0);
+  await changeSource(page, 'return input;', 'return *input;');
   await draw('recovered', false);
+  expect(await page.evaluate(() => window.observedSubmits)).toBe(1);
 
   await observePendingDraw(page);
   await page.locator('#execute').click();
@@ -417,6 +423,118 @@ test('switching directly between fare and perspective drains the previous projec
   }
 });
 
+test('reload migrates stock shaders and keeps an edited archive available for export', async ({page}, info) => {
+  const receipts = {};
+  const prior = new URL('../../../scaffolding/examples/', import.meta.url);
+  const oldFiles = new Map(await Promise.all([
+    ['gpu_indirect','playground_indirect'], ['gpu_vertex_color','playground_vertex_color'],
+  ].map(async ([id, dir]) => ['example:' + id, await Promise.all(['main.tower', 'draw.wgsl'].map(async path =>
+    ({path, text:await readFile(new URL(dir + '/' + path, prior), 'utf8')})))])));
+  await page.goto('/');
+  await expect(page.locator('#status')).toContainText('Complete');
+  await page.locator('#auto-execute').uncheck();
+  await select(page, 'gpu_indirect');
+  const ordinaryId = 'example:gpu_perspective';
+  oldFiles.set(ordinaryId, await Promise.all(['main.tower','vertex.wgsl','fragment.wgsl'].map(async path =>
+    ({path, text:await readFile(new URL('shader_vertex_color/webgpu/perspective/' + path, prior), 'utf8')}))));
+  const edited = oldFiles.get('example:gpu_indirect')[1].text.replace('count * 3u','count * 0u');
+  oldFiles.get('example:gpu_indirect')[1].text = edited;
+  // Install the two historical snapshots in the same store read on startup.
+  await page.evaluate(({rows,ordinaryId}) => new Promise((resolve,reject) => {
+    const open = indexedDB.open('tower-projects',1);
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result, tx = db.transaction('projects','readwrite'), store = tx.objectStore('projects');
+      for (const [id, files] of rows) {
+        const get = store.get(id);
+        get.onsuccess = () => store.put({...get.result, files, active:files.at(-1).path,
+          runtime:id === ordinaryId ? 'program' : 'graphics'});
+      }
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onabort = () => { db.close(); reject(tx.error); };
+    };
+  }), {rows:[...oldFiles],ordinaryId});
+  await page.reload();
+  await expect(page.locator('#filename')).toHaveText('draw.wgsl');
+  await expect.poll(() => outputText(page, 'editor')).toBe(edited);
+  await page.locator('#execute').click();
+  const canvas = page.locator('#graphics-canvas');
+  const message = 'draw.wgsl: archived WGSL cannot run';
+  await expect(page.locator('#project-output')).toContainText(message);
+  await expect(page.locator('#project-output')).toContainText('draw.shader.json');
+  await expect.poll(() => page.evaluate(() => window.shaderCalls)).toMatchObject({
+    interpreter:[0,0], fast:[0,0], llvm:[0,0],
+  });
+  receipts.storedCustom = {diagnostic:await page.locator('#project-output').innerText(), calls:await page.evaluate(() => window.shaderCalls)};
+  const download = page.waitForEvent('download');
+  await page.locator('#save').click();
+  const archive = await importProject(new Blob([await readFile(await (await download).path())]));
+  expect(archive.files).toEqual(oldFiles.get('example:gpu_indirect'));
+  archive.name = 'Archived GPU edit';
+  await page.locator('#file').setInputFiles({name:'custom.zip', mimeType:'application/zip',
+    buffer:Buffer.from(await exportProject(archive).arrayBuffer())});
+  await expect(page.locator('#project-kind option:checked')).toHaveText(archive.name);
+  await expect.poll(() => outputText(page, 'editor')).toBe(edited);
+  await page.locator('#build-targets summary').click();
+  for (const id of ['interpreter','fast','wasm']) await page.locator('#target-' + id).uncheck();
+  await page.locator('#build-targets summary').click();
+  await page.evaluate(() => { window.shaderCalls = {}; });
+  await page.locator('#execute').click();
+  await expect(page.locator('#project-output')).toContainText(message);
+  await expect.poll(() => page.evaluate(() => window.shaderCalls)).toEqual({graphics:[0,0]});
+  receipts.openedCustom = {diagnostic:await page.locator('#project-output').innerText(), calls:await page.evaluate(() => window.shaderCalls)};
+  await page.locator('#project-kind').selectOption('example:gpu_vertex_color');
+  await expect(page.locator('#filename')).toHaveText('draw.shader.json');
+  await expect(page.locator('#file-tree button[data-path="draw.shader.json"]')).toBeVisible();
+  await expect(page.locator('#file-tree button[data-path="draw.wgsl"]')).toHaveCount(0);
+  await page.locator('#execute').click();
+  await checkPixels(canvas, [[0.20,0.25],[0.80,0.75]], ['c50b39ff','119bf5ff']);
+  receipts.migratedVertexColor = await page.evaluate(() => window.shaderCalls.graphics);
+  expect(receipts.migratedVertexColor).toEqual([1,1]);
+  await page.locator('#build-targets summary').click();
+  for (const id of ['interpreter','fast','wasm']) await page.locator('#target-' + id).check();
+  await page.locator('#build-targets summary').click();
+  await page.locator('#project-kind').selectOption(ordinaryId);
+  await expect(page.locator('#file-tree button[data-path="fragment.shader.json"]')).toBeVisible();
+  await expect(page.locator('#filename')).toHaveText('fragment.shader.json');
+  const ordinary = await savedProject(page);
+  expect(ordinary.runtime).toBe('program');
+  expect(ordinary.files.find(file => file.path === 'main.tower')).toEqual(oldFiles.get(ordinaryId)[0]);
+  expect(ordinary.files.some(file => file.path.endsWith('.wgsl'))).toBe(false);
+
+  // ZIP Open assigns a fresh ID. Match the archived shader with a personal
+  // application and an unrelated file already present in the archive.
+  const legacy = oldFiles.get('example:gpu_vertex_color').map(file => ({...file}));
+  legacy[0].text = '// personal application\n' + legacy[0].text;
+  legacy.push({path:'notes.txt', text:'kept with the project'});
+  const renamed = {...ordinary, name:'Renamed archive', runtime:'graphics', files:legacy, active:'draw.wgsl', stdin:'saved input'};
+  await page.locator('#file').setInputFiles({name:'renamed.zip', mimeType:'application/zip',
+    buffer:Buffer.from(await exportProject(renamed).arrayBuffer())});
+  await expect(page.locator('#project-kind option:checked')).toHaveText(renamed.name);
+  await expect(page.locator('#file-tree button[data-path="draw.shader.json"]')).toBeVisible();
+  const migrated = await savedProject(page);
+  expect(migrated.files).toContainEqual(legacy[0]);
+  expect(migrated.files).toContainEqual(legacy[2]);
+  expect(migrated.files.some(file => file.path.endsWith('.wgsl'))).toBe(false);
+  expect(migrated.stdin).toBe(renamed.stdin);
+  await page.locator('#execute').click();
+  await checkPixels(canvas, [[0.20,0.25],[0.80,0.75]], ['c50b39ff','119bf5ff']);
+
+  migrated.name = 'Mixed shaders';
+  migrated.files.push({path:'archive/custom.WGSL', text:edited});
+  await page.locator('#file').setInputFiles({name:'mixed.zip', mimeType:'application/zip',
+    buffer:Buffer.from(await exportProject(migrated).arrayBuffer())});
+  await expect(page.locator('#project-kind option:checked')).toHaveText(migrated.name);
+  await page.evaluate(() => { window.shaderCalls = {}; });
+  await page.locator('#execute').click();
+  await expect(page.locator('#project-output')).toContainText('archive/custom.WGSL: archived WGSL cannot run');
+  await expect.poll(() => page.evaluate(() => window.shaderCalls)).toEqual({
+    interpreter:[0,0], fast:[0,0], llvm:[0,0],
+  });
+  receipts.mixed = {diagnostic:await page.locator('#project-output').innerText(), calls:await page.evaluate(() => window.shaderCalls)};
+  await info.attach('shader-execution.json', {body:JSON.stringify(receipts), contentType:'application/json'});
+});
+
 test('an ordinary saved graphics program executes in Graph, Fast and Wasm', async ({page}) => {
   test.setTimeout(120000);
   await page.addInitScript(() => {
@@ -448,11 +566,15 @@ test('an ordinary saved graphics program executes in Graph, Fast and Wasm', asyn
     '// The Playground supplies these imports at its WebIDL command bridge.\nimport .gpu;\n';
   // Mix a browser-native copy with the shared compute and draw operations.
   const main = project.files.find(file => file.path === 'main.tower');
+  const rawDraw = new URL('../../../scaffolding/examples/playground_indirect/draw.wgsl', import.meta.url);
+  project.files = [main, {path:'draw.wgsl', text:await readFile(rawDraw, 'utf8')}];
   main.text = main.text.replace('import tower;', 'import tower; import library.graphics.providers.webgpu_browser as native;')
     .replace('gpu_copy_buffer(frame, command', 'native.webgpu_encoder_copy_buffer(native.browser_native_encoder(frame), command');
   await page.locator('#file').setInputFiles({name:'compare.zip', mimeType:'application/zip',
     buffer:Buffer.from(await exportProject(project).arrayBuffer())});
   await expect(page.locator('#project-kind option:checked')).toHaveText(project.name);
+  await expect(page.locator('#file-tree button[data-path="draw.shader.json"]')).toBeVisible();
+  expect((await savedProject(page)).files.some(file => file.path.endsWith('.wgsl'))).toBe(false);
   await page.locator('#execute').click();
   await expect(page.locator('#execution-status')).toHaveText('Finished · backends match', {timeout:60000});
   await expect(page.locator('#guest-run')).toContainText('3 vertices');
@@ -462,11 +584,82 @@ test('an ordinary saved graphics program executes in Graph, Fast and Wasm', asyn
   const shot = png.PNG.sync.read(await canvas.screenshot({scale:'css'}));
   const offset = 4 * (Math.floor(shot.height / 4) * shot.width + Math.floor(shot.width / 4));
   expect(shot.data.subarray(offset, offset+4).toString('hex')).toBe('f59136ff');
+  await page.locator('#file-tree button[data-path="count.tower"]').click();
+  await changeSource(page, 'enabled * 3', 'enabled * 0');
+  await page.evaluate(() => { window.comparedPixels = {}; });
+  await page.locator('#execute').click();
+  await expect(page.locator('#execution-status')).toHaveText('Finished · backends match', {timeout:60000});
+  const clear = [17,34,51,255];
+  expect(await page.evaluate(() => window.comparedPixels)).toEqual({interpreter:clear, fast:clear, llvm:clear});
+  await expect(page.locator('#guest-run')).toContainText('0 vertices');
 });
 
-async function openFrameFixture(page) {
+test('frozen WebGPU modules survive ZIP Open and both workers recompile stale or forged output', async ({page}, info) => {
+  test.setTimeout(150000);
+  const receipts = {};
+  await page.goto('/');
+  await expect(page.locator('#status')).toContainText('Complete');
+  await page.locator('#auto-execute').uncheck();
+  await select(page, 'gpu_vertex_color');
+  const canvas = page.locator('#graphics-canvas');
+  async function run(label, expected) {
+    await page.evaluate(() => { window.shaderCompiles = {}; window.shaderCalls = {}; });
+    await page.locator('#execute').click();
+    await checkPixels(canvas, [[0.20,0.25],[0.80,0.75]], ['c50b39ff','119bf5ff']);
+    await expect.poll(() => page.evaluate(() => window.shaderCompiles)).toEqual(expected);
+    receipts[label] = await page.evaluate(() => ({
+      shaderCompiles:window.shaderCompiles, webgpu:window.shaderCalls, adapter:window.presentedAdapter,
+    }));
+  }
+  async function open(project, name) {
+    project.name = name;
+    await page.locator('#file').setInputFiles({name:'gpu.zip', mimeType:'application/zip',
+      buffer:Buffer.from(await exportProject(project).arrayBuffer())});
+    await expect(page.locator('#project-kind option:checked')).toHaveText(name);
+  }
+  await run('catalog', {interpreter:0, fast:0, llvm:0});
+  const download = page.waitForEvent('download');
+  await page.locator('#save').click();
+  const stock = await importProject(new Blob([await readFile(await (await download).path())]));
+  expect(stock.files.some(file => /\.wgsl$/i.test(file.path))).toBe(false);
+  expect(stock.shaderPackage.modules).toHaveLength(1);
+  expect(stock.shaderPackage.target).toMatchObject({applicationTarget:'wasm32-unknown-unknown', graphicsApi:'webgpu'});
+  await page.locator('#build-targets summary').click();
+  for (const id of ['interpreter','fast','wasm']) await page.locator('#target-' + id).uncheck();
+  await page.locator('#build-targets summary').click();
+  await open(stock, 'Frozen ZIP');
+  await run('zip', {graphics:0});
+  const forged = structuredClone(stock);
+  const module = forged.shaderPackage.modules[0];
+  module.wgsl = 'archived text must never reach WebGPU';
+  module.sha256 = createHash('sha256').update(module.wgsl).digest('hex');
+  await open(forged, 'Forged ZIP');
+  await run('forged', {graphics:2});
+  const otherApi = structuredClone(stock);
+  otherApi.shaderPackage.target.graphicsApi = 'vulkan';
+  await open(otherApi, 'Different API');
+  await run('otherApi', {graphics:2});
+  const receiptRoute = '**/shader-receipts.json';
+  await page.context().route(receiptRoute, route => route.fulfill({contentType:'application/json', body:'{}'}));
+  await open(stock, 'Damaged receipt');
+  await run('receiptMismatch', {graphics:2});
+  await page.context().unroute(receiptRoute);
+  await page.locator('#build-targets summary').click();
+  for (const id of ['interpreter','fast','wasm']) await page.locator('#target-' + id).check();
+  await page.locator('#build-targets summary').click();
+  const edited = structuredClone(stock);
+  edited.builtins['library/graphics/gpu'] += '\n// Edited project library.\n';
+  await open(edited, 'Edited import');
+  await run('importEdit', {interpreter:2, fast:2, llvm:2});
+  delete stock.shaderPackage;
+  await open(stock, 'Missing package');
+  await run('missing', {interpreter:2, fast:2, llvm:2});
+  await info.attach('frozen-shader-paths.json', {body:JSON.stringify(receipts), contentType:'application/json'});
+});
+
+async function openFrameFixture(page, dedicated = false) {
   await page.addInitScript(observeFrameReplies);
-  await page.context().route('**/execution-worker.js', async route => {
+  await page.context().route(dedicated ? '**/graphics-worker.js' : '**/execution-worker.js', async route => {
     const response = await route.fetch();
     await route.fulfill({response,body:'(' + traceAdapter.toString() + ')();\n(' +
       traceFrameResources.toString() + ')();\n' + await response.text()});
@@ -475,6 +668,11 @@ async function openFrameFixture(page) {
   await expect(page.locator('#status')).toContainText('Complete');
   await page.locator('#auto-execute').uncheck();
   await select(page,'gpu_indirect');
+  if (dedicated) {
+    await page.locator('#build-targets summary').click();
+    for (const id of ['interpreter','fast','wasm']) await page.locator('#target-' + id).uncheck();
+    await page.locator('#build-targets summary').click();
+  }
   return readFile(new URL('../../../scaffolding/examples/playground_webgpu/frame_readbacks.tower', import.meta.url),'utf8');
 }
 
@@ -507,9 +705,13 @@ function checkFrameResources(reply, submissions, markers, returned) {
 const firstPacket = [3,0,0,0,17,0,0,0,0,0,0,0];
 const lastPacket = [0,0,0,0,0,0,0,0,34,0,0,0];
 
-for (const variant of ['one frame','two frames','first mismatch','second mismatch','unfinished frame']) {
-  test('frame readbacks · ' + variant, async ({page}, info) => {
-    let source = await openFrameFixture(page);
+const frameCases = [
+  ['one frame'], ['two frames'], ['first mismatch'], ['second mismatch'], ['unfinished frame'],
+  ['two frames', true], ['first mismatch', true],
+];
+for (const [variant, dedicated = false] of frameCases) {
+  test('frame readbacks · ' + (dedicated ? 'dedicated graphics · ' : '') + variant, async ({page}, info) => {
+    let source = await openFrameFixture(page, dedicated);
     if (variant === 'one frame') source = source.replace('draw_frame(false, 34, 34);','');
     if (variant === 'first mismatch') source = source.replace('17, 17','17, 19');
     if (variant === 'second mismatch') source = source.replace('34, 34','34, 37');
@@ -532,7 +734,7 @@ for (const variant of ['one frame','two frames','first mismatch','second mismatc
       await checkPixels(page.locator('#graphics-canvas'),[[0.25,0.25],[0.75,0.75]],
         single ? ['f59136ff','000000ff'] : ['112233ff','112233ff']);
     }
-    expect(replies.map(r => r.backend).sort()).toEqual(['fast','interpreter','llvm']);
+    expect(replies.map(r => r.backend).sort()).toEqual(dedicated ? ['graphics'] : ['fast','interpreter','llvm']);
     for (const reply of replies) {
       const packets = unfinished ? [] : single || variant === 'first mismatch' ? [firstPacket] : [firstPacket,lastPacket];
       checkFrameResources(reply,single || unfinished ? 1 : 2,packets,!expected);

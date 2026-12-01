@@ -56,7 +56,7 @@ export function moduleInputs(exports, initial = {}, context = {}) {
     return decodeBytes(new TextDecoder(), memory.subarray(pointer, memory.indexOf(0, pointer)));
   }
   return {
-    environment, configure, inputReceipt: () => ({uploads, bytes:uploadedBytes}),
+    environment, configure, get entry() { return state.entry; }, inputReceipt: () => ({uploads, bytes:uploadedBytes}),
     createTests(suffix, width) {
       if (!exports.tw_exec_create_tests) throw new Error('This compiler has no playground test entry point');
       if (suffix?.includes('\0')) throw new Error('Invalid test suffix');

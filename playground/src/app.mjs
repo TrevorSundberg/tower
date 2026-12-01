@@ -726,7 +726,7 @@ function execute(freshProgram = true) {
       }
       finish();
     };
-    const request = {scriptProgram, freshProgram, trace:backend === 'interpreter' && $('trace-source').checked, compiler:compilerSelection(), library:project.library ?? '.tower',  id, source: text, foundation, bedrock, backend, files:editingModule ? undefined : projectSources(project), drive:project.files, builtins:project.builtins, stdin:project.stdin ?? '', entry:editingModule ? activePath : projectSources(project)[0]?.path, pointerBytes:selectedTargets.wasm || !selectedNativeKeys().length ? 4 : 8, inputs:linkInputsForTarget(linkInputs,'wasm') ,optimize:$('optimize').checked,comments:$('preserve-comments').checked};
+    const request = {scriptProgram, freshProgram, trace:backend === 'interpreter' && $('trace-source').checked, compiler:compilerSelection(), library:project.library ?? '.tower',  id, source: text, foundation, bedrock, backend, files:editingModule ? undefined : projectSources(project), drive:project.files, shaderPackage:project.shaderPackage, builtins:project.builtins, stdin:project.stdin ?? '', entry:editingModule ? activePath : projectSources(project)[0]?.path, pointerBytes:selectedTargets.wasm || !selectedNativeKeys().length ? 4 : 8, inputs:linkInputsForTarget(linkInputs,'wasm') ,optimize:$('optimize').checked,comments:$('preserve-comments').checked};
     if (!scriptProgram && project.temporalInput && !editingModule && !Object.keys(request.inputs).length) {
       request.streamKey = JSON.stringify([project.id,documentRevision,request.entry,request.pointerBytes,request.optimize,request.comments]);
     }
@@ -901,9 +901,9 @@ async function perform(method) {
   if (busy) { queued = method; return; }
   cancelAnimationFrame(frame); frame = 0; queued = null;
   const ticket = ++generation;
-  if (activePath.endsWith('.wgsl')) {
+  if (/\.wgsl$/i.test(activePath) || activePath.endsWith('.shader.json')) {
     dirty = false; result = null; clearInspection(); controls();
-    $('status').textContent = 'WGSL shader · checked when the program draws';
+    $('status').textContent = /\.wgsl$/i.test(activePath) ? 'Archived WGSL · open for inspection or export' : 'WebGPU stage declarations';
     scheduleAutoExecution(); return;
   }
   method = 'analyze';
@@ -1085,7 +1085,7 @@ function selectFile(path, fresh = false) {
   editingModule = path.startsWith('.tower/') ? path.slice(7, -6) : '';
   foundation = project.builtins.foundation; bedrock = project.builtins.bedrock;
   const text = editingModule ? project.builtins[editingModule] : project.files.find(f => f.path === path).text;
-  $('file-language').textContent = path.endsWith('.wgsl') ? 'WGSL' : 'Tower';
+  $('file-language').textContent = /\.wgsl$/i.test(path) ? 'WGSL' : path.endsWith('.shader.json') ? 'JSON' : 'Tower';
   $('filename').textContent = editingModule ? editingModule + '.tower' : path;
   editor.setState(fileStates.get(path) ?? EditorState.create({doc:text, extensions:editorExtensions}));
   showPosition(editor.state);
@@ -1354,7 +1354,8 @@ async function start() {
     }
   }
   catch (error) { $('project-storage').textContent = 'Browser storage unavailable: ' + error.message; }
-  for (const {id, name, files, stdin = '', runtime, temporalInput} of exampleProjects) {
+  for (const example of exampleProjects) {
+    const {id, name, files, stdin = '', runtime, temporalInput} = example;
     const saved = projects.find(p => p.id === id);
     if (id === 'example:script_import' && saved && projectSources(saved)[0]?.path === 'browser_host.tower') {
       const replacement = Object.assign(newProject(name,builtins,files),{id,stdin,runtime,temporalInput});
@@ -1373,6 +1374,7 @@ async function start() {
       continue;
     }
     const initial = newProject(name, builtins, files);
+    if (example.shaderPackage) initial.shaderPackage = example.shaderPackage;
     Object.assign(initial, {id, stdin, runtime, temporalInput}); projects.push(initial);
     if (storage) try { await storage.save(initial); }
     catch (error) { $('project-storage').textContent = 'Not saved: ' + error.message; }

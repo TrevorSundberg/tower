@@ -64,13 +64,13 @@ async function sourceDigest(files) {
 // ZIP exports have fresh IDs. Match the complete published shader set, then
 // check the replacement against the Tower stages qualified with that set.
 const stockShaderReleases = new Map([
-  ['8277922d0205e76fe32dfc7001dd6741ff8a2b9eb288ea9b979462ab484f358a', ['example:gpu_indirect', '845219086bfc1a04d86d41694e691a1d1c95d1bed9dc6e07e70a528ce01bbbdb']],
+  ['8277922d0205e76fe32dfc7001dd6741ff8a2b9eb288ea9b979462ab484f358a', ['example:gpu_indirect', '407220b86c89ce3239e27d3d99d56aff189b8daa257714ca702a50c38a38bf17']],
   ['1b8278df162cf5d5e4ad7ac01ca2b453e387f168939e3a73509a0f1c044b83dd', ['example:gpu_vertex_color', 'ac05f1c8cd2996547ef34e7390954756206fbc8b014b1f1ca417d36ebf15cf00']],
   ['abeeeed8b5e1b4f85f9336737f78846405b55fa25f19ecc0d4a6f1169c0a01ee', ['example:gpu_perspective', '0436d236847c734ab1911d4a9dbdbff9cbe486395f7c61ad0562041d604ab777']],
 ]);
 const byPath = (a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0;
 export async function migrateStockGpuShaders(project, exampleSources) {
-  const shaders = project.files.filter(file => file.path.endsWith('.wgsl'));
+  const shaders = project.files.filter(file => /\.wgsl$/i.test(file.path));
   if (!shaders.length || !globalThis.crypto?.subtle || !project.builtins['library/graphics/gpu']) return false;
   const release = stockShaderReleases.get(await sourceDigest(shaders.sort(byPath)));
   if (!release) return false;

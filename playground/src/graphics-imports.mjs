@@ -41,7 +41,7 @@ export function graphicsEntry(files, entry) {
     JSON.stringify(entry) + ' as application;'};
 }
 
-export async function openGraphics(files) {
+export async function openGraphics(compiledShaders) {
   const adapter = await navigator.gpu?.requestAdapter();
   if (!adapter) throw Error('WebGPU adapter unavailable');
   const device = await adapter.requestDevice();
@@ -65,10 +65,10 @@ export async function openGraphics(files) {
     return object;
   }
   try {
-    for (const {path,text} of files.filter(f => f.path.endsWith('.wgsl'))) {
+    for (const {path,wgsl} of compiledShaders) {
       device.pushErrorScope('validation');
       let module, error;
-      try { module = device.createShaderModule({label:path, code:text}); }
+      try { module = device.createShaderModule({label:path, code:wgsl}); }
       finally { error = await device.popErrorScope(); }
       const info = await module.getCompilationInfo();
       const messages = info.messages.filter(m => m.type === 'error');

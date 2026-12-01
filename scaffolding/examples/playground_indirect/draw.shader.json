@@ -1,7 +1,7 @@
 [
   {"stage":"compute","source":"count.tower","entry":"vertex_count","deviceEntry":"vertex_count"},
-  {"stage":"vertex","source":"flat_vertex.tower","entry":"vertex","deviceEntry":"flat_vertex","flipY":false},
+  {"stage":"vertex","source":"flat_vertex.tower","entry":"vertex","deviceEntry":"flat_vertex"},
   {"stage":"fragment","source":"flat_fragment.tower","entry":"pixel","deviceEntry":"flat_fragment"},
-  {"stage":"vertex","source":"triangle.tower","entry":"vertex","deviceEntry":"uniform_vertex","flipY":false},
+  {"stage":"vertex","source":"triangle.tower","entry":"vertex","deviceEntry":"uniform_vertex"},
   {"stage":"fragment","source":"draw_color.tower","entry":"pixel","deviceEntry":"uniform_fragment","binding":1}
 ]
