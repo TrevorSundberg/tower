@@ -179336,3 +179336,87 @@ The #212 console also shows two compilations of the `package_playground_assets` 
 While CI timing takes priority, slot 4 returned the `catdoge` checkpoint at `506353e3` after eight stock browser cases and 186 loopback asset checks. Slot 9 returned the delayed-reply checkpoint at `e0eeea1b` with four matched-reactor cases. Its first IDE-only qualification of the build-speed changes stopped before compilation because WASI SDK 34 was absent. The active slot-9 CI lease received the standard pinned SDK setup and IDE test command. Neither a mock command-flow pass nor the missing-SDK refusal is a reactor qualification. The two source changes `005778df9` and `72fa66bba` reached public main. The public site still identified Jenkins #215, `80015c29`. The coordinator denied the Jenkins priority escalation with HTTP 403 (managers not linked); a change in controller queue order is unconfirmed.
 
 Summing the 15 serial subject timings in `semantic-port.test.mjs` from #212 gives 482.84 s of the 495.59 s Node run. The largest were entity tables (93.34 s), entity pages (91.01 s), entity-stage ownership (81.12 s) and compiler work (76.72 s). Each subject still needs the independent engine, width and canonical round-trip assertions. As a separate queue observation, 38 of the last 100 first-parent commits through `72fa66bb` changed only this journal. That count alone does not establish a safe release-cache key.
+
+### Integrated indexed Linux Vulkan runner on host 2
+
+Assignment `eb059490-9fe2-4d4d-bd9f-5c44222a71f1` qualified an exact Git
+snapshot of public Tower `76928d08d716ce346a121bc1206a92bacbe319ef` inside the
+worktree based on `27208d4964e64ff5f7ecaea520f085cd2b4a9e41`. The stock
+[application](../scaffolding/examples/shader_compute/indexed/main.tower),
+`words.tower` and `words.shader.json` matched the three files in
+`indexed-words.zip` at both Pages revisions `014d037a` and `9cdf1b71` byte for
+byte. Stock `main.tower` SHA-256 was
+`f8f85c323092089b2370f8cd0cc51f75b1bf9658ed764551318da3fb44d3114f`.
+The guest calls the CPU export `scatter_words` to prepare its expectation and
+requests device entry `main` from shader asset `words`. Both pinned manifests
+carry `entry=scatter_words` and `deviceEntry=main`. Both disassemblies show a
+GLCompute entry named `main`.
+
+**Inputs and build.** The supplied SHA-256 receipts matched the indexed archive
+`00cde35a` (`5f6d6bcd3f2b54c3d1fc274752fc9a64c1ba283e5f9e5288c9eb8ce989ceef7d`),
+grid archive `4db50ec2` (`40a4dddc38d9cda0b5a23c4ac3d9f617fe7fab4c92c68405f4946d9b6053c807`),
+and all nine required members. Both internal checksum lists passed. On Debian
+12 x86-64, the 100-member bootstrap check passed. A clean
+`bash playground/scripts/build_linux_x64.sh OUTPUT` with the canonical pin
+`022e5350`, LLVM/Clang 19.1.7 and four build lanes produced driver SHA-256
+`389b3bae38318acd94530002d5d24892ff9f0726290ba9bbb626358247ec37a5`.
+The [package command](../scaffolding/examples/shader_compute/indexed/README.md#emit-and-inspect)
+with each coordinate reproduced both archived indexed modules and manifests.
+The grid command with `--workgroup-size 8x8x1` reproduced its archived pair.
+All three passed `spirv-val --target-env vulkan1.1`.
+
+**Hardware and results.** Host 2 has a Core Ultra 9 285K, 24 logical CPUs
+and an 11.52-CPU quota. The normal headless Makefile used the bootstrap with
+one Tower job per invocation and two make slots. The NVIDIA ICD first failed
+to expose `vkCreateInstance`. Loader tracing showed failed lookups for
+`libEGL.so.1`. Unpacking Debian EGL/GLVND into the private library path
+restored GPU 0, a discrete RTX 5060 Ti, UUID
+`aa7ef296-08a0-ef5b-60b6-f2f5ea324314`, driver 590.48.01, queue family and
+index 0. The Vulkan loader and Khronos validation layer were 1.3.239.
+
+| Guest and dispatch | Checked bytes | Observed full-packet SHA-256 |
+| --- | ---: | --- |
+| Indexed A, word 3 = `fffffff0`, at both 3:23 and 1:7 | 28 each | `42109dece82f475fa1dd6d34fc120b201409f4be7a2c9f9ca36d0954814906d9` |
+| Indexed B, word 3 = `12345678`, at both 3:23 and 1:7 | 28 each | `888bcc640485c6b0f5f18f88b0c6decec2ad4a1b4403534da9c291a04a2a4b6e` |
+| Grid, 3×2×1 groups of 8×8×1 | 1,804 | `9a044b55e8aa19e2d2f3eabc1100dcbff61734f00f12696b9636084bc9e9d9d5` |
+| Legacy scalar, 9×1×1 groups of one | 304 | `d8c1664cce6b95e98a467528ee35cd26581f3a7272985190d45204df8869215b` |
+
+For indexed A at 3:23 the Makefile compiled the exact stock entry. Variants
+changed only the input literal or bind coordinates as required. Each ordinary
+`./compute --indexed MODULE MANIFEST PIN words scatter_words` result matched the
+newly built CPU oracle and prior device bytes with `cmp`. The first three
+words were `fffffff1 ffffff0f fffffef0` or `12345679 12345687 3579bdf8`.
+Word 3 and all three guard words survived. A second run of each case with the
+archived Tower link observer recorded first set 3 or 1, destination binding 23
+or 7, byte offset 0, range 16, and one 1×1×1 dispatch. The grid used the
+installed-package CLI and the scalar used its legacy module/digest CLI. All
+six ordinary runs signaled the compute fence, reported host-coherent staging
+and zero validation warnings/errors before successful exit. The four traced
+runs gave the same packets. Passing `main` as the package source entry, using
+the wrong pin, pairing a module with the other manifest, and binding the
+other verified layout each exited 1 before dispatch, submit or a readback file.
+
+**Ordinary rebuilds.** Touching only `webgpu/vulkan_runner.tower` in the
+private source snapshot rebuilt the three hosts and executables and preserved
+the guest objects. Each ensuing `make -q compute` was clean. On the indexed
+entry, touching each of `guest.o`, `host.o`, `runtime.o`, the private loader,
+libatomic and the selected runtime IR independently caused one relink. The
+runtime IR also rebuilt `runtime.o` and left the guest and host objects
+current. A change from 17 to 19 in the scalar transform rebuilt both shader
+and consumers through `make all`, produced the edited CPU packet on device,
+and returned to the stock module and readback after restoration. The rebuilt
+indexed and grid executables also passed again. The packet retains both
+harness corrections. The oracle was linked as a library object, and the
+runtime-depfile check used the Makefile's path containing `scaffolding/..`.
+
+This qualification adds device evidence to the previous independent runs.
+The packet contains commands, maps, depfiles, SPIR-V, manifests, raw readbacks
+and failure logs. The mapped memory was coherent on this GPU. Noncoherent
+memory behavior and browser execution are outside these observations.
+Only the journal changed, so there is no runtime change to benchmark.
+
+Public main advanced to `99b175eaaaed5649db9c5721a24a3f72fd71eb38` during
+qualification. After rebasing the journal, the Tower source inputs listed in
+the runner depfiles compared equal. Six fresh builds against the rebased tree
+passed the same packet, fence and validation checks. The worker handed the
+journal commit to the rendering manager for publication.
