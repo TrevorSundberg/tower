@@ -174370,3 +174370,11 @@ packaging and deployment stages await a manager build of the integrated source.
 Evidence packet: `5fb5a2fb-a8c7-4bdc-8381-32fe7c2b740d.tar.gz`.
 
 Manager review of the #204 archive ef33e143 verified matching SHA-256 values for each of the 29 IR and 29 object pairs from the worker run. The containing editor merge still requires a Jenkins result.
+
+### Native Windows confirmation of the combined D3D12 draw changes
+
+Windows tooling run [46645761885](https://github.com/TrevorSundberg/tower/actions/runs/46645761885) succeeded on main `17c6434b0d9cfe5cac34c5ae283eb74ca742fdd6`. The manager downloaded the archived inputs (artifact 15487083207, SHA-256 `6637b4a5fa8e558f4cd75e6bdceedf6e18c99140734c060776ff1ce709f117ef`) and results (15488490217, `0f2932b0a5961776fb2f755469fe0585d3888e836b4329db0f4dbb5e27a7d870`). The direct provider, both assembled guest objects and the CPU reference from the local integration build matched the CI inputs byte for byte.
+
+The native console selected Microsoft Basic Render Driver, software flag 2, loaded d3d10warp.dll version 6.2.20348.5756 and completed fence 1. Each of the saved and generated shader layouts matched 1,296,000 RGBA bytes and all 284 indirect argument and guard bytes. The three two-stream captures matched their independently generated input images and the corresponding Wine hardware results: original and restored `dbd33a51`, swapped `7f2612ae`. The WARP evidence covers correctness. The earlier CPU recording timings use Wine, and Windows hardware timings remain open. Assignment `7272fc87` covers observing the first instance in a checked Tower shader.
+
+All 154 assets in the retained Pages manifest verified before the atomic source publication. The [Pages workflow](https://github.com/TrevorSundberg/tower/actions/runs/46645761952) skipped its publish job and the live site reported source `1491722084cf3ed8a3b8a26d367b996049080163` and archive `52f6d7a4c207c5b7ae05a93ba7c1f9519faa3a46caba17d06a8e5241771ba399`. A direct request for the Jenkins build state returned HTTP 401. These native changes do not alter the Playground assets. Recording this device receipt changes documentation only.

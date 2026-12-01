@@ -221,3 +221,9 @@ The Windows tooling workflow runs `check_direct.ps1` after compiling the
 Tower-derived shaders. In both saved and generated layouts it interleaves four
 indirect draws with 516 direct draws, crosses two page boundaries, and compares
 the complete frame and guarded argument buffer with the Tower references.
+
+Native Windows WARP passed both draw-base layouts and all three two-stream
+frames at `17c6434b` using Microsoft Basic Render Driver 6.2.20348.5756.
+The original, swap and restore matched all 8,192 bytes per frame. Each layout
+matched the full 324,000-pixel direct-draw image and 284-byte indirect buffer.
+[Windows tooling run](https://github.com/TrevorSundberg/tower/actions/runs/46645761885)
