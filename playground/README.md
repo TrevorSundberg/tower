@@ -344,7 +344,7 @@ resolves each logical shader name through its `NAME.shader.json` stage list.
 Each stage names an editable Tower file and exported function. Execute checks
 those files and emits WGSL before submitting the frame. In `smooth_fragment.tower`,
 change `return *input;` to `return *input * 0.5;` to halve the interpolated red
-channel. Saved WGSL-only projects keep their explicit modules. The reference
+channel. Open and reload migrate recognized historical shader modules to Tower stages. Customized WGSL remains available for inspection and ZIP export. Execute identifies the archived file to replace with Tower source and a stage manifest. The reference
 renderer is part of the pixel comparison tests.
 [Checked stages, vertex streams and pixel replay](../scaffolding/examples/shader_vertex_color/webgpu/README.md#unequal-clip-w-on-webgpu)
 

@@ -12,10 +12,12 @@ export function observePresentation() {
     constructor(...args) {
       super(...args);
       this.addEventListener('message', ({data}) => {
-        if (data.observedSubmits !== undefined) window.observedSubmits = data.observedSubmits;
-        if (data.graphicsFrame && data.observedAdapter) {
-          devices.set(data.graphicsFrame.bitmap, data.observedAdapter);
+        if (data.observedSubmits !== undefined) {
+          window.observedSubmits = data.observedSubmits;
+          (window.shaderCalls ??= {})[data.backend ?? 'graphics'] = [data.observedModules, data.observedSubmits];
         }
+        const bitmap = data.graphicsFrame?.bitmap ?? data.bitmap;
+        if (bitmap && data.observedAdapter) devices.set(bitmap, data.observedAdapter);
       });
     }
   };
@@ -29,7 +31,12 @@ export function observePresentation() {
 export function traceAdapter() {
   const configure = GPUCanvasContext.prototype.configure;
   const send = self.postMessage.bind(self);
-  let adapter, hold, submits = 0;
+  let adapter, hold, submits = 0, modules = 0;
+  const create = GPUDevice.prototype.createShaderModule;
+  GPUDevice.prototype.createShaderModule = function(...args) {
+    ++modules;
+    return create.apply(this, args);
+  };
   const submit = GPUQueue.prototype.submit;
   GPUQueue.prototype.submit = function(...args) {
     ++submits;
@@ -37,8 +44,8 @@ export function traceAdapter() {
   };
   const gpu = navigator.gpu;
   self.addEventListener('message', ({data}) => {
-    if (!data.drive) return;
-    submits = 0;
+    if (!data.drive && !data.files) return;
+    submits = modules = 0;
     hold = data.testHold;
     Object.defineProperty(navigator, 'gpu', {configurable:true, value:
       data.testAdapter === 'missing' ? undefined : data.testAdapter === 'refused' ? {requestAdapter:async () => null} : gpu});
@@ -48,7 +55,7 @@ export function traceAdapter() {
     const {vendor,architecture,device,description,isFallbackAdapter} = this.getConfiguration().device.adapterInfo;
     adapter = {vendor,architecture,device,description,isFallbackAdapter};
   };
-  self.postMessage = (data,...rest) => send(data.graphicsFrame || data.error ? {...data,observedAdapter:adapter,observedSubmits:submits} : data,...rest);
+  self.postMessage = (data,...rest) => send(data.bitmap || data.graphicsFrame || data.error ? {...data,observedAdapter:adapter,observedModules:modules,observedSubmits:submits} : data,...rest);
   const complete = GPUQueue.prototype.onSubmittedWorkDone, destroy = GPUDevice.prototype.destroy;
   let channel;
   GPUQueue.prototype.onSubmittedWorkDone = async function() {
