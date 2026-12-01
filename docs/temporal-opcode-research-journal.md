@@ -170990,3 +170990,50 @@ runtime session. Checking the badges before activation and across multiple
 roots requires the resolved graph closure independently of that selection.
 The public receipt at review time named 219f19c5. Local asset checks here
 do not establish delivery of the new grammar to the custom domain.
+
+#### Base64 stdin replay in the dropdown project
+
+Worker 19b05bf7 returned source 5627c682 and Pages f3bc9f09. The publisher
+verified the evidence archive (SHA-256
+`ada9a394751a4e567269812f9b2329423e4d30715d1d4ec365da94882c7e557d`),
+its 192 indexed files, the Pages bundle and 154 asset digests against Git.
+
+In the worker's browser trace, appending `y` to `catdogx` changed the
+last quartet from `eA==` to `eHk=`. Graph, Fast and LLVM/Wasm each
+entered one encoder body and reused two. Changed stdout bytes were
+`[9,11)`. Repeating the input reused all three bodies with zero encoder
+body loads or stores. The stdin driver and stdout writes still executed.
+On a 1,024-byte input the last-byte edit reused 341 of 342 groups.
+The worker measured ordinary and retained times of 51.02 and 19.65 ms
+for Graph, 17.31 and 15.46 ms for Fast, and 1.21 and 2.25 ms for
+LLVM/Wasm on that sample.
+
+Using the returned Wasm compiler under Node, the publisher compiled the
+exact stock project from e0619e34 and the trial project from f3bc9f09.
+Both compiled. Only the trial project entered the instrumentation path.
+The hosted catalog served with revision 14917220 contained the ordinary
+two-file Base64 example and had no temporal input opt-in. The trial
+catalog opted in and supplied a different encoder with an exported
+helper. The earlier worker brief specified that exported helper.
+In the candidate, stream_function checks visibility and signature,
+stream_history bounds the input at three bytes, and the formatter
+emits four stores on a replay hit. Its downloadable instrumented
+outputs also reference stream hooks supplied by the editor.
+
+The publisher prepared the ordinary unexported encoder and stdin helpers
+as one main.tower file. On the returned compiler its Graph execution
+matched an independent encoder on empty input, both ASCII lengths above
+and UTF-8 input 日é. The returned instrumentation still declined it.
+The source SHA-256 is
+`2e33d65f05510a2af833de8421711449524e1b90d9b0181fb17e181f8df7ffa1`.
+
+The coordinator records needs-repair. Continuation 3384df2d has the
+stock source and catalog patch, digest
+`35a9307b1ec1ff86d4c9e43b12ef4d208f8aa658ed7f954044d8ac2eb6ff2352`.
+Its queued brief contains the full diff. Restoring the trimmed final
+newline, space and newline reproduces that digest. The continuation
+covers ordinary executed reads and writes, a second output width,
+saved projects, usable standalone downloads and qualification against
+the generated catalog. Graph source-span tracing remains in fe79535c.
+This publisher change records the review. Runtime timings above belong
+to the worker's fixture.
