@@ -1,0 +1,29 @@
+import tower;
+
+enum WordShaderStage: u32 { Compute, Fragment, Vertex }
+
+// Scalar uses the original global-x ABI. Tiled uses row-major global XY.
+struct WordWorkgroup { x: u32; y: u32; z: u32; }
+var ScalarWordEdge: u32 = 1;
+var TiledWordEdge: u32 = 8;
+
+fn word_workgroup_supported(group: WordWorkgroup): bool {
+    return group.z == 1 && ((group.x == ScalarWordEdge && group.y == ScalarWordEdge)
+        || (group.x == TiledWordEdge && group.y == TiledWordEdge));
+}
+
+// Call before binding and dispatch. bytes is the selected binding range,
+// excluding guards. Both device profiles guarantee 65535 groups per axis.
+fn word_dispatch_error(local: WordWorkgroup, groups: WordWorkgroup, bytes: u64): u8* {
+    if !word_workgroup_supported(local) { return "unsupported word workgroup size"; }
+    var limit: u32 = 65535;
+    if groups.x == 0 || groups.x > limit || groups.y == 0 || groups.y > limit || groups.z != 1
+        || (local.y == ScalarWordEdge && groups.y != 1) { return "unsupported word dispatch dimensions"; }
+    var words = convert(u64, groups.x) * convert(u64, groups.y) * convert(u64, local.x * local.y);
+    if words > 4294967296 { return "word dispatch exceeds u32 addressing"; }
+    if bytes % convert(u64, sizeof(u32)) != 0 || words > bytes / convert(u64, sizeof(u32)) { return "short or unaligned word storage binding"; }
+    return null;
+}
+
+// One read/write storage array with word addresses supplied by the checked body.
+struct IndexedWordStorage { group: u32; binding: u32; }

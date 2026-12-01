@@ -3,30 +3,30 @@
     ".nojekyll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "CNAME": "98b2dc87ce088779cec3fd8c72bab57b6a45b4c1df747ded3a55d4205fecc34c",
     "THIRD-PARTY-NOTICES.txt": "0dc16637a51b681795fbde8494596c256b352a933dc1565f735cc58538f2d5b3",
-    "app.js": "2a31777d98b1f42150b84ea622d6d47dbfc4f8b1f0a1d9bfacb8c992c57c5caa",
-    "app.js.map": "ef6272f0a6b367c19dacd05b42201db9128e047742a4970d5141c82a8d561380",
+    "app.js": "9555d7224819cce79b2c0e74619ebf76391008192d63783141cf21fa39810a9e",
+    "app.js.map": "21db3b630b0622be5c7da399b73da34dbba968dbb64b4f53d6c186ff35181ddd",
     "backend/foreign_grammar.tower": "a976b1ed9c0f92b0d29c9fd266001f2bfc3ec647e17eb69aaa769796e5eb3dd1",
     "bedrock.tower": "98b34bc9ac22675431f275e48a97aab20f58dd38e5506426b6b968e3fd0e6dfa",
-    "builtins.json": "4f05e7b1f9d1a6c9a482def2612919061d314e3421e04925ec697aa505fbfc84",
+    "builtins.json": "56e309c6fa9487a04908c84dc7f42d1b372be962bb8a545b6f730ec4638127c0",
     "capabilities.json": "beb929d7896b760e4a190875af67a895bc6599978a1566614dc7f39df7277bb2",
     "collections.tower": "3c17187dbdb4b8fe3868576bfd11ea37554098842e76d1e649cfcc3278b9f4d6",
-    "compiler-build-worker.js": "044f12cfa46d5ab6db917407eb100c4785e673c207d19f22065ad21e6905c90b",
-    "compiler-build-worker.js.map": "d6e77749afaebfa7be9c35bea8eb8bb9788f207c991e4c9519786973b92fe6ba",
+    "compiler-build-worker.js": "5488189d5417ada70835e6636f1a258979a34cfab31770374be32b2bc5b042e7",
+    "compiler-build-worker.js.map": "38475f26abce4b8876102b12e6de050ae76ecdf9687e2bd8a8a232e3a31bf825",
     "compiler-isolation-worker.js": "735b5aed5d46be215c7d192205a24bb260151467a38b0ef354817530617456eb",
     "compiler-isolation-worker.js.map": "abfa9b625a5aebf4e502f458196329f01c259433d8234b36f00f2b5539b7021c",
     "compiler-thread-worker.js": "e76ca6bdb4d9b346a635a83cbf447a84452cb29e5b65c2b0c3eaf7b5cc26dea3",
     "compiler-thread-worker.js.map": "664e771493d76690b3c107173047794a0a13af8c37f5afc0527315937bdd508d",
-    "compiler/first-edit/0815ff0c7437143e4a2de8db3c5cdf08cb9de4522ec55f4f310fc344b37fe4fb.o": "0815ff0c7437143e4a2de8db3c5cdf08cb9de4522ec55f4f310fc344b37fe4fb",
     "compiler/first-edit/099dac7e58556104c8256d66f9cc3c4a22d3dd53d0130c8cdd5f3e46a235ea2f.o": "099dac7e58556104c8256d66f9cc3c4a22d3dd53d0130c8cdd5f3e46a235ea2f",
     "compiler/first-edit/1c0472df0ebad010fef465736bca08bf92efbcba7812d2acb11073b0cefd7afb.o": "1c0472df0ebad010fef465736bca08bf92efbcba7812d2acb11073b0cefd7afb",
     "compiler/first-edit/3965e92bdc9eb206d0de90a30598354fbc4d08df9cc0f791333c1e3e26537046.o": "3965e92bdc9eb206d0de90a30598354fbc4d08df9cc0f791333c1e3e26537046",
-    "compiler/first-edit/597527e142480ddb3c5a1d1629c8a22fabf9a5cbd03a7e876509a6bc2a454fc6.o": "597527e142480ddb3c5a1d1629c8a22fabf9a5cbd03a7e876509a6bc2a454fc6",
+    "compiler/first-edit/4afddfe2dc7b03ab62252d708f23257846e8fe3da67f99b89cd270d5967c9834.o": "4afddfe2dc7b03ab62252d708f23257846e8fe3da67f99b89cd270d5967c9834",
     "compiler/first-edit/5b26db70fc71f871632438ad0f9839942f5dcdff5aaf0d73f402fb976163cd5d.o": "5b26db70fc71f871632438ad0f9839942f5dcdff5aaf0d73f402fb976163cd5d",
     "compiler/first-edit/674eb8ac98e33ede0d874b10aa7e530540aef84f8db446f901e74feda4b2cf56.o": "674eb8ac98e33ede0d874b10aa7e530540aef84f8db446f901e74feda4b2cf56",
     "compiler/first-edit/774254c336871c4987f41677ef40332e2c8e8235d78042ebe60049596fe0fdd1.o": "774254c336871c4987f41677ef40332e2c8e8235d78042ebe60049596fe0fdd1",
+    "compiler/first-edit/792ba8cdb8bf6a2c6d9fc3d5b82d927d71ac8cebe19768e555e6aa5fe4203078.o": "792ba8cdb8bf6a2c6d9fc3d5b82d927d71ac8cebe19768e555e6aa5fe4203078",
     "compiler/first-edit/84e8094ff009e6f4617d0ad51229bc270c8eca44ad65b067981fd9eef8a97ba0.o": "84e8094ff009e6f4617d0ad51229bc270c8eca44ad65b067981fd9eef8a97ba0",
-    "compiler/first-edit/852591f514492689187020596ba07e8ca107c9f986adbef277326888aa0cbc41.o": "852591f514492689187020596ba07e8ca107c9f986adbef277326888aa0cbc41",
     "compiler/first-edit/89017e962f3359682d1ec195b76a3c6e45a5907d50b9371860fa6f802102aca1.o": "89017e962f3359682d1ec195b76a3c6e45a5907d50b9371860fa6f802102aca1",
+    "compiler/first-edit/924b7ed89784f76657555f618762364c6c2a0378e6acc2e44a9ebfe64b21be6e.o": "924b7ed89784f76657555f618762364c6c2a0378e6acc2e44a9ebfe64b21be6e",
     "compiler/first-edit/af2139a8eeb36e8219a81c6ff057e42c8753433773827f77b66281332de75270.o": "af2139a8eeb36e8219a81c6ff057e42c8753433773827f77b66281332de75270",
     "compiler/first-edit/b1d8d26e414ad0c6c4521faef528d58f84af9d8601e2a41fd359e05c215cbf02.o": "b1d8d26e414ad0c6c4521faef528d58f84af9d8601e2a41fd359e05c215cbf02",
     "compiler/first-edit/bec11ad5d99c5b8508f4d9fe75eba1e48325d81143c93c309dc74a4b4427d5b1.o": "bec11ad5d99c5b8508f4d9fe75eba1e48325d81143c93c309dc74a4b4427d5b1",
@@ -41,9 +41,9 @@
     "compiler/first-edit/f334419193f855336d2b8f75cb984c106c71a9b20d20db80f165fb73b64461e4.o": "f334419193f855336d2b8f75cb984c106c71a9b20d20db80f165fb73b64461e4",
     "compiler/first-edit/ff6771ee695fe03b71021ade8f5bc1dfad7a449d4f24e3edf8983fdb7dcb9176.o": "ff6771ee695fe03b71021ade8f5bc1dfad7a449d4f24e3edf8983fdb7dcb9176",
     "compiler/first-edit/ff6c78a51adc3e418ac9911153f5ce21675a08b8365219afc3e8eba27c9a3a00.o": "ff6c78a51adc3e418ac9911153f5ce21675a08b8365219afc3e8eba27c9a3a00",
-    "compiler/first-edit/index.json": "eae08d55c6ed2474bf311f20e7d0fae22ef64ef53023e195169f57b4f0415304",
+    "compiler/first-edit/index.json": "dd49b22ddcd9c28273d4c981e6a8aeb5f0f779f680e3a015877a83e440a7ba1e",
     "compiler/imports-tower-13.txt.gz": "b18ec98ce40c786ff2c58916789929f975351b339b2bb5fe222597587be658aa",
-    "compiler/project.json": "13c6f994881903d079bbf289271d13489cc5a287800ef6c4c7f65abd9602f282",
+    "compiler/project.json": "73134d9cade395415efdcc6b8e1fbe712e202a0d4d929b7cd907025280db6830",
     "compiler/support-cross-0.a.gz": "d32e88c9d2e26818262338ed38d3d23ee500eabcde40c42e1374d7305e5b5588",
     "compiler/support-cross-1.a.gz": "527131253ef39cb9a57eab23c3cc8f0ef2d332bce56b30f465237072da5cc1ea",
     "compiler/support-cross-2.a.gz": "f48a64a003231d68feb9e622d88ebee05379e3c6f5d7b740099078915cc14ec0",
@@ -54,21 +54,22 @@
     "compiler/support-llvm-2.a.gz": "5c2d3eafb87c2c0067123a45f9a1ea0ea410e1c722e248591e5532adf3dcbad5",
     "compiler/support-llvm-3.a.gz": "d88c239b76d0af5a6d00c23cff5a63e31e13a2c5a663ca800cf0efdf2eaf21fe",
     "compiler/support-tower-0.a.gz": "7216dc812f75ede13f0ef78f803e1d98ec132537f4c995714f0cb4c59ef6ed5a",
-    "examples.json": "92ed98e7a10796fca42e0eddb325f66fda5e8291031e65bc525315f972831293",
-    "execution-worker.js": "629754c0c259107cff9e530feaac2c0ca002afe06a76886a12e5c3faf07450e6",
-    "execution-worker.js.map": "47aed411dce18d47493ff72620e28b98ebc25ed52cabaefa811f8688649fd5d7",
+    "examples.json": "ce3760880c7bccd2758570710fca7ccf26599978005322299278fe2cc63c645e",
+    "execution-worker.js": "ac839e2d22efc12cf7aa0fc525eccc41d3299f7ed315f3cef9f76d23c004e76e",
+    "execution-worker.js.map": "55b55870fef1ab3d6775818db9a85605e7f9550b3f840bee288fcf5f249c2ad6",
     "execution.tower": "7680560d7859c93713a4a8bceb20ed493003e4645493374b9d4b3c9100be31f5",
     "foreach.tower": "384ab6a8436c6a6a712b57de7bc1c7779fd64e18835c126f16ee89d8440655cc",
     "foundation.tower": "e0caac02144c79f1e255160fd6eae8d0219218ea15967e5cd7730dc6ea2c96a5",
     "foundation_syntax.tower": "6e0433ca18790c68668ec7fb731d5bbe6e2b49375479bb1a372045ae3fee26aa",
     "functions.tower": "4c833691de9359bf32782051eccc0ff718b82b0e27d7a6ae11bf2aeed82940f9",
-    "graphics-worker.js": "3f02221934bc47ee7e23c79a16b0ccaa0c49d852cdf8224d12a4f38bcbd64843",
-    "graphics-worker.js.map": "c40c66b29104a526d8e42934ebcf796f4227e5115f7d81552790ed17341269e3",
+    "graphics-worker.js": "6d7f829dbccbf092b4eba4c2eeb7af6381943be51949634671842dd71b5a724b",
+    "graphics-worker.js.map": "12cd7f873461ba1469c3b572ea6fe0463c321acdfdcf41f35123870ef34870f0",
     "increment.tower": "172a6029b1ea26dcded2851eb8b2f30f9a0beefcd53b3a6a6a2b1722b0b91850",
     "index.html": "e3cb6dcb5edb60c2487502e44a1ee046ae5b423880fd72fd6735e204ffa705f3",
+    "indexed-words.zip": "b97a9d7f3c491d45abe24604d104beb68aaa982ed4e14e6c03b6e74ecfde1fd0",
     "inference.tower": "aa16ac0458c1520e110aae32067357f767b3026e62f6fa7645b9186fc655e914",
-    "language-worker.js": "41fda4815b75311cdc2587cc95ee29b874bb5ad810161c6ea52a07afd53a2166",
-    "language-worker.js.map": "c5082a32b238fc2e159bb3236b236c3b1e33c051aef137883b8719bb77fe772d",
+    "language-worker.js": "da42011220beb2b4913fd3cef3f78303dd0ce891d483448b8c244623ba452447",
+    "language-worker.js.map": "02b653c07b194d8cd5ebeedd2420f0bdbc75246873a4cb397ba1224cf8028051",
     "library/ar_archive.tower": "275f4c462ca75b1da26ea9ac4b30707ff3ba3e34c918d83b5abade24826132a0",
     "library/bytes.tower": "06dc60d568aaa993fc5eadc9a9d2398d0f9d1b6d6272d8d704deb1a8b1d630a8",
     "library/bytes_interface.tower": "2af7f862478f9cba7d19c58280ef67a3b8e556134cb0219376164e712fbaf3a8",
@@ -90,7 +91,7 @@
     "library/graph_components_types.tower": "eeac6791fd38746f95fe2323a329dd6bea27f7d3948b8ad28ca7be9c0f589a01",
     "library/graphics/d3d12/descriptors.tower": "15b50fa8562a64869704bcd69d80af8d6a822d884ef1050161cd1ba60e545049",
     "library/graphics/d3d12/gpu_commands.tower": "765250a94a9ae2001f6938ffc3507b0a3fb8376b3edae3fef5818fb6080cff92",
-    "library/graphics/d3d12/raw_commands.tower": "c730257256dd5cc8c4ba9dbef55fa5e86f77ef4e1a477c9b3b1fd1a1059c6415",
+    "library/graphics/d3d12/raw_commands.tower": "a52b88184313835ffd30bdf2499a539f2efc6b5ebea10c35c643d151c46dbdd3",
     "library/graphics/draw_arguments.tower": "7163de17e359bca0f73f766a2b1ab9f90dd7b4f41d5959110726309affd6871f",
     "library/graphics/gpu.tower": "c1f755fa60d1e973929bcd654ce1a8ccebb3eb7fb83718b426c1e91b52312d46",
     "library/graphics/gpu_readback.tower": "c21087792cfcbcf9e786ec118ff4eb57e79714f167fb60940a2c25e475ef6030",
@@ -102,7 +103,7 @@
     "library/graphics/providers/vulkan.tower": "6ec8d6872899d5e56b81568d463ef9e3494ed3c27d4d67509b49276e3d8329ba",
     "library/graphics/providers/webgpu_browser.tower": "e1cd6a6e08b6f853a34131a7e057041027140e5b31da56c607e3b51a6560109b",
     "library/graphics/providers/webgpu_native.tower": "e03aa090227208cfa25533075790fca78e545494c0d6e98252d218eea89173eb",
-    "library/graphics/shader_package.tower": "eba74145889680f4bdca4dd81da82177a3415f91715a650864961f3be4dc24e6",
+    "library/graphics/shader_package.tower": "51405b12e05c83f879b9f94947d6ed2ea544ef9e14d7c37d5df6dbc501e90077",
     "library/graphics/vulkan/command_submission_types.tower": "0bb9254804a891bca4aae0595eb5fab7e74e764577372002fdad950ed8969d31",
     "library/graphics/vulkan/counted_abi.tower": "919b4e21d392960b49f8930f78003cf18d122145dc3c3743a96c47cca79aeba3",
     "library/graphics/vulkan/gpu_commands.tower": "3aa2c50e2a229808cf44079b525d4d8c9f15ff43d7e86d8f30338ea56543fa5f",
@@ -115,13 +116,14 @@
     "library/graphics/webgpu/gpu_commands.tower": "7f5c49ba992b33cb9814e7fdf8a579d4bbd48b2a7f3fb5992359f96efd7cd7d2",
     "library/graphics/webgpu/raw_commands.tower": "be792b68d51a746ed923ec0cc15992f6b1fdd797396a10e41bc240aa4567c28f",
     "library/graphics/webgpu/raw_device.tower": "53555a61c03023f70ff95193ac9d67bac56c86ac6d47ba7a3496844808ca1242",
+    "library/graphics/word_grid.tower": "876aff2aea1aaa8c96c3f3b14cf8e715d76f412415c26a27a1e49869afba22cf",
     "library/gzip.tower": "456b9ddd763a044c7efc03eba6ac6b26758a2296cdb8e42c784aed9b949e2497",
     "library/platform.tower": "677098167bb2b8f37c9780b33b13496cf200bd9247f455d0bb6ec159dfb593dc",
     "library/provider_constraint.tower": "e05716b64c0f1d6a03763e420c98e2edb00439a402a332e03e69d0cb33b527bc",
     "library/queue.tower": "d61ca3b9a861c42e7489d03cfd8a990d0bfcc999e528e05f18c597292a700280",
     "library/script_application.tower": "db8bccb161fb4bcc4a9c18d88404343e2abd3d89f18482af0796992ff6b71ebe",
     "library/script_import.tower": "bd402941fe594d837a8f2d4ea611bb5eee4b2a48600bf17a2a458d379c4c33ba",
-    "library/script_native_watch.tower": "6dff3abbceb7fb447258a969ef89a8b43102a54e30a287c5f69d3692a30445d1",
+    "library/script_native_watch.tower": "0770a662b7d0c15c9d41a4a73beb2dedddf72992a1d445bf4550202c445a42d3",
     "library/script_watch.tower": "794dc1d9a4caf011b5006986a5312c14916f9bbbeb8e5ee6c11bd1f79f851912",
     "library/sha256.tower": "ec310a630345d0488c28a18e92e169c87042c29fdd67940e4a84087821d16778",
     "library/stack.tower": "2d4282e03e15457e2e9a1937600e9459f63f9417f5252f298eca6eaaf438a020",
@@ -129,7 +131,7 @@
     "library/temporal_file.tower": "b66eb90837bd9b7090680151984d0a441edacfad1727018765d0485f38f0dd24",
     "library/temporal_file_pair.tower": "6d7aafe1015f403112ca9eedd1e62b40b3e07f9a0097bb0baa59a347f4f28add",
     "library/temporal_guest.tower": "6600f9fd797892d95f7c3ac434323ad644d0bb2f57028cf9e28eb027c08d3dc4",
-    "library/temporal_history.tower": "a79c21f17d0f91f4c4e86a400e64d421e56ff009e3b30422aa8e5b74b8e9db27",
+    "library/temporal_history.tower": "b78e1f5be516e9fb8d90ab1162e1945bd8b01496587ce06c6516281e36a8af55",
     "library/temporal_ranges.tower": "0dfcd7d67cd787e8cdf10f9d1211518064110e1ed1ee4d6a4e6ead1251f2c321",
     "library/temporal_region.tower": "e3821b24fd9794088b530c8302f92b3b0e4b78bb146db5730b142ebdedf5268c",
     "library/temporal_source_diff.tower": "70f9fb7d2ed2962b0ae04b2920f4dda964bd3beebc3a87f450a40b44802bd60c",
@@ -155,15 +157,15 @@
     "match.tower": "e2764d547a971fd9d106106a4df8fb7c7540a8ec2d0db9e2ea9b99094e3e8cbb",
     "memory.tower": "8e5bbffd33b8cb0dabc48fcb7e49d251f4021677c5d3de24abe3a174e4f889f2",
     "replacements.tower": "0ba5f28f09f8158cc9dec49ecfa1f1a8fa2597cb31c7d43ad3fbb3cb92c09aba",
-    "script_program.json": "b9b850207ccf2bc57f6f5005342e843350d1056807d2d77eb552c5f6f6686bac",
+    "script_program.json": "ecec61602e9df7c747e1943b399fac4143e6e1c7078c2d8ed397958ae7f26d2b",
     "script_runtime.wasm": "c8638753dc8a4e763716e6c0597c79610f01a0b8ad70d4d143eaf919ca607467",
     "script_watch.wasm": "80b7cc3068498d672a36f755215edca5b57c2e071f717f05cb509c1d262801be",
-    "shader-receipts.json": "555d5637ec782ea208b3589e5b3af4231ebc1f1eedc95611781d168b3d6011d4",
+    "shader-receipts.json": "b3348e5669e0e3a164ef6e589806686aefd5b20fc050af4951cf4c48d999b656",
     "stream_history.wasm": "794ff42d07b93e02ec52effc69f2736e00d0854bd284f895bfe05ea975db1139",
     "structs.tower": "df3029680fda14dd9f5c1ed61f1627e5850178de950de703be00286fae712fb7",
     "style.css": "1bd49abf3df6b3aa88e3798aa361373effa2f564dfdbc8208873bb195db5e010",
-    "target-worker.js": "717ab14315ff93bef39f06c8864e30f890ad7c8b115b8a8595e37a204654d8f3",
-    "target-worker.js.map": "b4d4738e3e967b9e12ea766c0d6267d46dd506357f08578415deb16b9f5d7be0",
+    "target-worker.js": "ef095a2faff3e6925cfb6663a840b8c8d2d2f4efe39dade5fe0b34de45d02656",
+    "target-worker.js.map": "47ff61348d9a1d48d25229d591f3d7b2629a4a5adba431bf976f18b0c8b82a44",
     "targets/aarch64-unknown-linux-gnu-runtime.o": "5728c32da23fd0a6223d397c4e55697af50e95b21bce15da5dcff35f93f51f26",
     "targets/arm64-apple-macos11-runtime.o": "705402237600f20bf697d4ce0669721954e5b326505af7679723b4d19cfe061e",
     "targets/kernel32.lib": "35bf3fe0b67270a8b6756709083f9981aaf520337f8a431531f3f5fd69de349c",
@@ -172,39 +174,37 @@
     "targets/x86_64-pc-windows-msvc-runtime.o": "f4b6d59cb0144728c7ce6c097bb003e450c235f031e7f6a83ea5745ab276a43e",
     "targets/x86_64-unknown-linux-gnu-runtime.o": "78fde99e314d943bac93dcd5da46e21ba230e026da069d395041c9a5e87c6b95",
     "templates.tower": "b17508465dcbf72b5e487eae2f100ca9a2ce273d8d9a7cdf58f36deb7fa8aa75",
-    "temporal-project-worker.js": "69d68f0ff94848cd56977407de447bf4daec4404e05df770db9f957269ec90ca",
-    "temporal-project-worker.js.map": "c0aef7cb647d9f1b692271369fa9b1d5b04c5d9af2e7e77b025a29ef5f0089fb",
+    "temporal-project-worker.js": "e5a6eeb45a6b6f0b6373c39c4c943eae3f5f9a62dc0c861083ed1fe3da78541b",
+    "temporal-project-worker.js.map": "4877d0aa0d5d0e56dccb0b656656de0a30aaf7870f07f386d0dba81be369c9bb",
     "tokens.tower": "bc640f8bbda23848b098288f3a4525fea01a7ee7ff938c38aff02b538d0ca81d",
-    "tower-cross.wasm.gz": "c4687836b94ff005eed6d8bb7efe67ec1636754a3f051192f03492970ffe4175",
-    "tower-llvm.wasm.gz": "3f1bbb8f63aa71aab00697e985c56fbc3cc3e9d8d1052e6a0ab08916fffc8efd",
+    "tower-cross.wasm.gz": "c929eb59a9cb941c8aaca118d3a2f76223cb36aaca8a4f31d9d6b00ab2b05b06",
+    "tower-llvm.wasm.gz": "f9fbca10f5c68f9bcfa29bd895f00df197a067b1e9c243210135623b20c01c99",
     "tower-threads.wasm": "2baaeb992ad1f39b254fa6c890ede9f6522fc685740b029aab05179effb1437d",
     "tower.tower": "7f856537d641e1e1c78b9781c98b18727bfc1210ff60381927dc7f4500fb66e9",
     "tower.wasm": "e1ebccbea01cb094adccad69522a4613a265ad251fb6031eda48fac2b2ec5225",
     "types.tower": "7683478fa002ecec079f1ddf2d7232bacdda249307ba6951b60a831f68e9acc9",
-    "worker.js": "650731cd3602122d68f44fea0e694db1bdba292fe20679eb251648f69acbe3e2",
-    "worker.js.map": "dddd020247f2058ecc7c93a016c5d4f952537a061141c6af2fec8f0785c07298"
+    "worker.js": "4fdab10e416abf259df21a60ad07826493b0156833765478e4d399862d4617cf",
+    "worker.js.map": "7772de4b36417b0897fc0c2d65f2c636ec798a19a9b3f000cd519c7a999d9dbd"
   },
   "provenance": {
-    "sourceCommit": "663ce5bf516a6282c3e5055ea15891c3474dffd6",
-    "sourceTree": "33385db066819c578193f89c074a0c69cb8db1e5",
-    "distributionSourceCommit": "663ce5bf516a6282c3e5055ea15891c3474dffd6",
-    "distributionSourceTree": "33385db066819c578193f89c074a0c69cb8db1e5",
-    "compilerSourceCommit": "753dc99189b747f385335a1244f45c81c5980467",
-    "llvmCompilerSourceCommit": "753dc99189b747f385335a1244f45c81c5980467",
-    "crossCompilerSourceCommit": "753dc99189b747f385335a1244f45c81c5980467",
+    "sourceCommit": "bc30376e7c3088e06c3cb3d59f24064e2c68535a",
+    "sourceTree": "91a0bc7e7dd0a63d510088e44171a88433d63da2",
+    "distributionSourceCommit": "bc30376e7c3088e06c3cb3d59f24064e2c68535a",
+    "distributionSourceTree": "91a0bc7e7dd0a63d510088e44171a88433d63da2",
+    "compilerSourceCommit": "bc30376e7c3088e06c3cb3d59f24064e2c68535a",
+    "llvmCompilerSourceCommit": "bc30376e7c3088e06c3cb3d59f24064e2c68535a",
+    "crossCompilerSourceCommit": "bc30376e7c3088e06c3cb3d59f24064e2c68535a",
     "portableCompilerSourceCommit": "db5cf1354e942fadf91fab680f5fe15916772421",
     "threadedCompilerSourceCommit": "db5cf1354e942fadf91fab680f5fe15916772421",
     "bootstrapSha256": "022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688",
     "packagerBootstrapSha256": "022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688",
-    "uiBuildSourceCommit": "c89fe0e0747727b3a2e9c55c36a1ff31c3f88cfc",
-    "resourceSourceCommit": "c89fe0e0747727b3a2e9c55c36a1ff31c3f88cfc",
-    "projectSourceCommit": "753dc99189b747f385335a1244f45c81c5980467",
-    "projectPackagerBuildSourceCommit": "db5cf1354e942fadf91fab680f5fe15916772421",
-    "projectPackagerSha256": "fd314f56e9054e81c85f9fef85c451c5d429208933f94944ab040d9bd397cab6",
-    "packagerBuildSourceCommit": "663ce5bf516a6282c3e5055ea15891c3474dffd6",
-    "packagerSha256": "6ddbb0cdf3e038d5b45231f86aa699133310363e4a64cbeabb94bfab67e155e0",
-    "previousDeployment": "994e7a179d19f36ccdd1720de904000f73c26a04",
-    "parentManifestSha256": "befc78c5a35dbae3b495bf84ffe16cff1dc1cea361297096be5f602047679553",
+    "uiBuildSourceCommit": "bc30376e7c3088e06c3cb3d59f24064e2c68535a",
+    "resourceSourceCommit": "bc30376e7c3088e06c3cb3d59f24064e2c68535a",
+    "projectSourceCommit": "bc30376e7c3088e06c3cb3d59f24064e2c68535a",
+    "packagerBuildSourceCommit": "bc30376e7c3088e06c3cb3d59f24064e2c68535a",
+    "packagerSha256": "1927fb04b8674b7e89d2f766f8d7059c37ca431a004216119df97314e7d770d9",
+    "previousDeployment": "989ba281b471f36f1910eb2886210f4809a0577a",
+    "parentManifestSha256": "0f1899dbc2dadb83442c883ad98e5abe0f9862860c2756a73f9ae3f0eda0e998",
     "releaseImages": {
       "tower.wasm": {
         "asset": "tower.wasm",
@@ -226,21 +226,21 @@
       },
       "tower-llvm.wasm": {
         "asset": "tower-llvm.wasm.gz",
-        "assetBytes": 12840218,
-        "assetSha256": "3f1bbb8f63aa71aab00697e985c56fbc3cc3e9d8d1052e6a0ab08916fffc8efd",
-        "rawBytes": 35548636,
-        "rawSha256": "c7b8ac79882d7e5176a7a2b8d24c2a47eb88ee57d4b249374362e25007f44179",
-        "sourceCommit": "753dc99189b747f385335a1244f45c81c5980467",
-        "sourceTree": "362d71a7d36b0072a9df2185fd28ccf83799db46"
+        "assetBytes": 12833355,
+        "assetSha256": "f9fbca10f5c68f9bcfa29bd895f00df197a067b1e9c243210135623b20c01c99",
+        "rawBytes": 35587724,
+        "rawSha256": "c47ea92bd2af9e2e0ace2f0eebb624e1fe32c2596736ba989eff1531f223cfb7",
+        "sourceCommit": "bc30376e7c3088e06c3cb3d59f24064e2c68535a",
+        "sourceTree": "91a0bc7e7dd0a63d510088e44171a88433d63da2"
       },
       "tower-cross.wasm": {
         "asset": "tower-cross.wasm.gz",
-        "assetBytes": 17732969,
-        "assetSha256": "c4687836b94ff005eed6d8bb7efe67ec1636754a3f051192f03492970ffe4175",
-        "rawBytes": 56703849,
-        "rawSha256": "3835bb6266d8087f89d16b0c798b4b34d2a61bda27e346a5dde174d2bf9df5ae",
-        "sourceCommit": "753dc99189b747f385335a1244f45c81c5980467",
-        "sourceTree": "362d71a7d36b0072a9df2185fd28ccf83799db46"
+        "assetBytes": 17734082,
+        "assetSha256": "c929eb59a9cb941c8aaca118d3a2f76223cb36aaca8a4f31d9d6b00ab2b05b06",
+        "rawBytes": 56739369,
+        "rawSha256": "61242810ea0c6268c56ea7c2315f33c5bdb596ff9914f09ca3a9585eaf753cbd",
+        "sourceCommit": "bc30376e7c3088e06c3cb3d59f24064e2c68535a",
+        "sourceTree": "91a0bc7e7dd0a63d510088e44171a88433d63da2"
       },
       "script_watch.wasm": {
         "asset": "script_watch.wasm",
@@ -270,7 +270,7 @@
         "sourceTree": "29554eeb5e755d9cabcbcc2345118ee8c7fdfdf2"
       }
     },
-    "installedReleaseInputsSha256": "e51f2079f9cb98a3f8ac752cd0c2a814cef9661d6a95f13c44155df5cbb4c43f",
+    "installedReleaseInputsSha256": "8b7e551c32207b91feddca68fdd18a92890105585ad5fec2f0874c043bbf7265",
     "targetSDK": {
       "objectsAndImportLibraries": {
         "targets/aarch64-unknown-linux-gnu-runtime.o": "5728c32da23fd0a6223d397c4e55697af50e95b21bce15da5dcff35f93f51f26",
@@ -285,32 +285,33 @@
       "targetPackagerSha256": "8d9742d73137657c7c4483bc992b62ef79e3450381e7cbf84ab3cb7f70aea6ee"
     },
     "firstEditObjects": {
-      "key": "f06960ec0c1fefd8d8ef6425752e7d260c96690a9b12f5510f9937e54ec33c42",
+      "key": "0d36fd22e96720c5ba3775a3f240f02be1438db306196eed171faf103eb7853a",
       "units": 25,
-      "files": 932,
-      "indexSha256": "eae08d55c6ed2474bf311f20e7d0fae22ef64ef53023e195169f57b4f0415304",
-      "recipeSha256": "13c6f994881903d079bbf289271d13489cc5a287800ef6c4c7f65abd9602f282",
-      "workerSha256": "044f12cfa46d5ab6db917407eb100c4785e673c207d19f22065ad21e6905c90b",
-      "generatorSha256": "c7b8ac79882d7e5176a7a2b8d24c2a47eb88ee57d4b249374362e25007f44179"
+      "files": 933,
+      "indexSha256": "dd49b22ddcd9c28273d4c981e6a8aeb5f0f779f680e3a015877a83e440a7ba1e",
+      "recipeSha256": "73134d9cade395415efdcc6b8e1fbe712e202a0d4d929b7cd907025280db6830",
+      "workerSha256": "5488189d5417ada70835e6636f1a258979a34cfab31770374be32b2bc5b042e7",
+      "generatorSha256": "c47ea92bd2af9e2e0ace2f0eebb624e1fe32c2596736ba989eff1531f223cfb7"
     },
     "scriptProgramImage": {
       "asset": "script_program.json",
-      "sha256": "b9b850207ccf2bc57f6f5005342e843350d1056807d2d77eb552c5f6f6686bac",
-      "compilerSha256": "c7b8ac79882d7e5176a7a2b8d24c2a47eb88ee57d4b249374362e25007f44179"
+      "sha256": "ecec61602e9df7c747e1943b399fac4143e6e1c7078c2d8ed397958ae7f26d2b",
+      "compilerSha256": "c47ea92bd2af9e2e0ace2f0eebb624e1fe32c2596736ba989eff1531f223cfb7"
     },
     "packagedWebGPU": {
-      "receiptSha256": "555d5637ec782ea208b3589e5b3af4231ebc1f1eedc95611781d168b3d6011d4",
-      "compilerSha256": "c7b8ac79882d7e5176a7a2b8d24c2a47eb88ee57d4b249374362e25007f44179",
-      "catalogSourceCommit": "663ce5bf516a6282c3e5055ea15891c3474dffd6"
+      "receiptSha256": "b3348e5669e0e3a164ef6e589806686aefd5b20fc050af4951cf4c48d999b656",
+      "compilerSha256": "c47ea92bd2af9e2e0ace2f0eebb624e1fe32c2596736ba989eff1531f223cfb7",
+      "catalogSourceCommit": "bc30376e7c3088e06c3cb3d59f24064e2c68535a",
+      "indexedArchiveSha256": "b97a9d7f3c491d45abe24604d104beb68aaa982ed4e14e6c03b6e74ecfde1fd0"
     },
     "priorDeploymentReceipt": {
-      "commit": "994e7a179d19f36ccdd1720de904000f73c26a04",
-      "manifestSha256": "befc78c5a35dbae3b495bf84ffe16cff1dc1cea361297096be5f602047679553",
+      "commit": "989ba281b471f36f1910eb2886210f4809a0577a",
+      "manifestSha256": "0f1899dbc2dadb83442c883ad98e5abe0f9862860c2756a73f9ae3f0eda0e998",
       "provenance": {
-        "sourceCommit": "c89fe0e0747727b3a2e9c55c36a1ff31c3f88cfc",
-        "sourceTree": "5f2380552975fc6b07f83f174a9c568a3083d4ab",
-        "distributionSourceCommit": "c89fe0e0747727b3a2e9c55c36a1ff31c3f88cfc",
-        "distributionSourceTree": "5f2380552975fc6b07f83f174a9c568a3083d4ab",
+        "sourceCommit": "663ce5bf516a6282c3e5055ea15891c3474dffd6",
+        "sourceTree": "33385db066819c578193f89c074a0c69cb8db1e5",
+        "distributionSourceCommit": "663ce5bf516a6282c3e5055ea15891c3474dffd6",
+        "distributionSourceTree": "33385db066819c578193f89c074a0c69cb8db1e5",
         "compilerSourceCommit": "753dc99189b747f385335a1244f45c81c5980467",
         "llvmCompilerSourceCommit": "753dc99189b747f385335a1244f45c81c5980467",
         "crossCompilerSourceCommit": "753dc99189b747f385335a1244f45c81c5980467",
@@ -323,10 +324,10 @@
         "projectSourceCommit": "753dc99189b747f385335a1244f45c81c5980467",
         "projectPackagerBuildSourceCommit": "db5cf1354e942fadf91fab680f5fe15916772421",
         "projectPackagerSha256": "fd314f56e9054e81c85f9fef85c451c5d429208933f94944ab040d9bd397cab6",
-        "packagerBuildSourceCommit": "db5cf1354e942fadf91fab680f5fe15916772421",
-        "packagerSha256": "594ddc866695a56b1ad07ebb654fba87796620d75575cb2df85b336d7c573ff7",
-        "previousDeployment": "ab93e7eb7bec42ab8d755190a74e8ab3388126bf",
-        "parentManifestSha256": "ba2069f05e5acc02ea9402a17e0db1bacbd9ac2316a8c56b37a847226e7dcdca",
+        "packagerBuildSourceCommit": "663ce5bf516a6282c3e5055ea15891c3474dffd6",
+        "packagerSha256": "6ddbb0cdf3e038d5b45231f86aa699133310363e4a64cbeabb94bfab67e155e0",
+        "previousDeployment": "994e7a179d19f36ccdd1720de904000f73c26a04",
+        "parentManifestSha256": "befc78c5a35dbae3b495bf84ffe16cff1dc1cea361297096be5f602047679553",
         "releaseImages": {
           "tower.wasm": {
             "asset": "tower.wasm",
@@ -421,157 +422,70 @@
           "compilerSha256": "c7b8ac79882d7e5176a7a2b8d24c2a47eb88ee57d4b249374362e25007f44179"
         },
         "packagedWebGPU": {
-          "receiptSha256": "400aec07ead308cc9a3b229aeff97b3b824b8e2a5069b815670c866fcdab0008",
-          "compilerSha256": "c7b8ac79882d7e5176a7a2b8d24c2a47eb88ee57d4b249374362e25007f44179"
+          "receiptSha256": "555d5637ec782ea208b3589e5b3af4231ebc1f1eedc95611781d168b3d6011d4",
+          "compilerSha256": "c7b8ac79882d7e5176a7a2b8d24c2a47eb88ee57d4b249374362e25007f44179",
+          "catalogSourceCommit": "663ce5bf516a6282c3e5055ea15891c3474dffd6"
         },
         "priorDeploymentReceipt": {
-          "commit": "ab93e7eb7bec42ab8d755190a74e8ab3388126bf",
-          "manifestSha256": "ba2069f05e5acc02ea9402a17e0db1bacbd9ac2316a8c56b37a847226e7dcdca",
+          "commit": "994e7a179d19f36ccdd1720de904000f73c26a04",
+          "manifestSha256": "befc78c5a35dbae3b495bf84ffe16cff1dc1cea361297096be5f602047679553",
           "provenance": {
+            "sourceCommit": "c89fe0e0747727b3a2e9c55c36a1ff31c3f88cfc",
+            "sourceTree": "5f2380552975fc6b07f83f174a9c568a3083d4ab",
+            "distributionSourceCommit": "c89fe0e0747727b3a2e9c55c36a1ff31c3f88cfc",
+            "distributionSourceTree": "5f2380552975fc6b07f83f174a9c568a3083d4ab",
+            "compilerSourceCommit": "753dc99189b747f385335a1244f45c81c5980467",
+            "llvmCompilerSourceCommit": "753dc99189b747f385335a1244f45c81c5980467",
+            "crossCompilerSourceCommit": "753dc99189b747f385335a1244f45c81c5980467",
+            "portableCompilerSourceCommit": "db5cf1354e942fadf91fab680f5fe15916772421",
+            "threadedCompilerSourceCommit": "db5cf1354e942fadf91fab680f5fe15916772421",
             "bootstrapSha256": "022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688",
-            "browserResourceUpdate": {
-              "sourceCommit": "e240587f83b24db0ce5a27a7f49e8b49603d3ec7",
-              "baseDeployment": "a367211ef9273c7aecbf190dc681dd3f352bafeb",
-              "updatedAssets": {
-                "compiler/project.json": "57069aed994ef40894b326835f853416284d771ddc9783ff4fede0d462864f0b",
-                "script_runtime.wasm": "e2f7dee29b6c70bce3d10a8f3ea87482e670ab1f6aa334926a2e7b0561403635",
-                "library/script_native_watch.tower": "6dff3abbceb7fb447258a969ef89a8b43102a54e30a287c5f69d3692a30445d1",
-                "library/script_watch.tower": "794dc1d9a4caf011b5006986a5312c14916f9bbbeb8e5ee6c11bd1f79f851912",
-                "library/temporal_history.tower": "a79c21f17d0f91f4c4e86a400e64d421e56ff009e3b30422aa8e5b74b8e9db27"
-              }
-            },
-            "buildSourceCommit": "acbb74b56baa72ac4608538df0516a16432ace6b",
-            "commonEditorQualification": {
-              "commit": "c12df73871dcc7d925fe8e7e6d408948c490d636",
-              "sourceCommit": "8279c1da77d48eb4a192c3c144d9fec6f049d4b4",
-              "worker": "e26fe06d-45c3-48f4-8164-54b7caa74b57",
-              "frozenProjectDelivery": {
-                "asset": "compiler/project.json",
-                "sha256": "45835e3247341255bd47796c3c49dc98fde4149b9c3a387336e7a5991f5e74be",
-                "sourceCommit": "8279c1da77d48eb4a192c3c144d9fec6f049d4b4",
-                "sourceTree": "11e43e24a314b580cdbec147051303c1489edeb8",
-                "rows": 893,
-                "rowLedgerSha256": "a920661862c6bde0d960e6ab6d7309d24c2ed9edbd1d02c92c8c734e1dbb8449"
-              },
-              "evidenceSha256": "066bc7e3aa559a5359cfd85fee8607e448b9bebc5215387decdd50b25f252cc8"
-            },
-            "compilerSourceCommit": "acbb74b56baa72ac4608538df0516a16432ace6b",
-            "concurrentDeployment": {
-              "commit": "d56700899098c72421a12ea6cd066c165d4d6f9e",
-              "manifestSha256": "134b73c58980f42d63ddd260428975f166c089114d368909e2f005a439beaa41",
-              "previousProject": "ebead825126e7a6f29604e1bac50afe698b6621872850bbab1bab48255b2783b",
-              "downloadAssets": {
-                "downloads/e21eb196-linux-x64.tar.gz": "138bdc4ebdb74e1240ca2a1c8fa1a6c1cb0882bb0a1f278f37426f0bd6adb895",
-                "downloads/tower-vulkan-window-b111f81d-linux-x64.tar.gz": "811fca8f1d3d118c1fd9646460ae22fcb64358e4298e7297cff8aa1a99b4114d"
-              },
-              "editableRow": "backend/spirv_compute.tower",
-              "editableRowSha256": "03eefb286023b5398a76a7c075909afe8710425c80b6f5dbbe4b7b72b79169c3",
-              "webgpuPerspectiveVarying": {
-                "sourceCommit": "e21eb19610cf1d3efd109e24bff557c8d814e0bb",
-                "releaseCommit": "65239c748f1ee12aa8f15ec95014032e4b9978a8",
-                "baseDeployment": "42407d2f54c088172a6829a6755188b76b071ee4",
-                "compilerDownload": "downloads/e21eb196-linux-x64.tar.gz",
-                "editableProjectSha256": "ebead825126e7a6f29604e1bac50afe698b6621872850bbab1bab48255b2783b",
-                "editableSourceSha256": {
-                  "backend/spirv_compute.tower": "03eefb286023b5398a76a7c075909afe8710425c80b6f5dbbe4b7b72b79169c3"
-                },
-                "flatCanvasScriptSha256": "77b9b9e06f65b7a446ed42b81f18ac71ef09b287c1c98f0a73e6dff53f720817",
-                "vertexSpirvSha256": "fc6e7255aec78c1d23dd93e13ae3cacd6e9cb5eac28a314650df3fee690f8ad7",
-                "fragmentSpirvSha256": "42b2c8e137924f509b020c2133fcd9133a2542c00d205c6ad6179aee269f4094",
-                "qualification": "53ba9431-d500-49c8-9788-6f22eb516f01"
-              }
-            },
-            "crossCompilerSourceCommit": "acbb74b56baa72ac4608538df0516a16432ace6b",
-            "distributionSourceCommit": "f4b36f6f93ff2b7d7e86a3865b3aceb42924e037",
-            "distributionSourceTree": "fe6f6e35db19c836007d7c179776fdafc26e2cb0",
-            "exampleDelivery": {
-              "asset": "examples.json",
-              "sha256": "2e8e948364f556990fafb973e62641e8074044295c20c4c79cad7cff004bc33f",
-              "sourceCommit": "f4b36f6f93ff2b7d7e86a3865b3aceb42924e037",
-              "previousDeployment": "75a477960f5d64fb37293131555bd9ed207e10b1"
-            },
-            "installedReleaseInputsSha256": "4ae471f9885ac5bb388c31a15b2baed235b90ba321c80844e5965b0ae4123435",
-            "linuxCompilerSource": "841e48e5e4ec1ff6ebf47d52a07efc0cf9a34415",
-            "linuxInstallerCommit": "8a7713ebbbd71930c2512bc375d4c51b7721d0ac",
-            "linuxPackageCommit": "fb0f85deaeac4123c2f3d191312d30837c33766a",
-            "llvmCompilerSourceCommit": "acbb74b56baa72ac4608538df0516a16432ace6b",
             "packagerBootstrapSha256": "022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688",
-            "packagerBuildSourceCommit": "755e8a2cbd426e9e62c7ad8590fca0f7b1e59e06",
-            "packagerSha256": "27fdbc75949fec835e88db0608bdfa642ebe17b0c6f634d6ff107a67dcc0c35f",
-            "perspectiveEditor": {
-              "sourceCommit": "526186e7aeefba79327af920bc7b87ac421b9daf",
-              "sourceTree": "29dcc2d917a368562d5972daa860b5efbc07d104",
-              "parentPages": "3aca22399d4f8b11bcdd6e692e7504449566a935",
-              "testedDeployment": "4bbbf9daff0c8ce53abae9c4b7ff6361640a3076",
-              "concurrentDeployment": "e00e2f1fdb9adcc2bd01f17e289b26672f1ea431",
-              "examplesSha256": "85e303f77ccaf9b673d32b3f80cbce5789bacfb2ab9f38c1a5a60330208e4d61"
-            },
-            "portableCompilerSourceCommit": "927f99766a067e3fc3dac3e924464f994d86192e",
-            "previousDeployment": "75a477960f5d64fb37293131555bd9ed207e10b1",
-            "priorProjectDelivery": {
-              "asset": "compiler/project.json",
-              "sha256": "2c6b32515c9abd07b99b9383c0062df3c321a8d4d5da0a031a3f71d45a57d3d9",
-              "sourceCommit": "7214b2a8d3e93aa699ad796117bc2c643387fbcf",
-              "sourceTree": "21fb65051d34ed7751980327f212cf9c96e78095",
-              "rows": 924,
-              "baseDeployment": "660e15f2ae34695d0e8379eeb02fa95431089c4f",
-              "priorProjectSourceCommit": "8278883c4f1c8fefd63984ea8ad775bba563f761"
-            },
-            "projectDelivery": {
-              "asset": "compiler/project.json",
-              "sha256": "5b9e14d63fad8159e70368c9661fce27d92238998f3bcc9b92428bf31adbe573",
-              "sourceCommit": "acbb74b56baa72ac4608538df0516a16432ace6b",
-              "sourceTree": "39912e50d5923bb4d7c7dd7d2fcd5747ece37cbc",
-              "rows": 926,
-              "baseDeployment": "75a477960f5d64fb37293131555bd9ed207e10b1",
-              "priorProjectSourceCommit": "7214b2a8d3e93aa699ad796117bc2c643387fbcf"
-            },
-            "projectPackagerBuildSourceCommit": "acbb74b56baa72ac4608538df0516a16432ace6b",
-            "projectPackagerSha256": "6b94ce2ce4b55f5105ed53bb5289bfc244ae0f1f91b6e69480648a431b95c48a",
-            "projectPackagerSourceCommit": "acbb74b56baa72ac4608538df0516a16432ace6b",
-            "projectSourceCommit": "acbb74b56baa72ac4608538df0516a16432ace6b",
+            "uiBuildSourceCommit": "c89fe0e0747727b3a2e9c55c36a1ff31c3f88cfc",
+            "resourceSourceCommit": "c89fe0e0747727b3a2e9c55c36a1ff31c3f88cfc",
+            "projectSourceCommit": "753dc99189b747f385335a1244f45c81c5980467",
+            "projectPackagerBuildSourceCommit": "db5cf1354e942fadf91fab680f5fe15916772421",
+            "projectPackagerSha256": "fd314f56e9054e81c85f9fef85c451c5d429208933f94944ab040d9bd397cab6",
+            "packagerBuildSourceCommit": "db5cf1354e942fadf91fab680f5fe15916772421",
+            "packagerSha256": "594ddc866695a56b1ad07ebb654fba87796620d75575cb2df85b336d7c573ff7",
+            "previousDeployment": "ab93e7eb7bec42ab8d755190a74e8ab3388126bf",
+            "parentManifestSha256": "ba2069f05e5acc02ea9402a17e0db1bacbd9ac2316a8c56b37a847226e7dcdca",
             "releaseImages": {
               "tower.wasm": {
                 "asset": "tower.wasm",
-                "assetBytes": 1773851,
-                "assetSha256": "0e1dad4be7e222b53b682d47f4ece77995f7d1f0e3c57144e5c3ba0199fc1ab6",
-                "rawBytes": 1773851,
-                "rawSha256": "0e1dad4be7e222b53b682d47f4ece77995f7d1f0e3c57144e5c3ba0199fc1ab6",
-                "sourceCommit": "927f99766a067e3fc3dac3e924464f994d86192e",
-                "sourceTree": "5162edd837958897c9404f33d671fa08b48db2cc",
-                "baseDeployment": "75a477960f5d64fb37293131555bd9ed207e10b1"
+                "assetBytes": 1774262,
+                "assetSha256": "e1ebccbea01cb094adccad69522a4613a265ad251fb6031eda48fac2b2ec5225",
+                "rawBytes": 1774262,
+                "rawSha256": "e1ebccbea01cb094adccad69522a4613a265ad251fb6031eda48fac2b2ec5225",
+                "sourceCommit": "db5cf1354e942fadf91fab680f5fe15916772421",
+                "sourceTree": "29554eeb5e755d9cabcbcc2345118ee8c7fdfdf2"
               },
               "tower-threads.wasm": {
                 "asset": "tower-threads.wasm",
-                "assetBytes": 1848163,
-                "assetSha256": "01d538d93af591f01e7567e18694f25f28f31c75fbf9a8872e283117d1f37c4b",
-                "rawBytes": 1848163,
-                "rawSha256": "01d538d93af591f01e7567e18694f25f28f31c75fbf9a8872e283117d1f37c4b",
-                "sourceCommit": "927f99766a067e3fc3dac3e924464f994d86192e",
-                "sourceTree": "5162edd837958897c9404f33d671fa08b48db2cc",
-                "baseDeployment": "75a477960f5d64fb37293131555bd9ed207e10b1"
+                "assetBytes": 1848586,
+                "assetSha256": "2baaeb992ad1f39b254fa6c890ede9f6522fc685740b029aab05179effb1437d",
+                "rawBytes": 1848586,
+                "rawSha256": "2baaeb992ad1f39b254fa6c890ede9f6522fc685740b029aab05179effb1437d",
+                "sourceCommit": "db5cf1354e942fadf91fab680f5fe15916772421",
+                "sourceTree": "29554eeb5e755d9cabcbcc2345118ee8c7fdfdf2"
               },
               "tower-llvm.wasm": {
                 "asset": "tower-llvm.wasm.gz",
-                "assetBytes": 12832113,
-                "assetSha256": "e5a44dd23d2e0c59fc339ff9a04754e7ca1666c379e0bf5ed925592d7443376a",
-                "rawBytes": 35532081,
-                "rawSha256": "d9c6f91768515686626a5101a612955ae86914107910e67e4156066b97ae4fb3",
-                "sourceCommit": "acbb74b56baa72ac4608538df0516a16432ace6b",
-                "sourceTree": "39912e50d5923bb4d7c7dd7d2fcd5747ece37cbc",
-                "baseDeployment": "75a477960f5d64fb37293131555bd9ed207e10b1",
-                "compilerProjectSha256": "5b9e14d63fad8159e70368c9661fce27d92238998f3bcc9b92428bf31adbe573"
+                "assetBytes": 12840218,
+                "assetSha256": "3f1bbb8f63aa71aab00697e985c56fbc3cc3e9d8d1052e6a0ab08916fffc8efd",
+                "rawBytes": 35548636,
+                "rawSha256": "c7b8ac79882d7e5176a7a2b8d24c2a47eb88ee57d4b249374362e25007f44179",
+                "sourceCommit": "753dc99189b747f385335a1244f45c81c5980467",
+                "sourceTree": "362d71a7d36b0072a9df2185fd28ccf83799db46"
               },
               "tower-cross.wasm": {
                 "asset": "tower-cross.wasm.gz",
-                "assetBytes": 17727337,
-                "assetSha256": "aca96bed3cf74a5198185f64717b46d11fb75f18790a1ff758209200be1fc35c",
-                "rawBytes": 56687262,
-                "rawSha256": "abf062836c86880341ff91e45e2790039cd8ce199b84fc5cd55e44d1dfef0494",
-                "sourceCommit": "acbb74b56baa72ac4608538df0516a16432ace6b",
-                "sourceTree": "39912e50d5923bb4d7c7dd7d2fcd5747ece37cbc",
-                "baseDeployment": "75a477960f5d64fb37293131555bd9ed207e10b1",
-                "compilerProjectSha256": "5b9e14d63fad8159e70368c9661fce27d92238998f3bcc9b92428bf31adbe573"
+                "assetBytes": 17732969,
+                "assetSha256": "c4687836b94ff005eed6d8bb7efe67ec1636754a3f051192f03492970ffe4175",
+                "rawBytes": 56703849,
+                "rawSha256": "3835bb6266d8087f89d16b0c798b4b34d2a61bda27e346a5dde174d2bf9df5ae",
+                "sourceCommit": "753dc99189b747f385335a1244f45c81c5980467",
+                "sourceTree": "362d71a7d36b0072a9df2185fd28ccf83799db46"
               },
               "script_watch.wasm": {
                 "asset": "script_watch.wasm",
@@ -579,19 +493,17 @@
                 "assetSha256": "80b7cc3068498d672a36f755215edca5b57c2e071f717f05cb509c1d262801be",
                 "rawBytes": 16345,
                 "rawSha256": "80b7cc3068498d672a36f755215edca5b57c2e071f717f05cb509c1d262801be",
-                "sourceCommit": "927f99766a067e3fc3dac3e924464f994d86192e",
-                "sourceTree": "5162edd837958897c9404f33d671fa08b48db2cc",
-                "baseDeployment": "75a477960f5d64fb37293131555bd9ed207e10b1"
+                "sourceCommit": "db5cf1354e942fadf91fab680f5fe15916772421",
+                "sourceTree": "29554eeb5e755d9cabcbcc2345118ee8c7fdfdf2"
               },
               "script_runtime.wasm": {
                 "asset": "script_runtime.wasm",
-                "assetBytes": 1804163,
-                "assetSha256": "e8d698014dbbb0685d92a40213267d9b65c136edabc4a1617329f36611a992ab",
-                "rawBytes": 1804163,
-                "rawSha256": "e8d698014dbbb0685d92a40213267d9b65c136edabc4a1617329f36611a992ab",
-                "sourceCommit": "927f99766a067e3fc3dac3e924464f994d86192e",
-                "sourceTree": "5162edd837958897c9404f33d671fa08b48db2cc",
-                "baseDeployment": "75a477960f5d64fb37293131555bd9ed207e10b1"
+                "assetBytes": 1805777,
+                "assetSha256": "c8638753dc8a4e763716e6c0597c79610f01a0b8ad70d4d143eaf919ca607467",
+                "rawBytes": 1805777,
+                "rawSha256": "c8638753dc8a4e763716e6c0597c79610f01a0b8ad70d4d143eaf919ca607467",
+                "sourceCommit": "db5cf1354e942fadf91fab680f5fe15916772421",
+                "sourceTree": "29554eeb5e755d9cabcbcc2345118ee8c7fdfdf2"
               },
               "stream_history.wasm": {
                 "asset": "stream_history.wasm",
@@ -599,832 +511,1050 @@
                 "assetSha256": "794ff42d07b93e02ec52effc69f2736e00d0854bd284f895bfe05ea975db1139",
                 "rawBytes": 6826,
                 "rawSha256": "794ff42d07b93e02ec52effc69f2736e00d0854bd284f895bfe05ea975db1139",
-                "sourceCommit": "927f99766a067e3fc3dac3e924464f994d86192e",
-                "sourceTree": "5162edd837958897c9404f33d671fa08b48db2cc",
-                "baseDeployment": "75a477960f5d64fb37293131555bd9ed207e10b1"
+                "sourceCommit": "db5cf1354e942fadf91fab680f5fe15916772421",
+                "sourceTree": "29554eeb5e755d9cabcbcc2345118ee8c7fdfdf2"
               }
             },
-            "resourceSourceCommit": "f4b36f6f93ff2b7d7e86a3865b3aceb42924e037",
-            "scaledSmoothFragment": {
-              "sourceCommit": "f55396ed4cf8e3c8f16841c8dba674942514d885",
-              "releaseCommit": "3ff0a94fe91cf9e4b4e258d53238f3323c2b6a53",
-              "baseDeployment": "3aca22399d4f8b11bcdd6e692e7504449566a935",
-              "compilerDownload": "downloads/f55396ed-linux-x64.tar.gz",
-              "editableProjectSha256": "624f29ce49baf9b4a3d57c240fc59798ac7ad3eeac8d95d80aacce7a9f2590e7",
-              "editableSourceSha256": {
-                "backend/spirv_compute.tower": "343c15a90a65392421a1cc4fd900bbf2a369c11273dea5351673c4c73ba10a8b"
+            "installedReleaseInputsSha256": "e51f2079f9cb98a3f8ac752cd0c2a814cef9661d6a95f13c44155df5cbb4c43f",
+            "targetSDK": {
+              "objectsAndImportLibraries": {
+                "targets/aarch64-unknown-linux-gnu-runtime.o": "5728c32da23fd0a6223d397c4e55697af50e95b21bce15da5dcff35f93f51f26",
+                "targets/arm64-apple-macos11-runtime.o": "705402237600f20bf697d4ce0669721954e5b326505af7679723b4d19cfe061e",
+                "targets/kernel32.lib": "35bf3fe0b67270a8b6756709083f9981aaf520337f8a431531f3f5fd69de349c",
+                "targets/libSystem.tbd": "45c7f76875557558ea40b4fb5819fe02381d80a15e663be3a8cb115200cf8113",
+                "targets/x86_64-apple-macos11-runtime.o": "3f63b72e709cefff2d934d7703f28fa95385c057a660e6bdf034b7f6e6d8aa97",
+                "targets/x86_64-pc-windows-msvc-runtime.o": "f4b6d59cb0144728c7ce6c097bb003e450c235f031e7f6a83ea5745ab276a43e",
+                "targets/x86_64-unknown-linux-gnu-runtime.o": "78fde99e314d943bac93dcd5da46e21ba230e026da069d395041c9a5e87c6b95"
               },
-              "fragmentSpirvSha256": "18f4417fad3cdbed996c24446a2ccfaa09f8b6bc1744e937b2a72a5653f8d286",
-              "qualification": "5428ac6c-822c-4025-96c3-86a5881b38c1"
+              "runtimeResources": "bootstrap/linux-x64/share/tower",
+              "targetPackagerSha256": "8d9742d73137657c7c4483bc992b62ef79e3450381e7cbf84ab3cb7f70aea6ee"
             },
-            "sourceCommit": "f4b36f6f93ff2b7d7e86a3865b3aceb42924e037",
-            "sourceTree": "fe6f6e35db19c836007d7c179776fdafc26e2cb0",
-            "targetPackBuildSourceCommit": "8279c1da77d48eb4a192c3c144d9fec6f049d4b4",
-            "targetPackSourceCommit": "8279c1da77d48eb4a192c3c144d9fec6f049d4b4",
-            "targetPackagerSha256": "b1ed9d28804bfd6175013aebba69581293fcbcd82968425a3001f7875acf71b7",
-            "threadedCompilerSourceCommit": "927f99766a067e3fc3dac3e924464f994d86192e",
-            "uiBuildSourceCommit": "f4b36f6f93ff2b7d7e86a3865b3aceb42924e037",
-            "uiSourceCommit": "f4b36f6f93ff2b7d7e86a3865b3aceb42924e037",
-            "webgpuPerspectiveExample": {
-              "sourceCommit": "55ef8ad752ea805ba4aac89cef982a6f48fb5450",
-              "integratedMain": "04ac3d18b8ad80ae77ce1d3bf5e72c8980d18ee5",
-              "shaderCompilerSource": "e21eb19610cf1d3efd109e24bff557c8d814e0bb",
-              "previousDeployment": "84f650fa30d0db689c4c0bf69a4c7d5bceddb667",
-              "packagerSha256": "3432fcad5f2741b89797aaf91a932c86e510982d0ded071b105cd9691bad9b87",
-              "evidenceSha256": "2916ececdad3dd315b1278c190473f992bebeb55cd9dc610af30ef16991b440e",
-              "assets": [
-                "index.html",
-                "shader_perspective/colors.bin",
-                "shader_perspective/fragment.wgsl",
-                "shader_perspective/index.html",
-                "shader_perspective/page.mjs",
-                "shader_perspective/positions.bin",
-                "shader_perspective/presentation.mjs",
-                "shader_perspective/vertex.wgsl",
-                "shader_vertex_color/colors.bin",
-                "shader_vertex_color/fragment.wgsl",
-                "shader_vertex_color/index.html",
-                "shader_vertex_color/page.mjs",
-                "shader_vertex_color/positions.bin",
-                "shader_vertex_color/presentation.mjs",
-                "shader_vertex_color/vertex.wgsl"
-              ]
-            },
-            "compilerBatchRebuild": {
-              "sourceCommit": "b57f77eabe4460de5fcbe1744ecc9306f04abc90",
-              "sourceTree": "ff9445fefb45466c6526d14fbd52f8f00f57d891",
-              "baseDeployment": "5e213ef8f1f3087a3e6869406b6e38583800e98a",
-              "esbuild": "0.25.12",
-              "measuredProjectSha256": "624f29ce49baf9b4a3d57c240fc59798ac7ad3eeac8d95d80aacce7a9f2590e7",
-              "workerSha256": "060b67a62f300e3aa84ffccffc7a933fb638c8ea1249aece04f05409a0c7be45",
-              "assets": {
-                "temporal-project-worker.js": "817b4d89c0575ede9db1c042c12ecb89a127da829fd40461cb746c73a3988f73",
-                "compiler-build-worker.js.map": "4b1596d17c0b0879dfa7fd1081146f3bac2cece0c852778dc77d797beaf34206",
-                "compiler-build-worker.js": "060b67a62f300e3aa84ffccffc7a933fb638c8ea1249aece04f05409a0c7be45",
-                "execution-worker.js.map": "26ad500645d2ffe447ab063279a26b2db1a220b1a45272cbba38da413796a303",
-                "execution-worker.js": "c0f523ebfb9d2e43c31d525f7699f548345b28c476cd1ded1311b925a5194ccb",
-                "graphics-worker.js.map": "2c776d6dcfdcbd3a21da23db0827b1890c51ebed5414df747bbd0e30f13280b0",
-                "graphics-worker.js": "e94a676689b634803f2f8f07e9f495e5ba0b761cb0e5e1217f1fba01a5ee762f",
-                "target-worker.js.map": "cbf97634a3be2e88b9940cdc8264bc071fc534d23bed608f87975ab91716a848",
-                "target-worker.js": "cd50ab44a23cefb6734c24ef1e6a57a8ab96a112f644b69aadf8696e5d4fd8f8",
-                "temporal-project-worker.js.map": "bca62c826b998aced24f94be161fe7012204d959f6093be6894a5edce5f3879f"
-              }
-            },
-            "checkedFragmentFactors": {
-              "qualification": "5fb59952-ac83-472a-94d1-d2d5baff0b27",
-              "baseDeployment": "330e869b88f2a1800386663e7b6f83d538e3a3de",
-              "releaseCommit": "36ea17e8b1ea1f1488af09f42fdf4bf638fff9fd",
-              "compilerDownload": "downloads/bb8ff1d4-linux-x64.tar.gz",
-              "editableBackendSha256": "de74a115d86407b80a2182f0fb727f7109299ebfa2b97b4146bac05510707b28",
-              "quarterSpirvSha256": "94d9646d31f52b1c86936afd4f80cb4dfac07e6f9f447327ff5a34cbe5657b0c",
-              "threeQuarterSpirvSha256": "79d06d1dc93a4795f6d5832af1a864aad3f8874228284072a07027416b8c452c"
-            },
-            "checkedFragmentOffsets": {
-              "qualification": "90f75e0a-0e90-4667-b710-a2188fed0d58",
-              "baseDeployment": "9fe8dffc413c0042807c78f13bc4cb0b5485b552",
-              "releaseCommit": "4d0bca3b72d0ab4fa0d8621eb540e1bfa0fa1fa8",
-              "compilerDownload": "downloads/cbc2c6a0-linux-x64.tar.gz",
-              "editableBackendSha256": "38a1bd90aa520e17da6c7fbf35d0494dd8569b49378d1fb7f6765d5154f37969",
-              "offsetSpirvSha256": "881cb2cfc4e44bb6b685afde279dd95cc429bfa7dbd1c4a3c06310594f98efe5",
-              "zeroOffsetSpirvSha256": "ef4f4ec29dd7d853138861a19735f37bf354b33a8b5bb59bb0b75fb2a0cf1729"
-            },
-            "graphicsFailureDiagnostics": {
-              "sourceCommit": "e1fd613bfb26ba780f7914b157e82332b4fb7fe2",
-              "previousDeployment": "64768a73d6a95344ac19cf980b6e0b950f5c5c37",
-              "qualification": "9f5ae56c-ca15-5148-947a-d5af46ebee79",
-              "evidenceSha256": "47b92276dc3ed8019e5e1dced1a646c6d6c135fbe464fcbaf83c5a7414ad3524",
-              "appSha256": "9176e95de1a68370dc3f3806d883fb5600f22d562fda51bc2f6a576e9d8470bd"
-            },
-            "sizedSnapshot": {
-              "baseDeployment": "5385fde320ed518af3fa01b5ab5af97233878c3b",
-              "baseManifestSha256": "b7f7a698c702317c77ad059c7c0d7e943716727e226e09ca946212b3bdb601c1",
-              "priorProjectDelivery": {
-                "asset": "compiler/project.json",
-                "sha256": "9a8afbe3d4d1d6e64eb9b74809e71f8adf5a2dd40a4e48fc0da52e335305a7f7",
-                "sourceCommit": "cbc2c6a0b42d33f5958030ef497e79cdb4f220d1",
-                "sourceTree": "ee3bd438c6846650f9e6b0cc81053634f0aa146b",
-                "rows": 894,
-                "changedRow": "backend/spirv_compute.tower",
-                "baseDeployment": "9fe8dffc413c0042807c78f13bc4cb0b5485b552",
-                "priorProjectSourceCommit": "bb8ff1d45efaa8ac37dc4dd78da8fc69dddaf80a"
-              },
-              "sourceCommit": "88a98ff1cff0ffbefea2ca77e0fd4949792cce66",
-              "sourceTree": "ea580098e6b2ae3559511c44618eeed761c4cf79",
-              "archive": "downloads/88a98ff1-linux-x64.tar.gz",
-              "developmentBootstrapSha256": "45cf8ad49f7f419825f096068183ea3b49ed9b865b6a8373621264d739926f3e"
-            },
-            "objectLookupTrace": {
-              "sourceCommit": "f21d672f3961bd7fa747e70f5fff14890334e066",
-              "sourceTree": "44e3c68d699f70659f0af98b16363e34073dcd8c",
-              "baseDeployment": "7248db2deddd416c837bc88922ec5b1aafa8665a",
-              "baseManifestSha256": "c92c8b5423aa000129696c238ddd53fe1d23e1d5b3ad94d9a43c7110a2441251",
-              "priorProjectDelivery": {
-                "asset": "compiler/project.json",
-                "sha256": "eac2ff26949f4ae2e251b7b2125c77d7c1d1b055273d203857adc819c657f96c",
-                "sourceCommit": "88a98ff1cff0ffbefea2ca77e0fd4949792cce66",
-                "sourceTree": "ea580098e6b2ae3559511c44618eeed761c4cf79",
-                "rows": 895,
-                "updatedRows": [
-                  "backend/frame_region_value.tower",
-                  "backend/temporal_scalar.tower",
-                  "compiler/frontend_modules.tower",
-                  "compiler/units/backend_native_linux.tower",
-                  "host/script_inputs.tower",
-                  "host/script_native_linux.tower",
-                  "host/script_native_watch_pair.tower",
-                  "host/script_resolver.tower"
-                ],
-                "baseDeployment": "5385fde320ed518af3fa01b5ab5af97233878c3b",
-                "priorProjectSourceCommit": "cbc2c6a0b42d33f5958030ef497e79cdb4f220d1"
-              },
-              "workerSha256": "97a7d99cf49d0881351ffe81d0fa27d62eaeb1f26c1e36909436f6dcaf082e5e",
-              "mapSha256": "348c39b9fe3faa1b8f2cccf6e94f2ce91d36b82cc5f9ead557b453a92adc7c6d",
-              "evidenceSha256": "a2afe9496245280e94919f7a02075bbac72e66dc4fa2646afae7759b84247f53",
-              "qualification": "cba357b9-328c-59fd-a88c-4cc6082c1881",
-              "archive": "downloads/f21d672f-linux-x64.tar.gz"
-            },
-            "checkedWebgpuFragmentOffsets": {
-              "baseDeployment": "eb6cc91b02ae3be5709f9119b7877a3da3eda33e",
-              "sourceCommit": "c560df41a5e97212c03c05b93e1e9c1f9cb41cea",
-              "releaseCommit": "ade8779c35d3c6567254160ca216c2fbf1d1faaa",
-              "compilerDownload": "downloads/c560df41-linux-x64.tar.gz",
-              "developmentManifestSha256": "67e0f544bcd9b5e1531e2f8aa2b0d418b93e4271ba0307ab780e4021035f203c",
-              "editableBackendSha256": "c7ac3b1193fad123aa0d7f0af8704b87174da806f73a44104ef682992222e61d",
-              "qualification": "47207158-4f5a-4c1b-9daf-a1b123b37c99",
-              "offsetSpirvSha256": "881cb2cfc4e44bb6b685afde279dd95cc429bfa7dbd1c4a3c06310594f98efe5",
-              "zeroOffsetSpirvSha256": "ef4f4ec29dd7d853138861a19735f37bf354b33a8b5bb59bb0b75fb2a0cf1729",
-              "priorProjectDelivery": {
-                "asset": "compiler/project.json",
-                "sha256": "c19eb0fe7b11c5cf3689aabd163fc623049a694dc301e0ef8f9ac02148de8b14",
-                "sourceCommit": "f21d672f3961bd7fa747e70f5fff14890334e066",
-                "sourceTree": "44e3c68d699f70659f0af98b16363e34073dcd8c",
-                "rows": 895,
-                "updatedRows": [
-                  "compiler/frontend_modules.tower"
-                ],
-                "baseDeployment": "7248db2deddd416c837bc88922ec5b1aafa8665a",
-                "priorProjectSourceCommit": "88a98ff1cff0ffbefea2ca77e0fd4949792cce66"
-              },
-              "editableProjectSourceCommit": "883df8eb5d26a5e6fc3f3ad176ad2ad768ebfb00"
-            },
-            "isolationNavigation": {
-              "sourceCommit": "d81de244414c9ec38b0ce44905ea2d464e54bea9",
-              "baseDeployment": "0c1cd6013573f0afda2a00036fae5e7ffcf2578a",
-              "updatedAssets": {
-                "index.html": "003e06c6cca7e3f8ba5fa745e2bff1709bda12e28de44a29d0644612026629ec",
-                "app.js": "d71e6e92ad935e7fc65409b7cbe4602f28454007436f408ca0387da9c507b3e3",
-                "app.js.map": "6da1663965da48edf94bc9706d004ac81024ae9c04b8eb532fec3bb8c6a3e287"
-              }
-            },
-            "scriptInputOverlap": {
-              "sourceCommit": "2a07c27b2267114e937a57e92e580f1c50a94ce7",
-              "baseDeployment": "29d37fdf8dfbc81034b2292bc983f9e9852263ad",
-              "evidenceSha256": "9f66fb2ee2e9088d6179380547fec9b89e93848c18acac247496835bede02374",
-              "updatedAssets": {
-                "app.js": "d3f755ab0cfed900ced09d4093ced21e9e584a67f715cfa089dcfdbfe40cb466",
-                "app.js.map": "9face05f1c862eafd199231b2544b10b00e5e4e24b5c9f14b1f766834f404c79",
-                "worker.js": "a55c89c95ac1a4bba019f05d92da5a841ca7eaa2809b81ba1e1cb848bcaba860",
-                "worker.js.map": "668cb4eb0c81d9ee2c9d5baf4ac81dac7af5b35e2fe959fc206831228b172179",
-                "execution-worker.js": "2a3d59a0dcd1e105664686a85116b1d645037c5a8aacc494fbc211508b6fd53f",
-                "execution-worker.js.map": "00f3637e8f8356e79f471957da7671099785ad2c31c7828f5025131833078d2f",
-                "language-worker.js": "e16682f2fdd2f346b8293f29164ce7e2bb392e975285d1e6f5a7990ea3904447"
-              }
-            },
-            "gpuExampleDistribution": {
-              "sourceCommit": "d5b14635440a12964a3920a13c84f91b643e2deb",
-              "baseDeployment": "b3312dc744e2fcb3d68092e61e9cb2f80f15f63d",
-              "updatedAssets": [
-                "app.js",
-                "app.js.map",
-                "builtins.json",
-                "compiler-build-worker.js",
-                "compiler-build-worker.js.map",
-                "examples.json",
-                "execution-worker.js",
-                "execution-worker.js.map",
-                "graphics-worker.js",
-                "graphics-worker.js.map",
-                "kinmen-build.json",
-                "language-worker.js",
-                "language-worker.js.map",
-                "library/graphics/gpu.tower",
-                "library/graphics/gpu_readback.tower",
-                "target-worker.js",
-                "target-worker.js.map",
-                "temporal-project-worker.js",
-                "temporal-project-worker.js.map",
-                "worker.js",
-                "worker.js.map"
-              ],
-              "retiredAssets": [
-                "shader_perspective/colors.bin",
-                "shader_perspective/fragment.wgsl",
-                "shader_perspective/index.html",
-                "shader_perspective/page.mjs",
-                "shader_perspective/positions.bin",
-                "shader_perspective/presentation.mjs",
-                "shader_perspective/vertex.wgsl",
-                "shader_vertex_color/colors.bin",
-                "shader_vertex_color/fragment.wgsl",
-                "shader_vertex_color/index.html",
-                "shader_vertex_color/page.mjs",
-                "shader_vertex_color/positions.bin",
-                "shader_vertex_color/presentation.mjs",
-                "shader_vertex_color/vertex.wgsl"
-              ]
-            },
-            "scriptInputRefusal": {
-              "sourceCommit": "41244fa15e30482d88e211f2b5283c540970f744",
-              "baseDeployment": "1859fdc287f66d57687733d134176a919c9aadba",
-              "evidenceSha256": "feef34240251adc0272a8e22836a36488902528214b892932925e6dec900f24a",
-              "updatedAssets": {
-                "worker.js": "338d39148b49121a5df7accd24448e6fcafd16a9da9ecd89a288096358b40c31",
-                "worker.js.map": "5655f184e7aca99c857a2921d6d8f733e5fd4f90080243d5c59b1eb91874b00e"
-              }
-            },
-            "retiredGraphicsImports": {
-              "sourceCommit": "555fc83ee6976786c8915ce32c956e9ce5881745",
-              "baseDeployment": "bdd8a8c67bc78ff5fc089e9f9a8b0d92e66ee728",
-              "updatedAssets": [
-                "builtins.json"
-              ],
-              "retiredAssets": [
-                "library/graphics/webgpu.tower"
-              ]
-            },
-            "base64Editor": {
-              "source": "8a15fc201907c1f241e0f5b137e56ad444cbc593",
-              "previousDistribution": "3dad2867610e3acd4fa36fec09d462439d01c473",
-              "changedAssets": {
-                "app.js": "199acd30a8fc640793c6818fa130e19166c6a28fb7f0fa92f893da9fe04236ad",
-                "app.js.map": "ecd955dcebf5ef19c1215e13397a363c72d92eaaced875342220383df91e5edb",
-                "examples.json": "97ce2c0892dca82d1f7d2e6643d96da9eb66ac0d08d13ba8e9e14be36eb8466a",
-                "execution-worker.js.map": "097fed157aadca1400b125c0eecf0c0062f6362672321c091b0a6fadd20503b8",
-                "target-worker.js": "c9418f2adb3a381ff5905a24a07c95b3c7d465ca55f14545a923f8aec76b2581",
-                "target-worker.js.map": "9c253d279b92bf4ea891182a0a149f7507a1ee8c373dd7a5894ed5eb389fe7f4",
-                "worker.js.map": "b92c39db593d74ee87bca811e143bc8560293ee82b2b9f829d3eaf95710becd5"
-              },
-              "programChecks": {
-                "inputs": 16,
-                "engines": [
-                  "graph",
-                  "fast",
-                  "llvm-wasm"
-                ],
-                "scenario": "fresh stdin to stdout"
-              }
-            },
-            "compilerBuildStatus": {
-              "source": "41f5a49a591bf396e2af434f852855709a5c76db",
-              "uiAssets": {
-                "app.js": "4e9406ff4575af22a4807c79d686006dde4941e5dcd432e320d0b6a45037d28f",
-                "app.js.map": "eef65535737873cf7707eda6ded7b367a5226353af7c749119d74c0745611e4e"
-              }
-            },
-            "platformProviderModules": {
-              "sourceCommit": "1059b18d14b5b3dc68c140319389962daf14caec",
-              "baseDeployment": "26351503d91f8765c2bc098541545774271e9e40",
-              "updatedAssets": {
-                "builtins.json": "af0805e258f0f77fe01c1433f95e2b1f574c3b4d827c30b40c8d1e66f4785c27",
-                "library/graphics/d3d12/descriptors.tower": "15b50fa8562a64869704bcd69d80af8d6a822d884ef1050161cd1ba60e545049",
-                "library/graphics/d3d12/gpu_commands.tower": "765250a94a9ae2001f6938ffc3507b0a3fb8376b3edae3fef5818fb6080cff92",
-                "library/graphics/d3d12/raw_commands.tower": "c730257256dd5cc8c4ba9dbef55fa5e86f77ef4e1a477c9b3b1fd1a1059c6415",
-                "library/graphics/metal/gpu_commands_arm64.tower": "06080416d99e5a05ef3ecc2667b386b7ef20d45003b9b3a077222b08b9605bac",
-                "library/graphics/metal/raw_commands.tower": "c636a3035029e43beec867e29a97e0025758c6d23891cc12abff89f2e1213ede",
-                "library/graphics/providers/catalog.tower": "388728555c5d539934a93be59fc11b7c7e42d39c364f2467e4373ac4307e698c",
-                "library/graphics/providers/d3d12.tower": "d60426b7a776551d524f09321da7f50eab4a692fdbb0f937c8375999f150eeb8",
-                "library/graphics/providers/metal.tower": "ed945252c2bb96f915f67ea047f12ec0a3ee80b5916788e609b48080f39c6ff0",
-                "library/graphics/providers/vulkan.tower": "6ec8d6872899d5e56b81568d463ef9e3494ed3c27d4d67509b49276e3d8329ba",
-                "library/graphics/providers/webgpu_browser.tower": "3c4756087d0999ba60ce35fb44c904e9e06578be353cf9842d5fb2bc50078f67",
-                "library/graphics/providers/webgpu_native.tower": "e03aa090227208cfa25533075790fca78e545494c0d6e98252d218eea89173eb",
-                "library/graphics/vulkan/command_submission_types.tower": "0bb9254804a891bca4aae0595eb5fab7e74e764577372002fdad950ed8969d31",
-                "library/graphics/vulkan/counted_abi.tower": "919b4e21d392960b49f8930f78003cf18d122145dc3c3743a96c47cca79aeba3",
-                "library/graphics/vulkan/gpu_commands.tower": "3aa2c50e2a229808cf44079b525d4d8c9f15ff43d7e86d8f30338ea56543fa5f",
-                "library/graphics/vulkan/image_driver_types.tower": "24cf715c3f64941dc4044160c0ce4456083d1576d2b63cd79e05bd49e3c6cdfd",
-                "library/graphics/vulkan/image_lifecycle_types.tower": "5aecf3e978b3a1309e902b07dbb6fcbb30c2d5e238da27b010b108348352d285",
-                "library/graphics/vulkan/readback_abi.tower": "dbfb20217e845ee6a319ade4837fd91dcc61294d7896af93d4946550f4adad16",
-                "library/graphics/vulkan/shader_module.tower": "337a57bbbf4a994e2b98fcc5d47c2bdb9442b97b612bb62650f767f359aca082",
-                "library/graphics/vulkan/shader_module_types.tower": "15e459042425a665013a86c4c7db065f005d48e13db942de07889f1ca4440fe8",
-                "library/graphics/vulkan/upload_types.tower": "779a2c34529478975d3fef715afa1efd40a9a4b0f4149fc113f9b19c0c35c4f1",
-                "library/graphics/webgpu/gpu_commands.tower": "7f5c49ba992b33cb9814e7fdf8a579d4bbd48b2a7f3fb5992359f96efd7cd7d2",
-                "library/graphics/webgpu/raw_commands.tower": "be792b68d51a746ed923ec0cc15992f6b1fdd797396a10e41bc240aa4567c28f",
-                "library/graphics/webgpu/raw_device.tower": "53555a61c03023f70ff95193ac9d67bac56c86ac6d47ba7a3496844808ca1242",
-                "library/provider_constraint.tower": "e05716b64c0f1d6a03763e420c98e2edb00439a402a332e03e69d0cb33b527bc"
-              }
-            },
-            "ordinaryScriptImports": {
-              "sourceCommit": "99d122f4952bdaeda0bf8459a5da892ca5825237",
-              "sourceTree": "4e267af39c0065c7ce2146a5cb368e8ca6ddea02",
-              "baseDeployment": "45724efe2705941f32fa165c212f112649813016",
-              "previousManifestSha256": "e29524234d3e3ff9bee51947d46fdd7a38acfaa264ad2f4cb1f2f1a463689821",
-              "previousRecipeSha256": "d5074f554f6471ff67e392191206f34c68c95e6103d06b44bbcd3bbe8c6fdb56",
-              "recipeSha256": "59f45243fb52b49994bd11c6d27bb9ad191566c1fc65b3bf2e8dc5053afc55d8",
-              "compilerRows": 921,
-              "updatedSourceRows": {
-                "bedrock.tower": "98b34bc9ac22675431f275e48a97aab20f58dd38e5506426b6b968e3fd0e6dfa",
-                "compiler/format_grammar.tower": "1d58980d6658e9460cfa8649c47fdef864c19967237ca73f1037018358f1580c",
-                "compiler/foundation_nodes.tower": "4b09d8e68418cd69a9032b74f296932cee6c3cd58e62bcc4da8ea407dcf93e7b",
-                "compiler/frontend_bedrock.tower": "831ed056ecba855aaf7d7074a3f0a11e22071bcc06ed20adb5a5ccd899312536",
-                "compiler/frontend_modules.tower": "419afde3c583e3a789e722dff7e54d51a95bd1ea57bf51e842ae775c5bf33c8b",
-                "host/driver_compile.tower": "bd90985a740e625adcc2a669a8974bfe97cfee04c9d86c38bf12b4a0b8d55ce7",
-                "host/driver_depfile.tower": "f0368b6052ae9c5411ac6fce70b0169440e967c541f5d3e30d63daabd5aad7a4",
-                "host/driver_options.tower": "3702011dd5d0956878a466c493ba79ae02613e27ec7ef24e9b249c108dff0590",
-                "host/driver_prepare.tower": "54a731a31f5e18c0eb1542ea57c5f6c2097be481253befe7f5c6b40af4f340c3",
-                "host/driver_providers.tower": "fe9f8cecc78e2d1f7997b34c98f55603b6e0e4000a6732352d27a53c30268bfb",
-                "host/driver_request.tower": "873af54d099a33e8338cc55eaf4ee2204f05b537e801578588b1842c455a42e6",
-                "host/driver_types.tower": "d2b21720546c31aa8da51302ef0a1593a8628a23a62a880c6ae4958efee89764",
-                "host/driver_units.tower": "4705d5b380cf1e6f980084cbe19ec4b8ad0b34f1ded8791bef5a0cf4c3be40f2",
-                "host/file_watch_linux.tower": "cab338926041ee9fec9d549461519caf93fef461b87d279e2a3a94be27196372",
-                "host/package_paths_posix.tower": "6e7ea636a97e68a8921c7f0b16907b9a632359dcea95249e30edcdf4e2da0a0e",
-                "host/script_native_watch_pair.tower": "683bba487f22c6678d2bc7b4cb94af0e675ca6eaa2aadf867d6d84a1789a0ec9",
-                "host/script_native_watch_session.tower": "324b2fccfc54d117990224fb6e070144f086e78512cdcabb0027784c2df0bb6b",
-                "host/script_package.tower": "075d956c83e75bb4658700fad8f984479baf6cc4197f194ebcb468bca848ff5d",
-                "host/script_package_linux.tower": "bcd1e73e9ae5200f9ee685ad8cfbf50dcf85e8955defae9522853a73de37ad5d",
-                "host/script_watch_linux.tower": "3234a92ea4bef3ae14815f141edd872ca5382e13c0d1dfdee2c1de95cc401266",
-                "library/graphics/d3d12/descriptors.tower": "15b50fa8562a64869704bcd69d80af8d6a822d884ef1050161cd1ba60e545049",
-                "library/graphics/d3d12/gpu_commands.tower": "765250a94a9ae2001f6938ffc3507b0a3fb8376b3edae3fef5818fb6080cff92",
-                "library/graphics/d3d12/raw_commands.tower": "c730257256dd5cc8c4ba9dbef55fa5e86f77ef4e1a477c9b3b1fd1a1059c6415",
-                "library/graphics/gpu.tower": "8e0d41f3d99ad8a9d7686867ffa91416cfd68d4dbad08c897cd24e176509472c",
-                "library/graphics/gpu_readback.tower": "c21087792cfcbcf9e786ec118ff4eb57e79714f167fb60940a2c25e475ef6030",
-                "library/graphics/metal/gpu_commands_arm64.tower": "06080416d99e5a05ef3ecc2667b386b7ef20d45003b9b3a077222b08b9605bac",
-                "library/graphics/metal/raw_commands.tower": "c636a3035029e43beec867e29a97e0025758c6d23891cc12abff89f2e1213ede",
-                "library/graphics/providers/catalog.tower": "388728555c5d539934a93be59fc11b7c7e42d39c364f2467e4373ac4307e698c",
-                "library/graphics/providers/d3d12.tower": "d60426b7a776551d524f09321da7f50eab4a692fdbb0f937c8375999f150eeb8",
-                "library/graphics/providers/metal.tower": "ed945252c2bb96f915f67ea047f12ec0a3ee80b5916788e609b48080f39c6ff0",
-                "library/graphics/providers/vulkan.tower": "6ec8d6872899d5e56b81568d463ef9e3494ed3c27d4d67509b49276e3d8329ba",
-                "library/graphics/providers/webgpu_browser.tower": "3c4756087d0999ba60ce35fb44c904e9e06578be353cf9842d5fb2bc50078f67",
-                "library/graphics/providers/webgpu_native.tower": "e03aa090227208cfa25533075790fca78e545494c0d6e98252d218eea89173eb",
-                "library/graphics/vulkan/command_submission_types.tower": "0bb9254804a891bca4aae0595eb5fab7e74e764577372002fdad950ed8969d31",
-                "library/graphics/vulkan/counted_abi.tower": "919b4e21d392960b49f8930f78003cf18d122145dc3c3743a96c47cca79aeba3",
-                "library/graphics/vulkan/gpu_commands.tower": "3aa2c50e2a229808cf44079b525d4d8c9f15ff43d7e86d8f30338ea56543fa5f",
-                "library/graphics/vulkan/image_driver_types.tower": "24cf715c3f64941dc4044160c0ce4456083d1576d2b63cd79e05bd49e3c6cdfd",
-                "library/graphics/vulkan/image_lifecycle_types.tower": "5aecf3e978b3a1309e902b07dbb6fcbb30c2d5e238da27b010b108348352d285",
-                "library/graphics/vulkan/readback_abi.tower": "dbfb20217e845ee6a319ade4837fd91dcc61294d7896af93d4946550f4adad16",
-                "library/graphics/vulkan/shader_module.tower": "337a57bbbf4a994e2b98fcc5d47c2bdb9442b97b612bb62650f767f359aca082",
-                "library/graphics/vulkan/shader_module_types.tower": "15e459042425a665013a86c4c7db065f005d48e13db942de07889f1ca4440fe8",
-                "library/graphics/vulkan/upload_types.tower": "779a2c34529478975d3fef715afa1efd40a9a4b0f4149fc113f9b19c0c35c4f1",
-                "library/graphics/webgpu/gpu_commands.tower": "7f5c49ba992b33cb9814e7fdf8a579d4bbd48b2a7f3fb5992359f96efd7cd7d2",
-                "library/graphics/webgpu/raw_commands.tower": "be792b68d51a746ed923ec0cc15992f6b1fdd797396a10e41bc240aa4567c28f",
-                "library/graphics/webgpu/raw_device.tower": "53555a61c03023f70ff95193ac9d67bac56c86ac6d47ba7a3496844808ca1242",
-                "library/provider_constraint.tower": "e05716b64c0f1d6a03763e420c98e2edb00439a402a332e03e69d0cb33b527bc"
-              },
-              "observedHostedReceipt": {
-                "revision": "219f19c5b8ed0826153b688eb9428ed616c7c1d4",
-                "archiveSha256": "091f7f2c65b5e7a012bf90de9efc8bee43a75572129242a3f29652c41a5281ae"
-              },
-              "observedHostedRecipeSha256": "d0f1bf8cd73b0410568bc585223b7052f7a598f118d89c0dadedbbe048017a78",
-              "removedRecipeRows": [
-                "library/graphics/webgpu.tower"
-              ],
-              "editorCompilerBuild": "25 Tower objects and 3 reactors from the delivered project; previous Pages support archives and LLVM compiler",
-              "nativeWasmBuild": "WASI SDK 34, static and threaded reactors and script runtime, pinned predecessor 45cf8ad4",
-              "producerBootstrapSha256": "45cf8ad49f7f419825f096068183ea3b49ed9b865b6a8373621264d739926f3e",
-              "updatedAssets": {
-                "bedrock.tower": "98b34bc9ac22675431f275e48a97aab20f58dd38e5506426b6b968e3fd0e6dfa",
-                "compiler-build-worker.js": "0d98a8e2a330071d5962abb91e1d099b47705dfca685daa56b05b295c9179bae",
-                "compiler-build-worker.js.map": "01995305a34b5a38aaa31c3413c26bce7c221b05495c082791079d8c5adec16b",
-                "compiler/project.json": "59f45243fb52b49994bd11c6d27bb9ad191566c1fc65b3bf2e8dc5053afc55d8",
-                "examples.json": "bf1db58970f1029e229c58010008c1e8380eb452d6cc11ab47a846eede704ec9",
-                "execution-worker.js": "550fc2802c2b7bbee887dbbf611e01bf1826425ffa8b133b5b247b641ced110b",
-                "execution-worker.js.map": "0273bdc0bc0980dd08be6fe1c6fbb9c97f15ff71962f3f9b42f17a02d2551668",
-                "graphics-worker.js": "6b16ec8315c2593a42a917e641375fde6e0a89859705ed9106ff57a9e1186942",
-                "graphics-worker.js.map": "0732929cadbde64ae66f7652bcf77c6fab8a398901d573f4ede486e0553bef1e",
-                "language-worker.js": "eb2980bcf6dd9666c272e1d33fb095ce9cfa7426088570d5b3c77d8438ec16bf",
-                "language-worker.js.map": "0864fd2a9e6a327d0edd27a5c4112cb376668110c6a1872216a8047bbddff446",
-                "script_runtime.wasm": "d0331e5c1c1152f5667d28febf31927ffa986faade7a97486366b428c5bcd671",
-                "target-worker.js": "b1f7045274014b3518fcd74ba7204416e9dd2b47139b97b4188a47e6b34856be",
-                "target-worker.js.map": "da10a3c70d8f58eaa2eb1e8dc98da3320f65f79130f88115f747962ba2bbbc29",
-                "temporal-project-worker.js": "67d4b3fc70c290e337c31baa92d6f7782ab296086878d278f38689ddc87be9bb",
-                "temporal-project-worker.js.map": "23d088bb17454cf277d45af3c099f3a063c827e459f56bd3999a8241845e8fb5",
-                "tower-cross.wasm.gz": "b8990c20a1bb162530e4ce2d49ca63784d8a063f09410065b2f4e3896ad853f4",
-                "tower-llvm.wasm.gz": "1e58f5c724cdf68c9ca3d933a36ffe6a4fb322cef6245c0763d8347d5a00fc59",
-                "tower-threads.wasm": "9d077e2f62a8a642cddadca723ae4e9f0644d3edddee2c8fd4f8e560f66a9282",
-                "tower.wasm": "a9302da664cb31db77cb60ad85c8d253459e954b7bf10a3e7da0b02ea6cc528f",
-                "worker.js": "ea7ca19b60f805a77a2fd53dcea7edd704a022a0092f0663018cba02f41a57fb",
-                "worker.js.map": "0f58ea76cf5a7d2d35d138fd5546ee83b78e4a07f30284d465febb29a1dc0e35"
-              }
-            },
-            "sourceExecutionTrace": {
-              "candidate": true,
-              "sourceCommit": "8278883c4f1c8fefd63984ea8ad775bba563f761",
-              "sourceTree": "46fe86710f41881e28c939b7328eb86f876bb162",
-              "baseDeployment": "e0619e34cc7995014fdf8c5a10bdd1b0dc41c0f2",
-              "parentManifestSha256": "3650dc9a4caf42cf0df898ce7ce10048eb249493e2fea7350a1c0e8ac5ded3a3",
-              "compilerProjectSha256": "c416e346add58ec3e2821d52198341d1d980f02b88ca7ee027e66f5bb7f36df2",
-              "parentCompilerProjectSha256": "59f45243fb52b49994bd11c6d27bb9ad191566c1fc65b3bf2e8dc5053afc55d8",
-              "priorBuildReceiptPreserved": true,
-              "changedAssets": [
-                "app.js",
-                "app.js.map",
-                "compiler-build-worker.js",
-                "compiler-build-worker.js.map",
-                "compiler/project.json",
-                "execution-worker.js",
-                "execution-worker.js.map",
-                "index.html",
-                "language-worker.js",
-                "language-worker.js.map",
-                "script_runtime.wasm",
-                "style.css",
-                "target-worker.js",
-                "target-worker.js.map",
-                "tower-cross.wasm.gz",
-                "tower-llvm.wasm.gz",
-                "tower-threads.wasm",
-                "tower.wasm",
-                "worker.js",
-                "worker.js.map"
-              ]
-            },
-            "directWebGPUExecute": {
-              "sourceCommit": "0891e0dc39bbe041dd466dd2377e9ead4ddd60a8",
-              "baseDeployment": "d71bbbd78ca40b9399ca42cca190fd2e288a3cd1",
-              "baseManifestSha256": "4441d40aab6385c3a3bddde88483473e394bef274ad75335d4dcbadb334a34f4",
-              "updatedAssets": [
-                "app.js",
-                "app.js.map",
-                "execution-worker.js",
-                "execution-worker.js.map",
-                "graphics-worker.js",
-                "graphics-worker.js.map",
-                "library/graphics/providers/webgpu_browser.tower"
-              ],
-              "esbuild": "0.25.12"
-            },
-            "savedGpuProviderMigration": {
-              "sourceCommit": "b8581fe0197540504279bd0ab31ac4984c0948f8",
-              "baseDeployment": "e957769fa0b038d74df2e92fc5155efef8fad391",
-              "baseManifestSha256": "a7ed2248ed211ec818d563440856569d7657cd935a508741e15e3200e0b1f8ae",
-              "updatedAssets": [
-                "app.js",
-                "app.js.map"
-              ],
-              "esbuild": "0.25.12"
-            },
-            "platformProviderQualification": {
-              "assignment": "e6c6808e-f7f7-4db9-9e18-ec22ca4a9ab6",
-              "sourceCommit": "1059b18d14b5b3dc68c140319389962daf14caec",
-              "baseDeployment": "d71bbbd78ca40b9399ca42cca190fd2e288a3cd1",
-              "parentManifestSha256": "4441d40aab6385c3a3bddde88483473e394bef274ad75335d4dcbadb334a34f4",
-              "exactSourceControl": {
-                "compilerProjectSha256": "902ebc5ee9b8dadf010825b6b107bb4e38a640ffa59960164d01359e98addc21",
-                "files": 921,
-                "reactorRecipeBase": "45724efe",
-                "assetPackagerSha256": "a2325784609dfe4daa55597ad3776bc98233a607ea0a85fe1c931aaa449e3b37"
-              },
-              "integratedProject": {
-                "sourceCommit": "8278883c4f1c8fefd63984ea8ad775bba563f761",
-                "files": 923,
-                "sha256": "c416e346add58ec3e2821d52198341d1d980f02b88ca7ee027e66f5bb7f36df2"
-              },
-              "validation": {
-                "runtimeSupply": "d71bbbd78ca40b9399ca42cca190fd2e288a3cd1",
-                "browser": "Chromium 159.0.8154.6",
-                "adapter": "NVIDIA GeForce RTX 4070 Ti",
-                "driver": "595.99.02",
-                "desktopAndPixel7": [
-                  "graphics-projects.spec.mjs",
-                  "saved vertex edit after reload",
-                  "edited Windows descriptor import after reload",
-                  "static deployment verifier"
-                ],
-                "desktopCompiler": "edited compiler generation activated",
-                "isolatedProviderIr": [
-                  "d3d12",
-                  "metal",
-                  "vulkan",
-                  "webgpu_native",
-                  "webgpu_browser"
-                ]
-              }
-            },
-            "directWebGPUDescriptors": {
-              "sourceCommit": "fb656fe6dc24f019a04c8344e5320ec147ce98f7",
-              "baseDeployment": "660e15f2ae34695d0e8379eeb02fa95431089c4f",
-              "baseManifestSha256": "5ca1e3cb2754a2f97abe96be4c9fe30ba8201b261f7858defdba53afd154aac8",
-              "updatedAssets": [
-                "execution-worker.js",
-                "execution-worker.js.map",
-                "graphics-worker.js",
-                "graphics-worker.js.map",
-                "library/graphics/gpu.tower",
-                "library/graphics/providers/webgpu_browser.tower"
-              ],
-              "esbuild": "0.25.12"
-            },
-            "editorScriptClosure": {
-              "sourceCommit": "12e2467226309752f54c74df5b7f4faeb001d792",
-              "baseDeployment": "660e15f2ae34695d0e8379eeb02fa95431089c4f",
-              "updatedAssets": {
-                "app.js": "1ea4785471cfdd8207739edf9cfb397f13cfdc582babfdf2014f1dcbf0a441c8",
-                "app.js.map": "cd89044534ed8d2e457f075ec1f9e6100983ca57dc9d3c603024559d3dc76193",
-                "worker.js": "fafd6185deafdf391ca20297915c9de1beefa82cc1d1a3941fe8131ec25837d8",
-                "worker.js.map": "d68b29484ea0e154fd1ac81928e696fc57f3507a7824560ab899aad7e0da6e36"
-              }
-            },
-            "temporalFrameQualification": {
-              "assignment": "63c05e62-362d-46fe-8da5-26deb08b8e23",
-              "acceptedCommit": "9e268c672f7a8a754bda12915e0a77b2156d10b2",
-              "sourceCommit": "7214b2a8d3e93aa699ad796117bc2c643387fbcf",
-              "parentManifestSha256": "5ca1e3cb2754a2f97abe96be4c9fe30ba8201b261f7858defdba53afd154aac8",
-              "linuxArchiveSha256": "2e6aeb9e3e2ef0adcfa9792a7ffd3fe0a7b2adde7803b1d9e6487d77d08ddb5f",
-              "linuxManifestSha256": "7bcf5e076a8d782a6470a6124e27e8ea8e5e9014c933f12cad2f4bd8d73e5c45",
-              "linuxCompilerSha256": "caf9cca942d9c2fe09097667179aeac53f4df40335f8f56576d49fdb76e62d77",
-              "editedRecipeSha256": "2c6b32515c9abd07b99b9383c0062df3c321a8d4d5da0a031a3f71d45a57d3d9",
-              "authoredRows": 898,
-              "generatedRows": 26,
+            "firstEditObjects": {
+              "key": "f06960ec0c1fefd8d8ef6425752e7d260c96690a9b12f5510f9937e54ec33c42",
               "units": 25,
-              "nativeProfile": "tower.temporal.frame.v1",
-              "target": "x86_64-pc-linux-gnu",
-              "browserCheck": "edit and rebuild compiler source, verify three reactors",
-              "updatedAssets": [
-                "compiler/project.json",
-                "tower-llvm.wasm.gz",
-                "tower-cross.wasm.gz"
-              ]
-            },
-            "graphBranchEntry": {
-              "sourceCommit": "887fc8a1a28b985a7de51d4f6fa6432c0c907a56",
-              "baseDeployment": "3a1a626d8f52c80ab6b67950e9aee336d133928b",
-              "baseManifestSha256": "91b3d7562d4e974b046b53de1505fb7110be6a6ab7d32b57659f75bfd5e184ec",
-              "evidenceSha256": "57e566edf2729921a6ffe4dc610427519940af928b3dba98617b258003cd4535",
-              "updatedAssets": {
-                "app.js": "ad8b0f9eada02050e185c4015be4626cb078324a6280a00782e439a22430173b",
-                "app.js.map": "63e59a2db2a549a37db4f10cab01eede5e2bde86dd614e640ec696e217948c75",
-                "style.css": "330916ead4e4ebb111fee23b6a091b075c7f0dab99625ae9dde8904ab18646d1"
-              }
-            },
-            "stockStreamReplay": {
-              "assignment": "3384df2d-79ca-4b2d-aa22-19b2606d701a",
-              "phase": "Local candidate",
-              "parent": "ee0bc029fa3d8fadbbe38f7c89eceb78f60652a4",
-              "source": "ed45bf930a0d36fdcb998e3a786b95847a39b52d",
-              "tree": "31e54dc4feeccc82980565f449aaa631c3c92530",
-              "sourceFile": "2e33d65f05510a2af833de8421711449524e1b90d9b0181fb17e181f8df7ffa1",
-              "bootstrap": "022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688",
-              "project": "Single-file example:base64 through the unmodified build.mjs entry point and production Tower packager",
-              "unchangedBinaryInputs": {
-                "llvm": "33be37dd2b823f4a2ffdcf50f7a7af96b77d54e25591d855e2097755e344727a",
-                "cross": "c59fb32076819a0c8fc1d50a2ff44c353a0e5140ff12346e46d781062dd3e617",
-                "targetPacksBuildSource": "8279c1da77d48eb4a192c3c144d9fec6f049d4b4"
-              },
-              "recipe": "Existing reactor and support manifests with repository-owned portable compiler source and stream API exports. The editable portable reactor rebuilt with inherited LLVM and emitted identical admitted Foundation.",
-              "priorReceipts": "Preserved by name and revision. The new check covers the local stock replay, downloads, migration and sparse writes. Hosted release and ZIP remain separately owned.",
-              "changedAssets": {
-                "app.js": "e7971c832d1a6c968589548cdb8af2a9457b4459846379ab6351334f2bcfa5ce",
-                "app.js.map": "aedee26fc488e307e267ffc45671221b80e62e492acad1dff3d019aed6bdfa83",
-                "compiler-build-worker.js": "2500311321c773f1b057f30834080f7384e898c715563674de47876274785ad8",
-                "compiler-build-worker.js.map": "007fae8525afdcb1d5604310d789c8ae86827e7b15e264a01bc58671124818a0",
-                "compiler/project.json": "a6a0e56c7008197de307ff702b41e5763a345aaedc7d87a25fbd79a4916b0b29",
-                "examples.json": "1d220b795c71fb3457d3265ca076316e75068194af184d5916c09d91ba8df3e8",
-                "execution-worker.js": "b1e2980e7f5824f96540019655b4bd732590ff5e6bd323c18858b49331ebdddb",
-                "execution-worker.js.map": "54c1af0db32b522d2f6a71fecc715a399a9486b78ffe3973d8a8d12e823be376",
-                "graphics-worker.js": "c950bb18fb0f81ec9ff22831a37550afb857f5f2a58910d1d78dec814e83fe99",
-                "graphics-worker.js.map": "c4b4239255793ae5fd1cd7a2e9d0c76f45bda54ed5cc7be8b768c8a0dfd3d47a",
-                "language-worker.js": "68f7dec642f16bce83f98a263d8a30203595de1a3a11c914e6c2de1c5cc83f10",
-                "language-worker.js.map": "4d0286789e352717ae6b8b6f469d56eb1eadfd9127e2360f84f8b044649941ea",
-                "library/graphics/vulkan/readback_abi.tower": "f64f38fb9f61622c4198a186f1083148e5943ff6785d35dc11f896b898d3b180",
-                "script_runtime.wasm": "3d5990f57c5a2c2df34c53755a23430ca6061a752db2b5172cca19054d25e3ea",
-                "stream_history.wasm": "794ff42d07b93e02ec52effc69f2736e00d0854bd284f895bfe05ea975db1139",
-                "style.css": "a6d1e645151202a2590fe2c7e019f06a690b7af391202208e390e4f24ee0e1aa",
-                "target-worker.js": "faede65312fa28f23e12a6c4b90d5316e5504f657e26dd6e0992eaa90a8727ab",
-                "target-worker.js.map": "1848ddfad87c604b14121230fa7fb1bad916b080d16e109d4d91f0788ac732b6",
-                "temporal-project-worker.js": "2a5e19c3d5914d1bcb1513dabfe7a28907241c8edef22278483abe3781670887",
-                "temporal-project-worker.js.map": "ca550930f7decd8c8dca51a6c1f3e85a33667d03e9cccc2a0a9c82196d1c7582",
-                "tower-threads.wasm": "6b2418a91e9717a6ddbf2c6dc34122a1397d74c95fde093c35fb6fed98eb4a22",
-                "tower.wasm": "34b98bdfb808574b1a95d111f69ff92e6e3a5f74953b150c0ef04056ecdc4d91",
-                "worker.js": "7afbbd6ba1edd929246dd4d2c31197d91ea5f601591ca6ea7dec968858511b88",
-                "worker.js.map": "aaaf8f87ecef6d35d2c1a8663bfbd7ccda39e76f63cc0de66b52f23b6faaddb7"
-              }
-            },
-            "stockStreamCompilerCompatibility": {
-              "source": "acbb74b56baa72ac4608538df0516a16432ace6b",
-              "parent": "77d61c2eaf569482010678dff313bbff90b1beb3",
-              "compilerBuildSource": "ed45bf930a0d36fdcb998e3a786b95847a39b52d",
-              "changedAssets": {
-                "execution-worker.js": "65c10321bbe83777660e74e52636041dd69c05197d7c3f83eb5676a567d3559f",
-                "execution-worker.js.map": "1ddf5a3b1a562e10c042ded6620dee6975d3051c826a7c6451265f329cd20a3c"
-              },
-              "scope": "Optional frontend stream-formatting export and full-run status. Retains the validated reactors and the one-file project from the parent."
-            },
-            "liveCompilerVerification": {
-              "source": "4073e000ae4e199116a8b3d70e20e9e20c8594ef",
-              "parent": "31b0c967aa9d62f1a2426d5ecbf246358354981f",
-              "experiment": "dddfae32-dde8-4833-ba7f-224f6b2253e0",
-              "implementation": "3b0d41ff5",
-              "assetHashes": {
-                "app.js": "90eebc689af115b3168c8e69c347548332efe7f3b550e7eae95831b52edfc3f6",
-                "app.js.map": "279701b0a075535cb9d8ca36400d2bc5f647c6a34b35f4145b2313664b8d7f4a",
-                "compiler-build-worker.js": "f16d7884420744ccc2db498898b4e403a72d70bf99d0daf17801f9cc0d32385e",
-                "compiler-build-worker.js.map": "9bb0f9e5b5e1ba2f6e09a84077185bb1a2f2ab89ffd640caf5e237f0825fbbff"
-              },
-              "scope": "Merged frontend and build worker. The 925-file compiler recipe and reactors are inherited. A matching first-edit object index is pending a full release build."
-            },
-            "submittedFrameReadbacks": {
-              "sourceCommit": "520ed466d0a12823ca7d65e7c050c3982a005fed",
-              "baseDeployment": "59d2fe1eb9d3455bf9b06716f8e9e1dd64bed310",
-              "updatedAssets": {
-                "execution-worker.js": "b0ab01a7138d2b764803bd8428ef1644087b7410dd82fd60c94ef356dcf61e2a",
-                "execution-worker.js.map": "e91309bbf1e395d941dbdf0c45ddf90954e1f5906e0a45570dace51c05244770",
-                "graphics-worker.js": "6bde2d227b1cd48837b837775c4238c8639671dfc4bf99243e05dbe2e9223b54",
-                "graphics-worker.js.map": "70f53ea02f11d95d06ee6e4c5c51b7126222d57303391f4a204febc940f3190e"
-              }
-            },
-            "checkedTowerShaderStages": {
-              "userShaderLanguage": "Tower",
-              "archivedWgsl": "Recognized historical modules migrate on Open and IndexedDB restoration. Execute refuses remaining raw project shader files before shader-module creation or queue submission.",
-              "assignment": "95b2e936-1087-41a1-b634-f4b3d09c97d6",
-              "sourceCommit": "f4b36f6f93ff2b7d7e86a3865b3aceb42924e037",
-              "sourceTree": "fe6f6e35db19c836007d7c179776fdafc26e2cb0",
-              "compilerSourceCommit": "acbb74b56baa72ac4608538df0516a16432ace6b",
-              "baseDeployment": "75a477960f5d64fb37293131555bd9ed207e10b1",
-              "parentManifestSha256": "f8efc86de1089a090b558fb1ebca58f11f47067b60405697cf3bfa6ff6175463",
-              "producer": "40fd52a90ff99f2ff50b941ed6abd0de26f15be8",
-              "support": {
-                "compiler/support-cross-0.a.gz": "905fd700ca50ce27a4671aa6e6aaed973de1995e0bbe9730d9883a855269cd70",
-                "compiler/support-cross-1.a.gz": "5f09ec4b754a96f8d90d562148524342c436dc1902279e7fee499f277f5b8b93",
-                "compiler/support-cross-2.a.gz": "f48a64a003231d68feb9e622d88ebee05379e3c6f5d7b740099078915cc14ec0",
-                "compiler/support-cross-3.a.gz": "e40c062614fec8ae80ae64d991850709e6ed9c4d548818078e7a25ca82f988f4",
-                "compiler/support-cross-4.a.gz": "5feb098a91ae1d3d8b21688354eb70fcf1e88604be1a4d76a0047a457f2f2047",
-                "compiler/support-llvm-0.a.gz": "1293a97800ec683400207478e87673e26736bea5cdc3b52c2df92064e6f5fd89",
-                "compiler/support-llvm-1.a.gz": "c1bc5bd57c13c2d83269418a3cb4331b284cf0873c75877e0414636dbce22ed8",
-                "compiler/support-llvm-2.a.gz": "5c2d3eafb87c2c0067123a45f9a1ea0ea410e1c722e248591e5532adf3dcbad5",
-                "compiler/support-llvm-3.a.gz": "d88c239b76d0af5a6d00c23cff5a63e31e13a2c5a663ca800cf0efdf2eaf21fe",
-                "compiler/support-tower-0.a.gz": "7216dc812f75ede13f0ef78f803e1d98ec132537f4c995714f0cb4c59ef6ed5a"
-              },
-              "firstEditIndex": "277dc4bbb777d7ca81c87fba51104f6ad7513c8c27318c6869740c3fcedc480d",
-              "packagedWebGPU": {
-                "target": {
-                  "applicationTarget": "wasm32-unknown-unknown",
-                  "hostAbi": "webidl",
-                  "graphicsApi": "webgpu",
-                  "output": "wgsl",
-                  "compilerProfile": "tw_llvm_wgsl-v1"
-                },
-                "compilerSha256": "d9c6f91768515686626a5101a612955ae86914107910e67e4156066b97ae4fb3",
-                "compilerAssetSha256": "e5a44dd23d2e0c59fc339ff9a04754e7ca1666c379e0bf5ed925592d7443376a",
-                "modules": {
-                  "8a9a94ca3bb363ed95c3262f23208b480bf514312f23cc53311fb63be3396a10": "736716f109cba1ad85c4a9247cf2c47038b0988bfaf3e79a9e7b065d8eab6d2f",
-                  "0d1a2884fc0deeb161be6b92a89096e766092cf24c12f53181e8eac634918b99": "7a501aa9fa2459da56e024b0ef14f0d116b8ebc2c07db23e0b26da2ee38f4d4b",
-                  "eba30a3545399f04c06425a88c58c749e2b2803c8b71cc2a3a305281963e578e": "b31f59f4ceb2839d59506b40b34e30190cb45e19bafd934e9a3e9a4a7f233928",
-                  "5bd1df59fd57deaf49ec9ecff82ab391c16c024046c78e9f07fb37bb8fecc6d0": "d47e92985235193a828d473f32bbc431473ff6f0f7a03233d89a42bfaba5cda1"
-                },
-                "receiptAsset": "shader-receipts.json",
-                "receiptSha256": "ab1d71776e82e6dd03cb183d8c31b298db2c620667eb4db64e95d4e4884ef15e",
-                "catalogSha256": "2e8e948364f556990fafb973e62641e8074044295c20c4c79cad7cff004bc33f"
-              },
-              "frameReadbackSource": "22852e250ea9670dda35e73a71c040f3d41dd629"
+              "files": 932,
+              "indexSha256": "eae08d55c6ed2474bf311f20e7d0fae22ef64ef53023e195169f57b4f0415304",
+              "recipeSha256": "13c6f994881903d079bbf289271d13489cc5a287800ef6c4c7f65abd9602f282",
+              "workerSha256": "044f12cfa46d5ab6db917407eb100c4785e673c207d19f22065ad21e6905c90b",
+              "generatorSha256": "c7b8ac79882d7e5176a7a2b8d24c2a47eb88ee57d4b249374362e25007f44179"
             },
             "scriptProgramImage": {
               "asset": "script_program.json",
-              "sha256": "b869fbb25ec632e463f6c0ca3093bdb09a80512ef8da621f6e6fe7e67e848cdc",
-              "sourceCommit": "753dc99189b747f385335a1244f45c81c5980467",
-              "compilerSourceCommit": "acbb74b56baa72ac4608538df0516a16432ace6b",
-              "compilerSha256": "d9c6f91768515686626a5101a612955ae86914107910e67e4156066b97ae4fb3"
+              "sha256": "b9b850207ccf2bc57f6f5005342e843350d1056807d2d77eb552c5f6f6686bac",
+              "compilerSha256": "c7b8ac79882d7e5176a7a2b8d24c2a47eb88ee57d4b249374362e25007f44179"
             },
-            "firstEditObjects": {
-              "sourceCommit": "f4b36f6f93ff2b7d7e86a3865b3aceb42924e037",
-              "sourceTree": "fe6f6e35db19c836007d7c179776fdafc26e2cb0",
-              "baseDeployment": "ebd8821faf7cb4370dd4c8e00229589d2dd743a1",
-              "baseManifestSha256": "c3c08863ec524098c14c2e0b0d059eee2d389ed72c31b26186b13a3c71ac5cb4",
-              "fullArchiveSha256": "7770959ada8c8fde8b205015da009e617da5b85a35c048c3dbf0b8cd75af3bca",
-              "fullManifestSha256": "16336c4a40ab91337297d3d15dc0d989a79bf318bc973d02ad79ac95546f4c52",
-              "recipeSha256": "5b9e14d63fad8159e70368c9661fce27d92238998f3bcc9b92428bf31adbe573",
-              "workerSha256": "373e2e52ecbb6dd0f3639389032e8a9be3cb666a6247144acb3e1f6bb8a5c9dc",
-              "indexSha256": "277dc4bbb777d7ca81c87fba51104f6ad7513c8c27318c6869740c3fcedc480d",
-              "assetPackagerSha256": "c495e678fde3aecb5384863ad2ff462933ccf81102a5f8511e20bd29cb766586",
-              "bootstrapSha256": "022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688",
-              "workerStamp": "930b8714d800c7e01fc732521e6a2e65a5c155a8f3f11f8c1e762e5509c7437c",
-              "key": "f059d3215fdf95232d42c6cb4c035cd7ee0fc958d093d8be80fa768f54c4fce6",
-              "units": 25,
-              "files": 926,
-              "generatorSha256": "d9c6f91768515686626a5101a612955ae86914107910e67e4156066b97ae4fb3",
-              "objectBytes": 3633379,
-              "experiment": "c69a4683-e61c-45e1-9fa8-da9055c967f4",
-              "scope": "Independent ordinary full-package reproduction using the published compiler, recipe and support inputs.",
-              "qualification": {
-                "testBlob": "e73d927472c01f7cb2199bbc194371e070f9f08c",
-                "target": "wasm32-unknown-unknown",
-                "profiles": [
-                  "desktop",
-                  "mobile"
-                ],
-                "buildWorkers": 4,
-                "firstEditCompiledUnits": 2,
-                "forcedFullCompiledUnits": 25,
-                "startupObjectRequests": 0,
-                "commentStdout": "4\n",
-                "semanticStdout": "7\n",
-                "warmGeneration": 3,
-                "warmLinks": 0,
-                "warmVerificationReused": true
-              }
+            "packagedWebGPU": {
+              "receiptSha256": "400aec07ead308cc9a3b229aeff97b3b824b8e2a5069b815670c866fcdab0008",
+              "compilerSha256": "c7b8ac79882d7e5176a7a2b8d24c2a47eb88ee57d4b249374362e25007f44179"
             },
-            "guardedCompute": {
-              "assignment": "4cc61b3c-3dcf-47a2-9511-f42a5f9ff4ab",
-              "sourceCommit": "29c46cd31f701ce00d35aed5e37ef5dec650ef4f",
-              "baseDeployment": "707ded07a2387f6215dc64d6782bba46895aa5e6",
-              "parentManifestSha256": "045d44507cb99e3e7f4ec1741ac3ac9289c8cd602a107adc88c698575655aa48",
-              "workerSourceCommit": "f513f147cbe349820ed9eb1d68827d547eb73d4c",
-              "workerEvidenceSha256": "27a8dc8ea53d6e91259a389cd219619b9ef3a115d03ec7b3ce374743bfaa6808",
-              "updatedAssets": {
-                "app.js": "f61e87c6b6c8791d3a80613af337dd42c06a70db6cb55ee733ac6a0d9acf7aa9",
-                "app.js.map": "b66bce5b410a04053d4e51d706ac6042772ac777e85399047bdce18406f132e2",
-                "examples.json": "cc333ad247bffe3b8e95809c7902abc4141d245b21007383252c82643f1d1925",
-                "execution-worker.js": "89e1afb50e321520166a3ea4b69f603973a8b585a7aa3809db8f14d459707b5a",
-                "execution-worker.js.map": "f4554daab4c701f69311099def608fc5291965ba1cba6e7aecbbbb057cf0c3cd",
-                "graphics-worker.js": "3f02221934bc47ee7e23c79a16b0ccaa0c49d852cdf8224d12a4f38bcbd64843",
-                "graphics-worker.js.map": "3b44f24112062c17370e5ec53e6b715c4a80ffe7f4f56706ac65f25a4f76331d",
-                "library/graphics/gpu.tower": "c1f755fa60d1e973929bcd654ce1a8ccebb3eb7fb83718b426c1e91b52312d46",
-                "library/graphics/providers/webgpu_browser.tower": "e1cd6a6e08b6f853a34131a7e057041027140e5b31da56c607e3b51a6560109b",
-                "shader-receipts.json": "b178533e2e6826fd82c655d52c33eccc30f19a92d7cf0fd83a39d9473d2f1f84"
-              },
-              "packagedWebGPU": {
-                "target": {
-                  "applicationTarget": "wasm32-unknown-unknown",
-                  "hostAbi": "webidl",
-                  "graphicsApi": "webgpu",
-                  "output": "wgsl",
-                  "compilerProfile": "tw_llvm_wgsl-v1"
+            "priorDeploymentReceipt": {
+              "commit": "ab93e7eb7bec42ab8d755190a74e8ab3388126bf",
+              "manifestSha256": "ba2069f05e5acc02ea9402a17e0db1bacbd9ac2316a8c56b37a847226e7dcdca",
+              "provenance": {
+                "bootstrapSha256": "022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688",
+                "browserResourceUpdate": {
+                  "sourceCommit": "e240587f83b24db0ce5a27a7f49e8b49603d3ec7",
+                  "baseDeployment": "a367211ef9273c7aecbf190dc681dd3f352bafeb",
+                  "updatedAssets": {
+                    "compiler/project.json": "57069aed994ef40894b326835f853416284d771ddc9783ff4fede0d462864f0b",
+                    "script_runtime.wasm": "e2f7dee29b6c70bce3d10a8f3ea87482e670ab1f6aa334926a2e7b0561403635",
+                    "library/script_native_watch.tower": "6dff3abbceb7fb447258a969ef89a8b43102a54e30a287c5f69d3692a30445d1",
+                    "library/script_watch.tower": "794dc1d9a4caf011b5006986a5312c14916f9bbbeb8e5ee6c11bd1f79f851912",
+                    "library/temporal_history.tower": "a79c21f17d0f91f4c4e86a400e64d421e56ff009e3b30422aa8e5b74b8e9db27"
+                  }
                 },
-                "compilerSha256": "d9c6f91768515686626a5101a612955ae86914107910e67e4156066b97ae4fb3",
-                "compilerAssetSha256": "e5a44dd23d2e0c59fc339ff9a04754e7ca1666c379e0bf5ed925592d7443376a",
-                "modules": {
-                  "8d9f50d21cd63f128b303e39efc5a824ccfb9b02694319ca5647b901c48cffe3": "736716f109cba1ad85c4a9247cf2c47038b0988bfaf3e79a9e7b065d8eab6d2f",
-                  "fcfd206e67048cda7cc87d70f699534dafc62033208fe135bb3f8fdecfa7d045": "7a501aa9fa2459da56e024b0ef14f0d116b8ebc2c07db23e0b26da2ee38f4d4b",
-                  "8dc7fc104050c4bedf30290c5af7e555be168e5b471eaa65ec8d9ab66e292840": "b31f59f4ceb2839d59506b40b34e30190cb45e19bafd934e9a3e9a4a7f233928",
-                  "50853cecae58eb9b2d314fa3016ca86b24531d38e4f77b5d0fb561368c55ba31": "d47e92985235193a828d473f32bbc431473ff6f0f7a03233d89a42bfaba5cda1"
-                }
-              }
-            },
-            "stockGraphicsResultPanes": {
-              "sourceCommit": "5917eab0d4c15dc93050890fb3f2e350f0581911",
-              "workerSourceCommit": "30f1cb0cd05525a61410545922c465e4f9089f53",
-              "assignment": "3b991336-52e0-4293-899c-f893cb2b5cf3",
-              "baseDeployment": "73dd6a6249750d5b7ab3c79f1d2f923198e52408",
-              "qualifiedDeployment": "a838558c6e0f0f7406e9f5d13158932e51a0c3b1",
-              "parentManifestSha256": "49cf1a7b432bf017afa9576b06da5c7218e1a61236e9d48eef643c76401e744e",
-              "workerEvidenceSha256": "cd65654b4f523597746c887270a74f8a978a8528a024ea2e59f4c6a206e6dcc8",
-              "changedAssets": {
-                "app.js": "5ef3d358ed7630481e0304b85476b0fb385c84a12549b212578119154835cab9",
-                "app.js.map": "e3b5c9342ac2c91d6d492ff86f97eb7cbf4f0b23b7756676873fd8d146a32a19",
-                "style.css": "1bd49abf3df6b3aa88e3798aa361373effa2f564dfdbc8208873bb195db5e010"
-              }
-            },
-            "targetShaderPackages": {
-              "sourceCommit": "753dc99189b747f385335a1244f45c81c5980467",
-              "baseDeployment": "d46dd34baedf4f18ac81d0d6f6e12bfe6f8adaeb",
-              "parentManifestSha256": "821b6f74a21b5cb4c9ad2bb956334f4c69e18c7ee598a3e78b5c2d2cb2e7b6e6",
-              "priorScriptProgramImage": {
-                "asset": "script_program.json",
-                "sha256": "4c16d4fba7d6424f9e9f89d092cd25ccdc47fa7618e78e8eabc81188341a7e1b",
-                "sourceCommit": "927f99766a067e3fc3dac3e924464f994d86192e",
+                "buildSourceCommit": "acbb74b56baa72ac4608538df0516a16432ace6b",
+                "commonEditorQualification": {
+                  "commit": "c12df73871dcc7d925fe8e7e6d408948c490d636",
+                  "sourceCommit": "8279c1da77d48eb4a192c3c144d9fec6f049d4b4",
+                  "worker": "e26fe06d-45c3-48f4-8164-54b7caa74b57",
+                  "frozenProjectDelivery": {
+                    "asset": "compiler/project.json",
+                    "sha256": "45835e3247341255bd47796c3c49dc98fde4149b9c3a387336e7a5991f5e74be",
+                    "sourceCommit": "8279c1da77d48eb4a192c3c144d9fec6f049d4b4",
+                    "sourceTree": "11e43e24a314b580cdbec147051303c1489edeb8",
+                    "rows": 893,
+                    "rowLedgerSha256": "a920661862c6bde0d960e6ab6d7309d24c2ed9edbd1d02c92c8c734e1dbb8449"
+                  },
+                  "evidenceSha256": "066bc7e3aa559a5359cfd85fee8607e448b9bebc5215387decdd50b25f252cc8"
+                },
                 "compilerSourceCommit": "acbb74b56baa72ac4608538df0516a16432ace6b",
-                "compilerSha256": "d9c6f91768515686626a5101a612955ae86914107910e67e4156066b97ae4fb3"
-              },
-              "updatedAssets": {
-                "builtins.json": "4f05e7b1f9d1a6c9a482def2612919061d314e3421e04925ec697aa505fbfc84",
-                "library/graphics/shader_package.tower": "eba74145889680f4bdca4dd81da82177a3415f91715a650864961f3be4dc24e6",
-                "examples.json": "a2e20d5396a1d336592dffb232e1c3dc95e4924172ab1d8afdaa9768aee7904a",
-                "shader-receipts.json": "7ffab2194a65f6af1e9835b5c3efa1511cb46e55dca756327dab13d34185682f",
-                "script_program.json": "b869fbb25ec632e463f6c0ca3093bdb09a80512ef8da621f6e6fe7e67e848cdc"
-              },
-              "packagedWebGPU": {
-                "target": {
-                  "applicationTarget": "wasm32-unknown-unknown",
-                  "hostAbi": "webidl",
-                  "graphicsApi": "webgpu",
-                  "output": "wgsl",
-                  "compilerProfile": "tw_llvm_wgsl-v1"
+                "concurrentDeployment": {
+                  "commit": "d56700899098c72421a12ea6cd066c165d4d6f9e",
+                  "manifestSha256": "134b73c58980f42d63ddd260428975f166c089114d368909e2f005a439beaa41",
+                  "previousProject": "ebead825126e7a6f29604e1bac50afe698b6621872850bbab1bab48255b2783b",
+                  "downloadAssets": {
+                    "downloads/e21eb196-linux-x64.tar.gz": "138bdc4ebdb74e1240ca2a1c8fa1a6c1cb0882bb0a1f278f37426f0bd6adb895",
+                    "downloads/tower-vulkan-window-b111f81d-linux-x64.tar.gz": "811fca8f1d3d118c1fd9646460ae22fcb64358e4298e7297cff8aa1a99b4114d"
+                  },
+                  "editableRow": "backend/spirv_compute.tower",
+                  "editableRowSha256": "03eefb286023b5398a76a7c075909afe8710425c80b6f5dbbe4b7b72b79169c3",
+                  "webgpuPerspectiveVarying": {
+                    "sourceCommit": "e21eb19610cf1d3efd109e24bff557c8d814e0bb",
+                    "releaseCommit": "65239c748f1ee12aa8f15ec95014032e4b9978a8",
+                    "baseDeployment": "42407d2f54c088172a6829a6755188b76b071ee4",
+                    "compilerDownload": "downloads/e21eb196-linux-x64.tar.gz",
+                    "editableProjectSha256": "ebead825126e7a6f29604e1bac50afe698b6621872850bbab1bab48255b2783b",
+                    "editableSourceSha256": {
+                      "backend/spirv_compute.tower": "03eefb286023b5398a76a7c075909afe8710425c80b6f5dbbe4b7b72b79169c3"
+                    },
+                    "flatCanvasScriptSha256": "77b9b9e06f65b7a446ed42b81f18ac71ef09b287c1c98f0a73e6dff53f720817",
+                    "vertexSpirvSha256": "fc6e7255aec78c1d23dd93e13ae3cacd6e9cb5eac28a314650df3fee690f8ad7",
+                    "fragmentSpirvSha256": "42b2c8e137924f509b020c2133fcd9133a2542c00d205c6ad6179aee269f4094",
+                    "qualification": "53ba9431-d500-49c8-9788-6f22eb516f01"
+                  }
                 },
-                "compilerSha256": "d9c6f91768515686626a5101a612955ae86914107910e67e4156066b97ae4fb3",
-                "compilerAssetSha256": "e5a44dd23d2e0c59fc339ff9a04754e7ca1666c379e0bf5ed925592d7443376a",
-                "modules": {
-                  "d310128c743eca3e792f460da363f9619d5c56fd9de522d629a6edae85bb1aed": "736716f109cba1ad85c4a9247cf2c47038b0988bfaf3e79a9e7b065d8eab6d2f",
-                  "c34f972b167df31789bf2372ae1da7a16e9d21740b148658ded5ac4c96e00876": "7a501aa9fa2459da56e024b0ef14f0d116b8ebc2c07db23e0b26da2ee38f4d4b",
-                  "ff4aa5f9742eb1a26c94ad16e0f25f3165180843690fdc4a6a927ce76a6a1f94": "b31f59f4ceb2839d59506b40b34e30190cb45e19bafd934e9a3e9a4a7f233928",
-                  "c6432136d12c2fef207f498f420639aee41c0936349fa8bc924d8b694a437a84": "d47e92985235193a828d473f32bbc431473ff6f0f7a03233d89a42bfaba5cda1"
+                "crossCompilerSourceCommit": "acbb74b56baa72ac4608538df0516a16432ace6b",
+                "distributionSourceCommit": "f4b36f6f93ff2b7d7e86a3865b3aceb42924e037",
+                "distributionSourceTree": "fe6f6e35db19c836007d7c179776fdafc26e2cb0",
+                "exampleDelivery": {
+                  "asset": "examples.json",
+                  "sha256": "2e8e948364f556990fafb973e62641e8074044295c20c4c79cad7cff004bc33f",
+                  "sourceCommit": "f4b36f6f93ff2b7d7e86a3865b3aceb42924e037",
+                  "previousDeployment": "75a477960f5d64fb37293131555bd9ed207e10b1"
+                },
+                "installedReleaseInputsSha256": "4ae471f9885ac5bb388c31a15b2baed235b90ba321c80844e5965b0ae4123435",
+                "linuxCompilerSource": "841e48e5e4ec1ff6ebf47d52a07efc0cf9a34415",
+                "linuxInstallerCommit": "8a7713ebbbd71930c2512bc375d4c51b7721d0ac",
+                "linuxPackageCommit": "fb0f85deaeac4123c2f3d191312d30837c33766a",
+                "llvmCompilerSourceCommit": "acbb74b56baa72ac4608538df0516a16432ace6b",
+                "packagerBootstrapSha256": "022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688",
+                "packagerBuildSourceCommit": "755e8a2cbd426e9e62c7ad8590fca0f7b1e59e06",
+                "packagerSha256": "27fdbc75949fec835e88db0608bdfa642ebe17b0c6f634d6ff107a67dcc0c35f",
+                "perspectiveEditor": {
+                  "sourceCommit": "526186e7aeefba79327af920bc7b87ac421b9daf",
+                  "sourceTree": "29dcc2d917a368562d5972daa860b5efbc07d104",
+                  "parentPages": "3aca22399d4f8b11bcdd6e692e7504449566a935",
+                  "testedDeployment": "4bbbf9daff0c8ce53abae9c4b7ff6361640a3076",
+                  "concurrentDeployment": "e00e2f1fdb9adcc2bd01f17e289b26672f1ea431",
+                  "examplesSha256": "85e303f77ccaf9b673d32b3f80cbce5789bacfb2ab9f38c1a5a60330208e4d61"
+                },
+                "portableCompilerSourceCommit": "927f99766a067e3fc3dac3e924464f994d86192e",
+                "previousDeployment": "75a477960f5d64fb37293131555bd9ed207e10b1",
+                "priorProjectDelivery": {
+                  "asset": "compiler/project.json",
+                  "sha256": "2c6b32515c9abd07b99b9383c0062df3c321a8d4d5da0a031a3f71d45a57d3d9",
+                  "sourceCommit": "7214b2a8d3e93aa699ad796117bc2c643387fbcf",
+                  "sourceTree": "21fb65051d34ed7751980327f212cf9c96e78095",
+                  "rows": 924,
+                  "baseDeployment": "660e15f2ae34695d0e8379eeb02fa95431089c4f",
+                  "priorProjectSourceCommit": "8278883c4f1c8fefd63984ea8ad775bba563f761"
+                },
+                "projectDelivery": {
+                  "asset": "compiler/project.json",
+                  "sha256": "5b9e14d63fad8159e70368c9661fce27d92238998f3bcc9b92428bf31adbe573",
+                  "sourceCommit": "acbb74b56baa72ac4608538df0516a16432ace6b",
+                  "sourceTree": "39912e50d5923bb4d7c7dd7d2fcd5747ece37cbc",
+                  "rows": 926,
+                  "baseDeployment": "75a477960f5d64fb37293131555bd9ed207e10b1",
+                  "priorProjectSourceCommit": "7214b2a8d3e93aa699ad796117bc2c643387fbcf"
+                },
+                "projectPackagerBuildSourceCommit": "acbb74b56baa72ac4608538df0516a16432ace6b",
+                "projectPackagerSha256": "6b94ce2ce4b55f5105ed53bb5289bfc244ae0f1f91b6e69480648a431b95c48a",
+                "projectPackagerSourceCommit": "acbb74b56baa72ac4608538df0516a16432ace6b",
+                "projectSourceCommit": "acbb74b56baa72ac4608538df0516a16432ace6b",
+                "releaseImages": {
+                  "tower.wasm": {
+                    "asset": "tower.wasm",
+                    "assetBytes": 1773851,
+                    "assetSha256": "0e1dad4be7e222b53b682d47f4ece77995f7d1f0e3c57144e5c3ba0199fc1ab6",
+                    "rawBytes": 1773851,
+                    "rawSha256": "0e1dad4be7e222b53b682d47f4ece77995f7d1f0e3c57144e5c3ba0199fc1ab6",
+                    "sourceCommit": "927f99766a067e3fc3dac3e924464f994d86192e",
+                    "sourceTree": "5162edd837958897c9404f33d671fa08b48db2cc",
+                    "baseDeployment": "75a477960f5d64fb37293131555bd9ed207e10b1"
+                  },
+                  "tower-threads.wasm": {
+                    "asset": "tower-threads.wasm",
+                    "assetBytes": 1848163,
+                    "assetSha256": "01d538d93af591f01e7567e18694f25f28f31c75fbf9a8872e283117d1f37c4b",
+                    "rawBytes": 1848163,
+                    "rawSha256": "01d538d93af591f01e7567e18694f25f28f31c75fbf9a8872e283117d1f37c4b",
+                    "sourceCommit": "927f99766a067e3fc3dac3e924464f994d86192e",
+                    "sourceTree": "5162edd837958897c9404f33d671fa08b48db2cc",
+                    "baseDeployment": "75a477960f5d64fb37293131555bd9ed207e10b1"
+                  },
+                  "tower-llvm.wasm": {
+                    "asset": "tower-llvm.wasm.gz",
+                    "assetBytes": 12832113,
+                    "assetSha256": "e5a44dd23d2e0c59fc339ff9a04754e7ca1666c379e0bf5ed925592d7443376a",
+                    "rawBytes": 35532081,
+                    "rawSha256": "d9c6f91768515686626a5101a612955ae86914107910e67e4156066b97ae4fb3",
+                    "sourceCommit": "acbb74b56baa72ac4608538df0516a16432ace6b",
+                    "sourceTree": "39912e50d5923bb4d7c7dd7d2fcd5747ece37cbc",
+                    "baseDeployment": "75a477960f5d64fb37293131555bd9ed207e10b1",
+                    "compilerProjectSha256": "5b9e14d63fad8159e70368c9661fce27d92238998f3bcc9b92428bf31adbe573"
+                  },
+                  "tower-cross.wasm": {
+                    "asset": "tower-cross.wasm.gz",
+                    "assetBytes": 17727337,
+                    "assetSha256": "aca96bed3cf74a5198185f64717b46d11fb75f18790a1ff758209200be1fc35c",
+                    "rawBytes": 56687262,
+                    "rawSha256": "abf062836c86880341ff91e45e2790039cd8ce199b84fc5cd55e44d1dfef0494",
+                    "sourceCommit": "acbb74b56baa72ac4608538df0516a16432ace6b",
+                    "sourceTree": "39912e50d5923bb4d7c7dd7d2fcd5747ece37cbc",
+                    "baseDeployment": "75a477960f5d64fb37293131555bd9ed207e10b1",
+                    "compilerProjectSha256": "5b9e14d63fad8159e70368c9661fce27d92238998f3bcc9b92428bf31adbe573"
+                  },
+                  "script_watch.wasm": {
+                    "asset": "script_watch.wasm",
+                    "assetBytes": 16345,
+                    "assetSha256": "80b7cc3068498d672a36f755215edca5b57c2e071f717f05cb509c1d262801be",
+                    "rawBytes": 16345,
+                    "rawSha256": "80b7cc3068498d672a36f755215edca5b57c2e071f717f05cb509c1d262801be",
+                    "sourceCommit": "927f99766a067e3fc3dac3e924464f994d86192e",
+                    "sourceTree": "5162edd837958897c9404f33d671fa08b48db2cc",
+                    "baseDeployment": "75a477960f5d64fb37293131555bd9ed207e10b1"
+                  },
+                  "script_runtime.wasm": {
+                    "asset": "script_runtime.wasm",
+                    "assetBytes": 1804163,
+                    "assetSha256": "e8d698014dbbb0685d92a40213267d9b65c136edabc4a1617329f36611a992ab",
+                    "rawBytes": 1804163,
+                    "rawSha256": "e8d698014dbbb0685d92a40213267d9b65c136edabc4a1617329f36611a992ab",
+                    "sourceCommit": "927f99766a067e3fc3dac3e924464f994d86192e",
+                    "sourceTree": "5162edd837958897c9404f33d671fa08b48db2cc",
+                    "baseDeployment": "75a477960f5d64fb37293131555bd9ed207e10b1"
+                  },
+                  "stream_history.wasm": {
+                    "asset": "stream_history.wasm",
+                    "assetBytes": 6826,
+                    "assetSha256": "794ff42d07b93e02ec52effc69f2736e00d0854bd284f895bfe05ea975db1139",
+                    "rawBytes": 6826,
+                    "rawSha256": "794ff42d07b93e02ec52effc69f2736e00d0854bd284f895bfe05ea975db1139",
+                    "sourceCommit": "927f99766a067e3fc3dac3e924464f994d86192e",
+                    "sourceTree": "5162edd837958897c9404f33d671fa08b48db2cc",
+                    "baseDeployment": "75a477960f5d64fb37293131555bd9ed207e10b1"
+                  }
+                },
+                "resourceSourceCommit": "f4b36f6f93ff2b7d7e86a3865b3aceb42924e037",
+                "scaledSmoothFragment": {
+                  "sourceCommit": "f55396ed4cf8e3c8f16841c8dba674942514d885",
+                  "releaseCommit": "3ff0a94fe91cf9e4b4e258d53238f3323c2b6a53",
+                  "baseDeployment": "3aca22399d4f8b11bcdd6e692e7504449566a935",
+                  "compilerDownload": "downloads/f55396ed-linux-x64.tar.gz",
+                  "editableProjectSha256": "624f29ce49baf9b4a3d57c240fc59798ac7ad3eeac8d95d80aacce7a9f2590e7",
+                  "editableSourceSha256": {
+                    "backend/spirv_compute.tower": "343c15a90a65392421a1cc4fd900bbf2a369c11273dea5351673c4c73ba10a8b"
+                  },
+                  "fragmentSpirvSha256": "18f4417fad3cdbed996c24446a2ccfaa09f8b6bc1744e937b2a72a5653f8d286",
+                  "qualification": "5428ac6c-822c-4025-96c3-86a5881b38c1"
+                },
+                "sourceCommit": "f4b36f6f93ff2b7d7e86a3865b3aceb42924e037",
+                "sourceTree": "fe6f6e35db19c836007d7c179776fdafc26e2cb0",
+                "targetPackBuildSourceCommit": "8279c1da77d48eb4a192c3c144d9fec6f049d4b4",
+                "targetPackSourceCommit": "8279c1da77d48eb4a192c3c144d9fec6f049d4b4",
+                "targetPackagerSha256": "b1ed9d28804bfd6175013aebba69581293fcbcd82968425a3001f7875acf71b7",
+                "threadedCompilerSourceCommit": "927f99766a067e3fc3dac3e924464f994d86192e",
+                "uiBuildSourceCommit": "f4b36f6f93ff2b7d7e86a3865b3aceb42924e037",
+                "uiSourceCommit": "f4b36f6f93ff2b7d7e86a3865b3aceb42924e037",
+                "webgpuPerspectiveExample": {
+                  "sourceCommit": "55ef8ad752ea805ba4aac89cef982a6f48fb5450",
+                  "integratedMain": "04ac3d18b8ad80ae77ce1d3bf5e72c8980d18ee5",
+                  "shaderCompilerSource": "e21eb19610cf1d3efd109e24bff557c8d814e0bb",
+                  "previousDeployment": "84f650fa30d0db689c4c0bf69a4c7d5bceddb667",
+                  "packagerSha256": "3432fcad5f2741b89797aaf91a932c86e510982d0ded071b105cd9691bad9b87",
+                  "evidenceSha256": "2916ececdad3dd315b1278c190473f992bebeb55cd9dc610af30ef16991b440e",
+                  "assets": [
+                    "index.html",
+                    "shader_perspective/colors.bin",
+                    "shader_perspective/fragment.wgsl",
+                    "shader_perspective/index.html",
+                    "shader_perspective/page.mjs",
+                    "shader_perspective/positions.bin",
+                    "shader_perspective/presentation.mjs",
+                    "shader_perspective/vertex.wgsl",
+                    "shader_vertex_color/colors.bin",
+                    "shader_vertex_color/fragment.wgsl",
+                    "shader_vertex_color/index.html",
+                    "shader_vertex_color/page.mjs",
+                    "shader_vertex_color/positions.bin",
+                    "shader_vertex_color/presentation.mjs",
+                    "shader_vertex_color/vertex.wgsl"
+                  ]
+                },
+                "compilerBatchRebuild": {
+                  "sourceCommit": "b57f77eabe4460de5fcbe1744ecc9306f04abc90",
+                  "sourceTree": "ff9445fefb45466c6526d14fbd52f8f00f57d891",
+                  "baseDeployment": "5e213ef8f1f3087a3e6869406b6e38583800e98a",
+                  "esbuild": "0.25.12",
+                  "measuredProjectSha256": "624f29ce49baf9b4a3d57c240fc59798ac7ad3eeac8d95d80aacce7a9f2590e7",
+                  "workerSha256": "060b67a62f300e3aa84ffccffc7a933fb638c8ea1249aece04f05409a0c7be45",
+                  "assets": {
+                    "temporal-project-worker.js": "817b4d89c0575ede9db1c042c12ecb89a127da829fd40461cb746c73a3988f73",
+                    "compiler-build-worker.js.map": "4b1596d17c0b0879dfa7fd1081146f3bac2cece0c852778dc77d797beaf34206",
+                    "compiler-build-worker.js": "060b67a62f300e3aa84ffccffc7a933fb638c8ea1249aece04f05409a0c7be45",
+                    "execution-worker.js.map": "26ad500645d2ffe447ab063279a26b2db1a220b1a45272cbba38da413796a303",
+                    "execution-worker.js": "c0f523ebfb9d2e43c31d525f7699f548345b28c476cd1ded1311b925a5194ccb",
+                    "graphics-worker.js.map": "2c776d6dcfdcbd3a21da23db0827b1890c51ebed5414df747bbd0e30f13280b0",
+                    "graphics-worker.js": "e94a676689b634803f2f8f07e9f495e5ba0b761cb0e5e1217f1fba01a5ee762f",
+                    "target-worker.js.map": "cbf97634a3be2e88b9940cdc8264bc071fc534d23bed608f87975ab91716a848",
+                    "target-worker.js": "cd50ab44a23cefb6734c24ef1e6a57a8ab96a112f644b69aadf8696e5d4fd8f8",
+                    "temporal-project-worker.js.map": "bca62c826b998aced24f94be161fe7012204d959f6093be6894a5edce5f3879f"
+                  }
+                },
+                "checkedFragmentFactors": {
+                  "qualification": "5fb59952-ac83-472a-94d1-d2d5baff0b27",
+                  "baseDeployment": "330e869b88f2a1800386663e7b6f83d538e3a3de",
+                  "releaseCommit": "36ea17e8b1ea1f1488af09f42fdf4bf638fff9fd",
+                  "compilerDownload": "downloads/bb8ff1d4-linux-x64.tar.gz",
+                  "editableBackendSha256": "de74a115d86407b80a2182f0fb727f7109299ebfa2b97b4146bac05510707b28",
+                  "quarterSpirvSha256": "94d9646d31f52b1c86936afd4f80cb4dfac07e6f9f447327ff5a34cbe5657b0c",
+                  "threeQuarterSpirvSha256": "79d06d1dc93a4795f6d5832af1a864aad3f8874228284072a07027416b8c452c"
+                },
+                "checkedFragmentOffsets": {
+                  "qualification": "90f75e0a-0e90-4667-b710-a2188fed0d58",
+                  "baseDeployment": "9fe8dffc413c0042807c78f13bc4cb0b5485b552",
+                  "releaseCommit": "4d0bca3b72d0ab4fa0d8621eb540e1bfa0fa1fa8",
+                  "compilerDownload": "downloads/cbc2c6a0-linux-x64.tar.gz",
+                  "editableBackendSha256": "38a1bd90aa520e17da6c7fbf35d0494dd8569b49378d1fb7f6765d5154f37969",
+                  "offsetSpirvSha256": "881cb2cfc4e44bb6b685afde279dd95cc429bfa7dbd1c4a3c06310594f98efe5",
+                  "zeroOffsetSpirvSha256": "ef4f4ec29dd7d853138861a19735f37bf354b33a8b5bb59bb0b75fb2a0cf1729"
+                },
+                "graphicsFailureDiagnostics": {
+                  "sourceCommit": "e1fd613bfb26ba780f7914b157e82332b4fb7fe2",
+                  "previousDeployment": "64768a73d6a95344ac19cf980b6e0b950f5c5c37",
+                  "qualification": "9f5ae56c-ca15-5148-947a-d5af46ebee79",
+                  "evidenceSha256": "47b92276dc3ed8019e5e1dced1a646c6d6c135fbe464fcbaf83c5a7414ad3524",
+                  "appSha256": "9176e95de1a68370dc3f3806d883fb5600f22d562fda51bc2f6a576e9d8470bd"
+                },
+                "sizedSnapshot": {
+                  "baseDeployment": "5385fde320ed518af3fa01b5ab5af97233878c3b",
+                  "baseManifestSha256": "b7f7a698c702317c77ad059c7c0d7e943716727e226e09ca946212b3bdb601c1",
+                  "priorProjectDelivery": {
+                    "asset": "compiler/project.json",
+                    "sha256": "9a8afbe3d4d1d6e64eb9b74809e71f8adf5a2dd40a4e48fc0da52e335305a7f7",
+                    "sourceCommit": "cbc2c6a0b42d33f5958030ef497e79cdb4f220d1",
+                    "sourceTree": "ee3bd438c6846650f9e6b0cc81053634f0aa146b",
+                    "rows": 894,
+                    "changedRow": "backend/spirv_compute.tower",
+                    "baseDeployment": "9fe8dffc413c0042807c78f13bc4cb0b5485b552",
+                    "priorProjectSourceCommit": "bb8ff1d45efaa8ac37dc4dd78da8fc69dddaf80a"
+                  },
+                  "sourceCommit": "88a98ff1cff0ffbefea2ca77e0fd4949792cce66",
+                  "sourceTree": "ea580098e6b2ae3559511c44618eeed761c4cf79",
+                  "archive": "downloads/88a98ff1-linux-x64.tar.gz",
+                  "developmentBootstrapSha256": "45cf8ad49f7f419825f096068183ea3b49ed9b865b6a8373621264d739926f3e"
+                },
+                "objectLookupTrace": {
+                  "sourceCommit": "f21d672f3961bd7fa747e70f5fff14890334e066",
+                  "sourceTree": "44e3c68d699f70659f0af98b16363e34073dcd8c",
+                  "baseDeployment": "7248db2deddd416c837bc88922ec5b1aafa8665a",
+                  "baseManifestSha256": "c92c8b5423aa000129696c238ddd53fe1d23e1d5b3ad94d9a43c7110a2441251",
+                  "priorProjectDelivery": {
+                    "asset": "compiler/project.json",
+                    "sha256": "eac2ff26949f4ae2e251b7b2125c77d7c1d1b055273d203857adc819c657f96c",
+                    "sourceCommit": "88a98ff1cff0ffbefea2ca77e0fd4949792cce66",
+                    "sourceTree": "ea580098e6b2ae3559511c44618eeed761c4cf79",
+                    "rows": 895,
+                    "updatedRows": [
+                      "backend/frame_region_value.tower",
+                      "backend/temporal_scalar.tower",
+                      "compiler/frontend_modules.tower",
+                      "compiler/units/backend_native_linux.tower",
+                      "host/script_inputs.tower",
+                      "host/script_native_linux.tower",
+                      "host/script_native_watch_pair.tower",
+                      "host/script_resolver.tower"
+                    ],
+                    "baseDeployment": "5385fde320ed518af3fa01b5ab5af97233878c3b",
+                    "priorProjectSourceCommit": "cbc2c6a0b42d33f5958030ef497e79cdb4f220d1"
+                  },
+                  "workerSha256": "97a7d99cf49d0881351ffe81d0fa27d62eaeb1f26c1e36909436f6dcaf082e5e",
+                  "mapSha256": "348c39b9fe3faa1b8f2cccf6e94f2ce91d36b82cc5f9ead557b453a92adc7c6d",
+                  "evidenceSha256": "a2afe9496245280e94919f7a02075bbac72e66dc4fa2646afae7759b84247f53",
+                  "qualification": "cba357b9-328c-59fd-a88c-4cc6082c1881",
+                  "archive": "downloads/f21d672f-linux-x64.tar.gz"
+                },
+                "checkedWebgpuFragmentOffsets": {
+                  "baseDeployment": "eb6cc91b02ae3be5709f9119b7877a3da3eda33e",
+                  "sourceCommit": "c560df41a5e97212c03c05b93e1e9c1f9cb41cea",
+                  "releaseCommit": "ade8779c35d3c6567254160ca216c2fbf1d1faaa",
+                  "compilerDownload": "downloads/c560df41-linux-x64.tar.gz",
+                  "developmentManifestSha256": "67e0f544bcd9b5e1531e2f8aa2b0d418b93e4271ba0307ab780e4021035f203c",
+                  "editableBackendSha256": "c7ac3b1193fad123aa0d7f0af8704b87174da806f73a44104ef682992222e61d",
+                  "qualification": "47207158-4f5a-4c1b-9daf-a1b123b37c99",
+                  "offsetSpirvSha256": "881cb2cfc4e44bb6b685afde279dd95cc429bfa7dbd1c4a3c06310594f98efe5",
+                  "zeroOffsetSpirvSha256": "ef4f4ec29dd7d853138861a19735f37bf354b33a8b5bb59bb0b75fb2a0cf1729",
+                  "priorProjectDelivery": {
+                    "asset": "compiler/project.json",
+                    "sha256": "c19eb0fe7b11c5cf3689aabd163fc623049a694dc301e0ef8f9ac02148de8b14",
+                    "sourceCommit": "f21d672f3961bd7fa747e70f5fff14890334e066",
+                    "sourceTree": "44e3c68d699f70659f0af98b16363e34073dcd8c",
+                    "rows": 895,
+                    "updatedRows": [
+                      "compiler/frontend_modules.tower"
+                    ],
+                    "baseDeployment": "7248db2deddd416c837bc88922ec5b1aafa8665a",
+                    "priorProjectSourceCommit": "88a98ff1cff0ffbefea2ca77e0fd4949792cce66"
+                  },
+                  "editableProjectSourceCommit": "883df8eb5d26a5e6fc3f3ad176ad2ad768ebfb00"
+                },
+                "isolationNavigation": {
+                  "sourceCommit": "d81de244414c9ec38b0ce44905ea2d464e54bea9",
+                  "baseDeployment": "0c1cd6013573f0afda2a00036fae5e7ffcf2578a",
+                  "updatedAssets": {
+                    "index.html": "003e06c6cca7e3f8ba5fa745e2bff1709bda12e28de44a29d0644612026629ec",
+                    "app.js": "d71e6e92ad935e7fc65409b7cbe4602f28454007436f408ca0387da9c507b3e3",
+                    "app.js.map": "6da1663965da48edf94bc9706d004ac81024ae9c04b8eb532fec3bb8c6a3e287"
+                  }
+                },
+                "scriptInputOverlap": {
+                  "sourceCommit": "2a07c27b2267114e937a57e92e580f1c50a94ce7",
+                  "baseDeployment": "29d37fdf8dfbc81034b2292bc983f9e9852263ad",
+                  "evidenceSha256": "9f66fb2ee2e9088d6179380547fec9b89e93848c18acac247496835bede02374",
+                  "updatedAssets": {
+                    "app.js": "d3f755ab0cfed900ced09d4093ced21e9e584a67f715cfa089dcfdbfe40cb466",
+                    "app.js.map": "9face05f1c862eafd199231b2544b10b00e5e4e24b5c9f14b1f766834f404c79",
+                    "worker.js": "a55c89c95ac1a4bba019f05d92da5a841ca7eaa2809b81ba1e1cb848bcaba860",
+                    "worker.js.map": "668cb4eb0c81d9ee2c9d5baf4ac81dac7af5b35e2fe959fc206831228b172179",
+                    "execution-worker.js": "2a3d59a0dcd1e105664686a85116b1d645037c5a8aacc494fbc211508b6fd53f",
+                    "execution-worker.js.map": "00f3637e8f8356e79f471957da7671099785ad2c31c7828f5025131833078d2f",
+                    "language-worker.js": "e16682f2fdd2f346b8293f29164ce7e2bb392e975285d1e6f5a7990ea3904447"
+                  }
+                },
+                "gpuExampleDistribution": {
+                  "sourceCommit": "d5b14635440a12964a3920a13c84f91b643e2deb",
+                  "baseDeployment": "b3312dc744e2fcb3d68092e61e9cb2f80f15f63d",
+                  "updatedAssets": [
+                    "app.js",
+                    "app.js.map",
+                    "builtins.json",
+                    "compiler-build-worker.js",
+                    "compiler-build-worker.js.map",
+                    "examples.json",
+                    "execution-worker.js",
+                    "execution-worker.js.map",
+                    "graphics-worker.js",
+                    "graphics-worker.js.map",
+                    "kinmen-build.json",
+                    "language-worker.js",
+                    "language-worker.js.map",
+                    "library/graphics/gpu.tower",
+                    "library/graphics/gpu_readback.tower",
+                    "target-worker.js",
+                    "target-worker.js.map",
+                    "temporal-project-worker.js",
+                    "temporal-project-worker.js.map",
+                    "worker.js",
+                    "worker.js.map"
+                  ],
+                  "retiredAssets": [
+                    "shader_perspective/colors.bin",
+                    "shader_perspective/fragment.wgsl",
+                    "shader_perspective/index.html",
+                    "shader_perspective/page.mjs",
+                    "shader_perspective/positions.bin",
+                    "shader_perspective/presentation.mjs",
+                    "shader_perspective/vertex.wgsl",
+                    "shader_vertex_color/colors.bin",
+                    "shader_vertex_color/fragment.wgsl",
+                    "shader_vertex_color/index.html",
+                    "shader_vertex_color/page.mjs",
+                    "shader_vertex_color/positions.bin",
+                    "shader_vertex_color/presentation.mjs",
+                    "shader_vertex_color/vertex.wgsl"
+                  ]
+                },
+                "scriptInputRefusal": {
+                  "sourceCommit": "41244fa15e30482d88e211f2b5283c540970f744",
+                  "baseDeployment": "1859fdc287f66d57687733d134176a919c9aadba",
+                  "evidenceSha256": "feef34240251adc0272a8e22836a36488902528214b892932925e6dec900f24a",
+                  "updatedAssets": {
+                    "worker.js": "338d39148b49121a5df7accd24448e6fcafd16a9da9ecd89a288096358b40c31",
+                    "worker.js.map": "5655f184e7aca99c857a2921d6d8f733e5fd4f90080243d5c59b1eb91874b00e"
+                  }
+                },
+                "retiredGraphicsImports": {
+                  "sourceCommit": "555fc83ee6976786c8915ce32c956e9ce5881745",
+                  "baseDeployment": "bdd8a8c67bc78ff5fc089e9f9a8b0d92e66ee728",
+                  "updatedAssets": [
+                    "builtins.json"
+                  ],
+                  "retiredAssets": [
+                    "library/graphics/webgpu.tower"
+                  ]
+                },
+                "base64Editor": {
+                  "source": "8a15fc201907c1f241e0f5b137e56ad444cbc593",
+                  "previousDistribution": "3dad2867610e3acd4fa36fec09d462439d01c473",
+                  "changedAssets": {
+                    "app.js": "199acd30a8fc640793c6818fa130e19166c6a28fb7f0fa92f893da9fe04236ad",
+                    "app.js.map": "ecd955dcebf5ef19c1215e13397a363c72d92eaaced875342220383df91e5edb",
+                    "examples.json": "97ce2c0892dca82d1f7d2e6643d96da9eb66ac0d08d13ba8e9e14be36eb8466a",
+                    "execution-worker.js.map": "097fed157aadca1400b125c0eecf0c0062f6362672321c091b0a6fadd20503b8",
+                    "target-worker.js": "c9418f2adb3a381ff5905a24a07c95b3c7d465ca55f14545a923f8aec76b2581",
+                    "target-worker.js.map": "9c253d279b92bf4ea891182a0a149f7507a1ee8c373dd7a5894ed5eb389fe7f4",
+                    "worker.js.map": "b92c39db593d74ee87bca811e143bc8560293ee82b2b9f829d3eaf95710becd5"
+                  },
+                  "programChecks": {
+                    "inputs": 16,
+                    "engines": [
+                      "graph",
+                      "fast",
+                      "llvm-wasm"
+                    ],
+                    "scenario": "fresh stdin to stdout"
+                  }
+                },
+                "compilerBuildStatus": {
+                  "source": "41f5a49a591bf396e2af434f852855709a5c76db",
+                  "uiAssets": {
+                    "app.js": "4e9406ff4575af22a4807c79d686006dde4941e5dcd432e320d0b6a45037d28f",
+                    "app.js.map": "eef65535737873cf7707eda6ded7b367a5226353af7c749119d74c0745611e4e"
+                  }
+                },
+                "platformProviderModules": {
+                  "sourceCommit": "1059b18d14b5b3dc68c140319389962daf14caec",
+                  "baseDeployment": "26351503d91f8765c2bc098541545774271e9e40",
+                  "updatedAssets": {
+                    "builtins.json": "af0805e258f0f77fe01c1433f95e2b1f574c3b4d827c30b40c8d1e66f4785c27",
+                    "library/graphics/d3d12/descriptors.tower": "15b50fa8562a64869704bcd69d80af8d6a822d884ef1050161cd1ba60e545049",
+                    "library/graphics/d3d12/gpu_commands.tower": "765250a94a9ae2001f6938ffc3507b0a3fb8376b3edae3fef5818fb6080cff92",
+                    "library/graphics/d3d12/raw_commands.tower": "c730257256dd5cc8c4ba9dbef55fa5e86f77ef4e1a477c9b3b1fd1a1059c6415",
+                    "library/graphics/metal/gpu_commands_arm64.tower": "06080416d99e5a05ef3ecc2667b386b7ef20d45003b9b3a077222b08b9605bac",
+                    "library/graphics/metal/raw_commands.tower": "c636a3035029e43beec867e29a97e0025758c6d23891cc12abff89f2e1213ede",
+                    "library/graphics/providers/catalog.tower": "388728555c5d539934a93be59fc11b7c7e42d39c364f2467e4373ac4307e698c",
+                    "library/graphics/providers/d3d12.tower": "d60426b7a776551d524f09321da7f50eab4a692fdbb0f937c8375999f150eeb8",
+                    "library/graphics/providers/metal.tower": "ed945252c2bb96f915f67ea047f12ec0a3ee80b5916788e609b48080f39c6ff0",
+                    "library/graphics/providers/vulkan.tower": "6ec8d6872899d5e56b81568d463ef9e3494ed3c27d4d67509b49276e3d8329ba",
+                    "library/graphics/providers/webgpu_browser.tower": "3c4756087d0999ba60ce35fb44c904e9e06578be353cf9842d5fb2bc50078f67",
+                    "library/graphics/providers/webgpu_native.tower": "e03aa090227208cfa25533075790fca78e545494c0d6e98252d218eea89173eb",
+                    "library/graphics/vulkan/command_submission_types.tower": "0bb9254804a891bca4aae0595eb5fab7e74e764577372002fdad950ed8969d31",
+                    "library/graphics/vulkan/counted_abi.tower": "919b4e21d392960b49f8930f78003cf18d122145dc3c3743a96c47cca79aeba3",
+                    "library/graphics/vulkan/gpu_commands.tower": "3aa2c50e2a229808cf44079b525d4d8c9f15ff43d7e86d8f30338ea56543fa5f",
+                    "library/graphics/vulkan/image_driver_types.tower": "24cf715c3f64941dc4044160c0ce4456083d1576d2b63cd79e05bd49e3c6cdfd",
+                    "library/graphics/vulkan/image_lifecycle_types.tower": "5aecf3e978b3a1309e902b07dbb6fcbb30c2d5e238da27b010b108348352d285",
+                    "library/graphics/vulkan/readback_abi.tower": "dbfb20217e845ee6a319ade4837fd91dcc61294d7896af93d4946550f4adad16",
+                    "library/graphics/vulkan/shader_module.tower": "337a57bbbf4a994e2b98fcc5d47c2bdb9442b97b612bb62650f767f359aca082",
+                    "library/graphics/vulkan/shader_module_types.tower": "15e459042425a665013a86c4c7db065f005d48e13db942de07889f1ca4440fe8",
+                    "library/graphics/vulkan/upload_types.tower": "779a2c34529478975d3fef715afa1efd40a9a4b0f4149fc113f9b19c0c35c4f1",
+                    "library/graphics/webgpu/gpu_commands.tower": "7f5c49ba992b33cb9814e7fdf8a579d4bbd48b2a7f3fb5992359f96efd7cd7d2",
+                    "library/graphics/webgpu/raw_commands.tower": "be792b68d51a746ed923ec0cc15992f6b1fdd797396a10e41bc240aa4567c28f",
+                    "library/graphics/webgpu/raw_device.tower": "53555a61c03023f70ff95193ac9d67bac56c86ac6d47ba7a3496844808ca1242",
+                    "library/provider_constraint.tower": "e05716b64c0f1d6a03763e420c98e2edb00439a402a332e03e69d0cb33b527bc"
+                  }
+                },
+                "ordinaryScriptImports": {
+                  "sourceCommit": "99d122f4952bdaeda0bf8459a5da892ca5825237",
+                  "sourceTree": "4e267af39c0065c7ce2146a5cb368e8ca6ddea02",
+                  "baseDeployment": "45724efe2705941f32fa165c212f112649813016",
+                  "previousManifestSha256": "e29524234d3e3ff9bee51947d46fdd7a38acfaa264ad2f4cb1f2f1a463689821",
+                  "previousRecipeSha256": "d5074f554f6471ff67e392191206f34c68c95e6103d06b44bbcd3bbe8c6fdb56",
+                  "recipeSha256": "59f45243fb52b49994bd11c6d27bb9ad191566c1fc65b3bf2e8dc5053afc55d8",
+                  "compilerRows": 921,
+                  "updatedSourceRows": {
+                    "bedrock.tower": "98b34bc9ac22675431f275e48a97aab20f58dd38e5506426b6b968e3fd0e6dfa",
+                    "compiler/format_grammar.tower": "1d58980d6658e9460cfa8649c47fdef864c19967237ca73f1037018358f1580c",
+                    "compiler/foundation_nodes.tower": "4b09d8e68418cd69a9032b74f296932cee6c3cd58e62bcc4da8ea407dcf93e7b",
+                    "compiler/frontend_bedrock.tower": "831ed056ecba855aaf7d7074a3f0a11e22071bcc06ed20adb5a5ccd899312536",
+                    "compiler/frontend_modules.tower": "419afde3c583e3a789e722dff7e54d51a95bd1ea57bf51e842ae775c5bf33c8b",
+                    "host/driver_compile.tower": "bd90985a740e625adcc2a669a8974bfe97cfee04c9d86c38bf12b4a0b8d55ce7",
+                    "host/driver_depfile.tower": "f0368b6052ae9c5411ac6fce70b0169440e967c541f5d3e30d63daabd5aad7a4",
+                    "host/driver_options.tower": "3702011dd5d0956878a466c493ba79ae02613e27ec7ef24e9b249c108dff0590",
+                    "host/driver_prepare.tower": "54a731a31f5e18c0eb1542ea57c5f6c2097be481253befe7f5c6b40af4f340c3",
+                    "host/driver_providers.tower": "fe9f8cecc78e2d1f7997b34c98f55603b6e0e4000a6732352d27a53c30268bfb",
+                    "host/driver_request.tower": "873af54d099a33e8338cc55eaf4ee2204f05b537e801578588b1842c455a42e6",
+                    "host/driver_types.tower": "d2b21720546c31aa8da51302ef0a1593a8628a23a62a880c6ae4958efee89764",
+                    "host/driver_units.tower": "4705d5b380cf1e6f980084cbe19ec4b8ad0b34f1ded8791bef5a0cf4c3be40f2",
+                    "host/file_watch_linux.tower": "cab338926041ee9fec9d549461519caf93fef461b87d279e2a3a94be27196372",
+                    "host/package_paths_posix.tower": "6e7ea636a97e68a8921c7f0b16907b9a632359dcea95249e30edcdf4e2da0a0e",
+                    "host/script_native_watch_pair.tower": "683bba487f22c6678d2bc7b4cb94af0e675ca6eaa2aadf867d6d84a1789a0ec9",
+                    "host/script_native_watch_session.tower": "324b2fccfc54d117990224fb6e070144f086e78512cdcabb0027784c2df0bb6b",
+                    "host/script_package.tower": "075d956c83e75bb4658700fad8f984479baf6cc4197f194ebcb468bca848ff5d",
+                    "host/script_package_linux.tower": "bcd1e73e9ae5200f9ee685ad8cfbf50dcf85e8955defae9522853a73de37ad5d",
+                    "host/script_watch_linux.tower": "3234a92ea4bef3ae14815f141edd872ca5382e13c0d1dfdee2c1de95cc401266",
+                    "library/graphics/d3d12/descriptors.tower": "15b50fa8562a64869704bcd69d80af8d6a822d884ef1050161cd1ba60e545049",
+                    "library/graphics/d3d12/gpu_commands.tower": "765250a94a9ae2001f6938ffc3507b0a3fb8376b3edae3fef5818fb6080cff92",
+                    "library/graphics/d3d12/raw_commands.tower": "c730257256dd5cc8c4ba9dbef55fa5e86f77ef4e1a477c9b3b1fd1a1059c6415",
+                    "library/graphics/gpu.tower": "8e0d41f3d99ad8a9d7686867ffa91416cfd68d4dbad08c897cd24e176509472c",
+                    "library/graphics/gpu_readback.tower": "c21087792cfcbcf9e786ec118ff4eb57e79714f167fb60940a2c25e475ef6030",
+                    "library/graphics/metal/gpu_commands_arm64.tower": "06080416d99e5a05ef3ecc2667b386b7ef20d45003b9b3a077222b08b9605bac",
+                    "library/graphics/metal/raw_commands.tower": "c636a3035029e43beec867e29a97e0025758c6d23891cc12abff89f2e1213ede",
+                    "library/graphics/providers/catalog.tower": "388728555c5d539934a93be59fc11b7c7e42d39c364f2467e4373ac4307e698c",
+                    "library/graphics/providers/d3d12.tower": "d60426b7a776551d524f09321da7f50eab4a692fdbb0f937c8375999f150eeb8",
+                    "library/graphics/providers/metal.tower": "ed945252c2bb96f915f67ea047f12ec0a3ee80b5916788e609b48080f39c6ff0",
+                    "library/graphics/providers/vulkan.tower": "6ec8d6872899d5e56b81568d463ef9e3494ed3c27d4d67509b49276e3d8329ba",
+                    "library/graphics/providers/webgpu_browser.tower": "3c4756087d0999ba60ce35fb44c904e9e06578be353cf9842d5fb2bc50078f67",
+                    "library/graphics/providers/webgpu_native.tower": "e03aa090227208cfa25533075790fca78e545494c0d6e98252d218eea89173eb",
+                    "library/graphics/vulkan/command_submission_types.tower": "0bb9254804a891bca4aae0595eb5fab7e74e764577372002fdad950ed8969d31",
+                    "library/graphics/vulkan/counted_abi.tower": "919b4e21d392960b49f8930f78003cf18d122145dc3c3743a96c47cca79aeba3",
+                    "library/graphics/vulkan/gpu_commands.tower": "3aa2c50e2a229808cf44079b525d4d8c9f15ff43d7e86d8f30338ea56543fa5f",
+                    "library/graphics/vulkan/image_driver_types.tower": "24cf715c3f64941dc4044160c0ce4456083d1576d2b63cd79e05bd49e3c6cdfd",
+                    "library/graphics/vulkan/image_lifecycle_types.tower": "5aecf3e978b3a1309e902b07dbb6fcbb30c2d5e238da27b010b108348352d285",
+                    "library/graphics/vulkan/readback_abi.tower": "dbfb20217e845ee6a319ade4837fd91dcc61294d7896af93d4946550f4adad16",
+                    "library/graphics/vulkan/shader_module.tower": "337a57bbbf4a994e2b98fcc5d47c2bdb9442b97b612bb62650f767f359aca082",
+                    "library/graphics/vulkan/shader_module_types.tower": "15e459042425a665013a86c4c7db065f005d48e13db942de07889f1ca4440fe8",
+                    "library/graphics/vulkan/upload_types.tower": "779a2c34529478975d3fef715afa1efd40a9a4b0f4149fc113f9b19c0c35c4f1",
+                    "library/graphics/webgpu/gpu_commands.tower": "7f5c49ba992b33cb9814e7fdf8a579d4bbd48b2a7f3fb5992359f96efd7cd7d2",
+                    "library/graphics/webgpu/raw_commands.tower": "be792b68d51a746ed923ec0cc15992f6b1fdd797396a10e41bc240aa4567c28f",
+                    "library/graphics/webgpu/raw_device.tower": "53555a61c03023f70ff95193ac9d67bac56c86ac6d47ba7a3496844808ca1242",
+                    "library/provider_constraint.tower": "e05716b64c0f1d6a03763e420c98e2edb00439a402a332e03e69d0cb33b527bc"
+                  },
+                  "observedHostedReceipt": {
+                    "revision": "219f19c5b8ed0826153b688eb9428ed616c7c1d4",
+                    "archiveSha256": "091f7f2c65b5e7a012bf90de9efc8bee43a75572129242a3f29652c41a5281ae"
+                  },
+                  "observedHostedRecipeSha256": "d0f1bf8cd73b0410568bc585223b7052f7a598f118d89c0dadedbbe048017a78",
+                  "removedRecipeRows": [
+                    "library/graphics/webgpu.tower"
+                  ],
+                  "editorCompilerBuild": "25 Tower objects and 3 reactors from the delivered project; previous Pages support archives and LLVM compiler",
+                  "nativeWasmBuild": "WASI SDK 34, static and threaded reactors and script runtime, pinned predecessor 45cf8ad4",
+                  "producerBootstrapSha256": "45cf8ad49f7f419825f096068183ea3b49ed9b865b6a8373621264d739926f3e",
+                  "updatedAssets": {
+                    "bedrock.tower": "98b34bc9ac22675431f275e48a97aab20f58dd38e5506426b6b968e3fd0e6dfa",
+                    "compiler-build-worker.js": "0d98a8e2a330071d5962abb91e1d099b47705dfca685daa56b05b295c9179bae",
+                    "compiler-build-worker.js.map": "01995305a34b5a38aaa31c3413c26bce7c221b05495c082791079d8c5adec16b",
+                    "compiler/project.json": "59f45243fb52b49994bd11c6d27bb9ad191566c1fc65b3bf2e8dc5053afc55d8",
+                    "examples.json": "bf1db58970f1029e229c58010008c1e8380eb452d6cc11ab47a846eede704ec9",
+                    "execution-worker.js": "550fc2802c2b7bbee887dbbf611e01bf1826425ffa8b133b5b247b641ced110b",
+                    "execution-worker.js.map": "0273bdc0bc0980dd08be6fe1c6fbb9c97f15ff71962f3f9b42f17a02d2551668",
+                    "graphics-worker.js": "6b16ec8315c2593a42a917e641375fde6e0a89859705ed9106ff57a9e1186942",
+                    "graphics-worker.js.map": "0732929cadbde64ae66f7652bcf77c6fab8a398901d573f4ede486e0553bef1e",
+                    "language-worker.js": "eb2980bcf6dd9666c272e1d33fb095ce9cfa7426088570d5b3c77d8438ec16bf",
+                    "language-worker.js.map": "0864fd2a9e6a327d0edd27a5c4112cb376668110c6a1872216a8047bbddff446",
+                    "script_runtime.wasm": "d0331e5c1c1152f5667d28febf31927ffa986faade7a97486366b428c5bcd671",
+                    "target-worker.js": "b1f7045274014b3518fcd74ba7204416e9dd2b47139b97b4188a47e6b34856be",
+                    "target-worker.js.map": "da10a3c70d8f58eaa2eb1e8dc98da3320f65f79130f88115f747962ba2bbbc29",
+                    "temporal-project-worker.js": "67d4b3fc70c290e337c31baa92d6f7782ab296086878d278f38689ddc87be9bb",
+                    "temporal-project-worker.js.map": "23d088bb17454cf277d45af3c099f3a063c827e459f56bd3999a8241845e8fb5",
+                    "tower-cross.wasm.gz": "b8990c20a1bb162530e4ce2d49ca63784d8a063f09410065b2f4e3896ad853f4",
+                    "tower-llvm.wasm.gz": "1e58f5c724cdf68c9ca3d933a36ffe6a4fb322cef6245c0763d8347d5a00fc59",
+                    "tower-threads.wasm": "9d077e2f62a8a642cddadca723ae4e9f0644d3edddee2c8fd4f8e560f66a9282",
+                    "tower.wasm": "a9302da664cb31db77cb60ad85c8d253459e954b7bf10a3e7da0b02ea6cc528f",
+                    "worker.js": "ea7ca19b60f805a77a2fd53dcea7edd704a022a0092f0663018cba02f41a57fb",
+                    "worker.js.map": "0f58ea76cf5a7d2d35d138fd5546ee83b78e4a07f30284d465febb29a1dc0e35"
+                  }
+                },
+                "sourceExecutionTrace": {
+                  "candidate": true,
+                  "sourceCommit": "8278883c4f1c8fefd63984ea8ad775bba563f761",
+                  "sourceTree": "46fe86710f41881e28c939b7328eb86f876bb162",
+                  "baseDeployment": "e0619e34cc7995014fdf8c5a10bdd1b0dc41c0f2",
+                  "parentManifestSha256": "3650dc9a4caf42cf0df898ce7ce10048eb249493e2fea7350a1c0e8ac5ded3a3",
+                  "compilerProjectSha256": "c416e346add58ec3e2821d52198341d1d980f02b88ca7ee027e66f5bb7f36df2",
+                  "parentCompilerProjectSha256": "59f45243fb52b49994bd11c6d27bb9ad191566c1fc65b3bf2e8dc5053afc55d8",
+                  "priorBuildReceiptPreserved": true,
+                  "changedAssets": [
+                    "app.js",
+                    "app.js.map",
+                    "compiler-build-worker.js",
+                    "compiler-build-worker.js.map",
+                    "compiler/project.json",
+                    "execution-worker.js",
+                    "execution-worker.js.map",
+                    "index.html",
+                    "language-worker.js",
+                    "language-worker.js.map",
+                    "script_runtime.wasm",
+                    "style.css",
+                    "target-worker.js",
+                    "target-worker.js.map",
+                    "tower-cross.wasm.gz",
+                    "tower-llvm.wasm.gz",
+                    "tower-threads.wasm",
+                    "tower.wasm",
+                    "worker.js",
+                    "worker.js.map"
+                  ]
+                },
+                "directWebGPUExecute": {
+                  "sourceCommit": "0891e0dc39bbe041dd466dd2377e9ead4ddd60a8",
+                  "baseDeployment": "d71bbbd78ca40b9399ca42cca190fd2e288a3cd1",
+                  "baseManifestSha256": "4441d40aab6385c3a3bddde88483473e394bef274ad75335d4dcbadb334a34f4",
+                  "updatedAssets": [
+                    "app.js",
+                    "app.js.map",
+                    "execution-worker.js",
+                    "execution-worker.js.map",
+                    "graphics-worker.js",
+                    "graphics-worker.js.map",
+                    "library/graphics/providers/webgpu_browser.tower"
+                  ],
+                  "esbuild": "0.25.12"
+                },
+                "savedGpuProviderMigration": {
+                  "sourceCommit": "b8581fe0197540504279bd0ab31ac4984c0948f8",
+                  "baseDeployment": "e957769fa0b038d74df2e92fc5155efef8fad391",
+                  "baseManifestSha256": "a7ed2248ed211ec818d563440856569d7657cd935a508741e15e3200e0b1f8ae",
+                  "updatedAssets": [
+                    "app.js",
+                    "app.js.map"
+                  ],
+                  "esbuild": "0.25.12"
+                },
+                "platformProviderQualification": {
+                  "assignment": "e6c6808e-f7f7-4db9-9e18-ec22ca4a9ab6",
+                  "sourceCommit": "1059b18d14b5b3dc68c140319389962daf14caec",
+                  "baseDeployment": "d71bbbd78ca40b9399ca42cca190fd2e288a3cd1",
+                  "parentManifestSha256": "4441d40aab6385c3a3bddde88483473e394bef274ad75335d4dcbadb334a34f4",
+                  "exactSourceControl": {
+                    "compilerProjectSha256": "902ebc5ee9b8dadf010825b6b107bb4e38a640ffa59960164d01359e98addc21",
+                    "files": 921,
+                    "reactorRecipeBase": "45724efe",
+                    "assetPackagerSha256": "a2325784609dfe4daa55597ad3776bc98233a607ea0a85fe1c931aaa449e3b37"
+                  },
+                  "integratedProject": {
+                    "sourceCommit": "8278883c4f1c8fefd63984ea8ad775bba563f761",
+                    "files": 923,
+                    "sha256": "c416e346add58ec3e2821d52198341d1d980f02b88ca7ee027e66f5bb7f36df2"
+                  },
+                  "validation": {
+                    "runtimeSupply": "d71bbbd78ca40b9399ca42cca190fd2e288a3cd1",
+                    "browser": "Chromium 159.0.8154.6",
+                    "adapter": "NVIDIA GeForce RTX 4070 Ti",
+                    "driver": "595.99.02",
+                    "desktopAndPixel7": [
+                      "graphics-projects.spec.mjs",
+                      "saved vertex edit after reload",
+                      "edited Windows descriptor import after reload",
+                      "static deployment verifier"
+                    ],
+                    "desktopCompiler": "edited compiler generation activated",
+                    "isolatedProviderIr": [
+                      "d3d12",
+                      "metal",
+                      "vulkan",
+                      "webgpu_native",
+                      "webgpu_browser"
+                    ]
+                  }
+                },
+                "directWebGPUDescriptors": {
+                  "sourceCommit": "fb656fe6dc24f019a04c8344e5320ec147ce98f7",
+                  "baseDeployment": "660e15f2ae34695d0e8379eeb02fa95431089c4f",
+                  "baseManifestSha256": "5ca1e3cb2754a2f97abe96be4c9fe30ba8201b261f7858defdba53afd154aac8",
+                  "updatedAssets": [
+                    "execution-worker.js",
+                    "execution-worker.js.map",
+                    "graphics-worker.js",
+                    "graphics-worker.js.map",
+                    "library/graphics/gpu.tower",
+                    "library/graphics/providers/webgpu_browser.tower"
+                  ],
+                  "esbuild": "0.25.12"
+                },
+                "editorScriptClosure": {
+                  "sourceCommit": "12e2467226309752f54c74df5b7f4faeb001d792",
+                  "baseDeployment": "660e15f2ae34695d0e8379eeb02fa95431089c4f",
+                  "updatedAssets": {
+                    "app.js": "1ea4785471cfdd8207739edf9cfb397f13cfdc582babfdf2014f1dcbf0a441c8",
+                    "app.js.map": "cd89044534ed8d2e457f075ec1f9e6100983ca57dc9d3c603024559d3dc76193",
+                    "worker.js": "fafd6185deafdf391ca20297915c9de1beefa82cc1d1a3941fe8131ec25837d8",
+                    "worker.js.map": "d68b29484ea0e154fd1ac81928e696fc57f3507a7824560ab899aad7e0da6e36"
+                  }
+                },
+                "temporalFrameQualification": {
+                  "assignment": "63c05e62-362d-46fe-8da5-26deb08b8e23",
+                  "acceptedCommit": "9e268c672f7a8a754bda12915e0a77b2156d10b2",
+                  "sourceCommit": "7214b2a8d3e93aa699ad796117bc2c643387fbcf",
+                  "parentManifestSha256": "5ca1e3cb2754a2f97abe96be4c9fe30ba8201b261f7858defdba53afd154aac8",
+                  "linuxArchiveSha256": "2e6aeb9e3e2ef0adcfa9792a7ffd3fe0a7b2adde7803b1d9e6487d77d08ddb5f",
+                  "linuxManifestSha256": "7bcf5e076a8d782a6470a6124e27e8ea8e5e9014c933f12cad2f4bd8d73e5c45",
+                  "linuxCompilerSha256": "caf9cca942d9c2fe09097667179aeac53f4df40335f8f56576d49fdb76e62d77",
+                  "editedRecipeSha256": "2c6b32515c9abd07b99b9383c0062df3c321a8d4d5da0a031a3f71d45a57d3d9",
+                  "authoredRows": 898,
+                  "generatedRows": 26,
+                  "units": 25,
+                  "nativeProfile": "tower.temporal.frame.v1",
+                  "target": "x86_64-pc-linux-gnu",
+                  "browserCheck": "edit and rebuild compiler source, verify three reactors",
+                  "updatedAssets": [
+                    "compiler/project.json",
+                    "tower-llvm.wasm.gz",
+                    "tower-cross.wasm.gz"
+                  ]
+                },
+                "graphBranchEntry": {
+                  "sourceCommit": "887fc8a1a28b985a7de51d4f6fa6432c0c907a56",
+                  "baseDeployment": "3a1a626d8f52c80ab6b67950e9aee336d133928b",
+                  "baseManifestSha256": "91b3d7562d4e974b046b53de1505fb7110be6a6ab7d32b57659f75bfd5e184ec",
+                  "evidenceSha256": "57e566edf2729921a6ffe4dc610427519940af928b3dba98617b258003cd4535",
+                  "updatedAssets": {
+                    "app.js": "ad8b0f9eada02050e185c4015be4626cb078324a6280a00782e439a22430173b",
+                    "app.js.map": "63e59a2db2a549a37db4f10cab01eede5e2bde86dd614e640ec696e217948c75",
+                    "style.css": "330916ead4e4ebb111fee23b6a091b075c7f0dab99625ae9dde8904ab18646d1"
+                  }
+                },
+                "stockStreamReplay": {
+                  "assignment": "3384df2d-79ca-4b2d-aa22-19b2606d701a",
+                  "phase": "Local candidate",
+                  "parent": "ee0bc029fa3d8fadbbe38f7c89eceb78f60652a4",
+                  "source": "ed45bf930a0d36fdcb998e3a786b95847a39b52d",
+                  "tree": "31e54dc4feeccc82980565f449aaa631c3c92530",
+                  "sourceFile": "2e33d65f05510a2af833de8421711449524e1b90d9b0181fb17e181f8df7ffa1",
+                  "bootstrap": "022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688",
+                  "project": "Single-file example:base64 through the unmodified build.mjs entry point and production Tower packager",
+                  "unchangedBinaryInputs": {
+                    "llvm": "33be37dd2b823f4a2ffdcf50f7a7af96b77d54e25591d855e2097755e344727a",
+                    "cross": "c59fb32076819a0c8fc1d50a2ff44c353a0e5140ff12346e46d781062dd3e617",
+                    "targetPacksBuildSource": "8279c1da77d48eb4a192c3c144d9fec6f049d4b4"
+                  },
+                  "recipe": "Existing reactor and support manifests with repository-owned portable compiler source and stream API exports. The editable portable reactor rebuilt with inherited LLVM and emitted identical admitted Foundation.",
+                  "priorReceipts": "Preserved by name and revision. The new check covers the local stock replay, downloads, migration and sparse writes. Hosted release and ZIP remain separately owned.",
+                  "changedAssets": {
+                    "app.js": "e7971c832d1a6c968589548cdb8af2a9457b4459846379ab6351334f2bcfa5ce",
+                    "app.js.map": "aedee26fc488e307e267ffc45671221b80e62e492acad1dff3d019aed6bdfa83",
+                    "compiler-build-worker.js": "2500311321c773f1b057f30834080f7384e898c715563674de47876274785ad8",
+                    "compiler-build-worker.js.map": "007fae8525afdcb1d5604310d789c8ae86827e7b15e264a01bc58671124818a0",
+                    "compiler/project.json": "a6a0e56c7008197de307ff702b41e5763a345aaedc7d87a25fbd79a4916b0b29",
+                    "examples.json": "1d220b795c71fb3457d3265ca076316e75068194af184d5916c09d91ba8df3e8",
+                    "execution-worker.js": "b1e2980e7f5824f96540019655b4bd732590ff5e6bd323c18858b49331ebdddb",
+                    "execution-worker.js.map": "54c1af0db32b522d2f6a71fecc715a399a9486b78ffe3973d8a8d12e823be376",
+                    "graphics-worker.js": "c950bb18fb0f81ec9ff22831a37550afb857f5f2a58910d1d78dec814e83fe99",
+                    "graphics-worker.js.map": "c4b4239255793ae5fd1cd7a2e9d0c76f45bda54ed5cc7be8b768c8a0dfd3d47a",
+                    "language-worker.js": "68f7dec642f16bce83f98a263d8a30203595de1a3a11c914e6c2de1c5cc83f10",
+                    "language-worker.js.map": "4d0286789e352717ae6b8b6f469d56eb1eadfd9127e2360f84f8b044649941ea",
+                    "library/graphics/vulkan/readback_abi.tower": "f64f38fb9f61622c4198a186f1083148e5943ff6785d35dc11f896b898d3b180",
+                    "script_runtime.wasm": "3d5990f57c5a2c2df34c53755a23430ca6061a752db2b5172cca19054d25e3ea",
+                    "stream_history.wasm": "794ff42d07b93e02ec52effc69f2736e00d0854bd284f895bfe05ea975db1139",
+                    "style.css": "a6d1e645151202a2590fe2c7e019f06a690b7af391202208e390e4f24ee0e1aa",
+                    "target-worker.js": "faede65312fa28f23e12a6c4b90d5316e5504f657e26dd6e0992eaa90a8727ab",
+                    "target-worker.js.map": "1848ddfad87c604b14121230fa7fb1bad916b080d16e109d4d91f0788ac732b6",
+                    "temporal-project-worker.js": "2a5e19c3d5914d1bcb1513dabfe7a28907241c8edef22278483abe3781670887",
+                    "temporal-project-worker.js.map": "ca550930f7decd8c8dca51a6c1f3e85a33667d03e9cccc2a0a9c82196d1c7582",
+                    "tower-threads.wasm": "6b2418a91e9717a6ddbf2c6dc34122a1397d74c95fde093c35fb6fed98eb4a22",
+                    "tower.wasm": "34b98bdfb808574b1a95d111f69ff92e6e3a5f74953b150c0ef04056ecdc4d91",
+                    "worker.js": "7afbbd6ba1edd929246dd4d2c31197d91ea5f601591ca6ea7dec968858511b88",
+                    "worker.js.map": "aaaf8f87ecef6d35d2c1a8663bfbd7ccda39e76f63cc0de66b52f23b6faaddb7"
+                  }
+                },
+                "stockStreamCompilerCompatibility": {
+                  "source": "acbb74b56baa72ac4608538df0516a16432ace6b",
+                  "parent": "77d61c2eaf569482010678dff313bbff90b1beb3",
+                  "compilerBuildSource": "ed45bf930a0d36fdcb998e3a786b95847a39b52d",
+                  "changedAssets": {
+                    "execution-worker.js": "65c10321bbe83777660e74e52636041dd69c05197d7c3f83eb5676a567d3559f",
+                    "execution-worker.js.map": "1ddf5a3b1a562e10c042ded6620dee6975d3051c826a7c6451265f329cd20a3c"
+                  },
+                  "scope": "Optional frontend stream-formatting export and full-run status. Retains the validated reactors and the one-file project from the parent."
+                },
+                "liveCompilerVerification": {
+                  "source": "4073e000ae4e199116a8b3d70e20e9e20c8594ef",
+                  "parent": "31b0c967aa9d62f1a2426d5ecbf246358354981f",
+                  "experiment": "dddfae32-dde8-4833-ba7f-224f6b2253e0",
+                  "implementation": "3b0d41ff5",
+                  "assetHashes": {
+                    "app.js": "90eebc689af115b3168c8e69c347548332efe7f3b550e7eae95831b52edfc3f6",
+                    "app.js.map": "279701b0a075535cb9d8ca36400d2bc5f647c6a34b35f4145b2313664b8d7f4a",
+                    "compiler-build-worker.js": "f16d7884420744ccc2db498898b4e403a72d70bf99d0daf17801f9cc0d32385e",
+                    "compiler-build-worker.js.map": "9bb0f9e5b5e1ba2f6e09a84077185bb1a2f2ab89ffd640caf5e237f0825fbbff"
+                  },
+                  "scope": "Merged frontend and build worker. The 925-file compiler recipe and reactors are inherited. A matching first-edit object index is pending a full release build."
+                },
+                "submittedFrameReadbacks": {
+                  "sourceCommit": "520ed466d0a12823ca7d65e7c050c3982a005fed",
+                  "baseDeployment": "59d2fe1eb9d3455bf9b06716f8e9e1dd64bed310",
+                  "updatedAssets": {
+                    "execution-worker.js": "b0ab01a7138d2b764803bd8428ef1644087b7410dd82fd60c94ef356dcf61e2a",
+                    "execution-worker.js.map": "e91309bbf1e395d941dbdf0c45ddf90954e1f5906e0a45570dace51c05244770",
+                    "graphics-worker.js": "6bde2d227b1cd48837b837775c4238c8639671dfc4bf99243e05dbe2e9223b54",
+                    "graphics-worker.js.map": "70f53ea02f11d95d06ee6e4c5c51b7126222d57303391f4a204febc940f3190e"
+                  }
+                },
+                "checkedTowerShaderStages": {
+                  "userShaderLanguage": "Tower",
+                  "archivedWgsl": "Recognized historical modules migrate on Open and IndexedDB restoration. Execute refuses remaining raw project shader files before shader-module creation or queue submission.",
+                  "assignment": "95b2e936-1087-41a1-b634-f4b3d09c97d6",
+                  "sourceCommit": "f4b36f6f93ff2b7d7e86a3865b3aceb42924e037",
+                  "sourceTree": "fe6f6e35db19c836007d7c179776fdafc26e2cb0",
+                  "compilerSourceCommit": "acbb74b56baa72ac4608538df0516a16432ace6b",
+                  "baseDeployment": "75a477960f5d64fb37293131555bd9ed207e10b1",
+                  "parentManifestSha256": "f8efc86de1089a090b558fb1ebca58f11f47067b60405697cf3bfa6ff6175463",
+                  "producer": "40fd52a90ff99f2ff50b941ed6abd0de26f15be8",
+                  "support": {
+                    "compiler/support-cross-0.a.gz": "905fd700ca50ce27a4671aa6e6aaed973de1995e0bbe9730d9883a855269cd70",
+                    "compiler/support-cross-1.a.gz": "5f09ec4b754a96f8d90d562148524342c436dc1902279e7fee499f277f5b8b93",
+                    "compiler/support-cross-2.a.gz": "f48a64a003231d68feb9e622d88ebee05379e3c6f5d7b740099078915cc14ec0",
+                    "compiler/support-cross-3.a.gz": "e40c062614fec8ae80ae64d991850709e6ed9c4d548818078e7a25ca82f988f4",
+                    "compiler/support-cross-4.a.gz": "5feb098a91ae1d3d8b21688354eb70fcf1e88604be1a4d76a0047a457f2f2047",
+                    "compiler/support-llvm-0.a.gz": "1293a97800ec683400207478e87673e26736bea5cdc3b52c2df92064e6f5fd89",
+                    "compiler/support-llvm-1.a.gz": "c1bc5bd57c13c2d83269418a3cb4331b284cf0873c75877e0414636dbce22ed8",
+                    "compiler/support-llvm-2.a.gz": "5c2d3eafb87c2c0067123a45f9a1ea0ea410e1c722e248591e5532adf3dcbad5",
+                    "compiler/support-llvm-3.a.gz": "d88c239b76d0af5a6d00c23cff5a63e31e13a2c5a663ca800cf0efdf2eaf21fe",
+                    "compiler/support-tower-0.a.gz": "7216dc812f75ede13f0ef78f803e1d98ec132537f4c995714f0cb4c59ef6ed5a"
+                  },
+                  "firstEditIndex": "277dc4bbb777d7ca81c87fba51104f6ad7513c8c27318c6869740c3fcedc480d",
+                  "packagedWebGPU": {
+                    "target": {
+                      "applicationTarget": "wasm32-unknown-unknown",
+                      "hostAbi": "webidl",
+                      "graphicsApi": "webgpu",
+                      "output": "wgsl",
+                      "compilerProfile": "tw_llvm_wgsl-v1"
+                    },
+                    "compilerSha256": "d9c6f91768515686626a5101a612955ae86914107910e67e4156066b97ae4fb3",
+                    "compilerAssetSha256": "e5a44dd23d2e0c59fc339ff9a04754e7ca1666c379e0bf5ed925592d7443376a",
+                    "modules": {
+                      "8a9a94ca3bb363ed95c3262f23208b480bf514312f23cc53311fb63be3396a10": "736716f109cba1ad85c4a9247cf2c47038b0988bfaf3e79a9e7b065d8eab6d2f",
+                      "0d1a2884fc0deeb161be6b92a89096e766092cf24c12f53181e8eac634918b99": "7a501aa9fa2459da56e024b0ef14f0d116b8ebc2c07db23e0b26da2ee38f4d4b",
+                      "eba30a3545399f04c06425a88c58c749e2b2803c8b71cc2a3a305281963e578e": "b31f59f4ceb2839d59506b40b34e30190cb45e19bafd934e9a3e9a4a7f233928",
+                      "5bd1df59fd57deaf49ec9ecff82ab391c16c024046c78e9f07fb37bb8fecc6d0": "d47e92985235193a828d473f32bbc431473ff6f0f7a03233d89a42bfaba5cda1"
+                    },
+                    "receiptAsset": "shader-receipts.json",
+                    "receiptSha256": "ab1d71776e82e6dd03cb183d8c31b298db2c620667eb4db64e95d4e4884ef15e",
+                    "catalogSha256": "2e8e948364f556990fafb973e62641e8074044295c20c4c79cad7cff004bc33f"
+                  },
+                  "frameReadbackSource": "22852e250ea9670dda35e73a71c040f3d41dd629"
+                },
+                "scriptProgramImage": {
+                  "asset": "script_program.json",
+                  "sha256": "b869fbb25ec632e463f6c0ca3093bdb09a80512ef8da621f6e6fe7e67e848cdc",
+                  "sourceCommit": "753dc99189b747f385335a1244f45c81c5980467",
+                  "compilerSourceCommit": "acbb74b56baa72ac4608538df0516a16432ace6b",
+                  "compilerSha256": "d9c6f91768515686626a5101a612955ae86914107910e67e4156066b97ae4fb3"
+                },
+                "firstEditObjects": {
+                  "sourceCommit": "f4b36f6f93ff2b7d7e86a3865b3aceb42924e037",
+                  "sourceTree": "fe6f6e35db19c836007d7c179776fdafc26e2cb0",
+                  "baseDeployment": "ebd8821faf7cb4370dd4c8e00229589d2dd743a1",
+                  "baseManifestSha256": "c3c08863ec524098c14c2e0b0d059eee2d389ed72c31b26186b13a3c71ac5cb4",
+                  "fullArchiveSha256": "7770959ada8c8fde8b205015da009e617da5b85a35c048c3dbf0b8cd75af3bca",
+                  "fullManifestSha256": "16336c4a40ab91337297d3d15dc0d989a79bf318bc973d02ad79ac95546f4c52",
+                  "recipeSha256": "5b9e14d63fad8159e70368c9661fce27d92238998f3bcc9b92428bf31adbe573",
+                  "workerSha256": "373e2e52ecbb6dd0f3639389032e8a9be3cb666a6247144acb3e1f6bb8a5c9dc",
+                  "indexSha256": "277dc4bbb777d7ca81c87fba51104f6ad7513c8c27318c6869740c3fcedc480d",
+                  "assetPackagerSha256": "c495e678fde3aecb5384863ad2ff462933ccf81102a5f8511e20bd29cb766586",
+                  "bootstrapSha256": "022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688",
+                  "workerStamp": "930b8714d800c7e01fc732521e6a2e65a5c155a8f3f11f8c1e762e5509c7437c",
+                  "key": "f059d3215fdf95232d42c6cb4c035cd7ee0fc958d093d8be80fa768f54c4fce6",
+                  "units": 25,
+                  "files": 926,
+                  "generatorSha256": "d9c6f91768515686626a5101a612955ae86914107910e67e4156066b97ae4fb3",
+                  "objectBytes": 3633379,
+                  "experiment": "c69a4683-e61c-45e1-9fa8-da9055c967f4",
+                  "scope": "Independent ordinary full-package reproduction using the published compiler, recipe and support inputs.",
+                  "qualification": {
+                    "testBlob": "e73d927472c01f7cb2199bbc194371e070f9f08c",
+                    "target": "wasm32-unknown-unknown",
+                    "profiles": [
+                      "desktop",
+                      "mobile"
+                    ],
+                    "buildWorkers": 4,
+                    "firstEditCompiledUnits": 2,
+                    "forcedFullCompiledUnits": 25,
+                    "startupObjectRequests": 0,
+                    "commentStdout": "4\n",
+                    "semanticStdout": "7\n",
+                    "warmGeneration": 3,
+                    "warmLinks": 0,
+                    "warmVerificationReused": true
+                  }
+                },
+                "guardedCompute": {
+                  "assignment": "4cc61b3c-3dcf-47a2-9511-f42a5f9ff4ab",
+                  "sourceCommit": "29c46cd31f701ce00d35aed5e37ef5dec650ef4f",
+                  "baseDeployment": "707ded07a2387f6215dc64d6782bba46895aa5e6",
+                  "parentManifestSha256": "045d44507cb99e3e7f4ec1741ac3ac9289c8cd602a107adc88c698575655aa48",
+                  "workerSourceCommit": "f513f147cbe349820ed9eb1d68827d547eb73d4c",
+                  "workerEvidenceSha256": "27a8dc8ea53d6e91259a389cd219619b9ef3a115d03ec7b3ce374743bfaa6808",
+                  "updatedAssets": {
+                    "app.js": "f61e87c6b6c8791d3a80613af337dd42c06a70db6cb55ee733ac6a0d9acf7aa9",
+                    "app.js.map": "b66bce5b410a04053d4e51d706ac6042772ac777e85399047bdce18406f132e2",
+                    "examples.json": "cc333ad247bffe3b8e95809c7902abc4141d245b21007383252c82643f1d1925",
+                    "execution-worker.js": "89e1afb50e321520166a3ea4b69f603973a8b585a7aa3809db8f14d459707b5a",
+                    "execution-worker.js.map": "f4554daab4c701f69311099def608fc5291965ba1cba6e7aecbbbb057cf0c3cd",
+                    "graphics-worker.js": "3f02221934bc47ee7e23c79a16b0ccaa0c49d852cdf8224d12a4f38bcbd64843",
+                    "graphics-worker.js.map": "3b44f24112062c17370e5ec53e6b715c4a80ffe7f4f56706ac65f25a4f76331d",
+                    "library/graphics/gpu.tower": "c1f755fa60d1e973929bcd654ce1a8ccebb3eb7fb83718b426c1e91b52312d46",
+                    "library/graphics/providers/webgpu_browser.tower": "e1cd6a6e08b6f853a34131a7e057041027140e5b31da56c607e3b51a6560109b",
+                    "shader-receipts.json": "b178533e2e6826fd82c655d52c33eccc30f19a92d7cf0fd83a39d9473d2f1f84"
+                  },
+                  "packagedWebGPU": {
+                    "target": {
+                      "applicationTarget": "wasm32-unknown-unknown",
+                      "hostAbi": "webidl",
+                      "graphicsApi": "webgpu",
+                      "output": "wgsl",
+                      "compilerProfile": "tw_llvm_wgsl-v1"
+                    },
+                    "compilerSha256": "d9c6f91768515686626a5101a612955ae86914107910e67e4156066b97ae4fb3",
+                    "compilerAssetSha256": "e5a44dd23d2e0c59fc339ff9a04754e7ca1666c379e0bf5ed925592d7443376a",
+                    "modules": {
+                      "8d9f50d21cd63f128b303e39efc5a824ccfb9b02694319ca5647b901c48cffe3": "736716f109cba1ad85c4a9247cf2c47038b0988bfaf3e79a9e7b065d8eab6d2f",
+                      "fcfd206e67048cda7cc87d70f699534dafc62033208fe135bb3f8fdecfa7d045": "7a501aa9fa2459da56e024b0ef14f0d116b8ebc2c07db23e0b26da2ee38f4d4b",
+                      "8dc7fc104050c4bedf30290c5af7e555be168e5b471eaa65ec8d9ab66e292840": "b31f59f4ceb2839d59506b40b34e30190cb45e19bafd934e9a3e9a4a7f233928",
+                      "50853cecae58eb9b2d314fa3016ca86b24531d38e4f77b5d0fb561368c55ba31": "d47e92985235193a828d473f32bbc431473ff6f0f7a03233d89a42bfaba5cda1"
+                    }
+                  }
+                },
+                "stockGraphicsResultPanes": {
+                  "sourceCommit": "5917eab0d4c15dc93050890fb3f2e350f0581911",
+                  "workerSourceCommit": "30f1cb0cd05525a61410545922c465e4f9089f53",
+                  "assignment": "3b991336-52e0-4293-899c-f893cb2b5cf3",
+                  "baseDeployment": "73dd6a6249750d5b7ab3c79f1d2f923198e52408",
+                  "qualifiedDeployment": "a838558c6e0f0f7406e9f5d13158932e51a0c3b1",
+                  "parentManifestSha256": "49cf1a7b432bf017afa9576b06da5c7218e1a61236e9d48eef643c76401e744e",
+                  "workerEvidenceSha256": "cd65654b4f523597746c887270a74f8a978a8528a024ea2e59f4c6a206e6dcc8",
+                  "changedAssets": {
+                    "app.js": "5ef3d358ed7630481e0304b85476b0fb385c84a12549b212578119154835cab9",
+                    "app.js.map": "e3b5c9342ac2c91d6d492ff86f97eb7cbf4f0b23b7756676873fd8d146a32a19",
+                    "style.css": "1bd49abf3df6b3aa88e3798aa361373effa2f564dfdbc8208873bb195db5e010"
+                  }
+                },
+                "targetShaderPackages": {
+                  "sourceCommit": "753dc99189b747f385335a1244f45c81c5980467",
+                  "baseDeployment": "d46dd34baedf4f18ac81d0d6f6e12bfe6f8adaeb",
+                  "parentManifestSha256": "821b6f74a21b5cb4c9ad2bb956334f4c69e18c7ee598a3e78b5c2d2cb2e7b6e6",
+                  "priorScriptProgramImage": {
+                    "asset": "script_program.json",
+                    "sha256": "4c16d4fba7d6424f9e9f89d092cd25ccdc47fa7618e78e8eabc81188341a7e1b",
+                    "sourceCommit": "927f99766a067e3fc3dac3e924464f994d86192e",
+                    "compilerSourceCommit": "acbb74b56baa72ac4608538df0516a16432ace6b",
+                    "compilerSha256": "d9c6f91768515686626a5101a612955ae86914107910e67e4156066b97ae4fb3"
+                  },
+                  "updatedAssets": {
+                    "builtins.json": "4f05e7b1f9d1a6c9a482def2612919061d314e3421e04925ec697aa505fbfc84",
+                    "library/graphics/shader_package.tower": "eba74145889680f4bdca4dd81da82177a3415f91715a650864961f3be4dc24e6",
+                    "examples.json": "a2e20d5396a1d336592dffb232e1c3dc95e4924172ab1d8afdaa9768aee7904a",
+                    "shader-receipts.json": "7ffab2194a65f6af1e9835b5c3efa1511cb46e55dca756327dab13d34185682f",
+                    "script_program.json": "b869fbb25ec632e463f6c0ca3093bdb09a80512ef8da621f6e6fe7e67e848cdc"
+                  },
+                  "packagedWebGPU": {
+                    "target": {
+                      "applicationTarget": "wasm32-unknown-unknown",
+                      "hostAbi": "webidl",
+                      "graphicsApi": "webgpu",
+                      "output": "wgsl",
+                      "compilerProfile": "tw_llvm_wgsl-v1"
+                    },
+                    "compilerSha256": "d9c6f91768515686626a5101a612955ae86914107910e67e4156066b97ae4fb3",
+                    "compilerAssetSha256": "e5a44dd23d2e0c59fc339ff9a04754e7ca1666c379e0bf5ed925592d7443376a",
+                    "modules": {
+                      "d310128c743eca3e792f460da363f9619d5c56fd9de522d629a6edae85bb1aed": "736716f109cba1ad85c4a9247cf2c47038b0988bfaf3e79a9e7b065d8eab6d2f",
+                      "c34f972b167df31789bf2372ae1da7a16e9d21740b148658ded5ac4c96e00876": "7a501aa9fa2459da56e024b0ef14f0d116b8ebc2c07db23e0b26da2ee38f4d4b",
+                      "ff4aa5f9742eb1a26c94ad16e0f25f3165180843690fdc4a6a927ce76a6a1f94": "b31f59f4ceb2839d59506b40b34e30190cb45e19bafd934e9a3e9a4a7f233928",
+                      "c6432136d12c2fef207f498f420639aee41c0936349fa8bc924d8b694a437a84": "d47e92985235193a828d473f32bbc431473ff6f0f7a03233d89a42bfaba5cda1"
+                    }
+                  }
+                },
+                "projectOutputReceipts": {
+                  "sourceCommit": "bf202020d06d2950904fb1654efb5e36783f8569",
+                  "reviewedWorkerSource": "a04ba7e9e16296c12ecf0451c989273df2bdb845",
+                  "assignment": "6354d68f-9a71-4e1b-9a31-e4b9abc9bbcf",
+                  "baseDeployment": "e302c3b6e7e4524bc5e6e07687bb11765e90a43d",
+                  "parentManifestSha256": "1681008f48af58da84bd958003d4cca3ca5362d18e7563a48ab345ba2f4397c0",
+                  "historicalReproduction": {
+                    "source": "00cfc3fed491f0c4d684312f4e7f04072f9bba9a",
+                    "packetSha256": "5e78d63843971b9b8092f18e1ec13888f65f4632ef6473669b90e184447c5ee5"
+                  },
+                  "changedAssets": {
+                    "app.js": "0119f7fd0b33c88ad21eda177c3109a830e7351d85e4c39ae22e7c30db6291a3",
+                    "app.js.map": "9444d95f7fd3629832f41be0c30819bcb9c30d886cd80c3a60c1f87a28a0eaab"
+                  }
                 }
-              }
-            },
-            "projectOutputReceipts": {
-              "sourceCommit": "bf202020d06d2950904fb1654efb5e36783f8569",
-              "reviewedWorkerSource": "a04ba7e9e16296c12ecf0451c989273df2bdb845",
-              "assignment": "6354d68f-9a71-4e1b-9a31-e4b9abc9bbcf",
-              "baseDeployment": "e302c3b6e7e4524bc5e6e07687bb11765e90a43d",
-              "parentManifestSha256": "1681008f48af58da84bd958003d4cca3ca5362d18e7563a48ab345ba2f4397c0",
-              "historicalReproduction": {
-                "source": "00cfc3fed491f0c4d684312f4e7f04072f9bba9a",
-                "packetSha256": "5e78d63843971b9b8092f18e1ec13888f65f4632ef6473669b90e184447c5ee5"
-              },
-              "changedAssets": {
-                "app.js": "0119f7fd0b33c88ad21eda177c3109a830e7351d85e4c39ae22e7c30db6291a3",
-                "app.js.map": "9444d95f7fd3629832f41be0c30819bcb9c30d886cd80c3a60c1f87a28a0eaab"
               }
             }
           }
         }
       }
+    },
+    "projectRecipe": {
+      "parent": "989ba281b471f36f1910eb2886210f4809a0577a",
+      "assemblySha256": "8cd3331e796d28f65dc81766615b829be596fa90fe2c232ad2504bb5ca9ccb41",
+      "recipeSha256": "73134d9cade395415efdcc6b8e1fbe712e202a0d4d929b7cd907025280db6830"
     }
   }
 }

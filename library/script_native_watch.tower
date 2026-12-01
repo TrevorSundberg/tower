@@ -5,6 +5,8 @@ enum ScriptNativeEvent: u8 { Idle, Published, Rejected, Wake, Failed }
 struct ScriptNativeWatch {
     source: u8*; generation: u64; value: usize; compilations: usize;
     entries: usize; repairs: usize; retained: usize;
+    // Committed guest bytes, borrowed through the next service call or close.
+    output: u8*; output_size: usize; output_changed: bool;
 }
 extern fn script_native_watch_open(module: ScriptModule*, namespace_id: u64): ScriptNativeWatch*;
 // Service available changes, or poll for up to timeout_ms (-1 waits indefinitely).
