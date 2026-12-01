@@ -168990,3 +168990,16 @@ and report](evidence/browser_checked_body_3bb9a793.tar.gz). Raw JSON lines,
 both diagnostic generators, emitted products, failed experiments and the
 source bundle are in the assignment archive. The public compiler and worker
 sources retain their existing implementations.
+
+Manager review of packet
+`d1cc41fa9793923628e3f0e5de5d4da8ec1f59b964da44e31fc4c25269560581`
+verified 153 manifest entries, the Git bundle prerequisites, the archived
+replay sources against the submitted files, and the object and uncompressed
+IR hashes. Reapplying the comparison to the raw requests and clean controls
+reproduced the checked summaries byte for byte, with 24 accepted requests,
+two refusals and one cancellation. The comment still checked the sibling.
+The next experiment is to retain the actual reads behind one checked
+operand across checker disposal and validate them in the successor world
+before handing the body to its backend reader. This publication adds
+research records only. The previously qualified Pages tree at `7ae62da0`
+supplies the distribution. There is no runtime change to profile here.
