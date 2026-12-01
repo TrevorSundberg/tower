@@ -38,6 +38,6 @@ mkdir -p build/target-checks
 TOWER_REQUIRE_THREADS=1 TOWER_REQUIRE_BACKENDS=1 npm run build --prefix playground
 TOWER_REQUIRE_THREADS=1 npm run test:node --prefix playground
 (cd build/cross && "$native/tower-driver-tests" --browser-exports "$(command -v qemu-aarch64 || true)")
-npm run test:browser --prefix playground
+TOWER_REQUIRE_BACKENDS=1 npm run test:browser --prefix playground
 npm run test:deployment --prefix playground
 printf 'Linux build and local deployment validation passed. Website: playground/dist/\n'
