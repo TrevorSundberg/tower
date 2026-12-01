@@ -174460,3 +174460,15 @@ The guarded CPU oracle and row copier from 3dd5f11f (parent a580e70a)
 matched the checkout at SHA-256 eafff14f025e76b67a99b7f8e79a72fb89691d10034f496390b5e2fe4e456b66
 and 18284e64a400afa23f2c8427d3cbdb5223a2a2d073e96960e6ee9d85d2ba763b.
 No native provider, stock file, selector or pipeline binding changed.
+
+### Base64 stdout and Graph trace collected on the same execution
+
+Exercised the checked one-file example with the existing trace-capable Graph reactor and the stream_history.wasm blob 4b50627f from the reviewed Pages package. The first host attempt mounted only the test grammar and failed to resolve library/platform. Loading the ordinary builtin_modules.txt resources and using the .tower library root fixed the test environment. The three runs used one live stream history, new execution handles, and source tracing enabled on every handle. Read the counters from stream_finish and independently compared each stdout with Node Buffer's Base64 result.
+
+| stdin | stdout | groups entered | groups reused | changed output byte interval | raw Graph trace rows |
+| --- | --- | --- | --- | --- | --- |
+| catdogx | Y2F0ZG9neA== | 3 | 0 | [0,12) | 2310 |
+| catdogxy | Y2F0ZG9neHk= | 1 | 2 | [9,11) | 1353 |
+| catdogxy | Y2F0ZG9neHk= | 0 | 3 | empty | 877 |
+
+Even the no-op run enters the driver and visits the reuse guards. The compiler's stream-body source ranges exclude that machinery. Renderer verification on the newly built mapping exports belongs to release job 69ec8158. Public main e1b637f7 contains the merged implementation and #204 repair. GitHub Pages workflow 46647021572 finished preparation and skipped publishing. The HTTPS release receipt still reads 14917220.
