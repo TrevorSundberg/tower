@@ -172,6 +172,41 @@ and the [Metal SDK recipe](../native_metal/README.md#native-acceptance).
 
 See the [installed grid replay](../shader_compute/grid/README.md#replay-the-installed-grid-package) for shape-only rebuilds, the Vulkan manifest gate and the browser dispatch loader.
 
+## Build and draw a flat u32 pair
+
+Configure the same project with `-DSCENE=flat`. The default sources are
+`shader_indirect/shaders/location_vertex.tower` and `location_fragment.tower`.
+Both import the canonical `flat_location` attribute and select location 15.
+The vertex reads the vertex and instance indices with zero vertex streams.
+The fragment consumes one flat u32 at the vertex output location and writes
+RGBA8 at attachment zero. The device entries are `vs` and `fs` on WebGPU and
+`main` on Vulkan.
+
+```bash
+for row in 'x86_64-pc-linux-gnu vulkan' 'wasm32-unknown-unknown webgpu_browser'; do
+  read -r triple api <<< "$row"
+  b="build/flat-$triple"
+  cmake -S "$PROJECT" -B "$b" -G Ninja -DTOWERC="$TC" -DAPP_TARGET="$triple" \
+    -DPROVIDER="$api" -DSCENE=flat -DSHADER_TOOLS=/usr -DCMAKE_INSTALL_PREFIX="$PREFIX"
+  cmake --build "$b" && cmake --install "$b"
+done
+(cd "$PREFIX/x86_64-pc-linux-gnu/vulkan/flat" && ./draw && sha256sum one.rgba three.rgba)
+python3 -m http.server 8080 --bind 127.0.0.1 --directory "$PREFIX/wasm32-unknown-unknown/webgpu_browser"
+```
+
+Open `/flat/?instances=1` or `/flat/?instances=3`. Each frame contains
+520 direct draws in two scissored panels, including first vertices 0 and 4
+and first instances 0 and 7. The tight 720×450 RGBA8 hashes are
+`b847f63d2374096ad5ab84c2850ce000f44b7c1dab38903fe8163b39cbf9b70c`
+and `e87c09d7a448c5b095a9a9c457eb12b7e279186f5fc8751d1869bc917be77d49`.
+
+To exercise location zero, point `VERTEX_SOURCE` and `FRAGMENT_SOURCE` at
+editable copies of the two Tower files and change both attributes to
+`[flat_location(0)]`. Rebuild and reinstall. The frame hashes stay the same.
+Changing only the fragment produces two individually pinned stages with
+incompatible locations. Both installed loaders check each stage against
+the vertex's checked location before requesting a device.
+
 ## Manifest and lifetime
 
 `count.wgsl.manifest` and its Vulkan and D3D12 counterparts use canonical

@@ -1,0 +1,15 @@
+import tower;
+import library.graphics.draw_arguments;
+
+// Direct draws for the two panels in the one- and three-instance CPU frames.
+var FlatWidth: u32 = 720;
+var FlatHeight: u32 = 450;
+var FlatPanelWidth: u32 = 260;
+var FlatPanels: u32 = 2;
+
+fn flat_column(column: u32, instances: u32): DrawArguments {
+    if column == 2 || column == 131 {
+        return {vertices: 3, instances: instances, first_vertex: 4, first_instance: instances == 1 ? 0 : 7};
+    }
+    return {vertices: 3, instances: instances, first_vertex: column % 2 == 0 ? 4 : 0, first_instance: column % 4 >= 2 ? 7 : 0};
+}

@@ -7,7 +7,7 @@ export fn package_allocate(size: usize): u8* { return alloc(u8, size); }
 export fn package_free(data: u8*): void { free(data); }
 export fn package_accept(vertex: bool, receipt: u8*, receipt_size: usize, data: u8*, size: usize): bool {
     var asset: ShaderAsset = {target: "wasm32-unknown-unknown", format: ShaderArtifact.BrowserWgsl,
-        module: vertex ? "vertex" : "fragment", entry: vertex ? "perspective" : "@fragment_entry@"};
-    return shader_stage_matches(&asset, vertex ? "@vertex_pin@" : "@fragment_pin@", receipt, receipt_size, data,
-        size, vertex ? WordShaderStage.Vertex : WordShaderStage.Fragment, null);
+        module: vertex ? "vertex" : "fragment", entry: vertex ? "@vertex_entry@" : "@fragment_entry@"};
+    return shader_package_matches(&asset, vertex ? "@vertex_pin@" : "@fragment_pin@", receipt, receipt_size, data,
+        size, vertex ? WordShaderStage.Vertex : WordShaderStage.Fragment, {ScalarWordEdge, ScalarWordEdge, 1}, null, {flat_indices: @flat_indices@, location: @location@});
 }

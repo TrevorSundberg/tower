@@ -93,6 +93,12 @@ fn shader_stage_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, size:
 
 fn shader_workgroup_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, size: usize, stage: WordShaderStage,
     local: WordWorkgroup, indexed: IndexedWordStorage*): bool {
+    return shader_package_manifest(out, asset, data, size, stage, local, indexed, default);
+}
+
+fn shader_package_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, size: usize, stage: WordShaderStage,
+    local: WordWorkgroup, indexed: IndexedWordStorage*, graphics: PackageGraphicsInterface): bool {
+    if graphics.flat_indices && stage == WordShaderStage.Compute { return false; }
     if !word_workgroup_supported(local) { return false; }
     if local.y != ScalarWordEdge && (indexed != null || asset.format == ShaderArtifact.D3D12Dxil || stage != WordShaderStage.Compute) { return false; }
     if stage != WordShaderStage.Compute && (indexed != null || asset.format == ShaderArtifact.D3D12Dxil) { return false; }
@@ -122,7 +128,9 @@ fn shader_workgroup_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, s
     var ok = shader_field(out, "tower.shader.v1\ntarget=") && shader_field(out, asset.target)
         && shader_field(out, profile) && shader_field(out, "module=") && shader_field(out, asset.module)
         && shader_field(out, "\nentry=") && shader_field(out, asset.entry)
-        && shader_field(out, "\ndeviceEntry=main\nstage=");
+        && shader_field(out, "\ndeviceEntry=")
+        && shader_field(out, package_device_entry(stage, asset.format == ShaderArtifact.BrowserWgsl, graphics))
+        && shader_field(out, "\nstage=");
     match stage {
         WordShaderStage.Compute => {
             ok &&= shader_field(out, "compute\nlayout=storage-rw-u32,group")
@@ -134,12 +142,21 @@ fn shader_workgroup_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, s
                 && bytes_push(out, *",") && shader_coordinate_text(out, local.z) && bytes_push(out, *"\n");
         }
         WordShaderStage.Vertex => {
-            ok &&= shader_field(out, "vertex\nlayout=buffer0:location0:sint16x2,buffer1:location1:float32,offset0,stride4,step-vertex\n")
+            if graphics.flat_indices {
+                ok &&= shader_field(out, "vertex\nlayout=streams:none,builtin:vertex_index:u32,builtin:instance_index:u32\n")
+                    && shader_field(out, "interface=out:position:vec4f,out:location")
+                    && shader_coordinate_text(out, graphics.location) && shader_field(out, ":u32:flat\nworkgroup=none\n");
+            } else {
+                ok &&= shader_field(out, "vertex\nlayout=buffer0:location0:sint16x2,buffer1:location1:float32,offset0,stride4,step-vertex\n")
                 && shader_field(out, "interface=out:position:vec4f,out:location0:f32:perspective-center\nworkgroup=none\n");
+            }
         }
         WordShaderStage.Fragment => {
-            ok &&= shader_field(out, "fragment\nlayout=color0:rgba8unorm\n")
-                && shader_field(out, "interface=in:location0:f32:perspective-center,out:location0:vec4f\nworkgroup=none\n");
+            ok &&= shader_field(out, "fragment\nlayout=color0:rgba8unorm\ninterface=in:location");
+            if graphics.flat_indices {
+                ok &&= shader_coordinate_text(out, graphics.location) && shader_field(out, ":u32:flat");
+            } else { ok &&= shader_field(out, "0:f32:perspective-center"); }
+            ok &&= shader_field(out, ",out:location0:vec4f\nworkgroup=none\n");
         }
         _ => { return false; }
     }
@@ -166,6 +183,12 @@ fn shader_stage_matches(asset: ShaderAsset*, manifest_pin: u8*, manifest: u8*, m
 
 fn shader_workgroup_matches(asset: ShaderAsset*, manifest_pin: u8*, manifest: u8*, manifest_size: usize,
     data: u8*, size: usize, stage: WordShaderStage, local: WordWorkgroup, indexed: IndexedWordStorage*): bool {
+    return shader_package_matches(asset, manifest_pin, manifest, manifest_size, data, size, stage, local, indexed, default);
+}
+
+fn shader_package_matches(asset: ShaderAsset*, manifest_pin: u8*, manifest: u8*, manifest_size: usize,
+    data: u8*, size: usize, stage: WordShaderStage, local: WordWorkgroup, indexed: IndexedWordStorage*,
+    graphics: PackageGraphicsInterface): bool {
     var hex: ShaderHex;
     if manifest_pin == null || manifest == null || !shader_digest(manifest, manifest_size, &hex) { return false; }
     for (var i: usize = 0; i < sizeof(ShaderHex); i++) {
@@ -173,7 +196,7 @@ fn shader_workgroup_matches(asset: ShaderAsset*, manifest_pin: u8*, manifest: u8
     }
     var computed: ByteBuffer = default;
     defer bytes_dispose(&computed);
-    if !shader_workgroup_manifest(&computed, asset, data, size, stage, local, indexed) || manifest_size != computed.length { return false; }
+    if !shader_package_manifest(&computed, asset, data, size, stage, local, indexed, graphics) || manifest_size != computed.length { return false; }
     for (var i: usize = 0; i < manifest_size; i++) {
         if manifest[i] != computed.data[i] { return false; }
     }

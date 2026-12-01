@@ -205,7 +205,7 @@ fn llvm_worker_wgsl(text: u8*, length: usize, environment: void*, entry: u8*, st
     // No declaration offset exists when the named export is absent.
     var offset = ~convert(usize, 0);
     var options: WgslEntry = {name: device_entry, binding: binding, flip_y: flip_y, ..default};
-    var error = emit_word_shader_layout(&program, entry, &output, convert(WordShaderStage, stage), ShaderProfile.WebGPU, &offset, &options, size, indexed, false);
+    var error = emit_word_shader_layout(&program, entry, &output, convert(WordShaderStage, stage), ShaderProfile.WebGPU, &offset, &options, size, indexed, null);
     if error != null { return backend_session_failure(backend, error, offset); }
     if !bytes_push(&output, 0) || !backend_text(&backend.response, "{\"status\":\"ready\",\"wgsl\":")
         || !backend_json_text(&backend.response, output.data)

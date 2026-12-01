@@ -118,3 +118,27 @@ test() {
     tiled.z++;
     assert(!shader_workgroup_manifest(&manifest, &stage, code, size, WordShaderStage.Compute, tiled, null));
 }
+
+test() {
+    var asset: ShaderAsset = {target: "wasm32-unknown-unknown", format: ShaderArtifact.BrowserWgsl, module: "draw", entry: "pixel"};
+    var sample: u8[1] = {42};
+    var code = &sample[0];
+    var size = sizeof(decltype(sample));
+    var local: WordWorkgroup = {ScalarWordEdge, ScalarWordEdge, 1};
+    var output: PackageGraphicsInterface = {flat_indices: true, location: 15};
+    var receipt: ByteBuffer = default;
+    defer bytes_dispose(&receipt);
+    var locations: u32[2] = {0, 15};
+    foreach (var location in &locations) {
+        var input: PackageGraphicsInterface = {flat_indices: true, location: location};
+        receipt.length = 0;
+        assert(shader_package_manifest(&receipt, &asset, code, size, WordShaderStage.Fragment, local, null, input));
+        var pin: ShaderHex;
+        assert(shader_digest(receipt.data, receipt.length, &pin));
+        // Both pins can be authentic while the fragment slot differs from the vertex.
+        assert(shader_package_matches(&asset, &pin[0], receipt.data, receipt.length, code, size, WordShaderStage.Fragment, local, null, output)
+            == (location == output.location));
+        assert(!shader_stage_matches(&asset, &pin[0], receipt.data, receipt.length, code, size, WordShaderStage.Fragment, null));
+        assert(!shader_package_manifest(&receipt, &asset, code, size, WordShaderStage.Compute, local, null, input));
+    }
+}
