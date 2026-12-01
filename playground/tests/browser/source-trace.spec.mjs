@@ -28,6 +28,7 @@ for (const profile of ['bundled', 'standard']) {
       expect(receipt.entered).toBe(changedGroups.length);
       const calls = await select.locator('option').allTextContents();
       const groups = Math.ceil(Buffer.byteLength(text)/3);
+      expect(receipt.reused).toBe(groups - changedGroups.length);
       expect(calls.filter(label => label.includes(' encode_group '))).toHaveLength(groups);
       expect(calls.filter(label => label.includes(' write_group '))).toEqual(Array.from({length:groups},(_,i) =>
         expect.stringContaining('output [' + i*4 + ', ' + (i+1)*4 + ')')));
@@ -41,22 +42,30 @@ for (const profile of ['bundled', 'standard']) {
       const index = changedGroups.at(-1);
       await select.selectOption({label:invocations[index]});
       const count = Math.min(3,Buffer.byteLength(text) - 3*index);
-      for (const threshold of [1,2]) {
-        const guard = 'count > '+threshold, taken = count > threshold;
-        const position = source.indexOf(guard);
+      const guards = [...source.matchAll(/count > ([12])/g)];
+      expect(guards).toHaveLength(4); // Two if conditions and two padding choices.
+      for (const match of guards) {
+        const guard = match[0], taken = count > Number(match[1]), position = match.index;
         const byte = Buffer.byteLength(source.slice(0,position));
         // The stock input and I/O helpers share one virtualized document.
         await page.locator('#editor .cm-content').evaluate((element,pos)=>{
           const view=element.cmView.rootView.view;
           view.dispatch({effects:view.constructor.scrollIntoView(pos,{y:'center'})});
         },position);
-        const mark = editor.locator('[data-trace-start="'+byte+'"][title*="'+taken+' · executed 1"]');
+        const end = byte + Buffer.byteLength(guard);
+        const mark = editor.locator('[data-trace-start="'+byte+'"][data-trace-end="'+end+'"][title*="'+taken+' · executed 1"]');
         await expect(mark.first()).toHaveText(guard);
       }
       if (multibyte) await page.screenshot({path:info.outputPath('source-trace.png')});
     }
+    await run('catdogx',[0,1,2]);
+    await run('catdogxy',[2]);
+    const changedOutput = page.locator('#execution-output .stdout-change');
+    await expect(changedOutput).toHaveText('Hk');
+    await run('catdogxy',[]);
+    await expect(changedOutput).toHaveCount(0);
     for (const [text,changed] of [
-      ['catdogowl',[0,1,2]], ['catdigowl',[1]], ['catdogx',[1,2]], ['catdogxy',[2]],
+      ['catdogowl',[2]], ['catdigowl',[1]], ['catdogx',[1,2]], ['catdogxy',[2]],
       ['catdogxyz',[2]], ['catdogxyz',[]], ['catXdogxyz',[1,2,3]],
     ]) await run(text,changed);
     source = '// é 🌍\n' + source;

@@ -174694,3 +174694,57 @@ The served script reactor lacks both history-trace exports. Hosted replay
 qualification awaits manager publication of a containing build. Evidence
 packet 07fec78f includes the code bundle, overlay, commands, full API/DOM
 snapshots, source controls, link maps, timings and two-viewport reports.
+
+#### Bundled and standard source maps for the one-file Base64 repair
+
+The release follow-up tests the formatter and normal Graph worker from
+96b8134c on a descendant of e1b637f7 with the public enum repair 00cfc3fe.
+The rebuilt reactors and frozen site are the ones verified above. The
+existing browser check selected only the first occurrence of each threshold
+in main.tower. It also reached catdogx after a different input. The updated
+check starts with the requested three-input sequence and verifies the two
+later conditional expressions too.
+
+The editor's only project file matches the 1,636-byte stock source
+(SHA-256 `2e33d65f05510a2af833de8421711449524e1b90d9b0181fb17e181f8df7ffa1`).
+All four worker captures returned the same formatter receipt (SHA-256
+`ac4ce415c7a771d7d9ff9676d8c0e836da5e09fcfa87f0e7620b257b3c105f99`).
+Its module map places main.tower at byte 21,160. The following results are
+identical on desktop and mobile across bundled/shared and standard/portable
+Graph. The final column counts the live CodeMirror decorations in the
+whole document when each of the three encoder calls is selected.
+
+| Input | Entered / reused | Stdout | Changed output bytes | Raw / mapped Graph rows | Marks per group |
+| --- | --- | --- | --- | --- | --- |
+| catdogx | 3 / 0 | Y2F0ZG9neA== | [0,12) | 2310 / 184 | 62, 62, 42 |
+| catdogxy | 1 / 2 | Y2F0ZG9neHk= | [9,11), Hk | 1353 / 59 | 0, 0, 53 |
+| catdogxy again | 0 / 3 | Y2F0ZG9neHk= | empty | 877 / 0 | 0, 0, 0 |
+
+The source predicate intervals in order were [405,414), [463,472),
+[616,625) and [682,691). For the last group of catdogx all four were
+false. After appending y, the four outcomes were true, false, true, false.
+The selected bodies began at offsets 415, 628 and 716. The second false
+if has no else body. The receipt comparison checked all four predicates,
+each selected body widget and absence of marks over each untaken arm for
+every entered group. Neither reused group had a mapped row or decoration.
+Re-execution still entered the driver and guards on the unchanged input.
+All reported calls had Graph mode full. Entered/reused counts come from
+the independent stream history on that run.
+
+Three fresh ordinary Graph handles reproduced the browser stdout and the
+Node Base64 oracle. A separate portable process ran the captured emitted
+Foundation with the real stream history, read the raw pre-projection trace
+and projected it through the captured formatter ranges. Every call and
+ordered row matched the normal browser reply after excluding run-local
+node IDs. There were zero omitted events. Four Playwright profile/viewport
+cases passed in 25.6 s with one test worker on host 9, including the source
+edit with the UTF-8 prefix. The staged site passed the complete deployment
+verifier on the same manifest as above. The HTTPS apex still served
+14917220 and its portable reactor lacked tw_exec_stream_foundation and
+tw_exec_trace. Hosted acceptance awaits release publication.
+
+The evidence supplement for 69ec8158 includes the four browser trace and
+source receipts, the raw Graph control, per-invocation decorations, the
+two rebuilt reactors and the regression. This follow-up changes tests
+and the journal only. The runtime, allocation and performance evidence
+remains attached to the executable source identified above.
