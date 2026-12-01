@@ -10,16 +10,19 @@ import {outputText} from '../../../playground/tests/browser/output-text.mjs';
 import {traceFrameResources} from '../../../playground/tests/browser/frame-readback-trace.mjs';
 import {traceAdapter} from '../../../playground/tests/browser/pending-graphics-draw.mjs';
 
+import {verifyHeaderReadback, checkCompilerGeneration} from './dispatch_header/editor_check.mjs';
+
 const [url, archive, out, profile] = process.argv.slice(2);
 if (!out) throw Error('Usage: webgpu_check.mjs PLAYGROUND_URL --catalog|SOURCE.zip EVIDENCE_DIRECTORY');
-const indexed = profile === '--indexed' || profile === '--edited-binding';
+const header = profile === '--dispatch-header';
+const indexed = header || profile === '--indexed' || profile === '--edited-binding';
 const packaged = profile === '--indexed';
 if (profile && !indexed) throw Error('Unknown profile ' + profile);
-const shaderPath = indexed ? 'words.tower' : 'transforms.tower';
+const shaderPath = header ? 'controls.tower' : indexed ? 'words.tower' : 'transforms.tower';
 const catalog = archive === '--catalog';
-let group = 0, binding = 0;
+let group = 0, binding = 0, saved;
 if (indexed) {
-  const project = await importProject(new Blob([await readFile(archive)]));
+  const project = saved = await importProject(new Blob([await readFile(archive)]));
   const {stages} = JSON.parse(project.files.find(f => f.path === 'words.shader.json').text);
   ({group, binding} = stages[0].indexedStorage);
 }
@@ -47,7 +50,10 @@ function observeCompute() {
     return range;
   };
   observe(GPUBuffer,'unmap',buffer => {
-    if (uploads.has(buffer)) probe.upload = Array.from(uploads.get(buffer));
+    if (uploads.has(buffer)) {
+      probe.upload = Array.from(uploads.get(buffer));
+      (probe.uploads ??= []).push(probe.upload);
+    }
   });
   observe(GPUDevice,'createBindGroup',(device,d) => {
     const info = device.adapterInfo;
@@ -58,6 +64,9 @@ function observeCompute() {
   observe(GPUComputePassEncoder,'setBindGroup',(_,index) => probe.groups.push(index));
   observe(GPUComputePassEncoder,'dispatchWorkgroups',(_,x,y,z) => probe.dispatches.push([x,y,z]));
   observe(GPUCommandEncoder,'beginRenderPass',() => probe.renders++);
+  observe(GPUCommandEncoder,'copyBufferToBuffer',(_,src,from,dst,to,size) => {
+    (probe.copies ??= []).push([from,to,size]);
+  });
   observe(GPUQueue,'submit',() => probe.submits++);
   const send = self.postMessage.bind(self);
   self.postMessage = (data,...rest) => send(data.summary || data.error ? {...data,probe} : data,...rest);
@@ -70,11 +79,11 @@ try {
     const observers = [observeCompute, traceFrameResources, traceAdapter];
     await route.fulfill({response,body:observers.map(fn => '(' + fn + ')();\n').join('') + await response.text()});
   });
-  await page.addInitScript(() => {
+  await page.addInitScript(shaderPath => {
     window.replies = [];
     window.Worker = class extends Worker {
       postMessage(data,...transfer) {
-        this.stageSource = data.files?.find(file => ['transforms.tower','words.tower'].includes(file.path))?.text;
+        this.stageSource = data.files?.find(file => file.path === shaderPath)?.text;
         super.postMessage(data,...transfer);
       }
       constructor(...args) {
@@ -85,35 +94,40 @@ try {
         });
       }
     };
-  });
+  }, shaderPath);
   await page.goto(url);
   await page.waitForFunction(() => document.querySelector('#status').textContent.includes('Complete'));
   await page.locator('#auto-execute').uncheck();
   if (catalog) await page.locator('#project-kind').selectOption('example:gpu_compute');
   else await page.locator('#file').setInputFiles(archive);
   await page.waitForFunction(name => document.querySelector('#project-kind option:checked').textContent === name,
-    indexed ? 'Indexed word storage' : 'Guarded word transform');
+    saved?.name ?? 'Guarded word transform');
   await page.locator('#build-targets summary').click();
   for (const id of ['interpreter','fast','wasm']) await page.locator('#target-' + id).uncheck();
   await page.locator('#build-targets summary').click();
   const selectShader = () => page.locator('#file-tree button[data-path="' + shaderPath + '"]').click();
   await selectShader();
   const original = await outputText(page,'editor');
-  const expression = indexed ? 'input * 17' : 'x * 17';
+  const expression = header ? 'count / 7' : indexed ? 'input * 17' : 'x * 17';
   assert.ok(original.includes(expression));
-  const cases = [['original',original],['edited',original.replace(expression,expression.replace('17','19'))],
-    ['malformed',original.replace(expression,expression.replace('17',')'))],['restored',original]];
-  if (indexed) cases.push(['reopened', original]);
+  const edited = original.replace(expression, header ? 'count / 9' : expression.replace('17','19'));
+  const invalid = original.replace(expression, header ? ')' : expression.replace('17',')'));
+  const cases = [['original',original], ['edited',edited], ['malformed',invalid]];
+  if (header) cases.push(['runtime-divisor',original.replace(expression, 'count / words[4]')]);
+  cases.push(['restored',header ? edited : original]);
+  if (indexed) cases.push(['reopened', header ? edited : original]);
+  if (header) cases.push(['stock-again',original]);
   for (const [index,[name,source]] of cases.entries()) {
     if (name === 'reopened') {
       await page.reload();
       await selectShader();
-      assert.equal(await outputText(page,'editor'), original);
+      assert.equal(await outputText(page,'editor'), source);
       await page.locator('#auto-execute').uncheck();
       await page.locator('#build-targets summary').click();
       for (const id of ['interpreter','fast','wasm']) await page.locator('#target-' + id).uncheck();
       await page.locator('#build-targets summary').click();
     } else if (index) {
+      if (header && name === 'edited') await checkCompilerGeneration(page, out);
       await selectShader();
       await page.evaluate(text => navigator.clipboard.writeText(text),source);
       await page.locator('#editor .cm-content').focus();
@@ -128,9 +142,25 @@ try {
     await page.waitForFunction(n => window.replies.length > n,reply,{timeout:60000});
     const receipt = await page.evaluate(i => window.replies[i],reply);
     receipt.elapsedMs = performance.now()-start;
+    receipt.generation = await page.locator('#active-compiler').textContent();
     await writeFile(join(out,name+'.json'),JSON.stringify(receipt,null,2));
     const {probe,events} = receipt;
-    if (catalog || indexed) assert.equal(receipt.compiles, (catalog || packaged) && source === original ? 0 : 1, name + ' checked shader invocations');
+    if (header) {
+      assert.equal(receipt.source, source);
+      const rebuilt = ['edited','malformed','runtime-divisor','restored'].includes(name);
+      assert.equal(receipt.generation, rebuilt ? 'Compiler generation 1' : 'Original compiler');
+      assert.deepEqual((await savedProject(page)).shaderPackage, saved.shaderPackage);
+      assert.equal(receipt.compiles, source === original ? 0 : 2, name + ' checked shader invocations');
+      if (name === 'runtime-divisor' || name === 'malformed') {
+        assert.equal(receipt.file, shaderPath);
+        assert.match(receipt.error, name === 'runtime-divisor' ? /nonzero u32 literal divisor/ : /controls\.tower:\d+:\d+/);
+        assert.equal(probe.submits, 0);
+        assert.equal(probe.dispatches.length, 0);
+        assert.equal(probe.shaders.length, 0);
+        assert.equal(events.some(e => e.op === 'read'), false);
+        continue;
+      }
+    } else if (catalog || indexed) assert.equal(receipt.compiles, (catalog || packaged) && source === original ? 0 : 1, name + ' checked shader invocations');
     if (name === 'malformed') {
       assert.equal(probe.submits,0);
       assert.equal(receipt.file,shaderPath);
@@ -140,9 +170,13 @@ try {
     assert.equal(receipt.error,undefined);
     assert.equal(receipt.summary,'Compute submission complete');
     assert.equal(probe.adapter.isFallbackAdapter,false);
-    assert.deepEqual(Buffer.from(probe.upload),await readFile(join(out,'input.bin')));
+    if (!header) assert.deepEqual(Buffer.from(probe.upload),await readFile(join(out,'input.bin')));
     assert.equal(probe.submits,1);
     assert.equal(probe.renders,0);
+    if (header) {
+      await verifyHeaderReadback({out, name, stock:source === original, saved, probe, events, group, binding});
+      continue;
+    }
     assert.deepEqual(probe.groups,[group]);
     assert.deepEqual(probe.bindings,indexed ? [[binding,0,16]] : [[0,256,36]]);
     assert.deepEqual(probe.dispatches,indexed ? [[1,1,1]] : [[9,1,1]]);

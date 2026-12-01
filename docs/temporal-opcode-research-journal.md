@@ -179763,3 +179763,16 @@ From the slot-4 archive for `0806ea03`, the manager verified all 503 inventory h
 The slot-2 archive for `82f5b2a8` verified against all 366 inventory hashes. The recorded cold and watched clients at widths one and four all wrote the ordered lines −4, 103, 34 and 9. The subsequent replay transcripts also matched byte for byte at both widths. ASan, TSan and the LLVM bounds trial recorded exit zero. The checked source uses a separate frame symbol for each distinct imported binding and retains the caller and all resolved objects in one revision-owned image. The implementation patch in the evidence bundle at `5ff81d46` is byte-identical to the returned patch at `d508bf34` outside the research journal.
 
 Since those runs, main has published automatic scalar-float lowering and a new Linux SDK at `83db0dc4b`. The manager merged the nine changed files into a temporary Git index on that revision. The resulting patch has SHA-256 `a1458aba05a877dada75188630e6e3aa722668edb72e13ae2a0983665b7c4d61`. Assignment `cc067119` qualifies the merged backend, both native binding widths and the bootstrap byte comparison before the new SDK can ship. The earlier SDK remains evidence for its original revision. The 80.06 s combined core result belongs to a separate timing packet; these 366 checksums cover the native import experiment.
+### Dispatch-header Playground qualification on host 10
+
+Assignment a59801b1 started at 593fc12d, which contains rendering integration
+02abf265. HTTPS returned Jenkins revision 80015c29. Its actual decompressed
+LLVM reactor (0c48fe37) lacked the indexed export. Pages 9cdf1b71 had the
+indexed export in the 01a73896 compiler (142c0ffa), but rejected the checked
+header's division and the control's Foundation statement. A four-worker build
+using the Pages support packs and current emitter produced LLVM 7003fec4.
+Chromium reproduced the three reactor hashes and generated 25 first-edit objects.
+On this initial stage, Open / Execute on the saved project, edit, malformed
+source, nonliteral divisor, repair to the edited source, reload and stock
+restoration passed. Each successful run returned 32 complete 288-byte packets.
+The rendering manager owns integration and public verification.

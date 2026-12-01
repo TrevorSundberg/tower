@@ -19,12 +19,16 @@ export async function packageShaders(dist, names) {
   const compilerSha256 = await sha256(llvm);
   const registry = {target:shaderTarget, compilerSha256, compilerAssetSha256:await sha256(compressed), modules:{}};
   const compiler = {llvm:await WebAssembly.compile(llvm)};
-  const indexedRoot = new URL('../../scaffolding/examples/shader_compute/indexed/', import.meta.url);
-  const indexedFiles = await Promise.all(['main.tower', 'words.tower', 'words.shader.json'].map(async path =>
-    ({path, text:await readFile(new URL(path, indexedRoot), 'utf8')})));
-  const indexed = {version:1, name:'Indexed word storage', runtime:'graphics', active:'main.tower',
-    files:indexedFiles, builtins, links:{}};
-  for (const example of [...catalog.filter(example => example.runtime === 'graphics'), indexed]) {
+  async function savedProject(directory, name, paths) {
+    const root = new URL('../../scaffolding/examples/shader_compute/' + directory + '/', import.meta.url);
+    const files = await Promise.all(paths.map(async path => ({path, text:await readFile(new URL(path, root), 'utf8')})));
+    return {version:1, name, runtime:'graphics', active:'main.tower', files, builtins, links:{}};
+  }
+  const indexed = await savedProject('indexed', 'Indexed word storage', ['main.tower', 'words.tower', 'words.shader.json']);
+  const header = await savedProject('dispatch_header', 'Indexed dispatch header', [
+    'main.tower', 'words.tower', 'controls.tower', 'packet.tower', 'cases.tower', 'words.shader.json', 'controls.shader.json',
+  ]);
+  for (const example of [...catalog.filter(example => example.runtime === 'graphics'), indexed, header]) {
     requireTowerShaderSources(example.files);
     const requests = shaderRequests(example.files);
     if (!requests.length) throw Error(example.id + ': missing shader stage manifest');
@@ -43,8 +47,10 @@ export async function packageShaders(dist, names) {
     }
     example.shaderPackage = {target:shaderTarget, compilerSha256, sourceSha256, modules};
   }
-  const archive = await exportProject(indexed).arrayBuffer();
-  await writeFile(join(dist, 'indexed-words.zip'), new Uint8Array(archive));
+  for (const [name, project] of [['indexed-words.zip', indexed], ['dispatch-header.zip', header]]) {
+    const archive = await exportProject(project).arrayBuffer();
+    await writeFile(join(dist, name), new Uint8Array(archive));
+  }
   await writeFile(catalogPath, JSON.stringify(catalog) + '\n');
   await writeFile(join(dist, shaderReceiptsPath), JSON.stringify(registry, null, 2) + '\n');
 }
