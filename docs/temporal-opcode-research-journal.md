@@ -179061,3 +179061,108 @@ assets. Shared-pool job `1399a79a` takes the next independent Vulkan task,
 creating vertex and fragment modules from caller-supplied shader bytes.
 [Pages run](https://github.com/TrevorSundberg/tower/actions/runs/46712886141) ·
 [Live build receipt](https://tower-lang.org/kinmen-build.json)
+
+### Nine-word Playground guest on the D3D12 command list
+
+Assignment `1134ac60` started at `124225b9`. Implementation
+`2761d8a43c2d7ddda26e1a37d5ad53ec63b4e279` integrates with published
+`b296f739`, a descendant of `3cdeafa3`. The acceptance check is one
+surface-free dispatch of the unchanged Playground guest per valid package,
+followed by fence completion and equality with the retained CPU packet.
+Native Windows and Wine have separate device receipts.
+
+**Inputs and selection.** The archive from assignment `d77f6d55` matched
+SHA-256 `86d555668a67cc5f5b39de3b0c35f7362b105302f23738cf0941f607ce1d6ad0`.
+Each of the four manifest members matched its size and digest. The original
+`webgpu/main.tower` hashes to `b75a9bfa0cdcdc5081fc3fcf7be1dc8a15c9fb0c1bf22184615fe86982f8746a`.
+The stock and restored transform hash to `e4499243c79bf83bc5727058cd9d20674dcfa63a127bd5cb2a818dbaf17d09e9`.
+Only the multiplier changes in the edited source copy. All three guest builds
+used the original main file bytes. The sidecar selects `transforms.mix_word`.
+The Windows host resolves the guest's logical asset `webgpu/mix_word` and
+device entry `main`. The common packager selects `d3d12` for
+`x86_64-pc-windows-msvc` and emits scalar cs_6_0. The matching provider
+object carries the manifest digest at build time.
+
+| Variant | DXIL SHA-256 (2,904 bytes) | Manifest SHA-256 | CPU and mapped SHA-256 (304 bytes) |
+| --- | --- | --- | --- |
+| Stock and restored | `af4b75a2f5c8bba5b25994bd3fbceaa34b57036eed7e5df034ff5c0851c1ba72` | `2934e02500d3492982b893d996a8d3d9a092f224ca7c62b7f32f0e3e871cef1d` | `d8c1664cce6b95e98a467528ee35cd26581f3a7272985190d45204df8869215b` |
+| Edited | `1fcc7eacdf8aa281b51583305dcaae4125885040693a60e96be87d5aef2febaa` | `4188bdcb51e44bcec207eb66250bcc6cff8a5930d9f65396e1b86310e756155a` | `000ce322b2ba7f428bf261af3fa0bbedd84c5b636d70e579912f2dc9f69099de` |
+
+**Host 4 hardware.** Wine 8, DXVK 2.5.3 and vkd3d-proton 2.14.1 selected
+the NVIDIA GeForce RTX 3070, 10de:2484, DXGI hardware flag 0, driver
+615.71.09, UUID `GPU-8f08ad2e-1f6a-cbf5-aa78-c93c1d182e93`.
+At record time the raw UAV had first element 64 and element count 9
+(bytes [256,292)). Each run issued Dispatch(9,1,1), transitioned the UAV
+to copy source, and copied 304 bytes from offset 0 to staging offset 0.
+Submit closed and executed the list and waited for fence 1. The observer
+saved the mapped bytes after the guest's expectation passed and before
+Unmap. Each capture matched the retained fixture and a native rebuild of
+`guarded_words.tower`. Both guard ranges also matched the input packet
+independently (`cmp -n 256` and `cmp -i 292:292`). The input hash is
+`758a2668228acfd805009fb9a3eae6fd1298d7aa9f46e2900a60a3696b0a16bd`.
+These command lists created no render target, pixel staging buffer or swapchain.
+
+A truncated DXIL container and the complete edited pair in the stock
+executable's working directory both returned 1 in the package gate,
+before PSO creation, with no dispatch and no readback. The Windows checker
+uses a changed final byte for its damaged case. PowerShell 7 on Linux replayed
+the Windows checker's trace, digest and rejection assertions over all five
+Wine receipts. The input and output files, command transcripts, DXV results,
+DXC disassembly, link maps and device logs accompany the worker report.
+
+**Reproduction and scope.** See the
+[command-batch contract and Linux/Windows commands](../scaffolding/library/graphics/d3d12/README.md#surface-free-command-batches).
+The clean development build used `bash playground/scripts/build_linux_x64.sh`
+with the checked-in Linux bootstrap `022e5350…`, Debian LLVM 19.1.7, the
+host's extracted Debian sysroot and four build lanes. Repeating this after
+rebasing across the SPIR-V backend change produced compiler
+`f897014b799fafbdef79b848f277af911fa983638685cbbad265070852ff7fd9`.
+Its three DXV-validated packages reproduced the pre-rebase bytes.
+The CI recipe uses Microsoft DXC v1.8.2505.1 archive `f2213da1…`.
+An exploratory run with DXC 1.9.0.5512 produced different containers.
+The release comparison above uses only the CI recipe's compiler package.
+
+The local PE links the Windows guest COFF and checked Windows runtime.
+The MSVC-provider object required MSVC CRT symbols on the first MinGW
+link attempt. For Wine, Clang lowered the Windows provider's optimized IR
+to MinGW COFF and LLD linked the MinGW import libraries and stack probe.
+Wine prefix setup initially needed the x64 zlib DLL. DXGI factory creation
+failed without an authorized X display. A private Xvfb fixed the WSI
+dependency. DXVK initially masked the vendor ID. Repeating with
+`dxgi.hideNvidiaGpu = False` produced matching hardware IDs.
+
+On the i7-11700KF (16 logical CPUs, cgroup quota 7.68 CPUs), one
+warm-filesystem compilation of the existing count **provider object**
+took 0.87/0.82 s wall at jobs 1/4 on the base and 0.66/0.65 s after adding
+the shared command path. User plus system times were 0.87/0.91 and
+0.65/0.72 s, peak RSS 147936/154200 and 148624/153652 KiB. The
+new stock pinned provider compiled in 0.62/0.61 s, CPU 0.62/0.68 s
+and peak 145356/150132 KiB. Each variant's objects were byte-identical
+at jobs 1 and 4. Timing includes process startup. The old D3D12 provider
+lacked the two command-batch exports, so this guest has no baseline
+device time there. One merged Wine process per valid case took
+0.88/0.58/0.61 s wall for stock/edit/restore, CPU 0.70/0.53/0.54 s and
+398240/398372/398164 KiB peak RSS. This measures the guest process
+including device creation. No kernel timing or parallel speedup was measured.
+
+Nine portable package, binding, recording and fence checks passed on the
+merged tree. Count, shared SM5 and perspective provider objects compiled.
+The count provider's undefined-symbol inventory matched its baseline.
+A Linux LLVM AddressSanitizer run exercised expectation copying, comparison,
+mapped callback lifetime and release using the production Tower functions
+and a test resource vtable. The positive case passed with leak detection.
+Changing an observed byte triggered the expected comparison failure.
+The first standalone sanitizer probe needed a stack-owned fixture and
+an ordinary local name to compile. The Windows device code has no local
+source-level undefined-behavior instrumentation. Recording is single-owner.
+This run supplies no thread-sanitized driver coverage.
+
+**Native Windows remains open.** The ordinary Windows tooling workflow now
+prepares all three packages and guest/provider pairs, selects WARP, checks
+the same five cases and verifies the executable's linker inputs. GitHub
+reported no Windows run for the local implementation revision at handoff.
+The worker has read-only remote access. Publication by the rendering
+manager will trigger the normal native job. The successful [earlier Windows
+run](https://github.com/TrevorSundberg/tower/actions/runs/46694852842) at
+`3cdeafa3` covers the 44-byte pinned count guest and SM5 paths. Its WARP
+receipt belongs to those inputs.

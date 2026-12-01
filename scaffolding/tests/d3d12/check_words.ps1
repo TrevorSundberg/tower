@@ -11,7 +11,8 @@ $env:TOWER_D3D12_ADAPTER = 'warp'
 $build = $PWD.Path
 $stockHash = 'd8c1664cce6b95e98a467528ee35cd26581f3a7272985190d45204df8869215b'
 $editedHash = '000ce322b2ba7f428bf261af3fa0bbedd84c5b636d70e579912f2dc9f69099de'
-$trace = @('Raw UAV first element, element count',64,9,'Dispatch x, y, z',9,1,1,
+$admitted = 'Admitted webgpu/mix_word from transforms.mix_word, device entry main'
+$trace = @($admitted,'Raw UAV first element, element count',64,9,'Dispatch x, y, z',9,1,1,
     'Copy buffer source offset, destination offset, bytes',0,0,304,'Completed fence',1,'Compared and captured bytes',304) -join "`n"
 
 foreach ($case in 'stock','edited','damaged','wrong_package','restored') {
@@ -34,13 +35,15 @@ foreach ($case in 'stock','edited','damaged','wrong_package','restored') {
         $lines = Get-Content run.log
         $lines | Out-Host
         if ($valid) {
-            if ($status -ne 0 -or !(($lines -join "`n").EndsWith($trace))) { throw "Incomplete $case trace ($status)" }
+            $start = [Array]::IndexOf($lines, $admitted)
+            $recording = if ($start -ge 0) { $lines[$start..($lines.Length - 1)] }
+            if ($status -ne 0 -or ($recording -join "`n") -cne $trace) { throw "Incomplete $case trace ($status)" }
             $hash = (Get-FileHash readback.bin).Hash
             $expected = if ($case -eq 'edited') { $editedHash } else { $stockHash }
             if ($hash -ne $expected) { throw "$case CPU fixture differs ($hash)" }
             Write-Output "$case readback SHA-256 $hash"
         } elseif ($status -ne 1 -or $lines -notcontains 'Rejected word DXIL package' -or
-            $lines -contains 'Dispatch x, y, z' -or (Test-Path readback.bin)) { throw "Unexpected $case result ($status)" }
+            $lines -contains $admitted -or $lines -contains 'Dispatch x, y, z' -or (Test-Path readback.bin)) { throw "Unexpected $case result ($status)" }
     } finally { Pop-Location }
 }
 Push-Location stock
