@@ -168805,3 +168805,104 @@ Compiler assets and the qualified package came from the Pages parent.
 This change exercises browser navigation and has no native code to
 sanitize. Hardware phones, other engines and hosted candidate delivery
 remain unverified. The manager owns integration and publication.
+### Overlapping script and Input edits in one common editor
+
+Host 4 started assignment aa1391d4 from public main `4d9391c2`, a
+verified descendant of `eb1886d6`. It served Pages tree at `0c1cd601`
+on loopback with the app, analysis, language and execution worker bundles
+rebuilt from this checkout. The runtime Wasm files came from that Pages
+commit. The earlier 24054e1c trial switched projects. The new trial keeps
+the original editable script open and compares its persisted files and
+input to a second page's cold recording.
+
+With a completed source reply held at the original Engine handler, replacing
+the Input twice queued the second snapshot. Releasing the old reply displayed
+its value 5 for P0 while R1 was already in the Input pane. The worker then
+returned 7. Both stock desktop and Pixel 7 runs failed the intermediate
+assertion even though their final cold controls passed. A source edit
+increments the analysis ticket. A script input edit queued a new command
+without advancing it, so the page still displayed the obsolete receipt.
+
+A second case held the initial load reply. The worker had already admitted
+P0, but the page had no published generation yet. After the user offered Q1
+and edited the score mask from 31 to 15, the page sent another load. The
+worker recorded the new program on its accepted P0 and the UI stopped at 5.
+A fresh execution of the edited file on Q1 returned 6. Advancing the page
+ticket alone repaired the first case and still failed this one. The input
+handler now sends the input command. The worker chooses initial recording
+from the selected path and the state it owns. A batch which successfully
+publishes source and applies input reports both operations and the sum of
+their Tower entry counters.
+
+Both Chromium profiles followed the same request sequence on the warm
+history. File opens 3, 6 and 13 echoed the previous receipt. They performed
+no new compilation. Request 1 discovered the descriptor.
+
+| Worker request | Admitted edit | Generation, value | Callback entries, cumulative compilations | Page observation |
+| --- | --- | --- | --- | --- |
+| 2 | Load P0 | 1, 21 | 1, 1 | Initial host line committed |
+| 4 | Score mask 31 to 15 on P0 | 2, 5 | 1, 2 | Held reply superseded at the page |
+| 5 | Input R1 | 2, 7 | 1, 2 | Q1 was replaced before dispatch |
+| 7 | Input R2 | 2, 7 | 0, 2 | Second byte unread, page reply superseded by source edit |
+| 8 | Imported offset changes from +5 to XOR 5 | 3, 7 | 1, 3 | Intermediate +11 never sent. New generation entered despite equal output |
+| 9 | Input S2 | 3, 6 | 1, 3 | Reply superseded at the page, value survived the next rejection |
+| 10 | Unknown local `missing` in offset | 3, 6 | 0, 4 | Visible refusal retained generation 3 |
+| 11 | Input S4 | 3, 6 | 0, 4 | Surviving script accepted the unread byte |
+| 12 | Repair offset to +7 | 4, 10 | 1, 5 | Recorded on S4 |
+| 14 | Score reads byte 1 | 5, 11 | 1, 6 | Cold page with identical files and S4 returned 11 |
+
+On the separate first-load history, request 2 recorded 21 on P0 privately.
+Request 3 carried the edited score and Q1 together. After repair it recorded
+the edited body on P0 and repaired Q1 in generation 2. The combined receipt
+reported two entries, two cumulative compilations and value 6. The cold
+page checked the same file list and input and recorded 6 with one entry and
+one compilation. During each live trial the graph, Fast and LLVM hosts each
+entered once and accepted one 13-byte write to stream 1. All returned
+`Host started\n`. The warm history kept the same document time origin,
+project, analysis worker and original stdout node across all 12 captures.
+
+The Linux x64 host used the i7-11700KF, 8 cores / 16 threads, a 7.68 CPU
+quota, CPUs 0–3 for each measured Playwright process, one Playwright worker,
+Node 24.22.3, Playwright 1.65.1 and Chromium headless shell 159.0.8154.6.
+The stock and repaired two-test suites ran serially under the host timing
+lock, with warm files and fresh browser contexts. Desktop stock/fixed wall
+time was 11.28/10.73 s, user CPU 3.89/3.10 s, system CPU 0.89/0.81 s
+and GNU time max RSS 278008/313920 KiB. Mobile measured 11.39/10.70 s,
+3.77/3.14 s user, 0.93/0.77 s system and 290532/298232 KiB. Stock failed
+both assertions and Playwright relaunched its worker after failure. These
+single whole-suite observations include the test harness. Their differences
+cannot measure compiler throughput or isolate the cost of the ticket check.
+Guest allocation totals and aggregate browser-family peak were unmeasured.
+
+Chromium initially lacked shared libraries on its search path. The worker
+extracted the available Debian packages privately. Early stdout probes using
+a script route returned no writes. A worker-side probe then passed shared
+memory to TextDecoder and prevented comparison. Copying the request bytes
+and identifying the backend on the page's real reply stream yielded all
+three writes. The final probe delegates each import exactly once. It holds
+only final analysis replies and delivers the original event to its handler.
+The changed code is browser JavaScript. The trial used stock Wasm and a
+release Chromium without native ASan/TSan instrumentation. This assignment
+exercises the loopback editor only. Publication and hosted replay belong to
+the manager.
+
+Final integration rebased the implementation to `2a07c27b` on public
+main `b935a65c`. The parent added isolation-startup handling. Pages
+`29d37fdf` supplied the matching index and runtime assets. The worker
+rebuilt all four relevant JavaScript bundles and compared their embedded
+first-party sources with the checkout. The three editable catalog files
+and P0 matched the shipped Tower example byte for byte.
+
+On these inputs the unmodified pair failed both new cases on each profile.
+The repaired pair passed 4/4 across desktop 1440×1000 and Pixel 7 emulation
+393×851. Both profiles also passed the four existing retained-execution
+cases (8/8), three further repetitions per new case (12/12) and a separate
+full Playwright trace of the warm trial (2/2). No skips or retries.
+Every lifecycle receipt ended with zero workers. On the rebased
+two-test stock/fixed runs, desktop wall was 11.38/10.77 s, user CPU
+3.68/3.13 s, system CPU 0.91/0.80 s and max RSS 297584/290000 KiB.
+Mobile was 11.31/10.91 s, 3.66/3.22 s, 0.93/0.77 s and
+277648/290572 KiB. The packet includes per-request send/receive times,
+both stock failure logs, the exact browser inputs, full state traces and
+the source bundle. The new spec is
+`playground/tests/browser/script-edit-overlap.spec.mjs`.
