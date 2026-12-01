@@ -180803,3 +180803,14 @@ Run the normal desktop and Pixel 7 emulation checks, edit/restore and reopen,
 and the real uniform and replacement draws against that exact stage.
 Keep the published Pages ref at the last qualified distribution until
 those results are available.
+
+### Rendering publication after Tower main became PR-only
+
+GitHub's effective rules for `main` require a pull request, allow rebase
+merges and require the `kinmen/jenkins` check. Infrastructure PR #1
+exercises that check separately. The rendering topic preserves the worker's
+four qualification journal commits and the manager's review. The staged
+browser distribution `b08e7bee` still awaits its device checks.
+The repository workflow and Playground release instructions now describe
+source PRs and verification of the actual merged SHA before delivery.
+These instruction and journal changes have no runtime or performance effect.

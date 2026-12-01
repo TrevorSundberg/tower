@@ -1251,9 +1251,15 @@ The domain configuration is:
    | AAAA | @ | 2606:50c0:8003::153 |
    | CNAME | www | trevorsundberg.github.io |
 
-3. Fetch the latest `gh-pages` commit and preserve concurrent publications.
-   Publish the complete tested distribution, including `CNAME`, `.nojekyll`
-   and the manifest, with `git push --atomic origin main <deployment-commit>:refs/heads/gh-pages`.
+3. Publish source on a topic branch. Open a PR to `main` and enable rebase
+   auto-merge. After `kinmen/jenkins` passes and the PR merges, fetch
+   `main` and `gh-pages`. Verify that the tested distribution's recorded
+   source and build revisions are reachable from published `main`. A rebase
+   merge can change commit IDs. If ancestry fails, qualify the distribution
+   on the merged revision before proceeding. Advance the complete tested
+   distribution, including `CNAME`, `.nojekyll` and the manifest, with
+   `git push origin <deployment-commit>:refs/heads/gh-pages`. If the Pages
+   parent advanced, reconcile and verify the combined distribution first.
 4. GitHub manages the domain certificate. Enforce HTTPS with
    `gh api --method PUT repos/TrevorSundberg/tower/pages -F https_enforced=true`.
    Check the resulting Pages state with `gh api repos/TrevorSundberg/tower/pages`.

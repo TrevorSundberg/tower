@@ -2,16 +2,18 @@ Do NOT modify todo.txt.
 
 ## Workflow and evidence
 
-- Work directly on `main`; never create or use feature branches. Start every
-  turn with `git pull --rebase`; preserve existing work through any rebase.
-- Finish independently: commit the turn's changes, pull/rebase again, resolve
-  conflicts, validate the merged result, deploy through
-  [the established process](playground/README.md#checks), verify the published
-  result, and push normally. This includes documentation-only turns. Report exact
-  blockers; never discard others' work, force-push, or claim unfinished steps passed.
-- Require deployment source/build commits to be reachable from the published
-  `main`; push both refs with `git push --atomic origin main
-  <deployment-commit>:refs/heads/gh-pages`, then verify the hosted result.
+- Start from current `origin/main`, preserving outstanding commits and edits.
+  Push the reviewed commits to a topic branch and open a pull request against
+  `main`. Enable rebase auto-merge. GitHub requires the `kinmen/jenkins`
+  check, including for documentation changes. For an assigned worker change,
+  use the assignment publication helper and record the job UUID and PR.
+- Resolve conflicts, validate the proposed tree and check the actual merge
+  revision. Use ordinary non-force pushes. Preserve others' work and report
+  any failed check or publication step.
+- For a Playground release, follow [the established process](playground/README.md#checks).
+  Verify source and build ancestry against the published `main` before
+  advancing the tested `gh-pages` distribution. Verify the hosted revision
+  and archive digest after Jenkins delivery.
 - Before work, read relevant entries in
   [the project journal](docs/temporal-opcode-research-journal.md) and applicable
   design/handoff docs. Maintain that journal throughout substantive work: sources,
