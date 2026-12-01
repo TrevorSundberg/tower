@@ -168597,3 +168597,43 @@ match the integrated source byte for byte. The downloadable archive
 is `downloads/f21d672f-linux-x64.tar.gz`. The rebuilt reactors are
 successor outputs. The browser recipe and worker use the tested Pages
 7248db2d bootstrap images for the first generation.
+
+## Preserving the concurrent namespace lookup release
+
+During the final receiver check, public main advanced from ff602f76 to
+088bd8ca and Pages from 7248db2d to eb6cc91b. The publication added a
+tracing compiler, an updated build worker, a changed editable frontend row
+and the f21d672f Linux SDK. Merge 883df8eb retains that publication and
+the reviewed offset release while preserving the requested c560df41 Linux
+archive. A separate clean Linux build on 883df8eb used the public pin and
+the same Debian 12 SDK and four lanes. It took 26.23 s wall, 54.18 s user,
+2.93 s system and 795276 KiB peak RSS. Its executable SHA-256 is
+`38ac6598e245add495f38b727a6e965710235c41dcbc43b531d34d8576859a34`.
+This merged driver and the separately packaged c560df41 driver each
+reproduced both 384-byte modules for both profiles at one and four jobs.
+
+Pages `0c1cd6013573f0afda2a00036fae5e7ffcf2578a` descends directly from
+`eb6cc91b02ae3be5709f9119b7877a3da3eda33e`. The new parent encoded its
+project JSON differently. A first splice refused the unmatched old row.
+Using the parent's own encoding changed exactly the spirv_compute row.
+The 847 inventory rows and 22 additional source dependencies matched the
+merged checkout. The 26 generated rows and the link recipe matched the
+parent. The editable project SHA-256 is
+`d5074f554f6471ff67e392191206f34c68c95e6103d06b44bbcd3bbe8c6fdb56`.
+The release preserves the parent worker, map, Jenkins images and receipt,
+both castle downloads and the f21d672f SDK. The added c560df41 archive
+matches main byte for byte. The final manifest SHA-256 is
+`2a34963901b009b807cc3e830e57565c5f0020a99f44b38a4459bac347c80d0b`.
+The packaging fixture passed its 168- and 156-asset cases. The loopback
+deployment verifier compared 209 served paths and passed on desktop and
+emulated Pixel 7.
+
+On this complete candidate the compiler-project, desktop-games and
+graphics-projects suite finished with 16 passes, zero failures and two
+desktop-only generation cases skipped on mobile. The desktop successor,
+retained-object and shadowing-import checks ran with the published lookup
+worker and the merged recipe. Both profiles verified the castle downloads,
+configured nonfallback NVIDIA Blackwell canvas and editor reference frames.
+The renderer qualified on host 12 was not rerun. The manager packet includes
+both the originally requested parent and the final fast-forward bundles
+against the newer public branches.
