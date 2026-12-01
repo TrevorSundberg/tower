@@ -1,5 +1,6 @@
 import tower;
 import .gpu;
+import .word_grid;
 import counted_abi;
 import counted_pipeline;
 import readback_abi;
@@ -23,13 +24,15 @@ enum VkGpuVarying: u32 { None, FlatWord, SmoothFloat }
 var FrameMaxStreams: u32 = 2;
 struct VkGpuEntry {
     name: u8*; stage: u32; file: u8*; bytes: usize; sha256: u8*;
+    // A packaged compute entry borrows its verified SPIR-V for this frame.
+    words: u32*; storage: IndexedWordStorage;
     varying: VkGpuVarying; formats: u32[FrameMaxStreams]; stream_count: u32;
     uniform: bool; guest_binding: u32; native_binding: u32;
 }
 struct VkGpuAsset { name: u8*; entries: VkGpuEntry*; count: usize; }
 struct VkGpuBufferOwner { allocation: BoundBuffer; size: u64; usage: u32; next: VkGpuBufferOwner*; }
 struct VkGpuPipelineOwner {
-    native: CountedPipelines; vertex: VkGpuEntry*; fragment: VkGpuEntry*;
+    native: CountedPipelines; compute: VkGpuEntry*; vertex: VkGpuEntry*; fragment: VkGpuEntry*;
     first_element_end: u32[FrameMaxStreams]; next: VkGpuPipelineOwner*;
 }
 struct VkGpuSetOwner { pool: VkDescriptorPoolHandle*; next: VkGpuSetOwner*; }
@@ -39,7 +42,7 @@ struct VkGpuObservation {
 enum VkGpuPhase: u32 { Available, Encoding, Compute, Render, Finished, Reading }
 struct VkGpuFrame {
     device: PresentDevice*; swap: WindowSwapchain*; image: u32;
-    memory: ReadbackDevice; limits: VkPhysicalDeviceLimits; raster: VkGpuPipelineOwner*;
+    memory: ReadbackDevice; limits: VkPhysicalDeviceLimits; compute: VkGpuPipelineOwner*; raster: VkGpuPipelineOwner*;
     assets: VkGpuAsset*; asset_count: usize;
     buffers: VkGpuBufferOwner*; pipelines: VkGpuPipelineOwner*; sets: VkGpuSetOwner*;
     // Non-owning hints into this frame's live buffer list. A pipeline change can
@@ -153,12 +156,22 @@ fn vk_gpu_pipeline(f: VkGpuFrame*): VkGpuPipelineOwner* {
     *p = {next: f.pipelines, ..default}; f.pipelines = p; return p;
 }
 
-fn vk_gpu_create_compute(f: VkGpuFrame*, shader: GpuShader*, entry: u8*, p: CountedPipelines*): bool {
+fn vk_gpu_create_compute(f: VkGpuFrame*, owner: VkGpuPipelineOwner*): bool {
+    var p = &owner.native;
+    var e = owner.compute;
+    if e.storage.group >= f.limits.maxBoundDescriptorSets || f.limits.maxPerStageDescriptorStorageBuffers < 1
+        || f.limits.maxDescriptorSetStorageBuffers < 1 { return vk_failure("compute storage layout exceeds Vulkan device limits"); }
     var device = f.device.device;
     var module: VkShaderModuleHandle* = null;
-    if !vk_gpu_module(f, vk_gpu_entry(shader, entry, VkComputeShader), &module) { return false; }
+    if e.words != null {
+        var made = vk_create_shader_module(device, e.words, e.bytes / sizeof(u32), &module);
+        if !made.called { return vk_failure("invalid verified compute module"); }
+        if !vk_ok("vkCreateShaderModule", made.result) { return false; }
+    } else { if !vk_gpu_module(f, e, &module) { return false; } }
     defer vkDestroyShaderModule(device, module, null);
-    if !counted_storage_layout(device, p, false) { return false; }
+    var binding: VkDescriptorSetLayoutBinding = {binding: e.storage.binding, descriptorType: VkDescriptorStorageBuffer,
+        descriptorCount: 1, stageFlags: VkComputeShader, ..default};
+    if !counted_buffer_layout(device, p, e.storage.group, binding, false) { return false; }
     var info: VkComputePipelineCreateInfo = {sType: VkComputePipelineTag, layout: p.layout,
         stage: {sType: VkShaderStageTag, stage: VkComputeShader, module: module, pName: "main", ..default}, ..default};
     return vk_ok("vkCreateComputePipelines", vkCreateComputePipelines(device, null, 1, &info, null, &p.compute));
@@ -169,7 +182,8 @@ export fn gpu_compute_pipeline(frame: GpuFrame*, shader: GpuShader*, entry: u8*)
     var compute_queue_bit: u32 = 2;
     vk_gpu_require((f.device.graphics_flags & compute_queue_bit) != 0, "surface graphics queue lacks compute");
     var p = vk_gpu_pipeline(f);
-    vk_gpu_require(vk_gpu_create_compute(f, shader, entry, &p.native), "create Vulkan compute pipeline");
+    p.compute = vk_gpu_entry(shader, entry, VkComputeShader);
+    vk_gpu_require(vk_gpu_create_compute(f, p), "create Vulkan compute pipeline");
     return bits(GpuComputePipeline*, p);
 }
 
@@ -226,7 +240,7 @@ fn vk_gpu_create_render(f: VkGpuFrame*, owner: VkGpuPipelineOwner*, streams: Gpu
     if frag.uniform {
         var binding: VkDescriptorSetLayoutBinding = {binding: frag.native_binding, descriptorType: FrameUniformDescriptor,
             descriptorCount: 1, stageFlags: VkFragmentShader, ..default};
-        if !counted_buffer_layout(device, p, binding, false) { return false; }
+        if !counted_buffer_layout(device, p, 0, binding, false) { return false; }
     } else {
         var layout: VkPipelineLayoutCreateInfo = {sType: VkPipelineLayoutTag, ..default};
         if !vk_ok("vkCreatePipelineLayout", vkCreatePipelineLayout(device, &layout, null, &p.layout)) { p.layout = null; return false; }
@@ -309,29 +323,41 @@ export fn gpu_begin_compute(frame: GpuFrame*): GpuComputePass* {
 }
 
 export fn gpu_set_compute_pipeline(pass: GpuComputePass*, pipeline: GpuComputePipeline*): void {
-    vkCmdBindPipeline(vk_compute_command_buffer(pass), VkComputeBindPoint, bits(VkGpuPipelineOwner*, pipeline).native.compute);
+    var f = vk_gpu_compute_frame(pass);
+    f.compute = bits(VkGpuPipelineOwner*, pipeline);
+    vk_gpu_require(f.compute != null && f.compute.compute != null, "invalid Vulkan compute pipeline");
+    vkCmdBindPipeline(f.device.primary.command, VkComputeBindPoint, f.compute.native.compute);
+}
+
+fn vk_gpu_compute_frame(pass: GpuComputePass*): VkGpuFrame* {
+    var f = vk_gpu_current_frame();
+    vk_gpu_require(f != null && f.phase == VkGpuPhase.Compute && f.device.primary.command == vk_compute_command_buffer(pass),
+        "invalid Vulkan compute pass");
+    return f;
 }
 
 export fn gpu_bind_compute_buffer(pass: GpuComputePass*, pipeline: GpuComputePipeline*, group: u32,
         binding: u32, buffer: GpuBuffer*, offset: u64, size: u64): void {
-    var f = vk_gpu_current_frame();
-    vk_gpu_require(group == 0 && binding == 0 && size != 0 && size <= convert(u64, f.limits.maxStorageBufferRange)
+    var f = vk_gpu_compute_frame(pass);
+    var p = f.compute;
+    vk_gpu_require(p != null && p == bits(VkGpuPipelineOwner*, pipeline) && group == p.compute.storage.group
+        && binding == p.compute.storage.binding, "compute storage binding differs from selected Vulkan pipeline");
+    vk_gpu_require(size != 0 && size <= convert(u64, f.limits.maxStorageBufferRange)
         && offset % f.limits.minStorageBufferOffsetAlignment == 0, "unsupported compute storage binding or range");
     var b = vk_gpu_buffer_range(f, buffer, GpuStorage, offset, size);
     f.compute_consumer_usage |= b.usage & (GpuVertex | GpuUniform | GpuCopySource);
-    var p = &bits(VkGpuPipelineOwner*, pipeline).native;
-    vk_gpu_bind_set(f, vk_compute_command_buffer(pass), VkComputeBindPoint, p, VkDescriptorStorageBuffer, binding, b, offset, size);
+    vk_gpu_bind_set(f, vk_compute_command_buffer(pass), VkComputeBindPoint, &p.native, VkDescriptorStorageBuffer, group, binding, b, offset, size);
 }
 
 fn vk_gpu_bind_set(f: VkGpuFrame*, cmd: VkCommandBufferHandle*, point: u32, p: CountedPipelines*, descriptor_type: u32,
-        binding: u32, b: VkGpuBufferOwner*, offset: u64, size: u64): void {
+        group: u32, binding: u32, b: VkGpuBufferOwner*, offset: u64, size: u64): void {
     var owner = alloc(VkGpuSetOwner, 1);
     vk_gpu_require(owner != null, "allocate frame descriptor owner");
     *owner = {next: f.sets, ..default}; f.sets = owner;
     var set: VkDescriptorSetHandle*;
     vk_gpu_require(counted_buffer_set(f.device.device, p.bindings, descriptor_type, binding, b.allocation.handle, offset, size, &owner.pool, &set),
         "create and write frame buffer descriptor");
-    vkCmdBindDescriptorSets(cmd, point, p.layout, 0, 1, &set, 0, null);
+    vkCmdBindDescriptorSets(cmd, point, p.layout, group, 1, &set, 0, null);
 }
 export fn gpu_end_compute(pass: GpuComputePass*): void {
     var f = vk_gpu_current_frame();
@@ -343,7 +369,7 @@ export fn gpu_end_compute(pass: GpuComputePass*): void {
         vkCmdPipelineBarrier(vk_compute_command_buffer(pass), VkStageCompute, dst.stages, 0, 1, &barrier, 0, null, 0, null);
         f.compute_consumer_usage = 0;
     }
-    f.phase = VkGpuPhase.Encoding;
+    f.compute = null; f.phase = VkGpuPhase.Encoding;
 }
 export fn gpu_compute_to_indirect(frame: GpuFrame*, buffer: GpuBuffer*): void {
     var f = vk_gpu_frame(frame, VkGpuPhase.Encoding);
@@ -395,7 +421,7 @@ export fn gpu_bind_render_buffer(pass: GpuRenderPass*, pipeline: GpuRenderPipeli
         && offset % f.limits.minUniformBufferOffsetAlignment == 0, "unsupported Vulkan fragment uniform binding or range");
     var b = vk_gpu_buffer_range(f, buffer, GpuUniform, offset, size);
     vk_gpu_bind_set(f, vk_render_command_buffer(pass), VkGraphicsBindPoint, &p.native, FrameUniformDescriptor,
-        p.fragment.native_binding, b, offset, size);
+        0, p.fragment.native_binding, b, offset, size);
 }
 export fn gpu_end_render(pass: GpuRenderPass*): void {
     var f = vk_gpu_current_frame();

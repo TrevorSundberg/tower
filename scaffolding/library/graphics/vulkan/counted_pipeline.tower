@@ -93,16 +93,36 @@ fn counted_storage_range(device: VkDeviceHandle*, p: CountedPipelines*, buffer: 
 fn counted_storage_layout(device: VkDeviceHandle*, p: CountedPipelines*, push_count: bool): bool {
     var binding: VkDescriptorSetLayoutBinding = { descriptorType: VkDescriptorStorageBuffer,
         descriptorCount: 1, stageFlags: VkComputeShader, ..default };
-    return counted_buffer_layout(device, p, binding, push_count);
+    return counted_buffer_layout(device, p, 0, binding, push_count);
 }
 
-fn counted_buffer_layout(device: VkDeviceHandle*, p: CountedPipelines*, binding: VkDescriptorSetLayoutBinding, push_count: bool): bool {
+fn counted_buffer_layout(device: VkDeviceHandle*, p: CountedPipelines*, group: u32, binding: VkDescriptorSetLayoutBinding, push_count: bool): bool {
     var set_info: VkDescriptorSetLayoutCreateInfo = { sType: VkSetLayoutTag, bindingCount: 1, pBindings: &binding, ..default };
     if !vk_ok("vkCreateDescriptorSetLayout", vkCreateDescriptorSetLayout(device, &set_info, null, &p.bindings)) { p.bindings = null; return false; }
     var push: VkPushConstantRange = { stageFlags: VkComputeShader, size: convert(u32, sizeof(u32)), ..default };
     var info: VkPipelineLayoutCreateInfo = { sType: VkPipelineLayoutTag, setLayoutCount: 1, pSetLayouts: &p.bindings,
         pushConstantRangeCount: 1, pPushConstantRanges: &push, ..default };
     if !push_count { info.pushConstantRangeCount = 0; info.pPushConstantRanges = null; }
+    // All unused lower sets have the same empty layout. Vulkan consumes this
+    // array at creation. Only the populated layout is needed for allocation.
+    var empty: VkDescriptorSetLayoutHandle* = null;
+    var sets: VkDescriptorSetLayoutHandle** = null;
+    defer {
+        if sets != null { free(sets); }
+        if empty != null { vkDestroyDescriptorSetLayout(device, empty, null); }
+    }
+    if group != 0 {
+        info.setLayoutCount = group + 1;
+        sets = alloc(VkDescriptorSetLayoutHandle*, convert(usize, info.setLayoutCount));
+        if sets == null { return vk_failure("allocate Vulkan pipeline set layouts"); }
+        var empty_info: VkDescriptorSetLayoutCreateInfo = {sType: VkSetLayoutTag, ..default};
+        if !vk_ok("vkCreateDescriptorSetLayout (empty)", vkCreateDescriptorSetLayout(device, &empty_info, null, &empty)) {
+            empty = null; return false;
+        }
+        for (var i: u32 = 0; i < group; i++) { sets[i] = empty; }
+        sets[group] = p.bindings;
+        info.pSetLayouts = sets;
+    }
     if !vk_ok("vkCreatePipelineLayout", vkCreatePipelineLayout(device, &info, null, &p.layout)) { p.layout = null; return false; }
     return true;
 }
