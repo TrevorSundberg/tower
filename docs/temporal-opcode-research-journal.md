@@ -168375,3 +168375,28 @@ the cause and repair of that first-navigation failure. The manager
 verified all 445 indexed evidence files in receipt
 `aeb84c12-0632-4d07-9b9a-6ec4abaabb86`. This review measured delivery
 and browser behavior and introduced no runtime change.
+
+## Packaging the rendering manager's integrated WebGPU offset compiler
+
+The manager bundle SHA-256 was
+`6a18dee68fbd85a9385878731a7006e6bb27f49c53f351eaafe432fb4abc6262`.
+Git verified the prerequisite eb1886d6 and supplied
+`c560df41a5e97212c03c05b93e1e9c1f9cb41cea`. Relative to the first
+worker build at df3ec6d0 only the journal differed. Host 2 built directly
+at the manager revision using the checked-in bootstrap (45cf8ad4),
+Debian 12, LLVM/Clang 19.1.7, sysroot / and four build lanes. The SDK
+was installed in a project-local PRoot as in the original worker run.
+With the bootstrap override unset,
+`TOWER_BUILD_JOBS=4 bash playground/scripts/build_linux_x64.sh build/release2/install`
+took 27.79 s wall, 57.68 s user and 2.88 s system, maximum RSS 795496 KiB.
+Host 2 reports Core Ultra 9 285K, 24 logical CPUs and an 11.52 CPU quota.
+This is a single release build.
+
+The entire clean install matched the earlier build. The release tool
+`package_bootstrap` recorded c560df41 and the actual build command.
+All 3,147 source hashes, 75 payload hashes and dynamic dependency records
+matched the previous package. The executable still hashes to
+`afec8cba05e3b4760a9090a46bd6d26eacf2fda68218473ee26baa7541cc8c76`.
+The updated development manifest hashes to
+`67e0f544bcd9b5e1531e2f8aa2b0d418b93e4271ba0307ab780e4021035f203c`.
+See the [archive and extraction instructions](../scaffolding/examples/shader_vertex_color/webgpu/README.md#checked-fragment-offsets-on-the-perspective-canvas).

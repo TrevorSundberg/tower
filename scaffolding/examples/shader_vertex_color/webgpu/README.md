@@ -300,8 +300,13 @@ measured canvas rectangle and compares it with the CPU-checked desktop frame.
 The `brighten` and `neutral` entries add a checked binary32 literal to the
 interpolated red. To replay the hardware check on Linux x64, use the X11 and
 LLVM 19 setup above. Run these commands from the repository root in Bash.
-Set `NAGA_TGZ` to the naga-wasi-cli 0.1.0 tarball. The compiler download
-for the earlier Vulkan offset predates WebGPU support.
+Set `NAGA_TGZ` to the naga-wasi-cli 0.1.0 tarball. The Linux x64
+development package built from `c560df41` emits both entries for
+`webgpu-spirv` and `vulkan1.1`. Its archive SHA-256 is
+`0b63a33b5d5e388f92776920475d4567341cdd99c1e5f08684c8c5bf6a74e43e`.
+Extract it to a fresh directory, run `(cd linux-x64 && sha256sum -c SHA256SUMS)`
+there, and set `TOWERC` to the absolute path of its `linux-x64/towerc`.
+[Download the Linux compiler and its resources](../../../../playground/examples/downloads/c560df41-linux-x64.tar.gz?raw=1)
 
 ```bash
 set -euo pipefail
@@ -310,9 +315,12 @@ out=$repo/build/webgpu-offsets
 sample=$repo/scaffolding/examples/shader_vertex_color
 naga=$(realpath "$NAGA_TGZ")
 mkdir -p "$out/site"
-bash playground/scripts/build_linux_x64.sh "$out/driver"
+if [[ -z ${TOWERC:-} ]]; then
+  bash playground/scripts/build_linux_x64.sh "$out/driver"
+  TOWERC=$out/driver/towerc
+fi
 npm ci --prefix playground
-tc=$out/driver/towerc
+tc=$TOWERC
 export PATH="$(llvm-config-19 --bindir):$PATH"
 echo "ecbdc446ba96dea8a26b8d89abb2969e3aa6f671f47386734f492e28a1ad1a5c  $naga" | sha256sum -c -
 tar xzf "$naga" -C "$out"
@@ -320,7 +328,7 @@ cd "$out"
 "$tc" "$sample/webgpu/offset_replay.tower" --library --jobs 1 \
   --foundation "$repo/scaffolding/foundation.tower" --emit llvm-optimized -o replay.ll
 api=tower_allocate,tower_deallocate,tower_reallocate,tower_trap,tower_print,tower_strict_float_binary,tower_strict_float_from_integer,tower_strict_float_to_integer
-opt -passes=internalize,globaldce -internalize-public-api-list="$api" "$out/driver/share/tower/runtime-host-linux-x64.ll" -o runtime.bc
+opt -passes=internalize,globaldce -internalize-public-api-list="$api" "$(dirname "$tc")/share/tower/runtime-host-linux-x64.ll" -o runtime.bc
 for unit in replay.ll runtime.bc; do
   llc -relocation-model=pic -function-sections -data-sections -filetype=obj "$unit" -o "${unit%.*}.o"
 done
