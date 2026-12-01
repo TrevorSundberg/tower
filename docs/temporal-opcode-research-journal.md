@@ -175456,3 +175456,29 @@ The manager checked the modified JavaScript modules and browser tests with Node 
 The deployed-label report 5d6496d0 has 244 matching indexed files. The earlier one-file Base64 qualification 46d56878 and bootstrap repair 5fb5a2fb retain their previous decisions. HTTPS still returned 1491722084cf3ed8a3b8a26d367b996049080163 during this review. Hosted verification of the new editor requires a containing Jenkins release. The interrupted scope-lookup checkpoint 55d7889835ec was fetched through its advertised Git ref. Its journal records setup only. Job efac4ed8 resumes the original workspace to recover the untracked fixtures and measure the actual consumer after disposal.
 
 Before pushing, the publisher integrated concurrent editable shader changes at 7ab5003b, preserving both journal histories. With those changes the same two Node suites passed all 19 cases. The staged Pages ref advanced independently to ebd8821f for the shader gallery. Its Graph reactors and worker bundles have different digests from the host 9 overlay based on 75a47796. The matched editor release must preserve the gallery when integrating the Graph changes.
+### Printed script and Base64 in one editor session on host 2
+
+Assignment 6354d68f started at 22852e25. The 24975f54 packet and both bundle
+prerequisites verified, including all 327 indexed files. Source 1a1f1317
+and acbb74b5 were already ancestors through 96b8134c. Pages 75a47796
+also carries the intervening warm compiler and graphics changes. The earlier
+script-only Pages e63c7e67 and SDK 6cb622a5 establish the reference. The
+current stock host prints 1 at startup. The original host prints
+`Match started` through platform_write. Preserve each project's source.
+
+A Linux SDK built from 22852e25 with the checked-in pin reproduced the four
+accepted snapshots of the original installed watch application, byte for byte
+against the 85-byte live2.stdout. The refusal produced no snapshot. On the
+preliminary editor build, switching from Editable script to a saved Base64 ZIP
+left data-generation=1 on a pane with a valid new stream receipt. Clearing
+the publication metadata when replacing output fixes that stale receipt.
+The same browser exercised a recorded transitive import in the native fixture.
+Editing the never-called dormant function entered zero functions. Editing
+the reached bonus function entered five in the middle row.
+
+Switching an archived stdin project back from plain execution to script
+recording also left the old full-run reason in the pane's title. The first
+successful script publication now clears the prior receipt and its nodes.
+Later publications keep the row nodes, including the surviving rows after
+refusal. The browser regression checks the plain output between the two
+recorded runs.

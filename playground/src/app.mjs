@@ -315,7 +315,7 @@ function clearCompiled() {
   runners = {}; showTimings();
   $('compiler-inputs').textContent = $('wasm-build').textContent = $('guest-run').textContent = '';
   for (const backend of backendIds) {
-    runnerPanes.get(backend).clearStream();
+    runnerPanes.get(backend).clearOutputReceipt();
     $(outputId(backend)).textContent = ''; reportProblem(errorId(backend),null);
     setPhase(backend);
   }
@@ -599,7 +599,7 @@ function execute(freshProgram = true) {
       }
       if (backend === 'fast' && !runner.hasBytecode) { outputPanes.get('fast-disassembly').clearDownload(); showCode('fast-disassembly',''); }
       if (!scriptProgram) {
-        runnerPanes.get(backend).clearStream();
+        runnerPanes.get(backend).clearOutputReceipt();
         $(outputId(backend)).textContent='';
       }
       runner.failure = message; reportProblem(errorId(backend),message);
@@ -661,7 +661,10 @@ function execute(freshProgram = true) {
         if (answer.script) {
           const panel = $(outputId(backend)), decoder = new TextDecoder();
           const rows = answer.script.rows;
-          if (panel.firstChild?.nodeType === Node.TEXT_NODE) panel.replaceChildren();
+          if (!panel.hasAttribute('data-generation')) {
+            runnerPanes.get(backend).clearOutputReceipt();
+            panel.replaceChildren();
+          }
           panel.dataset.generation = answer.script.generation;
           for (const [i,row] of rows.entries()) {
             const text = decoder.decode(row.bytes,{stream:i + 1 < rows.length});
@@ -686,7 +689,7 @@ function execute(freshProgram = true) {
         }
       } else {
         if (!runner.displayStarted) {
-          runnerPanes.get(backend).clearStream();
+          runnerPanes.get(backend).clearOutputReceipt();
           $(outputId(backend)).textContent=''; reportProblem(errorId(backend),null);
           runner.displayStarted=true;
         }
