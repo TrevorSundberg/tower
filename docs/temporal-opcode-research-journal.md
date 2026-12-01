@@ -168165,6 +168165,32 @@ That page served the Project picker, Input and Graphics panes, and the five
 editable temporal and graphics catalog entries. It had already removed the
 old Test settings and standalone demo links.
 
+### Live import counts in the packaged Linux paired watcher
+
+Assignment `5c44a7cc-5244-4ccf-bae7-c96efefe575e` followed the fixed-cardinality trial `93fffde9`. Host 4 verified published main `ff602f76` descends from `e9636411` and extracted the `b1b32edd` paired application and matching SDK from published Pages `7248db2d`. Both archive hashes matched the release record and both internal inventories passed. The SDK and the packaged Tower sources reproduced the installed ELF byte for byte (SHA-256 `b2e19f84bf76aa0fa39f8a6e1cde7ae539079ae026ae5583a26bc916bcb2e0d9`). All ordinary measurements used the extracted executable. This experiment changed no production sources.
+
+Two entry modules each read one input byte and sum functions from their direct imports. At equal widths each owner imports one shared and one private file per position. Every function returns one, apart from the deliberate leaf edits. Counts below exclude the two entries and language resources. The controller reused the repository's pipe launcher and atomic rename save, changed one entry at a time and preserved each intermediate graph. It visited 0, 3, 12, 36, 96, 36, 12, 3 and 0 distinct live imports twice in the same watcher, with four alternating comment saves at each visit (left entry at zero, shared leaf otherwise). Each publication has a fresh-process comparison on byte-identical scripts, including both input files. Sampling waited until the watcher returned to kernel poll after publication and rearming. There were 12 inotify descriptors at zero and 108 at 96.
+
+A shared leaf edit at three imports changed the pair from 12/22 to 13/23. Both guests and the host's sum and score entered. A comment kept both values with zero guest and host entries. Changing the return expression to an unknown local preserved 13/23 with all callbacks idle. A fresh process had no prior result and reported zeros. Both emitted the same two diagnostics at `s0.tower:2:25`. Repair published 12/22. Between the two growth cycles, deleting and recreating the retired shared file produced no stdout during either 500 ms observation. Reintroducing its consumers restored the checked outputs.
+
+The first larger pilot ran a fresh watcher while the incumbent was idle. Both printed 74/44 at 76 live imports, then the second watcher failed during rearm. A separate two-process reproduction recorded `inotify_init1` returning `EMFILE`. The final comparisons ran the fresh processes after the entire retained run. A separate one-watcher sweep began with 96 live imports, one shared and the rest private to the left. It added one file at a time. At 112 the watcher stayed live. At 113 it printed 113/1 and exited 1 with empty stderr. The same frozen graph did that in a fresh watcher. Restarting at 112 allowed a further private leaf edit and a clean quit. A syscall trace at the failing size recorded `inotify_init1(IN_NONBLOCK|IN_CLOEXEC) = -1 EMFILE`. The host allowed 128 inotify instances per real user and 1,048,576 open files per process. The observed boundary depends on concurrent instance use. A successful publication alone did not establish readiness for another edit.
+
+Three ordinary sequences on the Intel i7-11700KF (8 cores/16 threads, 7.68 CPUs of quota) used CPU 4 and the host timing lock. Each retained PID produced 103 accepted receipts and one refusal. Each fresh control started the same packaged executable on warm filesystem caches. The 10 ms quiet interval is included in save-to-stdout. Fresh timing starts at launch. Sampling, snapshot copying and process shutdown are outside these intervals. Each nonzero balanced width had four comment saves per visit; each cell below pools the three runs. RSS and anonymous memory come from the live watcher's `smaps_rollup`.
+
+| Live application imports | Shared / left-private / right-private | Comment saves | Retained edit median ms | Fresh first output median ms |
+| ---: | --- | ---: | ---: | ---: |
+| 0 | 0 / 0 / 0 | 36 | 23.41 | 336.26 |
+| 3 | 1 / 1 / 1 | 48 | 38.57 | 339.08 |
+| 12 | 4 / 4 / 4 | 48 | 40.64 | 344.93 |
+| 36 | 12 / 12 / 12 | 48 | 46.18 | 354.77 |
+| 96 | 32 / 32 / 32 | 24 | 61.65 | 385.69 |
+
+After the first 96-import visit, returning to zero restored the 12 baseline watch descriptors. Median retained RSS at the three zero visits was 98,900, 99,556 and 99,576 KiB; anonymous memory was 36,592, 37,124 and 37,140 KiB. At the two 96-import visits RSS was 99,556 and 99,576 KiB. Per-process last-comment RSS at zero rose by 656–732 KiB after the first cycle and by another 16–20 KiB after the second. The whole retained controller runs (saves, observation and close included) took 7.74–7.85 s wall, 4.91–4.98 s user plus system CPU, and peaked at 100,632–100,768 KiB. The corresponding fresh sequences took 44.33–45.07 s wall.
+
+In a separate SDK relink, a Tower observer called glibc `malloc_info` after each joined report and after the pair closed. The estimate uses total current arena bytes less fast and other reported free space, plus mmap bytes. It includes allocator overhead and this process's other allocations. Median estimates at zero were 27,637,547, 27,832,524 and 27,846,449 bytes. At 96 they were 27,971,108 and 27,994,781 bytes. Fresh zero and 96 medians pooled over visits were 27,599,547 and 27,820,327 bytes. The observer measured 825,190 bytes after close. The first shrink released roughly 139 kB of estimated occupied heap while RSS stayed at its high-water level. The second zero visit to the third added roughly 14 kB. Two cycles do not establish a long-run plateau or attribute those bytes to any particular compiler cache.
+
+The job packet contains the unmodified packages, Tower controllers, observer source, fixture bytes, per-save checks, whole-run costs, kernel and allocator observations, and the 112/113 reproduction. A traced incremental pass saw the same failed syscall but missed the process exit during the controller's 180 ms check. The independent fixed-snapshot trace waited for exit and reproduced status 1. The experiment used the installed serial paired coordinator; parallel scaling and larger per-user inotify allowances were not measured.
+
 ### Recovery after a failed draw in the hosted project editor
 
 On December 1, assignment `90834b84-97d4-4fe0-8ddb-245acc23f9a3`
