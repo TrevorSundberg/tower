@@ -180,18 +180,15 @@ The compiler host can differ from both deployment targets.
 | --- | --- | --- |
 | Browser Wasm with WebIDL and WebGPU | Compiler-generated WGSL for `createShaderModule` | Full playground builds package WGSL from the checked Tower stages. Both workers verify the selected output against the release receipt or regenerate it from the editable sources. |
 | Linux, Windows or macOS with Vulkan | SPIR-V validated for the selected Vulkan environment | The native driver emits Vulkan 1.1 SPIR-V. The deployment device must support the selected features and resource layout. |
-| Windows with D3D12 | Compiled shader bytecode for the selected shader model | The D3D12 sample uses compiled `.cso` assets. Record the compiler and bytecode profile for each build. |
+| Windows with D3D12 | Compiled shader bytecode for the selected shader model | The Windows sample uses FXC SM5 `.cso` assets. The compute packager uses DXC and DXV for `cs_6_0` DXIL. |
 | Apple platforms with Metal | A Metal library compiled for the selected Apple SDK and deployment target | The Mac sample currently ships generated Metal source and compiles it when opening the device. Offline library packaging remains in progress. |
 
-The project package should record the application target, API, shader profile,
-logical module, stage, device entry point, and resource layout alongside the
-artifact digest. A build must account for the Tower source and transitive
-imports, compiler and translation tools, and target options such as vertex
-coordinate convention. An edit invalidates the affected compiled stages.
-At load time a missing or incompatible target artifact must identify the
-requested module and target. Changing backend on the same machine must select
-that backend's corresponding artifacts. This is the contract for the common
-packager under development.
+The Linux host driver's `--emit shader` path packages a checked u32 compute
+entry with its application triple, selected provider, device profile,
+binding layout and SHA-256. The browser and native example applications
+verify the installed manifest and device bytes before opening a device.
+The example also builds separate Vulkan and DXIL files for the same Windows
+triple. The Apple SDK finalizer remains open. [CLI, project build and load commands](../../examples/shader_package/README.md)
 
 ## Selecting a recording provider
 

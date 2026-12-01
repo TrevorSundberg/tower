@@ -1,0 +1,54 @@
+import tower;
+import library.testing;
+import library.bytes;
+import library.bytes_types;
+import shader_package;
+
+// The manifest is supplied by the trusted install. Exercise the exact bytes
+// checked by the loader, including the last LF and a change to the artifact.
+test() {
+    var request: ShaderAsset = {target: "wasm32-unknown-unknown", format: ShaderArtifact.BrowserWgsl,
+        module: "count", entry: "vertex_count"};
+    var receipt: ByteBuffer = default;
+    defer bytes_dispose(&receipt);
+    var data: u8[2] = {1, 2};
+    var size = sizeof(decltype(data));
+    assert(shader_manifest(&receipt, &request, &data[0], size));
+    var pin: ShaderHex;
+    assert(shader_digest(receipt.data, receipt.length, &pin));
+    assert(shader_asset_matches(&request, &pin[0], receipt.data, receipt.length, &data[0], size));
+    assert(!shader_asset_matches(&request, &pin[0], receipt.data, receipt.length - 1, &data[0], size));
+    data[0]++;
+    assert(!shader_asset_matches(&request, &pin[0], receipt.data, receipt.length, &data[0], size));
+    var replacement: ByteBuffer = default;
+    defer bytes_dispose(&replacement);
+    assert(shader_manifest(&replacement, &request, &data[0], size));
+    assert(!shader_asset_matches(&request, &pin[0], replacement.data, replacement.length, &data[0], size));
+    data[0]--;
+    request.module = "another";
+    assert(!shader_asset_matches(&request, &pin[0], receipt.data, receipt.length, &data[0], size));
+    request.module = "count";
+    request.target = "x86_64-pc-windows-msvc";
+    assert(!shader_asset_matches(&request, &pin[0], receipt.data, receipt.length, &data[0], size));
+    request.format = ShaderArtifact.D3D12Dxil;
+    assert(!shader_asset_matches(&request, &pin[0], receipt.data, receipt.length, &data[0], size));
+    assert(!shader_asset_matches(&request, &pin[0], receipt.data, receipt.length, null, 0));
+}
+
+test() {
+    var data: u8[64] = default;
+    var size = sizeof(decltype(data));
+    copy(&data[0], "DXBC", 4);
+    data[24] = convert(u8, size);
+    data[28] = 1;
+    data[32] = 36;
+    copy(&data[36], "SHEX", 4);
+    assert(!shader_dxil_compute(&data[0], size));
+    copy(&data[36], "DXIL", 4);
+    data[40] = 255;
+    assert(!shader_dxil_compute(&data[0], size));
+    data[32] = 254;
+    assert(!shader_dxil_compute(&data[0], size));
+    data[28] = 255;
+    assert(!shader_dxil_compute(&data[0], size));
+}

@@ -14,6 +14,7 @@ extern fn _spawnvp(mode: i32, executable: u8*, argv: u8**): i64;
 
 extern fn _errno(): i32*;
 // The shader driver currently admits Linux hosts only.
+export fn driver_platform_lock_directory(path: u8*, wait: bool): void* { return null; }
 export fn driver_platform_spirv_distinct(source: u8*, output: u8*): bool { return false; }
 
 extern fn QueryPerformanceCounter(value: i64*): i32;

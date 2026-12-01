@@ -14,6 +14,7 @@ import driver_timing;
 import driver_link;
 import driver_depfile;
 import script_package;
+import driver_shader_package;
 import driver_spirv;
 import .backend.spirv_compute;
 import driver_paths;
@@ -549,7 +550,8 @@ fn driver_compile_run(state: DriverCompilation*): i32 {
     state.text = state.request.text[DriverSourceText].data;
     state.length = state.request.text[DriverSourceText].length;
     state.packaged = driver_same(options.source + driver_extension(options.source), ".towerbc");
-    var shader = driver_same(options.emit, "spirv");
+    var package_shader = driver_same(options.emit, "shader");
+    var shader = package_shader || driver_same(options.emit, "spirv");
     if options.providers != null && state.packaged { driver_error("--providers requires Tower source input", ""); return 1; }
     if shader && state.packaged { driver_error(options.target, " requires Tower source"); return 1; }
     if state.packaged {
@@ -576,7 +578,15 @@ fn driver_compile_run(state: DriverCompilation*): i32 {
         if shader {
             // Check each selected Tower shader entry using the same 64-bit frontend address profile.
             state.width = ShaderFrontendPointerBytes;
+            if package_shader {
+                if !driver_same(options.source + driver_extension(options.source), ".tower") {
+                    driver_error("--emit shader requires a .tower source: ", options.source); return 1;
+                }
+                var catalog_width: u32 = options.webidl ? 4 : 8;
+                if !driver_bind_provider(state.request, catalog_width) { return 1; }
+            }
             if !driver_compile_program(state) { return 1; }
+            if package_shader { return driver_package_shader(state.request, &state.execution.program); }
             return driver_spirv_output(state.request, &state.execution.program);
         }
         if !driver_compile_backend(state, options.target, options.optimize ? BackendCodegen.Default : BackendCodegen.None) {
