@@ -657,9 +657,9 @@ test('frozen WebGPU modules survive ZIP Open and both workers recompile stale or
   await info.attach('frozen-shader-paths.json', {body:JSON.stringify(receipts), contentType:'application/json'});
 });
 
-async function openFrameFixture(page) {
+async function openFrameFixture(page, dedicated = false) {
   await page.addInitScript(observeFrameReplies);
-  await page.context().route('**/execution-worker.js', async route => {
+  await page.context().route(dedicated ? '**/graphics-worker.js' : '**/execution-worker.js', async route => {
     const response = await route.fetch();
     await route.fulfill({response,body:'(' + traceAdapter.toString() + ')();\n(' +
       traceFrameResources.toString() + ')();\n' + await response.text()});
@@ -668,6 +668,11 @@ async function openFrameFixture(page) {
   await expect(page.locator('#status')).toContainText('Complete');
   await page.locator('#auto-execute').uncheck();
   await select(page,'gpu_indirect');
+  if (dedicated) {
+    await page.locator('#build-targets summary').click();
+    for (const id of ['interpreter','fast','wasm']) await page.locator('#target-' + id).uncheck();
+    await page.locator('#build-targets summary').click();
+  }
   return readFile(new URL('../../../scaffolding/examples/playground_webgpu/frame_readbacks.tower', import.meta.url),'utf8');
 }
 
@@ -700,9 +705,13 @@ function checkFrameResources(reply, submissions, markers, returned) {
 const firstPacket = [3,0,0,0,17,0,0,0,0,0,0,0];
 const lastPacket = [0,0,0,0,0,0,0,0,34,0,0,0];
 
-for (const variant of ['one frame','two frames','first mismatch','second mismatch','unfinished frame']) {
-  test('frame readbacks · ' + variant, async ({page}, info) => {
-    let source = await openFrameFixture(page);
+const frameCases = [
+  ['one frame'], ['two frames'], ['first mismatch'], ['second mismatch'], ['unfinished frame'],
+  ['two frames', true], ['first mismatch', true],
+];
+for (const [variant, dedicated = false] of frameCases) {
+  test('frame readbacks · ' + (dedicated ? 'dedicated graphics · ' : '') + variant, async ({page}, info) => {
+    let source = await openFrameFixture(page, dedicated);
     if (variant === 'one frame') source = source.replace('draw_frame(false, 34, 34);','');
     if (variant === 'first mismatch') source = source.replace('17, 17','17, 19');
     if (variant === 'second mismatch') source = source.replace('34, 34','34, 37');
@@ -725,7 +734,7 @@ for (const variant of ['one frame','two frames','first mismatch','second mismatc
       await checkPixels(page.locator('#graphics-canvas'),[[0.25,0.25],[0.75,0.75]],
         single ? ['f59136ff','000000ff'] : ['112233ff','112233ff']);
     }
-    expect(replies.map(r => r.backend).sort()).toEqual(['fast','interpreter','llvm']);
+    expect(replies.map(r => r.backend).sort()).toEqual(dedicated ? ['graphics'] : ['fast','interpreter','llvm']);
     for (const reply of replies) {
       const packets = unfinished ? [] : single || variant === 'first mismatch' ? [firstPacket] : [firstPacket,lastPacket];
       checkFrameResources(reply,single || unfinished ? 1 : 2,packets,!expected);

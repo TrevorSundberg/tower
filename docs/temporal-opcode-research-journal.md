@@ -174985,3 +174985,31 @@ ZIP with the latest library snapshot, SHA-256
 Raw device and compiler calls, full frames, both exports, runtime and build
 receipts are in assignment `95b2e936-1087-41a1-b634-f4b3d09c97d6`.
 The manager owns publication and subsequent public Jenkins/hosted verification.
+
+### Two submitted frames through the dedicated graphics worker
+
+The accepted public fixture `scaffolding/examples/playground_webgpu/frame_readbacks.tower`
+at `22852e250ea9670dda35e73a71c040f3d41dd629` has SHA-256
+`7c84206a1d624ec16f706d36951014364e6f14676a3ba208a7b465bd2e973b47`.
+Both worker source maps in restored Pages commit `ebd8821faf7cb4370dd4c8e00229589d2dd743a1`
+contain the exact reconciled GPU import source from `f4b36f6f`; their
+bundle and map hashes match the manifest. The parent is `75a47796`.
+
+The browser test now also selects the dedicated graphics worker. Each case
+edits the indirect project's main file with the same public fixture and uses
+ordinary Execute. With one Playwright worker and zero retries, the two-frame
+and first-mismatch checks passed 8/8 across desktop and Pixel 7 emulation on
+host 12, RTX 4070 Ti, NVIDIA 595.99.02. On Graph, Fast, Wasm and dedicated
+graphics, each case submitted twice and waited for queue completion. The
+success case read byte 4 equal to 17 from the first packet and byte 8 equal
+to 34 from the second. It presented the last 64×32 frame with both probes
+`112233ff`. Changing the first expectation to 19 returned “GPU readback
+differs at byte 4: expected 19, received 17” and returned no frame.
+The event traces verified buffer, bitmap and device disposal on both paths.
+
+The targeted selection was `playwright test graphics-projects.spec.mjs
+--grep 'frame readbacks · (dedicated graphics · )?(two frames|first mismatch)$'
+--workers=1 --retries=0` against the immutable restored site. The
+`multi-frame-workers/` evidence contains the raw observations, per-backend
+outcomes and worker source-map receipts. This extends test coverage only.
+The existing build and performance receipts keep their original source pins.

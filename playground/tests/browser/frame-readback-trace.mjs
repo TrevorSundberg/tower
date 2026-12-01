@@ -37,8 +37,9 @@ export function traceFrameResources() {
   wrap(GPUDevice,'destroy',() => record('release device'));
   const send = self.postMessage.bind(self);
   self.postMessage = (data,...args) => {
-    if (events.length && (data.error || data.result || data.graphicsFrame) && data.result?.status !== 'executing') {
-      data = {...data, frameEvents:events, frameImage:images.get(data.graphicsFrame?.bitmap)};
+    const bitmap = data.graphicsFrame?.bitmap ?? data.bitmap;
+    if (events.length && (data.error || data.result || bitmap) && data.result?.status !== 'executing') {
+      data = {...data, frameEvents:events, frameImage:images.get(bitmap)};
       events = []; next = 0;
     }
     return send(data,...args);
@@ -53,10 +54,11 @@ export function observeFrameReplies() {
       super(...args);
       this.addEventListener('message', ({data}) => {
         if (!data.frameEvents) return;
-        const reply = {backend:data.backend, events:data.frameEvents, image:data.frameImage, error:data.error || data.result?.error || undefined,
-          summary:data.graphicsFrame?.summary, adapter:data.observedAdapter, closes:0};
+        const reply = {backend:data.backend ?? 'graphics', events:data.frameEvents, image:data.frameImage, error:data.error || data.result?.error || undefined,
+          summary:data.graphicsFrame?.summary ?? data.summary, adapter:data.observedAdapter, closes:0};
         window.frameReplies.push(reply);
-        if (data.graphicsFrame) images.set(data.graphicsFrame.bitmap,reply);
+        const bitmap = data.graphicsFrame?.bitmap ?? data.bitmap;
+        if (bitmap) images.set(bitmap,reply);
       });
     }
   };
