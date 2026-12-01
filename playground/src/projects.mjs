@@ -33,6 +33,8 @@ export function validateProject(project) {
 // Only omit exact stock snapshots. The database retains edited sources,
 // grammar, links and inputs under their original IDs.
 const retiredExamples = new Map([
+  ['example:fare',['Temporal fare meter','c52a8d04ea7e1a6a29db4a856cd7c7e7693dc153ac755766666f0c7937eea724','63']],
+  ['example:byte_inspector',['Temporal byte inspector','41a65df98060a6cf7da68a5db43e69f77ba190e63065f60360af300cd6eacbff','A']],
   ['example:tests', ['Tests','ec6095670a35f751a1f209c9018b629d562825f8475953079074f7500f484285']],
   ['example:shader_indirect',['WebGPU indirect draw','dc46ad66a6686e9f6334d0cf55a7e98560463ed7b6a3926e4308a570e9d2a380']],
   ['example:shader_vertex_color',['WebGPU bound vertex colors','38560f4045fd8d170664732fd0253593807dc3b2fb28bfa6c8038b6f975de2c8']],
@@ -40,7 +42,7 @@ const retiredExamples = new Map([
 ]);
 export async function isRetiredExample(project) {
   const retired = retiredExamples.get(project.id);
-  if (!retired || project.name !== retired[0] || Object.keys(project.links ?? {}).length || project.stdin ||
+  if (!retired || project.name !== retired[0] || Object.keys(project.links ?? {}).length || (project.stdin ?? '') !== (retired[2] ?? '') ||
       Object.keys(project.builtins).length !== Object.keys(project.baseline ?? {}).length ||
       Object.entries(project.builtins).some(([key,text]) => text !== project.baseline?.[key])) return false;
   if (!globalThis.crypto?.subtle) return false;

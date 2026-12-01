@@ -169741,3 +169741,51 @@ one tail call to the matching webgpu.h function in each of the five operations,
 with no allocation or backend-selection branch. This is static code-generation
 evidence. The CPU fixture passed with the checked-in bootstrap; GPU costs
 and native device execution of these five operations are unmeasured.
+
+### Base64 in the project editor and script dependency labels
+
+The catalog now opens a two-file ordinary Tower program. Its entry encodes
+up to three bytes into four Base64 characters. The other file reads stdin
+through short reads and drains stdout through short writes. The example
+uses the regular results columns and code targets. The two older receipt
+projects remain executable as saved projects and as test fixtures.
+Stock-project retirement checks the original sources, input, name, links
+and library edits. An empty input saved by the user is an edit.
+
+The old file tree used only the descriptor roots when adding script badges.
+The script owner already returned its resolved dependencies and the editor
+already used them to route source edits. The badge now uses those paths too.
+Only direct roots enter the load selector. Script compiler services appear
+among the dependencies as an implicit runtime when a script is declared.
+The currently shipped browser host writes its own startup line. The editor
+separately opens a Checked Fast module and looks up its fixed entry. Ordinary
+script calls and program-wide effect replay require runtime changes.
+
+On the Linux manager, Node 24 used the published Graph reactor and LLVM
+reactor with the two editable sources. Sixteen inputs on each of Graph,
+LLVM-optimized Fast Foundation and LLVM/Wasm matched Node's Base64 result.
+These included empty input, all padding lengths, UTF-8, an embedded zero,
+a 151-byte input and the four project-picker regression inputs.
+Directly dereferencing a punctuation string for padding passed direct Graph
+and Fast but yielded invalid reparsed Foundation on the LLVM path. Using a
+named ASCII padding byte passed all three. The Tower asset packager built
+its catalog from the two files. An initial 750 MB virtual-address cap
+prevented the native bootstrap from allocating semantic storage. A 1.55 GB
+cap and one compiler lane succeeded. Linking the tool used Debian LLVM 19,
+the Linux runtime and the system C startup; the runtime's freestanding
+_start was localized for this library-style executable. The generated
+catalog preserved every unrelated project. Exact stock retirement and
+retention of modified source and stdin passed. Browser tests for the old
+programs open them as ordinary archives. No Chromium ran on this host.
+
+For a source-debugging control, start with catdogx, append y, then z. The
+first two groups still yield Y2F0ZG9n. The tail yields eA==, eHk= and
+eHl6. In ix_statement the KIf operation reads the condition and schedules
+only the selected block. tw_exec_step currently exposes aggregate steps,
+output, status and errors. The ordinary Base64 runs above start at entry.
+They establish output correctness; selective work and source highlighting
+need actual replay events with invocation counts, chosen arms and source
+spans for the accepted revision. Compiler-generated nodes can share
+provenance and optimized targets can remove a branch. The Graph trace and
+three-engine replay trials are assigned separately from the new module
+syntax and ordinary script-call/effect work.

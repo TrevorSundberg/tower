@@ -1,12 +1,12 @@
 import {expect, test} from '@playwright/test';
-import {expectRows} from './temporal-rows.mjs';
+import {expectRows, openTemporalFixture} from './temporal-rows.mjs';
 import {outputText} from './output-text.mjs';
 import {revealDiagnostics} from './project-helpers.mjs';
 
 test('whole trip edits run only the Tower callbacks that read changed bytes', async ({page}, info) => {
   test.setTimeout(180000);
   await page.goto('/');
-  await page.locator('#project-kind').selectOption('example:fare');
+  await openTemporalFixture(page, 'temporal_receipt', ['fare_project.tower','meter.tower'], '63');
   const input = page.locator('#program-input');
   const output = page.locator('#project-output');
   const fare = (mode, cars, price, total, [a,b,c]) => expectRows(page, mode, [

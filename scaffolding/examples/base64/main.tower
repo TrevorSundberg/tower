@@ -1,0 +1,27 @@
+import tower;
+import stdin_groups;
+
+// Each three input bytes produce four characters. Append y to catdogx
+// and the last group changes from eA== to eHk=.
+fn encode_group(input: u8*, count: usize, output: u8*): void {
+    var alphabet: u8* = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    var padding: u8 = 61; // ASCII =
+
+    var bits = convert(u32, input[0]) << 16;
+    if count > 1 { bits |= convert(u32, input[1]) << 8; }
+    if count > 2 { bits |= convert(u32, input[2]); }
+
+    output[0] = alphabet[(bits >> 18) & 63];
+    output[1] = alphabet[(bits >> 12) & 63];
+    output[2] = count > 1 ? alphabet[(bits >> 6) & 63] : padding;
+    output[3] = count > 2 ? alphabet[bits & 63] : padding;
+}
+
+var input: u8[3];
+var output: u8[4];
+loop {
+    var count = read_group(&input[0], sizeof(decltype(input)));
+    if count == 0 { break; }
+    encode_group(&input[0], count, &output[0]);
+    write_group(&output[0], sizeof(decltype(output)));
+}

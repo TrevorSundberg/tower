@@ -937,22 +937,16 @@ The parser module is approximately 3.9 MiB before HTTP compression. LLVM is a
 separate larger download. Opening the editor only loads the parser module and
 the small foundation module.
 
-## Temporal fare meter and byte inspector
+## Base64
 
-Choose **Temporal fare meter** in the project selector. With `63` in **Input**,
-the initial run enters all three Tower callbacks. Replace it with `73` and
-let the automatic run finish, or choose **Execute** if automatic execution
-is off. Both trips need two cars, so only the car-count callback runs.
-Choose **Execute** again with the same input to see zero entries. Replacing `74` with
-`48` in a single edit keeps the total at $8 and enters all three callbacks.
-The entries in the output come from the edited Tower program. [Fare callbacks](../scaffolding/examples/temporal_receipt/meter.tower)
-
-Choose **Temporal byte inspector** and replace the initial `A` with `Q`.
-The first byte changes from 65 to 81. Both have a low nibble of 1, so the
-hex-digit callback can reuse its previous value. Try `Zé` to see a byte
-count of three. Each project compiles its entry and imports with the browser
-LLVM compiler and retains its execution history across input edits.
-Reloading starts a fresh history with the project's saved input. [Inspector callbacks](../scaffolding/examples/byte_inspector/browser.tower)
+Select **Base64** and execute with `catdogx` in **Input**. The program writes
+`Y2F0ZG9neA==`. Replace `dog` with `dig` and the middle group changes to
+`ZGln`. Starting again from `catdogx`, append `y`. The final group changes from
+`eA==` to `eHk=` as the second-byte branch runs. Inserting a byte in
+the middle can change every group that follows. The encoder is
+in `main.tower`. Its helper fills a three-byte group even when stdin arrives
+in shorter reads. The final group uses standard `=` padding. The ordinary
+program uses the selected execution engines and their usual output panes.
 
 ## Editable script
 

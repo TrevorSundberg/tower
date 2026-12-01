@@ -1,4 +1,22 @@
 import {expect} from '@playwright/test';
+import {readFile} from 'node:fs/promises';
+import {newProject} from '../../src/projects.mjs';
+import {exportProject} from '../../src/project-archive.mjs';
+import {savedProject} from './project-helpers.mjs';
+
+export async function openTemporalFixture(page, folder, paths, stdin) {
+  await expect(page.locator('#status')).toContainText('Complete');
+  const sources = await Promise.all(paths.map(async path => ({
+    path, text:await readFile(new URL('../../../scaffolding/examples/' + folder + '/' + path, import.meta.url), 'utf8'),
+  })));
+  const project = newProject(folder, (await savedProject(page)).builtins, sources);
+  Object.assign(project, {runtime:'temporal', stdin});
+  await page.locator('#file').setInputFiles({name:folder + '.zip', mimeType:'application/zip',
+    buffer:Buffer.from(await exportProject(project).arrayBuffer())});
+  const picker = page.locator('#project-kind');
+  await expect(picker.locator('option:checked')).toHaveText(folder);
+  return picker.inputValue();
+}
 
 export async function expectRows(page, mode, rows) {
   const output = page.locator('#project-output');

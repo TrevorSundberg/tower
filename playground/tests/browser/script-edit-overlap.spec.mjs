@@ -168,6 +168,9 @@ test('overlapping source and stdin edits keep the latest script result', async (
     await expect(page.locator('#execution-status')).toContainText('Finished');
     await expect(page.locator('#execution-output')).toHaveText('Host started\n');
     await page.evaluate(() => {window.hostLine = document.querySelector('#execution-output').firstChild;});
+    await expect(page.locator('#file-tree [data-path="scripts/offset.tower"] .builtin-badge')).toHaveText('script');
+    await expect(page.locator('#script-path option')).toHaveText(['scripts/score.tower']);
+    await expect(page.getByText('implicit runtime', {exact:true})).toBeVisible();
     await capture('original host and script');
     const original = await savedProject(page);
     const score = original.files.find(file => file.path === 'scripts/score.tower').text.replace('& 31','& 15');

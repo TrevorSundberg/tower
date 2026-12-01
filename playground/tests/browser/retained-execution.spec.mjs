@@ -2,12 +2,12 @@ import {test, expect} from './worker-lifecycle.mjs';
 import {exportProject} from '../../src/project-archive.mjs';
 import {newProject} from '../../src/projects.mjs';
 import {revealDiagnostics, savedProject} from './project-helpers.mjs';
-import {expectRows} from './temporal-rows.mjs';
+import {expectRows, openTemporalFixture} from './temporal-rows.mjs';
 
 test('byte edits report actual callback entries and fresh runs', async ({page}, info) => {
   test.setTimeout(150000);
   await page.goto('/');
-  await page.locator('#project-kind').selectOption('example:byte_inspector');
+  await openTemporalFixture(page, 'byte_inspector', ['byte_project.tower','browser.tower'], 'A');
   const input = page.locator('#program-input');
   const output = page.locator('#project-output');
   const inspect = (mode, first, low, hex, size, [a,b,c,d]) => expectRows(page, mode, [

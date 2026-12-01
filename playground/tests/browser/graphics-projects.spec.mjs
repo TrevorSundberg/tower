@@ -2,7 +2,7 @@ import {test, expect} from '@playwright/test';
 import png from 'pngjs';
 import {loadPerspectiveReference, renderPerspectiveReference} from './perspective-reference.mjs';
 import {observeFareReplies} from './pending-fare-reply.mjs';
-import {expectRows} from './temporal-rows.mjs';
+import {expectRows, openTemporalFixture} from './temporal-rows.mjs';
 import {observePendingDraw} from './pending-graphics-draw.mjs';
 import {outputText} from './output-text.mjs';
 import {revealDiagnostics} from './project-helpers.mjs';
@@ -279,6 +279,7 @@ test('switching directly between fare and perspective drains the previous projec
   await page.goto('/');
   await expect(page.locator('#status')).toContainText('Complete');
   await page.locator('#auto-execute').uncheck();
+  const fareId = await openTemporalFixture(page, 'temporal_receipt', ['fare_project.tower','meter.tower'], '63');
   await page.evaluate(observeFareReplies);
   const readTrace = () => page.evaluate(() => ({fare:window.fareReplies.events, gpu:window.pendingDraw?.events}));
   let trace;
@@ -289,7 +290,7 @@ test('switching directly between fare and perspective drains the previous projec
     await page.evaluate(observePendingDraw);
     await execute.click();
     await page.waitForFunction(() => window.pendingDraw.held);
-    await picker.selectOption('example:fare');
+    await picker.selectOption(fareId);
     await expect(input).toHaveValue('63');
     await page.locator('#auto-execute').check();
     await fare('opened', 'Initial', [2,3,6], [1,1,1]);
@@ -303,7 +304,7 @@ test('switching directly between fare and perspective drains the previous projec
       return boundary;
     });
     await page.waitForFunction(() => window.pendingDraw.events.includes('held device destroyed'));
-    await expect(picker).toHaveValue('example:fare');
+    await expect(picker).toHaveValue(fareId);
     await fare('after draw drain', 'Retained', [2,3,6], [1,0,0]);
     expect(await canvas.evaluate(c => c.getContext('webgpu').getConfiguration())).toBeNull();
     const drained = await captureFrame(canvas, info.outputPath('drained.png'));
@@ -350,7 +351,7 @@ test('switching directly between fare and perspective drains the previous projec
       expect(sameDevice).toBe(true);
       await expect(picker).toHaveValue('example:gpu_perspective');
       await frame(name + '-after-reply', edited);
-      await picker.selectOption('example:fare');
+      await picker.selectOption(fareId);
       await expect(input).toHaveValue(trip);
       if (edited) await page.locator('#auto-execute').check();
       await fare('reopened ' + trip, 'Initial', values, [1,1,1]);

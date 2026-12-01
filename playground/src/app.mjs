@@ -909,15 +909,21 @@ function renderFiles() {
     const button = node('button', 'file-entry', label); button.dataset.path = path;
     button.setAttribute('aria-current', String(path === activePath)); button.title = path;
     if (builtin) button.append(node('span', 'builtin-badge', 'library'));
-    if (!builtin && markedScripts.has(path)) {
+    if (!builtin && (markedScripts.has(path) || scriptDependencies.has(path))) {
       button.append(node('span', 'builtin-badge', 'script'));
-      button.title = path + ' · Checked script import';
+      button.title = markedScripts.has(path) ? path + ' · Direct script import' : path + ' · Imported by the script';
     }
     button.onclick = () => selectFile(path); parent.append(button);
   };
   for (const path of project.dependencies ?? []) {
     const name = path.startsWith('.tower/') ? path.slice(7, -6) : '';
     if (Object.hasOwn(project.builtins, name)) add(tree, path, name + '.tower', true);
+  }
+  if (markedScripts.size) {
+    const service = node('div', 'file-entry', 'Script compiler services');
+    service.title = 'The editor loads the script watcher and compiler runtime when the project uses a script import.';
+    service.append(node('span', 'builtin-badge', 'implicit runtime'));
+    tree.append(service);
   }
   const root = node('div', 'project-files'); tree.append(root);
   root.append(node('div', 'project-root', project.name));

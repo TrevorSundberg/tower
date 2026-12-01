@@ -35,14 +35,26 @@ async function executeProject(page, output) {
   for (const id of ['execution-output', 'fast-output', 'llvm-output'])
     await expect(page.locator('#' + id)).toHaveJSProperty('textContent', output);
 }
+test('Base64 encodes complete and padded groups in the ordinary output columns', async ({page}) => {
+  await page.locator('#project-kind').selectOption('example:base64');
+  const input = page.locator('#program-input');
+  await expect(input).toHaveValue('catdogx');
+  for (const [text, encoded] of [['catdogx','Y2F0ZG9neA=='], ['catdigx','Y2F0ZGlneA=='],
+    ['catdogxy','Y2F0ZG9neHk='], ['catdogxyz','Y2F0ZG9neHl6']]) {
+    await input.fill(text);
+    await executeProject(page, encoded);
+    await expect(page.locator('#project-output')).toBeHidden();
+  }
+});
+
 test('projects own folders, built-ins, undo, links and execution state',async({page,request},info) => {
   await expect(page.locator('#example-kind')).toHaveCount(0);
   const catalog = await request.get('/examples.json');
   await expect(catalog).toBeOK();
   const exampleIds = (await catalog.json()).map(project => project.id);
   expect(exampleIds).toEqual(expect.arrayContaining(['example:match', 'example:collections', 'example:stdin', 'example:script_import',
-    'example:fare', 'example:byte_inspector', 'example:shader_indirect', 'example:shader_vertex_color']));
-  expect(exampleIds).not.toContain('example:tests');
+    'example:base64', 'example:gpu_indirect', 'example:gpu_vertex_color']));
+  for (const retired of ['example:tests','example:fare','example:byte_inspector']) expect(exampleIds).not.toContain(retired);
   expect(new Set(exampleIds).size).toBe(exampleIds.length);
   const options = page.locator('#project-kind option');
   await expect.poll(() => options.evaluateAll(items => items.map(option => option.value).sort()))
