@@ -30,7 +30,7 @@ for mode in release asan; do
     if [[ $mode == asan ]]; then suffix=.asan; san=(-fsanitize=address,undefined -fno-sanitize-recover=all); fi
     xcrun clang "${flags[@]}" ${san[@]+"${san[@]}"} "$metal/frame_abi.m" "$testdir/sdk_reference.m" \
         "$out/fixture$suffix.o" "$out/runtime$suffix.o" -Wl,-dependency_info,"$out/link-$mode.inputs" \
-        -framework Foundation -framework Metal -framework CoreGraphics -lobjc -o "$out/check-$mode"
+        -framework Foundation -framework Metal -framework CoreGraphics -lobjc -o "$out/check-$mode" 2>&1 | tee "$out/link-$mode.log"
     (cd "$testdir" && MTL_DEBUG_LAYER=1 "$out/check-$mode") 2>&1 | tee "$out/$mode.log"
     for scene in flat uniform; do
         run="$out/$scene-$mode"

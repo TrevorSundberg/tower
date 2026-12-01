@@ -5,11 +5,13 @@
 #import <IOKit/IOKitLib.h>
 #import <QuartzCore/CAMetalLayer.h>
 #import <QuartzCore/CATransaction.h>
+#include <stdatomic.h>
 #include <stdio.h>
 
 extern void tower_main(void);
 static NSWindow *window;
 static id<CAMetalDrawable> drawable;
+static _Atomic double presented_time = -1.0;
 static const char *capture_path;
 
 const char *window_capture_path(void) { return capture_path; }
@@ -49,6 +51,9 @@ id<CAMetalDrawable> window_drawable(unsigned width, unsigned height) {
     layer.drawableSize = CGSizeMake(width, height);
     [CATransaction flush];
     drawable = [layer nextDrawable];
+    [drawable addPresentedHandler:^(id<MTLDrawable> displayed) {
+        atomic_store(&presented_time, displayed.presentedTime);
+    }];
     report_device(device);
     printf("Metal drawable=%ux%u\n", width, height);
     fflush(stdout);
@@ -73,11 +78,15 @@ int main(int argc, char **argv) {
         [NSApp finishLaunching];
         tower_main();
         CFTimeInterval deadline = CACurrentMediaTime() + 5.0;
-        while (drawable && drawable.presentedTime == 0 && CACurrentMediaTime() < deadline) pump_event();
-        if (!drawable || drawable.presentedTime == 0) {
-            fprintf(stderr, "No presented-time receipt for the Metal drawable\n"); return 1;
+        while (drawable && atomic_load(&presented_time) < 0 && CACurrentMediaTime() < deadline) pump_event();
+        double time = atomic_load(&presented_time);
+        if (time <= 0) {
+            fprintf(stderr, "Metal presentation %s (window visible=%d, unoccluded=%d)\n",
+                time < 0 ? "callback timed out" : "reported a dropped frame", window.visible,
+                !!(window.occlusionState & NSWindowOcclusionStateVisible));
+            return 1;
         }
-        printf("Metal drawable presentedTime=%.9f\n", drawable.presentedTime);
+        printf("Metal drawable presentedTime=%.9f\n", time);
         drawable = nil;
         while (!capture_path && window.visible) pump_event();
         [window close];
