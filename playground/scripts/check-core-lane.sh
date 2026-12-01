@@ -4,6 +4,7 @@ set -euo pipefail
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$repo"
 mode=${1:?expected native, address or thread}
+export TOWER_BUILD_JOBS=${2:-${TOWER_BUILD_JOBS:-2}}
 native="${TOWER_NATIVE_BUILD:-$HOME/.cache/tower/native}"
 start=$SECONDS
 trap 'rc=$?; printf "Core lane %s exited %d in %ds\n" "$mode" "$rc" "$((SECONDS - start))" >&2' EXIT

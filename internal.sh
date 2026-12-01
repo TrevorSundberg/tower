@@ -22,15 +22,19 @@ lanes=3
 if (( budget < lanes )); then lanes=$budget; fi
 # A two-slot host starts both sanitizer builds together. At width three all
 # modes start together. Each child owns a separate CMake tree.
-order=(address thread native)
-if (( lanes == 1 )); then order=(native address thread); fi
-printf 'Core checks: %s concurrent lanes, %s build jobs per lane\n' "$lanes" "$((budget / lanes))"
+order=(native address thread)
+if (( lanes == 2 )); then order=(address thread native); fi
+lane_args=()
+for i in "${!order[@]}"; do
+  jobs=$((budget / lanes + (i < budget % lanes)))
+  lane_args+=("${order[i]}" "$jobs")
+done
+printf 'Core build jobs: %s=%s %s=%s %s=%s\n' "${lane_args[@]}"
 # Include the preceding pin verification in the budget and allow five seconds
 # for the whole process group to stop before enforcing the ten-minute ceiling.
 remaining=$((595 - (SECONDS - started)))
 if (( remaining < 1 )); then echo 'Core time budget exhausted during bootstrap verification' >&2; exit 124; fi
-if printf '%s\n' "${order[@]}" | TOWER_BUILD_JOBS=$((budget / lanes)) \
-    timeout --kill-after=5s "${remaining}s" xargs -n 1 -P "$lanes" bash playground/scripts/check-core-lane.sh; then
+if printf '%s\n' "${lane_args[@]}" | timeout --kill-after=5s "${remaining}s" xargs -n 2 -P "$lanes" bash playground/scripts/check-core-lane.sh; then
   printf 'Native, ASan and TSan core checks passed in %ds (including builds)\n' "$((SECONDS - started))"
 else
   result=$?
