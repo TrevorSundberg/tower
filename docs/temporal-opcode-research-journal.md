@@ -171272,3 +171272,13 @@ patches and bundle, loopback overlay and receipts, inputs, per-invocation
 control traces, sanitizer logs, serial performance data and reproduction
 commands. The separate input-engine integration is the outstanding Base64
 acceptance check.
+
+The final pull incorporated publisher review 5b970b16. It identifies the
+engine dependency as continuation 3384df2d. The predecessor 5627c682 declined
+to instrument the stock encoder. Its reuse numbers apply to its exported
+trial helper. The added upstream file content was journal text only. After
+rebase, clean standard and shared builds at c633f972 reproduced the qualified
+reactors byte for byte. Rebuilding the editable project there also reproduced
+all three reactor hashes. The final RC manifest retains this reachable build
+commit and Pages parent e0619e34. Its SHA-256 is
+16087cd0d04d53c3395a38e5b2bf87908e931bb56475f3356fe3c1c753bd9bb1.
