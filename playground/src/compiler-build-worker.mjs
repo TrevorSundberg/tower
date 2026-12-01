@@ -8,6 +8,12 @@ import {receiptIndex, shippedObjectKey, downloadSparedObjects, maxObjectBytes} f
 const maxObjectCount = 64;
 const maxReceiptBytes = 32 * 1024 * 1024;
 const unitMessages = compilerUnitMessages((data,transfer) => postMessage(data,transfer ?? []));
+function reportOptionalFailure(id, error) {
+  const phase = 'Optional compiler objects unavailable: ' + error.message + '. Running full build.';
+  console.warn(phase);
+  postMessage({id,phase});
+}
+
 self.onmessage = async ({data}) => {
   if (data.type === 'prepare' || data.type === 'compile') { await unitMessages(data); return; }
   const {id,compiler,files,stockLLVM,buildWorkers} = data;
@@ -67,11 +73,21 @@ self.onmessage = async ({data}) => {
     if (producing && !(shipped && packaged)) throw new Error('Publishing objects requires the shipped LLVM and exact packaged files');
     let assets, shippedCompiler, shippedKey, sparedInputs;
     if (shipped && (producing || changedPaths.length)) {
-      const response = await fetch('./deployment-manifest.json', {cache:'no-cache'});
-      if (response.ok) {
+      let response;
+      try {
+        response = await fetch('./deployment-manifest.json', {cache:'no-cache'});
+      } catch (error) {
+        if (producing) throw error;
+        reportOptionalFailure(id, error);
+      }
+      if (response?.ok) {
         assets = (await response.json()).assets;
         if (!assets) throw new Error('Missing compiler support manifest assets');
-      } else if (response.status !== 404 || producing) throw new Error('Compiler manifest HTTP ' + response.status);
+      } else if (response && (response.status !== 404 || producing)) {
+        const error = new Error('Compiler manifest HTTP ' + response.status);
+        if (producing || response.status < 500) throw error;
+        reportOptionalFailure(id, error);
+      }
       if (producing || assets?.[receiptIndex]) {
         const hash = assets['tower-llvm.wasm.gz'];
         if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error('Missing shipped LLVM digest');
@@ -89,9 +105,7 @@ self.onmessage = async ({data}) => {
         sparedInputs = await downloadSparedObjects({assets,key:shippedKey,units:recipe.units,
           compiler:builder,paths:changedPaths});
       } catch (error) {
-        const phase = 'Optional compiler objects unavailable: ' + error.message + '. Running full build.';
-        console.warn(phase);
-        postMessage({id,phase});
+        reportOptionalFailure(id, error);
       }
     }
     const options = {compiler:builder, recipe, files, workers, linkInputs,

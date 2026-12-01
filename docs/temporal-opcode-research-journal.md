@@ -171530,3 +171530,39 @@ against the local artifact's app plus the existing 41f5a49a counter change.
 Checks exercised the normal browser worker and the existing Wasm bounds checks.
 No new native or threaded Tower binary was built for instrumentation. Physical
 network and mobile timings remain unmeasured. Publication belongs to the manager.
+
+### Publisher review of the first edit in a fresh compiler tab
+
+The publisher verified the Git bundle at d918dbfd, all 165 indexed evidence
+files and the transfer archive (SHA-256
+`16103569bc90f789a4f241dacf01fcd973d3e981651e0807b138172dc8396f54`).
+For each of four fresh, four-lane desktop browser builds, the publisher
+compared all 25 object hashes with the independent builds, matched the
+shipped read receipts and downloaded objects to the manifest, and checked
+the raw IR and trap positions of the two compiled units. All three linked
+reactors matched their full-build counterparts. A comment and an XOR-to-OR
+edit each reused 23 objects and executed two compiler units. The fresh
+builds took 5.502–5.520 s on loopback. Their full controls took
+18.562–18.884 s. Fetching the index and 23 objects added 3,372,847 bytes
+in 24 requests on first use. With optional traffic limited to 256 KiB/s
+and 40 ms added per response, the first comment took 19.496 s.
+
+An inspection of the new browser worker identified a separate transport
+failure. Its first request for the optional object manifest could end an edit
+before loading the required compiler. A Node transport fixture called the
+worker's ordinary message entry and observed HTTP 503 end the consumer
+build on the submitted source. After the correction, the same fixture
+reached the normal compiler loader for HTTP 503, a rejected fetch and HTTP
+404. The producer still refused all three. A consumer also refused HTTP
+403 and an advertised invalid LLVM digest. The fixture deliberately stopped
+at the normal compiler request. An initial Node shim lacked the worker
+message event listener. The eight controls completed with an EventTarget.
+The hot-path timings above are from the worker's successful browser builds
+before this transport correction.
+
+The trial uses the 895-file recipe. At review, tower-lang.org served
+14917220 with 921 files, and the staged Pages tree d71bbbd7 had 923.
+Neither advertised the optional object index. The release task must produce
+it from the packaged generator, recipe and worker of the containing build
+and check the served result. The older measured objects remain in the
+evidence archive. [Public build receipt](https://tower-lang.org/kinmen-build.json)
