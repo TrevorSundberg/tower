@@ -175875,3 +175875,39 @@ tooling, D3D12 sample fixtures and documentation. It changes no compiler,
 native runtime, editor or asset build logic exercised here. The handoff
 includes those source changes. The SDK, Pages and compiler project identify
 their actual frozen source at `636d37d7`.
+
+The manager's subsequent source `ab687a0a` expanded the first-edit tests,
+and Pages `707ded07` added its qualification receipt to the manifest.
+Host 2 compared all 183 hashes and all other parent provenance entries
+with `ebd8821f`. Only the firstEditObjects receipt was new. The final Pages
+commit is `2ca44cd2c2de8e1a9e9faa7e3a9ae3e55d3b04b8`, child of
+`707ded07a2387f6215dc64d6782bba46895aa5e6`. It retains the publisher's
+receipt and its measured compiler, worker and index hashes. Its own build
+and first-edit image continue to identify `636d37d7`. The only changed
+file from the preceding matched cut `0b50e930` is deployment-manifest.json.
+The final manifest SHA-256 is
+`fcc5003bf465a6fdbeae1fd36e12e6a2725e68d8d0a57cf3ee07d20bd6410954`.
+The refreshed loopback verifier passed against this exact manifest, as did
+the isolated parent-only Pages fetch and fsck. The manager's expanded
+desktop tests passed both edits. For both the comment (output 4) and the
+operation (output 7), the indexed path compiled two units and fetched the
+index plus 23 objects. The full controls compiled all 25 and matched the
+three reactor hashes for each respective edit. A missing-index 404 also
+took the full path. Unchanged generation 3 recorded 25 compilation entries,
+zero links and reused validation. The other warm fixture passed the
+new-shadowing-import check. These runs qualify the combined producer.
+
+For the final editor release, the same four-CPU-affinity browser comparison
+used one warm pair and four checked pairs per variant, first in before/after
+order and then in reverse order. Each pair ran all three backends and
+checked stdout. Across eight warm samples per project and variant, Base64
+median switch time went from 147.03 to 161.92 ms, script from 87.72 to
+95.97 ms. The reverse-order medians were 160.60/165.92 ms for Base64 and
+89.90/97.10 ms for script. The first comparison took 3.66/3.68 wall
+seconds before/after and 1.06+0.43/1.11+0.38 user+system seconds. RSS was
+149,996/150,196 KiB. The reverse comparison took 3.82/3.81 wall seconds
+after/before, 0.98+0.42/0.99+0.37 CPU seconds and 150,212/151,452 KiB.
+The measured browser switches were slower on this host. These small
+end-to-end samples include frame-polled completion and guest work, so
+they do not isolate the cost of clearing the DOM attributes. The packet
+retains both orders, receipts, heap samples and phase-specific failures.
