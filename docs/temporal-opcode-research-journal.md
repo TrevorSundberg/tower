@@ -174761,3 +174761,15 @@ wrote the shader manifest and two editable Tower stages. The input, both
 migrated ZIPs, four screenshots and observed WebGPU/emitter calls are under
 `hosted-zip/` in the packet. The source also includes the concurrent hosted
 receipt commit `43c6327a`.
+### Isolating the Jenkins 209 constant capture failure
+
+The merged source reproduced the formatter check failure without the manager memory limit on Jenkins: the script host, native script host, parser nodes and semantics all stopped while proving unrelated compile-time array sizes. Their first errors pointed at ProgramHashLength, WorkBufferInitialElements and EntityComponentPoolBuckets. The common imported change was ExecutionRangeKind. A reduced standalone source on the pinned bootstrap contained one enum, a global ElementCount of 3, a struct with u8[ElementCount], and an exported function returning its size. Under the same 400000 KiB virtual memory cap, library mode, one job and checked-in bedrock/foundation, the cases returned:
+
+| Enum members | exit |
+| --- | --- |
+| Expression, Statement, Block | 1 at ElementCount |
+| ExpressionSpan, Statement, BlockSpan | 1 at ElementCount |
+| Expression, StatementSpan, Block | 0 |
+| ExpressionSpan, StatementSpan, BlockSpan | 0 |
+
+The pinned compiler's source-binding proof uses the grammar label Statement and conservatively withdraws immutability if any scanned statement is unfamiliar. Renaming the formatter's enum members removes the collision while preserving the numeric source map interface. The same capped direct formatter check now reaches semantic allocation capacity instead of rejecting a constant. Full #209 gates belong to the existing CI assignment; its first failing console is retained. A general correction distinguishing grammar productions from terminal labels is separate from the source compatibility repair.

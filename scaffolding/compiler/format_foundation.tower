@@ -389,7 +389,7 @@ fn format_stream_address(f: FormatEngine*, n: FoundationNode*): void {
 fn format_expression(f: FormatEngine*, entity: void*): void {
     var begin = f.result.text.length;
     format_expression_body(f, entity);
-    if f.result.map_execution { format_execution_range(f, begin, format_foundation(f, entity), ExecutionRangeKind.Expression); }
+    if f.result.map_execution { format_execution_range(f, begin, format_foundation(f, entity), ExecutionRangeKind.ExpressionSpan); }
 }
 
 fn format_expression_body(f: FormatEngine*, entity: void*): void {
@@ -602,7 +602,7 @@ fn format_expression_body(f: FormatEngine*, entity: void*): void {
 fn format_block(f: FormatEngine*, entity: void*): void {
     var begin = f.result.text.length;
     format_block_body(f, entity);
-    if f.result.map_execution { format_execution_range(f, begin, format_foundation(f, entity), ExecutionRangeKind.Block); }
+    if f.result.map_execution { format_execution_range(f, begin, format_foundation(f, entity), ExecutionRangeKind.BlockSpan); }
 }
 
 fn format_block_body(f: FormatEngine*, entity: void*): void {
@@ -951,7 +951,7 @@ fn format_statement(f: FormatEngine*, entity: void*): void {
     // Structure has separate expression and branch-body origins. A container
     // entry alone does not establish that any of its children executed.
     if f.result.map_execution && n.kind != KBlock && n.kind != KFunction && n.kind != KLoop && n.kind != KIf {
-        format_execution_range(f, begin, n, ExecutionRangeKind.Statement);
+        format_execution_range(f, begin, n, ExecutionRangeKind.StatementSpan);
     }
     format_span(f, begin, n.start);
     format_text(f, "\n");

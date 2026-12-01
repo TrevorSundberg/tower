@@ -11,7 +11,7 @@ struct FormatSpan {
 }
 
 // Byte intervals in the generated Foundation and its immutable source snapshot.
-enum ExecutionRangeKind: u32 { Expression, Statement, Block }
+enum ExecutionRangeKind: u32 { ExpressionSpan, StatementSpan, BlockSpan }
 struct ExecutionSourceRange { kind: ExecutionRangeKind; begin: usize; end: usize; source: usize; limit: usize; }
 
 struct FormatComment {
