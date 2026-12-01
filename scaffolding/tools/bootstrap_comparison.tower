@@ -6,6 +6,7 @@ import tool_files_posix;
 import tool_streams_posix;
 import .library.bytes;
 import .library.bytes_types;
+import .library.sha256;
 import .library.vector;
 import .host.driver_files;
 import .compiler.host_text;
@@ -16,6 +17,7 @@ extern fn mkdtemp(pattern: u8*): u8*;
 
 var BootstrapComparisonInputLimit: usize = 268435456;
 var BootstrapComparisonSymbolLimit: usize = 8388608;
+var BootstrapIrContextBytes: usize = 80;
 
 struct BootstrapComparison {
     predecessor: u8*; successor: u8*; scaffolding: u8*; native: u8*;
@@ -111,6 +113,23 @@ fn bootstrap_comparison_stage(context: BootstrapComparison*, source: u8*, compil
     return bootstrap_verify_report(unit, target, &symbols);
 }
 
+// A Jenkins failure can outlive the worktree containing the two artifacts.
+fn bootstrap_report_difference(path: u8*, file: ByteBuffer*, offset: usize, ir: bool): void {
+    puts(path);
+    var state: Sha256 = default; sha256_init(&state);
+    if sha256_update(&state, file.data, file.length) {
+        var digest = sha256_finish(&state); var hex: u8[65];
+        sha256_hex(&digest, &hex[0]); puts(&hex[0]);
+    }
+    if !ir { return; }
+    if offset == file.length { puts("<end of file>"); return; }
+    var begin = offset; var end = offset;
+    while begin > 0 && offset - begin < BootstrapIrContextBytes && file.data[begin - 1] != 10 { begin--; }
+    while end < file.length && end - offset < BootstrapIrContextBytes && file.data[end] != 10 { end++; }
+    var excerpt: ByteBuffer = default; defer bytes_dispose(&excerpt);
+    if host_json_quote(&excerpt, file.data + begin, end - begin) && host_text_terminate(&excerpt) { puts(excerpt.data); }
+}
+
 fn bootstrap_comparison_equal(directory: u8*, left: u8*, right: u8*, suffix: u8*): bool {
     var a: ByteBuffer = default; var b: ByteBuffer = default;
     var a_path: ByteBuffer = default; var b_path: ByteBuffer = default;
@@ -118,10 +137,19 @@ fn bootstrap_comparison_equal(directory: u8*, left: u8*, right: u8*, suffix: u8*
     defer bytes_dispose(&a_path); defer bytes_dispose(&b_path);
     if !tool_join(&a_path, directory, left) || !bytes_append(&a_path, suffix, strlen(suffix))
         || !host_text_terminate(&a_path) || !tool_join(&b_path, directory, right)
-        || !bytes_append(&b_path, suffix, strlen(suffix)) || !host_text_terminate(&b_path)
-        || !tool_read_file(a_path.data, BootstrapComparisonInputLimit, &a)
-        || !tool_read_file(b_path.data, BootstrapComparisonInputLimit, &b) { return false; }
-    return a.length != 0 && a.length == b.length && memcmp(a.data, b.data, a.length) == 0;
+        || !bytes_append(&b_path, suffix, strlen(suffix)) || !host_text_terminate(&b_path) { return false; }
+    if !tool_read_file(a_path.data, BootstrapComparisonInputLimit, &a) { puts("Cannot read comparison artifact"); puts(a_path.data); return false; }
+    if !tool_read_file(b_path.data, BootstrapComparisonInputLimit, &b) { puts("Cannot read comparison artifact"); puts(b_path.data); return false; }
+    if a.length != 0 && a.length == b.length && memcmp(a.data, b.data, a.length) == 0 { return true; }
+    puts("Bootstrap comparison failed (artifact path and SHA-256)");
+    var ir = strcmp(suffix, ".ll") == 0;
+    var offset: usize = 0;
+    if ir {
+        while offset < a.length && offset < b.length && a.data[offset] == b.data[offset] { offset++; }
+    }
+    bootstrap_report_difference(a_path.data, &a, offset, ir);
+    bootstrap_report_difference(b_path.data, &b, offset, ir);
+    return false;
 }
 
 fn bootstrap_comparison_target(context: BootstrapComparison*, name: u8*, target: u8*, host_root: u8*, host_suffix: u8*): bool {
@@ -144,10 +172,11 @@ fn bootstrap_comparison_target(context: BootstrapComparison*, name: u8*, target:
         || !host_text_terminate(&before) || !bytes_append(&after, prefix.data, prefix.length)
         || !bytes_append(&after, "-tower", strlen("-tower")) || !host_text_terminate(&after) { return false; }
     puts(prefix.data);
-    return bootstrap_comparison_stage(context, source.data, context.predecessor, target, before.data, unit)
-        && bootstrap_comparison_stage(context, source.data, context.successor, target, after.data, unit)
-        && bootstrap_comparison_equal(context.directory, before.data, after.data, ".ll")
-        && bootstrap_comparison_equal(context.directory, before.data, after.data, ".o");
+    if !bootstrap_comparison_stage(context, source.data, context.predecessor, target, before.data, unit)
+        || !bootstrap_comparison_stage(context, source.data, context.successor, target, after.data, unit) { return false; }
+    var ir_equal = bootstrap_comparison_equal(context.directory, before.data, after.data, ".ll");
+    var object_equal = bootstrap_comparison_equal(context.directory, before.data, after.data, ".o");
+    return ir_equal && object_equal;
 }
 
 fn bootstrap_comparison_unit(context: BootstrapComparison*, name: u8*): bool {

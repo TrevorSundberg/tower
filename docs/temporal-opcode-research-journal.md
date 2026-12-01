@@ -171489,6 +171489,58 @@ objects are both 127488 bytes. The manager verified the failing unit from the
 console; locating the expression in the predecessor and successor source maps
 and rerunning the byte comparison remain with existing repair b1695b5c. The
 coordinator had not leased the repair and declined the message and file upload.
+
+### Retaining the Jenkins bootstrap difference in the console
+
+Builds 186, 189 and 190 share the compiler tree e9bc64c1, Linux x64 pin
+tree 52c4d1ac and comparison tool blob f214648e. The manager checked the
+190 and 191 consoles. Both completed 21 target pairs and stopped at
+`interpreter-x86_64-pc-linux-gnu`. Incident dd365100 refers to the
+retained build 186 observation, event 82ea1fb9-8767-4b2c-85b6-63ec71089e0d.
+Its one differing LLVM line was 14115 in `ix_print_value`. The call to
+`tower_trap` carried 118190 from the pinned compiler and 119320 from its
+successor. The two objects differed at equal size (127488 bytes). Jenkins
+recycled the 189 and 190 directories before their bytes could be compared.
+The repair rolled from 189 through 190 (ebbce269) to 191 (38ad4361).
+The remaining source investigation is to map both offsets to the input of
+each emitter and qualify the correction with the unchanged full comparison.
+
+The Tower verifier now reports each failing artifact path and its SHA-256
+to the console. For IR it also quotes the first differing line around the
+changed byte with bounded context. It checks both artifacts after both
+compilers and symbol checks succeed. Identical nonempty files still take
+the existing length and byte comparison. A missing file names its path.
+
+The manager compiled the verifier with the checksum-verified Linux pin
+022e5350 and Debian LLVM 19.1.7 in a scratch directory. With the same real
+compiler on both sides, the ordinary UTF-8 comparison passed all four
+targets and the explicit grammar checks. Two tiny compiled Tower functions
+then supplied valid ELF objects and IR with differing return constants
+through the same verifier entry point. The previous verifier reported only
+the failing target. The new verifier retained both return lines and all
+four hashes, independently matched with `sha256sum`. IR-only, object-only,
+truncated IR, both IR files empty and missing IR each returned status 1.
+LLVM ASan instrumentation of the two diagnostic functions also completed
+the differing-pair check without a finding. The serial comparison has no
+concurrent writers. Full compiler builds and performance runs remain on
+the worker queue.
+
+### Hosted Base64 and editable script archive acceptance
+
+The coordinator delivered worker 194149c8's final 9151676-byte packet
+with SHA-256 `68c5afa2de2ebb2842b489681c9e23e451ceb6497da7911eb49e776160ed99fb`.
+The manager checked the two digest lists (190 and 91 entries), the previous
+packet hash and the exact Base64 ZIP. For both desktop and emulated Pixel 7
+on public build 14917220, all three ordinary outputs matched independent
+Base64 encoding on the four input cases and after reopening the saved edit.
+For the script with offset +8, a cold Q1 gave 25 with one guest entry.
+The desktop Q2 edit gave 25 with zero entries, compared with one from cold.
+Mobile R1 gave 26 with one entry on both paths. The manager checked the
+worker events, all three host output panes, current ZIP CRCs and the
+4928 desktop and 3974 mobile requests. Neither recording requested a
+`/downloads` path. This closes the hosted archive checks. Selective
+Base64 execution has a separate assignment.
+
 ### First compiler edit from the shipped LLVM image, host 9
 
 Assignment 2a68acf4 starts at 9edc0200. The acceptance check is a real
