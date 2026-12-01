@@ -177949,3 +177949,13 @@ Both the source change bf85cfee and UI change a747891a are later than this
 deployed revision. The Pages workflow on a747891a prepared successfully and
 skipped publication. This check exercised the public assets without running
 a browser on the manager.
+
+#### Editor verification for the default-location instance overlay
+
+The loopback deployment verifier matched all 184 served entries and all five stock shader receipts. Desktop and Pixel 7 emulation reported empty browser error lists. Thirteen Node checks passed for project selection, ZIP handling, comparison and shader keys. The first-edit tests reproduced full-build results under manifest failure for a comment and a semantic edit, then checked producer/consumer identity. The first Graph source-trace test timed out searching for a nested `.cm-content` inside the named source textbox. CodeMirror assigns that name to the content element itself. Querying the textbox directly exercised the original mark assertions in both compiler profiles on desktop and mobile.
+
+The bound-color test also exposed an outdated expectation after the stdout merge. The draw, pixels, live panes, refusal, cancellation and project switch succeeded. On returning to Base64, the single-element visibility assertion found three Graph marks (`Y2F0`, `ZG9n`, `eA==`). Fast and LLVM displayed the same complete output with no Graph write marks. The corrected test asserted the exact spans and passed on desktop and mobile. The handoff retains the failing DOM snapshots and both bound-color captures.
+
+During qualification canonical Pages advanced to `014d037a` (manifest SHA-256 `c5a2ac2ac701ecb223339b3df00161ef70d8be4b6387798ffcf4030a148acbc1`). Its indexed compiler and assets postdate the tested parent. Review bundle `1fce8b8e` identifies the exact location-0 distribution that produced the four captures. Publishing a combined distribution requires preserving those newer assets, building against its own source identities and repeating the device comparison. The hosted build receipt at handoff identified `80015c29`. Hosted and Jenkins verification of the combined revision remain with the rendering manager.
+
+All 50 selected Playwright cases have a recorded pass. Five passed before the source selector timeout, 43 passed on continuing the suite, and the two bound-color cases passed on focused replay after correcting their expected marks. Comparing the set of passing case names to the original desktop/mobile selection produced an empty diff. The browser logs and raw 720 × 450 captures are in the evidence archive for assignment `6edf5f74-7564-45c4-a598-04615d7a9202`.
