@@ -180640,3 +180640,29 @@ tests passed. The count, shared, perspective and window providers compiled
 through their ordinary object or library entries. A broader test discovery
 also selected the transitive million-byte SHA-256 interpreter fixture.
 That run was stopped and the four named companions were run directly.
+
+### D3D12 indexed compute integration and symbol selection
+
+The rendering manager verified the 461 evidence entries for worker
+`176132a9-41a0-44b7-a707-86ffdd374dcd` at `29994d19`. The four 28-byte
+captures from D3D12 under Wine on an RTX 4070 Ti match the original Vulkan
+packets from `eb059490` and an independent evaluation of the three unsigned
+expressions. The fourth input word and all twelve guard bytes survived. The
+two swapped packages and the two incorrect guest bindings each failed before
+dispatch. All three older 304-byte scalar captures also match the earlier
+Windows WARP artifact. The worker archive SHA-256 is
+`bbe98f2ee61403a768533947a1b03587959132dd0e0233dab617059e1fc1b5d1`.
+
+The Windows preparation script now names the stock scalar Tower export and
+uses `indexed/static/select.tower --symbol selected_words` for both indexed
+bindings. It reads no shader JSON. Both builds depend on the selector and
+`words.tower`. The manager ran the returned driver on the merged checkout
+with the Windows workflow's pinned DXC and Debian SPIRV-Cross 1.3.239.
+For each binding the selector and direct entry produced identical DXIL and
+manifests. DXC reflection showed one raw UAV, respectively u23 in space3 and
+u7 in space1. The two selector-built DXIL hashes in that environment were
+`acfb59cf4edae205d899b77b581684acd7eb3ee4d806edf19f499b80efcaf915` and
+`231cd8484ab627ec541145217528611f7a1590c5ba06fd3c155656ebfe2effe4`.
+All eleven focused Tower tests passed on the merged tree. Native WARP
+qualification uses the Windows tooling workflow. The integrated browser
+distribution remains assigned to job `ad6f024e`.

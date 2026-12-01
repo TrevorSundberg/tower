@@ -16,9 +16,7 @@ word_provider() {
     "$tc" "$folder/word_sample.tower" "${flags[@]}" --library --depfile "$folder/word_sample.obj.d" -o "$folder/word_sample.obj"
 }
 
-manifest=$site/webgpu/mix_word.shader.json
-source_file=$(jq -er 'select(length == 1) | .[0] | select(.stage == "compute") | .source' "$manifest")
-entry=$(jq -er '.[0].entry' "$manifest")
+source_file=transforms.tower
 src=$site
 for variant in stock edited restored; do
     folder=$out/$variant
@@ -36,7 +34,7 @@ for variant in stock edited restored; do
     "$tc" "$src/webgpu/main.tower" "${flags[@]}" --emit object --depfile "$folder/words.obj.d" -o "$folder/words.obj"
     shader=$folder/mix_word.dxil
     "$driver" "$src/$source_file" "${flags[@]}" --emit shader --providers scaffolding/library/graphics/providers/catalog.tower \
-        --api d3d12 --shader-tools "$sdk" --shader-stage compute --shader-asset "${source_file%.tower}" --entry "$entry" \
+        --api d3d12 --shader-tools "$sdk" --shader-stage compute --shader-asset "${source_file%.tower}" --entry mix_word \
         --depfile "$shader.d" -o "$shader"
     word_provider "$folder" "$shader" false 0 0
 done
@@ -44,18 +42,16 @@ cmp "$out/stock/mix_word.dxil" "$out/restored/mix_word.dxil"
 cmp "$out/stock/mix_word.dxil.manifest" "$out/restored/mix_word.dxil.manifest"
 if cmp -s "$out/stock/mix_word.dxil" "$out/edited/mix_word.dxil"; then echo 'Word edit produced the stock package' >&2; exit 1; fi
 
-manifest=$site/indexed/words.shader.json
-read -r source_file entry stock_group stock_binding < <(jq -er '
-  .stages | select(length == 1) | .[0] | select(.stage == "compute" and .workgroupSize == [1,1,1]) |
-  [.source,.entry,.indexedStorage.group,.indexedStorage.binding] | @tsv' "$manifest")
+stock_group=3
+stock_binding=23
 for coordinate in "${stock_group}_${stock_binding}" 1_7; do
     group=${coordinate%_*}
     binding=${coordinate#*_}
     folder=$out/$coordinate
     mkdir -p "$folder"
     shader=$folder/words.dxil
-    "$driver" "$site/indexed/$source_file" "${flags[@]}" --emit shader --providers scaffolding/library/graphics/providers/catalog.tower \
-        --api d3d12 --shader-tools "$sdk" --shader-stage compute --shader-asset "${source_file%.tower}" --entry "$entry" \
+    "$driver" "$site/indexed/static/select.tower" "${flags[@]}" --emit shader --providers scaffolding/library/graphics/providers/catalog.tower \
+        --api d3d12 --shader-tools "$sdk" --shader-stage compute --shader-asset words --symbol selected_words \
         --indexed-storage "$group:$binding" --depfile "$shader.d" -o "$shader"
     LD_LIBRARY_PATH="$sdk/lib" "$sdk/bin/dxc" -dumpbin "$shader" > "$folder/reflection.txt"
     grep -E "UAV +byte +r/w +U0 +u${binding},space${group} +1$" "$folder/reflection.txt"
@@ -63,7 +59,7 @@ for coordinate in "${stock_group}_${stock_binding}" 1_7; do
     for packet in a b; do
         src=$folder/$packet
         mkdir -p "$src"
-        cp "$site/indexed/$source_file" "$src/"
+        cp "$site/indexed/words.tower" "$src/"
         sed -e "s/pipeline, $stock_group, $stock_binding, storage/pipeline, $group, $binding, storage/" \
             "$site/indexed/main.tower" > "$src/main.tower"
         if [[ $packet == b ]]; then sed -i 's/4294967280/305419896/' "$src/main.tower"; fi
