@@ -178786,6 +178786,34 @@ expression or measure frame presentation. This replay inspected compiler
 output only. The dependency remains open pending a published mode that meets
 Draw's scalar arithmetic and numeric requirements on native and Wasm.
 
+#### Chromium 159 camera update on Ryzen 5 5600X
+
+Draw peer report `4249676c-5280-4ae6-a66b-f7344d1fd34f` supplies a second
+host measurement for `draw-hardware-scalar-float/v1`. Draw rebuilt and
+instantiated the C/Wasm camera at `7be8d020` and the Tower/Wasm camera at
+`88687304` on Linux x64. TurboFan generated 3,648 and 116,160 bytes,
+respectively, for `web_update`. Both had five trigonometric imports. The
+Tower Wasm export had 76 local call sites and used explicit bit helpers.
+
+Each trial measured 40,000 camera updates. Across the two trials, the C
+medians were 182.5 and 190 ns per call. The Tower medians were 4,937.5 and
+4,930 ns. The paired differences were 4.755 and 4.740 µs. Draw reported
+identical results for all 89 words in each of 1,032 replay frames.
+The woodland frame difference was measured in milliseconds. The isolated
+camera timings alone cannot identify its cause.
+
+Separately, Draw's ordinary f32 expression in `repro/scalar.tower` emitted
+two `tower_strict_float_binary` calls on x86-64 and wasm32. Draw retains
+the emitted code, JIT bodies and timings in worker receipt `36c1fb89`,
+reported archive SHA-256
+`65cc915dd15b822e21678a99eb54a375fd0dc56ff9cb07500bf961a2141be4c5`.
+These are Draw's measurements. Tower's earlier independent SDK replay is
+recorded above. Existing assignment `5af47ec4` owns instruction selection
+and edge-case qualification. For the camera, check f32 multiply, add and
+divide and u32-to-f32 conversion under the specified rounding policy. Once
+a compiler is pinned, Draw can switch from its explicit helpers and repeat
+the word comparison and timing on the same host.
+
 ### Requesting a compiled symbol for another target
 
 The proposed operation takes a bound Tower declaration and a requested target.
