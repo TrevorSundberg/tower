@@ -1,0 +1,17 @@
+// café 🌍
+import tower;
+fn choose(x: i32): i32 {
+  if (x > 0) {
+    if (x == 1) {
+      return 11;
+    }
+    if (x == 3) {
+      return 33;
+    }
+    return 22;
+    print(77);
+  }
+  return 44;
+}
+print(choose(1));
+print(choose(2));

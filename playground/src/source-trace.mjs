@@ -1,5 +1,5 @@
 import {StateEffect, StateField} from '@codemirror/state';
-import {EditorView, Decoration} from '@codemirror/view';
+import {EditorView, Decoration, WidgetType} from '@codemirror/view';
 import {byteOffsets} from './offsets.mjs';
 
 export const paintTrace = StateEffect.define();
@@ -12,14 +12,35 @@ export const executionMarks = StateField.define({
   }, provide:field => EditorView.decorations.from(field),
 });
 
-// A single source interval can represent several lowered operations. Keep
-// value, address and branch counts distinct when presenting that interval.
+// The selected body's extent identifies the branch. Only its entry point
+// belongs to the edge itself. Operations inside have their own trace rows.
+class BranchEntry extends WidgetType {
+  constructor(span, title) {
+    super();
+    this.span = span;
+    this.title = title;
+  }
+  eq(other) {
+    return this.span.start === other.span.start && this.span.end === other.span.end && this.title === other.title;
+  }
+  toDOM() {
+    const marker = document.createElement('span');
+    marker.className = 'tw-entered';
+    marker.title = this.title;
+    marker.setAttribute('role', 'img');
+    marker.setAttribute('aria-label', this.title);
+    marker.dataset.traceStart = this.span.start;
+    marker.dataset.traceEnd = this.span.end;
+    return marker;
+  }
+}
+
 export function traceMarks(trace, invocation, path, source) {
   const offsets = byteOffsets(source), spans = new Map();
-  const add = (span, label, mode, count) => {
+  const add = (span, label, mode, count, entry = false) => {
     if (span?.file !== path || span.start >= span.end || span.end >= offsets.length) return;
-    const key = span.start + '/' + span.end;
-    if (!spans.has(key)) spans.set(key, {span, counts:new Map()});
+    const key = (entry ? 'entry/' : '') + span.start + '/' + span.end;
+    if (!spans.has(key)) spans.set(key, {span, entry, counts:new Map()});
     const {counts} = spans.get(key);
     if (!counts.has(label)) counts.set(label, {full:0,replay:0});
     counts.get(label)[mode] += count;
@@ -29,10 +50,11 @@ export function traceMarks(trace, invocation, path, source) {
     const mode = trace.calls[row.invocation - 1].mode;
     if (['statement','address'].includes(row.event)) continue;
     add(row.span, row.event, mode, row.count);
-    if (row.body) add(row.body, row.event + ' body', mode, row.count);
+    if (row.body) add(row.body, 'Entered ' + row.event + ' branch', mode, row.count, true);
   }
-  return Decoration.set([...spans.values()].map(({span, counts}) => {
+  return Decoration.set([...spans.values()].map(({span, entry, counts}) => {
     const title = [...counts].map(([event, n]) => event + ' · full ' + n.full + ' · replay ' + n.replay).join('\n');
+    if (entry) return Decoration.widget({widget:new BranchEntry(span, title), side:-1}).range(offsets[span.start]);
     return Decoration.mark({class:'tw-executed', attributes:{title,'data-trace-start':String(span.start),
       'data-trace-end':String(span.end)}}).range(offsets[span.start],offsets[span.end]);
   }), true);

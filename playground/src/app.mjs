@@ -371,7 +371,7 @@ function showSourceTrace(trace) {
 }
 $('trace-call').onchange = paintSourceTrace;
 $('editor').addEventListener('click', event => {
-  const mark = event.target.closest('.tw-executed');
+  const mark = event.target.closest('.tw-executed, .tw-entered');
   if (sourceTrace && mark) $('trace-detail').textContent = mark.title;
 });
 function clearSourceTrace() {
