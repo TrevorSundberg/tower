@@ -178682,3 +178682,46 @@ compiler service and a resolver for dependencies.
 
 This entry records design and acceptance tasks. The change is documentation
 only; runtime timing and memory measurements apply to the implementation.
+
+### First and unchanged compiler edits on the 933-file hosted browser release
+
+Assignment 2f2f9ba1 qualified the stock compiler project on tower-lang.org
+at revision 80015c29. The manager verified all 70 packet checksums (archive
+SHA-256 7d07b71fdea7356e79a48fc029edce00a5e36f726d7264a9533ea6c5ea3b5dee).
+The worker recorded 907 tracked sources, 26 generated sources and 25 units.
+The manager rebuilt the served Git tree e02567e29c93e33bcebb8d6903757a1ee6ddb063
+from the Pages baseline and packet delta in a private object directory. One
+baseline blob was absent in the sparse checkout. Fetching the public
+builtins.json reproduced its exact Git object ID. The 184 asset checksums,
+tree listing, release receipt and manifest all matched. The independently
+downloaded first-edit index matched 4d362c35dc01da240e82dcb952453a09dcaa4b372f15581895917b19d31aad87.
+The public receipt reported Jenkins archive SHA-256
+a758624142b7ece10bbcf4d5d1b41ab04decbc07d0cec190e70d1923da341045.
+The worker's direct request for that archive failed during TLS negotiation.
+Pages run 46703229939 passed its checksum and publication steps.
+
+Desktop Chromium made zero optional object requests at startup. A fresh
+interpreter comment edit fetched the index and 23 object files. The interpreter
+and evaluation units ran and all three compiler modules linked. The stock
+test measured 7.05 seconds and the guest printed 4. An XOR-to-OR edit in a
+fresh tab took 6.54 seconds with the index and 17.51 seconds with its 404
+fallback. Graph and Wasm printed 7 on both paths. These are single functional
+trial times, not a performance distribution.
+
+The first unchanged rebuild using the newly selected LLVM generator entered
+all 25 units and ran three links. It reproduced the selected generator.
+The *following* unchanged rebuild entered zero units, ran zero links and reused
+verification (16.55 s and 0.39 s respectively in the stock attachments).
+In the same-tab comparison the subsequent XOR-to-OR edit entered two units
+and ran three links. The manager compared all four retained generations to
+their independent cold counterparts, including source and selected-generator
+identities and the hashes and sizes of all three compiler modules. Every pair
+matched. The result depends on the build worker's explicit object, generator,
+link and verification receipts. It measures compilation units and leaves
+instruction-level replay as a separate question.
+
+No new compiler or distribution was required. The matched release was already
+public, and the Pages baseline contains concurrent rendering work. Assignment
+0806ea03 investigates the measured transition from the shipped LLVM generator
+0c48fe37 to the first rebuilt generator 393f0c3e. Browser timings and outputs
+came from the worker; the manager performed artifact and receipt checks only.
