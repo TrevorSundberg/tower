@@ -178781,3 +178781,47 @@ native, Wasm and staged paths. Shared-pool assignment
 `5af47ec4-8b15-4692-8e3a-344cf002bd22` covers implementation and measurement.
 The rounding probe was a correctness check. This journal change does not
 change the shipping compiler default.
+
+### Guarded word transform on the staged desktop and mobile Playground
+
+Worker receipt `477a9126-b1dd-4320-9472-67c81ec7076d` returned a checkout
+already reachable from main at `b1f6cec3`. The manager verified all 304
+listed evidence members in the collected archive (SHA-256
+`0d7c2e348becd8a967b697b292e8d7954e97d0d8f3f14f7c3d7a6e65dacd5815`).
+We compared the raw browser replies and saved readbacks against the four
+inputs from the prior `d77f6d55` archive. The two loopback distributions
+were Pages commits `989ba281` and `014d037a`. Slot 9 ran Chromium
+159.0.8154.6 on a physical RTX 5070 Ti with desktop and Pixel 7 emulation.
+
+Across stock, edited, restored and saved/reopened executions, all 68 GPU
+readbacks matched the full 304-byte reference, including nine transformed
+words and both guard regions. Each recorded one dispatch of nine workgroups,
+one submission and completion before readback. In all 17 malformed runs,
+the worker reported byte offset 71 in `transforms.tower` with zero GPU
+submissions. Valid stock, restore and reopen used the packaged shader. Each
+valid edit compiled it once. The separate desktop executable link reported
+unresolved `gpu_begin_commands` for COFF and ELF. These browser execution
+results do not qualify that link or physical Android.
+
+The indexed project archive is a separate fixture. Using the Playground
+importer and registry verifier from distribution source `bc30376e`, the
+manager opened the exact 508,544-byte `indexed-words.zip` from `014d037a`
+(SHA-256 `b97a9d7f3c491d45abe24604d104beb68aaa982ed4e14e6c03b6e74ecfde1fd0`).
+Its checked `scatter_words` entry uses group 3, binding 23. Its generated
+WGSL matched the registry digest
+`c421dd9f113e80daff3db91193973a84985e3374f60e7bb25cf9c6722be5e9ec`.
+This independently confirms the substantive staged result in the worker's
+supplemental report. The collector supplied the original archive above.
+
+At manager review the public HTTPS catalog still listed 18 entries, omitted
+`example:gpu_compute` and returned 404 for the indexed archive. The live
+Jenkins receipt identified `80015c29c20bd3e6584ac7f3d31cfd93ba44ae14`,
+archive `a758624142b7ece10bbcf4d5d1b41ab04decbc07d0cec190e70d1923da341045`.
+Pages runs 46707118628 and 46710562842 completed preparation and skipped
+publication. The per-revision delivery receipt for `124225b9` required
+authentication (HTTP 401). The hosted edit/reopen check awaits delivery of
+a catalog containing the project. The independent shared-pool assignment
+`09e15d50-2ad4-4997-8883-b65d0188749a` takes the first static compiled-symbol
+request for the indexed compute entry. This review changed only the journal.
+[Pages run](https://github.com/TrevorSundberg/tower/actions/runs/46710562842) ·
+[Live build receipt](https://tower-lang.org/kinmen-build.json)
