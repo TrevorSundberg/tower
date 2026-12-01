@@ -1,10 +1,10 @@
 import {compilerObjectTransfers} from './compiler-selection.mjs';
-import {getCompiler, useCompiler} from './compiler-runtime.mjs';
-import {fetchBytes} from './fetch-bytes.mjs';
+import {getCompiler, loadCompilerWithBuiltins, useCompiler} from './compiler-runtime.mjs';
+import {fetchBytes, sha256} from './fetch-bytes.mjs';
 import {buildCompiler, compileUnits, linkCompiler} from './compiler-build.mjs';
 import {compilerUnitMessages, objectHost} from './compiler-unit.mjs';
+import {receiptIndex, shippedObjectKey, downloadSparedObjects, maxObjectBytes} from './compiler-object-download.mjs';
 // A single transferred object set. The page owns it only between Builds.
-const maxObjectBytes = 4 * 1024 * 1024;
 const maxObjectCount = 64;
 const maxReceiptBytes = 32 * 1024 * 1024;
 const unitMessages = compilerUnitMessages((data,transfer) => postMessage(data,transfer ?? []));
@@ -13,15 +13,15 @@ self.onmessage = async ({data}) => {
   const {id,compiler,files,stockLLVM,buildWorkers} = data;
   try {
     useCompiler(compiler);
-    const recipe = await fetch('./compiler/project.json').then(response => {
+    const recipeBytes = await fetch('./compiler/project.json').then(response => {
       if (!response.ok) throw new Error('Compiler build recipe is unavailable');
-      return response.json();
+      return response.arrayBuffer();
     });
+    const recipe = JSON.parse(new TextDecoder().decode(recipeBytes));
     if (!recipe.units.length) throw new Error('Compiler build recipe has no units');
     const requested = ['1','2','4'].includes(buildWorkers) ? Number(buildWorkers) : 2;
     const available = navigator.hardwareConcurrency;
     const workers = Math.min(requested, recipe.units.length, Number.isSafeInteger(available) && available > 0 ? available : 1);
-    const loaded = await getCompiler('./tower-llvm.wasm.gz');
     const samePaths = files.length === recipe.files.length && files.every((file,i) => file.path === recipe.files[i].path);
     const originals = new Map(recipe.files.map(file => [file.path,file.text]));
     const current = new Map(files.map(file => [file.path,file.text]));
@@ -62,28 +62,64 @@ self.onmessage = async ({data}) => {
         throw new Error('Unable to load compiler support manifest: HTTP ' + response.status);
       }
     }
-    const options = {compiler:loaded.compiler, recipe, files, workers, linkInputs,
+    const shipped = !compiler?.llvm && objectHost && eligible && recipe.units.length <= maxObjectCount;
+    const producing = data.collectShipped === true;
+    if (producing && !(shipped && packaged)) throw new Error('Publishing objects requires the shipped LLVM and exact packaged files');
+    let assets, shippedCompiler, shippedKey, sparedInputs;
+    if (shipped && (producing || changedPaths.length)) {
+      const response = await fetch('./deployment-manifest.json', {cache:'no-cache'});
+      if (response.ok) {
+        assets = (await response.json()).assets;
+        if (!assets) throw new Error('Missing compiler support manifest assets');
+      } else if (response.status !== 404 || producing) throw new Error('Compiler manifest HTTP ' + response.status);
+      if (producing || assets?.[receiptIndex]) {
+        const hash = assets['tower-llvm.wasm.gz'];
+        if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error('Missing shipped LLVM digest');
+        const shippedBytes = await fetchBytes('./tower-llvm.wasm.gz',hash);
+        const generator = await sha256(shippedBytes);
+        shippedKey = await shippedObjectKey(objectHost,generator,recipeBytes);
+        shippedCompiler = await loadCompilerWithBuiltins(shippedBytes);
+        linkInputs = {assets,host:objectHost,generator,selected:{}};
+      }
+    }
+    const builder = shippedCompiler ?? (await getCompiler('./tower-llvm.wasm.gz')).compiler;
+    if (shippedKey && !producing) {
+      builder.configureModules({entry:recipe.entry,files,library:'.'});
+      try {
+        sparedInputs = await downloadSparedObjects({assets,key:shippedKey,units:recipe.units,
+          compiler:builder,paths:changedPaths});
+      } catch (error) {
+        const phase = 'Optional compiler objects unavailable: ' + error.message + '. Running full build.';
+        console.warn(phase);
+        postMessage({id,phase});
+      }
+    }
+    const options = {compiler:builder, recipe, files, workers, linkInputs,
       createWorker:() => new Worker(new URL('./compiler-build-worker.js',import.meta.url),{type:'module'}),
-      support:(name,hash) => fetchBytes('./compiler/'+name,hash), progress:phase => postMessage({id,phase})};
+      support:(name,hash) => fetchBytes('./compiler/'+name,hash ?? assets?.['compiler/'+name]), progress:phase => postMessage({id,phase})};
     let objects = [], receipts = [], totalBytes = 0, receiptBytes = 0, result;
-    if (key && data.retained?.key === key) {
-      ({objects,receipts = []} = data.retained);
+    if (sparedInputs || (key && data.retained?.key === key)) {
+      if (!sparedInputs) ({objects,receipts = []} = data.retained);
       const unitStart = performance.now();
-      const inputs = Object.fromEntries(recipe.units.map(({object},i) => [object,objects[i]]));
+      const inputs = Object.fromEntries(recipe.units.map(({object},i) => [object,sparedInputs?.get(object) ?? objects[i]]));
       let stats = {workers:0,peak:0,timings:[]};
-      let hits = objects.length;
+      let hits = recipe.units.length;
       if (changedPaths.length) {
         // Validate the complete VFS upload, even if no unit reads the edit.
-        loaded.compiler.configureModules({entry:recipe.entry,files,library:'.'});
+        if (!sparedInputs) builder.configureModules({entry:recipe.entry,files,library:'.'});
         const priorObjects = new Map();
         const units = recipe.units.filter(({object},i) => {
-          if (loaded.compiler.sparesObject(receipts[i],changedPaths,!samePaths)) return false;
+          if (sparedInputs) return !sparedInputs.has(object);
+          if (builder.sparesObject(receipts[i],changedPaths,!samePaths)) return false;
           if (receipts[i]?.raw) priorObjects.set(object,{raw:receipts[i].raw,object:objects[i],host:objectHost});
           return true;
         });
         hits -= units.length;
         if (units.length) {
-          const compiled = await compileUnits({...options,recipe:{units},workers:Math.min(workers,units.length),priorObjects});
+          const compiled = await compileUnits({...options,recipe:{units},workers:Math.min(workers,units.length),priorObjects,
+            onObject(_unit,_bytes,host) {
+              if (sparedInputs && host !== objectHost) throw new Error('Compiler object host changed during partial build');
+            }});
           Object.assign(inputs,compiled.inputs);
           stats = compiled.stats;
         }
@@ -95,10 +131,11 @@ self.onmessage = async ({data}) => {
       if (!packaged) key = undefined;
       // Drop an incompatible set before collecting its bounded replacement.
       if (key) data.retained = undefined;
-      result = await buildCompiler({...options,collect:!!key,onObject(_unit,bytes,host,receipt) {
-        if (!key) return;
+      result = await buildCompiler({...options,collect:producing ? 'reads' : !!key,onObject(_unit,bytes,host,receipt) {
+        if (!producing && !key) return;
         totalBytes += bytes.buffer.byteLength;
         if (host !== objectHost || totalBytes > maxObjectBytes) {
+          if (producing) throw new Error('Shipped object host or size exceeds package contract');
           key = undefined;
           objects = []; receipts = [];
           return;
@@ -110,8 +147,14 @@ self.onmessage = async ({data}) => {
           if (receiptBytes + (receipt.raw?.byteLength ?? 0) > maxReceiptBytes) receipt.raw = undefined;
           receiptBytes += receipt.raw?.byteLength ?? 0;
         }
+        if (producing && receipt?.lookupVersion !== 1) throw new Error('Missing observed reads for ' + _unit.object);
         receipts.push(receipt);
       }});
+    }
+    if (producing) {
+      const published = {key:shippedKey,objects,receipts};
+      postMessage({id,published,hashes:result.hashes}, compilerObjectTransfers(published));
+      return;
     }
     const packagedGeneratorHash = packaged && !compiler?.llvm ? result.hashes.llvm : undefined;
     // These are always the original packaged products. Edited objects go only

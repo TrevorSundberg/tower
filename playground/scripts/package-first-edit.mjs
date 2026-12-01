@@ -1,0 +1,71 @@
+// Run on an unpublished, freshly packaged dist. The worker produces the rows
+// with the very same compiler, VFS, target, options and host it will admit.
+import {chromium} from 'playwright';
+import {spawn, execFileSync} from 'node:child_process';
+import {once} from 'node:events';
+import {createInterface} from 'node:readline';
+import {createHash} from 'node:crypto';
+import {mkdtemp, rename, rm, writeFile} from 'node:fs/promises';
+import {fileURLToPath} from 'node:url';
+import path from 'node:path';
+
+const packager = process.argv[2];
+if (!packager) throw new Error('Usage: node scripts/package-first-edit.mjs PATH_TO_PACKAGE_PLAYGROUND_ASSETS');
+const root = fileURLToPath(new URL('../dist', import.meta.url));
+const stage = await mkdtemp(path.join(path.dirname(root), '.first-edit-'));
+const server = spawn(process.execPath, [fileURLToPath(new URL('./serve.mjs',import.meta.url))], {
+  env:{...process.env, HOST:'127.0.0.1', PORT:'0'}, stdio:['ignore','pipe','inherit'],
+});
+const stopped = once(server, 'close');
+let browser;
+try {
+  const lines = createInterface({input:server.stdout});
+  const address = await Promise.race([once(lines,'line').then(([line]) => line.match(/http:\/\/127\.0\.0\.1:\d+$/)?.[0]),
+    stopped.then(() => { throw new Error('Staging server stopped'); })]);
+  if (!address) throw new Error('Staging server address unavailable');
+  browser = await chromium.launch({headless:true, executablePath:process.env.CHROME});
+  const page = await browser.newPage();
+  await page.goto(address + '/capabilities.json');
+  const result = await page.evaluate(async () => {
+    const {files,units} = await fetch('./compiler/project.json').then(r => r.json());
+    const worker = new Worker('./compiler-build-worker.js',{type:'module'});
+    const timer = AbortSignal.timeout(600000);
+    try {
+      const {published,hashes} = await new Promise((resolve,reject) => {
+        timer.onabort = () => reject(timer.reason);
+        worker.onmessage = ({data}) => {
+          if (data.error) reject(new Error(data.error));
+          else if (data.published) resolve(data);
+        };
+        worker.onerror = event => reject(new Error(event.message));
+        worker.postMessage({id:1,compiler:{revision:0},files,buildWorkers:'4',collectShipped:true});
+      });
+      if (published.objects.length !== units.length) throw new Error('Incomplete shipped object set');
+      const encode = bytes => {
+        let s = '';
+        for (const byte of bytes) s += String.fromCharCode(byte);
+        return btoa(s);
+      };
+      return {key:published.key,hashes,rows:units.map(({object:name},i) => {
+        const {reads,readSize,lookupVersion} = published.receipts[i];
+        if (lookupVersion !== 1 || !readSize || reads.length !== readSize || reads.at(-1) !== 0)
+          throw new Error('Incomplete observed read list for ' + name);
+        return {name, readSize, lookupVersion, reads:encode(reads), object:encode(published.objects[i])};
+      })};
+    } finally { timer.onabort = null; worker.terminate(); }
+  });
+  const rows = [];
+  for (const {object,...row} of result.rows) {
+    const bytes = Buffer.from(object,'base64');
+    const hash = createHash('sha256').update(bytes).digest('hex');
+    await writeFile(path.join(stage,hash+'.o'),bytes);
+    rows.push({...row,hash,size:bytes.length});
+  }
+  await writeFile(path.join(stage,'index.json'),JSON.stringify({key:result.key,rows}));
+  await rename(stage,path.join(root,'compiler/first-edit'));
+  execFileSync(packager,[root],{stdio:'inherit'});
+  console.log(JSON.stringify({key:result.key,hashes:result.hashes,units:rows.length}));
+} finally {
+  try { await browser?.close(); }
+  finally { server.kill(); await stopped; await rm(stage,{recursive:true,force:true}); }
+}

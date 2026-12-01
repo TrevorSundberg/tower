@@ -84,13 +84,15 @@ export async function getTower(foundation, bedrock, project) {
     retained:!cold, uploads:after.uploads - before.uploads, bytes:after.bytes - before.bytes,
   }};
 }
+export async function loadCompilerWithBuiltins(input) {
+  const [wasm, builtins] = await Promise.all([input, getCanonicalSources()]);
+  return loadLLVM(wasm, undefined, builtins.foundation, undefined, builtins.bedrock, {tower:builtins.tower, builtins});
+}
 export async function getCompiler(url) {
   const start = performance.now();
   const cached = compilers.has(url);
-  if (!compilers.has(url)) compilers.set(url, (async () => {
-    const [wasm, builtins] = await Promise.all([selected[url.includes('cross') ? 'cross' : 'llvm'] ?? fetchBytes(url), getCanonicalSources()]);
-    return loadLLVM(wasm, undefined, builtins.foundation, undefined, builtins.bedrock, {tower:builtins.tower, builtins});
-  })());
+  if (!compilers.has(url)) compilers.set(url, loadCompilerWithBuiltins(
+    selected[url.includes('cross') ? 'cross' : 'llvm'] ?? fetchBytes(url)));
   const pending = compilers.get(url);
   try {
     const compiler = await pending;

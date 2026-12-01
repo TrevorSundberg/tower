@@ -1470,3 +1470,22 @@ compressor. Python remains an upstream LLVM build requirement only.
 Tower's Wasm linker handles WASI SDK 34 libc's `__wasm_first_page_end` reference.
 The old LLD Wasm backport and its source patcher are retired. `prepare_llvm` now
 only normalizes/restores the upstream configuration scripts needed by the build.
+
+### Optional objects for the first compiler edit
+
+On a frozen, unpublished playground distribution, run
+`node playground/scripts/package-first-edit.mjs /absolute/path/to/package_playground_assets`
+after the ordinary build. This optional step needs the locked Playwright Chromium
+and a distribution containing the compiler project, LLVM image and linker support.
+It starts a loopback server, builds the unedited recipe with the shipped LLVM
+image, checks the three reactors, and passes the resulting objects and observed
+lookup receipts to the normal asset packager. Use a fresh dist for each run.
+A failed command leaves the distribution unpublished.
+
+On the first eligible compiler edit, the build worker verifies the index for
+the actual LLVM bytes, bundled worker, full recipe and optimized Wasm object
+target. The compiler tests each read list against the edit. The worker fetches
+only the objects it can spare and compiles the remaining units. Missing or
+incompatible optional objects take the full-build path. Raw IR stays out of
+the download. Candidate checks and reactor linking run through the ordinary
+compiler build. Self-built generations retain their own session receipts.

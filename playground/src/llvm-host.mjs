@@ -27,7 +27,7 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
     try { new Uint8Array(e.memory.buffer).set(bytes, p); return action(p); }
     finally { e.free(p); }
   }
-  function objectReceipt(trace) {
+  function objectReceipt(trace, includeRaw = true) {
     if (!e.frontend_object_reads || !e.tw_llvm_check_library_object) return undefined;
     const read = trace ? e.frontend_object_trace_reads : e.frontend_object_reads;
     const owner = trace || modules.environment;
@@ -37,9 +37,10 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
     if (!p) throw new Error('Unable to allocate compiler read receipt');
     try {
       if (read(owner,p,size) !== size) throw new Error('Compiler read receipt changed');
-      const raw = e.tw_llvm_before();
       const memory = new Uint8Array(e.memory.buffer);
       const reads = memory.slice(p,p+size);
+      if (!includeRaw) return {reads, readSize:size, lookupVersion:trace ? 1 : undefined};
+      const raw = e.tw_llvm_before();
       const end = memory.indexOf(0,raw);
       if (!raw || end < raw) throw new Error('Missing verified LLVM IR');
       return {reads,readSize:size,lookupVersion:trace ? 1 : undefined,raw:end > raw && end-raw < 8*1024*1024 ? memory.slice(raw,end+1) : undefined};
@@ -128,7 +129,7 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
         if (result.status === 'reuse-object') return result;
         if (result.status === 'error') return moduleDiagnostic(result, modules.sourceMap());
         if (emit === 'foundation') return {...result, foundation:string(e.tw_llvm_foundation()), before:string(e.tw_llvm_before()), after:string(e.tw_llvm_after())};
-        return { ...result, receipt:collectObject ? objectReceipt(trace) : undefined, sourceMap:modules.sourceMap(), before: string(e.tw_llvm_before()), after: string(e.tw_llvm_after()), disassembly: e.tw_llvm_disassembly ? string(e.tw_llvm_disassembly()) : '',
+        return { ...result, receipt:collectObject ? objectReceipt(trace, collect !== 'reads') : undefined, sourceMap:modules.sourceMap(), before: string(e.tw_llvm_before()), after: string(e.tw_llvm_after()), disassembly: e.tw_llvm_disassembly ? string(e.tw_llvm_disassembly()) : '',
           [result.format === 'object' ? 'object' : result.format === 'wasm' ? 'wasm' : 'binary']: new Uint8Array(e.memory.buffer, e.tw_llvm_bytes(), e.tw_llvm_size()).slice() };
       } finally { if (trace) e.frontend_object_trace_close(trace); e.free(pointer); }
     },

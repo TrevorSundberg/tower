@@ -125,8 +125,18 @@ test('browser rebuild activates edited compiler behavior and reset recovers the 
   await expect(page.locator('#compiler-build-status')).toContainText(/generation 1 active|Build failed:/,{timeout:540000});
   await expect(page.locator('#compiler-build-status')).toContainText('generation 1 active');
   const units = recipe.units.length, reactors = Object.keys(recipe.reactors).length;
+  const manifest = await page.request.get('/deployment-manifest.json');
+  const indexPath = 'compiler/first-edit/index.json';
+  let checked = units;
+  if (manifest.ok() && (await manifest.json()).assets[indexPath]) {
+    const index = await page.request.get('/'+indexPath);
+    expect(index.ok()).toBeTruthy();
+    const {rows} = await index.json();
+    expect(rows.map(row=>row.name)).toEqual(recipe.units.map(unit=>unit.object));
+    checked = rows.filter(row=>Buffer.from(row.reads,'base64').toString().split('\0').includes(valuesPath)).length;
+  }
   await expect(page.locator('#compiler-build-status')).toContainText(
-    `Units checked ${units}/${units} · Objects reused 0 · Links run ${reactors}/${reactors}`);
+    `Units checked ${checked}/${units} · Objects reused ${units-checked} · Links run ${reactors}/${reactors}`);
   await expect(page.locator('#active-compiler')).toHaveText('Compiler generation 1');
   await page.locator('#project-kind').selectOption('example:execution');
   await page.locator('#auto-execute').uncheck();
