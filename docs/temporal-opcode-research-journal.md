@@ -172087,3 +172087,17 @@ driver worker internals were outside sanitizer coverage. Native Microsoft
 WARP, its driver identity and the candidate's native pixel results require
 the existing Windows tooling job after manager publication. The earlier WARP
 receipt covers only the stock predecessor. [Reproduction](../scaffolding/library/graphics/d3d12/README.md#run-the-shared-indirect-frame)
+
+**Merged-source verification.** The local implementation commit
+`d2410809739da9c06ef03d9fc7b78400242467a6` is based on published main
+`10dfbda8e42ce9dd9add17c5518ef066251309df`. Preparing again in an empty
+output directory reproduced every Tower guest/provider object, reference
+packet and reference image byte-for-byte. The clang-built Windows runtime
+object differed only in its COFF timestamp. Six Tower tests passed at each
+of one and four jobs. On the rebased executable set, the PowerShell
+comparisons completed for all 14 positive processes, and each wrong-binding
+process exited 1 with the required diagnostic. A separate copy changing
+only the fragment HLSL from b0 to b2 produced `dcl_constantbuffer CB2[1]`.
+The disassembly check rejected it before linking or rendering. All these
+candidate device runs used Wine on hardware. The manager's normal main
+publication triggers the outstanding native WARP job.
