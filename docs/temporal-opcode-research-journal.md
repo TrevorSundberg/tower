@@ -168906,3 +168906,24 @@ Mobile was 11.31/10.91 s, 3.66/3.22 s, 0.93/0.77 s and
 both stock failure logs, the exact browser inputs, full state traces and
 the source bundle. The new spec is
 `playground/tests/browser/script-edit-overlap.spec.mjs`.
+
+The manager verified the 275 checksum entries in packet
+`9f66fb2ee2e9088d6179380547fec9b89e93848c18acac247496835bede02374`,
+the source bundle against public parent `b935a65c`, and both profiles' raw
+requests, guest receipts, stdout and worker retirement records. The cold
+overlap ended at 6 and the warm sequence at 11, each matching a fresh
+instance with the same sources. Changing the unread second input byte
+entered the guest zero times. No host backend repeated its startup write.
+The refused-source trial sent its next stdin edit in a later request.
+A refused source and a change to a consumed byte in one request still
+need a separate comparison through the public editor.
+
+Pages candidate `7ae62da06d34354181591fa71bb0a6ba07f89b53` inherits
+`29d37fdf`. Seven bundled JavaScript or map files changed. Every embedded
+project source matched `2a07c27b`, including the previously published LLVM
+host receipt code used by the worker. Other embedded sources matched the
+parent maps. The index, compiler, script runtime, catalog and all other
+inherited blobs retained their parent Git identities. The resulting manifest
+has SHA-256 `27497101927aa61f44016a6ecdee6cb2f8129971f01f1d00c41f3b7eeb34b934`.
+The loopback measurements above describe these qualified files. The public
+build receipt before publication identified `ff602f76`.
