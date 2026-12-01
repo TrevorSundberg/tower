@@ -2,7 +2,6 @@ import tower;
 import .library.work_vector;
 import .library.work_vector_types;
 import .backend.linker_wasi;
-import .compiler.syntax_version_types;
 import .compiler.frontend_revision_types;
 import .compiler.component_kinds;
 import driver_api;
@@ -10,6 +9,7 @@ import driver_execution;
 import .compiler.execution_session;
 import .compiler.execution_package;
 import driver_request;
+import driver_providers;
 import driver_timing;
 import driver_link;
 import driver_depfile;
@@ -57,29 +57,6 @@ struct DriverCompilation {
 }
 
 extern fn type_object_program_result(root: void*, budget: WorkBudget*, contains: bool*): WorkBudgetError;
-extern fn syntax_baseline_install(world: void*, environment: void*, source: u8*, foundation: bool, diagnostic: SyntaxVersionDiagnostic*): bool;
-extern fn syntax_version_diagnostic_text(diagnostic: SyntaxVersionDiagnostic*): u8*;
-extern fn syntax_version_diagnostic_dispose(diagnostic: SyntaxVersionDiagnostic*): void;
-
-fn driver_install_grammar(request: DriverRequest*, canonical: bool, baseline: u32): bool {
-    if baseline == SyntaxSeedBaseline { return true; }
-    if canonical && !driver_request_canonical(request) {
-        driver_error("", driver_request_error(request));
-        return false;
-    }
-    if canonical { driver_request_stage(request); }
-    var first = canonical ? DriverCanonicalBedrockText : DriverBedrockText;
-    var diagnostic: SyntaxVersionDiagnostic = default;
-    defer syntax_version_diagnostic_dispose(&diagnostic);
-    var modules = driver_request_modules(request);
-    var ok = syntax_baseline_install(request.world, modules, request.text[first].data, false, &diagnostic);
-    if ok && baseline == SyntaxFoundationBaseline {
-        ok = syntax_baseline_install(request.world, modules, request.text[first + 1].data, true, &diagnostic);
-    }
-    if !ok { driver_error("", syntax_version_diagnostic_text(&diagnostic)); }
-    return ok;
-}
-
 fn driver_compile_report(state: DriverCompilation*, error: u8*, offset: usize): void {
     var request = state.request;
     // Original inputs remain pinned even after optimization replaces the source.
@@ -567,6 +544,7 @@ fn driver_compile_run(state: DriverCompilation*): i32 {
     state.length = state.request.text[DriverSourceText].length;
     state.packaged = driver_same(options.source + driver_extension(options.source), ".towerbc");
     var shader = driver_same(options.emit, "spirv");
+    if options.providers != null && state.packaged { driver_error("--providers requires Tower source input", ""); return 1; }
     if shader && state.packaged { driver_error(options.target, " requires Tower source"); return 1; }
     if state.packaged {
         if options.execution_profile != null {
@@ -599,6 +577,7 @@ fn driver_compile_run(state: DriverCompilation*): i32 {
             return 1;
         }
         state.width = backend_pointer_bytes(state.backend);
+        if options.providers != null && !driver_bind_provider(state.request, state.width) { return 1; }
         var normalize = driver_same(options.emit, "bytecode") || driver_same(options.emit, "brightscript")
         ||(options.interpret && options.fast) ||(driver_same(options.emit, "c") && options.optimize);
         if normalize && !driver_compile_normalize(state) {
@@ -608,6 +587,7 @@ fn driver_compile_run(state: DriverCompilation*): i32 {
         if !driver_compile_program(state) {
             return 1;
         }
+        if options.providers != null && !driver_provider_loaded(state.request) { return 1; }
         var textual = driver_same(options.emit, "foundation") || driver_same(options.emit, "bytecode")
         || driver_same(options.emit, "c") || driver_same(options.emit, "brightscript");
         if !textual && !options.interpret {

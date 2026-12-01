@@ -12,6 +12,7 @@ import driver_platform_api;
 import driver_compilation;
 import driver_affected_tests;
 import driver_native_link;
+import driver_provider_selection;
 import driver_differentials;
 import driver_msvc;
 import driver_measure_cases;
@@ -495,12 +496,17 @@ fn driver_test_cli(compiler: u8*): void {
     driver_test_outputs(compiler, source);
     driver_test_errors(compiler, source);
     driver_test_compilation(compiler);
+    driver_test_provider_selection(compiler);
     driver_test_units(compiler);
     driver_test_cli_platform(compiler);
 }
 
 fn driver_test_run(argc: i32, argv: u8**): i32 {
     if argc > 1 {
+        if driver_same(argv[1], "--providers") {
+            if argc != 3 { return 2; }
+            driver_test_provider_selection(argv[2]); return 0;
+        }
         if driver_same(argv[1], "--native-test-link") {
             if argc != 4 { return 2; }
             driver_test_native_link(argv[2], argv[3]); return 0;

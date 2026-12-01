@@ -49,6 +49,20 @@ export fn driver_prepare(options: DriverOptions*, argc: usize, argv: u8**, targe
         driver_message(1, driver_help(), "", false);
         return 2;
     }
+    if options.providers == null && (options.api != null || options.webidl) {
+        driver_error("--api and --webidl require --providers", ""); return 1;
+    }
+    if options.providers != null {
+        var output = driver_same(options.emit, "object") || driver_same(options.emit, "exe")
+            || driver_same(options.emit, "llvm") || driver_same(options.emit, "llvm-optimized") || driver_same(options.emit, "foundation");
+        if !output || options.unit_count != 0 || options.link_executable || options.test_mode != DriverTestMode.None
+            || options.interpret || driver_same(options.target, "roku") {
+            driver_error("--providers requires single-source Foundation, LLVM, object or executable emission", ""); return 1;
+        }
+        if options.webidl && !driver_same(options.target, "wasm32-unknown-unknown") {
+            driver_error("--webidl requires --target wasm32-unknown-unknown", ""); return 1;
+        }
+    }
     if options.hardware_float {
         if !backend_x64_gnu_target(options.target) {
             driver_error("Hardware float lowering requires an x86-64 Linux GNU target: ", options.target);

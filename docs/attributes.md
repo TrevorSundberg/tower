@@ -95,3 +95,58 @@ This supplies typed metadata for the standard-type protocol migration. It does
 not yet move the built-in type registry into imported standard-type modules or
 make arbitrary annotations executable compiler extensions. Those consumers and
 the explicit primitive bootstrap contract remain separate implementation work.
+
+## Target provider catalogs
+
+The native driver accepts `--providers catalog.tower` on a single Tower
+source request for Foundation, LLVM, object or executable output. An
+application imports its ordinary interface and its entry imports
+`selected_provider`. The catalog is a separate Tower input. For example,
+the following catalog selects between two sibling implementation files.
+
+```tower
+import library.provider_constraint;
+
+[provider_for(ProviderLinuxX64Gnu | ProviderWindowsX64Msvc)]
+struct desktop {}
+[provider_for(ProviderBrowserWebIDL)]
+struct canvas {}
+```
+
+The marker names `desktop` and `canvas` identify `desktop.tower` and
+`canvas.tower` beside the declaring module. Use ASCII identifiers for these
+markers. The driver evaluates attributes at the application target's pointer
+width, looks up the nominal type through the standard library's
+`tower_provider_constraint_v1` declaration, checks its layout and intersects
+each mask with the requested ABI. It rejects an empty or unknown mask.
+Exactly one declaration must match. When several APIs support the same
+target, pass `--api desktop` to narrow the matches by marker name.
+An explicit choice still has to support the requested target.
+
+| Catalog bit | Accepted target |
+| --- | --- |
+| `ProviderLinuxX64Gnu` | `x86_64-linux-gnu`, `x86_64-pc-linux-gnu`, `x86_64-unknown-linux-gnu` |
+| `ProviderWindowsX64Msvc` | `x86_64-pc-windows-msvc` |
+| `ProviderWindowsX64Gnu` | `x86_64-w64-windows-gnu` |
+| `ProviderMacArm64` | `arm64-apple-macos11`, `arm64-apple-darwin`, `aarch64-apple-darwin` |
+| `ProviderBrowserWebIDL` | `wasm32-unknown-unknown` with `--webidl` |
+
+The compiler binds the selected file before application import resolution.
+Only that provider's ordinary imports, definitions and extern declarations
+enter the application through this choice. Supply its native libraries or
+import libraries with the existing `--link` option. A browser host supplies
+the Wasm imports specified by its bridge. The catalog runs no device probe
+and supplies no library search paths.
+
+The depfile includes the catalog's imported inputs, the selected application
+closure and, for executable output, the normal linker and runtime inputs.
+An external build cache must include the compiler, target, catalog path,
+`--api`, `--webidl` and the other command arguments in its action key.
+Each CLI request checks a fresh catalog. Retained `--unit` compilation,
+test discovery, interpreter requests and bytecode packages do not accept
+provider selection. The checked-in predecessor can parse catalog attributes.
+The [Linux x64 development SDK at 7156c92e](../distributions/tower-linux-x64-7156c92e.tar.gz)
+includes the consumer, the graphics catalog and its recording providers.
+The archive SHA-256 is `17b1353b94970208bdf9d78a02ab156197a572d92f7abc2d17946e6d57d9441d`.
+Run `sha256sum --check SHA256SUMS` in the extracted directory. Its README
+gives a recording example and the LLVM 19.1 dependency.

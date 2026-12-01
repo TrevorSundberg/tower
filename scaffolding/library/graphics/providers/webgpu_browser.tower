@@ -1,0 +1,2 @@
+// The Playground supplies these imports at its WebIDL command bridge.
+import .gpu;

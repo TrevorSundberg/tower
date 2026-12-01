@@ -1,0 +1,60 @@
+import tower;
+import driver;
+import .host.driver_support;
+import .host.driver_platform;
+
+fn provider_fixture(path: u8*, text: u8*): void {
+    driver_check(driver_write_file(path, text, strlen(text)), path);
+}
+
+fn provider_trial(compiler: u8*, target: u8*, api: u8*, webidl: bool, diagnostic: u8*): void {
+    var args: DriverArguments = default;
+    driver_arguments_init(&args);
+    defer driver_arguments_dispose(&args);
+    var words: u8*[13] = {compiler, "provider_app.tower", "--providers", "provider_catalog.tower",
+        "--target", target, "--library", "--emit", "llvm-optimized", "--depfile", "provider.d", "-o", "provider.ll"};
+    foreach (var word in &words) { driver_argument(&args, "", word); }
+    if api != null { driver_argument(&args, "", "--api"); driver_argument(&args, "", api); }
+    if webidl { driver_argument(&args, "", "--webidl"); }
+    var status = driver_test_capture_status(&args);
+    driver_check(status == (diagnostic == null ? 0 : 1), target);
+    if diagnostic != null { driver_test_read("driver stderr.txt", diagnostic, false); }
+}
+
+fn driver_test_provider_selection(compiler: u8*): void {
+    var linux = "x86_64-pc-linux-gnu";
+    var windows = "x86_64-pc-windows-msvc";
+    var wasm = "wasm32-unknown-unknown";
+    provider_fixture("provider_app.tower", "import tower; import selected_provider; export fn query(): i32 { return value(); }");
+    provider_fixture("provider_catalog.tower", "import library.provider_constraint; import provider_masks; import provider_foreign as other; [provider_for(first)] struct alpha {} [provider_for(second)] struct beta {}");
+    // An unrelated metadata type with identical name and layout in another module.
+    provider_fixture("provider_foreign.tower", "import tower; struct ProviderConstraint { targets: u32; } fn other(): ProviderConstraint { return {targets: 1}; } [other()] struct unrelated {}");
+    provider_fixture("provider_masks.tower", "import library.provider_constraint; var first: u32 = ProviderLinuxX64Gnu; var second: u32 = ProviderBrowserWebIDL;");
+    provider_fixture("alpha.tower", "import tower; fn value(): i32 { return 17; }");
+    driver_platform_remove("beta.tower");
+    provider_trial(compiler, linux, null, false, null);
+    driver_test_read("provider.ll", "ret i32 17", false);
+    driver_test_read("provider.d", "provider_masks.tower", false);
+    driver_test_read("provider.d", "alpha.tower", false);
+    provider_trial(compiler, linux, "beta", false, "No applicable provider");
+    provider_trial(compiler, windows, null, false, "No applicable provider");
+    provider_trial(compiler, wasm, null, false, "No provider ABI");
+    provider_trial(compiler, wasm, null, true, "beta.tower");
+    provider_fixture("beta.tower", "import tower; extern fn browser_request(): i32; fn value(): i32 { return browser_request(); }");
+    provider_trial(compiler, wasm, null, true, null);
+    driver_test_read("provider.ll", "call i32 @browser_request()", false);
+    provider_fixture("provider_masks.tower", "import library.provider_constraint; var first: u32 = ProviderLinuxX64Gnu; var second: u32 = ProviderLinuxX64Gnu;");
+    provider_trial(compiler, linux, null, false, "Ambiguous provider");
+    provider_trial(compiler, linux, "alpha", false, null);
+    driver_test_read("provider.ll", "ret i32 17", false);
+    provider_fixture("beta.tower", "import tower; fn value(): i32 { return 34; }");
+    provider_trial(compiler, linux, "beta", false, null);
+    driver_test_read("provider.ll", "ret i32 34", false);
+    driver_test_read("provider.d", "beta.tower", false);
+    provider_fixture("provider_app.tower", "import tower; export fn query(): i32 { return 51; }");
+    provider_trial(compiler, linux, "beta", false, "Import selected_provider");
+    provider_fixture("provider_masks.tower", "import library.provider_constraint; var first: u32 = 0; var second: u32 = ProviderLinuxX64Gnu;");
+    provider_trial(compiler, linux, "beta", false, "Invalid target mask");
+    provider_fixture("provider_catalog.tower", "import tower; struct ProviderConstraint { targets: u32; } extern fn tower_provider_constraint_v1(value: ProviderConstraint*): void;");
+    provider_trial(compiler, linux, null, false, "requires the library.provider_constraint");
+}

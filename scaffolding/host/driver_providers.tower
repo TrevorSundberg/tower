@@ -1,0 +1,143 @@
+import tower;
+import driver_api;
+import driver_types;
+import driver_execution;
+import driver_request;
+import driver_support;
+import .compiler.foundation_tags;
+import .compiler.foundation_types;
+import .compiler.semantic_program_types;
+import .compiler.execution_session;
+import .backend.codegen_types;
+import driver_platform;
+import driver_paths;
+import .library.bytes_interface;
+import .library.bytes_types;
+import .compiler.frontend_revision_types;
+import .library.provider_constraint;
+
+extern fn foundation_attribute_get(declaration: FoundationNode*, type: void*): FoundationNode*;
+
+extern fn frontend_modules_library_member(modules: void*, file: u8*, member: u8*): bool;
+extern fn frontend_modules_used_count(modules: void*): usize;
+extern fn frontend_modules_used_name(modules: void*, index: usize): u8*;
+
+fn driver_provider_target(options: DriverOptions*): u32 {
+    var target = options.target;
+    if backend_x64_gnu_target(target) { return ProviderLinuxX64Gnu; }
+    if driver_same(target, "x86_64-pc-windows-msvc") { return ProviderWindowsX64Msvc; }
+    if driver_same(target, "x86_64-w64-windows-gnu") { return ProviderWindowsX64Gnu; }
+    if driver_same(target, "arm64-apple-macos11") || driver_same(target, "arm64-apple-darwin")
+        || driver_same(target, "aarch64-apple-darwin") { return ProviderMacArm64; }
+    if options.webidl && driver_same(target, "wasm32-unknown-unknown") { return ProviderBrowserWebIDL; }
+    return 0;
+}
+
+// A catalog explicitly imports the protocol. Validate the witness ABI before
+// reading a field. Unrelated nominal structs with this layout do not qualify.
+fn driver_constraint_type(catalog: DriverRequest*, program: SemanticProgram*): void* {
+    foreach (var fn_node in &program.functions) {
+        var f = sem_get(fn_node);
+        if !f.external || f.name.data == null || !driver_same(f.name.data, "tower_provider_constraint_v1") { continue; }
+        var line: usize; var column: usize;
+        var file = frontend_modules_location(catalog.modules, f.start, &line, &column);
+        if !frontend_modules_library_member(catalog.modules, file, "library/provider_constraint.tower") { continue; }
+        if f.type.scalar != SVoid || f.type.pointers != 0 || f.parameters.length != 1 { break; }
+        var parameter = sem_get(f.parameters.data[0]);
+        if parameter.type.pointers != 1 || parameter.type.scalar != SStruct { break; }
+        var record = sem_get(parameter.type.record);
+        if record.items.length != 1 { break; }
+        var field = sem_get(record.items.data[0]);
+        if field.type.scalar != SU32 || field.type.pointers != 0 || !driver_same(field.name.data, "targets") { break; }
+        return parameter.type.record;
+    }
+    driver_error("Provider catalog requires the library.provider_constraint v1 declaration", "");
+    return null;
+}
+
+fn driver_provider_identifier(name: u8*): bool {
+    for (var i: usize = 0; name[i] != 0; i++) {
+        var byte = name[i];
+        if byte != *"_" && !(byte >= *"a" && byte <= *"z") && !(byte >= *"A" && byte <= *"Z")
+            && !(i != 0 && byte >= *"0" && byte <= *"9") { return false; }
+    }
+    return name[0] != 0;
+}
+
+fn driver_select_provider(catalog: DriverRequest*, program: SemanticProgram*, target: u32, selected: ByteBuffer*): bool {
+    var constraint = driver_constraint_type(catalog, program);
+    if constraint == null { return false; }
+    var match_node: FoundationNode* = null;
+    var known = ProviderLinuxX64Gnu | ProviderWindowsX64Msvc | ProviderWindowsX64Gnu | ProviderMacArm64 | ProviderBrowserWebIDL;
+    foreach (var item in &sem_get(program.root).items) {
+        var declaration = sem_get(item);
+        var value = foundation_attribute_get(declaration, constraint);
+        if value == null { continue; }
+        if declaration.kind != KType || declaration.type.scalar != SStruct || !driver_provider_identifier(declaration.name.data) {
+            driver_error("A provider marker must be a struct with an ASCII identifier", ""); return false;
+        }
+        var mask = convert(u32, sem_get(sem_get(value.items.data[0]).value).bits);
+        if mask == 0 || (mask & ~known) != 0 {
+            driver_error("Invalid target mask on provider ", declaration.name.data); return false;
+        }
+        if (mask & target) == 0 || (catalog.options.api != null && !driver_same(catalog.options.api, declaration.name.data)) { continue; }
+        if match_node != null { driver_error("Ambiguous provider for target (select --api): ", catalog.options.target); return false; }
+        match_node = declaration;
+    }
+    if match_node == null { driver_error("No applicable provider for target: ", catalog.options.target); return false; }
+    var line: usize = 1;
+    var column: usize = 1;
+    var owner = frontend_modules_location(catalog.modules, match_node.start, &line, &column);
+    if owner[0] == 0 { owner = catalog.source_path.data; }
+    var dir = strlen(owner);
+    while dir != 0 && !driver_platform_separator(owner[dir - 1]) { dir--; }
+    if !bytes_append(selected, owner, dir) || !driver_text(selected, match_node.name.data)
+        || !driver_text(selected, ".tower") || !host_text_terminate(selected) {
+        driver_error("Cannot allocate selected provider path", ""); return false;
+    }
+    return true;
+}
+
+// The catalog has a separate world. Only the selected absolute path and
+// depfile names cross into the application request. No syntax or metadata
+// address outlives its session, and the catalog never enters the guest graph.
+fn driver_bind_provider(request: DriverRequest*, width: u32): bool {
+    var options = *request.options;
+    var target = driver_provider_target(&options);
+    if target == 0 { driver_error("No provider ABI for target: ", options.target); return false; }
+    options.source = options.providers;
+    options.jobs = 1;
+    var catalog: DriverRequest = default;
+    defer driver_request_close(&catalog);
+    if !driver_request_open(&catalog, &options, request.root) || !driver_request_prepare(&catalog) {
+        driver_error("", driver_request_error(&catalog)); return false;
+    }
+    if !driver_install_grammar(&catalog, false, SyntaxFoundationBaseline) { return false; }
+    var execution: ExecutionSession = default;
+    defer driver_execution_close(&execution);
+    var source = &catalog.text[DriverSourceText];
+    if !driver_execution_compile(&execution, source.data, source.length, width, catalog.modules) {
+        driver_report(execution.error.length != 0 ? execution.error.data : "Could not check provider catalog",
+            execution.machine.error_offset, source.data, source.length, options.source, catalog.modules);
+        return false;
+    }
+    if !driver_select_provider(&catalog, &execution.program, target, &request.provider_path) { return false; }
+    if !driver_platform_regular(request.provider_path.data) || !module_file_case_matches(request.provider_path.data) {
+        driver_error("Cannot read selected provider module: ", request.provider_path.data); return false;
+    }
+    frontend_modules_builtin(request.modules, "selected_provider", request.provider_path.data);
+    driver_arguments_init(&request.provider_inputs);
+    for (var i: usize = 0; i < frontend_modules_used_count(catalog.modules); i++) {
+        driver_argument(&request.provider_inputs, "", frontend_modules_used_name(catalog.modules, i));
+    }
+    if !request.provider_inputs.ok { driver_error("Cannot retain provider dependencies", ""); return false; }
+    return true;
+}
+
+fn driver_provider_loaded(request: DriverRequest*): bool {
+    for (var i: usize = 0; i < frontend_modules_used_count(request.modules); i++) {
+        if driver_same(frontend_modules_used_name(request.modules, i), request.provider_path.data) { return true; }
+    }
+    driver_error("Import selected_provider to use the selected module: ", request.provider_path.data);
+    return false;
+}

@@ -343,6 +343,26 @@ export fn frontend_modules_fallback(environment: ModuleEnvironment*, directory: 
     module_directory(directory, &environment.fallback);
 }
 
+// Both the configured directories and the location of a checked declaration
+// already use the resolver's lexical path identity (including drive and UNC roots).
+fn module_directory_member(directory: vector(u8)*, file: u8*, member: u8*): bool {
+    if directory.length == 0 { return false; }
+    if module_equal(directory.data, ".") { return module_equal(file, member); }
+    for (var i: usize = 0; i < directory.length; i++) {
+        if file[i] != directory.data[i] { return false; }
+    }
+    var offset = directory.length;
+    if directory.data[offset - 1] != *"/" {
+        if file[offset] != *"/" { return false; }
+        offset++;
+    }
+    return module_equal(file + offset, member);
+}
+
+export fn frontend_modules_library_member(environment: ModuleEnvironment*, file: u8*, member: u8*): bool {
+    return module_directory_member(&environment.library, file, member) || module_directory_member(&environment.fallback, file, member);
+}
+
 export fn frontend_modules_clear(environment: ModuleEnvironment*): void {
     foreach(var & input in &environment.inputs) {
         vector_dispose(&(*input).name);
