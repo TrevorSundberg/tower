@@ -71,3 +71,24 @@ extern fn gpu_end_compute(pass: GpuComputePass*): void;
 // providers record the barrier. WebGPU orders usages at the pass boundary.
 extern fn gpu_compute_to_indirect(frame: GpuFrame*, buffer: GpuBuffer*): void;
 extern fn gpu_present(frame: GpuFrame*): void;
+
+// Tower-side pipeline descriptions. Foreign providers receive the existing
+// scalar ABI. The stream array is borrowed only during pipeline creation.
+struct GpuShaderStage { module: GpuShader*; entry: u8*; }
+struct GpuRenderPipelineDescriptor {
+    vertex: GpuShaderStage;
+    fragment: GpuShaderStage;
+    topology: u32;
+    streams: GpuVertexStream*;
+    stream_count: usize;
+}
+
+fn gpu_create_render_pipeline(frame: GpuFrame*, descriptor: GpuRenderPipelineDescriptor): GpuRenderPipeline* {
+    return gpu_render_pipeline(frame, descriptor.vertex.module, descriptor.vertex.entry,
+        descriptor.fragment.module, descriptor.fragment.entry, descriptor.topology,
+        descriptor.streams, descriptor.stream_count);
+}
+
+fn gpu_create_compute_pipeline(frame: GpuFrame*, stage: GpuShaderStage): GpuComputePipeline* {
+    return gpu_compute_pipeline(frame, stage.module, stage.entry);
+}
