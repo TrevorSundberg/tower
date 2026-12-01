@@ -173,7 +173,7 @@ const diagnosticDelay = new DiagnosticDelay((channel, value) => {
 const reportProblem = (channel, value) => diagnosticDelay.update(channel, value, documentRevision);
 let foundation = '', bundledFoundation = '', editingModule = '', bedrock = '', bundledBedrock = '', bundledTower = '', bundledBuiltins = {};
 let documentLoadId = 0;
-const earlierProjects = new Set();
+const replacedStdinExamples = new Set(['example:fare','example:byte_inspector']);
 let editorExtensions, projects = [], project, storage, activePath = '', saveSequence = 0;
 const exampleSources = new Map(), noRestoreSources = new Map();
 function restoreSources() { return project.compilerProject ? compilerSources : exampleSources.get(project.id) ?? noRestoreSources; }
@@ -973,7 +973,7 @@ function submitScriptInput(action) {
 }
 $('script-path').onchange = () => submitScriptInput('load');
 function renderFiles() {
-  const visible = projects.filter(p => !earlierProjects.has(p.id) || p === project);
+  const visible = projects.filter(p => !replacedStdinExamples.has(p.id) || p === project);
   $('project-kind').replaceChildren(...visible.map(p => new Option(p.name, p.id)));
   $('project-kind').value = project.id;
   const tree = $('file-tree');
@@ -1292,13 +1292,13 @@ async function start() {
     // Old example IDs can contain personal edits. Keep those accessible without
     // advertising a retired project as a bundled example on the next visit.
     for (const p of projects) {
-      if (typeof p.id !== 'string' || !p.id.startsWith('example:') || exampleSources.has(p.id)) continue;
-      earlierProjects.add(p.id);
+      if (!replacedStdinExamples.has(p.id)) continue;
+      $('earlier-projects').hidden = false;
       const button = node('button', 'quiet', p.name);
       button.onclick = () => selectProject(p.id);
       $('earlier-projects').append(button);
     }
-    $('earlier-projects').hidden = earlierProjects.size === 0; }
+  }
   catch (error) { $('project-storage').textContent = 'Browser storage unavailable: ' + error.message; }
   for (const {id, name, files, stdin = '', runtime, temporalInput} of exampleProjects) {
     const saved = projects.find(p => p.id === id);
@@ -1388,8 +1388,8 @@ async function start() {
   ];
   editor = new EditorView({ parent: $('editor'), state: EditorState.create({ doc: '', extensions: editorExtensions }) });
   let selected; try { selected = localStorage.getItem('tower-project-selected-v1'); } catch {}
-  selectProject(['example:fare','example:byte_inspector'].includes(selected) ? 'example:base64' :
-    projects.find(p => p.id === selected && !earlierProjects.has(p.id))?.id ?? 'example:foreach');
+  selectProject(replacedStdinExamples.has(selected) ? 'example:base64' :
+    projects.find(p => p.id === selected)?.id ?? 'example:foreach');
   clearCompiled(); clearInspection(); showTab('tree'); controls();
   warmSelectedTargets();
   await perform('analyze');
