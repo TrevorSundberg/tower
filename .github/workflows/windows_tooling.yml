@@ -8,6 +8,11 @@ on:
       - 'scaffolding/tests/driver*.tower'
       - 'scaffolding/tests/fixture_json_rows.tower'
       - 'scaffolding/tests/guest_windows_library.tower'
+      - 'scaffolding/tests/d3d12/**'
+      - 'scaffolding/library/graphics/d3d12/**'
+      - 'scaffolding/library/graphics/gpu*.tower'
+      - 'scaffolding/examples/playground_indirect/main.tower'
+      - 'scaffolding/examples/shader_indirect/shaders/*.spv'
       - 'scaffolding/compiler/c_emitter.tower'
       - '.github/workflows/windows_tooling.yml'
 

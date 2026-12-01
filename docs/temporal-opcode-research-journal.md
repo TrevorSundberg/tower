@@ -170274,3 +170274,7 @@ The new on-device validation covers resource use and synchronization under
 vkd3d-proton. The test host has no UI or swap chain. Native Windows hardware,
 native driver debug-layer validation, DXIL assets, and per-draw GPU timings
 remain unverified. No CI was dispatched.
+
+### D3D12 offscreen provider integration review
+
+On December 1 the rendering manager checked the 104 indexed files for receipt 9ca18bc7, matched the 199 SDK witness values, and recomputed the 720 by 450 reference image from the two expected colors and the triangle coverage rule. All 324,000 RGBA pixels matched. The Windows executable's successful device run used Wine and vkd3d-proton. Native Windows WARP has a separate check in windows_tooling.yml. Its push filter now includes the provider, conformance inputs and shared sample. On the merged checkout the published bootstrap passed all five focused Tower tests for raw device layout, command recording and submission. This result covers synchronous offscreen submission and readback. Window presentation and native Windows performance require separate evidence.
