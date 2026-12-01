@@ -171421,3 +171421,112 @@ objects are both 127488 bytes. The manager verified the failing unit from the
 console; locating the expression in the predecessor and successor source maps
 and rerunning the byte comparison remain with existing repair b1695b5c. The
 coordinator had not leased the repair and declined the message and file upload.
+### First compiler edit from the shipped LLVM image, host 9
+
+Assignment 2a68acf4 starts at 9edc0200. The acceptance check is a real
+compiler/interpreter.tower edit in a fresh editor before its first Rebuild.
+The 833a3e57 archive and its declared report and identity assertions matched
+their SHA-256 and lengths. Its original/successor removal controls answered
+a different question. The generator of the 25 retained objects in those
+controls was bc7bd4bf. The first build on the same deployment loaded f46ca89a.
+
+The apex had moved to 14917220. Restoring a candidate from the gh-pages
+branch produced 22 mismatched runtime assets. Recovered Pages run 404,
+artifact 15450447532, via nightly.link. Its ZIP SHA-256 is d42767b2313d3ac1f6eb856dec18e2d297d87e77353d11a3adf0f923d1b9eb08.
+All 178 manifest entries verified against the artifact. The manifest and
+895-file compiler recipe match 833a3e57 byte for byte. Two initial four-lane
+full builds from fresh editors, with the original worker, took 18.798 s
+(comment) and 18.513 s (XOR changed to OR). Each entered and emitted all
+25 units and linked three reactors. Two unedited builds in a separate
+editor took 19.008 and 18.280 s. These are instrumented loopback samples.
+
+The producer uses the browser build worker and its checked candidate. Its
+nested compilers return the observed import lookups scoped to the actual
+optimized library-object emission. The producer requires version-one lookup
+receipts, the producing worker's stamp, and the existing object budget.
+It stages the named receipt rows and content-addressed object bytes. The
+ordinary Tower asset packager indexes them. The download omits raw IR. On a
+first edit the build coordinator checks the recipe bytes and the generator
+it instantiates, applies the compiler's spares query and downloads just the
+spared objects. The changed units go through ordinary object emission. The
+three reactor plans and candidate admission still run. Each later selected
+generation uses its own live inputs.
+
+Node 24.22.3, Playwright 1.65.1, Chromium 159.0.8154.6 on Linux x64, Core
+i7-12700KF (20 online CPUs, 9.6-CPU quota). Browser measurements were serial
+under the host 9 timing lock. Browser CPU is the sampled Chromium process
+counter delta. Summed browser RSS samples include shared pages. The initial
+bootstrap tool build stopped at missing llvm-config-19. The checked-in
+bootstrap compiled the unmodified packager. The freestanding target runtime
+failed to link with the host startup objects. LLVM 19 llc compiled the
+checked-in host runtime, with its unused main localized and garbage-collected
+in the native linker. This packager produced the measured local static site.
+
+The trial worker stamp is f57bf3ed. SHA-256 over the actual recipe was
+28baa589c065db6b08e83aa405ba19118ce482c411ded3ca9869f6461191b485.
+The normal worker produced 25 objects (3,507,822 bytes), with 25 version-one
+read lists (55,411 bytes). The packaged JSON index was 78,085 bytes. The
+first comment replaced “Shared scalar semantics” with “Shared scalar
+behavior!”. The semantic edit replaced the interpreter's XOR with OR. In
+fresh desktop contexts each edit preceded the first click. The server logged
+one index and 23 object GETs per click, totaling 3,372,847 optional body
+bytes, and zero optional GETs during ordinary startup. Both edited builds
+checked and emitted two units and linked three reactors. The full builds
+checked and emitted 25 units and linked three. No reactor receipt was supplied
+on the first edit.
+
+| Four requested lanes, two fresh tabs per row | Rebuild to result (s) | Select/edit through result (s) | Chromium CPU (s) | Peak summed RSS (KiB) |
+| --- | --- | --- | --- | --- |
+| Comment, full | 18.562 / 18.815 | 18.726 / 18.964 | 69.75 / 71.61 | 3,314,352 / 3,300,968 |
+| Comment, download | 5.512 / 5.520 | 5.660 / 5.677 | 17.64 / 17.61 | 2,729,264 / 2,729,756 |
+| Semantic, full | 18.809 / 18.884 | 18.973 / 19.048 | 71.23 / 71.39 | 3,313,988 / 3,292,672 |
+| Semantic, download | 5.502 / 5.512 | 5.651 / 5.669 | 17.65 / 17.62 | 2,787,744 / 2,735,140 |
+
+The two changed units (interpreter and evaluation) occupied two lanes with
+overlapping Wasm calls. At one requested lane, full comment/semantic took
+47.921/48.072 s and downloaded builds 7.063/7.075 s. Sampled RSS at one lane
+was higher with the download, 2,744,592/2,797,296 KiB versus
+2,514,436/2,707,912 KiB. Across the four paired four-lane trials, total
+response bodies from file selection through result ranged from 84,822,263 to
+85,251,808 bytes for full builds and were 88,476,132 bytes with the download.
+These totals include concurrent editor traffic. The 24 optional GETs are
+attributable to the build. Request headers, retransmits and TLS are outside
+the byte count.
+
+In a separate tab the ordinary two-build preparation cost 19.140 + 18.000 s.
+Its next comment took 1.880 s, checked two units against retained raw IR,
+emitted zero objects and linked zero reactors. It transferred 36,192,742
+buffer bytes from the page to its worker. The sequence cost 39.020 s of
+build time through the comment. The shipped-image download saved time on
+both edits. With 40 ms added per optional response and optional bodies
+paced at 1 MiB/s the first comment took 9.785 s. At 256 KiB/s it took
+19.496 s, slower than one full build on this host and still faster than
+the prepared sequence. These are single samples of deliberately paced
+optional traffic. The remaining site files used loopback in all arms.
+
+The raw comparison used each named linked object, the emitting compiler's
+raw IR digest and all 3,395 trap-site coordinates (function, absolute
+offset, path, local byte, line, column). On a direct hit, the downloaded
+object hash identified its separately measured pristine shipped build.
+The independent full edit supplied all 25 IR/coordinate oracles. Both edits
+matched their respective three final reactors, interpreted guest and executed
+LLVM-built guest. The XOR guest printed 4 for the comment and 7 for the
+operation edit. The pristine shipped build also reproduced the original
+833a3e57 products. A later comment built by the semantic successor cf1279e3
+fetched zero optional assets, emitted 25 objects and produced LLVM 175b96e6,
+matching its own full control. Giving the shipped compiler the identical
+package under the authentic bc7bd4bf generator's key rejected the set.
+
+Absent index, missing object, incompatible key, corrupt object, over-budget
+size and shortened receipt all took the full path. The intact retry matched
+the full result. A source error kept the original compiler and identified
+compiler/interpreter.tower byte 37412, line 1026, column 20 at absolute
+152431 on both paths. Repair succeeded in the same tab. A fixed 800 ms
+worker-list observation initially failed the cancellation test. The repository
+fixture's CDP target check observed the coordinator and two children at cancel,
+then zero workers and zero results before retry. Eight registered worker tests
+passed with the frozen reactors. The desktop edit/activate/reset test passed
+against the local artifact's app plus the existing 41f5a49a counter change.
+Checks exercised the normal browser worker and the existing Wasm bounds checks.
+No new native or threaded Tower binary was built for instrumentation. Physical
+network and mobile timings remain unmeasured. Publication belongs to the manager.
