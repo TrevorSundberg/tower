@@ -7,7 +7,7 @@
     "app.js.map": "2f03b250ba5144ee88c8aeee357945ce02f0121c6dfc4b1c257e688cd96c975a",
     "backend/foreign_grammar.tower": "a976b1ed9c0f92b0d29c9fd266001f2bfc3ec647e17eb69aaa769796e5eb3dd1",
     "bedrock.tower": "3a64e4027c45ffe7742a7ff58abab617b5399de5101664b030c0e075d038d259",
-    "builtins.json": "bdf0b3583378d0506d3b8c7aff13cab79072c41de7b52651fee990057180f68d",
+    "builtins.json": "b52a4575e82067a28adfde79d1814667f8d233c828d91c3e8e54ede1e6ac8c4d",
     "capabilities.json": "beb929d7896b760e4a190875af67a895bc6599978a1566614dc7f39df7277bb2",
     "collections.tower": "3c17187dbdb4b8fe3868576bfd11ea37554098842e76d1e649cfcc3278b9f4d6",
     "compiler-build-worker.js": "45c85bf51956d37d0012f27add5d58477ee633a584f5238f8b9b85b6e5122f4a",
@@ -66,7 +66,6 @@
     "library/graphics/draw_arguments.tower": "7163de17e359bca0f73f766a2b1ab9f90dd7b4f41d5959110726309affd6871f",
     "library/graphics/gpu.tower": "8e0d41f3d99ad8a9d7686867ffa91416cfd68d4dbad08c897cd24e176509472c",
     "library/graphics/gpu_readback.tower": "c21087792cfcbcf9e786ec118ff4eb57e79714f167fb60940a2c25e475ef6030",
-    "library/graphics/webgpu.tower": "eddf2fb8d06020cd9187302b773ca94a9fcd26b9d50d4dfc7dba557810f36054",
     "library/gzip.tower": "456b9ddd763a044c7efc03eba6ac6b26758a2296cdb8e42c784aed9b949e2497",
     "library/platform.tower": "677098167bb2b8f37c9780b33b13496cf200bd9247f455d0bb6ec159dfb593dc",
     "library/queue.tower": "d61ca3b9a861c42e7489d03cfd8a990d0bfcc999e528e05f18c597292a700280",
@@ -14095,6 +14094,16 @@
         "worker.js": "338d39148b49121a5df7accd24448e6fcafd16a9da9ecd89a288096358b40c31",
         "worker.js.map": "5655f184e7aca99c857a2921d6d8f733e5fd4f90080243d5c59b1eb91874b00e"
       }
+    },
+    "retiredGraphicsImports": {
+      "sourceCommit": "555fc83ee6976786c8915ce32c956e9ce5881745",
+      "baseDeployment": "bdd8a8c67bc78ff5fc089e9f9a8b0d92e66ee728",
+      "updatedAssets": [
+        "builtins.json"
+      ],
+      "retiredAssets": [
+        "library/graphics/webgpu.tower"
+      ]
     }
   }
 }
