@@ -1,7 +1,7 @@
 // The selected Tower case owns the sequence. Only the project, Blob and WASI
 // objects live here. A pending Blob import settles between interpreter steps.
 import {readFileSync} from 'node:fs';
-import {newProject, validateProject} from '../src/projects.mjs';
+import {newProject, validateProject, migrateStockGpuShaders} from '../src/projects.mjs';
 import {exportProject, importProject} from '../src/project-archive.mjs';
 import {TowerWASI} from '../src/wasi-host.mjs';
 import {builtins as grammar} from './compiler-fixtures.mjs';
@@ -9,6 +9,7 @@ import {guestString} from './guest_text.mjs';
 import {moduleText, selectedCases} from './module_case_host.mjs';
 
 const inputs = new URL('./project_storage_cases/inputs/', import.meta.url);
+const perspective = new URL('../../scaffolding/examples/shader_vertex_color/webgpu/perspective/', import.meta.url);
 const builtins = {foundation:grammar.foundation, bedrock:grammar.bedrock};
 let files, project, archive, directory, imported, pending, error, wasi, memory;
 
@@ -27,6 +28,17 @@ const check = selectedCases('project_storage_cases', {
   storage_create(ctx, title) {
     const name = guestString(ctx, title);
     attempt(() => { project = newProject(name, builtins, files.length ? files : undefined); });
+  },
+  storage_perspective_shader(ctx, name) {
+    const path = guestString(ctx, name);
+    files.push({path, text:readFileSync(new URL(path, perspective), 'utf8')});
+  },
+  storage_migrate_shaders() {
+    const stages = new Map(['main.tower', 'vertex.shader.json', 'fragment.shader.json',
+      'smooth_vertex.tower', 'smooth_fragment.tower'].map(path => [path, readFileSync(
+      new URL(path.startsWith('smooth_') ? '../../' + path : path, perspective), 'utf8')]));
+    imported.builtins['library/graphics/gpu'] = 'import tower;';
+    pending = migrateStockGpuShaders(imported, new Map([['example:gpu_perspective', stages]]));
   },
   storage_link(ctx, name, fixture) {
     project.links[guestString(ctx, name)] = new Uint8Array(readFileSync(new URL(guestString(ctx, fixture), inputs)));

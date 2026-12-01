@@ -13,7 +13,7 @@ import { selectFoundation } from './foundation-storage.mjs';
 import { targets, sourceTargets, targetChoices, nativeTargetKeys, emptySelection, savedTargetSelection, targetSelectionKey, linkInputsForTarget } from './targets.mjs';
 import { detectBrowserTarget, defaultTargetSelection } from './browser-target.mjs';
 import { OutputPane } from './output-pane.mjs';
-import {filePath, newProject, projectStore, validateProject, isRetiredExample, refreshStockSources, projectSources, refreshCompilerSources} from './projects.mjs';
+import {filePath, newProject, projectStore, validateProject, isRetiredExample, migrateStockGpuShaders, refreshStockSources, projectSources, refreshCompilerSources} from './projects.mjs';
 import {exportProject, importProject} from './project-archive.mjs';
 import {compilerLinkReceipts, compilerObjectTransfers, compilerSelection, selectCompiler, onCompilerSelection} from './compiler-selection.mjs';
 import { LanguageService } from './language-service.mjs';
@@ -1247,6 +1247,7 @@ $('file').onchange = async () => {
   const ticket = ++documentLoadId;
   try {
     const next = await importProject(file);
+    await migrateStockGpuShaders(next, exampleSources);
     if (ticket !== documentLoadId) return;
     upgradeBrowserProvider(next, bundledBuiltins);
     projects.push(next); selectProject(next.id);
@@ -1350,6 +1351,10 @@ async function start() {
   } catch (error) { $('project-storage').textContent = 'Previous workspace could not migrate: ' + error.message; }
   for (const p of projects) {
     upgradeBrowserProvider(p, builtins);
+    if (await migrateStockGpuShaders(p, exampleSources) && storage) {
+      try { await storage.save(p); }
+      catch (error) { $('project-storage').textContent = 'Not saved: ' + error.message; }
+    }
     // Remove the retired bundled explanation from saved copies too, retaining
     // every other edit to the example.
     const example = p.files.find(file => file.path === 'foreach.tower');
