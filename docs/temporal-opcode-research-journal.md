@@ -174398,3 +174398,16 @@ Assignment `9659ad1f-f841-4623-adfa-9d519e095b33` completed the browser gate lef
 The manager verified all 122 evidence entries (archive SHA-256 `7f704490207551a50789f71c5dcfdc5fa2721de6f791537bf487a45b649e3080`), matched the seven project source files and browser spec to the deployed Git commit, and decoded all 18 diagnostic canvas screenshots. On each profile the four mapped 284-byte indirect buffers exactly matched the published three, three-with-first-vertex-four, zero-with-first-vertex-four and restored three fixtures, including every guard byte. All eight perspective captures matched their independent 64×32 references. The red-value edit changed 155 pixels on each profile and undo restored the original image. The edited two-triangle colors and six-vertex draw survived both closing and reopening Chromium and opening the exported ZIP.
 
 Both profiles produced the identical edited ZIP, SHA-256 `abff15431c7adfce55f0685dbc528b1a864df870c2ead2dd414a2d5417dc26ef`. In a separate Node 24.22.3 check, the pending content-based migration applied the checked Tower catalog to each actual export, retained the edited application source (`65c2c6ea`), and preserved the resulting files through another export and import. The manager delivered those exact ZIP bytes to the Tower-shader release assignment `95b2e936`. The hosted run exercised the WGSL assets delivered at 14917220. It does not measure the pending compiler or a physical phone. This receipt changes documentation only and reuses the existing Pages distribution. The next independent compute assignment, `c60ff714`, covers a target-specified two-dimensional workgroup shape.
+
+### Isolating the Jenkins 209 constant capture failure
+
+The merged source reproduced the formatter check failure without the manager memory limit on Jenkins: the script host, native script host, parser nodes and semantics all stopped while proving unrelated compile-time array sizes. Their first errors pointed at ProgramHashLength, WorkBufferInitialElements and EntityComponentPoolBuckets. The common imported change was ExecutionRangeKind. A reduced standalone source on the pinned bootstrap contained one enum, a global ElementCount of 3, a struct with u8[ElementCount], and an exported function returning its size. Under the same 400000 KiB virtual memory cap, library mode, one job and checked-in bedrock/foundation, the cases returned:
+
+| Enum members | exit |
+| --- | --- |
+| Expression, Statement, Block | 1 at ElementCount |
+| ExpressionSpan, Statement, BlockSpan | 1 at ElementCount |
+| Expression, StatementSpan, Block | 0 |
+| ExpressionSpan, StatementSpan, BlockSpan | 0 |
+
+The pinned compiler's source-binding proof uses the grammar label Statement and conservatively withdraws immutability if any scanned statement is unfamiliar. Renaming the formatter's enum members removes the collision while preserving the numeric source map interface. The same capped direct formatter check now reaches semantic allocation capacity instead of rejecting a constant. Full #209 gates belong to the existing CI assignment; its first failing console is retained. A general correction distinguishing grammar productions from terminal labels is separate from the source compatibility repair.
