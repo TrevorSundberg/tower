@@ -170009,3 +170009,29 @@ an unnamed function. Constraint lookup now considers named external declarations
 and verifies their provenance, parameter binding and scalar field layout.
 The repaired trial compiled the unchanged recording functions to direct calls
 to vkCmdDispatch, vkCmdDraw and vkCmdDrawIndirect.
+
+### Opening Base64 with the deployed editor
+
+On December 1 at 04:51 UTC, the custom domain served revision 7d546048.
+Its catalog still listed Fare and Byte Inspector. The distribution at
+26351503 contains the two-file Base64 project. Jenkins #179 used abed75db
+and failed on the retired fixture directory before packaging. The
+packaging fix is on main at b4668bed. The Pages workflow for b0215100
+skipped publication.
+
+Used the editor's ZIP exporter to make an openable copy of the candidate
+project with the deployed editor's 62 library modules and default input
+`catdogx`. Compared the exporter and reader to the served app source map
+and verified every library against the hosted asset manifest. Reopening
+the 815,591-byte ZIP restored the source bytes, order, active file, stdin
+and library baseline. The staged conversation attachment has SHA-256
+`8961f4e08dd78949ba6fceff87ef7ca2b8baf3b3f9c4e244d3148d55ab9e7749`.
+
+Node 24 ran the reopened sources with the Graph and LLVM reactors fetched
+from the custom domain. Both reactor hashes matched the deployed manifest.
+Graph, LLVM-optimized Fast and LLVM/Wasm each matched reference output
+for the default input, appending `y`, substituting `catdigx`, and empty
+stdin. Each input started a fresh execution. Browser interaction and
+selective replay on a containing release remain open. This entry records
+qualification and delivery of an archive and makes no runtime or
+performance change.
