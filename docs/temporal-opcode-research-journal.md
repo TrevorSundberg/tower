@@ -179178,3 +179178,30 @@ The immediate goal is a five-minute core language verdict on Jenkins, with ten m
 Jenkins #212 took 3,244,113 ms end to end (54m04s) on linux-1 at `075237c4`. Its two formatting tests took 3.72 s. The 122.27 s CTest figure starts after compilation. The standard Linux command runs neither ASan, TSan nor Valgrind. The native verdict now includes bootstrap selection and verification, compiler construction, formatting, the installed compiler exercise and the native core suite. Jenkins prints its elapsed time before starting WASI. `bash internal.sh --core` and `./build.sh --core` expose the exact same gate. A full invocation retains all release tests. The verified bootstrap path is shared across subprocesses in this invocation.
 
 The IDE test reads only `build/browser-wasi/tower.wasm`. The test configuration now builds its owning target, `tower-browser`, and the release configuration builds the remaining targets and prepares the foreign archive and script image once. Command-boundary checks on the manager exercised native-only, full release, focused IDE, full standalone IDE, invalid options and Docker forwarding. Injected failures propagated exit 23 from native and exit 39 from the browser and stopped subsequent stages. These checks verified ordering and selection. They do not measure real compilation time. Slot 2 owns clean, warm and edited native measurements, slot 4 owns browser coverage and timing, and shared-pool job `760d0322` owns the two long semantic-port oracle cases. Browser runs and benchmarks stay on workers. Acceptance requires actual elapsed times with matching test outcomes; performance work has precedence over the preserved temporal follow-ups.
+
+### Native Windows readback of the nine-word Tower compute project
+
+[Tower Windows tooling run 46716790667](https://github.com/TrevorSundberg/tower/actions/runs/46716790667)
+passed both preparation and execution at `7dd8ec1baac3a2cadae7f65fc7724f41418deb26`.
+On Windows Server 2022 the sample selected Microsoft Basic Render Driver,
+DXGI software flag 2, with `d3d10warp.dll` version 6.2.20348.5756.
+The stock, edited and restored programs each bound nine u32s at offset 256,
+dispatched (9, 1, 1), copied 304 bytes and reached fence 1 before mapping.
+The manager recomputed the nine results with wrapping u32 arithmetic and
+compared both guard ranges and the full packets with the Windows captures
+and the independently returned Wine/RTX 3070 captures. Every byte matched.
+WARP rejected a one-bit change to the last DXIL byte and the edited package
+presented to the stock executable before dispatch. The earlier Wine run
+also covered a one-byte truncation. Physical Windows GPU execution remains open.
+
+The manager verified the input ZIP against the GitHub SHA-256
+`53c240470c1326a6e8275e0b5f2989b6d41f2e682ecb0c219595e3d571991afb`
+and the results ZIP against
+`2d0bacc02e35b44ae796a4fa9f778fa2f0fa595f8e6e0ff976c567cf7ad23934`.
+For each of the three variants the Windows CI inputs included byte-identical
+copies of the worker's guest object, provider object, DXIL and manifest.
+Serial compilations on the manager reproduced the stock guest object and
+both distinct provider objects. All nine package, binding, fence and command
+recording tests passed locally. The Windows link-input checks passed in the
+same run. This receipt records functional results. The next device is Apple
+Metal under shared-pool assignment `ee75dbcb-3199-475d-86b9-e75cd6339241`.
