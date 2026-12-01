@@ -8,7 +8,13 @@ testdir=scaffolding/tests/metal_frame
 tc=bootstrap/linux-x64/towerc
 triple=arm64-apple-macos11
 flags=(--target "$triple" --foundation scaffolding/foundation.tower --jobs 1)
-(cd "$site/webgpu" && sha256sum -c --quiet SHA256SUMS)
+(
+    cd "$site/webgpu"
+    for input in main.tower mix_word.shader.json ../transforms.tower ../guarded_words.tower input.bin expected.bin; do
+        record=$(sha256sum "$input")
+        grep -Fxq -- "$record" SHA256SUMS || { echo "Word fixture checksum mismatch for $input" >&2; exit 1; }
+    done
+)
 sidecar=$site/webgpu/mix_word.shader.json
 source_file=$(jq -er 'select(length == 1) | .[0] | select(.stage == "compute") | .source' "$sidecar")
 entry=$(jq -er '.[0].entry' "$sidecar")
