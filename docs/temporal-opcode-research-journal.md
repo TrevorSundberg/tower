@@ -175685,3 +175685,29 @@ The manager verified 227 indexed members of the c69a4683 packet, SHA-256 a752b53
 The raw four-worker comparisons on desktop and mobile returned equal tower, llvm and cross module hashes and sizes for each full and indexed pair. The comment output was 4 and the XOR-to-OR output was 7. Each fresh indexed build fetched the index and 23 objects after startup. On a later unchanged same-tab build the records show 25 compiler unit entries, zero links and reuse of validation. The evidence for first-edit reuse does not establish reuse of those 25 same-tab compilations.
 
 The deployment diff at 707ded07 adds the qualification record to the manifest. The previous 183 asset entries are identical. The manager compared every asset hash in the candidate loopback verifier report with the candidate manifest and matched the report's manifest digest to the Git blob bytes. At review the custom domain served 14917220 and the index URL returned HTTP 404. Live first-edit qualification requires delivery of a containing Jenkins archive.
+### Printed script and Base64 in one editor session on host 2
+
+Assignment 6354d68f started at 22852e25. The 24975f54 packet and both bundle
+prerequisites verified, including all 327 indexed files. Source 1a1f1317
+and acbb74b5 were already ancestors through 96b8134c. Pages 75a47796
+also carries the intervening warm compiler and graphics changes. The earlier
+script-only Pages e63c7e67 and SDK 6cb622a5 establish the reference. The
+current stock host prints 1 at startup. The original host prints
+`Match started` through platform_write. Preserve each project's source.
+
+A Linux SDK built from 22852e25 with the checked-in pin reproduced the four
+accepted snapshots of the original installed watch application, byte for byte
+against the 85-byte live2.stdout. The refusal produced no snapshot. On the
+preliminary editor build, switching from Editable script to a saved Base64 ZIP
+left data-generation=1 on a pane with a valid new stream receipt. Clearing
+the publication metadata when replacing output fixes that stale receipt.
+The same browser exercised a recorded transitive import in the native fixture.
+Editing the never-called dormant function entered zero functions. Editing
+the reached bonus function entered five in the middle row.
+
+Switching an archived stdin project back from plain execution to script
+recording also left the old full-run reason in the pane's title. The first
+successful script publication now clears the prior receipt and its nodes.
+Later publications keep the row nodes, including the surviving rows after
+refusal. The browser regression checks the plain output between the two
+recorded runs.
