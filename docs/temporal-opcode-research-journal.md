@@ -174057,3 +174057,61 @@ and CPU measurements from the previous qualification apply to this change.
 The ZIP format assigns each imported project a fresh ID. Matching a stock example name or the entire project would miss renamed copies and overwrite or strand edits to the application. The browser now recognizes each of the three published shader sets by its file paths and contents, and checks the corresponding Tower stages and declarations against the previously qualified replacement. It replaces only that shader set and preserves the application entry, library and link inputs. A user-edited shader, a conflicting destination file or directory, or a different replacement in the catalog leaves the project intact. Both Open and IndexedDB startup use the same routine.
 
 Node 24.22.3 replayed all three stock ZIP shapes from `853f1bfa` with the Tower catalog from `40fd52a9`. Edited application code survived, replacement ran once, and saving and reopening preserved the migrated file list. An edited shader, source-path collision, directory collision, missing stage or changed candidate left the original project intact. The three edited worker ZIPs from `03afb9b7` also re-exported byte for byte. The Tower storage regression `shader_archive_test.tower` passed through its ordinary Node test entry using the published Pages compiler. The stock release can switch authoring when its matched browser compilers and catalog are ready. Preserving a custom file for export does not certify its execution under the new policy.
+
+#### Qualified migration and unpublished stage
+
+The manager supplied `b16c091abad8d34e69d2d14ef96d3205ebfd9ea9` on
+`cdea40ad8a460095ce60582a2e57a0de824916ed` in a verified Git bundle
+(SHA-256 `a54b29e8904f7d9a68922cba2d774b39bb2f5574483043473924ebedf488daca`).
+`migrateStockGpuShaders(project, exampleSources)` matches the entire historical
+shader set and checks the replacement against the packaged stages before
+changing any file. Normal Open awaits it before the stale-load ticket check.
+Startup applies it to every restored project and persists successful changes.
+Both paths keep user IDs/settings, application edits, other files and custom
+shader bytes under the existing project/archive contracts. ZIP Open retains its
+normal fresh-ID behavior. The old whole-project migration was removed.
+
+The manager's indirect replacement fingerprint was for the producer manifest
+with the two explicit `flipY:false` fields. The earlier reference-pixel failure
+identified those fields. The cutover retains the corrected manifest at
+`0ed2f9da` and uses its independently computed sorted stage-set digest
+`407220b86c89ce3239e27d3d99d56aff189b8daa257714ca702a50c38a38bf17`.
+The other two replacement digests already matched. An Open test migrated a
+renamed historical indirect ZIP, retained its edited guest and direct-provider
+upgrade, and rendered the expected color on Graph, Fast and Wasm. Its later
+compute-only edit produced zero vertices and the expected clear pixel.
+
+The full packaging invocation collected the current first-edit objects. The
+release pair, recipe and native target identities match the earlier clean
+build. The three-project catalog digest is
+`c98313996bbfe6742e086c6afb186ee4e33715701ed9063a7dd446112b1b59ab`.
+Gallery/compiler integration source `72ece95b121644cd0efe5db8f8c52a23fedccf04`
+differs from `adce8e4f` only in the browser test. The complete candidate is
+Pages `09c7b803c09dfa5cd956cb6ca720997c6f30bdf7`, tree
+`6f6e3e45aebad397174a4abaa8662097b54d6c2a`, parent
+`59d2fe1eb9d3455bf9b06716f8e9e1dd64bed310`. The current manifest digest is
+`b651517d775431f169bf1959375cc89834a8bc4bb7ae650b259f679227ec0fad`.
+
+Desktop Chromium and Pixel 7 emulation both used host 12's RTX 4070 Ti.
+Custom WGSL restored from IndexedDB caused zero shader-module creations and
+zero submits in each ordinary backend. A ZIP saved from that project retained
+the exact editable files. Opening it and using the dedicated graphics worker
+also produced zero calls to both APIs. The diagnostic named `draw.wgsl` and
+`draw.shader.json`. A mixed ZIP containing checked stages and
+`archive/custom.WGSL` was refused with a diagnostic for that path. Restoring
+the recognized vertex-color project through the dedicated worker created one
+compiled module, submitted once, and matched both reference pixels. A renamed
+vertex-color ZIP retained an edited application, stdin and an unrelated file.
+The saved perspective project retained its ordinary program runtime.
+
+On the exact staged site, 14 of 16 gallery cases passed on the first complete
+run. The two migration checks expected `main.tower` to be selected after
+migration. Both editors correctly selected `draw.shader.json`, the replacement
+for the formerly active shader. The corrected test and its call-count receipts
+passed on both profiles through the same stage, completing all 16 cases.
+The focused manager Tower fixture and all 11 project tests passed. A fresh
+repository with just the published Pages parent reconstructed the exact commit.
+The hosted verifier passed against all 180 assets in that restored tree,
+including its desktop and mobile editor checks. The original qualification
+archive is preserved verbatim in the new evidence packet under `historical/`.
+No publication or new Jenkins run was performed by this worker.
