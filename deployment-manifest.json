@@ -3,8 +3,8 @@
     ".nojekyll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "CNAME": "98b2dc87ce088779cec3fd8c72bab57b6a45b4c1df747ded3a55d4205fecc34c",
     "THIRD-PARTY-NOTICES.txt": "0dc16637a51b681795fbde8494596c256b352a933dc1565f735cc58538f2d5b3",
-    "app.js": "199acd30a8fc640793c6818fa130e19166c6a28fb7f0fa92f893da9fe04236ad",
-    "app.js.map": "ecd955dcebf5ef19c1215e13397a363c72d92eaaced875342220383df91e5edb",
+    "app.js": "4e9406ff4575af22a4807c79d686006dde4941e5dcd432e320d0b6a45037d28f",
+    "app.js.map": "eef65535737873cf7707eda6ded7b367a5226353af7c749119d74c0745611e4e",
     "backend/foreign_grammar.tower": "a976b1ed9c0f92b0d29c9fd266001f2bfc3ec647e17eb69aaa769796e5eb3dd1",
     "bedrock.tower": "3a64e4027c45ffe7742a7ff58abab617b5399de5101664b030c0e075d038d259",
     "builtins.json": "b52a4575e82067a28adfde79d1814667f8d233c828d91c3e8e54ede1e6ac8c4d",
@@ -185,8 +185,8 @@
       }
     },
     "crossCompilerSourceCommit": "8279c1da77d48eb4a192c3c144d9fec6f049d4b4",
-    "distributionSourceCommit": "8a15fc201907c1f241e0f5b137e56ad444cbc593",
-    "distributionSourceTree": "aa16f7870802501bef77e84cde144465859a10b6",
+    "distributionSourceCommit": "41f5a49a591bf396e2af434f852855709a5c76db",
+    "distributionSourceTree": "4ed36c243ede46aa8cff5ec48a3cf73eebc0ddb3",
     "exampleDelivery": {
       "asset": "examples.json",
       "sha256": "0010e4e1d1f6cb2931a119535ea6084c5782690fb117dff513559e6420a7194f",
@@ -13876,8 +13876,8 @@
     "targetPackSourceCommit": "8279c1da77d48eb4a192c3c144d9fec6f049d4b4",
     "targetPackagerSha256": "b1ed9d28804bfd6175013aebba69581293fcbcd82968425a3001f7875acf71b7",
     "threadedCompilerSourceCommit": "8279c1da77d48eb4a192c3c144d9fec6f049d4b4",
-    "uiBuildSourceCommit": "8a15fc201907c1f241e0f5b137e56ad444cbc593",
-    "uiSourceCommit": "8a15fc201907c1f241e0f5b137e56ad444cbc593",
+    "uiBuildSourceCommit": "41f5a49a591bf396e2af434f852855709a5c76db",
+    "uiSourceCommit": "41f5a49a591bf396e2af434f852855709a5c76db",
     "webgpuPerspectiveExample": {
       "sourceCommit": "55ef8ad752ea805ba4aac89cef982a6f48fb5450",
       "integratedMain": "04ac3d18b8ad80ae77ce1d3bf5e72c8980d18ee5",
@@ -14125,6 +14125,13 @@
           "llvm-wasm"
         ],
         "scenario": "fresh stdin to stdout"
+      }
+    },
+    "compilerBuildStatus": {
+      "source": "41f5a49a591bf396e2af434f852855709a5c76db",
+      "uiAssets": {
+        "app.js": "4e9406ff4575af22a4807c79d686006dde4941e5dcd432e320d0b6a45037d28f",
+        "app.js.map": "eef65535737873cf7707eda6ded7b367a5226353af7c749119d74c0745611e4e"
       }
     }
   }
