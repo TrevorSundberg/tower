@@ -171749,6 +171749,7 @@ On published `ac3b1e7a` the native Mac ran the generated library on AppleParavir
 The Pages selector skipped publication for this native change. The hosted index and example catalog matched the live manifest, which had no desktop-download paths. The public Jenkins receipt remained at `14917220` with archive `52f6d7a4c207c5b7ae05a93ba7c1f9519faa3a46caba17d06a8e5241771ba399`. The revision-specific Jenkins delivery endpoint returned HTTP 401. Browser execution verification remains on the existing worker assignment. [Pages run](https://github.com/TrevorSundberg/tower/actions/runs/46612324487) · [Live receipt](https://tower-lang.org/kinmen-build.json)
 
 Native run `46613424019` at `42d84a17` captured all three windows. The manager checked the published ZIP digest `8abb78d9988ef9e7415f9a91a2de072437ba3a4936011bd6ee5dce8e6ebf32d6` and compared the decoded members directly with the independent references. Release and ASan repeated both offscreen image hashes and the guarded indirect buffers. The indirect drawable (also under ASan) and the two bound-color triangles matched the expected bytes. The perspective drawable matched all 2,048 nearest-reference pixels, with red probes 29, 60, 34 and 58. This perspective test still used the existing separate Metal stage sources. Each of the four window processes completed its command buffer and exited 1 after Metal reported a dropped presentation. The native workflow therefore failed. The queued SDK comparison could not receive a live message before assignment. Its reproduction and exact artifact are recorded here. [Native Mac run](https://github.com/TrevorSundberg/tower/actions/runs/46613424019)
+
 ### Direct WebIDL Execute on rendering host 9
 
 Assignment 7653962c started at 89c51466, a descendant of b0215100. The
@@ -171770,3 +171771,128 @@ test observer. The window now presents an ImageBitmap from the execution
 worker. The pending-queue observer runs in the worker and the perspective
 reference opens its own WebGPU device. Qualification and timings continue
 below.
+
+#### Worker verification of direct Execute
+
+The local source is 06ad5ed2 plus 0891e0dc, based on 49723e99. Reconciliation
+from ac3b1e7a changed the native Metal window check and journal. The browser
+sources, compiler assets and seven editable project files used in the
+measurements have identical bytes across that rebase. The release parent for
+this comparison is Pages d71bbbd78ca40b9399ca42cca190fd2e288a3cd1.
+
+**Command ownership.** In playground_vertex_color/main.tower the application
+selects the buffers and their usages, copies the vertex data, describes
+the vertex streams, binds the pipeline and two slots, then calls
+`gpu_draw(pass, vertex_count, 1, 0, 0)`. The browser Tower provider forwards
+the four scalar arguments and the pass handle to the typed
+`webgpu_render_draw` import. The host resolves that handle and invokes
+`draw` on the resulting GPURenderPassEncoder. On the actual worker,
+the observed pass numbered 6 received setPipeline, two setVertexBuffer calls,
+draw(6,1,0,0) and end. Encoder 4 copied the input, began the pass, copied
+the finished texture to the configured surface and finished. Queue 8
+received one submit. The display widget received a completed ImageBitmap.
+The same device owned the texture, encoder, passes and queue. The selected
+provider's optimized wasm32 IR also forwards the ordinary recording helper's
+pass directly to both draw imports.
+
+In the indirect project the compute bind group selected buffer 2, byte 256,
+size 4. The compute pass dispatched (1,1,1). The render pass used that same
+buffer at offset 256 for drawIndirect. Encoder 3 copied 284 bytes to
+readback buffer 6. Completion and map succeeded. The complete packet with
+count 3 matched b0215100 SHA-256
+4517dfe9dea6c8ad7ff2cf883dbdcadbcedf77b7c2e16e3552d7447f872f5584.
+Editing the Tower flag to false produced count zero and hash
+708445d0e9c33c22a5e1b499d52d381fecc5b22eba4e86b1bcc247ff7e85442a.
+The visible probe changed from f59136ff to 112233ff. The saved-project test
+used the native copy escape on the Tower frame's existing encoder and passed
+in Graph, Fast and Wasm. The browser owns asynchronous shader diagnostics,
+queue completion, mapping, WebIDL conversion and canvas handoff. The trace
+and real guest import tables are in the evidence archive.
+
+**Host and method.** Host 9 selected a nonfallback NVIDIA Blackwell adapter.
+The host had one GeForce RTX 5070 Ti, device 0x2c05, driver 595.91.07, an
+i7-12700KF with 20 logical CPUs, a 9.6-core cgroup quota and a 45,640,318,976
+byte memory limit. Debian 12, Chromium headless shell 159.0.8154.6 with the
+Vulkan launch options from the graphics suite, Node 24.22.3 and Playwright
+1.65.1 were used for both distributions. One browser ran one profile at a
+time. In a fresh context per project we timed the first Execute after the
+editor loaded, then two clicks on the same revision. OS file caches were
+warm. Devices and workers reopened on every click. A successful compiled
+guest is reusable for the same project, revision and compiler generation.
+Runs with external Wasm link inputs compile again.
+
+| Project | Parent click to Finished, cold / warm / warm (ms) | Direct click to Finished, cold / warm / warm (ms) | Direct click to verified visible canvas, cold / warm / warm (ms) | Parent / direct guest bytes |
+| --- | --- | --- | --- | --- |
+| Perspective | 515 / 494 / 465 | 589 / 127 / 109 | 735 / 288 / 241 | 3,170 / 5,703 |
+| Bound vertex color | 520 / 474 / 465 | 591 / 107 / 98 | 710 / 240 / 221 | 3,355 / 5,871 |
+| Compute indirect | 560 / 503 / 456 | 619 / 118 / 128 | 769 / 274 / 295 | 4,318 / 6,622 |
+| Edited 4,096 dispatches | 565 / 481 / 500 | 618 / 122 / 135 | 777 / 270 / 274 | 4,363 / 6,667 |
+
+First Execute took 59–74 ms longer on the three stock projects. Repeated
+Execute took 98–128 ms. The screenshot receipt includes browser automation
+and gives an upper bound for visibility. Parent screenshot receipts and
+all individual timestamps are retained. Minimally observed submit-to-callback
+intervals were 4.3–5.2 ms for the two direct vertex projects, 9.8–9.9 ms for
+indirect and 18.4–19.1 ms for stress. The parent's indirect case had two
+submissions with intervals 2.1–2.2 ms and 0.9–1.8 ms. These are wall-clock
+callback intervals and can overlap other work.
+
+A separate instrumented run counted exactly 4,096 dispatchWorkgroups calls
+and one drawIndirect on the stress input. Time inside all direct guest
+imports was 2.9 / 2.7 / 2.7 ms. Timed synchronous WebGPU methods within
+those calls and host setup totaled 0.9 / 0.8 / 0.9 ms. Parent guest imports
+took 4.0 / 4.2 / 4.6 ms and its window-side WebGPU method calls took
+1.1 / 0.8 / 0.9 ms. These probes add per-call overhead. There are no GPU
+timestamp queries or independent per-process allocation counts. For the
+12-click lightweight profiles, GNU time reported parent 11.76 s wall,
+4.01 s user, 1.43 s system and 173,988 KiB peak RSS. Direct took 8.92 s
+wall, 3.73 s user, 1.18 s system and 176,264 KiB peak RSS. These RSS
+figures do not sum renderer, GPU and browser allocations. The three minified
+JS bundles grew by 3,256 bytes combined. The shipped editable browser
+provider grew from 84 to 9,619 bytes. The optional staged packet f3283a66
+remains unavailable in the authorized refs, so this comparison uses the
+published command recorder.
+
+**Verification and delivery.** The staged graphics suite passed 12/12 on
+desktop and mobile emulation in 81.07 s, with zero skips or retries. A
+two-worker repeat of project-switch and saved-program cases passed 4/4.
+This includes cancellation with a held completion from a real submission,
+late replies, adapter refusal, shader error and recovery, source edits and
+independent GPU reference comparisons. Original and edited perspective
+canvas SHA-256 were c621b24236234dcfdc2edc82d40b107ad6b60cace7b3491d085113b98788f23d
+and bf6569a90ff5f3a7109918f94ef334577addd777664d376c44f741bda84749df.
+The bound-color image was dbd33a51a2f6a24bea0dbbf5c6c1192dd4cb03f94a1a751d38bb8b8aa359272c.
+The general loopback deployment check passed against all 153 assets after
+the rebase. The overlay contains seven changed indexed assets and the
+manifest, SHA-256 a7ed2248ed211ec818d563440856569d7657cd935a508741e15e3200e0b1f8ae.
+It preserves the parent compiler and runtime identities.
+
+The CPU contract at Tower a580e70a and Draw 7be8d020 is documented in
+[draw-tower-rgba8/v1](draw_tower_rgba8_v1.md). On host 9 we rebuilt the
+Tower row copy and literal oracle from 3dd5f11f. The 2×2 112233ff clear,
+pitch 12, guard bytes, distinct second-row markers and rejection of pitch 7,
+destination span 19 and source span 263 matched exactly. The archive includes
+the two source digests and observed full buffers. ASan with leak detection
+passed 4,096 begin/present cycles through the real Tower provider and a
+native stand-in for the browser ABI. The compiler instrumenter marked 17
+reachable definitions. ThreadSanitizer initially failed startup on the
+container personality restriction and ten retries repeated the error. The
+eleventh retry ran to completion. The link maps and instrumented IR identify
+the runtime. This check is serial. Chromium, Dawn, GPU execution and guest
+Wasm did not run under sanitizer instrumentation. Source-level Tower UBSan
+coverage is unavailable here. No software-adapter or cross-device
+performance comparison was made.
+
+Run the source suite with the local staged server in TOWER_TEST_URL:
+
+```sh
+playground/node_modules/.bin/playwright test -c playground/playwright.config.mjs graphics-projects --workers 1
+playground/node_modules/.bin/playwright test -c playground/playwright.config.mjs graphics-projects --workers 2 --grep 'switching directly|ordinary saved'
+node playground/scripts/verify-local.mjs
+```
+
+The worker archive for assignment 7653962c includes the Git bundle,
+checksummed delta, package inputs, capture procedure, raw JSON, RGBA and
+guarded bytes, timing output, failed trials and native checks. Publication
+and hosted verification belong to the rendering manager. GPU timestamp
+profiling and a same-host comparison with the staged packet remain open.
