@@ -3,8 +3,8 @@
     ".nojekyll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "CNAME": "98b2dc87ce088779cec3fd8c72bab57b6a45b4c1df747ded3a55d4205fecc34c",
     "THIRD-PARTY-NOTICES.txt": "0dc16637a51b681795fbde8494596c256b352a933dc1565f735cc58538f2d5b3",
-    "app.js": "5ef3d358ed7630481e0304b85476b0fb385c84a12549b212578119154835cab9",
-    "app.js.map": "e3b5c9342ac2c91d6d492ff86f97eb7cbf4f0b23b7756676873fd8d146a32a19",
+    "app.js": "0119f7fd0b33c88ad21eda177c3109a830e7351d85e4c39ae22e7c30db6291a3",
+    "app.js.map": "9444d95f7fd3629832f41be0c30819bcb9c30d886cd80c3a60c1f87a28a0eaab",
     "backend/foreign_grammar.tower": "a976b1ed9c0f92b0d29c9fd266001f2bfc3ec647e17eb69aaa769796e5eb3dd1",
     "bedrock.tower": "98b34bc9ac22675431f275e48a97aab20f58dd38e5506426b6b968e3fd0e6dfa",
     "builtins.json": "4f05e7b1f9d1a6c9a482def2612919061d314e3421e04925ec697aa505fbfc84",
@@ -1163,6 +1163,21 @@
           "ff4aa5f9742eb1a26c94ad16e0f25f3165180843690fdc4a6a927ce76a6a1f94": "b31f59f4ceb2839d59506b40b34e30190cb45e19bafd934e9a3e9a4a7f233928",
           "c6432136d12c2fef207f498f420639aee41c0936349fa8bc924d8b694a437a84": "d47e92985235193a828d473f32bbc431473ff6f0f7a03233d89a42bfaba5cda1"
         }
+      }
+    },
+    "projectOutputReceipts": {
+      "sourceCommit": "bf202020d06d2950904fb1654efb5e36783f8569",
+      "reviewedWorkerSource": "a04ba7e9e16296c12ecf0451c989273df2bdb845",
+      "assignment": "6354d68f-9a71-4e1b-9a31-e4b9abc9bbcf",
+      "baseDeployment": "e302c3b6e7e4524bc5e6e07687bb11765e90a43d",
+      "parentManifestSha256": "1681008f48af58da84bd958003d4cca3ca5362d18e7563a48ab345ba2f4397c0",
+      "historicalReproduction": {
+        "source": "00cfc3fed491f0c4d684312f4e7f04072f9bba9a",
+        "packetSha256": "5e78d63843971b9b8092f18e1ec13888f65f4632ef6473669b90e184447c5ee5"
+      },
+      "changedAssets": {
+        "app.js": "0119f7fd0b33c88ad21eda177c3109a830e7351d85e4c39ae22e7c30db6291a3",
+        "app.js.map": "9444d95f7fd3629832f41be0c30819bcb9c30d886cd80c3a60c1f87a28a0eaab"
       }
     }
   }
