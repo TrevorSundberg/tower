@@ -1,7 +1,7 @@
 import {loadLLVM} from './llvm-host.mjs';
 import {fetchBytes} from './fetch-bytes.mjs';
 import {byteOffsets} from './offsets.mjs';
-import {verifiedShaderModules} from './shader-package.mjs';
+import {shaderTarget, verifiedShaderModules} from './shader-package.mjs';
 import {sourceLocation} from './source-location.mjs';
 
 const suffix = '.shader.json';
@@ -31,7 +31,11 @@ export function shaderRequests(files) {
     catch (error) { throw Error(manifest.path + ': ' + error.message); }
     // Older hosts ignore unknown stage fields in a bare array. They reject the
     // versioned envelope before they can dispatch a tiled shader as scalar.
-    const gridProfile = descriptor?.version === 2;
+    const indexedProfile = descriptor?.version === 3;
+    if (indexedProfile && (descriptor.applicationTarget !== shaderTarget.applicationTarget ||
+        descriptor.graphicsApi !== shaderTarget.graphicsApi))
+      throw Error(manifest.path + ': expected wasm32-unknown-unknown WebGPU target');
+    const gridProfile = indexedProfile || descriptor?.version === 2;
     const specs = gridProfile ? descriptor.stages : descriptor;
     if (!Array.isArray(specs) || !specs.length) throw Error('Expected shader stages in ' + manifest.path);
     const entries = new Set();
@@ -41,9 +45,17 @@ export function shaderRequests(files) {
       const {source, stage, entry, deviceEntry = 'main', binding = 0, flipY = true} = spec;
       if (spec.workgroupSize !== undefined && !gridProfile)
         throw Error(manifest.path + ': explicit workgroupSize requires a version 2 shader manifest');
+      if (indexedProfile || spec.indexedStorage !== undefined) {
+        const storage = spec.indexedStorage;
+        if (!indexedProfile || stage !== 'compute' || !storage || spec.binding !== undefined ||
+            ![storage.group, storage.binding].every(n => Number.isInteger(n) && n >= 0 && n <= 0xffffffff) ||
+            JSON.stringify(spec.workgroupSize) !== '[1,1,1]')
+          throw Error(manifest.path + ': expected version 3 indexed compute stage with u32 group and binding and workgroupSize [1,1,1]');
+      }
       if (entries.has(deviceEntry)) throw Error(manifest.path + ': duplicate device entry ' + deviceEntry);
       entries.add(deviceEntry);
-      return {source, stage, entry, deviceEntry, binding, flipY,
+      return {source, stage, entry, deviceEntry,
+        ...(indexedProfile ? {indexedStorage:{group:spec.indexedStorage.group, binding:spec.indexedStorage.binding}} : {binding}), flipY,
         ...(spec.workgroupSize !== undefined && {workgroupSize:spec.workgroupSize})};
     });
     return {path, stages};
@@ -63,7 +75,7 @@ export function compileShaderAssets(backend, project, requests = shaderRequests(
   const generated = [];
   try {
     for (const {path, stages} of requests) {
-      const parts = [];
+      const parts = [], varyings = [];
       for (const spec of stages) {
         const input = byPath.get(spec.source);
         const {deviceEntry} = spec;
@@ -81,8 +93,9 @@ export function compileShaderAssets(backend, project, requests = shaderRequests(
             ' (' + identity + '): ' + result.error), {errorFile:file, errorOffset:offset});
         }
         parts.push(result.wgsl);
+        if (result.varying !== undefined) varyings.push([deviceEntry,result.varying]);
       }
-      generated.push({path, wgsl:parts.join('\n')});
+      generated.push({path, wgsl:parts.join('\n'), ...(varyings.length && {varyings})});
     }
   } finally { backend.configureModules({entry}); }
   return generated;

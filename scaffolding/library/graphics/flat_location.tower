@@ -1,0 +1,9 @@
+import tower;
+
+// One scalar inter-stage value in the checked graphics profile.
+struct FlatLocation { location: u32; }
+fn flat_location(location: u32): FlatLocation { return {location: location}; }
+
+// The reserved foreign signature binds the nominal attribute type in both
+// checked source and its self-contained canonical Foundation reconstruction.
+extern fn tower_shader_flat_location_v1(value: FlatLocation*): void;

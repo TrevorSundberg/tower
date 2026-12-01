@@ -16,7 +16,12 @@ fn shader_dimensions(text: ByteBuffer*, local: WordWorkgroup, separator: u8*): b
 
 // Device entry and resource layout are supplied by the program's pipeline.
 // The native entry continues to select the checked Foundation function.
-struct WgslEntry { name: u8*; binding: u32; flip_y: bool; }
+enum ShaderVarying: u32 { None, FlatU32, SmoothF32 }
+struct WgslEntry {
+    name: u8*; binding: u32; flip_y: bool;
+    // Published by the writer only on a successful emission.
+    varying: ShaderVarying; location: u32;
+}
 
 fn wgsl_value(text: ByteBuffer*, id: usize): bool {
     return shader_text(text, "v") && host_json_unsigned(text, convert(u64, id));

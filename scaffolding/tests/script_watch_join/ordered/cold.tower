@@ -1,0 +1,15 @@
+import tower;
+import library.testing;
+import caller;
+import result;
+
+extern fn getchar(): i32;
+
+var input: u8[2];
+foreach (var &byte in &input) {
+    var ch = getchar();
+    assert(ch >= 0, "Expected two input bytes");
+    *byte = convert(u8, ch);
+}
+assert(getchar() < 0, "Expected EOF after two bytes");
+consume(script_entry(&input[0]));

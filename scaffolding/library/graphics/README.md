@@ -196,8 +196,8 @@ The same checked Tower `fn(u32): u32` can run as an 8×8 workgroup. Pass
 Dispatch counts are in workgroups. A 3×2 dispatch covers 24 columns and
 16 rows, so the application binds at least 384 words. The row width comes
 from the actual X workgroup count. The default is 1×1×1. The
-application-triple `--emit shader` installer currently accepts the scalar
-shape. [Tower example and reproduction commands](../../examples/shader_compute/grid/README.md)
+application-triple `--emit shader` installer accepts both shapes for Vulkan
+and WebIDL WebGPU. The installed manifest pins the selected dimensions. [Tower example and reproduction commands](../../examples/shader_compute/grid/README.md)
 
 ## Selecting a recording provider
 

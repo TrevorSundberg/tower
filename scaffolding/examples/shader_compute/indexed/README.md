@@ -101,3 +101,73 @@ Words 0–2 initially hold 11, 22 and 33. Both outputs retain word 3 and
 `deadbeef a5a5a5a5 5a5a5a5a`. The native CPU oracle, Vulkan and Chromium
 WebGPU on host 11 produced the listed hashes. The replay is compute-only.
 [Device, validation and compiler measurements](../../../../docs/temporal-opcode-research-journal.md#indexed-compute-storage-for-the-draw-resource-fixture)
+
+## Dispatch through the native GPU provider
+
+The [neutral application](main.tower) creates a pipeline for the packaged
+`words.scatter_words`, binds the four-word payload, and copies and checks the
+whole packet. The [headless Vulkan runner](../webgpu/vulkan.tower) compares the
+manifest to the application's pin and the canonical manifest for those exact
+SPIR-V bytes. The package owns the logical entry name and coordinates. The
+Vulkan device entry is `main`.
+
+From the Bash shell used in **Emit and inspect**, with `words.spv` and
+`words.spv.manifest` in the current directory, run the following. The native
+prerequisites and `CC`, `VULKAN_LOADER`, and `ATOMIC_LIBRARY` overrides are
+the same as for the [scalar application](../webgpu/README.md#verify-on-linux-x64).
+
+```bash
+set -eu
+pkg=$PWD
+site=$ex/../webgpu
+mkdir native
+cd native
+make -f "$site/Makefile" -j2 compute guest="$ex/main.tower"
+./compute --indexed "$pkg/words.spv" "$pkg/words.spv.manifest" \
+  53d9fc9a8fe6211aab7480b4ac525ef66e37d535cc209567bbd8551704c2c74b words scatter_words
+sha256sum readback.bin
+```
+
+The stock input produces `42109dece82f475fa1dd6d34fc120b201409f4be7a2c9f9ca36d0954814906d9`
+after the compute fence. To exercise another assignment, emit the same checked
+source with `--indexed-storage 1:7`, change the guest bind to `1, 7`, and use
+manifest pin `9a2e72a500e53968c0387d199264641a94bbfd827ef41430e2dce385511a84cc`.
+Both assignments produce the two CPU packet hashes above. The worker packet
+contains the generated packages and a four-case replay with Vulkan call traces
+and refusal controls.
+
+## Open the indexed project in the Playground
+
+A full Playground build packages `indexed-words.zip` alongside `examples.json`.
+Download it from the same installation, choose **Open**, and press **Execute**.
+The archive contains the [application](main.tower), [editable shader](words.tower)
+and [stage manifest](words.shader.json). The package receipt carries the generated
+WGSL. The application computes its expected packet by calling the Tower function,
+binds the first four words and submits one workgroup through the browser provider.
+Change `input * 17` to `input * 19` in the editor. Both the reference and the
+device result change. An invalid expression reports a location in `words.tower`.
+
+Version 3 selects `applicationTarget: "wasm32-unknown-unknown"` and
+`graphicsApi: "webgpu"`. Each stage declares an indexed compute function,
+`workgroupSize: [1,1,1]` and `indexedStorage` with unsigned 32-bit `group` and
+`binding` coordinates. Changing coordinates requires the same change at the
+application's bind call. The browser passes both coordinates and the shape to
+`tw_llvm_wgsl_indexed`. The receiver checks the selected function and invokes
+the same layout emitter as the native packager. Version 2 explicitly sized
+stages and older array manifests use their existing reactor entries.
+
+To run the editor check on a staged installation, put the native CPU fixture's
+`a input` and `a expected` in an evidence directory as `input.bin` and
+`original.cpu`. Build the oracle again in a separate directory using the
+multiply-by-19 edit and save its `a expected` as `edited.cpu`. From the repo root:
+
+```sh
+node scaffolding/examples/shader_compute/webgpu_check.mjs http://127.0.0.1:4173/ \
+  playground/dist/indexed-words.zip "$evidence" --indexed
+node --test playground/tests/shader-grid.test.mjs
+```
+
+The editor check observes compilation, group and binding, dispatch, submission,
+queue completion and all 28 mapped bytes. It repeats after repair and after
+reopening the persisted project. An archive edited to another binding can be
+checked with `--edited-binding`, which requires a cache miss on every cold run.

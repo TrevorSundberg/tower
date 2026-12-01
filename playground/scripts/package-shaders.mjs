@@ -5,6 +5,7 @@ import {gunzipSync} from 'node:zlib';
 import {webcrypto} from 'node:crypto';
 import {compileShaderAssets, projectShaderCompiler, requireTowerShaderSources, shaderRequests} from '../src/shader-assets.mjs';
 import {shaderSourceDigest, moduleKey, shaderTarget, textDigest, shaderReceiptsPath} from '../src/shader-package.mjs';
+import {exportProject} from '../src/project-archive.mjs';
 import {sha256} from '../src/fetch-bytes.mjs';
 
 export async function packageShaders(dist, names) {
@@ -18,7 +19,12 @@ export async function packageShaders(dist, names) {
   const compilerSha256 = await sha256(llvm);
   const registry = {target:shaderTarget, compilerSha256, compilerAssetSha256:await sha256(compressed), modules:{}};
   const compiler = {llvm:await WebAssembly.compile(llvm)};
-  for (const example of catalog.filter(example => example.runtime === 'graphics')) {
+  const indexedRoot = new URL('../../scaffolding/examples/shader_compute/indexed/', import.meta.url);
+  const indexedFiles = await Promise.all(['main.tower', 'words.tower', 'words.shader.json'].map(async path =>
+    ({path, text:await readFile(new URL(path, indexedRoot), 'utf8')})));
+  const indexed = {version:1, name:'Indexed word storage', runtime:'graphics', active:'main.tower',
+    files:indexedFiles, builtins, links:{}};
+  for (const example of [...catalog.filter(example => example.runtime === 'graphics'), indexed]) {
     requireTowerShaderSources(example.files);
     const requests = shaderRequests(example.files);
     if (!requests.length) throw Error(example.id + ': missing shader stage manifest');
@@ -27,15 +33,18 @@ export async function packageShaders(dist, names) {
     const outputs = compileShaderAssets(backend, project, requests);
     const sourceSha256 = await shaderSourceDigest(project);
     const modules = [];
-    for (const [i, {path, wgsl}] of outputs.entries()) {
+    for (const [i, {path, wgsl, varyings}] of outputs.entries()) {
       const {stages} = requests[i];
       const key = await moduleKey(compilerSha256, sourceSha256, path, stages);
       const hash = await textDigest(wgsl);
       registry.modules[key] = hash;
+      if (varyings) (registry.varyings ??= {})[key] = varyings;
       modules.push({path, stages, key, sha256:hash, wgsl});
     }
     example.shaderPackage = {target:shaderTarget, compilerSha256, sourceSha256, modules};
   }
+  const archive = await exportProject(indexed).arrayBuffer();
+  await writeFile(join(dist, 'indexed-words.zip'), new Uint8Array(archive));
   await writeFile(catalogPath, JSON.stringify(catalog) + '\n');
   await writeFile(join(dist, shaderReceiptsPath), JSON.stringify(registry, null, 2) + '\n');
 }

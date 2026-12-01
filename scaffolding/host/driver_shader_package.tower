@@ -23,7 +23,7 @@ fn shader_basename(path: u8*): usize {
     return start;
 }
 
-fn driver_shader_format(request: DriverRequest*, asset: ShaderAsset*): bool {
+fn driver_shader_format(request: DriverRequest*, asset: ShaderAsset*, local: WordWorkgroup): bool {
     var selected = request.provider_path.data + shader_basename(request.provider_path.data);
     var suffix: u8* = null;
     if driver_same(selected, "vulkan.tower") {
@@ -33,9 +33,15 @@ fn driver_shader_format(request: DriverRequest*, asset: ShaderAsset*): bool {
         asset.format = ShaderArtifact.BrowserWgsl; suffix = ".wgsl";
     }
     if driver_same(selected, "d3d12.tower") {
+        if local.y != ScalarWordEdge {
+            driver_error("Tiled D3D12 compute requires a num_workgroups binding in the native pipeline", ""); return false;
+        }
         asset.format = ShaderArtifact.D3D12Dxil; suffix = ".dxil";
     }
     if driver_same(selected, "metal.tower") {
+        if local.y != ScalarWordEdge {
+            driver_error("Tiled Metal packages require a qualified num_workgroups library and runtime for ", asset.target); return false;
+        }
         driver_error("Metal packaging requires an Apple SDK metal + metallib finalizer for ", asset.target); return false;
     }
     if suffix == null {
@@ -179,7 +185,8 @@ fn driver_package_shader(request: DriverRequest*, program: SemanticProgram*): i3
     var asset: ShaderAsset = { target: options.target, module: options.shader_asset, entry: options.entry, ..default };
     var tools: ShaderTools = default;
     defer bytes_dispose(&tools.library_env);
-    if !driver_shader_format(request, &asset) { return 1; }
+    var local = driver_word_workgroup(options);
+    if !driver_shader_format(request, &asset, local) { return 1; }
     var stage = driver_shader_stage(options.shader_stage);
     if stage != WordShaderStage.Compute && asset.format == ShaderArtifact.D3D12Dxil {
         driver_error("D3D12 project finalization supports cs_6_0 only; use the native FXC graphics package for ", asset.target); return 1;
@@ -212,7 +219,7 @@ fn driver_package_shader(request: DriverRequest*, program: SemanticProgram*): i3
     var unknown = ~convert(usize, 0);
     var start = unknown;
     var error = emit_word_shader_layout(program, asset.entry, &code, stage,
-        browser ? ShaderProfile.WebGPU : ShaderProfile.Vulkan, &start, browser ? &wgsl : null, {ScalarWordEdge, ScalarWordEdge, 1}, indexed, stage != WordShaderStage.Compute);
+        browser ? ShaderProfile.WebGPU : ShaderProfile.Vulkan, &start, browser ? &wgsl : null, local, indexed, stage != WordShaderStage.Compute);
     if error != null {
         if start == unknown {
             driver_message(2, options.source, ": ", false); driver_error(error, ""); return 1;
@@ -229,7 +236,7 @@ fn driver_package_shader(request: DriverRequest*, program: SemanticProgram*): i3
     defer driver_platform_remove(binary.data);
     var status = driver_shader_binary(request, asset.format, &tools, &code, binary.data);
     if status != 0 { driver_error("Cannot finalize shader ", asset.module); return status; }
-    if !driver_read_file(binary.data, &data) || !shader_stage_manifest(&metadata, &asset, data.data, data.length, stage, indexed) {
+    if !driver_read_file(binary.data, &data) || !shader_workgroup_manifest(&metadata, &asset, data.data, data.length, stage, local, indexed) {
         driver_error("Invalid finalized shader for ", asset.module); return 1;
     }
     if !driver_spirv_stage(receipt.data, &manifest) { return 1; }

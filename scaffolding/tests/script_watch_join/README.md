@@ -107,3 +107,38 @@ owners after a refused batch, including a successful candidate's private
 dependency, a missing file created before rearm, and restoration of the
 accepted sources. The single-owner case also changes a missing file to
 an empty file and repeats the empty save.
+
+## Ordered scalar calls across two imports
+
+The [caller](ordered/caller.tower) declares `rise` before `fall`. It calls
+`fall` first, prints a value computed from its return, then calls `rise`.
+The [cold host](ordered/cold.tower) runs that caller directly. The
+[watched host](ordered/watch.tower) submits the same source as a native
+frame-v1 entry and consumes its scalar only after publication.
+
+With the 47303d72 Linux SDK and LLVM 19 on PATH, run from the repository
+root. Add `--sysroot` to the executable builds when using a separate
+Linux target SDK. Use fresh install directories for each compiler width.
+
+```sh
+t=scaffolding/tests/script_watch_join/ordered
+out=$(mktemp -d)
+mkdir "$out/cold" "$out/watch"
+"$SDK/towerc" "$t/cold.tower" --jobs 1 -o "$out/cold/run"
+"$out/cold/run" < "$t/caller.tower.input"
+"$SDK/towerc" "$t/watch.tower" --jobs 1 -o "$out/watch/run"
+"$out/watch/run"
+```
+
+The cold host prints four lines, `-4`, `103`, `34` and `9`. The watch
+exits 1 on the initial submission. It reports
+`Temporal frame supports one imported scalar export per caller image` at
+`caller.tower:7:17`, then zero generation, entries, retained calls and
+output bytes. The driver also reproduces the diagnostic without opening
+a watcher.
+
+```sh
+"$SDK/towerc" "$t/caller.tower" --library --jobs 1 \
+  --execution-profile scaffolding/tests/temporal_frame/execution.profile \
+  -o "$out/caller.o"
+```
