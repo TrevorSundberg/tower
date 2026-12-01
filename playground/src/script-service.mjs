@@ -23,8 +23,11 @@ export async function openScriptService() {
     async update(marked, files, builtins, library, command) {
       if (selected && !marked.has(selected)) retire();
       if (command && !marked.has(command.path)) throw new Error('The script descriptor is no longer active');
-      if (command?.action === 'load' && selected !== command.path) { retire(); selected = command.path; }
-      if (command?.action === 'load') seed = command.input;
+      // The worker can have committed a load whose reply the page never displayed.
+      const load = command?.action === 'load' || (command?.action === 'input' &&
+        (selected !== command.path || !receipt?.generation || receipt.generation === '0'));
+      if (load && selected !== command.path) { retire(); selected = command.path; }
+      if (load) seed = command.input;
       const all = selected ? [...files, ...Object.entries(builtins).map(([key,text])=>({path:'.tower/'+key+'.tower',text}))] : files;
       const next = new Set(all.map(file=>file.path));
       const keys = selected ? new Set([...marked,...next,...dependencies]) : marked;
@@ -38,8 +41,9 @@ export async function openScriptService() {
       const topology = next.size !== paths.size || [...next].some(path => !paths.has(path));
       paths = next;
       const relevant = topology || [...batch.changed].some(path => path === selected || dependencies.has(path) || rejected);
-      const needsPublish = !attempted || relevant || (command?.action === 'load' && rejected);
+      const needsPublish = !attempted || relevant || (load && rejected);
       try {
+        let publication;
         if (needsPublish) {
           const sources = batch.sources;
           const source = sources.get(selected);
@@ -69,15 +73,17 @@ export async function openScriptService() {
           // Keep the accepted generation's paths across a refused replacement.
           dependencies = new Set(result.error ? [...dependencies,...found] : found);
           rejected = !!result.error;
-          report(receipt && receipt.generation === result.generation ? 'Reused' : 'Recorded',result);
-        } else if (command?.action === 'load') {
+          publication = report(receipt && receipt.generation === result.generation ? 'Reused' : 'Recorded',result);
+        } else if (load) {
           report('Reused',owner.reuse());
         }
-        if (command && command.action !== 'load' && owner && !(needsPublish && rejected)) {
+        if (command && !load && owner && !(needsPublish && rejected)) {
           const fresh = command.action === 'fresh';
           const applied = owner.input(command.input,fresh);
           if (!applied.error) seed = command.input;
-          report(fresh ? 'Fresh' : 'Input repair',applied);
+          const action = fresh ? 'Fresh' : 'Input repair';
+          if (publication && applied.entries !== undefined) applied.entries += publication.entries;
+          report(publication ? publication.action + ' · ' + action : action,applied);
         }
       } catch (error) {
         rejected = true; attempted = true;

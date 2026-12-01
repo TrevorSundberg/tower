@@ -893,6 +893,8 @@ function renderScript(script) {
   $('script-result').textContent = details.join(' · ');
 }
 function submitScriptInput(action) {
+  // A reply already in flight describes the previous script selection or input.
+  ++generation;
   pendingScriptCommand = {action, path:$('script-path').value, input:project.stdin ?? ''};
   schedule();
 }
@@ -1048,7 +1050,7 @@ $('program-input').oninput = () => {
   ++saveSequence;
   persist();
   if (markedScripts.size) {
-    submitScriptInput(scriptPublication?.generation && scriptPublication.generation !== '0' ? 'input' : 'load');
+    submitScriptInput('input');
     return;
   }
   if (project.compilerProject || (project.runtime === 'temporal' && projectRunPending && $('auto-execute').checked)) return;
