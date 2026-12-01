@@ -166,7 +166,10 @@ export async function openGraphics(files) {
     browser_expect_bytes(ctx,buf,start,ptr,size) {
       const offset = integer(start), expected = bytes(ctx,ptr,integer(size)).slice();
       inspect(buf, bytes => {
-        if (!expected.every((v,i) => bytes[offset+i] === v)) throw Error('GPU readback differs from the expected bytes at offset ' + offset);
+        if (expected.length > bytes.length - offset) throw Error('GPU readback range exceeds the mapped buffer at offset ' + offset);
+        const index = expected.findIndex((value,i) => bytes[offset+i] !== value);
+        if (index >= 0) throw Error('GPU readback differs at byte ' + (offset + index) +
+          ': expected ' + expected[index] + ', received ' + bytes[offset+index]);
       });
     },
     browser_report_vertex_count:raw((buf,start) => {
