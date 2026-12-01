@@ -75,3 +75,18 @@ fn d3d12_create_command_signature(device: ID3D12Device*, desc: D3D12SignatureDes
     var iid: IID = {3278535036, 60544, 20234, {137, 133, 167, 178, 71, 80, 130, 209}};
     return device.lpVtbl.CreateCommandSignature(device, desc, root, &iid, bits(void**, out));
 }
+
+fn d3d12_rgba8_triangle_pipeline(root: ID3D12RootSignature*, vs: D3D12_SHADER_BYTECODE, ps: D3D12_SHADER_BYTECODE): D3D12_GRAPHICS_PIPELINE_STATE_DESC {
+    var TriangleType: u32 = 3; var SolidFill: u32 = 3; var CullNone: u32 = 1;
+    var BlendOne: u32 = 2; var BlendZero: u32 = 1; var BlendAdd: u32 = 1; var WriteRgba: u8 = 15;
+    var StencilKeep: u32 = 1; var CompareAlways: u32 = 8;
+    var face: D3D12_DEPTH_STENCILOP_DESC = {StencilKeep, StencilKeep, StencilKeep, CompareAlways};
+    var rp: D3D12_GRAPHICS_PIPELINE_STATE_DESC = {pRootSignature: root, VS: vs, PS: ps,
+        SampleMask: 4294967295, RasterizerState: {FillMode: SolidFill, CullMode: CullNone, DepthClipEnable: 1, ..default},
+        DepthStencilState: {DepthFunc: CompareAlways, StencilReadMask: 255, StencilWriteMask: 255, FrontFace: face, BackFace: face, ..default},
+        PrimitiveTopologyType: TriangleType, NumRenderTargets: 1, SampleDesc: {Count: 1, ..default}, ..default};
+    rp.RTVFormats[0] = D3D12Rgba8Unorm;
+    rp.BlendState.RenderTarget[0] = {SrcBlend: BlendOne, DestBlend: BlendZero, BlendOp: BlendAdd,
+        SrcBlendAlpha: BlendOne, DestBlendAlpha: BlendZero, BlendOpAlpha: BlendAdd, RenderTargetWriteMask: WriteRgba, ..default};
+    return rp;
+}

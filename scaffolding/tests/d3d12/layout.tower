@@ -45,7 +45,11 @@ export fn d3d12_layout_check(): i32 {
     var dxgiFactory4Vtbl: DxgiFactory4Vtbl;
     var dxgiAdapter1Vtbl: DxgiAdapter1Vtbl;
     var blob_methods: D3DBlobVtbl;
-    var tower_layout: usize[177] = {
+    var uav: D3D12BufferUav;
+    var view: D3D12BufferUavDesc;
+    var range_desc: D3D12DescriptorRange;
+    var table: D3D12RootTable;
+    var tower_layout: usize[199] = {
         sizeof(IID), alignof(IID),
         bits(usize, &guid.Data1) - bits(usize, &guid),
         bits(usize, &guid.Data2) - bits(usize, &guid),
@@ -197,7 +201,29 @@ export fn d3d12_layout_check(): i32 {
         bits(usize, &dxgiFactory4Vtbl.EnumWarpAdapter) - bits(usize, &dxgiFactory4Vtbl),
         bits(usize, &dxgiAdapter1Vtbl.GetDesc1) - bits(usize, &dxgiAdapter1Vtbl),
         bits(usize, &blob_methods.GetBufferPointer) - bits(usize, &blob_methods),
-        bits(usize, &blob_methods.GetBufferSize) - bits(usize, &blob_methods)
+        bits(usize, &blob_methods.GetBufferSize) - bits(usize, &blob_methods),
+        sizeof(D3D12BufferUav),
+        alignof(D3D12BufferUav),
+        bits(usize, &uav.first_element) - bits(usize, &uav),
+        bits(usize, &uav.num_elements) - bits(usize, &uav),
+        bits(usize, &uav.structure_stride) - bits(usize, &uav),
+        bits(usize, &uav.counter_offset) - bits(usize, &uav),
+        bits(usize, &uav.flags) - bits(usize, &uav),
+        sizeof(D3D12BufferUavDesc),
+        alignof(D3D12BufferUavDesc),
+        bits(usize, &view.buffer) - bits(usize, &view),
+        sizeof(D3D12DescriptorRange),
+        alignof(D3D12DescriptorRange),
+        bits(usize, &range_desc.space) - bits(usize, &range_desc),
+        bits(usize, &range_desc.offset) - bits(usize, &range_desc),
+        sizeof(D3D12RootTable),
+        alignof(D3D12RootTable),
+        bits(usize, &table.ranges) - bits(usize, &table),
+        bits(usize, &descriptorheap_methods.GetGPUDescriptorHandleForHeapStart) - bits(usize, &descriptorheap_methods),
+        bits(usize, &device_methods.CreateUnorderedAccessView) - bits(usize, &device_methods),
+        bits(usize, &list_methods.SetDescriptorHeaps) - bits(usize, &list_methods),
+        bits(usize, &list_methods.SetComputeRootDescriptorTable) - bits(usize, &list_methods),
+        bits(usize, &dxgiFactory4Vtbl.EnumAdapters1) - bits(usize, &dxgiFactory4Vtbl)
     };
     var count: usize = 0;
     var sdk = d3d12_sdk_layout(&count);

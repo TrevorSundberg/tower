@@ -214,11 +214,6 @@ struct ID3D12FenceVtbl {
     GetCompletedValue: function(u64, ID3D12Fence*);
     SetEventOnCompletion: function(i32, ID3D12Fence*, u64, void*);
 }
-struct ID3D12DescriptorHeap { lpVtbl: ID3D12DescriptorHeapVtbl*; }
-struct ID3D12DescriptorHeapVtbl {
-    preceding: usize[9];
-    GetCPUDescriptorHandleForHeapStart: function(D3D12CpuDescriptor*, ID3D12DescriptorHeap*, D3D12CpuDescriptor*);
-}
 struct ID3D12Device { lpVtbl: ID3D12DeviceVtbl*; }
 struct ID3D12DeviceVtbl {
     preceding: usize[8];
@@ -231,7 +226,8 @@ struct ID3D12DeviceVtbl {
     CreateDescriptorHeap: function(i32, ID3D12Device*, D3D12HeapDesc*, IID*, void**);
     increment: usize;
     CreateRootSignature: CreateRootSignatureMethod;
-    other_views: usize[3];
+    other_views: usize[2];
+    CreateUnorderedAccessView: function(void, ID3D12Device*, ID3D12Resource*, ID3D12Resource*, D3D12BufferUavDesc*, usize);
     CreateRenderTargetView: function(void, ID3D12Device*, ID3D12Resource*, D3D12RtvDesc*, usize);
     descriptors_layout: usize[6];
     CreateCommittedResource: function(i32, ID3D12Device*, D3D12HeapProperties*, u32, D3D12ResourceDesc*, u32, D3D12ClearValue*, IID*, void**);

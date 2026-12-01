@@ -1,7 +1,8 @@
 # D3D12 recording and submission on Windows x64
 
 Import `library.graphics.gpu` in application recording code. The Windows entry
-module imports `library.graphics.d3d12.gpu_commands` to select the provider.
+module imports `library.graphics.d3d12.gpu_commands` to borrow existing
+recording handles, or `library.graphics.d3d12.frame` to own the frame.
 Its host can import `library.graphics.d3d12.device` for typed creation and
 `library.graphics.d3d12.submission` to close, submit and wait. The selected
 provider calls methods on the original COM interfaces. Selection requires no
@@ -18,9 +19,8 @@ The host creates the root signature, PSOs, resources, queue, allocator, list,
 and fence. Supply entry-specific compiled shader bytecode to the PSO descriptor.
 The SDK consumes the pointer and byte count during the create call. Keep nested
 input arrays, strings and bytecode live until it returns. The conformance
-program compiles Shader Model 5 bytecode with the system D3DCompiler. DXIL
-asset selection and swap-chain presentation for the shared frame examples
-remain integration work.
+program compiles Shader Model 5 bytecode with the system D3DCompiler. The
+shared frame test below reads offline-compiled Shader Model 5 bytecode.
 
 Use `d3d12_gpu_frame`, `d3d12_gpu_render_pass` and `d3d12_gpu_compute_pass`
 with a recording graphics command list. The render wrapper also carries a DRAW
@@ -54,7 +54,7 @@ and returns failure. Check status before mapping. [Fence wait contract](https://
 
 The cross-build used Microsoft.Windows.SDK.CPP and Microsoft.Windows.SDK.CPP.x64
 10.0.26100.3916 (SDK headers 10.0.26100.0), MSVC CRT 14.44.35207 and LLVM
-19.1.7. The C witness includes Microsoft's headers. Its 177 sizeof, alignment
+19.1.7. The C witness includes Microsoft's headers. Its 199 sizeof, alignment
 and offsetof values matched the compiled Tower values. Changing the first
 SDK value made the layout comparison return 1. [SDK witness](../../../tests/d3d12/layout_sdk.c)
 
@@ -123,6 +123,48 @@ CPU short-pitch, short-span, short-source and second-row marker controls run
 before device creation. An HRESULT or data mismatch exits nonzero. [Draw/Tower contract v1](../../../../docs/draw_tower_rgba8_v1.md)
 
 Host 11 verified the cross-link, release call sites, SDK layouts, submission
-failure controls and CPU oracle. Native WARP execution, a hardware adapter
-capture and GPU timings are open. A Windows run must capture the two completed
+failure controls and CPU oracle. Native WARP execution of this smaller fixture
+is open. A Windows run must capture the two completed
 submissions and both pixel comparisons for the candidate revision.
+
+## Run the shared indirect frame
+
+The frame provider implements `library.graphics.gpu` and `gpu_readback` against a D3D12 direct queue. Link the ordinary application object with one Windows entry that imports `library.graphics.d3d12.frame`. That entry supplies an owned device and root signature, resolves shader names to bytecode and consumes the completed count and mapped RGBA8 rows. The stock application uses the same source as the Vulkan and browser hosts. [Application](../../../examples/playground_indirect/main.tower) · [Frame provider](frame.tower) · [Windows test host](../../../tests/d3d12/shared_sample.tower)
+
+The sample host maps storage group 0 binding 0 to a raw `u0` descriptor table with exactly the requested word range, and uniform group 0 binding 1 to a scalar `b0` root CBV. The shader assets determine this root layout. The provider owns the descriptor heap for each compute binding through fence retirement. It uploads initial bytes before returning the handle, orders successive UAV writes, transitions to `INDIRECT_ARGUMENT`, records `ExecuteIndirect`, and transitions to `COPY_SOURCE` for the packet readback. It snapshots expected bytes during registration. The host receives the mapped pixels only during its callback, after fence value 1. `gpu_present` consumes the frame and releases its COM references. Native issues and contract violations terminate this standalone host with a diagnostic and exit code 1.
+
+`d3d12_frame_native_list`, `d3d12_frame_render_list`, `d3d12_frame_compute_list` and `d3d12_frame_native_buffer` borrow the actual interfaces. A native caller recording its own barriers must restore the state tracked by the frame before returning to shared calls. This host renders to an offscreen RGBA8 texture and copies its rows to `d3d12_sample.rgba`.
+
+From the repository root, prepare the two additional objects alongside `runtime.obj` from the preceding recipe. Use Bash with SPIRV-Cross on PATH.
+
+```bash
+out=build/d3d12
+cc=bootstrap/linux-x64/towerc
+flags=(--jobs 1 --foundation scaffolding/foundation.tower --target x86_64-pc-windows-msvc)
+"$cc" scaffolding/examples/playground_indirect/main.tower "${flags[@]}" --emit object -o "$out/sample.obj"
+"$cc" scaffolding/tests/d3d12/shared_sample.tower "${flags[@]}" --library -o "$out/provider.obj"
+for s in count flat_vertex flat_fragment triangle draw_color; do
+  flip=()
+  case "$s" in flat_vertex|triangle) flip=(--flip-vert-y);; esac
+  spirv-cross "scaffolding/examples/shader_indirect/shaders/$s.spv" --hlsl --shader-model 50 "${flip[@]}" --output "$out/$s.hlsl" || exit 1
+done
+```
+
+In PowerShell with the x64 Visual Studio developer environment, enter the directory containing these objects and HLSL files. The vertex conversion accounts for Direct3D viewport Y orientation. FXC produces the five entry-specific DXBC files at build time.
+
+```powershell
+$fxc = Join-Path $env:WindowsSdkVerBinPath 'x64\fxc.exe'
+foreach ($s in 'count','flat_vertex','flat_fragment','triangle','draw_color') {
+  $profile = if ($s -eq 'count') { 'cs_5_0' } elseif ($s -in 'flat_vertex','triangle') { 'vs_5_0' } else { 'ps_5_0' }
+  & $fxc /nologo /T $profile /E main /Fo "$s.cso" "$s.hlsl"
+  if ($LASTEXITCODE) { exit $LASTEXITCODE }
+}
+link.exe /nologo /machine:x64 /nodefaultlib /subsystem:console /entry:mainCRTStartup /out:d3d12_sample.exe sample.obj provider.obj runtime.obj d3d12.lib dxgi.lib version.lib kernel32.lib ucrt.lib libvcruntime.lib libcmt.lib
+if ($LASTEXITCODE) { exit $LASTEXITCODE }
+$env:TOWER_D3D12_ADAPTER = 'warp'
+.\d3d12_sample.exe
+if ($LASTEXITCODE) { exit $LASTEXITCODE }
+if ((Get-FileHash d3d12_sample.rgba).Hash -ne 'e98131bb0d205c7e4b198feca209cb9d8b6aa3ba0f9d40b553dbbcd42b189b9d') { exit 1 }
+```
+
+Select `hardware` to request DXGI adapter 0. Both modes print the actual adapter name, IDs, LUID and software flag, and reject a mismatch. Expect count 3, preserved packet guards, 162,000 triangle pixels `f59136ff` and 162,000 clear pixels `112233ff`. Host 11 observed all of these in the Windows x64 executable on Linux through Wine 8, DXVK 2.5.3 and vkd3d-proton 2.14.1. Both DXGI and Vulkan identified the NVIDIA GeForce RTX 4060 Ti, PCI `10de:2805`, NVIDIA driver `620.73.04`, with DXVK's NVIDIA ID masking disabled. Khronos validation 1.4.313 with synchronization checks reported zero validation errors. The Microsoft WARP run belongs to the existing `windows-2022` tooling job and awaits a receipt for the candidate. [Windows tooling job](../../../../.github/workflows/windows_tooling.yml)

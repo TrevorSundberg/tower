@@ -36,10 +36,12 @@ struct ID3D12GraphicsCommandListVtbl {
     blend_stencil: usize[2];
     SetPipelineState: function(void, ID3D12GraphicsCommandList*, ID3D12PipelineState*);
     ResourceBarrier: function(void, ID3D12GraphicsCommandList*, u32, D3D12ResourceBarrier*);
-    bundle_heaps: usize[2];
+    execute_bundle: usize;
+    SetDescriptorHeaps: function(void, ID3D12GraphicsCommandList*, u32, ID3D12DescriptorHeap**);
     SetComputeRootSignature: function(void, ID3D12GraphicsCommandList*, ID3D12RootSignature*);
     SetGraphicsRootSignature: function(void, ID3D12GraphicsCommandList*, ID3D12RootSignature*);
-    tables_constants: usize[6];
+    SetComputeRootDescriptorTable: function(void, ID3D12GraphicsCommandList*, u32, u64);
+    tables_constants: usize[5];
     SetComputeRootConstantBufferView: function(void, ID3D12GraphicsCommandList*, u32, u64);
     SetGraphicsRootConstantBufferView: function(void, ID3D12GraphicsCommandList*, u32, u64);
     SetComputeRootShaderResourceView: function(void, ID3D12GraphicsCommandList*, u32, u64);

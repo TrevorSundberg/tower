@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update
-      - run: sudo apt-get install -y clang-19 llvm-19-dev lld-19 ninja-build
+      - run: sudo apt-get install -y clang-19 llvm-19-dev lld-19 ninja-build spirv-cross
       - run: bash playground/scripts/build-native.sh -DTOWER_DRIVER_TESTS=ON
         env:
           TOWER_NATIVE_BUILD: ${{ github.workspace }}/build/native_host
@@ -38,12 +38,26 @@ jobs:
         run: |
           bootstrap/linux-x64/towerc scaffolding/tests/d3d12/clear.tower --emit object --jobs 1 --foundation scaffolding/foundation.tower --target x86_64-pc-windows-msvc -o build/msvc_cases/d3d12_clear.obj
           clang-19 --target=x86_64-pc-windows-msvc -O2 -ffreestanding -fno-builtin -mllvm -disable-loop-idiom-all -c bootstrap/linux-x64/share/tower/runtime-windows-x64.ll -o build/msvc_cases/d3d12_runtime.obj
+      - name: Compile the unchanged indirect sample and its Windows frame provider
+        run: |
+          set -eu
+          out=build/msvc_cases
+          cc=bootstrap/linux-x64/towerc
+          flags=(--jobs 1 --foundation scaffolding/foundation.tower --target x86_64-pc-windows-msvc)
+          "$cc" scaffolding/examples/playground_indirect/main.tower "${flags[@]}" --emit object -o "$out/sample.obj"
+          "$cc" scaffolding/tests/d3d12/shared_sample.tower "${flags[@]}" --library -o "$out/provider.obj"
+          for shader in count flat_vertex flat_fragment triangle draw_color; do
+            flags=()
+            case "$shader" in flat_vertex|triangle) flags=(--flip-vert-y);; esac
+            spirv-cross "scaffolding/examples/shader_indirect/shaders/$shader.spv" --hlsl --shader-model 50 "${flags[@]}" --output "$out/$shader.hlsl"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: windows-tooling-inputs
           path: |
             build/msvc_cases/*.obj
             build/msvc_cases/*.c
+            build/msvc_cases/*.hlsl
             build/msvc_cases/expected.json
 
   execute:
@@ -79,9 +93,35 @@ jobs:
           dumpbin /imports d3d12_clear.exe
           if errorlevel 1 exit /b 1
           d3d12_clear.exe
+      - name: Execute the original Tower indirect sample on Windows WARP
+        timeout-minutes: 5
+        shell: cmd
+        working-directory: MSVC cases
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -no_logo -arch=amd64
+          if errorlevel 1 exit /b 1
+          for %%s in (flat_vertex triangle) do (
+            "%WindowsSdkVerBinPath%x64\fxc.exe" /nologo /T vs_5_0 /E main /Fo %%s.cso %%s.hlsl
+            if errorlevel 1 exit /b 1
+          )
+          for %%s in (flat_fragment draw_color) do (
+            "%WindowsSdkVerBinPath%x64\fxc.exe" /nologo /T ps_5_0 /E main /Fo %%s.cso %%s.hlsl
+            if errorlevel 1 exit /b 1
+          )
+          "%WindowsSdkVerBinPath%x64\fxc.exe" /nologo /T cs_5_0 /E main /Fo count.cso count.hlsl
+          if errorlevel 1 exit /b 1
+          link /nologo /machine:x64 /nodefaultlib /subsystem:console /entry:mainCRTStartup /out:d3d12_sample.exe sample.obj provider.obj d3d12_runtime.obj d3d12.lib dxgi.lib version.lib kernel32.lib ucrt.lib libvcruntime.lib libcmt.lib
+          if errorlevel 1 exit /b 1
+          set TOWER_D3D12_ADAPTER=warp
+          d3d12_sample.exe
+          if errorlevel 1 exit /b 1
+          powershell -NoProfile -Command "if ((Get-FileHash d3d12_sample.rgba).Hash -ne 'e98131bb0d205c7e4b198feca209cb9d8b6aa3ba0f9d40b553dbbcd42b189b9d') {exit 1}"
       - uses: actions/upload-artifact@v4
         with:
           name: tower-windows-tooling
           path: |
             MSVC cases/tower-driver-tests.exe
             MSVC cases/d3d12_clear.exe
+            MSVC cases/d3d12_sample.exe
+            MSVC cases/d3d12_sample.rgba
+            MSVC cases/*.cso

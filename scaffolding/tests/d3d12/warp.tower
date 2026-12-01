@@ -10,7 +10,7 @@ struct DxgiAdapterDesc1 {
 struct DxgiAdapter1 { lpVtbl: DxgiAdapter1Vtbl*; }
 struct DxgiAdapter1Vtbl { preceding: usize[10]; GetDesc1: function(i32, DxgiAdapter1*, DxgiAdapterDesc1*); }
 struct DxgiFactory4 { lpVtbl: DxgiFactory4Vtbl*; }
-struct DxgiFactory4Vtbl { preceding: usize[27]; EnumWarpAdapter: function(i32, DxgiFactory4*, IID*, void**); }
+struct DxgiFactory4Vtbl { preceding: usize[12]; EnumAdapters1: function(i32, DxgiFactory4*, u32, DxgiAdapter1**); preceding_warp: usize[14]; EnumWarpAdapter: function(i32, DxgiFactory4*, IID*, void**); }
 extern fn CreateDXGIFactory2(flags: u32, iid: IID*, out: void**): i32;
 extern fn WideCharToMultiByte(page: u32, flags: u32, input: u16*, length: i32,
     output: u8*, capacity: i32, replacement: u8*, used_replacement: i32*): i32;
@@ -25,13 +25,14 @@ fn require_hr(operation: u8*, status: i32): void {
         ExitProcess(1);
     }
 }
-fn warp_adapter(out: DxgiAdapter1**): void {
+fn select_test_adapter(out: DxgiAdapter1**, software: bool): void {
     var factory_iid: IID = {466020866, 61238, 17999, {191,12,33,202,57,229,22,138}};
     var adapter_iid: IID = {688099169, 14393, 17958, {145,253,8,104,121,1,26,5}};
     var factory: DxgiFactory4* = null;
     require_hr("CreateDXGIFactory2", CreateDXGIFactory2(0, &factory_iid, bits(void**, &factory)));
     defer d3d12_release(&factory);
-    require_hr("EnumWarpAdapter", factory.lpVtbl.EnumWarpAdapter(factory, &adapter_iid, bits(void**, out)));
+    if software { require_hr("EnumWarpAdapter", factory.lpVtbl.EnumWarpAdapter(factory, &adapter_iid, bits(void**, out))); }
+    else { require_hr("EnumAdapters1(0)", factory.lpVtbl.EnumAdapters1(factory, 0, out)); }
     var adapter = *out;
     var desc: DxgiAdapterDesc1 = default;
     require_hr("GetDesc1", adapter.lpVtbl.GetDesc1(adapter, &desc));
@@ -39,12 +40,14 @@ fn warp_adapter(out: DxgiAdapter1**): void {
     if WideCharToMultiByte(65001, 0, &desc.description[0], -1, &name[0], convert(i32, sizeof(decltype(name))), null, null) == 0 {
         puts("Cannot convert adapter description"); ExitProcess(1);
     }
-    puts("DXGI adapter (WARP requested)"); puts(&name[0]);
+    puts(software ? "DXGI adapter (WARP requested)" : "DXGI adapter (hardware index 0 requested)"); puts(&name[0]);
     puts("VendorId, DeviceId, AdapterLuid.HighPart, AdapterLuid.LowPart, Flags");
     print(desc.vendor); print(desc.device); print(desc.luid_high); print(desc.luid_low); print(desc.flags);
     var Software: u32 = 2;
-    if (desc.flags & Software) == 0 { puts("Selected adapter lacks DXGI_ADAPTER_FLAG_SOFTWARE"); ExitProcess(1); }
+    if ((desc.flags & Software) != 0) != software { puts("Selected adapter kind differs from request"); ExitProcess(1); }
 }
+
+fn warp_adapter(out: DxgiAdapter1**): void { select_test_adapter(out, true); }
 
 extern fn GetModuleHandleA(name: u8*): void*;
 extern fn GetModuleFileNameA(module: void*, path: u8*, capacity: u32): u32;

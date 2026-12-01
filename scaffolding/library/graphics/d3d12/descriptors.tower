@@ -25,3 +25,16 @@ struct D3D12IndirectArgument { kind: u32; arguments: u32[3]; }
 struct D3D12SignatureDesc { stride: u32; count: u32; arguments: D3D12IndirectArgument*; node_mask: u32; }
 struct ID3D12RootSignature {}
 struct ID3D12PipelineState {}
+struct D3D12GpuDescriptor { ptr: u64; }
+struct D3D12BufferUav {
+    first_element: u64; num_elements: u32; structure_stride: u32; counter_offset: u64; flags: u32;
+}
+struct D3D12BufferUavDesc { format: u32; dimension: u32; buffer: D3D12BufferUav; }
+struct ID3D12DescriptorHeap { lpVtbl: ID3D12DescriptorHeapVtbl*; }
+struct ID3D12DescriptorHeapVtbl {
+    preceding: usize[9];
+    GetCPUDescriptorHandleForHeapStart: function(D3D12CpuDescriptor*, ID3D12DescriptorHeap*, D3D12CpuDescriptor*);
+    GetGPUDescriptorHandleForHeapStart: function(D3D12GpuDescriptor*, ID3D12DescriptorHeap*, D3D12GpuDescriptor*);
+}
+struct D3D12DescriptorRange { kind: u32; count: u32; shader_register: u32; space: u32; offset: u32; }
+struct D3D12RootTable { count: u32; ranges: D3D12DescriptorRange*; }

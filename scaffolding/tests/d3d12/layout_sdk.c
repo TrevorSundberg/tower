@@ -181,7 +181,29 @@ static const size_t layout[] = {
     offsetof(IDXGIFactory4Vtbl, EnumWarpAdapter),
     offsetof(IDXGIAdapter1Vtbl, GetDesc1),
     offsetof(ID3D10BlobVtbl, GetBufferPointer),
-    offsetof(ID3D10BlobVtbl, GetBufferSize)
+    offsetof(ID3D10BlobVtbl, GetBufferSize),
+    sizeof(D3D12_BUFFER_UAV),
+    __alignof(D3D12_BUFFER_UAV),
+    offsetof(D3D12_BUFFER_UAV, FirstElement),
+    offsetof(D3D12_BUFFER_UAV, NumElements),
+    offsetof(D3D12_BUFFER_UAV, StructureByteStride),
+    offsetof(D3D12_BUFFER_UAV, CounterOffsetInBytes),
+    offsetof(D3D12_BUFFER_UAV, Flags),
+    sizeof(D3D12_UNORDERED_ACCESS_VIEW_DESC),
+    __alignof(D3D12_UNORDERED_ACCESS_VIEW_DESC),
+    offsetof(D3D12_UNORDERED_ACCESS_VIEW_DESC, Buffer),
+    sizeof(D3D12_DESCRIPTOR_RANGE),
+    __alignof(D3D12_DESCRIPTOR_RANGE),
+    offsetof(D3D12_DESCRIPTOR_RANGE, RegisterSpace),
+    offsetof(D3D12_DESCRIPTOR_RANGE, OffsetInDescriptorsFromTableStart),
+    sizeof(D3D12_ROOT_DESCRIPTOR_TABLE),
+    __alignof(D3D12_ROOT_DESCRIPTOR_TABLE),
+    offsetof(D3D12_ROOT_DESCRIPTOR_TABLE, pDescriptorRanges),
+    offsetof(ID3D12DescriptorHeapVtbl, GetGPUDescriptorHandleForHeapStart),
+    offsetof(ID3D12DeviceVtbl, CreateUnorderedAccessView),
+    offsetof(ID3D12GraphicsCommandListVtbl, SetDescriptorHeaps),
+    offsetof(ID3D12GraphicsCommandListVtbl, SetComputeRootDescriptorTable),
+    offsetof(IDXGIFactory4Vtbl, EnumAdapters1)
 };
 
 const size_t *d3d12_sdk_layout(size_t *count) {

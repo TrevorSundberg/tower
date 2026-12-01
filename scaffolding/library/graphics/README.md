@@ -113,9 +113,14 @@ the equivalent calls from the current examples.
 The Linux x64 Vulkan frame provider runs the unchanged indirect example on
 the SDL swapchain. It resolves the project's compute, flat vertex and flat
 fragment entries, owns resources through fence completion and checks the
-readback from the acquired surface. The vertex-stream examples, uniform
-fragment binding and native frame implementations on other backends remain
-open. [Build and hardware check](../../examples/native_gpu_indirect/README.md)
+readback from the acquired surface. The Vulkan vertex-stream examples and
+uniform fragment binding remain open. [Build and hardware check](../../examples/native_gpu_indirect/README.md)
+
+The Windows x64 D3D12 frame provider runs the same indirect application
+offscreen. Its test host selects the adapter and bytecode and checks the
+completed count, guards and full image. Host 11 qualified the Windows
+executable on an RTX 4060 Ti through Wine and vkd3d-proton. A native
+Windows WARP receipt remains open. [Source, link and run instructions](d3d12/README.md#run-the-shared-indirect-frame)
 
 Windows x64 recording uses the native COM vtable defined in DirectX-Headers
 61c77189. The recording test supplies its own vtable and checks all arguments.
