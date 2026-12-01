@@ -1,5 +1,5 @@
 import {executeWasm} from './llvm-host.mjs';
-import {compileShaderAssets, projectShaderCompiler} from './shader-assets.mjs';
+import {compileShaderAssets, projectShaderCompiler, requireTowerShaderSources} from './shader-assets.mjs';
 import {graphicsEntry, openGraphics} from './graphics-imports.mjs';
 
 let retiring = false;
@@ -22,8 +22,9 @@ self.onmessage = async ({data}) => {
   }
   const {files, stdin} = data;
   try {
+    requireTowerShaderSources(files);
     const compiled = data.compiled ?? await compileProject(data);
-    const gpu = await openGraphics([...files, ...compiled.shaders]);
+    const gpu = await openGraphics(compiled.shaders);
     let result, frame;
     try {
       if (retiring) throw Error('Graphics run cancelled');

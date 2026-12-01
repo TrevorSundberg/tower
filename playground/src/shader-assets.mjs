@@ -5,6 +5,15 @@ import {sourceLocation} from './source-location.mjs';
 
 const suffix = '.shader.json';
 
+export function requireTowerShaderSources(files) {
+  const archived = files.find(file => /\.wgsl$/i.test(file.path));
+  if (archived) {
+    const manifest = archived.path.replace(/\.wgsl$/i, suffix);
+    throw Object.assign(Error(archived.path + ': archived WGSL cannot run. Export a copy, then replace this file with Tower shader stages and ' + manifest + '.'),
+      {errorFile:archived.path});
+  }
+}
+
 export async function projectShaderCompiler({compiler, files, builtins, entry, library}) {
   const bytes = compiler?.llvm ?? await fetchBytes('./tower-llvm.wasm.gz');
   const backend = await loadLLVM(bytes, undefined, builtins.foundation, undefined, builtins.bedrock,
@@ -24,7 +33,6 @@ export function compileShaderAssets(backend, project) {
   try {
     for (const manifest of manifests) {
       const path = manifest.path.slice(0, -suffix.length) + '.wgsl';
-      if (byPath.has(path)) throw Error('Conflicting shader inputs for ' + path);
       let stages;
       try { stages = JSON.parse(manifest.text); }
       catch (error) { throw Error(manifest.path + ': ' + error.message); }
@@ -51,7 +59,7 @@ export function compileShaderAssets(backend, project) {
         }
         parts.push(result.wgsl);
       }
-      generated.push({path, text:parts.join('\n')});
+      generated.push({path, wgsl:parts.join('\n')});
     }
   } finally { backend.configureModules({entry}); }
   return generated;

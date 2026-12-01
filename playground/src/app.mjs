@@ -853,7 +853,7 @@ async function perform(method) {
   const ticket = ++generation;
   if (activePath.endsWith('.wgsl') || activePath.endsWith('.shader.json')) {
     dirty = false; result = null; clearInspection(); controls();
-    $('status').textContent = activePath.endsWith('.wgsl') ? 'WGSL shader · checked when the program draws' : 'WebGPU stage declarations';
+    $('status').textContent = activePath.endsWith('.wgsl') ? 'Archived WGSL · open for inspection or export' : 'WebGPU stage declarations';
     scheduleAutoExecution(); return;
   }
   method = 'analyze';
