@@ -181758,3 +181758,124 @@ counts and GPU timings were outside this measurement.
 | Fire vertex | 4 | 340 / 340 | 340 / 340 | 82470 / 82452 |
 | PR 11 large clip fixture | 1 | 330 / 330 | 320 / 325 | 78670 / 77942 |
 | PR 11 large clip fixture | 4 | 355 / 355 | 360 / 360 | 85446 / 85936 |
+
+### Checked 3D fragment sampling with the Draw grading LUT
+
+Rendering assignment `d3fd09ed-fb28-5dc1-9c33-38543fd426b7` on host 12 began at
+`c42c6cf4`. Composition `b76b9443` retains `bdcfc45e` (PRs 49/50) and the
+fractional vertex and color emitter from c92aa036 at `e9d02bbd`. The two assigned
+packets had empty required-member maps. Their outer SHA-256 values were
+`06c06586b172f006bf254755854d52ff5a0f1e8049e9cfa92fdd7bac773b18fe` (history)
+and `e1ffaf5ed843a19f4b4e6c22922598cb64201ed7b6f4ccc56195fe4759cc763c` (groups).
+Each internal SHA256SUMS passed and both source bundles verified against current main.
+
+The selected fragment now takes nominal image, sampler and color pointers. Two
+checked declaration attributes carry independent set/binding pairs. Each
+coordinate is an ordinary f32 operand and the operation writes four linear
+channels at explicit LOD zero. The emitter borrows the selected SemanticProgram
+and follows bound parameter copies synchronously. The coordinator emits the
+module and resource receipt. The previous PR 50 driver rejected the five-parameter
+entry. Existing language syntax and the checked-in Linux bootstrap suffice.
+
+The CPU reference comes from Tower `6326637d` and `33c23468`, Draw contract
+`275ecde7`. The gzip pack, decompressed pack and LUT matched SHA-256
+`8724b6961548b826b33271abcccef167592ac0de95482bb3668d96bb0853565a`,
+`8e517efded29f093eaf54c2664963444adcc874633c00ffd5c0e1f0ec3783575` and
+`614c7033034d8832e88022b6f9041adaf03aa6d15a2947b85101fc5d7c6f26b3`.
+Both devices uploaded X-fastest little-endian 32³ RGBA16Float, row 256, slice 8192.
+Vulkan required device-local image memory. WebGPU used a GPUTexture on the
+selected hardware adapter. Its API does not expose a memory heap selection.
+
+Both native Vulkan and Chromium WebGPU (Vulkan backend) selected the discrete
+NVIDIA GeForce RTX 4070 Ti, 10de:2782, driver 595.99.02. Each backend completed
+12 draws and mappings, one per source/filter/attachment combination. Native
+waited on each submission fence. WebGPU awaited queue completion and mapAsync.
+Shader module creation consumed the selected product bytes. The browser
+records their digest, validation scope and the binding pair on every draw.
+
+| Source / filter | Raw linear RGBA32Float on both paths | RGBA8 sRGB attachment bytes |
+| --- | --- | --- |
+| Scene, linear | 0.26708984375, 0.291015625, 0.362548828125, 1 | 141 147 162 255 |
+| Scene, nearest | 0.2431640625, 0.24267578125, 0.333251953125, 1 | 135 135 156 255 |
+| Edited coordinate, linear | 0.2071533203125, 0.381103515625, 0.517578125, 1 | 126 166 190 255 |
+| Edited coordinate, nearest | 0.18994140625, 0.33984375, 0.55029296875, 1 | 121 158 196 255 |
+| Scene, alternating alpha, linear | Same scene RGB, alpha 0.35546875 | 141 147 162 91 |
+| Scene, alternating alpha, nearest | Same scene RGB, alpha 0.25 | 135 135 156 64 |
+
+The scene uses group 0 slots 298/806. The coordinate edit uses group 0 slots
+17/3. Raw captures agreed byte for byte between the APIs. Nearest agreed exactly
+with the CPU oracle. Ideal scene trilinear RGB was (0.26710044208452605,
+0.2911388471489531, 0.3625665643886595), and ideal edited alpha was
+0.355804443359375. The comparison retains the exact float differences. Both
+API paths matched every ideal attachment byte. Samplers clamp on U/V/W and
+select the base mip. The shader opens no files. The host fixture owns modules,
+view, sampler, descriptors, attachments and transfer buffers through completion.
+
+**Build and regression evidence.** The clean Linux development driver used
+the checked-in bootstrap SHA-256 `022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`,
+LLVM 19, four compile lanes, and one job per package selection. The final
+driver SHA-256 was `abbba535f82724b3df21dc7ad4b70e328f44af48aa4abdb6b4825741c317ed61`.
+A second clean build for instrumentation reproduced that driver.
+Scene WGSL / SPIR-V SHA-256 values were
+`3ce22b9198f6783f65e3f525b1ac9960c6ef85e1a0f534c49b3721690b24be57` /
+`15b947edb8c0a99d3b3718dc80ea70914c5ad0e94eadb16fbd5cd98ebd3e4cf9`.
+The edited pair was
+`c317a6bc8c62d2f2cbc4a50a12abbb95c2aa7ac1fb1a8328913c11a0a4a9b196` /
+`bb5612b781d2ac5a6ea9925e1095bb92f9cd78896e802087e52883cd7ce7254e`.
+The scene disassembly contains independent UniformConstant descriptors,
+`OpTypeImage ... 3D`, `OpTypeSampler`, `OpSampledImage` and
+`OpImageSampleExplicitLod` with a zero f32 operand. SPIRV-Tools validated
+all three SPIR-V products for vulkan1.1. Both WGSL fragments compiled on Dawn.
+Reparsing canonical Foundation reproduced both products and receipts for each
+source. Package mode requires the canonical text to have a .tower filename.
+
+The wrong-stage, colliding-slot, missing-image and nominal lookalike controls
+failed for both package targets. Their output sentinels and receipts survived.
+Legacy WebGPU SPIR-V rejected the operation. The history and transposition
+products and receipts reproduced PR 50 byte for byte and passed their native
+fenced checks. The c92aa036 stage-emitter script passed against the full PR 11
+and PR 44 evidence packets, including fractional and flat stages, negative
+controls and smooth stages. Indexed buffer and color package controls reproduced
+both products. Eight Tower package tests and five Node tests passed.
+A private Vulkan loader touch and a separate selected native runtime touch
+each caused one native fixture rebuild. The Wasm reference stayed clean and
+the following Make invocation was clean in both trials.
+
+The first driver-unit compile rejected an unbraced else-if. An initial guest
+with exported main collided with the hosted runtime entry. The fixture now
+uses the ordinary executable startup and explicit host environment. The first
+shader module create refused an uninitialized output slot. Both handles now
+start null. These failing attempts preceded the final Vulkan validation-layer
+run, which completed without a validation diagnostic. Reproduction commands,
+binding semantics and independent CPU oracle are in the [grading fixture](../scaffolding/examples/shader_package/grading/README.md).
+
+**Cost after pixel qualification.** Host 12, idle AMD Ryzen 5 5600X (6 cores,
+12 threads), host timing lock, warm filesystem, four alternating scored pairs
+after a warmup. The unchanged history selector produced identical WGSL and
+receipts with the PR 50 and final drivers. Median parent / candidate wall,
+CPU and sampled peak RSS at one job were 345 / 344.5 ms, 345 / 344.5 ms and
+76,082 / 76,120 KiB. At four jobs they were 372.5 / 372.5 ms, 384 / 385 ms
+and 82,006 / 81,588 KiB. This small compile favored one job. These measurements
+cover process execution. Per-allocation retention, large workloads and GPU
+timestamp timings remain unmeasured.
+
+**Sanitizer qualification.** At four jobs, ASan and TSan compiler binaries
+reproduced the scene WGSL, SPIR-V and both receipts. Link maps identify
+`runtime-allocate.o` and `tower_work_host.o`. The instrumented IR shows
+checked accesses in `sample_volume`. TSan had 33 WGSL and 9 SPIR-V startup
+failures before those completed runs. The native ASan guest completed
+the empty submission and the sampled draw with identical mapped float bytes
+to the ordinary run.
+
+Native guest TSan failed with a read at 0x1048 for both the empty command-buffer
+control and the sample (one and seven startup failures respectively).
+The same instrumented executable and driver were used. Both GDB traces put
+the main thread in `tower_main → vkCreateDevice → loader_create_device_chain →
+terminator_CreateDevice`. A driver-created thread called `calloc` from
+`libnvidia-eglcore.so.595.99.02`, then `__interceptor_calloc → __tsan::user_calloc →
+__tsan::user_alloc_internal → SizeClassAllocator64LocalCache::Allocate`
+with cache 0x8. The driver library has no private debug symbols on this host.
+Both failures precede device creation's return, shader creation, draw and
+submit. This reproduction identifies no actionable sampled-image Tower access.
+Native guest race qualification remains incomplete. Source-level Tower UBSan
+and instrumentation inside the GPU/driver are unavailable here.

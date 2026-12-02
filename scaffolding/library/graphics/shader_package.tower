@@ -197,9 +197,13 @@ fn shader_package_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, siz
             }
             ok &&= shader_field(out, ",out:location0:vec4f\nworkgroup=none\n");
             if graphics.image {
-                ok &&= shader_field(out, "resource=storage-read-2d-rgba16float,group")
+                ok &&= shader_field(out, graphics.sampled ? "resource=sampled-3d-filterable-float,group" : "resource=storage-read-2d-rgba16float,group")
                     && shader_coordinate_text(out, graphics.image_group) && shader_field(out, ",binding")
                     && shader_coordinate_text(out, graphics.image_binding) && bytes_push(out, 10);
+                if graphics.sampled {
+                    ok &&= shader_field(out, "resource=filtering-sampler,group") && shader_coordinate_text(out, graphics.sampler_group)
+                        && shader_field(out, ",binding") && shader_coordinate_text(out, graphics.sampler_binding) && bytes_push(out, 10);
+                }
             }
         }
         _ => { return false; }

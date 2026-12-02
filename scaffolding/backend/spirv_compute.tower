@@ -42,6 +42,9 @@ struct ComputeEmission {
     rgba_output: bool;
     image_parameter: void*;
     texel_load: void*;
+    sampler_parameter: void*;
+    sampler_group: u32;
+    sampler_binding: u32;
     image_read: bool;
     image_group: u32;
     image_binding: u32;
@@ -344,11 +347,11 @@ fn compute_expression(out: ComputeEmission*, entity: void*): usize {
 
 // Follow immutable Foundation parameter copies. Assignments to pointer
 // bindings are rejected by the stage store checker.
-fn image_parameter_copy(out: ComputeEmission*, value: void*): bool {
+fn resource_parameter_copy(parameter: void*, value: void*): bool {
     while value != null {
         var operand = sem_get(value);
         if operand.kind != KOperand || operand.constant || operand.binding == null { return false; }
-        if operand.binding == out.image_parameter { return true; }
+        if operand.binding == parameter { return true; }
         var local = sem_get(operand.binding);
         if local.kind != KDeclare { return false; }
         value = local.value;
@@ -357,7 +360,7 @@ fn image_parameter_copy(out: ComputeEmission*, value: void*): bool {
 }
 
 fn read_image_texel(out: ComputeEmission*, call: FoundationNode*): bool {
-    if call.items.length != 4 || !image_parameter_copy(out, call.items.data[0])
+    if call.items.length != 4 || !resource_parameter_copy(out.image_parameter, call.items.data[0])
         || output_place(out, call.items.data[3]) != ClipComponents {
         out.error = "texel load requires the bound read-only image and fragment color destination"; return false;
     }
@@ -382,6 +385,50 @@ fn read_image_texel(out: ComputeEmission*, call: FoundationNode*): bool {
             && compute_id(body, rgba) && shader_text(body, " = OpImageRead %rgba ") && compute_id(body, image)
             && bytes_push(body, 32) && compute_id(body, coord) && bytes_push(body, 10);
     }
+    return ok && write_sample_channels(out, rgba);
+}
+
+fn sample_volume(out: ComputeEmission*, call: FoundationNode*): bool {
+    if call.items.length != 6 || !resource_parameter_copy(out.image_parameter, call.items.data[0])
+        || !resource_parameter_copy(out.sampler_parameter, call.items.data[1])
+        || output_place(out, call.items.data[5]) != ClipComponents {
+        out.error = "sample requires the bound 3D image, sampler and fragment color destination"; return false;
+    }
+    var coords: usize[3];
+    var dimensions = sizeof(decltype(coords)) / sizeof(usize);
+    for (var i: usize = 0; i < dimensions; i++) {
+        coords[i] = compute_expression(out, call.items.data[2 + i]);
+        if coords[i] == 0 { return false; }
+    }
+    var body = &out.body;
+    var rgba = out.next++;
+    var ok = true;
+    if out.wgsl != null {
+        ok = wgsl_let(body, rgba) && shader_text(body, "textureSampleLevel(image_") && shader_text(body, out.wgsl.name)
+            && shader_text(body, ", sampler_") && shader_text(body, out.wgsl.name) && shader_text(body, ", vec3<f32>(")
+            && wgsl_value(body, coords[0]) && shader_text(body, ", ") && wgsl_value(body, coords[1])
+            && shader_text(body, ", ") && wgsl_value(body, coords[2]) && shader_text(body, "), 0.0);\n");
+    } else {
+        var uvw = out.next++;
+        var image = out.next++;
+        var state = out.next++;
+        var combined = out.next++;
+        ok = compute_id(body, uvw) && shader_text(body, " = OpCompositeConstruct %uvw");
+        for (var i: usize = 0; i < dimensions; i++) { ok &&= bytes_push(body, 32) && compute_id(body, coords[i]); }
+        ok &&= bytes_push(body, 10) && compute_id(body, image) && shader_text(body, " = OpLoad %volume %image\n")
+            && compute_id(body, state) && shader_text(body, " = OpLoad %sampler_t %sampler\n")
+            && compute_id(body, combined) && shader_text(body, " = OpSampledImage %sampled ") && compute_id(body, image)
+            && bytes_push(body, 32) && compute_id(body, state) && bytes_push(body, 10)
+            && compute_id(body, rgba) && shader_text(body, " = OpImageSampleExplicitLod %rgba ") && compute_id(body, combined)
+            && bytes_push(body, 32) && compute_id(body, uvw) && shader_text(body, " Lod %lod_zero\n");
+    }
+    out.image_read = true;
+    return ok && write_sample_channels(out, rgba);
+}
+
+fn write_sample_channels(out: ComputeEmission*, rgba: usize): bool {
+    var body = &out.body;
+    var ok = true;
     for (var lane: usize = 0; lane < ClipComponents; lane++) {
         var component = out.next++;
         out.clip[lane] = component;
@@ -441,8 +488,10 @@ fn compute_statement(out: ComputeEmission*, entity: void*): bool {
         if n.kind == KReturn && n.value == null { out.returned = 1; return true; }
     }
     if out.image_parameter != null {
-        if n.kind == KCall && n.value == null && n.binding == out.texel_load { return read_image_texel(out, n); }
-        if n.kind == KDeclare && n.type.pointers == 1 && image_parameter_copy(out, n.value) { return true; }
+        if n.kind == KCall && n.value == null && n.binding == out.texel_load {
+            return out.sampler_parameter == null ? read_image_texel(out, n) : sample_volume(out, n);
+        }
+        if n.kind == KDeclare && n.type.pointers == 1 && (resource_parameter_copy(out.image_parameter, n.value) || resource_parameter_copy(out.sampler_parameter, n.value)) { return true; }
     }
     if out.stage == WordShaderStage.Vertex || out.rgba_output {
         if n.kind == KDeclare && n.type.pointers != 0 {
@@ -750,20 +799,9 @@ fn vertex_interface(out: ComputeEmission*, selected: FoundationNode*): u8* {
 // selected program, including when a second module declares a lookalike.
 // The attribute and the load each carry a nominal type through a bound
 // foreign declaration, as does the existing fragment color protocol.
-fn fragment_image_interface(program: SemanticProgram*, selected: FoundationNode*, out: ComputeEmission*): u8* {
-    if selected.attributes.length == 0 { return null; }
-    var load: FoundationNode* = null;
-    var attribute: FoundationNode* = null;
-    foreach (var entity in &program.functions) {
-        var fn_node = sem_get(entity);
-        if !fn_node.external { continue; }
-        if sem_equal(sem_name(fn_node), "load_rgba16float_texel") {
-            load = fn_node; out.texel_load = entity;
-        }
-        if sem_equal(sem_name(fn_node), "tower_shader_image_binding_v1") { attribute = fn_node; }
-    }
+fn resource_slot(selected: FoundationNode*, attribute: FoundationNode*, found: bool*, group: u32*, binding: u32*): u8* {
     if attribute == null { return null; }
-    var error = "invalid image binding protocol";
+    var error = "invalid shader resource binding protocol";
     if !shader_scalar(attribute, SVoid) || attribute.parameters.length != 1 { return error; }
     var attr_type = &sem_get(attribute.parameters.data[0]).type;
     if attr_type.scalar != SStruct || attr_type.pointers != 1 || attr_type.record == null { return error; }
@@ -774,6 +812,62 @@ fn fragment_image_interface(program: SemanticProgram*, selected: FoundationNode*
     for (var i: usize = 0; i < fields.length; i++) {
         var field = sem_get(fields.data[i]);
         if !shader_scalar(field, SU32) || !sem_equal(sem_name(field), i == 0 ? "group" : "binding") { return error; }
+    }
+    *found = true;
+    *group = convert(u32, sem_get(sem_get(value.items.data[0]).value).bits);
+    *binding = convert(u32, sem_get(sem_get(value.items.data[1]).value).bits);
+    return null;
+}
+
+fn resource_matches(operation: FoundationNode*, operand: usize, selected: FoundationNode*, parameter: usize): bool {
+    var required = &sem_get(operation.parameters.data[operand]).type;
+    var actual = &sem_get(selected.parameters.data[parameter]).type;
+    return required.scalar == SStruct && required.pointers == 1 && required.record != null
+        && actual.pointers == 1 && actual.record == required.record;
+}
+
+fn fragment_image_interface(program: SemanticProgram*, selected: FoundationNode*, out: ComputeEmission*): u8* {
+    if selected.attributes.length == 0 { return null; }
+    var sample: void* = null;
+    var sampler_attribute: FoundationNode* = null;
+    var load: FoundationNode* = null;
+    var attribute: FoundationNode* = null;
+    foreach (var entity in &program.functions) {
+        var fn_node = sem_get(entity);
+        if !fn_node.external { continue; }
+        if sem_equal(sem_name(fn_node), "sample_level_zero") { sample = entity; }
+        if sem_equal(sem_name(fn_node), "tower_shader_sampler_binding_v1") { sampler_attribute = fn_node; }
+        if sem_equal(sem_name(fn_node), "load_rgba16float_texel") {
+            load = fn_node; out.texel_load = entity;
+        }
+        if sem_equal(sem_name(fn_node), "tower_shader_image_binding_v1") { attribute = fn_node; }
+    }
+    var has_image = false;
+    var has_sampler = false;
+    var error = resource_slot(selected, attribute, &has_image, &out.image_group, &out.image_binding);
+    if error != null { return error; }
+    error = resource_slot(selected, sampler_attribute, &has_sampler, &out.sampler_group, &out.sampler_binding);
+    if error != null { return error; }
+    if !has_image { return has_sampler ? "sampler requires an image binding" : null; }
+    if has_sampler {
+        if out.stage != WordShaderStage.Fragment || (out.profile == ShaderProfile.WebGPU && out.wgsl == null) {
+            return "3D sampling requires a Vulkan or WGSL fragment";
+        }
+        if out.image_group == out.sampler_group && out.image_binding == out.sampler_binding { return "image and sampler bindings collide"; }
+        error = "expected filterable 3D image, separate sampler and fragment color";
+        if selected.parameters.length != 5 || !shader_scalar(selected, SVoid) || sample == null { return error; }
+        var operation = sem_get(sample);
+        if !shader_scalar(operation, SVoid) || operation.parameters.length != 6 { return error; }
+        if !resource_matches(operation, 0, selected, 2) || !resource_matches(operation, 1, selected, 3)
+            || !resource_matches(operation, 5, selected, 4)
+            || sem_get(selected.parameters.data[2]).type.record == sem_get(selected.parameters.data[3]).type.record { return error; }
+        for (var axis: usize = 0; axis < 3; axis++) {
+            if !shader_scalar(sem_get(operation.parameters.data[2 + axis]), SF32) { return error; }
+        }
+        out.image_parameter = selected.parameters.data[2];
+        out.sampler_parameter = selected.parameters.data[3];
+        out.texel_load = sample;
+        return null;
     }
     if out.stage != WordShaderStage.Fragment { return "read-only rgba16float image requires fragment stage"; }
     if out.profile == ShaderProfile.WebGPU && out.wgsl == null { return "read-only rgba16float image requires WGSL on WebGPU"; }
@@ -788,14 +882,12 @@ fn fragment_image_interface(program: SemanticProgram*, selected: FoundationNode*
         || !shader_scalar(sem_get(load.parameters.data[1]), SU32) || !shader_scalar(sem_get(load.parameters.data[2]), SU32)
         || output.pointers != 1 || output.record != sem_get(selected.parameters.data[3]).type.record { return error; }
     out.image_parameter = selected.parameters.data[2];
-    out.image_group = convert(u32, sem_get(sem_get(value.items.data[0]).value).bits);
-    out.image_binding = convert(u32, sem_get(sem_get(value.items.data[1]).value).bits);
     return null;
 }
 
 fn fragment_color_interface(program: SemanticProgram*, selected: FoundationNode*, out: ComputeEmission*): u8* {
     var error = "expected fragment (x: u32, y: u32, color: FragmentColor*): void";
-    if selected.parameters.length != (out.image_parameter == null ? 3 : 4) || selected.body == null
+    if selected.parameters.length != (out.sampler_parameter != null ? 5 : out.image_parameter == null ? 3 : 4) || selected.body == null
         || !shader_scalar(sem_get(selected.parameters.data[0]), SU32)
         || !shader_scalar(sem_get(selected.parameters.data[1]), SU32) { return error; }
     var param = selected.parameters.data[selected.parameters.length - 1];
@@ -913,7 +1005,8 @@ fn emit_bound_word_shader(program: SemanticProgram*, selected: FoundationNode*, 
             return "graphics packages require smooth f32 attributes or flat u32 with vertex and instance indices, or a position-only vertex and RGBA color fragment";
         }
         *package = {flat_indices: flat, location: out.location, position_only: position_only,
-            image: out.image_parameter != null, image_group: out.image_group, image_binding: out.image_binding};
+            image: out.image_parameter != null, image_group: out.image_group, image_binding: out.image_binding,
+            sampled: out.sampler_parameter != null, sampler_group: out.sampler_group, sampler_binding: out.sampler_binding};
         if wgsl != null { wgsl.name = package_device_entry(stage, true, *package); }
     }
     defer bytes_dispose(&out.constants);
@@ -923,6 +1016,7 @@ fn emit_bound_word_shader(program: SemanticProgram*, selected: FoundationNode*, 
     // denotes output storage and has already been registered by vertex_interface.
     var inputs = selected.parameters.length;
     if out.image_parameter != null { inputs--; }
+    if out.sampler_parameter != null { inputs--; }
     if stage == WordShaderStage.Vertex || out.rgba_output || indexed != null { inputs--; }
     for (var i: usize = 0; i < inputs; i++) {
         var input: ComputeBinding = {declaration: selected.parameters.data[i], id: out.next++};
@@ -930,7 +1024,7 @@ fn emit_bound_word_shader(program: SemanticProgram*, selected: FoundationNode*, 
     }
     if stage == WordShaderStage.Fragment {
         if !fragment_body(&out, selected.body) { return out.error; }
-        if out.image_parameter != null && !out.image_read { return "bound storage image requires a texel read"; }
+        if out.image_parameter != null && !out.image_read { return out.sampler_parameter == null ? "bound storage image requires a texel read" : "bound sampled image requires a sample"; }
     } else {
         if (indexed != null || out.clip_scalar == SF32) && !collect_word_writes(&out, selected.body) { return out.error; }
         if !compute_statement(&out, selected.body) { return out.error; }
@@ -1012,7 +1106,12 @@ fn fragment_module(out: ComputeEmission*, result: ByteBuffer*, xy: bool, draw_co
         ok &&= shader_text(result, "OpEntryPoint Fragment %main \"main\" %coord %color\nOpExecutionMode %main OriginUpperLeft\nOpDecorate %coord BuiltIn FragCoord\nOpDecorate %color Location 0\n");
     }
     if out.image_parameter != null {
-        ok &&= shader_text(result, "OpDecorate %image NonWritable\nOpDecorate %image DescriptorSet ")
+        if out.sampler_parameter != null {
+            ok &&= shader_text(result, "OpDecorate %sampler DescriptorSet ") && host_json_unsigned(result, convert(u64, out.sampler_group))
+                && shader_text(result, "\nOpDecorate %sampler Binding ") && host_json_unsigned(result, convert(u64, out.sampler_binding))
+                && bytes_push(result, 10);
+        } else { ok &&= shader_text(result, "OpDecorate %image NonWritable\n"); }
+        ok &&= shader_text(result, "OpDecorate %image DescriptorSet ")
             && host_json_unsigned(result, convert(u64, out.image_group)) && shader_text(result, "\nOpDecorate %image Binding ")
             && host_json_unsigned(result, convert(u64, out.image_binding)) && bytes_push(result, 10);
     }
@@ -1024,7 +1123,12 @@ fn fragment_module(out: ComputeEmission*, result: ByteBuffer*, xy: bool, draw_co
     if out.varying == ShaderVarying.FlatU32 { ok &&= shader_text(result, "%in = OpTypePointer Input %u32\n%flat = OpVariable %in Input\n"); }
     else { ok &&= shader_text(result, "%in = OpTypePointer Input %rgba\n%coord = OpVariable %in Input\n"); }
     ok &&= shader_text(result, "%out = OpTypePointer Output %rgba\n%color = OpVariable %out Output\n%opaque = OpConstant %u32 4278190080\n");
-    if out.image_parameter != null {
+    if out.sampler_parameter != null {
+        ok &&= shader_text(result, "%uvw = OpTypeVector %f32 3\n%volume = OpTypeImage %f32 3D 0 0 0 1 Unknown\n%sampler_t = OpTypeSampler\n%sampled = OpTypeSampledImage %volume\n")
+            && shader_text(result, "%image_pointer = OpTypePointer UniformConstant %volume\n%image = OpVariable %image_pointer UniformConstant\n")
+            && shader_text(result, "%sampler_pointer = OpTypePointer UniformConstant %sampler_t\n%sampler = OpVariable %sampler_pointer UniformConstant\n%lod_zero = OpConstant %f32 0\n");
+    }
+    if out.image_parameter != null && out.sampler_parameter == null {
         ok &&= shader_text(result, "%texel_coord = OpTypeVector %u32 2\n%storage_image = OpTypeImage %f32 2D 0 0 0 2 Rgba16f\n")
             && shader_text(result, "%image_pointer = OpTypePointer UniformConstant %storage_image\n%image = OpVariable %image_pointer UniformConstant\n");
     }
@@ -1125,10 +1229,15 @@ fn wgsl_module(out: ComputeEmission*, text: ByteBuffer*, xy: bool, uniform_color
     var varying = out.varying != ShaderVarying.None;
     var ok = true;
     if out.image_parameter != null {
-        ok = shader_text(text, "requires readonly_and_readwrite_storage_textures;\n@group(")
+        ok = shader_text(text, out.sampler_parameter == null ? "requires readonly_and_readwrite_storage_textures;\n@group(" : "@group(")
             && host_json_unsigned(text, convert(u64, out.image_group)) && shader_text(text, ") @binding(")
             && host_json_unsigned(text, convert(u64, out.image_binding)) && shader_text(text, ") var image_")
-            && shader_text(text, name) && shader_text(text, ": texture_storage_2d<rgba16float, read>;\n");
+            && shader_text(text, name) && shader_text(text, out.sampler_parameter == null ? ": texture_storage_2d<rgba16float, read>;\n" : ": texture_3d<f32>;\n");
+        if out.sampler_parameter != null {
+            ok &&= shader_text(text, "@group(") && host_json_unsigned(text, convert(u64, out.sampler_group))
+                && shader_text(text, ") @binding(") && host_json_unsigned(text, convert(u64, out.sampler_binding))
+                && shader_text(text, ") var sampler_") && shader_text(text, name) && shader_text(text, ": sampler;\n");
+        }
     }
     if compute || uniform_color {
         ok = shader_text(text, "@group(") && host_json_unsigned(text, out.indexed == null ? 0 : convert(u64, out.indexed.group))

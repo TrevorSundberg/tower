@@ -29,6 +29,7 @@ library/graphics/draw_arguments.tower
 library/graphics/flat_location.tower
 library/graphics/fragment_color.tower
 library/graphics/storage_image.tower
+library/graphics/sampled_image.tower
 library/graphics/gpu.tower
 library/graphics/gpu_readback.tower
 library/graphics/graphics_shader_input.tower

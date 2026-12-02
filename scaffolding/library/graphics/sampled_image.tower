@@ -1,0 +1,13 @@
+import tower;
+import library.graphics.fragment_color;
+
+struct FilterableFloat3D {}
+struct FilteringSampler {}
+struct SamplerBinding { group: u32; binding: u32; }
+
+fn sampler_binding(group: u32, binding: u32): SamplerBinding {
+    return {group: group, binding: binding};
+}
+
+extern fn tower_shader_sampler_binding_v1(value: SamplerBinding*): void;
+extern fn sample_level_zero(image: FilterableFloat3D*, state: FilteringSampler*, u: f32, v: f32, w: f32, color: FragmentColor*): void;
