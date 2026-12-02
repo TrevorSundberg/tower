@@ -1,0 +1,57 @@
+# Checked ALLOCATE compute entry
+
+Tower source `26f7769f701d23a6242a2160d3e6f25af6742c0a` implements the resource interface and entry below. The algorithm follows Draw's shipping WGSL at release `06ea8951355614a640dbd156e695d18447255e31`. Draw's authored CPU input has a separate identity at `36c311c71c7663dbbbf4a02b4991efd2c4ad0f21`. [Typed entry](allocate.tower) · [Draw fixture provenance](../../../../docs/temporal-opcode-research-journal.md#draw-allocate-fixture-identity-and-replay)
+
+```tower
+[init(ComputeParameters){push_bytes: 128, uniform_group: 0, uniform_binding: 30,
+    storage_group: 0, storage_binding: 1, storage_offset: 0}]
+export fn allocate_effect_slot(frame: Frame*, words: u32*): void
+```
+
+`Frame` is a nominal record. The scalar members start at bytes 0, 4, 8 and 12. Time uses f32 at byte 4 and generation uses u32 at byte 12. The trailing 28 reserved words complete the 128-byte block. The driver resolves the attribute by its nominal witness, checks the record size and member types, and lowers reads through aliases of the first parameter. Vulkan receives the block through compute push constants starting at byte zero. WebGPU reads a 128-byte uniform buffer at group 0 binding 30. The field offsets used in both modules come from the checked record. Taking a writable field address fails. The profile supports scalar u32 and f32 field reads and fixed u32 array storage for reserved words.
+
+Bind the read/write storage range at an aligned arena base. The ordinary descriptor uses group 0 binding 1 and a member offset of zero. For compact storage set the attribute's binding to 951, set its byte offset to 126626256 and pass `--indexed-storage 0:951`. Include the prefix in the descriptor range. The shader addresses the control member relative to the bound arena. Both targets use a four-byte word stride. Within the 11,200-byte logical block, 128 header words precede 16 records of 120 words each, followed by 752 untouched words. Duration, start time and occupancy are record words 3, 115 and 117. Dispatch one workgroup. The changed path stores logical words 124 then 123. The equal path performs zero external stores.
+
+## Emit with the pinned compiler
+
+Use Linux x64 with Debian LLVM 19.1.7 and its dynamic dependencies. For SPIR-V use SPIRV-Tools with `bin/spirv-as`, `bin/spirv-dis` and `bin/spirv-val` below `SDK`. Run these commands from the Tower checkout with this delivery.
+
+```bash
+set -euo pipefail
+archive=distributions/26f7769f-linux-x64.tar.gz
+echo "243ca999fec98c61492daae0fa2463df38ad211cde728a43ed7b0a830a2da9b8  $archive" | sha256sum -c
+kit=$(mktemp -d)
+tar xzf "$archive" -C "$kit"
+(cd "$kit/linux-x64" && sha256sum -c SHA256SUMS)
+export TC="$kit/linux-x64/towerc" SDK=${VULKAN_SDK:-/usr}
+d=$PWD/scaffolding/examples/shader_compute/allocation
+catalog="$kit/linux-x64/share/tower/library/graphics/providers/catalog.tower"
+stage=(--emit shader --entry allocate_effect_slot --shader-stage compute --shader-asset words
+       --providers "$catalog" --indexed-storage 0:1 --jobs 1 --workgroup-size 1x1x1)
+"$TC" "$d/allocate.tower" "${stage[@]}" --target x86_64-pc-linux-gnu --api vulkan --shader-tools "$SDK" -o allocate.spv
+"$SDK/bin/spirv-val" --target-env vulkan1.1 allocate.spv
+"$TC" "$d/allocate.tower" "${stage[@]}" --target wasm32-unknown-unknown --webidl -o allocate.wgsl
+sha256sum allocate.spv allocate.wgsl
+```
+
+The compiler SHA-256 is `796a080e36c3c980b12b80119e93a7f64376a692af2dcf4dddc763bb5bb64b7a`. The development archive includes all 108 checksummed members, the provider catalog, and the build provenance. The ELF uses the standard LLVM 19 library search path. The normal source build uses `bash playground/scripts/build_linux_x64.sh NEW_DIRECTORY`. [Linux x64 development compiler](../../../../distributions/26f7769f-linux-x64.tar.gz)
+
+| Layout or edit | Vulkan 1.1 SPIR-V SHA-256 | Direct WGSL SHA-256 |
+| --- | --- | --- |
+| Ordinary | `1b6ead2de003c3d511fc41dd9808a2cafd8e534062dcfacb1d2476427d5bed33` | `0a30a0feecd2352ffb63f5f821b2a9f1e5f4dcc66e2098f5f3340d49f150c2c7` |
+| Compact | `0a8b97a42e05d314255930ad450f975a9cc1539bc00f3df7c7b8e6bc5889f71e` | `2363d3b6db7e31b730339651fb993daf7e5eec969439f33f34fbd131b5865dd8` |
+| Ordinary with multiplier 29 | `9e8e7fd141a90e6acda03dcb84076ffaa2b571a4d52a65fa054ab28864f0d5f3` | `088bbfe7168a301bdde38983f37996614d482d3dc1f5de085a8d65fb3b754d86` |
+
+## Replay and inspect
+
+Use LLVM FileCheck on PATH, Clang 19, Vulkan with synchronization validation, and the repository's Chromium/Playwright installation in `playground/node_modules`. Run the following in the same shell. Set `CC`, `VULKAN_LOADER`, `ATOMIC_LIBRARY` and `TOWER_SYSROOT` for a relocated native SDK.
+
+```bash
+export PATH=/usr/lib/llvm-19/bin:$PATH
+"$d/check.sh" "$kit/replay"
+"$d/diagnostics.sh" "$kit/negative"
+```
+
+The replay compares both modules at one and four frontend workers, validates all three SPIR-V modules and checks their store instructions and the WGSL branches. The device harnesses retain resources through the queue completion or fence, then compare the mapped storage and guards. Output includes the selected adapters and drivers. The independent packet expectations cover every slot. Ordinary and compact returned the guarded stream SHA-256 `555892fc97457b6bededa2e616460ae6b0c951a6ae6ddede86992b11d9c24b7a` for the 96 local cases. The positive source edit returned `232235775a39a5c0641d07704f7f4e385b46c05762130b17d437b8223d1366aa` on CPU, Vulkan and WebGPU. [Tower cases](cases.tower) · [Store checks](stores.check)
+
+For Draw's precomputed records, pass the path as the second argument to `check.sh`. The script checks the entire input digest and the expected guarded output digest. Draw owns the island integration and game-device comparison. This delivery exercised the locally generated cases.
