@@ -194314,3 +194314,28 @@ and archive SHA-256 `ec837b051d1e54ca9b01f4ffb58483ecb20c1d8c351b60371711a2a5cd3
 Host 10 could not complete TLS negotiation with the Jenkins job or the
 rendering progress endpoint. A matching successful main build and hosted
 archive remain unverified.
+### Indexed Metal preparation with SPIR-V tools on PATH
+
+The indexed Metal producer calls Tower with a shader SDK root. From a
+Debian 12 x64 checkout of `0aa889b5fe41a90ffeaf7a63e1cbfe7d07d072bc`,
+I put the three verified Bookworm SPIRV-Tools commands on PATH outside
+`/usr` and left `SPIRV_SDK` unset. The old Linux release setup found
+the commands. The ordinary shader request from `prepare_indexed.sh`
+then exited 1 on the missing `/usr/bin/spirv-as` and `/usr/bin/spirv-val`.
+Fleet's successful Metal preflight on its configured executor covers
+a different installation layout.
+
+When a Metal handoff has no explicit SDK and the default installation is
+incomplete, the release script now links the three PATH executables into
+the job's scratch directory. With the assembler in one PATH directory and
+the validator and disassembler in another, two consecutive requests for
+both layouts succeeded without a download. The pinned `0323b8ae` compiler
+produced byte-identical SPIR-V, manifests and disassemblies against an
+explicit SDK. Both modules passed Vulkan 1.1 validation. The decorations
+matched set 3 binding 23 and set 1 binding 7. Their respective module hashes
+were `975577b098f1afadc35300f793a458c53132dbb4131a501336da3e52c4bc0622`
+and `966a47ee7116a73520a71e0454f9359ec2f482477aaa2bb062c4ec06eeca3613`.
+An explicitly supplied invalid SDK still failed, and a valid explicit SDK
+required zero scratch links. These checks cover Linux shader preparation.
+The change does not touch native compilation, numerical behavior, or Apple
+device execution.

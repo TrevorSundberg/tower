@@ -21,4 +21,15 @@ stage_spirv_tools() {
         export PATH="$tool_path"
         export SPIRV_SDK=${SPIRV_SDK:-"$root/usr"}
     fi
+    # The indexed Metal producer passes an SDK root to the compiler.
+    if [[ $variant == metal && -z ${SPIRV_SDK:-} ]] &&
+        [[ ! -x /usr/bin/spirv-as || ! -x /usr/bin/spirv-val || ! -x /usr/bin/spirv-dis ]]; then
+        local tool executable
+        mkdir -p "$root/metal-sdk/bin"
+        for tool in spirv-as spirv-val spirv-dis; do
+            executable=$(type -P "$tool")
+            ln -sfn -- "$(realpath -- "$executable")" "$root/metal-sdk/bin/$tool"
+        done
+        export SPIRV_SDK="$root/metal-sdk"
+    fi
 }
