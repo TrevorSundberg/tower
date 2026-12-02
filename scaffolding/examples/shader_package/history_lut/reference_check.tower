@@ -1,0 +1,28 @@
+import tower;
+import examples.shader_package.grading.reference;
+import history_inputs;
+
+export fn input_channel(parity: u32, x: u32, channel: u32): f32 {
+    return convert(f32, half_value(convert(u16, history_word(parity, x, channel))));
+}
+
+export fn cpu_sample(lut: u16*, u: f32, v: f32, w: f32, linear: bool, channel: i32): f64 {
+    if channel == 3 { return 1.0; }
+    return sample_channel(lut, convert(f64, u), convert(f64, v), convert(f64, w), linear, channel);
+}
+
+export fn ideal_byte(value: f64, channel: i32): u32 { return attachment_code(value, channel); }
+
+export fn channel_matches(ideal: f64, actual: f32, stored: u32, channel: i32,
+    linear: bool, edited: bool, depth: f32): bool {
+    if channel == 3 { return actual == 1.0 && stored == 255; }
+    var difference = convert(f64, actual) - ideal;
+    var limit: f64 = linear ? 0.00048828125 : 0.0;
+    if !(difference >= -limit && difference <= limit) { return false; }
+    var code = attachment_code(ideal, channel);
+    if stored == code { return true; }
+    // Known one-code hardware sRGB differences for Draw's (190,186) input.
+    if depth != 8156.0 { return false; }
+    if !edited && !linear && channel == 0 { return stored + 1 == code; }
+    return edited && linear && channel == 1 && stored == code + 1;
+}

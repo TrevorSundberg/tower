@@ -1,0 +1,22 @@
+import tower;
+import .grid.packet;
+import library.graphics.word_grid;
+
+// Construct the CPU permutation by swapping two complete half-tile rows.
+// The input generator is shared with the checked word grid.
+fn exchange_reference(packet: GridPacket*): void {
+    grid_packet(packet, false);
+    var edge = convert(usize, TiledWordEdge);
+    var half = edge / 2;
+    for (var top: usize = 0; top < GridHeight; top += edge) {
+        for (var y: usize = top; y < top + half; y++) {
+            for (var x: usize = 0; x < GridWidth; x++) {
+                var a = y * GridWidth + x;
+                var b = a + half * GridWidth;
+                var upper = packet.words[a];
+                packet.words[a] = packet.words[b];
+                packet.words[b] = upper;
+            }
+        }
+    }
+}

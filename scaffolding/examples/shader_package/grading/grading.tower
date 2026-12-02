@@ -1,0 +1,18 @@
+import tower;
+import library.graphics.storage_image;
+import library.graphics.sampled_image;
+import library.graphics.fragment_color;
+
+[image_binding(0, 298)]
+[sampler_binding(0, 806)]
+export fn grade(x: u32, y: u32, image: FilterableFloat3D*, state: FilteringSampler*, color: FragmentColor*): void {
+    sample_level_zero(image, state, 0.45973777770996094, 0.46869713068008423, 0.4922831356525421, color);
+    return;
+}
+
+[image_binding(0, 17)]
+[sampler_binding(0, 3)]
+export fn edited(x: u32, y: u32, image: FilterableFloat3D*, state: FilteringSampler*, color: FragmentColor*): void {
+    sample_level_zero(image, state, 0.4268325558, 0.4963053471, 0.5373731382, color);
+    return;
+}
