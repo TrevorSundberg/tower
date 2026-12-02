@@ -169,7 +169,18 @@ test('cancelling a shared-device session drains its submit and leaves the caller
       else delete globalThis[type.name];
     });
   }
-  const session = await openBorrowedGraphics(new GPUDevice());
+  const wgsl = '// π';
+  const encoded = new TextEncoder().encode(wgsl);
+  const session = await openBorrowedGraphics(new GPUDevice(), [
+    {path:'color.tower',symbol:'color',stage:'fragment',copyBytes:true,wgsl},
+  ]);
+  const copy = session.imports.tower_shader_color;
+  const memory = new Uint8Array(encoded.length + 2).fill(0xa5);
+  const ctx = {memory:() => memory};
+  assert.equal(copy(ctx,0,0),encoded.length);
+  assert.throws(() => copy(ctx,1,encoded.length-1),/exceeds guest buffer/);
+  assert.equal(copy(ctx,1,encoded.length),encoded.length);
+  assert.deepEqual([...memory],[0xa5,...encoded,0xa5]);
   const buffer = new GPUBuffer(), handle = session.borrow(buffer);
   const api = session.imports;
   const dev = api.browser_device.wasm(), queue = api.webgpu_device_queue.wasm(dev);
@@ -180,6 +191,7 @@ test('cancelling a shared-device session drains its submit and leaves the caller
   api.webgpu_queue_submit.wasm(queue,api.webgpu_encoder_finish.wasm(enc));
   // Failure before capture. No later queue wait should include other submits.
   const finish = session.finish(false);
+  assert.throws(() => copy(ctx,1,encoded.length), /closed/);
   assert.throws(() => session.borrow(buffer), /closed/);
   assert.throws(() => api.browser_device.wasm(), /closed/);
   await setImmediate();

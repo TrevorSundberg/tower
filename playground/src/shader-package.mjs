@@ -82,7 +82,7 @@ async function verifyModule(project, {path, stages}, asset, registry, whole) {
       await textDigest(asset.wgsl) !== asset.sha256) return;
   const varyings = registry.varyings?.[key];
   return {path, wgsl:asset.wgsl, ...(varyings && {varyings}), ...(symbol && {
-    symbol, reads:asset.reads, artifact:{path, stages, reads:asset.reads, compilerSha256,
+    symbol, stage:stages[0].stage, reads:asset.reads, artifact:{path, stages, reads:asset.reads, compilerSha256,
       sourceSha256, key, wgsl:asset.wgsl, sha256:asset.sha256},
   })};
 }

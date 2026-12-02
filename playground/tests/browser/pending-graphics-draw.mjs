@@ -77,6 +77,17 @@ export function traceAdapter() {
       ({entry:s.entryPoint, wgsl:codes.get(s.module)}));
     return result;
   };
+  const compute = GPUDevice.prototype.createComputePipeline;
+  GPUDevice.prototype.createComputePipeline = function(descriptor) {
+    const result = compute.call(this, descriptor);
+    if (importTrace) {
+      const {vendor, device, description, backend, driver, isFallbackAdapter} = this.adapterInfo;
+      adapter = {vendor, device, description, backend, driver, isFallbackAdapter};
+      const stage = descriptor.compute;
+      importTrace.pipeline = {entry:stage.entryPoint, wgsl:codes.get(stage.module)};
+    }
+    return result;
+  };
   const submit = GPUQueue.prototype.submit;
   GPUQueue.prototype.submit = function(...args) {
     ++submits;

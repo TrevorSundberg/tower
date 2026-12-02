@@ -1,0 +1,13 @@
+import tower;
+import .linked_words;
+import library.graphics.gpu;
+import library.graphics.word_grid;
+import library.graphics.shader_code;
+import library.graphics.vulkan.word_shader;
+
+fn linked_shader(commands: GpuFrame*, layout: IndexedWordStorage): GpuShader* {
+    var size: usize = 0;
+    var data = linked_words_bytes(&size);
+    var module: VulkanIndexedWordShader = {code: {data: data, size: size}, storage: layout};
+    return vk_gpu_indexed_shader_memory(commands, &module);
+}

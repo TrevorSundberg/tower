@@ -1,22 +1,22 @@
 import tower;
 import library.graphics.gpu;
-import library.graphics.providers.webgpu_browser as browser;
 import .shader_vertex_color.bound_position as vertex_stage;
 import .shader_indirect.shaders.bound_color as color_stage;
 
-extern fn webgpu_device_shader_module(device: browser.BrowserDevice*, data: u8*, size: usize): GpuShader*;
+extern fn browser_frame_error(message: u8*): void;
+extern fn browser_frame_shader_module(frame: GpuFrame*, data: u8*, size: usize): GpuShader*;
 
 // The selector reports the finalized byte length, then copies exactly that
 // many bytes. WebGPU consumes the bounded span before the allocation is freed.
 fn imported_module(frame: GpuFrame*, read_code: function(usize, u8*, usize)): GpuShader* {
     var size = read_code(null, 0);
-    if size == 0 { browser.browser_frame_error("Empty imported shader"); return null; }
+    if size == 0 { browser_frame_error("Empty imported shader"); return null; }
     var data = alloc(u8, size);
-    if data == null { browser.browser_frame_error("Cannot allocate imported shader"); return null; }
+    if data == null { browser_frame_error("Cannot allocate imported shader"); return null; }
     defer free(data);
-    if read_code(data, size) != size { browser.browser_frame_error("Incomplete imported shader"); return null; }
-    var shader = webgpu_device_shader_module(browser.browser_frame(frame).device, data, size);
-    if shader == null { browser.browser_frame_error("Invalid imported WebGPU shader"); }
+    if read_code(data, size) != size { browser_frame_error("Incomplete imported shader"); return null; }
+    var shader = browser_frame_shader_module(frame, data, size);
+    if shader == null { browser_frame_error("Invalid imported WebGPU shader"); }
     return shader;
 }
 

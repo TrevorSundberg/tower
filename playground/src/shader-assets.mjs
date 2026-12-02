@@ -37,7 +37,7 @@ export function shaderRequests(files, descriptor) {
     return descriptor.imports.map(({source, symbol, stage}) => {
       if (!files.some(f => f.path === source && f.path.endsWith('.tower')) ||
           typeof symbol !== 'string' || !/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(symbol) || names.has(symbol) ||
-          !['vertex','fragment'].includes(stage)) throw Error('Invalid graphics declaration in ' + source);
+          !['vertex','fragment','compute'].includes(stage)) throw Error('Invalid graphics declaration in ' + source);
       names.add(symbol);
       return {path:'tower_shader_' + symbol, stages:[{source, symbol, stage, deviceEntry:'main'}]};
     });
@@ -149,7 +149,7 @@ export function compileShaderAssets(backend, project, requests = shaderRequests(
         const input = byPath.get(spec.source);
         const {deviceEntry} = spec;
         backend.configureModules({entry:input.path});
-        const computeDeclaration = spec.stage === 'compute' && spec.symbol;
+        const computeDeclaration = spec.indexedStorage && spec.symbol;
         const identity = computeDeclaration ? 'compute declaration ' + spec.symbol : spec.stage + ' ' + (spec.symbol ?? spec.entry) + ' → ' + path + '/' + deviceEntry;
         let result;
         try { result = computeDeclaration ? backend.compileComputeSymbol(input.text, spec) : backend.compileShader(input.text, spec); }
@@ -166,8 +166,8 @@ export function compileShaderAssets(backend, project, requests = shaderRequests(
         if (result.varying !== undefined) varyings.push([deviceEntry,result.varying]);
       }
       const symbol = stages[0].symbol;
-      const reads = symbol && stages[0].stage !== 'compute' && [...new Set([stages[0].source, ...backend.dependencies()])].filter(p => byPath.has(p)).sort();
-      generated.push({path, ...(symbol && {symbol, reads}), wgsl:parts.join('\n'), ...(varyings.length && {varyings})});
+      const reads = symbol && [...new Set([stages[0].source, ...backend.dependencies()])].filter(p => byPath.has(p)).sort();
+      generated.push({path, ...(symbol && {symbol, stage:stages[0].stage, reads}), wgsl:parts.join('\n'), ...(varyings.length && {varyings})});
     }
   } finally { backend.configureModules({entry}); }
   return generated;

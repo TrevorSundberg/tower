@@ -102,7 +102,21 @@ export async function migrateStockGpuShaders(project, exampleSources) {
 const priorGraphicsSources = new Map([
   ['example:gpu_vertex_color', '0b02d4fec6020ef1dfe717e1da7e0150588a1a7de27274bb73b44c7b1f86a4ed'],
 ]);
-export async function refreshStockSources(project, files, shaderPackage) {
+export async function refreshStockSources(project, files, shaderPackage, builtins) {
+  if (project.id === 'example:gpu_compute' && shaderPackage?.imports && !project.shaderPackage?.request &&
+      !project.shaderPackage?.imports && project.files.length === 3 &&
+      globalThis.crypto?.subtle && await sourceDigest(project.files) === 'e1f6edde0e8ddc4f70f2f2f99767db55a8d9060e7786c3e7e8642822baf7820d') {
+    if (project.files.some(f => f.path === project.active) && !files.some(f => f.path === project.active))
+      project.active = files[0].path;
+    // The installed receipt includes the ordered library namespace. A previous
+    // stock installation can predate the compiled compute library.
+    if (builtins && Object.entries(project.builtins).every(([name,text]) =>
+        Object.hasOwn(builtins,name) && project.baseline?.[name] === text))
+      project.builtins = {...builtins};
+    project.files = files;
+    project.shaderPackage = structuredClone(shaderPackage);
+    return true;
+  }
   const prior = priorGraphicsSources.get(project.id);
   if (prior && shaderPackage?.imports && !project.shaderPackage?.imports && globalThis.crypto?.subtle &&
       await sourceDigest(project.files) === prior) {

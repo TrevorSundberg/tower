@@ -12,12 +12,16 @@ fn browser_compute_module(frame: GpuFrame*, code: BrowserWgslCode): GpuShader* {
 }
 
 fn browser_selected_compute(frame: GpuFrame*): GpuShader* {
-    var size = browser_compute_code(null, 0);
+    return browser_imported_compute(frame, browser_compute_code);
+}
+
+fn browser_imported_compute(frame: GpuFrame*, read_code: function(usize, u8*, usize)): GpuShader* {
+    var size = read_code(null, 0);
     if size == 0 { browser.browser_frame_error("Missing compiled compute declaration"); return null; }
     var data = alloc(u8, size);
     if data == null { browser.browser_frame_error("Cannot allocate compute code"); return null; }
     defer free(data);
-    if browser_compute_code(data, size) != size {
+    if read_code(data, size) != size {
         browser.browser_frame_error("Incomplete compute code");
         return null;
     }

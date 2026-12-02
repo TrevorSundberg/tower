@@ -67,8 +67,11 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
     if options.indexed_storage != null && (!package || !driver_same(options.shader_stage, "compute")) {
         driver_error("--indexed-storage requires --emit shader with --shader-stage compute", ""); return 1;
     }
-    if !package && (options.shader_asset != null || options.shader_tools != null) {
-        driver_error("--shader-asset and --shader-tools require --emit shader", ""); return 1;
+    if !package && options.shader_asset != null {
+        driver_error("--shader-asset requires --emit shader", ""); return 1;
+    }
+    if !package && options.shader_tools != null && (options.providers == null || driver_same(options.emit, "foundation")) {
+        driver_error("--shader-tools requires a shader package or an application provider catalog", ""); return 1;
     }
     if options.providers != null {
         var output = package || driver_same(options.emit, "object") || driver_same(options.emit, "exe")

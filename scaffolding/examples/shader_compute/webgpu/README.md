@@ -17,14 +17,15 @@ graphics worker can run the project. To select the dedicated worker, clear the
 three program execution targets. The ZIP contains source files only.
 
 Edit the multiplier from 17 to 19 in `transforms.tower` and execute again.
-The manifest selects its exported `mix_word`. The browser compiler emits WGSL
-for that function before the guest can submit. The application also calls
-`mix_word` on each input to prepare the expected bytes. The project's user
+The `selected_mix` selector returns the imported `kernel.mix_word`. The GPU
+compiler checks that declaration when its source changes. The CPU reference
+calls the same transform. The browser queries the verified UTF-8 payload size,
+copies that many bytes into guest memory, and passes the bounded span to WebGPU. The project's user
 interface, compiler worker and WebIDL calls use shared Playground JavaScript.
 
 ## Packet and completion
 
-`main.tower` owns storage creation, pipeline selection, group 0 binding 0,
+`word_batch.tower` owns storage creation, pipeline selection, group 0 binding 0,
 dispatch (9,1,1), the staging copy, the expectation and submit. The read/write
 binding starts at byte 256 and covers nine little-endian u32s (36 bytes).
 A one-invocation workgroup transforms each word. Both the storage allocation
@@ -66,8 +67,8 @@ cmp readback.bin original.cpu
 ```
 
 The CPU executable links the independent packet writer in `guarded_words.tower`
-with the same exported transform. The native guest is the browser application's
-ordinary entry linked to a headless Vulkan owner. The owner verifies the shader
+with the same exported transform. The native entry supplies its logical shader asset to the same
+`run_word_batch` application as the browser entry. The owner verifies the shader
 digest, selects device 0, runs synchronization validation and saves the mapped
 packet to `readback.bin`. It exits nonzero on a failed check.
 
@@ -104,6 +105,7 @@ mapped bytes, and compares the packets with the three native CPU files.
 node "$site/../webgpu_check.mjs" http://127.0.0.1:4173/ --catalog "$out"
 ```
 
-Stock and restored selections reuse the precompiled module. Each edit invokes
-the checked shader compiler once. Pass a source ZIP in place of `--catalog`
+Stock Execute uses the installed module. A successful edit replaces the saved
+module. Restoring the source recompiles it once, and opening the restored ZIP
+reuses the installed receipt. Pass a source ZIP in place of `--catalog`
 to exercise the Open path.
