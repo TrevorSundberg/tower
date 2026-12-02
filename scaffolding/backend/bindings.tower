@@ -114,6 +114,7 @@ extern fn LLVMBuildICmp(builder: void*, predicate: u32, left: void*, right: void
 enum LLVMFloatPredicate: u32 { False = 0, OEQ = 1, OGT = 2, OGE = 3, OLT = 4, OLE = 5, UNO = 8, UNE = 14 }
 extern fn LLVMBuildFCmp(builder: void*, predicate: LLVMFloatPredicate, left: void*, right: void*, name: u8*): void*;
 extern fn LLVMBuildUIToFP(builder: void*, value: void*, type: void*, name: u8*): void*;
+extern fn LLVMBuildSIToFP(builder: void*, value: void*, type: void*, name: u8*): void*;
 extern fn LLVMBuildFPCast(builder: void*, value: void*, type: void*, name: u8*): void*;
 extern fn LLVMBuildSelect(builder: void*, condition: void*, yes: void*, no: void*, name: u8*): void*;
 

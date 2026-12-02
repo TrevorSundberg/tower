@@ -80,7 +80,7 @@ journal for the vector direction and validation/publication receipts.
 
 The development driver built from this source defaults to `--float-lowering auto`.
 The [Linux x64 development compiler and probes](../distributions/tower-linux-x64-08668176.tar.gz)
-reproduce this behavior on both targets. Extract the archive, enter
+reproduce the addition, division and u32 conversions on both targets. Extract the archive, enter
 `tower-linux-x64` and run `sha256sum -c SHA256SUMS`. To inspect the
 default output for `(a + b) / convert(f32, span)` and its `f64` equivalent:
 
@@ -99,6 +99,7 @@ it selects these operations independently of the compiler host.
 | --- | --- | --- |
 | `f32` or `f64` addition and division | Constrained LLVM add or divide, followed by a canonical quiet NaN on an unordered result | LLVM add or divide with the same NaN selection |
 | `convert(f32, u32)` and `convert(f64, u32)` | Constrained unsigned conversion | LLVM unsigned conversion |
+| Signed i32 to f32, and i64 or u64 to f32 or f64 (current source) | Constrained signed or unsigned conversion | Signed or unsigned conversion directly to the destination width |
 | Other scalar operations | Existing reference lowering | Existing reference lowering |
 
 The accepted native triples are `x86_64-linux-gnu`, `x86_64-pc-linux-gnu`

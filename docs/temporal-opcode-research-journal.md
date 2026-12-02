@@ -180787,3 +180787,31 @@ incorrect Wasm MIME each produced the expected assertion and exit 1 in all
 three source versions. The final fixture manifest and all asset digests were
 checked again. This changes the Node/Chromium verifier only. Native sanitizer
 coverage and other Jenkins stages belong to their respective assignments.
+
+### Rounding integer conversions in ordinary GNU x64 and Wasm32 code
+
+Assignment `42aa2894-0dd4-4c42-bcfc-7d223efa0d6e` began at public main
+`c42c6cf4`. PRs 32 (`e76a08d3`), 33 (`ef8cc2fb`) and 58 (`5128d88e`)
+were separate tips. PR 65's changes to this file concern embedded data.
+The width-conversion archive and four requested members passed SHA-256
+verification. Its GNU environment and timing fixtures provided the harness.
+For the integer oracle a separate Tower caller passed exact decimal strings
+to glibc strtof and strtod with nearest-even rounding.
+
+The ordinary emitter now passes the signedness and original LLVM integer width
+to the conversion. For GNU x64 it uses the existing constrained operation
+scope. For Wasm32 it requests conversion directly into the destination width.
+The target and execution-profile admission and the explicit CLI modes retain
+their existing behavior. The [regression](../scaffolding/tests/f32_lowering_test.tower)
+includes signed extrema, odd and even ties, the high unsigned range and
+9223372586610589697. That last integer rounds to binary32 word 1593835521.
+After rounding through binary64 it would produce 1593835520.
+
+A separate Tower caller linked to the exported ABI agreed with all 77 fixed
+words on both targets for baseline, candidate default and explicit strict.
+Both default objects have empty undefined-symbol lists. Each Wasm function
+contains the corresponding signed or unsigned conversion. The x86 signed
+rows use cvtsi2ss or cvtsi2sd. The unsigned high-bit case shifts, preserves
+the dropped bit as sticky, converts with SSE and doubles in the destination
+width. For each export the GNU probe called fegetenv immediately after the
+call. All five restored every incoming MXCSR bit in all eight settings.
