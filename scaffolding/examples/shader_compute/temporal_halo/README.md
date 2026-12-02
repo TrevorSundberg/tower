@@ -8,6 +8,26 @@ The entry in `neighborhood.tower` dispatches 8×8×1 lanes. Lane i fills texel i
 
 The compiler accepts nested structured conditionals with unconditional barriers outside them. A conditional exit prevents any subsequent barrier. Loops, breaks and nonlocal jumps are outside this profile. Bounds on image coordinates and on subscripts are explicit in the shader. Both device views must have the same nonzero extent for this entry.
 
+## Working-color expressions in the 0fc04d68 kit
+
+To reproduce the accepted component read, replace the first `plane_load_zero` in [neighborhood.tower](neighborhood.tower) with these three lines. Keep the selector, tile declaration and workgroup size unchanged.
+
+```tower
+var src: Texel4;
+plane_load_zero(source, sx, sy, &src);
+texel_scale(&src, src.r, &tile.texels[lane]);
+```
+
+The kit emits both direct WGSL and Vulkan SPIR-V for this case. The following edits independently reproduce the limits on both targets.
+
+| Edit | Compiler result |
+| --- | --- |
+| Replace the scale factor with `src.r * 0.25`, `src.r + src.g` or `src.r / 2.0` | Each exits 1 with `smooth f32 vertex supports only binding copies`. The requested stage is compute. |
+| Insert `src.r = src.g;` immediately before `texel_scale` | Exits 1 with `unsupported Foundation statement`. |
+| Replace `ly * HaloEdge` in the calculation of `top` with `math.row(ly)`, where `import helpers as math;` binds `export fn row(y: u32): u32 { return y * 10; }` | Exits 1 with `unsupported Foundation expression`. Inlining `ly * 10` compiles. |
+
+These checks compare compiler acceptance. The stock fixture supplies the recorded device results below. The working-color transform also needs to carry effective depth in alpha when it writes the tile.
+
 ## Compile the checked example from this checkout
 
 The [Linux x86-64 compiler kit](../../../../distributions/tower-halo-0fc04d68-linux-x64.tar.gz) contains the compiler and resource tree built from `0fc04d686e68c67f10a2ffbcefd1b059f754808b`. From the repository root, set `SDK` to a Vulkan SDK containing SPIRV-Tools. These commands check the stock shader, comparison edit, resized workgroup storage, barrier diagnostics and preservation of the last successful output.
