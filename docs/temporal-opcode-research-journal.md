@@ -180879,3 +180879,70 @@ records device identity, completion and all 304 bytes for each case. The
 Jenkins node inventory returned HTTP 401 and the external worker inventory
 lists Windows. Previous Apple readbacks qualify only the named loader.
 This integration changes no tested runtime file or performance input.
+## Linux loopback deployment verifier on the 9cdf1b71 Pages tree
+
+Assignment `3ebfd49c-2197-56fc-8a87-84a3787043ba` compares the ordinary
+`npm run test:deployment --prefix playground` entry on host 2. The verifier
+source is d50355bed7ea0686f446a2bcf8e2e59f40221860. The freshly extracted
+Pages commit 9cdf1b716b9e6d0ca683aea7b6ee2140a9428d84 has Git tree
+317c2e3e9e4a5ad1ddc501c7184c843758fbae1c and identifies application source
+01a73896daea62051e6b90579cb38c84e3f97dee in its packaging commit.
+The older embedded kinmen-build.json describes a different archive.
+The manifest SHA-256 is
+`384bb18494738c0a666e0319f384f207d77537d17506b9df5ca28e93353ace83`.
+All 186 local manifest digests and all 188 extracted blob IDs match.
+The 186 HTTP checks include the manifest and omit the .nojekyll marker.
+
+The baseline (311ab80956f1169abaa0269ce4f9f0c253711a8f) first exited 1
+at Chromium launch after verifying the 186 responses. Its loader needed
+libnspr4.so from the existing Playwright sysroot. With that sysroot the
+baseline completed both emulations and the real Linux x64 selection.
+The supplied digest patch produced d0b6bc11847e5b7bcd623c7d040a0240de00052d.
+In a separate 43.57 s run of that blob with DEBUG=pw:api, browser launch
+through close occupied 42.36 s. The main desktop and Pixel contexts occupied
+18.66 and 20.46 s. The three fresh default-target contexts took 3.15 s
+combined. Per device, memory.tower was opened and automatically compiled
+twice with the same defaults, on either side of the imported archive run.
+After the archive download the select-and-wait sequence took about 0.84 s
+on desktop and 0.82 s on Pixel. The explicit cached re-execution measures a
+different condition. Backend status assertions also backed off to 500 ms
+between observations. The next comparison groups the memory checks and tests
+a bounded status polling interval.
+
+**Measured result.** The combined verifier (18febf89db4078ec1e02e87a375f6a3183e4cb60)
+keeps the explicit cached run on memory.tower after project ZIP reload/export,
+then switches directly to all five native targets. It checks for the successful
+backend status every 100 ms with the original 60 s deadline. All runs used
+one verifier on the same Intel Core Ultra 9 285K Linux x64 host, with CPU
+affinity 0–23, cgroup quota 11.52 CPUs and 85 GiB memory limit. Each run
+verified and pre-read the original assets before timing, then started fresh
+server/browser processes. Node 24.22.3, npm 11.19.1, locked Playwright 1.65.1
+and headless shell 159.0.8154.6 revision 1255 were constant. Extracting,
+checking and installing from the cached lockfile took 2.18 s separately.
+
+| Verifier | Wall seconds, three serial crossover blocks | Median CPU seconds, all descendants | Median largest process RSS (KiB) |
+| --- | --- | ---: | ---: |
+| Baseline A | 44.89, 43.37, 48.96 | 100.72 | 1,451,768 |
+| Supplied digest patch B | 45.18, 42.21, 41.77 | 101.10 | 1,452,524 |
+| Combined C | 38.32, 40.95, 39.79 | 95.54 | 1,456,940 |
+
+Block order was BAC, CAB, ABC. Linux child subreaping included Chromium's
+orphaned descendants. Combined median wall fell by 5.09 s (11.3%) from 44.89 s.
+It beat the baseline in all three blocks by 2.42–9.17 s. The digest patch
+alone crossed the baseline in both directions. Its successful path avoids
+557 hashes over 343,932,623 bytes. This host and three blocks establish neither
+the digest-only elapsed saving nor the full Jenkins build time.
+
+All nine crossover runs exited zero. They produced identical ordered records
+for 114,687,595 served bytes, five shader packages with six modules and identical
+desktop, Pixel 7 and real Linux x64 results after excluding the ephemeral
+loopback URL. Each device exercised a project ZIP import/export, cached
+execution, completion, diagnostics and real downloads. All sixteen saved C,
+Roku and native artifacts matched byte for byte. All thirty PNGs had matching
+names and headers. Fifteen PNG hashes varied even between two baseline runs.
+Reports and file hashes were compared independently of screenshots.
+A same-size served-byte substitution, a bad local manifest digest and an
+incorrect Wasm MIME each produced the expected assertion and exit 1 in all
+three source versions. The final fixture manifest and all asset digests were
+checked again. This changes the Node/Chromium verifier only. Native sanitizer
+coverage and other Jenkins stages belong to their respective assignments.
