@@ -12,6 +12,7 @@ import .compiler.interpreter_context_types;
 import .compiler.foundation_types;
 import .compiler.foundation_tags;
 import .backend.spirv_compute;
+import .backend.wgsl;
 import .backend.codegen_types;
 import .library.bytes_types;
 import .library.bytes_interface;
@@ -35,9 +36,11 @@ fn driver_shader_artifact(request: DriverRequest*, program: SemanticProgram*, se
     var size = &sem_get(accessor.parameters.data[0]).type;
     if size.scalar != SUSize || size.pointers != 1 { return "Target artifact accessor requires a usize* length"; }
     var options = request.options;
-    if request.provider_path.data == null || !backend_x64_gnu_target(options.target)
-        || !driver_same(request.provider_path.data + shader_basename(request.provider_path.data), "vulkan.tower") {
-        return "Shader artifact requires the x86-64 Linux GNU Vulkan provider";
+    if request.provider_path.data == null { return "Shader artifact requires a selected provider"; }
+    var provider = request.provider_path.data + shader_basename(request.provider_path.data);
+    var browser = options.webidl && driver_same(options.target, "wasm32-unknown-unknown") && driver_same(provider, "webgpu_browser.tower");
+    if !browser && !(backend_x64_gnu_target(options.target) && driver_same(provider, "vulkan.tower")) {
+        return "Shader artifact requires the Linux x64 Vulkan or wasm32 WebIDL WebGPU provider";
     }
     var invocation: IMInvocation = default;
     defer interpreter_invocation_dispose(&invocation);
@@ -54,9 +57,15 @@ fn driver_shader_artifact(request: DriverRequest*, program: SemanticProgram*, se
     var local = driver_word_workgroup(options);
     var offset = selected.start;
     var graphics: PackageGraphicsInterface = default;
-    error = emit_bound_word_shader(program, selected, &assembly, stage, ShaderProfile.Vulkan,
-        &offset, null, local, indexed, &graphics);
+    var wgsl: WgslEntry = {name: "main", flip_y: stage == WordShaderStage.Vertex, ..default};
+    error = emit_bound_word_shader(program, selected, &assembly, stage, browser ? ShaderProfile.WebGPU : ShaderProfile.Vulkan,
+        &offset, browser ? &wgsl : null, local, indexed, &graphics);
     if error != null {
+        if browser {
+            var input = &request.text[DriverSourceText];
+            driver_report(error, offset, input.data, input.length, options.source, request.modules);
+            return "Cannot lower the requested entry under the requested WebGPU shader profile";
+        }
         driver_message(2, "Vulkan ", stage == WordShaderStage.Compute ? "word" : stage == WordShaderStage.Vertex ? "vertex" : "fragment", false);
         driver_message(2, " shader entry ", sem_name(selected), false);
         driver_error(": ", error);
@@ -65,18 +74,25 @@ fn driver_shader_artifact(request: DriverRequest*, program: SemanticProgram*, se
     if stage != WordShaderStage.Compute && !graphics.position_only {
         return "Color target artifact requires a position-only vertex or RGBA fragment without varyings";
     }
-    if tools.assembler == null && !driver_shader_tools(request, ShaderArtifact.VulkanSpirv, tools) { return "Unavailable Vulkan artifact tools"; }
-    var path: ByteBuffer = default;
-    defer bytes_dispose(&path);
-    var output = options.output[0] == 0 ? driver_output_name(options.emit, false, false) : options.output;
-    if !driver_spirv_stage(output, &path) { return "Cannot stage Vulkan target artifact"; }
-    defer driver_platform_remove(path.data);
-    var data: ByteBuffer = default;
-    defer bytes_dispose(&data);
-    if driver_shader_binary(request, ShaderArtifact.VulkanSpirv, tools, &assembly, path.data) != 0
-        || !driver_read_file(path.data, &data) { return "Cannot finalize Vulkan target artifact"; }
-    if !backend_static_bytes(backend, reference.binding, data.data, data.length, ".tower.spirv", convert(u32, sizeof(u32))) {
-        return "Cannot install target artifact bytes (duplicate accessor, size or allocation failure)";
+    if browser {
+        if !driver_shader_tools(request, ShaderArtifact.BrowserWgsl, tools) { return "Invalid WebGPU artifact tools"; }
+        if !backend_static_bytes(backend, reference.binding, assembly.data, assembly.length, ".rodata.tower.wgsl", 1) {
+            return "Cannot install WGSL target artifact bytes (duplicate accessor, size or allocation failure)";
+        }
+    } else {
+        if tools.assembler == null && !driver_shader_tools(request, ShaderArtifact.VulkanSpirv, tools) { return "Unavailable Vulkan artifact tools"; }
+        var path: ByteBuffer = default;
+        defer bytes_dispose(&path);
+        var output = options.output[0] == 0 ? driver_output_name(options.emit, false, false) : options.output;
+        if !driver_spirv_stage(output, &path) { return "Cannot stage Vulkan target artifact"; }
+        defer driver_platform_remove(path.data);
+        var data: ByteBuffer = default;
+        defer bytes_dispose(&data);
+        if driver_shader_binary(request, ShaderArtifact.VulkanSpirv, tools, &assembly, path.data) != 0
+            || !driver_read_file(path.data, &data) { return "Cannot finalize Vulkan target artifact"; }
+        if !backend_static_bytes(backend, reference.binding, data.data, data.length, ".tower.spirv", convert(u32, sizeof(u32))) {
+            return "Cannot install target artifact bytes (duplicate accessor, size or allocation failure)";
+        }
     }
     if stage != WordShaderStage.Compute && !options.library && !backend_graphics_artifact_entry(backend, entry) {
         return "Cannot retain graphics artifact declaration";

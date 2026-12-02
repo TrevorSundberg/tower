@@ -197,3 +197,10 @@ In an ordinary application the two graphics requests alone require only
 the device definitions. A CPU call or runtime function value referring to
 either declaration retains its native body. Library builds retain exports.
 The indexed and scalar compute requests keep their existing CPU/export rules.
+
+The same indexed selector in a wasm32-unknown-unknown application with
+`--webidl --providers` selects the catalog's browser WebGPU provider.
+The driver lowers the bound declaration to WGSL and defines the accessor
+in the Wasm object. The module constructor borrows the exact UTF-8 range
+during its call. No external shader SDK is required for this target.
+[WebGPU application and readback](../scaffolding/examples/shader_compute/indexed/README.md#run-the-indexed-application-with-resident-wgsl)

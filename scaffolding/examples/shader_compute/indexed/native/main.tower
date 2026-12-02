@@ -1,12 +1,6 @@
 import tower;
-import library.graphics.indexed_word_artifact;
-import library.graphics.word_grid;
-import .words as kernels;
+import .draw_words;
 import linked;
+import .linked_words;
 
-fn storage(): IndexedWordStorage { return {group: 3, binding: 23}; }
-
-[indexed_word_artifact(storage(), linked_words_bytes)]
-fn selected_words(): function(void, u32*) { return kernels.scatter_words; }
-
-record_words(selected_words(), storage());
+record_words(selected_words(), storage(), linked_shader);

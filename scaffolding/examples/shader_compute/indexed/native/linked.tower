@@ -1,35 +1,13 @@
 import tower;
+import .linked_words;
 import library.graphics.gpu;
-import library.graphics.gpu_readback;
 import library.graphics.word_grid;
 import library.graphics.shader_code;
 import library.graphics.vulkan.word_shader;
 
-extern fn indexed_seed(): u32;
-extern fn linked_words_bytes(size: usize*): u8*;
-
-struct Packet { words: u32[4]; guards: u32[3]; }
-
-fn record_words(kernel: function(void, u32*), layout: IndexedWordStorage): void {
-    var input: Packet = {words: {11, 22, 33, 4294967280}, guards: {3735928559, 2779096485, 1515870810}};
-    input.words[3] = indexed_seed();
-    var reference = input;
-    kernel(&reference.words[0]);
-
-    var commands = gpu_begin_commands();
+fn linked_shader(commands: GpuFrame*, layout: IndexedWordStorage): GpuShader* {
     var size: usize = 0;
     var data = linked_words_bytes(&size);
     var module: VulkanIndexedWordShader = {code: {data: data, size: size}, storage: layout};
-    var shader = vk_gpu_indexed_shader_memory(commands, &module);
-    var pipeline = gpu_compute_pipeline(commands, shader, "main");
-    var storage = gpu_buffer(commands, GpuStorage | GpuCopySource, sizeof(Packet), bits(void*, &input));
-    var readback = gpu_buffer(commands, GpuCopyDestination | GpuMapRead, sizeof(Packet), null);
-    var pass = gpu_begin_compute(commands);
-    gpu_set_compute_pipeline(pass, pipeline);
-    gpu_bind_compute_buffer(pass, pipeline, layout.group, layout.binding, storage, 0, convert(u64, sizeof(decltype(input.words))));
-    gpu_dispatch(pass, 1, 1, 1);
-    gpu_end_compute(pass);
-    gpu_copy_buffer(commands, storage, 0, readback, 0, convert(u64, sizeof(Packet)));
-    gpu_expect_bytes(commands, readback, 0, bits(void*, &reference), sizeof(Packet));
-    gpu_submit(commands);
+    return vk_gpu_indexed_shader_memory(commands, &module);
 }

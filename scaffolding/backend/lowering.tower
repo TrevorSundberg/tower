@@ -1111,15 +1111,6 @@ export fn backend_lower(b: Backend*, root: void*, functions: void**, count: usiz
             LLVMSetLinkage(function, 8);
         }
         backend_abi(b, function, n, false);
-        if b.wasm {
-            if n.external {
-                backend_attribute(b, function, "wasm-import-module", "env");
-                backend_attribute(b, function, "wasm-import-name", name.data);
-            }
-            if n.exported {
-                backend_attribute(b, function, "wasm-export-name", name.data);
-            }
-        }
         if n.external && b.static_bytes.length != 0 {
             var bytes = backend_find(&b.static_bytes, functions[i]);
             if bytes != null {
@@ -1129,6 +1120,15 @@ export fn backend_lower(b: Backend*, root: void*, functions: void**, count: usiz
                 LLVMBuildStore(b.builder, LLVMConstInt(b.size_type, length, 0), LLVMGetParam(function, 0));
                 LLVMBuildRet(b.builder, bytes);
                 symbol.external = false;
+            }
+        }
+        if b.wasm {
+            if n.external && symbol.external {
+                backend_attribute(b, function, "wasm-import-module", "env");
+                backend_attribute(b, function, "wasm-import-name", name.data);
+            }
+            if n.exported {
+                backend_attribute(b, function, "wasm-export-name", name.data);
             }
         }
         symbol.name = name.data;

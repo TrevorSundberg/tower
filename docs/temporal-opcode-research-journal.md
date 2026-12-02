@@ -182156,3 +182156,150 @@ of `a580e70a`. The historical oracle and row-copy blobs verified against
 the earlier recorded SHA-256 values `eafff14f025e76b67a99b7f8e79a72fb89691d10034f496390b5e2fe4e456b66`
 and `18284e64a400afa23f2c8427d3cbdb5223a2a2d073e96960e6ee9d85d2ba763b`.
 The colored-column checks above use the independent PR 96 CPU oracles.
+### Ordinary WebGPU applications with a source-selected indexed word shader
+
+Rendering assignment `0dac9760-ad57-5b65-8330-ac7906ab476d` on host 10
+used public main `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90` and
+PR 94 at `56f3d36beb74c383aba0152bfd202f8eb2a047d7`. The supplied
+archive from assignment `f06b38a9-015c-57f2-a90b-684fae220e47` matched
+SHA-256 `c605e625e8ddd1dd9710b47a722e66fb0e80fbeec6c2c710725390dd3e475ae4`.
+All 268 inner inventory entries verified. It contains both CPU packets,
+the Linux readbacks for both layouts, SPIR-V, standalone WGSL and the
+previous compiler. The input manifest did not designate individual members.
+
+At source `e761f3cdc3ba60b58f8520381ad49d537ece0bd0`, the browser and
+Linux applications import the same selector for each layout. It returns
+`kernels.scatter_words` from the unchanged producer (file SHA-256
+`2a7400505c589c7e96a647e2d120231c627c7646c4119622e2c829fbb0676ce2`).
+The attribute supplies its bound byte accessor and the same typed coordinates
+used by the shared CPU and command recorder. The recorder invokes the actual
+selected function on the reference packet. During ordinary compilation the
+strict interpreter resolves the selector to a checked declaration. The driver
+passes that declaration, layout and the profile chosen from the application
+target and catalog provider to the existing word shader emitter.
+
+For wasm32-unknown-unknown with WebIDL, the compiler copies the emitted WGSL
+into LLVM-owned static data and defines the accessor with the target's
+32-bit length store. It omits Wasm import attributes for that definition.
+The browser consumer obtains the module through the selected provider's
+typed, bounded `BrowserWgslCode` constructor. It borrows the range through
+the synchronous WebIDL decode and module creation. The existing frame host
+retains its device resources through submission and completion.
+The Linux GNU x64 Vulkan provider keeps the SPIR-V assembler, validator,
+four-byte alignment and its separate nominal code type.
+
+**Hardware acceptance.** Debian 12 x86-64, Linux bootstrap
+`022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`,
+Debian LLVM/Clang 19.1.7, Tower-built Linux development driver
+`7ec2ded1bebd5fcfba47251cc8a70e7fd60fee816ef87bcc325d45bad8d4f2ab`.
+The browser build used the bundled Wasm runtime and Tower linker, with no
+external shader SDK. Chromium headless shell 159.0.8154.6 and Playwright
+1.65.1 selected Dawn Vulkan, NVIDIA GeForce RTX 4060 Ti, device 0x2803,
+driver `NVIDIA: 595.91.07 595.91.7.0`, fallback false. The host used the
+NVIDIA ICD and Vulkan loader 1.4.363 from SDK 1.4.363.1.
+
+| App | Wasm SHA-256 | WGSL bytes | SHA-256 passed to createShaderModule | Observed layout / setBindGroup / buffer binding |
+| --- | --- | ---: | --- | --- |
+| main | `6a05823c472280988aa9604667d1811265b951c185360d8ec03fc707d241b58d` | 354 | `c421dd9f113e80daff3db91193973a84985e3374f60e7bb25cf9c6722be5e9ec` | 3 / 3 / 23 |
+| alternate | `81cbf92de3be91c5a40424722abbdf02ff1ce14308407527cf44b1b346c4e2bc` | 353 | `4ef787b1fdee3471cca11f6f7ca8ee0b21faae6df4dab406367eb1751e6403bf` | 1 / 1 / 7 |
+
+Each final binary contained exactly one occurrence of its observed module.
+The unoptimized LLVM defines `linked_words_bytes`, stores the byte count
+and returns the address of the constant. The optimized Wasm inlines that
+accessor and passes the resident address (4194304) and length to the module
+import. The harness recorded the counted range from guest memory and compared
+it with the actual WebGPU descriptor. Each descriptor declared the listed
+group and binding. For each layout **and** each input, the device trace saw
+one bind of 16 bytes at offset zero, one 1×1×1 dispatch, one queue submission,
+completion, then one mapped 28-byte read with no shader messages. A matched
+`42109dece82f475fa1dd6d34fc120b201409f4be7a2c9f9ca36d0954814906d9`
+and B matched `888bcc640485c6b0f5f18f88b0c6decec2ad4a1b4403534da9c291a04a2a4b6e`.
+Both include the input at word 3 and guards DEADBEEF, A5A5A5A5, 5A5A5A5A.
+
+Renaming the producer alias reproduced the original Wasm. Changing the
+producer multiplier from 17 to 19 produced WGSL digest
+`3751a95c8741218ce4a412da0215c8bb91b792f8dbc9f810129020c1b054f755`.
+Both device packets matched the rebuilt edited CPU oracle and PR 94's
+independent edited references (`adfb943d…` and `95b97d3f…`). Selecting
+a second export carrying the edit while the original export remained
+present produced that same WGSL and both edited packets. A CPU-legal foreign
+operation was rejected in words.tower and the selector was reported separately.
+The ordinary Make recipe preserved the prior executable and depfile byte for
+byte. Restoring the sources reproduced stock. The no-optimization build and
+canonical Foundation replay also ran both packets. The replay reproduced the
+stock binary. Null, empty and wrapping spans were refused before any host
+call. Both the standalone consumer and the new provider rejected passing
+VulkanSpirvCode where BrowserWgslCode was required.
+
+Each independent private touch of the application entry, producer, selector,
+recorder, browser consumer, attribute, catalog, selected provider, nominal
+code type, compiler or Wasm link runtime rebuilt main.wasm once. The next
+`make -q main.wasm` succeeded. Touching the unused Vulkan provider kept
+it clean. The browser depfile includes neither SPIRV-Tools nor a native runtime.
+Supplying shader tools to the WebIDL request failed. The older explicit
+two-artifact build reproduced its archived Wasm, WGSL, SPIR-V and manifests
+and rejected malformed receipts. The saved-project request key and resident
+handle Node controls passed (four tests). These runs use no live editor cache.
+
+The final driver also produced the PR 94 644-byte Linux modules at both
+coordinates. Both native apps ran A and B on this host's physical RTX 4060 Ti,
+driver 595.91.07, UUID `fbac6a9277f67486b8c7d36cdb886099`. Each trace
+reported fence completion, zero validation warnings/errors and the same full
+packet digests as above. The scalar app reproduced the older compiler's SPIR-V,
+passed its 304-byte reference, rejected its shortened span before submission
+and passed the two-request Foundation replay.
+
+**Matched incremental compile cost.** One idle Ryzen 5 9600X (6 cores, 12
+threads), both host timing locks, one warm-up and five alternating warm pairs.
+Each invocation rebuilt the 3/23 application from equivalent frozen inputs.
+The previous compiler used the explicit WGSL producer, existing receipt
+packager and generated-data consumer. The ordinary request compiled the
+producer and app together. Both used the same recorder, CPU call, WebGPU
+constructor, WGSL and device-checked A/B outputs. Both wrote depfiles.
+Tool installation, the fixed native packager build and GPU execution were
+outside the timed region. The raw packet includes the two commands and samples.
+
+| Tower jobs / pinned CPUs | Path | Median wall / user / system seconds | Largest peak RSS KiB |
+| --- | --- | --- | ---: |
+| 1 / 2 | explicit browser package | 0.65 / 0.61 / 0.04 | 98936 |
+| 1 / 2 | ordinary application | 0.43 / 0.40 / 0.02 | 97600 |
+| 4 / 0–3 | explicit browser package | 0.69 / 0.66 / 0.04 | 103968 |
+| 4 / 0–3 | ordinary application | 0.44 / 0.42 / 0.02 | 102524 |
+
+The build retains one 354-byte payload in the 3/23 application. Its linked
+size fell from 6490 to 5675 bytes. Per-allocation grant counts were unmeasured.
+Linux LLVM bounds, ASan with leak detection and TSan instrumented the compiler
+driver, backend, host and worker transport. Each successful four-job run
+produced the stock Wasm byte for byte. The TSan startup attempts and link
+maps are retained separately. These checks cover the native producer and
+linker path; full Tower source-level UBSan and a GPU driver sanitizer were
+unavailable.
+
+**Reproduction.** The [application commands](../scaffolding/examples/shader_compute/indexed/README.md#run-the-indexed-application-with-resident-wgsl)
+build the compiler, both Wasm files and the CPU oracle and run the browser
+check. In the assignment archive, verify SHA256SUMS, unpack the PR 94 input in
+build/job/prior and use repro/env for the private SDK paths. From the worktree
+root run the following with the final source and the pinned tool versions.
+
+```bash
+source build/job/env
+playground/scripts/build_linux_x64.sh "$J/frozen"
+bash "$J/evidence/repro/browser"
+bash "$J/evidence/repro/edits"
+bash "$J/evidence/repro/inspect"
+bash "$J/evidence/repro/spans"
+bash "$J/evidence/repro/native-check"
+bash "$J/evidence/repro/scalar"
+bash "$J/evidence/repro/controls"
+bash "$J/evidence/repro/measure"
+playground/scripts/build_linux_x64.sh --edit ordinary compiler/units/driver_linux_x64.tower "$J/final" </dev/null
+bash "$J/evidence/repro/sanitize"
+```
+
+An initial graphics-stage helper import brought unrelated package code into
+the Foundation replay. Its formatted character literal failed to parse.
+Moving the typed compute adapter onto the selected provider removed that
+dependency and made the application round-trip. An early full-Chrome launch
+on host 10 returned no adapter. The hardware qualification used the matching
+headless shell and native Vulkan loader. The unoptimized Wasm additionally
+imports the ordinary Tower trap hook, supplied by the check harness.
