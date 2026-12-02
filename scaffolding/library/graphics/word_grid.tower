@@ -4,7 +4,10 @@ enum WordShaderStage: u32 { Compute, Fragment, Vertex }
 
 // Graphics package ABI selected from the checked export. Flat vertices use
 // vertex_index and instance_index with no application vertex buffers.
-struct PackageGraphicsInterface { flat_indices: bool; location: u32; }
+struct PackageGraphicsInterface {
+    flat_indices: bool; position_only: bool; location: u32;
+    image: bool; image_group: u32; image_binding: u32;
+}
 
 fn package_device_entry(stage: WordShaderStage, browser: bool, graphics: PackageGraphicsInterface): u8* {
     if browser && graphics.flat_indices { return stage == WordShaderStage.Vertex ? "vs" : "fs"; }

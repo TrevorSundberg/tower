@@ -1,0 +1,12 @@
+import tower;
+import library.graphics.storage_image;
+import library.graphics.fragment_color;
+
+[image_binding(2, 11)]
+export fn transpose(x: u32, y: u32, src: ReadOnlyRgba16Float2D*, result: FragmentColor*): void {
+    load_rgba16float_texel(src, y, x, result);
+    result.a = 0.25;
+    return;
+}
+
+export fn selected_transpose(): decltype(transpose) { return transpose; }

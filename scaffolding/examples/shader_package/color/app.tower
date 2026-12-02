@@ -1,0 +1,6 @@
+import tower;
+import examples.shader_package.resident_color as renderer;
+import vertex_input as vertex;
+import fragment_input as fragment;
+
+renderer.color_stages(vertex.package_input(), fragment.package_input());

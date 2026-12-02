@@ -27,6 +27,7 @@ fn browser_shader_input_error(input: GpuGraphicsShaderInput*): u8* {
     if input.stage != WordShaderStage.Vertex && input.stage != WordShaderStage.Fragment { return "Expected a WebGPU graphics stage"; }
     if input.data == null || input.capacity > ~bits(usize, input.data) || input.offset > input.capacity
         || input.size == 0 || input.size > input.capacity - input.offset { return "Invalid WebGPU shader byte span"; }
+    if input.graphics.position_only && input.graphics.flat_indices { return "Conflicting graphics interfaces"; }
     if !input.graphics.flat_indices && input.graphics.location != 0 { return "Perspective varying must use location zero"; }
     var entry = package_device_entry(input.stage, true, input.graphics);
     if input.device_entry == null { return "Missing WebGPU device entry"; }
@@ -58,7 +59,7 @@ fn browser_request_replacement(slot: BrowserPipelineSlot*, frame: GpuFrame*, ver
     error = browser_shader_input_error(fragment);
     if error != null { return error; }
     if vertex.stage != WordShaderStage.Vertex || fragment.stage != WordShaderStage.Fragment { return "Wrong WebGPU graphics stage"; }
-    if vertex.graphics.flat_indices != fragment.graphics.flat_indices || vertex.graphics.location != fragment.graphics.location {
+    if vertex.graphics.position_only != fragment.graphics.position_only || vertex.graphics.flat_indices != fragment.graphics.flat_indices || vertex.graphics.location != fragment.graphics.location {
         return "Incompatible vertex output and fragment input varying";
     }
     var f = browser.browser_frame(frame);
