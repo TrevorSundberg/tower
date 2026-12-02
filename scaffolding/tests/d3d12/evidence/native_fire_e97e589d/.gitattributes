@@ -1,0 +1,3 @@
+*.rgba binary
+*.zip binary
+*.txt text eol=lf

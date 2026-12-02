@@ -184748,3 +184748,15 @@ The rendering manager verified all 140 checksums in the Linux handoff for assign
 For the CPU comparison, the manager used the existing Tower functions `window_weights` and `perspective_ratio` from `scaffolding/examples/shader_vertex_color` at `64b96bfa`. The fixture uses a 64×32 RGBA8 target and the original second-vertex red value 0.5 in both variants. At each pixel center, clear uncovered pixels to `11 22 33 ff`. For a covered pixel take the ratio `n/d` returned by `perspective_ratio(b, c, sum, 2)`. Set the red byte to integer `(q*n + 2*d)/(4*d)`, green and blue to zero, and alpha to 255. Use `q=4` for stock and restored and `q=3` for the fragment edit. This keeps the scaling before the sole rounding operation. The manager compiled this reference with the checked-in Linux bootstrap for `wasm32-unknown-unknown`, one worker, and ran the exported function on the CPU.
 
 Direct `cmp` on the extracted files in the Windows archive found exact agreement over all 8,192 bytes for the two stock controls and the two edited controls, the three embedded readbacks, and their respective CPU images. The edited CPU SHA-256 is `e913ff315a3419bcfed217394af541d5bd6400fe68668b04370896a1120a185d`. The stock CPU SHA-256 is `b612a59bbe15625b8831926db93823e517f118a2dac45e64e3b1f2ceeb9c47ed`. These also match the earlier WARP reference digests recorded under “Native D3D12 perspective readback and shader package”. The identical Intel images across all three shader loading paths isolate the observed cross-adapter differences from the choice of shader loading path in this test. Their exact comparison against the RTX frames still fails at the six stock and four edited red bytes recorded above. This review reused the original captures and added no performance measurements.
+### PR 54 fire on native Windows D3D12 hardware
+
+Rendering assignment e97e589d-6585-4a4a-8186-520535ee5e7e. The original
+PE from the checksummed PR 54 bundle at 6697338e95bdd03fe6f2cdfc84e302b66a0c38c4
+selected Intel(R) Graphics (8086:7D67, driver 32.0.101.9175). Stock and
+edit in single and split draw modes each completed fence 1 and matched
+all 1024 CPU-oracle bytes. Stock and edit differed at every pixel. All
+five runs rejected the TEXCOORD0 replacement. The stock wrong-Y control
+completed readback and rejected 768 differing bytes with exit 1. The
+[retained evidence](../scaffolding/tests/d3d12/evidence/native_fire_e97e589d/README.md)
+records commands, input and output checksums, logs and complete captures.
+This assignment produced evidence only.
