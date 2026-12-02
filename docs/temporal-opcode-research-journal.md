@@ -180910,3 +180910,78 @@ version published. The independent native execution jobs remain with their
 platform owners. The full Jenkins gate is separate from this release-stanza
 exercise. The PR 16 status links to failed pull-request/23 at `4559de14`.
 The console returned HTTP 401 and the PR and commit had no operator excerpt.
+
+### Overlapping the two Linux release producers
+
+The distributed compiler manager assigned host 11 to time the handoff after
+the native CLI and IDE reactor are available (assignment
+`17ea8859-45ef-41f7-914d-a194df8b820e`). PR 37 at `a92bb904` reported
+47.67 s for this stage. The four-core trials used `f4aa4241`, combining that
+source with the assigned main `c42c6cf4`. The deployment verifier and journal
+were the only differences from PR 37. The native distribution and IDE reactor
+came from its checksummed evidence. The accepted CLI SHA-256 was
+`102ee0a2e5293f08d135168daae483f4bbfba23442980d6c2f232da9d2162ccb`
+and the reactor was
+`22d4e953338bce90d28ad6ac9900a3c3bec83c150ed79ae0f6d5f3d18bbd212b`.
+A local Git fetch of `f7545d65` supplied the pinned emitter and seven target
+files. All eight blob IDs matched the PR 37 inventory.
+
+The Mach-O producer verifies the bootstrap and configures a new private
+Ninja tree. Three build steps create the runtime binder, bound IR and host
+object. It compiles the driver there, runs four matrix cases and produces
+six CLI images. The emitter producer extracts the release into its own
+directory, runs one Node test file and writes 12 images there. Both read
+the source tree. Neither producer builds into the other arm's cache. The
+installed compiler and reactor stay read-only. The four-worker assertions,
+LLD and Node can use threads inside an individual command. In the serial
+calibration we observed up to 11 threads in one towerc process and 11 in a
+Node process. Every process in a measured invocation shared the same CPU mask.
+
+Implementation `6eb85db6` starts the published emitter alongside the
+foreground Mach-O command when the build budget is at least two. It joins
+the emitter before archive validation. Exit cleanup waits for outstanding
+work before removing its inputs. At one build job the original serial
+order ran in 45.57 s. Its timestamps put the start of the emitter 13 ms
+after the Mach-O producer completed.
+
+| CPUs and schedule, in run order | Mach-O s | Emitter s | Stage wall s | User s | System s | Sampled family peak KiB | Peak processes / threads |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 serial | 32.73 | 13.16 | 46.37 | 45.70 | 10.37 | 548876 | 9 / 22 |
+| 4 overlap | 31.36 | 14.00 | 31.81 | 43.35 | 8.88 | 765392 | 13 / 32 |
+| 4 overlap | 31.75 | 13.58 | 32.25 | 43.44 | 8.83 | 826636 | 13 / 32 |
+| 4 serial | 33.08 | 13.44 | 47.11 | 46.17 | 10.54 | 618264 | 9 / 22 |
+| 2 serial | 29.70 | 14.64 | 44.74 | 40.76 | 8.78 | 581448 | 9 / 22 |
+| 2 overlap | 32.91 | 18.13 | 33.29 | 39.72 | 8.56 | 718844 | 13 / 28 |
+
+The Xeon E5-2676 v3 has 12 cores, 24 hardware threads, a cgroup quota of
+11.52 CPUs and a 42.5 GiB memory limit. Tests held the host timing locks
+on an otherwise idle Debian 12 worker using PR 37's PRoot environment,
+LLVM/LLD 19.1.7 and Node 24.22.3. The command was
+`bash playground/scripts/check-linux-linkers.sh --accepted CLI_SHA IDE_SHA`.
+Each comparison set TOWER_BUILD_JOBS to its CPU count. Both schedules had
+the same affinity (0–3 or 0–1), warm tools and files, fresh per-arm scratch
+and local release objects. The four-core trials followed a calibration and
+all compared against an existing publication. In the two-core pair the first
+run created the publication. Bash timed the complete handoff including
+verification. Process counts, thread counts and sums of resident memory were
+sampled in its session about every 90 ms. Peaks can miss short-lived activity
+and RSS counts shared pages in each process.
+
+The four-core stage saved 14.7 s on average (31.5%). The highest observed
+overlap RSS was 807 MiB, 203 MiB above the highest serial observation.
+The two-core pair saved 11.4 s. These measurements exclude native and IDE
+prerequisite builds, downstream tests and network fetches.
+
+The four matched invocations and both two-core invocations passed. All
+14 matrix/CLI images and all 12 emitter images compared byte for byte to
+PR 37. The seven TAP selections and their outcomes matched with zero skips.
+With the emitter active, an existing Mach-O output directory caused exit 1.
+The emitter finished 13.33 s later. A release repository missing the pin
+caused the emitter to fail while the Mach-O arm was active. Mach-O finished
+32.36 s later and the parent returned 2. Each successful sibling archived
+its output before cleanup. Each failed run left the prior versioned archives
+and sidecars byte-identical and removed its private stage. Five malformed
+job budgets returned 2. The core/full caller, both leaf producers, test
+inventory and native consumer workflows match PR 37. Local validation
+covers this shell orchestration. Native execution and the full Jenkins
+gate have separate owners and receipts.
