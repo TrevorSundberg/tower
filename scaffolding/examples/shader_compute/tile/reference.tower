@@ -20,3 +20,16 @@ fn exchange_reference(packet: GridPacket*): void {
         }
     }
 }
+
+// The lane-XOR-one control exchanges adjacent columns within each row.
+fn exchange_adjacent_reference(packet: GridPacket*): void {
+    grid_packet(packet, false);
+    for (var row: usize = 0; row < GridHeight; row++) {
+        for (var x: usize = 0; x < GridWidth; x += 2) {
+            var left = row * GridWidth + x;
+            var first = packet.words[left];
+            packet.words[left] = packet.words[left + 1];
+            packet.words[left + 1] = first;
+        }
+    }
+}

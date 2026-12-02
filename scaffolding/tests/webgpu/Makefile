@@ -22,10 +22,10 @@ embed: $(src)/examples/shader_package/color/embed.tower $(TOWERC) $(rules)
 	$(TOWERC) $< $(common) --cc $(CC) --sysroot $(SYSROOT) --depfile embed.d -o $@
 
 vertex_input.tower fragment_input.tower: %_input.tower: %.wgsl %.wgsl.manifest embed
-	ARTIFACT=$< MANIFEST=$<.manifest ENTRY=indexed_$* OUTPUT=$@.tmp ./embed && mv $@.tmp $@
+	ARTIFACT=$< MANIFEST=$<.manifest OUTPUT=$@.tmp ./embed && mv $@.tmp $@
 
 vertex_native.tower fragment_native.tower: %_native.tower: %.spv %.spv.manifest embed
-	EMBED_SPIRV=1 ARTIFACT=$< MANIFEST=$<.manifest ENTRY=indexed_$* OUTPUT=$@.tmp ./embed && mv $@.tmp $@
+	EMBED_SPIRV=1 ARTIFACT=$< MANIFEST=$<.manifest OUTPUT=$@.tmp ./embed && mv $@.tmp $@
 
 caller_indexed.tower: $(here)caller_indexed.tower
 	cp $< $@
@@ -34,6 +34,8 @@ caller.wasm: caller_indexed.tower vertex_input.tower $(TOWERC) $(rules)
 	$(TOWERC) $< $(common) $(web) --depfile caller.d -o $@
 
 .DELETE_ON_ERROR:
+# The package driver stages checked outputs. Keep every accepted peer when a grouped recipe rejects an edit.
+.PRECIOUS: vertex.wgsl vertex.wgsl.manifest vertex.spv vertex.spv.manifest fragment.wgsl fragment.wgsl.manifest fragment.spv fragment.spv.manifest
 -include vertex.wgsl.d vertex.spv.d embed.d caller.d
 
 

@@ -5,6 +5,11 @@ import library.graphics.word_grid;
 import packet;
 
 fn dispatch_grid(input: GridPacket*, reference: GridPacket*): void {
+    dispatch_named_grid("webgpu/mix_word", input, reference);
+}
+
+// An editable shader can change every payload word. Its guards stay fixed.
+fn dispatch_named_grid(asset: u8*, input: GridPacket*, reference: GridPacket*): void {
     var local: WordWorkgroup = {TiledWordEdge, TiledWordEdge, 1};
     var groups: WordWorkgroup = {convert(u32, GridWidth) / local.x, convert(u32, GridHeight) / local.y, 1};
     var bytes = convert(u64, sizeof(decltype(input.words)));
@@ -12,7 +17,7 @@ fn dispatch_grid(input: GridPacket*, reference: GridPacket*): void {
     if error != null { trap(error, 0); }
 
     var commands = gpu_begin_commands();
-    var shader = gpu_shader(commands, "webgpu/mix_word");
+    var shader = gpu_shader(commands, asset);
     var pipeline = gpu_compute_pipeline(commands, shader, "main");
     var storage = gpu_buffer(commands, GpuStorage | GpuCopySource, sizeof(GridPacket), bits(void*, input));
     var readback = gpu_buffer(commands, GpuMapRead | GpuCopyDestination, sizeof(GridPacket), null);
@@ -22,6 +27,11 @@ fn dispatch_grid(input: GridPacket*, reference: GridPacket*): void {
     gpu_dispatch(pass, groups.x, groups.y, groups.z);
     gpu_end_compute(pass);
     gpu_copy_buffer(commands, storage, 0, readback, 0, convert(u64, sizeof(GridPacket)));
-    gpu_expect_bytes(commands, readback, 0, bits(void*, reference), sizeof(GridPacket));
+    if reference != null {
+        gpu_expect_bytes(commands, readback, 0, bits(void*, reference), sizeof(GridPacket));
+    } else {
+        gpu_expect_bytes(commands, readback, 0, bits(void*, &input.prefix[0]), sizeof(decltype(input.prefix)));
+        gpu_expect_bytes(commands, readback, convert(u64, sizeof(decltype(input.prefix))) + bytes, bits(void*, &input.suffix[0]), sizeof(decltype(input.suffix)));
+    }
     gpu_submit(commands);
 }

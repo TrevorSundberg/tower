@@ -8,9 +8,11 @@ import library.graphics.gpu as gpu;
 import library.graphics.indexed_indirect;
 import library.graphics.vulkan.bound_buffer;
 import library.graphics.vulkan.counted_abi;
+import library.graphics.vulkan.counted_pipeline;
 import library.graphics.vulkan.counted_record;
 import library.graphics.vulkan.presentation_device;
 import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.readback_mapping;
 import library.graphics.vulkan.readback_clear;
 import library.graphics.vulkan.readback_device;
 import library.graphics.vulkan.validation_instance;
@@ -32,6 +34,8 @@ fn save(extent: VkExtent2D, format: u32, bytes: u8*): bool {
     return format == VkRgba8Unorm && driver_write_file("device.rgba", bytes, convert(usize, extent.width * extent.height) * sizeof(u32));
 }
 
+fn save_record(size: usize, bytes: u8*): bool { return driver_write_file("device.args", bytes, size); }
+
 fn draw(): void {
     var frame = vk.gpu_begin_frame(2, 2, gpu.GpuRgba8Unorm);
     var v = vertex.stage_input();
@@ -39,6 +43,11 @@ fn draw(): void {
     var vs = vk.vk_gpu_shader_memory(frame, &v);
     var fs = vk.vk_gpu_shader_memory(frame, &f);
     var pipeline = vk.gpu_render_pipeline(frame, vs, v.device_entry, fs, f.device_entry, gpu.GpuTriangleList, null, 0);
+    var owner = bits(vk.VkGpuPipelineOwner*, pipeline);
+    vk.vk_gpu_require(owner.vertex == vk.vk_gpu_entry(vs, v.device_entry, VkVertexShader)
+        && owner.fragment == vk.vk_gpu_entry(fs, f.device_entry, VkFragmentShader), "pipeline changed stage modules");
+    vk.vk_gpu_require(driver_write_file("bound_vertex.spv", v.data + v.offset, v.size)
+        && driver_write_file("bound_fragment.spv", f.data + f.offset, f.size), "save selected shader bytes");
     var index: BoundBuffer = default;
     var bytes = sizeof(decltype(indices));
     vk.vk_gpu_require(vk_create_bound_buffer(&recording.memory, &index, convert(u64, bytes), IndexUsage, VkHostVisible,
@@ -57,6 +66,9 @@ fn draw(): void {
     vk.gpu_copy_buffer(frame, args, 0, stage, 0, convert(u64, size));
     vk.gpu_expect_bytes(frame, stage, 0, bits(void*, &record), size);
     vk.gpu_submit(frame);
+    var allocation = &recording.observations.owner.allocation;
+    vk.vk_gpu_require(vk_read_mapped(recording.device.device, allocation.memory, allocation.flags,
+        {map: "map completed indirect record", invalidate: "invalidate record", ..default}, size, save_record), "save indirect readback");
 }
 
 fn render(device: PresentDevice*): bool {

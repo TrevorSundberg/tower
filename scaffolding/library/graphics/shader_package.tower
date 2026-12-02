@@ -223,7 +223,7 @@ fn shader_package_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, siz
     }
     if !graphics.array_compute && graphics.image && (!graphics.position_only || stage != WordShaderStage.Fragment) { return false; }
     if graphics.position_only && (graphics.flat_indices || graphics.location != 0 || stage == WordShaderStage.Compute) { return false; }
-    if graphics.flat_rgb && (graphics.position_only || graphics.flat_indices || stage == WordShaderStage.Compute) { return false; }
+    if graphics.flat_rgb && (asset.format == ShaderArtifact.D3D12Dxil || graphics.position_only || graphics.flat_indices || stage == WordShaderStage.Compute) { return false; }
     if graphics.flat_indices && stage == WordShaderStage.Compute { return false; }
     if !word_workgroup_supported(local) { return false; }
     if local.y != ScalarWordEdge && (indexed != null || asset.format == ShaderArtifact.D3D12Dxil || stage != WordShaderStage.Compute) { return false; }

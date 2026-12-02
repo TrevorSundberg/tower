@@ -277,6 +277,27 @@ test('editable compiler reuses a converged object set and rejects a new shadowin
     const supportsLookup = ['frontend_modules_used_count','frontend_modules_used_name','frontend_object_spares',
       'frontend_object_trace_open','frontend_object_trace_reads','frontend_object_trace_close']
       .every(name => exports.has(name));
+    if (supportsLookup) {
+      const repeat = async (active,files,retained) => {
+        if (!retained) throw new Error('Missing verified objects for the added root');
+        const next = await build({...successor(active,8),buildWorkers:'4',files},retained);
+        if (next.error) throw new Error(next.error);
+        if (next.stats.timings.length || next.stats.objectHits !== recipe.units.length ||
+            next.linkStats.calls.length || !next.linkStats.verificationReused || !next.retained ||
+            JSON.stringify(next.hashes) !== JSON.stringify(active.hashes))
+          throw new Error('Exact root repeat lost its verified generation: '+JSON.stringify(next.stats));
+      };
+      await repeat(resource,[...batchFiles,root],resource.retained);
+      // Make the first serial unit read the edited root so the diagnostic
+      // finishes before another unit is dispatched.
+      const brokenRoot = {...root,text:'import missing_inside_edited_root;'};
+      const brokenFiles = requiring.map(file => file.path === recipe.units[0].entry
+        ? {...file,text:'import extra_resource;\n'+file.text} : file);
+      const broken = await build({...successor(valid,8),buildWorkers:'1',files:[...brokenFiles,brokenRoot]},valid.retained);
+      if (!broken.error?.includes('extra_resource.tower: Cannot read imported module: missing_inside_edited_root') ||
+          broken.modules || !broken.returnedInputs) throw new Error('Expected the edited root diagnostic: '+broken.error);
+      await repeat(valid,[...requiring,root],broken.returnedInputs);
+    }
     return {units:recipe.units.length,hashes:cold.hashes,misses,warm,supportsReads,supportsLookup,comment,batch,
       valid:{entries:valid.stats.timings.map(unit => unit.entry),links:valid.linkStats.calls,hashes:valid.hashes,
         verifiedEarlier:valid.linkStats.verificationReused},resourceEntries:resource.stats.timings.length,

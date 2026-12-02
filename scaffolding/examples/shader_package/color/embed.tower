@@ -34,19 +34,9 @@ fn wgsl_literal(out: ByteBuffer*, code: ByteBuffer*): bool {
 
 // Reconstruct the expected package receipt before embedding its bytes.
 fn embed(native: bool, path: u8*, manifest: u8*, entry: u8*, output: u8*): i32 {
-    if path == null || manifest == null || entry == null || output == null {
-        puts("expected ARTIFACT, MANIFEST, ENTRY and OUTPUT"); return 2;
+    if path == null || manifest == null || output == null {
+        puts("expected ARTIFACT, MANIFEST and OUTPUT"); return 2;
     }
-    var vertex = strcmp(entry, "vertex") == 0 || strcmp(entry, "indexed_vertex") == 0;
-    var rgb = strcmp(entry, "indexed_vertex") == 0 || strcmp(entry, "indexed_fragment") == 0;
-    if !rgb && !vertex && strcmp(entry, "columns") != 0 {
-        puts("unexpected color package entry"); return 1;
-    }
-    var asset: ShaderAsset = {format: ShaderArtifact.BrowserWgsl, target: "wasm32-unknown-unknown",
-        module: vertex ? "vertex" : "fragment", entry: entry};
-    if native { asset.format = ShaderArtifact.VulkanSpirv; asset.target = "x86_64-pc-linux-gnu"; }
-    var stage = vertex ? WordShaderStage.Vertex : WordShaderStage.Fragment;
-    var graphics: PackageGraphicsInterface = {position_only: !rgb, flat_rgb: rgb, ..default};
     var code: ByteBuffer = default;
     var receipt: ByteBuffer = default;
     var module: ByteBuffer = default;
@@ -56,10 +46,26 @@ fn embed(native: bool, path: u8*, manifest: u8*, entry: u8*, output: u8*): i32 {
     if !driver_read_file(path, &code) || !driver_read_file(manifest, &receipt) {
         puts("cannot read graphics shader package"); return 1;
     }
+    var vertex = strstr(receipt.data, "\nstage=vertex\n") != null;
+    var name = strstr(receipt.data, "\nentry=");
+    if name == null { puts("missing package entry"); return 1; }
+    name += strlen("\nentry=");
+    var end = strstr(name, "\n");
+    var selected: ByteBuffer = default;
+    defer bytes_dispose(&selected);
+    if end == null || !bytes_append(&selected, name, bits(usize, end) - bits(usize, name)) || !host_text_terminate(&selected) {
+        puts("invalid package entry"); return 1;
+    }
+    if entry != null && strcmp(entry, selected.data) != 0 { puts("unexpected color package entry"); return 1; }
+    var stage = vertex ? WordShaderStage.Vertex : WordShaderStage.Fragment;
+    var asset: ShaderAsset = {format: ShaderArtifact.BrowserWgsl, target: "wasm32-unknown-unknown",
+        module: vertex ? "vertex" : "fragment", entry: selected.data};
+    if native { asset.format = ShaderArtifact.VulkanSpirv; asset.target = "x86_64-pc-linux-gnu"; }
+    var prefix = vertex ? "\ninterface=out:position:vec4f,out:location" : "\ninterface=in:location";
+    var location = strstr(receipt.data, prefix);
+    var rgb = location != null;
+    var graphics: PackageGraphicsInterface = {position_only: !rgb, flat_rgb: rgb, ..default};
     if rgb {
-        var prefix = vertex ? "\ninterface=out:position:vec4f,out:location" : "\ninterface=in:location";
-        var location = strstr(receipt.data, prefix);
-        if location == null { puts("missing flat varying interface"); return 1; }
         location += strlen(prefix);
         if !shader_coordinate(&location, *":", &graphics.location) { puts("invalid flat varying location"); return 1; }
     }

@@ -64,7 +64,25 @@ if (( lanes > 1 )); then
   unset TOWER_CORE_CTEST_JOBS_FILE
 fi
 
+# The native lanes report their joined time above. Keep the rest of the release
+# visible in the Jenkins console even when it runs in a single Pipeline sh step.
+release_phase=
+phase_started=$SECONDS
+release_phase_boundary() {
+  local now=$SECONDS
+  if [[ -n $release_phase ]]; then
+    printf 'Release phase completed in %ds: %s\n' "$((now - phase_started))" "$release_phase"
+  fi
+  release_phase=${1:-}
+  phase_started=$now
+  if [[ -n $release_phase ]]; then
+    printf 'Starting release phase: %s\n' "$release_phase"
+  fi
+}
+
+release_phase_boundary 'language checks'
 bash playground/scripts/check-language-ci.sh
+release_phase_boundary 'hosted ELF'
 revision=$(git rev-parse --verify HEAD)
 ci_output="$repo/build/jenkins-checks"
 mkdir -p "$ci_output"
@@ -80,23 +98,31 @@ mkdir -p "$ci_output"
   (cd "$ci_output" && sha256sum --check "$artifact.sha256")
 )
 
+release_phase_boundary 'WASI setup and tests'
 sdk="${WASI_SDK_PATH:-$HOME/.cache/tower/wasi-sdk/wasi-sdk-34.0-x86_64-linux}"
 llvm_bin="$("${LLVM_CONFIG:-llvm-config-19}" --bindir)"
 llvm_lib="$("${LLVM_CONFIG:-llvm-config-19}" --libdir)"
 bash playground/scripts/setup-wasi.sh
 "${TOWER_TOOLS_BUILD:-$HOME/.cache/tower/tools}/bin/check_core" wasi "$repo" "${TOWER_HOST_WASI_TEST_BUILD:-$HOME/.cache/tower/host-wasi-tests}" "$bootstrap" "$sdk"
+release_phase_boundary 'bootstrap comparison'
 tools="$(bash playground/scripts/build-bootstrap.sh --tools verify_bootstrap_symbols)"
 "$tools/verify_bootstrap_symbols" --compare "$bootstrap" "$native/towerc" "$repo/scaffolding" "$native" "$llvm_bin/llvm-nm" "$repo/build/bootstrap-check" --jobs "$budget"
+release_phase_boundary 'IDE reactor and tests'
 bash playground/scripts/build-wasm.sh --ide-test-only
 native_sha=$(sha256sum "$native/towerc")
 reactor_sha=$(sha256sum build/browser-wasi/tower.wasm)
 npm ci --prefix playground
 TOWER_TEST_WASM="$repo/build/browser-wasi/tower.wasm" npm run test:ide --prefix playground
+release_phase_boundary 'linker handoffs'
 bash playground/scripts/check-linux-linkers.sh --accepted "${native_sha%% *}" "${reactor_sha%% *}"
 # The compiler project and the static site both consume build/browser-wasi.
+release_phase_boundary 'portable reactor'
 bash playground/scripts/build-wasm.sh --with-llvm -DTOWER_IDE_TESTS=OFF
+release_phase_boundary 'threaded reactor'
 TOWER_WORK_TESTS=ON bash playground/scripts/build-threads.sh
+release_phase_boundary 'LLVM reactors and compiler packaging'
 TOWER_BROWSER_CROSS=ON bash playground/scripts/build-llvm.sh
+release_phase_boundary 'native and target link checks'
 (cd build/linking && "$native/tower-driver-tests" --linking "$native/towerc" "$repo/scaffolding" \
   "$llvm_bin/clang" "$llvm_bin/llvm-ar" "$sdk/bin/wasm-ld" "$repo/build/linking/wasm-fixture.a" "$llvm_lib/libLLVM.so")
 tools="$(bash playground/scripts/build-bootstrap.sh --tools package_targets)"
@@ -105,17 +131,24 @@ mkdir -p build/target-checks
 (cd build/target-checks && "$native/tower-driver-tests" --target-packs "$native/towerc" "$repo/scaffolding" "$llvm_bin" "$repo/build/targets")
 (cd build/linking && "$native/tower-driver-tests" --windows-linking "$native/towerc" "$repo/scaffolding" \
   "$llvm_bin/clang" "$llvm_bin/llvm-ar" "$llvm_bin/lld-link" "${TOWER_KERNEL32:-$repo/build/targets/kernel32.lib}")
+release_phase_boundary 'browser installation'
 (cd playground && npx playwright install chromium)
 # The site build and the isolated packaging test run the same host program on
 # different inputs. Compile that program once for this frozen checkout.
+release_phase_boundary 'site packaging'
 packager=${TOWER_PLAYGROUND_ASSET_PACKAGER:-}
 if [[ -z $packager ]]; then
   tools="$(bash playground/scripts/build-bootstrap.sh --tools package_playground_assets)"
   packager="$tools/package_playground_assets"
 fi
 TOWER_PLAYGROUND_ASSET_PACKAGER="$packager" TOWER_REQUIRE_THREADS=1 TOWER_REQUIRE_BACKENDS=1 npm run build --prefix playground
+release_phase_boundary 'Node tests'
 TOWER_PLAYGROUND_ASSET_PACKAGER="$packager" TOWER_REQUIRE_THREADS=1 npm run test:node --prefix playground
+release_phase_boundary 'browser exports'
 (cd build/cross && "$native/tower-driver-tests" --browser-exports "$(command -v qemu-aarch64 || true)")
+release_phase_boundary 'Playwright'
 TOWER_REQUIRE_BACKENDS=1 npm run test:browser --prefix playground -- --reporter=list
+release_phase_boundary 'deployment verification'
 npm run test:deployment --prefix playground
+release_phase_boundary
 printf 'Linux build and local deployment validation passed. Website: playground/dist/\n'

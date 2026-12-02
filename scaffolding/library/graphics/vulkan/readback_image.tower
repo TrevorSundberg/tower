@@ -24,7 +24,7 @@ fn vk_acquire_readback_image(ctx: ReadbackDevice*, out: ReadbackImage*): bool {
 }
 
 fn vk_acquire_color_image(ctx: ReadbackDevice*, extent: VkExtent2D, out: ReadbackImage*): bool {
-    return vk_acquire_view_image(ctx, extent, VkRgba8Unorm, VkColorAttachmentUsage | VkTransferSrcUsage, out);
+    return vk_acquire_color_image_format(ctx, extent, VkRgba8Unorm, out);
 }
 
 fn vk_acquire_color_image_format(ctx: ReadbackDevice*, extent: VkExtent2D, format: u32, out: ReadbackImage*): bool {

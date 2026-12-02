@@ -1,0 +1,1 @@
+{"version":2,"stages":[{"stage":"compute","entry":"exchange","source":"tile/exchange.tower","workgroupSize":[8,8,1]}]}

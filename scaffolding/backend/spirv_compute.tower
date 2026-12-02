@@ -794,7 +794,9 @@ fn compute_statement(out: ComputeEmission*, entity: void*): bool {
         }
         if n.kind == KAssign {
             var target = sem_get(n.target);
-            if out.tile_field != null && target.kind == KOperand { out.error = "tile profile supports stores only to tile elements"; return false; }
+            if out.tile_field != null && target.kind == KOperand && shader_scalar(target, SU32) && !target.constant {
+                out.error = "tile profile supports stores only to tile elements"; return false;
+            }
             var index = storage_index(out, target);
             if index == 0 { return false; }
             var value = compute_expression(out, n.value);
@@ -1575,9 +1577,11 @@ fn fragment_module(out: ComputeEmission*, result: ByteBuffer*, xy: bool, draw_co
         if profile == ShaderProfile.WebGPU { ok &&= shader_text(result, "OpDecorate %draw DescriptorSet 0\nOpDecorate %draw Binding 0\n"); }
     }
     ok &&= shader_text(result, "%void = OpTypeVoid\n%fn = OpTypeFunction %void\n%u32 = OpTypeInt 32 0\n%f32 = OpTypeFloat 32\n%rgba = OpTypeVector %f32 4\n");
-    if out.varying == ShaderVarying.FlatU32 { ok &&= shader_text(result, "%in = OpTypePointer Input %u32\n%flat = OpVariable %in Input\n"); }
-    else { if out.rgb_parameter != null { ok &&= shader_text(result, "%rgb = OpTypeVector %f32 3\n%in = OpTypePointer Input %rgb\n%flat = OpVariable %in Input\n"); }
-    else { ok &&= shader_text(result, "%in = OpTypePointer Input %rgba\n%coord = OpVariable %in Input\n"); } }
+    match out.varying {
+        ShaderVarying.FlatU32 => { ok &&= shader_text(result, "%in = OpTypePointer Input %u32\n%flat = OpVariable %in Input\n"); }
+        ShaderVarying.FlatRgb => { ok &&= shader_text(result, "%rgb = OpTypeVector %f32 3\n%in = OpTypePointer Input %rgb\n%flat = OpVariable %in Input\n"); }
+        _ => { ok &&= shader_text(result, "%in = OpTypePointer Input %rgba\n%coord = OpVariable %in Input\n"); }
+    }
     ok &&= shader_text(result, "%out = OpTypePointer Output %rgba\n%color = OpVariable %out Output\n%opaque = OpConstant %u32 4278190080\n");
     if out.sampler_parameter != null {
         ok &&= shader_text(result, "%uvw = OpTypeVector %f32 3\n%volume = OpTypeImage %f32 3D 0 0 0 1 Unknown\n%sampler_t = OpTypeSampler\n%sampled = OpTypeSampledImage %volume\n")
@@ -1599,9 +1603,11 @@ fn fragment_module(out: ComputeEmission*, result: ByteBuffer*, xy: bool, draw_co
     if out.uses_bool { ok &&= shader_text(result, "%bool = OpTypeBool\n"); }
     ok &&= bytes_append(result, out.constants.data, out.constants.length);
     ok &&= shader_text(result, "%main = OpFunction %void None %fn\n%label = OpLabel\n");
-    if out.varying == ShaderVarying.FlatU32 { ok &&= shader_text(result, "%v1 = OpLoad %u32 %flat\n"); }
-    else { if out.rgb_parameter != null { ok &&= shader_text(result, "%v1 = OpLoad %rgb %flat\n"); }
-    else { ok &&= shader_text(result, "%pixel = OpLoad %rgba %coord\n%x = OpCompositeExtract %f32 %pixel 0\n%v1 = OpConvertFToU %u32 %x\n"); } }
+    match out.varying {
+        ShaderVarying.FlatU32 => { ok &&= shader_text(result, "%v1 = OpLoad %u32 %flat\n"); }
+        ShaderVarying.FlatRgb => { ok &&= shader_text(result, "%v1 = OpLoad %rgb %flat\n"); }
+        _ => { ok &&= shader_text(result, "%pixel = OpLoad %rgba %coord\n%x = OpCompositeExtract %f32 %pixel 0\n%v1 = OpConvertFToU %u32 %x\n"); }
+    }
     if xy { ok &&= shader_text(result, "%y = OpCompositeExtract %f32 %pixel 1\n%v2 = OpConvertFToU %u32 %y\n"); }
     if draw_color { ok &&= shader_text(result, "%address = OpAccessChain %word %draw %member\n%v3 = OpLoad %u32 %address\n"); }
     ok &&= bytes_append(result, out.body.data, out.body.length);

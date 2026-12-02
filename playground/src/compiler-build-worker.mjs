@@ -59,13 +59,19 @@ self.onmessage = async ({data}) => {
       ? await shippedObjectKey(objectHost,generator,recipeBytes) : undefined;
     // A retained set covers the ordered recipe namespace. Only edited file
     // digests need to travel with the rows; the key identifies the originals.
-    const prior = key && data.retained?.key === key ? data.retained : undefined;
+    let prior = key && data.retained?.key === key ? data.retained : undefined;
     const edits = new Map();
     if (key) for (const path of changedPaths) {
       if (current.has(path)) edits.set(path,await sha256(new TextEncoder().encode(current.get(path))));
     }
     const differences = prior ? [...new Set([...changedPaths,...prior.edits.keys()])].filter(path =>
       !current.has(path) || edits.get(path) !== prior.edits.get(path)) : changedPaths;
+    const addedRootIndex = addedRoot ? files.findIndex(file => file.path === addedRoot) : -1;
+    const verification = data.previousLinks?.verification;
+    const selectedGenerator = compiler?.llvm && verification?.modules?.llvm === compiler.llvm;
+    if (prior?.addedRootIndex !== undefined &&
+        (!addedRoot || prior.addedRootIndex !== addedRootIndex || differences.length ||
+         !selectedGenerator || prior.verificationKey !== verification.key)) prior = undefined;
     // The selected modules and their receipts arrive together from the live page.
     // Only the admitted LLVM module supplies this generation's linker.
     let linkInputs;
@@ -114,7 +120,7 @@ self.onmessage = async ({data}) => {
     // Foundation installation precedes the per-object trace. Replay the actual
     // unit setup on the extended resource VFS. For a pure addition, the first
     // changed bootstrap resolution must now select the newly registered file.
-    const checkRoot = prior && addedRoot;
+    const checkRoot = prior && addedRoot && prior.addedRootIndex === undefined;
     const builder = checkRoot ? await loadUnitCompiler(compiler.llvm,compilerResources(files))
       : shippedCompiler ?? (await getCompiler('./tower-llvm.wasm.gz')).compiler;
     let setupUnchanged = true;
@@ -153,10 +159,12 @@ self.onmessage = async ({data}) => {
       return false;
     });
     let stats = {workers:0,peak:0,timings:[]};
-    let retain = !!key && samePaths;
+    // Extended sets travel only with the live generator admitted by the page.
+    const retainRoot = prior && addedRoot && setupUnchanged && selectedGenerator;
+    let retain = !!key && (samePaths || retainRoot);
     if (units.length) {
       const compiled = await compileUnits({...options,recipe:{units},workers:Math.min(workers,units.length),
-        priorObjects,collect:producing ? 'reads' : retain,onObject({object},bytes,host,receipt) {
+        priorObjects,collect:producing ? 'reads' : retain && samePaths,onObject({object},bytes,host,receipt) {
           if (host !== objectHost) {
             if (producing || prior || sparedInputs) throw new Error('Compiler object host changed during build');
             retain = false;
@@ -170,7 +178,7 @@ self.onmessage = async ({data}) => {
     stats.objectHits = recipe.units.length-units.length;
     const result = await linkCompiler({...options,inputs});
     let retained;
-    if (producing || (retain && generator === result.hashes.llvm)) {
+    if (producing || (retain && generator === result.hashes.llvm && (!retainRoot || result.verification))) {
       const objects = recipe.units.map(({object}) => inputs[object]);
       let receiptBytes = 0;
       for (const [i,receipt] of receipts.entries()) {
@@ -190,6 +198,10 @@ self.onmessage = async ({data}) => {
           return;
         }
         retained = {key,edits,objects,receipts};
+        if (retainRoot) {
+          retained.addedRootIndex = addedRootIndex;
+          retained.verificationKey = result.verification.key;
+        }
       } else if (producing) throw new Error('Shipped object size exceeds package contract');
     }
     postMessage({id,...result,stats,retained},compilerObjectTransfers(retained));
