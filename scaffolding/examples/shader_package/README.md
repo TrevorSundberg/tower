@@ -53,17 +53,49 @@ package profile in this slice.
 
 Use the SPIRV-Tools 2023.1 assembler and validator, Debian SPIRV-Cross
 1.3.239.0 and the Linux DXC v1.8.2505.1 SDK used by the Windows tooling
-recipe. Set `SDK` to that SDK root. The ordinary project builds and installs
-one DXIL and one manifest per checked Tower entry. The optional comparison
-target checks the exact stock modules and both manifest identities.
+recipe. Set `SDK` to that SDK root and `TC` to the compiler built with
+`playground/scripts/build_linux_x64.sh`. The Linux application build also uses
+Clang 19, Debian's x86-64 MinGW-w64 binutils and import libraries. The default
+import root is `/usr/x86_64-w64-mingw32`. For an extracted toolchain, add
+`-DMINGW_ROOT="$SYSROOT/usr/x86_64-w64-mingw32" -DAPP_SYSROOT="$SYSROOT"`
+and put the tools on PATH.
 
 ```sh
 cmake -S scaffolding/examples/shader_package -B build/perspective-d3d12 -G Ninja \
   -DTOWERC="$TC" -DAPP_TARGET=x86_64-pc-windows-msvc -DPROVIDER=d3d12 \
   -DSCENE=perspective -DSHADER_TOOLS="$SDK"
+cmake --build build/perspective-d3d12
 cmake --build build/perspective-d3d12 --target check_perspective_dxil
 cmake --install build/perspective-d3d12 --prefix "$PWD/build/stages"
 ```
+
+The default build resolves the imported `perspective` and `pixel` functions
+through the target/provider selector. It links their signed DXIL into the
+read-only PE sections `.towerVS` and `.towerPS`. A host Tower verifier reads
+the linked extents and checks both full compiler receipts, including the
+interface and byte digest. The installed `bin/perspective.exe` uses the
+bounded spans at its existing pipeline request. The frame owns the resulting
+PSO after both shader owners are released.
+
+Copy just `perspective.exe` to an empty directory on Windows. From that
+directory run the following in PowerShell (use `warp` for the software adapter).
+
+```powershell
+$env:TOWER_D3D12_ADAPTER = 'hardware'
+$env:TOWER_D3D12_PERSPECTIVE = 'original'
+.\perspective.exe
+if ($LASTEXITCODE) { throw "Perspective draw failed ($LASTEXITCODE)" }
+Get-FileHash d3d12_sample.rgba
+```
+
+The stock result reports fence 1 and 2,048 matched pixels. To test dependency
+tracking in a disposable checkout, change `return *input;` to
+`return *input * 0.75;` in `scaffolding/examples/shader_vertex_color/smooth_fragment.tower`
+and repeat the ordinary build. Run the new PE with
+`TOWER_D3D12_PERSPECTIVE=three_quarters`. Restore the helper and repeat with
+`original`. Each immediate follow-up build should report no work. The
+optional `check_perspective_dxil` target compares the stock stages and receipts
+with the PR 12 reference and applies to the stock and restored builds.
 
 The first stream is a signed 16-bit coordinate pair and the second is a
 32-bit float. Both advance four bytes per vertex. The vertex export

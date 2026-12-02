@@ -1,0 +1,6 @@
+import tower;
+import examples.shader_vertex_color.smooth_vertex as shader;
+
+export fn selected_vertex(): function(f32, i16, i16, f32, shader.ClipPosition*) {
+    return shader.perspective;
+}

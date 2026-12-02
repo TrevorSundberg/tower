@@ -1,0 +1,6 @@
+import tower;
+import examples.shader_vertex_color.smooth_fragment as shader;
+
+export fn selected_fragment(): function(f32, f32*) {
+    return shader.pixel;
+}

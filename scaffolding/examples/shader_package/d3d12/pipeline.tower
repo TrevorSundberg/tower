@@ -1,0 +1,34 @@
+import tower;
+import tests.d3d12.perspective_sample;
+import library.graphics.gpu;
+import library.graphics.d3d12.frame_commands;
+import library.graphics.d3d12.memory_shader;
+import library.graphics.graphics_shader_input;
+import library.graphics.shader_package;
+import library.graphics.word_grid;
+
+extern fn linked_vertex(size: usize*): u8*;
+extern fn linked_fragment(size: usize*): u8*;
+extern fn strcmp(left: u8*, right: u8*): i32;
+
+fn accept_stage(bytes: function(u8*, usize*), stage: WordShaderStage, entry: u8*, out: D3D12GraphicsShader*): void {
+    var size: usize;
+    var data = bytes(&size);
+    var input: GpuGraphicsShaderInput = {data: data, capacity: size, size: size, format: ShaderArtifact.D3D12Dxil,
+        stage: stage, device_entry: entry, ..default};
+    frame_require(d3d12_shader_memory(&input, out), "Invalid linked perspective stage");
+}
+
+export fn perspective_pipeline(frame: GpuFrame*, vs: GpuShader*, ve: u8*, ps: GpuShader*, pe: u8*,
+        topology: u32, streams: GpuVertexStream*, count: usize): GpuRenderPipeline* {
+    // The sample host represents each shader handle by its checked static module name.
+    frame_require(vs != null && ps != null && strcmp(bits(u8*, vs), "vertex") == 0
+        && strcmp(bits(u8*, ps), "fragment") == 0, "Expected perspective vertex and fragment modules");
+    var vertex: D3D12GraphicsShader = default; defer d3d12_dispose_graphics_shader(&vertex);
+    var fragment: D3D12GraphicsShader = default; defer d3d12_dispose_graphics_shader(&fragment);
+    accept_stage(linked_vertex, WordShaderStage.Vertex, ve, &vertex);
+    accept_stage(linked_fragment, WordShaderStage.Fragment, pe, &fragment);
+    var pipeline: GpuRenderPipeline* = null;
+    frame_hr(d3d12_render_pipeline_memory(frame, &vertex, &fragment, topology, streams, count, &pipeline), "Create resident PSO");
+    return pipeline;
+}

@@ -180989,3 +180989,21 @@ incorrect Wasm MIME each produced the expected assertion and exit 1 in all
 three source versions. The final fixture manifest and all asset digests were
 checked again. This changes the Node/Chromium verifier only. Native sanitizer
 coverage and other Jenkins stages belong to their respective assignments.
+
+## Linked D3D12 perspective stages on rendering host 12
+
+Rendering manager assignment `ac509b2e-117e-485f-9cc1-ce0aa5ae506d`.
+The supplied PR 28 archive (SHA-256
+`fef20d710c4cd00ad6f20806ba636d12995ecded84ef0180f582286a89819d1f`)
+passed its internal SHA256SUMS. Its source at 9b2537b9 includes PR 12 at
+66f30436. Its comparison PE opened two CSO files even in memory mode.
+At integration base 434960fd (including main c42c6cf4), the ordinary
+Linux-hosted example now builds a separate Win64 application using the
+import selectors and receipt comparison from the Vulkan fixture at e2e7d703.
+The COFF accessors follow the linked SPIR-V span at bae693a7 with Win64's
+first parameter in RCX. The assembler computes each length from the same
+labels used for the corresponding read-only section. After linking, the
+host checks the actual extracted sections against both complete receipts.
+The application passes these ranges to PR 12's copying shader API and
+releases both owners after PSO creation. The file-versus-memory comparison
+fixture keeps its original entry points. [Build and replay](../scaffolding/examples/shader_package/README.md#check-the-d3d12-perspective-package)
