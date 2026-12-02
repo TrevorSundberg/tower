@@ -183201,3 +183201,91 @@ Four entity and five host pairs changed between source freezes and agreed
 between bootstrap and successor on this freeze. Prior float, sanitizer and
 device receipts retain their original revisions. This qualification used
 local correctness checks and collected no performance samples.
+### Native object reuse across an ordered script watch edit
+
+Assignment `706d471a-2f92-5a84-a3b0-26f5f921a3a8` tested the
+two-import provider at `5615daaf367f7c0f596d3794fe31208ea7aee82b`.
+The producer archive and all five required members matched the input
+receipt. The ordinary Linux SDK (`42b275f3…703bc628`) passed its payload
+manifest. Its installed driver (`ab535892…3ebe3a06`) compiled the
+existing ordered replay at one job. That client reproduced the retained
+37 stdout bytes, six snapshots and normalized generation/entry events.
+
+A Tower interposer timed the calls into LLVM 19.1.7 at
+`LLVMRunPasses` and `LLVMTargetMachineEmitToMemoryBuffer`. A separate
+run saved the module at each entry. Each of the three partitions entered
+the lowering-time mem2reg pass, O2 and object emission on the private
+edit to `fall.notice`. Only one guest entry ran. The host's O2 input
+SHA-256 began `0a1d42c417401968` and the untouched exporter's began
+`ddf9e24d51115b7a` in both generations. The edited exporter's changed
+from `9b8effb1ab3a9c3b` to `2002b3fd4c9a097e`. A provider probe
+resolved the declarations to the installed scripts/rise.tower and
+scripts/fall.tower. Their LLVM exports used function slots 3 and 5.
+
+The synchronous installer can borrow the active image after the worker
+joins. For a partitioned output-capturing frame, the candidate retains
+the exact bitcode after checked lowering and the corresponding object
+bytes. The host first checks the ordered table of resolved module paths,
+declaration names and function slots. Missing provenance disables reuse.
+The fixed process LLVM, generic x86-64 Linux PIC machine, pipeline,
+frame-v1 ABI and capture mode bound the comparison. Lowering still checks
+the current graph and all executed import bindings. A matching partition
+copies the incumbent's object into candidate-owned storage. Every newly
+compiled image goes through its private link, load, symbol lookup and
+provisional recording. Retiring either image frees its own buffers.
+
+On the existing private edit only fall entered O2 and emission. Editing
+both exporters gave two entries in each phase. Redirecting rise to an
+identical sibling preserved all three O2 input hashes and rebuilt all
+three objects. Editing that sibling rebuilt one. In the rejection
+control the candidate executed the two exporters until the second
+exhausted the recording budget. The incumbent kept its output and scalar
+through restoration and then accepted changed input. A separate control
+passed three reused objects to the real linker, injected a duplicate
+entry, and retried with a truncated DSO. Both failures preserved the
+incumbent. The next valid sibling edit installed fresh code.
+
+All 48 corresponding object pairs and 15 linked-image pairs across the
+three replay controls matched byte for byte. Independent direct cold
+executables compiled from the captured sources checked the ordered bytes
+and scalar, including 65,540 lines for the recording-refused proposal.
+The checked, native and paired resolver controls passed. Address/leak and
+thread sanitizer runs instrumented 192 functions in the provider unit
+and passed the ordinary replay. The packet includes the link maps,
+allocator and worker symbols and load/store hooks. The SDK's other units
+remained ordinary. The Tower LLVM instrumentation tool supports ASan and
+TSan. It supplies no source-level undefined-behavior instrumentation.
+The first two instrumentation-tool links had unresolved tower_main from
+the hosted entry runtime. Linking the tool with the existing library
+runtime object succeeded.
+
+**Serial timings.** Host 4 ran Linux x86-64 on an i7-11700KF (8 cores,
+16 threads, cgroup quota 7.68 CPUs). Both timing locks were held, each
+process and its children pinned to CPU 0. Each arm used five fresh
+processes against warm files, reversing arm order on alternate pairs.
+The driver compiled only the replacement native service member for the
+candidate SDK copy. Measurements used the same original replay source.
+The table gives median private-edit wall microseconds inside each LLVM
+call and the corresponding process CPU microseconds in parentheses.
+
+| Partition | Baseline O2 | Candidate O2 | Baseline emit | Candidate emit |
+| --- | ---: | ---: | ---: | ---: |
+| Host | 506 (507) | 0 calls | 1,131 (1,132) | 0 calls |
+| rise, unchanged | 258 (259) | 0 calls | 761 (748) | 0 calls |
+| fall, edited | 407 (408) | 553 (554) | 721 (722) | 1,004 (1,005) |
+
+All three lowering-time mem2reg calls remained. The edited exporter's
+O2 and emission were slower as the first such calls in the new image.
+Its captured O2 input and object matched across arms. Summing observed
+O2 and emission wall time per private edit gave medians of 3.779 and
+1.553 ms. Separate uninstrumented full replays both had median 0.73 s
+wall, 0.64 s user, 0.06 s system and peak RSS of 94,468 and 94,600 KiB
+respectively. The initial candidate retained 8,040 bitcode and 3,600
+object bytes plus binding and container storage. These samples cover
+one Linux edit on the serial provider. They do not measure Jenkins time.
+
+The assignment packet contains the sealed-input inventory, fixture and
+binary hashes, probe source, build commands, phase samples, source
+snapshots, object files, loader diagnostics and cold comparisons. The
+focused local checks used the sealed driver and replaced only
+script-native-session.o in an isolated copy of its service archive.

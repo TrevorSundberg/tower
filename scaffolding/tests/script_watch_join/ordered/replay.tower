@@ -1,45 +1,9 @@
 // Run from a disposable installation. Each batch finishes its saves before service.
 import tower;
-import library.bytes_interface;
 import library.script_native_watch;
 import library.testing;
 import .replay_client;
-import result;
-
-extern fn driver_read_file(path: u8*, out: ByteBuffer*): bool;
-extern fn driver_write_file(path: u8*, data: u8*, count: usize): bool;
-extern fn realpath(path: u8*, result: u8*): u8*;
-extern fn dprintf(fd: i32, format: u8*, label: u8*, generation: u64, value: usize, entries: usize, bytes: usize): i32;
-extern fn runtime_write_all(stream: u32, bytes: u8*, size: usize): bool;
-
-fn edit(path: u8*, before: u8*, after: u8*): void {
-    var source: ByteBuffer = default;
-    defer bytes_dispose(&source);
-    assert(driver_read_file(path, &source), path);
-    var at = strstr(source.data, before);
-    assert(at != null && strstr(at + strlen(before), before) == null, before);
-    var rest = at + strlen(before);
-    var changed: ByteBuffer = default;
-    defer bytes_dispose(&changed);
-    assert(bytes_append(&changed, source.data, bits(usize, at) - bits(usize, source.data))
-        && bytes_append(&changed, after, strlen(after))
-        && bytes_append(&changed, rest, strlen(rest) + 1));
-    save(path, changed.data);
-}
-
-fn check(w: ScriptNativeWatch*, snapshot: u8*, event: ScriptNativeEvent, lines: u8*, value: usize, changed: bool): void {
-    var first = w.generation == 0;
-    var previous = w.value;
-    assert(script_native_watch_service(w, -1, 0) == event, snapshot);
-    assert(w.output_size == strlen(lines) && (w.output_size == 0 || memcmp(w.output, lines, w.output_size) == 0),
-        "Published bytes differ");
-    assert(w.value == value && w.retained == 1 && w.output_changed == changed, "Publication status differs");
-    assert(driver_write_file(snapshot, w.output, w.output_size), snapshot);
-    assert(dprintf(2, "%s generation=%llu scalar=%zu entries=%zu bytes=%zu\n",
-        snapshot, w.generation, w.value, w.entries, w.output_size) > 0);
-    if w.output_changed && w.output_size != 0 { assert(runtime_write_all(1, w.output, w.output_size)); }
-    if event == ScriptNativeEvent.Published && (first || w.value != previous) { consume(w.value); }
-}
+import replay_support;
 
 fn replay(module: ScriptModule*): void {
     var w = script_native_watch_open(module, 1);

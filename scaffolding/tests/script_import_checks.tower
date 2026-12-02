@@ -28,12 +28,12 @@ fn contents(path: u8*, text: u8*): void { assert(driver_write_file(path, text, s
 
 // The worker has joined. A provider that reopens the source at this boundary
 // would record 99, even though the resolver observed the original program.
-fn install_after_disk_edit(catalog: TemporalGuestCatalog*, g: ScriptGeneration*, ticket: TemporalGuestRevision*): bool {
+fn install_after_disk_edit(catalog: TemporalGuestCatalog*, g: ScriptGeneration*, ticket: TemporalGuestRevision*, incumbent: TemporalGuestImage*): bool {
     var path = g.request.source_path.data;
     var original = &g.request.text[DriverSourceText];
     contents(path, "import tower; export fn script_entry(p:u8*):usize { return 99; }");
     defer { assert(driver_write_file(path, original.data, original.length)); }
-    return script_native_install(catalog, g, ticket);
+    return script_native_install(catalog, g, ticket, incumbent);
 }
 
 fn refresh(r: ScriptResolver*, input: u8*, size: usize): TemporalGuestChange {

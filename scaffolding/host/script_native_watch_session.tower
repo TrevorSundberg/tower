@@ -37,8 +37,9 @@ fn native_watch_record(h: TemporalHistory*, image: TemporalGuestImage*, revision
     temporal_run(h, native_watch_invoke, bits(u8*, &image), sizeof(decltype(image)));
 }
 
-fn native_watch_install(catalog: TemporalGuestCatalog*, g: ScriptGeneration*, revision: TemporalGuestRevision*): bool {
-    if !script_native_install_frame(catalog, g, revision, ScriptNativeMode.OutputFrame, null) { return false; }
+fn native_watch_install(catalog: TemporalGuestCatalog*, g: ScriptGeneration*, revision: TemporalGuestRevision*, incumbent: TemporalGuestImage*): bool {
+    var previous = incumbent == null ? null : bits(ScriptNativeModule*, incumbent.resource);
+    if !script_native_install_frame(catalog, g, revision, ScriptNativeMode.OutputFrame, previous) { return false; }
     g.image.record = native_watch_record;
     return true;
 }
