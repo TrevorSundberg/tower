@@ -16,22 +16,21 @@ fn backend_execution_child(pending: vector(void*)*, child: void*): bool {
 // Private declarations become executable through calls or function values;
 // exported/foreign signatures retain their existing native ABI validation.
 fn backend_execution_functions(root: void*, functions: void**, count: usize, retained: vector(u8)*): bool {
-    return backend_execution_partition(root, functions, count, retained, null, false);
+    return backend_execution_partition(root, functions, count, retained, null, null, null, false);
 }
 
-// A caller stops at its selected script declaration. The second backend
-// starts at that same checked definition and follows its real body bindings.
+// Discovery walks the checked graph once. Each object stops at imports other
+// than its own definition, including calls from one import to another.
 fn backend_execution_partition(root: void*, functions: void**, count: usize, retained: vector(u8)*,
-    b: Backend*, discover: bool): bool {
+    b: Backend*, bindings: vector(void*)*, implementation: void*, discover: bool): bool {
     if count == 0 || functions[0] != root || !vector_reserve(retained, count) { return false; }
     retained.length = count;
     fill(retained.data, 0, count);
     retained.data[0] = 1;
     var pending: vector(void*) = default;
     defer vector_dispose(&pending);
-    var implementation = b != null && b.script_export;
-    if !vector_push(&pending, implementation ? b.script_binding : root) { return false; }
-    for(var index: usize = 1; !implementation && index < count; index++) {
+    if !vector_push(&pending, implementation != null ? implementation : root) { return false; }
+    for(var index: usize = 1; implementation == null && index < count; index++) {
         var node = sem_get(functions[index]);
         if (node.exported || node.external) && !vector_push(&pending, functions[index]) { return false; }
     }
@@ -44,7 +43,7 @@ fn backend_execution_partition(root: void*, functions: void**, count: usize, ret
             if node.index >= count || functions[node.index] != subject { return false; }
             if retained.data[node.index] != 0 { continue; }
             retained.data[node.index] = 1;
-            if b != null && !discover && !implementation && subject == b.script_binding { continue; }
+            if bindings != null && !discover && subject != implementation && backend_has_pointer(bindings, subject) { continue; }
         }
         if discover && node.script_call {
             var f = sem_get(node.binding);
@@ -56,11 +55,7 @@ fn backend_execution_partition(root: void*, functions: void**, count: usize, ret
                     backend_fail(b, "Temporal script import requires a checked i32(i32) signature");
                     return false;
                 }
-                if b.script_binding != null && b.script_binding != node.binding {
-                    backend_fail(b, "Temporal frame supports one imported scalar export per caller image");
-                    return false;
-                }
-                b.script_binding = node.binding;
+                if !backend_has_pointer(bindings, node.binding) && !vector_push(bindings, node.binding) { return false; }
             }
         }
         if !backend_execution_child(&pending, foundation_execution_reference(node))

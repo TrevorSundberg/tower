@@ -1,0 +1,85 @@
+// Run from a disposable installation. Each batch finishes its saves before service.
+import tower;
+import library.bytes_interface;
+import library.script_native_watch;
+import library.testing;
+import .replay_client;
+import result;
+
+extern fn driver_read_file(path: u8*, out: ByteBuffer*): bool;
+extern fn driver_write_file(path: u8*, data: u8*, count: usize): bool;
+extern fn realpath(path: u8*, result: u8*): u8*;
+extern fn dprintf(fd: i32, format: u8*, label: u8*, generation: u64, value: usize, entries: usize, bytes: usize): i32;
+extern fn runtime_write_all(stream: u32, bytes: u8*, size: usize): bool;
+
+fn edit(path: u8*, before: u8*, after: u8*): void {
+    var source: ByteBuffer = default;
+    defer bytes_dispose(&source);
+    assert(driver_read_file(path, &source), path);
+    var at = strstr(source.data, before);
+    assert(at != null && strstr(at + strlen(before), before) == null, before);
+    var rest = at + strlen(before);
+    var changed: ByteBuffer = default;
+    defer bytes_dispose(&changed);
+    assert(bytes_append(&changed, source.data, bits(usize, at) - bits(usize, source.data))
+        && bytes_append(&changed, after, strlen(after))
+        && bytes_append(&changed, rest, strlen(rest) + 1));
+    save(path, changed.data);
+}
+
+fn check(w: ScriptNativeWatch*, snapshot: u8*, event: ScriptNativeEvent, lines: u8*, value: usize, changed: bool): void {
+    var first = w.generation == 0;
+    var previous = w.value;
+    assert(script_native_watch_service(w, -1, 0) == event, snapshot);
+    assert(w.output_size == strlen(lines) && (w.output_size == 0 || memcmp(w.output, lines, w.output_size) == 0),
+        "Published bytes differ");
+    assert(w.value == value && w.retained == 1 && w.output_changed == changed, "Publication status differs");
+    assert(driver_write_file(snapshot, w.output, w.output_size), snapshot);
+    assert(dprintf(2, "%s generation=%llu scalar=%zu entries=%zu bytes=%zu\n",
+        snapshot, w.generation, w.value, w.entries, w.output_size) > 0);
+    if w.output_changed && w.output_size != 0 { assert(runtime_write_all(1, w.output, w.output_size)); }
+    if event == ScriptNativeEvent.Published && (first || w.value != previous) { consume(w.value); }
+}
+
+fn replay(module: ScriptModule*): void {
+    var w = script_native_watch_open(module, 1);
+    assert(w != null);
+    defer script_native_watch_close(w);
+    var installed = realpath("caller.tower", null);
+    assert(installed != null && strcmp(installed, w.source) == 0, "Run inside the disposable installation");
+    free(installed);
+    var fall = "scripts/fall.tower";
+    var rise = "scripts/rise.tower";
+    var pub = ScriptNativeEvent.Published;
+    check(w, "initial.stdout", pub, "-4\n103\n34\n", 9, true);
+    assert(script_native_watch_service(w, -1, 0) == ScriptNativeEvent.Idle);
+
+    edit(fall, "return -value;", "return -value - 10;");
+    check(w, "private.stdout", pub, "-14\n103\n34\n", 9, true);
+    var incumbent = w.generation;
+    var bytes = w.output;
+    // Both exporters print distinctive values. The second exhausts the
+    // per-recording output budget after its first line has been appended.
+    var overflow = "print(value + 80); for (var i: usize = 0; i < 65536; i++) { print(value); }";
+    edit(fall, "-value - 10", "-value - 20");
+    edit(rise, "print(value + 30);", overflow);
+    check(w, "rejected.stdout", ScriptNativeEvent.Rejected, "-14\n103\n34\n", 9, false);
+    assert(w.generation == incumbent && w.output == bytes);
+    edit(fall, "-value - 20", "-value - 10");
+    edit(rise, overflow, "print(value + 30);");
+    check(w, "restored.stdout", pub, "-14\n103\n34\n", 9, false);
+    assert(w.generation == incumbent && w.entries == 0);
+    save("caller.tower.input", "50");
+    check(w, "repaired.stdout", pub, "-15\n104\n35\n", 11, true);
+    assert(w.generation == incumbent && w.entries == 1);
+
+    edit(fall, "print(notice(value));", "");
+    edit("caller.tower", "print(first + 100);", "");
+    edit(rise, "print(value + 30);", "");
+    check(w, "empty.stdout", pub, "", 11, true);
+    assert(w.generation > incumbent && w.entries == 1);
+    assert(script_native_watch_service(w, -1, 0) == ScriptNativeEvent.Idle);
+}
+
+script import "caller.tower" as caller;
+replay(&caller);

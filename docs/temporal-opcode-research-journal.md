@@ -183140,3 +183140,64 @@ and printed YWJj. The fixture released its gates in cleanup. Initial fixture
 runs corrected the root response MIME type, compared the complete CodeMirror
 document, and used the four-byte Base64 output. This run covered browser
 correctness without repeating the Linux timing matrix.
+### Linux qualification of the two-import script SDK on d50355bed
+
+For assignment `5b341194-fefd-4208-8493-ea976e3fb846`, host 2 verified the
+cc067119 archive, its five required members and its 297 internal checksums.
+The imported bundle contains implementation `b1377a76d` and report
+`a99cd1dbb` on `83db0dc4b`. Applying its nine-path patch (SHA-256
+`a1458aba05a877dada75188630e6e3aa722668edb72e13ae2a0983665b7c4d61`)
+to frozen main `d50355bed7ea0686f446a2bcf8e2e59f40221860` produced
+tree `037ee4a7161c0eda7d2294ed477b1e8c5113cb58`. Source commit
+`5615daaf367f7c0f596d3794fe31208ea7aee82b` includes the published
+selector and register-space changes at `0323b8ae2` and `29994d190`.
+
+On an Intel Core Ultra 9 285K, Debian 12, Linux 5.15.0-170 and Clang/LLVM
+19.1.7, the 100-member checked-in bootstrap passed its manifest. Its
+driver SHA-256 starts with `022e5350`. After compiling the two affected
+units, `TOWER_BUILD_JOBS=4 bash playground/scripts/build_linux_x64.sh NEW_DIRECTORY`
+built the ordinary SDK once. The native packager recorded 3,397 source
+hashes, the build commit and predecessor. All 107 payload hashes matched
+after relocation. The ordinary archive SHA-256 is
+`42b275f352b4dec36ddccaab17beae7ed0c826377e02d8a5ce06ecca703bc628`.
+The installed driver is
+`ab53589273cf294a54ea1b48f57f762b74ffc0a5b84dca577470285a3ebe3a06`.
+
+Fresh installed clients ran outside the checkout at compiler widths 1 and 4.
+The published `0323b8ae2` SDK refused the two-import watch at caller line 7
+and reported zero entries. Each combined watch recorded one compilation,
+one entry, one retained call and ten output bytes on its first publication.
+Cold and watched output agreed. Both replays matched the supplied 37-byte
+transcript, both event traces and all twelve saved byte spans. In order,
+the initial, private, rejected, restored, repaired and empty rows had
+generations 1/2/2/2/2/4, entry counts 1/1/1/0/1/1 and scalars 9/9/9/9/11/11.
+The second exporter exhausted the recording budget. The rejected and
+restored rows kept the private edit's eleven bytes in call order.
+
+At both widths the reference and combined drivers produced identical static
+WGSL, SPIR-V, both manifests and the embedded Wasm application. SPIR-V
+validation passed in all four builds. Direct entry, ordinary alias and
+staged selector matched in both formats (24 code/receipt pairs). Each
+driver at each width produced the same five expected diagnostics for
+private, null, effectful, missing and incompatible selections (20 refusals).
+
+Linux ran the existing word preparation with the workflow-pinned DXC, DXV
+and Debian SPIRV-Cross 1.3.239. Both indexed DXILs matched the manager's
+hashes. Reflection identified one raw UAV at u23 in space3 and u7 in space1.
+Direct entry at both widths reproduced the selector's bytes and manifest.
+The published SDK refused both indexed D3D12 requests at each width.
+Stock, edited and restored scalar DXIL and manifests matched that SDK at
+both widths. Six malformed, reserved-space and remapped-register requests
+returned 1 and preserved the accepted package. All eleven named package,
+submission, asset and recording tests passed. Both 28-byte CPU packets
+matched the retained device hashes in both SDKs at each width. The first
+CPU oracle link reported duplicate main. The indexed fixture's documented
+library-object link localizes the runtime main and passed on retry.
+
+The default bootstrap verifier passed all 29 target/unit IR and object
+pairs, symbol policy and explicit grammar controls, including exit 1 for
+the missing grammar. Twenty pairs also matched the cc067119 receipt.
+Four entity and five host pairs changed between source freezes and agreed
+between bootstrap and successor on this freeze. Prior float, sanitizer and
+device receipts retain their original revisions. This qualification used
+local correctness checks and collected no performance samples.

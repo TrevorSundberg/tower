@@ -142,3 +142,21 @@ a watcher.
   --execution-profile scaffolding/tests/temporal_frame/execution.profile \
   -o "$out/caller.o"
 ```
+
+With a multi-binding Linux SDK, the same cold and watched executables
+both print `-4\n103\n34\n9\n`. Build the transaction regression beside
+a fresh copy of the installed scripts and run it from that directory.
+
+```sh
+mkdir "$out/replay"
+"$SDK/towerc" "$t/replay.tower" --jobs 1 -o "$out/replay/run"
+(cd "$out/replay" && ./run)
+```
+
+Repeat at four jobs with a fresh directory. The replay checks the six
+committed byte spans against literal expectations and saves each span in
+a named `.stdout` file. The two edited exports execute in one provisional
+recording. The second exhausts the output budget. The watch preserves the
+private-print edit and scalar through refusal, restores the incumbent,
+repairs its input, then publishes empty output when all three prints are
+removed. The client writes changed output and consumes changed scalars.
