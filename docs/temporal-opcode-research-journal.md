@@ -180814,3 +180814,14 @@ export fn temporal_halo_probe(word: u32, lane: u32, tile: WorkgroupTile*): u32 {
 ```
 
 Rendering job `19ab452f-5d15-5e32-ae0b-5c662168e4f7` is queued to admit the 1,600-byte tile, invocation inputs, sampled/storage textures and a barrier after reconverging conditional work. The candidate fixture should include odd extents, halo entry 99, center and noncenter ties, and a negative path that exits before the barrier. Record the bytes after device completion on both targets and distinguish application barriers from backend initialization. The existing 64-word evidence remains with PR 102 and its Playground job df59fce3. Draw retains the full temporal renderer and its physical comparison.
+
+#### Intel reference for the 100-texel temporal tile
+
+Draw peer report `74b8d3db-36eb-4f39-b180-f9a982304866` identifies its production-reference fixture and device receipt at `6ba31113d7f2595e0a0061d24baade2f478d4a89`. Draw compared the shipping temporal WGSL against an independently CPU-compiled Tower neighborhood implementation. The device was Intel Xe LPG `8086:7d67`, driver `32.0.101.9175`, using Chrome 158 and D3D12. The cases include partial workgroups, tied reversed depths and varying reversed depths. Draw reports that its diagnostic kept the full stock resolve and indirect commands. [Draw PR 34](https://github.com/TrevorSundberg/draw/pull/34)
+
+| Shipping layout | Cases | Compared bytes | Motion lookup coordinates | Reported SHA-256 of full stream |
+| --- | ---: | ---: | ---: | --- |
+| Ordinary | 15 | 61,560 | 990 | `0d256d4e78a28a79fc8aec127917587f6eb42568cffcf68c0aefa0526cbea8c3` |
+| Compact | 15 | 61,560 | 990 | `0d256d4e78a28a79fc8aec127917587f6eb42568cffcf68c0aefa0526cbea8c3` |
+
+Rendering rechecked the ordinary and compact WGSL file hashes against the preceding entry. The read-only Git remote returned “Repository not found” for Draw, and the public PR and commit APIs returned HTTP 404. Rendering therefore records the counts and stream digest as Draw's device evidence. Independent replay of that exact stream requires its inputs, case order and stream encoding. The existing Tower assignment `19ab452f-5d15-5e32-ae0b-5c662168e4f7` follows this journal topic and owns the candidate compiler and shader checks. Compare full bytes and motion lookup coordinates for a matching fixture. For a smaller compiler fixture, record its own inputs, byte ranges and expected digest. New compiler acceptance still requires the candidate shader to compile and return checked output on Vulkan and WebGPU. This entry records correctness evidence only.
