@@ -83,9 +83,16 @@ fn backend_float_conversion(b: Backend*, n: FoundationNode*, from: FoundationTyp
         && n.type.scalar == SF32 && n.type.pointers == 0 {
         return LLVMBuildUIToFP(b.builder, value, backend_type(b, &n.type), "");
     }
-    if b.float_lowering == FloatLowering.Automatic && from.scalar == SU32 && from.pointers == 0 && from.record == null
-        && semantic_float(&n.type) {
-        return scalar_float_from_u32(b, value, backend_type(b, &n.type));
+    if b.float_lowering == FloatLowering.Automatic && semantic_integer(from) && from.record == null && semantic_float(&n.type) {
+        var destination = backend_type(b, &n.type);
+        if from.scalar == SU32 { return scalar_float_from_u32(b, value, destination); }
+        // All values of this integer type fit the significand. The conversion
+        // cannot round, underflow or depend on the caller's floating environment.
+        var layout = float_layout(semantic_width(&n.type));
+        if semantic_width(from) <= layout.fraction + 1 {
+            if semantic_signed(from) { return LLVMBuildSIToFP(b.builder, value, destination, ""); }
+            return LLVMBuildUIToFP(b.builder, value, destination, "");
+        }
     }
     var raw = backend_float_bits(b, value, from);
     if n.type.scalar == SBool {
