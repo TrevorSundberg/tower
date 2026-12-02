@@ -40,3 +40,23 @@ graphics-imports.mjs host-bytes.mjs: %.mjs: $(src)/../playground/src/%.mjs
 
 .DELETE_ON_ERROR:
 -include vertex.wgsl.d fragment.wgsl.d vertex.spv.d fragment.spv.d embed.d color.d reference.d
+
+# Build each native descriptor from its complete compiler receipt.
+VULKAN_LOADER ?= /usr/lib/x86_64-linux-gnu/libvulkan.so.1
+ATOMIC_LIBRARY ?= /usr/lib/x86_64-linux-gnu/libatomic.so.1
+vertex_native.tower: entry := vertex
+fragment_native.tower: entry := columns
+vertex_native.tower fragment_native.tower: %_native.tower: %.spv %.spv.manifest embed
+	EMBED_SPIRV=1 ENTRY=$(entry) ARTIFACT=$< MANIFEST=$<.manifest OUTPUT=$@.tmp ./embed && mv $@.tmp $@
+
+native.tower: $(here)native.tower
+	cp $< $@
+native_color: native.tower vertex_native.tower fragment_native.tower $(TOWERC) $(rules) $(VULKAN_LOADER) $(ATOMIC_LIBRARY)
+	$(TOWERC) $< $(common) --target x86_64-pc-linux-gnu --cc $(CC) --sysroot $(SYSROOT) --link $(VULKAN_LOADER) --link $(ATOMIC_LIBRARY) --depfile $@.d -o $@
+
+-include native_color.d
+
+.PHONY: check-native
+check-native: native_color reference.wasm
+	./native_color
+	node $(here)check_native.mjs reference.wasm .
