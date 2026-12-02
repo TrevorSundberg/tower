@@ -25,6 +25,35 @@ successive statements and multiplies by a bit-exact f32 quarter. WGSL
 permits reassociation. The red cancellation check qualifies the tested
 browser and driver. [WGSL floating-point evaluation](https://www.w3.org/TR/WGSL/#reassociation-fusion)
 
+## Resident Vulkan application
+
+Build the development compiler from this checkout. The SDK at `710e88d9`
+also reproduces the standalone shader packages. For the native application,
+the private selector in `vulkan.tower` imports `reduce as kernel` and returns
+`kernel.reduce`. Its target-artifact attribute binds an extern byte accessor.
+The selector declares the same local size used for dispatch. The driver
+resolves the function in the checked program, assembles and validates it,
+and installs the bytes in the ELF's aligned, read-only `.tower.spirv` section.
+The application passes that span to Vulkan on its live device. It destroys
+the module after fence completion and before device teardown.
+
+With the compiler and SDK environment below, build the Vulkan application with GNU Make.
+
+```bash
+make -C "$out/site" -f "$f/Makefile" TARGET=x86_64-pc-linux-gnu API=vulkan
+```
+
+Set `VULKAN_LOADER` if the SDK's loader is outside `$SDK/lib`. Copy the
+desired fixture's `initial.bin` into a fresh directory, then run
+`MIP_CASE=0 "$out/site/vulkan"` there (case 1 for the layer edit, 2 for
+the odd size). The executable writes the full chain to `vulkan.bin`.
+For a reproducible arithmetic edit, failure, restore and file-access trace,
+run the following with GNU Make, binutils, strace and the validation layer.
+
+```bash
+VK_LAYER_PATH="$SDK/share/vulkan/explicit_layer.d" bash "$f/check_resident.sh" "$out/resident-check"
+```
+
 ## Reproduce
 
 Use the repository's Linux x64 build environment with LLVM 19, a Vulkan
@@ -43,12 +72,11 @@ bash playground/scripts/build_linux_x64.sh "$out/compiler"
 export TOWERC="$out/compiler/towerc"
 bash "$f/build.sh" "$out/site"
 bash "$f/check.sh" "$out/site"
-for name in oracle vulkan edit_test; do
-    link=()
-    if [[ $name == vulkan ]]; then link=(--link "$SDK/lib/libvulkan.so.1"); fi
+make -C "$out/site" -f "$f/Makefile" TARGET=x86_64-pc-linux-gnu API=vulkan
+for name in oracle edit_test; do
     "$TOWERC" "$f/$name.tower" --target x86_64-pc-linux-gnu --jobs 1 \
         --foundation "$S/foundation.tower" --cc "${TOWER_LLVM_ROOT:-/usr/lib/llvm-19}/bin/clang" \
-        --sysroot "${TOWER_SYSROOT:-/}" "${link[@]}" --depfile "$out/site/$name.d" -o "$out/site/$name"
+        --sysroot "${TOWER_SYSROOT:-/}" --depfile "$out/site/$name.d" -o "$out/site/$name"
 done
 cp "$f/webgpu.mjs" "$out/site/"
 touch "$out/site/index.html"
