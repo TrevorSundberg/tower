@@ -65,8 +65,8 @@ async function sourceDigest(files) {
 // check the replacement against the Tower stages qualified with that set.
 const stockShaderReleases = new Map([
   ['8277922d0205e76fe32dfc7001dd6741ff8a2b9eb288ea9b979462ab484f358a', ['example:gpu_indirect', '407220b86c89ce3239e27d3d99d56aff189b8daa257714ca702a50c38a38bf17']],
-  ['1b8278df162cf5d5e4ad7ac01ca2b453e387f168939e3a73509a0f1c044b83dd', ['example:gpu_vertex_color', 'ac05f1c8cd2996547ef34e7390954756206fbc8b014b1f1ca417d36ebf15cf00']],
-  ['abeeeed8b5e1b4f85f9336737f78846405b55fa25f19ecc0d4a6f1169c0a01ee', ['example:gpu_perspective', '0436d236847c734ab1911d4a9dbdbff9cbe486395f7c61ad0562041d604ab777']],
+  ['1b8278df162cf5d5e4ad7ac01ca2b453e387f168939e3a73509a0f1c044b83dd', ['example:gpu_vertex_color', 'ac05f1c8cd2996547ef34e7390954756206fbc8b014b1f1ca417d36ebf15cf00', 'legacy-bound-stages.json']],
+  ['abeeeed8b5e1b4f85f9336737f78846405b55fa25f19ecc0d4a6f1169c0a01ee', ['example:gpu_perspective', '0436d236847c734ab1911d4a9dbdbff9cbe486395f7c61ad0562041d604ab777', 'legacy-perspective-stages.json']],
 ]);
 const byPath = (a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0;
 export async function migrateStockGpuShaders(project, exampleSources) {
@@ -74,11 +74,11 @@ export async function migrateStockGpuShaders(project, exampleSources) {
   if (!shaders.length || !globalThis.crypto?.subtle || !project.builtins['library/graphics/gpu']) return false;
   const release = stockShaderReleases.get(await sourceDigest(shaders.sort(byPath)));
   if (!release) return false;
-  const [id, digest] = release;
+  const [id, digest, archiveStages] = release;
   let catalog = exampleSources.get(id);
-  if (id === 'example:gpu_perspective' && catalog && !catalog.has('vertex.shader.json')) {
-    const response = await fetch('./legacy-perspective-stages.json');
-    if (!response.ok) throw Error('Cannot load legacy perspective stages');
+  if (archiveStages && catalog && !catalog.has(shaders[0].path.slice(0, -5) + '.shader.json')) {
+    const response = await fetch('./' + archiveStages);
+    if (!response.ok) throw Error('Cannot load archived stages for ' + id);
     catalog = new Map([['main.tower', ''], ...await response.json()]);
   }
   if (!catalog?.has('main.tower') || !catalog.has(shaders[0].path.slice(0, -5) + '.shader.json')) return false;
@@ -97,7 +97,11 @@ export async function migrateStockGpuShaders(project, exampleSources) {
   delete project.shaderPackage;
   return true;
 }
-// Upgrade an installed example only when its ordered sources still match the published version.
+// Only upgrade the exact published file set. Leave ZIPs and edited projects
+// with their own entry, stage bindings and library namespace.
+const priorGraphicsSources = new Map([
+  ['example:gpu_vertex_color', '0b02d4fec6020ef1dfe717e1da7e0150588a1a7de27274bb73b44c7b1f86a4ed'],
+]);
 export async function refreshStockSources(project, files, shaderPackage, builtins) {
   if (project.id === 'example:gpu_compute' && shaderPackage?.imports && !project.shaderPackage?.request &&
       !project.shaderPackage?.imports && project.files.length === 3 &&
@@ -109,6 +113,15 @@ export async function refreshStockSources(project, files, shaderPackage, builtin
     if (builtins && Object.entries(project.builtins).every(([name,text]) =>
         Object.hasOwn(builtins,name) && project.baseline?.[name] === text))
       project.builtins = {...builtins};
+    project.files = files;
+    project.shaderPackage = structuredClone(shaderPackage);
+    return true;
+  }
+  const prior = priorGraphicsSources.get(project.id);
+  if (prior && shaderPackage?.imports && !project.shaderPackage?.imports && globalThis.crypto?.subtle &&
+      await sourceDigest(project.files) === prior) {
+    if (project.files.some(f => f.path === project.active))
+      project.active = files.find(f => f.path.endsWith('/' + project.active))?.path ?? files[0].path;
     project.files = files;
     project.shaderPackage = structuredClone(shaderPackage);
     return true;

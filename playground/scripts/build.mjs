@@ -122,6 +122,10 @@ const vertexColor = path.join(root, '../scaffolding/examples/shader_vertex_color
 const legacyStages = await Promise.all(['vertex.shader.json','fragment.shader.json','smooth_vertex.tower','smooth_fragment.tower'].map(async name =>
   [name, await readFile(path.join(vertexColor, name.endsWith('.json') ? 'webgpu/perspective' : '', name), 'utf8')]));
 await writeFile(path.join(dist, 'legacy-perspective-stages.json'), JSON.stringify(legacyStages));
+const legacyBound = await Promise.all(['playground_vertex_color/draw.shader.json', 'shader_vertex_color/vertex.tower',
+  'shader_indirect/shaders/flat_fragment.tower'].map(async file =>
+    [path.basename(file), await readFile(path.join(root, '../scaffolding/examples', file), 'utf8')]));
+await writeFile(path.join(dist, 'legacy-bound-stages.json'), JSON.stringify(legacyBound));
 tool(packager, [toolPath(dist), toolPath(path.join(root, '../scaffolding/examples'))], {stdio:'inherit'});
 if (process.env.TOWER_REQUIRE_BACKENDS === '1') {
   const {collectFirstEdit} = await import('./package-first-edit.mjs');

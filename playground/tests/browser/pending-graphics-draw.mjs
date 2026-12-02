@@ -23,6 +23,11 @@ export function observePresentation() {
           (window.shaderCalls ??= {})[data.backend ?? 'graphics'] = [data.observedModules, data.observedSubmits];
         }
         const bitmap = data.graphicsFrame?.bitmap ?? data.bitmap;
+        if (bitmap && data.importTrace && window.captureImportPixels) {
+          const ctx = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d');
+          ctx.drawImage(bitmap, 0, 0);
+          (window.importPixels ??= {})[data.backend] = Array.from(ctx.getImageData(0, 0, bitmap.width, bitmap.height).data);
+        }
         if (bitmap && data.observedAdapter) devices.set(bitmap, data.observedAdapter);
       });
     }
@@ -99,8 +104,8 @@ export function traceAdapter() {
   });
   GPUCanvasContext.prototype.configure = function(descriptor) {
     configure.call(this,descriptor);
-    const {vendor,architecture,device,description,isFallbackAdapter} = this.getConfiguration().device.adapterInfo;
-    adapter = {vendor,architecture,device,description,isFallbackAdapter};
+    const {vendor,architecture,device,description,backend,driver,isFallbackAdapter} = this.getConfiguration().device.adapterInfo;
+    adapter = {vendor,architecture,device,description,backend,driver,isFallbackAdapter};
   };
   self.postMessage = (data,...rest) => send(data.bitmap || data.graphicsFrame || data.summary || data.error || data.result?.status === 'error' ? {...data,importTrace:importTrace && {...importTrace,adapter,submits},observedAdapter:adapter,observedCompiles:compiles,observedModules:modules,observedSubmits:submits} : data,...rest);
   const complete = GPUQueue.prototype.onSubmittedWorkDone, destroy = GPUDevice.prototype.destroy;

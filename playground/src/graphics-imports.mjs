@@ -68,15 +68,15 @@ export async function openGraphics(compiledShaders) {
     if (!object) throw Error('Invalid or expired WebGPU handle');
     return object;
   }
-  const computeImports = new Map();
+  const byteImports = new Map();
   try {
-    for (const {path,wgsl,varyings,declaration,symbol,stage} of compiledShaders) {
+    for (const {path,wgsl,varyings,declaration,symbol,stage,copyBytes} of compiledShaders) {
       if (declaration) {
         selectedCompute = new TextEncoder().encode(wgsl);
         continue;
       }
-      if (symbol && stage === 'compute') {
-        computeImports.set(symbol, new TextEncoder().encode(wgsl));
+      if (symbol && (stage === 'compute' || copyBytes)) {
+        byteImports.set(symbol, new TextEncoder().encode(wgsl));
         continue;
       }
       device.pushErrorScope('validation');
@@ -130,11 +130,11 @@ export async function openGraphics(compiledShaders) {
     pending.add(done);
     done.then(() => pending.delete(done));
   }
-  function copyComputeCode(code, ctx, pointer, capacity) {
+  function copyCode(code, ctx, pointer, capacity, kind) {
     if (!code) throw Error('Missing compiled compute declaration');
     const size = integer(capacity);
     if (size) {
-      if (size < code.length) throw Error('Compute code exceeds guest buffer');
+      if (size < code.length) throw Error(kind + ' code exceeds guest buffer');
       bytes(ctx,pointer,code.length).set(code);
     }
     return code.length;
@@ -152,7 +152,7 @@ export async function openGraphics(compiledShaders) {
     browser_frame_error(ctx,ptr) { throw Error(string(ctx,ptr)); },
     browser_device:raw(() => deviceId),
     browser_compute_code(ctx, pointer, capacity) {
-      return copyComputeCode(selectedCompute,ctx,pointer,capacity);
+      return copyCode(selectedCompute,ctx,pointer,capacity,'Compute');
     },
     browser_shader_asset(ctx, pointer) {
       const path = string(ctx,pointer) + '.wgsl', asset = shaders.get(path);
@@ -304,11 +304,11 @@ export async function openGraphics(compiledShaders) {
       inspect(buf, (bytes,frame) => { frame.count = new DataView(bytes.buffer).getUint32(offset,true); });
     }),
   };
-  for (const {symbol,path} of compiledShaders) {
+  for (const {symbol,path,copyBytes} of compiledShaders) {
     if (!symbol) continue;
-    const code = computeImports.get(symbol);
+    const code = byteImports.get(symbol);
     if (code) {
-      imports['tower_shader_' + symbol] = (ctx, pointer, capacity) => copyComputeCode(code, ctx, pointer, capacity);
+      imports['tower_shader_' + symbol] = (ctx, pointer, capacity) => copyCode(code, ctx, pointer, capacity, copyBytes ? 'Shader' : 'Compute');
       continue;
     }
     const asset = shaders.get(path);

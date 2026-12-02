@@ -20,7 +20,7 @@ export async function projectShaderCompiler({compiler, files, builtins, entry, l
   const backend = await loadLLVM(bytes, undefined, builtins.foundation, undefined, builtins.bedrock,
     {tower:builtins.tower, builtins});
   backend.configureModules({files, builtins, entry, library, replaceBuiltins:true});
-  if (shaderPackage?.request || shaderPackage?.imports) backend.compilerSha256 = compiler?.llvm instanceof WebAssembly.Module
+  if (shaderPackage?.imports || shaderPackage?.request) backend.compilerSha256 = bytes instanceof WebAssembly.Module
     ? compiler.llvmSha256 : await sha256(bytes);
   return backend;
 }
@@ -28,6 +28,8 @@ export async function projectShaderCompiler({compiler, files, builtins, entry, l
 export function shaderRequests(files, descriptor) {
   if (descriptor?.imports || descriptor?.profile === 'webidl-graphics-imports-v1') {
     if (descriptor.profile !== 'webidl-graphics-imports-v1') throw Error('Unsupported graphics import profile');
+    if (descriptor.importAbi !== undefined && descriptor.importAbi !== 'copy-bytes')
+      throw Error('Unsupported graphics import ABI');
     if (descriptor.target && JSON.stringify(descriptor.target) !== JSON.stringify(shaderTarget))
       throw Error('Graphics imports require the browser WebGPU WGSL target');
     if (!Array.isArray(descriptor.imports) || !descriptor.imports.length) throw Error('Missing graphics imports');
@@ -98,6 +100,8 @@ export async function resolveShaderAssets(project, backend) {
       modules.push(output);
     }
   }
+  if (project.shaderPackage?.importAbi === 'copy-bytes')
+    for (const module of modules) module.copyBytes = true;
   return modules;
 }
 
@@ -145,9 +149,10 @@ export function compileShaderAssets(backend, project, requests = shaderRequests(
         const input = byPath.get(spec.source);
         const {deviceEntry} = spec;
         backend.configureModules({entry:input.path});
-        const identity = spec.indexedStorage && spec.symbol ? 'compute declaration ' + spec.symbol : spec.stage + ' ' + (spec.symbol ?? spec.entry) + ' → ' + path + '/' + deviceEntry;
+        const computeDeclaration = spec.stage === 'compute' && spec.symbol;
+        const identity = computeDeclaration ? 'compute declaration ' + spec.symbol : spec.stage + ' ' + (spec.symbol ?? spec.entry) + ' → ' + path + '/' + deviceEntry;
         let result;
-        try { result = spec.symbol && spec.indexedStorage ? backend.compileComputeSymbol(input.text, spec) : backend.compileShader(input.text, spec); }
+        try { result = computeDeclaration ? backend.compileComputeSymbol(input.text, spec) : backend.compileShader(input.text, spec); }
         catch (error) { throw Error(input.path + ' (' + identity + '): ' + error.message); }
         if (result.status === 'error') {
           const file = result.errorFile || input.path;

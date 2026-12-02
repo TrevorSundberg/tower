@@ -182,15 +182,34 @@ for stage in header control; do
   head -c $((16 * 288)) "$stock/$stage.expected" >> "$evidence/original.cpu"
   head -c $((16 * 288)) "$edited/$stage.expected" >> "$evidence/edited.cpu"
 done
-node scaffolding/examples/shader_compute/webgpu_check.mjs http://127.0.0.1:4173/ \
-  playground/tests/fixtures/dispatch-header.zip "$evidence" --dispatch-header
+check=scaffolding/examples/shader_compute/webgpu_check.mjs
+zip=playground/tests/fixtures/dispatch-header.zip
+# Serve 9103ddd5 on 4173 and b08e7bee on 4174. Give each run its own receipts.
+for arm in matching successor-desktop successor-pixel7; do
+  mkdir "$evidence/$arm"
+  cp "$evidence"/{input.bin,original.cpu,edited.cpu} "$evidence/$arm/"
+done
+node "$check" http://127.0.0.1:4173/ "$zip" "$evidence/matching" --dispatch-header
+node "$check" http://127.0.0.1:4174/ "$zip" "$evidence/successor-desktop" --dispatch-header successor
+node "$check" http://127.0.0.1:4174/ "$zip" "$evidence/successor-pixel7" --dispatch-header successor --pixel-7
 ```
 
-The replay opens the archive in a fresh browser context. It checks a packaged
-hit, an editor compile after a source edit, a successful compiler rebuild
-followed by rejection of a broken successor, malformed and unsupported shader
-edits, repair, saved reopen, and restoration of the packaged source. Its JSON
-receipts include the selected device, indexed shader invocations, generation,
+The stage defaults to `matching`. Each arm verifies the ZIP, deployment manifest,
+shader registry and installed LLVM before opening the archive. A successful
+rebuild must activate the selected stage's LLVM. A rejected compiler edit must
+leave generation 1 and all three hashes active.
+
+| Stage | Pages revision | Shader invocations for original, edit, malformed, runtime divisor, repair, saved reopen, stock restoration |
+| --- | --- | --- |
+| matching | `9103ddd576c7b532d45b15d5f83352e05dbc79f3` | 0, 2, 2, 2, 2, 2, 0 |
+| successor | `b08e7bee61549c9eab80fa592655e395716eeda7` | 2, 2, 2, 2, 2, 2, 2 |
+
+Both bundles require Pages parent `9cdf1b716b9e6d0ca683aea7b6ee2140a9428d84`.
+The successor has a different compiler and registry. The original source
+and stock restoration therefore recompile both historical modules. On each
+stage five successful phases compare 32 maps each with the native CPU oracle.
+The two diagnostics must precede GPU module creation and submission. Receipts
+include browser and device profile, adapter, compiler invocations, generation,
 bindings, dispatches, copy ranges, submissions, completions and raw mappings.
 
 ## Open the single checked compute declaration

@@ -84,7 +84,7 @@ export function runGraphicsProject({project, canvas, revision, signal:external})
         try {
           const summary = presentGraphicsFrame(canvas,data);
           if (cacheable && data.compiled) lastProducts.set(canvas, {project, revision, compiler, compiled:data.compiled});
-          resolve({summary,declaration:data.declaration,shaderModules:data.shaderModules,output:data.output,outputTruncated:data.outputTruncated});
+          resolve({summary,shaderModules:data.shaderModules,declaration:data.declaration,output:data.output,outputTruncated:data.outputTruncated});
         } catch (error) { reject(error); }
       }
     };
