@@ -114,8 +114,8 @@ test('deployment bundles remove stale backends, require complete packs and check
     const projectSources = {
       stdin:['stdin/main.tower'],
       base64:['base64/main.tower'],
-      gpu_perspective:['playground_perspective/main.tower', ...['perspective_vertex','perspective_fragment','smooth_vertex','smooth_fragment']
-        .map(name => 'shader_vertex_color/' + name + '.tower')],
+      gpu_perspective:['main','perspective_vertex','perspective_fragment','smooth_vertex','smooth_fragment']
+        .map(name => 'shader_vertex_color/' + name + '.tower'),
       gpu_indirect:['playground_indirect/main.tower','playground_indirect/draw.shader.json',
         ...['count','flat_vertex','flat_fragment','triangle','draw_color'].map(name => 'shader_indirect/shaders/' + name + '.tower')],
       gpu_vertex_color:['playground_vertex_color/main.tower','playground_vertex_color/draw.shader.json',
