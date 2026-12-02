@@ -1,0 +1,56 @@
+SPV: OpExecutionMode {{%[0-9]+}} LocalSize 1 1 1
+SPV: [[SLOT:%[0-9]+]] = OpVariable %_ptr_Function_uint Function
+SPV-NEXT: [[OLDEST:%[0-9]+]] = OpVariable %_ptr_Function_float Function
+SPV-NEXT: [[INDEX:%[0-9]+]] = OpVariable %_ptr_Function_uint Function
+SPV-NEXT: [[FRAME:%[0-9]+]] = OpAccessChain %_ptr_PushConstant_uint {{%[0-9]+}} %uint_3
+SPV-NEXT: [[GEN:%[0-9]+]] = OpLoad %uint [[FRAME]]
+SPV-NEXT: [[PRE:%[0-9]+]] = OpAccessChain %_ptr_StorageBuffer_uint [[BUFFER:%[0-9]+]] %uint_0 %uint_124
+SPV-NEXT: [[OLD:%[0-9]+]] = OpLoad %uint [[PRE]]
+SPV-NEXT: [[CHANGE:%[0-9]+]] = OpINotEqual %bool [[GEN]] [[OLD]]
+SPV-NEXT: OpSelectionMerge [[DONE:%[0-9]+]] None
+SPV-NEXT: OpBranchConditional [[CHANGE]] [[WRITE:%[0-9]+]] [[KEEP:%[0-9]+]]
+SPV-NEXT: [[WRITE]] = OpLabel
+SPV-NEXT: [[DST:%[0-9]+]] = OpAccessChain %_ptr_StorageBuffer_uint [[BUFFER]] %uint_0 %uint_124_0
+SPV-NEXT: OpStore [[DST]] [[GEN]]
+SPV-NEXT: OpStore [[SLOT]]
+SPV-NEXT: OpStore [[OLDEST]]
+SPV-NEXT: OpStore [[INDEX]]
+SPV: OpLoopMerge [[LOOPEXIT:%[0-9]+]]
+SPV: OpStore [[SLOT]]
+SPV-NEXT: OpBranch [[LOOPEXIT]]
+SPV: OpConvertUToF
+SPV: OpFOrdGreaterThanEqual
+SPV: OpStore [[SLOT]]
+SPV-NEXT: OpBranch [[LOOPEXIT]]
+SPV: OpFOrdLessThan
+SPV: OpStore [[OLDEST]]
+SPV: OpStore [[SLOT]]
+SPV: OpStore [[INDEX]]
+SPV: [[LOOPEXIT]] = OpLabel
+SPV-NEXT: [[RESULT:%[0-9]+]] = OpLoad %uint [[SLOT]]
+SPV-NEXT: [[LAST:%[0-9]+]] = OpAccessChain %_ptr_StorageBuffer_uint [[BUFFER]] %uint_0 %uint_123
+SPV-NEXT: OpStore [[LAST]] [[RESULT]]
+SPV-NEXT: OpBranch [[DONE]]
+SPV-NEXT: [[KEEP]] = OpLabel
+SPV-NEXT: OpBranch [[DONE]]
+SPV-NEXT: [[DONE]] = OpLabel
+SPV-NEXT: OpReturn
+SPV-NEXT: OpFunctionEnd
+
+WGSL: let [[READ:v[0-9]+]] = 124u;
+WGSL: let [[FIRST:v[0-9]+]] = 124u;
+WGSL: let [[LAST:v[0-9]+]] = 123u;
+WGSL: let [[GEN:v[0-9]+]] = params.field3;
+WGSL-NEXT: let [[OLD:v[0-9]+]] = [[WORDS:words_main(\.words)?]]{{\[}}[[READ]]];
+WGSL-NEXT: let [[CHANGE:v[0-9]+]] = [[GEN]] != [[OLD]];
+WGSL-NEXT: if ([[CHANGE]]) {
+WGSL-NEXT: [[WORDS]]{{\[}}[[FIRST]]] = [[GEN]];
+WGSL: loop {
+WGSL: break;
+WGSL: f32(
+WGSL: >=
+WGSL: break;
+WGSL: [[WORDS]]{{\[}}[[LAST]]] =
+WGSL-NEXT: } else {
+WGSL-NEXT: }
+WGSL-NEXT: }

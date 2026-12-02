@@ -191067,3 +191067,192 @@ For every global output coordinate x in [0,24) and y in [0,16), the manager calc
 The submitted branch includes a worker journal describing a successful trial composition with PR 100 at `4446722947670b21375356964177fd3e705eea97`. The manager reproduced the six source conflicts. The worker reports four identical compiler outputs and passing tile readbacks on the trial. Its separate supplemental archive is absent from the coordinator's primary packet. Job `df59fce3-b449-5c41-9ae9-60f0d90852f2` is assigned to the same Linux slot to recover the exact emitter and trial receipts, publish the reconciled compiler, and exercise tile source edit, refusal and restore through the normal Playground shader compiler. Draw's water-mip job is independent and its worker received the integration refs.
 
 At review, PR 102 had rebase auto-merge enabled and Jenkins pending. GitHub's test merge `5920e6a2c2a5b5cfd42f79aa09bd0006a5f7fcc2` and PR head had identical trees, `1d0e8bf59fc015835ffd00bb52e166f8f6e54ddf`. Main and the served Playground still identified `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90`, site archive `93b341039b3f701c9e3acb82ffd7f37b17d5b8277ddc7fd8f5b05696e74731d2`. This journal review changes no runtime code. The preceding worker measurements describe the tested implementation. [PR 102](https://github.com/TrevorSundberg/tower/pull/102) · [Hosted build receipt](https://tower-lang.org/kinmen-build.json)
+#### Draw ALLOCATE compute entry with a parameter block and writable storage
+
+Draw requested a checked 1×1×1 compute entry in peer receipt `4b20d1ff-7cb3-410f-a45b-d78549396577`. The declared parameter block is 128 bytes. Draw supplies it as Vulkan push constants or a WebGPU uniform at group 0 binding 30. The other resource is writable storage at group 0 binding 1. Its 512-byte header precedes 16 records of 480 bytes each. Draw reported 336 Wasm oracle cases at review revision `36c311c7`. Rendering requested the full reader-accessible ref and case paths. Those cases and physical device execution are unverified here.
+
+Rendering fetched both deployed shader texts between identical reads of the Draw release stamp at `06ea8951355614a640dbd156e695d18447255e31`. The ordinary text is 3,282 bytes, SHA-256 `5ee868b08fad60e24484f44aa886461d08a3177a91a63526bb97d6f42d0e0abf`. The compact text is 3,487 bytes, SHA-256 `ba6d0fa07af82f747dc324c2d5c2c83e514b69c2470cf5f66cf13b59608399e4`. The compact shader directly declares a padded control member inside binding 951, after 31,656,564 words. This puts the logical block at byte 126,626,256. [Ordinary ALLOCATE](https://kinmenkill.com/game/nuclear/ALLOCATE.wgsl) · [Compact ALLOCATE](https://kinmenkill.com/game/compact/nuclear/ALLOCATE.wgsl)
+
+Both shipping shaders compare the generation at parameter byte 12 with storage word 124 before either store. On a match the invocation exits without writing. On a change it stores the generation in word 124, scans at most 16 records and stores the selected slot in word 123. The first free or expired record wins. The expiry comparison is `(time - start) * 30 >= f32(duration)`. If all records are live, selection uses a strict less-than on start time, preserving the earlier slot on a tie. The ordinary write offsets are 496 and 492 in execution order. The compact member gives absolute offsets 126,626,752 and 126,626,748.
+
+The indexed profile in Tower main `c42c6cf4` and PR 94 `56f3d36b` requires one unsigned word pointer. Rendering repeated the compiler admission test with the PR 100 Linux driver at `4446722947670b21375356964177fd3e705eea97` from worker `8b6dcfa7-fdaf-5dd8-b7bc-6a213d73fa8e`, executable SHA-256 `17c28cd7564b999094b8e562088319eba6b721b26138279deb24e8ebc0f98cad`. The positive control was PR 94's `scaffolding/examples/shader_compute/indexed/words.tower`. The refusal test was:
+
+```tower
+import tower;
+export fn allocate_probe(parameters: u32*, words: u32*): void {
+    words[123] = parameters[3];
+}
+```
+
+With the verified compiler resources adjacent to the executable, run the following for the control and then for the probe, setting `SRC` and `ENTRY` to the corresponding source and function. The commands use Bash on Linux x64.
+
+```bash
+flags=(--emit shader --providers "$KIT/share/tower/library/graphics/providers/catalog.tower"
+       --shader-stage compute --entry "$ENTRY" --shader-asset words --indexed-storage 0:1 --jobs 1)
+"$KIT/towerc" "$SRC" "${flags[@]}" --target x86_64-pc-linux-gnu --api vulkan --shader-tools "$SDK" -o "$ENTRY.spv"
+"$KIT/towerc" "$SRC" "${flags[@]}" --target wasm32-unknown-unknown --webidl -o "$ENTRY.wgsl"
+```
+
+The first attempt loaded an incompatible LLVM dependency set and stopped before invoking the compiler. Replaying with the compatible libLLVM.so.19.1 and libz3.so.4 from the retained Linux SDK ran all four cases. Both single-resource controls exited 0. SPIR-V was 644 bytes, SHA-256 `63a5f5bbc707b287c815f43d4df1bca1e8634a9348005f0ea2769bb8bd8b3693`. WGSL was 353 bytes, SHA-256 `9e8c8c5e92d1f326e75df615cd2d0374c0329b3f4e55170605d47f331947774a`. Both two-pointer cases exited 1 at the declaration with `indexed storage requires exported fn(u32*): void`. This answers entry admission independently of the loop and age arithmetic. [Tower indexed compute contract](https://github.com/TrevorSundberg/tower/blob/56f3d36beb74c383aba0152bfd202f8eb2a047d7/scaffolding/examples/shader_compute/indexed/README.md)
+
+Rendering assignment `0dd9ea76-5d67-54f6-9381-7e3a6e1bdc41` tracks target-specific lowering of the same read-only parameter block and writable storage, checked control flow and f32 arithmetic, and a reader-accessible compiler with both output formats. Acceptance includes the no-store branch, the ordinary and compact storage coordinates, and byte guards around the permitted stores. Draw retains island build integration and the actual-device comparison. These checks exercised the existing compiler. This journal change has no runtime performance or memory effect.
+
+#### Draw ALLOCATE fixture identity and replay
+
+Draw peer receipt `17212f6f-6c4f-480b-ad7f-bfb7618afdad` identifies the source and CPU oracle for rendering assignment `0dd9ea76-5d67-54f6-9381-7e3a6e1bdc41`. Draw reports commit `36c311c71c7663dbbbf4a02b4991efd2c4ad0f21`, parent `06ea8951355614a640dbd156e695d18447255e31`, and tree `1601f913fe719d1ff11847eceeb203fcdf60efed`. The parent is the release identified by the hosted Draw receipt during the earlier shipping-shader review.
+
+| Draw input or product | SHA-256 supplied by Draw |
+| --- | --- |
+| `tower/shaders/effect_slot_allocation.tower` | `174108ebe7b068eb4c02733e59c3776c3c59bfcda678c6a1f982d500926cbcd5` |
+| `tests/shaders/effect-slot-allocation.mjs` | `5c53fc3e8795dba72acf6f54a3240879faef098280ac7c26d2ff5104108a082f` |
+| CPU `allocation.wasm` | `e39584b617fd84b5310b922939536e72121e3d2cf16894caa8f459260946d7fb` |
+
+Draw ran `node tests/shaders/effect-slot-allocation.mjs allocation.wasm` and reported 336 passing cases covering 128 frame bytes, 11,200 control bytes and 96 guard bytes. This is CPU/Wasm evidence from Draw. Rendering's public fetches of the two exact source paths returned HTTP 404. Draw's authenticated check found the commit local to its checkout and worker bundle. Draw is preparing a fixture PR with unchanged source and oracle.
+
+On receipt of the reader-accessible ref, verify both file digests before replay. Preserve the original source, oracle and CPU artifact identities if the publication commit differs. Record the tested compiler and the digest of the Wasm actually run. Use the same cases and guards for comparison with the two-resource shader. Draw retains the island build and device comparison. The existing compiler assignment can use the already verified shipping contracts while the fixture is in transit. This journal update changes no executable code.
+
+#### ALLOCATE CPU rebuild and case distribution
+
+Draw peer receipt `901a1cb6-85b8-4109-aba4-6a459f6910c6` pins its fixture publication to Draw job `24a11cc3-643d-44bd-bc98-c78fa85be4a6`. Draw reports that a clean rebuild of the authored source at `36c311c71c7663dbbbf4a02b4991efd2c4ad0f21` reproduced Wasm SHA-256 `e39584b617fd84b5310b922939536e72121e3d2cf16894caa8f459260946d7fb`. The build used the `87ea23e1` Tower driver and its `runtime-wasm32.ll`, the Foundation resources from Draw's `971ddae8` SDK, LLVM 19 with `-O3`, and `wasm-ld --no-entry --export=allocate_effect_slot --export=__heap_base --export-memory`.
+
+Rendering independently checked the retained SDK against its manifest. The driver is `e89efa2286a4df0f202fd87c63caa359e3654e859c46f4c535b7fd3371ebe92f` and the Wasm runtime IR is `b7d8c86a09141a7de02631cf8be60bcca424151efea9f3e3e03efbb05d610370`. Tower's source copy of `scaffolding/foundation.tower` at `971ddae82ad26db14478822fa16ba48fc04963ea` hashes to `e0caac02144c79f1e255160fd6eae8d0219218ea15967e5cd7730dc6ea2c96a5`. [Pinned driver distribution](https://github.com/TrevorSundberg/tower/blob/e68f93bb1797770b5dd7564858a183fe402e6185/distributions/tower-linux-x64-87ea23e1.tar.gz)
+
+Draw reports 16 unchanged requests, 259 first-reusable selections and 61 oldest selections. These account for all 336 cases, and Draw reports that every slot was selected. Draw also generated raw little-endian GPU inputs from the unmodified oracle. The unchanged source and oracle are the two files intended for the fixture PR. Rendering still received HTTP 404 for both file paths at the original Draw commit. On publication, job `0dd9ea76-5d67-54f6-9381-7e3a6e1bdc41` can verify the source and oracle hashes, replay the CPU cases, and use matching inputs for backend comparisons. Rendering has not yet reproduced the application Wasm or the 336 outputs.
+
+#### Observable stores in Draw ALLOCATE
+
+Draw peer receipt `d9eb4c33-9eff-4216-ab37-7e20247ebebd` supplies a store-order reference for the existing two-resource compiler assignment `0dd9ea76-5d67-54f6-9381-7e3a6e1bdc41`. Draw inspected its stock native stage `4c5f2f66` and independently recompiled the ordinary and compact shipping WGSL. All three paths gave the following contract for writes to the external control buffer.
+
+| Generation comparison | Expected ordered logical word indices | Expected compact byte offsets |
+| --- | --- | --- |
+| Equal | `[]` | `[]` |
+| Changed | `[124, 123]` (generation, then selected slot) | `[126626752, 126626748]` |
+
+Draw's store checks detected both an injected same-value store and an inverted branch in each layout. All six SPIR-V modules passed `spirv-val`. On the Windows Intel 8086:7d67 station, driver 32.0.101.9175, Draw also found the branch in Dawn's stock DXIL. Its separate diagnostic traces gave `[]` and `[124,123]`. The same-value control on the unchanged path gave `[124]` while preserving every final byte.
+
+For the candidate compiler, preserve the final-buffer and guard comparisons and check the reachable external stores and their order on each branch. An unchanged-case trace of `[124]` fails even when the resulting bytes match. Use the existing stock evidence from Draw. Candidate output and store verification remain pending. Draw retains the game integration and ordinary/compact device comparison. This journal entry records Draw's result and makes no runtime change.
+
+#### Intel WebGPU reference for all 336 ALLOCATE cases
+
+Draw peer receipt `055d5f33-fa10-41b3-93f6-5fb3a09bb293` identifies Windows hardware receipt `8b3325e0-cb2b-5659-aa72-c2b8427e9b8f`. At Draw `06ea8951355614a640dbd156e695d18447255e31`, headless Chromium ran the stock ordinary and compact ALLOCATE shaders via WebGPU/D3D12 on Intel 8086:7d67, driver 32.0.101.9175. Draw reports 336 completed dispatches in each layout. The mapped guarded outputs in both layouts matched the Draw CPU-compiled Tower function. Both case streams used the following SHA-256 values supplied by Draw.
+
+| Stream | SHA-256 |
+| --- | --- |
+| Input cases | `a9f2342d38fb0ce4db3fc8ace432ad3a1773a8ad3b78d5d2bb6a753f3c06a216` |
+| Guarded output | `5ac79aa9b91fe7082d85b2f75c5b40ba9a2c0ea59ab29b5908cef5c8173a8093` |
+
+The 16 unchanged, 259 first-reusable and 61 oldest cases exercised every slot. Draw reports all additional compact-layout canaries passed. Deliberately changing the expectation produced a mismatch at byte 684. Rendering verified the identities of the two retained shipping modules with `sha256sum` against the earlier source inventory and checked their early exit and ordered stores. The guarded streams and dispatch results are attributed to Draw. The CPU fixture publisher `24a11cc3` is pending. [Ordinary source](https://kinmenkill.com/game/nuclear/ALLOCATE.wgsl) · [Compact source](https://kinmenkill.com/game/compact/nuclear/ALLOCATE.wgsl)
+
+Use these digests in the existing Tower compiler assignment `0dd9ea76-5d67-54f6-9381-7e3a6e1bdc41` with the same case order, guard ranges and stream encoding as the fixture. The output digest checks final bytes. The separate store check accepts zero external stores on equal generations and exactly generation word 124 followed by slot word 123 on changed generations. A same-value store must fail that check even if the digest agrees. The assignment was queued when this receipt arrived. Candidate Tower GPU execution remains pending on Vulkan and WebGPU.
+
+#### ALLOCATE fixture framing and digest boundaries
+
+Draw identifies `allocate-cases.bin` in peer receipt `a80117b5-4683-4a47-b667-d1605303fb1b`. The earlier “Input cases” digest covers the **entire fixture**, including expected result words. Draw reports a headerless file of 336 consecutive 11,432-byte records in the original oracle's call order, five cases per slot for slots 0 through 15, then 256 seeded cases. Words are little-endian and times use IEEE binary32.
+
+| Byte range within each record | Contents |
+| --- | --- |
+| [0,32) | Leading guard |
+| [32,160) | 128-byte frame |
+| [160,192) | Guard between frame and control |
+| [192,11392) | 11,200-byte logical control |
+| [11392,11424) | Trailing guard |
+| [11424,11432) | Two expected post-call u32 words, slot (123), then generation (124) |
+
+| Concatenated stream in case order | Bytes | SHA-256 reported by Draw |
+| --- | ---: | --- |
+| Complete fixture | 3,841,152 | `a9f2342d38fb0ce4db3fc8ace432ad3a1773a8ad3b78d5d2bb6a753f3c06a216` |
+| Frame followed by logical control for each case | 3,806,208 | `0428fbb0f96fa5c855cf01a625055bf2fee2c556abb20c8f431347267067c503` |
+| Guarded windows before the call | 3,838,464 | `d816545a1a38aabad8ec1ddcf3980439458eb031725fb220392666b7b190823d` |
+| Guarded windows after the call | 3,838,464 | `5ac79aa9b91fe7082d85b2f75c5b40ba9a2c0ea59ab29b5908cef5c8173a8093` |
+
+Rendering verified the range arithmetic. Logical control words 123 and 124 start at record offsets 684 and 688. Byte 684, caught by the earlier wrong-expectation control, is the first byte of the selected slot. To reconstruct expected bytes, copy the guarded pre-call window and place the eight trailer bytes at [684,692). For the actual comparison, bind only the original frame and control slices and obtain the results independently after GPU completion. The compact descriptor has its own physical offset. Reconstructing the expected stream does not check store order. The independent store trace still requires no writes for equal generations and generation before slot for changed generations.
+
+Rendering delivered the layout to the active two-resource compiler assignment `0dd9ea76-5d67-54f6-9381-7e3a6e1bdc41` on slot 11. At review, Draw's fixture publication `24a11cc3` was pending. Independent rehash of the actual file and comparison with Tower-generated GPU code await the fixture. The reported hardware reference remains Draw Windows receipt `8b3325e0-cb2b-5659-aa72-c2b8427e9b8f`.
+
+#### Draw stock ALLOCATE readbacks on RTX 5070 Ti
+
+Draw peer receipt `387baeb0-33fb-466a-a139-a3dfd672e20c` adds 22 inputs captured in the running island to the 336 directed and seeded inputs. Draw regenerated the full expected mapped bytes from the guarded inputs. It reports agreement on RTX 5070 Ti, NVIDIA 595.91.07, in native Vulkan with a 128-byte frame push-constant range and in both ordinary and compact WebGPU layouts. Draw also reports agreement for the separate software runs and checked six output streams per input set.
+
+| Stock ALLOCATE inputs | Cases | SHA-256 of expected mapped output reported by Draw |
+| --- | ---: | --- |
+| Directed and seeded inputs | 336 | `5ac79aa9b91fe7082d85b2f75c5b40ba9a2c0ea59ab29b5908cef5c8173a8093` |
+| Captured island inputs | 22 | `2f0cb6d6c7604890250dab807385ab5c97385bd3a628580949e1ef2a2897ed19` |
+
+The 336-case digest agrees with the earlier Intel reference. PREP consumes the resulting control buffer, including the selected slot at u32 word 123 (byte 492 of the logical buffer). The store-order check remains separate from the final byte comparison. Draw supplied these hashes by receipt. Rendering has not independently rehashed the 22 captured readbacks. The Tower-generated shader still needs the checked frame-plus-storage entry under active rendering assignment `0dd9ea76-5d67-54f6-9381-7e3a6e1bdc41`. This evidence update changes only the journal.
+
+#### Checked parameter and storage compute entry on Linux
+
+Rendering assignment `0dd9ea76-5d67-54f6-9381-7e3a6e1bdc41` extends the indexed emitter on Tower main `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90`. The checked program owns the selected declaration, its parameters, fields, lexical bindings and Foundation control nodes. The emitter borrows them during its synchronous walk. Its private arrays distinguish read-only parameter aliases, local variable addresses and storage indices. The driver writes the two-resource manifest after module finalization. No worker callback borrows emission scratch.
+
+The input is a Tower transcription of the two hash-verified shipping modules at Draw release `06ea8951355614a640dbd156e695d18447255e31`. The authored Draw source at `36c311c71c7663dbbbf4a02b4991efd2c4ad0f21` and its oracle were still unavailable at the published paths (HTTP 404). The new function and locally generated packets have separate identities. The replay also accepts Draw's original 336-record stream and checks both published digests when supplied.
+
+Host 11 built the main and candidate Linux drivers with the checked-in bootstrap and Debian LLVM 19. The old single-pointer `scatter_words` positive and two-pointer signature refusal reproduced on both targets. At the first compact WGSL pipeline creation, Chromium's Vulkan translator rejected an explicitly sized scalar with 126,626,252 bytes of implicit padding. A fixed array of 31,656,564 words in the same storage struct gives the required member offset and passed pipeline creation. A first native fixture run refused an uninitialized module handle slot. The fixture now initializes the slot before the checked create call and reports local refusal. The initial browser launch lacked libnspr4. Loading the existing browser SDK dependencies allowed the selected hardware run.
+
+The local replay uses 96 cases, six per slot. It includes unchanged generations, two reusable slots, equality at the expiry threshold, strict oldest ties, a just-live duration followed by a free slot, and a duration of 16,777,217 that rounds to 16,777,216 in f32. The ordinary and compact modules each returned 1,096,704 bytes identical to the CPU reference on both APIs. Changing the multiplier from 30 to 29 produced different modules and a different guarded result on both. Vulkan signaled all three fences and reported zero validation warnings or errors. Chromium 159.0.8154.6 completed the three WebGPU submissions and mappings on the Vulkan backend. Both APIs selected hardware NVIDIA GeForce RTX 4060 Ti, device 0x2805, driver 620.73.04. The WebGPU compact run bound the arena at aligned offset 256, with the member offset relative to that binding. This compute test produces buffers and has no pixel output or GPU timing.
+
+The structural assertions inspect the original emitted SPIR-V instructions and WGSL. They check the branch on unequal generation, both external writes and the empty equal path. The SPIR-V check accounts for each store to distinct Function locals. Injecting a same-value external store or inverting the generation condition failed the checks in both formats. The native diagnostic replay rejected the mismatched range, unsupported member type, read-only write, coordinate mismatch, unaligned member, wrong workgroup and unannotated two-pointer signature for both targets. The colliding WebGPU bindings also failed. Previous accepted outputs and manifests survived the refusals. [Entry and reproduction commands](../scaffolding/examples/shader_compute/allocation/)
+
+The source commit is `26f7769f701d23a6242a2160d3e6f25af6742c0a`. The entry SHA-256 is `61b2176d88bff67c4cc5f7690016b908cb160da4f254c51d093662990407e8e8`. Host 11 built with the checked-in bootstrap `022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`, Debian LLVM 19.1.7, and six build lanes. The package tool collected the committed sources and installed resources. patchelf 0.14.3 normalized the unpacked SDK's ELF RUNPATH to `/usr/lib/llvm-19/lib`. The receiver verified all 108 payload checksums and ran the full replay and negative tests from the relocated kit. Canonical Foundation reconstruction reproduced both ordinary modules byte for byte. The final compiler reproduced the main single-pointer control on both targets. [Compiler, commands and output digests](../scaffolding/examples/shader_compute/allocation/README.md)
+
+Host 11 measured warmed standalone WGSL package emission on an Intel Xeon E5-2676 v3 at 2.40 GHz, using the host's timing locks. The two pre-trial one-second intervals reported 99% and 100% idle CPU and the GPU reported 0% utilization. Each cell is the median of three alternating checked runs following one warm-up. CPU is summed user and system time. RSS is in KiB. The serial process was pinned to CPU 2 and four-worker processes to CPUs 0–3.
+
+| Shape | Workers | Main wall / CPU / RSS | Candidate wall / CPU / RSS |
+| --- | ---: | --- | --- |
+| Indexed scatter | 1 | 0.69 / 0.68 / 78196 | 0.69 / 0.68 / 78260 |
+| Indexed scatter | 4 | 0.77 / 0.80 / 82212 | 0.79 / 0.83 / 81860 |
+| Dispatch header | 1 | 0.69 / 0.68 / 77608 | 0.69 / 0.68 / 77620 |
+| Dispatch header | 4 | 0.77 / 0.80 / 84148 | 0.77 / 0.79 / 81632 |
+| ALLOCATE | 1 | entry refused | 0.70 / 0.69 / 78196 |
+| ALLOCATE | 4 | entry refused | 0.77 / 0.80 / 82556 |
+
+The four-worker invocations added wall time on these small shader inputs. A separate jemalloc run counted the same 415,087 small and 3,207 large allocation requests for scatter in both drivers, and the same 415,173 small and 3,210 large requests for the dispatch header. ALLOCATE recorded 417,356 small and 3,240 large requests. Scatter exit retention varied from 217,088 to 7,852,032 bytes on main and from 5,500,928 to 8,339,456 on the candidate over the initial and two repeat observations. The raw samples include the diagnostic allocator output. These are compiler process measurements. The emitter walks an individual checked body synchronously.
+
+At four frontend workers both ordinary shader commands reproduced the accepted module bytes with LLVM address instrumentation, bounds checking and thread instrumentation. The driver, Linux host and worker units were instrumented. The link maps identify the production runtime allocator and pthread transport. Disassembly of compute_expression includes ASan load checks and TSan reads. An initial instrumented link lacked the system library directory for indirect LLVM dependencies. The corrected link used the sysroot and system library directories. The initial bounds command requested an unsupported mode from the address/thread instrumenter. The completed lane used LLVM opt's function(bounds-checking) pass. This coverage applies to those units and executions. Wider UBSan coverage and the private 336-input comparison remain open.
+
+Rendering published the compiler archive and replay instructions at `25e48e722ceda71bf0c9eb92472538d98cb68415` through [PR 122](https://github.com/TrevorSundberg/tower/pull/122). An independent replay of each hash-pinned Draw shipping WGSL module on the selected RTX 4060 Ti returned the same 96-case guarded output as the two generated modules. Four additional four-worker compact emissions per target matched the serial module bytes. At 17:34 UTC on 2026-12-02, GitHub reported rebase auto-merge enabled and `kinmen/jenkins` pending on the archive commit. The Jenkins job API returned HTTP 401. The hosted receipt named main `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90` with archive SHA-256 `93b341039b3f701c9e3acb82ffd7f37b17d5b8277ddc7fd8f5b05696e74731d2`. Merge and main publication were outstanding at that observation. [Hosted build receipt](https://tower-lang.org/kinmen-build.json)
+
+### Keeping ALLOCATE expectation trailers outside device uploads
+
+Draw receipt `a80117b5-4683-4a47-b667-d1605303fb1b` defines four separate digests for the 336-case oracle. Rendering checked the browser boundary in PR 122 at `5a9e9c2b794064f54ff017a9e152c8188a4415ef`. The earlier runner sent the full 11,432-byte records to browser staging and bound only the declared resources. The updated runner removes bytes [11424,11432) from every record before the browser receives the stream and checks the SHA-256 of the actual mapped staging bytes before dispatch. The native runner pushes 128 frame bytes and copies the middle guard, 11,200-byte control and trailing guard from each record. The Tower fixture reader can emit frame followed by control, guarded input windows or guarded expected windows in file order. With an external fixture the replay checks the copied file before compiling and all three projections before scoring. [Exact offsets, four Draw digests and replay commands](../scaffolding/examples/shader_compute/allocation/README.md)
+
+Host 11 replayed the 96 local cases with the relocated Linux compiler from `26f7769f701d23a6242a2160d3e6f25af6742c0a`. Running `check.sh NEW_DIRECTORY` and `diagnostics.sh NEW_DIAGNOSTICS_DIRECTORY` reproduced the three Vulkan 1.1 and direct WGSL module pairs. SPIR-V Tools validated the binaries and Chromium 159.0.8154.6 compiled and ran WGSL. The one- and four-worker emissions agreed. Vulkan signaled its fences with zero validation messages. WebGPU completed the queue and maps. Both selected hardware NVIDIA GeForce RTX 4060 Ti, driver 620.73.04. The guard and payload comparisons covered the full 11,424 bytes per case. The frame and control stream was 1,087,488 bytes with SHA-256 `f93165f1847e4eeb0a4667d416d374abd7876a7f495d46914d17bb776084647d`. Each browser upload was 1,096,704 bytes with SHA-256 `80de8dac7050ca3039984564c2b9187e58aa1a8af05bce112e71f22b1a3ceb71`. Independent byte-range reads of all 96 records matched both Tower projections. Guarded CPU, Vulkan and WebGPU results agreed with the local expectations for ordinary and compact (SHA-256 `555892fc97457b6bededa2e616460ae6b0c951a6ae6ddede86992b11d9c24b7a`). Changing the multiplier to 29 produced `232235775a39a5c0641d07704f7f4e385b46c05762130b17d437b8223d1366aa` across the three implementations.
+
+Writing little-endian 0x11223344 and 0x55667788 to the first trailer changed exactly expected window bytes [684,692). Both input projections, all mapped browser upload digests and both APIs' ordinary and compact candidate readbacks matched the unmodified case results. Truncating a record to 11,431 bytes made both input projections fail before producing output. Supplying the edited file in Draw mode failed the full-file checksum. Supplying a wrong guarded digest made the browser runner fail before dispatch. Inspection of each emitted module found no external store on equal generation and stores to words 124 then 123 on change. A same-value extra store and an inverted generation test both failed inspection on both targets. The ordinary and compact descriptor coordinates were group/set 0, bindings 1 and 951. Generation and slot were at descriptor-relative bytes 496 and 492 for ordinary, and 126626752 and 126626748 for compact. The devices bound the aligned arena at allocation-relative byte 32 in Vulkan and 256 in WebGPU.
+
+The paired browser transport measurement used the same validated ordinary candidate and frozen input for both revisions on an Intel Xeon E5-2676 v3 at 2.40 GHz with the RTX 4060 Ti. Both pre-run one-second intervals recorded 100% CPU idle. Each cell shows median process wall seconds, summed CPU seconds and peak RSS KiB over three alternating timed launches after one warm-up. Every launch checked its readback. These are browser process measurements. The new host-side packed byte buffer is 11,424 bytes per case and browser staging shrinks by eight bytes per case.
+
+| Cases | CPU affinity | Prior wall / CPU / RSS | Updated wall / CPU / RSS |
+| ---: | --- | --- | --- |
+| 1 | 2 | 1.21 / 0.69 / 128760 | 1.21 / 0.69 / 128732 |
+| 1 | 0–3 | 0.91 / 0.76 / 121748 | 0.93 / 0.76 / 121656 |
+| 96 | 2 | 1.44 / 0.85 / 157084 | 1.45 / 0.84 / 158012 |
+| 96 | 0–3 | 1.28 / 1.09 / 150272 | 1.24 / 1.07 / 150904 |
+
+LLVM 19 address instrumentation of the Tower fixture reader reproduced all four outputs, including guest execution. LLVM's bounds pass reproduced the same bytes. The optimized fixture reader contained no dynamic bounds trap. Both bounds-pass Vulkan layouts completed and matched. Leak-enabled Vulkan runs on both the prior and updated harnesses returned status 1 for 16,196 bytes in 13 allocations, after producing the matching result. Loader mappings placed all 13 immediate allocation callers in libVkLayer_khronos_validation.so. Keeping the layer resident reported 16,144 bytes in 11 allocations. The address-only ordinary Vulkan run returned zero. Leak cleanliness for this layer configuration remains open. The earlier four-worker compiler sanitizer runs apply to the same compiler binary.
+
+At this verification the assigned inputs contained no `allocate-cases.bin`, authored `effect_slot_allocation.tower`, original oracle script or Wasm. Draw fixture publication `24a11cc3-643d-44bd-bc98-c78fa85be4a6` is the missing prerequisite for the 336-case candidate replay and the pinned CPU rebuild. The 16 unchanged, 259 first reusable and 61 oldest outcomes remain Draw's observations. Rendering ran only the generated candidate modules for this update. The prior PR head had Jenkins pending and the hosted main receipt named `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90`. [PR 122](https://github.com/TrevorSundberg/tower/pull/122) · [Hosted build receipt](https://tower-lang.org/kinmen-build.json)
+
+Rendering included Draw receipt `387baeb0-33fb-466a-a139-a3dfd672e20c` from journal commit `a8fe426321c4322955817d6c4fa847ff3287728f` in the handoff for assignment `0dd9ea76-5d67-54f6-9381-7e3a6e1bdc41`. A byte comparison verified the journal through Draw's entry against that commit. At candidate revision `36aec963f33fb0e793cb60a1466fef576076ca52`, rendering rechecked the saved ordinary and compact SPIR-V with `spirv-val --target-env vulkan1.1`, applied the store checks to the disassembled binaries and direct WGSL, and rehashed the six saved local expected, CPU and device streams. All six matched the 96-case digest above. Draw owns the 22 captured results. The 336-case candidate replay still requires the checksum-pinned file from Draw job `24a11cc3`. This journal and handoff update changes documentation only, so the recorded compiler and runner performance measurements still apply. [Draw's stock readbacks](#draw-stock-allocate-readbacks-on-rtx-5070-ti)
+
+### Source reconciliation of PR 122 against the array and graphics emitter
+
+The original ALLOCATE head is `17c3ed55d33695d3053830888d6c033dbe1c4fe5`.
+At main `78ea6f594182cff21f5a88dd589a5c5ee54dc381`, the earlier
+`rendering/allocate-static-target` head `f63acc48` still carries the original
+PR emitter blob. Its static artifact work predates the array, tile and
+graphics implementations in this comparison.
+
+The reconciled emitter selects the nominal parameter record before lowering
+the body. The indexed word pointer is the last argument and the frame pointer
+has its own read-only root. The common comparison checker admits matched f32
+operands for parameter less-than and greater-than-or-equal. Other ordinary
+ordered comparisons retain their u32 check. Parameter subtraction and
+multiplication and fractional vertex addition and multiplication use their
+respective profiles. The packager still passes the stage and graphics
+interface to finalization. Parameter manifests require Vulkan or WebGPU.
+
+The source review checked the original allocation fixture tree, including the
+store and diagnostic controls, and the PR's development kit by identity.
+Build, shader-byte, sanitizer and device results for the combined source
+belong to the renderer validation lane. The previously published measurements
+remain tied to their recorded revisions.

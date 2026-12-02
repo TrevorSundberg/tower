@@ -27,6 +27,7 @@ library/graphics/d3d12/descriptors.tower
 library/graphics/d3d12/gpu_commands.tower
 library/graphics/d3d12/raw_commands.tower
 library/graphics/draw_arguments.tower
+library/graphics/compute_parameters.tower
 library/graphics/flat_location.tower
 library/graphics/fragment_color.tower
 library/graphics/storage_image.tower
