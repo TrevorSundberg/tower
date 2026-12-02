@@ -182363,3 +182363,116 @@ retained CPU comparisons replayed. PR 79 samples fixed coordinates. PR 81
 grades loaded histories in handwritten WGSL. The new acceptance check
 exercises a single checked entry against both of those references and Draw's
 compact presentation shader on the assigned RTX 4070 Ti.
+
+**Implementation and inputs.** Source `7107fffb6839e4161dfb45db33a404126fdd7fc5`
+adds the three-resource fragment and its device fixtures under
+`scaffolding/examples/shader_package/history_lut`. The stage uses a resolved
+2D load, ordinary output-field reads, f32 arithmetic, `log2f`, `fminf`,
+`fmaxf`, actual level-zero volume dimensions and a separately bound filtering
+sampler. The emitter inlines checked straight-line scalar helper bodies and
+limits each call's parameter/local bindings to its own scope. The compiler
+still diagnoses unsupported control flow, recursive calls and indirect calls
+in these helpers. This change uses the existing synchronous SemanticProgram
+reader, with emission-owned bindings and buffers. It adds no compute barrier,
+worker callback, scheduler pass or shared mutable compilation state.
+
+The archive digests were `37bde89f8c57669596dc4d0cc8cc4d69aa6a1a345dc05bd866b1051fcdfadd0e`
+(PR 79, 462 entries) and `7694306734e86f02e0e22994655a7851ec10006b1499caee7629c02248d88f0b`
+(PR 81, 153 entries). Both source bundles verified against their Git
+prerequisites. Draw's compact WGSL at deployment `3a064298702e23359e1034768b7ddc7a68e692f6`
+hashed to `5945314baf46b4ecf5bcd6dd1aab4d26f594cac61ab04da537cf4b37c47f744e`.
+The actual 262144-byte LUT upload matched `614c7033034d8832e88022b6f9041adaf03aa6d15a2947b85101fc5d7c6f26b3`.
+The two histories held the two scene pixels and the contrast pixel in rotated
+order. Post-draw copies from both APIs reproduced all 48 original bytes
+(`26c14b2e0b68b65a7d23d90a4d2b6b9eddd32a1ee85cc957cef7ab09b065eb5d`),
+including the half-float depths 0, 2.5 and 8156.
+
+| Source | Vulkan SPIR-V SHA-256 | WebGPU WGSL SHA-256 |
+| --- | --- | --- |
+| Stock and restored | `47796467a33823e51b2e86fa2715abfd8798e475619f321131a26b0ff82c4c09` | `50ee55888132939aa18c48ccd2bd9ca72f70f1faf0abcf50dd0a298223d9bbf6` |
+| Imported helper edit removing the texel-center remap | `99197320be7882b166d235e51737824a4b066bf47ac6a8800b69f0c4195d58cb` | `fb0c38b88f713fb9814a252fb0f178c810b5d8ec4f6859a70fa405226e6a7861` |
+
+**Device and checks.** Linux Vulkan and Chromium 159.0.8154.6 Dawn/Vulkan
+selected the physical NVIDIA GeForce RTX 4070 Ti, PCI 10de:2782, NVIDIA
+595.99.02. Native device UUID `baab6791a76b95400c20849e9156e6ff`,
+graphics queue family/index 0/0. The Vulkan validator accepted the actual
+SPIR-V 1.3 modules for Vulkan 1.1. Reflection found one readonly RGBA16f 2D
+image at 1/4, one 3D sampled texture at 0/298 and one sampler at 0/806.
+Renaming the entry and moving these to 2/11, 1/17 and 1/3 propagated through
+both writers. The disassembly contains an image read at the fragment position,
+three size queries, three Log2 instructions, explicit-LOD sampling and an
+opaque output. Both compilers refused a colliding storage/volume slot. Dawn
+refused a sampled volume in a read-only 2D storage binding before drawing.
+Stock canonical Foundation reparsed and regenerated both products and receipts
+byte-for-byte with four jobs.
+
+The native check uploaded the LUT once and completed 12 fenced batches,
+including the final raw history copy. Its checked modules, restored binary,
+and retained constant-coordinate scene/contrast controls shared one live
+VkDevice. WebGPU used one GPUDevice, one LUT upload, 40 completed draw/copy
+submissions and two final source copies. It ran the original and a remap-omission
+version of the independent Draw control on that device. For both filters,
+both parities and all three pixels, generated modules and corresponding
+controls agreed exactly in RGBA32Float and RGBA8 sRGB. Vulkan and WebGPU
+agreed byte-for-byte. The qualified stock linear RGB codes were (141,147,162),
+(126,166,190) and (85,106,132). The edited helper produced (140,146,162),
+(124,166,191) and (82,105,131). All presented alphas were 255.
+
+Nearest linear-channel values matched the independent CPU LUT sampler
+exactly. Across stock and edited linear draws, the largest absolute deviation
+from ideal interpolation was 0.000357881. At (190,186), stock nearest
+hardware red was 92 versus ideal sRGB 93, and edited linear hardware green
+was 105 versus ideal 104. The first CPU comparison treated all nearest sRGB
+codes as exact and failed. Inspection of the raw floats and independent
+control separated attachment rounding from LUT sampling. The regression
+permits these two signed one-code differences and still requires exact
+control bytes. An early native harness left a module output slot
+uninitialized. The library rejected it before driver creation. Explicitly
+initializing the slot fixed that failure. No software device results were
+counted. The device fixture exercises finite values, one LUT mip and
+offscreen attachments. PR 81 retains the producer/consumer and resize
+checks. Whole-game integration belongs to Draw.
+
+**Reproduction and cost.** Follow the fixture README for the full commands.
+The checked-in Linux x64 bootstrap built development towerc
+`17c28cd7564b999094b8e562088319eba6b721b26138279deb24e8ebc0f98cad`.
+The smallest driver unit compiled first. The legacy grading build retained
+all six shader products and receipts. Its native readbacks matched PR 79's
+sealed browser observations. Eight Tower shader-package tests and all six
+Node shader-grid/borrowed-handle tests passed. Touching only the linked
+Vulkan loader and then only the target runtime independently triggered one
+native relink each and a clean following make query.
+
+Host 12 used a Ryzen 5 5600X (6 cores, 12 threads, 11.52-CPU quota), LLVM
+19.1.7 and the existing timing lock. Idle load was 0.26 and GPU utilization
+was 0% at the compiler comparison. One warmup preceded four measured
+samples per arm at the same frozen inputs, alternating PR 79 and the
+candidate. Times below are medians, RSS is the largest process peak in KiB.
+
+| WGSL compile | Jobs | Wall s | User s | System s | Peak RSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Fixed-coordinate PR 79, previous driver | 1 | .344 | .313 | .030 | 78300 |
+| Same input, candidate | 1 | .341 | .306 | .035 | 78400 |
+| Fixed-coordinate PR 79, previous driver | 4 | .367 | .339 | .039 | 84696 |
+| Same input, candidate | 4 | .370 | .337 | .047 | 84008 |
+| History-to-LUT | 1 | .341 | .308 | .031 | 78248 |
+| History-to-LUT | 4 | .362 | .332 | .041 | 84276 |
+
+The final native harness, including device startup, shader checks, upload,
+draws, copies and teardown, took median .221 s wall (.023 s user, .201 s
+system), peak 101688 KiB. Every timed invocation passed the same pixel gate.
+These are short end-to-end costs. GPU timestamp queries, allocator-level
+retention counts and a large shader workload were unmeasured.
+
+Compiler ASan and TSan instrumented the changed driver unit and exercised
+both emissions through towerc with four jobs. The link maps identify the
+host allocator and worker transport. Both products and their receipts
+matched release bytes. For WGSL TSan there were 28 startup failures
+before a completed pass, and SPIR-V passed on the first attempt. The
+instrumented native Vulkan harness passed ASan with identical readbacks.
+The PR 79 TSan empty-device control already fails in the driver during
+vkCreateDevice, before shader creation. Native device TSan therefore
+remains unqualified. Source-level Tower UBSan and browser-driver sanitizer
+instrumentation are unavailable on this path. Raw disassemblies, mappings,
+comparison rows, sanitizer startup logs and timed samples accompany
+assignment `8b6dcfa7-fdaf-5dd8-b7bc-6a213d73fa8e`.
