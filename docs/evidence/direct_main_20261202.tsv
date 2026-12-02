@@ -53,7 +53,7 @@ pr	original_head	state	first_containing_main_commit	title
 53	52b93cf85e528bacc8ba87f0e20659b79c623f38	integrated	0edbbb285e83ef43fb0e8e7434fa683e0d33ee7e	Qualify caller-owned HDR bindings on the resident WebGPU pipeline
 54	7f3f67f909efaef3f6961c5521abcb766e926b16	integrated	f6bb439310888109e7ae5acfd1d44dff084fc091	Package and link checked fractional flat stages for D3D12
 55	8333d5c0af3bd99ff2d2d3dc58165e3bdaec46ea	integrated	196d62c309a8b7a3f3d981b66876c2346c598b65	Distribute the fractional Windows Vulkan compiler with tracked shader tools
-56	b86ee99b91fcf79ac86f497a908987ec101184f2	pending		Record checked stock compute artifacts and desktop and mobile readbacks
+56	b86ee99b91fcf79ac86f497a908987ec101184f2	integrated	3eda06235b5a38549085ce787e7253db470e9344	Record checked stock compute artifacts and desktop and mobile readbacks
 57	9790905ce79c8b83289aafd061f3bdb6a2c55809	integrated	b4766a4f254fef9b7357e1c43cbaa2286f925054	Exercise delayed Graph replies after a stock Base64 Backspace
 58	5128d88ee58c67f2fb02b6aeb0f0c0b928f377ff	integrated	f1b008196d6471b71e7993a8b9b9a2ce88c239e0	Record width conversion oracle, target instructions and measured costs
 59	9df169b9800c6999abde66154e7279d323ddbc09	integrated	9c09ab249203be48b393f6dfa6696815237a5f2f	Record scalar Metal preparation controls and native Jenkins handoff
@@ -85,13 +85,13 @@ pr	original_head	state	first_containing_main_commit	title
 85	757143c1eed3ff40352a7de404676c7578be18d4	integrated	0803d7baa884c274969eb36f67c5dc4f7c2913a1	Build and verify both Linux linker release archives within the shared job budget
 86	1bdde6b44451f8dda52473e6435ac82e82dbeae5	integrated	0f8b9c006cb11afdc3723fa0ce5a24a5cb0444c9	Clear stale stdout marks when a revision reports no changed bytes
 87	1026b03af254fc134e8a872290d5d5c9c2369f41	integrated	d5621095d629eb6ea889a1d35d61ef4d096b336a	Qualify hardware rounding for i32, i64 and u64 on GNU x64 and Wasm32
-88	48e52c50596e70eadcef7141fec83a1934c4aac9	pending		Qualify the combined stock Playground projects and saved compute on host 12
+88	48e52c50596e70eadcef7141fec83a1934c4aac9	integrated	3eda06235b5a38549085ce787e7253db470e9344	Qualify the combined stock Playground projects and saved compute on host 12
 89	13b2e7153e4f837f4c926840a8c6d81647019417	integrated	95433ac80dc41f7fe1c19a3eef3b77e09a877c12	Record the verified Metal inputs and the pending native readback
 90	34d347914a784b1c6f2f9fb1379c94099a3bb854	integrated	def7f8881f177cb2572bc07dc98a8d00b1ca2af0	Attribute the stock bound-color warm Execute increase on host 11
 91	79713b277f8ccfb45a3ef2e2767205f7ff54d3e2	integrated	d5e5b3abbc3797dd9202a4450c74791ce78af510	Run bootstrap comparison targets within the Linux build job budget
 92	d7b6f26bfdb642c48cafddc977325a316290a8b7	integrated	327531a7608735132cb49c2be15e8185b8ad3d3e	Qualify caller-encoder indexed WebGPU passes at both Draw offsets
 93	2f98761c92846d8e66af87efdec2c9672a4dd237	integrated	24fd871c3ffa2afe264a302dfce5197d5ab298bc	Qualify the reduced playground and interaction selections on both device profiles
-94	56f3d36beb74c383aba0152bfd202f8eb2a047d7	pending		Qualify source-selected indexed Vulkan applications on host 12
+94	56f3d36beb74c383aba0152bfd202f8eb2a047d7	integrated	216452d3ff50660818d8f526b41f51bffbb4a649	Qualify source-selected indexed Vulkan applications on host 12
 95	1557015802b4067225429dfd44269b54e0c89373	integrated	82bc199050c52748a0a6ad428ca615a5e277c3ae	Record cold Wasm Foundation page costs and rejected lookup reuse
 96	511d164e9572c468194366e80ff1c804677aa556	integrated	9eb584bec5a3459776dff494cc5475969d71b4a6	Qualify the integrated fire and color compiler with native Vulkan readbacks
 97	4c04b77281ae9c530fe43caf603de336342fbeb1	integrated	3b251080fe5b6f6433b69ca391c6ca9aa47b81b9	Feed verified gzip assets directly to the browser decompressor
@@ -107,8 +107,8 @@ pr	original_head	state	first_containing_main_commit	title
 107	8191a097567344da8c86a998ddd489353568cb0b	integrated	71bae9478a2ac45b25c495ff91382e5754418fd7	Reuse the saved script host across isolated browser trials
 108	7f50e863378779ef2daba200c454c758dcd44c5c	pending		Lower checked sampled and writable array textures in Tower compute entries
 109	e18b9f06550bb6f34a022d92cc172ed7b88d98ea	integrated	660051ca0cafd7bbcc351d6560bdb6ac269ee896	Share frame readback startup across fresh variant projects
-110	ed3402b9d42463fa4c1e80202e734c836c960c8d	pending		Qualify the bound-color frame shader provider on the combined Playground
-111	ad392d31b5f4751fccc07deb9a6a66268fe34db4	pending		Qualify source-selected indexed WebGPU applications on hardware
+110	ed3402b9d42463fa4c1e80202e734c836c960c8d	integrated	3eda06235b5a38549085ce787e7253db470e9344	Qualify the bound-color frame shader provider on the combined Playground
+111	ad392d31b5f4751fccc07deb9a6a66268fe34db4	integrated	216452d3ff50660818d8f526b41f51bffbb4a649	Qualify source-selected indexed WebGPU applications on hardware
 112	5468b0cc8c00fdda7cc26e037d26f7e476018686	integrated	327531a7608735132cb49c2be15e8185b8ad3d3e	Record counted WebGPU draws and cached bundles in the caller's active pass
 113	ef2747aff170a0c0e7b36dcce5cd461548827aab	pending		Record hardware and compiler checks for the imported indexed vertex
 114	33dcf397116d7449016f3eb85d3af2793504cf3a	integrated	7e1429c9e04c50fe431d673776198627a3e1a5b2	Reuse converged browser objects after an unobserved root module addition
