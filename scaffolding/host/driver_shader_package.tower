@@ -172,21 +172,6 @@ fn driver_shader_binary(request: DriverRequest*, format: ShaderArtifact, tools: 
 }
 
 // Consume two complete decimal u32 fields. The device owns its binding limits.
-fn shader_coordinate(cursor: u8**, delimiter: u8, result: u32*): bool {
-    var p = *cursor;
-    if *p < *"0" || *p > *"9" { return false; }
-    var value: u64 = 0;
-    while *p >= *"0" && *p <= *"9" {
-        value = value * 10 + convert(u64, *p - *"0");
-        if value > convert(u64, ~convert(u32, 0)) { return false; }
-        p++;
-    }
-    if *p != delimiter { return false; }
-    *result = convert(u32, value);
-    *cursor = p + 1;
-    return true;
-}
-
 fn driver_package_shader(request: DriverRequest*, program: SemanticProgram*): i32 {
     var options = request.options;
     var declaration: void* = null;
