@@ -1,0 +1,115 @@
+import tower;
+import allocate;
+import packet;
+
+extern fn strcmp(left: u8*, right: u8*): i32;
+extern fn read(fd: i32, bytes: u8*, size: usize): i64;
+extern fn write(fd: i32, bytes: u8*, size: usize): i64;
+
+var CasesPerSlot: u32 = 6;
+
+fn write_bytes(data: u8*, size: usize): bool {
+    return write(1, data, size) == convert(i64, size);
+}
+
+// Six fixed outcomes per slot. The threshold case uses exactly one second
+// and duration 30. In the tie case the following slot shares the oldest time.
+fn generate(i: u32): Case {
+    var c: Case = default;
+    var seed = i + 17;
+    var raw = bits(u32*, &c.window);
+    for (var j: usize = 0; j < sizeof(Window) / sizeof(u32); j++) {
+        seed = seed * 1664525 + 1013904223;
+        raw[j] = seed;
+    }
+    var w = &c.window;
+    w.frame.time = 2.0;
+    var slot = i / CasesPerSlot;
+    var mode = i % CasesPerSlot;
+    var base = HeaderWords + slot * RecordWords;
+    for (var s: u32 = 0; s < SlotCount; s++) {
+        var at = HeaderWords + s * RecordWords;
+        w.control[at + ActiveWord] = 1;
+        w.control[at + StartWord] = bits(u32, convert(f32, 1.5));
+        w.control[at + DurationWord] = 100;
+    }
+    c.expected_generation = w.frame.generation;
+    c.expected_slot = slot;
+    // Make the old result different, including the generation wrap boundary.
+    w.control[GenerationWord] = w.frame.generation - 1;
+    if mode == 0 {
+        w.control[GenerationWord] = w.frame.generation;
+        c.expected_slot = w.control[SelectedWord];
+    }
+    if mode == 1 {
+        w.control[base + ActiveWord] = 0;
+        w.control[HeaderWords + (SlotCount - 1) * RecordWords + ActiveWord] = 0;
+    }
+    if mode >= 2 {
+        w.control[base + StartWord] = bits(u32, convert(f32, 1.0));
+        if mode == 2 {
+            w.control[base + DurationWord] = 30;
+            if slot + 1 < SlotCount { w.control[base + RecordWords + ActiveWord] = 0; }
+        }
+        if mode == 3 && slot + 1 < SlotCount {
+            w.control[base + RecordWords + StartWord] = w.control[base + StartWord];
+        }
+        if mode == 4 {
+            w.control[base + DurationWord] = 31;
+            if slot + 1 < SlotCount {
+                c.expected_slot = slot + 1;
+                w.control[base + RecordWords + ActiveWord] = 0;
+            }
+        }
+    }
+    if mode == 5 {
+        // 16777217 rounds to 16777216 on u32 -> f32 conversion. The
+        // rounded product equals that value. A later free slot catches a miss.
+        w.frame.time = 559240.5625;
+        for (var s: u32 = 0; s < SlotCount; s++) {
+            w.control[HeaderWords + s * RecordWords + StartWord] = bits(u32, w.frame.time);
+        }
+        w.control[base + StartWord] = 0;
+        w.control[base + DurationWord] = 16777217;
+        if slot + 1 < SlotCount { w.control[base + RecordWords + ActiveWord] = 0; }
+    }
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 2 || sizeof(Frame) != 128 || sizeof(Window) != 11424 || sizeof(Case) != 11432 { return 2; }
+    if strcmp(argv[1], "generate") == 0 {
+        for (var i: u32 = 0; i < SlotCount * CasesPerSlot; i++) {
+            var c = generate(i);
+            if !write_bytes(bits(u8*, &c), sizeof(Case)) { return 1; }
+        }
+        return 0;
+    }
+    var guest = strcmp(argv[1], "guest") == 0;
+    var oracle = strcmp(argv[1], "expected") == 0;
+    var resources = strcmp(argv[1], "frame-control") == 0;
+    if !guest && !oracle && !resources && strcmp(argv[1], "guarded-input") != 0 { return 2; }
+    var count: usize = 0;
+    while true {
+        var c: Case;
+        var offset: usize = 0;
+        while offset < sizeof(Case) {
+            var n = read(0, bits(u8*, &c) + offset, sizeof(Case) - offset);
+            if n < 0 { return 1; }
+            if n == 0 { return offset == 0 && count != 0 ? 0 : 1; }
+            offset += convert(usize, n);
+        }
+        count++;
+        if resources {
+            if !write_bytes(bits(u8*, &c.window.frame), sizeof(Frame))
+                || !write_bytes(bits(u8*, &c.window.control[0]), sizeof(decltype(c.window.control))) { return 1; }
+            continue;
+        }
+        if guest { allocate_effect_slot(&c.window.frame, &c.window.control[0]); }
+        if oracle {
+            c.window.control[SelectedWord] = c.expected_slot;
+            c.window.control[GenerationWord] = c.expected_generation;
+        }
+        if !write_bytes(bits(u8*, &c.window), sizeof(Window)) { return 1; }
+    }
+}

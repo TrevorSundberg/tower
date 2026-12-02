@@ -33,7 +33,8 @@ export fn mixed_target(format: u32): void { target_format = format; }
 fn begin(): GpuFrame* { return gpu_begin_frame(edge * edge, edge, target_format); }
 
 fn request(target: GpuFrame*): void {
-    assert(browser_request_replacement(&slot, target, &vertex, &fragment, GpuTriangleList, null, 0) == null);
+    var error = browser_request_replacement(&slot, target, &vertex, &fragment, GpuTriangleList, null, 0);
+    if error != null { browser.browser_frame_error(error); }
     free(vertex.data);
     free(fragment.data);
     vertex = default;

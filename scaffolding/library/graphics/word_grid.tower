@@ -10,6 +10,7 @@ struct PackageGraphicsInterface {
     storage: bool; storage_group: u32; storage_binding: u32;
     sampled: bool; sampler_group: u32; sampler_binding: u32;
     image: bool; image_group: u32; image_binding: u32;
+    uniform: bool; uniform_group: u32; uniform_binding: u32; uniform_bytes: usize;
 }
 
 fn package_device_entry(stage: WordShaderStage, browser: bool, graphics: PackageGraphicsInterface): u8* {

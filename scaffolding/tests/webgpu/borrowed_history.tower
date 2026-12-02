@@ -5,8 +5,18 @@ import library.graphics.gpu_readback;
 import library.graphics.providers.webgpu_browser as browser;
 import library.graphics.webgpu.browser_texture;
 
-struct Inputs { scene: f32[4]; contrast: f32[4]; padding: f32[24]; }
-var params: Inputs = {scene: {0.34765625, 0.380126953125, 0.48046875, 0}, contrast: {0.25, 0.5, 0.75, 2.5}, ..default};
+import examples.shader_package.history_lut.frame_inputs;
+import mixed_group as resident;
+
+var params = history_frame();
+var from_memory: bool = false;
+var biased: bool = false;
+export fn history_bias(enabled: bool): void {
+    assert(!pending);
+    biased = enabled;
+    frame_bias(&params, enabled);
+}
+export fn history_use_memory(enabled: bool): void { from_memory = enabled; }
 var histories: browser.BrowserView*[2];
 var previous: usize;
 var completed: usize;
@@ -46,13 +56,19 @@ export fn history_begin(): void {
     assert(!pending && frame == null);
     frame = gpu_begin_frame(width,height,GpuRgba8UnormSrgb);
     producer = gpu_compute_pipeline(frame,gpu_shader(frame,"producer"),"main");
+    if from_memory {
+        if resident.slot.active == null { resident.request(frame); }
+        return;
+    }
     present = gpu_render_pipeline(frame,gpu_shader(frame,"vertex"),"main",gpu_shader(frame,"present"),"main",GpuTriangleList,null,0);
 }
+
+fn presentation(): GpuRenderPipeline* { return from_memory ? resident.slot.active : present; }
 
 fn present_history(view: browser.BrowserView*): browser.BrowserGroup* {
     var entry: browser.BrowserGroupEntry = {binding: write_binding, view: view, ..default};
     return browser.webgpu_device_group_entries(browser.browser_frame(frame).device,
-        browser.webgpu_render_layout(present,1), &entry, 1);
+        browser.webgpu_render_layout(presentation(),1), &entry, 1);
 }
 
 // Use the same typed layout and lookup as a real presentation.
@@ -79,24 +95,28 @@ export fn history_record(uniform: GpuBuffer*, lut: browser.BrowserView*, linear:
     gpu_dispatch(compute,width,height,1);
     gpu_end_compute(compute);
 
-    var material = browser.webgpu_device_group_entries(f.device,browser.webgpu_render_layout(present,0),
+    var material = browser.webgpu_device_group_entries(f.device,browser.webgpu_render_layout(presentation(),0),
         &entries[0],sizeof(decltype(entries))/sizeof(browser.BrowserGroupEntry));
     var fresh = present_history(histories[next]);
     // The test fragment records history, normalized lookup coordinates and linear output.
     var probe_bytes = convert(usize,width * height) * 3 * 4 * sizeof(f32);
-    var probe = gpu_buffer(frame,GpuStorage | GpuCopySource,probe_bytes,null);
+    var probe: GpuBuffer* = null;
+    if !from_memory { probe = gpu_buffer(frame,GpuStorage | GpuCopySource,probe_bytes,null); }
     var pass = gpu_begin_render(frame,0);
-    gpu_set_render_pipeline(pass,present);
+    gpu_set_render_pipeline(pass,presentation());
     browser.webgpu_render_group(pass,0,material);
     browser.webgpu_render_group(pass,1,fresh);
-    gpu_bind_render_buffer(pass,present,2,0,probe,0,convert(u64,probe_bytes));
+    if probe != null { gpu_bind_render_buffer(pass,present,2,0,probe,0,convert(u64,probe_bytes)); }
     gpu_draw(pass,3,1,0,0);
     gpu_end_render(pass);
 
     var rgba_bytes = convert(usize,height * pitch);
-    var raw = gpu_buffer(frame,GpuCopyDestination | GpuMapRead,probe_bytes + sizeof(u32),null);
-    gpu_copy_buffer(frame,probe,0,raw,0,convert(u64,probe_bytes));
-    gpu_expect_bytes(frame,raw,convert(u64,probe_bytes),bits(void*,&guard),sizeof(u32));
+    var raw: GpuBuffer* = null;
+    if probe != null {
+        raw = gpu_buffer(frame,GpuCopyDestination | GpuMapRead,probe_bytes + sizeof(u32),null);
+        gpu_copy_buffer(frame,probe,0,raw,0,convert(u64,probe_bytes));
+        gpu_expect_bytes(frame,raw,convert(u64,probe_bytes),bits(void*,&guard),sizeof(u32));
+    }
     var rgba = gpu_buffer(frame,GpuCopyDestination | GpuMapRead,rgba_bytes + sizeof(u32),null);
     webgpu_copy_texture_to_buffer(f.encoder,f.target,0,0,rgba,pitch,width,height);
     gpu_expect_bytes(frame,rgba,convert(u64,rgba_bytes),bits(void*,&guard),sizeof(u32));
@@ -104,9 +124,9 @@ export fn history_record(uniform: GpuBuffer*, lut: browser.BrowserView*, linear:
     var source = previous == 0 ? &params.scene[0] : &params.contrast[0];
     for (var y: u32 = 0; y < height; y++) {
         for (var x: u32 = 0; x < width; x++) {
-            gpu_expect_bytes(frame,rgba,convert(u64,y*pitch + 4*x),bits(void*,reference),4);
+            if !biased { gpu_expect_bytes(frame,rgba,convert(u64,y*pitch + 4*x),bits(void*,reference),4); }
             var pixel = convert(usize,y*width + x);
-            gpu_expect_bytes(frame,raw,convert(u64,pixel * 12 * sizeof(f32)),bits(void*,source),4 * sizeof(f32));
+            if raw != null { gpu_expect_bytes(frame,raw,convert(u64,pixel * 12 * sizeof(f32)),bits(void*,source),4 * sizeof(f32)); }
         }
     }
     gpu_present(frame);

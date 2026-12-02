@@ -2,6 +2,7 @@ import tower;
 
 import driver_spirv;
 import .library.graphics.word_grid;
+import .library.graphics.compute_parameters;
 import .library.graphics.shader_package;
 import driver_platform;
 import driver_paths;
@@ -259,8 +260,9 @@ fn driver_package_shader(request: DriverRequest*, program: SemanticProgram*): i3
     var unknown = ~convert(usize, 0);
     var start = unknown;
     var graphics: PackageGraphicsInterface = default;
-    var error = emit_bound_word_shader(program, selected, &code, stage,
-        browser ? ShaderProfile.WebGPU : ShaderProfile.Vulkan, &start, browser ? &wgsl : null, local, indexed, &graphics);
+    var parameters: ComputeParameters = default;
+    var error = emit_parameter_shader(program, selected, &code, stage,
+        browser ? ShaderProfile.WebGPU : ShaderProfile.Vulkan, &start, browser ? &wgsl : null, local, indexed, &graphics, &parameters);
     if error != null {
         if start == unknown {
             driver_message(2, options.source, ": ", false); driver_error(error, ""); return 1;
@@ -272,6 +274,9 @@ fn driver_package_shader(request: DriverRequest*, program: SemanticProgram*): i3
     if asset.format == ShaderArtifact.D3D12Dxil && (graphics.flat_indices || graphics.location != 0) {
         driver_error("D3D12 graphics packaging requires the smooth f32 interface at location zero for ", asset.module); return 1;
     }
+    if parameters.push_bytes != 0 && (asset.format != ShaderArtifact.VulkanSpirv && asset.format != ShaderArtifact.BrowserWgsl) {
+        driver_error("Compute parameter blocks require Vulkan or WebGPU", ""); return 1;
+    }
     var binary: ByteBuffer = default; var manifest: ByteBuffer = default;
     var metadata: ByteBuffer = default; var data: ByteBuffer = default;
     defer bytes_dispose(&binary); defer bytes_dispose(&manifest);
@@ -280,7 +285,7 @@ fn driver_package_shader(request: DriverRequest*, program: SemanticProgram*): i3
     defer driver_platform_remove(binary.data);
     var status = driver_shader_binary(request, asset.format, stage, graphics, &tools, &code, binary.data);
     if status != 0 { driver_error("Cannot produce shader ", asset.module); return status; }
-    if !driver_read_file(binary.data, &data) || !shader_package_manifest(&metadata, &asset, data.data, data.length, stage, local, indexed, graphics) {
+    if !driver_read_file(binary.data, &data) || !shader_parameter_manifest(&metadata, &asset, data.data, data.length, stage, local, indexed, graphics, parameters.push_bytes == 0 ? null : &parameters) {
         if asset.format == ShaderArtifact.D3D12Dxil && indexed != null {
             driver_error("Expected cs_6_0 DXIL with one raw UAV at group:binding ", options.indexed_storage);
         } else { driver_error(asset.format == ShaderArtifact.MacMetalSource ? "Invalid prepared MSL for " : "Invalid finalized shader for ", asset.module); }

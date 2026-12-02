@@ -44,7 +44,8 @@ export function observeResidentGroups(pair = false) {
   wrap(GPUTexture,'createView',(_,view) => ({id:id(view)}));
   wrap(GPUDevice,'createBuffer',([d],buffer) => ({id:id(buffer),usage:d.usage,size:d.size}));
   wrap(GPUDevice,'createSampler',([d],sampler) => ({id:id(sampler),descriptor:d}));
-  wrap(GPUDevice,'createRenderPipelineAsync',([d],pipeline) => ({id:id(pipeline),format:d.fragment.targets[0].format}));
+  wrap(GPUDevice,'createRenderPipelineAsync',([d],pipeline) => ({id:id(pipeline),format:d.fragment.targets[0].format,
+    ...(pair ? {vertex:id(d.vertex.module),fragment:id(d.fragment.module)} : {})}));
   wrap(GPURenderPipeline,'getBindGroupLayout',([index],layout) => ({index,id:id(layout)}));
   wrap(GPUDevice,'createBindGroup',([d],group) => ({id:id(group),layout:id(d.layout),
     entries:d.entries.map(e => ({binding:e.binding,resource:id(e.resource.buffer ?? e.resource),offset:e.resource.offset,size:e.resource.size}))}));
