@@ -20,6 +20,13 @@ const bytecodeContainerVersion = 1, bytecodeSemanticsVersion = 9, bytecodeExecut
 // Completion runs asynchronous compiler work, like execution below.
 // Its language-service deadline already exceeds Playwright's default five seconds.
 const compilerResponseDeadline = {timeout:60000};
+async function expectBackendsMatch(page) {
+  const status = page.locator('#execution-status');
+  await expect.poll(() => status.textContent(), {
+    timeout:60000, intervals:[100], message:'Waiting for the execution status to show matching backends',
+  }).toBe('Finished · backends match');
+}
+
 const report = {url:base.href, assets:[], browsers:[]};
 const manifest = JSON.parse(await readFile(new URL('../dist/deployment-manifest.json', import.meta.url), 'utf8'));
 // .nojekyll is a hosting marker; GitHub Pages does not serve dotfiles.
@@ -29,10 +36,13 @@ for (const name of assets) {
   assert.equal(response.status, 200, name);
   const remote = Buffer.from(await response.arrayBuffer());
   const local = await readFile(new URL('../dist/' + name, import.meta.url));
-  if (name !== 'deployment-manifest.json') assert.equal(digest(local), manifest.assets[name], name + ' local manifest');
-  assert.equal(digest(remote), digest(local), name + ' must match the tested local build');
+  const sha256 = digest(local);
+  if (name !== 'deployment-manifest.json') assert.equal(sha256, manifest.assets[name], name + ' local manifest');
+  if (!remote.equals(local)) {
+    assert.fail(name + ' must match the tested local build (served ' + digest(remote) + ', local ' + sha256 + ')');
+  }
   if (name.endsWith('.wasm')) assert.match(response.headers.get('content-type'), /application\/wasm/);
-  report.assets.push({name,bytes:remote.length,sha256:digest(remote)});
+  report.assets.push({name,bytes:remote.length,sha256});
 }
 console.log(`All ${assets.length} deployed assets match the local build.`);
 const catalog = JSON.parse(await readFile(new URL('../dist/examples.json', import.meta.url), 'utf8'));
@@ -85,7 +95,7 @@ try {
       localStorage.setItem('deployment-check', '1');
     }, {foundation,legacy,program});
     await page.goto(base.href);
-    await expect(page.locator('#execution-status')).toHaveText('Finished \u00b7 backends match',{timeout:60000});
+    await expectBackendsMatch(page);
     await expect(page.locator('#execution-output')).toHaveText('42\n');
     // This context also contains the user's migrated workspace.
     const bundledOptions = page.locator('#project-kind option:is([value^="example:"], [value="tower:compiler"])');
@@ -147,7 +157,7 @@ try {
     await page.locator('#target-c').uncheck();
     await page.locator('#target-roku').uncheck();
     await page.locator('#build-targets summary').click();
-    await expect(page.locator('#execution-status')).toHaveText('Finished · backends match',{timeout:60000});
+    await expectBackendsMatch(page);
     await expect.poll(()=>outputText(page,'fast-disassembly')).toContain('label(');
     const bytecodeDownload = page.waitForEvent('download'); await page.locator('#fast-download').click();
     const bytecodeArtifact = await bytecodeDownload;
@@ -231,7 +241,7 @@ try {
     await expect(page.locator('.tw-error-range')).toHaveText(';');
     await page.screenshot({path:new URL(name+'-extra-semicolon.png',output).pathname.replace(/^\/([A-Za-z]:)/,'$1')});
     await selectDocument(page, 'increment.tower');
-    await expect(page.locator('#execution-status')).toContainText('backends match',{timeout:60000});
+    await expectBackendsMatch(page);
     await expect(page.locator('#execution-output')).toHaveText('5\n6\n7\n7\n9\n');
     await expect(page.locator('#llvm-output')).toHaveText('5\n6\n7\n7\n9\n');
     await expect.poll(()=>outputText(page,'core-instructions')).toContain(' = post_increment(&value);');
@@ -241,7 +251,7 @@ try {
     await expect(page.locator('.tw-inline-error')).toHaveCount(0);
     await page.screenshot({path:new URL(name+'-increment.png',output).pathname.replace(/^\/([A-Za-z]:)/,'$1')});
     await selectDocument(page, 'inference.tower');
-    await expect(page.locator('#execution-status')).toContainText('backends match',{timeout:60000});
+    await expectBackendsMatch(page);
     await expect(page.locator('#execution-output')).toHaveText('42\ntrue\n43\n42\n');
     await expect(page.locator('#llvm-output')).toHaveText('42\ntrue\n43\n42\n');
     await expect.poll(()=>outputText(page,'core-instructions')).toMatch(/^var i32: type = integer_type\(32, 1\);$/m);
@@ -253,24 +263,15 @@ try {
     await selectDocument(page, 'templates.tower');
     await expect(page.locator('#execution-output')).toHaveText('20\n10\n',{timeout:60000});
     await expect(page.locator('#llvm-output')).toHaveText('20\n10\n',{timeout:60000});
-    await expect(page.locator('#execution-status')).toContainText('backends match',{timeout:60000});
+    await expectBackendsMatch(page);
     await expect.poll(()=>outputText(page,'core-instructions')).toContain('struct `buffer(i32, 4)`');
     await page.screenshot({path:new URL(name+'-templates.png',output).pathname.replace(/^\/([A-Za-z]:)/,'$1')});
     await selectDocument(page, 'execution.tower');
-    await expect(page.locator('#execution-status')).toContainText('backends match',{timeout:60000});
+    await expectBackendsMatch(page);
     await page.reload();
     await expect(page.locator('#filename')).toHaveText('execution.tower');
     await expect(page.locator('#execution-output')).toHaveText('15\n16\n',{timeout:60000});
-    await expect(page.locator('#execution-status')).toContainText('backends match',{timeout:60000});
-    await selectDocument(page, 'memory.tower');
-    await expect(page.locator('#execution-status')).toContainText('backends match',{timeout:60000});
-    await page.locator('#execute').click();
-    await expect(page.locator('#execution-status')).toContainText('backends match',{timeout:60000});
-    for (const label of ['Tower load','LLVM load']) {
-      const timing=page.locator(`#timings [data-label="${label}"]`);
-      await expect(timing).toContainText('(cached)');
-      assert.ok(Number((await timing.textContent()).match(/([\d.]+) ms/)[1])<20);
-    }
+    await expectBackendsMatch(page);
     const project = newProject('Deployment project', builtins, [
       {path:'main.tower',text:'import foundation; import lib.answer as left; import other.answer as right; import lib.answer as again; var total: i32 = left.answer() + right.answer(); print(total);'},
       {path:'lib/answer.tower',text:'import foundation; fn answer(): i32 { return 20; }'},
@@ -282,7 +283,7 @@ try {
     // can remain visible until the new project starts compiling.
     await expect(page.locator('#project-kind option:checked')).toHaveText('Deployment project',{timeout:60000});
     await expect(page.locator('#execution-output')).toHaveText('42\n',{timeout:60000});
-    await expect(page.locator('#execution-status')).toContainText('backends match',{timeout:60000});
+    await expectBackendsMatch(page);
     await expect(page.locator('#project-storage')).toHaveText('Saved in browser');
     await expect(page.locator('#editor .tw-identifier').filter({hasText:/^foundation$/})).toHaveCount(1);
     await expect(page.locator('#editor .tw-identifier').filter({hasText:/^lib$/})).toHaveCount(2);
@@ -290,13 +291,20 @@ try {
     await expect(page.locator('#editor .tw-keyword,#editor .tw-rule').filter({hasText:/^(foundation|lib|answer)$/})).toHaveCount(0);
     await page.reload();
     await expect(page.locator('#project-kind option:checked')).toHaveText('Deployment project');
-    await expect(page.locator('#execution-status')).toContainText('backends match',{timeout:60000});
+    await expectBackendsMatch(page);
     assert.deepEqual((await savedProject(page)).files, project.files);
     const projectDownload = page.waitForEvent('download');
     await page.locator('#save').click();
     assert.deepEqual((await downloadedProject(await projectDownload)).files, project.files);
     await selectDocument(page,'memory.tower');
-    await expect(page.locator('#execution-status')).toContainText('backends match',{timeout:60000});
+    await expectBackendsMatch(page);
+    await page.locator('#execute').click();
+    await expectBackendsMatch(page);
+    for (const label of ['Tower load','LLVM load']) {
+      const timing=page.locator(`#timings [data-label="${label}"]`);
+      await expect(timing).toContainText('(cached)');
+      assert.ok(Number((await timing.textContent()).match(/([\d.]+) ms/)[1])<20);
+    }
     await page.locator('#auto-execute').uncheck();
     await page.locator('#build-targets summary').click();
     await page.locator('#target-wasm').uncheck();
