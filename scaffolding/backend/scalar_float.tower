@@ -26,11 +26,31 @@ fn scalar_constrained(b: Backend*, name: u8*, result: void*, left: void*, right:
     var args: void*[4] = {left, right, null, null};
     var binary = right != null;
     var count: u32 = binary ? 2 : 1;
-    args[count] = scalar_metadata(b, control);
-    args[count + 1] = scalar_metadata(b, "fpexcept.strict");
+    // Exact widening has no rounding operand.
+    if control != null { args[count++] = scalar_metadata(b, control); }
+    args[count++] = scalar_metadata(b, "fpexcept.strict");
     var fn_ref = scalar_intrinsic(b, name, &types[0], binary ? 1 : 2);
     b.uses_constrained_float = true;
-    return LLVMBuildCall2(b.builder, LLVMGlobalGetValueType(fn_ref), fn_ref, &args[0], count + 2, "");
+    return LLVMBuildCall2(b.builder, LLVMGlobalGetValueType(fn_ref), fn_ref, &args[0], count, "");
+}
+
+fn scalar_float_convert(b: Backend*, value: void*, type: void*, width: u32): void* {
+    var converted = value;
+    var unordered: void*;
+    if b.x64_gnu && b.float_lowering == FloatLowering.Automatic {
+        if LLVMTypeOf(value) != type {
+            var narrow = width == Float32Width;
+            converted = scalar_constrained(b, narrow ? "llvm.experimental.constrained.fptrunc" : "llvm.experimental.constrained.fpext",
+                type, value, null, narrow ? "round.dynamic" : null);
+        }
+        unordered = scalar_constrained(b, "llvm.experimental.constrained.fcmp", LLVMTypeOf(value), value, value, "uno");
+    } else {
+        converted = LLVMBuildFPCast(b.builder, value, type, "");
+        unordered = LLVMBuildFCmp(b.builder, LLVMFloatPredicate.UNO, value, value, "");
+    }
+    // Numeric conversion canonicalizes even same-width NaNs. Bitcasts bypass this path.
+    var nan = LLVMConstInt(LLVMIntTypeInContext(b.context, width), float_nan(float_layout(width)), 0);
+    return LLVMBuildSelect(b.builder, unordered, LLVMConstBitCast(nan, type), converted, "");
 }
 
 fn scalar_float_from_u32(b: Backend*, value: void*, result: void*): void* {

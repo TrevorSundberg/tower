@@ -423,11 +423,19 @@ function(tower_driver_integrate)
         set(width_object "${CMAKE_CURRENT_BINARY_DIR}/tower-float-width.o")
         add_test(NAME tower-driver-float-width-object COMMAND towerc
           "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/float_width_conversion.tower"
-          --library --float-lowering hardware --target "${triple}" --jobs 1 -o "${width_object}")
+          --library --target "${triple}" --jobs 1 -o "${width_object}")
         set_tests_properties(tower-driver-float-width-object PROPERTIES FIXTURES_SETUP float_width_object LABELS "native;focused")
         add_test(NAME tower-driver-float-width-external-link COMMAND "${CMAKE_C_COMPILER}"
           -shared -Wl,-z,defs "${width_object}" -o "${CMAKE_CURRENT_BINARY_DIR}/libtower-float-width.so")
         set_tests_properties(tower-driver-float-width-external-link PROPERTIES FIXTURES_REQUIRED float_width_object LABELS "native;focused")
+        set(wasm_width_object "${CMAKE_CURRENT_BINARY_DIR}/tower-wasm-float-width.o")
+        add_test(NAME tower-driver-wasm-float-width-object COMMAND towerc
+          "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/float_width_conversion.tower"
+          --library --target wasm32-unknown-unknown --jobs 1 -o "${wasm_width_object}")
+        set_tests_properties(tower-driver-wasm-float-width-object PROPERTIES FIXTURES_SETUP wasm_width LABELS "native;focused")
+        add_test(NAME tower-driver-wasm-float-width-symbols COMMAND "${LLVM_TOOLS_BINARY_DIR}/llvm-nm" -u "${wasm_width_object}")
+        set_tests_properties(tower-driver-wasm-float-width-symbols PROPERTIES FIXTURES_REQUIRED wasm_width LABELS "native;focused"
+          FAIL_REGULAR_EXPRESSION "tower_strict_float_convert")
       endif()
     endif()
     file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/tower-module-path-checks")

@@ -97,6 +97,7 @@ the current source selects these operations independently of the compiler host.
 
 | Ordinary Tower operation | x86-64 Linux GNU | Wasm32 |
 | --- | --- | --- |
+| Numeric conversion between or within `f32` and `f64` | Constrained widening or narrowing on width change, with a canonical NaN at every width | Scalar promote or demote on width change, with the same NaN selection |
 | `f32` or `f64` addition and division | Constrained LLVM add or divide, followed by a canonical quiet NaN on an unordered result | LLVM add or divide with the same NaN selection |
 | Integer-to-float conversions from types other than `u32` whose entire range fits the destination significand | LLVM signed or unsigned conversion | LLVM signed or unsigned conversion |
 | `convert(f32, u32)` and `convert(f64, u32)` | Constrained unsigned conversion | LLVM unsigned conversion |
