@@ -180904,6 +180904,101 @@ the two manifests, full oracle, hardware, ordered commands and individual
 CPU/RSS measurements. Reproduction uses `restore.mjs`, `bundles.mjs`, the
 ordinary `collectFirstEdit()`, `final-runs.sh`, and `qa.sh` from that packet.
 The host and browser profiles bound the measured savings.
+### Paired LLVM-to-Foundation requests in the Node semantic matrix
+
+Host 2 profiled assignment `4b61c546-fca2-4b31-b2fa-6e3f0d9d2aad` at
+`4d90245a922aef0e98514bc7cfd75d6d877c397e`. The control used the PR 48
+compiler-entities harness and PR 80 filename from the supplied freeze. The
+25 archive and member digests passed. Host 2 reproduced the accepted LLVM
+reactor byte for byte with the public Linux x64 bootstrap, packaged compiler
+project, retained link inputs, reactor linker and WASI SDK 34 strip step.
+A preliminary host LLD 19 link rejected `__wasm_first_page_end`. Host SDK
+LLD produced a different executable. Neither preliminary executable supplied
+a timed arm.
+
+A V8 CPU profile covered both emit calls for every case and width. Marks at
+the Wasm ABI, V8 sample timestamps and the checked reactor's export indices
+identify the input frontend, output recheck, lowering, optimization and
+import. Summing the sample intervals inside the second emit gives 3.171 s
+in the input frontend and 0.464 s in lowering. Together they account for
+2.064 s in the six entity pairs. All 30 first emit calls took 51.981 s at
+the ABI and the second calls took 17.016 s on this sequential file run.
+These sample estimates exclude portable execution and do not predict the
+ordinary suite's concurrent wall time. Both widths of all 15 cases had the
+same pre-pass IR across profiles, totaling 25,891,572 bytes counted once.
+All 30 pairs differed in post-pass IR and reconstructed Foundation.
+
+The trial adds a synchronous request for two profiles in a single world,
+module environment and target. The unoptimized pass verifies and prints
+the module. Its import reads original comments, declarations and signatures
+through `source_root` and `source_functions`. Those borrows end after the
+optimized import. The second pipeline attaches function attributes and
+mutates that same module only after the normalized text and IR have been
+captured. Each import closes its formatter and imported graph. The input
+graph closes before either standalone recheck. Only independent text and
+the LLVM-owned normalized IR string survive across the rechecks. The
+request transfers both outputs after both checks and the report succeed.
+The host copies the results and disposes the normalized buffers in a
+`finally` block. Type-valued programs use the existing canonical bypass.
+Both texts still undergo separate LLVM-side checks and independent portable
+Fast executions. Single-profile calls keep their one-result memory policy.
+
+The control and trial independently passed the 19 matrix/diagnostic tests
+and reproduced all 255 supplied files, including both executable Wasm paths.
+On the same instance, changing the input from 42 to 99 changed the output
+at both widths. Editing a same-named import changed 41 to 71, a broken edit
+reported the same filename and byte offset, and repairing it restored 41.
+The canonical type-value result, syntax/semantic rejection and unavailable
+target diagnostic agreed with separate calls.
+
+On the ordinary functions example, ten warm samples per width and arm
+returned `720\n721\n` from both independent Fast reparses. Combined LLVM
+emit time averaged 15.43 to 11.87 ms at 32 bits and 15.32 to 11.67 ms at
+64 bits. On frozen entity_pages, two-width emit time was 14.720, 14.091,
+14.078 and 15.026 s in control/trial/trial/control order. This focused host
+issued both emits before the two portable executions in each arm. Mean
+process peak RSS rose from 2,591,542 to 2,596,504 KiB. Peak LLVM linear
+memory capacity fell by 655,360 bytes. Peak process RSS and Wasm capacity
+measure different allocations.
+
+The ordinary `TOWER_REQUIRE_THREADS=1 npm run test:node --prefix playground`
+ran on an Intel Core Ultra 9 285K under Linux x64 with Node 24.22.3, affinity
+0–8, eight-file default concurrency, warmed input files and fresh processes.
+Two host locks serialized the comparisons. A preliminary 119.76 s control
+overlapped link preparation and is excluded. Each timed run matched all
+522 test identities, with 520 passes, two existing skips, and all four
+required real-thread cases. Memory denial and OOM counters stayed constant.
+
+| Arm in execution order | Wall s | User + system CPU s | Process peak KiB | Sampled family peak KiB |
+| --- | ---: | ---: | ---: | ---: |
+| Control | 106.67 | 447.73 | 2,783,208 | 6,507,268 |
+| Paired | 131.26 | 475.08 | 2,793,292 | 6,429,472 |
+| Paired | 103.65 | 446.20 | 2,782,456 | 6,437,676 |
+| Control | 107.12 | 449.10 | 2,804,424 | 6,458,568 |
+
+The first pair regressed by 24.59 s. The second saved 3.47 s. All three
+entity tests took longer in the first trial and less time in the second.
+The sample does not isolate the cause of the slow trial. Mean wall time
+increased from 106.895 to 117.455 s and mean CPU increased by 12.225 s.
+The paired request failed the repeatable end-to-end speedup check. The
+trial ends here. The evidence includes the prototype at local commit
+`72a99020ba79658cb4816aa4b638743d7bd79a6f`, its patch, reactor,
+255 products, phase traces and complete suite logs. The publication
+contains the measurements. The five-minute full build belongs to the
+separate build qualification.
+
+The native source-session runner exercised the pair at widths 4 and 8,
+with 1 and 4 workers. A serial budget reservation denied the normalized
+and optimized rechecks in separate runs. Both reported Capacity, preserved
+the prior Foundation, returned empty partial outputs and recovered on
+retry. The budget returned to zero bytes, grants and lanes. The worlds
+case, four width/worker cases and two denials passed in each of ordinary,
+ASan with leak detection, and TSan execution. The sanitizer maps selected
+the production allocator and pthread work transport, and both instrumented
+the request, import, formatting helper and recheck. Initial sanitizer
+launches inside PRoot exited 139. The same executables ran directly on
+Linux for the completed checks. The CMake profile supports address and
+thread instrumentation. UBSan coverage is open.
 
 ### Native Windows readback for the imported indexed compute shader
 
