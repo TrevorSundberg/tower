@@ -404,7 +404,7 @@ with QEMU. macOS output requires a Mac for execution validation.
 For a direct build without Docker, prerequisites are Node 22/npm, CMake, Ninja,
 Clang/LLVM/LLD 19 development packages, Python 3, curl, Git and WASI SDK 34.
 On Ubuntu 24.04, install `clang-19 llvm-19-dev lld-19 libclang-rt-19-dev cmake
-ninja-build python3 curl git`, and put `/usr/lib/llvm-19/bin` on `PATH`.
+ninja-build python3 curl gcc g++ git jq make spirv-cross spirv-tools`, and put `/usr/lib/llvm-19/bin` on `PATH`.
 Install Chromium's system dependencies with `npx playwright install-deps chromium`
 from `playground/` after `npm ci`. `bash internal.sh` runs the same full pipeline.
 Windows can use WSL for the SDK build and Windows Node for the page bundle.

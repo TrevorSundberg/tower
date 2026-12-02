@@ -193375,3 +193375,20 @@ fixture driver, as in Jenkins. This was a focused fixture replay using retained
 tools and host objects on the control host. No native Apple execution was
 performed. The updated seven pins retain full-file byte comparisons. A future
 mismatch also prints the actual image digests before the scratch tree closes.
+
+### Platform producer dependencies in the Linux build image
+
+The normal Docker entry calls the same `internal.sh` as Jenkins. The migrated
+Windows input producer uses native GCC and G++, the Metal packager reads the
+bootstrap receipt with jq, and both shader packagers use Make, spirv-cross and
+SPIRV-Tools. These tools were explicit dependencies of the retired hosted
+jobs or were supplied by their runner image. Add them to the Ubuntu image
+and the direct-build instructions. The manager checked the package list
+against the scripts. Docker is unavailable on the control host.
+
+Jenkins #250 on `adea104252d` passed the native/ASan/TSan gate in 76 s and
+both linker handoffs in 22 s, including the seven new raw image pins.
+The Windows 11 Git Bash receiver fixture (`f2a5bb90`, build 26200) accepted the
+correct archive and rejected the wrong digest, wrong source and damaged member
+before exposing a destination. It used a local transport stub. Native PE
+execution from the full transferred package is still unverified.
