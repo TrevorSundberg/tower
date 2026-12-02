@@ -18,6 +18,10 @@ extern fn driver_output_valid(emit: u8*): bool;
 // CLI-only composition of the existing parser. 0 continues, 1 is failure,
 // 2 is an already-reported successful --help/--version early exit.
 export fn driver_prepare(options: DriverOptions*, argc: usize, argv: u8**, target: u8*): i32 {
+    return driver_prepare_cli(options, argc, argv, target, driver_help(), driver_version());
+}
+
+fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: u8*, help: u8*, version: u8*): i32 {
     if !driver_parse(options, argc, argv, target) {
         match convert(DriverOptionError, options.error) {
             DriverOptionError.MissingValue => {
@@ -42,11 +46,11 @@ export fn driver_prepare(options: DriverOptions*, argc: usize, argv: u8**, targe
         return 1;
     }
     if options.version {
-        driver_message(1, driver_version(), "", false);
+        driver_message(1, version, "", false);
         return 2;
     }
     if options.help {
-        driver_message(1, driver_help(), "", false);
+        driver_message(1, help, "", false);
         return 2;
     }
     if options.providers == null && (options.api != null || options.webidl) {
@@ -112,8 +116,12 @@ export fn driver_prepare(options: DriverOptions*, argc: usize, argv: u8**, targe
             && !driver_same(options.shader_stage, "fragment") {
             driver_error(package ? "Unknown package shader stage: " : webgpu ? "Unknown WebGPU shader stage: " : "Unknown Vulkan shader stage: ", options.shader_stage); return 1;
         }
-        if strstr(target, "linux") == null || (options.symbol == null && (options.entry == null || options.entry[0] == 0)) {
-            driver_error(options.target, package ? " requires a Linux host and --entry or --symbol" : " requires a Linux host and --entry exported_function"); return 1;
+        var windows_vulkan = !package && !webgpu && driver_same(target, "x86_64-pc-windows-msvc");
+        if !windows_vulkan && strstr(target, "linux") == null {
+            driver_error(options.target, !package && !webgpu ? " requires a Linux or Windows x64 host" : " requires a Linux host"); return 1;
+        }
+        if options.symbol == null && (options.entry == null || options.entry[0] == 0) {
+            driver_error(options.target, package ? " requires --entry or --symbol" : " requires --entry exported_function"); return 1;
         }
         if (!package && !driver_same(options.emit, "spirv")) || options.source[0] == 0
             || options.unit_count != 0 || options.unit_retained_policy || options.link_count != 0 || options.link_executable

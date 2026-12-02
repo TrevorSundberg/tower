@@ -1,0 +1,163 @@
+import tower;
+import library.graphics.vulkan.shader_module;
+import library.graphics.vulkan.shader_module_types;
+import library.bytes;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.readback_device;
+import library.graphics.vulkan.readback_completion;
+import library.graphics.vulkan.readback_clear;
+import library.graphics.vulkan.readback_image;
+import library.graphics.vulkan.readback_mapping;
+import library.graphics.vulkan.primary_command;
+import library.graphics.vulkan.bound_buffer;
+import library.graphics.vulkan.counted_abi;
+import library.graphics.vulkan.counted_pipeline;
+import library.graphics.vulkan.counted_record;
+import host.driver_files;
+
+// Vulkan EXT transform feedback observes the vertex outputs before clipping.
+extern fn vkGetDeviceProcAddr(device: VkDeviceHandle*, name: u8*): function(void);
+extern fn getenv(name: u8*): u8*;
+extern fn exit(code: i32): void;
+
+var FeedbackFeaturesTag: u32 = 1000028000;
+var FeedbackBufferUsage: u32 = 2048;
+var FeedbackStage: u32 = 16777216;
+var FeedbackWrite: u32 = 33554432;
+var VulkanMemoryModelTag: u32 = 1000211000;
+struct MemoryModelFeatures { sType: u32; pNext: void*; vulkanMemoryModel: u32; deviceScope: u32; availabilityVisibilityChains: u32; }
+struct FeedbackFeatures { sType: u32; pNext: void*; transformFeedback: u32; geometryStreams: u32; }
+var BindFeedback: type = function(void, VkCommandBufferHandle*, u32, u32, VkBufferHandle**, u64*, u64*);
+var FeedbackCmd: type = function(void, VkCommandBufferHandle*, u32, u32, VkBufferHandle**, u64*);
+var Vertices: u32 = 3;
+var Instances: u32 = 16;
+var CaptureBytes: u64 = convert(u64, Vertices * Instances) * 5 * convert(u64, sizeof(u32));
+
+struct CaptureFile { name: u8*; size: usize; }
+fn save_capture(file: CaptureFile, data: u8*): bool { return driver_write_file(file.name, data, file.size); }
+
+fn render(ctx: ReadbackDevice*, extent: VkExtent2D, pipeline: VkPipelineHandle*, capture: bool): bool {
+    var device = ctx.device;
+    var target: ReadbackImage = default;
+    if !vk_acquire_color_image(ctx, extent, &target) { return false; }
+    defer vk_release_readback_image(&target);
+    var staging: BoundBuffer = default;
+    if !vk_create_bound_buffer(ctx, &staging, convert(u64, extent.width * extent.height) * convert(u64, sizeof(u32)), VkTransferDstUsage, VkHostVisible,
+        {create: "create capture", bind: "bind capture"}) { return false; }
+    defer vk_release_bound_buffer(device, &staging);
+    var primary: PrimaryCommand = default;
+    if !vk_acquire_primary(device, ctx.family, 0, {create: "create pool", allocate: "allocate command"}, &primary) { return false; }
+    defer vk_release_primary(&primary);
+    var cmd = primary.command;
+    var begin: VkCommandBufferBeginInfo = {sType: VkCommandBeginTag, ..default};
+    if !vk_ok("vkBeginCommandBuffer", vkBeginCommandBuffer(cmd, &begin)) { return false; }
+    vk_begin_readback_extent(cmd, target.image, target.view, target.range, ReadbackColorUse.FirstUse, extent);
+    vkCmdBindPipeline(cmd, VkGraphicsBindPoint, pipeline);
+    var feedback: BoundBuffer = default;
+    defer vk_release_bound_buffer(device, &feedback);
+    var first_vertex: u32 = getenv("WRAP_I16") == null ? 0 : 65536;
+    if capture {
+        var bind = bits(BindFeedback, vkGetDeviceProcAddr(device, "vkCmdBindTransformFeedbackBuffersEXT"));
+        var begin_capture = bits(FeedbackCmd, vkGetDeviceProcAddr(device, "vkCmdBeginTransformFeedbackEXT"));
+        var end_capture = bits(FeedbackCmd, vkGetDeviceProcAddr(device, "vkCmdEndTransformFeedbackEXT"));
+        if bind == null || begin_capture == null || end_capture == null { return vk_failure("Missing transform feedback commands"); }
+        if !vk_create_bound_buffer(ctx, &feedback, CaptureBytes, FeedbackBufferUsage, VkHostVisible,
+            {create: "create transform feedback buffer", bind: "bind transform feedback memory"}) { return false; }
+        var offset: u64 = 0;
+        bind(cmd, 0, 1, &feedback.handle, &offset, null);
+        begin_capture(cmd, 0, 0, null, null);
+        vkCmdDraw(cmd, Vertices, Instances, first_vertex, 0);
+        end_capture(cmd, 0, 0, null, null);
+    } else { vkCmdDraw(cmd, Vertices, Instances, first_vertex, 0); }
+    vkCmdEndRendering(cmd);
+    if capture { counted_buffer_barrier(cmd, feedback.handle, FeedbackStage, VkStageHost, FeedbackWrite, VkHostRead); }
+    vk_copy_color_extent(cmd, target.image, target.range, staging.handle, 0, extent);
+    counted_buffer_barrier(cmd, staging.handle, VkStageTransfer, VkStageHost, VkTransferWrite, VkHostRead);
+    if !vk_ok("vkEndCommandBuffer", vkEndCommandBuffer(cmd)) { return false; }
+    var fence: VkFenceHandle*;
+    if !vk_create_unsignaled_fence(device, "create fence", &fence) { return false; }
+    defer vkDestroyFence(device, fence, null);
+    var submit: VkSubmitInfo = {sType: VkSubmitTag, commandBufferCount: 1, pCommandBuffers: &cmd, ..default};
+    if !vk_complete_submission(device, ctx.queue, fence, vkQueueSubmit(ctx.queue, 1, &submit, fence),
+        {submit: "vkQueueSubmit", submitted: "submitted=1", wait: "vkWaitForFences", signaled: "fence=signaled"}) { return false; }
+    var messages: ReadbackMapMessages = {map: "map", invalidate: "invalidate", report_visibility: true};
+    var frame: CaptureFile = {name: "device.rgba", size: convert(usize, extent.width * extent.height) * sizeof(u32)};
+    var records: CaptureFile = {name: "device.words", size: convert(usize, CaptureBytes)};
+    return vk_read_mapped(device, staging.memory, staging.flags, messages, frame, save_capture)
+        && (!capture || vk_read_mapped(device, feedback.memory, feedback.flags, messages, records, save_capture));
+}
+
+
+// The instrumented pipeline requires the extension and feature at device creation.
+fn open_capture(instance: VkInstanceHandle*, out: ReadbackDevice*): bool {
+    var physical: VkPhysicalDeviceHandle*;
+    var core: VkPhysicalDeviceProperties;
+    if !readback_select_physical(instance, 0, &core, &physical) { return false; }
+    var feedback: FeedbackFeatures = {sType: FeedbackFeaturesTag, ..default};
+    var memory_model: MemoryModelFeatures = {sType: VulkanMemoryModelTag, ..default};
+    var dawn = getenv("DAWN_REPLAY") != null;
+    if dawn { feedback.pNext = bits(void*, &memory_model); }
+    var dynamic: VkPhysicalDeviceDynamicRenderingFeatures = {sType: VkDynamicRenderingTag, pNext: bits(void*, &feedback), ..default};
+    var features: VkPhysicalDeviceFeatures2 = {sType: VkFeatures2Tag, pNext: bits(void*, &dynamic), ..default};
+    vkGetPhysicalDeviceFeatures2(physical, &features);
+    if dynamic.dynamicRendering == 0 || feedback.transformFeedback == 0 { return vk_failure("Transform feedback or dynamic rendering unavailable"); }
+    if dawn && (memory_model.vulkanMemoryModel == 0 || memory_model.deviceScope == 0) { return vk_failure("Dawn memory model unavailable"); }
+    feedback.geometryStreams = 0;
+    var count: u32 = 0;
+    vkGetPhysicalDeviceQueueFamilyProperties(physical, &count, null);
+    var families = alloc(VkQueueFamilyProperties, convert(usize, count));
+    if families == null { return false; }
+    defer free(families);
+    vkGetPhysicalDeviceQueueFamilyProperties(physical, &count, families);
+    for (var i: u32 = 0; i < count; i++) {
+        if (families[i].queueFlags & VkGraphicsQueue) == 0 || families[i].queueCount == 0 { continue; }
+        var priority: f32 = 1.0;
+        var queue: VkDeviceQueueCreateInfo = {sType: VkQueueCreateTag, queueFamilyIndex: i, queueCount: 1, pQueuePriorities: &priority, ..default};
+        var ext: u8* = "VK_EXT_transform_feedback";
+        var desc: VkDeviceCreateInfo = {sType: VkDeviceCreateTag, pNext: bits(void*, &dynamic), queueCreateInfoCount: 1,
+            pQueueCreateInfos: &queue, enabledExtensionCount: 1, ppEnabledExtensionNames: &ext, ..default};
+        if !vk_ok("vkCreateDevice", vkCreateDevice(physical, &desc, null, &out.device)) { return false; }
+        out.family = i;
+        vkGetDeviceQueue(out.device, i, 0, &out.queue);
+        vkGetPhysicalDeviceMemoryProperties(physical, &out.memory);
+        return true;
+    }
+    return vk_failure("No graphics queue");
+}
+
+fn create_stage(device: VkDeviceHandle*, code: ByteBuffer*, module: VkShaderModuleHandle**): bool {
+    var result = vk_create_shader_module(device, bits(u32*, code.data), code.length / sizeof(u32), module);
+    return result.called && vk_ok("vkCreateShaderModule", result.result);
+}
+
+fn draw_package(): bool {
+    var vertex: ByteBuffer = default; var fragment: ByteBuffer = default;
+    defer bytes_dispose(&vertex); defer bytes_dispose(&fragment);
+    var capture = getenv("CAPTURE_WORDS") != null;
+    if !driver_read_file(capture ? "feedback.spv" : "vertex.spv", &vertex) || !driver_read_file("fragment.spv", &fragment) {
+        return vk_failure("Missing shader modules");
+    }
+    var app: VkApplicationInfo = {pApplicationName: "Tower graphics stage package", apiVersion: VkApi13, ..default};
+    var info: VkInstanceCreateInfo = {sType: 1, pApplicationInfo: &app, ..default};
+    var instance: VkInstanceHandle*;
+    if !vk_ok("vkCreateInstance", vkCreateInstance(&info, null, &instance)) { return false; }
+    defer vkDestroyInstance(instance, null);
+    var ctx: ReadbackDevice = default;
+    if !(capture ? open_capture(instance, &ctx) : readback_open_device(instance, 0, &ctx)) { return false; }
+    defer vkDestroyDevice(ctx.device, null);
+    var vs: VkShaderModuleHandle* = null; var fs: VkShaderModuleHandle* = null;
+    if !create_stage(ctx.device, &vertex, &vs) { return false; }
+    defer vkDestroyShaderModule(ctx.device, vs, null);
+    if !create_stage(ctx.device, &fragment, &fs) { return false; }
+    defer vkDestroyShaderModule(ctx.device, fs, null);
+    var layout_info: VkPipelineLayoutCreateInfo = {sType: VkPipelineLayoutTag, ..default};
+    var layout: VkPipelineLayoutHandle*;
+    if !vk_ok("vkCreatePipelineLayout", vkCreatePipelineLayout(ctx.device, &layout_info, null, &layout)) { return false; }
+    defer vkDestroyPipelineLayout(ctx.device, layout, null);
+    var extent: VkExtent2D = {width: 16, height: 16};
+    var pipeline: VkPipelineHandle*;
+    if !fullscreen_pipeline(ctx.device, layout, vs, fs, extent, VkRgba8Unorm, &pipeline) { return false; }
+    defer vkDestroyPipeline(ctx.device, pipeline, null);
+    return render(&ctx, extent, pipeline, capture);
+}
+exit(draw_package() ? 0 : 1);

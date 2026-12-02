@@ -181748,6 +181748,447 @@ path. Device timings, native Windows execution and WARP qualification are
 outside these compiler measurements. Native WARP remains with its original
 assignment. Jenkins serial verification and site deployment require the
 integrated main revision.
+### Draw Windows x64 Vulkan shader compiler
+
+Rendering assignment `474c3676-a08c-4e82-bda4-2422a2def4e7`, host 11.
+The input checkout is `d50355bed7ea0686f446a2bcf8e2e59f40221860`.
+All payloads in `distributions/tower-shader-tools-b1d8f215.tar.gz`
+verified against SHA256SUMS. The published LLVM reactor's shader entry
+uses ShaderProfile.WebGPU in host/llvm_worker.tower. The native Vulkan
+frontend/assembly path is available in the Linux CLI. The Windows CLI
+gate is in driver_prepare after option parsing. Windows staging and file
+identity are stubs, and CRT rename cannot replace an installed file.
+The planned Windows profile links the same CLI parser, frontend and checked
+Vulkan emitter with only their host and runtime dependencies.
+
+Implementation `58511c5f085723f8bdbced727d05dde490206594` links the
+ordinary option parser, syntax baseline, execution session and Vulkan
+emitter to the Windows file/process and worker transports. The package
+builder verified the checked-in Linux bootstrap and the reference archive,
+then built fresh Windows x64 COFF from optimized Tower IR with Clang/LLD
+19.1.7 and the MinGW x64 CRT. The kernel32/CRT-only compiler PE has SHA-256
+`686ae7c4329f5d3e7386ca5e1cfba7c67e0db2172ebbd23ad1836dc64541ecf1`.
+The [relocatable ZIP](../distributions/tower-vulkan-compiler-win64.zip)
+has SHA-256 `5fe735cd3e7364a5cefb3e7b92d70b47fdaed8239785b428803e269292e86b50`.
+Its manifest lists the per-resource and Windows SPIRV-Tools hashes.
+PE import inspection found MSVCP140, VCRUNTIME140, VCRUNTIME140_1 and
+UCRT dependencies for the upstream tools. The package README gives the
+download pin, build recipe, cmd.exe commands and path/filesystem limits.
+
+**Cross-build and Wine.** A new extraction verified every manifest entry.
+On Debian 12 with Wine 8.0, cmd.exe ran the packaged check from a different
+directory with spaces in both paths. Vertex (1 worker) and fragment (4)
+were 1,044 and 472 bytes, identical to the Linux fixtures. External Vulkan
+1.1 validation succeeded. Disassembly shows both `main` entries, both draw
+indices, an unsigned 32-bit flat output/input at location 15 and zero vertex
+descriptor bindings. Changing 5942056 to 5942057 through the Tower fixture
+checker replaced the fragment with SHA-256
+`758603218890db14594b72789381c03a16bf765aedbc86be12de7ddcf1ae71e9`.
+Hard links to the root shader and imported flat_location were refused.
+The malformed import diagnostic identified the source and missing module.
+A private copy with an assembler substituted for its validator produced
+child stderr and the driver diagnostic. All failures preserved source and
+the last good shader. Three rounds of four concurrent compilers with
+worker counts 1, 2, 3 and 4 published identical bytes to one output and
+drained with zero staging files. Each run used the production allocator.
+
+The failure experiment initially trapped on narrowing DWORD 0xffffffff to
+i32. Preserving the 32 status bits allowed normal deferred file cleanup.
+Wine's fc.exe returned 0 for different binaries. The committed Tower
+checker hashes actual files and checks the edited output against an
+independent Linux result. The first extracted launcher was named verify.cmd,
+which Wine interpreted as its VERIFY builtin. The rerun used a distinct
+launcher name and checked its files independently. The initial Wine prefix
+needed a private wineserver and x64 zlib1.dll before wineboot. These are
+Wine prerequisites.
+
+PR 10 excludes the proposed change to `.github/workflows/windows_tooling.yml`.
+GitHub rejected the workflow edit because the assignment App lacks workflows
+permission. The assignment evidence contains `logs/windows_tooling.patch` for
+the Windows tooling maintainer. Its SHA-256 is
+`47fcfdd797f2525cb3e66a2fa564f6f93f3f8936da46744aec29181255547e78`.
+The patch passed `git apply --check` against the published PR tree.
+
+**Linux regression cost.** The checked-in bootstrap built the parent and
+successor on the same Linux x64 host, Intel Xeon E5-2676 v3 at 2.40 GHz,
+24 visible CPUs, 11.52 CPU quota. For each sample a fresh compiler process
+compiled and validated the same vertex, or the same variant with 256 extra
+position stores, and its output was compared with the appropriate reference.
+One warm-up followed by three interleaved samples showed variation in the
+one-worker result. A repeat balanced the order across five measured pairs
+after warm-up, pinned serial to CPU 18 and width four to CPUs 18,23,20,16.
+These CPUs were 99–99.5% idle at selection, and the host timing lock covered
+the runs. Medians are wall seconds / user + system seconds / peak KiB.
+
+| Input | Workers | Parent | Successor |
+| --- | ---: | --- | --- |
+| Vertex | 1 | 0.36 / 0.36 / 73124 | 0.37 / 0.36 / 72908 |
+| Vertex | 4 | 0.48 / 0.50 / 78328 | 0.48 / 0.51 / 78256 |
+| Larger vertex | 1 | 0.39 / 0.38 / 72992 | 0.39 / 0.38 / 72972 |
+| Larger vertex | 4 | 0.53 / 0.56 / 79404 | 0.49 / 0.52 / 79148 |
+
+The original Linux build attempt found its private target sysroot missing
+libdl.so.2. With the matching system library available the ordinary clean
+build passed. An independent build through the documented edit entry at
+the frozen source reproduced the measured successor byte for byte.
+No native Windows timing or renderer measurement was taken.
+
+The assignment publisher opened [PR 10](https://github.com/TrevorSundberg/tower/pull/10)
+and enabled rebase auto-merge on the normal Jenkins gate. The archived ZIP
+downloaded from commit `c82213b77a4606607a099a7f13b87f50265ca635` matched
+the local ZIP byte for byte. The Tower rendering manager independently verified
+the public ZIP and all 22 manifest entries. Draw received that candidate.
+
+The manager queued standalone assignment `5e4123b6-a709-42a7-836e-ba666528e5ea`
+on the existing external Windows pool. It uses a fresh extraction of the pinned
+ZIP, sets `KIT` to the extracted directory and runs the following from cmd.exe
+with a new scratch directory on the same NTFS volume.
+
+```bat
+call "%KIT%\fixtures\check.cmd" "%KIT%" "shader check results"
+```
+
+At handoff the native run was queued. The Windows execution results recorded
+above came from Wine on Debian.
+
+Separate touches to the 35 object, startup and library inputs recorded by LLD,
+then the worker export definition, each relinked the executable once and left
+the next Make invocation clean. Relinking reproduced the shipped compiler.
+A second successful compile replaced both an existing shader and depfile.
+Using a hard link to the imported module as the depfile failed and preserved
+the shader and source.
+
+For Linux driver coverage, Tower instrument_llvm marked 230 definitions in
+the optimized production driver unit for AddressSanitizer and separately
+ThreadSanitizer. The actual driver_compile contains the respective hooks.
+Link maps identify the production compiler-memory allocator and native Linux
+worker pool from host.a. At one and four jobs each instrumented CLI reproduced
+both stage hashes, reported the invalid import and preserved the old bytes,
+without sanitizer findings or startup failures. Instrumentation covers this
+unit, with its ordinary linked dependencies. The Windows IR instrumentation
+attempt returned 1 with the explicit Linux x64 target requirement. Native
+Windows sanitizer and source-level Tower UBSan coverage remain open.
+### Fractional instance placement through the checked shader emitter
+
+Rendering assignment `f421abf2-6294-48cd-9542-1a50c6a22237`, host 12, began at
+Tower `d50355bed7ea0686f446a2bcf8e2e59f40221860`. Draw report `5564c4ea`
+identified the legacy i16 record check and unsupported arithmetic. Running
+the installed 0323b8ae SDK reproduced the field diagnostic. The checked
+Foundation of the ordinary function contains branch-local assignments for
+both ternaries and a pair of bitcasts around a sign-bit XOR for unary minus.
+
+The synchronous shader emitter borrows the selected checked function, record
+and resolved field bindings from its semantic program. It retains the scalar
+of the homogeneous clip record, uses function storage for reassigned f32
+locals and publishes the interface only after successful emission. Two typed
+binary paths handle the integer operations and floating add/multiply. i16
+equality compares both low halves. The existing i16 clip conversion stays
+at the output boundary. Conditional clip stores fail before publication.
+The fragment, descriptor protocol and receiver are unchanged.
+
+On the RTX 4070 Ti, NVIDIA 595.99.02, both unmodified Vulkan modules and
+the checking pipeline completed. Both rebuilt reactors generated direct WGSL
+in Chromium 159, with zero vertex streams and the flat u32 at 15. Each of the
+eight browser renders completed and matched all 1024 RGBA bytes. Vulkan
+transform feedback and replay of the actual Dawn shader disassemblies matched
+every coordinate word and flat slot for 3 indices × 16 instances, stock and
+edited, including negative zero with Y negation. Native first vertex 65536
+repeated the low-half comparison. SDK and driver resource identity, package
+commands, raw buffers and validation logs are in the assignment packet.
+[Fixture, exact commands and observed hashes](../scaffolding/examples/shader_indirect/clip/README.md)
+
+Input SHA-256 for the new source is
+`12dd335eed267d052c25bc089d3ea94baeee51a12dc42e783bd1d42db6574dee`.
+The Git location-15 vertex and fragment hash to `013905f0db64…` and
+`eb81640b2b7e…`. Both legacy packages matched the parent bytes and receipts.
+The f32 stock vertex hashes to `3b2226646a29…` (SPIR-V) and `9d33ab7ed043…`
+(package WGSL). Six intended diagnostics passed on both native package routes
+and both direct reactors. Seven package unit tests passed. The half-step
+oracle and arithmetic edit qualify the shader. Full FIRE_UPDATE belongs to Draw.
+
+Compilation measurements used the host timing lock, CPUs 0–3 of the Ryzen 5
+5600X, Linux x64 and LLVM 19.1.7. Each row gives medians of three fresh CLI
+processes after one warm-up, on identical warm source files. Time includes
+frontend, package output and process startup. Peak RSS includes the frontend.
+The large case adds 256 clip stores. All compared output bytes matched.
+
+| WGSL package, jobs | Parent wall/CPU ms, RSS KiB | Candidate wall/CPU ms, RSS KiB |
+| --- | --- | --- |
+| Legacy, 1 | 334/334, 78380 | 334/334, 77476 |
+| Large, 1 | 341/341, 78220 | 343/342, 78080 |
+| Legacy, 4 | 360/371, 81876 | 359/370, 81976 |
+| Large, 4 | 374/384, 88372 | 371/381, 88500 |
+| f32, 1 | field rejection | 333/333, 78248 |
+| f32, 4 | field rejection | 359/370, 84216 |
+
+The two mutable f32 bindings reuse the emission's existing vector and have
+two function-local slots. No shader object or borrow survives a request.
+The address- and thread-instrumented driver, worker and allocator units
+produced both expected device files at four jobs. The packet includes the
+link maps and disassembly of compute_expression. TSan also had six startup
+memory-layout refusals and one startup SIGSEGV. Tower source-level UBSan and
+browser sanitizer instrumentation are unavailable. A standalone unit check
+initially lacked the source grammar root. With the explicit Foundation it
+compiled. Initial validation used mismatched loader search order and logged
+a procedure lookup warning. The final runs selected the matching SDK loader
+and layer and reported zero validation warnings/errors.
+
+**Development distribution.** Implementation `3faa5343625d4f60dd77cc3febf9c7e4218ceaff`
+is the source pin for the Linux compiler and two browser LLVM reactors.
+The 31,072,659-byte archive has SHA-256
+`86f0deb8a66057c592096ed86baa8708f9bf45c1711b9367db53dfbe34cf4c74`.
+It includes 117 checksummed members. The inventory SHA-256 is
+`e67b7a928785956a8814e55c04a5471dbf3a515620dfb088d8400aa72cae36b4`.
+The assembly/link support for the paired rebuild is pinned to Pages
+`014d037a77fde057e580b0182f11334864c0e1ce`. A second build from the
+packaged recipe reproduced both modules byte for byte.
+[Linux SDK, paired reactors and rebuild instructions](../distributions/tower-clip-3faa5343.tar.gz)
+
+| Distributed input | SHA-256 |
+| --- | --- |
+| Linux x64 towerc | `fe3f7ab587dd99e11001e8013bb9f8572148d741b836af754cebb857110fcc63` |
+| tower-llvm.wasm | `c5c0397cc5d6627c827310308986f3fb8c7084a331c63af79a855316f3afcc81` |
+| tower-cross.wasm | `5591b9452f58a36d146cf47e3c46257ad888d4a9883bc57c63c2dec9634fc4bc` |
+| Compiler project.json | `c4ace00e4192d335ecd8d49909d25fcd7c3dd192fe1155cd1c1ca9a13b7366c2` |
+
+The clean Linux build used the published bootstrap and four build lanes.
+A second compiler build retained the objects for sanitizer links. The
+ordinary executables matched before relinking the identical objects with
+the standard Debian LLVM library runpath for distribution. Twelve concurrent
+jobs-1/jobs-4 package checks reproduced stock and edited SPIR-V. The
+compatibility check also reproduced three smooth fragment modules bytewise.
+
+### Windows cross-build for the fractional fire-atlas vertex
+
+Rendering assignment `15f429a7-e85d-4713-98e7-84c31904ef1a`, host 12.
+At intake, published main was `d50355bed7ea0686f446a2bcf8e2e59f40221860`.
+Integration `e6357e04` joins PR 10 at `641f8ecbcf4c421ddfee6dd12ae99c15be8073c4`
+(Windows source `58511c5f085723f8bdbced727d05dde490206594`, kit commit
+`c82213b77a4606607a099a7f13b87f50265ca635`) and PR 11 at
+`8abb64e9ebe039d1c0407fffec0e31d915eac25f` (shared emitter
+`3faa5343625d4f60dd77cc3febf9c7e4218ceaff`). Both the Windows entry
+and ordinary CLI call driver_spirv_output, which calls emit_word_shader_grid.
+The package adds the existing fire_vertex source and extends the cmd.exe
+fixture. The Tower checker derives two single-byte edits from the pinned
+source and verifies the installed output before and after the rejection.
+
+The Linux qualification packet from `f421abf2-6294-48cd-9542-1a50c6a22237`
+matched its receipt `c596a8761b01d9b01265e27b8d0a906e555cc9a7f4a4fc91f00f22bde96456d8`
+and its complete SHA256SUMS. Its stock and edited Tower sources hash to
+`12dd335eed267d052c25bc089d3ea94baeee51a12dc42e783bd1d42db6574dee` and
+`d640cb80b2fc99b8ffe5e2cb097ed2fd827d2fc0625d82da60b8ea428d563513`.
+The four reference modules are acceptance/{stock,edit}/vertex.spv,
+acceptance/legacy.spv and acceptance/stock/fragment.spv.
+The original integer kit remains at its published path and SHA-256
+`5fe735cd3e7364a5cefb3e7b92d70b47fdaed8239785b428803e269292e86b50`.
+
+**Build and replay.** Two clean invocations of the Windows package recipe from
+`85ab219100a38a7909153c54695b54c7e50dd58a` reproduced the 2,056,578-byte
+[ZIP](../distributions/tower-vulkan-fire-win64.zip) with SHA-256
+`e969fed6690f136ec096e360fb56ecf68f62548e10754a2dbdc6136f3a2f6440`.
+All 23 manifest entries verified after extraction. The inventory hashes to
+`361049f9bfafdc927f693a4eb726a528424aed2afcb0d3661caf992bd22b4c61`.
+The PE compiler hashes to `0e50057c0376ea228534d3b710a86aa8192de1c5e5dd2016ee694465fc3def69`
+and imports KERNEL32 and MSVCRT. The PE entry source hashes to
+`76a0770e31b9f4964d95235bdfb75d3626a13dfdbf2494596909e69aa9d8d967`,
+the common emitter to `970c7896c5a6cf615d941562dee67aa2885f829d1e8f1d1dd8042730e01872ab`.
+Each build used the repository bootstrap and Debian 12 x64 LLVM/Clang/LLD
+19.1.7, MinGW-w64 10.0.0-3 and POSIX GCC 12 with four build jobs.
+The first private sysroot build lacked a host linker. A second built the
+PEs but lacked the GCC package copyright symlink target. Installing the
+matching gcc-mingw-w64-base package and selecting LLD completed packaging.
+Wine bootstrap also needed its private wineserver64 and x64 zlib DLL.
+The checked-in recipes from this source pin are
+
+```sh
+bash playground/scripts/build_linux_x64.sh build/fire-linux
+bash scaffolding/examples/shader_compiler_windows/package.sh spirv-install.zip tower-vulkan-fire-win64.zip
+```
+
+[Upstream tool URL, command lines and Windows prerequisites](../scaffolding/examples/shader_compiler_windows/README.md).
+From a fresh extraction and another working directory on the same volume,
+set KIT to the extracted directory and run
+
+```bat
+call "%KIT%\fixtures\check.cmd" "%KIT%" "shader check results"
+```
+
+Wine 8.0 cmd.exe exited 0 with spaces in both absolute paths. All rows
+matched the expected Linux file byte for byte and validated for Vulkan 1.1.
+The clean ordinary Linux CLI produced the same four files via
+`--target vulkan1.1 --shader-stage STAGE --entry ENTRY --jobs 4 -o OUTPUT`.
+
+| Input and entry | Expected and observed SPIR-V SHA-256 |
+| --- | --- |
+| Fractional stock, fire_vertex | `3b2226646a29a0ca74a598d969d305fa676844d036ca675a34f06470399492cc` |
+| Single % 2 edit, fire_vertex | `77473a228a327e976c9da7dd18b884ddfb0134637d7d47a87f0c1c61f58b7ba1` |
+| Integer, vertex | `d16fd4ee99021bf9a7736a23d292b445835dbed685179200bd17c50c884c8426` |
+| Shared fragment, pixel | `26516043f953825a25143686d504dd24e1a84e846143c1bec7efa9c9f67310e0` |
+
+The % 0 edit exited 1 with “vertex quotient or remainder requires a nonzero
+u32 literal divisor”. The same output path still held the % 2 bytes.
+The original PE rejected the stock fire source with “expected x,y,z,w i16
+fields”. The existing fragment edit, hard-link, import and validator failure
+controls passed. Three rounds per fractional source with four concurrent
+Wine compiler processes at jobs 1, 2, 3 and 4 replaced one path, matched
+the corresponding Linux bytes and left zero temporary files.
+
+**Driver cost under Wine.** AMD Ryzen 5 5600X, Linux x64, 12 logical CPUs,
+11.52 CPU quota, 99.7% host idle before the run. The host timing lock
+covered the comparison. Each compiler invocation ran on CPUs 0–3 with
+the production allocator, warm files and a fresh process. Three measured
+pairs per row alternated order after one warm-up pair. The large fixture
+adds 256 stores. Every output matched the independently built Linux CLI.
+Columns give median wall seconds / user + system seconds / peak KiB as
+reported by GNU time for the Wine invocation. The Wine server runs outside
+that process measurement.
+
+| Input | Jobs | Original kit | Fractional kit |
+| --- | ---: | --- | --- |
+| Integer | 1 | 0.27 / 0.22 / 30972 | 0.27 / 0.21 / 30964 |
+| Large | 1 | 0.29 / 0.23 / 31628 | 0.29 / 0.23 / 31536 |
+| Integer | 4 | 0.33 / 0.32 / 41904 | 0.33 / 0.32 / 42704 |
+| Large | 4 | 0.36 / 0.34 / 42552 | 0.36 / 0.34 / 42536 |
+
+The Tower address/thread instrumentation tool refused the Windows checker
+IR for both modes with its Linux x64 target requirement. Source-level
+Tower UBSan and native Windows sanitizer coverage remain open. The
+instrumentation tool's standalone link first failed with duplicate main,
+and an archive link lacked the host allocation symbols. The existing
+host tool produced the two target refusals. PR 11's Linux sanitizer
+results cover its earlier emitter build. This run covers compiler byte
+production under Wine. Native Windows execution requires the external
+queue, and Draw owns device and scene qualification.
+
+**Published kit verification.** The assignment publisher opened
+[PR 29](https://github.com/TrevorSundberg/tower/pull/29) at
+`66b4de50bb3e425329b3798abfb752e3a9b27047`. A fresh download of the
+[commit-pinned ZIP](https://raw.githubusercontent.com/TrevorSundberg/tower/66b4de50bb3e425329b3798abfb752e3a9b27047/distributions/tower-vulkan-fire-win64.zip)
+matched both local builds byte for byte. The first auto-merge request
+returned a GitHub GraphQL error after PR creation. Retrying the assignment
+helper on the same head enabled rebase auto-merge. The exact-head status
+reported “Waiting for serial Jenkins verification”. Main was still
+`d50355bed7ea0686f446a2bcf8e2e59f40221860`. At handoff the live site
+receipt identified `80015c29c20bd3e6584ac7f3d31cfd93ba44ae14`.
+
+Two negative controls gave the fixture checker the stock module in place of
+the edited module and the import diagnostic in place of the divisor diagnostic.
+Both returned 1. In a separate Linux x64 build of the checker, address and
+thread instrumentation covered its Tower main, file I/O and byte buffer units.
+The three fractional checker modes each passed with the expected Linux source
+and shader bytes. TSan also had 38 startup failures at the ASLR personality
+check before test execution. The Linux link used the allocator from the shipped
+Linux script runtime and the system C entry point. This single-process checker
+has no worker transport. The packet retains the IR, maps and startup logs.
+
+### Native Windows result for the fractional fire-atlas compiler kit
+
+Assignment `d8ff6392-5bf9-48e7-a7fb-8bf5917481dd` ran the commit-pinned
+ZIP from `66b4de50` on Windows 11 Home x64 build 26200.9168. The worker
+reports that all 23 manifest entries verified. In a fresh writable NTFS
+directory, native cmd.exe returned 0 from the packaged check.
+
+```bat
+call "%KIT%\fixtures\check.cmd" "%KIT%" "shader check results"
+```
+
+The worker recorded the same four Linux and Wine module digests in the
+preceding table and exit 0 from each Vulkan 1.1 validation. The stock
+fragment was re-emitted separately after the batch overwrote its original
+scratch output. A supplemental invocation initially misquoted the path
+from PowerShell and succeeded from a batch file. The zero-divisor compile
+returned 1 with the expected diagnostic. The surviving module matched
+the edited fire vertex.
+
+Rendering checked the reported ZIP, four tool and four module hashes
+against the retained Linux and Wine artifacts. The Windows scratch logs
+and SPIR-V files are on the external worker under the assignment UUID.
+This verifies native Windows compiler output. Device rendering belongs
+to Draw. Its native compiler handoff receipt is
+`f8a657ab-4bf5-419e-bc14-2bdacc36bd3e`.
+### Raw SPIR-V depfiles track the executed assembler and validator
+
+Assignment `081c657e-057c-4ce3-ab24-bea79cbeb8e2`, host 2. On main
+`d50355bed7ea0686f446a2bcf8e2e59f40221860`, Make stayed clean after a
+timestamp change to either tool. Editing the imported flat-location module
+made the shader stale. The retained Windows depfile from job `474c3676`
+(SHA-256 `e05d997b01f8f0f95e79894bc8f6d945fa9b6a26ea31f4d98fa10c51cdf59445`)
+likewise lists only the seven Tower inputs. Its evidence archive matched
+manifest SHA-256 `33fdd5faa0b8dbbaec729e6fe929c3e27848b1fa9c0314bf4d076e430c848983`.
+The retained kit matched the ZIP in PR 10 at
+`641f8ecbcf4c421ddfee6dd12ae99c15be8073c4` byte for byte
+(`5fe735cd3e7364a5cefb3e7b92d70b47fdaed8239785b428803e269292e86b50`).
+
+Implementation `0ffaa946b576d91aa9ba380cf06b251d578da048` collects each
+successful tool invocation when the caller requests a depfile. POSIX copies
+the path from the same lookup used to execute the child. The Windows shader
+entry in PR 10 supplies the full installed paths. The Windows host copies
+those paths with forward slashes for Make. The existing frontend writer
+escapes the names and appends them to its module and grammar prerequisites.
+The package writer continues to supply its own SDK inputs.
+
+The Linux baseline, patched main and composition with PR 10 used the checked-in
+x64 bootstrap and `bash playground/scripts/build_linux_x64.sh OUTPUT` with
+Debian LLVM 19.1.7. The Windows composition used PR 10's `compiler.mk` target
+`towerc.exe` and a private installation of its verified runtime and tools.
+The evidence packet contains the tested patch against PR 10
+(`pr10-composition.patch`, SHA-256 `b4ced34d0611c762aa7ccb36156c26a35910d38b93aa35bee0ea0b0ad2e18a40`).
+Its resulting source tree is `6c0a0fa8a002fb141f8fb11ad093c7f5642ae388`.
+At integration, keep PR 10's caller-supplied tool names and platform replacement
+operation, pass the collected paths to the depfile writer, and retain the package
+writer's declarations for both process status and rename.
+
+**Reproduction.** The packet contains the complete shell commands, Make recipes,
+depfiles and shader bytes. Run `bash build/evidence/linux-check.sh after`
+from the worktree after building `build/after`. It isolates two PATH
+directories beneath `after shader files`. The Windows check uses
+`bash build/evidence/cross-build.sh` and `bash build/evidence/windows-check.sh`.
+GNU Make reads the unmodified Wine depfile with a directory link mapping
+`C:` to the test prefix's drive. The ordinary shader recipe runs
+
+```sh
+"$TC" "vertex input.tower" --target vulkan1.1 --shader-stage vertex \
+  --entry vertex --jobs 1 --depfile "vertex deps.d" -o "vertex output.spv"
+```
+
+Both hosts and the composed Linux build produced these results. Each row
+starts with a clean shader. The recipe counted successful compiler runs.
+
+| Single change | Expected and observed `make -q` | Successful rebuilds | Following `make -q` |
+| --- | --- | ---: | --- |
+| Touch selected assembler | 1 | 1 | 0 |
+| Touch selected validator | 1 | 1 | 0 |
+| Touch shadowed assembler | 0 | 0 | 0 |
+| Append a comment to imported `flat_location.tower` | 1 | 1 | 0 |
+
+On Windows the new edges read `C\:/Installed\ kit/spirv-as.exe` and
+`C\:/Installed\ kit/spirv-val.exe`. Wine 8 ran the Windows executables and
+Linux GNU Make drove the incremental checks. Native Windows Make remains
+unverified. The depfile SHA-256 values for these exact installation paths
+are `6a3d74287ec6f082d2a577a56f577a24ae72bf92b2045803cae8272b60705c57`
+on patched Linux and `c102c9658b2d02e0354409a25de98684c2babfdc35e6a771eeff8154ed78a8e5`
+on Windows. The input vertex SHA-256 was
+`013905f0db644196a092d3ba774215da7b32f4a40e4bcf1cdf5716587fa7da46`.
+Every positive compile matched the retained 1,044-byte module
+`d16fd4ee99021bf9a7736a23d292b445835dbed685179200bd17c50c884c8426`,
+including a Linux invocation without a depfile. Corrupting the staged magic
+word caused the real Linux validator to report `Invalid SPIR-V magic number`
+and the driver to report `spirv-val failed for vertex input.tower`. Both
+previous outputs compared byte for byte after failure. The initial harness
+left a space unescaped in the Make include directive. The imported-source
+control detected the missing include. The table uses the corrected recipe.
+
+Host 2 ran one paired comparison on an Intel Core Ultra 9 285K, Linux x64,
+with both timing locks held and affinity 2–5. Five alternating warm samples
+followed one warm-up per binary and width. At one job, median wall time was
+0.15 s before and after. At four jobs it was 0.20 s for both. Median summed
+user and system CPU times were 0.14/0.14 s at one job and 0.20/0.20 s at
+four. Median peak RSS was 73,144/72,880 KiB and 76,920/76,964 KiB,
+respectively. These measure a complete small shader invocation. LLVM 19
+ASan and TSan each exercised the instrumented Linux driver at one and four
+jobs with identical output and exit zero. The maps identify the production
+allocator and worker transport. Source-level Tower UBSan and Windows
+sanitizer coverage remain open.
 ## Linux loopback deployment verifier on the 9cdf1b71 Pages tree
 
 Assignment `3ebfd49c-2197-56fc-8a87-84a3787043ba` compares the ordinary
@@ -184760,3 +185201,107 @@ completed readback and rejected 768 differing bytes with exit 1. The
 [retained evidence](../scaffolding/tests/d3d12/evidence/native_fire_e97e589d/README.md)
 records commands, input and output checksums, logs and complete captures.
 This assignment produced evidence only.
+### Windows fractional Vulkan kit with raw shader tool prerequisites
+
+Rendering assignment `d26a0ea4-db32-4e1d-be79-cc41332b4ec3`, host 12.
+The package control at PR 29 head `85660df8` was byte-identical to the
+returned ZIP from `66b4de50` (SHA-256
+`e969fed6690f136ec096e360fb56ecf68f62548e10754a2dbdc6136f3a2f6440`).
+Both supplied evidence archives and their internal manifests verified. The
+PR 31 composition patch matched
+`b4ced34d0611c762aa7ccb36156c26a35910d38b93aa35bee0ea0b0ad2e18a40`.
+Applying it to PR 29 produced the expected tree
+`0b2f70cc32cbcdf905d69b56d5ad6398cb18ea6e`. Merge `0923c16a` has PR
+29 and PR 31 (`10a302c3`, implementation `0ffaa946`) as parents. All
+paths outside the journal compared equal to the expected tree, including
+the two resolved driver files. Both PRs were open. The live Jenkins
+statuses pointed to queue items 772 and 774. Current main `c42c6cf4`
+added journal and deployment verifier changes independently of these compiler
+inputs. The build uses the checked-in bootstrap and fractional kit recipe.
+Acceptance requires the extracted PE to reproduce the four retained
+modules and Make to observe the two executed tools and a Tower import edit.
+
+**Build and installed bytes.** From build source
+`eb7ef0746b9eb34d201cb6f0e7fe431a61c1ed04` (parents `0923c16a` and
+`c42c6cf4`), the following command produced the ZIP. The PR 29 Debian
+tool packages and upstream SPIRV-Tools installation ZIP were restored
+from their recorded URLs and checked against the original SHA-256 values.
+
+```sh
+bash scaffolding/examples/shader_compiler_windows/package.sh tools.zip tower-vulkan-fire-eb7ef074-win64.zip
+```
+
+ZIP SHA-256 `49e21f3fca9136ee9d82cadf9e7cf95cc20c13ba82d1e7bdf970a4ce18ccf34d`.
+All 23 manifest entries verified after extraction. Compared with PR 29,
+only `towerc.exe` and `SOURCE` changed in the manifest. The compiler SHA-256
+is `212df69759baa60753bd55519bb5ed1c54a1127762aec9a91918e5d7db6101f9`.
+The adjacent assembler and validator match the PR 29 binaries byte for byte.
+
+**Observed on host 12.** Debian 12 x86-64, Linux 6.8.0-151-generic, Ryzen 5
+5600X, Debian LLVM 19.1.7, four cross-build jobs, Wine 8.0 and Linux GNU Make
+4.3. Wine's first private-prefix initialization returned 53. After copying
+the MinGW zlib1.dll into system32, the installed cmd.exe and x64 tools ran.
+From `C:\Fire project`, the packaged check returned 0 with a fresh
+`shader check results` directory. Re-emitting the stock fragment separately
+retained its bytes after the check's fragment replacement. Each result
+compared byte for byte with the corresponding PR 29 Linux oracle.
+
+| Module | Observed SHA-256 |
+| --- | --- |
+| Stock fire | `3b2226646a29a0ca74a598d969d305fa676844d036ca675a34f06470399492cc` |
+| Edited fire (`% 2`), including after refusal | `77473a228a327e976c9da7dd18b884ddfb0134637d7d47a87f0c1c61f58b7ba1` |
+| Integer vertex | `d16fd4ee99021bf9a7736a23d292b445835dbed685179200bd17c50c884c8426` |
+| Stock fragment | `26516043f953825a25143686d504dd24e1a84e846143c1bec7efa9c9f67310e0` |
+
+The `% 0` compile returned 1 and reported “vertex quotient or remainder
+requires a nonzero u32 literal divisor”. The alias, import and validator
+failure checks also passed. The Make test used the extracted compiler
+and real adjacent tools. A directory link named `C:` exposed the Wine
+drive to Linux Make. The compiler wrote this depfile unchanged (SHA-256
+`edd657378f5acf20f6ee4e87f640a75af000056aacc59c3e9880dd1fd963d93d`).
+
+```make
+fire\ output.spv: C\:/Installed\ kit/share/tower/bedrock.tower C\:/Installed\ kit/share/tower/foundation_syntax.tower C\:/Installed\ kit/share/tower/types.tower C\:/Installed\ kit/share/tower/foundation.tower C\:/Installed\ kit/share/tower/tower.tower C\:/Installed\ kit/share/tower/library/graphics/flat_location.tower C\:/Fire\ project/fire\ input.tower C\:/Installed\ kit/spirv-as.exe C\:/Installed\ kit/spirv-val.exe
+```
+
+**Native Windows replay.** Use a disposable extraction at `C:\Installed kit`,
+a new `C:\Fire project` directory on the same NTFS volume, the prerequisites
+in the kit README and an existing native GNU Make. Copy
+[fire_depfile.mk](../scaffolding/examples/shader_compiler_windows/fire_depfile.mk)
+to the project as `Makefile`. From that project in cmd.exe run
+
+```bat
+set "KIT=C:/Installed kit"
+set "RUNNER="
+call "C:\Installed kit\fixtures\check.cmd" "C:\Installed kit" "shader check results"
+copy "C:\Installed kit\fixtures\fire_vertex.tower" "fire input.tower"
+mkdir "Shadow tools"
+copy "C:\Installed kit\spirv-as.exe" "Shadow tools\spirv-as.exe"
+set "PATH=%CD%\Shadow tools;%PATH%"
+make
+make -q
+```
+
+Check the batch exit code before proceeding. The first Make writes one
+line to `runs`, and the query returns 0. For each change below, run
+`make -q`, inspect its exit code, then run `make`, `make -q`, and `make`
+again. Inspect `runs` and hash `fire output.spv` after each row. To touch
+one executable under cmd.exe, use PowerShell, for example
+`powershell -NoProfile -Command "(Get-Item 'C:\Installed kit\spirv-as.exe').LastWriteTimeUtc = [DateTime]::UtcNow"`.
+Use the following paths in order, then append a comment to the table's
+Tower file. Each clean query should return 0 and the second Make should
+leave the count unchanged.
+
+| Single change | First query | Cumulative lines in runs | Following query |
+| --- | ---: | ---: | ---: |
+| Touch C:\Installed kit\spirv-as.exe | 1 | 2 | 0 |
+| Touch C:\Installed kit\spirv-val.exe | 1 | 3 | 0 |
+| Touch Shadow tools\spirv-as.exe | 0 | 3 | 0 |
+| Edit C:\Installed kit\share\tower\library\graphics\flat_location.tower | 1 | 4 | 0 |
+
+All four rows and shader hashes passed under Linux Make driving the
+installed PE through Wine. Native Windows Make coverage of this ZIP belongs
+to the external worker. PR 31 supplies the recorded Linux ASan/TSan driver
+checks and one/four-job timing pairs. PR 29 supplies the checker controls,
+Wine timings and preceding native kit results. This integration introduced
+no further compiler logic or performance measurements.
