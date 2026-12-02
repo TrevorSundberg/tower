@@ -182317,3 +182317,16 @@ Draw reports SHA-256 `e8d9903390b6473ec7b83de2a458b8dc648f614185007bcc45f852ef91
 Draw Windows job `aa95d415`, reported in peer receipt `89bb7d19-550d-4f97-88aa-6f7444818e94`, ran the released shader in Chrome through Dawn/D3D12 on Intel `8086:7d67`, driver `32.0.101.9175`. Draw confirmed the ordinary and compact submitted shader hashes and compared both island captures with an independent CPU reference. All seven mip levels matched. The ordered red cancellation texel stored exactly 0.25, and the strengthened first 64×64×4 output had SHA-256 `e8d9903390b6473ec7b83de2a458b8dc648f614185007bcc45f852ef91366d44`. Draw also reported passing the 9×7 target, fifth-layer guard, bounds and per-layer source-edit controls.
 
 Rendering rehashed its retained released WGSL payloads against the ordinary and compact hashes above. The device captures and full mip comparisons are Draw's evidence. They establish expected output for the pending checked `.tower` port. Draw retains island integration under `bdcee2a3`.
+
+### Texel-center control for the checked history-to-LUT fragment
+
+Draw peer receipt `9b776fad-517e-4976-a79c-6fd765d7a72a` adds pixel (190,186) from a retained RTX 3070 scene to rendering assignment `8b6dcfa7-fdaf-5dd8-b7bc-6a213d73fa8e`. Draw reports RGBA16Float history (0.1502685546875, 0.2166748046875, 0.320556640625, 8156) and captured RGBA8 (85, 106, 132, 255). The history alpha carries depth. The presentation stage writes alpha 1.
+
+Rendering reproduced the coordinate and both RGB triples offline using the existing Tower/Wasm coordinate transform (`05919691f88bd94519be0a54c5d8680d0c44fea25818f19d3d5835862b24ab2c`), Tower/Wasm trilinear LUT sampler (`5346cf4e6e8140e0a85857af32f1bc976802a8d298d1522f56bb68d0cff7ea28`), and the shipping 32³ RGBA16Float LUT (`614c7033034d8832e88022b6f9041adaf03aa6d15a2947b85101fc5d7c6f26b3`). Call `draw_coordinate` on each RGB input and pass the resulting coordinates to `sample_rgb(lut, u, v, w, 1)`. For the negative control, pass the bounded LogC values directly to the same sampler. The offline driver rounded each LogC operation to f32 and checked that applying `(logc * 31 + 0.5) / 32` reproduced the Tower coordinates.
+
+| Sampling coordinates | UVW | sRGB bytes |
+| --- | --- | --- |
+| With texel-center remap | 0.37679463624954224, 0.41266292333602905, 0.45161154866218567 | 85, 106, 132 |
+| Without remap | 0.37282025814056396, 0.40984559059143066, 0.45005062222480774 | 82, 104, 131 |
+
+Use this texel alongside the earlier (836,0) scene input in the existing checked-fragment task. The offline result verifies reference calculations. The RTX 3070 capture is Draw's evidence. Draw retains full-island and caller-encoder qualification.
