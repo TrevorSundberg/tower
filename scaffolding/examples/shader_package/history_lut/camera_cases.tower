@@ -1,0 +1,38 @@
+import tower;
+import camera_frame;
+
+// A complete backing buffer with a 256-byte prefix and a second guard after the frame.
+struct CameraBuffer { prefix: u32[64]; frame: CameraFrame; suffix: u32[32]; }
+var CameraGuard: u32 = 2779096485;
+var CameraOffset = sizeof(u32[64]);
+var RawLow: u32 = 262144;
+var RawHigh: u32 = 268435456;
+var HudLowFps: u32 = 65543;
+var UnrelatedHigh: u32 = 2147483648;
+
+struct FlagCase { flags: u32; raw: bool; low: bool; }
+var cases: FlagCase[12] = {
+    {0,false,false}, {0,false,false}, {0,false,false},
+    {RawLow,true,true}, {RawHigh,true,false}, {RawLow | RawHigh,true,true},
+    {UnrelatedHigh,false,false}, {HudLowFps,false,false}, {HudLowFps | RawHigh,true,false},
+    {HudLowFps | RawLow,true,true}, {UnrelatedHigh | RawHigh,true,false}, {0,false,false}
+};
+export fn camera_steps(): usize { return sizeof(decltype(cases)) / sizeof(FlagCase); }
+export fn expected_flags(step: usize): u32 { return cases[step].flags; }
+export fn expected_raw(step: usize): bool { return cases[step].raw; }
+export fn expected_low(step: usize): bool { return cases[step].low; }
+
+export fn camera_update(buffer: CameraBuffer*, step: usize): usize {
+    if step == 0 {
+        *buffer = default;
+        for (var i: usize = 0; i < sizeof(decltype(buffer.prefix)) / sizeof(u32); i++) { buffer.prefix[i] = CameraGuard; }
+        for (var i: usize = 0; i < sizeof(decltype(buffer.suffix)) / sizeof(u32); i++) { buffer.suffix[i] = CameraGuard; }
+        buffer.prefix[31] = RawHigh;
+        buffer.frame.info[2] = RawLow;
+        return 0;
+    }
+    if step == 1 { buffer.prefix[31] = 0; return 124; }
+    if step == 2 { buffer.frame.info[2] = 0; return 376; }
+    buffer.frame.info[3] = cases[step].flags;
+    return 380;
+}

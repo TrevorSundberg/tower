@@ -12,9 +12,9 @@ import library.graphics.uniform_block;
 [sampler_binding(0, 806)]
 export fn present(x: u32, y: u32, history: ReadOnlyRgba16Float2D*, volume: FilterableFloat3D*, state: FilteringSampler*, frame: CameraFrame*, color: FragmentColor*): void {
     load_rgba16float_texel(history, x, y, color);
-    // Diagnostic unsigned threshold. The Draw raw mask and HUD are separate.
+    // Either raw-history flag (0x10040000) bypasses grading.
     var flags = frame.info[3];
-    if flags >= 2147745792 {
+    if (flags & 268697600) != 0 {
         color.r = fminf(fmaxf(color.r, 0.0), 1.0);
         color.g = fminf(fmaxf(color.g, 0.0), 1.0);
         color.b = fminf(fmaxf(color.b, 0.0), 1.0);

@@ -600,7 +600,9 @@ fn compute_expression(out: ComputeEmission*, entity: void*): usize {
         }
         opcode = n.op == ODiv ? (out.wgsl != null ? " / " : " = OpUDiv %u32 ") : (out.wgsl != null ? " % " : " = OpUMod %u32 ");
     }
-    if n.op == OAnd && out.stage == WordShaderStage.Vertex { opcode = out.wgsl != null ? " & " : " = OpBitwiseAnd %u32 "; }
+    if n.op == OAnd && (out.stage == WordShaderStage.Vertex || (out.stage == WordShaderStage.Fragment && shader_scalar(n, SU32))) {
+        opcode = out.wgsl != null ? " & " : " = OpBitwiseAnd %u32 ";
+    }
     if n.op == OXor { opcode = out.wgsl != null ? " ^ " : " = OpBitwiseXor %u32 "; }
     if out.parameter_record != null && shader_scalar(n, SF32) {
         opcode = null;
@@ -1050,23 +1052,20 @@ fn word_predicate(out: ComputeEmission*, entity: void*): usize {
     }
     var opcode: u8* = null;
     if condition.kind == KBinary && shader_scalar(condition, SBool) {
-        if out.stage == WordShaderStage.Vertex && condition.op == OEq { opcode = out.wgsl != null ? " == " : " = OpIEqual %bool "; }
+        var word_equality = out.stage == WordShaderStage.Fragment || out.parameter_record != null;
+        if condition.op == OEq && (out.stage == WordShaderStage.Vertex || word_equality) { opcode = out.wgsl != null ? " == " : " = OpIEqual %bool "; }
+        if condition.op == ONe && word_equality { opcode = out.wgsl != null ? " != " : " = OpINotEqual %bool "; }
         if condition.op == OLt { opcode = out.wgsl != null ? " < " : " = OpULessThan %bool "; }
         if condition.op == OGe { opcode = out.wgsl != null ? " >= " : " = OpUGreaterThanEqual %bool "; }
         if condition.op == OLe { opcode = out.wgsl != null ? " <= " : " = OpULessThanEqual %bool "; }
         if condition.op == OGt { opcode = out.wgsl != null ? " > " : " = OpUGreaterThan %bool "; }
     }
     var operand_scalar = SU32;
-    if out.parameter_record != null && condition.kind == KBinary && shader_scalar(condition, SBool) {
-        if shader_scalar(sem_get(condition.left), SF32) {
-            operand_scalar = SF32;
-            opcode = null;
-            if condition.op == OLt { opcode = out.wgsl != null ? " < " : " = OpFOrdLessThan %bool "; }
-            if condition.op == OGe { opcode = out.wgsl != null ? " >= " : " = OpFOrdGreaterThanEqual %bool "; }
-        } else {
-            if condition.op == OEq { opcode = out.wgsl != null ? " == " : " = OpIEqual %bool "; }
-            if condition.op == ONe { opcode = out.wgsl != null ? " != " : " = OpINotEqual %bool "; }
-        }
+    if out.parameter_record != null && condition.kind == KBinary && shader_scalar(condition, SBool) && shader_scalar(sem_get(condition.left), SF32) {
+        operand_scalar = SF32;
+        opcode = null;
+        if condition.op == OLt { opcode = out.wgsl != null ? " < " : " = OpFOrdLessThan %bool "; }
+        if condition.op == OGe { opcode = out.wgsl != null ? " >= " : " = OpFOrdGreaterThanEqual %bool "; }
     }
     if opcode == null { out.error = "expected an ordered comparison of u32 operands"; return 0; }
     if !shader_scalar(sem_get(condition.left), operand_scalar) || !shader_scalar(sem_get(condition.right), operand_scalar) {
@@ -1077,12 +1076,8 @@ fn word_predicate(out: ComputeEmission*, entity: void*): usize {
     if left == 0 { return 0; }
     var right = compute_expression(out, condition.right);
     if right == 0 { return 0; }
-    var test = out.next++;
-    var body = &out.body;
     out.uses_bool = true;
-    if out.wgsl != null { return wgsl_binary(body, test, left, opcode, right) ? test : 0; }
-    return compute_id(body, test) && shader_text(body, opcode) && compute_id(body, left)
-        && bytes_push(body, 32) && compute_id(body, right) && bytes_push(body, 10) ? test : 0;
+    return shader_binary(out, out.next++, left, opcode, right);
 }
 
 fn word_selection_begin(out: ComputeEmission*, test: usize, yes: usize, no: usize, merge: usize): bool {

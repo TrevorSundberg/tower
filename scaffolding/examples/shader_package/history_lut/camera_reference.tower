@@ -1,0 +1,13 @@
+import tower;
+import examples.shader_package.grading.reference;
+import logc;
+
+export fn expected_channel(lut: u16*, texel: u16*, raw: bool, linear: bool, c: i32): f64 {
+    if c == 3 { return 1.0; }
+    if raw { return convert(f64, fminf(1.0, fmaxf(0.0, convert(f32, half_value(texel[c]))))); }
+    var uvw: f64[3];
+    for (var i: usize = 0; i < sizeof(decltype(uvw)) / sizeof(f64); i++) {
+        uvw[i] = convert(f64, coordinate(convert(f32, half_value(texel[i])), convert(f32, side)));
+    }
+    return sample_channel(lut, uvw[0], uvw[1], uvw[2], linear, c);
+}

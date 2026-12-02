@@ -22,6 +22,12 @@ export async function capture(mode = false) {
     const hash = await digest(data);
     if (name==='control' || name==='editControl') {
       if (hash!=='5945314baf46b4ecf5bcd6dd1aab4d26f594cac61ab04da537cf4b37c47f744e') throw Error('Draw control hash');
+      if (camera) {
+        // Preserve Draw's complete raw and tonemap paths. Bypass only the HUD call.
+        const hud = 'hud_u0028_vf3_u003b((&param_1))';
+        if (code.split(hud).length!==2) throw Error('expected one Draw HUD call');
+        code = code.replace(hud, 'vec4<f32>(param_1, 1.0)');
+      }
       if (name==='editControl') {
         // Remove only the texel-center mapping around Draw's bounded LogC expression.
         const edited = code.replace('(((clamp(', 'clamp(').replace(' * (_e83 - vec3<f32>(1f, 1f, 1f))) + vec3<f32>(0.5f, 0.5f, 0.5f)) / _e83)', '');
@@ -68,14 +74,9 @@ export async function capture(mode = false) {
     const inputs = frames ? await Promise.all(['zero.bin','bias.bin'].map(bytes)) : [null];
     const swapped = frames && await bytes('bias_swapped.bin');
     let mirror, cpu, framePtr;
-    const gradedFlags = 0x104d2;
-    // The middle pair straddles the unsigned threshold by one. The final
-    // raw case sets only the other shipping raw-mask bit alongside HUD bypass.
-    const expectedFlags = [gradedFlags,gradedFlags,0x80040000,0x8003ffff,0x900104d2,gradedFlags];
-    const wordUpdates = [[376,0xf0045678],...expectedFlags.slice(2).map(flags=>[380,flags])];
     if (camera) {
       mirror = new Uint8Array(frameSize);
-      const {instance} = await WebAssembly.instantiate(await bytes('camera_frame.wasm'),{tower:{trap(){throw Error('CPU camera read trapped');}}});
+      const {instance} = await WebAssembly.instantiate(await bytes('camera_cases.wasm'),{tower:{trap(){throw Error('CPU camera read trapped');}}});
       cpu = instance.exports;
       cpu.tower_main();
       framePtr = cpu.memory.grow(1)*65536;
@@ -86,7 +87,7 @@ export async function capture(mode = false) {
       }
     }
     if (frames) queue.writeBuffer(frame,128,new Uint8Array(128).fill(0xa5));
-    const variants = camera ? ['control','camera'] :
+    const variants = camera ? ['control','camera','complement','edited_mask','restored_mask'] :
       frames ? ['probeControl','probeControlSwapped','frame','swapped'] : ['control','present','edit','editControl','restored'];
     for (const name of variants) {
       const fragment = await module(name);
@@ -109,26 +110,16 @@ export async function capture(mode = false) {
           const entries=[{binding:298,resource:view},{binding:806,resource:sampler}];
           if (frames || camera || name==='control' || name==='editControl') entries.push({binding:name==='swapped'?19:30,resource:{buffer:frame,offset,size:128}});
           const group=device.createBindGroup({layout:pipeline.getBindGroupLayout(0), entries});
-          const steps = camera ? 1+wordUpdates.length : inputs.length;
+          const steps = camera ? cpu.camera_steps() : inputs.length;
           for (let update=0;update<steps;update++) {
             const input=inputs[update];
             if (camera) {
               const view=new DataView(mirror.buffer);
-              if (update===0) {
-                mirror.fill(0xa5);
-                mirror.fill(0,offset,offset+128);
-                view.setUint32(124,0xe0047654,true);
-                view.setUint32(376,0x1234,true);
-                view.setUint32(380,gradedFlags,true);
-                queue.writeBuffer(frame,0,mirror);
-              } else {
-                const [at,value]=wordUpdates[update-1];
-                view.setUint32(at,value,true);
-                queue.writeBuffer(frame,at,mirror.subarray(at,at+4));
-              }
-              new Uint8Array(cpu.memory.buffer,framePtr,frameSize).set(mirror);
+              const at=cpu.camera_update(framePtr,update);
+              mirror.set(new Uint8Array(cpu.memory.buffer,framePtr,frameSize));
+              queue.writeBuffer(frame,at,update===0 ? mirror : mirror.subarray(at,at+4));
               const flags=cpu.camera_flags(framePtr+offset)>>>0;
-              if (flags!==expectedFlags[update]) throw Error('CPU frame.info[3] mismatch');
+              if (flags!==(cpu.expected_flags(update)>>>0)) throw Error('CPU frame.info[3] mismatch');
               report.camera.words.push({name,format,filter,update,flags,neighbor:view.getUint32(376,true),decoy:view.getUint32(124,true)});
             } else if (input) {
               if (input.byteLength !== 128) throw Error('Wrong frame size');

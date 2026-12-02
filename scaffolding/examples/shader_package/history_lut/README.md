@@ -155,9 +155,10 @@ shipping frame. The final field starts at byte 112. The read
 | `info` | `u32[4]` | 112 |
 
 The following imports and declaration are from `camera_present.tower`. Its
-body loads the history, reads `var flags = frame.info[3];`, and compares
-the word to an unsigned diagnostic threshold. Draw's shipping mask and
-HUD operations have separate compile results in the project journal.
+body loads the history and reads `var flags = frame.info[3];`. The predicate
+`(flags & 268697600) != 0` selects the clamped raw RGB when either bit of
+`0x10040000` is set. Otherwise the fragment runs LogC and samples the HDR
+volume. Both arms return alpha one.
 
 ```tower
 import tower;
@@ -177,29 +178,45 @@ export fn present(x: u32, y: u32, history: ReadOnlyRgba16Float2D*,
     color: FragmentColor*): void
 ```
 
-From the source checkout, use the clean Linux x64 build above and its adjacent
-resources. The evidence archive's `frame_word/compiler/towerc` has SHA-256
-`a489413e09be009191c16c26e8cf5b05f39dcabddce8ffccd8063c5ca7abf00a`.
+From the repository root, set `PR119` to the extracted predecessor packet
+(SHA-256 `694e97cd80a264c011944f8d717f5108e56adb9e43fc0a3089cadd51e7cac747`).
+Set the toolchain variables as in the bounded-frame check. The probes compile
+from the successor's adjacent resources. The published predecessor SDK can
+reproduce the original threshold and its masked-predicate rejection.
 
 ```bash
-src=$PWD/scaffolding
-f=$src/examples/shader_package/history_lut
-common=(--foundation "$src/foundation.tower" --providers "$src/library/graphics/providers/catalog.tower"
-        --jobs 1 --emit shader --shader-stage fragment --entry present --shader-asset camera)
-"$TOWERC" "$f/camera_present.tower" "${common[@]}" --target wasm32-unknown-unknown --webidl -o camera.wgsl
-"$TOWERC" "$f/camera_present.tower" "${common[@]}" --target x86_64-pc-linux-gnu --api vulkan --shader-tools "$SDK" -o camera.spv
-"$SDK/bin/spirv-val" --target-env vulkan1.1 camera.spv
-bash "$f/camera_probes.sh" "$out/camera"
+set -euo pipefail
+f=$PWD/scaffolding/examples/shader_package/history_lut
+out=$PWD/build/raw_history
+bash playground/scripts/build_linux_x64.sh "$out/compiler"
+export TOWERC=$out/compiler/towerc
+bash "$f/camera_probes.sh" "$out/matrix"
+bash "$f/camera_site.sh" "$PR119" "$out/matrix" "$out/site"
+cd "$out/site"
+VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation bash "$f/camera_native.sh" > native.log 2>&1
+if grep -E 'VUID-|Validation Error' native.log; then exit 1; fi
+python3 -m http.server 19132 --bind 127.0.0.1
 ```
 
-To replay the offset check, copy `camera_frame.wasm` and the `camera`,
-`slot_lane` and `nested` WGSL files and manifests from `$out/camera` into
-the served site directory prepared above. Copy the verified PR 100
-`site/control.wgsl` there and serve the current `webgpu.mjs`.
-Capture `await (await import('/webgpu.mjs')).capture('camera')` as
-`camera.json`, then run `node "$f/compare_camera.mjs" camera.json`.
-Both the generated fragment and the independent shipping fragment use
-[256,384) on the same GPUDevice. The unsigned threshold and adjacent-word
-discriminators exercise the selected word at 380 across four-byte writes.
-See the project journal for all probe outcomes, CPU and device evidence,
-and the two Draw reference receipts.
+Open the loopback origin in hardware WebGPU Chromium. Save the return value of
+`await (await import('/webgpu.mjs')).capture('camera')` as JSON. From the site
+directory run `node "$f/compare_camera.mjs" /path/to/camera.json`. The packet
+includes the headless Chromium/CDP invocation for host 10.
+
+Each pipeline receives twelve updates to the same 512-byte buffer, with the
+128-byte camera bound at 256. The first two edits clear the decoy at 124 and
+the neighbor at 376 while the selected word stays zero. Later writes change
+only byte range [380,384). The cases include each raw bit alone, both bits,
+an unrelated high bit, HUD/low FPS and a return to zero. The equality control
+reverses the branch. Removing the high raw bit from the mask makes
+`0x10000000` select grading. Restoring the original source at the same path
+must reproduce both modules and manifests.
+
+Native Vulkan uses the retained threshold module to capture independent raw
+and grade frames on the selected device. Browser WebGPU runs Draw's
+hash-checked compact shader, bypassing its final HUD call so only presentation
+is compared. The verifier compares complete attachment bytes across programs,
+both APIs, parities and filters. It also compares each channel with the
+Tower CPU clamp, LogC and nearest/trilinear LUT reference. Raw color and
+alpha match exactly. For graded RGB the CPU bounds are 1/2048 linear float
+and one sRGB code. Nearest float matches exactly.

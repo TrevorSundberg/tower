@@ -15,6 +15,8 @@ import library.graphics.vulkan.shader_module;
 import library.graphics.vulkan.synchronization2_abi;
 import examples.shader_package.grading.sample_device;
 import frame_inputs;
+import camera_frame;
+import camera_cases;
 
 var UniformDescriptor: u32 = 6;
 var UniformUsage: u32 = 16;
@@ -48,7 +50,7 @@ struct FragmentCase {
 }
 
 fn read_frames(ctx: ReadbackDevice*, volume: ReadbackImage*, histories: ReadbackImage*, vs: VkShaderModuleHandle*, fs: VkShaderModuleHandle*,
-    variant: FragmentCase*, format: u32, bytes: usize, path: u8*): bool {
+    variant: FragmentCase*, camera: bool, format: u32, bytes: usize, path: u8*): bool {
     var device = ctx.device;
     var target: ReadbackImage = default;
     if !vk_acquire_view_image(ctx, Extent, format, VkColorAttachmentUsage | VkTransferSrcUsage, &target) { return false; }
@@ -56,7 +58,8 @@ fn read_frames(ctx: ReadbackDevice*, volume: ReadbackImage*, histories: Readback
     var bounded = variant.uniform_slot != 0;
     var material_count: u32 = bounded ? 3 : 2;
     var uniform: BoundBuffer = default;
-    if bounded && !vk_create_bound_buffer(ctx, &uniform, convert(u64,sizeof(GuardedFrame)), UniformUsage | VkTransferDstUsage,
+    var buffer_size = camera ? sizeof(CameraBuffer) : sizeof(GuardedFrame);
+    if bounded && !vk_create_bound_buffer(ctx, &uniform, convert(u64, buffer_size), UniformUsage | VkTransferDstUsage,
         VkHostVisible | VkHostCoherent, {create: "create uniform", bind: "bind uniform"}) { return false; }
     defer vk_release_bound_buffer(device, &uniform);
     var slots: VkDescriptorSetLayoutBinding[3] = {
@@ -78,7 +81,7 @@ fn read_frames(ctx: ReadbackDevice*, volume: ReadbackImage*, histories: Readback
     defer vkDestroyPipeline(device, raster, null);
     var frame = convert(usize, Extent.width * Extent.height) * bytes;
     var result: BoundBuffer = default;
-    var updates: usize = bounded ? 2 : 1;
+    var updates: usize = camera ? camera_steps() : bounded ? 2 : 1;
     var total = frame * Filters * Histories * updates;
     if !vk_create_bound_buffer(ctx, &result, convert(u64, total), VkTransferDstUsage, VkHostVisible, {create: "create capture", bind: "bind capture"}) { return false; }
     defer vk_release_bound_buffer(device, &result);
@@ -114,14 +117,23 @@ fn read_frames(ctx: ReadbackDevice*, volume: ReadbackImage*, histories: Readback
         if !counted_allocate_typed_set(device, layouts[0], &counts[0], material_count, &sample_pools[i], &samples[i]) { return false; }
         var image: VkDescriptorImageInfo = {imageView: volume.view, imageLayout: ReadOnlyLayout, ..default};
         var state: VkDescriptorImageInfo = {sampler: samplers[i], ..default};
-        var span: VkDescriptorBufferInfo = {buffer: uniform.handle, range: convert(u64, sizeof(FrameInputs)), ..default};
+        var span: VkDescriptorBufferInfo = {buffer: uniform.handle, offset: camera ? convert(u64, CameraOffset) : 0, range: convert(u64, camera ? sizeof(CameraFrame) : sizeof(FrameInputs))};
         var writes: VkWriteDescriptorSet[3] = {image_write(samples[i], variant.volume_slot, SampledImage, &image), image_write(samples[i], variant.sampler_slot, Sampler, &state),
             {sType: VkWriteDescriptorTag, dstSet: samples[i], dstBinding: variant.uniform_slot, descriptorCount: 1, descriptorType: UniformDescriptor, pBufferInfo: &span, ..default}};
         vkUpdateDescriptorSets(device, material_count, &writes[0], 0, null);
     }
     var params: GuardedFrame = {inputs: history_frame(), guard: FrameGuard};
+    var camera_buffer: CameraBuffer = default;
     for (var update: usize = 0; update < updates; update++) {
-        if bounded {
+        if camera {
+            if update != 0 { counted_buffer_barrier(cmd, uniform.handle, FragmentStage | VkStageTransfer, VkStageTransfer, UniformRead | VkTransferWrite, VkTransferWrite); }
+            var offset = camera_update(&camera_buffer, update);
+            if camera_flags(&camera_buffer.frame) != expected_flags(update) { return vk_failure("CPU camera word mismatch"); }
+            var size = update == 0 ? sizeof(CameraBuffer) : sizeof(u32);
+            vkCmdUpdateBuffer(cmd, uniform.handle, convert(u64,offset), convert(u64,size), bits(void*,bits(u8*,&camera_buffer) + offset));
+            counted_buffer_barrier(cmd, uniform.handle, VkStageTransfer, FragmentStage, VkTransferWrite, UniformRead);
+        }
+        if bounded && !camera {
             if update == 0 { vkCmdUpdateBuffer(cmd, uniform.handle, 0, convert(u64,sizeof(GuardedFrame)), bits(void*,&params)); }
             else {
                 counted_buffer_barrier(cmd, uniform.handle, FragmentStage | VkStageTransfer, VkStageTransfer, UniformRead | VkTransferWrite, VkTransferWrite);
@@ -150,8 +162,15 @@ fn read_frames(ctx: ReadbackDevice*, volume: ReadbackImage*, histories: Readback
         if !vk_ok("map uniform", vkMapMemory(device, uniform.memory, 0, VkWholeSize, 0, &mapped)) { return false; }
         defer vkUnmapMemory(device, uniform.memory);
         var actual = bits(GuardedFrame*,mapped);
-        if actual.guard != FrameGuard || actual.inputs.bias_r != params.inputs.bias_r || actual.inputs.bias_g != params.inputs.bias_g
-            || actual.inputs.bias_b != params.inputs.bias_b { return vk_failure("uniform range or guard mismatch"); }
+        if camera {
+            var data = bits(u8*,mapped);
+            var wanted = bits(u8*,&camera_buffer);
+            for (var i: usize = 0; i < sizeof(CameraBuffer); i++) {
+                if data[i] != wanted[i] { return vk_failure("camera backing buffer differs"); }
+            }
+        }
+        if !camera && (actual.guard != FrameGuard || actual.inputs.bias_r != params.inputs.bias_r || actual.inputs.bias_g != params.inputs.bias_g
+            || actual.inputs.bias_b != params.inputs.bias_b) { return vk_failure("uniform range or guard mismatch"); }
     }
     var capture: Capture = {path: path, size: total};
     return vk_read_mapped(device, result.memory, result.flags,
@@ -230,15 +249,22 @@ fn exercise(ctx: ReadbackDevice*): bool {
         {"swapped.spv", "SWAPPED_SIZE", "SWAPPED_SHA", "swapped.float", "swapped.srgb", VolumeSlot, FilterSlot, 19},
         {"constant_rgb.spv", "CONSTANT_RGB_SIZE", "CONSTANT_RGB_SHA", "constant_rgb.float", "constant_rgb.srgb", VolumeSlot, FilterSlot, 0},
         {"constant_bgr.spv", "CONSTANT_BGR_SIZE", "CONSTANT_BGR_SHA", "constant_bgr.float", "constant_bgr.srgb", VolumeSlot, FilterSlot, 0}};
-    var count = sizeof(decltype(variants)) / sizeof(FragmentCase);
+    var cameras: FragmentCase[5] = {
+        {"threshold.spv", "THRESHOLD_SIZE", "THRESHOLD_SHA", "threshold.float", "threshold.srgb", VolumeSlot, FilterSlot, 30},
+        {"camera.spv", "CAMERA_SIZE", "CAMERA_SHA", "camera.float", "camera.srgb", VolumeSlot, FilterSlot, 30},
+        {"complement.spv", "COMPLEMENT_SIZE", "COMPLEMENT_SHA", "complement.float", "complement.srgb", VolumeSlot, FilterSlot, 30},
+        {"edited_mask.spv", "EDITED_MASK_SIZE", "EDITED_MASK_SHA", "edited_mask.float", "edited_mask.srgb", VolumeSlot, FilterSlot, 30},
+        {"restored_mask.spv", "RESTORED_MASK_SIZE", "RESTORED_MASK_SHA", "restored_mask.float", "restored_mask.srgb", VolumeSlot, FilterSlot, 30}};
+    var camera = getenv("CAMERA_SIZE") != null;
+    var count = (camera ? sizeof(decltype(cameras)) : sizeof(decltype(variants))) / sizeof(FragmentCase);
     for (var i: usize = 0; i < count; i++) {
-        var variant = &variants[i];
-        if variant.uniform_slot != 0 && getenv("FRAME_SIZE") == null { break; }
+        var variant = camera ? &cameras[i] : &variants[i];
+        if !camera && variant.uniform_slot != 0 && getenv("FRAME_SIZE") == null { break; }
         var fs: VkShaderModuleHandle* = null;
         if !module_file(ctx.device, variant.module, getenv(variant.size_key), getenv(variant.hash_key), &fs) { return false; }
         defer vkDestroyShaderModule(ctx.device, fs, null);
-        if !read_frames(ctx, &volume, &histories[0], vs, fs, variant, Rgba32F, 4 * sizeof(f32), variant.float_path)
-            || !read_frames(ctx, &volume, &histories[0], vs, fs, variant, Rgba8Srgb, 4, variant.srgb_path) { return false; }
+        if !read_frames(ctx, &volume, &histories[0], vs, fs, variant, camera, Rgba32F, 4 * sizeof(f32), variant.float_path)
+            || !read_frames(ctx, &volume, &histories[0], vs, fs, variant, camera, Rgba8Srgb, 4, variant.srgb_path) { return false; }
     }
     return read_histories(ctx, &histories[0]);
 }
