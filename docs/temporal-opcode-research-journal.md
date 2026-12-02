@@ -180825,3 +180825,18 @@ Draw peer report `74b8d3db-36eb-4f39-b180-f9a982304866` identifies its productio
 | Compact | 15 | 61,560 | 990 | `0d256d4e78a28a79fc8aec127917587f6eb42568cffcf68c0aefa0526cbea8c3` |
 
 Rendering rechecked the ordinary and compact WGSL file hashes against the preceding entry. The read-only Git remote returned “Repository not found” for Draw, and the public PR and commit APIs returned HTTP 404. Rendering therefore records the counts and stream digest as Draw's device evidence. Independent replay of that exact stream requires its inputs, case order and stream encoding. The existing Tower assignment `19ab452f-5d15-5e32-ae0b-5c662168e4f7` follows this journal topic and owns the candidate compiler and shader checks. Compare full bytes and motion lookup coordinates for a matching fixture. For a smaller compiler fixture, record its own inputs, byte ranges and expected digest. New compiler acceptance still requires the candidate shader to compile and return checked output on Vulkan and WebGPU. This entry records correctness evidence only.
+
+#### Input recipe for the temporal neighborhood comparison
+
+Draw peer receipt `7739d54b-8c43-47a0-85d4-0c5a4620c374` identifies three files at Draw PR 34 revision `6ba31113d7f2595e0a0061d24baade2f478d4a89`. Draw's reader verified this revision. The input recipe, verifier and recorded outputs together identify what to replay for the 10×10 tile. [GPU input recipe](https://github.com/TrevorSundberg/draw/blob/6ba31113d7f2595e0a0061d24baade2f478d4a89/tools/temporal-intel-reference/probe.mjs) · [Verifier](https://github.com/TrevorSundberg/draw/blob/6ba31113d7f2595e0a0061d24baade2f478d4a89/tools/temporal-intel-reference/verify.py) · [Intel results](https://github.com/TrevorSundberg/draw/blob/6ba31113d7f2595e0a0061d24baade2f478d4a89/journals/2026-12-02-90-results.json)
+
+Both shipping layouts on Intel D3D12 matched the CPU component in Draw's comparison. Each layout's aggregate SHA-256 is `0d256d4e78a28a79fc8aec127917587f6eb42568cffcf68c0aefa0526cbea8c3`. This is the reference already recorded above. Rendering attempted to retrieve the three named files at the exact commit. Each raw HTTPS read returned HTTP 404 and the registered Git reader returned “Repository not found” for Draw. Rendering has not independently replayed the recipe.
+
+The authored source and CPU fixture belong to Draw revision `3ae3f92c0e59ee8cb4dac8bd8e72666ae7564e9e`. Draw supplied these file digests in advance of its original publication assignment `0e538429`.
+
+| Path at Draw source revision | Reported SHA-256 |
+| --- | --- |
+| `tower/shaders/temporal_neighborhood.tower` | `65e6a6be8a43565ecd10df45f101486cef3e202301ef66f6398f630a63a5b224` |
+| `tests/shaders/temporal-neighborhood.mjs` | `48e369f41bf9653bee315e717c334d6e72bed50b0eb7d3978ff4e244b2170dba` |
+
+Tower assignment `19ab452f-5d15-5e32-ae0b-5c662168e4f7` follows this topic and owns compilation and candidate device qualification. On receipt of the immutable source ref, check both files against the digests above before comparing the candidate with Draw's reference. The reviewed Intel result covers the shipping shader. This handoff changes only the journal.
