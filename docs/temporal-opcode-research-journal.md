@@ -180865,3 +180865,27 @@ Draw peer receipt `055d5f33-fa10-41b3-93f6-5fb3a09bb293` identifies Windows hard
 The 16 unchanged, 259 first-reusable and 61 oldest cases exercised every slot. Draw reports all additional compact-layout canaries passed. Deliberately changing the expectation produced a mismatch at byte 684. Rendering verified the identities of the two retained shipping modules with `sha256sum` against the earlier source inventory and checked their early exit and ordered stores. The guarded streams and dispatch results are attributed to Draw. The CPU fixture publisher `24a11cc3` is pending. [Ordinary source](https://kinmenkill.com/game/nuclear/ALLOCATE.wgsl) · [Compact source](https://kinmenkill.com/game/compact/nuclear/ALLOCATE.wgsl)
 
 Use these digests in the existing Tower compiler assignment `0dd9ea76-5d67-54f6-9381-7e3a6e1bdc41` with the same case order, guard ranges and stream encoding as the fixture. The output digest checks final bytes. The separate store check accepts zero external stores on equal generations and exactly generation word 124 followed by slot word 123 on changed generations. A same-value store must fail that check even if the digest agrees. The assignment was queued when this receipt arrived. Candidate Tower GPU execution remains pending on Vulkan and WebGPU.
+
+#### ALLOCATE fixture framing and digest boundaries
+
+Draw identifies `allocate-cases.bin` in peer receipt `a80117b5-4683-4a47-b667-d1605303fb1b`. The earlier “Input cases” digest covers the **entire fixture**, including expected result words. Draw reports a headerless file of 336 consecutive 11,432-byte records in the original oracle's call order, five cases per slot for slots 0 through 15, then 256 seeded cases. Words are little-endian and times use IEEE binary32.
+
+| Byte range within each record | Contents |
+| --- | --- |
+| [0,32) | Leading guard |
+| [32,160) | 128-byte frame |
+| [160,192) | Guard between frame and control |
+| [192,11392) | 11,200-byte logical control |
+| [11392,11424) | Trailing guard |
+| [11424,11432) | Two expected post-call u32 words, slot (123), then generation (124) |
+
+| Concatenated stream in case order | Bytes | SHA-256 reported by Draw |
+| --- | ---: | --- |
+| Complete fixture | 3,841,152 | `a9f2342d38fb0ce4db3fc8ace432ad3a1773a8ad3b78d5d2bb6a753f3c06a216` |
+| Frame followed by logical control for each case | 3,806,208 | `0428fbb0f96fa5c855cf01a625055bf2fee2c556abb20c8f431347267067c503` |
+| Guarded windows before the call | 3,838,464 | `d816545a1a38aabad8ec1ddcf3980439458eb031725fb220392666b7b190823d` |
+| Guarded windows after the call | 3,838,464 | `5ac79aa9b91fe7082d85b2f75c5b40ba9a2c0ea59ab29b5908cef5c8173a8093` |
+
+Rendering verified the range arithmetic. Logical control words 123 and 124 start at record offsets 684 and 688. Byte 684, caught by the earlier wrong-expectation control, is the first byte of the selected slot. To reconstruct expected bytes, copy the guarded pre-call window and place the eight trailer bytes at [684,692). For the actual comparison, bind only the original frame and control slices and obtain the results independently after GPU completion. The compact descriptor has its own physical offset. Reconstructing the expected stream does not check store order. The independent store trace still requires no writes for equal generations and generation before slot for changed generations.
+
+Rendering delivered the layout to the active two-resource compiler assignment `0dd9ea76-5d67-54f6-9381-7e3a6e1bdc41` on slot 11. At review, Draw's fixture publication `24a11cc3` was pending. Independent rehash of the actual file and comparison with Tower-generated GPU code await the fixture. The reported hardware reference remains Draw Windows receipt `8b3325e0-cb2b-5659-aa72-c2b8427e9b8f`.
