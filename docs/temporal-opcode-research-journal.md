@@ -180946,3 +180946,31 @@ incorrect Wasm MIME each produced the expected assertion and exit 1 in all
 three source versions. The final fixture manifest and all asset digests were
 checked again. This changes the Node/Chromium verifier only. Native sanitizer
 coverage and other Jenkins stages belong to their respective assignments.
+
+### Selecting Metal for the imported scalar word shader
+
+Rendering assignment `cc7f1d69-5335-48b7-83f3-6c52299b936b`, Linux host 12.
+The accepted ec6830c8 archive (166,943 bytes, SHA-256
+`4c6d5ab55f4d51fce56264f9d6d3a4d0cbe6bc8eb9efe4b6d1192a4ba3c4b059`)
+passed its internal SHA256SUMS. Its bundle identifies the tested combined
+tree at `839ba166d86c46ea437f245114fdc1763c1ad063` and requires PR 14
+at `ce822325b14b10e0271d9054ca8114f4037c3190`. The source for this
+increment is PR 35 at `7c8411cb8bc8ecd0f46b0a08c2c2b5e8e30f30d6`,
+reconciled with main `c42c6cf4` at `63b83e5c`.
+
+PR 35's Linux recipe asked for a Vulkan shader package. Its manifest
+recorded Linux and Vulkan before the separate translator generated MSL.
+The same compiler refused a Metal request at the finalizer check. The new
+producer asks the existing catalog to select Metal for arm64 macOS 11,
+then evaluates the same imported selector. The Linux package driver passes
+validated SPIR-V to the pinned Tower translator, tracks its executable in
+the shader depfile and publishes the MSL with a preparation receipt. The
+receipt names the final library, target, SDK, profile, source digest and
+device interface. SDK Make verifies the transfer before compiling AIR.
+The finalized-package matcher rejects the preparation type and the resident
+Metal loader still requires a MacMetalLibraryCode descriptor. This increment
+covers a 1×1×1 scalar compute workgroup with one RW u32 buffer.
+
+The [Linux preparation and Apple SDK commands](../scaffolding/examples/shader_compute/static_metal/README.md)
+use the same application and selector as the archived run. The separate
+indexed provider and Apple executor acquisition remain with their owners.

@@ -1,10 +1,11 @@
 import tower;
 import word_grid;
+import shader_code;
 import library.bytes_interface;
 import library.sha256;
 
 // Version 1 describes one checked stage of the application pipeline.
-enum ShaderArtifact: u8 { VulkanSpirv, BrowserWgsl, D3D12Dxil }
+enum ShaderArtifact: u8 { VulkanSpirv, BrowserWgsl, D3D12Dxil, MacMetalSource }
 struct ShaderAsset {
     target: u8*;
     format: ShaderArtifact;
@@ -126,6 +127,23 @@ fn shader_workgroup_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, s
     return shader_package_manifest(out, asset, data, size, stage, local, indexed, default);
 }
 
+fn shader_metal_source_target(target: u8*): bool {
+    var supported = "arm64-apple-macos11";
+    var i: usize = 0;
+    while supported[i] != 0 && target[i] == supported[i] { i++; }
+    return target[i] == supported[i];
+}
+
+// The pinned translator emits this header. SDK compilation checks the full MSL.
+fn shader_metal_source(code: MacMetalSourceCode): bool {
+    if code.data == null { return false; }
+    var header = "#include <metal_stdlib>\n";
+    for (var i: usize = 0; header[i] != 0; i++) {
+        if i >= code.size || code.data[i] != header[i] { return false; }
+    }
+    return true;
+}
+
 fn shader_package_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, size: usize, stage: WordShaderStage,
     local: WordWorkgroup, indexed: IndexedWordStorage*, graphics: PackageGraphicsInterface): bool {
     if graphics.flat_indices && stage == WordShaderStage.Compute { return false; }
@@ -146,6 +164,11 @@ fn shader_package_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, siz
         ShaderArtifact.BrowserWgsl => {
             profile = "\nprovider=webgpu_browser\napi=webgpu\nformat=wgsl\nprofile=tw_llvm_wgsl-v1\nenvironment=webidl\n";
         }
+        ShaderArtifact.MacMetalSource => {
+            if stage != WordShaderStage.Compute || local.y != ScalarWordEdge || indexed != null
+                || !shader_metal_source_target(asset.target) || !shader_metal_source({data: data, size: size}) { return false; }
+            profile = "\nprovider=metal\napi=metal\nformat=msl\nprofile=macos-metal2.2\nsdk=macosx\nfinalArtifact=";
+        }
         ShaderArtifact.D3D12Dxil => {
             if !shader_dxil_compute_layout(data, size, indexed) { return false; }
             profile = "\nprovider=d3d12\napi=d3d12\nformat=dxil\nprofile=cs_6_0\nenvironment=d3d12\n";
@@ -154,8 +177,11 @@ fn shader_package_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, siz
     }
     var hex: ShaderHex;
     if !shader_digest(data, size, &hex) { return false; }
-    var ok = shader_field(out, "tower.shader.v1\ntarget=") && shader_field(out, asset.target)
-        && shader_field(out, profile) && shader_field(out, "module=") && shader_field(out, asset.module)
+    var prepared = asset.format == ShaderArtifact.MacMetalSource;
+    var ok = shader_field(out, prepared ? "tower.shader.prepare.v1\ntarget=" : "tower.shader.v1\ntarget=")
+        && shader_field(out, asset.target) && shader_field(out, profile);
+    if prepared { ok &&= shader_field(out, asset.module) && shader_field(out, ".metallib\n"); }
+    ok &&= shader_field(out, "module=") && shader_field(out, asset.module)
         && shader_field(out, "\nentry=") && shader_field(out, asset.entry)
         && shader_field(out, "\ndeviceEntry=")
         && shader_field(out, package_device_entry(stage, asset.format == ShaderArtifact.BrowserWgsl, graphics))
@@ -219,6 +245,7 @@ fn shader_package_matches(asset: ShaderAsset*, manifest_pin: u8*, manifest: u8*,
     data: u8*, size: usize, stage: WordShaderStage, local: WordWorkgroup, indexed: IndexedWordStorage*,
     graphics: PackageGraphicsInterface): bool {
     var hex: ShaderHex;
+    if asset.format == ShaderArtifact.MacMetalSource { return false; }
     if manifest_pin == null || manifest == null || !shader_digest(manifest, manifest_size, &hex) { return false; }
     for (var i: usize = 0; i < sizeof(ShaderHex); i++) {
         if hex[i] != manifest_pin[i] { return false; }

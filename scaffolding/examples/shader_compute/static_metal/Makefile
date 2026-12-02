@@ -20,13 +20,10 @@ include $(src)/examples/native_metal/translate.mk
 # The unmodified translator recipe verifies its SPIRV-Cross library.
 .DELETE_ON_ERROR:
 .PHONY: prepare
-prepare: words.metal app.o runtime.o section.o
+prepare: words.metal words.metal.manifest app.o runtime.o section.o
 
-words.spv: $(APP) $(TOWERC) $(recipe)
-	$(TOWERC) $< $(common) $(catalog) --emit shader --shader-asset words --symbol selected_words --shader-stage compute --target x86_64-pc-linux-gnu --api vulkan --shader-tools $(SPIRV_SDK) --depfile $@.d -o $@
-
-words.metal: words.spv translate $(recipe)
-	./translate $< compute main $@
+words.metal words.metal.manifest &: $(APP) translate $(TOWERC) $(recipe)
+	$(TOWERC) $< $(common) $(catalog) --emit shader --shader-asset words --symbol selected_words --shader-stage compute --target $(TARGET) --api metal --shader-tools $(SPIRV_SDK) --metal-translator ./translate --depfile words.metal.d -o words.metal
 
 app.ll: $(APP) $(TOWERC) $(recipe)
 	$(TOWERC) $< $(common) --target $(TARGET) --emit llvm-optimized --depfile $@.d -o $@
@@ -46,4 +43,4 @@ runtime.o: $(runtime) $(recipe)
 section.o: $(here)section.m $(recipe)
 	clang -target $(TARGET) -O2 -c $< -o $@
 
--include words.spv.d app.ll.d host.ll.d
+-include words.metal.d app.ll.d host.ll.d

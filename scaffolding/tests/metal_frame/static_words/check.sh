@@ -30,6 +30,7 @@ for v in stock edited restored; do
     else cp "$example/transforms.tower" "$transform"; fi
     "${build[@]}" > "$dir/build.log" 2>&1 || { cat "$dir/build.log" >&2; exit 1; }
     "${build[@]}" -q app
+    make -f "$example/static_metal/sdk.mk" check-prepared
     "$tc" "$transform" --jobs 1 --library -o transform.o
     "$tc" --jobs 1 --link-executable oracle.o transform.o --sysroot "${SYSROOT:-/}" -o oracle
     ./oracle expected > "$dir/expected.bin"
@@ -40,7 +41,7 @@ for v in stock edited restored; do
         unzip -p "$out/control/named.zip" "words/results/$mode/$v/readback.bin" > "$dir/named-$mode.bin"
         cmp "$dir/expected.bin" "$dir/named-$mode.bin"
     done
-    cp app app.o runtime.o section.o app.map words.spv words.spv.manifest words.metal "$dir/"
+    cp app app.o runtime.o section.o app.map words.metal.manifest words.metal "$dir/"
     llvm-objdump --macho --private-headers app > "$dir/headers.txt"
     llvm-objdump --macho --dylibs-used app > "$dir/libraries.txt"
     llvm-objdump --macho --disassemble --dis-symname _word_library_start app > "$dir/start.txt"
@@ -59,7 +60,7 @@ for v in stock edited restored; do
     done
     cmp "$dir/file-range.metallib" "$dir/span.metallib"
     cmp "$dir/span.metallib" "$out/control/$v.metallib"
-    (cd "$dir" && sha256sum app span.metallib expected.bin words.metal words.spv)
+    (cd "$dir" && sha256sum app span.metallib expected.bin words.metal words.metal.manifest)
 done
 cmp "$out/stock/span.metallib" "$out/restored/span.metallib"
 cmp "$out/stock/app" "$out/restored/app"
