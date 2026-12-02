@@ -114,6 +114,45 @@ The [native Metal window](../../../examples/native_metal/README.md) selects
 a drawable for the same three published application entry points, captures
 its pixels and checks its presentation receipt.
 
+## Indexed offscreen compute
+
+The host opens an indexed batch with `metal_indexed_command_frame(package, receipt_pin)`.
+The batch copies the descriptor and borrows its static strings. Its verified library,
+pipelines and storage buffers live through command completion. The indexed package
+selects one compute entry and one read/write u32 buffer. The application supplies
+the logical group, binding, byte offset and size. The encoder uses the argument
+index from the packaged MSL after Metal pipeline reflection confirms its type, access
+and index. The caller must provide the shader's full accessed range. Metal binds a
+base offset and the compiler-generated shader determines the subsequent accesses.
+
+From the checkout root run the existing Linux preparation with LLVM 19, SPIRV-Tools
+and the pinned SPIRV-Cross library, then on arm64 macOS with Xcode run the second
+command on the downloaded object package from that exact revision.
+
+```sh
+scaffolding/tests/metal_frame/package.sh build/metal-package
+scaffolding/tests/metal_frame/check_indexed.sh build/metal-package
+```
+
+The selector is `indexed/static/select.tower --symbol selected_words`. Linux checks
+the StorageBuffer decorations, indexed compiler receipt and translated mutable MSL
+argument. The SDK builds a metallib for each assignment and pins its receipt into
+the executable. The host also verifies the compiler manifest digest from the guest
+package. The stock guest source is byte-identical. The other trials substitute only
+the alternate word or the logical coordinates, as in the Windows fixture.
+
+| Logical group and binding | Generated Metal buffer index | Bound and copied bytes |
+| --- | --- | --- |
+| 3, 23 | 23 | Bind 16 at offset zero, copy 28 |
+| 1, 7 | 7 | Bind 16 at offset zero, copy 28 |
+
+Both release and ASan runners wait for completion, compare all 28 mapped bytes
+with the retained D3D12 controls and check the unchanged input word and three
+guard words. Each coordinate also exercises a swapped package, an incorrect
+manifest pin, wrong group or binding, short and oversized ranges and missing
+storage usage. The existing macOS workflow archives SDK inputs, device inventory,
+reflection logs and actual readbacks under the indexed results.
+
 ## Surface-free nine-word dispatch
 
 `gpu_begin_commands()` opens the default device, a queue and a command

@@ -5,12 +5,16 @@ import raw_device;
 import gpu_commands_arm64;
 import frame_objects;
 import library_digest;
+import library.sha256;
+import indexed_reflection;
+import library.vector;
 
 struct NSData {}
 struct DispatchQueue {}
 struct DispatchBlock {}
 extern fn dispatch_data_create(bytes: u8*, size: usize, queue: DispatchQueue*, destructor: DispatchBlock*): MetalDispatchData*;
 extern fn dispatch_release(object: void*): void;
+extern fn strcmp(left: u8*, right: u8*): i32;
 extern fn strlen(text: u8*): usize;
 
 fn metal_file_data(path: NSString*): NSData* {
@@ -20,6 +24,14 @@ fn metal_file_data(path: NSString*): NSData* {
 
 export fn gpu_shader(handle: GpuFrame*, asset: u8*): GpuShader* {
     if handle == null || asset == null { puts("Missing Metal frame or shader name"); return null; }
+    var frame = metal_native_frame(handle);
+    if frame.indexed.asset == null { return metal_file_shader(handle, asset); }
+    if strcmp(asset, frame.indexed.asset) != 0 { puts("Unknown indexed Metal shader"); return null; }
+    if frame.indexed_library == null { frame.indexed_library = metal_file_shader(handle, asset); }
+    return frame.indexed_library;
+}
+
+fn metal_file_shader(handle: GpuFrame*, asset: u8*): GpuShader* {
     var pool = objc_autoreleasePoolPush(); defer objc_autoreleasePoolPop(pool);
     var path = metal_string(asset);
     if path == null { puts("Invalid UTF-8 Metal shader name"); return null; }
@@ -35,6 +47,13 @@ export fn gpu_shader(handle: GpuFrame*, asset: u8*): GpuShader* {
     var length = metal_get(usize, NSData, receipt, "length");
     if frame.receipt_pin != null && !metal_digest_matches(frame.receipt_pin, record, length) {
         puts("Metal package receipt SHA-256 mismatch"); return null;
+    }
+    if frame.indexed.asset != null {
+        var path_name = "indexed.manifest";
+        var digest = metal_expected_digest(record, length, path_name, strlen(path_name));
+        if digest == null || !metal_bytes_equal(frame.indexed.manifest_pin, digest, Sha256DigestBytes * 2) {
+            puts("Indexed Metal layout manifest mismatch"); return null;
+        }
     }
     var wanted = metal_expected_digest(record, length, filename, strlen(filename));
     if wanted == null { puts("Metal package needs one checksum for this library"); return null; }
@@ -64,7 +83,10 @@ export fn gpu_buffer(handle: GpuFrame*, usage: u32, size: usize, initial: void*)
         var send = bits(function(MTLBuffer*, MTLDevice*, ObjcSelector*, usize, usize), objc_msgSend);
         buffer = send(frame.device, sel_registerName("newBufferWithLength:options:"), size, MetalStorageShared);
     }
-    return metal_gpu_buffer(metal_own(frame, buffer));
+    var owned = metal_gpu_buffer(metal_own(frame, buffer));
+    if owned != null && frame.indexed.asset != null && (usage & GpuStorage) != 0
+        && !vector_push(&frame.storage, owned) { return null; }
+    return owned;
 }
 
 fn metal_vertex_format(format: u32): usize {
@@ -131,18 +153,22 @@ export fn gpu_compute_pipeline(handle: GpuFrame*, shader: GpuShader*, entry: u8*
     if shader == null || entry == null { return null; }
     var pool = objc_autoreleasePoolPush(); defer objc_autoreleasePoolPop(pool);
     var frame = metal_native_frame(handle);
+    if frame.indexed.asset != null && (shader != frame.indexed_library || strcmp(entry, frame.indexed.entry) != 0) {
+        puts("Indexed Metal pipeline requires the packaged entry"); return null;
+    }
     var name = metal_string(entry);
     if name == null { return null; }
     var kernel = metal_new_function(metal_native_library(shader), &frame.selectors, name);
     defer objc_release(bits(void*, kernel));
     if kernel == null { puts("Missing Metal compute entry"); return null; }
     var error: NSError* = null;
-    var state = metal_new_compute_pipeline(frame.device, &frame.selectors, kernel, &error);
+    var state = frame.indexed.asset == null ? metal_new_compute_pipeline(frame.device, &frame.selectors, kernel, &error)
+        : metal_indexed_pipeline(frame, kernel, &error);
     if state == null { metal_error(error, "Metal compute pipeline creation failed"); return null; }
     var metadata = alloc(MetalComputePipeline, 1);
     if metadata == null { objc_release(bits(void*, state)); return null; }
     if metal_own(frame, state) == null { free(metadata); return null; }
-    *metadata = {state: state, local: {width: 1, height: 1, depth: 1}, next: frame.kernels};
+    *metadata = {owner: frame, state: state, local: {width: 1, height: 1, depth: 1}, next: frame.kernels};
     frame.kernels = metadata;
     return bits(GpuComputePipeline*, metadata);
 }

@@ -79,6 +79,8 @@ export fn gpu_set_compute_pipeline(pass: GpuComputePass*, pipeline: GpuComputePi
     metal_require(pass != null && pipeline != null, "Missing Metal compute encoder or pipeline");
     var scope = bits(MetalComputeScope*, pass);
     var send = bits(function(void, MTLComputeCommandEncoder*, ObjcSelector*, MTLComputePipelineState*), objc_msgSend);
+    metal_require(bits(MetalComputePipeline*, pipeline).owner == scope.frame, "Foreign Metal compute pipeline");
+    scope.pipeline = pipeline;
     send(scope.commands.encoder, scope.set_pipeline, metal_native_compute_pipeline(pipeline));
     scope.commands.threads_per_threadgroup = bits(MetalComputePipeline*, pipeline).local;
 }
@@ -97,13 +99,37 @@ fn metal_set_pipeline_local_size(pipeline: GpuComputePipeline*, size: MTLSize): 
     return true;
 }
 
+// Resolve the single-buffer package interface before touching the encoder.
+fn metal_compute_buffer_slot(scope: MetalComputeScope*, pipeline: GpuComputePipeline*, group: u32,
+    binding: u32, buffer: GpuBuffer*, offset: u64, size: u64, argument: u32*): u8* {
+    var package = &scope.frame.indexed;
+    if package.asset == null {
+        if group != 0 || binding >= MetalBufferSlots { return "Metal compute binding out of range"; }
+        *argument = binding;
+        return null;
+    }
+    if pipeline == null || scope.pipeline != pipeline || group != package.group || binding != package.binding {
+        return "Indexed Metal logical binding mismatch";
+    }
+    var stride = convert(u64, sizeof(u32));
+    if size < package.minimum_bytes || offset % stride != 0 || size % stride != 0 {
+        return "Invalid indexed Metal word range";
+    }
+    foreach (var candidate in &scope.frame.storage) {
+        if candidate == buffer { *argument = package.argument; return null; }
+    }
+    return "Indexed Metal binding requires a storage buffer from this batch";
+}
+
 export fn gpu_bind_compute_buffer(pass: GpuComputePass*, pipeline: GpuComputePipeline*, group: u32,
     binding: u32, buffer: GpuBuffer*, offset: u64, size: u64): void {
-    metal_require(group == 0 && binding < MetalBufferSlots && size != 0 && metal_range(buffer, offset, size),
-        "Metal compute binding or byte range out of range");
+    metal_require(pass != null && size != 0 && metal_range(buffer, offset, size), "Invalid Metal compute buffer range");
     var scope = bits(MetalComputeScope*, pass);
+    var argument: u32;
+    var problem = metal_compute_buffer_slot(scope, pipeline, group, binding, buffer, offset, size, &argument);
+    metal_require(problem == null, problem);
     var send = bits(function(void, MTLComputeCommandEncoder*, ObjcSelector*, MTLBuffer*, usize, usize), objc_msgSend);
-    send(scope.commands.encoder, scope.set_buffer, metal_native_buffer(buffer), convert(usize, offset), convert(usize, binding));
+    send(scope.commands.encoder, scope.set_buffer, metal_native_buffer(buffer), convert(usize, offset), convert(usize, argument));
 }
 
 export fn gpu_end_compute(pass: GpuComputePass*): void {
@@ -112,6 +138,7 @@ export fn gpu_end_compute(pass: GpuComputePass*): void {
     metal_call(scope.commands.encoder, sel_registerName("endEncoding"));
     objc_release(bits(void*, scope.commands.encoder));
     scope.commands.encoder = null;
+    scope.pipeline = null;
 }
 
 export fn gpu_compute_to_indirect(handle: GpuFrame*, buffer: GpuBuffer*): void {

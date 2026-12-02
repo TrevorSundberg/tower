@@ -1,0 +1,37 @@
+import tower;
+import frame_objects;
+import raw_device;
+import raw_commands;
+
+struct MTLComputePipelineReflection {}
+struct MTLArgument {}
+struct MetalArguments {}
+
+// Request argument reflection on the pipeline the encoder will actually use.
+// The SDK owns the reflection and argument objects through the current pool.
+fn metal_indexed_pipeline(frame: MetalFrame*, kernel: MTLFunction*, error: NSError**): MTLComputePipelineState* {
+    var argument_info: usize = 1;
+    var buffer_type: usize = 0;
+    var read_write: usize = 1;
+    var reflection: MTLComputePipelineReflection* = null;
+    var create = bits(function(MTLComputePipelineState*, MTLDevice*, ObjcSelector*, MTLFunction*, usize,
+        MTLComputePipelineReflection**, NSError**), objc_msgSend);
+    var state = create(frame.device, sel_registerName("newComputePipelineStateWithFunction:options:reflection:error:"),
+        kernel, argument_info, &reflection, error);
+    if state == null { return null; }
+    var args = metal_get(MetalArguments*, MTLComputePipelineReflection, reflection, "arguments");
+    var count = metal_get(usize, MetalArguments, args, "count");
+    if count == 1 {
+        var get = bits(function(MTLArgument*, MetalArguments*, ObjcSelector*, usize), objc_msgSend);
+        var argument = get(args, sel_registerName("objectAtIndex:"), 0);
+        if argument != null && metal_get(usize, MTLArgument, argument, "type") == buffer_type
+            && metal_get(usize, MTLArgument, argument, "access") == read_write
+            && metal_get(usize, MTLArgument, argument, "index") == convert(usize, frame.indexed.argument) {
+            puts("Reflected Metal read/write buffer index"); fflush(null); print(frame.indexed.argument);
+            return state;
+        }
+    }
+    puts("Metal pipeline reflection disagrees with indexed package");
+    objc_release(bits(void*, state));
+    return null;
+}

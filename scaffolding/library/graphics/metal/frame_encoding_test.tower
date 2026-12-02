@@ -1,0 +1,31 @@
+import tower;
+import library.testing;
+import library.vector;
+import library.graphics.gpu;
+import library.graphics.metal.frame_objects;
+import library.graphics.metal.frame_encoding;
+
+test() {
+    var frame: MetalFrame = default;
+    var storage: GpuBuffer;
+    var copy_only: GpuBuffer;
+    var pipeline: GpuComputePipeline;
+    var pass: MetalComputeScope = {frame: &frame, pipeline: &pipeline, ..default};
+    var slot: u32;
+    assert(metal_compute_buffer_slot(&pass, &pipeline, 0, 5, &storage, 0, 4, &slot) == null && slot == 5);
+    assert(metal_compute_buffer_slot(&pass, &pipeline, 3, 5, &storage, 0, 4, &slot) != null);
+    assert(metal_compute_buffer_slot(&pass, &pipeline, 0, MetalBufferSlots, &storage, 0, 4, &slot) != null);
+
+    // Distinct logical and physical indices catch a direct binding-number passthrough.
+    frame.indexed = {asset: "words", group: 3, binding: 23, argument: 2, minimum_bytes: 16, ..default};
+    assert(vector_push(&frame.storage, &storage));
+    defer vector_dispose(&frame.storage);
+    assert(metal_compute_buffer_slot(&pass, &pipeline, 3, 23, &storage, 4, 16, &slot) == null && slot == 2);
+    assert(metal_compute_buffer_slot(&pass, &pipeline, 1, 23, &storage, 0, 16, &slot) != null);
+    assert(metal_compute_buffer_slot(&pass, &pipeline, 3, 7, &storage, 0, 16, &slot) != null);
+    assert(metal_compute_buffer_slot(&pass, null, 3, 23, &storage, 0, 16, &slot) != null);
+    assert(metal_compute_buffer_slot(&pass, &pipeline, 3, 23, &copy_only, 0, 16, &slot) != null);
+    assert(metal_compute_buffer_slot(&pass, &pipeline, 3, 23, &storage, 0, 12, &slot) != null);
+    assert(metal_compute_buffer_slot(&pass, &pipeline, 3, 23, &storage, 1, 16, &slot) != null);
+    assert(metal_compute_buffer_slot(&pass, &pipeline, 3, 23, &storage, 0, 17, &slot) != null);
+}
