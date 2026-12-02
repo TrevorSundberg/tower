@@ -180840,3 +180840,32 @@ The authored source and CPU fixture belong to Draw revision `3ae3f92c0e59ee8cb4d
 | `tests/shaders/temporal-neighborhood.mjs` | `48e369f41bf9653bee315e717c334d6e72bed50b0eb7d3978ff4e244b2170dba` |
 
 Tower assignment `19ab452f-5d15-5e32-ae0b-5c662168e4f7` follows this topic and owns compilation and candidate device qualification. On receipt of the immutable source ref, check both files against the digests above before comparing the candidate with Draw's reference. The reviewed Intel result covers the shipping shader. This handoff changes only the journal.
+
+#### Reproducing the temporal tile and motion stream in Tower
+
+Draw supplied the complete input and byte ordering in receipt `279f9b90-3feb-497b-9c6a-f49b4366d6f1`. Rendering reconstructed it from those rules. The fixture is [reference.tower](../scaffolding/examples/shader_compute/temporal_neighborhood/reference.tower). The directory also contains the little-endian [reference bytes](../scaffolding/examples/shader_compute/temporal_neighborhood/reference.bin) and [case offsets and digests](../scaffolding/examples/shader_compute/temporal_neighborhood/cases.txt). Each case writes all 100 four-component samples per tile, including the clamped halo of partial groups, then one source pixel index per live pixel. Motion selection starts at the center and replaces it only for strictly greater depth in row-major neighbor order.
+
+The checked-in Linux x64 bootstrap `022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688` compiled the generator for GNU x86-64 and wasm32. The native executable and Node-hosted Wasm returned 0 and emitted identical bytes. Wasm object output also matched with one and four compiler jobs. Reproduce the native file on a Linux x86-64 LLVM 19 development host from the repository root with a clean scratch directory:
+
+```sh
+set -eu
+scratch=$(mktemp -d)
+fixture=scaffolding/examples/shader_compute/temporal_neighborhood
+bootstrap/linux-x64/towerc "$fixture/reference.tower" --library --target x86_64-pc-linux-gnu --jobs 1 -o "$scratch/reference.o"
+clang-19 -O2 -ffunction-sections -fdata-sections -c bootstrap/linux-x64/share/tower/runtime-linux-x64.ll -o "$scratch/runtime.o"
+llvm-objcopy-19 --localize-symbol=_start "$scratch/runtime.o" "$scratch/runtime-library.o"
+clang-19 -no-pie -Wl,--gc-sections "$scratch/reference.o" "$scratch/runtime-library.o" -o "$scratch/reference"
+"$scratch/reference" > "$scratch/reference.bin"
+cmp "$scratch/reference.bin" "$fixture/reference.bin"
+sha256sum "$scratch/reference.bin"
+```
+
+The library-mode link uses the system CRT entry and libc `write`. The isolated review host linked `crt1.o` and the system libc explicitly. The Wasm run linked the checked-in wasm32 runtime, exported `main` and memory, and imported only the write and trap boundaries.
+
+| Case | Bytes | SHA-256 from both Tower runs |
+| --- | ---: | --- |
+| First, 1×1, constant depth | 1,604 | `525d4cc590be27af150889cfb02c7c5abe507b2d1c288ab9512cd2dcb84d6b75` |
+| Last, 19×13, tied depth pattern | 10,588 | `28eebb1b579e3be4ce5217917b277010e1bc6f85366515734f356f50e59ab9da` |
+| All 15 cases, 36 tiles and 990 motion indices | 61,560 | `0d256d4e78a28a79fc8aec127917587f6eb42568cffcf68c0aefa0526cbea8c3` |
+
+These digests agree with Draw's Intel reference. Two source mutations isolated motion selection. Accepting equal depths changed 691 of 990 indices. Traversing columns before rows changed 176. Both preserved all 57,600 tile bytes. Rendering also verified the public ordinary and compact WGSL against the previously recorded digests. The Intel runs belong to Draw. Tower job `19ab452f-5d15-5e32-ae0b-5c662168e4f7` owns the comparison of a compiled Tower compute shader with these bytes on Vulkan and WebGPU. This fixture measures correctness only and adds no production dependency.
