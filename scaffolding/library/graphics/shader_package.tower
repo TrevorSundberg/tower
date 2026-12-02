@@ -55,19 +55,23 @@ fn shader_dxil_uav(payload: u8*, length: usize, layout: IndexedWordStorage*): bo
 }
 
 // FXC SHDR/SHEX and DXC DXIL share the outer DXBC signature. Require the
-// DXIL program part, compute shader model 6.0 and the DXIL bitcode header.
-fn shader_dxil_compute_layout(data: u8*, size: usize, indexed: IndexedWordStorage*): bool {
+// DXIL program part, requested SM6.0 stage and bounded LLVM bitcode.
+fn shader_dxil_stage_layout(data: u8*, size: usize, stage: WordShaderStage, indexed: IndexedWordStorage*): bool {
     var container_size: usize = 24;
     var count_offset = container_size + sizeof(u32);
     var header = count_offset + sizeof(u32);
     var word = sizeof(u32);
     var chunk_header = 2 * word;
     var program_header = 6 * word;
-    if size < header || shader_little_word(data) != shader_little_word("DXBC")
+    if data == null || size < header || shader_little_word(data) != shader_little_word("DXBC")
         || convert(usize, shader_little_word(data + container_size)) != size { return false; }
     var parts = convert(usize, shader_little_word(data + count_offset));
     if parts > (size - header) / word { return false; }
-    var compute = false; var binding = false;
+    var pixel_kind: u32 = 0; var vertex_kind: u32 = 1; var compute_kind: u32 = 5;
+    var shader_model_major: u32 = 6;
+    var kind = stage == WordShaderStage.Vertex ? vertex_kind : stage == WordShaderStage.Fragment ? pixel_kind : compute_kind;
+    var version = kind << 16 | shader_model_major << 4;
+    var found = false; var binding = false;
     for (var i: usize = 0; i < parts; i++) {
         var at = convert(usize, shader_little_word(data + header + i * word));
         if at < header + parts * word || at > size - chunk_header { return false; }
@@ -75,19 +79,28 @@ fn shader_dxil_compute_layout(data: u8*, size: usize, indexed: IndexedWordStorag
         if length > size - at - chunk_header { return false; }
         if shader_little_word(data + at) == shader_little_word("DXIL") {
             var program = data + at + chunk_header;
-            var compute_kind: u32 = 5; var shader_model_major: u32 = 6;
-            var compute_sm60 = (compute_kind << 16) | (shader_model_major << 4);
-            if compute { return false; }
-            compute = length >= program_header && shader_little_word(program) == compute_sm60
-                && shader_little_word(program + 2 * word) == shader_little_word("DXIL");
-            if !compute { return false; }
+            if found || length < program_header || length % word != 0
+                || shader_little_word(program) != version || convert(usize, shader_little_word(program + word)) != length / word
+                || shader_little_word(program + 2 * word) != shader_little_word("DXIL") { return false; }
+            var bitcode = program + 2 * word;
+            var available = length - 2 * word;
+            var offset = convert(usize, shader_little_word(bitcode + 2 * word));
+            var bytes = convert(usize, shader_little_word(bitcode + 3 * word));
+            var llvm_magic: u32 = 3737142082;
+            if offset < 4 * word || offset > available || bytes < word || bytes > available - offset
+                || shader_little_word(bitcode + offset) != llvm_magic { return false; }
+            found = true;
         }
         if indexed != null && shader_little_word(data + at) == shader_little_word("PSV0") {
             if binding || !shader_dxil_uav(data + at + chunk_header, length, indexed) { return false; }
             binding = true;
         }
     }
-    return compute && (indexed == null || binding);
+    return found && (indexed == null || binding);
+}
+
+fn shader_dxil_compute_layout(data: u8*, size: usize, indexed: IndexedWordStorage*): bool {
+    return shader_dxil_stage_layout(data, size, WordShaderStage.Compute, indexed);
 }
 
 fn shader_dxil_compute(data: u8*, size: usize): bool { return shader_dxil_compute_layout(data, size, null); }

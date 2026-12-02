@@ -7,7 +7,7 @@ flags := --jobs 1 --foundation $(sources)/foundation.tower
 stages := vertex fragment three_quarter/fragment
 .PHONY: prepare shaders stock
 .DELETE_ON_ERROR:
-prepare: shaders perspective.obj perspective_provider.obj perspective_window.obj window_provider.obj perspective_desktop.obj
+prepare: shaders perspective_memory.obj memory_provider.obj perspective.obj perspective_provider.obj perspective_window.obj window_provider.obj perspective_desktop.obj
 shaders: $(addsuffix .hlsl,$(stages))
 stock: prepare
 	sha256sum -c $(dir $(recipe))perspective.sha256
@@ -16,6 +16,12 @@ perspective.obj: $(color)/webgpu/perspective/main.tower $(tc) $(recipe)
 	$(tc) $< $(flags) --target x86_64-pc-windows-msvc --emit object --depfile $@.d -o $@
 
 perspective_provider.obj: $(dir $(recipe))perspective_sample.tower $(tc) $(recipe)
+	$(tc) $< $(flags) --target x86_64-pc-windows-msvc --library --depfile $@.d -o $@
+
+perspective_memory.obj: perspective.obj $(recipe)
+	llvm-objcopy-19 --redefine-sym gpu_render_pipeline=perspective_pipeline $< $@
+
+memory_provider.obj: $(dir $(recipe))perspective_memory.tower $(tc) $(recipe)
 	$(tc) $< $(flags) --target x86_64-pc-windows-msvc --library --depfile $@.d -o $@
 
 perspective_window.obj: perspective.obj $(recipe)
@@ -44,4 +50,4 @@ vertex.hlsl: flip := --flip-vert-y
 	spirv-val --target-env vulkan1.1 $<
 	spirv-cross $< --hlsl --shader-model 50 $(flip) --output $@
 
--include perspective_desktop.obj.d window_provider.obj.d perspective_provider.obj.d perspective.obj.d $(addsuffix .spv.d,$(stages))
+-include memory_provider.obj.d perspective_desktop.obj.d window_provider.obj.d perspective_provider.obj.d perspective.obj.d $(addsuffix .spv.d,$(stages))

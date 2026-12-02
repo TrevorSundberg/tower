@@ -1,0 +1,101 @@
+import tower;
+import perspective_sample;
+import library.graphics.gpu;
+import library.graphics.d3d12.frame_commands;
+import library.graphics.d3d12.device;
+import library.graphics.d3d12.memory_shader;
+import library.graphics.graphics_shader_input;
+import library.graphics.shader_package;
+import library.graphics.word_grid;
+import library.bytes;
+import library.bytes_types;
+import host.driver_files;
+
+extern fn GetEnvironmentVariableA(name: u8*, value: u8*, capacity: u32): u32;
+extern fn strcmp(a: u8*, b: u8*): i32;
+extern fn puts(text: u8*): i32;
+extern fn QueryPerformanceCounter(value: i64*): i32;
+extern fn QueryPerformanceFrequency(value: i64*): i32;
+
+fn counter(): i64 {
+    var value: i64;
+    frame_require(QueryPerformanceCounter(&value) != 0, "QueryPerformanceCounter failed");
+    return value;
+}
+
+fn load_stage(path: u8*, stage: WordShaderStage, entry: u8*, out: D3D12GraphicsShader*): void {
+    var source: ByteBuffer = default; defer bytes_dispose(&source);
+    frame_require(driver_read_file(path, &source), "Cannot read perspective stage");
+    // An unaligned nonzero offset exercises the bounded byte span.
+    var padded: ByteBuffer = default; defer bytes_dispose(&padded);
+    frame_require(bytes_push(&padded, 255) && bytes_append(&padded, source.data, source.length), "Cannot pad stage");
+    var input: GpuGraphicsShaderInput = {data: padded.data, capacity: padded.length, offset: 1, size: source.length,
+        format: ShaderArtifact.D3D12Dxil, stage: stage, device_entry: entry, ..default};
+    frame_require(d3d12_shader_memory(&input, out), "Valid memory stage rejected");
+    fill(padded.data, 0, padded.length);
+}
+
+fn reject_stage(input: GpuGraphicsShaderInput*, message: u8*): void {
+    var rejected: D3D12GraphicsShader = default;
+    frame_require(!d3d12_shader_memory(input, &rejected) && rejected.data == null, message);
+    puts(message);
+}
+
+// The perspective guest calls this fixture at its usual pipeline request.
+// Every other guest call goes directly to the ordinary frame provider.
+export fn perspective_pipeline(frame: GpuFrame*, vs: GpuShader*, ve: u8*, ps: GpuShader*, pe: u8*,
+        topology: u32, streams: GpuVertexStream*, count: usize): GpuRenderPipeline* {
+    var mode: u8[32] = default;
+    var capacity = convert(u32, sizeof(decltype(mode)));
+    var n = GetEnvironmentVariableA("TOWER_D3D12_INPUT", &mode[0], capacity);
+    frame_require(n > 0 && n < capacity, "Expected perspective input mode");
+    var file = strcmp(&mode[0], "file_first") == 0 || strcmp(&mode[0], "file_second") == 0;
+    var first = strcmp(&mode[0], "memory_first") == 0 || strcmp(&mode[0], "file_first") == 0;
+    frame_require(file || first || strcmp(&mode[0], "memory_second") == 0, "Unknown perspective input mode");
+    puts(&mode[0]);
+    var frequency: i64;
+    frame_require(QueryPerformanceFrequency(&frequency) != 0 && frequency > 0, "Invalid performance counter frequency");
+    var vertex: D3D12GraphicsShader = default; defer d3d12_dispose_graphics_shader(&vertex);
+    var pixel: D3D12GraphicsShader = default; defer d3d12_dispose_graphics_shader(&pixel);
+    var pipelines: GpuRenderPipeline*[2] = default;
+    var ticks: i64[2];
+    var begin = counter();
+    if !file {
+        load_stage("vertex.cso", WordShaderStage.Vertex, ve, &vertex);
+        load_stage("fragment.cso", WordShaderStage.Fragment, pe, &pixel);
+    }
+    var handoff = counter() - begin;
+    for (var i: usize = 0; i < sizeof(decltype(pipelines)) / sizeof(GpuRenderPipeline*); i++) {
+        var start = counter();
+        if file { pipelines[i] = gpu_render_pipeline(frame, vs, ve, ps, pe, topology, streams, count); }
+        else { frame_hr(d3d12_render_pipeline_memory(frame, &vertex, &pixel, topology, streams, count, &pipelines[i]), "Create resident PSO"); }
+        ticks[i] = counter() - start;
+    }
+    frame_require(pipelines[0] != null && pipelines[1] != null && pipelines[0] != pipelines[1], "Expected two frame-owned PSOs");
+    puts("QPC frequency, stage handoff (including fixture reads), first and second PSO ticks");
+    print(frequency); print(handoff); print(ticks[0]); print(ticks[1]);
+    if !file {
+        var input: GpuGraphicsShaderInput = {data: vertex.data, capacity: vertex.size, size: vertex.size,
+            format: ShaderArtifact.VulkanSpirv, stage: WordShaderStage.Vertex, device_entry: ve, ..default};
+        reject_stage(&input, "Expected wrong format rejection");
+        input.format = ShaderArtifact.D3D12Dxil; input.stage = WordShaderStage.Fragment;
+        reject_stage(&input, "Expected DXIL stage rejection");
+        input.stage = WordShaderStage.Vertex;
+        var bad_header: ByteBuffer = default; defer bytes_dispose(&bad_header);
+        frame_require(bytes_append(&bad_header, vertex.data, vertex.size), "Cannot copy negative input");
+        bad_header.data[0] = 0;
+        input.data = bad_header.data;
+        reject_stage(&input, "Expected damaged container rejection");
+        input.data = vertex.data; input.offset = 1;
+        reject_stage(&input, "Expected short span rejection");
+        input.offset = 0; input.size--;
+        reject_stage(&input, "Expected truncated container rejection");
+        input.size++; input.device_entry = "other";
+        reject_stage(&input, "Expected entry rejection");
+        var rejected: GpuRenderPipeline* = null;
+        var status = d3d12_render_pipeline_memory(frame, &pixel, &vertex, topology, streams, count, &rejected);
+        frame_require(status == D3D12InvalidArgument && rejected == null, "Swapped pipeline stages must fail");
+        puts("Rejected swapped PSO stages; disposing both shaders before drawing");
+    }
+    return pipelines[first ? 0 : 1];
+}

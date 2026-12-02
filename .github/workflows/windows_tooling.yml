@@ -101,7 +101,7 @@ jobs:
           mkdir -p build/msvc_cases/perspective
           make -C build/msvc_cases/perspective -f "$PWD/scaffolding/tests/d3d12/perspective.mk" -j2 stock
           make -C build/msvc_cases/perspective -f "$PWD/scaffolding/tests/d3d12/perspective.mk" \
-            -q -W "$PWD/bootstrap/linux-x64/share/tower/runtime-windows-x64.ll" perspective.obj perspective_provider.obj perspective_window.obj window_provider.obj perspective_desktop.obj
+            -q -W "$PWD/bootstrap/linux-x64/share/tower/runtime-windows-x64.ll" perspective.obj perspective_provider.obj perspective_memory.obj memory_provider.obj perspective_window.obj window_provider.obj perspective_desktop.obj
       - uses: actions/upload-artifact@v4
         with:
           name: windows-tooling-inputs

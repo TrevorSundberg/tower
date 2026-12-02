@@ -180719,3 +180719,14 @@ numeric initializer with the shader package imported, while 1,024 and 8,192
 elements produced a compile-time storage capture diagnostic at Sha256DigestBytes.
 The guarded UTF-8 text path worked for their test. That compiler observation
 is from Draw and remains unverified here.
+
+### D3D12 perspective graphics pipelines from memory
+
+Rendering assignment fbfe41da on host 10 resumes bf0deb57 at d50355be.
+Origin main and the assignment remote both resolved to d50355be. The current
+frame resolves shader bytes on each file-backed PSO creation. The retained
+receipt 8d54878c5df1aee6d878f8d265ec395639a464c2a2d6e569416b71fcbd016863
+passed all 55 indexed hashes. It supplies DXV-validated SM6.0 stages and COFF
+controls. Acceptance requires two PSOs built after releasing the producer
+spans, rejection without losing a working pipeline, and the ordinary guest's
+fenced 64×32 readback compared against the file path and rational reference.
