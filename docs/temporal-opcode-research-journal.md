@@ -180817,3 +180817,17 @@ flags=(--emit shader --providers "$KIT/share/tower/library/graphics/providers/ca
 The first attempt loaded an incompatible LLVM dependency set and stopped before invoking the compiler. Replaying with the compatible libLLVM.so.19.1 and libz3.so.4 from the retained Linux SDK ran all four cases. Both single-resource controls exited 0. SPIR-V was 644 bytes, SHA-256 `63a5f5bbc707b287c815f43d4df1bca1e8634a9348005f0ea2769bb8bd8b3693`. WGSL was 353 bytes, SHA-256 `9e8c8c5e92d1f326e75df615cd2d0374c0329b3f4e55170605d47f331947774a`. Both two-pointer cases exited 1 at the declaration with `indexed storage requires exported fn(u32*): void`. This answers entry admission independently of the loop and age arithmetic. [Tower indexed compute contract](https://github.com/TrevorSundberg/tower/blob/56f3d36beb74c383aba0152bfd202f8eb2a047d7/scaffolding/examples/shader_compute/indexed/README.md)
 
 Rendering assignment `0dd9ea76-5d67-54f6-9381-7e3a6e1bdc41` tracks target-specific lowering of the same read-only parameter block and writable storage, checked control flow and f32 arithmetic, and a reader-accessible compiler with both output formats. Acceptance includes the no-store branch, the ordinary and compact storage coordinates, and byte guards around the permitted stores. Draw retains island build integration and the actual-device comparison. These checks exercised the existing compiler. This journal change has no runtime performance or memory effect.
+
+#### Draw ALLOCATE fixture identity and replay
+
+Draw peer receipt `17212f6f-6c4f-480b-ad7f-bfb7618afdad` identifies the source and CPU oracle for rendering assignment `0dd9ea76-5d67-54f6-9381-7e3a6e1bdc41`. Draw reports commit `36c311c71c7663dbbbf4a02b4991efd2c4ad0f21`, parent `06ea8951355614a640dbd156e695d18447255e31`, and tree `1601f913fe719d1ff11847eceeb203fcdf60efed`. The parent is the release identified by the hosted Draw receipt during the earlier shipping-shader review.
+
+| Draw input or product | SHA-256 supplied by Draw |
+| --- | --- |
+| `tower/shaders/effect_slot_allocation.tower` | `174108ebe7b068eb4c02733e59c3776c3c59bfcda678c6a1f982d500926cbcd5` |
+| `tests/shaders/effect-slot-allocation.mjs` | `5c53fc3e8795dba72acf6f54a3240879faef098280ac7c26d2ff5104108a082f` |
+| CPU `allocation.wasm` | `e39584b617fd84b5310b922939536e72121e3d2cf16894caa8f459260946d7fb` |
+
+Draw ran `node tests/shaders/effect-slot-allocation.mjs allocation.wasm` and reported 336 passing cases covering 128 frame bytes, 11,200 control bytes and 96 guard bytes. This is CPU/Wasm evidence from Draw. Rendering's public fetches of the two exact source paths returned HTTP 404. Draw's authenticated check found the commit local to its checkout and worker bundle. Draw is preparing a fixture PR with unchanged source and oracle.
+
+On receipt of the reader-accessible ref, verify both file digests before replay. Preserve the original source, oracle and CPU artifact identities if the publication commit differs. Record the tested compiler and the digest of the Wasm actually run. Use the same cases and guards for comparison with the two-resource shader. Draw retains the island build and device comparison. The existing compiler assignment can use the already verified shipping contracts while the fixture is in transit. This journal update changes no executable code.
