@@ -180787,3 +180787,30 @@ incorrect Wasm MIME each produced the expected assertion and exit 1 in all
 three source versions. The final fixture manifest and all asset digests were
 checked again. This changes the Node/Chromium verifier only. Native sanitizer
 coverage and other Jenkins stages belong to their respective assignments.
+
+#### Workgroup storage and barrier ordering for Draw's temporal tile
+
+Rendering checked both deployed temporal shaders at Draw `06ea8951355614a640dbd156e695d18447255e31`. The release stamp matched before and after fetching the two files. The ordinary WGSL is 22,342 bytes, SHA-256 `212082d6ea050c40970c0b118962a0b8d823d1614e97b9f5841e5302b68125a8`. The compact WGSL is 22,944 bytes, SHA-256 `9b82406fd80dd11e9d81b9b47a99444973dfb0b0f85ee4a26df5a0cb5014df7f`. Both declare 100 workgroup vec4<f32> elements and an 8×8×1 group. The entry receives global invocation ID, local invocation index, workgroup ID and local invocation ID. [Ordinary shader](https://kinmenkill.com/game/shaders/taa.comp.wgsl) · [Compact shader](https://kinmenkill.com/game/compact/shaders/taa.comp.wgsl)
+
+Each lane fills its own tile entry. Lanes 0 through 35 fill a second entry 64 positions later. The shader clamps source coordinates to the image extent. The optical effect can change the stored depth via a conditional texture read and explicit-LOD sample. All lanes finish the fill loop and meet at the one explicit workgroupBarrier() before any lane can exit for an out-of-extent output coordinate. The 3×3 search initializes from center and replaces the selected position only on strictly greater reversed depth in row-major order. A center tied for maximum stays selected. If the center is lower and two neighbors tie for the maximum, the first of those neighbors wins. Draw reports one native SPIR-V OpControlBarrier with execution/memory scope 2/2 and semantics 264. It also observed a separate workgroup-zeroing synchronization in Naga's translated module. Rendering inspected the two WGSL texts. Draw owns the full device baseline and the tile/color/selection fixture at its `3ae3f92c` review pin, which the public commit API returned as HTTP 404 at review.
+
+At Tower PR 102 (`130846fb`) and the combined compiler at PR 108 (`7f50e863`), workgroup tile admission requires one u32 array whose length equals local X times Y. The 8×8 group therefore gets 64 words (256 bytes). Its checked entry exposes a word and local lane index. The array-image compute profile separately exposes global XYZ and its two image parameters. The tile statement checker rejects an if even when it ends before the barrier. [Tile contract](https://github.com/TrevorSundberg/tower/blob/130846fb422cc8867c8b6466fddb3a5b96ae9712/scaffolding/examples/shader_compute/tile/README.md) · [Checked emitter](https://github.com/TrevorSundberg/tower/blob/7f50e863378779ef2daba200c454c758dcd44c5c/scaffolding/backend/spirv_compute.tower#L1284)
+
+The manager tested the following source as reconverged.tower on the pinned Linux x86-64 kit. For each target the compiler returned 1 at line 4 with `workgroup tile requires straight-line control flow` and wrote no module. An initial probe named fill hit a reserved Foundation name before shader checking. The corrected input hashes to `a2382a895666c31280911edb07f32a86946d666e53c3c833e6b9c48d7db26bdd`. The compiler executable hashes to `864ea700d6aaffa5c27eeafe5f216be2577baefb1a6f6397921c8419821d5132`. Use the kit's README target and resource arguments, replacing the selector input and --symbol option with `reconverged.tower --entry temporal_halo_probe --shader-asset tile` and retaining `--emit shader --shader-stage compute --workgroup-size 8x8x1 --jobs 1`. This check concerns compiler admission and carries no new runtime or performance claim. [Linux compiler kit](https://github.com/TrevorSundberg/tower/tree/710e88d9c80643eade9d6fdd568c409e47b7e891/distributions)
+
+```tower
+import tower;
+import library.graphics.workgroup_tile;
+
+export fn temporal_halo_probe(word: u32, lane: u32, tile: WorkgroupTile*): u32 {
+    var value = word;
+    if lane < 36 {
+        value = word ^ 1;
+    }
+    tile.words[lane] = value;
+    tower_workgroup_barrier_v1(tile);
+    return tile.words[lane ^ 1];
+}
+```
+
+Rendering job `19ab452f-5d15-5e32-ae0b-5c662168e4f7` is queued to admit the 1,600-byte tile, invocation inputs, sampled/storage textures and a barrier after reconverging conditional work. The candidate fixture should include odd extents, halo entry 99, center and noncenter ties, and a negative path that exits before the barrier. Record the bytes after device completion on both targets and distinguish application barriers from backend initialization. The existing 64-word evidence remains with PR 102 and its Playground job df59fce3. Draw retains the full temporal renderer and its physical comparison.
