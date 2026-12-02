@@ -182508,6 +182508,104 @@ validated SPIR-V and WGSL. The RTX 4070 Ti matched every byte of the stock,
 layer-edited and odd chains on both backends. Qualification of the composed
 compiler and commands follows below.
 
+#### Array shader qualification
+
+Compiler source `a670d484cd9660e20a0d70767a61b498e957e12f` composes the
+array implementation `3b961481` with the published history and tile emitters
+at `20706b21` and `939e5787`. Six conflicts in the shared emitter involved
+statement dispatch, local storage, entry signature checks and parameter
+counting. Array branches use checked u32 predicates. The tile path keeps
+its straight-line barrier restriction. The shared input loop binds the three
+coordinate entities and excludes both image parameters. The synchronous
+emission borrows the selected SemanticProgram and its Foundation declaration
+and operand entities. It disposes per-emission locals and decoration text
+after constructing the module. No handles survive the package request.
+
+Two Linux builds with the checked-in bootstrap (SHA-256
+`022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`),
+Clang 19.1.7 and four build lanes produced compiler SHA-256
+`864ea700d6aaffa5c27eeafe5f216be2577baefb1a6f6397921c8419821d5132`.
+The typed selector SHA-256 is
+`7787174fb953d7e189c3df15f78de7b0646dff931c1b2e14318d173b75cc3ae2`.
+Its imported kernel hashes to
+`491806d4f34f2b1bdb2641f47e2178ae925edb86773ec64865a1367be4b730cf`.
+The package driver used `--symbol selected --shader-stage compute
+--shader-asset array_mip --workgroup-size 8x8x1`.
+The installed resource inventory includes the array protocol.
+
+| Output | Bytes | SHA-256 | Executed check |
+| --- | ---: | --- | --- |
+| SPIR-V 1.3 | 1868 | `f5bc5ff991d3762aed413d8c8f77a6aa8c741c5a74002fa77c375990c0f69724` | Vulkan 1.1 validation, NVIDIA physical device 10de:2782, driver 595.99.02, signaled fence before host mapping |
+| WGSL | 1305 | `7649ae2cf0a143e5aae1e41e6210940d609c161b45fc52d5a680301bc1394a4b` | Chromium 159.0.8154.6, Dawn Vulkan on the physical RTX 4070 Ti, non-fallback NVIDIA Lovelace, queue completion and mapped reads |
+
+SPIRV-Tools v2025.5 validated the binary. Disassembly shows two destination
+size queries, three XY/layer branches, four integer-coordinate level-zero
+fetches, three f32-vector additions, scaling by 0.25 and one write.
+All four arithmetic results carry NoContraction and there is no FPFastMathMode
+or sampler. WGSL uses four independent textureLoad calls and successively
+updates the same four-channel local. Its specification permits reassociation.
+On this driver the red word at the first output texel was 0x3e800000,
+including in the odd and edited runs. [WGSL reassociation rules](https://www.w3.org/TR/WGSL/#reassociation-fusion)
+
+For each backend the initial mip and every generated level compared exactly.
+The stock and edited runs each checked 1,747,600 bytes. The 19×15 to 9×7
+run checked 27,840 bytes. All include five layers. Four layers are active.
+The guard stayed at -12345. Increasing only layer two by eight increased
+only that layer by eight at every level. Tower's bounded oracle source
+SHA-256 is `ff38d7b09339428e6b335a3316fbda0a7a372640b1beab6c7ff03eed8540e69a`.
+The Draw v2 first-level hash remains an external acceptance value. Draw's
+production island captures and original GLSL/WGSL runs remain attributed
+to its earlier receipts. The commands, per-case chain hashes and typed
+resource interface are in the [fixture README](../scaffolding/examples/shader_compute/array_mip/README.md).
+
+The relocated `downsample` function produced SPIR-V descriptors and WGSL
+declarations at group 1 binding 13 and group 2 binding 9. Both drivers
+refused a binding collision and an exchanged source type and preserved the
+last accepted artifact and receipt. After restoration, one and four workers
+and a reparse of canonical Foundation reproduced both products and manifests.
+Eight existing shader-package tests passed. The composed compiler reproduced
+the pinned tile WGSL and SPIR-V and both checked history fragment products.
+An early device run emitted the validation layer's deprecated configuration
+warning. The final Vulkan run used VK_LAYER_VALIDATE_SYNC=1 and completed
+all three cases without a validation warning or error.
+
+On the idle dedicated Ryzen 5 5600X (6 cores, 12 threads), with the host
+timing lock, each sample launched a new Linux driver on warm files. Entries
+show median elapsed / CPU milliseconds and maximum RSS KiB over five runs.
+The comparison binary from PR 100 hashes to
+`17c28cd7564b999094b8e562088319eba6b721b26138279deb24e8ebc0f98cad`.
+Both compilers consumed identical sources and provider catalog for each
+paired workload. The history runs alternated order. Both outputs matched.
+
+| WGSL package | Workers | Previous | Composed |
+| --- | ---: | --- | --- |
+| Scalar word grid | 1 | 331 / 331 / 77892 | 336 / 336 / 78924 |
+| Scalar word grid | 4 | 355 / 366 / 83488 | 356 / 367 / 84096 |
+| Imported history fragment | 1 | 340 / 340 / 78212 | 343 / 343 / 78680 |
+| Imported history fragment | 4 | 364 / 376 / 84432 | 365 / 377 / 83636 |
+| New selected array kernel | 1 | unsupported | 346 / 346 / 78556 |
+| New selected array kernel | 4 | unsupported | 371 / 383 / 84068 |
+
+Four-worker startup cost exceeded the available parallel work on these small
+packages. The driver reports process memory through the measurement harness.
+Per-request allocator counts and GPU speedup were not measured. On the new
+compiler, ASan and TSan instrumented driver, allocator-client and native job
+transport paths using the existing LLVM instrumentation fixture. The link maps
+identify runtime-allocate.o and tower_work_host.o, and the changed array_math
+routine contains the checks. Both four-worker products and receipts matched
+the ordinary driver under both sanitizers. TSan completed WGSL on launch 11
+and SPIR-V on launch 29 after address-space startup failures, including two
+silent pre-test faults for SPIR-V. ASan on the native submission/readback
+fixture also reproduced all three captures. Source-level Tower UBSan and
+device-driver instrumentation remain outside this coverage. The hosted
+build receipt before submission identified main `c42c6cf4`.
+
+PR 108 initially opened at `3b961481` while the topic was being rebased.
+The final rebase reused the tested emitter resolution. The pre-rebase and
+rebased delivery trees compared equal with `git diff --exit-code 24e5d5d0
+a670d484`. The compiler inputs match the measured build. Publication uses a
+normal fast-forward of the assignment branch. [Rendering PR 108](https://github.com/TrevorSundberg/tower/pull/108)
+
 ### Fixed workgroup tile on the checked word grid
 
 Assignment `f8ef7362-1ac9-54ed-81ec-a8fadcce0205`, rendering host 11.
