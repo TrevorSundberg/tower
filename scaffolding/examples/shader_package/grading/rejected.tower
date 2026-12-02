@@ -1,0 +1,24 @@
+import tower;
+import library.graphics.storage_image;
+import library.graphics.sampled_image;
+import library.graphics.fragment_color;
+
+[image_binding(0, 7)]
+[sampler_binding(0, 7)]
+export fn collision(x: u32, y: u32, image: FilterableFloat3D*, state: FilteringSampler*, color: FragmentColor*): void {
+    sample_level_zero(image, state, 0.1, 0.2, 0.3, color);
+    return;
+}
+
+struct Lookalike {}
+[image_binding(0, 7)]
+[sampler_binding(0, 1)]
+export fn wrong_sampler(x: u32, y: u32, image: FilterableFloat3D*, state: Lookalike*, color: FragmentColor*): void {
+    return;
+}
+
+[sampler_binding(0, 1)]
+export fn missing_image(x: u32, y: u32, image: FilterableFloat3D*, state: FilteringSampler*, color: FragmentColor*): void {
+    sample_level_zero(image, state, 0.1, 0.2, 0.3, color);
+    return;
+}

@@ -1,0 +1,76 @@
+import tower;
+import wgsl;
+import compiler.foundation_tags;
+import compiler.foundation_types;
+import library.bytes_interface;
+import library.bytes_types;
+import library.vector;
+
+extern fn sem_get(node: void*): FoundationNode*;
+extern fn sem_name(node: FoundationNode*): u8*;
+extern fn sem_equal(left: u8*, right: u8*): bool;
+
+var ArrayCoordinateCount: usize = 3;
+
+struct ArrayTexelProtocol {
+    load: void*; store: void*; extent: void*; add: void*; scale: void*;
+    record: void*;
+    locals: ByteBuffer;
+    decorations: ByteBuffer;
+}
+
+fn array_protocol_function(protocol: ArrayTexelProtocol*, entity: void*, name: u8*): void {
+    if sem_equal(name, "array_load_zero") { protocol.load = entity; }
+    if sem_equal(name, "array_store") { protocol.store = entity; }
+    if sem_equal(name, "array_extent") { protocol.extent = entity; }
+    if sem_equal(name, "texel_add") { protocol.add = entity; }
+    if sem_equal(name, "texel_scale") { protocol.scale = entity; }
+}
+
+fn array_scalar(node: FoundationNode*, scalar: u32): bool {
+    return node.type.scalar == scalar && node.type.pointers == 0 && node.type.record == null;
+}
+
+fn array_pointer(node: FoundationNode*, record: void*): bool {
+    return record != null && node.type.scalar == SStruct && node.type.pointers == 1 && node.type.record == record;
+}
+
+fn array_operation(entity: void*, count: usize, scalar: u32): bool {
+    return entity != null && sem_get(entity).parameters.length == count && array_scalar(sem_get(entity), scalar);
+}
+
+fn array_param(entity: void*, index: usize): FoundationNode* { return sem_get(sem_get(entity).parameters.data[index]); }
+
+fn array_protocol_valid(p: ArrayTexelProtocol*, source: void*, destination: void*): bool {
+    if !array_operation(p.load, 5, SVoid) || !array_operation(p.store, 5, SVoid) || !array_operation(p.extent, 2, SU32)
+        || !array_operation(p.add, 3, SVoid) || !array_operation(p.scale, 3, SVoid) { return false; }
+    p.record = array_param(p.load, 4).type.record;
+    if p.record == null || source == destination || p.record == source || p.record == destination
+        || !array_pointer(array_param(p.load, 0), source) || !array_pointer(array_param(p.store, 0), destination)
+        || !array_pointer(array_param(p.extent, 0), destination) || !array_scalar(array_param(p.extent, 1), SU32)
+        || !array_pointer(array_param(p.load, 4), p.record) || !array_pointer(array_param(p.store, 4), p.record)
+        || !array_pointer(array_param(p.scale, 0), p.record) || !array_scalar(array_param(p.scale, 1), SF32)
+        || !array_pointer(array_param(p.scale, 2), p.record) { return false; }
+    for (var i: usize = 0; i < 3; i++) {
+        if !array_scalar(array_param(p.load, i + 1), SU32) || !array_scalar(array_param(p.store, i + 1), SU32)
+            || !array_pointer(array_param(p.add, i), p.record) { return false; }
+    }
+    var fields = &sem_get(p.record).items;
+    if fields.length != 4 { return false; }
+    var names: u8*[4] = {"r", "g", "b", "a"};
+    for (var i: usize = 0; i < fields.length; i++) {
+        var field = sem_get(fields.data[i]);
+        if !array_scalar(field, SF32) || !sem_equal(sem_name(field), names[i]) { return false; }
+    }
+    return true;
+}
+
+fn array_slot(text: ByteBuffer*, browser: bool, name: u8*, group: u32, slot: u32, wgsl_type: u8*): bool {
+    if browser {
+        return shader_text(text, "@group(") && host_json_unsigned(text, convert(u64, group)) && shader_text(text, ") @binding(")
+            && host_json_unsigned(text, convert(u64, slot)) && shader_text(text, ") var ") && shader_text(text, name) && shader_text(text, wgsl_type);
+    }
+    return shader_text(text, "OpDecorate %") && shader_text(text, name) && shader_text(text, " DescriptorSet ")
+        && host_json_unsigned(text, convert(u64, group)) && shader_text(text, "\nOpDecorate %") && shader_text(text, name)
+        && shader_text(text, " Binding ") && host_json_unsigned(text, convert(u64, slot)) && bytes_push(text, 10);
+}

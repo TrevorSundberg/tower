@@ -1,0 +1,10 @@
+import tower;
+import .grid.packet;
+import reference;
+
+extern fn write(fd: i32, bytes: u8*, size: usize): i64;
+export fn main(): i32 {
+    var result: GridPacket;
+    exchange_reference(&result);
+    return write(1, bits(u8*, &result), sizeof(GridPacket)) == convert(i64, sizeof(GridPacket)) ? 0 : 1;
+}

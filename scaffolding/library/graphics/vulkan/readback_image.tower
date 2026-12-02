@@ -24,22 +24,36 @@ fn vk_acquire_readback_image(ctx: ReadbackDevice*, out: ReadbackImage*): bool {
 }
 
 fn vk_acquire_color_image(ctx: ReadbackDevice*, extent: VkExtent2D, out: ReadbackImage*): bool {
-    var info: VkImageCreateInfo = { sType: VkImageCreateTag, imageType: VkImage2D, format: VkRgba8Unorm,
-        extent: { width: extent.width, height: extent.height, depth: 1 }, mipLevels: 1, arrayLayers: 1,
-        samples: VkSample1, usage: VkColorAttachmentUsage | VkTransferSrcUsage, ..default };
+    return vk_acquire_view_image(ctx, extent, VkRgba8Unorm, VkColorAttachmentUsage | VkTransferSrcUsage, out);
+}
+
+fn vk_acquire_view_image(ctx: ReadbackDevice*, extent: VkExtent2D, format: u32, usage: u32, out: ReadbackImage*): bool {
+    var shape: VkExtent3D = {width: extent.width, height: extent.height, depth: 1};
+    return vk_acquire_shaped_image(ctx, shape, VkImage2D, VkView2D, format, usage, 0, out);
+}
+
+fn vk_acquire_shaped_image(ctx: ReadbackDevice*, extent: VkExtent3D, image_type: u32, view_type: u32,
+    format: u32, usage: u32, memory_flags: u32, out: ReadbackImage*): bool {
+    return vk_acquire_image_levels(ctx, extent, image_type, view_type, format, usage, memory_flags, 1, 1, out);
+}
+
+fn vk_acquire_image_levels(ctx: ReadbackDevice*, extent: VkExtent3D, image_type: u32, view_type: u32,
+    format: u32, usage: u32, memory_flags: u32, levels: u32, layers: u32, out: ReadbackImage*): bool {
+    var info: VkImageCreateInfo = {sType: VkImageCreateTag, imageType: image_type, format: format,
+        extent: extent, mipLevels: levels, arrayLayers: layers, samples: VkSample1, usage: usage, ..default};
     var image: VkImageHandle*;
     if !vk_ok("vkCreateImage", vkCreateImage(ctx.device, &info, null, &image)) { return false; }
     var owner: ReadbackImage = { device: ctx.device, image: image,
-        range: { aspectMask: VkColorAspect, levelCount: 1, layerCount: 1, ..default }, ..default };
+        range: { aspectMask: VkColorAspect, levelCount: levels, layerCount: layers, ..default }, ..default };
     var requirements: VkMemoryRequirements;
     var flags: u32;
     vkGetImageMemoryRequirements(owner.device, image, &requirements);
-    if !vk_readback_allocate(ctx, &requirements, 0, &owner.memory, &flags)
+    if !vk_readback_allocate(ctx, &requirements, memory_flags, &owner.memory, &flags)
         || !vk_ok("vkBindImageMemory", vkBindImageMemory(owner.device, image, owner.memory, 0)) {
         vk_release_readback_image(&owner);
         return false;
     }
-    var view_info: VkImageViewCreateInfo = { sType: VkImageViewCreateTag, image: image, viewType: VkView2D,
+    var view_info: VkImageViewCreateInfo = { sType: VkImageViewCreateTag, image: image, viewType: view_type,
         format: info.format, subresourceRange: owner.range, ..default };
     var view: VkImageViewHandle*;
     if !vk_ok("vkCreateImageView", vkCreateImageView(owner.device, &view_info, null, &view)) {

@@ -97,7 +97,12 @@ fn counted_storage_layout(device: VkDeviceHandle*, p: CountedPipelines*, push_co
 }
 
 fn counted_buffer_layout(device: VkDeviceHandle*, p: CountedPipelines*, group: u32, binding: VkDescriptorSetLayoutBinding, push_count: bool): bool {
-    var set_info: VkDescriptorSetLayoutCreateInfo = { sType: VkSetLayoutTag, bindingCount: 1, pBindings: &binding, ..default };
+    return counted_set_layout(device, p, group, &binding, 1, push_count);
+}
+
+fn counted_set_layout(device: VkDeviceHandle*, p: CountedPipelines*, group: u32, bindings: VkDescriptorSetLayoutBinding*,
+    count: u32, push_count: bool): bool {
+    var set_info: VkDescriptorSetLayoutCreateInfo = { sType: VkSetLayoutTag, bindingCount: count, pBindings: bindings, ..default };
     if !vk_ok("vkCreateDescriptorSetLayout", vkCreateDescriptorSetLayout(device, &set_info, null, &p.bindings)) { p.bindings = null; return false; }
     var push: VkPushConstantRange = { stageFlags: VkComputeShader, size: convert(u32, sizeof(u32)), ..default };
     var info: VkPipelineLayoutCreateInfo = { sType: VkPipelineLayoutTag, setLayoutCount: 1, pSetLayouts: &p.bindings,
@@ -135,17 +140,27 @@ fn counted_storage_set(device: VkDeviceHandle*, bindings: VkDescriptorSetLayoutH
 
 fn counted_buffer_set(device: VkDeviceHandle*, bindings: VkDescriptorSetLayoutHandle*, descriptor_type: u32, binding: u32,
     buffer: VkBufferHandle*, offset: u64, size: u64, result_pool: VkDescriptorPoolHandle**, result_set: VkDescriptorSetHandle**): bool {
-    var counts: VkDescriptorPoolSize = { descriptorType: descriptor_type, descriptorCount: 1 };
-    var pool: VkDescriptorPoolCreateInfo = { sType: VkDescriptorPoolTag, maxSets: 1, poolSizeCount: 1, pPoolSizes: &counts, ..default };
-    if !vk_ok("vkCreateDescriptorPool", vkCreateDescriptorPool(device, &pool, null, result_pool)) { *result_pool = null; return false; }
-    var alloc_info: VkDescriptorSetAllocateInfo = { sType: VkSetAllocateTag, descriptorPool: *result_pool, descriptorSetCount: 1,
-        pSetLayouts: &bindings, ..default };
-    if !vk_ok("vkAllocateDescriptorSets", vkAllocateDescriptorSets(device, &alloc_info, result_set)) { return false; }
+    if !counted_allocate_set(device, bindings, descriptor_type, result_pool, result_set) { return false; }
     var span: VkDescriptorBufferInfo = { buffer: buffer, offset: offset, range: size, ..default };
     var write: VkWriteDescriptorSet = { sType: VkWriteDescriptorTag, dstSet: *result_set, descriptorCount: 1,
         dstBinding: binding, descriptorType: descriptor_type, pBufferInfo: &span, ..default };
     vkUpdateDescriptorSets(device, 1, &write, 0, null);
     return true;
+}
+
+fn counted_allocate_set(device: VkDeviceHandle*, bindings: VkDescriptorSetLayoutHandle*, descriptor_type: u32,
+    result_pool: VkDescriptorPoolHandle**, result_set: VkDescriptorSetHandle**): bool {
+    var counts: VkDescriptorPoolSize = { descriptorType: descriptor_type, descriptorCount: 1 };
+    return counted_allocate_typed_set(device, bindings, &counts, 1, result_pool, result_set);
+}
+
+fn counted_allocate_typed_set(device: VkDeviceHandle*, bindings: VkDescriptorSetLayoutHandle*, counts: VkDescriptorPoolSize*,
+    count: u32, result_pool: VkDescriptorPoolHandle**, result_set: VkDescriptorSetHandle**): bool {
+    var pool: VkDescriptorPoolCreateInfo = { sType: VkDescriptorPoolTag, maxSets: 1, poolSizeCount: count, pPoolSizes: counts, ..default };
+    if !vk_ok("vkCreateDescriptorPool", vkCreateDescriptorPool(device, &pool, null, result_pool)) { *result_pool = null; return false; }
+    var alloc_info: VkDescriptorSetAllocateInfo = { sType: VkSetAllocateTag, descriptorPool: *result_pool, descriptorSetCount: 1,
+        pSetLayouts: &bindings, ..default };
+    return vk_ok("vkAllocateDescriptorSets", vkAllocateDescriptorSets(device, &alloc_info, result_set));
 }
 
 fn counted_pipelines(calls: CountedCalls*, device: VkDeviceHandle*, p: CountedPipelines*, paths: u8**): bool {
