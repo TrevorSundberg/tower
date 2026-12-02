@@ -24,7 +24,11 @@ fn vk_acquire_readback_image(ctx: ReadbackDevice*, out: ReadbackImage*): bool {
 }
 
 fn vk_acquire_color_image(ctx: ReadbackDevice*, extent: VkExtent2D, out: ReadbackImage*): bool {
-    var info: VkImageCreateInfo = { sType: VkImageCreateTag, imageType: VkImage2D, format: VkRgba8Unorm,
+    return vk_acquire_color_image_format(ctx, extent, VkRgba8Unorm, out);
+}
+
+fn vk_acquire_color_image_format(ctx: ReadbackDevice*, extent: VkExtent2D, format: u32, out: ReadbackImage*): bool {
+    var info: VkImageCreateInfo = { sType: VkImageCreateTag, imageType: VkImage2D, format: format,
         extent: { width: extent.width, height: extent.height, depth: 1 }, mipLevels: 1, arrayLayers: 1,
         samples: VkSample1, usage: VkColorAttachmentUsage | VkTransferSrcUsage, ..default };
     var image: VkImageHandle*;

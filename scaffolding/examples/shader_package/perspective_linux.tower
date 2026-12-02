@@ -21,7 +21,7 @@ fn read_stage(code: ByteBuffer*, path: u8*, manifest: u8*, module: u8*, entry: u
     defer bytes_dispose(&receipt);
     var asset: ShaderAsset = {target: "x86_64-pc-linux-gnu", format: ShaderArtifact.VulkanSpirv, module: module, entry: entry};
     return driver_read_file(path, code) && driver_read_file(manifest, &receipt)
-        && shader_package_matches(&asset, pin, receipt.data, receipt.length, code.data, code.length, stage, {ScalarWordEdge, ScalarWordEdge, 1}, null, {flat_indices: @flat_indices@, location: @location@});
+        && shader_package_matches(&asset, pin, receipt.data, receipt.length, code.data, code.length, stage, {ScalarWordEdge, ScalarWordEdge, 1}, null, {flat_indices: @flat_indices@, location: @location@, ..default});
 }
 
 fn create_stage(device: VkDeviceHandle*, code: ByteBuffer*, module: VkShaderModuleHandle**): bool {

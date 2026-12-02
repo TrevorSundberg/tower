@@ -51,7 +51,7 @@ fn run(instance: VkInstanceHandle*, asset: VkGpuAsset*): bool {
     if !vk_acquire_primary(ctx.device, memory.family, ResetCommandBuffer, {create: "create compute pool", allocate: "allocate commands"}, &ctx.primary) {
         return false;
     }
-    var frame: VkGpuFrame = {device: &ctx, assets: asset, asset_count: 1, script: capture, frame_failure: failed, ..default};
+    var frame: VkGpuFrame = {device: &ctx, assets: asset, asset_count: asset == null ? 0 : 1, script: capture, frame_failure: failed, ..default};
     recording = &frame;
     defer recording = null;
     return vk_gpu_run_commands(&frame);

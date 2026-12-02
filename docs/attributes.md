@@ -155,3 +155,30 @@ includes the consumer, the graphics catalog and its recording providers.
 The archive SHA-256 is `17b1353b94970208bdf9d78a02ab156197a572d92f7abc2d17946e6d57d9441d`.
 Run `sha256sum --check SHA256SUMS` in the extracted directory. Its README
 gives a recording example and the LLVM 19.1 dependency.
+
+## Static target artifacts
+
+In native application compilation, `[target_artifact(kind, bytes)]` on a
+defined, parameterless selector requests an artifact of the declaration it
+returns. `bytes` is a reference to an external `fn(usize*): u8*` that the
+compiler defines in the application image. The artifact and CPU call can
+use the same module-qualified function value. Import `library.target_artifact`
+for the nominal protocol. Each accessor has one producer.
+
+`TargetArtifactKind.WordComputeShader` accepts the scalar Vulkan word kernel
+on x86-64 Linux GNU. Select the catalog and Vulkan provider with the ordinary
+application flags and pass the SPIRV-Tools root with `--shader-tools`.
+The artifact consumer can use the configured provider without importing its
+host implementation into the same object. Dependencies include the source
+closure, catalog, selected provider and shader tools. The module depfile
+tracks source files, including unselected declarations in those files.
+[Native application, build and readback](../scaffolding/examples/shader_compute/native_vulkan/README.md)
+
+An indexed Vulkan compute selector can return an exported `fn(u32*): void`.
+Import `library.graphics.indexed_word_artifact` and annotate the selector
+with `[indexed_word_artifact(storage(), linked_words_bytes)]`. The first
+argument is a known `IndexedWordStorage` value. The checked attribute holds
+its two u32 coordinates and the bound byte accessor. The indexed emitter
+uses those coordinates to decorate the storage buffer. The application
+can call the same layout function when it binds the buffer.
+[Indexed application and packet checks](../scaffolding/examples/shader_compute/indexed/README.md#run-the-indexed-application-with-resident-vulkan-code-on-linux)

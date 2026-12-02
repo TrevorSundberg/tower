@@ -1,0 +1,48 @@
+import tower;
+import host.driver_files;
+import library.bytes;
+
+extern fn getenv(name: u8*): u8*;
+extern fn exit(code: i32): void;
+
+var Indices: usize = 3;
+var Side: usize = 4;
+var Instances: usize = Side * Side;
+var FrameSide: usize = 16;
+struct Observation { x: u32; y: u32; z: u32; w: u32; flat: u32; }
+
+fn reference(): bool {
+    var edit = getenv("EDIT") != null;
+    var flip = getenv("FLIP_Y") != null;
+    // Half-step lattice from -1 through 1.5. Independent IEEE binary32 words.
+    var halves: u32[6] = {3212836864, 3204448256, 0, 1056964608, 1065353216, 1069547520};
+    var words: Observation[Instances * Indices];
+    var pixels: u32[FrameSide * FrameSide];
+    for (var p: usize = 0; p < sizeof(decltype(pixels)) / sizeof(u32); p++) { pixels[p] = 4281541137; }
+    for (var row: usize = 0; row < Side; row++) {
+        for (var column: usize = 0; column < Side; column++) {
+            var instance = row * Side + column;
+            var col = edit ? column % 2 : column;
+            for (var index: usize = 0; index < Indices; index++) {
+                var y = halves[row + (index == 1 ? 2 : 0)];
+                words[instance * Indices + index] = {
+                    x: halves[col + (index == 2 ? 2 : 0)], y: flip ? y ^ 2147483648 : y,
+                    z: halves[2], w: halves[4], flat: convert(u32, instance)};
+            }
+            // Positive-height Vulkan viewport, pixel centers, top-left fill.
+            var edge = FrameSide / 2;
+            for (var y: usize = 0; y < edge; y++) {
+                for (var x: usize = 0; x + y + 1 < edge; x++) {
+                    var px = col * FrameSide / Side + x;
+                    var py = row * FrameSide / Side + y;
+                    if px < FrameSide && py < FrameSide {
+                        pixels[py * FrameSide + px] = 4278190080 | (convert(u32, instance) * 2365747 + 5942056);
+                    }
+                }
+            }
+        }
+    }
+    return driver_write_file("oracle.words", bits(u8*, &words), sizeof(decltype(words)))
+        && driver_write_file("oracle.rgba", bits(u8*, &pixels), sizeof(decltype(pixels)));
+}
+exit(reference() ? 0 : 1);

@@ -1,5 +1,6 @@
 import tower;
 import .gpu;
+import .shader_code;
 import .graphics_shader_input;
 
 // Preserve the Vulkan public spelling of the portable input descriptor.
@@ -8,3 +9,13 @@ var VkGraphicsShaderInput: type = GpuGraphicsShaderInput;
 // Borrows the descriptor, code and entry string only through return. The
 // returned shader belongs to the current frame and can serve multiple pipelines.
 extern fn vk_gpu_shader_memory(frame: GpuFrame*, input: VkGraphicsShaderInput*): GpuShader*;
+
+// The scalar word package has a 1x1x1 workgroup and one read/write u32
+// storage binding at group 0, binding 0. The caller verifies its compiler
+// receipt before installation. The code borrow ends when this call returns.
+extern fn vk_gpu_word_shader_memory(frame: GpuFrame*, code: VulkanSpirvCode*): GpuShader*;
+
+// The caller verifies the compute receipt against this same code and storage
+// layout. Vulkan consumes the borrowed bytes synchronously. The frame owns
+// the resulting module and a copy of the coordinates through completion.
+extern fn vk_gpu_indexed_shader_memory(frame: GpuFrame*, input: VulkanIndexedWordShader*): GpuShader*;

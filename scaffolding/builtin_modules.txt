@@ -27,6 +27,7 @@ library/graphics/d3d12/gpu_commands.tower
 library/graphics/d3d12/raw_commands.tower
 library/graphics/draw_arguments.tower
 library/graphics/flat_location.tower
+library/graphics/fragment_color.tower
 library/graphics/gpu.tower
 library/graphics/gpu_readback.tower
 library/graphics/graphics_shader_input.tower
@@ -49,9 +50,11 @@ library/graphics/vulkan/readback_abi.tower
 library/graphics/vulkan/shader_module.tower
 library/graphics/vulkan/shader_module_types.tower
 library/graphics/vulkan/upload_types.tower
+library/graphics/vulkan/word_shader.tower
 library/graphics/webgpu/gpu_commands.tower
 library/graphics/webgpu/memory_shader.tower
 library/graphics/webgpu/raw_commands.tower
+library/graphics/indexed_word_artifact.tower
 library/graphics/word_grid.tower
 library/graphics/webgpu/raw_device.tower
 library/gzip.tower
@@ -65,6 +68,7 @@ library/script_watch.tower
 library/sha256.tower
 library/stack.tower
 library/storage.tower
+library/target_artifact.tower
 library/temporal_file.tower
 library/temporal_file_pair.tower
 library/temporal_guest.tower

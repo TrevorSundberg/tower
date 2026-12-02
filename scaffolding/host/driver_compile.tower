@@ -15,6 +15,7 @@ import driver_link;
 import driver_depfile;
 import script_package;
 import driver_shader_package;
+import driver_static_artifact;
 import driver_spirv;
 import .backend.spirv_compute;
 import driver_paths;
@@ -429,6 +430,10 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
     if !backend_retain_ir(state.backend, retain_ir) {
         driver_error("Cannot configure backend IR retention after lowering", ""); return 1;
     }
+    var requested = false;
+    if !driver_static_artifacts(state.request, program, state.backend, &requested) { return 1; }
+    if options.providers != null && !requested && !driver_provider_loaded(state.request) { return 1; }
+    if options.shader_tools != null && !requested { driver_error("--shader-tools requires a shader request", ""); return 1; }
     if !backend_lower(state.backend, program.root, program.functions.data, program.functions.length, state.width, options.library) {
         driver_backend_failed(state);
         return 1;
@@ -604,12 +609,12 @@ fn driver_compile_run(state: DriverCompilation*): i32 {
         if !driver_compile_program(state) {
             return 1;
         }
-        if options.providers != null && !driver_provider_loaded(state.request) { return 1; }
         var textual = driver_same(options.emit, "foundation") || driver_same(options.emit, "script-foundation") || driver_same(options.emit, "bytecode")
         || driver_same(options.emit, "c") || driver_same(options.emit, "brightscript");
         if !textual && !options.interpret {
             return driver_compile_object(state, started, null);
         }
+        if options.providers != null && !driver_provider_loaded(state.request) { return 1; }
     }
     if driver_same(options.emit, "foundation") || driver_same(options.emit, "script-foundation") || driver_same(options.emit, "bytecode")
     || driver_same(options.emit, "c") || driver_same(options.emit, "brightscript") {

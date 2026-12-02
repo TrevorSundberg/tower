@@ -1,22 +1,15 @@
 import tower;
 import host.driver_files;
+import examples.shader_package.embed_payload;
 import compiler.host_text;
 import library.bytes;
 import library.bytes_types;
 import library.graphics.shader_package;
 import library.graphics.word_grid;
 
-extern fn memcmp(a: u8*, b: u8*, size: usize): i32;
-
-// This fixture has a fixed entry contract. Recover the type from the compiler's
-// receipt and the actual bytes before making either available to the guest.
-fn matches(receipt: ByteBuffer*, code: ByteBuffer*, format: ShaderArtifact, target: u8*): bool {
+fn matches(receipt: ByteBuffer*, code: ByteBuffer*, layout: IndexedWordStorage*, format: ShaderArtifact, target: u8*): bool {
     var asset: ShaderAsset = {target: target, format: format, module: "words", entry: "scatter_words"};
-    var layout: IndexedWordStorage = {group: 3, binding: 23};
-    var canonical: ByteBuffer = default;
-    defer bytes_dispose(&canonical);
-    return shader_storage_manifest(&canonical, &asset, code.data, code.length, &layout)
-        && receipt.length == canonical.length && memcmp(receipt.data, canonical.data, receipt.length) == 0;
+    return package_receipt_matches(receipt, code, &asset, WordShaderStage.Compute, layout, default);
 }
 
 extern fn puts(text: u8*): i32;
@@ -34,24 +27,32 @@ fn embed(artifact: u8*, manifest: u8*, output: u8*): i32 {
     if !driver_read_file(artifact, &code) || !driver_read_file(manifest, &receipt) {
         puts("cannot read indexed shader package"); return 1;
     }
-    var kind: u8* = null;
-    var getter: u8* = null;
-    if matches(&receipt, &code, ShaderArtifact.BrowserWgsl, "wasm32-unknown-unknown") {
-        kind = "BrowserWgslCode"; getter = "browser_words";
+    var layout: IndexedWordStorage = {group: 3, binding: 23};
+    var coordinates = getenv("INDEXED_STORAGE");
+    if coordinates != null && (!shader_coordinate(&coordinates, *":", &layout.group) || !shader_coordinate(&coordinates, 0, &layout.binding)) {
+        puts("expected INDEXED_STORAGE group:binding"); return 2;
     }
-    if matches(&receipt, &code, ShaderArtifact.VulkanSpirv, "x86_64-pc-linux-gnu") {
-        kind = "VulkanSpirvCode"; getter = "vulkan_words";
+    var spirv = matches(&receipt, &code, &layout, ShaderArtifact.VulkanSpirv, "x86_64-pc-linux-gnu");
+    if !spirv && !matches(&receipt, &code, &layout, ShaderArtifact.BrowserWgsl, "wasm32-unknown-unknown") {
+        puts("incompatible indexed shader receipt or bytes"); return 1;
     }
-    if kind == null { puts("incompatible indexed shader receipt or bytes"); return 1; }
-    var ok = shader_field(&module, "import tower;\nimport library.graphics.shader_code;\nvar payload: u8[")
-        && host_json_unsigned(&module, convert(u64, code.length)) && shader_field(&module, "] = {");
-    for (var i: usize = 0; ok && i < code.length; i++) {
-        ok = (i == 0 || bytes_push(&module, *",")) && host_json_unsigned(&module, convert(u64, code.data[i]));
+    var native = getenv("NATIVE_ELF");
+    if native != null && native[0] != 0 {
+        if !spirv { puts("native indexed shader requires Linux Vulkan SPIR-V"); return 1; }
+        var linked = shader_field(&module, "import tower;\nimport library.graphics.word_grid;\nvar words_storage: IndexedWordStorage = {group: ")
+            && shader_coordinate_text(&module, layout.group) && shader_field(&module, ", binding: ")
+            && shader_coordinate_text(&module, layout.binding) && shader_field(&module, "};\nvar words_bytes: usize = ")
+            && host_json_unsigned(&module, convert(u64, code.length)) && shader_field(&module, ";\n");
+        if !linked || !driver_write_file(output, module.data, module.length) { puts("cannot write indexed layout"); return 1; }
+        return 0;
     }
-    ok &&= shader_field(&module, "};\nvar descriptor: ") && shader_field(&module, kind)
-        && shader_field(&module, " = {data: &payload[0], size: sizeof(decltype(payload))};\nexport fn ")
-        && shader_field(&module, getter) && shader_field(&module, "(): ") && shader_field(&module, kind)
-        && shader_field(&module, "* { return &descriptor; }\n");
+    var ok = shader_field(&module, "import tower;\nimport library.graphics.shader_code;\n")
+        && embed_payload(&module, &code, spirv);
+    if spirv {
+        ok &&= shader_field(&module, "var descriptor: VulkanSpirvCode = {data: bits(u8*, &payload[0]), size: sizeof(decltype(payload))};\nexport fn vulkan_words(): VulkanSpirvCode* { return &descriptor; }\n");
+    } else {
+        ok &&= shader_field(&module, "var descriptor: BrowserWgslCode = {data: &payload[0], size: sizeof(decltype(payload))};\nexport fn browser_words(): BrowserWgslCode* { return &descriptor; }\n");
+    }
     if !ok || !driver_write_file(output, module.data, module.length) { puts("cannot write shader module"); return 1; }
     return 0;
 }
