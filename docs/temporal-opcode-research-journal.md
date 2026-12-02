@@ -180787,3 +180787,98 @@ incorrect Wasm MIME each produced the expected assertion and exit 1 in all
 three source versions. The final fixture manifest and all asset digests were
 checked again. This changes the Node/Chromium verifier only. Native sanitizer
 coverage and other Jenkins stages belong to their respective assignments.
+
+### The mixed sRGB blue byte on the RTX 4070 Ti
+
+Tower rendering assignment `17983fd3-e0fe-4593-89f2-7e155b07a724` asked
+whether the sampled fragment produced a different linear word, or whether the
+same word gave different stored bytes through the resident and direct WebGPU
+paths. PR 46 at `e1d522c5fc9b5adfcc8102cd92dccad4809e4d36` and qualification
+`f08a594f7f6965eb96f6efe93531d8af6d16b927` have tree
+`43985b0d5816818760bb3fd4deb2ca79d5ac96c5`. The latter has parent
+`cc9b4ca84b3ebbfc1bf4a11ee7af8d9b683f0a50`. The mixed archive from
+`e5317876-5ab6-4d2e-a77a-7f08fd9fd595` verified SHA-256
+`31882111046423d081151073d65bf8369db58fc4471e73764792c40b6355fa01`
+and all 208 entries in its checksum file. The checked color compiler archive
+from `0b5e5d3c-af3c-4f33-8eca-a78238e1a37b` verified
+`2ee65ff63507af0e3749338625cc77b45591a6632dd8dd929ca41841a9528bdb`
+and all 669 entries. Its sealed Linux driver at PR 44
+`a9b48768c35f81cb4d9d80560c61e18d5836d407` emitted the two diagnostic
+WGSL payloads from ordinary Tower fragments. An initial build diagnosed a
+missing entry return. Both entries now return explicitly.
+
+The retained mixed observation check passed with the two recorded observer
+exits of 1. Both launches and uniforms have one blue mismatch per sRGB image,
+at raw offset 22 for RGBA, 20 for BGRA, and opaque RGBA offset 22 for both.
+The original linear packets match PR 23. The sealed original guest, original
+group 0 and original shader then drew into a 4×2 rgba32float texture. The
+diagnostic changed the target and pipeline format at WebIDL and replaced the
+incompatible copy to the canvas with a texture-to-buffer copy. Default views,
+one sample, no blend, 256 bytes per staging row. The sampled volume remained
+2×2×2 linear RGBA8, with 8 bytes per uploaded row and two rows per image.
+At (1,1) the stock float words in RGBA order were
+`3e909091 3e008081 3eb2b2b3 3f800000`. The red edit produced
+`3ecccccd 3e008081 3eb2b2b3 3f800000`. The original CPU sum and 89/255
+both returned `3eb2b2b3`. Applying the ideal sRGB curve to that f32 gives
+159.4805637164 before rounding. Evaluating exact 89/255 gives 159.4805618523.
+Both predict 159.
+
+Chromium 159.0.8154.6 selected the nonfallback NVIDIA GeForce RTX 4070 Ti
+(0x2782, Vulkan, NVIDIA 595.99.02 / 595.99.2.0) on host 12, Ryzen 5 5600X.
+The comparison used one live page, device and queue under the host lock.
+Every draw had one submit, a resolved queue completion and a successful map.
+The adapter reported 8 color attachments and 128 color-attachment bytes per
+sample. The requested device reported 8 and 32. The trace records the full
+feature and limit dictionaries. They expose no numeric sRGB conversion
+precision or dithering setting for this run.
+
+The checked constant shader broadcast the four stock words over all eight
+pixels. The resident and direct WebGPU draws matched all 128 float bytes,
+and all 32 stored and 32 separately decoded opaque bytes on each 8-bit
+target. Linear RGBA was `48 20 59 ff` per pixel. Stored sRGB RGBA was
+`91 63 a0 ff` and BGRA was `a0 63 91 ff`. Both opaque PNGs decoded to
+`91 63 a0 ff`. Both paths used the same vertex and checked fragment payloads,
+no bindings, auto layout, triangle-list, default texture views and 4×2
+one-sample targets (usage 17). The opaque canvas used the matching base
+format and usage 18. The direct arm constructed its own pipeline, pass,
+texture, copy and canvas on the provider's actual device. A development
+observer mistakenly compared canvas configuration for the float control,
+which has no presented image. The final observer compares float storage and
+checks the configured canvas and decoded PNG for every 8-bit arm.
+
+Selected lanes from the boundary fragment are below. Both paths, both rows
+and both sRGB attachment orders agreed after decoding. The ideal column is
+the original transfer/quantization function applied to the **measured f32**.
+
+| Linear word | Ideal encoded value × 255 | Ideal byte | Stored logical byte |
+| --- | ---: | ---: | ---: |
+| `3eb18332` | 159.000002 | 159 | 159 |
+| `3eb27fbc` | 159.399997 | 159 | 159 |
+| `3eb29f5c` | 159.449997 | 159 | 160 |
+| `3eb2ac04` | 159.470001 | 159 | 160 |
+| `3eb2b2b3` | 159.480564 | 159 | 160 |
+| `3eb2b8ac` | 159.490002 | 159 | 160 |
+| `3eb2bf00` | 159.500001 | 160 | 160 |
+| `3eb2bf01` | 159.500007 | 160 | 160 |
+| `3eb2c554` | 159.510000 | 160 | 160 |
+| `3eb2fe50` | 159.599999 | 160 | 160 |
+| `3eb3fc15` | 160.000002 | 160 | 160 |
+
+The discrepancy is reproducible with a float constant through the direct
+WebGPU sRGB attachment path. The sampled blue and the CPU control agree,
+and presentation preserves the stored byte. The constant showed no spatial
+variation over this 4×2 surface. These observations localize the difference
+to fixed-format output on this browser, backend and driver. They do not
+distinguish a transfer approximation from internal quantization or establish a
+universal threshold. The original Tower ideal-byte check still fails. No
+provider correction or sRGB performance result follows from this experiment.
+Source and library behavior are unchanged. The added Tower probes run as
+checked shaders or Wasm. Native thread/memory sanitizers do not instrument
+this WebGPU device path. No baseline matrix or performance comparison was run.
+
+The raw packet contains both sealed inputs, actual shader/guest bytes, mapped
+buffers, PNGs, descriptors, comparison output, original failure logs and file
+hashes. The full stock and edited float buffers hash to
+`cf9778bd46d4294011e340fe82df3098a224634258b946c8b054191f0b4d6be2` and
+`0ce2924001349fa88eede78ee802d010e097724db95a022ba8d7e3fdd6e62f70`.
+See the [build and comparison commands](../scaffolding/tests/webgpu/srgb_attachment.md).
