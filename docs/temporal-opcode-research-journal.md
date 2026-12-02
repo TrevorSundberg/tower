@@ -180719,3 +180719,25 @@ numeric initializer with the shader package imported, while 1,024 and 8,192
 elements produced a compile-time storage capture diagnostic at Sha256DigestBytes.
 The guarded UTF-8 text path worked for their test. That compiler observation
 is from Draw and remains unverified here.
+
+### Optional guest execution for the three Linux TSan fixtures
+
+The President reported that Jenkins PR builds 48 and 50 each passed 90 native
+tests and reached the same pre-main TSan assertion as main build 234. Build
+48 stopped in the ECS page reuse executable and build 50 in the worker overlap
+executable. The President is qualifying a guest on the Jenkins executor.
+
+The Linux core lane can now take a single executable in TOWER_TSAN_RUNNER.
+Only the three thread-sanitized fixture invocations use it. A manager-side
+shell dispatch check used stand-ins at paths containing spaces. Direct TSan,
+configured TSan and ASan passed the exact call-order and argument assertions.
+The configured helper inherited halt_on_error=1. Exits 66, 77 and 139 from
+the second fixture stopped the lane with the same status after one attempt.
+A missing executable exited 127. These checks measured transport behavior
+only. Production fixture execution and elapsed time with the guest remain open.
+
+The retained full browser case lists from worker 9e42df1f contain passes for
+all five cases that failed on Jenkins 222, including both Base64 reactor
+variants on each viewport and the desktop retired compute readback. Those
+runs used frozen site 2fd4775c. The current-main full release remains with
+worker f1ca97c0 and the production executor qualification with repair a646a560.
