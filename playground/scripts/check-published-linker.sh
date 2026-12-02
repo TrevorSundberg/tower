@@ -31,7 +31,8 @@ gzip -dc "$TOWER_CROSS_BUILD/tower-cross.wasm.gz" > "$cross"
   cd "$TOWER_CROSS_BUILD"
   sha256sum tower-cross.wasm.gz browser-wasi-llvm/tower-cross.wasm targets/*
 ) > "$out/release-inputs.sha256"
-sha256sum "$TOWER_TEST_WASM" > "$out/test-reactor.sha256"
+reactor_sha=$(sha256sum < "$TOWER_TEST_WASM")
+printf '%s  tower.wasm\n' "${reactor_sha%% *}" > "$out/test-reactor.sha256"
 node --version
 # loadLLVM honors TOWER_TEST_LLVM_WASM in normal tests. Here it must load the
 # decompressed release bytes in TOWER_CROSS_BUILD, even on a warm release job.
@@ -52,4 +53,5 @@ git rev-parse HEAD > "$images/source-revision"
 echo "$pin" > "$images/release-revision"
 cp "$out/"{release-inputs,test-reactor}.sha256 "$images/"
 (cd "$images" && sha256sum *.wasm *.exe *.elf *.macho *revision *inputs.sha256 test-reactor.sha256 > SHA256SUMS && sha256sum --check SHA256SUMS)
-tar -czf "$out/published-target-executables.tar.gz" -C "$images" .
+tar --sort=name --mtime=@0 --owner=0 --group=0 -czf "$out/published-target-executables.tar.gz.tmp" -C "$images" .
+mv "$out/published-target-executables.tar.gz.tmp" "$out/published-target-executables.tar.gz"

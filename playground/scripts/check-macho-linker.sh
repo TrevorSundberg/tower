@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Linux Jenkins build side of macho_linker.yml. Use an exclusive checkout.
 set -euo pipefail
-if [[ $# != 1 && ( $# != 2 || $2 != --smoke ) ]]; then
-  echo "Usage: $0 NEW_OUTPUT_DIRECTORY [--smoke]" >&2
+if [[ $# != 1 && ( $# != 2 || ( $2 != --smoke && $2 != --use-built-cli ) ) ]]; then
+  echo "Usage: $0 NEW_OUTPUT_DIRECTORY [--smoke | --use-built-cli]" >&2
   exit 2
 fi
 out=$(realpath -m "$1")
@@ -48,7 +48,8 @@ check_image() {
 archive() {
   cp "$out/inputs.sha256" "$images/inputs.sha256"
   (cd "$images" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS && sha256sum --check SHA256SUMS)
-  tar -czf "$out/$1.tar.gz" -C "$images" .
+  tar --sort=name --mtime=@0 --owner=0 --group=0 -czf "$out/$1.tar.gz.tmp" -C "$images" .
+  mv "$out/$1.tar.gz.tmp" "$out/$1.tar.gz"
 }
 for cpu in x64 arm64; do
   arch=x86_64
@@ -68,7 +69,7 @@ for cpu in x64 arm64; do
     "$bootstrap" scaffolding/tests/macho_link_library.tower --library --target "$triple" "${flags[@]}" -o "$case_dir/library.o"
     "$bin/llvm-ar" --format=darwin rcs "$case_dir/library.a" "$case_dir/library.o"
     inputs=("$case_dir/program.o" "$runtime" "$case_dir/library.a" scaffolding/targets/libSystem.tbd "$host/imports.tbd")
-    sha256sum "${inputs[@]}" >> "$out/inputs.sha256"
+    sha256sum "${inputs[@]}" | sed "s|  .*/host/|  host/|" >> "$out/inputs.sha256"
     "$driver" "$dest/tower-$mode" "$cpu" 4 --checks "${inputs[@]}" | tee "$case_dir/tower.log"
     grep -Fx 'Mach-O archives, workers, overlap, cancellation, signatures and failures passed' "$case_dir/tower.log"
     "$bin/ld64.lld" -arch "$arch" -platform_version macos 11.0 11.0 -e _main "${inputs[@]}" -o "$dest/reference-$mode"
@@ -78,10 +79,12 @@ for cpu in x64 arm64; do
   done
 done
 
-export TOWER_NATIVE_BUILD="${TOWER_NATIVE_BUILD:-$out/native}"
-TOWER_BUILD_JOBS="${TOWER_BUILD_JOBS:-3}" bash playground/scripts/build-native.sh
+if [[ ${2:-} != --use-built-cli ]]; then
+  export TOWER_NATIVE_BUILD="${TOWER_NATIVE_BUILD:-$out/native}"
+  TOWER_BUILD_JOBS="${TOWER_BUILD_JOBS:-3}" bash playground/scripts/build-native.sh
+fi
 cli=$repo/build/native/towerc
-sha256sum "$cli" >> "$out/inputs.sha256"
+sha256sum build/native/towerc >> "$out/inputs.sha256"
 dest=$images/cli-executables
 mkdir "$dest"
 for mode in raw optimized; do

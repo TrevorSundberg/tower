@@ -180780,3 +180780,23 @@ Missing LLVM, a missing current reactor, a repository missing the pin and
 an existing output directory all produced nonzero exits. Host 4 ran the
 Linux commands. Jenkins integration, macOS signature verification and native
 Mac/Windows execution have separate receipts.
+
+### Linux release handoff for the two linker consumers
+
+Assignment `ad385f74-1021-56a5-8a64-246fb87d755e` from the distributed compiler
+manager builds on PR 16 at `4559de14` and public source `d50355bed`.
+Host 11 verified the required bundle and both retained consumer archives
+against their input receipt. The expected image hashes in
+`playground/tests/fixtures/linker_handoff` are the 14 and 12 image entries
+from those archives. Each includes the independently linked or emitted bytes
+that the corresponding native execution job receives.
+
+The full recipe uses the current native lane's installed CLI, checked against
+the native build tree, and the current portable reactor from the IDE build.
+It samples that reactor before the IDE fixtures and passes both digests to
+the release command. The pinned cross emitter and its target inputs are
+separate from the current emitter exercised later by the full Node suite.
+Linux validates both extracted manifests and their image controls in private
+staging, then renames the directory containing both archives and sidecars.
+The Docker build needs LLD 19 for the reference links. This change concerns
+release orchestration and consumes the existing compiler and assertion code.
