@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Run after the ordinary native driver build, using that checkout's compiler.
+set -euo pipefail
+repo=$(cd "$(dirname "$0")/../.." && pwd)
+cd "$repo"
+revision=$(git rev-parse --verify HEAD)
+if [[ ${REVISION:-$revision} != "$revision" ]]; then
+  echo "Requested revision $REVISION differs from checkout $revision" >&2
+  exit 1
+fi
+printf 'Decimal and TextMate checks for %s\n' "$revision"
+native=${TOWER_NATIVE_BUILD:-$HOME/.cache/tower/native}
+cmake --build "$native" --target tower-selected-test-count tower-guest-native-test --parallel "${TOWER_BUILD_JOBS:-4}"
+# Each registration checks the compiler's exact terminal count. Select each
+# name separately so a missing registration fails even when its siblings exist.
+for group in float-text float-text-direct float-text-round-trips float-text-round-trips-direct; do
+  for jobs in 1 4; do
+    ctest --test-dir "$native" --no-tests=error --output-on-failure -R "^tower-selected-${group}-jobs-${jobs}$"
+  done
+done
+(
+  if [[ -n ${TOWER_EDITOR_NODE_BIN:-} ]]; then export PATH="$TOWER_EDITOR_NODE_BIN:$PATH"; fi
+  version=$(node --version)
+  if [[ $version != v22.* ]]; then
+    echo "Editor grammar checks require Node 22, found $version. Set TOWER_EDITOR_NODE_BIN to its bin directory." >&2
+    exit 1
+  fi
+  npm ci --prefix editors/tower
+  npm test --prefix editors/tower
+)

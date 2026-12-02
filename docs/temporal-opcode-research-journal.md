@@ -182524,3 +182524,38 @@ The submitted width-four binary repeated the full 118-file oracle in 63.45 s
 wall, 229.14 s user and 13.47 s system with 3,449,064 KiB sampled peak
 family RSS. The assignment packet contains the full commands, inputs, logs,
 per-sample RSS and failure artifacts for independent review.
+### Linux decimal, TextMate and hosted ELF checks on Jenkins
+
+Assignment `9722fe88` applies the five release files from `24cd9c7a` to
+published `c42c6cf4`. Slot 4's `2ca4c951` packet (SHA-256
+`87ccb8701d37bcc463461ca5a27f5cf7cd6828d5863e93bc5438dbd08529f0d5`)
+records eight distinct decimal CTest passes, both Node 22 grammar fixtures,
+eight ELF images matching the reference and both expected output lines from
+each of four native x64 executions. Its producer archive has SHA-256
+`e5453128d83b42adedb3d56287cdbdd452134bba1ef025bfacc39cbae4bb08f3`.
+On that worker, the default Bash readability check failed under PRoot.
+The successful link used Bash 5.1 with the same SDK and scripts.
+
+The full Linux command runs these checks after the timed core gate. Its
+native lane configures the driver tests, and the release step builds the two
+decimal helpers in that same tree. The Docker image supplies Node 22, LLD 19
+and the AArch64 cross sysroot. The prior archive identifies the detached
+producer. Checkout qualification requires a fresh archive at the PR SHA.
+Native arm64 consumption and the normal Jenkins PR verdict remain open.
+
+#### Arm64 startup files in the Linux release image
+
+The hosted ELF link step opens Scrt1.o, crti.o and crtn.o in the arm64
+sysroot. The Ubuntu 24.04 image installs packages with recommendations
+disabled. Its cross-compiler lists the arm64 libc development package as a
+recommendation. The image now requests that package explicitly.
+[Ubuntu cross-compiler package metadata](https://packages.ubuntu.com/en/noble/gcc-aarch64-linux-gnu).
+
+The slot 4 SDK already contained the startup files. At PR revision
+`80bcd841` all eight images matched the prior reference byte for byte,
+and the four native x64 programs printed the expected output. The first
+PRoot run stopped on Bash's x64 startup-file readability test. The repeat
+using the same SDK and Bash 5.1 passed. These runs establish the worker
+result. A clean Ubuntu image run and native arm64 execution remain open.
+This change affects image provisioning. The compiler and test scripts
+retain the reviewed Git blobs.
