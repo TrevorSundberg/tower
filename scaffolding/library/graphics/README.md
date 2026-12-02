@@ -221,3 +221,11 @@ is `webgpu_browser`. A native library or browser host must implement the
 resulting externs. Provider selection establishes the call ABI at compile
 time. Device creation and on-device checks remain the backend owner's
 responsibility. See the [target provider catalog contract](../../../docs/attributes.md#target-provider-catalogs).
+
+## Releasing rendering changes
+
+Start from current `origin/main`, preserve outstanding worker commits and evidence, and validate the change with the affected provider. Fetch again before publication. If main advanced, reconcile the concurrent changes and recheck the affected inputs. Commit the reviewed changes and push directly to `main` with a normal fast-forward push. Follow the [repository workflow](../../../AGENTS.md#workflow-and-evidence).
+
+Record the pushed SHA and its Jenkins main build. For a Playground release, verify that the successful build, archived site checksum and [hosted receipt](https://tower-lang.org/kinmen-build.json) agree on the revision and archive digest. [Playground publication checks](../../../playground/README.md#checks)
+
+The December 2 PR migration is complete. Use the [final integration ledger](../../../docs/evidence/direct_main_20261202.tsv) to find each original PR and its landing commit. The [rendering inventory](../../../docs/evidence/rendering_integration_20261202.tsv) preserves the earlier review assignments and their status at `9e74ffbf`.
