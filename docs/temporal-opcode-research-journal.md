@@ -184700,3 +184700,51 @@ stock trace interleaved Wine diagnostics with guest stdout. Separate streams
 retained both records. A build-directory comparison exposed the MinGW
 archive name in COFF symbols. Giving dlltool a stable local archive name and
 temporary prefix reproduced the second-directory PE.
+### Native Intel D3D12 shader input control
+
+Rendering assignment `a683430a-d9ca-55e9-afa6-ae43aa677438` tested the PR 28
+comparison executable against saved native Intel captures from PR 52
+(`64b96bfaaf270cd98c9c612e0ef727ec7a7b5e99`, evidence
+`7c734fc5cbe1453f0ebd3fd0901e373fe738ea1b`, receipt
+`141b11c2-0c48-5fee-a01c-adb41f89f792`). The checkout was
+`c42c6cf4feef9d5e31d687b5c16eabfcdc84de90`. The 49,374-byte control archive
+from `8dce7a57f9a70f207ab629afbd0fc9c41a0d934b` had SHA-256
+`57a7c6f43b249f5dc9af0dd6062820b9439e4ac87500881b185fa26d5f0744c1`.
+All four entries in its SHA256SUMS verified. Both shader stages matched
+the corresponding embedded PE byte spans for each variant.
+
+For each case, start with a fresh directory containing
+`perspective_memory.exe`, `vertex.cso`, and the variant's fragment copied as
+`fragment.cso`. Set `TOWER_D3D12_ADAPTER=hardware` and use
+`TOWER_D3D12_PERSPECTIVE=original` for stock or `three_quarters` for edited.
+Run `.\perspective_memory.exe` once per directory with
+`TOWER_D3D12_INPUT=file_first` or `memory_first`. Compare all 8,192 bytes of
+`d3d12_sample.rgba` per variant against each other and the retained captures.
+
+The selected hardware was Intel(R) Graphics PCI 8086:7D67, driver
+32.0.101.9175, DXGI flags 0 and LUID 0/56431. All four runs exited 0,
+completed fence 1 and reported 2,048 matched RGBA8 pixels. The file,
+host-memory and embedded captures were byte-identical per variant.
+Stock and restored hash to
+`b612a59bbe15625b8831926db93823e517f118a2dac45e64e3b1f2ceeb9c47ed`.
+Edited hashes to
+`e913ff315a3419bcfed217394af541d5bd6400fe68668b04370896a1120a185d`.
+
+The RTX references differ at six stock bytes and four edited bytes. Each
+difference increases the Intel red channel by one. Exact RTX reference
+acceptance therefore fails on this Intel driver. The reported nearest-red
+CPU reference hash matches stock and restored. The manager subsequently verified the edited CPU reference as recorded below. The prior embedded captures were reused.
+
+The [raw evidence ZIP](evidence/d3d12-intel-input-control-a683430a.zip)
+contains the four runs, reference captures, executable and DXIL inputs,
+logs, zero-based mismatch offsets and byte values in comparison.json,
+and SHA256SUMS. The archive SHA-256 is
+`6e442b0a91708717037668155baa20f5a6c87080e6f0cc0c9eb728328e431f09`.
+
+#### Independent CPU reference for the embedded D3D12 stages
+
+The rendering manager verified all 140 checksums in the Linux handoff for assignment `ac509b2e-117e-485f-9cc1-ce0aa5ae506d` and all 53 in the Windows control archive for `a683430a-d9ca-55e9-afa6-ae43aa677438`. The Linux packet's SHA-256 is `2a5970ffbb4421a3262a5d4bb9cb05ffe7c5d04b2d579cbe16d521e8853787c0`. In each PR 52 executable the bounded `.towerVS` and `.towerPS` spans are in read-only PE sections. The 3,208-byte vertex stage is identical in all three. Scaling the fragment result by 0.75 changes the pixel stage from 2,812 to 2,836 bytes. Restoring the source reproduces the stock executable byte for byte. On the RTX 4070 Ti with NVIDIA 595.99.02 under Wine/vkd3d, the three complete frames matched their respective RTX controls. Linux ASan and bounds checks ran. TSan stopped during startup at the personality check.
+
+For the CPU comparison, the manager used the existing Tower functions `window_weights` and `perspective_ratio` from `scaffolding/examples/shader_vertex_color` at `64b96bfa`. The fixture uses a 64×32 RGBA8 target and the original second-vertex red value 0.5 in both variants. At each pixel center, clear uncovered pixels to `11 22 33 ff`. For a covered pixel take the ratio `n/d` returned by `perspective_ratio(b, c, sum, 2)`. Set the red byte to integer `(q*n + 2*d)/(4*d)`, green and blue to zero, and alpha to 255. Use `q=4` for stock and restored and `q=3` for the fragment edit. This keeps the scaling before the sole rounding operation. The manager compiled this reference with the checked-in Linux bootstrap for `wasm32-unknown-unknown`, one worker, and ran the exported function on the CPU.
+
+Direct `cmp` on the extracted files in the Windows archive found exact agreement over all 8,192 bytes for the two stock controls and the two edited controls, the three embedded readbacks, and their respective CPU images. The edited CPU SHA-256 is `e913ff315a3419bcfed217394af541d5bd6400fe68668b04370896a1120a185d`. The stock CPU SHA-256 is `b612a59bbe15625b8831926db93823e517f118a2dac45e64e3b1f2ceeb9c47ed`. These also match the earlier WARP reference digests recorded under “Native D3D12 perspective readback and shader package”. The identical Intel images across all three shader loading paths isolate the observed cross-adapter differences from the choice of shader loading path in this test. Their exact comparison against the RTX frames still fails at the six stock and four edited red bytes recorded above. This review reused the original captures and added no performance measurements.
