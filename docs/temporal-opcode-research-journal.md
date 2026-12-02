@@ -193500,3 +193500,71 @@ foreign declaration. Other expressions retain their ordinary evaluation.
 Replaying the real reactor then produced the key for `branch_effect` and
 rejected a mutable function-valued local, a vertex-shaped function and a
 request compiled without the WebGPU application profile.
+
+PR 120 head `0d99784586134dc58f1a07ee96019b5ebf6f6161` and PR 98
+head `e03345f54cfa5b87a91e90922d430d0b65b82786` were merged at
+`2e8be4bcceef4a5d5c7c0bd4bbc3f658fddf8df3`. The static prior art is PR
+111, head `ad392d31b5f4751fccc07deb9a6a66268fe34db4`, integration
+`216452d3ff50660818d8f526b41f51bffbb4a649`. Those branches and PRs were
+left intact. The PR 120 control build reproduced the release hashes of both
+editor bundles, graph and threaded graph Wasm and compressed LLVM. Its
+compiler, script inputs and editor were served locally on the same executor
+as the candidate. All eight prior static shader module hashes occur in the
+current package. The extra module came from concurrent main.
+
+With script recording off, the stock desktop and emulated Pixel 7 editor
+tests passed in Chromium headless shell 159.0.8154.6 on the same physical
+NVIDIA GeForce RTX 4060 Ti, Lovelace 0x2805, Vulkan driver 620.73.04.
+For each accepted dispatch the observer recorded queue completion before 16
+maps of 288 bytes each. The complete original, /32 and /9 outputs respectively
+hash to `0de2670c4ec9d3ff8a01b5a1d6830690139d96eb32a27118be243b1e54a99ac9`,
+`f460741ebf6f327c7ac34850ba481a11bb32d83ce672b5937147a20932818267` and
+`48821ef817888447399ab2ba4f069c830ae0f42dc514eac7a4e546455f9c2431`.
+Switching the call-site alias selected the relocated /32 producer while
+the original remained reachable. Removing its export reported
+`variants/relocated.tower` and submitted nothing. A second Execute mapped
+the accepted /32 pipeline. Repair, save and reopen mapped /9. The malformed
+source reported `controls.tower` byte 317. The incompatible function reported
+`live/choice.tower` byte 386. Both prior ZIPs mapped all three accepted
+buffers on this build. The dedicated example also passed cancellation, device
+refusal, restoration and teardown. Raw observations identify the instance,
+queue, pipeline, device and mapped bytes for each submission.
+
+The stock editor runs used `playwright test -c build/qualification/680f-pw.mjs
+--workers 1 --grep 'ordinary Execute replaces an editable compute import'`
+against the full local release. Twenty-two Node checks passed across projects,
+packaging, the indexed binding, shader-grid and resident handles. The build
+used `build-wasm.sh --with-llvm`, `build-threads.sh`, both paired LLVM
+reactors, compiler-project packaging, script-image generation and
+`TOWER_REQUIRE_THREADS=1 TOWER_REQUIRE_BACKENDS=1 npm run build --prefix playground`.
+
+On host 11 the experiment pinned one browser and its workers to CPUs 2–5 of
+an Intel Xeon E5-2676 v3 (12 cores, 24 logical CPUs, 2.40 GHz). Both
+executor timing locks were held. The native smoke process was stopped for
+the measurement and resumed afterwards. The GPU reported zero utilization
+before the run. Both fresh and retained sessions required the corresponding
+full mapped packet to pass. The four blocks were fresh, retained, retained,
+fresh with five executions per block. The retained comparison excludes the
+first, cold execution of each retained block. Times below are medians in ms.
+Lookup includes checked producer resolution and WGSL construction in the
+compiler export. Click-to-map includes the whole Execute up to the final
+mapped range. CPU time and sampled peak summed RSS include the browser
+process tree. Shared mappings can be counted more than once.
+
+| Application | Session | Samples | Lookup + WGSL | Worker to map | Click to map | CPU ms | Median peak RSS KiB | Maximum RSS KiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| PR 120 | Fresh | 10 | 254.09 | 1678.52 | 1718.64 | 3435 | 1651332 | 1734844 |
+| Bound | Fresh | 10 | 6.38 | 1422.64 | 1458.41 | 3230 | 1686710 | 1775736 |
+| PR 120 | Retained body edit | 8 | 11.33 | 64.24 | 67.11 | 485 | 1633074 | 1672668 |
+| Bound | Retained body edit | 8 | 7.33 | 65.13 | 67.03 | 480 | 1683538 | 1754224 |
+
+The PR 120 cold trace entered two compiler services with identical 2,381-byte
+application input. The bound cold trace entered the full application compiler
+once and then the indexed compiler with only the selected script. A retained
+body edit ran zero full application checks in both versions. Warm end-to-end
+time was effectively unchanged in this sample. PR 120's 96-builtin archive
+used 34,930,688 bytes of reactor linear capacity after producing WGSL. The
+bound stock 106-builtin archive used 41,156,608 bytes. Replaying the old
+request with the current libraries (preserving its original slot API) used
+41,091,072 bytes on the same compiler, within one 64 KiB page of the bound
+case. These capacities include the compiler heap and its high-water mark.
