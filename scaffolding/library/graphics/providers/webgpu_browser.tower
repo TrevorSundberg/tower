@@ -158,3 +158,9 @@ fn browser_submit(f: BrowserFrame*): void {
     browser_capture();
     free(f);
 }
+
+extern fn webgpu_device_shader_module(device: BrowserDevice*, data: u8*, size: usize): GpuShader*;
+
+export fn browser_frame_shader_module(handle: GpuFrame*, data: u8*, size: usize): GpuShader* {
+    return webgpu_device_shader_module(browser_frame(handle).device, data, size);
+}
