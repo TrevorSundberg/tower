@@ -194583,3 +194583,143 @@ native gates. Use the [SDK recipe](../scaffolding/examples/shader_compute/static
 on the five transferred inputs per case. Verify the signature, run from
 the empty working directory and retain device identity, command-buffer
 completion and all 304 guarded bytes per release/ASan run.
+### Offline outputs for Draw's paired-storage particle shader
+
+Draw requested a source-pinned shader pair for Windows checkouts in receipt `bbc07797-7db4-4e26-91d8-f8e139aec155`. The published `fed9d073` compiler kit runs on Linux x86-64. Rendering found no qualified Windows-host or portable compiler for both `WordStoragePair` outputs in the reviewed distributions at Tower `d0f9068166c3cb4052d58d263b2ac34989c8615a`. The [offline ZIP](../distributions/tower-particle-final-fed9d073-shaders.zip) carries the ordinary WGSL and SPIR-V and their compiler manifests from the retained structured-source replay. It is 9,025 bytes with SHA-256 `adc6c1e78ab3acb932ac908fc294c213fa720af754cf2e10c73e8d7cdb2f1904`.
+
+| File | SHA-256 |
+| --- | --- |
+| Draw source at `1af01d1635a23edc1ee268f2c86a701e63ff51d9` | `c612a1c8ff44e8e28b5a0b97a6e908a958e3eb8df83995e22b948a6a98af7f8d` |
+| Annotated compiler input `structured.tower` | `0ae0db3597f6e25289c0529ceef84a940b6e66fab1daf469459d9a589e07e63c` |
+| `structured.wgsl`, 3,031 bytes | `a37abdc9ffbb2788f0e51708d6f9219f0b319b979083b3fcc1f298fbb34cdc38` |
+| `structured.spv`, 3,864 bytes | `17660dec5a802bd9790c9dd4696383a5fa5659a35cda099a2be1d343c109e6bd` |
+
+Rendering reapplied the two source additions in the existing fixture and compared the result byte-for-byte with the recorded compiler input. Two ZIP assemblies with identical member order, modes and timestamps matched. Fresh extraction passed `sha256sum --strict -c SHA256SUMS`; all four emitted files also matched the pre-existing [fixture receipt](../scaffolding/examples/shader_compute/storage_pair/receipt.sha256). The [offline instructions](../scaffolding/examples/shader_compute/storage_pair/README.md#use-the-precompiled-draw-particle-shader) give the Windows archive check and the source acceptance rule. This packages previously qualified bytes. Draw retains source selection, compact projection and full-island qualification.
+### Original editable compute projects on the host 9 release build
+
+Rendering assignment `e31158a2-a6cb-4ed0-b761-e1dbfdb6580f` started at
+`0aa889b5fe41a90ffeaf7a63e1cbfe7d07d072bc`. The worker fetched each
+original head from Tower and checked its ancestry. The composition is
+`2e8be4bcceef4a5d5c7c0bd4bbc3f658fddf8df3`, integrated on main at
+`1570321adbada51b83f38c0e234d6344d2fd5edc`.
+
+| PR | Reviewed head | Behavior carried into main |
+| --- | --- | --- |
+| 71 | `650d871310d2aea54e324d5f31d57550a6a5ab72` | The dedicated dispatch-header editor owns a running application, device and pipeline slot. Its worker now uses the same checked producer binding as ordinary Execute. |
+| 98 | `e03345f54cfa5b87a91e90922d430d0b65b82786` | The regular editor supports explicit-selector ZIPs, including the guest's selector name and original library. The package and worker reconciliation at `9a485aafeb90126e0544a821793e0ad5b8070a1f` retained the prepared stock graphics and compute projects. |
+| 120 | `0d99784586134dc58f1a07ee96019b5ebf6f6161` | Profile-only saves use the application entry on first lookup and the checked selector owner on reuse. The new stock application's call-site key comes from the later implementation through `c5686db1d669b9246cc42392cec51a98f0e068ed`. Both earlier ZIP formats retain their own sources and request ABI. |
+
+The worker froze release inputs at `4cd25e6f6667edeb9f210e69dd0f3996d5af392b`
+after a journal and Metal handoff update. The checked-in bootstrap, LLVM
+gitlink `1e57ee22ca274b663eeb279fd86e7010a8441c99`, Debian LLVM 19.1.7,
+WASI SDK 34 and Node 24.22.3 supplied the local build. The browser project
+store, shader cache, catalog and compiler use this checkout. No product
+source merge was needed. All six checked-in SHA256SUMS lists passed.
+
+Using the source from PR 98 at `3493a6a7fe5ac4c2d2d8598d4dc765077c66ddb0`,
+the release writer reproduced the explicit-selector ZIP with its 95 ordered
+builtins, SHA-256 `4175add500e67d49bbf2033ac39f8b7956e66bc4f56d5caa84836985a0afae8c`.
+The same writer reproduced PR 120's five sources and 96 builtins, SHA-256
+`615d9455b4998890dfaf31542bc9d40c3e8c23e725b036f19c5a027dcc37d855`.
+Both reopened through `importProject` with matching files, builtins and
+metadata. The original matching-compiler results are in
+[the PR 120 release entry](#editable-indexed-compute-in-the-regular-playground-project-chooser).
+
+On the native driver the worker compiled `dispatch_header/cpu.tower` with
+divisors 7, 32 and 9, changing the widened CPU reference and the shader
+source together. For each divisor, `cpu control guest` and
+`cpu control expected` agreed across 160 guarded packets. The first 16
+matched the corresponding checked-in 4,608-byte editor oracle. The
+`--emit shader` entry produced WGSL for wasm32/WebIDL and Vulkan SPIR-V
+for the Linux target. All three SPIR-V modules passed `spirv-val
+--target-env vulkan1.1`. The native Vulkan runner selected NVIDIA
+GeForce RTX 5070 Ti (PCI 10de:2c05, driver 595.91.07), observed a signaled
+fence and compared all 46,080 bytes for each divisor with zero validation
+warnings or errors. The first native link-input preparation omitted the
+source resource root. Supplying the documented Bedrock and Foundation
+paths resolved the imported Vulkan modules.
+
+The first browser probe returned SwiftShader. Chromium selected the
+nonfallback RTX after Debian's `libegl1` was available on the loader
+path with the NVIDIA ICD. The browser runs use that adapter. No
+hardware measurement uses the software probe.
+
+**Editor and package.** The native executable and both Graph and LLVM
+reactors were built locally. The stock release command was
+`TOWER_REQUIRE_THREADS=1 TOWER_REQUIRE_BACKENDS=1 npm run build --prefix playground`.
+Host 9 used a worktree-local Debian SDK. The initial native bootstrap link
+lacked `Scrt1.o`. Inside the SDK path translation, the Wasm linker refused
+the output/input alias check and a Ninja process later aborted. Running the
+guest links directly and passing the extracted sysroot on native host-tool
+link commands completed the package. The evidence retains the failed
+commands, the generated host-link diff and final product hashes.
+
+The release LLVM reactor hashes to
+`63526257b832305679050bf38af720e1c615860ee1201411080f0df734e90240`.
+The catalog's editable ZIP hashes to
+`6c76daee0159d34c4f05d878507939faa12dd7353553499438c33bbfb7018041`.
+The native compiler emitted the same WGSL bytes the browser passed to
+WebGPU for each of the three divisors. The loopback deployment verifier
+checked 206 assets on the local release and passed desktop and Pixel 7
+emulation. The worker matched 931 authored compiler files, 107 ordered
+builtins and all nine prepared shader digests against their respective
+source and prior package controls. The frozen-ZIP test observed zero
+compilations for a valid receipt, one for a forged stage and a diagnostic
+for an archive declaring Vulkan. The bound-color test rejected a short
+guest byte buffer. The 23 Node cases also exercised both pointer widths.
+
+With recording off, each accepted editor execution submitted once and
+completed on its original queue before mapping sixteen 288-byte packets.
+Source and device refusals submitted nothing. Explicit Execute after each
+refusal ran the accepted divide-by-nine pipeline without recompilation.
+The dedicated editor passed six full-buffer checks. The current stock
+project passed thirteen each on desktop and emulated mobile. An upgraded
+compiler running PR 98's explicit-selector archive passed seven and the
+PR 120 profile-only archive passed ten. Reopening the edited project on a
+new worker reproduced the divide-by-nine bytes. The relocated producer and
+incompatible-stage tests exercised declaration identity with competing
+source names. The individual `*.gpu` files and observations retain the
+actual pipeline, queue, diagnostic position and bound module text.
+
+| Divisor | Complete 4,608-byte hardware output SHA-256 |
+| ---: | --- |
+| 7 | `0de2670c4ec9d3ff8a01b5a1d6830690139d96eb32a27118be243b1e54a99ac9` |
+| 32 | `f460741ebf6f327c7ac34850ba481a11bb32d83ce672b5937147a20932818267` |
+| 9 | `48821ef817888447399ab2ba4f069c830ae0f42dc514eac7a4e546455f9c2431` |
+
+**Cold and retained execution.** After the correctness runs, one Chromium
+worker at a time used CPUs 2, 4, 6 and 8 of an Intel Core i7-12700KF with
+the host 9 timing lock held. The GPU was idle at entry. All 20 samples
+matched the device bytes. Four five-execution blocks ran fresh, retained,
+retained, fresh. Comparing the last four edits of each block gives eight
+samples per arm with identical inputs. Median worker request through final
+map was 721.26 ms on fresh application/device sessions and 31.65 ms on
+retained sessions. Each fresh request invoked the application compiler once
+and the indexed compiler once. Each retained edit invoked only the indexed
+compiler. The whole harness took 16.98 s wall, 7.72 s user and 2.79 s system.
+GNU time recorded peak RSS of 355,864 KiB. Those process statistics cover
+the whole invocation. GPU kernel time was not measured. The published
+change records qualification of existing product code.
+
+The relevant superseded implementations are the PR 71 named lookup in
+`dispatch_header/live/worker.mjs`, PR 98's explicit-selector-only routing
+in `playground/src/execution-worker.mjs` and PR 120's stock
+`live/select.tower` export named `selected_compute`. The current
+`playground/src/script-compute.mjs` retains both compatibility paths
+alongside the later keyed request. The project loader, shader cache and
+ordinary editor have the same Git blobs as the previously qualified
+`067b3f78` application. The graphics provider subsequently shared its
+bounded guest shader decoder. The fresh byte-copy and device checks cover
+that path.
+
+The [replay packet](evidence/editable_compute_e31158a2.tar.gz) has SHA-256
+`5f890f2f03362dfeafa75a8f40f0da28a33bc7cf43a7a0a905d1e2bed1c8cf5f`.
+It includes the commands, source changes, ZIPs, native and device outputs,
+per-run observations, timing samples and checksum lists. The additional
+201-entry workgroup-tile browser inventory passed after restoring its
+shared assets from Pages ref `9cdf1b716b9e6d0ca683aea7b6ee2140a9428d84`.
+Through main `d0f9068166c3cb4052d58d263b2ac34989c8615a` the concurrent
+changes touched only the journal and platform handoff documentation.
+At qualification the Jenkins job endpoint returned HTTP 401 and the live
+receipt identified `5fb96e461245c069b064e4d7c0a8a731b9def301`, archive
+`ec837b051d1e54ca9b01f4ffb58483ecb20c1d8c351b60371711a2a5cd3accbe`.
