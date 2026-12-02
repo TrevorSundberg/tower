@@ -193,6 +193,15 @@ fn vk_gpu_install_shader(f: VkGpuFrame*, entry: VkGpuEntry, words: u32*, count: 
 }
 
 export fn vk_gpu_word_shader_memory(frame: GpuFrame*, code: VulkanSpirvCode*): GpuShader* {
+    return vk_gpu_storage_shader_memory(frame, code, default);
+}
+
+export fn vk_gpu_indexed_shader_memory(frame: GpuFrame*, input: VulkanIndexedWordShader*): GpuShader* {
+    vk_gpu_require(input != null, "missing indexed Vulkan compute package");
+    return vk_gpu_storage_shader_memory(frame, &input.code, input.storage);
+}
+
+fn vk_gpu_storage_shader_memory(frame: GpuFrame*, code: VulkanSpirvCode*, storage: IndexedWordStorage): GpuShader* {
     var f = vk_gpu_frame(frame, VkGpuPhase.Encoding);
     vk_gpu_require(code != null && code.data != null && code.size <= ~bits(usize, code.data)
         && bits(usize, code.data) % alignof(u32) == 0 && code.size % sizeof(u32) == 0
@@ -201,7 +210,7 @@ export fn vk_gpu_word_shader_memory(frame: GpuFrame*, code: VulkanSpirvCode*): G
     var count = code.size / sizeof(u32);
     var compute_model: u32 = 5;
     vk_gpu_require(vk_gpu_spirv_main(words, count, compute_model), "SPIR-V 1.3 compute entry mismatch");
-    var entry: VkGpuEntry = {name: "main", stage: VkComputeShader, ..default};
+    var entry: VkGpuEntry = {name: "main", stage: VkComputeShader, storage: storage, ..default};
     return vk_gpu_install_shader(f, entry, words, count, "create resident Vulkan compute shader");
 }
 

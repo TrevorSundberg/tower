@@ -14,3 +14,8 @@ extern fn vk_gpu_shader_memory(frame: GpuFrame*, input: VkGraphicsShaderInput*):
 // storage binding at group 0, binding 0. The caller verifies its compiler
 // receipt before installation. The code borrow ends when this call returns.
 extern fn vk_gpu_word_shader_memory(frame: GpuFrame*, code: VulkanSpirvCode*): GpuShader*;
+
+// The caller verifies the compute receipt against this same code and storage
+// layout. Vulkan consumes the borrowed bytes synchronously. The frame owns
+// the resulting module and a copy of the coordinates through completion.
+extern fn vk_gpu_indexed_shader_memory(frame: GpuFrame*, input: VulkanIndexedWordShader*): GpuShader*;

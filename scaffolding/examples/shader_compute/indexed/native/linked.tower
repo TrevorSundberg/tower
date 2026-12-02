@@ -1,0 +1,17 @@
+import tower;
+import library.graphics.word_grid;
+import library.graphics.gpu;
+import library.graphics.shader_code;
+import library.graphics.vulkan.memory_shader;
+
+extern fn linked_words_bytes(size: usize*): u8*;
+extern fn puts(text: u8*): i32;
+extern fn exit(status: i32): void;
+
+fn linked_words_shader(frame: GpuFrame*, storage: IndexedWordStorage, verified_size: usize): GpuShader* {
+    var size: usize = 0;
+    var data = linked_words_bytes(&size);
+    if size != verified_size { puts("linked SPIR-V range differs from verified package"); exit(1); }
+    var shader: VulkanIndexedWordShader = {code: {data: data, size: size}, storage: storage};
+    return vk_gpu_indexed_shader_memory(frame, &shader);
+}
