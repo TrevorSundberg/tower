@@ -1,0 +1,61 @@
+import tower;
+import .gpu;
+import .providers.webgpu_browser as browser;
+import memory_shader as memory;
+
+// The worker supplies the current in-memory project to the WebGPU compiler.
+// The successful compiler response is borrowed through the counted copy.
+extern fn browser_compile_compute(selector: u8*, group: u32, binding: u32): usize;
+extern fn browser_compute_code(output: u8*, capacity: usize): usize;
+extern fn webgpu_request_compute(device: browser.BrowserDevice*, module: GpuShader*): memory.BrowserPipelineRequest*;
+
+struct ScriptComputeSlot {
+    active: GpuComputePipeline*;
+    pending: memory.BrowserPipelineRequest*;
+    observed: u32;
+    accepted: u32;
+}
+
+fn request_compute(slot: ScriptComputeSlot*, revision: u32, selector: u8*, group: u32, binding: u32): bool {
+    if slot.pending != null || revision <= slot.observed { return false; }
+    slot.observed = revision;
+    var size = browser_compile_compute(selector, group, binding);
+    if size == 0 { return false; }
+    var data = alloc(u8, size);
+    if data == null { return false; }
+    defer free(data);
+    if browser_compute_code(data, size) != size { return false; }
+    var device = browser.browser_device();
+    var module = memory.webgpu_device_shader_module(device, data, size);
+    if module == null { return false; }
+    slot.pending = webgpu_request_compute(device, module);
+    return slot.pending != null;
+}
+
+// The resident handle table owns both WebGPU pipeline kinds. A submitted
+// frame keeps its own reference until the queue signals completion.
+extern fn webgpu_take_compute_pipeline(request: memory.BrowserPipelineRequest*): GpuComputePipeline*;
+extern fn webgpu_release_compute_pipeline(pipeline: GpuComputePipeline*): void;
+
+fn poll_compute(slot: ScriptComputeSlot*, message: u8*, capacity: usize): memory.BrowserPipelineStatus {
+    if slot.pending == null { return memory.BrowserPipelineStatus.Rejected; }
+    var status = memory.webgpu_request_status(slot.pending);
+    if status == memory.BrowserPipelineStatus.Pending { return status; }
+    if status == memory.BrowserPipelineStatus.Accepted {
+        var next = webgpu_take_compute_pipeline(slot.pending);
+        if slot.active != null { webgpu_release_compute_pipeline(slot.active); }
+        slot.active = next;
+        slot.accepted = slot.observed;
+    } else {
+        if capacity != 0 { memory.webgpu_request_message(slot.pending, message, capacity); }
+    }
+    memory.webgpu_release_request(slot.pending);
+    slot.pending = null;
+    return status;
+}
+
+fn close_compute(slot: ScriptComputeSlot*): void {
+    if slot.pending != null { memory.webgpu_release_request(slot.pending); }
+    if slot.active != null { webgpu_release_compute_pipeline(slot.active); }
+    *slot = default;
+}

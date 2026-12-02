@@ -1,0 +1,48 @@
+import tower;
+import select;
+import .packet;
+import .cases;
+import library.graphics.gpu;
+import library.graphics.providers.webgpu_browser as browser;
+import library.graphics.webgpu.script_compute as live;
+
+var group: u32 = 3;
+var binding: u32 = 23;
+var slot: live.ScriptComputeSlot = default;
+var message: u8[1024];
+
+export fn replace_compute(revision: u32): bool {
+    message[0] = 0;
+    return live.request_compute(&slot, revision, "selected_compute", group, binding);
+}
+export fn poll_compute(): u32 { return convert(u32, live.poll_compute(&slot, &message[0], sizeof(decltype(message)))); }
+export fn pipeline_message(): u8* { return &message[0]; }
+export fn accepted_revision(): u32 { return slot.accepted; }
+export fn active_pipeline(): GpuComputePipeline* { return slot.active; }
+export fn close_compute(): void { live.close_compute(&slot); }
+
+extern fn browser_readback(buffer: GpuBuffer*): void;
+export fn dispatch_compute(): bool {
+    if slot.active == null { return false; }
+    var frame = gpu_begin_commands();
+    var seed: u32 = 2538144;
+    for (var i: usize = 0; i < sizeof(FixedCounts) / sizeof(u32); i++) {
+        var p = next_packet(&seed, i);
+        var storage_bytes = sizeof(decltype(p.storage));
+        var indirect_bytes = sizeof(decltype(p.indirect));
+        var storage = gpu_buffer(frame, GpuStorage | GpuCopySource, storage_bytes, bits(void*, &p.storage));
+        var indirect = gpu_buffer(frame, GpuIndirect | GpuCopySource | GpuCopyDestination, indirect_bytes, bits(void*, &p.indirect));
+        var readback = gpu_buffer(frame, GpuMapRead | GpuCopyDestination, sizeof(Packet), null);
+        var pass = gpu_begin_compute(frame);
+        gpu_set_compute_pipeline(pass, slot.active);
+        gpu_bind_compute_buffer(pass, slot.active, group, binding, storage, 0, convert(u64, storage_bytes));
+        gpu_dispatch(pass, 1, 1, 1);
+        gpu_end_compute(pass);
+        gpu_copy_buffer(frame, storage, 0, indirect, convert(u64, ArgumentOffsetWords * sizeof(u32)), convert(u64, HeaderWords * sizeof(u32)));
+        gpu_copy_buffer(frame, storage, 0, readback, 0, convert(u64, storage_bytes));
+        gpu_copy_buffer(frame, indirect, 0, readback, convert(u64, storage_bytes), convert(u64, indirect_bytes));
+        browser_readback(readback);
+    }
+    gpu_submit(frame);
+    return true;
+}
