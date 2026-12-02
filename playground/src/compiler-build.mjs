@@ -5,6 +5,10 @@ import {sha256} from './fetch-bytes.mjs';
 
 let nextRevision = 0n;
 
+export function compilerResources(files) {
+  return Object.fromEntries(files.filter(file => /^(?:[^/]+|types\/[^/]+)\.tower$/.test(file.path)).map(file => [file.path.slice(0,-6),file.text]));
+}
+
 // The recipe lists separate platform object units; each unit is compiled from
 // its Tower import closure. No JS import resolver or source concatenation.
 // The running compiler is generation N; these files describe generation N+1.
@@ -15,7 +19,7 @@ export async function compileUnits({compiler, recipe, files, workers = 1, create
   files = files.map(({path,text}) => ({path,text}));
   recipe = {units:recipe.units.map(unit => ({...unit}))};
   const inputs = {}, sources = new Map(files.map(file => [file.path, file.text]));
-  const grammar = Object.fromEntries(files.filter(file => /^(?:[^/]+|types\/[^/]+)\.tower$/.test(file.path)).map(file => [file.path.slice(0,-6),file.text]));
+  const grammar = compilerResources(files);
   for (const unit of recipe.units) if (!sources.has(unit.entry)) throw new Error('Missing compiler entry: '+unit.entry);
   if (new Set(recipe.units.map(unit => unit.object)).size !== recipe.units.length) throw new Error('Duplicate compiler object name');
   const revision = ++nextRevision, profile = 1n; // Current wasm32 optimized object recipe.
@@ -111,7 +115,7 @@ async function reactorKey(reactor, inputs, objectHashes, linkInputs) {
 }
 
 export async function linkCompiler({compiler, recipe, files, inputs, support, linkInputs, progress = () => {}, onReactor}) {
-  const grammar = Object.fromEntries(files.filter(file => /^(?:[^/]+|types\/[^/]+)\.tower$/.test(file.path)).map(file => [file.path.slice(0,-6),file.text]));
+  const grammar = compilerResources(files);
   const modules = {}, hashes = {}, sizes = {}, links = {}, objectHashes = new WeakMap();
   const linkStart = performance.now(), calls = [];
   let retainedBytes = 0;
