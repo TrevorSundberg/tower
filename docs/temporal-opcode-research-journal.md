@@ -180787,3 +180787,115 @@ incorrect Wasm MIME each produced the expected assertion and exit 1 in all
 three source versions. The final fixture manifest and all asset digests were
 checked again. This changes the Node/Chromium verifier only. Native sanitizer
 coverage and other Jenkins stages belong to their respective assignments.
+
+### Stable ordering of locals in reconstructed Foundation
+
+Host 4 assignment `5ac4c8ac-d679-568c-a9fe-6fc9cbddbb47` used the
+`5a5e1235` Node tests with PR 80's exact filename change. All 23 manifest
+archive/member hashes checked. A separate real-release run with the assets
+from `97612831` produced all 255 products in the `2ed7aa1d` manifest,
+byte for byte. The six unoptimized entity products span 4,883,219 to
+5,122,813 bytes. Each differs from its optimized counterpart.
+
+V8 sampled the ordinary three-case test on the release reactors with phase
+logging enabled and artifact writes disabled. Both reactors spent CPU in the
+local-name insertion sort.
+The LLVM reactor checks the complete formatted result inside
+`backend_source_import`. The portable reactor independently checks the
+transferred text before selecting Fast. Their semantic programs belong to
+different Wasm memories. The imported and input graphs close before the
+LLVM recheck, and the checked program closes before the host receives text.
+Neither a graph handle nor a cached stdout can stand in for the portable
+execution. The change acts on the cost common to both checks.
+
+In a separate serial observer on the unchanged 64-bit entity_tables input,
+the portable compiler compared names 31,353,470 times and shifted 31,266,045
+slots. This is the largest product by bytes. These counts cover collection
+of scope locals during that compilation. They exclude Fast selection and
+execution. The previous comparison resolved both nodes' ordering names on
+every iteration. The replacement resolves the incoming name once, finds
+the upper bound in the sorted prefix, and uses Foundation's overlap-safe
+copy on that range. Equal keys retain their traversal order. The source of
+each name is the same Foundation payload or syntax spelling as before. The
+payload or decoded semantic scratch remains live throughout this synchronous
+sort. The worker owns its local handle vector. This introduces no persistent
+index, scratch array, change to worker admission, or change to the allocation
+of semantic node components studied in `15570158`.
+
+A portable-only ABBA on six unoptimized inputs measured 35.494 and 35.236 s
+in compile on control, 31.051 and 31.104 s on candidate. Files were read
+before timing. Each case then selected Fast and ran to its literal expected
+output. These figures exclude select, execution and reactor teardown.
+The portable control relink matched the supplied release SHA-256. The
+LLVM control relink used the packaged project and support archives and has
+a different binary hash. Both timed arms use that same link recipe. The
+independent shipped release, relinked control and candidate all passed the
+19 matrix and diagnostic tests and produced the same 255 files.
+
+The sampled 32-bit entity_pages emission on the shipped compiler took
+10,169 ms. The Wasm compile entry occupied 10,162 ms. Among its 9,555
+samples, 625 were in the canonical-input frontend, 1,218 in backend
+lowering/import, 83 in the formatter, and 6,149 in the reconstructed-output
+frontend. The latter included 4,581 semantic samples. The remaining 1,480
+include disposal and runtime work. The sort appeared in 742 output-recheck
+stacks and six canonical-input stacks. In the portable compile entry it
+appeared in 679 of 7,317 samples. This makes name comparison a repeated
+semantic cost on a large expanded input. Encoding the input took 0.20 ms
+at emission and 2.29 ms at portable reparse. Large output decodes took
+2.63 ms in total at emission. The full portable reparse marker interval
+was 7,785 ms, followed by 105 ms in the Fast selection ABI. The execution
+marker covered 78 ms of actual guest steps and 350 ms of destruction. The
+corresponding 64-bit sort stack counts were 703 in the output recheck and
+676 in portable compilation. These are samples from a single profiled
+release run with zero artifact writes. Product hashes came from separate
+runs. Full profile timestamps, ABI calls and phase records are in the raw
+packet.
+
+The compiler binaries are Linux-hosted Wasm32 reactors. Each guest target
+still selects four or eight pointer bytes independently. Host 4 has an
+Intel Core i7-11700KF, eight cores and sixteen hardware threads. Node
+24.22.3 saw nine logical CPUs under affinity 0–8 and used its ordinary
+eight-file concurrency. The cgroup quota was 7.68 CPUs. Release resources,
+test registrations, expected text and all 939 packaged compiler files were
+frozen across arms. Fresh Node processes read warmed files. The two timing
+locks excluded overlapping benchmarks. The unchanged threaded and cross
+reactors were held fixed in the full-suite performance comparison. The
+threaded successor was linked and checked separately. Each portable replay
+starts from complete length-delimited source. Each LLVM import still
+reparses its own 32- or 64-bit result before publishing it.
+
+| Linux Node suite, in run order | Wall s | User + system CPU s | Process max RSS KiB | Sampled family peak KiB |
+| --- | ---: | ---: | ---: | ---: |
+| Control | 164.38 | 700.13 | 2,790,944 | 6,594,100 |
+| Candidate | 156.68 | 673.23 | 2,779,632 | 6,636,452 |
+| Candidate | 157.78 | 679.91 | 2,787,932 | 6,557,388 |
+| Control | 165.05 | 702.33 | 2,796,096 | 6,586,316 |
+
+All four ordinary `TOWER_REQUIRE_THREADS=1 npm run test:node --prefix
+playground` runs returned zero, with identical 520 passes and two
+pre-existing skips. The wall savings were 7.70 and 7.27 s, or 4.54% of
+mean control time. Peak family RSS varied in both directions. The cgroup
+memory.max event counter increased by 44 and 47 in the first pair and
+zero in the reverse pair. No OOM or kill was recorded. An initial monitor
+stopped after the first completed suite when that counter changed. The
+remaining runs recorded all events and checked the OOM counters. Functional
+checks used the host between the first two timed runs. Each timed run
+rewarmed the same input set. These are host 4 measurements.
+
+The ordinary functions example returned 720 and 721 on Graph and after
+unoptimized LLVM import and portable Fast execution at both widths.
+Source, canonical text, rebuilt text, IR and stdout matched the shipped
+release on every trial. Its small sample times varied. The separately
+linked candidate threaded compiler passed all four real worker checks.
+The first threaded trial set the portable override, which selected a
+reactor without the LR test export. Removing that override exercised
+the normal threaded entry. The regular, ASan and TSan alias-type query
+checks passed. ASan also passed type-smoke and the native pool checks.
+The ASan and TSan ordinary drivers compiled the complete 32-bit
+language_control reconstruction at one and four workers. Both produced
+the shipped native driver's exact Foundation. Link maps identify the
+compiler memory archive and native worker transport. The changed function
+contains ASan/TSan instrumentation. Several TSan starts failed before
+main because the container denied its ASLR personality call. The ordinary
+driver passed at attempts 33 and 11, and the pool check at attempt six.
+Tower source-level UBSan is unavailable in the supported instrumentation.

@@ -246,33 +246,31 @@ fn sem_order_name(c: SemanticContext*, node: void*, value: FoundationNode*): u8*
 }
 
 fn sem_scope_locals(c: SemanticContext*, scope: SemanticScope*, locals: vector(void*)*): void {
-    var i: usize = 0;
-    for(; i < scope.names.capacity; i++) {
-        var entry: SemanticEntry* = scope.names.entries[i];
+    for (var i: usize = 0; i < scope.names.capacity; i++) {
+        var entry = scope.names.entries[i];
         if entry != null && entry.value != null {
             if !sem_push_checked(c, locals, entry.value) { return; }
         }
     }
-    i = 1;
-    for(; i < locals.length; i++) {
-        var value: void* = locals.data[i];
-        var j: usize = i;
-        loop {
-            var step9 = j != 0;
-            if step9 {
-                var step11 = sem_order_name(c, value, sem_get(value));
-                var step12 = j -1;
-                var step13 = sem_get(locals.data[step12]);
-                step9 = sem_text_less(step11, sem_order_name(c, locals.data[step12], step13));
-            }
-            if !step9 {
-                break;
-            }
-            var step17 = j -1;
-            locals.data[j] = locals.data[step17];
-            j--;
+    for (var i: usize = 1; i < locals.length; i++) {
+        var value = locals.data[i];
+        var name = sem_order_name(c, value, sem_get(value));
+        if !sem_ok(c) { return; }
+        // Insert after equal names to preserve their original traversal order.
+        var low: usize = 0;
+        var high = i;
+        while low < high {
+            var middle = low + (high - low) / 2;
+            var other = locals.data[middle];
+            var other_name = sem_order_name(c, other, sem_get(other));
+            if !sem_ok(c) { return; }
+            if sem_text_less(name, other_name) { high = middle; }
+            else { low = middle + 1; }
         }
-        locals.data[j] = value;
+        if low != i {
+            copy(locals.data + low + 1, locals.data + low, (i - low) * sizeof(void*));
+            locals.data[low] = value;
+        }
     }
 }
 
