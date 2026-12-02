@@ -180719,3 +180719,97 @@ numeric initializer with the shader package imported, while 1,024 and 8,192
 elements produced a compile-time storage capture diagnostic at Sha256DigestBytes.
 The guarded UTF-8 text path worked for their test. That compiler observation
 is from Draw and remains unverified here.
+
+### Cold browser frontend and shared comment targets on host 10
+
+Assignment `5a8891e9-5693-5f71-bfab-23d493b6189c` from the distributed
+compiler manager. The immutable input site is Pages `9cdf1b71` from
+`01a73896`. The source comparison starts at `d50355be`. The evidence
+archive from assignment `94bc51ef` and all 14 required members matched
+their supplied SHA-256. The release's 934 files, all 25 unit recipes and
+the actual XOR-to-OR change were the input to both compilers.
+
+The `parse` clock starts inside `backend_session_begin_codegen` just before
+opening the backend and stops at entry to `backend_session_compile`.
+`backend_source_compile_world` calls `backend_source_program`, which calls
+`frontend_compile_sources`. This opens the module graph, parses imports,
+checks and lowers to Foundation, attaches comments and destroys the module
+graphs. In a fresh process per unit, with a fresh Wasm instance/VFS and a
+warm host filesystem, the unmodified shipped compiler reproduced both
+objects and both observed read receipts. One compiler worker pinned to CPU
+2 produced 9.381/7.530 s in this field on the semantics/parser-nodes
+units. The archived one-process sweep reported 5.459/4.481 s in a
+different execution and tiering history.
+
+A separate Node inspector control sampled the same inputs at a requested
+1 ms interval. Of 6,833/5,493 samples with `frontend_compile_sources` on
+stack, 4,368/3,436 included `semantic_compile_budget`, 952/818 included
+`syntax_next`, and 1,509/1,234 included `semantic_source_comments`.
+These are inclusive sample counts. JS project configuration was outside the
+bucket and took 12 ms on the uninstrumented semantics run. The comment
+pass walks the entire finished Foundation tree for each module containing
+trivia, filters candidates by that module's source range, and sorts them.
+The experiment collects and stably sorts once on the first comment-bearing
+module. Each lookup still checks the owning module's exclusive end, retains
+the traversal tie order and falls back to the program root on a trailing
+comment. Source spans and comment normalization retain the original rules.
+
+The matched browser compilers used the 25 generated recipe entries against
+the complete `d50355be` scaffolding tree, the Linux x64 bootstrap SHA-256
+`022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`,
+one native bootstrap worker, the recipe's optimized wasm32 library objects
+and exact release support archives (LLVM `1e57ee22`). WASI SDK 34 linked
+both arms with the recipe arguments. The initial generator hashes were
+`94d41c282ca08d5efd7d3321af3e1fbba01fba737126fbecf3b13449f77757c3`
+and `b8ef6143e888f1a8be464d1b503e727dca9c6446a824d5fce1d686b7e1acc8ac`.
+The candidate reused the 24 baseline host objects whose depfiles exclude
+the two changed Tower sources. The installed release LLVM used in the
+earlier probe is `142c0ffa…`. All three generators produced identical
+unedited object/read rows for the immutable release recipe. Both matched
+generators also reproduced the 25 archived XOR-edited object hashes. A
+separate serial build opened a fresh Wasm instance per unit in each arm,
+checked every read receipt, linked tower/llvm/cross and executed the
+edited compiler. Its hashes, sizes and output matched the full and indexed
+browser builds. The import refusal named the entry and byte 300 in both
+arms. A separate three-file test retained identical canonical Foundation
+including leading, nested and trailing comments (SHA-256 `43479c7d…`).
+
+AMD Ryzen 5 9600X (6 cores, SMT, 12 logical, quota 11.52), Debian 12,
+Node 24.22.3. Two observer-off pairs on CPU 2 in A/B/B/A order measured
+mean frontend times of 9.486 → 7.993 s for semantics and 7.553 → 6.400 s
+for parser nodes. Mean whole-unit times were 19.603 → 18.160 and
+16.301 → 15.079 s respectively. These are cold compiler environments on
+a warm filesystem. Peak process RSS across the two semantics observations
+was 773,380 → 770,736 KiB, parser nodes 715,568 → 711,784 KiB.
+
+Each arm's normal browser collector rebuilt its own qualified index. The
+six unchanged desktop/Pixel 7 Playwright registrations ran with
+`TOWER_REQUIRE_BACKENDS=1`, two Playwright workers, seed 26 and four unit
+workers. In A/B/B/A order, all 24 registrations passed with zero skips.
+Suite wall times were 112.648, 107.714, 108.282 and 111.645 s. Family CPU
+was 727.78, 699.79, 696.36 and 728.31 s. Sampled family RSS peaks were
+7,573,148, 7,747,852, 7,804,952 and 7,577,256 KiB (summed resident
+pages). RSS increased on both browser comparisons. For desktop XOR with
+a rejected manifest the first pair measured 21.170 → 19.001 s, the
+reverse pair 20.585 → 19.160 s. The healthy desktop XOR clicks measured
+4.955 → 4.967 and 4.980 → 4.990 s. The two healthy readers were
+interpreter and evaluation, with 23 verified object deliveries. Both UI
+panes showed 4 for the comment edit and 7 for XOR-to-OR. The evidence
+supports a full-fallback latency improvement. A healthy-click speedup
+has not been established. A next measurement for that path would separate
+the reader compilation from link, verification and UI activation, using
+the same full-build oracle.
+
+The native address-instrumented candidate compiled the import/comment
+fixture twice at each of one and four workers with identical Foundation.
+Four two-unit executable builds (one serial, three four-worker) ran and
+printed 42. Native linker maps resolve the production memory runtime and
+Linux worker transport. Both address and thread IR include instrumented
+accesses in the changed function. TSan failed at startup while requesting
+`ADDR_NO_RANDOMIZE`. A non-PIE relink produced one serial Foundation
+output before a later startup failure. The four-worker TSan run also
+failed at startup. The native Tower IR pass supports address and thread
+instrumentation. Source-level UBSan coverage remains open. The proof and
+timing scope here is the qualified local overlay, with publication held by
+the manager. Raw profiles, control runs, both browser pairs, diagnostics,
+fixture and build commands travel with this assignment's evidence.
