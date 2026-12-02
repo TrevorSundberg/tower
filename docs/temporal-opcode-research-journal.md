@@ -187723,3 +187723,15 @@ inventories, device identity, command-buffer completion and the three
 304-byte readbacks including guards. The historical Apple named-loader
 receipts apply to the historical executable. Native SDK compilation and
 dispatch of this producer remain open.
+
+### Reproducing target-selected Metal preparation on an Apple executor
+
+Rendering reviewed assignment `cc7f1d69-5335-48b7-83f3-6c52299b936b`, implementation `39406e0fc8a06285cba8f04d672afe610519bf26`, PR 59 head `9df169b9800c6999abde66154e7279d323ddbc09`. All 106 entries in the Linux archive passed their SHA-256 checks. The archive digest is `731527e51301ab3264cb132db2a5acac73d8bdad4c1351b3f71c4bd4ad64af44`. For stock, the edit and restoration, the manager compared the SPIR-V, generated Metal source, linked Mach-O, embedded library span and CPU reference with the files in the earlier `ec6830c8` handoff. The previous named-loader readbacks also matched the three CPU packets. The edited packet differs from stock. Each new receipt identifies the Metal input as MSL and requests `words.metallib` as its final artifact.
+
+The Linux control links a previously prepared library. To test the new producer, start from the reviewed source, verify and extract the archived inputs on arm64 macOS, then run the following command from the checkout. Use a fresh results directory. The script builds AIR and metallib with the installed Apple SDK, links each program, verifies its signature and runs it from an empty directory. Record the selected Metal device, command-buffer completion and the full 304 bytes including the guards in all three cases.
+
+```bash
+bash "$PACKET/apple.sh" "$PACKET" "$PWD/build/native-cc7f1d69"
+```
+
+At review the external registry listed Windows executors. The Jenkins node catalogue returned HTTP 401 to Rendering. The Metal device result remains open. Linux address, leak and bounds instrumentation passed on the worker. Linux TSan stopped during startup. No native performance timing was taken.
