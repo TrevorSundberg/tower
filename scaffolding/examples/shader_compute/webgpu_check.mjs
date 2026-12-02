@@ -218,7 +218,7 @@ try {
         assert.equal(events.some(e => e.op === 'read'), false);
         continue;
       }
-    } else if (catalog || indexed) assert.equal(receipt.compiles, (catalog || packaged) && source === original ? 0 : 1, name + ' checked shader invocations');
+    } else if (catalog || indexed) assert.equal(receipt.compiles, (catalog && name === 'original') || (packaged && source === original) ? 0 : 1, name + ' checked shader invocations');
     if (name === 'malformed') {
       assert.equal(probe.submits,0);
       assert.equal(receipt.file,shaderPath);

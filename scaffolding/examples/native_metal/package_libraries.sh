@@ -59,6 +59,7 @@ for variant in stock edited restored; do
 done
 # Keep the existing editable applications and their exact stage inputs together.
 git archive "$revision" scaffolding/examples/{playground_indirect,playground_vertex_color}/main.tower \
+    scaffolding/examples/shader_compute/webgpu/word_batch.tower \
     scaffolding/examples/shader_vertex_color/webgpu/perspective/main.tower \
     scaffolding/examples/shader_indirect/shaders/{count,flat_vertex,flat_fragment,triangle,draw_color}.tower \
     scaffolding/examples/shader_vertex_color/{vertex,smooth_vertex,smooth_fragment,literal_factors}.tower | tar -xf - -C "$pkg"

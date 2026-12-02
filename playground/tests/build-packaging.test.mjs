@@ -123,7 +123,8 @@ test('deployment bundles remove stale backends, require complete packs and check
     };
     const compute = catalog.find(project => project.id === 'example:gpu_compute');
     assert.equal(compute.runtime, 'graphics');
-    const computePaths = ['webgpu/main.tower', 'transforms.tower', 'webgpu/mix_word.shader.json'];
+    const computePaths = ['webgpu/guarded.tower', 'transforms.tower', 'webgpu/selected.tower', 'webgpu/word_batch.tower'];
+    assert.deepEqual(compute.shaderPackage.imports, [{source:'webgpu/selected.tower',symbol:'selected_mix',stage:'compute'}]);
     assert.deepEqual(compute.files.map(file => file.path), computePaths);
     for (const file of compute.files)
       assert.equal(file.text, await readFile(path.join(fixture, 'scaffolding/examples/shader_compute', file.path), 'utf8'));

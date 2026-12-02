@@ -1,0 +1,6 @@
+import tower;
+import .transforms as kernel;
+import selected as stage;
+import word_batch;
+
+run_word_batch(kernel.mix_word, stage.word_shader);

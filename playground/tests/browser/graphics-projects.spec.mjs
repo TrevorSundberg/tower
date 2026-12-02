@@ -843,6 +843,88 @@ async function boundResults(page, info, label, output, colors) {
   return state;
 }
 
+test('Guarded word transform executes its checked import and reopens its saved packet', async ({page}, info) => {
+  test.setTimeout(120000);
+  await observeFrameWorker(page);
+  await page.goto('/');
+  await expect(page.locator('#status')).toContainText('Complete');
+  await page.locator('#auto-execute').uncheck();
+  await page.locator('#build-targets summary').click();
+  await page.locator('#record-script').uncheck();
+  await page.locator('#build-targets summary').click();
+  await page.locator('#project-kind').selectOption('example:gpu_compute');
+  await page.locator('#file-tree button[data-path="transforms.tower"]').click();
+  const project = await savedProject(page);
+  const {files, shaderPackage} = project;
+  expect(files.every(f => f.path.endsWith('.tower'))).toBe(true);
+  expect(shaderPackage.imports).toEqual([{source:'webgpu/selected.tower',symbol:'selected_mix',stage:'compute'}]);
+  const installed = (await (await page.request.get('/examples.json')).json()).find(p => p.id === project.id);
+  expect(files).toEqual(installed.files);
+  expect(shaderPackage).toEqual(installed.shaderPackage);
+  const [stock] = shaderPackage.modules;
+  expect(stock.reads).toContain('transforms.tower');
+  const root = new URL('../../../scaffolding/examples/shader_compute/webgpu/',import.meta.url);
+  const original = await readFile(new URL('expected.bin',root));
+  const edited = await readFile(new URL('edited.bin',root));
+  const digest = bytes => createHash('sha256').update(bytes).digest('hex');
+  async function execute(label, packet, selectors) {
+    await page.evaluate(() => {
+      window.frameReplies = []; window.shaderCalls = {}; window.importTraces = {}; window.traceShaderImports = true;
+    });
+    await page.locator('#execute').click();
+    const expected = packet ? 'Finished · backends match' : /Failed/;
+    await expect(page.locator('#execution-status')).toHaveText(expected, {timeout:45000});
+    const result = await page.evaluate(() => ({frames:window.frameReplies, calls:window.shaderCalls,
+      stages:window.importTraces, compiler:window.shaderCompiles, diagnostic:document.querySelector('#project-output').innerText}));
+    await info.attach(label + '-gpu.json', {body:JSON.stringify(result), contentType:'application/json'});
+    expect(Object.keys(result.calls).sort()).toEqual(['fast','interpreter','llvm']);
+    for (const [backend, counts] of Object.entries(result.calls)) {
+      expect(counts).toEqual(packet ? [1,1] : [0,0]);
+      expect(result.compiler[backend]).toBe(selectors.length);
+      expect(result.stages[backend].selectors).toEqual(selectors);
+      if (!packet) continue;
+      const trace = result.stages[backend];
+      expect(trace.adapter.isFallbackAdapter).toBe(false);
+      expect(trace.completed).toBeGreaterThan(0);
+      const frame = result.frames.find(f => f.backend === backend);
+      expect(frame.summary).toBe('Compute submission complete');
+      const ops = frame.events.map(e => e.op);
+      expect(ops.indexOf('queue done')).toBeGreaterThan(ops.indexOf('submit'));
+      expect(ops.indexOf('read')).toBeGreaterThan(ops.indexOf('queue done'));
+      expect(frame.events.filter(e => e.op === 'read').map(e => e.value)).toEqual([[...packet]]);
+      expect(trace.pipeline.entry).toBe('main');
+      if (packet === original) expect(trace.pipeline.wgsl).toBe(stock.wgsl);
+      else expect(trace.pipeline.wgsl).not.toBe(stock.wgsl);
+    }
+    if (!packet) expect(result.diagnostic).toContain('transforms.tower');
+    else {
+      const artifact = (await savedProject(page)).shaderPackage.modules[0];
+      expect(artifact.sha256).toBe(digest(result.stages.llvm.pipeline.wgsl));
+      expect(artifact.wgsl).toBe(result.stages.llvm.pipeline.wgsl);
+    }
+  }
+  await execute('stock', original, []);
+  await changeSource(page, 'x * 17', 'x * 19');
+  await execute('edited', edited, ['selected_mix']);
+  await changeSource(page, 'x * 19', 'x / (x | 1)');
+  await execute('rejected', undefined, ['selected_mix']);
+  await changeSource(page, 'x / (x | 1)', 'x * 17');
+  await execute('restored', original, ['selected_mix']);
+  const download = page.waitForEvent('download');
+  await page.locator('#save').click();
+  const zip = info.outputPath('guarded.zip');
+  await (await download).saveAs(zip);
+  const exported = await importProject(new Blob([await readFile(zip)]));
+  expect(exported.files).toEqual(files);
+  expect(exported.shaderPackage).toEqual(shaderPackage);
+  const chooser = page.waitForEvent('filechooser');
+  await page.locator('#open').click();
+  await (await chooser).setFiles(zip);
+  await expect(page.locator('#project-kind')).not.toHaveValue('example:gpu_compute');
+  await expect(page.locator('#record-script')).not.toBeChecked();
+  await execute('reopened', original, []);
+});
+
 test('a retired compute readback error leaves the current Bound results intact', async ({page}, info) => {
   test.setTimeout(90000);
   await observeFrameWorker(page);
@@ -852,17 +934,20 @@ test('a retired compute readback error leaves the current Bound results intact',
   const fixture = new URL('../../../scaffolding/examples/shader_compute/', import.meta.url);
   let zip = process.env.TOWER_TEST_COMPUTE_ZIP;
   if (!zip) {
-    const paths = ['webgpu/main.tower','transforms.tower','webgpu/mix_word.shader.json'];
-    const files = await Promise.all(paths.map(async path => ({path, text:await readFile(new URL(path, fixture), 'utf8')})));
-    const project = newProject('Guarded word transform', (await savedProject(page)).builtins, files);
-    project.runtime = 'graphics';
+    await page.locator('#project-kind').selectOption('example:gpu_compute');
+    await expect(page.locator('#filename')).toContainText('guarded.tower');
+    const project = await savedProject(page);
     zip = {name:'compute.zip', mimeType:'application/zip', buffer:Buffer.from(await exportProject(project).arrayBuffer())};
   }
   const chooser = page.waitForEvent('filechooser');
   await page.locator('#open').click();
   await (await chooser).setFiles(zip);
   await expect(page.locator('#project-kind option:checked')).toHaveText('Guarded word transform');
-  await changeSource(page, '= mix_word(input.words[i]);', '= mix_word(input.words[i]) + 1;');
+  const batch = page.locator('#file-tree button[data-path="webgpu/word_batch.tower"]');
+  const transform = await batch.count() ? 'transform' : 'mix_word';
+  if (await batch.count()) await batch.click();
+  const call = transform + '(input.words[i])';
+  await changeSource(page, '= ' + call + ';', '= ' + call + ' + 1;');
   await observePendingDraw(page, 'readback');
   const execute = page.locator('#execute');
   await execute.click();

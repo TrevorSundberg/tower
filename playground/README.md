@@ -330,7 +330,9 @@ npm run serve
 Choose **Guarded word transform** and press **Execute** to run nine compute
 workgroups. The Graphics panel reports **Compute submission complete** after
 the 304-byte readback matches the CPU calculation. In `transforms.tower`,
-change `x * 17` to `x * 19` and execute again to compile the edited stage.
+change `x * 17` to `x * 19` and execute again. The CPU reference and the
+`selected_mix` GPU selector both use that imported function. Save includes
+the selector, the project sources and the most recently completed shader.
 
 Choose **Compute and indirect draw** or **Bound vertex colors** in the project
 selector. The file tree includes `main.tower`, `draw.shader.json` and the editable

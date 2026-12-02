@@ -97,9 +97,22 @@ export async function migrateStockGpuShaders(project, exampleSources) {
   delete project.shaderPackage;
   return true;
 }
-// Only the two byte-identical source files from the previous catalog move.
-// Preserve user code, stdin, links, grammar and other saved settings.
-export async function refreshStockSources(project, files) {
+// Upgrade an installed example only when its ordered sources still match the published version.
+export async function refreshStockSources(project, files, shaderPackage, builtins) {
+  if (project.id === 'example:gpu_compute' && shaderPackage?.imports && !project.shaderPackage?.request &&
+      !project.shaderPackage?.imports && project.files.length === 3 &&
+      globalThis.crypto?.subtle && await sourceDigest(project.files) === 'e1f6edde0e8ddc4f70f2f2f99767db55a8d9060e7786c3e7e8642822baf7820d') {
+    if (project.files.some(f => f.path === project.active) && !files.some(f => f.path === project.active))
+      project.active = files[0].path;
+    // The installed receipt includes the ordered library namespace. A previous
+    // stock installation can predate the compiled compute library.
+    if (builtins && Object.entries(project.builtins).every(([name,text]) =>
+        Object.hasOwn(builtins,name) && project.baseline?.[name] === text))
+      project.builtins = {...builtins};
+    project.files = files;
+    project.shaderPackage = structuredClone(shaderPackage);
+    return true;
+  }
   if (project.id !== 'example:base64' || project.files.length !== 2 || files.length !== 1 || !globalThis.crypto?.subtle) return false;
   if (await sourceDigest(project.files) !== 'd53b37ce77e71adc7249415076c563a83c94ae57c807bcf398d62e8285b5b577') return false;
   if (project.active === 'stdin_groups.tower') project.active = files[0].path;
