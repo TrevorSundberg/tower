@@ -14,7 +14,7 @@ async function load(url) {
   return new Uint8Array(await response.arrayBuffer());
 }
 
-function inspectPair(events, device, queue, views, groups, width, height) {
+function inspectPair(events, device, queue, views, groups, width, height, resident) {
   const calls = name => events.filter(e => e.name === name);
   function one(name) {
     const matches = calls(name);
@@ -30,11 +30,12 @@ function inspectPair(events, device, queue, views, groups, width, height) {
     dispatch.object === produce.id && same(dispatch.args,[width,height,1]) && ends[0].object === produce.id &&
     draw.object === present.id && same(draw.args,[3,1,0,0]) && ends[1].object === present.id &&
     submit.object === queue && same(submit.commands,[finish.id]), 'Unexpected encoder/pass/submit sequence');
-  const pipelines = [one('createComputePipeline'),one('createRenderPipeline')];
+  const pipelines = [one('createComputePipeline'),resident ?? one('createRenderPipeline')];
+  if (resident) requireCheck(!calls('createRenderPipeline').length,'Rebuilt resident pipeline');
   requireCheck(set.length === 2 && set.every((e,i) => e.object === [produce,present][i].id &&
     e.pipeline === pipelines[i].id) && pipelines[1].format === 'rgba8unorm-srgb','Unexpected pipelines');
   const sets = calls('setBindGroup');
-  requireCheck(same(sets.map(e => e.index),[0,1,0,1,2]),'Missing bind group');
+  requireCheck(same(sets.map(e => e.index),resident?[0,1,0,1]:[0,1,0,1,2]),'Missing bind group');
   const bound = sets.map((e,i) => {
     const k = i < 2 ? 0 : 1;
     const g = calls('createBindGroup').find(g => g.id === e.group);
@@ -51,14 +52,14 @@ function inspectPair(events, device, queue, views, groups, width, height) {
   requireCheck(bound[1].layout !== bound[3].layout && match(bound[1].entries,[
     {binding:196,resource:views[0]},{binding:4,resource:views[1]}]) &&
     match(bound[3].entries,[{binding:4,resource:views[1]}]),'Incorrect history parity, binding or layout');
-  const target = one('createTexture'), read = one('copyTextureToBuffer'), raw = one('copyBufferToBuffer');
-  requireCheck(read.texture === target.id && read.pitch === 256 && raw.source === bound[4].entries[0].resource &&
+  const target = one('createTexture'), read = one('copyTextureToBuffer'), raw = resident ? null : one('copyBufferToBuffer');
+  requireCheck(read.texture === target.id && read.pitch === 256 && (!raw || raw.source === bound[4].entries[0].resource) &&
     one('copyTextureToTexture').texture === target.id && one('createView').id === present.view,
     'Readbacks must observe the rendered target and fragment probe');
   return {encoder:encoder.id,command:finish.id,queue,producer:produce.id,present:present.id,
     pipelines:pipelines.map(p => p.id),groups:bound.map(g => g.id),layouts:bound.map(g => g.layout),
     previous:views[0],written:views[1],read:bound[3].entries[0].resource,
-    target:target.id,probe:raw.source,mapped:[raw.buffer,read.buffer]};
+    target:target.id,probe:raw?.source,mapped:raw?[raw.buffer,read.buffer]:[read.buffer]};
 }
 
 // Submit a caller-owned copy after the provider has finished. The first texel
@@ -76,11 +77,16 @@ async function callerRead(device, histories, lut, uniform) {
   } finally { buffer.destroy(); }
 }
 
-export async function checkBorrowedHistory(wasmURL,lutURL) {
+export async function checkBorrowedHistory(wasmURL,lutURL,generatedURL) {
   const local = file => new URL(file,import.meta.url);
   const [wasm,lut,vs,cs,fs] = await Promise.all([wasmURL,lutURL,local('../../examples/shader_fragment/webgpu/shaders/triangle.wgsl'),
     local('borrowed_history_producer.wgsl'),local('borrowed_history_present.wgsl')].map(load));
-  const hashes = Object.fromEntries(await Promise.all(Object.entries({wasm,lut,vs,cs,fs}).map(async ([k,v]) => [k,await sha(v)])));
+  const generated = generatedURL && await load(generatedURL);
+  if (generated) {
+    const receipt = new TextDecoder().decode(await load(generatedURL+'.manifest'));
+    requireCheck(receipt.split('\n').includes('sha256='+await sha(generated)), 'Generated WGSL receipt mismatch');
+  }
+  const hashes = Object.fromEntries(await Promise.all(Object.entries(generated?{wasm,lut,vs,cs,fs,generated}:{wasm,lut,vs,cs,fs}).map(async ([k,v]) => [k,await sha(v)])));
   requireCheck(lut.length === 262144 && hashes.lut === '614c7033034d8832e88022b6f9041adaf03aa6d15a2947b85101fc5d7c6f26b3','Wrong shipping LUT');
   requireCheck(navigator.gpu.wgslLanguageFeatures.has('readonly_and_readwrite_storage_textures'),'Storage reads unavailable');
   const obs = observeResidentGroups(true), {events,mappings,captures,id} = obs;
@@ -107,29 +113,63 @@ export async function checkBorrowedHistory(wasmURL,lutURL) {
     const stages = [['vertex',vs],['producer',cs],['present',fs]].map(([path,data]) =>
       ({path:path+'.wgsl',wgsl:new TextDecoder().decode(data)}));
     const module = await WebAssembly.compile(wasm);
-    for (const [width,height] of [[2,2],[5,3]]) {
+    const variants = generated ? ['probe','memory'] : ['probe'];
+    const frameCount = generated ? 8 : 4;
+    for (const variant of variants) for (const [width,height] of [[2,2],[5,3]]) {
+      const memoryStage = variant === 'memory';
+      let resident;
+      const generationStart = events.length;
       const textures = Array.from({length:2},() => device.createTexture({size:[width,height],format:'rgba16float',
         usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.STORAGE_BINDING|GPUTextureUsage.COPY_SRC}));
       owns.push(...textures);
       const views = textures.map(t => t.createView());
-      const gen = {width,height,textures:textures.map(id),views:views.map(id)};
+      const gen = {width,height,variant,textures:textures.map(id),views:views.map(id)};
       generations.push(gen);
-      session = await openBorrowedGraphics(device,stages);
+      session = await openBorrowedGraphics(device,memoryStage ? stages.filter(s=>s.path==='producer.wgsl') : stages);
       let guest;
       const memory = () => new Uint8Array(guest.memory.buffer);
       const env = Object.fromEntries(Object.entries(session.imports).map(([k,f]) => [k,f.wasm ?? ((...args) => f({memory},...args))]));
       guest = (await WebAssembly.instantiate(module,{env,tower:{trap(p,offset) {
-        throw Error(new TextDecoder().decode(memory().subarray(p,memory().indexOf(0,p)))+' at '+offset);
+        throw Error(variant+' '+width+'x'+height+' '+frames.length+' '+new TextDecoder().decode(memory().subarray(p,memory().indexOf(0,p)))+' at '+offset);
       }}})).exports;
       guest.tower_main();
-      const p = guest.history_params(), params = memory().slice(p,p+guest.history_params_size());
+      if (memoryStage) {
+        for (const [vertex,bytes] of [[1,vs],[0,generated]]) {
+          const ptr = guest.mixed_reserve(vertex,bytes.length);
+          memory().set(bytes,ptr);
+        }
+      }
+      if (generated) guest.history_use_memory(memoryStage);
+      const p = guest.history_params();
+      let params = memory().slice(p,p+guest.history_params_size());
       requireCheck(params.length === 128,'Uniform range changed');
-      if (generations.length === 1) queue.writeBuffer(uniform,0,params);
+      if (!generated && generations.length === 1) queue.writeBuffer(uniform,0,params);
       const handles = views.map(session.borrow), globals = [uniform,lutView,...filters].map(session.borrow);
       guest.history_extent(width,height,...handles);
-      for (let i=0; i<4; i++) {
+      for (let i=0; i<frameCount; i++) {
+        const biased = i >= 4;
+        if (generated && i % 4 === 0) {
+          guest.history_bias(biased);
+          params = memory().slice(p,p+guest.history_params_size());
+          queue.writeBuffer(uniform,0,params);
+        }
         const first = events.length;
-        guest.history_begin();
+        try { guest.history_begin(); } catch (e) { throw Error(variant+' '+width+'x'+height+' frame '+i+' '+e.message); }
+        if (memoryStage && !resident) {
+          let status;
+          const until = performance.now()+10000;
+          while (!(status=guest.mixed_status()) && performance.now()<until) await new Promise(resolve=>setTimeout(resolve,1));
+          if (status!==1) {
+            const addr=guest.mixed_message();
+            throw Error('Memory pipeline request '+status+' '+new TextDecoder().decode(memory().subarray(addr,memory().indexOf(0,addr))));
+          }
+          const created = events.slice(first);
+          resident = created.find(e=>e.name==='createRenderPipelineAsync');
+          requireCheck(resident && created.filter(e=>e.name==='createShaderModule').length===2 &&
+            created.some(e=>e.id===resident.fragment && e.name==='createShaderModule' && e.code===new TextDecoder().decode(generated)), 'Memory pipeline or fragment mismatch');
+        } else if (memoryStage) {
+          requireCheck(!events.slice(first).some(e=>['createRenderPipelineAsync','createShaderModule'].includes(e.name)), 'Rebuilt shader for a frame update');
+        }
         if (staleHandle && i === 0) {
           const prior = events.length;
           try { guest.history_probe(staleHandle); } catch (e) { gen.stale = e.message; }
@@ -147,33 +187,46 @@ export async function checkBorrowedHistory(wasmURL,lutURL) {
         guest.history_record(...globals);
         obs.hold = false;
         const row = inspectPair(events.slice(first),id(device),id(queue),[id(views[i%2]),id(views[1-i%2])],
-          {uniform:id(uniform),lut:id(lutView),sampler:id(filters[linear?0:1])},width,height);
-        frames.push({...row,width,height,linear,capture:captures[index]});
+          {uniform:id(uniform),lut:id(lutView),sampler:id(filters[linear?0:1])},width,height,resident);
+        frames.push({...row,width,height,linear,variant,biased,parity:i%2,capture:captures[index]});
         requireCheck(obs.completions.length === index+1,'Missing snapshot for paired submit');
         await obs.completions[index];
         requireCheck(!count('destroy',row.target) && !count('destroy',row.probe),'Early frame disposal');
         obs.releases[index]();
         await new Promise(resolve => setTimeout(resolve,0));
         guest.history_completed();
-        requireCheck(count('destroy',row.target) === 1 && count('destroy',row.probe) === 1 &&
+        requireCheck(count('destroy',row.target) === 1 && (!row.probe || count('destroy',row.probe) === 1) &&
           row.mapped.every(n => !count('destroy',n)) && [device,uniform,volume,...textures].every(o => !count('destroy',id(o))),
           'Frame or application ownership lost across completion');
+      }
+      if (memoryStage) {
+        const generation = events.slice(generationStart);
+        requireCheck(generation.filter(e=>e.name==='createRenderPipelineAsync').length===1 &&
+          generation.filter(e=>e.name==='createRenderPipeline').length===0 &&
+          generation.filter(e=>e.name==='createShaderModule').length===3, 'Unexpected generation rebuild');
+        guest.mixed_close();
       }
       staleHandle = handles[0];
       const finishing = session;
       session = undefined;
       (await finishing.finish(true)).bitmap.close();
-      for (const f of frames.slice(-4)) {
-        const [raw,rgba] = f.mapped.map(n => mappings.find(m => m.buffer === n).bytes);
+      for (const f of frames.slice(-frameCount)) {
+        const maps = f.mapped.map(n => mappings.find(m => m.buffer === n).bytes);
+        const rgba = maps.at(-1), raw = f.probe && maps[0];
         requireCheck(f.mapped.every(n => count('destroy',n) === 1),'Mapped buffer survived finish');
-        requireCheck(raw.slice(-4).every(v => v === 0) && rgba.slice(-4).every(v => v === 0),'Readback guard changed');
+        requireCheck(maps.every(m=>m.slice(-4).every(v=>v===0)),'Readback guard changed');
         f.rgba = [];
         for (let y=0; y<height; y++) {
           f.rgba.push(...rgba.slice(y*256,y*256+width*4));
           requireCheck(rgba.slice(y*256+width*4,(y+1)*256).every(v => v === 0),'Row padding changed');
         }
         requireCheck(same(f.capture,f.rgba),'Canvas differs from sRGB attachment');
-        f.float = [...new Float32Array(Uint8Array.from(raw.slice(0,-4)).buffer)];
+        if (memoryStage) {
+          const expected = frames.find(ref=>ref.variant==='probe' && ref.width===width && ref.height===height &&
+            ref.biased===f.biased && ref.linear===f.linear && ref.parity===f.parity);
+          requireCheck(expected && same(expected.rgba,f.rgba),'Stored pixels differ from the same-device probe');
+        }
+        if (raw) f.float = [...new Float32Array(Uint8Array.from(raw.slice(0,-4)).buffer)];
       }
       requireCheck([device,uniform,volume,...textures].every(o => !count('destroy',id(o))),'Borrow destroyed on finish');
       const caller = await callerRead(device,textures,volume,uniform);

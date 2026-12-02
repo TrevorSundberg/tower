@@ -5,7 +5,9 @@ sha256sum -c - <<'SUMS'
 15b947edb8c0a99d3b3718dc80ea70914c5ad0e94eadb16fbd5cd98ebd3e4cf9  grade.spv
 bb5612b781d2ac5a6ea9925e1095bb92f9cd78896e802087e52883cd7ce7254e  edited.spv
 SUMS
-for product in vertex present edit restored grade edited; do
+products=(vertex present edit restored grade edited)
+if [[ ${1:-} == --frame ]]; then products+=(frame swapped constant_rgb constant_bgr); fi
+for product in "${products[@]}"; do
     size=$(wc -c < "$product.spv")
     sha=$(sed -n 's/^sha256=//p' "$product.spv.manifest")
     printf '%s  %s\n' "$sha" "$product.spv" | sha256sum -c -

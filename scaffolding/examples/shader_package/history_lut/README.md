@@ -71,3 +71,69 @@ zeroed frame uniform and its remap-omission control alongside the generated
 modules. Both backends capture RGBA32Float and sRGB independently. Production
 shader bodies contain no diagnostic stores. See the project journal for
 ideal filtering differences, sanitizer coverage and cost.
+
+## Bounded frame input
+
+`frame_present.tower` adds the RGB bias in `FrameInputs` to the history
+channels before calling `coordinate`. The struct starts with two four-float
+producer inputs. Its three scalar bias fields occupy bytes 32, 36 and 40.
+Group 0 binding 30 exposes exactly 128 bytes. This bias belongs to the Tower
+diagnostic fixture. Draw's production frame has its own layout and semantics.
+
+A checked RGBA fragment can put a pointer to a uniform record immediately
+before its color output and attach `[uniform_binding(group, binding)]`.
+This subset reads scalar f32 fields and reserves aligned f32 arrays in units
+of four floats. The record size must be a multiple of 16 bytes. Both writers
+use the checked record, member identities and descriptor attributes.
+
+The following commands use the extracted PR 100 and PR 81 evidence directories
+as `PR100` and `PR81`. Use the toolchain environment described above. Run
+from the repository root with Node 24, LLVM 19 and Vulkan validation available.
+
+```bash
+set -euo pipefail
+root=$PWD
+src=$root/scaffolding
+f=$src/examples/shader_package/history_lut
+out=$root/build/frame_history
+mkdir -p "$out/site"
+(cd "$PR100" && sha256sum --quiet -c SHA256SUMS)
+(cd "$PR81" && sha256sum --quiet -c SHA256SUMS)
+bash playground/scripts/build_linux_x64.sh "$out/compiler"
+export TOWERC="$out/compiler/towerc" CONTROL_TOWERC="$PR100/compiler/towerc"
+cd "$out/site"
+cp "$PR100/site"/{vertex,present,edit,restored,grade,edited}.spv{,.manifest} .
+cp "$PR100/site"/{vertex.wgsl,vertex.wgsl.manifest,lut.bin,even.bin,odd.bin,reference.wasm,index.html} .
+cp "$PR81/site/scaffolding/tests/webgpu/borrowed_history_present.wgsl" probe.wgsl
+cp "$f/webgpu.mjs" .
+ln -s "$root/scaffolding" scaffolding
+ln -s "$root/playground" playground
+bash "$f/frame_products.sh" "$PWD"
+for pair in "$f/frame_reference.tower:frame_reference.wasm" "$src/tests/webgpu/borrowed_history.tower:history.wasm"; do
+    "$TOWERC" "${pair%:*}" --foundation "$src/foundation.tower" --jobs 1 --target wasm32-unknown-unknown -o "${pair#*:}"
+done
+node "$f/frame_buffers.mjs"
+make -f "$f/Makefile" TOWERC="$TOWERC" SDK="$SDK" CC="$CC" SYSROOT="${TOWER_SYSROOT:-/}"
+VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation bash "$f/native.sh" --frame > native.log 2>&1
+if grep -E 'VUID-|Validation Error' native.log; then exit 1; fi
+python3 -m http.server 19132 --bind 127.0.0.1
+```
+
+On the served origin, capture each result as JSON in a fresh hardware WebGPU
+document. The evidence packet includes the exact Chromium/CDP commands.
+
+```js
+await (await import('/webgpu.mjs')).capture(true)
+await (await import('/scaffolding/tests/webgpu/check_borrowed_history.mjs'))
+    .checkBorrowedHistory('/history.wasm','/lut.bin','/frame.wgsl')
+```
+
+Save those results as `webgpu.json` and `borrowed.json`, respectively. In
+the site directory run `node "$f/compare_frames.mjs" webgpu.json borrowed.json`.
+It checks 48 CPU sample rows, both attachment formats, both parities, the
+slot-19 red/blue swap, and all 32 borrowed diagnostic and application frames.
+The Vulkan constant-add controls build with the previous three-resource
+compiler. WebGPU uses the independent vector calculation from PR 81.
+The borrowed application copies vertex and fragment bytes to guest memory,
+requests one resident render pipeline per generation, and retains it until
+the final submit completes. The production shader has no probe binding.

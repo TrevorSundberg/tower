@@ -30,7 +30,8 @@ export fn mixed_reserve(is_vertex: bool, size: usize): u8* {
 fn begin(): GpuFrame* { return gpu_begin_frame(edge * edge, edge, GpuRgba8Unorm); }
 
 fn request(target: GpuFrame*): void {
-    assert(browser_request_replacement(&slot, target, &vertex, &fragment, GpuTriangleList, null, 0) == null);
+    var error = browser_request_replacement(&slot, target, &vertex, &fragment, GpuTriangleList, null, 0);
+    if error != null { browser.browser_frame_error(error); }
     free(vertex.data);
     free(fragment.data);
     vertex = default;

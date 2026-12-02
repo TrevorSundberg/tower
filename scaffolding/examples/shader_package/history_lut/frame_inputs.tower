@@ -1,0 +1,22 @@
+import tower;
+
+// Bounded prefix shared by the borrowed producer, presentation and CPU oracle.
+struct FrameInputs {
+    scene: f32[4];
+    contrast: f32[4];
+    bias_r: f32;
+    bias_g: f32;
+    bias_b: f32;
+    reserved: f32;
+    padding: f32[20];
+}
+
+fn history_frame(): FrameInputs {
+    return {scene: {0.34765625, 0.380126953125, 0.48046875, 0}, contrast: {0.25, 0.5, 0.75, 2.5}, ..default};
+}
+
+fn frame_bias(frame: FrameInputs*, enabled: bool): void {
+    frame.bias_r = enabled ? 0.125 : 0.0;
+    frame.bias_g = enabled ? -0.0625 : 0.0;
+    frame.bias_b = enabled ? 0.25 : 0.0;
+}

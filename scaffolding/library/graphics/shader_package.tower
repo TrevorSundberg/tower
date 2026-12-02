@@ -196,6 +196,11 @@ fn shader_package_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, siz
                 } else { ok &&= shader_field(out, "0:f32:perspective-center"); }
             }
             ok &&= shader_field(out, ",out:location0:vec4f\nworkgroup=none\n");
+            if graphics.uniform {
+                ok &&= shader_field(out, "resource=uniform,group") && shader_coordinate_text(out, graphics.uniform_group)
+                    && shader_field(out, ",binding") && shader_coordinate_text(out, graphics.uniform_binding)
+                    && shader_field(out, ",bytes") && shader_coordinate_text(out, convert(u32, graphics.uniform_bytes)) && bytes_push(out, 10);
+            }
             if graphics.storage {
                 ok &&= shader_field(out, "resource=storage-read-2d-rgba16float,group")
                     && shader_coordinate_text(out, graphics.storage_group) && shader_field(out, ",binding")

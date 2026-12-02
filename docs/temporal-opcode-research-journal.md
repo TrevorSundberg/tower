@@ -182486,3 +182486,16 @@ The checked fragment reads an RGBA16Float history texel, uses its RGB and the ac
 The manager ran the checked-in `history_lut/compare.mjs` with the archived CPU Wasm, native attachment bytes and WebGPU readbacks, then compared the LUT and Draw control to the PR 81 archive. On the physical RTX 4070 Ti, driver 595.99.02, all 24 generated comparison rows matched the saved results. Both filter modes and both history parities agreed across APIs and with the same-device controls. The source copies preserved depths 0, 2.5 and 8156. All presented alpha bytes were 255. For the scene pixel at (190,186), the linear-filtered RGB was (85,106,132). Omitting the texel-center remap gave (82,105,131). The latter differs by one green code from the ideal CPU result. The other one-code difference was stock nearest-filter red at the same pixel. The greatest float channel deviation from ideal interpolation was 0.000357881. The traces record 12 completed native submissions and 40 completed WebGPU draw/copy rows. Native Vulkan device TSan remains unqualified. The retained empty-device control stops during device creation.
 
 At review, the PR's test merge matched its submitted tree, rebase auto-merge was enabled, Jenkins was pending and the hosted revision was `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90`. The current checked fragment has three resource bindings. Tower's caller-owned history fixture also binds a 128-byte frame uniform at group 0, binding 30. Its handwritten diagnostic fragment reads RGB bias from byte offsets 32, 36 and 40. The PR 100 Draw control uses a zeroed uniform. Rendering task `b07e0c08-cb26-5832-aceb-87b98ab0e32a` will exercise that fourth binding from Tower source with nonzero values on the same pipeline. [Checked fragment and reproduction](https://github.com/TrevorSundberg/tower/tree/4446722947670b21375356964177fd3e705eea97/scaffolding/examples/shader_package/history_lut) · [Caller-owned diagnostic fragment](https://github.com/TrevorSundberg/tower/blob/4446722947670b21375356964177fd3e705eea97/scaffolding/tests/webgpu/borrowed_history_present.wgsl)
+
+### Bounded frame input for checked history presentation
+
+Assignment `b07e0c08-cb26-5832-aceb-87b98ab0e32a` starts at review
+`20706b2183a504d097f344e2c21508f159d15217`, parent PR 100
+`4446722947670b21375356964177fd3e705eea97`. The two assigned evidence archives
+verified against their manifest and internal SHA256SUMS. PR 100 tested a
+three-resource fragment with a zeroed uniform on its independent control.
+PR 81 at `0c4a1bc73c8e891090d1ec366374615c943e9d80` tested a caller-owned
+128-byte binding and two history generations with a diagnostic fragment.
+This experiment adds typed scalar reads before LogC. Acceptance requires
+distinct-channel buffer updates on a live pipeline, checked stored pixels on
+both physical backends and retention of the caller's queue and resources.

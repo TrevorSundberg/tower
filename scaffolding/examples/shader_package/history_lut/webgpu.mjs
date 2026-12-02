@@ -1,6 +1,6 @@
 // Browser boundary for the offscreen presentation check. Read back the
 // attachment on the queue that owns the two histories and the one LUT upload.
-export async function capture() {
+export async function capture(frames = false) {
   const adapter = await navigator.gpu.requestAdapter({powerPreference:'high-performance'});
   if (!adapter || adapter.info.isFallbackAdapter !== false) throw Error('hardware adapter required');
   const device = await adapter.requestDevice();
@@ -16,7 +16,7 @@ export async function capture() {
     return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)), x=>x.toString(16).padStart(2,'0')).join('');
   }
   async function module(name) {
-    const data = await bytes((name==='editControl'?'control':name)+'.wgsl');
+    const data = await bytes((name.startsWith('probeControl')?'probe':name==='editControl'?'control':name)+'.wgsl');
     let code = new TextDecoder().decode(data);
     const hash = await digest(data);
     if (name==='control' || name==='editControl') {
@@ -27,6 +27,10 @@ export async function capture() {
         if (edited===code) throw Error('control edit did not match');
         code=edited;
       }
+    } else if (name.startsWith('probeControl')) {
+      if (hash !== 'b0951376502937be981319c51653a5f0f4e15ce886c16e77e56313e81ff0c67a') throw Error('PR 81 probe hash');
+      // Keep the independent vector arithmetic and suppress only the debug output.
+      code = code.split('\n').filter(line => !line.startsWith('@group(2)') && !line.trimStart().startsWith('probe[')).join('\n');
     } else {
       const receipt = new TextDecoder().decode(await bytes(name+'.wgsl.manifest'));
       if (!receipt.split('\n').includes('sha256='+hash)) throw Error('module digest '+name);
@@ -56,8 +60,11 @@ export async function capture() {
       textures.push(texture); histories.push(texture.createView());
       report.uploads.push({name,hash:await digest(data),bytes:data.byteLength});
     }
-    const frame = device.createBuffer({size:256,usage:GPUBufferUsage.UNIFORM});
-    for (const name of ['control','present','edit','editControl','restored']) {
+    const frame = device.createBuffer({size:256,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST|GPUBufferUsage.COPY_SRC});
+    const inputs = frames ? await Promise.all(['zero.bin','bias.bin'].map(bytes)) : [null];
+    const swapped = frames && await bytes('bias_swapped.bin');
+    if (frames) queue.writeBuffer(frame,128,new Uint8Array(128).fill(0xa5));
+    for (const name of frames ? ['probeControl','probeControlSwapped','frame','swapped'] : ['control','present','edit','editControl','restored']) {
       const fragment = await module(name);
       for (const format of ['rgba32float','rgba8unorm-srgb']) {
         const pipeline = await device.createRenderPipelineAsync({layout:'auto',vertex:{module:vertex,entryPoint:'main'},
@@ -65,7 +72,7 @@ export async function capture() {
         const target = device.createTexture({size:[3,1],format,usage:GPUTextureUsage.COPY_SRC|GPUTextureUsage.RENDER_ATTACHMENT});
         const buffer = device.createBuffer({size:256,usage:GPUBufferUsage.MAP_READ|GPUBufferUsage.COPY_DST});
         const layout = pipeline.getBindGroupLayout(1);
-        if (name==='present' && !report.invalidBinding) {
+        if ((name==='present' || name==='frame') && !report.invalidBinding) {
           device.pushErrorScope('validation');
           device.createBindGroup({layout, entries:[{binding:4,resource:view}]});
           const mismatch = await device.popErrorScope();
@@ -75,25 +82,44 @@ export async function capture() {
         for (const filter of ['nearest','linear']) {
           const sampler=device.createSampler({minFilter:filter,magFilter:filter});
           const entries=[{binding:298,resource:view},{binding:806,resource:sampler}];
-          if (name==='control' || name==='editControl') entries.push({binding:30,resource:{buffer:frame}});
+          if (frames || name==='control' || name==='editControl') entries.push({binding:name==='swapped'?19:30,resource:{buffer:frame,size:128}});
           const group=device.createBindGroup({layout:pipeline.getBindGroupLayout(0), entries});
-          for (const [parity,history] of histories.entries()) {
-            const read=device.createBindGroup({layout,entries:[{binding:4,resource:history}]});
-            const cmd=device.createCommandEncoder();
-            const pass=cmd.beginRenderPass({colorAttachments:[{view:target.createView(),loadOp:'clear',storeOp:'store',clearValue:[0,0,0,0]}]});
-            pass.setPipeline(pipeline); pass.setBindGroup(0,group); pass.setBindGroup(1,read); pass.draw(3); pass.end();
-            cmd.copyTextureToBuffer({texture:target},{buffer,bytesPerRow:256},[3,1]);
-            queue.submit([cmd.finish()]);
-            await queue.onSubmittedWorkDone();
-            await buffer.mapAsync(GPUMapMode.READ);
-            const size = 3*4*(format==='rgba32float'?4:1);
-            const data = Array.from(new Uint8Array(buffer.getMappedRange(0,size)));
-            buffer.unmap();
-            report.rows.push({name,format,filter,parity,completed:true,bytes:data});
+          for (const [update,input] of inputs.entries()) {
+            if (input) {
+              if (input.byteLength !== 128) throw Error('Wrong frame size');
+              queue.writeBuffer(frame,0,name==='probeControlSwapped' && update ? swapped : input);
+            }
+            for (const [parity,history] of histories.entries()) {
+              const read=device.createBindGroup({layout,entries:[{binding:4,resource:history}]});
+              const cmd=device.createCommandEncoder();
+              const pass=cmd.beginRenderPass({colorAttachments:[{view:target.createView(),loadOp:'clear',storeOp:'store',clearValue:[0,0,0,0]}]});
+              pass.setPipeline(pipeline); pass.setBindGroup(0,group); pass.setBindGroup(1,read); pass.draw(3); pass.end();
+              cmd.copyTextureToBuffer({texture:target},{buffer,bytesPerRow:256},[3,1]);
+              queue.submit([cmd.finish()]);
+              await queue.onSubmittedWorkDone();
+              await buffer.mapAsync(GPUMapMode.READ);
+              const size = 3*4*(format==='rgba32float'?4:1);
+              const data = Array.from(new Uint8Array(buffer.getMappedRange(0,size)));
+              buffer.unmap();
+              report.rows.push({name,format,filter,parity,update,completed:true,bytes:data});
+            }
           }
         }
         buffer.destroy(); target.destroy();
       }
+    }
+    if (frames) {
+      const copy=device.createBuffer({size:256,usage:GPUBufferUsage.MAP_READ|GPUBufferUsage.COPY_DST});
+      const cmd=device.createCommandEncoder();
+      cmd.copyBufferToBuffer(frame,0,copy,0,256);
+      queue.submit([cmd.finish()]);
+      await queue.onSubmittedWorkDone();
+      await copy.mapAsync(GPUMapMode.READ);
+      const mapped=new Uint8Array(copy.getMappedRange());
+      if (!mapped.slice(128).every(v=>v===0xa5) || !mapped.slice(0,128).every((v,i)=>v===new Uint8Array(inputs[1])[i]))
+        throw Error('Bound range or guard changed');
+      report.uniform=[...mapped];
+      copy.unmap(); copy.destroy();
     }
     report.histories=[];
     for (const texture of textures) {
