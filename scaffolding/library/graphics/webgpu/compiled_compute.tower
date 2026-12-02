@@ -1,0 +1,25 @@
+import tower;
+import .gpu;
+import .shader_code;
+import .providers.webgpu_browser as browser;
+
+// The editor exposes one finalized compute declaration for this execution.
+extern fn browser_compute_code(output: u8*, capacity: usize): usize;
+extern fn webgpu_device_shader_module(device: browser.BrowserDevice*, data: u8*, size: usize): GpuShader*;
+
+fn browser_compute_module(frame: GpuFrame*, code: BrowserWgslCode): GpuShader* {
+    return webgpu_device_shader_module(browser.browser_frame(frame).device, code.data, code.size);
+}
+
+fn browser_selected_compute(frame: GpuFrame*): GpuShader* {
+    var size = browser_compute_code(null, 0);
+    if size == 0 { browser.browser_frame_error("Missing compiled compute declaration"); return null; }
+    var data = alloc(u8, size);
+    if data == null { browser.browser_frame_error("Cannot allocate compute code"); return null; }
+    defer free(data);
+    if browser_compute_code(data, size) != size {
+        browser.browser_frame_error("Incomplete compute code");
+        return null;
+    }
+    return browser_compute_module(frame, {data: data, size: size});
+}

@@ -192,3 +192,42 @@ followed by rejection of a broken successor, malformed and unsupported shader
 edits, repair, saved reopen, and restoration of the packaged source. Its JSON
 receipts include the selected device, indexed shader invocations, generation,
 bindings, dispatches, copy ranges, submissions, completions and raw mappings.
+
+## Open the single checked compute declaration
+
+Open [checked_compute.zip](../../../../playground/tests/fixtures/checked_compute.zip)
+on the editor candidate from assignment 432c04a4. Its five authored files are
+Tower. [The selector](select.tower) returns the imported `branch_effect`
+declaration. The archive's build request specifies the selector, the browser
+application target, WebIDL ABI, compute stage and indexed storage at 3:23.
+That combination selects WGSL with device entry `main` and workgroup size
+1×1×1. [The application](selected_app.tower) dispatches 16 packets and checks
+the entire storage and guarded indirect buffers after submission.
+
+Edit `count / 7` to `count / 9` in `controls.tower` and press **Execute**.
+Replacing the divisor with `words[4]` gives a compiler diagnostic. Restore the
+division by nine to use the previous successful payload. **Save** includes
+the last completed payload and the current source, including unfinished edits.
+Execution checks the ordered source namespace, selector, target, binding,
+compiler digest and code digest before using a cached result. A fresh ZIP
+import authenticates code against an installation receipt or invokes the
+checked compiler. The browser database can reuse its own successful receipt.
+An imported ZIP cannot grant itself that receipt.
+
+For a local stage with the checked-symbol reactor, the following commands
+package the project and exercise Open, Execute, Save and reopen. Put the three
+original a59801b1 files `input.bin`, `original.cpu` and `edited.cpu` in
+`$evidence`. Run from the repository root with the stage served on loopback.
+Use `--pinned-compute-symbol` when the stage has the fixture's independently
+pinned shader receipt. The queue packet includes the exact staging commands.
+
+```bash
+node scaffolding/examples/shader_compute/dispatch_header/saved/package.mjs "$stage" "$evidence/compute.zip"
+node scaffolding/examples/shader_compute/webgpu_check.mjs http://127.0.0.1:4324/ \
+  "$evidence/compute.zip" "$evidence" --compute-symbol
+```
+
+The expected output for each valid run is the final 4,608 bytes of the
+corresponding 9,216-byte oracle. They comprise the 16 `branch_effect` packets.
+Each mapped packet includes all 256 storage bytes and the 32-byte indirect
+buffer with its eight-byte guards on both sides.

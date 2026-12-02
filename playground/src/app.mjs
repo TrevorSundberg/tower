@@ -1,3 +1,4 @@
+import {shaderTarget} from './shader-package.mjs';
 import { EditorState, StateEffect, StateField } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, Decoration, closeHoverTooltips } from '@codemirror/view';
 import { closeCompletion } from '@codemirror/autocomplete';
@@ -510,6 +511,20 @@ function updateComparison() {
   if (!isExecuting() && !executionError && result?.end?.status === 'done') executionDiagnostic(null);
   cancelState();
 }
+function retainShaderModules(modules) {
+  if (!modules || !project.shaderPackage?.imports) return;
+  project.shaderPackage.target = shaderTarget;
+  project.shaderPackage.modules = modules;
+  project.shaderPackage.compilerSha256 = modules[0].compilerSha256;
+  persist();
+}
+function retainComputeDeclaration(payload) {
+  if (!payload || !project.shaderPackage?.request) return;
+  project.shaderPackage.payload = payload;
+  project.checkedShader = {key:payload.key, sha256:payload.sha256};
+  persist();
+}
+
 async function runEditorProject(id) {
   const panel = $('project-output'), canvas = $('graphics-canvas');
   panel.hidden = false;
@@ -520,6 +535,8 @@ async function runEditorProject(id) {
       graphicsRun = startGraphicsProject({project, canvas, revision:documentRevision});
       const result = await graphicsRun.done;
       if (id !== executionId) return;
+      retainShaderModules(result.shaderModules);
+      retainComputeDeclaration(result.declaration);
       panel.textContent = [result.summary, result.output].filter(Boolean).join('\n');
     } else {
       temporalHost ??= createTemporalProjectHost();
@@ -706,6 +723,8 @@ function execute(freshProgram = true) {
         if (backend === frontendBackend) {
           try {
             const summary = presentGraphicsFrame($('graphics-canvas'), data.graphicsFrame);
+            retainShaderModules(data.graphicsFrame.shaderModules);
+            retainComputeDeclaration(data.graphicsFrame.declaration);
             $('guest-run').textContent += ' · ' + summary;
             if (graphics) panel.textContent = summary;
           }
@@ -727,7 +746,7 @@ function execute(freshProgram = true) {
       }
       finish();
     };
-    const request = {scriptProgram, freshProgram, trace:backend === 'interpreter' && $('trace-source').checked, compiler:compilerSelection(), library:project.library ?? '.tower',  id, source: text, foundation, bedrock, backend, files:editingModule ? undefined : projectSources(project), drive:project.files, shaderPackage:project.shaderPackage, builtins:project.builtins, stdin:project.stdin ?? '', entry:editingModule ? activePath : projectSources(project)[0]?.path, pointerBytes:selectedTargets.wasm || !selectedNativeKeys().length ? 4 : 8, inputs:linkInputsForTarget(linkInputs,'wasm') ,optimize:$('optimize').checked,comments:$('preserve-comments').checked};
+    const request = {scriptProgram, freshProgram, trace:backend === 'interpreter' && $('trace-source').checked, compiler:compilerSelection(), library:project.library ?? '.tower',  id, source: text, foundation, bedrock, backend, files:editingModule ? undefined : projectSources(project), drive:project.files, shaderPackage:project.shaderPackage, checkedShader:project.checkedShader, builtins:project.builtins, stdin:project.stdin ?? '', entry:editingModule ? activePath : projectSources(project)[0]?.path, pointerBytes:selectedTargets.wasm || !selectedNativeKeys().length ? 4 : 8, inputs:linkInputsForTarget(linkInputs,'wasm') ,optimize:$('optimize').checked,comments:$('preserve-comments').checked};
     if (!scriptProgram && project.temporalInput && !editingModule && !Object.keys(request.inputs).length) {
       request.streamKey = JSON.stringify([project.id,documentRevision,request.entry,request.pointerBytes,request.optimize,request.comments]);
     }
