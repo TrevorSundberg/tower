@@ -190284,16 +190284,27 @@ streams, checked pixels, a source edit and a rejected incompatible stage.
 This entry records source inspection and the queued implementation.
 It changes documentation only.
 
-The owner's proposed call site uses an ordinary module import. In this
-sketch, `my_vertex_shader.tower` exports a function named
-`my_vertex_shader`, and `data` has the function's input type.
+The owner's preferred call site imports a single function named `vs` from
+`my_vertex_shader.tower`. Both expressions below bind to that declaration.
 
 ```tower
-import my_vertex_shader;
+import {vs} from my_vertex_shader;
 
-var shader = gpu_shader(frame, my_vertex_shader);
-var result = my_vertex_shader(&data);
+var shader = gpu_shader(frame, vs);
+var result = vs(&some_vertex_data);
 ```
+
+At `5cab39d808` the Linux x64 bootstrap
+(`022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`)
+accepted `import my_vertex_shader;` followed by an ordinary call to `vs`.
+With the same two-file input and `--emit llvm --jobs 1`, replacing that
+one line with the selective import above exited 1 at line 2, column 8:
+`Unexpected '{'. Expected Identifier, String or '.'.` The compiler
+manager received the request for general selective imports under receipt
+`3e04af24-766c-495d-b400-e592d373e467`. Rendering assignment
+`1868ccd6-b302-582a-a5d6-54a82f752247` owns adoption at the GPU call site.
+The previously proposed whole-module form remains useful for testing
+the GPU call while the selective-import syntax is pending.
 
 The first use requests the imported declaration for the graphics target.
 The second calls its CPU implementation. An application that only creates
@@ -192793,3 +192804,9 @@ The assignment evidence archive is 4042715 bytes, SHA-256 `45e74b784e7bb567cd3cf
 **Publication receipt for the original WebGPU batch.** The assignment publisher fast-forwarded Tower main from `2ee9bcebc6b9b6d7d9a18d329b47e1457d7ba8e9` to `854e1cf1fa9856d96eeaad7cf3220dcee5dd690e`. The worker fetched main again, confirmed all seven reviewed heads as ancestors and matched the SHA-256 of both published evidence archives. The final concurrent change added the Linux editor timing journal. Compiler, fixture, backend and package inputs matched the run at `b002706d`. Rendering manager report receipt `e50fc3ac-cffc-4dab-9dea-de951a6c4b38`.
 
 Jenkins job, last-build and last-successful-build APIs each returned HTTP 401 to the worker. GitHub exposed no Jenkins status for `854e1cf1`. Two public reads instead identified `5fb96e461245c069b064e4d7c0a8a731b9def301`, archive SHA-256 `ec837b051d1e54ca9b01f4ffb58483ecb20c1d8c351b60371711a2a5cd3accbe`. The served graphics and execution workers both matched that site's own deployment manifest. A Jenkins build and public receipt matching the new source revision remain unverified. [Published source](https://github.com/TrevorSundberg/tower/commit/854e1cf1fa9856d96eeaad7cf3220dcee5dd690e) · [Live build receipt](https://tower-lang.org/kinmen-build.json)
+
+### Hosted ELF on a Linux executor without the arm64 cross SDK
+
+Jenkins 241 passed the x64 Tower raw and optimized link checks but the hosted producer required /usr/aarch64-linux-gnu/lib/Scrt1.o. For an executor missing that startup object, the producer extracts the Debian bookworm arm64 libc, libc development, GCC runtime and GCC development packages into its private build directory. The four archive hashes match Debian's package index. The reference link receives the extracted sysroot, GCC toolchain and target library directory. The ordinary installed-SDK path and x64 execution checks remain in use.
+
+On Debian x64 all four downloads passed their SHA-256 checks. The public bootstrap produced an AArch64 object from a minimal exported Tower main. Debian Clang/LLD 19 linked it against the extracted SDK into an ELF64 AArch64 PIE with interpreter /lib/ld-linux-aarch64.so.1. The test inspected the executable header and PT_INTERP. Full raw and optimized hosted checks run through Jenkins. No host packages were installed.
