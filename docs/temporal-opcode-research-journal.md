@@ -180787,3 +180787,33 @@ incorrect Wasm MIME each produced the expected assertion and exit 1 in all
 three source versions. The final fixture manifest and all asset digests were
 checked again. This changes the Node/Chromium verifier only. Native sanitizer
 coverage and other Jenkins stages belong to their respective assignments.
+
+#### Draw ALLOCATE compute entry with a parameter block and writable storage
+
+Draw requested a checked 1×1×1 compute entry in peer receipt `4b20d1ff-7cb3-410f-a45b-d78549396577`. The declared parameter block is 128 bytes. Draw supplies it as Vulkan push constants or a WebGPU uniform at group 0 binding 30. The other resource is writable storage at group 0 binding 1. Its 512-byte header precedes 16 records of 480 bytes each. Draw reported 336 Wasm oracle cases at review revision `36c311c7`. Rendering requested the full reader-accessible ref and case paths. Those cases and physical device execution are unverified here.
+
+Rendering fetched both deployed shader texts between identical reads of the Draw release stamp at `06ea8951355614a640dbd156e695d18447255e31`. The ordinary text is 3,282 bytes, SHA-256 `5ee868b08fad60e24484f44aa886461d08a3177a91a63526bb97d6f42d0e0abf`. The compact text is 3,487 bytes, SHA-256 `ba6d0fa07af82f747dc324c2d5c2c83e514b69c2470cf5f66cf13b59608399e4`. The compact shader directly declares a padded control member inside binding 951, after 31,656,564 words. This puts the logical block at byte 126,626,256. [Ordinary ALLOCATE](https://kinmenkill.com/game/nuclear/ALLOCATE.wgsl) · [Compact ALLOCATE](https://kinmenkill.com/game/compact/nuclear/ALLOCATE.wgsl)
+
+Both shipping shaders compare the generation at parameter byte 12 with storage word 124 before either store. On a match the invocation exits without writing. On a change it stores the generation in word 124, scans at most 16 records and stores the selected slot in word 123. The first free or expired record wins. The expiry comparison is `(time - start) * 30 >= f32(duration)`. If all records are live, selection uses a strict less-than on start time, preserving the earlier slot on a tie. The ordinary write offsets are 496 and 492 in execution order. The compact member gives absolute offsets 126,626,752 and 126,626,748.
+
+The indexed profile in Tower main `c42c6cf4` and PR 94 `56f3d36b` requires one unsigned word pointer. Rendering repeated the compiler admission test with the PR 100 Linux driver at `4446722947670b21375356964177fd3e705eea97` from worker `8b6dcfa7-fdaf-5dd8-b7bc-6a213d73fa8e`, executable SHA-256 `17c28cd7564b999094b8e562088319eba6b721b26138279deb24e8ebc0f98cad`. The positive control was PR 94's `scaffolding/examples/shader_compute/indexed/words.tower`. The refusal test was:
+
+```tower
+import tower;
+export fn allocate_probe(parameters: u32*, words: u32*): void {
+    words[123] = parameters[3];
+}
+```
+
+With the verified compiler resources adjacent to the executable, run the following for the control and then for the probe, setting `SRC` and `ENTRY` to the corresponding source and function. The commands use Bash on Linux x64.
+
+```bash
+flags=(--emit shader --providers "$KIT/share/tower/library/graphics/providers/catalog.tower"
+       --shader-stage compute --entry "$ENTRY" --shader-asset words --indexed-storage 0:1 --jobs 1)
+"$KIT/towerc" "$SRC" "${flags[@]}" --target x86_64-pc-linux-gnu --api vulkan --shader-tools "$SDK" -o "$ENTRY.spv"
+"$KIT/towerc" "$SRC" "${flags[@]}" --target wasm32-unknown-unknown --webidl -o "$ENTRY.wgsl"
+```
+
+The first attempt loaded an incompatible LLVM dependency set and stopped before invoking the compiler. Replaying with the compatible libLLVM.so.19.1 and libz3.so.4 from the retained Linux SDK ran all four cases. Both single-resource controls exited 0. SPIR-V was 644 bytes, SHA-256 `63a5f5bbc707b287c815f43d4df1bca1e8634a9348005f0ea2769bb8bd8b3693`. WGSL was 353 bytes, SHA-256 `9e8c8c5e92d1f326e75df615cd2d0374c0329b3f4e55170605d47f331947774a`. Both two-pointer cases exited 1 at the declaration with `indexed storage requires exported fn(u32*): void`. This answers entry admission independently of the loop and age arithmetic. [Tower indexed compute contract](https://github.com/TrevorSundberg/tower/blob/56f3d36beb74c383aba0152bfd202f8eb2a047d7/scaffolding/examples/shader_compute/indexed/README.md)
+
+Rendering assignment `0dd9ea76-5d67-54f6-9381-7e3a6e1bdc41` tracks target-specific lowering of the same read-only parameter block and writable storage, checked control flow and f32 arithmetic, and a reader-accessible compiler with both output formats. Acceptance includes the no-store branch, the ordinary and compact storage coordinates, and byte guards around the permitted stores. Draw retains island build integration and the actual-device comparison. These checks exercised the existing compiler. This journal change has no runtime performance or memory effect.
