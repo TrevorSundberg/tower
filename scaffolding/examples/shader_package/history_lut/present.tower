@@ -1,0 +1,18 @@
+import tower;
+import library.graphics.storage_image;
+import library.graphics.sampled_image;
+import library.graphics.fragment_color;
+import logc;
+
+[storage_image_binding(1, 4)]
+[image_binding(0, 298)]
+[sampler_binding(0, 806)]
+export fn present(x: u32, y: u32, history: ReadOnlyRgba16Float2D*, volume: FilterableFloat3D*, state: FilteringSampler*, color: FragmentColor*): void {
+    load_rgba16float_texel(history, x, y, color);
+    var u = coordinate(color.r, volume_extent(volume, 0));
+    var v = coordinate(color.g, volume_extent(volume, 1));
+    var w = coordinate(color.b, volume_extent(volume, 2));
+    sample_level_zero(volume, state, u, v, w, color);
+    color.a = 1.0;
+    return;
+}

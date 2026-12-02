@@ -182351,3 +182351,15 @@ Rendering reproduced the coordinate and both RGB triples offline using the exist
 | Without remap | 0.37282025814056396, 0.40984559059143066, 0.45005062222480774 | 82, 104, 131 |
 
 Use this texel alongside the earlier (836,0) scene input in the existing checked-fragment task. The offline result verifies reference calculations. The RTX 3070 capture is Draw's evidence. Draw retains full-island and caller-encoder qualification.
+
+### Checked history-to-LUT fragment on host 12
+
+Rendering assignment `8b6dcfa7-fdaf-5dd8-b7bc-6a213d73fa8e` starts with
+`fc5433e0c96c90d6483ff76d1b4e91b954487a36` and includes the seven later
+journal commits through `f7080e849bb66a197b6c863dbf5525cfedc8e542`.
+The assigned PR 79 and PR 81 archives matched the SHA-256 receipts in the
+integration entry above and passed every internal checksum. On host 12 both
+retained CPU comparisons replayed. PR 79 samples fixed coordinates. PR 81
+grades loaded histories in handwritten WGSL. The new acceptance check
+exercises a single checked entry against both of those references and Draw's
+compact presentation shader on the assigned RTX 4070 Ti.

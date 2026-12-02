@@ -11,3 +11,9 @@ fn image_binding(group: u32, binding: u32): ImageBinding {
 extern fn tower_shader_image_binding_v1(value: ImageBinding*): void;
 // Load the selected view's base level into a linear, four-channel output.
 extern fn load_rgba16float_texel(image: ReadOnlyRgba16Float2D*, x: u32, y: u32, color: FragmentColor*): void;
+
+struct StorageImageBinding { group: u32; binding: u32; }
+fn storage_image_binding(group: u32, binding: u32): StorageImageBinding {
+    return {group: group, binding: binding};
+}
+extern fn tower_shader_storage_image_binding_v1(value: StorageImageBinding*): void;

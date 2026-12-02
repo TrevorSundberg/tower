@@ -41,6 +41,14 @@ struct ComputeEmission {
     in_selection: bool;
     rgba_output: bool;
     image_parameter: void*;
+    storage_parameter: void*; // Additional read-only view alongside the sampled volume.
+    storage_group: u32;
+    storage_binding: u32;
+    storage_read: bool;
+    sample: void*;
+    extent: void*;
+    queries_extent: bool;
+    helpers: vector(void*);
     texel_load: void*;
     sampler_parameter: void*;
     sampler_group: u32;
@@ -203,6 +211,124 @@ fn write_word_local(out: ComputeEmission*, slot: usize, value: usize, declare: b
         && compute_id(body, value) && bytes_push(body, 10);
 }
 
+// The checked Foundation body supplies all arithmetic and argument order. Only
+// straight-line scalar helpers are inlined. Their bindings die at the call.
+fn color_call(out: ComputeEmission*, call: FoundationNode*): usize {
+    if call.binding == null || call.value != null { out.error = "fragment requires a direct scalar call"; return 0; }
+    var callee = sem_get(call.binding);
+    if !shader_scalar(callee, SF32) || call.items.length != callee.parameters.length {
+        out.error = "fragment helper requires a scalar f32 result and matching arguments"; return 0;
+    }
+    if call.binding == out.extent { return sample_extent(out, call, callee); }
+    foreach (var parameter in &callee.parameters) {
+        if !shader_scalar(sem_get(parameter), SF32) { out.error = "fragment helper requires scalar f32 parameters"; return 0; }
+    }
+    if callee.external { return color_math(out, call, sem_name(callee)); }
+    foreach (var active in &out.helpers) {
+        if active == call.binding { out.error = "recursive fragment helper"; return 0; }
+    }
+    var saved = out.bindings.length;
+    defer { out.bindings.length = saved; }
+    for (var i: usize = 0; i < call.items.length; i++) {
+        var value = compute_expression(out, call.items.data[i]);
+        var entry: ComputeBinding = {declaration: callee.parameters.data[i], id: value};
+        if value == 0 || !vector_push(&out.bindings, entry) { return 0; }
+    }
+    if !vector_push(&out.helpers, call.binding) { return 0; }
+    defer { out.helpers.length--; }
+    var block = sem_get(callee.body);
+    for (var i: usize = 0; i < block.items.length; i++) {
+        var entity = block.items.data[i];
+        var n = sem_get(entity);
+        if n.kind == KReturn && n.value != null && i + 1 == block.items.length { return compute_expression(out, n.value); }
+        if n.kind != KDeclare || !shader_scalar(n, SF32) || n.value == null {
+            out.error = "fragment helper requires initialized scalar locals and a final return"; return 0;
+        }
+        var id = compute_expression(out, n.value);
+        var entry: ComputeBinding = {declaration: entity, id: id};
+        if id == 0 || !vector_push(&out.bindings, entry) { return 0; }
+    }
+    out.error = "missing fragment helper return"; return 0;
+}
+
+fn color_math(out: ComputeEmission*, call: FoundationNode*, name: u8*): usize {
+    var wgsl = out.wgsl != null;
+    var operation: u8* = null;
+    if call.items.length == 1 && sem_equal(name, "log2f") { operation = wgsl ? "log2(" : "Log2 "; }
+    if call.items.length == 2 && sem_equal(name, "fminf") { operation = wgsl ? "min(" : "FMin "; }
+    if call.items.length == 2 && sem_equal(name, "fmaxf") { operation = wgsl ? "max(" : "FMax "; }
+    if operation == null { out.error = "unsupported external scalar fragment function"; return 0; }
+    var operands: usize[2];
+    for (var i: usize = 0; i < call.items.length; i++) {
+        operands[i] = compute_expression(out, call.items.data[i]);
+        if operands[i] == 0 { return 0; }
+    }
+    var id = out.next++;
+    var body = &out.body;
+    var ok = wgsl ? wgsl_let(body, id) : compute_id(body, id) && shader_text(body, " = OpExtInst %f32 %glsl ");
+    ok &&= shader_text(body, operation);
+    for (var i: usize = 0; i < call.items.length; i++) {
+        ok &&= (i == 0 || shader_text(body, wgsl ? ", " : " "))
+            && (wgsl ? wgsl_value(body, operands[i]) : compute_id(body, operands[i]));
+    }
+    return ok && shader_text(body, wgsl ? ");\n" : "\n") ? id : 0;
+}
+
+fn sample_extent(out: ComputeEmission*, call: FoundationNode*, callee: FoundationNode*): usize {
+    if out.sampler_parameter == null || call.items.length != 2 || !resource_parameter_copy(out.image_parameter, call.items.data[0])
+        || sem_get(callee.parameters.data[0]).type.record != sem_get(out.image_parameter).type.record {
+        out.error = "volume_extent requires the bound sampled image"; return 0;
+    }
+    var axis = sem_get(call.items.data[1]);
+    if !shader_scalar(axis, SU32) || axis.kind != KOperand || !axis.constant || axis.bits >= 3 {
+        out.error = "volume_extent requires a literal axis 0, 1 or 2"; return 0;
+    }
+    out.queries_extent = true;
+    var body = &out.body;
+    var id = out.next++;
+    if out.wgsl != null {
+        return wgsl_let(body, id) && shader_text(body, "f32(textureDimensions(image_") && shader_text(body, out.wgsl.name)
+            && shader_text(body, ", 0)[") && host_json_unsigned(body, axis.bits) && shader_text(body, "]);\n") ? id : 0;
+    }
+    var image = out.next++;
+    var dims = out.next++;
+    var component = out.next++;
+    return compute_id(body, image) && shader_text(body, " = OpLoad %volume %image\n")
+        && compute_id(body, dims) && shader_text(body, " = OpImageQuerySizeLod %extent3 ") && compute_id(body, image) && shader_text(body, " %base_level\n")
+        && compute_id(body, component) && shader_text(body, " = OpCompositeExtract %u32 ") && compute_id(body, dims)
+        && bytes_push(body, 32) && host_json_unsigned(body, axis.bits) && bytes_push(body, 10)
+        && compute_id(body, id) && shader_text(body, " = OpConvertUToF %f32 ") && compute_id(body, component) && bytes_push(body, 10) ? id : 0;
+}
+
+fn color_expression(out: ComputeEmission*, n: FoundationNode*): usize {
+    if n.kind == KField && n.indirect && output_place(out, n.left) == ClipComponents {
+        for (var lane: usize = 0; lane < ClipComponents; lane++) {
+            if n.binding == out.output_record.items.data[lane] && out.clip[lane] != 0 { return out.clip[lane]; }
+        }
+        out.error = "fragment read of uninitialized color component"; return 0;
+    }
+    if n.kind == KLoad {
+        var lane = output_place(out, n.value);
+        if lane < ClipComponents && out.clip[lane] != 0 { return out.clip[lane]; }
+    }
+    if n.kind == KCall { return color_call(out, n); }
+    if n.kind == KBinary {
+        var op: u8* = null;
+        var wgsl = out.wgsl != null;
+        if n.op == OAdd { op = wgsl ? " + " : " = OpFAdd %f32 "; }
+        if n.op == OSub { op = wgsl ? " - " : " = OpFSub %f32 "; }
+        if n.op == OMul { op = wgsl ? " * " : " = OpFMul %f32 "; }
+        if n.op == ODiv { op = wgsl ? " / " : " = OpFDiv %f32 "; }
+        if op != null {
+            var left = compute_expression(out, n.left);
+            if left == 0 { return 0; }
+            var right = compute_expression(out, n.right);
+            return right == 0 ? 0 : shader_binary(out, out.next++, left, op, right);
+        }
+    }
+    out.error = "unsupported f32 fragment expression"; return 0;
+}
+
 fn compute_expression(out: ComputeEmission*, entity: void*): usize {
     var n = sem_get(entity);
     if !shader_word(out, n) {
@@ -251,7 +377,7 @@ fn compute_expression(out: ComputeEmission*, entity: void*): usize {
     }
     if shader_scalar(n, SF32) && out.clip_scalar != SF32 {
         if out.rgba_output {
-            if n.kind != KOperand || !n.constant { out.error = "color channel requires an f32 literal or binding"; return 0; }
+            if n.kind != KOperand || !n.constant { return color_expression(out, n); }
             var id = out.next++;
             if out.wgsl != null { return wgsl_literal(&out.constants, id, n.bits, true) ? id : 0; }
             return compute_id(&out.constants, id) && shader_text(&out.constants, " = OpConstant %f32 !")
@@ -360,7 +486,8 @@ fn resource_parameter_copy(parameter: void*, value: void*): bool {
 }
 
 fn read_image_texel(out: ComputeEmission*, call: FoundationNode*): bool {
-    if call.items.length != 4 || !resource_parameter_copy(out.image_parameter, call.items.data[0])
+    var storage = out.storage_parameter ?? out.image_parameter;
+    if call.items.length != 4 || !resource_parameter_copy(storage, call.items.data[0])
         || output_place(out, call.items.data[3]) != ClipComponents {
         out.error = "texel load requires the bound read-only image and fragment color destination"; return false;
     }
@@ -369,11 +496,12 @@ fn read_image_texel(out: ComputeEmission*, call: FoundationNode*): bool {
     var y = compute_expression(out, call.items.data[2]);
     if y == 0 { return false; }
     var body = &out.body;
-    out.image_read = true;
+    if out.storage_parameter == null { out.image_read = true; }
+    out.storage_read = true;
     var rgba = out.next++;
     var ok = true;
     if out.wgsl != null {
-        ok = wgsl_let(body, rgba) && shader_text(body, "textureLoad(image_") && shader_text(body, out.wgsl.name)
+        ok = wgsl_let(body, rgba) && shader_text(body, out.storage_parameter == null ? "textureLoad(image_" : "textureLoad(storage_") && shader_text(body, out.wgsl.name)
             && shader_text(body, ", vec2<u32>(")
             && wgsl_value(body, x) && shader_text(body, ", ") && wgsl_value(body, y) && shader_text(body, "));\n");
     } else {
@@ -381,7 +509,7 @@ fn read_image_texel(out: ComputeEmission*, call: FoundationNode*): bool {
         var image = out.next++;
         ok = compute_id(body, coord) && shader_text(body, " = OpCompositeConstruct %texel_coord ") && compute_id(body, x)
             && bytes_push(body, 32) && compute_id(body, y) && bytes_push(body, 10)
-            && compute_id(body, image) && shader_text(body, " = OpLoad %storage_image %image\n")
+            && compute_id(body, image) && shader_text(body, out.storage_parameter == null ? " = OpLoad %storage_image %image\n" : " = OpLoad %storage_image %storage\n")
             && compute_id(body, rgba) && shader_text(body, " = OpImageRead %rgba ") && compute_id(body, image)
             && bytes_push(body, 32) && compute_id(body, coord) && bytes_push(body, 10);
     }
@@ -488,10 +616,11 @@ fn compute_statement(out: ComputeEmission*, entity: void*): bool {
         if n.kind == KReturn && n.value == null { out.returned = 1; return true; }
     }
     if out.image_parameter != null {
-        if n.kind == KCall && n.value == null && n.binding == out.texel_load {
-            return out.sampler_parameter == null ? read_image_texel(out, n) : sample_volume(out, n);
+        if n.kind == KCall && n.value == null && n.binding != null {
+            if n.binding == out.sample { return sample_volume(out, n); }
+            if n.binding == out.texel_load && (out.storage_parameter != null || out.sample == null) { return read_image_texel(out, n); }
         }
-        if n.kind == KDeclare && n.type.pointers == 1 && (resource_parameter_copy(out.image_parameter, n.value) || resource_parameter_copy(out.sampler_parameter, n.value)) { return true; }
+        if n.kind == KDeclare && n.type.pointers == 1 && (resource_parameter_copy(out.storage_parameter, n.value) || resource_parameter_copy(out.image_parameter, n.value) || resource_parameter_copy(out.sampler_parameter, n.value)) { return true; }
     }
     if out.stage == WordShaderStage.Vertex || out.rgba_output {
         if n.kind == KDeclare && n.type.pointers != 0 {
@@ -829,12 +958,15 @@ fn resource_matches(operation: FoundationNode*, operand: usize, selected: Founda
 fn fragment_image_interface(program: SemanticProgram*, selected: FoundationNode*, out: ComputeEmission*): u8* {
     if selected.attributes.length == 0 { return null; }
     var sample: void* = null;
+    var storage_attribute: FoundationNode* = null;
     var sampler_attribute: FoundationNode* = null;
     var load: FoundationNode* = null;
     var attribute: FoundationNode* = null;
     foreach (var entity in &program.functions) {
         var fn_node = sem_get(entity);
         if !fn_node.external { continue; }
+        if sem_equal(sem_name(fn_node), "tower_shader_storage_image_binding_v1") { storage_attribute = fn_node; }
+        if sem_equal(sem_name(fn_node), "volume_extent") { out.extent = entity; }
         if sem_equal(sem_name(fn_node), "sample_level_zero") { sample = entity; }
         if sem_equal(sem_name(fn_node), "tower_shader_sampler_binding_v1") { sampler_attribute = fn_node; }
         if sem_equal(sem_name(fn_node), "load_rgba16float_texel") {
@@ -848,6 +980,10 @@ fn fragment_image_interface(program: SemanticProgram*, selected: FoundationNode*
     if error != null { return error; }
     error = resource_slot(selected, sampler_attribute, &has_sampler, &out.sampler_group, &out.sampler_binding);
     if error != null { return error; }
+    var has_storage = false;
+    error = resource_slot(selected, storage_attribute, &has_storage, &out.storage_group, &out.storage_binding);
+    if error != null { return error; }
+    if has_storage && (!has_image || !has_sampler) { return "additional storage view requires distinct image and sampler bindings"; }
     if !has_image { return has_sampler ? "sampler requires an image binding" : null; }
     if has_sampler {
         if out.stage != WordShaderStage.Fragment || (out.profile == ShaderProfile.WebGPU && out.wgsl == null) {
@@ -855,18 +991,31 @@ fn fragment_image_interface(program: SemanticProgram*, selected: FoundationNode*
         }
         if out.image_group == out.sampler_group && out.image_binding == out.sampler_binding { return "image and sampler bindings collide"; }
         error = "expected filterable 3D image, separate sampler and fragment color";
-        if selected.parameters.length != 5 || !shader_scalar(selected, SVoid) || sample == null { return error; }
+        var first: usize = has_storage ? 3 : 2;
+        if selected.parameters.length != first + 3 || !shader_scalar(selected, SVoid) || sample == null { return error; }
         var operation = sem_get(sample);
         if !shader_scalar(operation, SVoid) || operation.parameters.length != 6 { return error; }
-        if !resource_matches(operation, 0, selected, 2) || !resource_matches(operation, 1, selected, 3)
-            || !resource_matches(operation, 5, selected, 4)
-            || sem_get(selected.parameters.data[2]).type.record == sem_get(selected.parameters.data[3]).type.record { return error; }
+        if !resource_matches(operation, 0, selected, first) || !resource_matches(operation, 1, selected, first + 1)
+            || !resource_matches(operation, 5, selected, first + 2)
+            || sem_get(selected.parameters.data[first]).type.record == sem_get(selected.parameters.data[first + 1]).type.record { return error; }
         for (var axis: usize = 0; axis < 3; axis++) {
             if !shader_scalar(sem_get(operation.parameters.data[2 + axis]), SF32) { return error; }
         }
-        out.image_parameter = selected.parameters.data[2];
-        out.sampler_parameter = selected.parameters.data[3];
-        out.texel_load = sample;
+        if has_storage {
+            if (out.storage_group == out.image_group && out.storage_binding == out.image_binding)
+                || (out.storage_group == out.sampler_group && out.storage_binding == out.sampler_binding) {
+                return "read-only storage binding collides with image or sampler binding";
+            }
+            if load == null || !shader_scalar(load, SVoid) || load.parameters.length != 4
+                || !resource_matches(load, 0, selected, 2) || !resource_matches(load, 3, selected, first + 2)
+                || !shader_scalar(sem_get(load.parameters.data[1]), SU32) || !shader_scalar(sem_get(load.parameters.data[2]), SU32) {
+                return "expected bound read-only RGBA16Float 2D storage image before sampled image and sampler";
+            }
+            out.storage_parameter = selected.parameters.data[2];
+        }
+        out.image_parameter = selected.parameters.data[first];
+        out.sampler_parameter = selected.parameters.data[first + 1];
+        out.sample = sample;
         return null;
     }
     if out.stage != WordShaderStage.Fragment { return "read-only rgba16float image requires fragment stage"; }
@@ -887,7 +1036,7 @@ fn fragment_image_interface(program: SemanticProgram*, selected: FoundationNode*
 
 fn fragment_color_interface(program: SemanticProgram*, selected: FoundationNode*, out: ComputeEmission*): u8* {
     var error = "expected fragment (x: u32, y: u32, color: FragmentColor*): void";
-    if selected.parameters.length != (out.sampler_parameter != null ? 5 : out.image_parameter == null ? 3 : 4) || selected.body == null
+    if selected.parameters.length != (out.storage_parameter != null ? 6 : out.sampler_parameter != null ? 5 : out.image_parameter == null ? 3 : 4) || selected.body == null
         || !shader_scalar(sem_get(selected.parameters.data[0]), SU32)
         || !shader_scalar(sem_get(selected.parameters.data[1]), SU32) { return error; }
     var param = selected.parameters.data[selected.parameters.length - 1];
@@ -944,6 +1093,7 @@ fn emit_bound_word_shader(program: SemanticProgram*, selected: FoundationNode*, 
     if local.y != ScalarWordEdge && stage != WordShaderStage.Compute { return "workgroup size requires compute stage"; }
     if entry_start != null { *entry_start = selected.start; }
     var out: ComputeEmission = {stage: stage, profile: profile, wgsl: wgsl, local: local, indexed: indexed, next: 1, error: "shader emission allocation failed", ..default};
+    defer vector_dispose(&out.helpers);
     defer vector_dispose(&out.places);
     defer vector_dispose(&out.mutable_words);
     var image_error = fragment_image_interface(program, selected, &out);
@@ -1006,6 +1156,7 @@ fn emit_bound_word_shader(program: SemanticProgram*, selected: FoundationNode*, 
         }
         *package = {flat_indices: flat, location: out.location, position_only: position_only,
             image: out.image_parameter != null, image_group: out.image_group, image_binding: out.image_binding,
+            storage: out.storage_parameter != null, storage_group: out.storage_group, storage_binding: out.storage_binding,
             sampled: out.sampler_parameter != null, sampler_group: out.sampler_group, sampler_binding: out.sampler_binding};
         if wgsl != null { wgsl.name = package_device_entry(stage, true, *package); }
     }
@@ -1015,6 +1166,7 @@ fn emit_bound_word_shader(program: SemanticProgram*, selected: FoundationNode*, 
     // Shader prologues load consecutive SSA inputs. The final vertex parameter
     // denotes output storage and has already been registered by vertex_interface.
     var inputs = selected.parameters.length;
+    if out.storage_parameter != null { inputs--; }
     if out.image_parameter != null { inputs--; }
     if out.sampler_parameter != null { inputs--; }
     if stage == WordShaderStage.Vertex || out.rgba_output || indexed != null { inputs--; }
@@ -1024,6 +1176,7 @@ fn emit_bound_word_shader(program: SemanticProgram*, selected: FoundationNode*, 
     }
     if stage == WordShaderStage.Fragment {
         if !fragment_body(&out, selected.body) { return out.error; }
+        if out.storage_parameter != null && !out.storage_read { return "bound storage image requires a texel read"; }
         if out.image_parameter != null && !out.image_read { return out.sampler_parameter == null ? "bound storage image requires a texel read" : "bound sampled image requires a sample"; }
     } else {
         if (indexed != null || out.clip_scalar == SF32) && !collect_word_writes(&out, selected.body) { return out.error; }
@@ -1098,12 +1251,17 @@ fn smooth_fragment_module(out: ComputeEmission*, result: ByteBuffer*): u8* {
 
 // Both fragment signatures return the low three packed color bytes with opaque alpha.
 fn fragment_module(out: ComputeEmission*, result: ByteBuffer*, xy: bool, draw_color: bool, profile: ShaderProfile): u8* {
-    var ok = shader_text(result, "OpCapability Shader\n%glsl = OpExtInstImport \"GLSL.std.450\"\nOpMemoryModel Logical GLSL450\n");
+    var ok = (!out.queries_extent || shader_text(result, "OpCapability ImageQuery\n")) && shader_text(result, "OpCapability Shader\n%glsl = OpExtInstImport \"GLSL.std.450\"\nOpMemoryModel Logical GLSL450\n");
     if out.varying == ShaderVarying.FlatU32 {
         ok &&= shader_text(result, "OpEntryPoint Fragment %main \"main\" %flat %color\nOpExecutionMode %main OriginUpperLeft\nOpDecorate %flat Flat\nOpDecorate %flat Location ")
             && host_json_unsigned(result, convert(u64, out.location)) && shader_text(result, "\nOpDecorate %color Location 0\n");
     } else {
         ok &&= shader_text(result, "OpEntryPoint Fragment %main \"main\" %coord %color\nOpExecutionMode %main OriginUpperLeft\nOpDecorate %coord BuiltIn FragCoord\nOpDecorate %color Location 0\n");
+    }
+    if out.storage_parameter != null {
+        ok &&= shader_text(result, "OpDecorate %storage NonWritable\nOpDecorate %storage DescriptorSet ")
+            && host_json_unsigned(result, convert(u64, out.storage_group)) && shader_text(result, "\nOpDecorate %storage Binding ")
+            && host_json_unsigned(result, convert(u64, out.storage_binding)) && bytes_push(result, 10);
     }
     if out.image_parameter != null {
         if out.sampler_parameter != null {
@@ -1128,9 +1286,9 @@ fn fragment_module(out: ComputeEmission*, result: ByteBuffer*, xy: bool, draw_co
             && shader_text(result, "%image_pointer = OpTypePointer UniformConstant %volume\n%image = OpVariable %image_pointer UniformConstant\n")
             && shader_text(result, "%sampler_pointer = OpTypePointer UniformConstant %sampler_t\n%sampler = OpVariable %sampler_pointer UniformConstant\n%lod_zero = OpConstant %f32 0\n");
     }
-    if out.image_parameter != null && out.sampler_parameter == null {
+    if out.storage_parameter != null || (out.image_parameter != null && out.sampler_parameter == null) {
         ok &&= shader_text(result, "%texel_coord = OpTypeVector %u32 2\n%storage_image = OpTypeImage %f32 2D 0 0 0 2 Rgba16f\n")
-            && shader_text(result, "%image_pointer = OpTypePointer UniformConstant %storage_image\n%image = OpVariable %image_pointer UniformConstant\n");
+            && shader_text(result, out.storage_parameter != null ? "%storage_pointer = OpTypePointer UniformConstant %storage_image\n%storage = OpVariable %storage_pointer UniformConstant\n" : "%image_pointer = OpTypePointer UniformConstant %storage_image\n%image = OpVariable %image_pointer UniformConstant\n");
     }
     if draw_color {
         var storage = profile == ShaderProfile.WebGPU ? "Uniform" : "PushConstant";
@@ -1139,6 +1297,7 @@ fn fragment_module(out: ComputeEmission*, result: ByteBuffer*, xy: bool, draw_co
             && shader_text(result, "\n%word = OpTypePointer ") && shader_text(result, storage)
             && shader_text(result, " %u32\n%member = OpConstant %u32 0\n");
     }
+    if out.queries_extent { ok &&= shader_text(result, "%extent3 = OpTypeVector %u32 3\n%base_level = OpConstant %u32 0\n"); }
     if out.uses_bool { ok &&= shader_text(result, "%bool = OpTypeBool\n"); }
     ok &&= bytes_append(result, out.constants.data, out.constants.length);
     ok &&= shader_text(result, "%main = OpFunction %void None %fn\n%label = OpLabel\n");
@@ -1228,8 +1387,14 @@ fn wgsl_module(out: ComputeEmission*, text: ByteBuffer*, xy: bool, uniform_color
     var smooth = out.varying == ShaderVarying.SmoothF32;
     var varying = out.varying != ShaderVarying.None;
     var ok = true;
+    if out.storage_parameter != null {
+        ok = shader_text(text, "requires readonly_and_readwrite_storage_textures;\n@group(")
+            && host_json_unsigned(text, convert(u64, out.storage_group)) && shader_text(text, ") @binding(")
+            && host_json_unsigned(text, convert(u64, out.storage_binding)) && shader_text(text, ") var storage_")
+            && shader_text(text, name) && shader_text(text, ": texture_storage_2d<rgba16float, read>;\n");
+    }
     if out.image_parameter != null {
-        ok = shader_text(text, out.sampler_parameter == null ? "requires readonly_and_readwrite_storage_textures;\n@group(" : "@group(")
+        ok &&= shader_text(text, out.sampler_parameter == null ? "requires readonly_and_readwrite_storage_textures;\n@group(" : "@group(")
             && host_json_unsigned(text, convert(u64, out.image_group)) && shader_text(text, ") @binding(")
             && host_json_unsigned(text, convert(u64, out.image_binding)) && shader_text(text, ") var image_")
             && shader_text(text, name) && shader_text(text, out.sampler_parameter == null ? ": texture_storage_2d<rgba16float, read>;\n" : ": texture_3d<f32>;\n");

@@ -13,57 +13,7 @@ import library.graphics.vulkan.bound_buffer;
 import library.graphics.vulkan.primary_command;
 import library.graphics.vulkan.shader_module;
 import library.graphics.vulkan.synchronization2_abi;
-
-struct VkSamplerCreateInfo {
-    sType: u32; pNext: void*; flags: u32; magFilter: u32; minFilter: u32; mipmapMode: u32;
-    addressModeU: u32; addressModeV: u32; addressModeW: u32; mipLodBias: f32; anisotropyEnable: u32;
-    maxAnisotropy: f32; compareEnable: u32; compareOp: u32; minLod: f32; maxLod: f32;
-    borderColor: u32; unnormalizedCoordinates: u32;
-}
-extern fn vkCreateSampler(device: VkDeviceHandle*, info: VkSamplerCreateInfo*, allocator: VkAllocationCallbacks*, sampler: VkSamplerHandle**): i32;
-extern fn vkDestroySampler(device: VkDeviceHandle*, sampler: VkSamplerHandle*, allocator: VkAllocationCallbacks*): void;
-extern fn fwrite(data: u8*, size: usize, count: usize, stream: void*): usize;
-extern fn getenv(name: u8*): u8*;
-extern fn exit(code: i32): void;
-extern fn atoi(value: u8*): i32;
-
-var Side: u32 = 32;
-var VolumeSize = convert(usize, Side * Side * Side) * 4 * sizeof(u16);
-var SampledImage: u32 = 2;
-var Sampler: u32 = 0;
-var ClampEdge: u32 = 2;
-var SamplerTag: u32 = 31;
-var SampledUsage: u32 = 4;
-var Image3D: u32 = 2;
-var View3D: u32 = 2;
-var DeviceLocal: u32 = 1;
-var Rgba16F: u32 = 97;
-var Rgba32F: u32 = 109;
-var Rgba8Srgb: u32 = 43;
-var ReadOnlyLayout: u32 = 5;
-var FragmentStage: u32 = 128;
-var ShaderRead: u32 = 32;
-
-struct Capture { path: u8*; size: usize; }
-fn save(capture: Capture, bytes: u8*): bool {
-    var file = fopen(capture.path, "wb");
-    if file == null { return vk_failure("open capture"); }
-    var count = fwrite(bytes, 1, capture.size, file);
-    var closed = fclose(file);
-    return count == capture.size && closed == 0;
-}
-
-fn upload_buffer(device: VkDeviceHandle*, stage: BoundBuffer*, path: u8*): bool {
-    var file = fopen(path, "rb");
-    if file == null { return vk_failure("open LUT"); }
-    defer fclose(file);
-    var mapped: void*;
-    if !vk_ok("map upload", vkMapMemory(device, stage.memory, 0, VkWholeSize, 0, &mapped)) { return false; }
-    defer vkUnmapMemory(device, stage.memory);
-    var extra: u8;
-    return fread(bits(u8*, mapped), 1, VolumeSize, file) == VolumeSize && fread(&extra, 1, 1, file) == 0 && ferror(file) == 0;
-}
-
+import sample_device;
 fn bind_sample(device: VkDeviceHandle*, p: CountedPipelines*, image: VkImageViewHandle*, sampler: VkSamplerHandle*, image_slot: u32, sampler_slot: u32): bool {
     var slots: VkDescriptorSetLayoutBinding[2];
     slots[0] = {binding: image_slot, descriptorType: SampledImage, descriptorCount: 1, stageFlags: VkFragmentShader, ..default};
@@ -81,28 +31,6 @@ fn bind_sample(device: VkDeviceHandle*, p: CountedPipelines*, image: VkImageView
     vkUpdateDescriptorSets(device, convert(u32, sizeof(decltype(writes)) / sizeof(VkWriteDescriptorSet)), &writes[0], 0, null);
     readback_number("set0.image", image_slot); readback_number("set0.sampler", sampler_slot);
     return true;
-}
-
-fn upload_volume(cmd: VkCommandBufferHandle*, src: VkBufferHandle*, dest: ReadbackImage*, shape: VkExtent3D): void {
-    var barrier: VkImageMemoryBarrier = {sType: VkImageBarrierTag, image: dest.image, subresourceRange: dest.range,
-        srcQueueFamilyIndex: VkNoFamily, dstQueueFamilyIndex: VkNoFamily, newLayout: VkTransferDstOptimal,
-        dstAccessMask: VkTransferWrite, ..default};
-    vkCmdPipelineBarrier(cmd, VkStageTop, VkStageTransfer, 0, 0, null, 0, null, 1, &barrier);
-    var region: VkBufferImageCopy = {imageExtent: shape, imageSubresource: {aspectMask: VkColorAspect, layerCount: 1, ..default}, ..default};
-    vkCmdCopyBufferToImage(cmd, src, dest.image, VkTransferDstOptimal, 1, &region);
-    barrier.oldLayout = VkTransferDstOptimal; barrier.newLayout = ReadOnlyLayout;
-    barrier.srcAccessMask = VkTransferWrite; barrier.dstAccessMask = ShaderRead;
-    vkCmdPipelineBarrier(cmd, VkStageTransfer, FragmentStage, 0, 0, null, 0, null, 1, &barrier);
-}
-
-fn finish(ctx: ReadbackDevice*, cmd: VkCommandBufferHandle*): bool {
-    if !vk_ok("end commands", vkEndCommandBuffer(cmd)) { return false; }
-    var fence: VkFenceHandle*;
-    if !vk_create_unsignaled_fence(ctx.device, "create fence", &fence) { return false; }
-    defer vkDestroyFence(ctx.device, fence, null);
-    var submit: VkSubmitInfo = {sType: VkSubmitTag, commandBufferCount: 1, pCommandBuffers: &cmd, ..default};
-    return vk_complete_submission(ctx.device, ctx.queue, fence, vkQueueSubmit(ctx.queue, 1, &submit, fence),
-        {submit: "vkQueueSubmit", submitted: "submitted=1", wait: "vkWaitForFences", signaled: "fence=signaled"});
 }
 
 fn render(ctx: ReadbackDevice*, cmd: VkCommandBufferHandle*): bool {
@@ -136,12 +64,12 @@ fn render(ctx: ReadbackDevice*, cmd: VkCommandBufferHandle*): bool {
     if !vk_create_bound_buffer(ctx, &staging, convert(u64, VolumeSize), VkTransferSrcUsage, VkHostVisible | VkHostCoherent,
         {create: "create upload", bind: "bind upload"}) { return false; }
     defer vk_release_bound_buffer(device, &staging);
-    if !upload_buffer(device, &staging, getenv("CHECK_LUT")) { return vk_failure("upload LUT"); }
+    if !upload_buffer(device, &staging, getenv("CHECK_LUT"), VolumeSize) { return vk_failure("upload LUT"); }
     var result: BoundBuffer = default;
     if !vk_create_bound_buffer(ctx, &result, convert(u64, capture.size), VkTransferDstUsage, VkHostVisible,
         {create: "create capture", bind: "bind capture"}) { return false; }
     defer vk_release_bound_buffer(device, &result);
-    upload_volume(cmd, staging.handle, &volume, shape);
+    upload_volume(cmd, staging.handle, &volume, shape, ReadOnlyLayout);
     vk_begin_readback_extent(cmd, target.image, target.view, target.range, ReadbackColorUse.FirstUse, extent);
     vkCmdBindPipeline(cmd, VkGraphicsBindPoint, p.raster);
     vkCmdBindDescriptorSets(cmd, VkGraphicsBindPoint, p.layout, 0, 1, &p.set, 0, null);

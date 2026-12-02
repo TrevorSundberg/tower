@@ -11,3 +11,5 @@ fn sampler_binding(group: u32, binding: u32): SamplerBinding {
 
 extern fn tower_shader_sampler_binding_v1(value: SamplerBinding*): void;
 extern fn sample_level_zero(image: FilterableFloat3D*, state: FilteringSampler*, u: f32, v: f32, w: f32, color: FragmentColor*): void;
+// Axis (0, 1 or 2) of the bound view's base level, in texels.
+extern fn volume_extent(image: FilterableFloat3D*, axis: u32): f32;
