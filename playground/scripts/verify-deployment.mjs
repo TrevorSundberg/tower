@@ -57,7 +57,7 @@ assert.equal(registry.compilerSha256, digest(gunzipSync(await readFile(new URL('
 report.shaderPackages = [];
 for (const project of catalog.filter(project => project.runtime === 'graphics')) {
   requireTowerShaderSources(project.files);
-  const requests = shaderRequests(project.files);
+  const requests = shaderRequests(project.files, project.shaderPackage);
   assert.ok(requests.length, project.id + ' missing stage manifest');
   const modules = await verifyShaderPackage({...project, builtins}, requests, registry);
   assert.equal(modules?.length, requests.length, project.id + ' missing verified shader output');
