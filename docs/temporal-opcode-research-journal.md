@@ -194443,3 +194443,17 @@ The hosted receipt at the time of the first push identified
 The Jenkins HTTPS API failed TLS from this host and GitHub returned zero
 commit statuses for the first push. Matching Jenkins publication remained
 unverified at that check.
+
+### Three macOS window archives completed on the shallow Tower builder
+
+The President reported that the unmodified producer at `0aa889b5fe41a90ffeaf7a63e1cbfe7d07d072bc` completed all three window variants and their built-in SHA checks in the isolated preflight on the Tower Jenkins host. This closes the shallow-checkout producer failure that returned exit 128 for the pinned tools commit. The producer supplied these archive SHA-256 values.
+
+| Handoff | Archive SHA-256 |
+| --- | --- |
+| `bound-vertex/bound-vertex-macos-window.tar.gz` | `c5815edbf56db5084a74d8fd469bf9949da699dcbe6b49f745f8c7b03c2cc5ed` |
+| `display/universal-macos-window.tar.gz` | `c3bb1b9ab963279194fbeb32d6e2110f3ecb0643ad993c27465e1ed88a7574c4` |
+| `window/universal-macos-window.tar.gz` | `a28794e743b8e69ea6045bb744e4375f13a7dbbda65b1eec763607ad8a4573a3` |
+
+Rendering received the digests in the operator report. The original directories and sidecars have yet to reach the rendering manager. Assignment `7175376b-2755-51f3-9254-24ecc6323c13` tracks durable retention of each archive with `SHA256SUMS`, `revisions.txt` and `files.sha256`, and checking the extracted files against their manifest. Record the producing run for any independently regenerated package. [Retention inventory](ci/platform-checks.md#files-to-retain-from-a-successful-linux-producer)
+
+[Build 256](https://kinmenkill.com/agents/jenkins/job/tower/256/console) at `0da9b767` passed the repaired Node audit with 528 passed, zero failed and two skipped. Rendering cancelled the superseded request after preserving that result. Jenkins confirmed `ABORTED`. Queue item 1009 started [build 257](https://kinmenkill.com/agents/jenkins/job/tower/257/console) on the repair commit. Its full release verdict was pending when the preflight receipt arrived. Native Apple execution is tracked separately.
