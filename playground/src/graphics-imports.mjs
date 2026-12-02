@@ -79,9 +79,13 @@ export async function openGraphics(compiledShaders) {
       shaders.set(path, {module, error:messages.map(m => path + ':' + m.lineNum + ':' + m.linePos + ' ' + m.message).join('\n') || error?.message});
     }
   } catch (error) { device.destroy(); throw error; }
-  device.pushErrorScope('out-of-memory');
-  device.pushErrorScope('internal');
-  device.pushErrorScope('validation');
+  function pushScopes() {
+    device.pushErrorScope('out-of-memory');
+    device.pushErrorScope('internal');
+    device.pushErrorScope('validation');
+  }
+  const popScopes = () => Promise.all([device.popErrorScope(),device.popErrorScope(),device.popErrorScope()]);
+  pushScopes();
   function renderDescriptor(ctx,layout,vs,ve,fs,fe,format,topology,ptr,count) {
     const vertex = {module:vs,entryPoint:string(ctx,ve),buffers:[]};
     const fragment = {module:fs,entryPoint:string(ctx,fe),targets:[{format:translate(formats,format)}]};
@@ -111,14 +115,34 @@ export async function openGraphics(compiledShaders) {
   const raw = wasm => ({wasm});
   const bind = raw((device, layout, binding, buffer, offset, size) => handle(get(device).createBindGroup({
     layout:get(layout), entries:[{binding, resource:{buffer:get(buffer), offset:integer(offset), size:integer(size)}}]})));
-  const layout = raw((pipeline, index) => handle(get(pipeline).getBindGroupLayout(index)));
+  const layout = raw((id,index) => handle((pipelines.get(Number(id)) ?? get(id)).getBindGroupLayout(index)));
   const group = raw((pass, index, group) => get(pass).setBindGroup(index, get(group)));
-  const pipeline = raw((pass, p) => get(pass).setPipeline(get(p)));
+  const pipeline = raw((pass,id) => {
+    const resident = pipelines.get(Number(id));
+    get(pass).setPipeline(resident ?? get(id));
+    if (resident) (current.pipelines ??= new Set()).add(resident);
+  });
   const end = raw(pass => get(pass).end());
   function track(promise) {
     const done = promise.catch(error => { asynchronousError ??= error; });
     pending.add(done);
     done.then(() => pending.delete(done));
+  }
+  // Build the descriptor synchronously, while the guest arguments are live.
+  function requestPipeline(create, modules) {
+    const request = {};
+    async function build() {
+      let pipeline;
+      try { pipeline = await create(); }
+      finally {
+        const errors = await Promise.all(modules.map(module => moduleChecks.get(module)));
+        const error = errors.find(Boolean);
+        if (error) throw Error(error.message);
+      }
+      request.pipeline = pipeline;
+    }
+    track(build().catch(error => { request.error = error.message || String(error); }));
+    return handle(request,requests);
   }
   const imports = {
     browser_attach_frame:raw((pointer,encoder) => {
@@ -205,25 +229,16 @@ export async function openGraphics(compiledShaders) {
     },
     webgpu_request_pipeline(ctx,id,vs,ve,fs,fe,format,topology,ptr,count) {
       const vertex = get(vs), fragment = get(fs), device = get(id);
-      const request = {};
-      // Build the descriptor while all guest pointers are live. The promises
-      // retain WebIDL values only. Preserve the device's module diagnostic.
-      const build = async () => {
-        let pipeline;
-        try {
-          const descriptor = renderDescriptor(ctx,0,vertex,ve,fragment,fe,format,topology,ptr,count);
-          pipeline = await device.createRenderPipelineAsync(descriptor);
-        } finally {
-          const errors = await Promise.all([moduleChecks.get(vertex),moduleChecks.get(fragment)]);
-          const error = errors.find(Boolean);
-          if (error) throw Error(error.message);
-        }
-        request.pipeline = pipeline;
-      };
-      const done = build().catch(error => { request.error = error.message || String(error); });
-      track(done);
-      return handle(request,requests);
+      return requestPipeline(() => device.createRenderPipelineAsync(
+        renderDescriptor(ctx,0,vertex,ve,fragment,fe,format,topology,ptr,count)), [vertex,fragment]);
     },
+    webgpu_request_compute:raw((device,shader) => {
+      const module = get(shader);
+      // This request consumes the temporary module handle, including on rejection.
+      objects.delete(Number(shader));
+      return requestPipeline(() => get(device).createComputePipelineAsync({
+        layout:'auto',compute:{module,entryPoint:'main'}}), [module]);
+    }),
     webgpu_request_status:raw(id => {
       const request = get(id,requests);
       return request.pipeline ? 1 : request.error ? 2 : 0;
@@ -245,14 +260,8 @@ export async function openGraphics(compiledShaders) {
     webgpu_encoder_render:raw((id,view,load,store,rgb) => handle(get(id).beginRenderPass({colorAttachments:[{view:get(view),
       loadOp:translate(['clear','load'],load),storeOp:translate(['store','discard'],store),clearValue:[(rgb&255)/255,(rgb>>>8&255)/255,(rgb>>>16&255)/255,1]}]}))),
     webgpu_encoder_compute:raw(id => handle(get(id).beginComputePass())),
-    webgpu_render_pipeline:raw((pass,id) => {
-      const resident = pipelines.get(Number(id));
-      if (resident) {
-        get(pass).setPipeline(resident);
-        (current.pipelines ??= new Set()).add(resident);
-      } else pipeline.wasm(pass,id);
-    }), webgpu_compute_pipeline:pipeline,
-    webgpu_render_layout:raw((id,index) => handle((pipelines.get(Number(id)) ?? get(id)).getBindGroupLayout(index))),
+    webgpu_render_pipeline:pipeline, webgpu_compute_pipeline:pipeline,
+    webgpu_render_layout:layout,
     webgpu_compute_layout:layout,
     webgpu_device_group:bind, webgpu_render_group:group, webgpu_compute_group:group,
     webgpu_render_vertex_buffer:raw((pass,slot,buffer) => get(pass).setVertexBuffer(slot,get(buffer))),
@@ -268,6 +277,9 @@ export async function openGraphics(compiledShaders) {
       get(id).submit([get(commands)]);
       current.submitted = submitted = true;
     }),
+    browser_readback:raw(id => inspect(id, (bytes,frame) => {
+      (frame.packets ??= []).push(bytes.slice());
+    })),
     browser_expect_bytes(ctx,buf,start,ptr,size) {
       const offset = integer(start), expected = bytes(ctx,ptr,integer(size)).slice();
       inspect(buf, bytes => {
@@ -282,18 +294,13 @@ export async function openGraphics(compiledShaders) {
       inspect(buf, (bytes,frame) => { frame.count = new DataView(bytes.buffer).getUint32(offset,true); });
     }),
   };
-  return {imports, async finish(success) {
+  imports.webgpu_take_compute_pipeline = imports.webgpu_take_pipeline;
+  imports.webgpu_release_compute_pipeline = imports.webgpu_release_pipeline;
+  async function readFrames() {
+    const packets = [];
+    const frames = pendingReads.splice(0);
     try {
-      if (pending.size) await Promise.all(pending);
-      let errors;
-      try { errors = await Promise.all([device.popErrorScope(),device.popErrorScope(),device.popErrorScope()]); }
-      finally { if (submitted) await queue.onSubmittedWorkDone(); }
-      if (lost || asynchronousError) throw lost || asynchronousError;
-      if (!success) return;
-      const error = errors.find(Boolean);
-      if (error) throw Error(error.message);
-      if (!presented) return;
-      for (const frame of pendingReads) {
+      for (const frame of frames) {
         for (const [buffer,checks] of frame.reads) {
           await buffer.mapAsync(GPUMapMode.READ);
           try {
@@ -301,7 +308,39 @@ export async function openGraphics(compiledShaders) {
             for (const check of checks) check(bytes,frame);
           } finally { buffer.unmap(); }
         }
+        if (frame.packets) packets.push(...frame.packets);
       }
+    } finally {
+      for (const frame of frames) {
+        for (const buffer of frame.reads.keys()) buffer.destroy();
+        frame.reads.clear();
+      }
+    }
+    return packets;
+  }
+  return {imports, async readSubmission(submit) {
+    pushScopes();
+    let errors;
+    try { submit(); }
+    finally {
+      try { errors = await popScopes(); }
+      finally { await queue.onSubmittedWorkDone(); }
+    }
+    const error = lost || asynchronousError || errors.find(Boolean);
+    if (error) throw Error(error.message);
+    return readFrames();
+  }, async finish(success) {
+    try {
+      if (pending.size) await Promise.all(pending);
+      let errors;
+      try { errors = await popScopes(); }
+      finally { if (submitted) await queue.onSubmittedWorkDone(); }
+      if (lost || asynchronousError) throw lost || asynchronousError;
+      if (!success) return;
+      const error = errors.find(Boolean);
+      if (error) throw Error(error.message);
+      if (!presented) return;
+      await readFrames();
       if (!bitmap) return {summary:'Compute submission complete'};
       const frame = {bitmap, summary:presented.count + ' vertices · ' + bitmap.width + ' × ' + bitmap.height};
       bitmap = null;

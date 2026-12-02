@@ -51,6 +51,7 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
     memoryCapacityBytes: () => e.memory.buffer.byteLength,
     configureModules: modules.configure,
     dependencies: modules.dependencies,
+    scriptRoots: modules.scriptRoots,
     objectReceipt:() => objectReceipt(),
     sparesObject(receipt,paths,namespaceChanged = false) {
       // A prefix ending at a name boundary is still a syntactically valid list.
@@ -91,6 +92,16 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
         if (!e.backend_reactor_link(link)) throw new Error(string(e.backend_reactor_error(link)));
         return new Uint8Array(e.memory.buffer, e.backend_reactor_bytes(link), e.backend_reactor_size(link)).slice();
       } finally { e.backend_link_close(link); }
+    },
+    compileComputeSymbol(source, {symbol, indexedStorage}) {
+      if (!e.tw_llvm_compute_symbol) throw Error('Selected compiler lacks checked compute declaration requests');
+      const encoder = new TextEncoder(), text = encoder.encode(source);
+      const result = withBytes(text, p => withBytes(encoder.encode(symbol + '\0'), n =>
+        JSON.parse(string(e.tw_llvm_compute_symbol(p, text.length, modules.environment, n,
+          indexedStorage.group, indexedStorage.binding)))));
+      if (result.status !== 'error') return result;
+      if (result.errorOffset === 0xffffffff) return {...result, errorFile:modules.entry, errorOffset:0};
+      return moduleDiagnostic(result, modules.sourceMap());
     },
     compileShader(source, {entry, stage, deviceEntry = 'main', binding = 0, flipY = true, workgroupSize, indexedStorage}) {
       if (!e.tw_llvm_wgsl) throw Error('Selected compiler has no checked WGSL target');

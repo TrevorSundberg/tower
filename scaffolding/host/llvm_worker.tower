@@ -7,6 +7,9 @@ import .backend.spirv_compute;
 import .backend.wgsl;
 import .backend.context;
 import .compiler.semantic_program_types;
+import .compiler.compiled_symbol;
+import .compiler.interpreter_context_types;
+
 import .library.bytes_types;
 import .library.bytes_interface;
 import .library.work_budget_types;
@@ -17,6 +20,8 @@ import .backend.disassembly;
 import .library.vector;
 import .library.entity_types;
 import .library.entity_api;
+
+extern fn interpreter_invocation_dispose(invocation: IMInvocation*): void;
 
 extern fn core_component_type(): void*;
 
@@ -148,20 +153,29 @@ export fn tw_llvm_compile_options(text: u8*, length: usize, flags: u32, environm
 // finishes. Return owned response bytes before accepting the next module path.
 export fn tw_llvm_wgsl(text: u8*, length: usize, environment: void*, entry: u8*, stage: u32,
     device_entry: u8*, binding: u32, flip_y: bool): u8* {
-    return llvm_worker_wgsl(text, length, environment, entry, stage, device_entry, binding, flip_y, null, null);
+    return llvm_worker_wgsl(text, length, environment, entry, stage, device_entry, binding, flip_y, null, null, false);
 }
 
 export fn tw_llvm_wgsl_grid(text: u8*, length: usize, environment: void*, entry: u8*, stage: u32,
     device_entry: u8*, binding: u32, flip_y: bool, x: u32, y: u32, z: u32): u8* {
     var local: WordWorkgroup = {x, y, z};
-    return llvm_worker_wgsl(text, length, environment, entry, stage, device_entry, binding, flip_y, &local, null);
+    return llvm_worker_wgsl(text, length, environment, entry, stage, device_entry, binding, flip_y, &local, null, false);
 }
 
 export fn tw_llvm_wgsl_indexed(text: u8*, length: usize, environment: void*, entry: u8*, stage: u32,
     device_entry: u8*, binding: u32, flip_y: bool, x: u32, y: u32, z: u32, group: u32): u8* {
     var local: WordWorkgroup = {x, y, z};
     var indexed: IndexedWordStorage = {group: group, binding: binding};
-    return llvm_worker_wgsl(text, length, environment, entry, stage, device_entry, binding, flip_y, &local, &indexed);
+    return llvm_worker_wgsl(text, length, environment, entry, stage, device_entry, binding, flip_y, &local, &indexed, false);
+}
+
+// The browser host selects this producer for a WebIDL compute declaration.
+export fn tw_llvm_compute_symbol(text: u8*, length: usize, environment: void*, selector: u8*,
+    group: u32, binding: u32): u8* {
+    var local: WordWorkgroup = {ScalarWordEdge, ScalarWordEdge, 1};
+    var indexed: IndexedWordStorage = {group: group, binding: binding};
+    return llvm_worker_wgsl(text, length, environment, selector, convert(u32, WordShaderStage.Compute),
+        "main", binding, true, &local, &indexed, true);
 }
 
 fn wgsl_varying_contract(out: vector(u8)*, entry: WgslEntry*): bool {
@@ -171,7 +185,7 @@ fn wgsl_varying_contract(out: vector(u8)*, entry: WgslEntry*): bool {
 }
 
 fn llvm_worker_wgsl(text: u8*, length: usize, environment: void*, entry: u8*, stage: u32,
-    device_entry: u8*, binding: u32, flip_y: bool, local: WordWorkgroup*, indexed: IndexedWordStorage*): u8* {
+    device_entry: u8*, binding: u32, flip_y: bool, local: WordWorkgroup*, indexed: IndexedWordStorage*, select_symbol: bool): u8* {
     var state = llvm_worker();
     var source = state.source;
     var backend = source.backend;
@@ -205,7 +219,24 @@ fn llvm_worker_wgsl(text: u8*, length: usize, environment: void*, entry: u8*, st
     // No declaration offset exists when the named export is absent.
     var offset = ~convert(usize, 0);
     var options: WgslEntry = {name: device_entry, binding: binding, flip_y: flip_y, ..default};
-    var error = emit_word_shader_layout(&program, entry, &output, convert(WordShaderStage, stage), ShaderProfile.WebGPU, &offset, &options, size, indexed, null);
+    var declaration: void* = null;
+    var error = compiled_export(&program, entry, &declaration);
+    if error != null { return backend_session_failure(backend, error, offset); }
+    if select_symbol {
+        var invocation: IMInvocation = default;
+        defer interpreter_invocation_dispose(&invocation);
+        offset = sem_get(declaration).start;
+        error = compiled_symbol_binding(declaration, &invocation, &declaration);
+        if error != null {
+            return backend_session_failure(backend, error, invocation.state.failed ? invocation.state.error_offset : offset);
+        }
+        var selected = sem_get(declaration);
+        if !selected.exported || selected.external || selected.body == null {
+            return backend_session_failure(backend, "Shader package requires a defined exported function", offset);
+        }
+    }
+    error = emit_bound_word_shader(&program, sem_get(declaration), &output, convert(WordShaderStage, stage),
+        ShaderProfile.WebGPU, &offset, &options, size, indexed, null);
     if error != null { return backend_session_failure(backend, error, offset); }
     if !bytes_push(&output, 0) || !backend_text(&backend.response, "{\"status\":\"ready\",\"wgsl\":")
         || !backend_json_text(&backend.response, output.data)
