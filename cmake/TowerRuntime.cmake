@@ -87,17 +87,30 @@ function(tower_runtime_tools)
   set_property(GLOBAL PROPERTY TOWER_RUNTIME_LLVM_LIBRARY "${llvm_libdir}/${llvm_libname}")
   set(object "${CMAKE_CURRENT_BINARY_DIR}/runtime-bind.o")
   set(program "${CMAKE_CURRENT_BINARY_DIR}/runtime_bind${CMAKE_HOST_EXECUTABLE_SUFFIX}")
-  # The primary output must match the compiler's depfile target. Otherwise Ninja
-  # rejects that depfile and rebuilds this tool and its consumers on every run.
-  add_custom_command(OUTPUT "${object}" "${program}"
+  # The tools-only bridge runs the Linux x64 bootstrap's hosted object linker.
+  # Match driver_linux_library's search order for its implicit ELF inputs.
+  set(host_inputs)
+  if(TOWER_TOOLS_ONLY)
+    foreach(name IN ITEMS Scrt1.o crti.o libc.so.6 crtn.o)
+      unset(host_input CACHE)
+      find_file(host_input "${name}" PATHS /usr/lib/x86_64-linux-gnu /lib/x86_64-linux-gnu
+        /usr/lib64 /lib64 /usr/lib /lib NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
+      list(APPEND host_inputs "${host_input}")
+    endforeach()
+    unset(host_input CACHE)
+  endif()
+  add_custom_command(OUTPUT "${object}"
     COMMAND "${TOWER_BOOTSTRAP_COMPILER}" "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/host/runtime_bind.tower"
       --jobs "${TOWER_COMPILER_JOBS}"
       --bedrock "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/bedrock.tower"
       --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower"
       --library --target "${host_triple}" -o "${object}" --depfile "${object}.d"
-    COMMAND ${host_link} "${object}" "${llvm_libdir}/${llvm_libname}" -o "${program}"
     DEPFILE "${object}.d"
     DEPENDS scaffolding/host/runtime_bind.tower "${TOWER_BOOTSTRAP_COMPILER}" "${llvm_libdir}/${llvm_libname}" VERBATIM)
+  add_custom_command(OUTPUT "${program}"
+    COMMAND ${host_link} "${object}" "${llvm_libdir}/${llvm_libname}" -o "${program}"
+    DEPENDS "${object}" "${TOWER_BOOTSTRAP_COMPILER}" "${TOWER_RUNTIME_HOST_CC}"
+      "${llvm_libdir}/${llvm_libname}" ${host_inputs} VERBATIM)
   add_custom_target(tower-runtime-bind DEPENDS "${program}")
   set_property(GLOBAL PROPERTY TOWER_RUNTIME_BIND "${program}")
 endfunction()

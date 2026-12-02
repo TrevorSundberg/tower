@@ -32,9 +32,12 @@ case $("$cc" -print-target-triple) in
 esac
 mkdir "$host"
 tools=$host
-if [[ ${2:-} == --use-built-cli ]]; then tools=${TOWER_TOOLS_BUILD:-$HOME/.cache/tower/tools}; fi
+if [[ ${2:-} == --use-built-cli ]]; then
+  tools=${TOWER_TOOLS_BUILD:-$HOME/.cache/tower/tools}
+fi
 cmake -S . -B "$tools" -G Ninja -DTOWER_TOOLS_ONLY=ON -DCMAKE_BUILD_TYPE=Release -DTOWER_BOOTSTRAP_COMPILER="$bootstrap" \
-  -DCMAKE_C_COMPILER="$cc" -DCMAKE_CXX_COMPILER="$bin/clang++" -DTOWER_RUNTIME_HOST_CC="$cc"
+  -DCMAKE_C_COMPILER="$cc" -DCMAKE_CXX_COMPILER="$bin/clang++" -DTOWER_RUNTIME_HOST_CC="$cc" \
+  -DTOWER_RUNTIME_LLVM_CONFIG="$(command -v "$LLVM_CONFIG")"
 cmake --build "$tools" --target tower-macho-link-inputs --parallel 1
 driver=$host/driver
 # Resolve the host CRT, system libraries and linker again for each release.
