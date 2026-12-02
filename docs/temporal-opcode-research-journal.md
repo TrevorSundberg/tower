@@ -180808,3 +180808,117 @@ that YAML to its original bytes. The make query with the Windows runtime
 artificially newer returned clean for all seven perspective object outputs,
 including the two added by the recipe. The checked native link tests for the
 new executable remain in the existing PowerShell entry.
+
+### Target-selected D3D12 perspective shaders reach the resident frame
+
+Rendering manager assignment `a647ab3f-aaf5-43f4-acb1-00e031579a1d`, host 2.
+Frozen main was `d50355bed7ea0686f446a2bcf8e2e59f40221860`. This change
+depends on [PR 12](https://github.com/TrevorSundberg/tower/pull/12) at
+`66f30436f072124d8fb7ab3cafc319e1fa5d6632`. All three of its commits are
+ancestors of the tested implementation `2b284de10e24bcbc50344a871f5f0a5af89b2577`.
+The original compiler rejected the D3D12 vertex request with status 1 before
+producing a file. Acceptance required the ordinary project build to emit both
+independently translated modules and the resident guest to draw their pixels.
+
+The producer archive from assignment `fbfe41da` measured 251146 bytes, SHA-256
+`fe60ea0a1aa05cc5b5629702d5cbb6dfd820fa13168a873fdff48f70eb64597e`.
+The manifest listed no individually required members. All 160 entries in the
+archive's SHA256SUMS verified. Its resident PE hash was
+`477301d997f8e0c4e6d99a007c7536625561e5546915ea5e01a48ef996f142b5`.
+Its guarded readback oracle and row copier matched Git `3dd5f11f` (descending
+from `a580e70a`), with hashes `eafff14f025e76b67a99b7f8e79a72fb89691d10034f496390b5e2fe4e456b66`
+and `18284e64a400afa23f2c8427d3cbdb5223a2a2d073e96960e6ee9d85d2ba763b`.
+The supplied 2×2 CPU guard and rejection test passed.
+
+**Build and output.** Debian 12, verified Linux x64 bootstrap, Debian LLVM
+19.1.7, three build lanes. Both compiler builds used
+`bash playground/scripts/build_linux_x64.sh OUTPUT`. The first baseline link
+caught a missing libdl.so.2 in the private sysroot. Adding the system library
+to that sysroot allowed the clean build to finish. The candidate compiler
+SHA-256 was `469a22ce0f7819df31e61bb0d47cb5fc8e8be649a3810aa7f0fd7c13007db0e0`.
+The example README gives the exact CMake configure, comparison and install
+commands. Its `package_perspective` target ran `--emit shader` with application
+`x86_64-pc-windows-msvc`, the checked provider catalog and `--api d3d12`.
+The compiler assembled and validated SPIR-V, used SPIRV-Cross HLSL 50
+with vertex-only `--flip-vert-y`, invoked DXC with stage profile and
+`-E main`, then ran DXV. Publication used PR 12's bounded stage validator.
+Both modules have zero resource bindings. The signed-i16 pair and scalar
+f32 streams, position, perspective-center varying and RGBA8 target are
+described in the checked manifests beside the reference modules.
+
+| Tower export → DXIL profile | Bytes | DXIL SHA-256 | Manifest SHA-256 |
+| --- | ---: | --- | --- |
+| perspective → vs_6_0 | 3208 | 3046a2fb82437f99bab014e97ede9c6289369b508c873dac37746c3ac599f4db | 2edeb9854eac071816815c05f10e36d87dfd22d9227aad3cd8aee0a5047e19ff |
+| pixel → ps_6_0 | 2812 | fc22957e8c90f451cd3a5e0c09ab3b83d87a7d3b454f7b396612bb0f30594a33 | cbb3a18239e372b8925e55db3f3e10387027b22f1ae1eaf4b3e488a3eb058469 |
+
+Both `cmp` and `dxc -dumpbin` matched PR 12. Disassembly hashes were
+`ba8c6615624c82c6a68556c8944c37ebbb01ec28894f8208e1bb7afadd741f78`
+and `3aa5a59ee74e381c2fe5ecd2d179b448e634c6e3160adbe51a2941b411a09c64`.
+Debian spirv-tools 2023.1-2 and spirv-cross 2021.01.15+1.3.239.0-1
+were paired with the Windows tooling recipe's Linux DXC v1.8.2505.1
+archive `f2213da1fc99dc8778c8823078e16ba97c7f80f86a1d4520ab1adf4b462bc48c`.
+The evidence contains individual executable and shared-library hashes.
+Loader tracing confirmed that DXV dynamically loaded libdxil.so.
+Touching each of the five tools and two libraries separately rebuilt the
+stage once. Each following `make -q` returned 0.
+
+**Frame and rebuild.** Host 2 ran the supplied `perspective_memory.exe`
+via Wine 8, DXVK 2.5.3 and vkd3d-proton 2.14.1. The extracted Debian Wine
+launcher first failed to resolve wineserver. Selecting the extracted x64
+server fixed startup. The fixture used the installed shaders under its
+ordinary vertex.cso and fragment.cso names. DXGI selected hardware index 0,
+NVIDIA RTX 5060 Ti, 10de:2d04, flags 0, driver 590.48.01. With
+`TOWER_D3D12_ADAPTER=hardware`, `TOWER_D3D12_PERSPECTIVE=original` and each
+of `TOWER_D3D12_INPUT=memory_first` and `memory_second`, fence 1 completed.
+All 2048 pixels matched the rational CPU oracle, including red probes
+29/60/34/58. Each frame matched the producer capture byte for byte, SHA-256
+`c621b24236234dcfdc2edc82d40b107ad6b60cace7b3491d085113b98788f23d`.
+
+An ordinary Tower selector imported a private copy of smooth_fragment.tower.
+Editing its return to `*input * 0.75` caused Make to rebuild through the
+emitted depfile. The result kept entry pixel and changed DXIL to
+`1c89886d694470e7b38efc7eef656cf1b4826d7de09454583ed27d3cd0a53c24`.
+The three_quarters CPU oracle passed on the same adapter after fence 1
+with probes 22/45/26/44 and frame SHA-256
+`39431a20defe4e82485544e3a593aa4a3b2077ea3b613c8a942aea57b8363810`.
+Restoring the imported source recovered the exact original module and
+manifest. Both edits were followed by a clean Make query.
+
+Wrong Tower stage, flat graphics, indexed graphics, graphics workgroup size,
+missing graphics validator library, failed DXC, failed DXV and DXV-valid
+vertex bytes delivered to a pixel request all returned failure. The previous
+module, manifest and depfile retained their hashes. Three groups of four
+concurrent stock/edited writers to one destination completed with a matching
+binary and manifest. The shader-package suite passed seven tests. The stock
+asset resolver and submission controls passed. A native receipt consumer
+verified both graphics stages and the checked-in count package with their
+pins and rejected a stage swap for each. Newly generated scalar and indexed
+compute packages matched baseline bytes and metadata; disassembly placed the
+indexed UAV at u23, space3. The pinned SDK emits different scalar bytes from
+the historical checked-in count. Vulkan and browser perspective controls
+reproduced baseline artifacts and manifests without DXC inputs.
+
+**Measured compiler costs.** Intel Core Ultra 9 285K, Debian Linux x64,
+both host timing locks, CPU affinity 16–19, GPU utilization 0%. One-second
+preflight showed 99–100% idle on these CPUs. Five alternating warm filesystem
+samples followed one checked warm-up, one stage process at a time. Pair
+baseline used the parent Vulkan package command and the independent translation
+and validation commands. Candidate used both Windows stage commands. Each
+timed output matched the reference. Times include process startup. RSS is the
+largest GNU time process maximum, not summed memory across subprocesses.
+
+| Input and jobs | Baseline wall / CPU s, peak KiB | Candidate wall / CPU s, peak KiB |
+| --- | --- | --- |
+| Scalar count, 1 | 0.31 / 0.31, 78556 | 0.31 / 0.31, 78348 |
+| Scalar count, 4 | 0.33 / 0.33, 82104 | 0.33 / 0.33, 84360 |
+| Graphics pair, 1 | 0.63 / 0.62, 78100 | 0.63 / 0.63, 78588 |
+| Graphics pair, 4 | 0.67 / 0.67, 84592 | 0.68 / 0.68, 84184 |
+
+The changed Linux driver unit ran the real stage commands under LLVM ASan
+with leak detection and separately under LLVM bounds instrumentation. Both
+produced the reference modules and manifests. External tool and GPU driver
+internals were uninstrumented. There is no new shared-memory scheduling
+path. Device timings, native Windows execution and WARP qualification are
+outside these compiler measurements. Native WARP remains with its original
+assignment. Jenkins serial verification and site deployment require the
+integrated main revision.
