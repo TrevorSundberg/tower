@@ -180719,3 +180719,54 @@ numeric initializer with the shader package imported, while 1,024 and 8,192
 elements produced a compile-time storage capture diagnostic at Sha256DigestBytes.
 The guarded UTF-8 text path worked for their test. That compiler observation
 is from Draw and remains unverified here.
+
+### CPU reference for Draw's shipped 3D grading LUT
+
+Draw supplied the public pack and layout in peer receipt
+`1f00624a-4b30-41af-86f9-41b0c216e0c0` for the existing rendering assignment
+`132d391f-0b13-4d30-ae1c-1c0eb6c89234` and the Draw contract at `275ecde7`.
+The pack returned HTTP 200. Its 3,823,388 gzip bytes and 8,388,608 decompressed
+bytes were checked separately. Texture 54, atmosphere[6], occupies the half-open
+byte interval [196608,458752). It is one mip of 32×32×32 little-endian
+RGBA16Float. X varies fastest. One row uses 256 bytes and one Z slice uses
+8,192 bytes. The following commands reproduce all three SHA-256 checks.
+
+```sh
+set -eu
+r=$(mktemp -d)
+wire=8724b6961548b826b33271abcccef167592ac0de95482bb3668d96bb0853565a
+raw=8e517efded29f093eaf54c2664963444adcc874633c00ffd5c0e1f0ec3783575
+lut=614c7033034d8832e88022b6f9041adaf03aa6d15a2947b85101fc5d7c6f26b3
+curl -fsSL "https://trevorsundberg.github.io/draw/packs/$wire.bin.gz" -o "$r/pack.gz"
+printf '%s  %s\n' "$wire" "$r/pack.gz" | sha256sum -c -
+gzip -dc "$r/pack.gz" > "$r/pack.bin"
+printf '%s  %s\n' "$raw" "$r/pack.bin" | sha256sum -c -
+dd if="$r/pack.bin" of="$r/atmosphere6.rgba16f" bs=8192 skip=24 count=32 status=none
+printf '%s  %s\n' "$lut" "$r/atmosphere6.rgba16f" | sha256sum -c -
+bootstrap/linux-x64/towerc scaffolding/tests/webgpu/draw_lut_reference.tower --jobs 1 \
+  --foundation scaffolding/foundation.tower --target wasm32-unknown-unknown -o "$r/reference.wasm"
+node scaffolding/tests/webgpu/check_draw_lut_reference.mjs "$r/reference.wasm" "$r/atmosphere6.rgba16f"
+```
+
+Draw's linear RGB input (0.25, 0.5, 0.75) maps to normalized lookup coordinates
+(0.4268325558, 0.4963053471, 0.5373731382). The Tower reference starts at those
+coordinates, decodes binary16, applies the texel-center convention with clamp
+on all three axes and encodes the filtered result as sRGB bytes. Node 24.22.3
+supplied the Wasm memory and pow import. At compiler SHA-256
+`022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688` with LLVM 19,
+the reference Wasm SHA-256 was `5346cf4e6e8140e0a85857af32f1bc976802a8d298d1522f56bb68d0cff7ea28`.
+The CPU results were (126,166,190) trilinear and (121,158,196) nearest. An
+initial half decoder using powers of two required an exp2 import at link time.
+The tested version reconstructs normal binary32 exponent and mantissa bits
+and scales subnormal binary16 directly.
+
+For device qualification, record the SHA-256 of the exact bytes submitted in
+the upload, the requested and selected adapter, backend, driver, fallback flag
+and completion. Bind the existing buffer at group 0 binding 30 (offset 0, size
+128 of 10240), the 3D view at 298 and sampler at 806. Use clamp-to-edge U/V/W,
+linear min/mag/mipmap filtering and explicit LOD 0. Keep the caller's device,
+view, buffer and sampler through consecutive submissions. Capture both sRGB
+RGB triples, including the nearest control, without applying sRGB twice.
+Report the actual device bytes and any differences. This input isolates the
+lookup. Draw owns HUD, tonemap and full presentation qualification. No GPU
+or performance measurements were taken in this manager-side CPU check.

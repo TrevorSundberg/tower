@@ -1,0 +1,62 @@
+import tower;
+
+extern fn pow(base: f64, exponent: f64): f64;
+extern fn floor(value: f64): f64;
+var side: i32 = 32;
+var channels: i32 = 4;
+
+// RGB output only. The probe uses finite texels from Draw atmosphere[6].
+fn half_value(word: u16): f64 {
+    var magnitude = convert(u32, word);
+    var exponent = (magnitude >> 10) & 31;
+    var fraction = convert(f64, magnitude & 1023);
+    var value: f64 = 0.0;
+    if exponent == 0 { value = fraction / 16777216.0; }
+    else {
+        var single_exponent: u32 = exponent == 31 ? 255 : exponent + 112;
+        value = convert(f64, bits(f32, (single_exponent << 23) | ((magnitude & 1023) << 13)));
+    }
+    return (magnitude & 32768) == 0 ? value : -value;
+}
+
+fn clamp_index(index: i32): i32 {
+    if index < 0 { return 0; }
+    return index < side ? index : side - 1;
+}
+fn component(lut: u16*, x: i32, y: i32, z: i32, channel: i32): f64 {
+    var texel = (clamp_index(z) * side + clamp_index(y)) * side + clamp_index(x);
+    return half_value(lut[texel * channels + channel]);
+}
+fn channel_byte(value: f64): u32 {
+    if value <= 0.0 { return 0; }
+    if value >= 1.0 { return 255; }
+    var srgb = value <= 0.0031308 ? value * 12.92 : 1.055 * pow(value, 1.0 / 2.4) - 0.055;
+    return convert(u32, srgb * 255.0 + 0.5);
+}
+
+// Input coordinates are normalized texel coordinates after Draw's lookup transform.
+export fn sample_rgb(lut: u16*, u: f64, v: f64, w: f64, linear: bool): u32 {
+    var x = u * convert(f64, side) - 0.5;
+    var y = v * convert(f64, side) - 0.5;
+    var z = w * convert(f64, side) - 0.5;
+    var ix = convert(i32, floor(x)); var iy = convert(i32, floor(y)); var iz = convert(i32, floor(z));
+    var fx = x - floor(x); var fy = y - floor(y); var fz = z - floor(z);
+    var rgb: u32 = 0;
+    for (var c: i32 = 0; c < 3; c++) {
+        var value: f64 = 0.0;
+        if linear {
+            for (var dz: i32 = 0; dz < 2; dz++) {
+                for (var dy: i32 = 0; dy < 2; dy++) {
+                    for (var dx: i32 = 0; dx < 2; dx++) {
+                        var weight = (dx == 0 ? 1.0 - fx : fx) * (dy == 0 ? 1.0 - fy : fy) * (dz == 0 ? 1.0 - fz : fz);
+                        value += weight * component(lut, ix + dx, iy + dy, iz + dz, c);
+                    }
+                }
+            }
+        } else {
+            value = component(lut, convert(i32, floor(x + 0.5)), convert(i32, floor(y + 0.5)), convert(i32, floor(z + 0.5)), c);
+        }
+        rgb = (rgb << 8) | channel_byte(value);
+    }
+    return rgb;
+}
