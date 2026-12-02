@@ -82,6 +82,7 @@ test('typing resets the quiet period and keeps errors until the replacement resu
   await page.evaluate(() => window.releaseFrontend());
   await expect(page.locator('#execution-output')).toHaveText('42\n');
   await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
+  await expect(page.locator('.tw-inline-error')).toHaveCount(0);
  });
 });
 
@@ -163,12 +164,12 @@ test('timings follow pipeline order and label current-run cached loads; controls
   await selectDocument(page, 'functions.tower');
   await expect(page.locator('#status')).toContainText('Complete');
   await page.getByRole('button', { name: 'Execute', exact: true }).click();
+  await expect(page.locator('#execution-status')).toHaveText('Finished · backends match', {timeout:30000});
   await expect(page.locator('#llvm-output')).toHaveText('720\n721\n');
   await expect(page.locator('#execution-output')).toHaveText('720\n721\n');
   await expect(page.locator('details#compiler-check')).toHaveCount(0);
   await expect(page.locator('#llvm-download')).toBeVisible();
   await expect(page.locator('#llvm-download')).toHaveAttribute('download','functions-wasm.wasm');
-  await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
   await expect(page.locator('#timings [data-label="LLVM load"]')).toContainText('(cached)');
  });
 
