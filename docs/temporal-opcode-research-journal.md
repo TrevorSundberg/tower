@@ -180800,3 +180800,11 @@ two-PSO control linked to the retained, unmodified provider also timed out
 (15 s, exit 124). With VKD3D_SHADER_CACHE_PATH=0 the instrumented memory
 case completed and matched all pixels. The format diagnostic persisted.
 This host therefore has no clean translated validation-layer result.
+
+The assignment publisher rejected the initial head because its app lacks
+workflow-file write permission. The existing YAML already builds the stock
+recipe, transfers its .obj files and calls check_perspective.ps1. Restored
+that YAML to its original bytes. The make query with the Windows runtime
+artificially newer returned clean for all seven perspective object outputs,
+including the two added by the recipe. The checked native link tests for the
+new executable remain in the existing PowerShell entry.
