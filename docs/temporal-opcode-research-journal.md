@@ -194386,3 +194386,60 @@ This journal-only batch adds no runtime or allocation change to measure.
 [Tower #255](https://kinmenkill.com/agents/jenkins/job/tower/255/console), at `22e9d6a4b148d31f95d8d3633dcd7ceacff4e6d9`, stopped at the same owned-path assertion as #254 for `examples/shader_compute/allocation/browser.tower` at byte 1552. [Tower #256](https://kinmenkill.com/agents/jenkins/job/tower/256/console) ran the fix at `0da9b767c0a03730eecc604aceb0cc09d2560e0e`. Its console records the owned-path audit passing in 8.523 seconds and the Node suite completing with 528 passed, zero failed and two skipped. The full build was still in progress at the time of this check.
 
 The President reported that Jenkins clears the source build directory at the next checkout. Rendering inspected the artifact list for green build #237 and found `site.tar.gz` and `site.sha256`. The [native retention inventory](ci/platform-checks.md#files-to-retain-from-a-successful-linux-producer) identifies the three archives consumed by Windows, four Apple rendering archive directories, companion manifests and existing release-asset transport. Rendering checked all archive names, manifests and variants against the producer scripts, and checked the Windows receiver and preserved Apple workflows. The ordinary and display archives have the same basename and separate application identities. The Linux-to-Apple transfer still needs a verified receiver. This inventory changes documentation only and carries no new native execution or publication result.
+### Native Vulkan selections and guarded readbacks on host 10
+
+Assignment `85345def-c085-4cfc-a993-f2ddae3b1ff8` received the main
+publication receipt for the object batch at
+`a45b401c4a534f5672b5cd66db51fc0a8b87b2ca`. That commit and the tested
+source at `4cd25e6f6667edeb9f210e69dd0f3996d5af392b` have the same
+runtime, compiler and fixtures. All four Vulkan PR heads below are already
+ancestors of main. The full heads and first main integrations also appear
+in the [PR ledger](evidence/direct_main_20261202.tsv).
+
+| PR and reviewed head | Integration on main | Original and current entry paths |
+| --- | --- | --- |
+| 38 · `bae693a7656a50da33b869aa6acfa20f68c81db7` | `87ac9fddf2d8c431641e5979969339183a0b3566` | `native_vulkan/Makefile` selected a standalone scalar SPIR-V module and assembled it into the executable. PR 65 superseded its generated guest and explicit selector command. The current ELF's 588-byte module compared equal to PR 38's standalone output from the integrated compiler replay. |
+| 65 · `9daf38ddfe0a9dfa82267d8ca72f571efc82cea2` | `87ac9fddf2d8c431641e5979969339183a0b3566` | `native_vulkan/main.tower` and `select.tower` use the source-declared transform for both CPU and device. The two-request Foundation replay passed. The executable matched the guarded CPU result and the truncated span failed before submission. |
+| 67 · `7b9de5ab655a4233237fcc29820c0e9b6a46b060` | `87ac9fddf2d8c431641e5979969339183a0b3566` | `indexed/native/Makefile` originally generated a guest from a layout file and linked an assembler span. The accepted PR 94 interface selects `main.tower` and `alternate.tower` directly. Their respective section hashes and guarded packets match PR 67. The separate `indexed/static` entry still builds its generated modules. |
+| 116 · `f528cfe3a67436da1b95f7c89249d0ea1fcb38bc` | `7e304030317102d3bc5b46ec9c633a49f647e77e` | Native color replaced the per-stage CLI and generated wrappers with source requests. Main shares those requests through `color/stages.tower`. The native host IR defines one accessor per stage and omits the device-only function bodies. The two-stage ELF section compared equal to the original compiler replay. |
+
+PR 38 is an ancestor of both PRs 65 and 67. Their accepted composition
+`bfb774f4ba7d62bd4b64aaf05de3093250cc68ca` retains the indexed assembler
+input. The Vulkan compute/graphics memory consumer at
+`c967d9abce4018592c83454171d27831a0f568bc` and browser composition at
+`5c65cef9d9c53de98a79ce70dba56b84f176744e` are reachable. Fresh output
+for both indexed browser layouts defined one `linked_words_bytes` accessor
+and retained the Wasm `env.indexed_seed` import. Both Wasm files compared
+byte for byte to the accepted compiler replay. The original eight-head
+archive from assignment `733bb25c-51f6-430f-a484-544cf90e1df8` hashed to
+`1391f4ba444c10ac94b028415d3016ec45eb240a0cff363b05dd788ebd8e1420`.
+
+Each successful Vulkan run selected physical device 0, discrete NVIDIA
+GeForce RTX 4060 Ti, UUID `fbac6a9277f67486b8c7d36cdb886099`, NVIDIA
+595.91.07, queue family 0, index 0. Every submission below signaled its
+fence and reported zero validation warnings/errors. The runs used one
+compiler job, the same host 10 development build as the object batch,
+and the Vulkan 1.4.363.1 SDK loader, tools and validation layer.
+
+| Check in a private output directory | Observed result |
+| --- | --- |
+| `make -f "$src/examples/shader_package/color/Makefile" check-native` | Four pixels per format agreed with the independent Wasm CPU oracle. Each 8-byte row repeated twice. Linear RGBA row `40ef14600130209f`, sRGB RGBA `89f84f600a78639f`, sRGB BGRA `4ff8896063780a9f`. The standalone Tower columns test also passed. |
+| `make -f "$src/examples/shader_compute/native_vulkan/Makefile" check` | The nine-word packet matched `expected.bin` in all 304 bytes, SHA-256 `d8c1664cce6b95e98a467528ee35cd26581f3a7272985190d45204df8869215b`. The short-span process exited 1 with no submission or readback. All 17 entries in `webgpu/SHA256SUMS` verified. |
+| `make -f "$src/examples/shader_compute/indexed/native/Makefile" check` | Layouts 3:23 and 1:7 each passed both inputs. All four 28-byte readbacks compared equal to their CPU files. SHA-256 for A was `42109dece82f475fa1dd6d34fc120b201409f4be7a2c9f9ca36d0954814906d9` and for B was `888bcc640485c6b0f5f18f88b0c6decec2ad4a1b4403534da9c291a04a2a4b6e`. |
+| `make -f "$src/examples/shader_compute/indexed/static/Makefile" check` and the nine-word README's file-based Vulkan replay | The static Wasm built. Wrong stage, wrong layout and shortened SPIR-V each failed. The string-based nine-word guest produced the same 304 bytes as both its new CPU executable and the source-selected device run. |
+| [RGBA8 clear and CPU controls](../scaffolding/library/graphics/vulkan/readback_v1.md#build-and-run) | Verified both fixture hashes from `3dd5f11f`, the direct child of `a580e70a`. Pitch 7, span 19 and short source 263 preserved every guard. The per-row marker passed. The coherent hardware readback matched all 32 destination bytes at pitch 12, active SHA-256 `f02bfdb41309299de61af6a7613ead6e48ee54f0a5bcdab58078f87cf5baeb88`. |
+
+Here `src` is the checkout's absolute `scaffolding` directory. The raw
+assignment packet contains the compiler and tool digests, Make overrides,
+per-device logs, IR, section bytes and CPU comparisons. The first indexed
+link failed because the extracted glibc linker script referenced another
+SDK's absolute path. A private linker search directory selecting this
+sysroot's `libc.so.6` allowed the original Make recipe to finish.
+This journal records qualification of existing code. No performance
+sampling or new sanitizer run was needed for a documentation-only change.
+The hosted receipt at the time of the first push identified
+`5fb96e461245c069b064e4d7c0a8a731b9def301`, archive SHA-256
+`ec837b051d1e54ca9b01f4ffb58483ecb20c1d8c351b60371711a2a5cd3accbe`.
+The Jenkins HTTPS API failed TLS from this host and GitHub returned zero
+commit statuses for the first push. Matching Jenkins publication remained
+unverified at that check.
