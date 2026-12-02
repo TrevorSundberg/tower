@@ -181886,3 +181886,68 @@ combined case exited 1 at the same missing inline `empty input`
 diagnostic. The archive retains both original failure logs, JSON,
 screenshots and traces. The ordinary timing arms used the unmodified
 invalid token.
+### Reusing the saved script host across isolated overlap trials
+
+On December 2, 2026 the Tower distributed compiler manager assigned host 2
+job `713f362a-9f8a-4a7e-8508-16531fae5f46`. PR 40's JSON and ledger
+agree on all 18 first-attempt outcomes, including 68.336 summed seconds for
+overlap and 49.543 for imports. Their spec blobs at published main
+`c42c6cf4` are `450afafa` and `a7825805`. The supplier reconstruction
+from Pages `9cdf1b71`, the source-trace module at `67f48964`, and the
+retained provenance matched all 188 file hashes. All six supplied tool and
+lockfile digests matched the host installation.
+
+Previously each overlap registration opened an editor to load the catalog,
+install a legacy ZIP and run its host. It closed that page, opened the
+instrumented editor on the saved project, and opened a third editor for
+the independent cold comparison. Both profiles now use the same existing
+ZIP installer once per Playwright worker. A static same-origin document
+reads the selected project from IndexedDB. Each trial restores that one
+record and the seed's browser preferences in its own new context. The app
+loads the rest of its catalog. Each cold comparison still opens a new
+page on that trial's actual saved edits.
+
+| Scenario on desktop and Pixel 7 | Observed behavior |
+| --- | --- |
+| Overlapping source and stdin | The held source, input, dependency and refusal replies arrived in the control order. The edited score read byte 1. The saved S4 project produced 11 on a cold load. |
+| Edits during first load | The initial load and its successor were held in turn. The result stayed empty until release. The accepted source and Q1 produced 6 with two entries, then 6 with one on a fresh load. |
+| Refused imported source | The repair after the first refusal agreed with a fresh Q1 load at 22. The later effect and combined refusals, reactor-call sequence, and final T4 value 29 survived. |
+| Bundled and standard compilers | Two distinct worker selections each ran seven requests, including a renamed dependency, repair, and removal of the script edge. |
+| Ordinary and legacy closure ZIPs | The ordinary editor first selects the real printed example and checks 1, 20, 4, 99 on Graph, Fast and LLVM. This replaces the separate dropdown registration with a named step. Each grammar still imports its own ZIP and exercises the transitive badges, choices, service and edits. The legacy editor holds the first guest launch and switches script roots. |
+| Saved example upgrade | Two real reloads still distinguish the stock upgrade from an edited saved copy. All engines reject recording stdin, then produce 24 and 25 with recording disabled. |
+
+The overlap projections match across all four accepted runs for each profile,
+including the complete ordered request files and inputs, release IDs, receipts,
+reactor calls, fresh replies and per-engine entry, 13-byte write and host
+output. Each of the 18 original profile/title pairs has a passing case or
+named step. Every observed dedicated worker retired. A desktop sensitivity
+run changed the ordinary example's final Tower statement to `print(98);` in
+the catalog response. The moved Graph output assertion failed in the named
+step, showing 98 in place of 99. The production site bytes remained the
+inputs to all timed comparisons.
+
+The locked two-spec command used the stock Playwright configuration with
+`--workers=2 --retries=0 --reporter=list,json` on a single Linux x64 Core
+Ultra 9 285K, CPUs 0–23, quota 11.52 CPUs, memory limit 85 GiB, Node
+24.22.3, Playwright 1.65.1 and headless Chromium 159.0.8154.6. Each arm
+verified and warmed the site, then started a fresh loopback server and
+runner. GNU time covered the command and reaped descendants. The 500 ms
+family sample sums RSS and can count shared mappings more than once.
+
+| Arm in execution order | Wall s | User s | System s | Sampled family peak KiB |
+| --- | ---: | ---: | ---: | ---: |
+| Baseline 1 | 59.58 | 208.42 | 62.73 | 4,933,660 |
+| Exploratory full IndexedDB snapshot | 61.00 | 182.58 | 59.79 | 4,887,884 |
+| Selected project 1 | 46.64 | 175.89 | 50.93 | 4,548,920 |
+| Baseline 2 | 54.58 | 208.06 | 64.30 | 4,503,492 |
+| Selected project 2 | 46.62 | 178.58 | 52.59 | 4,492,520 |
+
+Copying the entire database also transported unrelated examples and the
+editable compiler. Copying only the saved script host reduced wall time by
+12.94 s and 7.96 s across the two pairs (18.3% by mean wall time). Both
+candidates passed 16 cases plus the two moved steps, with zero retries or
+skips. The selection used four Playwright worker processes in each arm.
+Full-release scheduling and end-to-end Jenkins savings were unmeasured.
+The change exercises browser test setup using existing release binaries.
+Native instrumentation would not cover the changed Playwright code. PR 82's
+retained-execution tests and helper refactor have separate measurements.

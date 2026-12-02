@@ -1,6 +1,31 @@
 import {writeFile} from 'node:fs/promises';
-import {test, expect} from './worker-lifecycle.mjs';
+import {test as base, expect} from './worker-lifecycle.mjs';
 import {saveLegacyScript, savedProject} from './project-helpers.mjs';
+
+// Install the ZIP once per Playwright worker. Each trial opens its own
+// browser context from the saved IndexedDB and starts its own real workers.
+const test = base.extend({
+  legacyState: [async ({browser}, use, info) => {
+    const seed = await browser.newContext(info.project.use);
+    let state;
+    try {
+      await saveLegacyScript(seed);
+      // Copy only the saved host. The rest of the bundled project catalog,
+      // including the editable compiler, is initialized by the application.
+      const reader = await seed.newPage();
+      await reader.goto('/bedrock.tower');
+      const project = await savedProject(reader);
+      expect(project.name).toBe('Saved script host');
+      state = await seed.storageState();
+      const origin = state.origins.find(entry => entry.origin === new URL(reader.url()).origin);
+      origin.indexedDB = [{name:'tower-projects', version:1, stores:[
+        {name:'projects', keyPath:'id', autoIncrement:false, indexes:[], records:[{value:project}]},
+      ]}];
+    } finally { await seed.close(); }
+    await use(state);
+  }, {scope:'worker'}],
+  storageState: async ({legacyState}, use) => use(legacyState),
+});
 
 // Keep the real Engine promise pending. Releasing a held reply calls its original
 // handler with the original MessageEvent, including the worker's checked receipt.
@@ -90,7 +115,6 @@ function observeWrites() {
 async function startTrial(page, holdInitialLoad = false) {
   const errors = [], probes = [];
   page.on('pageerror', error => errors.push(error.message));
-  await saveLegacyScript(page.context());
   await page.addInitScript(observeAnalysis, holdInitialLoad);
   page.on('worker', worker => {
     if (new URL(worker.url()).pathname.endsWith('/execution-worker.js'))
