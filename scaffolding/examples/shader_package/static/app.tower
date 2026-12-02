@@ -1,0 +1,7 @@
+import tower;
+import examples.shader_package.resident_browser as renderer;
+import vertex_input as vertex;
+import original_input as original;
+import edited_input as edited;
+
+renderer.resident_borrow(vertex.package_input(), original.package_input(), edited.package_input());

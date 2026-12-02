@@ -1,0 +1,8 @@
+import tower;
+import examples.shader_vertex_color.smooth_vertex as v;
+import examples.shader_vertex_color.smooth_fragment as f;
+import examples.shader_vertex_color.literal_factors as scaled;
+
+export fn selected_vertex(): decltype(v.perspective) { return v.perspective; }
+export fn selected_original(): decltype(f.pixel) { return f.pixel; }
+export fn selected_edited(): decltype(scaled.three_quarters) { return scaled.three_quarters; }

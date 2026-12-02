@@ -180719,3 +180719,32 @@ numeric initializer with the shader package imported, while 1,024 and 8,192
 elements produced a compile-time storage capture diagnostic at Sha256DigestBytes.
 The guarded UTF-8 text path worked for their test. That compiler observation
 is from Draw and remains unverified here.
+
+### Build-selected resident WebGPU perspective stages
+
+Host 4 assignment `8fe04260-4453-40a0-a1f8-af26e60db147` started at
+`d50355bed7ea0686f446a2bcf8e2e59f40221860`, also the upstream main at
+checkout. Producer packet `ff180408` SHA-256
+`179163cee617cfa85bb114853a1fc0aaae5ec76b39fbac214dee50d6c3b13179`
+provided the checked selectors. Packet `196b7d97` SHA-256
+`9fe86f8393530fcb4796d8e3fe2dec870093cca9e154152120df02f52984d885`
+provided the retained guest, observer and independent frame references.
+The [build and launch commands](../scaffolding/examples/shader_package/README.md#run-the-perspective-stages-embedded-in-a-wasm-guest)
+use the SDK published at `d2fede7b`, built from `0323b8ae`.
+
+The first integrated run trapped before shader creation. Its LLVM IR showed
+the application copying descriptors before their module initializers ran.
+The application root now imports the three generated modules before borrowing
+their descriptors. Instance-lifetime literals retain their original contents.
+The upload regression continues to poison and release the allocations it owns.
+
+Chromium 159.0.8154.6 on host 4 selected the non-fallback NVIDIA GeForce RTX
+3070 (10de:2484), ANGLE Vulkan 1.4.351, driver 615.71.9.0, kernel driver
+615.71.09. The device created the original, edited and restored pipelines.
+It rejected the one-byte fragment at line 1, column 2. Render passes bound
+pipeline identities 8, 16, 16 and 31. Four queue submissions completed.
+All four full 8,192-byte captures matched in order: original
+`c621b24236234dcfdc2edc82d40b107ad6b60cace7b3491d085113b98788f23d`,
+edited `39431a20defe4e82485544e3a593aa4a3b2077ea3b613c8a942aea57b8363810`,
+edited again and original again. The network trace contained only the page,
+two bridge modules and Wasm. The existing asset-name API remains available.

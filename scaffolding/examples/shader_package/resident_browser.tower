@@ -11,6 +11,16 @@ import library.graphics.word_grid;
 // a frame. Poison both sides so a NUL scan or widened span changes the module.
 enum SampleStage: u32 { Vertex, Original, Edited, Count }
 var stages: GpuGraphicsShaderInput[convert(usize, SampleStage.Count)];
+// A static guest borrows all three packages for the lifetime of its instance.
+var borrowed_packages: bool;
+fn resident_borrow(vertex: GpuGraphicsShaderInput*, original: GpuGraphicsShaderInput*, edited: GpuGraphicsShaderInput*): void {
+    for (var i: usize = 0; i < convert(usize, SampleStage.Count); i++) { assert(stages[i].data == null); }
+    stages[convert(usize, SampleStage.Vertex)] = *vertex;
+    stages[convert(usize, SampleStage.Original)] = *original;
+    stages[convert(usize, SampleStage.Edited)] = *edited;
+    borrowed_packages = true;
+}
+
 var slot: BrowserPipelineSlot;
 var frame: GpuFrame*;
 var positions: i16[6] = {4,-3,12,-9,4,2};
@@ -38,7 +48,7 @@ fn resident_begin(): void { frame = gpu_begin_frame(64, 32, GpuRgba8Unorm); }
 enum SampleEdit: u32 { Original, Edited, BadRange, BadVarying, Malformed }
 fn resident_request(edit: SampleEdit): u8* {
     var fragment = stages[convert(usize, edit == SampleEdit.Original ? SampleStage.Original : SampleStage.Edited)];
-    if edit == SampleEdit.BadRange { fragment.size = fragment.capacity; }
+    if edit == SampleEdit.BadRange { fragment.offset = fragment.capacity; }
     if edit == SampleEdit.BadVarying { fragment.graphics.flat_indices = true; fragment.device_entry = "fs"; }
     if edit == SampleEdit.Malformed { fragment.size = 1; }
     return browser_request_replacement(&slot, frame, &stages[convert(usize, SampleStage.Vertex)], &fragment,
@@ -48,6 +58,7 @@ fn resident_request(edit: SampleEdit): u8* {
 // Reuse the tail of the caller's allocation before the browser can poll
 // completion. Each accepted pipeline must still use the original WGSL string.
 fn overwrite_tail(which: SampleStage): void {
+    if borrowed_packages { return; }
     var code = &stages[convert(usize, which)];
     code.data[code.offset + code.size - 1] = *"!";
 }
@@ -84,7 +95,7 @@ export fn sample_frame(edited: bool, resident: bool): void {
         &streams[0], sizeof(decltype(streams)) / sizeof(GpuVertexStream)));
 }
 
-enum SampleStep: u32 { Start, Original, Edited, Rejected, Done }
+enum SampleStep: u32 { Start, Original, Edited, Rejected, Restored, Done }
 var step: SampleStep;
 var accepted: GpuRenderPipeline*;
 var range_error: u8*;
@@ -106,6 +117,12 @@ export fn resident_tick(check_refusal: bool): bool {
         assert(status == BrowserPipelineStatus.Rejected && message[0] != 0);
         assert(slot.active == accepted);
         resident_draw(slot.active);
+        if borrowed_packages {
+            resident_begin();
+            assert(resident_request(SampleEdit.Original) == null);
+            step = SampleStep.Restored;
+            return false;
+        }
         step = SampleStep.Done;
         return true;
     }
@@ -113,7 +130,7 @@ export fn resident_tick(check_refusal: bool): bool {
     assert(slot.active != accepted);
     accepted = slot.active;
     resident_draw(slot.active);
-    if step == SampleStep.Edited && !check_refusal { step = SampleStep.Done; return true; }
+    if step == SampleStep.Restored || (step == SampleStep.Edited && !check_refusal) { step = SampleStep.Done; return true; }
     resident_begin();
     if step == SampleStep.Original {
         assert(resident_request(SampleEdit.Edited) == null);
@@ -132,7 +149,8 @@ export fn resident_tick(check_refusal: bool): bool {
 export fn resident_close(): void {
     browser_dispose_pipeline_slot(&slot);
     for (var i: usize = 0; i < sizeof(decltype(stages)) / sizeof(GpuGraphicsShaderInput); i++) {
-        free(stages[i].data);
+        if !borrowed_packages { free(stages[i].data); }
         stages[i] = default;
     }
+    borrowed_packages = false;
 }
