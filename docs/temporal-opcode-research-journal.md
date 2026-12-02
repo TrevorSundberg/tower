@@ -180836,3 +180836,95 @@ resolves addresses through their checked field bindings. The nominal
 read all 32 bits of the device index. The development bootstrap rejected
 `lengthof` during the first driver build. Using the array's declared
 component-count constant allowed the same checked-in compiler to build it.
+
+**Device results.** Shader, guest and observer source was
+`56b2d294ced2330207b66a33b97a6f7054a30989`. The Makefile at
+`a08786ba8d593c96d81fae6fb574851a31ee9d40` also accepts an isolated shader
+source directory for edit tests. Host 12 built the driver from the checked-in
+bootstrap with Debian LLVM 19. Driver SHA-256 was
+`a7863b0c85508c4cc0efe7f80a5e647952b8787ba9aca3b5128f4cc3bda4281e`.
+The original and edited source produced the following SHA-256 digests.
+
+| Product | Original | Blue field changed to 1.0 |
+| --- | --- | --- |
+| WGSL | `d3fe0818d735e6eaa5a061f49210079b0d878117793dbab7614099d831dae84c` | `3d864c08bbcc989d3c5d146db16a2bb57fe89586ae4feecce7fe01e4730a5eb6` |
+| Vulkan SPIR-V | `cc4bf4573fab076b51d873fbcc2b42893bf3ff96e0b676f0876db6e95cd09f83` | `ddec881b6b1db541e1f7e9221fa54ab855ba7de658c4b10f08c4830d6e793cc6` |
+| Wasm guest | `7ad1f0f773678274b89608664bd58ae226969d13df723c6c4f5f6d04c9d32e1c` | `41fcd53c625762356a068ff1b60af623f92303fdfa6ec8a99546440f8502e0de` |
+
+Chrome headless shell 159.0.8154.6 selected the nonfallback NVIDIA RTX 4070 Ti,
+Vulkan driver 595.99.02. On the ordinary guest run the bound pipeline 25
+selected module 24, entry `vs`, and reference module 20, entry
+`fragment_main`. On the compact guest run pipeline 88 bound modules 87 and
+83. The observer checked the actual source passed to device module creation
+against the generated artifact and the frozen WGSL, whose SHA-256 remained
+`d1aa04b73fef836a45b371af07b394b5e95306620c491ffcfd297eb9a1fa9810`.
+Both producers wrote the caller's acquired rgba8unorm-srgb view. Every
+case recorded two indexed draws, one caller finish and submit, queue
+completion, then mapped readback. The retained packet's six direct, guest
+and wrong-offset mappings matched independently for all 12 color bytes and
+40 argument bytes. The two records remained (3,1,0,0,0) and (3,1,3,-3,0).
+
+| Variant | First, second and untouched pixels at both offset bases |
+| --- | --- |
+| Reference and compiled Tower | ff0000ff 00ff00ff 0000ffff |
+| Wrong second offset | ff0000ff ff0000ff 0000ffff |
+| First base vertex 65536, reference and Tower | 00ff00ff 00ff00ff 0000ffff |
+| Third varying component set to 1.0 in Tower | ff00ffff 00ffffff 0000ffff |
+
+The generated WGSL declares a u32 vertex_index and a flat location-zero
+vec3<f32>. Dawn rejected linking the unchanged fragment to location one.
+On both targets, a u32 blue field and an unwritten blue field each failed
+checked emission. A receipt from the original shader refused the edited
+bytes at embedding. One-job symbol selection and four-job reparsed Foundation
+produced identical shader bytes and receipts. Both SPIR-V products passed
+spirv-val for Vulkan 1.1. Disassembly shows VertexIndex, unsigned remainder
+and comparison, Flat, Location 0 and a three-float output store. The shared
+word index preserves legacy i16 equality semantics.
+
+**Native coverage.** The PR 73 Vulkan clip harness ran on physical device 0,
+NVIDIA RTX 4070 Ti, PCI 10de:2782, driver 595.99.02. For each source variant
+it submitted regular and transform-feedback draws starting at 0, 3 and
+65536 and waited for their fences. With a positive viewport, the three
+expected clip XY pairs are (-1,1), (3,1), (-1,-3). At 65536 the sequence
+starts at the second pair. All seven f32 words matched for every observed
+vertex, including the edited blue channel. The native harness used the
+existing position-based color_regions fragment to check all 256 raster
+pixels independently. Transform feedback observed flat RGB directly.
+The indexed indirect arguments, sRGB view and frozen resource-consuming
+fragment were exercised together on WebGPU. The first native oracle build
+required an explicit cast at its foreign memcmp boundary.
+
+**Composition and checks.** An isolated application of the compiler changes
+to PR 108 `7f50e863378779ef2daba200c454c758dcd44c5c` required preserving
+both sets of fields in PackageGraphicsInterface and the stage receipt.
+The resolved compiler reproduced all eight modules and their manifests
+for this vertex, the history/LUT fragment, array mip and workgroup tile.
+The resolution patch is in the assignment packet. The eight package tests
+passed. The seven Node tests and two raw WebGPU controls retain their PR 92
+qualification. Their recording-provider and fixture inputs match that pin.
+The ASan- and TSan-instrumented driver, allocator and worker transport ran
+the symbol-selected entry at four jobs and matched both products and
+manifests. TSan encountered six address-map startup failures before checking
+WGSL and one before SPIR-V. The packet preserves those diagnostics and link
+evidence. Source-level Tower UBSan and instrumented browser driver coverage
+were unavailable.
+
+**Compiler cost.** Linux x64, Ryzen 5 5600X (6 cores, 12 threads), 11.52 CPU
+quota, both host timing locks held. Each arm ran a fresh compiler process
+with warm filesystem inputs, one warmup and five samples. The matched case
+was the existing fractional clip WGSL compared byte-for-byte, including
+its manifest, with the PR 73 input. Values below are medians. Additional
+emitter state consists of three SSA IDs in the request-local structure.
+The harness measured process peak RSS and did not count allocator grants.
+
+| Case | Jobs | Wall seconds | User + system seconds | Peak RSS KiB |
+| --- | ---: | ---: | ---: | ---: |
+| Shared clip before | 1 | 0.336 | 0.336 | 78136 |
+| Shared clip after | 1 | 0.335 | 0.334 | 77984 |
+| Shared clip before | 4 | 0.357 | 0.369 | 83352 |
+| Shared clip after | 4 | 0.356 | 0.367 | 81248 |
+| New indexed vertex | 1 | 0.340 | 0.340 | 77656 |
+| New indexed vertex | 4 | 0.363 | 0.375 | 83312 |
+
+The microbenchmark covers shader package production. The acceptance check
+used functional readbacks on both backends. [Build and browser reproduction](../scaffolding/examples/shader_package/README.md#append-a-pass-to-an-applications-webgpu-encoder).
