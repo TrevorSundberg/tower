@@ -83,3 +83,61 @@ for (const width of [4, 8]) {
     assert.throws(() => api.webgpu_render_layout.wasm(active, 0), /expired WebGPU handle/);
   });
 }
+
+test('frame-owned storage textures retire after submission or on abandoned frame cleanup', async t => {
+  const completed = Promise.withResolvers();
+  const storage = [];
+  const destroyed = [];
+  const queue = {submit() {}, onSubmittedWorkDone:() => completed.promise};
+  const encoder = {beginRenderPass:() => ({setPipeline() {}, setBindGroup() {}, end() {}}), finish:() => ({})};
+  const device = {
+    lost:new Promise(() => {}), queue, pushErrorScope() {}, popErrorScope:async () => null,
+    createShaderModule:() => ({}), createRenderPipelineAsync:async () => ({getBindGroupLayout:() => ({})}),
+    createBindGroup:() => ({}),
+    createCommandEncoder:() => encoder, destroy() {},
+    createTexture(descriptor) {
+      if (descriptor.format === 'rgba8unorm') return {createView:() => ({}), destroy() {}};
+      assert.equal(descriptor.format, 'rgba16float');
+      const texture = {createView:() => ({}), destroy:() => destroyed.push(texture)};
+      storage.push(texture);
+      return texture;
+    },
+  };
+  const adapter = {features:new Set(), requestDevice:async () => device};
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', {configurable:true, value:{gpu:{requestAdapter:async () => adapter}}});
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, 'navigator', previous);
+    else delete globalThis.navigator;
+  });
+  const graphics = await openGraphics([]);
+  const api = graphics.imports;
+  const memory = new TextEncoder().encode('\0main\0rgba16float\0');
+  const ctx = {memory:() => memory};
+  const dev = api.browser_device.wasm();
+  const texture = () => api.webgpu_device_texture_2d(ctx,dev,2,2,6,10);
+  const first = texture();
+  const view = api.webgpu_texture_view.wasm(first);
+  const shader = api.webgpu_device_shader_module(ctx,dev,1,4);
+  const request = api.webgpu_request_pipeline(ctx,dev,shader,1,shader,1,1,1,0,0);
+  await setImmediate();
+  const active = api.webgpu_take_pipeline.wasm(request);
+  const group = api.webgpu_device_view_group.wasm(dev,api.webgpu_render_layout.wasm(active,1),4,view);
+  const target = api.webgpu_device_texture.wasm(dev,2,2,1,16);
+  const cmd = api.webgpu_device_encoder.wasm(dev);
+  const pass = api.webgpu_encoder_render.wasm(cmd,api.webgpu_texture_view.wasm(target),0,0,0);
+  api.webgpu_render_pipeline.wasm(pass,active);
+  api.webgpu_render_group.wasm(pass,1,group);
+  api.webgpu_render_end.wasm(pass);
+  api.webgpu_queue_submit.wasm(api.webgpu_device_queue.wasm(dev),api.webgpu_encoder_finish.wasm(cmd));
+  api.browser_capture.wasm();
+  assert.throws(() => api.webgpu_texture_view.wasm(first), /expired WebGPU handle/);
+  assert.equal(destroyed.length,0);
+  texture();
+  completed.resolve();
+  await setImmediate();
+  assert.deepEqual(destroyed,[storage[0]]);
+  await graphics.finish(false);
+  assert.equal(storage.length,2);
+  assert.deepEqual(destroyed,storage);
+});

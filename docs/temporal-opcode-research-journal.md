@@ -180938,3 +180938,135 @@ Compare logical channels, stored byte order, alpha and visible canvas pixels
 against the independent references. Combined hardware timing is still open.
 Group 1 storage texture support and Draw's final presentation remain separate
 assignments. Each original topic keeps its own Jenkins result.
+### Direct WebGPU fragment reads from Draw's group 1 storage view
+
+Assignment `370205e7-183e-4e28-916d-17a85c7e67bc` on host 2 qualified the
+binding reported by Draw in `8c605933`. Tower source and tests are at
+`63f78a24569d0ee2e096f7afbba24ad24342fae4`, based on published
+`d50355bed7ea0686f446a2bcf8e2e59f40221860`. The 211,444-byte input from
+`196b7d97-3200-4147-a579-1e20b661713f` matched receipt SHA-256
+`9fe86f8393530fcb4796d8e3fe2dec870093cca9e154152120df02f52984d885` and its
+internal SHA256SUMS. The bundle's resident provider at `7e579faf` is an
+ancestor of the base. Open PRs and main had no browser storage-view binding.
+The existing resident layout lookup accepts a pipeline and group index. Its
+buffer entry constructor cannot pass a GPUTextureView to createBindGroup.
+The new typed WebIDL imports accept the existing device, layout, texture, view,
+buffer and encoder handles. The two copy calls marshal a one-layer rectangle
+and a byte pitch. The test uses the existing auto layout and linear attachment.
+Group 0 is empty. The group 0 mixed-resource and sRGB work can proceed
+independently.
+
+Chromium 156.0.8078.114 selected NVIDIA GeForce RTX 5060 Ti (10de:2d04),
+non-fallback Vulkan, driver 590.48.01. Host 2 has a Core Ultra 9 285K and
+24 logical CPUs. The WGSL language feature set included
+`readonly_and_readwrite_storage_textures`; the backend fragment declares it
+with `requires`. The full feature list and adapter information are in
+`proof/positive.json` in the assignment packet. The Tower test owns the
+two bounded in-memory stages, texture allocation, transfer buffers, binding,
+draws and expected bytes. Its private backend fragment uses
+`textureLoad(src, vec2i(p.xy))`. Expression of that operation in the shared
+Tower shader profile and Draw's full presentation pass remain open.
+
+On one device the accepted resident pipeline supplied group 1's layout.
+The 2×2, single-layer rgba16float texture had STORAGE_BINDING and COPY_DST
+usage. Both passes bound the same view at binding 4. One encoder uploaded the
+initial half values, drew a fullscreen triangle, copied the linear rgba8unorm
+target to a readback, updated only texel (1,0), drew again and copied to a
+second buffer. Queue completion preceded both maps. The 256-byte GPU row
+pitch is removed in the following top-to-bottom RGBA hex. The independent
+Tower expectations matched both rows in both maps.
+
+| Input | Observed RGBA bytes | Tight SHA-256 |
+| --- | --- | --- |
+| Original | `004020ff bfff00ff 2000bfff ff2040ff` | `3a4f918edefe8a511ce25fcf96e700b843a764540d3239f47b9177810077da01` |
+| One texel edited | `004020ff 40bfffff 2000bfff ff2040ff` | `f5edea9837d22f9b16f31047edcf107b269f5fc19f4d87b219ce9efb4882480b` |
+
+The initial fixture's half value 0.5 yielded byte 127 on this device where
+the test expected 128. The final input uses 0.125, whose product with 255 is
+31.875. The packet retains the first failing mapping and both Tower
+diagnostics for mixed usize/u32 pitch arithmetic. In a separate run, Dawn
+rejected a same-device rgba8unorm view at CreateBindGroup and identified
+binding 4, Fragment, RGBA16Float, e2D, ReadOnly. The complete diagnostic is
+in `proof/negative.json`.
+
+With the checked Linux x64 bootstrap and LLVM 19.1.7, run from the checkout:
+
+```sh
+(cd bootstrap/linux-x64 && sha256sum --quiet -c SHA256SUMS)
+mkdir -p build/storage-read/playground/src build/storage-read/scaffolding/tests/webgpu
+bootstrap/linux-x64/towerc scaffolding/tests/webgpu/storage_read.tower --jobs 1 \
+  --foundation scaffolding/foundation.tower --target wasm32-unknown-unknown \
+  -o build/storage-read/storage.wasm --depfile build/storage-read/storage.d
+cp playground/src/{graphics-imports,host-bytes}.mjs build/storage-read/playground/src/
+cp scaffolding/tests/webgpu/check_storage_read.mjs build/storage-read/scaffolding/tests/webgpu/
+node --test playground/tests/{webgpu-resident-handles,shader-grid}.test.mjs
+python3 -m http.server 19472 --bind 127.0.0.1 --directory build/storage-read
+```
+
+In the console at the loopback server root, run the following. The first
+promise returns eight checked pixels and the WGSL features. The second
+returns the device validation message. Each run closes its device.
+
+```js
+const {checkStorageRead} = await import('/scaffolding/tests/webgpu/check_storage_read.mjs');
+await checkStorageRead('/storage.wasm');
+await checkStorageRead('/storage.wasm', true);
+```
+
+The Wasm hash was `2530b91cb15b413ff48701fc72bc5b83c5656f1aac17499784ab841e2b43a3c5`.
+The one-job build used 0.50 s wall, 0.39 s user, 0.10 s system and
+111,244 KiB peak RSS. Four focused Node checks passed. This Wasm/WebIDL
+execution exercises Dawn's device validation; native ASan/TSan coverage
+does not extend to this browser path.
+
+On the unchanged resident two-draw workload, both bridges matched the
+producer's 8,192-byte perspective and edited frames byte for byte, including
+the replay after a rejected replacement. Six alternating scored runs per
+bridge followed one warmup each, with both host timing locks held, one
+guest thread, page and GPU device at a time. Median ready-to-finish wall time
+was 17.9 ms on base and 18.4 ms on candidate; ranges were 13.8–22.8 and
+12.7–23.8 ms. Median renderer process CPU was 35 and 45 ms, peak sampled
+browser-tree RSS 1,239 and 1,238 MiB respectively. The existing draw path
+calls none of the four new imports. The observed process CPU includes the
+browser observer and image capture. For the new path the trace shows one
+view group, two pass binds, two uploads, two readback copies and one queue
+submission for the pair. The base lacks this operation for a matched storage
+timing comparison.
+
+### Retirement of a frame-owned read-only storage texture
+
+Rendering verified packet `d4c3fe0dcafdbac47ff826d2738284c7e038c6354e860856e8acb1e50f2e17ad`
+from assignment `370205e7-183e-4e28-916d-17a85c7e67bc`. All 173 manifest
+entries and the source bundle passed. The RTX 5060 Ti Vulkan/590.48.01 device
+run used `63f78a24569d0ee2e096f7afbba24ad24342fae4`. Its source matches the
+journal tip `8f814eec36e72d9eb40dec9e14c3ae2e813e0260` in PR 24. The manager
+extracted eight live bytes from each row at offsets 0 and 256 in each 264-byte
+mapping. Both resulting 16-byte images matched the recorded CPU expectations
+and standalone RGBA files. The second upload changed only (1,0). The trace
+records the same group at 1/4 for both draws, one submit and queue completion
+before mapping. The invalid view was rejected at createBindGroup. The
+unchanged regression workload's 24 scored frames matched the two retained
+reference files. Chromium enabled WebGPU developer features for these tests.
+
+PR 24's new 2D constructor created a frame-owned texture but omitted the
+explicit destruction used for frame-owned 3D textures in `cc9b4ca8`. Dropping
+a guest handle at submit does not call GPUTexture.destroy(). The combined
+tree puts the created storage texture on the existing frame retirement list.
+The WebIDL test holds queue completion pending, checks that the submitted
+handle has expired while the texture is still live, then observes destruction
+after completion. It creates a second texture in an abandoned frame and
+checks that cleanup destroys it exactly once. Before the change the completion
+assertion saw zero destroyed storage textures. On Node 24.22.3 the five tests
+in the following command passed on the corrected tree.
+
+```sh
+node --test playground/tests/webgpu-resident-handles.test.mjs playground/tests/shader-grid.test.mjs
+```
+
+Jenkins pull-request/42 failed at 02:31:28 UTC on PR 24's tip. The build,
+stage and console endpoints returned HTTP 401. GitHub had no check runs or
+PR comments. The first failed command is unknown. The storage texture's
+device evidence used a private WGSL textureLoad fragment. Rendering still
+needs target-selected output for this operation from ordinary Tower source,
+and a two-group device run with alternating history views. The caller-owned
+HDR LUT borrow remains separate from frame-owned texture retirement.

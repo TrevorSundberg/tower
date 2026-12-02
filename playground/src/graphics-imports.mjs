@@ -259,6 +259,17 @@ export async function openGraphics(compiledShaders) {
     },
     webgpu_release_request:raw(id => { requests.delete(Number(id)); }),
     webgpu_release_pipeline:raw(id => { pipelines.delete(Number(id)); }),
+    webgpu_device_texture_2d(ctx,id,width,height,format,usage) {
+      const texture = get(id).createTexture({size:{width,height},format:string(ctx,format),usage});
+      resources.push(texture);
+      return handle(texture);
+    },
+    webgpu_device_view_group:raw((id,layout,binding,view) => handle(get(id).createBindGroup({
+      layout:get(layout),entries:[{binding,resource:get(view)}]}))),
+    webgpu_copy_buffer_to_texture:raw((encoder,buffer,bytesPerRow,texture,x,y,width,height) =>
+      get(encoder).copyBufferToTexture({buffer:get(buffer),bytesPerRow},{texture:get(texture),origin:{x,y}},{width,height})),
+    webgpu_copy_texture_to_buffer:raw((encoder,texture,x,y,buffer,bytesPerRow,width,height) =>
+      get(encoder).copyTextureToBuffer({texture:get(texture),origin:{x,y}},{buffer:get(buffer),bytesPerRow},{width,height})),
     webgpu_encoder_copy_buffer:raw((id,src,from,dst,to,size) => get(id).copyBufferToBuffer(get(src),integer(from),get(dst),integer(to),integer(size))),
     webgpu_encoder_copy_texture:raw((id,src,dst,width,height) => get(id).copyTextureToTexture({texture:get(src)},{texture:get(dst)},{width,height})),
     webgpu_encoder_render:raw((id,view,load,store,rgb) => handle(get(id).beginRenderPass({colorAttachments:[{view:get(view),
