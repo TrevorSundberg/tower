@@ -183557,3 +183557,234 @@ between floating widths (including same-width NaN canonicalization), other
 integer-to-float inputs, and checked float-to-integer results. Decimal output
 still uses the Tower formatter. Fixed vectors and additional native targets
 need their own qualification. [Numeric contract](floating-point.md#native-scalar-lowering)
+### Saved compute declaration through the Playground release build on host 11
+
+Rendering assignment `9ec3977c-c306-436c-8b05-3bd5b077df57` freezes
+[PR 8](https://github.com/TrevorSundberg/tower/pull/8) at
+`e87cefbe2a73b0b23530ac9b55a0a6bdeeae49e0`, tree
+`5786998a8838a158422b3606b5a1e2098cb56062`. Its single parent
+`d50355bed7ea0686f446a2bcf8e2e59f40221860` was published main at start.
+The acceptance check opens the unmodified ZIP in the ordinary editor. It
+compares the /7 and /9 executions, refusals, restore and reopen using the
+installed LLVM reactor and a compiler rebuilt through the editor. Every valid
+execution must complete one queue submission and match all 4,608 guarded
+bytes. A refusal must submit zero commands.
+
+The 12,948,389-byte archive from producer `432c04a4` matched SHA-256
+`d0404443c2c254f140c4dbf43de1f65214b26178f08e661c986abaef7812dd5f`.
+All 140 entries of its SHA256SUMS verified. Its compute.zip matched PR 8's
+playground/tests/fixtures/checked_compute.zip
+(`0f60ff77064743e5b241addb24a466eafaeba1bcfa5508b999580bcf5df35e4d`).
+The input.bin, original.cpu and edited.cpu SHA-256 values are
+`823508cfefb308ff1e8b31e6d3a73f6358d65bcb43a237a705c10c77d49a186c`,
+`87d0b06df357f9695321102e0d3150577fa5fc805332e5de1f1766fb0747d2e8` and
+`a71402eb30af869b25d9261374f2cfe5949cafe592aded0b5378fb0f81b3dd1f`.
+Each file has 9,216 bytes. The last sixteen 288-byte packets cover this
+selector. The producer's one-object reactor has raw SHA-256
+`5b09d0097e18191a0e2a19f6cb2fb9eaf371418e41d378326c813a32bf2e086c`.
+It reached the GPU on host 12 in the earlier experiment.
+
+The new build began in an empty build directory with the verified checked-in
+Linux x64 compiler (`022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`),
+WASI SDK 34.0 (archive `b761e3a0721dbae9c09a0059e5fdb2bf917d1b4a8a7b430fb3b5aafb0984b2c4`),
+and the LLVM gitlink `1e57ee22ca274b663eeb279fd86e7010a8441c99`.
+The first paired build-wasm.sh command exited 127 because the worker image
+lacked CMake. Extracting Debian development packages supplied CMake 3.25.1,
+Ninja and Clang/LLVM 19.1.7. The native tool links needed the glibc
+development objects visible at their normal system paths. PRoot supplied them
+for native links. The Wasm linker's statx output-identity check failed inside
+PRoot, then both portable Wasm targets linked directly with the same inputs.
+The threaded build followed the same sequence.
+
+**Candidate build.** TableGen built from the pinned source. WASI Clang
+failed under PRoot on ItaniumDemangle.cpp. Building the 63 LLVM archives
+named by Ninja's two final reactor link commands directly in the same cache
+succeeded. Native host tool links used the extracted CRT, and both release
+reactors linked directly. The official installation stripped the reactors,
+generated the editable project and prepared the matching script image.
+The seven regenerated target packs matched Pages `9cdf1b71` byte for byte.
+On a documented Linux build host the release steps from this freeze are:
+
+```sh
+bash playground/scripts/setup-wasi.sh
+bash playground/scripts/build-bootstrap.sh
+npm ci --prefix playground
+bash playground/scripts/build-wasm.sh --with-llvm -DTOWER_IDE_TESTS=OFF
+TOWER_WORK_TESTS=ON bash playground/scripts/build-threads.sh
+TOWER_BROWSER_CROSS=ON bash playground/scripts/build-llvm.sh
+tools=$(bash playground/scripts/build-bootstrap.sh --tools package_targets)
+"$tools/package_targets" "$PWD/bootstrap/linux-x64/share/tower" "$PWD/scaffolding/targets" \
+  "$(llvm-config-19 --bindir)/clang" "$PWD/build/targets"
+TOWER_REQUIRE_THREADS=1 TOWER_REQUIRE_BACKENDS=1 npm run build --prefix playground
+```
+
+The 190-entry candidate manifest SHA-256 is
+`b175b2fc4a5cce80e3b48ca23938dd82e2bea41db9b04ef814230054a03383e6`.
+The editor's tower-llvm.wasm.gz digest is
+`92ee5d37a36145d60a00fe9a96c33ba58c4b364747ae2d8c6bf978fb9df85949`.
+It expands byte-for-byte to the installed 35,574,833-byte LLVM reactor
+`03c26c6973f80488e8a169500024afef5c8dc8bfe2ed7a64617d7527c78b52f4`.
+The recipe digest is
+`5aa64be3a1970716a3b37ec7dbfe00a8ad4813c7630b10b54ee005339ac9176f`.
+All 914 authored paths matched their Git blobs. The remaining 26 files
+are generated unit entries and runtime. The ordered 940-file input to the
+browser build matched that recipe. A manual **Rebuild compiler** checked
+25/25 units, reused zero objects and ran all three links. The LLVM output
+at WebAssembly.compile had SHA-256
+`75ffb7bdb8b8b631e1b92bb892ebbb520a3ae491cbe5bac62330a0855072b309`.
+This matched the independent link in the release's first-edit object build.
+The graphics worker received the active generation's module and digest.
+
+**Cache evidence.** Opening the unchanged ZIP preserved the original source
+digest `f8dfea2c…`. Its private-compiler key missed with each new compiler.
+The /9 namespace `55d82b1d…` reused its local receipt on restore. The
+producer's expectation of zero calls after browser reload failed on host 11.
+Reload added the bundled library/graphics/graphics_shader_input and
+library/graphics/webgpu/memory_shader modules. The five project files
+kept their contents. The new namespace `ddae15b4…` required a fresh check.
+The edited ZIP then carried that current key and WGSL. Reopening it created
+a new project without the local success receipt, so Execute checked it
+once more. Each comparison used the ordered files and library texts sent
+to the worker, its selected compiler, the registry, the locally retained
+key and the hash of the supplied WGSL.
+
+The candidate Git tree is `3cd98ecb7f345dbc4157232283427e1321f1f102`
+at local review commit `5ceb0f01172de0567e71872e9d9756e18df80af5`.
+The assignment packet carries the complete stage as candidate-assets.tar.gz
+(SHA-256 `07e8fbc07df6b3532f1d0b9cae53c07f10e8d3b7006b68b70e88c8e81c4a3719`).
+restore-candidate.sh uses Pages `9cdf1b716b9e6d0ca683aea7b6ee2140a9428d84`
+and Tower's release compressor. A fresh restoration reproduced all 191 files,
+including the manifest. The source PR's existing Jenkins job
+[pull-request/12](https://kinmenkill.com/agents/jenkins/job/pull-request/12/)
+reported failure at `e87cefbe`. Its console required authentication.
+The hosted receipt still identified `80015c29c20bd3e6584ac7f3d31cfd93ba44ae14`.
+Source integration, Jenkins and hosted qualification are separate from this
+loopback candidate. A release reviewer can restore the candidate and compare
+its frozen inputs with the integrated source.
+
+**Editor result.** Chromium Headless Shell 159.0.8154.6 ran Desktop Chrome
+at 1440×1000 and Pixel 7 emulation at 393×851 on the same host. Every
+completed case selected the physical NVIDIA GeForce RTX 4060 Ti, PCI
+device 0x2805, through Dawn Vulkan with driver 620.73.04. Each row below
+gives the counts for one execution. The four device/compiler combinations
+agreed.
+
+| Editor action | Bound shader calls | Queue submissions | Guarded bytes matched |
+| --- | ---: | ---: | ---: |
+| Open, execute /7 | 1 | 1 | 4,608 |
+| Edit to /9 and execute | 1 | 1 | 4,608 |
+| Malformed edit | 1 | 0 | 0 |
+| Runtime divisor | 1 | 0 | 0 |
+| Restore /9 | 0 | 1 | 4,608 |
+| Reload saved project | 1 | 1 | 4,608 |
+| Save, open edited ZIP, execute | 1 | 1 | 4,608 |
+
+The editable runs rebuilt again after reload, which resets the active compiler.
+All four rebuilds reproduced the three release first-edit hashes. Across all
+28 executions, the 20 valid runs completed one submission each and mapped 320
+packets after queue completion. The two eight-byte guards and all storage and
+indirect words matched in every packet. Original and edited raw readback
+SHA-256 were `0de2670c4ec9d3ff8a01b5a1d6830690139d96eb32a27118be243b1e54a99ac9`
+and `48821ef817888447399ab2ba4f069c830ae0f42dc514eac7a4e546455f9c2431`.
+All eight refusals kept the prior payload, identified controls.tower and
+created zero shader modules, dispatches or submissions. The 13 focused Node
+tests passed. This qualification changed documentation only. It measured
+functional behavior on host 11, with no runtime performance comparison or
+physical phone measurement.
+
+To reproduce, extract the assignment packet and producer packet. From the
+frozen checkout with its release built, copy qualification.mjs from the
+evidence beside scaffolding/examples/shader_compute/webgpu_check.mjs. Serve
+the unmodified candidate with playground/scripts/serve.mjs. The following
+commands run all four combinations and repeat the byte comparisons. The
+runner selects the declaration from the ZIP when the editor executes.
+
+```sh
+mkdir -p "$OUT"
+node "$E/check-stage.mjs" >"$OUT/stage.json"
+bash "$E/run-editor.sh" "$PWD" "$INPUT" "$OUT" http://127.0.0.1:4381/
+bash "$E/summarize.sh" "$OUT"
+```
+
+The normal local deployment verifier also passed all 190 served asset
+comparisons, the desktop and mobile browser checks and the Linux x64 target
+selection. The full manifest includes .nojekyll. The HTTP verifier excludes
+that hosting marker and checks the manifest itself.
+
+### Shader imports and in-memory creation on December 2
+
+At `d50355bed7ea0686f446a2bcf8e2e59f40221860` the stock perspective example
+still calls `gpu_shader(frame, "vertex")` and `gpu_shader(frame, "fragment")`.
+Its stage selection still uses JSON sidecars. The authored vertex is already
+ordinary Tower. A logical asset name does different work on different providers.
+The browser looks up a prepared module and the named Metal path reads a package.
+The desired runtime boundary accepts a typed span of code already in memory,
+with its entry and interface. File access belongs to the application or its
+explicit import resolver. Build-time module resolution can still read source.
+[Stock caller](../scaffolding/examples/shader_vertex_color/webgpu/perspective/main.tower) ·
+[Tower vertex](../scaffolding/examples/shader_vertex_color/smooth_vertex.tower) ·
+[In-memory graphics input](../scaffolding/library/graphics/graphics_shader_input.tower)
+
+The indexed compute selector returns the bound declaration `kernels.scatter_words`.
+The example build requests its browser WGSL and Vulkan SPIR-V and embeds both
+in one Wasm application. The browser consumer rejects a SPIR-V value at type
+checking. The CPU reference calls that same Tower function. The selector's
+`--symbol` is build plumbing for this implementation. The application author
+should be able to import the symbol and press Execute. The driver still uses
+an explicit build recipe and module depfiles. It does not provide a general
+in-language target request or one retained declaration check across all targets.
+[Selector](../scaffolding/examples/shader_compute/indexed/static/select.tower) ·
+[Build recipe](../scaffolding/examples/shader_compute/indexed/static/Makefile)
+
+The graphics review branches reached device execution. Vulkan drew from an
+embedded perspective pair. WebGPU drew the stock and edited pair, rejected an
+invalid fragment, drew again with the surviving pipeline and restored the stock
+pair. The saved compute project exercised helper edit, rejection, repair and
+reopen in a staged Playground. These are separate fixtures. The D3D12
+memory-path graphics check ran on Windows WARP. The in-memory Metal compute
+path still needs the corresponding Apple-device run. An x86-64 application
+also packaged an AArch64 object selected from a Tower import, with independent
+execution of the extracted object under QEMU. The public site receipt still
+reported `80015c29c20bd3e6584ac7f3d31cfd93ba44ae14` at this review.
+[Vulkan graphics](https://github.com/TrevorSundberg/tower/pull/3) ·
+[WebGPU graphics](https://github.com/TrevorSundberg/tower/pull/15) ·
+[Saved compute project](https://github.com/TrevorSundberg/tower/pull/8) ·
+[Cross-target object](https://github.com/TrevorSundberg/tower/pull/2)
+
+The next user-facing acceptance is the ordinary perspective catalog project.
+Assignment `da06869e-2f99-4497-91e9-9aae3c8d8c37` owns static imports for both
+stages, with no user flags, runtime asset names or authored stage JSON. Job
+`9ec3977c-c306-436c-8b05-3bd5b077df57` owns the saved compute project through
+the normal compiler distribution. Job `bdb6954b-c400-46f5-b022-9056821eff50`
+owns a further same-symbol CPU and Vulkan compute check. The general language
+contract and remaining tests are recorded below for future work.
+
+* Use one target-qualified request for a bound declaration. The application's
+  configured graphics provider fills in a generic shader target. An explicit
+  request may produce Vulkan SPIR-V in a browser build or an ARM object in
+  an x86 build. The consumer checks compatibility. A static GPU dependency
+  alone should emit neither a CPU body nor a runtime compiler. A dynamic
+  choice among prebuilt entries can carry typed artifacts.
+* Share target-independent binding, type and comptime results. Include observed
+  target-sensitive layout, provider, stage, capabilities, numeric policy and
+  toolchain in variant dependencies. A reachable file read should report the
+  call path when compiling a shader. A reachable derivative needs a suitable
+  stage or execution context. Unknown indirect callees still need an explicit
+  capability contract or a bounded target set. Preserve target-specific raw
+  implementations and valid independent CPU variants.
+* Feed the same artifact constructor from static imports, editable
+  `import script`, or source text and an explicit runtime compiler service.
+  Replacing a shader should work with temporal execution disabled. Check
+  stale completions, rejected edits, pipeline compatibility and retirement
+  of in-flight generations. Do not use a runtime CPU address to identify
+  the source declaration.
+* Start CPU shader simulation with compute invocation context and storage.
+  Then qualify fragment quads for derivatives, interpolation, samples and
+  stage-specific inputs with explicit numeric tolerances. A shared wave-height
+  function used by a CPU buoyancy calculation and GPU vertex displacement is
+  the end-to-end example. A general software rasterizer remains future work.
+
+This entry updates project status and acceptance criteria. The device results
+belong to the linked revisions. The journal update changes no runtime code.
+[Original design and tasks](#shader-imports-in-memory-creation-and-reload-without-temporal-execution) ·
+[Generic target request](#requesting-a-compiled-symbol-for-another-target)
