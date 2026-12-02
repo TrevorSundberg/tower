@@ -194339,3 +194339,44 @@ An explicitly supplied invalid SDK still failed, and a valid explicit SDK
 required zero scratch links. These checks cover Linux shader preparation.
 The change does not touch native compilation, numerical behavior, or Apple
 device execution.
+
+### Forward-selected Arm object and the named script ABI on integrated main
+
+Rendering assignment `85345def-c085-4cfc-a993-f2ddae3b1ff8`, host 10,
+checked published main `4cd25e6f6667edeb9f210e69dd0f3996d5af392b`.
+PR 2 at `59038bbc84eae17a23f9be96fbfb84954c43f30d` adds a single
+foreign object root to the ordinary library driver. PR 36 at
+`546f2c3ec87a58c88b40ba43a6f3abb51f500527` contains PR 2 and replaces
+the x86 packager's whole-file read of its own ELF with the bounded borrow
+in `compiled_object/embedded_linux_x64.S`. Both original heads reach main
+through `d546f53104a2dcf2b019dc1f31d97ee7c32aa32b`. The published
+compiler replay at `44597a36` covers both original packagers. Its 164-file
+checksum inventory verified, and its compiler inputs, distributions and
+fixtures at `e13d3198` still match this main tree.
+
+On Debian x86-64, Ryzen 5 9600X, Clang 19.1.7, the checked-in bootstrap
+built the development compiler with `TOWER_BUILD_JOBS=3 bash
+playground/scripts/build_linux_x64.sh build/qualification/compiler`
+and the extracted Debian SDK. Compiler SHA-256 was
+`0f87ea276a28a8bfd9f1c339cebf414e1689f129244558ac1a7fc962464e57f1`.
+In a disposable Git export, the [documented Make check](../scaffolding/examples/compiled_object/README.md)
+used one job and QEMU 7.2. The forward alias selected only
+`transformed`. The 560-byte optimized object and 992-byte raw object
+matched the two hashes above in the mapped-object entry. The stock host
+ELF placed the section at 0xbd0 through 0xdff inclusive inside the first
+read-only LOAD. The archive, dumped section and stripped-packager result
+compared equal to their respective controls. The host had no producer or
+helper function symbol. A missing selector, a Darwin object target and a
+combined execution-profile/object request each failed without an object.
+
+The stock caller printed 5, 26, −7. Editing the producer increment from
+5 to 7 gave 7, 28, −5. Changing the helper multiplier from 3 to 4 then
+gave 7, 35, −9 in both QEMU and the ordinary native x86-64 caller. The
+edited ELF section and archive member matched the selected object, SHA-256
+`e317ad27dbbcc0a872c6fd82f5a3fb77bf6dce856f68c657f4ae7305feb2a58b`.
+The next `make -q reference` exited zero. For the named legacy call, compiling
+`scaffolding/examples/script_import/scalar/caller.tower --library --jobs 1
+--execution-profile scaffolding/tests/temporal_frame/execution.profile --emit llvm`
+produced a call to `tower_history_v1_score(i32 %6, ptr %1)`. Its trailing
+argument is the frame borrowed by `tower_history_v1_script_entry`.
+This journal-only batch adds no runtime or allocation change to measure.
