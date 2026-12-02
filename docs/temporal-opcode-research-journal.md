@@ -180719,3 +180719,64 @@ numeric initializer with the shader package imported, while 1,024 and 8,192
 elements produced a compile-time storage capture diagnostic at Sha256DigestBytes.
 The guarded UTF-8 text path worked for their test. That compiler observation
 is from Draw and remains unverified here.
+
+### Linux build evidence for the Mach-O matrix and pinned cross emitter
+
+Assignment `54bf1c73-01a7-54a3-8744-36f5ba0386e0`, December 2, 2026.
+The Linux steps in `.github/workflows/macho_linker.yml` and
+`published_linker_execution.yml` were exercised on source
+`d50355bed7ea0686f446a2bcf8e2e59f40221860` on host 4. Jenkins integration
+can call these entry points in an exclusive Linux x64 checkout with LLVM,
+Clang and LLD 19, CMake, Ninja, GNU userland, Git and Node. Give each
+invocation a new output directory.
+
+```sh
+bash playground/scripts/check-macho-linker.sh build/macho-smoke --smoke
+bash playground/scripts/check-macho-linker.sh build/macho-matrix
+bash playground/scripts/check-published-linker.sh build/published-emit
+```
+
+The smoke selection builds and checks x64 raw first. The full command builds
+the driver once, checks all four raw/optimized and x64/arm64 combinations
+with the Tower driver's assertions, and links each set of objects independently
+with ld64.lld. It builds the current native CLI and checks six more executable
+headers. The 14 images in `macho-linker.tar.gz` use the workflow artifact
+names as subdirectories. Each Mac runner consumes its own two matrix
+directories and its two CLI files. Windows consumes the two CLI PE files.
+
+Run the published check after building the current test-capable
+`build/browser-wasi/tower.wasm`. An absolute `TOWER_TEST_WASM` can select
+that reactor from a separate build. The second positional argument can name
+a local Git repository containing the release pin. Otherwise the command
+fetches one shallow release revision. The isolated directory holds exactly
+the cross reactor and the targets extracted by path from
+`f7545d65b019fdbb1e42d28da5b013f1abaceae8`. An inherited LLVM test
+override pointed at a nonexistent file during qualification. All seven
+registrations passed, including the recoverable-error test, with zero skips.
+Each target fixture ran the existing Tower assertions and produced two
+images. The 12 files in `published-target-executables.tar.gz` retain their
+native-consumer names. Both archives carry their source revision, input
+digests and a SHA-256 manifest for verifying extracted contents.
+
+Debian 12, i7-11700KF, quota 7.68 CPUs, LLVM 19.1.7, Node 24.22.3, WASI
+SDK 34.0. The checked-in bootstrap was verified. With an empty build
+directory for each run, warm tools, one outer build job and four requested
+linker workers, the original x64 raw commands and the new smoke command
+produced byte-identical Tower and LLD images. One sequential pair on the
+same idle executor measured 5.53/5.75 s wall, 4.80/4.78 s user, 0.67/0.79 s
+system, and 341516/342976 KiB maximum individual-process RSS. The latter
+command includes header checks, manifests and packaging. These are CI
+measurements of the existing compiler.
+
+The original one-case published emit failed when the current assertion
+reactor was absent. Host 4 had unpacked development libraries. Building the
+current WASI reactor under PRoot completed object generation but its final
+Tower link reported an output-alias error. Running that same generated link
+on the host completed successfully. Its SHA-256 was
+`22d4e953338bce90d28ad6ac9900a3c3bec83c150ed79ae0f6d5f3d18bbd212b`.
+The decompressed release emitter was
+`2c6af3362371c1b687a11008aadc3008ce4b0a3821a6306db542de6cf6cc50e7`.
+Missing LLVM, a missing current reactor, a repository missing the pin and
+an existing output directory all produced nonzero exits. Host 4 ran the
+Linux commands. Jenkins integration, macOS signature verification and native
+Mac/Windows execution have separate receipts.

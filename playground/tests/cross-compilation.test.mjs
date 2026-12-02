@@ -1,6 +1,8 @@
 import {after, test} from 'node:test';
 import {mkdir, readFile} from 'node:fs/promises';
 import {writeFileSync} from 'node:fs';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
 import {builtins, executeWasm, files, loadLLVM} from './compiler-fixtures.mjs';
 import {loadTower} from '../src/tower-host.mjs';
 import {targets, targetInputs} from '../src/targets.mjs';
@@ -10,12 +12,15 @@ import {selectedTestSteps} from './selected_test.mjs';
 const root = new URL('../../', import.meta.url);
 const read = path => readFile(new URL(path, root));
 const source = (await read('scaffolding/tests/cross_target_program.tower')).toString();
-const output = new URL('build/cross/', root);
+// The release gate stages pinned assets separately from the current build.
+const build = process.env.TOWER_CROSS_BUILD
+  ? pathToFileURL(resolve(process.env.TOWER_CROSS_BUILD) + '/') : new URL('build/', root);
+const output = new URL('cross/', build);
 await mkdir(output, {recursive:true});
 
 let bytes;
 try {
-  bytes = await read('build/browser-wasi-llvm/tower-cross.wasm');
+  bytes = await readFile(new URL('browser-wasi-llvm/tower-cross.wasm', build));
 } catch (error) {
   if (error.code !== 'ENOENT') throw error;
 }
@@ -82,7 +87,7 @@ async function run(name, key) {
   }
   if (key) {
     target = targets[key];
-    inputs = await targetInputs(target, path => read('build/' + path.slice(2)));
+    inputs = await targetInputs(target, path => readFile(new URL(path, build)));
     filename = key + '.' + target.extension;
   }
   const suffix = '_' + name + '_test.tower';
