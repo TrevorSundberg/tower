@@ -17,7 +17,7 @@ import {revealDiagnostics, savedProject} from './project-helpers.mjs';
 // The offscreen compositor does not need an X display or a window surface.
 if (process.platform === 'linux') {
   test.use({launchOptions: async ({launchOptions}, use) => {
-    await use({args:['--use-angle=vulkan', '--enable-features=Vulkan', '--disable-vulkan-surface'], ...launchOptions});
+    await use({args:['--enable-webgpu-developer-features', '--use-angle=vulkan', '--enable-features=Vulkan', '--disable-vulkan-surface'], ...launchOptions});
   }});
 }
 
