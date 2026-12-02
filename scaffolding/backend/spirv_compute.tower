@@ -79,6 +79,7 @@ struct ComputeEmission {
     places: vector(ComputeBinding); // Output pointer aliases. The record length denotes its root.
     clip: usize[ClipComponents];
     rgb: usize[FlatRgbComponents];
+    rgb_parameter: void*;
     constants: ByteBuffer;
     body: ByteBuffer;
     bindings: vector(ComputeBinding);
@@ -394,6 +395,21 @@ fn uniform_field(out: ComputeEmission*, field: FoundationNode*, subscript: Found
 }
 
 fn color_expression(out: ComputeEmission*, n: FoundationNode*): usize {
+    if out.rgb_parameter != null && n.kind == KField && n.indirect && resource_parameter_copy(out.rgb_parameter, n.left) {
+        var fields = &sem_get(sem_get(out.rgb_parameter).type.record).items;
+        for (var lane: usize = 0; lane < fields.length; lane++) {
+            if n.binding == fields.data[lane] {
+                var id = out.next++;
+                var body = &out.body;
+                if out.wgsl != null {
+                    return wgsl_let(body, id) && shader_text(body, "v1[") && host_json_unsigned(body, convert(u64, lane))
+                        && shader_text(body, "];\n") ? id : 0;
+                }
+                return compute_id(body, id) && shader_text(body, " = OpCompositeExtract %f32 %v1 ")
+                    && host_json_unsigned(body, convert(u64, lane)) && bytes_push(body, 10) ? id : 0;
+            }
+        }
+    }
     if n.kind == KField && n.indirect && output_place(out, n.left) == ClipComponents {
         for (var lane: usize = 0; lane < ClipComponents; lane++) {
             if n.binding == out.output_record.items.data[lane] && out.clip[lane] != 0 { return out.clip[lane]; }
@@ -474,7 +490,7 @@ fn compute_expression(out: ComputeEmission*, entity: void*): usize {
         if value == 0 || mutable_word(out, n.binding) == 0 { return value; }
         return load_local(out, value, n);
     }
-    if out.varying != ShaderVarying.None && out.stage == WordShaderStage.Fragment && n.kind == KLoad {
+    if !out.rgba_output && out.varying != ShaderVarying.None && out.stage == WordShaderStage.Fragment && n.kind == KLoad {
         return varying_input_binding(out, n.value);
     }
     if out.clip_scalar == SF32 {
@@ -940,6 +956,7 @@ fn compute_statement(out: ComputeEmission*, entity: void*): bool {
     }
     if out.stage == WordShaderStage.Vertex || out.rgba_output {
         if n.kind == KDeclare && n.type.pointers != 0 {
+            if out.rgb_parameter != null && resource_parameter_copy(out.rgb_parameter, n.value) { return true; }
             var lane = output_place(out, n.value);
             if lane > out.output_record.items.length { out.error = "expected a pointer into the stage output"; return false; }
             var place: ComputeBinding = {declaration: entity, id: lane};
@@ -1443,9 +1460,26 @@ fn fragment_image_interface(program: SemanticProgram*, selected: FoundationNode*
 
 fn fragment_color_interface(program: SemanticProgram*, selected: FoundationNode*, out: ComputeEmission*): u8* {
     var error = "expected fragment (x: u32, y: u32, color: FragmentColor*): void";
-    if selected.parameters.length != (out.uniform_parameter != null ? 1 : 0) + (out.storage_parameter != null ? 6 : out.sampler_parameter != null ? 5 : out.image_parameter == null ? 3 : 4) || selected.body == null
+    if selected.body == null { return error; }
+    if selected.parameters.length == 2 {
+        error = "expected flat fragment (rgb*, color: FragmentColor*): void";
+        var input = selected.parameters.data[0];
+        var rgb = &sem_get(input).type;
+        var invalid = "expected flat fragment input pointer to r,g,b f32 fields";
+        if rgb.scalar != SStruct || rgb.pointers != 1 || rgb.record == null { return invalid; }
+        var fields = &sem_get(rgb.record).items;
+        var names: u8*[FlatRgbComponents] = {"r", "g", "b"};
+        if fields.length != FlatRgbComponents { return invalid; }
+        for (var i: usize = 0; i < fields.length; i++) {
+            var field = sem_get(fields.data[i]);
+            if !shader_scalar(field, SF32) || !sem_equal(sem_name(field), names[i]) { return invalid; }
+        }
+        out.rgb_parameter = input;
+        out.varying = ShaderVarying.FlatRgb;
+    }
+    if out.rgb_parameter == null && (selected.parameters.length != (out.uniform_parameter != null ? 1 : 0) + (out.storage_parameter != null ? 6 : out.sampler_parameter != null ? 5 : out.image_parameter == null ? 3 : 4)
         || !shader_scalar(sem_get(selected.parameters.data[0]), SU32)
-        || !shader_scalar(sem_get(selected.parameters.data[1]), SU32) { return error; }
+        || !shader_scalar(sem_get(selected.parameters.data[1]), SU32)) { return error; }
     var param = selected.parameters.data[selected.parameters.length - 1];
     var t = &sem_get(param).type;
     if t.scalar != SStruct || t.pointers != 1 || t.record == null { return error; }
@@ -1560,7 +1594,7 @@ fn emit_parameter_shader(program: SemanticProgram*, selected: FoundationNode*, r
         if error != null { return error; }
     }
     var draw_color = !out.rgba_output && stage == WordShaderStage.Fragment && selected.parameters.length == 3;
-    var xy = out.rgba_output || draw_color || (stage == WordShaderStage.Fragment && selected.parameters.length == 2);
+    var xy = out.rgb_parameter == null && (out.rgba_output || draw_color || (stage == WordShaderStage.Fragment && selected.parameters.length == 2));
     if stage == WordShaderStage.Fragment && out.varying == ShaderVarying.SmoothF32 {
         if selected.parameters.length != 1 || selected.body == null { return "expected fragment (value: f32*): f32"; }
         var input = &sem_get(selected.parameters.data[0]).type;
@@ -1587,7 +1621,7 @@ fn emit_parameter_shader(program: SemanticProgram*, selected: FoundationNode*, r
     }
     var param = selected.parameters.data[0];
     var first = sem_get(param);
-    if out.varying != ShaderVarying.SmoothF32 && stage == WordShaderStage.Fragment && !xy && first.type.pointers != 0 {
+    if out.varying != ShaderVarying.SmoothF32 && stage == WordShaderStage.Fragment && !xy && out.rgb_parameter == null && first.type.pointers != 0 {
         if first.type.scalar != SU32 || first.type.pointers != 1 || first.type.record != null {
             return "expected a flat input pointer to one u32";
         }
@@ -1606,7 +1640,7 @@ fn emit_parameter_shader(program: SemanticProgram*, selected: FoundationNode*, r
     }
     if package != null && stage != WordShaderStage.Compute {
         var flat = out.varying == ShaderVarying.FlatU32;
-        var position_only = out.rgba_output || (stage == WordShaderStage.Vertex && out.varying == ShaderVarying.None);
+        var position_only = (out.rgba_output && out.rgb_parameter == null) || (stage == WordShaderStage.Vertex && out.varying == ShaderVarying.None);
         if out.varying != ShaderVarying.FlatRgb && !position_only && (!flat && out.varying != ShaderVarying.SmoothF32
             || stage == WordShaderStage.Vertex && !(flat ? out.instance_index : out.vertex_attributes)) {
             return "graphics packages require smooth f32 attributes or flat u32 with vertex and instance indices, or a position-only vertex and RGBA color fragment";
@@ -1783,7 +1817,7 @@ fn uniform_types(out: ComputeEmission*, text: ByteBuffer*): bool {
 // Both fragment signatures return the low three packed color bytes with opaque alpha.
 fn fragment_module(out: ComputeEmission*, result: ByteBuffer*, xy: bool, draw_color: bool, profile: ShaderProfile): u8* {
     var ok = (!out.queries_extent || shader_text(result, "OpCapability ImageQuery\n")) && shader_text(result, "OpCapability Shader\n%glsl = OpExtInstImport \"GLSL.std.450\"\nOpMemoryModel Logical GLSL450\n");
-    if out.varying == ShaderVarying.FlatU32 {
+    if out.varying == ShaderVarying.FlatU32 || out.rgb_parameter != null {
         ok &&= shader_text(result, "OpEntryPoint Fragment %main \"main\" %flat %color\nOpExecutionMode %main OriginUpperLeft\nOpDecorate %flat Flat\nOpDecorate %flat Location ")
             && host_json_unsigned(result, convert(u64, out.location)) && shader_text(result, "\nOpDecorate %color Location 0\n");
     } else {
@@ -1811,8 +1845,11 @@ fn fragment_module(out: ComputeEmission*, result: ByteBuffer*, xy: bool, draw_co
     }
     ok &&= shader_text(result, "%void = OpTypeVoid\n%fn = OpTypeFunction %void\n%u32 = OpTypeInt 32 0\n%f32 = OpTypeFloat 32\n%rgba = OpTypeVector %f32 4\n");
     if out.uniform_record != null { ok &&= uniform_types(out, result); }
-    if out.varying == ShaderVarying.FlatU32 { ok &&= shader_text(result, "%in = OpTypePointer Input %u32\n%flat = OpVariable %in Input\n"); }
-    else { ok &&= shader_text(result, "%in = OpTypePointer Input %rgba\n%coord = OpVariable %in Input\n"); }
+    match out.varying {
+        ShaderVarying.FlatU32 => { ok &&= shader_text(result, "%in = OpTypePointer Input %u32\n%flat = OpVariable %in Input\n"); }
+        ShaderVarying.FlatRgb => { ok &&= shader_text(result, "%rgb = OpTypeVector %f32 3\n%in = OpTypePointer Input %rgb\n%flat = OpVariable %in Input\n"); }
+        _ => { ok &&= shader_text(result, "%in = OpTypePointer Input %rgba\n%coord = OpVariable %in Input\n"); }
+    }
     ok &&= shader_text(result, "%out = OpTypePointer Output %rgba\n%color = OpVariable %out Output\n%opaque = OpConstant %u32 4278190080\n");
     if out.sampler_parameter != null {
         ok &&= shader_text(result, "%uvw = OpTypeVector %f32 3\n%volume = OpTypeImage %f32 3D 0 0 0 1 Unknown\n%sampler_t = OpTypeSampler\n%sampled = OpTypeSampledImage %volume\n")
@@ -1834,8 +1871,11 @@ fn fragment_module(out: ComputeEmission*, result: ByteBuffer*, xy: bool, draw_co
     if out.uses_bool { ok &&= shader_text(result, "%bool = OpTypeBool\n"); }
     ok &&= bytes_append(result, out.constants.data, out.constants.length);
     ok &&= shader_text(result, "%main = OpFunction %void None %fn\n%label = OpLabel\n");
-    if out.varying == ShaderVarying.FlatU32 { ok &&= shader_text(result, "%v1 = OpLoad %u32 %flat\n"); }
-    else { ok &&= shader_text(result, "%pixel = OpLoad %rgba %coord\n%x = OpCompositeExtract %f32 %pixel 0\n%v1 = OpConvertFToU %u32 %x\n"); }
+    match out.varying {
+        ShaderVarying.FlatU32 => { ok &&= shader_text(result, "%v1 = OpLoad %u32 %flat\n"); }
+        ShaderVarying.FlatRgb => { ok &&= shader_text(result, "%v1 = OpLoad %rgb %flat\n"); }
+        _ => { ok &&= shader_text(result, "%pixel = OpLoad %rgba %coord\n%x = OpCompositeExtract %f32 %pixel 0\n%v1 = OpConvertFToU %u32 %x\n"); }
+    }
     if xy { ok &&= shader_text(result, "%y = OpCompositeExtract %f32 %pixel 1\n%v2 = OpConvertFToU %u32 %y\n"); }
     if draw_color { ok &&= shader_text(result, "%address = OpAccessChain %word %draw %member\n%v3 = OpLoad %u32 %address\n"); }
     ok &&= bytes_append(result, out.body.data, out.body.length);
@@ -2001,7 +2041,7 @@ fn wgsl_module(out: ComputeEmission*, text: ByteBuffer*, xy: bool, uniform_color
     if !compute && !vertex {
         if varying {
             ok &&= shader_text(text, "(@location(") && host_json_unsigned(text, convert(u64, out.location))
-                && shader_text(text, smooth ? ") v1: f32" : ") @interpolate(flat) v1: u32");
+                && shader_text(text, smooth ? ") v1: f32" : out.rgb_parameter != null ? ") @interpolate(flat) v1: vec3<f32>" : ") @interpolate(flat) v1: u32");
         } else { ok &&= shader_text(text, "(@builtin(position) point: vec4<f32>"); }
         ok &&= shader_text(text, ") -> @location(0) vec4<f32> {\n");
         if !varying { ok &&= shader_text(text, "let v1 = u32(point.x);\n"); }

@@ -632,6 +632,26 @@ const {checkCallerIndexed} = await import('/scaffolding/tests/webgpu/check_calle
 await checkCallerIndexed('/caller.wasm');
 ```
 
+At bases 0 and 126641344, expect red, green, blue. Repeating the first
+record gives red, red, blue. Adding 65536 to the first base vertex gives
+green, green, blue. The compact case requires maxBufferSize ≥ 126641384.
+Each run returns the argument bytes, both module identities for guest draws,
+pass and pipeline bindings, submit, completion, retirement and pixel bytes.
+A separate pipeline request moves the output to location one and must reject.
+
+To exercise the third component, copy `select_vertex.tower` and
+`indexed_vertex.tower` from the fixture directory into a private directory.
+Change `output.b = 0.0;` to `output.b = 1.0;`. Run the same Make target
+in a fresh output directory with `shader_dir=/absolute/path/to/edited/sources`.
+Serve its Wasm and WGSL under `/edited/` and run
+
+```js
+await checkCallerIndexed('/edited/caller.wasm','/edited/vertex.wgsl',true);
+```
+
+Both edited guest draws return magenta, cyan, blue. The frozen fragment
+and the arguments are identical to the ordinary run.
+
 ## Record into an application's active WebGPU pass
 
 Draw's postCommands is six 32-bit words. The ordinary indirect command starts
@@ -746,23 +766,3 @@ command traces, mapped signed words, stored pixels and retirement records.
 const {checkPostCommands} = await import('/scaffolding/tests/webgpu/check_post_commands.mjs');
 await checkPostCommands('/post.wasm');
 ```
-
-At bases 0 and 126641344, expect red, green, blue. Repeating the first
-record gives red, red, blue. Adding 65536 to the first base vertex gives
-green, green, blue. The compact case requires maxBufferSize ≥ 126641384.
-Each run returns the argument bytes, both module identities for guest draws,
-pass and pipeline bindings, submit, completion, retirement and pixel bytes.
-A separate pipeline request moves the output to location one and must reject.
-
-To exercise the third component, copy `select_vertex.tower` and
-`indexed_vertex.tower` from the fixture directory into a private directory.
-Change `output.b = 0.0;` to `output.b = 1.0;`. Run the same Make target
-in a fresh output directory with `shader_dir=/absolute/path/to/edited/sources`.
-Serve its Wasm and WGSL under `/edited/` and run
-
-```js
-await checkCallerIndexed('/edited/caller.wasm','/edited/vertex.wgsl',true);
-```
-
-Both edited guest draws return magenta, cyan, blue. The frozen fragment
-and the arguments are identical to the ordinary run.

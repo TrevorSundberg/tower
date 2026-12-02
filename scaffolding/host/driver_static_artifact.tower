@@ -18,6 +18,7 @@ import .backend.codegen_types;
 import .library.bytes_types;
 import .library.bytes_interface;
 import .library.graphics.shader_package;
+import .library.graphics.graphics_shader_input;
 import .library.graphics.word_grid;
 import .library.target_artifact;
 
@@ -25,8 +26,26 @@ extern fn backend_static_bytes(backend: void*, accessor: void*, data: u8*, size:
 extern fn backend_graphics_artifact_entry(backend: void*, entry: void*): bool;
 extern fn driver_output_name(emit: u8*, wasm: bool, windows: bool): u8*;
 
+fn driver_install_shader(backend: void*, accessor: void*, code: ByteBuffer*, stage: WordShaderStage,
+    graphics: PackageGraphicsInterface, browser: bool, packaged: bool): bool {
+    var package: ByteBuffer = default;
+    defer bytes_dispose(&package);
+    if packaged {
+        var header: u8[GraphicsHeaderBytes];
+        header[0] = GraphicsHeaderVersion;
+        header[1] = convert(u8, stage);
+        header[2] = convert(u8, browser ? ShaderArtifact.BrowserWgsl : ShaderArtifact.VulkanSpirv);
+        header[3] = graphics.flat_rgb ? 1 : 0;
+        for (var i: usize = 4; i < GraphicsHeaderBytes; i++) { header[i] = convert(u8, graphics.location >> convert(u32, (i - 4) * 8)); }
+        if !bytes_append(&package, &header[0], sizeof(decltype(header))) || !bytes_append(&package, code.data, code.length) { return false; }
+        code = &package;
+    }
+    return backend_static_bytes(backend, accessor, code.data, code.length,
+        browser ? ".rodata.tower.wgsl" : ".tower.spirv", browser ? 1 : convert(u32, sizeof(u32)));
+}
+
 fn driver_shader_artifact(request: DriverRequest*, program: SemanticProgram*, selector: void*, reference: FoundationNode*,
-    stage: WordShaderStage, indexed: IndexedWordStorage*, tools: ShaderTools*, backend: void*): u8* {
+    stage: WordShaderStage, indexed: IndexedWordStorage*, packaged: bool, tools: ShaderTools*, backend: void*): u8* {
     if reference.kind != KFunctionReference || reference.binding == null {
         return "Target artifact requires a bound byte accessor";
     }
@@ -76,12 +95,16 @@ fn driver_shader_artifact(request: DriverRequest*, program: SemanticProgram*, se
         driver_error(": ", error);
         return "Cannot lower the requested entry under the requested Vulkan shader profile";
     }
-    if stage != WordShaderStage.Compute && (!graphics.position_only || graphics.image || graphics.storage || graphics.sampled) {
+    if packaged && (graphics.uniform || graphics.image || graphics.storage || graphics.sampled
+        || !(graphics.position_only || graphics.flat_rgb)) {
+        return "Linked graphics package requires a resource-free position or flat RGB stage";
+    }
+    if !packaged && stage != WordShaderStage.Compute && (!graphics.position_only || graphics.image || graphics.storage || graphics.sampled) {
         return "Color target artifact requires a position-only vertex or RGBA fragment without varyings";
     }
     if browser {
         if !driver_shader_tools(request, ShaderArtifact.BrowserWgsl, stage, tools) { return "Invalid WebGPU artifact tools"; }
-        if !backend_static_bytes(backend, reference.binding, assembly.data, assembly.length, ".rodata.tower.wgsl", 1) {
+        if !driver_install_shader(backend, reference.binding, &assembly, stage, graphics, true, packaged) {
             return "Cannot install WGSL target artifact bytes (duplicate accessor, size or allocation failure)";
         }
     } else {
@@ -95,7 +118,7 @@ fn driver_shader_artifact(request: DriverRequest*, program: SemanticProgram*, se
         defer bytes_dispose(&data);
         if driver_shader_binary(request, ShaderArtifact.VulkanSpirv, stage, graphics, tools, &assembly, path.data) != 0
             || !driver_read_file(path.data, &data) { return "Cannot finalize Vulkan target artifact"; }
-        if !backend_static_bytes(backend, reference.binding, data.data, data.length, ".tower.spirv", convert(u32, sizeof(u32))) {
+        if !driver_install_shader(backend, reference.binding, &data, stage, graphics, false, packaged) {
             return "Cannot install target artifact bytes (duplicate accessor, size or allocation failure)";
         }
         if graphics.array_compute && !options.library && !backend_graphics_artifact_entry(backend, entry) {
@@ -166,6 +189,7 @@ fn driver_artifact_request(request: DriverRequest*, program: SemanticProgram*, e
     var layout: IndexedWordStorage;
     var storage: IndexedWordStorage* = null;
     var stage = WordShaderStage.Compute;
+    var packaged = false;
     if indexed {
         if value.items.length != 3 { return "Invalid indexed word artifact metadata"; }
         var group = sem_get(sem_get(value.items.data[0]).value);
@@ -179,13 +203,15 @@ fn driver_artifact_request(request: DriverRequest*, program: SemanticProgram*, e
         if kind.type.scalar != SU32 || kind.type.pointers != 0 || !kind.constant { return "Expected a constant target artifact kind"; }
         match convert(TargetArtifactKind, kind.bits) {
             TargetArtifactKind.WordComputeShader => {}
+            TargetArtifactKind.VertexStagePackage => { stage = WordShaderStage.Vertex; packaged = true; }
+            TargetArtifactKind.FragmentStagePackage => { stage = WordShaderStage.Fragment; packaged = true; }
             TargetArtifactKind.PositionVertexShader => { stage = WordShaderStage.Vertex; }
             TargetArtifactKind.RgbaFragmentShader => { stage = WordShaderStage.Fragment; }
             _ => { return "Unavailable target artifact kind"; }
         }
     }
     var reference = sem_get(sem_get(value.items.data[value.items.length - 1]).value);
-    return driver_shader_artifact(request, program, entity, reference, stage, storage, tools, backend);
+    return driver_shader_artifact(request, program, entity, reference, stage, storage, packaged, tools, backend);
 }
 
 fn driver_static_artifacts(request: DriverRequest*, program: SemanticProgram*, backend: void*, requested: bool*): bool {
