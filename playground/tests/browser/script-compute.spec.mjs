@@ -285,7 +285,7 @@ test('ordinary Execute replaces an editable compute import on its live Wasm devi
   await edit(alternateText(32).replace('fn relocated_words(', 'fn removed('));
   await click();
   const missing = await reply('missing-declaration');
-  assert.match(missing.error,/exported function not found/);
+  assert.match(missing.error,/Missing indexed compute producer 'relocated_words'/);
   assert.equal(missing.file,moved);
   assert.equal(missing.accepted,alternate.accepted);
   assert.equal(ops(missing,'submit').length,0);

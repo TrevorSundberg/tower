@@ -38,9 +38,9 @@ async function open() {
   try {
     const env = Object.fromEntries(Object.entries(gpu.imports).map(([name,method]) =>
       [name, method.wasm ?? ((...args) => method(context,...args))]));
-    env.browser_compile_indexed_compute = (name,group,binding) => {
+    env.browser_compile_indexed_compute = (key,group,binding) => {
       editable.text = observation;
-      const result = selection.compile(files,context,name,group,binding,true);
+      const result = selection.compileIndexed(files,key,group,binding);
       if (result.status === 'error') {
         diagnostic = {error:result.error, errorFile:result.errorFile, errorOffset:result.errorOffset};
         return 0;

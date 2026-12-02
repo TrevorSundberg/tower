@@ -28,20 +28,24 @@ export function computeScriptBinding(backend, files, entry, legacyPath, applicat
   let root = legacy ? roots[0] : undefined;
   return {
     get root() { return root; },
-    compile(drive, context, pointer, group, binding, keyed = false) {
-      if (keyed) {
-        const producer = keys?.[pointer - 1];
-        if (!producer) return {status:'error',error:'Unknown application compute producer key',errorFile:entry,errorOffset:0};
-        backend.configureModules({entry:producer.path, files:drive});
-        const source = drive.find(file => file.path === producer.path).text;
-        const result = backend.compileShader(source, {entry:producer.symbol, stage:'compute', workgroupSize:[1,1,1],
-          indexedStorage:{group,binding}, locate:true});
-        if (result.status === 'error') return result;
-        if (result.declarationFile !== producer.path)
-          return {status:'error',error:'Indexed compute producer changed module',errorFile:producer.path,errorOffset:0};
-        root = producer.path;
+    compileIndexed(drive, key, group, binding) {
+      const producer = keys?.[key - 1];
+      if (!producer) return {status:'error',error:'Unknown application compute producer key',errorFile:entry,errorOffset:0};
+      backend.configureModules({entry:producer.path, files:drive});
+      const source = drive.find(file => file.path === producer.path).text;
+      const result = backend.compileShader(source, {entry:producer.symbol, stage:'compute', workgroupSize:[1,1,1],
+        indexedStorage:{group,binding}, locate:true});
+      if (result.status === 'error') {
+        if (result.error === 'exported function not found')
+          return {...result,error:`Missing indexed compute producer '${producer.symbol}' in ${producer.path}`};
         return result;
       }
+      if (result.declarationFile !== producer.path)
+        return {status:'error',error:'Indexed compute producer changed module',errorFile:producer.path,errorOffset:0};
+      root = producer.path;
+      return result;
+    },
+    compile(drive, context, pointer, group, binding) {
       if (keys) throw Error('Expected the checked compute request ABI');
       if (!legacy && pointer !== 0) throw Error('Application compute selector requires a null name');
       // Profile-only PR 120 saves used a null argument for this export.
@@ -77,8 +81,7 @@ export async function openScriptCompute(request, publishArtifact) {
   publishArtifact({before, after, disassembly, wasm});
   const gpu = await openGraphics([]);
   let compilingFiles, guest, code, diagnostic, observedRevision, revision = 0;
-  function compile(context, key, group, binding, keyed) {
-    const result = selection.compile(compilingFiles,context,key,group,binding,keyed);
+  function receive(result) {
     if (result.status === 'error') { diagnostic = result; return 0; }
     code = new TextEncoder().encode(result.wgsl);
     return code.length;
@@ -86,8 +89,8 @@ export async function openScriptCompute(request, publishArtifact) {
   try {
     const started = await executeWasm(compiled, undefined, {stdin, onInstance:instance => { guest = instance.exports; },
       imports:{...gpu.imports,
-        browser_compile_compute:(...args) => compile(...args, false),
-        browser_compile_indexed_compute:(...args) => compile(...args, true),
+        browser_compile_compute:(...args) => receive(selection.compile(compilingFiles,...args)),
+        browser_compile_indexed_compute:(_,key,group,binding) => receive(selection.compileIndexed(compilingFiles,key,group,binding)),
         browser_compute_code(context,pointer,capacity) {
           if (!code || capacity < code.length) return 0;
           context.memory().set(code,pointer);

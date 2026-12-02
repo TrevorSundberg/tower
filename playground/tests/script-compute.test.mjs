@@ -50,7 +50,7 @@ test('a keyed request compiles only the checked producer module and rejects a di
     },
   };
   const binding = computeScriptBinding(backend,files,'app',undefined,application);
-  const compile = key => binding.compile(files,null,key,3,23,true);
+  const compile = key => binding.compileIndexed(files,key,3,23);
   returned = 'red';
   assert.equal(compile(1).status,'ready');
   assert.equal(compile(2).status,'error');
