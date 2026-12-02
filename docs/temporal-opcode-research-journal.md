@@ -181031,3 +181031,24 @@ host tool produced the two target refusals. PR 11's Linux sanitizer
 results cover its earlier emitter build. This run covers compiler byte
 production under Wine. Native Windows execution requires the external
 queue, and Draw owns device and scene qualification.
+
+**Published kit verification.** The assignment publisher opened
+[PR 29](https://github.com/TrevorSundberg/tower/pull/29) at
+`66b4de50bb3e425329b3798abfb752e3a9b27047`. A fresh download of the
+[commit-pinned ZIP](https://raw.githubusercontent.com/TrevorSundberg/tower/66b4de50bb3e425329b3798abfb752e3a9b27047/distributions/tower-vulkan-fire-win64.zip)
+matched both local builds byte for byte. The first auto-merge request
+returned a GitHub GraphQL error after PR creation. Retrying the assignment
+helper on the same head enabled rebase auto-merge. The exact-head status
+reported “Waiting for serial Jenkins verification”. Main was still
+`d50355bed7ea0686f446a2bcf8e2e59f40221860`. At handoff the live site
+receipt identified `80015c29c20bd3e6584ac7f3d31cfd93ba44ae14`.
+
+Two negative controls gave the fixture checker the stock module in place of
+the edited module and the import diagnostic in place of the divisor diagnostic.
+Both returned 1. In a separate Linux x64 build of the checker, address and
+thread instrumentation covered its Tower main, file I/O and byte buffer units.
+The three fractional checker modes each passed with the expected Linux source
+and shader bytes. TSan also had 38 startup failures at the ASLR personality
+check before test execution. The Linux link used the allocator from the shipped
+Linux script runtime and the system C entry point. This single-process checker
+has no worker transport. The packet retains the IR, maps and startup logs.
