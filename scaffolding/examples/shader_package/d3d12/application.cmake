@@ -35,8 +35,8 @@ add_custom_command(OUTPUT "${verifier}"
 # MSVC-target Tower objects use the same KernelBase stack probe as the Tower PE linker.
 set(probe "${dir}/kernelbase.a")
 add_custom_command(OUTPUT "${probe}"
-  COMMAND x86_64-w64-mingw32-dlltool -m i386:x86-64 -d "${link_sources}/kernelbase.def" -l "${probe}"
-  DEPENDS "${link_sources}/kernelbase.def" VERBATIM)
+  COMMAND x86_64-w64-mingw32-dlltool -m i386:x86-64 -d "${link_sources}/kernelbase.def" --deterministic-libraries -t probe -l kernelbase.a
+  DEPENDS "${link_sources}/kernelbase.def" WORKING_DIRECTORY "${dir}" VERBATIM)
 set(imports "${probe}")
 set(objects "${dir}/draw.obj" "${dir}/pipeline.obj" "${dir}/runtime.obj" "${dir}/stages.obj")
 foreach(lib d3d12 dxgi version kernel32 ucrtbase)
