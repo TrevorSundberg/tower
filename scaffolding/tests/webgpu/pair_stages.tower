@@ -1,0 +1,15 @@
+import tower;
+import indexed_vertex as vertex;
+import indexed_fragment as fragment;
+import library.target_artifact;
+
+extern fn vertex_bytes(size: usize*): u8*;
+extern fn fragment_bytes(size: usize*): u8*;
+
+fn vertex_product(): TargetArtifact { return target_artifact(TargetArtifactKind.VertexStagePackage, vertex_bytes); }
+fn fragment_product(): TargetArtifact { return target_artifact(TargetArtifactKind.FragmentStagePackage, fragment_bytes); }
+
+[vertex_product()]
+fn selected_vertex(): decltype(vertex.indexed_vertex) { return vertex.indexed_vertex; }
+[fragment_product()]
+fn selected_fragment(): decltype(fragment.indexed_fragment) { return fragment.indexed_fragment; }

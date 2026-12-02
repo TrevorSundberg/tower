@@ -46,16 +46,17 @@ warms the browser. Samples one through six alternate order on one idle GPU.
 
 ## Indexed Tower vertex and flat RGB fragment
 
-The package build resolves the imported declarations in `select_vertex.tower`
-and `select_fragment.tower`. A vertex taking a full-width `u32` index writes
+Each application imports both typed selectors from `pair_stages.tower`.
+The provider resolves their declarations in one ordinary compile request. A vertex taking a full-width `u32` index writes
 clip XYZW and flat RGB. The fragment takes a pointer to a record with three
 `f32` fields named `r`, `g`, and `b` and writes a nominal `FragmentColor`.
-Apply the same `[flat_location(n)]` to the two declarations. The compiled
-receipt carries the location into the application's memory shader descriptor.
+Apply the same `[flat_location(n)]` to the two declarations. The linked stage package carries the checked location, stage and format into
+the application’s memory shader descriptor. Independent package builds supply
+the reference bytes and textual receipts for the device observer.
 The browser entries are `vs` and `fs`, and both Vulkan entries are `main`.
 
-With LLVM 19, GNU Make, SPIRV-Tools, a Vulkan loader, and the Khronos
-validation layer installed, run from the checkout root:
+Run these commands from the checkout root with LLVM 19, GNU Make, SPIRV-Tools,
+a Vulkan loader and the Khronos validation layer installed.
 
 ```sh
 out=$(mktemp -d)

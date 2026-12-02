@@ -1,6 +1,6 @@
 import tower;
-import vertex_native as vertex;
-import fragment_native as fragment;
+import pair_stages;
+import library.graphics.graphics_shader_input;
 import examples.shader_package.color.offscreen_device;
 import library.graphics.vulkan.gpu_frame as vk;
 import library.graphics.vulkan.gpu_commands as commands;
@@ -38,8 +38,8 @@ fn save_record(size: usize, bytes: u8*): bool { return driver_write_file("device
 
 fn draw(): void {
     var frame = vk.gpu_begin_frame(2, 2, gpu.GpuRgba8Unorm);
-    var v = vertex.stage_input();
-    var f = fragment.stage_input();
+    var v = linked_graphics_input(vertex_product());
+    var f = linked_graphics_input(fragment_product());
     var vs = vk.vk_gpu_shader_memory(frame, &v);
     var fs = vk.vk_gpu_shader_memory(frame, &f);
     var pipeline = vk.gpu_render_pipeline(frame, vs, v.device_entry, fs, f.device_entry, gpu.GpuTriangleList, null, 0);

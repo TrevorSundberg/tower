@@ -40,17 +40,23 @@ caller.wasm: caller_indexed.tower vertex_input.tower $(TOWERC) $(rules)
 
 
 .PHONY: pair
-pair: pair.wasm native_pair
+pair: pair.wasm native_pair vertex.wgsl fragment.wgsl vertex.spv fragment.spv
 
-pair.wasm: pair.tower vertex_input.tower fragment_input.tower $(TOWERC) $(rules)
-	$(TOWERC) $< $(common) $(web) --depfile pair.wasm.d -o $@
+providers := --providers $(src)/library/graphics/providers/catalog.tower
+pair_sources := pair_stages.tower indexed_vertex.tower indexed_fragment.tower
+
+pair.wasm: pair.tower $(pair_sources) $(TOWERC) $(rules)
+	$(TOWERC) $< $(common) $(web) --webidl $(providers) --depfile pair.wasm.d -o $@
 
 VULKAN_LOADER ?= /usr/lib/x86_64-linux-gnu/libvulkan.so.1
 ATOMIC_LIBRARY ?= /usr/lib/x86_64-linux-gnu/libatomic.so.1
-native_pair: native_pair.tower vertex_native.tower fragment_native.tower $(TOWERC) $(rules) $(VULKAN_LOADER) $(ATOMIC_LIBRARY)
-	$(TOWERC) $< $(common) --cc $(CC) --sysroot $(SYSROOT) --link $(VULKAN_LOADER) --link $(ATOMIC_LIBRARY) --depfile native_pair.d -o $@
+native_pair: native_pair.tower $(pair_sources) $(TOWERC) $(rules) $(VULKAN_LOADER) $(ATOMIC_LIBRARY)
+	$(TOWERC) $< $(common) --target x86_64-pc-linux-gnu --api vulkan --shader-tools $(SDK) $(providers) --cc $(CC) --sysroot $(SYSROOT) --link $(VULKAN_LOADER) --link $(ATOMIC_LIBRARY) --depfile native_pair.d -o $@
 
-pair.tower native_pair.tower: %.tower: $(here)%.tower
+pair.tower native_pair.tower pair_stages.tower: %.tower: $(here)%.tower
+	cp $< $@
+
+indexed_vertex.tower indexed_fragment.tower: %.tower: $(shader_dir)/%.tower
 	cp $< $@
 
 -include fragment.wgsl.d fragment.spv.d pair.wasm.d native_pair.d

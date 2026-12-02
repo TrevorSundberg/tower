@@ -182155,6 +182155,147 @@ incorrect Wasm MIME each produced the expected assertion and exit 1 in all
 three source versions. The final fixture manifest and all asset digests were
 checked again. This changes the Node/Chromium verifier only. Native sanitizer
 coverage and other Jenkins stages belong to their respective assignments.
+
+### Recording an indexed Tower pass in the caller's current WebGPU canvas
+
+The Tower rendering manager assigned `840dc35a-d22a-4837-ac2b-5132ea0ae95c` to host 12. Draw's ordinary postCommands byte offsets are 0 and 20. Compact arena 1 starts at 126641344. Draw's binding contract uses group 0 bindings 30, 298 and 806 and a history view at group 1 binding 4. The retained PR 53 archive from assignment `132d391f-0b13-4d30-ae1c-1c0eb6c89234` matched SHA-256 `0a70dad3237427c053926bd04ab3092c3a9c652ad3f9492908fa23075fc9b125`. All inner SHA256SUMS entries passed. Its device trace verified mixed borrowed bindings on a provider-created encoder. The provider-created shipping history qualification is tracked independently in PR 81. Neither trace exercises the application's current encoder and canvas view.
+
+Main was `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90`. Commit `d2f0b170` takes the browser import table, two Tower provider/format declarations and handle regressions from `8d7557c65bdaf97068c335e42904f64fe43ec091`, which includes PR 53 at `52b93cf85e528bacc8ba87f0e20659b79c623f38`. At that revision the frame table supplied both operands to beginRenderPass and the indirect command used drawIndirect. A caller encoder was ineligible for borrow, and a borrowed view could only participate in a bind group. The implementation uses one opaque, one-pass recording scope. It keeps both caller objects outside the general handle tables. Tower chooses the load/store operations, pipeline, groups, index format and byte ranges. The caller reports its submit or irrevocable abandonment. Session cancellation closes captured imports immediately and defers resource destruction until that disposition. The provider-owned frame path uses its existing completion contract.
+
+**Hardware acceptance.** Source `8d838f6a81d6445be3b15989287f5b6075f727cf` built guest SHA-256 `108668520857ffbd2b45e44e6294ae1f9b272879ddf3bc1bb09c618971a05e96` twice with the checksummed Linux x64 bootstrap, LLVM 19 and one compiler job. The Tower fixture SHA-256 is `2f7a4a40bb03e78233ecf4ef869c4083f977e101581bdbf35607d8e0a5a69c63`. The WGSL is `d1aa04b73fef836a45b371af07b394b5e95306620c491ffcfd297eb9a1fa9810`. The first guest build reported a u32/usize loop-bound mismatch. Converting the derived record count to u32 fixed it.
+
+Chrome headless shell 159.0.8154.6 selected the nonfallback NVIDIA GeForce RTX 4070 Ti, PCI 10de:2782, Vulkan via ANGLE, driver 595.99.02. On one caller-requested device and queue, each run acquired an rgba8unorm-srgb view of its current 3×1 canvas texture. The caller cleared it opaque blue. Tower loaded the same view, set groups 0 and 1 and bound 12 bytes of uint16 indices at byte 4. In the ordinary guest run, producer pass 19 and guest pass 24 used encoder 18 and view 20. Both indexed draws used indirect buffer 13 and index buffer 12. In the compact run, passes 51 and 56 used encoder 50 and view 52, index buffer 45 and indirect buffer 46. The consumer bindings used synthetic values. The recorded uniform was session-owned and the LUT, sampler and history were caller-owned. After pass end, the caller copied the acquired texture and 40 argument bytes, finished the original encoder and submitted its one command buffer once. Queue 17 completed all six independent runs. WebGPU reported no validation errors.
+
+| Actual drawIndexedIndirect byte offsets | GPU records copied back (five 32-bit words each) | Direct and guest mapped RGBA bytes, hex | Reuse first record twice |
+| --- | --- | --- | --- |
+| 0, 20 | (3,1,0,0,0), (3,1,3,-3,0) | ff0000ff 00ff00ff 0000ffff | ff0000ff ff0000ff 0000ffff |
+| 126641344, 126641364 | (3,1,0,0,0), (3,1,3,-3,0) | ff0000ff 00ff00ff 0000ffff | ff0000ff ff0000ff 0000ffff |
+
+The device exposed maxBufferSize 268435456. Both compact records ran in a real 126641384-byte allocation. Cancellation began before encoder finish. Each owned uniform was destroyed after its caller submit completed. A separate caller discarded an unsubmitted encoder with an open pass. A captured import refused with “WebGPU session is closed”, and abandonment ended the pass, released its buffer and generated zero submits. The Node regression held completion pending, checked destruction counts before and after release, and exercised double end, repeated disposition, stale scope and pass handles, wrong buffer type and refused attempts to finish or submit through the recording capability. All seven tests in the existing handle/graphics selection passed (six baseline tests). Both raw Tower WebGPU regressions passed.
+
+```sh
+bootstrap/linux-x64/towerc --test scaffolding/tests/gpu_recording/webgpu.tower --jobs 1 --foundation scaffolding/foundation.tower --test-details
+bootstrap/linux-x64/towerc --test scaffolding/library/graphics/webgpu/shader_module.tower --jobs 1 --foundation scaffolding/foundation.tower --test-details
+node --test --test-reporter=tap playground/tests/webgpu-resident-handles.test.mjs playground/tests/shader-grid.test.mjs
+```
+
+[Guest build, caller entry point, browser reproduction and expected pixels](../scaffolding/examples/shader_package/README.md#append-a-pass-to-an-applications-webgpu-encoder)
+
+**Existing-frame cost.** With both host timing locks held on the idle Ryzen 5 5600X (6 cores, 12 threads, 11.52-CPU quota), the retained PR 53 resident Wasm guest ran against the pinned and revised bridges. Each side passed its hardware pixel and queue-completion checks before warmup and six alternating-order two-frame samples. One Chromium process tree and one recording thread per document ran at a time. Median ready-to-finish wall time was 12.40 / 12.45 ms, renderer CPU was 25 / 25 ms and sampled browser-tree peak RSS including shared pages was 642.375 / 642.641 MiB. Both guests used 4,259,840 linear-memory bytes. These measurements cover the existing provider-owned perspective guest. The caller-recording check establishes correctness with WebGPU validation and Wasm bounds checks. No instrumented ASan/UBSan/TSan browser or WebIDL driver coverage was available. Draw retains the shipping whole-island integration and its performance qualification.
+
+### Imported Tower vertex for caller-owned indexed WebGPU passes
+
+Tower rendering assignment `c2b1f252-5837-52d4-be5e-abaa587c9537` on host 12.
+The input manifest names one archive and zero individually mandatory members.
+The 77,809-byte archive from `840dc35a-d22a-4837-ac2b-5132ea0ae95c` matched
+SHA-256 `fce0f191674da7a27e44895790f8b8f5cf7ddd90c0586187633dfe55ca49c956`,
+including its internal checksums. Its Git bundle verified against main
+`c42c6cf4feef9d5e31d687b5c16eabfcdc84de90`. PR 92 head
+`d7b6f26bfdb642c48cafddc977325a316290a8b7` records the hardware paths,
+seven Node tests and two raw Tower controls for the hand-authored WGSL pair.
+Those resource, encoder and offset controls are the baseline.
+
+Commit `be9816b8` composed that fixture with the checked emitter and package
+inputs from PR 73 `e9d02bbd194f6a2f88e61f95bf57fa8edcf3ba24`.
+The previous interfaces described scalar varyings. The new vertex writes
+the four clip and three varying components of its output record. The emitter
+resolves addresses through their checked field bindings. The nominal
+`flat_location` value selects the interface location. Unsigned comparisons
+read all 32 bits of the device index. The development bootstrap rejected
+`lengthof` during the first driver build. Using the array's declared
+component-count constant allowed the same checked-in compiler to build it.
+
+**Device results.** Shader, guest and observer source was
+`56b2d294ced2330207b66a33b97a6f7054a30989`. The Makefile at
+`a08786ba8d593c96d81fae6fb574851a31ee9d40` also accepts an isolated shader
+source directory for edit tests. Host 12 built the driver from the checked-in
+bootstrap with Debian LLVM 19. Driver SHA-256 was
+`a7863b0c85508c4cc0efe7f80a5e647952b8787ba9aca3b5128f4cc3bda4281e`.
+The original and edited source produced the following SHA-256 digests.
+
+| Product | Original | Blue field changed to 1.0 |
+| --- | --- | --- |
+| WGSL | `d3fe0818d735e6eaa5a061f49210079b0d878117793dbab7614099d831dae84c` | `3d864c08bbcc989d3c5d146db16a2bb57fe89586ae4feecce7fe01e4730a5eb6` |
+| Vulkan SPIR-V | `cc4bf4573fab076b51d873fbcc2b42893bf3ff96e0b676f0876db6e95cd09f83` | `ddec881b6b1db541e1f7e9221fa54ab855ba7de658c4b10f08c4830d6e793cc6` |
+| Wasm guest | `7ad1f0f773678274b89608664bd58ae226969d13df723c6c4f5f6d04c9d32e1c` | `41fcd53c625762356a068ff1b60af623f92303fdfa6ec8a99546440f8502e0de` |
+
+Chrome headless shell 159.0.8154.6 selected the nonfallback NVIDIA RTX 4070 Ti,
+Vulkan driver 595.99.02. On the ordinary guest run the bound pipeline 25
+selected module 24, entry `vs`, and reference module 20, entry
+`fragment_main`. On the compact guest run pipeline 88 bound modules 87 and
+83. The observer checked the actual source passed to device module creation
+against the generated artifact and the frozen WGSL, whose SHA-256 remained
+`d1aa04b73fef836a45b371af07b394b5e95306620c491ffcfd297eb9a1fa9810`.
+Both producers wrote the caller's acquired rgba8unorm-srgb view. Every
+case recorded two indexed draws, one caller finish and submit, queue
+completion, then mapped readback. The retained packet's six direct, guest
+and wrong-offset mappings matched independently for all 12 color bytes and
+40 argument bytes. The two records remained (3,1,0,0,0) and (3,1,3,-3,0).
+
+| Variant | First, second and untouched pixels at both offset bases |
+| --- | --- |
+| Reference and compiled Tower | ff0000ff 00ff00ff 0000ffff |
+| Wrong second offset | ff0000ff ff0000ff 0000ffff |
+| First base vertex 65536, reference and Tower | 00ff00ff 00ff00ff 0000ffff |
+| Third varying component set to 1.0 in Tower | ff00ffff 00ffffff 0000ffff |
+
+The generated WGSL declares a u32 vertex_index and a flat location-zero
+vec3<f32>. Dawn rejected linking the unchanged fragment to location one.
+On both targets, a u32 blue field and an unwritten blue field each failed
+checked emission. A receipt from the original shader refused the edited
+bytes at embedding. One-job symbol selection and four-job reparsed Foundation
+produced identical shader bytes and receipts. Both SPIR-V products passed
+spirv-val for Vulkan 1.1. Disassembly shows VertexIndex, unsigned remainder
+and comparison, Flat, Location 0 and a three-float output store. The shared
+word index preserves legacy i16 equality semantics.
+
+**Native coverage.** The PR 73 Vulkan clip harness ran on physical device 0,
+NVIDIA RTX 4070 Ti, PCI 10de:2782, driver 595.99.02. For each source variant
+it submitted regular and transform-feedback draws starting at 0, 3 and
+65536 and waited for their fences. With a positive viewport, the three
+expected clip XY pairs are (-1,1), (3,1), (-1,-3). At 65536 the sequence
+starts at the second pair. All seven f32 words matched for every observed
+vertex, including the edited blue channel. The native harness used the
+existing position-based color_regions fragment to check all 256 raster
+pixels independently. Transform feedback observed flat RGB directly.
+The indexed indirect arguments, sRGB view and frozen resource-consuming
+fragment were exercised together on WebGPU. The first native oracle build
+required an explicit cast at its foreign memcmp boundary.
+
+**Composition and checks.** An isolated application of the compiler changes
+to PR 108 `7f50e863378779ef2daba200c454c758dcd44c5c` required preserving
+both sets of fields in PackageGraphicsInterface and the stage receipt.
+The resolved compiler reproduced all eight modules and their manifests
+for this vertex, the history/LUT fragment, array mip and workgroup tile.
+The resolution patch is in the assignment packet. The eight package tests
+passed. The seven Node tests and two raw WebGPU controls retain their PR 92
+qualification. Their recording-provider and fixture inputs match that pin.
+The ASan- and TSan-instrumented driver, allocator and worker transport ran
+the symbol-selected entry at four jobs and matched both products and
+manifests. TSan encountered six address-map startup failures before checking
+WGSL and one before SPIR-V. The packet preserves those diagnostics and link
+evidence. Source-level Tower UBSan and instrumented browser driver coverage
+were unavailable.
+
+**Compiler cost.** Linux x64, Ryzen 5 5600X (6 cores, 12 threads), 11.52 CPU
+quota, both host timing locks held. Each arm ran a fresh compiler process
+with warm filesystem inputs, one warmup and five samples. The matched case
+was the existing fractional clip WGSL compared byte-for-byte, including
+its manifest, with the PR 73 input. Values below are medians. Additional
+emitter state consists of three SSA IDs in the request-local structure.
+The harness measured process peak RSS and did not count allocator grants.
+
+| Case | Jobs | Wall seconds | User + system seconds | Peak RSS KiB |
+| --- | ---: | ---: | ---: | ---: |
+| Shared clip before | 1 | 0.336 | 0.336 | 78136 |
+| Shared clip after | 1 | 0.335 | 0.334 | 77984 |
+| Shared clip before | 4 | 0.357 | 0.369 | 83352 |
+| Shared clip after | 4 | 0.356 | 0.367 | 81248 |
+| New indexed vertex | 1 | 0.340 | 0.340 | 77656 |
+| New indexed vertex | 4 | 0.363 | 0.375 | 83312 |
+
+The microbenchmark covers shader package production. The acceptance check
+used functional readbacks on both backends. [Build and browser reproduction](../scaffolding/examples/shader_package/README.md#append-a-pass-to-an-applications-webgpu-encoder).
 ### Fractional instance placement through the checked shader emitter
 
 Rendering assignment `f421abf2-6294-48cd-9542-1a50c6a22237`, host 12, began at
@@ -190332,6 +190473,135 @@ instrumentation are unavailable on this path. Raw disassemblies, mappings,
 comparison rows, sanitizer startup logs and timed samples accompany
 assignment `8b6dcfa7-fdaf-5dd8-b7bc-6a213d73fa8e`.
 
+### Manager replay of the Tower history-to-LUT fragment
+
+The coordinator returned `511d164e` as the shared checkout for assignment `8b6dcfa7-fdaf-5dd8-b7bc-6a213d73fa8e`. The archive's Git bundle, revision file, published assignment branch and PR 100 all identify `4446722947670b21375356964177fd3e705eea97`. The implementation is `7107fffb6839e4161dfb45db33a404126fdd7fc5`. Only the journal changed afterward. Rendering verified the embedded bundle and all 292 entries of the evidence archive, SHA-256 `40d1e1b05111ac14e40dccdfec6f36e92a366e3c55b2651b98a1dde98d2fa8dd`.
+
+The checked fragment reads an RGBA16Float history texel, uses its RGB and the actual 3D texture dimensions to calculate three LogC coordinates, samples at LOD zero and writes alpha one. The same imported Tower coordinate function ran as CPU Wasm. Parsing the SPIR-V confirmed a storage image read, three image dimension queries and an explicit-LOD sample. Both generated formats carried the declared history, volume and sampler bindings. The renamed entry and relocated bindings also matched the new source. Both output modules and their manifests returned byte-for-byte to their original values after the helper edit was restored.
+
+The manager ran the checked-in `history_lut/compare.mjs` with the archived CPU Wasm, native attachment bytes and WebGPU readbacks, then compared the LUT and Draw control to the PR 81 archive. On the physical RTX 4070 Ti, driver 595.99.02, all 24 generated comparison rows matched the saved results. Both filter modes and both history parities agreed across APIs and with the same-device controls. The source copies preserved depths 0, 2.5 and 8156. All presented alpha bytes were 255. For the scene pixel at (190,186), the linear-filtered RGB was (85,106,132). Omitting the texel-center remap gave (82,105,131). The latter differs by one green code from the ideal CPU result. The other one-code difference was stock nearest-filter red at the same pixel. The greatest float channel deviation from ideal interpolation was 0.000357881. The traces record 12 completed native submissions and 40 completed WebGPU draw/copy rows. Native Vulkan device TSan remains unqualified. The retained empty-device control stops during device creation.
+
+At review, the PR's test merge matched its submitted tree, rebase auto-merge was enabled, Jenkins was pending and the hosted revision was `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90`. The current checked fragment has three resource bindings. Tower's caller-owned history fixture also binds a 128-byte frame uniform at group 0, binding 30. Its handwritten diagnostic fragment reads RGB bias from byte offsets 32, 36 and 40. The PR 100 Draw control uses a zeroed uniform. Rendering task `b07e0c08-cb26-5832-aceb-87b98ab0e32a` will exercise that fourth binding from Tower source with nonzero values on the same pipeline. [Checked fragment and reproduction](https://github.com/TrevorSundberg/tower/tree/4446722947670b21375356964177fd3e705eea97/scaffolding/examples/shader_package/history_lut) · [Caller-owned diagnostic fragment](https://github.com/TrevorSundberg/tower/blob/4446722947670b21375356964177fd3e705eea97/scaffolding/tests/webgpu/borrowed_history_present.wgsl)
+
+### Checked array compute on host 12
+
+Rendering assignment `29517d6f-6b05-5f4a-b59d-b306f0bc0eb8` selected
+the shared resource attributes and symbol-based package driver from
+`20706b2183a504d097f344e2c21508f159d15217` on main `c42c6cf4`.
+The shipping Draw, v2 CPU and prior device receipts are documented at
+`1b6c4f4d77` and `f7080e84`. The assigned reader could not retrieve
+Draw `02855a9ac45ec7558f803bf0efc0958fe8fce374` (Git requested
+authentication, the contents API returned 404 and the local Draw object
+database lacked the commit). The bounded reference uses its own seed.
+
+The initial foreign aggregate return failed the frontend's explicit pointer
+ABI check. Texel loads, arithmetic and stores now use typed local borrows.
+The emitter reads both input texels before updating an aliased output.
+The first native replay correctly refused an uninitialized shader module
+output slot. Initializing that caller-owned handle to null allowed creation.
+Host 12's initial build compiled the same imported shader selection to
+validated SPIR-V and WGSL. The RTX 4070 Ti matched every byte of the stock,
+layer-edited and odd chains on both backends. Qualification of the composed
+compiler and commands follows below.
+
+#### Array shader qualification
+
+Compiler source `a670d484cd9660e20a0d70767a61b498e957e12f` composes the
+array implementation `3b961481` with the published history and tile emitters
+at `20706b21` and `939e5787`. Six conflicts in the shared emitter involved
+statement dispatch, local storage, entry signature checks and parameter
+counting. Array branches use checked u32 predicates. The tile path keeps
+its straight-line barrier restriction. The shared input loop binds the three
+coordinate entities and excludes both image parameters. The synchronous
+emission borrows the selected SemanticProgram and its Foundation declaration
+and operand entities. It disposes per-emission locals and decoration text
+after constructing the module. No handles survive the package request.
+
+Two Linux builds with the checked-in bootstrap (SHA-256
+`022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`),
+Clang 19.1.7 and four build lanes produced compiler SHA-256
+`864ea700d6aaffa5c27eeafe5f216be2577baefb1a6f6397921c8419821d5132`.
+The typed selector SHA-256 is
+`7787174fb953d7e189c3df15f78de7b0646dff931c1b2e14318d173b75cc3ae2`.
+Its imported kernel hashes to
+`491806d4f34f2b1bdb2641f47e2178ae925edb86773ec64865a1367be4b730cf`.
+The package driver used `--symbol selected --shader-stage compute
+--shader-asset array_mip --workgroup-size 8x8x1`.
+The installed resource inventory includes the array protocol.
+
+| Output | Bytes | SHA-256 | Executed check |
+| --- | ---: | --- | --- |
+| SPIR-V 1.3 | 1868 | `f5bc5ff991d3762aed413d8c8f77a6aa8c741c5a74002fa77c375990c0f69724` | Vulkan 1.1 validation, NVIDIA physical device 10de:2782, driver 595.99.02, signaled fence before host mapping |
+| WGSL | 1305 | `7649ae2cf0a143e5aae1e41e6210940d609c161b45fc52d5a680301bc1394a4b` | Chromium 159.0.8154.6, Dawn Vulkan on the physical RTX 4070 Ti, non-fallback NVIDIA Lovelace, queue completion and mapped reads |
+
+SPIRV-Tools v2025.5 validated the binary. Disassembly shows two destination
+size queries, three XY/layer branches, four integer-coordinate level-zero
+fetches, three f32-vector additions, scaling by 0.25 and one write.
+All four arithmetic results carry NoContraction and there is no FPFastMathMode
+or sampler. WGSL uses four independent textureLoad calls and successively
+updates the same four-channel local. Its specification permits reassociation.
+On this driver the red word at the first output texel was 0x3e800000,
+including in the odd and edited runs. [WGSL reassociation rules](https://www.w3.org/TR/WGSL/#reassociation-fusion)
+
+For each backend the initial mip and every generated level compared exactly.
+The stock and edited runs each checked 1,747,600 bytes. The 19×15 to 9×7
+run checked 27,840 bytes. All include five layers. Four layers are active.
+The guard stayed at -12345. Increasing only layer two by eight increased
+only that layer by eight at every level. Tower's bounded oracle source
+SHA-256 is `ff38d7b09339428e6b335a3316fbda0a7a372640b1beab6c7ff03eed8540e69a`.
+The Draw v2 first-level hash remains an external acceptance value. Draw's
+production island captures and original GLSL/WGSL runs remain attributed
+to its earlier receipts. The commands, per-case chain hashes and typed
+resource interface are in the [fixture README](../scaffolding/examples/shader_compute/array_mip/README.md).
+
+The relocated `downsample` function produced SPIR-V descriptors and WGSL
+declarations at group 1 binding 13 and group 2 binding 9. Both drivers
+refused a binding collision and an exchanged source type and preserved the
+last accepted artifact and receipt. After restoration, one and four workers
+and a reparse of canonical Foundation reproduced both products and manifests.
+Eight existing shader-package tests passed. The composed compiler reproduced
+the pinned tile WGSL and SPIR-V and both checked history fragment products.
+An early device run emitted the validation layer's deprecated configuration
+warning. The final Vulkan run used VK_LAYER_VALIDATE_SYNC=1 and completed
+all three cases without a validation warning or error.
+
+On the idle dedicated Ryzen 5 5600X (6 cores, 12 threads), with the host
+timing lock, each sample launched a new Linux driver on warm files. Entries
+show median elapsed / CPU milliseconds and maximum RSS KiB over five runs.
+The comparison binary from PR 100 hashes to
+`17c28cd7564b999094b8e562088319eba6b721b26138279deb24e8ebc0f98cad`.
+Both compilers consumed identical sources and provider catalog for each
+paired workload. The history runs alternated order. Both outputs matched.
+
+| WGSL package | Workers | Previous | Composed |
+| --- | ---: | --- | --- |
+| Scalar word grid | 1 | 331 / 331 / 77892 | 336 / 336 / 78924 |
+| Scalar word grid | 4 | 355 / 366 / 83488 | 356 / 367 / 84096 |
+| Imported history fragment | 1 | 340 / 340 / 78212 | 343 / 343 / 78680 |
+| Imported history fragment | 4 | 364 / 376 / 84432 | 365 / 377 / 83636 |
+| New selected array kernel | 1 | unsupported | 346 / 346 / 78556 |
+| New selected array kernel | 4 | unsupported | 371 / 383 / 84068 |
+
+Four-worker startup cost exceeded the available parallel work on these small
+packages. The driver reports process memory through the measurement harness.
+Per-request allocator counts and GPU speedup were not measured. On the new
+compiler, ASan and TSan instrumented driver, allocator-client and native job
+transport paths using the existing LLVM instrumentation fixture. The link maps
+identify runtime-allocate.o and tower_work_host.o, and the changed array_math
+routine contains the checks. Both four-worker products and receipts matched
+the ordinary driver under both sanitizers. TSan completed WGSL on launch 11
+and SPIR-V on launch 29 after address-space startup failures, including two
+silent pre-test faults for SPIR-V. ASan on the native submission/readback
+fixture also reproduced all three captures. Source-level Tower UBSan and
+device-driver instrumentation remain outside this coverage. The hosted
+build receipt before submission identified main `c42c6cf4`.
+
+PR 108 initially opened at `3b961481` while the topic was being rebased.
+The final rebase reused the tested emitter resolution. The pre-rebase and
+rebased delivery trees compared equal with `git diff --exit-code 24e5d5d0
+a670d484`. The compiler inputs match the measured build. Publication uses a
+normal fast-forward of the assignment branch. [Rendering PR 108](https://github.com/TrevorSundberg/tower/pull/108)
+
 ### Fixed workgroup tile on the checked word grid
 
 Assignment `f8ef7362-1ac9-54ed-81ec-a8fadcce0205`, rendering host 11.
@@ -190776,120 +191046,198 @@ Moving just the added root to position zero ran 25 entries and checked the candi
 The permanent control extends the existing convergence test. It repeats the unused-root Build, asks the first serial unit to import the edited root and checks the diagnostic, then restores the imported-root snapshot using the returned inputs. A pilot let the UTF-8 unit read the bad root on the full fallback. The independent missing-import run dispatched 17 entries before yielding that diagnostic. Using the first serial entry keeps the permanent error check short. A worker seeded to ignore content differences and accept marked objects unconditionally produced success on the erroneous program. Playwright exited 1 at the missing edited-root diagnostic. The normal compiler-project file passed four cases with its two existing mobile skips on both the matched PR 114 dependency closure and the integrated worker closure. The integrated final selection took 87.897 s wall, with 48.3 s in the desktop convergence case, zero retries and zero unexpected results. The earlier selection used the pilot negative. Both stamped workers' collectors reproduced all 25 original first-edit index rows. Only the matched frozen PR 114 closure supplied the paired timings. No production or full release run was started on this executor.
 
 The evidence archive for this assignment includes the manifests, reproducible editor drive, per-request counters and link/verification receipts, Linux family samples, mutation trace, selected test reports and publication readback. The source push uses the registered main publisher. Site delivery requires the successful matching Jenkins archive and its live receipt.
+#### Rendering review of the checked 8×8 workgroup exchange
 
-### Imported Tower vertex for caller-owned indexed WebGPU passes
+Tower PR 102 at `130846fb422cc8867c8b6466fddb3a5b96ae9712` carries implementation `5c5d74c9ec6a4426362b7ed167eb39d877023b03`. Rendering accepted the native development compiler and its device evidence from job `f8ef7362-1ac9-54ed-81ec-a8fadcce0205`. The 64-word tile occupies 256 bytes of Workgroup storage. The source exchanges each lane's value with lane XOR 32. A second fixture saves an element pointer and reuses the tile across three barriers. The compiler admits barriers in straight-line code and rejects conditional tile bodies, including the supplied lane-dependent barrier. [Tower source and reproduction commands](https://github.com/TrevorSundberg/tower/tree/130846fb422cc8867c8b6466fddb3a5b96ae9712/scaffolding/examples/shader_compute/tile)
 
-Tower rendering assignment `c2b1f252-5837-52d4-be5e-abaa587c9537` on host 12.
-The input manifest names one archive and zero individually mandatory members.
-The 77,809-byte archive from `840dc35a-d22a-4837-ac2b-5132ea0ae95c` matched
-SHA-256 `fce0f191674da7a27e44895790f8b8f5cf7ddd90c0586187633dfe55ca49c956`,
-including its internal checksums. Its Git bundle verified against main
-`c42c6cf4feef9d5e31d687b5c16eabfcdc84de90`. PR 92 head
-`d7b6f26bfdb642c48cafddc977325a316290a8b7` records the hardware paths,
-seven Node tests and two raw Tower controls for the hand-authored WGSL pair.
-Those resource, encoder and offset controls are the baseline.
+The manager fetched the Git bundle, verified the advertised ref, and checked all 222 entries of the evidence manifest. The 3,530,613-byte packet has SHA-256 `253e1fc2606e894c6ab662d290333e7c02fca2b1da5e40e5d9b9235d676dd7f0`. Its compiler hash is `349d3e7ab5484eec622460b4f93f2269e10b1804ac896771a098d38666006b69`. Inside the unpacked evidence, the following checks can be repeated.
 
-Commit `be9816b8` composed that fixture with the checked emitter and package
-inputs from PR 73 `e9d02bbd194f6a2f88e61f95bf57fa8edcf3ba24`.
-The previous interfaces described scalar varyings. The new vertex writes
-the four clip and three varying components of its output record. The emitter
-resolves addresses through their checked field bindings. The nominal
-`flat_location` value selects the interface location. Unsigned comparisons
-read all 32 bits of the device index. The development bootstrap rejected
-`lengthof` during the first driver build. Using the array's declared
-component-count constant allowed the same checked-in compiler to build it.
+```bash
+sha256sum --check --strict SHA256SUMS
+spirv-val --target-env vulkan1.1 exchange.spv
+spirv-val --target-env vulkan1.1 final.spv
+spirv-val --target-env vulkan1.1 controls/twice.spv
+cmp cpu.bin vulkan.bin
+cmp cpu.bin webgpu.bin
+cmp cpu.bin final-webgpu.bin
+```
 
-**Device results.** Shader, guest and observer source was
-`56b2d294ced2330207b66a33b97a6f7054a30989`. The Makefile at
-`a08786ba8d593c96d81fae6fb574851a31ee9d40` also accepts an isolated shader
-source directory for edit tests. Host 12 built the driver from the checked-in
-bootstrap with Debian LLVM 19. Driver SHA-256 was
-`a7863b0c85508c4cc0efe7f80a5e647952b8787ba9aca3b5128f4cc3bda4281e`.
-The original and edited source produced the following SHA-256 digests.
+For every global output coordinate x in [0,24) and y in [0,16), the manager calculated the expected little-endian u32 as `(((y ^ 4) * 24 + x) * 2654435761) mod 2^32`. All 384 words, the 256 leading 0xa5 bytes and the twelve trailing 0x5a bytes matched in all four archived captures. The packet digest is `e071a58043997d6d6eb295cd11e0fe243f7b0bfdea50245d07a6841f274f1b17`. The worker's physical RTX 4060 Ti used NVIDIA 620.73.04 for native Vulkan and Chromium 159.0.8154.6 WebGPU over Vulkan. The manager checked the signaled native fence and zero Vulkan validation messages, and the submitted WGSL text, binding 0 range [256,1792), dispatch (3,2,1), completion and mapping order, and mapped bytes in the browser trace. Decoding the SPIR-V instructions gave one barrier in the primary shader and three in the reuse fixture. Every barrier had workgroup execution and memory scope (2) and acquire-release plus workgroup-memory semantics (264).
 
-| Product | Original | Blue field changed to 1.0 |
+The submitted branch includes a worker journal describing a successful trial composition with PR 100 at `4446722947670b21375356964177fd3e705eea97`. The manager reproduced the six source conflicts. The worker reports four identical compiler outputs and passing tile readbacks on the trial. Its separate supplemental archive is absent from the coordinator's primary packet. Job `df59fce3-b449-5c41-9ae9-60f0d90852f2` is assigned to the same Linux slot to recover the exact emitter and trial receipts, publish the reconciled compiler, and exercise tile source edit, refusal and restore through the normal Playground shader compiler. Draw's water-mip job is independent and its worker received the integration refs.
+
+At review, PR 102 had rebase auto-merge enabled and Jenkins pending. GitHub's test merge `5920e6a2c2a5b5cfd42f79aa09bd0006a5f7fcc2` and PR head had identical trees, `1d0e8bf59fc015835ffd00bb52e166f8f6e54ddf`. Main and the served Playground still identified `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90`, site archive `93b341039b3f701c9e3acb82ffd7f37b17d5b8277ddc7fd8f5b05696e74731d2`. This journal review changes no runtime code. The preceding worker measurements describe the tested implementation. [PR 102](https://github.com/TrevorSundberg/tower/pull/102) · [Hosted build receipt](https://tower-lang.org/kinmen-build.json)
+
+### Direct-main reconciliation of array compute, vertex RGB and rebased PR history
+
+On December 2 the compiler manager integrated PRs 108 and 113 using the reviewed two-parent tree d35ca2af50bc68485ffaab74f77dc3fe27539f0d. Revision 78ea6f594182cff21f5a88dd589a5c5ee54dc381 retains both profiles alongside the existing tile operation, DXIL draw ranges and Vulkan resident shader path. The checked-in Linux x64 bootstrap passed all ten shader package selection tests with one worker. Syntax and whitespace checks passed. Full compiler and device runs belong to their respective Jenkins and rendering jobs.
+
+The original open queue contained 124 PRs. The retrospective audit found one earlier closed PR, 42. Its original head and c42c6cf4, its published rebase, have the same parent and tree. The direct-main receipt includes that row. The earlier-head table records 34 previous heads on 26 PRs. Git ancestry connects each to its final PR head.
+#### Building the array mip Vulkan application from its imported declaration
+
+Rendering manager assignment `0c0f6130-bd6d-5798-b4e1-e98144742011` used host 12. The acceptance check was a direct application compile with the selected target and API, a byte comparison of the executable section with PR 108, and fenced readbacks after a producer edit and restore.
+
+The sealed PR 108 input from assignment `29517d6f-6b05-5f4a-b59d-b306f0bc0eb8` was 35,917,320 bytes, SHA-256 `53dc44705838e14a2cdb03b23d1055fd1fbd34f6c261ffbc5751386d6fad9ce5`. All 288 listed files verified. The three stored Vulkan packets matched their CPU references. The manager's SDK at `710e88d9c80643eade9d6fdd568c409e47b7e891` verified all 118 members. Its archive retains SHA-256 `829654781aef094b705dbc738f4d519763004dd658c9f9f2f7ce642a0b0b0d4d`. Its compiler reproduces the standalone emitter at `7f50e863378779ef2daba200c454c758dcd44c5c`. The two subsequent manager review entries through `efe21e02791e45226642955f4e66e29b0dda7f89` are included here.
+
+Main at `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90` and the SDK source lacked the application artifact driver. Commit `15f7dbca` integrates its compiler and protocol files from `56f3d36beb74c383aba0152bfd202f8eb2a047d7`. A full merge also conflicted in the independent frame implementation. Keeping the compiler subset left that frame and the existing examples on their own histories. PR 111 at `ad392d31` extends the same driver to indexed WebGPU. The ordinary Vulkan graphics work on PR 116 at `f528cfe3` provides the device-entry root selection and staged executable link used here. Both PRs edit the shared driver and require reconciliation if they land on main. The Vulkan color application and WebGPU provider continue on their respective topics.
+
+The application returns the ordinary binding `kernel.reduce` from its private selector. The existing compute artifact request binds the ELF accessor. A nominal `WordWorkgroup` attribute on that selector supplies the local dimensions from the same Tower constant used for dispatch. The first prototype took the size from the Make recipe. Moving it onto the declaration also made a direct compiler invocation reproduce the 8×8×1 module. The shared emitter still checks its supported profiles. The compiler borrows the selector and selected entry from the frozen semantic program during synchronous emission. The backend retains the entry identity through host reachability traversal, copies the installed bytes into an LLVM constant, and drops its private indexes at close. The device-only export does not implicitly root CPU texture intrinsics. An ordinary call still traverses the actual body. A negative real CPU call produced the expected link failure for `array_extent` and kept the last good executable. The linked accessor exposes process-lifetime bytes. Vulkan takes a synchronous word borrow and the application holds the created module through fence completion.
+
+The [fixture instructions](../scaffolding/examples/shader_compute/array_mip/README.md) give the normal build and the independent CPU, hardware, import edit, rejection and restore checks. The public bootstrap SHA-256 was `022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`. Building with `playground/scripts/build_linux_x64.sh`, no compiler override, Clang/LLVM 19.1.7 and four build lanes produced compiler SHA-256 `485dbe1d4632dcd672229876f710f47e70eb5e1ad52f1e1fa8e94d35ae7d8015`. The sealed compiler was `864ea700d6aaffa5c27eeafe5f216be2577baefb1a6f6397921c8419821d5132`. Both compilers used the same SDK 1.4.335.0 assembler and validator. The standalone SPIR-V, WGSL and both manifests reproduced the SDK bytes. The two ordinary indexed Vulkan selectors at `56f3d36b` also reproduced their pinned module hashes.
+
+##### Array application device and compiler qualification at 1c290234
+
+On `1c290234b0cae7eddb75248a47262efef096af34`, the 47,640-byte stock ELF hashed to `718415e40a83d412d91a3305c88b255e62d90bdc88bf7eace6222733fa4c7e32`. Section `.tower.spirv` had file offset 0x390, length 0x74c and alignment 4 in a read-only LOAD segment. Its SHA-256 was `f5bc5ff991d3762aed413d8c8f77a6aa8c741c5a74002fa77c375990c0f69724`. The selected adapter was the physical NVIDIA GeForce RTX 4070 Ti, PCI 0000:2b:00.0, device UUID `baab6791a76b95400c20849e9156e6ff`, NVIDIA driver 595.99.02, family 0 queue 0. For every run, submission succeeded and the fence signaled before mapping host-coherent staging memory. Validation including synchronization checks reported no warnings or errors. The fresh-directory file traces show the only relative opens were `initial.bin` for reading and `vulkan.bin` for writing. The Vulkan loader read its system driver and layer descriptions.
+
+The independent CPU oracle used binary32 additions in source order. Before compiling the shader edit, its private test copy changed the final scale and checked the first reduced red word 0x3e000000 (stock 0x3e800000). The following SHA-256 values each cover the entire packed five-layer chain. Every edited CPU prediction matched its device capture. The stock and restored packets matched both the CPU oracle and the sealed PR 108 captures.
+
+| Fixture | Stock and restored | Scale 0.125 |
 | --- | --- | --- |
-| WGSL | `d3fe0818d735e6eaa5a061f49210079b0d878117793dbab7614099d831dae84c` | `3d864c08bbcc989d3c5d146db16a2bb57fe89586ae4feecce7fe01e4730a5eb6` |
-| Vulkan SPIR-V | `cc4bf4573fab076b51d873fbcc2b42893bf3ff96e0b676f0876db6e95cd09f83` | `ddec881b6b1db541e1f7e9221fa54ab855ba7de658c4b10f08c4830d6e793cc6` |
-| Wasm guest | `7ad1f0f773678274b89608664bd58ae226969d13df723c6c4f5f6d04c9d32e1c` | `41fcd53c625762356a068ff1b60af623f92303fdfa6ec8a99546440f8502e0de` |
+| 128×128 | `9fd33fffd40f57928fa1a5594c72aab03cdabd61ca2075e32c70e7c470c29e64` | `cb145883eb534c35fa15ce39a8827eba2ecd05b52407fb94fb8fe3e9ced5740e` |
+| Layer-two edit | `bbbe4be047161f71e5b4d311e77acf4b404f28862e6ad1ef32f2ab6e2cff1826` | `c5b2def56f1176eb88812b938e8e4b23d7e11f1b159e0df56342011b0bc8c157` |
+| Odd 19×15 | `33f49ad8f4c36a6b66f5a8eba1def01b351099e4ecd3b448cef60103f2b787e1` | `4c41c945dab72fec130561819312761a1a7728047c0cbc56bfccd7b0316c6098` |
 
-Chrome headless shell 159.0.8154.6 selected the nonfallback NVIDIA RTX 4070 Ti,
-Vulkan driver 595.99.02. On the ordinary guest run the bound pipeline 25
-selected module 24, entry `vs`, and reference module 20, entry
-`fragment_main`. On the compact guest run pipeline 88 bound modules 87 and
-83. The observer checked the actual source passed to device module creation
-against the generated artifact and the frozen WGSL, whose SHA-256 remained
-`d1aa04b73fef836a45b371af07b394b5e95306620c491ffcfd297eb9a1fa9810`.
-Both producers wrote the caller's acquired rgba8unorm-srgb view. Every
-case recorded two indexed draws, one caller finish and submit, queue
-completion, then mapped readback. The retained packet's six direct, guest
-and wrong-offset mappings matched independently for all 12 color bytes and
-40 argument bytes. The two records remained (3,1,0,0,0) and (3,1,3,-3,0).
+The guard at every level compared byte-for-byte with the fifth layer of the original upload. All 54 layer checks across nine runs contained only -12345.0f. The eighth-scale ELF hashed to `cb0a449c0b1898c5c793da728a86cee06e700859e504c8c81e4bc4890085f42b` and its module to `460fbf7d86d930cd5d57e4f6d5abca2b11b7bb93f732c5fde11725d7cd56c277`. A duplicate binding failed with “sampled and storage array bindings collide” and preserved that ELF. Restoring the imported producer restored the exact stock ELF. Each second Make invocation was clean. Renaming both the declaration and its import alias reproduced the sealed SPIR-V. A selector with an unsupported workgroup size failed during emission. In a separate test, touching only the Vulkan loader, startup object, libc or link runtime in a private installation rebuilt the executable once per input. The next invocation and the object-only target were clean in each case.
 
-| Variant | First, second and untouched pixels at both offset bases |
-| --- | --- |
-| Reference and compiled Tower | ff0000ff 00ff00ff 0000ffff |
-| Wrong second offset | ff0000ff ff0000ff 0000ffff |
-| First base vertex 65536, reference and Tower | 00ff00ff 00ff00ff 0000ffff |
-| Third varying component set to 1.0 in Tower | ff00ffff 00ffffff 0000ffff |
+**Measurements.** The Ryzen 5 5600X host had six cores and twelve threads, a quota of 11.52 CPUs, and 99–100% idle CPU with idle GPU immediately before measurement. Both host measurement locks were held. The same host, assembler, validator, input bytes, compiler target and physical device were used for each pair. Default Tower optimization, one warm-up per width and five alternating-order warm samples used CPU 2 for width one and CPUs 0–3 for width four. The full baseline compiled the shader and the host application separately from PR 108 source. The incremental baseline rebuilt only the standalone shader. A source change in the resident application recompiles the host and relinks the ELF. Every measured build reproduced the module, and each pair of builds was followed by a fenced whole-packet comparison.
 
-The generated WGSL declares a u32 vertex_index and a flat location-zero
-vec3<f32>. Dawn rejected linking the unchanged fragment to location one.
-On both targets, a u32 blue field and an unwritten blue field each failed
-checked emission. A receipt from the original shader refused the edited
-bytes at embedding. One-job symbol selection and four-job reparsed Foundation
-produced identical shader bytes and receipts. Both SPIR-V products passed
-spirv-val for Vulkan 1.1. Disassembly shows VertexIndex, unsigned remainder
-and comparison, Flat, Location 0 and a three-float output store. The shared
-word index preserves legacy i16 equality semantics.
-
-**Native coverage.** The PR 73 Vulkan clip harness ran on physical device 0,
-NVIDIA RTX 4070 Ti, PCI 10de:2782, driver 595.99.02. For each source variant
-it submitted regular and transform-feedback draws starting at 0, 3 and
-65536 and waited for their fences. With a positive viewport, the three
-expected clip XY pairs are (-1,1), (3,1), (-1,-3). At 65536 the sequence
-starts at the second pair. All seven f32 words matched for every observed
-vertex, including the edited blue channel. The native harness used the
-existing position-based color_regions fragment to check all 256 raster
-pixels independently. Transform feedback observed flat RGB directly.
-The indexed indirect arguments, sRGB view and frozen resource-consuming
-fragment were exercised together on WebGPU. The first native oracle build
-required an explicit cast at its foreign memcmp boundary.
-
-**Composition and checks.** An isolated application of the compiler changes
-to PR 108 `7f50e863378779ef2daba200c454c758dcd44c5c` required preserving
-both sets of fields in PackageGraphicsInterface and the stage receipt.
-The resolved compiler reproduced all eight modules and their manifests
-for this vertex, the history/LUT fragment, array mip and workgroup tile.
-The resolution patch is in the assignment packet. The eight package tests
-passed. The seven Node tests and two raw WebGPU controls retain their PR 92
-qualification. Their recording-provider and fixture inputs match that pin.
-The ASan- and TSan-instrumented driver, allocator and worker transport ran
-the symbol-selected entry at four jobs and matched both products and
-manifests. TSan encountered six address-map startup failures before checking
-WGSL and one before SPIR-V. The packet preserves those diagnostics and link
-evidence. Source-level Tower UBSan and instrumented browser driver coverage
-were unavailable.
-
-**Compiler cost.** Linux x64, Ryzen 5 5600X (6 cores, 12 threads), 11.52 CPU
-quota, both host timing locks held. Each arm ran a fresh compiler process
-with warm filesystem inputs, one warmup and five samples. The matched case
-was the existing fractional clip WGSL compared byte-for-byte, including
-its manifest, with the PR 73 input. Values below are medians. Additional
-emitter state consists of three SSA IDs in the request-local structure.
-The harness measured process peak RSS and did not count allocator grants.
-
-| Case | Jobs | Wall seconds | User + system seconds | Peak RSS KiB |
+| Build | Jobs | Median wall s | Median user / system s | Largest peak RSS KiB |
 | --- | ---: | ---: | ---: | ---: |
-| Shared clip before | 1 | 0.336 | 0.336 | 78136 |
-| Shared clip after | 1 | 0.335 | 0.334 | 77984 |
-| Shared clip before | 4 | 0.357 | 0.369 | 83352 |
-| Shared clip after | 4 | 0.356 | 0.367 | 81248 |
-| New indexed vertex | 1 | 0.340 | 0.340 | 77656 |
-| New indexed vertex | 4 | 0.363 | 0.375 | 83312 |
+| Baseline full | 1 | 1.22 | 1.08 / 0.14 | 139796 |
+| Resident full | 1 | 1.01 | 0.89 / 0.12 | 144248 |
+| Baseline producer edit | 1 | 0.35 | 0.31 / 0.03 | 77760 |
+| Resident producer edit | 1 | 1.00 | 0.89 / 0.11 | 144164 |
+| Baseline full | 4 | 1.23 | 1.14 / 0.17 | 145408 |
+| Resident full | 4 | 1.00 | 0.94 / 0.13 | 149768 |
+| Baseline producer edit | 4 | 0.37 | 0.33 / 0.05 | 84196 |
+| Resident producer edit | 4 | 1.00 | 0.93 / 0.14 | 149368 |
 
-The microbenchmark covers shader package production. The acceptance check
-used functional readbacks on both backends. [Build and browser reproduction](../scaffolding/examples/shader_package/README.md#append-a-pass-to-an-applications-webgpu-encoder).
+Complete device processes (startup through teardown) took 0.20 s median in every group. These runs did not time individual dispatches. Width four gave little wall-time improvement for this bounded input. The stock resident ELF retained one 1,868-byte module and was 992 bytes smaller than the file-based ELF. The artifact producer temporarily owns assembly text and the validated module while installing the LLVM constant. Exact allocator grant counts and contention were unmeasured.
+
+**Instrumentation.** LLVM 19 bounds checking and ASan/LSan completed both the four-worker compiler path and the physical device application, including exact section and fenced packet comparisons. Compiler TSan completed on attempt 20 following 17 map refusals and two empty-log startup signals. Device TSan reached a secondary-thread read at `0x1048` on attempt 13, after eleven map refusals and one startup signal. The nested TSan failure exited 66 before a packet was available. Physical device TSan coverage remains open. PR 115 at `7da15b0e` has the independent Vulkan dispatcher's reproduction on this hardware. Bounds checking covers eligible LLVM GEP accesses. Full source-level undefined-behavior coverage remains open. Link maps identify the compiler's runtime-allocate and tower_work_host objects, the sample's native runtime and its Vulkan loader. Instrumented IR includes the nominal workgroup reader, host reachability, ordinary compile entry and application main. The evidence packet retains every attempt and the exact host commands.
+
+[PR 125](https://github.com/TrevorSundberg/tower/pull/125) published qualification commit `1e9f6f5905a843a596db8d1463f634d1142ae520` with rebase auto-merge enabled. GitHub's test merge `a44f04030db923648043ea5032a38d8470f3ff92` and that qualification commit had the same tree `bffb2659274085ee2c1df300918f4c4340783c32`. The stock native reproduction on that tree again matched all three sealed readbacks. At 18:10:47 UTC on December 2 the `kinmen/jenkins` status was pending, “Waiting for Jenkins verification”. The hosted receipt still identified main `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90`, archive `93b341039b3f701c9e3acb82ffd7f37b17d5b8277ddc7fd8f5b05696e74731d2`. This follow-up records the remote observations without changing the tested compiler or example. [Hosted build receipt](https://tower-lang.org/kinmen-build.json)
+
+The manager integrated the PR 125 source delta onto `78ea6f594182cff21f5a88dd589a5c5ee54dc381` with the existing graphics, indexed WebGPU and script dispatch paths. The qualification above applies to the PR revisions. Rendering owns device qualification of the integrated source.
+
+### One pair of imported color declarations for WebGPU and Vulkan
+
+Assignment `287d945f-91b2-5a87-9ec1-d75c2a2994c0` on host 12 qualified
+the manager topic `5c65cef9d9c53de98a79ce70dba56b84f176744e`.
+Its integration `6e20f839e6ce6d0fa8d23c266505b4e3e143d959` joins
+PR 116 at `f528cfe3a67436da1b95f7c89249d0ea1fcb38bc` with PR 111
+at `ad392d31b5f4751fccc07deb9a6a66268fe34db4`. Main advanced from
+`793acf2889f92a24e87195679f65593042ebbacc` to
+`4c56b33a64104fed69265cff0b714c3b13d447e3` during qualification,
+incorporating the manager topic and both parent histories. We reapplied
+the application and the two driver checks onto that main. The compiler
+inputs matched the qualified tree byte for byte.
+
+Both applications import `color/stages.tower`. It selects the bound
+`triangle.vertex` and `columns.columns` and supplies the stage and length
+for the borrowed graphics descriptors. The browser keeps both descriptors
+live between turns. Each provider creates its modules from the application's
+embedded spans. The standalone Make targets `wgsl`, `vulkan`, `embed` and
+the CPU reference remain available. Neither application build runs the
+standalone packager. The driver enforces the resource-free graphics
+interface and the checked u32 artifact kind. A normal CPU call to
+`columns` and an indirect call through the `vertex` function parameter
+ran on Linux. Wasm LLVM contained both definitions in the CPU fixture and
+the library export fixture. The artifact-only application omitted both.
+
+Each input archive passed its manifest size/digest and internal SHA256SUMS.
+PR 96 at `511d164e9572c468194366e80ff1c804677aa556` supplied the
+independent CPU references, standalone shader bytes and prior stored and
+visible pixels. Its packet SHA-256 is
+`9e2ab3c1fe4ef2a12a3101427f21b63792f2724475a69313b46a112cdd58e9eb`.
+The PR 111 and PR 116 packets hash to
+`71f1869ade07ab95eade28e63f385e0621fcd210f62fab7a8a0a20c4d722092b`
+and `d384c5db03b3d70d5de2ea8c0aeede3779b6819819ff7fbd9b582a25bc41ae05`.
+
+The focused driver unit built with the checked-in Linux bootstrap. The
+clean documented build with LLVM 19.1.7 and four build lanes produced
+towerc SHA-256 `ffe4ceeac2af58f755b92000db4e7ab0752a940c9f0edcd33cb77d000c439fd9`.
+See [application commands](../scaffolding/examples/shader_package/README.md#srgb-color-attachments-on-a-browser-canvas).
+The assignment packet's `env` records this host's SDK, sysroot, compiler,
+loader and browser paths. After extracting the three input packets as
+`pr96`, `pr111` and `pr116`, run its `replay`, `controls` and
+`reachability` scripts with Bash from the repository root.
+
+Chromium headless shell 159.0.8154.6 selected the discrete NVIDIA GeForce
+RTX 4070 Ti (0x2782) via Vulkan, driver 595.99.02. For each of the three
+formats, the guest sent vertex bytes at Wasm address 4194304 (524 bytes)
+and fragment bytes at 4194828 (606 bytes). Both `createShaderModule`
+strings matched the corresponding spans exactly and both pipeline entries
+were `main`. The two-draw trace retained pipeline 0 after the unsigned
+fragment replacement failed. Each queue completed and both attachment
+mappings and both canvas screenshots matched the corresponding PR 96
+reference. Only the local page, Wasm and browser host code were served.
+The Linux runner selected the same physical GPU and driver and reported
+three signaled fences and zero validation warnings/errors per build.
+
+| Product | Original SHA-256 | Edited SHA-256 |
+| --- | --- | --- |
+| Vertex WGSL | `0968966c7162b19240c54529e3cc6763d7bdfae8ca89836ec0de8919b7969b92` | identical |
+| Fragment WGSL | `b197c703f29ac0b9c144cc20a2e89a45f0d8fc24dd1c35ca683b14d819f04781` | `9871332d7dc1cf62a8c723263817da733ae24175428b9854b852990178fd9c23` |
+| Vertex SPIR-V, 856 bytes | `3fd5358ae13c61e808ed6364680f541c9bd772683e9a4f004ffd0c481509cec7` | identical |
+| Fragment SPIR-V, 740 bytes | `9f5f3a9205b78ef72653c8b6df0fdc0b20c2cdca90147b0d8b65506358de688a` | `fe2d1dca1921a7f1ccbff07c4345e24c27a4cc9331248e466e0f92c81660c95d` |
+| Linked Wasm | `df967e4b69b017fa837ede77452bdc175c92f528ac25ba624918e08deb1a4546` | `a1076e32e504eb796d9291b06a4aeb816a16b85d80e88a98b550b787a045dbae` |
+
+Changing only the left blue assignment from 0.078125 to 0.1875 changed
+stored blue from 20 to 48 in linear storage and from 79 to 120 in both
+sRGB formats. Stored alpha stayed 96 and 159. BGRA placed blue first.
+Both screenshot pixels per column had alpha 255. The comparisons covered
+all 16 bytes of every observation, including the second row. Wrong-stage
+builds preserved the accepted binaries and depfiles. Restoring the source
+reproduced both original binaries and a clean second Make invocation.
+The linked native sections matched the PR 96 modules in order for every
+variant. PR 116 retains the physical native module-creation trace.
+
+The packet's `dependencies` script touches 14 individual inputs in a
+private checkout and compiler/SDK copy. Triangle, columns, the shared
+selectors, artifact protocol, catalog and compiler each rebuilt both
+targets once. The browser provider and Wasm runtime rebuilt only Wasm.
+The Vulkan provider, native runtime, assembler, validator, loader and
+atomic link library rebuilt only the ELF. A subsequent Make query was
+clean and each rebuilt image matched its original. Both targets rejected
+the resource-bound history fragment when requested as resource-free.
+The ordinary indexed browser controls at (3,23) and (1,7) matched the
+retained WGSL and GPU output packets. The standalone indexed package,
+native scalar and indexed compute controls and the CPU column test passed.
+
+The `measure` script compared the wrapper Makefile at `4c56b33a` with
+the imported application using the same compiler, alternating the same
+two fragment files in each arm. Both wrapper-built Wasm variants passed
+the same physical browser checks. Host 12 had an AMD Ryzen 5 5600X,
+99% idle CPU and 0% GPU utilization before measurement. Each arm ran
+one warmup and four timed incremental builds with serial Make. These
+are compile-and-link measurements.
+
+| Compiler workers and CPU affinity | Path | Median wall s | Median user/system s | Median peak RSS KiB |
+| --- | --- | ---: | --- | ---: |
+| 1, CPU 2 | Wrapper | 1.04 | 0.910 / 0.125 | 115306 |
+| 1, CPU 2 | Imported | 0.85 | 0.755 / 0.080 | 117094 |
+| 4, CPUs 0–3 | Wrapper | 1.10 | 1.010 / 0.150 | 125792 |
+| 4, CPUs 0–3 | Imported | 0.89 | 0.840 / 0.100 | 126864 |
+
+A separate single-worker edited build using jemalloc recorded 933275
+small and large allocation requests across the wrapper build processes
+and 724444 across the imported build processes. Each result matched its
+timed binary. The imported path's peak process RSS rose by 1788 KiB at
+one worker while the build made fewer total allocations. Four workers
+did not improve wall time on this small program.
+
+Bounds instrumentation, ASan/LSan and TSan each compiled the ordinary
+browser application at four workers to the expected full Wasm bytes.
+The packet contains the compiler link maps and instrumented driver and
+backend IR. The builds include the production work transport and host
+allocator. TSan completed on attempt 24 after startup address-layout
+failures. This run covers the compiler. The previous native Vulkan TSan
+ceiling and the Foundation formatter/parser issue with the emitted byte
+literal remain separate coverage limits. Full Tower source-level UBSan
+coverage remains open. Initial harness failures included an unavailable
+GNU time binary and a missing indexed-check output directory. Their logs
+are retained alongside the successful reruns.
 
 ### Retirement of a frame-owned read-only storage texture
 
@@ -191238,135 +191586,6 @@ Rendering assignment `29517d6f-6b05-5f4a-b59d-b306f0bc0eb8` produces the checked
 
 The output count follows from four layers, four f32 channels and square output extents 64 through 1, halving each time. Rendering checked that arithmetic and the four level-zero loads, left-associated sum and single store in the retained shipping WGSL. The driver disassembly and Intel output comparisons come from Draw's captures. For the Tower candidate, compare observable output and reduction order. The historical module digest identifies an input to the comparison. The compiled candidate will have its own producer and digest.
 
-### Manager replay of the Tower history-to-LUT fragment
-
-The coordinator returned `511d164e` as the shared checkout for assignment `8b6dcfa7-fdaf-5dd8-b7bc-6a213d73fa8e`. The archive's Git bundle, revision file, published assignment branch and PR 100 all identify `4446722947670b21375356964177fd3e705eea97`. The implementation is `7107fffb6839e4161dfb45db33a404126fdd7fc5`. Only the journal changed afterward. Rendering verified the embedded bundle and all 292 entries of the evidence archive, SHA-256 `40d1e1b05111ac14e40dccdfec6f36e92a366e3c55b2651b98a1dde98d2fa8dd`.
-
-The checked fragment reads an RGBA16Float history texel, uses its RGB and the actual 3D texture dimensions to calculate three LogC coordinates, samples at LOD zero and writes alpha one. The same imported Tower coordinate function ran as CPU Wasm. Parsing the SPIR-V confirmed a storage image read, three image dimension queries and an explicit-LOD sample. Both generated formats carried the declared history, volume and sampler bindings. The renamed entry and relocated bindings also matched the new source. Both output modules and their manifests returned byte-for-byte to their original values after the helper edit was restored.
-
-The manager ran the checked-in `history_lut/compare.mjs` with the archived CPU Wasm, native attachment bytes and WebGPU readbacks, then compared the LUT and Draw control to the PR 81 archive. On the physical RTX 4070 Ti, driver 595.99.02, all 24 generated comparison rows matched the saved results. Both filter modes and both history parities agreed across APIs and with the same-device controls. The source copies preserved depths 0, 2.5 and 8156. All presented alpha bytes were 255. For the scene pixel at (190,186), the linear-filtered RGB was (85,106,132). Omitting the texel-center remap gave (82,105,131). The latter differs by one green code from the ideal CPU result. The other one-code difference was stock nearest-filter red at the same pixel. The greatest float channel deviation from ideal interpolation was 0.000357881. The traces record 12 completed native submissions and 40 completed WebGPU draw/copy rows. Native Vulkan device TSan remains unqualified. The retained empty-device control stops during device creation.
-
-At review, the PR's test merge matched its submitted tree, rebase auto-merge was enabled, Jenkins was pending and the hosted revision was `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90`. The current checked fragment has three resource bindings. Tower's caller-owned history fixture also binds a 128-byte frame uniform at group 0, binding 30. Its handwritten diagnostic fragment reads RGB bias from byte offsets 32, 36 and 40. The PR 100 Draw control uses a zeroed uniform. Rendering task `b07e0c08-cb26-5832-aceb-87b98ab0e32a` will exercise that fourth binding from Tower source with nonzero values on the same pipeline. [Checked fragment and reproduction](https://github.com/TrevorSundberg/tower/tree/4446722947670b21375356964177fd3e705eea97/scaffolding/examples/shader_package/history_lut) · [Caller-owned diagnostic fragment](https://github.com/TrevorSundberg/tower/blob/4446722947670b21375356964177fd3e705eea97/scaffolding/tests/webgpu/borrowed_history_present.wgsl)
-
-### Checked array compute on host 12
-
-Rendering assignment `29517d6f-6b05-5f4a-b59d-b306f0bc0eb8` selected
-the shared resource attributes and symbol-based package driver from
-`20706b2183a504d097f344e2c21508f159d15217` on main `c42c6cf4`.
-The shipping Draw, v2 CPU and prior device receipts are documented at
-`1b6c4f4d77` and `f7080e84`. The assigned reader could not retrieve
-Draw `02855a9ac45ec7558f803bf0efc0958fe8fce374` (Git requested
-authentication, the contents API returned 404 and the local Draw object
-database lacked the commit). The bounded reference uses its own seed.
-
-The initial foreign aggregate return failed the frontend's explicit pointer
-ABI check. Texel loads, arithmetic and stores now use typed local borrows.
-The emitter reads both input texels before updating an aliased output.
-The first native replay correctly refused an uninitialized shader module
-output slot. Initializing that caller-owned handle to null allowed creation.
-Host 12's initial build compiled the same imported shader selection to
-validated SPIR-V and WGSL. The RTX 4070 Ti matched every byte of the stock,
-layer-edited and odd chains on both backends. Qualification of the composed
-compiler and commands follows below.
-
-#### Array shader qualification
-
-Compiler source `a670d484cd9660e20a0d70767a61b498e957e12f` composes the
-array implementation `3b961481` with the published history and tile emitters
-at `20706b21` and `939e5787`. Six conflicts in the shared emitter involved
-statement dispatch, local storage, entry signature checks and parameter
-counting. Array branches use checked u32 predicates. The tile path keeps
-its straight-line barrier restriction. The shared input loop binds the three
-coordinate entities and excludes both image parameters. The synchronous
-emission borrows the selected SemanticProgram and its Foundation declaration
-and operand entities. It disposes per-emission locals and decoration text
-after constructing the module. No handles survive the package request.
-
-Two Linux builds with the checked-in bootstrap (SHA-256
-`022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`),
-Clang 19.1.7 and four build lanes produced compiler SHA-256
-`864ea700d6aaffa5c27eeafe5f216be2577baefb1a6f6397921c8419821d5132`.
-The typed selector SHA-256 is
-`7787174fb953d7e189c3df15f78de7b0646dff931c1b2e14318d173b75cc3ae2`.
-Its imported kernel hashes to
-`491806d4f34f2b1bdb2641f47e2178ae925edb86773ec64865a1367be4b730cf`.
-The package driver used `--symbol selected --shader-stage compute
---shader-asset array_mip --workgroup-size 8x8x1`.
-The installed resource inventory includes the array protocol.
-
-| Output | Bytes | SHA-256 | Executed check |
-| --- | ---: | --- | --- |
-| SPIR-V 1.3 | 1868 | `f5bc5ff991d3762aed413d8c8f77a6aa8c741c5a74002fa77c375990c0f69724` | Vulkan 1.1 validation, NVIDIA physical device 10de:2782, driver 595.99.02, signaled fence before host mapping |
-| WGSL | 1305 | `7649ae2cf0a143e5aae1e41e6210940d609c161b45fc52d5a680301bc1394a4b` | Chromium 159.0.8154.6, Dawn Vulkan on the physical RTX 4070 Ti, non-fallback NVIDIA Lovelace, queue completion and mapped reads |
-
-SPIRV-Tools v2025.5 validated the binary. Disassembly shows two destination
-size queries, three XY/layer branches, four integer-coordinate level-zero
-fetches, three f32-vector additions, scaling by 0.25 and one write.
-All four arithmetic results carry NoContraction and there is no FPFastMathMode
-or sampler. WGSL uses four independent textureLoad calls and successively
-updates the same four-channel local. Its specification permits reassociation.
-On this driver the red word at the first output texel was 0x3e800000,
-including in the odd and edited runs. [WGSL reassociation rules](https://www.w3.org/TR/WGSL/#reassociation-fusion)
-
-For each backend the initial mip and every generated level compared exactly.
-The stock and edited runs each checked 1,747,600 bytes. The 19×15 to 9×7
-run checked 27,840 bytes. All include five layers. Four layers are active.
-The guard stayed at -12345. Increasing only layer two by eight increased
-only that layer by eight at every level. Tower's bounded oracle source
-SHA-256 is `ff38d7b09339428e6b335a3316fbda0a7a372640b1beab6c7ff03eed8540e69a`.
-The Draw v2 first-level hash remains an external acceptance value. Draw's
-production island captures and original GLSL/WGSL runs remain attributed
-to its earlier receipts. The commands, per-case chain hashes and typed
-resource interface are in the [fixture README](../scaffolding/examples/shader_compute/array_mip/README.md).
-
-The relocated `downsample` function produced SPIR-V descriptors and WGSL
-declarations at group 1 binding 13 and group 2 binding 9. Both drivers
-refused a binding collision and an exchanged source type and preserved the
-last accepted artifact and receipt. After restoration, one and four workers
-and a reparse of canonical Foundation reproduced both products and manifests.
-Eight existing shader-package tests passed. The composed compiler reproduced
-the pinned tile WGSL and SPIR-V and both checked history fragment products.
-An early device run emitted the validation layer's deprecated configuration
-warning. The final Vulkan run used VK_LAYER_VALIDATE_SYNC=1 and completed
-all three cases without a validation warning or error.
-
-On the idle dedicated Ryzen 5 5600X (6 cores, 12 threads), with the host
-timing lock, each sample launched a new Linux driver on warm files. Entries
-show median elapsed / CPU milliseconds and maximum RSS KiB over five runs.
-The comparison binary from PR 100 hashes to
-`17c28cd7564b999094b8e562088319eba6b721b26138279deb24e8ebc0f98cad`.
-Both compilers consumed identical sources and provider catalog for each
-paired workload. The history runs alternated order. Both outputs matched.
-
-| WGSL package | Workers | Previous | Composed |
-| --- | ---: | --- | --- |
-| Scalar word grid | 1 | 331 / 331 / 77892 | 336 / 336 / 78924 |
-| Scalar word grid | 4 | 355 / 366 / 83488 | 356 / 367 / 84096 |
-| Imported history fragment | 1 | 340 / 340 / 78212 | 343 / 343 / 78680 |
-| Imported history fragment | 4 | 364 / 376 / 84432 | 365 / 377 / 83636 |
-| New selected array kernel | 1 | unsupported | 346 / 346 / 78556 |
-| New selected array kernel | 4 | unsupported | 371 / 383 / 84068 |
-
-Four-worker startup cost exceeded the available parallel work on these small
-packages. The driver reports process memory through the measurement harness.
-Per-request allocator counts and GPU speedup were not measured. On the new
-compiler, ASan and TSan instrumented driver, allocator-client and native job
-transport paths using the existing LLVM instrumentation fixture. The link maps
-identify runtime-allocate.o and tower_work_host.o, and the changed array_math
-routine contains the checks. Both four-worker products and receipts matched
-the ordinary driver under both sanitizers. TSan completed WGSL on launch 11
-and SPIR-V on launch 29 after address-space startup failures, including two
-silent pre-test faults for SPIR-V. ASan on the native submission/readback
-fixture also reproduced all three captures. Source-level Tower UBSan and
-device-driver instrumentation remain outside this coverage. The hosted
-build receipt before submission identified main `c42c6cf4`.
-
-PR 108 initially opened at `3b961481` while the topic was being rebased.
-The final rebase reused the tested emitter resolution. The pre-rebase and
-rebased delivery trees compared equal with `git diff --exit-code 24e5d5d0
-a670d484`. The compiler inputs match the measured build. Publication uses a
-normal fast-forward of the assignment branch. [Rendering PR 108](https://github.com/TrevorSundberg/tower/pull/108)
-
 ### Imported full-width vertex index and flat RGB on the caller's encoder
 
 Rendering reviewed PR 113 at `ef2747aff170a0c0e7b36dcce5cd461548827aab` (assignment `c2b1f252-5837-52d4-be5e-abaa587c9537`). The package compiler resolves the imported vertex declaration. The Wasm guest constructs the module from its embedded WGSL bytes. In this fixture the build recipe still supplies the selector through the compiler CLI internally. The caller binds the original independently compiled fragment. [Authored vertex](https://github.com/TrevorSundberg/tower/blob/ef2747aff170a0c0e7b36dcce5cd461548827aab/scaffolding/tests/webgpu/indexed_vertex.tower) · [Build and capture](https://github.com/TrevorSundberg/tower/blob/ef2747aff170a0c0e7b36dcce5cd461548827aab/scaffolding/examples/shader_package/README.md#append-a-pass-to-an-applications-webgpu-encoder)
@@ -191395,195 +191614,3 @@ return the provoking vertex's color and an independently authored alpha.
 The first integration preserves the native frame-owned shader installation,
 main's DXIL draw-base and Metal preparation receipts, the mixed-group sRGB
 capture, and the reviewed image, tile and RGB profiles.
-#### Rendering review of the checked 8×8 workgroup exchange
-
-Tower PR 102 at `130846fb422cc8867c8b6466fddb3a5b96ae9712` carries implementation `5c5d74c9ec6a4426362b7ed167eb39d877023b03`. Rendering accepted the native development compiler and its device evidence from job `f8ef7362-1ac9-54ed-81ec-a8fadcce0205`. The 64-word tile occupies 256 bytes of Workgroup storage. The source exchanges each lane's value with lane XOR 32. A second fixture saves an element pointer and reuses the tile across three barriers. The compiler admits barriers in straight-line code and rejects conditional tile bodies, including the supplied lane-dependent barrier. [Tower source and reproduction commands](https://github.com/TrevorSundberg/tower/tree/130846fb422cc8867c8b6466fddb3a5b96ae9712/scaffolding/examples/shader_compute/tile)
-
-The manager fetched the Git bundle, verified the advertised ref, and checked all 222 entries of the evidence manifest. The 3,530,613-byte packet has SHA-256 `253e1fc2606e894c6ab662d290333e7c02fca2b1da5e40e5d9b9235d676dd7f0`. Its compiler hash is `349d3e7ab5484eec622460b4f93f2269e10b1804ac896771a098d38666006b69`. Inside the unpacked evidence, the following checks can be repeated.
-
-```bash
-sha256sum --check --strict SHA256SUMS
-spirv-val --target-env vulkan1.1 exchange.spv
-spirv-val --target-env vulkan1.1 final.spv
-spirv-val --target-env vulkan1.1 controls/twice.spv
-cmp cpu.bin vulkan.bin
-cmp cpu.bin webgpu.bin
-cmp cpu.bin final-webgpu.bin
-```
-
-For every global output coordinate x in [0,24) and y in [0,16), the manager calculated the expected little-endian u32 as `(((y ^ 4) * 24 + x) * 2654435761) mod 2^32`. All 384 words, the 256 leading 0xa5 bytes and the twelve trailing 0x5a bytes matched in all four archived captures. The packet digest is `e071a58043997d6d6eb295cd11e0fe243f7b0bfdea50245d07a6841f274f1b17`. The worker's physical RTX 4060 Ti used NVIDIA 620.73.04 for native Vulkan and Chromium 159.0.8154.6 WebGPU over Vulkan. The manager checked the signaled native fence and zero Vulkan validation messages, and the submitted WGSL text, binding 0 range [256,1792), dispatch (3,2,1), completion and mapping order, and mapped bytes in the browser trace. Decoding the SPIR-V instructions gave one barrier in the primary shader and three in the reuse fixture. Every barrier had workgroup execution and memory scope (2) and acquire-release plus workgroup-memory semantics (264).
-
-The submitted branch includes a worker journal describing a successful trial composition with PR 100 at `4446722947670b21375356964177fd3e705eea97`. The manager reproduced the six source conflicts. The worker reports four identical compiler outputs and passing tile readbacks on the trial. Its separate supplemental archive is absent from the coordinator's primary packet. Job `df59fce3-b449-5c41-9ae9-60f0d90852f2` is assigned to the same Linux slot to recover the exact emitter and trial receipts, publish the reconciled compiler, and exercise tile source edit, refusal and restore through the normal Playground shader compiler. Draw's water-mip job is independent and its worker received the integration refs.
-
-At review, PR 102 had rebase auto-merge enabled and Jenkins pending. GitHub's test merge `5920e6a2c2a5b5cfd42f79aa09bd0006a5f7fcc2` and PR head had identical trees, `1d0e8bf59fc015835ffd00bb52e166f8f6e54ddf`. Main and the served Playground still identified `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90`, site archive `93b341039b3f701c9e3acb82ffd7f37b17d5b8277ddc7fd8f5b05696e74731d2`. This journal review changes no runtime code. The preceding worker measurements describe the tested implementation. [PR 102](https://github.com/TrevorSundberg/tower/pull/102) · [Hosted build receipt](https://tower-lang.org/kinmen-build.json)
-
-### Direct-main reconciliation of array compute, vertex RGB and rebased PR history
-
-On December 2 the compiler manager integrated PRs 108 and 113 using the reviewed two-parent tree d35ca2af50bc68485ffaab74f77dc3fe27539f0d. Revision 78ea6f594182cff21f5a88dd589a5c5ee54dc381 retains both profiles alongside the existing tile operation, DXIL draw ranges and Vulkan resident shader path. The checked-in Linux x64 bootstrap passed all ten shader package selection tests with one worker. Syntax and whitespace checks passed. Full compiler and device runs belong to their respective Jenkins and rendering jobs.
-
-The original open queue contained 124 PRs. The retrospective audit found one earlier closed PR, 42. Its original head and c42c6cf4, its published rebase, have the same parent and tree. The direct-main receipt includes that row. The earlier-head table records 34 previous heads on 26 PRs. Git ancestry connects each to its final PR head.
-#### Building the array mip Vulkan application from its imported declaration
-
-Rendering manager assignment `0c0f6130-bd6d-5798-b4e1-e98144742011` used host 12. The acceptance check was a direct application compile with the selected target and API, a byte comparison of the executable section with PR 108, and fenced readbacks after a producer edit and restore.
-
-The sealed PR 108 input from assignment `29517d6f-6b05-5f4a-b59d-b306f0bc0eb8` was 35,917,320 bytes, SHA-256 `53dc44705838e14a2cdb03b23d1055fd1fbd34f6c261ffbc5751386d6fad9ce5`. All 288 listed files verified. The three stored Vulkan packets matched their CPU references. The manager's SDK at `710e88d9c80643eade9d6fdd568c409e47b7e891` verified all 118 members. Its archive retains SHA-256 `829654781aef094b705dbc738f4d519763004dd658c9f9f2f7ce642a0b0b0d4d`. Its compiler reproduces the standalone emitter at `7f50e863378779ef2daba200c454c758dcd44c5c`. The two subsequent manager review entries through `efe21e02791e45226642955f4e66e29b0dda7f89` are included here.
-
-Main at `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90` and the SDK source lacked the application artifact driver. Commit `15f7dbca` integrates its compiler and protocol files from `56f3d36beb74c383aba0152bfd202f8eb2a047d7`. A full merge also conflicted in the independent frame implementation. Keeping the compiler subset left that frame and the existing examples on their own histories. PR 111 at `ad392d31` extends the same driver to indexed WebGPU. The ordinary Vulkan graphics work on PR 116 at `f528cfe3` provides the device-entry root selection and staged executable link used here. Both PRs edit the shared driver and require reconciliation if they land on main. The Vulkan color application and WebGPU provider continue on their respective topics.
-
-The application returns the ordinary binding `kernel.reduce` from its private selector. The existing compute artifact request binds the ELF accessor. A nominal `WordWorkgroup` attribute on that selector supplies the local dimensions from the same Tower constant used for dispatch. The first prototype took the size from the Make recipe. Moving it onto the declaration also made a direct compiler invocation reproduce the 8×8×1 module. The shared emitter still checks its supported profiles. The compiler borrows the selector and selected entry from the frozen semantic program during synchronous emission. The backend retains the entry identity through host reachability traversal, copies the installed bytes into an LLVM constant, and drops its private indexes at close. The device-only export does not implicitly root CPU texture intrinsics. An ordinary call still traverses the actual body. A negative real CPU call produced the expected link failure for `array_extent` and kept the last good executable. The linked accessor exposes process-lifetime bytes. Vulkan takes a synchronous word borrow and the application holds the created module through fence completion.
-
-The [fixture instructions](../scaffolding/examples/shader_compute/array_mip/README.md) give the normal build and the independent CPU, hardware, import edit, rejection and restore checks. The public bootstrap SHA-256 was `022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`. Building with `playground/scripts/build_linux_x64.sh`, no compiler override, Clang/LLVM 19.1.7 and four build lanes produced compiler SHA-256 `485dbe1d4632dcd672229876f710f47e70eb5e1ad52f1e1fa8e94d35ae7d8015`. The sealed compiler was `864ea700d6aaffa5c27eeafe5f216be2577baefb1a6f6397921c8419821d5132`. Both compilers used the same SDK 1.4.335.0 assembler and validator. The standalone SPIR-V, WGSL and both manifests reproduced the SDK bytes. The two ordinary indexed Vulkan selectors at `56f3d36b` also reproduced their pinned module hashes.
-
-##### Array application device and compiler qualification at 1c290234
-
-On `1c290234b0cae7eddb75248a47262efef096af34`, the 47,640-byte stock ELF hashed to `718415e40a83d412d91a3305c88b255e62d90bdc88bf7eace6222733fa4c7e32`. Section `.tower.spirv` had file offset 0x390, length 0x74c and alignment 4 in a read-only LOAD segment. Its SHA-256 was `f5bc5ff991d3762aed413d8c8f77a6aa8c741c5a74002fa77c375990c0f69724`. The selected adapter was the physical NVIDIA GeForce RTX 4070 Ti, PCI 0000:2b:00.0, device UUID `baab6791a76b95400c20849e9156e6ff`, NVIDIA driver 595.99.02, family 0 queue 0. For every run, submission succeeded and the fence signaled before mapping host-coherent staging memory. Validation including synchronization checks reported no warnings or errors. The fresh-directory file traces show the only relative opens were `initial.bin` for reading and `vulkan.bin` for writing. The Vulkan loader read its system driver and layer descriptions.
-
-The independent CPU oracle used binary32 additions in source order. Before compiling the shader edit, its private test copy changed the final scale and checked the first reduced red word 0x3e000000 (stock 0x3e800000). The following SHA-256 values each cover the entire packed five-layer chain. Every edited CPU prediction matched its device capture. The stock and restored packets matched both the CPU oracle and the sealed PR 108 captures.
-
-| Fixture | Stock and restored | Scale 0.125 |
-| --- | --- | --- |
-| 128×128 | `9fd33fffd40f57928fa1a5594c72aab03cdabd61ca2075e32c70e7c470c29e64` | `cb145883eb534c35fa15ce39a8827eba2ecd05b52407fb94fb8fe3e9ced5740e` |
-| Layer-two edit | `bbbe4be047161f71e5b4d311e77acf4b404f28862e6ad1ef32f2ab6e2cff1826` | `c5b2def56f1176eb88812b938e8e4b23d7e11f1b159e0df56342011b0bc8c157` |
-| Odd 19×15 | `33f49ad8f4c36a6b66f5a8eba1def01b351099e4ecd3b448cef60103f2b787e1` | `4c41c945dab72fec130561819312761a1a7728047c0cbc56bfccd7b0316c6098` |
-
-The guard at every level compared byte-for-byte with the fifth layer of the original upload. All 54 layer checks across nine runs contained only -12345.0f. The eighth-scale ELF hashed to `cb0a449c0b1898c5c793da728a86cee06e700859e504c8c81e4bc4890085f42b` and its module to `460fbf7d86d930cd5d57e4f6d5abca2b11b7bb93f732c5fde11725d7cd56c277`. A duplicate binding failed with “sampled and storage array bindings collide” and preserved that ELF. Restoring the imported producer restored the exact stock ELF. Each second Make invocation was clean. Renaming both the declaration and its import alias reproduced the sealed SPIR-V. A selector with an unsupported workgroup size failed during emission. In a separate test, touching only the Vulkan loader, startup object, libc or link runtime in a private installation rebuilt the executable once per input. The next invocation and the object-only target were clean in each case.
-
-**Measurements.** The Ryzen 5 5600X host had six cores and twelve threads, a quota of 11.52 CPUs, and 99–100% idle CPU with idle GPU immediately before measurement. Both host measurement locks were held. The same host, assembler, validator, input bytes, compiler target and physical device were used for each pair. Default Tower optimization, one warm-up per width and five alternating-order warm samples used CPU 2 for width one and CPUs 0–3 for width four. The full baseline compiled the shader and the host application separately from PR 108 source. The incremental baseline rebuilt only the standalone shader. A source change in the resident application recompiles the host and relinks the ELF. Every measured build reproduced the module, and each pair of builds was followed by a fenced whole-packet comparison.
-
-| Build | Jobs | Median wall s | Median user / system s | Largest peak RSS KiB |
-| --- | ---: | ---: | ---: | ---: |
-| Baseline full | 1 | 1.22 | 1.08 / 0.14 | 139796 |
-| Resident full | 1 | 1.01 | 0.89 / 0.12 | 144248 |
-| Baseline producer edit | 1 | 0.35 | 0.31 / 0.03 | 77760 |
-| Resident producer edit | 1 | 1.00 | 0.89 / 0.11 | 144164 |
-| Baseline full | 4 | 1.23 | 1.14 / 0.17 | 145408 |
-| Resident full | 4 | 1.00 | 0.94 / 0.13 | 149768 |
-| Baseline producer edit | 4 | 0.37 | 0.33 / 0.05 | 84196 |
-| Resident producer edit | 4 | 1.00 | 0.93 / 0.14 | 149368 |
-
-Complete device processes (startup through teardown) took 0.20 s median in every group. These runs did not time individual dispatches. Width four gave little wall-time improvement for this bounded input. The stock resident ELF retained one 1,868-byte module and was 992 bytes smaller than the file-based ELF. The artifact producer temporarily owns assembly text and the validated module while installing the LLVM constant. Exact allocator grant counts and contention were unmeasured.
-
-**Instrumentation.** LLVM 19 bounds checking and ASan/LSan completed both the four-worker compiler path and the physical device application, including exact section and fenced packet comparisons. Compiler TSan completed on attempt 20 following 17 map refusals and two empty-log startup signals. Device TSan reached a secondary-thread read at `0x1048` on attempt 13, after eleven map refusals and one startup signal. The nested TSan failure exited 66 before a packet was available. Physical device TSan coverage remains open. PR 115 at `7da15b0e` has the independent Vulkan dispatcher's reproduction on this hardware. Bounds checking covers eligible LLVM GEP accesses. Full source-level undefined-behavior coverage remains open. Link maps identify the compiler's runtime-allocate and tower_work_host objects, the sample's native runtime and its Vulkan loader. Instrumented IR includes the nominal workgroup reader, host reachability, ordinary compile entry and application main. The evidence packet retains every attempt and the exact host commands.
-
-[PR 125](https://github.com/TrevorSundberg/tower/pull/125) published qualification commit `1e9f6f5905a843a596db8d1463f634d1142ae520` with rebase auto-merge enabled. GitHub's test merge `a44f04030db923648043ea5032a38d8470f3ff92` and that qualification commit had the same tree `bffb2659274085ee2c1df300918f4c4340783c32`. The stock native reproduction on that tree again matched all three sealed readbacks. At 18:10:47 UTC on December 2 the `kinmen/jenkins` status was pending, “Waiting for Jenkins verification”. The hosted receipt still identified main `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90`, archive `93b341039b3f701c9e3acb82ffd7f37b17d5b8277ddc7fd8f5b05696e74731d2`. This follow-up records the remote observations without changing the tested compiler or example. [Hosted build receipt](https://tower-lang.org/kinmen-build.json)
-
-The manager integrated the PR 125 source delta onto `78ea6f594182cff21f5a88dd589a5c5ee54dc381` with the existing graphics, indexed WebGPU and script dispatch paths. The qualification above applies to the PR revisions. Rendering owns device qualification of the integrated source.
-
-### One pair of imported color declarations for WebGPU and Vulkan
-
-Assignment `287d945f-91b2-5a87-9ec1-d75c2a2994c0` on host 12 qualified
-the manager topic `5c65cef9d9c53de98a79ce70dba56b84f176744e`.
-Its integration `6e20f839e6ce6d0fa8d23c266505b4e3e143d959` joins
-PR 116 at `f528cfe3a67436da1b95f7c89249d0ea1fcb38bc` with PR 111
-at `ad392d31b5f4751fccc07deb9a6a66268fe34db4`. Main advanced from
-`793acf2889f92a24e87195679f65593042ebbacc` to
-`4c56b33a64104fed69265cff0b714c3b13d447e3` during qualification,
-incorporating the manager topic and both parent histories. We reapplied
-the application and the two driver checks onto that main. The compiler
-inputs matched the qualified tree byte for byte.
-
-Both applications import `color/stages.tower`. It selects the bound
-`triangle.vertex` and `columns.columns` and supplies the stage and length
-for the borrowed graphics descriptors. The browser keeps both descriptors
-live between turns. Each provider creates its modules from the application's
-embedded spans. The standalone Make targets `wgsl`, `vulkan`, `embed` and
-the CPU reference remain available. Neither application build runs the
-standalone packager. The driver enforces the resource-free graphics
-interface and the checked u32 artifact kind. A normal CPU call to
-`columns` and an indirect call through the `vertex` function parameter
-ran on Linux. Wasm LLVM contained both definitions in the CPU fixture and
-the library export fixture. The artifact-only application omitted both.
-
-Each input archive passed its manifest size/digest and internal SHA256SUMS.
-PR 96 at `511d164e9572c468194366e80ff1c804677aa556` supplied the
-independent CPU references, standalone shader bytes and prior stored and
-visible pixels. Its packet SHA-256 is
-`9e2ab3c1fe4ef2a12a3101427f21b63792f2724475a69313b46a112cdd58e9eb`.
-The PR 111 and PR 116 packets hash to
-`71f1869ade07ab95eade28e63f385e0621fcd210f62fab7a8a0a20c4d722092b`
-and `d384c5db03b3d70d5de2ea8c0aeede3779b6819819ff7fbd9b582a25bc41ae05`.
-
-The focused driver unit built with the checked-in Linux bootstrap. The
-clean documented build with LLVM 19.1.7 and four build lanes produced
-towerc SHA-256 `ffe4ceeac2af58f755b92000db4e7ab0752a940c9f0edcd33cb77d000c439fd9`.
-See [application commands](../scaffolding/examples/shader_package/README.md#srgb-color-attachments-on-a-browser-canvas).
-The assignment packet's `env` records this host's SDK, sysroot, compiler,
-loader and browser paths. After extracting the three input packets as
-`pr96`, `pr111` and `pr116`, run its `replay`, `controls` and
-`reachability` scripts with Bash from the repository root.
-
-Chromium headless shell 159.0.8154.6 selected the discrete NVIDIA GeForce
-RTX 4070 Ti (0x2782) via Vulkan, driver 595.99.02. For each of the three
-formats, the guest sent vertex bytes at Wasm address 4194304 (524 bytes)
-and fragment bytes at 4194828 (606 bytes). Both `createShaderModule`
-strings matched the corresponding spans exactly and both pipeline entries
-were `main`. The two-draw trace retained pipeline 0 after the unsigned
-fragment replacement failed. Each queue completed and both attachment
-mappings and both canvas screenshots matched the corresponding PR 96
-reference. Only the local page, Wasm and browser host code were served.
-The Linux runner selected the same physical GPU and driver and reported
-three signaled fences and zero validation warnings/errors per build.
-
-| Product | Original SHA-256 | Edited SHA-256 |
-| --- | --- | --- |
-| Vertex WGSL | `0968966c7162b19240c54529e3cc6763d7bdfae8ca89836ec0de8919b7969b92` | identical |
-| Fragment WGSL | `b197c703f29ac0b9c144cc20a2e89a45f0d8fc24dd1c35ca683b14d819f04781` | `9871332d7dc1cf62a8c723263817da733ae24175428b9854b852990178fd9c23` |
-| Vertex SPIR-V, 856 bytes | `3fd5358ae13c61e808ed6364680f541c9bd772683e9a4f004ffd0c481509cec7` | identical |
-| Fragment SPIR-V, 740 bytes | `9f5f3a9205b78ef72653c8b6df0fdc0b20c2cdca90147b0d8b65506358de688a` | `fe2d1dca1921a7f1ccbff07c4345e24c27a4cc9331248e466e0f92c81660c95d` |
-| Linked Wasm | `df967e4b69b017fa837ede77452bdc175c92f528ac25ba624918e08deb1a4546` | `a1076e32e504eb796d9291b06a4aeb816a16b85d80e88a98b550b787a045dbae` |
-
-Changing only the left blue assignment from 0.078125 to 0.1875 changed
-stored blue from 20 to 48 in linear storage and from 79 to 120 in both
-sRGB formats. Stored alpha stayed 96 and 159. BGRA placed blue first.
-Both screenshot pixels per column had alpha 255. The comparisons covered
-all 16 bytes of every observation, including the second row. Wrong-stage
-builds preserved the accepted binaries and depfiles. Restoring the source
-reproduced both original binaries and a clean second Make invocation.
-The linked native sections matched the PR 96 modules in order for every
-variant. PR 116 retains the physical native module-creation trace.
-
-The packet's `dependencies` script touches 14 individual inputs in a
-private checkout and compiler/SDK copy. Triangle, columns, the shared
-selectors, artifact protocol, catalog and compiler each rebuilt both
-targets once. The browser provider and Wasm runtime rebuilt only Wasm.
-The Vulkan provider, native runtime, assembler, validator, loader and
-atomic link library rebuilt only the ELF. A subsequent Make query was
-clean and each rebuilt image matched its original. Both targets rejected
-the resource-bound history fragment when requested as resource-free.
-The ordinary indexed browser controls at (3,23) and (1,7) matched the
-retained WGSL and GPU output packets. The standalone indexed package,
-native scalar and indexed compute controls and the CPU column test passed.
-
-The `measure` script compared the wrapper Makefile at `4c56b33a` with
-the imported application using the same compiler, alternating the same
-two fragment files in each arm. Both wrapper-built Wasm variants passed
-the same physical browser checks. Host 12 had an AMD Ryzen 5 5600X,
-99% idle CPU and 0% GPU utilization before measurement. Each arm ran
-one warmup and four timed incremental builds with serial Make. These
-are compile-and-link measurements.
-
-| Compiler workers and CPU affinity | Path | Median wall s | Median user/system s | Median peak RSS KiB |
-| --- | --- | ---: | --- | ---: |
-| 1, CPU 2 | Wrapper | 1.04 | 0.910 / 0.125 | 115306 |
-| 1, CPU 2 | Imported | 0.85 | 0.755 / 0.080 | 117094 |
-| 4, CPUs 0–3 | Wrapper | 1.10 | 1.010 / 0.150 | 125792 |
-| 4, CPUs 0–3 | Imported | 0.89 | 0.840 / 0.100 | 126864 |
-
-A separate single-worker edited build using jemalloc recorded 933275
-small and large allocation requests across the wrapper build processes
-and 724444 across the imported build processes. Each result matched its
-timed binary. The imported path's peak process RSS rose by 1788 KiB at
-one worker while the build made fewer total allocations. Four workers
-did not improve wall time on this small program.
-
-Bounds instrumentation, ASan/LSan and TSan each compiled the ordinary
-browser application at four workers to the expected full Wasm bytes.
-The packet contains the compiler link maps and instrumented driver and
-backend IR. The builds include the production work transport and host
-allocator. TSan completed on attempt 24 after startup address-layout
-failures. This run covers the compiler. The previous native Vulkan TSan
-ceiling and the Foundation formatter/parser issue with the emitted byte
-literal remain separate coverage limits. Full Tower source-level UBSan
-coverage remains open. Initial harness failures included an unavailable
-GNU time binary and a missing indexed-check output directory. Their logs
-are retained alongside the successful reruns.
