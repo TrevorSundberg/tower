@@ -1,12 +1,6 @@
 import tower;
-import library.graphics.gpu;
-import library.graphics.webgpu.compiled_compute;
 import .transforms as kernel;
 
 export fn selected_mix(): decltype(kernel.mix_word) { return kernel.mix_word; }
 
 extern fn tower_shader_selected_mix(output: u8*, capacity: usize): usize;
-
-fn word_shader(commands: GpuFrame*): GpuShader* {
-    return browser_imported_compute(commands, tower_shader_selected_mix);
-}
