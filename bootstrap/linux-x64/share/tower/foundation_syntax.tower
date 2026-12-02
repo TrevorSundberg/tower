@@ -19,7 +19,7 @@ parse CoreLocation |= $base:CoreLocation '[' $index:CoreOperand ']';
 parse CoreOperator = '+' | '-' | '*' | '/' | '%' | '&' | '|' | '^' | '==' | '!=' | '<' | '<=' | '>' | '>=';
 parse CoreBinary = $left:CoreOperand $op:CoreOperator $right:CoreOperand;
 parse CoreAddress = '&' $name:CoreLocation;
-parse CoreLoad = '*' $name:CoreLocation;
+parse CoreLoad = '*' $name:CoreLocation | '*' $name:String;
 parse CoreValue = CoreOperand | CoreBinary;
 parse CoreTarget = $name:CoreLocation | '*' $name:CoreLocation;
 parse CoreDeclare = 'var' $name:Identifier ':' $type:CoreType ';'

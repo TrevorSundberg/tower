@@ -11,6 +11,10 @@ file identities and their compiler-service package dependencies. It was built
 from `99d122f4952bdaeda0bf8459a5da892ca5825237` on Debian 12 with LLVM 19.1.7.
 The 2,391,456-byte executable has SHA-256
 `022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`.
+The packaged Foundation syntax resource comes from `06e6ef65` and accepts
+loads from string literals in canonical Foundation. The build and source_files
+entries in development.json describe the original executable build. The
+resource_sources entry identifies the later grammar shipped beside it.
 Its 100 checked members include the editable Bedrock grammar and the Linux x64
 script service archives. The ELF runpath points to `/usr/lib/llvm-19/lib`.
 See [module imports](../docs/modules.md) for the declaration and binding rules.
