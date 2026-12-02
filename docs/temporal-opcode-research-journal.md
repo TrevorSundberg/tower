@@ -181018,3 +181018,48 @@ captures from d170228d and all ten successful pinned and unregistered
 symbol captures from 432c04a4, using the original CPU bytes from a59801b1.
 Those Node checks reused archived events. Live browser execution of the
 combined entry, Jenkins qualification and deployment remain separate.
+
+### Nine-word fixture manifest across the saved-compute harness changes
+
+Rendering assignment `6cf6c996-fa25-4131-8c58-e52d8866af1f` checked Tower
+main `d50355bed7ea0686f446a2bcf8e2e59f40221860` on host 9. On main, eleven
+of twelve entries passed. Only the harness failed. The retained PR #13
+evidence archive from `16d3703a` matched its receipt (3,373 bytes, SHA-256
+`cf0d80238884094a52c3b4b12f13b9a7e297034c532799d3b199cb07cbc9269c`).
+Its recorded twelve passes and successful syntax check reproduced on the
+standalone PR head. The harness pins that passed on each tree were as follows.
+
+| Fixture tree | SHA-256 of `../webgpu_check.mjs` |
+| --- | --- |
+| #13 `5d3b2b40d221e247a3d6d9bb9e70c8162b7ddf22` | `0e30199fcf1d111ac97d56a13dccbf397774ef99f2614ddb0369f45bbda01665` |
+| #8 `e87cefbe2a73b0b23530ac9b55a0a6bdeeae49e0` plus manifest correction `70eb30a72f133f771de1573b36b715756a99bb47` | `46b5a606f751fb9ca2c87423c54ee863f88f8c689fc702c36a070016fa889267` |
+| #19 `57dbec2a24b7b2d35d068e526d33119ef5710a79` | `76e8ae054b89f522c405cd7ae70e276d988ce2b61fad1e727dbb19f56b391246` |
+| Published #8/#19 integration `20193635eeedce13a9043373ac5ed254a8d334df` | `76686ed5449a26d191634e792e5f2e1c0aa7ee14448dfda68147e12610f4cbb6` |
+
+To reproduce the collision, export the main fixture directory with
+`git archive`. Apply the main-to-#13 diff under
+`scaffolding/examples/shader_compute` and then the main-to-#8 diff under
+the same path. Both patches apply cleanly. In the combined directory the
+harness alone fails its checksum. Preserve #13's pin for the main harness.
+When integrating #8, take the harness first and update its single manifest
+entry in the same change. The resulting fixture directory compares byte for
+byte with the corrected #8 fixture. If using the published #8/#19 integration,
+its existing pin already passes. Run the checks again on any changed harness.
+
+From `scaffolding/examples/shader_compute/webgpu`, run
+
+```sh
+test "$(wc -l < SHA256SUMS)" -eq 12 &&
+sha256sum -c SHA256SUMS &&
+node --check ../webgpu_check.mjs
+```
+
+All twelve checks passed and Node v24.22.3 exited 0 on each tabled tree.
+The corrected #8 manifest itself hashes to
+`ea543c93eb8c98d49f8d70a5e892c962d05ee5e647cfa6a350931ace33d2e8a1`.
+This change affects only fixture metadata. Runtime and memory measurements
+do not apply. At inspection, #8 and #13 were open. Their reported Jenkins
+statuses were failure (pull-request builds 12 and 19 respectively).
+The local one-line commit and the patch for applying it after #13 went to
+the rendering manager's assignment evidence for integration. This check
+did not run a browser or request CI.
