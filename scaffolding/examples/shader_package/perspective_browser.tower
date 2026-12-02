@@ -9,5 +9,5 @@ export fn package_accept(vertex: bool, receipt: u8*, receipt_size: usize, data: 
     var asset: ShaderAsset = {target: "wasm32-unknown-unknown", format: ShaderArtifact.BrowserWgsl,
         module: vertex ? "vertex" : "fragment", entry: vertex ? "@vertex_entry@" : "@fragment_entry@"};
     return shader_package_matches(&asset, vertex ? "@vertex_pin@" : "@fragment_pin@", receipt, receipt_size, data,
-        size, vertex ? WordShaderStage.Vertex : WordShaderStage.Fragment, {ScalarWordEdge, ScalarWordEdge, 1}, null, {flat_indices: @flat_indices@, location: @location@});
+        size, vertex ? WordShaderStage.Vertex : WordShaderStage.Fragment, {ScalarWordEdge, ScalarWordEdge, 1}, null, {flat_indices: @flat_indices@, location: @location@, ..default});
 }
