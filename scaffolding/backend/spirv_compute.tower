@@ -1270,6 +1270,7 @@ fn fragment_color_interface(program: SemanticProgram*, selected: FoundationNode*
     var error = "expected fragment (x: u32, y: u32, color: FragmentColor*): void";
     if selected.body == null { return error; }
     if selected.parameters.length == 2 {
+        error = "expected flat fragment (rgb*, color: FragmentColor*): void";
         var input = selected.parameters.data[0];
         var rgb = &sem_get(input).type;
         var invalid = "expected flat fragment input pointer to r,g,b f32 fields";

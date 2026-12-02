@@ -955,6 +955,10 @@ export fn backend_static_bytes(b: Backend*, accessor: void*, data: u8*, size: us
     return backend_associate(&b.static_bytes, accessor, global);
 }
 
+export fn backend_graphics_artifact_entry(b: Backend*, entry: void*): bool {
+    return b.source_root == null && vector_push(&b.graphics_entries, entry);
+}
+
 // The native loader owns bindings for one frozen program through the final
 // object build. Each backend owns only its LLVM declarations and private IR.
 export fn backend_lower_partition(b: Backend*, root: void*, functions: void**, count: usize, pointer_bytes: u32, library: bool,

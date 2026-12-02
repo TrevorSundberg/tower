@@ -36,7 +36,7 @@ pr	original_head	state	first_containing_main_commit	title
 35	7c8411cb8bc8ecd0f46b0a08c2c2b5e8e30f30d6	integrated	9b5c65419846c30897e312b4746db429744f04de	Link the imported nine-word compute kernel into the static arm64 Metal example
 36	546f2c3ec87a58c88b40ba43a6f3abb51f500527	pending		Borrow the selected Arm object from a read-only Linux load segment
 37	a92bb9049cbb0c442b513fe55725cc6d5f71fd36	integrated	f3d1e48e6b71032be04976afb240ed629dbc0f7a	Record the matched Linux release handoff and failure controls
-38	bae693a7656a50da33b869aa6acfa20f68c81db7	pending		Record linked compute stage identity, fenced guard checks and host controls
+38	bae693a7656a50da33b869aa6acfa20f68c81db7	integrated	87ac9fddf2d8c431641e5979969339183a0b3566	Record linked compute stage identity, fenced guard checks and host controls
 39	4a96f318eec4fac1965dc9dfe10c010a8bc4dcd4	integrated	0047fa9986ef5fa5ebb13c14f886c2744d44d81d	Record Linux indexed Metal admission and relocatable package checks
 40	5414d9f9185bd84b7f73e0e4a01affa042e5c8c0	integrated	d07583c35090646dff4d08aee7696e81f2ef2c4b	Run duplicate browser compiler semantics once and release held parser replies
 41	fe1502065db5aad251320e0934ecef5d4214b51e	integrated	d03e1d14b35e3a9bedbdca0eb17582b3f44d6c08	Consolidate native LR and structure reuse test selections
@@ -62,9 +62,9 @@ pr	original_head	state	first_containing_main_commit	title
 62	79bc43f1003a4e2acdcb19371fa64f60172d6a38	integrated	afd3e7a302874bdab57dd2d7c33b0dca9ee2088a	Allow a qualified runner for the three Linux TSan fixtures
 63	82027d31dbeb154fb84aad581eb9322ae75a7449	integrated	34b39536df6f00c6bd35a8610a80e0509830acf3	Bind the stock vertex colors draw to imported Tower stages and bounded WGSL
 64	564659bc128dcfffa7e705dc68100445091f6322	integrated	f3d1e48e6b71032be04976afb240ed629dbc0f7a	Record matched linker release timings and sibling drain checks
-65	9daf38ddfe0a9dfa82267d8ca72f571efc82cea2	pending		Record native source-request builds, fenced packets and instrumentation
+65	9daf38ddfe0a9dfa82267d8ca72f571efc82cea2	integrated	87ac9fddf2d8c431641e5979969339183a0b3566	Record native source-request builds, fenced packets and instrumentation
 66	59587b948d533d2a39b620e43228dec2afe13271	integrated	d78222bdbe9d3119008904c08f046f1147450aea	Deliver the native-qualified Windows fire shader kit
-67	7b9de5ab655a4233237fcc29820c0e9b6a46b060	pending		Record fenced native indexed Vulkan readbacks and rejection controls
+67	7b9de5ab655a4233237fcc29820c0e9b6a46b060	integrated	87ac9fddf2d8c431641e5979969339183a0b3566	Record fenced native indexed Vulkan readbacks and rejection controls
 68	ec573d09d3a7899238e05624d2557b6ee845a554	integrated	49c7f511bb2d00fb85490d84224f06fb09dc6fd2	Record native D3D12 fire shader hardware readbacks
 69	1c93b8747df8271b58acf1895c3e0d96e0c04436	integrated	14f12d4e30bf64d2e7bcdd7bddbbb9ef62329623	Run decimal, TextMate and hosted ELF checks in the Linux release build
 70	179c82e41ad9ae8973b6840e5a60d48332d7a794	integrated	eddb1de1771dc4972e81128ee50fc94ce59358f8	Reuse editor sessions for cached hover assertions on both device profiles
@@ -113,7 +113,7 @@ pr	original_head	state	first_containing_main_commit	title
 113	ef2747aff170a0c0e7b36dcce5cd461548827aab	pending		Record hardware and compiler checks for the imported indexed vertex
 114	33dcf397116d7449016f3eb85d3af2793504cf3a	integrated	7e1429c9e04c50fe431d673776198627a3e1a5b2	Reuse converged browser objects after an unobserved root module addition
 115	7da15b0e79115a72bd6878ec2eb96d7664cc4307	integrated	e8df2a712b36cfe1ecfcecbdb7098e6389d9d00c	Trace the RTX 4070 Ti TSan fault in an independent Vulkan dispatcher
-116	f528cfe3a67436da1b95f7c89249d0ea1fcb38bc	pending		Build the native Vulkan color pair from imported Tower declarations
+116	f528cfe3a67436da1b95f7c89249d0ea1fcb38bc	integrated	7e304030317102d3bc5b46ec9c633a49f647e77e	Build the native Vulkan color pair from imported Tower declarations
 117	1d1e81744b76603bdad3755d63ba5c805083c1ca	integrated	f0001ff4fcb6433d98abc7d19764936c8e62ffbf	Share one editor across keyboard completion scenarios on each browser profile
 118	e8f48b5d81e5256215f0738930b621fd03e83dc3	integrated	0f8b9c006cb11afdc3723fa0ce5a24a5cb0444c9	Reconcile trusted Base64 Backspace and delayed Graph coverage on byte-accurate stdout
 119	4f6020eeddfbc599d4923d7e6b7e9fc10983a6ba	pending		Read a bounded frame uniform in checked history fragments on Vulkan and WebGPU

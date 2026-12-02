@@ -19,6 +19,17 @@ fn backend_execution_functions(root: void*, functions: void**, count: usize, ret
     return backend_execution_partition(root, functions, count, retained, null, null, null, false);
 }
 
+// An imported graphics entry still becomes executable through any ordinary
+// call or function value. Only its implicit public root belongs to the device.
+fn backend_graphics_root(b: Backend*, entity: void*): bool {
+    if b != null {
+        foreach (var entry in &b.graphics_entries) {
+            if entry == entity { return true; }
+        }
+    }
+    return false;
+}
+
 // Discovery walks the checked graph once. Each object stops at imports other
 // than its own definition, including calls from one import to another.
 fn backend_execution_partition(root: void*, functions: void**, count: usize, retained: vector(u8)*,
@@ -32,7 +43,8 @@ fn backend_execution_partition(root: void*, functions: void**, count: usize, ret
     if !vector_push(&pending, implementation != null ? implementation : root) { return false; }
     for(var index: usize = 1; implementation == null && index < count; index++) {
         var node = sem_get(functions[index]);
-        if (node.exported || node.external) && !vector_push(&pending, functions[index]) { return false; }
+        if (node.exported || node.external) && !backend_graphics_root(b, functions[index])
+            && !vector_push(&pending, functions[index]) { return false; }
     }
     while pending.length != 0 {
         var subject = pending.data[--pending.length];
@@ -63,6 +75,7 @@ fn backend_execution_partition(root: void*, functions: void**, count: usize, ret
             || !backend_execution_child(&pending, node.value) || !backend_execution_child(&pending, node.target)
             || !backend_execution_child(&pending, node.body) || !backend_execution_child(&pending, node.otherwise) { return false; }
         foreach(var item in &node.items) {
+            if subject == root && backend_graphics_root(b, item) { continue; }
             if foundation_execution_item(node, sem_get(item)) && !vector_push(&pending, item) { return false; }
         }
         foreach(var parameter in &node.parameters) { if !vector_push(&pending, parameter) { return false; } }
