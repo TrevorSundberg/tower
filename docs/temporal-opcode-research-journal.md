@@ -180798,3 +180798,143 @@ passed all four cases. Browser Wasm/WebIDL has no registered source-level
 ASan, UBSan or TSan transport. The packet includes the hardware receipts,
 screenshots, rounding pilot, 196b7d97 checksum log, matched samples and replay
 scripts. The rendering manager owns Jenkins release and hosted verification.
+### Resident WebGPU group zero with a uniform, a 3D texture and a sampler
+
+Rendering assignment `fe46a50f-9f15-4a21-a8bf-6e06ebe587ff` implemented
+the three group-zero bindings in Draw receipt `8c605933` on Tower
+`d50355bed7ea0686f446a2bcf8e2e59f40221860`. The implementation and test
+inputs are at `8ee85a09ab8a380911eff356a4b1116183367e7c`. The encoder
+escape borrows a recording handle. Only the browser provider has the
+WebIDL objects for its device and its resident pipeline's automatic
+layout. The Tower caller now passes an array of BrowserGroupEntry with one
+typed buffer, view or sampler per entry. Buffer offsets and sizes are u64.
+createBindGroup consumes those descriptors synchronously. The active slot
+owns the pipeline. The current frame owns the group, layout and sampled
+resources. Guest frame handles expire at submit. A resident submission
+keeps its resources through queue notification and then destroys its
+owned buffers and volume. The single-buffer entry point retains its ABI.
+
+**Inputs and device.** The manager's input manifest listed one archive
+and no individually required members. The archive from `196b7d97-3200-4147-a579-1e20b661713f`
+matched SHA-256 `9fe86f8393530fcb4796d8e3fe2dec870093cca9e154152120df02f52984d885`.
+All 321 inner checksums passed. Its resident Wasm hashes to
+`e101b66c855555616b1786fe6d31ccfe481a1aa2f1dfc78df1ef38360402fe29`.
+The new Tower fixture uses the compiled fullscreen triangle in
+`examples/shader_fragment/webgpu/shaders/triangle.wgsl` (SHA-256
+`a50fe12d14bbf49920b269ce52d524353aeb3533715191654ed5e1670cedb902`)
+and a WebIDL test fragment (SHA-256
+`420b346e06ba9683fac30bb8ab761d92d6a0a5f786a0e359e6be98ad86586b6b`).
+The retained perspective fragment has no bindings. Shader lowering and
+public examples were outside this provider check.
+
+Host 10 selected a hardware NVIDIA GeForce RTX 4060 Ti, PCI device 0x2803,
+driver 595.91.07, through Chrome for Testing 159.0.8154.6 on X11 and ANGLE
+Vulkan 1.4.329. The checker records the adapter from the actual device
+request, method receivers, resource identities and queue completion in
+`proof/positive.json` and `proof/negative.json`. In the positive run,
+device 3 created pipeline 10 and groups 16 and 30 using its layouts 15 and
+29. Passes 17 and 31 each set pipeline 10, bound the corresponding group
+at zero and drew (3,1,0,0). The entries were GPUBuffer at 30 (offset 0,
+size 16), GPUTextureView at 298 (2×2×2 rgba8unorm with float sampling)
+and GPUSampler at 806 (nearest with repeat U). Queue 4 received an
+8-byte-row, two-row-per-image upload before each draw. Both volume
+destructions followed their own submission notifications.
+
+**Pixel and rejection checks.** The 4×2 linear RGBA8 target samples eight
+different texels in order 0,1,4,5 / 2,3,6,7. U coordinates lie outside the
+unit interval. The first uniform adds (11,23,37) to RGB. The second changes
+red to 41. A separate observer copied each target on the same queue, mapped
+the staging buffer with 256-byte pitch and compared all 32 live bytes
+against the independently calculated row-major CPU packet in the Tower
+fixture. RGB byte triples in scan order follow. Each alpha was 255.
+
+| Frame | Top row | Bottom row | Raw SHA-256 |
+| --- | --- | --- | --- |
+| Initial | 102844 17442c 2d4f27 0c3d61 | 271a51 482059 362f35 155640 | `1b91735e47a36838988da0159313ecf5c63bc74bc0ad8fabdbf5b3da56d3edb8` |
+| Edited | 2e2844 35442c 4b4f27 2a3d61 | 451a51 662059 542f35 335640 | `b8e39c7d9ccff8d493c2e593871caa0bf3a6f4bfe3d541110d7f025ae9051271` |
+
+A fresh document/device with sampler 806 omitted reached createBindGroup.
+Dawn reported two entries for the required three and listed the uniform,
+float 3D texture and filtering sampler at the expected slots. The resulting
+invalid submission left all 32 bytes of its new target zero, including alpha.
+Its independent copy completed and hashed to
+`66687aadf862bd776c8fc18b8e9f8e20089714856ee233b3902a591d0d5f2925`.
+
+**Reproduction.** From the checkout with the verified Linux x64 development
+bootstrap, LLVM/Clang/LLD 19.1.7 and Node 24, run the following commands.
+The packet includes the browser transports, frozen inputs, Wasm import
+tables, raw mappings and per-run receiver checks. Its README gives the
+loopback browser setup. No additional CI lane or Pages build is required.
+
+```sh
+(cd bootstrap/linux-x64 && sha256sum -c SHA256SUMS)
+bootstrap/linux-x64/towerc scaffolding/tests/webgpu/mixed_group.tower --jobs 1 --foundation scaffolding/foundation.tower --target wasm32-unknown-unknown -o .run/serve/mixed.wasm
+bootstrap/linux-x64/towerc --test scaffolding/tests/gpu_recording/webgpu.tower --jobs 1 --test-details
+bootstrap/linux-x64/towerc --test scaffolding/library/graphics/webgpu/shader_module.tower --jobs 1 --test-details
+node --test playground/tests/webgpu-resident-handles.test.mjs playground/tests/shader-grid.test.mjs
+node --test --test-name-pattern='external host implementations|64-bit interpreter foreign arguments' playground/tests/raw-memory.test.mjs
+(cd .run && node proof/observe-mixed.mjs positive positive && jq -e -f proof/mixed-check.jq proof/positive.json)
+(cd .run && node proof/observe-mixed.mjs negative negative && jq -e -f proof/mixed-check.jq proof/negative.json)
+bash .run/proof/matched.sh
+```
+
+The guest Wasm was 8,878 bytes, SHA-256
+`42ecb5e2eb5aaed2788d01b5f8cfcb8d38a9fa2c47ee55d053d772583e5b6e24`.
+Build wall/user/system seconds were 0.40/0.37/0.03 with 108,944 KiB
+peak RSS. The first build rejected a hexadecimal literal and a reserved
+identifier. The worker needed the packaged LLVM 19 library, Clang and
+LLD. The raw recording and shader-module Tower tests, both pointer-width
+boundary tests, both shader-grid tests and the two interpreter external
+argument/host tests passed. The last two used the reactors from Pages
+`9cdf1b716b9e6d0ca683aea7b6ee2140a9428d84` after the build directory's
+missing reactors prevented startup. The additional repository-wide import
+audit reached an unavailable generated native LLVM target module. The
+focused fixture's imports compiled with the checked bootstrap. Native
+Tower ASan/TSan instrumentation does not target browser Wasm/WebIDL.
+
+**Matched regression.** One browser on the Ryzen 5 9600X, 6 cores, 12
+logical CPUs and 11.52-CPU quota, ran the retained resident guest with both
+bridges. Its original, edited and rejected-replacement replay images matched
+the retained 8,192-byte references byte for byte. Delayed queue notification
+and receiver checks passed on both bridges. After hardware pixel acceptance,
+each arm ran one warmup and six alternating two-frame samples, one page,
+device and recording thread at a time under the host timing locks. Median
+ready-to-finish wall time was 11.35 ms parent and 11.40 ms candidate.
+Median renderer process CPU was 20 and 15 ms, sampled browser-tree peak
+RSS 2,752 and 2,816 MiB (includes shared pages), guest memory 4,259,840
+bytes in both. These samples measure the existing path including two
+pipeline replacements. Group-one storage textures and sRGB attachment
+formats require separate checks.
+
+### Mixed WebGPU bind group with the sRGB texture format table
+
+Rendering reviewed PR 23 at `0811556cc50d063b5a80d04efbdf19fdfd975b97` and
+PR 21 at `39154ff4ed79739aac4f3fe0e5e322470c812c2c`. Their common parent
+is `d50355bed7ea0686f446a2bcf8e2e59f40221860`. The group-zero worker packet
+has SHA-256 `3ce6ae817f09530bdcdc81eea66c744ed004737b68321a03b958a0001e1b229f`.
+All 172 manifest entries passed. The bundled bridge and shader inputs matched
+the PR blobs. On Node 24 the manager ran the retained guest's `mixed_expected`
+for each uniform and compared all 32 bytes with the respective GPU mapping.
+The negative frame contained 32 zero bytes and device validation identified
+missing sampler 806. The retained RTX 4060 Ti / NVIDIA 595.91.07 trace shows
+both volumes retired after their own completion notifications. These were
+linear-target draws on PR 23. The sampling fragment is a WGSL provider test.
+
+PR 21 makes every format-table row carry both a render-target format and a
+canvas format. The integrated 3D texture constructor must pass the target
+field to WebGPU, including when the sample volume uses linear RGBA8 and the
+render attachment uses sRGB. The resident-handle regression checks the actual
+descriptor handed to createTexture. It failed with an object in the format
+field for both 4-byte and 8-byte guest pointers before the fix. On the combined
+tree the following checks passed on Node 24.22.3, four tests in total.
+
+```sh
+node --test playground/tests/webgpu-resident-handles.test.mjs playground/tests/shader-grid.test.mjs
+```
+
+The next hardware check uses the same linear sample volume and edits the
+uniform while selecting linear RGBA8, sRGB RGBA8 and sRGB BGRA8 render targets.
+Compare logical channels, stored byte order, alpha and visible canvas pixels
+against the independent references. Combined hardware timing is still open.
+Group 1 storage texture support and Draw's final presentation remain separate
+assignments. Each original topic keeps its own Jenkins result.
