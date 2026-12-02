@@ -18,9 +18,9 @@ async function replaceSource(page, original, replacement) {
 
 for (const [name, original, replacement, fault, output] of [
   ['comment','Shared scalar semantics','Shared scalar behavior!', '503', '4\n'],
-  ['operation','return x ^ y;', 'return x | y;', 'reject', '7\n'],
+  ['operation','return x ^ y;', 'return x | y;', 'missing-index', '7\n'],
 ]) {
-  test('first compiler ' + name + ' edit matches a full build with an unavailable manifest', async ({browser, request}, info) => {
+  test('first compiler ' + name + ' edit matches a full build without shipped objects', async ({browser, request}, info) => {
     test.setTimeout(600000);
     const recipe = await (await request.get('/compiler/project.json')).json();
     const manifest = await (await request.get('/deployment-manifest.json')).json();
@@ -31,12 +31,15 @@ for (const [name, original, replacement, fault, output] of [
     const readers = index?.rows.filter(row => Buffer.from(row.reads,'base64').toString().split('\0').includes(sourcePath));
     const compiled = readers ? recipe.units.filter(unit => readers.some(row => row.name === unit.object)).map(u => u.entry) : fullUnits;
     let reference;
-    const transports = name === 'operation' ? [fault, 'missing-index', 'healthy'] : [fault, 'healthy'];
-    for (const transport of transports) {
+    for (const transport of [fault, 'healthy']) {
       const context = await browser.newContext();
       try {
         const page = await context.newPage();
-        const deliveries = [], requests = [];
+        const deliveries = [], requests = [], manifestStatuses = [];
+        context.on('response', response => {
+          if (!response.fromServiceWorker() && new URL(response.url()).pathname === '/deployment-manifest.json')
+            manifestStatuses.push(response.status());
+        });
         context.on('request', req => { if (req.url().includes(optional)) requests.push(req.url()); });
         context.on('response', response => {
           // The isolation service worker also returns a response to its client.
@@ -50,9 +53,9 @@ for (const [name, original, replacement, fault, output] of [
           failures++;
           return route.fulfill({status:404, body:'Missing'});
         });
-        if (transport === fault) await context.route('**/deployment-manifest.json', route => {
+        if (transport === '503') await context.route('**/deployment-manifest.json', route => {
           failures++;
-          return transport === '503' ? route.fulfill({status:503, body:'Unavailable'}) : route.abort('failed');
+          return route.fulfill({status:503, body:'Unavailable'});
         });
         await page.goto('/');
         await expect(page.locator('#status')).toContainText('Complete');
@@ -69,8 +72,10 @@ for (const [name, original, replacement, fault, output] of [
             constructor(url, options) {
               super(url,options);
               if (!new URL(url,document.baseURI).pathname.endsWith('/compiler-build-worker.js')) return;
+              const fallbacks = [];
               this.addEventListener('message', ({data}) => {
-                if (data.stats) window.lastBuild = {hashes:data.hashes,sizes:data.sizes,
+                if (data.phase?.startsWith('Optional compiler objects unavailable:')) fallbacks.push(data.phase);
+                if (data.stats) window.lastBuild = {fallbacks,hashes:data.hashes,sizes:data.sizes,
                   stats:data.stats,links:data.linkStats.calls,verificationReused:data.linkStats.verificationReused};
               });
             }
@@ -85,15 +90,24 @@ for (const [name, original, replacement, fault, output] of [
         const delivered = await Promise.all(deliveries);
         const hits = transport === 'healthy' && indexed;
         expect(result.stats.timings.map(t => t.entry)).toEqual(hits ? compiled : fullUnits);
+        expect(result.stats.objectHits).toBe(hits ? recipe.units.length - compiled.length : 0);
+        if (hits) expect(compiled).toHaveLength(2);
         expect(result.links).toEqual(Object.keys(recipe.reactors));
         const missingIndex = transport === 'missing-index' && indexed;
-        expect(failures).toBe(transport === fault || missingIndex ? 1 : 0);
+        expect(failures).toBe(transport === '503' || missingIndex ? 1 : 0);
+        expect(manifestStatuses).toEqual([transport === '503' ? 503 : 200]);
+        const reason = transport === '503' ? 'Compiler manifest HTTP 503' : missingIndex ? indexPath+' HTTP 404' : undefined;
+        expect(result.fallbacks).toEqual(reason ? ['Optional compiler objects unavailable: '+reason+'. Running full build.'] : []);
         const expectedPaths = hits ? [indexPath,...index.rows.filter(row => !readers.includes(row))
           .map(row => 'compiler/first-edit/'+row.hash+'.o')] : missingIndex ? [indexPath] : [];
         expect(delivered.map(row => row.path).sort()).toEqual(expectedPaths.sort());
         for (const asset of delivered) {
           expect(asset.status).toBe(missingIndex ? 404 : 200);
           if (!missingIndex) expect(asset.sha256).toBe(manifest.assets[asset.path]);
+        }
+        for (const reactor of result.links) {
+          expect(result.hashes[reactor]).toMatch(/^[0-9a-f]{64}$/);
+          expect(result.sizes[reactor]).toBeGreaterThan(0);
         }
         if (reference) {
           expect(result.hashes).toEqual(reference.hashes);
@@ -106,7 +120,7 @@ for (const [name, original, replacement, fault, output] of [
         await page.locator('#execute').click();
         await expect(page.locator('#execution-output')).toHaveJSProperty('textContent',output,{timeout:60000});
         await expect(page.locator('#llvm-output')).toHaveJSProperty('textContent',output,{timeout:60000});
-        const observation = {profile:info.project.name, name, transport, wallMs, failures,
+        const observation = {profile:info.project.name, name, transport, wallMs, failures, manifestStatuses,
           startupRequests:0, delivered, ...result, output};
         await info.attach(name+'-'+transport,{body:JSON.stringify(observation),contentType:'application/json'});
         if (hits && name === 'comment' && info.project.name === 'desktop') {
@@ -140,15 +154,23 @@ for (const [name, original, replacement, fault, output] of [
   });
 }
 
-test('shipped producer requires its manifest and consumers verify the advertised generator', async ({page, request}) => {
+test('shipped producer requires its manifest and consumers verify the advertised generator', async ({page, request}, info) => {
   const manifest = await (await request.get('/deployment-manifest.json')).json();
   await page.goto('/capabilities.json');
   for (const [mode, producing, expected] of [
     ['503',true,/Compiler manifest HTTP 503/],
     ['reject',true,/fetch/i],
+    ['reject',false,/Unknown function 'first_edit_missing'/],
     ['invalid',false,/Missing shipped LLVM digest/],
     ['mismatch',false,/SHA-256 mismatch loading .*tower-llvm/],
   ]) {
+    const optionalRequests = [], failedManifest = [];
+    const observeRequest = req => { if (req.url().includes(optional)) optionalRequests.push(req.url()); };
+    const observeFailure = req => {
+      if (new URL(req.url()).pathname === '/deployment-manifest.json') failedManifest.push(req.failure().errorText);
+    };
+    page.context().on('request',observeRequest);
+    page.context().on('requestfailed',observeFailure);
     const routeManifest = route => {
       if (mode === '503') return route.fulfill({status:503,body:'Unavailable'});
       if (mode === 'reject') return route.abort('failed');
@@ -156,19 +178,38 @@ test('shipped producer requires its manifest and consumers verify the advertised
         [indexPath]:'1'.repeat(64), 'tower-llvm.wasm.gz':mode === 'invalid' ? 'invalid' : '0'.repeat(64)}}});
     };
     await page.context().route('**/deployment-manifest.json',routeManifest);
-    const error = await page.evaluate(async ({producing,sourcePath}) => {
+    const result = await page.evaluate(async ({mode,producing,sourcePath}) => {
       const {files} = await (await fetch('./compiler/project.json')).json();
-      if (!producing) files.find(file => file.path === sourcePath).text += '\n// first edit';
+      if (!producing) {
+        // On a rejected fetch, a consumer must get far enough to diagnose its edited source.
+        files.find(file => file.path === sourcePath).text += mode === 'reject'
+          ? '\nfn first_edit_probe(): void { first_edit_missing(); }' : '\n// first edit';
+      }
+      const phases = [];
       const worker = new Worker('./compiler-build-worker.js',{type:'module'});
       try {
         return await new Promise((resolve,reject) => {
           worker.onerror = event => reject(new Error(event.message));
-          worker.onmessage = ({data}) => { if (!data.phase) resolve(data.error ?? 'Unexpected build success'); };
-          worker.postMessage({id:1, files, collectShipped:producing});
+          worker.onmessage = ({data}) => {
+            if (data.phase) phases.push(data.phase);
+            else resolve({error:data.error,phases});
+          };
+          worker.postMessage({id:1, files, buildWorkers:'1', collectShipped:producing});
         });
       } finally { worker.terminate(); }
-    },{producing,sourcePath});
-    expect(error).toMatch(expected);
+    },{mode,producing,sourcePath});
+    expect(result.error).toMatch(expected);
+    expect(optionalRequests).toEqual([]);
+    if (mode === 'reject') expect(failedManifest).toHaveLength(1);
+    if (!producing && mode === 'reject') {
+      expect(result.phases[0]).toMatch(/Optional compiler objects unavailable: .*fetch.*Running full build/i);
+      expect(result.phases.some(phase => phase.startsWith('Compiling '))).toBe(true);
+    }
+    await info.attach(mode+'-'+(producing ? 'producer' : 'consumer'),{
+      body:JSON.stringify({failedManifest,optionalRequests,...result}),contentType:'application/json',
+    });
+    page.context().off('request',observeRequest);
+    page.context().off('requestfailed',observeFailure);
     await page.context().unroute('**/deployment-manifest.json',routeManifest);
   }
 });

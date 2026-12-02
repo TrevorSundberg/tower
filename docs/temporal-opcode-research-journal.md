@@ -180787,3 +180787,89 @@ incorrect Wasm MIME each produced the expected assertion and exit 1 in all
 three source versions. The final fixture manifest and all asset digests were
 checked again. This changes the Node/Chromium verifier only. Native sanitizer
 coverage and other Jenkins stages belong to their respective assignments.
+
+### First-edit browser tests share a full-build control across transport assertions
+
+Assignment `6c28a9a6-c438-4b27-a4f8-61c91e685276`, from the distributed
+compiler manager. At `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90` the two
+editor tests made five first builds per profile. The retained host 10
+observations from `5a8891e9` showed that both cold XOR-to-OR builds compiled
+the same 25 entries, produced equal hashes and sizes for all three reactors
+and printed 7. A rejected manifest generated zero optional deliveries. A
+missing object index generated one. The earlier 111.6–112.6 and
+107.7–108.3 second ranges compared two compiler binaries with the old spec.
+
+In the served build worker, a rejected manifest fetch enters the fetch
+catch. HTTP 503 enters the non-OK response branch. Both report the optional
+failure, leave the asset map unset and load the installed builder through
+`getCompiler`. An index 404 happens later. The worker has already verified
+the advertised LLVM, loaded it, set link inputs and configured its modules.
+`boundedAsset` rejects the index response in `downloadSparedObjects`.
+That catch leaves the spared-object map unset. All three paths then select
+the ordinary unit list for compilation. The index failure still uses the
+verified generator and link inputs.
+
+| Entry point | Worker and browser observations checked |
+| --- | --- |
+| Comment edit, manifest 503 | One failed manifest, worker reports HTTP 503, no optional delivery, all units compile and all reactors link. The active interpreter and LLVM guest both print 4. |
+| Operation edit, index 404 | The manifest returns 200. Only the index is delivered, with status 404. The worker reports that path and status, compiles all units and links all reactors. Both guests print 7. |
+| Both healthy edits | Separate fresh editor contexts, zero startup object requests, HTTP 200 manifest, verified index plus 23 individually authenticated transfers. Only the interpreter and evaluation units compile. All three measured hash/size pairs match that edit's live cold control. |
+| Rejected manifest, direct consumer | The browser reports a failed manifest request. The real worker reports the fetch failure and starts a serial full build. On this recipe it dispatches the IDE and interpreter entries and returns the compiler's unknown-function diagnostic for the edited interpreter. No optional request occurs. |
+| Producer and digest controls | Packaging calls the real worker on the unedited release. Direct worker probes retain both fatal producer cases (503 and rejection) and both fatal consumer digest cases (malformed and mismatched). |
+| Desktop, later comment generations | Generation 2 recompiles and links. Generation 3 admits the same generator, returns 25 hits, zero workers, no unit timings and no links, reuses verification and preserves the hashes. |
+
+The rejected-fetch consumer edits only the in-memory interpreter source.
+Its expected diagnostic distinguishes compilation from an early worker
+exit. The completed XOR-to-OR guest and its independent full-build oracle
+remain in the editor test. Each first rebuild still launches its own
+coordinator in a fresh context. Observed first-generation unit dispatches
+per profile fall from 79 (25 + 2 + 25 + 25 + 2) to 54 (25 + 2 + 25 + 2),
+plus two dispatched by the new diagnostic probe. The packager and compiler
+sources are identical in both arms.
+
+**Matched runs.** The input archive (SHA-256 `5628288d…119ec71`) and all
+eight required members matched their receipts. Both arms served the same
+186 verified assets from Pages `9cdf1b716b9e6d0ca683aea7b6ee2140a9428d84`
+with the supplied `cd60680a` LLVM generator (`b8ef6143…1acc8ac`) and its
+index (`492faa0d…8e46c2`). Both used the same warm filesystem, 934-file
+recipe, loopback server, locked Playwright 1.65.1, Chromium 159.0.8154.6
+and Node v24.22.3. Host 4 had one i7-11700KF (8 cores/16 threads), CPUs
+0–15, a 7.68 CPU quota and an 80,060,874,752-byte memory limit on x86-64
+Linux 7.0.0-42. Both timing locks covered one runner at a time. The CLI was
+`TOWER_REQUIRE_BACKENDS=1 playwright test --shuffle=26 --workers=2 --reporter=json compiler-first-edit.spec.mjs`.
+Desktop Chrome (1440×1000) and Pixel 7 Chromium emulation (393×851) each
+had three registrations. The editor requested four build workers. The worker
+used four on full builds and two on indexed builds. The direct consumer
+probe used one.
+
+| Order | Suite seconds | User + system CPU seconds | Max process RSS KiB | Peak sampled family RSS KiB |
+| --- | ---: | ---: | ---: | ---: |
+| Control 1 | 228.075 | 1339.81 + 112.90 | 2,565,416 | 7,097,304 |
+| Candidate 1 | 170.046 | 962.96 + 86.32 | 2,656,732 | 7,464,180 |
+| Candidate 2 | 170.471 | 970.96 + 84.04 | 2,669,232 | 7,331,800 |
+| Control 2 | 214.660 | 1246.56 + 109.51 | 2,599,584 | 7,313,988 |
+
+Each run passed six cases with zero skips, unexpected results or retries.
+Mean wall time fell from 221.37 to 170.26 seconds (51.11 seconds, 23.1%).
+The two individual savings were 58.03 and 44.19 seconds. Total CPU fell
+25.1%. Peak memory did not improve. Family RSS samples sum process RSS
+every 0.5 seconds and can count shared pages more than once. The two
+controls differed by 13.41 seconds. The measured workload includes intact
+desktop and mobile registrations, independently of PR 40.
+
+All 36 first-build observations across the four runs matched the retained
+candidate-generator results on all three sizes and digests, unit and delivery
+counts and guest output. Comment sizes in tower/llvm/cross order were
+1,781,784 / 35,589,668 / 56,741,313 bytes. XOR-to-OR sizes were 1,781,775 /
+35,589,656 / 56,741,301. The evidence packet contains the full Playwright
+reports, per-transfer bytes and SHA-256, worker messages, all three reactor
+digests, commands and resource traces. The historical digests appear only
+in this evidence comparison. The regression generates both reference results
+on each run. This is an end-to-end browser test measurement. Native
+sanitizers and compiler allocation instrumentation do not cover these
+Playwright transport assertions.
+
+After timing, the ordinary release collector ran against a separate copy
+of the overlay. It successfully published a 25-row object set to its local
+staging directory. A recursive byte comparison matched the regenerated
+index and all 25 objects to the supplied index and release payloads.
