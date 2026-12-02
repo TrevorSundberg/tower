@@ -1,21 +1,20 @@
 import { outputText } from './output-text.mjs';
-import {selectDocument, revealDiagnostics, savedProject} from './project-helpers.mjs';
+import {openIncrement, selectDocument, revealDiagnostics, savedProject} from './project-helpers.mjs';
 import { test, expect } from '@playwright/test';
 const withEmit = foundation => foundation + "\nparse Statement |= 'emit' $value:CoreOperand ';' => replace { print($value); };";
-async function setSource(page, text) {
-  await page.locator('#editor').click({ position: { x: 80, y: 20 } });
-  await page.getByRole('textbox', { name: 'Tower source' }).press('ControlOrMeta+a');
+async function setSource(page, text, touch = false) {
+  const editor = page.locator('#editor');
+  const position = { x: 80, y: 20 };
+  const source = page.getByRole('textbox', { name: 'Tower source' });
+  if (touch) {
+    await editor.tap({ position });
+    await expect(source).toBeFocused();
+  } else await editor.click({ position });
+  await source.press('ControlOrMeta+a');
   await page.keyboard.insertText(text);
   await revealDiagnostics(page);
 }
 const program = statements => 'import foundation;\n' + statements;
-async function openIncrement(page) {
-  await page.goto('/');
-  await expect(page.locator('#status')).toContainText('Complete');
-  await page.locator('#project-kind').selectOption('example:increment');
-  await expect(page.locator('#filename')).toHaveText('increment.tower');
-  await expect(page.locator('#file-tree button[data-path=".tower/foundation.tower"]')).toBeVisible();
-}
 async function openFoundation(page) {
   await page.locator('#file-tree button[data-path=".tower/foundation.tower"]').click();
   await expect(page.locator('#filename')).toHaveText('foundation.tower');
@@ -25,7 +24,7 @@ async function expectOutput(page, value) {
   for (const id of ['execution-output', 'fast-output', 'llvm-output'])
     await expect(page.locator('#' + id)).toHaveJSProperty('textContent', value);
 }
-test('editing the shared foundation changes parsing, highlights and both runners, and persists', async ({ page, request }, info) => {
+test('editing the shared foundation changes parsing, highlights and both runners, and persists', async ({ page, request, isMobile }, info) => {
   test.setTimeout(60000); // Several cold compiler loads plus a page reload.
   const foundation = await (await request.get('/foundation.tower')).text();
   await openIncrement(page);
@@ -34,7 +33,7 @@ test('editing the shared foundation changes parsing, highlights and both runners
   await expect(page.locator('#rules')).toContainText('CoreFunction');
   await expect(page.locator('#execute')).toBeEnabled();
   const edited = withEmit(foundation + '\n[identifier] token Identifier = /[A-Za-z_][A-Za-z0-9_-]*/;');
-  await setSource(page, edited);
+  await setSource(page, edited, isMobile);
   await expect(page.locator('#status')).toContainText('Complete');
   await page.getByRole('tab', { name: 'Active grammar' }).click();
   await expect(page.locator('#rules')).toContainText("'emit'");
@@ -59,7 +58,7 @@ test('editing the shared foundation changes parsing, highlights and both runners
   await expectOutput(page, '7\n');
 });
 
-test('source and foundation keep independent undo histories', async ({ page, request }) => {
+test('source and foundation undo independently and a broken definition clears output until restored', async ({ page, request }) => {
   const foundation = await (await request.get('/foundation.tower')).text();
   await openIncrement(page);
   await setSource(page, program('print(42);'));
@@ -80,13 +79,9 @@ test('source and foundation keep independent undo histories', async ({ page, req
   await expect(page.locator('#rules')).toContainText('CoreCall');
   await selectDocument(page, 'increment.tower');
   await expectOutput(page, '42\n');
-});
 
-test('invalid foundation stays editable and cannot silently run with stale definitions', async ({ page, request }) => {
-  const foundation = await (await request.get('/foundation.tower')).text();
-  await openIncrement(page);
-  await setSource(page, program('print(9);'));
-  await expectOutput(page, '9\n');
+  // Both undos restored the stock grammar and a running guest. Break that
+  // same grammar and verify the editor clears all three previous results.
   await openFoundation(page);
   const broken = foundation + '\ntoken Broken = /a*/;';
   await setSource(page, broken);
@@ -101,7 +96,7 @@ test('invalid foundation stays editable and cannot silently run with stale defin
   await expect.poll(() => outputText(page, 'editor')).toBe(foundation);
   await expect(page.locator('#status')).toContainText('Complete');
   await selectDocument(page, 'increment.tower');
-  await expectOutput(page, '9\n');
+  await expectOutput(page, '42\n');
 });
 
 test('a backend mismatch is reported automatically and does not survive an edit', async ({ page }) => {
