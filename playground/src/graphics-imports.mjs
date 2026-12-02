@@ -74,7 +74,8 @@ export async function openGraphics(compiledShaders) {
     return object;
   }
   try {
-    for (const {path,wgsl,varyings} of compiledShaders) {
+    for (const {path,wgsl,varyings,symbol,copyBytes} of compiledShaders) {
+      if (symbol && copyBytes) continue;
       device.pushErrorScope('validation');
       let module, error;
       try { module = device.createShaderModule({label:path, code:wgsl}); }
@@ -297,6 +298,27 @@ export async function openGraphics(compiledShaders) {
       inspect(buf, (bytes,frame) => { frame.count = new DataView(bytes.buffer).getUint32(offset,true); });
     }),
   };
+  for (const {symbol,path,wgsl,copyBytes} of compiledShaders) {
+    if (!symbol) continue;
+    if (copyBytes) {
+      const code = new TextEncoder().encode(wgsl);
+      imports['tower_shader_' + symbol] = (ctx, pointer, capacity) => {
+        const size = integer(capacity);
+        if (size) {
+          if (size < code.length) throw Error('Shader code exceeds guest buffer');
+          bytes(ctx,pointer,code.length).set(code);
+        }
+        return code.length;
+      };
+      continue;
+    }
+    const asset = shaders.get(path);
+    imports['tower_shader_' + symbol] = raw(frame => {
+      if (!framePointer || Number(frame) !== Number(frameHandle)) throw Error('Invalid graphics import frame');
+      if (asset.error) throw Error(asset.error);
+      return handle(asset.module);
+    });
+  }
   return {imports, async finish(success) {
     try {
       if (pending.size) await Promise.all(pending);
@@ -319,6 +341,8 @@ export async function openGraphics(compiledShaders) {
       }
       if (!bitmap) return {summary:'Compute submission complete'};
       const frame = {bitmap, summary:presented.count + ' vertices · ' + bitmap.width + ' × ' + bitmap.height};
+      if (compiledShaders.length && compiledShaders.every(s => s.artifact))
+        frame.shaderModules = compiledShaders.map(s => s.artifact);
       bitmap = null;
       return frame;
     } finally {

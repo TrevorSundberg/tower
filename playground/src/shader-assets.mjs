@@ -1,7 +1,7 @@
 import {loadLLVM} from './llvm-host.mjs';
-import {fetchBytes} from './fetch-bytes.mjs';
+import {fetchBytes, sha256} from './fetch-bytes.mjs';
 import {byteOffsets} from './offsets.mjs';
-import {shaderTarget, verifiedShaderModules} from './shader-package.mjs';
+import {shaderTarget, packageShaderModule, verifiedShaderModules} from './shader-package.mjs';
 import {sourceLocation} from './source-location.mjs';
 
 const suffix = '.shader.json';
@@ -15,15 +15,33 @@ export function requireTowerShaderSources(files) {
   }
 }
 
-export async function projectShaderCompiler({compiler, files, builtins, entry, library}) {
+export async function projectShaderCompiler({compiler, files, builtins, entry, library, shaderPackage}) {
   const bytes = compiler?.llvm ?? await fetchBytes('./tower-llvm.wasm.gz');
   const backend = await loadLLVM(bytes, undefined, builtins.foundation, undefined, builtins.bedrock,
     {tower:builtins.tower, builtins});
   backend.configureModules({files, builtins, entry, library, replaceBuiltins:true});
+  if (shaderPackage?.imports) backend.compilerSha256 = bytes instanceof WebAssembly.Module
+    ? compiler.llvmSha256 : await sha256(bytes);
   return backend;
 }
 
-export function shaderRequests(files) {
+export function shaderRequests(files, descriptor) {
+  if (descriptor?.imports || descriptor?.profile === 'webidl-graphics-imports-v1') {
+    if (descriptor.profile !== 'webidl-graphics-imports-v1') throw Error('Unsupported graphics import profile');
+    if (descriptor.importAbi !== undefined && descriptor.importAbi !== 'copy-bytes')
+      throw Error('Unsupported graphics import ABI');
+    if (descriptor.target && JSON.stringify(descriptor.target) !== JSON.stringify(shaderTarget))
+      throw Error('Graphics imports require the browser WebGPU WGSL target');
+    if (!Array.isArray(descriptor.imports) || !descriptor.imports.length) throw Error('Missing graphics imports');
+    const names = new Set();
+    return descriptor.imports.map(({source, symbol, stage}) => {
+      if (!files.some(f => f.path === source && f.path.endsWith('.tower')) ||
+          typeof symbol !== 'string' || !/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(symbol) || names.has(symbol) ||
+          !['vertex','fragment'].includes(stage)) throw Error('Invalid graphics declaration in ' + source);
+      names.add(symbol);
+      return {path:'tower_shader_' + symbol, stages:[{source, symbol, stage, deviceEntry:'main'}]};
+    });
+  }
   return files.filter(file => file.path.endsWith(suffix)).map(manifest => {
     const path = manifest.path.slice(0, -suffix.length) + '.wgsl';
     let descriptor;
@@ -63,13 +81,26 @@ export function shaderRequests(files) {
 }
 
 export async function resolveShaderAssets(project, backend) {
-  const requests = shaderRequests(project.files);
+  const requests = shaderRequests(project.files, project.shaderPackage);
   if (!requests.length) return [];
-  return await verifiedShaderModules(project, requests) ??
-    compileShaderAssets(backend ?? await projectShaderCompiler(project), project, requests);
+  const verified = await verifiedShaderModules(project, requests, Boolean(project.shaderPackage?.imports));
+  const modules = [];
+  for (const [i, request] of requests.entries()) {
+    if (verified?.[i]) modules.push(verified[i]);
+    else {
+      backend ??= await projectShaderCompiler(project);
+      const [output] = compileShaderAssets(backend, project, [request]);
+      if (output.symbol && backend.compilerSha256)
+        output.artifact = await packageShaderModule(project, backend.compilerSha256, request, output);
+      modules.push(output);
+    }
+  }
+  if (project.shaderPackage?.importAbi === 'copy-bytes')
+    for (const module of modules) module.copyBytes = true;
+  return modules;
 }
 
-export function compileShaderAssets(backend, project, requests = shaderRequests(project.files)) {
+export function compileShaderAssets(backend, project, requests = shaderRequests(project.files, project.shaderPackage)) {
   const {files, builtins, entry} = project;
   const byPath = new Map(files.map(file => [file.path, file]));
   const generated = [];
@@ -80,7 +111,7 @@ export function compileShaderAssets(backend, project, requests = shaderRequests(
         const input = byPath.get(spec.source);
         const {deviceEntry} = spec;
         backend.configureModules({entry:input.path});
-        const identity = spec.stage + ' ' + spec.entry + ' → ' + path + '/' + deviceEntry;
+        const identity = spec.stage + ' ' + (spec.symbol ?? spec.entry) + ' → ' + path + '/' + deviceEntry;
         let result;
         try { result = backend.compileShader(input.text, spec); }
         catch (error) { throw Error(input.path + ' (' + identity + '): ' + error.message); }
@@ -95,7 +126,9 @@ export function compileShaderAssets(backend, project, requests = shaderRequests(
         parts.push(result.wgsl);
         if (result.varying !== undefined) varyings.push([deviceEntry,result.varying]);
       }
-      generated.push({path, wgsl:parts.join('\n'), ...(varyings.length && {varyings})});
+      const symbol = stages[0].symbol;
+      const reads = symbol && [...new Set([stages[0].source, ...backend.dependencies()])].filter(p => byPath.has(p)).sort();
+      generated.push({path, ...(symbol && {symbol, reads}), wgsl:parts.join('\n'), ...(varyings.length && {varyings})});
     }
   } finally { backend.configureModules({entry}); }
   return generated;

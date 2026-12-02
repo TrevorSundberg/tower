@@ -92,7 +92,7 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
         return new Uint8Array(e.memory.buffer, e.backend_reactor_bytes(link), e.backend_reactor_size(link)).slice();
       } finally { e.backend_link_close(link); }
     },
-    compileShader(source, {entry, stage, deviceEntry = 'main', binding = 0, flipY = true, workgroupSize, indexedStorage}) {
+    compileShader(source, {symbol, entry = symbol, stage, deviceEntry = 'main', binding = 0, flipY = true, workgroupSize, indexedStorage}) {
       if (!e.tw_llvm_wgsl) throw Error('Selected compiler has no checked WGSL target');
       const explicit = workgroupSize !== undefined;
       if (explicit && (stage !== 'compute' || !Array.isArray(workgroupSize) || workgroupSize.length !== 3 ||
@@ -103,7 +103,9 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
           n => Number.isInteger(n) && n >= 0 && n <= 0xffffffff)))
         throw Error('Invalid indexed storage descriptor');
       if (indexed && !e.tw_llvm_wgsl_indexed) throw Error('Selected compiler lacks indexed word storage support');
-      const emit = indexed ? e.tw_llvm_wgsl_indexed : explicit ? e.tw_llvm_wgsl_grid : e.tw_llvm_wgsl;
+      if (symbol && (explicit || indexed || stage === 'compute' || !e.tw_llvm_graphics_symbol))
+        throw Error('Selected compiler lacks the requested graphics declaration profile');
+      const emit = symbol ? e.tw_llvm_graphics_symbol : indexed ? e.tw_llvm_wgsl_indexed : explicit ? e.tw_llvm_wgsl_grid : e.tw_llvm_wgsl;
       if (!emit) throw Error('Selected compiler lacks explicit compute workgroup size support');
       const stages = ['compute', 'fragment', 'vertex'];
       if (!stages.includes(stage) || typeof entry !== 'string' || !entry.length || entry.includes('\0') ||

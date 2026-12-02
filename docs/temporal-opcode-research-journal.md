@@ -186151,3 +186151,184 @@ browser observer and image capture. For the new path the trace shows one
 view group, two pass binds, two uploads, two readback copies and one queue
 submission for the pair. The base lacks this operation for a matched storage
 timing comparison.
+### Imported graphics stages in the stock Perspective triangle
+
+Rendering assignment `da06869e-2f99-4497-91e9-9aae3c8d8c37` on host 12 started from Tower `d50355bed7ea0686f446a2bcf8e2e59f40221860`. Both supplied archives passed their manifest SHA-256 and internal SHA256SUMS checks. The graphics archive (`a08c5ef5fd8a2dcc60c2e96e4eba7c78db5c58f0c8ae24e6430d1316abda86fb`) qualifies the static PR 15 guest at `30bbf84e27c393109dc0f363b999967112902941`, reported at `8a2d0fa8265951742dfc6cf3f6e5d7d24f20a265`. It supplied the full 64×32 CPU images and three emitted WGSL references. The compute archive (`d0404443c2c254f140c4dbf43de1f65214b26178f08e661c986abaef7812dd5f`) qualifies selector evaluation and saved-project receipts at `e87cefbe2a73b0b23530ac9b55a0a6bdeeae49e0`. Those runs covered a static graphics page and a saved compute project respectively. PR 13's compute fixture checksum is on `5d3b2b40d221e247a3d6d9bb9e70c8162b7ddf22`.
+
+The catalog builds the application with two ordinary Tower selector modules and the editable native stage sources. The checked function value returned by each selector determines the WGSL producer input. The graphics worker binds its compiled device module to the matching guest import. Its extent is the compiler's complete WGSL string. The application supplies the frame, entry points, streams and draw through the shared GPU interface. The browser has one WebIDL/WebGPU shader target across its application execution modes. Each per-stage receipt includes the selector request, compiler, all library inputs, ordered project namespace and actual project files read by the shader frontend. The deployed receipt authenticates the byte digest. A saved ZIP can supply bytes for comparison and carries the most recently presented modules. Native samples keep their checked sources and existing installation layout.
+
+An initial catalog using a separate guest binding module drew both frames. Moving each binding beside its selector also made the editable shader a normal import of the application. An invalid pointer return then failed during ordinary frontend checking. The editor's source diagnostic selected `smooth_fragment.tower:5:12`, while the graphics output showed the type error without a stage-loader prefix. The regression checks both the source location and the retained canvas pixels.
+
+The archive migration control exposed a stale package. Replacing a stock project's files with a historical snapshot left the current selector requests on the migrated sidecar project. Execute looked for a selector absent from that snapshot. Migration now discards the previous derived shader package only after the replacement file list passes validation. A separate legacy resource supplies the pinned migration inputs. Fresh projects contain five Tower files.
+
+**Qualification at `0be2b089f1b7424bab0eacc0fc11c7fb2d862648`.** The normal candidate catalog selected **Perspective triangle** at the Playground root. Chromium Headless Shell 159.0.8154.6 ran Graph, Fast and Wasm on one nonfallback NVIDIA Lovelace device on host 12, an RTX 4070 Ti (PCI 10de:2782, driver 595.99.02). The browser exposed vendor and architecture and left its PCI and description fields blank. Desktop and Pixel 7 emulation used the same hardware. Each observed pipeline used `main` in the vertex module and `main` in the fragment module, submitted once and completed once. Screenshots were compared over all 8,192 RGBA bytes.
+
+| Normal editor action | Compiled selectors per backend | Result |
+| --- | --- | --- |
+| Open stock and Execute | None | CPU frame SHA-256 `c621b24236234dcfdc2edc82d40b107ad6b60cace7b3491d085113b98788f23d` |
+| Change the second vertex input to 0.75, Execute, undo and Execute | Stock stage outputs remain applicable | Both 64×32 frames matched the existing vertex-input reference. |
+| Change the fragment return to `*input * 0.75` and Execute | `color` | CPU frame SHA-256 `39431a20defe4e82485544e3a593aa4a3b2077ea3b613c8a942aea57b8363810` |
+| Save, edit the return to `input` and Execute | Application checker rejected the source | Expected f32, got f32*. Error button at `smooth_fragment.tower:5:12`, zero submissions, all edited pixels retained. |
+| Restore the original return and Execute | `color` | Original CPU frame |
+| Open the downloaded edited ZIP and Execute | `color` | Edited CPU frame. The vertex retained its trusted stock receipt. |
+
+The selectors' emitted WGSL matched the independent PR 15 payloads. Vertex SHA-256 was `b31f59f4ceb2839d59506b40b34e30190cb45e19bafd934e9a3e9a4a7f233928`, original fragment `d47e92985235193a828d473f32bbc431473ff6f0f7a03233d89a42bfaba5cda1`, edited fragment `3b5fc4346ceba9a36499a62520bd64f5bed4840e16f421868b8087cda2287c2b`. The app and four stage/selector sources in the saved ZIP matched the stock files with just the requested fragment edit. The test recomputed the two source hashes and receipt keys and compared packed WGSL with the two modules actually bound to the real render pipeline.
+
+The candidate reused Graph `cbdb906b7ee3f58302fdf7f89afdc59cd848fddc2b25fb8ea4b4bff185986ea6` and the qualifying first-edit inputs from Pages candidate `9103ddd576c7b532d45b15d5f83352e05dbc79f3`. Its LLVM generator `91b7ce84d5e142b2a97f9d82df43dc79e7722daa6dea37132f74b8f4b6ae5421` rebuilt backend-wasm from the changed worker and checked symbol sources. The linked candidate LLVM SHA-256 was `0d8efcfdbac3c66e35368ca613b7c90e2e4b599d1b33efd5dc590ab34a83b61e`. We regenerated the script image, ran `playground/scripts/build.mjs`, its release `packageShaders` function and the Tower manifest packager on the worker. The final typed catalog packager reproduced the entire tested asset manifest byte for byte, SHA-256 `a2a3894d98f2c586df84412ecf027371f809a36cf997d7617a5f708c3b765495`. This was a worker candidate with retained target packs. Compiler-distribution/cache qualification and hosted publication are separate jobs.
+
+With the candidate served at `TOWER_TEST_URL`, the browser command from `playground` was:
+
+```sh
+./node_modules/.bin/playwright test graphics-projects.spec.mjs \
+  --grep 'perspective edit reproduces|reload migrates stock shaders|frozen WebGPU modules|perspective project reports adapter refusal' \
+  --project desktop --project mobile --workers 1
+```
+
+All eight browser cases passed. With `TOWER_TEST_WASM` and `TOWER_PLAYGROUND_ASSET_PACKAGER` set to the tested files, `node --test playground/tests/build-packaging.test.mjs playground/tests/projects.test.mjs playground/tests/shader-grid.test.mjs` passed 14 cases. The native CLI from the checksummed `tower-linux-x64-0323b8ae` archive used `--providers scaffolding/library/graphics/providers/catalog.tower --target wasm32-unknown-unknown --webidl --emit shader` on both selectors. Its existing platform attribute selected the browser provider. Its WGSL matched the candidate byte for byte. The browser reactor has an explicit WebIDL target profile and does not evaluate arbitrary native provider catalogs. Native `make -f scaffolding/examples/native_gpu_indirect/Makefile check-resident` passed the Vulkan logical-asset control, resident draw and all five refusal cases on that PCI device. The native pixel checker accepted both supplied frames including the perspective-versus-affine probes. The PR 13 manifest matched all 12 files. No physical mobile, Metal or D3D12 run was performed for this browser change.
+
+A serial compiler comparison pinned Node 24.22.3 to CPU 2 on the Ryzen 5 5600X under the host timing lock. Four fresh processes ran direct, selector, selector, direct, each emitting the same three checked WGSL files six times on one live reactor. The direct arm used the parent generator and the defining export, with the same selector module, inputs and stage as the candidate. First vertex medians were 197.98 and 198.46 ms wall. Second invocation medians were 36.70 and 36.23 ms. Over the subsequent five calls per process, median wall/CPU ms were 31.01/31.03 and 34.12/34.13 for vertex, 17.78/17.78 and 17.41/17.42 for original fragment, and 17.50/17.69 and 17.42/17.43 for edited fragment. Second edited calls took 17.06 and 17.42 ms. The two vertex warm ranges overlapped. Peak process RSS was 225,460 and 226,100 KiB. Wasm memory remained 32 MiB at every measured boundary. These compiler calls are synchronous, single-worker requests. They supply neither GPU timings nor a multicore scaling result.
+
+LLVM 19 bounds checking on the backend-wasm unit produced identical output for all three selector requests. Clang rejected address and thread sanitizers for wasm32-unknown-unknown. Compiling existing Tower IR with the undefined-behavior flag produced no UBSan hooks. The native catalog serializer ran with ASan, leak checking and LLVM bounds checks and emitted the two expected imports. Its TSan binary linked with the matching LLVM runtime but exited 139 at startup when the container refused the personality change to disable ASLR. The earlier attempts with the system TSan library failed to link its memory intrinsics. No TSan execution verdict is available.
+
+**Repository import-path audit after resumption.** At PR head `9938decf879ef87656bbf4556e49361a2a8b524b`, the catalog's flattening of the source paths made the selectors siblings of the app in the editor. On disk, the app was in a different directory. The repository-wide import audit stopped at `owned_paths_test.tower` byte 1552 on `examples/playground_perspective/main.tower`. Moving that exact app source into `examples/shader_vertex_color/main.tower` makes both source layouts agree. Rebuilding with the ordinary catalog packager produced the identical entire deployment manifest, SHA-256 `a2a3894d98f2c586df84412ecf027371f809a36cf997d7617a5f708c3b765495`. All 16 cases passed in the previous focused Node command with `playground/tests/module-path-names.test.mjs` added. The native registry for the audit was generated with the repository's foreign tool and LLVM 19 config definitions. The presentation-only control also passed stock, edited and ZIP-reopened Execute with shader invocation counts of zero, one and one. Each run created two modules, submitted once and reproduced the complete CPU frame.
+
+### Bound vertex colors from imported Tower functions in the stock Playground
+
+Rendering assignment `db734bce-7aa3-4888-a8a4-644ecab1d8ed`, Linux host 2.
+[PR 63](https://github.com/TrevorSundberg/tower/pull/63) starts at
+`c42c6cf4feef9d5e31d687b5c16eabfcdc84de90` and integrates the published
+[Perspective catalog dependency](https://github.com/TrevorSundberg/tower/pull/34)
+at `93e4913ccc11c2fb09ec5fbba07c0406e0c5e656`. The bound source and
+catalog are in `123ca3a1b900abd630ac3cfcb921d90e66549a48`. The retirement
+test uses the new catalog entry path at `413071a3b92ddf54301fa4b696221193af31b7e5`.
+
+Choose **Bound vertex colors** and **Execute**. The five project files retain
+their checkout-relative paths under `scaffolding/examples`. The vertex
+selector returns `vertex(x: i16, y: i16, color: u32, position: ClipPosition*): u32`
+from `shader_vertex_color/vertex.tower`. The fragment selector returns
+`pixel(flat: u32*): u32` from `shader_indirect/shaders/flat_fragment.tower`.
+The two stream strides are four bytes, with sint16x2 at location 0 and uint32
+at location 1. Both WGSL entry points are `main`. A flat u32 at location 0
+links the stages. The GPU still copies the color stream and draws six vertices
+against the original opaque clear.
+
+The catalog's `copy-bytes` import ABI applies to both selected functions.
+The application queries each length, allocates that many bytes, copies the
+entire artifact and calls the existing WebGPU module constructor with pointer
+and length. It releases the allocation after the synchronous WebIDL copy.
+A short capacity fails before submission. The stock vertex and fragment are
+504 and 204 bytes, SHA-256 `23e82151abd9d759e25c205f3815ac751ed8ef0b37b1f502059ca7a872fd6b75`
+and `7b515d0643b7f06b4595e1ad7cd036e1ec4820e2dd1a821f535f775a8c52d347`.
+The default graphics import ABI still delivers the frame-owned shader handle.
+Legacy WGSL migration verifies the old replacement-stage digest. An installed
+unmodified stage-JSON example upgrades by its ordered source hash. Edited
+sources and previously exported projects retain their own bindings.
+
+**Inputs and build.** Both incoming archives matched their receipts and
+internal checksum lists. The resident pair (PR 15 at `8a2d0fa8`, archive
+`a08c5ef5fd8a2dcc60c2e96e4eba7c78db5c58f0c8ae24e6430d1316abda86fb`)
+contains perspective reference images. The saved compute archive
+(`3568ccf7a3209495e17f49e33dc3658f87cb749a9fe7b9b3e9fdea3306881a45`)
+provides the matched PR 8 candidate at `e87cefbe`. Its report head was
+`48082f2a`. Restore that candidate against Pages `9cdf1b71` with the
+archive's `restore-candidate.sh`. The evidence replay recompiles
+`backend-wasm.o` and `backend-native.o` from the current
+`host/llvm_worker.tower` using generator SHA-256
+`03c26c6973f80488e8a169500024afef5c8dc8bfe2ed7a64617d7527c78b52f4`.
+All other common compiler project sources matched the restored recipe.
+Reusing the old cross export list failed first-edit verification. Relinking
+both reactors with the graphics-symbol export produced installed LLVM
+`7caf7b7bb52e3e3563ffb297b19611c17468746a38fb2226deade38355772ac8` and
+cross `221532feef11bb092591ce9405c8f48869db92821b27e445adc41af648b7d1fd`.
+The installed Graph is `cbdb906b7ee3f58302fdf7f89afdc59cd848fddc2b25fb8ea4b4bff185986ea6`.
+The build regenerated the script image, all 25 first-edit objects, the stock
+shader packages and the asset manifest. Both browser-linked backend reactors
+from the first-edit check reproduced the installed hashes. All 191 served
+resources matched the local verifier. Candidate manifest SHA-256 is
+`acd929f1fd1119c73244f6a73b0da22179cab788f4c166971c2e35eadb49a40a`.
+
+**Pixel and lifetime checks.** Chromium Headless Shell 159.0.8154.6 ran the
+desktop and Pixel 7 emulation profiles on the same NVIDIA RTX 5060 Ti,
+PCI 10de:2d04, driver 590.48.01. The actual canvas devices reported NVIDIA
+Blackwell and fallback false. Chromium reported that PCI device through ANGLE
+Vulkan 1.4.325. The first headless run returned no adapter until Debian
+`libegl1` was available to the NVIDIA ICD. Each accepted Graph, Fast and Wasm
+draw submitted once, completed once and returned an 8,192-byte RGBA image.
+Each backend bitmap and the presented image matched the corresponding reference.
+
+| Execute | Shader compiler calls per backend | Full 64×32 frame SHA-256 |
+| --- | --- | --- |
+| Stock | 0 | `dbd33a51a2f6a24bea0dbbf5c6c1192dd4cb03f94a1a751d38bb8b8aa359272c` |
+| Swap the triangles | 0 | `7f2612ae3fee4edad654a581446daece2988e6a118bf4ee0f1e84016bbf05233` |
+| Return 16711935 from pixel | flat_fragment | `20ba6435cb948ac2251367e8a69a4158e3f7987aad5908c94dc034a9e3c53ad6` |
+| Return the pointer, then repair the expression | Invalid source retained magenta with zero submits. Repair compiled flat_fragment. | Stock after repair |
+| Set position.x to 0, then restore x | bound_vertex on each Execute | `ac79b5393b5ef7a9ba5f84a08e7c63e0faf228bfcc092f6d927fcf4fe50ae1d4`, then stock |
+| Shorten the guest copy capacity | Refused with zero submits | No replacement |
+| Open the exported magenta ZIP | flat_fragment | Original magenta edit |
+
+The stock colors are c50b39ff (160 pixels), 119bf5ff (192) and 112233ff
+(1,696). The existing CPU fixture `shader_vertex_color/webgpu/fixture.tower`
+(SHA-256 `6a021e56540b73bb8cce04610bbc56a080ca8d65c125de38cda91aa2fa55676f`)
+reproduced the independently recorded native frame hashes. Replacing the
+covered CPU pixels with opaque magenta and filling the whole image with clear
+supply the edit references. Source SHA-256 is
+`ef2b58ae47f8c9da3394d1b1f65cb13b23c94886fee2d029cef636b5a0c56cd1` for
+vertex and `cbb56ae09240593be0186ee8a76f1995cf4b2183f7298fca54c3f709951488c3` for pixel.
+
+With the local server URL, generated native registry, public asset packager
+and installed parser selected, the focused commands were:
+
+```sh
+node --test playground/tests/{module-path-names,projects,build-packaging,shader-grid}.test.mjs
+(cd playground && ./node_modules/.bin/playwright test graphics-projects.spec.mjs \
+  --grep 'bound vertex colors executes|stock bound-color draw|reload migrates stock shaders|frozen WebGPU modules|retired Bound frame|perspective edit reproduces|retired compute readback' \
+  --project desktop --project mobile --workers 1)
+node playground/scripts/verify-deployment.mjs "$TOWER_TEST_URL/"
+```
+
+All 16 Node cases passed. The first retirement replay expected the historical
+entry path. Correcting that assertion produced two passing desktop/mobile
+retirement runs. A fresh run of the complete selection passed all 14 cases
+in 3.0 minutes, with zero retries or skips. Native consumers still
+use the portable `playground_vertex_color/main.tower`. Their actual Make rules
+compiled bound and swapped Linux Vulkan guest IR, Metal arm64 guest IR and
+original/swapped/restored Windows D3D12 objects. The restored COFF object
+matched the original byte for byte. These were compile checks. Native GPU
+runs and physical mobile runs were outside this browser qualification.
+
+An initial guest imported the complete shader package reader. Graph presented
+the expected pixels, but Fast/Wasm rejected a Foundation character literal
+when recompiling the formatted dependency. The final guest uses the existing
+typed WebIDL byte-span call and imports just the GPU API and provider. The
+native catalog serializer emitted the same catalog under LLVM 19 bounds checks
+and ASan with leak detection. The TSan-instrumented serializer also ran to
+completion and emitted the same catalog. The browser runtime has ordinary
+Wasm memory checks. Native sanitizer results do not cover Chromium's device threads.
+
+**Cost on host 2.** A paired desktop trial used the same site and matching
+compiler with either the original named-asset project or the new imported
+project installed as the stock choice. Shader receipts were rebuilt for each
+catalog. Intel Core Ultra 9 285K, 24 logical cores, quota 11.52, Linux
+affinity 0–7, host timing locks held, one browser at a time with Graph/Fast/Wasm
+selected. Both arms passed a physical-device full-frame check before timed
+repeats. In legacy/imported/imported/legacy order, two fresh processes per
+arm each performed one first Execute and three repeats. Warm median
+Execute-to-matching-panes was 420.7 ms for the original and 477.6 ms for the
+imported stages (ranges 412.5–495.9 and 449.8–488.1). Every run reused
+precompiled stock code. The new path copied 708 shader bytes in two guest
+allocations and created two WebGPU modules per backend; the old constructor
+used one combined module. Both submitted one draw. The full four-Execute
+processes used 2.33/2.39 s user+system and 146748/146220 KiB peak RSS for
+the original, 2.42/2.37 s and 145512/147308 KiB for the imported project.
+This comparison includes application compilation, allocation, pipeline setup
+and editor scheduling. It does not isolate GPU duration.
+
+**Publication check.** The source tip initially entered Jenkins queue item 829.
+Rebase auto-merge was enabled on PR 63. The hosted build receipt during the
+worker run identified main `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90`,
+archive `93b341039b3f701c9e3acb82ffd7f37b17d5b8277ddc7fd8f5b05696e74731d2`.
+The verified candidate was served on host 2. Its PR gate and subsequent main
+deployment are separate from the worker's successful local checks. The handoff
+contains the installed manifest, compiler and catalog overlay against the
+supplied PR 8 archive, its full file checksums, the raw frames and both
+Chromium profiles' receipts.

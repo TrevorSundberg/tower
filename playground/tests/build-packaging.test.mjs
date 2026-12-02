@@ -9,6 +9,7 @@ import {createHash} from 'node:crypto';
 import {gunzipSync} from 'node:zlib';
 import {targets} from '../src/targets.mjs';
 import {fetchBytes} from '../src/fetch-bytes.mjs';
+import {refreshStockSources} from '../src/projects.mjs';
 
 const repository = fileURLToPath(new URL('../../', import.meta.url));
 const packager = process.env.TOWER_PLAYGROUND_ASSET_PACKAGER || path.join(execFileSync('bash',
@@ -114,11 +115,11 @@ test('deployment bundles remove stale backends, require complete packs and check
     const projectSources = {
       stdin:['stdin/main.tower'],
       base64:['base64/main.tower'],
-      gpu_perspective:['main.tower','vertex.shader.json','fragment.shader.json','../../smooth_vertex.tower','../../smooth_fragment.tower']
-        .map(name => 'shader_vertex_color/webgpu/perspective/' + name),
+      gpu_perspective:['main','perspective_vertex','perspective_fragment','smooth_vertex','smooth_fragment']
+        .map(name => 'shader_vertex_color/' + name + '.tower'),
       gpu_indirect:['playground_indirect/main.tower','playground_indirect/draw.shader.json',
         ...['count','flat_vertex','flat_fragment','triangle','draw_color'].map(name => 'shader_indirect/shaders/' + name + '.tower')],
-      gpu_vertex_color:['playground_vertex_color/main.tower','playground_vertex_color/draw.shader.json',
+      gpu_vertex_color:['playground_vertex_color/webgpu.tower','shader_vertex_color/bound_position.tower','shader_indirect/shaders/bound_color.tower',
         'shader_vertex_color/vertex.tower','shader_indirect/shaders/flat_fragment.tower'],
     };
     const compute = catalog.find(project => project.id === 'example:gpu_compute');
@@ -134,13 +135,28 @@ test('deployment bundles remove stale backends, require complete packs and check
         assert.match(project.files[0].text, /import library\.graphics\.gpu;/);
         assert.doesNotMatch(project.files[0].text, /webgpu_draw_|\.wgsl"/);
       }
+      assert.equal(project.files.length, sources.length, name + ' catalog file count');
       for (const [i, source] of sources.entries()) {
         const expected = await readFile(path.join(fixture, 'scaffolding/examples', source), 'utf8');
-        const file = i === 0 ? project.files[0] : project.files.find(file => file.path === path.basename(source));
-        assert.equal(file?.path, path.basename(source), name + ' project path');
+        const projectPath = name === 'gpu_vertex_color' ? source : path.basename(source);
+        const file = project.files[i];
+        assert.equal(file?.path, projectPath, name + ' project path');
         assert.equal(file?.text, expected, name + ' source ' + source);
       }
     }
+    const bound = catalog.find(p => p.id === 'example:gpu_vertex_color');
+    assert.equal(bound.shaderPackage.importAbi, 'copy-bytes');
+    const legacyFiles = [{path:'main.tower', text:await readFile(path.join(fixture,
+      'scaffolding/examples/playground_vertex_color/main.tower'), 'utf8')},
+      ...JSON.parse(await readFile(path.join(dist, 'legacy-bound-stages.json'))).map(([path,text]) => ({path,text}))];
+    const prior = {id:bound.id, files:legacyFiles, active:'flat_fragment.tower'};
+    const edited = structuredClone(prior);
+    edited.files[0].text += '\n// personal edit';
+    assert.equal(await refreshStockSources(edited, bound.files, bound.shaderPackage), false);
+    assert.equal(await refreshStockSources(prior, bound.files, bound.shaderPackage), true);
+    assert.deepEqual(prior.files, bound.files);
+    assert.deepEqual(prior.shaderPackage, bound.shaderPackage);
+    assert.equal(prior.active, 'shader_indirect/shaders/flat_fragment.tower');
     assert.ok(!ids.includes('tower:compiler'), 'the compiler project comes from its own recipe');
     t.diagnostic(`Verified ${ids.length} catalog examples`);
     const retired = ['temporal_receipt/index.html', 'byte_inspector/index.html',

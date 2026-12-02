@@ -1,0 +1,7 @@
+import tower;
+import library.graphics.gpu;
+import smooth_fragment as shader;
+
+export fn color(): decltype(shader.pixel) { return shader.pixel; }
+
+extern fn tower_shader_color(frame: GpuFrame*): GpuShader*;
