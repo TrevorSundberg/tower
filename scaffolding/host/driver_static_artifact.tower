@@ -95,7 +95,11 @@ fn driver_shader_artifact(request: DriverRequest*, program: SemanticProgram*, se
         driver_error(": ", error);
         return "Cannot lower the requested entry under the requested Vulkan shader profile";
     }
-    if stage != WordShaderStage.Compute && (!(graphics.position_only || packaged && graphics.flat_rgb) || graphics.uniform || graphics.image || graphics.storage || graphics.sampled) {
+    if packaged && (graphics.uniform || graphics.image || graphics.storage || graphics.sampled
+        || !(graphics.position_only || graphics.flat_rgb)) {
+        return "Linked graphics package requires a resource-free position or flat RGB stage";
+    }
+    if !packaged && stage != WordShaderStage.Compute && (!graphics.position_only || graphics.image || graphics.storage || graphics.sampled) {
         return "Color target artifact requires a position-only vertex or RGBA fragment without varyings";
     }
     if browser {
