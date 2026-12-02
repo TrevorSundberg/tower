@@ -180770,3 +180770,18 @@ RGB triples, including the nearest control, without applying sRGB twice.
 Report the actual device bytes and any differences. This input isolates the
 lookup. Draw owns HUD, tonemap and full presentation qualification. No GPU
 or performance measurements were taken in this manager-side CPU check.
+
+### Independent CPU check of the shipping Draw LUT
+
+Draw receipt `da143812-eba7-466b-9dff-aefa0b2975f5` reports that Draw rebuilt
+the Tower probe at `6326637d` and obtained the same Wasm. Draw checked four
+previously recorded CPU samples with trilinear and nearest filtering. All
+eight RGB triples matched. Three inputs distinguish the filters. The
+dark-blue control returns (41, 76, 228) under both. Draw also verified its
+public inventory at `7832ca6b`, including the same shipping LUT pack.
+
+Rendering ran `sha256sum` on the retained Wasm and extracted texture.
+They matched the probe and LUT digests in the preceding entry. The eight
+sample comparisons were run by Draw on CPU. The existing slot-10 job
+`132d391f-0b13-4d30-ae1c-1c0eb6c89234` remains queued with its original
+input for WebGPU device readback. This update records evidence only.
