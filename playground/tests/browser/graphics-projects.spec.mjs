@@ -375,7 +375,7 @@ test('perspective edit reproduces the reference frames on the editor canvas', as
       .toEqual(edited ? [39,81,38,68] : [29,60,34,58]);
     await canvas.screenshot({scale:'device', path:info.outputPath(name + '-device.png')});
   }
-  await page.evaluate(() => { window.traceShaderImports = true; });
+  await page.evaluate(() => { window.traceShaderImports = window.captureImportPixels = true; });
   await draw('original', false);
   await expect(page.locator('#wasm-build')).toContainText('Invoked LLVM');
   await draw('repeat', false);
@@ -400,7 +400,11 @@ test('perspective edit reproduces the reference frames on the editor canvas', as
     const traces = await page.evaluate(() => window.importTraces);
     await info.attach(label + '-device.json', {body:JSON.stringify(traces), contentType:'application/json'});
     expect(Object.keys(traces).sort()).toEqual(['fast','interpreter','llvm']);
-    for (const trace of Object.values(traces)) {
+    const pixels = await page.evaluate(() => window.importPixels);
+    for (const [backend,trace] of Object.entries(traces)) {
+      const bytes = Buffer.from(pixels[backend]);
+      expect(bytes.equals(reference), backend + ' ' + label + ' vs CPU').toBe(true);
+      await info.attach(label + '-' + backend + '.rgba', {body:bytes, contentType:'application/octet-stream'});
       expect(trace.selectors).toEqual(stages);
       expect(trace.adapter.isFallbackAdapter).toBe(false);
       expect(trace.submits).toBe(1);
@@ -411,7 +415,7 @@ test('perspective edit reproduces the reference frames on the editor canvas', as
     return traces.interpreter.pipeline.map(s => hash(s.wgsl));
   }
   async function executeImport(label, reference, stages) {
-    await page.evaluate(() => { window.importTraces = {}; });
+    await page.evaluate(() => { window.importTraces = {}; window.importPixels = {}; });
     await page.locator('#execute').click();
     await checkPresentedDevice(canvas);
     await expect(page.locator('#execution-status')).toContainText('Finished · backends match');
