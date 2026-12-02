@@ -194749,3 +194749,75 @@ Rendering queued `f39039e8-18ae-5b08-9a5d-86ab1eea25d5` on the lane integrating 
 Draw supplied its [compile matrix at `e9fa73fbe7e1432b85b1141add24b40249b06883`](https://github.com/TrevorSundberg/draw/blob/e9fa73fbe7e1432b85b1141add24b40249b06883/tests/shaders/temporal-halo-probe.py) in report `d1e948ec-2b97-42c1-acb3-059a47bcc007`. From that Draw checkout, run `python3 tests/shaders/temporal-halo-probe.py HALO_KIT VULKAN_SDK`, passing the two extracted roots. Draw reports host Wasm LLVM emission for its local component, product, quotient, field assignment and actual border-helper cases. Rendering's raw HTTPS request returned 404 and its Git reader could not fetch the Draw revision. Rendering independently compiled the [Tower-side reductions](../scaffolding/examples/shader_compute/temporal_halo/README.md#working-color-expressions-in-the-0fc04d68-kit) using `0fc04d68`: for each variant, run `towerc neighborhood.tower --foundation "$HALO_KIT/share/tower/foundation.tower" --jobs 1 --target wasm32-unknown-unknown --library --emit llvm-optimized -o result.ll`. All seven produced Wasm-targeted LLVM IR containing `neighborhood`, including the imported `row(y)` control. The previously recorded failures occur during workgroup-image GPU lowering. Assignment `f39039e8-18ae-5b08-9a5d-86ab1eea25d5` owns these reductions and the Draw matrix.
 
 Draw reports replaying 18,900 preconverted taps from released RTX 4060 Ti Vulkan and WebGPU captures on physical Intel `8086:7d67`, D3D12 driver `32.0.101.9175`, Chrome `158.0.8127.89`. Using the stock WGSL `3bad6915`, all 7,484 winners in each encoding matched for working color, effective depth and original motion. Draw independently rederived all 14 route hashes. Changing the host tie rule to keep the last equal depth changed 2,216 pixels and 2,136 velocities. Color and effective depth had already been prepared before dispatch, so this device result qualifies neighborhood selection. Candidate GPU color preparation is still open. Draw retains full history resolve and indirect writes under its existing island assignment `7434179a`.
+
+### Graphics provider checks across the two Chromium profiles
+
+The distributed compiler manager assigned host 10 the graphics group at
+`e8d01f3dfedfbe9d65488f18d51debdce5bdbc11` (assignment
+`36f35ce6-ca91-463e-b9b3-0872463d585c`). Stock discovery lists 17
+tests on each profile. Three bodies have profile-independent results.
+The worker probe sets navigator.gpu to undefined for the missing-provider
+case and returns null from requestAdapter for the refused-provider case.
+The guarded compute case checks the entire 304-byte independent packet
+on each of Graph, Fast and LLVM, including the stock, edited, restored and
+reopened projects, and checks zero submissions for the rejected edit.
+It has no presented bitmap. The proposed registration change assigns the
+missing-provider case to desktop and the refused-provider and guarded
+project cases to Pixel 7. The other 14 bodies exercise visible output,
+archive or worker lifecycle, including both existing frame readback groups.
+
+The timing fixture is the 201-file site in the integrated workgroup tile
+distribution, restored against Pages `9cdf1b71`. Its manifest hashes to
+`04de24d9440ec93e6644f0ddcc9ee9b6681bf6e55837fa7f26e1271e04ab6172`.
+The older public catalog still contains the guarded project's archived
+shader JSON. The integrated kit has the four authored Tower files and
+the shader package that the current stock test expects.
+
+The implemented trial changes three Playwright tags. Stock discovery
+retains 15 desktop and 16 Pixel 7 registrations, both transport variants
+on each profile, and the real final canvas checks. The controls ran at
+1440×1000 and 393×851 on a Ryzen 5 9600X (6 cores / 12 threads, quota
+11.52 CPUs). All four runs use the same Linux Vulkan RTX 4060 Ti,
+driver 595.91.07, Node 24.22.3, Playwright 1.65.1 and Chromium Headless
+Shell 159.0.8154.6. From playground, the command was
+`npm run test:browser -- graphics-projects.spec.mjs --workers=2 --retries=0`
+with list and JSON reporters. Each process held both host timing locks,
+verified all 115,074,575 site bytes and warmed discovery, then started
+its own server and browser with an empty private XDG cache. The stock
+spec's adapter lock serialized the GPU cases across the two workers.
+
+| Complete group, run order | Passed | Wall s | Summed case s | User / system s | Peak process RSS KiB | Retained artifact bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Control | 34 | 243.94 | 242.652 | 145.50 / 43.37 | 479,756 | 6,995,598 |
+| Candidate | 31 | 228.12 | 226.842 | 133.82 / 38.19 | 508,520 | 5,923,438 |
+| Candidate | 31 | 228.36 | 227.154 | 133.80 / 38.91 | 497,980 | 5,923,438 |
+| Control | 34 | 243.84 | 242.593 | 144.66 / 42.19 | 487,660 | 6,995,598 |
+
+The wall savings were 15.82 s and 15.48 s. Mean wall time fell from
+243.89 s to 228.24 s, a reduction of **15.65 s (6.42%)** for this group.
+The three removed cases accounted for 15.100 and 15.234 summed seconds
+in the controls. All 130 registrations passed on their first attempt.
+GNU time measured the command and its waited children. Peak process
+RSS rose in both candidate runs. The artifact byte totals cover the
+Playwright output directory after teardown. Each JSON reporter file
+adds about 2.1 MB, including inline attachments.
+
+Each run recorded 88 nonfallback canvas-device annotations on NVIDIA
+0x2803 and 62 full 8,192-byte RGBA attachments per profile. All 124
+profile/title/attachment byte strings matched across all four runs.
+On both control profiles the guarded phase receipts matched on WGSL,
+adapter, selectors, compiler and submit counts, event order, diagnostics
+and packet bytes. In each candidate, all 12 positive Pixel 7 backend
+readbacks matched the complete independent fixture and all three backends
+rejected the invalid edit with zero submissions. These measurements cover
+the graphics spec on the frozen Linux kit. Whole-release Jenkins
+duration and physical mobile performance are separate measurements.
+The change affects registration only. Native allocator and thread
+instrumentation have no changed execution path here.
+
+The raw packet for assignment `36f35ce6-ca91-463e-b9b3-0872463d585c`
+contains both registration maps, the four original reports and outputs,
+input hashes, commands, timing receipts and independent byte comparisons.
+Main advanced to `702e4dd93e0b79e25b817371e689ca1a5632a179` during the
+trial with a journal-only addition. The merged checkout has the same
+timed inputs and registration maps.

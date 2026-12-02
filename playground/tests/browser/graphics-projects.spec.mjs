@@ -173,7 +173,7 @@ test('a borrowed WebIDL render pass clips the shared Tower draw', async ({page})
   await checkPixels(canvas, [[0.125,0.25],[0.375,0.25]], ['f59136ff','f59136ff']);
 });
 
-test('graphics projects diagnose an unavailable WebGPU adapter in the playground', async ({page}) => {
+test('graphics projects diagnose an unavailable WebGPU adapter in the playground', {tag:'@desktop-only'}, async ({page}) => {
   test.setTimeout(120000);
   await page.goto('/');
   await expect(page.locator('#status')).toContainText('Complete');
@@ -189,7 +189,7 @@ test('graphics projects diagnose an unavailable WebGPU adapter in the playground
   }
 });
 
-test('perspective project reports adapter refusal after compilation', async ({page}) => {
+test('perspective project reports adapter refusal after compilation', {tag:'@mobile-only'}, async ({page}) => {
   await page.addInitScript(() => { window.testAdapter = 'refused'; });
   await page.goto('/');
   await expect(page.locator('#status')).toContainText('Complete');
@@ -920,7 +920,7 @@ async function boundResults(page, info, label, output, colors) {
   return state;
 }
 
-test('Guarded word transform executes its checked import and reopens its saved packet', async ({page}, info) => {
+test('Guarded word transform executes its checked import and reopens its saved packet', {tag:'@mobile-only'}, async ({page}, info) => {
   test.setTimeout(120000);
   await observeFrameWorker(page);
   await page.goto('/');
