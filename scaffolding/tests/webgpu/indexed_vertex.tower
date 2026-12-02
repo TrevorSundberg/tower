@@ -1,0 +1,21 @@
+import tower;
+import library.graphics.flat_location;
+
+struct VertexOutput { x: f32; y: f32; z: f32; w: f32; r: f32; g: f32; b: f32; }
+
+[flat_location(0)]
+export fn indexed_vertex(index: u32, output: VertexOutput*): void {
+    var corner = index % 3;
+    var x: f32 = corner == 1 ? 3.0 : -1.0;
+    // The browser package flips the finished Vulkan clip Y.
+    var y: f32 = corner == 2 ? -3.0 : 1.0;
+    var red: f32 = index >= 3 ? 0.0 : 1.0;
+    var green: f32 = index >= 3 ? 1.0 : 0.0;
+    output.x = x;
+    output.y = y;
+    output.z = 0.0;
+    output.w = 1.0;
+    output.r = red;
+    output.g = green;
+    output.b = 0.0;
+}

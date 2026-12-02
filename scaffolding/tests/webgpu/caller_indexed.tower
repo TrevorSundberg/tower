@@ -1,4 +1,6 @@
 import tower;
+import vertex_input;
+import library.graphics.webgpu.memory_shader;
 import library.graphics.gpu;
 import library.graphics.indexed_indirect;
 import library.graphics.providers.webgpu_browser as browser;
@@ -18,8 +20,10 @@ export fn append_indexed(scope: browser.BrowserRecording*, index: GpuBuffer*, in
     lut: browser.BrowserView*, sampler: browser.BrowserSampler*, history: browser.BrowserView*,
     compact: bool, wrong_offset: bool): void {
     var device = browser.browser_device();
-    var shader = browser.browser_shader_asset("caller_indexed");
-    var pipeline = browser.webgpu_device_render_pipeline(device,null,shader,"vertex_main",shader,"fragment_main",
+    var input = package_input();
+    var vertex = browser_create_checked_module(device,input);
+    var fragment = browser.browser_shader_asset("caller_indexed");
+    var pipeline = browser.webgpu_device_render_pipeline(device,null,vertex,input.device_entry,fragment,"fragment_main",
         GpuRgba8UnormSrgb,GpuTriangleList,null,0);
     var size = sizeof(decltype(params));
     var uniform = browser.webgpu_device_buffer(device,GpuUniform,size,true);
