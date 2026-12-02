@@ -194001,3 +194001,18 @@ objects on the same inputs. Production reuse requires a verified cache that
 survives the Jenkins checkout and isolates writers. Worker f6ff416c eliminated
 two LLVM listings but increased mean compile time for the two real units by
 0.394 and 1.515 seconds. The original production emission path is retained.
+
+### Selective import and GPU stage binding assignments
+
+Compiler assignment `71470b6f-d072-4c45-880d-98ebf7c7716a` starts at `f7fd36485cf33c2e79f37044f8c7479c3b12ff30` and covers selective value imports through the shared loader, declaration binding, native compiler and Playground. The compiler manager confirmed the scope in receipt `db76bb62-2006-4774-bae0-2c8fe54fbae1`. Rendering assignment `1868ccd6-b302-582a-a5d6-54a82f752247` consumes the resulting declaration in the public GPU API. Acceptance uses the same authored name for a CPU call and a build-time GPU request. The frame supplies the device for creating the module from its compiled bytes. The compiler adoption pin and the working public call remain pending.
+
+At `51ea965adf965cd5b0ec0b62a4f387ebc4878b0f`, Rendering checked the Linux x64 bootstrap manifest and reused the [bound-color vertex](../scaffolding/examples/shader_vertex_color/vertex.tower) in a small consumer. The fixture renamed the exported function to `vs` and moved its unchanged `ClipPosition` declaration into a shared module, making that type independently visible in the CPU consumer. Each command used `towerc CONSUMER.tower --emit llvm --jobs 1 -o OUTPUT.ll` with executable SHA-256 `022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`.
+
+| Consumer | Bootstrap result |
+| --- | --- |
+| Whole-module import and `vs(2, 1, color, &pos)` | Exited 0 and emitted a direct call to `@vs`. |
+| Same CPU consumer with `import {vs} from my_vertex_shader;` | Exited 1 at the opening brace, line 3 column 8. |
+| Whole-module import and `gpu_shader(frame, "draw")` | Exited 0 and emitted the existing asset call. |
+| Same GPU consumer with `gpu_shader(frame, vs)` | Exited 1 at line 5 column 30 with `Expected u8*, got function(u32, i16, i16, u32, ClipPosition*); use an explicit conversion`. |
+
+The last diagnostic comes from the existing [asset parameter](../scaffolding/library/graphics/gpu.tower). The rendering acceptance requires the compiler to request the shader artifact by declaration identity and the API to consume the artifact in memory. A pointer cast cannot implement that dependency. These were compile checks only.
