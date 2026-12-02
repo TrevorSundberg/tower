@@ -181208,3 +181208,120 @@ The lower descriptor sets shared a layout destroyed on return from
 `counted_buffer_layout`. The implementation retains that handle with
 `CountedPipelines` until destruction. The first ordinary builds then
 matched both archived modules and all four packets with zero warnings.
+
+**Qualification.** The Tower sources are `cdd97ee4d6cc33d65696320fe941bb57e07e42d8`.
+The final Make rules are `a80bd4a54b0c82ed32c7c3230fd9c21f051b9e6f`.
+The checked-in Linux bootstrap (SHA-256 `022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`)
+built the driver with LLVM 19.1.7 and the normal source distribution recipe.
+The resulting driver hashed to `4670c10880b12acef71f8e08c9ece75045ad0a9b0c5c893c2f4e4c1405b142e9`.
+The final Make rules reproduced both observer-tested executables byte for byte.
+
+| Application entry | Descriptor set / binding | SHA-256 observed at the module boundary | Complete A and B comparisons |
+| --- | --- | --- | --- |
+| indexed/native/main.tower | 3 / 23 | `975577b098f1afadc35300f793a458c53132dbb4131a501336da3e52c4bc0622` | Both matched eb059490 and e95ba12f |
+| indexed/native/alternate.tower | 1 / 7 | `966a47ee7116a73520a71e0454f9359ec2f482477aaa2bb062c4ec06eeca3613` | Both matched eb059490 and e95ba12f |
+
+On NVIDIA GeForce RTX 4070 Ti, proprietary driver 595.99.02, device UUID
+`baab6791a76b95400c20849e9156e6ff`, the retained Tower observer compared
+the real `vkCreateShaderModule` code pointer and size to the accessor.
+In both traced ELFs these were section address `0x40b098` and 644 bytes.
+Extraction and comparison with the archived direct-entry modules supplied
+the digests above. Each run recorded a 16-byte range at offset zero, the
+selected set and binding, one 1×1×1 dispatch, one successful queue submit
+and one successful wait on that fence. The mapped 28 bytes (including
+three guards) hashed to `42109dece82f475fa1dd6d34fc120b201409f4be7a2c9f9ca36d0954814906d9`
+for A and `888bcc640485c6b0f5f18f88b0c6decec2ad4a1b4403534da9c291a04a2a4b6e`
+for B. Each ordinary ELF-only launch returned zero validation messages.
+File traces showed zero shader or authoring-manifest opens.
+
+Renaming the selector's import alias reproduced the stock module. Changing
+17 to 19 in the producer, then separately selecting a second export containing
+that edit while the stock export remained present, reproduced module
+`9898c64890f49c66bd553e306597681643013a3a07150d1bf1fdefc427759a7d`.
+Both edits matched the independently rebuilt indexed Tower CPU oracle for A
+(`adfb943dd8874965daf7602e1a210b4f5f2eb80ff4e3a66d85c26ddb639b4ee6`)
+and B (`95b97d3f4ad051b640ba1cc7a83e2f1e4845cc6e856bb9d7ebaf2ce0c33319fc`).
+A CPU-legal foreign call gave a located shader diagnostic before object
+emission. A separate set-32 request reached the physical device with 32
+available sets and failed before submission or readback. Restoring the
+inputs reproduced the stock executable.
+
+Each of 15 private input touches caused one link, followed by a clean
+`make -q linked`. Inputs were the entry, producer, attribute definition,
+catalog, provider, assembler, validator, application/host/runtime objects,
+link runtime IR, Vulkan loader, atomic library, crt1.o and libc.so.6.
+Each source or shader-tool touch rebuilt the application object. Each
+binary link input left the application object clean. The updated runtime
+IR rebuilt the runtime object. The final rule names the three link objects
+explicitly. An early dry-run using all .o prerequisites also picked up
+crt1.o from the GNU linker depfile and would pass it twice.
+
+The indexed entry round-tripped through Foundation and reproduced the
+3/23 section. The ordinary scalar check reproduced its archived 304-byte
+packet, rejected its shortened range and exercised the two-request
+Foundation replay. The static package check emitted the Wasm app,
+matched the archived standalone module and manifest and rejected wrong
+stage, layout and truncation. The rebuilt installed-project Vulkan loader
+accepted that pinned manifest and returned A. Both saved-project shader
+request tests passed. Browser device execution is outside this Linux run.
+
+**Reproduction on host 12.** Run from the checkout root with the archived
+`env` and SDK paths. The evidence includes the expanded commands, source
+patch, compiler with runtime resources, input hashes, disassembly, depfiles,
+maps, file traces, sanitizer IR and all packet captures.
+
+```bash
+source /tmp/f06/env
+./playground/scripts/build_linux_x64.sh /tmp/f06/release
+/tmp/f06/matrix
+/tmp/f06/edits
+/tmp/f06/selector-controls
+/tmp/f06/compat
+node --test playground/tests/shader-grid.test.mjs
+./playground/scripts/build_linux_x64.sh --edit ordinary compiler/units/driver_linux_x64.tower /tmp/f06/sanbase </dev/null
+/tmp/f06/sanitize
+/tmp/f06/measure
+/tmp/f06/clean-time
+```
+
+**Incremental build measurements.** On the same idle Ryzen 5 5600X
+(6 cores, 12 threads), the timing run held both host measurement locks.
+It alternated five warm samples per variant after one warm-up, forcing
+only the imported producer out of date. Every measured build reproduced
+the archived SPIR-V and received the complete A packet on host 12 with
+the matched 1.4.313 validation stack. The primary device qualification
+above used SDK 1.4.335. Width one used CPU 2 and width four used CPUs
+0–3. Make dispatched one recipe at a time. Widths refer to Tower jobs.
+
+| Tree / jobs | Median wall s | Median user / system s | Largest peak RSS KiB |
+| --- | ---: | --- | ---: |
+| 019eedda / 1 | 0.73 | 0.58 / 0.15 | 102476 |
+| a80bd4a5 / 1 | 0.41 | 0.34 / 0.06 | 95736 |
+| 019eedda / 4 | 0.78 | 0.64 / 0.17 | 110132 |
+| a80bd4a5 / 4 | 0.43 | 0.37 / 0.07 | 104152 |
+
+The producer edit no longer runs a second compiler, packager, assembler
+wrapper and generated-guest compilation sequence. The SPIR-V assembler
+and validator still run once inside the application request. The small
+compile was fastest at one job. Each executable retains one 644-byte
+resident module. A frame using a nonzero set now retains one empty layout
+handle shared by all lower sets. Exact allocator grant counts were
+unmeasured. Both final ELFs were 48,944 bytes (baseline 50,832).
+A clean single-layout check initially cost 17.9 ms. Removing GNU Make's
+unused suffix search from this recipe gave 3.1 ms, compared with 16.3 ms
+at 019eedda (median of five batches of 100 successful probes).
+
+**Instrumentation.** The bounds and ASan/LSan drivers compiled the app
+with four jobs and produced the archived section. Both instrumented
+applications returned A and zero validation messages on the 1.4.335
+stack. The compiler's instrumented units were the driver including
+inlined request consumption, the Linux host and the worker transport.
+The device build instrumented the application, frame host and runtime IR.
+The retained maps identify their allocator and transport. Compiler TSan
+completed on its second launch after one address-map refusal. Device TSan
+reached the same secondary-thread read at `0x1048` as PR 65 after four
+startup refusals. Physical application race coverage remains open.
+LLVM bounds coverage does not provide complete source-level UBSan
+coverage. The initial sanitizer command placed --library after --emit
+and returned an object where opt expected IR. Reordering the options
+made the final checks consume verified textual IR.
