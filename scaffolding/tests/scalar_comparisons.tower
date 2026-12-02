@@ -1,0 +1,9 @@
+import tower;
+import f32_lowering;
+
+// Same predicate bits as f32_comparison_mask so both widths share the rank oracle.
+export fn f64_comparison_mask(a: f64, b: f64): u32 {
+    return convert(u32, a == b) + convert(u32, a != b) * 2
+        + convert(u32, a < b) * 4 + convert(u32, a <= b) * 8
+        + convert(u32, a > b) * 16 + convert(u32, a >= b) * 32;
+}

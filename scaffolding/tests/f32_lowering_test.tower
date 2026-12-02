@@ -1,7 +1,8 @@
 import library.testing;
 import f32_lowering;
+import scalar_comparisons;
 
-struct RankedF32 { word: u32; rank: i32; }
+struct RankedFloat { word32: u32; word64: u64; rank: i32; }
 var NanRank: i32 = 7;
 
 fn expected_comparison(a: i32, b: i32): u32 {
@@ -13,25 +14,30 @@ fn expected_comparison(a: i32, b: i32): u32 {
 
 test() {
     var staged_greater = comptime(bits(f32, 1) > bits(f32, 0));
+    var staged_unordered = comptime(f64_comparison_mask(bits(f64, 9218868437227405313), 0.0));
+    assert(staged_unordered == 2, "Staged f64 signaling NaN comparison");
     var native_greater = (f32_comparison_mask(bits(f32, 1), bits(f32, 0)) & 16) != 0;
     assert(staged_greater && native_greater == staged_greater, "Staged and runtime subnormal comparison");
     // For each sign: infinity, largest finite, one, least normal,
     // largest and least subnormal, zero. The two zeros share a rank.
-    var samples: RankedF32[16] = {
-        {4286578688, -6}, {4286578687, -5}, {3212836864, -4},
-        {2155872256, -3}, {2155872255, -2}, {2147483649, -1},
-        {2147483648, 0}, {0, 0},
-        {1, 1}, {8388607, 2}, {8388608, 3},
-        {1065353216, 4}, {2139095039, 5}, {2139095040, 6},
-        {2143289410, NanRank}, {4286578689, NanRank} // +quiet and -signaling NaNs
+    var samples: RankedFloat[16] = {
+        {4286578688, 18442240474082181120, -6}, {4286578687, 18442240474082181119, -5},
+        {3212836864, 13830554455654793216, -4}, {2155872256, 9227875636482146304, -3},
+        {2155872255, 9227875636482146303, -2}, {2147483649, 9223372036854775809, -1},
+        {2147483648, 9223372036854775808, 0}, {0, 0, 0},
+        {1, 1, 1}, {8388607, 4503599627370495, 2},
+        {8388608, 4503599627370496, 3}, {1065353216, 4607182418800017408, 4},
+        {2139095039, 9218868437227405311, 5}, {2139095040, 9218868437227405312, 6},
+        {2143289410, 9221120237041090626, NanRank}, {4286578689, 18442240474082181121, NanRank} // +quiet and -signaling NaNs
     };
     foreach (var &left in &samples) {
         foreach (var &right in &samples) {
-            var actual = f32_comparison_mask(bits(f32, left.word), bits(f32, right.word));
+            var actual32 = f32_comparison_mask(bits(f32, left.word32), bits(f32, right.word32));
+            var actual64 = f64_comparison_mask(bits(f64, left.word64), bits(f64, right.word64));
             var wanted = expected_comparison(left.rank, right.rank);
-            if actual != wanted {
-                print(left.word); print(right.word); print(actual); print(wanted);
-                assert(false, "f32 comparison: left word, right word, actual mask, expected mask");
+            if actual32 != wanted || actual64 != wanted {
+                print(left.rank); print(right.rank); print(actual32); print(actual64); print(wanted);
+                assert(false, "Comparison ranks, f32 and f64 masks, expected mask");
             }
         }
     }
