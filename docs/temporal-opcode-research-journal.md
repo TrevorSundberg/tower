@@ -180719,3 +180719,87 @@ numeric initializer with the shader package imported, while 1,024 and 8,192
 elements produced a compile-time storage capture diagnostic at Sha256DigestBytes.
 The guarded UTF-8 text path worked for their test. That compiler observation
 is from Draw and remains unverified here.
+
+### Raw SPIR-V depfiles track the executed assembler and validator
+
+Assignment `081c657e-057c-4ce3-ab24-bea79cbeb8e2`, host 2. On main
+`d50355bed7ea0686f446a2bcf8e2e59f40221860`, Make stayed clean after a
+timestamp change to either tool. Editing the imported flat-location module
+made the shader stale. The retained Windows depfile from job `474c3676`
+(SHA-256 `e05d997b01f8f0f95e79894bc8f6d945fa9b6a26ea31f4d98fa10c51cdf59445`)
+likewise lists only the seven Tower inputs. Its evidence archive matched
+manifest SHA-256 `33fdd5faa0b8dbbaec729e6fe929c3e27848b1fa9c0314bf4d076e430c848983`.
+The retained kit matched the ZIP in PR 10 at
+`641f8ecbcf4c421ddfee6dd12ae99c15be8073c4` byte for byte
+(`5fe735cd3e7364a5cefb3e7b92d70b47fdaed8239785b428803e269292e86b50`).
+
+Implementation `0ffaa946b576d91aa9ba380cf06b251d578da048` collects each
+successful tool invocation when the caller requests a depfile. POSIX copies
+the path from the same lookup used to execute the child. The Windows shader
+entry in PR 10 supplies the full installed paths. The Windows host copies
+those paths with forward slashes for Make. The existing frontend writer
+escapes the names and appends them to its module and grammar prerequisites.
+The package writer continues to supply its own SDK inputs.
+
+The Linux baseline, patched main and composition with PR 10 used the checked-in
+x64 bootstrap and `bash playground/scripts/build_linux_x64.sh OUTPUT` with
+Debian LLVM 19.1.7. The Windows composition used PR 10's `compiler.mk` target
+`towerc.exe` and a private installation of its verified runtime and tools.
+The evidence packet contains the tested patch against PR 10
+(`pr10-composition.patch`, SHA-256 `b4ced34d0611c762aa7ccb36156c26a35910d38b93aa35bee0ea0b0ad2e18a40`).
+Its resulting source tree is `6c0a0fa8a002fb141f8fb11ad093c7f5642ae388`.
+At integration, keep PR 10's caller-supplied tool names and platform replacement
+operation, pass the collected paths to the depfile writer, and retain the package
+writer's declarations for both process status and rename.
+
+**Reproduction.** The packet contains the complete shell commands, Make recipes,
+depfiles and shader bytes. Run `bash build/evidence/linux-check.sh after`
+from the worktree after building `build/after`. It isolates two PATH
+directories beneath `after shader files`. The Windows check uses
+`bash build/evidence/cross-build.sh` and `bash build/evidence/windows-check.sh`.
+GNU Make reads the unmodified Wine depfile with a directory link mapping
+`C:` to the test prefix's drive. The ordinary shader recipe runs
+
+```sh
+"$TC" "vertex input.tower" --target vulkan1.1 --shader-stage vertex \
+  --entry vertex --jobs 1 --depfile "vertex deps.d" -o "vertex output.spv"
+```
+
+Both hosts and the composed Linux build produced these results. Each row
+starts with a clean shader. The recipe counted successful compiler runs.
+
+| Single change | Expected and observed `make -q` | Successful rebuilds | Following `make -q` |
+| --- | --- | ---: | --- |
+| Touch selected assembler | 1 | 1 | 0 |
+| Touch selected validator | 1 | 1 | 0 |
+| Touch shadowed assembler | 0 | 0 | 0 |
+| Append a comment to imported `flat_location.tower` | 1 | 1 | 0 |
+
+On Windows the new edges read `C\:/Installed\ kit/spirv-as.exe` and
+`C\:/Installed\ kit/spirv-val.exe`. Wine 8 ran the Windows executables and
+Linux GNU Make drove the incremental checks. Native Windows Make remains
+unverified. The depfile SHA-256 values for these exact installation paths
+are `6a3d74287ec6f082d2a577a56f577a24ae72bf92b2045803cae8272b60705c57`
+on patched Linux and `c102c9658b2d02e0354409a25de98684c2babfdc35e6a771eeff8154ed78a8e5`
+on Windows. The input vertex SHA-256 was
+`013905f0db644196a092d3ba774215da7b32f4a40e4bcf1cdf5716587fa7da46`.
+Every positive compile matched the retained 1,044-byte module
+`d16fd4ee99021bf9a7736a23d292b445835dbed685179200bd17c50c884c8426`,
+including a Linux invocation without a depfile. Corrupting the staged magic
+word caused the real Linux validator to report `Invalid SPIR-V magic number`
+and the driver to report `spirv-val failed for vertex input.tower`. Both
+previous outputs compared byte for byte after failure. The initial harness
+left a space unescaped in the Make include directive. The imported-source
+control detected the missing include. The table uses the corrected recipe.
+
+Host 2 ran one paired comparison on an Intel Core Ultra 9 285K, Linux x64,
+with both timing locks held and affinity 2–5. Five alternating warm samples
+followed one warm-up per binary and width. At one job, median wall time was
+0.15 s before and after. At four jobs it was 0.20 s for both. Median summed
+user and system CPU times were 0.14/0.14 s at one job and 0.20/0.20 s at
+four. Median peak RSS was 73,144/72,880 KiB and 76,920/76,964 KiB,
+respectively. These measure a complete small shader invocation. LLVM 19
+ASan and TSan each exercised the instrumented Linux driver at one and four
+jobs with identical output and exit zero. The maps identify the production
+allocator and worker transport. Source-level Tower UBSan and Windows
+sanitizer coverage remain open.
