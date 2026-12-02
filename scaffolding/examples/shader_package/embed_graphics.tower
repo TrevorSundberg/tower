@@ -1,0 +1,40 @@
+import tower;
+import embed_payload;
+import host.driver_files;
+import library.bytes;
+import library.graphics.shader_package;
+import library.graphics.word_grid;
+
+extern fn strcmp(left: u8*, right: u8*): i32;
+extern fn puts(message: u8*): i32;
+extern fn getenv(key: u8*): u8*;
+extern fn exit(code: i32): void;
+
+// The perspective consumer accepts the two-stream smooth vertex interface
+// and its matching RGBA8 fragment. Only emit that descriptor after checking
+// the entire receipt against this stage, target, entry and code.
+fn embed_graphics(stage_name: u8*, entry: u8*, artifact: u8*, manifest: u8*, output: u8*): i32 {
+    if stage_name == null || entry == null || artifact == null || manifest == null || output == null {
+        puts("embed_graphics requires STAGE, ENTRY, ARTIFACT, MANIFEST and OUTPUT"); return 2;
+    }
+    var vertex = strcmp(stage_name, "vertex") == 0;
+    if !vertex && strcmp(stage_name, "fragment") != 0 { puts("expected vertex or fragment"); return 2; }
+    var stage = vertex ? WordShaderStage.Vertex : WordShaderStage.Fragment;
+    var asset: ShaderAsset = {target: "x86_64-pc-linux-gnu", format: ShaderArtifact.VulkanSpirv, module: stage_name, entry: entry};
+    var code: ByteBuffer = default; var receipt: ByteBuffer = default; var module: ByteBuffer = default;
+    defer bytes_dispose(&code); defer bytes_dispose(&receipt); defer bytes_dispose(&module);
+    if !driver_read_file(artifact, &code) || !driver_read_file(manifest, &receipt) { puts("cannot read graphics package"); return 1; }
+    var graphics: PackageGraphicsInterface = default;
+    if !package_receipt_matches(&receipt, &code, &asset, stage, null, graphics) { puts("incompatible perspective package or bytes"); return 1; }
+    var ok = shader_field(&module, "import tower;\nimport library.graphics.graphics_shader_input;\nimport library.graphics.word_grid;\nimport library.graphics.shader_package;\n")
+        && embed_payload(&module, &code, true)
+        && shader_field(&module, "fn stage_input(): GpuGraphicsShaderInput {\n    return {data: bits(u8*, &payload[0]), capacity: sizeof(decltype(payload)), size: sizeof(decltype(payload)),\n")
+        && shader_field(&module, "        format: ShaderArtifact.VulkanSpirv, stage: WordShaderStage.")
+        && shader_field(&module, vertex ? "Vertex" : "Fragment")
+        && shader_field(&module, ", device_entry: \"") && shader_field(&module, package_device_entry(stage, false, graphics))
+        && shader_field(&module, "\", ..default};\n}\n");
+    if !ok || !driver_write_file(output, module.data, module.length) { puts("cannot write embedded graphics input"); return 1; }
+    return 0;
+}
+
+exit(embed_graphics(getenv("STAGE"), getenv("ENTRY"), getenv("ARTIFACT"), getenv("MANIFEST"), getenv("OUTPUT")));

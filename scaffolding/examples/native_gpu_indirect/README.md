@@ -97,3 +97,43 @@ and checks all 2,048 pixels with the CPU oracle. It also rejects a WGSL format
 tag, an out-of-range span, an unaligned span, a swapped stage and a wrong
 device entry after accepting the vertex. It saves the image in
 `resident.rgba` and the individual diagnostics in `resident-*.log`.
+
+## Build the perspective stages into the native application
+
+Use the Linux dependencies above and the published shader compiler with
+`--symbol` support. From the repository root, in a fresh build directory:
+
+```bash
+root=$PWD
+out=$root/build/compiled_perspective
+mkdir -p "$out/compiler"
+tar -xzf distributions/tower-linux-x64-0323b8ae.tar.gz -C "$out/compiler"
+(cd "$out/compiler/tower-linux-x64" && sha256sum -c SHA256SUMS)
+export SHADER_TOWERC="$out/compiler/tower-linux-x64/towerc"
+make -C "$out" -f "$root/scaffolding/examples/native_gpu_indirect/Makefile" \
+    SDK=/usr check-compiled-perspective
+(cd "$(mktemp -d)" && "$out/compiled_perspective.window" --small </dev/null)
+```
+
+Set `SDK` to the SPIRV-Tools installation prefix. Each selector returns a
+function reference from its own imported Tower module. The build calls
+`--emit shader --target x86_64-pc-linux-gnu --api vulkan --symbol` once per
+stage. The embed tool compares the complete compiler receipt with the
+expected perspective interface and the digest of the supplied code. On
+success it emits an aligned Tower word array and its bounded descriptor.
+The native build substitutes the two resident module constructors at the
+logical lookups in the shared perspective guest. Its existing stream
+declarations, buffers and draw then run on the acquired image. The executable
+needs the ordinary SDL3 and Vulkan libraries and writes `surface.rgba` in
+its working directory. [Vertex selector](compiled/vertex.tower) ·
+[Fragment selector](compiled/fragment.tower) ·
+[Package check and descriptor generation](../shader_package/embed_graphics.tower)
+
+To reproduce the edit in a disposable checkout, change `return *input;` to
+`return *input * 0.75;` in `examples/shader_vertex_color/smooth_fragment.tower`
+under `scaffolding`. Rebuild `compiled_perspective.window` with the same
+Makefile and `SDK`. The fragment package, generated fragment input and guest
+rebuild. The vertex package keeps its timestamp. Run the executable in a
+fresh directory and feed its capture to `"$out/pixels" perspective --three-quarter`.
+The four red probes change from 29/60/34/58 to 22/45/26/44. Both stages and
+the application use their normal depfiles across these builds.

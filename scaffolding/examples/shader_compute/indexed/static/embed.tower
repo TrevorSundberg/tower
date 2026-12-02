@@ -1,22 +1,17 @@
 import tower;
 import host.driver_files;
-import compiler.host_text;
+import examples.shader_package.embed_payload;
 import library.bytes;
 import library.bytes_types;
 import library.graphics.shader_package;
 import library.graphics.word_grid;
-
-extern fn memcmp(a: u8*, b: u8*, size: usize): i32;
 
 // This fixture has a fixed entry contract. Recover the type from the compiler's
 // receipt and the actual bytes before making either available to the guest.
 fn matches(receipt: ByteBuffer*, code: ByteBuffer*, format: ShaderArtifact, target: u8*): bool {
     var asset: ShaderAsset = {target: target, format: format, module: "words", entry: "scatter_words"};
     var layout: IndexedWordStorage = {group: 3, binding: 23};
-    var canonical: ByteBuffer = default;
-    defer bytes_dispose(&canonical);
-    return shader_storage_manifest(&canonical, &asset, code.data, code.length, &layout)
-        && receipt.length == canonical.length && memcmp(receipt.data, canonical.data, receipt.length) == 0;
+    return package_receipt_matches(receipt, code, &asset, WordShaderStage.Compute, &layout, default);
 }
 
 extern fn puts(text: u8*): i32;
@@ -43,12 +38,8 @@ fn embed(artifact: u8*, manifest: u8*, output: u8*): i32 {
         kind = "VulkanSpirvCode"; getter = "vulkan_words";
     }
     if kind == null { puts("incompatible indexed shader receipt or bytes"); return 1; }
-    var ok = shader_field(&module, "import tower;\nimport library.graphics.shader_code;\nvar payload: u8[")
-        && host_json_unsigned(&module, convert(u64, code.length)) && shader_field(&module, "] = {");
-    for (var i: usize = 0; ok && i < code.length; i++) {
-        ok = (i == 0 || bytes_push(&module, *",")) && host_json_unsigned(&module, convert(u64, code.data[i]));
-    }
-    ok &&= shader_field(&module, "};\nvar descriptor: ") && shader_field(&module, kind)
+    var ok = shader_field(&module, "import tower;\nimport library.graphics.shader_code;\n")
+        && embed_payload(&module, &code, false) && shader_field(&module, "var descriptor: ") && shader_field(&module, kind)
         && shader_field(&module, " = {data: &payload[0], size: sizeof(decltype(payload))};\nexport fn ")
         && shader_field(&module, getter) && shader_field(&module, "(): ") && shader_field(&module, kind)
         && shader_field(&module, "* { return &descriptor; }\n");
