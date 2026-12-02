@@ -24,6 +24,34 @@ prepared release checkout, for example
 `bash playground/scripts/check-platform-handoffs.sh windows-tooling`.
 The other variants are `metal`, `window`, `bound-vertex` and `display`.
 
+## Files to retain from a successful Linux producer
+
+Retain the three Windows archives listed below with their adjacent `.sha256`
+files. The two linker archives also supply the Intel and arm64 macOS linker
+checks. For rendering on Apple, retain these four directories under
+`build/platform-handoffs/<producer-revision>/` before Jenkins clears the checkout.
+
+| Directory | Archive | Native consumer restores the contents into |
+| --- | --- | --- |
+| `metal/` | `metal-objects.tar.gz` | `build/metal-package/` for the Metal library, compute and frame checks |
+| `window/` | `universal-macos-window.tar.gz` | `transport/` for the ordinary window and geometry checks |
+| `bound-vertex/` | `bound-vertex-macos-window.tar.gz` | `transport/` for the bound-vertex observer |
+| `display/` | `universal-macos-window.tar.gz` | Its own `transport/` for the pinned display release and monitor inventory |
+
+Each Apple directory contains `SHA256SUMS`, `revisions.txt` and `files.sha256`
+alongside its archive. Preserve the directory names because window and display
+use the same archive name. Verify `SHA256SUMS` before extraction and
+`files.sha256` against the extracted tree. When the producer reports reuse,
+retain the directory at the revision printed by the producer.
+
+The established Windows transport uses release assets in the Tower GitHub
+repository. The historical Apple recipes used workflow artifacts named
+`metal-objects`, `universal-macos-window` and `bound-vertex-macos-window`.
+The Jenkins-to-Apple transfer and native node are still unverified. The
+President confirmed Jenkins currently archives the site tarball and checksum
+only. The native packages therefore need separate retention in the successful
+build's artifacts before workspace cleanup.
+
 ## Windows handoff
 
 The standalone window, transitions and display-mode workflows keep their

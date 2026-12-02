@@ -194380,3 +194380,9 @@ The next `make -q reference` exited zero. For the named legacy call, compiling
 produced a call to `tower_history_v1_score(i32 %6, ptr %1)`. Its trailing
 argument is the frame borrowed by `tower_history_v1_script_entry`.
 This journal-only batch adds no runtime or allocation change to measure.
+
+### Jenkins 255 import verdict and native package retention
+
+[Tower #255](https://kinmenkill.com/agents/jenkins/job/tower/255/console), at `22e9d6a4b148d31f95d8d3633dcd7ceacff4e6d9`, stopped at the same owned-path assertion as #254 for `examples/shader_compute/allocation/browser.tower` at byte 1552. [Tower #256](https://kinmenkill.com/agents/jenkins/job/tower/256/console) ran the fix at `0da9b767c0a03730eecc604aceb0cc09d2560e0e`. Its console records the owned-path audit passing in 8.523 seconds and the Node suite completing with 528 passed, zero failed and two skipped. The full build was still in progress at the time of this check.
+
+The President reported that Jenkins clears the source build directory at the next checkout. Rendering inspected the artifact list for green build #237 and found `site.tar.gz` and `site.sha256`. The [native retention inventory](ci/platform-checks.md#files-to-retain-from-a-successful-linux-producer) identifies the three archives consumed by Windows, four Apple rendering archive directories, companion manifests and existing release-asset transport. Rendering checked all archive names, manifests and variants against the producer scripts, and checked the Windows receiver and preserved Apple workflows. The ordinary and display archives have the same basename and separate application identities. The Linux-to-Apple transfer still needs a verified receiver. This inventory changes documentation only and carries no new native execution or publication result.
