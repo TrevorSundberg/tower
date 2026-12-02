@@ -1,3 +1,4 @@
+import float_width_conversion;
 import library.testing;
 import f32_lowering;
 
@@ -37,4 +38,11 @@ test() {
     assert(fegetenv(&observed) == 0 && observed.mxcsr == altered.mxcsr, "Restore caller controls and sticky flags");
     assert(midpoint == 1266679808 && gradual == 2, "Nearest-even conversion and subnormal division");
     assert(invalid == 9221120237041090560 && zero == 9223372036854775808, "Canonical NaN and negative zero");
+    var subnormal = widen_f32(bits(f32, one));
+    var rounded = narrow_f64(bits(f64, 3931642474694443008 + convert(u64, one)));
+    var same32 = convert_f32(bits(f32, 2139095040 + one));
+    var same64 = convert_f64(bits(f64, 9218868437227405312 + convert(u64, one)));
+    assert(bits(u64, subnormal) == 3936146074321813504 && bits(u32, rounded) == 1, "Gradual width conversion");
+    assert(bits(u32, same32) == 2143289344 && bits(u64, same64) == 9221120237041090560, "Same-width signaling NaNs");
+    assert(fegetenv(&observed) == 0 && observed.mxcsr == altered.mxcsr, "Restore caller MXCSR after width conversions");
 }
