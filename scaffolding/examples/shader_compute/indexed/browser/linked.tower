@@ -10,5 +10,5 @@ fn linked_shader(commands: GpuFrame*, layout: IndexedWordStorage): GpuShader* {
     var size: usize = 0;
     var data = linked_words_bytes(&size);
     var code: BrowserWgslCode = {data: data, size: size};
-    return memory.browser_compute_module(commands, code);
+    return memory.browser_compute_module(provider.browser_frame(commands).device, code);
 }

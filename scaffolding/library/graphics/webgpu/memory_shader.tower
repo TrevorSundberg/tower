@@ -46,9 +46,9 @@ fn browser_gpu_shader_memory(frame: GpuFrame*, input: GpuGraphicsShaderInput*): 
 }
 
 // The WebIDL constructor consumes this borrowed UTF-8 range synchronously.
-fn browser_compute_module(frame: GpuFrame*, code: BrowserWgslCode): GpuShader* {
+fn browser_compute_module(device: browser.BrowserDevice*, code: BrowserWgslCode): GpuShader* {
     if code.data == null || code.size == 0 || code.size > ~bits(usize, code.data) { return null; }
-    return webgpu_device_shader_module(browser.browser_frame(frame).device, code.data, code.size);
+    return webgpu_device_shader_module(device, code.data, code.size);
 }
 
 fn browser_create_checked_module(device: browser.BrowserDevice*, input: GpuGraphicsShaderInput*): GpuShader* {

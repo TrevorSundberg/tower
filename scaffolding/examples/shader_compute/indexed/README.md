@@ -307,10 +307,11 @@ playground/scripts/build_linux_x64.sh
 out=$root/build/browser-indexed
 mkdir -p "$out"/{main,alternate}
 make -C "$out" -f "$ex/browser/Makefile" TOWERC="$tc"
-"$tc" "$ex/cpu.tower" --target x86_64-pc-linux-gnu --sysroot "${SYSROOT:-/}" \
-  --foundation "$root/scaffolding/foundation.tower" -o "$out/oracle"
+"$tc" "$ex/cpu.tower" --target x86_64-pc-linux-gnu --library --emit object \
+  --foundation "$root/scaffolding/foundation.tower" -o "$out/oracle.o"
+clang --sysroot="${SYSROOT:-/}" -no-pie "$out/oracle.o" -o "$out/oracle"
 for packet in a b; do "$out/oracle" "$packet" expected > "$out/$packet.cpu"; done
-(cd playground && npm ci && npx playwright install chromium)
+(cd playground && npm ci && npx playwright install chromium-headless-shell)
 node "$ex/browser/check.mjs" "$out/main.wasm" 3 23 "$out" "$out/main"
 node "$ex/browser/check.mjs" "$out/alternate.wasm" 1 7 "$out" "$out/alternate"
 ```
