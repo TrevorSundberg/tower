@@ -182610,3 +182610,15 @@ fixtures for Linux Vulkan and browser WebGPU. The bootstrap pin, released
 reactors, stock catalog and other backends received no new binaries. A current
 development driver can produce the WGSL package consumed by Chromium. Building
 a replacement editor reactor and qualifying other adapters remain open.
+
+**Clean build verification.** Implementation `5c5d74c9ec6a4426362b7ed167eb39d877023b03`
+was verified with a second empty native build directory. The complete
+`TOWER_BUILD_JOBS=1 bash playground/scripts/build-native.sh -DCMAKE_SYSROOT="$SDK"`
+invocation selected the checked-in bootstrap without an override. PRoot
+bound the SDK's Ninja and three native startup objects. On CPUs 4–7 it
+took 164.28 s wall, 133.17 s user and 8.47 s system, with 793,420 KiB
+peak RSS. Both development compilers hashed to
+`349d3e7ab5484eec622460b4f93f2269e10b1804ac896771a098d38666006b69`.
+The clean driver reproduced the Vulkan module and installed WGSL and manifest.
+Both hardware readbacks again matched the complete CPU packet. The hosted
+receipt before PR submission identified `c42c6cf4`.
