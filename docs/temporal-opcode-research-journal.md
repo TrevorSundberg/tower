@@ -180787,3 +180787,130 @@ incorrect Wasm MIME each produced the expected assertion and exit 1 in all
 three source versions. The final fixture manifest and all asset digests were
 checked again. This changes the Node/Chromium verifier only. Native sanitizer
 coverage and other Jenkins stages belong to their respective assignments.
+
+### Where PR 63 spends the warm bound-color Execute
+
+Rendering assignment `d0e5724d-c645-4aac-adaf-6a771f51748d`, 2026-12-02.
+The question was whether the 56.9 ms increase on host 2 for stock
+`example:gpu_vertex_color` came from creating two shader modules. The host 2
+packet times the whole Execute. Recomputing its six warm samples per arm
+gives 420.7 ms legacy and 477.6 ms imported. Adjacent process-median
+differences in the two orders are +49.2 and +41.1 ms. Those old samples
+have no stage clocks. Host 11 reproduced the direction and isolated the
+cost on its own hardware.
+
+**Inputs and acceptance.** Source was PR 63 at
+`82027d31dbeb154fb84aad581eb9322ae75a7449`. The PR 63 packet SHA-256
+was `ac88db13ac28b5ad11459e38d978182c5180818ce02c4e663e0cbedcc51cd169`.
+The base packet SHA-256 was
+`3568ccf7a3209495e17f49e33dc3658f87cb749a9fe7b9b3e9fdea3306881a45`.
+All 206 and 262 internal checksums passed. The 191-file base and 192-file
+overlay passed their full lists. The original control.mjs and production
+shader packager rebuilt the legacy catalog and receipt against the identical
+compiler. Only examples.json, shader-receipts.json and the deployment
+manifest differed between the two served directories.
+
+Before warm timing in every process, Graph, Fast and Wasm each submitted
+and completed once on a nonfallback NVIDIA adapter. Each returned all 8,192
+reference bytes, SHA-256
+`dbd33a51a2f6a24bea0dbbf5c6c1192dd4cb03f94a1a751d38bb8b8aa359272c`.
+Every timed Execute checked the presented frame, matching status, three
+backend receipts, zero shader compiles and the expected module/submit counts.
+Chromium Headless Shell 159.0.8154.6 selected ANGLE Vulkan 1.4.357,
+RTX 4060 Ti (10de:2805, Lovelace), NVIDIA driver 620.73.04 on host 11.
+The CPU was a Xeon E5-2676 v3, quota 11.52, affinity 0–7. The host and
+host-11 timing locks were held with one browser at a time. Host 2 used
+Core Ultra 9 285K and RTX 5060 Ti with driver 590.48.01.
+
+**Controlled timing.** The first series balanced arm, order and probe state
+across 16 fresh browser processes. Each performed one qualification and six
+warm clicks. The wall clock began before Playwright's click and ended at
+its 20 ms status poll. Screenshot reads and record extraction followed
+the clock. The plain arm retained the host 2 observation hooks.
+
+| Host 11 warm time in ms | Legacy median (range) | Imported median (range) | Difference |
+| --- | ---: | ---: | ---: |
+| Original observer | 976.2 (937.2–1010.7) | 1152.1 (1062.5–1177.7) | +175.9 |
+| Additional stage probes | 974.9 (946.6–1008.7) | 1139.5 (1057.1–1179.0) | +164.6 |
+
+Adding the stage probes moved the two medians by −1.3 and −12.6 ms,
+respectively. The inferred difference moved by −11.3 ms. These are
+empirical shifts including process variability. Fast delivered the last
+bitmap on all 48 instrumented warm Executes. The following means partition
+those same wall intervals, so concurrent workers are counted once.
+
+| Interval, ms | Legacy mean | Imported mean | Change |
+| --- | ---: | ---: | ---: |
+| Start to DOM click | 29.7 | 28.5 | −1.1 |
+| DOM click to Graph Foundation received | 266.3 | 357.2 | +91.0 |
+| Foundation received to Fast ready | 579.2 | 641.0 | +61.8 |
+| Fast ready to Fast frame received | 92.3 | 98.5 | +6.3 |
+| Last frame to controller poll | 10.1 | 12.2 | +2.2 |
+| Entire Execute | 977.5 | 1137.5 | +160.1 |
+
+The two Graph compilations grew by 64.2 ms for the application entry and
+23.7 ms for the synthetic provider root. Fast optimization grew by 41.0 ms
+and packaging by 20.7 ms. The warm frontend uploaded zero input bytes.
+Wasm reused its executable and its module compilation/instantiation grew
+by 0.35 ms. Fast shader receipt resolution grew from 6.11 to 10.51 ms.
+Its two byte copies totaled 708 bytes and averaged 0.022 ms. Total synchronous
+module creation was 0.027/0.031 ms legacy/imported, pipeline creation
+0.046/0.046 ms, submit 0.042/0.037 ms and the final queue wait 0.226/0.230 ms.
+Fast's inclusive finish grew 0.60 ms. WebGPU can defer work beyond the
+constructor call. Graph open/finish changed from 140.1/26.5 to 86.8/76.8 ms
+on an overlapping path. The evidence includes all three workers' intervals.
+
+**Measured Tower proposal.** At trial commit
+`c194bc67baa18a1f3d06716696c3aef4a45e56a5` the application calls a typed
+frame-to-module function. The browser provider implements it by looking up
+the same frame and calling the same WebGPU byte-span constructor. The guest
+still invokes both Tower selectors, validates lengths, allocates, copies
+and frees. This removes the provider implementation from the first discovery
+compile's imports. The provider-root compile still includes it. Packaged
+WGSL bytes, all compiler reactors, worker scripts and UI bundles matched.
+
+A fresh, order-reversed comparison reduced mean entry compilation from
+188.9 to 128.0 ms. The provider-root compile moved from 159.3 to 161.3 ms.
+Fast optimization and packaging moved by +0.4/+1.2 ms. The trial's warm
+end-to-end median saving was 26.4 ms with the plain observer and 59.1 ms
+with stage probes (12 warm samples per cell). A further plain three-arm
+comparison balanced positions across 12 processes. With 24 warm samples per
+arm the legacy/imported/trial medians were 980.8/1156.1/1094.7 ms.
+The trial recovered 61.4 ms and left a 113.9 ms difference from legacy.
+A separate seven-Execute process measurement returned user+system seconds
+4.94/5.01 legacy, 5.15/4.85 imported and 5.03/4.97 trial. GNU time maximum
+RSS ranges were 172084–172168, 172364–173048 and 172044–172796 KiB
+respectively. These cover qualification, screenshots and process teardown.
+
+The desktop stock edit test on the trial passed swap, independent vertex
+and fragment invalidation, invalid shader, repair, short-copy refusal and
+ZIP reopen. A missing-registry test on the original and trial compiled
+both requested stages and reproduced the complete stock frame on all three
+backends. An invalid edit then submitted zero draws, retained the stock
+image and showed the same diagnostic and navigation target on both sites:
+`Expected u32, got u32*; use an explicit conversion`,
+`shader_indirect/shaders/flat_fragment.tower:4:12`.
+
+The assignment archive includes the checksummed raw JSONL, observer and
+launcher, stock CPU frame, distribution fingerprints, exact replay procedure,
+test output and a one-commit proposal bundle based on PR 63. The focused
+commands inside the restored test tree were:
+
+```sh
+bash run.sh balanced
+bash run.sh trial
+bash run.sh confirm
+bash resource-run.sh resources
+node_modules/.bin/playwright test missing-receipts.spec.mjs --project desktop --workers 1
+node_modules/.bin/playwright test graphics-projects.spec.mjs --project desktop --workers 1 -g 'bound vertex colors executes imported stages'
+```
+
+The result attributes the host 11 increase primarily to application
+compilation. Host 2's exact split remains open. Its next measurement is
+the same plain/probed, order-balanced pair on the original 5060 Ti, with
+the callback clocks around the two Graph compiles and Fast optimization
+and packaging. The trial is a proposal pending the integrated source and
+release chain. Main at `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90`
+lacked the stock imported guest and PR 63's Jenkins status was pending.
+The separate release assignment is `4137e26c`. This journal change carries
+the timing evidence only.
