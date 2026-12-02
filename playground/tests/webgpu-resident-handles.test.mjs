@@ -189,3 +189,69 @@ test('cancelling a shared-device session drains its submit and leaves the caller
   assert.equal(retired,1);
   assert.equal(waits,1);
 });
+
+test('caller recordings expire independently of external buffers and drain the reported submission', async t => {
+  const completion = Promise.withResolvers();
+  let destroyed = 0, ended = 0, waits = 0;
+  class GPUBuffer {}
+  class GPUTextureView {}
+  class GPUSampler {}
+  class GPUCommandEncoder {
+    beginRenderPass({colorAttachments:[attachment]}) {
+      assert.equal(attachment.view,view);
+      return {end() { ended++; }};
+    }
+    finish() { assert.fail('guest finished the caller encoder'); }
+  }
+  class GPUDevice {
+    lost = new Promise(() => {});
+    queue = {onSubmittedWorkDone() { waits++; return completion.promise; }};
+    createBuffer() { return {destroy() { destroyed++; }}; }
+  }
+  for (const type of [GPUBuffer,GPUTextureView,GPUSampler,GPUCommandEncoder,GPUDevice]) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis,type.name);
+    Object.defineProperty(globalThis,type.name,{value:type,configurable:true});
+    t.after(() => previous ? Object.defineProperty(globalThis,type.name,previous) : delete globalThis[type.name]);
+  }
+  const encoder = new GPUCommandEncoder(), view = new GPUTextureView();
+  const session = await openBorrowedGraphics(new GPUDevice()), api = session.imports;
+  const device = api.browser_device.wasm();
+  const begin = api.webgpu_recording_render.wasm, end = api.webgpu_render_end.wasm;
+  assert.throws(() => session.borrow(encoder),/Expected a GPUBuffer/);
+  const externalView = session.borrow(view);
+  assert.throws(() => api.webgpu_encoder_finish.wasm(externalView),/expired/);
+  assert.throws(() => session.openRecording(encoder,new GPUBuffer()),/GPUTextureView/);
+
+  const first = session.openRecording(encoder,view);
+  assert.throws(() => session.openRecording(encoder,view),/already in use/);
+  assert.throws(() => api.webgpu_encoder_finish.wasm(first.handle),/expired/);
+  assert.throws(() => api.webgpu_queue_submit.wasm(device,first.handle),/Caller recording/);
+  const abandonedPass = begin(BigInt(first.handle),1,0,0);
+  assert.throws(() => begin(first.handle,1,0,0),/expired/);
+  assert.throws(() => first.submitted(),/must be ended/);
+  assert.throws(() => api.browser_capture.wasm(),/Caller recording/);
+  api.webgpu_device_buffer.wasm(device,64,16,false);
+  await first.abandon();
+  assert.equal(ended,1);
+  assert.equal(waits,0);
+  assert.equal(destroyed,1);
+  const second = session.openRecording(new GPUCommandEncoder(),view);
+  assert.throws(() => begin(first.handle,1,0,0),/expired/);
+  assert.throws(() => end(abandonedPass),/expired/);
+  assert.throws(() => first.abandon(),/closed/);
+  const pass = begin(second.handle,1,0,0);
+  assert.throws(() => api.webgpu_render_index_buffer.wasm(pass,externalView,0,0,4),/Expected a GPUBuffer/);
+  end(pass);
+  assert.throws(() => end(pass),/expired/);
+  const owned = api.webgpu_device_buffer.wasm(device,64,16,false);
+  const submitted = second.submitted();
+  assert.throws(() => api.webgpu_buffer_unmap.wasm(owned),/expired/);
+  const finish = session.finish(false);
+  assert.throws(() => begin(second.handle,1,0,0),/closed/);
+  await setImmediate();
+  assert.equal(waits,1);
+  assert.equal(destroyed,1);
+  completion.resolve();
+  await Promise.all([submitted,finish]);
+  assert.equal(destroyed,2);
+});

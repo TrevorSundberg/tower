@@ -271,3 +271,86 @@ Run the portable manifest regression from the checkout.
 "$TC" --test scaffolding/library/graphics/shader_package_test.tower \
   --foundation scaffolding/foundation.tower --jobs 1 --test-details
 ```
+
+## Append a pass to an application's WebGPU encoder
+
+Open a same-realm session with `await openBorrowedGraphics(device, compiledShaders)`.
+Prepare shader modules, instantiate the Tower guest with the session imports,
+and register its external buffers, texture views and samplers with
+`session.borrow(resource)`. Use the same device for every object. The caller
+owns its validation scopes and checks WebGPU validation and device loss.
+
+Configure the canvas with a compatible base format and the sRGB format in
+`viewFormats`. The caller acquires the current texture, creates the sRGB view,
+and ends its producer pass before handing off. From acquisition through submit,
+keep the current texture live on the same rendering turn. The guest begins and
+ends one render pass synchronously. For the sample export below, `bindings`
+contains the index buffer, indirect buffer, LUT view, sampler and history
+view handles, in that order.
+
+```js
+const texture = context.getCurrentTexture();
+const view = texture.createView({format:'rgba8unorm-srgb'});
+const encoder = device.createCommandEncoder();
+recordProducer(encoder, view);
+const recording = session.openRecording(encoder, view);
+try {
+  guest.append_indexed(recording.handle, ...bindings, compactArenaOne, false);
+  recordCallerCopies(encoder, texture);
+  device.queue.submit([encoder.finish()]);
+} catch (error) {
+  // Discard the encoder and any command buffer made from it permanently.
+  await recording.abandon();
+  throw error;
+}
+await recording.submitted();
+```
+
+In Tower, `webgpu_recording_render(scope, load, store, clear_rgb)` accepts a
+`BrowserRecording*` and returns a `GpuRenderPass*`. Bind the pipeline and
+groups on that pass. Select the index buffer with
+`webgpu_render_index_buffer(pass, buffer, format, offset_bytes, size_bytes)`
+and issue each record with
+`webgpu_render_draw_indexed_indirect(pass, indirect, offset_bytes)`. Index
+format is `BrowserIndexFormat.Uint16` or `Uint32`. The caller supplies INDEX
+and INDIRECT usages and valid ranges. Each indirect record occupies 20 bytes.
+Call `gpu_end_render(pass)` before returning control to the caller.
+[Working guest and binding layout](../../tests/webgpu/caller_indexed.tower)
+
+Opening a recording claims the session's current batch and requires a closed
+provider frame. Ending the pass expires its handle. Call exactly one disposition
+method. After the actual queue submit, `submitted()` snapshots queue completion.
+On irrevocable discard, `abandon()` ends any still-open guest pass. Both methods
+expire batch-owned handles synchronously and return a promise for resource
+retirement. A new recording can open while an earlier submit drains. Registered
+borrows and resident pipeline handles retain their session lifetime. Keep
+external resources live through GPU completion. On cancellation start
+`session.finish(false)`, dispose the outstanding recording, then await finish.
+Finish revokes guest imports immediately and waits for every outstanding
+disposition. Acquisition, encoder finish and queue submission belong to the caller.
+
+To reproduce the 3×1 hardware check from the checkout root, build the guest
+and serve the browser inputs on loopback.
+
+```sh
+mkdir -p build/caller-recording/site/{playground/src,scaffolding/tests/webgpu}
+bootstrap/linux-x64/towerc scaffolding/tests/webgpu/caller_indexed.tower --jobs 1 \
+  --foundation scaffolding/foundation.tower --target wasm32-unknown-unknown \
+  -o build/caller-recording/site/caller.wasm
+cp playground/src/{graphics-imports,host-bytes}.mjs build/caller-recording/site/playground/src/
+cp scaffolding/tests/webgpu/{check_caller_indexed.mjs,caller_indexed.wgsl} build/caller-recording/site/scaffolding/tests/webgpu/
+node --test playground/tests/webgpu-resident-handles.test.mjs playground/tests/shader-grid.test.mjs
+python3 -m http.server 19762 --bind 127.0.0.1 --directory build/caller-recording/site
+```
+
+Open `http://127.0.0.1:19762/` in a hardware WebGPU browser and run the
+following in its console. The returned trace includes each observed index
+and indirect byte range, WebIDL receiver, post-submit completion, uniform
+destruction and mapped RGBA bytes. The compact pair executes on devices with
+`maxBufferSize >= 126641384`. Direct and Tower draws should both give opaque
+red, green and blue. The wrong-offset control should give red, red and blue.
+
+```js
+const {checkCallerIndexed} = await import('/scaffolding/tests/webgpu/check_caller_indexed.mjs');
+await checkCallerIndexed('/caller.wasm');
+```
