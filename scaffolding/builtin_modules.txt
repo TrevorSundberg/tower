@@ -49,6 +49,7 @@ library/graphics/vulkan/readback_abi.tower
 library/graphics/vulkan/shader_module.tower
 library/graphics/vulkan/shader_module_types.tower
 library/graphics/vulkan/upload_types.tower
+library/graphics/vulkan/word_shader.tower
 library/graphics/webgpu/gpu_commands.tower
 library/graphics/webgpu/memory_shader.tower
 library/graphics/webgpu/raw_commands.tower

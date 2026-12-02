@@ -75,3 +75,8 @@ packets hash to `d8c1664cce6b95e98a467528ee35cd26581f3a7272985190d45204df8869215
 and `000ce322b2ba7f428bf261af3fa0bbedd84c5b636d70e579912f2dc9f69099de`.
 Rename the module alias in the selector to preserve both results. Selecting
 a different compatible export through the alias changes both calls.
+
+The check also formats a [two-request program](request_check.tower) to
+canonical Foundation and builds and executes that file. Its two accessors
+must return different nonempty modules, one selected through an alias.
+A third annotation of the same shape has an unrelated nominal type.

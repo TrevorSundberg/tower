@@ -180953,3 +180953,13 @@ v1 fields and the resolved accessor ABI. A structurally similar attribute
 on a different nominal record cannot claim an accessor. The full graphics
 guest's Foundation also exposed an independent parser/formatter mismatch
 on a dereferenced one-character string in the imported shader-package code.
+
+The scalar guest previously imported the combined graphics/compute memory
+header. That import brought receipt serialization and string parsing into
+the guest even though the provider lives in another object. A word-only
+header now declares the same external memory ABI. The combined header
+remains source compatible. This reduced the app's canonical Foundation
+from 236151 to 43358 bytes. The entire formatted app then compiled and ran
+on device with all 304 stock bytes. The focused check target also reparses
+two requests and a same-shaped unrelated annotation and compares the two
+resident spans. The larger graphics formatter issue is outside this slice.

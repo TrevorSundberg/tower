@@ -2,7 +2,7 @@ import tower;
 import select;
 import library.graphics.gpu;
 import library.graphics.shader_code;
-import library.graphics.vulkan.memory_shader;
+import library.graphics.vulkan.word_shader;
 
 // The ELF section owns the aligned code for the lifetime of this process.
 fn linked_mix_code(): VulkanSpirvCode {

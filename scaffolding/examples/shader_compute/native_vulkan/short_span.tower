@@ -1,7 +1,7 @@
 import tower;
 import linked;
 import library.graphics.gpu;
-import library.graphics.vulkan.memory_shader;
+import library.graphics.vulkan.word_shader;
 
 extern fn initialize_compute_host(): void;
 extern fn run_guarded_compute(): i32;
