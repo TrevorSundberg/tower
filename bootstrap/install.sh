@@ -8,11 +8,11 @@ die() { printf '%s\n' "$*" >&2; exit 1; }
 [[ $# == 1 && -n $1 ]] || die "Usage: install.sh PREFIX"
 host=$(uname -sm)
 [[ $host == 'Linux x86_64' ]] || die "Unsupported host: $host (requires Linux x86_64)"
-command -v clang-19 >/dev/null || die "Missing clang-19. Install the Ubuntu LLVM/Clang 19 prerequisites."
+command -v clang-19 >/dev/null || die "Missing clang-19. Install the Linux x64 LLVM/Clang 19 prerequisites."
 
-revision=fb0f85deaeac4123c2f3d191312d30837c33766a
+revision=53139653e6e2a0b6696fec8ff491a021816bf0ec
 url="https://raw.githubusercontent.com/TrevorSundberg/tower/$revision/bootstrap/linux-x64"
-sums=eeafe1a2b4305839fdc305f6d59f22ad6bf415925bc8afc28d622913b8aa03f8
+sums=11a09578507eafaddfb5f70ef65150c832c2aa848e812106dfabaad4a2d705b8
 check_list() {
     printf '%s  SHA256SUMS\n' "$sums" | sha256sum --strict --check --quiet >&2
 }

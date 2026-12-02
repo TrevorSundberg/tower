@@ -132,6 +132,13 @@ Keep explicit prerequisites for generated inputs that must exist before compilat
 
 ### Install the Linux x64 development compiler as a normal user
 
+The current installer pins package `53139653e6e2a0b6696fec8ff491a021816bf0ec`.
+It pairs the Debian Linux x64 executable from the ordinary script-import pin
+with the updated Foundation grammar. The [install instructions](../README.md#install-the-linux-x64-development-compiler)
+include the immutable installer and a versioned prefix.
+
+### Historical installer for `841e48e5`
+
 The compiler built from `841e48e5e4ec1ff6ebf47d52a07efc0cf9a34415` is available in
 `841e48e5-linux-x64.tar.gz`. The archive includes the producer's development
 manifest, checksum list and 61 payloads. The installer pins package commit

@@ -48,10 +48,25 @@ For repeated saves to one compiler unit, see [linked Linux edits](scaffolding/te
 
 ## Install the Linux x64 development compiler
 
-On Ubuntu 24.04 x86-64, the prerequisites are Bash, curl, CA certificates, GNU
-coreutils, GNU tar and the packages `llvm-19-dev`, `clang-19`, `libc6-dev` and `binutils`.
+### Development compiler with Foundation string loads
+
+On Debian 12 x86-64 with LLVM and Clang 19, Bash, curl, CA certificates and
+GNU coreutils, install the compiler and its adjacent resources into a fresh
+prefix. This installer verifies all 100 payloads from package commit
+`53139653e6e2a0b6696fec8ff491a021816bf0ec`. The executable was built from
+the source recorded in the [bootstrap manifest](bootstrap/development.json).
+Its updated grammar accepts the string loads emitted by the Foundation formatter.
+
+```sh
+installer=$(curl -qfsS -H 'Accept: application/vnd.github.raw+json' \
+  https://api.github.com/repos/TrevorSundberg/tower/git/blobs/f74820060622e4f0976dac15f9601ae4b5b1bd7d) &&
+  bash -c "$installer" -- "$HOME/.local/Tower Dev 53139653"
+```
 
 ### Development compiler built from `841e48e5`
+
+On Ubuntu 24.04 x86-64, the prerequisites are Bash, curl, CA certificates, GNU
+coreutils, GNU tar and the packages `llvm-19-dev`, `clang-19`, `libc6-dev` and `binutils`.
 
 This Ubuntu x64 build adds native tests that can check a child compiler's diagnostic against a sibling source and expected message. Download the versioned archive and run these commands from its directory. They verify the archive and all 61 compiler payloads. [Linux x64 archive](https://raw.githubusercontent.com/TrevorSundberg/tower/7ae62da06d34354181591fa71bb0a6ba07f89b53/downloads/841e48e5-linux-x64.tar.gz)
 

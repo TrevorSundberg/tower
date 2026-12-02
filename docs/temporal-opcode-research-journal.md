@@ -193191,6 +193191,59 @@ On the old grammar Graph and Fast completed, then LLVM's first Foundation parse
 rejected the string. The first test invocation used an incorrect oracle suffix
 and exited before compilation. Renaming it to the suite's .expected convention
 produced the parser failure. No changes to address-taking, stores or rendering.
+
+**Qualification and Linux delivery.** PR 116's integration commit is
+`7e304030317102d3bc5b46ec9c633a49f647e77e`. Compiler source
+`06e6ef65e54cc68ee4b8d208f0402644a858f437` supplies the 5117-byte grammar,
+SHA-256 `cf9fcb35085bfc7ae767a40348befeffbfca9fd89920460977586e4bae33f28b`.
+The inventory in scaffolding/builtin_modules.txt supplies that file to
+build_linux_x64.tower and playground/scripts/build.mjs. The editor's
+getCanonicalSources reads the emitted builtins.json and its named .tower files.
+The independent bootstrap copy is in package
+`53139653e6e2a0b6696fec8ff491a021816bf0ec`. Both manifests verified all
+100 files. Only the packaged grammar changed. The original binary and its
+source_files inventory retain their build identity. The installer selects
+this new immutable package. Earlier Git installer links and archives retain
+their original contents.
+
+On Debian 12 x64, with the extracted LLVM 19.1.7 SDK, the checked-in driver,
+a relocated installation verified by bootstrap/install.sh, and the clean
+successor each performed these checks using adjacent resources. For jobs 1 and
+4, both fixtures compiled directly and from the emitted Foundation to identical
+LLVM and reformatted to the same bytes. The emitted module started with
+`import foundation_syntax;`. Graph and Fast produced 97, 97, 10, 39, 34, 92,
+195 and 0 on the original and replay. Numeric literal load failed at 2:16,
+string address at 2:17, literal store target at 2:2, and a load through an
+integer binding reached the pointer diagnostic. The manager and Rendering peer
+reported the same failure boundary on the previous grammar.
+
+The clean successor build used the public pin selection, no
+TOWER_BOOTSTRAP_COMPILER, TOWER_BUILD_JOBS=2, TOWER_SYSROOT and TOWER_LLVM_ROOT
+pointing at the existing Debian SDK, and
+`bash playground/scripts/build_linux_x64.sh build/string_load/successor`.
+The integrated source was `b27fe513fe0c64f241272b788ba029d8d6a1aaf9` and the
+executable SHA-256 was `85acaab02896b9eb9de8add75d1ce7c6d10557065d92c5af0e30c4c0ea0827d4`.
+This build qualifies the source distribution. The installed pin still uses the
+previously published executable. With current resource sources, Node passed the
+new LLVM differential on reused portable/LLVM reactors (SHA-256 prefixes
+cbdb906b and 03c26c69), and all seven formatter-port and precedence checks.
+
+**Timing.** Three paired fresh processes per arm on warm files, host 11
+Xeon E5-2676 v3, CPUs 4–7, both host timing locks held. Each executable and
+LLVM input/output matched. The large input came from interpreting
+scaffolding/tests/stress/llvm_functions.tower (300 functions). Mean wall seconds,
+user + system seconds, and mean process peak RSS (KiB) follow. Native
+per-allocation counters were unavailable on this CLI path. These short trials
+measure whole process compilation, including grammar setup. The serial ASCII
+ranges overlap (0.35–0.40 and 0.37–0.41 s).
+
+| Input | Jobs | Previous wall / CPU / RSS | Corrected wall / CPU / RSS |
+| --- | ---: | ---: | ---: |
+| ascii_a | 1 | 0.370 / 0.363 / 87367 | 0.390 / 0.383 / 87729 |
+| ascii_a | 4 | 0.463 / 0.490 / 91767 | 0.443 / 0.467 / 91384 |
+| 300 functions | 1 | 0.160 / 0.157 / 81655 | 0.167 / 0.163 / 81915 |
+| 300 functions | 4 | 0.167 / 0.173 / 82580 | 0.167 / 0.170 / 82229 |
+
 ### Final original PR heads in the direct-main migration
 
 The last three original heads (71, 98 and 120) reached the publication line together at 1570321adba. Their combined tree supplies both the dedicated dispatch-header page and the ordinary editable compute project. The dedicated worker and app agree on the checked selector contract. The integrated and standalone tile catalogs matched the six ordered source files. Opening the editable ZIP recovered five ordered sources and 105 builtins; both historical checked-compute and dispatch-header archives opened. Ten focused Node tests and all 17 shader fixture digests passed. Exact integrated GPU and hosted deployment acceptance remain separate from these checks.
