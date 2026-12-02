@@ -181503,3 +181503,19 @@ matched, while COFF linking reported undefined browser_frame_error.
 The recorded browser qualification used the repository WebGPU test target
 settings. Hardware GPU timing, native Windows linking of WebIDL guests and
 physical handset execution were outside this check.
+
+## Imported stock projects, Metal producer and bound-color compile cost
+
+The stock Playground integration in PR 88 ran from product revision `cb052c89eca11ee5c71010505588ce4c96ded57d`. Review head `48e52c50596e70eadcef7141fec83a1934c4aac9` includes the expanded checks and worker journal. On desktop Chromium and Pixel 7 emulation the worker recorded successful GPU queue completion on an NVIDIA RTX 4070 Ti, driver 595.99.02. Manager replay of the archived Playwright attachments and stored binary readbacks matched all 120 rows in `comparisons.tsv`. These include 24 guarded compute packets (304 bytes), 42 bound-color frames and 24 perspective frames (8,192 bytes each), and 30 indexed compute packets (4,608 bytes). For each indexed result the GPU bytes also match the output half of its stored CPU reference. Both guarded invalid edits produced zero completed frames. The six malformed indexed runs each reported an error with no GPU events. The two file inventories account for all 193 assets in staged manifest `77ae6a47ebdcc6a1bbbcbc5bd57fdfe7c0a4da3c097bdd55a9bfe8c1520384d8`. The worker passed the native serializer address and bounds checks. The thread sanitizer stopped during startup before executing the test.
+
+PR 89 at `13b2e7153e4f837f4c926840a8c6d81647019417` carries the linear Metal producer. Its test merge on main `c42c6cf4` has the same tree. The manager verified 23 follow-up receipt entries and 106 entries against their original producer packet `731527e51301ab3264cb132db2a5acac73d8bdad4c1351b3f71c4bd4ad64af44`. Native acceptance requires the matching checkout and the retained packet's `apple.sh` on arm64 macOS with the Apple SDK and a working Metal queue. The remaining results are the three guarded 304-byte device readbacks. Jenkins node inventory returned HTTP 401 to this manager and the external worker inventory exposed Windows. The existing Apple handoff retains the exact inputs.
+
+PR 90 at `34d347914a784b1c6f2f9fb1379c94099a3bb854` records the RTX 4060 Ti host 11 experiment. Replaying `jq -s -f summary.jq confirm-*.jsonl` on its evidence reproduces median warm Execute times of 980.8 ms for the named project, 1156.1 ms for the imported project and 1094.7 ms for the provider trial, with 24 uninstrumented warm samples per arm. The original RTX 5060 Ti observation was a separate 56.9 ms end-to-end increase. Its stage split is unknown. The two-file Tower trial `c194bc67` applies cleanly to PR 88. It moves the existing memory-span shader-module call into the browser provider so initial discovery of the guest has fewer imports. The proposed integrated source tree is `90125617d345e1aef5f02e2fda61915ae9dcf180`, before this journal entry. The combined candidate needs fresh same-host qualification before adoption.
+
+| Worker assignment | Sealed evidence SHA-256 |
+| --- | --- |
+| `4137e26c-438d-4ab2-b96b-e07140dad2b3` | `588646cad57e459bd232b1dc3be62037529083b8262ae7e288ca538a0839700d` |
+| `c457fe4e-6796-4a8d-a348-7e5e6deef571` | `a25c11ad17493857c86ccf20663b003d8cca90f29cd04d023828bc0e81d3fa25` |
+| `d0e5724d-c645-4aac-adaf-6a771f51748d` | `5d979aa68495eeba3ef35f028553c155e463aa18af2c1801c82512a21edb64d9` |
+
+The three reviewed source PRs had pending Jenkins checks. The hosted revision was `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90`, archive `93b341039b3f701c9e3acb82ffd7f37b17d5b8277ddc7fd8f5b05696e74731d2`. Check the actual merged revision and its hosted archive after Jenkins delivery.
