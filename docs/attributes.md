@@ -183,6 +183,21 @@ uses those coordinates to decorate the storage buffer. The application
 can call the same layout function when it binds the buffer.
 [Indexed application and packet checks](../scaffolding/examples/shader_compute/indexed/README.md#run-the-indexed-application-with-resident-vulkan-code-on-linux)
 
+For the native color application, `PositionVertexShader` requests a vertex
+with a clip position and no varyings. `RgbaFragmentShader` requests a
+fragment with integer pixel coordinates and a nominal `FragmentColor*`
+output. Use these members of `TargetArtifactKind` with the same
+`target_artifact(kind, bytes)` protocol. The Vulkan emitter checks the
+selected declaration's signature, body and interface before installing
+either product in the application image. Its accessor returns the address
+and byte count of a read-only, word-aligned SPIR-V module with device entry
+`main`. The image owns both ranges for the process lifetime.
+
+In an ordinary application the two graphics requests alone require only
+the device definitions. A CPU call or runtime function value referring to
+either declaration retains its native body. Library builds retain exports.
+The indexed and scalar compute requests keep their existing CPU/export rules.
+
 The same indexed selector in a wasm32-unknown-unknown application with
 `--webidl --providers` selects the catalog's browser WebGPU provider.
 The driver lowers the bound declaration to WGSL and defines the accessor
