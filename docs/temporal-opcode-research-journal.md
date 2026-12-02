@@ -182085,3 +182085,74 @@ pixel checks. The assignment packet includes exact host commands, GDB
 commands, file traces, tool inputs, raw module and pixel captures.
 Browser device execution and the historical Draw island were outside this
 Linux request.
+
+**Qualification and publication.** Rendering published implementation
+`553ce87bf6694d1ca2f7ef24ce712065a99c404d` through the assignment
+publisher in [Tower PR 116](https://github.com/TrevorSundberg/tower/pull/116).
+The job is [Jenkins pull-request](https://kinmenkill.com/agents/jenkins/job/pull-request/).
+GitHub recorded rebase auto-merge and a pending `kinmen/jenkins` status
+at 17:02:34 UTC on December 2. The job API returned HTTP 401 and the
+status supplied no numbered build. At verification, main and the hosted
+Jenkins receipt identified `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90`.
+A merged revision and site publication remain outstanding.
+
+On the final compiler the original ELF SHA-256 was
+`676a892e5742f2480f026f84d831ea41bd78c7403716ac98ac3400992c050342`
+and the edited ELF SHA-256 was
+`4e0b5b3474d4f6ec0f8fa81985eef0dda20f3f196e9c74364b344e33f37cc987`.
+Both were 80,280 bytes and retained 1,596 bytes of shader data.
+Twelve independent input touches each rebuilt the executable once, then
+both `make -q` checks were clean. Touching either producer, the attribute
+module, catalog, provider, assembler or validator rebuilt its object.
+The two linked libraries, startup object, libc and target runtime IR each
+left the object clean. An invalid explicit ELF link input also failed
+after shader compilation and preserved the good executable.
+
+The four measured fragment edits per arm and width alternated original
+and edited source after warm-up. Both timing locks were held on idle
+host 11 (Xeon E5-2676 v3, Linux x86-64, LLVM 19.1.7, GNU Make -j1).
+One Tower job used CPU 2, four jobs used CPUs 0–3. Every timed build
+passed the module, on-device pixel and clean-build probes outside its
+timed interval. Times cover incremental application compilation and link.
+
+| Tree / Tower jobs | Median wall s | Median user / system s | Largest peak RSS KiB |
+| --- | ---: | --- | ---: |
+| c967d9ab / 1 | 3.265 | 3.095 / 0.165 | 198652 |
+| 553ce87b / 1 | 2.815 | 2.665 / 0.135 | 193644 |
+| c967d9ab / 4 | 3.425 | 3.655 / 0.240 | 205204 |
+| 553ce87b / 4 | 2.910 | 3.090 / 0.230 | 199664 |
+
+The new recipe drops the separate fragment-selector process and source
+generator on an edit. Its single app compiler assembles and validates
+both selected stages. This fixture was fastest with one worker. Allocator
+grant counts and GPU timings were unmeasured.
+
+The bounds, ASan/LSan and TSan drivers compiled the ordinary four-job
+application and reproduced the section. Instrumented units included the
+driver, native backend, allocator host and Linux worker transport. The
+maps, instrumented IR and commands are in the assignment packet. Bounds
+and ASan/LSan device builds returned all three expected image files with
+the matched 1.4.313 loader and layer. The first ASan device run with Debian
+1.3.239 reached all three fences, then LSan reported 3,615 bytes in nine
+allocations, mostly with unloaded-module stacks. The matched-stack run
+passed leak checking. The physical device TSan run failed on a
+secondary-thread read at `0x1048`, the address in the PR 94 report.
+Device race coverage and full source-level UBSan remain open. The first
+sanitizer link required an explicit rpath-link for the sysroot's LLVM
+dependencies.
+
+The two selectors alone round-tripped through Foundation and reproduced
+the original read-only section. Replaying the entire formatted Vulkan
+host failed at a byte literal. A separate two-line input reproduced this
+formatter/parser disagreement on the unmodified integration compiler
+`c967d9ab`. Use `import tower;` and
+`export fn ascii_a(): u8 { return *"a"; }`, emit Foundation and compile
+that file. It prints `*'a'` and rejects the quoted token. The evidence
+contains both source forms and the rejection. This limits full-host
+Foundation replay independently of shader selection.
+
+The pre-existing guarded RGBA8 fixture lives in `3dd5f11f`, the child
+of `a580e70a`. The historical oracle and row-copy blobs verified against
+the earlier recorded SHA-256 values `eafff14f025e76b67a99b7f8e79a72fb89691d10034f496390b5e2fe4e456b66`
+and `18284e64a400afa23f2c8427d3cbdb5223a2a2d073e96960e6ee9d85d2ba763b`.
+The colored-column checks above use the independent PR 96 CPU oracles.
