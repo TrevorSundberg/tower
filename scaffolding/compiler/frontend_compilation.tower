@@ -81,6 +81,8 @@ extern fn syntax_world_structures_clear(world: void*): void;
 
 extern fn frontend_module_attach_comments(module: void*, root: void*, base: usize): void;
 
+extern fn semantic_modules_comments(root: void*, modules: void**, bases: usize*, module_count: usize): void;
+
 export fn frontend_compile_sources(program: SemanticProgram*, sources: FrontendSource*, count: usize, environment: void*): void {
     if program.resource.error != WorkBudgetError.None { return; }
     if count != 0 && sources == null {
@@ -241,13 +243,7 @@ export fn frontend_compile_sources(program: SemanticProgram*, sources: FrontendS
         semantic_compile(program, roots.data, bases.data, roots.length, source.data);
     }
     if program.resource.error == WorkBudgetError.None && program.error.length == 0 {
-        for(var i: usize = 0; i < published.length; ++i) {
-            var current = published.data[i];
-            // Grammar-only files retain trivia on their grammar/source nodes.
-            if frontend_module_roots(current) != 0 {
-                frontend_module_attach_comments(current, program.root, published_bases.data[i]);
-            }
-        }
+        semantic_modules_comments(program.root, published.data, published_bases.data, published.length);
     }
     index = 0;
     for(; index != modules.length; index++) {
