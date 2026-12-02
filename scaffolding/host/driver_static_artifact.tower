@@ -55,6 +55,10 @@ fn driver_shader_artifact(request: DriverRequest*, program: SemanticProgram*, se
     var assembly: ByteBuffer = default;
     defer bytes_dispose(&assembly);
     var local = driver_word_workgroup(options);
+    if !browser && stage == WordShaderStage.Compute {
+        error = driver_artifact_workgroup(program, sem_get(selector), &local);
+        if error != null { return error; }
+    }
     var offset = selected.start;
     var graphics: PackageGraphicsInterface = default;
     var wgsl: WgslEntry = {name: "main", flip_y: stage == WordShaderStage.Vertex, ..default};
@@ -71,7 +75,7 @@ fn driver_shader_artifact(request: DriverRequest*, program: SemanticProgram*, se
         driver_error(": ", error);
         return "Cannot lower the requested entry under the requested Vulkan shader profile";
     }
-    if stage != WordShaderStage.Compute && !graphics.position_only {
+    if stage != WordShaderStage.Compute && (!graphics.position_only || graphics.image || graphics.storage || graphics.sampled) {
         return "Color target artifact requires a position-only vertex or RGBA fragment without varyings";
     }
     if browser {
@@ -93,6 +97,9 @@ fn driver_shader_artifact(request: DriverRequest*, program: SemanticProgram*, se
         if !backend_static_bytes(backend, reference.binding, data.data, data.length, ".tower.spirv", convert(u32, sizeof(u32))) {
             return "Cannot install target artifact bytes (duplicate accessor, size or allocation failure)";
         }
+        if graphics.array_compute && !options.library && !backend_graphics_artifact_entry(backend, entry) {
+            return "Cannot retain array compute artifact declaration";
+        }
     }
     if stage != WordShaderStage.Compute && !options.library && !backend_graphics_artifact_entry(backend, entry) {
         return "Cannot retain graphics artifact declaration";
@@ -107,6 +114,32 @@ extern fn foundation_attribute_get(declaration: FoundationNode*, type: void*): F
 // consuming metadata, including the accessor signature on the actual binding.
 fn driver_artifact_u32(field: FoundationNode*, name: u8*): bool {
     return driver_same(sem_name(field), name) && field.type.scalar == SU32 && field.type.pointers == 0;
+}
+
+// Read local dimensions from the selector's typed attribute so one application
+// can request several producers with different workgroup sizes.
+fn driver_artifact_workgroup(program: SemanticProgram*, selector: FoundationNode*, local: WordWorkgroup*): u8* {
+    foreach (var binding in &program.functions) {
+        var f = sem_get(binding);
+        if !f.external || !driver_same(sem_name(f), "tower_compute_workgroup_v1") { continue; }
+        var error = "Invalid compute workgroup attribute";
+        if !shader_scalar(f, SVoid) || f.parameters.length != 1 { return error; }
+        var t = &sem_get(f.parameters.data[0]).type;
+        if t.scalar != SStruct || t.pointers != 1 || t.record == null { return error; }
+        var value = foundation_attribute_get(selector, t.record);
+        if value == null { continue; }
+        var fields = &sem_get(t.record).items;
+        if fields.length != 3 || value.items.length != fields.length { return error; }
+        var dims: u32[3];
+        for (var i: usize = 0; i < fields.length; i++) {
+            var dimension = sem_get(sem_get(value.items.data[i]).value);
+            if !driver_artifact_u32(sem_get(fields.data[i]), i == 0 ? "x" : i == 1 ? "y" : "z")
+                || !dimension.constant { return error; }
+            dims[i] = convert(u32, dimension.bits);
+        }
+        *local = {dims[0], dims[1], dims[2]};
+    }
+    return null;
 }
 
 fn driver_artifact_record(f: FoundationNode*, indexed: bool): void* {
@@ -142,7 +175,7 @@ fn driver_artifact_request(request: DriverRequest*, program: SemanticProgram*, e
     } else {
         if value.items.length != 2 { return "Invalid target artifact v1 metadata"; }
         var kind = sem_get(sem_get(value.items.data[0]).value);
-        if !kind.constant { return "Expected a constant target artifact kind"; }
+        if kind.type.scalar != SU32 || kind.type.pointers != 0 || !kind.constant { return "Expected a constant target artifact kind"; }
         match convert(TargetArtifactKind, kind.bits) {
             TargetArtifactKind.WordComputeShader => {}
             TargetArtifactKind.PositionVertexShader => { stage = WordShaderStage.Vertex; }

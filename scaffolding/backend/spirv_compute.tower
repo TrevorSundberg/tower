@@ -744,6 +744,14 @@ fn compute_statement(out: ComputeEmission*, entity: void*): bool {
         return true;
     }
     if out.returned != 0 { out.error = "statements after entry return"; return false; }
+    if out.tile_field != null && n.kind == KCall && n.value == null && n.binding == out.tile_barrier {
+        var base: usize;
+        if !storage_pointer(out, n.items.data[0], &base) || base != 0 {
+            out.error = "barrier requires this workgroup's tile"; return false;
+        }
+        return shader_text(&out.body, out.wgsl != null ? "workgroupBarrier();\n" : "OpControlBarrier %workgroup %workgroup %acq_rel_shared\n");
+    }
+    if out.tile_field != null && n.kind == KIf { out.error = "workgroup tile requires straight-line control flow"; return false; }
     if out.array.record != null {
         if n.kind == KCall {
             if n.binding == out.array.load || n.binding == out.array.store { return array_transfer(out, n, n.binding == out.array.load); }
@@ -776,13 +784,6 @@ fn compute_statement(out: ComputeEmission*, entity: void*): bool {
             var rhs = compute_expression(out, n.value);
             return rhs != 0 && write_word_local(out, slot, rhs, false);
         }
-    }
-    if out.tile_field != null && n.kind == KCall && n.value == null && n.binding == out.tile_barrier {
-        var base: usize;
-        if !storage_pointer(out, n.items.data[0], &base) || base != 0 {
-            out.error = "barrier requires this workgroup's tile"; return false;
-        }
-        return shader_text(&out.body, out.wgsl != null ? "workgroupBarrier();\n" : "OpControlBarrier %workgroup %workgroup %acq_rel_shared\n");
     }
     if out.indexed != null || out.tile_field != null {
         if n.kind == KDeclare && n.type.pointers == 1 && (n.type.scalar == SU32
@@ -1459,7 +1460,7 @@ fn emit_bound_word_shader(program: SemanticProgram*, selected: FoundationNode*, 
     if out.storage_parameter != null { inputs--; }
     if out.image_parameter != null { inputs--; }
     if out.sampler_parameter != null { inputs--; }
-    if stage == WordShaderStage.Vertex || out.rgba_output || out.tile_field != null || indexed != null { inputs--; }
+    if stage == WordShaderStage.Vertex || out.rgba_output || indexed != null || out.tile_field != null { inputs--; }
     for (var i: usize = 0; i < inputs; i++) {
         var input: ComputeBinding = {declaration: selected.parameters.data[i], id: out.next++};
         if !vector_push(&out.bindings, input) { return out.error; }

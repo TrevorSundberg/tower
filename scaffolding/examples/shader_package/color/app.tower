@@ -1,6 +1,8 @@
 import tower;
 import examples.shader_package.resident_color as renderer;
-import vertex_input as vertex;
-import fragment_input as fragment;
+import library.graphics.shader_package;
+import stages;
 
-renderer.color_stages(vertex.package_input(), fragment.package_input());
+var vertex = stage_input(vertex_product(), ShaderArtifact.BrowserWgsl);
+var fragment = stage_input(fragment_product(), ShaderArtifact.BrowserWgsl);
+renderer.color_stages(&vertex, &fragment);

@@ -1,10 +1,6 @@
 import tower;
+import stages;
 import examples.shader_package.color.offscreen_device;
-import examples.shader_fragment.triangle as triangle;
-import columns as color;
-import library.target_artifact;
-import library.graphics.graphics_shader_input;
-import library.graphics.word_grid;
 import library.graphics.shader_package;
 import library.graphics.gpu as gpu;
 import library.graphics.vulkan.gpu_frame as vk;
@@ -19,26 +15,6 @@ import library.graphics.vulkan.swapchain;
 
 extern fn exit(code: i32): void;
 extern fn fwrite(data: u8*, size: usize, count: usize, file: void*): usize;
-
-extern fn vertex_bytes(size: usize*): u8*;
-extern fn fragment_bytes(size: usize*): u8*;
-
-fn vertex_product(): TargetArtifact { return target_artifact(TargetArtifactKind.PositionVertexShader, vertex_bytes); }
-fn fragment_product(): TargetArtifact { return target_artifact(TargetArtifactKind.RgbaFragmentShader, fragment_bytes); }
-
-[vertex_product()]
-fn selected_vertex(): decltype(triangle.vertex) { return triangle.vertex; }
-[fragment_product()]
-fn selected_fragment(): decltype(color.columns) { return color.columns; }
-
-fn stage_input(product: TargetArtifact): GpuGraphicsShaderInput {
-    var size: usize;
-    var data = product.bytes(&size);
-    var vertex = product.kind == convert(u32, TargetArtifactKind.PositionVertexShader);
-    return {data: data, capacity: size, offset: 0, size: size, format: ShaderArtifact.VulkanSpirv,
-        stage: vertex ? WordShaderStage.Vertex : WordShaderStage.Fragment, device_entry: "main",
-        graphics: {position_only: true, ..default}};
-}
 
 // The CLI owns one recording thread. The frame and selection outlive the fence.
 struct ColorCase { request: u32; format: u32; path: u8*; }
@@ -60,8 +36,8 @@ fn save(extent: VkExtent2D, format: u32, bytes: u8*): bool {
 
 fn draw(): void {
     var frame = vk.gpu_begin_frame(ReadbackWidth, ReadbackHeight, selected.request);
-    var vs = stage_input(vertex_product());
-    var fs = stage_input(fragment_product());
+    var vs = stage_input(vertex_product(), ShaderArtifact.VulkanSpirv);
+    var fs = stage_input(fragment_product(), ShaderArtifact.VulkanSpirv);
     var v = vk.vk_gpu_shader_memory(frame, &vs);
     var f = vk.vk_gpu_shader_memory(frame, &fs);
     var accepted = vk.gpu_render_pipeline(frame, v, vs.device_entry, f, fs.device_entry, gpu.GpuTriangleList, null, 0);

@@ -250,7 +250,7 @@ fn shader_package_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, siz
         }
         ShaderArtifact.D3D12Dxil => {
             dxil_profile = shader_dxil_profile(stage);
-            if dxil_profile == null || !graphics.flat_indices && graphics.location != 0
+            if dxil_profile == null || graphics.flat_rgb || !graphics.flat_indices && graphics.location != 0
                 || !shader_dxil_package_layout(data, size, stage, indexed, graphics) { return false; }
             profile = "\nprovider=d3d12\napi=d3d12\nformat=dxil\nprofile=";
         }

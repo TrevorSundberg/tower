@@ -9,9 +9,9 @@ import png from '../../../playground/node_modules/pngjs/lib/png.js';
 async function draw(which) {
   const {openGraphics} = await import('./graphics-imports.mjs');
   const program = await WebAssembly.compileStreaming(fetch('./color.wasm'));
-  const trace = {views:[], attachments:[], targets:[], bound:[], draws:[], copies:[], canvas:[], submitted:0, completed:0};
+  const trace = {views:[], attachments:[], targets:[], entries:[], bound:[], draws:[], copies:[], canvas:[], submitted:0, completed:0};
   const reads = [], pipelines = [], views = new WeakMap();
-  const guestStages = [], deviceStages = [];
+  const guestStages = [], guestRanges = [], deviceStages = [];
   let firstPresentation;
   let device;
   function after(type, method, inspect) {
@@ -47,6 +47,7 @@ async function draw(which) {
   });
   after(GPUDevice, 'createRenderPipelineAsync', async (_, [desc], promise) => {
     trace.targets.push(desc.fragment.targets[0].format);
+    trace.entries.push([desc.vertex.entryPoint, desc.fragment.entryPoint]);
     const pipeline = await promise;
     pipelines.push(pipeline);
     return pipeline;
@@ -77,6 +78,7 @@ async function draw(which) {
       [name, method.wasm ?? ((...args) => method({memory}, ...args))]));
     const submitModule = env.webgpu_device_shader_module;
     env.webgpu_device_shader_module = (id, ptr, size) => {
+      guestRanges.push({ptr, size});
       guestStages.push([...memory().slice(ptr, ptr + size)]);
       return submitModule(id, ptr, size);
     };
@@ -99,7 +101,7 @@ async function draw(which) {
       trace.readbacks.push(rows);
       buffer.unmap();
     }
-    Object.assign(trace, {guestStages, deviceStages, drawReadbackMs:performance.now() - start, memoryBytes:memory().length});
+    Object.assign(trace, {guestRanges, guestStages, deviceStages, drawReadbackMs:performance.now() - start, memoryBytes:memory().length});
     success = true;
   } finally {
     try {
@@ -167,6 +169,7 @@ try {
       assert.deepEqual(trace.views, [target, target]);
       assert.deepEqual(trace.attachments, trace.views);
       assert.deepEqual(trace.targets, [target, target]);
+      assert.deepEqual(trace.entries, [['main', 'main'], ['main', 'main']]);
       assert.deepEqual(trace.bound, [0, 0]);
       assert.deepEqual(trace.draws, [[3,1,0,0],[3,1,0,0]]);
       assert.deepEqual(trace.copies, [[target, base],[target, base]]);

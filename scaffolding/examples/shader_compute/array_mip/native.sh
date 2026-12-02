@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
-# Run in the directory containing the shader, oracle and Vulkan executable.
+# Run beside the oracle, resident Vulkan application and edit checker.
 set -euo pipefail
-export MIP_SHA=$(sed -n 's/^sha256=//p' reduce.spv.manifest)
-export MIP_SIZE=$(wc -c < reduce.spv)
-printf '%s  %s\n' "$MIP_SHA" reduce.spv | sha256sum -c -
 export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation
 export VK_LAYER_VALIDATE_SYNC=1
 for variant in 0 1 2; do
