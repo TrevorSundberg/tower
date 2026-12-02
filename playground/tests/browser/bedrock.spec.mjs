@@ -1,5 +1,5 @@
 import { outputText } from './output-text.mjs';
-import {expectWorkspaceViewport, selectDocument, downloadedProject, revealDiagnostics, savedProject, renameBedrockKeyword} from './project-helpers.mjs';
+import {expectWorkspaceViewport, openIncrement, selectDocument, downloadedProject, revealDiagnostics, savedProject, renameBedrockKeyword} from './project-helpers.mjs';
 import { test, expect } from '@playwright/test';
 async function setSource(page, text) {
   await page.locator('#editor').click({ position: { x: 80, y: 20 } });
@@ -13,10 +13,9 @@ async function downloadSource(page, filename) {
   const download = await pending;
   return (await downloadedProject(download)).builtins[filename.replace('.tower','')];
 }
-test.beforeEach(async ({page}) => {
-  await page.goto('/'); await expect(page.locator('#status')).toContainText('Complete');
-});
 test('Bedrock and Foundation show their own source and distinguish syntax from execution', async ({page,request}, info) => {
+  await page.goto('/');
+  await expect(page.locator('#status')).toContainText('Complete');
   const bedrock = await (await request.get('/bedrock.tower')).text();
   const foundation = await (await request.get('/foundation.tower')).text();
   await expect(page.locator('#file-tree button').filter({has:page.locator('.builtin-badge')}))
@@ -59,11 +58,6 @@ test('Bedrock and Foundation show their own source and distinguish syntax from e
   for (const id of ['core-instructions','llvm-before','llvm-after','execution-output','llvm-output'])
     await expect.poll(()=>['core-instructions','llvm-before','llvm-after'].includes(id) ? outputText(page,id) : page.locator('#'+id).textContent()).toBe('');
 });
-async function openIncrement(page) {
-  await page.locator('#project-kind').selectOption('example:increment');
-  await expect(page.locator('#filename')).toHaveText('increment.tower');
-  await expect(page.locator('#file-tree [data-path=".tower/foundation.tower"]')).toBeVisible();
-}
 async function openFile(page, path) {
   await page.locator(`#file-tree button[data-path="${path}"]`).click();
   await expect(page.locator('#filename')).toHaveText(path.replace(/^\.tower\//, ''));

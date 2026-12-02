@@ -181811,3 +181811,78 @@ colors; stripping the colors verified all four saved errors. After restoring
 the measured spec its digest matched both passing candidate arms. Raw logs,
 per-case JSON, discovery, fixture hashes and failure traces are in the
 assignment evidence packet.
+## Cold browser checks for edited Bedrock and Foundation grammars
+
+The Tower distributed compiler manager assigned host 11 job
+`a40a18b7-e64e-4ba1-ad96-b179ba2d0b20` to reduce elapsed time for the two
+release editor specs. PR 40 control `5414d9f9` runs five desktop Bedrock
+cases and four Foundation cases per profile. Its original host 4 ledger
+records 35.007 and 47.314 summed case seconds respectively. Published main
+`c42c6cf4` has the same two spec blobs and also runs Bedrock on mobile.
+
+Seven test bodies first analyzed the default ForEach project and then
+switched to Increment to get a real Foundation dependency. The new helper
+sets the app's existing selected-project preference for initial navigation.
+The application still builds a fresh project store, analyzes Increment and
+exposes the dependency in the file tree. Disposing the initialization
+script after navigation leaves the application's saved state in control of
+reloads. The syntax-only and mismatch cases still start on ForEach.
+
+The two Foundation undo operations leave the stock grammar and a working
+guest in the same editor. The invalid-definition check now starts there,
+after observing all three outputs. It installs the original empty-matching
+token, follows the diagnostic into the guest, checks three empty output
+panes, restores Foundation and checks the unchanged guest again. Its
+recovered output is now 42, the value established by undo. The separate
+grammar-extension case taps the visible source editor on the Pixel 7
+profile and verifies textbox focus before typing. It checks downstream
+highlighting, generated instructions, output, reload and restore on both
+profiles. Bedrock's declaration rename, independent undo, inherited
+lexical definitions, per-document error positions, downloaded sources,
+syntax-only panes and invalid-state reload/repair keep their own checks.
+
+The producer archive SHA-256 starts with `4f8d5507f7d92d75`. Its full
+digest and the eleven verified member digests are in the assignment
+manifest. The producer's replay of Pages parent `9cdf1b71` reproduced
+all 188 files in the release inventory. The lockfile and four package
+manifests plus the Chromium binary matched the tool inventory.
+Host 11 used Linux 5.15.0-204, Xeon E5-2676 v3 (12 physical cores, 24
+threads, affinity 0–23, 11.52 CPU quota), RTX 4060 Ti, Node 24.22.3,
+Playwright 1.65.1 and Chromium headless shell 159.0.8154.6.
+
+Each selection ran serially under the host timing locks, in the same
+checkout, with warm host files, a new server and one new context per
+registration. The command was `playwright test bedrock.spec.mjs
+foundation.spec.mjs --workers=2 --reporter=list,json,blob`. PR 40 and
+main each ran control, candidate, candidate, control. Both profiles
+used their normal scheduling, storage state, timeouts and retry settings.
+The JSON results match the retained case ledger, apart from the two
+explicitly combined Foundation registrations on each profile. Each blob
+records the completed assertions and actions, including the touch focus
+check. Removing one cold setup (three assertions) and one redundant
+pre-error output check (four assertions) on each profile, then adding
+the mobile focus check, accounts for all 13 fewer assertions per run.
+
+| Selection and fixture | Cases | Assertions | Wall s | Sampled family CPU s | Peak summed RSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| PR 40 control | 13 | 345 | 79.096, 81.277 | 469.85, 490.05 | 3761948, 3754280 |
+| PR 40 candidate | 11 | 332 | 66.478, 67.510 | 413.72, 431.41 | 3748380, 3613136 |
+| Main control | 18 | 516 | 92.410, 89.324 | 651.60, 632.79 | 3648140, 3765372 |
+| Main candidate | 16 | 503 | 84.831, 84.772 | 606.49, 597.91 | 3761972, 3746624 |
+
+Mean elapsed savings were 13.19 s (16.5%) against PR 40 and 6.07 s
+(6.7%) against main. Every selection passed on its first attempt, with
+three reloads on PR 40 and four on main. The supplier's 500 ms process
+sampler can miss short-lived descendants and count shared RSS repeatedly.
+Mean sampled peak on main rose 47,542 KiB (1.3%) with overlapping ranges.
+The archive also records shell user/system times and every case duration.
+These observations cover the two-spec release selection. Assignment
+`5574b63d` owns the combined suite trial. The changes exercise browser
+fixtures only, outside the native compiler and its sanitizer passes.
+
+In a separate sensitivity run the invalid Foundation input used
+`/a+/` instead of `/a*/`. Both the original independent case and the
+combined case exited 1 at the same missing inline `empty input`
+diagnostic. The archive retains both original failure logs, JSON,
+screenshots and traces. The ordinary timing arms used the unmodified
+invalid token.
