@@ -180732,3 +180732,96 @@ Arm object evidence describe different programs. The acceptance case here
 is the guarded nine-word compute dispatch, with an independently checked
 packet after changing and restoring one Tower declaration.
 [Build, run and edit commands](../scaffolding/examples/shader_compute/native_vulkan/README.md)
+
+**Implementation and test revision.** Host 2 tested an archive of
+e60b277a38cf376a0b0f952eaf09fae361cfa80c. The application bootstrap
+(022e5350…) compiled the ordinary CPU guest and Vulkan provider. The
+published compiler at 0323b8ae (41480b1f…) compiled the selector for
+x86_64-pc-linux-gnu with the Vulkan provider and SPIRV-Tools. The verifier
+used its own SDK link runtime. The stock transform was e4499243… and the
+single multiplier edit was 0d4cf12c…. The CPU packet writer was 68368278…
+and its input packet was 758a2668…. The fixture inventory also had a stale
+browser check digest left by earlier browser edits. The inventory now
+matches the tracked browser file and all thirteen checksum checks pass.
+
+| Multiplier | Compiler SPIR-V SHA-256, 588 bytes | CPU and device packet SHA-256, 304 bytes |
+| --- | --- | --- |
+| 17 | 0eca6fd3812c2a70c198308bad644a521028027afbc65149685f9e4d9a2dafd1 | d8c1664cce6b95e98a467528ee35cd26581f3a7272985190d45204df8869215b |
+| 19 | ea4f68a583dc96b6106fc25a3b8d93daeba81326b696d46a060edf2af3c70de2 | 000ce322b2ba7f428bf261af3fa0bbedd84c5b636d70e579912f2dc9f69099de |
+| Restored 17 | 0eca6fd3812c2a70c198308bad644a521028027afbc65149685f9e4d9a2dafd1 | d8c1664cce6b95e98a467528ee35cd26581f3a7272985190d45204df8869215b |
+
+The dispatch ran on device 0, discrete NVIDIA GeForce RTX 5060 Ti,
+10de:2d04, UUID aa7ef29608a0ef5b60b6f2f5ea324314, NVIDIA 590.48.01,
+Vulkan 1.4.325, family 0 queue 0. The API dump recorded one module and
+compute pipeline, a storage descriptor at binding 0 offset 256 range 36,
+dispatch (9,1,1), the whole-buffer copy, one submit, a successful fence
+wait and module destruction. The staging allocation was host coherent.
+The guard and payload comparisons used all bytes. Each variant also ran
+in a PRoot with just its executable in the app directory, device and system
+runtime mounts, no compiler or external shader package. Independent path
+traces recorded no source, shader, manifest or compiler opens. Both the
+original file-backed runner at d50355be and its rebuilt current version
+passed with the stock compiler module. The CPU checks used the separately
+linked guarded packet writer and the three previously published digests.
+
+For each build, `objcopy --dump-section .tower.spirv=span.spv linked /dev/null`
+and `cmp` matched the symbol-request output and a separate bootstrap compile
+of transforms.tower with `--target vulkan1.1 --shader-stage compute --entry mix_word`.
+`spirv-val --target-env vulkan1.1` passed. The disassembly shows GLCompute
+main, LocalSize 1×1×1, set 0, binding 0, stride 4 and the selected multiply.
+The full section at file offset 33000 belonged to a single read-only
+PT_LOAD. GDB at vkCreateShaderModule observed pCode equal to the ELF
+payload symbol (0x4080e8), codeSize 588. The source edit rebuilt guest.o,
+the selected module, embedded.o and the executable. Host.o stayed
+byte-identical. Restoration reproduced the first executable, SHA-256
+751a157fe5e1f24beb1226b3b24fabf53a5e623827a05dcbf85c06e053cf96fa.
+The next ordinary make at each stage did no work and the query exited 0.
+
+A wrong target, format, stage or storage binding in the checked receipt
+made the build verifier exit 1. The short-range control returned the real
+ELF address with a 587-byte span. The provider rejected it, exit 1, with
+zero module creations and queue submissions in the API dump. Enabling the
+dump through VK_INSTANCE_LAYERS initially produced two loader warnings and
+exit 1 on the positive case. The implicit-layer replay passed with zero
+validation warnings/errors. Independent touches of the four app objects,
+Vulkan loader, atomic library and guest runtime each relinked the app once.
+Touching the guest runtime left the shader package, guest and provider
+objects untouched. Touches of the host tool's Scrt1.o, libc and SDK runtime
+each rebuilt the verifier once. The next queries were clean. The first
+host setup needed GNU binutils and the EGL loader to exercise the device.
+
+**Instrumentation.** LLVM 19.1.7 instrumented the guest, Vulkan owner and
+runtime IR through their normal executable entries. The link maps identify
+the libc allocator and native Vulkan loader. The recording path uses one
+application thread. LLVM bounds checks passed, as did ASan including leak
+detection with Khronos validation 1.4.328 and the full packet comparison.
+With Debian validation 1.3.239, both the baseline and linked path reported
+3,688 bytes in nine allocations. Retaining the layer identified all nine
+allocation sites inside its shared library. The initial address run had
+the sanitizer runtime later in the library list and required preloading.
+Device TSan terminated on a secondary-thread read at 0x1048 on both paths.
+The newer layer reproduced it. Device TSan and source-level UBSan remain
+unqualified. The verifier passed ASan/LSan, bounds and TSan. ASan and TSan
+also exercised the receipt refusal.
+
+**Measured execution.** One isolated host 2 timing session held both host
+timing locks. Before sampling, CPU idle was 95.7% and GPU utilization 0%.
+The Intel Core Ultra 9 285K exposes 24 logical CPUs. Both arms used Clang
+19.1.7 -O2, the same 588-byte shader, one recording thread, validation
+1.3.239 and a checked packet per run. Six alternating pairs followed a
+warmup, using fresh processes and warm filesystem caches. Measurements
+include device setup, submission, wait, comparison and teardown.
+
+| CPU affinity | Path | Median wall/user/system seconds | Peak RSS median, KiB |
+| --- | --- | --- | ---: |
+| 2 | File | 0.135 / 0.010 / 0.120 | 114450 |
+| 2 | Linked | 0.140 / 0.005 / 0.125 | 114466 |
+| 0–3 | File | 0.160 / 0.020 / 0.130 | 114354 |
+| 0–3 | Linked | 0.160 / 0.015 / 0.135 | 114272 |
+
+Separate single-CPU jemalloc runs counted 128677 small and 308 large
+allocations on the file path, and 128274 small and 307 large on the linked
+path. Process-wide allocated bytes at exit were 554960 and 543168. These
+counts include the driver and validation layer. Raw commands, link maps,
+negative results, paths, ELF load records and both CPU and GPU captures
+are in the assignment evidence packet.
