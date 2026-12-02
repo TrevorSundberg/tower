@@ -118,7 +118,7 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
       if (result.errorOffset === 0xffffffff) return {...result, errorFile:modules.entry, errorOffset:0};
       return moduleDiagnostic(result, modules.sourceMap());
     },
-    compile(source, { inputs = {}, emit = 'wasm', library = false, optimize = true, previousRaw, collect = false, target = 'wasm32-unknown-unknown' } = {}) {
+    compile(source, { inputs = {}, emit = 'wasm', library = false, optimize = true, previousRaw, collect = false, inspect = true, target = 'wasm32-unknown-unknown' } = {}) {
       if (!['wasm', 'object', 'executable', 'foundation'].includes(emit)) throw new Error('Unknown output format: ' + emit);
       const triple = new TextEncoder().encode(target + '\0'), triplePointer = e.malloc(triple.length);
       if (!triplePointer) throw new Error('Unable to allocate target name');
@@ -155,7 +155,10 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
         if (result.status === 'reuse-object') return {...result,receipt:collectObject ? objectReceipt(trace,false) : undefined};
         if (result.status === 'error') return moduleDiagnostic(result, modules.sourceMap());
         if (emit === 'foundation') return {...result, foundation:string(e.tw_llvm_foundation()), before:string(e.tw_llvm_before()), after:string(e.tw_llvm_after())};
-        return { ...result, receipt:collectObject ? objectReceipt(trace, collect !== 'reads') : undefined, sourceMap:modules.sourceMap(), before: string(e.tw_llvm_before()), after: string(e.tw_llvm_after()), disassembly: e.tw_llvm_disassembly ? string(e.tw_llvm_disassembly()) : '',
+        const receipt = collectObject ? objectReceipt(trace, collect !== 'reads') : undefined;
+        const inspection = inspect ? {sourceMap:modules.sourceMap(), before:string(e.tw_llvm_before()),
+          after:string(e.tw_llvm_after()), disassembly:e.tw_llvm_disassembly ? string(e.tw_llvm_disassembly()) : ''} : undefined;
+        return {...result, receipt, ...inspection,
           [result.format === 'object' ? 'object' : result.format === 'wasm' ? 'wasm' : 'binary']: new Uint8Array(e.memory.buffer, e.tw_llvm_bytes(), e.tw_llvm_size()).slice() };
       } finally { if (trace) e.frontend_object_trace_close(trace); e.free(pointer); }
     },
