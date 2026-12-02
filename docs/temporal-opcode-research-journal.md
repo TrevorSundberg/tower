@@ -191504,3 +191504,7 @@ All six original/edited/recovered application binaries matched the
 `rebase/`. Main's integration ledger records PR 111 at
 `216452d3ff50660818d8f526b41f51bffbb4a649` and PR 116 at
 `7e304030317102d3bc5b46ec9c633a49f647e77e`.
+
+### Jenkins 238 TextMate gate on the production Node runtime
+
+The first run of the integrated Linux recipe on linux-1-vast-63629315 stopped at the editor version check after all eight decimal registrations passed. The executor uses Node 24.22.3. On the control host a clean extraction of the exact editor package, npm ci and npm test using Node 24.22.3 passed both grammar.tower and highlighting.tower. The package lock and command are unchanged. The release recipe now prints the selected Node version and uses the grammar test exit status. TOWER_EDITOR_NODE_BIN still selects an alternate installation. The release fix changes no compiler or runtime behavior.
