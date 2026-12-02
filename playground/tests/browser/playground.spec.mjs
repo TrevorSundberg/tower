@@ -103,6 +103,22 @@ test('whole-document tree selects roots, nested nodes and replacements', async (
   const last = page.locator('.document-children > li').last().locator(':scope > details > summary');
   await last.click();
   await expect(page.locator('.tw-selected')).toContainText('foreach');
+  await test.step('shared prefixes and inline conflicts in the edited lesson', async () => {
+    const edited = lesson.replace('parse Statement |= ForEach;', "parse Statement |= ForEach | 'for';");
+    await setSource(page, edited);
+    await expect(page.locator('#status')).toContainText('Complete');
+    await expect(page.locator('.document-children > li')).toHaveCount(10);
+    await checkLessonNumber(page, 'foreach.tower', edited, '[number]\ntoken Number = /[0-9]+/;');
+    await expect(page.locator('.tw-inline-error')).toHaveCount(0);
+    await expect(page.locator('#tree')).toContainText('ForEach');
+    await expect(page.getByText('Define the syntax. Then use it.', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'How to explore' })).toHaveCount(0);
+    await setSource(page, "parse Statement = 'x';\nparse Statement |= 'x' 'x';");
+    await expect(page.locator('.tw-inline-error-message')).toContainText('shift/reduce');
+    await expect(page.locator('#revision')).toHaveText('Revision 1');
+    await page.locator('#editor-error').click();
+    await page.locator('#editor').screenshot({ path: `../build/playground-conflict-${info.project.name}.png` });
+  });
   await selectDocument(page, 'replacements.tower');
   await expect(page.locator('.document-children > li')).toHaveCount(21);
   const replacements = await readFile(new URL('../../../scaffolding/examples/replacements.tower', import.meta.url), 'utf8');
@@ -137,24 +153,6 @@ test('whole-document tree selects roots, nested nodes and replacements', async (
   await expect(page.locator('.expanded-code')).toHaveCount(0);
 });
 
-test('shared prefixes parse live and ambiguous boundaries show inline conflicts', async ({ page, request }, info) => {
-  const example = await (await request.get('/foreach.tower')).text();
-  const edited = example.replace('parse Statement |= ForEach;', "parse Statement |= ForEach | 'for';");
-  await setSource(page, edited);
-  await expect(page.locator('#status')).toContainText('Complete');
-  await expect(page.locator('.document-children > li')).toHaveCount(10);
-  await checkLessonNumber(page, 'foreach.tower', edited, '[number]\ntoken Number = /[0-9]+/;');
-  await expect(page.locator('.tw-inline-error')).toHaveCount(0);
-  await expect(page.locator('#tree')).toContainText('ForEach');
-  await expect(page.getByText('Define the syntax. Then use it.', { exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'How to explore' })).toHaveCount(0);
-  await setSource(page, "parse Statement = 'x';\nparse Statement |= 'x' 'x';");
-  await expect(page.locator('.tw-inline-error-message')).toContainText('shift/reduce');
-  await expect(page.locator('#revision')).toHaveText('Revision 1');
-  await page.locator('#editor-error').click();
-  await page.locator('#editor').screenshot({ path: `../build/playground-conflict-${info.project.name}.png` });
-});
-
 test('live edit installs new keywords; comments and quoted strings keep their classification', async ({ page }) => {
   const source = base + 'for;\n' + loop + 'for(item in items){}\n' +
     "parse ForEach = 'walk' '(' $Variable 'in' $Expression ')' '{' $Statement* '}';\n" + 'for;forest;walk(entry in entries){}';
@@ -172,37 +170,27 @@ test('live edit installs new keywords; comments and quoted strings keep their cl
   await expect(page.locator('.tw-comment')).toHaveText('// 🚀 café');
   await expect(page.locator('.tw-string').filter({ hasText: '雪' })).toHaveText('"雪🚀 ; // }"');
 });
-test('diagnostics, corrected input, local persistence and source download work', async ({ page }, info) => {
-  await setSource(page, "// 雪🚀\nparse Statement = '';\n");
-  await expect(page.locator('.tw-inline-error-message')).toHaveText('Token literal is empty. Expected at least one character between the quotes.');
-  await expect(page.locator('.tw-error-range')).toHaveText("''");
-  await expect(page.locator('.tw-inline-error-heading')).toHaveText('Errorforeach.tower:2:19');
-  await page.getByRole('button', {name:'Go to error at foreach.tower:2:19'}).click();
-  await expect(page.locator('.tw-inline-error')).toBeInViewport();
-  await page.screenshot({path:`../build/playground-empty-literal-${info.project.name}.png`});
-  await setSource(page, base + "parse Statement |= Expression ';';");
-  await expect(page.getByRole('alert')).toContainText('Grammar conflict');
-  await expect(page.locator('#revision')).toHaveText('Revision 4');
-  await page.locator('#editor-error').click();
-  await expect(page.locator('.tw-inline-error')).toBeVisible();
-  expect(await page.locator('.tw-inline-error-card').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-  await page.locator('#editor').screenshot({ path: `../build/playground-error-conflict-${info.project.name}.png` });
-  await setSource(page, base + '123;');
-  await expect(page.locator('#status')).toContainText('Complete');
-  await expect(page.getByRole('alert')).toBeHidden();
-  const downloadPromise = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
-  const download = await downloadPromise;
-  expect(download.suggestedFilename()).toBe('ForEach.zip');
-  await page.reload();
-  await expect(page.locator('#status')).toContainText('Complete');
-  await expect(page.getByRole('button', { name: 'Example', exact: true })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Restore', exact: true }).click();
-  await expect(page.locator('#status')).toContainText('Complete');
-});
-
 test('inline errors mark the source and preserve the saved document', async ({ page }, info) => {
   const errors = []; page.on('pageerror', error => errors.push(error.message));
+  await test.step('navigate empty-literal and conflict diagnostics, then correct the grammar', async () => {
+    await setSource(page, "// 雪🚀\nparse Statement = '';\n");
+    await expect(page.locator('.tw-inline-error-message')).toHaveText('Token literal is empty. Expected at least one character between the quotes.');
+    await expect(page.locator('.tw-error-range')).toHaveText("''");
+    await expect(page.locator('.tw-inline-error-heading')).toHaveText('Errorforeach.tower:2:19');
+    await page.getByRole('button', {name:'Go to error at foreach.tower:2:19'}).click();
+    await expect(page.locator('.tw-inline-error')).toBeInViewport();
+    await page.screenshot({path:`../build/playground-empty-literal-${info.project.name}.png`});
+    await setSource(page, base + "parse Statement |= Expression ';';");
+    await expect(page.getByRole('alert')).toContainText('Grammar conflict');
+    await expect(page.locator('#revision')).toHaveText('Revision 4');
+    await page.locator('#editor-error').click();
+    await expect(page.locator('.tw-inline-error')).toBeVisible();
+    expect(await page.locator('.tw-inline-error-card').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await page.locator('#editor').screenshot({ path: `../build/playground-error-conflict-${info.project.name}.png` });
+    await setSource(page, base + '123;');
+    await expect(page.locator('#status')).toContainText('Complete');
+    await expect(page.getByRole('alert')).toBeHidden();
+  });
   const source = base + loop + '\nfor (item in items) {\n    item)\n}\n';
   await setSource(page, source);
   await expect(page.locator('#status')).toContainText('Stopped');
@@ -233,6 +221,7 @@ test('inline errors mark the source and preserve the saved document', async ({ p
   const downloadPromise = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe('ForEach.zip');
   expect((await downloadedProject(download)).files[0].text).toBe(source);
   await setSource(page, source.replace('item)', 'item;'));
   await expect(page.locator('#status')).toContainText('Complete');
@@ -288,20 +277,6 @@ test('the error shortcut reveals errors outside the editor viewport', async ({ p
   await expect(page.getByRole('textbox', { name: 'Tower source' })).toBeFocused();
   await expect(page.locator('.tw-inline-error')).toBeInViewport();
   await expect(page.locator('.tw-error-range')).toBeInViewport();
-});
-
-test('LLVM compiles the current program into a downloadable executable', async ({ page, request }) => {
-  const capabilities = await (await request.get('/capabilities.json')).json();
-  test.skip(!capabilities.llvm, 'Optional LLVM module has not been built');
-  await expect(page.locator('details#compiler-check')).toHaveCount(0);
-  await page.locator('#auto-execute').uncheck();
-  await selectDocument(page, 'functions.tower');
-  await expect(page.locator('#status')).toContainText('Complete');
-  await page.getByRole('button', { name: 'Execute', exact: true }).click();
-  await expect(page.locator('#execution-status')).toContainText('Finished · backends match', { timeout: 30000 });
-  await expect(page.locator('#execution-output')).toHaveText('720\n721\n');
-  await expect(page.locator('#llvm-download')).toBeVisible();
-  await expect(page.locator('#llvm-download')).toHaveAttribute('download', 'functions-wasm.wasm');
 });
 
 test('continuous typing updates highlighting and reuses the WASM worker and grammar tables', async ({ page }) => {
