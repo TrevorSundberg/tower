@@ -180730,3 +180730,73 @@ passed all 55 indexed hashes. It supplies DXV-validated SM6.0 stages and COFF
 controls. Acceptance requires two PSOs built after releasing the producer
 spans, rejection without losing a working pipeline, and the ordinary guest's
 fenced 64×32 readback compared against the file path and rational reference.
+
+**Implementation and device result.** Tested source e4692d102d1106ca1f34f1f9a9f5ae4b638bcc47.
+The resident owner copies a bounded stage once and can serve several deferred
+PSO creates. The file and resident paths share the native descriptor, stream
+handling and frame-owned PSOs. A failed creation publishes no handle. The
+pinned DXIL is in `scaffolding/tests/d3d12/perspective_dxil`. The published
+bootstrap, stock perspective.mk, SPIRV-Tools 2023.1, SPIRV-Cross 2021.01.15
+and DXC v1.8.2505.1 reproduced both receipt stages byte for byte. DXV passed.
+Vertex (3,208 bytes) SHA-256 3046a2fb82437f99bab014e97ede9c6289369b508c873dac37746c3ac599f4db.
+Pixel (2,812 bytes) SHA-256 fc22957e8c90f451cd3a5e0c09ab3b83d87a7d3b454f7b396612bb0f30594a33.
+The existing three SPIR-V stock hashes passed.
+
+On Debian 12 with Wine 8, DXVK 2.5.3 and vkd3d-proton 2.14.1, DXGI adapter
+zero was NVIDIA GeForce RTX 4060 Ti (10de:2803, flags 0), driver 595.91.07.
+The first device run used the retained guest and provider COFF, with the two
+receipt DXIL buffers under the file resolver's vertex.cso and fragment.cso
+names. For the candidate, the same guest's pipeline call selected either of
+two file or resident PSOs. Each memory case overwrote and freed its input
+spans before creating either PSO. With both PSOs live it rejected wrong
+format, wrong declared stage, damaged magic, short span, truncated container,
+wrong entry and a swapped PSO pair. The guest used its selected pipeline
+after both independent bytecode owners were disposed. All four cases and the
+retained baseline completed fence 1, matched 1,888 clear and 160 triangle
+pixels, and produced red probes 29/60/34/58. Each 8,192-byte capture SHA-256
+was c621b24236234dcfdc2edc82d40b107ad6b60cace7b3491d085113b98788f23d.
+The older WARP receipt used FXC bytes. Native WARP for these DXIL stages runs
+in the existing Windows workflow after publication.
+
+**Checked costs.** Host 10, Ryzen 5 9600X, 12 logical CPUs. GPU utilization
+was 0% before the comparison, host load 0.12. Both host timing locks were
+held, Wine guest affinity 0–3, one application recording thread. Five warm
+alternating samples per case followed one checked warm-up. Driver concurrency
+was uncontrolled. The resident pair retained 6,020 payload bytes in two
+allocations until both PSOs existed. QPC spans are host wall time, including
+the file resolver's reads and logging in the file PSO calls. In the resident
+case the separate handoff span includes test file IO, padding, poisoning and
+both validated copies. Process figures are GNU time for the Wine guest.
+Every timed readback matched the baseline.
+
+| Case | Median process wall / user / system (s) | Maximum RSS (KiB) | Median handoff / first / second PSO (µs) |
+| --- | --- | ---: | --- |
+| Retained provider, one file PSO | 0.44 / 0.06 / 0.36 | 308400 | — |
+| Candidate provider, one file PSO | 0.43 / 0.06 / 0.35 | 308360 | — |
+| Candidate, two file PSOs | 0.43 / 0.05 / 0.35 | 308472 | 0.1 / 205.9 / 98.9 |
+| Candidate, two memory PSOs | 0.43 / 0.06 / 0.35 | 308384 | 144.1 / 78.1 / 9.8 |
+
+**Controls and reproduction.** The ordinary shader-package suite passed
+seven tests. The asset resolver, submission failure controls and the 2×2
+CPU guards and short pitch/span checks each passed. The receipt CPU oracle
+and row copier matched the files in 3dd5f11f, a descendant of a580e70a.
+The native Linux admission fixture exercised every shorter nonempty span,
+complete copied inputs, corrupt program header fields and the existing
+compute DXIL. ASan with leak detection and a separate LLVM bounds-checking
+pass completed. These cover Tower host code. Windows driver memory and
+thread instrumentation remain unverified. No new worker threads were added.
+The first provider cross-build caught a u32/usize comparison, corrected
+before device checks. Local LLD needed imports for NTDLL's __chkstk and
+_fltused, and the isolated Wine environment needed its x64 zlib dependency.
+The Windows SDK workflow continues to use the ordinary MSVC link.
+[Build, ownership and Windows commands](../scaffolding/library/graphics/d3d12/README.md#perspective-pipelines-from-resident-dxil)
+
+An additional Khronos 1.3.239 synchronization-validation run reported
+VUID-vkGetPhysicalDeviceFormatProperties2-format-parameter for format
+1000470001 during device probing. The retained baseline reported the same
+diagnostic. With the translator pipeline disk cache enabled, the file and
+resident two-PSO runs reached creation but timed out before the fence. A
+two-PSO control linked to the retained, unmodified provider also timed out
+(15 s, exit 124). With VKD3D_SHADER_CACHE_PATH=0 the instrumented memory
+case completed and matched all pixels. The format diagnostic persisted.
+This host therefore has no clean translated validation-layer result.
