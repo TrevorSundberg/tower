@@ -101,6 +101,17 @@ fn tool_process_streams(executable: u8*, args: u8**, output: i32, error_output: 
         received += convert(usize, count);
     }
     close(pipe.reader);
+    var result = tool_process_wait(pid);
+    if result.kind == ToolProcessKind.WaitFailed { return result; }
+    if received != 0 && received != sizeof(ToolLaunchFailure) { read_error = io_error; }
+    if read_error != 0 { return init(ToolProcessResult) { kind: ToolProcessKind.ReadFailed, error: read_error, ..default }; }
+    if failure.error != 0 { return init(ToolProcessResult) { kind: failure.kind, error: failure.error, ..default }; }
+    return result;
+}
+
+// Wait for one owned child, including through an interrupted system call.
+fn tool_process_wait(pid: i32): ToolProcessResult {
+    var interrupted: i32 = 4;
     var status: i32 = 0;
     loop {
         var waited = waitpid(pid, &status, 0);
@@ -108,9 +119,6 @@ fn tool_process_streams(executable: u8*, args: u8**, output: i32, error_output: 
         if waited < 0 && *__errno_location() == interrupted { continue; }
         return init(ToolProcessResult) { kind: ToolProcessKind.WaitFailed, error: *__errno_location(), ..default };
     }
-    if received != 0 && received != sizeof(ToolLaunchFailure) { read_error = io_error; }
-    if read_error != 0 { return init(ToolProcessResult) { kind: ToolProcessKind.ReadFailed, error: read_error, ..default }; }
-    if failure.error != 0 { return init(ToolProcessResult) { kind: failure.kind, error: failure.error, ..default }; }
     var signal_mask: i32 = 127;
     var exit_shift: i32 = 8;
     var exit_mask: i32 = 255;

@@ -396,11 +396,16 @@ and the former schema remain in Git history. A second build-description format
 is unnecessary for the current Linux/Docker route.
 
 Use the existing build path for successors. Tower's
-`verify_bootstrap_symbols --compare BOOTSTRAP SUCCESSOR SCAFFOLDING NATIVE_BUILD LLVM_NM OUTPUT_DIRECTORY [UNIT ...]`
+`verify_bootstrap_symbols --compare BOOTSTRAP SUCCESSOR SCAFFOLDING NATIVE_BUILD LLVM_NM OUTPUT_DIRECTORY [--jobs N] [UNIT ...]`
 consumes prebuilt inputs and compares selected compiler components built by the
 public predecessor and its native successor. It enforces exact reviewed cross-unit
 and platform dependencies from captured `llvm-nm` output before comparing nonempty
-objects and LLVM IR. Omitted unit names select all seven units across four targets.
+objects and LLVM IR. Omitted unit names select all seven units across four targets,
+with a fifth Intel macOS row for Host. `internal.sh` passes its build budget as
+`--jobs N`. Each selected unit runs up to N target rows at a time, with one
+worker per compiler. Width one runs rows directly. Omitting the option preserves
+serial row order and the compilers' default worker setting. Parallel rows report
+in target order and finish before the verifier returns a failure.
 Each invocation creates a fresh retained child directory, checks explicit/missing
 grammar inputs, and avoids the old script's duplicate build and expected files.
 The tables live in `scaffolding/tools/bootstrap_symbols.tower`; review new imports
