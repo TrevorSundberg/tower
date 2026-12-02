@@ -32,21 +32,23 @@ var target_format: u32 = GpuRgba8Unorm;
 export fn mixed_target(format: u32): void { target_format = format; }
 fn begin(): GpuFrame* { return gpu_begin_frame(edge * edge, edge, target_format); }
 
-export fn mixed_request(): void {
-    frame = begin();
-    assert(browser_request_replacement(&slot, frame, &vertex, &fragment, GpuTriangleList, null, 0) == null);
+fn request(target: GpuFrame*): void {
+    assert(browser_request_replacement(&slot, target, &vertex, &fragment, GpuTriangleList, null, 0) == null);
     free(vertex.data);
     free(fragment.data);
     vertex = default;
     fragment = default;
+}
+export fn mixed_request(): void {
+    frame = begin();
+    request(frame);
 }
 export fn mixed_status(): BrowserPipelineStatus {
     return browser_finish_replacement(&slot, &message[0], sizeof(decltype(message)));
 }
 export fn mixed_message(): u8* { return &message[0]; }
 
-export fn mixed_draw(edited: bool, omit_sampler: bool): void {
-    if frame == null { frame = begin(); }
+fn volume_group(frame: GpuFrame*, pipeline: GpuRenderPipeline*, edited: bool, omit_sampler: bool): browser.BrowserGroup* {
     var device = browser.browser_frame(frame).device;
     var texture = browser.webgpu_device_texture_3d(device, edge, edge, edge, GpuRgba8Unorm,
         browser.BrowserTextureBinding | browser.BrowserCopyDestination);
@@ -61,8 +63,12 @@ export fn mixed_draw(edited: bool, omit_sampler: bool): void {
         {binding: 806, sampler: browser.webgpu_device_nearest_sampler(device, browser.BrowserAddressMode.Repeat), ..default}
     };
     var count = sizeof(decltype(entries)) / sizeof(browser.BrowserGroupEntry);
-    var layout = browser.webgpu_render_layout(slot.active, 0);
-    var group = browser.webgpu_device_group_entries(device, layout, &entries[0], omit_sampler ? count - 1 : count);
+    var layout = browser.webgpu_render_layout(pipeline, 0);
+    return browser.webgpu_device_group_entries(device, layout, &entries[0], omit_sampler ? count - 1 : count);
+}
+export fn mixed_draw(edited: bool, omit_sampler: bool): void {
+    if frame == null { frame = begin(); }
+    var group = volume_group(frame, slot.active, edited, omit_sampler);
     var pass = gpu_begin_render(frame, 16711935);
     gpu_set_render_pipeline(pass, slot.active);
     browser.webgpu_render_group(pass, 0, group);

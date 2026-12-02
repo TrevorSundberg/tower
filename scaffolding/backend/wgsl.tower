@@ -16,7 +16,7 @@ fn shader_dimensions(text: ByteBuffer*, local: WordWorkgroup, separator: u8*): b
 
 // Device entry and resource layout are supplied by the program's pipeline.
 // The native entry continues to select the checked Foundation function.
-enum ShaderVarying: u32 { None, FlatU32, SmoothF32 }
+enum ShaderVarying: u32 { None, FlatU32, SmoothF32, FlatRgb }
 struct WgslEntry {
     name: u8*; binding: u32; flip_y: bool;
     // Published by the writer only on a successful emission.

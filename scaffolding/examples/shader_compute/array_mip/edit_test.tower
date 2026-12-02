@@ -1,0 +1,31 @@
+import tower;
+import fixture;
+
+// Both native captures already matched the independently generated Tower bytes.
+// Check the edit's isolation at every level, including the guard.
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fread(data: f32*, size: usize, count: usize, stream: void*): usize;
+extern fn fclose(stream: void*): i32;
+extern fn exit(code: i32): void;
+
+fn check_edit(): bool {
+    var stock = fopen("0/vulkan.bin", "rb");
+    if stock == null { return false; } defer fclose(stock);
+    var edit = fopen("1/vulkan.bin", "rb");
+    if edit == null { return false; } defer fclose(edit);
+    var c = mip_case(0);
+    for (var level: u32 = 0; level < c.levels; level++) {
+        var count = mip_words(c, level) / convert(usize, Layers);
+        var a = alloc(f32, count); if a == null { return false; } defer free(a);
+        var b = alloc(f32, count); if b == null { return false; } defer free(b);
+        for (var layer: u32 = 0; layer < Layers; layer++) {
+            if fread(a, sizeof(f32), count, stock) != count || fread(b, sizeof(f32), count, edit) != count { return false; }
+            for (var i: usize = 0; i < count; i++) {
+                var wanted = layer == 2 ? a[i] + 8.0 : a[i];
+                if bits(u32, wanted) != bits(u32, b[i]) || (layer == ActiveLayers && bits(u32, a[i]) != bits(u32, Guard)) { return false; }
+            }
+        }
+    }
+    return true;
+}
+exit(check_edit() ? 0 : 1);

@@ -1,0 +1,9 @@
+import tower;
+import library.graphics.storage_image;
+import library.graphics.fragment_color;
+
+[image_binding(1, 4)]
+export fn history(x: u32, y: u32, image: ReadOnlyRgba16Float2D*, color: FragmentColor*): void {
+    load_rgba16float_texel(image, x, y, color);
+    return;
+}

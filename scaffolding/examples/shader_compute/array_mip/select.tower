@@ -1,0 +1,7 @@
+import tower;
+import library.graphics.array_image;
+import reduce as kernel;
+
+export fn selected(): function(void, u32, u32, u32, SampledFloat2DArray*, WriteRgba32Float2DArray*) {
+    return kernel.reduce;
+}

@@ -1,0 +1,14 @@
+import tower;
+import library.graphics.flat_location;
+import library.graphics.fragment_color;
+
+struct FlatColor { r: f32; g: f32; b: f32; }
+
+[flat_location(0)]
+export fn indexed_fragment(input: FlatColor*, color: FragmentColor*): void {
+    color.r = input.r;
+    color.g = input.g;
+    color.b = input.b;
+    color.a = 0.25;
+    return;
+}

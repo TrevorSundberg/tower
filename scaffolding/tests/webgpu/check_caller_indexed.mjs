@@ -5,12 +5,16 @@ function check(value,message) { if (!value) throw Error(message); }
 function same(actual,expected,message) {
   check(JSON.stringify(actual) === JSON.stringify(expected),message+' '+JSON.stringify(actual));
 }
-export async function checkCallerIndexed(wasmUrl) {
+export async function checkCallerIndexed(wasmUrl, vertexUrl = '/vertex.wgsl', edited = false) {
   const adapter = await navigator.gpu.requestAdapter();
   check(adapter && !adapter.info.isFallbackAdapter,'Hardware WebGPU adapter required');
   const device = await adapter.requestDevice(), queue = device.queue;
   const program = await WebAssembly.compileStreaming(fetch(wasmUrl));
   const code = await (await fetch(new URL('caller_indexed.wgsl',import.meta.url))).text();
+  const candidate = await (await fetch(vertexUrl)).text();
+  const sha256 = async text => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text))),
+    b => b.toString(16).padStart(2,'0')).join('');
+  const vertexHash = await sha256(candidate), fragmentHash = await sha256(code);
   const module = device.createShaderModule({code});
   const direct = await device.createRenderPipelineAsync({layout:'auto',
     vertex:{module,entryPoint:'vertex_main'}, fragment:{module,entryPoint:'fragment_main',targets:[{format:'rgba8unorm-srgb'}]},
@@ -36,6 +40,18 @@ export async function checkCallerIndexed(wasmUrl) {
     };
     undo.push(() => { proto[name] = method; });
   }
+  const sources = new WeakMap();
+  observe(GPUDevice,'createShaderModule',([d],m) => {
+    sources.set(m,d.code);
+    return {module:id(m)};
+  });
+  observe(GPUDevice,'createRenderPipeline',([d],p) => {
+    check(sources.get(d.vertex.module) === candidate,'selected vertex differs from compiled artifact');
+    check(sources.get(d.fragment.module) === code,'selected fragment differs from frozen reference');
+    return {pipeline:id(p),vertex:id(d.vertex.module),fragment:id(d.fragment.module),
+      vertexEntry:d.vertex.entryPoint,fragmentEntry:d.fragment.entryPoint,vertexHash,fragmentHash};
+  });
+  observe(GPURenderPassEncoder,'setPipeline',([p]) => ({pipeline:id(p)}));
   observe(GPUCommandEncoder,'beginRenderPass',([d],p) => ({pass:id(p),view:id(d.colorAttachments[0].view),load:d.colorAttachments[0].loadOp}));
   observe(GPURenderPassEncoder,'setIndexBuffer',([b,format,offset,size]) => ({buffer:id(b),format,offset,size}));
   observe(GPURenderPassEncoder,'setBindGroup',([index,g]) => ({index,group:id(g)}));
@@ -60,7 +76,8 @@ export async function checkCallerIndexed(wasmUrl) {
     for (const base of baseOffsets) {
       const commands = device.createBuffer({size:base+40,usage:GPUBufferUsage.INDIRECT | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC});
       const index = device.createBuffer({size:16,usage:GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST});
-      for (const mode of ['direct','guest','wrong']) {
+      for (const mode of (edited ? ['edit'] : ['direct','guest','wrong','directHigh','guestHigh'])) {
+        const high = mode.endsWith('High');
         device.pushErrorScope('validation');
         const session = await openBorrowedGraphics(device,[{path:'caller_indexed.wgsl',wgsl:code}]);
         let guest;
@@ -69,7 +86,9 @@ export async function checkCallerIndexed(wasmUrl) {
           [name,method.wasm ?? ((...args) => method({memory},...args))]));
         guest = (await WebAssembly.instantiate(program,{env,tower:{trap:() => { throw Error('Tower fixture trapped'); }}})).exports;
         guest.tower_main();
-        queue.writeBuffer(commands,base,memory().slice(guest.argument_data(),guest.argument_data()+40));
+        const argumentsCopy = memory().slice(guest.argument_data(),guest.argument_data()+40);
+        if (high) new DataView(argumentsCopy.buffer).setInt32(12,65536,true);
+        queue.writeBuffer(commands,base,argumentsCopy);
         queue.writeBuffer(index,0,memory().slice(guest.index_data(),guest.index_data()+16));
         const dst = device.createBuffer({size:296,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});
         const start = events.length;
@@ -78,7 +97,7 @@ export async function checkCallerIndexed(wasmUrl) {
         const producer = encoder.beginRenderPass({colorAttachments:[{view,loadOp:'clear',storeOp:'store',clearValue:[0,0,1,1]}]});
         producer.end();
         let lease, uniform;
-        if (mode === 'direct') {
+        if (mode.startsWith('direct')) {
           uniform = device.createBuffer({size:16,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
           queue.writeBuffer(uniform,0,new Float32Array([1,1,1,1]));
           const material = device.createBindGroup({layout:direct.getBindGroupLayout(0),entries:[
@@ -110,6 +129,7 @@ export async function checkCallerIndexed(wasmUrl) {
         const mapped = dst.getMappedRange();
         const pixels = Array.from(new Uint8Array(mapped,0,12));
         const records = Array.from(new Int32Array(mapped,256,10));
+        const argumentBytes = Array.from(new Uint8Array(mapped,256,40));
         dst.unmap();
         const error = await device.popErrorScope();
         check(!error,error?.message);
@@ -139,11 +159,17 @@ export async function checkCallerIndexed(wasmUrl) {
           check(log.indexOf(completed[0]) > log.indexOf(submit[0]) &&
             log.indexOf(calls('destroy')[0]) > log.indexOf(completed[0]),'premature uniform retirement');
         }
-        same(records,[3,1,0,0,0,3,1,3,-3,0],'GPU argument records');
-        const expected = [255,0,0,255,...(mode==='wrong'?[255,0,0,255]:[0,255,0,255]),0,0,255,255];
+        if (lease) {
+          const [creation] = calls('createShaderModule'), [selection] = calls('createRenderPipeline');
+          same([selection.vertex,selection.vertexEntry,selection.fragmentEntry],[creation.module,'vs','fragment_main'],'guest module selection');
+          same(calls('setPipeline').map(p => [p.receiver,p.pipeline]),[[target,selection.pipeline]],'guest pipeline bound');
+        }
+        same(records,[3,1,0,high ? 65536 : 0,0,3,1,3,-3,0],'GPU argument records');
+        const blue = edited ? 255 : 0;
+        const expected = [high?0:255,high?255:0,blue,255,...(mode==='wrong'?[255,0,0,255]:[0,255,blue,255]),0,0,255,255];
         same(pixels,expected,'mapped canvas');
-        if (mode === 'guest') same(pixels,runs.at(-1).pixels,'same-device control');
-        runs.push({base,mode,completed:true,pixels,records,log});
+        if (mode.startsWith('guest')) same(pixels,runs.at(-1).pixels,'same-device control');
+        runs.push({base,mode,completed:true,pixels,records,argumentBytes,log});
         uniform?.destroy();
         dst.destroy();
       }
@@ -174,7 +200,14 @@ export async function checkCallerIndexed(wasmUrl) {
     same(abandonLog.map(e => e.name),['beginRenderPass','end','destroy'],'abandonment cleanup');
     const error = await device.popErrorScope();
     check(!error,error?.message);
-    return {runs,abandonment:{diagnostic,log:abandonLog},maxBufferSize:device.limits.maxBufferSize,adapter:Object.fromEntries(
+    const incompatible = device.createShaderModule({code:candidate.replace('@location(0)', '@location(1)')});
+    let mismatch;
+    try {
+      await device.createRenderPipelineAsync({layout:'auto',vertex:{module:incompatible,entryPoint:'vs'},
+        fragment:{module,entryPoint:'fragment_main',targets:[{format:'rgba8unorm-srgb'}]}});
+    } catch (error) { mismatch = error.message; }
+    check(mismatch && /location|inter.stage/i.test(mismatch),'missing varying mismatch diagnostic');
+    return {runs,mismatch,abandonment:{diagnostic,log:abandonLog},maxBufferSize:device.limits.maxBufferSize,adapter:Object.fromEntries(
       ['vendor','architecture','device','description','isFallbackAdapter','backend','driver'].map(k => [k,adapter.info[k]]))};
   } finally {
     undo.reverse().forEach(fn => fn());

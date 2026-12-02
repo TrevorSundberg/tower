@@ -1,0 +1,12 @@
+import tower;
+
+extern fn fminf(a: f32, b: f32): f32;
+extern fn fmaxf(a: f32, b: f32): f32;
+extern fn log2f(value: f32): f32;
+
+export fn coordinate(channel: f32, extent: f32): f32 {
+    var positive = fmaxf(channel, 0.0);
+    var logc = log2f(positive * 5.555556 + 0.047996) * 0.244161 * 0.30103 + 0.386036;
+    var bounded = fminf(fmaxf(logc, 0.0), 1.0);
+    return (bounded * (extent - 1.0) + 0.5) / extent;
+}

@@ -1,0 +1,75 @@
+import tower;
+import vertex_native as vertex;
+import fragment_native as fragment;
+import examples.shader_package.color.offscreen_device;
+import library.graphics.vulkan.gpu_frame as vk;
+import library.graphics.vulkan.gpu_commands as commands;
+import library.graphics.gpu as gpu;
+import library.graphics.indexed_indirect;
+import library.graphics.vulkan.bound_buffer;
+import library.graphics.vulkan.counted_abi;
+import library.graphics.vulkan.counted_record;
+import library.graphics.vulkan.presentation_device;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.readback_clear;
+import library.graphics.vulkan.readback_device;
+import library.graphics.vulkan.validation_instance;
+import host.driver_files;
+import library.bytes;
+
+extern fn vkCmdDrawIndexedIndirect(cmd: VkCommandBufferHandle*, buffer: VkBufferHandle*, offset: u64, count: u32, stride: u32): void;
+extern fn exit(status: i32): void;
+extern fn getenv(key: u8*): u8*;
+var recording: vk.VkGpuFrame*;
+export fn vk_gpu_current_frame(): vk.VkGpuFrame* { return recording; }
+fn failed(): void { exit(1); }
+
+var indices: u16[4] = {3, 7, 8, 0};
+var record: IndexedIndirectArguments = {index_count: 3, instance_count: 1, base_vertex: -3, ..default};
+var IndexUsage: u32 = 64;
+
+fn save(extent: VkExtent2D, format: u32, bytes: u8*): bool {
+    return format == VkRgba8Unorm && driver_write_file("device.rgba", bytes, convert(usize, extent.width * extent.height) * sizeof(u32));
+}
+
+fn draw(): void {
+    var frame = vk.gpu_begin_frame(2, 2, gpu.GpuRgba8Unorm);
+    var v = vertex.stage_input();
+    var f = fragment.stage_input();
+    var vs = vk.vk_gpu_shader_memory(frame, &v);
+    var fs = vk.vk_gpu_shader_memory(frame, &f);
+    var pipeline = vk.gpu_render_pipeline(frame, vs, v.device_entry, fs, f.device_entry, gpu.GpuTriangleList, null, 0);
+    var index: BoundBuffer = default;
+    var bytes = sizeof(decltype(indices));
+    vk.vk_gpu_require(vk_create_bound_buffer(&recording.memory, &index, convert(u64, bytes), IndexUsage, VkHostVisible,
+        {create: "create index buffer", bind: "bind index buffer"}), "allocate indices");
+    defer vk_release_bound_buffer(recording.device.device, &index);
+    vk.vk_gpu_require(vk.vk_gpu_upload(recording, &index, bits(void*, &indices[0]), bytes), "upload index data");
+    var size = sizeof(IndexedIndirectArguments);
+    var args = vk.gpu_buffer(frame, gpu.GpuIndirect | gpu.GpuCopySource, size, bits(void*, &record));
+    var stage = vk.gpu_buffer(frame, gpu.GpuMapRead | gpu.GpuCopyDestination, size, null);
+    var pass = vk.gpu_begin_render(frame, 0);
+    vk.gpu_set_render_pipeline(pass, pipeline);
+    var cmd = commands.vk_render_command_buffer(pass);
+    vkCmdBindIndexBuffer(cmd, index.handle, 0, VkUint16Index);
+    vkCmdDrawIndexedIndirect(cmd, commands.vk_native_buffer(args), 0, 1, convert(u32, size));
+    vk.gpu_end_render(pass);
+    vk.gpu_copy_buffer(frame, args, 0, stage, 0, convert(u64, size));
+    vk.gpu_expect_bytes(frame, stage, 0, bits(void*, &record), size);
+    vk.gpu_submit(frame);
+}
+
+fn render(device: PresentDevice*): bool {
+    var frame: vk.VkGpuFrame = {device: device, offscreen: true, script: draw, frame_failure: failed, pixels: save, ..default};
+    recording = &frame;
+    defer recording = null;
+    return vk.vk_gpu_run_commands(&frame);
+}
+fn run(instance: VkInstanceHandle*, index: u32): bool { return with_color_device(instance, index, render); }
+
+if getenv("ROTATE") != null { indices = {7, 8, 3, 0}; }
+if getenv("HIGH") != null { record.base_vertex = 65533; }
+var messages: u32 = 0;
+var ok = with_validation_instance("Tower flat RGB", false, &messages, readback_validation_labels(), convert(u32, 0), run);
+readback_number("validation_warnings_errors", messages);
+exit(ok && messages == 0 ? 0 : 1);
