@@ -6,7 +6,7 @@ export const compilerLinkReceipts = () => linkReceipts;
 const listeners = new Set();
 export const compilerSelection = () => selection;
 export function selectCompiler(modules = {}, receipts) {
-  selection = {...modules, revision:selection.revision + 1};
+  selection = {...modules, ...(receipts?.generator && {llvmSha256:receipts.generator}), revision:selection.revision + 1};
   linkReceipts = receipts && {...receipts, revision:selection.revision};
   for (const notify of listeners) notify(selection);
 }

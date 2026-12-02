@@ -114,8 +114,8 @@ test('deployment bundles remove stale backends, require complete packs and check
     const projectSources = {
       stdin:['stdin/main.tower'],
       base64:['base64/main.tower'],
-      gpu_perspective:['main.tower','vertex.shader.json','fragment.shader.json','../../smooth_vertex.tower','../../smooth_fragment.tower']
-        .map(name => 'shader_vertex_color/webgpu/perspective/' + name),
+      gpu_perspective:['playground_perspective/main.tower', ...['perspective_vertex','perspective_fragment','smooth_vertex','smooth_fragment']
+        .map(name => 'shader_vertex_color/' + name + '.tower')],
       gpu_indirect:['playground_indirect/main.tower','playground_indirect/draw.shader.json',
         ...['count','flat_vertex','flat_fragment','triangle','draw_color'].map(name => 'shader_indirect/shaders/' + name + '.tower')],
       gpu_vertex_color:['playground_vertex_color/main.tower','playground_vertex_color/draw.shader.json',
@@ -134,6 +134,7 @@ test('deployment bundles remove stale backends, require complete packs and check
         assert.match(project.files[0].text, /import library\.graphics\.gpu;/);
         assert.doesNotMatch(project.files[0].text, /webgpu_draw_|\.wgsl"/);
       }
+      assert.equal(project.files.length, sources.length, name + ' catalog file count');
       for (const [i, source] of sources.entries()) {
         const expected = await readFile(path.join(fixture, 'scaffolding/examples', source), 'utf8');
         const file = i === 0 ? project.files[0] : project.files.find(file => file.path === path.basename(source));

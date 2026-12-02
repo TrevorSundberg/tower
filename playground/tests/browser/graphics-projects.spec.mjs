@@ -9,6 +9,7 @@ import {observePendingDraw, observePresentation, traceAdapter} from './pending-g
 import {outputText} from './output-text.mjs';
 import {observeFrameReplies, traceFrameResources} from './frame-readback-trace.mjs';
 import {exportProject, importProject} from '../../src/project-archive.mjs';
+import {shaderSourceDigest, shaderTarget, moduleKey} from '../../src/shader-package.mjs';
 import {newProject} from '../../src/projects.mjs';
 import {revealDiagnostics, savedProject} from './project-helpers.mjs';
 
@@ -309,6 +310,7 @@ test('perspective edit reproduces the reference frames on the editor canvas', as
       .toEqual(edited ? [39,81,38,68] : [29,60,34,58]);
     await canvas.screenshot({scale:'device', path:info.outputPath(name + '-device.png')});
   }
+  await page.evaluate(() => { window.traceShaderImports = true; });
   await draw('original', false);
   await expect(page.locator('#wasm-build')).toContainText('Invoked LLVM');
   await draw('repeat', false);
@@ -322,18 +324,77 @@ test('perspective edit reproduces the reference frames on the editor canvas', as
   await revealDiagnostics(page);
   await draw('restored', false);
 
-  await page.locator('#file-tree button[data-path="smooth_fragment.tower"]').click();
-  await changeSource(page, 'return *input;', 'return input;');
+  const referenceDir = new URL('../fixtures/perspective/', import.meta.url);
+  const stock = await readFile(new URL('perspective.rgba', referenceDir));
+  const scaled = await readFile(new URL('three_quarter.rgba', referenceDir));
+  const hash = data => createHash('sha256').update(data).digest('hex');
+  async function checkImportFrame(label, reference, stages) {
+    const frame = await captureFrame(canvas, info.outputPath(label + '.png'));
+    expect(frame.data.equals(reference), label + ' vs CPU').toBe(true);
+    await info.attach(label + '.rgba', {body:frame.data, contentType:'application/octet-stream'});
+    const traces = await page.evaluate(() => window.importTraces);
+    await info.attach(label + '-device.json', {body:JSON.stringify(traces), contentType:'application/json'});
+    expect(Object.keys(traces).sort()).toEqual(['fast','interpreter','llvm']);
+    for (const trace of Object.values(traces)) {
+      expect(trace.selectors).toEqual(stages);
+      expect(trace.adapter.isFallbackAdapter).toBe(false);
+      expect(trace.submits).toBe(1);
+      expect(trace.pipeline).toEqual(traces.interpreter.pipeline);
+      expect(trace.completed).toBeGreaterThan(0);
+      expect(trace.pipeline.map(s => s.entry)).toEqual(['main','main']);
+    }
+    return traces.interpreter.pipeline.map(s => hash(s.wgsl));
+  }
+  async function executeImport(label, reference, stages) {
+    await page.evaluate(() => { window.importTraces = {}; });
+    await page.locator('#execute').click();
+    await checkPresentedDevice(canvas);
+    await expect(page.locator('#execution-status')).toContainText('Finished · backends match');
+    return checkImportFrame(label, reference, stages);
+  }
+  const originalHashes = await checkImportFrame('stock-imports', stock, []);
+  const beforeEdit = await savedProject(page);
+  const file = 'smooth_fragment.tower';
+  await page.locator('#file-tree button[data-path="' + file + '"]').click();
+  await changeSource(page, 'return *input;', 'return *input * 0.75;');
+  const editedHashes = await executeImport('fragment-edit', scaled, ['color']);
+  expect(editedHashes[0]).toBe(originalHashes[0]);
+  expect(editedHashes[1]).not.toBe(originalHashes[1]);
+  const download = page.waitForEvent('download');
+  await page.locator('#save').click();
+  const zip = info.outputPath('scaled.zip');
+  await (await download).saveAs(zip);
+  const packed = await importProject(new Blob([await readFile(zip)]));
+  expect(packed.files.map(f => f.path)).toEqual(['main.tower','perspective_vertex.tower','perspective_fragment.tower',
+    'smooth_vertex.tower','smooth_fragment.tower']);
+  expect(packed.files).toEqual(beforeEdit.files.map(f => f.path === file
+    ? {...f, text:f.text.replace('return *input;', 'return *input * 0.75;')} : f));
+  expect(packed.shaderPackage.target).toEqual(shaderTarget);
+  for (const asset of packed.shaderPackage.modules) {
+    expect(asset.compilerSha256).toBe(packed.shaderPackage.compilerSha256);
+    expect(asset.sourceSha256).toBe(await shaderSourceDigest(packed, asset.reads));
+    expect(asset.key).toBe(await moduleKey(asset.compilerSha256, asset.sourceSha256, asset.path, asset.stages));
+  }
+  expect(packed.files.find(f => f.path === file).text).toContain('return *input * 0.75;');
+  expect(packed.shaderPackage.modules.map(s => [s.sha256,hash(s.wgsl)]))
+    .toEqual(editedHashes.map(h => [h,h]));
+
+  await changeSource(page, 'return *input * 0.75;', 'return input;');
   await page.locator('#execute').click();
   await expect(page.locator('#execution-status')).toHaveText(/^Failed(?: · backends match)?(?: · target build failed)?$/, {timeout:45000});
   const diagnostic = await page.locator('#project-output').innerText();
   await info.attach('invalid-shader.txt', {body:diagnostic});
-  expect(diagnostic).toContain('smooth_fragment.tower');
-  expect(diagnostic).toMatch(/smooth_fragment\.tower:5:12.*fragment pixel.*fragment\.wgsl\/main/);
+  expect(diagnostic).toContain('Expected f32');
+  await expect(page.getByRole('button', {name:'Go to error at smooth_fragment.tower:5:12'})).toBeVisible();
+  const heldEdit = await captureFrame(canvas, info.outputPath('invalid-edit.png'));
+  expect(heldEdit.data.equals(scaled)).toBe(true);
   expect(await page.evaluate(() => window.observedSubmits)).toBe(0);
   await changeSource(page, 'return input;', 'return *input;');
-  await draw('recovered', false);
-  expect(await page.evaluate(() => window.observedSubmits)).toBe(1);
+  expect(await executeImport('recovered', stock, ['color'])).toEqual(originalHashes);
+  await page.locator('#file').setInputFiles(zip);
+  await expect(page.locator('#project-kind')).not.toHaveValue('example:gpu_perspective');
+  await expect.poll(() => outputText(page, 'editor')).toContain('return *input * 0.75;');
+  expect(await executeImport('reopened', scaled, ['color'])).toEqual(editedHashes);
 
   await observePendingDraw(page);
   await page.locator('#execute').click();

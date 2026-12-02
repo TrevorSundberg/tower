@@ -74,7 +74,13 @@ export async function migrateStockGpuShaders(project, exampleSources) {
   if (!shaders.length || !globalThis.crypto?.subtle || !project.builtins['library/graphics/gpu']) return false;
   const release = stockShaderReleases.get(await sourceDigest(shaders.sort(byPath)));
   if (!release) return false;
-  const [id, digest] = release, catalog = exampleSources.get(id);
+  const [id, digest] = release;
+  let catalog = exampleSources.get(id);
+  if (id === 'example:gpu_perspective' && catalog && !catalog.has('vertex.shader.json')) {
+    const response = await fetch('./legacy-perspective-stages.json');
+    if (!response.ok) throw Error('Cannot load legacy perspective stages');
+    catalog = new Map([['main.tower', ''], ...await response.json()]);
+  }
   if (!catalog?.has('main.tower') || !catalog.has(shaders[0].path.slice(0, -5) + '.shader.json')) return false;
   const stages = Array.from(catalog, ([path, text]) => ({path, text})).filter(file => file.path !== 'main.tower');
   if (await sourceDigest([...stages].sort(byPath)) !== digest) return false;
@@ -88,6 +94,7 @@ export async function migrateStockGpuShaders(project, exampleSources) {
   try { validateProject(next); } catch { return false; }
   project.files = next.files;
   project.active = next.active;
+  delete project.shaderPackage;
   return true;
 }
 // Only the two byte-identical source files from the previous catalog move.

@@ -6,6 +6,7 @@ import .library.bytes;
 import .library.bytes_types;
 import .library.vector;
 import .library.gzip;
+import .library.graphics.word_grid;
 import .library.sha256;
 import .compiler.host_text;
 import .compiler.utf8;
@@ -70,8 +71,25 @@ fn playground_example(json: ByteBuffer*, source: u8*, root: u8*, stem: u8*, titl
         && playground_asset_text(json, "]}");
 }
 
+struct PlaygroundShaderImport { source: u8*; symbol: u8*; stage: WordShaderStage; }
+struct PlaygroundShaderImports { entries: PlaygroundShaderImport*; count: usize; }
+
+fn playground_shader_imports(json: ByteBuffer*, imports: PlaygroundShaderImports*): bool {
+    if imports == null { return true; }
+    if !playground_asset_text(json, ",\"shaderPackage\":{\"profile\":\"webidl-graphics-imports-v1\",\"imports\":[") { return false; }
+    for (var i: usize = 0; i < imports.count; i++) {
+        var item = &imports.entries[i];
+        if item.stage != WordShaderStage.Vertex && item.stage != WordShaderStage.Fragment { return false; }
+        if (i != 0 && !playground_asset_text(json, ",")) || !playground_asset_text(json, "{\"source\":")
+            || !host_json_quote(json, item.source, strlen(item.source)) || !playground_asset_text(json, ",\"symbol\":")
+            || !host_json_quote(json, item.symbol, strlen(item.symbol)) || !playground_asset_text(json, ",\"stage\":")
+            || !playground_asset_text(json, item.stage == WordShaderStage.Vertex ? "\"vertex\"}" : "\"fragment\"}") { return false; }
+    }
+    return playground_asset_text(json, "]}");
+}
+
 fn playground_project(json: ByteBuffer*, source: u8*, folder: u8*, id: u8*, title: u8*,
-    runtime: u8*, stdin: u8*, files: u8**, count: usize, temporal_input: bool): bool {
+    runtime: u8*, stdin: u8*, files: u8**, count: usize, temporal_input: bool, imports: PlaygroundShaderImports*): bool {
     var directory: ByteBuffer = default; defer bytes_dispose(&directory);
     if !tool_join(&directory, source, folder) || !playground_example_header(json, id, title) { return false; }
     for (var i: usize = 0; i < count; i++) {
@@ -79,6 +97,7 @@ fn playground_project(json: ByteBuffer*, source: u8*, folder: u8*, id: u8*, titl
     }
     return playground_asset_text(json, "],\"stdin\":") && host_json_quote(json, stdin, strlen(stdin))
         && playground_asset_text(json, ",\"runtime\":") && host_json_quote(json, runtime, strlen(runtime))
+        && playground_shader_imports(json, imports)
         && (!temporal_input || playground_asset_text(json, ",\"temporalInput\":true"))
         && playground_asset_text(json, "}");
 }
@@ -93,8 +112,13 @@ fn playground_examples(root: u8*, source: u8*): bool {
         "../shader_indirect/shaders/triangle.tower", "../shader_indirect/shaders/draw_color.tower"};
     var bound: u8*[4] = {"main.tower", "draw.shader.json", "../shader_vertex_color/vertex.tower",
         "../shader_indirect/shaders/flat_fragment.tower"};
-    var perspective: u8*[5] = {"main.tower", "vertex.shader.json", "fragment.shader.json",
-        "../../smooth_vertex.tower", "../../smooth_fragment.tower"};
+    var perspective: u8*[5] = {"main.tower", "../shader_vertex_color/perspective_vertex.tower",
+        "../shader_vertex_color/perspective_fragment.tower", "../shader_vertex_color/smooth_vertex.tower",
+        "../shader_vertex_color/smooth_fragment.tower"};
+    var selectors: PlaygroundShaderImport[2] = {
+        {source: "perspective_vertex.tower", symbol: "clip", stage: WordShaderStage.Vertex},
+        {source: "perspective_fragment.tower", symbol: "color", stage: WordShaderStage.Fragment}};
+    var graphics_imports: PlaygroundShaderImports = {entries: &selectors[0], count: sizeof(decltype(selectors)) / sizeof(PlaygroundShaderImport)};
     return playground_asset_text(&json, "[")
         && playground_example(&json, source, root, "foreach", "ForEach")
         && playground_example(&json, source, root, "execution", "Execution")
@@ -108,13 +132,13 @@ fn playground_examples(root: u8*, source: u8*): bool {
         && playground_example(&json, source, root, "memory", "Memory")
         && playground_example(&json, source, root, "replacements", "Replacements")
         && playground_example(&json, source, root, "tokens", "Tokens")
-        && playground_project(&json, source, "stdin", "stdin", "Standard input", "program", "Hello, Tower!\n", &main_file[0], sizeof(decltype(main_file)) / sizeof(u8*), false)
-        && playground_project(&json, source, "editable_program", "script_import", "Editable script", "program", "", &script[0], sizeof(decltype(script)) / sizeof(u8*), false)
-        && playground_project(&json, source, "base64", "base64", "Temporal Base64", "program", "catdogx", &main_file[0], sizeof(decltype(main_file)) / sizeof(u8*), true)
-        && playground_project(&json, source, "playground_indirect", "gpu_indirect", "Compute and indirect draw", "graphics", "", &indirect[0], sizeof(decltype(indirect)) / sizeof(u8*), false)
-        && playground_project(&json, source, "playground_vertex_color", "gpu_vertex_color", "Bound vertex colors", "graphics", "", &bound[0], sizeof(decltype(bound)) / sizeof(u8*), false)
-        && playground_project(&json, source, "shader_vertex_color/webgpu/perspective", "gpu_perspective", "Perspective triangle", "graphics", "", &perspective[0], sizeof(decltype(perspective)) / sizeof(u8*), false)
-        && playground_project(&json, source, "shader_compute", "gpu_compute", "Guarded word transform", "graphics", "", &compute[0], sizeof(decltype(compute)) / sizeof(u8*), false)
+        && playground_project(&json, source, "stdin", "stdin", "Standard input", "program", "Hello, Tower!\n", &main_file[0], sizeof(decltype(main_file)) / sizeof(u8*), false, null)
+        && playground_project(&json, source, "editable_program", "script_import", "Editable script", "program", "", &script[0], sizeof(decltype(script)) / sizeof(u8*), false, null)
+        && playground_project(&json, source, "base64", "base64", "Temporal Base64", "program", "catdogx", &main_file[0], sizeof(decltype(main_file)) / sizeof(u8*), true, null)
+        && playground_project(&json, source, "playground_indirect", "gpu_indirect", "Compute and indirect draw", "graphics", "", &indirect[0], sizeof(decltype(indirect)) / sizeof(u8*), false, null)
+        && playground_project(&json, source, "playground_vertex_color", "gpu_vertex_color", "Bound vertex colors", "graphics", "", &bound[0], sizeof(decltype(bound)) / sizeof(u8*), false, null)
+        && playground_project(&json, source, "playground_perspective", "gpu_perspective", "Perspective triangle", "graphics", "", &perspective[0], sizeof(decltype(perspective)) / sizeof(u8*), false, &graphics_imports)
+        && playground_project(&json, source, "shader_compute", "gpu_compute", "Guarded word transform", "graphics", "", &compute[0], sizeof(decltype(compute)) / sizeof(u8*), false, null)
         && playground_asset_text(&json, "]") && playground_asset_write(root, "examples.json", &json);
 }
 
