@@ -180886,3 +180886,9 @@ browser distribution `b08e7bee` still awaits its device checks.
 The repository workflow and Playground release instructions now describe
 source PRs and verification of the actual merged SHA before delivery.
 These instruction and journal changes have no runtime or performance effect.
+
+#### Rendering PR overlaps during the December 2 main integration
+
+The [rendering handoff](rendering-pr-handoff-20261202.md) inventories the 69 rendering assignments among 124 open Tower PRs. Rendering checked 32 nearest ancestry relationships with Git. Three PR pairs have identical trees outside this journal. PRs 90 and 115 each add distinct journal evidence. The review ref for PR 5 retains all 95 lines of its qualification and the two publication documents from the December 2 main policy commit. It is available to the compiler manager for the shared integration.
+
+The combined source for PRs 110, 111 and 112 already has focused test results. Its existing worker owns the combined device check. The PR 122 and 125 test merge needs a source resolution in the SPIR-V emitter and shader package description. Rendering assigned that work to the existing Linux queue under `a7c95aa1-aeea-4cf3-aaea-d5543b0bc586`. This inventory and the PR 5 resolution change no executable code. The site receipt at this review still identifies source `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90` and archive SHA-256 `93b341039b3f701c9e3acb82ffd7f37b17d5b8277ddc7fd8f5b05696e74731d2`.
