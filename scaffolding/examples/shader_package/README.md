@@ -595,26 +595,32 @@ external resources live through GPU completion. On cancellation start
 Finish revokes guest imports immediately and waits for every outstanding
 disposition. Acquisition, encoder finish and queue submission belong to the caller.
 
-To reproduce the 3×1 hardware check from the checkout root, build the guest
-and serve the browser inputs on loopback.
+The fixture builds its vertex from the imported `indexed_vertex` Tower
+function. The function takes the full unsigned device index and writes
+`x,y,z,w,r,g,b` as f32 fields. Its nominal `flat_location(0)` attribute
+maps the last three fields to one flat vec3f. The WebGPU package flips the
+finished Vulkan Y coordinate. `caller_indexed.wgsl` supplies the separately
+compiled reference fragment and both stages of the independent direct draw.
+The guest reads its generated WGSL from a static Wasm byte span.
 
-```sh
-mkdir -p build/caller-recording/site/{playground/src,scaffolding/tests/webgpu}
-bootstrap/linux-x64/towerc scaffolding/tests/webgpu/caller_indexed.tower --jobs 1 \
-  --foundation scaffolding/foundation.tower --target wasm32-unknown-unknown \
-  -o build/caller-recording/site/caller.wasm
-cp playground/src/{graphics-imports,host-bytes}.mjs build/caller-recording/site/playground/src/
-cp scaffolding/tests/webgpu/{check_caller_indexed.mjs,caller_indexed.wgsl} build/caller-recording/site/scaffolding/tests/webgpu/
-node --test playground/tests/webgpu-resident-handles.test.mjs playground/tests/shader-grid.test.mjs
-python3 -m http.server 19762 --bind 127.0.0.1 --directory build/caller-recording/site
+From the checkout root, with the development compiler's Linux LLVM 19
+toolchain and Vulkan SDK installed, build and serve the 3×1 hardware check.
+
+```bash
+bash playground/scripts/build_linux_x64.sh build/caller-driver
+site="$PWD/build/caller-recording/site"
+mkdir -p "$site"/{playground/src,scaffolding/tests/webgpu}
+make -C "$site" -f "$PWD/scaffolding/tests/webgpu/Makefile" \
+  TOWERC="$PWD/build/caller-driver/towerc" CC="${CC:-clang-19}" \
+  SYSROOT="${TOWER_SYSROOT:-/}" SDK="${SDK:-/usr}" all
+spirv-val --target-env vulkan1.1 "$site/vertex.spv"
+spirv-dis "$site/vertex.spv" -o "$site/vertex.spvasm"
+cp playground/src/{graphics-imports,host-bytes}.mjs "$site/playground/src/"
+cp scaffolding/tests/webgpu/{check_caller_indexed.mjs,caller_indexed.wgsl} "$site/scaffolding/tests/webgpu/"
+python3 -m http.server 19762 --bind 127.0.0.1 --directory "$site"
 ```
 
-Open `http://127.0.0.1:19762/` in a hardware WebGPU browser and run the
-following in its console. The returned trace includes each observed index
-and indirect byte range, WebIDL receiver, post-submit completion, uniform
-destruction and mapped RGBA bytes. The compact pair executes on devices with
-`maxBufferSize >= 126641384`. Direct and Tower draws should both give opaque
-red, green and blue. The wrong-offset control should give red, red and blue.
+Open `http://127.0.0.1:19762/` in a hardware WebGPU browser and run
 
 ```js
 const {checkCallerIndexed} = await import('/scaffolding/tests/webgpu/check_caller_indexed.mjs');
@@ -735,3 +741,23 @@ command traces, mapped signed words, stored pixels and retirement records.
 const {checkPostCommands} = await import('/scaffolding/tests/webgpu/check_post_commands.mjs');
 await checkPostCommands('/post.wasm');
 ```
+
+At bases 0 and 126641344, expect red, green, blue. Repeating the first
+record gives red, red, blue. Adding 65536 to the first base vertex gives
+green, green, blue. The compact case requires maxBufferSize ≥ 126641384.
+Each run returns the argument bytes, both module identities for guest draws,
+pass and pipeline bindings, submit, completion, retirement and pixel bytes.
+A separate pipeline request moves the output to location one and must reject.
+
+To exercise the third component, copy `select_vertex.tower` and
+`indexed_vertex.tower` from the fixture directory into a private directory.
+Change `output.b = 0.0;` to `output.b = 1.0;`. Run the same Make target
+in a fresh output directory with `shader_dir=/absolute/path/to/edited/sources`.
+Serve its Wasm and WGSL under `/edited/` and run
+
+```js
+await checkCallerIndexed('/edited/caller.wasm','/edited/vertex.wgsl',true);
+```
+
+Both edited guest draws return magenta, cyan, blue. The frozen fragment
+and the arguments are identical to the ordinary run.

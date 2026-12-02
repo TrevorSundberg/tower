@@ -22,7 +22,7 @@ import frame_submit;
 import readback_completion;
 
 // One native entry can represent one of several stages/entries in a project asset.
-enum VkGpuVarying: u32 { None, FlatWord, SmoothFloat }
+enum VkGpuVarying: u32 { None, FlatWord, SmoothFloat, FlatRgb }
 var FrameMaxStreams: u32 = 2;
 struct VkGpuEntry {
     name: u8*; stage: u32; file: u8*; bytes: usize; sha256: u8*;
@@ -260,8 +260,8 @@ export fn vk_gpu_shader_memory(frame: GpuFrame*, input: VkGraphicsShaderInput*):
     vk_gpu_require(input.stage == WordShaderStage.Vertex || input.stage == WordShaderStage.Fragment,
         "Vulkan graphics shader requires a vertex or fragment stage");
     vk_gpu_require(input.device_entry != null && strcmp(input.device_entry, "main") == 0, "unsupported Vulkan device entry");
-    vk_gpu_require(!(input.graphics.position_only && input.graphics.flat_indices), "conflicting Vulkan graphics interfaces");
-    vk_gpu_require(input.graphics.flat_indices || input.graphics.location == 0, "unsupported perspective varying location");
+    vk_gpu_require(!((input.graphics.position_only && input.graphics.flat_indices || input.graphics.flat_rgb && (input.graphics.flat_indices || input.graphics.position_only))), "conflicting Vulkan graphics interfaces");
+    vk_gpu_require(input.graphics.flat_indices || input.graphics.flat_rgb || input.graphics.location == 0, "unsupported perspective varying location");
     vk_gpu_require(input.data != null && input.capacity <= ~bits(usize, input.data)
         && input.offset <= input.capacity && input.size <= input.capacity - input.offset
         && input.size >= SpirvHeaderWords * sizeof(u32) && input.size % sizeof(u32) == 0
@@ -273,9 +273,9 @@ export fn vk_gpu_shader_memory(frame: GpuFrame*, input: VkGraphicsShaderInput*):
     vk_gpu_require(vk_gpu_spirv_main(words, count, input.stage == WordShaderStage.Vertex ? vertex_model : fragment_model), "SPIR-V 1.3 stage or device entry mismatch");
     var vertex = input.stage == WordShaderStage.Vertex;
     var entry: VkGpuEntry = {name: "main", stage: vertex ? VkVertexShader : VkFragmentShader,
-        varying: input.graphics.position_only ? VkGpuVarying.None : input.graphics.flat_indices ? VkGpuVarying.FlatWord : VkGpuVarying.SmoothFloat,
+        varying: input.graphics.flat_rgb ? VkGpuVarying.FlatRgb : input.graphics.position_only ? VkGpuVarying.None : input.graphics.flat_indices ? VkGpuVarying.FlatWord : VkGpuVarying.SmoothFloat,
         varying_location: input.graphics.location, ..default};
-    if vertex && !input.graphics.flat_indices && !input.graphics.position_only {
+    if vertex && !input.graphics.flat_rgb && !input.graphics.flat_indices && !input.graphics.position_only {
         entry.formats = {GpuSint16x2, GpuFloat32};
         entry.stream_count = convert(u32, sizeof(decltype(entry.formats)) / sizeof(u32));
     }

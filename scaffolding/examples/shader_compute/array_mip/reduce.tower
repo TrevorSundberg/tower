@@ -1,0 +1,30 @@
+import tower;
+import library.graphics.array_image;
+import library.graphics.storage_image;
+
+[image_binding(0, 740)]
+[storage_image_binding(0, 21)]
+export fn reduce(x: u32, y: u32, layer: u32, source: SampledFloat2DArray*, destination: WriteRgba32Float2DArray*): void {
+    if x < array_extent(destination, 0) {
+        if y < array_extent(destination, 1) {
+            if layer < 4 {
+                var sx = x * 2;
+                var sy = y * 2;
+                var tl: Texel4;
+                array_load_zero(source, sx, sy, layer, &tl);
+                var tr: Texel4;
+                array_load_zero(source, sx + 1, sy, layer, &tr);
+                var bl: Texel4;
+                array_load_zero(source, sx, sy + 1, layer, &bl);
+                var br: Texel4;
+                array_load_zero(source, sx + 1, sy + 1, layer, &br);
+                texel_add(&tl, &tr, &tl);
+                texel_add(&tl, &bl, &tl);
+                texel_add(&tl, &br, &tl);
+                texel_scale(&tl, 0.25, &tl);
+                array_store(destination, x, y, layer, &tl);
+            }
+        }
+    }
+    return;
+}

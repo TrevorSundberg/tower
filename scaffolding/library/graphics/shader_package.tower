@@ -217,8 +217,13 @@ fn shader_metal_source(code: MacMetalSourceCode): bool {
 
 fn shader_package_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, size: usize, stage: WordShaderStage,
     local: WordWorkgroup, indexed: IndexedWordStorage*, graphics: PackageGraphicsInterface): bool {
-    if graphics.image && (!graphics.position_only || stage != WordShaderStage.Fragment) { return false; }
+    if graphics.array_compute {
+        if stage != WordShaderStage.Compute || !graphics.image || !graphics.storage || graphics.sampled || indexed != null
+            || asset.format == ShaderArtifact.D3D12Dxil || (graphics.image_group == graphics.storage_group && graphics.image_binding == graphics.storage_binding) { return false; }
+    }
+    if !graphics.array_compute && graphics.image && (!graphics.position_only || stage != WordShaderStage.Fragment) { return false; }
     if graphics.position_only && (graphics.flat_indices || graphics.location != 0 || stage == WordShaderStage.Compute) { return false; }
+    if graphics.flat_rgb && (graphics.position_only || graphics.flat_indices || stage == WordShaderStage.Compute) { return false; }
     if graphics.flat_indices && stage == WordShaderStage.Compute { return false; }
     if !word_workgroup_supported(local) { return false; }
     if local.y != ScalarWordEdge && (indexed != null || asset.format == ShaderArtifact.D3D12Dxil || stage != WordShaderStage.Compute) { return false; }
@@ -245,7 +250,7 @@ fn shader_package_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, siz
         }
         ShaderArtifact.D3D12Dxil => {
             dxil_profile = shader_dxil_profile(stage);
-            if dxil_profile == null || !graphics.flat_indices && graphics.location != 0
+            if dxil_profile == null || graphics.flat_rgb || !graphics.flat_indices && graphics.location != 0
                 || !shader_dxil_package_layout(data, size, stage, indexed, graphics) { return false; }
             profile = "\nprovider=d3d12\napi=d3d12\nformat=dxil\nprofile=";
         }
@@ -265,10 +270,18 @@ fn shader_package_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, siz
         && shader_field(out, "\nstage=");
     match stage {
         WordShaderStage.Compute => {
-            ok &&= shader_field(out, "compute\nlayout=storage-rw-u32,group")
+            if graphics.array_compute {
+                ok &&= shader_field(out, "compute\nlayout=global-invocation-xyz\nresource=sampled-2d-array-float,group")
+                    && shader_coordinate_text(out, graphics.image_group) && shader_field(out, ",binding") && shader_coordinate_text(out, graphics.image_binding)
+                    && shader_field(out, "\nresource=storage-write-2d-array-rgba32float,group")
+                    && shader_coordinate_text(out, graphics.storage_group) && shader_field(out, ",binding") && shader_coordinate_text(out, graphics.storage_binding)
+                    && bytes_push(out, 10);
+            } else {
+                ok &&= shader_field(out, "compute\nlayout=storage-rw-u32,group")
                 && shader_coordinate_text(out, indexed == null ? 0 : indexed.group) && shader_field(out, ",binding")
                 && shader_coordinate_text(out, indexed == null ? 0 : indexed.binding) && shader_field(out, ",stride4\n");
-            if indexed != null { ok &&= shader_field(out, "addressing=indexed\n"); }
+                if indexed != null { ok &&= shader_field(out, "addressing=indexed\n"); }
+            }
             ok &&= shader_field(out, "workgroup=") && shader_coordinate_text(out, local.x)
                 && bytes_push(out, *",") && shader_coordinate_text(out, local.y)
                 && bytes_push(out, *",") && shader_coordinate_text(out, local.z) && bytes_push(out, *"\n");
@@ -277,11 +290,13 @@ fn shader_package_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, siz
             if graphics.position_only {
                 ok &&= shader_field(out, "vertex\nlayout=streams:none,builtin:vertex_index:u32\ninterface=out:position:vec4f\nworkgroup=none\n");
             } else {
-                if graphics.flat_indices {
-                    ok &&= shader_field(out, "vertex\nlayout=streams:none,builtin:vertex_index:u32,builtin:instance_index:u32\n")
-                        && (asset.format != ShaderArtifact.D3D12Dxil || shader_field(out, "drawBases=cbv:b1,space0,firstVertex:i32@0,firstInstance:i32@4\n"))
-                        && shader_field(out, "interface=out:position:vec4f,out:location")
-                        && shader_coordinate_text(out, graphics.location) && shader_field(out, ":u32:flat\nworkgroup=none\n");
+                if graphics.flat_rgb || graphics.flat_indices {
+                    ok &&= shader_field(out, "vertex\nlayout=streams:none,builtin:vertex_index:u32")
+                        && (!graphics.flat_indices || shader_field(out, ",builtin:instance_index:u32"))
+                        && (asset.format != ShaderArtifact.D3D12Dxil || shader_field(out, "\ndrawBases=cbv:b1,space0,firstVertex:i32@0,firstInstance:i32@4"))
+                        && shader_field(out, "\ninterface=out:position:vec4f,out:location")
+                        && shader_coordinate_text(out, graphics.location)
+                        && shader_field(out, graphics.flat_rgb ? ":vec3f:flat\nworkgroup=none\n" : ":u32:flat\nworkgroup=none\n");
                 } else {
                     ok &&= shader_field(out, "vertex\nlayout=buffer0:location0:sint16x2,buffer1:location1:float32,offset0,stride4,step-vertex\n")
                         && shader_field(out, "interface=out:position:vec4f,out:location0:f32:perspective-center\nworkgroup=none\n");
@@ -293,8 +308,9 @@ fn shader_package_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, siz
                 ok &&= shader_field(out, "fragment\nlayout=color0:float\ninterface=in:position:vec4f");
             } else {
                 ok &&= shader_field(out, "fragment\nlayout=color0:rgba8unorm\ninterface=in:location");
-                if graphics.flat_indices {
-                    ok &&= shader_coordinate_text(out, graphics.location) && shader_field(out, ":u32:flat");
+                if graphics.flat_rgb || graphics.flat_indices {
+                    ok &&= shader_coordinate_text(out, graphics.location)
+                        && shader_field(out, graphics.flat_rgb ? ":vec3f:flat" : ":u32:flat");
                 } else { ok &&= shader_field(out, "0:f32:perspective-center"); }
             }
             ok &&= shader_field(out, ",out:location0:vec4f\nworkgroup=none\n");

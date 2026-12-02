@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# Inspect actual products, then exercise edit, rejection and restoration at the package boundary.
+set -euo pipefail
+out=$(realpath "${1:?built output}")
+here=$(cd "$(dirname "$0")" && pwd)
+src=$(realpath "$here/../../..")
+copy=$(mktemp -d)
+trap 'rm -rf -- "$copy"' EXIT
+cp "$here"/{reduce,select}.tower "$copy/"
+emit() {
+    local ext=$1
+    local target=(--target wasm32-unknown-unknown --webidl)
+    if [[ $ext == spv ]]; then target=(--target x86_64-pc-linux-gnu --api vulkan --shader-tools "$SDK"); fi
+    "$TOWERC" "$copy/select.tower" --foundation "$src/foundation.tower" --providers "$src/library/graphics/providers/catalog.tower" \
+      --jobs 4 --emit shader --shader-stage compute --symbol selected --shader-asset array_mip --workgroup-size 8x8x1 \
+      "${target[@]}" -o "$out/check.$ext"
+}
+expect_count() {
+    local hits
+    hits=$(grep -cE "$2" "$3" || test $? = 1)
+    if [[ $hits != "$1" ]]; then echo "$3: expected $1 /$2/, found $hits" >&2; exit 1; fi
+}
+asm="$out/reduce.spvasm"
+wgsl="$out/reduce.wgsl"
+expect_count 4 'OpImageFetch .* Lod %uint_0$' "$asm"
+expect_count 3 'OpFAdd' "$asm"
+expect_count 1 'OpVectorTimesScalar' "$asm"
+expect_count 4 'NoContraction' "$asm"
+expect_count 1 'OpImageWrite' "$asm"
+expect_count 2 'OpImageQuerySize' "$asm"
+expect_count 0 'OpTypeSampler|FPFastMathMode' "$asm"
+expect_count 4 'textureLoad\(.*, 0\);$' "$wgsl"
+last_load=$(grep -n 'textureLoad(' "$wgsl" | tail -1 | cut -d: -f1)
+sed -n "$last_load,\$p" "$wgsl" > "$copy/reduction.wgsl"
+expect_count 3 '^let .* = v[0-9]+ \+ v[0-9]+;' "$copy/reduction.wgsl"
+expect_count 1 '^let .* = v[0-9]+ \* v[0-9]+;' "$copy/reduction.wgsl"
+expect_count 1 'textureStore\(' "$wgsl"
+expect_count 2 'textureDimensions\(' "$wgsl"
+expect_count 0 'sampler' "$wgsl"
+for ext in spv wgsl; do
+    cp "$here"/{reduce,select}.tower "$copy/"
+    emit "$ext"
+    cmp "$out/check.$ext" "$out/reduce.$ext"
+    cmp "$out/check.$ext.manifest" "$out/reduce.$ext.manifest"
+    for negative in collision wrong_type; do
+        if [[ $negative == collision ]]; then
+            sed -i 's/(0, 21)/(0, 740)/' "$copy/reduce.tower"
+            pattern='sampled and storage array bindings collide'
+        else
+            sed -i 's/array_load_zero(source/array_load_zero(destination/' "$copy/reduce.tower"
+            pattern='SampledFloat2DArray'
+        fi
+        if emit "$ext" > "$out/$negative-$ext.log" 2>&1; then echo "accepted $negative" >&2; exit 1; fi
+        grep -F "$pattern" "$out/$negative-$ext.log"
+        cmp "$out/check.$ext" "$out/reduce.$ext"
+        cmp "$out/check.$ext.manifest" "$out/reduce.$ext.manifest"
+        cp "$here/reduce.tower" "$copy/"
+    done
+    sed -i -e 's/(0, 740)/(1, 13)/' -e 's/(0, 21)/(2, 9)/' -e 's/fn reduce(/fn downsample(/' "$copy/reduce.tower"
+    sed -i 's/kernel.reduce/kernel.downsample/' "$copy/select.tower"
+    emit "$ext"
+    grep -Fx 'entry=downsample' "$out/check.$ext.manifest"
+    grep -Fx 'resource=sampled-2d-array-float,group1,binding13' "$out/check.$ext.manifest"
+    grep -Fx 'resource=storage-write-2d-array-rgba32float,group2,binding9' "$out/check.$ext.manifest"
+    if [[ $ext == spv ]]; then
+        "$SDK/bin/spirv-val" --target-env vulkan1.1 "$out/check.spv"
+        "$SDK/bin/spirv-cross" "$out/check.spv" --reflect > "$out/relocated.json"
+        jq -e '(.separate_images | length == 1) and (.images | length == 1) and
+            (.separate_images[0] | .set == 1 and .binding == 13 and .type == "texture2DArray") and
+            (.images[0] | .set == 2 and .binding == 9 and .writeonly and .format == "rgba32f")' "$out/relocated.json"
+    else
+        grep -F '@group(1) @binding(13)' "$out/check.wgsl"
+        grep -F '@group(2) @binding(9)' "$out/check.wgsl"
+    fi
+    cp "$here"/{reduce,select}.tower "$copy/"
+    emit "$ext"
+    cmp "$out/check.$ext" "$out/reduce.$ext"
+    cmp "$out/check.$ext.manifest" "$out/reduce.$ext.manifest"
+done

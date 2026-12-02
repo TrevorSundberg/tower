@@ -1,0 +1,20 @@
+import tower;
+
+var ActiveLayers: u32 = 4;
+var Layers: u32 = ActiveLayers + 1;
+var Channels: u32 = 4;
+var LargestLevelCount: u32 = 8;
+var Guard: f32 = -12345.0;
+struct MipCase { width: u32; height: u32; levels: u32; edit: bool; }
+fn mip_case(variant: i32): MipCase {
+    if variant == 2 { return {19, 15, 2, false}; }
+    return {128, 128, LargestLevelCount, variant == 1};
+}
+fn mip_words(c: MipCase, level: u32): usize {
+    return convert(usize, (c.width >> level) * (c.height >> level) * Layers * Channels);
+}
+fn chain_words(c: MipCase): usize {
+    var count: usize = 0;
+    for (var level: u32 = 0; level < c.levels; level++) { count += mip_words(c, level); }
+    return count;
+}

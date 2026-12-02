@@ -1,0 +1,4 @@
+import tower;
+import indexed_vertex as shader;
+
+export fn selected_vertex(): decltype(shader.indexed_vertex) { return shader.indexed_vertex; }
