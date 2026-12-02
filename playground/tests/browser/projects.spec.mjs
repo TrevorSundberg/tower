@@ -450,7 +450,7 @@ test('storage errors are visible and project download remains available',async({
   expect((await downloadedProject(await pending)).files[0].text).toBe('print(99);');
 });
 
-test('import-only entry executes its closure and updates after a dependency edit',async({page}) => {
+test('import-only entry executes its closure and updates after a dependency edit', {tag:'@module-resolution'}, async({page}) => {
   await prompt(page,'#new-project','Imports');
   await edit(page,'import tower; import lib.effects;');
   await prompt(page,'#new-file','lib/effects.tower');
@@ -466,7 +466,7 @@ test('import-only entry executes its closure and updates after a dependency edit
   await expect(page.locator('#llvm-output')).toHaveText('42\n');
 });
 
-test('dotted imports share file identity and import names look different from keywords',async({page}) => {
+test('dotted imports share file identity and import names look different from keywords', {tag:'@module-resolution'}, async({page}) => {
   await prompt(page,'#new-project','Dotted imports');
   await edit(page,'import tower; import math.answer; import math.answer; print(answer());');
   await prompt(page,'#new-file','math/answer.tower');
@@ -492,7 +492,7 @@ test('dotted imports share file identity and import names look different from ke
   await expect(page.locator('#llvm-output')).toHaveText('8\n43\n');
 });
 
-test('module aliases isolate names and dependency edits update both backends',async({page}) => {
+test('module aliases isolate names and dependency edits update both backends', {tag:'@module-resolution'}, async({page}) => {
   await prompt(page,'#new-project','Module scopes');
   await edit(page,'import tower; import left.tools as left; import right.tools as right; print(left.answer()); print(right.answer());');
   await prompt(page,'#new-file','left/tools.tower');

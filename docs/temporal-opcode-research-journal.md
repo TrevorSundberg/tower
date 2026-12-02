@@ -181029,3 +181029,155 @@ of PR 101. This assignment stacks one test-and-journal commit directly on
 PR 101 and preserves its original runtime commits and qualification. The
 assignment publisher selects a PR by assignment branch and base. The prior
 three test PRs have different assignment branches.
+### First-edit browser tests share a full-build control across transport assertions
+
+Assignment `6c28a9a6-c438-4b27-a4f8-61c91e685276`, from the distributed
+compiler manager. At `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90` the two
+editor tests made five first builds per profile. The retained host 10
+observations from `5a8891e9` showed that both cold XOR-to-OR builds compiled
+the same 25 entries, produced equal hashes and sizes for all three reactors
+and printed 7. A rejected manifest generated zero optional deliveries. A
+missing object index generated one. The earlier 111.6–112.6 and
+107.7–108.3 second ranges compared two compiler binaries with the old spec.
+
+In the served build worker, a rejected manifest fetch enters the fetch
+catch. HTTP 503 enters the non-OK response branch. Both report the optional
+failure, leave the asset map unset and load the installed builder through
+`getCompiler`. An index 404 happens later. The worker has already verified
+the advertised LLVM, loaded it, set link inputs and configured its modules.
+`boundedAsset` rejects the index response in `downloadSparedObjects`.
+That catch leaves the spared-object map unset. All three paths then select
+the ordinary unit list for compilation. The index failure still uses the
+verified generator and link inputs.
+
+| Entry point | Worker and browser observations checked |
+| --- | --- |
+| Comment edit, manifest 503 | One failed manifest, worker reports HTTP 503, no optional delivery, all units compile and all reactors link. The active interpreter and LLVM guest both print 4. |
+| Operation edit, index 404 | The manifest returns 200. Only the index is delivered, with status 404. The worker reports that path and status, compiles all units and links all reactors. Both guests print 7. |
+| Both healthy edits | Separate fresh editor contexts, zero startup object requests, HTTP 200 manifest, verified index plus 23 individually authenticated transfers. Only the interpreter and evaluation units compile. All three measured hash/size pairs match that edit's live cold control. |
+| Rejected manifest, direct consumer | The browser reports a failed manifest request. The real worker reports the fetch failure and starts a serial full build. On this recipe it dispatches the IDE and interpreter entries and returns the compiler's unknown-function diagnostic for the edited interpreter. No optional request occurs. |
+| Producer and digest controls | Packaging calls the real worker on the unedited release. Direct worker probes retain both fatal producer cases (503 and rejection) and both fatal consumer digest cases (malformed and mismatched). |
+| Desktop, later comment generations | Generation 2 recompiles and links. Generation 3 admits the same generator, returns 25 hits, zero workers, no unit timings and no links, reuses verification and preserves the hashes. |
+
+The rejected-fetch consumer edits only the in-memory interpreter source.
+Its expected diagnostic distinguishes compilation from an early worker
+exit. The completed XOR-to-OR guest and its independent full-build oracle
+remain in the editor test. Each first rebuild still launches its own
+coordinator in a fresh context. Observed first-generation unit dispatches
+per profile fall from 79 (25 + 2 + 25 + 25 + 2) to 54 (25 + 2 + 25 + 2),
+plus two dispatched by the new diagnostic probe. The packager and compiler
+sources are identical in both arms.
+
+**Matched runs.** The input archive (SHA-256 `5628288d…119ec71`) and all
+eight required members matched their receipts. Both arms served the same
+186 verified assets from Pages `9cdf1b716b9e6d0ca683aea7b6ee2140a9428d84`
+with the supplied `cd60680a` LLVM generator (`b8ef6143…1acc8ac`) and its
+index (`492faa0d…8e46c2`). Both used the same warm filesystem, 934-file
+recipe, loopback server, locked Playwright 1.65.1, Chromium 159.0.8154.6
+and Node v24.22.3. Host 4 had one i7-11700KF (8 cores/16 threads), CPUs
+0–15, a 7.68 CPU quota and an 80,060,874,752-byte memory limit on x86-64
+Linux 7.0.0-42. Both timing locks covered one runner at a time. The CLI was
+`TOWER_REQUIRE_BACKENDS=1 playwright test --shuffle=26 --workers=2 --reporter=json compiler-first-edit.spec.mjs`.
+Desktop Chrome (1440×1000) and Pixel 7 Chromium emulation (393×851) each
+had three registrations. The editor requested four build workers. The worker
+used four on full builds and two on indexed builds. The direct consumer
+probe used one.
+
+| Order | Suite seconds | User + system CPU seconds | Max process RSS KiB | Peak sampled family RSS KiB |
+| --- | ---: | ---: | ---: | ---: |
+| Control 1 | 228.075 | 1339.81 + 112.90 | 2,565,416 | 7,097,304 |
+| Candidate 1 | 170.046 | 962.96 + 86.32 | 2,656,732 | 7,464,180 |
+| Candidate 2 | 170.471 | 970.96 + 84.04 | 2,669,232 | 7,331,800 |
+| Control 2 | 214.660 | 1246.56 + 109.51 | 2,599,584 | 7,313,988 |
+
+Each run passed six cases with zero skips, unexpected results or retries.
+Mean wall time fell from 221.37 to 170.26 seconds (51.11 seconds, 23.1%).
+The two individual savings were 58.03 and 44.19 seconds. Total CPU fell
+25.1%. Peak memory did not improve. Family RSS samples sum process RSS
+every 0.5 seconds and can count shared pages more than once. The two
+controls differed by 13.41 seconds. The measured workload includes intact
+desktop and mobile registrations, independently of PR 40.
+
+All 36 first-build observations across the four runs matched the retained
+candidate-generator results on all three sizes and digests, unit and delivery
+counts and guest output. Comment sizes in tower/llvm/cross order were
+1,781,784 / 35,589,668 / 56,741,313 bytes. XOR-to-OR sizes were 1,781,775 /
+35,589,656 / 56,741,301. The evidence packet contains the full Playwright
+reports, per-transfer bytes and SHA-256, worker messages, all three reactor
+digests, commands and resource traces. The historical digests appear only
+in this evidence comparison. The regression generates both reference results
+on each run. This is an end-to-end browser test measurement. Native
+sanitizers and compiler allocation instrumentation do not cover these
+Playwright transport assertions.
+
+After timing, the ordinary release collector ran against a separate copy
+of the overlay. It successfully published a 25-row object set to its local
+staging directory. A recursive byte comparison matched the regenerated
+index and all 25 objects to the supplied index and release payloads.
+
+## Distributing the two first-edit browser oracles across device profiles
+
+Assignment `96328d15-6a2e-4228-9a9d-4bf66a2cc033` from the Tower distributed compiler manager starts at PR 77, `b1804d668db240ac49a30690f71b58db88b6ce3c`. Its host 4 evidence recorded 170.26 s mean for six registrations. Each project repeated the same two source edits, fallback transports, artifact checks and guest evaluations. Only the desktop comment build continued into same-tab verification reuse.
+
+Playwright project filters now select the comment edit on Desktop Chrome and XOR-to-OR on emulated Pixel 7. Each case first builds through its fault in a fresh context, then rebuilds the same edit with the healthy index in another fresh context. The expected hashes and sizes live in the test invocation. Each project also retains the separate direct-worker producer and consumer probes. Comparing the full runner listings removed exactly the desktop operation and mobile comment registrations (362 to 360 total).
+
+An observation run of all six original cases read the live page and the actual compiler worker through Playwright. Desktop editor viewport was 1440×1000, DPR 1, zero touch points and a fine pointer. The Pixel 7 editor was 393×851, DPR 2.625, one touch point and a coarse pointer. Both used mouse events for locator clicks and programmatic CodeMirror edits. Each profile retains its project selection, file navigation, manual rebuild, activation and guest execution. Across all eight first-edit contexts the isolation service worker controlled the editor, and its compiler worker had cross-origin isolation, SharedArrayBuffer, nested Worker and hardwareConcurrency 24. All ten direct probes on the plain capabilities document had non-isolated workers with SharedArrayBuffer undefined and the same hardwareConcurrency. The mobile plain document reported a 980×2123 layout viewport. Device emulation affected layout and input capabilities. Each edit's fallback, compiled entries, artifact bytes and indexed object deliveries agreed across devices.
+
+Both supplied archives and their 14 required members passed size and SHA-256 checks. Host 2 served 186 verified assets from Pages `9cdf1b716b9e6d0ca683aea7b6ee2140a9428d84` with the supplied generator `b8ef6143…1acc8ac` and index `492faa0d…8e46c2`. Its deployment manifest matched host 4 (`147bad7d…7645ae`). Linux x86-64, Intel Core Ultra 9 285K, CPU affinity 0–23, quota 11.52 CPUs, memory limit 91,255,472,128 bytes. Node v24.22.3, locked Playwright 1.65.1, Chromium headless shell 159.0.8154.6. Each arm verified the shared asset tree to warm the filesystem, then used a fresh server, browser profiles and contexts under the two host timing locks. The command was `TOWER_REQUIRE_BACKENDS=1 playwright test --shuffle=26 --workers=2 --reporter=json compiler-first-edit.spec.mjs`.
+
+| Run order | Suite seconds | User + system seconds | Max process RSS KiB | Peak sampled family RSS KiB |
+| --- | ---: | ---: | ---: | ---: |
+| PR 77 | 108.197 | 515.54 + 64.49 | 2,764,168 | 7,671,696 |
+| Split | 64.584 | 290.48 + 38.28 | 2,767,916 | 7,328,208 |
+| Split | 64.488 | 295.18 + 38.11 | 2,773,172 | 7,200,680 |
+| PR 77 | 97.615 | 493.82 + 62.89 | 2,777,744 | 7,663,908 |
+
+Mean whole-spec wall fell 38.37 s (37.3%) and mean CLI CPU fell from 568.37 to 331.03 s. The family RSS sum samples every 0.5 s and can count shared pages twice. Each baseline passed 6/6 and each split passed 4/4, with zero skips or retries. First-generation dispatched entries fell from 108 to 54. The desktop 503 and Pixel 7 index 404 each dispatched all 25 entries on four workers. Each healthy edit dispatched the interpreter and evaluation entries on two workers and verified its 23 spared objects. All three reactor hashes and sizes matched the corresponding live full build, and both activated backends returned 4 for the comment and 7 for XOR-to-OR. Generation 3 reused verification with zero workers, zero links and 25 hits. The ten direct-worker probes retained both rejected fetches per profile, the consumer's unknown-function diagnostic, the producer 503 and malformed/mismatched digest errors. All retained first-generation observations, verification reuse and direct diagnostics matched both host 4 PR 77 reports.
+
+In a separate sensitivity run the healthy mobile edit used AND while its full build still used OR. The two-entry/23-hit assertions passed, then the same-test oracle rejected all three reactor digests (exit 1). That mutation and the worker observers live only in the assignment evidence. The timing covers one browser spec on the frozen release overlay. Compiler generation, native sanitizer instrumentation and whole-matrix timing belong to separate workloads.
+### Host 4 browser gate selection and parser cancellation
+
+The Tower distributed compiler manager assigned `46eb9b46-4c90-4eec-9f76-5aab24f88561` on December 2, 2026. The control starts at public `d50355bed7ea0686f446a2bcf8e2e59f40221860`. The Playwright config and slow-parser spec have preimage blobs `106f3192e` and `4dfa23e1e`. The proposed two-file change selects six semantic suites on desktop and holds two worker requests in the slow-parser test until an explicit cancellation or edit. Both device profiles still wait through a real 11.5-second parser delay. The proposal affects the browser test boundary.
+
+The earlier slot 4 gate took 1,354.71 s with 360 registrations, seed 26 and a cross-profile graphics lock. The control here has 362 registrations, including the additional retired Bound-frame test on each profile. It uses the stock order and locking on the assigned base. Host 4 restored the entire site at `2fd4775c05f8ac82bfa307629dbc853bd689473c`, tree `e03286da6001e9f2c69c54b77b4de58c5e3da794`. Its 186 previously hashed assets verified and the evidence also hashes the manifest and build receipt. The site manifest identifies compiler, UI and project source `01a73896daea62051e6b90579cb38c84e3f97dee`.
+
+The measurements reuse Node 24.22.3, Playwright 1.65.1, Chromium headless shell 159.0.8154.6 and the three loader library hashes from the earlier qualification. The host has an i7-11700KF, 16 logical CPUs, a 7.68-CPU quota, an 80,060,874,752-byte memory ceiling and an RTX 3070 on driver 615.71.09. Full trials take both host timing locks and run consecutively with two workers, warm installed tools and file cache, a fresh server, and Playwright's usual context isolation. The runner verifies the fixture before timing, records the ordinary list and JSON reports, samples process-family RSS and CPU every 500 ms, and retains cgroup/GPU observations. Checkout took 0.56 s separately. Bootstrap, installation and the Node test suite are outside the timed Playwright interval.
+
+The supplied patch produced blobs `bf490330f` and `c86c040b2`. The isolated slow-parser pair passed on its first attempt in 16.19 s wall, 15.133 s desktop and 15.196 s mobile. The real deadline, cancellation while held, worker closure, release after supersession, latest tree, saved source and warm-worker identity assertions all ran. In the matched control queue the desktop/mobile cases took 25.532/25.996 s. In the supplied-patch queue they took 13.993/15.600 s.
+
+The stock-order control took 1,417.58 s with 360 passes and two existing mobile compiler-generation skips. The supplied patch took 1,286.78 s with 345 passes and the same skips. Neither run failed or retried a case. The discovery comparison accounted for all 15 removed mobile titles on desktop. Graphics took 400.333 summed case seconds after that change. The next largest suite, project management and semantics, took 268.441. Three mobile import-resolution cases occupied 23.265 s on slot 1, the worker that finished last by 169.068 s. These cases check import-only entry invalidation, dotted file identity/highlighting, and module alias scope and dependency edits. They use the same keyboard and pointer operations and expectations as their desktop twins. Tagging just those registrations keeps the test bodies and the other project cases. Both profiles still exercise project switches, file management, real touch input, script edits and source traces.
+
+A separate matched one-worker selection ran six registrations in 42.76 s before tagging and all three desktop registrations in 22.08 s afterward. Each passed once. Sampled family CPU fell from 77.66 to 39.88 s and peak summed RSS from 2,197,060 to 2,157,604 KiB. This measures the effect on the selected tests at width one. The two-worker queue has overlapping work and a separate graphics tail.
+
+| Full gate, two workers | Desktop / mobile registered | Pass / skip / fail | Command wall s | Observed family CPU s | Peak summed RSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Public control | 181 / 181 | 360 / 2 / 0 | 1,417.58 | 7,433.54 | 7,080,432 |
+| Supplied two-file patch | 181 / 166 | 345 / 2 / 0 | 1,286.78 | 6,713.62 | 7,094,740 |
+| Plus desktop module resolution | 181 / 163 | 342 / 2 / 0 | 1,264.52 | 6,575.54 | 7,188,920 |
+
+The final single sample saved 153.06 s (10.8%) versus the control, including 22.26 s versus the supplied patch. It remains above five minutes. Peak sampled family RSS rose by 108,488 KiB (1.5%) while observed CPU fell by 858.00 s. The cgroup reported no OOM, high or max memory events. Timing and memory vary with overlap. In the final queue the last mobile graphics group finished 170.53 s after the other slot. The standalone one-worker pair supplies the direct measurement for the three additional desktop-only cases.
+
+All 181 desktop titles and the surviving mobile titles matched the control by file, title, status and retry. All 18 mobile omissions had a passing desktop counterpart. All 40 graphics registrations passed and their 40 RGBA attachments and 80 nonfallback NVIDIA adapter observations matched across the three queues. The retained mobile suite exercised actual tap selection/navigation, source traces, script edit overlap and project switching. The two skips throughout were the existing desktop-only successor/generation cases in the compiler project spec. There were zero retries. The final slow-parser cases took 14.224 s on desktop and 14.320 s on mobile. The test-only change runs through Playwright on the pinned site. Native sanitizer builds exercise a different path. The assignment archive contains the commands, inventories, host information, SHA-256 manifests, full timing JSON, CPU/memory samples, case outcomes, and both patches.
+
+## First-edit coverage in the combined Linux browser selection
+
+Assignment `82f3360c-1c34-49ee-9e64-24f0ef6a8760` from the Tower distributed compiler manager tested the cost of adding the Pixel 7 worker probes and moving the operation edit to Pixel 7. PR 40 at `5414d9f9185bd84b7f73e0e4a01affa042e5c8c0` excludes the entire first-edit file on mobile. Applying that exclusion alongside PR 104's desktop filter would remove the XOR-to-OR oracle on both devices. The control combines PR 40 with the three desktop cases from PR 77 at `b1804d668db240ac49a30690f71b58db88b6ce3c`. The integration uses the unchanged spec and instructions from PR 104 at `dd1feb6b019ecff73157eca0f017b61e04229345`, preserves PR 40's other exclusions and limits tagged cases to the intended device. The combined config and spec SHA-256 are `d1477b8e10aaa9e74997c036797b4afed322585dfc0e0f3583d19f4118163ad4` and `3872a958eff5fc733e9ef24c1392190c6be1dd0ae7e6c2151504186a609d61de`.
+
+Full Playwright listings on this composition registered 344 control and 345 integrated cases. All 341 registrations outside the file matched by project, file, enclosing suite path, title, tags and multiplicity. The operation edit moved from desktop to mobile. The fourth case runs the five direct-worker probes on mobile as well as desktop. The manager's earlier listing on `7b6e4d67` had 307 equal registrations outside the file.
+
+Host 4 used an Intel i7-11700KF (8 cores, SMT, CPUs 0–15, cgroup quota 7.68 CPUs), Node 24.22.3, locked Playwright 1.65.1 and Chromium headless shell 159.0.8154.6. Both archives and 15 required members matched the assignment manifest. Both arms used Pages `9cdf1b716b9e6d0ca683aea7b6ee2140a9428d84`, the verified generator `b8ef6143…1acc8ac` and supplied index `492faa0d…8e46c2`. Reconstructing the overlay first encountered a read-only copy of the index. Restoring write permission on that temporary copy allowed the supplied assembly script to finish. The resulting manifest was `147bad7da1ed0a9cbc4fbb818844606f9ee634f1cf6162f1c36a18ba773645ae`. Each invocation read and verified the same 186 files before timing, acquired the host 4 and common timing locks, and started a fresh server, runner and browser. The focused command was `TOWER_REQUIRE_BACKENDS=1 playwright test --shuffle=26 --workers=2 --reporter=json compiler-first-edit.spec.mjs`. The separate five-minute full-build measurement keeps its own inputs and slot.
+
+Both integrated runs exercised a 25-unit full build in a fresh context for each edit (desktop manifest 503, mobile index 404). Each corresponding healthy build checked the interpreter and evaluation units, reused 23 delivered objects and reproduced its live reference's three reactor SHA-256 values and byte sizes. Both the Graph and LLVM output controls contained exactly `4\n` for the comment and `7\n` for XOR-to-OR. The tower/llvm/cross sizes were 1,781,784 / 35,589,668 / 56,741,313 bytes for the comment and 1,781,775 / 35,589,656 / 56,741,301 bytes for the operation. The raw reports and `healthy-artifacts.jsonl` give all six full digests. The desktop comment case reached reused verification in generation 3, with 25 hits, zero workers and zero links.
+
+Each integrated run recorded all ten direct-worker probes. Per device these covered a producer manifest 503, a rejected producer fetch, a rejected consumer fetch reaching the edited source's unknown-function diagnostic, an invalid digest and a mismatched digest. No optional object requests appeared. The build observations, downloaded digests, fallback phases, reuse and probe records agreed with both retained split-suite runs and the host 4 reference. The probes used 5.07–5.08 s on desktop and 6.25–6.81 s on mobile, compared with 99.74–102.25 s for the desktop comment case. The critical path was the editor and compiler work. The evidence supports keeping the independent worker requests and both device contexts.
+
+| Order | Passed / actual runner workers | Suite wall s | CLI wall s | User + system CPU s | Max process RSS KiB | Peak sampled family RSS KiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Control 1 | 3 / 1 | 105.381 | 105.71 | 340.72 + 31.68 | 2,739,244 | 4,075,052 |
+| Integrated 1 | 4 / 2 | 105.361 | 105.70 | 565.92 + 50.33 | 2,666,464 | 6,545,704 |
+| Integrated 2 | 4 / 2 | 107.869 | 108.20 | 586.73 + 52.02 | 2,749,024 | 6,538,052 |
+| Control 2 | 3 / 1 | 106.315 | 106.65 | 340.42 + 32.65 | 2,739,080 | 4,084,712 |
+
+Every run passed all selected cases with zero skips or retries. The first pair differed by 0.019 s, prompting the reverse pair. Mean suite wall increased from 105.848 to 106.615 s (+0.768 s, +0.73%). This difference is within the observed integrated run-to-run spread. Both arms allowed two Playwright workers. The single desktop file group in the control actually used one, while the split used two concurrently. Mean user + system CPU rose from 372.735 to 627.500 s (+68.4%) and mean sampled family peak RSS from 4,079,882 to 6,541,878 KiB (+60.3%). Summing RSS across the process tree every half second can count shared pages twice. The integration qualifies the missing mobile coverage at a measured resource cost. This experiment provides no end-to-end build speedup measurement. It changed test selection only, so compiler sanitizers and binary allocation measurements do not exercise the change.
+
+The manager's assigned publisher can request an exact-head Jenkins gate for the resolved config. The two original PR heads had pending Jenkins statuses at the time of this comparison. Neither contained the combined filters and Git reported a content conflict when merging them. The local acceptance evidence and raw registrations accompany this assignment's packet.

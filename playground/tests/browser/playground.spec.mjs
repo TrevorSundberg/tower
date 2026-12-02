@@ -44,7 +44,13 @@ test('slow parsing has no deadline and can be cancelled or superseded', async ({
       self.onmessage = async event => {
         if (event.data.source?.startsWith('// slow-parser-fixture')) {
           self.lastSlowSource = event.data.source;
-          await new Promise(resolve => setTimeout(resolve, 11500));
+          // One real long parse exercises the deadline. For cancellation and
+          // supersession, hold the response until the test performs the edit.
+          if (event.data.source.startsWith('// slow-parser-fixture deadline')) {
+            await new Promise(resolve => setTimeout(resolve, 11500));
+          } else {
+            await new Promise(resolve => { self.releaseSlowRequest = resolve; });
+          }
         }
         return analyze(event);
       };
@@ -53,8 +59,8 @@ test('slow parsing has no deadline and can be cancelled or superseded', async ({
   const first = parser();
   await delayMarkedRequests(first);
   const program = value => `import foundation;\nprint(${value});`;
-  const slow = value => `// slow-parser-fixture\n${program(value)}`;
-  await setSource(page, slow(1));
+  const slow = (value, kind = 'held') => `// slow-parser-fixture ${kind}\n${program(value)}`;
+  await setSource(page, slow(1, 'deadline'));
   await expect(page.locator('#status')).toContainText('Tower is parsing');
   await expect(page.locator('#status')).toContainText('Complete', {timeout:20000});
 
@@ -73,6 +79,7 @@ test('slow parsing has no deadline and can be cancelled or superseded', async ({
   await expect(page.locator('#status')).toContainText('Tower is parsing');
   await expect.poll(() => next.evaluate(() => self.lastSlowSource)).toBe(slow(3));
   await setSource(page, program(4));
+  await next.evaluate(() => self.releaseSlowRequest());
   // The old reply is discarded, then the latest edit uses the same warm worker.
   await expect(page.locator('#status')).toContainText('Complete', {timeout:20000});
   await expect(page.locator('#tree .node-preview')).toHaveText('print(4);');

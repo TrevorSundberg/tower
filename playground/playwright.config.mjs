@@ -14,8 +14,20 @@ export default defineConfig({
     ] }] },
   },
   projects: [
-    { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 1000 } } },
-    { name: 'mobile', use: { ...devices['Pixel 7'], viewport: { width: 393, height: 851 } } },
+    { name: 'desktop', grepInvert: /@mobile-only\b/, use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 1000 } } },
+    {
+      name: 'mobile',
+      use: { ...devices['Pixel 7'], viewport: { width: 393, height: 851 } },
+      // Pixel 7 exercises the semantic first edit and the real mobile editor controls.
+      testIgnore: [
+        '**/bedrock.spec.mjs',
+        '**/module-input-errors.spec.mjs',
+        '**/templates.spec.mjs',
+        '**/temporal_receipt.spec.mjs',
+        '**/test-project.spec.mjs',
+      ],
+      grepInvert: [/@module-resolution\b/, /@desktop-only\b/],
+    },
   ],
   webServer: { command: 'node scripts/serve.mjs', url: baseURL, reuseExistingServer: true },
 });
