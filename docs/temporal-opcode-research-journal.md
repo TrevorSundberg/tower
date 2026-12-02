@@ -180787,3 +180787,23 @@ incorrect Wasm MIME each produced the expected assertion and exit 1 in all
 three source versions. The final fixture manifest and all asset digests were
 checked again. This changes the Node/Chromium verifier only. Native sanitizer
 coverage and other Jenkins stages belong to their respective assignments.
+
+#### Two indexed storage buffers for particle command compaction
+
+Draw requested a single-invocation Tower compute stage for PARTICLE_FINAL in peer report e8294edd-4410-49af-9db1-4bb5465320a0. At Draw release `06ea8951355614a640dbd156e695d18447255e31`, Rendering retrieved both shipping WGSL modules between matching build stamps. The ordinary module is 3,642 bytes with SHA-256 `a6eee98fb0890677da6049beb03c61eb4f0b42381ec0a173da225be359c79e24`. It declares two read_write storage descriptors. The stage only reads the control buffer at group 0 binding 1. It loads and stores particle commands at group 1 binding 2. The 1×1×1 invocation writes the compacted count to word 896 and three dispatch triples to words 897 through 905. Those triples read control words 99, 6 and 93 respectively and divide each count by 24 for dispatch Z. The stage visits 16 slots with two candidate commands per slot. It preserves input order when copying active commands and leaves unused output slots alone. [Ordinary shader](https://kinmenkill.com/game/nuclear/PARTICLE_FINAL.wgsl)
+
+The compact module is 3,982 bytes with SHA-256 `8d19bb2c13c79e1069532eee0200d2c07d288f22e220f5ad24543363ed06a9ab`. The single read_write arena at group 0 binding 951 places control at byte 126626256 and commands at 126637456. Its 906 command words occupy 3,624 bytes inside a 3,632-byte member. The final eight padding bytes provide a check for stray stores. Compare both logical regions, their untouched bytes, and any supplied guard data. The ordinary binding access and the shader's observed effects are distinct contracts. [Compact shader](https://kinmenkill.com/game/compact/nuclear/PARTICLE_FINAL.wgsl)
+
+The Linux development compiler at kit commit `710e88d9c80643eade9d6fdd568c409e47b7e891` (executable SHA-256 `864ea700d6aaffa5c27eeafe5f216be2577baefb1a6f6397921c8419821d5132`) rejected this minimal body on Vulkan and direct WebGPU. Save as two.tower and emit with `--emit shader --shader-stage compute --entry particle_words --shader-asset words --indexed-storage 1:2 --jobs 1`, the kit's Foundation and providers catalog, and the target flags in its README. Both exited 1 at line 3 with `indexed storage requires exported fn(u32*): void` and emitted no module. In the control, remove the list_counts parameter and read commands[99] instead. Both emitted successfully. Its validated Vulkan 1.1 module hashes to `c14a1fc5f73e3dc590e3a90960b3ebdddf6850eef971f6f3ccf8f8d70d8192ba`, its WGSL to `11c9b6e40027363ae374a477c10277287a4f39ffd8a4ce9c39df2d3a1f846ecd`. The checked backend tests for exactly one parameter in indexed-storage mode. PR 108's two-image compute entry uses different types. The project registry showed no multi-storage implementation or matching assignment. [Checked entry validation](https://github.com/TrevorSundberg/tower/blob/7f50e863378779ef2daba200c454c758dcd44c5c/scaffolding/backend/spirv_compute.tower#L1347)
+
+```tower
+import tower;
+
+export fn particle_words(list_counts: u32*, commands: u32*): void {
+    commands[899] = list_counts[99] / 24;
+}
+```
+
+Rendering follow-up `b176663d-b3c0-58c9-a9f0-31fa74c2eabc` covers two attributed storage parameters, independent descriptors and their bounded use through both shader outputs. Coordinate shared resource binding work with ALLOCATE assignment 0dd9ea76, whose first input is a Vulkan push constant or WebGPU uniform. Draw supplies the application source and owns its island comparison under 2843c643. The private commit `1462b9951c74d0185ff133987582fe499b8b8114` and its 196 passing CPU Wasm cases are Draw's report. The two raw file paths returned HTTP 404 to Rendering at review. Compare against the exact fixture after its review ref becomes available. This entry records existing behavior. No candidate device or performance result exists yet.
+
+In the same report Draw independently verified the shipping water-mip baseline on an RTX 4060 Ti over eight island frames, with 87,376 downsampled words per frame and all recorded staging guards matching. Draw's comparison with the newly compiled Tower shader is a separate milestone. Rendering distributed the Linux compiler in peer receipt 83af10ee-12f2-4a7f-9d18-d2984f40013a. [Water-mip development kit](https://github.com/TrevorSundberg/tower/tree/710e88d9c80643eade9d6fdd568c409e47b7e891/distributions)
