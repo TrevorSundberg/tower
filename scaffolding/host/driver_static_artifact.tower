@@ -12,6 +12,7 @@ import .compiler.interpreter_context_types;
 import .compiler.foundation_types;
 import .compiler.foundation_tags;
 import .backend.spirv_compute;
+import .backend.wgsl;
 import .backend.codegen_types;
 import .library.bytes_types;
 import .library.bytes_interface;
@@ -34,9 +35,11 @@ fn driver_word_artifact(request: DriverRequest*, program: SemanticProgram*, sele
     var size = &sem_get(accessor.parameters.data[0]).type;
     if size.scalar != SUSize || size.pointers != 1 { return "Target artifact accessor requires a usize* length"; }
     var options = request.options;
-    if request.provider_path.data == null || !backend_x64_gnu_target(options.target)
-        || !driver_same(request.provider_path.data + shader_basename(request.provider_path.data), "vulkan.tower") {
-        return "Word compute artifact requires the x86-64 Linux GNU Vulkan provider";
+    if request.provider_path.data == null { return "Word compute artifact requires a selected graphics provider"; }
+    var provider = request.provider_path.data + shader_basename(request.provider_path.data);
+    var browser = options.webidl && driver_same(options.target, "wasm32-unknown-unknown") && driver_same(provider, "webgpu_browser.tower");
+    if !browser && !(backend_x64_gnu_target(options.target) && driver_same(provider, "vulkan.tower")) {
+        return "Word compute artifact requires the x86-64 Linux GNU Vulkan or wasm32 WebIDL WebGPU provider";
     }
     var invocation: IMInvocation = default;
     defer interpreter_invocation_dispose(&invocation);
@@ -52,15 +55,24 @@ fn driver_word_artifact(request: DriverRequest*, program: SemanticProgram*, sele
     defer bytes_dispose(&assembly);
     var local = driver_word_workgroup(options);
     var offset = selected.start;
-    error = emit_bound_word_shader(program, selected, &assembly, WordShaderStage.Compute, ShaderProfile.Vulkan,
-        &offset, null, local, indexed, null);
+    var wgsl: WgslEntry = {name: "main", ..default};
+    error = emit_bound_word_shader(program, selected, &assembly, WordShaderStage.Compute,
+        browser ? ShaderProfile.WebGPU : ShaderProfile.Vulkan, &offset, browser ? &wgsl : null, local, indexed, null);
     if error != null {
-        driver_message(2, "Vulkan word shader entry ", sem_name(selected), false);
-        driver_error(": ", error);
+        var input = &request.text[DriverSourceText];
+        driver_report(error, offset, input.data, input.length, options.source, request.modules);
+        if browser { return "Cannot lower the requested entry under the requested WebGPU word shader profile"; }
         return "Cannot lower the requested entry under the requested Vulkan word shader profile";
     }
     var tools: ShaderTools = default;
     defer bytes_dispose(&tools.library_env);
+    if browser {
+        if !driver_shader_tools(request, ShaderArtifact.BrowserWgsl, &tools) { return "Invalid WebGPU artifact tools"; }
+        if !backend_static_bytes(backend, reference.binding, assembly.data, assembly.length, ".rodata.tower.wgsl", 1) {
+            return "Cannot install WGSL target artifact bytes (duplicate accessor, size or allocation failure)";
+        }
+        return null;
+    }
     if !driver_shader_tools(request, ShaderArtifact.VulkanSpirv, &tools) { return "Unavailable Vulkan artifact tools"; }
     var path: ByteBuffer = default;
     defer bytes_dispose(&path);

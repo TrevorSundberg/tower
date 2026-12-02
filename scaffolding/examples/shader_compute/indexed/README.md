@@ -287,3 +287,38 @@ The app dispatches one invocation, binds the first 16 bytes, compares all
 The check target also validates the ELF section and compares both complete
 packet hashes against the archived CPU results. The standalone package
 build and the installed-project replay commands appear above.
+
+## Run the indexed application with resident WGSL
+
+Build the Linux compiler with the published bootstrap and compile the two
+ordinary wasm32 applications. Their selectors, CPU oracle call, descriptor
+layouts and command recording are shared with the native Vulkan application.
+The small backend-specific modules in `native/linked.tower` and
+`browser/linked.tower` pass the linked bytes to their respective in-memory
+constructors. Vulkan receives SPIR-V with the layout needed for its pipeline.
+WebGPU obtains the layout from the generated WGSL and binds the same range
+through the selected browser provider.
+
+```bash
+root=$PWD
+ex=$root/scaffolding/examples/shader_compute/indexed
+tc=$root/build/linux_x64/towerc
+playground/scripts/build_linux_x64.sh
+out=$root/build/browser-indexed
+mkdir -p "$out"/{main,alternate}
+make -C "$out" -f "$ex/browser/Makefile" TOWERC="$tc"
+"$tc" "$ex/cpu.tower" --target x86_64-pc-linux-gnu --sysroot "${SYSROOT:-/}" \
+  --foundation "$root/scaffolding/foundation.tower" -o "$out/oracle"
+for packet in a b; do "$out/oracle" "$packet" expected > "$out/$packet.cpu"; done
+(cd playground && npm ci && npx playwright install chromium)
+node "$ex/browser/check.mjs" "$out/main.wasm" 3 23 "$out" "$out/main"
+node "$ex/browser/check.mjs" "$out/alternate.wasm" 1 7 "$out" "$out/alternate"
+```
+
+On Linux use a working hardware Vulkan ICD and Chromium WebGPU. Set
+`CHROMIUM` to a matching executable if needed. Each check captures the
+counted Wasm range, compares its text with the actual module descriptor and
+locates it in the finished binary. It observes the bind group layout,
+single buffer binding, pass group, dispatch, submission, completion and
+mapped readback. Both layouts must reproduce all seven CPU words for both
+inputs. The browser opens the ordinary graphics host with an empty asset list.

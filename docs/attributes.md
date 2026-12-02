@@ -182,3 +182,10 @@ its two u32 coordinates and the bound byte accessor. The indexed emitter
 uses those coordinates to decorate the storage buffer. The application
 can call the same layout function when it binds the buffer.
 [Indexed application and packet checks](../scaffolding/examples/shader_compute/indexed/README.md#run-the-indexed-application-with-resident-vulkan-code-on-linux)
+
+The same indexed selector in a wasm32-unknown-unknown application with
+`--webidl --providers` selects the catalog's browser WebGPU provider.
+The driver lowers the bound declaration to WGSL and defines the accessor
+in the Wasm object. The module constructor borrows the exact UTF-8 range
+during its call. No external shader SDK is required for this target.
+[WebGPU application and readback](../scaffolding/examples/shader_compute/indexed/README.md#run-the-indexed-application-with-resident-wgsl)
