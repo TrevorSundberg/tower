@@ -180787,3 +180787,44 @@ incorrect Wasm MIME each produced the expected assertion and exit 1 in all
 three source versions. The final fixture manifest and all asset digests were
 checked again. This changes the Node/Chromium verifier only. Native sanitizer
 coverage and other Jenkins stages belong to their respective assignments.
+
+### Optional guest execution for the three Linux TSan fixtures
+
+The President reported that Jenkins PR builds 48 and 50 each passed 90 native
+tests and reached the same pre-main TSan assertion as main build 234. Build
+48 stopped in the ECS page reuse executable and build 50 in the worker overlap
+executable. The President is qualifying a guest on the Jenkins executor.
+
+The Linux core lane can now take a single executable in TOWER_TSAN_RUNNER.
+Only the three thread-sanitized fixture invocations use it. A manager-side
+shell dispatch check used stand-ins at paths containing spaces. Direct TSan,
+configured TSan and ASan passed the exact call-order and argument assertions.
+The configured helper inherited halt_on_error=1. Exits 66, 77 and 139 from
+the second fixture stopped the lane with the same status after one attempt.
+A missing executable exited 127. These checks measured transport behavior
+only. Production fixture execution and elapsed time with the guest remain open.
+
+The retained full browser case lists from worker 9e42df1f contain passes for
+all five cases that failed on Jenkins 222, including both Base64 reactor
+variants on each viewport and the desktop retired compute readback. Those
+runs used frozen site 2fd4775c. The current-main full release remains with
+worker f1ca97c0 and the production executor qualification with repair a646a560.
+
+The President confirmed the guest interface for repair 234 on December 2.
+The final hook runs the executable once for the thread lane, passing the
+build directory and scaffolding directory in that order. The runner owns all
+three launches. This supersedes the per-fixture interface in de2b7494a.
+Eight shell dispatch checks used stand-in fixtures. They verified the exact
+argument count and paths containing spaces, one runner invocation, all three
+direct launches with the setting unset or empty, direct ASan execution, and
+propagation of exits 66, 77, 139 and 127. The President reported that the
+first two real binaries passed on first launch in Jenkins qualification 1.
+The third binary was still running when that update arrived.
+
+On December 2 the first publication of repair 234 used de2b7494, the
+earlier per-fixture interface. The PR update uses the script and README
+from 6b891e2a and preserves the deployment-verifier journal from c42c6cf4.
+Their Git blobs match the revision with the eight dispatch checks above.
+Fleet reported that main build 235 passed native, ASan and TSan on the
+replacement Linux executor using direct fixture execution. That run
+qualifies the direct path. Guest execution has its own Fleet qualification.

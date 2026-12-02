@@ -54,7 +54,11 @@ if [[ $mode == thread ]]; then
     printf 'Missing TSan link map: %s.map\n' "$exe" >&2
   fi
 fi
-# Run directly: a worker-overlap skip (77) cannot satisfy the sanitizer gate.
-"$TOWER_NATIVE_BUILD/tower-work-tests"
-"$TOWER_NATIVE_BUILD/tower-entity-page-reuse-tests"
-"$TOWER_NATIVE_BUILD/tower-lr-work-tests" "$repo/scaffolding" alias-type-queries
+if [[ $mode == thread && -n ${TOWER_TSAN_RUNNER:-} ]]; then
+  printf 'TSan fixture runner: %s\n' "$TOWER_TSAN_RUNNER"
+  "$TOWER_TSAN_RUNNER" "$TOWER_NATIVE_BUILD" "$repo/scaffolding"
+else
+  "$TOWER_NATIVE_BUILD/tower-work-tests"
+  "$TOWER_NATIVE_BUILD/tower-entity-page-reuse-tests"
+  "$TOWER_NATIVE_BUILD/tower-lr-work-tests" "$repo/scaffolding" alias-type-queries
+fi
