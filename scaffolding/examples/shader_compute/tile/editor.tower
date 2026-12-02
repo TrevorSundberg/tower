@@ -1,0 +1,7 @@
+import tower;
+import .grid.packet;
+import .grid.dispatch;
+
+var input: GridPacket;
+grid_packet(&input, false);
+dispatch_named_grid("tile/exchange", &input, null);

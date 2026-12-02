@@ -36,7 +36,7 @@ Expected output is 1,804 bytes with SHA-256 `9a044b55e8aa19e2d2f3eabc1100dcbff61
 
 ## Browser stage and package identity
 
-Use the matching Playground host and an LLVM reactor exporting `tw_llvm_wgsl_grid`. The equivalent project file layout is `grid/main.tower`, `grid/packet.tower`, `transforms.tower` and `webgpu/mix_word.shader.json`. Copy [the stage manifest](mix_word.shader.json) to that last path. Use the libraries from this revision, including `library/graphics/word_grid.tower`. Select the graphics runtime and `grid/main.tower` as the application entry.
+Use the matching Playground host and an LLVM reactor exporting `tw_llvm_wgsl_grid`. The equivalent project file layout is `grid/main.tower`, `grid/dispatch.tower`, `grid/packet.tower`, `transforms.tower` and `webgpu/mix_word.shader.json`. Copy [the stage manifest](mix_word.shader.json) to that last path. Use the libraries from this revision, including `library/graphics/word_grid.tower`. Select the graphics runtime and `grid/main.tower` as the application entry.
 
 The version 2 manifest carries `workgroupSize: [x,y,z]` on the checked compute stage. The normalized dimensions participate in the existing ordered stage key along with the compiler digest, complete source namespace, module path and target. An older host rejects the versioned envelope. A newer host reports a missing compiler capability when asked to compile an explicit size with an older reactor. Existing array manifests continue to select the scalar ABI. The released stock catalog, installation packager and cross-target reactor qualification are separate from this fixture.
 

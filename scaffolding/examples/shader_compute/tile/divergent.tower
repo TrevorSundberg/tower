@@ -1,0 +1,8 @@
+import tower;
+import library.graphics.workgroup_tile;
+
+export fn divergent(word: u32, lane: u32, tile: WorkgroupTile*): u32 {
+    tile.words[lane] = word;
+    if lane < 32 { tower_workgroup_barrier_v1(tile); }
+    return tile.words[lane ^ 32];
+}

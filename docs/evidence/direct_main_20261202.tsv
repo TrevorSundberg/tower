@@ -47,7 +47,7 @@ pr	original_head	state	first_containing_main_commit	title
 47	fffbabd9490dc9f57ddf3e50ed68ef832ce18a78	integrated	158534e56c9860953ca88a0b2934dfe3894a4913	Share Foundation comment targets across compiled modules
 48	5a5e1235bcee52e0220724fb7acfca6d90f5019e	integrated	6ea31b71920a2afae47871ad9edb21c5ab037d44	Reuse the entity fixture LLVM host and skip discarded Foundation formatting
 49	3d8709ff410a0af05b0760b75f96f6a727dccf78	pending		Retire frame-owned WebGPU histories and qualify both resident groups in one draw
-50	0f1eda6f0db48a2a5c9f53cb3916b41c025ce294	pending		Lower checked read-only RGBA16F texel loads for Vulkan and WebGPU
+50	0f1eda6f0db48a2a5c9f53cb3916b41c025ce294	integrated	e562b10ce6e672c69973f16f0d03f8f181cfa84c	Lower checked read-only RGBA16F texel loads for Vulkan and WebGPU
 51	8d7d645a34cc74c06866435c6cce40196afc05bf	integrated	96da13cc5f530254e0c434c6bcc4c475a915fdbb	Reclaim finished sanitizer reservations at native CTest entry
 52	64b96bfaaf270cd98c9c612e0ef727ec7a7b5e99	integrated	3c0476203376c5f224faed219b37b4179836e65c	Record the verified linked D3D12 perspective draws and dependency checks
 53	52b93cf85e528bacc8ba87f0e20659b79c623f38	integrated	0edbbb285e83ef43fb0e8e7434fa683e0d33ee7e	Qualify caller-owned HDR bindings on the resident WebGPU pipeline
@@ -76,7 +76,7 @@ pr	original_head	state	first_containing_main_commit	title
 76	74d13d3a12260dd3a1a331b8eb0593988900c834	integrated	6cfafdc00d9f3f9b6d21ac9218b94e37221e7caf	Share Foundation comment targets across compiled modules
 77	b1804d668db240ac49a30690f71b58db88b6ce3c	integrated	d07583c35090646dff4d08aee7696e81f2ef2c4b	Check rejected first-edit transport without a duplicate cold compiler build
 78	9703c7938a9a838dceb11b76fa432cbbb4aa30f1	integrated	7e1429c9e04c50fe431d673776198627a3e1a5b2	Reduce full-build and receipt fallback time in the compiler convergence browser case
-79	214ca2d1468067884a4c3c3fd96e293c0341854e	pending		Sample a bound 3D float image at explicit LOD zero in checked Tower fragments
+79	214ca2d1468067884a4c3c3fd96e293c0341854e	integrated	e562b10ce6e672c69973f16f0d03f8f181cfa84c	Sample a bound 3D float image at explicit LOD zero in checked Tower fragments
 80	3d75d1fc398e1075c3ee302b423b3d037106c31f	integrated	82c747266a25598255b52f81bb98d94d35c86ab8	Start the entity semantic matrix earlier in the Linux Node suite
 81	0c4a1bc73c8e891090d1ec366374615c943e9d80	pending		Qualify borrowed WebGPU history parity, shipping LUT and resize on host 12
 82	f9b38c3cead0e56800f05b9dd87d67f4a40d4ee1	integrated	125377763a0f21a8d3e5583e89b57995a225f58d	Share retained execution coverage across desktop and touch editor trials
@@ -97,9 +97,9 @@ pr	original_head	state	first_containing_main_commit	title
 97	4c04b77281ae9c530fe43caf603de336342fbeb1	integrated	3b251080fe5b6f6433b69ca391c6ca9aa47b81b9	Feed verified gzip assets directly to the browser decompressor
 98	e03345f54cfa5b87a91e90922d430d0b65b82786	pending		Record ordinary editor compute replacements and catalog integration evidence
 99	7f5e1530d342d8d5131661887b4efd27ec79c93b	integrated	a1e2678a84b4a2a9c2a76d13cd19c5736add0cb8	Load the editor compiler recipe alongside saved projects
-100	4446722947670b21375356964177fd3e705eea97	pending		Qualify checked history grading on the RTX 4070 Ti
+100	4446722947670b21375356964177fd3e705eea97	integrated	e562b10ce6e672c69973f16f0d03f8f181cfa84c	Qualify checked history grading on the RTX 4070 Ti
 101	f21f86058b9982c6c5e008ebd0ca7a1d2f99ec2a	integrated	0f8b9c006cb11afdc3723fa0ce5a24a5cb0444c9	Qualify automatic Base64 edits and retain the last displayed stdout across worker settlement
-102	130846fb422cc8867c8b6466fddb3a5b96ae9712	pending		Record clean compiler build and workgroup tile device verification
+102	130846fb422cc8867c8b6466fddb3a5b96ae9712	integrated	e562b10ce6e672c69973f16f0d03f8f181cfa84c	Record clean compiler build and workgroup tile device verification
 103	4d90245a922aef0e98514bc7cfd75d6d877c397e	integrated	9c831945b1818f98779fb3d29443eb255aade9bb	Reduce name comparisons when ordering Foundation scope locals
 104	dd1feb6b019ecff73157eca0f017b61e04229345	integrated	d07583c35090646dff4d08aee7696e81f2ef2c4b	Run each first-edit browser oracle once across desktop and mobile
 105	2a9a9a7af00d6b14114088cc0c2e379a96a1bc0b	integrated	808181ef240a4a37ca157cba312c222a4ebd9620	Reclaim finished sanitizer reservations at native CTest entry

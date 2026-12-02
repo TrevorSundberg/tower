@@ -1,0 +1,10 @@
+import tower;
+import .grid.packet;
+import .grid.dispatch;
+import reference;
+
+var input: GridPacket;
+var result: GridPacket;
+grid_packet(&input, false);
+exchange_reference(&result);
+dispatch_grid(&input, &result);
