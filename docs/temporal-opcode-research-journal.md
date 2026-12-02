@@ -193624,3 +193624,52 @@ The test now matches the entire diagnostic for either of those two imports. It a
 ```sh
 npx playwright test graphics-projects.spec.mjs --project=desktop --workers=1 --grep 'the stock bound-color draw keeps its selected result panes through refusal and cancel'
 ```
+
+### Raw-history mask device and compiler qualification
+
+Rendering assignment `3b88a178-8da4-5f63-a57f-751ea318cf17` passed its pixel acceptance check on host 10. Implementation `f41032e886523d162892122fbf7f5845b0be4265` adds fragment u32 AND to the existing integer emitter and shares the checked u32 equality/inequality and binary-result writer with the ALLOCATE compute path. The widened signed vertex comparison and ordered f32 comparisons keep their prior rules. The predicate operates on ordinary checked nodes. A runtime mask and a runtime comparison operand also compile. PR 119 source `32e08d363e784d6015256cd20a68b91befd5935e` had rejected the mask in both writers. Relaxing the AND check exposes the unsupported Foundation loop in the shift probe, which now fails there. Both targets retained the expected denials for shifts, unsigned division by literal/runtime divisor, remainder, glyph-array read, runtime uniform index and an open fragment arm.
+
+The 128-byte uniform at group 0 binding 30 starts at 256. The first three draws hold the selected word at 380 at zero while clearing first the decoy at 124 and then the neighbor at 376. Subsequent writes update four bytes at 380. Each row ran on both parities, with nearest and linear filtering, on RGBA32Float and sRGB attachments. Each program retained its pipeline and buffer across updates on each format. The complement interchanges the two arms, and editing the mask to `0x00040000` retains only the lower raw bit. Reinstating the original source at the edited path reproduced both emitted modules, both manifests and every stored byte on each API.
+
+| Word at 380 | Production | Equality control | Lower-bit edit |
+| --- | --- | --- | --- |
+| 0, including the two decoy edits and final reset | grade | raw | grade |
+| 0x00040000 | raw | grade | raw |
+| 0x10000000 | raw | grade | grade |
+| 0x10040000 | raw | grade | raw |
+| 0x80000000 | grade | raw | grade |
+| 0x00010007 | grade | raw | grade |
+| 0x10010007 | raw | grade | grade |
+| 0x00050007 | raw | grade | raw |
+| 0x90000000 | raw | grade | grade |
+
+Native Vulkan and Chrome 159.0.8154.6 WebGPU (Dawn Vulkan, fallback false) selected the physical NVIDIA GeForce RTX 4060 Ti, PCI device 0x2803, driver 595.91.07. Vulkan completed 12 fence waits, including uploads and the final source capture. Every WebGPU pixel read followed queue completion and a mapped copy. The mapping checks covered the entire final 512-byte backing store and both source images. Native validation logged one loader warning about querying an instance extension function through vkGetDeviceProcAddr. No VUID or validation error appeared.
+
+The five programs per API yielded 480 complete three-pixel readbacks each. The native threshold control is the retained PR 119 SPIR-V. Its outputs at zero and 0x90000000 select the independent grade and raw references. Chrome used Draw compact shader `5945314baf46b4ecf5bcd6dd1aab4d26f594cac61ab04da537cf4b37c47f744e` from release `06ea8951355614a640dbd156e695d18447255e31`. Bypassing only the final HUD call produced control hash `977f3423e68231264247ca9ad6fca7f4222883d3be93216cf07bba1ea7c7363a`. Every complete stored row agreed with the selected control. Input [-0.5,0.25,2,8156] yielded [0,0.25,1,1] or sRGB [0,137,255,255] in raw mode. The Tower CPU reference matched raw float, raw sRGB, nearest graded float and every alpha exactly. The largest trilinear float difference from the ideal LUT calculation was 0.000179809. Graded sRGB differed by at most one code. Draw owns full HUD and island qualification.
+
+| SHA-256 input or result | Digest |
+| --- | --- |
+| LUT | `614c7033034d8832e88022b6f9041adaf03aa6d15a2947b85101fc5d7c6f26b3` |
+| Even history | `727f795a7db3689c8ab9f3459283f82070e298d56602c5ceb8467571ae62f5c1` |
+| Odd history | `18c6308efd4f69e7c8ad2674d12e5e8e3993df9ed73281e672bbbbad82692277` |
+| Production SPIR-V | `a6ab03ce6cb86b237bd1c19327edcd3483efa4460cde5da9346a251d8dc44cbd` |
+| Production WGSL | `ea8234380c815ac80c2aa3338b8e9ea072651e391a931bbf1bcff5666ac601fe` |
+| Complete native production float stream | `12624c708aaccbefac7bc48a8aa147aca07deffe83ad17d179440d9b4015cec4` |
+| Complete native production sRGB stream | `07be6a1aca214587118c05363a25905714f8173bbbd58ff13bb862ce34ce7f68` |
+
+The published predecessor reproduced all four original camera products outside the source tree. The clean documented successor build uses the checked-in bootstrap, Debian LLVM 19.1.7 and the packaged builtin inventory, which now includes the exact uniform_block.tower. A fresh extraction of the [successor SDK](../distributions/tower-raw-history-f41032e8-linux-x64.tar.gz) (SHA-256 `873f27632fc4323ac064489ec1474894fe269fd751030ab7d21572187a892d24`) checked 138 members. From the extracted root, `bash check.sh "$PWD/results"` rebuilt the 18 probes against its own resources and reproduced the reference modules and manifests. Eleven positive probes passed both writers and Vulkan 1.1 validation. Seven negative probes failed on each writer. Reparsing canonical Foundation at four workers reproduced the one-worker output pair and manifests. Ten shader-package unit tests passed. The unchanged vertex and ALLOCATE fixtures each matched main `067b3f78` in both output formats and both manifests.
+
+The [replay packet](../distributions/tower-raw-history-f41032e8-evidence.tar.gz) has SHA-256 `467ee5ecc8c9e6dcea7244dcaadf0746456dd9566d226faaddba108a00fe8e16`. After extraction, run `sha256sum -c --quiet SHA256SUMS` and `(cd site && node compare_camera.mjs ../proof/webgpu.json) | cmp - proof/comparison.jsonl` with pipefail enabled. The [fixture instructions](../scaffolding/examples/shader_package/history_lut/README.md#camera-frame-word) cover source build, native submission and browser capture. The predecessor packet retains the original probe inputs, reference pixels and both Git bundles. Its replay produced the original camera and bounded-bias logs verbatim.
+
+Both host timing locks were held on the idle Ryzen 5 9600X, six cores/twelve threads. Two one-second intervals reported 100% idle immediately before measurement. One warm-up preceded four timed fresh-process compilations per arm at each worker count. Alternating the order covered the same checked threshold with clean before/after compilers, and the production mask with the successor. Every sample checked module and manifest bytes. Values below are median wall/user/system seconds and largest RSS in KiB. The command performs one compile per process and exposes peak process memory. Per-allocation counters were unavailable on this driver path.
+
+| Target / workers | Threshold before | Threshold after | Mask after |
+| --- | --- | --- | --- |
+| WGSL / 1 | .2145/.2021/.0125, 77208 | .2142/.1993/.0146, 77564 | .2146/.1997/.0155, 77340 |
+| WGSL / 4 | .2304/.2169/.0209, 83428 | .2305/.2207/.0186, 83504 | .2296/.2218/.0155, 83576 |
+| SPIR-V / 1 | .2187/.2036/.0152, 77076 | .2187/.2052/.0138, 77052 | .2180/.2054/.0130, 77464 |
+| SPIR-V / 4 | .2353/.2233/.0199, 83056 | .2323/.2220/.0176, 84224 | .2317/.2197/.0196, 83480 |
+
+The link maps identify host.a(runtime-allocate.o), host.a(tower_work_host.o) and the Linux driver host. LLVM instrumentation covered both changed functions, the host and thread transport. ASan and TSan each completed both target compilations at one and four workers with matching output bytes. Four TSan startup attempts failed at the container personality call before successful retries. The separately instrumented native readback harness passed ASan and matched the release streams. Its LLVM 19 TSan run encountered a read fault at 0x1048, followed by a nested sanitizer fault. An unbuffered diagnostic run located the failure after physical device selection and before the queue receipt. Its GPU TSan coverage is open. Tower's LLVM instrumentation tool offers address and thread modes. Source-level UBSan instrumentation is unavailable. The ordinary native/browser results and successful compiler sanitizer runs retain their separate receipts.
+
+Concurrent main `120a20e1d9a462e14cec5b6764ad059757fe00a2` reconciled at `c0364a345acfa87a72a4048aaef4aaf1a2576677`. Its site-dispatch and browser diagnostic-test edits preserved every compiler, bootstrap and rendering input from `f41032e8`. The combined tree passed the JS syntax check, the shader-package unit tests and the full stored-byte replay. At prepublication the hosted receipt still named Jenkins #237 revision `5fb96e461245c069b064e4d7c0a8a731b9def301` and archive `ec837b051d1e54ca9b01f4ffb58483ecb20c1d8c351b60371711a2a5cd3accbe`.
