@@ -11,7 +11,7 @@ import .compiler.semantic_program_types;
 import driver_platform;
 
 extern fn driver_platform_temporary_beside(path: u8*, out: ByteBuffer*): bool;
-extern fn driver_platform_run_status(argv: u8**): i32;
+extern fn driver_platform_run_with_input(argv: u8**, inputs: DriverArguments*): i32;
 extern fn driver_platform_file_kind(path: u8*): DriverFileKind;
 extern fn driver_platform_spirv_distinct(source: u8*, output: u8*): bool;
 extern fn frontend_modules_used_count(modules: void*): usize;
@@ -39,7 +39,7 @@ fn driver_spirv_preserves_inputs(modules: void*, output: u8*): bool {
     return true;
 }
 
-fn driver_assemble_spirv(assembly: ByteBuffer*, source: u8*, output: u8*, binary: u8*, assembler: u8*, validator: u8*): i32 {
+fn driver_assemble_spirv(inputs: DriverArguments*, assembly: ByteBuffer*, source: u8*, output: u8*, binary: u8*, assembler: u8*, validator: u8*): i32 {
     var input: ByteBuffer = default;
     defer bytes_dispose(&input);
     if !driver_spirv_stage(output, &input) { return 1; }
@@ -48,10 +48,10 @@ fn driver_assemble_spirv(assembly: ByteBuffer*, source: u8*, output: u8*, binary
         driver_error("Cannot write Vulkan assembly: ", input.data); return 1;
     }
     var args: u8*[7] = {assembler, "--target-env", "vulkan1.1", input.data, "-o", binary, null};
-    var status = driver_platform_run_status(&args[0]);
+    var status = driver_platform_run_with_input(&args[0], inputs);
     if status != 0 { driver_error("spirv-as failed for ", source); return status; }
     var validate: u8*[5] = {validator, "--target-env", "vulkan1.1", binary, null};
-    status = driver_platform_run_status(&validate[0]);
+    status = driver_platform_run_with_input(&validate[0], inputs);
     if status != 0 { driver_error("spirv-val failed for ", source); return status; }
 
     return 0;
@@ -102,7 +102,9 @@ fn driver_spirv_output(request: DriverRequest*, program: SemanticProgram*, assem
     defer bytes_dispose(&binary);
     if !driver_spirv_stage(output, &binary) { return 1; }
     defer driver_platform_remove(binary.data);
-    var status = driver_assemble_spirv(&assembly, options.source, output, binary.data, assembler, validator);
+    var tools: DriverArguments = {ok: true, ..default};
+    defer driver_arguments_dispose(&tools);
+    var status = driver_assemble_spirv(deps[0] == 0 ? null : &tools, &assembly, options.source, output, binary.data, assembler, validator);
     if status != 0 { return status; }
 
     if deps[0] != 0 {
@@ -110,7 +112,7 @@ fn driver_spirv_output(request: DriverRequest*, program: SemanticProgram*, assem
         defer bytes_dispose(&stage);
         if !driver_spirv_stage(deps, &stage) { return 1; }
         defer driver_platform_remove(stage.data);
-        if !frontend_modules_depfile_inputs(request.modules, output, stage.data, false, null, 0)
+        if !tools.ok || !frontend_modules_depfile_inputs(request.modules, output, stage.data, false, tools.values.data, tools.values.length)
             || !driver_platform_replace(stage.data, deps) { driver_error("Cannot write dependency file: ", deps); return 1; }
     }
     if !driver_platform_replace(binary.data, output) { driver_error("Cannot publish Vulkan output: ", output); return 1; }
