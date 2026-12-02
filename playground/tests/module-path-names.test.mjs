@@ -18,21 +18,33 @@ function towerFiles(root, dir = '') {
   return files;
 }
 
-let paths, available, source, offsets, project, recipe, parser, providerParser;
+let paths, available, source, offsets, project, recipe, parser, projectFiles;
 const resolved = new Set();
-// These WebIDL entry points are compiled with the browser graphics provider catalog.
-const providerEntries = new Set([
-  'examples/shader_package/perspective_entry.tower',
-  'examples/shader_package/flat_browser.tower',
-  'examples/shader_compute/grid/webidl_entry.tower',
-  'examples/shader_compute/tile/webidl_entry.tower',
+// These entry points receive selected_provider from their build's target catalog.
+const providerByEntry = new Map([
+  ['examples/shader_package/perspective_entry.tower', 'webgpu_browser'],
+  ['examples/shader_package/flat_browser.tower', 'webgpu_browser'],
+  ['examples/shader_compute/grid/webidl_entry.tower', 'webgpu_browser'],
+  ['examples/shader_compute/indexed/browser/linked.tower', 'webgpu_browser'],
+  ['examples/shader_compute/tile/webidl_entry.tower', 'webgpu_browser'],
+  ['examples/shader_compute/static_metal/host.tower', 'metal'],
 ]);
+const providerParsers = new Map();
+// The example Makefiles place these generated modules beside their copied entry.
+const generatedByEntry = new Map([
+  ['examples/shader_package/history/vulkan_check.tower', ['products.tower']],
+  ['examples/shader_package/static/app.tower', ['vertex_input.tower', 'original_input.tower', 'edited_input.tower']],
+]);
+let entryConfigured, generatedPaths;
 const check = selectedCases('module_path_names_cases', {
   path_count: () => paths.length,
   path_source_count: () => available.size,
   path_name: (ctx, index) => copyText(ctx, paths[index]),
   path_read_imports(ctx, name) {
-    source = readFileSync(available.get(guestString(ctx, name)), 'utf8');
+    const file = guestString(ctx, name);
+    source = readFileSync(available.get(file), 'utf8');
+    generatedPaths = generatedByEntry.get(file)?.map(name => path.posix.join(path.posix.dirname(file), name));
+    entryConfigured = false;
     offsets = [];
     let start = 0;
     for (const line of source.split('\n')) {
@@ -47,16 +59,30 @@ const check = selectedCases('module_path_names_cases', {
     const file = guestString(ctx, importer), suffix = source.slice(offsets[index]);
     const newline = suffix.indexOf('\n'), line = newline < 0 ? suffix : suffix.slice(0, newline);
     const key = path.posix.dirname(file) + '\0' + line;
-    const loader = providerEntries.has(file) ? providerParser : parser;
-    if (loader === parser && resolved.has(key)) return true;
-    loader.configureModules({entry:file});
+    const loader = providerParsers.get(providerByEntry.get(file)) ?? parser;
+    const cacheable = loader === parser && !generatedPaths;
+    if (cacheable && resolved.has(key)) return true;
+    if (!entryConfigured) {
+      const files = generatedPaths ? projectFiles.concat(generatedPaths.map(path => ({path, text:''}))) : projectFiles;
+      loader.configureModules({entry:file, files});
+      entryConfigured = true;
+    }
     const handle = loader.createBedrock(suffix);
     try {
       const step = loader.step(handle), root = step.nodes?.[0];
-      if (root?.label !== 'ImportDeclaration' || !loader.dependencies().every(input => available.has(input))) return false;
+      if (root?.label !== 'ImportDeclaration' ||
+          !loader.dependencies().every(input => available.has(input) || generatedPaths?.includes(input))) return false;
       const name = step.nodes.find(node => node.role === 'name');
-      if (!name || name.production === null) return false; // Project-owned code uses unquoted imports.
-      if (loader === parser && root.end <= Buffer.byteLength(line)) resolved.add(key);
+      if (!name) return false;
+      if (name.production === null) {
+        // A single dot after script names an ordinary module under script/.
+        // Script imports one directory up require an exact quoted filename.
+        const mode = step.nodes.find(node => node.role === 'mode');
+        if (!mode || !step.nodes.some(node => node.label === 'script' &&
+            node.start === mode.start && node.end === mode.end) ||
+            !name.label.startsWith('"../') || name.label.startsWith('"../../')) return false;
+      }
+      if (cacheable && root.end <= Buffer.byteLength(line)) resolved.add(key);
       return true;
     } finally { loader.destroy(handle); }
   },
@@ -85,16 +111,21 @@ test('every owned Tower source path has an ordinary dotted import spelling', asy
   available.set(registry, path.join(native, registry));
   paths = [...available.keys(), ...towerFiles(fixtures).map(name => 'playground/tests/fixtures/' + name)];
   // Empty module bodies isolate each declaration's ordinary path resolution.
-  const project = {library:'.', files:[...available.keys()].map(path => ({path, text:''}))};
+  projectFiles = [...available.keys()].map(path => ({path, text:''}));
+  const project = {library:'.', files:projectFiles};
   parser = await moduleHost({project});
   try {
-    providerParser = await moduleHost({project, moduleAliases:{selected_provider:'library/graphics/providers/webgpu_browser.tower'}});
+    for (const provider of new Set(providerByEntry.values())) {
+      const moduleAliases = {selected_provider:'library/graphics/providers/' + provider + '.tower'};
+      providerParsers.set(provider, await moduleHost({project, moduleAliases}));
+    }
     await check('owned_paths', 2000);
   } finally {
-    providerParser?.close();
+    for (const loader of providerParsers.values()) loader.close();
+    providerParsers.clear();
     parser.close();
     resolved.clear();
-    providerParser = parser = paths = available = source = offsets = undefined;
+    parser = projectFiles = generatedPaths = paths = available = source = offsets = undefined;
   }
 });
 
