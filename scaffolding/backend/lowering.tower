@@ -951,6 +951,10 @@ export fn backend_static_bytes(b: Backend*, accessor: void*, data: u8*, size: us
     return backend_associate(&b.static_bytes, accessor, global);
 }
 
+export fn backend_graphics_artifact_entry(b: Backend*, entry: void*): bool {
+    return b.source_root == null && vector_push(&b.graphics_entries, entry);
+}
+
 export fn backend_lower(b: Backend*, root: void*, functions: void**, count: usize, pointer_bytes: u32, library: bool): bool {
     var phase = BackendPhase.Preparation;
     backend_observe(b, phase, true);
@@ -993,8 +997,9 @@ export fn backend_lower(b: Backend*, root: void*, functions: void**, count: usiz
         backend_fail(b, "Cannot discover checked temporal script imports");
         return false;
     }
+    var partition = framed || b.graphics_entries.length != 0 ? b : null;
     if (!framed || b.script_binding != null)
-        && !backend_execution_partition(root, functions, count, &retained, framed ? b : null, false) {
+        && !backend_execution_partition(root, functions, count, &retained, partition, false) {
         backend_fail(b, "Cannot index executable Foundation functions: allocation or function identity failure");
         return false;
     }

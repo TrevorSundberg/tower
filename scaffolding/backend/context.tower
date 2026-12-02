@@ -100,6 +100,7 @@ struct Backend {
     execution_profile: BackendExecutionProfile;
     resource_error: WorkBudgetError;
     uses_constrained_float: bool;
+    graphics_entries: vector(void*); // Selected declarations borrowed from the checked program.
     static_bytes: vector(BackendAssociation); // Bound extern accessor -> LLVM array global.
 }
 
@@ -263,6 +264,7 @@ export fn backend_close(b: Backend*): void {
     vector_dispose(&b.functions);
     vector_dispose(&b.source_functions);
     vector_dispose(&b.static_bytes);
+    vector_dispose(&b.graphics_entries);
     vector_dispose(&b.locals);
     vector_dispose(&b.globals);
     vector_dispose(&b.strings);

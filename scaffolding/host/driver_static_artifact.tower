@@ -20,7 +20,43 @@ import .library.graphics.word_grid;
 import .library.target_artifact;
 
 extern fn backend_static_bytes(backend: void*, accessor: void*, data: u8*, size: usize, section: u8*, alignment: u32): bool;
+extern fn backend_graphics_artifact_entry(backend: void*, entry: void*): bool;
 extern fn driver_output_name(emit: u8*, wasm: bool, windows: bool): u8*;
+
+extern fn foundation_attribute_get(declaration: FoundationNode*, type: void*): FoundationNode*;
+
+// The foreign protocol witness also survives canonical Foundation flattening.
+// Only its bound record can identify requests. Match the v1 field ABI before
+// consuming metadata, including the accessor signature on the actual binding.
+fn driver_artifact_u32(field: FoundationNode*, name: u8*): bool {
+    return driver_same(sem_name(field), name) && field.type.scalar == SU32 && field.type.pointers == 0;
+}
+
+// Read local dimensions from the selector's typed attribute so one application
+// can request several producers with different workgroup sizes.
+fn driver_artifact_workgroup(program: SemanticProgram*, selector: FoundationNode*, local: WordWorkgroup*): u8* {
+    foreach (var binding in &program.functions) {
+        var f = sem_get(binding);
+        if !f.external || !driver_same(sem_name(f), "tower_compute_workgroup_v1") { continue; }
+        var error = "Invalid compute workgroup attribute";
+        if !shader_scalar(f, SVoid) || f.parameters.length != 1 { return error; }
+        var t = &sem_get(f.parameters.data[0]).type;
+        if t.scalar != SStruct || t.pointers != 1 || t.record == null { return error; }
+        var value = foundation_attribute_get(selector, t.record);
+        if value == null { continue; }
+        var fields = &sem_get(t.record).items;
+        if fields.length != 3 || value.items.length != fields.length { return error; }
+        var dims: u32[3];
+        for (var i: usize = 0; i < fields.length; i++) {
+            var dimension = sem_get(sem_get(value.items.data[i]).value);
+            if !driver_artifact_u32(sem_get(fields.data[i]), i == 0 ? "x" : i == 1 ? "y" : "z")
+                || !dimension.constant { return error; }
+            dims[i] = convert(u32, dimension.bits);
+        }
+        *local = {dims[0], dims[1], dims[2]};
+    }
+    return null;
+}
 
 fn driver_word_artifact(request: DriverRequest*, program: SemanticProgram*, selector: void*, reference: FoundationNode*,
     indexed: IndexedWordStorage*, backend: void*): u8* {
@@ -51,9 +87,12 @@ fn driver_word_artifact(request: DriverRequest*, program: SemanticProgram*, sele
     var assembly: ByteBuffer = default;
     defer bytes_dispose(&assembly);
     var local = driver_word_workgroup(options);
+    error = driver_artifact_workgroup(program, sem_get(selector), &local);
+    if error != null { return error; }
     var offset = selected.start;
+    var graphics: PackageGraphicsInterface = default;
     error = emit_bound_word_shader(program, selected, &assembly, WordShaderStage.Compute, ShaderProfile.Vulkan,
-        &offset, null, local, indexed, null);
+        &offset, null, local, indexed, &graphics);
     if error != null {
         driver_message(2, "Vulkan word shader entry ", sem_name(selected), false);
         driver_error(": ", error);
@@ -74,16 +113,10 @@ fn driver_word_artifact(request: DriverRequest*, program: SemanticProgram*, sele
     if !backend_static_bytes(backend, reference.binding, data.data, data.length, ".tower.spirv", convert(u32, sizeof(u32))) {
         return "Cannot install target artifact bytes (duplicate accessor, size or allocation failure)";
     }
+    if graphics.array_compute && !options.library && !backend_graphics_artifact_entry(backend, entry) {
+        return "Cannot retain array compute artifact declaration";
+    }
     return null;
-}
-
-extern fn foundation_attribute_get(declaration: FoundationNode*, type: void*): FoundationNode*;
-
-// The foreign protocol witness also survives canonical Foundation flattening.
-// Only its bound record can identify requests. Match the v1 field ABI before
-// consuming metadata, including the accessor signature on the actual binding.
-fn driver_artifact_u32(field: FoundationNode*, name: u8*): bool {
-    return driver_same(sem_name(field), name) && field.type.scalar == SU32 && field.type.pointers == 0;
 }
 
 fn driver_artifact_record(f: FoundationNode*, indexed: bool): void* {
