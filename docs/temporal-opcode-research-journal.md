@@ -180889,3 +180889,14 @@ Draw identifies `allocate-cases.bin` in peer receipt `a80117b5-4683-4a47-b667-d1
 Rendering verified the range arithmetic. Logical control words 123 and 124 start at record offsets 684 and 688. Byte 684, caught by the earlier wrong-expectation control, is the first byte of the selected slot. To reconstruct expected bytes, copy the guarded pre-call window and place the eight trailer bytes at [684,692). For the actual comparison, bind only the original frame and control slices and obtain the results independently after GPU completion. The compact descriptor has its own physical offset. Reconstructing the expected stream does not check store order. The independent store trace still requires no writes for equal generations and generation before slot for changed generations.
 
 Rendering delivered the layout to the active two-resource compiler assignment `0dd9ea76-5d67-54f6-9381-7e3a6e1bdc41` on slot 11. At review, Draw's fixture publication `24a11cc3` was pending. Independent rehash of the actual file and comparison with Tower-generated GPU code await the fixture. The reported hardware reference remains Draw Windows receipt `8b3325e0-cb2b-5659-aa72-c2b8427e9b8f`.
+
+#### Draw stock ALLOCATE readbacks on RTX 5070 Ti
+
+Draw peer receipt `387baeb0-33fb-466a-a139-a3dfd672e20c` adds 22 inputs captured in the running island to the 336 directed and seeded inputs. Draw regenerated the full expected mapped bytes from the guarded inputs. It reports agreement on RTX 5070 Ti, NVIDIA 595.91.07, in native Vulkan with a 128-byte frame push-constant range and in both ordinary and compact WebGPU layouts. Draw also reports agreement for the separate software runs and checked six output streams per input set.
+
+| Stock ALLOCATE inputs | Cases | SHA-256 of expected mapped output reported by Draw |
+| --- | ---: | --- |
+| Directed and seeded inputs | 336 | `5ac79aa9b91fe7082d85b2f75c5b40ba9a2c0ea59ab29b5908cef5c8173a8093` |
+| Captured island inputs | 22 | `2f0cb6d6c7604890250dab807385ab5c97385bd3a628580949e1ef2a2897ed19` |
+
+The 336-case digest agrees with the earlier Intel reference. PREP consumes the resulting control buffer, including the selected slot at u32 word 123 (byte 492 of the logical buffer). The store-order check remains separate from the final byte comparison. Draw supplied these hashes by receipt. Rendering has not independently rehashed the 22 captured readbacks. The Tower-generated shader still needs the checked frame-plus-storage entry under active rendering assignment `0dd9ea76-5d67-54f6-9381-7e3a6e1bdc41`. This evidence update changes only the journal.
