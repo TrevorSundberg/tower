@@ -48,6 +48,22 @@ else
 fi
 if [[ ${1:-} == --core ]]; then exit 0; fi
 
+bash playground/scripts/check-language-ci.sh
+revision=$(git rev-parse --verify HEAD)
+ci_output="$repo/build/jenkins-checks"
+mkdir -p "$ci_output"
+(
+  stage=$(mktemp -d "$ci_output/.link-checks.XXXXXXXX")
+  trap 'rm -rf -- "$stage"' EXIT
+  bash playground/scripts/check-hosted-elf.sh link "$revision" "$stage/images"
+  bash playground/scripts/check-hosted-elf.sh execute "$revision" "$stage/images"
+  artifact="hosted-elf-$revision.tar.gz"
+  tar -czf "$stage/$artifact" -C "$stage/images" x64 arm64
+  (cd "$stage" && sha256sum "$artifact" > "$artifact.sha256")
+  mv "$stage/$artifact" "$stage/$artifact.sha256" "$ci_output/"
+  (cd "$ci_output" && sha256sum --check "$artifact.sha256")
+)
+
 sdk="${WASI_SDK_PATH:-$HOME/.cache/tower/wasi-sdk/wasi-sdk-34.0-x86_64-linux}"
 llvm_bin="$("${LLVM_CONFIG:-llvm-config-19}" --bindir)"
 llvm_lib="$("${LLVM_CONFIG:-llvm-config-19}" --libdir)"

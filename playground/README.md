@@ -1009,6 +1009,34 @@ and recording limits](../scaffolding/examples/editable_program/README.md).
 
 ## Checks
 
+The full Linux build runs the eight decimal CTest registrations using its
+existing driver build and the TextMate suite using Node 22. Set
+`TOWER_EDITOR_NODE_BIN` when Node 22 is installed alongside the default Node.
+Both checks and the hosted linker matrix run after the timed core gate.
+
+The x64 linker check needs Clang/LLD 19 and the AArch64 GNU cross sysroot
+(included in the Docker build). It builds Tower and LLD reference images in
+raw and optimized configurations for both CPUs. The x64 job runs all four
+x64 images and emits `build/jenkins-checks/hosted-elf-<revision>.tar.gz`
+and its `.sha256` companion. Archive both from the same successful producer.
+For the native arm64 execution gate, use a Linux arm64 node on the same
+checkout. Restore the two archived files from that producer into an empty
+directory, then run:
+
+```bash
+set -euo pipefail
+revision=$(git rev-parse --verify HEAD)
+archive="hosted-elf-$revision.tar.gz"
+(cd "$ARTIFACT_DIRECTORY" && sha256sum --check "$archive.sha256")
+mkdir "$ARTIFACT_DIRECTORY/images"
+tar -xzf "$ARTIFACT_DIRECTORY/$archive" -C "$ARTIFACT_DIRECTORY/images"
+bash playground/scripts/check-hosted-elf.sh execute "$revision" "$ARTIFACT_DIRECTORY/images"
+```
+
+The consumer verifies its CPU, revision and all four image digests and checks
+main and finalizer stdout for each image. The native arm64 verdict and x64
+producer verdict are separate.
+
 For the native language and sanitizer verdict on Linux, run the following from the repository root:
 
 ```bash
