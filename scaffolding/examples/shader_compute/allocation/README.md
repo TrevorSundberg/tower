@@ -54,4 +54,21 @@ export PATH=/usr/lib/llvm-19/bin:$PATH
 
 The replay compares both modules at one and four frontend workers, validates all three SPIR-V modules and checks their store instructions and the WGSL branches. The device harnesses retain resources through the queue completion or fence, then compare the mapped storage and guards. Output includes the selected adapters and drivers. The independent packet expectations cover every slot. Ordinary and compact returned the guarded stream SHA-256 `555892fc97457b6bededa2e616460ae6b0c951a6ae6ddede86992b11d9c24b7a` for the 96 local cases. The positive source edit returned `232235775a39a5c0641d07704f7f4e385b46c05762130b17d437b8223d1366aa` on CPU, Vulkan and WebGPU. [Tower cases](cases.tower) · [Store checks](stores.check)
 
-For Draw's precomputed records, pass the path as the second argument to `check.sh`. The script checks the entire input digest and the expected guarded output digest. Draw owns the island integration and game-device comparison. This delivery exercised the locally generated cases.
+For Draw's fixture, pass `allocate-cases.bin` as the second argument to `check.sh`. The runner checks Draw's SHA-256 for its local copy before compiling. Tower reads the records in file order and writes the following streams. The runner checks each against Draw's receipt before scoring the CPU or GPU results.
+
+| File or stream | Bytes over 336 cases | SHA-256 supplied by Draw |
+| --- | ---: | --- |
+| Complete fixture, including the expected words | 3,841,152 | `a9f2342d38fb0ce4db3fc8ace432ad3a1773a8ad3b78d5d2bb6a753f3c06a216` |
+| Frame followed by control | 3,806,208 | `0428fbb0f96fa5c855cf01a625055bf2fee2c556abb20c8f431347267067c503` |
+| Guarded inputs | 3,838,464 | `d816545a1a38aabad8ec1ddcf3980439458eb031725fb220392666b7b190823d` |
+| Guarded expected outputs | 3,838,464 | `5ac79aa9b91fe7082d85b2f75c5b40ba9a2c0ea59ab29b5908cef5c8173a8093` |
+
+Each 11,432-byte record has guard, frame, guard, control and guard in byte ranges [0,32), [32,160), [160,192), [192,11392) and [11392,11424). The last eight bytes hold the expected slot and generation as little-endian u32 values. Only the expected-output pass copies them to window bytes 684 and 688. The browser receives packed 11,424-byte input windows and hashes the mapped staging buffer before dispatch. Vulkan pushes the frame and uploads the guarded logical control.
+
+| Address origin | Generation store | Slot store |
+| --- | ---: | ---: |
+| Logical control start, in words | 124 | 123 |
+| Ordinary descriptor base, in bytes | 496 | 492 |
+| Compact descriptor base, in bytes | 126,626,752 | 126,626,748 |
+
+The device receipts record the bound arena base separately. Add it once to the descriptor-relative offsets to obtain allocation-relative addresses. The equal-generation branch skips both stores. Draw owns island integration and the game-device comparison. The published candidate runs used local cases.

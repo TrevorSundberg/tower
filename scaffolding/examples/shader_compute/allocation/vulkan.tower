@@ -82,6 +82,9 @@ fn replay(instance: VkInstanceHandle*, r: Replay*): bool {
     if !vk_create_bound_buffer(&ctx, &snapshots, convert(u64, count * SnapshotBytes), VkTransferDstUsage, VkHostVisible, messages) { return false; }
     defer vk_release_bound_buffer(device, &snapshots);
     if !counted_buffer_set(device, p.bindings, VkDescriptorStorageBuffer, binding, storage.handle, arena, range, &p.pool, &p.set) { return false; }
+    readback_number("storage_binding", binding);
+    readback_number("arena_base_bytes", convert(u32, arena));
+    readback_number("control_member_offset_bytes", convert(u32, member));
     var owner: PrimaryCommand = default;
     if !vk_acquire_primary(device, ctx.family, VkCountedResetCommandBuffer, {create: "pool", allocate: "command"}, &owner) { return false; }
     defer vk_release_primary(&owner);

@@ -10,6 +10,10 @@ fixture=${2:-}
 if [[ -n $fixture ]]; then fixture=$(realpath "$fixture"); fi
 mkdir "$out"
 cd "$out"
+if [[ -n $fixture ]]; then
+    cp -- "$fixture" input.bin
+    echo "a9f2342d38fb0ce4db3fc8ace432ad3a1773a8ad3b78d5d2bb6a753f3c06a216  input.bin" | sha256sum -c
+fi
 stage=(--emit shader --shader-stage compute --shader-asset words --workgroup-size 1x1x1
        --entry allocate_effect_slot --providers "$(dirname "$TC")/share/tower/library/graphics/providers/catalog.tower")
 emit() {
@@ -44,18 +48,20 @@ for program in cases vulkan; do
     "$TC" "$d/$program.tower" "${native[@]}" -o "$program.o"
     "$cc" "${flags[@]}" -Wl,--gc-sections "$program.o" runtime.o "${VULKAN_LOADER:--l:libvulkan.so.1}" "${ATOMIC_LIBRARY:--latomic}" -o "$program"
 done
-if [[ -n $fixture ]]; then
-    echo "a9f2342d38fb0ce4db3fc8ace432ad3a1773a8ad3b78d5d2bb6a753f3c06a216  $fixture" | sha256sum -c
-    cp "$fixture" input.bin
-else
-    ./cases generate >input.bin
-fi
+if [[ -z $fixture ]]; then ./cases generate >input.bin; fi
+./cases guarded-input <input.bin >guarded-input.bin
+./cases frame-control <input.bin >frame-control.bin
 ./cases expected <input.bin >expected.bin
+if [[ -n $fixture ]]; then
+    sha256sum -c <<'DIGESTS'
+0428fbb0f96fa5c855cf01a625055bf2fee2c556abb20c8f431347267067c503  frame-control.bin
+d816545a1a38aabad8ec1ddcf3980439458eb031725fb220392666b7b190823d  guarded-input.bin
+5ac79aa9b91fe7082d85b2f75c5b40ba9a2c0ea59ab29b5908cef5c8173a8093  expected.bin
+DIGESTS
+fi
+guarded_digest=$(sha256sum guarded-input.bin)
 ./cases guest <input.bin >cpu.bin
 cmp cpu.bin expected.bin
-if [[ -n $fixture ]]; then
-    echo "5ac79aa9b91fe7082d85b2f75c5b40ba9a2c0ea59ab29b5908cef5c8173a8093  cpu.bin" | sha256sum -c
-fi
 mkdir edited-source
 cp edit.tower edited-source/allocate.tower
 cp "$d/cases.tower" "$d/packet.tower" edited-source/
@@ -69,6 +75,6 @@ for stem in ordinary compact edited; do
     if [[ $stem == edited ]]; then reference=edited.expected; fi
     ./vulkan "$stem.spv" input.bin "$stem.vulkan" "$layout" | tee "$stem.vulkan.log"
     cmp "$reference" "$stem.vulkan"
-    node "$d/webgpu.mjs" "$stem.wgsl" input.bin "$reference" "$stem.webgpu" "$layout" | tee "$stem.webgpu.log"
+    node "$d/webgpu.mjs" "$stem.wgsl" input.bin "$reference" "$stem.webgpu" "$layout" "${guarded_digest%% *}" | tee "$stem.webgpu.log"
 done
 sha256sum *.spv *.wgsl *.manifest *.bin *.vulkan *.webgpu

@@ -8,6 +8,10 @@ extern fn write(fd: i32, bytes: u8*, size: usize): i64;
 
 var CasesPerSlot: u32 = 6;
 
+fn write_bytes(data: u8*, size: usize): bool {
+    return write(1, data, size) == convert(i64, size);
+}
+
 // Six fixed outcomes per slot. The threshold case uses exactly one second
 // and duration 30. In the tie case the following slot shares the oldest time.
 fn generate(i: u32): Case {
@@ -77,12 +81,14 @@ export fn main(argc: i32, argv: u8**): i32 {
     if strcmp(argv[1], "generate") == 0 {
         for (var i: u32 = 0; i < SlotCount * CasesPerSlot; i++) {
             var c = generate(i);
-            if write(1, bits(u8*, &c), sizeof(Case)) != convert(i64, sizeof(Case)) { return 1; }
+            if !write_bytes(bits(u8*, &c), sizeof(Case)) { return 1; }
         }
         return 0;
     }
     var guest = strcmp(argv[1], "guest") == 0;
-    if !guest && strcmp(argv[1], "expected") != 0 { return 2; }
+    var oracle = strcmp(argv[1], "expected") == 0;
+    var resources = strcmp(argv[1], "frame-control") == 0;
+    if !guest && !oracle && !resources && strcmp(argv[1], "guarded-input") != 0 { return 2; }
     var count: usize = 0;
     while true {
         var c: Case;
@@ -94,11 +100,16 @@ export fn main(argc: i32, argv: u8**): i32 {
             offset += convert(usize, n);
         }
         count++;
+        if resources {
+            if !write_bytes(bits(u8*, &c.window.frame), sizeof(Frame))
+                || !write_bytes(bits(u8*, &c.window.control[0]), sizeof(decltype(c.window.control))) { return 1; }
+            continue;
+        }
         if guest { allocate_effect_slot(&c.window.frame, &c.window.control[0]); }
-        else {
+        if oracle {
             c.window.control[SelectedWord] = c.expected_slot;
             c.window.control[GenerationWord] = c.expected_generation;
         }
-        if write(1, bits(u8*, &c.window), sizeof(Window)) != convert(i64, sizeof(Window)) { return 1; }
+        if !write_bytes(bits(u8*, &c.window), sizeof(Window)) { return 1; }
     }
 }
