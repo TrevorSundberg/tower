@@ -191463,3 +191463,44 @@ refused the packager's external name at emission. The Tower LLVM
 instrumenter supports address and thread modes.
 
 PR 125's array-mip Vulkan request reached the publication line at c5f53414a14. Its eight-path candidate preserves the selector workgroup dimensions and the existing script and shader partitions. PRs 2 and 36 reached d546f53104a with the native AArch64 object selector and the x86-64 reader's lifetime-bounded, read-only ELF mapping. Checked the combined head against the native fixture tree, checked-symbol reachability, partition and lowering signatures, driver call order, and journal preservation. These checks inspect the actual combined source; no new hardware or browser measurement was performed on the control host.
+
+### Browser color verification after main integrated the array and graphics changes
+
+The assignment publisher read back
+`c1bba16d68f3ff835059dbb4c5cc14a50017273a` on main. The later
+`24b848a38d3bf52262a37349ec9fcaec6aed5cfe` contains that commit and
+changes the shared shader emitter. On host 12, the focused driver unit
+and a fresh documented build at that exact revision produced compiler
+SHA-256 `b0037b8a79f0c14091064944b70d619685cc70e3f2475735335c3642f0b8d827`.
+We repeated the ordinary application builds, standalone packaging, all
+nine physical browser and nine native format checks, both wrong-stage
+refusals, source restoration, clean Make, the indexed and scalar compute
+controls and the CPU call, function value and library export checks.
+
+The original and restored Wasm hash is
+`a86dfd5dbb6905f1d4ee7538d3c4583f34c632964623afc3a3fe5f9024e93819`.
+The edited Wasm hashes to
+`19a89602b71e654eb81e38f0e4c5ac82c9cf6eccf350000d036ea0c82cc5b087`.
+The complete binaries changed across the merge. All accepted shader spans,
+stored pixels and visible pixels matched their original PR 96 references.
+The raw packet's `followup/` directory carries this revision's separate
+traces, depfiles, binaries, clean compiler and reproduction logs. The
+timings and instrumentation runs above belong to `c1bba16d`.
+
+The live site receipt observed after source publication still names
+`c42c6cf4feef9d5e31d687b5c16eabfcdc84de90`, archive SHA-256
+`93b341039b3f701c9e3acb82ffd7f37b17d5b8277ddc7fd8f5b05696e74731d2`.
+There was no posted Jenkins result for the source revision. The Jenkins
+main job API returned HTTP 401 to the assigned worker.
+
+Before the journal push, main reached
+`e901b2226cf5352bc8a0998183f5b642bd72d6c9` and changed executable
+reachability for selected object symbols. We rebased the journal and
+repeated the focused unit, clean build, physical original/edit/recovery
+suite, compute controls and CPU reachability checks. The new compiler
+SHA-256 is `92b343746600d02da182c1650af027d9ff106341be3e71942f3c04968d6e1744`.
+All six original/edited/recovered application binaries matched the
+`24b848a3` run, and all checks passed. The packet keeps this run in
+`rebase/`. Main's integration ledger records PR 111 at
+`216452d3ff50660818d8f526b41f51bffbb4a649` and PR 116 at
+`7e304030317102d3bc5b46ec9c633a49f647e77e`.
