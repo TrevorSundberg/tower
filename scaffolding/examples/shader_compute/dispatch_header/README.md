@@ -250,3 +250,45 @@ The expected output for each valid run is the final 4,608 bytes of the
 corresponding 9,216-byte oracle. They comprise the 16 `branch_effect` packets.
 Each mapped packet includes all 256 storage bytes and the 32-byte indirect
 buffer with its eight-byte guards on both sides.
+
+## Edit the compute shader on a live WebGPU device
+
+The [live example](live/index.html) opens the Tower application once. Its
+selector declares `import script "../controls.tower" as kernel;` and returns
+`kernel.branch_effect`. The worker obtains the editable path from the checked
+application graph. Each **Compile edit** uploads the observed text to the
+compiler VFS and invokes the WebGPU declaration service for the selector.
+**Dispatch accepted shader** runs the current generation on 16 guarded packets.
+After a diagnostic the accepted revision and pipeline handle are still visible.
+**Close session** releases the slot and drains outstanding device work.
+
+Serve the checkout on loopback with a browser compiler built with
+`tw_llvm_compute_symbol` at `playground/dist/tower-llvm.wasm.gz`.
+Use a reactor built from the reconciled sources. The first edit resolves both
+declaration owners from the application, and later edits use the reported
+selector module. The historical qualification packet used a named selector. A static HTTP server
+suffices for this single-worker example.
+
+```sh
+python3 -m http.server 45182 --bind 127.0.0.1
+```
+
+Open `http://127.0.0.1:45182/scaffolding/examples/shader_compute/dispatch_header/live/`.
+The stock selector divides by 7. Change the divisor to 32, then 9. Enter
+`words[1] = );`, compile, and dispatch again before restoring the original
+text. Temporal recording is off throughout. The standalone page uses the
+checkout's Tower modules and leaves Playground project storage alone.
+
+For the hardware check, install the locked Playground Node dependencies.
+Supply a hardware Chromium through `CHROMIUM` and the packet's three CPU
+files (`original.cpu`, `div32.cpu`, `edited.cpu`) in the oracle directory.
+
+```sh
+dir=scaffolding/examples/shader_compute/dispatch_header/live
+node "$dir/check.mjs" "http://127.0.0.1:45182/$dir/" "$oracle_directory" "$output_directory"
+```
+
+The check records the actual compiler export calls, worker and device
+identities, created and bound pipelines, ordered queue completions and
+whole mapped packets. It also forces a device pipeline refusal and closes
+the worker with a pipeline request outstanding.

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFile, mkdir, writeFile} from 'node:fs/promises';
-import {newProject} from '../src/projects.mjs';
+import {liveComputeProject, newProject} from '../src/projects.mjs';
 import {exportProject, importProject} from '../src/project-archive.mjs';
 import {gunzipSync} from 'node:zlib';
 import {requireTowerShaderSources, shaderRequests} from '../src/shader-assets.mjs';
@@ -58,6 +58,16 @@ report.shaderPackages = [];
 for (const project of catalog.filter(project => project.runtime === 'graphics')) {
   requireTowerShaderSources(project.files);
   const requests = shaderRequests(project.files, project.shaderPackage);
+  if (liveComputeProject(project.shaderPackage)) {
+    assert.deepEqual(project.shaderPackage,{profile:'webidl-live-indexed-compute-v1'});
+    assert.equal(requests.length,0);
+    const editable = await importProject(new Blob([await readFile(new URL('../dist/editable-compute.zip',import.meta.url))]));
+    assert.deepEqual(editable.files,project.files);
+    assert.deepEqual(editable.shaderPackage,project.shaderPackage);
+    assert.deepEqual(editable.builtins,builtins);
+    report.shaderPackages.push({project:project.id, runtime:project.shaderPackage.profile});
+    continue;
+  }
   assert.ok(requests.length, project.id + ' missing stage manifest');
   const modules = await verifyShaderPackage({...project, builtins}, requests, registry);
   assert.equal(modules?.length, requests.length, project.id + ' missing verified shader output');

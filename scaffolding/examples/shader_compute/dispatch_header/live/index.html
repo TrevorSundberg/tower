@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Editable Tower compute shader</title>
+<h1>Editable Tower compute shader</h1>
+<label for="source">Imported module</label>
+<textarea id="source" rows="19" cols="90" spellcheck="false"></textarea>
+<p><button id="apply" disabled>Compile edit</button> <button id="dispatch" disabled>Dispatch accepted shader</button>
+<button id="close" disabled>Close session</button></p>
+<pre role="status">Opening project…</pre>
+<script type="module">
+const worker = new Worker('./worker.mjs', {type:'module'});
+const status = document.querySelector('[role=status]'), source = document.querySelector('textarea');
+const [apply, dispatch, close] = document.querySelectorAll('button');
+let path, revision = 0;
+function send(command, fields = {}) {
+  apply.disabled = dispatch.disabled = close.disabled = true;
+  worker.postMessage({id:command, command, ...fields});
+}
+function replace() { send('edit', {revision:++revision, path, text:source.value}); }
+worker.onerror = event => { status.textContent = event.message; };
+worker.onmessage = ({data}) => {
+  if (data.id === 'open' && !data.error) {
+    path = data.path;
+    document.querySelector('label').textContent = path;
+    source.value = data.text;
+    replace();
+    return;
+  }
+  status.textContent = data.error ? [data.errorFile, data.error].filter(Boolean).join(' ') :
+    data.id === 'close' ? 'Closed' : 'Accepted revision ' + data.accepted + ', pipeline ' + data.pipeline +
+      (data.packets ? ', completed ' + data.packets.length + ' packets' : '');
+  if (data.id === 'open' || data.id === 'close') return;
+  apply.disabled = close.disabled = false;
+  dispatch.disabled = !data.pipeline;
+};
+apply.onclick = replace;
+dispatch.onclick = () => send('dispatch');
+close.onclick = () => send('close');
+send('open');
+</script>
+</html>

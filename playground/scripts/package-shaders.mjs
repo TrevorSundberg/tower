@@ -5,6 +5,7 @@ import {gunzipSync} from 'node:zlib';
 import {webcrypto} from 'node:crypto';
 import {compileShaderAssets, projectShaderCompiler, resolveComputeDeclaration, requireTowerShaderSources, shaderRequests} from '../src/shader-assets.mjs';
 import {shaderSourceDigest, packageShaderModule, shaderTarget, shaderReceiptsPath} from '../src/shader-package.mjs';
+import {liveComputeProject} from '../src/projects.mjs';
 import {exportProject, importProject} from '../src/project-archive.mjs';
 import {sha256} from '../src/fetch-bytes.mjs';
 
@@ -26,6 +27,11 @@ export async function packageShaders(dist, names) {
     files:indexedFiles, builtins, links:{}};
   for (const example of [...catalog.filter(example => example.runtime === 'graphics'), indexed]) {
     requireTowerShaderSources(example.files);
+    if (liveComputeProject(example.shaderPackage)) {
+      const editable = {...example, version:1, builtins, links:{}, active:'controls.tower'};
+      await writeFile(join(dist,'editable-compute.zip'), new Uint8Array(await exportProject(editable).arrayBuffer()));
+      continue;
+    }
     const requests = shaderRequests(example.files, example.shaderPackage);
     if (!requests.length) throw Error(example.id + ': missing shader stage manifest');
     const project = {files:example.files, builtins, entry:example.files[0].path, library:'.tower', compiler};
