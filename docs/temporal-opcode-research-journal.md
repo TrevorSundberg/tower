@@ -180787,3 +180787,106 @@ incorrect Wasm MIME each produced the expected assertion and exit 1 in all
 three source versions. The final fixture manifest and all asset digests were
 checked again. This changes the Node/Chromium verifier only. Native sanitizer
 coverage and other Jenkins stages belong to their respective assignments.
+
+### Fixed workgroup tile on the checked word grid
+
+Assignment `f8ef7362-1ac9-54ed-81ec-a8fadcce0205`, rendering host 11.
+Base `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90` includes the grid evidence at
+`a6377224`. The proposed slice extends the word-transform entry with a local
+invocation index and a pointer to a nominal record containing 64 u32s. The
+ordinary Foundation formatter materialized the destination address, value,
+store, barrier call and neighbor read in order. The shader emitter borrows
+these checked declarations and expression nodes synchronously. Each emission
+owns and disposes its binding tables and text. No worker publishes components.
+
+Implemented the borrowed tile as an additional compute signature. The reserved
+foreign barrier declaration witnesses the nominal record, its one array field
+and element type. Field and callee handles come from the checked program. A
+second scalar input carries LocalInvocationIndex. The existing scalar word
+load and final store retain their row-major grid addressing. Both emitters use
+the same ordered traversal. This profile rejects conditionals and loops and
+supports repeated unconditional barriers. The Vulkan scope pair is 2/2 and
+the ordering mask is 264 (AcquireRelease | WorkgroupMemory).
+[Interface, fixtures, commands and output digests](../scaffolding/examples/shader_compute/tile/README.md).
+
+The exchange source SHA-256 was
+`c309a7a03bbde5dd2da812c1c7cc54458f7ed54917adb6e944ecbcabb75ff2a8`.
+Vulkan and WGSL used that source and the same export. Six workgroups exchanged
+the upper and lower four rows of their individual tiles. The CPU oracle swapped
+rows within the 24×16 grid. CPU, Vulkan and WebGPU returned exactly 1,804 bytes
+with SHA-256 `e071a58043997d6d6eb295cd11e0fe243f7b0bfdea50245d07a6841f274f1b17`.
+
+* Vulkan device 0 was the discrete NVIDIA GeForce RTX 4060 Ti, PCI 10de:2805,
+  UUID b19c442c295158d9dda54afd59491e5c, driver 620.73.04. Queue family 0,
+  queue 0 submitted. The fence signaled and coherent staging returned all
+  words and guards. Khronos synchronization validation counted zero warnings
+  and errors. SPIRV-Tools v2025.4 validated the 948-byte module.
+* Chromium 159.0.8154.6 selected Dawn Vulkan, NVIDIA 0x2805, RTX 4060 Ti,
+  driver 620.73.04, fallback=false. A separate Xvfb display supplied the
+  host window system. The trace captured the installed 485-byte WGSL, binding
+  0 at byte 256 for 1,536 bytes, one (3,2,1) dispatch, submit, completion and
+  mapping. Short binding, wrong shape and wrong manifest failed before
+  submission. These workloads produce storage words.
+* Vulkan rejected the alternate XOR-1 neighbor at the guest comparison.
+  A saved element address and copied tile pointer survived three barriers
+  in the two-phase exchange and produced the same correct packet. Reparsed
+  Foundation, raw WebGPU SPIR-V and ten four-worker Vulkan compiles reproduced
+  the validated SPIR-V. Both targets rejected the conditional barrier and
+  same-layout foreign record at one and four workers, preserving the accepted
+  output. The original grid returned its historical `9a044b55…` packet and
+  `da730332…` SPIR-V. The two existing Node grid checks passed.
+* The historical CPU oracle and row copier were extracted from
+  `3dd5f11fabb4b08cce2a12f2ef8109a277b35380` after compiler base
+  `a580e70af42e67d5309c4121737fa9e21652a9dd`. Their SHA-256 digests were
+  `eafff14f025e76b67a99b7f8e79a72fb89691d10034f496390b5e2fe4e456b66`
+  and `18284e64a400afa23f2c8427d3cbdb5223a2a2d073e96960e6ee9d85d2ba763b`.
+  The historical row-copy test passed with RGBA (17,34,51,255), pitch 12,
+  guard checks, and short destination pitch/span and source refusals.
+
+The base and candidate Linux x64 compilers used the checked bootstrap
+`022e5350…`, Debian LLVM 19.1.7 and CMake's ordinary native target. The
+host needed extracted SDK startup objects for Tower's executable linker.
+The first parallel PRoot build stopped in a runtime rule and the direct
+retry identified missing Scrt1.o at link. Direct object generation followed
+by the normal link with the SDK startup files bound under PRoot succeeded.
+The first guest used the reserved word `expected` as a variable name. The
+corrected guest reached both devices. The larger timing input initially
+could not resolve its Vulkan import from the installed builtins. Both
+compilers then used the same explicit base Foundation resource directory.
+
+On host 11, Xeon E5-2676 v3, 24 visible CPUs and 11.52-CPU quota, both host
+timing locks covered each comparison. CPU affinity was 4–7. All four CPUs
+were idle during the one-second preflight and GPU utilization was zero.
+The table gives median wall seconds / user plus system seconds / peak KiB
+from three warm processes after one warm-up. Base and candidate mix_word
+used identical shader inputs and returned identical modules. The larger
+input imports the Vulkan frame library before the same scalar calculation.
+
+| Path | Base | Candidate |
+| --- | --- | --- |
+| Grid compile, 1 job | 0.37 / 0.37 / 72904 | 0.37 / 0.37 / 73204 |
+| Grid compile, 4 jobs | 0.44 / 0.46 / 78700 | 0.44 / 0.47 / 78252 |
+| Larger grid compile, 1 job | 1.16 / 1.15 / 160944 | 1.15 / 1.14 / 160956 |
+| Larger grid compile, 4 jobs | 1.20 / 1.57 / 166416 | 1.14 / 1.50 / 166696 |
+| Tile compile, 1 / 4 jobs | Unsupported | 0.38 / 0.38 / 72920 and 0.45 / 0.48 / 78992 |
+| Vulkan checked process, grid / exchange | 0.18 / 0.18 / 117556 | 0.20 / 0.19 / 118164 |
+| Chromium checked process, grid / exchange | 0.93 / 0.90 / 144776 | 0.94 / 0.93 / 145068 |
+
+Runtime samples include startup, pipeline creation, queue work and whole-buffer
+verification. Browser samples also include launch and the three package refusals.
+No device timestamp queries or allocation counters were enabled. The tile uses
+256 bytes of workgroup storage. Each emitter retains its usual scratch vectors
+until return. The native driver unit containing the changed emitter ran under
+ASan (leaks enabled), TSan and LLVM bounds checking. All six four-worker
+emissions produced the expected SPIR-V or WGSL. Instrumented IR contains
+ASan load reports and TSan reads in the nominal tile binder. Link maps select
+the production allocator in tower-compiler-host.o and pthread transport in
+tower_work_host.o from libtower-compiler-memory.a. Other compiler objects, GPU
+execution and the browser runtime fall outside this instrumentation. Tower's
+build lacks source-level UBSan for this input.
+
+Release scope is Tower source, the development compiler path and reproducible
+fixtures for Linux Vulkan and browser WebGPU. The bootstrap pin, released
+reactors, stock catalog and other backends received no new binaries. A current
+development driver can produce the WGSL package consumed by Chromium. Building
+a replacement editor reactor and qualifying other adapters remain open.
