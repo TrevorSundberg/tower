@@ -30,8 +30,8 @@ fn dispatch_named_grid(asset: u8*, input: GridPacket*, reference: GridPacket*): 
     if reference != null {
         gpu_expect_bytes(commands, readback, 0, bits(void*, reference), sizeof(GridPacket));
     } else {
-        gpu_expect_bytes(commands, readback, 0, &input.prefix[0], sizeof(decltype(input.prefix)));
-        gpu_expect_bytes(commands, readback, sizeof(decltype(input.prefix)) + bytes, &input.suffix[0], sizeof(decltype(input.suffix)));
+        gpu_expect_bytes(commands, readback, 0, bits(void*, &input.prefix[0]), sizeof(decltype(input.prefix)));
+        gpu_expect_bytes(commands, readback, convert(u64, sizeof(decltype(input.prefix))) + bytes, bits(void*, &input.suffix[0]), sizeof(decltype(input.suffix)));
     }
     gpu_submit(commands);
 }
