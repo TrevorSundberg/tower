@@ -180787,3 +180787,69 @@ incorrect Wasm MIME each produced the expected assertion and exit 1 in all
 three source versions. The final fixture manifest and all asset digests were
 checked again. This changes the Node/Chromium verifier only. Native sanitizer
 coverage and other Jenkins stages belong to their respective assignments.
+
+### Elapsed time for the two Base64 source-trace browser specs
+
+Assignment `1ede4a50-ef2e-478a-b302-b72b772c055e` used published
+`c42c6cf4` and the manager's control tree
+`7e11bff8adc03d5d3e97768883afef0dfdbe8509`. [PR 30](https://github.com/TrevorSundberg/tower/pull/30)
+supplies the stock Backspace test at `2f4f8d60` and
+[PR 57](https://github.com/TrevorSundberg/tower/pull/57) supplies the
+delayed-reply test at `9790905c`. Both were open at measurement. This
+incremental test change applies to main independently. Reproducing the
+twelve-case measurement requires both prerequisites. The prior matrix's
+81.999 s summed eight overlapping cases. PR 57's 20.539 s measured four
+different cases at one worker.
+
+A desktop bundled action trace found 42 scroll dispatches inside
+`expectMarkAt`, 42 DOM evaluations after those dispatches and 40 more
+scroll dispatches for the four conditions. Selecting an invocation paints
+its CodeMirror decorations synchronously. The test now reads all the
+ranges once per selected encoder and checks each condition's text, UTF-8
+range and taken/untaken count. The multibyte edit still scrolls and checks
+all four rendered conditions. Aggregate, leaf, data/EOF and automatic
+Backspace checks still inspect the ordinary UI. The bracketed edit reads
+the picker values together and selects each one. The revision wait observes
+the same increasing number in the page. The two action profiles recorded
+300 to 251 Playwright API steps in the ordinary case and 129 to 102 in
+the bracketed case, with all 38 and 21 select-option actions respectively.
+Cold setup, retained edits and restored-session qualification remain distinct.
+
+Host 11 ran Node 24.22.3, Playwright 1.65.1 and headless Chromium 159 on
+Linux x86-64, Intel Xeon E5-2676 v3, affinity 0–23, CPU quota 11.52.
+From playground the timed command was
+`node node_modules/@playwright/test/cli.js test '/source-trace\.spec\.mjs$' '/base64-late-reply\.spec\.mjs$' --workers=2 --retries=0 --reporter=json`
+with separate output and empty transform-cache directories, fresh browser
+contexts and the same hash-warmed loopback site. All 186 archived Pages
+inputs verified. After the supplied rebundle, all executable assets matched
+the PR 57 inventory. The one different file was the app source map, which
+matched the earlier matrix map. Both arms verified the same 188 files
+before every invocation (inventory SHA-256
+`d27fccddac843f9d7e98571c98c31c5a25d216ced8a10d20a6d4e1e41e07df05`).
+The first launch failed for missing Chromium shared libraries. The matched
+runs used the existing host runtime.
+
+| Order within pair | Control elapsed / CPU (s) | Candidate elapsed / CPU (s) | Largest waited process RSS, control / candidate (KiB) |
+| --- | ---: | ---: | ---: |
+| Control then candidate | 119.439 / 161.265 | 113.237 / 149.732 | 430732 / 391828 |
+| Candidate then control | 119.785 / 155.407 | 113.990 / 150.351 | 415640 / 437160 |
+
+Mean elapsed fell 5.998 s (5.01%) and mean waited CPU fell 8.294 s
+(5.24%). The reverse pair's sampled process-family peak RSS was
+3,620,932 / 3,580,928 KiB, control / candidate. Each run passed the same
+12 cases with three browser launches, zero retries and empty worker lists
+at teardown. An exploratory version with only the decoration and picker
+changes took 113.114 s. These samples establish the combined spec timing
+on this worker. A full Jenkins release has other stages.
+
+The candidate on the composed tree used test blob
+`e4725ee0b740d14d4eeb9292d7721575c8a15a3f`. The bracketed-edit receipts
+and all twelve delayed-release keyboard events and before/after snapshots
+agreed across arms. The latter also matched the supplied PR 57 observations.
+Its original stale-callback control replaced Graph stdout `Y2F0` with
+`Y2F0ZG9nZQ==` and restored three writes. Rechecking the once-only live
+capture recovered 115 rows, 18 calls, 71 source decorations and Graph write
+16. A private fixture shifted each mark's end byte by one. The candidate
+failed at its new range assertion on encoder occurrence 3. No live rerun
+was needed. Compiler and native sanitizer measurements do not apply to
+this browser-test edit.

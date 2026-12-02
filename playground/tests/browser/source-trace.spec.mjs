@@ -16,6 +16,32 @@ async function openBase64Trace(page, profile) {
   return errors;
 }
 
+// The picker repaints synchronously. Read the resulting CodeMirror ranges,
+// including source outside the viewport, before selecting the next invocation.
+function traceDecorations(element) {
+  const view = element.cmView.rootView.view, marks = [];
+  for (const field of view.state.facet(view.constructor.decorations)) {
+    if (typeof field === 'function') continue;
+    for (const mark = field.iter(); mark.value; mark.next()) {
+      const {class:cls, attributes, widget} = mark.value.spec;
+      if (cls === 'tw-executed' || widget?.span) marks.push({
+        text:view.state.doc.sliceString(mark.from,mark.to), attributes,
+      });
+    }
+  }
+  return marks;
+}
+
+async function executeAfter(page, previousRevision) {
+  await page.locator('#execute').click();
+  const next = await page.waitForFunction(previous => {
+    const label = document.getElementById('trace-status').textContent;
+    const revision = Number(label.match(/^Revision (\d+)/)?.[1]);
+    return revision > previous && revision;
+  }, previousRevision, {timeout:10000});
+  return next.jsonValue();
+}
+
 for (const profile of ['bundled', 'standard']) {
   test(profile + ' Graph highlights reached Base64 arms in the ordinary editor', async ({page}, info) => {
     test.setTimeout(150000);
@@ -39,8 +65,7 @@ for (const profile of ['bundled', 'standard']) {
     async function run(text, changedGroups, multibyte = false) {
       const previousRevision = await currentRevision();
       if (await input.inputValue() !== text) await input.fill(text);
-      await page.locator('#execute').click();
-      await expect.poll(currentRevision).toBeGreaterThan(previousRevision);
+      await executeAfter(page,previousRevision);
       await expect(page.locator('#execution-output')).toHaveText(Buffer.from(text).toString('base64'));
       await expect(page.locator('#execution-status')).toContainText('Finished');
       await expect(status).toContainText('recorded calls');
@@ -54,10 +79,16 @@ for (const profile of ['bundled', 'standard']) {
       expect(calls.filter(label => label.includes(' write_group '))).toEqual(Array.from({length:groups},(_,i) =>
         expect.stringContaining('output [' + i*4 + ', ' + (i+1)*4 + ')')));
       const invocations = calls.filter(label => label.includes(' encode_group '));
+      const bits = source.indexOf('var bits =');
+      expect(bits).toBeGreaterThanOrEqual(0);
+      const bitsByte = Buffer.byteLength(source.slice(0,bits));
       for (let i = 0; i < groups; ++i) {
         if (changedGroups.includes(i)) continue;
         await select.selectOption({label:invocations[i]});
-        await expectMarkAt('var bits =',false);
+        const marks = await editor.evaluate(traceDecorations);
+        expect(marks.some(({attributes}) => attributes &&
+          Number(attributes['data-trace-start']) <= bitsByte && bitsByte < Number(attributes['data-trace-end'])),
+          invocations[i]).toBe(false);
       }
       if (!changedGroups.length) return;
       const index = changedGroups.at(-1);
@@ -65,15 +96,20 @@ for (const profile of ['bundled', 'standard']) {
       const count = Math.min(3,Buffer.byteLength(text) - 3*index);
       const guards = [...source.matchAll(/count > ([12])/g)];
       expect(guards).toHaveLength(4); // Two if conditions and two padding choices.
+      const marks = await editor.evaluate(traceDecorations);
       for (const match of guards) {
         const guard = match[0], taken = count > Number(match[1]), position = match.index;
         const byte = Buffer.byteLength(source.slice(0,position));
-        // The stock input and I/O helpers share one virtualized document.
-        await page.locator('#editor .cm-content').evaluate((element,pos)=>{
+        const end = byte + Buffer.byteLength(guard);
+        const attrs = {'data-trace-start':String(byte), 'data-trace-end':String(end),
+          title:expect.stringContaining(taken+' · executed 1')};
+        expect(marks,invocations[index]).toContainEqual({text:guard,attributes:expect.objectContaining(attrs)});
+        if (!multibyte) continue;
+        // Verify the UTF-8 byte range on the rendered, scrolled source too.
+        await editor.evaluate((element,pos)=>{
           const view=element.cmView.rootView.view;
           view.dispatch({effects:view.constructor.scrollIntoView(pos,{y:'center'})});
         },position);
-        const end = byte + Buffer.byteLength(guard);
         const mark = editor.locator('[data-trace-start="'+byte+'"][data-trace-end="'+end+'"][title*="'+taken+' · executed 1"]');
         await expect(mark.first()).toHaveText(guard);
       }
@@ -138,39 +174,25 @@ for (const profile of ['bundled', 'standard']) {
     test.setTimeout(90000);
     const errors = await openBase64Trace(page,profile);
     const input = page.locator('#program-input'), select = page.locator('#trace-call');
-    const status = page.locator('#trace-status'), editor = page.locator('#editor .cm-content');
+    const editor = page.locator('#editor .cm-content');
     // Start each profile with the other's edited value for a cold stdout control.
     const pair = ['ABCcatcatdogXYZ','ABDcatcatdogXYW'];
     const [initial,edited] = profile === 'bundled' ? pair : pair.reverse();
     const observations = [];
-    const currentRevision = async () => Number((await status.textContent()).match(/^Revision (\d+)/)?.[1]);
     let previous, revision = 0;
     for (const [text,entered] of [[initial,5],[edited,2],[edited,0],[initial,2]]) {
       if (text !== previous) await input.fill(text);
-      await page.locator('#execute').click();
-      await expect.poll(currentRevision).toBeGreaterThan(revision);
-      revision = await currentRevision();
+      revision = await executeAfter(page,revision);
       await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
       const encoded = Buffer.from(text).toString('base64');
       const groups = encoded.match(/.{4}/g);
       const calls = select.locator('option').filter({hasText:' encode_group '});
       await expect(calls).toHaveCount(groups.length);
       const markCounts = [];
-      for (const call of await calls.all()) {
-        await select.selectOption(await call.getAttribute('value'));
-        // Read the whole document's decorations, including offscreen source.
-        const marks = await editor.evaluate(element => {
-          const view = element.cmView.rootView.view;
-          const texts = [];
-          for (const field of view.state.facet(view.constructor.decorations)) {
-            if (typeof field === 'function') continue;
-            for (const mark = field.iter(); mark.value; mark.next()) {
-              const spec = mark.value.spec;
-              if (spec.class === 'tw-executed' || spec.widget?.span) texts.push(view.state.doc.sliceString(mark.from,mark.to));
-            }
-          }
-          return texts;
-        });
+      const values = await calls.evaluateAll(options => options.map(option => option.value));
+      for (const value of values) {
+        await select.selectOption(value);
+        const marks = (await editor.evaluate(traceDecorations)).map(mark => mark.text);
         // The literal table is bound before the reuse decision. Every
         // other encoder operation belongs to a group that was entered.
         const alphabet = '"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"';
