@@ -1,0 +1,37 @@
+import tower;
+import library.graphics.flat_location;
+
+struct Padded { x: f32; y: f32; z: f32; w: i16; }
+struct Clip { x: f32; y: f32; z: f32; w: f32; }
+
+[flat_location(15)]
+export fn mixed(index: i16, instance: u32, position: Padded*): u32 {
+    return instance;
+}
+
+[flat_location(15)]
+export fn nonliteral(index: i16, instance: u32, position: Clip*): u32 {
+    return instance / instance;
+}
+
+[flat_location(15)]
+export fn remainder_zero(index: i16, instance: u32, position: Clip*): u32 {
+    return instance % 0;
+}
+
+[flat_location(15)]
+export fn quotient_zero(index: i16, instance: u32, position: Clip*): u32 {
+    return instance / 0;
+}
+
+[flat_location(15)]
+export fn subnormal(index: i16, instance: u32, position: Clip*): u32 {
+    position.x = 1.0e-40;
+    return instance;
+}
+
+[flat_location(15)]
+export fn conditional_store(index: i16, instance: u32, position: Clip*): u32 {
+    if index == 0 { position.x = 1.0; }
+    return instance;
+}

@@ -180719,3 +180719,68 @@ numeric initializer with the shader package imported, while 1,024 and 8,192
 elements produced a compile-time storage capture diagnostic at Sha256DigestBytes.
 The guarded UTF-8 text path worked for their test. That compiler observation
 is from Draw and remains unverified here.
+
+### Fractional instance placement through the checked shader emitter
+
+Rendering assignment `f421abf2-6294-48cd-9542-1a50c6a22237`, host 12, began at
+Tower `d50355bed7ea0686f446a2bcf8e2e59f40221860`. Draw report `5564c4ea`
+identified the legacy i16 record check and unsupported arithmetic. Running
+the installed 0323b8ae SDK reproduced the field diagnostic. The checked
+Foundation of the ordinary function contains branch-local assignments for
+both ternaries and a pair of bitcasts around a sign-bit XOR for unary minus.
+
+The synchronous shader emitter borrows the selected checked function, record
+and resolved field bindings from its semantic program. It retains the scalar
+of the homogeneous clip record, uses function storage for reassigned f32
+locals and publishes the interface only after successful emission. Two typed
+binary paths handle the integer operations and floating add/multiply. i16
+equality compares both low halves. The existing i16 clip conversion stays
+at the output boundary. Conditional clip stores fail before publication.
+The fragment, descriptor protocol and receiver are unchanged.
+
+On the RTX 4070 Ti, NVIDIA 595.99.02, both unmodified Vulkan modules and
+the checking pipeline completed. Both rebuilt reactors generated direct WGSL
+in Chromium 159, with zero vertex streams and the flat u32 at 15. Each of the
+eight browser renders completed and matched all 1024 RGBA bytes. Vulkan
+transform feedback and replay of the actual Dawn shader disassemblies matched
+every coordinate word and flat slot for 3 indices × 16 instances, stock and
+edited, including negative zero with Y negation. Native first vertex 65536
+repeated the low-half comparison. SDK and driver resource identity, package
+commands, raw buffers and validation logs are in the assignment packet.
+[Fixture, exact commands and observed hashes](../scaffolding/examples/shader_indirect/clip/README.md)
+
+Input SHA-256 for the new source is
+`12dd335eed267d052c25bc089d3ea94baeee51a12dc42e783bd1d42db6574dee`.
+The Git location-15 vertex and fragment hash to `013905f0db64…` and
+`eb81640b2b7e…`. Both legacy packages matched the parent bytes and receipts.
+The f32 stock vertex hashes to `3b2226646a29…` (SPIR-V) and `9d33ab7ed043…`
+(package WGSL). Six intended diagnostics passed on both native package routes
+and both direct reactors. Seven package unit tests passed. The half-step
+oracle and arithmetic edit qualify the shader. Full FIRE_UPDATE belongs to Draw.
+
+Compilation measurements used the host timing lock, CPUs 0–3 of the Ryzen 5
+5600X, Linux x64 and LLVM 19.1.7. Each row gives medians of three fresh CLI
+processes after one warm-up, on identical warm source files. Time includes
+frontend, package output and process startup. Peak RSS includes the frontend.
+The large case adds 256 clip stores. All compared output bytes matched.
+
+| WGSL package, jobs | Parent wall/CPU ms, RSS KiB | Candidate wall/CPU ms, RSS KiB |
+| --- | --- | --- |
+| Legacy, 1 | 334/334, 78380 | 334/334, 77476 |
+| Large, 1 | 341/341, 78220 | 343/342, 78080 |
+| Legacy, 4 | 360/371, 81876 | 359/370, 81976 |
+| Large, 4 | 374/384, 88372 | 371/381, 88500 |
+| f32, 1 | field rejection | 333/333, 78248 |
+| f32, 4 | field rejection | 359/370, 84216 |
+
+The two mutable f32 bindings reuse the emission's existing vector and have
+two function-local slots. No shader object or borrow survives a request.
+The address- and thread-instrumented driver, worker and allocator units
+produced both expected device files at four jobs. The packet includes the
+link maps and disassembly of compute_expression. TSan also had six startup
+memory-layout refusals and one startup SIGSEGV. Tower source-level UBSan and
+browser sanitizer instrumentation are unavailable. A standalone unit check
+initially lacked the source grammar root. With the explicit Foundation it
+compiled. Initial validation used mismatched loader search order and logged
+a procedure lookup warning. The final runs selected the matching SDK loader
+and layer and reported zero validation warnings/errors.
