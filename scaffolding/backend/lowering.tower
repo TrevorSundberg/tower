@@ -81,7 +81,9 @@ fn backend_float_conversion(b: Backend*, n: FoundationNode*, from: FoundationTyp
     }
     if b.float_lowering == FloatLowering.Automatic && semantic_integer(from) && from.record == null && semantic_float(&n.type) {
         var destination = backend_type(b, &n.type);
-        if from.scalar == SU32 { return scalar_float_from_u32(b, value, destination); }
+        if from.scalar == SU32 || from.scalar == SI64 || from.scalar == SU64 || (from.scalar == SI32 && n.type.scalar == SF32) {
+            return scalar_float_from_integer(b, value, destination, semantic_signed(from));
+        }
         // All values of this integer type fit the significand. The conversion
         // cannot round, underflow or depend on the caller's floating environment.
         var layout = float_layout(semantic_width(&n.type));

@@ -1,0 +1,7 @@
+import tower;
+
+export fn f32_from_i32(value: i32): f32 { return convert(f32, value); }
+export fn f32_from_i64(value: i64): f32 { return convert(f32, value); }
+export fn f64_from_i64(value: i64): f64 { return convert(f64, value); }
+export fn f32_from_u64(value: u64): f32 { return convert(f32, value); }
+export fn f64_from_u64(value: u64): f64 { return convert(f64, value); }

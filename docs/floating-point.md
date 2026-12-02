@@ -80,7 +80,7 @@ journal for the vector direction and validation/publication receipts.
 
 The development driver built from this source defaults to `--float-lowering auto`.
 The [Linux x64 development compiler and probes](../distributions/tower-linux-x64-08668176.tar.gz)
-reproduce the addition, division and unsigned conversion rows below on both targets. Extract the archive, enter
+reproduce the addition, division and u32 conversions on both targets. Extract the archive, enter
 `tower-linux-x64` and run `sha256sum -c SHA256SUMS`. To inspect the
 default output for `(a + b) / convert(f32, span)` and its `f64` equivalent:
 
@@ -102,6 +102,7 @@ the current source selects these operations independently of the compiler host.
 | Integer-to-float conversions from types other than `u32` whose entire range fits the destination significand | LLVM signed or unsigned conversion | LLVM signed or unsigned conversion |
 | `convert(f32, u32)` and `convert(f64, u32)` | Constrained unsigned conversion | LLVM unsigned conversion |
 | `==`, `!=`, `<`, `<=`, `>`, `>=` on `f32` or `f64` | Constrained quiet comparison inside the MXCSR scope | Scalar Wasm comparison |
+| Signed i32 to f32, and i64 or u64 to f32 or f64 (current source) | Constrained signed or unsigned conversion | Signed or unsigned conversion directly to the destination width |
 | Other scalar operations | Existing reference lowering | Existing reference lowering |
 
 The exact conversions added since the archived compiler include all 8- and 16-bit integers to either float

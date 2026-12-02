@@ -184093,3 +184093,82 @@ release chain. Main at `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90`
 lacked the stock imported guest and PR 63's Jenkins status was pending.
 The separate release assignment is `4137e26c`. This journal change carries
 the timing evidence only.
+### Rounding integer conversions in ordinary GNU x64 and Wasm32 code
+
+Assignment `42aa2894-0dd4-4c42-bcfc-7d223efa0d6e` began at public main
+`c42c6cf4`. PRs 32 (`e76a08d3`), 33 (`ef8cc2fb`) and 58 (`5128d88e`)
+were separate tips. PR 65's changes to this file concern embedded data.
+The width-conversion archive and four requested members passed SHA-256
+verification. Its GNU environment and timing fixtures provided the harness.
+For the integer oracle a separate Tower caller passed exact decimal strings
+to glibc strtof and strtod with nearest-even rounding.
+
+The ordinary emitter now passes the signedness and original LLVM integer width
+to the conversion. For GNU x64 it uses the existing constrained operation
+scope. For Wasm32 it requests conversion directly into the destination width.
+The target and execution-profile admission and the explicit CLI modes retain
+their existing behavior. The [regression](../scaffolding/tests/f32_lowering_test.tower)
+includes signed extrema, odd and even ties, the high unsigned range and
+9223372586610589697. That last integer rounds to binary32 word 1593835521.
+After rounding through binary64 it would produce 1593835520.
+
+A separate Tower caller linked to the exported ABI agreed with all 77 fixed
+words on both targets for baseline, candidate default and explicit strict.
+Both default objects have empty undefined-symbol lists. Each Wasm function
+contains the corresponding signed or unsigned conversion. The x86 signed
+rows use cvtsi2ss or cvtsi2sd. The unsigned high-bit case shifts, preserves
+the dropped bit as sticky, converts with SSE and doubles in the destination
+width. For each export the GNU probe called fegetenv immediately after the
+call. All five restored every incoming MXCSR bit in all eight settings.
+
+The clean Linux builds used Debian LLVM 19.1.7, the checked public pin
+`022e5350…` and two build slots. The branch driver at `503820ca` was
+`8ad7f33910f8d54b7b51a95344701c0f124e786e96710c0761f041912bc165e0`.
+All ten focused CTests passed, including auto, strict, explicit hardware,
+the GNU environment and the external width-object link. GNU explicit hardware
+and both temporal-profile diagnostics matched the predecessor. The unsupported
+AArch64 Linux, Win64, Darwin x64 and Wasm64 targets produced strict IR.
+Graph, Fast, bytecode and canonical Foundation comparisons preserved the
+staged words and raw NaN payload. The explicit double-rounding control returned
+1593835520, one word below the direct conversion.
+
+In the isolated combination with all three PRs, resolution retained PR 33's
+exact-width branch and both comparison and width suites. The combined driver
+reproduced both branch rounding objects exactly, passed the two suites and ran
+PR 33's narrow fixture with zero failures. The stock bootstrap comparison passed
+all 29 object/IR rows, symbol policy and grammar controls on each driver. Of 118
+artifact hashes in the prior packet, 102 matched the branch gate verbatim. Each
+of the other 16 matched after substituting the prior checkout UUID in the
+entities artifact's type names. Each local gate compared unmodified bytes.
+
+ASan and LLVM bounds instrumentation of the backend produced the ordinary objects
+on both targets. Three four-worker two-unit trials per instrumented driver linked
+and ran the 77-word corpus. The maps identify the production allocator and
+pthread worker transport. Compiler-rt TSan instrumented the emitter but failed
+during initialization on both invocations when the container denied
+`personality(ADDR_NO_RANDOMIZE)`. Race coverage remains open. The bounds pass
+covers LLVM-detectable bounds. Source-level UBSan is unavailable for Tower.
+
+Host 10 ran the following whole-process comparisons on a Ryzen 5 9600X, Linux
+6.8.0-151, with a cgroup quota of 11.52 CPUs. Both host timing locks covered
+warmup and six alternating pairs. Single-worker processes used CPU 8 and
+four-worker processes used cores 2–5. Each runtime sample crossed the separate
+object boundary 20,971,520 times and returned checksum 2028134032732128730.
+Columns give medians. The guest loop makes no heap allocations.
+
+| Workload | Wall seconds, base → candidate | User/system seconds, base → candidate | Max RSS KiB, base → candidate |
+| --- | --- | --- | --- |
+| Native guest | 0.452 → 0.1085 | 0.450/0 → 0.100/0 | 1036 → 1052 |
+| Wasm guest including Node startup | 0.4945 → 0.061 | 0.485/0 → 0.050/0 | 55264 → 54528 |
+| Compile five-export GNU object, one worker | 0.115 → 0.116 | 0.100/0.010 → 0.100/0.005 | 89334 → 90200 |
+| Compile five-export Wasm object, one worker | 0.113 → 0.114 | 0.095/0.010 → 0.100/0.010 | 86932 → 86230 |
+| Compile/link corpus, one worker | 0.4035 → 0.406 | 0.375/0.020 → 0.380/0.020 | 98038 → 97708 |
+| Compile/link corpus, four workers | 0.4365 → 0.438 | 0.425/0.030 → 0.430/0.030 | 121298 → 121080 |
+
+The GNU callee object shrank from 1504 to 888 bytes and Wasm from 525 to
+372 bytes. The packet includes raw samples, sources, instructions, reference
+outputs and bootstrap ledgers. Earlier setup failures included a duplicate
+process entry in the native test runtime, an unsupported linker flag in CMake
+and a checked narrowing in the throughput caller. Corrected runs selected the
+hosted runtime and extracted the low 32 bits of the generated input. The timing
+covers these fixtures only. Full-build timing belongs to the separate campaign.

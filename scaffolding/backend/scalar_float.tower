@@ -19,7 +19,7 @@ fn scalar_metadata(b: Backend*, text: u8*): void* {
     return LLVMMetadataAsValue(b.context, LLVMMDStringInContext2(b.context, text, backend_length(text)));
 }
 
-// Arithmetic and unsigned conversion take a rounding mode. A quiet comparison
+// Arithmetic and integer conversion take a rounding mode. A quiet comparison
 // takes its predicate in the same metadata position. All preserve FP effects.
 fn scalar_constrained(b: Backend*, name: u8*, result: void*, left: void*, right: void*, control: u8*): void* {
     var types: void*[2] = {result, LLVMTypeOf(left)};
@@ -53,10 +53,12 @@ fn scalar_float_convert(b: Backend*, value: void*, type: void*, width: u32): voi
     return LLVMBuildSelect(b.builder, unordered, LLVMConstBitCast(nan, type), converted, "");
 }
 
-fn scalar_float_from_u32(b: Backend*, value: void*, result: void*): void* {
+fn scalar_float_from_integer(b: Backend*, value: void*, result: void*, signed: bool): void* {
     if b.x64_gnu {
-        return scalar_constrained(b, "llvm.experimental.constrained.uitofp", result, value, null, "round.dynamic");
+        var name = signed ? "llvm.experimental.constrained.sitofp" : "llvm.experimental.constrained.uitofp";
+        return scalar_constrained(b, name, result, value, null, "round.dynamic");
     }
+    if signed { return LLVMBuildSIToFP(b.builder, value, result, ""); }
     return LLVMBuildUIToFP(b.builder, value, result, "");
 }
 

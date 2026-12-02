@@ -1,6 +1,7 @@
 import library.testing;
 import f32_lowering;
 import scalar_comparisons;
+import rounding_integer_conversion;
 
 struct RankedFloat { word32: u32; word64: u64; rank: i32; }
 var NanRank: i32 = 7;
@@ -69,4 +70,46 @@ test() {
             assert(false, "u32 to f32: input, actual word, expected word");
         }
     }
+}
+
+struct SignedConversion { input: i64; single: u32; double_word: u64; }
+struct UnsignedConversion { input: u64; single: u32; double_word: u64; }
+
+test() {
+    // Expected IEEE words from parsing the decimal integers directly at each width.
+    var cases: SignedConversion[17] = {
+        {-2147483648, 3472883712, 13970166044103278592},
+        {-16777219, 3414163458, 13938640847516991488}, {-16777217, 3414163456, 13938640846980120576},
+        {-16777215, 3414163455, 13938640846174814208}, {16777215, 1266679807, 4715268809320038400},
+        {16777217, 1266679808, 4715268810125344768}, {16777219, 1266679810, 4715268810662215680},
+        {2147483647, 1325400064, 4746794007244308480}, {-9223372036854775808, 3741319168, 14114281232179134464},
+        {-9007199791611905, 3657433089, 14069245236173864960},
+        {-9007199254740995, 3657433088, 14069245235905429506}, {-9007199254740993, 3657433088, 14069245235905429504},
+        {9007199254740991, 1509949440, 4845873199050653695}, {9007199254740993, 1509949440, 4845873199050653696},
+        {9007199254740995, 1509949440, 4845873199050653698}, {9007199791611905, 1509949441, 4845873199319089152},
+        {9223372036854775807, 1593835520, 4890909195324358656}
+    };
+    foreach (var &item in &cases) {
+        assert(bits(u32, f32_from_i64(item.input)) == item.single, "i64 to f32");
+        assert(bits(u64, f64_from_i64(item.input)) == item.double_word, "i64 to f64");
+        if item.input >= -2147483648 && item.input <= 2147483647 {
+            assert(bits(u32, f32_from_i32(convert(i32, item.input))) == item.single, "i32 to f32");
+        }
+        if item.input >= 0 {
+            assert(bits(u32, f32_from_u64(convert(u64, item.input))) == item.single, "Positive u64 to f32");
+            assert(bits(u64, f64_from_u64(convert(u64, item.input))) == item.double_word, "Positive u64 to f64");
+        }
+    }
+    var high: UnsignedConversion[7] = {
+        {0, 0, 0}, {9223372036854775808, 1593835520, 4890909195324358656},
+        {9223372036854776832, 1593835520, 4890909195324358656}, {9223372036854776833, 1593835520, 4890909195324358657},
+        // The second input rounds to the first in binary64. Its direct binary32 result rounds up.
+        {9223372586610589696, 1593835520, 4890909195592794112}, {9223372586610589697, 1593835521, 4890909195592794112},
+        {18446744073709551615, 1602224128, 4895412794951729152}
+    };
+    foreach (var &item in &high) {
+        assert(bits(u32, f32_from_u64(item.input)) == item.single, "Full-range u64 to f32");
+        assert(bits(u64, f64_from_u64(item.input)) == item.double_word, "Full-range u64 to f64");
+    }
+    assert(comptime(bits(u32, f32_from_u64(9223372586610589697))) == 1593835521, "Single rounding at compile time");
 }
