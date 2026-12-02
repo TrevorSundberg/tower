@@ -1,8 +1,47 @@
 // Observe the compiler controls and the completed WebGPU maps through the editor.
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {readFile, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {expect} from '../../../../playground/node_modules/@playwright/test/index.mjs';
+import {fetchBytes, sha256} from '../../../../playground/src/fetch-bytes.mjs';
+
+// The same archived source and shader package are opened on both releases.
+const stages = {
+  matching: {
+    manifest: '69136388d821b33ab239b44e9102071a219ba7d205fac9c850501b4aa9a2daed',
+    llvm: '91b7ce84d5e142b2a97f9d82df43dc79e7722daa6dea37132f74b8f4b6ae5421',
+    stockCompiles: 0,
+  },
+  successor: {
+    manifest: 'eec0febb9a575a4b4f2556579787f5c03ed56f27bb9c34b731b4dcd6e13d6893',
+    llvm: '3b353b968c8631be6d775cc61ea6bd19a79592e0eb6d538e1f33efaa9892022d',
+    stockCompiles: 2,
+  },
+};
+
+export async function checkHeaderStage(url, archiveBytes, name = 'matching') {
+  if (!Object.hasOwn(stages, name)) throw Error('Unknown dispatch-header stage ' + name);
+  const stage = stages[name];
+  assert.equal(await sha256(archiveBytes), 'b472930910b19103df40e0b3462be032785a3e802362f53e8515c67b12332924', 'historical project');
+  const manifest = await fetchBytes(new URL('deployment-manifest.json', url), stage.manifest);
+  const {assets} = JSON.parse(new TextDecoder().decode(manifest));
+  const registry = await fetchBytes(new URL('shader-receipts.json', url), assets['shader-receipts.json']);
+  assert.equal(JSON.parse(new TextDecoder().decode(registry)).compilerSha256, stage.llvm, 'registry compiler');
+  const response = await fetch(new URL('tower-llvm.wasm.gz', url));
+  assert.ok(response.ok, 'installed LLVM HTTP ' + response.status);
+  const compressed = createHash('sha256'), raw = createHash('sha256');
+  const gzip = response.body.pipeThrough(new TransformStream({
+    transform(chunk, controller) {
+      compressed.update(chunk);
+      controller.enqueue(chunk);
+    },
+  }));
+  for await (const chunk of gzip.pipeThrough(new DecompressionStream('gzip'))) raw.update(chunk);
+  assert.equal(compressed.digest('hex'), assets['tower-llvm.wasm.gz'], 'installed LLVM gzip');
+  assert.equal(raw.digest('hex'), stage.llvm, 'installed LLVM');
+  return stage;
+}
 
 export async function checkCompilerGeneration(page, out, compilerSha256) {
   const picker = page.locator('#project-kind');
@@ -55,7 +94,7 @@ export async function verifyHeaderReadback({out, name, stock, saved, probe, even
   const [words,controls] = saved.shaderPackage.modules;
   assert.equal(probe.shaders[0],words.wgsl);
   if (stock) assert.equal(probe.shaders[1],controls.wgsl);
-  else assert.notEqual(probe.shaders[1],controls.wgsl);
+  else assert.equal(await sha256(Buffer.from(probe.shaders[1])), '82c67f515e839ad8c7fa4280385c1aa18eb07b79aa20d3aa72a822a150c88293', 'divide-by-nine WGSL');
   if (['restored', 'reopened'].includes(name)) assert.equal(probe.shaders[1], await readFile(join(out,'edited-controls.wgsl'),'utf8'));
   await writeFile(join(out,name+'-controls.wgsl'),probe.shaders[1]);
 }
