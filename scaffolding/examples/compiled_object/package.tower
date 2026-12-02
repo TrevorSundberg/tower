@@ -1,0 +1,36 @@
+import tower;
+import host.driver_files;
+import library.ar_archive;
+import library.bytes;
+import library.bytes_types;
+
+extern fn getenv(name: u8*): u8*;
+extern fn strlen(text: u8*): usize;
+extern fn puts(text: u8*): i32;
+extern fn exit(status: i32): void;
+
+// The loaded executable owns these read-only bytes until process exit.
+struct CompiledObjectBytes { data: u8*; length: usize; }
+
+extern fn compiled_object_bytes(length: usize*): u8*;
+
+fn embedded_member(): CompiledObjectBytes {
+    var length: usize = 0;
+    var data = compiled_object_bytes(&length);
+    return init(CompiledObjectBytes){ data: data, length: length };
+}
+
+fn package_object(output: u8*): bool {
+    if output == null { return false; }
+    var object = embedded_member();
+    var archive: ByteBuffer = default;
+    defer bytes_dispose(&archive);
+    var name = "transformed.o";
+    var entry = "transformed";
+    var member: ArMember = {name: name, name_length: strlen(name), data: object.data, length: object.length};
+    var symbol: ArSymbol = {name: entry, length: strlen(entry), member: 0};
+    return ar32_write(&member, 1, &symbol, 1, ArMaximumOffset, &archive) == ArResult.Ok
+        && driver_write_file(output, archive.data, archive.length);
+}
+
+if !package_object(getenv("ARCHIVE")) { puts("Cannot write embedded object archive to ARCHIVE"); exit(1); }

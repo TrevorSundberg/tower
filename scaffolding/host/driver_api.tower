@@ -82,6 +82,8 @@ extern fn backend_pointer_bytes(backend: void*): u32;
 
 extern fn backend_lower(backend: void*, root: void*, functions: void**, count: usize, width: u32, library: bool): bool;
 
+extern fn backend_lower_from(backend: void*, root: void*, functions: void**, count: usize, width: u32, library: bool, selected: void*): bool;
+
 extern fn backend_optimize(backend: void*, optimize: bool): bool;
 
 extern fn backend_optimize_interpreter(backend: void*, optimize: bool): bool;

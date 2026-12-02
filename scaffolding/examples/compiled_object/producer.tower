@@ -1,0 +1,5 @@
+import tower;
+import helper;
+
+export fn transformed(value: i32): i32 { return scale(value) + 5; }
+export fn other_export(value: i32): i32 { return scale(value) - 1; }
