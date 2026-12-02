@@ -193599,3 +193599,15 @@ Parsed the edited and previous workflows and compared all fields after removing
 the two triggers. Both jobs, including the archive and ancestry checks, matched.
 This changes when GitHub allocates a preparation runner. It has no effect on
 compiler runtime or memory.
+
+### Linux link diagnostic in the stock bound-color result panes
+
+Jenkins #252 ran the desktop pane test at `2714a5618cb67ba1eb061ceb853c533c56483d74`. At line 120 the Linux pane showed `Link failed: undefined ELF symbol: gpu_begin_frame` on all 24 polls. The stock pixels, six disassembly views and three 6-vertex frame receipts had passed. Adapter refusal and cancellation follow the failing assertion. The same build passed the separate bound-color edit, repair and ZIP case. The President retrieved the pane diagnostic from the executor while the suite was running.
+
+The stock browser guest calls the common frame API and imports a bounded WGSL producer. The standalone Linux target has neither provider for this fixture. Its worker returns the linker diagnostic and the disassembly of the emitted object. The app clears the executable download and marks the Linux pane complete. In Rendering assignment `db734bce-7aa3-4888-a8a4-644ecab1d8ed`, `proof/browser-validated.log` records the inverse mismatch on both profiles: the guest reported `tower_shader_bound_vertex` when the test expected `gpu_begin_frame`. The order in which the linker encounters unresolved references is incidental to this pane contract.
+
+The test now matches the entire diagnostic for either of those two imports. It also requires the object-emitted/link-failed phase and a hidden Linux download. Pixel, per-backend, refusal, cancel, device retirement and subsequent Base64 checks still execute through the original test. `node --check playground/tests/browser/graphics-projects.spec.mjs` and positive/negative diagnostic comparisons passed before publication. This changes test expectations only. Browser verification uses the existing Linux hardware route and the following command from `playground/` against the normally built site:
+
+```sh
+npx playwright test graphics-projects.spec.mjs --project=desktop --workers=1 --grep 'the stock bound-color draw keeps its selected result panes through refusal and cancel'
+```
