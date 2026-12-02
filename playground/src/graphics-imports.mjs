@@ -63,6 +63,10 @@ export function openBorrowedGraphics(device, compiledShaders = []) {
 
 // A handle from an earlier session must never resolve to an unrelated object.
 let nextHandle = 1;
+function allocateHandle() {
+  if (nextHandle > 0x7fffffff) throw Error('WebGPU handle space exhausted');
+  return nextHandle++;
+}
 const deviceStates = new WeakMap();
 function deviceState(device) {
   let state = deviceStates.get(device);
@@ -77,7 +81,7 @@ function deviceState(device) {
 async function graphicsSession(device, compiledShaders, ownsDevice) {
   const state = deviceState(device);
   const borrowed = new Map();
-  let closed = false;
+  let closed = false, recording;
   const shaders = new Map(), requests = new Map(), pipelines = new Map(), pending = new Set();
   let selectedCompute;
   let objects = new Map();
@@ -89,8 +93,7 @@ async function graphicsSession(device, compiledShaders, ownsDevice) {
   let framePointer, frameHandle, asynchronousError;
   let canvas, bitmap, submitted = false;
   function handle(object, owner = objects) {
-    if (nextHandle > 0x7fffffff) throw Error('WebGPU handle space exhausted');
-    const id = nextHandle++;
+    const id = allocateHandle();
     owner.set(id, object);
     return id;
   }
@@ -141,6 +144,7 @@ async function graphicsSession(device, compiledShaders, ownsDevice) {
       primitive:{topology:translate(topologies,topology)}};
   }
   function inspect(id, action) {
+    requireProviderFrame();
     const buffer = get(id);
     const {reads} = current;
     if (!reads.has(buffer)) reads.set(buffer, []);
@@ -155,6 +159,21 @@ async function graphicsSession(device, compiledShaders, ownsDevice) {
   const group = raw((pass, index, group) => get(pass).setBindGroup(index, get(group)));
   const pipeline = raw((pass, p) => get(pass).setPipeline(get(p)));
   const end = raw(pass => get(pass).end());
+  function requireProviderFrame() {
+    if (recording) throw Error('Caller recording owns this command batch');
+  }
+  function beginPass(encoder,view,load,store,rgb) {
+    return encoder.beginRenderPass({colorAttachments:[{view,loadOp:translate(['clear','load'],load),
+      storeOp:translate(['store','discard'],store),clearValue:[(rgb&255)/255,(rgb>>>8&255)/255,(rgb>>>16&255)/255,1]}]});
+  }
+  function renderPass(id) {
+    return recording?.pass && recording.passId === Number(id) ? recording.pass : get(id);
+  }
+  function commandBuffer(id) {
+    const buffer = borrowed.get(Number(id)) ?? get(id);
+    if (!(buffer instanceof GPUBuffer)) throw TypeError('Expected a GPUBuffer');
+    return buffer;
+  }
   function track(promise) {
     const done = promise.catch(error => { asynchronousError ??= error; });
     pending.add(done);
@@ -162,6 +181,7 @@ async function graphicsSession(device, compiledShaders, ownsDevice) {
   }
   const imports = {
     browser_attach_frame:raw((pointer,encoder) => {
+      requireProviderFrame();
       if (framePointer) throw Error('GPU frame is already open');
       framePointer = pointer; frameHandle = encoder;
       return frameHandle;
@@ -187,12 +207,14 @@ async function graphicsSession(device, compiledShaders, ownsDevice) {
       return handle(asset.module);
     },
     browser_surface:raw((id,width,height,format,usage) => {
+      requireProviderFrame();
       canvas = new OffscreenCanvas(width,height);
       const context = canvas.getContext('webgpu');
       context.configure({device:get(id), format:translate(formats,format).canvas, usage, alphaMode:'opaque'});
       return handle(context.getCurrentTexture());
     }),
     browser_capture:raw(() => {
+      requireProviderFrame();
       if (!canvas && !current.submitted) throw Error('Compute batch finished without queue submission');
       const image = canvas?.transferToImageBitmap();
       canvas = undefined;
@@ -305,7 +327,9 @@ async function graphicsSession(device, compiledShaders, ownsDevice) {
     webgpu_release_request:raw(id => { requests.delete(Number(id)); }),
     webgpu_release_pipeline:raw(id => { pipelines.delete(Number(id)); }),
     webgpu_device_texture_2d(ctx,id,width,height,format,usage) {
-      return handle(get(id).createTexture({size:{width,height},format:string(ctx,format),usage}));
+      const texture = get(id).createTexture({size:{width,height},format:string(ctx,format),usage});
+      resources.push(texture);
+      return handle(texture);
     },
     webgpu_device_view_group:raw((id,layout,binding,view) => handle(get(id).createBindGroup({
       layout:get(layout),entries:[{binding,resource:get(view)}]}))),
@@ -315,15 +339,22 @@ async function graphicsSession(device, compiledShaders, ownsDevice) {
       get(encoder).copyTextureToBuffer({texture:get(texture),origin:{x,y}},{buffer:get(buffer),bytesPerRow},{width,height})),
     webgpu_encoder_copy_buffer:raw((id,src,from,dst,to,size) => get(id).copyBufferToBuffer(get(src),integer(from),get(dst),integer(to),integer(size))),
     webgpu_encoder_copy_texture:raw((id,src,dst,width,height) => get(id).copyTextureToTexture({texture:get(src)},{texture:get(dst)},{width,height})),
-    webgpu_encoder_render:raw((id,view,load,store,rgb) => handle(get(id).beginRenderPass({colorAttachments:[{view:get(view),
-      loadOp:translate(['clear','load'],load),storeOp:translate(['store','discard'],store),clearValue:[(rgb&255)/255,(rgb>>>8&255)/255,(rgb>>>16&255)/255,1]}]}))),
+    webgpu_encoder_render:raw((id,view,load,store,rgb) => handle(beginPass(get(id),get(view),load,store,rgb))),
+    webgpu_recording_render:raw((id,load,store,rgb) => {
+      if (!recording || recording.id !== Number(id) || !recording.encoder)
+        throw Error('Invalid or expired caller recording');
+      recording.passId = allocateHandle();
+      recording.pass = beginPass(recording.encoder,recording.view,load,store,rgb);
+      recording.encoder = recording.view = undefined;
+      return recording.passId;
+    }),
     webgpu_encoder_compute:raw(id => handle(get(id).beginComputePass())),
     webgpu_render_pipeline:raw((pass,id) => {
       const resident = pipelines.get(Number(id));
       if (resident) {
-        get(pass).setPipeline(resident);
+        renderPass(pass).setPipeline(resident);
         (current.pipelines ??= new Set()).add(resident);
-      } else pipeline.wasm(pass,id);
+      } else renderPass(pass).setPipeline(get(id));
     }), webgpu_compute_pipeline:pipeline,
     webgpu_render_layout:raw((id,index) => handle((pipelines.get(Number(id)) ?? get(id)).getBindGroupLayout(index))),
     webgpu_compute_layout:layout,
@@ -350,17 +381,26 @@ async function graphicsSession(device, compiledShaders, ownsDevice) {
       }
       return handle(get(id).createBindGroup({layout:get(layout),entries}));
     },
-    webgpu_device_group:bind, webgpu_render_group:group, webgpu_compute_group:group,
-    webgpu_render_vertex_buffer:raw((pass,slot,buffer) => get(pass).setVertexBuffer(slot,get(buffer))),
-    webgpu_render_viewport:raw((pass,x,y,width,height,minDepth,maxDepth) => get(pass).setViewport(x,y,width,height,minDepth,maxDepth)),
-    webgpu_render_scissor_rect:raw((pass,x,y,width,height) => get(pass).setScissorRect(x,y,width,height)),
+    webgpu_device_group:bind, webgpu_compute_group:group,
+    webgpu_render_group:raw((pass,index,id) => renderPass(pass).setBindGroup(index,get(id))),
+    webgpu_render_vertex_buffer:raw((pass,slot,buffer) => renderPass(pass).setVertexBuffer(slot,get(buffer))),
+    webgpu_render_viewport:raw((pass,x,y,width,height,minDepth,maxDepth) => renderPass(pass).setViewport(x,y,width,height,minDepth,maxDepth)),
+    webgpu_render_scissor_rect:raw((pass,x,y,width,height) => renderPass(pass).setScissorRect(x,y,width,height)),
+    webgpu_render_index_buffer:raw((pass,id,format,offset,size) => renderPass(pass).setIndexBuffer(
+      commandBuffer(id),translate(['uint16','uint32'],format),integer(offset),integer(size))),
+    webgpu_render_draw_indexed_indirect:raw((pass,id,offset) => renderPass(pass).drawIndexedIndirect(commandBuffer(id),integer(offset))),
     webgpu_compute_dispatch:raw((pass,x,y,z) => get(pass).dispatchWorkgroups(x,y,z)),
-    webgpu_render_draw:raw((pass,n,instances,first,base) => { get(pass).draw(n,instances,first,base); current.count = n >>> 0; }),
-    webgpu_render_draw_indirect:raw((pass,buffer,offset) => get(pass).drawIndirect(get(buffer),integer(offset))),
-    webgpu_compute_end:end, webgpu_render_end:end,
+    webgpu_render_draw:raw((pass,n,instances,first,base) => { renderPass(pass).draw(n,instances,first,base); current.count = n >>> 0; }),
+    webgpu_render_draw_indirect:raw((pass,buffer,offset) => renderPass(pass).drawIndirect(get(buffer),integer(offset))),
+    webgpu_compute_end:end,
+    webgpu_render_end:raw(id => {
+      renderPass(id).end();
+      if (recording?.passId === Number(id)) recording.pass = undefined;
+    }),
     webgpu_encoder_finish:raw(id => handle(get(id).finish())),
     webgpu_device_queue:raw(id => handle(get(id).queue)),
     webgpu_queue_submit:raw((id,commands) => {
+      requireProviderFrame();
       get(id).submit([get(commands)]);
       current.submitted = submitted = true;
       if (!ownsDevice) {
@@ -411,6 +451,36 @@ async function graphicsSession(device, compiledShaders, ownsDevice) {
   // Captured import functions must expire too, including during async drain.
   const session = {imports, finish};
   if (!ownsDevice) {
+    session.openRecording = (encoder,view) => {
+      requireOpen();
+      if (recording || framePointer || current.submitted || current.reads.size || canvas)
+        throw Error('WebGPU command batch is already in use');
+      if (!(encoder instanceof GPUCommandEncoder && view instanceof GPUTextureView))
+        throw TypeError('Expected a caller GPUCommandEncoder and GPUTextureView');
+      const scope = {id:allocateHandle(),encoder,view};
+      recording = scope;
+      // finish(false) revokes imports immediately but cannot destroy resources
+      // in an encoder the caller may still submit. Only the caller releases it.
+      const disposition = Promise.withResolvers();
+      track(disposition.promise);
+      function release(submitted) {
+        if (recording !== scope) throw Error('Caller recording is closed');
+        if (submitted && (scope.pass || scope.encoder)) throw Error('Caller render pass must be ended before submission');
+        if (scope.pass) scope.pass.end();
+        const completion = submitted ? queue.onSubmittedWorkDone() : Promise.resolve();
+        const batch = objects, owned = resources.splice(0);
+        objects = new Map([[deviceId,device]]);
+        current = newFrame();
+        recording = scope.encoder = scope.view = scope.pass = undefined;
+        const retired = completion.finally(() => {
+          for (const resource of owned) resource.destroy();
+          batch.clear();
+        });
+        disposition.resolve(retired);
+        return retired;
+      }
+      return {handle:scope.id, submitted:() => release(true), abandon:() => release(false)};
+    };
     session.borrow = resource => {
       requireOpen();
       if (!(resource instanceof GPUBuffer || resource instanceof GPUTextureView || resource instanceof GPUSampler))
@@ -469,4 +539,65 @@ async function graphicsSession(device, compiledShaders, ownsDevice) {
       if (ownsDevice) device.destroy();
     }
   }
+}
+
+// Instantiate the guest once. Each synchronous record() call grants fresh
+// capabilities for exactly one caller-opened pass and its registered inputs.
+export function createCallerPassRecorder(device) {
+  if (!(device instanceof GPUDevice)) throw TypeError('Expected a caller-owned GPUDevice');
+  let active;
+  function scope(id) {
+    if (!active || active.id !== Number(id)) throw Error('Invalid or expired caller pass');
+    return active;
+  }
+  function resource(batch, id, type) {
+    const object = batch.resources.get(Number(id));
+    if (!object) throw Error('Unregistered or expired caller pass resource');
+    if (!(object instanceof type)) throw TypeError('Expected a caller ' + type.name);
+    return object;
+  }
+  const multiDraw = 'chromium-experimental-multi-draw-indirect';
+  const available = pass => device.features.has(multiDraw) && typeof pass.multiDrawIndexedIndirect === 'function';
+  const imports = {
+    webgpu_active_has_multi_draw:{wasm:id => Number(available(scope(id).pass))},
+    webgpu_active_pipeline:{wasm:(id, pipeline) => {
+      const batch = scope(id);
+      batch.pass.setPipeline(resource(batch,pipeline,GPURenderPipeline));
+    }},
+    webgpu_active_group:{wasm:(id, index, group) => {
+      const batch = scope(id);
+      batch.pass.setBindGroup(index,resource(batch,group,GPUBindGroup));
+    }},
+    webgpu_active_index_buffer:{wasm:(id, buffer, format, offset, size) => {
+      const batch = scope(id);
+      batch.pass.setIndexBuffer(resource(batch,buffer,GPUBuffer),translate(['uint16','uint32'],format),integer(offset),integer(size));
+    }},
+    webgpu_active_multi_draw_indexed_indirect:{wasm:(id, args, offset, max, counts, countOffset) => {
+      const batch = scope(id);
+      if (!available(batch.pass)) throw Error('Caller device requires ' + multiDraw);
+      batch.pass.multiDrawIndexedIndirect(resource(batch,args,GPUBuffer),integer(offset),max,
+        resource(batch,counts,GPUBuffer),integer(countOffset));
+    }},
+    webgpu_active_execute_bundle:{wasm:(id, bundle) => {
+      const batch = scope(id);
+      batch.pass.executeBundles([resource(batch,bundle,GPURenderBundle)]);
+    }},
+  };
+  return {imports, record(pass, callback) {
+    if (active) throw Error('Caller pass recorder is already active');
+    if (!(pass instanceof GPURenderPassEncoder)) throw TypeError('Expected an active GPURenderPassEncoder');
+    const id = allocateHandle();
+    active = {id,pass,resources:new Map()};
+    try {
+      return callback(id, object => {
+        const batch = scope(id);
+        if (!(object instanceof GPUBuffer || object instanceof GPURenderPipeline ||
+              object instanceof GPUBindGroup || object instanceof GPURenderBundle))
+          throw TypeError('Expected a caller buffer, render pipeline, bind group or render bundle');
+        const handle = allocateHandle();
+        batch.resources.set(handle,object);
+        return handle;
+      });
+    } finally { active = undefined; }
+  }};
 }

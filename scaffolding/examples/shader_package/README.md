@@ -512,3 +512,201 @@ pushed and popped during the module creation call. Poll the pipeline request
 for its result. Device loss, drain failures and failed staging comparisons
 propagate from `finish`. The existing `openGraphics(compiledShaders)` entry
 continues to acquire, scope and destroy its own device.
+
+## Append a pass to an application's WebGPU encoder
+
+Open a same-realm session with `await openBorrowedGraphics(device, compiledShaders)`.
+Prepare shader modules, instantiate the Tower guest with the session imports,
+and register its external buffers, texture views and samplers with
+`session.borrow(resource)`. Use the same device for every object. The caller
+owns its validation scopes and checks WebGPU validation and device loss.
+
+Configure the canvas with a compatible base format and the sRGB format in
+`viewFormats`. The caller acquires the current texture, creates the sRGB view,
+and ends its producer pass before handing off. From acquisition through submit,
+keep the current texture live on the same rendering turn. The guest begins and
+ends one render pass synchronously. For the sample export below, `bindings`
+contains the index buffer, indirect buffer, LUT view, sampler and history
+view handles, in that order.
+
+```js
+const texture = context.getCurrentTexture();
+const view = texture.createView({format:'rgba8unorm-srgb'});
+const encoder = device.createCommandEncoder();
+recordProducer(encoder, view);
+const recording = session.openRecording(encoder, view);
+try {
+  guest.append_indexed(recording.handle, ...bindings, compactArenaOne, false);
+  recordCallerCopies(encoder, texture);
+  device.queue.submit([encoder.finish()]);
+} catch (error) {
+  // Discard the encoder and any command buffer made from it permanently.
+  await recording.abandon();
+  throw error;
+}
+await recording.submitted();
+```
+
+In Tower, `webgpu_recording_render(scope, load, store, clear_rgb)` accepts a
+`BrowserRecording*` and returns a `GpuRenderPass*`. Bind the pipeline and
+groups on that pass. Select the index buffer with
+`webgpu_render_index_buffer(pass, buffer, format, offset_bytes, size_bytes)`
+and issue each record with
+`webgpu_render_draw_indexed_indirect(pass, indirect, offset_bytes)`. Index
+format is `BrowserIndexFormat.Uint16` or `Uint32`. The caller supplies INDEX
+and INDIRECT usages and valid ranges. Each indirect record occupies 20 bytes.
+Call `gpu_end_render(pass)` before returning control to the caller.
+[Working guest and binding layout](../../tests/webgpu/caller_indexed.tower)
+
+Opening a recording claims the session's current batch and requires a closed
+provider frame. Ending the pass expires its handle. Call exactly one disposition
+method. After the actual queue submit, `submitted()` snapshots queue completion.
+On irrevocable discard, `abandon()` ends any still-open guest pass. Both methods
+expire batch-owned handles synchronously and return a promise for resource
+retirement. A new recording can open while an earlier submit drains. Registered
+borrows and resident pipeline handles retain their session lifetime. Keep
+external resources live through GPU completion. On cancellation start
+`session.finish(false)`, dispose the outstanding recording, then await finish.
+Finish revokes guest imports immediately and waits for every outstanding
+disposition. Acquisition, encoder finish and queue submission belong to the caller.
+
+To reproduce the 3×1 hardware check from the checkout root, build the guest
+and serve the browser inputs on loopback.
+
+```sh
+mkdir -p build/caller-recording/site/{playground/src,scaffolding/tests/webgpu}
+bootstrap/linux-x64/towerc scaffolding/tests/webgpu/caller_indexed.tower --jobs 1 \
+  --foundation scaffolding/foundation.tower --target wasm32-unknown-unknown \
+  -o build/caller-recording/site/caller.wasm
+cp playground/src/{graphics-imports,host-bytes}.mjs build/caller-recording/site/playground/src/
+cp scaffolding/tests/webgpu/{check_caller_indexed.mjs,caller_indexed.wgsl} build/caller-recording/site/scaffolding/tests/webgpu/
+node --test playground/tests/webgpu-resident-handles.test.mjs playground/tests/shader-grid.test.mjs
+python3 -m http.server 19762 --bind 127.0.0.1 --directory build/caller-recording/site
+```
+
+Open `http://127.0.0.1:19762/` in a hardware WebGPU browser and run the
+following in its console. The returned trace includes each observed index
+and indirect byte range, WebIDL receiver, post-submit completion, uniform
+destruction and mapped RGBA bytes. The compact pair executes on devices with
+`maxBufferSize >= 126641384`. Direct and Tower draws should both give opaque
+red, green and blue. The wrong-offset control should give red, red and blue.
+
+```js
+const {checkCallerIndexed} = await import('/scaffolding/tests/webgpu/check_caller_indexed.mjs');
+await checkCallerIndexed('/caller.wasm');
+```
+
+## Record into an application's active WebGPU pass
+
+Draw's postCommands is six 32-bit words. The ordinary indirect command starts
+at byte 0 and its count at byte 20. Word 3 is signed baseVertex. In compact
+arena 1, add 126641344 to each logical offset once. Both slices refer to one
+GPUBuffer. The three-pixel example above uses two independent five-word
+commands. Its second draw consumes another command. The six-word example
+below uses the application's accepted pipeline, parity-specific bindings and
+prebuilt bundle.
+
+Instantiate the guest once, before acquiring the current canvas texture.
+Use the device that created the application's encoder, pipeline, groups,
+buffers and bundles. The caller owns device feature requests and validation
+scopes. WebGPU validates device compatibility when it records and finishes
+commands. A foreign pipeline produces a GPUValidationError on the caller's
+device. The recorder accepts same-realm WebIDL objects.
+
+```js
+import {createCallerPassRecorder} from './playground/src/graphics-imports.mjs';
+
+const recorder = createCallerPassRecorder(device);
+const env = Object.fromEntries(Object.entries(recorder.imports).map(([key, entry]) => [key, entry.wasm]));
+const {instance} = await WebAssembly.instantiateStreaming(fetch('/post.wasm'), {env});
+const guest = instance.exports;
+guest.tower_main();
+```
+
+The caller opens and ends its producer and presentation passes. It chooses
+the attachment, label, clear value, store operation and profiling writes.
+Here the default clear is transparent black. The caller can use its existing
+descriptor including timestampWrites. The recorder only binds registered
+objects and issues draw commands on that active pass.
+
+```js
+const encoder = device.createCommandEncoder();
+recordGpuProducer(encoder, arena, base);
+const texture = context.getCurrentTexture();
+const view = texture.createView({format:'rgba8unorm-srgb'});
+const pass = encoder.beginRenderPass({label:'present',
+  colorAttachments:[{view,loadOp:'clear',storeOp:'store'}], ...profileWrites});
+try {
+  recorder.record(pass,(scope,borrow) => {
+    guest.present(scope,...[pipeline,material,histories[parity],index,arena].map(borrow),
+      BigInt(base),0n,guest.count_offset_bytes(),borrow(bundles[parity]));
+  });
+} finally {
+  pass.end();
+}
+// On an exception above the caller discards this encoder. On success:
+recordCallerCopies(encoder, texture);
+device.queue.submit([encoder.finish()]);
+const completed = device.queue.onSubmittedWorkDone();
+await completed;
+```
+
+- **Pass.** Each synchronous `record(pass, callback)` grants a fresh typed
+  `ActiveRenderPass*`. Returning or throwing revokes it and the registration
+  function immediately. Await before acquiring the pass or after ending it.
+  A nested call on the same recorder fails. The caller can finish its own
+  commands after the callback. In the earlier `openRecording(encoder,view)`
+  API the guest begins and ends the render pass.
+- **External resources.** `borrow(object)` grants a fresh handle valid in that
+  callback for a render pipeline, bind group, buffer or render bundle. Use a
+  new grant each frame. The application can retain and register the same WebGPU
+  objects again. Key cached bundles by their captured groups, index/indirect
+  buffers and physical command offset, including frame parity. On resize
+  remove the old generation from the cache and create replacements for the
+  new histories. A late guest call using an old handle fails even while the
+  previous submission drains.
+- **Completion.** The application owns every external resource and all
+  resources captured by groups or bundles. Keep the generation alive through
+  the last queue completion that uses it. On cancellation, return or throw
+  from the callback, end the pass, and either permanently discard the encoder
+  or track its actual submit. A discard releases that frame's claim immediately.
+  Earlier in-flight uses still require their own completion. The recorder
+  creates no GPU resources and schedules no queue work.
+
+`post_commands.tower` checks the **device-granted** experimental feature and
+the pass method. Its native branch calls
+`multiDrawIndexedIndirect(arena,base,1,arena,base+20)`. Its fallback calls
+`executeBundles([cached])` on the same pass. The application builds that bundle
+with the accepted pipeline, groups, index range and one
+`drawIndexedIndirect(arena,base)`. A live command with count zero leaves
+transparent clear under MDI and draws under this bundle. The caller maps the
+six-word diagnostic copy only after submission completes.
+[Tower recording policy](../../tests/webgpu/post_commands.tower) ·
+[Typed commands](../../library/graphics/providers/webgpu_active_pass.tower) ·
+[Caller, producer, cache and byte checks](../../tests/webgpu/check_post_commands.mjs)
+
+Run the public fixture from the checkout root with the documented Linux x64
+bootstrap and LLVM tools on PATH.
+
+```sh
+mkdir -p build/post_commands/site/{playground/src,scaffolding/tests/webgpu}
+bootstrap/linux-x64/towerc scaffolding/tests/webgpu/post_commands.tower --jobs 1 \
+  --foundation scaffolding/foundation.tower --target wasm32-unknown-unknown \
+  -o build/post_commands/site/post.wasm
+cp playground/src/{graphics-imports,host-bytes}.mjs build/post_commands/site/playground/src/
+cp scaffolding/tests/webgpu/{caller_indexed.wgsl,post_commands.wgsl,check_post_commands.mjs} build/post_commands/site/scaffolding/tests/webgpu/
+node --test playground/tests/{webgpu-active-pass,webgpu-resident-handles,shader-grid}.test.mjs
+python3 -m http.server 19872 --bind 127.0.0.1 --directory build/post_commands/site
+```
+
+Open the loopback site in a hardware WebGPU browser. For native MDI use a
+Chromium build and launch configuration that expose
+`chromium-experimental-multi-draw-indirect`. The test always opens a device
+without that grant and additionally requests it when advertised.
+The result includes granted features, driver identity, direct and guest
+command traces, mapped signed words, stored pixels and retirement records.
+
+```js
+const {checkPostCommands} = await import('/scaffolding/tests/webgpu/check_post_commands.mjs');
+await checkPostCommands('/post.wasm');
+```

@@ -32,6 +32,15 @@ struct BrowserFrame {
 
 enum BrowserLoad: u32 { Clear, Load }
 enum BrowserStore: u32 { Store, Discard }
+// One pass on the encoder and attachment supplied by the caller. Only the
+// caller may finish or submit the encoder. End the pass before returning.
+struct BrowserRecording {}
+enum BrowserIndexFormat: u32 { Uint16, Uint32 }
+extern fn webgpu_recording_render(scope: BrowserRecording*, load: BrowserLoad, store: BrowserStore,
+    clear_rgb: u32): GpuRenderPass*;
+extern fn webgpu_render_index_buffer(pass: GpuRenderPass*, buffer: GpuBuffer*, format: BrowserIndexFormat,
+    offset_bytes: u64, size_bytes: u64): void;
+extern fn webgpu_render_draw_indexed_indirect(pass: GpuRenderPass*, buffer: GpuBuffer*, offset_bytes: u64): void;
 var BrowserCopySource: u32 = 1;
 var BrowserCopyDestination: u32 = 2;
 var BrowserRenderAttachment: u32 = 16;

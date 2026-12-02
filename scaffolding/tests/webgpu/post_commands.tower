@@ -1,0 +1,21 @@
+import tower;
+import library.graphics.indexed_indirect;
+import library.graphics.providers.webgpu_active_pass as active;
+
+// Each logical slice belongs to the same physical arena. The caller supplies
+// the physical origin once. A cached bundle already contains its args offset.
+export fn present(pass: active.ActiveRenderPass*, pipeline: active.PassPipeline*, material: active.PassGroup*,
+    history: active.PassGroup*, index: active.PassBuffer*, arena: active.PassBuffer*, base: u64,
+    args_offset: u64, count_offset: u64, cached: active.RenderBundle*): void {
+    if active.webgpu_active_has_multi_draw(pass) {
+        active.webgpu_active_pipeline(pass,pipeline);
+        active.webgpu_active_group(pass,0,material);
+        active.webgpu_active_group(pass,1,history);
+        active.webgpu_active_index_buffer(pass,index,active.IndexFormat.Uint16,0,convert(u64,3 * sizeof(u16)));
+        active.webgpu_active_multi_draw_indexed_indirect(pass,arena,base + args_offset,1,arena,base + count_offset);
+    } else {
+        active.webgpu_active_execute_bundle(pass,cached);
+    }
+}
+
+export fn count_offset_bytes(): u64 { return convert(u64,sizeof(IndexedIndirectArguments)); }
