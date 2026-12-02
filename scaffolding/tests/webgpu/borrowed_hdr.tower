@@ -1,0 +1,121 @@
+import tower;
+import library.testing;
+import library.graphics.gpu;
+import library.graphics.gpu_readback;
+import library.graphics.providers.webgpu_browser as browser;
+import library.graphics.webgpu.memory_shader;
+import library.graphics.graphics_shader_input;
+import library.graphics.shader_package;
+import library.graphics.word_grid;
+
+// WebIDL inputs selected by the Tower consumer. Coordinates address a
+// quarter texel in X/Z and three quarters in Y at explicit mip zero.
+var vertex_code = "@vertex fn main(@builtin(vertex_index) i:u32) -> @builtin(position) vec4f { let v=array(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3)); return vec4f(v[i],0,1); }";
+var fragment_code = "@group(0) @binding(30) var<uniform> base:vec4f; @group(0) @binding(298) var lut:texture_3d<f32>; @group(0) @binding(806) var filter_lut:sampler; @fragment fn main(@builtin(position) p:vec4f)->@location(0) vec4f { let uvw=base.xyz+vec3f(floor(p.xy),0)/32; return vec4f(textureSampleLevel(lut,filter_lut,uvw,0).rgb-vec3f(1),1); }";
+var slot: BrowserPipelineSlot;
+var frame: GpuFrame*;
+var message: u8[1024];
+var edge: usize = 32;
+var channels: usize = 4;
+var volume: u16[32 * 32 * 32 * 4];
+var params: f32[32];
+var output: u8[2 * 2 * 4];
+
+fn stage(code: u8*, kind: WordShaderStage): GpuGraphicsShaderInput {
+    var size: usize = 0;
+    while code[size] != 0 { size++; }
+    return {data: code, capacity: size, size: size, format: ShaderArtifact.BrowserWgsl,
+        stage: kind, device_entry: "main", ..default};
+}
+
+// Binary16 numbers in [1,2) have exponent 15 and ten fraction bits.
+fn fraction(x: usize, y: usize, z: usize, channel: usize): usize {
+    if channel == 0 { return ((x + 2*y + 5*z) % 16) * 64; }
+    if channel == 1 { return ((3*x + 7*y + z) % 32) * 32; }
+    if channel == 2 { return ((3*x + y + 2*z) % 8) * 128; }
+    return 0;
+}
+export fn hdr_volume(): u16* {
+    for (var z: usize = 0; z < edge; z++) {
+        for (var y: usize = 0; y < edge; y++) {
+            for (var x: usize = 0; x < edge; x++) {
+                var start = channels * ((z * edge + y) * edge + x);
+                for (var c: usize = 0; c < channels; c++) {
+                    volume[start+c] = convert(u16, 15360 + fraction(x,y,z,c));
+                }
+            }
+        }
+    }
+    return &volume[0];
+}
+export fn hdr_volume_bytes(): usize { return sizeof(decltype(volume)); }
+export fn hdr_params(edited: bool): f32* {
+    params[0] = 4.75 / 32.0;
+    params[1] = 9.25 / 32.0;
+    params[2] = (edited ? 15.75 : 12.75) / 32.0;
+    return &params[0];
+}
+
+// Integer oracle. Contributions from eight neighbours have denominator 64.
+// The nearest sample picks low X, high Y, low Z for these coordinates.
+export fn hdr_expected(edited: bool, linear: bool): u8* {
+    var z: usize = edited ? 15 : 12;
+    for (var y: usize = 0; y < 2; y++) {
+        for (var x: usize = 0; x < 2; x++) {
+            var start = channels * (2*y+x);
+            for (var c: usize = 0; c < 3; c++) {
+                var sum = 64 * fraction(4+x,9+y,z,c);
+                if linear {
+                    sum = 0;
+                    for (var i: usize = 0; i < 8; i++) {
+                        var dx = i % 2; var dy = (i / 2) % 2; var dz = i / 4;
+                        var weight: usize = (dx == 0 ? 3 : 1) * (dy == 0 ? 1 : 3) * (dz == 0 ? 3 : 1);
+                        sum += weight * fraction(4+x+dx,8+y+dy,z+dz,c);
+                    }
+                }
+                output[start+c] = convert(u8, (sum * 255 + 32768) / 65536);
+            }
+            output[start+3] = 255;
+        }
+    }
+    return &output[0];
+}
+fn begin(): GpuFrame* { return gpu_begin_frame(2,2,GpuRgba8Unorm); }
+
+export fn hdr_begin(reject: bool): void {
+    frame = begin();
+    var vertex = stage(vertex_code, WordShaderStage.Vertex);
+    var fragment = stage(reject ? "@" : fragment_code, WordShaderStage.Fragment);
+    assert(browser_request_replacement(&slot, frame, &vertex, &fragment, GpuTriangleList, null, 0) == null);
+}
+export fn hdr_poll(): BrowserPipelineStatus {
+    return browser_finish_replacement(&slot, &message[0], sizeof(decltype(message)));
+}
+export fn hdr_message(): u8* { return &message[0]; }
+
+export fn hdr_draw(uniform: GpuBuffer*, lut: browser.BrowserView*, filtering: browser.BrowserSampler*): void {
+    if frame == null { frame = begin(); }
+    var entries: browser.BrowserGroupEntry[3] = {
+        {binding: 30, buffer: uniform, size: convert(u64, sizeof(decltype(params))), ..default},
+        {binding: 298, view: lut, ..default}, {binding: 806, sampler: filtering, ..default}
+    };
+    var device = browser.browser_frame(frame).device;
+    var layout = browser.webgpu_render_layout(slot.active, 0);
+    var group = browser.webgpu_device_group_entries(device,layout,&entries[0],sizeof(decltype(entries))/sizeof(browser.BrowserGroupEntry));
+    var pass = gpu_begin_render(frame,0);
+    gpu_set_render_pipeline(pass,slot.active);
+    browser.webgpu_render_group(pass,0,group);
+    gpu_draw(pass,3,1,0,0);
+    gpu_end_render(pass);
+
+    // An ordinary frame-owned staging read in the same submission.
+    var marker: u32 = 197;
+    var size = sizeof(u32);
+    var src = gpu_buffer(frame,GpuCopySource,size,bits(void*,&marker));
+    var dst = gpu_buffer(frame,GpuCopyDestination | GpuMapRead,size,null);
+    gpu_copy_buffer(frame,src,0,dst,0,convert(u64,size));
+    gpu_expect_bytes(frame,dst,0,bits(void*,&marker),size);
+    gpu_present(frame);
+    frame = null;
+}
+export fn hdr_close(): void { browser_dispose_pipeline_slot(&slot); }
