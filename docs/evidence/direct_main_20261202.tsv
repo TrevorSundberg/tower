@@ -1,6 +1,6 @@
 pr	original_head	state	first_containing_main_commit	title
 1	e2f1d9acb9918cb336f806270820c00cea62df51	integrated	e0aef128411a4b70d2741a0135457d357212a9b4	Verify Jenkins on an unchanged source tree
-2	59038bbc84eae17a23f9be96fbfb84954c43f30d	pending		Record the AArch64 selector, shared helper and x86 packaging checks
+2	59038bbc84eae17a23f9be96fbfb84954c43f30d	integrated	d546f53104a2dcf2b019dc1f31d97ee7c32aa32b	Record the AArch64 selector, shared helper and x86 packaging checks
 3	e2e7d703d7e03b78598070f6af5fd919a04ddb6d	integrated	94fe6cd90d0f790f11728ba3fdd2049df161bf44	Record desktop readbacks, shader invalidation, lifetimes and instrumented controls
 4	01178ab3a0b288f016748bc242460994a1ced75b	integrated	1640fd344e0f74cfd6cf99cf3476efcd12af4c2f	Interleave the full browser queue across device profiles
 5	35d4a2e4aaf898f941902c531dca72f536af0fd7	integrated	60062d8ad7579df3812c7842ce7e19c352b8db46	Docs/journal only for ad6f024e-d923-47b1-8ae8-856f99ccb8b8: four WGSL stages matched at locations 0 and 15; frozen stage b08e7bee held for Chromium qualification
@@ -34,7 +34,7 @@ pr	original_head	state	first_containing_main_commit	title
 33	ef8cc2fbcbc7b9578ce930b7f8e45187ad211dd2	integrated	997e52ecc022a0cc66d8df9778ae20a24b367bdb	Lower exact integer-to-float conversions on GNU x64 and Wasm32
 34	93e4913ccc11c2fb09ec5fbba07c0406e0c5e656	integrated	34b39536df6f00c6bd35a8610a80e0509830acf3	Qualify imported shader stages through the stock Perspective triangle editor
 35	7c8411cb8bc8ecd0f46b0a08c2c2b5e8e30f30d6	integrated	9b5c65419846c30897e312b4746db429744f04de	Link the imported nine-word compute kernel into the static arm64 Metal example
-36	546f2c3ec87a58c88b40ba43a6f3abb51f500527	pending		Borrow the selected Arm object from a read-only Linux load segment
+36	546f2c3ec87a58c88b40ba43a6f3abb51f500527	integrated	d546f53104a2dcf2b019dc1f31d97ee7c32aa32b	Borrow the selected Arm object from a read-only Linux load segment
 37	a92bb9049cbb0c442b513fe55725cc6d5f71fd36	integrated	f3d1e48e6b71032be04976afb240ed629dbc0f7a	Record the matched Linux release handoff and failure controls
 38	bae693a7656a50da33b869aa6acfa20f68c81db7	integrated	87ac9fddf2d8c431641e5979969339183a0b3566	Record linked compute stage identity, fenced guard checks and host controls
 39	4a96f318eec4fac1965dc9dfe10c010a8bc4dcd4	integrated	0047fa9986ef5fa5ebb13c14f886c2744d44d81d	Record Linux indexed Metal admission and relocatable package checks
@@ -123,4 +123,4 @@ pr	original_head	state	first_containing_main_commit	title
 122	17c3ed55d33695d3053830888d6c033dbe1c4fe5	pending		Publish the qualified ALLOCATE Linux compiler and device replay receipts
 123	10fb06acad57987db2f9fdd165c1ec3fab6b1a16	integrated	801a1cfd18e5f65055f2efc19b291b8d137da215	Record the paired Foundation profile and threaded Node suite regression
 124	a9e2b14fb98ec94fdb05fc635b4819af90a54095	integrated	3596d7587f0cca8d4259a8d511e3e2e1ecabff46	Run device-independent browser oracles once across the release matrix
-125	7df30bbab2ca021d3e5fb832a3df5a0bf1cb8187	pending		Qualify resident Vulkan array mip edits, fenced readbacks and incremental builds
+125	7df30bbab2ca021d3e5fb832a3df5a0bf1cb8187	integrated	c5f53414a1410b5b742502d8d7d07259ec45ccc0	Qualify resident Vulkan array mip edits, fenced readbacks and incremental builds

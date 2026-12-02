@@ -191461,3 +191461,5 @@ had median elapsed 18.70 and 13.47 ms including the timing wrapper. Those
 conditional times exclude startup failures. The generated-C UBSan route
 refused the packager's external name at emission. The Tower LLVM
 instrumenter supports address and thread modes.
+
+PR 125's array-mip Vulkan request reached the publication line at c5f53414a14. Its eight-path candidate preserves the selector workgroup dimensions and the existing script and shader partitions. PRs 2 and 36 reached d546f53104a with the native AArch64 object selector and the x86-64 reader's lifetime-bounded, read-only ELF mapping. Checked the combined head against the native fixture tree, checked-symbol reachability, partition and lowering signatures, driver call order, and journal preservation. These checks inspect the actual combined source; no new hardware or browser measurement was performed on the control host.
