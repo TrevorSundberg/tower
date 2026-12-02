@@ -1,0 +1,83 @@
+# Checked workgroup image neighborhood
+
+Import an exported Tower function through a selector such as `select.tower`. For the 2D image profile the positional parameters are global XYZ, local XYZ, workgroup XYZ, and the local invocation index (ten `u32` scalars), followed by `SampledFloat2D*`, `WriteRgba32Float2D*`, and a pointer to the source-declared tile record. The result is `void`. The two binding attributes select the descriptor coordinates. The fixture binds two disjoint, equally sized 2D views at group 0, bindings 0 and 1. The source supports level-zero integer-coordinate loads, and the rgba32float destination supports extent queries and stores. The host retains both views until completion.
+
+The tile record contains one fixed array of `Texel4`. Its size comes from the checked field declaration, up to 16 KiB. The foreign declaration `tower_workgroup_barrier_v1` takes that same nominal tile pointer. Each invocation has its own scalar and texel locals. All invocations in one group share the tile. The shader author owns index bounds and synchronization of conflicting accesses. The selector and device targets use the existing checked Foundation program and resource binding protocol.
+
+The entry in `neighborhood.tower` dispatches 8×8×1 lanes. Lane i fills texel i, and lanes 0–35 fill i+64. Every lane passes the barrier before checking the destination extent. A negative red component selects a second bounded fetch at x=0 on the same row. The 3×3 selection starts at the center, visits all nine positions row-major and replaces on strictly greater depth (alpha). The result carries the selected texel's original color.
+
+The compiler accepts nested structured conditionals with unconditional barriers outside them. A conditional exit prevents any subsequent barrier. Loops, breaks and nonlocal jumps are outside this profile. Bounds on image coordinates and on subscripts are explicit in the shader. Both device views must have the same nonzero extent for this entry.
+
+## Compile the checked example from this checkout
+
+The [Linux x86-64 compiler kit](../../../../distributions/tower-halo-0fc04d68-linux-x64.tar.gz) contains the compiler and resource tree built from `0fc04d686e68c67f10a2ffbcefd1b059f754808b`. From the repository root, set `SDK` to a Vulkan SDK containing SPIRV-Tools. These commands check the stock shader, comparison edit, resized workgroup storage, barrier diagnostics and preservation of the last successful output.
+
+```bash
+set -euo pipefail
+kit=$(mktemp -d)
+out=$(mktemp -d)
+sha256sum --check <<'HASH'
+a53801c28a5b2a266ce8d2e99233a4904319dedb8a4fb9fc2db5b2a95393fd4e  distributions/tower-halo-0fc04d68-linux-x64.tar.gz
+HASH
+tar -xzf distributions/tower-halo-0fc04d68-linux-x64.tar.gz -C "$kit"
+(cd "$kit" && sha256sum --quiet --check SHA256SUMS)
+TOWERC="$kit/towerc" TOWER_SHADER_RESOURCES="$kit/share/tower" \
+    bash scaffolding/examples/shader_compute/temporal_halo/check.sh "$out"
+```
+
+## Rebuild the pinned compiler and reproduce device checks
+
+The [source bundle](../../../../distributions/tower-halo-0fc04d68-source.bundle) supplies the exact Git objects for the kit. Its three prerequisite commits are in Tower main. In a full clone of main, the following commands open the compiler and its matching device harness.
+
+```bash
+set -euo pipefail
+sha256sum --check <<'HASH'
+e0e73f0aee5167a71778edb99b13361ea486329c65fa4be2d87f1616baf8f715  distributions/tower-halo-0fc04d68-source.bundle
+HASH
+git bundle verify distributions/tower-halo-0fc04d68-source.bundle
+git fetch ./distributions/tower-halo-0fc04d68-source.bundle refs/kinmen/verified-halo/compiler
+test "$(git rev-parse FETCH_HEAD)" = 0fc04d686e68c67f10a2ffbcefd1b059f754808b
+source_tree=$(mktemp -d)
+git worktree add --detach "$source_tree" FETCH_HEAD
+cd "$source_tree"
+```
+
+From the repository root on Linux x86-64, use the repository LLVM 19 build environment, a Vulkan SDK containing SPIRV-Tools, and the hardware-capable Chromium/Playwright setup used by the grading example. Set `SDK` to the SDK root and select the intended Vulkan ICD. The following commands build from the checked-in bootstrap and run the complete bounded comparison.
+
+```bash
+set -euo pipefail
+out=$(mktemp -d)
+S=$PWD/scaffolding
+f=$S/examples/shader_compute/temporal_halo
+bash playground/scripts/build_linux_x64.sh "$out/compiler"
+export TOWERC="$out/compiler/towerc"
+bash "$f/check.sh" "$out/site"
+for name in oracle draw_packet vulkan; do
+    opts=()
+    if [[ $name == vulkan ]]; then opts+=(--link "$SDK/lib/libvulkan.so.1"); fi
+    "$TOWERC" "$f/$name.tower" --target x86_64-pc-linux-gnu --jobs 1 \
+        --foundation "$S/foundation.tower" --cc "${TOWER_LLVM_ROOT:-/usr/lib/llvm-19}/bin/clang" \
+        --sysroot "${TOWER_SYSROOT:-/}" "${opts[@]}" -o "$out/site/$name"
+done
+(cd "$out/site" && bash "$f/packets.sh" && VK_LAYER_PATH="$SDK/share/vulkan/explicit_layer.d" bash "$f/native.sh")
+cp "$f/webgpu.mjs" "$out/site/"
+touch "$out/site/index.html"
+python3 -m http.server 19862 --bind 127.0.0.1 --directory "$out/site" > "$out/http.log" 2>&1 &
+server=$!
+trap 'kill "$server"; wait "$server" || true' EXIT
+node "$S/examples/shader_package/grading/browser_check.mjs" http://127.0.0.1:19862/ "$out/webgpu.json"
+```
+
+The 13×11 fixture dispatches four groups. Before the edit, (2,2) keeps its tied center and (1,2) selects (1,1), the first of two tied noncenter maxima. At (7,7), the winning color comes from texel (0,8) through the optical branch at halo slot 99. The CPU computes the result directly over source coordinates, independently of the device tile layout. Both transports compare all four layers, including the complete source and two guard layers. WebGPU removes only row-pitch padding. Editing all nine comparisons to accept equal depth changes the expected packet.
+
+| 13×11 artifact | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Upload | 9,152 | `2efb37dd01a3ec2277dab2711b3a20844f25473939fa0d7f18f533dbf3f8b01b` |
+| CPU, Vulkan and WebGPU, strict greater | 9,152 | `b7e6a1fcf4bb6202fc6515322ebe87f8a70344c01888369168422683960376b0` |
+| CPU, Vulkan and WebGPU, greater or equal | 9,152 | `d594a422a197ca2c892643955fa48e6bba0f4dc3274c8929f67837f76a668927` |
+| Stock SPIR-V | 7,420 | `81f6c8e6cf4a21edee3a27e1b3309fb71cd9c0d3ffe184ca86020d123e51b038` |
+| Stock WGSL | 6,387 | `3bad69156b8facf5dffd822425e69d65ffce148a255f05aeb2c858b5985010f8` |
+
+The other 15 dispatches use the reviewed reference bytes in the neighboring `temporal_neighborhood` directory. The fixture reads image samples from the tile centers, tags blue with the source index and obtains every expected winning index from the recorded motion stream. Each adapter checks all 990 indices and both guard layers. This comparison covers the neighborhood selection in the five recorded extents. Draw owns full temporal rendering and its Intel baseline.
+
+The offline controls validate both modules, change the tile extent to 107 while retaining the same workgroup, and pass an invocation-private `Texel4` through the same load and arithmetic protocol. The resized WGSL also runs on the browser device. Both compilers refuse a lane-dependent barrier, an exit that bypasses it and a loop containing a break. After each refusal the preceding module and manifest compare byte-for-byte, and restoring the source reproduces the original pair.

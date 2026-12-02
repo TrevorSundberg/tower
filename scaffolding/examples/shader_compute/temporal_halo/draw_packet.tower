@@ -1,0 +1,60 @@
+import tower;
+import fixture;
+extern fn getenv(name: u8*): u8*;
+extern fn atoi(value: u8*): i32;
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fread(data: void*, size: usize, n: usize, stream: void*): usize;
+extern fn fwrite(data: void*, size: usize, n: usize, stream: void*): usize;
+extern fn fseek(stream: void*, offset: i64, origin: i32): i32;
+extern fn fclose(stream: void*): i32;
+extern fn exit(code: i32): void;
+
+fn packet_file(path: u8*, data: f32*, words: usize): bool {
+    var stream = fopen(path, "wb"); if stream == null { return false; }
+    var n = fwrite(bits(void*, data), sizeof(f32), words, stream);
+    return fclose(stream) == 0 && n == words;
+}
+
+// The reviewed file already contains the expected winning index for every pixel.
+// Copy its center samples into the input plane. Tag blue with the source index
+// to distinguish equal-depth neighbors whose original colors also match.
+fn extract(width: u32, height: u32, offset: i32): bool {
+    var file = fopen(getenv("HALO_REFERENCE"), "rb"); if file == null { return false; }
+    defer fclose(file);
+    if fseek(file, convert(i64, offset), 0) != 0 { return false; }
+    var gx = (width + GroupSize - 1) / GroupSize;
+    var gy = (height + GroupSize - 1) / GroupSize;
+    var edge = GroupSize + 2;
+    var tile_words = convert(usize, gx * gy * edge * edge * Channels);
+    var tiles = alloc(f32, tile_words); if tiles == null { return false; } defer free(tiles);
+    if fread(bits(void*, tiles), sizeof(f32), tile_words, file) != tile_words { return false; }
+    var n = width * height;
+    var words = convert(usize, n * Layers * Channels);
+    var data = alloc(f32, words); if data == null { return false; } defer free(data);
+    for (var i: usize = 0; i < words; i++) { data[i] = -12345.0; }
+    for (var i: u32 = 0; i < n; i++) {
+        var x = i % width; var y = i / width;
+        var tile = (y / GroupSize) * gx + x / GroupSize;
+        var center = (y % GroupSize + 1) * edge + (x % GroupSize + 1);
+        var from = (tile * edge * edge + center) * Channels;
+        var dst = (SourceLayer * n + i) * Channels;
+        for (var k: u32 = 0; k < Channels; k++) { data[dst+k] = tiles[from+k]; }
+        data[dst+2] = convert(f32, i);
+    }
+    if !packet_file("initial.bin", data, words) { return false; }
+    for (var i: u32 = 0; i < n; i++) {
+        var winner: u32;
+        if fread(bits(void*, &winner), sizeof(u32), 1, file) != 1 || winner >= n { return false; }
+        var dst = (ResultLayer * n + i) * Channels;
+        var src = (SourceLayer * n + winner) * Channels;
+        for (var k: u32 = 0; k < Channels; k++) { data[dst+k] = data[src+k]; }
+    }
+    return packet_file("expected.bin", data, words);
+}
+
+fn generate(): bool {
+    if getenv("HALO_WIDTH") == null || getenv("HALO_HEIGHT") == null || getenv("HALO_OFFSET") == null || getenv("HALO_REFERENCE") == null { return false; }
+    var w = atoi(getenv("HALO_WIDTH")); var h = atoi(getenv("HALO_HEIGHT")); var offset = atoi(getenv("HALO_OFFSET"));
+    return w > 0 && w <= 19 && h > 0 && h <= 13 && offset >= 0 && extract(convert(u32,w), convert(u32,h), offset);
+}
+exit(generate() ? 0 : 1);

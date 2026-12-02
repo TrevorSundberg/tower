@@ -1,0 +1,54 @@
+import tower;
+import library.graphics.array_image;
+import library.graphics.plane_image;
+import library.graphics.storage_image;
+
+var GroupEdge: u32 = 8;
+var HaloEdge: u32 = GroupEdge + 2;
+var GroupLanes: u32 = GroupEdge * GroupEdge;
+var TileCount: u32 = HaloEdge * HaloEdge;
+struct Halo { texels: Texel4[TileCount]; }
+extern fn tower_workgroup_barrier_v1(tile: Halo*): void;
+
+[image_binding(0, 0)]
+[storage_image_binding(0, 1)]
+export fn neighborhood(x: u32, y: u32, z: u32, lx: u32, ly: u32, lz: u32,
+    gx: u32, gy: u32, gz: u32, lane: u32, source: SampledFloat2D*, destination: WriteRgba32Float2D*, tile: Halo*): void {
+    var width = plane_extent(destination, 0);
+    var height = plane_extent(destination, 1);
+    // Add the halo offset before subtracting one so the left and top borders saturate.
+    var sx = gx * GroupEdge + lane % HaloEdge;
+    var sy = gy * GroupEdge + lane / HaloEdge;
+    if sx > 0 { sx = sx - 1; }
+    if sy > 0 { sy = sy - 1; }
+    if sx >= width { sx = width - 1; }
+    if sy >= height { sy = height - 1; }
+    plane_load_zero(source, sx, sy, &tile.texels[lane]);
+    if tile.texels[lane].r < 0.0 { plane_load_zero(source, 0, sy, &tile.texels[lane]); }
+    var second = lane + GroupLanes;
+    if second < TileCount {
+        var hx = gx * GroupEdge + second % HaloEdge;
+        var hy = gy * GroupEdge + second / HaloEdge;
+        if hx > 0 { hx = hx - 1; }
+        if hy > 0 { hy = hy - 1; }
+        if hx >= width { hx = width - 1; }
+        if hy >= height { hy = height - 1; }
+        plane_load_zero(source, hx, hy, &tile.texels[second]);
+        if tile.texels[second].r < 0.0 { plane_load_zero(source, 0, hy, &tile.texels[second]); }
+    }
+    tower_workgroup_barrier_v1(tile);
+    if x >= width { return; }
+    if y >= height { return; }
+    var top = ly * HaloEdge + lx;
+    var best = top + HaloEdge + 1;
+    if tile.texels[top].a > tile.texels[best].a { best = top; }
+    if tile.texels[top + 1].a > tile.texels[best].a { best = top + 1; }
+    if tile.texels[top + 2].a > tile.texels[best].a { best = top + 2; }
+    if tile.texels[top + HaloEdge].a > tile.texels[best].a { best = top + HaloEdge; }
+    if tile.texels[top + HaloEdge + 1].a > tile.texels[best].a { best = top + HaloEdge + 1; }
+    if tile.texels[top + HaloEdge + 2].a > tile.texels[best].a { best = top + HaloEdge + 2; }
+    if tile.texels[top + 2 * HaloEdge].a > tile.texels[best].a { best = top + 2 * HaloEdge; }
+    if tile.texels[top + 2 * HaloEdge + 1].a > tile.texels[best].a { best = top + 2 * HaloEdge + 1; }
+    if tile.texels[top + 2 * HaloEdge + 2].a > tile.texels[best].a { best = top + 2 * HaloEdge + 2; }
+    plane_store(destination, x, y, &tile.texels[best]);
+}

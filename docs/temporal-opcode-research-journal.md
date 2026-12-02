@@ -188883,3 +188883,395 @@ The deployed-format stock package contained the checked-in provider (`ad9a3fbb6a
 **Warm Execute.** Host 2's Intel Core Ultra 9 285K had 24 logical CPUs and an 11.52-CPU quota. The idle-host locks covered one browser process tree at a time on CPUs 0–7. The timing control packaged the two PR 110 provider/host files against the same reconciled compiler and stock app. It had its own regenerated cache receipts. Eight fresh-browser blocks in ABBA/BAAB order each checked all three 8,192-byte backend frames and one completion before four warm clicks. Every warm click checked the displayed pixels. The median across 16 warm clicks per arm was 429.23 ms for the PR 110 files and 457.50 ms for the combined files, a 28.27 ms increase (6.6%). The four block medians were 443.79/421.07/444.57/425.50 and 486.38/438.58/457.04/457.50 ms respectively. Median whole-block wall/CPU/max RSS were 5.745 s/2.555 s/167,724 KiB and 6.245 s/2.655 s/172,330 KiB. Both arms recorded zero stock shader recompiles. These timings include guest compilation and browser presentation. They do not isolate a GPU operation. The comparison preceded the final main reconciliation, which left the worker bundles, installed provider, stock receipt and compiled assets byte-identical. Only saved script timing fields and their manifest digest changed between the two package builds.
 
 **Package identity.** The final local deployment manifest was `46e0aabc089f7082ab6d26b249aca5ef5babb10cea56267e193a0c32de81ad42`. A locally normalized archive of the checked distribution was 97,360,853 bytes, SHA-256 `e72b436433837ad99756ab0817e7a592e7f8720c84764c081775d97f941e824d`. The Jenkins publishing job supplies its own revision-bound archive receipt. The last observed live receipt during qualification identified `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90`, archive `93b341039b3f701c9e3acb82ffd7f37b17d5b8277ddc7fd8f5b05696e74731d2`. The assignment packet retains the normalized archive recipe, byte comparisons, host measurements, public gate and hosted receipt. [Published build receipt](https://tower-lang.org/kinmen-build.json)
+
+#### Workgroup storage and barrier ordering for Draw's temporal tile
+
+Rendering checked both deployed temporal shaders at Draw `06ea8951355614a640dbd156e695d18447255e31`. The release stamp matched before and after fetching the two files. The ordinary WGSL is 22,342 bytes, SHA-256 `212082d6ea050c40970c0b118962a0b8d823d1614e97b9f5841e5302b68125a8`. The compact WGSL is 22,944 bytes, SHA-256 `9b82406fd80dd11e9d81b9b47a99444973dfb0b0f85ee4a26df5a0cb5014df7f`. Both declare 100 workgroup vec4<f32> elements and an 8×8×1 group. The entry receives global invocation ID, local invocation index, workgroup ID and local invocation ID. [Ordinary shader](https://kinmenkill.com/game/shaders/taa.comp.wgsl) · [Compact shader](https://kinmenkill.com/game/compact/shaders/taa.comp.wgsl)
+
+Each lane fills its own tile entry. Lanes 0 through 35 fill a second entry 64 positions later. The shader clamps source coordinates to the image extent. The optical effect can change the stored depth via a conditional texture read and explicit-LOD sample. All lanes finish the fill loop and meet at the one explicit workgroupBarrier() before any lane can exit for an out-of-extent output coordinate. The 3×3 search initializes from center and replaces the selected position only on strictly greater reversed depth in row-major order. A center tied for maximum stays selected. If the center is lower and two neighbors tie for the maximum, the first of those neighbors wins. Draw reports one native SPIR-V OpControlBarrier with execution/memory scope 2/2 and semantics 264. It also observed a separate workgroup-zeroing synchronization in Naga's translated module. Rendering inspected the two WGSL texts. Draw owns the full device baseline and the tile/color/selection fixture at its `3ae3f92c` review pin, which the public commit API returned as HTTP 404 at review.
+
+At Tower PR 102 (`130846fb`) and the combined compiler at PR 108 (`7f50e863`), workgroup tile admission requires one u32 array whose length equals local X times Y. The 8×8 group therefore gets 64 words (256 bytes). Its checked entry exposes a word and local lane index. The array-image compute profile separately exposes global XYZ and its two image parameters. The tile statement checker rejects an if even when it ends before the barrier. [Tile contract](https://github.com/TrevorSundberg/tower/blob/130846fb422cc8867c8b6466fddb3a5b96ae9712/scaffolding/examples/shader_compute/tile/README.md) · [Checked emitter](https://github.com/TrevorSundberg/tower/blob/7f50e863378779ef2daba200c454c758dcd44c5c/scaffolding/backend/spirv_compute.tower#L1284)
+
+The manager tested the following source as reconverged.tower on the pinned Linux x86-64 kit. For each target the compiler returned 1 at line 4 with `workgroup tile requires straight-line control flow` and wrote no module. An initial probe named fill hit a reserved Foundation name before shader checking. The corrected input hashes to `a2382a895666c31280911edb07f32a86946d666e53c3c833e6b9c48d7db26bdd`. The compiler executable hashes to `864ea700d6aaffa5c27eeafe5f216be2577baefb1a6f6397921c8419821d5132`. Use the kit's README target and resource arguments, replacing the selector input and --symbol option with `reconverged.tower --entry temporal_halo_probe --shader-asset tile` and retaining `--emit shader --shader-stage compute --workgroup-size 8x8x1 --jobs 1`. This check concerns compiler admission and carries no new runtime or performance claim. [Linux compiler kit](https://github.com/TrevorSundberg/tower/tree/710e88d9c80643eade9d6fdd568c409e47b7e891/distributions)
+
+```tower
+import tower;
+import library.graphics.workgroup_tile;
+
+export fn temporal_halo_probe(word: u32, lane: u32, tile: WorkgroupTile*): u32 {
+    var value = word;
+    if lane < 36 {
+        value = word ^ 1;
+    }
+    tile.words[lane] = value;
+    tower_workgroup_barrier_v1(tile);
+    return tile.words[lane ^ 1];
+}
+```
+
+Rendering job `19ab452f-5d15-5e32-ae0b-5c662168e4f7` is queued to admit the 1,600-byte tile, invocation inputs, sampled/storage textures and a barrier after reconverging conditional work. The candidate fixture should include odd extents, halo entry 99, center and noncenter ties, and a negative path that exits before the barrier. Record the bytes after device completion on both targets and distinguish application barriers from backend initialization. The existing 64-word evidence remains with PR 102 and its Playground job df59fce3. Draw retains the full temporal renderer and its physical comparison.
+
+#### Intel reference for the 100-texel temporal tile
+
+Draw peer report `74b8d3db-36eb-4f39-b180-f9a982304866` identifies its production-reference fixture and device receipt at `6ba31113d7f2595e0a0061d24baade2f478d4a89`. Draw compared the shipping temporal WGSL against an independently CPU-compiled Tower neighborhood implementation. The device was Intel Xe LPG `8086:7d67`, driver `32.0.101.9175`, using Chrome 158 and D3D12. The cases include partial workgroups, tied reversed depths and varying reversed depths. Draw reports that its diagnostic kept the full stock resolve and indirect commands. [Draw PR 34](https://github.com/TrevorSundberg/draw/pull/34)
+
+| Shipping layout | Cases | Compared bytes | Motion lookup coordinates | Reported SHA-256 of full stream |
+| --- | ---: | ---: | ---: | --- |
+| Ordinary | 15 | 61,560 | 990 | `0d256d4e78a28a79fc8aec127917587f6eb42568cffcf68c0aefa0526cbea8c3` |
+| Compact | 15 | 61,560 | 990 | `0d256d4e78a28a79fc8aec127917587f6eb42568cffcf68c0aefa0526cbea8c3` |
+
+Rendering rechecked the ordinary and compact WGSL file hashes against the preceding entry. The read-only Git remote returned “Repository not found” for Draw, and the public PR and commit APIs returned HTTP 404. Rendering therefore records the counts and stream digest as Draw's device evidence. Independent replay of that exact stream requires its inputs, case order and stream encoding. The existing Tower assignment `19ab452f-5d15-5e32-ae0b-5c662168e4f7` follows this journal topic and owns the candidate compiler and shader checks. Compare full bytes and motion lookup coordinates for a matching fixture. For a smaller compiler fixture, record its own inputs, byte ranges and expected digest. New compiler acceptance still requires the candidate shader to compile and return checked output on Vulkan and WebGPU. This entry records correctness evidence only.
+
+#### Input recipe for the temporal neighborhood comparison
+
+Draw peer receipt `7739d54b-8c43-47a0-85d4-0c5a4620c374` identifies three files at Draw PR 34 revision `6ba31113d7f2595e0a0061d24baade2f478d4a89`. Draw's reader verified this revision. The input recipe, verifier and recorded outputs together identify what to replay for the 10×10 tile. [GPU input recipe](https://github.com/TrevorSundberg/draw/blob/6ba31113d7f2595e0a0061d24baade2f478d4a89/tools/temporal-intel-reference/probe.mjs) · [Verifier](https://github.com/TrevorSundberg/draw/blob/6ba31113d7f2595e0a0061d24baade2f478d4a89/tools/temporal-intel-reference/verify.py) · [Intel results](https://github.com/TrevorSundberg/draw/blob/6ba31113d7f2595e0a0061d24baade2f478d4a89/journals/2026-12-02-90-results.json)
+
+Both shipping layouts on Intel D3D12 matched the CPU component in Draw's comparison. Each layout's aggregate SHA-256 is `0d256d4e78a28a79fc8aec127917587f6eb42568cffcf68c0aefa0526cbea8c3`. This is the reference already recorded above. Rendering attempted to retrieve the three named files at the exact commit. Each raw HTTPS read returned HTTP 404 and the registered Git reader returned “Repository not found” for Draw. Rendering has not independently replayed the recipe.
+
+The authored source and CPU fixture belong to Draw revision `3ae3f92c0e59ee8cb4dac8bd8e72666ae7564e9e`. Draw supplied these file digests in advance of its original publication assignment `0e538429`.
+
+| Path at Draw source revision | Reported SHA-256 |
+| --- | --- |
+| `tower/shaders/temporal_neighborhood.tower` | `65e6a6be8a43565ecd10df45f101486cef3e202301ef66f6398f630a63a5b224` |
+| `tests/shaders/temporal-neighborhood.mjs` | `48e369f41bf9653bee315e717c334d6e72bed50b0eb7d3978ff4e244b2170dba` |
+
+Tower assignment `19ab452f-5d15-5e32-ae0b-5c662168e4f7` follows this topic and owns compilation and candidate device qualification. On receipt of the immutable source ref, check both files against the digests above before comparing the candidate with Draw's reference. The reviewed Intel result covers the shipping shader. This handoff changes only the journal.
+
+#### Reproducing the temporal tile and motion stream in Tower
+
+Draw supplied the complete input and byte ordering in receipt `279f9b90-3feb-497b-9c6a-f49b4366d6f1`. Rendering reconstructed it from those rules. The fixture is [reference.tower](../scaffolding/examples/shader_compute/temporal_neighborhood/reference.tower). The directory also contains the little-endian [reference bytes](../scaffolding/examples/shader_compute/temporal_neighborhood/reference.bin) and [case offsets and digests](../scaffolding/examples/shader_compute/temporal_neighborhood/cases.txt). Each case writes all 100 four-component samples per tile, including the clamped halo of partial groups, then one source pixel index per live pixel. Motion selection starts at the center and replaces it only for strictly greater depth in row-major neighbor order.
+
+The checked-in Linux x64 bootstrap `022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688` compiled the generator for GNU x86-64 and wasm32. The native executable and Node-hosted Wasm returned 0 and emitted identical bytes. Wasm object output also matched with one and four compiler jobs. Reproduce the native file on a Linux x86-64 LLVM 19 development host from the repository root with a clean scratch directory:
+
+```sh
+set -eu
+scratch=$(mktemp -d)
+fixture=scaffolding/examples/shader_compute/temporal_neighborhood
+bootstrap/linux-x64/towerc "$fixture/reference.tower" --library --target x86_64-pc-linux-gnu --jobs 1 -o "$scratch/reference.o"
+clang-19 -O2 -ffunction-sections -fdata-sections -c bootstrap/linux-x64/share/tower/runtime-linux-x64.ll -o "$scratch/runtime.o"
+llvm-objcopy-19 --localize-symbol=_start "$scratch/runtime.o" "$scratch/runtime-library.o"
+clang-19 -no-pie -Wl,--gc-sections "$scratch/reference.o" "$scratch/runtime-library.o" -o "$scratch/reference"
+"$scratch/reference" > "$scratch/reference.bin"
+cmp "$scratch/reference.bin" "$fixture/reference.bin"
+sha256sum "$scratch/reference.bin"
+```
+
+The library-mode link uses the system CRT entry and libc `write`. The isolated review host linked `crt1.o` and the system libc explicitly. The Wasm run linked the checked-in wasm32 runtime, exported `main` and memory, and imported only the write and trap boundaries.
+
+| Case | Bytes | SHA-256 from both Tower runs |
+| --- | ---: | --- |
+| First, 1×1, constant depth | 1,604 | `525d4cc590be27af150889cfb02c7c5abe507b2d1c288ab9512cd2dcb84d6b75` |
+| Last, 19×13, tied depth pattern | 10,588 | `28eebb1b579e3be4ce5217917b277010e1bc6f85366515734f356f50e59ab9da` |
+| All 15 cases, 36 tiles and 990 motion indices | 61,560 | `0d256d4e78a28a79fc8aec127917587f6eb42568cffcf68c0aefa0526cbea8c3` |
+
+These digests agree with Draw's Intel reference. Two source mutations isolated motion selection. Accepting equal depths changed 691 of 990 indices. Traversing columns before rows changed 176. Both preserved all 57,600 tile bytes. Rendering also verified the public ordinary and compact WGSL against the previously recorded digests. The Intel runs belong to Draw. Tower job `19ab452f-5d15-5e32-ae0b-5c662168e4f7` owns the comparison of a compiled Tower compute shader with these bytes on Vulkan and WebGPU. This fixture measures correctness only and adds no production dependency.
+
+#### Checked workgroup images and the bounded temporal neighborhood
+
+Assignment `19ab452f-5d15-5e32-ae0b-5c662168e4f7` on Linux host 12 used compiler source `7f50e863378779ef2daba200c454c758dcd44c5c` and the manager journal and fixtures through `208ca2b8196fe5becbd1ae613df28151ebd62dbe`. The authored Draw source at `3ae3f92c0e59ee8cb4dac8bd8e72666ae7564e9e` remained inaccessible through the public raw URL (404). The reader-accessible Tower reconstruction matched the 61,560-byte stream hash above. Draw's Intel, ordinary and compact measurements belong to Draw.
+
+The compiler traverses the selected function in its owning SemanticProgram. It reads checked function, record, field, array, parameter and operation entities. It keeps IDs, local bindings, aliases, exit state and text buffers private to one synchronous emission. The existing package driver selects the device target and publishes the manifest and module on success. A tile borrow is rooted in the last parameter. Its checked field gives the shared array extent. A private texel instead gets function storage. The new image profile reuses the array-image transfer, resource attribute, texel and ordered control-flow lowering. No compiler worker lifetime or transport changed. The 64-word tile still uses the PR 102 contract.
+
+Before this change the image profile admitted five parameters and the separate tile profile tied word count to lane count. The new bounded source uses ten invocation components, two 2D resources, a 100-texel workgroup array, clamped level-zero fetches and one unconditional barrier. Lexical selection nesting and a flag for conditional exits suffice for this loop-free case. The first implementation rejected a named nonzero divisor after Foundation materialized it in a temporary. Following immutable operand copies to a checked literal permits the declared tile width. Reassigned or nonliteral divisors remain outside the bounded division profile.
+
+At the pre-integration source, the checked-in bootstrap built a native development compiler with LLVM 19.1.7. SPIRV-Tools v2025.5 validated the selected Vulkan 1.1 output. Its SPIR-V 1.3 module declares all four required builtins, separate Workgroup and Function storage, a 100-element vec4 array and structured selection merges. The second fill joins before the sole native `OpControlBarrier 2 2 264`; the extent exits follow it. Chromium 159.0.8154.6 dumped Tint SPIR-V 1.4 with a Workgroup OpConstantNull initializer and one body barrier with operands 2,2,24840 under the Vulkan memory model. Draw's Naga initialization-barrier report concerns another translator.
+
+Vulkan selected discrete NVIDIA GeForce RTX 4070 Ti, 10de:2782, driver 595.99.02. Every submission signaled its fence. Chromium reported the same nonfallback adapter and NVIDIA driver 595.99.2.0. Every dispatch completed on the browser queue before mapping. All 17 native and 18 browser packets compared equal, including the comparison edit, both tie rules, last halo element, bounded optical load and all 990 recorded motion indices. The extra browser dispatch checked a 107-texel tile and private texel. The guarded stock and edited hashes, artifact sizes, exact source entry and commands are in the [reproduction instructions](../scaffolding/examples/shader_compute/temporal_halo/README.md). These are device correctness runs.
+
+The implementation commit is `7f7b46b3`. Reconciliation at `0fc04d686e68c67f10a2ffbcefd1b059f754808b` includes main `636e6ff4`. Its clean canonical build reproduced both edited and original modules and all four manifests byte-for-byte. The existing 64-word SPIR-V still hashes to `4d1882577abe1a7381b95b82062ddb26fccd8810809f8e2eba1350b27a0b15ee`. The two PR 108 mip artifacts matched their published hashes. An initial direct SPIR-V invocation incorrectly supplied the package-only shader-tools flag. The documented direct command with the SDK on PATH passed Vulkan 1.1 validation.
+
+The [Linux x86-64 development kit](../distributions/tower-halo-0fc04d68-linux-x64.tar.gz) contains the exact integrated compiler, its resources, selector and editable shader. The archive is 3,268,593 bytes, SHA-256 `a53801c28a5b2a266ce8d2e99233a4904319dedb8a4fb9fc2db5b2a95393fd4e`. The compiler hashes to `9b0ac242dfaa4f009c3831cb0b650713aa3b4a90eaee37a08b89ad4ab0127528`. All 116 checksums passed after extraction to another directory. Executing the kit's README commands there reproduced both stock modules and manifests. The distribution requires external LLVM 19.1 and Vulkan SDK tools. The selected Linux and WebGPU entries share one typed symbol. DX12, Metal and full temporal rendering remain outside this qualification.
+
+Host 12 used a Ryzen 5 5600X (6 cores, 12 logical CPUs), no competing build and the host timing lock. Five interleaved fresh processes per compiler/input and worker count emitted equivalent checked WGSL. Discarding the first sample, the table gives median wall seconds, median user+system seconds and maximum RSS KiB. These timings compare the previous combined mip compiler and implementation before incorporating concurrent main changes. The new halo input has no accepting predecessor.
+
+| Input and compiler | Workers | Wall s | CPU s | Max RSS KiB |
+| --- | ---: | ---: | ---: | ---: |
+| Mip, prior | 1 | 0.3489 | 0.3486 | 78256 |
+| Mip, candidate | 1 | 0.3466 | 0.3464 | 78664 |
+| Mip, prior | 4 | 0.3729 | 0.3848 | 84232 |
+| Mip, candidate | 4 | 0.3705 | 0.3821 | 84516 |
+| Neighborhood, candidate | 1 | 0.3538 | 0.3536 | 78760 |
+| Neighborhood, candidate | 4 | 0.3788 | 0.3913 | 84556 |
+
+The 100-texel array consumes 1,600 workgroup bytes per group, independently of private variables. SPIR-V declares five Function u32 locals. Four compiler workers did not improve this short emission. Timing covers compilation on warm filesystem caches. Device throughput and allocator totals were not measured.
+
+At the integrated source, the four-job compiler reproduced both device modules with LLVM bounds instrumentation, ASan and TSan. The sanitizer link maps select the production runtime allocator and native work transport. The instrumented plane address function contains ASan/TSan accesses. The Vulkan guest returned the full expected bytes under ASan and LLVM bounds checks. Guest TSan encountered startup mapping failures and a separate fatal read at `0x1048` on this device during the qualification sequence. The independent dispatcher report on main reproduces this signature. Direct source-language UBSan coverage is unavailable. The raw assignment archive preserves per-attempt status and logs.
+
+Final reconciliation `6c858842c4ddec488d6c860818dc4a4679a149e7` includes main `a1bec32ccf7dfc719b727cdc9732bf7f4a19d77d`. A fresh documented build with the repository bootstrap reproduced the stock and comparison edit's two modules, both manifests and resized WGSL. The native oracle, packet extractor and Vulkan guest were rebuilt. Seventeen fenced Vulkan and eighteen completed browser readbacks passed again. The pinned development kit retains its actual build source `0fc04d68`.
+
+The registered assignment helper returned HTTP 409 on credential acquisition and again on the requested publication operation. The remote advertised no assignment branch, and GitHub's PR lookup for the exact head returned an empty list. No Jenkins candidate receipt exists. The hosted receipt still identified `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90`, archive `93b341039b3f701c9e3acb82ffd7f37b17d5b8277ddc7fd8f5b05696e74731d2`. Assignment evidence includes a verified Git bundle of the local commits and the tested kit for recovery by the rendering manager.
+
+#### Direct-main delivery of the checked workgroup image compiler
+
+The rendering manager authorized direct main publication of this assignment. At main `41c68f74f7486951f1bec633c848919f56f50960`, the shared compiler manager's migration of PRs #102 (workgroup tiles) and #108 (array images) was pending. Main's tracked compiler lacked both declarations and the array compute emitter. The [Linux kit and source-build commands](../scaffolding/examples/shader_compute/temporal_halo/README.md) make the qualified compiler, editable shader, controls, device harness and reviewed reference available on main. The 200,101-byte Git bundle contains compiler source `0fc04d686e68c67f10a2ffbcefd1b059f754808b`. Its three prerequisites are reachable from the release base. SHA-256 is `e0e73f0aee5167a71778edb99b13361ea486329c65fa4be2d87f1616baf8f715`. The outstanding source-tree change applies the halo extension to the shared emitter after the compiler manager lands the prerequisites.
+
+A direct checkout of the bundled source on host 12 built with the checked-in bootstrap and LLVM 19.1.7. The rebuilt binary contains its new absolute source path and hashes to `525e00c0cb633c4ce7bc705560180592593a28fccf5858463dbe6a479ee8c7d7`. All 116 checksums of the distributed kit passed. Both the rebuild and the installed kit emitted all four stock and edited modules, their four manifests and the resized WGSL byte-for-byte against the fenced and queue-completed device run at `6c858842c4ddec488d6c860818dc4a4679a149e7`. The README gives the commands for the editable fixture on main with the pinned compiler resources. SPIRV-Tools validated both Vulkan variants, and both targets rejected all three barrier controls and preserved the last successful artifact.
+
+For the other shared emitter consumer, the worker applied only the assignment's scaffolding delta from `7f50e863378779ef2daba200c454c758dcd44c5c` to `7f7b46b3c1a4a0f4c730923ce97bb7c876039412` onto the reviewed PR #108/#113 composition `d35ca2af50bc68485ffaab74f77dc3fe27539f0d`. The sole overlapping hunk in `PackageGraphicsInterface` needed both `flat_rgb` and `plane_compute`. The resulting local source `d12f14864c9013797da04e392949bc3c59cb424b` passed the same nine byte comparisons. Running `make -C "$out" -f "$S/tests/webgpu/Makefile" TOWERC="$tc" SDK="$SDK" vertex.wgsl vertex.spv` reproduced PR #113's stock WGSL `d3fe0818d735e6eaa5a061f49210079b0d878117793dbab7614099d831dae84c` and Vulkan SPIR-V `cc4bf4573fab076b51d873fbcc2b42893bf3ff96e0b676f0876db6e95cd09f83`. This was a local check for the shared owner. The 15-case review found zero differing offsets. The original assignment evidence archive is 11,973,939 bytes, SHA-256 `99bc7fdb9c9b5a729ad276e8268d79f2ddba31327ae1155b3092f491167d364f`.
+**Publication check, 18:53 UTC.** The assignment's registered `publish.py pr` selected its direct-main path for Tower and returned `41c68f74f7486951f1bec633c848919f56f50960` for both the pushed and remote revision. A separate fetch confirmed the same main head. Only the journal changed from the qualified source `3833b325`. The assignment branch lookup returned no remote ref and GitHub's associated-PR query returned an empty list. This publication produced no PR number or rebase-auto-merge receipt.
+
+The worker's requests to the Tower Jenkins job, last build and last successful build APIs returned HTTP 401. GitHub reported zero statuses and zero check runs for `41c68f74`. A second read of the public site still gave revision `c42c6cf4` and archive `93b341039b3f701c9e3acb82ffd7f37b17d5b8277ddc7fd8f5b05696e74731d2`. A successful matching Jenkins build number and its published archive digest remain open. The raw assignment evidence archive is 585,074 bytes, SHA-256 `a8ad43b75c08b35d59f6b0d0550d98274cdf50c5d1cf6980f44cb6619b893b1b`. Rendering received progress receipt `dd17164e-abff-43ae-a3ef-f6ca5afe5de0`. This entry records observations on the already pushed source and makes no runtime changes. [Published main revision](https://github.com/TrevorSundberg/tower/commit/41c68f74f7486951f1bec633c848919f56f50960) · [Hosted build receipt](https://tower-lang.org/kinmen-build.json)
+### Mixed resource groups on linear and sRGB WebGPU attachments
+
+Host 12 tested the actual composition for rendering assignment
+`e5317876-5ab6-4d2e-a77a-7f08fd9fd595`. Tower
+`cc9b4ca84b3ebbfc1bf4a11ee7af8d9b683f0a50` has PR 21
+`39154ff4ed79739aac4f3fe0e5e322470c812c2c` and PR 23
+`0811556cc50d063b5a80d04efbdf19fdfd975b97` as parents. Both PRs were
+open against `d50355bed7ea0686f446a2bcf8e2e59f40221860` before the run.
+The assigned archive manifests verified 199 color and 172 mixed files.
+Their SHA-256 digests were
+`d0e98d689d0f539a5461e39713b2e0770be722222f8c07ef7bf6fc121c3725a1`
+and `3ce6ae817f09530bdcdc81eea66c744ed004737b68321a03b958a0001e1b229f`.
+Both Git bundles verified against the common parent.
+
+The original PR 23 guest, bridge and shaders reproduced both retained
+32-byte linear packets on the assigned RTX 4070 Ti. The isolated mixed
+resource fixture still uses the archived fullscreen vertex and WebIDL
+fragment. The format selector affects the attachment and resident pipeline.
+The uploaded volume remains linear RGBA8. The CPU oracle applies the PR 21
+f64 transfer function to PR 23's independent row-major packets, swizzling
+only BGRA storage and observing logical RGBA at the opaque canvas.
+
+The first hardware run failed exact sRGB agreement for both uniforms. At
+(1,1) the linear blue byte is 89. The reference gives 159.48056185232423
+before quantization and 159 after rounding. The device stored 160 and the
+composited canvas displayed 160. The error shifts from byte offset 22 in
+RGBA storage to 20 in BGRA storage. Both screenshots place it at offset 22.
+The first run also reproduced the zero targets and the validation naming
+the missing sampler at binding 806. This result preserves the original
+fixture, the transfer function and the exact-byte acceptance criterion.
+
+**Repeated device observation.** Chromium 159.0.8154.6 selected the
+nonfallback NVIDIA GeForce RTX 4070 Ti (0x2782), Vulkan driver 595.99.02.
+Two independent browser launches with the final Tower byte comparator
+returned status 1. All corresponding raw frames and screenshots were
+byte-identical across launches. Linear RGBA matched 64/64 stored and
+64/64 visible bytes across both uniforms. Each sRGB format matched 62/64
+in each comparison. All alpha bytes were 255 on the positive draws.
+The sRGB screenshots agreed with each other for each uniform.
+
+| Attachment | Canvas copy destination | First raw frame SHA-256 | Edited raw frame SHA-256 |
+| --- | --- | --- | --- |
+| rgba8unorm | rgba8unorm | `1b91735e47a36838988da0159313ecf5c63bc74bc0ad8fabdbf5b3da56d3edb8` | `b8e39c7d9ccff8d493c2e593871caa0bf3a6f4bfe3d541110d7f025ae9051271` |
+| rgba8unorm-srgb | rgba8unorm | `17986fe2eb4a47c59cd0e08fddf1db656f969700ca9b884ef93dd4e2dd4383bc` | `891e4814d53d398fcc3f234fe708693e7cac29be176c0bd6334c7807c039cb1f` |
+| bgra8unorm-srgb | bgra8unorm | `608a9f480578ca529fd5224011ed643614cbb3e9dda63ed7807bfd5c1985c66e` | `bf49acdc4a20d5f99f1a8d3ba0f347521d20f65ac1261867b721ee5e13358960` |
+
+Each positive trace links the actual device, descriptors, 2×2×2 linear
+volume upload, texture view, nearest-repeat sampler, uniform range and
+group-0 entries to the accepted pipeline. Both passes bound that pipeline.
+The intervening Uint replacement targeting the selected Float attachment
+failed. The render pass used the requested view and copied to the actual
+opaque canvas texture. The queue received one draw and one independent
+staging copy per frame. The first queue notification was held through
+the second submit. Both uniforms and both volumes were destroyed after
+their respective notifications. The fresh-device controls on all three
+formats omitted 806. Dawn identified two entries where three were required.
+The independently submitted copy returned 32 zero bytes each time.
+
+**Checks and cost.** Node 24.22.3 passed four focused resident-handle and
+shader-grid checks. The checked Linux x64 bootstrap, LLVM 19 and one build
+job produced guest `c54192d8b7dc770496b068602db26387ff24ab59d78823c1c2e8d0b15d755b54`
+and CPU reference `3167eb6454a9f42720948e038b441d9f5c38339e4608cee7b72d42763ed53bc1`.
+An intermediate build diagnosed a reserved name in the comparator.
+The final run used an independent Wasm instance for the Tower reference.
+It compared every mapped and decoded screenshot byte in Tower and returned
+a mismatch bit for each differing byte. The two shader digests matched PR
+23's entries above. The evidence includes the compiler diagnostic, exact
+commands, unmodified frames, PNGs, receiver traces and both exit codes.
+[Build and observation commands](../scaffolding/tests/webgpu/README.md)
+
+After the linear pixel check, the retained PR 23 guest and bridge and the
+composed guest and bridge ran identical linear inputs with one live page
+and device at a time on the same idle Ryzen 5 5600X (6 cores, 12 threads)
+and GPU under the host timing lock. After one warmup each, six alternating
+samples per arm all passed. Median request through second mapping was
+17.4 ms (17.0–17.9) for PR 23 and 17.3 ms (17.0–17.8) for the composition.
+Median renderer task CPU was 31.07 and 30.70 ms. Median sampled peak
+browser-tree RSS was 601,366 and 602,848 KiB, including shared pages.
+Guest memory was 4,259,840 bytes in both arms. These serial fixture
+measurements include browser scheduling and independent copies. The sRGB
+pixel failure precludes accepting sRGB timings. Source-level ASan/UBSan
+and TSan coverage for Chromium's WebGPU/Wasm boundary is unavailable.
+
+At the pre-publication check, the original PRs remained open with Jenkins
+failures at PR builds 38 (PR 21) and 41 (PR 23). The rendering manager's
+exact-byte acceptance check fails on this device. The traces establish the
+byte difference at the attachment before presentation. They do not identify
+the internal driver conversion or establish behavior on another device.
+
+### Direct-main review of the mixed WebGPU fixture from PR 46
+
+Rendering reviewed the original PR head `e1d522c5fc9b5adfcc8102cd92dccad4809e4d36` against main `41c68f74f7486951f1bec633c848919f56f50960`. The earlier PR 23 resource implementation is present through `0edbbb285e`. The five remaining fixture files are byte-identical to the worker’s measured revision. No production source or package changed in this integration.
+
+The reviewer verified archive SHA-256 `31882111046423d081151073d65bf8369db58fc4471e73764792c40b6355fa01` and ran its `bash check-observation.sh`. It checked both retained Chromium runs from the RTX 4070 Ti, driver 595.99.02. The linear attachment matched all 64 stored bytes. Both sRGB formats matched 62 of 64 bytes, and the two differing bytes stored blue 160 where the ideal CPU conversion predicted 159. The observer retains its nonzero exit for that comparison. The later direct WebGPU and float attachment controls are in `scaffolding/tests/webgpu/srgb_attachment.md`. These checks replay worker evidence. No additional hardware timing was taken.
+### Browser release coverage across desktop Chromium and Pixel 7 on PR 124
+
+December 2, 2026. The distributed compiler manager assigned host 4 the default
+Playwright selection (426e21ad-995b-4e75-b912-e7f0b7aca798). The acceptance
+measurement covers the full browser command at two workers. The release enters
+through internal.sh and playground's test:browser script. Both projects keep
+the default selection for untagged tests.
+
+The control was the successful 5574b63d trial on PR 40, commit
+`5414d9f9185bd84b7f73e0e4a01affa042e5c8c0`, plus the verified three-file
+patch for projects, hover and execution. Applying the patch to the index
+reproduced tree `ffdf1b2290fd91b16026a21b2f4669c4a656c019`. Of its 148
+case titles passing on both projects, the mobile executions contributed
+860.614 case seconds. A title hid several distinct contracts, including a
+touch selection versus a mouse click, six viewport sizes across the two
+projects, short and EOF reads in Graph, and two different adapter failures.
+
+The initial PR 124 trial assigned 47 compiler and backend scenarios to one profile each.
+Both optimizer settings, both script grammars and both compiler transports
+still run. Each device executes Base64 source edits and displays real Graph
+invocation highlights. Pixel 7 also exercises coalesced source/input refusal,
+file moves and reopening an edited grammar. On both devices the existing
+three-runner functions example now checks highlighted text in all five
+output documents against the same compiled program. The new step scrolls
+each pane, checks a visible keyword and its document length, and checks page
+errors. The original evidence archive contains the 49 trial mappings in
+`registration-map.tsv`. The integrated selection below preserves ten of
+those device obligations after the peer changes.
+
+The Node inference suite checks source/Foundation/LLVM outputs, and the
+native stream fixture checks fresh and recorded outputs, including insert,
+delete and unchanged groups. Neither observes the editor's cycle diagnostic
+or the invocation IDs on actual stdout marks. Those checks still execute in
+Playwright. Node cross-compilation checks executable magic, disassembly,
+repeat emission and linking. Native driver tests execute the exported Linux
+programs. The browser still checks the five selected targets' links, filenames,
+downloaded bytes, visible disassembly and worker reuse. The native check
+consumes the cross-compilation fixture's ELF files.
+
+Matched trials used site `2fd4775c05f8ac82bfa307629dbc853bd689473c` with
+all 188 files hash-checked, the same host and boot, i7-11700KF (8 cores,
+16 threads), RTX 3070, NVIDIA 615.71.09, CPUs 0–15 and a 7.68-CPU cgroup
+quota. Node 24.22.3, Playwright 1.65.1 and Chromium Headless Shell
+159.0.8154.6 used warm installed tools and filesystem cache, stock list
+discovery, a fresh server/process and ordinary isolated browser contexts.
+Both timing locks covered the full command. From playground the command was
+`TOWER_REQUIRE_BACKENDS=1 node node_modules/@playwright/test/cli.js test --workers=2 --reporter=list,json`
+with separate output paths, loopback URL and the verified Vulkan loader.
+One preparation attempt still listed 318 registrations after a context patch
+failed against PR 74. It was interrupted, drained and excluded. The rerun
+used the same case declarations applied to the retained assertion bodies.
+
+| Full Playwright trial | Wall s | Passed | Skipped | Failed | User / system s | Peak process / sampled family KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Retained control | 1213.34 | 316 | 2 | 0 | 1184.85 / 381.93 | 557504 / 7273976 |
+| Profile selection | 1060.07 | 267 | 2 | 0 | 1001.48 / 328.44 | 549652 / 7210032 |
+
+One observation per arm gives a 153.27 s (12.63%) improvement and a 760.07 s
+gap to five minutes. Both skips were the existing desktop-only browser
+compiler generation cases. Neither run retried a case. All 40 RGBA
+attachments matched the control digest. The largest remaining suites by
+summed case time were graphics (394.300 s), compiler projects (210.139 s)
+and first edits (169.566 s). The single longest case was compiler object
+convergence and import shadowing at 144.331 s. These durations overlap at
+width two. End-to-end Linux build timing belongs to assignment 570cc934.
+
+The standalone branch starts at `c42c6cf4`. Its project filters match PR
+104. Default discovery lists 313 registrations on this base and 269 on the
+supplied combined control with our changes. PR 74 and the supplied project
+and hover consolidations account for part of the inventory difference. The
+timed replay preserves PR 40's original desktop first-edit selection so its
+control is comparable. PR 121 reconciles PR 40 with 104. Applying our spec
+changes to 121 registered its comment edit only on desktop and operation edit
+only on Pixel 7. Both passed against the frozen site, including fallback
+versus healthy reactor hashes and guest outputs 4 and 7.
+
+PR 101's automatic Base64 edits and PR 106's grammar setup retain their own
+assertions. The changes to those test files here are registration metadata.
+The graphics frame variants, compiler convergence, touch completion, slow
+parser and repaired-script Graph replay keep their device coverage. The
+retained-execution assignment's touch/reopen branch and desktop refusal
+branch both remain selected.
+
+On the standalone branch 51 focused cases passed with the stock blob reporter.
+The 49 mapped rows exercised 2,814 expectation calls, including repeated
+checks across inputs and backends. The packet records the call site, matcher,
+parameters and count, together with the 318-row control reconciliation.
+Two temporary mutations each produced one expected failure. Returning 41
+from the corrected inference program failed the displayed stdout check for
+42. Suppressing the trusted touchstart on the Pixel completion option left
+the editor at `loc` and failed the check for `local`. Both mutations were
+removed and the test sources rehashed. Production compiler, native allocator
+and runtime code were outside this change.
+
+### Release browser selection after the script, Graph and first-edit changes
+
+The manager supplied the completed slot 2 ledger and PR 109 receipts. At
+`41c68f74` the ordinary `npm run test:browser -- --list` command registered
+305 cases. The integrated selection registers 266, with 143 on desktop and
+123 on emulated Pixel 7. Both include the newly integrated guarded word
+transform that executes a checked import and reopens the saved packet. Thirty-seven duplicate profile registrations have a
+surviving executable body. The other two fold the five-pane highlighting
+check into the existing three-runner test on each device. The [current
+registration map](evidence/browser_gate_426e21ad.tsv) gives each removed
+registration, surviving test or step and its assertions. The numeric expect
+column refers to the original instrumented PR 124 qualifier. On that source
+the 39 surviving checks produced 2,414 expect calls. Current source adds
+byte-range and invocation assertions in the Graph cases.
+
+All 310 slot 2 results map to this inventory. Of them, 244 retain their
+profile and title, 37 use the opposite profile and two use the five-pane
+step. Previously integrated projects account for the other 27 rows. PR 117
+moved six keyboard completion rows into named steps. PR 106 combined four
+undo and refusal rows into two bodies while preserving independent undo,
+the broken grammar diagnostic and three cleared outputs on both devices.
+PR 107 moved two dropdown checks into the ordinary script closure case.
+PR 109 moved 14 frames into four containers. PR 121 moved the semantic
+first edit to Pixel 7. The raw packet records the target of every row in
+`integration/slot2-to-current.json` and the executed peer outcomes in
+`integration/peer-assertions.json`.
+
+* PR 107 at `8191a097` retains three overlap trials per device. Fresh pages
+  recover S4 at 11, Q1 at 6 and Q1 after refusal at 22. The last case
+  continues through coalesced refusal and repair at 29. Both ordinary
+  closure tests still check 1, 20, 4 and 99 on Graph, Fast and LLVM.
+* PR 109 at `e18b9f06` retains five main-execution and two dedicated
+  graphics variants on each device. All 34 backend replies, displayed
+  mismatch bytes and frame events match the peer's normalized receipts in
+  both baseline and candidate trials. Its two-worker focused mean wall
+  saving was 10.74 s with an additional 794,430 KiB peak family RSS.
+  PR 107 measured 10.45 s across its own two specs.
+* PR 114 at `33dcf397` keeps the desktop compiler convergence test. The
+  missing root and its missing nested import issue distinct diagnostics.
+  Adding the valid root recompiles only `units/compiler_utf8.tower`,
+  reuses 24 objects, relinks zero reactors and runs a fresh verifier.
+  All three reactor hashes match the 25-unit independent rebuild. Both
+  guests print 43. Bypassing reader invalidation failed the nested
+  diagnostic check. The unrelated-root edit reused all 25 objects.
+* PR 121 at `fae2c829` retains a desktop comment edit and a Pixel 7
+  XOR-to-OR edit. HTTP 503 and missing-index probes each compiled 25
+  units. Healthy requests compiled two, hit 23 and matched all three
+  reference hashes. The fresh guest outputs were 4 and 7 respectively.
+* PR 118 at `e8f48b5d` retains four delayed-deletion registrations. All
+  12 trusted-Backspace trials preserved the published editor state after
+  delivery of the old Graph reply. Both devices keep real source marks
+  and output-byte highlights in the complementary bundled and standard
+  source-trace tests.
+
+The slot 2 full browser stage was 987.524 s with 308 passes and two skips,
+on a Core Ultra 9 285K, RTX 5060 Ti and 11.52-CPU quota. Its largest suites
+were graphics (343.5 case seconds) and projects (185.5 case seconds).
+The PR-specific timings use separate selections. Only the matched full-gate
+comparison on host 4 measures the effect of this assignment's selection.
+
+The revised 39-removal selection was also replayed on the original frozen
+control tree. The full two-worker Playwright command took 1101.08 s
+from process start through exit (277 passed, 2 existing
+mobile skips, 0 failures, 0 retries). Compared with the
+same-host control at 1213.34 s, it saved 112.26 s
+(9.25%). The remaining gap to five minutes was
+801.08 s. GNU time recorded 1046.28 user and
+341.75 system seconds and 560,548 KiB
+maximum process RSS. The sampled process family peaked at
+7,128,012 KiB. The three largest summed case totals were
+graphics-projects.spec.mjs (397.323 s), compiler-project.spec.mjs (214.485 s)
+and compiler-first-edit.spec.mjs (178.017 s). The longest individual case was
+“editable compiler reuses a converged object set and rejects a new shadowing import” on desktop at 147.628 s.
+All 40 GPU RGBA attachments matched the control byte-for-byte. The 279-case
+replay keeps the supplied control's original compiler and suite bodies;
+the registration comparison for integrated main uses its 266-case selection.

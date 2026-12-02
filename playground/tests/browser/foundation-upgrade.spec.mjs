@@ -15,7 +15,7 @@ async function seedLegacy(page, saved, baseline, source) {
   }, {saved, baseline, source});
 }
 
-test('the screenshot-era saved Foundation upgrades in the editor, persists and executes', async ({page,request}, info) => {
+test('the screenshot-era saved Foundation upgrades in the editor, persists and executes', {tag:'@mobile-only'}, async ({page,request}, info) => {
   const foundation = await (await request.get('/foundation.tower')).text();
   const source = 'print(42);';
   await seedLegacy(page, legacy, foundation, source);
@@ -57,7 +57,7 @@ test('the screenshot-era saved Foundation upgrades in the editor, persists and e
   await expect(page.locator('#llvm-output')).toHaveText('42\n');
 });
 
-test('migration preserves an unrecognized customized Foundation across reload', async ({page, request}) => {
+test('migration preserves an unrecognized customized Foundation across reload', {tag:'@desktop-only'}, async ({page, request}) => {
   const foundation = await (await request.get('/foundation.tower')).text();
   const custom = '// My grammar\n' + foundation + "\nparse Statement |= 'say' $value:CoreOperand ';' => replace { print($value); };";
   await seedLegacy(page, custom, foundation, 'import foundation;\nsay 17;');

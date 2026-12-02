@@ -2,7 +2,7 @@ import {test,expect} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
 import {outputText} from './output-text.mjs';
 
-test('Roku downloads optimized BrightScript, preserves comments and clears stale results',async({page})=>{
+test('Roku downloads optimized BrightScript, preserves comments and clears stale results', {tag:'@mobile-only'}, async({page})=>{
   test.setTimeout(120000);
   await page.addInitScript(()=>{
     localStorage.setItem('tower-build-targets-v3',JSON.stringify({wasm:true,c:true,roku:true}));

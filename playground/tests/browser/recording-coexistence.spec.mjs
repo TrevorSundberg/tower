@@ -50,7 +50,7 @@ test('picker and reopened ZIP replace script and stream receipts in each pane', 
   await info.attach('protocols.json',{body:JSON.stringify(observations),contentType:'application/json'});
 });
 
-test('editing an imported helper replays only rows that called it', async ({page}, info) => {
+test('editing an imported helper replays only rows that called it', {tag:'@mobile-only'}, async ({page}, info) => {
   await page.goto('/');
   await expect(page.locator('#status')).toContainText('Complete');
   const base = new URL('../../../scaffolding/tests/script_program/', import.meta.url);

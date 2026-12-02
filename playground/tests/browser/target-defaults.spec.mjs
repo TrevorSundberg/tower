@@ -2,7 +2,7 @@ import {readFile} from 'node:fs/promises';
 import { test, expect } from '@playwright/test';
 test.use({ storageState: { cookies: [], origins: [] } });
 
-test('fresh Mac hints select its platform plus Wasm and preserve subsequent native choices',async({page})=>{
+test('fresh Mac hints select its platform plus Wasm and preserve subsequent native choices', {tag:'@desktop-only'}, async({page})=>{
   await page.addInitScript(()=>{
     Object.defineProperty(navigator,'platform',{value:'MacIntel'});
     Object.defineProperty(navigator,'userAgentData',{value:{platform:'macOS',getHighEntropyValues:async()=>({architecture:'arm',bitness:'64'})}});
@@ -27,7 +27,7 @@ test('fresh Mac hints select its platform plus Wasm and preserve subsequent nati
   await expect(page.locator('#target-mac-arm')).not.toBeChecked();
 });
 
-test('unknown browser falls back to Windows x64 and unavailable mobile ABI uses WebAssembly',async({page})=>{
+test('unknown browser falls back to Windows x64 and unavailable mobile ABI uses WebAssembly', {tag:'@mobile-only'}, async({page})=>{
   await page.addInitScript(()=>{
     Object.defineProperty(navigator,'platform',{value:''});
     Object.defineProperty(navigator,'userAgent',{value:''});
@@ -45,7 +45,7 @@ test('unknown browser falls back to Windows x64 and unavailable mobile ABI uses 
   await expect(page.locator('#target-options')).not.toContainText('(detected)');
 });
 
-test('pre-update saved selections cannot override Windows plus Wasm defaults',async({page})=>{
+test('pre-update saved selections cannot override Windows plus Wasm defaults', {tag:'@mobile-only'}, async({page})=>{
   await page.addInitScript(()=>{
     Object.defineProperty(navigator,'userAgentData',{value:{platform:'Windows',getHighEntropyValues:async()=>({architecture:'x86',bitness:'64'})}});
     localStorage.setItem('tower-build-targets-v1',JSON.stringify({wasm:true,x86:true,arm:false}));
@@ -63,7 +63,7 @@ test('pre-update saved selections cannot override Windows plus Wasm defaults',as
   await expect(page.locator('#target-windows')).toBeChecked();
 });
 
-test('a single selected native profile fetches no sibling platform runtimes',async({page})=>{
+test('a single selected native profile fetches no sibling platform runtimes', {tag:'@desktop-only'}, async({page})=>{
   test.setTimeout(60000);
   await page.addInitScript(()=>{
     localStorage.setItem('tower-build-targets-v3',JSON.stringify({linux:true}));

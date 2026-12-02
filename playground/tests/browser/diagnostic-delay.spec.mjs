@@ -22,7 +22,7 @@ test.beforeEach(async({page})=>{
   await page.goto('/');await expect(page.locator('#status')).toContainText('Complete');
   await expect(page.locator('#filename')).toHaveText('foreach.tower');
 });
-test('new parse errors wait ten seconds from the last edit while analysis continues',async({page})=>{
+test('new parse errors wait ten seconds from the last edit while analysis continues', {tag:'@desktop-only'}, async({page})=>{
   await page.clock.install();await page.clock.pauseAt(new Date(Date.now()+1000));
   await edit(page,missingSemicolon);await page.clock.runFor(500);
   await expect(page.locator('#status')).toContainText('Stopped');

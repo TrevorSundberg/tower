@@ -36,7 +36,7 @@ test('target selection controls compilation and equal columns without stopping t
  await page.locator('#execute').click();await expect(page.locator('#execution-status')).toHaveText('Finished \u00b7 backends match');
  expect(requests.some(url=>url.includes('tower-llvm')||url.includes('tower-cross'))).toBe(false);
 });
-test('native targets compile automatically, display disassembly and download platform files',async({page},info)=>{
+test('native targets compile automatically, display disassembly and download platform files', {tag:'@desktop-only'}, async({page},info)=>{
  test.setTimeout(180000);
  await choose(page,'wasm',false);
  await page.locator('#auto-execute').uncheck();

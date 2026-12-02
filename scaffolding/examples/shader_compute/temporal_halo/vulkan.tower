@@ -1,0 +1,123 @@
+import tower;
+import fixture;
+import library.graphics.vulkan.readback_clear;
+import library.graphics.vulkan.synchronization2_abi;
+import library.graphics.vulkan.counted_abi;
+import library.graphics.vulkan.counted_pipeline;
+import library.graphics.vulkan.counted_record;
+import library.graphics.vulkan.counted_device;
+import library.graphics.vulkan.readback_device;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.readback_image;
+import library.graphics.vulkan.readback_mapping;
+import library.graphics.vulkan.readback_oracle;
+import library.graphics.vulkan.bound_buffer;
+import library.graphics.vulkan.primary_command;
+import library.graphics.vulkan.shader_module;
+import examples.shader_package.grading.sample_device;
+
+var General: u32 = 1;
+var ArrayView: u32 = 5;
+var StorageDescriptor: u32 = 3;
+var StorageUsage: u32 = 8;
+var SrcSlot: u32 = 0;
+var DstSlot: u32 = 1;
+var PlaneView: u32 = 1;
+
+fn image_barrier(cmd: VkCommandBufferHandle*, image: ReadbackImage*, old_layout: u32, new_layout: u32,
+    from_stage: u32, from_access: u32, to_stage: u32, to_access: u32): void {
+    var barrier: VkImageMemoryBarrier = {sType: VkImageBarrierTag, image: image.image, subresourceRange: image.range,
+        srcQueueFamilyIndex: VkNoFamily, dstQueueFamilyIndex: VkNoFamily, oldLayout: old_layout, newLayout: new_layout,
+        srcAccessMask: from_access, dstAccessMask: to_access, ..default};
+    vkCmdPipelineBarrier(cmd, from_stage, to_stage, 0, 0, null, 0, null, 1, &barrier);
+}
+
+fn execute(ctx: ReadbackDevice*, width: u32, height: u32): bool {
+    var device = ctx.device;
+    var byte_count = convert(usize, width * height * Channels * Layers) * sizeof(f32);
+    var stage: BoundBuffer = default;
+    if !vk_create_bound_buffer(ctx, &stage, convert(u64, byte_count), VkTransferSrcUsage, VkHostVisible | VkHostCoherent,
+        {create: "create upload", bind: "bind upload"}) { return false; }
+    defer vk_release_bound_buffer(device, &stage);
+    if !upload_buffer(device, &stage, "initial.bin", byte_count) { return false; }
+    var result: BoundBuffer = default;
+    if !vk_create_bound_buffer(ctx, &result, convert(u64, byte_count), VkTransferDstUsage, VkHostVisible,
+        {create: "create readback", bind: "bind readback"}) { return false; }
+    defer vk_release_bound_buffer(device, &result);
+    var image: ReadbackImage = default;
+    if !vk_acquire_image_levels(ctx, {width: width, height: height, depth: 1}, VkImage2D, ArrayView, Rgba32F,
+        SampledUsage | StorageUsage | VkTransferSrcUsage | VkTransferDstUsage, DeviceLocal, 1, Layers, &image) { return false; }
+    defer vk_release_readback_image(&image);
+    var views: VkImageViewHandle*[2] = default;
+    var pool: VkDescriptorPoolHandle* = null;
+    defer {
+        vkDestroyDescriptorPool(device, pool, null);
+        foreach (var view in &views) { vkDestroyImageView(device, view, null); }
+    }
+    var p: CountedPipelines = default; defer counted_destroy_pipelines(device, &p);
+    var bindings: VkDescriptorSetLayoutBinding[2] = {
+        {binding: SrcSlot, descriptorType: SampledImage, descriptorCount: 1, stageFlags: VkComputeShader, ..default},
+        {binding: DstSlot, descriptorType: StorageDescriptor, descriptorCount: 1, stageFlags: VkComputeShader, ..default}};
+    if !counted_set_layout(device, &p, 0, &bindings[0], 2, false) { return false; }
+    var module: VkShaderModuleHandle* = null;
+    if !checked_shader_file(vk_create_shader_module, device, "neighborhood.spv", convert(usize, atoi(getenv("HALO_SIZE"))), getenv("HALO_SHA"), &module) { return false; }
+    defer vkDestroyShaderModule(device, module, null);
+    var pi: VkComputePipelineCreateInfo = {sType: VkComputePipelineTag, layout: p.layout,
+        stage: {sType: VkShaderStageTag, stage: VkComputeShader, module: module, pName: "main", ..default}, ..default};
+    if !vk_ok("compute pipeline", vkCreateComputePipelines(device, null, 1, &pi, null, &p.compute)) { return false; }
+    var primary: PrimaryCommand = default;
+    if !vk_acquire_primary(device, ctx.family, 0, {create: "pool", allocate: "command"}, &primary) { return false; }
+    defer vk_release_primary(&primary);
+    var cmd = primary.command; var begin: VkCommandBufferBeginInfo = {sType: VkCommandBeginTag, ..default};
+    if !vk_ok("begin", vkBeginCommandBuffer(cmd, &begin)) { return false; }
+    var region: VkBufferImageCopy = {imageExtent: {width: width, height: height, depth: 1},
+        imageSubresource: {aspectMask: VkColorAspect, layerCount: Layers, ..default}, ..default};
+    var layers: u32[2] = {SourceLayer, ResultLayer};
+    for (var i: usize = 0; i < sizeof(decltype(layers)) / sizeof(u32); i++) {
+        var vi: VkImageViewCreateInfo = {sType: VkImageViewCreateTag, image: image.image, viewType: PlaneView, format: Rgba32F,
+            subresourceRange: {aspectMask: VkColorAspect, baseArrayLayer: layers[i], levelCount: 1, layerCount: 1, ..default}, ..default};
+        if !vk_ok("plane view", vkCreateImageView(device, &vi, null, &views[i])) { return false; }
+    }
+    image_barrier(cmd, &image, 0, VkTransferDstOptimal, VkStageTop, 0, VkStageTransfer, VkTransferWrite);
+    vkCmdCopyBufferToImage(cmd, stage.handle, image.image, VkTransferDstOptimal, 1, &region);
+    image_barrier(cmd, &image, VkTransferDstOptimal, General, VkStageTransfer, VkTransferWrite, VkStageCompute, ShaderRead | VkShaderWrite);
+    vkCmdBindPipeline(cmd, VkComputeBindPoint, p.compute);
+    var counts: VkDescriptorPoolSize[2] = {{descriptorType: SampledImage, descriptorCount: 1}, {descriptorType: StorageDescriptor, descriptorCount: 1}};
+    var set: VkDescriptorSetHandle*;
+    if !counted_allocate_typed_set(device, p.bindings, &counts[0], 2, &pool, &set) { return false; }
+    var infos: VkDescriptorImageInfo[2] = {{imageView: views[0], imageLayout: General, ..default},
+        {imageView: views[1], imageLayout: General, ..default}};
+    var writes: VkWriteDescriptorSet[2];
+    for (var k: usize = 0; k < 2; k++) {
+        writes[k] = {sType: VkWriteDescriptorTag, dstSet: set, dstBinding: bindings[k].binding, descriptorCount: 1,
+            descriptorType: bindings[k].descriptorType, pImageInfo: &infos[k], ..default};
+    }
+    vkUpdateDescriptorSets(device, 2, &writes[0], 0, null);
+    vkCmdBindDescriptorSets(cmd, VkComputeBindPoint, p.layout, 0, 1, &set, 0, null);
+    vkCmdDispatch(cmd, (width + GroupSize - 1) / GroupSize, (height + GroupSize - 1) / GroupSize, 1);
+    image_barrier(cmd, &image, General, VkCopyLayout, VkStageTransfer | VkStageCompute, VkTransferWrite | VkShaderWrite, VkStageTransfer, VkTransferRead);
+    vkCmdCopyImageToBuffer(cmd, image.image, VkCopyLayout, result.handle, 1, &region);
+    counted_buffer_barrier(cmd, result.handle, VkStageTransfer, VkStageHost, VkTransferWrite, VkHostRead);
+    var capture: Capture = {path: "vulkan.bin", size: byte_count};
+    return finish(ctx, cmd) && vk_read_mapped(device, result.memory, result.flags,
+        {map: "map captures", invalidate: "invalidate captures", report_visibility: true}, capture, save);
+}
+
+fn check(): bool {
+    if getenv("HALO_SIZE") == null || getenv("HALO_SHA") == null { return vk_failure("set HALO_SIZE and HALO_SHA"); }
+    var app: VkApplicationInfo = {pApplicationName: "workgroup image readback", apiVersion: VkApi13, ..default};
+    var info: VkInstanceCreateInfo = {sType: 1, pApplicationInfo: &app, ..default};
+    var instance: VkInstanceHandle*; if !vk_ok("instance", vkCreateInstance(&info, null, &instance)) { return false; }
+    defer vkDestroyInstance(instance, null);
+    var physical: VkPhysicalDeviceHandle*; var props: VkPhysicalDeviceProperties;
+    if !readback_select_physical(instance, 0, &props, &physical) { return false; }
+    var ctx: ReadbackDevice = default;
+    if !readback_create_device(physical, VkComputeQueue, "compute queue required", null, &ctx) { return false; }
+    defer vkDestroyDevice(ctx.device, null);
+    if getenv("HALO_WIDTH") == null || getenv("HALO_HEIGHT") == null { return vk_failure("set fixture extent"); }
+    var width = atoi(getenv("HALO_WIDTH")); var height = atoi(getenv("HALO_HEIGHT"));
+    if width <= 0 || width > 19 || height <= 0 || height > 13 { return vk_failure("outside bounded fixture extents"); }
+    return execute(&ctx, convert(u32, width), convert(u32, height));
+}
+
+exit(check() ? 0 : 1);

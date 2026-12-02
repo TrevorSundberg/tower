@@ -1,0 +1,3 @@
+import tower;
+import neighborhood as kernel;
+export fn selected(): decltype(kernel.neighborhood) { return kernel.neighborhood; }

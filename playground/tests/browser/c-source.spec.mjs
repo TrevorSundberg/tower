@@ -2,7 +2,7 @@ import {test,expect} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
 import {outputText} from './output-text.mjs';
 
-test('C is optional, ordered, highlighted, downloadable and obeys shared options',async({page})=>{
+test('C is optional, ordered, highlighted, downloadable and obeys shared options', {tag:'@desktop-only'}, async({page})=>{
   test.setTimeout(120000);
   await page.addInitScript(()=>{
     if(sessionStorage.getItem('c-test-initialized')) return;
