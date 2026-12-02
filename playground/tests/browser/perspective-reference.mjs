@@ -20,12 +20,21 @@ export async function loadPerspectiveReference() {
     if (digest !== expected) throw Error(name + ' reference SHA-256 mismatch: ' + digest);
     inputs[name] = name.endsWith('.wgsl') ? data.toString('utf8') : Array.from(data);
   }
-  return inputs;
+  // Only the two independent reference images belong to this test. Each
+  // comparison still captures the editor's current presentation.
+  const frames = new Map();
+  return async (canvas, edited) => {
+    if (!frames.has(edited)) {
+      const rgba = await canvas.evaluate(renderPerspectiveReference, {inputs, edited});
+      frames.set(edited, Buffer.from(rgba));
+    }
+    return frames.get(edited);
+  };
 }
 
 // The canvas supplies only its device and format. All pipeline inputs, bindings,
 // target pixels and transfer buffers belong to the reference draw.
-export async function renderPerspectiveReference(canvas, {inputs, edited}) {
+async function renderPerspectiveReference(canvas, {inputs, edited}) {
   const adapter = await navigator.gpu.requestAdapter();
   const device = await adapter.requestDevice(), format = 'rgba8unorm';
   const width = 64, height = 32, bytesPerRow = width * 4;
