@@ -17,7 +17,7 @@ export async function openScriptCompute(request, publishArtifact) {
   const {before, after, disassembly, wasm} = compiled;
   publishArtifact({before, after, disassembly, wasm});
   const gpu = await openGraphics([]);
-  let guest, code, diagnostic, observed, revision = 0;
+  let guest, code, diagnostic, observedRevision, revision = 0;
   function string(memory, pointer) {
     const end = memory.indexOf(0,pointer);
     if (pointer <= 0 || end < pointer) throw Error('Invalid guest compute string');
@@ -63,8 +63,7 @@ export async function openScriptCompute(request, publishArtifact) {
         Object.entries(builtins).every(([name,text]) => next.builtins[name] === text);
     },
     async run(next, current) {
-      const observation = next.drive.find(file => file.path === root).text;
-      if (observation !== observed || (diagnostic && !guest.active_pipeline() && next.freshProgram)) {
+      if (next.sourceRevision !== observedRevision || (diagnostic && !guest.active_pipeline() && next.freshProgram)) {
         diagnostic = undefined;
         backend.configureModules({entry:selector.path,files:next.drive});
         let requested;
@@ -82,7 +81,7 @@ export async function openScriptCompute(request, publishArtifact) {
           }
           if (!current()) { guest.discard_compute(); return; }
         } else diagnostic ??= {error:'Compute replacement refused'};
-        observed = observation;
+        observedRevision = next.sourceRevision;
         if (diagnostic) return rejection();
       }
       if (diagnostic && (!next.freshProgram || !guest.active_pipeline()))

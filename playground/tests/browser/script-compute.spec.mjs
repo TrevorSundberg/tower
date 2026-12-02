@@ -36,7 +36,12 @@ function observeCompute() {
     const exports = {...e};
     const names = e.dispatch_compute ? ['tower_main','dispatch_compute','discard_compute','close_compute'] : ['tw_llvm_compute_symbol'];
     for (const name of names) exports[name] = (...args) => {
-      record(name,{instance:id(instance)});
+      if (name === 'tw_llvm_compute_symbol') {
+        const [, , environment, ptr, group, binding] = args;
+        const memory = new Uint8Array(e.memory.buffer);
+        record(name,{instance:id(instance),environment,group,binding,
+          symbol:new TextDecoder().decode(memory.subarray(ptr,memory.indexOf(0,ptr)))});
+      } else record(name,{instance:id(instance)});
       return e[name](...args);
     };
     return {exports};
@@ -152,7 +157,7 @@ test('ordinary Execute replaces an editable compute import on its live Wasm devi
     return r;
   }
   const ops = (r,op) => r.log.filter(e=>e.op===op);
-  let worker, application, compiler, device, queue, pipeline;
+  let worker, application, compiler, environment, device, queue, pipeline;
   async function run(name,oracle,compiled=true) {
     await click();
     const r = await reply(name);
@@ -162,6 +167,7 @@ test('ordinary Execute replaces an editable compute import on its live Wasm devi
       worker = r.worker;
       application = ops(r,'tower_main')[0].instance;
       compiler = ops(r,'tw_llvm_compute_symbol')[0].instance;
+      environment = ops(r,'tw_llvm_compute_symbol')[0].environment;
       const opened = ops(r,'device')[0];
       assert.equal(opened.info.isFallbackAdapter,false);
       assert.ok(opened.info.driver && opened.info.device);
@@ -173,7 +179,9 @@ test('ordinary Execute replaces an editable compute import on its live Wasm devi
     assert.deepEqual(ops(r,'dispatch_compute').map(e=>e.instance),[application]);
     assert.equal(ops(r,'tw_llvm_compute_symbol').length,Number(compiled));
     if (compiled) {
-      assert.equal(ops(r,'tw_llvm_compute_symbol')[0].instance,compiler);
+      const [call] = ops(r,'tw_llvm_compute_symbol');
+      assert.deepEqual([call.instance,call.environment,call.symbol,call.group,call.binding],
+        [compiler,environment,'selected_compute',3,23]);
       const [p] = ops(r,'pipeline');
       assert.equal(p.device,device); assert.notEqual(p.pipeline,pipeline); pipeline = p.pipeline;
     }
@@ -208,11 +216,13 @@ test('ordinary Execute replaces an editable compute import on its live Wasm devi
   assert.equal(ops(bad,'discard_compute').length,1);
   assert.equal(ops(bad,'module').length,0);
   await run('after-malformed','edited',false);
-  await edit(divide(32)); await fault('invalid');
+  await edit(original); await fault('invalid');
   const refused = await reject('device-refused');
   assert.ok(ops(refused,'pop').some(e=>e.error)); assert.equal(ops(refused,'pipeline').length,0);
   await run('after-device-refusal','edited',false);
-  await edit(original); await run('restored','original');
+  // The driver refused the original text. Editing and restoring exactly those
+  // bytes creates a new observation even with no Execute between the edits.
+  await edit(divide(32)); await edit(original); await run('restored','original');
   await edit(divide(9)); await fault('hold'); await click(); await reply('switch-pending','held');
   await page.locator('#project-kind').selectOption('example:memory');
   const closed = await reply('switch','closed');

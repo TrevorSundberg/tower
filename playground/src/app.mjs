@@ -126,7 +126,7 @@ const editorLanguage = new LanguageService();
 let editor, source = '', offsets = [0], result = null, generation = 0;
 let frame = 0, queued = null, dirty = true, busy = false;
 let executionId = 0, executionError = null, runners = {};
-let computeWorker, temporalHost, graphicsRun, projectRunError, projectRunPending = false;
+let computeSourceRevision = 0, computeWorker, temporalHost, graphicsRun, projectRunError, projectRunPending = false;
 const idleExecutionWorkers = new Map();
 const settlingExecutionWorkers = new Map();
 let linkInputs = {}, llvmViews = {};
@@ -758,7 +758,10 @@ function execute(freshProgram = true) {
     if (!scriptProgram && project.temporalInput && !editingModule && !Object.keys(request.inputs).length) {
       request.streamKey = JSON.stringify([project.id,documentRevision,request.entry,request.pointerBytes,request.optimize,request.comments]);
     }
-    if (compute) request.entry = projectSources(project)[0].path;
+    if (compute) {
+      request.entry = projectSources(project)[0].path;
+      request.sourceRevision = computeSourceRevision;
+    }
     if (compute || backend === frontendBackend) worker.postMessage(request);
     // Editing mutates project sources before the next compilation is admitted.
     // Installed reactor/link buffers are immutable; keep those borrowed until
@@ -1484,6 +1487,7 @@ async function start() {
     EditorView.domEventHandlers({blur: () => { queueMicrotask(() => diagnosticDelay.reveal()); }}),
     EditorView.updateListener.of(update => {
       if (update.docChanged) {
+        if (project.shaderPackage?.scriptSelector) ++computeSourceRevision;
         changed();
       }
       else if (update.selectionSet && !update.startState.selection.eq(update.state.selection) && !update.view.composing)
