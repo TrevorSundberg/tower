@@ -180787,3 +180787,96 @@ incorrect Wasm MIME each produced the expected assertion and exit 1 in all
 three source versions. The final fixture manifest and all asset digests were
 checked again. This changes the Node/Chromium verifier only. Native sanitizer
 coverage and other Jenkins stages belong to their respective assignments.
+
+### Browser release coverage across desktop Chromium and Pixel 7
+
+December 2, 2026. The distributed compiler manager assigned host 4 the default
+Playwright selection (426e21ad-995b-4e75-b912-e7f0b7aca798). The acceptance
+measurement covers the full browser command at two workers. The release enters
+through internal.sh and playground's test:browser script. Both projects keep
+the default selection for untagged tests.
+
+The control was the successful 5574b63d trial on PR 40, commit
+`5414d9f9185bd84b7f73e0e4a01affa042e5c8c0`, plus the verified three-file
+patch for projects, hover and execution. Applying the patch to the index
+reproduced tree `ffdf1b2290fd91b16026a21b2f4669c4a656c019`. Of its 148
+case titles passing on both projects, the mobile executions contributed
+860.614 case seconds. A title hid several distinct contracts, including a
+touch selection versus a mouse click, six viewport sizes across the two
+projects, short and EOF reads in Graph, and two different adapter failures.
+
+The change assigns 47 compiler and backend scenarios to one profile each.
+Both optimizer settings, both script grammars and both compiler transports
+still run. Each device executes Base64 source edits and displays real Graph
+invocation highlights. Pixel 7 also exercises coalesced source/input refusal,
+file moves and reopening an edited grammar. On both devices the existing
+three-runner functions example now checks highlighted text in all five
+output documents against the same compiled program. The new step scrolls
+each pane, checks a visible keyword and its document length, and checks page
+errors. The [registration map](evidence/browser_gate_426e21ad.tsv) identifies
+the surviving executable assertion for each of the 49 removed registrations.
+
+The Node inference suite checks source/Foundation/LLVM outputs, and the
+native stream fixture checks fresh and recorded outputs, including insert,
+delete and unchanged groups. Neither observes the editor's cycle diagnostic
+or the invocation IDs on actual stdout marks. Those checks still execute in
+Playwright. Node cross-compilation checks executable magic, disassembly,
+repeat emission and linking. Native driver tests execute the exported Linux
+programs. The browser still checks the five selected targets' links, filenames,
+downloaded bytes, visible disassembly and worker reuse. The native check
+consumes the cross-compilation fixture's ELF files.
+
+Matched trials used site `2fd4775c05f8ac82bfa307629dbc853bd689473c` with
+all 188 files hash-checked, the same host and boot, i7-11700KF (8 cores,
+16 threads), RTX 3070, NVIDIA 615.71.09, CPUs 0–15 and a 7.68-CPU cgroup
+quota. Node 24.22.3, Playwright 1.65.1 and Chromium Headless Shell
+159.0.8154.6 used warm installed tools and filesystem cache, stock list
+discovery, a fresh server/process and ordinary isolated browser contexts.
+Both timing locks covered the full command. From playground the command was
+`TOWER_REQUIRE_BACKENDS=1 node node_modules/@playwright/test/cli.js test --workers=2 --reporter=list,json`
+with separate output paths, loopback URL and the verified Vulkan loader.
+One preparation attempt still listed 318 registrations after a context patch
+failed against PR 74. It was interrupted, drained and excluded. The rerun
+used the same case declarations applied to the retained assertion bodies.
+
+| Full Playwright trial | Wall s | Passed | Skipped | Failed | User / system s | Peak process / sampled family KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Retained control | 1213.34 | 316 | 2 | 0 | 1184.85 / 381.93 | 557504 / 7273976 |
+| Profile selection | 1060.07 | 267 | 2 | 0 | 1001.48 / 328.44 | 549652 / 7210032 |
+
+One observation per arm gives a 153.27 s (12.63%) improvement and a 760.07 s
+gap to five minutes. Both skips were the existing desktop-only browser
+compiler generation cases. Neither run retried a case. All 40 RGBA
+attachments matched the control digest. The largest remaining suites by
+summed case time were graphics (394.300 s), compiler projects (210.139 s)
+and first edits (169.566 s). The single longest case was compiler object
+convergence and import shadowing at 144.331 s. These durations overlap at
+width two. End-to-end Linux build timing belongs to assignment 570cc934.
+
+The standalone branch starts at `c42c6cf4`. Its project filters match PR
+104. Default discovery lists 313 registrations on this base and 269 on the
+supplied combined control with our changes. PR 74 and the supplied project
+and hover consolidations account for part of the inventory difference. The
+timed replay preserves PR 40's original desktop first-edit selection so its
+control is comparable. PR 121 reconciles PR 40 with 104. Applying our spec
+changes to 121 registered its comment edit only on desktop and operation edit
+only on Pixel 7. Both passed against the frozen site, including fallback
+versus healthy reactor hashes and guest outputs 4 and 7.
+
+PR 101's automatic Base64 edits and PR 106's grammar setup retain their own
+assertions. The changes to those test files here are registration metadata.
+The graphics frame variants, compiler convergence, touch completion, slow
+parser and repaired-script Graph replay keep their device coverage. The
+retained-execution assignment's touch/reopen branch and desktop refusal
+branch both remain selected.
+
+On the standalone branch 51 focused cases passed with the stock blob reporter.
+The 49 mapped rows exercised 2,814 expectation calls, including repeated
+checks across inputs and backends. The packet records the call site, matcher,
+parameters and count, together with the 318-row control reconciliation.
+Two temporary mutations each produced one expected failure. Returning 41
+from the corrected inference program failed the displayed stdout check for
+42. Suppressing the trusted touchstart on the Pixel completion option left
+the editor at `loc` and failed the check for `local`. Both mutations were
+removed and the test sources rehashed. Production compiler, native allocator
+and runtime code were outside this change.

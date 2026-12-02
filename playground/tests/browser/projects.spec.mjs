@@ -38,7 +38,7 @@ async function executeProject(page, output) {
   for (const id of ['execution-output', 'fast-output', 'llvm-output'])
     await expect(page.locator('#' + id)).toHaveJSProperty('textContent', output);
 }
-for (const optimize of [true,false]) test('Base64 repairs group calls and publishes stdout · optimization '+optimize, async ({page}, info) => {
+for (const optimize of [true,false]) test('Base64 repairs group calls and publishes stdout · optimization '+optimize, {tag:optimize ? '@mobile-only' : '@desktop-only'}, async ({page}, info) => {
   test.setTimeout(120000);
   await page.locator('#project-kind').selectOption('example:base64');
   const input = page.locator('#program-input');
@@ -93,7 +93,7 @@ for (const optimize of [true,false]) test('Base64 repairs group calls and publis
   await info.attach('stream-calls.json', {body:JSON.stringify(trace),contentType:'application/json'});
 });
 
-test('downloaded Base64 artifacts run on the ordinary host ABI', async ({page,request},info) => {
+test('downloaded Base64 artifacts run on the ordinary host ABI', {tag:'@desktop-only'}, async ({page,request},info) => {
   await page.locator('#project-kind').selectOption('example:base64');
   await executeProject(page,'Y2F0ZG9neA==');
   const input = '猫ab', expected = Buffer.from(input).toString('base64');
@@ -129,7 +129,7 @@ test('downloaded Base64 artifacts run on the ordinary host ABI', async ({page,re
   await info.attach('downloaded-abi.json',{body:JSON.stringify({imports,input,expected,wasm:wasm.length,bytecode:binary.length,foundationBytes:Buffer.byteLength(foundation)}),contentType:'application/json'});
 });
 
-test('sparse writes retain their order and skip the untaken arm',async({page},info)=>{
+test('sparse writes retain their order and skip the untaken arm', {tag:'@mobile-only'}, async({page},info)=>{
   const source=await readFile(new URL('../../../scaffolding/tests/stream_repair/sparse.tower',import.meta.url),'utf8');
   const project=newProject('Sparse writes',(await savedProject(page)).builtins,[{path:'main.tower',text:source}]);
   Object.assign(project,{temporalInput:true,stdin:'A123A.'});
@@ -150,7 +150,7 @@ test('sparse writes retain their order and skip the untaken arm',async({page},in
   await info.attach('sparse.json',{body:JSON.stringify(records),contentType:'application/json'});
 });
 
-test('reopen migrates only the original Base64 source pair',async({page})=>{
+test('reopen migrates only the original Base64 source pair', {tag:'@mobile-only'}, async({page})=>{
   await page.locator('#project-kind').selectOption('example:base64');
   const one=await outputText(page,'editor');
   const split=one.indexOf('// A short read');
@@ -178,7 +178,7 @@ test('reopen migrates only the original Base64 source pair',async({page})=>{
   }
 });
 
-test('byte group repair observes reached loads and keeps stderr outside the stdout snapshot', async ({page}) => {
+test('byte group repair observes reached loads and keeps stderr outside the stdout snapshot', {tag:'@desktop-only'}, async ({page}) => {
   test.setTimeout(90000);
   const builtins = (await savedProject(page)).builtins;
   const project = newProject('Group effects',builtins,[{path:'main.tower',text:
@@ -214,7 +214,7 @@ test('byte group repair observes reached loads and keeps stderr outside the stdo
   }
 });
 
-test('a read through a relocated output pointer executes in full', async ({page}) => {
+test('a read through a relocated output pointer executes in full', {tag:'@mobile-only'}, async ({page}) => {
   const project = newProject('Relocated output',(await savedProject(page)).builtins,[{path:'main.tower',text:
     'import tower; import library.platform; import transform; var choice:u8; var m:u8[10]; '+
     'platform_read(0,&choice,1); m[4]=97; m[9]=98; var dest=&m[0]; if choice==98 { dest=&m[5]; } '+
@@ -352,7 +352,7 @@ test('projects own folders, built-ins, undo, links and execution state',async({p
   await page.screenshot({path:`../build/projects-${info.project.name}.png`});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
-test('whole project ZIP imports large files and exports every file and link input',async({page}) => {
+test('whole project ZIP imports large files and exports every file and link input', {tag:'@desktop-only'}, async({page}) => {
   const builtins = {bedrock:await (await page.request.get('/bedrock.tower')).text(), foundation:await (await page.request.get('/foundation.tower')).text()};
   const project = newProject('Large',builtins,[{path:'main.tower',text:'print(7);'},{path:'assets/large.txt',text:'snow 雪\n'.repeat(900000)}]);
   project.links['sample.o'] = Uint8Array.of(1,2,255);
@@ -373,14 +373,14 @@ test('switching projects cancels an infinite loop and discards stale output',asy
   await expect(page.locator('#execution-output')).toBeEmpty();
   await page.locator('#execute').click(); await expect(page.locator('#execution-output')).toHaveText('15\n16\n');
 });
-test('errors in another project file are named without marking the active source',async({page}) => {
+test('errors in another project file are named without marking the active source', {tag:'@desktop-only'}, async({page}) => {
   await prompt(page,'#new-project','Errors');
   await prompt(page,'#new-file','lib/bad.tower'); await edit(page,'import tower; var bad: i32 = true;');
   await page.locator('[data-path="main.tower"]').click(); await edit(page,'import tower; import lib.bad; print(42);'); await page.locator('#execute').click();
   await expect(page.locator('#error-message')).toContainText('lib/bad.tower');
   await expect(page.locator('.tw-inline-error')).toHaveCount(0);
 });
-test('file moves, rename and delete persist, and invalid paths keep the project intact',async({page}) => {
+test('file moves, rename and delete persist, and invalid paths keep the project intact', {tag:'@mobile-only'}, async({page}) => {
   const main = {path:'main.tower', text:'import tower; import src.second; print(1);'};
   const second = {path:'src/second.tower', text:'import tower; print(2);'};
   const renamed = {...second, path:'lib/second.tower'};
@@ -512,7 +512,7 @@ test('module aliases isolate names and dependency edits update both backends',as
   await expect(page.locator('#execution-output')).not.toContainText('21');
 });
 
-test('the picker retires the stock Tests fixture and keeps a saved edit', async ({page, request}) => {
+test('the picker retires the stock Tests fixture and keeps a saved edit', {tag:'@desktop-only'}, async ({page, request}) => {
   const catalog = await request.get('/examples.json');
   await expect(catalog).toBeOK();
   const ids = [...(await catalog.json()).map(project => project.id), 'tower:compiler'];

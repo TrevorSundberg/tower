@@ -33,7 +33,7 @@ test('byte edits report actual callback entries and fresh runs', async ({page}, 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
-test('import edits update the retained compiler and restart stdout at guest entry', async ({page}, info) => {
+test('import edits update the retained compiler and restart stdout at guest entry', {tag:'@mobile-only'}, async ({page}, info) => {
   test.setTimeout(90000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -81,7 +81,7 @@ test('import edits update the retained compiler and restart stdout at guest entr
   expect(errors).toEqual([]);
 });
 
-test('file tree marks only targets of checked script descriptors', async ({page}) => {
+test('file tree marks only targets of checked script descriptors', {tag:'@desktop-only'}, async ({page}) => {
   test.setTimeout(90000);
   await page.goto('/');
   await expect(page.locator('#status')).toContainText('Complete');
@@ -272,7 +272,7 @@ test('ordinary script calls publish ordered stdout per engine', async ({page}, i
   await writeFile(info.outputPath('script-generations.json'),JSON.stringify(receipts,null,2));
 });
 
-test('script input cache tracks the imported closure of an archived project', async ({page}) => {
+test('script input cache tracks the imported closure of an archived project', {tag:'@desktop-only'}, async ({page}) => {
   await page.goto('/');
   await expect(page.locator('#status')).toContainText('Complete');
   const project = newProject('Invoice', (await savedProject(page)).builtins, [

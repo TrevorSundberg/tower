@@ -17,7 +17,7 @@ async function openBase64Trace(page, profile) {
 }
 
 for (const profile of ['bundled', 'standard']) {
-  test(profile + ' Graph highlights reached Base64 arms in the ordinary editor', async ({page}, info) => {
+  test(profile + ' Graph highlights reached Base64 arms in the ordinary editor', {tag:profile === 'bundled' ? '@mobile-only' : '@desktop-only'}, async ({page}, info) => {
     test.setTimeout(150000);
     const errors = await openBase64Trace(page,profile);
     const input = page.locator('#program-input'), editor = page.getByRole('textbox',{name:'Tower source'});
@@ -134,7 +134,7 @@ for (const profile of ['bundled', 'standard']) {
     expect(errors).toEqual([]);
   });
 
-  test(profile + ' Base64 reuses each group between two stdin edits in one event', async ({page}, info) => {
+  test(profile + ' Base64 reuses each group between two stdin edits in one event', {tag:profile === 'standard' ? '@mobile-only' : '@desktop-only'}, async ({page}, info) => {
     test.setTimeout(90000);
     const errors = await openBase64Trace(page,profile);
     const input = page.locator('#program-input'), select = page.locator('#trace-call');

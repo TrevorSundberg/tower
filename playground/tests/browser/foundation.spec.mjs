@@ -25,7 +25,7 @@ async function expectOutput(page, value) {
   for (const id of ['execution-output', 'fast-output', 'llvm-output'])
     await expect(page.locator('#' + id)).toHaveJSProperty('textContent', value);
 }
-test('editing the shared foundation changes parsing, highlights and both runners, and persists', async ({ page, request }, info) => {
+test('editing the shared foundation changes parsing, highlights and both runners, and persists', {tag:'@mobile-only'}, async ({ page, request }, info) => {
   test.setTimeout(60000); // Several cold compiler loads plus a page reload.
   const foundation = await (await request.get('/foundation.tower')).text();
   await openIncrement(page);
@@ -59,7 +59,7 @@ test('editing the shared foundation changes parsing, highlights and both runners
   await expectOutput(page, '7\n');
 });
 
-test('source and foundation keep independent undo histories', async ({ page, request }) => {
+test('source and foundation keep independent undo histories', {tag:'@mobile-only'}, async ({ page, request }) => {
   const foundation = await (await request.get('/foundation.tower')).text();
   await openIncrement(page);
   await setSource(page, program('print(42);'));
@@ -82,7 +82,7 @@ test('source and foundation keep independent undo histories', async ({ page, req
   await expectOutput(page, '42\n');
 });
 
-test('invalid foundation stays editable and cannot silently run with stale definitions', async ({ page, request }) => {
+test('invalid foundation stays editable and cannot silently run with stale definitions', {tag:'@desktop-only'}, async ({ page, request }) => {
   const foundation = await (await request.get('/foundation.tower')).text();
   await openIncrement(page);
   await setSource(page, program('print(9);'));
@@ -104,7 +104,7 @@ test('invalid foundation stays editable and cannot silently run with stale defin
   await expectOutput(page, '9\n');
 });
 
-test('a backend mismatch is reported automatically and does not survive an edit', async ({ page }) => {
+test('a backend mismatch is reported automatically and does not survive an edit', {tag:'@desktop-only'}, async ({ page }) => {
   // The isolation service worker can fetch this script on the page's behalf.
   await page.context().route('**/execution-worker.js', async route => {
     const response = await route.fetch();

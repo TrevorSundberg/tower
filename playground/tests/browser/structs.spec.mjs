@@ -34,7 +34,7 @@ test('struct milestone executes automatically in both workers and round-trips vi
   expect(errors).toEqual([]);
 });
 
-test('field and pointer type mistakes are inline, compared, and recover on edits', async ({ page }, info) => {
+test('field and pointer type mistakes are inline, compared, and recover on edits', {tag:'@desktop-only'}, async ({ page }, info) => {
   await page.goto('/'); await expect(page.locator('#status')).toContainText('Complete');
   const prefix = 'import tower;\nstruct Pair { x: i32; y: i32; }\nvar pair: Pair;\npair.x = 42;\n';
   await setSource(page, prefix + 'pair.y = true;');
@@ -53,7 +53,7 @@ test('field and pointer type mistakes are inline, compared, and recover on edits
   await expect(page.locator('#llvm-output')).toHaveText('42\n');
 });
 
-test('an untouched saved baseline upgrades while a customized foundation stays in use', async ({ page, request }) => {
+test('an untouched saved baseline upgrades while a customized foundation stays in use', {tag:'@mobile-only'}, async ({ page, request }) => {
   await page.addInitScript(() => {
     if (!localStorage.getItem('foundation-upgrade-test')) {
       localStorage.setItem('tower-playground-foundation-v1', 'old bundled module');

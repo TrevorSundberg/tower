@@ -3,11 +3,21 @@ import {selectDocument} from './project-helpers.mjs';
 import {readFile} from 'node:fs/promises';
 import {outputText} from './output-text.mjs';
 test('three default runners compare and either interpreter can run independently',async({page})=>{
-  await page.goto('/');await selectDocument(page,'functions.tower');
+  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto('/');await expect(page.locator('#status')).toContainText('Complete');
+  await selectDocument(page,'functions.tower');
   await expect(page.locator('#execution-status')).toContainText('backends match');
   for(const id of ['execution-output','fast-output','llvm-output'])await expect(page.locator('#'+id)).toHaveText('720\n721\n');
   await expect.poll(()=>outputText(page,'core-instructions')).toContain('fn factorial');
   await expect.poll(()=>outputText(page,'fast-disassembly')).toContain('label(');
+  await test.step('real compilation highlights foundation, both LLVM forms and Wasm', async () => {
+    for(const id of ['core-instructions','fast-disassembly','llvm-before','llvm-after','wasm-disassembly']) {
+      await page.locator('#'+id).scrollIntoViewIfNeeded();
+      await expect(page.locator('#'+id+' .tw-keyword').first()).toBeVisible();
+      expect((await outputText(page,id)).length).toBeGreaterThan(10);
+    }
+    expect(errors).toEqual([]);
+  });
   const download=page.waitForEvent('download');await page.locator('#fast-download').click();
   const artifact=await download, bytes=await readFile(await artifact.path());
   expect(artifact.suggestedFilename()).toMatch(/\.towerbc$/);
