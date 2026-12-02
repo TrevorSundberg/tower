@@ -3,6 +3,7 @@
 #import <Metal/Metal.h>
 #import <stddef.h>
 
+_Static_assert(MTLFunctionTypeKernel == 3, "kernel function type");
 _Static_assert(sizeof(MTLSize) == 24 && offsetof(MTLSize, depth) == 16, "MTLSize ABI");
 _Static_assert(sizeof(MTLRegion) == 48 && offsetof(MTLRegion, size) == 24, "MTLRegion ABI");
 _Static_assert(sizeof(MTLClearColor) == 32 && sizeof(MTLScissorRect) == 32, "attachment ABI");

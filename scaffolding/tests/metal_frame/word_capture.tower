@@ -4,6 +4,7 @@ import selected_provider;
 import library.graphics.gpu;
 import library.graphics.metal.raw_commands;
 import library.graphics.metal.frame_objects;
+import word_readback;
 import library.graphics.metal.frame_resources;
 import library.graphics.metal.frame_submit;
 import library.graphics.shader_code;
@@ -49,9 +50,7 @@ export fn gpu_begin_commands(): GpuFrame* {
     metal_require(handle != null, "Cannot open Metal word command batch");
     var frame = metal_native_frame(handle);
     frame.receipt_pin = word_receipt_pin();
-    var name = metal_get(NSString*, MTLDevice, frame.device, "name");
-    puts("Metal device"); puts(metal_get(u8*, NSString, name, "UTF8String"));
-    puts("Metal registryID"); fflush(null); print(metal_get(u64, MTLDevice, frame.device, "registryID"));
+    word_log_device(frame);
     return handle;
 }
 

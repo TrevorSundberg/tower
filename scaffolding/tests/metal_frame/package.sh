@@ -13,7 +13,7 @@ cp "$out.shaders/draw.metal" "$out/draw.metal"
 git rev-parse HEAD > "$out/revision"
 sha256sum "$kit/towerc" "$kit/share/tower/runtime-macos-arm64.ll" "$testdir/draw.metal" \
     "$guest" scaffolding/examples/shader_indirect/shaders/*.tower scaffolding/examples/shader_vertex_color/{vertex,smooth_vertex,smooth_fragment,literal_factors}.tower \
-    scaffolding/examples/native_metal/{shaders.mk,translate.tower} > "$out/inputs.sha256"
+    scaffolding/examples/native_metal/{shaders.mk,translate.mk,translate.tower} > "$out/inputs.sha256"
 triple=arm64-apple-macos11
 flags=(--bedrock scaffolding/bedrock.tower --foundation scaffolding/foundation.tower --target "$triple" --jobs 1)
 "$kit/towerc" "$testdir/native.tower" "${flags[@]}" --library --emit object --optimized-ir "$out/fixture.ll" \

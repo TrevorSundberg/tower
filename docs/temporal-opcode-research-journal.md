@@ -181020,6 +181020,75 @@ This functional qualification required no harness or runtime repair.
 Distribution remains with 9ec3977c. The tested composition retains PR 8
 parent `e87cefbe` and PR 19 parent `57dbec2a`. At review, PR 8 had advanced
 to `48082f2a` with Jenkins build 59 failed, and PR 19 had build 34 failed.
+### A checked word import linked into an arm64 Metal executable
+
+Rendering assignment `ec6830c8-cc49-402c-bc66-4c4354ed11bd`, host 2.
+The incremental source is `97f7e426` on main parent
+`d50355bed7ea0686f446a2bcf8e2e59f40221860`. It requires the resident
+loader from PR 14, `ce822325b14b10e0271d9054ca8114f4037c3190`.
+Merging these source revisions with `git merge-tree --write-tree` gives
+`083a3af3b8778da9e99ef625427487bdbabb044c`, the tree exercised on Linux
+(local integration commit `839ba166d86c46ea437f245114fdc1763c1ad063`).
+
+The application imports `linked_words`; the selector and the CPU reference
+resolve the same `transforms.mix_word`. Linux uses the existing symbol
+packager and pinned SPIRV-Cross translator. On the Mac the normal producer
+runs the macOS SDK's metal and metallib tools. Darwin links their output in
+a read-only section. The app passes its bounds to PR 14's loader before
+looking up the kernel. The common provider API and the earlier named and
+mutable-buffer test entries retain their signatures.
+
+**Linux verification.** The manifest for producer
+`7f3410a2-5cba-4563-9acf-25be2cc9dfd4` pinned the 287522-byte archive at
+`046bdf8c8b459c76d97052b0d5ec9d6c9a519efbc2f7e0b622c4b4acabfe48ab`.
+The nested SDK file inventory verified. The reference is Apple's Xcode 16.4,
+macOS SDK 15.5 build of `73f2f7b315aa4e2c3b1d7739f5820539ecaef640`.
+Host 2 ran the [build and replay commands](../scaffolding/examples/shader_compute/static_metal/README.md)
+on Linux x86-64, Intel Core Ultra 9 285K, LLVM 19.1.7 and one Tower job.
+The source-built package driver had SHA-256
+`b5e22a7ec5c518714aac1cd44e73d98e25e3ffaf34b687518e36d2ddbbc7b325`.
+For Linux fixture links only, the generated MSL digest selected the
+corresponding verified SDK output. Neither the application nor the Apple
+producer reads this archive.
+
+| Variant | Finished Mach-O SHA-256 | Extracted 3578-byte library SHA-256 | Independent 304-byte CPU packet SHA-256 |
+| --- | --- | --- | --- |
+| Stock and restored | `e4e50ed9419484b51a1b802a5a25f271c8bc6cc7d72f8637cb283bf7c5d5b27e` | `f45414216fd297db9a40d8daffabf8b43f9bd139034d373a290eb377af29fd3a` | `d8c1664cce6b95e98a467528ee35cd26581f3a7272985190d45204df8869215b` |
+| Multiplier 19 | `d994e9539356249393a8f51870f8131f011aaa16f209f4604c43a7b31878e62c` | `f211de6005c4a84c36b0866b4f8281d4277a6eb908e709f6fa482a662902458a` | `000ce322b2ba7f428bf261af3fa0bbedd84c5b636d70e579912f2dc9f69099de` |
+
+Each 70432-byte Mach-O placed the library at file offset 20544. Both the
+LLVM section dump and an independent `dd` slice matched the SDK file.
+The resolved address instructions in the two getters gave exactly
+`[0x100005040,0x100005e3a)`. Changing just the imported multiplier and
+then restoring it rebuilt the SPIR-V, MSL, application object and final
+image. Each subsequent `make -q app` returned zero. Touching each of the
+three explicit objects, the metallib, and the selected runtime IR separately
+also rebuilt the image once and left the next invocation clean. The first
+private-sysroot translator build failed to find the libc file under
+`usr/lib`; linking that path to the extracted Debian libc in `lib` resolved it.
+
+An x86-64 Mac target and compute SPIR-V requested as a fragment both
+failed before linking. The focused memory shader test passed. An ASan
+host build of PR 14's span probe accepted all three extracted libraries and
+checked bad magic, shortened length and the unaligned end-of-allocation
+cases. Running `prepare_words.sh` for the PR 14 guests reproduced all three
+reference SPIR-V, MSL, input and expected files. The six retained Apple
+named-path captures (release and ASan) matched the new CPU packets.
+
+**Native acceptance remains open.** Host 2 is Linux. The Jenkins executor
+inventory returned HTTP 401. No approved Mac was available to run these
+executables or the normal SDK finalization on this revision. On an arm64
+Mac, run `static_words/check_apple.sh CASES NEW_RESULTS` from its documented
+path to collect the selected device, registry ID, OS/driver inventory,
+command-buffer completion and all 304 bytes for each case. PR 14's
+mutable-copy execution, native sanitization and Metal timings also require
+a device. The Linux handoff includes all three executables, both extracted
+spans per case, the CPU packets and the prepared SDK link inputs.
+
+[PR 35](https://github.com/TrevorSundberg/tower/pull/35) contains the
+incremental source on the assigned branch. Rebase auto-merge was requested
+through the assignment publisher. PR 14 is a separate prerequisite. Its
+reported Jenkins status on `ce822325` was failure (build 21).
 
 ### Progress from a Tower import to a GPU shader in memory
 
@@ -186692,3 +186761,28 @@ An early profile capture raced the page's isolation reload. Sampling after
 editor readiness passed on both profiles. Streaming the 35.6 MB reactor through
 the two SHA-256 checks reduced the matching run's reported peak by 57,612 KiB
 relative to the full-buffer attempt. Stage publication is a separate release.
+### Integrating the static Metal word application with its in-memory loader
+
+The published application head `fe47d5ae` uses the loader from PR 14
+at `ce822325`. Rendering integrated those exact revisions in PR 35.
+Every file outside this journal matches the Linux-tested integration
+commit `839ba166d86c46ea437f245114fdc1763c1ad063` (tree
+`083a3af3b8778da9e99ef625427487bdbabb044c`). The associated archive from
+assignment `ec6830c8-cc49-402c-bc66-4c4354ed11bd` has SHA-256
+`4c6d5ab55f4d51fce56264f9d6d3a4d0cbe6bc8eb9efe4b6d1192a4ba3c4b059`.
+Both Git bundles and all 93 inventory entries verified.
+
+Rendering read the section size and file offset from each returned
+arm64 Mach-O and extracted 3,578 bytes starting at offset 20,544 with
+`dd`. All three ranges matched the corresponding Apple-produced library
+in the previously verified SDK archive. The stock and restored executables
+matched byte for byte. Each CPU packet and its guard ranges matched the
+retained release and ASan results from the earlier named-loader run.
+
+A native run of these three embedded executables still requires an arm64
+Mac with Metal. The same checkout's
+`scaffolding/tests/metal_frame/static_words/check_apple.sh CASES RESULTS`
+records device identity, completion and all 304 bytes for each case. The
+Jenkins node inventory returned HTTP 401 and the external worker inventory
+lists Windows. Previous Apple readbacks qualify only the named loader.
+This integration changes no tested runtime file or performance input.

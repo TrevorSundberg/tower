@@ -5,6 +5,12 @@ import library.graphics.metal.frame_objects;
 import library.graphics.metal.frame_submit;
 import host.driver_files;
 
+fn word_log_device(frame: MetalFrame*): void {
+    var name = metal_get(NSString*, MTLDevice, frame.device, "name");
+    puts("Metal device"); puts(metal_get(u8*, NSString, name, "UTF8String"));
+    puts("Metal registryID"); fflush(null); print(metal_get(u64, MTLDevice, frame.device, "registryID"));
+}
+
 // Use the production wait and expectation check. The staging mapping is
 // borrowed only between successful completion and disposal of this batch.
 fn capture(frame: MetalFrame*): bool {
