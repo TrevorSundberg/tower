@@ -1018,7 +1018,7 @@ test('a retired Bound frame cannot replace the edited draw in the same project',
     const replies = released.replies.filter(r => r.id === id);
     expect(replies).toHaveLength(3);
     for (const request of requests) {
-      expect(request).toMatchObject({entry:'main.tower', source});
+      expect(request).toMatchObject({entry:'playground_vertex_color/webgpu.tower', source});
       const reply = replies.find(r => r.backend === request.backend && r.worker === request.worker);
       const graph = request.backend === 'interpreter';
       expect(reply).toMatchObject({heldWorker:graph && id === oldId, status:'done', closes:1,
