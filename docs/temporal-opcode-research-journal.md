@@ -180787,3 +180787,45 @@ incorrect Wasm MIME each produced the expected assertion and exit 1 in all
 three source versions. The final fixture manifest and all asset digests were
 checked again. This changes the Node/Chromium verifier only. Native sanitizer
 coverage and other Jenkins stages belong to their respective assignments.
+
+### Native Intel D3D12 shader input control
+
+Rendering assignment `a683430a-d9ca-55e9-afa6-ae43aa677438` tested the PR 28
+comparison executable against saved native Intel captures from PR 52
+(`64b96bfaaf270cd98c9c612e0ef727ec7a7b5e99`, evidence
+`7c734fc5cbe1453f0ebd3fd0901e373fe738ea1b`, receipt
+`141b11c2-0c48-5fee-a01c-adb41f89f792`). The checkout was
+`c42c6cf4feef9d5e31d687b5c16eabfcdc84de90`. The 49,374-byte control archive
+from `8dce7a57f9a70f207ab629afbd0fc9c41a0d934b` had SHA-256
+`57a7c6f43b249f5dc9af0dd6062820b9439e4ac87500881b185fa26d5f0744c1`.
+All four entries in its SHA256SUMS verified. Both shader stages matched
+the corresponding embedded PE byte spans for each variant.
+
+For each case, start with a fresh directory containing
+`perspective_memory.exe`, `vertex.cso`, and the variant's fragment copied as
+`fragment.cso`. Set `TOWER_D3D12_ADAPTER=hardware` and use
+`TOWER_D3D12_PERSPECTIVE=original` for stock or `three_quarters` for edited.
+Run `.perspective_memory.exe` once per directory with
+`TOWER_D3D12_INPUT=file_first` or `memory_first`. Compare all 8,192 bytes of
+`d3d12_sample.rgba` per variant against each other and the retained captures.
+
+The selected hardware was Intel(R) Graphics PCI 8086:7D67, driver
+32.0.101.9175, DXGI flags 0 and LUID 0/56431. All four runs exited 0,
+completed fence 1 and reported 2,048 matched RGBA8 pixels. The file,
+host-memory and embedded captures were byte-identical per variant.
+Stock and restored hash to
+`b612a59bbe15625b8831926db93823e517f118a2dac45e64e3b1f2ceeb9c47ed`.
+Edited hashes to
+`e913ff315a3419bcfed217394af541d5bd6400fe68668b04370896a1120a185d`.
+
+The RTX references differ at six stock bytes and four edited bytes. Each
+difference increases the Intel red channel by one. Exact RTX reference
+acceptance therefore fails on this Intel driver. The reported nearest-red
+CPU reference hash matches stock and restored. Edited CPU reference
+acceptance remains unverified. The prior embedded captures were reused.
+
+The [raw evidence ZIP](evidence/d3d12-intel-input-control-a683430a.zip)
+contains the four runs, reference captures, executable and DXIL inputs,
+logs, zero-based mismatch offsets and byte values in comparison.json,
+and SHA256SUMS. The archive SHA-256 is
+`6e442b0a91708717037668155baa20f5a6c87080e6f0cc0c9eb728328e431f09`.
