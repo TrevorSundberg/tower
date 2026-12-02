@@ -1,0 +1,14 @@
+import tower;
+import library.graphics.workgroup_tile;
+
+export fn twice(word: u32, lane: u32, tile: WorkgroupTile*): u32 {
+    var shared = tile;
+    var self = &shared.words[lane];
+    *self = word;
+    tower_workgroup_barrier_v1(shared);
+    var neighbor = shared.words[lane ^ 1];
+    tower_workgroup_barrier_v1(tile);
+    *self = neighbor;
+    tower_workgroup_barrier_v1(shared);
+    return tile.words[lane ^ 33];
+}

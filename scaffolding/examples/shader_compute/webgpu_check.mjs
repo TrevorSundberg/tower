@@ -21,10 +21,11 @@ const historical = profile === '--dispatch-header';
 const header = selected || historical;
 if ((!historical && stageName) || (device && device !== '--pixel-7') || extra.length)
   throw Error('Expected --dispatch-header [matching|successor [--pixel-7]]');
+const tile = profile === '--tile';
 const indexed = header || profile === '--indexed' || profile === '--edited-binding';
 const packaged = profile === '--indexed';
-if (profile && !indexed) throw Error('Unknown profile ' + profile);
-const shaderPath = header ? 'controls.tower' : indexed ? 'words.tower' : 'transforms.tower';
+if (profile && !indexed && !tile) throw Error('Unknown profile ' + profile);
+const shaderPath = tile ? 'tile/exchange.tower' : header ? 'controls.tower' : indexed ? 'words.tower' : 'transforms.tower';
 const catalog = archive === '--catalog';
 let group = 0, binding = 0, saved, headerStage;
 if (indexed) {
@@ -133,10 +134,10 @@ try {
     }, null, 2));
   }
   await page.locator('#auto-execute').uncheck();
-  if (catalog) await page.locator('#project-kind').selectOption('example:gpu_compute');
+  if (catalog) await page.locator('#project-kind').selectOption(tile ? 'example:gpu_workgroup_tile' : 'example:gpu_compute');
   else await page.locator('#file').setInputFiles(archive);
   await page.waitForFunction(name => document.querySelector('#project-kind option:checked').textContent === name,
-    saved?.name ?? 'Guarded word transform');
+    saved?.name ?? (tile ? '8×8 workgroup tile' : 'Guarded word transform'));
   await page.locator('#build-targets summary').click();
   for (const id of ['interpreter','fast','wasm']) await page.locator('#target-' + id).uncheck();
   await page.locator('#build-targets summary').click();
@@ -144,9 +145,9 @@ try {
   await selectShader();
   const original = await outputText(page,'editor');
   if (header) assert.equal(original, saved.files.find(file => file.path === shaderPath).text);
-  const expression = header ? 'count / 7' : indexed ? 'input * 17' : 'x * 17';
+  const expression = tile ? 'lane ^ 32' : header ? 'count / 7' : indexed ? 'input * 17' : 'x * 17';
   assert.ok(original.includes(expression));
-  const edited = original.replace(expression, header ? 'count / 9' : expression.replace('17','19'));
+  const edited = original.replace(expression, tile ? 'lane ^ 1' : header ? 'count / 9' : expression.replace('17','19'));
   const invalid = original.replace(expression, header ? ')' : expression.replace('17',')'));
   let accepted;
   const cases = [['original',original], ['edited',edited], ['malformed',invalid]];
@@ -155,6 +156,15 @@ try {
   if (indexed) cases.push(['reopened', header ? edited : original]);
   if (selected) cases.push(['saved-zip',edited]);
   else if (header) cases.push(['stock-again',original]);
+  if (tile) {
+    const divergent = original.replace('tower_workgroup_barrier_v1(tile);', 'if lane < 32 { tower_workgroup_barrier_v1(tile); }');
+    assert.notEqual(divergent, original);
+    cases.splice(0, cases.length, ['packaged',original], ['original',original + '\n// source replay'],
+      ['edited',edited], ['divergent',divergent], ['recovered',edited], ['restored',original],
+      ['generation-original',original], ['generation-edited',edited], ['generation-divergent',divergent],
+      ['generation-recovered',edited], ['generation-restored',original]);
+  }
+  const stockPackage = tile && (await savedProject(page)).shaderPackage;
   for (const [index,[name,source]] of cases.entries()) {
     if (name === 'saved-zip') {
       const waiting = page.waitForEvent('download');
@@ -180,6 +190,7 @@ try {
       await page.locator('#build-targets summary').click();
     } else if (index) {
       if (historical && name === 'malformed') await checkCompilerGeneration(page, out, headerStage.llvm);
+      if (name === 'generation-original') await checkCompilerGeneration(page, out, stockPackage.compilerSha256);
       await selectShader();
       await page.evaluate(text => navigator.clipboard.writeText(text),source);
       await page.locator('#editor .cm-content').focus();
@@ -197,7 +208,18 @@ try {
     receipt.generation = await page.locator('#active-compiler').textContent();
     await writeFile(join(out,name+'.json'),JSON.stringify(receipt,null,2));
     const {probe,events} = receipt;
-    if (header) {
+    if (tile) {
+      assert.equal(receipt.source,source);
+      assert.deepEqual((await savedProject(page)).shaderPackage,stockPackage);
+      assert.equal(receipt.compiles, ['packaged','restored'].includes(name) ? 0 : 1);
+      if (name.endsWith('divergent')) {
+        assert.equal(receipt.file,shaderPath);
+        assert.match(receipt.error,/workgroup tile requires straight-line control flow/);
+        assert.equal(probe.submits,0);
+        assert.deepEqual(probe.shaders,[]);
+        continue;
+      }
+    } else if (header) {
       assert.equal(receipt.source, source);
       if (selected) {
         if (receipt.error && !['malformed','runtime-divisor'].includes(name)) throw Error(receipt.error);
@@ -251,17 +273,25 @@ try {
       continue;
     }
     assert.deepEqual(probe.groups,[group]);
-    assert.deepEqual(probe.bindings,indexed ? [[binding,0,16]] : [[0,256,36]]);
-    assert.deepEqual(probe.dispatches,indexed ? [[1,1,1]] : [[9,1,1]]);
+    assert.deepEqual(probe.bindings,indexed ? [[binding,0,16]] : [[0,256,tile ? 1536 : 36]]);
+    assert.deepEqual(probe.dispatches,indexed ? [[1,1,1]] : (tile ? [[3,2,1]] : [[9,1,1]]));
     assert.equal(probe.shaders.length,1);
     const done = events.findIndex(e => e.op === 'queue done');
     const read = events.findIndex(e => e.op === 'read');
     const submitted = events.findIndex(e => e.op === 'submit');
     assert.ok(submitted >= 0 && done > submitted && read > done);
     const packet = Buffer.from(events[read].value);
-    assert.equal(packet.length,indexed ? 28 : 304);
+    assert.equal(packet.length,tile ? 1804 : indexed ? 28 : 304);
     await writeFile(join(out,name+'.wgsl'),probe.shaders[0]);
     await writeFile(join(out,name+'.webgpu'),packet);
+    if (tile) {
+      const expected = await readFile(join(out, source === edited ? 'edited.cpu' : 'original.cpu'));
+      assert.deepEqual(packet,expected);
+      assert.deepEqual(probe.copies,[[0,0,packet.length]]);
+      if (source !== edited) assert.equal(probe.shaders[0],stockPackage.modules[0].wgsl);
+      else assert.notEqual(probe.shaders[0],stockPackage.modules[0].wgsl);
+      continue;
+    }
     assert.deepEqual(packet,await readFile(join(out,indexed && ['restored','reopened'].includes(name) ? 'original.cpu' : name+'.cpu')));
   }
 } finally { await browser.close(); }
