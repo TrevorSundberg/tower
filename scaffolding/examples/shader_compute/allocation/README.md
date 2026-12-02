@@ -72,3 +72,5 @@ Each 11,432-byte record has guard, frame, guard, control and guard in byte range
 | Compact descriptor base, in bytes | 126,626,752 | 126,626,748 |
 
 The device receipts record the bound arena base separately. Add it once to the descriptor-relative offsets to obtain allocation-relative addresses. The equal-generation branch skips both stores. Draw owns island integration and the game-device comparison. The published candidate runs used local cases.
+
+Draw's stock RTX 5070 Ti comparison (NVIDIA 595.91.07) covers native Vulkan with a 128-byte frame push range and both WebGPU layouts. Draw reports full guarded output `5ac79aa9…` for the 336 directed and seeded cases and `2f0cb6d6…` for 22 captured island cases. PREP reads the selected slot from logical control word 123, byte 492. The journal gives both full digests and the receipt. [Draw's stock readbacks](../../../../docs/temporal-opcode-research-journal.md#draw-stock-allocate-readbacks-on-rtx-5070-ti)
