@@ -193392,3 +193392,28 @@ The Windows 11 Git Bash receiver fixture (`f2a5bb90`, build 26200) accepted the
 correct archive and rejected the wrong digest, wrong source and damaged member
 before exposing a destination. It used a local transport stub. Native PE
 execution from the full transferred package is still unverified.
+
+### Draw ships the Tower water-normal mip shader on WebGPU
+
+Draw's public game receipt reported revision `e7a1dcc7042860f4c1324cdcbfde3b5f583af369` and archive SHA-256 `39e12c0a16ab70848caa78485af315669e6d1768bd3fc86bf65d7dfc34dae72c` before and after Rendering downloaded both WebGPU modules. The ordinary module matched `reference/reduce.wgsl` byte for byte from the verified Tower array-mip compiler kit at `710e88d9` (emitter `7f50e863`). The compact module adds one leading newline. The served shader uses an 8×8×1 workgroup, a sampled 2D-array input at group 0 binding 740 and an rgba32float storage output at group 0 binding 21. [Release receipt](https://kinmenkill.com/game/kinmen-build.json)
+
+| Served module | Bytes | SHA-256 |
+| --- | ---: | --- |
+| [Ordinary](https://kinmenkill.com/game/shaders/water-mip.comp.wgsl) | 1,305 | `7649ae2cf0a143e5aae1e41e6210940d609c161b45fc52d5a680301bc1394a4b` |
+| [Compact](https://kinmenkill.com/game/compact/shaders/water-mip.comp.wgsl) | 1,306 | `d2f7d7b3237a4852e75b4ed7d3ec09754836262f047746bdbc38de149c26522f` |
+
+Reproduce the byte check against the served files with the following Bash commands. Check the release revision again if the site has advanced.
+
+```bash
+set -euo pipefail
+scratch=$(mktemp -d)
+game=https://kinmenkill.com/game
+curl -fsSL "$game/kinmen-build.json" -o "$scratch/release.json"
+curl -fsSL "$game/shaders/water-mip.comp.wgsl" -o "$scratch/ordinary.wgsl"
+curl -fsSL "$game/compact/shaders/water-mip.comp.wgsl" -o "$scratch/compact.wgsl"
+sha256sum "$scratch/ordinary.wgsl" "$scratch/compact.wgsl"
+{ printf '\n'; cat "$scratch/ordinary.wgsl"; } | cmp - "$scratch/compact.wgsl"
+curl -fsSL "$game/kinmen-build.json" | cmp - "$scratch/release.json"
+```
+
+Draw's release report `17f58395-efec-4d75-8733-e4002fb6fad7` identifies Draw Jenkins #42 and editable source `tower/shaders/water_normal_mip.tower`. Draw reports that all 87,376 mip words per frame matched across eight island captures on a physical RTX 4060 Ti, with guards, HDR output and presentation checked. Draw's native Vulkan renderer continues to use image blits. Rendering verified the served revision and WGSL bytes. The Draw journal and source URLs returned HTTP 404 to the Rendering reader, so the device results and Jenkins build number are attributed to Draw. This documentation change has no runtime or memory effect. [Draw release journal](https://github.com/TrevorSundberg/draw/blob/e7a1dcc7042860f4c1324cdcbfde3b5f583af369/journals/2026-12-02-06.md)
