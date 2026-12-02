@@ -180719,3 +180719,23 @@ numeric initializer with the shader package imported, while 1,024 and 8,192
 elements produced a compile-time storage capture diagnostic at Sha256DigestBytes.
 The guarded UTF-8 text path worked for their test. That compiler observation
 is from Draw and remains unverified here.
+
+### Dispatch-header replay across the compiler change
+
+Rendering assignment `d170228d-1f16-45c3-8bbb-806723039afa`, host 12, starts
+at `d50355bed7ea0686f446a2bcf8e2e59f40221860`. Both Pages bundles verified
+against parent `9cdf1b716b9e6d0ca683aea7b6ee2140a9428d84`. The original CPU
+inputs and both expected byte streams match between the old and successor
+qualification packets. The unmodified replay passed the matching stage. On the
+successor it reproduced host 11's first assertion failure (expected zero shader
+compiler invocations, observed two). The harness also compared a rebuilt LLVM
+with the compiler recorded in the historical ZIP. Both assertions need the
+identity of the selected deployment.
+
+The browser replay now pins the deployment manifest and LLVM separately for
+each stage and checks the same historical ZIP throughout. The manifest pins
+the registry and compressed compiler, and the ZIP pins the ordered namespace,
+target and both modules. The observer counts actual Wasm entry calls. The
+existing rebuild rejection check compares all three active reactor hashes
+with the last accepted generation. The [replay commands and count matrix](../scaffolding/examples/shader_compute/dispatch_header/README.md#execute-the-saved-playground-project)
+cover the two releases and Pixel 7 emulation.
