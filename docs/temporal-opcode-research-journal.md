@@ -180852,3 +180852,16 @@ Draw peer receipt `d9eb4c33-9eff-4216-ab37-7e20247ebebd` supplies a store-order 
 Draw's store checks detected both an injected same-value store and an inverted branch in each layout. All six SPIR-V modules passed `spirv-val`. On the Windows Intel 8086:7d67 station, driver 32.0.101.9175, Draw also found the branch in Dawn's stock DXIL. Its separate diagnostic traces gave `[]` and `[124,123]`. The same-value control on the unchanged path gave `[124]` while preserving every final byte.
 
 For the candidate compiler, preserve the final-buffer and guard comparisons and check the reachable external stores and their order on each branch. An unchanged-case trace of `[124]` fails even when the resulting bytes match. Use the existing stock evidence from Draw. Candidate output and store verification remain pending. Draw retains the game integration and ordinary/compact device comparison. This journal entry records Draw's result and makes no runtime change.
+
+#### Intel WebGPU reference for all 336 ALLOCATE cases
+
+Draw peer receipt `055d5f33-fa10-41b3-93f6-5fb3a09bb293` identifies Windows hardware receipt `8b3325e0-cb2b-5659-aa72-c2b8427e9b8f`. At Draw `06ea8951355614a640dbd156e695d18447255e31`, headless Chromium ran the stock ordinary and compact ALLOCATE shaders via WebGPU/D3D12 on Intel 8086:7d67, driver 32.0.101.9175. Draw reports 336 completed dispatches in each layout. The mapped guarded outputs in both layouts matched the Draw CPU-compiled Tower function. Both case streams used the following SHA-256 values supplied by Draw.
+
+| Stream | SHA-256 |
+| --- | --- |
+| Input cases | `a9f2342d38fb0ce4db3fc8ace432ad3a1773a8ad3b78d5d2bb6a753f3c06a216` |
+| Guarded output | `5ac79aa9b91fe7082d85b2f75c5b40ba9a2c0ea59ab29b5908cef5c8173a8093` |
+
+The 16 unchanged, 259 first-reusable and 61 oldest cases exercised every slot. Draw reports all additional compact-layout canaries passed. Deliberately changing the expectation produced a mismatch at byte 684. Rendering verified the identities of the two retained shipping modules with `sha256sum` against the earlier source inventory and checked their early exit and ordered stores. The guarded streams and dispatch results are attributed to Draw. The CPU fixture publisher `24a11cc3` is pending. [Ordinary source](https://kinmenkill.com/game/nuclear/ALLOCATE.wgsl) · [Compact source](https://kinmenkill.com/game/compact/nuclear/ALLOCATE.wgsl)
+
+Use these digests in the existing Tower compiler assignment `0dd9ea76-5d67-54f6-9381-7e3a6e1bdc41` with the same case order, guard ranges and stream encoding as the fixture. The output digest checks final bytes. The separate store check accepts zero external stores on equal generations and exactly generation word 124 followed by slot word 123 on changed generations. A same-value store must fail that check even if the digest agrees. The assignment was queued when this receipt arrived. Candidate Tower GPU execution remains pending on Vulkan and WebGPU.
