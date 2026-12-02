@@ -11,6 +11,9 @@ export async function fetchBytes(url, expectedHash) {
   if (expectedHash && await sha256(bytes) !== expectedHash)
     throw new Error('SHA-256 mismatch loading ' + url);
   if (bytes[0] !== 31 || bytes[1] !== 139) return bytes;
-  return new Uint8Array(await new Response(new Blob([bytes]).stream()
+  const compressed = new ReadableStream({
+    start(controller) { controller.enqueue(bytes); controller.close(); },
+  });
+  return new Uint8Array(await new Response(compressed
     .pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
 }
