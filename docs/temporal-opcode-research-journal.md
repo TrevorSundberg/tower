@@ -192355,3 +192355,7 @@ four completion pairs, and the independent manual selection saved 15 ms on
 average. No unrelated guest execution ran during setup. LLVM warming is a
 separate startup action. The checked-in change records the experiment in
 the journal. The experiment covered these Linux browser selections only.
+
+**Publication receipt for the original WebGPU batch.** The assignment publisher fast-forwarded Tower main from `2ee9bcebc6b9b6d7d9a18d329b47e1457d7ba8e9` to `854e1cf1fa9856d96eeaad7cf3220dcee5dd690e`. The worker fetched main again, confirmed all seven reviewed heads as ancestors and matched the SHA-256 of both published evidence archives. The final concurrent change added the Linux editor timing journal. Compiler, fixture, backend and package inputs matched the run at `b002706d`. Rendering manager report receipt `e50fc3ac-cffc-4dab-9dea-de951a6c4b38`.
+
+Jenkins job, last-build and last-successful-build APIs each returned HTTP 401 to the worker. GitHub exposed no Jenkins status for `854e1cf1`. Two public reads instead identified `5fb96e461245c069b064e4d7c0a8a731b9def301`, archive SHA-256 `ec837b051d1e54ca9b01f4ffb58483ecb20c1d8c351b60371711a2a5cd3accbe`. The served graphics and execution workers both matched that site's own deployment manifest. A Jenkins build and public receipt matching the new source revision remain unverified. [Published source](https://github.com/TrevorSundberg/tower/commit/854e1cf1fa9856d96eeaad7cf3220dcee5dd690e) · [Live build receipt](https://tower-lang.org/kinmen-build.json)
