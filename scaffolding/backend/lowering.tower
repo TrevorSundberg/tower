@@ -353,6 +353,8 @@ fn backend_read(b: Backend*, entity: void*): void* {
 
 // The key indexes the checked application's response. No function value enters
 // the Wasm table just to identify a shader request.
+extern fn semantic_indexed_compute_key_declaration(node: FoundationNode*): bool;
+
 fn backend_indexed_compute_key(b: Backend*, n: FoundationNode*): void* {
     if !b.live_indexed_compute {
         backend_fail(b, "Indexed compute requests require a live wasm32 WebGPU application");
@@ -1065,7 +1067,7 @@ fn backend_lower_program(b: Backend*, root: void*, functions: void**, count: usi
             break;
         }
         var n = sem_get(functions[i]);
-        if n.external && backend_equal(backend_name(n), "webgpu_indexed_compute_key") {
+        if semantic_indexed_compute_key_declaration(n) {
             if n.type.scalar != SU32 || n.type.pointers != 0 || n.type.record == null || n.parameters.length != 1
                 || sem_get(n.parameters.data[0]).type.scalar != SFunction || sem_get(n.parameters.data[0]).type.pointers != 0 {
                 backend_fail(b, "Invalid indexed compute key ABI");

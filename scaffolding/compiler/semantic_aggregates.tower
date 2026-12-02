@@ -255,7 +255,11 @@ fn sem_aggregate_arguments(c: SemanticContext*, block: void*, call: void*): void
     if !sem_ok(c) { return; }
     var value = sem_get(call);
     foreach(var &argument in &value.items) {
-        var aggregate = semantic_aggregate(&sem_get(*argument).type);
+        var input = sem_get(*argument);
+        // The target consumes the declaration itself. A temporary would turn the
+        // checked binding into a read of a runtime function value.
+        if input.kind == KFunctionReference && semantic_indexed_compute_key_declaration(sem_get(value.binding)) { continue; }
+        var aggregate = semantic_aggregate(&input.type);
         *argument = sem_lift_value(c, block, *argument);
         if !sem_ok(c) { return; }
         if aggregate { *argument = sem_lift_address(c, block, *argument); }

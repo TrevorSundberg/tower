@@ -423,6 +423,11 @@ export fn sem_name(n: FoundationNode*): u8* {
     return n.name.data;
 }
 
+// Both expression normalization and backend declarations recognize this foreign ABI.
+export fn semantic_indexed_compute_key_declaration(node: FoundationNode*): bool {
+    return node != null && node.external && sem_equal(sem_name(node), "webgpu_indexed_compute_key");
+}
+
 fn sem_set_name(c: SemanticContext*, n: FoundationNode*, name: u8*): bool {
     if !sem_ok(c) || name == null { return false; }
     var count: usize = sem_length(name);

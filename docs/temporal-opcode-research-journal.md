@@ -193456,3 +193456,47 @@ PR 120's edit and failure evidence above used a second full application
 check to discover a selector whose name the host supplied. The acceptance
 check here requires a checked call-site binding, one application check on
 cold Execute, hardware packet equality and retained-pipeline recovery.
+
+The stock application imports its selector module as `palette` and passes
+`palette.packet_kernel` to `request_imported_compute`. The selector returns
+an `IndexedComputeKey` for the exported declaration bound by its script
+import. The backend validates the direct binding and target during ordinary
+application lowering. Its temporary vector holds indices into that checked
+world's functions. It serializes names and source offsets before the graph
+closes and disposes the vector with the backend. The worker captures the
+script owners from that application's source map. The guest uses the key to
+request WGSL from the selected owner's current text. The numeric keys have
+application-instance scope. Edits outside that owner, changes to the input
+set or compiler, and project switches retire the application. A successful
+replacement releases the preceding pipeline. Rejected and cancelled work
+leave the accepted pipeline in its slot until replacement or worker teardown.
+
+On host 11 the stock Linux bootstrap SHA-256 was
+`022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`.
+The backend test exercised the live application key and the same input with
+the profile disabled. The focused native CTest passed with Clang 19
+AddressSanitizer and ThreadSanitizer. The system SDK required an explicit
+linker search path for the dependencies of libLLVM. The link maps identify
+the native compiler allocator and work transport. The guest slot fixture
+also passed both sanitizers. WASI SDK 34 rejected address and thread
+sanitizers for the browser target. The evidence retains those diagnostics.
+The vendored LLVM build required its matching TableGen from
+`1e57ee22ca274b663eeb279fd86e7010a8441c99`. The system LLVM 19
+TableGen rejected an operator used in the pinned sources.
+
+The retained PR 120 profile-only ZIP hashes to
+`615d9455b4998890dfaf31542bc9d40c3e8c23e725b036f19c5a027dcc37d855`.
+Exporting the five original sources and ordered builtins from explicit-selector
+revision `3493a6a7fe5ac4c2d2d8598d4dc765077c66ddb0` reproduced its prior ZIP,
+SHA-256 `4175add500e67d49bbf2033ac39f8b7956e66bc4f56d5caa84836985a0afae8c`.
+
+The first browser build rejected the valid qualified script reference at byte
+165 of the selector. Inspecting the Foundation operand showed a generated
+local read, kind 5, initialized from the hard function reference. Ordinary
+Tower argument normalization had preserved the runtime value but lost the
+direct operand form that the Foundation-only test supplied. The argument
+normalizer now preserves an already-bound function reference at this specific
+foreign declaration. Other expressions retain their ordinary evaluation.
+Replaying the real reactor then produced the key for `branch_effect` and
+rejected a mutable function-valued local, a vertex-shaped function and a
+request compiled without the WebGPU application profile.
