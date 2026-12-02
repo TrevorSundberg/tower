@@ -181369,3 +181369,137 @@ deployment are separate from the worker's successful local checks. The handoff
 contains the installed manifest, compiler and catalog overlay against the
 supplied PR 8 archive, its full file checksums, the raw frames and both
 Chromium profiles' receipts.
+
+### One Playground distribution for the three stock imports and saved indexed compute
+
+Rendering assigned `4137e26c-438d-4ab2-b96b-e07140dad2b3` to host 12.
+The acceptance check used one immutable distribution for the guarded word,
+bound-color, perspective and saved indexed projects. All four passed on
+Chromium 159.0.8154.6 in desktop and Pixel 7 emulation. The actual WebGPU
+device reported NVIDIA GeForce RTX 4070 Ti, PCI device 0x2782, Vulkan,
+driver 595.99.02 (595.99.2.0), fallback false. Both emulations used that GPU.
+
+**Inputs and composition.** Main was `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90`.
+The assigned graphics integration `4504067c5692926ce6cb250c224cb3acefe47323`
+contains PR 61 `f1f6d0fd` and PR 63 `82027d31`. Applied its delta from
+shared implementation tree `a7e8dde7` onto linear PR 56 `b86ee99b`.
+All five input archives matched their SHA-256 receipts and internal lists.
+The raw evidence retains the manifest, original PR heads and replay commands.
+
+| Producer | Retained evidence SHA-256 |
+| --- | --- |
+| 55b6b2f0, guarded | af4e3ed3d25b07023fe4a194a31ed782c380d2e3e1cb70a6402844d9fabc6f1d |
+| db734bce, bound | ac88db13ac28b5ad11459e38d978182c5180818ce02c4e663e0cbedcc51cd169 |
+| 52822c93, perspective and indexed composition | 50c073f8a76174c210791be8f9bafe064ec3843d63f43df1f5c3939fedf45fbe |
+| da06869e, perspective | bdd8b04f18977fbe39d4c5a3687bf95d77568c3615cd9bb24df5d57f4bff071e |
+| 9ec3977c, saved compute | 3568ccf7a3209495e17f49e33dc3658f87cb749a9fe7b9b3e9fdea3306881a45 |
+
+The stock guest calls `kernel.mix_word` for its CPU packet. Its GPU selector
+returns the same imported declaration. Only a symbol request with indexed
+storage calls the indexed compiler entry. The graphics byte-copy imports
+check capacity before copying. The resolver preserves the compute byte
+import and the perspective module-handle ABI. A compile of the composed
+Tower packager caught a missing initializer for the new copy flag.
+The final packager sets the stock compute descriptor's default explicitly.
+
+**Build identity.** Frozen product source `cb052c89eca11ee5c71010505588ce4c96ded57d`.
+Verification tip `810bf63f8cbac7f2c8634e440e2b03d0cab8463b`, tree
+`f607609c5b7ba7af3dee8e8e5d1e94020982c2cd`, adds a perspective bitmap
+assertion to the browser test. The loopback server served the same package
+for every test. Starting with the checksummed 9ec3977c inputs and its
+generated units, the editable build read the current authored sources and
+used the merged CMake export order for both backend reactors.
+All 914 authored recipe texts matched their Git blobs. The other 26
+files were generated units/runtime. Four workers compiled 25 units and
+linked Graph, LLVM and cross. The release build regenerated its script
+image, first-edit cache, catalog, shader registry, serialized ZIPs and
+asset manifest. Editor rebuilds on each profile, including after reload,
+ran 25/25 units, reused zero objects, linked 3/3 and reproduced every hash.
+
+| Resource | SHA-256 |
+| --- | --- |
+| Graph | 0101ce6181d77d91b1e385ceb978a3dc5d515c0a224d49d22bf476e74abd2124 |
+| LLVM, uncompressed | 464a2b49cd81edddc69e341881ec4487dfba7cb80675c8f4c760d4181cc1a52e |
+| Cross, uncompressed | 8b5df1b53e9573e546d796eb86a9d6f8278a4a69b235c62bb546f3218b1bb91e |
+| Deployment manifest, 193 assets | 77ae6a47ebdcc6a1bbbcbc5bd57fdfe7c0a4da3c097bdd55a9bfe8c1520384d8 |
+| Active examples catalog | d1773e8f10f3d1c1ca324f3d87ed66e791daa910e4257d29fae074259b9d5c7e |
+| Shader registry | a5ab5e07613d5b21892f0f13d841bb0adad38cbbe44a972b3b871b7a9daa817c |
+| Original checked compute ZIP | 0f60ff77064743e5b241addb24a466eafaeba1bcfa5508b999580bcf5df35e4d |
+| Issued checked compute ZIP | be34d79b037ae285d7309b744b00dd5bccaa2bd23fdffd387b2261dc27076fe3 |
+
+**Observed execution.** Stock Execute made zero shader compiler calls.
+Graph, Fast and Wasm each submitted once, completed and matched all 304
+guarded bytes or all 8,192 frame bytes. Source edits compiled the selected
+stage. Bad shader edits failed before a submit. Repair, Save and Open
+reproduced the expected result. The indexed workload bound group 3,
+binding 23. Its 4,608 readback bytes matched the CPU result suffix on every
+successful Execute. Both invalid indexed edits issued zero submits.
+The six indexed runs covered the newly issued receipt, the original ZIP
+on the installed compiler and the original ZIP on the editor-built compiler.
+The archived guarded, magenta and scaled ZIPs supplied by the three stock
+producers also opened, executed against their original oracles and exported
+with their ordered source, active file, runtime, builtins, baseline, links
+and stdin intact in both emulations. Their derived receipts could refresh.
+
+| Fixture | Stock or baseline SHA-256 | Edited SHA-256 |
+| --- | --- | --- |
+| Guarded | d8c1664cce6b95e98a467528ee35cd26581f3a7272985190d45204df8869215b | 000ce322b2ba7f428bf261af3fa0bbedd84c5b636d70e579912f2dc9f69099de |
+| Bound original / magenta | dbd33a51a2f6a24bea0dbbf5c6c1192dd4cb03f94a1a751d38bb8b8aa359272c | 20ba6435cb948ac2251367e8a69a4158e3f7987aad5908c94dc034a9e3c53ad6 |
+| Perspective / three-quarter | c621b24236234dcfdc2edc82d40b107ad6b60cace7b3491d085113b98788f23d | 39431a20defe4e82485544e3a593aa4a3b2077ea3b613c8a942aea57b8363810 |
+| Indexed | 0de2670c4ec9d3ff8a01b5a1d6830690139d96eb32a27118be243b1e54a99ac9 | 48821ef817888447399ab2ba4f069c830ae0f42dc514eac7a4e546455f9c2431 |
+
+The complete comparison table has 120 rows, including bound swap/clear
+and recovered/reopened results. Each perspective backend bitmap was
+compared independently. Editing only the perspective vertex changed hits
+from [true,true] to [false,true], and editing only the fragment gave
+[true,false]. Both reactors also compiled the alternate location-15 stages.
+Pristine old guarded stock upgraded and hit its receipt. A modified old
+installation retained its sources. All 16 focused Node cases, the
+14-case single-worker Playwright selection and both strengthened
+perspective cases passed. The deployment verifier matched the 193 assets
+and passed its local browser checks. The browser package step initially
+could not find Chromium at the default path. Setting
+`PLAYWRIGHT_BROWSERS_PATH` to the installed locked version resolved it.
+
+The raw archive includes the host commands and an overlay of 31 files
+against 163 unchanged files from the verified 9ec3977c distribution.
+After restoring that base using its REPLAY.md, copy only the paths in
+`unchanged.sha256` into an empty directory, add `overlay/` and verify
+both inventories there. Relevant source checks with that site are:
+
+```sh
+node --test playground/tests/{module-path-names,projects,build-packaging,shader-grid}.test.mjs
+(cd playground && ./node_modules/.bin/playwright test graphics-projects.spec.mjs \
+  --grep 'Guarded word transform executes|bound vertex colors executes|perspective edit reproduces|reload migrates stock shaders|frozen WebGPU modules|retired compute readback|retired Bound frame' \
+  --project desktop --project mobile --workers 1)
+node playground/scripts/verify-deployment.mjs "$TOWER_TEST_URL/"
+```
+
+**Cost and limits.** Host 12 has a Ryzen 5 5600X, 6 cores/12 threads.
+With Node 24.22.3 the four-worker build plus script image took 25.26 s
+wall, 101.12 CPU s and 2,029,948 KiB peak RSS. The full site packaging
+command took 31.39 s wall and reported 433,696 KiB peak RSS. The prior
+bound-color comparison on host 2 measured a warm median of 420.7 ms
+for the original project and 477.6 ms for the imported one. On host 4
+the prior guarded selector's second compile took 9.23 ms against 7.47 ms
+for direct entry. These historical measurements concern different changes.
+
+On host 12 the PR 56 and combined guarded selector emitted identical WGSL.
+One live reactor per process, one CPU (2), four processes in ABBA order,
+six invocations each, under the host timing locks after pixel verification.
+Median first-call wall time increased from 168.83 to 170.53 ms (1.0%).
+Second-call time fell from 10.94 to 9.57 ms. Later calls took 12.81 and
+12.76 ms. First/second/later CPU ms were 168.82/10.94/12.81 and
+170.53/9.57/12.77. Peak RSS was 185,616 and 185,496 KiB. These are
+small-sample CPU compilation observations. Stock hits bypass that work.
+
+The address- and bounds-instrumented native catalog serializer emitted
+the same JSON as the ordinary executable with leak detection enabled.
+The thread-instrumented binary linked, but TSan stopped before main
+because the host denied its ASLR personality request. Browser execution
+used ordinary Wasm memory checks. In an extra desktop archive trial the
+emulated Windows UA also selected native Windows output. Browser backends
+matched, while COFF linking reported undefined browser_frame_error.
+The recorded browser qualification used the repository WebGPU test target
+settings. Hardware GPU timing, native Windows linking of WebIDL guests and
+physical handset execution were outside this check.
