@@ -60,8 +60,12 @@ export function moduleInputs(exports, initial = {}, context = {}, aliases = {}) 
     const memory = new Uint8Array(exports.memory.buffer);
     return decodeBytes(new TextDecoder(), memory.subarray(pointer, memory.indexOf(0, pointer)));
   }
+  function scriptRoots() {
+    const count = exports.frontend_modules_script_count?.(environment) ?? 0;
+    return Array.from({length:count}, (_, i) => string(exports.frontend_modules_script_name(environment,i)));
+  }
   return {
-    environment, configure, get entry() { return state.entry; }, inputReceipt: () => ({uploads, bytes:uploadedBytes}),
+    environment, configure, scriptRoots, get entry() { return state.entry; }, inputReceipt: () => ({uploads, bytes:uploadedBytes}),
     createTests(suffix, width) {
       if (!exports.tw_exec_create_tests) throw new Error('This compiler has no playground test entry point');
       if (suffix?.includes('\0')) throw new Error('Invalid test suffix');
@@ -99,7 +103,7 @@ export function moduleInputs(exports, initial = {}, context = {}, aliases = {}) 
       exports.frontend_module_finish(module);
       const error = string(exports.frontend_module_error(module));
       if (error) throw new Error(error);
-      const roots = Array.from({length:count}, (_, i) => string(exports.frontend_modules_script_name(environment, i)));
+      const roots = scriptRoots();
       const files = [];
       // The wasm32 SyntaxSource prefix is {usize references; vector(u8) name}.
       // Copy its counted name while the environment retains the immutable source.

@@ -1633,3 +1633,34 @@ The desktop comment edit uses a manifest HTTP 503 for its full build. The Pixel 
 operation edit uses a valid manifest and an HTTP 404 for its object index. A separate
 worker receives a rejected manifest fetch and compiles far enough to diagnose
 an unknown function in the edited interpreter.
+
+### Editing a compute script on a running WebGPU device
+
+Choose **Editable compute import** in the project chooser. Select **WebAssembly**, clear **Graph interpreter**,
+**Fast interpreter** and **Record ordinary script calls**, and turn off **Auto
+execute** to step through the example. Open `controls.tower` in the file tree.
+
+Press **Execute**. The application submits 16 packets and the project output
+reports revision 1 and 4608 mapped bytes. Change `count / 7` to `count / 32`,
+then to `count / 9`, executing each edit. The Wasm application asks the
+installed compiler to evaluate the application export
+`selected_compute(): function(void, u32*)`. Its return expression binds
+`kernel.branch_effect` through the script import in `live/select.tower`, an ordinary module imported by the application.
+The compiler reports the owners of the selector and the returned declaration.
+The browser rechecks the selector module when the selected script changes.
+The archive records the live indexed-compute profile. Older archives with
+a selector path continue to use their saved selector and library.
+It replaces its pipeline once WebGPU accepts the new module. Auto execute
+also applies valid edits when enabled.
+
+A malformed expression reports its source location. A failed shader replacement
+leaves the accepted revision available. Press **Execute** again on the same
+text to dispatch that revision. The output identifies which revision ran.
+Restore `count / 7` and execute to recover the original packets. Switching
+projects retires the device after pending work drains. Reopening starts a new
+application with the saved source.
+
+From `playground`, run the release regression against a built Playground with
+`TOWER_TEST_URL=http://127.0.0.1:4173 npx playwright test script-compute.spec.mjs --workers 1`.
+The test records per-request WebGPU events and mapped buffers under its
+Playwright output directory.

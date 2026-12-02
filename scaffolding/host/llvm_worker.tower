@@ -229,10 +229,12 @@ fn llvm_worker_wgsl(text: u8*, length: usize, environment: void*, entry: u8*, st
     var declaration: void* = null;
     var error = compiled_export(&program, entry, &declaration);
     if error != null { return backend_session_failure(backend, error, offset); }
+    var selector_offset = offset;
     if select_symbol {
         var invocation: IMInvocation = default;
         defer interpreter_invocation_dispose(&invocation);
-        offset = sem_get(declaration).start;
+        selector_offset = sem_get(declaration).start;
+        offset = selector_offset;
         error = compiled_symbol_binding(declaration, &invocation, &declaration);
         if error != null {
             return backend_session_failure(backend, error, invocation.state.failed ? invocation.state.error_offset : offset);
@@ -247,6 +249,10 @@ fn llvm_worker_wgsl(text: u8*, length: usize, environment: void*, entry: u8*, st
     if error != null { return backend_session_failure(backend, error, offset); }
     if !bytes_push(&output, 0) || !backend_text(&backend.response, "{\"status\":\"ready\",\"wgsl\":")
         || !backend_json_text(&backend.response, output.data)
+        || (select_symbol && indexed != null && (!backend_text(&backend.response, ",\"selectorOffset\":")
+            || !backend_decimal(&backend.response, convert(u64, selector_offset))
+            || !backend_text(&backend.response, ",\"declarationOffset\":")
+            || !backend_decimal(&backend.response, convert(u64, sem_get(declaration).start))))
         || (stage != convert(u32, WordShaderStage.Compute) && (!backend_text(&backend.response, ",\"varying\":\"")
             || !wgsl_varying_contract(&backend.response, &options) || !backend_text(&backend.response, "\"")))
         || !backend_text(&backend.response, "}") {

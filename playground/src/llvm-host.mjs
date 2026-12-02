@@ -51,6 +51,7 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
     memoryCapacityBytes: () => e.memory.buffer.byteLength,
     configureModules: modules.configure,
     dependencies: e.frontend_modules_used_count && e.frontend_modules_used_name ? modules.dependencies : undefined,
+    scriptRoots: modules.scriptRoots,
     objectReceipt:() => objectReceipt(),
     sparesObject(receipt,paths,namespaceChanged = false) {
       // A prefix ending at a name boundary is still a syntactically valid list.
@@ -92,12 +93,17 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
         return new Uint8Array(e.memory.buffer, e.backend_reactor_bytes(link), e.backend_reactor_size(link)).slice();
       } finally { e.backend_link_close(link); }
     },
-    compileComputeSymbol(source, {symbol, indexedStorage}) {
+    compileComputeSymbol(source, {symbol, indexedStorage, locate = false}) {
       if (!e.tw_llvm_compute_symbol) throw Error('Selected compiler lacks checked compute declaration requests');
       const encoder = new TextEncoder(), text = encoder.encode(source);
       const result = withBytes(text, p => withBytes(encoder.encode(symbol + '\0'), n =>
         JSON.parse(string(e.tw_llvm_compute_symbol(p, text.length, modules.environment, n,
           indexedStorage.group, indexedStorage.binding)))));
+      if (locate && result.status !== 'error') {
+        const {files} = modules.sourceMap();
+        const owner = offset => files.find(f => offset >= f.base && offset <= f.base + f.length)?.path;
+        return {...result, selectorFile:owner(result.selectorOffset), declarationFile:owner(result.declarationOffset)};
+      }
       if (result.status !== 'error') return result;
       if (result.errorOffset === 0xffffffff) return {...result, errorFile:modules.entry, errorOffset:0};
       return moduleDiagnostic(result, modules.sourceMap());
@@ -179,7 +185,7 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
 
 // This host formats output and reports explicit Tower traps. It does not execute
 // the instruction graph; tower_main is the program compiled by LLVM and LLD.
-export async function executeWasm(compiled, update = () => {}, { imports = {}, stdin, onBytes } = {}) {
+export async function executeWasm(compiled, update = () => {}, { imports = {}, stdin, onBytes, onInstance } = {}) {
   let output = '', pending = '', outputBytes = 0, outputTruncated = false, lastUpdate = performance.now();
   let failure = null;
   const decoder = new TextDecoder();
@@ -238,6 +244,7 @@ export async function executeWasm(compiled, update = () => {}, { imports = {}, s
   // using this artifact's snapshot before the caller applies Foundation spans.
   const result = moduleDiagnostic({ status: failure ? 'error' : 'done', error: failure?.error ?? '', errorOffset: failure?.errorOffset ?? 0,
     output: pending, outputTruncated }, compiled.sourceMap);
+  if (!failure) onInstance?.(instance);
   update(result);
   return { ...result, output };
 }
