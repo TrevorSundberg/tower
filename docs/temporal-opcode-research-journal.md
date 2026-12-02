@@ -180482,6 +180482,30 @@ GitHub refused the assignment app's workflow-file update. The worker supplied
 the independent Apple workflow step as a separate commit for publication by
 the rendering manager. [Supported commands](../scaffolding/library/graphics/metal/README.md#indexed-offscreen-compute)
 
+**Composition with the bounded metallib loader.** The two-parent verification
+commit in the assignment bundle is `847a4a2e91a0def550235f2f2c391af4c9a660c5`.
+Its parents are PR 17 at `92ba541284e4c20478a0501233b8effc556d1e9b` and
+PR 14 at `ce822325b14b10e0271d9054ca8114f4037c3190`. Running
+`git merge-tree --write-tree 92ba5412 ce822325` reproduced tree
+`b4f7070aa3fd8739454eb5c30aa3992a1cfc590b` without conflicts.
+The bounded `MacMetalLibraryCode` interface, `metal_shader_from_memory`,
+shared `metal_load_library`, and both nine-word shell scripts matched PR 14.
+The named loader checks the receipt and file digest before passing the
+verified bytes to the shared loader. The nine-word fixture retains its
+named and resident selection and imports the same completed-readback observer
+used by the indexed fixture.
+
+On this tree the bootstrap's `--test` command passed both
+`memory_shader_test.tower` and `frame_encoding_test.tower`. Using
+`--target arm64-apple-macos11 --api metal --library --jobs 1`, the nine-word
+provider and both indexed providers compiled. Each exported both shader
+loaders and the nine-word provider also exported `word_load_shader`. The
+four indexed Mach-O prelinks reused the retained guest objects and allowed
+unresolved SDK imports. This reconciliation used the Linux host. Native
+indexed completion and the two 28-byte Metal results still require the Apple
+test. GitHub reported Jenkins build 21 failed on PR 14. The failing stage
+and cause were unavailable. [Build 21](https://kinmenkill.com/agents/jenkins/job/pull-request/21/)
+
 ### WebGPU replacement from resident Tower shader code on host 11
 
 Assignment 196b7d97 uses the two 64×32 RGBA8 frames and the installed stages
