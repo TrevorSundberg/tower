@@ -16,7 +16,7 @@ fn backend_execution_child(pending: vector(void*)*, child: void*): bool {
 // Private declarations become executable through calls or function values;
 // exported/foreign signatures retain their existing native ABI validation.
 fn backend_execution_functions(root: void*, functions: void**, count: usize, retained: vector(u8)*): bool {
-    return backend_execution_partition(root, functions, count, retained, null, null, null, false);
+    return backend_execution_partition(root, functions, count, retained, null, null, null, false, null);
 }
 
 // An imported graphics entry still becomes executable through any ordinary
@@ -33,15 +33,16 @@ fn backend_graphics_root(b: Backend*, entity: void*): bool {
 // Discovery walks the checked graph once. Each object stops at imports other
 // than its own definition, including calls from one import to another.
 fn backend_execution_partition(root: void*, functions: void**, count: usize, retained: vector(u8)*,
-    b: Backend*, bindings: vector(void*)*, implementation: void*, discover: bool): bool {
+    b: Backend*, bindings: vector(void*)*, implementation: void*, discover: bool, selected: void*): bool {
     if count == 0 || functions[0] != root || !vector_reserve(retained, count) { return false; }
     retained.length = count;
     fill(retained.data, 0, count);
     retained.data[0] = 1;
     var pending: vector(void*) = default;
     defer vector_dispose(&pending);
-    if !vector_push(&pending, implementation != null ? implementation : root) { return false; }
-    for(var index: usize = 1; implementation == null && index < count; index++) {
+    var entry = selected ?? implementation;
+    if !vector_push(&pending, entry ?? root) { return false; }
+    for(var index: usize = 1; entry == null && index < count; index++) {
         var node = sem_get(functions[index]);
         if (node.exported || node.external) && !backend_graphics_root(b, functions[index])
             && !vector_push(&pending, functions[index]) { return false; }

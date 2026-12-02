@@ -63,4 +63,5 @@ struct DriverOptions {
     api: u8*;
     webidl: bool;
     symbol: u8*;
+    object_target: u8*;
 }

@@ -1,0 +1,5 @@
+import tower;
+import producer as source;
+
+export fn selected(): function(i32, i32) { return comptime(later()); }
+fn later(): function(i32, i32) { return source.transformed; }
