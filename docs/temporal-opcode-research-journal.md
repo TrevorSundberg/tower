@@ -180466,6 +180466,14 @@ now compiles the additional checks and reflection code. The indexed batch
 retains one extra buffer handle per storage allocation. Device performance
 and allocation peaks require native measurement.
 
+A Linux native executable also ran the resolver matrix with Clang 19 ASan
+instrumentation and the Debian libasan.so.8 runtime. Its resolver assembly
+contains ASan load and store checks. It exited zero with leak detection enabled.
+The C emitter stopped on the Objective-C message wrapper's call signature, so
+this run supplies no C-lowered UBSan result. Repeating Linux preparation in a
+fresh directory at PR head `efbed6b0` reproduced both SPIR-V modules, both MSL
+sources, both provider objects and all four guest objects byte for byte.
+
 This Linux host has no Apple SDK or Metal device. The native check exited 2
 at its platform preflight. Native reflection, completion, release and ASan
 readbacks and before-dispatch refusals await an Apple run of the integrated

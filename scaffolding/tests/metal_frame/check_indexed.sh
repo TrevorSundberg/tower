@@ -28,6 +28,8 @@ for coord in 3_23 1_7; do
         # Each link input independently invalidates the executable exactly once.
         objects=(a/words.o a/entry.o abi.o provider.o)
         for input in "${objects[@]}" ../../runtime.o; do
+            # The macOS system make can compare mtimes at whole-second resolution.
+            sleep 1
             touch "$src/$input"
             "${build[@]}" -q "${objects[@]}"
             status=0
