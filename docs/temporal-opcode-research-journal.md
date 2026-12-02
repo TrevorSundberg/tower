@@ -180690,6 +180690,29 @@ The manager verified all 775 file hashes in the matrix packet and all 118 in the
 
 Slot 2 used Node 24.22.3, Linux x64, an Intel Core Ultra 9 285K, a quota of 11.52 CPUs, and the default Node file concurrency. Each whole-suite run used fresh processes with the same release reactors and fixture inputs. Only reactor file pages were deliberately warmed or evicted. One sample per condition. With warm reactor pages, elapsed fell from 238.51 s to 121.14 s, total CPU from 573.23 s to 571.23 s, and sampled family peak RSS rose from 5,187,080 to 6,375,300 KiB. A short Git operation overlapped the warm baseline. With cold reactor pages, elapsed fell from 237.34 s to 145.69 s, CPU rose from 555.24 s to 592.22 s and peak family RSS from 5,453,084 to 6,363,100 KiB. These measurements exclude fixture construction and the rest of the release. Jenkins enables the threaded fixture, so its full-stage elapsed and peak memory still need measurement. All three integrated files passed Node syntax checking and match the returned blobs.
 
+### Opening complete projects in the three browser import cases
+
+On December 2, assignment `843b6f69-399c-456a-bcfc-4f1341c47ad6` measured the ordinary import closure, repeated dotted import and module alias cases at `d50355bed7ea0686f446a2bcf8e2e59f40221860`. In the retained full queue, 38 project cases contributed 256.901 aggregate seconds. The six affected registrations contributed 46.023 seconds, including 29.039 seconds for the alias pair. Case durations overlap across profiles.
+
+Each case now opens its complete ordered source set through the project ZIP input. The dependency edits still go through the source editor with Auto Execute enabled. Both output panes check the changed value. The dotted case counts the two written imports, checks their highlighting and computed colors, and observes a single module execution. The alias case checks the two local bindings before and after editing the left dependency, then edits the entry to call the unqualified function. Moving the caret with the existing diagnostic helper reveals the error immediately. The test requires the unknown-function diagnostic and an empty stdout pane. The diagnostic-delay suite separately exercises the ten-second typing interval.
+
+Host 4 used an i7-11700KF (8 cores, 16 threads, quota 7.68 CPUs), Linux x64, Node 24.22.3, Playwright 1.65.1, Chromium Headless Shell and the configured Desktop Chrome and Pixel 7 profiles. Each invocation acquired both host timing locks, checked all 186 asset hashes, and started a loopback server and browsers with fresh project contexts and warm host caches. Pages commit `2fd4775c05f8ac82bfa307629dbc853bd689473c` supplied the site, including compiler assets built from `01a73896daea62051e6b90579cb38c84e3f97dee`. The CLI selection was `playwright test '/projects\.spec\.mjs$' --workers=2`, adding `-g 'import-only entry|dotted imports share|module aliases isolate'` and the step reporter for focused runs.
+
+All four focused runs passed 6/6. In baseline/candidate order wall time was 27.67/16.26 s. In candidate/baseline order it was 16.43/26.15 s. From the end of common startup to enabling Auto Execute, fixture setup took 293–1249 ms on baseline and 157–245 ms with ZIP. Through the first matching output from both panes, those intervals were 1463–2358 and 1042–1479 ms. A valid dependency edit from text insertion through both revised outputs took 115–423 and 118–319 ms. For the invalid alias edit, insertion through the error and stdout checks took 10167–10354 and 1138–1317 ms. Most of the alias saving came from revealing the pending diagnostic.
+
+Both complete spec runs passed the same 38 registrations as the retained report, with zero retries, failures or skips. With baseline first, command wall time fell from 136.62 to 124.04 s (9.2%). Aggregate case time fell from 270.953 to 243.809 s. The six imports accounted for 48.259 and 25.446 s respectively. On desktop/mobile, the import-only case took 3.889/3.905 s before and 3.623/3.519 s after, dotted imports 4.839/5.146 and 3.622/3.742 s, and aliases 15.302/15.178 and 5.765/5.175 s. This is one complete-spec sample per arm.
+
+| Invocation | Wall s | User s | System s | Max process RSS KiB | Sampled family CPU s | Sampled family peak RSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Focused baseline first | 27.67 | 29.67 | 8.82 | 355204 | 113.74 | 4020100 |
+| Focused candidate second | 16.26 | 22.95 | 7.44 | 392140 | 91.98 | 3903328 |
+| Focused candidate first | 16.43 | 22.89 | 7.64 | 376176 | 95.16 | 3804272 |
+| Focused baseline second | 26.15 | 28.24 | 8.74 | 365184 | 107.26 | 4050264 |
+| Complete spec baseline | 136.62 | 161.73 | 51.11 | 621320 | 741.67 | 4766280 |
+| Complete spec candidate | 124.04 | 152.43 | 48.36 | 607048 | 699.30 | 4620660 |
+
+GNU time recorded waited CPU and maximum process RSS. Family samples at 500 ms include browser descendants and sum shared RSS across processes. The measurements cover the browser tests on the frozen site. The packet for assignment `843b6f69-399c-456a-bcfc-4f1341c47ad6` includes the six reports, input hashes, exact commands, step intervals and per-case results.
+
 ### Native Windows readback for the imported indexed compute shader
 
 [Windows tooling run 46747444259](https://github.com/TrevorSundberg/tower/actions/runs/46747444259)
