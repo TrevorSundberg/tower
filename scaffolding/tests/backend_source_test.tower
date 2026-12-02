@@ -95,6 +95,8 @@ fn backend_source_environment_cases(environment: void*, runtime: u8*, runtime_si
     if !backend_source_unsigned_overflow(environment, runtime, runtime_size) { return type_identity_failure; }
     var link_failure: i32 = 16;
     if !backend_source_link_tests(environment, runtime, runtime_size) { return link_failure; }
+    var compute_failure: i32 = 18;
+    if !backend_source_compute_key(environment, runtime, runtime_size) { return compute_failure; }
     var left = backend_source_create(runtime, runtime_size);
     var right = backend_source_create(runtime, runtime_size);
     if left == null || right == null {
@@ -171,6 +173,21 @@ fn backend_source_environment_cases(environment: void*, runtime: u8*, runtime_si
     backend_source_close(right);
     backend_source_close(null);
     return failure;
+}
+
+// The ordinary compiler reports the checked function and owns the table until
+// the next request. A second compile without the browser profile must fail.
+fn backend_source_compute_key(environment: void*, runtime: u8*, runtime_size: usize): bool {
+    var source = backend_source_create(runtime, runtime_size);
+    if source == null { return false; }
+    defer backend_source_close(source);
+    var text = "import foundation;enum Key:u32{Invalid=0}extern fn webgpu_indexed_compute_key(f:function(void,u32*)):Key;export fn color(p:u32*):void{p[0]=7;}export fn choose():Key{return webgpu_indexed_compute_key(color);}";
+    var result = backend_source_compile(source, text, strlen(text), BackendLiveIndexedCompute, environment, null);
+    if !backend_source_test_has(result, "\"computeProducers\":[{") || !backend_source_test_has(result, "\"symbol\":\"color\"") {
+        return false;
+    }
+    result = backend_source_compile(source, text, strlen(text), 0, environment, null);
+    return backend_source_test_has(result, "require a live wasm32 WebGPU application");
 }
 
 fn backend_source_link_tests(environment: void*, runtime: u8*, runtime_size: usize): bool {

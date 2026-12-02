@@ -17,6 +17,8 @@ import .library.work_budget_types;
 
 // Backend service over validated Foundation entities. Source parsing and worker/
 // CLI scheduling belong to callers. Results own their buffers until reset/close.
+var BackendLiveIndexedCompute: u32 = 16;
+
 struct BackendSession {
     target: vector(u8);
     response: vector(u8);
@@ -458,8 +460,7 @@ export fn backend_session_compile(s: BackendSession*, root: void*, functions: vo
     s.object_only = object_flags != 0;
     var library_flag = flags &2;
     var library = library_flag != 0;
-    var live_indexed_flag: u32 = 16;
-    s.backend.live_indexed_compute = (flags & live_indexed_flag) != 0 && !s.object_only
+    s.backend.live_indexed_compute = (flags & BackendLiveIndexedCompute) != 0 && !s.object_only
         && backend_equal(s.target.data, "wasm32-unknown-unknown");
     var ok = backend_lower(s.backend, root, functions, count, width, library);
     if ok && s.previous_raw != null && s.backend.raw != null && backend_equal(s.backend.raw, s.previous_raw) {
