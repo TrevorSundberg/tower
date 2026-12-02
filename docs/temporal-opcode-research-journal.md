@@ -193583,3 +193583,19 @@ commands, source publication receipt and observed Jenkins status. Additional
 native type/control smoke output is retained in `normalization-smoke.log`.
 The rendering manager verifies the hosted site against the matching successful
 Jenkins main build.
+
+### Dispatch the Pages publisher when Jenkins has a successful archive
+
+Removed the main push and twice-hourly schedule from the Pages publisher.
+Jenkins dispatches it after a successful build. An operator can retry the same
+workflow on main. Kinmen's health watch compares the live and Jenkins receipts.
+
+GitHub recorded successful artifact upload and deployment in
+[dispatched run 46952383970](https://github.com/TrevorSundberg/tower/actions/runs/46952383970).
+The public receipt names Jenkins #237's source
+`5fb96e461245c069b064e4d7c0a8a731b9def301` and archive SHA-256
+`ec837b051d1e54ca9b01f4ffb58483ecb20c1d8c351b60371711a2a5cd3accbe`.
+Parsed the edited and previous workflows and compared all fields after removing
+the two triggers. Both jobs, including the archive and ancestry checks, matched.
+This changes when GitHub allocates a preparation runner. It has no effect on
+compiler runtime or memory.
