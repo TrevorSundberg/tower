@@ -1,7 +1,7 @@
 import tower;
 import driver_request;
 import driver_types;
-import driver_providers;
+import driver_api;
 import driver_support;
 import driver_platform;
 import driver_shader_package;
@@ -82,20 +82,30 @@ fn driver_word_artifact(request: DriverRequest*, program: SemanticProgram*, sele
     return null;
 }
 
+extern fn foundation_attribute_get(declaration: FoundationNode*, type: void*): FoundationNode*;
+
+// The foreign protocol witness also survives canonical Foundation flattening.
+// Only its bound record can identify requests. Match the v1 field ABI before
+// consuming metadata, including the accessor signature on the actual binding.
+fn driver_artifact_record(f: FoundationNode*): void* {
+    if !f.external || !driver_same(sem_name(f), "tower_target_artifact_v1")
+        || f.type.scalar != SVoid || f.type.pointers != 0 || f.parameters.length != 1 { return null; }
+    var parameter = &sem_get(f.parameters.data[0]).type;
+    if parameter.scalar != SStruct || parameter.pointers != 1 || parameter.record == null { return null; }
+    var fields = &sem_get(parameter.record).items;
+    if fields.length != 2 { return null; }
+    var kind = sem_get(fields.data[0]);
+    var bytes = sem_get(fields.data[1]);
+    if !driver_same(sem_name(kind), "kind") || kind.type.scalar != SU32 || kind.type.pointers != 0
+        || !driver_same(sem_name(bytes), "bytes") || bytes.type.scalar != SFunction || bytes.type.pointers != 0 { return null; }
+    return parameter.record;
+}
+
 fn driver_static_artifacts(request: DriverRequest*, program: SemanticProgram*, backend: void*, requested: bool*): bool {
     var record: void* = null;
     foreach (var binding in &program.functions) {
-        var f = sem_get(binding);
-        if !f.external || !driver_same(sem_name(f), "tower_target_artifact_v1") { continue; }
-        var line: usize; var column: usize;
-        var file = frontend_modules_location(request.modules, f.start, &line, &column);
-        if !frontend_modules_library_member(request.modules, file, "library/target_artifact.tower") { continue; }
-        if f.type.scalar == SVoid && f.type.pointers == 0 && f.parameters.length == 1 {
-            var parameter = &sem_get(f.parameters.data[0]).type;
-            if parameter.scalar == SStruct && parameter.pointers == 1 { record = parameter.record; }
-        }
-        if record == null { driver_error("Invalid library.target_artifact protocol witness", ""); return false; }
-        break;
+        record = driver_artifact_record(sem_get(binding));
+        if record != null { break; }
     }
     if record == null { return true; }
     foreach (var entity in &sem_get(program.root).items) {

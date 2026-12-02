@@ -180943,3 +180943,13 @@ object retained its inode and modification time throughout. Selecting
 `divide_word` initially reported only the unsupported operator at the
 request location. The driver now identifies the selected entry and explains
 the scalar word profile restriction there.
+
+**Foundation reconstruction.** The selector's canonical Foundation preserved
+both function references but flattened the nominal witness out of its library
+file. A source-path restriction consequently lost the artifact on recompile.
+As in the existing shader attribute protocol, the driver now identifies the
+versioned external witness by its signature and bound record. It checks the
+v1 fields and the resolved accessor ABI. A structurally similar attribute
+on a different nominal record cannot claim an accessor. The full graphics
+guest's Foundation also exposed an independent parser/formatter mismatch
+on a dereferenced one-character string in the imported shader-package code.
