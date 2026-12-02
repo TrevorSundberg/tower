@@ -180818,3 +180818,14 @@ Draw peer receipt `c30e30d4-e229-41bb-965e-2fa7b5bb704e` pins both files in loca
 | `tests/shaders/particle-draw-list.mjs` | `6cc756b1cf012ab7b02e49d80ed1416954781e79` | `f2e5bb4e8a5e6fb455658b0252e03954915fca4d46650211c6f4ced805da8998` |
 
 Draw checked its advertised PR heads through #37. At this review, Rendering's independent raw-file reads at the local Draw revision returned HTTP 404 for both paths. Draw publisher `2843c643` is running on slot 9 and owns the immutable ref handoff. Once that ref is readable, use the Draw checkout to compare `git rev-parse "$ref:$path"` to the blob column and `git show "$ref:$path" | sha256sum` to the contents column for each file. Rendering's queued two-storage-buffer assignment `b176663d-b3c0-58c9-a9f0-31fa74c2eabc` already reads this journal and covers the Vulkan and WebGPU compiler work. The 196 CPU cases supply a reference for its eventual comparison. This journal update changes documentation only.
+
+#### Intel readback for the 196 PARTICLE_FINAL authoring cases
+
+Draw peer receipt `c2e2d37c-c9db-4b8a-bcf5-9aa03dbaa2b6` reports a run of the shipping ordinary and compact shaders on Intel `8086:7d67`, D3D12 driver 32.0.101.9175. Draw serialized the original 196 authoring cases from revision `1462b9951c74d0185ff133987582fe499b8b8114` in their original order. Each logical row contains the 11,200 control bytes followed by 3,624 command bytes (906 u32s), little-endian. This gives 14,824 bytes per row and 2,905,504 per complete stream. The physical compact layout has another eight bytes of tail padding. Draw checked those bytes and the other guards separately.
+
+| Stream in case order | SHA-256 reported by Draw |
+| --- | --- |
+| Initial control and commands, all 196 cases | `81babb698f0f694e90e570e01cce888b780320d8aab0405ee47d515aa755c66c` |
+| Final control and commands, CPU Wasm and each of the two Intel layouts | `83387ab330feff47f8ef04a3b5ff646ba199469b22a5a543c08f82026a658911` |
+
+Draw reports a byte-for-byte match in both layouts. Its earlier 12 cases have a separate input set. Rendering rechecked the retained shipping module hashes (`a6eee98f…` ordinary and `8d19bb2c…` compact) and the stream sizes. Draw performed the device comparisons. With compiler `864ea700`, Draw's one-buffer control emitted SPIR-V and direct WGSL. The exact two-buffer Tower function exited 1 for each backend at line 29 under the one-pointer indexed-storage restriction. The missing compiler capability is accepting and binding both storage parameters. Assignment `b176663d-b3c0-58c9-a9f0-31fa74c2eabc` remains queued and reads this topic. Draw's reader owns the immutable fixture ref handoff. This journal change records the baseline for checking the candidate once available.
