@@ -1026,7 +1026,9 @@ existing driver build and the locked TextMate suite with the Node executable on
 Both checks and the hosted linker matrix run after the timed core gate.
 
 The x64 linker check needs Clang/LLD 19 and the AArch64 GNU cross sysroot
-(included in the Docker build). It builds Tower and LLD reference images in
+(included in the Docker build). Hosts without the arm64 startup object use
+four checksum-pinned Debian cross packages extracted with `dpkg-deb` into the
+job directory. Tower and LLD use the same sysroot. The check builds images in
 raw and optimized configurations for both CPUs. The x64 job runs all four
 x64 images and emits `build/jenkins-checks/hosted-elf-<revision>.tar.gz`
 and its `.sha256` companion. Archive both from the same successful producer.
