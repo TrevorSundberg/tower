@@ -181065,3 +181065,57 @@ adding a redundant default initializer. Restoring the original generated
 WGSL descriptor reproduced the sealed 9,516-byte browser guest. The initial
 native compile diagnosed an implicit usize-to-u32 stride conversion.
 [Reproduction commands](../scaffolding/examples/shader_package/README.md#native-readback-of-the-checked-color-stages)
+
+**Controls at source `72a54040f8e12180b1e921be6f5cb989dfa7a358`.**
+The historical clear oracle and row copier came from `3dd5f11f`, the
+child of `a580e70a` that contains the files. Both blobs and the PR 3 test
+entry matched the retained pins. The pitch-12 guarded destination and
+short pitch/span/source controls reproduced the retained output byte for
+byte. The existing native 64×32 window entry still produced all 8,192
+reference bytes with its legacy linear BGRA swapchain. The checked-in
+color Make target passed on a fresh build. Touching only the selected
+Vulkan loader, atomic library or native runtime relinked the native
+executable once apiece and each next request was clean. Pairing an edited
+fragment with the original manifest failed before changing the generated
+descriptor. The software control used Chromium's SwiftShader (Subzero),
+CPU device 6880:49374 decimal, Vulkan 1.3, driver version 20971520.
+All nine software captures passed with zero validation warnings/errors.
+Its optimal feature masks were 56707, 56705 and 56707. An initial control
+ran with an incomplete loader path and failed before creating an instance.
+
+Both the embedder and frame executable passed ASan with leak detection and
+LLVM bounds instrumentation. The ordinary frame entry still produced all
+three expected files. The link maps identify the host runtime, libc
+allocator, Vulkan loader and sanitizer. The frame records on one calling
+thread and the driver owns its workers. The hardware TSan runs for both
+the parent window and new offscreen executable terminated on a read at
+0x1048 on a secondary thread with a nested TSan signal. Those runs did
+not complete. In the SwiftShader TSan control, the report names a delete
+in the validation layer's DestroyFence and a previous rwlock access in
+its Queue::ThreadFunc. The Vulkan trace shows a successful fence wait
+before destruction. The raw report remains open. The embedder's TSan
+run produced the expected module on attempt 25 after 21 mapping refusals
+and three exit-139 startups. Source-level UBSan instrumentation for Tower
+was unavailable.
+
+**Measured process cost.** Ryzen 5 5600X (6 cores, 12 threads), 11.52 CPU
+cgroup quota, RTX 4070 Ti, one process at a time under the host timing lock.
+The preflight sampled 92% CPU idle and 0% GPU busy. Parent and candidate
+used the same frozen 64×32 guest, LLVM 19 O2 window build, assets and byte
+comparison. One warmup preceded five alternating samples per CPU affinity.
+With one CPU, parent/candidate medians were 0.21/0.21 s wall, 0.20/0.20 s
+CPU and 118104/118420 KiB peak RSS. With four CPUs they were 0.21/0.21 s,
+0.20/0.20 s and 118252/117964 KiB. Separate jemalloc probes recorded
+19,993 small-plus-large allocations for each and 3,645,440 retained bytes
+for each at exit. The new three-format offscreen run measured 0.15 s wall,
+0.14 s CPU and 105412/105044 KiB RSS at the two affinities. These timings
+include process startup, validation, device creation, fence waits and file
+output. They measure neither shader throughput nor GPU-only time.
+
+The assignment archive contains the per-format driver dumps, complete
+mapped buffers, sealed-input comparisons, file-open logs, software
+controls, timings, sanitizer maps and diagnostics. The final source tree
+preserves the published PR 44 and current main ancestry. The first
+ordinary pull/rebase replayed the prerequisite stack and duplicated a
+journal entry. Reapplying only this assignment's source commit to the
+reconciled parent restored the checked tree byte-for-byte.
