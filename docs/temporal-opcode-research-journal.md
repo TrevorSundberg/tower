@@ -193844,3 +193844,15 @@ for the serial builds, including tool subprocesses. These samples do not
 resolve a GPU speed difference. The 198-entry evidence archive has SHA-256
 `24697f051c4342b570335f06e4680b750a91cbe23fdb3ccc9d4443dfd1a880f0`.
 [Full captures, reference streams, commands and sanitizer reports](evidence/parameter_compute_bf381984.tar.gz)
+
+The assignment publisher confirmed main at
+`9bc501d968a1bde054fa3d3e66c05f5b27bb00ae`. Fetching main back reproduced
+the evidence and SDK digests above. Extracting both published archives and
+running `check_linked.sh` against their contents completed the four Vulkan
+and browser comparisons. At 21:53 UTC on December 2, the repository returned
+zero status contexts and zero check runs for that revision. The Jenkins job
+endpoint failed TLS negotiation on host 10. The live receipt still reported
+`5fb96e461245c069b064e4d7c0a8a731b9def301` with archive SHA-256
+`ec837b051d1e54ca9b01f4ffb58483ecb20c1d8c351b60371711a2a5cd3accbe`.
+Matching Jenkins build and hosted-archive verification remain open.
+[Published source and SDK](https://github.com/TrevorSundberg/tower/commit/9bc501d968a1bde054fa3d3e66c05f5b27bb00ae) · [Live receipt](https://tower-lang.org/kinmen-build.json)
