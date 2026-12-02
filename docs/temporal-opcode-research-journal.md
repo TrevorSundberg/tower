@@ -191119,3 +191119,122 @@ Complete device processes (startup through teardown) took 0.20 s median in every
 [PR 125](https://github.com/TrevorSundberg/tower/pull/125) published qualification commit `1e9f6f5905a843a596db8d1463f634d1142ae520` with rebase auto-merge enabled. GitHub's test merge `a44f04030db923648043ea5032a38d8470f3ff92` and that qualification commit had the same tree `bffb2659274085ee2c1df300918f4c4340783c32`. The stock native reproduction on that tree again matched all three sealed readbacks. At 18:10:47 UTC on December 2 the `kinmen/jenkins` status was pending, “Waiting for Jenkins verification”. The hosted receipt still identified main `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90`, archive `93b341039b3f701c9e3acb82ffd7f37b17d5b8277ddc7fd8f5b05696e74731d2`. This follow-up records the remote observations without changing the tested compiler or example. [Hosted build receipt](https://tower-lang.org/kinmen-build.json)
 
 The manager integrated the PR 125 source delta onto `78ea6f594182cff21f5a88dd589a5c5ee54dc381` with the existing graphics, indexed WebGPU and script dispatch paths. The qualification above applies to the PR revisions. Rendering owns device qualification of the integrated source.
+
+### One pair of imported color declarations for WebGPU and Vulkan
+
+Assignment `287d945f-91b2-5a87-9ec1-d75c2a2994c0` on host 12 qualified
+the manager topic `5c65cef9d9c53de98a79ce70dba56b84f176744e`.
+Its integration `6e20f839e6ce6d0fa8d23c266505b4e3e143d959` joins
+PR 116 at `f528cfe3a67436da1b95f7c89249d0ea1fcb38bc` with PR 111
+at `ad392d31b5f4751fccc07deb9a6a66268fe34db4`. Main advanced from
+`793acf2889f92a24e87195679f65593042ebbacc` to
+`4c56b33a64104fed69265cff0b714c3b13d447e3` during qualification,
+incorporating the manager topic and both parent histories. We reapplied
+the application and the two driver checks onto that main. The compiler
+inputs matched the qualified tree byte for byte.
+
+Both applications import `color/stages.tower`. It selects the bound
+`triangle.vertex` and `columns.columns` and supplies the stage and length
+for the borrowed graphics descriptors. The browser keeps both descriptors
+live between turns. Each provider creates its modules from the application's
+embedded spans. The standalone Make targets `wgsl`, `vulkan`, `embed` and
+the CPU reference remain available. Neither application build runs the
+standalone packager. The driver enforces the resource-free graphics
+interface and the checked u32 artifact kind. A normal CPU call to
+`columns` and an indirect call through the `vertex` function parameter
+ran on Linux. Wasm LLVM contained both definitions in the CPU fixture and
+the library export fixture. The artifact-only application omitted both.
+
+Each input archive passed its manifest size/digest and internal SHA256SUMS.
+PR 96 at `511d164e9572c468194366e80ff1c804677aa556` supplied the
+independent CPU references, standalone shader bytes and prior stored and
+visible pixels. Its packet SHA-256 is
+`9e2ab3c1fe4ef2a12a3101427f21b63792f2724475a69313b46a112cdd58e9eb`.
+The PR 111 and PR 116 packets hash to
+`71f1869ade07ab95eade28e63f385e0621fcd210f62fab7a8a0a20c4d722092b`
+and `d384c5db03b3d70d5de2ea8c0aeede3779b6819819ff7fbd9b582a25bc41ae05`.
+
+The focused driver unit built with the checked-in Linux bootstrap. The
+clean documented build with LLVM 19.1.7 and four build lanes produced
+towerc SHA-256 `ffe4ceeac2af58f755b92000db4e7ab0752a940c9f0edcd33cb77d000c439fd9`.
+See [application commands](../scaffolding/examples/shader_package/README.md#srgb-color-attachments-on-a-browser-canvas).
+The assignment packet's `env` records this host's SDK, sysroot, compiler,
+loader and browser paths. After extracting the three input packets as
+`pr96`, `pr111` and `pr116`, run its `replay`, `controls` and
+`reachability` scripts with Bash from the repository root.
+
+Chromium headless shell 159.0.8154.6 selected the discrete NVIDIA GeForce
+RTX 4070 Ti (0x2782) via Vulkan, driver 595.99.02. For each of the three
+formats, the guest sent vertex bytes at Wasm address 4194304 (524 bytes)
+and fragment bytes at 4194828 (606 bytes). Both `createShaderModule`
+strings matched the corresponding spans exactly and both pipeline entries
+were `main`. The two-draw trace retained pipeline 0 after the unsigned
+fragment replacement failed. Each queue completed and both attachment
+mappings and both canvas screenshots matched the corresponding PR 96
+reference. Only the local page, Wasm and browser host code were served.
+The Linux runner selected the same physical GPU and driver and reported
+three signaled fences and zero validation warnings/errors per build.
+
+| Product | Original SHA-256 | Edited SHA-256 |
+| --- | --- | --- |
+| Vertex WGSL | `0968966c7162b19240c54529e3cc6763d7bdfae8ca89836ec0de8919b7969b92` | identical |
+| Fragment WGSL | `b197c703f29ac0b9c144cc20a2e89a45f0d8fc24dd1c35ca683b14d819f04781` | `9871332d7dc1cf62a8c723263817da733ae24175428b9854b852990178fd9c23` |
+| Vertex SPIR-V, 856 bytes | `3fd5358ae13c61e808ed6364680f541c9bd772683e9a4f004ffd0c481509cec7` | identical |
+| Fragment SPIR-V, 740 bytes | `9f5f3a9205b78ef72653c8b6df0fdc0b20c2cdca90147b0d8b65506358de688a` | `fe2d1dca1921a7f1ccbff07c4345e24c27a4cc9331248e466e0f92c81660c95d` |
+| Linked Wasm | `df967e4b69b017fa837ede77452bdc175c92f528ac25ba624918e08deb1a4546` | `a1076e32e504eb796d9291b06a4aeb816a16b85d80e88a98b550b787a045dbae` |
+
+Changing only the left blue assignment from 0.078125 to 0.1875 changed
+stored blue from 20 to 48 in linear storage and from 79 to 120 in both
+sRGB formats. Stored alpha stayed 96 and 159. BGRA placed blue first.
+Both screenshot pixels per column had alpha 255. The comparisons covered
+all 16 bytes of every observation, including the second row. Wrong-stage
+builds preserved the accepted binaries and depfiles. Restoring the source
+reproduced both original binaries and a clean second Make invocation.
+The linked native sections matched the PR 96 modules in order for every
+variant. PR 116 retains the physical native module-creation trace.
+
+The packet's `dependencies` script touches 14 individual inputs in a
+private checkout and compiler/SDK copy. Triangle, columns, the shared
+selectors, artifact protocol, catalog and compiler each rebuilt both
+targets once. The browser provider and Wasm runtime rebuilt only Wasm.
+The Vulkan provider, native runtime, assembler, validator, loader and
+atomic link library rebuilt only the ELF. A subsequent Make query was
+clean and each rebuilt image matched its original. Both targets rejected
+the resource-bound history fragment when requested as resource-free.
+The ordinary indexed browser controls at (3,23) and (1,7) matched the
+retained WGSL and GPU output packets. The standalone indexed package,
+native scalar and indexed compute controls and the CPU column test passed.
+
+The `measure` script compared the wrapper Makefile at `4c56b33a` with
+the imported application using the same compiler, alternating the same
+two fragment files in each arm. Both wrapper-built Wasm variants passed
+the same physical browser checks. Host 12 had an AMD Ryzen 5 5600X,
+99% idle CPU and 0% GPU utilization before measurement. Each arm ran
+one warmup and four timed incremental builds with serial Make. These
+are compile-and-link measurements.
+
+| Compiler workers and CPU affinity | Path | Median wall s | Median user/system s | Median peak RSS KiB |
+| --- | --- | ---: | --- | ---: |
+| 1, CPU 2 | Wrapper | 1.04 | 0.910 / 0.125 | 115306 |
+| 1, CPU 2 | Imported | 0.85 | 0.755 / 0.080 | 117094 |
+| 4, CPUs 0–3 | Wrapper | 1.10 | 1.010 / 0.150 | 125792 |
+| 4, CPUs 0–3 | Imported | 0.89 | 0.840 / 0.100 | 126864 |
+
+A separate single-worker edited build using jemalloc recorded 933275
+small and large allocation requests across the wrapper build processes
+and 724444 across the imported build processes. Each result matched its
+timed binary. The imported path's peak process RSS rose by 1788 KiB at
+one worker while the build made fewer total allocations. Four workers
+did not improve wall time on this small program.
+
+Bounds instrumentation, ASan/LSan and TSan each compiled the ordinary
+browser application at four workers to the expected full Wasm bytes.
+The packet contains the compiler link maps and instrumented driver and
+backend IR. The builds include the production work transport and host
+allocator. TSan completed on attempt 24 after startup address-layout
+failures. This run covers the compiler. The previous native Vulkan TSan
+ceiling and the Foundation formatter/parser issue with the emitted byte
+literal remain separate coverage limits. Full Tower source-level UBSan
+coverage remains open. Initial harness failures included an unavailable
+GNU time binary and a missing indexed-check output directory. Their logs
+are retained alongside the successful reruns.

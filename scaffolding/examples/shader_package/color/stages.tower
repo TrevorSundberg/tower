@@ -1,0 +1,27 @@
+import tower;
+import examples.shader_fragment.triangle as triangle;
+import columns as color;
+import library.target_artifact;
+import library.graphics.graphics_shader_input;
+import library.graphics.word_grid;
+import library.graphics.shader_package;
+
+extern fn vertex_bytes(size: usize*): u8*;
+extern fn fragment_bytes(size: usize*): u8*;
+
+fn vertex_product(): TargetArtifact { return target_artifact(TargetArtifactKind.PositionVertexShader, vertex_bytes); }
+fn fragment_product(): TargetArtifact { return target_artifact(TargetArtifactKind.RgbaFragmentShader, fragment_bytes); }
+
+[vertex_product()]
+fn selected_vertex(): decltype(triangle.vertex) { return triangle.vertex; }
+[fragment_product()]
+fn selected_fragment(): decltype(color.columns) { return color.columns; }
+
+fn stage_input(product: TargetArtifact, format: ShaderArtifact): GpuGraphicsShaderInput {
+    var size: usize;
+    var data = product.bytes(&size);
+    var vertex = product.kind == convert(u32, TargetArtifactKind.PositionVertexShader);
+    return {data: data, capacity: size, offset: 0, size: size, format: format,
+        stage: vertex ? WordShaderStage.Vertex : WordShaderStage.Fragment, device_entry: "main",
+        graphics: {position_only: true, ..default}};
+}

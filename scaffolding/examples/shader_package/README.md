@@ -298,7 +298,7 @@ out=$(mktemp -d)
 bash playground/scripts/build_linux_x64.sh "$out/compiler"
 tc="$out/compiler/towerc"
 make -C "$out" -f "$sample/color/Makefile" TOWERC="$tc" CC=clang \
-  SYSROOT="${SYSROOT:-/}" SDK="${SDK:-/usr}" all vulkan
+  SYSROOT="${SYSROOT:-/}" SDK="${SDK:-/usr}" all wgsl vulkan
 "${SDK:-/usr}/bin/spirv-val" --target-env vulkan1.1 "$out/vertex.spv"
 "${SDK:-/usr}/bin/spirv-val" --target-env vulkan1.1 "$out/fragment.spv"
 "$tc" --test "$sample/color/columns_test.tower" --foundation scaffolding/foundation.tower --jobs 1
@@ -310,10 +310,15 @@ node "$sample/check_resident_color.mjs" http://127.0.0.1:18494/color.html \
   "$out/reference.wasm" "$out/results" "$out/vertex.wgsl" "$out/fragment.wgsl"
 ```
 
-The default build creates a browser guest with the verified WGSL byte spans
-embedded. The observer reads the two selected products from the build
-directory for comparison. The extra `vulkan` target uses the same selectors
-and emits SPIR-V 1.3. Each stage's depfile includes its imported sources.
+The default build compiles `color/app.tower` with the WebIDL WebGPU provider.
+The browser guest and the Linux Vulkan executable import the same two
+artifact requests from `color/stages.tower`. Each accessor supplies the
+length and address of its compiled shader. The guest keeps its descriptors
+alive across the asynchronous replacement and submits both WGSL spans from
+Wasm memory. The optional `wgsl` and `vulkan` targets emit standalone
+reference products and manifests. The observer compares the guest spans
+and device modules with those reference files. Serve only the Wasm, HTML,
+`graphics-imports.mjs` and `host-bytes.mjs` to exercise the runtime.
 For an edit trial, change left blue from `0.078125` to `0.1875`, run the
 same Make command, and compile a private copy of `color_reference.tower`
 with its left-blue fraction changed from `5.0 / 64.0` to `3.0 / 16.0`.
@@ -398,7 +403,7 @@ Run the portable manifest regression from the checkout.
 ### Native readback of the checked color stages
 
 On x86-64 Linux, build the compiler from this checkout. The native target
-compiles `color/native.tower` once. Its private selectors return the imported
+compiles `color/native.tower` once. Its shared selectors in `color/stages.tower` return the imported
 `triangle.vertex` and `color.columns`. Each uses the generic target-artifact
 attribute with its stage and interface. The build selects Linux and the Vulkan
 provider. Both accessors and both SPIR-V modules live in the executable.
@@ -441,7 +446,7 @@ sealed browser receipt, add its directory as the final argument to
 `color/check_native.mjs reference.wasm CAPTURES BROWSER_RECEIPT`. This
 also checks the browser's two mapped textures and logical opaque pixels.
 
-To replay the native import regression, extract the PR 96 evidence packet
+To replay the two-target import regression, extract the PR 96 evidence packet
 (SHA-256 `9e2ab3c1fe4ef2a12a3101427f21b63792f2724475a69313b46a112cdd58e9eb`).
 With the same SDK, loader and validation environment as above, run
 
@@ -455,8 +460,8 @@ Export `SYSROOT`, `VULKAN_LOADER` and `ATOMIC_LIBRARY` for a private
 installation. The check edits only the fragment in a private source tree,
 compares each linked pair and all six mapped images with the retained
 products, and runs both Tower CPU oracles. A wrong-stage build must fail
-with a diagnostic naming the selected entry and preserve the edited ELF
-and its depfile.
+for both targets and preserve the edited Wasm, ELF and their depfiles. Restoring
+the original sources must reproduce both original applications and leave Make clean.
 
 ### Run the perspective stages embedded in a Wasm guest
 

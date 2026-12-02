@@ -75,7 +75,7 @@ fn driver_shader_artifact(request: DriverRequest*, program: SemanticProgram*, se
         driver_error(": ", error);
         return "Cannot lower the requested entry under the requested Vulkan shader profile";
     }
-    if stage != WordShaderStage.Compute && !graphics.position_only {
+    if stage != WordShaderStage.Compute && (!graphics.position_only || graphics.image || graphics.storage || graphics.sampled) {
         return "Color target artifact requires a position-only vertex or RGBA fragment without varyings";
     }
     if browser {
@@ -175,7 +175,7 @@ fn driver_artifact_request(request: DriverRequest*, program: SemanticProgram*, e
     } else {
         if value.items.length != 2 { return "Invalid target artifact v1 metadata"; }
         var kind = sem_get(sem_get(value.items.data[0]).value);
-        if !kind.constant { return "Expected a constant target artifact kind"; }
+        if kind.type.scalar != SU32 || kind.type.pointers != 0 || !kind.constant { return "Expected a constant target artifact kind"; }
         match convert(TargetArtifactKind, kind.bits) {
             TargetArtifactKind.WordComputeShader => {}
             TargetArtifactKind.PositionVertexShader => { stage = WordShaderStage.Vertex; }

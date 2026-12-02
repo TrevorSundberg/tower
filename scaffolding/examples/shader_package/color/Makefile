@@ -10,9 +10,10 @@ package := $(common) --providers $(src)/library/graphics/providers/catalog.tower
 web := --target wasm32-unknown-unknown
 vk := --target x86_64-pc-linux-gnu --api vulkan --shader-tools $(SDK)
 
-.PHONY: all vulkan
+.PHONY: all vulkan wgsl
 all: color.wasm reference.wasm graphics-imports.mjs host-bytes.mjs
 vulkan: vertex.spv fragment.spv
+wgsl: vertex.wgsl fragment.wgsl
 
 define shader_rule
 $(1).$(2) $(1).$(2).manifest &: $(here)select_$(1).tower $(TOWERC) $(rules)
@@ -24,15 +25,8 @@ $(foreach stage,vertex fragment,$(eval $(call shader_rule,$(stage),spv,$(vk))))
 embed: $(here)embed.tower $(TOWERC) $(rules)
 	$(TOWERC) $< $(common) --target x86_64-pc-linux-gnu --cc $(CC) --sysroot $(SYSROOT) --depfile embed.d -o $@
 
-vertex_input.tower: entry := vertex
-fragment_input.tower: entry := columns
-vertex_input.tower fragment_input.tower: %_input.tower: %.wgsl %.wgsl.manifest embed
-	ARTIFACT=$< MANIFEST=$<.manifest ENTRY=$(entry) OUTPUT=$@.tmp ./embed && mv $@.tmp $@
-
-program.tower: $(here)app.tower
-	cp $< $@
-color.wasm: program.tower vertex_input.tower fragment_input.tower $(TOWERC) $(rules)
-	$(TOWERC) $< $(common) $(web) --depfile color.d -o $@
+color.wasm: $(here)app.tower $(TOWERC) $(rules)
+	$(TOWERC) $< $(common) $(web) --webidl --providers $(src)/library/graphics/providers/catalog.tower --depfile color.d -o $@
 reference.wasm: $(here)../color_reference.tower $(TOWERC) $(rules)
 	$(TOWERC) $< $(common) $(web) --depfile reference.d -o $@
 graphics-imports.mjs host-bytes.mjs: %.mjs: $(src)/../playground/src/%.mjs
