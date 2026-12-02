@@ -180860,6 +180860,73 @@ distribution remains assigned to job `ad6f024e`.
 The manager verified all 294 checksums in return `fa114335` (archive `c4d6f8738afccf779cbdc4ff5f788df8c3b6daead0af7e2d40fe7929ded7193a`) and all 53 hashes in the separate, earlier TSan supplement (`cc72f81374e834f8705614230f21ddd415e180296160967fab84768fabca28cf`). The returned Git tip was already published. Slot 10 ran the stock and one-diagnostic-edit cases serially on `4e7840cea`, with warm build trees, a Ryzen 5 9600X, Linux 6.8.0-151 and LLVM 19.1.7. With two native, one ASan and one TSan build slot, native passed in 44.22 and 55.25 seconds; ASan passed in 6.47 and 10.37 seconds. Both combined runs failed, in 44.26 and 55.28 seconds. The first threaded fixture exited 139 in compiler-rt startup. Each arm passed 90 core and two formatting CTests. Maximum individual-process RSS was 600200 and 600052 KiB. The edit was present in the linked compiler. These are single samples. The supplemental ELF belongs to the earlier run.
 
 The real worker watchdog terminated three stalled lane substitutes with exit 124 at 595.02 s and left no process-group members. Bootstrap verification preceded that watchdog. A stall there could hold the entire gate indefinitely. The runner now applies GNU timeout to that first command, reserves the same five-second kill grace, and charges elapsed time against the remaining lane budget. Native, ASan and TSan continue through their ordinary entry points. Manager command-flow checks recorded a 595 s bootstrap deadline. With the first timer shortened for the stall fixture, exit 124 started zero lanes. A pin failure preserved exit 42 and also started zero lanes. A successful delayed pin propagated the selected compiler to all three lanes and reduced the remaining timer. The existing release command-flow checks passed. This fixes enforcement of the time limit; the timing samples above precede the change.
+
+### Live desktop qualification of both saved compute profiles
+
+Assignment `d5c89301-1789-4119-b1aa-461b182dd2df` selected three cases
+before execution at merge `20193635eeedce13a9043373ac5ed254a8d334df`.
+The historical ZIP opens on successor `b08e7bee`. The two symbol cases
+use producer `e87cefbe`, baseline Pages `9103ddd5` and the supplied
+432c04a4 compiler, with and without the stock receipt. The acceptance
+check compares live compiler calls, diagnostic GPU activity, completion
+order and every mapped byte with the preceding CPU and hardware evidence.
+
+All three archives matched the assignment manifest. Their internal inventories
+verified 265 files for d170228d, 140 for 432c04a4 and 142 for ad6f024e.
+The historical stage matched all 189 deployed assets. For each symbol stage
+the 187-entry base inventory passed before assembly, and the 187 deployed
+assets passed afterward. The supplied compressed compiler SHA-256 was
+`d8f5010b4ed53e73a45a28ad94c058b43bf28013d0aa51080e1e8b4d7157bc14`.
+Packaging the five Tower files from the symbol producer reproduced
+`checked_compute.zip` at `0f60ff77064743e5b241addb24a466eafaeba1bcfa5508b999580bcf5df35e4d`.
+The historical ZIP had SHA-256 `b472930910b19103df40e0b3462be032785a3e802362f53e8515c67b12332924`.
+
+From the tested merge, the assignment's `assemble.sh` used the retained
+432c04a4 stage recipe and copied its compiler bytes. With the three stages
+served on loopback and the verified CPU inputs in each output directory,
+`run.sh successor pinned unregistered` ran the ordinary entry sequentially.
+
+```bash
+check=scaffolding/examples/shader_compute/webgpu_check.mjs
+fixtures=playground/tests/fixtures
+node "$check" http://127.0.0.1:45361/ "$fixtures/dispatch-header.zip" "$out/successor" --dispatch-header successor
+node "$check" http://127.0.0.1:45362/ "$fixtures/checked_compute.zip" "$out/pinned" --pinned-compute-symbol
+node "$check" http://127.0.0.1:45363/ "$fixtures/checked_compute.zip" "$out/unregistered" --compute-symbol
+```
+
+All three exited 0 on Linux host 12, Chromium 159.0.8154.6 in the desktop
+profile, Dawn Vulkan on NVIDIA GeForce RTX 4070 Ti (0x2782), driver
+595.99.02, fallback false. Counts below follow Open, edit, malformed
+source, runtime divisor, repair, browser reload and final ZIP or stock reopen.
+
+| Stage | Observed compiler invocations | Completed maps × bytes per success |
+| --- | --- | --- |
+| Frozen successor | 2, 2, 2, 2, 2, 2, 2 | 32 × 288 |
+| Pinned symbol | 0, 1, 1, 1, 0, 0, 1 | 16 × 288 |
+| Unregistered symbol | 1, 1, 1, 1, 0, 0, 1 | 16 × 288 |
+
+Both symbol stages opened the same WebIDL compute request for
+`select.tower`, `selected_compute`, `wasm32-unknown-unknown` and binding
+3:23. The pinned initial payload matched the archive and had zero observed
+bound calls. Each actual compiler call received the saved selector source,
+symbol and binding. Both rejected edits preserved the accepted divide-by-nine
+payload, which survived repair, reload and reimport of the downloaded ZIP.
+On the successor the invalid compiler edit failed in `compiler_parser_nodes.tower`
+and left generation 1 and all three accepted reactor hashes active.
+
+All 15 submissions completed before their maps. The 320 packets (92,160
+bytes) matched their independent CPU slices and the corresponding retained
+hardware captures. All six shader diagnostics identified `controls.tower`
+and recorded zero GPU events, module creations, dispatches and submissions.
+The assignment's `phase-summary.jsonl` has SHA-256
+`d0488d53effd9afaa5821e701ceafcca18782ca9524a5b8bf8f2d1254824eba3`.
+The 432c04a4 compiler controls also passed on the supplied bytes. The earlier
+matching and Pixel 7 runs belong to `fa3b1fc348ecf3376056987cfff8ab9d92e1f7f5`.
+This functional qualification required no harness or runtime repair.
+Distribution remains with 9ec3977c. The tested composition retains PR 8
+parent `e87cefbe` and PR 19 parent `57dbec2a`. At review, PR 8 had advanced
+to `48082f2a` with Jenkins build 59 failed, and PR 19 had build 34 failed.
+
 ### Progress from a Tower import to a GPU shader in memory
 
 At `72231381`, three parts of the [target request design](#requesting-a-compiled-symbol-for-another-target) can be exercised independently.
