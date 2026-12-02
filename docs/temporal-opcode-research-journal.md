@@ -180902,3 +180902,48 @@ peak RSS. Both development compilers hashed to
 The clean driver reproduced the Vulkan module and installed WGSL and manifest.
 Both hardware readbacks again matched the complete CPU packet. The hosted
 receipt before PR submission identified `c42c6cf4`.
+
+### Workgroup tile and history-to-LUT emitter handoff
+
+The rendering manager supplied PR 100 at `4446722947670b21375356964177fd3e705eea97`
+(fragment implementation `7107fffb6839e4161dfb45db33a404126fdd7fc5`).
+PR 102 at `61b81971e340be8f59c0a7f1f0743d2029605178` contains the tile
+implementation `5c5d74c9` and its independent checks. Their merge base was
+`c42c6cf4`. A disposable three-way merge reported six conflicting hunks in
+`scaffolding/backend/spirv_compute.tower`. The builtin inventory and both
+journal histories merged automatically.
+
+* In `compute_statement`, handle the bound tile barrier and refuse a tile
+  `KIf` before the indexed/f32 clip path can enter `local_selection`. Keep
+  PR 100's mutable-local assignment handling there. Tile pointer aliases and
+  element stores use the existing storage traversal. A tile scalar-local
+  assignment retains its refusal. Bool declarations admit all four cases
+  (fragment, indexed, tile and f32 clip).
+* In `emit_bound_word_shader`, bind the three-parameter tile only for tiled
+  compute. Apply the old scalar signature check when both `!out.rgba_output`
+  and `out.tile_field == null` hold. Keep all three fragment resource
+  deductions when counting scalar inputs. Exclude the tile pointer in the
+  same final deduction used for the vertex/output/indexed pointer.
+* `compute_expression` merged automatically. Preserve the fragment's checked
+  f32 helper, image extent and output-field paths, and the tile's u32
+  `KLoad`/`KIndex` selection. Module declarations also merged automatically.
+  Only a fragment using extent queries requests `ImageQuery`. Tile compute
+  uses `Shader`, `LocalInvocationIndex`, Workgroup storage and the (2,2,264)
+  control barrier. WGSL resource declarations and entry builtins follow
+  the corresponding stage and bound resources.
+
+The tested emitter blob is `6f9a9b4182568d21c9a691a43f2dbf5f33f9c692`
+in local trial tree `ebc0cf0ca6f92d32888bd6f4389c42db01beb56c`.
+The supplemental evidence includes `emitter-on-PR100.patch`, based on PR
+100's emitter. The rest of the merge used Git's automatic result. A clean
+Linux driver built with the repository's public bootstrap, LLVM 19 and
+`playground/scripts/build-native.sh` compiled both fixtures with four jobs.
+All four products matched the respective branches' published SHA-256 pins.
+Both SPIR-V products passed `spirv-val --target-env vulkan1.1`. The two tile
+negative fixtures retained their Vulkan and WGSL diagnostics. The compute
+shader returned the original guarded 1,804 bytes on host 11's RTX 4060 Ti,
+NVIDIA 620.73.04, after the Vulkan fence and the Chromium queue completed.
+Vulkan validation counted zero warnings or errors. The fragment check covered
+compiler output and SPIR-V validation. Its device evidence remains the PR 100
+run on host 12. The original timing and sanitizer results are scoped to their
+respective branch revisions.
