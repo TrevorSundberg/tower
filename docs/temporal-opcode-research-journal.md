@@ -180789,3 +180789,93 @@ numeric initializer with the shader package imported, while 1,024 and 8,192
 elements produced a compile-time storage capture diagnostic at Sha256DigestBytes.
 The guarded UTF-8 text path worked for their test. That compiler observation
 is from Draw and remains unverified here.
+
+### Resident macOS metallib for the guarded compute guest
+
+Rendering assignment `7f3410a2-5cba-4563-9acf-25be2cc9dfd4`, host 10.
+Implementation `92b5bc39d42597c6e6efc8cd519b43fec1605bcf` starts at
+`d50355bed7ea0686f446a2bcf8e2e59f40221860`. The Metal code descriptor joins
+the existing WGSL and SPIR-V types in `graphics/shader_code.tower`. The
+provider exports a pointer ABI. A by-value export was rejected by the pinned
+compiler. Named input retains its file and receipt checks. Both entries use
+the copying dispatch-data constructor, the same synchronous device call and
+frame ownership. The native fixture rebinds only the guest's shader import at
+link time and releases overwritten caller storage before pipeline creation.
+
+The producer archive SHA-256 was
+`b573daeb8e347a36a463727b3db5088cfec3e1b2785122d51fba93b6caa919f0`.
+Both manifests verified. Rebuilding the unchanged baseline reproduced 24 of
+27 files byte for byte. Each of the three ASan LLVM listings differed only
+in its first-line ModuleID comment, which contains the absolute build path. The SDK ZIP from named revision
+`73f2f7b315aa4e2c3b1d7739f5820539ecaef640` verified against
+`6a21d0cdf8f8dbd0ad01f6ba5b6f504529615479a9c2ec3fefb56fd92798d6f4`
+and its internal manifest. Each library was 3,578 bytes. The six previous
+release/ASan mappings in native results ZIP
+`2fcd0213b751346491705b3a15520fdd41f8aea08a032c8edc0a9d732125beee`
+matched the regenerated CPU outputs across all 304 bytes. The previous named
+run selected Apple Paravirtual device 4294967706, macOS 15.8.2 build 24H232.
+Its offscreen checks passed and the separate window step reported dropped
+presentation. [Named Apple run](https://github.com/TrevorSundberg/tower/actions/runs/46741268732)
+
+| Variant | SDK metallib SHA-256 | Completed named packet and current CPU oracle SHA-256 |
+| --- | --- | --- |
+| Stock and restored | `f45414216fd297db9a40d8daffabf8b43f9bd139034d373a290eb377af29fd3a` | `d8c1664cce6b95e98a467528ee35cd26581f3a7272985190d45204df8869215b` |
+| Edited | `f211de6005c4a84c36b0866b4f8281d4277a6eb908e709f6fa482a662902458a` | `000ce322b2ba7f428bf261af3fa0bbedd84c5b636d70e579912f2dc9f69099de` |
+
+On Debian 12 x86-64, Ryzen 5 9600X, the checked-in Linux bootstrap, LLVM
+19.1.7, SPIRV-Tools 2023.1 and the pinned SPIRV-Cross library prepared the
+three guests at one Tower job. The source, MSL, validated SPIR-V, input and
+expected packets matched the producer in every variant. Stock and restored
+reproduced the same Mach-O. All three arm64 ASan objects contained
+instrumented loads and stores. A Linux ASan/LSan probe passed on all three
+real SDK libraries, checking unaligned input, one-byte truncation, wrong
+magic and short spans at the heap redzone. The bounded-header, digest, readback-layout
+and raw-device Tower tests passed. An attempted Vulkan descriptor at the
+new entry failed with `Expected MacMetalLibraryCode*, got VulkanSpirvCode*`.
+
+```sh
+mkdir -p build/word-translator build/metal-words
+make -C build/word-translator -f "$PWD/scaffolding/examples/native_metal/shaders.mk" translate
+scaffolding/tests/metal_frame/prepare_words.sh build/metal-words build/word-translator/translate
+for test in memory_shader library_digest readback_layout raw_device; do
+    bootstrap/linux-x64/towerc --test "scaffolding/library/graphics/metal/${test}_test.tower" \
+        --foundation scaffolding/foundation.tower --test-details --jobs 1
+done
+```
+
+The native gate is `scaffolding/tests/metal_frame/check_words.sh build/metal-package build/metal-package/libraries`
+on the normal arm64 macOS executor with matching object and SDK packages.
+It exited 2 on host 10 at the OS check. Acceptance requires six completed
+memory-path packets, the rejection controls in both builds, caller storage
+reuse and the paired loader measurements. These device results and hardware
+timings are open at this revision. Window presentation has a separate receipt.
+
+[Rendering PR 14](https://github.com/TrevorSundberg/tower/pull/14) was opened
+through the assignment publisher with rebase auto-merge enabled. Jenkins
+initially reported "Waiting for serial Jenkins verification" on the PR.
+
+### Integrating the static Metal word application with its in-memory loader
+
+The published application head `fe47d5ae` uses the loader from PR 14
+at `ce822325`. Rendering integrated those exact revisions in PR 35.
+Every file outside this journal matches the Linux-tested integration
+commit `839ba166d86c46ea437f245114fdc1763c1ad063` (tree
+`083a3af3b8778da9e99ef625427487bdbabb044c`). The associated archive from
+assignment `ec6830c8-cc49-402c-bc66-4c4354ed11bd` has SHA-256
+`4c6d5ab55f4d51fce56264f9d6d3a4d0cbe6bc8eb9efe4b6d1192a4ba3c4b059`.
+Both Git bundles and all 93 inventory entries verified.
+
+Rendering read the section size and file offset from each returned
+arm64 Mach-O and extracted 3,578 bytes starting at offset 20,544 with
+`dd`. All three ranges matched the corresponding Apple-produced library
+in the previously verified SDK archive. The stock and restored executables
+matched byte for byte. Each CPU packet and its guard ranges matched the
+retained release and ASan results from the earlier named-loader run.
+
+A native run of these three embedded executables still requires an arm64
+Mac with Metal. The same checkout's
+`scaffolding/tests/metal_frame/static_words/check_apple.sh CASES RESULTS`
+records device identity, completion and all 304 bytes for each case. The
+Jenkins node inventory returned HTTP 401 and the external worker inventory
+lists Windows. Previous Apple readbacks qualify only the named loader.
+This integration changes no tested runtime file or performance input.

@@ -1,0 +1,23 @@
+import tower;
+import library.testing;
+import .shader_code;
+import memory_shader;
+
+test() {
+    // Unaligned, exactly bounded view including the little-endian size.
+    var bytes: u8[26] = default;
+    var code: MacMetalLibraryCode = {data: &bytes[1], size: sizeof(decltype(bytes)) - 2};
+    copy(code.data, "MTLB", 4);
+    code.data[16] = convert(u8, code.size);
+    assert(metal_library_span_error(&code) == null);
+    code.size++;
+    assert(metal_library_span_error(&code) != null);
+    code.size -= 2;
+    assert(metal_library_span_error(&code) != null);
+    code.size++;
+    code.data[0] = 0;
+    assert(metal_library_span_error(&code) != null);
+    code.data = null;
+    assert(metal_library_span_error(&code) != null);
+    assert(metal_library_span_error(null) != null);
+}

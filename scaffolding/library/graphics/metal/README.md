@@ -150,3 +150,37 @@ input. The CPU references are pinned to the native D3D12 results. Each trial
 records its actual OS, default Metal device name and registry ID under
 `words/results`. The linked SDK and display inventory are in `words/device.txt`.
 [Windows device receipt](https://github.com/TrevorSundberg/tower/actions/runs/46716790667)
+
+### Loading a resident metallib
+
+Import `library.graphics.shader_code` and `library.graphics.metal.memory_shader`
+in a Metal-specific caller. Supply a live frame and the exact initialized
+range of a finalized macOS metallib compatible with the selected device.
+
+```tower
+var code: MacMetalLibraryCode = {data: bytes, size: length};
+var shader = metal_shader_from_memory(frame, &code);
+```
+
+The caller owns the descriptor and its bytes until the call returns. The
+loader checks the MTLB signature and declared size, then uses the default
+copying destructor in `dispatch_data_create`. It releases the dispatch data
+after the synchronous device call. A null result indicates rejection or
+allocation failure. On success the frame adopts the library. The caller may
+overwrite or free its source immediately, before looking up `main` with
+`gpu_compute_pipeline`. The function lookup gets its own temporary reference
+and the frame owns the resulting pipeline state through queue completion.
+The caller chooses the provenance of resident code. The named entry verifies
+its package and receipt before reaching the same device call.
+
+The existing `check_words.sh` command runs both entries in release and ASan.
+For memory trials the fixture stages bytes from an absolute path outside the
+working directory, overwrites them with `memset_s` and releases them before
+returning the shader to the guest. The SDK must reject a malformed payload,
+and the range checks must reject SPIR-V and a one-byte truncation. After the
+completed packets and guards pass, `words/results/load-cost.tsv` records four
+alternating pairs of release loads on the same registry ID. Each sample has
+a fresh process and a single recorder. The interval includes the provider's
+named lookup or memory load. Fixture staging, pipeline creation, execution
+and readback fall outside that interval. Each run also retains its input
+hashes and process wall time, CPU time and maximum RSS.
