@@ -1,5 +1,7 @@
 import tower;
 import .gpu;
+import .shader_code;
+import memory_shader;
 import raw_commands;
 import raw_device;
 import gpu_commands_arm64;
@@ -43,14 +45,28 @@ export fn gpu_shader(handle: GpuFrame*, asset: u8*): GpuShader* {
     var bytes = metal_get(u8*, NSData, file, "bytes");
     var size = metal_get(usize, NSData, file, "length");
     if !metal_digest_matches(wanted, bytes, size) { puts("Metal library SHA-256 mismatch"); return null; }
-    // DISPATCH_DATA_DESTRUCTOR_DEFAULT (NULL) copies the verified bytes.
-    var data = dispatch_data_create(bytes, size, null, null);
+    return metal_load_library(frame, {data: bytes, size: size});
+}
+
+fn metal_load_library(frame: MetalFrame*, code: MacMetalLibraryCode): GpuShader* {
+    // DISPATCH_DATA_DESTRUCTOR_DEFAULT (NULL) copies the borrowed range.
+    var data = dispatch_data_create(code.data, code.size, null, null);
     if data == null { puts("Cannot allocate Metal library data"); return null; }
     defer dispatch_release(bits(void*, data));
     var error: NSError* = null;
     var library = metal_new_library(frame.device, &frame.selectors, data, &error);
-    if library == null { metal_error(error, "Device rejected packaged macOS Metal library"); }
+    if library == null { metal_error(error, "Device rejected macOS Metal library"); }
     return bits(GpuShader*, metal_own(frame, library));
+}
+
+// The caller keeps the range readable until return. The frame adopts the
+// new MTLLibrary and keeps it through pipeline creation and completion.
+export fn metal_shader_from_memory(handle: GpuFrame*, code: MacMetalLibraryCode*): GpuShader* {
+    if handle == null { puts("Missing Metal frame"); return null; }
+    var problem = metal_library_span_error(code);
+    if problem != null { puts(problem); return null; }
+    var pool = objc_autoreleasePoolPush(); defer objc_autoreleasePoolPop(pool);
+    return metal_load_library(metal_native_frame(handle), *code);
 }
 
 export fn gpu_buffer(handle: GpuFrame*, usage: u32, size: usize, initial: void*): GpuBuffer* {

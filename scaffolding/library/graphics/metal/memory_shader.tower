@@ -1,0 +1,23 @@
+import tower;
+import .gpu;
+import .shader_code;
+
+// The descriptor and bytes need only remain valid until this call returns.
+// A successful shader belongs to the supplied live frame.
+extern fn metal_shader_from_memory(handle: GpuFrame*, code: MacMetalLibraryCode*): GpuShader*;
+
+fn metal_library_span_error(code: MacMetalLibraryCode*): u8* {
+    // The little-endian MTLB header records the complete file size at byte 16.
+    var length_offset: usize = 16;
+    if code == null || code.data == null || code.size < length_offset + sizeof(u64) {
+        return "Missing or short in-memory Metal library";
+    }
+    var magic: u8* = "MTLB";
+    for (var i: usize = 0; i < 4; i++) {
+        if code.data[i] != magic[i] { return "Expected an in-memory MTLB library"; }
+    }
+    var length: u64;
+    copy(bits(u8*, &length), code.data + length_offset, sizeof(u64));
+    if length != convert(u64, code.size) { return "In-memory Metal library length mismatch"; }
+    return null;
+}
