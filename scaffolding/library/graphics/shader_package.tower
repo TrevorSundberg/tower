@@ -99,6 +99,15 @@ fn shader_dxil_stage_layout(data: u8*, size: usize, stage: WordShaderStage, inde
     return found && (indexed == null || binding);
 }
 
+fn shader_dxil_profile(stage: WordShaderStage): u8* {
+    match stage {
+        WordShaderStage.Compute => { return "cs_6_0"; }
+        WordShaderStage.Vertex => { return "vs_6_0"; }
+        WordShaderStage.Fragment => { return "ps_6_0"; }
+        _ => { return null; }
+    }
+}
+
 fn shader_dxil_compute_layout(data: u8*, size: usize, indexed: IndexedWordStorage*): bool {
     return shader_dxil_stage_layout(data, size, WordShaderStage.Compute, indexed);
 }
@@ -144,10 +153,11 @@ fn shader_package_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, siz
     if graphics.flat_indices && stage == WordShaderStage.Compute { return false; }
     if !word_workgroup_supported(local) { return false; }
     if local.y != ScalarWordEdge && (indexed != null || asset.format == ShaderArtifact.D3D12Dxil || stage != WordShaderStage.Compute) { return false; }
-    if stage != WordShaderStage.Compute && (indexed != null || asset.format == ShaderArtifact.D3D12Dxil) { return false; }
+    if stage != WordShaderStage.Compute && indexed != null { return false; }
     if data == null || size == 0 || !shader_token(asset.target) || !shader_token(asset.module)
         || !shader_token(asset.entry) { return false; }
     var profile: u8* = null;
+    var dxil_profile: u8* = null;
     match asset.format {
         ShaderArtifact.VulkanSpirv => {
             var magic: u32 = 119734787;
@@ -160,15 +170,19 @@ fn shader_package_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, siz
             profile = "\nprovider=webgpu_browser\napi=webgpu\nformat=wgsl\nprofile=tw_llvm_wgsl-v1\nenvironment=webidl\n";
         }
         ShaderArtifact.D3D12Dxil => {
-            if !shader_dxil_compute_layout(data, size, indexed) { return false; }
-            profile = "\nprovider=d3d12\napi=d3d12\nformat=dxil\nprofile=cs_6_0\nenvironment=d3d12\n";
+            dxil_profile = shader_dxil_profile(stage);
+            if dxil_profile == null || stage != WordShaderStage.Compute && (graphics.flat_indices || graphics.location != 0)
+                || !shader_dxil_stage_layout(data, size, stage, indexed) { return false; }
+            profile = "\nprovider=d3d12\napi=d3d12\nformat=dxil\nprofile=";
         }
         _ => { return false; }
     }
     var hex: ShaderHex;
     if !shader_digest(data, size, &hex) { return false; }
     var ok = shader_field(out, "tower.shader.v1\ntarget=") && shader_field(out, asset.target)
-        && shader_field(out, profile) && shader_field(out, "module=") && shader_field(out, asset.module)
+        && shader_field(out, profile)
+        && (dxil_profile == null || shader_field(out, dxil_profile) && shader_field(out, "\nenvironment=d3d12\n"))
+        && shader_field(out, "module=") && shader_field(out, asset.module)
         && shader_field(out, "\nentry=") && shader_field(out, asset.entry)
         && shader_field(out, "\ndeviceEntry=")
         && shader_field(out, package_device_entry(stage, asset.format == ShaderArtifact.BrowserWgsl, graphics))

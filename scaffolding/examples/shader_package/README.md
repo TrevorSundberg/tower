@@ -40,7 +40,7 @@ Ninja tracks recipe changes and uses the depfile for file dependencies.
 | --- | --- |
 | Wasm32 WebIDL, `webgpu_browser` | `.wgsl`, profile `tw_llvm_wgsl-v1`. The checked body goes to the same writer as the browser reactor. |
 | Desktop, `vulkan` | `.spv`, SPIR-V 1.3. Both SPIRV-Tools commands use `--target-env vulkan1.1`. |
-| Windows x64, `d3d12` | `.dxil`, compute shader model 6.0. SPIRV-Cross translates validated Vulkan output with HLSL model 50 for scalar words and 51 for indexed register spaces. DXC runs `-T cs_6_0 -E main`, then DXV validates the container. The loader checks the DXIL program part and compute profile, plus the single raw UAV range in PSV0 for indexed packages. The SDK additionally supplies `bin/spirv-cross`, `bin/dxc`, `bin/dxv` and `lib/libdxcompiler.so`. The existing Windows FXC sample has its own SM5 DXBC contract. |
+| Windows x64, `d3d12` | `.dxil`, shader model 6.0. SPIRV-Cross translates validated Vulkan output with HLSL model 50 for scalar words and 51 for indexed register spaces. DXC uses `cs_6_0` for compute, `vs_6_0` for the smooth vertex and `ps_6_0` for the smooth fragment. All enter at `main`. SPIRV-Cross flips clip Y for the D3D12 vertex. DXV validates each container. The loader checks the DXIL program part and requested stage profile, plus the single raw UAV range in PSV0 for indexed packages. The SDK additionally supplies `bin/spirv-cross`, `bin/dxc`, `bin/dxv` and `lib/libdxcompiler.so`. The pinned graphics SDK also requires `lib/libdxil.so`. The existing Windows FXC sample has its own SM5 DXBC contract. |
 | Apple arm64, `metal` | The Metal path requires a library finalized for the selected Apple SDK and deployment target. The native Metal package uses the Apple SDK to compile the generated MSL and load verified library bytes. The Linux-hosted selector reports the missing Apple finalizer before writing a file. [Mac package recipe](../native_metal/package_libraries.sh) |
 
 Vulkan and WebIDL WebGPU also accept `--workgroup-size 8x8x1` for the checked word transform. The indexed and D3D12 compute profiles require a scalar workgroup. Both smooth and flat graphics stages use `workgroup=none`. The existing
@@ -48,6 +48,31 @@ Vulkan and WebIDL WebGPU also accept `--workgroup-size 8x8x1` for the checked wo
 entry rules. The provider catalog diagnoses ambiguous desktop selections and
 unavailable target/provider combinations. Desktop `webgpu_native` has no
 package profile in this slice.
+
+## Check the D3D12 perspective package
+
+Use the SPIRV-Tools 2023.1 assembler and validator, Debian SPIRV-Cross
+1.3.239.0 and the Linux DXC v1.8.2505.1 SDK used by the Windows tooling
+recipe. Set `SDK` to that SDK root. The ordinary project builds and installs
+one DXIL and one manifest per checked Tower entry. The optional comparison
+target checks the exact stock modules and both manifest identities.
+
+```sh
+cmake -S scaffolding/examples/shader_package -B build/perspective-d3d12 -G Ninja \
+  -DTOWERC="$TC" -DAPP_TARGET=x86_64-pc-windows-msvc -DPROVIDER=d3d12 \
+  -DSCENE=perspective -DSHADER_TOOLS="$SDK"
+cmake --build build/perspective-d3d12 --target check_perspective_dxil
+cmake --install build/perspective-d3d12 --prefix "$PWD/build/stages"
+```
+
+The first stream is a signed 16-bit coordinate pair and the second is a
+32-bit float. Both advance four bytes per vertex. The vertex export
+`perspective` writes clip position and one perspective-interpolated float
+at location zero. The fragment export `pixel` writes color target zero.
+Both stages are resource-free. To exercise the existing resident frame
+fixture, copy the installed `vertex.dxil` and `fragment.dxil` to its working
+directory as `vertex.cso` and `fragment.cso`, respectively.
+[Resident frame commands](../../library/graphics/d3d12/README.md#perspective-pipelines-from-resident-dxil)
 
 ## Install and load a project
 
@@ -163,9 +188,9 @@ the edited files. The Linux sample saves both frames before checking its
 configured scene, so the original oracle reports 22 at its first expected
 29 probe after this edit. Restoring the source reproduces the original pair.
 
-Windows D3D12 graphics uses the native FXC SM5 DXBC package. On macOS the
-Apple toolchain finalizes MSL into SDK-specific libraries. The Linux project
-command diagnoses both graphics finalization limits before publishing output.
+The Windows resident perspective fixture accepts the SM6 DXIL pair from the
+Linux project command. The native Windows FXC recipe also builds its SM5 DXBC
+fixtures. On macOS the Apple toolchain finalizes MSL into SDK-specific libraries.
 The checked artifacts and their pixel receipts are described in the
 [Windows qualification](../../../docs/temporal-opcode-research-journal.md#native-d3d12-perspective-readback-and-shader-package)
 and the [Metal SDK recipe](../native_metal/README.md#native-acceptance).
