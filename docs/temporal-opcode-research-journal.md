@@ -180892,3 +180892,66 @@ new acceptance check requires that the exact SDK-selected bytes and checked
 compute metadata admit that same indexed pipeline, survive caller storage
 reuse and later refusals, and produce both complete 28-byte controls at
 each layout in release and ASan on Apple.
+
+Implementation `7f8e53b220316ae8567322d35a8532aecae0b5cf` validates
+the nominal macOS code type, compute stage, asset, entry, manifest digest,
+logical coordinates, translated argument, minimum binding size, bounded
+MTLB header and SDK pin before consulting the frame's library cache.
+Only a successful shared loader call publishes the first handle. The
+SDK pin hashes the fixed-width manifest digest followed by the metallib.
+The frame borrows its build-time metadata through disposal. The synchronous
+loader copies the caller's span. The unchanged guest gets the accepted
+handle after the fixture overwrites and frees that span. Actual pipeline
+reflection and buffer ownership, access and range checks remain in the
+existing pipeline and encoder paths.
+
+**Linux evidence.** The ordinary package entry produced the full Linux
+Apple input directory at `7f8e53b2` in 12.88 s wall, 12.77 s user and
+2.51 s system, maximum process RSS 141788 KiB. LLVM 19.1.7, SPIRV-Tools
+2023.1, the pinned Debian SPIRV-Cross library and the checked-in bootstrap
+ran on a Ryzen 5 5600X, Linux 6.8.0-151, with one Tower job and two make
+jobs. Initial preparation stopped at the missing Debian split-sysroot
+`usr/lib/x86_64-linux-gnu/libc.so.6` link. Pointing it at the matching
+extracted `lib/x86_64-linux-gnu/libc.so.6` allowed the ordinary entry to
+complete. In a separate warm compiler comparison on CPU 2 (one warmup and
+three samples on the same host), the unchanged 3:23 provider fixture took
+0.72/0.72/0.72 s before and 0.74/0.73/0.74 s after. User+system time
+was 0.71–0.72 and 0.73 s respectively. Peak RSS was 134956–135640 and
+137632–138216 KiB. This measures provider compilation.
+
+The six focused Tower tests covered the library span, digest, indexed
+encoder, readback layout, raw device and arm64 recording. Both layouts'
+Linux release and ASan/LSan executables accepted a real SDK library
+(SHA-256 `f45414216fd297db9a40d8daffabf8b43f9bd139034d373a290eb377af29fd3a`)
+under independently generated test pins, rejected ten metadata, content
+and span edits, and accepted the restored request. This library supplies
+bytes for the CPU policy test only. A Vulkan span failed to compile at
+the typed request. Linux ASan lowering inserted checked memory accesses
+in the arm64 provider entry. All eight release/ASan guest/provider/runtime
+combinations prelinked with SDK imports deferred. No threaded path changed.
+
+Both SPIR-V modules, manifests, translated MSL files, generated package
+descriptors and four guest objects matched the retained indexed packet.
+Translation selected slots 23 and 7. Both regenerated CPU packets matched
+all four retained D3D12 captures. In hexadecimal the observed words were:
+
+| Seed | Four words | Three guards | 28-byte SHA-256 |
+| --- | --- | --- | --- |
+| A | fffffff1 ffffff0f fffffef0 fffffff0 | deadbeef a5a5a5a5 5a5a5a5a | 42109dece82f475fa1dd6d34fc120b201409f4be7a2c9f9ca36d0954814906d9 |
+| B | 12345679 12345687 3579bdf8 12345678 | deadbeef a5a5a5a5 5a5a5a5a | 888bcc640485c6b0f5f18f88b0c6decec2ad4a1b4403534da9c291a04a2a4b6e |
+
+The native check's input verification passed on a new extraction. Removing
+an indexed provider object, swapping its sanitizer IR or substituting
+another revision each returned 1. The native invocation then returned 2
+at the arm64 macOS requirement on host 12. Jenkins API access from this
+worker returned HTTP 401. At observation the prerequisite PRs were open,
+with failed Jenkins builds 21 and 30 respectively. The worker's separate
+Actions workflow remained outside the source changes.
+
+Run the commands in the [indexed memory handoff](../scaffolding/library/graphics/metal/README.md#indexed-compute-from-a-selected-memory-package)
+from the revision in the archive's `metal-package/revision`. On an authorized
+arm64 Mac the remaining command is
+`scaffolding/tests/metal_frame/check_indexed.sh metal-package`. It must
+record the selected device and driver inventory, actual reflection and all
+16 completed named/memory, release/ASan readbacks. No indexed Metal device
+readback, hardware timing or site publication was observed on host 12.
