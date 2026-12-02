@@ -183073,3 +183073,70 @@ archive contains the fault patch, first failure trace, per-case results,
 case-to-step mapping, tool hashes, site inventory and reproduction commands.
 These timings cover the two selected specs. Native sanitizers do not exercise
 this Playwright change.
+## Editor startup with the retained 934-file compiler project
+
+Assignment `b2b1249c-2d90-5e54-8d6d-562600906685` measures ordinary project opening on Linux host 11. PR 82 (`f9b38c3c`) supplies the Playwright registrations and fixtures. Its replay script reproduced all 188 files from Pages tree commit `9cdf1b71` and the retained source-map inputs. The 19 examples, 91 builtin modules, and 6,340,352-byte compiler recipe were present. The six supplied same-origin fresh-page traces first posted analysis at 1,217–1,259 ms from the document time origin.
+
+One instrumented control opened the full app, reopened the stock script, then opened a saved compiler with a real editor change. The table gives disjoint wall intervals in ms from sequential startup marks. Compiler input includes fetching the response and reading/decoding its JSON. The DB read includes opening the store, listing and validating its records. Each write interval includes waiting for the transaction. The stock interval includes creating and saving missing examples. Migration includes provider, shader, and builtin handling. UI includes editor creation, selection, and the start of the selected document's save.
+
+| Phase | Empty | Script reload | Script fresh page | Edited compiler fresh page |
+| --- | ---: | ---: | ---: | ---: |
+| Catalog lists and builtin reads | 163 | 123 | 117 | 127 |
+| DB open, list, validation and retirement check | 5 | 147 | 164 | 171 |
+| Stock reconciliation | 235 | <1 | <1 | <1 |
+| Compiler input | 210 | 161 | 172 | 194 |
+| Compiler index, refresh or construction, and baseline | 8 | 11 | 13 | 13 |
+| Compiler build snapshot | 20 | 19 | 20 | 21 |
+| Compiler save | 144 | 125 | 137 | 138 |
+| Legacy and per-project migrations | 5 | 15 | 21 | 29 |
+| UI and project selection | 49 | 23 | 42 | 176 |
+| First analysis post from document origin | 972 | 800 | 807 | 999 |
+
+The completed empty session included 19 individual initial example saves. The saved-session store held about 31.4 MB as UTF-8 JSON, including 12.1 MB for the edited compiler. These sizes describe the records' contents. IndexedDB's encoded sizes and Chromium's shared resident memory have different accounting. On an unchanged 934-file list, the per-path `find` examines 436,645 entries. That loop and both baseline constructions occupied a small part of the measured reopen. The recipe can be read while the independent catalog and saved projects load. The candidate joins both operations before using the recipe, retains the original error priority and runs the existing compiler refresh, snapshot, save, migrations and selection in order.
+
+**Retained-execution comparison.** On the Xeon E5-2676 v3 (12 cores, 24 threads, 11.52 CPU quota), both timing locks covered each serial arm. Chromium headless shell revision 1255, Node 24.22.3, Playwright 1.65.1, the loopback server's no-cache policy, and the lockfile-matched esbuild 0.25.12 recipe were identical. Only `app.js` and `app.js.map` differed among the 188 files. The candidate JS SHA-256 was `0d0f1277d4431b18a0ffa5229f039d2ff1f9d5588778dd4883b8c6ebda5949b5`. No worker, compiler, example or test input changed.
+
+Three blocks ran control/candidate, candidate/control, control/candidate. Each pre-read and verified the site on the warm host, then invoked PR 82's `playwright test retained-execution.spec.mjs --workers=2 --reporter=list,json`. Wall time in seconds was **79.785/77.803**, **78.783/78.277**, **78.411/76.831** (control/candidate in each pair). The medians were 78.783 and 77.803 s, a reduction of 0.980 s (1.24%). Median process-family CPU was 550.22 and 538.09 s. Median sampled peak family RSS was 4,333,328 and 4,272,816 KiB. Sampling every 500 ms can miss short-lived children and double-count shared pages. The outer wall measurement exceeded Playwright's report by 0.83–1.12 s, including CLI and sampler overhead. Site reconstruction and dependency installation occurred outside timing. All 72 cases passed with zero skips, retries or failures. All 12 desktop/mobile ordered stdout and row receipts matched the two retained ones after omitting the display generation field. The cold archive cases ran in every arm.
+
+A separate one-page-at-a-time comparison used stock bundles with no startup observers. Three warm crossover blocks measured the first visible, selected file button and correct DOM output in the final document. The empty database went through the app's real isolation reload. The returning-page checks used the same origin and a saved stdin value. Times are median ms.
+
+| Navigation | Tree, control → candidate | First correct output, control → candidate |
+| --- | ---: | ---: |
+| Empty, goto, foreach parse tree | 988 → 902 | 1,774 → 1,651 |
+| Script, reload, graph stdout | 913 → 746 | 2,970 → 2,791 |
+| Script, new page, graph stdout | 927 → 762 | 3,048 → 2,821 |
+| Private compiler edit, new page, parse tree | 1,076 → 883 | 4,531 → 4,403 |
+
+The script printed `1\n20\n4\n99\n` in all three engines on every visit. Including the initial service worker navigation, caller wall to the correct empty-page output was 1,926 → 1,784 ms. The full four-navigation driver, including project selection, editing, and verification, used median 62.39 → 61.25 sampled family CPU seconds and 1,702,564 → 1,706,356 KiB sampled peak family RSS.
+
+**Upgrade and persistence.** A separate release-change fixture served the real recipe with two extra old files. It checked all 19 example records against their input file order, text, active path, stdin, and builtin baselines, the selector order, and an unchanged compiler after reopening. It then made two private compiler edits in the editor, changed bundled text under one edit and one unedited file, removed one stock and one edited path from the recipe, and added a file. Both arms persisted the identical full ordered compiler file list (`27cac43c5f86…`) and new source baseline (`4e638e0b351e…`) across two fresh pages. The edited retired file remained active, the private stdin survived and the original compiler remained selected. Editing triggered ordinary rebuild detection with auto-rebuild disabled. Browsing did not launch a successor build. Eight existing desktop/mobile checks also passed for browsing, rebuild/cancel, edit and reload, pending save recovery, and quota-refusal diagnostics/export. The product change is confined to browser startup orchestration. The same compiler and worker binaries ran in both arms.
+
+The observed startup paths ran one readonly and 22 readwrite project transactions on the empty database, then one readonly and three readwrite transactions on each returning page. These counts were identical across bundles. Transaction completions can overlap UI work. The migration loop makes 94 builtin selections for each of 20 projects. On a separate marked candidate run, the first analysis posts were 935, 795, 731 and 785 ms for empty, reload, fresh script and edited compiler. These single instrumented samples are distinct from the alternating observer-off comparison. With the optional recipe absent, the app completed the foreach lesson with 19 saved examples. With malformed recipe JSON it reported startup failure after all 19 examples were durable. Further savings would require measuring the cost of listing the saved project records and the unconditional compiler write separately from the selected document's own save. There is no storage-format or compiler-generation change in this experiment.
+
+### Required catalog failure during an outstanding compiler recipe
+
+Windows assignment `fa8d1120-8705-4f3f-924c-b97103b8ab42` reproduced PR 99 at
+`3157945f606e0d307a487a3006bc378d143f71e0` with headed Chrome 158.0.8127.89,
+Playwright 1.65.1, Node 24.23.0 and esbuild 0.25.12. The loopback fixture used
+the 188-file Pages tree at `9cdf1b716b9e6d0ca683aea7b6ee2140a9428d84`, verified
+186 manifest entries, and replaced only the app bundle and its source map.
+It hashed the received JS on each page. The old bundle matched the prior
+qualification digest. The fix applies the manager patch with SHA-256
+`0103198ca0032b65fa168690b3ca9595354795e4896aaaf8e237e47aea43bf0f`.
+
+The fixture sent recipe headers and one body byte before returning HTTP 503 for
+builtins.json. The old bundle withheld the diagnostic while the gate was closed.
+It displayed “Unable to load builtins.json” after the recipe finished. The fix
+aborts the optional request on required catalog rejection so the join can settle
+and report the original error. Chrome reported ERR_ABORTED and the server saw
+the connection close before gate release and page cleanup. Neither run emitted
+an unhandled rejection.
+
+A malformed recipe produced its JSON diagnostic after 19 stock write
+transactions completed, and all 19 expected IDs were readable in IndexedDB.
+A recipe 404 opened the foreach example. The healthy Base64 example reopened
+with its private source comment, project and file selection, and stdin abc,
+and printed YWJj. The fixture released its gates in cleanup. Initial fixture
+runs corrected the root response MIME type, compared the complete CodeMirror
+document, and used the four-byte Base64 output. This run covered browser
+correctness without repeating the Linux timing matrix.
