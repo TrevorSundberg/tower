@@ -193441,3 +193441,18 @@ All four invocations exited 1 with empty stdout. Stderr matched the updated
 messages and original file positions (3:14 and 7:7) byte for byte.
 Only expected test data changed. The release Jenkins run verifies both
 reactors and pointer widths.
+### Binding an editable indexed compute request at the application call
+
+Rendering assignment `680f169d-b9e5-5bbe-b26d-e23a293d3503` starts at
+main `7ddb174a7e478fc07cb3a772e56c42ce8de65d68`. Inputs are rendering
+`20b70e1235ba2083a044f9a12bee64859fd950a0`, PR 120
+`0d99784586134dc58f1a07ee96019b5ebf6f6161` and the static target
+experiment at `ad392d31b5f4751fccc07deb9a6a66268fe34db4`.
+The manifest specified the producer archive without individual members.
+Its 4,154,629 bytes match SHA-256
+`e8d183ab0d6fb18462fbb34a7233a483251d370e3b1e8f7844149b588c971830`.
+All entries passed `sha256sum --quiet -c SHA256SUMS`.
+PR 120's edit and failure evidence above used a second full application
+check to discover a selector whose name the host supplied. The acceptance
+check here requires a checked call-site binding, one application check on
+cold Execute, hardware packet equality and retained-pipeline recovery.

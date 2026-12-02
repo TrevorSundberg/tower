@@ -6,6 +6,11 @@ import memory_shader as memory;
 // The worker supplies the current in-memory project to the WebGPU compiler.
 // The successful compiler response is borrowed through the counted copy.
 extern fn browser_compile_compute(selector: u8*, group: u32, binding: u32): usize;
+// The application compiler binds this operand to its defining script module.
+// Only the compiled application and its matching request table share the key.
+enum IndexedComputeKey: u32 { Invalid = 0 }
+extern fn webgpu_indexed_compute_key(producer: function(void, u32*)): IndexedComputeKey;
+extern fn browser_compile_indexed_compute(key: IndexedComputeKey, group: u32, binding: u32): usize;
 extern fn browser_compute_code(output: u8*, capacity: usize): usize;
 extern fn webgpu_request_compute(device: browser.BrowserDevice*, module: GpuShader*): memory.BrowserPipelineRequest*;
 
@@ -19,7 +24,10 @@ struct ScriptComputeSlot {
 fn request_compute(slot: ScriptComputeSlot*, revision: u32, selector: u8*, group: u32, binding: u32): bool {
     if slot.pending != null || revision <= slot.observed { return false; }
     slot.observed = revision;
-    var size = browser_compile_compute(selector, group, binding);
+    return stage_compute(slot, browser_compile_compute(selector, group, binding));
+}
+
+fn stage_compute(slot: ScriptComputeSlot*, size: usize): bool {
     if size == 0 { return false; }
     var data = alloc(u8, size);
     if data == null { return false; }
@@ -32,9 +40,11 @@ fn request_compute(slot: ScriptComputeSlot*, revision: u32, selector: u8*, group
     return slot.pending != null;
 }
 
-// The application exports selected_compute() returning its bound producer.
-fn request_imported_compute(slot: ScriptComputeSlot*, revision: u32, group: u32, binding: u32): bool {
-    return request_compute(slot, revision, null, group, binding);
+fn request_imported_compute(slot: ScriptComputeSlot*, revision: u32, selector: function(IndexedComputeKey), group: u32, binding: u32): bool {
+    if slot.pending != null || revision <= slot.observed { return false; }
+    slot.observed = revision;
+    if selector == null { return false; }
+    return stage_compute(slot, browser_compile_indexed_compute(selector(), group, binding));
 }
 
 // The resident handle table owns both WebGPU pipeline kinds. A submitted

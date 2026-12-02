@@ -11,20 +11,40 @@ function guestString(memory, pointer) {
 }
 
 // Capture the application's script roots while its checked graph is current.
-// Old archives specify a module path and supply a guest string. New guests
-// pass null and let the compiler identify both declarations in the application.
-export function computeScriptBinding(backend, files, entry, legacyPath) {
+// Copy only the checked identities needed after the application graph closes.
+export function computeScriptBinding(backend, files, entry, legacyPath, application = {}) {
   const roots = backend.scriptRoots();
   const legacy = legacyPath !== undefined;
   let selector = legacy ? legacyPath : entry;
   if (!files.some(file => file.path === selector)) throw Error('Missing compute selector ' + selector);
   if (legacy && (roots.length !== 1 || !files.some(file => file.path === roots[0])))
     throw Error('Expected one editable compute script import');
+  const keys = application.computeProducers?.map(({offset,symbol}) => {
+    const file = application.sourceMap.files.find(f => offset >= f.base && offset <= f.base + f.length);
+    if (!file || !roots.includes(file.path) || !files.some(f => f.path === file.path))
+      throw Error('Expected a compute producer from an editable script import');
+    return {path:file.path,symbol};
+  });
   let root = legacy ? roots[0] : undefined;
   return {
     get root() { return root; },
-    compile(drive, context, pointer, group, binding) {
+    compile(drive, context, pointer, group, binding, keyed = false) {
+      if (keyed) {
+        const producer = keys?.[pointer - 1];
+        if (!producer) return {status:'error',error:'Unknown application compute producer key',errorFile:entry,errorOffset:0};
+        backend.configureModules({entry:producer.path, files:drive});
+        const source = drive.find(file => file.path === producer.path).text;
+        const result = backend.compileShader(source, {entry:producer.symbol, stage:'compute', workgroupSize:[1,1,1],
+          indexedStorage:{group,binding}, locate:true});
+        if (result.status === 'error') return result;
+        if (result.declarationFile !== producer.path)
+          return {status:'error',error:'Indexed compute producer changed module',errorFile:producer.path,errorOffset:0};
+        root = producer.path;
+        return result;
+      }
+      if (keys) throw Error('Expected the checked compute request ABI');
       if (!legacy && pointer !== 0) throw Error('Application compute selector requires a null name');
+      // Profile-only PR 120 saves used a null argument for this export.
       const symbol = legacy ? guestString(context.memory(),pointer) : 'selected_compute';
       backend.configureModules({entry:selector, files:drive});
       const source = drive.find(file => file.path === selector).text;
@@ -50,22 +70,24 @@ export async function openScriptCompute(request, publishArtifact) {
   const {drive:files, builtins, library, entry, compiler, shaderPackage, optimize, inputs, stdin} = request;
   const legacy = shaderPackage.scriptSelector;
   const backend = await projectShaderCompiler({files, builtins, library, entry, compiler});
-  const compiled = backend.compile(files.find(file => file.path === entry).text, {optimize,inputs});
+  const compiled = backend.compile(files.find(file => file.path === entry).text, {optimize,inputs,liveIndexedCompute:true});
   if (compiled.status === 'error') throw Object.assign(Error(compiled.error),compiled);
-  const selection = computeScriptBinding(backend, files, entry, legacy);
+  const selection = computeScriptBinding(backend, files, entry, legacy, compiled);
   const {before, after, disassembly, wasm} = compiled;
   publishArtifact({before, after, disassembly, wasm});
   const gpu = await openGraphics([]);
   let compilingFiles, guest, code, diagnostic, observedRevision, revision = 0;
+  function compile(context, key, group, binding, keyed) {
+    const result = selection.compile(compilingFiles,context,key,group,binding,keyed);
+    if (result.status === 'error') { diagnostic = result; return 0; }
+    code = new TextEncoder().encode(result.wgsl);
+    return code.length;
+  }
   try {
     const started = await executeWasm(compiled, undefined, {stdin, onInstance:instance => { guest = instance.exports; },
       imports:{...gpu.imports,
-        browser_compile_compute(context, pointer, group, binding) {
-          const result = selection.compile(compilingFiles,context,pointer,group,binding);
-          if (result.status === 'error') { diagnostic = result; return 0; }
-          code = new TextEncoder().encode(result.wgsl);
-          return code.length;
-        },
+        browser_compile_compute:(...args) => compile(...args, false),
+        browser_compile_indexed_compute:(...args) => compile(...args, true),
         browser_compute_code(context,pointer,capacity) {
           if (!code || capacity < code.length) return 0;
           context.memory().set(code,pointer);

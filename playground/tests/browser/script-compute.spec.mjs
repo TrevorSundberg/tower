@@ -35,10 +35,10 @@ function observeCompute() {
     const instance = await instantiate(...args), e = instance.exports;
     if (!e?.dispatch_compute && !e?.tw_llvm_compute_symbol) return instance;
     const exports = {...e};
-    const names = e.dispatch_compute ? ['tower_main','dispatch_compute','discard_compute','close_compute'] : ['tw_llvm_compute_symbol'];
+    const names = e.dispatch_compute ? ['tower_main','dispatch_compute','discard_compute','close_compute'] : ['tw_llvm_compile_options','tw_llvm_wgsl_indexed','tw_llvm_compute_symbol'];
     for (const name of names) exports[name] = (...args) => {
-      if (name === 'tw_llvm_compute_symbol') {
-        const [source, length, environment, ptr, group, binding] = args;
+      if (name === 'tw_llvm_wgsl_indexed') {
+        const [source,length,environment,ptr] = args, binding = args[6], group = args[11];
         const memory = new Uint8Array(e.memory.buffer);
         record(name,{instance:id(instance),environment,group,binding,
           source:new TextDecoder().decode(memory.subarray(source,source+length)),
@@ -138,8 +138,8 @@ test('ordinary Execute replaces an editable compute import on its live Wasm devi
   }
   const published = await page.request.get('/editable-compute.zip');
   assert.equal(published.status(),200);
-  const stock = await importProject(new Blob([await published.body()]));
-  let appText = stock.files[0].text, selectorText = stock.files.find(f => f.path === 'live/select.tower').text;
+  assert.equal((await importProject(new Blob([await published.body()]))).files[0].path,'live/app.tower');
+  let producer = 'branch_effect';
   const original = await outputText(page,'editor');
   const divide = by => original.replace('count / 7','count / '+by);
   assert.notEqual(divide(9),original);
@@ -172,11 +172,13 @@ test('ordinary Execute replaces an editable compute import on its live Wasm devi
     const r = await reply(name);
     assert.ok(!r.error,r.error);
     assert.equal(ops(r,'execute')[0].temporal,false);
+    assert.equal(ops(r,'tw_llvm_compile_options').length,worker ? 0 : 1);
+    assert.equal(ops(r,'tw_llvm_compute_symbol').length,0);
     if (!worker) {
       worker = r.worker;
       application = ops(r,'tower_main')[0].instance;
-      compiler = ops(r,'tw_llvm_compute_symbol')[0].instance;
-      environment = ops(r,'tw_llvm_compute_symbol')[0].environment;
+      compiler = ops(r,'tw_llvm_wgsl_indexed')[0].instance;
+      environment = ops(r,'tw_llvm_wgsl_indexed')[0].environment;
       const opened = ops(r,'device')[0];
       assert.equal(opened.info.isFallbackAdapter,false);
       assert.ok(opened.info.driver && opened.info.device);
@@ -186,12 +188,12 @@ test('ordinary Execute replaces an editable compute import on its live Wasm devi
       assert.equal(ops(r,'tower_main').length+ops(r,'device').length,0);
     }
     assert.deepEqual(ops(r,'dispatch_compute').map(e=>e.instance),[application]);
-    assert.equal(ops(r,'tw_llvm_compute_symbol').length,Number(compiled));
+    assert.equal(ops(r,'tw_llvm_wgsl_indexed').length,Number(compiled));
     if (compiled) {
-      const [call] = ops(r,'tw_llvm_compute_symbol');
+      const [call] = ops(r,'tw_llvm_wgsl_indexed');
       assert.deepEqual([call.instance,call.environment,call.symbol,call.group,call.binding],
-        [compiler,environment,'selected_compute',3,23]);
-      assert.equal(call.source,ops(r,'tower_main').length ? appText : selectorText);
+        [compiler,environment,producer,3,23]);
+      assert.equal(call.source,await outputText(page,'editor'));
       const [p] = ops(r,'pipeline');
       assert.equal(p.device,device); assert.notEqual(p.pipeline,pipeline); pipeline = p.pipeline;
     }
@@ -216,8 +218,8 @@ test('ordinary Execute replaces an editable compute import on its live Wasm devi
     await click(); const r = await reply(name);
     assert.ok(r.error); assert.equal(r.worker,worker); assert.equal(r.accepted,accepted);
     assert.equal(r.panel,r.error);
-    assert.equal(ops(r,'tw_llvm_compute_symbol')[0].instance,compiler);
-    assert.equal(ops(r,'tw_llvm_compute_symbol').length,1);
+    assert.equal(ops(r,'tw_llvm_wgsl_indexed')[0].instance,compiler);
+    assert.equal(ops(r,'tw_llvm_wgsl_indexed').length,1);
     assert.equal(ops(r,'submit').length,0);
     return r;
   }
@@ -260,26 +262,47 @@ test('ordinary Execute replaces an editable compute import on its live Wasm devi
   }
   await retire('saved-close'); await open(zip); await run('zip-reopened','edited');
 
-  // Keep a second script with the old producer name in the checked program.
+  // Both exports stay in the application. Only the alias passed by replace_compute changes.
   await retire('zip-close');
   const app = saved.files[0], moved = 'variants/relocated.tower';
   const selector = saved.files.find(f => f.path === 'live/select.tower');
   selector.path = 'live/choice.tower';
-  app.text = app.text.replace('import select;', 'import choice;');
-  selector.text = selector.text.replace('as kernel;', 'as decoy;\nimport script "../' + moved + '" as moved;')
-    .replace('kernel.branch_effect','moved.branch_effect');
-  saved.files.find(f => f.path === saved.active).text = 'import tower;\nfn branch_effect(words: u32*): void { words[0] = 0; }';
-  appText = app.text; selectorText = selector.text;
-  saved.active = moved;
-  saved.files.push({path:moved,text:divide(32)});
-  await open({name:'relocated.zip',mimeType:'application/zip',buffer:Buffer.from(await exportProject(saved).arrayBuffer())});
-  await run('relocated','div32');
-  await edit(divide(32).replace('fn branch_effect(', 'fn removed('));
+  app.text = app.text.replace('import select as palette;', 'import choice as palette;');
+  selector.text = selector.text.replace('as kernel;', 'as kernel;\nimport script "../' + moved + '" as alternate;')
+    + '\nexport fn different_name(): live.IndexedComputeKey { return live.webgpu_indexed_compute_key(alternate.relocated_words); }\n';
+  const alternateText = by => divide(by).split('export fn zero_divisor')[0].replace('fn branch_effect(', 'fn relocated_words(');
+  saved.files.push({path:moved,text:alternateText(32)});
+  const archive = async name => open({name,mimeType:'application/zip',buffer:Buffer.from(await exportProject(saved).arrayBuffer())});
+  await archive('both.zip');
+  await run('both-original-choice','edited');
+  await page.locator('#file-tree button[data-path="live/app.tower"]').click();
+  app.text = app.text.replace('palette.packet_kernel','palette.different_name');
+  await edit(app.text);
+  await page.locator('#file-tree button[data-path="' + moved + '"]').click();
+  worker = pipeline = undefined;
+  producer = 'relocated_words';
+  const alternate = await run('relocated','div32');
+  await edit(alternateText(32).replace('fn relocated_words(', 'fn removed('));
   await click();
   const missing = await reply('missing-declaration');
-  assert.ok(missing.error?.includes('branch_effect'),missing.error);
-  assert.equal(missing.file,selector.path);
+  assert.match(missing.error,/exported function not found/);
+  assert.equal(missing.file,moved);
+  assert.equal(missing.accepted,alternate.accepted);
   assert.equal(ops(missing,'submit').length,0);
-  await edit(divide(9)); await run('repaired','edited');
-  await retire('final-close');
+  await run('missing-last-good','div32',false);
+  await edit(alternateText(9)); await run('repaired','edited');
+  const renamedSave = page.waitForEvent('download');
+  await page.locator('#save').click();
+  const renamedZip = out + '/renamed.zip';
+  await (await renamedSave).saveAs(renamedZip);
+  await retire('renamed-close'); await open(renamedZip); await run('renamed-reopened','edited');
+  await page.locator('#file-tree button[data-path="live/choice.tower"]').click();
+  await edit(selector.text.replace('alternate.relocated_words','wrong_stage')
+    + '\nfn wrong_stage(vertex: f32*): f32 { return vertex[0]; }\n');
+  await click();
+  const wrong = await reply('incompatible-stage');
+  assert.ok(wrong.error);
+  assert.equal(wrong.file,selector.path);
+  assert.equal(ops(wrong,'module').length + ops(wrong,'submit').length,0);
+
 });

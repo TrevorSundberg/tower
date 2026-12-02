@@ -99,6 +99,9 @@ struct Backend {
     resource_error: WorkBudgetError;
     uses_constrained_float: bool;
     graphics_entries: vector(void*); // Selected declarations borrowed from the checked program.
+    live_indexed_compute: bool;
+    compute_key_intrinsic: void*;
+    compute_producers: vector(usize); // Checked function indices for this application only.
     static_bytes: vector(BackendAssociation); // Bound extern accessor -> LLVM array global.
 }
 
@@ -267,6 +270,7 @@ export fn backend_close(b: Backend*): void {
     vector_dispose(&b.functions);
     vector_dispose(&b.source_functions);
     vector_dispose(&b.script_symbols);
+    vector_dispose(&b.compute_producers);
     vector_dispose(&b.static_bytes);
     vector_dispose(&b.graphics_entries);
     vector_dispose(&b.locals);

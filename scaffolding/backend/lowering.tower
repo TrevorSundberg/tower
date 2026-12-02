@@ -304,6 +304,9 @@ fn backend_read(b: Backend*, entity: void*): void* {
         return backend_constant(b, &n.type, reference);
     }
     if n.kind == KFunctionReference {
+        if n.binding == b.compute_key_intrinsic {
+            backend_fail(b, "Indexed compute keys require a direct call with a bound declaration");
+        }
         var function = b.functions.data[sem_get(n.binding).index];
         if b.execution_profile == BackendExecutionProfile.TemporalFrameV1 {
             backend_fail(b, "Temporal frame profile cannot expose a guest function value");
@@ -348,7 +351,31 @@ fn backend_read(b: Backend*, entity: void*): void* {
     return backend_expression(b, entity);
 }
 
+// The key indexes the checked application's response. No function value enters
+// the Wasm table just to identify a shader request.
+fn backend_indexed_compute_key(b: Backend*, n: FoundationNode*): void* {
+    if !b.live_indexed_compute {
+        backend_fail(b, "Indexed compute requests require a live wasm32 WebGPU application");
+        return LLVMConstNull(b.i32);
+    }
+    var operand = sem_get(n.items.data[0]);
+    if operand.kind == KFunctionReference && operand.binding != null {
+        var producer = sem_get(operand.binding);
+        if producer.exported && !producer.external && producer.body != null && producer.parameters.length == 1
+            && producer.type.scalar == SVoid && producer.type.pointers == 0 {
+            var words = &sem_get(producer.parameters.data[0]).type;
+            if words.scalar == SU32 && words.pointers == 1 && words.record == null {
+                backend_require(b, vector_push(&b.compute_producers, producer.index));
+                return LLVMConstInt(b.i32, convert(u64, b.compute_producers.length), 0);
+            }
+        }
+    }
+    backend_fail(b, "Indexed compute requires a bound exported function(void, u32*)");
+    return LLVMConstNull(b.i32);
+}
+
 fn backend_call(b: Backend*, n: FoundationNode*): void* {
+    if n.binding != null && n.binding == b.compute_key_intrinsic { return backend_indexed_compute_key(b, n); }
     var indirect: void* = null;
     if n.value != null { indirect = backend_read(b, n.value); }
     var args: vector(void*);
@@ -985,6 +1012,7 @@ fn backend_lower_program(b: Backend*, root: void*, functions: void**, count: usi
     backend_observe(b, phase, true);
     defer backend_observe(b, phase, false);
     b.source_root = root;
+    defer { b.compute_key_intrinsic = null; }
     var failed = backend_failed(b);
     if failed {
         return false;
@@ -1037,6 +1065,14 @@ fn backend_lower_program(b: Backend*, root: void*, functions: void**, count: usi
             break;
         }
         var n = sem_get(functions[i]);
+        if n.external && backend_equal(backend_name(n), "webgpu_indexed_compute_key") {
+            if n.type.scalar != SU32 || n.type.pointers != 0 || n.type.record == null || n.parameters.length != 1
+                || sem_get(n.parameters.data[0]).type.scalar != SFunction || sem_get(n.parameters.data[0]).type.pointers != 0 {
+                backend_fail(b, "Invalid indexed compute key ABI");
+                return false;
+            }
+            b.compute_key_intrinsic = functions[i];
+        }
         var entry = i == 0;
         var omit = (entry && library) || retained.data[i] == 0;
         backend_require(b, vector_push(&b.source_functions, functions[i]));

@@ -32,6 +32,35 @@ test('live imports follow checked owners and explicit-selector archives pass the
   assert.deepEqual(request,{source:choice.text,symbol:'archived_symbol',indexedStorage:{group:1,binding:7},locate:false});
 });
 
+test('a keyed request compiles only the checked producer module and rejects a different owner', () => {
+  const files = ['app','blue','red'].map(path => ({path,text:path}));
+  const sourceMap = {files:files.map(({path},i) => ({path,base:10*i,length:path.length}))};
+  const application = {sourceMap,computeProducers:[{offset:20,symbol:'paint'},{offset:10,symbol:'shade'}]};
+  let entry, returned;
+  const backend = {
+    scriptRoots:() => ['blue','red'],
+    configureModules(update) { entry = update.entry; },
+    compileShader(source,{entry:symbol,stage,indexedStorage,workgroupSize}) {
+      assert.equal(source,entry);
+      assert.equal(symbol,source === 'red' ? 'paint' : 'shade');
+      assert.equal(stage,'compute');
+      assert.deepEqual(indexedStorage,{group:3,binding:23});
+      assert.deepEqual(workgroupSize,[1,1,1]);
+      return {status:'ready',declarationFile:returned};
+    },
+  };
+  const binding = computeScriptBinding(backend,files,'app',undefined,application);
+  const compile = key => binding.compile(files,null,key,3,23,true);
+  returned = 'red';
+  assert.equal(compile(1).status,'ready');
+  assert.equal(compile(2).status,'error');
+  assert.equal(compile(0).status,'error');
+  assert.equal(binding.root,'red');
+  returned = 'blue';
+  assert.equal(compile(2).status,'ready');
+  assert.equal(binding.root,'blue');
+});
+
 test('owned compute readbacks drain a refused batch before the next accepted batch', async t => {
   let nextByte = 0, reject = false, depth = 0;
   const buffers = [], pipeline = {getBindGroupLayout:index => ({index})};

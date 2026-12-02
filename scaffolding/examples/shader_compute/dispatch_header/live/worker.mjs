@@ -21,12 +21,12 @@ async function open() {
   const compiler = await loadLLVM(await fetchBytes('../../../../../playground/dist/tower-llvm.wasm.gz'),
     undefined, builtins.foundation, undefined, builtins.bedrock, {tower:builtins.tower,builtins});
   compiler.configureModules({entry, files});
-  const program = compiler.compile(source(entry).text);
+  const program = compiler.compile(source(entry).text,{liveIndexedCompute:true});
   if (program.status === 'error') throw Object.assign(Error(program.error), program);
   const roots = compiler.scriptRoots();
   if (roots.length !== 1 || !source(roots[0])) throw Error('Expected one resolved editable shader import');
   const editable = source(roots[0]);
-  const selection = computeScriptBinding(compiler, files, entry);
+  const selection = computeScriptBinding(compiler, files, entry, undefined, program);
   const gpu = await openGraphics([]);
   let guest, code, observation, diagnostic;
   const context = {memory:() => new Uint8Array(guest.memory.buffer)};
@@ -38,9 +38,9 @@ async function open() {
   try {
     const env = Object.fromEntries(Object.entries(gpu.imports).map(([name,method]) =>
       [name, method.wasm ?? ((...args) => method(context,...args))]));
-    env.browser_compile_compute = (name,group,binding) => {
+    env.browser_compile_indexed_compute = (name,group,binding) => {
       editable.text = observation;
-      const result = selection.compile(files,context,name,group,binding);
+      const result = selection.compile(files,context,name,group,binding,true);
       if (result.status === 'error') {
         diagnostic = {error:result.error, errorFile:result.errorFile, errorOffset:result.errorOffset};
         return 0;

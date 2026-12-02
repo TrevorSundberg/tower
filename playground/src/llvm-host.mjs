@@ -108,7 +108,7 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
       if (result.errorOffset === 0xffffffff) return {...result, errorFile:modules.entry, errorOffset:0};
       return moduleDiagnostic(result, modules.sourceMap());
     },
-    compileShader(source, {symbol, entry = symbol, stage, deviceEntry = 'main', binding = 0, flipY = true, workgroupSize, indexedStorage}) {
+    compileShader(source, {symbol, entry = symbol, stage, deviceEntry = 'main', binding = 0, flipY = true, workgroupSize, indexedStorage, locate = false}) {
       if (!e.tw_llvm_wgsl) throw Error('Selected compiler has no checked WGSL target');
       const explicit = workgroupSize !== undefined;
       if (explicit && (stage !== 'compute' || !Array.isArray(workgroupSize) || workgroupSize.length !== 3 ||
@@ -132,11 +132,15 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
         withBytes(encoder.encode(deviceEntry + '\0'), d => JSON.parse(string(
           emit(p, text.length, modules.environment, n, stages.indexOf(stage), d, indexed ? indexedStorage.binding : binding, flipY,
             ...(explicit ? workgroupSize : []), ...(indexed ? [indexedStorage.group] : [])))))));
+      if (locate && result.status !== 'error') {
+        const file = modules.sourceMap().files.find(f => result.declarationOffset >= f.base && result.declarationOffset <= f.base + f.length);
+        return {...result,declarationFile:file?.path};
+      }
       if (result.status !== 'error') return result;
       if (result.errorOffset === 0xffffffff) return {...result, errorFile:modules.entry, errorOffset:0};
       return moduleDiagnostic(result, modules.sourceMap());
     },
-    compile(source, { inputs = {}, emit = 'wasm', library = false, optimize = true, previousRaw, collect = false, inspect = true, target = 'wasm32-unknown-unknown' } = {}) {
+    compile(source, { inputs = {}, emit = 'wasm', library = false, optimize = true, liveIndexedCompute = false, previousRaw, collect = false, inspect = true, target = 'wasm32-unknown-unknown' } = {}) {
       if (!['wasm', 'object', 'executable', 'foundation'].includes(emit)) throw new Error('Unknown output format: ' + emit);
       const triple = new TextEncoder().encode(target + '\0'), triplePointer = e.malloc(triple.length);
       if (!triplePointer) throw new Error('Unable to allocate target name');
@@ -161,7 +165,7 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
       let trace;
       try {
         new Uint8Array(e.memory.buffer).set(text, pointer);
-        const flags = (emit === 'object' ? 1 : 0) | (library ? 2 : 0) | (emit === 'foundation' ? 4 : 0) | (optimize ? 0 : 8);
+        const flags = (emit === 'object' ? 1 : 0) | (library ? 2 : 0) | (emit === 'foundation' ? 4 : 0) | (optimize ? 0 : 8) | (liveIndexedCompute ? 16 : 0);
         const collectObject = collect && flags === 3 && target === 'wasm32-unknown-unknown';
         if (collectObject && canTrace) trace = e.frontend_object_trace_open(modules.environment);
         let response;

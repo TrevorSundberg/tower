@@ -34,16 +34,17 @@ function observe() {
   WebAssembly.instantiate = async (...args) => {
     const result = await instantiate(...args);
     const e = result.exports;
-    if (!e?.tw_llvm_compute_symbol) {
+    if (!e?.tw_llvm_wgsl_indexed) {
       if (result.instance?.exports.dispatch_compute) event('application',{instance:id(result.instance),sha256:await digest(args[0])});
       return result;
     }
-    const exports = {...e,tw_llvm_compute_symbol(ptr,size,environment,selector,group,binding) {
+    const exports = {...e,tw_llvm_wgsl_indexed(...args) {
+      const [ptr,size,environment,selector] = args, binding = args[6], group = args[11];
       const bytes = new Uint8Array(e.memory.buffer);
       const decode = (start,end) => new TextDecoder().decode(bytes.subarray(start,end));
       event('compile',{compiler:id(result),environment, source:decode(ptr,ptr+size),
         selector:decode(selector,bytes.indexOf(0,selector)), group,binding});
-      return e.tw_llvm_compute_symbol(ptr,size,environment,selector,group,binding);
+      return e.tw_llvm_wgsl_indexed(...args);
     }};
     return {exports};
   };
@@ -132,9 +133,8 @@ try {
     compiler ??= call.compiler;
     environment ??= call.environment;
     assert.deepEqual([call.compiler,call.environment,call.selector,call.group,call.binding],
-      [compiler,environment,'selected_compute',3,23]);
-    const sourceFile = label === 'initial' ? 'app.tower' : 'select.tower';
-    assert.equal(call.source,await readFile(new URL(sourceFile,import.meta.url),'utf8'));
+      [compiler,environment,'branch_effect',3,23]);
+    assert.equal(call.source,await page.locator('#source').inputValue());
     assert.equal(events(r,'device').length+events(r,'application').length+events(r,'submit').length,0);
     if (success) {
       assert.equal(r.error,undefined);

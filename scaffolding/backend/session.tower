@@ -331,6 +331,19 @@ fn backend_session_report(s: BackendSession*, functions: void**, count: usize): 
     backend_session_names(s.backend, out, functions, count, true);
     backend_text(out, ",\"exports\":");
     backend_session_names(s.backend, out, functions, count, false);
+    if s.backend.compute_producers.length != 0 {
+        if !backend_text(out, ",\"computeProducers\":[") { backend_resource_fail(s.backend, WorkBudgetError.Memory); return; }
+        for (var row: usize = 0; row < s.backend.compute_producers.length; row++) {
+            var producer = sem_get(functions[s.backend.compute_producers.data[row]]);
+            if (row != 0 && !backend_text(out, ",")) || !backend_text(out, "{\"offset\":")
+                || !backend_decimal(out, convert(u64, producer.start)) || !backend_text(out, ",\"symbol\":")
+                || !backend_json_text(out, backend_name(producer)) || !backend_text(out, "}") {
+                backend_resource_fail(s.backend, WorkBudgetError.Memory);
+                return;
+            }
+        }
+        if !backend_text(out, "]") { backend_resource_fail(s.backend, WorkBudgetError.Memory); return; }
+    }
     backend_text(out, ",\"signatures\":{");
     var first = true;
     var i: usize = 1;
@@ -445,6 +458,9 @@ export fn backend_session_compile(s: BackendSession*, root: void*, functions: vo
     s.object_only = object_flags != 0;
     var library_flag = flags &2;
     var library = library_flag != 0;
+    var live_indexed_flag: u32 = 16;
+    s.backend.live_indexed_compute = (flags & live_indexed_flag) != 0 && !s.object_only
+        && backend_equal(s.target.data, "wasm32-unknown-unknown");
     var ok = backend_lower(s.backend, root, functions, count, width, library);
     if ok && s.previous_raw != null && s.backend.raw != null && backend_equal(s.backend.raw, s.previous_raw) {
         return "{\"status\":\"reuse-object\"}";
@@ -486,6 +502,7 @@ export fn backend_session_compile(s: BackendSession*, root: void*, functions: vo
     next = backend_session_clock();
     s.times[5] = next - started;
     backend_session_report(s, functions, count);
+    if backend_failed(s.backend) { return backend_session_resource_failure(s, s.backend.error_offset); }
     return s.response.data;
 }
 

@@ -1,4 +1,7 @@
 import tower;
 import script "../controls.tower" as kernel;
+import library.graphics.webgpu.script_compute as live;
 
-export fn selected_compute(): function(void, u32*) { return kernel.branch_effect; }
+export fn packet_kernel(): live.IndexedComputeKey {
+    return live.webgpu_indexed_compute_key(kernel.branch_effect);
+}

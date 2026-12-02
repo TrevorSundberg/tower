@@ -1648,15 +1648,29 @@ execute** to step through the example. Open `controls.tower` in the file tree.
 
 Press **Execute**. The application submits 16 packets and the project output
 reports revision 1 and 4608 mapped bytes. Change `count / 7` to `count / 32`,
-then to `count / 9`, executing each edit. The Wasm application asks the
-installed compiler to evaluate the application export
-`selected_compute(): function(void, u32*)`. Its return expression binds
-`kernel.branch_effect` through the script import in `live/select.tower`, an ordinary module imported by the application.
-The compiler reports the owners of the selector and the returned declaration.
-The browser rechecks the selector module when the selected script changes.
-The archive records the live indexed-compute profile. Older archives with
-a selector path continue to use their saved selector and library.
-It replaces its pipeline once WebGPU accepts the new module. Auto execute
+then to `count / 9`, executing each edit. The application passes `palette.packet_kernel` to
+`live.request_imported_compute`. This ordinary selector returns
+`live.webgpu_indexed_compute_key(kernel.branch_effect)`. The key constructor
+requires a bound, defined, exported `function(void, u32*)` in a script import.
+The selector can have any name. To switch between two selectors, change the
+declaration passed by the application. The ZIP stores the authored Tower
+files and the live profile.
+
+During the application check and lowering, the compiler assigns a key to
+each bound producer operand. It emits that integer in the guest and copies
+the producer's name and checked source offset into the application response.
+The worker maps the offset to its defining script with that response's source
+map. On every shader request it checks the current text of that module,
+verifies the resolved export still belongs to it and emits indexed WGSL.
+The first Execute checks the application once.
+
+The worker owns the key table with the Wasm instance. Body edits to the
+active script reuse both. Changes to the selector, other application files,
+file names, compiler or link inputs reopen the session. Closing or switching
+projects drains device work and releases the session. The Tower slot owns
+the pending request and last accepted pipeline. It replaces the pipeline
+only after device acceptance. Earlier profile-only and explicit-selector
+archives use their saved library and original request ABI. Auto execute
 also applies valid edits when enabled.
 
 A malformed expression reports its source location. A failed shader replacement
