@@ -180739,3 +180739,59 @@ target and both modules. The observer counts actual Wasm entry calls. The
 existing rebuild rejection check compares all three active reactor hashes
 with the last accepted generation. The [replay commands and count matrix](../scaffolding/examples/shader_compute/dispatch_header/README.md#execute-the-saved-playground-project)
 cover the two releases and Pixel 7 emulation.
+
+**Hardware replay.** Harness `fa3b1fc348ecf3376056987cfff8ab9d92e1f7f5` ran
+against the two archived Pages commits in the README. The successor's UI source
+was `328fdc5289f929fd21534a8994081263ac1ed379`. All 114 old packet members,
+142 successor packet members and 184 host 11 packet members passed their SHA-256
+checks. The extracted stage files matched the corresponding asset lists.
+The old and new manifest hashes were
+`69136388d821b33ab239b44e9102071a219ba7d205fac9c850501b4aa9a2daed` and
+`eec0febb9a575a4b4f2556579787f5c03ed56f27bb9c34b731b4dcd6e13d6893`.
+Both runs opened ZIP `b472930910b19103df40e0b3462be032785a3e802362f53e8515c67b12332924`.
+Selecting the opposite stage in either direction or appending a byte to a
+scratch copy of the ZIP produced exit 1 during preflight.
+
+The ordinary Open / Execute replay passed the documented count matrix on
+desktop for both stages and on the successor with Playwright's Pixel 7 profile
+(412 × 839, pixel ratio 2.625, touch enabled). All three used Chromium headless
+shell 159.0.8154.6, Playwright 1.65.1 and Dawn Vulkan on the worker's NVIDIA
+GeForce RTX 4070 Ti, device 0x2782, driver 595.99.02, fallback false. Each
+successful phase submitted once and completed 32 maps of 288 bytes. All 15
+output streams matched the corresponding CPU file and retained hardware capture.
+Stock and stock restoration yielded
+`87d0b06df357f9695321102e0d3150577fa5fc805332e5de1f1766fb0747d2e8`.
+The divide-by-nine edit, repair and saved reopen yielded
+`a71402eb30af869b25d9261374f2cfe5949cafe592aded0b5378fb0f81b3dd1f`.
+Each arm retained its accepted generation and reactor hashes after the invalid
+compiler edit. Both shader diagnostics identified controls.tower and recorded
+zero module creations, dispatches, submissions and maps. The 21-phase summary
+SHA-256 is `ae95ee33f3c1870e8142eb020dda3981bd6a2c011c08dd80cdbf1bdbe1ce32e8`.
+
+Host 11's checksummed `cf6ee0b2` receipt covers the ordinary positive cache
+path on the same successor. Its matching indexed-words.zip (SHA-256
+`e8b1cb63a9c09b40edf013cff7c33b49871958baa21eafafe1fe96f73c81384d`)
+recorded counts 0, 1, 1, 0, 0. Its four valid 28-byte results compared equal
+to their CPU files during this review. The 189-asset deployment check, six
+first-edit browser cases, two saved-project cases, 25 first-edit objects,
+uniform and retained perspective captures use that same receipt.
+
+**Replay cost.** Each row is one fresh browser context, four editor rebuild
+workers and one replay at a time on the Ryzen 5 5600X (12 logical CPUs, quota
+11.52), Linux x64 and Node 24.22.3. Child rusage reports user plus system CPU
+and maximum reported RSS. These observations measure the harness and browser
+entry point. GPU kernel timing and native sanitizer coverage are inapplicable
+to this JavaScript browser observation change.
+
+| Stage / harness | Wall s | CPU s | Max RSS KiB |
+| --- | ---: | ---: | ---: |
+| Matching desktop, original harness | 38.55 | 7.39 | 246464 |
+| Matching desktop, full reactor buffered in harness | 38.76 | 8.30 | 360084 |
+| Matching desktop, streaming hash | 37.72 | 8.22 | 302472 |
+| Successor desktop, streaming hash | 38.71 | 8.21 | 301968 |
+| Successor Pixel 7 emulation, streaming hash | 38.01 | 6.06 | 281864 |
+
+An early profile capture raced the page's isolation reload. Sampling after
+editor readiness passed on both profiles. Streaming the 35.6 MB reactor through
+the two SHA-256 checks reduced the matching run's reported peak by 57,612 KiB
+relative to the full-buffer attempt. Stage publication is a separate release.
