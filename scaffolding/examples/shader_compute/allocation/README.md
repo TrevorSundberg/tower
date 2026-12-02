@@ -12,6 +12,65 @@ export fn allocate_effect_slot(frame: Frame*, words: u32*): void
 
 Bind the read/write storage range at an aligned arena base. The ordinary descriptor uses group 0 binding 1 and a member offset of zero. For compact storage set the attribute's binding to 951, set its byte offset to 126626256 and pass `--indexed-storage 0:951`. Include the prefix in the descriptor range. The shader addresses the control member relative to the bound arena. Both targets use a four-byte word stride. Within the 11,200-byte logical block, 128 header words precede 16 records of 120 words each, followed by 752 untouched words. Duration, start time and occupancy are record words 3, 115 and 117. Dispatch one workgroup. The changed path stores logical words 124 then 123. The equal path performs zero external stores.
 
+## Import into an application
+
+The Linux and Wasm applications import the same declaration. This attribute
+on the consuming accessor binds a checked function value. The frame type is
+inferred from the function signature. The selected producer's
+`ComputeParameters` supplies the storage coordinates and parameter layout.
+
+```tower
+import tower;
+import allocate as kernel;
+import library.graphics.compute_parameters;
+
+[parameter_shader(kernel.allocate_effect_slot)]
+extern fn allocation_bytes(size: usize*): u8*;
+```
+
+The driver installs a read-only byte span in the application image. The native
+caller borrows aligned SPIR-V through shader-module creation. The browser
+copies the bounded UTF-8 from live guest memory at module creation. The
+ordinary CPU function is retained when an application also calls it. The
+example uses the producer's `allocation_layout()` for descriptor setup.
+Its fixture host supports group zero and a frame-sized push or uniform block.
+[Shared import](linked.tower) · [Linux consumer](native.tower) · [Wasm consumer](browser.tower)
+
+From the Tower checkout on Linux x64, use the packaged driver and an SDK
+containing SPIRV-Tools. The example uses GNU Make, Clang 19, GNU binutils,
+Vulkan with Khronos validation and the repository's Playwright installation.
+Set `CHROMIUM` to a hardware-capable Chromium binary. Set `CC`,
+`VULKAN_LOADER`, `VK_LAYER_PATH` and `ATOMIC_LIBRARY` for a relocated SDK.
+[Development compiler](../../../../distributions/tower-parameter-compute-bf381984-linux-x64.tar.gz) · [96-case replay packet](../../../../docs/evidence/parameter_compute_bf381984.tar.gz)
+
+```bash
+set -euo pipefail
+r=$PWD
+d=$r/scaffolding/examples/shader_compute/allocation
+out=$(mktemp -d)
+mkdir "$out/evidence" "$out/app"
+tar xzf distributions/tower-parameter-compute-bf381984-linux-x64.tar.gz -C "$out"
+tar xzf docs/evidence/parameter_compute_bf381984.tar.gz -C "$out/evidence"
+(cd "$out/linux-x64" && sha256sum -c SHA256SUMS)
+(cd "$out/evidence" && sha256sum -c SHA256SUMS)
+export TC=$out/linux-x64/towerc SDK=${VULKAN_SDK:-/usr}
+ref=$out/evidence/reference
+make -C "$out/app" -f "$d/Makefile" TOWERC="$TC" CC="${CC:-clang}"
+"$out/app/allocation" "$ref/input.bin" "$out/native.bin"
+node "$d/webgpu.mjs" "$out/app/allocation.wasm" "$ref/input.bin" "$out/web.bin"
+cmp "$ref/expected.bin" "$out/native.bin"
+cmp "$ref/expected.bin" "$out/web.bin"
+"$d/check_linked.sh" "$ref" "$out/qualification"
+```
+
+The qualification changes only the producer layout for compact binding 951,
+then changes the age multiplier for the arithmetic edit. It rebuilds via the
+depfiles, checks both emitted modules against the independent packet, compares
+the edited CPU result and restores both application images. A bad push range
+and incompatible byte accessor must fail while the previous products remain
+usable. The standalone shader emitter and the caller-supplied shader-file
+harness below are independently runnable.
+
 ## Emit with the pinned compiler
 
 Use Linux x64 with Debian LLVM 19.1.7 and its dynamic dependencies. For SPIR-V use SPIRV-Tools with `bin/spirv-as`, `bin/spirv-dis` and `bin/spirv-val` below `SDK`. Run these commands from the Tower checkout with this delivery.

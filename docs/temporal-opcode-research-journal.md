@@ -193733,3 +193733,114 @@ Rendering separately compiled the [allocation entry](../scaffolding/examples/sha
 | `reduce` via `selected` | `f5bc5ff991d3762aed413d8c8f77a6aa8c741c5a74002fa77c375990c0f69724` | `7649ae2cf0a143e5aae1e41e6210940d609c161b45fc52d5a680301bc1394a4b` |
 
 Changing only the allocation push range from 128 to 124 produced `compute parameter block size must match the declared push range (1..128 bytes)` at allocate.tower:23:1. Changing only the mip storage binding from 21 to 740 produced `sampled and storage array bindings collide` at reduce.tower:7:1. Both targets exited 1 for each edit. Comparing the destination module and manifest with the saved successful outputs using `cmp` passed in all four cases. This check exercised compilation and validation on the control host. It added no device or performance measurement.
+
+#### Imported parameter compute qualification on host 10
+
+The implementation is `bf3819846aa04fa0a948963374fddcfc8d5e5da1`,
+tree `2b9daeeb4111e77291cfd5b65aec5706cbbe1baa`. PR 122 was integrated
+at `08f67daa6d7` and PR 111 at `216452d3`. The journal-only main updates
+through `d603317b46a23a369d5c3b8b98b8c1a773970e42` preserve the tested
+compiler and application sources. The prior PR 111 packet's 192 checksums
+also passed. Build with the public bootstrap using
+`bash playground/scripts/build_linux_x64.sh NEW_OUTPUT`. The SHA-256 of the
+fresh driver was `0436b6aa37b8bbeb6b8ef46681834583f9eb8dc87471bbd8e88ef33033b81264`.
+Setting the Debian LLVM runpath gave `62ea949a248d5474907be0cc5cbcf4a63da74b8d964eabdfba458d523d75111b`.
+The 121-entry development kit hashes to `ed810b3e41f1bfaaa69195b3d3566d9226018e666a97bfb872bc242887a0efa8`.
+An isolated source directory with the kit's provider catalog and packaged
+resources reproduced the ordinary Wasm guest. [Development kit](../distributions/tower-parameter-compute-bf381984-linux-x64.tar.gz)
+
+**Device results.** The input SHA-256 is `250cdd7a878cecb9eca65225288eac8eec503e087ba5e24de5c4240d661915c1`.
+The hardware was an RTX 4060 Ti, NVIDIA 595.91.07, PCI ID 10de:2803.
+Both layouts dispatched 96 times. Vulkan waited for the fence, mapped coherent
+staging memory and counted zero validation warnings or errors. Chromium
+159.0.8154.6 selected Dawn's Vulkan backend on the non-fallback NVIDIA adapter,
+completed the queue and mapped both guard and result buffers. Its upload hash
+was `80de8dac7050ca3039984564c2b9187e58aa1a8af05bce112e71f22b1a3ceb71`.
+Each result contained 1,096,704 bytes. Both bindings returned SHA-256
+`555892fc97457b6bededa2e616460ae6b0c951a6ae6ddede86992b11d9c24b7a`.
+The multiplier edit returned `232235775a39a5c0641d07704f7f4e385b46c05762130b17d437b8223d1366aa`
+on both devices and in the newly built CPU executable.
+
+For all three producers, the read-only ELF section, the API dump's complete
+`VkShaderModuleCreateInfo.pCode`, and PR 122's module agreed byte for byte.
+The browser's actual module descriptor, the bounded span in guest memory at
+4194304, the embedded image bytes and the retained WGSL agreed. The three module
+hash pairs are in the allocation README. Binding 951 used member offset
+126626256 in both APIs. Restoring the producer reproduced ordinary ELF
+`c3c5e6f40ad844f2c6590394dd8b4c40e4fc99f9735540a84370bc8539797926` and
+Wasm `9e6e5761c7036fdb4ff5d5e33fb75efa79605116460be5f2faa9fde126992549`.
+The native file-open trace identified the fixture and loader inputs. It had
+zero shader-source or module opens. Both retained dynamic Vulkan runs passed.
+[Commands and both consumers](../scaffolding/examples/shader_compute/allocation/README.md#import-into-an-application)
+
+**Rebuild and rejection.** Both applications rebuilt after a producer-only
+change. Touching each linked object individually relinked once. Touching the
+selected runtime relinked the executable and kept the application object and
+Wasm product clean. Each subsequent make was clean. A 124-byte push range
+and a `u32*` accessor length failed before submission. The previous images
+and depfiles survived the producer failure. Both static explicit-coordinate
+requests rejected a mismatched binding. An ordinary CPU call retained the
+definition and reproduced all baseline bytes. Without that caller the ELF
+symbol table and Wasm exports omit the CPU function. Five malformed native
+spans and empty, null and wrapping guest spans were refused. The five existing
+WebGPU transport tests passed. The separate CLI diagnostics and store-order
+negative cases passed with LLVM FileCheck. The first diagnostic replay lacked
+FileCheck in the relocated SDK. Installing its matching tools into the job
+directory allowed a complete rerun.
+
+**Instrumentation and teardown.** The matched Debian loader was 1.3.239.0-1.
+Khronos validation 1.3.239.0-2, build ID
+`67b0604436b0d20906f68530e5a6e9015cc979f9`, enabled synchronization
+validation. The API traces show destruction of the shader, command and fence
+resources, device, messenger and instance. Leak-enabled ASan on each layout
+returned a matching readback and exited 1 with 16,144 bytes in 11 allocations.
+The first stack was `operator new` in Clang 19 ASan followed by the validation
+layer at `+0xb7cff8` (12,288 bytes). PR 122 reported 16,196 bytes in 13
+allocations on its 620.73.04 device driver. With leak detection disabled,
+both address-instrumented device checks exited 0. Both bounds runs exited 0.
+
+A native SDK-only control used the same layer build, synchronization validation,
+loader, physical device and allocator interceptor. It submitted one command
+that set a GPU event, waited for its fence, read VK_EVENT_SET and destroyed
+the pool, event, fence, device and instance. Its leak-enabled exit was 1
+with 3,560 bytes in 11 allocations. Its first stack, 3,040 bytes from
+`operator new` and the validation layer at `+0xb4a289`, also occurs in both
+application reports. The smaller control leaves the separate 12,288-byte
+stack unisolated. Whole-process leak clearance remains open. The first SDK
+cube attempt could not open its display. The event control is headless.
+
+The compiler driver, host and pthread transport were instrumented with Tower's
+LLVM instrumentation utility and LLVM bounds checking. ASan, bounds and TSan
+each emitted matching application shader bytes at one and four frontend
+workers on both targets. Six TSan compiler starts hit the container's denied
+personality call before successful retries. The separate Vulkan application
+TSan run reached a runtime SEGV at 0x1048 after four denied starts and
+produced no checked readback. Tower source-level UBSan was unavailable.
+
+**Measured cost.** Host 10 is a Ryzen 5 9600X, six cores and twelve hardware
+threads, Debian x64 and LLVM 19.1.7. Both host timing locks were held. Two
+one-second intervals were 100% idle before sampling. One warm-up preceded
+three alternating-order timed samples per arm. Each timed build's device
+payload or completed run's full result was checked. Build comparisons use the
+explicit indexed selector in the old driver and the typed import in the new
+driver. Native/browser execution compares file input and embedded input on the
+same ordinary fixture. Browser process timing includes launch, readback and
+the guest harness's submitted-text capture. Below are median elapsed seconds,
+process CPU seconds and maximum RSS KiB per sample.
+
+| Operation | CPU affinity / frontend jobs | Before | After |
+| --- | --- | --- | --- |
+| Build SPIR-V application object | 2 / 1 | .22 / .22 / 95352 | .22 / .21 / 91108 |
+| Build SPIR-V application object | 0–3 / 4 | .24 / .24 / 101808 | .23 / .24 / 97876 |
+| Build Wasm probe | 2 / 1 | .40 / .39 / 94528 | .39 / .39 / 95032 |
+| Build Wasm probe | 0–3 / 4 | .41 / .42 / 98140 | .41 / .41 / 95308 |
+| Vulkan, one record | 0–3 | .12 / .11 / 114628 | .12 / .11 / 114952 |
+| Vulkan, 96 records | 0–3 | .13 / .12 / 117572 | .12 / .12 / 117800 |
+| Browser, one record | 0–3 | .43 / .24 / 121204 | .44 / .24 / 122092 |
+| Browser, 96 records | 0–3 | .50 / .30 / 150736 | .51 / .31 / 151564 |
+
+The packet retains the raw timing rows and separate jemalloc JSON snapshots
+for the serial builds, including tool subprocesses. These samples do not
+resolve a GPU speed difference. The 198-entry evidence archive has SHA-256
+`24697f051c4342b570335f06e4680b750a91cbe23fdb3ccc9d4443dfd1a880f0`.
+[Full captures, reference streams, commands and sanitizer reports](evidence/parameter_compute_bf381984.tar.gz)
