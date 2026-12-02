@@ -22,6 +22,7 @@ struct DriverOptions {
     indexed_storage: u8*;
     shader_asset: u8*;
     shader_tools: u8*;
+    metal_translator: u8*;
     cc: u8*;
     linker: u8*;
     sysroot: u8*;

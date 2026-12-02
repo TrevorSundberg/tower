@@ -165,3 +165,26 @@ test() {
     payload[0] = 4294967295;
     assert(!shader_dxil_uav(bytes, size, &layout));
 }
+
+test() {
+    var asset: ShaderAsset = {target: "arm64-apple-macos11", format: ShaderArtifact.MacMetalSource,
+        module: "words", entry: "mix_word"};
+    var receipt: ByteBuffer = default;
+    defer bytes_dispose(&receipt);
+    var text = "#include <metal_stdlib>\n";
+    var size: usize = 0;
+    while text[size] != 0 { size++; }
+    assert(shader_manifest(&receipt, &asset, text, size));
+    var pin: ShaderHex;
+    assert(shader_digest(receipt.data, receipt.length, &pin));
+    assert(!shader_asset_matches(&asset, &pin[0], receipt.data, receipt.length, text, size));
+    assert(!shader_manifest(&receipt, &asset, text, size - 1));
+    assert(!shader_manifest(&receipt, &asset, "MTLB", 4));
+    assert(!shader_stage_manifest(&receipt, &asset, text, size, WordShaderStage.Vertex, null));
+    var indexed: IndexedWordStorage = default;
+    assert(!shader_storage_manifest(&receipt, &asset, text, size, &indexed));
+    assert(!shader_workgroup_manifest(&receipt, &asset, text, size, WordShaderStage.Compute,
+        {TiledWordEdge, TiledWordEdge, 1}, null));
+    asset.target = "x86_64-pc-linux-gnu";
+    assert(!shader_manifest(&receipt, &asset, text, size));
+}

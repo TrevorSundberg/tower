@@ -46,7 +46,19 @@ fn driver_shader_format(request: DriverRequest*, asset: ShaderAsset*, local: Wor
         if local.y != ScalarWordEdge {
             driver_error("Tiled Metal packages require a qualified num_workgroups library and runtime for ", asset.target); return false;
         }
-        driver_error("Metal packaging requires an Apple SDK metal + metallib finalizer for ", asset.target); return false;
+        if !shader_metal_source_target(asset.target) {
+            driver_error("Metal preparation requires arm64-apple-macos11, got ", asset.target); return false;
+        }
+        if !driver_same(request.options.shader_stage, "compute") {
+            driver_error("Metal preparation requires a compute stage, got ", request.options.shader_stage); return false;
+        }
+        if request.options.indexed_storage != null {
+            driver_error("Metal preparation does not support indexed storage at ", request.options.indexed_storage); return false;
+        }
+        if driver_same(request.options.output + driver_extension(request.options.output), ".metallib") {
+            driver_error("Metal packaging requires an Apple SDK metal + metallib finalizer for ", asset.target); return false;
+        }
+        asset.format = ShaderArtifact.MacMetalSource; suffix = ".metal";
     }
     if suffix == null {
         driver_error("No shader package profile for provider ", selected); return false;
@@ -82,6 +94,20 @@ fn driver_shader_tools(request: DriverRequest*, format: ShaderArtifact, tools: S
     driver_argument(inputs, "", compiler.data);
     driver_argument(inputs, "", request.provider_path.data);
     if !inputs.ok { driver_error("Cannot retain shader dependencies", ""); return false; }
+    var translator = request.options.metal_translator;
+    if format == ShaderArtifact.MacMetalSource {
+        var path: ByteBuffer = default;
+        defer bytes_dispose(&path);
+        if translator == null || !driver_platform_absolute(translator, &path) || !driver_platform_regular(path.data) {
+            driver_error("Supply --metal-translator with the Tower MSL translator executable", ""); return false;
+        }
+        driver_argument(inputs, "", path.data);
+        if !inputs.ok { driver_error("Cannot retain Metal translator path", ""); return false; }
+        tools.cross = inputs.values.data[inputs.values.length - 1];
+    }
+    if format != ShaderArtifact.MacMetalSource && translator != null {
+        driver_error("--metal-translator requires the Metal provider", ""); return false;
+    }
     var root = request.options.shader_tools;
     if format == ShaderArtifact.BrowserWgsl {
         if root == null { return true; }
@@ -154,6 +180,12 @@ fn driver_shader_binary(request: DriverRequest*, format: ShaderArtifact, tools: 
     defer driver_platform_remove(spv.data);
     var status = driver_assemble_spirv(code, source, binary, spv.data, tools.assembler, tools.validator);
     if status != 0 { return status; }
+    if format == ShaderArtifact.MacMetalSource {
+        var translate: u8*[6] = {tools.cross, spv.data, "compute", "main", binary, null};
+        status = driver_platform_run_status(&translate[0]);
+        if status != 0 { driver_error("Metal source translation failed for ", source); }
+        return status;
+    }
     if !driver_spirv_stage(binary, &hlsl) { return 1; }
     defer driver_platform_remove(hlsl.data);
     // HLSL 5.0 drops descriptor sets. Register spaces require 5.1.
@@ -263,11 +295,11 @@ fn driver_package_shader(request: DriverRequest*, program: SemanticProgram*): i3
     if !driver_spirv_stage(options.output, &binary) { return 1; }
     defer driver_platform_remove(binary.data);
     var status = driver_shader_binary(request, asset.format, &tools, &code, binary.data);
-    if status != 0 { driver_error("Cannot finalize shader ", asset.module); return status; }
+    if status != 0 { driver_error("Cannot produce shader ", asset.module); return status; }
     if !driver_read_file(binary.data, &data) || !shader_package_manifest(&metadata, &asset, data.data, data.length, stage, local, indexed, graphics) {
         if asset.format == ShaderArtifact.D3D12Dxil && indexed != null {
             driver_error("Expected cs_6_0 DXIL with one raw UAV at group:binding ", options.indexed_storage);
-        } else { driver_error("Invalid finalized shader for ", asset.module); }
+        } else { driver_error(asset.format == ShaderArtifact.MacMetalSource ? "Invalid prepared MSL for " : "Invalid finalized shader for ", asset.module); }
         return 1;
     }
     if !driver_spirv_stage(receipt.data, &manifest) { return 1; }

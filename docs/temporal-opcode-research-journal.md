@@ -180672,6 +180672,76 @@ distribution remains assigned to job `ad6f024e`.
 The manager verified all 294 checksums in return `fa114335` (archive `c4d6f8738afccf779cbdc4ff5f788df8c3b6daead0af7e2d40fe7929ded7193a`) and all 53 hashes in the separate, earlier TSan supplement (`cc72f81374e834f8705614230f21ddd415e180296160967fab84768fabca28cf`). The returned Git tip was already published. Slot 10 ran the stock and one-diagnostic-edit cases serially on `4e7840cea`, with warm build trees, a Ryzen 5 9600X, Linux 6.8.0-151 and LLVM 19.1.7. With two native, one ASan and one TSan build slot, native passed in 44.22 and 55.25 seconds; ASan passed in 6.47 and 10.37 seconds. Both combined runs failed, in 44.26 and 55.28 seconds. The first threaded fixture exited 139 in compiler-rt startup. Each arm passed 90 core and two formatting CTests. Maximum individual-process RSS was 600200 and 600052 KiB. The edit was present in the linked compiler. These are single samples. The supplemental ELF belongs to the earlier run.
 
 The real worker watchdog terminated three stalled lane substitutes with exit 124 at 595.02 s and left no process-group members. Bootstrap verification preceded that watchdog. A stall there could hold the entire gate indefinitely. The runner now applies GNU timeout to that first command, reserves the same five-second kill grace, and charges elapsed time against the remaining lane budget. Native, ASan and TSan continue through their ordinary entry points. Manager command-flow checks recorded a 595 s bootstrap deadline. With the first timer shortened for the stall fixture, exit 124 started zero lanes. A pin failure preserved exit 42 and also started zero lanes. A successful delayed pin propagated the selected compiler to all three lanes and reduced the remaining timer. The existing release command-flow checks passed. This fixes enforcement of the time limit; the timing samples above precede the change.
+### A checked word import linked into an arm64 Metal executable
+
+Rendering assignment `ec6830c8-cc49-402c-bc66-4c4354ed11bd`, host 2.
+The incremental source is `97f7e426` on main parent
+`d50355bed7ea0686f446a2bcf8e2e59f40221860`. It requires the resident
+loader from PR 14, `ce822325b14b10e0271d9054ca8114f4037c3190`.
+Merging these source revisions with `git merge-tree --write-tree` gives
+`083a3af3b8778da9e99ef625427487bdbabb044c`, the tree exercised on Linux
+(local integration commit `839ba166d86c46ea437f245114fdc1763c1ad063`).
+
+The application imports `linked_words`; the selector and the CPU reference
+resolve the same `transforms.mix_word`. Linux uses the existing symbol
+packager and pinned SPIRV-Cross translator. On the Mac the normal producer
+runs the macOS SDK's metal and metallib tools. Darwin links their output in
+a read-only section. The app passes its bounds to PR 14's loader before
+looking up the kernel. The common provider API and the earlier named and
+mutable-buffer test entries retain their signatures.
+
+**Linux verification.** The manifest for producer
+`7f3410a2-5cba-4563-9acf-25be2cc9dfd4` pinned the 287522-byte archive at
+`046bdf8c8b459c76d97052b0d5ec9d6c9a519efbc2f7e0b622c4b4acabfe48ab`.
+The nested SDK file inventory verified. The reference is Apple's Xcode 16.4,
+macOS SDK 15.5 build of `73f2f7b315aa4e2c3b1d7739f5820539ecaef640`.
+Host 2 ran the [build and replay commands](../scaffolding/examples/shader_compute/static_metal/README.md)
+on Linux x86-64, Intel Core Ultra 9 285K, LLVM 19.1.7 and one Tower job.
+The source-built package driver had SHA-256
+`b5e22a7ec5c518714aac1cd44e73d98e25e3ffaf34b687518e36d2ddbbc7b325`.
+For Linux fixture links only, the generated MSL digest selected the
+corresponding verified SDK output. Neither the application nor the Apple
+producer reads this archive.
+
+| Variant | Finished Mach-O SHA-256 | Extracted 3578-byte library SHA-256 | Independent 304-byte CPU packet SHA-256 |
+| --- | --- | --- | --- |
+| Stock and restored | `e4e50ed9419484b51a1b802a5a25f271c8bc6cc7d72f8637cb283bf7c5d5b27e` | `f45414216fd297db9a40d8daffabf8b43f9bd139034d373a290eb377af29fd3a` | `d8c1664cce6b95e98a467528ee35cd26581f3a7272985190d45204df8869215b` |
+| Multiplier 19 | `d994e9539356249393a8f51870f8131f011aaa16f209f4604c43a7b31878e62c` | `f211de6005c4a84c36b0866b4f8281d4277a6eb908e709f6fa482a662902458a` | `000ce322b2ba7f428bf261af3fa0bbedd84c5b636d70e579912f2dc9f69099de` |
+
+Each 70432-byte Mach-O placed the library at file offset 20544. Both the
+LLVM section dump and an independent `dd` slice matched the SDK file.
+The resolved address instructions in the two getters gave exactly
+`[0x100005040,0x100005e3a)`. Changing just the imported multiplier and
+then restoring it rebuilt the SPIR-V, MSL, application object and final
+image. Each subsequent `make -q app` returned zero. Touching each of the
+three explicit objects, the metallib, and the selected runtime IR separately
+also rebuilt the image once and left the next invocation clean. The first
+private-sysroot translator build failed to find the libc file under
+`usr/lib`; linking that path to the extracted Debian libc in `lib` resolved it.
+
+An x86-64 Mac target and compute SPIR-V requested as a fragment both
+failed before linking. The focused memory shader test passed. An ASan
+host build of PR 14's span probe accepted all three extracted libraries and
+checked bad magic, shortened length and the unaligned end-of-allocation
+cases. Running `prepare_words.sh` for the PR 14 guests reproduced all three
+reference SPIR-V, MSL, input and expected files. The six retained Apple
+named-path captures (release and ASan) matched the new CPU packets.
+
+**Native acceptance remains open.** Host 2 is Linux. The Jenkins executor
+inventory returned HTTP 401. No approved Mac was available to run these
+executables or the normal SDK finalization on this revision. On an arm64
+Mac, run `static_words/check_apple.sh CASES NEW_RESULTS` from its documented
+path to collect the selected device, registry ID, OS/driver inventory,
+command-buffer completion and all 304 bytes for each case. PR 14's
+mutable-copy execution, native sanitization and Metal timings also require
+a device. The Linux handoff includes all three executables, both extracted
+spans per case, the CPU packets and the prepared SDK link inputs.
+
+[PR 35](https://github.com/TrevorSundberg/tower/pull/35) contains the
+incremental source on the assigned branch. Rebase auto-merge was requested
+through the assignment publisher. PR 14 is a separate prerequisite. Its
+reported Jenkins status on `ce822325` was failure (build 21).
+
 ### Progress from a Tower import to a GPU shader in memory
 
 At `72231381`, three parts of the [target request design](#requesting-a-compiled-symbol-for-another-target) can be exercised independently.
@@ -180720,6 +180790,95 @@ elements produced a compile-time storage capture diagnostic at Sha256DigestBytes
 The guarded UTF-8 text path worked for their test. That compiler observation
 is from Draw and remains unverified here.
 
+### Resident macOS metallib for the guarded compute guest
+
+Rendering assignment `7f3410a2-5cba-4563-9acf-25be2cc9dfd4`, host 10.
+Implementation `92b5bc39d42597c6e6efc8cd519b43fec1605bcf` starts at
+`d50355bed7ea0686f446a2bcf8e2e59f40221860`. The Metal code descriptor joins
+the existing WGSL and SPIR-V types in `graphics/shader_code.tower`. The
+provider exports a pointer ABI. A by-value export was rejected by the pinned
+compiler. Named input retains its file and receipt checks. Both entries use
+the copying dispatch-data constructor, the same synchronous device call and
+frame ownership. The native fixture rebinds only the guest's shader import at
+link time and releases overwritten caller storage before pipeline creation.
+
+The producer archive SHA-256 was
+`b573daeb8e347a36a463727b3db5088cfec3e1b2785122d51fba93b6caa919f0`.
+Both manifests verified. Rebuilding the unchanged baseline reproduced 24 of
+27 files byte for byte. Each of the three ASan LLVM listings differed only
+in its first-line ModuleID comment, which contains the absolute build path. The SDK ZIP from named revision
+`73f2f7b315aa4e2c3b1d7739f5820539ecaef640` verified against
+`6a21d0cdf8f8dbd0ad01f6ba5b6f504529615479a9c2ec3fefb56fd92798d6f4`
+and its internal manifest. Each library was 3,578 bytes. The six previous
+release/ASan mappings in native results ZIP
+`2fcd0213b751346491705b3a15520fdd41f8aea08a032c8edc0a9d732125beee`
+matched the regenerated CPU outputs across all 304 bytes. The previous named
+run selected Apple Paravirtual device 4294967706, macOS 15.8.2 build 24H232.
+Its offscreen checks passed and the separate window step reported dropped
+presentation. [Named Apple run](https://github.com/TrevorSundberg/tower/actions/runs/46741268732)
+
+| Variant | SDK metallib SHA-256 | Completed named packet and current CPU oracle SHA-256 |
+| --- | --- | --- |
+| Stock and restored | `f45414216fd297db9a40d8daffabf8b43f9bd139034d373a290eb377af29fd3a` | `d8c1664cce6b95e98a467528ee35cd26581f3a7272985190d45204df8869215b` |
+| Edited | `f211de6005c4a84c36b0866b4f8281d4277a6eb908e709f6fa482a662902458a` | `000ce322b2ba7f428bf261af3fa0bbedd84c5b636d70e579912f2dc9f69099de` |
+
+On Debian 12 x86-64, Ryzen 5 9600X, the checked-in Linux bootstrap, LLVM
+19.1.7, SPIRV-Tools 2023.1 and the pinned SPIRV-Cross library prepared the
+three guests at one Tower job. The source, MSL, validated SPIR-V, input and
+expected packets matched the producer in every variant. Stock and restored
+reproduced the same Mach-O. All three arm64 ASan objects contained
+instrumented loads and stores. A Linux ASan/LSan probe passed on all three
+real SDK libraries, checking unaligned input, one-byte truncation, wrong
+magic and short spans at the heap redzone. The bounded-header, digest, readback-layout
+and raw-device Tower tests passed. An attempted Vulkan descriptor at the
+new entry failed with `Expected MacMetalLibraryCode*, got VulkanSpirvCode*`.
+
+```sh
+mkdir -p build/word-translator build/metal-words
+make -C build/word-translator -f "$PWD/scaffolding/examples/native_metal/shaders.mk" translate
+scaffolding/tests/metal_frame/prepare_words.sh build/metal-words build/word-translator/translate
+for test in memory_shader library_digest readback_layout raw_device; do
+    bootstrap/linux-x64/towerc --test "scaffolding/library/graphics/metal/${test}_test.tower" \
+        --foundation scaffolding/foundation.tower --test-details --jobs 1
+done
+```
+
+The native gate is `scaffolding/tests/metal_frame/check_words.sh build/metal-package build/metal-package/libraries`
+on the normal arm64 macOS executor with matching object and SDK packages.
+It exited 2 on host 10 at the OS check. Acceptance requires six completed
+memory-path packets, the rejection controls in both builds, caller storage
+reuse and the paired loader measurements. These device results and hardware
+timings are open at this revision. Window presentation has a separate receipt.
+
+[Rendering PR 14](https://github.com/TrevorSundberg/tower/pull/14) was opened
+through the assignment publisher with rebase auto-merge enabled. Jenkins
+initially reported "Waiting for serial Jenkins verification" on the PR.
+
+### Integrating the static Metal word application with its in-memory loader
+
+The published application head `fe47d5ae` uses the loader from PR 14
+at `ce822325`. Rendering integrated those exact revisions in PR 35.
+Every file outside this journal matches the Linux-tested integration
+commit `839ba166d86c46ea437f245114fdc1763c1ad063` (tree
+`083a3af3b8778da9e99ef625427487bdbabb044c`). The associated archive from
+assignment `ec6830c8-cc49-402c-bc66-4c4354ed11bd` has SHA-256
+`4c6d5ab55f4d51fce56264f9d6d3a4d0cbe6bc8eb9efe4b6d1192a4ba3c4b059`.
+Both Git bundles and all 93 inventory entries verified.
+
+Rendering read the section size and file offset from each returned
+arm64 Mach-O and extracted 3,578 bytes starting at offset 20,544 with
+`dd`. All three ranges matched the corresponding Apple-produced library
+in the previously verified SDK archive. The stock and restored executables
+matched byte for byte. Each CPU packet and its guard ranges matched the
+retained release and ASan results from the earlier named-loader run.
+
+A native run of these three embedded executables still requires an arm64
+Mac with Metal. The same checkout's
+`scaffolding/tests/metal_frame/static_words/check_apple.sh CASES RESULTS`
+records device identity, completion and all 304 bytes for each case. The
+Jenkins node inventory returned HTTP 401 and the external worker inventory
+lists Windows. Previous Apple readbacks qualify only the named loader.
+This integration changes no tested runtime file or performance input.
 ## Linux loopback deployment verifier on the 9cdf1b71 Pages tree
 
 Assignment `3ebfd49c-2197-56fc-8a87-84a3787043ba` compares the ordinary
@@ -180787,3 +180946,104 @@ incorrect Wasm MIME each produced the expected assertion and exit 1 in all
 three source versions. The final fixture manifest and all asset digests were
 checked again. This changes the Node/Chromium verifier only. Native sanitizer
 coverage and other Jenkins stages belong to their respective assignments.
+
+### Selecting Metal for the imported scalar word shader
+
+Rendering assignment `cc7f1d69-5335-48b7-83f3-6c52299b936b`, Linux host 12.
+The accepted ec6830c8 archive (166,943 bytes, SHA-256
+`4c6d5ab55f4d51fce56264f9d6d3a4d0cbe6bc8eb9efe4b6d1192a4ba3c4b059`)
+passed its internal SHA256SUMS. Its bundle identifies the tested combined
+tree at `839ba166d86c46ea437f245114fdc1763c1ad063` and requires PR 14
+at `ce822325b14b10e0271d9054ca8114f4037c3190`. The source for this
+increment is PR 35 at `7c8411cb8bc8ecd0f46b0a08c2c2b5e8e30f30d6`,
+reconciled with main `c42c6cf4` at `63b83e5c`.
+
+PR 35's Linux recipe asked for a Vulkan shader package. Its manifest
+recorded Linux and Vulkan before the separate translator generated MSL.
+The same compiler refused a Metal request at the finalizer check. The new
+producer asks the existing catalog to select Metal for arm64 macOS 11,
+then evaluates the same imported selector. The Linux package driver passes
+validated SPIR-V to the pinned Tower translator, tracks its executable in
+the shader depfile and publishes the MSL with a preparation receipt. The
+receipt names the final library, target, SDK, profile, source digest and
+device interface. SDK Make verifies the transfer before compiling AIR.
+The finalized-package matcher rejects the preparation type and the resident
+Metal loader still requires a MacMetalLibraryCode descriptor. This increment
+covers a 1×1×1 scalar compute workgroup with one RW u32 buffer.
+
+The [Linux preparation and Apple SDK commands](../scaffolding/examples/shader_compute/static_metal/README.md)
+use the same application and selector as the archived run. The separate
+indexed provider and Apple executor acquisition remain with their owners.
+
+#### Linux acceptance and Apple handoff for 39406e0f
+
+Tested incremental source `39406e0fc8a06285cba8f04d672afe610519bf26`,
+tree `58d8e5de6343061b1e226dd7669013801d1e5239`. The checked-in bootstrap
+and `playground/scripts/build_linux_x64.sh` built both drivers from clean
+outputs using the packet's Debian 12 LLVM/Clang/LLD 19.1.7 and SPIRV-Tools
+2023.1. The 93 input hashes verified. The imported bundle and PR 35 match
+outside the journal. Both the unmodified checkout example and the editable
+copy used the ordinary Make entry with `TARGET=arm64-apple-macos11`.
+
+| Output SHA-256 | Stock and restored | Imported multiplier edited from 17 to 19 |
+| --- | --- | --- |
+| Internal SPIR-V | `0eca6fd3812c2a70c198308bad644a521028027afbc65149685f9e4d9a2dafd1` | `ea4f68a583dc96b6106fc25a3b8d93daeba81326b696d46a060edf2af3c70de2` |
+| Prepared MSL | `b16178d378aafcbd90bc2621b6a930e1444a991f78ae3eb248bc1ff15fc1b792` | `18d130842e8ebabf74ad3029325cf9005b056cc3c02991e4e24b4d393bdb6ab2` |
+| CPU packet, 304 bytes | `d8c1664cce6b95e98a467528ee35cd26581f3a7272985190d45204df8869215b` | `000ce322b2ba7f428bf261af3fa0bbedd84c5b636d70e579912f2dc9f69099de` |
+
+For each case `linux-cases.sh` in the evidence packet compared the captured
+translator input, generated MSL, all three objects, linked Mach-O, extracted
+library, input and CPU reference against the fixed files from 839ba166.
+The archived Apple library entered only the explicit Linux cross-link
+control. Each producer edit ran one shader command. The next `make -q app`
+returned zero. The shader depfile contained the imported producer, selector,
+catalog, Metal provider, compiler, assembler, validator and translator.
+The Vulkan control recorded its own provider. Removing the prepared receipt
+or touching the translator regenerated it. Each independent touch of an
+explicit object, linked library or selected runtime rebuilt the executable
+once. Five pairs of concurrent producers left matching MSL, receipt and
+depfile after both processes exited.
+
+The before/after WGSL, Vulkan SPIR-V and Windows DXIL packages, including
+their manifests, matched exactly. Both explicit SPIR-V target controls
+matched the archived stock binary. The Windows comparison used the repository
+CI pin for DXC v1.8.2505.1. `controls.sh` records the exact invocations.
+Invalid triple/provider, stage, tiled or indexed shape, output format,
+missing or failing translator and absent SDK tools all returned failure.
+Earlier outputs survived refusal. The SDK receipt check rejected a Vulkan
+receipt and a swapped MSL file. Passing the prepared descriptor to the
+resident loader failed type checking. All eight shader package tests and
+the bounded memory-library test passed.
+
+On host 12 (Ryzen 5 5600X, 6 cores/12 threads), five warm forced import
+rebuilds per recipe ran interleaved under the executor timing lock on CPU 2
+with one Tower job. The three one-second idle samples before measurement
+were 100%, 100%, 99%. Median wall/user/system seconds were 0.35/0.31/0.04
+before and 0.36/0.31/0.04 after. Median peak RSS was 78,300 and 78,248 KiB
+respectively. These are Linux shader preparation costs. Each run compared
+the resulting MSL. No GPU timing was taken.
+
+Address/LeakSanitizer and the LLVM bounds pass on the driver unit each
+produced the exact prepared source and receipt through the ordinary compiler
+entry. The packet includes the instrumented load probe and link maps.
+The initial focused compile rejected an else-if spelling and a library-level
+string pointer initializer. The corrected unit compiled. The first ASan
+inspection searched for an unmangled function name. Inspection using its
+Tower IR name found the instrumented loads. GCC's thread runtime lacked
+LLVM 19 instrumentation symbols. The matching LLVM runtime linked but exited
+139 during startup at the rejected ADDR_NO_RANDOMIZE personality call.
+ThreadSanitizer coverage remains open.
+
+The remaining native gate needs an approved arm64 macOS Jenkins executor
+with the macOS SDK, metal, metallib and an available Metal device. This
+Linux worker returned exit 2 at both the SDK and native-run checks. From
+the source checkout on that executor run the evidence packet's
+`bash "$PACKET/apple.sh" "$PACKET" "$PWD/build/native-cc7f1d69"`.
+It verifies SHA256SUMS, copies the five prepared inputs and two CPU packets
+per case into new directories, runs sdk.mk there and invokes
+`scaffolding/tests/metal_frame/static_words/check_apple.sh` on those fresh
+executables. Retain sdk-device.txt, all three build logs, apple.sha256
+inventories, device identity, command-buffer completion and the three
+304-byte readbacks including guards. The historical Apple named-loader
+receipts apply to the historical executable. Native SDK compilation and
+dispatch of this producer remain open.
