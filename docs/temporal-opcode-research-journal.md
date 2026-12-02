@@ -182445,3 +182445,82 @@ Formatting passed 2/2 in both runs. ASan completed the work, page reuse and alia
 Changing the single byte in the formatter oracle `replacement.expected` from `show 42;` to `show 43;` returned CTest exit 8 through the helper at width 11. The four owner/direct registrations at jobs 1/4 and the aggregate parser test all failed. Restoring the exact file and invoking standalone `check_core native` passed 90/90 with the original transcripts.
 
 The repository's LLVM 19 instrumentation tool instrumented the changed `core_check` function and guest host runtime. The ASan/LSan helper ran its ordinary native entry, passed 90/90 and returned 1 before CTest for missing, empty, zero, negative, nonnumeric, overlong and embedded-NUL counts. The separately linked TSan helper exited 139 during compiler-rt startup. The packet retains the link map excerpts and instrumented function evidence. Tower source-level UBSan is unavailable. Orchestration fixture timings do not measure sanitizer or compiler performance. No browser or production Jenkins run was launched for this experiment.
+### Linux bootstrap comparison stage on host 9
+
+Assignment `b4073ce0-14f4-4a0a-8a39-d9d8c77b26fe` started at
+`c42c6cf4feef9d5e31d687b5c16eabfcdc84de90`. The `internal.sh` verifier and
+its inputs were unchanged from `d50355bed`. The measured invocation uses the
+a393079e verifier, LLVM 19.1.7 nm, generated native entries, published
+predecessor `022e5350…` and combined successor `437992d7…`. Its source tree
+is `4a1ac2049c7669742e6b8d000e7ceeff41aac791`. The saved comparison has 116
+IR/object files and two explicit grammar files. No float qualification was repeated.
+
+The original tool waits for each compiler, captures its nm output, then runs the
+other compiler. Default CLI world creation selects host worker capacity. The
+build already has a positive process budget. Independent targets of a single
+unit own disjoint output names. Repeated unit selections can reuse those names,
+so the verifier waits for the unit before advancing. The candidate forks a
+bounded window of rows, runs each compiler with one worker, and reaps owned
+PIDs in target order. Each row captures its diagnostics in an anonymous file
+that the coordinator streams after joining. Width one uses direct calls.
+
+The first native trials used a relocated source tree and fresh output
+directories. They took 185.71 s for the original and 60.82 s for the initial
+width-four implementation. All files matched across those arms. Against the
+archived oracle, the four Entities targets contained the relocated absolute
+path in nominal type symbols. A process-local PRoot bind of the frozen inputs
+to their producer path restored all four rows byte for byte. The tool build
+also needed the existing slot 9 development-file bindings for Scrt1.o.
+
+The matched PRoot runs on host 9 used an i7-12700KF, 12 physical cores, CPUs
+0–19, a 9.6-CPU quota and a 45,640,318,976-byte memory limit. Each arm held the
+host timing lock, checked for less than 1.25 CPU-seconds of cgroup use over
+five seconds, then ran with warm filesystem pages, prebuilt executables and a
+fresh output directory. GNU time covers the process family. A separate
+observer sampled the session RSS sum about every 0.107 s. Shared pages count
+in each process's RSS. Compiler heap grants were not instrumented.
+
+| Complete verifier invocation | Wall s | User s | System s | Sampled family peak KiB | Max simultaneous towerc |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Original serial rows, compiler defaults | 195.03 | 283.84 | 26.72 | 974676 | 1 |
+| Candidate, one row and one compiler worker | 222.00 | 207.11 | 14.20 | 941508 | 1 |
+| Candidate, four rows and one worker per compiler | 63.45 | 229.13 | 13.43 | 3450292 | 4 |
+
+Width four saved 131.58 s (67.5%) in this stage. All three directories matched
+the archived 118-file set, including all 29 predecessor/successor IR and object
+pairs, and all rows appeared in the accepted order. Both grammar probes ran
+once per matrix. The original serial-rows invocation used multiple compiler
+workers and consumed 310.56 CPU-seconds. At an explicit one-worker budget on
+this host, width one used 221.31 CPU-seconds and took 26.97 s longer. On the
+four-target UTF-8 subset pinned to CPU 4, the original and width-one comparisons
+in ABBA order took 1.51, 1.52, 1.50 and 1.50 s respectively. All files matched.
+The elapsed savings cover the verifier call alone. Core, tool builds, browser
+checks, packaging and full Linux pipeline wall time were outside the run.
+
+The matched timing binary was `b8ebe3c4ce0a84e861b10a2819d8c8e72cdec2804d978473ec6d16796c94157e`.
+With the RSS observer off and run order reversed, baseline and width four took
+190.80 and 62.84 s. All 118 files again matched the oracle. The submitted tool
+uses fixed-argument writes for row failure labels and hashes to
+`0cb00e42cc49355b655d0ea0038bf602e04834b00552a9d7eca28e725f606297`.
+Separate address/leak, LLVM bounds-checking and thread-instrumented executables
+each passed the four concurrent UTF-8 rows and grammar probes on the first
+launch. The link maps and generated IR sites cover the verifier's unit
+scheduler, linked guest host allocator and libc process transport. The
+compiler subprocesses used their original executables. LLVM bounds checks
+cover a subset of undefined behavior.
+
+The mismatch fixture compiled a valid variant of UTF-8 only for the Wasm
+successor. The verifier reported both IR excerpts, both object and IR digest
+pairs, the exact row and exit 1. A separate child returned 125 and the verifier
+returned 125. In each case a delayed macOS sibling finished, the process
+session was empty at return, and the next selected unit and grammar probes
+had not started. An initial fixture link lacked the bytes implementation.
+An earlier invalid-object control stopped in the symbol checker with status
+134. The valid source variant reached both byte comparisons. The unchanged
+positional subset `graph-components utf8 utf8` passed all 12 rows. Invalid
+unit and width inputs returned usage status 2 before creating output.
+
+The submitted width-four binary repeated the full 118-file oracle in 63.45 s
+wall, 229.14 s user and 13.47 s system with 3,449,064 KiB sampled peak
+family RSS. The assignment packet contains the full commands, inputs, logs,
+per-sample RSS and failure artifacts for independent review.

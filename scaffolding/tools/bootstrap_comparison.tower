@@ -13,6 +13,9 @@ import .compiler.host_text;
 
 extern fn puts(text: u8*): i32;
 extern fn remove(path: u8*): i32;
+extern fn fflush(file: void*): i32;
+extern fn perror(label: u8*): void;
+extern fn strtol(text: u8*, end: u8**, base: i32): i64;
 extern fn mkdtemp(pattern: u8*): u8*;
 
 var BootstrapComparisonInputLimit: usize = 268435456;
@@ -22,7 +25,7 @@ var BootstrapIrContextBytes: usize = 80;
 struct BootstrapComparison {
     predecessor: u8*; successor: u8*; scaffolding: u8*; native: u8*;
     nm: u8*; directory: u8*; bedrock: u8*; foundation: u8*;
-    failure_status: i32;
+    jobs: usize; failure_status: i32;
 }
 
 fn bootstrap_comparison_run(context: BootstrapComparison*, args: vector(u8*)*, output: ByteBuffer*): bool {
@@ -99,6 +102,7 @@ fn bootstrap_comparison_stage(context: BootstrapComparison*, source: u8*, compil
         || !bytes_append(&ir, ".ll", strlen(".ll")) || !host_text_terminate(&ir) { return false; }
     remove(object.data); remove(ir.data);
     if !tool_process_argument(&args, compiler) || !tool_process_argument(&args, source)
+        || (context.jobs != 0 && (!tool_process_argument(&args, "--jobs") || !tool_process_argument(&args, "1")))
         || !tool_process_argument(&args, "--library") || !tool_process_argument(&args, "--target")
         || !tool_process_argument(&args, target) || !tool_process_argument(&args, "--bedrock")
         || !tool_process_argument(&args, context.bedrock) || !tool_process_argument(&args, "--foundation")
@@ -172,11 +176,60 @@ fn bootstrap_comparison_target(context: BootstrapComparison*, name: u8*, target:
         || !host_text_terminate(&before) || !bytes_append(&after, prefix.data, prefix.length)
         || !bytes_append(&after, "-tower", strlen("-tower")) || !host_text_terminate(&after) { return false; }
     puts(prefix.data);
+    if fflush(null) != 0 { return false; }
     if !bootstrap_comparison_stage(context, source.data, context.predecessor, target, before.data, unit)
         || !bootstrap_comparison_stage(context, source.data, context.successor, target, after.data, unit) { return false; }
     var ir_equal = bootstrap_comparison_equal(context.directory, before.data, after.data, ".ll");
     var object_equal = bootstrap_comparison_equal(context.directory, before.data, after.data, ".o");
     return ir_equal && object_equal;
+}
+
+struct BootstrapTarget {
+    triple: u8*; host: u8*;
+    pid: i32; log: void*;
+}
+
+fn bootstrap_row_error(message: u8*, name: u8*, target: u8*): void {
+    var stderr_stream: i32 = 2;
+    write(stderr_stream, message, strlen(message));
+    write(stderr_stream, name, strlen(name)); write(stderr_stream, "-", 1);
+    write(stderr_stream, target, strlen(target)); write(stderr_stream, "\n", 1);
+}
+
+// Only the coordinator writes the console. Each single-threaded fork borrows
+// its own copy of the frozen context and writes a distinct target's artifacts.
+fn bootstrap_start_target(context: BootstrapComparison*, name: u8*, row: BootstrapTarget*, suffix: u8*): bool {
+    row.log = tmpfile();
+    if row.log == null { perror("comparison tmpfile"); return false; }
+    row.pid = fork();
+    if row.pid < 0 { perror("comparison fork"); fclose(row.log); return false; }
+    if row.pid == 0 {
+        var fd = fileno(row.log);
+        if dup2(fd, 1) < 0 || dup2(fd, 2) < 0 { perror("comparison dup2"); _exit(1); }
+        var ok = bootstrap_comparison_target(context, name, row.triple, row.host, suffix);
+        if fflush(null) != 0 { _exit(1); }
+        _exit(ok ? 0 : context.failure_status);
+    }
+    return true;
+}
+
+// Stream complete child diagnostics after the join, even for a failed child.
+fn bootstrap_relay_log(file: void*): bool {
+    if fseek(file, 0, 0) != 0 { return false; }
+    var chunk: u8[4096];
+    loop {
+        var count = fread(&chunk[0], 1, sizeof(decltype(chunk)), file);
+        var sent: usize = 0;
+        while sent < count {
+            var amount = write(1, &chunk[sent], count - sent);
+            var interrupted: i32 = 4;
+            if amount < 0 && *__errno_location() == interrupted { continue; }
+            if amount <= 0 { return false; }
+            sent += convert(usize, amount);
+        }
+        if ferror(file) != 0 { return false; }
+        if feof(file) != 0 { return true; }
+    }
 }
 
 fn bootstrap_comparison_unit(context: BootstrapComparison*, name: u8*): bool {
@@ -185,11 +238,44 @@ fn bootstrap_comparison_unit(context: BootstrapComparison*, name: u8*): bool {
         suffix = bootstrap_comparison_host_suffix(context.native);
         if suffix == null { puts("Cannot read a supported Host profile from tower_compiler_host.tower"); return false; }
     }
-    return bootstrap_comparison_target(context, name, "x86_64-pc-linux-gnu", "compiler/units/host_linux", suffix)
-        && bootstrap_comparison_target(context, name, "wasm32-unknown-unknown", "compiler/units/host_wasi", suffix)
-        && bootstrap_comparison_target(context, name, "x86_64-pc-windows-msvc", "compiler/units/host_windows", suffix)
-        && bootstrap_comparison_target(context, name, "aarch64-apple-darwin", "compiler/units/host_macos", suffix)
-        && (suffix == null || bootstrap_comparison_target(context, name, "x86_64-apple-macos11", "compiler/units/host_macos_x64", suffix));
+    var targets: BootstrapTarget[5] = {
+        { triple: "x86_64-pc-linux-gnu", host: "compiler/units/host_linux", ..default },
+        { triple: "wasm32-unknown-unknown", host: "compiler/units/host_wasi", ..default },
+        { triple: "x86_64-pc-windows-msvc", host: "compiler/units/host_windows", ..default },
+        { triple: "aarch64-apple-darwin", host: "compiler/units/host_macos", ..default },
+        { triple: "x86_64-apple-macos11", host: "compiler/units/host_macos_x64", ..default }
+    };
+    var count = sizeof(decltype(targets)) / sizeof(BootstrapTarget);
+    if suffix == null { count--; } // The Intel macOS row checks only Host.
+    if context.jobs <= 1 {
+        for (var i: usize = 0; i < count; i++) {
+            if !bootstrap_comparison_target(context, name, targets[i].triple, targets[i].host, suffix) { return false; }
+        }
+        return true;
+    }
+    if fflush(null) != 0 { return false; } // Do not duplicate buffered console text at fork.
+    var started: usize = 0;
+    var ok = true;
+    for (var joined: usize = 0; joined < count; joined++) {
+        while ok && started < count && started - joined < context.jobs {
+            if !bootstrap_start_target(context, name, &targets[started], suffix) {
+                bootstrap_row_error("Cannot start comparison for ", name, targets[started].triple);
+                ok = false; break;
+            }
+            started++;
+        }
+        if joined == started { break; }
+        var row = &targets[joined];
+        var status = tool_process_status(tool_process_wait(row.pid));
+        var relayed = bootstrap_relay_log(row.log);
+        if fclose(row.log) != 0 || !relayed { perror("comparison log"); ok = false; }
+        if status != 0 {
+            bootstrap_row_error("Comparison child failed for ", name, row.triple);
+            if ok { context.failure_status = status; }
+            ok = false;
+        }
+    }
+    return ok;
 }
 
 fn bootstrap_comparison_grammar(context: BootstrapComparison*): bool {
@@ -211,7 +297,9 @@ fn bootstrap_comparison_grammar(context: BootstrapComparison*): bool {
     if !tool_process_argument(&args, context.successor) || !tool_process_argument(&args, source.data)
         || !tool_process_argument(&args, "--interpret") || !tool_process_argument(&args, "--bedrock")
         || !tool_process_argument(&args, context.bedrock) || !tool_process_argument(&args, "--foundation")
-        || !tool_process_argument(&args, foundation.data) || !tool_process_argument(&args, null)
+        || !tool_process_argument(&args, foundation.data)
+        || (context.jobs != 0 && (!tool_process_argument(&args, "--jobs") || !tool_process_argument(&args, "1")))
+        || !tool_process_argument(&args, null)
         || !bootstrap_comparison_run(context, &args, &output)
         || output.length != strlen(wanted) || memcmp(output.data, wanted, output.length) != 0 { return false; }
     var foundation_argument: usize = 6;
@@ -229,8 +317,22 @@ fn bootstrap_comparison_main(argc: i32, argv: u8**): i32 {
     var required_arguments: i32 = 8; var first_unit = required_arguments;
     var usage: i32 = 2; var failure: i32 = 1;
     if argc < required_arguments {
-        puts("Usage: verify_bootstrap_symbols --compare BOOTSTRAP SUCCESSOR SCAFFOLDING NATIVE_BUILD LLVM_NM OUTPUT_DIRECTORY [UNIT ...]");
+        puts("Usage: verify_bootstrap_symbols --compare BOOTSTRAP SUCCESSOR SCAFFOLDING NATIVE_BUILD LLVM_NM OUTPUT_DIRECTORY [--jobs N] [UNIT ...]");
         return usage;
+    }
+    var jobs: usize = 0;
+    if argc > first_unit && strcmp(argv[first_unit], "--jobs") == 0 {
+        var end: u8* = null;
+        var limit: i64 = 999999999; // internal.sh's build budget
+        if argc > first_unit + 1 {
+            var text = argv[first_unit + 1];
+            var width = strtol(text, &end, 10);
+            if text[0] >= *"1" && text[0] <= *"9" && *end == 0 && width > 0 && width <= limit {
+                jobs = convert(usize, width);
+            }
+        }
+        if jobs == 0 { puts("--jobs requires a positive build budget"); return usage; }
+        first_unit += 2;
     }
     for (var i = first_unit; i < argc; i++) {
         if bootstrap_unit(argv[i]) == BootstrapUnit.Unknown { puts("Unknown bootstrap unit"); return usage; }
@@ -255,9 +357,9 @@ fn bootstrap_comparison_main(argc: i32, argv: u8**): i32 {
     puts(directory);
     var context: BootstrapComparison = { predecessor: predecessor, successor: successor,
         scaffolding: scaffolding, native: native, nm: nm, directory: directory,
-        bedrock: bedrock.data, foundation: foundation.data, failure_status: failure };
+        bedrock: bedrock.data, foundation: foundation.data, jobs: jobs, failure_status: failure };
     var agreed = true;
-    if argc == required_arguments {
+    if argc == first_unit {
         agreed = bootstrap_comparison_unit(&context, "utf8") && bootstrap_comparison_unit(&context, "bytes")
             && bootstrap_comparison_unit(&context, "entities") && bootstrap_comparison_unit(&context, "parser-nodes")
             && bootstrap_comparison_unit(&context, "host") && bootstrap_comparison_unit(&context, "interpreter")
