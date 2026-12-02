@@ -32,7 +32,11 @@ extern fn dlerror(): u8*;
 
 enum ScriptNativeMode: u8 { Direct, Frame, ComparedFrame, OutputFrame }
 
+struct ScriptPartitionObject { lowered: void*; object: ByteBuffer; }
+
 struct ScriptNativeModule {
+    bindings: ByteBuffer;
+    partitions: vector(ScriptPartitionObject);
     mode: ScriptNativeMode;
     pending_stdout: ByteBuffer;
     directory: ByteBuffer;
@@ -71,6 +75,12 @@ fn script_native_release(resource: void*): bool {
     }
     if m.bitcode != null { LLVMDisposeMemoryBuffer(m.bitcode); }
     if m.lowered != null { LLVMDisposeMemoryBuffer(m.lowered); }
+    foreach (var &part in &m.partitions) {
+        if part.lowered != null { LLVMDisposeMemoryBuffer(part.lowered); }
+        bytes_dispose(&part.object);
+    }
+    vector_dispose(&m.partitions);
+    bytes_dispose(&m.bindings);
     bytes_dispose(&m.object);
     bytes_dispose(&m.artifact);
     bytes_dispose(&m.pending_stdout);
@@ -83,11 +93,11 @@ fn script_bitcode_equal(a: void*, b: void*): bool {
         && memcmp(LLVMGetBufferStart(a), LLVMGetBufferStart(b), LLVMGetBufferSize(a)) == 0;
 }
 
-fn script_copy_object(m: ScriptNativeModule*, previous: ScriptNativeModule*, path: u8*): bool {
-    if !bytes_append(&m.object, previous.object.data, previous.object.length) {
+fn script_copy_object(out: ByteBuffer*, previous: ByteBuffer*, path: u8*): bool {
+    if !bytes_append(out, previous.data, previous.length) {
         driver_error("Cannot copy retained script object: ", path); return false;
     }
-    if !driver_write_file(path, m.object.data, m.object.length) {
+    if !driver_write_file(path, out.data, out.length) {
         driver_error("Cannot write retained script object: ", path); return false;
     }
     return true;
@@ -101,7 +111,25 @@ fn script_lowering_error(b: void*, g: ScriptGeneration*): bool {
     return false;
 }
 
-fn script_native_object(g: ScriptGeneration*, path: u8*, framed: bool, compare: bool, m: ScriptNativeModule*, previous: ScriptNativeModule*,
+// Link names for multiple imports use function slots in this checked graph.
+// Bind each slot to its resolved module and declaration before comparing IR.
+fn script_partition_bindings(g: ScriptGeneration*, bindings: vector(void*)*, key: ByteBuffer*): bool {
+    foreach (var binding in bindings) {
+        var f = sem_get(binding);
+        var line: usize; var column: usize;
+        var path = frontend_modules_location(g.request.modules, f.start, &line, &column);
+        if path[0] == 0 {
+            key.length = 0;
+            return true;
+        }
+        if !bytes_append(key, bits(u8*, &f.index), sizeof(decltype(f.index)))
+            || !bytes_append(key, path, strlen(path) + 1)
+            || !bytes_append(key, f.name.data, strlen(f.name.data) + 1) { return false; }
+    }
+    return true;
+}
+
+fn script_native_object(g: ScriptGeneration*, path: u8*, framed: bool, compare: bool, m: ScriptNativeModule*, incumbent: ScriptNativeModule**,
     bindings: vector(void*)*, implementation: void*): bool {
     var b = backend_open("x86_64-pc-linux-gnu");
     if b == null { driver_error("Cannot allocate script backend", ""); return false; }
@@ -117,6 +145,33 @@ fn script_native_object(g: ScriptGeneration*, path: u8*, framed: bool, compare: 
     // Only this provider constructs these entries. Every machine uses the same
     // process LLVM, x86_64-pc-linux-gnu, generic CPU, no features, default
     // codegen/model and PIC. The frame-v1 export and lowering are fixed above.
+    var previous = *incumbent;
+    var retained: ByteBuffer* = null;
+    if m.mode == ScriptNativeMode.OutputFrame && bindings.length != 0 {
+        if implementation == null {
+            if !script_partition_bindings(g, bindings, &m.bindings) {
+                driver_error("Cannot retain resolved script bindings: ", path); return false;
+            }
+            if previous != null && (previous.mode != m.mode || previous.partitions.length != bindings.length + 1
+                || m.bindings.length == 0 || previous.bindings.length != m.bindings.length
+                || memcmp(previous.bindings.data, m.bindings.data, m.bindings.length) != 0) {
+                previous = null;
+                *incumbent = null;
+            }
+        }
+        if m.bindings.length != 0 {
+            var slot = m.partitions.length;
+            var empty: ScriptPartitionObject = default;
+            if !vector_push(&m.partitions, empty) { driver_error("Cannot retain script partition: ", path); return false; }
+            var part = &m.partitions.data[slot];
+            part.lowered = backend_frame_bitcode(b);
+            if part.lowered == null { driver_error("Cannot serialize script partition: ", path); return false; }
+            retained = &part.object;
+            if previous != null && script_bitcode_equal(part.lowered, previous.partitions.data[slot].lowered) {
+                return script_copy_object(retained, &previous.partitions.data[slot].object, path);
+            }
+        }
+    }
     if compare && framed && bindings.length == 0 {
         m.lowered = backend_frame_bitcode(b);
         if m.lowered == null { driver_error("Cannot serialize lowered frame module: ", path); return false; }
@@ -126,14 +181,14 @@ fn script_native_object(g: ScriptGeneration*, path: u8*, framed: bool, compare: 
             m.bitcode = LLVMCreateMemoryBufferWithMemoryRangeCopy(LLVMGetBufferStart(previous.bitcode),
                 LLVMGetBufferSize(previous.bitcode), "frame");
             if m.bitcode == null { driver_error("Cannot copy optimized frame module: ", path); return false; }
-            return script_copy_object(m, previous, path);
+            return script_copy_object(&m.object, &previous.object, path);
         }
     }
     if !backend_optimize(b, true) { return script_lowering_error(b, g); }
     if m.lowered != null && backend_frame_region_value(b) {
         m.bitcode = backend_frame_bitcode(b);
         if m.bitcode == null { driver_error("Cannot serialize frame module: ", path); return false; }
-        if previous != null && script_bitcode_equal(m.bitcode, previous.bitcode) { return script_copy_object(m, previous, path); }
+        if previous != null && script_bitcode_equal(m.bitcode, previous.bitcode) { return script_copy_object(&m.object, &previous.object, path); }
     } else { if m.lowered != null {
         LLVMDisposeMemoryBuffer(m.lowered);
         m.lowered = null;
@@ -143,7 +198,8 @@ fn script_native_object(g: ScriptGeneration*, path: u8*, framed: bool, compare: 
         driver_report(backend_error(b), backend_error_offset(b), source.data, source.length, g.request.source_path.data, g.request.modules);
         return false;
     }
-    if m.bitcode != null && !bytes_append(&m.object, backend_bytes(b), backend_size(b)) {
+    if m.bitcode != null { retained = &m.object; }
+    if retained != null && !bytes_append(retained, backend_bytes(b), backend_size(b)) {
         driver_error("Cannot retain emitted script object: ", path); return false;
     }
     if !driver_write_file(path, backend_bytes(b), backend_size(b)) {
@@ -173,7 +229,7 @@ fn script_native_load(g: ScriptGeneration*, mode: ScriptNativeMode, previous: Sc
     defer { if !script_native_unlink(object.data) { trap("Script object cleanup failed", 0); } }
     var bindings: vector(void*) = default;
     defer vector_dispose(&bindings);
-    if !script_native_object(g, object.data, framed, mode == ScriptNativeMode.ComparedFrame, m, previous, &bindings, null) { return null; }
+    if !script_native_object(g, object.data, framed, mode == ScriptNativeMode.ComparedFrame, m, &previous, &bindings, null) { return null; }
     var prefix: u8*[7] = { "ld.lld", "--threads=1", "-shared", "-o", m.path.data, object.data, "-Bsymbolic" };
     var fixed = sizeof(decltype(prefix)) / sizeof(u8*);
     if bindings.length == 0 { fixed--; }
@@ -196,7 +252,7 @@ fn script_native_load(g: ScriptGeneration*, mode: ScriptNativeMode, previous: Sc
             driver_error("Cannot allocate script import path: ", m.directory.data); return null;
         }
         args.data[args.length++] = path.data;
-        if !script_native_object(g, path.data, true, false, m, null, &bindings, bindings.data[i]) { return null; }
+        if !script_native_object(g, path.data, true, false, m, &previous, &bindings, bindings.data[i]) { return null; }
     }
     args.data[args.length] = null;
     if driver_platform_run(args.data) != 0 { driver_error("Cannot link native script: ", g.request.source_path.data); return null; }
@@ -212,7 +268,7 @@ fn script_native_load(g: ScriptGeneration*, mode: ScriptNativeMode, previous: Sc
     return m;
 }
 
-fn script_native_install(catalog: TemporalGuestCatalog*, g: ScriptGeneration*, revision: TemporalGuestRevision*): bool {
+fn script_native_install(catalog: TemporalGuestCatalog*, g: ScriptGeneration*, revision: TemporalGuestRevision*, incumbent: TemporalGuestImage*): bool {
     return script_native_install_frame(catalog, g, revision, ScriptNativeMode.Frame, null);
 }
 

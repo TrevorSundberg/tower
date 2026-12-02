@@ -43,7 +43,7 @@ struct ScriptGeneration {
     entry: usize; prebuilt: bool;
 }
 
-var ScriptInstaller: type = function(bool, TemporalGuestCatalog*, ScriptGeneration*, TemporalGuestRevision*);
+var ScriptInstaller: type = function(bool, TemporalGuestCatalog*, ScriptGeneration*, TemporalGuestRevision*, TemporalGuestImage*);
 
 struct ScriptRejection { inputs: ScriptInputs; diagnostic: ByteBuffer; }
 enum ScriptContract: u8 { ByteEntry, Program, RecordedProgram }
@@ -119,7 +119,7 @@ fn script_open_with(r: ScriptResolver*, module: ScriptModule, namespace_id: u64,
     return true;
 }
 
-fn script_checked_install(catalog: TemporalGuestCatalog*, g: ScriptGeneration*, revision: TemporalGuestRevision*): bool {
+fn script_checked_install(catalog: TemporalGuestCatalog*, g: ScriptGeneration*, revision: TemporalGuestRevision*, incumbent: TemporalGuestImage*): bool {
     if !execution_guest_install(catalog, &g.image, &g.program) {
         driver_error("Cannot retain checked script entry: ", g.request.source_path.data); return false;
     }
@@ -337,7 +337,8 @@ fn script_finish_input(r: ScriptResolver*, seed: u8*, size: usize, replace_input
         return seed == null && size == 0 ? TemporalGuestChange.Reused : TemporalGuestChange.Refused;
     }
     var revision: TemporalGuestRevision;
-    if !r.install(&r.catalog, g, &revision) { return TemporalGuestChange.Refused; }
+    var incumbent = r.active == null ? null : &r.active.image;
+    if !r.install(&r.catalog, g, &revision, incumbent) { return TemporalGuestChange.Refused; }
     execution_session_close(&g.program);
     // Native callbacks borrow only the loaded artifact. Checked callbacks
     // still borrow Foundation entities in this request's compiler world.

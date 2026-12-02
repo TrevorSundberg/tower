@@ -160,3 +160,7 @@ recording. The second exhausts the output budget. The watch preserves the
 private-print edit and scalar through refusal, restores the incumbent,
 repairs its input, then publishes empty output when all three prints are
 removed. The client writes changed output and consumes changed scalars.
+
+Build `ordered/partition_replay.tower` the same way in a separate directory.
+It edits both exporters, redirects one import to a sibling with identical
+code, edits that sibling, and runs the new image on a changed input.

@@ -1,0 +1,40 @@
+// Run from the disposable executable directory beside the installed caller.
+import tower;
+import library.script_native_watch;
+import library.testing;
+import .replay_client;
+import library.bytes_interface;
+import replay_support;
+
+fn partitions(module: ScriptModule*): void {
+    var w = script_native_watch_open(module, 1);
+    assert(w != null);
+    defer script_native_watch_close(w);
+    var pub = ScriptNativeEvent.Published;
+    var fall = "scripts/fall.tower";
+    var rise = "scripts/rise.tower";
+    var twin = "scripts/twin.tower";
+    check(w, "initial.stdout", pub, "-4\n103\n34\n", 9, true);
+    edit(fall, "return -value;", "return -value - 10;");
+    check(w, "private.stdout", pub, "-14\n103\n34\n", 9, true);
+    edit(fall, "-value - 10", "-value - 20");
+    edit(rise, "value + 30", "value + 80");
+    check(w, "both.stdout", pub, "-24\n103\n84\n", 9, true);
+
+    // The declaration in the sibling has the same name, signature and body.
+    var source: ByteBuffer = default;
+    defer bytes_dispose(&source);
+    assert(driver_read_file(rise, &source) && driver_write_file(twin, source.data, source.length));
+    edit("caller.tower", "script scripts.rise", "script scripts.twin");
+    edit("caller.tower", "rise.rise", "twin.rise");
+    var before = w.generation;
+    check(w, "rebound.stdout", pub, "-24\n103\n84\n", 9, false);
+    assert(w.generation > before && w.entries == 1);
+    edit(twin, "value + 80", "value + 90");
+    check(w, "sibling.stdout", pub, "-24\n103\n94\n", 9, true);
+    save("caller.tower.input", "50");
+    check(w, "sibling_input.stdout", pub, "-25\n104\n95\n", 11, true);
+}
+
+script import "caller.tower" as caller;
+partitions(&caller);
