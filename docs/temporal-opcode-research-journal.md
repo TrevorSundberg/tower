@@ -194492,3 +194492,94 @@ PR 35 `7c8411cb8bc8ecd0f46b0a08c2c2b5e8e30f30d6` and PR 68
 The loader's executable-relative file lookup, bounded in-memory library,
 DXIL validation and signed Apple execution paths use their existing code.
 No distribution archive changed.
+
+#### Qualification of the composed shader package
+
+Implementation `daf08c01a074fc26c1210042636f64b248fee3aa`, tree
+`59ac594ae52da84f54f4437b39ec4a76aa27c1f4`. The integration retained
+main through `d0f9068166c3cb4052d58d263b2ac34989c8615a`.
+The Linux x64 bootstrap matched all 100 entries (compiler SHA-256
+`022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`).
+On Debian 12 with LLVM 19.1.7, `playground/scripts/build_linux_x64.sh`
+built the single driver used below. Its SHA-256 was
+`ce356792bd9fb5a8c758bea7e5226fc28b4881fb116147aceab5f43f08837caf`.
+The inventory of the binary and its 118 resources hashed to
+`34e2e13b0196a8beab532d34fb4dec7189a6f674aa79c7c8bf9a93bb02499b2d`.
+The SDK used Debian SPIRV-Tools 2023.1, SPIRV-Cross 1.3.239.0 and the
+CI-pinned DXC archive `f2213da1fc99dc8778c8823078e16ba97c7f80f86a1d4520ab1adf4b462bc48c`.
+
+* **PR 54.** The [four stage commands and hashes](../scaffolding/examples/shader_indirect/clip/d3d12.md)
+  reproduced every original module and manifest. DXV accepted each output.
+  DXC dumps show unsigned vertex/instance IDs, the two base additions,
+  SV_Position, flat scalar uint TEXCOORD15 and SV_Target. The negative
+  pixel fixture uses TEXCOORD0. Depfiles included the source, driver,
+  selected provider and SDK tools. A vertex requested as a fragment,
+  a DXV-valid vs_6_1 substitution and a zero divisor all failed at the
+  package entry. Existing binaries, manifests and depfiles survived.
+  Three pairs of concurrent producers each published a coherent set.
+* **Native evidence.** The four emitted files compared equal to the actual
+  [PR 68 Windows inputs](../scaffolding/tests/d3d12/evidence/native_fire_e97e589d/README.md).
+  The ZIP and all eight member hashes passed. The freshly compiled CPU oracle
+  reproduced both 1,024-byte frames. On Windows 11 the original single and
+  split draws selected Intel 8086:7d67, driver 32.0.101.9175, completed
+  fence 1, rejected the wrong-location pixel and matched all 256 pixels.
+  No new device run or hardware timing was needed for those identical inputs.
+* **PRs 59 and 89.** `scaffolding/tests/metal_frame/static_words/check.sh PR14_ARCHIVE OUT`
+  passed using PR 14 archive SHA-256
+  `046bdf8c8b459c76d97052b0d5ec9d6c9a519efbc2f7e0b622c4b4acabfe48ab`.
+  Capturing the translator input reproduced the three archived SPIR-V hashes.
+  Stock/restored MSL hashed to `b16178d378aafcbd90bc2621b6a930e1444a991f78ae3eb248bc1ff15fc1b792`;
+  edited MSL hashed to `18d130842e8ebabf74ad3029325cf9005b056cc3c02991e4e24b4d393bdb6ab2`.
+  The MSL depfile included the selector, imported transform, translator,
+  provider and SDK tools. Each Linux cross-link used a pinned 3,578-byte
+  Apple fixture. Both section getters and the extracted bytes matched.
+  The 304-byte CPU result matched each corresponding archived named-loader
+  release/ASan readback. Stock and restoration produced identical Mach-O
+  files. The edit changed the executable and oracle. Wrong stage, indexed
+  layout, final library request and mismatched receipt all failed. The
+  sentinel outputs survived each compiler refusal.
+* **Older callers.** Ten shader-package tests passed. `check_perspective_dxil`
+  reproduced both signed smooth modules and receipts. The ordinary CMake
+  build checked both embedded PE sections, installed the application, and
+  the next build was clean. `prepare_words.sh OUT SDK` passed both indexed
+  UAV coordinates and stock/edit/restore. Before/after count packages matched
+  in WGSL, SPIR-V and cs_6_0 DXIL. Comparing the count output directly with
+  the older WARP pin failed. Its DXC 1.9.0.5512 producer differs from this
+  SDK's 1.8.0.4950. The dumps differ only in shader hash and compiler identity.
+  The original count and WARP receipt remain paired. The historical CPU
+  RGBA8 oracle and row copier at `3dd5f11f` matched their recorded hashes
+  and passed the pitch-12 and no-write refusal checks.
+
+The immutable Windows x64 SPIR-V compiler ZIPs at `58511c5f`, `85ab2191`
+and `eb7ef074` each passed its full SHA256SUMS (integer flat stages,
+fractional fire, and tool depfiles respectively). The Linux `3faa5343`
+fractional SPIR-V/WGSL kit and reactors passed all 117 hashes. The raw
+packet lists the archive, binary and resource identities separately from
+the source-built Linux DXIL/MSL producer and Windows D3D12 consumer.
+
+The host was a Ryzen 5 9600X, six cores / twelve threads. Holding both
+Tower timing locks on CPUs 2–5, one warm-up and three samples per driver
+recompiled the same smooth vertex and compared its output and receipt.
+Median wall/user/system seconds at one job were 0.22/0.20/0.02 both times;
+maximum RSS was 77,912/77,868 KiB before/after. Four jobs gave
+0.24/0.22/0.02 both times and 83,692/83,392 KiB. The flat baseline refused
+before translation, so its elapsed time cannot measure packaging cost.
+
+Four-job driver-unit ASan and LLVM bounds-pass builds reproduced both DXIL
+stages and prepared MSL with identical manifests. LLVM inserted 31 bounds
+traps across the driver unit. Source-level UBSan coverage remains open.
+The normal PIE TSan process failed during startup at the container's
+personality restriction. A non-PIE link passed the two DXIL stages and a
+separate Metal invocation passed after two more startup failures. The raw
+packet includes the instrumented function probes and link maps identifying
+`host.a(runtime-allocate.o)` and `host.a(tower_work_host.o)`.
+External tools, the worker transport and platform drivers were outside the
+instrumented unit.
+
+Native acceptance of the prepared Metal cases still requires arm64 macOS,
+the SDK's `metal`, `metallib` and linker, signing verification, a Metal
+device and the native ASan runtime. Linux returned exit 2 at the SDK and
+native gates. Use the [SDK recipe](../scaffolding/examples/shader_compute/static_metal/README.md)
+on the five transferred inputs per case. Verify the signature, run from
+the empty working directory and retain device identity, command-buffer
+completion and all 304 guarded bytes per release/ASan run.
