@@ -18,3 +18,4 @@ for variant in 0 1 2; do
         sha256sum initial.bin expected.bin vulkan.bin
     )
 done
+./edit_test
