@@ -191996,3 +191996,62 @@ four completion pairs, and the independent manual selection saved 15 ms on
 average. No unrelated guest execution ran during setup. LLVM warming is a
 separate startup action. The checked-in change records the experiment in
 the journal. The experiment covered these Linux browser selections only.
+
+### Imported flat RGB fragment consumed by both hardware pipelines
+
+Rendering assignment `1708c42b-74a7-521c-a66c-8cc42c40e5a6` qualified the resource-free pair on host 4. The intake above identifies the retained caller and native positional diagnostic. Joined source `d35ca2af50bc68485ffaab74f77dc3fe27539f0d` preserves PR 113 vertex head `ef2747aff170a0c0e7b36dcce5cd461548827aab` and PR 108 resource head `7f50e863378779ef2daba200c454c758dcd44c5c`. The reviewed baseline was `a80c440ca6cb391b982ffeba01fb8a4810d0b39d`. The new consumer first ran through package embedding at `12e248cc60139a664a01fe34a176c2932400a1e1`. The two applications then adopted the shared target-selected build at `811f8b9d`. All checks below used integrated source `91fb72245426e0ff26166b1d01f731fe6a5bb4ed`, including main's compiled-object selector. The subsequent reconciliation at `7b668661311e208fd06606eed2fd1b082f0caef9` changed the journal, Playground documentation and a Jenkins editor check. Compiler, bootstrap, rendering sources and hardware observer compared identical.
+
+**Source and artifacts.** The checked input record has three `f32` fields. The emitter binds each field to its declaration and reads the corresponding lane. The nominal `FragmentColor` output writes all four channels, including an independently authored alpha of 0.25. Both applications import the same two typed selectors in `scaffolding/tests/webgpu/pair_stages.tower`. The generic artifact builder resolves each declaration for the selected provider. An eight-byte prefix carries the checked version, stage, format, flat flag and little-endian location ahead of the immutable module bytes. Each descriptor borrows its code from the application image. The earlier raw-accessor kinds continue to expose their original spans. Standalone packages provide an independent receipt and byte comparison. The ordinary application compile requires only its source, provider and target toolchain.
+
+| Device code | WGSL SHA-256 | Vulkan SPIR-V SHA-256 |
+| --- | --- | --- |
+| Vertex, location 0 | `d3fe0818d735e6eaa5a061f49210079b0d878117793dbab7614099d831dae84c` | `cc4bf4573fab076b51d873fbcc2b42893bf3ff96e0b676f0876db6e95cd09f83` |
+| Fragment, location 0 | `1df980be73f57f9ae663085d25c71bc26b6314fbd295a4b3cc7568a51177e211` | `198b670d2bc83bd6fc9f911b7bc7d8bc9e3c504ef749eb404e18967b3075e08e` |
+| Vertex, location 3, both fragment versions | `9652e8698269a8087c13833305e8b81a9c023665cd94127aced515fcad09a53f` | `06105df71dd1b0eda5d23c1a0d67b33c0175d78d011961c6326a70f3873f6832` |
+| Fragment, location 3 | `d59704892a7817b818a11a7b1b2a595819c15186ae519d2d1a8253dd9f157101` | `7c922953a40c08ed8485c0a1eb284b7abedd5c23e3f21a89f237729747ed8244` |
+| Fragment, location 3, blue reads red | `62c5e99938d09d3b36fba7cd434b9c0dd125397ce5ac46cd9c0b22d2719fd076` | `12adf15314d90897d8ed720e29e1e34bcd2e7658a81f57bba27f9ccbd4c94d6c` |
+
+**Build and replay.** Debian Clang 19.1.7 and LLVM 19 linked the kit from the checked-in Linux bootstrap `022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`. A clean production build and a build retaining the link objects produced identical compiler SHA-256 `71e30ba2866a098ef29b68e8aba88dcae7eb2543c99a26fb64f84c7d1e25c135`. The retained baseline compiler was `e11db884390c1fc725124d53ddbb4fd339babfbfba30734c287b64b7104c9abb`. See the [test application instructions](../scaffolding/tests/webgpu/README.md#indexed-tower-vertex-and-flat-rgb-fragment). With the archived command files copied into `.work`, the host used these entry points.
+
+```sh
+source .work/env
+bash playground/scripts/build_linux_x64.sh "$PWD/.work/final"
+source .work/build-env
+make -C .work/stock -f "$rules" pair caller.wasm
+bash .work/variants.sh
+bash .work/controls.sh
+bash .work/native.sh
+bash .work/web.sh
+bash .work/adjacent.sh
+make -C .work/legacy-color -f "$PWD/scaffolding/examples/shader_package/color/Makefile" all wgsl vulkan check-native
+node --test playground/tests/shader-grid.test.mjs playground/tests/webgpu-resident-handles.test.mjs
+```
+
+**Device results.** Vulkan selected physical device 0, queue family 0, NVIDIA GeForce RTX 3070 discrete GPU, UUID `8f08ad2e1f6acbf5aa78c93c1d182e93`, driver 615.71.09. Chromium 159.0.8154.6 selected hardware Dawn Vulkan, NVIDIA Ampere device `0x2484`, fallback false. Its reported inter-stage variable limit was 16 and maxBufferSize was 268435456. The private Debian Vulkan loader needed GLVND/EGL to discover the NVIDIA ICD. The first initialization returned error -9. The recorded headless browser run used the matching hardware after the X display was unavailable.
+
+For every triangle all four RGBA8 pixels equalled the table entry. The native fence signaled and Khronos validation reported zero warnings/errors on each completed render. The mapped 20-byte indirect record matched on both devices after submission. Browser observations checked the module sources and `vs`/`fs` entries on pipeline creation. Vulkan checked both owned modules and their `main` entries, saved each bound range and compared it against the corresponding validated SPIR-V. Entry receipts identify `indexed_vertex` and `indexed_fragment`. Disassembly and checked WGSL show three floats, flat interpolation, and location 0 or 3 on both ends.
+
+| Indices and base | Effective vertices | Stock, location 0 or 3 | Blue reads red, location 3 |
+| --- | --- | --- | --- |
+| 3, 7, 8 with −3 | 0, 4, 5 | `ff000040` | `ff00ff40` |
+| 7, 8, 3 with −3 | 4, 5, 0 | `00ff0040` | `00ff0040` |
+| 3, 7, 8 with +65533 | 65536, 65540, 65541 | `00ff0040` | `00ff0040` |
+
+The first two rows present red/green/green and green/green/red to the rasterizer. Independently compiled WGSL and GLSL pipelines confirmed the first provoking vertex on each API. The high index would select red if truncated to 16 bits. Raw argument bytes were `030000000100000000000000fdffffff00000000` at −3 and `030000000100000000000000fdff000000000000` at +65533. The browser performed 18 draws including its reference pairs, and Vulkan performed 12 including its stock reference. Each API rejected unequal locations. Editing only the fragment preserved both relocated vertex files and manifests byte for byte.
+
+**Rejection and existing behavior.** Unknown input field, wrong input scalar, wrong nominal output, missing alpha and attempted input write each failed through the standalone and ordinary application builds for both targets. A grouped Make rule originally removed an accepted peer receipt on failure. Marking its checked outputs precious fixed that regression. Rejection and restoration preserved the accepted binaries, depfiles, modules and receipts. Foundation reparse emitted identical fragment bytes and manifests for both targets. All ten package tests and seven browser host tests passed. All 16 files in the independent water-array, history-LUT, workgroup tile and indexed vertex comparison matched the retained producer. The four-resource PR 113 reference kept its ten stock caller runs, including the nonzero argument offset, high index and abandonment controls. All three legacy native color formats still matched their CPU oracle.
+
+On private copies, touching only the Vulkan loader, atomic library, startup object, native runtime or Wasm runtime rebuilt the corresponding executable once, preserved its bytes and left the other application clean. The next Make invocation was clean in all five cases. Four-worker ASan and TSan builds exercised the production allocator and worker transport, the fragment emitter and linked stage installation. Both instruments reproduced the two standalone shader outputs and both whole applications. ASan completed on the first attempts. TSan completed on iterations 30/3 for WGSL/SPIR-V and 17/3 for Wasm/ELF after address-space startup failures, including two processes that exited before diagnostics. The instrumenter exposes address and thread modes. UBSan and sanitizer instrumentation of the device drivers remain unverified.
+
+**Compiler cost.** Linux x86-64 i7-11700KF, eight cores and sixteen threads, CPU affinity 2–5, cgroup quota 7.68 CPUs, memory limit 80060874752 bytes. On the isolated worker with both timing locks, the scripts alternated arms. Each cell gives median wall seconds, process CPU seconds and peak KiB across five fresh processes after one warm-up. Every measured output was checked.
+
+| Workload | 1 job, baseline | 1 job, candidate | 4 jobs, baseline | 4 jobs, candidate |
+| --- | --- | --- | --- | --- |
+| Unchanged vertex WGSL | 0.32 / 0.31 / 77916 | 0.32 / 0.32 / 77732 | 0.35 / 0.34 / 82428 | 0.34 / 0.34 / 84236 |
+| Unchanged columns WGSL | 0.32 / 0.32 / 78600 | 0.32 / 0.31 / 78564 | 0.34 / 0.34 / 82640 | 0.34 / 0.35 / 84820 |
+| New RGB fragment WGSL | unavailable | 0.32 / 0.31 / 78424 | unavailable | 0.34 / 0.34 / 83892 |
+| Application-only Wasm rebuild | 0.52 / 0.51 / 114592 | 0.67 / 0.66 / 116368 | 0.53 / 0.56 / 120312 | 0.69 / 0.72 / 122352 |
+
+The old application compilation read two already-generated inputs at `12e248cc`. The direct request additionally checks, lowers and embeds both imported stages on each compilation. Its Wasm image occupied 6587 bytes against 7037 bytes before. Each linked package retains one eight-byte header and its shader span for the application lifetime. The compiler releases temporary packaging buffers after backend installation. These samples cover compilation. Hardware qualification used readback without a timing claim.
+
+The assignment evidence archive is 4042715 bytes, SHA-256 `45e74b784e7bb567cd3cff921bb2ca0eb7b5fb938f2c0400d037aac3b60e2b74`. It includes the source bundle, compiler kit, retained input, raw images and command buffers, actual pipeline inputs, browser JSON, negative cases, diagnostics, instrumentation, command files and samples. The full inner checksum manifest verified before handoff. At sealing, the public receipt still served `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90`, archive SHA-256 `93b341039b3f701c9e3acb82ffd7f37b17d5b8277ddc7fd8f5b05696e74731d2`. Direct Jenkins API access from host 4 returned HTTP 401. The assignment helper supplies a separate Git main receipt. Site delivery belongs to the scheduled Jenkins build and the separate release job.
