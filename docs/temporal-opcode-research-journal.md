@@ -189708,3 +189708,71 @@ Main 5fb96e46 had no posted commit statuses at this check. The worker
 returned the source, packages, original supplemental packet and checked
 outputs through the assignment evidence path. Site publication remains
 with the normal successful Jenkins main build.
+
+### Main integration of the checked history, volume and workgroup profiles
+
+Host 11 tested the combined compiler and editable Playground at
+`ac7fbc033a7e234e0cebea2a4681f86b115415e5` on main `41c68f74`.
+Integration `e562b10ce6e672c69973f16f0d03f8f181cfa84c` preserves that
+qualification head, the original PR histories and public main `9e74ffbf`.
+The compiler, host, libraries, editable recipe sources, packaging scripts
+and four fixtures compared equal across the qualification and integration
+commits. The release distributions retain their original build identities.
+
+| PR | Original reviewed head | Qualification on host 11 |
+| --- | --- | --- |
+| 50 | `0f1eda6f0db48a2a5c9f53cb3916b41c025ce294` | Restored the six history fixture files absent from the flattened composition. Both Vulkan fences signaled. The independent and generated WebGPU programs checked eight pixels each. The wrong view failed at binding 4. |
+| 79 | `214ca2d1468067884a4c3c3fd96e293c0341854e` | Twelve WebGPU attachment and filtering cases matched the Vulkan captures and CPU checks, including the coordinate, binding and alpha edits. |
+| 100 | `4446722947670b21375356964177fd3e705eea97` | Forty WebGPU draws covered both history parities. The restored fragment reproduced its WGSL and SPIR-V release pins. The native and browser checks compared the scene, alternate color and remap control with the shipping Draw shader. |
+| 102 | `130846fb422cc8867c8b6466fddb3a5b96ae9712` | Nine accepted editor submissions each completed and matched all 1,804 bytes with both guards. The two divergent submissions were refused at tile/exchange.tower line 4 column 1 before GPU work. Both reactor routes recovered the edit and restored the original. |
+
+PR 79 is an ancestor of PR 100. The independently flattened texel-load
+history in 177c1c46 is traced back to PR 50. The combined emitter remains
+Git blob `6f9a9b4182568d21c9a691a43f2dbf5f33f9c692`. The Vulkan
+format-specific color entry and embed tool, the location-15 flat vertex,
+the staged DXIL validator and the newer compiler partition exports all
+survive the merge. The catalog includes the tile alongside main's
+symbol-selected word, perspective and bound-color projects. The editor
+harness retains the saved-archive and historical compute checks.
+
+Host 11 used Chromium 159.0.8154.6 and the physical GeForce RTX 4060 Ti,
+device 0x2805, Dawn Vulkan, NVIDIA 620.73.04. The public Draw pack and
+compact presentation shader matched the original release hashes. The
+262,144-byte LUT hashed to 614c7033034d8832e88022b6f9041adaf03aa6d15a2947b85101fc5d7c6f26b3.
+The installed and editor-built compiler generations reproduced the original
+and edited maps with SHA-256 e071a58043997d6d6eb295cd11e0fe243f7b0bfdea50245d07a6841f274f1b17
+and f201f07d900ba7f1edbe77987e323befa8c846df1289139723b9888ccf39f3d3.
+
+The initial parallel CMake/PRoot build stopped at runtime-trap. The clean
+documented `bash playground/scripts/build_linux_x64.sh OUTPUT` succeeded
+with the checked-in bootstrap, Debian LLVM 19 and four build lanes.
+The resulting driver SHA-256 was f7f81b8bb732394d2f269c90663e9b13e56d6adc0da8df27d94d4aa34f4be816.
+The first editable link exposed two removed backend frame-script exports
+in the old release recipe. The reconciled recipe follows the main source
+exports, including the float lowering, partition and checked declaration
+entries. All 25 units compiled and the three links verified. The installed
+and editor-rebuilt LLVM and cross hashes were 0220ae69bdbe222b48993146067a71ddd8eb8b66cc36096605e8a72216354b12
+and 5957246d85b65f34f02c540cee4a1e669a6f4ad9c4b6282382fa6bc9d8041c1a.
+The local site inventory hashed to 7685a16b96812350fa4f7bbf2fd4e6174b3a3d33d9f36de8cfd9d573333b8e5b.
+
+The history Makefile targets `check browser`, grading `build.sh` and
+`native.sh`, history_lut `build.sh`, `check_products.sh` and `native.sh`,
+and both browser `compare.mjs` commands exercised their respective fixtures.
+The combined colored Vulkan fixture reproduced the CPU bytes for linear
+RGBA8, sRGB RGBA8 and sRGB BGRA8. Both location-15 SPIR-V stages passed
+Vulkan 1.1 validation. Debian SPIRV-Tools 2023.1, SPIRV-Cross 1.3.239.0
+and DXC v1.8.2505.1 regenerated both signed D3D12 binaries and their
+manifests byte for byte. Nine Tower shader-package tests and eight focused
+Node cache and WebGPU receiver tests passed. The broader import-path audit
+reported an unresolved selected_provider import in the existing static Metal
+fixture. Hardware qualification here covers the NVIDIA Vulkan/WebGPU paths.
+
+For the editor path comparison, host 11 held both timing locks, with the
+Xeon E5-2676 v3 on CPUs 4–7 idle at preflight. One process ran at a time.
+Two processes per arm issued seven checked requests each from identical
+source, with matching WGSL. Median warm wall times for the prior review
+compiler and combined compiler were 5.84/5.62 ms for the small shader and
+25.30/23.50 ms for the 100-statement shader. Median warm CPU times were
+8.99/7.50 and 53.33/52.55 ms. Maximum process RSS was 176716/176756 KiB
+and 184124/184004 KiB respectively. The editor stage API handles one request
+at a time. These samples exclude device time.
