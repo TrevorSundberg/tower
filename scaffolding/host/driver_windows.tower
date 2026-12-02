@@ -6,6 +6,7 @@ import .library.vector;
 import driver_support;
 import driver_windows_arguments;
 import driver_map_windows;
+import driver_input_windows;
 
 // x64/ARM64 Windows CRT and kernel32 ABI. These are ordinary host effects.
 extern fn _write(fd: i32, data: u8*, length: u32): i32;
@@ -13,9 +14,32 @@ extern fn _write(fd: i32, data: u8*, length: u32): i32;
 extern fn _spawnvp(mode: i32, executable: u8*, argv: u8**): i64;
 
 extern fn _errno(): i32*;
-// The shader driver currently admits Linux hosts only.
+// Directory locking is used by the Linux package publisher.
 export fn driver_platform_lock_directory(path: u8*, wait: bool): void* { return null; }
-export fn driver_platform_spirv_distinct(source: u8*, output: u8*): bool { return false; }
+// FILE_ID_INFO follows reparse points and identifies hard links on one volume.
+struct DriverFileId { volume: u64; id: u64[2]; }
+fn driver_windows_file_id(path: u8*, id: DriverFileId*): bool {
+    var share_read_write_delete: u32 = 7;
+    var open_existing: u32 = 3;
+    var file_id_info: u32 = 18;
+    var file = CreateFileA(path, 0, share_read_write_delete, null, open_existing, 0, null);
+    if bits(i64, file) == -1 { return false; }
+    defer CloseHandle(file);
+    return GetFileInformationByHandleEx(file, file_id_info, bits(void*, id), convert(u32, sizeof(DriverFileId))) != 0;
+}
+
+export fn driver_platform_spirv_distinct(source: u8*, output: u8*): bool {
+    var left: DriverFileId; var right: DriverFileId;
+    return driver_windows_file_id(source, &left) && driver_windows_file_id(output, &right)
+        && (left.volume != right.volume || left.id[0] != right.id[0] || left.id[1] != right.id[1]);
+}
+
+extern fn MoveFileExA(source: u8*, output: u8*, flags: u32): i32;
+
+export fn driver_platform_replace(source: u8*, output: u8*): bool {
+    var replace_existing: u32 = 1;
+    return MoveFileExA(source, output, replace_existing) != 0;
+}
 
 extern fn QueryPerformanceCounter(value: i64*): i32;
 
@@ -132,6 +156,10 @@ export fn driver_platform_temporary(out: ByteBuffer*): bool {
 }
 
 export fn driver_platform_run(argv: u8**): i32 {
+    return driver_platform_run_status(argv) == 0 ? 0 : 1;
+}
+
+export fn driver_platform_run_status(argv: u8**): i32 {
     var quoted: DriverArguments;
     driver_arguments_init(&quoted);
     var i: usize = 0;
@@ -157,8 +185,10 @@ export fn driver_platform_run(argv: u8**): i32 {
                 driver_error("Cannot execute tool: ", strerror(*error));
             }
         }
-        if code == 0 {
-            result = 0;
+        else {
+            // _spawnvp widens a Windows DWORD exit code to intptr_t.
+            var status_mask: u64 = 4294967295;
+            result = bits(i32, convert(u32, bits(u64, code) & status_mask));
         }
     } else {
         driver_error("Unable to allocate tool arguments", "");
@@ -167,11 +197,42 @@ export fn driver_platform_run(argv: u8**): i32 {
     return result;
 }
 
+// The shader-only Windows entry supplies the full path of each adjacent .exe.
+export fn driver_platform_run_with_input(argv: u8**, inputs: DriverArguments*): i32 {
+    var status = driver_platform_run_status(argv);
+    if status == 0 && inputs != null {
+        driver_argument(inputs, "", argv[0]);
+        if inputs.ok {
+            var path = inputs.values.data[inputs.values.length - 1];
+            for (var i: usize = 0; path[i] != 0; i++) {
+                if driver_platform_separator(path[i]) { path[i] = *"/"; }
+            }
+        }
+    }
+    return status;
+}
+
 export fn driver_platform_test_stdout(argv: u8**, file: void*): i32 {
     driver_error("Native test linkage requires a Linux GNU host", "");
     return 1;
 }
 
-// The Vulkan command is admitted only on Linux.
-export fn driver_platform_temporary_beside(path: u8*, out: ByteBuffer*): bool { return false; }
-export fn driver_platform_run_status(argv: u8**): i32 { return driver_platform_run(argv); }
+extern fn driver_platform_absolute(path: u8*, out: ByteBuffer*): bool;
+
+export fn driver_platform_temporary_beside(path: u8*, out: ByteBuffer*): bool {
+    var directory: ByteBuffer = default;
+    defer bytes_dispose(&directory);
+    if !driver_platform_absolute(path, &directory) { return false; }
+    while directory.length > 0 && !driver_platform_separator(directory.data[directory.length - 1]) {
+        directory.length--;
+    }
+    // GetTempFileName creates the file when unique is zero. Keep the separator
+    // for drive roots and fail on paths exceeding this API's MAX_PATH contract.
+    var max_path: usize = 260;
+    var first = directory.data[directory.length];
+    var prefix = first == *"T" || first == *"t" ? "out" : "twr";
+    if directory.length == 0 || !host_text_terminate(&directory) || !bytes_reserve(out, max_path + 1)
+        || GetTempFileNameA(directory.data, prefix, 0, out.data) == 0 { return false; }
+    out.length = strlen(out.data);
+    return true;
+}

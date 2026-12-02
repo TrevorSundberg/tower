@@ -1,0 +1,80 @@
+import tower;
+import library.bytes_types;
+import library.bytes_interface;
+import library.sha256;
+
+extern fn driver_read_file(path: u8*, bytes: ByteBuffer*): bool;
+extern fn driver_write_file(path: u8*, data: u8*, length: usize): bool;
+extern fn strlen(text: u8*): usize;
+extern fn puts(text: u8*): i32;
+extern fn strcmp(left: u8*, right: u8*): i32;
+extern fn strstr(text: u8*, needle: u8*): u8*;
+
+fn pinned(path: u8*, hash: u8*): bool {
+    var bytes: ByteBuffer = default;
+    defer bytes_dispose(&bytes);
+    var state: Sha256; sha256_init(&state);
+    if !driver_read_file(path, &bytes) || !sha256_update(&state, bytes.data, bytes.length) { puts(path); return false; }
+    var digest = sha256_finish(&state);
+    var hex: u8[65]; sha256_hex(&digest, &hex[0]);
+    puts(path); puts(&hex[0]);
+    return strcmp(hash, &hex[0]) == 0;
+}
+
+fn diagnostic(path: u8*, text: u8*): bool {
+    var bytes: ByteBuffer = default;
+    defer bytes_dispose(&bytes);
+    if !driver_read_file(path, &bytes) { puts(path); return false; }
+    puts(bytes.data);
+    return strstr(bytes.data, text) != null;
+}
+
+// Derive both controls from the qualified source. Change just the divisor byte.
+fn fire_edits(): bool {
+    if !pinned("fire input.tower", "12dd335eed267d052c25bc089d3ea94baeee51a12dc42e783bd1d42db6574dee")
+        || !pinned("fire output.spv", "3b2226646a29a0ca74a598d969d305fa676844d036ca675a34f06470399492cc") { return false; }
+    var source: ByteBuffer = default;
+    defer bytes_dispose(&source);
+    if !driver_read_file("fire input.tower", &source) { return false; }
+    var term = strstr(source.data, "instance % 4");
+    if term == null { return false; }
+    var divisor = term + strlen("instance % ");
+    copy(divisor, "2", 1);
+    if !driver_write_file("fire edited.tower", source.data, source.length)
+        || !pinned("fire edited.tower", "d640cb80b2fc99b8ffe5e2cb097ed2fd827d2fc0625d82da60b8ea428d563513") { return false; }
+    copy(divisor, "0", 1);
+    return driver_write_file("fire unsupported.tower", source.data, source.length);
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var vertex = "d16fd4ee99021bf9a7736a23d292b445835dbed685179200bd17c50c884c8426";
+    var fragment = "26516043f953825a25143686d504dd24e1a84e846143c1bec7efa9c9f67310e0";
+    var edited = "758603218890db14594b72789381c03a16bf765aedbc86be12de7ddcf1ae71e9";
+    if argc != 2 { return 1; }
+    if strcmp(argv[1], "fire-edits") == 0 { return fire_edits() ? 0 : 1; }
+    if strcmp(argv[1], "fire-edited") == 0 {
+        return pinned("fire output.spv", "77473a228a327e976c9da7dd18b884ddfb0134637d7d47a87f0c1c61f58b7ba1") ? 0 : 1;
+    }
+    if strcmp(argv[1], "fire-refused") == 0 {
+        return diagnostic("fire refusal.log", "nonzero u32 literal divisor") ? 0 : 1;
+    }
+    if strcmp(argv[1], "edit") == 0 {
+        if !pinned("vertex output.spv", vertex) || !pinned("fragment output.spv", fragment) { return 1; }
+        var source: ByteBuffer = default;
+        defer bytes_dispose(&source);
+        if !driver_read_file("fragment input.tower", &source) { return 1; }
+        var constant = strstr(source.data, "5942056");
+        if constant == null { puts("Expected fragment color constant"); return 1; }
+        copy(constant, "5942057", strlen("5942057"));
+        return driver_write_file("edited.tower", source.data, source.length) ? 0 : 1;
+    }
+    if strcmp(argv[1], "verify") != 0 { return 1; }
+    return pinned("fragment output.spv", edited)
+        && pinned("vertex output.spv", vertex)
+        && pinned("root_alias.tower", "013905f0db644196a092d3ba774215da7b32f4a40e4bcf1cdf5716587fa7da46")
+        && pinned("import_alias.tower", "7659ef714b89a7ff1c5c310418af84b1b3ddfaa9bde2bd3105648388034353e7")
+        && diagnostic("root_alias.tower.log", "over a compiler input")
+        && diagnostic("import_alias.tower.log", "over a compiler input")
+        && diagnostic("invalid.log", "missing_shader_module")
+        && diagnostic("validator.log", "spirv-val failed for") ? 0 : 1;
+}

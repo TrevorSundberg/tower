@@ -1,0 +1,68 @@
+import tower;
+import host.driver_files;
+import library.bytes;
+
+extern fn exit(code: i32): void;
+extern fn puts(message: u8*): i32;
+
+// SPIR-V 1.x instruction headers and EXT_transform_feedback decorations.
+// This observer accepts one validated vertex entry with Position and location 15.
+var OpEntryPoint: u32 = 15;
+var OpExecutionMode: u32 = 16;
+var OpCapability: u32 = 17;
+var OpDecorate: u32 = 71;
+var ShaderCapability: u32 = 1;
+var FeedbackCapability: u32 = 53;
+var XfbMode: u32 = 11;
+var VertexModel: u32 = 0;
+var BuiltInDecoration: u32 = 11;
+var PositionBuiltIn: u32 = 0;
+var LocationDecoration: u32 = 30;
+var OffsetDecoration: u32 = 35;
+var BufferDecoration: u32 = 36;
+var StrideDecoration: u32 = 37;
+var FlatLocation: u32 = 15;
+var HeaderWords: usize = 5;
+var OpcodeWidth: u32 = 16;
+
+fn observe(): bool {
+    var input: ByteBuffer = default;
+    var output: ByteBuffer = default;
+    defer bytes_dispose(&input); defer bytes_dispose(&output);
+    if !driver_read_file("vertex.spv", &input) || input.length % sizeof(u32) != 0 { return false; }
+    var words = bits(u32*, input.data);
+    var count = input.length / sizeof(u32);
+    if count < HeaderWords || !bytes_append(&output, input.data, HeaderWords * sizeof(u32)) { return false; }
+    var entries: usize = 0;
+    var clips: usize = 0;
+    var slots: usize = 0;
+    for (var at = HeaderWords; at < count;) {
+        var inst = words + at;
+        var length = convert(usize, inst[0] >> OpcodeWidth);
+        if length == 0 || length > count - at || !bytes_append(&output, bits(u8*, inst), length * sizeof(u32)) { return false; }
+        var op = inst[0] & ((1 << OpcodeWidth) - 1);
+        if op == OpCapability && length == 2 && inst[1] == ShaderCapability {
+            var capability: u32[2] = {(2 << OpcodeWidth) | OpCapability, FeedbackCapability};
+            if !bytes_append(&output, bits(u8*, &capability), sizeof(decltype(capability))) { return false; }
+        }
+        if op == OpEntryPoint && length >= 4 && inst[1] == VertexModel {
+            entries++;
+            var mode: u32[3] = {(3 << OpcodeWidth) | OpExecutionMode, inst[2], XfbMode};
+            if !bytes_append(&output, bits(u8*, &mode), sizeof(decltype(mode))) { return false; }
+        }
+        if op == OpDecorate && length == 4 {
+            var clip = inst[2] == BuiltInDecoration && inst[3] == PositionBuiltIn;
+            var slot = inst[2] == LocationDecoration && inst[3] == FlatLocation;
+            if clip || slot {
+                if clip { clips++; } else { slots++; }
+                var header = inst[0];
+                var fields: u32[12] = {header, inst[1], BufferDecoration, 0,
+                    header, inst[1], StrideDecoration, 20, header, inst[1], OffsetDecoration, clip ? 0 : 16};
+                if !bytes_append(&output, bits(u8*, &fields), sizeof(decltype(fields))) { return false; }
+            }
+        }
+        at += length;
+    }
+    return entries == 1 && clips == 1 && slots == 1 && driver_write_file("feedback.spv", output.data, output.length);
+}
+if !observe() { puts("Expected one vertex entry, Position and location 15 in vertex.spv"); exit(1); }

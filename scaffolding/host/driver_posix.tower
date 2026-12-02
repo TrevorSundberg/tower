@@ -188,6 +188,10 @@ export fn driver_platform_run(argv: u8**): i32 {
 }
 
 export fn driver_platform_run_status(argv: u8**): i32 {
+    return driver_platform_run_with_input(argv, null);
+}
+
+export fn driver_platform_run_with_input(argv: u8**, inputs: DriverArguments*): i32 {
     var executable: ByteBuffer = default;
     var result: i32 = 1;
     if driver_find_tool(&executable, argv[0]) {
@@ -195,9 +199,13 @@ export fn driver_platform_run_status(argv: u8**): i32 {
         argv[0] = executable.data;
         result = driver_posix_execute(executable.data, argv);
         argv[0] = original;
+        if result == 0 && inputs != null { driver_argument(inputs, "", executable.data); }
     } else {
         driver_error("Cannot find tool: ", argv[0]);
     }
     bytes_dispose(&executable);
     return result;
 }
+
+extern fn rename(source: u8*, output: u8*): i32;
+export fn driver_platform_replace(source: u8*, output: u8*): bool { return rename(source, output) == 0; }
