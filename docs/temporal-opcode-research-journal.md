@@ -182670,3 +182670,47 @@ a 128-byte view starting at byte 256 and independent words at absolute
 byte 124 and an output change on the same pipeline only for the selected
 word. The integer and control-flow matrix records compile outcomes at the
 returned driver. Draw owns full presentation and island validation.
+
+**Returned compiler and ABI.** Tower source `32e08d363e784d6015256cd20a68b91befd5935e` builds the Linux x64 compiler with `bash playground/scripts/build_linux_x64.sh "$out/compiler"` from the checked-in bootstrap. Its SHA-256 is `a489413e09be009191c16c26e8cf5b05f39dcabddce8ffccd8063c5ca7abf00a`. The addendum uses the PR 100 baseline at `4446722947670b21375356964177fd3e705eea97`, the bias implementation at `217c486ca5380b538277cb97bc065b0662a46d4b` and the Draw shipping fragment at `06ea8951355614a640dbd156e695d18447255e31`. The review topic supplied the checklist at `b5ce3fb311cf0680d148e8273e9460da80b2d997`, the typed application read at `95958da560e1f2412e952cba579a43f390dc9f80` and the Intel offset control at `a0401cea6ab16f6ad0c6a45d4d4e05e076c96ff0`. The three preceding entries retain those receipts. [Review journal](https://github.com/TrevorSundberg/tower/blob/a0401cea6ab16f6ad0c6a45d4d4e05e076c96ff0/docs/temporal-opcode-research-journal.md#draw-presentation-flags-and-fragment-compiler-coverage)
+
+The fragment imports `camera_frame` and `library.graphics.uniform_block`. The parameter is `frame: CameraFrame*`, bound by `[uniform_binding(0, 30)]` on `present`. The five member offsets are 0, 64, 80, 96 and 112. Both outputs declare a 128-byte uniform, volume 0/298, filtering sampler 0/806 and read-only RGBA16Float history 1/4. The typed read `frame.info[3]` selects byte 124. WGSL emits an unsigned lane read, `uniform_data.m4[0][3]`. Vulkan SPIR-V emits an unsigned uniform access chain with indices 4, 0, 3 and an unsigned load. The consumer uses an unsigned ordered comparison. The WGSL SHA-256 is `bb3c3406b0b102ac63df069fabca372bba6945da35168a37a0b83ad9741d23dd`, SPIR-V is `19d7e6cd1f2b617e7a1a0e14f16cef2e0661a91599fd8b6dad0a9713037e926a` and CPU Wasm is `70d8c427af94a71dc03a4636138e50aa3a87dae4d98e57ce31a6d4cf78fb9736`. The compiler derives the record member, element type, slot and lane from the checked source. [Full signature, layout and commands for both targets](../scaffolding/examples/shader_package/history_lut/README.md#camera-frame-word)
+
+**Observed flag discriminator.** On host 12, Chrome 159.0.8154.6 selected the physical NVIDIA GeForce RTX 4070 Ti (0x2782), Dawn Vulkan, driver 595.99.02. The generated camera fragment and the unedited compact shipping WGSL used the same device, LUT, histories and 128-byte binding at offset 256. Absolute 124 held the decoy `0xe0047654`. Updating only absolute 376 from `0x00001234` to `0xf0045678` preserved every pixel. Changing only absolute 380 selected each expected branch. The CPU Wasm reader returned the full unsigned values below on every update. The candidate uses the diagnostic predicate `flags >= 0x80040000`. These inputs separately exercise both raw bits of the shipping mask while keeping the HUD disabled on graded inputs.
+
+| Step | Word at absolute 380 | Observed on both fragments |
+| --- | --- | --- |
+| Initial and neighbor-only write | `0x000104d2` | Identical graded pixels |
+| Change flags | `0x80040000` | Clamped history |
+| Subtract one | `0x8003ffff` | Original graded pixels |
+| Set the other raw bit | `0x900104d2` | Clamped history |
+| Restore flags | `0x000104d2` | Original graded pixels |
+
+All 48 candidate readbacks matched their independent control byte for byte across both history parities, nearest/linear sampling and float/sRGB attachments. The raw float texel `[-0.5, 0.25, 2, 8156]` stored `[0, 0.25, 1, 1]`. Each of the four pipeline objects served all six steps. Uniform readback matched the complete 512-byte host mirror, including both guards, and the deliberately mismatched history binding produced a validation error. Every recorded pixel followed queue completion and a mapped copy. The new camera SPIR-V modules received static Vulkan 1.1 validation. Native Vulkan device receipts from the original assignment cover the bias and relocated-binding modules. [Device comparison](../scaffolding/examples/shader_package/history_lut/compare_camera.mjs)
+
+**Fragment authoring probes at this compiler pin.** Each minimal source passed the Tower frontend and produced canonical Foundation. Fourteen sources went through the ordinary target-selected driver individually. The three accepted sources produced modules for both targets. All three passed Vulkan 1.1 validation and all three WGSL modules passed Dawn compilation and render pipeline creation. Recompiling the camera's canonical Foundation with four jobs reproduced the one-job modules and manifests byte for byte. Every rejection below returned exit 1 during shader emission. [Exact inputs and commands](../scaffolding/examples/shader_package/history_lut/camera_probes.sh)
+
+| Checked operation | WGSL | Vulkan SPIR-V |
+| --- | --- | --- |
+| Literal `frame.info[3]`, unsigned `>=`; literal f32 `frame.vp[7]` in a second 16-byte slot; nested returning ordered u32 comparisons | Accepted all three probes | Accepted all three probes |
+| Open `if` arm | Arm must return a color | Same |
+| Raw mask `(flags & 0x10040000) != 0` | Unsupported integer binary operator | Reports `&` |
+| Bare `!=` or `==` | Requires an ordered comparison of u32 operands | Same |
+| `flags / 10`, `flags / y`, `flags % 10` | Unsupported integer binary operator | Reports `/`, `/`, `%` |
+| Variable-count logical right shift, bitwise AND | Unsupported integer binary operator | Reports `&` for both. The canonical variable shift masks the count first |
+| Runtime `glyphs[x]` after `x < 13`, initialized read-only 13-word table | Unsupported Foundation expression | Same |
+| Runtime uniform subscript `frame.info[x]` | Requires an in-range literal index | Same |
+
+The projectors do not identify a source operator in the WGSL binary diagnostic. Vulkan reports just the operator, including the mask introduced by the variable-shift lowering. Draw owns the full raw-mask/HUD body and island device checks under `cba16416`. These compile results identify the operations that still block that body.
+
+**Regression and instrumentation.** The previous bias, swapped-fields and relocated-binding SPIR-V, WGSL and manifests reproduced exactly. The new browser harness also replayed the original three-resource and bias modes on hardware. The resulting comparisons matched their retained receipts. The original borrowed parity/resize and native Vulkan readbacks remain in the assignment packet. Eight Tower shader package tests and six Node runtime tests passed. Four-job AddressSanitizer and ThreadSanitizer compilers produced the exact release WGSL and SPIR-V bytes and manifests. The LLVM optimizer inlined the field reader into `compute_expression`. The instrumentation inventory follows the reader's diagnostic into that function and records instrumented memory accesses there, together with the linked allocator and worker transport. The Vulkan TSan invocation passed on attempt five following three mapping failures and one signal 11 without a report. WGSL TSan and both ASan invocations passed on the first attempt. Source-level UBSan and browser-driver sanitization remain uncovered.
+
+**Compiler cost.** Measurements ran after the camera pixel check with both host timing locks held on the idle Ryzen 5 5600X (6 cores, 12 threads). One warm-up preceded four warm WGSL compilations per arm and worker count. Before/after ordering alternated and each output passed a byte comparison. The table gives median wall, user and system seconds and maximum process RSS in KiB. GPU timing for the earlier bias fixture remains in its own entry.
+
+| Input and compiler | Jobs | Wall | User | System | Peak RSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Bias, previous | 1 | .3439 | .3119 | .0325 | 77792 |
+| Bias, returned | 1 | .3478 | .3132 | .0335 | 78076 |
+| Camera, returned | 1 | .3447 | .3045 | .0390 | 77672 |
+| Bias, previous | 4 | .3686 | .3388 | .0417 | 85068 |
+| Bias, returned | 4 | .3678 | .3381 | .0421 | 85568 |
+| Camera, returned | 4 | .3670 | .3374 | .0432 | 84564 |

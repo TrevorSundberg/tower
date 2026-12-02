@@ -157,7 +157,7 @@ shipping frame. The final field starts at byte 112. The read
 The following imports and declaration are from `camera_present.tower`. Its
 body loads the history, reads `var flags = frame.info[3];`, and compares
 the word to an unsigned diagnostic threshold. Draw's shipping mask and
-HUD have the separate compile results recorded below.
+HUD operations have separate compile results in the project journal.
 
 ```tower
 import tower;
@@ -199,7 +199,7 @@ the served site directory prepared above. Copy the verified PR 100
 Capture `await (await import('/webgpu.mjs')).capture('camera')` as
 `camera.json`, then run `node "$f/compare_camera.mjs" camera.json`.
 Both the generated fragment and the independent shipping fragment use
-[256,384) on the same GPUDevice. The signed-range and adjacent-word
+[256,384) on the same GPUDevice. The unsigned threshold and adjacent-word
 discriminators exercise the selected word at 380 across four-byte writes.
 See the project journal for all probe outcomes, CPU and device evidence,
 and the two Draw reference receipts.
