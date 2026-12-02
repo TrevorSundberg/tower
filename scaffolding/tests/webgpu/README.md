@@ -43,3 +43,50 @@ Append `measure` to the observer command and use a separate results directory.
 Both arms draw the same two packets, attempt the same rejected replacement,
 and undergo the same mapping, screenshot and ownership checks. Sample zero
 warms the browser. Samples one through six alternate order on one idle GPU.
+
+## Indexed Tower vertex and flat RGB fragment
+
+The package build resolves the imported declarations in `select_vertex.tower`
+and `select_fragment.tower`. A vertex taking a full-width `u32` index writes
+clip XYZW and flat RGB. The fragment takes a pointer to a record with three
+`f32` fields named `r`, `g`, and `b` and writes a nominal `FragmentColor`.
+Apply the same `[flat_location(n)]` to the two declarations. The compiled
+receipt carries the location into the application's memory shader descriptor.
+The browser entries are `vs` and `fs`, and both Vulkan entries are `main`.
+
+With LLVM 19, GNU Make, SPIRV-Tools, a Vulkan loader, and the Khronos
+validation layer installed, run from the checkout root:
+
+```sh
+out=$(mktemp -d)
+bash playground/scripts/build_linux_x64.sh "$out/compiler"
+export TOWERC="$out/compiler/towerc" SDK=/usr SYSROOT=/ CC=clang-19
+rules="$PWD/scaffolding/tests/webgpu/Makefile"
+mkdir "$out/stock"
+make -C "$out/stock" -f "$rules" pair caller.wasm
+(cd "$out/stock" && ./native_pair && od -An -tx1 device.rgba)
+```
+
+The fenced image contains four copies of `ff 00 00 40`. The 20-byte
+`device.args` file is the GPU copy of the indexed draw record. `ROTATE=1`
+rotates the first vertex and `HIGH=1` raises its effective index to 65536.
+Each produces four copies of `00 ff 00 40`. Compare `bound_vertex.spv`
+and `bound_fragment.spv` with the corresponding compiled packages.
+
+For the relocation and edit, copy the two selectors and both
+`indexed_*.tower` stages to a private shader directory. Set both locations
+to 3, then build with `shader_dir=/absolute/path/to/shaders`. Change
+`color.b = input.b` to `color.b = input.r` in the fragment alone. The
+negative-base draw then gives `ff 00 ff 40`. A differing location rejects
+the pipeline. A bad field name rejects the source and preserves the previous
+stage bytes, manifests and application.
+
+In a loopback document, serve the two WGSL artifacts and `pair.wasm` under
+each variant's URL. Keep the checkout-relative paths to
+`check_flat_pair.mjs`, `flat_reference.wgsl`, `caller_indexed.wgsl`, and the
+Playground graphics imports. Run `checkFlatPair('/stock',
+'/relocated/vertex.wgsl', false)`, reverse the paths for the relocated pair,
+and use `checkFlatPair('/edit', '/stock/vertex.wgsl', true)` for the edit.
+The function compares all four mapped pixels and all indirect words after
+completion and verifies both module inputs at pipeline creation. The separate
+`checkCallerIndexed` still uses the resource-consuming fragment.
