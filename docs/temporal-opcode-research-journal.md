@@ -190284,16 +190284,27 @@ streams, checked pixels, a source edit and a rejected incompatible stage.
 This entry records source inspection and the queued implementation.
 It changes documentation only.
 
-The owner's proposed call site uses an ordinary module import. In this
-sketch, `my_vertex_shader.tower` exports a function named
-`my_vertex_shader`, and `data` has the function's input type.
+The owner's preferred call site imports a single function named `vs` from
+`my_vertex_shader.tower`. Both expressions below bind to that declaration.
 
 ```tower
-import my_vertex_shader;
+import {vs} from my_vertex_shader;
 
-var shader = gpu_shader(frame, my_vertex_shader);
-var result = my_vertex_shader(&data);
+var shader = gpu_shader(frame, vs);
+var result = vs(&some_vertex_data);
 ```
+
+At `5cab39d808` the Linux x64 bootstrap
+(`022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`)
+accepted `import my_vertex_shader;` followed by an ordinary call to `vs`.
+With the same two-file input and `--emit llvm --jobs 1`, replacing that
+one line with the selective import above exited 1 at line 2, column 8:
+`Unexpected '{'. Expected Identifier, String or '.'.` The compiler
+manager received the request for general selective imports under receipt
+`3e04af24-766c-495d-b400-e592d373e467`. Rendering assignment
+`1868ccd6-b302-582a-a5d6-54a82f752247` owns adoption at the GPU call site.
+The previously proposed whole-module form remains useful for testing
+the GPU call while the selective-import syntax is pending.
 
 The first use requests the imported declaration for the graphics target.
 The second calls its CPU implementation. An application that only creates
