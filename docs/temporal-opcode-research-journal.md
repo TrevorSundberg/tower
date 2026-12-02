@@ -190254,6 +190254,36 @@ The four post-warmup single-worker fragment edits had median compilation-and-lin
 
 **Browser follow-up.** The manager joined PR 116 and PR 111 using the indexed compute code at `56f3d36beb74c383aba0152bfd202f8eb2a047d7` as their shared implementation base. A merge based only on public main duplicated the LLVM byte-accessor body. The resolved tree emits it once and preserves the Wasm import/export attributes for ordinary externs. The shared stage lowering selects the browser emitter and vertex Y convention for WebIDL and the SPIR-V assembler and validator for Linux Vulkan. Four Node shader-request and resident-handle checks passed. Clean compiler, application and device checks on the joined browser path remain with the follow-up assignment. The original PR 116 has rebase auto-merge enabled, with Jenkins pending and the hosted receipt still at `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90`. [PR 111](https://github.com/TrevorSundberg/tower/pull/111) · [PR 116](https://github.com/TrevorSundberg/tower/pull/116)
 
+### Public GPU shader module creation from imported declarations
+
+At main `24b848a38d3bf52262a37349ec9fcaec6aed5cfe`, the stock
+bound-color Playground program still declares a byte-copy callback for each
+stage. For the vertex, `bound_position.tower` selects `vertex.vertex` and
+declares `tower_shader_bound_vertex(output, capacity)`. The Playground
+provides the callback from the verified or freshly compiled WGSL. Capacity
+zero returns its length. A sufficient buffer receives the UTF-8 bytes.
+The local `imported_module` helper in
+`scaffolding/examples/playground_vertex_color/webgpu.tower` passes them
+to the WebGPU device obtained from the frame. Its callback performs no
+shader compilation or file I/O.
+
+The four-channel color example at `c1bba16d68` uses the same
+`color/stages.tower` imports for both targets. Its application build
+embeds WGSL in the Wasm image and SPIR-V in the Linux executable.
+`color/check_imports.sh` exercises a producer edit, a wrong-stage
+request and restoration across both builds. The public GPU library at
+this revision still declares `gpu_shader(frame, asset: u8*)` for named
+assets.
+
+Rendering assignment `1868ccd6-b302-582a-a5d6-54a82f752247` owns the
+public declaration-based call for the bound-color example. The requested
+application passes each imported stage to the GPU API. The compiler owns
+target selection and the stage dependency. The selected provider creates
+the module from memory. Acceptance includes the existing two vertex
+streams, checked pixels, a source edit and a rejected incompatible stage.
+This entry records source inspection and the queued implementation.
+It changes documentation only.
+
 ### Reconciliation of the native Vulkan requests
 
 At main candidate `87ac9fddf2d8c431641e5979969339183a0b3566` the original heads of PRs 38, 65, 67 and 116 are reachable. Reconstructing the merge of PRs 65 and 67 matched the already-landed tree `bfb774f4` in every file including the journal after selecting PR 65's scalar makefile. The combined tree retains PR 67's assembler fixture. PR 38 is a parent of both. PR 116 uses Rendering's `5c65cef9` composition with the current script-partition and stage-emitter signatures. Source checks on this batch covered all seven changed Tower files for merge markers, the shell recipe for syntax and both shader-emitter call sites. The original device receipts identify their own revisions. Full integrated compiler and device validation remains separate.
