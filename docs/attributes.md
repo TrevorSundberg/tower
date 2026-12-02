@@ -173,3 +173,12 @@ host implementation into the same object. Dependencies include the source
 closure, catalog, selected provider and shader tools. The module depfile
 tracks source files, including unselected declarations in those files.
 [Native application, build and readback](../scaffolding/examples/shader_compute/native_vulkan/README.md)
+
+An indexed Vulkan compute selector can return an exported `fn(u32*): void`.
+Import `library.graphics.indexed_word_artifact` and annotate the selector
+with `[indexed_word_artifact(storage(), linked_words_bytes)]`. The first
+argument is a known `IndexedWordStorage` value. The checked attribute holds
+its two u32 coordinates and the bound byte accessor. The indexed emitter
+uses those coordinates to decorate the storage buffer. The application
+can call the same layout function when it binds the buffer.
+[Indexed application and packet checks](../scaffolding/examples/shader_compute/indexed/README.md#run-the-indexed-application-with-resident-vulkan-code-on-linux)

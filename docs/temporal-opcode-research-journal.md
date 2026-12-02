@@ -181187,3 +181187,24 @@ Reproduce archive checks with `sha256sum --strict -c SHA256SUMS` at the inventor
 GitHub reported that PRs 65, 67, 72 and 73 could not be rebased automatically. On main `c42c6cf4`, Rendering integrated the two compute heads at `bfb774f4`. It kept the scalar application rule and retained the assembly input used by the indexed build. The emitter and native color heads combined cleanly at `14759eac`. Both integration refs are available in Tower and await qualification of their combined trees. The component tests belong to the original worker revisions. The physical Vulkan TSan run failed at a secondary-thread read of address `0x1048` in both baseline and candidate. A SwiftShader run separately reported a data race in the validation-layer fence-destruction path. On the indexed compute worker the matched 1.4.313 stack passed leak checking and the older 1.3.239 layer reported 4,144 leaked bytes. These findings remain scoped to their environments.
 
 The next Linux assignments on the existing queue are `f06b38a9-015c-57f2-a90b-684fae220e47` for ordinary source selection of indexed Vulkan compute, `1b8bb2a5-4e23-5338-ab14-a2bb0a9a8d06` for the combined driver/runtime and fence investigation, and `c9cac846-aba3-539c-a1ab-42f4db3c23cc` for editing a running script import in the ordinary Playground. At review the five component PRs had rebase auto-merge enabled. Jenkins queue items were 839, 837, 844, 845 and 846 respectively. The hosted revision was `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90` with archive SHA-256 `93b341039b3f701c9e3acb82ffd7f37b17d5b8277ddc7fd8f5b05696e74731d2`. This review used existing captures and did not measure runtime performance.
+
+### Ordinary indexed compute requests on Linux Vulkan
+
+Rendering assignment f06b38a9-015c-57f2-a90b-684fae220e47 starts from
+`019eeddaefe37b7e1d08011c57c302f872184944` on the integrated PR 65/67
+tree. Host 12 verified the two archive SHA-256 values recorded above
+and all 600 scalar and 216 indexed inventory entries. The indexed CPU
+packets are the 28-byte A and B files from eb059490. The independent
+e95ba12f copies and archived 644-byte modules cover both Draw coordinates.
+Acceptance requires the ordinary application entry to select an imported
+declaration, match those files through a physical module creation and
+fenced dispatch, track edits, and refuse an unsupported request before submit.
+
+The initial source build at 019eedda generated the indexed guest through
+sed and separately assembled the named stage. On RTX 4070 Ti / 595.99.02
+with the 1.4.335 SDK the baseline returned the A bytes and signaled the
+fence, but validation counted one warning during compute pipeline creation.
+The lower descriptor sets shared a layout destroyed on return from
+`counted_buffer_layout`. The implementation retains that handle with
+`CountedPipelines` until destruction. The first ordinary builds then
+matched both archived modules and all four packets with zero warnings.

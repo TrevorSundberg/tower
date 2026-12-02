@@ -53,6 +53,7 @@ library/graphics/vulkan/word_shader.tower
 library/graphics/webgpu/gpu_commands.tower
 library/graphics/webgpu/memory_shader.tower
 library/graphics/webgpu/raw_commands.tower
+library/graphics/indexed_word_artifact.tower
 library/graphics/word_grid.tower
 library/graphics/webgpu/raw_device.tower
 library/gzip.tower

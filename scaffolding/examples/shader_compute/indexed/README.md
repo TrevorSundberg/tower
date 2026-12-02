@@ -253,35 +253,37 @@ artifact caching remain open.
 
 ## Run the indexed application with resident Vulkan code on Linux
 
-On a Linux x86-64 Vulkan executor with Clang 19, GNU binutils, SPIRV-Tools,
-the Vulkan loader and the Khronos validation layer, run from the checkout root:
+Build the source compiler on Linux x86-64 with LLVM/Clang 19.1, GNU binutils,
+SPIRV-Tools, the Vulkan loader and the Khronos validation layer. From the
+checkout root run the following in a fresh build directory.
 
 ```bash
-set -eu
+./playground/scripts/build_linux_x64.sh
 rules=$PWD/scaffolding/examples/shader_compute/indexed/native/Makefile
-for layout in 3:23 1:7; do
-    out=$PWD/build/native-indexed/${layout/:/_}
-    mkdir -p "$out"
-    printf '%s\n' "$layout" > "$out/storage.layout"
-    make -C "$out" -j1 -f "$rules" check
-done
+out=$PWD/build/native-indexed
+mkdir -p "$out"
+make -C "$out" -j1 -f "$rules" check
 ```
 
-The build extracts the pinned 0323b8ae shader compiler. Set `SDK` to the
-prefix containing `bin/spirv-as` and `bin/spirv-val`, and `SYSROOT` for
-the build-time Tower packager if using a separate Linux toolchain.
-`TOWERC` and its adjacent runtime build the application. The shader request
-uses the existing `selected_words` selector and the same imported
-`words.scatter_words` declaration that produces the guest's CPU expectation.
-The compiler selects Vulkan for the `x86_64-pc-linux-gnu` shader package.
-The native guest targets `x86_64-unknown-linux-gnu`.
+The two application entries each return the imported `kernels.scatter_words`
+from a typed selector. Its `indexed_word_artifact` attribute supplies the
+bound accessor and the same `IndexedWordStorage` used for recording. The
+ordinary object build selects Linux GNU x86-64 and the Vulkan provider.
+The compiler evaluates the selector and compiles the returned declaration.
+Set `SDK` to the SPIRV-Tools prefix and `TOWERC` to the source-built driver
+if using custom paths. [Draw layout](native/main.tower) · [Alternate layout](native/alternate.tower)
 
-The packager checks the complete compute receipt against the selected layout
-and the SPIR-V digest before linking. The ELF holds the aligned code in a
-read-only segment. The guest checks its length against the verified size and
-borrows it with the typed layout during module creation. The provider copies the
-layout into the frame-owned shader entry. The ordinary compute pipeline selects
-device entry `main` and binds 16 bytes of a 28-byte allocation. The frame waits
-for its submission fence before checking the complete readback and releasing
-the Vulkan objects. Copy just `linked` to an empty directory and run
-`./linked a` or `./linked b` to write `readback.bin`.
+| Executable | Group | Binding | Expected .tower.spirv SHA-256 |
+| --- | ---: | ---: | --- |
+| linked | 3 | 23 | `975577b098f1afadc35300f793a458c53132dbb4131a501336da3e52c4bc0622` |
+| alternate | 1 | 7 | `966a47ee7116a73520a71e0454f9359ec2f482477aaa2bb062c4ec06eeca3613` |
+
+Copy either executable to an empty directory and launch it with packet
+argument `a` or `b`. The accessor borrows 644 read-only bytes from the
+process image. The provider creates the module synchronously and keeps
+the pipeline and descriptor layouts alive through the submission fence.
+The app dispatches one invocation, binds the first 16 bytes, compares all
+28 bytes with the selected CPU function, and writes `readback.bin`.
+The check target also validates the ELF section and compares both complete
+packet hashes against the archived CPU results. The standalone package
+build and the installed-project replay commands appear above.

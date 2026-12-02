@@ -22,13 +22,8 @@ import .library.target_artifact;
 extern fn backend_static_bytes(backend: void*, accessor: void*, data: u8*, size: usize, section: u8*, alignment: u32): bool;
 extern fn driver_output_name(emit: u8*, wasm: bool, windows: bool): u8*;
 
-fn driver_word_artifact(request: DriverRequest*, program: SemanticProgram*, selector: void*, value: FoundationNode*, backend: void*): u8* {
-    if value.items.length != 2 { return "Invalid target artifact v1 metadata"; }
-    var kind = sem_get(sem_get(value.items.data[0]).value);
-    if kind.type.scalar != SU32 || kind.type.pointers != 0 || !kind.constant || kind.bits != convert(u64, TargetArtifactKind.WordComputeShader) {
-        return "Unavailable target artifact kind";
-    }
-    var reference = sem_get(sem_get(value.items.data[1]).value);
+fn driver_word_artifact(request: DriverRequest*, program: SemanticProgram*, selector: void*, reference: FoundationNode*,
+    indexed: IndexedWordStorage*, backend: void*): u8* {
     if reference.kind != KFunctionReference || reference.binding == null {
         return "Target artifact requires a bound byte accessor";
     }
@@ -58,11 +53,11 @@ fn driver_word_artifact(request: DriverRequest*, program: SemanticProgram*, sele
     var local = driver_word_workgroup(options);
     var offset = selected.start;
     error = emit_bound_word_shader(program, selected, &assembly, WordShaderStage.Compute, ShaderProfile.Vulkan,
-        &offset, null, local, null, null);
+        &offset, null, local, indexed, null);
     if error != null {
         driver_message(2, "Vulkan word shader entry ", sem_name(selected), false);
         driver_error(": ", error);
-        return "Cannot lower the requested entry under the scalar Vulkan word shader profile";
+        return "Cannot lower the requested entry under the requested Vulkan word shader profile";
     }
     var tools: ShaderTools = default;
     defer bytes_dispose(&tools.library_env);
@@ -87,38 +82,68 @@ extern fn foundation_attribute_get(declaration: FoundationNode*, type: void*): F
 // The foreign protocol witness also survives canonical Foundation flattening.
 // Only its bound record can identify requests. Match the v1 field ABI before
 // consuming metadata, including the accessor signature on the actual binding.
-fn driver_artifact_record(f: FoundationNode*): void* {
-    if !f.external || !driver_same(sem_name(f), "tower_target_artifact_v1")
-        || f.type.scalar != SVoid || f.type.pointers != 0 || f.parameters.length != 1 { return null; }
+fn driver_artifact_u32(field: FoundationNode*, name: u8*): bool {
+    return driver_same(sem_name(field), name) && field.type.scalar == SU32 && field.type.pointers == 0;
+}
+
+fn driver_artifact_record(f: FoundationNode*, indexed: bool): void* {
+    if !f.external || f.type.scalar != SVoid || f.type.pointers != 0 || f.parameters.length != 1 { return null; }
     var parameter = &sem_get(f.parameters.data[0]).type;
     if parameter.scalar != SStruct || parameter.pointers != 1 || parameter.record == null { return null; }
     var fields = &sem_get(parameter.record).items;
-    if fields.length != 2 { return null; }
-    var kind = sem_get(fields.data[0]);
-    var bytes = sem_get(fields.data[1]);
-    if !driver_same(sem_name(kind), "kind") || kind.type.scalar != SU32 || kind.type.pointers != 0
-        || !driver_same(sem_name(bytes), "bytes") || bytes.type.scalar != SFunction || bytes.type.pointers != 0 { return null; }
+    if indexed {
+        if fields.length != 3 || !driver_artifact_u32(sem_get(fields.data[0]), "group")
+            || !driver_artifact_u32(sem_get(fields.data[1]), "binding") { return null; }
+    } else {
+        if fields.length != 2 || !driver_artifact_u32(sem_get(fields.data[0]), "kind") { return null; }
+    }
+    var bytes = sem_get(fields.data[fields.length - 1]);
+    if !driver_same(sem_name(bytes), "bytes") || bytes.type.scalar != SFunction || bytes.type.pointers != 0 { return null; }
     return parameter.record;
 }
 
-fn driver_static_artifacts(request: DriverRequest*, program: SemanticProgram*, backend: void*, requested: bool*): bool {
-    var record: void* = null;
-    foreach (var binding in &program.functions) {
-        record = driver_artifact_record(sem_get(binding));
-        if record != null { break; }
+fn driver_word_request(request: DriverRequest*, program: SemanticProgram*, entity: void*, value: FoundationNode*,
+    indexed: bool, backend: void*): u8* {
+    var declaration = sem_get(entity);
+    if declaration.kind != KFunction || declaration.external { return "Target artifact requires a defined selector function"; }
+    var layout: IndexedWordStorage;
+    var storage: IndexedWordStorage* = null;
+    if indexed {
+        if value.items.length != 3 { return "Invalid indexed word artifact metadata"; }
+        var group = sem_get(sem_get(value.items.data[0]).value);
+        var binding = sem_get(sem_get(value.items.data[1]).value);
+        if !group.constant || !binding.constant { return "Indexed word artifact requires constant storage coordinates"; }
+        layout = {group: convert(u32, group.bits), binding: convert(u32, binding.bits)};
+        storage = &layout;
+    } else {
+        if value.items.length != 2 { return "Invalid target artifact v1 metadata"; }
+        var kind = sem_get(sem_get(value.items.data[0]).value);
+        if kind.type.scalar != SU32 || kind.type.pointers != 0 || !kind.constant
+            || kind.bits != convert(u64, TargetArtifactKind.WordComputeShader) { return "Unavailable target artifact kind"; }
     }
-    if record == null { return true; }
-    foreach (var entity in &sem_get(program.root).items) {
-        var declaration = sem_get(entity);
-        var value = foundation_attribute_get(declaration, record);
-        if value == null { continue; }
-        *requested = true;
-        var error = declaration.kind == KFunction && !declaration.external
-            ? driver_word_artifact(request, program, entity, value, backend) : "Target artifact requires a defined selector function";
-        if error != null {
-            var input = &request.text[DriverSourceText];
-            driver_report(error, declaration.start, input.data, input.length, request.options.source, request.modules);
-            return false;
+    var reference = sem_get(sem_get(value.items.data[value.items.length - 1]).value);
+    return driver_word_artifact(request, program, entity, reference, storage, backend);
+}
+
+fn driver_static_artifacts(request: DriverRequest*, program: SemanticProgram*, backend: void*, requested: bool*): bool {
+    foreach (var binding in &program.functions) {
+        var f = sem_get(binding);
+        if !f.external { continue; }
+        var indexed = driver_same(sem_name(f), "tower_indexed_word_artifact_v1");
+        if !indexed && !driver_same(sem_name(f), "tower_target_artifact_v1") { continue; }
+        var record = driver_artifact_record(f, indexed);
+        if record == null { continue; }
+        foreach (var entity in &sem_get(program.root).items) {
+            var declaration = sem_get(entity);
+            var value = foundation_attribute_get(declaration, record);
+            if value == null { continue; }
+            *requested = true;
+            var error = driver_word_request(request, program, entity, value, indexed, backend);
+            if error != null {
+                var input = &request.text[DriverSourceText];
+                driver_report(error, declaration.start, input.data, input.length, request.options.source, request.modules);
+                return false;
+            }
         }
     }
     return true;

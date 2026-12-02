@@ -31,3 +31,7 @@ app.wasm: program.tower $(here)app.tower browser_artifact.tower vulkan_artifact.
 	$(TOWERC) $< $(common) --target $(app_target) --depfile app.wasm.d -o $@
 
 -include words.wgsl.d words.spv.d embed.d app.wasm.d
+
+.PHONY: check
+check: all
+	bash $(here)check_receipt.sh
