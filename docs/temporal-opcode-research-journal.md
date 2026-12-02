@@ -180772,8 +180772,13 @@ independent Linux result. The first extracted launcher was named verify.cmd,
 which Wine interpreted as its VERIFY builtin. The rerun used a distinct
 launcher name and checked its files independently. The initial Wine prefix
 needed a private wineserver and x64 zlib1.dll before wineboot. These are
-Wine prerequisites. Native Windows execution is scheduled in the existing
-Windows tooling workflow after a qualifying main push.
+Wine prerequisites. The proposed native Windows step extracts the ZIP on the existing Windows
+tooling executor and invokes the packaged check under cmd.exe. Native execution awaits
+the Windows workflow maintainer. GitHub refused the assignment App's push
+that edited .github/workflows/windows_tooling.yml because it lacks workflows
+permission. The returned windows_tooling.patch applies cleanly to the published
+source and archive PR. Its SHA-256 is
+`47fcfdd797f2525cb3e66a2fa564f6f93f3f8936da46744aec29181255547e78`.
 
 **Linux regression cost.** The checked-in bootstrap built the parent and
 successor on the same Linux x64 host, Intel Xeon E5-2676 v3 at 2.40 GHz,
@@ -180798,3 +180803,31 @@ libdl.so.2. With the matching system library available the ordinary clean
 build passed. An independent build through the documented edit entry at
 the frozen source reproduced the measured successor byte for byte.
 No native Windows timing or renderer measurement was taken.
+
+The assignment publisher opened [PR 10](https://github.com/TrevorSundberg/tower/pull/10)
+and enabled rebase auto-merge on the normal Jenkins gate. The archived ZIP
+downloaded from commit `c82213b77a4606607a099a7f13b87f50265ca635` matched
+the local ZIP byte for byte. At that head GitHub reported pending with zero
+commit statuses and zero check runs. The native Windows maintainer can use
+the archived Windows tooling patch or invoke the shipped check directly
+after extraction. From cmd.exe:
+`call "%KIT%\fixtures\check.cmd" "%KIT%" "shader check results"`.
+The worker has Debian/Wine only.
+
+Separate touches to the 35 object, startup and library inputs recorded by LLD,
+then the worker export definition, each relinked the executable once and left
+the next Make invocation clean. Relinking reproduced the shipped compiler.
+A second successful compile replaced both an existing shader and depfile.
+Using a hard link to the imported module as the depfile failed and preserved
+the shader and source.
+
+For Linux driver coverage, Tower instrument_llvm marked 230 definitions in
+the optimized production driver unit for AddressSanitizer and separately
+ThreadSanitizer. The actual driver_compile contains the respective hooks.
+Link maps identify the production compiler-memory allocator and native Linux
+worker pool from host.a. At one and four jobs each instrumented CLI reproduced
+both stage hashes, reported the invalid import and preserved the old bytes,
+without sanitizer findings or startup failures. Instrumentation covers this
+unit, with its ordinary linked dependencies. The Windows IR instrumentation
+attempt returned 1 with the explicit Linux x64 target requirement. Native
+Windows sanitizer and source-level Tower UBSan coverage remain open.
