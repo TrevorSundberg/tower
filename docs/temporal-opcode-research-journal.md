@@ -193342,3 +193342,11 @@ raw CLI, Tower and LLD images disagreed with the independent reference digest
 list. The fresh member manifests and optimized image digests passed. The
 existing #245 repair is 4a44dad9-e350-448c-82ed-b35d6bd4d47b; these failures
 precede this workflow migration.
+
+### WebGPU history fixture inputs for the integrated device check
+
+Rendering compared the slot 2 compile receipt for `470c476f-046c-5646-b372-3d0766c438f4` with main `ed94b020e0eb5488ff4c0500ae7ece881bcef102`. The history fixture source bundle verified at SHA-256 `d5047fdd72b5fc8db22e743f22826796532a5bfd487b9da22ba94012fdb37b32`, ref `8a60f9a66ccb08dadd78774f9cdd6d0a5bc43356`. The worker reported three valid Wasm modules from that source with compiler `77c72688` at one job: `mixed_group` (9,220 bytes), `resident_groups` (17,044 bytes) and `borrowed_history` (8,112 bytes). The reported sidecar SHA-256 is `2bba15b7be756ef4c8020e02dbba179a2f4df15a670e2ecb4caaf38d80758433`. The coordinator returned HTTP 404 for the producer evidence download during review. The source bundle and the compile report have separate receipts.
+
+The device worker for `f424c444-949e-4c0b-86a1-7ffefed1e3e1` can reproduce the input comparison with `git diff 8a60f9a6 ed94b020 -- scaffolding/tests/webgpu/{mixed_group,resident_groups,borrowed_history}.tower scaffolding/library/graphics/providers/webgpu_browser.tower` in Bash. The provider and the resident-groups entry match. The mixed-group entry now forwards replacement failures to the browser frame, and resident-groups imports it. The borrowed-history entry now imports the shared frame data and exercises the bias and in-memory shader paths. Build all three from the revision used for the device run, then record the selected adapter, completed submissions and guarded results. The three earlier Wasm hashes establish the worker's compilation baseline.
+
+On the same main tree, `(cd scaffolding/examples/shader_compute/webgpu && sha256sum --strict --check SHA256SUMS)` passed all 17 entries, including the tile-capable checker pinned by `fc5da6a7b7`. Main contains the static Vulkan interface fix `accd390b` and the combined tile/HDR delivery `ab6edcae`. This review changes documentation only.
