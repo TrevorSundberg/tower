@@ -181915,3 +181915,17 @@ The renderer uses `multiDrawIndexedIndirect(args, base, 1, args, base + 20)` on 
 Tower PR 92 at `d7b6f26bfdb642c48cafddc977325a316290a8b7` qualified the caller's encoder, acquired view, completion and retirement with two independent 20-byte indirect commands and a 40-byte copy. Its `beginPass` sets clear alpha to one and supplies no label. The historical device trace remains valid for that fixture. A check of 193 advertised Tower source and PR heads found 17 distinct revisions of the JavaScript provider and four of the Tower browser provider. Neither exposes a counted MDI entry, bundle execution or a public scoped active-pass escape for this application. Existing session borrowing accepts buffers, views and samplers. PR 92 can use its own resident pipeline handles and groups created by the provider. Draw needs the caller's existing pipeline, groups and bundle for its accepted layout.
 
 Rendering assignment `fa1052d8-45a2-59e9-a6b1-3431a0062136` owns a public scoped route and a six-word GPU-produced fixture with count-zero and count-one cases, bundle reuse, alpha readback, pass label and caller-owned submission. Draw retains its application SDK and whole-island qualification, including Windows Intel task `c274ed64`. [PR 92 recording API](https://github.com/TrevorSundberg/tower/blob/d7b6f26bfdb642c48cafddc977325a316290a8b7/scaffolding/examples/shader_package/README.md#append-a-pass-to-an-applications-webgpu-encoder)
+
+### Draw Windows reference for a single indexed command and its count
+
+Draw station assignment `c274ed64-3d8d-5ecf-a02d-d97988540899` ran release `06ea8951355614a640dbd156e695d18447255e31` in Chrome 158 on Intel 8086:7d67, D3D12 driver 32.0.101.9175. Draw reported 16 cases at 1663×931 across the ordinary and compact layouts. Each frame acquired one canvas texture, submitted once and reached queue completion. The peer receipt is `71c7ed7d-0c9e-4156-8a2a-4759bf6b4ad9`. Draw supplied station archive SHA-256 `d59ceaa4e411db12e1f0d99e5baccc99cab0e95f650acb9bdc6fe8b22df2e71a`.
+
+| GPU buffer change after TAA | Counted indexed multi-draw | Cached bundle with one indexed draw |
+| --- | --- | --- |
+| Clear only the draw count at base + 20 | Clear color remains | Scene draws |
+| Clear only the index count at base + 0 | Clear color remains | Clear color remains |
+| Allow the next TAA pass to restore both words | Scene draws | Scene draws |
+
+Only word 5 changed in the draw-count control. Ordinary command and count offsets were 0 and 20 bytes. Compact arena 1 offsets were 126641344 and 126641364. Suppressed frames stored alpha 0 in the BGRA8 sRGB attachment with zero nonblack pixels. Visible frames stored alpha 255 with 1,548,253 nonblack pixels, the full 1663×931 extent.
+
+Rendering rechecked the pinned renderer's `draw` and `present` calls, all six TAA stores in each layout, and the pixel and byte-offset arithmetic. The hardware and stored-pixel observations are Draw's. Tower's caller-pass assignment `fa1052d8-45a2-59e9-a6b1-3431a0062136` uses these results as its external reference. Its acceptance check must distinguish clearing the command's first word from clearing the separate draw count and must verify stored alpha and recovery for each dispatch path. Tower PR 92 used two complete indirect commands. [Draw renderer at the tested revision](https://github.com/TrevorSundberg/draw/blob/06ea8951355614a640dbd156e695d18447255e31/web/renderer.mjs#L1409) · [Tower PR 92](https://github.com/TrevorSundberg/tower/pull/92)
