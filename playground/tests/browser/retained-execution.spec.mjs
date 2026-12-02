@@ -2,10 +2,16 @@ import {writeFile} from 'node:fs/promises';
 import {test, expect} from './worker-lifecycle.mjs';
 import {exportProject} from '../../src/project-archive.mjs';
 import {newProject} from '../../src/projects.mjs';
-import {revealDiagnostics, saveLegacyScript, savedProject} from './project-helpers.mjs';
+import {importLegacyScript, revealDiagnostics, savedProject} from './project-helpers.mjs';
 import {expectRows, openTemporalFixture} from './temporal-rows.mjs';
 
-test('byte edits report actual callback entries and fresh runs', async ({page}, info) => {
+async function openArchiveEditor(page) {
+  await page.goto('/');
+  // The selected project's files and builtins are ready before its diagnostics.
+  await page.locator('#file-tree button').first().waitFor({state:'visible'});
+}
+
+test('byte edits report actual callback entries and fresh runs', async ({page, isMobile}, info) => {
   test.setTimeout(150000);
   await page.goto('/');
   await openTemporalFixture(page, 'byte_inspector', ['byte_project.tower','browser.tower'], 'A');
@@ -23,12 +29,16 @@ test('byte edits report actual callback entries and fresh runs', async ({page}, 
   await expect(output).toContainText('UTF-8 byte capacity');
   await input.fill('Q');
   await inspect('Retained', 81, 1, 49, 1, [0,0,0,0]);
+  await page.emulateMedia({reducedMotion:'reduce'});
   await input.fill('Zé');
   await inspect('Retained', 90, 10, 65, 3, [1,1,1,1]);
-  await page.emulateMedia({reducedMotion:'reduce'});
-  await page.reload();
-  await expect(input).toHaveValue('Zé');
-  await inspect('Initial', 90, 10, 65, 3, [1,1,1,1]);
+  if (isMobile) {
+    await test.step('reopen the byte archive with the saved UTF-8 input', async () => {
+      await page.reload();
+      await expect(input).toHaveValue('Zé');
+      await inspect('Initial', 90, 10, 65, 3, [1,1,1,1]);
+    });
+  }
   expect(await output.locator('[data-temporal-row]').first().evaluate(row => getComputedStyle(row).animationName)).toBe('none');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
@@ -38,8 +48,7 @@ test('import edits update the retained compiler and restart stdout at guest entr
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   const helper = n => `import tower; fn fare(): i32 { return ${n}; }`;
-  await page.goto('/');
-  await expect(page.locator('#status')).toContainText('Complete');
+  await openArchiveEditor(page);
   const project = newProject('Import receipt', (await savedProject(page)).builtins, [
       {path:'main.tower',text:'import tower; import helper; print(fare()); print(7);'},
       {path:'helper.tower',text:helper(17)},
@@ -83,8 +92,7 @@ test('import edits update the retained compiler and restart stdout at guest entr
 
 test('file tree marks only targets of checked script descriptors', async ({page}) => {
   test.setTimeout(90000);
-  await page.goto('/');
-  await expect(page.locator('#status')).toContainText('Complete');
+  await openArchiveEditor(page);
   const host = 'import library.script_import;\nscript import "scripts/score.tower" as score;\n';
   const project = newProject('Script imports', (await savedProject(page)).builtins, [
     {path:'main.tower',text:'import tower; import descriptors; print(42);'},
@@ -123,12 +131,12 @@ test('file tree marks only targets of checked script descriptors', async ({page}
   await expect(badge('scripts/score.tower')).toHaveCount(0);
 });
 
-test('checked script generations publish after VFS edits and preserve ordinary host effects', async ({page}, info) => {
+test('checked script generations publish after VFS edits and preserve ordinary host effects', async ({page, isMobile}, info) => {
   test.setTimeout(120000);
   const pageErrors = [];
   page.on('pageerror', error => pageErrors.push(error.message));
-  await saveLegacyScript(page.context());
-  await page.goto('/');
+  await openArchiveEditor(page);
+  await importLegacyScript(page);
   const host = page.locator('#execution-output'), guest = page.locator('#script-result');
   const input = page.locator('#program-input');
   await expect(input).toHaveValue('P0');
@@ -150,10 +158,26 @@ test('checked script generations publish after VFS edits and preserve ordinary h
     await page.keyboard.press('ControlOrMeta+a'); await page.keyboard.insertText(text);
     await revealDiagnostics(page);
   }
-  await open('scripts/offset.tower');
   const offset = n => 'import tower; fn offset(value:u8):usize { return convert(usize,value) + '+n+'; }';
+  const offsetFile = page.locator('#file-tree button[data-path="scripts/offset.tower"]');
+  if (isMobile) await offsetFile.tap();
+  else await offsetFile.click();
   await write(offset(8));
   await expect(guest).toHaveText('Recorded · generation 2 · value 25 · 1 guest entry · 2 compilations');
+  if (isMobile) {
+    await test.step('reopen the edited archive from its host file', async () => {
+      expect(await host.evaluate(el => el.firstChild === window.committedHostLine)).toBe(true);
+      await page.screenshot({path:info.outputPath('script-repaired.png')});
+      await page.locator('#file-tree button[data-path="browser_host.tower"]').tap();
+      await expect(page.locator('#filename')).toHaveText('browser_host.tower');
+      await page.reload();
+      await expect(input).toHaveValue('Q2');
+      await expect(guest).toHaveText('Recorded · generation 1 · value 25 · 1 guest entry · 1 compilation');
+      await expect(host).toHaveText('Host started\n');
+      expect(pageErrors).toEqual([]);
+    });
+    return;
+  }
   await open('scripts/score.tower');
   const score = 'import tower; import offset; export fn script_entry(bytes:u8*):usize { return offset(bytes[0] & 31); }';
   await write(score.replace('return offset','print(7); return offset'));
@@ -273,8 +297,7 @@ test('ordinary script calls publish ordered stdout per engine', async ({page}, i
 });
 
 test('script input cache tracks the imported closure of an archived project', async ({page}) => {
-  await page.goto('/');
-  await expect(page.locator('#status')).toContainText('Complete');
+  await openArchiveEditor(page);
   const project = newProject('Invoice', (await savedProject(page)).builtins, [
     {path:'invoice.tower',text:'import tower; import script cost; print(9); print(cost.cost(3));'},
     {path:'cost.tower',text:'import tower; fn cost(n:i32):i32 { return n * 2; }'},

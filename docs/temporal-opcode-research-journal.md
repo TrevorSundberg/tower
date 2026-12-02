@@ -180720,6 +180720,48 @@ elements produced a compile-time storage capture diagnostic at Sha256DigestBytes
 The guarded UTF-8 text path worked for their test. That compiler observation
 is from Draw and remains unverified here.
 
+### Retained execution in the Linux browser gate on December 2, 2026
+
+The Tower distributed compiler manager assigned host 11 job `b1ef1000-ca21-44bc-abd9-6f4cae78f902`. The acceptance check was a shorter whole-spec wall time with two Playwright workers, both profiles, the same release bytes and a failing wrong-receipt control. In the accepted host 4 report (job `46eb9b46`), all twelve retained-execution registrations passed on their first attempt. They accounted for 106.246 summed case seconds, including 31.505 for the two legacy-script cases. The full gate recorded 342 passes and two unrelated mobile compiler skips.
+
+The spec and temporal-rows helper matched between `5414d9f9` and the published source `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90`. The configurations differ in their selection of other mobile specs. The release site came from the retained inventory for Pages tree `e03286da6001e9f2c69c54b77b4de58c5e3da794`. We reproduced it from `9cdf1b71` and the qualified source-trace module at `67f48964`. All 188 files matched before each run, including the deployment manifest SHA-256 `1b4ad3b5c40ef54948262a0b8fdef8d25a63e55eaba7094fa8ab289cc6714820`. The evidence archive includes the reconstruction command, all source and tool hashes and the original report.
+
+**Where the assertions execute.** Each row still runs as a separate test in a fresh context through the stock desktop and Pixel 7 registrations.
+
+| Case | Executed browser assertions | Related coverage |
+| --- | --- | --- |
+| Archived byte inspector | Both import the ZIP, check the four callback rows, ordered writes, Q cutoff, refusal of 33 UTF-8 bytes, zero-entry recovery, Zé, reduced motion and viewport width. Pixel also reloads Zé and checks all four initial entries and their writes. | Node's `temporal-project.test.mjs` lowers the real byte inspector, checks the UTF-8 limit, recovery, output and malformed row count. Native `temporal_byte_contract.tower` checks byte history and reached reads. |
+| Imported helper | Both edit 17 to 29, require one source upload, re-execute with zero bytes uploaded and a reused Wasm, reject a missing symbol before guest entry and verify repaired Graph/LLVM stdout 42 then 7. | Native `retained_sources_test.tower` exercises edits to a retained import diamond. Threaded Node's `compiler_threads_determinism_test.tower` mounts left/right modules and checks ordered Graph/Fast output at 1/2/4/8 workers. The UI supplies the upload counters. |
+| Checked descriptor labels | Both click the real script file, distinguish equal basenames, check update counts and all three outputs, remove a descriptor and retarget it. | `script-module-imports.spec.mjs` observes resolved edges on serial/threaded analysis workers and tests both grammar forms. The badge assertions use the actual DOM. |
+| Legacy script generations | Both import the archived grammar, distinguish reached/unread stdin bytes and edit offset +8 for generation 2, value 25. Pixel taps the helper and host, preserves the original stdout node and reopens the edited ZIP's saved state. Desktop continues through both recording refusals, unknown symbol, wrong ABI, three comment-only reuses, equal-value XOR change, host-node identity, new host effects, persisted input and moved diagnostic coordinates. | Native `script_import_checks.tower` checks changed ranges, ABI and effect refusals. `script-edit-overlap.spec.mjs` keeps coalesced and stale-reply coverage on both profiles. |
+| Ordered script stdout | Both check six presentations across Graph, Fast and LLVM, including the failed edit, restored rows and explicit fresh run. The tests check highlight text, row identity, entry counts and download hooks. | Native `script_program/checks.tower` compares ordered retained rows and fresh executions. Browser `recording-coexistence.spec.mjs` also covers returning from a saved ZIP and a reached/dormant helper edit. |
+| Archived invoice closure | Both edit an unused file for exact zero-entry reuse, reject a trapping edit while retaining prior rows, then check 9 followed by 15 after repair on all three engines. | Native `script_program/checks.tower` checks a dormant import edit and a failed printing/dividing edit. Node project-storage tests exercise ZIP round trips. |
+
+The archive tests can read builtins as soon as the selected file tree appears. They previously waited for the unrelated initial program's diagnostics. The generation test now imports into the page it uses for editing. Callers that need to observe a cold worker still install the archive on a separate page. An initial Pixel trial reopened the helper file and incorrectly expected host-entry stdout. It failed with the correct guest receipt and empty host output. Tapping the host before reload exercises both the saved helper edit and host execution. The complete failed report and trace are in the packet.
+
+On the Intel Xeon E5-2676 v3 (12 cores / 24 threads, affinity 0–23, quota 11.52 CPUs, memory limit 45,652,901,888 bytes), each arm acquired both host timing locks and ran alone on warm release files. Linux 5.15, Node 24.22.3, Playwright 1.65.1, Chromium headless shell 159.0.8154.6 and the site were fixed. The command from `playground` was `TOWER_REQUIRE_BACKENDS=1 node node_modules/@playwright/test/cli.js test retained-execution.spec.mjs --workers=2 --reporter=list,json` with separate output paths. The counted pairs also installed the same passive Playwright reporter. Each test used a fresh context, the stock lifecycle fixture and zero retries.
+
+Baseline whole-spec wall times were 92.897, 93.007 and 93.497 s. Final times were 78.147, 78.180 and 77.264 s. The median reduction was **14.860 s (16.0%)**. With identical assertion reporting, candidate then baseline took 78.180 / 93.007 s, and baseline then candidate took 93.497 / 77.264 s. Median sampled process-family CPU was 659.05 / 539.17 s. Median sampled peak family RSS was 4,442,752 / 4,336,300 KiB, with maxima of 4,530,384 / 4,394,092 KiB. The supplier's 500 ms sampler can miss short-lived processes and can count shared pages multiple times. These measurements cover the spec, including runner startup and teardown. The full Jenkins wall saving depends on the surrounding queue.
+
+The host 11 columns below give the median per-case duration over three samples per arm. The final two columns use executed Playwright expectations, counting each poll once and including three lifecycle expectations per registration. The full spec went from 406 to 365 expectations. The case map above identifies the surviving checks for the removed repetitions.
+
+| Case | Profile | Host 4 gate s | Host 11 baseline s | Host 11 candidate s | Assertions before / after |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Byte inspector | desktop | 14.154 | 18.486 | 10.006 | 30 / 25 |
+| Byte inspector | mobile | 12.726 | 18.324 | 17.299 | 30 / 30 |
+| Legacy generations | desktop | 15.709 | 28.939 | 23.078 | 46 / 44 |
+| Legacy generations | mobile | 15.796 | 29.179 | 14.227 | 46 / 18 |
+| Descriptor labels | desktop | 4.630 | 9.159 | 9.049 | 19 / 18 |
+| Descriptor labels | mobile | 5.043 | 8.999 | 8.926 | 19 / 18 |
+| Imported helper | desktop | 6.649 | 10.693 | 10.229 | 22 / 21 |
+| Imported helper | mobile | 6.409 | 10.813 | 10.279 | 22 / 21 |
+| Ordered stdout | desktop | 7.346 | 13.038 | 12.880 | 56 / 56 |
+| Ordered stdout | mobile | 6.703 | 12.915 | 12.355 | 56 / 56 |
+| Invoice closure | desktop | 5.714 | 10.099 | 9.782 | 30 / 29 |
+| Invoice closure | mobile | 5.367 | 9.717 | 9.748 | 30 / 29 |
+
+All six measured whole-spec runs passed 12/12 with zero skips, retries, flaky results or unexpected failures. All lifecycle records had no workers on entry or after teardown. Each device produced 18 ordered stdout receipts. Comparing every engine, stdout byte and row field with the historical gate and across all runs gave one digest. The unasserted ordinary-script display-generation counters varied even between baseline profiles. Complete receipts are retained; the legacy script's exact generation assertions remain in the test. A one-case fault control expected 24 for the +8 edit on Q2. The actual receipt reported 25, generation 2, one guest entry and two compilations. Playwright returned 1 at that assertion. The two other callers of the legacy archive helper passed all eight script-overlap and repair-source-trace cases across both profiles. The two Node temporal-project cases passed with the same packaged LLVM reactor. This change exercises JavaScript browser tests. Native sanitizers do not instrument these fixtures.
+
 ## Linux loopback deployment verifier on the 9cdf1b71 Pages tree
 
 Assignment `3ebfd49c-2197-56fc-8a87-84a3787043ba` compares the ordinary
