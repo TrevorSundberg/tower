@@ -180873,3 +180873,81 @@ The normal local deployment verifier also passed all 190 served asset
 comparisons, the desktop and mobile browser checks and the Linux x64 target
 selection. The full manifest includes .nojekyll. The HTTP verifier excludes
 that hosting marker and checks the manifest itself.
+
+### Shader imports and in-memory creation on December 2
+
+At `d50355bed7ea0686f446a2bcf8e2e59f40221860` the stock perspective example
+still calls `gpu_shader(frame, "vertex")` and `gpu_shader(frame, "fragment")`.
+Its stage selection still uses JSON sidecars. The authored vertex is already
+ordinary Tower. A logical asset name does different work on different providers.
+The browser looks up a prepared module and the named Metal path reads a package.
+The desired runtime boundary accepts a typed span of code already in memory,
+with its entry and interface. File access belongs to the application or its
+explicit import resolver. Build-time module resolution can still read source.
+[Stock caller](../scaffolding/examples/shader_vertex_color/webgpu/perspective/main.tower) ·
+[Tower vertex](../scaffolding/examples/shader_vertex_color/smooth_vertex.tower) ·
+[In-memory graphics input](../scaffolding/library/graphics/graphics_shader_input.tower)
+
+The indexed compute selector returns the bound declaration `kernels.scatter_words`.
+The example build requests its browser WGSL and Vulkan SPIR-V and embeds both
+in one Wasm application. The browser consumer rejects a SPIR-V value at type
+checking. The CPU reference calls that same Tower function. The selector's
+`--symbol` is build plumbing for this implementation. The application author
+should be able to import the symbol and press Execute. The driver still uses
+an explicit build recipe and module depfiles. It does not provide a general
+in-language target request or one retained declaration check across all targets.
+[Selector](../scaffolding/examples/shader_compute/indexed/static/select.tower) ·
+[Build recipe](../scaffolding/examples/shader_compute/indexed/static/Makefile)
+
+The graphics review branches reached device execution. Vulkan drew from an
+embedded perspective pair. WebGPU drew the stock and edited pair, rejected an
+invalid fragment, drew again with the surviving pipeline and restored the stock
+pair. The saved compute project exercised helper edit, rejection, repair and
+reopen in a staged Playground. These are separate fixtures. The D3D12
+memory-path graphics check ran on Windows WARP. The in-memory Metal compute
+path still needs the corresponding Apple-device run. An x86-64 application
+also packaged an AArch64 object selected from a Tower import, with independent
+execution of the extracted object under QEMU. The public site receipt still
+reported `80015c29c20bd3e6584ac7f3d31cfd93ba44ae14` at this review.
+[Vulkan graphics](https://github.com/TrevorSundberg/tower/pull/3) ·
+[WebGPU graphics](https://github.com/TrevorSundberg/tower/pull/15) ·
+[Saved compute project](https://github.com/TrevorSundberg/tower/pull/8) ·
+[Cross-target object](https://github.com/TrevorSundberg/tower/pull/2)
+
+The next user-facing acceptance is the ordinary perspective catalog project.
+Assignment `da06869e-2f99-4497-91e9-9aae3c8d8c37` owns static imports for both
+stages, with no user flags, runtime asset names or authored stage JSON. Job
+`9ec3977c-c306-436c-8b05-3bd5b077df57` owns the saved compute project through
+the normal compiler distribution. Job `bdb6954b-c400-46f5-b022-9056821eff50`
+owns a further same-symbol CPU and Vulkan compute check. The general language
+contract and remaining tests are recorded below for future work.
+
+* Use one target-qualified request for a bound declaration. The application's
+  configured graphics provider fills in a generic shader target. An explicit
+  request may produce Vulkan SPIR-V in a browser build or an ARM object in
+  an x86 build. The consumer checks compatibility. A static GPU dependency
+  alone should emit neither a CPU body nor a runtime compiler. A dynamic
+  choice among prebuilt entries can carry typed artifacts.
+* Share target-independent binding, type and comptime results. Include observed
+  target-sensitive layout, provider, stage, capabilities, numeric policy and
+  toolchain in variant dependencies. A reachable file read should report the
+  call path when compiling a shader. A reachable derivative needs a suitable
+  stage or execution context. Unknown indirect callees still need an explicit
+  capability contract or a bounded target set. Preserve target-specific raw
+  implementations and valid independent CPU variants.
+* Feed the same artifact constructor from static imports, editable
+  `import script`, or source text and an explicit runtime compiler service.
+  Replacing a shader should work with temporal execution disabled. Check
+  stale completions, rejected edits, pipeline compatibility and retirement
+  of in-flight generations. Do not use a runtime CPU address to identify
+  the source declaration.
+* Start CPU shader simulation with compute invocation context and storage.
+  Then qualify fragment quads for derivatives, interpolation, samples and
+  stage-specific inputs with explicit numeric tolerances. A shared wave-height
+  function used by a CPU buoyancy calculation and GPU vertex displacement is
+  the end-to-end example. A general software rasterizer remains future work.
+
+This entry updates project status and acceptance criteria. The device results
+belong to the linked revisions. The journal update changes no runtime code.
+[Original design and tasks](#shader-imports-in-memory-creation-and-reload-without-temporal-execution) ·
+[Generic target request](#requesting-a-compiled-symbol-for-another-target)
