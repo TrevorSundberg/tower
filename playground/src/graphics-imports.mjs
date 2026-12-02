@@ -51,20 +51,46 @@ export async function openGraphics(compiledShaders) {
   const adapter = await navigator.gpu?.requestAdapter();
   if (!adapter) throw Error('WebGPU adapter unavailable');
   const requiredFeatures = adapter.features.has('indirect-first-instance') ? ['indirect-first-instance'] : [];
-  const device = await adapter.requestDevice({requiredFeatures});
+  return graphicsSession(await adapter.requestDevice({requiredFeatures}), compiledShaders, true);
+}
+
+// Same-realm WebGPU interop. The caller owns the device, its error scopes and
+// the lifetime of every resource registered with session.borrow().
+export function openBorrowedGraphics(device, compiledShaders = []) {
+  if (!(device instanceof GPUDevice)) throw TypeError('Expected a caller-owned GPUDevice');
+  return graphicsSession(device, compiledShaders, false);
+}
+
+// A handle from an earlier session must never resolve to an unrelated object.
+let nextHandle = 1;
+const deviceStates = new WeakMap();
+function deviceState(device) {
+  let state = deviceStates.get(device);
+  if (!state) {
+    state = {};
+    deviceStates.set(device,state);
+    device.lost.then(info => { state.lost = Error('WebGPU device lost: ' + (info.message || info.reason)); });
+  }
+  return state;
+}
+
+async function graphicsSession(device, compiledShaders, ownsDevice) {
+  const state = deviceState(device);
+  const borrowed = new Map();
+  let closed = false;
   const shaders = new Map(), requests = new Map(), pipelines = new Map(), pending = new Set();
   let selectedCompute;
   let objects = new Map();
   const stageVaryings = new WeakMap(), moduleChecks = new WeakMap();
-  const pendingReads = [], buffers = [];
+  const pendingReads = [], resources = [];
   const newFrame = () => ({reads:new Map(), count:0});
   let current = newFrame(), presented;
   const queue = device.queue;
   let framePointer, frameHandle, asynchronousError;
-  let next = 1, canvas, bitmap, submitted = false, lost;
-  device.lost.then(info => { lost = Error('WebGPU device lost: ' + (info.message || info.reason)); });
+  let canvas, bitmap, submitted = false;
   function handle(object, owner = objects) {
-    const id = next++;
+    if (nextHandle > 0x7fffffff) throw Error('WebGPU handle space exhausted');
+    const id = nextHandle++;
     owner.set(id, object);
     return id;
   }
@@ -90,10 +116,12 @@ export async function openGraphics(compiledShaders) {
       const messages = info.messages.filter(m => m.type === 'error');
       shaders.set(path, {module, error:messages.map(m => path + ':' + m.lineNum + ':' + m.linePos + ' ' + m.message).join('\n') || error?.message});
     }
-  } catch (error) { device.destroy(); throw error; }
-  device.pushErrorScope('out-of-memory');
-  device.pushErrorScope('internal');
-  device.pushErrorScope('validation');
+  } catch (error) { if (ownsDevice) device.destroy(); throw error; }
+  if (ownsDevice) {
+    device.pushErrorScope('out-of-memory');
+    device.pushErrorScope('internal');
+    device.pushErrorScope('validation');
+  }
   function renderDescriptor(ctx,layout,vs,ve,fs,fe,format,topology,ptr,count) {
     const vertex = {module:vs,entryPoint:string(ctx,ve),buffers:[]};
     const fragment = {module:fs,entryPoint:string(ctx,fe),targets:[{format:translate(formats,format).target}]};
@@ -172,33 +200,49 @@ export async function openGraphics(compiledShaders) {
       bitmap = image;
       presented = current;
       if (current.reads.size) pendingReads.push(current);
-      if (current.pipelines) {
+      if (current.pipelines || current.completion) {
         // Expire guest handles now. Retain submitted generations and their
         // frame resources until this specific submission has finished.
-        const frameObjects = objects, frame = current, owned = buffers.splice(0);
+        const frameObjects = objects, frame = current, owned = resources.splice(0);
         objects = new Map();
         const retire = () => {
-          for (const buffer of owned) if (!frame.reads.has(buffer)) buffer.destroy();
-          frame.pipelines.clear();
+          for (const resource of owned) if (!frame.reads.has(resource)) resource.destroy();
+          frame.pipelines?.clear();
           frameObjects.clear();
         };
-        track(queue.onSubmittedWorkDone().finally(retire));
+        track((frame.completion ?? queue.onSubmittedWorkDone()).finally(retire));
       } else {
-        for (const buffer of buffers) if (!current.reads.has(buffer)) buffer.destroy();
-        buffers.length = 0;
+        for (const resource of resources) if (!current.reads.has(resource)) resource.destroy();
+        resources.length = 0;
         objects.clear();
       }
       current = newFrame();
       framePointer = frameHandle = undefined;
       objects.set(deviceId,device);
     }),
-    webgpu_device_texture:raw((id,width,height,format,usage) => handle(get(id).createTexture({
-      size:{width,height},format:translate(formats,format).target,usage}))),
+    webgpu_device_texture:raw((id,width,height,format,usage) => {
+      const texture = get(id).createTexture({size:{width,height},format:translate(formats,format).target,usage});
+      if (!ownsDevice) resources.push(texture);
+      return handle(texture);
+    }),
+    webgpu_device_texture_3d:raw((id,width,height,depth,format,usage) => {
+      const texture = get(id).createTexture({dimension:'3d',size:{width,height,depthOrArrayLayers:depth},
+        format:translate(formats,format).target,usage});
+      resources.push(texture);
+      return handle(texture);
+    }),
+    webgpu_queue_write_texture_3d(ctx,id,texture,ptr,size,bytesPerRow,rowsPerImage,width,height,depth) {
+      get(id).writeTexture({texture:get(texture)},bytes(ctx,ptr,integer(size)),{bytesPerRow,rowsPerImage},
+        {width,height,depthOrArrayLayers:depth});
+    },
+    webgpu_device_nearest_sampler:raw((id,addressU) => handle(get(id).createSampler({
+      addressModeU:translate(['clamp-to-edge','repeat','mirror-repeat'],addressU)
+    }))),
     webgpu_texture_view:raw(id => handle(get(id).createView())),
     webgpu_device_encoder:raw(id => handle(get(id).createCommandEncoder())),
     webgpu_device_buffer:raw((id,usage,size,mapped) => {
       const buffer = get(id).createBuffer({size:integer(size),usage,mappedAtCreation:!!mapped});
-      buffers.push(buffer);
+      resources.push(buffer);
       return handle(buffer);
     }),
     webgpu_buffer_write_mapped(ctx,id,source,size) { new Uint8Array(get(id).getMappedRange()).set(bytes(ctx,source,integer(size))); },
@@ -283,6 +327,29 @@ export async function openGraphics(compiledShaders) {
     }), webgpu_compute_pipeline:pipeline,
     webgpu_render_layout:raw((id,index) => handle((pipelines.get(Number(id)) ?? get(id)).getBindGroupLayout(index))),
     webgpu_compute_layout:layout,
+    webgpu_device_group_entries(ctx,id,layout,ptr,count) {
+      // BrowserGroupEntry has two u64s, three guest pointers and a u32 binding.
+      // Both guest ABIs align the complete row to eight bytes.
+      const width = ctx.pointerBytes ?? 4;
+      const stride = width === 8 ? 48 : 32;
+      const entries = [];
+      if (integer(count)) {
+        const source = bytes(ctx,ptr,integer(count)*stride);
+        const data = new DataView(source.buffer,source.byteOffset,source.byteLength);
+        const pointer = offset => width === 8 ? data.getBigUint64(offset,true) : data.getUint32(offset,true);
+        for (let i = 0; i < source.length; i += stride) {
+          const buffer = pointer(i+16), view = pointer(i+16+width), sampler = pointer(i+16+2*width);
+          if (Number(!!buffer)+Number(!!view)+Number(!!sampler) !== 1)
+            throw Error('A WebGPU bind group entry requires exactly one resource');
+          const binding = data.getUint32(i+16+3*width,true);
+          const object = borrowed.get(Number(buffer || view || sampler)) ?? get(buffer || view || sampler);
+          const resource = buffer ? {buffer:object,offset:integer(data.getBigUint64(i,true)),
+            size:integer(data.getBigUint64(i+8,true))} : object;
+          entries.push({binding,resource});
+        }
+      }
+      return handle(get(id).createBindGroup({layout:get(layout),entries}));
+    },
     webgpu_device_group:bind, webgpu_render_group:group, webgpu_compute_group:group,
     webgpu_render_vertex_buffer:raw((pass,slot,buffer) => get(pass).setVertexBuffer(slot,get(buffer))),
     webgpu_render_viewport:raw((pass,x,y,width,height,minDepth,maxDepth) => get(pass).setViewport(x,y,width,height,minDepth,maxDepth)),
@@ -296,6 +363,12 @@ export async function openGraphics(compiledShaders) {
     webgpu_queue_submit:raw((id,commands) => {
       get(id).submit([get(commands)]);
       current.submitted = submitted = true;
+      if (!ownsDevice) {
+        // Snapshot this submit before the caller can enqueue unrelated work.
+        // Even cancellation between submit and capture must drain it.
+        current.completion = queue.onSubmittedWorkDone();
+        track(current.completion);
+      }
     }),
     browser_expect_bytes(ctx,buf,start,ptr,size) {
       const offset = integer(start), expected = bytes(ctx,ptr,integer(size)).slice();
@@ -332,13 +405,38 @@ export async function openGraphics(compiledShaders) {
       return handle(asset.module);
     });
   }
-  return {imports, async finish(success) {
+  function requireOpen() {
+    if (closed) throw Error('WebGPU session is closed');
+  }
+  // Captured import functions must expire too, including during async drain.
+  const session = {imports, finish};
+  if (!ownsDevice) {
+    session.borrow = resource => {
+      requireOpen();
+      if (!(resource instanceof GPUBuffer || resource instanceof GPUTextureView || resource instanceof GPUSampler))
+        throw TypeError('Expected a GPUBuffer, GPUTextureView or GPUSampler');
+      return handle(resource,borrowed);
+    };
+    for (const [name, method] of Object.entries(imports)) {
+      const invoke = method.wasm ?? method;
+      const checked = (...args) => { requireOpen(); return invoke(...args); };
+      imports[name] = method.wasm ? raw(checked) : checked;
+    }
+  }
+  return session;
+
+  async function finish(success) {
+    requireOpen();
+    closed = true;
+    borrowed.clear();
     try {
       if (pending.size) await Promise.all(pending);
-      let errors;
-      try { errors = await Promise.all([device.popErrorScope(),device.popErrorScope(),device.popErrorScope()]); }
-      finally { if (submitted) await queue.onSubmittedWorkDone(); }
-      if (lost || asynchronousError) throw lost || asynchronousError;
+      let errors = [];
+      if (ownsDevice) {
+        try { errors = await Promise.all([device.popErrorScope(),device.popErrorScope(),device.popErrorScope()]); }
+        finally { if (submitted) await queue.onSubmittedWorkDone(); }
+      }
+      if (state.lost || asynchronousError) throw state.lost || asynchronousError;
       if (!success) return;
       const error = errors.find(Boolean);
       if (error) throw Error(error.message);
@@ -361,10 +459,14 @@ export async function openGraphics(compiledShaders) {
     } finally {
       bitmap?.close();
       for (const frame of pendingReads) for (const buffer of frame.reads.keys()) buffer.destroy();
-      for (const buffer of buffers) buffer.destroy();
+      for (const resource of resources) resource.destroy();
       requests.clear();
       pipelines.clear();
-      device.destroy();
+      objects.clear();
+      shaders.clear();
+      resources.length = pendingReads.length = 0;
+      current = presented = canvas = undefined;
+      if (ownsDevice) device.destroy();
     }
-  }};
+  }
 }
