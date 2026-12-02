@@ -47,7 +47,7 @@ async function dispatch(device, name, expectedFile, width, height, prefix = '') 
     for (let i = 0; i < height * layers; ++i) packet.set(mapped.subarray(i*pitch, i*pitch+row), i*row);
     buffer.unmap();
     const offset = packet.findIndex((b,i) => b !== expected[i]);
-    if (offset >= 0) throw Error(`${name} byte ${offset}: ${packet[offset]} expected ${expected[offset]}`);
+    if (offset >= 0) throw Error(`${prefix}${name} byte ${offset}: ${packet[offset]} expected ${expected[offset]}`);
     return {name, width, height, prefix, shader:await digest(code), completed:true, bytes:packet.length, readback:await digest(packet)};
   } finally { buffer.destroy(); texture.destroy(); }
 }

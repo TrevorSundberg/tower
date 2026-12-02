@@ -37,6 +37,7 @@ HASH
 git bundle verify distributions/tower-halo-0fc04d68-source.bundle
 git fetch ./distributions/tower-halo-0fc04d68-source.bundle refs/kinmen/verified-halo/compiler
 test "$(git rev-parse FETCH_HEAD)" = 0fc04d686e68c67f10a2ffbcefd1b059f754808b
+release_tree=$PWD
 source_tree=$(mktemp -d)
 git worktree add --detach "$source_tree" FETCH_HEAD
 cd "$source_tree"
@@ -60,7 +61,7 @@ for name in oracle draw_packet vulkan; do
         --sysroot "${TOWER_SYSROOT:-/}" "${opts[@]}" -o "$out/site/$name"
 done
 (cd "$out/site" && bash "$f/packets.sh" && VK_LAYER_PATH="$SDK/share/vulkan/explicit_layer.d" bash "$f/native.sh")
-cp "$f/webgpu.mjs" "$out/site/"
+cp "$release_tree/scaffolding/examples/shader_compute/temporal_halo/webgpu.mjs" "$out/site/"
 touch "$out/site/index.html"
 python3 -m http.server 19862 --bind 127.0.0.1 --directory "$out/site" > "$out/http.log" 2>&1 &
 server=$!

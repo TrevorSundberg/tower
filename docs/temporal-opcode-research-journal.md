@@ -189048,3 +189048,9 @@ and compiler-first-edit.spec.mjs (178.017 s). The longest individual case was
 All 40 GPU RGBA attachments matched the control byte-for-byte. The 279-case
 replay keeps the supplied control's original compiler and suite bodies;
 the registration comparison for integrated main uses its 266-case selection.
+
+#### Temporal halo readback mismatch location and publication receipt
+
+The assignment credential pushed the Linux kit, source bundle, cases and device harness to main `5b2e7e2e2a3ea63f84f5bce526ab0bcd4663d19d`, based on `41c68f74f7486951f1bec633c848919f56f50960`. Both files downloaded from that exact GitHub revision matched their published SHA-256 values. The Tower Jenkins build-list endpoint returned HTTP 401 and the revision's GitHub endpoints returned zero statuses and zero check runs. The live receipt still identified `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90`, archive `93b341039b3f701c9e3acb82ffd7f37b17d5b8277ddc7fd8f5b05696e74731d2`.
+
+The browser mismatch diagnostic now includes the fixture directory with the shader name and the first zero-based offset in the unpadded four-layer packet. The earlier diagnostic included only the shader and offset, which were ambiguous across fifteen cases. A host-side replay passed all 18 browser transport comparisons using the archived fenced packets, then changed expected bytes 33 and 34 of case 12. The production comparison reported `case-12/neighborhood.wgsl byte 33: 228 expected 229`. This exercises the failure-reporting path using existing device bytes. On native Vulkan, `cmp` already prints both case-qualified filenames and the first differing byte (one-based). Success still compares every packet byte on both backends. Shader output, dispatch and completion behavior are as qualified in the earlier hardware runs.
