@@ -503,3 +503,64 @@ async function graphicsSession(device, compiledShaders, ownsDevice) {
     }
   }
 }
+
+// Instantiate the guest once. Each synchronous record() call grants fresh
+// capabilities for exactly one caller-opened pass and its registered inputs.
+export function createCallerPassRecorder(device) {
+  if (!(device instanceof GPUDevice)) throw TypeError('Expected a caller-owned GPUDevice');
+  let active;
+  function scope(id) {
+    if (!active || active.id !== Number(id)) throw Error('Invalid or expired caller pass');
+    return active;
+  }
+  function resource(batch, id, type) {
+    const object = batch.resources.get(Number(id));
+    if (!object) throw Error('Unregistered or expired caller pass resource');
+    if (!(object instanceof type)) throw TypeError('Expected a caller ' + type.name);
+    return object;
+  }
+  const multiDraw = 'chromium-experimental-multi-draw-indirect';
+  const available = pass => device.features.has(multiDraw) && typeof pass.multiDrawIndexedIndirect === 'function';
+  const imports = {
+    webgpu_active_has_multi_draw:{wasm:id => Number(available(scope(id).pass))},
+    webgpu_active_pipeline:{wasm:(id, pipeline) => {
+      const batch = scope(id);
+      batch.pass.setPipeline(resource(batch,pipeline,GPURenderPipeline));
+    }},
+    webgpu_active_group:{wasm:(id, index, group) => {
+      const batch = scope(id);
+      batch.pass.setBindGroup(index,resource(batch,group,GPUBindGroup));
+    }},
+    webgpu_active_index_buffer:{wasm:(id, buffer, format, offset, size) => {
+      const batch = scope(id);
+      batch.pass.setIndexBuffer(resource(batch,buffer,GPUBuffer),translate(['uint16','uint32'],format),integer(offset),integer(size));
+    }},
+    webgpu_active_multi_draw_indexed_indirect:{wasm:(id, args, offset, max, counts, countOffset) => {
+      const batch = scope(id);
+      if (!available(batch.pass)) throw Error('Caller device requires ' + multiDraw);
+      batch.pass.multiDrawIndexedIndirect(resource(batch,args,GPUBuffer),integer(offset),max,
+        resource(batch,counts,GPUBuffer),integer(countOffset));
+    }},
+    webgpu_active_execute_bundle:{wasm:(id, bundle) => {
+      const batch = scope(id);
+      batch.pass.executeBundles([resource(batch,bundle,GPURenderBundle)]);
+    }},
+  };
+  return {imports, record(pass, callback) {
+    if (active) throw Error('Caller pass recorder is already active');
+    if (!(pass instanceof GPURenderPassEncoder)) throw TypeError('Expected an active GPURenderPassEncoder');
+    const id = allocateHandle();
+    active = {id,pass,resources:new Map()};
+    try {
+      return callback(id, object => {
+        const batch = scope(id);
+        if (!(object instanceof GPUBuffer || object instanceof GPURenderPipeline ||
+              object instanceof GPUBindGroup || object instanceof GPURenderBundle))
+          throw TypeError('Expected a caller buffer, render pipeline, bind group or render bundle');
+        const handle = allocateHandle();
+        batch.resources.set(handle,object);
+        return handle;
+      });
+    } finally { active = undefined; }
+  }};
+}

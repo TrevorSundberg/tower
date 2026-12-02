@@ -1,0 +1,19 @@
+import tower;
+
+// Borrowed for one synchronous caller callback. The caller opens and ends the
+// pass. These imports only record into that pass.
+struct ActiveRenderPass {}
+struct PassPipeline {}
+struct PassGroup {}
+struct PassBuffer {}
+enum IndexFormat: u32 { Uint16, Uint32 }
+struct RenderBundle {}
+
+extern fn webgpu_active_has_multi_draw(pass: ActiveRenderPass*): bool;
+extern fn webgpu_active_pipeline(pass: ActiveRenderPass*, pipeline: PassPipeline*): void;
+extern fn webgpu_active_group(pass: ActiveRenderPass*, index: u32, group: PassGroup*): void;
+extern fn webgpu_active_index_buffer(pass: ActiveRenderPass*, buffer: PassBuffer*, format: IndexFormat,
+    offset: u64, size: u64): void;
+extern fn webgpu_active_multi_draw_indexed_indirect(pass: ActiveRenderPass*, args: PassBuffer*, offset: u64,
+    max_draws: u32, counts: PassBuffer*, count_offset: u64): void;
+extern fn webgpu_active_execute_bundle(pass: ActiveRenderPass*, bundle: RenderBundle*): void;
