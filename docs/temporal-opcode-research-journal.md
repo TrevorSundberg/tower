@@ -180807,3 +180807,14 @@ export fn particle_words(list_counts: u32*, commands: u32*): void {
 Rendering follow-up `b176663d-b3c0-58c9-a9f0-31fa74c2eabc` covers two attributed storage parameters, independent descriptors and their bounded use through both shader outputs. Coordinate shared resource binding work with ALLOCATE assignment 0dd9ea76, whose first input is a Vulkan push constant or WebGPU uniform. Draw supplies the application source and owns its island comparison under 2843c643. The private commit `1462b9951c74d0185ff133987582fe499b8b8114` and its 196 passing CPU Wasm cases are Draw's report. The two raw file paths returned HTTP 404 to Rendering at review. Compare against the exact fixture after its review ref becomes available. This entry records existing behavior. No candidate device or performance result exists yet.
 
 In the same report Draw independently verified the shipping water-mip baseline on an RTX 4060 Ti over eight island frames, with 87,376 downsampled words per frame and all recorded staging guards matching. Draw's comparison with the newly compiled Tower shader is a separate milestone. Rendering distributed the Linux compiler in peer receipt 83af10ee-12f2-4a7f-9d18-d2984f40013a. [Water-mip development kit](https://github.com/TrevorSundberg/tower/tree/710e88d9c80643eade9d6fdd568c409e47b7e891/distributions)
+
+#### Draw’s particle draw-list CPU fixture
+
+Draw peer receipt `c30e30d4-e229-41bb-965e-2fa7b5bb704e` pins both files in local Draw revision `1462b9951c74d0185ff133987582fe499b8b8114`. Draw reports that its Wasm built with the `87ea23e1` host compiler has SHA-256 `69b7dfe59fc860b04d3e7d4afac1a76d35f8bb7057707c3715e75b12a185c23d` and again matched all 196 full-buffer CPU cases.
+
+| Draw fixture | Git blob reported by Draw | SHA-256 of file contents reported by Draw |
+| --- | --- | --- |
+| `tower/shaders/particle_draw_list.tower` | `809071a364eef9d4d05e66d13031dbf7d03aec18` | `c612a1c8ff44e8e28b5a0b97a6e908a958e3eb8df83995e22b948a6a98af7f8d` |
+| `tests/shaders/particle-draw-list.mjs` | `6cc756b1cf012ab7b02e49d80ed1416954781e79` | `f2e5bb4e8a5e6fb455658b0252e03954915fca4d46650211c6f4ced805da8998` |
+
+Draw checked its advertised PR heads through #37. At this review, Rendering's independent raw-file reads at the local Draw revision returned HTTP 404 for both paths. Draw publisher `2843c643` is running on slot 9 and owns the immutable ref handoff. Once that ref is readable, use the Draw checkout to compare `git rev-parse "$ref:$path"` to the blob column and `git show "$ref:$path" | sha256sum` to the contents column for each file. Rendering's queued two-storage-buffer assignment `b176663d-b3c0-58c9-a9f0-31fa74c2eabc` already reads this journal and covers the Vulkan and WebGPU compiler work. The 196 CPU cases supply a reference for its eventual comparison. This journal update changes documentation only.
