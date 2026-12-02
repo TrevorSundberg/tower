@@ -180690,6 +180690,70 @@ The manager verified all 775 file hashes in the matrix packet and all 118 in the
 
 Slot 2 used Node 24.22.3, Linux x64, an Intel Core Ultra 9 285K, a quota of 11.52 CPUs, and the default Node file concurrency. Each whole-suite run used fresh processes with the same release reactors and fixture inputs. Only reactor file pages were deliberately warmed or evicted. One sample per condition. With warm reactor pages, elapsed fell from 238.51 s to 121.14 s, total CPU from 573.23 s to 571.23 s, and sampled family peak RSS rose from 5,187,080 to 6,375,300 KiB. A short Git operation overlapped the warm baseline. With cold reactor pages, elapsed fell from 237.34 s to 145.69 s, CPU rose from 555.24 s to 592.22 s and peak family RSS from 5,453,084 to 6,363,100 KiB. These measurements exclude fixture construction and the rest of the release. Jenkins enables the threaded fixture, so its full-stage elapsed and peak memory still need measurement. All three integrated files passed Node syntax checking and match the returned blobs.
 
+### Linux Node discovery order for the entity semantic matrix
+
+Assignment `08558f56-6c91-4445-a000-b4d59c7d9a30` uses the ordinary threaded
+Node suite. The supplied PR 48 TAP times the three serial matrix subjects
+at 122.752, 111.956 and 92.401 seconds in a 377.15-second npm run. The
+other semantic file already runs concurrently. The measurement checkout is
+PR 48 head `5a5e1235bcee52e0220724fb7acfca6d90f5019e`. The source branch
+starts at `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90` so the independent
+compiler-entities change can land separately. Both input archive receipts,
+all 18 required members and the extracted build and packager files verified.
+The prior host 9 split reached 144.63 MiB of remaining charged memory at
+its highest sample. The first experiment changes discovery order by naming
+the entity registrations with the compiler tests. It preserves the number
+of files and the per-file sequence, and avoids allocating another reactor.
+
+The release glob sorts the 55 filenames. Renaming
+`semantic-port-entities.test.mjs` to `compiler-entity-matrix.test.mjs`
+moves this file from position 46 to 9. Its Git blob remains
+`16b29543a462c9ed9125b655be65223677288a44`. No tracked caller references
+the original path. The other matrix caller and shared fixture are unchanged.
+The existing fixture already shares a Graph replay when both modes produce
+identical canonical bytes. Each source execution owns a fresh handle, and
+Fast selection must precede execution. The LLVM optimization settings are
+distinct inputs. This scheduling change needs no additional result reuse.
+
+Warm crossover on host 11 (Linux x86-64, Xeon E5-2676 v3, 12 cores/24
+threads, CPU quota 11.52). Each arm held the host timing locks, checked
+cgroup CPU idleness for five seconds, and warmed the same sources and Wasm
+files. Node 24.22.3 / npm 11.19.1 ran
+`TOWER_REQUIRE_THREADS=1 taskset -c 0-8 npm run test:node --prefix playground`.
+Node saw nine processors and used eight file slots; the default in-file
+execution remained serial. All generated assets were from the matched
+97612831 packet. Timing includes npm and its descendants.
+
+| Discovery order, in run order | Wall s | CPU s | Largest process RSS KiB | Peak family RSS KiB | Peak cgroup bytes | Mean live files in final 90 s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Original | 373.95 | 1402.64 | 2,785,416 | 6,359,736 | 38,761,537,536 | 1.32 |
+| Earlier | 356.74 | 1414.82 | 2,781,468 | 6,484,376 | 38,759,645,184 | 1.64 |
+| Earlier | 356.29 | 1407.80 | 2,792,512 | 6,487,756 | 38,589,059,072 | 1.63 |
+| Original | 373.60 | 1405.56 | 2,786,108 | 6,396,380 | 38,463,365,120 | 1.34 |
+
+The entity process began at about 1.6 s instead of 48 s. Early contention
+increased the three tests' combined duration from 323.2–323.7 s to
+352.6–352.9 s, mostly in entity_pages. The last file finished sooner in
+both orders, saving 17.21 and 17.31 s of suite wall (mean 4.62%). The
+single-file tail fell from about 60 s to 32–33 s. The remaining serial
+work is still in the three entity tests. Earlier discovery used 89–122 MiB
+more peak family RSS. All four runs had zero memory limit failures or OOM
+kills and at least 6.41 GiB sampled cgroup headroom. Family RSS can count
+shared pages repeatedly. Cgroup usage includes file cache and other tasks.
+Session memory sampling covered each full run at roughly 0.77 s intervals.
+The initial baseline's per-file sampler first recognized child flags at 64 s;
+its process ages and the full reverse baseline identify the starts.
+
+All four invocations exited zero. Their 522 sorted TAP dispositions,
+including nested tests and the original two optional skips, match the
+retained PR 48 and host 9 inventories byte for byte. All four required
+real thread cases passed. The 117 ordered entity phase records also match
+PR 48. The unmodified Tower oracle checked Graph, Fast, both pointer widths,
+canonical replay, optimized/unoptimized LLVM and source/canonical Wasm.
+All 15 matrix subjects ran. The measured change is confined to discovery;
+compiler instrumentation and binary rebuilding are inapplicable to this
+rename. These measurements cover the Linux Node stage only.
+
 ### Native Windows readback for the imported indexed compute shader
 
 [Windows tooling run 46747444259](https://github.com/TrevorSundberg/tower/actions/runs/46747444259)
