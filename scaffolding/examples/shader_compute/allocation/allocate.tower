@@ -1,0 +1,49 @@
+import tower;
+import library.graphics.compute_parameters;
+
+struct Frame {
+    frame_index: u32;
+    time: f32;
+    flags: u32;
+    generation: u32;
+    reserved: u32[28];
+}
+
+var HeaderWords: u32 = 128;
+var SlotCount: u32 = 16;
+var RecordWords: u32 = 120;
+var DurationWord: u32 = 3;
+var StartWord: u32 = 115;
+var ActiveWord: u32 = 117;
+var GenerationWord: u32 = 124;
+var SelectedWord: u32 = 123;
+
+[init(ComputeParameters){push_bytes: 128, uniform_group: 0, uniform_binding: 30,
+    storage_group: 0, storage_binding: 1, storage_offset: 0}]
+export fn allocate_effect_slot(frame: Frame*, words: u32*): void {
+    var generation = frame.generation;
+    if generation != words[GenerationWord] {
+        words[GenerationWord] = generation;
+        var selected: u32 = 0;
+        var earliest: f32 = 1.0e30;
+        var slot: u32 = 0;
+        while slot < SlotCount {
+            var record = HeaderWords + RecordWords * slot;
+            if words[record + ActiveWord] == 0 {
+                selected = slot;
+                break;
+            }
+            var start = bits(f32, words[record + StartWord]);
+            if (frame.time - start) * 30.0 >= convert(f32, words[record + DurationWord]) {
+                selected = slot;
+                break;
+            }
+            if start < earliest {
+                earliest = start;
+                selected = slot;
+            }
+            slot += 1;
+        }
+        words[SelectedWord] = selected;
+    }
+}
