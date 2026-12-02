@@ -21,6 +21,10 @@ done
 (
   if [[ -n ${TOWER_EDITOR_NODE_BIN:-} ]]; then export PATH="$TOWER_EDITOR_NODE_BIN:$PATH"; fi
   version=$(node --version)
+  if [[ $version != v22.* ]]; then
+    echo "Editor grammar checks require Node 22, found $version. Set TOWER_EDITOR_NODE_BIN to its bin directory." >&2
+    exit 1
+  fi
   printf 'TextMate grammar tests on Node %s\n' "$version"
   npm ci --prefix editors/tower
   npm test --prefix editors/tower
