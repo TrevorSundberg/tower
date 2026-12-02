@@ -1,0 +1,28 @@
+import tower;
+import library.graphics.gpu;
+import library.graphics.metal.raw_commands;
+import library.graphics.metal.frame_objects;
+import library.graphics.metal.frame_submit;
+import host.driver_files;
+
+fn word_log_device(frame: MetalFrame*): void {
+    var name = metal_get(NSString*, MTLDevice, frame.device, "name");
+    puts("Metal device"); puts(metal_get(u8*, NSString, name, "UTF8String"));
+    puts("Metal registryID"); fflush(null); print(metal_get(u64, MTLDevice, frame.device, "registryID"));
+}
+
+// Use the production wait and expectation check. The staging mapping is
+// borrowed only between successful completion and disposal of this batch.
+fn capture(frame: MetalFrame*): bool {
+    var check = frame.checks;
+    if !frame.completed || frame.drawable != null || check == null || check.next != null
+        || check.vertex_count || check.offset != 0 || metal_submit(frame) { return false; }
+    var length = metal_get(usize, MTLBuffer, check.buffer, "length");
+    var mapped = metal_get(u8*, MTLBuffer, check.buffer, "contents");
+    return check.size == length && mapped != null && driver_write_file("readback.bin", mapped, length);
+}
+
+export fn gpu_submit(handle: GpuFrame*): void {
+    metal_require(metal_finish_commands(handle, capture), "Metal command batch or completed readback failed");
+    puts("Metal command buffer completed and readback saved");
+}

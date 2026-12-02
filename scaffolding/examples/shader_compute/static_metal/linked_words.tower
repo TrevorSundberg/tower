@@ -1,0 +1,7 @@
+import tower;
+import library.graphics.gpu;
+import .transforms as kernel;
+
+// The build resolves this checked declaration through the application's import.
+export fn selected_words(): function(u32, u32) { return kernel.mix_word; }
+extern fn linked_word_pipeline(frame: GpuFrame*): GpuComputePipeline*;
