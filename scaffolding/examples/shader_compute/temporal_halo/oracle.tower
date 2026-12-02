@@ -1,0 +1,67 @@
+import tower;
+import fixture;
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fwrite(data: f32*, size: usize, count: usize, file: void*): usize;
+extern fn fclose(file: void*): i32;
+extern fn exit(code: i32): void;
+
+fn save(path: u8*, data: f32*): bool {
+    var file = fopen(path, "wb");
+    if file == null { return false; }
+    var n = fwrite(data, sizeof(f32), convert(usize, PacketWords), file);
+    return fclose(file) == 0 && n == convert(usize, PacketWords);
+}
+
+fn clamp_axis(v: i32, extent: u32): u32 {
+    if v < 0 { return 0; }
+    return convert(u32, v) < extent ? convert(u32, v) : extent - 1;
+}
+
+fn sample(data: f32*, x: i32, y: i32): u32 {
+    var row = clamp_axis(y, Height);
+    var at = pixel(SourceLayer, clamp_axis(x, Width), row);
+    return data[at] < 0.0 ? pixel(SourceLayer, 0, row) : at;
+}
+
+fn reference(data: f32*, edit: bool): void {
+    for (var y: u32 = 0; y < Height; y++) {
+        for (var x: u32 = 0; x < Width; x++) {
+            var best = sample(data, convert(i32, x), convert(i32, y));
+            for (var dy: i32 = -1; dy <= 1; dy++) {
+                for (var dx: i32 = -1; dx <= 1; dx++) {
+                    var candidate = sample(data, convert(i32, x) + dx, convert(i32, y) + dy);
+                    if edit ? data[candidate + 3] >= data[best + 3] : data[candidate + 3] > data[best + 3] { best = candidate; }
+                }
+            }
+            var output = pixel(ResultLayer, x, y);
+            for (var c: u32 = 0; c < Channels; c++) { data[output + c] = data[best + c]; }
+        }
+    }
+}
+
+fn generate(): bool {
+    var data: f32[PacketWords];
+    for (var i: u32 = 0; i < PacketWords; i++) { data[i] = -12345.0; }
+    for (var y: u32 = 0; y < Height; y++) {
+        for (var x: u32 = 0; x < Width; x++) {
+            var at = pixel(SourceLayer, x, y);
+            data[at] = convert(f32, x);
+            data[at+1] = convert(f32, y);
+            data[at+2] = convert(f32, y * Width + x);
+            data[at+3] = convert(f32, (x * 3 + y * 7) % 17) / 32.0;
+        }
+    }
+    data[pixel(SourceLayer, 1, 1)+3] = 0.75;
+    data[pixel(SourceLayer, 2, 2)+3] = 0.75;
+    // Entry 99 for group (0,0) samples a flagged texel and fetches row 8 at x=0.
+    data[pixel(SourceLayer, 8, 8)] = -1.0;
+    data[pixel(SourceLayer, 0, 8)+3] = 1.0;
+    if !save("initial.bin", &data[0]) { return false; }
+    reference(&data[0], false);
+    if data[pixel(ResultLayer, 2, 2)] != 2.0 || data[pixel(ResultLayer, 1, 2)] != 1.0
+        || data[pixel(ResultLayer, 7, 7)+2] != convert(f32, 8 * Width) { return false; }
+    if !save("expected.bin", &data[0]) { return false; }
+    reference(&data[0], true);
+    return save("edited.bin", &data[0]);
+}
+exit(generate() ? 0 : 1);

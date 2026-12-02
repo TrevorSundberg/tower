@@ -1,0 +1,82 @@
+import tower;
+
+extern fn write(fd: i32, data: u8*, size: usize): i64;
+
+struct Extent { width: i32; height: i32; }
+struct Sample { luma: f32; co: f32; cg: f32; depth: f32; }
+
+fn clamp_pixel(value: i32, limit: i32): i32 {
+    return value < 0 ? 0 : (value >= limit ? limit - 1 : value);
+}
+
+fn depth_at(x: i32, y: i32, pattern: i32): f32 {
+    if pattern == 0 { return 0.25; }
+    if pattern == 1 { return convert(f32, (3*x + 5*y) % 7 + 1) * 0.125; }
+    return (x + y) % 3 == 0 ? 0.875 : 0.125;
+}
+
+fn sample_at(x: i32, y: i32, pattern: i32): Sample {
+    var sample: Sample = default;
+    var color = (x + 2*y) % 5;
+    if color != 0 { sample.luma = 0.5; }
+    if color == 1 || color == 3 {
+        sample.co = color == 1 ? 1.0 : -1.0;
+        sample.cg = -0.5;
+    }
+    if color == 2 { sample.cg = 0.5; }
+    sample.depth = depth_at(x, y, pattern);
+    return sample;
+}
+
+fn motion_source(x: i32, y: i32, extent: Extent, pattern: i32): u32 {
+    var best = depth_at(x, y, pattern);
+    var index = y * extent.width + x;
+    for (var dy: i32 = -1; dy <= 1; dy++) {
+        var sy = clamp_pixel(y + dy, extent.height);
+        for (var dx: i32 = -1; dx <= 1; dx++) {
+            var sx = clamp_pixel(x + dx, extent.width);
+            var depth = depth_at(sx, sy, pattern);
+            if depth > best {
+                best = depth;
+                index = sy * extent.width + sx;
+            }
+        }
+    }
+    return convert(u32, index);
+}
+
+// Write every lane of every tile first, including the halo of a partial group.
+fn write_case(extent: Extent, pattern: i32): bool {
+    var group_edge: i32 = 8;
+    var tile_edge: i32 = group_edge + 2;
+    var tile: Sample[100];
+    for (var gy: i32 = 0; gy < extent.height; gy += group_edge) {
+        for (var gx: i32 = 0; gx < extent.width; gx += group_edge) {
+            for (var t: i32 = 0; t < convert(i32, sizeof(decltype(tile)) / sizeof(Sample)); t++) {
+                var sx = clamp_pixel(gx + t % tile_edge - 1, extent.width);
+                var sy = clamp_pixel(gy + t / tile_edge - 1, extent.height);
+                tile[t] = sample_at(sx, sy, pattern);
+            }
+            if write(1, bits(u8*, &tile[0]), sizeof(decltype(tile))) != convert(i64, sizeof(decltype(tile))) { return false; }
+        }
+    }
+    for (var y: i32 = 0; y < extent.height; y++) {
+        for (var x: i32 = 0; x < extent.width; x++) {
+            var index = motion_source(x, y, extent, pattern);
+            if write(1, bits(u8*, &index), sizeof(u32)) != convert(i64, sizeof(u32)) { return false; }
+        }
+    }
+    return true;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if sizeof(Sample) != 4 * sizeof(f32) { return 2; }
+    var extents: Extent[5] = {{1, 1}, {8, 8}, {9, 1}, {1, 9}, {19, 13}};
+    var depth_patterns: i32 = 3;
+    foreach (var &extent in &extents) {
+        for (var pattern: i32 = 0; pattern < depth_patterns; pattern++) {
+            if !write_case(*extent, pattern) { return 1; }
+        }
+    }
+    return 0;
+}

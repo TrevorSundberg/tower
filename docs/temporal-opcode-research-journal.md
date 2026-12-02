@@ -188656,3 +188656,128 @@ The deployed-format stock package contained the checked-in provider (`ad9a3fbb6a
 **Warm Execute.** Host 2's Intel Core Ultra 9 285K had 24 logical CPUs and an 11.52-CPU quota. The idle-host locks covered one browser process tree at a time on CPUs 0–7. The timing control packaged the two PR 110 provider/host files against the same reconciled compiler and stock app. It had its own regenerated cache receipts. Eight fresh-browser blocks in ABBA/BAAB order each checked all three 8,192-byte backend frames and one completion before four warm clicks. Every warm click checked the displayed pixels. The median across 16 warm clicks per arm was 429.23 ms for the PR 110 files and 457.50 ms for the combined files, a 28.27 ms increase (6.6%). The four block medians were 443.79/421.07/444.57/425.50 and 486.38/438.58/457.04/457.50 ms respectively. Median whole-block wall/CPU/max RSS were 5.745 s/2.555 s/167,724 KiB and 6.245 s/2.655 s/172,330 KiB. Both arms recorded zero stock shader recompiles. These timings include guest compilation and browser presentation. They do not isolate a GPU operation. The comparison preceded the final main reconciliation, which left the worker bundles, installed provider, stock receipt and compiled assets byte-identical. Only saved script timing fields and their manifest digest changed between the two package builds.
 
 **Package identity.** The final local deployment manifest was `46e0aabc089f7082ab6d26b249aca5ef5babb10cea56267e193a0c32de81ad42`. A locally normalized archive of the checked distribution was 97,360,853 bytes, SHA-256 `e72b436433837ad99756ab0817e7a592e7f8720c84764c081775d97f941e824d`. The Jenkins publishing job supplies its own revision-bound archive receipt. The last observed live receipt during qualification identified `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90`, archive `93b341039b3f701c9e3acb82ffd7f37b17d5b8277ddc7fd8f5b05696e74731d2`. The assignment packet retains the normalized archive recipe, byte comparisons, host measurements, public gate and hosted receipt. [Published build receipt](https://tower-lang.org/kinmen-build.json)
+
+#### Workgroup storage and barrier ordering for Draw's temporal tile
+
+Rendering checked both deployed temporal shaders at Draw `06ea8951355614a640dbd156e695d18447255e31`. The release stamp matched before and after fetching the two files. The ordinary WGSL is 22,342 bytes, SHA-256 `212082d6ea050c40970c0b118962a0b8d823d1614e97b9f5841e5302b68125a8`. The compact WGSL is 22,944 bytes, SHA-256 `9b82406fd80dd11e9d81b9b47a99444973dfb0b0f85ee4a26df5a0cb5014df7f`. Both declare 100 workgroup vec4<f32> elements and an 8×8×1 group. The entry receives global invocation ID, local invocation index, workgroup ID and local invocation ID. [Ordinary shader](https://kinmenkill.com/game/shaders/taa.comp.wgsl) · [Compact shader](https://kinmenkill.com/game/compact/shaders/taa.comp.wgsl)
+
+Each lane fills its own tile entry. Lanes 0 through 35 fill a second entry 64 positions later. The shader clamps source coordinates to the image extent. The optical effect can change the stored depth via a conditional texture read and explicit-LOD sample. All lanes finish the fill loop and meet at the one explicit workgroupBarrier() before any lane can exit for an out-of-extent output coordinate. The 3×3 search initializes from center and replaces the selected position only on strictly greater reversed depth in row-major order. A center tied for maximum stays selected. If the center is lower and two neighbors tie for the maximum, the first of those neighbors wins. Draw reports one native SPIR-V OpControlBarrier with execution/memory scope 2/2 and semantics 264. It also observed a separate workgroup-zeroing synchronization in Naga's translated module. Rendering inspected the two WGSL texts. Draw owns the full device baseline and the tile/color/selection fixture at its `3ae3f92c` review pin, which the public commit API returned as HTTP 404 at review.
+
+At Tower PR 102 (`130846fb`) and the combined compiler at PR 108 (`7f50e863`), workgroup tile admission requires one u32 array whose length equals local X times Y. The 8×8 group therefore gets 64 words (256 bytes). Its checked entry exposes a word and local lane index. The array-image compute profile separately exposes global XYZ and its two image parameters. The tile statement checker rejects an if even when it ends before the barrier. [Tile contract](https://github.com/TrevorSundberg/tower/blob/130846fb422cc8867c8b6466fddb3a5b96ae9712/scaffolding/examples/shader_compute/tile/README.md) · [Checked emitter](https://github.com/TrevorSundberg/tower/blob/7f50e863378779ef2daba200c454c758dcd44c5c/scaffolding/backend/spirv_compute.tower#L1284)
+
+The manager tested the following source as reconverged.tower on the pinned Linux x86-64 kit. For each target the compiler returned 1 at line 4 with `workgroup tile requires straight-line control flow` and wrote no module. An initial probe named fill hit a reserved Foundation name before shader checking. The corrected input hashes to `a2382a895666c31280911edb07f32a86946d666e53c3c833e6b9c48d7db26bdd`. The compiler executable hashes to `864ea700d6aaffa5c27eeafe5f216be2577baefb1a6f6397921c8419821d5132`. Use the kit's README target and resource arguments, replacing the selector input and --symbol option with `reconverged.tower --entry temporal_halo_probe --shader-asset tile` and retaining `--emit shader --shader-stage compute --workgroup-size 8x8x1 --jobs 1`. This check concerns compiler admission and carries no new runtime or performance claim. [Linux compiler kit](https://github.com/TrevorSundberg/tower/tree/710e88d9c80643eade9d6fdd568c409e47b7e891/distributions)
+
+```tower
+import tower;
+import library.graphics.workgroup_tile;
+
+export fn temporal_halo_probe(word: u32, lane: u32, tile: WorkgroupTile*): u32 {
+    var value = word;
+    if lane < 36 {
+        value = word ^ 1;
+    }
+    tile.words[lane] = value;
+    tower_workgroup_barrier_v1(tile);
+    return tile.words[lane ^ 1];
+}
+```
+
+Rendering job `19ab452f-5d15-5e32-ae0b-5c662168e4f7` is queued to admit the 1,600-byte tile, invocation inputs, sampled/storage textures and a barrier after reconverging conditional work. The candidate fixture should include odd extents, halo entry 99, center and noncenter ties, and a negative path that exits before the barrier. Record the bytes after device completion on both targets and distinguish application barriers from backend initialization. The existing 64-word evidence remains with PR 102 and its Playground job df59fce3. Draw retains the full temporal renderer and its physical comparison.
+
+#### Intel reference for the 100-texel temporal tile
+
+Draw peer report `74b8d3db-36eb-4f39-b180-f9a982304866` identifies its production-reference fixture and device receipt at `6ba31113d7f2595e0a0061d24baade2f478d4a89`. Draw compared the shipping temporal WGSL against an independently CPU-compiled Tower neighborhood implementation. The device was Intel Xe LPG `8086:7d67`, driver `32.0.101.9175`, using Chrome 158 and D3D12. The cases include partial workgroups, tied reversed depths and varying reversed depths. Draw reports that its diagnostic kept the full stock resolve and indirect commands. [Draw PR 34](https://github.com/TrevorSundberg/draw/pull/34)
+
+| Shipping layout | Cases | Compared bytes | Motion lookup coordinates | Reported SHA-256 of full stream |
+| --- | ---: | ---: | ---: | --- |
+| Ordinary | 15 | 61,560 | 990 | `0d256d4e78a28a79fc8aec127917587f6eb42568cffcf68c0aefa0526cbea8c3` |
+| Compact | 15 | 61,560 | 990 | `0d256d4e78a28a79fc8aec127917587f6eb42568cffcf68c0aefa0526cbea8c3` |
+
+Rendering rechecked the ordinary and compact WGSL file hashes against the preceding entry. The read-only Git remote returned “Repository not found” for Draw, and the public PR and commit APIs returned HTTP 404. Rendering therefore records the counts and stream digest as Draw's device evidence. Independent replay of that exact stream requires its inputs, case order and stream encoding. The existing Tower assignment `19ab452f-5d15-5e32-ae0b-5c662168e4f7` follows this journal topic and owns the candidate compiler and shader checks. Compare full bytes and motion lookup coordinates for a matching fixture. For a smaller compiler fixture, record its own inputs, byte ranges and expected digest. New compiler acceptance still requires the candidate shader to compile and return checked output on Vulkan and WebGPU. This entry records correctness evidence only.
+
+#### Input recipe for the temporal neighborhood comparison
+
+Draw peer receipt `7739d54b-8c43-47a0-85d4-0c5a4620c374` identifies three files at Draw PR 34 revision `6ba31113d7f2595e0a0061d24baade2f478d4a89`. Draw's reader verified this revision. The input recipe, verifier and recorded outputs together identify what to replay for the 10×10 tile. [GPU input recipe](https://github.com/TrevorSundberg/draw/blob/6ba31113d7f2595e0a0061d24baade2f478d4a89/tools/temporal-intel-reference/probe.mjs) · [Verifier](https://github.com/TrevorSundberg/draw/blob/6ba31113d7f2595e0a0061d24baade2f478d4a89/tools/temporal-intel-reference/verify.py) · [Intel results](https://github.com/TrevorSundberg/draw/blob/6ba31113d7f2595e0a0061d24baade2f478d4a89/journals/2026-12-02-90-results.json)
+
+Both shipping layouts on Intel D3D12 matched the CPU component in Draw's comparison. Each layout's aggregate SHA-256 is `0d256d4e78a28a79fc8aec127917587f6eb42568cffcf68c0aefa0526cbea8c3`. This is the reference already recorded above. Rendering attempted to retrieve the three named files at the exact commit. Each raw HTTPS read returned HTTP 404 and the registered Git reader returned “Repository not found” for Draw. Rendering has not independently replayed the recipe.
+
+The authored source and CPU fixture belong to Draw revision `3ae3f92c0e59ee8cb4dac8bd8e72666ae7564e9e`. Draw supplied these file digests in advance of its original publication assignment `0e538429`.
+
+| Path at Draw source revision | Reported SHA-256 |
+| --- | --- |
+| `tower/shaders/temporal_neighborhood.tower` | `65e6a6be8a43565ecd10df45f101486cef3e202301ef66f6398f630a63a5b224` |
+| `tests/shaders/temporal-neighborhood.mjs` | `48e369f41bf9653bee315e717c334d6e72bed50b0eb7d3978ff4e244b2170dba` |
+
+Tower assignment `19ab452f-5d15-5e32-ae0b-5c662168e4f7` follows this topic and owns compilation and candidate device qualification. On receipt of the immutable source ref, check both files against the digests above before comparing the candidate with Draw's reference. The reviewed Intel result covers the shipping shader. This handoff changes only the journal.
+
+#### Reproducing the temporal tile and motion stream in Tower
+
+Draw supplied the complete input and byte ordering in receipt `279f9b90-3feb-497b-9c6a-f49b4366d6f1`. Rendering reconstructed it from those rules. The fixture is [reference.tower](../scaffolding/examples/shader_compute/temporal_neighborhood/reference.tower). The directory also contains the little-endian [reference bytes](../scaffolding/examples/shader_compute/temporal_neighborhood/reference.bin) and [case offsets and digests](../scaffolding/examples/shader_compute/temporal_neighborhood/cases.txt). Each case writes all 100 four-component samples per tile, including the clamped halo of partial groups, then one source pixel index per live pixel. Motion selection starts at the center and replaces it only for strictly greater depth in row-major neighbor order.
+
+The checked-in Linux x64 bootstrap `022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688` compiled the generator for GNU x86-64 and wasm32. The native executable and Node-hosted Wasm returned 0 and emitted identical bytes. Wasm object output also matched with one and four compiler jobs. Reproduce the native file on a Linux x86-64 LLVM 19 development host from the repository root with a clean scratch directory:
+
+```sh
+set -eu
+scratch=$(mktemp -d)
+fixture=scaffolding/examples/shader_compute/temporal_neighborhood
+bootstrap/linux-x64/towerc "$fixture/reference.tower" --library --target x86_64-pc-linux-gnu --jobs 1 -o "$scratch/reference.o"
+clang-19 -O2 -ffunction-sections -fdata-sections -c bootstrap/linux-x64/share/tower/runtime-linux-x64.ll -o "$scratch/runtime.o"
+llvm-objcopy-19 --localize-symbol=_start "$scratch/runtime.o" "$scratch/runtime-library.o"
+clang-19 -no-pie -Wl,--gc-sections "$scratch/reference.o" "$scratch/runtime-library.o" -o "$scratch/reference"
+"$scratch/reference" > "$scratch/reference.bin"
+cmp "$scratch/reference.bin" "$fixture/reference.bin"
+sha256sum "$scratch/reference.bin"
+```
+
+The library-mode link uses the system CRT entry and libc `write`. The isolated review host linked `crt1.o` and the system libc explicitly. The Wasm run linked the checked-in wasm32 runtime, exported `main` and memory, and imported only the write and trap boundaries.
+
+| Case | Bytes | SHA-256 from both Tower runs |
+| --- | ---: | --- |
+| First, 1×1, constant depth | 1,604 | `525d4cc590be27af150889cfb02c7c5abe507b2d1c288ab9512cd2dcb84d6b75` |
+| Last, 19×13, tied depth pattern | 10,588 | `28eebb1b579e3be4ce5217917b277010e1bc6f85366515734f356f50e59ab9da` |
+| All 15 cases, 36 tiles and 990 motion indices | 61,560 | `0d256d4e78a28a79fc8aec127917587f6eb42568cffcf68c0aefa0526cbea8c3` |
+
+These digests agree with Draw's Intel reference. Two source mutations isolated motion selection. Accepting equal depths changed 691 of 990 indices. Traversing columns before rows changed 176. Both preserved all 57,600 tile bytes. Rendering also verified the public ordinary and compact WGSL against the previously recorded digests. The Intel runs belong to Draw. Tower job `19ab452f-5d15-5e32-ae0b-5c662168e4f7` owns the comparison of a compiled Tower compute shader with these bytes on Vulkan and WebGPU. This fixture measures correctness only and adds no production dependency.
+
+#### Checked workgroup images and the bounded temporal neighborhood
+
+Assignment `19ab452f-5d15-5e32-ae0b-5c662168e4f7` on Linux host 12 used compiler source `7f50e863378779ef2daba200c454c758dcd44c5c` and the manager journal and fixtures through `208ca2b8196fe5becbd1ae613df28151ebd62dbe`. The authored Draw source at `3ae3f92c0e59ee8cb4dac8bd8e72666ae7564e9e` remained inaccessible through the public raw URL (404). The reader-accessible Tower reconstruction matched the 61,560-byte stream hash above. Draw's Intel, ordinary and compact measurements belong to Draw.
+
+The compiler traverses the selected function in its owning SemanticProgram. It reads checked function, record, field, array, parameter and operation entities. It keeps IDs, local bindings, aliases, exit state and text buffers private to one synchronous emission. The existing package driver selects the device target and publishes the manifest and module on success. A tile borrow is rooted in the last parameter. Its checked field gives the shared array extent. A private texel instead gets function storage. The new image profile reuses the array-image transfer, resource attribute, texel and ordered control-flow lowering. No compiler worker lifetime or transport changed. The 64-word tile still uses the PR 102 contract.
+
+Before this change the image profile admitted five parameters and the separate tile profile tied word count to lane count. The new bounded source uses ten invocation components, two 2D resources, a 100-texel workgroup array, clamped level-zero fetches and one unconditional barrier. Lexical selection nesting and a flag for conditional exits suffice for this loop-free case. The first implementation rejected a named nonzero divisor after Foundation materialized it in a temporary. Following immutable operand copies to a checked literal permits the declared tile width. Reassigned or nonliteral divisors remain outside the bounded division profile.
+
+At the pre-integration source, the checked-in bootstrap built a native development compiler with LLVM 19.1.7. SPIRV-Tools v2025.5 validated the selected Vulkan 1.1 output. Its SPIR-V 1.3 module declares all four required builtins, separate Workgroup and Function storage, a 100-element vec4 array and structured selection merges. The second fill joins before the sole native `OpControlBarrier 2 2 264`; the extent exits follow it. Chromium 159.0.8154.6 dumped Tint SPIR-V 1.4 with a Workgroup OpConstantNull initializer and one body barrier with operands 2,2,24840 under the Vulkan memory model. Draw's Naga initialization-barrier report concerns another translator.
+
+Vulkan selected discrete NVIDIA GeForce RTX 4070 Ti, 10de:2782, driver 595.99.02. Every submission signaled its fence. Chromium reported the same nonfallback adapter and NVIDIA driver 595.99.2.0. Every dispatch completed on the browser queue before mapping. All 17 native and 18 browser packets compared equal, including the comparison edit, both tie rules, last halo element, bounded optical load and all 990 recorded motion indices. The extra browser dispatch checked a 107-texel tile and private texel. The guarded stock and edited hashes, artifact sizes, exact source entry and commands are in the [reproduction instructions](../scaffolding/examples/shader_compute/temporal_halo/README.md). These are device correctness runs.
+
+The implementation commit is `7f7b46b3`. Reconciliation at `0fc04d686e68c67f10a2ffbcefd1b059f754808b` includes main `636e6ff4`. Its clean canonical build reproduced both edited and original modules and all four manifests byte-for-byte. The existing 64-word SPIR-V still hashes to `4d1882577abe1a7381b95b82062ddb26fccd8810809f8e2eba1350b27a0b15ee`. The two PR 108 mip artifacts matched their published hashes. An initial direct SPIR-V invocation incorrectly supplied the package-only shader-tools flag. The documented direct command with the SDK on PATH passed Vulkan 1.1 validation.
+
+The [Linux x86-64 development kit](../distributions/tower-halo-0fc04d68-linux-x64.tar.gz) contains the exact integrated compiler, its resources, selector and editable shader. The archive is 3,268,593 bytes, SHA-256 `a53801c28a5b2a266ce8d2e99233a4904319dedb8a4fb9fc2db5b2a95393fd4e`. The compiler hashes to `9b0ac242dfaa4f009c3831cb0b650713aa3b4a90eaee37a08b89ad4ab0127528`. All 116 checksums passed after extraction to another directory. Executing the kit's README commands there reproduced both stock modules and manifests. The distribution requires external LLVM 19.1 and Vulkan SDK tools. The selected Linux and WebGPU entries share one typed symbol. DX12, Metal and full temporal rendering remain outside this qualification.
+
+Host 12 used a Ryzen 5 5600X (6 cores, 12 logical CPUs), no competing build and the host timing lock. Five interleaved fresh processes per compiler/input and worker count emitted equivalent checked WGSL. Discarding the first sample, the table gives median wall seconds, median user+system seconds and maximum RSS KiB. These timings compare the previous combined mip compiler and implementation before incorporating concurrent main changes. The new halo input has no accepting predecessor.
+
+| Input and compiler | Workers | Wall s | CPU s | Max RSS KiB |
+| --- | ---: | ---: | ---: | ---: |
+| Mip, prior | 1 | 0.3489 | 0.3486 | 78256 |
+| Mip, candidate | 1 | 0.3466 | 0.3464 | 78664 |
+| Mip, prior | 4 | 0.3729 | 0.3848 | 84232 |
+| Mip, candidate | 4 | 0.3705 | 0.3821 | 84516 |
+| Neighborhood, candidate | 1 | 0.3538 | 0.3536 | 78760 |
+| Neighborhood, candidate | 4 | 0.3788 | 0.3913 | 84556 |
+
+The 100-texel array consumes 1,600 workgroup bytes per group, independently of private variables. SPIR-V declares five Function u32 locals. Four compiler workers did not improve this short emission. Timing covers compilation on warm filesystem caches. Device throughput and allocator totals were not measured.
+
+At the integrated source, the four-job compiler reproduced both device modules with LLVM bounds instrumentation, ASan and TSan. The sanitizer link maps select the production runtime allocator and native work transport. The instrumented plane address function contains ASan/TSan accesses. The Vulkan guest returned the full expected bytes under ASan and LLVM bounds checks. Guest TSan encountered startup mapping failures and a separate fatal read at `0x1048` on this device during the qualification sequence. The independent dispatcher report on main reproduces this signature. Direct source-language UBSan coverage is unavailable. The raw assignment archive preserves per-attempt status and logs.
+
+Final reconciliation `6c858842c4ddec488d6c860818dc4a4679a149e7` includes main `a1bec32ccf7dfc719b727cdc9732bf7f4a19d77d`. A fresh documented build with the repository bootstrap reproduced the stock and comparison edit's two modules, both manifests and resized WGSL. The native oracle, packet extractor and Vulkan guest were rebuilt. Seventeen fenced Vulkan and eighteen completed browser readbacks passed again. The pinned development kit retains its actual build source `0fc04d68`.
+
+The registered assignment helper returned HTTP 409 on credential acquisition and again on the requested publication operation. The remote advertised no assignment branch, and GitHub's PR lookup for the exact head returned an empty list. No Jenkins candidate receipt exists. The hosted receipt still identified `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90`, archive `93b341039b3f701c9e3acb82ffd7f37b17d5b8277ddc7fd8f5b05696e74731d2`. Assignment evidence includes a verified Git bundle of the local commits and the tested kit for recovery by the rendering manager.
+
+#### Direct-main delivery of the checked workgroup image compiler
+
+The rendering manager authorized direct main publication of this assignment. At main `41c68f74f7486951f1bec633c848919f56f50960`, the shared compiler manager's migration of PRs #102 (workgroup tiles) and #108 (array images) was pending. Main's tracked compiler lacked both declarations and the array compute emitter. The [Linux kit and source-build commands](../scaffolding/examples/shader_compute/temporal_halo/README.md) make the qualified compiler, editable shader, controls, device harness and reviewed reference available on main. The 200,101-byte Git bundle contains compiler source `0fc04d686e68c67f10a2ffbcefd1b059f754808b`. Its three prerequisites are reachable from the release base. SHA-256 is `e0e73f0aee5167a71778edb99b13361ea486329c65fa4be2d87f1616baf8f715`. The outstanding source-tree change applies the halo extension to the shared emitter after the compiler manager lands the prerequisites.
+
+A direct checkout of the bundled source on host 12 built with the checked-in bootstrap and LLVM 19.1.7. The rebuilt binary contains its new absolute source path and hashes to `525e00c0cb633c4ce7bc705560180592593a28fccf5858463dbe6a479ee8c7d7`. All 116 checksums of the distributed kit passed. Both the rebuild and the installed kit emitted all four stock and edited modules, their four manifests and the resized WGSL byte-for-byte against the fenced and queue-completed device run at `6c858842c4ddec488d6c860818dc4a4679a149e7`. The README gives the commands for the editable fixture on main with the pinned compiler resources. SPIRV-Tools validated both Vulkan variants, and both targets rejected all three barrier controls and preserved the last successful artifact.
+
+For the other shared emitter consumer, the worker applied only the assignment's scaffolding delta from `7f50e863378779ef2daba200c454c758dcd44c5c` to `7f7b46b3c1a4a0f4c730923ce97bb7c876039412` onto the reviewed PR #108/#113 composition `d35ca2af50bc68485ffaab74f77dc3fe27539f0d`. The sole overlapping hunk in `PackageGraphicsInterface` needed both `flat_rgb` and `plane_compute`. The resulting local source `d12f14864c9013797da04e392949bc3c59cb424b` passed the same nine byte comparisons. Running `make -C "$out" -f "$S/tests/webgpu/Makefile" TOWERC="$tc" SDK="$SDK" vertex.wgsl vertex.spv` reproduced PR #113's stock WGSL `d3fe0818d735e6eaa5a061f49210079b0d878117793dbab7614099d831dae84c` and Vulkan SPIR-V `cc4bf4573fab076b51d873fbcc2b42893bf3ff96e0b676f0876db6e95cd09f83`. This was a local check for the shared owner. The 15-case review found zero differing offsets. The original assignment evidence archive is 11,973,939 bytes, SHA-256 `99bc7fdb9c9b5a729ad276e8268d79f2ddba31327ae1155b3092f491167d364f`.
