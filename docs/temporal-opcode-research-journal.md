@@ -186427,3 +186427,118 @@ browser distribution `b08e7bee` still awaits its device checks.
 The repository workflow and Playground release instructions now describe
 source PRs and verification of the actual merged SHA before delivery.
 These instruction and journal changes have no runtime or performance effect.
+### Automatic scalar multiplication and subtraction for Draw
+
+Rendering assignment `edc3b6b4-ff18-43c9-90a2-347407ada94b` began on
+`d50355bed7ea0686f446a2bcf8e2e59f40221860`. All 108 checksums in the
+Linux SDK published at `83db0dc4` passed. Its examples supply the frozen
+operation and update exports. The driver at `08668176` selects add and divide
+on both targets. Multiply and subtract still call the runtime. The change
+selects multiply and subtract on the same Foundation nodes, through the
+existing constrained-instruction group on GNU x64 and ordinary LLVM scalar
+instructions on Wasm32. Both use the existing canonical arithmetic NaN.
+The staged interpreter and the checked runtime supply the bit oracle.
+
+**Build and replay.** Implementation `87ea23e1fd9d703068a0de337fa13e683e0970ad`
+was built on host 12, Debian 12 x86-64, LLVM and Clang 19.1.7, with the
+checked-in bootstrap. The clean command was `bash playground/scripts/build-native.sh
+-DTOWER_DRIVER_TESTS=ON -DTOWER_COMPILER_JOBS=1 -DCMAKE_PREFIX_PATH="$R/usr"`
+with an empty native cache and one outer build job. Host 12 used locally
+extracted Debian development packages and PRoot bindings for glibc startup
+objects and LLVM. The first configure lacked libc in the sysroot. PRoot also
+segfaulted restarting Ninja after a CMake regeneration. Configuring first and
+starting a fresh serial Ninja completed the test build. The independent clean
+build reproduced the compiler ELF byte for byte, SHA-256
+`e89efa2286a4df0f202fd87c63caa359e3654e859c46f4c535b7fd3371ebe92f`.
+The nine runtime LLVM files differ between build directories only in their
+first-line ModuleID comment. The returned SDK uses the clean build's bytes.
+All 94 builtin source resources matched the checkout. The 3,250,223-byte SDK
+has SHA-256 `3a811474ec5ef2374c75f9a00c05ddac24fc1a9a599c431e046c17db7c7decc1`.
+A fresh extraction passed all 113 checksums and reproduced six objects and
+six optimized IR listings across Linux x64 GNU and Wasm32.
+
+**Inputs and results.** The pinned `operations.tower` SHA-256 was
+`40fea22646845e3ab799802b3018afe0c0c8fff7d58e7b373ba640c5fad9078b`.
+The unchanged update was `3c8ab07a862a150a0a5fad89963de549ba644bcab27e8673c51bc624d73081c5`.
+We compiled each as a library on both drivers with `--jobs 1 --target TRIPLE
+--optimized-ir probe.ll -o probe.o`. The update object and IR matched
+byte for byte per target. The optimized operations IR matched the pinned
+strict mode on all six tested targets, the pinned explicit hardware mode on
+GNU x64 and the pinned automatic mode on Win64, AArch64 Linux, x64 Darwin
+and Wasm64. Both drivers rejected explicit hardware mode for Wasm32.
+
+The multiplication and subtraction bodies contain scalar SSE `mulss/mulsd`
+and `subss/subsd`, or Wasm `f32.mul/sub` and `f64.mul/sub`. Extracting just
+the four exports from optimized IR removes the one strict-helper import in
+the pinned Wasm module and undefined symbol in the native object. The full
+operations object still needs four strict helpers for its other exports.
+Both widths returned positive zero for `(1 + epsilon) * (1 - epsilon) + (-1)`.
+A fused result would be negative and nonzero. Separate instructions remained
+in the Wasm module and in x64 assembly from `llc -mattr=+avx,+fma`.
+Each x64 product-sum export shares a single MXCSR scope across both operations.
+
+The native and Wasm guests compared each result word to Tower's integer
+reference for 400 signed pairs drawn from directed cases and 8,192 seeded
+pairs per width. The native C caller passed under nine MXCSR settings and
+four concurrent callers. In the optimized and unoptimized callback probe a
+foreign function between multiply and subtract observed `0x6050` and set
+`0xdfc0`. Both widths returned the minimum positive subnormal (word 1)
+and restored `0xdfc0`. The initial random fixture used checked narrowing
+without masking its low word. All three native modes trapped. Masking the
+seed fixed the fixture. The first Wasm transport bound the wrong trap
+module, and the first multi-unit harness supplied a duplicate main. The
+final harness uses the ordinary executable entry and its declared imports.
+
+The four-unit executable using both widths printed `7054890206809292800`
+on both targets with one and four compiler workers. The affected-test
+probe invalidated on a compiler change, mode changes and an imported
+producer edit. The bad edit failed, the repair ran and identical requests
+skipped. Final `ctest -R '^tower-driver-(float|f32|affected|scalar-products)'
+--output-on-failure` passed 14/14. ASan with leak detection and TSan
+instrumented the changed function. The link maps show the compiler
+allocator and pthread worker transport. Each instrumented compiler emitted
+the reference-matching Wasm object and built and ran the four-unit native
+guest at four workers. TSan failed its ASLR personality request twice
+before **each** successful run. Tower has no source-level UBSan mode.
+
+**Hot path.** On the Ryzen 5 5600X (6 cores, 12 threads, 11.52-CPU quota),
+the host timing lock serialized trials. Five alternating-order pairs of
+fresh processes ran on logical CPU 2 after checking host idle time. Node
+24.22.3 hosted Wasm. Each process warmed 100,000 iterations and timed two
+million. Each iteration calls four separately compiled frozen exports,
+multiplying and subtracting once per width on varying finite operands.
+Every run returned `0x48f142a569bd3978`. Both arms used identical loop
+objects and identical LLVM O2 reference runtime objects per target.
+The guest loop and arithmetic do not allocate heap storage. Whole-process
+peak RSS includes host startup. Draw retains the camera and rendering tests.
+
+| Target and compiler | Median ns / iteration | Process wall / user / sys (s) | Peak RSS (KiB) |
+| --- | ---: | --- | ---: |
+| GNU x64 pinned | 306.310 | 0.64 / 0.64 / 0.00 | 1,560 |
+| GNU x64 candidate | 24.389 | 0.05 / 0.05 / 0.00 | 1,464 |
+| Wasm32 pinned | 106.594 | 0.25 / 0.24 / 0.01 | 56,692 |
+| Wasm32 candidate | 1.441 | 0.02 / 0.01 / 0.00 | 54,712 |
+
+The initial reference build used internalization and dead-code elimination
+alone. Its pinned medians were 2,765.717 ns native and 3,480.746 ns Wasm.
+The table uses the faster O2 reference. Three additional paired samples
+per build shape used CPUs 0–3 and checked the object or guest output.
+Median pinned/candidate wall times for the one-worker operation module
+were 0.20/0.20 s native and 0.19/0.19 s Wasm. Four units at one worker
+took 0.95/0.94 s native and 0.96/0.96 s Wasm. At four workers they took
+0.72/0.72 s native and 0.73/0.74 s Wasm. Four-worker peak RSS was
+169,912/168,796 KiB native and 165,664/164,340 KiB Wasm. Raw process CPU,
+RSS, commands, disassemblies, startup failures, per-file checksums and
+SDK are in the assignment packet. These measurements cover the Linux
+driver, the guest arithmetic and the stated compilation fixtures.
+
+The rendering manager checked all 404 entries in assignment
+`edc3b6b4-ff18-43c9-90a2-347407ada94b` and the installed SDK's 113 checksums.
+The archive SHA-256 is
+`3a811474ec5ef2374c75f9a00c05ddac24fc1a9a599c431e046c17db7c7decc1`.
+Its compiler identifies source `87ea23e1fd9d703068a0de337fa13e683e0970ad`.
+Compiling the packaged operations example at one worker produced ordinary
+Wasm LLVM multiply/subtract and constrained x64 GNU multiply/subtract. The
+14-test result and performance samples above came from the worker. Adding
+the verified archive to the SDK distribution has no effect on the compiler
+or the Playground. Jenkins status belongs to the PR for the integrated tree.

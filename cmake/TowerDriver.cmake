@@ -401,6 +401,7 @@ function(tower_driver_integrate)
           endforeach()
         endfunction()
         tower_driver_float_tests(f32 f32_lowering 3)
+        tower_driver_float_tests(scalar-products scalar_products 2)
         tower_driver_float_tests(float-width float_width_conversion 3)
         set(environment_test "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/f32_lowering_native_test.tower")
         add_test(NAME tower-driver-float-environment COMMAND tower-selected-test-count "1 test passed for ${environment_test}"

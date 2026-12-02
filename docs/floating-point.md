@@ -79,18 +79,21 @@ journal for the vector direction and validation/publication receipts.
 ## Native scalar lowering
 
 The development driver built from this source defaults to `--float-lowering auto`.
-The [Linux x64 development compiler and probes](../distributions/tower-linux-x64-08668176.tar.gz)
-reproduce the addition, division and u32 conversions on both targets. Extract the archive, enter
-`tower-linux-x64` and run `sha256sum -c SHA256SUMS`. To inspect the
-default output for `(a + b) / convert(f32, span)` and its `f64` equivalent:
+The Linux x64 SDK at `87ea23e1` includes probes for ordinary scalar add,
+subtract, multiply, divide and unsigned conversion. Its archive SHA-256 is
+`3a811474ec5ef2374c75f9a00c05ddac24fc1a9a599c431e046c17db7c7decc1`.
+[Download the development SDK](../distributions/tower-linux-x64-87ea23e1.tar.gz).
+
+Extract the archive, enter `tower-linux-x64` and run `sha256sum -c SHA256SUMS`.
+Use the operations probe to inspect both float widths.
 
 ```sh
-./towerc examples/update.tower --library --target wasm32-unknown-unknown --optimized-ir update.ll -o update.o
+./towerc examples/operations.tower --library --target wasm32-unknown-unknown --optimized-ir operations.ll -o operations.o
 ```
 
 Use `--target x86_64-unknown-linux-gnu` for native output. The driver requires
-LLVM 19.1 on the Linux host. The archive SHA-256 is
-`6d8efcaed3cca7c36da236fb21643800110f06fd88ed17402c685556af79adbe`.
+LLVM 19.1 on the Linux host. The earlier add/divide compiler remains available
+for reproducing the baseline. [Baseline SDK at 08668176](../distributions/tower-linux-x64-08668176.tar.gz).
 
 For native objects, executables, LLVM output and native test executables,
 the current source selects these operations independently of the compiler host.
@@ -98,7 +101,7 @@ the current source selects these operations independently of the compiler host.
 | Ordinary Tower operation | x86-64 Linux GNU | Wasm32 |
 | --- | --- | --- |
 | Numeric conversion between or within `f32` and `f64` | Constrained widening or narrowing on width change, with a canonical NaN at every width | Scalar promote or demote on width change, with the same NaN selection |
-| `f32` or `f64` addition and division | Constrained LLVM add or divide, followed by a canonical quiet NaN on an unordered result | LLVM add or divide with the same NaN selection |
+| `f32` or `f64` addition, subtraction, multiplication and division | Constrained LLVM scalar operation followed by a canonical quiet NaN on an unordered result | LLVM scalar operation with the same NaN selection |
 | Integer-to-float conversions from types other than `u32` whose entire range fits the destination significand | LLVM signed or unsigned conversion | LLVM signed or unsigned conversion |
 | `convert(f32, u32)` and `convert(f64, u32)` | Constrained unsigned conversion | LLVM unsigned conversion |
 | `==`, `!=`, `<`, `<=`, `>`, `>=` on `f32` or `f64` | Constrained quiet comparison inside the MXCSR scope | Scalar Wasm comparison |
@@ -117,7 +120,8 @@ exceptions, and restores the saved value, including status flags. Adjacent
 qualified operations in one basic block share the save and restore. Calls
 into foreign code see the incoming environment. A subsequent group saves
 the environment again, including changes made by the callee. Wasm32 scalar
-instructions supply the rounding and underflow behavior directly.
+instructions supply the rounding and underflow behavior directly. In
+`a * b + c` the product rounds to the operand width before the addition.
 [LLVM constrained floating-point intrinsics](https://releases.llvm.org/19.1.0/docs/LangRef.html#constrained-floating-point-intrinsics) · [WebAssembly floating-point operations](https://webassembly.github.io/spec/core/exec/numerics.html#floating-point-operations)
 
 `--float-lowering strict` selects the integer reference throughout.
