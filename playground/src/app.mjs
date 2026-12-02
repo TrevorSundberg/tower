@@ -1327,14 +1327,7 @@ $('editor-error').onclick = () => goToDiagnostic(editor);
 
 
 
-async function start() {
-  const detection = await browserTarget;
-  if (detection.strongMatch) $('target-label-'+detection.key).firstChild.appendData(' (detected)');
-  if (!savedSelection && !targetsChanged) {
-    selectedTargets=defaultTargetSelection(detection);
-    for (const key of Object.keys(targetChoices)) $('target-'+key).checked=selectedTargets[key];
-    updateColumns();
-  }
+async function loadExampleProjects() {
   const [builtinNames, exampleProjects] = await Promise.all(['builtins.json', 'examples.json'].map(async path => {
     const response = await fetch('./' + path);
     if (!response.ok) throw new Error('Unable to load ' + path);
@@ -1390,9 +1383,29 @@ async function start() {
     if (storage) try { await storage.save(initial); }
     catch (error) { $('project-storage').textContent = 'Not saved: ' + error.message; }
   }
-  const compilerResponse = await fetch('./compiler/project.json');
-  if (compilerResponse.ok) {
-    const recipe = await compilerResponse.json();
+  return builtins;
+}
+
+async function loadCompilerRecipe() {
+  const response = await fetch('./compiler/project.json');
+  if (response.ok) return response.json();
+}
+
+async function start() {
+  const detection = await browserTarget;
+  if (detection.strongMatch) $('target-label-'+detection.key).firstChild.appendData(' (detected)');
+  if (!savedSelection && !targetsChanged) {
+    selectedTargets=defaultTargetSelection(detection);
+    for (const key of Object.keys(targetChoices)) $('target-'+key).checked=selectedTargets[key];
+    updateColumns();
+  }
+  // The recipe is independent of the catalog and saved projects. Drain both
+  // loads before reporting failures so stock reconciliation finishes first.
+  const [examples, compiler] = await Promise.allSettled([loadExampleProjects(), loadCompilerRecipe()]);
+  if (examples.status === 'rejected') throw examples.reason;
+  if (compiler.status === 'rejected') throw compiler.reason;
+  const builtins = examples.value, recipe = compiler.value;
+  if (recipe !== undefined) {
     for (const file of recipe.files) compilerSources.set(file.path,file.text);
     let compilerProject = projects.find(p => p.id === 'tower:compiler');
     if (!compilerProject) {
