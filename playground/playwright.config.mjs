@@ -15,7 +15,21 @@ export default defineConfig({
   },
   projects: [
     { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 1000 } } },
-    { name: 'mobile', use: { ...devices['Pixel 7'], viewport: { width: 393, height: 851 } } },
+    {
+      name: 'mobile',
+      use: { ...devices['Pixel 7'], viewport: { width: 393, height: 851 } },
+      // Desktop runs the full compiler matrix. Keep the mobile editor, compiler
+      // controls, input, graphics, source trace and project-switch checks here.
+      testIgnore: [
+        '**/bedrock.spec.mjs',
+        '**/compiler-first-edit.spec.mjs',
+        '**/module-input-errors.spec.mjs',
+        '**/templates.spec.mjs',
+        '**/temporal_receipt.spec.mjs',
+        '**/test-project.spec.mjs',
+      ],
+      grepInvert: /@module-resolution\b/,
+    },
   ],
   webServer: { command: 'node scripts/serve.mjs', url: baseURL, reuseExistingServer: true },
 });
