@@ -51,7 +51,7 @@ export async function compileUnits({compiler, recipe, files, workers = 1, create
         else {
           compiler.configureModules({entry:unit.entry,files,builtins:grammar,library:'.'});
           const start = performance.timeOrigin + performance.now();
-          const compiled = compiler.compile(sources.get(unit.entry),{library:true,emit:'object'});
+          const compiled = compiler.compile(sources.get(unit.entry),{library:true,emit:'object',inspect:false});
           result = {object:compiled.object,start,end:performance.timeOrigin+performance.now(),
             error:compiled.status==='error' ? (compiled.errorFile || unit.entry)+': '+compiled.error : undefined};
           await new Promise(resolve => setTimeout(resolve,0));

@@ -27,7 +27,7 @@ export function compilerUnitMessages(send) {
       if (!sources.has(entry)) throw new Error('Missing compiler entry: '+entry);
       compiler.configureModules({entry,files,builtins:grammar,library:'.'});
       const start = performance.timeOrigin + performance.now();
-      const result = compiler.compile(sources.get(entry),{library:true,emit:'object',previousRaw:data.previousRaw,collect:data.collect});
+      const result = compiler.compile(sources.get(entry),{library:true,emit:'object',inspect:false,previousRaw:data.previousRaw,collect:data.collect});
       const end = performance.timeOrigin + performance.now();
       const error = result.status === 'error' ? (result.errorFile || entry)+': '+result.error : undefined;
       const object = result.object;
