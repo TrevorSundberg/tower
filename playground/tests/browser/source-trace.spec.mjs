@@ -90,36 +90,63 @@ for (const profile of ['bundled', 'standard']) {
       ['catdogxyz',[2]], ['catdogxyz',[]], ['catXdogxyz',[1,2,3]],
     ]) await run(text,changed);
     await run('catdoge',[1,2]);
-    for (let request = 0; request < 2; ++request) {
-      await run('cat',[]);
-      await expect(writtenOutput).toHaveText(['Y2F0']);
-      await select.selectOption('0');
-      await expectMarkAt('read_group(&input',true);
-      await expectMarkAt('write_group(&output',true);
+    // Reproduce a single stdin edit with the stock auto-run and trace controls.
+    const targets = page.locator('#build-targets summary');
+    await targets.click();
+    await page.locator('#trace-source').uncheck();
+    await targets.click();
+    await page.locator('#auto-execute').check();
+    await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
+    await input.focus();
+    await input.evaluate(el => el.setSelectionRange(3,7));
+    await input.press('Backspace');
+    await expect(input).toHaveValue('cat');
+    for (const id of ['execution-output','fast-output','llvm-output']) {
+      const pane = page.locator('#'+id);
+      await expect(pane).toHaveText('Y2F0');
+      await expect(pane.locator('mark')).toHaveCount(id === 'execution-output' ? 1 : 0);
+    }
+    await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
+    const stream = JSON.parse(await page.locator('#execution-output').getAttribute('data-stream'));
+    expect(stream).toMatchObject({retained:true,entered:0,reused:1,outputCalls:[
+      {name:'platform_write',outputStart:0,outputEnd:4},
+    ]});
+    await expect(writtenOutput).toHaveAttribute('data-invocation',String(stream.outputCalls[0].id));
+    for (const needle of ['read_group(&input','write_group(&output','platform_read(0','platform_write(1'])
+      await expectMarkAt(needle,true);
+    await expectMarkAt('var bits =',false);
+    await page.locator('#auto-execute').uncheck();
+    await targets.click();
+    await page.locator('#trace-source').check();
+    await targets.click();
+    await run('cat',[]);
+    await expect(writtenOutput).toHaveText(['Y2F0']);
+    await select.selectOption('0');
+    await expectMarkAt('read_group(&input',true);
+    await expectMarkAt('write_group(&output',true);
+    await expectMarkAt('platform_read(0',true);
+    await expectMarkAt('platform_write(1',true);
+    await expectMarkAt('var bits =',false);
+    const calls = await select.locator('option').allTextContents();
+    const reads = calls.filter(label => label.includes(' read_group '));
+    expect(reads).toHaveLength(2);
+    expect(calls.filter(label => label.includes(' write_group '))).toEqual([
+      expect.stringContaining('output [0, 4)'),
+    ]);
+    const eofByte = Buffer.byteLength(source.slice(0,source.indexOf('n == 0')));
+    for (const [i,label] of reads.entries()) {
+      await select.selectOption({label});
       await expectMarkAt('platform_read(0',true);
-      await expectMarkAt('platform_write(1',true);
-      await expectMarkAt('var bits =',false);
-      const calls = await select.locator('option').allTextContents();
-      const reads = calls.filter(label => label.includes(' read_group '));
-      expect(reads).toHaveLength(2);
-      expect(calls.filter(label => label.includes(' write_group '))).toEqual([
-        expect.stringContaining('output [0, 4)'),
-      ]);
-      const eofByte = Buffer.byteLength(source.slice(0,source.indexOf('n == 0')));
-      for (const [i,label] of reads.entries()) {
-        await select.selectOption({label});
-        await expectMarkAt('platform_read(0',true);
-        await expectMarkAt('convert(usize, n)',i === 0);
-        const guard = editor.locator(`[data-trace-start="${eofByte}"][title*="${i === 1} · executed 1"]`);
-        await expect(guard.first()).toHaveText('n == 0');
-      }
-      const leaves = calls.filter(label => / platform_(read|write) /.test(label));
-      expect(leaves).toHaveLength(3);
-      for (const label of leaves) {
-        await select.selectOption({label});
-        await expectMarkAt('platform_read(0',label.includes(' platform_read '));
-        await expectMarkAt('platform_write(1',label.includes(' platform_write '));
-      }
+      await expectMarkAt('convert(usize, n)',i === 0);
+      const guard = editor.locator(`[data-trace-start="${eofByte}"][title*="${i === 1} · executed 1"]`);
+      await expect(guard.first()).toHaveText('n == 0');
+    }
+    const leaves = calls.filter(label => / platform_(read|write) /.test(label));
+    expect(leaves).toHaveLength(3);
+    for (const label of leaves) {
+      await select.selectOption({label});
+      await expectMarkAt('platform_read(0',label.includes(' platform_read '));
+      await expectMarkAt('platform_write(1',label.includes(' platform_write '));
     }
     source = '// é 🌍\n' + source;
     await editor.click(); await editor.press('ControlOrMeta+a'); await page.keyboard.insertText(source);
