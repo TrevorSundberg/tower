@@ -180953,3 +180953,123 @@ statuses were failure (pull-request builds 12 and 19 respectively).
 The local one-line commit and the patch for applying it after #13 went to
 the rendering manager's assignment evidence for integration. This check
 did not run a browser or request CI.
+
+## Guarded word transform through the stock Playground selector
+
+Rendering assignment `55b6b2f0-ed65-40a2-91b5-fe62444d19fd`, host 4. The
+acceptance check was a completed 304-byte hardware map equal to the independent
+CPU packet, after selecting the ordinary compute project, editing its imported
+multiplier, restoring it and opening the saved project. A rejected shader must
+submit zero commands.
+
+Source `b0368f183e3a145e10ee18d0642457e586a52467` integrates main
+`c42c6cf4feef9d5e31d687b5c16eabfcdc84de90`, the perspective import mechanism
+at `93e4913ccc11c2fb09ec5fbba07c0406e0c5e656` and the saved indexed reader at
+`48082f2a17d145b760d47be231a0cda726cff01d`. The browser export
+`selected_mix` returns the imported `kernel.mix_word`. Both browser and
+native entries pass that CPU transform to `run_word_batch`. This single Tower
+function owns the packet, storage window, pipeline, dispatch, copy, expectation
+and submit. Each target supplies its shader binding. The browser asks its
+symbol import for the byte extent, copies into that allocation and supplies the
+bounded WGSL span to WebGPU. The native fixtures retain their logical asset.
+The checked catalog upgrade recognizes the prior stock files by digest. A
+saved ZIP keeps its own inputs. The legacy three-file sidecar archive and
+the source-only checked-import ZIP both completed through Open.
+
+The two assignment input archives matched their receipts, SHA-256
+`7101ff25c79aae485f185ac6d57fc82e18773b2548849e2f028f0bf554ba340e`
+and `3568ccf7a3209495e17f49e33dc3658f87cb749a9fe7b9b3e9fdea3306881a45`.
+All twelve pins reproduced on the PR 8 tree. The host 11 restore reproduced
+191 files from the retained stage and Pages base
+`9cdf1b716b9e6d0ca683aea7b6ee2140a9428d84`. Its installed LLVM reactor
+`03c26c6973f80488e8a169500024afef5c8dc8bfe2ed7a64617d7527c78b52f4`
+was the input to the Playground compiler-project build. The build used four
+workers, the retained support archives and all current authored recipe files.
+The first source audit caught the old compiled-compute helper in the recipe.
+Regenerating the recipe and repeating the build gave the same three reactor
+digests. The final recipe SHA-256 is
+`9efb35cfdee7c3fe6cc466eff7a45da3fcf309a8f358ea492054202c0122aac3`.
+The 914 authored files match their Git blobs. The stage receipt records
+the 26 generated entries separately. Final installed LLVM SHA-256 is
+`261079785f41988b70679ad35c3620b31f2baba86151c4fb251ef81722e77d04`.
+The script runtime, recorder, threads and target packs came from the verified
+restore. The script image was prepared with the rebuilt reactor. With the
+new Tower asset packager, the normal full build produced this manifest
+with 191 entries, all verified:
+`391a920254ecb05d1a9df425de426ee5d69e63f2986b4947898be7f60f08823e`.
+
+```sh
+TOWER_REQUIRE_BACKENDS=1 TOWER_REQUIRE_THREADS=1 npm run build --prefix playground
+HOST=127.0.0.1 PORT=4317 node playground/scripts/serve.mjs
+# In a second shell with the NVIDIA ICD and the staged server available
+(cd playground && TOWER_TEST_URL=http://127.0.0.1:4317 npx playwright test graphics-projects \
+  --grep 'Guarded word transform executes|a retired compute readback' --workers 1)
+node --test playground/tests/{build-packaging,projects,shader-grid,module-path-names}.test.mjs
+(cd scaffolding/examples/shader_compute/webgpu && test "$(wc -l < SHA256SUMS)" -eq 16 && sha256sum -c SHA256SUMS && node --check ../webgpu_check.mjs)
+```
+
+The 16 focused Node cases passed with the local packager, Wasm and generated
+native target registry. The fixture inventory SHA-256 is
+`03455738fa347501a6bb4a912a567ebb04653940b4452385e07603ed59d3d2be`.
+The evidence includes the stage restore, fixture files, ordered ZIP member
+digests, observed shader bytes and full maps. The stage's installed request
+reads `webgpu/selected.tower` and `transforms.tower`. Its 306-byte payload and
+its saved copy match the prior catalog's emitted WGSL byte for byte,
+SHA-256 `ca64c430db5dc85744d51c573b94435377ecebbbb7db2f1ae668e170f999c89a`.
+The multiplier edit also emitted 306 bytes, SHA-256
+`56874d03944b70c097c106effb73dd50dee607fc1e56d8bdd7cdd4fabd002f18`.
+Save exported the editable Tower inputs plus the receipt and payload. Success
+on a surface-free submission now retains the actual module after readback.
+
+Desktop Chrome and Pixel 7 emulation used Chromium 159.0.8154.6 on the same
+NVIDIA GeForce RTX 3070, device 0x2484, driver 615.71.09, Vulkan. The editor
+ran Graph, Fast and Wasm with Record ordinary script calls cleared. For each
+backend and viewport the following counts and bytes were observed. The
+native `guarded_words.tower` writer linked separately against stock and edited
+transforms produced both CPU references. They match the retained whole-packet
+digests, including the 256 leading and 12 trailing guard bytes.
+
+| Editor action | Checked shader emissions | Submissions | Result |
+| --- | ---: | ---: | --- |
+| Select stock and Execute | 0 | 1 | Stock packet |
+| Change 17 to 19 and Execute | 1 | 1 | Edited packet |
+| Use an unsupported runtime divisor | 1 | 0 | Located rejection in transforms.tower |
+| Restore 17 and Execute | 1 | 1 | Stock packet |
+| Save, Open and Execute | 0 | 1 | Stock packet |
+
+Each successful run created one device module and one compute pipeline with
+entry `main`. Queue completion preceded the mapped read. Stock packet SHA-256
+is `d8c1664cce6b95e98a467528ee35cd26581f3a7272985190d45204df8869215b`,
+edited `000ce322b2ba7f428bf261af3fa0bbedd84c5b636d70e579912f2dc9f69099de`.
+The dedicated worker additionally checked the upload, group 0 binding 0 at
+byte 256 with extent 36, dispatch (9,1,1), and syntax rejection with no
+submission. The first launch selected SwiftShader and failed the hardware
+assertion. The system Vulkan loader and explicit NVIDIA ICD were used for
+hardware qualification. Pixel 7 identifies browser emulation on this device.
+For the separate indexed ZIP the historical fixed hit-count assertion failed
+on reload after library refresh. The retained host 11 observer checked the
+actual inputs and count at each action and passed through Save/Open.
+
+Native Vulkan stock, edit and restore signaled the fence and compared all
+304 bytes with zero validation warnings or errors on the same device.
+The Windows x64 and macOS arm64 application objects cross-compiled for all
+three variants. Stock and restored objects matched for each target. Applying
+the published native Vulkan worker's guest-generation rule at `bae693a7` to
+the changed launcher preserved its calls to `linked_mix_bytes` and
+`vk_gpu_word_shader_memory`. Windows and macOS on-device checks retain
+their prior revisions.
+
+On an idle Intel i7-11700KF, under the host timing locks, Node 24.22.3 ran the
+two compile paths serially on CPU 2. Four fresh processes used direct,
+selector, selector, direct order, six checked compilations per process on a
+live reactor. Both arms emitted identical WGSL. Initially the selector
+imported the browser provider, taking 73.86 ms on its second call. Moving the
+bounded read into the guest entry left only the defining module in the shader
+closure. Final median wall/CPU ms were 164.65/164.64 direct and 166.96/166.96
+selected on first invocation, 7.47/7.47 and 9.23/9.23 on second invocation,
+and 11.44/11.45 and 12.32/12.32 for subsequent invocations. Peak RSS was
+148404 and 147152 KiB respectively. Stock editor hits avoid this compilation.
+These CPU measurements cover synchronous shader emission. The host packager
+also emitted the catalog under LLVM bounds instrumentation and ASan/LSan.
+Its instrumented TSan process failed at startup on the container's denied
+personality change. Browser and GPU sanitizer coverage remains open.
