@@ -48,7 +48,7 @@ for (const optimize of [true,false]) test('Base64 repairs group calls and publis
   const outputs = ['execution-output','fast-output','llvm-output'];
   const trace = [];
   let previous = '';
-  async function check(text, encoded, entered, reused, retained) {
+  async function check(text, encoded, entered, reused, retained, expectedChanges = []) {
     await input.fill(text);
     await executeProject(page, encoded);
     for (const id of outputs) {
@@ -60,9 +60,11 @@ for (const optimize of [true,false]) test('Base64 repairs group calls and publis
         [4 * group,4 * (group + 1)]) : [];
       const calls = receipt.outputCalls ?? [];
       expect(calls.map(call => [call.outputStart,call.outputEnd])).toEqual(writes);
-      await expect(pane.locator('mark')).toHaveText(writes.map(([a,b]) => encoded.slice(a,b)));
+      const changes = id === 'execution-output' ? expectedChanges : [];
+      expect((receipt.outputChanges ?? []).map(call => [call.outputStart,call.outputEnd])).toEqual(changes);
+      await expect(pane.locator('mark')).toHaveText(changes.map(([a,b]) => encoded.slice(a,b)));
       expect(await pane.locator('mark').evaluateAll(marks => marks.map(mark => Number(mark.dataset.invocation))))
-        .toEqual(calls.map(call => call.id));
+        .toEqual(changes.map(([start]) => calls[Math.floor(start / 4)].id));
       expect(receipt.writes).toBe(entered*4);
       expect(receipt.replayedStores).toBe(reused*4);
       if (!entered) expect(receipt.reads).toBe(0);
@@ -72,11 +74,12 @@ for (const optimize of [true,false]) test('Base64 repairs group calls and publis
   }
   await expect(page.locator('#project-kind option:checked')).toHaveText('Temporal Base64');
   await expect(input).toHaveValue('catdogx');
-  for (const [text,entered,reused] of [
-    ['catdogx',3,0], ['catdogxy',1,2], ['catdogxyz',1,2], ['catdogxyz',0,3],
-    ['catXdogxyz',3,1], ['catdogxyz',2,1], ['catdigxyz',1,2],
-    ['日é',2,0], ['',0,0], ['',0,0], ['x',1,0], ['xy',1,0], ['xyz',1,0],
-  ]) await check(text,Buffer.from(text).toString('base64'),entered,reused,trace.length>0);
+  for (const [text,entered,reused,changes] of [
+    ['catdogx',3,0], ['catdogxy',1,2,[[9,11]]], ['catdogxyz',1,2,[[10,12]]], ['catdogxyz',0,3],
+    ['catXdogxyz',3,1,[[4,5],[6,8],[8,12],[12,16]]], ['catdogxyz',2,1,[[4,5],[6,8],[8,12]]],
+    ['catdigxyz',1,2,[[6,7]]], ['日é',2,0,[[0,4],[4,8]]], ['',0,0], ['',0,0],
+    ['x',1,0,[[0,4]]], ['xy',1,0,[[1,3]]], ['xyz',1,0,[[2,4]]],
+  ]) await check(text,Buffer.from(text).toString('base64'),entered,reused,trace.length>0,changes);
   for (const id of ['core-instructions','fast-disassembly','wasm-disassembly']) {
     await expect(page.locator('#'+id)).not.toBeEmpty();
   }
@@ -88,8 +91,8 @@ for (const optimize of [true,false]) test('Base64 repairs group calls and publis
   await edit(page,revised);
   previous='';
   await check('abc','YWJj',1,0,false);
-  await check('a','YQ==',1,0,true);
-  await check('\u0000','ZZ==',1,0,true);
+  await check('a','YQ==',1,0,true,[[1,4]]);
+  await check('\u0000','ZZ==',1,0,true,[[0,2]]);
   await info.attach('stream-calls.json', {body:JSON.stringify(trace),contentType:'application/json'});
 });
 
@@ -200,7 +203,7 @@ test('byte group repair observes reached loads and keeps stderr outside the stdo
       expect(receipt).toMatchObject({bytes:4,entered,reused,reads:entered,writes:entered*4});
       const writes = id === 'execution-output' ? [[0,2],[3,5]] : [];
       expect((receipt.outputCalls ?? []).map(call => [call.outputStart,call.outputEnd])).toEqual(writes);
-      await expect(page.locator('#'+id+' mark')).toHaveText(writes.map(([a,b]) => expected.slice(a,b)));
+      await expect(page.locator('#'+id+' mark')).toHaveText(input === 'bxy' ? writes.map(([a,b]) => expected.slice(a,b)) : []);
     }
   }
   await page.locator('#file-tree button[data-path="transform.tower"]').click();
@@ -211,6 +214,7 @@ test('byte group repair observes reached loads and keeps stderr outside the stdo
     const pane = page.locator('#'+id);
     await expect(pane).toHaveAttribute('title','Full run · no eligible byte-group instrumentation');
     expect(await pane.getAttribute('data-stream')).toBeNull();
+    await expect(pane.locator('mark')).toHaveCount(0);
   }
 });
 
@@ -262,7 +266,7 @@ test('a returning fare workspace opens Base64 and keeps the old edit recoverable
   await executeProject(page,'Y2F0ZG9neHk=');
   for (const id of ['execution-output','fast-output','llvm-output']) {
     const mark = page.locator('#'+id+' mark');
-    await expect(mark).toHaveText(id === 'execution-output' ? ['Y2F0','ZG9n','eHk='] : []);
+    await expect(mark).toHaveText(id === 'execution-output' ? ['Hk'] : []);
     await page.locator('#'+id).scrollIntoViewIfNeeded();
     await page.locator('#'+id).screenshot({path:info.outputPath(id+'-highlight.png')});
   }
