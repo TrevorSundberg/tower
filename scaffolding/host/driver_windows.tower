@@ -167,6 +167,21 @@ export fn driver_platform_run(argv: u8**): i32 {
     return result;
 }
 
+// The shader-only Windows entry supplies the full path of each adjacent .exe.
+export fn driver_platform_run_with_input(argv: u8**, inputs: DriverArguments*): i32 {
+    var status = driver_platform_run_status(argv);
+    if status == 0 && inputs != null {
+        driver_argument(inputs, "", argv[0]);
+        if inputs.ok {
+            var path = inputs.values.data[inputs.values.length - 1];
+            for (var i: usize = 0; path[i] != 0; i++) {
+                if driver_platform_separator(path[i]) { path[i] = *"/"; }
+            }
+        }
+    }
+    return status;
+}
+
 export fn driver_platform_test_stdout(argv: u8**, file: void*): i32 {
     driver_error("Native test linkage requires a Linux GNU host", "");
     return 1;

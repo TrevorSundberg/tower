@@ -15,6 +15,7 @@ import .compiler.interpreter_context_types;
 import .library.bytes_interface;
 import .library.bytes_types;
 
+extern fn driver_platform_run_status(argv: u8**): i32;
 extern fn interpreter_invocation_dispose(invocation: IMInvocation*): void;
 
 extern fn strstr(text: u8*, part: u8*): u8*;
@@ -146,13 +147,13 @@ fn driver_shader_binary(request: DriverRequest*, format: ShaderArtifact, tools: 
     }
     var source = request.options.source;
     if format == ShaderArtifact.VulkanSpirv {
-        return driver_assemble_spirv(code, source, binary, binary, tools.assembler, tools.validator);
+        return driver_assemble_spirv(null, code, source, binary, binary, tools.assembler, tools.validator);
     }
     var spv: ByteBuffer = default; var hlsl: ByteBuffer = default;
     defer bytes_dispose(&spv); defer bytes_dispose(&hlsl);
     if !driver_spirv_stage(binary, &spv) { return 1; }
     defer driver_platform_remove(spv.data);
-    var status = driver_assemble_spirv(code, source, binary, spv.data, tools.assembler, tools.validator);
+    var status = driver_assemble_spirv(null, code, source, binary, spv.data, tools.assembler, tools.validator);
     if status != 0 { return status; }
     if !driver_spirv_stage(binary, &hlsl) { return 1; }
     defer driver_platform_remove(hlsl.data);

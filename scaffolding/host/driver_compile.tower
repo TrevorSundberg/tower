@@ -588,7 +588,7 @@ fn driver_compile_run(state: DriverCompilation*): i32 {
             }
             if !driver_compile_program(state) { return 1; }
             if package_shader { return driver_package_shader(state.request, &state.execution.program); }
-            return driver_spirv_output(state.request, &state.execution.program);
+            return driver_spirv_output(state.request, &state.execution.program, "spirv-as", "spirv-val");
         }
         if !driver_compile_backend(state, options.target, options.optimize ? BackendCodegen.Default : BackendCodegen.None) {
             return 1;
