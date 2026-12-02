@@ -180719,3 +180719,115 @@ numeric initializer with the shader package imported, while 1,024 and 8,192
 elements produced a compile-time storage capture diagnostic at Sha256DigestBytes.
 The guarded UTF-8 text path worked for their test. That compiler observation
 is from Draw and remains unverified here.
+
+### Linux Jenkins packaging for the two macOS native workflows
+
+Assignment `b13d6db0-090b-5b22-8b5f-8e216dcf165b` on host 4 uses
+`d50355bed7ea0686f446a2bcf8e2e59f40221860` as the workflow reference and
+triggering application revision. The two package jobs upload entire trees.
+The Metal consumer opens the root, window and word manifests and checks the
+source inputs against its own checkout. The ordinary geometry consumer also
+needs the arm64 objects, generated Tower entry, source depfile and observer.
+For display qualification the sealed app and geometry come from the selected
+display release. The independent inventory comes from the triggering source.
+The bound-vertex consumer checks its transport manifest before linking its
+observer. The native runs and manager integration are separate milestones.
+
+The shell producer stages those inputs in detached checkouts, uses the original
+platform scripts and collects their complete output with per-file digests.
+The baseline used the workflow shell steps extracted at the reference commit.
+The window SDK preparation, pinned compiler build and ordinary, display and
+bound-vertex package steps completed on Linux. Two initial Metal baseline runs
+and the first shell producer run stopped at the first shader under the host's
+PRoot tool mounting arrangement. The same shader command succeeded alone.
+The raw evidence keeps the interrupted runs and their exit status.
+
+#### Invocation and native handoff
+
+Run from the Jenkins source checkout on Linux x86_64. Fetch each named commit
+into its object database and provide a fresh stage directory for each command.
+The parent directory must exist. Metal needs LLVM 19, SPIRV-Tools, jq, Make,
+glibc startup objects and the pinned bootstrap's runtime dependencies. Window
+also uses Clang/LLVM development files and LLD 19, a working host C linker,
+Ninja and CMake. Both use Bash, Git, GNU coreutils/tar, gzip, curl and dpkg-deb.
+The stage downloads and verifies the same Debian assets as the two workflows.
+Window runs the SDK and notice fetchers from the pinned tool checkout, including
+their hashes for SDL 3.2.24, Vulkan SDK 1.4.363.1, libSystem.tbd and rcodesign
+0.29.0. The platform packager performs the existing ad-hoc Linux seal.
+
+```sh
+rev=d50355bed7ea0686f446a2bcf8e2e59f40221860
+display=b63a32f896a3dd8b9c00e6bf05b3751554fb891a
+package=playground/scripts/package-macos.sh
+"$package" metal "$rev" metal-stage
+"$package" window "$rev" window-stage
+"$package" window "$rev" display-stage "$display" --monitor-selection
+"$package" bound-vertex "$rev" bound-stage
+```
+
+Archive **only the completed stage's `handoff/`** as a unit. Its `SHA256SUMS`
+covers `revisions.txt`, `files.sha256` and the named tarball. Verify it on
+receipt with `shasum -a 256 -c SHA256SUMS`. Match the source and variant
+in the receipt to the requested native job, including the display revision
+when selected. Unpack into an empty destination from the table, then in that
+directory run `shasum -a 256 -c /absolute/path/to/handoff/files.sha256`.
+Retain the original native jobs' per-artifact, SDK, signature, readback and
+presentation checks. A stable absolute stage path is needed when comparing
+digests of compiler output and depfiles containing paths.
+
+| Input | Tarball and native destination | Contents required by the consumer |
+| --- | --- | --- |
+| Metal | `metal-objects.tar.gz` → `build/metal-package/` | Entire fixture tree, including flat/uniform objects, ASan IR, MSL, root and source checksums, window objects/IR and stock/three-quarter stages, stock/edited/restored word objects, sources, 304-byte CPU packets and receipts. The checkout's `bootstrap/development.json` identifies the verified compiler. |
+| Ordinary window | `universal-macos-window.tar.gz` → `transport/` | Sealed universal app archive, archive digest, application and compiler revisions, actual compiler digest, tool versions, geometry objects, generated entry, depfile and geometry manifest. App resources carry the generated draw packets and clear/triangle CPU images at both sizes. |
+| Display release | Same name and destination, distinct handoff | Ordinary transport from the requested release plus `inventory.o` and `inventory.sha256` from the triggering source. Monitor selection is an optional native argument. |
+| Bound vertex | `bound-vertex-macos-window.tar.gz` → `transport/` | Bound universal app archive, arm64 runtime and observer objects, observer depfile, application/compiler revision files, compiler digest and root manifest. |
+
+All window variants use tool checkout `dcd640ac37b163d1839406129ef1766ec4d32d09`.
+Ordinary/display build its compiler through its native build script. Bound
+vertex uses the triggering checkout's `distributions/bb8ff1d4-linux-x64.tar.gz`,
+SHA-256 `1448e04120b9b3e6918282878556b77f4a6cd9d8d541a1085c56b36079c3fe07`,
+checks its member manifest, and records compiler revision
+`bb8ff1d45efaa8ac37dc4dd78da8fc69dddaf80a`.
+
+#### Host 4 observations
+
+Linux x64, Debian 12, i7-11700KF, 7.68-CPU quota, LLVM/Clang/LLD 19.1.7,
+SPIRV-Tools 2023.1. The host supplied extracted development packages. Window
+used PRoot to expose them at the expected system paths. Metal succeeded using
+the tools directly with `SYSROOT` pointing to the same glibc startup objects
+and libc. One invocation at a time under both host timing locks, warm system
+tool files, empty per-invocation output and compiler caches, fresh downloads,
+uncontrolled OS page cache. Make used two jobs, the ordinary compiler build
+used three, and the explicit Tower object checks used one.
+
+| Linux handoff | Before / after files | New full entry wall / user / sys (s) | Peak individual RSS (KiB) | Transport SHA-256 |
+| --- | ---: | ---: | ---: | --- |
+| Metal | 94 / 94 | 12.08 / 9.06 / 1.42 | 283068 | `8de3f023ab30121643c6f2020761b893a8370bf7c03d4c828d98d5e55dfe4922` |
+| Ordinary | 12 / 12 | 56.82 / 75.87 / 10.12 | 795748 | `3ac17935a763aab438dc5639db6ea19d136e19d375b25e4e5534891521ab1c60` |
+| Display | 14 / 14 | 57.43 / 76.44 / 10.49 | 795716 | `9b4a7eac658f5ca13b2a897258f1250a5b51ade5b1b044979a3f591583d5ef81` |
+| Bound vertex | 8 / 8 | 39.53 / 20.65 / 5.45 | 344056 | `7611167a770870fe74c25292063876df2955ddfb65dace9638750ad0605f5335` |
+
+The reference Metal package step took 7.57 s, and its same-path replay took
+14.56 s. The reference window SDK and compiler took 25.84 and 23.37 s
+respectively. With those inputs ready, ordinary packaging took 7.29 s,
+display packaging plus inventory took 7.17 + 0.40 s, and bound vertex took
+8.72 s. Candidate durations include checkout, fresh input preparation,
+inventory and archiving. Downloads and cache conditions limit timing comparisons.
+The frozen window compiler and all three application archives built on Linux.
+All three app archives matched the corresponding reference byte for byte.
+Every Metal member matched the reference replay at the same absolute path.
+Across different paths, IR, a fixture object, compiler provenance, depfiles
+and dependent digests can differ. The window observers, runtime and sample
+objects, compute packets, packaged CPU images and all staged shaders matched.
+Negative controls rejected a symbolic or missing commit, invalid display
+combinations and a pre-existing stage.
+
+The evidence packet contains both inventories, transport bytes, recorded
+commands, per-phase CPU/RSS, disk samples and logs of failures and successes.
+Host 4 started with 433.7 GiB free. These shell packaging checks execute the
+existing Linux CPU references. Native Apple signing verification and execution
+require the respective Intel/arm64 runners. Metal release/ASan and compute
+checks need arm64 Xcode and a working Metal device and queue. Visible drawable
+checks independently require an accelerated display, a WindowServer login
+session and a passing SDK drawable control. Manager integration owns Jenkins
+selection and native consumer cutover.
