@@ -6,7 +6,6 @@ async function edit(page,text){
  await page.getByRole('textbox',{name:'Tower source'}).press('ControlOrMeta+a');
  await page.keyboard.insertText(text);
 }
-test.beforeEach(async({page})=>{await page.goto('/');await expect(page.locator('#status')).toContainText('Complete');});
 
 const badType = 'import tower;\nvar value: i32 = true;';
 // Foundation's call statement has a required semicolon at this insertion point.
@@ -48,7 +47,13 @@ async function holdFrontendReplies(page, source) {
  }, source);
 }
 
-test('typing resets the quiet period and keeps errors until the replacement result',async({page})=>{
+async function openEditor(page) {
+ await page.goto('/');
+ await expect(page.locator('#status')).toContainText('Complete');
+}
+
+test('typing resets the quiet period and keeps errors until the replacement result',async({page},info)=>{
+ await openEditor(page);
  await showTypeError(page);
  await page.clock.install();
  await page.clock.pauseAt(new Date(Date.now()+1000));
@@ -64,31 +69,25 @@ test('typing resets the quiet period and keeps errors until the replacement resu
  await page.clock.fastForward(1);
  await expect(page.locator('.tw-inline-error-message')).toContainText(semicolonDiagnostic);
  await page.clock.resume();
- await edit(page, corrected);
- await expect(page.locator('#execution-output')).toHaveText('42\n');
- await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
- await expect(page.locator('.tw-inline-error')).toHaveCount(0);
-});
-
-test('parse errors clear on successful analysis even while execution replies are held',async({page},info)=>{
- await edit(page, missingSemicolon);
- await revealDiagnostics(page);
- await expect(page.locator('.tw-inline-error-message')).toContainText(semicolonDiagnostic);
- await expect(page.locator('.tw-inline-error-heading')).toHaveText(`Error${await page.locator('#filename').innerText()}:2:10`);
- await expect(page.locator('.tw-error-point')).toHaveCount(1);
- await page.locator('#editor').screenshot({path:`../build/diagnostics-semicolon-${info.project.name}.png`});
- await holdFrontendReplies(page, corrected);
- await edit(page, corrected);
- await page.waitForFunction(() => !!window.releaseFrontend);
- await expect(page.locator('#status')).toContainText('Complete');
- await expect(page.locator('#execution-status')).toHaveText('Updating…');
- await expect(page.locator('.tw-inline-error')).toHaveCount(0);
- await page.evaluate(() => window.releaseFrontend());
- await expect(page.locator('#execution-output')).toHaveText('42\n');
- await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
+ await test.step('successful analysis clears the parse error while execution replies are held', async () => {
+  await expect(page.locator('.tw-inline-error-heading')).toHaveText(`Error${await page.locator('#filename').innerText()}:2:10`);
+  await expect(page.locator('.tw-error-point')).toHaveCount(1);
+  await page.locator('#editor').screenshot({path:`../build/diagnostics-semicolon-${info.project.name}.png`});
+  await holdFrontendReplies(page, corrected);
+  await edit(page, corrected);
+  await page.waitForFunction(() => !!window.releaseFrontend);
+  await expect(page.locator('#status')).toContainText('Complete');
+  await expect(page.locator('#execution-status')).toHaveText('Updating…');
+  await expect(page.locator('.tw-inline-error')).toHaveCount(0);
+  await page.evaluate(() => window.releaseFrontend());
+  await expect(page.locator('#execution-output')).toHaveText('42\n');
+  await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
+  await expect(page.locator('.tw-inline-error')).toHaveCount(0);
+ });
 });
 
 test('old semantic errors clear after compilation while a new infinite loop is still running',async({page})=>{
+ await openEditor(page);
  await showTypeError(page);
  const loop = 'import tower;\nprint(17); loop { }';
  await holdFrontendReplies(page, loop);
@@ -113,6 +112,7 @@ test('old semantic errors clear after compilation while a new infinite loop is s
 });
 
 test('reload restores the selected document and its text together',async({page,request},info)=>{
+ await openEditor(page);
  const source=await(await request.get('/execution.tower')).text();
  await selectDocument(page, 'execution.tower');
  await expect(page.locator('#execution-output')).toHaveText('15\n16\n');
@@ -123,6 +123,7 @@ test('reload restores the selected document and its text together',async({page,r
  await page.reload();
  await expect(page.locator('#status')).toContainText('Complete');
  await expect(page.locator('#filename')).toHaveText('execution.tower');
+ await expect(page.getByRole('button', { name: 'Example', exact: true })).toHaveCount(0);
  expect(await savedSource(page)).toBe(latest);
  expect(await outputText(page,'editor')).toBe(latest);
  const download = page.waitForEvent('download');
@@ -149,18 +150,28 @@ test('reload restores the selected document and its text together',async({page,r
 
 test('legacy saved example text recovers its filename without discarding edits',async({page,request})=>{
  const source=await(await request.get('/execution.tower')).text();
- await page.addInitScript(source=>{localStorage.removeItem('tower-playground-document-v1');localStorage.removeItem('tower-project-migrated-v1');localStorage.setItem('tower-playground-source-v1',source);},source);
- await page.reload();
+ await page.addInitScript(source=>localStorage.setItem('tower-playground-source-v1',source),source);
+ await page.goto('/');
  await expect(page.locator('#execution-output')).toHaveText('15\n16\n');
  await expect(page.locator('#filename')).toHaveText('execution.tower');
  expect(await savedSource(page)).toBe(source);
 });
 
 test('timings follow pipeline order and label current-run cached loads; controls share gaps',async({page},info)=>{
- await edit(page,'import tower; print(42);');
- await expect(page.locator('#llvm-output')).toHaveText('42\n');
- await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
- await expect(page.locator('#timings [data-label="LLVM load"]')).toContainText('(cached)');
+ await openEditor(page);
+ await test.step('compile functions.tower and check its Wasm download', async () => {
+  await page.locator('#auto-execute').uncheck();
+  await selectDocument(page, 'functions.tower');
+  await expect(page.locator('#status')).toContainText('Complete');
+  await page.getByRole('button', { name: 'Execute', exact: true }).click();
+  await expect(page.locator('#execution-status')).toHaveText('Finished · backends match', {timeout:30000});
+  await expect(page.locator('#llvm-output')).toHaveText('720\n721\n');
+  await expect(page.locator('#execution-output')).toHaveText('720\n721\n');
+  await expect(page.locator('details#compiler-check')).toHaveCount(0);
+  await expect(page.locator('#llvm-download')).toBeVisible();
+  await expect(page.locator('#llvm-download')).toHaveAttribute('download','functions-wasm.wasm');
+  await expect(page.locator('#timings [data-label="LLVM load"]')).toContainText('(cached)');
+ });
 
  const next = 'import tower; print(43);';
  // Compare the display with the worker measurements for the 43 run. Reusing
@@ -182,6 +193,7 @@ test('timings follow pipeline order and label current-run cached loads; controls
   };
  }, next);
  await edit(page,next);
+ await page.locator('#auto-execute').check();
  await expect(page.locator('#llvm-output')).toHaveText('43\n');
  await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
  const loads = await page.evaluate(() => window.currentLoads);
