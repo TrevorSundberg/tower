@@ -52,7 +52,12 @@ for name in macho-linker published-target-executables; do
     cd "$stage/$name/unpacked"
     tar xzf "$stage/verified/$file"
     sha256sum --strict --check SHA256SUMS
-    sha256sum --strict --check "$repo/playground/tests/fixtures/linker_handoff/$name.sha256"
+    reference="$repo/playground/tests/fixtures/linker_handoff/$name.sha256"
+    if ! sha256sum --strict --check "$reference"; then
+      echo "Actual image digests for $name at $revision:" >&2
+      while read -r expected image; do sha256sum -- "$image"; done < "$reference"
+      exit 1
+    fi
     [[ $(cat source-revision) == "$revision" ]] || { echo "Wrong source revision in $file" >&2; exit 1; }
   )
   (cd "$stage/verified" && sha256sum "$file" > "$file.sha256")

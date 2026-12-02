@@ -193350,3 +193350,28 @@ Rendering compared the slot 2 compile receipt for `470c476f-046c-5646-b372-3d076
 The device worker for `f424c444-949e-4c0b-86a1-7ffefed1e3e1` can reproduce the input comparison with `git diff 8a60f9a6 ed94b020 -- scaffolding/tests/webgpu/{mixed_group,resident_groups,borrowed_history}.tower scaffolding/library/graphics/providers/webgpu_browser.tower` in Bash. The provider and the resident-groups entry match. The mixed-group entry now forwards replacement failures to the browser frame, and resident-groups imports it. The borrowed-history entry now imports the shared frame data and exercises the bias and in-memory shader paths. Build all three from the revision used for the device run, then record the selected adapter, completed submissions and guarded results. The three earlier Wasm hashes establish the worker's compilation baseline.
 
 On the same main tree, `(cd scaffolding/examples/shader_compute/webgpu && sha256sum --strict --check SHA256SUMS)` passed all 17 entries, including the tile-capable checker pinned by `fc5da6a7b7`. Main contains the static Vulkan interface fix `accd390b` and the combined tile/HDR delivery `ab6edcae`. This review changes documentation only.
+
+### Seven raw linker images after the Foundation string-load grammar edit
+
+Jenkins #245–247 failed the independent linker digest comparison after
+`foundation_syntax.tower` gained the 19-byte ` | '*' $name:String` arm.
+The release compiler binary and the tiny PE and Mach-O fixture sources were
+unchanged. I compared the previous grammar from `f2e03e2b` with the grammar
+in `ed94b020`, at the same path with the same `022e5350` bootstrap, Debian
+LLVM 19.1.7 tools, runtime objects, and import stub. The x64 raw Mach-O
+program object was byte-identical. In the library IR exactly two trap offset
+operands moved from 21007 to 21026 on both Macs and 20745 to 20764 on PE.
+
+The CLI emitted all three raw executables. For each Mac architecture the
+historical Mach-O fixture driver linked the individual program, runtime and
+Darwin library archive with its checks enabled. LLD produced the independent
+reference image from the same objects. The previous grammar reproduced all
+seven existing SHA-256 pins byte for byte. Replacing only that grammar
+changed exactly the two immediate loads in the complete disassembly of each
+of the seven images. The Mach-O driver's archive, cancellation, signature
+and failure controls passed in both runs. Direct hosted-object mode in the
+Linux CLI rejected a Darwin target, so the separate Tower producer used the
+fixture driver, as in Jenkins. This was a focused fixture replay using retained
+tools and host objects on the control host. No native Apple execution was
+performed. The updated seven pins retain full-file byte comparisons. A future
+mismatch also prints the actual image digests before the scratch tree closes.
