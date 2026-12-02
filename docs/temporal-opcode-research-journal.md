@@ -180929,3 +180929,27 @@ ordinary executables matched before relinking the identical objects with
 the standard Debian LLVM library runpath for distribution. Twelve concurrent
 jobs-1/jobs-4 package checks reproduced stock and edited SPIR-V. The
 compatibility check also reproduced three smooth fragment modules bytewise.
+
+### Windows cross-build for the fractional fire-atlas vertex
+
+Rendering assignment `15f429a7-e85d-4713-98e7-84c31904ef1a`, host 12.
+At intake, published main was `d50355bed7ea0686f446a2bcf8e2e59f40221860`.
+Integration `e6357e04` joins PR 10 at `641f8ecbcf4c421ddfee6dd12ae99c15be8073c4`
+(Windows source `58511c5f085723f8bdbced727d05dde490206594`, kit commit
+`c82213b77a4606607a099a7f13b87f50265ca635`) and PR 11 at
+`8abb64e9ebe039d1c0407fffec0e31d915eac25f` (shared emitter
+`3faa5343625d4f60dd77cc3febf9c7e4218ceaff`). Both the Windows entry
+and ordinary CLI call driver_spirv_output, which calls emit_word_shader_grid.
+The package adds the existing fire_vertex source and extends the cmd.exe
+fixture. The Tower checker derives two single-byte edits from the pinned
+source and verifies the installed output before and after the rejection.
+
+The Linux qualification packet from `f421abf2-6294-48cd-9542-1a50c6a22237`
+matched its receipt `c596a8761b01d9b01265e27b8d0a906e555cc9a7f4a4fc91f00f22bde96456d8`
+and its complete SHA256SUMS. Its stock and edited Tower sources hash to
+`12dd335eed267d052c25bc089d3ea94baeee51a12dc42e783bd1d42db6574dee` and
+`d640cb80b2fc99b8ffe5e2cb097ed2fd827d2fc0625d82da60b8ea428d563513`.
+The four reference modules are acceptance/{stock,edit}/vertex.spv,
+acceptance/legacy.spv and acceptance/stock/fragment.spv.
+The original integer kit remains at its published path and SHA-256
+`5fe735cd3e7364a5cefb3e7b92d70b47fdaed8239785b428803e269292e86b50`.

@@ -39,6 +39,20 @@ on the same hard-link-capable volume as the kit.
 call "%KIT%\fixtures\check.cmd" "%KIT%" "shader check results"
 ```
 
+In the fractional kit, compile the stock fire-atlas vertex directly with
+
+```bat
+"%KIT%\towerc.exe" "%KIT%\fixtures\fire_vertex.tower" --target vulkan1.1 --shader-stage vertex --entry fire_vertex -o "fire.spv"
+```
+
+The batch check also validates this module and replaces it at the same path
+after changing `instance % 4` to `instance % 2`. It checks both SHA-256
+values against the Linux qualification, then submits `instance % 0` and
+requires exit 1, the divisor diagnostic and the preceding edited bytes.
+The stock and edited hashes are respectively
+`3b2226646a29a0ca74a598d969d305fa676844d036ca675a34f06470399492cc` and
+`77473a228a327e976c9da7dd18b884ddfb0134637d7d47a87f0c1c61f58b7ba1`.
+
 ## Rebuild from the source revision
 
 On Debian 12 x64, use the checked-in Linux bootstrap, LLVM/Clang/LLD 19.1.7,
@@ -49,7 +63,7 @@ links COFF with the MinGW x64 CRT. Only the worker callback needs a PE export.
 
 ```sh
 curl -fL https://storage.googleapis.com/spirv-tools/artifacts/prod/graphics_shader_compiler/spirv_tools/windows-vs2022-amd64-release/continuous/310/20261130-114933/install.zip -o spirv-install.zip
-bash scaffolding/examples/shader_compiler_windows/package.sh spirv-install.zip tower-vulkan-compiler-win64.zip
+bash scaffolding/examples/shader_compiler_windows/package.sh spirv-install.zip tower-vulkan-fire-win64.zip
 ```
 
 The packager checks the upstream ZIP, SHA-256

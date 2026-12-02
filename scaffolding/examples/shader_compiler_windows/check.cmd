@@ -55,6 +55,30 @@ fault\towerc.exe "fragment input.tower" --target vulkan1.1 --shader-stage fragme
 if "%errorlevel%"=="0" exit /b 1
 "%kit%\fixtures\check.exe" verify
 if not "%errorlevel%"=="0" exit /b 1
+copy "%kit%\fixtures\fire_vertex.tower" "fire input.tower" >nul
+if not "%errorlevel%"=="0" exit /b 1
+set "fireflags=--target vulkan1.1 --shader-stage vertex --entry fire_vertex"
+"%kit%\towerc.exe" "fire input.tower" %fireflags% --jobs 1 -o "fire output.spv"
+if not "%errorlevel%"=="0" exit /b 1
+"%kit%\spirv-val.exe" --target-env vulkan1.1 "fire output.spv"
+if not "%errorlevel%"=="0" exit /b 1
+"%kit%\fixtures\check.exe" fire-edits
+if not "%errorlevel%"=="0" exit /b 1
+copy "fire output.spv" "fire stock.spv" >nul
+if not "%errorlevel%"=="0" exit /b 1
+"%kit%\towerc.exe" "fire edited.tower" %fireflags% --jobs 4 -o "fire output.spv"
+if not "%errorlevel%"=="0" exit /b 1
+"%kit%\spirv-val.exe" --target-env vulkan1.1 "fire output.spv"
+if not "%errorlevel%"=="0" exit /b 1
+"%kit%\fixtures\check.exe" fire-edited
+if not "%errorlevel%"=="0" exit /b 1
+"%kit%\towerc.exe" "fire unsupported.tower" %fireflags% -o "fire output.spv" 2>"fire refusal.log"
+if not "%errorlevel%"=="1" exit /b 1
+"%kit%\fixtures\check.exe" fire-refused
+if not "%errorlevel%"=="0" exit /b 1
+"%kit%\fixtures\check.exe" fire-edited
+if not "%errorlevel%"=="0" exit /b 1
+echo Fractional stock, edited replacement and zero divisor refusal passed.
 if exist twr*.tmp exit /b 1
 if exist out*.tmp exit /b 1
 echo Both pinned stages, source edit, replacement, source aliases and validation failure passed.
