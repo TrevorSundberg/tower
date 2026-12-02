@@ -43,7 +43,7 @@ pr	original_head	state	first_containing_main_commit	title
 43	a61834b554a563e7479f14098ac04a5383745bdf	integrated	f2e6264875f56d522f537988c1e56a218d48467b	Record hardware qualification of both saved compute replays at 20193635
 44	a9b48768c35f81cb4d9d80560c61e18d5836d407	integrated	d73e58fffa4a9fbc8ee87d8cb4c6ca15ac4a7b85	Record GPU edit and restoration, shader compatibility and host measurements
 45	84c011b13f5816f7d06f30419dfc4da837b149f6	integrated	d560b49b32179b118706c8ada0e647fdded75cf8	Open complete import fixtures in browser project tests
-46	e1d522c5fc9b5adfcc8102cd92dccad4809e4d36	pending		Record the mixed WebGPU sRGB byte mismatch on host 12
+46	e1d522c5fc9b5adfcc8102cd92dccad4809e4d36	integrated	56a09e297d7470a7a62fa8b07d2304bb1dce50a1	Record the mixed WebGPU sRGB byte mismatch on host 12
 47	fffbabd9490dc9f57ddf3e50ed68ef832ce18a78	integrated	158534e56c9860953ca88a0b2934dfe3894a4913	Share Foundation comment targets across compiled modules
 48	5a5e1235bcee52e0220724fb7acfca6d90f5019e	integrated	6ea31b71920a2afae47871ad9edb21c5ab037d44	Reuse the entity fixture LLVM host and skip discarded Foundation formatting
 49	3d8709ff410a0af05b0760b75f96f6a727dccf78	pending		Retire frame-owned WebGPU histories and qualify both resident groups in one draw
@@ -51,12 +51,12 @@ pr	original_head	state	first_containing_main_commit	title
 51	8d7d645a34cc74c06866435c6cce40196afc05bf	integrated	96da13cc5f530254e0c434c6bcc4c475a915fdbb	Reclaim finished sanitizer reservations at native CTest entry
 52	64b96bfaaf270cd98c9c612e0ef727ec7a7b5e99	integrated	3c0476203376c5f224faed219b37b4179836e65c	Record the verified linked D3D12 perspective draws and dependency checks
 53	52b93cf85e528bacc8ba87f0e20659b79c623f38	integrated	0edbbb285e83ef43fb0e8e7434fa683e0d33ee7e	Qualify caller-owned HDR bindings on the resident WebGPU pipeline
-54	7f3f67f909efaef3f6961c5521abcb766e926b16	pending		Package and link checked fractional flat stages for D3D12
+54	7f3f67f909efaef3f6961c5521abcb766e926b16	integrated	f6bb439310888109e7ae5acfd1d44dff084fc091	Package and link checked fractional flat stages for D3D12
 55	8333d5c0af3bd99ff2d2d3dc58165e3bdaec46ea	integrated	196d62c309a8b7a3f3d981b66876c2346c598b65	Distribute the fractional Windows Vulkan compiler with tracked shader tools
 56	b86ee99b91fcf79ac86f497a908987ec101184f2	pending		Record checked stock compute artifacts and desktop and mobile readbacks
 57	9790905ce79c8b83289aafd061f3bdb6a2c55809	integrated	b4766a4f254fef9b7357e1c43cbaa2286f925054	Exercise delayed Graph replies after a stock Base64 Backspace
 58	5128d88ee58c67f2fb02b6aeb0f0c0b928f377ff	integrated	f1b008196d6471b71e7993a8b9b9a2ce88c239e0	Record width conversion oracle, target instructions and measured costs
-59	9df169b9800c6999abde66154e7279d323ddbc09	pending		Record scalar Metal preparation controls and native Jenkins handoff
+59	9df169b9800c6999abde66154e7279d323ddbc09	integrated	9c09ab249203be48b393f6dfa6696815237a5f2f	Record scalar Metal preparation controls and native Jenkins handoff
 60	ae760e5bea9e48d0db0a4291c96f8b0c9028f76f	integrated	a6c882033362d4c06747b4102b4d800e9923bfdc	Record matched Intel D3D12 shader input readbacks
 61	f1f6d0fdbccf7ba297775ea73bb66ef5f2947218	integrated	94ea55ec7c7b93db6747a1a381ce42bd2bb30802	Qualify stock graphics and saved compute on one WebGPU distribution
 62	79bc43f1003a4e2acdcb19371fa64f60172d6a38	integrated	afd3e7a302874bdab57dd2d7c33b0dca9ee2088a	Allow a qualified runner for the three Linux TSan fixtures
@@ -86,7 +86,7 @@ pr	original_head	state	first_containing_main_commit	title
 86	1bdde6b44451f8dda52473e6435ac82e82dbeae5	integrated	0f8b9c006cb11afdc3723fa0ce5a24a5cb0444c9	Clear stale stdout marks when a revision reports no changed bytes
 87	1026b03af254fc134e8a872290d5d5c9c2369f41	integrated	d5621095d629eb6ea889a1d35d61ef4d096b336a	Qualify hardware rounding for i32, i64 and u64 on GNU x64 and Wasm32
 88	48e52c50596e70eadcef7141fec83a1934c4aac9	pending		Qualify the combined stock Playground projects and saved compute on host 12
-89	13b2e7153e4f837f4c926840a8c6d81647019417	pending		Record the verified Metal inputs and the pending native readback
+89	13b2e7153e4f837f4c926840a8c6d81647019417	integrated	95433ac80dc41f7fe1c19a3eef3b77e09a877c12	Record the verified Metal inputs and the pending native readback
 90	34d347914a784b1c6f2f9fb1379c94099a3bb854	integrated	def7f8881f177cb2572bc07dc98a8d00b1ca2af0	Attribute the stock bound-color warm Execute increase on host 11
 91	79713b277f8ccfb45a3ef2e2767205f7ff54d3e2	integrated	d5e5b3abbc3797dd9202a4450c74791ce78af510	Run bootstrap comparison targets within the Linux build job budget
 92	d7b6f26bfdb642c48cafddc977325a316290a8b7	integrated	327531a7608735132cb49c2be15e8185b8ad3d3e	Qualify caller-encoder indexed WebGPU passes at both Draw offsets
@@ -121,5 +121,5 @@ pr	original_head	state	first_containing_main_commit	title
 121	fae2c8291244537c75387fab656db5d60b15af71	integrated	d07583c35090646dff4d08aee7696e81f2ef2c4b	Preserve both first-edit oracles in the combined browser selection
 122	17c3ed55d33695d3053830888d6c033dbe1c4fe5	pending		Publish the qualified ALLOCATE Linux compiler and device replay receipts
 123	10fb06acad57987db2f9fdd165c1ec3fab6b1a16	integrated	801a1cfd18e5f65055f2efc19b291b8d137da215	Record the paired Foundation profile and threaded Node suite regression
-124	a9e2b14fb98ec94fdb05fc635b4819af90a54095	pending		Run device-independent browser oracles once across the release matrix
+124	a9e2b14fb98ec94fdb05fc635b4819af90a54095	integrated	3596d7587f0cca8d4259a8d511e3e2e1ecabff46	Run device-independent browser oracles once across the release matrix
 125	7df30bbab2ca021d3e5fb832a3df5a0bf1cb8187	pending		Qualify resident Vulkan array mip edits, fenced readbacks and incremental builds

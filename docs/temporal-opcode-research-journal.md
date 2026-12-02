@@ -189275,3 +189275,9 @@ and compiler-first-edit.spec.mjs (178.017 s). The longest individual case was
 All 40 GPU RGBA attachments matched the control byte-for-byte. The 279-case
 replay keeps the supplied control's original compiler and suite bodies;
 the registration comparison for integrated main uses its 266-case selection.
+
+### Tower #236 production timings and the next browser selection
+
+The manager's new `kinmen-jobs builds log 236` and `builds timing 236` access confirmed the December 2 timing on executor `linux-1-vast-63629315`. Revision `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90` passed in 3310.573 seconds. The joined native, ASan and TSan lanes took 92 seconds including their builds. The individual lanes took 92, 21 and 64 seconds concurrently. CTest passed 2 formatting and 90 native tests. Node took 283.570 seconds (520 passed, two skipped). Two Playwright workers took 36.1 minutes (360 passed, two skipped). These console figures account for about 42m 22s of the run. The remaining approximately 12m 49s includes other build, verification and publication preparation; Jenkins returned no individual stage timing data. The Jenkins checkout removed the build, distribution and node_modules directories. Ninja also reported eight no-work steps against retained build trees. The console identifies a mixed cache state.
+
+The original browser PR 124 is recorded on main with its adapted implementation from `9e74ffbf9e48934691105912c0935201a0052b56`. Discovery found 266 tests across 38 files. The 39 rows in the worker's registration map document which assertions survived consolidation. This is a count on the integrated source; a successful full Jenkins duration remains to be measured there. In the same integration the Tower shader-package tests passed all ten cases after combining the Metal preparation, flat DXIL signatures and concurrent WebGPU provider work.
