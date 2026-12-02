@@ -12,6 +12,9 @@ import {exportProject, importProject} from '../../src/project-archive.mjs';
 import {newProject} from '../../src/projects.mjs';
 import {revealDiagnostics, savedProject} from './project-helpers.mjs';
 
+// Both device profiles measure presentation on the same physical adapter.
+test.describe.configure({lock:'graphics-adapter'});
+
 // Use native Vulkan for WebGPU and canvas presentation in Headless Shell.
 // The offscreen compositor does not need an X display or a window surface.
 if (process.platform === 'linux') {
