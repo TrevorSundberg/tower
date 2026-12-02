@@ -13,6 +13,18 @@ struct BrowserView {}
 struct BrowserPipelineLayout {}
 struct BrowserLayout {}
 struct BrowserGroup {}
+struct BrowserSampler {}
+
+// Exactly one resource per entry. Buffer ranges are bytes. Entries and upload
+// bytes are borrowed during the call. Resource handles expire at frame submit.
+struct BrowserGroupEntry {
+    offset: u64; size: u64;
+    buffer: GpuBuffer*; view: BrowserView*; sampler: BrowserSampler*;
+    binding: u32;
+}
+
+enum BrowserAddressMode: u32 { ClampToEdge, Repeat, MirrorRepeat }
+var BrowserTextureBinding: u32 = 4;
 struct BrowserFrame {
     device: BrowserDevice*; encoder: BrowserEncoder*; target: BrowserTexture*;
     view: BrowserView*; format: u32; width: u32; height: u32;
@@ -36,6 +48,11 @@ extern fn browser_surface(device: BrowserDevice*, width: u32, height: u32, forma
 extern fn browser_capture(): void;
 extern fn webgpu_device_encoder(device: BrowserDevice*): BrowserEncoder*;
 extern fn webgpu_device_texture(device: BrowserDevice*, width: u32, height: u32, format: u32, usage: u32): BrowserTexture*;
+extern fn webgpu_device_texture_3d(device: BrowserDevice*, width: u32, height: u32, depth: u32,
+    format: u32, usage: u32): BrowserTexture*;
+extern fn webgpu_queue_write_texture_3d(queue: BrowserQueue*, texture: BrowserTexture*, data: u8*, size: usize,
+    bytes_per_row: u32, rows_per_image: u32, width: u32, height: u32, depth: u32): void;
+extern fn webgpu_device_nearest_sampler(device: BrowserDevice*, address_u: BrowserAddressMode): BrowserSampler*;
 extern fn webgpu_texture_view(texture: BrowserTexture*): BrowserView*;
 extern fn webgpu_device_buffer(device: BrowserDevice*, usage: u32, size: usize, mapped: bool): GpuBuffer*;
 extern fn webgpu_buffer_write_mapped(buffer: GpuBuffer*, source: void*, size: usize): void;
@@ -58,6 +75,8 @@ extern fn webgpu_render_layout(pipeline: GpuRenderPipeline*, group: u32): Browse
 extern fn webgpu_compute_layout(pipeline: GpuComputePipeline*, group: u32): BrowserLayout*;
 extern fn webgpu_device_group(device: BrowserDevice*, layout: BrowserLayout*, binding: u32,
     buffer: GpuBuffer*, offset: u64, size: u64): BrowserGroup*;
+extern fn webgpu_device_group_entries(device: BrowserDevice*, layout: BrowserLayout*, entries: BrowserGroupEntry*,
+    count: usize): BrowserGroup*;
 extern fn webgpu_render_group(pass: GpuRenderPass*, index: u32, group: BrowserGroup*): void;
 extern fn webgpu_compute_group(pass: GpuComputePass*, index: u32, group: BrowserGroup*): void;
 extern fn webgpu_render_draw(pass: GpuRenderPass*, vertices: u32, instances: u32, first: u32, base: u32): void;

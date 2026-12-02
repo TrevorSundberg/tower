@@ -1,0 +1,17 @@
+import tower;
+
+// Independent row-major CPU packet. The sample order on the target is
+// 0,1,4,5 / 2,3,6,7. Add the uniform bias (11,23,37), then change red alone.
+var stock_packet: u8[32] = {
+    16,40,68,255, 23,68,44,255, 45,79,39,255, 12,61,97,255,
+    39,26,81,255, 72,32,89,255, 54,47,53,255, 21,86,64,255
+};
+var packet: decltype(stock_packet);
+fn mixed_linear_packet(edited: bool): u8* {
+    // Keep the two outputs independent across repeated checks.
+    for (var i: usize = 0; i < sizeof(decltype(stock_packet)); i++) {
+        packet[i] = stock_packet[i];
+        if edited && i % 4 == 0 { packet[i] += 30; }
+    }
+    return &packet[0];
+}

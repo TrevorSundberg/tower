@@ -1,0 +1,77 @@
+import tower;
+import library.testing;
+import mixed_packet;
+import library.graphics.gpu;
+import library.graphics.providers.webgpu_browser as browser;
+import library.graphics.graphics_shader_input;
+import library.graphics.shader_package;
+import library.graphics.word_grid;
+import library.graphics.webgpu.memory_shader;
+
+var frame: GpuFrame*;
+var slot: BrowserPipelineSlot;
+var message: u8[1024];
+var vertex: GpuGraphicsShaderInput;
+var fragment: GpuGraphicsShaderInput;
+var edge: u32 = 2;
+var texels: u8[32] = {
+    5,17,31,255, 12,45,7,255, 28,3,44,255, 61,9,52,255,
+    34,56,2,255, 1,38,60,255, 43,24,16,255, 10,63,27,255
+};
+var bias: u32[4] = {11,23,37,0};
+
+// The harness copies the compiled vertex and the WebIDL fragment fixture once.
+export fn mixed_reserve(is_vertex: bool, size: usize): u8* {
+    var stage = is_vertex ? &vertex : &fragment;
+    assert(stage.data == null && size != 0);
+    *stage = {data: alloc(u8, size), capacity: size, size: size, format: ShaderArtifact.BrowserWgsl,
+        stage: is_vertex ? WordShaderStage.Vertex : WordShaderStage.Fragment, device_entry: "main", ..default};
+    return stage.data;
+}
+var target_format: u32 = GpuRgba8Unorm;
+export fn mixed_target(format: u32): void { target_format = format; }
+fn begin(): GpuFrame* { return gpu_begin_frame(edge * edge, edge, target_format); }
+
+export fn mixed_request(): void {
+    frame = begin();
+    assert(browser_request_replacement(&slot, frame, &vertex, &fragment, GpuTriangleList, null, 0) == null);
+    free(vertex.data);
+    free(fragment.data);
+    vertex = default;
+    fragment = default;
+}
+export fn mixed_status(): BrowserPipelineStatus {
+    return browser_finish_replacement(&slot, &message[0], sizeof(decltype(message)));
+}
+export fn mixed_message(): u8* { return &message[0]; }
+
+export fn mixed_draw(edited: bool, omit_sampler: bool): void {
+    if frame == null { frame = begin(); }
+    var device = browser.browser_frame(frame).device;
+    var texture = browser.webgpu_device_texture_3d(device, edge, edge, edge, GpuRgba8Unorm,
+        browser.BrowserTextureBinding | browser.BrowserCopyDestination);
+    browser.webgpu_queue_write_texture_3d(browser.webgpu_device_queue(device), texture, &texels[0], sizeof(decltype(texels)),
+        edge * 4, edge, edge, edge, edge);
+    bias[0] = edited ? 41 : 11;
+    var size = sizeof(decltype(bias));
+    var uniform = gpu_buffer(frame, GpuUniform, size, bits(void*, &bias[0]));
+    var entries: browser.BrowserGroupEntry[3] = {
+        {binding: 30, buffer: uniform, size: convert(u64, size), ..default},
+        {binding: 298, view: browser.webgpu_texture_view(texture), ..default},
+        {binding: 806, sampler: browser.webgpu_device_nearest_sampler(device, browser.BrowserAddressMode.Repeat), ..default}
+    };
+    var count = sizeof(decltype(entries)) / sizeof(browser.BrowserGroupEntry);
+    var layout = browser.webgpu_render_layout(slot.active, 0);
+    var group = browser.webgpu_device_group_entries(device, layout, &entries[0], omit_sampler ? count - 1 : count);
+    var pass = gpu_begin_render(frame, 16711935);
+    gpu_set_render_pipeline(pass, slot.active);
+    browser.webgpu_render_group(pass, 0, group);
+    gpu_draw(pass, 3, 1, 0, 0);
+    gpu_end_render(pass);
+    gpu_present(frame);
+    frame = null;
+}
+
+export fn mixed_close(): void { browser_dispose_pipeline_slot(&slot); }
+
+export fn mixed_expected(edited: bool): u8* { return mixed_linear_packet(edited); }
