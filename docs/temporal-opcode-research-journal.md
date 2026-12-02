@@ -194130,3 +194130,29 @@ Rendering checked the later producer inputs from Tower `22e9d6a4` on Debian 12 x
 [Tower #254](https://kinmenkill.com/agents/jenkins/job/tower/254/console) stopped in the Node import audit at `examples/shader_compute/allocation/browser.tower`, before the platform producers. The allocation Makefile passes the graphics provider catalog and `--webidl` for that entry. Its local name `selected_provider` resolves to `library/graphics/providers/webgpu_browser.tower`. The [owned-path audit](../playground/tests/module-path-names.test.mjs) now configures the same alias for this entry. The audit still checks its other imports normally.
 
 In a source export of `22e9d6a4`, `node --test --test-name-pattern='every owned Tower source path' playground/tests/module-path-names.test.mjs` reproduced the Jenkins assertion at byte 1552 before the change and passed after it. The complete test file then passed both registrations. This offline replay used Node v24.22.3, the retained Tower Wasm SHA-256 `cbdb906b7ee3f58302fdf7f89afdc59cd848fddc2b25fb8ea4b4bff185986ea6` and the native target registry SHA-256 `7a822c4d3fc8b2ea791da1413df0be8315e4275801be7efa1df4df68ba3eb911`. The one-entry test setup change does not alter the compiler or shader runtime.
+### Provider selection for the allocation browser import audit
+
+Jenkins #254 at `51ea965adf965cd5b0ec0b62a4f387ebc4878b0f` recorded
+527 passing Node tests, one failure and two skips. The owned-path audit
+stopped at byte 1552 of its Tower test while checking
+`examples/shader_compute/allocation/browser.tower`. That entry imports
+`selected_provider`. Its ordinary Makefile supplies the provider catalog,
+the wasm32 target and WebIDL. The catalog selects `webgpu_browser`.
+The audit now supplies that binding for the same entry.
+
+On the source inventory at `22e9d6a4b148d31f95d8d3633dcd7ceacff4e6d9`,
+the unchanged test reproduced the diagnostic with the retained IDE reactor
+`cbdb906b7ee3f58302fdf7f89afdc59cd848fddc2b25fb8ea4b4bff185986ea6`.
+After adding the entry, both tests in `module-path-names.test.mjs` passed.
+Adding the same import to `allocation/linked.tower` in the isolated fixture
+failed the audit on that sibling. The test still checks each import.
+
+The Linux x64 parameter-compute SDK passed its 121 manifest checks.
+With the local LLVM 19 libraries and Clang 19 on the tool path, the ordinary
+`make allocation.wasm` recipe built a validated 6,587-byte module. It
+matched `application/ordinary/allocation.wasm` in the published
+`parameter_compute_bf381984` archive byte for byte, including 1,774 bytes
+of WGSL. The Wasm SHA-256 was
+`9e6e5761c7036fdb4ff5d5e33fb75efa79605116460be5f2faa9fde126992549`.
+The `e39584b6` checksum in the example's Draw oracle instructions identifies
+a different program used to generate the input vectors.
