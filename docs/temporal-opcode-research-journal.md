@@ -185305,3 +185305,66 @@ to the external worker. PR 31 supplies the recorded Linux ASan/TSan driver
 checks and one/four-job timing pairs. PR 29 supplies the checker controls,
 Wine timings and preceding native kit results. This integration introduced
 no further compiler logic or performance measurements.
+
+### 2026-12-02 Windows fire kit native qualification
+
+Kinmen assignment `f8cf6efd-a258-4422-9a61-74e0d68ca4b9` from Tower manager
+`2eb15084-1c7a-4d8e-ac8c-3b9653b274e8`. The linear delivery has main
+`c42c6cf4feef9d5e31d687b5c16eabfcdc84de90` as its parent. Before this receipt,
+the staged tree matched PR 55 head `8333d5c0af3bd99ff2d2d3dc58165e3bdaec46ea`
+outside this journal, including the prerequisites and the ZIP. The original PR
+refs were preserved. The packaged build source remains
+`eb7ef0746b9eb34d201cb6f0e7fe431a61c1ed04`.
+
+The immutable downloaded ZIP and repository ZIP both hashed to
+`49e21f3fca9136ee9d82cadf9e7cf95cc20c13ba82d1e7bdf970a4ce18ccf34d`.
+All 23 SHA256SUMS entries matched before execution. The copied
+`fire_depfile.mk` matched the pinned Git file (SHA-256
+`d52d85f3205f787f92373c5a22faff3a06fae61e9bd2f8bdabb06762d83b0ed3`).
+
+Windows 11 x64 build 26200, Intel Core Ultra 9 285K, NTFS C:.
+The preceding native replay used `cmd.exe /d /c` and GNU Make 4.4.1
+built for x86_64-w64-mingw32, extracted locally from MSYS2's
+`mingw-w64-x86_64-make-4.4.1-7-any.pkg.tar.zst`. The initial loader
+exit was 0xc0000135. Adding the existing Git for Windows mingw64/bin to
+PATH supplied the runtime DLLs and Make then reported its version normally.
+Both the kit and project were under paths with spaces on C:. KIT used forward
+slashes, RUNNER was empty, and the shadow tools directory led PATH.
+`where.exe spirv-as.exe` resolved the shadow copy. The initial Make exited 0,
+recorded one build, and `mingw32-make -q` exited 0. Each row used
+`mingw32-make -q`, `mingw32-make`, `mingw32-make -q`, `mingw32-make`
+in sequence. Both ordinary Make invocations exited 0 in every row.
+
+| Change | Query exits | Rebuilds | Cumulative builds after both invocations |
+| --- | --- | ---: | --- |
+| Bundled assembler mtime | 1, 0 | 1 | 2, 2 |
+| Bundled validator mtime | 1, 0 | 1 | 3, 3 |
+| Shadow PATH assembler mtime | 0, 0 | 0 | 3, 3 |
+| Append `// Native Make import edit` to the imported flat_location.tower | 1, 0 | 1 | 4, 4 |
+
+The packaged `check.cmd` ran from cmd with the extracted kit path and a
+fresh output directory and exited 0. It checked hardlink refusal, missing
+import, validator failure, and the divisor-zero refusal, including
+preservation of existing output. The stock fragment was also rebuilt
+separately with
+`towerc.exe "fragment input.tower" --target vulkan1.1 --shader-stage fragment --entry pixel --jobs 4 -o "fragment stock.spv"`
+and `spirv-val.exe --target-env vulkan1.1 "fragment stock.spv"`, both exit 0.
+
+| Output | Observed SHA-256 |
+| --- | --- |
+| Stock fire, including each Make row | `3b2226646a29a0ca74a598d969d305fa676844d036ca675a34f06470399492cc` |
+| Edited fire, preserved after divisor-zero refusal | `77473a228a327e976c9da7dd18b884ddfb0134637d7d47a87f0c1c61f58b7ba1` |
+| Integer vertex | `d16fd4ee99021bf9a7736a23d292b445835dbed685179200bd17c50c884c8426` |
+| Stock fragment | `26516043f953825a25143686d504dd24e1a84e846143c1bec7efa9c9f67310e0` |
+
+Depfile SHA-256
+`3a07fcf04dee09fd49dc0f6629350f24375642b30f7777ddd9c30de3c756a630`.
+Complete emitted rule follows.
+
+```make
+fire\ output.spv: C\:/Users/Trevo/AppData/Local/KinmenWorker/projects/2eb15084-1c7a-4d8e-ac8c-3b9653b274e8/f8cf6efd-a258-4422-9a61-74e0d68ca4b9/Native\ Fire\ Evidence/Fire\ Kit/share/tower/bedrock.tower C\:/Users/Trevo/AppData/Local/KinmenWorker/projects/2eb15084-1c7a-4d8e-ac8c-3b9653b274e8/f8cf6efd-a258-4422-9a61-74e0d68ca4b9/Native\ Fire\ Evidence/Fire\ Kit/share/tower/foundation_syntax.tower C\:/Users/Trevo/AppData/Local/KinmenWorker/projects/2eb15084-1c7a-4d8e-ac8c-3b9653b274e8/f8cf6efd-a258-4422-9a61-74e0d68ca4b9/Native\ Fire\ Evidence/Fire\ Kit/share/tower/types.tower C\:/Users/Trevo/AppData/Local/KinmenWorker/projects/2eb15084-1c7a-4d8e-ac8c-3b9653b274e8/f8cf6efd-a258-4422-9a61-74e0d68ca4b9/Native\ Fire\ Evidence/Fire\ Kit/share/tower/foundation.tower C\:/Users/Trevo/AppData/Local/KinmenWorker/projects/2eb15084-1c7a-4d8e-ac8c-3b9653b274e8/f8cf6efd-a258-4422-9a61-74e0d68ca4b9/Native\ Fire\ Evidence/Fire\ Kit/share/tower/tower.tower C\:/Users/Trevo/AppData/Local/KinmenWorker/projects/2eb15084-1c7a-4d8e-ac8c-3b9653b274e8/f8cf6efd-a258-4422-9a61-74e0d68ca4b9/Native\ Fire\ Evidence/Fire\ Kit/share/tower/library/graphics/flat_location.tower C\:/Users/Trevo/AppData/Local/KinmenWorker/projects/2eb15084-1c7a-4d8e-ac8c-3b9653b274e8/f8cf6efd-a258-4422-9a61-74e0d68ca4b9/Native\ Fire\ Evidence/Fire\ Project/fire\ input.tower C\:/Users/Trevo/AppData/Local/KinmenWorker/projects/2eb15084-1c7a-4d8e-ac8c-3b9653b274e8/f8cf6efd-a258-4422-9a61-74e0d68ca4b9/Native\ Fire\ Evidence/Fire\ Kit/spirv-as.exe C\:/Users/Trevo/AppData/Local/KinmenWorker/projects/2eb15084-1c7a-4d8e-ac8c-3b9653b274e8/f8cf6efd-a258-4422-9a61-74e0d68ca4b9/Native\ Fire\ Evidence/Fire\ Kit/spirv-val.exe
+```
+
+The native replay required no escaping or drive-letter changes. This receipt
+adds native correctness evidence for the immutable kit. Performance and GPU
+measurements were outside the assignment.
