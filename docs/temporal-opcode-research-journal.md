@@ -181868,6 +181868,73 @@ without sanitizer findings or startup failures. Instrumentation covers this
 unit, with its ordinary linked dependencies. The Windows IR instrumentation
 attempt returned 1 with the explicit Linux x64 target requirement. Native
 Windows sanitizer and source-level Tower UBSan coverage remain open.
+## Linux loopback deployment verifier on the 9cdf1b71 Pages tree
+
+Assignment `3ebfd49c-2197-56fc-8a87-84a3787043ba` compares the ordinary
+`npm run test:deployment --prefix playground` entry on host 2. The verifier
+source is d50355bed7ea0686f446a2bcf8e2e59f40221860. The freshly extracted
+Pages commit 9cdf1b716b9e6d0ca683aea7b6ee2140a9428d84 has Git tree
+317c2e3e9e4a5ad1ddc501c7184c843758fbae1c and identifies application source
+01a73896daea62051e6b90579cb38c84e3f97dee in its packaging commit.
+The older embedded kinmen-build.json describes a different archive.
+The manifest SHA-256 is
+`384bb18494738c0a666e0319f384f207d77537d17506b9df5ca28e93353ace83`.
+All 186 local manifest digests and all 188 extracted blob IDs match.
+The 186 HTTP checks include the manifest and omit the .nojekyll marker.
+
+The baseline (311ab80956f1169abaa0269ce4f9f0c253711a8f) first exited 1
+at Chromium launch after verifying the 186 responses. Its loader needed
+libnspr4.so from the existing Playwright sysroot. With that sysroot the
+baseline completed both emulations and the real Linux x64 selection.
+The supplied digest patch produced d0b6bc11847e5b7bcd623c7d040a0240de00052d.
+In a separate 43.57 s run of that blob with DEBUG=pw:api, browser launch
+through close occupied 42.36 s. The main desktop and Pixel contexts occupied
+18.66 and 20.46 s. The three fresh default-target contexts took 3.15 s
+combined. Per device, memory.tower was opened and automatically compiled
+twice with the same defaults, on either side of the imported archive run.
+After the archive download the select-and-wait sequence took about 0.84 s
+on desktop and 0.82 s on Pixel. The explicit cached re-execution measures a
+different condition. Backend status assertions also backed off to 500 ms
+between observations. The next comparison groups the memory checks and tests
+a bounded status polling interval.
+
+**Measured result.** The combined verifier (18febf89db4078ec1e02e87a375f6a3183e4cb60)
+keeps the explicit cached run on memory.tower after project ZIP reload/export,
+then switches directly to all five native targets. It checks for the successful
+backend status every 100 ms with the original 60 s deadline. All runs used
+one verifier on the same Intel Core Ultra 9 285K Linux x64 host, with CPU
+affinity 0–23, cgroup quota 11.52 CPUs and 85 GiB memory limit. Each run
+verified and pre-read the original assets before timing, then started fresh
+server/browser processes. Node 24.22.3, npm 11.19.1, locked Playwright 1.65.1
+and headless shell 159.0.8154.6 revision 1255 were constant. Extracting,
+checking and installing from the cached lockfile took 2.18 s separately.
+
+| Verifier | Wall seconds, three serial crossover blocks | Median CPU seconds, all descendants | Median largest process RSS (KiB) |
+| --- | --- | ---: | ---: |
+| Baseline A | 44.89, 43.37, 48.96 | 100.72 | 1,451,768 |
+| Supplied digest patch B | 45.18, 42.21, 41.77 | 101.10 | 1,452,524 |
+| Combined C | 38.32, 40.95, 39.79 | 95.54 | 1,456,940 |
+
+Block order was BAC, CAB, ABC. Linux child subreaping included Chromium's
+orphaned descendants. Combined median wall fell by 5.09 s (11.3%) from 44.89 s.
+It beat the baseline in all three blocks by 2.42–9.17 s. The digest patch
+alone crossed the baseline in both directions. Its successful path avoids
+557 hashes over 343,932,623 bytes. This host and three blocks establish neither
+the digest-only elapsed saving nor the full Jenkins build time.
+
+All nine crossover runs exited zero. They produced identical ordered records
+for 114,687,595 served bytes, five shader packages with six modules and identical
+desktop, Pixel 7 and real Linux x64 results after excluding the ephemeral
+loopback URL. Each device exercised a project ZIP import/export, cached
+execution, completion, diagnostics and real downloads. All sixteen saved C,
+Roku and native artifacts matched byte for byte. All thirty PNGs had matching
+names and headers. Fifteen PNG hashes varied even between two baseline runs.
+Reports and file hashes were compared independently of screenshots.
+A same-size served-byte substitution, a bad local manifest digest and an
+incorrect Wasm MIME each produced the expected assertion and exit 1 in all
+three source versions. The final fixture manifest and all asset digests were
+checked again. This changes the Node/Chromium verifier only. Native sanitizer
+coverage and other Jenkins stages belong to their respective assignments.
 ### Fractional instance placement through the checked shader emitter
 
 Rendering assignment `f421abf2-6294-48cd-9542-1a50c6a22237`, host 12, began at
@@ -182190,58 +182257,59 @@ jobs with identical output and exit zero. The maps identify the production
 allocator and worker transport. Source-level Tower UBSan and Windows
 sanitizer coverage remain open.
 ## Linux loopback deployment verifier on the 9cdf1b71 Pages tree
+### Resident sRGB color on a browser canvas
 
-Assignment `3ebfd49c-2197-56fc-8a87-84a3787043ba` compares the ordinary
-`npm run test:deployment --prefix playground` entry on host 2. The verifier
-source is d50355bed7ea0686f446a2bcf8e2e59f40221860. The freshly extracted
-Pages commit 9cdf1b716b9e6d0ca683aea7b6ee2140a9428d84 has Git tree
-317c2e3e9e4a5ad1ddc501c7184c843758fbae1c and identifies application source
-01a73896daea62051e6b90579cb38c84e3f97dee in its packaging commit.
-The older embedded kinmen-build.json describes a different archive.
-The manifest SHA-256 is
-`384bb18494738c0a666e0319f384f207d77537d17506b9df5ca28e93353ace83`.
-All 186 local manifest digests and all 188 extracted blob IDs match.
-The 186 HTTP checks include the manifest and omit the .nojekyll marker.
+Rendering job `905ff20a-cb3c-43ab-a0af-64d3b91a8890` covers the color
+attachment request in Draw receipt `8c605933` on Tower main
+`d50355bed7ea0686f446a2bcf8e2e59f40221860`. The modern WebGPU bridge
+previously mapped only format 1. Two new constants in the common Tower
+frame API select the RGBA or BGRA sRGB attachment. The browser maps the
+selection to a render texture and a copy-compatible canvas format. The
+default texture view inherits the requested format. The resident and
+frame-scoped constructors both use it in the pipeline descriptor. Shader
+selection, replacement, binding and draw stay with the Tower caller.
 
-The baseline (311ab80956f1169abaa0269ce4f9f0c253711a8f) first exited 1
-at Chromium launch after verifying the 186 responses. Its loader needed
-libnspr4.so from the existing Playwright sysroot. With that sysroot the
-baseline completed both emulations and the real Linux x64 selection.
-The supplied digest patch produced d0b6bc11847e5b7bcd623c7d040a0240de00052d.
-In a separate 43.57 s run of that blob with DEBUG=pw:api, browser launch
-through close occupied 42.36 s. The main desktop and Pixel contexts occupied
-18.66 and 20.46 s. The three fresh default-target contexts took 3.15 s
-combined. Per device, memory.tower was opened and automatically compiled
-twice with the same defaults, on either side of the imported archive run.
-After the archive download the select-and-wait sequence took about 0.84 s
-on desktop and 0.82 s on Pixel. The explicit cached re-execution measures a
-different condition. Backend status assertions also backed off to 500 ms
-between observations. The next comparison groups the memory checks and tests
-a bounded status polling interval.
+**Device evidence.** Chromium 159.0.8154.6 on host 12 used a discrete
+nonfallback NVIDIA RTX 4070 Ti, PCI 10de:2782, WebGPU Vulkan driver
+595.99.02, ANGLE Vulkan 1.4.329. The device exposed
+`core-features-and-limits` and `indirect-first-instance`. Its preferred
+canvas format was `rgba8unorm` and it also accepted `bgra8unorm`.
+Each arm issued two 3-vertex draws and two submissions. The observer saw
+the first accepted pipeline bound twice, and three queue completions
+including the final drain. Between draws the device rejected a valid
+Uint fragment for the Float target. The diagnostic named the mismatched
+types and the Tower slot retained its accepted handle.
 
-**Measured result.** The combined verifier (18febf89db4078ec1e02e87a375f6a3183e4cb60)
-keeps the explicit cached run on memory.tower after project ZIP reload/export,
-then switches directly to all five native targets. It checks for the successful
-backend status every 100 ms with the original 60 s deadline. All runs used
-one verifier on the same Intel Core Ultra 9 285K Linux x64 host, with CPU
-affinity 0–23, cgroup quota 11.52 CPUs and 85 GiB memory limit. Each run
-verified and pre-read the original assets before timing, then started fresh
-server/browser processes. Node 24.22.3, npm 11.19.1, locked Playwright 1.65.1
-and headless shell 159.0.8154.6 revision 1255 were constant. Extracting,
-checking and installing from the cached lockfile took 2.18 s separately.
+| Render texture, view and pipeline | Canvas base | Mapped left / right texels, hex | Visible left / right RGBA, hex |
+| --- | --- | --- | --- |
+| rgba8unorm | rgba8unorm | 40ef1460 / 0130209f | 40ef14ff / 013020ff |
+| rgba8unorm-srgb | rgba8unorm | 89f84f60 / 0a78639f | 89f84fff / 0a7863ff |
+| bgra8unorm-srgb | bgra8unorm | 4ff88960 / 63780a9f | 89f84fff / 0a7863ff |
 
-| Verifier | Wall seconds, three serial crossover blocks | Median CPU seconds, all descendants | Median largest process RSS (KiB) |
-| --- | --- | ---: | ---: |
-| Baseline A | 44.89, 43.37, 48.96 | 100.72 | 1,451,768 |
-| Supplied digest patch B | 45.18, 42.21, 41.77 | 101.10 | 1,452,524 |
-| Combined C | 38.32, 40.95, 39.79 | 95.54 | 1,456,940 |
+The observer recorded copies from the owned attachment into the current
+canvas texture. It added a texture-to-buffer copy to the same encoder
+and mapped both padded rows after submission. A separate screenshot
+captured the composited 2×2 HTML canvas after transfer of the replay
+bitmap. Every byte of both readbacks and the screenshot agreed with
+the independent f64 Tower transfer function and linear alpha quantization.
+The two sRGB screenshots shared SHA-256
+`667bae5084cfe80381f4879b655f38c693749a5ee7977978349afad3cbc56140`.
+Physical monitor scanout and Draw's mixed resource groups are outside
+this fixture. An initial linear probe at exactly 127.5 codes produced
+127 against a half-up reference of 128. The final vectors avoid half-code
+boundaries and exercise both branches of the sRGB transfer curve.
 
-Block order was BAC, CAB, ABC. Linux child subreaping included Chromium's
-orphaned descendants. Combined median wall fell by 5.09 s (11.3%) from 44.89 s.
-It beat the baseline in all three blocks by 2.42–9.17 s. The digest patch
-alone crossed the baseline in both directions. Its successful path avoids
-557 hashes over 343,932,623 bytes. This host and three blocks establish neither
-the digest-only elapsed saving nor the full Jenkins build time.
+**Retained control and cost.** Job `196b7d97` supplied archive SHA-256
+`9fe86f8393530fcb4796d8e3fe2dec870093cca9e154152120df02f52984d885`.
+All 321 checksums passed. Its saved guest and the current baseline rebuild
+differed in code bytes. Both reproduced the full original and edited
+8,192-byte perspective canvases and the edited rejection replay. Their
+image hashes were `c621b24236234dcfdc2edc82d40b107ad6b60cace7b3491d085113b98788f23d`
+and `39431a20defe4e82485544e3a593aa4a3b2077ea3b613c8a942aea57b8363810`.
+The rebuilt candidate also passed the delayed replacement, synchronous
+resident and named-asset controls with the same vertex and two fragment
+WGSL payloads. The retained observer checked exact device receivers,
+shader text, draws and retirements.
 
 All nine crossover runs exited zero. They produced identical ordered records
 for 114,687,595 served bytes, five shader packages with six modules and identical
@@ -185574,3 +185642,282 @@ restored CPU packets matched all six 304-byte native readbacks from the
 named loader in Apple run `46741268732`, including the guard regions.
 The in-memory Metal entry still requires implementation and its own
 native execution. Job `7f3410a2-5cba-4563-9acf-25be2cc9dfd4` owns it.
+On one idle Ryzen 5 5600X (6 cores, 12 threads, 11.52-CPU quota), one
+page, one application thread and one device ran at a time under the host
+timing lock. Six scored two-frame samples alternated parent and candidate
+bridge order after a warmup each. Both used the same baseline guest
+`45c827e9c348e7777f64532a08941ee253ad53d8cf93bf0c239ce9d08e6cff22`
+and both passed the two full-frame comparisons in every sample. Median
+ready-guest to completion was 12.6 ms on both (parent 12.2–12.7,
+candidate 12.4–13.5). Median renderer task CPU was 29.56 / 29.47 ms and
+median sampled browser-tree peak RSS was 662.1 / 661.9 MiB. RSS can
+double-count shared pages. Guest memory stayed at 4,259,840 bytes. These
+wall measurements include pipeline creation and browser capture. GPU-only
+time and multi-core scaling were unmeasured.
+
+**Reproduction.** The [fixture instructions](../scaffolding/examples/shader_package/README.md#srgb-color-attachments-on-a-browser-canvas)
+build both Wasm files with the checked-in Linux x64 bootstrap
+`022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`
+and run the WebIDL and compositor check. The color guest SHA-256 was
+`bd6420dfc5f04996608ee222493b0c2d7637ebc2f89d1c3e9f1de5118ba3cb21`,
+the reference `600ae7d3a8dc3ff02ebd261d51b09ba6ac35b6f4825ffd25459096d321b5f221`.
+`node --test playground/tests/webgpu-resident-handles.test.mjs playground/tests/shader-grid.test.mjs`
+passed all four cases. Browser Wasm/WebIDL has no registered source-level
+ASan, UBSan or TSan transport. The packet includes the hardware receipts,
+screenshots, rounding pilot, 196b7d97 checksum log, matched samples and replay
+scripts. The rendering manager owns Jenkins release and hosted verification.
+
+### Checked color stages for the resident sRGB sample
+
+Rendering assignment `0b5e5d3c-af3c-4f33-8eca-a78238e1a37b` runs on Linux
+host 12. Its prerequisite is PR 21 at `39154ff4ed79739aac4f3fe0e5e322470c812c2c`,
+over Tower main `d50355bed7ea0686f446a2bcf8e2e59f40221860`. Both supplied
+packets matched the assignment manifest. PR 21 packet SHA-256
+`d0e98d689d0f539a5461e39713b2e0770be722222f8c07ef7bf6fc121c3725a1`
+verified 199 members. The PR 15 packet for `8a2d0fa8265951742dfc6cf3f6e5d7d24f20a265`
+verified 203 members at SHA-256
+`a08c5ef5fd8a2dcc60c2e96e4eba7c78db5c58f0c8ae24e6430d1316abda86fb`.
+The original PR 21 Jenkins build 38 reported failure. The captured status
+supplied no failing command. Its immutable color guest passed all three
+device arms again before implementation.
+
+The checked-in Linux bootstrap rejected the exported `columns` entry for
+Vulkan with “expected one, two or three scalar u32 fragment parameters and
+u32 result”. Current main's smooth profile returned red and its packed
+profile forced opaque alpha. The new path uses the ordinary output-pointer
+ABI and a nominal library record bound by a foreign protocol declaration.
+The shared emitter follows resolved field identities, saves the written
+channels across a branch and requires all four at each return. Vulkan
+merges the constructed vectors with a typed phi. WebGPU assigns the same
+two branch results to a vector local. Coordinates come from fragment
+position. The existing position-only vertex supplies clip coordinates.
+Each target's package records the vertex index, position and location-zero
+color interfaces with no application streams or user varyings.
+
+Each stage has its own checked selector and compiler depfile. The sample
+build adapts PR 15's Tower receipt verifier and byte embedding step for
+these interfaces. The Wasm caller borrows the two generated spans for
+device module creation. A raw foreign integer fragment still exercises
+device rejection. Resource-group work belongs to separate topics.
+
+**Qualification at source `98e99eb80248ad5c99e88ca92bf2dbe43024a0d7`.**
+The unchanged fullscreen vertex, authored fragment and independent reference
+have SHA-256 `c4e715d758fcff0542714191adba9d03c74f742553f02f2b99dd3f251ef0ae0f`,
+`e16d3bde92fe4bd2d8969b9aa91d4f474da3abd186beb61655ede5f40a0dc0ae`
+and `93b20fdbf8bdb7148379a2e4cdab85c5b54d155447e761a82b506003dfde409c`.
+The documented Linux build used bootstrap `022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`,
+LLVM 19, four build lanes and the existing Linux SDK. The clean development
+driver SHA-256 was `a3fc9e3ffb72a9beb246091822ca0fb419015f0136c6a40c748e08123a00d1ee`.
+The sample built with one job. Its 9,516-byte restored guest hash was
+`1c329d47a31e0969e89beaa2f9e0dcbfe1f566529e8f948bae85b2bb5a41e3fd`.
+The final run also used PR 21's original reference Wasm
+`600ae7d3a8dc3ff02ebd261d51b09ba6ac35b6f4825ffd25459096d321b5f221`.
+[Build and observer commands](../scaffolding/examples/shader_package/README.md#srgb-color-attachments-on-a-browser-canvas)
+
+Chromium 159.0.8154.6 selected discrete nonfallback NVIDIA RTX 4070 Ti,
+vendor 10de, device 2782, WebGPU Vulkan driver 595.99.02. On each page
+the observer captured the two guest byte spans, device module text, two
+draws with the same accepted pipeline, two submissions, three queue
+completions, two mapped textures and both opaque canvas screenshots. Dawn
+rejected the raw Uint replacement for the Float target. The two rows were
+identical in every capture.
+
+| Attachment | Original and restored left / right bytes | Edited left / right bytes |
+| --- | --- | --- |
+| Linear RGBA | `40ef1460 / 0130209f` | `40ef3060 / 0130209f` |
+| sRGB RGBA | `89f84f60 / 0a78639f` | `89f87860 / 0a78639f` |
+| sRGB BGRA | `4ff88960 / 63780a9f` | `78f88960 / 63780a9f` |
+
+Both original and restored PNGs for each format compared byte-for-byte
+with PR 21. The edited reference used left blue 3/16 in a private copy.
+Every screenshot had logical RGBA channel order and alpha 255. Changing
+the single source literal rebuilt the fragment, both receipts, its generated
+span and the guest. The vertex remained clean. Every shader product, both
+manifests per target and the guest reproduced after restoration. An early
+trial crossed an indentation edit in an imported library and six Wasm
+bytes differed. Repeating with frozen sources gave exact equality.
+Touching only the selected Wasm runtime relinked both guests once.
+Touching the host runtime rebuilt the embedder and its dependents once.
+The next Make was clean in each case.
+
+`spirv-val --target-env vulkan1.1` accepted both stages in all three
+builds. Disassembly shows FragCoord, unsigned coordinate comparison, two
+four-f32 constructs, a vector phi and one location-zero store. The vertex
+and original/edited fragment SPIR-V SHA-256 values were respectively
+`3fd5358ae13c61e808ed6364680f541c9bd772683e9a4f004ffd0c481509cec7`,
+`9f5f3a9205b78ef72653c8b6df0fdc0b20c2cdca90147b0d8b65506358de688a`
+and `fe2d1dca1921a7f1ccbff07c4345e24c27a4cc9331248e466e0f92c81660c95d`.
+The raw Vulkan modules received static validation. Device pixels here
+qualify the WebGPU browser path.
+
+The CPU fixture and eight package tests passed. Both targets rejected a
+lookalike output record and a missing false-arm alpha, preserving the prior
+artifact and receipt. PR 15's three smooth WGSL files and manifests matched
+exactly. The legacy packed fragment reproduced the bootstrap SPIR-V bytes,
+including the opaque mask. The existing XY harness passed the nine
+signature, four control and missing-return rejections. Building that harness
+first exposed a duplicate main and then missing allocator symbols. Its
+documented library-object link with guest-host-library.o passed. Four
+Playground Node regression cases passed.
+
+At `--jobs 4`, ASan and TSan Linux driver runs reproduced both fragment
+products. The maps identify runtime-allocate.o and tower_work_host.o.
+Disassembly of compute_statement contains the corresponding sanitizer
+calls. TSan encountered 28 address-mapping startup refusals and one exit
+139 without diagnostic before the successful trials. Tower's instrumenter
+provides address and thread modes. Browser execution and source-level
+undefined-behavior checks lack this instrumentation.
+
+**Cost on host 12.** One Ryzen 5 5600X (6 cores, 12 threads), 11.52-CPU
+quota, one browser, one guest and one device at a time under the host
+timing lock. An excluded warmup preceded four alternating pairs with
+identical observer and pixel assertions. Median parent / candidate time
+from color_begin through the second mapping was 19.90 / 20.40 ms for
+linear RGBA, 11.70 / 11.90 ms for sRGB RGBA and 16.45 / 16.45 ms for
+sRGB BGRA. Whole three-format observer wall was 1.545 / 1.565 s,
+reported user plus system CPU 0.723 / 0.742 s, and sampled process-tree
+peak RSS 728.1 / 735.7 MiB. RSS includes shared mappings multiple times.
+Guest memory stayed at 4,259,840 bytes. These small samples include
+pipeline creation, observation and mapping. GPU-only time, allocation
+counts and application-scale performance remain unmeasured.
+
+The same executor compared a clean PR 21 driver (`d7798f01b45d6f32cd1f107234ea8750a7837ffc0988fc3b995d6c5cc90e356e`)
+with the clean source driver, using the retained PR 15 selector, frozen
+sources, explicit WebIDL target and exact product/receipt comparisons.
+After one warmup, four alternating pairs gave the following medians.
+
+| Selected stage and jobs | Parent / candidate wall ms | Parent / candidate CPU ms | Parent / candidate sampled peak RSS MiB |
+| --- | --- | --- | --- |
+| Smooth fragment, 1 | 340 / 343.5 | 340 / 343.5 | 74.2 / 74.5 |
+| Smooth fragment, 4 | 363.5 / 364.5 | 375 / 375.5 | 79.5 / 80.0 |
+| Vertex, 1 | 341.5 / 340.5 | 341.5 / 340.0 | 74.2 / 74.3 |
+| Vertex, 4 | 363.5 / 361.5 | 375.5 / 372.5 | 79.4 / 79.1 |
+
+Single-job builds finished sooner on these small selections. The evidence
+packet contains the command lines, individual samples, negative controls,
+module bytes, captures, disassemblies and Linux driver identity. The
+assignment PR stacks only on PR 21 and uses Jenkins-gated rebase publication.
+
+### Combining the fractional clip and nominal RGBA shader emitters
+
+Host 4, assignment `c92aa036-1ad0-4090-9b67-f755e6423b79`. Review PR 11
+(`3faa5343625d4f60dd77cc3febf9c7e4218ceaff`, head `8abb64e9ebe039d1c0407fffec0e31d915eac25f`)
+and PR 44 (`98e99eb80248ad5c99e88ca92bf2dbe43024a0d7`, head
+`a9b48768c35f81cb4d9d80560c61e18d5836d407`) before landing this integration.
+PR 44 includes PR 21 at `39154ff4ed79739aac4f3fe0e5e322470c812c2c`.
+Both topic heads and main `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90`
+were checked against the remote. Integration source `716e82cf67e1e7851ab4f2bb613b5b9d09bef1ff`
+contains both heads and main. The four conflicting hunks were all in the
+shared checked emitter. Its merged blob is `e4e08f01557741a6d3250ecf5ec799c6f32e91a9`.
+
+The vertex interface sets the clip scalar from the resolved output record.
+Only the f32 clip path admits its conversion, bitcast, local mutation and
+arithmetic. A vertex output store inside that selection still fails.
+The nominal fragment admits its f32 channel literals and bindings, follows
+the resolved output fields, and restores incoming channel state before the
+second arm. Every returning arm constructs a complete RGBA vector.
+Both paths use the existing stage packager and public selectors.
+
+**Acceptance.** One clean Linux development driver reproduced 21 packages
+and all 21 manifests plus four standalone SPIR-V modules at both one and
+four compiler jobs. All 13 SPIR-V products per matrix passed
+`spirv-val --target-env vulkan1.1`. Chromium 159.0.8154.6 also accepted
+all 12 WGSL products with no compilation messages or validation-scope
+errors using its Google SwiftShader fallback (SwANGLE driver 5.0.0).
+This was a module-creation check with zero queue submissions.
+
+| Case | Expected and observed SHA-256 for WGSL | Expected and observed SHA-256 for Vulkan |
+| --- | --- | --- |
+| Color position-only vertex, both editions | `0968966c7162b19240c54529e3cc6763d7bdfae8ca89836ec0de8919b7969b92` | `3fd5358ae13c61e808ed6364680f541c9bd772683e9a4f004ffd0c481509cec7` |
+| Color fragment | `b197c703f29ac0b9c144cc20a2e89a45f0d8fc24dd1c35ca683b14d819f04781` | `9f5f3a9205b78ef72653c8b6df0fdc0b20c2cdca90147b0d8b65506358de688a` |
+| Left blue 3/16 | `9871332d7dc1cf62a8c723263817da733ae24175428b9854b852990178fd9c23` | `fe2d1dca1921a7f1ccbff07c4345e24c27a4cc9331248e466e0f92c81660c95d` |
+| Fire vertex, remainder by four | `9d33ab7ed0439d5b66a996a6b782a23c686d3d7ecc48e3fdc2de5ca300cfda38` | `3b2226646a29a0ca74a598d969d305fa676844d036ca675a34f06470399492cc` |
+| Fire vertex, remainder by two | `f7806e0c8c5a4fa63601252f52e64f4497cc7c0e1219c3613b671cd8a33c811c` | `77473a228a327e976c9da7dd18b884ddfb0134637d7d47a87f0c1c61f58b7ba1` |
+| Flat location 15 fragment, both editions | `936f063bed5408b92a7dd2ebbbad841a24e6001854e2120f33179403ce417a23` | `26516043f953825a25143686d504dd24e1a84e846143c1bec7efa9c9f67310e0` |
+
+The fire pair uses a positive Vulkan viewport and direct WGSL with Y negated
+after the final addition. The two index builtins and flat location 15 matched
+the pinned receipts. With just the requested WGSL entry and output structure
+identifiers translated from `vs` to `main`, both vertex files also matched
+the two retained direct browser compiler outputs. There was no measured
+integration-induced numeric or interface difference. Each authored edit
+changed its intended stage and preserved the paired stage.
+
+The legacy i16 flat vertex matched both packages. All three smooth selector
+WGSL files and receipts matched. Vulkan pass-through, quarter scale,
+one-eighth offset and opaque packed u32 control bytes matched. On each
+target, mixed clip fields, a variable divisor, zero quotient divisor,
+zero remainder divisor, a subnormal literal and a conditional clip store
+produced PR 11's diagnostics. A missing false-path alpha and a structural
+lookalike produced PR 44's diagnostics. In each of the 16 rejections the
+previous output and receipt survived. The ordinary XY driver harness also
+passed its nine signature, four control and missing-return rejections.
+The CPU columns test, eight package tests and four Node tests passed.
+
+**Hardware evidence.** PR 44's recorded device-stage strings were compared
+with the combined compiler output for original and edited linear RGBA,
+sRGB RGBA and sRGB BGRA. All six captures recorded two submits, three
+completion observations and two readbacks matching the expected bytes.
+Both displayed frames matched their visible oracle. Its adapter was the
+discrete RTX 4070 Ti on Dawn Vulkan, NVIDIA 595.99.02. PR 11's retained
+stock and edit native fence/readbacks and browser clip words/pixels match
+its own oracles. The two 16×16 RGBA digests are `510c05d0b270…` and
+`3df753712ca8…`. The PR 11 qualification and downstream Draw results
+remain the device evidence for that path. This integration collected
+compiler products and module diagnostics only.
+
+**Replay.** The two assignment archives verified against the manifest.
+PR 11 producer `f421abf2-6294-48cd-9542-1a50c6a22237` has archive SHA-256
+`c596a8761b01d9b01265e27b8d0a906e555cc9a7f4a4fc91f00f22bde96456d8`.
+PR 44 producer `0b5e5d3c-af3c-4f33-8eca-a78238e1a37b` has
+`2ee65ff63507af0e3749338625cc77b45591a6632dd8dd929ca41841a9528bdb`.
+Both internal SHA256SUMS lists passed. From a clean checkout with the
+documented Debian LLVM 19 environment, set PR11 and PR44 to the extracted
+archive roots and SDK to a SPIRV-Tools prefix. Host 4 used Clang 19.1.7 and
+SPIRV-Tools v2026.4. The combined compiler links the host LLVM library.
+
+```bash
+unset TOWER_BOOTSTRAP_COMPILER
+TOWER_BUILD_JOBS=4 bash playground/scripts/build_linux_x64.sh build/combined-stages
+export TOWERC="$PWD/build/combined-stages/towerc" PR11 PR44 SDK
+for jobs in 1 4; do
+  JOBS="$jobs" OUT="$PWD/build/stage-check-$jobs" scaffolding/examples/shader_package/check_stage_emitters.sh
+done
+```
+
+The bootstrap was `022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`.
+Host 4's combined executable has SHA-256 `2b0abc598e23c31ad643fc5297d23b9fcb30cb9131e038fcee226cee15305588`.
+The PR 44 comparison driver is `a3fc9e3ffb72a9beb246091822ca0fb419015f0136c6a40c748e08123a00d1ee`.
+PR 11's distribution `86f0deb8a66057c592096ed86baa8708f9bf45c1711b9367db53dfbe34cf4c74`
+verified against its inventory, including Linux driver `fe3f7ab587dd99e11001e8013bb9f8572148d741b836af754cebb857110fcc63`
+and the paired reactors pinned above. The assignment packet contains the
+host-specific combined driver with resources, input and product hashes,
+commands, diagnostic logs, module checks and compiler measurements.
+
+Address- and thread-instrumented driver, worker and host units each
+reproduced the four primary stock module/receipt pairs at four jobs.
+Both link maps select host.a's runtime-allocate.o and tower_work_host.o.
+Disassembly of compute_statement confirms the respective instrumentation.
+Eight TSan launches failed inside its ASLR personality check before the
+four successful runs. The first instrumenter link trial duplicated main,
+and the next omitted tower_print. The library object with the guest host
+runtime resolved both. The partial sysroot lacked libmvec for the default
+Clang link, so the sanitizer links used the host shared libraries and the
+LLVM 19 compiler-rt shared objects in its Linux resource directory.
+Tower source-level UBSan is unavailable.
+
+**Compiler cost.** Host 4's i7-11700KF, affinity CPUs 0–3, CPU quota 7.68,
+both host timing locks held. One CLI process ran at a time. One warmup
+preceded four alternating comparisons per row. All timed WGSL bytes and
+receipts matched. Each cell gives predecessor / combined medians. GNU time
+reports wall and CPU to 10 ms per sample. RSS covers the process. Allocator
+counts and GPU timings were outside this measurement.
+
+| Input | Jobs | Wall ms | User + system ms | Peak RSS KiB |
+| --- | ---: | ---: | ---: | ---: |
+| Color fragment | 1 | 320 / 320 | 315 / 320 | 78078 / 78776 |
+| Color fragment | 4 | 345 / 345 | 345 / 350 | 84146 / 82858 |
+| Fire vertex | 1 | 320 / 320 | 315 / 310 | 77994 / 77936 |
+| Fire vertex | 4 | 340 / 340 | 340 / 340 | 82470 / 82452 |
+| PR 11 large clip fixture | 1 | 330 / 330 | 320 / 325 | 78670 / 77942 |
+| PR 11 large clip fixture | 4 | 355 / 355 | 360 / 360 | 85446 / 85936 |

@@ -1,0 +1,14 @@
+import tower;
+import library.testing;
+import library.graphics.fragment_color;
+import columns as shader;
+
+test() {
+    var color: FragmentColor;
+    for (var y: u32 = 0; y < 2; y++) {
+        shader.columns(0, y, &color);
+        assert(color.r == 0.25 && color.g == 0.9375 && color.b == 0.078125 && color.a == 0.375);
+        shader.columns(1, y, &color);
+        assert(color.r == 0.003 && color.g == 0.1875 && color.b == 0.125 && color.a == 0.625);
+    }
+}

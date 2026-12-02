@@ -33,6 +33,10 @@ var GpuUint32: u32 = 2;
 var GpuFloat32: u32 = 3;
 var GpuTriangleList: u32 = 1;
 var GpuRgba8Unorm: u32 = 1;
+// sRGB attachments encode fragment RGB on store. Alpha stays linear.
+// The browser provider supports both byte orders.
+var GpuRgba8UnormSrgb: u32 = 2;
+var GpuBgra8UnormSrgb: u32 = 3;
 
 var GpuMapRead: u32 = 1;
 var GpuCopySource: u32 = 4;
