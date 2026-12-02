@@ -192204,3 +192204,9 @@ store and diagnostic controls, and the PR's development kit by identity.
 Build, shader-byte, sanitizer and device results for the combined source
 belong to the renderer validation lane. The previously published measurements
 remain tied to their recorded revisions.
+
+### Bounded camera, borrowed history and shader parameter integration
+
+The original PRs 49, 81 and 119 join the publication line at 452db09e032. The merge preserves PR 46's format-selectable controls and the frame-owned history, two resident groups and bounded camera checks. Using the public bootstrap, three Wasm guests compiled and exposed every export accessed by their observers. PR 122 joins at 08f67daa6d7. The combined emitter routes camera uniform reads and ALLOCATE parameter reads through their respective checked record layouts, and emits both supported WGSL record declarations. Ten Tower shader-package tests passed after composition. Rendering retains the execution checks for these device paths.
+
+On the production Linux executor the native/ASan/TSan lanes including builds finished in 143, 64 and 75 seconds on Jenkins 238, 239 and 240. All three stopped later at the Node version check. Jenkins 241 passed those lanes in 76 seconds and passed both grammar fixtures on Node 24.22.3. The language checks took nine seconds. Its next failure was a missing AArch64 cross-sysroot startup object at /usr/aarch64-linux-gnu/lib/Scrt1.o. This run did not reach the browser stage. The serial executor's last complete run at this point, 237, took 70m02.853s. Build 237 ran a different revision from the combined test reductions.

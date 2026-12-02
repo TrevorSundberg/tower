@@ -47,7 +47,7 @@ pr	original_head	state	first_containing_main_commit	title
 46	e1d522c5fc9b5adfcc8102cd92dccad4809e4d36	integrated	56a09e297d7470a7a62fa8b07d2304bb1dce50a1	Record the mixed WebGPU sRGB byte mismatch on host 12
 47	fffbabd9490dc9f57ddf3e50ed68ef832ce18a78	integrated	158534e56c9860953ca88a0b2934dfe3894a4913	Share Foundation comment targets across compiled modules
 48	5a5e1235bcee52e0220724fb7acfca6d90f5019e	integrated	6ea31b71920a2afae47871ad9edb21c5ab037d44	Reuse the entity fixture LLVM host and skip discarded Foundation formatting
-49	3d8709ff410a0af05b0760b75f96f6a727dccf78	pending		Retire frame-owned WebGPU histories and qualify both resident groups in one draw
+49	3d8709ff410a0af05b0760b75f96f6a727dccf78	integrated	452db09e0328e0196b5d9c7d79a6e7797f3d7968	Retire frame-owned WebGPU histories and qualify both resident groups in one draw
 50	0f1eda6f0db48a2a5c9f53cb3916b41c025ce294	integrated	4c56b33a64104fed69265cff0b714c3b13d447e3	Lower checked read-only RGBA16F texel loads for Vulkan and WebGPU
 51	8d7d645a34cc74c06866435c6cce40196afc05bf	integrated	96da13cc5f530254e0c434c6bcc4c475a915fdbb	Reclaim finished sanitizer reservations at native CTest entry
 52	64b96bfaaf270cd98c9c612e0ef727ec7a7b5e99	integrated	3c0476203376c5f224faed219b37b4179836e65c	Record the verified linked D3D12 perspective draws and dependency checks
@@ -79,7 +79,7 @@ pr	original_head	state	first_containing_main_commit	title
 78	9703c7938a9a838dceb11b76fa432cbbb4aa30f1	integrated	7e1429c9e04c50fe431d673776198627a3e1a5b2	Reduce full-build and receipt fallback time in the compiler convergence browser case
 79	214ca2d1468067884a4c3c3fd96e293c0341854e	integrated	4c56b33a64104fed69265cff0b714c3b13d447e3	Sample a bound 3D float image at explicit LOD zero in checked Tower fragments
 80	3d75d1fc398e1075c3ee302b423b3d037106c31f	integrated	82c747266a25598255b52f81bb98d94d35c86ab8	Start the entity semantic matrix earlier in the Linux Node suite
-81	0c4a1bc73c8e891090d1ec366374615c943e9d80	pending		Qualify borrowed WebGPU history parity, shipping LUT and resize on host 12
+81	0c4a1bc73c8e891090d1ec366374615c943e9d80	integrated	452db09e0328e0196b5d9c7d79a6e7797f3d7968	Qualify borrowed WebGPU history parity, shipping LUT and resize on host 12
 82	f9b38c3cead0e56800f05b9dd87d67f4a40d4ee1	integrated	125377763a0f21a8d3e5583e89b57995a225f58d	Share retained execution coverage across desktop and touch editor trials
 83	c678c102a0851ee19346f41a4b0ebcfd282a4530	integrated	c0bbebe07f6bd011d6cfa0805ae2a098dff70ec4	Inspect Base64 trace decorations once per selected encoder
 84	600615e8473594159d6714d0a87d9d512aee725d	integrated	4532fc5755e086fbb41644c2470cdda50fad3cac	Run the three ThreadSanitizer fixtures with one optional guest invocation
@@ -117,10 +117,10 @@ pr	original_head	state	first_containing_main_commit	title
 116	f528cfe3a67436da1b95f7c89249d0ea1fcb38bc	integrated	7e304030317102d3bc5b46ec9c633a49f647e77e	Build the native Vulkan color pair from imported Tower declarations
 117	1d1e81744b76603bdad3755d63ba5c805083c1ca	integrated	f0001ff4fcb6433d98abc7d19764936c8e62ffbf	Share one editor across keyboard completion scenarios on each browser profile
 118	e8f48b5d81e5256215f0738930b621fd03e83dc3	integrated	0f8b9c006cb11afdc3723fa0ce5a24a5cb0444c9	Reconcile trusted Base64 Backspace and delayed Graph coverage on byte-accurate stdout
-119	4f6020eeddfbc599d4923d7e6b7e9fc10983a6ba	pending		Read a bounded frame uniform in checked history fragments on Vulkan and WebGPU
+119	4f6020eeddfbc599d4923d7e6b7e9fc10983a6ba	integrated	452db09e0328e0196b5d9c7d79a6e7797f3d7968	Read a bounded frame uniform in checked history fragments on Vulkan and WebGPU
 120	0d99784586134dc58f1a07ee96019b5ebf6f6161	pending		Record clean Playground build and on-device imported compute qualification
 121	fae2c8291244537c75387fab656db5d60b15af71	integrated	d07583c35090646dff4d08aee7696e81f2ef2c4b	Preserve both first-edit oracles in the combined browser selection
-122	17c3ed55d33695d3053830888d6c033dbe1c4fe5	pending		Publish the qualified ALLOCATE Linux compiler and device replay receipts
+122	17c3ed55d33695d3053830888d6c033dbe1c4fe5	integrated	08f67daa6d7dab2eb2d6978d14f4f694a3772e77	Publish the qualified ALLOCATE Linux compiler and device replay receipts
 123	10fb06acad57987db2f9fdd165c1ec3fab6b1a16	integrated	801a1cfd18e5f65055f2efc19b291b8d137da215	Record the paired Foundation profile and threaded Node suite regression
 124	a9e2b14fb98ec94fdb05fc635b4819af90a54095	integrated	3596d7587f0cca8d4259a8d511e3e2e1ecabff46	Run device-independent browser oracles once across the release matrix
 125	7df30bbab2ca021d3e5fb832a3df5a0bf1cb8187	integrated	c5f53414a1410b5b742502d8d7d07259ec45ccc0	Qualify resident Vulkan array mip edits, fenced readbacks and incremental builds
