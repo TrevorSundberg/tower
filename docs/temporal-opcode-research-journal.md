@@ -180787,3 +180787,16 @@ incorrect Wasm MIME each produced the expected assertion and exit 1 in all
 three source versions. The final fixture manifest and all asset digests were
 checked again. This changes the Node/Chromium verifier only. Native sanitizer
 coverage and other Jenkins stages belong to their respective assignments.
+
+### PR 54 fire on native Windows D3D12 hardware
+
+Rendering assignment e97e589d-6585-4a4a-8186-520535ee5e7e. The original
+PE from the checksummed PR 54 bundle at 6697338e95bdd03fe6f2cdfc84e302b66a0c38c4
+selected Intel(R) Graphics (8086:7D67, driver 32.0.101.9175). Stock and
+edit in single and split draw modes each completed fence 1 and matched
+all 1024 CPU-oracle bytes. Stock and edit differed at every pixel. All
+five runs rejected the TEXCOORD0 replacement. The stock wrong-Y control
+completed readback and rejected 768 differing bytes with exit 1. The
+[retained evidence](../scaffolding/tests/d3d12/evidence/native_fire_e97e589d/README.md)
+records commands, input and output checksums, logs and complete captures.
+This assignment produced evidence only.

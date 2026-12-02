@@ -1,0 +1,10 @@
+DXGI adapter (hardware index 0 requested)
+Intel(R) Graphics
+VendorId, DeviceId, AdapterLuid.HighPart, AdapterLuid.LowPart, Flags
+32902
+32103
+0
+56431
+0
+Rejected TEXCOORD0 replacement for TEXCOORD15
+Fence 1 complete, all 256 RGBA8 pixels matched
