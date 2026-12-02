@@ -193244,6 +193244,28 @@ ranges overlap (0.35–0.40 and 0.37–0.41 s).
 | 300 functions | 1 | 0.160 / 0.157 / 81655 | 0.167 / 0.163 / 81915 |
 | 300 functions | 4 | 0.167 / 0.173 / 82580 | 0.167 / 0.170 / 82229 |
 
+The existing raw-location inference round trip also passed. In native checks
+the integrated compiler used its production allocator and pthread transport
+(runtime-allocate.o and tower_work_host.o in the ASan and TSan link maps).
+Both instrumented executables reproduced the minimal Foundation replay at
+four jobs. The eight-value replay reproduced direct LLVM in six ASan/LSan
+runs (three each at jobs 1 and 4) and three four-job TSan runs. All reached
+completion. The semantic expression path contains ASan load reports and TSan
+read hooks. LLVM 19's bounds-checking pass on the parser nodes, integration,
+formatter and semantics units followed by address instrumentation also
+reproduced the eight-value LLVM at jobs 1 and 4. Bounds checking only covers
+statically discoverable object bounds. Full language UBSan is unavailable
+in the Tower IR instrumentation tool.
+
+The first instrumented build stopped at the missing SDK Scrt1.o. Reusing the
+host's documented proot CRT bindings got to the final link, which required
+explicit rpath-link directories for LLVM's system dependencies. The first
+bounds link lacked the SDK linker on PATH. The retained objects linked
+successfully with the SDK path restored. Raw logs, maps and hashes are in the
+assignment packet. The checked-in bootstrap, installed package and clean
+build all ran without private grammar overrides. The repository publisher
+for this assignment targets main directly. Jenkins owns site publication.
+
 ### Final original PR heads in the direct-main migration
 
 The last three original heads (71, 98 and 120) reached the publication line together at 1570321adba. Their combined tree supplies both the dedicated dispatch-header page and the ordinary editable compute project. The dedicated worker and app agree on the checked selector contract. The integrated and standalone tile catalogs matched the six ordered source files. Opening the editable ZIP recovered five ordered sources and 105 builtins; both historical checked-compute and dispatch-header archives opened. Ten focused Node tests and all 17 shader fixture digests passed. Exact integrated GPU and hosted deployment acceptance remain separate from these checks.
