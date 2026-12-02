@@ -4,11 +4,10 @@ import library.graphics.gpu;
 import library.graphics.word_grid;
 import library.graphics.shader_code;
 import selected_provider as provider;
-import library.graphics.webgpu.memory_shader as memory;
 
 fn linked_shader(commands: GpuFrame*, layout: IndexedWordStorage): GpuShader* {
     var size: usize = 0;
     var data = linked_words_bytes(&size);
     var code: BrowserWgslCode = {data: data, size: size};
-    return memory.browser_compute_module(provider.browser_frame(commands).device, code);
+    return provider.browser_compute_module(commands, code);
 }

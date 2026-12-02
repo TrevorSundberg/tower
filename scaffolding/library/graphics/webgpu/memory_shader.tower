@@ -1,6 +1,5 @@
 import tower;
 import .gpu;
-import .shader_code;
 import .graphics_shader_input;
 import .shader_package;
 import .word_grid;
@@ -43,12 +42,6 @@ fn browser_shader_input_error(input: GpuGraphicsShaderInput*): u8* {
 fn browser_gpu_shader_memory(frame: GpuFrame*, input: GpuGraphicsShaderInput*): GpuShader* {
     if browser_shader_input_error(input) != null { return null; }
     return browser_create_checked_module(browser.browser_frame(frame).device, input);
-}
-
-// The WebIDL constructor consumes this borrowed UTF-8 range synchronously.
-fn browser_compute_module(device: browser.BrowserDevice*, code: BrowserWgslCode): GpuShader* {
-    if code.data == null || code.size == 0 || code.size > ~bits(usize, code.data) { return null; }
-    return webgpu_device_shader_module(device, code.data, code.size);
 }
 
 fn browser_create_checked_module(device: browser.BrowserDevice*, input: GpuGraphicsShaderInput*): GpuShader* {

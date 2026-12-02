@@ -70,7 +70,7 @@ try {
         env.indexed_seed = () => seed;
         const module = await WebAssembly.compile(Uint8Array.from(binary));
         result.imports = WebAssembly.Module.imports(module).map(i => i.name);
-        instance = await WebAssembly.instantiate(module,{env});
+        instance = await WebAssembly.instantiate(module,{env, tower:{trap() { throw Error('Indexed application trapped'); }}});
         instance.exports.tower_main();
         success = true;
       } finally { result.frame = await gpu.finish(success); }
