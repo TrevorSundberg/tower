@@ -1,0 +1,63 @@
+import tower;
+import library.testing;
+import library.graphics.gpu;
+import library.graphics.providers.webgpu_browser as provider;
+import library.graphics.webgpu.memory_shader;
+import library.graphics.graphics_shader_input;
+import library.graphics.shader_package;
+import library.graphics.word_grid;
+
+// Two columns cover the linear and power portions of the sRGB transfer curve.
+// The incompatible fragment is valid WGSL with an integer color output.
+var vertex_text = "@vertex fn main(@builtin(vertex_index) i:u32) -> @builtin(position) vec4f { let xy=array(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3)); return vec4f(xy[i],0,1); }";
+var color_text = "@fragment fn main(@builtin(position) p:vec4f) -> @location(0) vec4f { return select(vec4f(0.25,0.9375,0.078125,0.375),vec4f(0.003,0.1875,0.125,0.625),p.x>1); }";
+var integer_text = "@fragment fn main() -> @location(0) vec4u { return vec4u(1); }";
+var formats: u32[3] = {GpuRgba8Unorm, GpuRgba8UnormSrgb, GpuBgra8UnormSrgb};
+var slot: BrowserPipelineSlot;
+var active: GpuRenderPipeline*;
+var frame: GpuFrame*;
+var format: u32;
+var message: u8[1024];
+
+fn stage(code: u8*, kind: WordShaderStage): GpuGraphicsShaderInput {
+    var length: usize = 0;
+    while code[length] != 0 { ++length; }
+    return {data: code, capacity: length, size: length, format: ShaderArtifact.BrowserWgsl,
+        stage: kind, device_entry: "main", ..default};
+}
+
+fn request(fragment_code: u8*): void {
+    frame = gpu_begin_frame(2, 2, format);
+    var vertex = stage(vertex_text, WordShaderStage.Vertex);
+    var fragment = stage(fragment_code, WordShaderStage.Fragment);
+    assert(browser_request_replacement(&slot, frame, &vertex, &fragment, GpuTriangleList, null, 0) == null);
+}
+
+export fn color_begin(which: usize): void {
+    assert(which < sizeof(decltype(formats)) / sizeof(u32));
+    format = formats[which];
+    request(color_text);
+}
+export fn color_message(): u8* { return &message[0]; }
+
+// Poll across browser turns. Reuse the accepted generation on a fresh frame
+// after the device rejects the integer-output replacement for this target.
+export fn color_tick(): bool {
+    var status = browser_finish_replacement(&slot, &message[0], sizeof(decltype(message)));
+    if status == BrowserPipelineStatus.Pending { return false; }
+    var replay = active != null;
+    if replay {
+        assert(status == BrowserPipelineStatus.Rejected && message[0] != 0 && slot.active == active);
+    } else {
+        assert(status == BrowserPipelineStatus.Accepted && slot.active != null);
+        active = slot.active;
+    }
+    var pass = gpu_begin_render(frame, 0);
+    gpu_set_render_pipeline(pass, slot.active);
+    gpu_draw(pass, 3, 1, 0, 0);
+    gpu_end_render(pass);
+    gpu_present(frame);
+    if replay { browser_dispose_pipeline_slot(&slot); active = null; return true; }
+    request(integer_text);
+    return false;
+}

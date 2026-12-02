@@ -207,6 +207,47 @@ perspective reference. The next two match the edited reference, including the
 draw after rejection. The [device report](../../../docs/temporal-opcode-research-journal.md#webgpu-replacement-from-resident-tower-shader-code-on-host-11)
 identifies the captures, browser transport and observer commands.
 
+### sRGB color attachments on a browser canvas
+
+Pass `GpuRgba8UnormSrgb` or `GpuBgra8UnormSrgb` to `gpu_begin_frame`.
+Both take linear RGBA fragment output. The frame texture and its default
+view have the requested sRGB format, as does the resident pipeline. On
+presentation the provider copies the encoded texels to an opaque canvas
+configured with the matching `rgba8unorm` or `bgra8unorm` base. The canvas
+is a copy destination, so it needs no alternate view. This preserves the
+frame texture while an asynchronous replacement is pending. The existing
+`GpuRgba8Unorm` value 1 selects linear storage. Other providers validate
+their own supported formats. [WebGPU texture copy compatibility](https://www.w3.org/TR/webgpu/#copy-compatible)
+
+The two-column Tower fixture requests a normalized color pipeline, draws,
+then requests an incompatible integer fragment and draws again with the
+accepted pipeline. To run it from the repository root on Linux with the
+bootstrap's LLVM tools and the Playground's locked Playwright dependencies:
+
+```sh
+sample=scaffolding/examples/shader_package
+out=$(mktemp -d)
+tc=bootstrap/linux-x64/towerc
+"$tc" "$sample/resident_color.tower" --foundation scaffolding/foundation.tower \
+  --jobs 1 --target wasm32-unknown-unknown -o "$out/color.wasm"
+"$tc" "$sample/color_reference.tower" --foundation scaffolding/foundation.tower \
+  --jobs 1 --target wasm32-unknown-unknown -o "$out/reference.wasm"
+cp playground/src/graphics-imports.mjs playground/src/host-bytes.mjs "$out/"
+echo '<!doctype html><title>Color check</title><body></body>' > "$out/color.html"
+python3 -m http.server 18494 --bind 127.0.0.1 --directory "$out" &
+server=$!
+trap 'kill "$server"' EXIT
+node "$sample/check_resident_color.mjs" http://127.0.0.1:18494/color.html \
+  "$out/reference.wasm" "$out/results"
+```
+
+Set `CHROMIUM` to use an installed Chromium executable. Each passing arm
+writes the actual descriptors, adapter, mapped bytes, independent CPU
+reference and a screenshot of the presented HTML canvas. Stored sRGB
+logical RGBA must be `89 f8 4f 60` and `0a 78 63 9f`. BGRA exchanges
+the first and third stored lanes. The opaque canvas uses alpha 255 for
+both pixels. [Device results](../../../docs/temporal-opcode-research-journal.md#resident-srgb-color-on-a-browser-canvas)
+
 ## Build and draw a flat u32 pair
 
 Configure the same project with `-DSCENE=flat`. The default sources are
