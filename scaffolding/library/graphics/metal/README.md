@@ -150,8 +150,8 @@ Both release and ASan runners wait for completion, compare all 28 mapped bytes
 with the retained D3D12 controls and check the unchanged input word and three
 guard words. Each coordinate also exercises a swapped package, an incorrect
 manifest pin, wrong group or binding, short and oversized ranges and missing
-storage usage. The existing macOS workflow archives SDK inputs, device inventory,
-reflection logs and actual readbacks under the indexed results.
+storage usage. The check saves the SDK inputs, device inventory, reflection logs and actual
+readbacks under the indexed package directory.
 
 ## Surface-free nine-word dispatch
 

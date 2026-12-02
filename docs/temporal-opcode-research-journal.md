@@ -180412,6 +180412,68 @@ The Apple SDK built the libraries for `73f2f7b315aa4e2c3b1d7739f5820539ecaef640`
 On arm64 macOS 15.8.2 the default adapter identified itself as Apple Paravirtual, registry ID 4294967706. All six stock, edited and restored compute submissions completed across release and AddressSanitizer builds. I downloaded the native results ZIP, verified GitHub's SHA-256 `2fcd0213b751346491705b3a15520fdd41f8aea08a032c8edc0a9d732125beee`, and compared each 304-byte mapping with both the CPU calculation and its Windows D3D12 capture. All nine words and both guard regions matched. Both builds rejected the 16-byte truncated library and the edited package given to the stock executable before opening an encoder. [Native Metal job](https://github.com/TrevorSundberg/tower/actions/runs/46741268732/job/142979526334)
 
 The offscreen suite passed. The separate window step failed. On virtual display 1 the Tower draw and Apple SDK control both completed and captured their drawable, then reported a dropped frame with `presentedTime=0`. The earlier run 46672311460 recorded the same result. Verifying visible presentation still needs a display session that presents the SDK control. Shared-pool assignment `cd00a05c-d9e8-4679-84f4-42ade4521765` will exercise passing a typed, resident metallib byte range to the Metal provider. [Earlier window control](https://github.com/TrevorSundberg/tower/actions/runs/46672311460)
+
+### Indexed storage on the native Metal encoder
+
+Rendering assignment `5b5fa21a-79c7-4a05-bd72-12ae33383925`, host 11, began at
+`d50355bed7ea0686f446a2bcf8e2e59f40221860`. Inspection archive `6bd9f4ec`
+(SHA-256 `7833145c9b4b636e2917b33fe1f761240039313c16fe14b415ea0a0ad9daafda`)
+found that the encoder required group zero and used the binding directly.
+Implementation `5b621cff` verifies the package at lookup, checks pipeline
+reflection before encoding and passes the inspected argument to the existing
+Metal setter. The indexed frame tracks its storage buffers and selected pipeline.
+Ordinary group-zero compute still binds by slot. A trial merge with the resident
+metallib loader at `ce822325` succeeded and the combined nine-word provider
+cross-compiled. The indexed case uses the existing named library lookup.
+
+The checked-in main, words and static selector SHA-256s were respectively
+`f8f85c323092089b2370f8cd0cc51f75b1bf9658ed764551318da3fb44d3114f`,
+`2a7400505c589c7e96a647e2d120231c627c7646c4119622e2c829fbb0676ce2` and
+`ec0adca8768c9aa867d2b79d0b3c6319184274841b5c159b5f825f544d67d18a`.
+The checked-in 0323b8ae driver and development bootstrap passed their SHA256SUMS.
+The CPU oracle compiled with the bootstrap, Debian libLLVM.so.19.1 on the loader
+path and one worker. Linux linked the single library object with ld.lld-19,
+crt1.o and system libc. Both outputs matched the corresponding Vulkan captures
+in `cases/` and D3D12 captures in `hardware/` byte for byte at both coordinates.
+The D3D12 adapter identified itself as an RTX 4070 Ti under Wine. The archive
+was `176132a9`, SHA-256
+`bbe98f2ee61403a768533947a1b03587959132dd0e0233dab617059e1fc1b5d1`.
+
+| Input | Full 28-byte control SHA-256 |
+| --- | --- |
+| fffffff0 | `42109dece82f475fa1dd6d34fc120b201409f4be7a2c9f9ca36d0954814906d9` |
+| 12345678 | `888bcc640485c6b0f5f18f88b0c6decec2ad4a1b4403534da9c291a04a2a4b6e` |
+
+`scaffolding/tests/metal_frame/prepare_indexed.sh OUTPUT TRANSLATOR` emitted validated
+SPIR-V through the imported Tower selector. The local SPIRV-Cross C library from
+SDK 1.4.328.1 had SHA-256
+`644a7667addb8848f93274925d416ed627a7434003f036f094b8c5ce6f39b8d5`.
+The generated MSL buffer indices were 23 and 7. The compiler manifest pins were
+`53d9fc9a8fe6211aab7480b4ac525ef66e37d535cc209567bbd8551704c2c74b` and
+`9a2e72a500e53968c0387d199264641a94bbfd827ef41430e2dce385511a84cc`.
+Linux compiled both providers and four guests for arm64 macOS. Four Mach-O
+links with unresolved SDK imports allowed completed. The Apple workflow prepares
+its input with a different pinned Debian SPIRV-Cross library. Four focused Tower
+companions passed. The encoder fixture covers a different physical slot,
+group-zero compatibility, wrong logical selections, short and misaligned ranges
+and a copy-only buffer.
+
+On the Intel Xeon E5-2676 v3, one bootstrap worker pinned to CPU 12 compiled
+the nine-word provider once for warmup and three times for measurement.
+Median wall/CPU seconds were 1.305/1.304 before and 1.373/1.372 after.
+Peak RSS across the three warm samples was 127868 and 132096 KiB. The provider
+now compiles the additional checks and reflection code. The indexed batch
+retains one extra buffer handle per storage allocation. Device performance
+and allocation peaks require native measurement.
+
+This Linux host has no Apple SDK or Metal device. The native check exited 2
+at its platform preflight. Native reflection, completion, release and ASan
+readbacks and before-dispatch refusals await an Apple run of the integrated
+revision. The separate nine-word Apple receipt covers a different application.
+GitHub refused the assignment app's workflow-file update. The worker supplied
+the independent Apple workflow step as a separate commit for publication by
+the rendering manager. [Supported commands](../scaffolding/library/graphics/metal/README.md#indexed-offscreen-compute)
+
 ### WebGPU replacement from resident Tower shader code on host 11
 
 Assignment 196b7d97 uses the two 64×32 RGBA8 frames and the installed stages
