@@ -180787,3 +180787,31 @@ incorrect Wasm MIME each produced the expected assertion and exit 1 in all
 three source versions. The final fixture manifest and all asset digests were
 checked again. This changes the Node/Chromium verifier only. Native sanitizer
 coverage and other Jenkins stages belong to their respective assignments.
+
+### Browser compiler convergence, object fallback and resource verification on host 2
+
+Assignment `65543ea8-3b2e-4b23-b71d-bdea30e54072` used test source `c42c6cf4`. Its compiler-project spec is the same Git blob (`10e0a291`) as PR 40 at `5414d9f91`. That run recorded 148.509 s for the desktop convergence case during a concurrent suite on an i7-11700KF. Host 2 checked all 188 site files against that run's SHA-256 inventory, including the worker, recipe and release reactors. The matched site manifest is `1b4ad3b5c40ef54948262a0b8fdef8d25a63e55eaba7094fa8ab289cc6714820`.
+
+The case needs the shipped compiler (LLVM `142c0ffa`) to produce the first generation, and that generation (`77ce8859`) to compile itself before its objects can be reused. The cold call omits both compiler and worker selections. It admitted two compiler workers on this host. The successor and final root-resource requests now ask for four. A root grammar resource makes all 25 objects ineligible for reuse even when both prior comments stay edited. Keeping the repaired files in the last request isolates the one input that invalidates verification.
+
+The original batch emitted the missing-receipt IDE object and spent 11.23 s compiling parser nodes with a truncated list. The smaller bytes unit also has multiple resolved names and reads neither edited comment. Its first trial entered compilation but reused the object through retained LLVM text. The final fixture removes that optional text and asserts that the worker emitted objects for **both** damaged receipts. The unchanged-IR check for the UTF-8 edit and the earlier interpreter/evaluation read-set checks still ran.
+
+| Actual worker request | Control / candidate seconds | Unit entries | Links | Fresh verifications |
+| --- | ---: | ---: | ---: | ---: |
+| Shipped compiler | 33.20 / 30.40 | 25 | 3 | 1 |
+| First successor | 26.42 / 16.42 | 25 | 3 | 1 |
+| Warm, four requested | 0.41 / 0.44 | 0 | 0 | 0 |
+| Warm, one requested | 0.40 / 0.40 | 0 | 0 | 0 |
+| Interpreter comment | 1.28 / 1.22 | 2 | 0 | 0 |
+| UTF-8 comment and two damaged receipts | 11.78 / 1.29 | 3 | 0 | 0 |
+| Shadow error | 0.45 / 0.49 | 2 dispatched | 0 | 0 |
+| Repaired input | 0.39 / 0.33 | 0 | 0 | 0 |
+| Extra root resource | 25.77 / 15.23 | 25 | 0 | 1 |
+
+One instrumented run per arm measured each worker from creation through its real final reply. The failed request returned the transferred inputs and no published state. Its reply has no completed-unit count. For successful requests the table counts completed compiler entries, including equal-IR hits. The two warm requests and the repair each reused 25 objects. All three reactor hashes matched across generations, including after the resource change. The fresh candidate check compiled the imported program and ran it for output 42. The successor's 25 units occupied 22.77 s at width two and 13.29 s at width four, with observed peak outstanding work of two and four respectively. Allocation counters are unavailable in the stock browser worker. The raw timing and process samples are in the assignment packet.
+
+Each uninstrumented arm used fresh Chromium 159.0.8154.6 and Playwright 1.65.1 processes, warm authenticated site bytes, Node 24.22.3 and one Playwright worker under both Linux host timing locks. Host 2 has an Intel Core Ultra 9 285K, 24 visible CPUs and a quota of 11.52 CPUs. In control/candidate then candidate/control order the desktop-only commands took **99.208 / 70.607 s** and **70.031 / 101.729 s**. Each passed 1/1 with zero retries. The two-run means were 100.469 and 70.319 s (30.0% lower). Peak summed process-family RSS in run order was 3,211,888 / 3,708,960 / 3,788,164 / 3,197,772 KiB. Sampled family CPU was 198.62 / 189.34 / 188.73 / 197.60 s. RSS includes shared mappings per process and the 500 ms sampler can miss short-lived peaks. The successor retained link receipts for 94,112,765 bytes of reactor modules in both traces.
+
+The ordinary entry, `npm run test:browser -- compiler-project.spec.mjs --workers=1` with list and JSON reporters, took **146.647 s control / 119.043 s candidate** on the same site (27.604 s saved, one sample each). In each run all three desktop cases and the mobile cancellation/persistence case passed. The two existing mobile full-build registrations skipped and there were zero retries. The convergence case itself took 95.740 / 70.711 s in these runs. File-wide sampled peak family RSS was 3,837,744 / 3,986,960 KiB and sampled CPU was 336.87 / 337.47 s. These timings cover the file at one Playwright worker. Full Jenkins elapsed depends on the other work scheduled alongside it.
+
+With only the extra resource removed from the candidate fixture, Playwright exited 1 at the existing resource assertion. The real reply reported verification reuse, with unchanged hashes and zero links. The negative case took 57.747 s including failure trace collection. The change is confined to the Playwright case and this journal. Native sanitizers do not instrument the JavaScript fixture or the frozen release Wasm.

@@ -203,7 +203,7 @@ test('editable compiler reuses a converged object set and rejects a new shadowin
     if (cold.error) throw new Error(cold.error);
     const successor = (result,revision) => ({compiler:{...result.modules,revision},
       previousLinks:{revision,generator:result.hashes.llvm,reactors:result.links,verification:result.verification}});
-    let result = await build(successor(cold,1));
+    let result = await build({...successor(cold,1),buildWorkers:'4'});
     if (result.error) throw new Error(result.error);
     const misses = result.stats.timings.length;
     const warm = [];
@@ -238,14 +238,17 @@ test('editable compiler reuses a converged object set and rejects a new shadowin
       const receiptAt = entry => recipe.units.findIndex(unit => unit.entry === entry);
       const receipts = result.retained.receipts;
       receipts[receiptAt('units/compiler_ide.tower')] = undefined;
-      const truncated = receipts[receiptAt('units/compiler_parser_nodes.tower')];
+      const truncated = receipts[receiptAt('units/compiler_bytes.tower')];
       const prefix = truncated.reads.indexOf(0) + 1;
       if (!prefix || prefix === truncated.reads.length) throw new Error('Expected multiple resolved names');
       truncated.reads = truncated.reads.slice(0,prefix);
+      // Force object emission even when this small unit fits the retained IR budget.
+      truncated.raw = undefined;
     }
     result = await build({...successor(result,5),files:batchFiles},result.retained);
     if (result.error) throw new Error(result.error);
     const batch = {links:result.linkStats.calls,hashes:result.hashes,hits:result.stats.objectHits,
+      emitted:result.stats.timings.filter(unit => !unit.irHit).map(unit => unit.entry),
       compiled:result.stats.timings.map(unit => unit.entry)};
     const shadow = {path:'units/tower.tower',text:'import missing_shadow_dependency;'};
     const failed = await build({...successor(result,6),files:[...batchFiles,shadow]},result.retained);
@@ -253,7 +256,7 @@ test('editable compiler reuses a converged object set and rejects a new shadowin
     if (repaired.error) throw new Error(repaired.error);
     // An unused root resource is installed in the verification VFS. It
     // changes none of the linked objects, but requires a new candidate check.
-    const resource = await build({...successor(repaired,7),files:[...recipe.files,
+    const resource = await build({...successor(repaired,7),buildWorkers:'4',files:[...batchFiles,
       {path:'extra_resource.tower',text:'import tower;'}]},repaired.retained);
     if (resource.error) throw new Error(resource.error);
     return {units:recipe.units.length,hashes:cold.hashes,misses,warm,supportsReads,comment,batch,
@@ -276,7 +279,9 @@ test('editable compiler reuses a converged object set and rejects a new shadowin
     expect(receipt.comment.hits).toBe(receipt.units - readers.length);
     expect(receipt.comment.compiled).toEqual(readers);
     expect(receipt.comment.equalIR).toEqual(readers);
-    const rechecked = ['units/compiler_utf8.tower','units/compiler_ide.tower','units/compiler_parser_nodes.tower'].sort();
+    const damaged = ['units/compiler_ide.tower','units/compiler_bytes.tower'];
+    const rechecked = ['units/compiler_utf8.tower',...damaged].sort();
+    expect(receipt.batch.emitted).toEqual(expect.arrayContaining(damaged));
     expect(receipt.batch.compiled.sort()).toEqual(rechecked);
     expect(receipt.batch.hits).toBe(receipt.units - rechecked.length);
   } else {
