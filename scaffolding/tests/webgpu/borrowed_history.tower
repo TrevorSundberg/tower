@@ -1,0 +1,142 @@
+import tower;
+import library.testing;
+import library.graphics.gpu;
+import library.graphics.gpu_readback;
+import library.graphics.providers.webgpu_browser as browser;
+import library.graphics.webgpu.browser_texture;
+
+import examples.shader_package.history_lut.frame_inputs;
+import mixed_group as resident;
+
+var params = history_frame();
+var from_memory: bool = false;
+var biased: bool = false;
+export fn history_bias(enabled: bool): void {
+    assert(!pending);
+    biased = enabled;
+    frame_bias(&params, enabled);
+}
+export fn history_use_memory(enabled: bool): void { from_memory = enabled; }
+var histories: browser.BrowserView*[2];
+var previous: usize;
+var completed: usize;
+// The shipping Tower LUT oracle at 6326637d, in scene/contrast order.
+var linear_bytes: u8[8] = {141,147,162,255,126,166,190,255};
+var nearest_bytes: u8[8] = {135,135,156,255,121,158,196,255};
+export fn history_linear(): bool { return (completed / 2) % 2 == 0; }
+var width: u32;
+var height: u32;
+var frame: GpuFrame*;
+var producer: GpuComputePipeline*;
+var present: GpuRenderPipeline*;
+var pending: bool;
+var pitch: u32 = 256;
+var guard: u32 = 0;
+var uniform_binding: u32 = 30;
+var lut_binding: u32 = 298;
+var sampler_binding: u32 = 806;
+var write_binding: u32 = 4;
+var previous_binding: u32 = 196;
+
+export fn history_params(): f32* { return &params.scene[0]; }
+export fn history_params_size(): usize { return sizeof(decltype(params)); }
+
+export fn history_extent(w: u32, h: u32, a: browser.BrowserView*, b: browser.BrowserView*): void {
+    assert(!pending && frame == null && a != null && b != null && a != b);
+    assert(w > 0 && w <= pitch / 4 && h > 0 && h <= 64);
+    histories[0] = a;
+    histories[1] = b;
+    width = w;
+    height = h;
+    previous = 0;
+    completed = 0;
+}
+
+export fn history_begin(): void {
+    assert(!pending && frame == null);
+    frame = gpu_begin_frame(width,height,GpuRgba8UnormSrgb);
+    producer = gpu_compute_pipeline(frame,gpu_shader(frame,"producer"),"main");
+    if from_memory {
+        if resident.slot.active == null { resident.request(frame); }
+        return;
+    }
+    present = gpu_render_pipeline(frame,gpu_shader(frame,"vertex"),"main",gpu_shader(frame,"present"),"main",GpuTriangleList,null,0);
+}
+
+fn presentation(): GpuRenderPipeline* { return from_memory ? resident.slot.active : present; }
+
+fn present_history(view: browser.BrowserView*): browser.BrowserGroup* {
+    var entry: browser.BrowserGroupEntry = {binding: write_binding, view: view, ..default};
+    return browser.webgpu_device_group_entries(browser.browser_frame(frame).device,
+        browser.webgpu_render_layout(presentation(),1), &entry, 1);
+}
+
+// Use the same typed layout and lookup as a real presentation.
+export fn history_probe(view: browser.BrowserView*): void { present_history(view); }
+
+export fn history_record(uniform: GpuBuffer*, lut: browser.BrowserView*, linear: browser.BrowserSampler*, nearest: browser.BrowserSampler*): void {
+    var f = browser.browser_frame(frame);
+    var entries: browser.BrowserGroupEntry[3] = {
+        {binding: uniform_binding, buffer: uniform, size: convert(u64, history_params_size()), ..default},
+        {binding: lut_binding, view: lut, ..default}, {binding: sampler_binding, sampler: history_linear() ? linear : nearest, ..default}
+    };
+    var globals = browser.webgpu_device_group_entries(f.device,browser.webgpu_compute_layout(producer,0),&entries[0],1);
+    var next = 1 - previous;
+    var pair: browser.BrowserGroupEntry[2] = {
+        {binding: previous_binding, view: histories[previous], ..default},
+        {binding: write_binding, view: histories[next], ..default}
+    };
+    var history = browser.webgpu_device_group_entries(f.device,browser.webgpu_compute_layout(producer,1),
+        &pair[0],sizeof(decltype(pair))/sizeof(browser.BrowserGroupEntry));
+    var compute = gpu_begin_compute(frame);
+    gpu_set_compute_pipeline(compute,producer);
+    browser.webgpu_compute_group(compute,0,globals);
+    browser.webgpu_compute_group(compute,1,history);
+    gpu_dispatch(compute,width,height,1);
+    gpu_end_compute(compute);
+
+    var material = browser.webgpu_device_group_entries(f.device,browser.webgpu_render_layout(presentation(),0),
+        &entries[0],sizeof(decltype(entries))/sizeof(browser.BrowserGroupEntry));
+    var fresh = present_history(histories[next]);
+    // The test fragment records history, normalized lookup coordinates and linear output.
+    var probe_bytes = convert(usize,width * height) * 3 * 4 * sizeof(f32);
+    var probe: GpuBuffer* = null;
+    if !from_memory { probe = gpu_buffer(frame,GpuStorage | GpuCopySource,probe_bytes,null); }
+    var pass = gpu_begin_render(frame,0);
+    gpu_set_render_pipeline(pass,presentation());
+    browser.webgpu_render_group(pass,0,material);
+    browser.webgpu_render_group(pass,1,fresh);
+    if probe != null { gpu_bind_render_buffer(pass,present,2,0,probe,0,convert(u64,probe_bytes)); }
+    gpu_draw(pass,3,1,0,0);
+    gpu_end_render(pass);
+
+    var rgba_bytes = convert(usize,height * pitch);
+    var raw: GpuBuffer* = null;
+    if probe != null {
+        raw = gpu_buffer(frame,GpuCopyDestination | GpuMapRead,probe_bytes + sizeof(u32),null);
+        gpu_copy_buffer(frame,probe,0,raw,0,convert(u64,probe_bytes));
+        gpu_expect_bytes(frame,raw,convert(u64,probe_bytes),bits(void*,&guard),sizeof(u32));
+    }
+    var rgba = gpu_buffer(frame,GpuCopyDestination | GpuMapRead,rgba_bytes + sizeof(u32),null);
+    webgpu_copy_texture_to_buffer(f.encoder,f.target,0,0,rgba,pitch,width,height);
+    gpu_expect_bytes(frame,rgba,convert(u64,rgba_bytes),bits(void*,&guard),sizeof(u32));
+    var reference = history_linear() ? &linear_bytes[previous * 4] : &nearest_bytes[previous * 4];
+    var source = previous == 0 ? &params.scene[0] : &params.contrast[0];
+    for (var y: u32 = 0; y < height; y++) {
+        for (var x: u32 = 0; x < width; x++) {
+            if !biased { gpu_expect_bytes(frame,rgba,convert(u64,y*pitch + 4*x),bits(void*,reference),4); }
+            var pixel = convert(usize,y*width + x);
+            if raw != null { gpu_expect_bytes(frame,raw,convert(u64,pixel * 12 * sizeof(f32)),bits(void*,source),4 * sizeof(f32)); }
+        }
+    }
+    gpu_present(frame);
+    frame = null;
+    pending = true;
+}
+
+export fn history_completed(): void {
+    assert(pending);
+    previous = 1 - previous;
+    completed++;
+    pending = false;
+}

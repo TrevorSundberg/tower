@@ -1,0 +1,12 @@
+import tower;
+
+// Draw's 128-byte presentation frame. Each group of four words occupies 16 bytes.
+struct CameraFrame {
+    vp: f32[16];
+    eye_time: f32[4];
+    right_aspect: f32[4];
+    up_fov: f32[4];
+    info: u32[4];
+}
+
+export fn camera_flags(frame: CameraFrame*): u32 { return frame.info[3]; }

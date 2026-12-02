@@ -1,0 +1,99 @@
+import tower;
+import library.testing;
+import library.graphics.gpu;
+import library.graphics.gpu_readback;
+import library.graphics.providers.webgpu_browser as browser;
+import library.graphics.webgpu.browser_texture;
+import mixed_group as mixed;
+import storage_read as storage;
+
+var width: u32 = 4;
+var height: u32 = 2;
+var number: u32;
+var frame: GpuFrame*;
+var active: GpuRenderPipeline*;
+var group_index: u32 = 1;
+var binding: u32 = 4;
+
+fn begin(): GpuFrame* { return gpu_begin_frame(width, height, GpuRgba8UnormSrgb); }
+
+export fn groups_start(): void {
+    frame = begin();
+    mixed.request(frame);
+}
+
+fn history_group(layout: browser.BrowserLayout*, edited: bool): browser.BrowserGroup* {
+    var f = browser.browser_frame(frame);
+    var texture = webgpu_device_texture_2d(f.device, mixed.edge, mixed.edge, "rgba16float",
+        BrowserStorageBinding | browser.BrowserCopyDestination);
+    var initial = gpu_buffer(frame, GpuCopySource, sizeof(storage.Upload), bits(void*, &storage.upload));
+    webgpu_copy_buffer_to_texture(f.encoder, initial, storage.copy_pitch, texture, 0, 0, mixed.edge, mixed.edge);
+    if edited {
+        var update = gpu_buffer(frame, GpuCopySource, sizeof(decltype(storage.edit)), bits(void*, &storage.edit[0]));
+        webgpu_copy_buffer_to_texture(f.encoder, update, storage.copy_pitch, texture, 1, 0, 1, 1);
+    }
+    return webgpu_device_view_group(f.device, layout, binding, browser.webgpu_texture_view(texture));
+}
+
+// The browser encloses only this construction in a validation scope.
+export fn groups_wrong_format(): void {
+    assert(frame == null && active == mixed.slot.active);
+    frame = begin();
+    var f = browser.browser_frame(frame);
+    var layout = browser.webgpu_render_layout(active, group_index);
+    var wrong = webgpu_device_texture_2d(f.device, mixed.edge, mixed.edge, "rgba8unorm", BrowserStorageBinding);
+    webgpu_device_view_group(f.device, layout, binding, browser.webgpu_texture_view(wrong));
+}
+
+// Red and blue use the qualified linear mixed-group packet. Green is the
+// sRGB encoding of the storage fixture's 1/4, one, zero and 1/8, or 3/4
+// for its single edited texel. The output is unpadded RGBA in display order.
+var greens: u8[4] = {137,255,0,99};
+var packet: u8[convert(usize, width * height) * 4];
+export fn groups_expected(odd: bool, edited: bool): u8* {
+    var linear = mixed.mixed_expected(edited);
+    for (var y: u32 = 0; y < height; ++y) {
+        for (var x: u32 = 0; x < width; ++x) {
+            var i = (y * width + x) * 4;
+            var h = y * mixed.edge + x % mixed.edge;
+            packet[i] = linear[i] > 40 ? 137 : 10;
+            packet[i+1] = odd && h == 1 ? 225 : greens[h];
+            packet[i+2] = linear[i+1] > 54 ? 99 : 79;
+            packet[i+3] = 255;
+        }
+    }
+    return &packet[0];
+}
+
+export fn groups_draw(edited: bool): void {
+    if number == 0 { active = mixed.slot.active; }
+    assert(active != null && mixed.slot.active == active);
+    if frame == null { frame = begin(); }
+    var layout = browser.webgpu_render_layout(active, group_index);
+    var histories: browser.BrowserGroup*[2];
+    histories[0] = history_group(layout, false);
+    histories[1] = history_group(layout, true);
+    var volume = mixed.volume_group(frame, active, edited, false);
+    var pass = gpu_begin_render(frame, 0);
+    gpu_set_render_pipeline(pass, active);
+    browser.webgpu_render_group(pass, 0, volume);
+    browser.webgpu_render_group(pass, group_index, histories[number % 2]);
+    gpu_draw(pass, 3, 1, 0, 0);
+    gpu_end_render(pass);
+    var f = browser.browser_frame(frame);
+    var row = convert(usize, width) * 4;
+    var result = gpu_buffer(frame, GpuMapRead | GpuCopyDestination, convert(usize, storage.copy_pitch) + row, null);
+    webgpu_copy_texture_to_buffer(f.encoder, f.target, 0, 0, result, storage.copy_pitch, width, height);
+    var reference = groups_expected(number % 2 != 0, edited);
+    gpu_expect_bytes(frame, result, 0, bits(void*, reference), row);
+    gpu_expect_bytes(frame, result, convert(u64, storage.copy_pitch), bits(void*, reference + row), row);
+    gpu_present(frame);
+    ++number;
+    frame = null;
+}
+
+export fn groups_abandon(): void {
+    frame = begin();
+    history_group(browser.webgpu_render_layout(active, group_index), false);
+    mixed.mixed_close();
+}
