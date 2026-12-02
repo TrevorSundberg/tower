@@ -181248,3 +181248,88 @@ added journal and deployment verifier changes independently of these compiler
 inputs. The build uses the checked-in bootstrap and fractional kit recipe.
 Acceptance requires the extracted PE to reproduce the four retained
 modules and Make to observe the two executed tools and a Tower import edit.
+
+**Build and installed bytes.** From build source
+`eb7ef0746b9eb34d201cb6f0e7fe431a61c1ed04` (parents `0923c16a` and
+`c42c6cf4`), the following command produced the ZIP. The PR 29 Debian
+tool packages and upstream SPIRV-Tools installation ZIP were restored
+from their recorded URLs and checked against the original SHA-256 values.
+
+```sh
+bash scaffolding/examples/shader_compiler_windows/package.sh tools.zip tower-vulkan-fire-eb7ef074-win64.zip
+```
+
+ZIP SHA-256 `49e21f3fca9136ee9d82cadf9e7cf95cc20c13ba82d1e7bdf970a4ce18ccf34d`.
+All 23 manifest entries verified after extraction. Compared with PR 29,
+only `towerc.exe` and `SOURCE` changed in the manifest. The compiler SHA-256
+is `212df69759baa60753bd55519bb5ed1c54a1127762aec9a91918e5d7db6101f9`.
+The adjacent assembler and validator match the PR 29 binaries byte for byte.
+
+**Observed on host 12.** Debian 12 x86-64, Linux 6.8.0-151-generic, Ryzen 5
+5600X, Debian LLVM 19.1.7, four cross-build jobs, Wine 8.0 and Linux GNU Make
+4.3. Wine's first private-prefix initialization returned 53. After copying
+the MinGW zlib1.dll into system32, the installed cmd.exe and x64 tools ran.
+From `C:\Fire project`, the packaged check returned 0 with a fresh
+`shader check results` directory. Re-emitting the stock fragment separately
+retained its bytes after the check's fragment replacement. Each result
+compared byte for byte with the corresponding PR 29 Linux oracle.
+
+| Module | Observed SHA-256 |
+| --- | --- |
+| Stock fire | `3b2226646a29a0ca74a598d969d305fa676844d036ca675a34f06470399492cc` |
+| Edited fire (`% 2`), including after refusal | `77473a228a327e976c9da7dd18b884ddfb0134637d7d47a87f0c1c61f58b7ba1` |
+| Integer vertex | `d16fd4ee99021bf9a7736a23d292b445835dbed685179200bd17c50c884c8426` |
+| Stock fragment | `26516043f953825a25143686d504dd24e1a84e846143c1bec7efa9c9f67310e0` |
+
+The `% 0` compile returned 1 and reported “vertex quotient or remainder
+requires a nonzero u32 literal divisor”. The alias, import and validator
+failure checks also passed. The Make test used the extracted compiler
+and real adjacent tools. A directory link named `C:` exposed the Wine
+drive to Linux Make. The compiler wrote this depfile unchanged (SHA-256
+`edd657378f5acf20f6ee4e87f640a75af000056aacc59c3e9880dd1fd963d93d`).
+
+```make
+fire\ output.spv: C\:/Installed\ kit/share/tower/bedrock.tower C\:/Installed\ kit/share/tower/foundation_syntax.tower C\:/Installed\ kit/share/tower/types.tower C\:/Installed\ kit/share/tower/foundation.tower C\:/Installed\ kit/share/tower/tower.tower C\:/Installed\ kit/share/tower/library/graphics/flat_location.tower C\:/Fire\ project/fire\ input.tower C\:/Installed\ kit/spirv-as.exe C\:/Installed\ kit/spirv-val.exe
+```
+
+**Native Windows replay.** Use a disposable extraction at `C:\Installed kit`,
+a new `C:\Fire project` directory on the same NTFS volume, the prerequisites
+in the kit README and an existing native GNU Make. Copy
+[fire_depfile.mk](../scaffolding/examples/shader_compiler_windows/fire_depfile.mk)
+to the project as `Makefile`. From that project in cmd.exe run
+
+```bat
+set "KIT=C:/Installed kit"
+set "RUNNER="
+call "C:\Installed kit\fixtures\check.cmd" "C:\Installed kit" "shader check results"
+copy "C:\Installed kit\fixtures\fire_vertex.tower" "fire input.tower"
+mkdir "Shadow tools"
+copy "C:\Installed kit\spirv-as.exe" "Shadow tools\spirv-as.exe"
+set "PATH=%CD%\Shadow tools;%PATH%"
+make
+make -q
+```
+
+Check the batch exit code before proceeding. The first Make writes one
+line to `runs`, and the query returns 0. For each change below, run
+`make -q`, inspect its exit code, then run `make`, `make -q`, and `make`
+again. Inspect `runs` and hash `fire output.spv` after each row. To touch
+one executable under cmd.exe, use PowerShell, for example
+`powershell -NoProfile -Command "(Get-Item 'C:\Installed kit\spirv-as.exe').LastWriteTimeUtc = [DateTime]::UtcNow"`.
+Use the following paths in order, then append a comment to the table's
+Tower file. Each clean query should return 0 and the second Make should
+leave the count unchanged.
+
+| Single change | First query | Cumulative lines in runs | Following query |
+| --- | ---: | ---: | ---: |
+| Touch C:\Installed kit\spirv-as.exe | 1 | 2 | 0 |
+| Touch C:\Installed kit\spirv-val.exe | 1 | 3 | 0 |
+| Touch Shadow tools\spirv-as.exe | 0 | 3 | 0 |
+| Edit C:\Installed kit\share\tower\library\graphics\flat_location.tower | 1 | 4 | 0 |
+
+All four rows and shader hashes passed under Linux Make driving the
+installed PE through Wine. Native Windows Make coverage of this ZIP belongs
+to the external worker. PR 31 supplies the recorded Linux ASan/TSan driver
+checks and one/four-job timing pairs. PR 29 supplies the checker controls,
+Wine timings and preceding native kit results. This integration introduced
+no further compiler logic or performance measurements.
