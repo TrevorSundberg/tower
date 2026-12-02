@@ -194156,3 +194156,56 @@ of WGSL. The Wasm SHA-256 was
 `9e6e5761c7036fdb4ff5d5e33fb75efa79605116460be5f2faa9fde126992549`.
 The `e39584b6` checksum in the example's Draw oracle instructions identifies
 a different program used to generate the input vectors.
+
+### Original catalog and editable-import merges on published main
+
+The distributed compiler manager assigned host 10 to integrate PRs 56, 88,
+110, 98 and 120 under `0dcde50f-e1f9-41ea-825c-8ef558cdd1d9`.
+At checkout `22e9d6a4b148d31f95d8d3633dcd7ceacff4e6d9` each fetched
+original head was already on main. GitHub reported all five merged.
+The [original-head ledger](evidence/direct_main_20261202.tsv) identifies
+each full head. Git ancestry checks put 56, 88 and 110 on main through
+`3eda06235b5a38549085ce787e7253db470e9344`, whose second parent is the
+reviewed PR 110 head. PRs 98 and 120 are separate parents of
+`2e8be4bcceef4a5d5c7c0bd4bbc3f658fddf8df3`, which main took at
+`1570321adbada51b83f38c0e234d6344d2fd5edc`. The browser graphics
+imports and Tower browser provider at the PR 110 merge match Rendering's
+`5e27895358ebe48c2da9f8595c56a7b0930540de` byte for byte.
+
+On Debian 12 x64, Node 24.22.3 passed all nine tests in
+`webgpu-active-pass.test.mjs`, `webgpu-resident-handles.test.mjs` and
+`script-compute.test.mjs`. Both WebGPU fixture directories passed
+`sha256sum -c SHA256SUMS` (17 compute entries and ten fragment entries).
+The checked-in Linux x64 bootstrap built the asset packager. An initial
+link selected the executable runtime and reported duplicate `main`.
+Building the POSIX library runtime with the repository's Tower ABI binder
+resolved it. The packaging test passed its 21 catalog entries and both
+synthetic asset inventories of 166 and 154 hashes.
+
+The worktree fast-forwarded to `6093f97c8b393496bc0499866bfb2f844647ae45`.
+In Chromium 159.0.8154.6, desktop and emulated Pixel 7 separately used the
+production archive reader and writer on bound colors, perspective, guarded
+compute, editable compute, the script import and temporal Base64. All six
+retained their ordered sources, shader declarations, stdin and temporal flag.
+Each browser used a borrowed-device double to exercise the registered
+bound-vertex copy. A five-byte UTF-8 source rejected a four-byte capacity
+and a write beyond guest memory, preserved both guard bytes on success and
+rejected its retained callback as soon as the session closed. The first
+browser launch lacked shared libraries. The successful runs used Debian
+libraries extracted inside the assigned worktree.
+
+The full editor execution evidence comes from its original runs.
+[The declared-import qualification](#binding-an-editable-indexed-compute-request-at-the-application-call)
+covers desktop and Pixel 7 edits and pipeline recovery. Its import binding
+and browser test match this checkout. Jenkins #253 on `120a20e1` ran the
+persistent-pane case in 19.3 s on desktop and 20.2 s on mobile, with 266
+Playwright passes and two skips across the suite. The browser specifications,
+app, execution worker, script binding, temporal project worker and catalog
+producer match that revision. The graphics host subsequently factored out
+the guest shader decoder. Build #253 failed later in SPIR-V tool staging
+before site archival. Build #254 failed the separate allocation import
+audit, whose fix is included in `6093f97c`. Host 10 could not read the
+public Jenkins job endpoint because TLS negotiation failed. The live receipt
+still identified #237, source `5fb96e461245c069b064e4d7c0a8a731b9def301`
+and archive SHA-256 `ec837b051d1e54ca9b01f4ffb58483ecb20c1d8c351b60371711a2a5cd3accbe`.
+This journal-only change has no runtime or memory delta to measure.
