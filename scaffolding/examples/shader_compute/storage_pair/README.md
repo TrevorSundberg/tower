@@ -14,6 +14,22 @@ Use the ordinary shader packager and pass the first parameter's coordinate to `-
 
 The [word entry](words.tower) reads three control counts, compacts up to 32 commands in slot/emitter order and preserves inactive destination rows. Saved addresses retain their original storage parameter. A parameter can also point to a word-layout record of u32 fields, nested records and fixed arrays. Field offsets and element strides come from the checked Tower types.
 
+## Use the precompiled Draw particle shader
+
+The [offline shader ZIP](../../../../distributions/tower-particle-final-fed9d073-shaders.zip) contains the two ordinary outputs for Draw's `PARTICLE_FINAL` from compiler `fed9d073`. Use `structured.wgsl` for WebGPU or `structured.spv` for Vulkan 1.1. Both expose compute entry `main` with control at group 0 binding 1 and commands at group 1 binding 2. Each output has its original compiler manifest. Draw generates its compact layout separately.
+
+For offline reuse, match the exact source bytes against `INPUTS.sha256`. The first hash identifies Draw's authored `tower/shaders/particle_draw_list.tower` at `1af01d1635a23edc1ee268f2c86a701e63ff51d9`. The second identifies `structured.tower` after [check.sh](check.sh) adds the import and binding attribute. Both source digests use LF line endings. Recompile when the source or binding contract changes.
+
+From the Tower root on Windows, verify the archive before extracting to a fresh directory.
+
+```powershell
+$zip = 'distributions/tower-particle-final-fed9d073-shaders.zip'
+if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne 'adc6c1e78ab3acb932ac908fc294c213fa720af754cf2e10c73e8d7cdb2f1904') {
+    throw 'PARTICLE_FINAL shader ZIP checksum mismatch'
+}
+Expand-Archive -LiteralPath $zip -DestinationPath 'particle-final'
+```
+
 ## Build and inspect
 
 Use Linux x86-64 with LLVM 19.1 and SPIRV-Tools. Run from the repository root in Bash.

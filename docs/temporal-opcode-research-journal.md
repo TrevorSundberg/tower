@@ -194469,3 +194469,16 @@ Draw's compact packager maps both buffers to group 0 binding 951. Control starts
 Draw ran the authored `PARTICLE_FINAL` body compiled with the `fed9d073` development kit on a physical Intel adapter (8086:7d67), using Chrome 158.0.8127.89 over D3D12 driver 32.0.101.9175. The ordinary WGSL (`a37abdc9`) and Draw’s compact projection (`f099cde8`) each completed 196 dispatches covering 3,181 logical draw entries. Draw compared the returned buffers with its saved stock results and reported zero differing bytes in either layout, including the eight trailing bytes in the compact command range. Its packager takes the logical array length before alignment. The reported input digest starts with `5808bf14`. Both layouts returned logical output `83387ab3`, matching the prefix of Tower’s full [expected buffer digest](../scaffolding/examples/shader_compute/storage_pair/receipt.sha256).
 
 Draw supplied peer report `2630d160-8f0d-4eb3-9f97-f1f0064f9005` and Windows receipt `8cd660ad-c14f-51a2-a6cf-6ad03c240bb9`. This result covers the standalone WebGPU dispatch. Draw reports that its release `32449f4c` (Jenkins 48) still serves the previous runtime shaders. Draw retains the full-island Vulkan and WebGPU comparison. Tower’s existing default-compiler integration remains queued under `7d8f6f13-c484-5e1c-8cc6-46ca2d3b0f62`.
+
+### Offline outputs for Draw's paired-storage particle shader
+
+Draw requested a source-pinned shader pair for Windows checkouts in receipt `bbc07797-7db4-4e26-91d8-f8e139aec155`. The published `fed9d073` compiler kit runs on Linux x86-64. Rendering found no qualified Windows-host or portable compiler for both `WordStoragePair` outputs in the reviewed distributions at Tower `d0f9068166c3cb4052d58d263b2ac34989c8615a`. The [offline ZIP](../distributions/tower-particle-final-fed9d073-shaders.zip) carries the ordinary WGSL and SPIR-V and their compiler manifests from the retained structured-source replay. It is 9,025 bytes with SHA-256 `adc6c1e78ab3acb932ac908fc294c213fa720af754cf2e10c73e8d7cdb2f1904`.
+
+| File | SHA-256 |
+| --- | --- |
+| Draw source at `1af01d1635a23edc1ee268f2c86a701e63ff51d9` | `c612a1c8ff44e8e28b5a0b97a6e908a958e3eb8df83995e22b948a6a98af7f8d` |
+| Annotated compiler input `structured.tower` | `0ae0db3597f6e25289c0529ceef84a940b6e66fab1daf469459d9a589e07e63c` |
+| `structured.wgsl`, 3,031 bytes | `a37abdc9ffbb2788f0e51708d6f9219f0b319b979083b3fcc1f298fbb34cdc38` |
+| `structured.spv`, 3,864 bytes | `17660dec5a802bd9790c9dd4696383a5fa5659a35cda099a2be1d343c109e6bd` |
+
+Rendering reapplied the two source additions in the existing fixture and compared the result byte-for-byte with the recorded compiler input. Two ZIP assemblies with identical member order, modes and timestamps matched. Fresh extraction passed `sha256sum --strict -c SHA256SUMS`; all four emitted files also matched the pre-existing [fixture receipt](../scaffolding/examples/shader_compute/storage_pair/receipt.sha256). The [offline instructions](../scaffolding/examples/shader_compute/storage_pair/README.md#use-the-precompiled-draw-particle-shader) give the Windows archive check and the source acceptance rule. This packages previously qualified bytes. Draw retains source selection, compact projection and full-island qualification.
