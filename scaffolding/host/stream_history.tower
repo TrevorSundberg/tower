@@ -157,12 +157,20 @@ export fn stream_byte(h: StreamHistory*, i: usize): u8 {
     return image;
 }
 export fn stream_replay_stores(h: StreamHistory*): usize { return h.replay_stores; }
-// Commit the actual successful stream's stdout bytes. Deleted suffixes have
-// no range in the new image. The old length remains in the receipt.
-export fn stream_finish(h: StreamHistory*): bool {
+// Close the last changed run at the new extent. Deleted bytes have no range.
+export fn stream_prepare(h: StreamHistory*): bool {
     if h.changes.length % 2 != 0 && !vector_push(&h.changes,h.pending_stdout.length) { return false; }
-    var old = h.snapshot; h.snapshot = h.pending_stdout; h.pending_stdout = old;
     stream_trim(h,h.ordinal);
+    return true;
+}
+// A browser worker can finish after its request has retired. Keep the last
+// displayed snapshot until its owner acknowledges the prepared stdout.
+export fn stream_accept_stdout(h: StreamHistory*): void {
+    var old = h.snapshot; h.snapshot = h.pending_stdout; h.pending_stdout = old;
+}
+export fn stream_finish(h: StreamHistory*): bool {
+    if !stream_prepare(h) { return false; }
+    stream_accept_stdout(h);
     return true;
 }
 export fn stream_entries(h: StreamHistory*): usize { return h.entered; }

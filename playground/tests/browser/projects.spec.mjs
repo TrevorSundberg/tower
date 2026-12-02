@@ -214,6 +214,7 @@ test('byte group repair observes reached loads and keeps stderr outside the stdo
     const pane = page.locator('#'+id);
     await expect(pane).toHaveAttribute('title','Full run · no eligible byte-group instrumentation');
     expect(await pane.getAttribute('data-stream')).toBeNull();
+    await expect(pane.locator('mark')).toHaveCount(0);
   }
 });
 

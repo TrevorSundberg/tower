@@ -180820,3 +180820,55 @@ reads and writes split quartets at two bytes, including the changed Hd range.
 The fixture checked both implementations against independent expected output,
 checked encoder entry and reuse counts, printed 42 and exited 0.
 The rebuilt wasm32 history module was 488393a3 (SHA-256 prefix).
+
+#### Automatic stdin edits and acknowledgement of Graph stdout
+
+On Linux host 2, assignment ac12fe66 compared c42c6cf4 with the history and
+editor changes from PR 86. On the golden build, an automatic edit from
+catdoge to catdwge marked all three writes, covering the entire 12-byte
+output. The candidate marks Hd at [5,7), identifies the second platform_write
+in main.tower, and still returns all three write calls. Repeating the edited
+input clears the marks. Restoring catdoge and deleting its suffix in one
+input event leaves Y2F0 with two read calls including EOF, one write and
+zero marked bytes. Fast and Wasm return the same Base64 values as Node's
+encoder and supply no write provenance. The browser receipts include DOM,
+logical stdout edges, displayed ranges, invocation IDs and source spans.
+
+The first automatic probe assumed a fresh workspace opened Base64. It
+opened foreach. The regression now selects the project through the picker.
+A second probe exposed a worker settlement race at 1bdde6b4. With cat last
+displayed, Graph finished catdwge, then the user edited to catdog before the
+page accepted the reply. If that reply reached the editor during settlement,
+the warm worker compared against catdwge. It marked G9 at [5,7). The worker
+now prepares a receipt at completion. On the next request the editor sends
+the ID of the result it displayed for that worker. A matching ID promotes
+the prepared stdout into the comparison buffer. A retired request leaves
+the previously displayed snapshot available. The independent encoder group
+cache still follows the computations performed by the worker. The same
+event ordering now marks all four appended bytes ZG9n at [4,8). Explicit
+Cancel terminates the worker, so its replacement starts cold. Releasing the
+held reply after that replacement finishes preserves its output and marks.
+
+Both loopback sites used the same shipped compiler assets from Pages
+9cdf1b71 (reactor source 01a73896). The production esbuild settings and
+pinned towerc rebuilt app.js, execution-worker.js and stream_history.wasm
+from each source freeze. Host 2 used an Intel Core Ultra 9 285K, Node
+24.22.3, Playwright 1.65.1 and Chromium 159.0.8154.6. Each sample ran the
+four automatic-edit cases in a fresh browser process with one Playwright
+worker under both host timing locks. Desktop and Pixel 7 each exercised the
+isolated and portable compiler paths. Filesystem caches were warm. The
+golden/candidate/candidate/golden sequence took 17.153, 17.147, 17.684 and
+17.135 seconds wall. The process family used 49.38, 48.99, 50.51 and 48.85
+sampled CPU seconds and peaked at 1979, 1865, 1900 and 1963 MiB summed RSS.
+The 500 ms sampler can miss brief peaks and counts shared pages in each
+process. These two pairs measure the browser fixture and its teardown.
+
+The linked GNU x64 fixture printed 42 in the ordinary, ASan-instrumented
+and LLVM bounds-checking runs. ASan and bounds covered the controller and
+its imported history. This fixture executes serially. The first sysroot
+attempt lacked a usable libc.so.6 path and failed at link. The successful
+build used the existing host 2 Debian LLVM 19 SDK. Browser workers use their
+own Wasm histories. Run the automatic controls with Playwright selection
+`stdout-edits.spec.mjs --workers=1`. The two-input regression in PR 83
+currently has head c678c102. Its source-trace optimization and the changed
+range assertions merge cleanly in Git.

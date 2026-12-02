@@ -20,9 +20,21 @@ export async function createStreamHistory(key, source) {
   const owner = api.stream_open();
   if (!owner) throw new Error('Cannot open stream history');
   let accepted = false, traced = false, previousTraced = false, bytes, previousBytes = 0;
+  let pendingId = null;
   return {
     key, source, close(){ api.stream_close(owner); },
-    begin(traceWrites){ bytes=0; traced=traceWrites && !!api.stream_stdout_store; api.stream_begin(owner); },
+    begin(traceWrites, displayedId){
+      if (pendingId !== null && pendingId === displayedId) {
+        api.stream_accept_stdout?.(owner);
+        previousBytes = bytes;
+        previousTraced = traced;
+        accepted = true;
+      }
+      pendingId = null;
+      bytes = 0;
+      traced = traceWrites && !!api.stream_accept_stdout;
+      api.stream_begin(owner);
+    },
     output(data){
       const start = bytes;
       if (traced && data.length) {
@@ -49,16 +61,15 @@ export async function createStreamHistory(key, source) {
       tower_stream_offset(context,i){ const offset=api.stream_offset(owner,Number(i)); return context.pointerBytes===8 ? offset : Number(offset); },
       tower_stream_byte(_context, i){ return api.stream_byte(owner,Number(i)); },
     },
-    finish() {
-      // Commit after the engine finishes. Only consecutive traced runs share stdout marks.
-      if (!api.stream_finish(owner)) throw new Error('Cannot commit stream history');
+    finish(id) {
+      if (!(api.stream_prepare ?? api.stream_finish)(owner)) throw new Error('Cannot prepare stream history');
       const receipt = {retained:accepted, entered:api.stream_entries(owner), reused:api.stream_reused(owner),
         replayedStores:api.stream_replay_stores(owner), reads:api.stream_reads(owner), writes:api.stream_writes(owner), previousBytes,
         bytes, retainedBytes:api.stream_retained_bytes(owner)};
       if (traced && previousTraced) {
         receipt.stdoutEdges = Array.from({length:api.stream_edge_count(owner)}, (_,i) => api.stream_edge(owner,i));
       }
-      previousTraced=traced; previousBytes=bytes; accepted=true;
+      pendingId = id;
       return receipt;
     },
   };

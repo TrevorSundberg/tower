@@ -964,8 +964,10 @@ in shorter reads. The final group uses standard `=` padding.
 Try replacing `catdoge` with `cat` in one edit. The Graph driver reads `cat`,
 reuses its four encoded bytes, writes `Y2F0`, and reads once more to check
 for EOF. The source highlights show the driver and I/O helpers that ran.
-The Graph stdout pane marks the four bytes written by that invocation, even
-on a repeat with identical input. Hover over a marked write for its invocation.
+The surviving stdout bytes are unchanged, so Graph displays them as plain text.
+Starting from `catdoge`, change the `o` to `w`. Graph highlights only `Hd`
+at output bytes [5, 7). Hover over either byte to see the write that produced it.
+The first run establishes the baseline, and repeating an input clears its marks.
 **Trace Graph execution** lets you inspect individual calls. Fast and Wasm
 display their own stdout as plain text.
 

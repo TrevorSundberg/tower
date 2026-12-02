@@ -44,7 +44,7 @@ async function receive(event) {
     if (result.status === 'done' && streamKey !== undefined && !admitted)
       return {streamStatus:'Full run · ' + (fullRunReason)};
     if (!recording || result.status !== 'done' || result.outputTruncated) return {};
-    const stream = streamHistory.finish();
+    const stream = streamHistory.finish(id);
     recording = false;
     return {stream};
   }
@@ -53,7 +53,7 @@ async function receive(event) {
     if (streamHistory && streamHistory.source !== source) { streamHistory.close(); streamHistory = undefined; }
     streamHistory ??= await createStreamHistory(streamKey, source);
     recording = true;
-    streamHistory.begin(traceWrites);
+    streamHistory.begin(traceWrites, event.data.displayedStreamId);
   }
   const send = data => postMessage({ id, backend, ...(testMode ? {testCount} : {}), ...data,
     ...(data.result ? {result:projectDiagnostic(data.result, files)} : {}) }, data.graphicsFrame?.bitmap ? [data.graphicsFrame.bitmap] : []);

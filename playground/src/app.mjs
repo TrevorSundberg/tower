@@ -713,7 +713,10 @@ function execute(freshProgram = true) {
         } else data.graphicsFrame.bitmap?.close();
       }
       if (graphics) runnerPanes.get(backend).setGraphicsStatus(data.graphicsFrame?.summary ?? '');
-      if (data.stream) runnerPanes.get(backend).showStream(runner.output,data.stream);
+      if (data.stream) {
+        runnerPanes.get(backend).showStream(runner.output,data.stream);
+        worker.displayedStreamId = id;
+      }
       else if (data.streamStatus) runnerPanes.get(backend).streamStatus(data.streamStatus);
       runner.result = { ...answer, output: runner.output };
       setPhase(backend,answer.status === 'error' ? 'Failed' : '');
@@ -729,6 +732,7 @@ function execute(freshProgram = true) {
     };
     const request = {scriptProgram, freshProgram, trace:backend === 'interpreter' && $('trace-source').checked, compiler:compilerSelection(), library:project.library ?? '.tower',  id, source: text, foundation, bedrock, backend, files:editingModule ? undefined : projectSources(project), drive:project.files, shaderPackage:project.shaderPackage, builtins:project.builtins, stdin:project.stdin ?? '', entry:editingModule ? activePath : projectSources(project)[0]?.path, pointerBytes:selectedTargets.wasm || !selectedNativeKeys().length ? 4 : 8, inputs:linkInputsForTarget(linkInputs,'wasm') ,optimize:$('optimize').checked,comments:$('preserve-comments').checked};
     if (!scriptProgram && project.temporalInput && !editingModule && !Object.keys(request.inputs).length) {
+      request.displayedStreamId = worker.displayedStreamId;
       request.streamKey = JSON.stringify([project.id,documentRevision,request.entry,request.pointerBytes,request.optimize,request.comments]);
     }
     if (backend === frontendBackend) worker.postMessage(request);
