@@ -1021,8 +1021,8 @@ and recording limits](../scaffolding/examples/editable_program/README.md).
 ## Checks
 
 The full Linux build runs the eight decimal CTest registrations using its
-existing driver build and the TextMate suite using Node 22. Set
-`TOWER_EDITOR_NODE_BIN` when Node 22 is installed alongside the default Node.
+existing driver build and the locked TextMate suite with the Node executable on
+`PATH`. Set `TOWER_EDITOR_NODE_BIN` to select a particular Node installation.
 Both checks and the hosted linker matrix run after the timed core gate.
 
 The x64 linker check needs Clang/LLD 19 and the AArch64 GNU cross sysroot
