@@ -190284,6 +190284,26 @@ streams, checked pixels, a source edit and a rejected incompatible stage.
 This entry records source inspection and the queued implementation.
 It changes documentation only.
 
+The owner's proposed call site uses an ordinary module import. In this
+sketch, `my_vertex_shader.tower` exports a function named
+`my_vertex_shader`, and `data` has the function's input type.
+
+```tower
+import my_vertex_shader;
+
+var shader = gpu_shader(frame, my_vertex_shader);
+var result = my_vertex_shader(&data);
+```
+
+The first use requests the imported declaration for the graphics target.
+The second calls its CPU implementation. An application that only creates
+the module needs no CPU body solely for this import. A check for the
+existing assignment is to edit the shared function and compare the
+CPU return value and GPU output, then remove the CPU use and inspect
+the executable for an unused host body. A target-qualified parameter
+on the GPU API is one way to carry the requirement. Its type spelling
+remains open. The direct call shown here is proposed.
+
 ### Reconciliation of the native Vulkan requests
 
 At main candidate `87ac9fddf2d8c431641e5979969339183a0b3566` the original heads of PRs 38, 65, 67 and 116 are reachable. Reconstructing the merge of PRs 65 and 67 matched the already-landed tree `bfb774f4` in every file including the journal after selecting PR 65's scalar makefile. The combined tree retains PR 67's assembler fixture. PR 38 is a parent of both. PR 116 uses Rendering's `5c65cef9` composition with the current script-partition and stage-emitter signatures. Source checks on this batch covered all seven changed Tower files for merge markers, the shell recipe for syntax and both shader-emitter call sites. The original device receipts identify their own revisions. Full integrated compiler and device validation remains separate.
@@ -192210,3 +192230,128 @@ remain tied to their recorded revisions.
 The original PRs 49, 81 and 119 join the publication line at 452db09e032. The merge preserves PR 46's format-selectable controls and the frame-owned history, two resident groups and bounded camera checks. Using the public bootstrap, three Wasm guests compiled and exposed every export accessed by their observers. PR 122 joins at 08f67daa6d7. The combined emitter routes camera uniform reads and ALLOCATE parameter reads through their respective checked record layouts, and emits both supported WGSL record declarations. Ten Tower shader-package tests passed after composition. Rendering retains the execution checks for these device paths.
 
 On the production Linux executor the native/ASan/TSan lanes including builds finished in 143, 64 and 75 seconds on Jenkins 238, 239 and 240. All three stopped later at the Node version check. Jenkins 241 passed those lanes in 76 seconds and passed both grammar fixtures on Node 24.22.3. The language checks took nine seconds. Its next failure was a missing AArch64 cross-sysroot startup object at /usr/aarch64-linux-gnu/lib/Scrt1.o. This run did not reach the browser stage. The serial executor's last complete run at this point, 237, took 70m02.853s. Build 237 ran a different revision from the combined test reductions.
+### Original stock graphics, indexed shader and caller-pass PRs on main
+
+Rendering assignment `470c476f-046c-5646-b372-3d0766c438f4` checked that one Linux compiler and Playground package retained the stock and saved graphics ABIs, both indexed layouts and both caller-owned pass paths. The [original-head ledger](evidence/direct_main_20261202.tsv) records all seven:
+
+| Original PR | Reviewed head | Source carried into main |
+| --- | --- | --- |
+| 56 | `b86ee99b91fcf79ac86f497a908987ec101184f2` | Guarded stock compute on the linearized saved-compute/static-graphics base `a7e8dde7`, reached through PR 110 at `3eda0623`. |
+| 88 | `48e52c50596e70eadcef7141fec83a1934c4aac9` | Its PR 56 descendant replayed the graphics delta from the PR 61/63 composition `4504067c`. Reached through PR 110 at `3eda0623`. |
+| 110 | `ed3402b9d42463fa4c1e80202e734c836c960c8d` | Bound-color imports, first parent of the handoff's shader-import reconciliation `9a8148ec`. Main attached the original head at `3eda0623`. |
+| 94 | `56f3d36beb74c383aba0152bfd202f8eb2a047d7` | Linux indexed Vulkan artifact selection on the linear reconstruction `bfb774f4`, reached through PR 111 at `216452d3`. |
+| 111 | `ad392d31b5f4751fccc07deb9a6a66268fe34db4` | Indexed Wasm/WebIDL, second parent of `9a8148ec`. Main attached the original head at `216452d3`. |
+| 92 | `d7b6f26bfdb642c48cafddc977325a316290a8b7` | Caller-encoder core indexed draws on the reconstructed same-device provider `d2f0b170`, already on main through PR 112 at `327531a7`. |
+| 112 | `5468b0cc8c00fdda7cc26e037d26f7e476018686` | Counted draws, cached bundles and cancellation, already on main at `327531a7`. |
+
+Main already included the original PR 61 and 63 heads at `94ea55ec` and `34b39536`. Rendering's handoff `1eccabf4cf9cb3d8e838e2d3211e77a67a7ef9dd` joined the three terminal heads at `5e278953`. Main's earlier single-parent `3833b325` contained that reconciled implementation and the compatible compiler changes. The seven original heads are now individually reachable. The December 2 rendering inventory records its state at the earlier `9e74ffbf`.
+
+**Build and concurrent changes.** On host 2 the normal Linux build against main `dacd9da2` failed at `driver_static_artifact.tower:84`. The Metal/D3D12 merge had added a graphics-interface argument to the shader finalizer. The indexed Vulkan producer now passes the default interface for its compute stage. Rendering's local `96ada188` and the compiler manager's published `accd390b` contain the same call. Rendering retained the published history. The compiler, package, test and fixture inputs at public `a820abde7cbb272923c156ccaeddbfea449495f5` match the frozen local build. A complete checkout comparison differed only in the journal, migration ledger and Jenkins console reporting in `internal.sh`. Public source tree `63d3c3b68b482f956bda49e69ba1d6092c35738a`, SHA-256 of `git archive a820abde` `3a84920c569c5f34dd31f04630af6008e2b28880b6e34a2d311c3f54e40f5bc4`. The compiler manager's Metal/D3D12 changes, compiler performance edits and other project work remain represented in this build.
+
+Main next incorporated the checked history and workgroup-tile profiles, the two-storage distribution and new builtin and catalog entries. Host 2 rebuilt the ordinary native compiler and full Playground package at `793acf2889f92a24e87195679f65593042ebbacc`, tree `e8d37fdf0b778082a71376a12bce15fdf9aba1c8`, Git archive SHA-256 `c54fb444f2bffc547593269a3d27198654b8a4f1893efa17e9b05917467d8d7b`. The first check found one stale digest in the 17-entry guarded fixture manifest. The checker gained a tile branch. The new manifest pins the complete checker at SHA-256 `3d628afea5ac2fc80752731e433e805b94816876c70aed91a76c3b754d4ebfc4`. The other 16 entries matched. The repaired composition passed 20 Node tests, four focused browser scenarios, the two saved compute checks and all 200 asset checks. Each of the seven original PRs was closed and marked merged at its reviewed head.
+
+PR 116 then added graphics-stage selection to the static artifact driver, while a parallel compiler change retained added-root objects in the editor worker. Rendering fast-forwarded its base and replayed the one manifest entry. The next successful build used `956343981e37014642f2c9b79e6f6c95b374c7e2`, based on `4c56b33a64104fed69265cff0b714c3b13d447e3`. Its tree is `60bb7d746557c886251f289f77d03a779d8b2f42`. Its Git archive SHA-256 is `3e5cd6998fd1fe6222df59b7eabbebe2eed2e7b67bc07a0001e17230b32953b4`. The guarded nine-word fixture retains all 17 manifest entries.
+
+The final baseline `24b848a38d3bf52262a37349ec9fcaec6aed5cfe` added PR 108's flat-index vertex and PR 125's array artifact selection. The qualified source is `fc5da6a7b7616d2320a48dc8edcd6aab05c8a044`, tree `5bc3adfc80368e0f53ce5376d009770c6ee8e300`, Git archive SHA-256 `93ce90eb2377282864079c034950c6e038e20d23dd26af5f00c1114be9a38859`. Its single change over that baseline is the checker checksum. To exercise the established named-shader caller after PR 108 added another vertex input to the live test, the replay compiled the original PR 92 guest with the final compiler, served its original shader and observer and used the final host and provider. The newer application and fixture remain on main. Shell scripts and raw results in the packet identify each scope.
+
+**Stock package.** One Chromium desktop worker ran the bound-vertex and legacy perspective cases, an ordinary previous-release ZIP and the guarded word project. All 28 bound-vertex frames (21 backend and seven presented) matched PR 110 in all 8,192 bytes. The perspective project's clip and color imports still use the original module-handle ABI. Its original and edited frames matched the checked-in CPU images. The ordinary saved ZIP produced RGBA `245,145,54,255` on Graph, Fast and Wasm. The guarded stock compute and saved indexed checks compared five 4,608-byte and four 28-byte GPU outputs with the accepted saved/edit packets. Illegal edits submitted zero commands. The stock worker and the separate caller harness used the same complete host import source. The packed compiler recipe, builtins, module keys and first-edit object hashes were checked against the installed sources and assets.
+
+**Indexed applications and caller-owned passes.** The ordinary source-only wasm32/WebIDL Makefile built both standalone applications. They consumed 354 and 353 bytes at guest offset 4194304 for (group 3, binding 23) and (group 1, binding 7). The actual shader module text matched each bounded guest span. All four mapped 28-byte results matched the CPU packets after queue completion. The freshly built Linux Vulkan binaries fenced four matching packets with zero validation warnings/errors and both accepted SPIR-V sections. These were physical RTX 5060 Ti runs, PCI 0x2d04, Vulkan, NVIDIA 590.48.01. Chromium reported 159.0.8154.6 and a non-fallback adapter.
+
+The core caller guest's six direct, guest and wrong-offset control traces at bases 0 and 126641344 matched PR 92, including the receivers, pixels, signed command words and cancellation. The separate active-pass run matched all eight direct/guest observations for counts one and zero, with cached bundles at zero and native MDI at compact base 126641344. One abandoned recording revoked its grant without submitting. The resident-handle tests used both four- and eight-byte pointers, checked a bounded UTF-8 copy and guards, refused a short span and rejected the captured function immediately on cancellation. Named-shader linking and the fresh native address/leak/bounds and thread/bounds runs passed. The standalone and caller checks used their own ordinary applications. Draw's island and Windows results have their own qualification.
+
+**Reproduction and package identity.** The [raw evidence and runnable commands](evidence/webgpu_originals_470c476f.tar.gz) have SHA-256 `835ddf795b7c0a9f0a0a4232c9d816e9345aa3cfd438384bb072a5ae8595f9fc`. The original combined qualification packet remains available under SHA-256 `a8ad43b75c08b35d59f6b0d0550d98274cdf50c5d1cf6980f44cb6619b893b1b`. The final compiler SHA-256 was `620744c0ee37c375ecd2bb01249c6945abc825f05688ab5350401d70c2a5576c`. The locally normalized site archive was `c5a7da6598a4d9570da3a7b67bea9d50e5b2d7d53fdff1665d00dce8f4ce7804`, with manifest `d318ca2406062c7b32c119bbb2be460cd8bfa060fdc0eb39d94dffb2659ae5b4`. The loopback verifier checked all 201 assets. Bootstrap tools initially selected a relocated compiler outside the SDK mount. Running the packaging regression with the installed packager and rebuilding the task's tools cache under the correct SDK mount resolved the environment failure.
+
+The packet's `commands/rebuild-release` runs `build-native.sh`, `build-wasm.sh --with-llvm`, `build-threads.sh`, `build-llvm.sh` with cross enabled, target packaging and the normal required-backends Playground build. `final-validate` verifies the guarded manifest and runs 20 Node tests. `final-stock` selects four scenarios in `graphics-projects.spec.mjs` with one desktop worker, then runs `webgpu_check.mjs` with `--pinned-compute-symbol` and `--indexed`. Run `fresh-device`, `core` and `final-vulkan` from the same checkout for the three device checks. The archive includes the input refs, full frame and readback data, completion sequences, adapter identities, compiler log and checksum lists.
+
+**Warm Execute.** Host 2 used its Intel Core Ultra 9 285K and the same physical GPU. The two host locks covered four fresh-browser blocks in ABBA order, one browser at a time pinned to CPUs 0–7. Each cold execution checked three 8,192-byte frames and completion before four warm clicks. Each click checked the presented frame. The previous combined package had a median of 474.94 ms over eight warm clicks. The new package had 465.04 ms. Block medians were 477.49/472.64 ms and 497.02/456.83 ms respectively. Median controller block wall/CPU/max RSS were 6.110 s/2.730 s/171,926 KiB and 6.095 s/2.810 s/170,148 KiB. The separate PR 110 comparison remains in the earlier combined qualification. The checked-in source and raw packet establish local device qualification. The public site continues to require the matching successful Jenkins main receipt.
+
+### WebGPU verification after the native object-selector merge
+
+Rendering rebuilt the normal Linux compiler and Playground package on `b002706d23cb4d19d04cc9b0b39b99de69c42cd3` after concurrent main added the AArch64 selector and shared shader-selection code. Its tree was `f9ce2903e2e4a7574ad34d7fef01b26bafcdcc64`, Git archive SHA-256 `3de5a363f772a4222a1c751763377329d3194f001755651f9fd201ee7c072eeb`. The subsequent reconciliation at `d31b2b0ddf48878ce305fb75e906182a58bde5ce` incorporated the TextMate CI command and documentation. A full tree comparison confirmed identical compiler, runtime, fixture and packaging inputs. The original seven PR heads remain reachable through their recorded main integrations.
+
+On the physical RTX 5060 Ti, driver 590.48.01, the 28 full bound-color frames, four indexed WebGPU packets and four fenced Vulkan packets matched their original references. Both standalone applications and the post-commands guest compiled to identical Wasm bytes. The original PR 92 caller and focused PR 112 caller produced identical full device traces, including submission completion, pixels and cancellation. Seven packaging and handle tests passed. The final recipe and both packed workers matched their checked-in sources. All 201 asset hashes verified. The installed native compiler SHA-256 was `77c72688825df8d83429e62f1e1ea79b8ff91c64e16c4c3afd5e67dbee1c40ed`. The normalized local site archive was `ae42429fdf4c5fd6820fb306e1215d91dde99e53625caf32fbcc4ae8b3a9b166`. The deployment manifest SHA-256 was `26472a18f0e70fcf0939da4f9134df92da3a9e8a6df7c1f2f4942b273623a9a3`.
+
+One isolated browser at a time on the same host, CPU set and GPU produced eight checked warm clicks per package. Median Execute was 481.11 ms for the previous combined package and 466.78 ms for the reconciled package. The two block medians per arm were 494.40/471.75 ms and 508.22/452.21 ms. The raw packet includes wall time, CPU and maximum RSS for each block. The worker's pre-publication Jenkins job request returned HTTP 401. The last verified public receipt identified revision `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90` and archive `93b341039b3f701c9e3acb82ffd7f37b17d5b8277ddc7fd8f5b05696e74731d2`. The [final raw checks](evidence/webgpu_originals_main_470c476f.tar.gz) have SHA-256 `d459b0a7cf07102ff2eccbcc751d90f0335f0a6122fdaa865b3c34cfe5e34d5a`. [Live Jenkins publication receipt](https://tower-lang.org/kinmen-build.json)
+## Auto execute during manual Linux browser setup
+
+Assignment `f1f372fd-c82b-41f2-9f40-3ef4aedb51a3` uses host 10 and PR 117 at
+`1d1e81744b76603bdad3755d63ba5c805083c1ca`, integrated as
+`f0001ff4fcb6433d98abc7d19764936c8e62ffbf`. The host 4 evidence from
+`3684c480` counted eleven worker starts on each grouped keyboard page. Its
+request projection omitted the value of the execution command. For this
+experiment both arms use its 188-file site, matched Playwright packages and
+Chromium, original completion assertions and two workers. The second command
+selects the compile/runtime error case in execution.spec.mjs on both profiles.
+The sole experimental setting is a second origin-localStorage entry in
+Playwright storageState, `tower-auto-execute-v1=false`, applied at context
+creation. The site performs its ordinary isolation reload. All tests retain
+their original navigation, Complete wait, uncheck and manual Execute actions.
+
+The decision requires repeatable command wall savings on both selections and
+evidence of avoided setup work. After warmup the preset order for each was
+on/off, off/on, off/on, on/off. The observational replays add a Worker
+transport listener, marks around uncheck and the existing browser lifecycle
+fixture. They run separately from the timed commands.
+
+Host 10 used an AMD Ryzen 5 9600X (6 cores/12 threads, CPUs 0–11,
+11.52-CPU quota), a 31,950,110,720-byte memory limit and an RTX 4060 Ti,
+driver 595.91.07. Node 24.22.3, Playwright 1.65.1, Chromium headless shell
+1255 and the three GPU loader hashes matched the supplier. Both commands
+ran on the idle allocation under the two host timing locks. From playground
+the runner was `node node_modules/@playwright/test/cli.js test`, selecting
+`completion.spec.mjs` or `execution.spec.mjs -g 'compile and runtime errors appear inline and clear after editing'`,
+with `--workers=2 --retries=0 --reporter=list,json`. Each command brought
+up its own server and browser processes. Site and tool caches were warm.
+
+| Selection | Stock / stored-off wall, seconds in pair order | Mean wall saved | Mean family CPU, s (stock / off) | Mean peak family RSS, KiB (stock / off) |
+| --- | --- | ---: | ---: | ---: |
+| Completion | 16.41/17.07, 16.68/16.37, 16.11/16.21, 17.93/16.29 | 0.298 s | 65.02 / 64.51 | 3,277,965 / 3,249,360 |
+| Manual errors and execution | 2.79/2.78, 2.80/2.76, 2.79/2.79, 2.80/2.79 | 0.015 s | 12.76 / 12.68 | 3,550,470 / 3,478,447 |
+
+GNU time's mean user/system seconds were 17.10/4.52 (stock) and
+17.22/4.64 (off) for completion, 4.30/1.25 and 4.30/1.22 for manual
+errors. Its mean maximum process RSS was 401,227/416,197 KiB for completion
+and 330,759/327,996 KiB for manual errors. The 500 ms family sampler can
+miss short-lived processes and sums shared resident pages for each process.
+
+On the stock `foreach.tower` landing, analysis classified the source as
+“Syntax only”. Stored-off opened at “Ready”. Each of the 16 observed pages
+per arm posted exactly one LLVM warm command before uncheck. Through the end
+of uncheck there were zero Graph, Fast or LLVM program requests, execution
+permits, cancellations or explicit worker terminations in either arm. Across
+the 14 completion pages, 2/4/8 stock warm replies arrived before/during/after
+the measured uncheck. All 14 stored-off warm replies arrived afterward.
+Both manual pages in each arm received their warm reply afterward. The
+mean instrumented uncheck span fell from 29.7 to 8.6 ms for completion,
+and from 29.8 to 10.6 ms for manual errors. The latter call in each pair
+already had an unchecked box and dispatched no change event.
+
+Before uncheck, completion opened 14 execution, 14 analysis, 14 language
+and 104 compiler-thread workers in each arm. The two manual pages each
+opened one of each top-level kind and eight compiler threads. During the
+entire completion selection CDP observed 206 stock versus 191 stored-off
+dedicated worker starts. The difference arose after uncheck in language
+and compiler-thread workers. Completion posted zero backend program
+requests throughout. CDP recorded every target's destruction by context
+teardown, including all 60 starts in each arm of the manual selection.
+On each manual page three explicit clicks submitted nine backend requests
+and the UI issued five execute permits. The type mismatch failed on all
+three backends before entry. Graph and LLVM reported division by zero,
+one pending run received cancel after an edit, and all three backends
+returned `1\n` for the corrected program.
+
+All runs passed without retries or skips. Each completion command covered
+the supplier's 18 profile/scenario rows in 14 registrations, including the
+held stale reply. Sixteen independent stock-control registrations passed
+on desktop and Pixel 7, including the script watcher's real closure edits
+and refusal, default auto-on execution, persisted preference, LLVM warm
+reuse, interaction timing, temporal callbacks and the graphics readback.
+The packet contains the worker messages, per-target lifecycle records,
+stock watcher assertions, uninstrumented reports and raw time/RSS samples.
+
+**Decision.** Keep the ordinary manual test setups. Stored-off won two of
+four completion pairs, and the independent manual selection saved 15 ms on
+average. No unrelated guest execution ran during setup. LLVM warming is a
+separate startup action. The checked-in change records the experiment in
+the journal. The experiment covered these Linux browser selections only.
