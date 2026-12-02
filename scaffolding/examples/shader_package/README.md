@@ -429,3 +429,36 @@ The runner binds the accepted zero-stream pipeline for the draw. For a
 sealed browser receipt, add its directory as the final argument to
 `color/check_native.mjs reference.wasm CAPTURES BROWSER_RECEIPT`. This
 also checks the browser's two mapped textures and logical opaque pixels.
+
+### Run the perspective stages embedded in a Wasm guest
+
+On Linux x86-64 with GNU Make 4.3+, clang/lld and LLVM 19.1.7, run these
+commands from the repository root. The pinned selector-capable SDK keeps its
+resources beside the executable. Set `SYSROOT` for an extracted Linux sysroot.
+
+```sh
+root=$PWD
+mkdir -p build/resident_graphics && cd build/resident_graphics
+archive="$root/distributions/tower-linux-x64-0323b8ae.tar.gz"
+echo "adbcc68cc67e7994a4b2088005bc707691192b4efbc489cae4b3e24211b64269  $archive" | sha256sum -c -
+tar xf "$archive" && (cd tower-linux-x64 && sha256sum -c SHA256SUMS)
+make -f "$root/scaffolding/examples/shader_package/static/Makefile" CC=clang
+python3 -m http.server 8000 --bind 127.0.0.1 --directory site
+```
+
+Open `http://127.0.0.1:8000/` in a WebGPU browser. The build resolves
+the [three selectors](static/select.tower) against the ordinary Tower graphics
+sources. Each stage depfile includes its imported sources and provider.
+The [packager](static/embed.tower) reconstructs the canonical perspective
+receipt from the requested export, checked bytes and graphics layout. Only a
+complete receipt match produces the typed input module. Its code span excludes
+the literal terminator. The [guest](static/app.tower) borrows the three stages
+after module initialization and retains their storage across replacement.
+
+The page requests the application Wasm and its WebGPU bridge. The guest
+submits four 64×32 RGBA8 frames on one device. It draws the original and
+0.75-scale fragment, draws with the edited pipeline again after device
+rejection of a truncated fragment, then installs the original and draws
+the restored frame. The page displays the final bitmap after queue completion.
+The shader products, their receipts and the guest LLVM IR remain in the
+private build directory. Serve only its `site` subdirectory.

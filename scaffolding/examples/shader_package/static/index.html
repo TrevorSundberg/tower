@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Resident Tower graphics stages</title>
+<link rel="icon" href="data:,">
+<canvas></canvas>
+<p role="status">Loading Tower guest…</p>
+<script type="module">
+import {openGraphics} from './graphics-imports.mjs';
+
+async function render() {
+  const response = await fetch('./resident.wasm');
+  if (!response.ok) throw Error('resident.wasm HTTP ' + response.status);
+  const program = await response.arrayBuffer();
+  const gpu = await openGraphics([]);
+  let guest, frame, completed = false;
+  const context = {memory:() => new Uint8Array(guest.memory.buffer)};
+  const string = ptr => {
+    const bytes = context.memory();
+    return new TextDecoder().decode(bytes.subarray(ptr, bytes.indexOf(0, ptr)));
+  };
+  try {
+    const env = {};
+    for (const [name, method] of Object.entries(gpu.imports))
+      env[name] = method.wasm ?? ((...args) => method(context, ...args));
+    const {instance} = await WebAssembly.instantiate(program, {env, tower:{trap(ptr, offset) {
+      throw Error(string(ptr) + ' at byte ' + (offset >>> 0));
+    }}});
+    guest = instance.exports;
+    guest.tower_main();
+    try {
+      const deadline = performance.now() + 15000;
+      while (!guest.resident_tick(true)) {
+        if (performance.now() > deadline) throw Error('WebGPU pipeline request timed out');
+        await new Promise(resolve => setTimeout(resolve, 0));
+      }
+      completed = true;
+    } finally { guest.resident_close(); }
+  } finally { frame = await gpu.finish(completed); }
+  if (!frame?.bitmap) throw Error('Missing restored frame');
+  const canvas = document.querySelector('canvas');
+  try {
+    canvas.width = frame.bitmap.width;
+    canvas.height = frame.bitmap.height;
+    canvas.getContext('bitmaprenderer').transferFromImageBitmap(frame.bitmap);
+  } finally { frame.bitmap.close(); }
+  return frame.summary;
+}
+
+const status = document.querySelector('[role=status]');
+try {
+  status.textContent = await render();
+  status.dataset.result = 'complete';
+} catch (error) {
+  status.textContent = error.stack || String(error);
+  status.dataset.result = 'failed';
+}
+</script>
+</html>

@@ -186542,3 +186542,78 @@ Wasm LLVM multiply/subtract and constrained x64 GNU multiply/subtract. The
 14-test result and performance samples above came from the worker. Adding
 the verified archive to the SDK distribution has no effect on the compiler
 or the Playground. Jenkins status belongs to the PR for the integrated tree.
+### Build-selected resident WebGPU perspective stages
+
+Host 4 assignment `8fe04260-4453-40a0-a1f8-af26e60db147` started at
+`d50355bed7ea0686f446a2bcf8e2e59f40221860`, also the upstream main at
+checkout. Producer packet `ff180408` SHA-256
+`179163cee617cfa85bb114853a1fc0aaae5ec76b39fbac214dee50d6c3b13179`
+provided the checked selectors. Packet `196b7d97` SHA-256
+`9fe86f8393530fcb4796d8e3fe2dec870093cca9e154152120df02f52984d885`
+provided the retained guest, observer and independent frame references.
+The [build and launch commands](../scaffolding/examples/shader_package/README.md#run-the-perspective-stages-embedded-in-a-wasm-guest)
+use the SDK published at `d2fede7b`, built from `0323b8ae`.
+
+The first integrated run trapped before shader creation. Its LLVM IR showed
+the application copying descriptors before their module initializers ran.
+The application root now imports the three generated modules before borrowing
+their descriptors. Instance-lifetime literals retain their original contents.
+The upload regression continues to poison and release the allocations it owns.
+
+Chromium 159.0.8154.6 on host 4 selected the non-fallback NVIDIA GeForce RTX
+3070 (10de:2484), ANGLE Vulkan 1.4.351, driver 615.71.9.0, kernel driver
+615.71.09. The device created the original, edited and restored pipelines.
+It rejected the one-byte fragment at line 1, column 2. Render passes bound
+pipeline identities 8, 16, 16 and 31. Four queue submissions completed.
+All four full 8,192-byte captures matched in order: original
+`c621b24236234dcfdc2edc82d40b107ad6b60cace7b3491d085113b98788f23d`,
+edited `39431a20defe4e82485544e3a593aa4a3b2077ea3b613c8a942aea57b8363810`,
+edited again and original again. The network trace contained only the page,
+two bridge modules and Wasm. The existing asset-name API remains available.
+
+**Verification at `30bbf84e27c393109dc0f363b999967112902941`.** Dumping
+the linked DATA section with LLVM 19.1.7 `llvm-objcopy --dump-section DATA=data.bin`
+and comparing the full spans with `cmp -n` found each product once.
+
+| Product | DATA offset | Bytes | SHA-256 |
+| --- | ---: | ---: | --- |
+| Vertex | 90 | 516 | `b31f59f4ceb2839d59506b40b34e30190cb45e19bafd934e9a3e9a4a7f233928` |
+| Original fragment | 628 | 101 | `d47e92985235193a828d473f32bbc431473ff6f0f7a03233d89a42bfaba5cda1` |
+| Edited fragment | 752 | 155 | `3b5fc4346ceba9a36499a62520bd64f5bed4840e16f421868b8087cda2287c2b` |
+
+All three products and receipts matched the selector packet. The guest
+depfile excludes the producer modules and selectors. The raw guest IR has
+no definition of a shader export or selector. The final Wasm is 13,677
+bytes, SHA-256 `0baf938290f89b9d022ab44c60341a656251508239a038ef56543c9fcb6714b5`.
+Changing the imported `pixel` body to multiply by 0.75 rebuilt the Wasm to
+`8b22717104984220574c963695153c00ee47c0ec5c3fb1829864ca4cb94d4f48`.
+Restoring the source recovered the original receipt and Wasm byte for byte.
+GNU Make reported clean after each rebuild. An initial build-rule dry run
+matched an unrelated source filename; generated targets are now explicit.
+
+`bash proof/check.sh qualified` in the assignment packet checks every
+capture and the full request/response inventory. It also checks module text
+and entries, pipeline and pass receivers, command buffers, submits, completion
+notifications and buffer destruction on this device. The revised upload-based
+fixture passed its delayed completion/poison regression, and its asset-name
+draws matched both reference frames on this GPU. The Node command
+`node --test playground/tests/{shader-grid,webgpu-resident-handles}.test.mjs`
+passed four tests. Native ASan with leak detection and LLVM bounds
+instrumentation exercised the packager with all three valid receipts and
+four refusals (changed bytes, export, interface, swapped receipt). The
+native run covers the single-threaded host packager. Source-level UBSan and
+instrumentation of the Wasm/Dawn execution were unavailable in this setup.
+
+**Matched two-frame cost.** Host 4, Core i7-11700KF, 16 logical CPUs,
+7.68-CPU cgroup quota, RTX 3070. Both host timing locks held, one page and
+device at a time on a warm Chromium process, HTTP cache disabled. One warmup
+and six scored runs per arm, alternating order. Both arms used the same
+bridge, observer, two accepted async requests and full frame comparisons.
+The parent guest received three payloads from the host. The embedded guest
+received only the Wasm. Median navigation-to-finish was 97.70 / 98.85 ms
+(parent / embedded), guest-ready-to-finish 17.0 / 20.3 ms, renderer thread
+CPU 15.57 / 14.77 ms and renderer process CPU 25 / 30 ms. Median sampled
+peak browser-tree RSS was 2,781,876 / 2,781,658 KiB, including shared pages
+and retained processes. Both guests used 4,259,840 bytes of linear memory.
+These short end-to-end samples include queue waits and observation. They
+provide no GPU kernel timing or multi-device scaling measurement.
