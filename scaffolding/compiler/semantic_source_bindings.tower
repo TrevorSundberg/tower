@@ -148,8 +148,25 @@ fn sem_source_scan(c: SemanticContext*, job: SemanticKnownWork*, node: void*, de
             }
         }
     }
-    for(var i: usize = 0; i < sem_child_count(node); i++) {
-        sem_source_scan(c, job, sem_child(node, i), depth + 1);
+    // A comma list grows to the left. Walk that prefix at the list's depth,
+    // then visit every remaining child in order, including extension syntax.
+    // Containment parents are stable for the duration of this read-only scan.
+    var entry = node;
+    if sem_is(node, "TowerComma") {
+        loop {
+            var left = sem_member(entry, "left");
+            if left == null || left != sem_child(entry, 0) || !sem_is(left, "TowerComma") { break; }
+            entry = left;
+        }
+    }
+    var first: usize = 0;
+    loop {
+        for(var i = first; i < sem_child_count(entry); i++) {
+            sem_source_scan(c, job, sem_child(entry, i), depth + 1);
+        }
+        if entry == node || !sem_ok(c) { return; }
+        entry = sem_parent(entry);
+        first = 1;
     }
 }
 

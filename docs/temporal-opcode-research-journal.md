@@ -181181,3 +181181,147 @@ Each integrated run recorded all ten direct-worker probes. Per device these cove
 Every run passed all selected cases with zero skips or retries. The first pair differed by 0.019 s, prompting the reverse pair. Mean suite wall increased from 105.848 to 106.615 s (+0.768 s, +0.73%). This difference is within the observed integrated run-to-run spread. Both arms allowed two Playwright workers. The single desktop file group in the control actually used one, while the split used two concurrently. Mean user + system CPU rose from 372.735 to 627.500 s (+68.4%) and mean sampled family peak RSS from 4,079,882 to 6,541,878 KiB (+60.3%). Summing RSS across the process tree every half second can count shared pages twice. The integration qualifies the missing mobile coverage at a measured resource cost. This experiment provides no end-to-end build speedup measurement. It changed test selection only, so compiler sanitizers and binary allocation measurements do not exercise the change.
 
 The manager's assigned publisher can request an exact-head Jenkins gate for the resolved config. The two original PR heads had pending Jenkins statuses at the time of this comparison. Neither contained the combined filters and Git reported a content conflict when merging them. The local acceptance evidence and raw registrations accompany this assignment's packet.
+### Imported array bounds and the source binding scan
+
+On Linux host 2, the ordinary compiler built from `d50355bed7ea0686f446a2bcf8e2e59f40221860`
+reproduced the two-module case recorded at `4d3598c754b3f865f82474572fcd630f123cbb0c`.
+The Wasm LLVM emission accepted 768 literal elements and rejected 1,024 at
+`size_source.tower:2:1`. A temporary Tower probe at the first incomplete scan
+and the capture consumer found a `TowerComma` at depth 1,025, starting at
+byte 91 and spanning 14 bytes of the 1,024-element input. Its parent and
+grandparent were both comma nodes. The 2,048-element case first truncated
+at the same depth and start, with a 3,086-byte span. For both, the source
+binding and initializer for `Bytes` existed, but the published immutable
+flag was false. For 768 elements the consumer received the flag set.
+
+The source-binding worker now follows an immediate first child named `left`
+while both nodes are `TowerComma`. It scans the innermost entry, then climbs
+the containment parents, visiting each remaining child in order. Every other
+child enters the ordinary lexical/effect scan at the next depth. The parser
+tree stays live and structurally frozen while the job owns its private scope,
+candidate and mutation lists. The traversal adds no allocation and holds no
+shared token scratch across an operand. The coordinator still joins all jobs
+before publishing the immutable flags.
+
+The ordinary Linux x64 build from the checked-in pin and a separately built
+work-test compiler emitted identical optimized Wasm LLVM for the original
+768, 1,024 and 2,048 cases at one and four workers. An exported function
+returning `sizeof(Hex)` returned constants 65, 67 and 65 as the same
+`size_source.tower` changed from 32 to 33 and back across fresh invocations.
+The new Tower regression in `staging-extents` executes the imported extent
+and last array element, compares canonical output and rejects a final
+`Bytes++`. Independent CLI cases compared exact diagnostics with the baseline
+for a runtime parameter, mutation, address escape, a late mutation or escape,
+550 nested parentheses and an unsupported statement. A custom comma production
+contained a `CoreAddress` sibling outside the operand list. Taking the address
+of another binding preserved extent 65. Taking the address of `Bytes` failed
+at the imported declaration. The runtime parameter failed at its own location.
+
+`tower-lr-work-tests scaffolding type-smoke`, `staging-extents` and six
+source-proof admission modes passed. AddressSanitizer with leak detection
+and ThreadSanitizer each completed the expanded `staging-extents` suite.
+Both maps located the allocator in `tower-compiler-host.o` and worker entry
+in `tower_work_host.o`. The changed function contains the corresponding
+instrumentation and both runs observed four simultaneous semantic workers
+in the suite's overlap control. The build offers address and thread modes.
+
+Host 2 used an Intel Core Ultra 9 285K, Linux x86-64 and LLVM 19. Matched
+default Release builds used pin `022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`.
+Each fresh process ran on CPUs 0–3 with both host timing locks held. The
+workload emitted optimized LLVM for wasm32-unknown-unknown with the checked
+Foundation and exported extent, alternating compiler order. Each cell gives
+the median of six warm-filesystem samples after one warm-up. Process wall
+and CPU are seconds, RSS is peak KiB. Driver total is milliseconds.
+
+| Entries | Jobs | Baseline → candidate driver total | Process wall | Process CPU | Peak RSS |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 16 | 1 | 123.65 → 124.64 | .145 → .150 | .140 → .140 | 86,434 → 86,328 |
+| 16 | 4 | 171.42 → 175.16 | .195 → .200 | .190 → .200 | 90,368 → 87,768 |
+| 768 | 1 | 145.46 → 145.54 | .170 → .170 | .165 → .160 | 90,064 → 89,926 |
+| 768 | 4 | 193.27 → 195.91 | .215 → .215 | .215 → .210 | 92,890 → 93,196 |
+| 1,024 | 1 | 121.93 → 157.27 | .140 → .180 | .140 → .170 | 80,224 → 93,652 |
+| 1,024 | 4 | 168.73 → 210.33 | .170 → .230 | .175 → .230 | 84,846 → 96,956 |
+| 2,048 | 1 | 123.20 → 232.06 | .150 → .250 | .140 → .250 | 80,354 → 109,638 |
+| 2,048 | 4 | 170.84 → 281.55 | .190 → .305 | .190 → .300 | 84,836 → 112,890 |
+
+For 1,024 and 2,048 the baseline timings end at the diagnostic. Only the
+candidate finished lowering and emission. All successful timing trials
+emitted identical LLVM. The smaller workloads showed no four-worker speedup.
+These are whole-process measurements. The test does not establish a maximum
+initializer length or retained-session edit behavior.
+
+Assignment `f93c2b89-e163-4770-984a-b6eeff513569` retains inputs, binaries,
+probe patch, build logs, command drivers, per-run output, measurements and
+maps. The first probe misplaced an extern before imports. The first test
+build lacked the backend-test CMake option, and importing the stress generator
+pulled a duplicate bytes implementation into the test executable. Moving the
+probe extern, enabling the supported target and reusing the test's formatter
+resolved these issues. The fresh default CLI differs from the work-test CLI
+in parser/test objects. Their changed semantics object is byte-identical.
+Successor qualification and pin adoption remain with the release owners.
+
+### Shader-package byte arrays and combined staging-extents regression
+
+Assignment `513f9b36-b5dd-548b-ae99-12e6dd85361a`, Linux host 4. The
+two-file reduction in `4d3598c7` isolates an imported size. Its parent
+`d50355bed` also records Draw's separate observation with a shader package
+and an enum. The producer archive from `f93c2b89` matched the coordinator's
+SHA-256, its five required members and all 1,109 internal checksums. The
+sealed Release drivers were built from `d50355bed` and `038753977`.
+Their SHA-256 values are `0ae8944372a711c8d50e73e54fe35a2cd579eb2ab9e8e3af1134bc25540e30cf`
+and `7debd9a079abca1bc7fb8f6363c8e58cb8a4dec900fe4712cd3754730f53f62a`.
+Each ran next to its matching share tree with the same explicit
+`038753977:scaffolding/foundation.tower`.
+
+Draw's exact numeric source was unavailable in the supplied evidence and
+local Draw checkout. The equivalent consumer takes decimal bytes from the
+frozen `scaffolding/examples/playground_indirect/draw.wgsl` (Git blob
+`d0d9d1cca5a82cf73c2822acdb0cf30402296238`), repeating or truncating
+its 1,376 bytes to each count. Only the byte spans matter to this compiler
+test. It imports `library.graphics.shader_package`, declares a module-scope
+`u8[N]` initializer and exports an indexed byte read, the real
+`ShaderArtifact.BrowserWgsl` and `sizeof(ShaderHex)`. The package defines
+that type from the ordinary imported `Sha256DigestBytes * 2 + 1`. Depfiles
+record the resolved modules. The plain control removes the package and
+the two exports that use it. A separate negative input uses a parameter as
+the bound of a local byte array.
+
+Seven inputs at two driver revisions and two worker counts gave 28 CLI
+invocations. All 20 successful outputs were compiled with LLVM 19
+`llc` and `wasm-ld`. Node called `tower_main` and read every element
+through the exported accessor. Each readback matched the independent WGSL
+byte span. Every successful package returned enum value 1 and extent 65.
+For every successful same-input pair, the complete optimized IR matched.
+Both compilers accepted all three plain sizes. The baseline rejected the
+two larger package inputs in frontend capture checking at
+`library/sha256.tower:9:1`, the declaration of `Sha256DigestBytes`.
+Both drivers rejected the runtime control at `runtime.tower:2:19` in both
+widths of the worker pool. All eight refusals exited 1 with
+`Compile-time expression cannot capture runtime storage: binding is mutable, escaped or lacks an initializer`.
+
+| Package bytes | Baseline wall s, 1 / 4 jobs | Successor wall s, 1 / 4 jobs | Successor peak KiB, 1 / 4 jobs |
+| ---: | ---: | ---: | ---: |
+| 256 | 0.22 / 0.24 | 0.23 / 0.24 | 99,804 / 105,280 |
+| 1,024 | 0.18 / 0.21 to diagnostic | 0.32 / 0.34 | 113,684 / 118,088 |
+| 8,192 | 0.21 / 0.23 to diagnostic | 3.34 / 3.38 | 286,436 / 290,892 |
+
+One fresh process per cell on an Intel Core i7-11700KF, Linux x64, affinity
+0–3, both timing locks held, sequential runs, ordinary filesystem cache.
+The command used `--target wasm32-unknown-unknown --emit llvm-optimized
+--jobs N --foundation PATH --timings --depfile PATH -o PATH`. The packet
+contains the commands, fixtures, first logs, readbacks, IR, hashes and
+per-process wall, user, system and peak RSS measurements.
+
+A distinct native run used the supported `tower-lr-work-tests` target at
+the scanner revision with only the supplied test-module patch. The resulting
+Git blob was `c81c9560705b3380b3e2aebf16a0248896041236`. The selector
+ran the 64-bit first-element address escape and 32-bit last-element
+mutation together with their positive controls and existing checks.
+`tower-lr-work-tests scaffolding staging-extents` exited 0 in 6.26 s,
+6.49 s CPU, 92,840 KiB peak RSS. The overlap observers reported peaks 1/4
+on both target widths. The linked semantics object matched the producer's
+successor hash. The first four-job build stopped at the separate
+semantic-receipt-checks object without a compiler diagnostic. A one-job
+retry with a 64 MiB stack completed using the same build tree. The cause
+of the first build failure is undetermined. PR 9 retains the separate
+sanitizer and two-build qualification at the scanner revision.
