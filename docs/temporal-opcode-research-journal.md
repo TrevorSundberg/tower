@@ -180839,3 +180839,16 @@ Draw peer receipt `901a1cb6-85b8-4109-aba4-6a459f6910c6` pins its fixture public
 Rendering independently checked the retained SDK against its manifest. The driver is `e89efa2286a4df0f202fd87c63caa359e3654e859c46f4c535b7fd3371ebe92f` and the Wasm runtime IR is `b7d8c86a09141a7de02631cf8be60bcca424151efea9f3e3e03efbb05d610370`. Tower's source copy of `scaffolding/foundation.tower` at `971ddae82ad26db14478822fa16ba48fc04963ea` hashes to `e0caac02144c79f1e255160fd6eae8d0219218ea15967e5cd7730dc6ea2c96a5`. [Pinned driver distribution](https://github.com/TrevorSundberg/tower/blob/e68f93bb1797770b5dd7564858a183fe402e6185/distributions/tower-linux-x64-87ea23e1.tar.gz)
 
 Draw reports 16 unchanged requests, 259 first-reusable selections and 61 oldest selections. These account for all 336 cases, and Draw reports that every slot was selected. Draw also generated raw little-endian GPU inputs from the unmodified oracle. The unchanged source and oracle are the two files intended for the fixture PR. Rendering still received HTTP 404 for both file paths at the original Draw commit. On publication, job `0dd9ea76-5d67-54f6-9381-7e3a6e1bdc41` can verify the source and oracle hashes, replay the CPU cases, and use matching inputs for backend comparisons. Rendering has not yet reproduced the application Wasm or the 336 outputs.
+
+#### Observable stores in Draw ALLOCATE
+
+Draw peer receipt `d9eb4c33-9eff-4216-ab37-7e20247ebebd` supplies a store-order reference for the existing two-resource compiler assignment `0dd9ea76-5d67-54f6-9381-7e3a6e1bdc41`. Draw inspected its stock native stage `4c5f2f66` and independently recompiled the ordinary and compact shipping WGSL. All three paths gave the following contract for writes to the external control buffer.
+
+| Generation comparison | Expected ordered logical word indices | Expected compact byte offsets |
+| --- | --- | --- |
+| Equal | `[]` | `[]` |
+| Changed | `[124, 123]` (generation, then selected slot) | `[126626752, 126626748]` |
+
+Draw's store checks detected both an injected same-value store and an inverted branch in each layout. All six SPIR-V modules passed `spirv-val`. On the Windows Intel 8086:7d67 station, driver 32.0.101.9175, Draw also found the branch in Dawn's stock DXIL. Its separate diagnostic traces gave `[]` and `[124,123]`. The same-value control on the unchanged path gave `[124]` while preserving every final byte.
+
+For the candidate compiler, preserve the final-buffer and guard comparisons and check the reachable external stores and their order on each branch. An unchanged-case trace of `[124]` fails even when the resulting bytes match. Use the existing stock evidence from Draw. Candidate output and store verification remain pending. Draw retains the game integration and ordinary/compact device comparison. This journal entry records Draw's result and makes no runtime change.
