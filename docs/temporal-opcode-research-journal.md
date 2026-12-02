@@ -180872,3 +180872,157 @@ own Wasm histories. Run the automatic controls with Playwright selection
 `stdout-edits.spec.mjs --workers=1`. The two-input regression in PR 83
 currently has head c678c102. Its source-trace optimization and the changed
 range assertions merge cleanly in Git.
+
+### Stock Temporal Base64 after deleting the selected suffix with Backspace
+
+On December 2, host 2 checked assignment `0832528a-1b89-46dd-9b4f-02c2580a37b2` at `d50355bed7ea0686f446a2bcf8e2e59f40221860`. The existing source-trace regression now deletes the selection [3,7) from `catdoge` with one Backspace while auto-execute is on and the trace selector is off. Its subsequent manual request still checks individual invocations. The test blob matches the supplied patch (`0a49d1c4b24db29e57b8099eb3561462f46f25fb`).
+
+The custom domain served `80015c29c20bd3e6584ac7f3d31cfd93ba44ae14` before and after capture. Its recorded Jenkins archive digest was `a758624142b7ece10bbcf4d5d1b41ab04decbc07d0cec190e70d1923da341045`. GETs of the catalog, UI, execution worker and four compiler images matched the served manifest. Fresh contexts opened the default project, selected stock Temporal Base64 and changed stdin to `catdoge`. The restored controls reloaded the saved project and stdin from browser storage before deleting the same selection. All eight desktop/Pixel 7, bundled/standard, fresh/restored deletions finished with `Y2F0` in each panel. The Graph worker recorded read, EOF and write invocations, including write 16 over [0,4). All call sites were null, the projected trace had zero rows, and the three panes had zero marks. The browser recorded only GET requests. [Hosted receipt](https://tower-lang.org/kinmen-build.json)
+
+The loopback fixture used the 186 verified assets from Pages `9cdf1b716b9e6d0ca683aea7b6ee2140a9428d84` as its base, then bundled the JS entry points from `d50355bed` with the repository's esbuild settings and worker stamp. The portable and threaded reactors came from `01a73896daea62051e6b90579cb38c84e3f97dee`, SHA-256 `cbdb906b7ee3f58302fdf7f89afdc59cd848fddc2b25fb8ea4b4bff185986ea6` and `a0dddf807caeec6799dd4dd2098ee051eb1c87eff1400bc4f7e530b4a49ee69b`. The served file inventory hashes to `23eded5a148d0ee04a63fc58fa12008412d99d8936eed2500acd4c0b014ec741`. Both sites opened the same 1,636-byte main.tower (SHA-256 `2e33d65f05510a2af833de8421711449524e1b90d9b0181fb17e181f8df7ffa1`).
+
+Across the eight fixture captures, the fresh request/trace revision was 13 and the restored revision was 7. Each contained 18 invocations and 115 rows with zero omissions. Driver 1 called read helpers 2 and 17, enclosing platform reads 3 and 18. Their `n == 0` branches were false then true. The aggregate source showed two reads at [788,834) and two foreign reads at [1167,1216). Encoder 4 retained the cat group, bound the alphabet and skipped the arithmetic. Write helper 15 at [917,966) called platform write 16 at [1483,1532). Each write site counted once. Graph marked precisely its four output bytes, tied to invocation 16. Fast and LLVM also displayed `Y2F0` and supplied zero marks. All three streams recorded zero entries, one reuse and four replayed stores. The surviving text is identical to the previous output prefix. No panel emitted text-difference ranges. The prior manual-Execute receipt `48354f91`, as recorded above, agreed on the output, retained group and Graph write. These captures add the stock keyboard event and the restored-workspace path.
+
+Eight Playwright source-trace cases passed with one worker, zero skips, retries or failures in 67.062 s. Run from playground with the fixture URL in `TOWER_TEST_URL`: `node node_modules/@playwright/test/cli.js test '/source-trace\.spec\.mjs$' --workers=1 --retries=0`. Host 2 used an Intel Core Ultra 9 285K, Node 24.22.3 and Chromium 159.0.8154.6. The host packet includes screenshots, input events, unfiltered worker traces, CodeMirror decorations, source, output receipts and Playwright results. Only the browser regression and this journal changed. The suite duration describes the functional check. Compiler profiling and native instrumentation do not apply to this test change.
+
+### A late Graph reply after a stock Base64 Backspace
+
+Assignment `b63cba9d-7b18-4b6c-b0de-8a27d06ed299` qualified the execution-worker callback on public main `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90`. Its first check compares the request owner with the current execution ID and the event ID with the request ID. The Graph worker publishes the nonempty recorded platform writes in `stream.outputCalls`. The output pane uses those calls. The optional writer ABI's `stream.outputs` has a different consumer. The earlier proposed field migration does not apply here.
+
+The supplied regression from `e0eeea1b` covers a terminal returning through the retirement handler during input settlement and an older callback surviving worker replacement. The new [browser regression](../playground/tests/browser/base64-late-reply.spec.mjs) exercises both lifetimes with automatic execution on and the trace selector off. It saves the real terminal and its original handler before the deletion. After the newer three replies and idle publication it releases the terminal to that handler and compares the complete editor decorations and three stdout panes. Separate observations keep the raw calls, rows, worker identities, delivery order and trusted input events.
+
+The archive from `0832528a` verified at SHA-256 `147ce1f7f42175f8f8e53093ba81370e9265017097c992eb020daee1cd36de69`. Rechecking its files recovered all sixteen ordinary captures and eight passing Playwright cases. The matched fixture used the original reactors from Pages `9cdf1b716b9e6d0ca683aea7b6ee2140a9428d84` and the producer's JS rebundle recipe. All 186 archived asset checks and all 188 resulting served-file hashes passed.
+
+On host 2 (Linux x86-64, Intel Core Ultra 9 285K, Chromium 159.0.8154.6) the focused spec ran with one Playwright worker and zero retries. Desktop and Pixel 7 emulation each passed with the bundled and standard reactors. In all four, one trusted Backspace selected over bytes 3–7 of `catdoge` produced `cat`. The settled worker returned revision 13 with two real reads, data then EOF, retained the encoder arithmetic and replayed four stores. Graph marked invocation 16's sole write at [0,4) for `Y2F0`. Fast and Wasm displayed the same four characters plainly. All 115 rows, 18 calls, 71 decorations and pane receipts agreed with the eight original matched fixture captures after accounting for request IDs and session-local node IDs. The replacement-worker cat entered its encoder once. The final deletion to empty recorded only the EOF read and zero writes. All twelve before/after comparisons held. All browser contexts drained their workers. This regression changes test code only. It supplies correctness observations without a runtime performance comparison.
+
+On a disposable loopback copy, removing only the current-owner comparison let the old revision 11 callback overwrite the published revision 13 Graph pane. The same assertion failed. Graph changed from 71 to 113 decorations and restored three writes and `Y2F0ZG9nZQ==`, while Fast and Wasm retained `Y2F0`. This replicates the sensitivity check on the current fixture. The historical late-reply raw packet was outside the assigned manifest. Its four original cases are attested by the earlier manager review.
+
+The custom-domain receipt before and after the single stock desktop Backspace identified `c42c6cf4` and Jenkins archive SHA-256 `93b341039b3f701c9e3acb82ffd7f37b17d5b8277ddc7fd8f5b05696e74731d2`. Both `bf85cfeec` and `a747891a3` are ancestors. The [successful publication](https://github.com/TrevorSundberg/tower/actions/runs/46837766514) selected the verified Jenkins archive for that exact main revision and deployed it. Direct Jenkins receipt and build-detail requests returned HTTP 401 on host 2. The hosted gesture, source, complete trace including node IDs, marks and panes matched the producer's desktop bundled fixture. The previous hosted capture on `80015c29` had no source rows or Graph stdout marks. Assignment evidence contains both comparisons and the raw browser replies. PR 30 retains the ordinary Backspace coverage.
+
+### Elapsed time for the two Base64 source-trace browser specs
+
+Assignment `1ede4a50-ef2e-478a-b302-b72b772c055e` used published
+`c42c6cf4` and the manager's control tree
+`7e11bff8adc03d5d3e97768883afef0dfdbe8509`. [PR 30](https://github.com/TrevorSundberg/tower/pull/30)
+supplies the stock Backspace test at `2f4f8d60` and
+[PR 57](https://github.com/TrevorSundberg/tower/pull/57) supplies the
+delayed-reply test at `9790905c`. Both were open at measurement. This
+incremental test change applies to main independently. Reproducing the
+twelve-case measurement requires both prerequisites. The prior matrix's
+81.999 s summed eight overlapping cases. PR 57's 20.539 s measured four
+different cases at one worker.
+
+A desktop bundled action trace found 42 scroll dispatches inside
+`expectMarkAt`, 42 DOM evaluations after those dispatches and 40 more
+scroll dispatches for the four conditions. Selecting an invocation paints
+its CodeMirror decorations synchronously. The test now reads all the
+ranges once per selected encoder and checks each condition's text, UTF-8
+range and taken/untaken count. The multibyte edit still scrolls and checks
+all four rendered conditions. Aggregate, leaf, data/EOF and automatic
+Backspace checks still inspect the ordinary UI. The bracketed edit reads
+the picker values together and selects each one. The revision wait observes
+the same increasing number in the page. The two action profiles recorded
+300 to 251 Playwright API steps in the ordinary case and 129 to 102 in
+the bracketed case, with all 38 and 21 select-option actions respectively.
+Cold setup, retained edits and restored-session qualification remain distinct.
+
+Host 11 ran Node 24.22.3, Playwright 1.65.1 and headless Chromium 159 on
+Linux x86-64, Intel Xeon E5-2676 v3, affinity 0–23, CPU quota 11.52.
+From playground the timed command was
+`node node_modules/@playwright/test/cli.js test '/source-trace\.spec\.mjs$' '/base64-late-reply\.spec\.mjs$' --workers=2 --retries=0 --reporter=json`
+with separate output and empty transform-cache directories, fresh browser
+contexts and the same hash-warmed loopback site. All 186 archived Pages
+inputs verified. After the supplied rebundle, all executable assets matched
+the PR 57 inventory. The one different file was the app source map, which
+matched the earlier matrix map. Both arms verified the same 188 files
+before every invocation (inventory SHA-256
+`d27fccddac843f9d7e98571c98c31c5a25d216ced8a10d20a6d4e1e41e07df05`).
+The first launch failed for missing Chromium shared libraries. The matched
+runs used the existing host runtime.
+
+| Order within pair | Control elapsed / CPU (s) | Candidate elapsed / CPU (s) | Largest waited process RSS, control / candidate (KiB) |
+| --- | ---: | ---: | ---: |
+| Control then candidate | 119.439 / 161.265 | 113.237 / 149.732 | 430732 / 391828 |
+| Candidate then control | 119.785 / 155.407 | 113.990 / 150.351 | 415640 / 437160 |
+
+Mean elapsed fell 5.998 s (5.01%) and mean waited CPU fell 8.294 s
+(5.24%). The reverse pair's sampled process-family peak RSS was
+3,620,932 / 3,580,928 KiB, control / candidate. Each run passed the same
+12 cases with three browser launches, zero retries and empty worker lists
+at teardown. An exploratory version with only the decoration and picker
+changes took 113.114 s. These samples establish the combined spec timing
+on this worker. A full Jenkins release has other stages.
+
+The candidate on the composed tree used test blob
+`e4725ee0b740d14d4eeb9292d7721575c8a15a3f`. The bracketed-edit receipts
+and all twelve delayed-release keyboard events and before/after snapshots
+agreed across arms. The latter also matched the supplied PR 57 observations.
+Its original stale-callback control replaced Graph stdout `Y2F0` with
+`Y2F0ZG9nZQ==` and restored three writes. Rechecking the once-only live
+capture recovered 115 rows, 18 calls, 71 source decorations and Graph write
+16. A private fixture shifted each mark's end byte by one. The candidate
+failed at its new range assertion on encoder occurrence 3. No live rerun
+was needed. Compiler and native sanitizer measurements do not apply to
+this browser-test edit.
+
+### Backspace and delayed Graph replies with byte-accurate stdout
+
+Assignment `27007701-7ebc-44da-b1f4-a721d42a14be` integrates the preceding
+PR 30, 57 and 83 observations on PR 101,
+`f21f86058b9982c6c5e008ebd0ca7a1d2f99ec2a`. The earlier observations describe
+the write-highlighting implementation at their respective commits. A write
+now supplies the source invocation and byte interval within which changed
+output bytes can be marked. The surviving prefix after truncation has zero
+changed bytes even though Graph still calls the encoder, reads EOF and writes
+the four bytes of `Y2F0`. The editor, compiler and runtime come from PR 101.
+
+The host 4 red control ran PR 57's original test at `9790905c` against
+the PR 101 loopback. It failed on the first warm deletion. The test expected
+a mark for invocation 16 over `Y2F0` and received an empty mark list.
+The retained host 2 golden capture shows the four-byte mark at that same
+deletion. The candidate capture shows zero and still records the write.
+The ordinary test restores `catdoge` after `catdwge`, then uses the stock
+automatic controls and deletes selection [3,7) with Backspace.
+The delayed test exercises the real warm and retired worker callbacks,
+including deletion to empty, and compares the complete accepted editor
+state before and after releasing the older reply.
+
+Host 4 ran Node 24.22.3, Playwright 1.65.1 and Chromium 159.0.8154.6
+on a Linux i7-11700KF with CPUs 0–15 and a 7.68 CPU quota. The Pages
+`9cdf1b71` base, two PR 101 JavaScript bundles and supplied 8,884-byte
+history Wasm reproduced all 188 entries of the host 2 candidate inventory.
+The first bundle used a symlink to installed dependencies and differed in
+the app source map. Linking the installed package files into a local
+node_modules tree reproduced the reference map. The history module's
+SHA-256 is `88ea4e2e0648b1d0a7b62e95c8ff9aa6b7bb467a2ffe92e0ed12e75313837ba4`.
+
+From playground, invoke `node node_modules/@playwright/test/cli.js test`
+with one of the file regexes below, `--workers=1 --retries=0` and the
+matched local site. Each command started a fresh runner with warm file
+caches under both host timing locks. The initial unanchored filter also
+matched two neighboring specs. That run was interrupted and excluded.
+
+| File selection | Passed | Wall s | User / sys CPU s | Max waited RSS KiB |
+| --- | ---: | ---: | ---: | ---: |
+| `/source-trace\.spec\.mjs$` | 8 | 61.54 | 29.44 / 8.28 | 375024 |
+| `/base64-late-reply\.spec\.mjs$` | 4 | 20.71 | 11.59 / 3.35 | 369692 |
+
+Both selections ran desktop and Pixel 7 emulation in the bundled and
+standard profiles with zero skips or retries. All twelve delayed-release
+trials captured trusted keyboard events and unchanged editor state after
+release. The withheld replies carried real changed-byte ranges. Warm
+truncation had an empty edge list. A new worker had no comparison history.
+The retained host 2 PR 83/101 source-trace run passed eight cases in
+60.938 s, and PR 57 recorded four delayed cases in 20.539 s. The hosts,
+source freezes and assertions differ. PR 83's controlled timing result
+remains the speed comparison. This change adds browser assertions only.
+
+The open-PR inventory identified 30, 57, 83, 86 and 101 as touching these
+test files or the automatic stdout fixture. Three-way Git integration of
+30 conflicts in source-trace and 57 conflicts in base64-late-reply. Neither
+can silently reinstate its old mark assertion after this reconciliation.
+PR 83 contributes no additional tree changes. PR 86 is already an ancestor
+of PR 101. This assignment stacks one test-and-journal commit directly on
+PR 101 and preserves its original runtime commits and qualification. The
+assignment publisher selects a PR by assignment branch and base. The prior
+three test PRs have different assignment branches.
