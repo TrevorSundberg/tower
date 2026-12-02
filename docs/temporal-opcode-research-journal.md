@@ -190679,6 +190679,48 @@ remains open. The direct call shown here is proposed.
 ### Reconciliation of the native Vulkan requests
 
 At main candidate `87ac9fddf2d8c431641e5979969339183a0b3566` the original heads of PRs 38, 65, 67 and 116 are reachable. Reconstructing the merge of PRs 65 and 67 matched the already-landed tree `bfb774f4` in every file including the journal after selecting PR 65's scalar makefile. The combined tree retains PR 67's assembler fixture. PR 38 is a parent of both. PR 116 uses Rendering's `5c65cef9` composition with the current script-partition and stage-emitter signatures. Source checks on this batch covered all seven changed Tower files for merge markers, the shell recipe for syntax and both shader-emitter call sites. The original device receipts identify their own revisions. Full integrated compiler and device validation remains separate.
+
+#### Replaying the eight original PR heads on integrated main
+
+Assignment `733bb25c-51f6-430f-a484-544cf90e1df8`, host 10. At main
+`e13d31983aa465b34ce72abc73058aa7f2a5e4b6`, the eight remote PR heads
+matched the [original-head ledger](evidence/direct_main_20261202.tsv).
+For each row, `git merge-base --is-ancestor` succeeded from the reviewed
+head to its recorded integration and from that integration to main.
+Rendering's `5c65cef9d9c53de98a79ce70dba56b84f176744e` also passed.
+The concurrent fast-forward to `a29ce888e273b891688cb1ff833bce25f6149298`
+changed only this journal.
+
+On Debian x86-64, Ryzen 5 9600X, LLVM 19.1.7, the documented
+`playground/scripts/build_linux_x64.sh` built towerc from the checked-in
+bootstrap with three build lanes. Binary SHA-256 was
+`e55e29705c368c3b195a8553d63a218046979e2f9f219bccd81825632f0c87e8`.
+Each fixture used one compiler job and its own PR's example sources
+extracted by Git, with main's Foundation and provider libraries.
+
+| PRs | Checks on this compiler |
+| --- | --- |
+| 2, 36 | Both original Makefile checks packaged the selected AArch64 object, recovered identical bytes from the x86-64 ELF and archive, and ran the linked caller under QEMU with output 5, 26, −7. The optimized 560-byte object and raw 992-byte object matched the original digests. Only the raw build defined the local helper. The ordinary library kept the sibling export. PR 36's 560-byte section lay wholly in the read-only LOAD and its stripped executable produced the same archive. Combining object selection with an execution profile failed at argument validation. |
+| 38, 65 | The PR 38 standalone scalar module passed Vulkan 1.1 validation and matched the PR 65 application object's section and the device-checked digest `0eca6fd3…`. The PR 65 request control executed both a CPU call and tests of two distinct shader spans. |
+| 67, 94, 111 | Both PR 67 standalone indexed modules passed validation and matched PR 94's emitted sections byte for byte. The PR 111 Wasm guests embedded the device-observed WGSL for both layouts (354 and 353 bytes). Each imported `env.indexed_seed`, exported `scatter_words` and defined the byte accessor internally. Calling the exported CPU function on both inputs in both Wasm instances reproduced all 28 bytes from the native CPU oracle, including the guards. The packets matched the original fenced Vulkan and mapped WebGPU digests. |
+| 116 | The original native color application's object and linked ELF contained the 856-byte vertex followed by the 740-byte fragment. Each standalone stage passed Vulkan 1.1 validation and matched the previously device-checked digest. The artifact-only host IR defined both byte accessors and omitted the two shader bodies. The CPU columns test passed. |
+
+Main's ordered partition replay passed all six stdout and scalar checks
+across two exporter edits, rebinding to an identical sibling and a changed
+input. Both ordinary and recorded scalar callers checked their expectations
+and printed 42. The archived float probe produced identical default and auto
+objects on GNU x86-64 and Wasm32. A first check incorrectly expected the
+explicit hardware mode to equal auto. The corrected check inspected the
+documented constrained, hardware and reference IR operations separately.
+The first native CPU oracle link failed because the relocated libc linker
+script contained an absolute SDK path. Linking the same objects with the
+SDK startup object and libc DSO produced both expected packets.
+
+The assignment packet contains the commands, output, fixture blob IDs, IR,
+objects, packet bytes and checksums. The device observations belong to the
+original revisions. This qualification adds journal evidence only, so there
+is no runtime change to benchmark or sanitize.
+
 ### Checked fragment load from a read-only RGBA16F image
 
 Assignment `1584ae57-916b-4d6b-b92a-5bd3251936a3` on host 12 uses
