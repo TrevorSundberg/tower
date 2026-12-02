@@ -180690,6 +180690,86 @@ The manager verified all 775 file hashes in the matrix packet and all 118 in the
 
 Slot 2 used Node 24.22.3, Linux x64, an Intel Core Ultra 9 285K, a quota of 11.52 CPUs, and the default Node file concurrency. Each whole-suite run used fresh processes with the same release reactors and fixture inputs. Only reactor file pages were deliberately warmed or evicted. One sample per condition. With warm reactor pages, elapsed fell from 238.51 s to 121.14 s, total CPU from 573.23 s to 571.23 s, and sampled family peak RSS rose from 5,187,080 to 6,375,300 KiB. A short Git operation overlapped the warm baseline. With cold reactor pages, elapsed fell from 237.34 s to 145.69 s, CPU rose from 555.24 s to 592.22 s and peak family RSS from 5,453,084 to 6,363,100 KiB. These measurements exclude fixture construction and the rest of the release. Jenkins enables the threaded fixture, so its full-stage elapsed and peak memory still need measurement. All three integrated files passed Node syntax checking and match the returned blobs.
 
+### First indexed semantic edit and verified gzip input on host 4
+
+The Tower distributed compiler manager assigned `536231c6-f088-5712-b4be-16312a63240d`.
+The release browser reports from `5a8891e9` include Playwright's assertion
+wait. After subtracting the unit phase, the two desktop residuals were
+2.879/2.881 s and the Pixel 7 residuals were 3.459/3.491 s. The archive
+and its ten required members passed their receipt checks. We restored the
+186 verified Pages assets from `9cdf1b71`, the 934-file recipe
+`28416f03…`, the delivered generator `b8ef6143…` qualified for
+`74d13d3a`, and the candidate index `492faa0d…`. The pinned host validates
+compressed bytes before inflating them and checks all changed reactors
+before selecting a generation.
+
+A separate measurement bundle timestamped worker receive/post, unit
+boundaries, support loading, the three link calls, module compilation,
+digest and verification. Window, worker and driver used epoch-relative
+performance clocks. Each trial bracketed a page timestamp from the driver.
+A DOM mutation observer recorded the active-generation label at the end of
+the synchronous selection handler. In a desktop control the click reached
+the worker after 31 ms. The units started 583 ms after the click and ran for
+2,958 ms. Prepare/link took 1,726 ms. Loading, checking and inflating
+the eleven distinct support files took 13/375/475 ms for Tower/LLVM/cross.
+Their actual link calls took 29/344/339 ms, including input and output
+copies. Checking the new compiler took 737 ms. Delivery of the result
+took 0.23 ms and activation followed 2.88 ms later. Playwright finished
+its assertions another 345 ms later. The Pixel 7 control spent 575 ms
+before units, 2,919 ms in units, 1,750 ms in prepare/link, 756 ms in
+verification and 348 ms between activation and observation.
+
+After the digest and gzip signature checks, the old asset loader made
+an immutable Blob copy of the compressed bytes and streamed it back to the
+decompressor. The new loader enqueues the same owned byte array in a
+ReadableStream. Each file retains its individual hash check. The normal
+collector produced an index with the new worker stamp and all 25 original
+rows. The timing overlay stayed outside the application source.
+
+Each of 24 timed trials launched a fresh Chromium, opened the compiler
+from the project dropdown, changed XOR to OR, and pressed Rebuild. Host 4
+was an i7-11700KF (8 cores, SMT, 7.68 CPU quota) with a warm filesystem,
+Node 24.22.3 and Chromium 159.0.8154.6. The host timing locks serialized
+trials. One browser ran at a time with four requested compiler workers and
+two actual lanes. Six paired trials per profile used ordinary stamped
+bundles with worker tracing off. Means are in seconds.
+
+| Profile and arm | Click to active | Driver start to observed | Units | Prepare/link | Verify | Whole run wall / family CPU | Max process RSS, mean KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Desktop control | 5.973 | 6.376 | 2.902 | 1.747 | 0.738 | 8.657 / 29.035 | 1,893,475 |
+| Desktop change | 5.879 | 6.374 | 2.931 | 1.648 | 0.743 | 8.635 / 29.127 | 1,884,583 |
+| Pixel 7 emulation control | 5.969 | 6.376 | 2.908 | 1.735 | 0.743 | 8.697 / 29.230 | 1,887,332 |
+| Pixel 7 emulation change | 5.851 | 6.214 | 2.916 | 1.635 | 0.739 | 8.508 / 28.505 | 1,880,721 |
+
+All twelve pairs activated earlier. Desktop post-activation polling
+averaged 376/465 ms, leaving a 2 ms mean difference in the driver result.
+Two mobile candidate observations crossed an earlier assertion poll.
+For the last two pairs per profile, summed process-family RSS sampled
+every 100 ms peaked at 2,768,850/2,756,034 KiB on desktop and
+2,743,532/2,743,130 KiB on mobile (means, shared pages count more than
+once). An initial session-ID sampler missed Chromium descendants that
+opened separate sessions. The corrected samples followed parents up to
+the timing process. GNU time used a Linux subreaper for family CPU and
+single-process peak RSS throughout the 24 timed trials.
+
+Every run verified the index and 23 object responses, compiled interpreter
+and evaluation on separate lanes, made three fresh links and ran changed
+candidate verification. Tower (1,781,775 bytes), LLVM (35,589,656) and
+cross (56,741,301) matched all SHA-256s and sizes from the independent
+serial full build. Both ordinary guest panes printed 7 after activation.
+In a separate failure trial the next candidate changed scalar addition to
+subtraction. Verification reported `Candidate interpreter failed the output
+check`, generation 1 stayed selected and both panes printed 7 again.
+Raw, gzip, empty, mismatched digest and truncated gzip checks also passed.
+This change is confined to the browser's managed byte transport. Native
+sanitizers do not instrument these JavaScript or browser stream operations.
+
+The assignment evidence archive contains original driver and worker traces,
+the two manifests, full oracle, hardware, ordered commands and individual
+CPU/RSS measurements. Reproduction uses `restore.mjs`, `bundles.mjs`, the
+ordinary `collectFirstEdit()`, `final-runs.sh`, and `qa.sh` from that packet.
+The host and browser profiles bound the measured savings.
+
 ### Native Windows readback for the imported indexed compute shader
 
 [Windows tooling run 46747444259](https://github.com/TrevorSundberg/tower/actions/runs/46747444259)
