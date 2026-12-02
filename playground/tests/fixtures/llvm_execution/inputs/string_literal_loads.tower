@@ -1,0 +1,12 @@
+import tower;
+
+export fn ascii_a(): u8 { return *"a"; }
+
+print(ascii_a());
+print(*'ab');
+print(*"\n");
+print(*"'");
+print(*'"');
+print(*"\\");
+print(*"é");
+print(*"");

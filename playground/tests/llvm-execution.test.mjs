@@ -59,6 +59,7 @@ const cases = [
   fixture('more than 256 functions', 'scaffolding/tests/stress/llvm_functions.tower', undefined, true),
   fixture('quoted names preserve bindings'),
   fixture('escaped quoted names'),
+  fixture('string literal loads'),
   fixture('forward calls and recursion', 'scaffolding/examples/functions.tower'),
   fixture('replacements and loops', 'scaffolding/examples/execution.tower'),
   fixture('prefix and postfix increment replacements', 'scaffolding/examples/increment.tower'),

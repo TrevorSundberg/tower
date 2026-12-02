@@ -192376,3 +192376,25 @@ Jenkins job, last-build and last-successful-build APIs each returned HTTP 401 to
 Jenkins 241 passed the x64 Tower raw and optimized link checks but the hosted producer required /usr/aarch64-linux-gnu/lib/Scrt1.o. For an executor missing that startup object, the producer extracts the Debian bookworm arm64 libc, libc development, GCC runtime and GCC development packages into its private build directory. The four archive hashes match Debian's package index. The reference link receives the extracted sysroot, GCC toolchain and target library directory. The ordinary installed-SDK path and x64 execution checks remain in use.
 
 On Debian x64 all four downloads passed their SHA-256 checks. The public bootstrap produced an AArch64 object from a minimal exported Tower main. Debian Clang/LLD 19 linked it against the extracted SDK into an ELF64 AArch64 PIE with interpreter /lib/ld-linux-aarch64.so.1. The test inspected the executable header and PT_INTERP. Full raw and optimized hosted checks run through Jenkins. No host packages were installed.
+
+### Foundation replay of a load from a string literal
+
+Rendering PR 116 (reviewed head `f528cfe3a67436da1b95f7c89249d0ea1fcb38bc`,
+peer receipt `a9dda3a8-b8c4-46bd-a1f2-e73038b2f753`) supplied the two-line
+`ascii_a` reproducer. Assignment `015cbed0-89db-490e-9d51-70fb91c032b8`
+repeated it on host 11 at `5cab39d808d6c39651728966b3a30cf0756bab1f`.
+With the stock 022e5350 Linux executable and its adjacent resources, one job
+emitted Foundation SHA-256 `54b8b27a864934c49043921d36b57ff3b7eff13f170f1385f83d0c7b95d27d33`.
+Replaying that output with `--emit llvm` exited 1 at 45:36, expecting an
+identifier after the dereference. Direct LLVM hashed to
+`0fa2791c299ccc5cb4db2821c98aa9ff4e65625a7b2d3429c08810ce3a1ad116`.
+
+Bedrock already recognizes either string delimiter. The formatter emits a
+single-quoted pointer-valued string and the load checker accepts pointer
+operands. Only Foundation's load production lacked the String alternative.
+The LLVM differential suite now feeds eight literal loads through its existing
+format, Foundation reparse, second format, interpreter and LLVM execution path.
+On the old grammar Graph and Fast completed, then LLVM's first Foundation parse
+rejected the string. The first test invocation used an incorrect oracle suffix
+and exited before compilation. Renaming it to the suite's .expected convention
+produced the parser failure. No changes to address-taking, stores or rendering.
