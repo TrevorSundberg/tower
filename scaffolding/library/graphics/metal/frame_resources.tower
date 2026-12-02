@@ -1,16 +1,23 @@
 import tower;
 import .gpu;
+import .shader_code;
+import memory_shader;
 import raw_commands;
 import raw_device;
 import gpu_commands_arm64;
 import frame_objects;
 import library_digest;
+import library.sha256;
+import indexed_reflection;
+import indexed_memory;
+import library.vector;
 
 struct NSData {}
 struct DispatchQueue {}
 struct DispatchBlock {}
 extern fn dispatch_data_create(bytes: u8*, size: usize, queue: DispatchQueue*, destructor: DispatchBlock*): MetalDispatchData*;
 extern fn dispatch_release(object: void*): void;
+extern fn strcmp(left: u8*, right: u8*): i32;
 extern fn strlen(text: u8*): usize;
 
 fn metal_file_data(path: NSString*): NSData* {
@@ -20,6 +27,14 @@ fn metal_file_data(path: NSString*): NSData* {
 
 export fn gpu_shader(handle: GpuFrame*, asset: u8*): GpuShader* {
     if handle == null || asset == null { puts("Missing Metal frame or shader name"); return null; }
+    var frame = metal_native_frame(handle);
+    if frame.indexed.asset == null { return metal_file_shader(handle, asset); }
+    if strcmp(asset, frame.indexed.asset) != 0 { puts("Unknown indexed Metal shader"); return null; }
+    if frame.indexed_library == null { frame.indexed_library = metal_file_shader(handle, asset); }
+    return frame.indexed_library;
+}
+
+fn metal_file_shader(handle: GpuFrame*, asset: u8*): GpuShader* {
     var pool = objc_autoreleasePoolPush(); defer objc_autoreleasePoolPop(pool);
     var path = metal_string(asset);
     if path == null { puts("Invalid UTF-8 Metal shader name"); return null; }
@@ -36,6 +51,13 @@ export fn gpu_shader(handle: GpuFrame*, asset: u8*): GpuShader* {
     if frame.receipt_pin != null && !metal_digest_matches(frame.receipt_pin, record, length) {
         puts("Metal package receipt SHA-256 mismatch"); return null;
     }
+    if frame.indexed.asset != null {
+        var path_name = "indexed.manifest";
+        var digest = metal_expected_digest(record, length, path_name, strlen(path_name));
+        if digest == null || !metal_bytes_equal(frame.indexed.manifest_pin, digest, Sha256DigestBytes * 2) {
+            puts("Indexed Metal layout manifest mismatch"); return null;
+        }
+    }
     var wanted = metal_expected_digest(record, length, filename, strlen(filename));
     if wanted == null { puts("Metal package needs one checksum for this library"); return null; }
     var file = metal_file_data(path);
@@ -43,14 +65,39 @@ export fn gpu_shader(handle: GpuFrame*, asset: u8*): GpuShader* {
     var bytes = metal_get(u8*, NSData, file, "bytes");
     var size = metal_get(usize, NSData, file, "length");
     if !metal_digest_matches(wanted, bytes, size) { puts("Metal library SHA-256 mismatch"); return null; }
-    // DISPATCH_DATA_DESTRUCTOR_DEFAULT (NULL) copies the verified bytes.
-    var data = dispatch_data_create(bytes, size, null, null);
+    return metal_load_library(frame, {data: bytes, size: size});
+}
+
+fn metal_load_library(frame: MetalFrame*, code: MacMetalLibraryCode): GpuShader* {
+    // DISPATCH_DATA_DESTRUCTOR_DEFAULT (NULL) copies the borrowed range.
+    var data = dispatch_data_create(code.data, code.size, null, null);
     if data == null { puts("Cannot allocate Metal library data"); return null; }
     defer dispatch_release(bits(void*, data));
     var error: NSError* = null;
     var library = metal_new_library(frame.device, &frame.selectors, data, &error);
-    if library == null { metal_error(error, "Device rejected packaged macOS Metal library"); }
+    if library == null { metal_error(error, "Device rejected macOS Metal library"); }
     return bits(GpuShader*, metal_own(frame, library));
+}
+
+// The caller keeps the range readable until return. The frame adopts the
+// new MTLLibrary and keeps it through pipeline creation and completion.
+export fn metal_shader_from_memory(handle: GpuFrame*, code: MacMetalLibraryCode*): GpuShader* {
+    if handle == null { puts("Missing Metal frame"); return null; }
+    var problem = metal_library_span_error(code);
+    if problem != null { puts(problem); return null; }
+    var pool = objc_autoreleasePoolPush(); defer objc_autoreleasePoolPop(pool);
+    return metal_load_library(metal_native_frame(handle), *code);
+}
+
+export fn metal_indexed_shader_from_memory(handle: GpuFrame*, shader: MetalIndexedShader*): GpuShader* {
+    var frame = metal_native_frame(handle);
+    var problem = metal_indexed_memory_error(frame, shader);
+    if problem != null { puts(problem); return null; }
+    if frame.indexed_library != null { return frame.indexed_library; }
+    var pool = objc_autoreleasePoolPush(); defer objc_autoreleasePoolPop(pool);
+    var library = metal_load_library(frame, shader.code);
+    if library != null { frame.indexed_library = library; }
+    return library;
 }
 
 export fn gpu_buffer(handle: GpuFrame*, usage: u32, size: usize, initial: void*): GpuBuffer* {
@@ -64,7 +111,10 @@ export fn gpu_buffer(handle: GpuFrame*, usage: u32, size: usize, initial: void*)
         var send = bits(function(MTLBuffer*, MTLDevice*, ObjcSelector*, usize, usize), objc_msgSend);
         buffer = send(frame.device, sel_registerName("newBufferWithLength:options:"), size, MetalStorageShared);
     }
-    return metal_gpu_buffer(metal_own(frame, buffer));
+    var owned = metal_gpu_buffer(metal_own(frame, buffer));
+    if owned != null && frame.indexed.asset != null && (usage & GpuStorage) != 0
+        && !vector_push(&frame.storage, owned) { return null; }
+    return owned;
 }
 
 fn metal_vertex_format(format: u32): usize {
@@ -131,18 +181,22 @@ export fn gpu_compute_pipeline(handle: GpuFrame*, shader: GpuShader*, entry: u8*
     if shader == null || entry == null { return null; }
     var pool = objc_autoreleasePoolPush(); defer objc_autoreleasePoolPop(pool);
     var frame = metal_native_frame(handle);
+    if frame.indexed.asset != null && (shader != frame.indexed_library || strcmp(entry, frame.indexed.entry) != 0) {
+        puts("Indexed Metal pipeline requires the packaged entry"); return null;
+    }
     var name = metal_string(entry);
     if name == null { return null; }
     var kernel = metal_new_function(metal_native_library(shader), &frame.selectors, name);
     defer objc_release(bits(void*, kernel));
     if kernel == null { puts("Missing Metal compute entry"); return null; }
     var error: NSError* = null;
-    var state = metal_new_compute_pipeline(frame.device, &frame.selectors, kernel, &error);
+    var state = frame.indexed.asset == null ? metal_new_compute_pipeline(frame.device, &frame.selectors, kernel, &error)
+        : metal_indexed_pipeline(frame, kernel, &error);
     if state == null { metal_error(error, "Metal compute pipeline creation failed"); return null; }
     var metadata = alloc(MetalComputePipeline, 1);
     if metadata == null { objc_release(bits(void*, state)); return null; }
     if metal_own(frame, state) == null { free(metadata); return null; }
-    *metadata = {state: state, local: {width: 1, height: 1, depth: 1}, next: frame.kernels};
+    *metadata = {owner: frame, state: state, local: {width: 1, height: 1, depth: 1}, next: frame.kernels};
     frame.kernels = metadata;
     return bits(GpuComputePipeline*, metadata);
 }

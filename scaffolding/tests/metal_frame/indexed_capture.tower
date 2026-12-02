@@ -1,0 +1,93 @@
+import tower;
+import selected_provider;
+import library.graphics.gpu;
+import library.graphics.metal.raw_commands;
+import library.graphics.metal.frame_objects;
+import library.graphics.metal.frame_resources;
+import library.graphics.metal.frame_encoding;
+import library.graphics.metal.indexed_memory;
+import library.graphics.word_grid;
+import library.bytes;
+import library.bytes_types;
+import tests.metal_frame.word_readback;
+import indexed_package;
+
+extern fn word_receipt_pin(): u8*;
+extern fn indexed_memory_pin(): u8*;
+extern fn getenv(name: u8*): u8*;
+extern fn read(fd: i32, buffer: u8*, count: usize): i64;
+extern fn memset_s(dst: void*, capacity: usize, byte: i32, count: usize): i32;
+extern fn strcmp(left: u8*, right: u8*): i32;
+
+// The parent supplies the SDK library on stdin. The unchanged guest asks for
+// the selected shader after this function has destroyed the staging storage.
+fn install_stdin_library(handle: GpuFrame*): void {
+    var bytes: ByteBuffer = default;
+    defer bytes_dispose(&bytes);
+    var chunk: u8[4096];
+    loop {
+        var count = read(0, &chunk[0], sizeof(decltype(chunk)));
+        metal_require(count >= 0, "Cannot read indexed library from stdin");
+        if count == 0 { break; }
+        metal_require(bytes_append(&bytes, &chunk[0], convert(usize, count)), "Cannot stage indexed library");
+    }
+    var request: MetalIndexedShader = {package: indexed_words(), stage: WordShaderStage.Compute,
+        code: {data: bytes.data, size: bytes.length}};
+    var accepted = metal_indexed_shader_from_memory(handle, &request);
+    metal_require(accepted != null, "Indexed Metal memory admission failed");
+    request.stage = WordShaderStage.Fragment;
+    metal_require(metal_indexed_shader_from_memory(handle, &request) == null, "Admitted fragment stage");
+    request.stage = WordShaderStage.Compute;
+    request.package.binding++;
+    metal_require(metal_indexed_shader_from_memory(handle, &request) == null, "Admitted wrong binding");
+    request.package = indexed_words();
+    request.code.size--;
+    metal_require(metal_indexed_shader_from_memory(handle, &request) == null, "Admitted short library");
+    request.code.size++;
+    bytes.data[bytes.length - 1] ^= 1;
+    metal_require(metal_indexed_shader_from_memory(handle, &request) == null, "Admitted edited library");
+    metal_require(metal_native_frame(handle).indexed_library == accepted, "Lost accepted indexed library");
+    metal_require(memset_s(bits(void*, bytes.data), bytes.capacity, 165, bytes.length) == 0, "Cannot overwrite indexed library");
+    puts("Indexed Metal caller storage overwritten");
+}
+
+export fn gpu_begin_commands(): GpuFrame* {
+    var handle = metal_indexed_memory_frame(indexed_words(), word_receipt_pin(), indexed_memory_pin());
+    metal_require(handle != null, "Cannot open indexed Metal batch");
+    var device = metal_native_frame(handle).device;
+    var name = metal_get(NSString*, MTLDevice, device, "name");
+    puts("Metal device"); puts(metal_get(u8*, NSString, name, "UTF8String"));
+    puts("Metal registryID"); fflush(null); print(metal_get(u64, MTLDevice, device, "registryID"));
+    if getenv("TOWER_INDEXED_STDIN") != null { install_stdin_library(handle); }
+    return handle;
+}
+
+// Failure probes stop before dispatch. The four positive cases enter tower_main.
+export fn tower_metal_fixture(argc: i32, argv: u8**): i32 {
+    if argc != 2 { return 2; }
+    var package = indexed_words();
+    var wrong_layout = strcmp(argv[1], "--reject-layout") == 0;
+    if wrong_layout { package.manifest_pin = "0000000000000000000000000000000000000000000000000000000000000000"; }
+    var handle = metal_indexed_command_frame(package, word_receipt_pin());
+    if handle == null { return 1; }
+    defer metal_dispose(metal_native_frame(handle));
+    var shader = gpu_shader(handle, package.asset);
+    if wrong_layout || strcmp(argv[1], "--reject-package") == 0 { return shader == null ? 0 : 1; }
+    var pipeline = gpu_compute_pipeline(handle, shader, package.entry);
+    if pipeline == null { return 1; }
+    var bytes = package.minimum_bytes;
+    var group = package.group;
+    var binding = package.binding;
+    var usage = GpuStorage;
+    if strcmp(argv[1], "--wrong-group") == 0 { group++; }
+    if strcmp(argv[1], "--wrong-binding") == 0 { binding++; }
+    if strcmp(argv[1], "--short-range") == 0 { bytes -= convert(u64, sizeof(u32)); }
+    if strcmp(argv[1], "--oversize") == 0 { bytes++; }
+    if strcmp(argv[1], "--wrong-access") == 0 { usage = GpuCopySource; }
+    var buffer = gpu_buffer(handle, usage, convert(usize, package.minimum_bytes), null);
+    var pass = gpu_begin_compute(handle);
+    gpu_set_compute_pipeline(pass, pipeline);
+    gpu_bind_compute_buffer(pass, pipeline, group, binding, buffer, 0, bytes);
+    puts("Unexpectedly admitted indexed binding");
+    return 1;
+}

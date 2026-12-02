@@ -21,6 +21,8 @@ entry=$(jq -er '.[0].entry' "$sidecar")
 "$tc" "$testdir/word_capture.tower" "${flags[@]}" --providers scaffolding/library/graphics/providers/catalog.tower --api metal \
     --library --emit llvm-optimized --depfile "$out/provider.d" -o "$out/provider.ll"
 "$tc" "$site/guarded_words.tower" --library --jobs 1 -o "$out/oracle.o"
+# Bind only the guest import to the fixture's measured named/memory selector.
+echo 'function: { source: gpu_shader, target: word_load_shader }' > "$out/word_binding.yaml"
 for variant in stock edited restored; do
     dir=$out/$variant
     mkdir -p "$dir/src/webgpu"
@@ -31,7 +33,8 @@ for variant in stock edited restored; do
     if [[ $variant == edited ]]; then sed 's/x \* 17/x * 19/' "$site/$source_file" > "$source"; fi
 
     "$tc" "$dir/src/webgpu/main.tower" "${flags[@]}" --emit llvm-optimized --depfile "$dir/guest.d" -o "$dir/guest.ll"
-    llvm-link "$dir/guest.ll" "$out/provider.ll" -o "$dir/linked.bc"
+    opt -passes=rewrite-symbols -rewrite-map-file="$out/word_binding.yaml" "$dir/guest.ll" -o "$dir/bound_guest.bc"
+    llvm-link "$dir/bound_guest.bc" "$out/provider.ll" -o "$dir/linked.bc"
     opt -verify-each -passes='internalize,globaldce,default<O2>' -internalize-public-api-list=tower_main,tower_metal_fixture \
         "$dir/linked.bc" -o "$dir/words.bc"
     llc -mtriple="$triple" -relocation-model=pic -filetype=obj "$dir/words.bc" -o "$dir/words.o"

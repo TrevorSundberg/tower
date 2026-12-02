@@ -1,0 +1,54 @@
+import tower;
+import indexed_package;
+import library.graphics.metal.frame_objects;
+import library.graphics.metal.indexed_memory;
+import library.graphics.word_grid;
+import library.bytes;
+import library.bytes_types;
+import host.driver_files;
+
+// Run on Linux with SDK bytes and the independently computed SDK build pin.
+// This exercises the admission policy. Device loading and reflection need Metal.
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 3 || strlen(argv[2]) != 64 { return 2; }
+    var bytes: ByteBuffer = default;
+    defer bytes_dispose(&bytes);
+    if !driver_read_file(argv[1], &bytes) || bytes.length == 0 { return 1; }
+    var frame: MetalFrame = {indexed: indexed_words(), indexed_memory_pin: argv[2], ..default};
+    var request: MetalIndexedShader = {package: indexed_words(), stage: WordShaderStage.Compute,
+        code: {data: bytes.data, size: bytes.length}};
+    if metal_indexed_memory_error(&frame, &request) != null { puts("Valid package rejected"); return 1; }
+    request.package.argument++;
+    if metal_indexed_memory_error(&frame, &request) == null { puts("Wrong argument accepted"); return 1; }
+    request.package = indexed_words();
+    request.package.group++;
+    if metal_indexed_memory_error(&frame, &request) == null { puts("Wrong group accepted"); return 1; }
+    request.package = indexed_words();
+    request.package.binding++;
+    if metal_indexed_memory_error(&frame, &request) == null { puts("Wrong binding accepted"); return 1; }
+    request.package = indexed_words();
+    request.package.minimum_bytes--;
+    if metal_indexed_memory_error(&frame, &request) == null { puts("Wrong range accepted"); return 1; }
+    request.package = indexed_words();
+    request.package.entry = "fragment";
+    if metal_indexed_memory_error(&frame, &request) == null { puts("Wrong entry accepted"); return 1; }
+    request.package = indexed_words();
+    request.package.asset = "other";
+    if metal_indexed_memory_error(&frame, &request) == null { puts("Wrong asset accepted"); return 1; }
+    request.package = indexed_words();
+    request.package.manifest_pin = "";
+    if metal_indexed_memory_error(&frame, &request) == null { puts("Wrong manifest accepted"); return 1; }
+    request.package = indexed_words();
+    request.stage = WordShaderStage.Vertex;
+    if metal_indexed_memory_error(&frame, &request) == null { puts("Wrong stage accepted"); return 1; }
+    request.stage = WordShaderStage.Compute;
+    request.code.size--;
+    if metal_indexed_memory_error(&frame, &request) == null { puts("Truncated library accepted"); return 1; }
+    request.code.size++;
+    bytes.data[bytes.length - 1] ^= 1;
+    if metal_indexed_memory_error(&frame, &request) == null { puts("Edited bytes accepted"); return 1; }
+    bytes.data[bytes.length - 1] ^= 1;
+    if metal_indexed_memory_error(&frame, &request) != null { puts("Restored package rejected"); return 1; }
+    puts("Indexed Metal CPU admission and rejection checks passed");
+    return 0;
+}

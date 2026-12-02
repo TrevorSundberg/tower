@@ -114,6 +114,45 @@ The [native Metal window](../../../examples/native_metal/README.md) selects
 a drawable for the same three published application entry points, captures
 its pixels and checks its presentation receipt.
 
+## Indexed offscreen compute
+
+The host opens an indexed batch with `metal_indexed_command_frame(package, receipt_pin)`.
+The batch copies the descriptor and borrows its static strings. Its verified library,
+pipelines and storage buffers live through command completion. The indexed package
+selects one compute entry and one read/write u32 buffer. The application supplies
+the logical group, binding, byte offset and size. The encoder uses the argument
+index from the packaged MSL after Metal pipeline reflection confirms its type, access
+and index. The caller must provide the shader's full accessed range. Metal binds a
+base offset and the compiler-generated shader determines the subsequent accesses.
+
+From the checkout root run the existing Linux preparation with LLVM 19, SPIRV-Tools
+and the pinned SPIRV-Cross library, then on arm64 macOS with Xcode run the second
+command on the downloaded object package from that exact revision.
+
+```sh
+scaffolding/tests/metal_frame/package.sh build/metal-package
+scaffolding/tests/metal_frame/check_indexed.sh build/metal-package
+```
+
+The selector is `indexed/static/select.tower --symbol selected_words`. Linux checks
+the StorageBuffer decorations, indexed compiler receipt and translated mutable MSL
+argument. The SDK builds a metallib for each assignment and pins its receipt into
+the executable. The host also verifies the compiler manifest digest from the guest
+package. The stock guest source is byte-identical. The other trials substitute only
+the alternate word or the logical coordinates, as in the Windows fixture.
+
+| Logical group and binding | Generated Metal buffer index | Bound and copied bytes |
+| --- | --- | --- |
+| 3, 23 | 23 | Bind 16 at offset zero, copy 28 |
+| 1, 7 | 7 | Bind 16 at offset zero, copy 28 |
+
+Both release and ASan runners wait for completion, compare all 28 mapped bytes
+with the retained D3D12 controls and check the unchanged input word and three
+guard words. Each coordinate also exercises a swapped package, an incorrect
+manifest pin, wrong group or binding, short and oversized ranges and missing
+storage usage. The check saves the SDK inputs, device inventory, reflection logs and actual
+readbacks under the indexed package directory.
+
 ## Surface-free nine-word dispatch
 
 `gpu_begin_commands()` opens the default device, a queue and a command
@@ -150,3 +189,80 @@ input. The CPU references are pinned to the native D3D12 results. Each trial
 records its actual OS, default Metal device name and registry ID under
 `words/results`. The linked SDK and display inventory are in `words/device.txt`.
 [Windows device receipt](https://github.com/TrevorSundberg/tower/actions/runs/46716790667)
+
+### Loading a resident metallib
+
+Import `library.graphics.shader_code` and `library.graphics.metal.memory_shader`
+in a Metal-specific caller. Supply a live frame and the exact initialized
+range of a finalized macOS metallib compatible with the selected device.
+
+```tower
+var code: MacMetalLibraryCode = {data: bytes, size: length};
+var shader = metal_shader_from_memory(frame, &code);
+```
+
+The caller owns the descriptor and its bytes until the call returns. The
+loader checks the MTLB signature and declared size, then uses the default
+copying destructor in `dispatch_data_create`. It releases the dispatch data
+after the synchronous device call. A null result indicates rejection or
+allocation failure. On success the frame adopts the library. The caller may
+overwrite or free its source immediately, before looking up `main` with
+`gpu_compute_pipeline`. The function lookup gets its own temporary reference
+and the frame owns the resulting pipeline state through queue completion.
+The caller chooses the provenance of resident code. The named entry verifies
+its package and receipt before reaching the same device call.
+
+The existing `check_words.sh` command runs both entries in release and ASan.
+For memory trials the fixture stages bytes from an absolute path outside the
+working directory, overwrites them with `memset_s` and releases them before
+returning the shader to the guest. The SDK must reject a malformed payload,
+and the range checks must reject SPIR-V and a one-byte truncation. After the
+completed packets and guards pass, `words/results/load-cost.tsv` records four
+alternating pairs of release loads on the same registry ID. Each sample has
+a fresh process and a single recorder. The interval includes the provider's
+named lookup or memory load. Fixture staging, pipeline creation, execution
+and readback fall outside that interval. Each run also retains its input
+hashes and process wall time, CPU time and maximum RSS.
+
+### Indexed compute from a selected memory package
+
+The SDK build pins the named receipt and a second SHA-256 over the **64 lowercase
+hex digits** of the compiler manifest digest immediately followed by the exact
+metallib. The manifest comes from the checked Tower selector. The SDK compiles
+the corresponding translated kernel for arm64 macOS and links both pins into
+the host. Keep the selected package's strings and these pins in static storage
+through frame disposal. An application can then submit a bounded resident
+library with the same logical coordinates and translated argument index.
+
+```tower
+var frame = metal_indexed_memory_frame(selected, receipt_pin, memory_pin);
+var request: MetalIndexedShader = {package: selected, stage: WordShaderStage.Compute,
+    code: {data: bytes, size: size}};
+var shader = metal_indexed_shader_from_memory(frame, &request);
+```
+
+Check both handles before use. Keep the request and its bytes readable and
+unchanged through the call. A successful load belongs to the frame. The
+caller can immediately release its request, metadata and byte storage.
+Validation precedes cache reuse. A failed request returns null and preserves
+the accepted handle. Pipeline creation still checks the entry and Metal's
+actual reflected read/write buffer index.
+
+From the tested checkout on Linux, `scaffolding/tests/metal_frame/package.sh
+build/metal-package` produces the complete Apple inputs. Transfer that directory
+as a unit and run the following from the matching checkout on the Apple executor.
+
+```sh
+scaffolding/tests/metal_frame/check_indexed.sh --verify-inputs build/metal-package
+scaffolding/tests/metal_frame/check_indexed.sh build/metal-package
+```
+
+The first command also runs on Linux. For a CPU-only check of the memory policy,
+run `scaffolding/tests/metal_frame/check_indexed_policy.sh build/metal-package/indexed SDK.metallib`
+with LLVM 19, Linux x64 startup objects, libasan and a real SDK library.
+On macOS the second command builds each layout's own library with Xcode.
+The named trials have their receipt and library in the working directory.
+The memory trials receive bytes on stdin in an empty working directory,
+overwrite and free them, then execute the stock guest. Results include all
+seven mapped words, guard bytes, reflection and completion logs for each
+input, layout, loader and instrumentation mode.

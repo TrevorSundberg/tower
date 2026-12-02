@@ -4,6 +4,7 @@ import .gpu;
 import raw_device;
 import gpu_commands_arm64;
 import library.vector;
+import library.sha256;
 
 struct ObjcClass {}
 struct MTLCommandQueue {}
@@ -30,6 +31,7 @@ extern fn objc_release(object: void*): void;
 extern fn tower_metal_clear_color(attachment: MTLRenderPassColorAttachmentDescriptor*,
     red: f64, green: f64, blue: f64): void;
 extern fn tower_metal_group_limits(device: MTLDevice*, limits: MTLSize*): void;
+extern fn strlen(text: u8*): usize;
 extern fn puts(text: u8*): i32;
 extern fn fflush(stream: void*): i32;
 extern fn abort(): void;
@@ -91,12 +93,26 @@ struct MetalRenderScope {
     set_vertex: ObjcSelector*;
     set_fragment: ObjcSelector*;
 }
+// Static package metadata from the inspected compute stage. The batch borrows
+// these strings and owns the verified library, pipelines and storage buffers.
+struct MetalIndexedPackage {
+    manifest_pin: u8*;
+    asset: u8*;
+    entry: u8*;
+    group: u32;
+    binding: u32;
+    argument: u32;
+    minimum_bytes: u64;
+}
 struct MetalComputeScope {
     commands: MetalComputeCommands;
     set_pipeline: ObjcSelector*;
     set_buffer: ObjcSelector*;
+    frame: MetalFrame*;
+    pipeline: GpuComputePipeline*;
 }
 struct MetalComputePipeline {
+    owner: MetalFrame*;
     state: MTLComputePipelineState*;
     local: MTLSize;
     next: MetalComputePipeline*;
@@ -113,6 +129,9 @@ struct MetalFrame {
     device: MTLDevice*;
     // Optional 64 hex digits borrowed from the application's static SDK receipt pin.
     receipt_pin: u8*;
+    indexed: MetalIndexedPackage;
+    indexed_library: GpuShader*;
+    storage: vector(GpuBuffer*);
     queue: MTLCommandQueue*;
     command: MTLCommandBuffer*;
     target: MTLTexture*;
@@ -130,6 +149,7 @@ struct MetalFrame {
     kernels: MetalComputePipeline*;
     finished: bool;
     completed: bool;
+    indexed_memory_pin: u8*;
 }
 
 // Adopt a +1 reference. Callers can dispose a partially constructed frame.
@@ -179,6 +199,7 @@ fn metal_dispose(frame: MetalFrame*): void {
         check = next;
     }
     for (var i = frame.objects.length; i > 0; i--) { objc_release(frame.objects.data[i - 1]); }
+    vector_dispose(&frame.storage);
     vector_dispose(&frame.objects);
     free(frame);
 }
@@ -208,6 +229,7 @@ fn metal_frame(device: MTLDevice*, target: MTLTexture*, drawable: MTLDrawable*, 
     frame.render.set_pipeline = sel_registerName("setRenderPipelineState:");
     frame.render.set_vertex = sel_registerName("setVertexBuffer:offset:atIndex:");
     frame.render.set_fragment = sel_registerName("setFragmentBuffer:offset:atIndex:");
+    frame.compute.frame = frame;
     frame.compute.commands.selector = frame.commands.dispatch;
     frame.compute.set_pipeline = sel_registerName("setComputePipelineState:");
     frame.compute.set_buffer = sel_registerName("setBuffer:offset:atIndex:");
@@ -220,6 +242,27 @@ fn metal_command_frame(): GpuFrame* {
     if device == null { puts("No default Metal device"); return null; }
     defer objc_release(bits(void*, device));
     return metal_frame(device, null, null, 0, 0);
+}
+
+fn metal_indexed_command_frame(package: MetalIndexedPackage, receipt_pin: u8*): GpuFrame* {
+    if package.asset == null || package.entry == null || package.manifest_pin == null || receipt_pin == null
+        || strlen(package.manifest_pin) != Sha256DigestBytes * 2 || strlen(receipt_pin) != Sha256DigestBytes * 2
+        || package.argument >= MetalBufferSlots || package.minimum_bytes == 0
+        || package.minimum_bytes % convert(u64, sizeof(u32)) != 0 { return null; }
+    var handle = metal_command_frame();
+    if handle != null {
+        var frame = metal_native_frame(handle);
+        frame.indexed = package;
+        frame.receipt_pin = receipt_pin;
+    }
+    return handle;
+}
+
+fn metal_indexed_memory_frame(package: MetalIndexedPackage, receipt_pin: u8*, memory_pin: u8*): GpuFrame* {
+    if memory_pin == null || strlen(memory_pin) != Sha256DigestBytes * 2 { return null; }
+    var handle = metal_indexed_command_frame(package, receipt_pin);
+    if handle != null { metal_native_frame(handle).indexed_memory_pin = memory_pin; }
+    return handle;
 }
 
 // The host supplies its layer's current drawable. Derive both the

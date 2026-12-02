@@ -3,3 +3,5 @@ import tower;
 // Borrowed ranges of finalized code. The byte owner must outlive the consumer.
 struct BrowserWgslCode { data: u8*; size: usize; }
 struct VulkanSpirvCode { data: u8*; size: usize; }
+// Resident, precompiled library for a macOS arm64 Metal provider.
+struct MacMetalLibraryCode { data: u8*; size: usize; }

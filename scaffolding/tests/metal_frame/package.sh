@@ -43,7 +43,11 @@ for scene in flat uniform; do
 done
 mkdir -p "$out/words"
 "$testdir/prepare_words.sh" "$out/words" "$out.shaders/translate"
-for module in fixture flat uniform words/{stock,edited,restored}/words; do llvm-nm --undefined-only "$out/$module.o"; done | sort -u > "$out/undefined.txt"
+"$testdir/prepare_indexed.sh" "$out/indexed" "$out.shaders/translate"
+for module in indexed/{3_23,1_7}/{provider,a/words,b/words}; do
+    opt -S -verify-each -passes=forceattrs -force-attribute=sanitize_address "$out/$module.ll" -o "$out/$module.asan.ll"
+done
+for module in fixture flat uniform words/{stock,edited,restored}/words indexed/{3_23,1_7}/{provider,a/words,b/words}; do llvm-nm --undefined-only "$out/$module.o"; done | sort -u > "$out/undefined.txt"
 
 # Retain the actual runtime definitions reached by this object.
 exports=$(sed -n '/^_tower_metal_/d;s/^_\(tower_.*\)/\1/p' "$out/undefined.txt" | paste -sd , -)
@@ -57,7 +61,7 @@ for module in fixture.ll flat.bc uniform.bc runtime.bc; do
     name=${module%.*}
     opt -S -verify-each -passes=forceattrs -force-attribute=sanitize_address "$out/$module" -o "$out/$name.asan.ll"
 done
-(cd "$out" && sha256sum {fixture,flat,uniform,runtime}.{o,asan.ll} draw.metal uniform.tower fixture.d inputs.sha256 words/SHA256SUMS revision > SHA256SUMS)
+(cd "$out" && sha256sum {fixture,flat,uniform,runtime}.{o,asan.ll} draw.metal uniform.tower fixture.d inputs.sha256 words/SHA256SUMS indexed/SHA256SUMS indexed/{3_23,1_7}/{provider,a/words,b/words}.asan.ll revision > SHA256SUMS)
 
 # Transfer the unchanged window entry points with their generated SDK inputs.
 window="$out.window"
@@ -71,3 +75,4 @@ cp "$shaders"/{draw,vertex,fragment}.metal "$receipt/"
 cp "$shaders"/three_quarter/{vertex,fragment}.metal "$receipt/three_quarter/"
 git rev-parse HEAD > "$receipt/revision"
 (cd "$receipt" && sha256sum *.o *.asan.ll {draw,vertex,fragment}.metal three_quarter/{vertex,fragment}.metal revision > SHA256SUMS)
+(cd "$out" && sha256sum window/SHA256SUMS >> SHA256SUMS)
