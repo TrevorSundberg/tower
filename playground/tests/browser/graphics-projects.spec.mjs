@@ -949,41 +949,57 @@ function checkFrameResources(reply, submissions, markers, returned) {
 const firstPacket = [3,0,0,0,17,0,0,0,0,0,0,0];
 const lastPacket = [0,0,0,0,0,0,0,0,34,0,0,0];
 
-const frameCases = [
-  ['one frame'], ['two frames'], ['first mismatch'], ['second mismatch'], ['unfinished frame'],
-  ['two frames', true], ['first mismatch', true],
-];
-for (const [variant, dedicated = false] of frameCases) {
-  test('frame readbacks · ' + (dedicated ? 'dedicated graphics · ' : '') + variant, async ({page}, info) => {
-    let source = await openFrameFixture(page, dedicated);
-    if (variant === 'one frame') source = source.replace('draw_frame(false, 34, 34);','');
-    if (variant === 'first mismatch') source = source.replace('17, 17','17, 19');
-    if (variant === 'second mismatch') source = source.replace('34, 34','34, 37');
-    const unfinished = variant === 'unfinished frame';
-    if (unfinished) source = source.replace('gpu_present(frame);','if !first { gpu_shader(frame, "absent"); } gpu_present(frame);');
-    await changeSource(page,await outputText(page,'editor'),source);
-    const single = variant === 'one frame';
-    const expected = variant === 'first mismatch' ? 'GPU readback differs at byte 4: expected 19, received 17' :
-      variant === 'second mismatch' ? 'GPU readback differs at byte 8: expected 37, received 34' :
-      unfinished ? 'Missing project shader absent.wgsl' : undefined;
-    const start = performance.now();
-    await page.locator('#execute').click();
-    await expect(page.locator('#execution-panel')).toHaveAttribute('aria-busy','false',{timeout:45000});
-    const elapsed = performance.now() - start;
-    const output = await page.locator('#project-output').innerText();
-    const replies = await page.evaluate(() => window.frameReplies);
-    await info.attach('frame-observations.json',{body:JSON.stringify({elapsed,output,replies}),contentType:'application/json'});
-    expect(output).toBe(expected ?? ((single ? 3 : 0) + ' vertices · 64 × 32'));
-    if (!expected) {
-      await checkPixels(page.locator('#graphics-canvas'),[[0.25,0.25],[0.75,0.75]],
-        single ? ['f59136ff','000000ff'] : ['112233ff','112233ff']);
-    }
-    expect(replies.map(r => r.backend).sort()).toEqual(dedicated ? ['graphics'] : ['fast','interpreter','llvm']);
-    for (const reply of replies) {
-      const packets = unfinished ? [] : single || variant === 'first mismatch' ? [firstPacket] : [firstPacket,lastPacket];
-      checkFrameResources(reply,single || unfinished ? 1 : 2,packets,!expected);
-      expect(reply.error).toBe(expected);
-    }
+for (const dedicated of [false, true]) {
+  const variants = dedicated ? ['two frames', 'first mismatch'] :
+    ['one frame', 'two frames', 'first mismatch', 'second mismatch', 'unfinished frame'];
+  test('frame readbacks · ' + (dedicated ? 'dedicated graphics' : 'execution backends'), async ({page}, info) => {
+    const variantTimeout = info.timeout;
+    test.setTimeout(variantTimeout * variants.length);
+    const fixture = await openFrameFixture(page, dedicated);
+    const stockSource = await outputText(page,'editor');
+    const stock = await savedProject(page);
+    // Opening the same pristine ZIP creates a new project ID and retires the
+    // previous project's execution and canvas through selectProject.
+    const archive = Buffer.from(await exportProject(stock).arrayBuffer());
+    const picker = page.locator('#project-kind');
+    let projectId = await picker.inputValue(), replyCount = 0;
+    for (const variant of variants) await test.step(variant, async () => {
+      await page.locator('#file').setInputFiles({name:'frame.zip', mimeType:'application/zip', buffer:archive});
+      await expect(picker).not.toHaveValue(projectId);
+      projectId = await picker.inputValue();
+      await expect(page.locator('#filename')).toHaveText('main.tower');
+      await expect(page.locator('#project-output')).toBeEmpty();
+      let source = fixture;
+      if (variant === 'one frame') source = source.replace('draw_frame(false, 34, 34);','');
+      if (variant === 'first mismatch') source = source.replace('17, 17','17, 19');
+      if (variant === 'second mismatch') source = source.replace('34, 34','34, 37');
+      const unfinished = variant === 'unfinished frame';
+      if (unfinished) source = source.replace('gpu_present(frame);','if !first { gpu_shader(frame, "absent"); } gpu_present(frame);');
+      await changeSource(page,stockSource,source);
+      const single = variant === 'one frame';
+      const expected = variant === 'first mismatch' ? 'GPU readback differs at byte 4: expected 19, received 17' :
+        variant === 'second mismatch' ? 'GPU readback differs at byte 8: expected 37, received 34' :
+        unfinished ? 'Missing project shader absent.wgsl' : undefined;
+      const start = performance.now();
+      await page.locator('#execute').click();
+      await expect(page.locator('#execution-panel')).toHaveAttribute('aria-busy','false',{timeout:45000});
+      const elapsed = performance.now() - start;
+      const output = await page.locator('#project-output').innerText();
+      const replies = await page.evaluate(offset => window.frameReplies.slice(offset), replyCount);
+      replyCount += replies.length;
+      await info.attach(variant + ' frame-observations.json',{body:JSON.stringify({projectId,elapsed,output,replies}),contentType:'application/json'});
+      expect(output).toBe(expected ?? ((single ? 3 : 0) + ' vertices · 64 × 32'));
+      if (!expected) {
+        await checkPixels(page.locator('#graphics-canvas'),[[0.25,0.25],[0.75,0.75]],
+          single ? ['f59136ff','000000ff'] : ['112233ff','112233ff']);
+      }
+      expect(replies.map(r => r.backend).sort()).toEqual(dedicated ? ['graphics'] : ['fast','interpreter','llvm']);
+      for (const reply of replies) {
+        const packets = unfinished ? [] : single || variant === 'first mismatch' ? [firstPacket] : [firstPacket,lastPacket];
+        checkFrameResources(reply,single || unfinished ? 1 : 2,packets,!expected);
+        expect(reply.error).toBe(expected);
+      }
+    }, {timeout:variantTimeout});
   });
 }
 

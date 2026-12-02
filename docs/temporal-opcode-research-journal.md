@@ -175128,6 +175128,33 @@ The targeted selection was `playwright test graphics-projects.spec.mjs
 outcomes and worker source-map receipts. This extends test coverage only.
 The existing build and performance receipts keep their original source pins.
 
+#### Sharing editor startup across the frame readback fixtures
+
+Assignment `e5f04180-bcf4-49aa-becd-a6cd46503c03` compared the seven variants on desktop Chromium and emulated Pixel 7. The accepted full-suite run (`5574b63d`) spent 65.827 summed case seconds on those 14 selections, including 36.615 s from Execute click through idle. Applying the supplied patch to `5414d9f9185bd84b7f73e0e4a01affa042e5c8c0` reproduced tree `ffdf1b2290fd91b16026a21b2f4669c4a656c019`. All 188 loopback HTTP bodies matched the frozen Pages tree at commit `2fd4775c05f8ac82bfa307629dbc853bd689473c`. We checked the 106 existing PR titles and the nearby diffs before editing. PRs 4, 22, 90 and 106 concern scheduling, perspective captures, bound-color measurements and grammar editor setup respectively.
+
+Each profile now opens the editor once per transport. Each named variant imports the same pristine indirect project's ZIP into a fresh project ID, checks the empty project output, edits its source and clicks Execute. Project selection clears the preceding execution and canvas. The app can reuse idle compiler workers. Each variant checks its own terminal replies, packets, resource events and pixel probes. The cancellation and retired-reply tests retain their separate fixtures.
+
+Host 4 used an i7-11700KF (8 cores / 16 threads, cpuset 0–15, quota 7.68 CPUs, memory limit 80,060,874,752 bytes) and a GeForce RTX 3070, driver 615.71.09. Node 24.22.3, Playwright 1.65.1, Chromium Headless Shell 159.0.8154.6 and the three GPU loader libraries matched the parent. From playground the timed selection was `playwright test graphics-projects.spec.mjs -g 'frame readbacks ·' --workers=2 --retries=0`. Each invocation held both host timing locks, with warmed discovery, package and site files, a fresh process and loopback server. Both profiles ran concurrently within each invocation.
+
+| Run in order | Wall s | Summed case s | Execute s | Sampled family CPU s | Peak family RSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Control 1 | 43.28 | 84.109 | 52.500 | 268.09 | 4,523,976 |
+| Candidate 1 | 35.49 | 68.506 | 52.718 | 222.08 | 5,371,832 |
+| Candidate 2 | 29.58 | 56.408 | 39.862 | 179.50 | 5,308,532 |
+| Control 2 | 43.27 | 84.421 | 53.594 | 269.39 | 4,567,528 |
+
+| Summed reporter spans, seconds | Control 1 | Candidate 1 | Candidate 2 | Control 2 |
+| --- | ---: | ---: | ---: | ---: |
+| Browser fixtures, navigation and startup through Complete | 24.488 | 7.979 | 7.864 | 23.720 |
+| Project selection, target controls and per-variant ZIP open | 2.613 | 3.117 | 3.177 | 2.902 |
+| Fixture preparation and source edit | 2.295 | 3.272 | 4.081 | 1.968 |
+| Validation after Execute | 1.131 | 1.166 | 1.171 | 1.161 |
+| After hooks and teardown | 1.263 | 0.364 | 0.357 | 1.252 |
+
+Mean focused wall time fell 10.74 s (24.8%). Startup and teardown dropped in both samples. Execute varied by 12.86 summed seconds between candidate samples. Peak summed process RSS rose by about 0.76 GiB on average. The parent sampler reads /proc at 500 ms intervals and can double-count shared mappings or miss short-lived processes. Runner hook spans and Playwright case durations have different timing boundaries. The full-suite timing remains the earlier observation. This comparison measures a browser-test selection only.
+
+On every passing run, all 34 terminal replies had a nonfallback NVIDIA readback device. After removing timestamps, worker IDs and request IDs, the ordered events and bytes, output, errors, adapter receipts, close and presentation counts matched the retained full-suite result for every backend and variant. All 14 candidate projects had distinct IDs. The desktop one-frame negative changed expected packet byte 4 to 18. The first packet contained 17 and failed exact array equality inside the named step. Restoring 17 passed both profiles. The collector retains full reports, mappings, trace, screenshot, failure context, timed commands and phase samples. No production binary changed.
+
 ### Release review of the checked Tower shader catalog
 
 The manager restored job `95b2e936` from its 170-file checksum index and
