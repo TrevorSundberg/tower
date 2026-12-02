@@ -5,19 +5,60 @@ import library.graphics.metal.raw_commands;
 import library.graphics.metal.frame_objects;
 import library.graphics.metal.frame_resources;
 import library.graphics.metal.frame_encoding;
+import library.graphics.metal.indexed_memory;
+import library.graphics.word_grid;
+import library.bytes;
+import library.bytes_types;
 import tests.metal_frame.word_readback;
 import indexed_package;
 
 extern fn word_receipt_pin(): u8*;
+extern fn indexed_memory_pin(): u8*;
+extern fn getenv(name: u8*): u8*;
+extern fn read(fd: i32, buffer: u8*, count: usize): i64;
+extern fn memset_s(dst: void*, capacity: usize, byte: i32, count: usize): i32;
 extern fn strcmp(left: u8*, right: u8*): i32;
 
+// The parent supplies the SDK library on stdin. The unchanged guest asks for
+// the selected shader after this function has destroyed the staging storage.
+fn install_stdin_library(handle: GpuFrame*): void {
+    var bytes: ByteBuffer = default;
+    defer bytes_dispose(&bytes);
+    var chunk: u8[4096];
+    loop {
+        var count = read(0, &chunk[0], sizeof(decltype(chunk)));
+        metal_require(count >= 0, "Cannot read indexed library from stdin");
+        if count == 0 { break; }
+        metal_require(bytes_append(&bytes, &chunk[0], convert(usize, count)), "Cannot stage indexed library");
+    }
+    var request: MetalIndexedShader = {package: indexed_words(), stage: WordShaderStage.Compute,
+        code: {data: bytes.data, size: bytes.length}};
+    var accepted = metal_indexed_shader_from_memory(handle, &request);
+    metal_require(accepted != null, "Indexed Metal memory admission failed");
+    request.stage = WordShaderStage.Fragment;
+    metal_require(metal_indexed_shader_from_memory(handle, &request) == null, "Admitted fragment stage");
+    request.stage = WordShaderStage.Compute;
+    request.package.binding++;
+    metal_require(metal_indexed_shader_from_memory(handle, &request) == null, "Admitted wrong binding");
+    request.package = indexed_words();
+    request.code.size--;
+    metal_require(metal_indexed_shader_from_memory(handle, &request) == null, "Admitted short library");
+    request.code.size++;
+    bytes.data[bytes.length - 1] ^= 1;
+    metal_require(metal_indexed_shader_from_memory(handle, &request) == null, "Admitted edited library");
+    metal_require(metal_native_frame(handle).indexed_library == accepted, "Lost accepted indexed library");
+    metal_require(memset_s(bits(void*, bytes.data), bytes.capacity, 165, bytes.length) == 0, "Cannot overwrite indexed library");
+    puts("Indexed Metal caller storage overwritten");
+}
+
 export fn gpu_begin_commands(): GpuFrame* {
-    var handle = metal_indexed_command_frame(indexed_words(), word_receipt_pin());
+    var handle = metal_indexed_memory_frame(indexed_words(), word_receipt_pin(), indexed_memory_pin());
     metal_require(handle != null, "Cannot open indexed Metal batch");
     var device = metal_native_frame(handle).device;
     var name = metal_get(NSString*, MTLDevice, device, "name");
     puts("Metal device"); puts(metal_get(u8*, NSString, name, "UTF8String"));
     puts("Metal registryID"); fflush(null); print(metal_get(u64, MTLDevice, device, "registryID"));
+    if getenv("TOWER_INDEXED_STDIN") != null { install_stdin_library(handle); }
     return handle;
 }
 

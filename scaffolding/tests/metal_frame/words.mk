@@ -21,10 +21,14 @@ all: $(apps) $(checked)
 
 $(addsuffix /entry.o,$(variants)): %/entry.o: $(call receipt,%)
 $(addsuffix /entry.asan.o,$(variants)): %/entry.asan.o: $(call receipt,%)
+ifneq ($(indexed_pin_header),)
+$(addsuffix /entry.o,$(variants)) $(addsuffix /entry.asan.o,$(variants)): $(indexed_pin_header)
+indexed_header_flag := -include "$(indexed_pin_header)"
+endif
 $(addsuffix /entry.asan.o,$(variants)) abi.asan.o: instrumentation := $(san)
 $(addsuffix /entry.o,$(variants)) $(addsuffix /entry.asan.o,$(variants)): $(fixture)sdk_reference.m $(recipe)
 	@set -e; pin=$$(shasum -a 256 "$(call receipt,$(@D))"); \
-	$(CC) $(objc) $(instrumentation) "-DTOWER_METAL_WORD_RECEIPT=\"$${pin%% *}\"" -MD -MF $@.d -c $(fixture)sdk_reference.m -o $@
+	$(CC) $(objc) $(instrumentation) $(indexed_header_flag) "-DTOWER_METAL_WORD_RECEIPT=\"$${pin%% *}\"" -MD -MF $@.d -c $(fixture)sdk_reference.m -o $@
 
 abi.o abi.asan.o: $(root)/scaffolding/library/graphics/metal/frame_abi.m $(recipe)
 	$(CC) $(objc) $(instrumentation) -MD -MF $@.d -c $< -o $@

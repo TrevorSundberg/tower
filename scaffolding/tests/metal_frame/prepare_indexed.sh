@@ -19,6 +19,13 @@ common=(--foundation scaffolding/foundation.tower --jobs 1)
 catalog=(--providers scaffolding/library/graphics/providers/catalog.tower)
 mac=("${common[@]}" --target arm64-apple-macos11 --emit object)
 "$tc" "${common[@]}" --test scaffolding/library/graphics/metal/frame_encoding_test.tower
+mkdir -p "$out/controls"
+"$tc" "$src/cpu.tower" "${common[@]}" --library -o "$stage/cpu.o"
+"$tc" --jobs 1 --link-executable "$stage/cpu.o" --sysroot "${SYSROOT:-/}" -o "$stage/cpu"
+for packet in a b; do
+    "$stage/cpu" "$packet" expected > "$out/controls/$packet.bin"
+    cmp "$out/controls/$packet.bin" "$tests/indexed_controls/$packet.bin"
+done
 for p in 3_23 1_7; do
     group=${p%_*} binding=${p#*_}
     dir=$out/$p
@@ -33,7 +40,8 @@ for p in 3_23 1_7; do
     for decoration in "DescriptorSet $group" "Binding $binding"; do
         grep -F "OpDecorate $resource $decoration" "$dir/words.spvasm" | grep -E " $decoration$"
     done
-    for field in 'entry=scatter_words' 'deviceEntry=main' 'addressing=indexed' 'workgroup=1,1,1' \
+    for field in 'target=x86_64-pc-linux-gnu' 'api=vulkan' 'format=spirv' 'module=words' \
+        'stage=compute' 'entry=scatter_words' 'deviceEntry=main' 'addressing=indexed' 'workgroup=1,1,1' \
         "layout=storage-rw-u32,group$group,binding$binding,stride4" "sha256=$(sha256sum "$dir/words.spv" | cut -d' ' -f1)"; do
         grep -Fx "$field" "$dir/words.spv.manifest"
     done
@@ -70,5 +78,5 @@ PACKAGE
 done
 cmp "$src/main.tower" "$out/3_23/a/main.tower"
 git rev-parse HEAD > "$out/revision"
-(cd "$out" && sha256sum revision */{words.metal,words.spv,words.spv.manifest,words.spvasm,indexed_package.tower,provider.o,provider.ll} \
+(cd "$out" && sha256sum revision controls/{a,b}.bin */{words.metal,words.spv,words.spv.manifest,words.spvasm,indexed_package.tower,provider.o,provider.ll} \
     */{a,b}/{main.tower,words.tower,words.o,words.ll} > SHA256SUMS)

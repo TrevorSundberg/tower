@@ -180877,3 +180877,18 @@ timings are open at this revision. Window presentation has a separate receipt.
 [Rendering PR 14](https://github.com/TrevorSundberg/tower/pull/14) was opened
 through the assignment publisher with rebase auto-merge enabled. Jenkins
 initially reported "Waiting for serial Jenkins verification" on the PR.
+
+### Indexed Metal compute from caller-owned bytes
+
+Rendering assignment `e95ba12f-4066-49f8-a775-37eab42e315b`, Linux host 12.
+Main was `d50355be`. The two prerequisites are PR 14 (`ce822325`) and PR 17
+(`92ba5412`, followed by journal-only `3edb5a3c`). The reviewed composition
+`847a4a2e` and the later journal were joined at `75459d98`. Both supplied
+evidence archives matched their SHA-256 receipts (`1ae4df3c553b8371d9687c3734431d94ba3dab2202218a9ad106523f6c055245`
+and `046bdf8c8b459c76d97052b0d5ec9d6c9a519efbc2f7e0b622c4b4acabfe48ab`).
+Linux package preparation reproduced both reviewed indexed provider objects.
+Only the named path registered its verified library with the frame. The
+new acceptance check requires that the exact SDK-selected bytes and checked
+compute metadata admit that same indexed pipeline, survive caller storage
+reuse and later refusals, and produce both complete 28-byte controls at
+each layout in release and ASan on Apple.

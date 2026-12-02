@@ -75,3 +75,4 @@ cp "$shaders"/{draw,vertex,fragment}.metal "$receipt/"
 cp "$shaders"/three_quarter/{vertex,fragment}.metal "$receipt/three_quarter/"
 git rev-parse HEAD > "$receipt/revision"
 (cd "$receipt" && sha256sum *.o *.asan.ll {draw,vertex,fragment}.metal three_quarter/{vertex,fragment}.metal revision > SHA256SUMS)
+(cd "$out" && sha256sum window/SHA256SUMS >> SHA256SUMS)

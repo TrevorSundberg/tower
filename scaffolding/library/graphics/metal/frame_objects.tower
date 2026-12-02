@@ -149,6 +149,7 @@ struct MetalFrame {
     kernels: MetalComputePipeline*;
     finished: bool;
     completed: bool;
+    indexed_memory_pin: u8*;
 }
 
 // Adopt a +1 reference. Callers can dispose a partially constructed frame.
@@ -254,6 +255,13 @@ fn metal_indexed_command_frame(package: MetalIndexedPackage, receipt_pin: u8*): 
         frame.indexed = package;
         frame.receipt_pin = receipt_pin;
     }
+    return handle;
+}
+
+fn metal_indexed_memory_frame(package: MetalIndexedPackage, receipt_pin: u8*, memory_pin: u8*): GpuFrame* {
+    if memory_pin == null || strlen(memory_pin) != Sha256DigestBytes * 2 { return null; }
+    var handle = metal_indexed_command_frame(package, receipt_pin);
+    if handle != null { metal_native_frame(handle).indexed_memory_pin = memory_pin; }
     return handle;
 }
 

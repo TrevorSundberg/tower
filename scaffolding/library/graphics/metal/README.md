@@ -223,3 +223,46 @@ a fresh process and a single recorder. The interval includes the provider's
 named lookup or memory load. Fixture staging, pipeline creation, execution
 and readback fall outside that interval. Each run also retains its input
 hashes and process wall time, CPU time and maximum RSS.
+
+### Indexed compute from a selected memory package
+
+The SDK build pins the named receipt and a second SHA-256 over the **64 lowercase
+hex digits** of the compiler manifest digest immediately followed by the exact
+metallib. The manifest comes from the checked Tower selector. The SDK compiles
+the corresponding translated kernel for arm64 macOS and links both pins into
+the host. Keep the selected package's strings and these pins in static storage
+through frame disposal. An application can then submit a bounded resident
+library with the same logical coordinates and translated argument index.
+
+```tower
+var frame = metal_indexed_memory_frame(selected, receipt_pin, memory_pin);
+var request: MetalIndexedShader = {package: selected, stage: WordShaderStage.Compute,
+    code: {data: bytes, size: size}};
+var shader = metal_indexed_shader_from_memory(frame, &request);
+```
+
+Check both handles before use. Keep the request and its bytes readable and
+unchanged through the call. A successful load belongs to the frame. The
+caller can immediately release its request, metadata and byte storage.
+Validation precedes cache reuse. A failed request returns null and preserves
+the accepted handle. Pipeline creation still checks the entry and Metal's
+actual reflected read/write buffer index.
+
+From the tested checkout on Linux, `scaffolding/tests/metal_frame/package.sh
+build/metal-package` produces the complete Apple inputs. Transfer that directory
+as a unit and run the following from the matching checkout on the Apple executor.
+
+```sh
+scaffolding/tests/metal_frame/check_indexed.sh --verify-inputs build/metal-package
+scaffolding/tests/metal_frame/check_indexed.sh build/metal-package
+```
+
+The first command also runs on Linux. For a CPU-only check of the memory policy,
+run `scaffolding/tests/metal_frame/check_indexed_policy.sh build/metal-package/indexed SDK.metallib`
+with LLVM 19, Linux x64 startup objects, libasan and a real SDK library.
+On macOS the second command builds each layout's own library with Xcode.
+The named trials have their receipt and library in the working directory.
+The memory trials receive bytes on stdin in an empty working directory,
+overwrite and free them, then execute the stock guest. Results include all
+seven mapped words, guard bytes, reflection and completion logs for each
+input, layout, loader and instrumentation mode.

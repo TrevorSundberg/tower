@@ -1,0 +1,49 @@
+import tower;
+import frame_objects;
+import memory_shader;
+import library_digest;
+import .gpu;
+import .shader_code;
+import .word_grid;
+import library.sha256;
+
+struct MetalIndexedShader {
+    code: MacMetalLibraryCode;
+    package: MetalIndexedPackage;
+    stage: WordShaderStage;
+}
+
+extern fn metal_indexed_shader_from_memory(frame: GpuFrame*, shader: MetalIndexedShader*): GpuShader*;
+extern fn strcmp(left: u8*, right: u8*): i32;
+
+// The frame borrows static build metadata. Every field of the request and its
+// byte span is borrowed only for this call, including on a cache hit.
+fn metal_indexed_memory_error(frame: MetalFrame*, shader: MetalIndexedShader*): u8* {
+    if frame == null || frame.indexed_memory_pin == null || frame.indexed.asset == null || shader == null {
+        return "Missing indexed Metal memory package";
+    }
+    var selected = &frame.indexed;
+    var package = &shader.package;
+    if shader.stage != WordShaderStage.Compute || package.asset == null || package.entry == null || package.manifest_pin == null
+        || strcmp(package.asset, selected.asset) != 0 || strcmp(package.entry, selected.entry) != 0
+        || strcmp(package.manifest_pin, selected.manifest_pin) != 0
+        || package.group != selected.group || package.binding != selected.binding
+        || package.argument != selected.argument || package.minimum_bytes != selected.minimum_bytes {
+        return "Indexed Metal memory metadata mismatch";
+    }
+    var problem = metal_library_span_error(&shader.code);
+    if problem != null { return problem; }
+
+    // SDK build identity = SHA256(64 ASCII hex manifest digits || metallib).
+    var hash: Sha256;
+    sha256_init(&hash);
+    var digits = Sha256DigestBytes * 2;
+    if !sha256_update(&hash, selected.manifest_pin, digits) || !sha256_update(&hash, shader.code.data, shader.code.size) {
+        return "Invalid indexed Metal library span";
+    }
+    var digest = sha256_finish(&hash);
+    var hex: u8[65];
+    sha256_hex(&digest, &hex[0]);
+    if !metal_bytes_equal(frame.indexed_memory_pin, &hex[0], digits) { return "Indexed Metal memory digest mismatch"; }
+    return null;
+}

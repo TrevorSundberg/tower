@@ -57,6 +57,9 @@ int tower_metal_fixture(int argc, char **argv);
 #ifdef TOWER_METAL_WORD_RECEIPT
 extern void tower_main(void);
 const char *word_receipt_pin(void) { return TOWER_METAL_WORD_RECEIPT; }
+#ifdef TOWER_INDEXED_MEMORY_PIN
+const char *indexed_memory_pin(void) { return TOWER_INDEXED_MEMORY_PIN; }
+#endif
 #endif
 int main(int argc, char **argv) {
     @autoreleasepool {

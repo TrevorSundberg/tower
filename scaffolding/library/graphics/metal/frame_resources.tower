@@ -9,6 +9,7 @@ import frame_objects;
 import library_digest;
 import library.sha256;
 import indexed_reflection;
+import indexed_memory;
 import library.vector;
 
 struct NSData {}
@@ -86,6 +87,17 @@ export fn metal_shader_from_memory(handle: GpuFrame*, code: MacMetalLibraryCode*
     if problem != null { puts(problem); return null; }
     var pool = objc_autoreleasePoolPush(); defer objc_autoreleasePoolPop(pool);
     return metal_load_library(metal_native_frame(handle), *code);
+}
+
+export fn metal_indexed_shader_from_memory(handle: GpuFrame*, shader: MetalIndexedShader*): GpuShader* {
+    var frame = metal_native_frame(handle);
+    var problem = metal_indexed_memory_error(frame, shader);
+    if problem != null { puts(problem); return null; }
+    if frame.indexed_library != null { return frame.indexed_library; }
+    var pool = objc_autoreleasePoolPush(); defer objc_autoreleasePoolPop(pool);
+    var library = metal_load_library(frame, shader.code);
+    if library != null { frame.indexed_library = library; }
+    return library;
 }
 
 export fn gpu_buffer(handle: GpuFrame*, usage: u32, size: usize, initial: void*): GpuBuffer* {
