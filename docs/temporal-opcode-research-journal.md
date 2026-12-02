@@ -180922,3 +180922,38 @@ path. Device timings, native Windows execution and WARP qualification are
 outside these compiler measurements. Native WARP remains with its original
 assignment. Jenkins serial verification and site deployment require the
 integrated main revision.
+
+### Review of the saved compute import and D3D12 perspective producer
+
+Rendering restored all 191 candidate site files from job
+`9ec3977c-c306-436c-8b05-3bd5b077df57` using its delta archive, Pages
+`9cdf1b71` and the release compressor. The resulting manifest hashes to
+`b175b2fc4a5cce80e3b48ca23938dd82e2bea41db9b04ef814230054a03383e6`.
+The installed and editable compiler tests ran against PR 8 source
+`e87cefbe`. Across desktop and Pixel 7 emulation on one RTX 4060 Ti, all
+20 valid 4,608-byte readbacks matched the independently retained CPU files
+byte for byte. Eight invalid runs recorded zero shader creations, dispatches
+and submissions. PR 27 at `8a9dce1f` records these tests. Its Jenkins build
+50 failed. The tested stage remains available in the assignment archive
+with SHA-256 `3568ccf7a3209495e17f49e33dc3658f87cb749a9fe7b9b3e9fdea3306881a45`.
+
+For D3D12 job `a647ab3f-aaf5-43f4-acb1-00e031579a1d`, the DXIL and manifests
+from implementation `2b284de1` matched all four checked files at PR 28 head
+`9b2537b9`. Both resident pipeline selections returned the same 8,192-byte
+image on the RTX 5060 Ti through Wine/vkd3d-proton. The edited fragment
+changed the four red probes from 29/60/34/58 to 22/45/26/44. The worker's
+full-frame CPU comparison passed after fence completion. The manager verified
+the four probes in each returned capture, the matching stock images, the
+tool's stock module hashes, and all 138 evidence inventory entries. The
+current fixture still opens vertex.cso and fragment.cso before passing spans
+to the resident constructor. Linux-host assignment
+`ac509b2e-117e-485f-9cc1-ce0aa5ae506d` owns embedding both selected stages
+in the PE and drawing from a directory without shader assets.
+
+Jenkins build 48 failed for PR 28. For builds 48 and 50 the manager received
+HTTP 401 on the build, stages and console endpoints. Neither head had GitHub
+check annotations or PR comments. The existing-log request is
+`92bc54cc-6f05-4967-89a6-833a2256a45c`. The first failing commands are
+unknown. At review, main was `d50355be` and the public Playground receipt
+still named `80015c29` with archive SHA-256
+`a758624142b7ece10bbcf4d5d1b41ab04decbc07d0cec190e70d1923da341045`.
