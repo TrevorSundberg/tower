@@ -37,6 +37,8 @@ probe() {
     done
 }
 probe camera '' pass
+probe raw_helper '' 'expected an ordered comparison of u32 operands' \
+    'fn raw_requested(flags: u32): bool { return (flags & 268697600) != 0; }' 'raw_requested(flags)'
 probe complement '' pass '' '(flags & 268697600) == 0'
 work_source="$out/mask_edit"
 probe edited_mask '' pass '' '(flags & 262144) != 0'

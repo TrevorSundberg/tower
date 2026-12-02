@@ -193863,3 +193863,24 @@ Draw reports that the authored allocation fixture and its oracle are present at 
 Rendering independently extracted the Tower entry with `git show 074f335c:scaffolding/examples/shader_compute/allocation/allocate.tower` (SHA-256 `61b2176d88bff67c4cc5f7690016b908cb160da4f254c51d093662990407e8e8`). With the published Linux x64 compiler (SHA-256 `796a080e36c3c980b12b80119e93a7f64376a692af2dcf4dddc763bb5bb64b7a`), Rendering replayed the ordinary and compact compile commands at one job, using binding 1 at byte zero and binding 951 at byte 126626256 respectively. All four module hashes matched the fixture table. Both binaries passed `spirv-val --target-env vulkan1.1`. [Commands and expected hashes](../scaffolding/examples/shader_compute/allocation/README.md#emit-with-the-pinned-compiler)
 
 Between identical HTTPS reads of Draw release stamp `033ddb7c`, the deployed ALLOCATE modules still matched the stock ordinary and compact SHA-256 values `5ee868b08fad60e24484f44aa886461d08a3177a91a63526bb97d6f42d0e0abf` and `ba6d0fa07af82f747dc324c2d5c2c83e514b69c2470cf5f66cf13b59608399e4`. Draw assignment `8a070647-2aba-59c0-9e8e-59c1845eaf3b` owns the candidate comparison in the running game on physical hardware. [Ordinary deployed shader](https://kinmenkill.com/game/nuclear/ALLOCATE.wgsl) · [Compact deployed shader](https://kinmenkill.com/game/compact/nuclear/ALLOCATE.wgsl)
+
+### Raw flag helper and FPS overlay acceptance for the Draw fragment
+
+Draw receipt `3818b18d-7d00-4216-b478-aab54b98dd97` reports 54 passing host cases for its complete entry with HUD. With the published `f41032e8` compiler, Draw compiled the production camera frame, inline raw mask and grading on both shader targets. Moving the mask into a Boolean helper prevented GPU emission. Inlining it let the compiler reach the overlay, where it rejected an unsupported Foundation statement.
+
+Rendering reduced the branch condition to `fn raw_requested(flags: u32): bool { return (flags & 268697600) != 0; }` followed by `if raw_requested(flags)` in the checked camera entry. All eight reduced sources emitted Foundation. With compiler SHA-256 `1600d712ee27a50ea21c7b5d9bee7dc9d4203faf144e14ef9a2fd9389c6d8d7b`, one job and the arguments in the [camera probes](../scaffolding/examples/shader_package/history_lut/camera_probes.sh), native Vulkan and direct WebGPU produced the following outcomes.
+
+| Change to camera_present.tower | Vulkan SPIR-V | Direct WGSL |
+| --- | --- | --- |
+| Original inline raw mask and grading | `a6ab03ce` | `ea823438` |
+| Same mask returned by the helper above | expected an ordered comparison of u32 operands | same diagnostic |
+| After grading, return early when `(flags & 65536) == 0` | `856b4397` | `7db99b48` |
+| After grading, `if x < y { color.r = 1.0; }` followed by the common alpha and return | fragment if arm must return a color | same diagnostic |
+| Use `x / 3` in a comparison | `/` | unsupported binary operator in integer shader expression |
+| Use `x % 6` in a comparison | `%` | unsupported binary operator in integer shader expression |
+| Shift right by a runtime word | unsupported Foundation statement | same diagnostic |
+| Read a 13-word glyph table with a guarded runtime index | unsupported Foundation expression | same diagnostic |
+
+Both successful SPIR-V modules passed `spirv-val --target-env vulkan1.1`. Each rejected target invocation exited 1 in a fresh directory and left no module or manifest. The new `raw_helper` probe and its existing inline control ran through the source harness on the published compiler. The immutable distribution at `035bf2e5` retains its original probe suite.
+
+For the next SDK, Rendering assignment `3f131cca-f060-5a72-8269-57f4fe2efe95` requires the helper as written, the branch that rejoins with one changed color channel, and all four glyph operations to compile and compose on both targets. Check the taken and untaken color paths after the common return. Check that the two raw flags still bypass both grading and HUD, and that a digit or table edit changes the overlay. Draw owns the comparison of the full shader against its captured pixels. This check produced compiler diagnostics and modules only.
