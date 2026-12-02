@@ -181052,3 +181052,29 @@ and shader bytes. TSan also had 38 startup failures at the ASLR personality
 check before test execution. The Linux link used the allocator from the shipped
 Linux script runtime and the system C entry point. This single-process checker
 has no worker transport. The packet retains the IR, maps and startup logs.
+
+### Native Windows result for the fractional fire-atlas compiler kit
+
+Assignment `d8ff6392-5bf9-48e7-a7fb-8bf5917481dd` ran the commit-pinned
+ZIP from `66b4de50` on Windows 11 Home x64 build 26200.9168. The worker
+reports that all 23 manifest entries verified. In a fresh writable NTFS
+directory, native cmd.exe returned 0 from the packaged check.
+
+```bat
+call "%KIT%\fixtures\check.cmd" "%KIT%" "shader check results"
+```
+
+The worker recorded the same four Linux and Wine module digests in the
+preceding table and exit 0 from each Vulkan 1.1 validation. The stock
+fragment was re-emitted separately after the batch overwrote its original
+scratch output. A supplemental invocation initially misquoted the path
+from PowerShell and succeeded from a batch file. The zero-divisor compile
+returned 1 with the expected diagnostic. The surviving module matched
+the edited fire vertex.
+
+Rendering checked the reported ZIP, four tool and four module hashes
+against the retained Linux and Wine artifacts. The Windows scratch logs
+and SPIR-V files are on the external worker under the assignment UUID.
+This verifies native Windows compiler output. Device rendering belongs
+to Draw. Its native compiler handoff receipt is
+`f8a657ab-4bf5-419e-bc14-2bdacc36bd3e`.
