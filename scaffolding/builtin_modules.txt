@@ -56,6 +56,7 @@ library/graphics/vulkan/upload_types.tower
 library/graphics/webgpu/gpu_commands.tower
 library/graphics/webgpu/memory_shader.tower
 library/graphics/webgpu/raw_commands.tower
+library/graphics/indexed_word_artifact.tower
 library/graphics/word_grid.tower
 library/graphics/workgroup_tile.tower
 library/graphics/webgpu/raw_device.tower
@@ -70,6 +71,7 @@ library/script_watch.tower
 library/sha256.tower
 library/stack.tower
 library/storage.tower
+library/target_artifact.tower
 library/temporal_file.tower
 library/temporal_file_pair.tower
 library/temporal_guest.tower
