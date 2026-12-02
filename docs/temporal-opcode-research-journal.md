@@ -180849,3 +180849,55 @@ copies 64 active bytes from each 256-byte D3D12 row before comparison.
 An initial retained-object build used a checkout-relative unit name and
 failed after compilation. The ordinary clean build succeeded with the
 published Linux x64 bootstrap, Debian LLVM 19.1.7 and four build lanes.
+
+**Publication and verification.** [PR 54](https://github.com/TrevorSundberg/tower/pull/54)
+published implementation `6f32e754001729246e192ba2cd9d03a1d1a762a4` with
+rebase auto-merge enabled. Jenkins queued that revision at item 813. At
+submission the hosted receipt named `c42c6cf4` and archive `93b34103…`.
+Subsequent PR status, final head and hosted observations belong to the
+assignment packet. Source pins (SHA-256) are
+`12dd335eed267d052c25bc089d3ea94baeee51a12dc42e783bd1d42db6574dee`
+(stock), `d640cb80b2fc99b8ffe5e2cb097ed2fd827d2fc0625d82da60b8ea428d563513`
+(edit), and `eb81640b2b7eec24eaabd30fdde331409d1c498c9716bd930890203ed0e3f1b5`
+(pixel). The clip oracle hashes to
+`0049ccddd8dc95ab7443afaed034371844f056dc8357253228dd3c88e341e5e3`.
+Its flipped 48-record buffers matched the PR 11 reference hashes for both
+variants. D3D12 returned pixels. Per-vertex words came from the CPU oracle.
+Removing only the SPIRV-Cross Y flip also produced DXV-valid code. The
+fenced hardware image `964eeb8ef7765079df3fc16e8cd23d0e24bf5bb402e5cc3868a7ff699ccb8df5`
+failed the stock comparison.
+
+The address-, bounds- and thread-instrumented Linux driver unit packaged
+both stages at four jobs with exact DXIL matches. Maps identify
+host.a(runtime-allocate.o) and host.a(tower_work_host.o). The packet
+includes the instrumented signature reader disassemblies. The first TSan
+link failed on LLVM memory intrinsics with the GCC runtime. The LLVM 19
+runtime linked and completed both cases. These runs cover the instrumented
+Tower driver unit, with external compiler tools, worker transport and device
+driver outside instrumentation. Three rounds of four simultaneous ordinary
+stock/edited package writers each produced a coherent stage, manifest and
+depfile after all writers joined.
+
+One Linux x64 executor on the Xeon E5-2676 v3 used both host timing locks
+and CPU affinity 4–7. Preflight measured 99.5–100% idle on those CPUs and
+zero GPU utilization. Baseline emits a Vulkan package then invokes the
+same HLSL, DXC and DXV commands. Candidate emits the Windows package. Every
+DXIL matched and every baseline SPIR-V matched the retained input. The
+larger input is the packet's 10,096-byte repeated-store integer vertex
+(export `vertex`); the first warm-up used the fire export name there and
+exited 1. The corrected series uses a warm-up and three alternating
+samples per case. Entries give median wall seconds / CPU seconds / maximum
+process RSS KiB. The measurements cover compiler invocations, filesystem
+output and external tools.
+
+| Vertex and jobs | Baseline | Candidate |
+| --- | --- | --- |
+| Stock, 1 | 0.78 / 0.78 / 77708 | 0.73 / 0.72 / 78352 |
+| Stock, 4 | 0.81 / 0.84 / 84416 | 0.79 / 0.82 / 81980 |
+| Large, 1 | 0.87 / 0.87 / 77944 | 0.93 / 0.93 / 78092 |
+| Large, 4 | 0.94 / 0.97 / 83472 | 0.94 / 0.97 / 85220 |
+
+The large serial pairs changed sign across samples. The signature reader
+uses a bounded scan of the existing container and allocates no scratch.
+The packet records process RSS; per-allocator counts and GPU timings were
+unmeasured.
