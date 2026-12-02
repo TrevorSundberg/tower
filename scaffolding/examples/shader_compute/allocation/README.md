@@ -115,6 +115,31 @@ The replay compares both modules at one and four frontend workers, validates all
 
 For Draw's fixture, pass `allocate-cases.bin` as the second argument to `check.sh`. The runner checks Draw's SHA-256 for its local copy before compiling. Tower reads the records in file order and writes the following streams. The runner checks each against Draw's receipt before scoring the CPU or GPU results.
 
+Draw publisher `24a11cc3` sealed the ordered fixture in `allocation-vectors.tar.gz`
+(SHA-256 `9ef2b94dc0f2cac1f04d961f7485e83291aa879e1debb771d610e1c26ab4b7f7`).
+For regeneration from a Draw checkout, set `DRAW` to its absolute path and
+build `allocation.wasm` with the pinned host recipe. In a scratch directory
+containing that Wasm, the commands below retain the original oracle's assertions
+and save the guarded input and two expected words immediately before each call.
+[Draw host build recipe](https://github.com/TrevorSundberg/draw/blob/b4113b817800b576ba4dae93d2e9b79a2365335c/journals/2026-12-02-124.md)
+
+```bash
+set -euo pipefail
+git -C "$DRAW" show b4113b817800b576ba4dae93d2e9b79a2365335c:tests/shaders/effect-slot-allocation.mjs > oracle.mjs
+sha256sum -c <<'HASHES'
+e39584b617fd84b5310b922939536e72121e3d2cf16894caa8f459260946d7fb  allocation.wasm
+5c53fc3e8795dba72acf6f54a3240879faef098280ac7c26d2ff5104108a082f  oracle.mjs
+HASHES
+awk 'BEGIN { print "import {writeFileSync} from \"node:fs\";" }
+     /allocate_effect_slot\(frame,control\);/ {
+       print "  writeFileSync(3, bytes.subarray(base,end));"
+       print "  writeFileSync(3, wanted.subarray(control-base+492,control-base+500));"
+     }
+     { print }' oracle.mjs > emit.mjs
+node emit.mjs allocation.wasm 3>allocate-cases.bin
+echo 'a9f2342d38fb0ce4db3fc8ace432ad3a1773a8ad3b78d5d2bb6a753f3c06a216  allocate-cases.bin' | sha256sum -c
+```
+
 | File or stream | Bytes over 336 cases | SHA-256 supplied by Draw |
 | --- | ---: | --- |
 | Complete fixture, including the expected words | 3,841,152 | `a9f2342d38fb0ce4db3fc8ace432ad3a1773a8ad3b78d5d2bb6a753f3c06a216` |
