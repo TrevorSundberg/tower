@@ -180720,6 +180720,97 @@ elements produced a compile-time storage capture diagnostic at Sha256DigestBytes
 The guarded UTF-8 text path worked for their test. That compiler observation
 is from Draw and remains unverified here.
 
+## PR 94 physical Vulkan TSan coverage on host 12
+
+The independent LLVM Vulkan compute runner reproduced the secondary-thread
+read at `0x1048` with and without Khronos validation on the RTX 4070 Ti.
+Both processes entered main, created the instance, enumerated the adapter
+and entered `vkCreateDevice`. Thread 2 faulted before that call returned.
+This reproduces the failure signature without any Tower application or
+runtime object in the executable. The last API reached by PR 94's original
+TSan process is unknown. A completed thread-sanitized Tower submission,
+fence wait, packet comparison and teardown remain open.
+
+Rendering assignment `4d559eb4-f5a2-5a0d-86ba-e8d8695e8c15` tested PR 94
+head `56f3d36beb74c383aba0152bfd202f8eb2a047d7`. Its source qualification
+pins `a80bd4a54b0c82ed32c7c3230fd9c21f051b9e6f` and compiler SHA-256
+`4670c10880b12acef71f8e08c9ece75045ad0a9b0c5c893c2f4e4c1405b142e9`.
+Both assigned input archives and their inner inventories verified. The
+SHA-256 values were `c605e625e8ddd1dd9710b47a722e66fb0e80fbeec6c2c710725390dd3e475ae4`
+for f06b38a9 and `39fdc146516c1847225f28d55a0928a421ddc4935879dcce895902bd740ce391`
+for 1d4038f9.
+
+**What PR 94 instrumented.** The non-PIE device ELF linked the indexed guest,
+the native frame host and the host runtime, including `tower_allocate`.
+Rebuilding with the archived compiler reproduced the two retained IR excerpts
+byte for byte. `linked_words_bytes` instruments the store of the 644-byte
+resident module size. `counted_buffer_layout` instruments layout reads and
+writes around Vulkan calls. The three input modules had 3, 61 and 44 LLVM
+definitions. The loader, validation layer, NVIDIA libraries and GPU shader
+executed outside this compiler pass. A link map or an instrumented function
+body establishes what the executable *could* check. The original four
+`unexpected memory mapping` refusals and fifth secondary-thread read all
+exited 66. The fifth log has no main marker, process map, completed API call,
+packet or data-race diagnostic. PR 94 separately retained successful ordinary,
+bounds and ASan packet checks and a passing compiler TSan invocation.
+
+**Controlled comparison.** Host 12 used physical NVIDIA device
+`10de:2782`, PCI `2b:00.0`, UUID `baab6791a76b95400c20849e9156e6ff`,
+driver 595.99.02 and SDK 1.4.335.0. Clang 19.1.7, the LLVM thread
+instrumentation pass, object-level memcpy/memmove/memset redirects, bfd,
+non-PIE startup, libtsan, loader, ICD and device matched across the GPU
+arms. The independent dispatcher was LLVM's existing MLIR Vulkan runner at
+`1e57ee22ca274b663eeb279fd86e7010a8441c99`, compiled against SDK headers.
+Its C++ entry passed the fixture through the upstream API. It used the first
+compute family (0) and a freeable descriptor pool to match queue selection
+and permit the upstream teardown. Its Vulkan 1.0 shader used set 0, binding
+23 and the same three word operations. It used staging copies and queue idle.
+Tower used set 3, binding 23 and one fence. The executable and device stayed
+fixed across the two independent validation settings.
+
+| Host 12 process | Startup outcomes before measurement or limit | Last observed work and process outcome |
+| --- | --- | --- |
+| Ordinary Tower, validation on | First start | Queue 0, submit and fence wait returned success. The 28-byte packet matched, zero validation warnings/errors, exit 0. |
+| Ordinary independent runner, validation on and off | First start each | Queue 0, all three submits and queue-idle waits returned success. Both returned the complete packet and exited 0. |
+| CPU-only TSan, LLVM pthread exit fixture | One map refusal | Created and joined its child, checked its returned pointer, printed PASS and exited 0. |
+| Independent TSan, validation on | Five map refusals and one pre-main SIGSEGV in allocator mapping | Attempt 7 stopped in device creation, reported the read, then a nested fault and exit 66. |
+| Same independent TSan ELF, validation off | Three map refusals | Attempt 4 stopped in device creation and reported the read. GDB stopped at the nested SIGSEGV. Inferior exit status unavailable. |
+| Rebuilt Tower TSan, validation on | Seven map refusals and one pre-main SIGSEGV in allocator mapping | Eight-start cap reached. No main breakpoint hit. |
+
+All three ordinary packet comparisons used the independent A oracle,
+including the seed and three guards. Its SHA-256 was
+`42109dece82f475fa1dd6d34fc120b201409f4be7a2c9f9ca36d0954814906d9`.
+The two independent TSan stops had the same mapped file offsets for the
+faulting allocator instruction (`libtsan.so.2.0.0+0x84866`) and the caller
+of intercepted calloc (`libnvidia-eglcore.so.595.99.02+0x9e7c71`). Neither
+run returned a logical device, obtained a queue or produced a readback.
+Neither printed a TSan data-race report. The live mapping paths resolve to
+libtsan SHA-256 `bedd9bb00eb53710d0281e959762c1eb2843141a3ed2b2bbcf7c6964fcc7c1b0`
+(build ID `8b05f4a147d403a32a5d961590af19f1b4efd7d5`) and EGL core
+`36f1cfc1ff2e07e8f3b9b16c9e55d6ec90e0498b792655516a2dfa7cf5dc3001`.
+The earlier 1d4038f9 maps named Clang's TSan DSO and EGL core 565.57.01.
+They describe separate historical processes. The evidence leaves the cause
+of the allocator failure and Tower's physical application race coverage open.
+
+**Reproduction and evidence.** The assignment packet contains the input
+archives, source adapters, six ELFs, build commands, instrumented IR, linker
+maps, individual GDB commands, fault records and packet bytes. From its root
+run `bash verify.sh` for the retained comparison. On host 12, after the
+source and compiler extraction described in the packet, the build and
+independent validation pair use:
+
+```bash
+bash /tmp/4d559/packet/prep.sh
+bash /tmp/4d559/packet/run.sh sdk thread on 8
+bash /tmp/4d559/packet/run.sh sdk thread off 8
+```
+
+The first ordinary experiment caught a deprecated validation setting and
+the upstream pool's missing free-descriptor-set flag. Those logs remain in
+`discovery/`. The final comparison used the supported sync-validation setting
+and the corrected SDK control. The journal change records diagnostic evidence.
+No application ownership defect or performance change was established.
+
 ## Linux loopback deployment verifier on the 9cdf1b71 Pages tree
 
 Assignment `3ebfd49c-2197-56fc-8a87-84a3787043ba` compares the ordinary
