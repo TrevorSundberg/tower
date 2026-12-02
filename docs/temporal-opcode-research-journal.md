@@ -193568,3 +193568,18 @@ bound stock 106-builtin archive used 41,156,608 bytes. Replaying the old
 request with the current libraries (preserving its original slot API) used
 41,091,072 bytes on the same compiler, within one 64 KiB page of the bound
 case. These capacities include the compiler heap and its high-water mark.
+
+The implementation on reconciled main ends at
+`c5686db1` on top of `2714a5618cb67ba1eb061ceb853c533c56483d74`.
+The concurrent commits updated the build image, Draw documentation and two
+self-cycle test expectations. No browser/compiler release input changed.
+The combined tree passed the 22 Node cases, both stock editor runs, the five
+bound/diagnostic reactor observations and both upstream cycle witnesses with
+the shipped compiler at one and four jobs. Its publishable local archive
+input `editable-compute.zip` has SHA-256
+`7c4a2d798e195c1a91ed2fc24ad78073ada10c6e0ba6c4815d5d1432c4150da2`.
+The raw assignment evidence includes the maps, bytes, timing samples,
+commands, source publication receipt and observed Jenkins status. Additional
+native type/control smoke output is retained in `normalization-smoke.log`.
+The rendering manager verifies the hosted site against the matching successful
+Jenkins main build.
