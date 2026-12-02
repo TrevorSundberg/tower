@@ -1053,6 +1053,16 @@ Each sanitizer lane builds instrumented Tower code and exercises real worker
 overlap, ECS page reuse and compiler alias queries. The sanitizer caches are
 siblings of `TOWER_NATIVE_BUILD` with `-address` and `-thread` suffixes.
 
+By default the lane runs each TSan fixture directly. When the executor needs a
+qualified guest, set `TOWER_TSAN_RUNNER` in the environment of `internal.sh`
+to a single executable path. Tower invokes it once with two directory arguments,
+the native-thread build directory followed by the scaffolding directory.
+The runner executes `tower-work-tests`, `tower-entity-page-reuse-tests`, then
+`tower-lr-work-tests SCAFFOLDING alias-type-queries` using the built binaries.
+It forwards `TSAN_OPTIONS` and fixture output, stops at the first nonzero exit
+and returns that status. Exit zero requires all three fixtures to pass on their
+first launch. Native and ASan fixtures continue to run directly.
+
 `TOWER_BUILD_JOBS` sets the shared build budget. Three or more slots start all
 three lanes together. A skipped overlap check or a sanitizer startup failure
 fails the gate. The core target is five minutes, with a ten-minute watchdog

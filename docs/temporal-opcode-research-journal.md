@@ -182636,3 +182636,43 @@ Each file ran four passing cases and the two existing mobile skips with zero ret
 No converged unit in the packaged recipe had looked up extra_resource.tower. A direct bytes-unit probe on the selected generator recorded the successful library imports and unsuccessful nearer candidates. The ordinary and quoted imports of the added resource selected extra_resource.tower and .tower/extra_resource.tower respectively. The browser control changed the UTF-8 reader to import the absent root and retained the transferred inputs across its failure. Supplying a root with its own missing import advanced the diagnostic into that module. Supplying a valid root compiled just the UTF-8 reader and ran verification with zero links. Bypassing per-unit admission for the addition instead published stale objects and the test exited 1 at the missing diagnostic.
 
 Fresh controls without retained objects or link receipts entered all 25 units and relinked the portable, LLVM and cross reactors. The unused and imported additions matched their respective fresh reactor hashes. Independent execution workers ran a guest importing the new resource and printed 43 from all four selections. Four damaged rows (absent, boundary-truncated, unversioned and empty first name) entered four unit workers. A simultaneous Foundation edit ran all 25 entries and changed all three images. These browser runs used the release Wasm. The transport change adds no native code or allocator instrumentation.
+### Optional guest execution for the three Linux TSan fixtures
+
+The President reported that Jenkins PR builds 48 and 50 each passed 90 native
+tests and reached the same pre-main TSan assertion as main build 234. Build
+48 stopped in the ECS page reuse executable and build 50 in the worker overlap
+executable. The President is qualifying a guest on the Jenkins executor.
+
+The Linux core lane can now take a single executable in TOWER_TSAN_RUNNER.
+Only the three thread-sanitized fixture invocations use it. A manager-side
+shell dispatch check used stand-ins at paths containing spaces. Direct TSan,
+configured TSan and ASan passed the exact call-order and argument assertions.
+The configured helper inherited halt_on_error=1. Exits 66, 77 and 139 from
+the second fixture stopped the lane with the same status after one attempt.
+A missing executable exited 127. These checks measured transport behavior
+only. Production fixture execution and elapsed time with the guest remain open.
+
+The retained full browser case lists from worker 9e42df1f contain passes for
+all five cases that failed on Jenkins 222, including both Base64 reactor
+variants on each viewport and the desktop retired compute readback. Those
+runs used frozen site 2fd4775c. The current-main full release remains with
+worker f1ca97c0 and the production executor qualification with repair a646a560.
+
+The President confirmed the guest interface for repair 234 on December 2.
+The final hook runs the executable once for the thread lane, passing the
+build directory and scaffolding directory in that order. The runner owns all
+three launches. This supersedes the per-fixture interface in de2b7494a.
+Eight shell dispatch checks used stand-in fixtures. They verified the exact
+argument count and paths containing spaces, one runner invocation, all three
+direct launches with the setting unset or empty, direct ASan execution, and
+propagation of exits 66, 77, 139 and 127. The President reported that the
+first two real binaries passed on first launch in Jenkins qualification 1.
+The third binary was still running when that update arrived.
+
+On December 2 the first publication of repair 234 used de2b7494, the
+earlier per-fixture interface. The PR update uses the script and README
+from 6b891e2a and preserves the deployment-verifier journal from c42c6cf4.
+Their Git blobs match the revision with the eight dispatch checks above.
+Fleet reported that main build 235 passed native, ASan and TSan on the
+replacement Linux executor using direct fixture execution. That run
+qualifies the direct path. Guest execution has its own Fleet qualification.
