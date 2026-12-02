@@ -3,10 +3,11 @@
 The selector in `select.tower` resolves a forward call and a module alias to
 the exported declaration `producer.transformed`. Both producer exports call
 `helper.scale`. Requesting the first export writes one relocatable object.
-The x86-64 consumer carries the complete object in its `.tower.aarch64`
-ELF section. Running it reads that section from `/proc/self/exe` and writes
-an indexed GNU archive to `ARCHIVE`. An executable copied on its own can
-produce the archive. The section is file data and has no execute flag.
+The Linux x86-64 consumer borrows that object's bytes from its loaded
+executable. The borrowed `CompiledObjectBytes` contains a pointer and a byte
+count. The caller can read the range until process exit. The packager passes
+it directly to the indexed GNU archive writer and writes the result to
+`ARCHIVE`. Only the output path is required at runtime.
 
 Build the development driver from the repository root. Run the fixture in a
 fresh output directory with LLVM 19, LLD and QEMU user-mode installed.
@@ -31,18 +32,32 @@ towerc select.tower --target x86_64-pc-linux-gnu --emit object \
   --depfile transformed.o.d -o transformed.o
 ```
 
+The Linux x86-64 assembler includes the raw bytes in the allocated,
+read-only `.tower.aarch64` section of `embedded_linux_x64.o`. Its accessor
+returns the payload address relative to the instruction pointer and writes
+the difference between the payload's end and start labels to a `usize`.
+The driver takes this host object via `--link` and records it in `package.d`.
+An edit to the selected function or a transitive helper rebuilds the Arm
+object, its host wrapper, the executable and the archive.
+
 `check` dumps the section from the finished x86-64 executable to `extracted.o`
 and the archive member to `member.o`. It compares both with `transformed.o`
-and records all three SHA-256 digests in `object.sha256`. It links an ordinary
-AArch64 Tower caller against the consumer-produced archive and the Linux Arm64
-guest runtime. QEMU must print 5, 26 and -7 on separate lines. Override
+and records all three SHA-256 digests in `object.sha256`. A copy of the
+executable with its section headers stripped must write the same archive.
+The check links an ordinary AArch64 Tower caller against the consumer-produced
+archive and the Linux Arm64 guest runtime. QEMU must print 5, 26 and -7 on separate lines. Override
 `LLVM_BIN`, `QEMU`, `SYSROOT` or `JOBS` for the local toolchain.
 
 ```sh
 llvm-readelf-19 -h -s -r transformed.o
 llvm-objdump-19 -dr transformed.o
+llvm-readelf-19 -lSW package
 llvm-nm-19 --defined-only package
 ```
+
+In the section-to-segment mapping, `.tower.aarch64` must lie wholly inside
+a read-only `LOAD`. The accessor is host code. The payload is a data object,
+and the x86-64 symbol table contains no callable producer or helper.
 
 The optimized object exports only `transformed` for this fixture. With
 `--no-optimize` the object also contains a local `tower.fn.scale` and a

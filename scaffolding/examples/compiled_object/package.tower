@@ -1,9 +1,5 @@
 import tower;
 import host.driver_files;
-import backend.elf_types;
-import backend.elf_object;
-import backend.elf_shared;
-import backend.wasm_bytes;
 import library.ar_archive;
 import library.bytes;
 import library.bytes_types;
@@ -13,41 +9,22 @@ extern fn strlen(text: u8*): usize;
 extern fn puts(text: u8*): i32;
 extern fn exit(status: i32): void;
 
-// The input is the running Linux ELF. Section spans borrow its file buffer
-// through archive construction, including when executed from another directory.
-fn embedded_member(image: WasmBytes, member: WasmBytes*): bool {
-    if !elf_span(image, 0, ElfHeaderBytes) || elf_header(image, ElfHeaderAt.Magic, ElfWordBytes) != ElfMagic
-        || elf_header(image, ElfHeaderAt.Class, 1) != ElfClass64 || elf_header(image, ElfHeaderAt.Endian, 1) != ElfLittleEndian
-        || elf_header(image, ElfHeaderAt.SectionSize, ElfHalfBytes) != ElfSectionBytes { return false; }
-    var first = elf_header(image, ElfHeaderAt.Sections, ElfAddressBytes);
-    var count = elf_header(image, ElfHeaderAt.SectionCount, ElfHalfBytes);
-    var names: ElfSharedSection = default;
-    if !elf_span(image, first, count * ElfSectionBytes)
-        || !elf_shared_section(image, first, count, elf_header(image, ElfHeaderAt.Names, ElfHalfBytes), &names)
-        || names.kind != ElfSectionType.Strings { return false; }
-    for (var index: u64 = 0; index < count; index++) {
-        var offset = elf_section_field(image, first + index * ElfSectionBytes, ElfSectionAt.Name, ElfWordBytes);
-        var name: WasmBytes = default;
-        if !elf_text(names.bytes, offset, &name) { return false; }
-        if wasm_bytes_text(name, ".tower.aarch64") {
-            var section: ElfSharedSection = default;
-            if !elf_shared_section(image, first, count, index, &section)
-                || section.kind != ElfSectionType.Program || section.bytes.length == 0 { return false; }
-            *member = section.bytes;
-            return true;
-        }
-    }
-    return false;
+// The loaded executable owns these read-only bytes until process exit.
+struct CompiledObjectBytes { data: u8*; length: usize; }
+
+extern fn compiled_object_bytes(length: usize*): u8*;
+
+fn embedded_member(): CompiledObjectBytes {
+    var length: usize = 0;
+    var data = compiled_object_bytes(&length);
+    return init(CompiledObjectBytes){ data: data, length: length };
 }
 
 fn package_object(output: u8*): bool {
-    var file: ByteBuffer = default;
-    var object: WasmBytes = default;
+    if output == null { return false; }
+    var object = embedded_member();
     var archive: ByteBuffer = default;
-    defer bytes_dispose(&file);
     defer bytes_dispose(&archive);
-    if output == null || !driver_read_file("/proc/self/exe", &file)
-        || !embedded_member(init(WasmBytes){ data: file.data, length: file.length }, &object) { return false; }
     var name = "transformed.o";
     var entry = "transformed";
     var member: ArMember = {name: name, name_length: strlen(name), data: object.data, length: object.length};
@@ -56,4 +33,4 @@ fn package_object(output: u8*): bool {
         && driver_write_file(output, archive.data, archive.length);
 }
 
-if !package_object(getenv("ARCHIVE")) { puts("Cannot package embedded .tower.aarch64 section into ARCHIVE"); exit(1); }
+if !package_object(getenv("ARCHIVE")) { puts("Cannot write embedded object archive to ARCHIVE"); exit(1); }

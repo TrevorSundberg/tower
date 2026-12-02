@@ -180862,3 +180862,84 @@ numeric initializer with the shader package imported, while 1,024 and 8,192
 elements produced a compile-time storage capture diagnostic at Sha256DigestBytes.
 The guarded UTF-8 text path worked for their test. That compiler observation
 is from Draw and remains unverified here.
+
+### Borrowing the selected AArch64 object from the loaded Linux executable
+
+Rendering assignment `fe60949e-4033-4b72-81f8-0ac96eeb7920` uses the
+reviewed fixture at `59038bbc84eae17a23f9be96fbfb84954c43f30d` on
+`d50355bed7ea0686f446a2bcf8e2e59f40221860`. The prerequisite evidence
+archive matched SHA-256 `af4cd0fb4b79e31196d2e53db33ef62783f531a71728efd63508f35f1cd9ed82`.
+Host 12 reproduced the original 34,520-byte executable byte for byte.
+Its packager opened `/proc/self/exe` and read the complete file into a
+heap buffer to reach an unallocated section. The revised fixture passes a
+read-only input section to Tower's ordinary x86-64 executable link. A
+Linux assembly accessor uses RIP-relative addressing and the assembler's
+label difference to return a process-lifetime borrow with its exact size.
+The selector, Arm object generation and archive writer are unchanged.
+
+Using the supplied candidate SDK (driver SHA-256
+`8bc603b21845ea048d3123c3149012322c63d6a41efe26bdacd2425be11aff98`),
+LLVM 19.1.7 and QEMU 7.2.22, the fixture's `make check` passed. For the
+second build, the same selector ran with `--no-optimize` in a fresh output
+directory. Both x86-64 PIEs had a single read-only `PT_LOAD` containing
+the entire `.tower.aarch64` section at virtual address/file offset
+`0xbd0`. The section had only `SHF_ALLOC`. Its lengths were 560 and 992.
+The defined host symbols included the accessor and a local data object.
+The producer, other export, helper and selector had no host function symbol.
+
+For each build, two ASLR-enabled GDB launches in a directory initially
+containing only the executable captured the actual returned pointer and
+the length written through its argument. Both address ranges lay within
+an `r--p` mapping. The addresses changed between launches. Each memory
+dump, ELF section dump and emitted member compared equal to the supplied
+Arm object. The optimized SHA-256 was
+`08215faae0a171a8ab358a091a92b0dec3ca4980b01e9463a14e714745670037`
+and the unoptimized SHA-256 was
+`6204b983b15651ced36530b5767e217ab91fbfff7b536561e5e9a30a712a3cea`.
+Linking each emitted member directly to the ordinary caller and guest
+runtime printed 5, 26 and -7 under QEMU. The archive link gave the same
+output. A copy stripped with `llvm-objcopy --strip-sections` produced the
+identical archive. The stripped prerequisite exited 1.
+
+The producer edit gave 7, 28 and -5. The subsequent helper edit gave 7,
+35 and -9. Each rebuilt the wrapper and executable, and its member
+matched the corresponding prior edit object. The next `make -q reference`
+exited 0. Single-file touches of the wrapper, startup object, libc and
+selected host runtime each rebuilt `package` once through its depfile.
+The Arm-only outputs stayed clean and each following `make -q package`
+exited 0. The return archive includes the commands and traces in
+`inspect`, `incremental` and their logs.
+
+On host 12 (Ryzen 5 5600X, Linux 6.8.0-151, 11.52 CPU quota), strace
+recorded one self-open, three reads totaling 34,520 bytes and one EOF read
+at the prerequisite. The revised process opened only its output after
+loader startup. glibc cumulative/peak heap bytes fell from 75,664/70,888
+to 5,560/5,352. Malloc/realloc calls fell from 4/11 to 2/8.
+With warm pages and the host timing lock, four measured batches after a
+warm-up gave these medians. Wall and combined user/system CPU are seconds.
+RSS is the maximum reported KiB across measured batches, including the
+launcher. Runtime used CPU 0. Build samples used CPUs 0–3, one warm-up and
+three measured rounds with the Arm object frozen. Both sides rebuilt the
+host executable and performed their embedding step.
+
+| Work | Prerequisite wall / CPU / RSS | Mapped span wall / CPU / RSS |
+| --- | --- | --- |
+| 1,000 fresh native packagers | 1.065 / 1.015 / 3,048 | 0.805 / 0.760 / 3,044 |
+| 12 fresh ASan packagers | 0.11 / 0.11 / 11,156 | 0.08 / 0.08 / 6,276 |
+| Host rebuild, 1 compiler job | 0.84 / 0.83 / 155,928 | 0.62 / 0.62 / 98,156 |
+| Host rebuild, 4 compiler jobs | 0.82 / 0.90 / 161,912 | 0.64 / 0.66 / 103,216 |
+
+The Tower LLVM ASan and TSan passes instrumented the consumer. Each linked
+to its checksummed, previously instrumented guest runtime and completed an
+archive write with exact output. The assembly accessor is outside compiler
+instrumentation. GDB recorded 16 Tower reallocation requests totaling
+4,178,912 bytes on both sanitized prerequisites and eight totaling 992
+bytes on both candidates. Only the prerequisite used input-mode `fopen`.
+The first TSan timing batch failed in startup. In a separate series of
+single launches, 36 prerequisite and 30 candidate starts failed at the
+runtime's denied `ADDR_NO_RANDOMIZE` request. Each binary completed five
+runs with matching archives. The four measured successes after a warm-up
+had median elapsed 18.70 and 13.47 ms including the timing wrapper. Those
+conditional times exclude startup failures. The generated-C UBSan route
+refused the packager's external name at emission. The Tower LLVM
+instrumenter supports address and thread modes.

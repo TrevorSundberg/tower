@@ -9,22 +9,23 @@ SYSROOT ?= /
 JOBS ?= 1
 common := --foundation $(src)/foundation.tower --jobs $(JOBS) --target $(APP_TARGET)
 
+.DELETE_ON_ERROR:
 .PHONY: all
 all: libtransformed.a
 
 transformed.o: $(here)select.tower $(rules) $(TOWERC)
 	$(TOWERC) $< $(common) --emit object --symbol selected --object-target $(OBJECT_TARGET) --depfile $@.d -o $@
 
-package_base: $(here)package.tower $(rules) $(TOWERC)
-	$(TOWERC) $< $(common) --cc $(CC) --sysroot $(SYSROOT) --depfile $@.d -o $@
+embedded_linux_x64.o: $(here)embedded_linux_x64.S transformed.o $(rules)
+	$(LLVM_BIN)/clang --target=$(APP_TARGET) -c $< -o $@
 
-package: package_base transformed.o
-	$(LLVM_BIN)/llvm-objcopy --add-section .tower.aarch64=transformed.o $< $@.tmp && mv $@.tmp $@
+package: $(here)package.tower embedded_linux_x64.o $(rules) $(TOWERC)
+	$(TOWERC) $< $(common) --cc $(CC) --sysroot $(SYSROOT) --link embedded_linux_x64.o --depfile $@.d -o $@
 
 libtransformed.a: package
 	ARCHIVE=$@.tmp ./package && mv $@.tmp $@
 
--include transformed.o.d package_base.d
+-include transformed.o.d package.d
 
 # The executable and its runtime are built for the reference target. QEMU runs
 # the resulting Linux process on the x86-64 development host.
@@ -47,6 +48,9 @@ check: reference
 	$(LLVM_BIN)/llvm-objcopy --dump-section .tower.aarch64=extracted.o package /dev/null
 	cmp transformed.o extracted.o
 	cmp extracted.o member.o
+	$(LLVM_BIN)/llvm-objcopy --strip-sections package package_stripped
+	ARCHIVE=stripped.a ./package_stripped
+	cmp libtransformed.a stripped.a
 	sha256sum transformed.o extracted.o member.o > object.sha256
 	$(QEMU) ./reference > reference.stdout
 	cmp $(here)reference.expected reference.stdout
