@@ -207,6 +207,68 @@ perspective reference. The next two match the edited reference, including the
 draw after rejection. The [device report](../../../docs/temporal-opcode-research-journal.md#webgpu-replacement-from-resident-tower-shader-code-on-host-11)
 identifies the captures, browser transport and observer commands.
 
+### sRGB color attachments on a browser canvas
+
+Pass `GpuRgba8UnormSrgb` or `GpuBgra8UnormSrgb` to `gpu_begin_frame`.
+Both take linear RGBA fragment output. The frame texture and its default
+view have the requested sRGB format, as does the resident pipeline. On
+presentation the provider copies the encoded texels to an opaque canvas
+configured with the matching `rgba8unorm` or `bgra8unorm` base. The canvas
+is a copy destination, so it needs no alternate view. This preserves the
+frame texture while an asynchronous replacement is pending. The existing
+`GpuRgba8Unorm` value 1 selects linear storage. Other providers validate
+their own supported formats. [WebGPU texture copy compatibility](https://www.w3.org/TR/webgpu/#copy-compatible)
+
+The sample selects the existing position-only `triangle.vertex` and the
+two-column `columns.columns` through separate checked function selectors.
+The latter takes integer pixel coordinates and a pointer to the library's
+nominal `FragmentColor`. Each returning path writes four independent linear
+f32 channels. The supported channel expressions are f32 literals and copies
+of initialized scalar bindings. Ordered u32 comparisons choose returning
+paths. Formats apply transfer and storage order after the fragment runs.
+
+From the repository root, build the Linux development driver and use GNU
+Make 4.3 or later in a private directory. Set `SDK` to the SPIRV-Tools
+installation prefix and `SYSROOT` to the Linux linker sysroot.
+
+```sh
+sample="$PWD/scaffolding/examples/shader_package"
+out=$(mktemp -d)
+bash playground/scripts/build_linux_x64.sh "$out/compiler"
+tc="$out/compiler/towerc"
+make -C "$out" -f "$sample/color/Makefile" TOWERC="$tc" CC=clang \
+  SYSROOT="${SYSROOT:-/}" SDK="${SDK:-/usr}" all vulkan
+"${SDK:-/usr}/bin/spirv-val" --target-env vulkan1.1 "$out/vertex.spv"
+"${SDK:-/usr}/bin/spirv-val" --target-env vulkan1.1 "$out/fragment.spv"
+"$tc" --test "$sample/color/columns_test.tower" --foundation scaffolding/foundation.tower --jobs 1
+echo '<!doctype html><title>Color check</title><body></body>' > "$out/color.html"
+python3 -m http.server 18494 --bind 127.0.0.1 --directory "$out" &
+server=$!
+trap 'kill "$server"' EXIT
+node "$sample/check_resident_color.mjs" http://127.0.0.1:18494/color.html \
+  "$out/reference.wasm" "$out/results" "$out/vertex.wgsl" "$out/fragment.wgsl"
+```
+
+The default build creates a browser guest with the verified WGSL byte spans
+embedded. The observer reads the two selected products from the build
+directory for comparison. The extra `vulkan` target uses the same selectors
+and emits SPIR-V 1.3. Each stage's depfile includes its imported sources.
+For an edit trial, change left blue from `0.078125` to `0.1875`, run the
+same Make command, and compile a private copy of `color_reference.tower`
+with its left-blue fraction changed from `5.0 / 64.0` to `3.0 / 16.0`.
+Pass that reference Wasm to the observer. Restore the shader source, rebuild
+and repeat with the original reference.
+
+Set `CHROMIUM` to the installed Chromium executable and install the
+Playground's locked Playwright dependencies. The observer checks the
+device's shader text against each guest span, captures both raw readbacks
+and screenshots, and checks the raw integer-output rejection between them.
+Stored sRGB logical RGBA must be `89 f8 4f 60` and `0a 78 63 9f`. BGRA
+exchanges the first and third stored lanes. The opaque canvas uses alpha
+255 for both pixels. The edit changes the left blue code from 20 to 48 in
+linear storage and from 79 to 120 in sRGB storage.
+[Device results](../../../docs/temporal-opcode-research-journal.md#checked-color-stages-for-the-resident-srgb-sample)
+
 ## Build and draw a flat u32 pair
 
 Configure the same project with `-DSCENE=flat`. The default sources are
@@ -271,3 +333,50 @@ Run the portable manifest regression from the checkout.
 "$TC" --test scaffolding/library/graphics/shader_package_test.tower \
   --foundation scaffolding/foundation.tower --jobs 1 --test-details
 ```
+
+## Use a caller-owned WebGPU device and bindings
+
+A WebIDL application in the same browser realm can open a resident session
+on its existing device with
+`await openBorrowedGraphics(device, compiledShaders = [])` from
+`graphics-imports.mjs`. Omit the second argument for Tower resident shader
+bytes. The session uses `device.queue`. Pass its ordinary `imports` to the
+Tower guest as for `openGraphics`.
+
+```js
+const session = await openBorrowedGraphics(device);
+const uniformHandle = session.borrow(uniformBuffer);
+const lutHandle = session.borrow(lutView);
+const samplerHandle = session.borrow(linearSampler);
+```
+
+`borrow(resource)` takes an existing GPUBuffer, GPUTextureView or GPUSampler
+and returns a numeric guest handle. Register each resource once. Pass the
+handles as arguments to the Tower guest. For a compiled wasm32 guest the
+arguments are Numbers. For a wasm64 pointer use BigInt. The
+[HDR fixture](../../tests/webgpu/borrowed_hdr.tower) accepts
+`hdr_draw(uniform: GpuBuffer*, lut: BrowserView*, filtering: BrowserSampler*)`.
+It chooses the shader bytes, looks up group zero on its accepted pipeline,
+builds a typed BrowserGroupEntry array and binds it on the same render pass.
+The browser resolves those handles only in the entries array. Ordinary
+readback buffers belong to the frame. Filtering and address modes come from
+the supplied sampler object.
+
+The caller owns the device, texture backing the view, buffer and sampler.
+Keep them valid through the submissions that use them. Binding through WebGPU
+validates device and layout compatibility. Reuse the handles across frames in
+one session. `finish(success)` immediately closes the session to new guest
+calls and invalidates its handles. Await its promise on every exit, including
+`finish(false)` after a trap or cancellation. It drains the queue completion
+captured at each Tower submit, releases the session's frame resources and
+leaves the caller's objects available.
+
+The caller manages the shared device's validation, internal and out-of-memory
+scopes. To attribute a recording error, push a scope, invoke the synchronous
+guest draw and pop the scope in a `finally` block on the same JavaScript turn.
+Await the returned diagnostic before accepting that frame. A borrowed session
+opens no session-wide scopes. Resident shader creation uses a nested scope
+pushed and popped during the module creation call. Poll the pipeline request
+for its result. Device loss, drain failures and failed staging comparisons
+propagate from `finish`. The existing `openGraphics(compiledShaders)` entry
+continues to acquire, scope and destroy its own device.

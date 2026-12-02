@@ -1,0 +1,17 @@
+import tower;
+import library.graphics.fragment_color;
+
+export fn columns(x: u32, y: u32, color: FragmentColor*): void {
+    if x < 1 {
+        color.r = 0.25;
+        color.g = 0.9375;
+        color.b = 0.078125;
+        color.a = 0.375;
+        return;
+    }
+    color.r = 0.003;
+    color.g = 0.1875;
+    color.b = 0.125;
+    color.a = 0.625;
+    return;
+}

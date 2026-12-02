@@ -1,0 +1,4 @@
+import tower;
+import examples.shader_fragment.triangle as triangle;
+
+export fn selected_vertex(): decltype(triangle.vertex) { return triangle.vertex; }

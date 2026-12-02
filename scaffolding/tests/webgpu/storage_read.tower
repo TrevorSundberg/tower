@@ -1,0 +1,77 @@
+import tower;
+import library.testing;
+import library.test_fixtures;
+import library.graphics.gpu;
+import library.graphics.gpu_readback;
+import library.graphics.graphics_shader_input;
+import library.graphics.shader_package;
+import library.graphics.word_grid;
+import library.graphics.providers.webgpu_browser as browser;
+import library.graphics.webgpu.browser_texture;
+import library.graphics.webgpu.memory_shader;
+
+// Private backend fixture for the Draw presentation binding. The source
+// shader profile does not yet express a storage texture load.
+var vertex = "@vertex fn main(@builtin(vertex_index) i:u32)->@builtin(position) vec4f { let p=array(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3)); return vec4f(p[i],0,1); }";
+var fragment = "requires readonly_and_readwrite_storage_textures; @group(1) @binding(4) var src:texture_storage_2d<rgba16float,read>; @fragment fn main(@builtin(position) p:vec4f)->@location(0) vec4f { return textureLoad(src,vec2i(p.xy)); }";
+var frame: GpuFrame*;
+var slot: BrowserPipelineSlot;
+var message: u8[2048];
+var group_index: u32 = 1;
+var storage_binding: u32 = 4;
+var copy_pitch: u32 = 256;
+// Binary16 encodings of zero, 1/8, 1/4, 3/4 and one.
+struct Upload { first: u16[8]; padding: u8[convert(usize, copy_pitch) - 8 * sizeof(u16)]; second: u16[8]; }
+var upload: Upload = {first: {0, 13312, 12288, 15360, 14848, 15360, 0, 15360},
+    second: {12288, 0, 14848, 15360, 15360, 12288, 13312, 15360}, ..default};
+var edit: u16[4] = {13312, 14848, 15360, 15360};
+var original: u8[8] = {0,64,32,255,191,255,0,255};
+var edited: u8[8] = {0,64,32,255,64,191,255,255};
+var second: u8[8] = {32,0,191,255,255,32,64,255};
+
+fn stage_input(code: u8*, stage: WordShaderStage): GpuGraphicsShaderInput {
+    var size = fixture_text_length(code);
+    return {data: code, capacity: size, size: size, format: ShaderArtifact.BrowserWgsl,
+        stage: stage, device_entry: "main", ..default};
+}
+export fn storage_start(): void {
+    frame = gpu_begin_frame(2, 2, GpuRgba8Unorm);
+    var vs = stage_input(vertex, WordShaderStage.Vertex);
+    var fs = stage_input(fragment, WordShaderStage.Fragment);
+    assert(browser_request_replacement(&slot, frame, &vs, &fs, GpuTriangleList, null, 0) == null);
+}
+export fn storage_message(): u8* { return &message[0]; }
+export fn storage_poll(): BrowserPipelineStatus {
+    return browser_finish_replacement(&slot, &message[0], sizeof(decltype(message)));
+}
+fn draw_and_read(group: browser.BrowserGroup*, first: u8*): void {
+    var pass = gpu_begin_render(frame, 0);
+    gpu_set_render_pipeline(pass, slot.active);
+    browser.webgpu_render_group(pass, group_index, group);
+    gpu_draw(pass, 3, 1, 0, 0);
+    gpu_end_render(pass);
+    var f = browser.browser_frame(frame);
+    var result = gpu_buffer(frame, GpuCopyDestination | GpuMapRead, convert(usize, copy_pitch) + sizeof(decltype(second)), null);
+    webgpu_copy_texture_to_buffer(f.encoder, f.target, 0, 0, result, copy_pitch, f.width, f.height);
+    gpu_expect_bytes(frame, result, 0, bits(void*, first), sizeof(decltype(original)));
+    gpu_expect_bytes(frame, result, convert(u64, copy_pitch), bits(void*, &second[0]), sizeof(decltype(second)));
+}
+export fn storage_draw(wrong_view: bool): void {
+    var f = browser.browser_frame(frame);
+    var texture = webgpu_device_texture_2d(f.device, f.width, f.height, "rgba16float",
+        BrowserStorageBinding | browser.BrowserCopyDestination);
+    var layout = browser.webgpu_render_layout(slot.active, group_index);
+    if wrong_view {
+        var incompatible = browser.webgpu_device_texture(f.device, f.width, f.height, GpuRgba8Unorm, BrowserStorageBinding);
+        webgpu_device_view_group(f.device, layout, storage_binding, browser.webgpu_texture_view(incompatible));
+    }
+    var group = webgpu_device_view_group(f.device, layout, storage_binding, browser.webgpu_texture_view(texture));
+    var initial = gpu_buffer(frame, GpuCopySource, sizeof(Upload), bits(void*, &upload));
+    webgpu_copy_buffer_to_texture(f.encoder, initial, copy_pitch, texture, 0, 0, f.width, f.height);
+    draw_and_read(group, &original[0]);
+    var update = gpu_buffer(frame, GpuCopySource, sizeof(decltype(edit)), bits(void*, &edit[0]));
+    webgpu_copy_buffer_to_texture(f.encoder, update, copy_pitch, texture, 1, 0, 1, 1);
+    draw_and_read(group, &edited[0]);
+    gpu_present(frame);
+}
+export fn storage_close(): void { browser_dispose_pipeline_slot(&slot); }

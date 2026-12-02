@@ -1,0 +1,21 @@
+import tower;
+
+// Independent CPU reference for resident_color. pow is supplied by libm or
+// Math.pow in the browser. Pack a pixel in the order observed by the reader.
+extern fn pow(base: f64, exponent: f64): f64;
+
+fn channel(value: f64, srgb: bool): u32 {
+    if srgb {
+        if value <= 0.0031308 { value *= 12.92; }
+        else { value = 1.055 * pow(value, 1.0 / 2.4) - 0.055; }
+    }
+    return convert(u32, value * 255.0 + 0.5);
+}
+
+export fn reference_pixel(right: bool, srgb: bool, bgra: bool, opaque: bool): u32 {
+    var r = channel(right ? 3.0 / 1000.0 : 1.0 / 4.0, srgb);
+    var g = channel(right ? 3.0 / 16.0 : 15.0 / 16.0, srgb);
+    var b = channel(right ? 1.0 / 8.0 : 5.0 / 64.0, srgb);
+    var a = opaque ? 255 : channel(right ? 5.0 / 8.0 : 3.0 / 8.0, false);
+    return (bgra ? b : r) | (g << 8) | ((bgra ? r : b) << 16) | (a << 24);
+}
