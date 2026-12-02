@@ -187616,3 +187616,9 @@ wall time includes device setup, GPU completion and readback. Short scopes
 allocate a Map and release it on callback exit. The 256-repeat Tower arm had
 9.9 MiB more sampled peak RSS and 70 ms more renderer CPU per block. These
 figures characterize this small fixture on one hardware/browser combination.
+
+### December 2 main integration and build timing
+
+The President identified Tower #236 at `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90` as the 55m 10.573s full build. The manager received HTTP 401 from the Jenkins stage endpoint. Core-lane measurements and timings from other builds cannot account for the individual stages of #236.
+
+At `6a54b854e6549e1e65f36d6a01a5acbb68f7748b`, 94 of the 124 original pull request heads are reachable on the integration branch main. The [per-PR record](evidence/direct_main_20261202.tsv) identifies the original heads and their first containing main commits. The integration of PRs 53 and 112 registers compiled shader imports before wrapping the caller's session and preserves the frame and recording lifetimes. Six Node tests exercising these WebGPU interfaces with test doubles passed. The GPU and full release results remain tied to their tested revisions. Jenkins must successfully test an integrated main revision before publishing its site.
