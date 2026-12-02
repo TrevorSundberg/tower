@@ -28,12 +28,7 @@ esac
 export TOWER_NATIVE_BUILD="$native-$mode"
 bash playground/scripts/build-native.sh --configure-only "-DTOWER_SANITIZER=$mode" -DTOWER_WORK_TESTS=ON -DTOWER_BACKEND_TESTS=ON
 cmake --build "$TOWER_NATIVE_BUILD" --target tower-work-tests tower-entity-page-reuse-tests tower-lr-work-tests --parallel "$TOWER_BUILD_JOBS"
-runner=()
 if [[ $mode == thread ]]; then
-  if [[ -n ${TOWER_TSAN_RUNNER:-} ]]; then
-    runner=("$TOWER_TSAN_RUNNER")
-    printf 'TSan fixture runner: %s\n' "$TOWER_TSAN_RUNNER"
-  fi
   # Record the launch environment even if compiler-rt exits before main.
   exe="$TOWER_NATIVE_BUILD/tower-work-tests"
   uname -srm
@@ -59,7 +54,11 @@ if [[ $mode == thread ]]; then
     printf 'Missing TSan link map: %s.map\n' "$exe" >&2
   fi
 fi
-# Each fixture's first exit status, including an overlap skip (77), gates the lane.
-"${runner[@]}" "$TOWER_NATIVE_BUILD/tower-work-tests"
-"${runner[@]}" "$TOWER_NATIVE_BUILD/tower-entity-page-reuse-tests"
-"${runner[@]}" "$TOWER_NATIVE_BUILD/tower-lr-work-tests" "$repo/scaffolding" alias-type-queries
+if [[ $mode == thread && -n ${TOWER_TSAN_RUNNER:-} ]]; then
+  printf 'TSan fixture runner: %s\n' "$TOWER_TSAN_RUNNER"
+  "$TOWER_TSAN_RUNNER" "$TOWER_NATIVE_BUILD" "$repo/scaffolding"
+else
+  "$TOWER_NATIVE_BUILD/tower-work-tests"
+  "$TOWER_NATIVE_BUILD/tower-entity-page-reuse-tests"
+  "$TOWER_NATIVE_BUILD/tower-lr-work-tests" "$repo/scaffolding" alias-type-queries
+fi

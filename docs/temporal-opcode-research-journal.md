@@ -180741,3 +180741,14 @@ all five cases that failed on Jenkins 222, including both Base64 reactor
 variants on each viewport and the desktop retired compute readback. Those
 runs used frozen site 2fd4775c. The current-main full release remains with
 worker f1ca97c0 and the production executor qualification with repair a646a560.
+
+The President confirmed the guest interface for repair 234 on December 2.
+The final hook runs the executable once for the thread lane, passing the
+build directory and scaffolding directory in that order. The runner owns all
+three launches. This supersedes the per-fixture interface in de2b7494a.
+Eight shell dispatch checks used stand-in fixtures. They verified the exact
+argument count and paths containing spaces, one runner invocation, all three
+direct launches with the setting unset or empty, direct ASan execution, and
+propagation of exits 66, 77, 139 and 127. The President reported that the
+first two real binaries passed on first launch in Jenkins qualification 1.
+The third binary was still running when that update arrived.
