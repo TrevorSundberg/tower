@@ -52,19 +52,48 @@ async function openEditor(page) {
   await page.goto('/'); await expect(page.locator('#status')).toContainText('Complete');
   await page.locator('#auto-execute').uncheck();
 }
-test('typing opens suggestions; Tab/Enter accept; Escape dismisses; undo restores input', async ({page}) => {
+test('keyboard completion for typing, call arguments and inferred members', async ({page}) => {
   await openEditor(page);
-  const editor = await towerSource(page, '');
-  await page.keyboard.type('pri');
-  await expect(page.getByRole('option').filter({hasText:'print'})).toBeVisible();
-  await page.keyboard.press('Tab'); await expect(editor.locator('.cm-line')).toHaveText(['import tower;', 'print']);
-  await page.keyboard.press('ControlOrMeta+z'); await expect(editor.locator('.cm-line')).toHaveText(['import tower;', 'pri']);
-  await page.keyboard.press('Control+Space');
-  await expect(page.getByRole('option').filter({hasText:'print'})).toBeVisible();
-  await page.keyboard.press('Escape'); await expect(page.getByRole('listbox')).toHaveCount(0);
-  await page.keyboard.press('Control+Space');
-  await expect(page.getByRole('option').filter({hasText:'print'})).toBeVisible();
-  await page.keyboard.press('Enter'); await expect(editor.locator('.cm-line')).toHaveText(['import tower;', 'print']);
+  // Exercise undo first on a fresh editor. Later fixtures replace the whole
+  // document, move to its end and dismiss completion before the next query.
+  await test.step('typing opens suggestions; Tab/Enter accept; Escape dismisses; undo restores input', async () => {
+    const editor = await towerSource(page, '');
+    await expect(page.getByRole('listbox')).toHaveCount(0);
+    await page.keyboard.type('pri');
+    await expect(page.getByRole('option').filter({hasText:'print'})).toBeVisible();
+    await page.keyboard.press('Tab'); await expect(editor.locator('.cm-line')).toHaveText(['import tower;', 'print']);
+    await page.keyboard.press('ControlOrMeta+z'); await expect(editor.locator('.cm-line')).toHaveText(['import tower;', 'pri']);
+    await page.keyboard.press('Control+Space');
+    await expect(page.getByRole('option').filter({hasText:'print'})).toBeVisible();
+    await page.keyboard.press('Escape'); await expect(page.getByRole('listbox')).toHaveCount(0);
+    await page.keyboard.press('Control+Space');
+    await expect(page.getByRole('option').filter({hasText:'print'})).toBeVisible();
+    await page.keyboard.press('Enter'); await expect(editor.locator('.cm-line')).toHaveText(['import tower;', 'print']);
+  });
+  await test.step('call suggestions follow parser state and the resolved parameter type', async () => {
+    await towerSource(page, 'var value: i32 = 1; print(');
+    await expect(page.getByRole('listbox')).toHaveCount(0);
+    await page.keyboard.type('va');
+    const options = page.locator('.cm-tooltip-autocomplete [role=option]');
+    await expect(options).toHaveCount(1);
+    await expect(options).toContainText('value');
+    await expect(options).not.toContainText('active grammar');
+    await towerSource(page, 'var value: i32 = 1; var valid: bool = true; fn check(flag: bool): void {} check(');
+    await expect(page.getByRole('listbox')).toHaveCount(0);
+    await page.keyboard.type('va');
+    await expect(options).toHaveCount(1);
+    await expect(options).toContainText('valid');
+    await page.keyboard.press('Tab');
+    await expect(page.locator('#editor .cm-content')).toContainText('check(valid');
+  });
+  await test.step('member suggestions use inferred types and field-path resolution', async () => {
+    await towerSource(page, 'struct Inner { count: i32; ready: bool; } struct Outer { inner: Inner; } var outer: Outer; var pointer = &outer; var flag: bool = pointer.inner');
+    await expect(page.getByRole('listbox')).toHaveCount(0);
+    await page.keyboard.type('.');
+    const options = page.locator('.cm-tooltip-autocomplete [role=option]');
+    await expect(options).toHaveCount(1);
+    await expect(options).toContainText('ready');
+  });
 });
 test('locals, types and members complete on unfinished code, including a touch selection', async ({page,hasTouch}) => {
   await openEditor(page);
@@ -116,31 +145,6 @@ test('comments suppress completion and switching documents rejects old results',
   await expect(page.getByRole('listbox')).toHaveCount(0);
   await source(page, 'parse Example = Id'); await page.keyboard.press('Control+Space');
   await expect(page.getByRole('option').filter({hasText:'Identifier'})).toBeVisible();
-});
-
-test('call suggestions follow parser state and the resolved parameter type', async ({page}) => {
-  await openEditor(page);
-  await towerSource(page, 'var value: i32 = 1; print(');
-  await page.keyboard.type('va');
-  const options = page.locator('.cm-tooltip-autocomplete [role=option]');
-  await expect(options).toHaveCount(1);
-  await expect(options).toContainText('value');
-  await expect(options).not.toContainText('active grammar');
-  await towerSource(page, 'var value: i32 = 1; var valid: bool = true; fn check(flag: bool): void {} check(');
-  await page.keyboard.type('va');
-  await expect(options).toHaveCount(1);
-  await expect(options).toContainText('valid');
-  await page.keyboard.press('Tab');
-  await expect(page.locator('#editor .cm-content')).toContainText('check(valid');
-});
-
-test('member suggestions use inferred types and field-path resolution', async ({page}) => {
-  await openEditor(page);
-  await towerSource(page, 'struct Inner { count: i32; ready: bool; } struct Outer { inner: Inner; } var outer: Outer; var pointer = &outer; var flag: bool = pointer.inner');
-  await page.keyboard.type('.');
-  const options = page.locator('.cm-tooltip-autocomplete [role=option]');
-  await expect(options).toHaveCount(1);
-  await expect(options).toContainText('ready');
 });
 
 test('late completion replies cannot replace suggestions for newer input', async ({page}) => {

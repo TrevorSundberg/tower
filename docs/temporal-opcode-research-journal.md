@@ -181951,3 +181951,23 @@ Full-release scheduling and end-to-end Jenkins savings were unmeasured.
 The change exercises browser test setup using existing release binaries.
 Native instrumentation would not cover the changed Playwright code. PR 82's
 retained-execution tests and helper refactor have separate measurements.
+## Sharing the editor for keyboard completion checks on Linux
+
+On 2026-12-02 host 4 compared the completion spec at `c42c6cf4` with three of its cases sharing one editor on each profile (assignment `3684c480-b436-4ef4-a51b-406c310fb1cc`). The supplied complete run spent 60.648 summed case seconds on 18 completion registrations. The original spec, project helper, server and lockfile matched that run. Its extra mobile filters apply to other cases. All 18 completion profile/title entries and their combined-report IDs matched discovery. The same 188 files from site `2fd4775c` passed SHA-256 checks before each trial and after the last one.
+
+Typing runs first so undo follows a real Tab acceptance on a fresh editor. Each later fixture replaces the entire document, verifies the pasted lines, puts the cursor at the end and checks that the popup has closed before typing. The three previous titles appear as named steps. The six independent cases per profile retain their titles, including the gated cold load (400 ms), Unicode prediction (200 ms observation windows), held reply, real mobile tap and worker reuse across files. Full discovery matched all 172 other registrations per profile. The documented `Tower match|Templates run|completion` filter still selects the same other tests. Use `-g 'keyboard completion'` to run the three steps together.
+
+From playground, the measured entry was `node node_modules/@playwright/test/cli.js test completion.spec.mjs --workers=2 --retries=0 --reporter=list,json` with per-run output directories. Host 4 used an i7-11700KF, CPUs 0–15, 7.68 CPU quota, 80,060,874,752-byte memory limit, RTX 3070 driver 615.71.09, Node 24.22.3 and Playwright 1.65.1 with Chromium headless shell build 1255. The existing GPU and browser libraries, warmed site and two exclusive host locks were common to both arms. Each command started its own server and browsers. Values in each cell are control / candidate.
+
+| Execution order | Command wall (s) | Sampled family CPU (s) | Peak summed family RSS (KiB) |
+| --- | ---: | ---: | ---: |
+| Control then candidate | 32.05 / 28.31 | 139.00 / 124.80 | 3,290,504 / 3,282,340 |
+| Candidate then control | 30.80 / 30.63 | 142.93 / 140.73 | 3,262,272 / 3,223,812 |
+| Candidate then control | 32.27 / 27.13 | 136.57 / 112.29 | 3,248,852 / 3,235,920 |
+| Control then candidate | 31.45 / 25.21 | 141.00 / 108.49 | 3,330,820 / 3,301,128 |
+
+The 0.17 s second-pair saving prompted the second balanced block. Mean command wall fell from 31.64 to 27.82 s (12.1%). The sampler observes the process family every 500 ms and sums shared resident pages per process. Raw GNU time and per-profile case/step durations are in the assignment evidence. These trials measure only this spec.
+
+A separate observed replay counted desktop/Pixel 7 editor openings of 9/9 in the control and 7/7 in the candidate. For the three grouped scenarios, summed openEditor time fell from 6.55/6.53 s to 3.06/2.99 s. Each profile created 33 workers including three language workers before grouping, then 11 including one language worker. Window-to-worker posts fell from 70/71 to 42/44 for those scenarios. Across the full file, the observed posts were 260/270 and 246/244. Completion requests were 34/34 and 34/35. Speculative requests vary with scheduling.
+
+Both profiles returned exactly `print` at byte cursor 17, `value` at 42, `valid` at 96 and `ready` at 158 for the grouped fixtures. Replacing the expected field with `count` failed at the member step on both profiles with the displayed text `readybool`. Restoring it passed the entire spec. Every successful candidate run covered all 18 original profile/scenario combinations in 14 registrations without retries. The change is confined to the browser test harness. Native sanitizer coverage and integrated build timing belong to the existing release gates.
