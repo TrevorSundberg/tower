@@ -180690,6 +180690,92 @@ The manager verified all 775 file hashes in the matrix packet and all 118 in the
 
 Slot 2 used Node 24.22.3, Linux x64, an Intel Core Ultra 9 285K, a quota of 11.52 CPUs, and the default Node file concurrency. Each whole-suite run used fresh processes with the same release reactors and fixture inputs. Only reactor file pages were deliberately warmed or evicted. One sample per condition. With warm reactor pages, elapsed fell from 238.51 s to 121.14 s, total CPU from 573.23 s to 571.23 s, and sampled family peak RSS rose from 5,187,080 to 6,375,300 KiB. A short Git operation overlapped the warm baseline. With cold reactor pages, elapsed fell from 237.34 s to 145.69 s, CPU rose from 555.24 s to 592.22 s and peak family RSS from 5,453,084 to 6,363,100 KiB. These measurements exclude fixture construction and the rest of the release. Jenkins enables the threaded fixture, so its full-stage elapsed and peak memory still need measurement. All three integrated files passed Node syntax checking and match the returned blobs.
 
+### Numeric float width conversion on GNU x86-64 and Wasm32
+
+Assignment `379aeb5d-87b6-4602-8fb9-03203199ac06` started from published
+`c42c6cf4`. Implementation `d7163c71` routes ordinary numeric float-to-float
+conversion through the existing target selection. LLVM 19 constrained
+`fptrunc` takes the source, dynamic rounding and strict exception metadata.
+Exact `fpext` takes the source and exception metadata. Both overload on
+destination and source type. The existing native MXCSR scope encloses the
+conversion and quiet unordered comparison. Same-width numeric conversion
+only needs the comparison and NaN selection. The Wasm instructions are
+`f32.demote_f64` and `f64.promote_f32`. The [four-export fixture](../scaffolding/tests/float_width_conversion.tower)
+uses the existing [float contract](floating-point.md#native-scalar-lowering).
+
+**Independent results.** All eight required members and the archive from
+`696ec075` matched the manifest. Its callee is byte-identical to the
+checked-in fixture. Using the frozen caller `197ca84e…` and runtime
+`c4dec12e…`, predecessor default, candidate strict, candidate default, and
+the independent glibc provider each returned 0 with 524,528 comparisons
+and zero mismatches. The retained faulty provider returned 1 and repeated
+all 633 mismatches. These cases include both zero signs, both signs of
+subnormals, neighboring words at narrowing ties, overflow and signed NaN
+payloads. The same Tower caller compiled once for Wasm32 returned identical
+stdout under Node for strict and default. Each optimized default object has
+zero undefined symbols. Native disassembly has one MXCSR save and two loads
+per export, with `cvtsd2ss` and `cvtss2sd` in the width-changing functions.
+The four strict exports call the reference converter.
+
+A separately compiled Tower caller read MXCSR after **each** of the four
+external calls under settings 1f80, 3f80, 5f80, 7f80, 1fc0, 9f80, dfc0
+and 6050 (hex). All 32 readbacks and returned words matched, including
+unmasked exceptions, a sticky flag, FTZ and DAZ. Unoptimized native emission
+also passed the oracle and the MXCSR checks. Eleven focused CTests passed,
+including the extended native environment test at `75a54be0`. Six serial
+staged outputs, their Foundation and bytecode matched the baseline exactly.
+The two additional GNU triples and wasm32-wasi emitted helper-free objects.
+Win64, AArch64 Linux, Darwin x64 and Wasm64 auto and strict optimized IR
+matched. Explicit native hardware output and both temporal profile diagnostics
+matched the predecessor.
+
+**Compiler builds.** Both fresh builds used
+`bash playground/scripts/build_linux_x64.sh OUTPUT`, the checked public pin
+`022e5350…`, Debian LLVM 19.1.7 and the host's extracted GNU sysroot.
+The baseline and candidate executable hashes start `27821de3` and `2c884b6b`.
+The unchanged `verify_bootstrap_symbols --compare` accepted 29 fresh
+object/optimized IR pairs, symbol policies and explicit grammar inputs.
+Receipt `7b3b6578` belongs to earlier sources. PR 32 at `e76a08d3` and
+PR 33 at `ef8cc2fb` each merged cleanly, as did the three source changes
+together. The combined driver reproduced the candidate conversion objects
+for both targets and produced helper-free comparison objects.
+
+The native registry unit has 223 instrumented definitions. Separate ASan,
+TSan and LLVM bounds builds of this unit emitted both target objects at
+four requested workers. Link maps identify the production allocator and
+worker transport. The bounds pass covers LLVM-addressable bounds. Tower
+source-level UBSan is unavailable. A separate Wasm-host test rebuilt the
+compiler project's backend-wasm unit from this checkout. A Tower test
+entry selected Automatic through the ordinary backend API. It linked
+against the retained host-11 project objects and LLVM libraries from
+`9ec3977c`. Its four-export guest reproduced the native-hosted Wasm code
+section and passed the same 524,528 comparisons. Whole object bytes differ
+between hosts. This was a qualification reactor.
+
+**Measurements.** Host 11, Debian 12, Xeon E5-2676 v3, 12 cores/24 threads,
+11.52 CPUs of quota. One process ran at a time on logical CPU 8 under both
+host timing locks. Six samples per version followed a discarded warmup,
+alternating pair order. Runtime used 4,194,304 dependent narrow/widen pairs,
+the same frozen throughput caller per target and checksum 562949953421312.
+Compilation used a fresh one-worker process on warm files, default optimization
+and the four exports. Node measurements include startup and engine tiering.
+
+| Workload | Median wall s, before → after | Median user/system s, before → after | Median peak RSS KiB, before → after |
+| --- | --- | --- | --- |
+| Native loop process | 0.327 → 0.039 | 0.327/0.000 → 0.039/0.000 | 1122 → 1124 |
+| Node/Wasm loop process | 0.379 → 0.087 | 0.367/0.012 → 0.080/0.007 | 54562 → 52104 |
+| Compile native object | 0.369 → 0.369 | 0.331/0.037 → 0.337/0.035 | 89372 → 90396 |
+| Compile Wasm object | 0.376 → 0.379 | 0.341/0.030 → 0.335/0.038 | 86912 → 87702 |
+
+The four-export objects shrank from 1352 to 1280 bytes on GNU and 451 to
+375 bytes on Wasm. The loop allocates no Tower heap storage. LLVM allocation
+counts and rendering throughput were unmeasured. The evidence contains
+the raw samples, input hashes, IR, disassemblies, maps and commands. Early
+harness attempts selected the wrong Wasm entry/return ABI, linked a second
+native main, omitted the instrumenter's host library and passed a Clang
+flag to the Tower linker. The WASI SDK 34 linker supplies the
+`__wasm_first_page_end` required by the retained reactor libraries.
+
 ### Native Windows readback for the imported indexed compute shader
 
 [Windows tooling run 46747444259](https://github.com/TrevorSundberg/tower/actions/runs/46747444259)
