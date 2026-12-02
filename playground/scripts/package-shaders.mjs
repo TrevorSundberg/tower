@@ -4,7 +4,7 @@ import {join} from 'node:path';
 import {gunzipSync} from 'node:zlib';
 import {webcrypto} from 'node:crypto';
 import {compileShaderAssets, projectShaderCompiler, requireTowerShaderSources, shaderRequests} from '../src/shader-assets.mjs';
-import {shaderSourceDigest, moduleKey, shaderTarget, textDigest, shaderReceiptsPath} from '../src/shader-package.mjs';
+import {shaderSourceDigest, packageShaderModule, shaderTarget, shaderReceiptsPath} from '../src/shader-package.mjs';
 import {exportProject} from '../src/project-archive.mjs';
 import {sha256} from '../src/fetch-bytes.mjs';
 
@@ -26,22 +26,20 @@ export async function packageShaders(dist, names) {
     files:indexedFiles, builtins, links:{}};
   for (const example of [...catalog.filter(example => example.runtime === 'graphics'), indexed]) {
     requireTowerShaderSources(example.files);
-    const requests = shaderRequests(example.files);
+    const requests = shaderRequests(example.files, example.shaderPackage);
     if (!requests.length) throw Error(example.id + ': missing shader stage manifest');
     const project = {files:example.files, builtins, entry:example.files[0].path, library:'.tower', compiler};
     const backend = await projectShaderCompiler(project);
     const outputs = compileShaderAssets(backend, project, requests);
-    const sourceSha256 = await shaderSourceDigest(project);
+    const sourceSha256 = example.shaderPackage?.imports ? undefined : await shaderSourceDigest(project);
     const modules = [];
-    for (const [i, {path, wgsl, varyings}] of outputs.entries()) {
-      const {stages} = requests[i];
-      const key = await moduleKey(compilerSha256, sourceSha256, path, stages);
-      const hash = await textDigest(wgsl);
-      registry.modules[key] = hash;
-      if (varyings) (registry.varyings ??= {})[key] = varyings;
-      modules.push({path, stages, key, sha256:hash, wgsl});
+    for (const [i, output] of outputs.entries()) {
+      const asset = await packageShaderModule(project, compilerSha256, requests[i], output, sourceSha256);
+      registry.modules[asset.key] = asset.sha256;
+      if (output.varyings) (registry.varyings ??= {})[asset.key] = output.varyings;
+      modules.push(asset);
     }
-    example.shaderPackage = {target:shaderTarget, compilerSha256, sourceSha256, modules};
+    example.shaderPackage = {...example.shaderPackage, target:shaderTarget, compilerSha256, sourceSha256, modules};
   }
   const archive = await exportProject(indexed).arrayBuffer();
   await writeFile(join(dist, 'indexed-words.zip'), new Uint8Array(archive));

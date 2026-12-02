@@ -118,6 +118,10 @@ for (const name of ['@codemirror/view', '@codemirror/state', '@codemirror/comman
 }
 await writeFile(path.join(dist, 'THIRD-PARTY-NOTICES.txt'), licenses);
 await writeFile(path.join(dist, '.nojekyll'), '');
+const vertexColor = path.join(root, '../scaffolding/examples/shader_vertex_color');
+const legacyStages = await Promise.all(['vertex.shader.json','fragment.shader.json','smooth_vertex.tower','smooth_fragment.tower'].map(async name =>
+  [name, await readFile(path.join(vertexColor, name.endsWith('.json') ? 'webgpu/perspective' : '', name), 'utf8')]));
+await writeFile(path.join(dist, 'legacy-perspective-stages.json'), JSON.stringify(legacyStages));
 tool(packager, [toolPath(dist), toolPath(path.join(root, '../scaffolding/examples'))], {stdio:'inherit'});
 if (process.env.TOWER_REQUIRE_BACKENDS === '1') {
   const {collectFirstEdit} = await import('./package-first-edit.mjs');

@@ -1,0 +1,7 @@
+import tower;
+import library.graphics.gpu;
+import smooth_vertex as shader;
+
+export fn clip(): decltype(shader.perspective) { return shader.perspective; }
+
+extern fn tower_shader_clip(frame: GpuFrame*): GpuShader*;

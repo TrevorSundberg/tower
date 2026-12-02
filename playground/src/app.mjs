@@ -1,3 +1,4 @@
+import {shaderTarget} from './shader-package.mjs';
 import { EditorState, StateEffect, StateField } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, Decoration, closeHoverTooltips } from '@codemirror/view';
 import { closeCompletion } from '@codemirror/autocomplete';
@@ -510,6 +511,14 @@ function updateComparison() {
   if (!isExecuting() && !executionError && result?.end?.status === 'done') executionDiagnostic(null);
   cancelState();
 }
+function retainShaderModules(modules) {
+  if (!modules || !project.shaderPackage?.imports) return;
+  project.shaderPackage.target = shaderTarget;
+  project.shaderPackage.modules = modules;
+  project.shaderPackage.compilerSha256 = modules[0].compilerSha256;
+  persist();
+}
+
 async function runEditorProject(id) {
   const panel = $('project-output'), canvas = $('graphics-canvas');
   panel.hidden = false;
@@ -520,6 +529,7 @@ async function runEditorProject(id) {
       graphicsRun = startGraphicsProject({project, canvas, revision:documentRevision});
       const result = await graphicsRun.done;
       if (id !== executionId) return;
+      retainShaderModules(result.shaderModules);
       panel.textContent = [result.summary, result.output].filter(Boolean).join('\n');
     } else {
       temporalHost ??= createTemporalProjectHost();
@@ -706,6 +716,7 @@ function execute(freshProgram = true) {
         if (backend === frontendBackend) {
           try {
             const summary = presentGraphicsFrame($('graphics-canvas'), data.graphicsFrame);
+            retainShaderModules(data.graphicsFrame.shaderModules);
             $('guest-run').textContent += ' · ' + summary;
             if (graphics) panel.textContent = summary;
           }

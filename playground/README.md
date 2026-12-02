@@ -341,21 +341,24 @@ In the bound vertex project, set `swap_colors` to `true` to exchange the two
 triangles' colors. [Indirect draw source](../scaffolding/examples/playground_indirect/main.tower)
 and [bound vertex source](../scaffolding/examples/playground_vertex_color/main.tower)
 
-Choose **Perspective triangle** in the same selector. In `main.tower`,
-change `vertex_one_red` from `0.5` to `0.75` and press **Execute**. The same
-64×32 triangle shows a brighter red near the second vertex. The Tower entry configures both vertex streams, selects the vertex and
-pixel stages, binds both buffers and issues the draw. The browser provider
-resolves each logical shader name through its `NAME.shader.json` stage list.
-Each stage names an editable Tower file and exported function. Full releases carry
-the compiler-generated WebGPU modules in project metadata, including in saved
-ZIPs. Execute verifies each module against the release's `shader-receipts.json`.
-The key covers the ordered project and library sources, library root, compiler,
-application triple, provider, output profile, stage, binding and entry points.
-A source edit, different compiler, missing asset or failed verification invokes
-the checked compiler on the current Tower stages before device submission. In `smooth_fragment.tower`,
-change `return *input;` to `return *input * 0.5;` to halve the interpolated red
-channel. Open and reload migrate recognized historical shader modules to Tower stages. Customized WGSL remains available for inspection and ZIP export. Execute identifies the archived file to replace with Tower source and a stage manifest. The reference
-renderer is part of the pixel comparison tests.
+Choose **Perspective triangle** and press **Execute**. In `smooth_fragment.tower`,
+change `return *input;` to `return *input * 0.75;` and execute again. The
+64×32 triangle now has three quarters of its original red intensity. Changing
+`vertex_one_red` in `main.tower` edits the second vertex's input independently.
+
+The two `perspective_*.tower` modules select imported Tower functions and
+declare the device modules consumed by the application. In this catalog recipe
+the WebIDL graphics provider targets WGSL for both shader stages. The shared
+GPU interface receives the compiled modules, vertex streams and device entry
+points. Full builds package the checked WGSL with the project. Execute can
+reuse a stage when the installed compiler receipt, target, namespace, library,
+read sources and WGSL digest match. A fragment edit recompiles that stage.
+Save includes the edited sources and the last successfully presented modules.
+Open checks each module against the installation or invokes the compiler again.
+
+Historical graphics projects retain the named-asset and stage-manifest reader.
+Open and reload can migrate recognized stock WGSL. Customized WGSL remains
+available for inspection and ZIP export.
 [Checked stages, vertex streams and pixel replay](../scaffolding/examples/shader_vertex_color/webgpu/README.md#unequal-clip-w-on-webgpu)
 
 Alternatively upload the **contents of `dist/`** to any ordinary static HTTP(S)

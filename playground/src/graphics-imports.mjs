@@ -282,6 +282,15 @@ export async function openGraphics(compiledShaders) {
       inspect(buf, (bytes,frame) => { frame.count = new DataView(bytes.buffer).getUint32(offset,true); });
     }),
   };
+  for (const {symbol,path} of compiledShaders) {
+    if (!symbol) continue;
+    const asset = shaders.get(path);
+    imports['tower_shader_' + symbol] = raw(frame => {
+      if (!framePointer || Number(frame) !== Number(frameHandle)) throw Error('Invalid graphics import frame');
+      if (asset.error) throw Error(asset.error);
+      return handle(asset.module);
+    });
+  }
   return {imports, async finish(success) {
     try {
       if (pending.size) await Promise.all(pending);
@@ -304,6 +313,8 @@ export async function openGraphics(compiledShaders) {
       }
       if (!bitmap) return {summary:'Compute submission complete'};
       const frame = {bitmap, summary:presented.count + ' vertices · ' + bitmap.width + ' × ' + bitmap.height};
+      if (compiledShaders.length && compiledShaders.every(s => s.artifact))
+        frame.shaderModules = compiledShaders.map(s => s.artifact);
       bitmap = null;
       return frame;
     } finally {

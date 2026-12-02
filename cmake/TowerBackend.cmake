@@ -234,7 +234,7 @@ function(tower_backend_integrate)
           backend_reactor_argument backend_reactor_link backend_reactor_bytes backend_reactor_size backend_reactor_error
           compiler_work_create compiler_work_close compiler_work_next compiler_work_accept compiler_work_done
           compiler_work_failed compiler_work_peak compiler_work_cancel
-          frontend_object_reads frontend_object_spares tw_llvm_check_library_object tw_llvm_wgsl tw_llvm_wgsl_grid tw_llvm_wgsl_indexed
+          frontend_object_reads frontend_object_spares tw_llvm_check_library_object tw_llvm_wgsl tw_llvm_wgsl_grid tw_llvm_wgsl_indexed tw_llvm_graphics_symbol
           frontend_object_trace_open frontend_object_trace_reads frontend_object_trace_close)
         target_link_options(${target} PRIVATE "-Wl,--export=${symbol}")
       endforeach()
