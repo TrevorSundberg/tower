@@ -1,0 +1,113 @@
+// Browser boundary for the offscreen presentation check. Read back the
+// attachment on the queue that owns the two histories and the one LUT upload.
+export async function capture() {
+  const adapter = await navigator.gpu.requestAdapter({powerPreference:'high-performance'});
+  if (!adapter || adapter.info.isFallbackAdapter !== false) throw Error('hardware adapter required');
+  const device = await adapter.requestDevice();
+  const report = {adapter:{}, rows:[], uploads:[], modules:{}};
+  for (const key of ['vendor','architecture','device','description','backend','driver','isFallbackAdapter'])
+    report.adapter[key] = adapter.info[key];
+  async function bytes(path) {
+    const response = await fetch(path,{cache:'no-store'});
+    if (!response.ok) throw Error(path+' '+response.status);
+    return response.arrayBuffer();
+  }
+  async function digest(data) {
+    return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)), x=>x.toString(16).padStart(2,'0')).join('');
+  }
+  async function module(name) {
+    const data = await bytes((name==='editControl'?'control':name)+'.wgsl');
+    let code = new TextDecoder().decode(data);
+    const hash = await digest(data);
+    if (name==='control' || name==='editControl') {
+      if (hash!=='5945314baf46b4ecf5bcd6dd1aab4d26f594cac61ab04da537cf4b37c47f744e') throw Error('Draw control hash');
+      if (name==='editControl') {
+        // Remove only the texel-center mapping around Draw's bounded LogC expression.
+        const edited = code.replace('(((clamp(', 'clamp(').replace(' * (_e83 - vec3<f32>(1f, 1f, 1f))) + vec3<f32>(0.5f, 0.5f, 0.5f)) / _e83)', '');
+        if (edited===code) throw Error('control edit did not match');
+        code=edited;
+      }
+    } else {
+      const receipt = new TextDecoder().decode(await bytes(name+'.wgsl.manifest'));
+      if (!receipt.split('\n').includes('sha256='+hash)) throw Error('module digest '+name);
+    }
+    const result = device.createShaderModule({label:name,code});
+    const errors = (await result.getCompilationInfo()).messages.filter(m=>m.type==='error');
+    if (errors.length) throw Error(errors.map(e=>e.message).join('\n'));
+    report.modules[name]=await digest(new TextEncoder().encode(code));
+    return result;
+  }
+  const queue = device.queue;
+  try {
+    device.pushErrorScope('validation');
+    const vertex = await module('vertex');
+    const lut = await bytes('lut.bin');
+    const lutHash = await digest(lut);
+    if (lutHash!=='614c7033034d8832e88022b6f9041adaf03aa6d15a2947b85101fc5d7c6f26b3') throw Error('LUT digest');
+    const volume = device.createTexture({size:[32,32,32],dimension:'3d',format:'rgba16float',usage:GPUTextureUsage.COPY_DST|GPUTextureUsage.TEXTURE_BINDING});
+    queue.writeTexture({texture:volume},lut,{bytesPerRow:256,rowsPerImage:32},[32,32,32]);
+    report.uploads.push({name:'lut',hash:lutHash,bytes:lut.byteLength});
+    const view = volume.createView();
+    const histories=[], textures=[];
+    for (const name of ['even','odd']) {
+      const data = await bytes(name+'.bin');
+      const texture = device.createTexture({label:name,size:[3,1],format:'rgba16float',usage:GPUTextureUsage.COPY_DST|GPUTextureUsage.COPY_SRC|GPUTextureUsage.STORAGE_BINDING});
+      queue.writeTexture({texture},data,{bytesPerRow:data.byteLength},[3,1]);
+      textures.push(texture); histories.push(texture.createView());
+      report.uploads.push({name,hash:await digest(data),bytes:data.byteLength});
+    }
+    const frame = device.createBuffer({size:256,usage:GPUBufferUsage.UNIFORM});
+    for (const name of ['control','present','edit','editControl','restored']) {
+      const fragment = await module(name);
+      for (const format of ['rgba32float','rgba8unorm-srgb']) {
+        const pipeline = await device.createRenderPipelineAsync({layout:'auto',vertex:{module:vertex,entryPoint:'main'},
+          fragment:{module:fragment,entryPoint:'main',targets:[{format}]}});
+        const target = device.createTexture({size:[3,1],format,usage:GPUTextureUsage.COPY_SRC|GPUTextureUsage.RENDER_ATTACHMENT});
+        const buffer = device.createBuffer({size:256,usage:GPUBufferUsage.MAP_READ|GPUBufferUsage.COPY_DST});
+        const layout = pipeline.getBindGroupLayout(1);
+        if (name==='present' && !report.invalidBinding) {
+          device.pushErrorScope('validation');
+          device.createBindGroup({layout, entries:[{binding:4,resource:view}]});
+          const mismatch = await device.popErrorScope();
+          if (!mismatch || !/dimension|storage/i.test(mismatch.message)) throw Error('missing storage binding diagnostic');
+          report.invalidBinding=mismatch.message;
+        }
+        for (const filter of ['nearest','linear']) {
+          const sampler=device.createSampler({minFilter:filter,magFilter:filter});
+          const entries=[{binding:298,resource:view},{binding:806,resource:sampler}];
+          if (name==='control' || name==='editControl') entries.push({binding:30,resource:{buffer:frame}});
+          const group=device.createBindGroup({layout:pipeline.getBindGroupLayout(0), entries});
+          for (const [parity,history] of histories.entries()) {
+            const read=device.createBindGroup({layout,entries:[{binding:4,resource:history}]});
+            const cmd=device.createCommandEncoder();
+            const pass=cmd.beginRenderPass({colorAttachments:[{view:target.createView(),loadOp:'clear',storeOp:'store',clearValue:[0,0,0,0]}]});
+            pass.setPipeline(pipeline); pass.setBindGroup(0,group); pass.setBindGroup(1,read); pass.draw(3); pass.end();
+            cmd.copyTextureToBuffer({texture:target},{buffer,bytesPerRow:256},[3,1]);
+            queue.submit([cmd.finish()]);
+            await queue.onSubmittedWorkDone();
+            await buffer.mapAsync(GPUMapMode.READ);
+            const size = 3*4*(format==='rgba32float'?4:1);
+            const data = Array.from(new Uint8Array(buffer.getMappedRange(0,size)));
+            buffer.unmap();
+            report.rows.push({name,format,filter,parity,completed:true,bytes:data});
+          }
+        }
+        buffer.destroy(); target.destroy();
+      }
+    }
+    report.histories=[];
+    for (const texture of textures) {
+      const buffer=device.createBuffer({size:256,usage:GPUBufferUsage.MAP_READ|GPUBufferUsage.COPY_DST});
+      const cmd=device.createCommandEncoder();
+      cmd.copyTextureToBuffer({texture},{buffer,bytesPerRow:256},[3,1]);
+      queue.submit([cmd.finish()]);
+      await queue.onSubmittedWorkDone();
+      await buffer.mapAsync(GPUMapMode.READ);
+      report.histories.push(Array.from(new Uint8Array(buffer.getMappedRange(0,24))));
+      buffer.unmap(); buffer.destroy();
+    }
+    const error = await device.popErrorScope();
+    if (error) throw Error(error.message);
+    return report;
+  } finally {device.destroy();}
+}

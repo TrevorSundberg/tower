@@ -1,0 +1,4 @@
+import tower;
+import examples.shader_package.history.history as pass;
+
+export fn selected_fragment(): decltype(pass.history) { return pass.history; }

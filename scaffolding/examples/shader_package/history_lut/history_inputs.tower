@@ -1,0 +1,9 @@
+import tower;
+
+// Binary16 words of the two shipping scene colors and the contrast input.
+// The fourth lane is scene depth (0, 2.5 and 8156).
+var pixels: u16[12] = {13712, 13845, 14256, 0, 13312, 14336, 14848, 16640, 12495, 13039, 13601, 28663};
+export fn history_word(parity: u32, x: u32, channel: u32): u32 {
+    var count = convert(u32, sizeof(decltype(pixels)) / (4 * sizeof(u16)));
+    return convert(u32, pixels[((x + parity) % count) * 4 + channel]);
+}
