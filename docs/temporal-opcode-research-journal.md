@@ -194469,3 +194469,26 @@ Draw's compact packager maps both buffers to group 0 binding 951. Control starts
 Draw ran the authored `PARTICLE_FINAL` body compiled with the `fed9d073` development kit on a physical Intel adapter (8086:7d67), using Chrome 158.0.8127.89 over D3D12 driver 32.0.101.9175. The ordinary WGSL (`a37abdc9`) and Draw’s compact projection (`f099cde8`) each completed 196 dispatches covering 3,181 logical draw entries. Draw compared the returned buffers with its saved stock results and reported zero differing bytes in either layout, including the eight trailing bytes in the compact command range. Its packager takes the logical array length before alignment. The reported input digest starts with `5808bf14`. Both layouts returned logical output `83387ab3`, matching the prefix of Tower’s full [expected buffer digest](../scaffolding/examples/shader_compute/storage_pair/receipt.sha256).
 
 Draw supplied peer report `2630d160-8f0d-4eb3-9f97-f1f0064f9005` and Windows receipt `8cd660ad-c14f-51a2-a6cf-6ad03c240bb9`. This result covers the standalone WebGPU dispatch. Draw reports that its release `32449f4c` (Jenkins 48) still serves the previous runtime shaders. Draw retains the full-island Vulkan and WebGPU comparison. Tower’s existing default-compiler integration remains queued under `7d8f6f13-c484-5e1c-8cc6-46ca2d3b0f62`.
+
+### Restoring the flat DXIL producer beside prepared Metal on Linux
+
+Tower rendering assigned `2dee136b-e590-4437-92bb-77317bdaf80e` on host 10
+at `3a274a8c584bb165448b7851aca263cf6dc3111b`. A clean Linux build passed
+all ten shader-package unit tests yet both ordinary PR 54 graphics requests
+exited 1 with the smooth-location-zero diagnostic. The integrated driver
+still had the early restriction from `2b284de1` before its stage-specific
+translator and checked manifest writer. The Metal stock case prepared the
+expected MSL, then ld64.lld failed on the actual loader's import of
+`_strcmp` from libSystem. The Linux fixture's TAPI list omitted the symbol.
+
+| PR | Original head retained in main | Main integration | Resolution and affected path |
+| --- | --- | --- | --- |
+| 54 | `7f3f67f909efaef3f6961c5521abcb766e926b16` | `f6bb439310888109e7ae5acfd1d44dff084fc091` | Remove the obsolete veto in `host/driver_shader_package.tower`. The shared `graphics/shader_package.tower` still checks the actual DXIL stage/model, bounded program, flat signature and indexed compute UAV before publishing. |
+| 59 | `9df169b9800c6999abde66154e7279d323ddbc09` | `9c09ab249203be48b393f6dfa6696815237a5f2f` | `shader_compute/static_metal/Makefile` selects arm64 Metal, replacing the old Linux Vulkan preparation. `sdk.mk` verifies the MSL receipt before creating AIR and metallib. Add the current loader import to the Linux fixture's `static_words/System.tbd`. |
+| 89 | `13b2e7153e4f837f4c926840a8c6d81647019417` | `95433ac80dc41f7fe1c19a3eef3b77e09a877c12` | The entire tree comparison with PR 59 has one changed path, the project journal. This parent supplies the additional Apple handoff receipt. |
+
+PR 35 `7c8411cb8bc8ecd0f46b0a08c2c2b5e8e30f30d6` and PR 68
+`ec573d09d3a7899238e05624d2557b6ee845a554` are ancestors.
+The loader's executable-relative file lookup, bounded in-memory library,
+DXIL validation and signed Apple execution paths use their existing code.
+No distribution archive changed.

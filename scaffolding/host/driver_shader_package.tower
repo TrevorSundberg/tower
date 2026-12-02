@@ -271,9 +271,6 @@ fn driver_package_shader(request: DriverRequest*, program: SemanticProgram*): i3
         driver_report(error, start, input.data, input.length, options.source, request.modules); return 1;
     }
 
-    if asset.format == ShaderArtifact.D3D12Dxil && (graphics.flat_indices || graphics.location != 0) {
-        driver_error("D3D12 graphics packaging requires the smooth f32 interface at location zero for ", asset.module); return 1;
-    }
     if parameters.push_bytes != 0 && (asset.format != ShaderArtifact.VulkanSpirv && asset.format != ShaderArtifact.BrowserWgsl) {
         driver_error("Compute parameter blocks require Vulkan or WebGPU", ""); return 1;
     }

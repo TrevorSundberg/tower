@@ -4,5 +4,5 @@ targets: [ arm64-macos ]
 install-name: '/usr/lib/libSystem.B.dylib'
 exports:
   - targets: [ arm64-macos ]
-    symbols: [ _abort, _dispatch_data_create, _dispatch_release, _exit, _fclose, _ferror, _fflush, _fopen, _free, _fwrite, _malloc, _memcmp, _memmove, _puts, _realloc, _write, dyld_stub_binder ]
+    symbols: [ _abort, _dispatch_data_create, _dispatch_release, _exit, _fclose, _ferror, _fflush, _fopen, _free, _fwrite, _malloc, _memcmp, _memmove, _puts, _realloc, _strcmp, _write, dyld_stub_binder ]
 ...
