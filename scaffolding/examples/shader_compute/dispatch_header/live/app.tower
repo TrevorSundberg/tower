@@ -19,6 +19,7 @@ export fn poll_compute(): u32 { return convert(u32, live.poll_compute(&slot, &me
 export fn pipeline_message(): u8* { return &message[0]; }
 export fn accepted_revision(): u32 { return slot.accepted; }
 export fn active_pipeline(): GpuComputePipeline* { return slot.active; }
+export fn discard_compute(): void { live.discard_compute(&slot); }
 export fn close_compute(): void { live.close_compute(&slot); }
 
 extern fn browser_readback(buffer: GpuBuffer*): void;

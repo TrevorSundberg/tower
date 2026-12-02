@@ -54,8 +54,13 @@ fn poll_compute(slot: ScriptComputeSlot*, message: u8*, capacity: usize): memory
     return status;
 }
 
-fn close_compute(slot: ScriptComputeSlot*): void {
+fn discard_compute(slot: ScriptComputeSlot*): void {
     if slot.pending != null { memory.webgpu_release_request(slot.pending); }
+    slot.pending = null;
+}
+
+fn close_compute(slot: ScriptComputeSlot*): void {
+    discard_compute(slot);
     if slot.active != null { webgpu_release_compute_pipeline(slot.active); }
     *slot = default;
 }

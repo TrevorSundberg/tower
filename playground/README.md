@@ -1566,3 +1566,30 @@ against the full dist to verify the first Rebuild on desktop and mobile.
 The test edits the interpreter, compares the three linked reactor hashes and
 sizes with a fresh full build, and executes a guest with the active compiler.
 The full builds exercise a 503 response and a rejected manifest fetch.
+
+### Editing a compute script on a running WebGPU device
+
+The full Playground build packages `editable-compute.zip` beside
+`indexed-words.zip`. Download `editable-compute.zip` from the Playground
+origin and use **Open**. Select **WebAssembly**, clear **Graph interpreter**,
+**Fast interpreter** and **Record ordinary script calls**, and turn off **Auto
+execute** to step through the example. The project opens on `controls.tower`.
+
+Press **Execute**. The application submits 16 packets and the project output
+reports revision 1 and 4608 mapped bytes. Change `count / 7` to `count / 32`,
+then to `count / 9`, executing each edit. The Wasm application asks the
+installed compiler for the declaration returned by `live/select.tower`.
+It replaces its pipeline once WebGPU accepts the new module. Auto execute
+also applies valid edits when enabled.
+
+A malformed expression reports its source location. A failed shader replacement
+leaves the accepted revision available. Press **Execute** again on the same
+text to dispatch that revision. The output identifies which revision ran.
+Restore `count / 7` and execute to recover the original packets. Switching
+projects retires the device after pending work drains. Reopening starts a new
+application with the saved source.
+
+From `playground`, run the release regression against a built Playground with
+`TOWER_TEST_URL=http://127.0.0.1:4173 npx playwright test script-compute.spec.mjs --workers 1`.
+The test records per-request WebGPU events and mapped buffers under its
+Playwright output directory.

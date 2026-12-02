@@ -175,7 +175,7 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
 
 // This host formats output and reports explicit Tower traps. It does not execute
 // the instruction graph; tower_main is the program compiled by LLVM and LLD.
-export async function executeWasm(compiled, update = () => {}, { imports = {}, stdin, onBytes } = {}) {
+export async function executeWasm(compiled, update = () => {}, { imports = {}, stdin, onBytes, onInstance } = {}) {
   let output = '', pending = '', outputBytes = 0, outputTruncated = false, lastUpdate = performance.now();
   let failure = null;
   const decoder = new TextDecoder();
@@ -234,6 +234,7 @@ export async function executeWasm(compiled, update = () => {}, { imports = {}, s
   // using this artifact's snapshot before the caller applies Foundation spans.
   const result = moduleDiagnostic({ status: failure ? 'error' : 'done', error: failure?.error ?? '', errorOffset: failure?.errorOffset ?? 0,
     output: pending, outputTruncated }, compiled.sourceMap);
+  if (!failure) onInstance?.(instance);
   update(result);
   return { ...result, output };
 }

@@ -1,0 +1,231 @@
+// Ordinary editor replay. Only the worker-side WebIDL observer injects faults.
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {mkdir,readFile,writeFile} from 'node:fs/promises';
+import {test,expect} from '@playwright/test';
+import {outputText} from './output-text.mjs';
+
+// The release suite opens the ZIP emitted by packageShaders on this server.
+if (process.platform === 'linux') {
+  test.use({launchOptions:async ({launchOptions},use) => {
+    await use({...launchOptions,args:[...new Set([...(launchOptions.args ?? []),
+      '--enable-unsafe-webgpu','--enable-webgpu-developer-features','--ignore-gpu-blocklist',
+      '--use-angle=vulkan','--enable-features=Vulkan','--disable-vulkan-surface'])]});
+  }});
+}
+const hash = data => createHash('sha256').update(data).digest('hex');
+
+function observeCompute() {
+  const worker = crypto.randomUUID(), ids = new WeakMap(), log = [];
+  let sequence = 0, fault, release;
+  const id = object => {
+    if (!ids.has(object)) ids.set(object,++sequence);
+    return ids.get(object);
+  };
+  const record = (op,fields={}) => log.push({op,...fields,time:performance.now()});
+  const send = self.postMessage.bind(self);
+  const emit = (label,data={}) => send({computeObservation:{worker,label,log:log.splice(0),...data}});
+  self.addEventListener('message',({data}) => {
+    if (data.shaderPackage?.scriptSelector) { fault = data.testFault; record('execute',{id:data.id,temporal:!!data.scriptProgram}); }
+    if (data.command === 'cancel' || data.command === 'closeCompute') { record(data.command); release?.(); }
+  });
+  const instantiate = WebAssembly.instantiate.bind(WebAssembly);
+  WebAssembly.instantiate = async (...args) => {
+    const instance = await instantiate(...args), e = instance.exports;
+    if (!e?.dispatch_compute && !e?.tw_llvm_compute_symbol) return instance;
+    const exports = {...e};
+    const names = e.dispatch_compute ? ['tower_main','dispatch_compute','discard_compute','close_compute'] : ['tw_llvm_compute_symbol'];
+    for (const name of names) exports[name] = (...args) => {
+      record(name,{instance:id(instance)});
+      return e[name](...args);
+    };
+    return {exports};
+  };
+  function wrap(type,name,fn) {
+    const method = type.prototype[name];
+    type.prototype[name] = function(...args) { return fn(this,method.bind(this),args); };
+  }
+  wrap(GPUAdapter,'requestDevice',async (adapter,call,args) => {
+    const device = await call(...args);
+    const info = Object.fromEntries(['vendor','architecture','description','device','backend','driver','isFallbackAdapter']
+      .map(key=>[key,adapter.info[key]]));
+    record('device',{id:id(device),queue:id(device.queue),info,features:[...device.features],maxBindGroups:device.limits.maxBindGroups});
+    return device;
+  });
+  let scopes = [];
+  wrap(GPUDevice,'pushErrorScope',(device,call,[filter]) => {
+    call(filter); scopes.push(filter); record('push',{device:id(device),filter,depth:scopes.length});
+  });
+  wrap(GPUDevice,'popErrorScope',async (device,call) => {
+    const filter = scopes.pop(), depth = scopes.length;
+    const error = await call();
+    record('pop',{device:id(device),filter,depth,error:error?.message});
+    return error;
+  });
+  wrap(GPUDevice,'createShaderModule',(device,call,[descriptor]) => {
+    const module = call(fault === 'invalid' ? {...descriptor,code:'invalid_wgsl'} : descriptor);
+    record('module',{device:id(device),module:id(module),fault,code:descriptor.code});
+    return module;
+  });
+  wrap(GPUDevice,'createComputePipelineAsync',async (device,call,[descriptor]) => {
+    const pipeline = await call(descriptor);
+    record('pipeline',{device:id(device),pipeline:id(pipeline),module:id(descriptor.compute.module)});
+    if (fault === 'hold') await new Promise(resolve => { release = resolve; emit('held'); });
+    return pipeline;
+  });
+  wrap(GPUComputePassEncoder,'setPipeline',(_,call,[p]) => { record('bind',{pipeline:id(p)}); return call(p); });
+  wrap(GPUQueue,'submit',(queue,call,args) => { call(...args); record('submit',{queue:id(queue)}); });
+  wrap(GPUQueue,'onSubmittedWorkDone',async (queue,call) => { await call(); record('done',{queue:id(queue)}); });
+  wrap(GPUBuffer,'getMappedRange',(buffer,call,args) => {
+    const mapped = call(...args);
+    if (buffer.usage & GPUBufferUsage.MAP_READ) record('mapped',{bytes:Array.from(new Uint8Array(mapped))});
+    return mapped;
+  });
+  wrap(GPUDevice,'destroy',(device,call) => { record('destroy',{device:id(device),depth:scopes.length}); return call(); });
+  self.postMessage = (data,...args) => {
+    if (data.result || data.closedCompute || data.error)
+      emit(data.closedCompute ? 'closed' : 'result',{id:data.id,accepted:data.accepted,error:data.error ?? data.result?.error,
+        file:data.result?.errorFile,offset:data.result?.errorOffset});
+    return send(data,...args);
+  };
+}
+
+test('ordinary Execute replaces an editable compute import on its live Wasm device', async ({page},info) => {
+  test.setTimeout(120000);
+  const out = info.outputPath('compute');
+  await mkdir(out,{recursive:true});
+  const response = await page.request.get('/editable-compute.zip');
+  expect(response.status()).toBe(200);
+  const zip = {name:'editable-compute.zip',mimeType:'application/zip',buffer:await response.body()};
+  await page.context().route('**/execution-worker.js',async route => {
+    const response = await route.fetch();
+    await route.fulfill({response,body:'('+observeCompute+')();\n'+await response.text()});
+  });
+  await page.addInitScript(() => {
+    localStorage.setItem('tower-auto-execute-v1','false');
+    window.observations = [];
+    window.Worker = class extends Worker {
+      constructor(...args) {
+        super(...args);
+        this.addEventListener('message',({data}) => { if (data.computeObservation) window.observations.push(data.computeObservation); });
+      }
+      postMessage(data,...args) {
+        if (data.shaderPackage?.scriptSelector) { data.testFault = window.computeFault; window.computeFault = undefined; }
+        super.postMessage(data,...args);
+      }
+    };
+  });
+  await page.goto('/');
+  await expect(page.locator('#status')).toContainText('Complete');
+  await page.locator('#build-targets summary').click();
+  for (const box of await page.locator('#target-options input').all())
+    await box.setChecked(await box.getAttribute('id') === 'target-wasm');
+  await page.locator('#record-script').uncheck();
+  await page.locator('#build-targets summary').click();
+  const chooser = page.waitForEvent('filechooser');
+  await page.locator('#open').click();
+  await (await chooser).setFiles(zip);
+  await page.waitForFunction(()=>document.querySelector('#filename').textContent === 'controls.tower');
+  const project = await page.locator('#project-kind').inputValue();
+  const original = await outputText(page,'editor');
+  const divide = by => original.replace('count / 7','count / '+by);
+  assert.notEqual(divide(9),original);
+  async function edit(text) {
+    await page.locator('#editor .cm-content').focus();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.insertText(text);
+    assert.equal(await outputText(page,'editor'),text);
+  }
+  const click = () => page.locator('#execute').click();
+  async function fault(mode) { await page.evaluate(mode=>{ window.computeFault = mode; },mode); }
+  async function reply(name,label='result') {
+    try { await page.waitForFunction(label => window.observations.some(r=>r.label === label),label); }
+    catch (error) {
+      console.error(await page.locator('#project-output,#execution-status,#llvm-error,#diagnostic,#target-wasm').allTextContents());
+      throw error;
+    }
+    const r = await page.evaluate(label=>window.observations.splice(window.observations.findIndex(r=>r.label===label),1)[0],label);
+    r.panel = await page.locator('#project-output').textContent();
+    r.editorSha256 = hash(await outputText(page,'editor'));
+    await writeFile(out+'/'+name+'.json',JSON.stringify(r)+'\n');
+    console.log(name,r.worker,r.accepted,r.error ?? r.panel);
+    return r;
+  }
+  const ops = (r,op) => r.log.filter(e=>e.op===op);
+  let worker, application, compiler, device, queue, pipeline;
+  async function run(name,oracle,compiled=true) {
+    await click();
+    const r = await reply(name);
+    assert.ok(!r.error,r.error);
+    assert.equal(ops(r,'execute')[0].temporal,false);
+    if (!worker) {
+      worker = r.worker;
+      application = ops(r,'tower_main')[0].instance;
+      compiler = ops(r,'tw_llvm_compute_symbol')[0].instance;
+      const opened = ops(r,'device')[0];
+      assert.equal(opened.info.isFallbackAdapter,false);
+      assert.ok(opened.info.driver && opened.info.device);
+      device = opened.id; queue = opened.queue;
+    } else {
+      assert.equal(r.worker,worker);
+      assert.equal(ops(r,'tower_main').length+ops(r,'device').length,0);
+    }
+    assert.deepEqual(ops(r,'dispatch_compute').map(e=>e.instance),[application]);
+    assert.equal(ops(r,'tw_llvm_compute_symbol').length,Number(compiled));
+    if (compiled) {
+      assert.equal(ops(r,'tw_llvm_compute_symbol')[0].instance,compiler);
+      const [p] = ops(r,'pipeline');
+      assert.equal(p.device,device); assert.notEqual(p.pipeline,pipeline); pipeline = p.pipeline;
+    }
+    assert.deepEqual(ops(r,'bind').map(e=>e.pipeline),Array(16).fill(pipeline));
+    assert.deepEqual(ops(r,'submit').map(e=>e.queue),[queue]);
+    assert.ok(ops(r,'done').some(e=>e.queue===queue && e.time>=ops(r,'submit')[0].time && e.time<=ops(r,'mapped')[0].time));
+    const packets = ops(r,'mapped').map(e=>Buffer.from(e.bytes));
+    assert.deepEqual(packets.map(b=>b.length),Array(16).fill(288));
+    const bytes = Buffer.concat(packets);
+    await writeFile(out+'/'+name+'.gpu',bytes);
+    assert.deepEqual(bytes,await readFile(new URL('../fixtures/script_compute/'+oracle+'.bin',import.meta.url)));
+    assert.match(r.panel,/4608 mapped bytes/);
+    console.log(name,hash(bytes));
+    return r;
+  }
+  await run('original','original');
+  await edit(divide(32)); await run('div32','div32');
+  await edit(divide(9)); const accepted = (await run('div9','edited')).accepted;
+  await edit(original); await fault('hold'); await click(); await reply('stale-pending','held');
+  await edit(divide(9).replace('count / 9',')'));
+  async function reject(name) {
+    await click(); const r = await reply(name);
+    assert.ok(r.error); assert.equal(r.worker,worker); assert.equal(r.accepted,accepted);
+    assert.equal(r.panel,r.error);
+    assert.equal(ops(r,'tw_llvm_compute_symbol')[0].instance,compiler);
+    assert.equal(ops(r,'tw_llvm_compute_symbol').length,1);
+    assert.equal(ops(r,'submit').length,0);
+    return r;
+  }
+  const bad = await reject('malformed');
+  assert.equal(bad.file,'controls.tower'); assert.equal(bad.offset,317);
+  assert.equal(ops(bad,'discard_compute').length,1);
+  assert.equal(ops(bad,'module').length,0);
+  await run('after-malformed','edited',false);
+  await edit(divide(32)); await fault('invalid');
+  const refused = await reject('device-refused');
+  assert.ok(ops(refused,'pop').some(e=>e.error)); assert.equal(ops(refused,'pipeline').length,0);
+  await run('after-device-refusal','edited',false);
+  await edit(original); await run('restored','original');
+  await edit(divide(9)); await fault('hold'); await click(); await reply('switch-pending','held');
+  await page.locator('#project-kind').selectOption('example:memory');
+  const closed = await reply('switch','closed');
+  assert.equal(closed.worker,worker); assert.equal(closed.error,undefined);
+  assert.equal(ops(closed,'submit').length,0);
+  assert.equal(ops(closed,'close_compute')[0].instance,application);
+  assert.deepEqual(ops(closed,'destroy').map(e=>[e.device,e.depth]),[[device,0]]);
+  assert.ok(ops(closed,'done').at(-1).time <= ops(closed,'destroy')[0].time);
+  const retired = worker; worker = pipeline = undefined;
+  await page.locator('#project-kind').selectOption(project);
+  assert.equal(await outputText(page,'editor'),divide(9));
+  await run('reopened','edited');
+  assert.notEqual(retired,worker);
+  await page.locator('#project-kind').selectOption('example:memory');
+  assert.equal((await reply('final-close','closed')).error,undefined);
+});

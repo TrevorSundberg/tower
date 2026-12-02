@@ -45,6 +45,13 @@ export async function packageShaders(dist, names) {
   }
   const archive = await exportProject(indexed).arrayBuffer();
   await writeFile(join(dist, 'indexed-words.zip'), new Uint8Array(archive));
+  // The editable script is compiled against this installation on Execute.
+  const liveRoot = new URL('../../scaffolding/examples/shader_compute/dispatch_header/', import.meta.url);
+  const files = await Promise.all(['live/app.tower','live/select.tower','controls.tower','packet.tower','cases.tower']
+    .map(async path => ({path, text:await readFile(new URL(path,liveRoot),'utf8')})));
+  const editable = {version:1, name:'Editable compute import', runtime:'graphics', files, builtins, links:{},
+    active:'controls.tower', shaderPackage:{scriptSelector:'live/select.tower'}};
+  await writeFile(join(dist,'editable-compute.zip'), new Uint8Array(await exportProject(editable).arrayBuffer()));
   await writeFile(catalogPath, JSON.stringify(catalog) + '\n');
   await writeFile(join(dist, shaderReceiptsPath), JSON.stringify(registry, null, 2) + '\n');
 }
