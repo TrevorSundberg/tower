@@ -180806,3 +180806,20 @@ decimal helpers in that same tree. The Docker image supplies Node 22, LLD 19
 and the AArch64 cross sysroot. The prior archive identifies the detached
 producer. Checkout qualification requires a fresh archive at the PR SHA.
 Native arm64 consumption and the normal Jenkins PR verdict remain open.
+
+#### Arm64 startup files in the Linux release image
+
+The hosted ELF link step opens Scrt1.o, crti.o and crtn.o in the arm64
+sysroot. The Ubuntu 24.04 image installs packages with recommendations
+disabled. Its cross-compiler lists the arm64 libc development package as a
+recommendation. The image now requests that package explicitly.
+[Ubuntu cross-compiler package metadata](https://packages.ubuntu.com/en/noble/gcc-aarch64-linux-gnu).
+
+The slot 4 SDK already contained the startup files. At PR revision
+`80bcd841` all eight images matched the prior reference byte for byte,
+and the four native x64 programs printed the expected output. The first
+PRoot run stopped on Bash's x64 startup-file readability test. The repeat
+using the same SDK and Bash 5.1 passed. These runs establish the worker
+result. A clean Ubuntu image run and native arm64 execution remain open.
+This change affects image provisioning. The compiler and test scripts
+retain the reviewed Git blobs.
