@@ -14,8 +14,8 @@ export default defineConfig({
     ] }] },
   },
   projects: [
-    { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 1000 } } },
-    { name: 'mobile', use: { ...devices['Pixel 7'], viewport: { width: 393, height: 851 } } },
+    { name: 'desktop', grepInvert: /@mobile-only\b/, use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 1000 } } },
+    { name: 'mobile', grepInvert: /@desktop-only\b/, use: { ...devices['Pixel 7'], viewport: { width: 393, height: 851 } } },
   ],
   webServer: { command: 'node scripts/serve.mjs', url: baseURL, reuseExistingServer: true },
 });

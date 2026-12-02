@@ -1565,7 +1565,7 @@ From `playground/`, run `TOWER_REQUIRE_BACKENDS=1 npx playwright test compiler-f
 against the full dist to verify the first Rebuild on desktop and mobile.
 The test edits the interpreter, compares the three linked reactor hashes and
 sizes with a fresh full build, and executes a guest with the active compiler.
-The comment edit uses a manifest HTTP 503 for its full build. The operation
-edit uses a valid manifest and an HTTP 404 for its object index. A separate
+The desktop comment edit uses a manifest HTTP 503 for its full build. The Pixel 7
+operation edit uses a valid manifest and an HTTP 404 for its object index. A separate
 worker receives a rejected manifest fetch and compiles far enough to diagnose
 an unknown function in the edited interpreter.

@@ -16,11 +16,11 @@ async function replaceSource(page, original, replacement) {
   }, [original, replacement]);
 }
 
-for (const [name, original, replacement, fault, output] of [
-  ['comment','Shared scalar semantics','Shared scalar behavior!', '503', '4\n'],
-  ['operation','return x ^ y;', 'return x | y;', 'missing-index', '7\n'],
+for (const [name, original, replacement, fault, output, tag] of [
+  ['comment','Shared scalar semantics','Shared scalar behavior!', '503', '4\n', '@desktop-only'],
+  ['operation','return x ^ y;', 'return x | y;', 'missing-index', '7\n', '@mobile-only'],
 ]) {
-  test('first compiler ' + name + ' edit matches a full build without shipped objects', async ({browser, request}, info) => {
+  test('first compiler ' + name + ' edit matches a full build without shipped objects', {tag}, async ({browser, request}, info) => {
     test.setTimeout(600000);
     const recipe = await (await request.get('/compiler/project.json')).json();
     const manifest = await (await request.get('/deployment-manifest.json')).json();
@@ -123,7 +123,7 @@ for (const [name, original, replacement, fault, output] of [
         const observation = {profile:info.project.name, name, transport, wallMs, failures, manifestStatuses,
           startupRequests:0, delivered, ...result, output};
         await info.attach(name+'-'+transport,{body:JSON.stringify(observation),contentType:'application/json'});
-        if (hits && name === 'comment' && info.project.name === 'desktop') {
+        if (hits && name === 'comment') {
           await page.locator('#project-kind').selectOption('tower:compiler');
           // The shipped generator can differ from the first self-built one.
           // The receipt becomes eligible after the selected generator reproduces itself.
