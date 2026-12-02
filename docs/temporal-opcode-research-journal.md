@@ -180772,13 +180772,14 @@ independent Linux result. The first extracted launcher was named verify.cmd,
 which Wine interpreted as its VERIFY builtin. The rerun used a distinct
 launcher name and checked its files independently. The initial Wine prefix
 needed a private wineserver and x64 zlib1.dll before wineboot. These are
-Wine prerequisites. The proposed native Windows step extracts the ZIP on the existing Windows
-tooling executor and invokes the packaged check under cmd.exe. Native execution awaits
-the Windows workflow maintainer. GitHub refused the assignment App's push
-that edited .github/workflows/windows_tooling.yml because it lacks workflows
-permission. The returned windows_tooling.patch applies cleanly to the published
-source and archive PR. Its SHA-256 is
+Wine prerequisites.
+
+PR 10 excludes the proposed change to `.github/workflows/windows_tooling.yml`.
+GitHub rejected the workflow edit because the assignment App lacks workflows
+permission. The assignment evidence contains `logs/windows_tooling.patch` for
+the Windows tooling maintainer. Its SHA-256 is
 `47fcfdd797f2525cb3e66a2fa564f6f93f3f8936da46744aec29181255547e78`.
+The patch passed `git apply --check` against the published PR tree.
 
 **Linux regression cost.** The checked-in bootstrap built the parent and
 successor on the same Linux x64 host, Intel Xeon E5-2676 v3 at 2.40 GHz,
@@ -180807,12 +180808,20 @@ No native Windows timing or renderer measurement was taken.
 The assignment publisher opened [PR 10](https://github.com/TrevorSundberg/tower/pull/10)
 and enabled rebase auto-merge on the normal Jenkins gate. The archived ZIP
 downloaded from commit `c82213b77a4606607a099a7f13b87f50265ca635` matched
-the local ZIP byte for byte. At that head GitHub reported pending with zero
-commit statuses and zero check runs. The native Windows maintainer can use
-the archived Windows tooling patch or invoke the shipped check directly
-after extraction. From cmd.exe:
-`call "%KIT%\fixtures\check.cmd" "%KIT%" "shader check results"`.
-The worker has Debian/Wine only.
+the local ZIP byte for byte. The Tower rendering manager independently verified
+the public ZIP and all 22 manifest entries. Draw received that candidate.
+
+The manager queued standalone assignment `5e4123b6-a709-42a7-836e-ba666528e5ea`
+on the existing external Windows pool. It uses a fresh extraction of the pinned
+ZIP, sets `KIT` to the extracted directory and runs the following from cmd.exe
+with a new scratch directory on the same NTFS volume.
+
+```bat
+call "%KIT%\fixtures\check.cmd" "%KIT%" "shader check results"
+```
+
+At handoff the native run was queued. The Windows execution results recorded
+above came from Wine on Debian.
 
 Separate touches to the 35 object, startup and library inputs recorded by LLD,
 then the worker export definition, each relinked the executable once and left
