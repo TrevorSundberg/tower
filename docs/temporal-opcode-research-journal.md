@@ -180787,3 +180787,122 @@ incorrect Wasm MIME each produced the expected assertion and exit 1 in all
 three source versions. The final fixture manifest and all asset digests were
 checked again. This changes the Node/Chromium verifier only. Native sanitizer
 coverage and other Jenkins stages belong to their respective assignments.
+
+### Cold Wasm Foundation attachment after the shared comment index
+
+Distributed compiler manager assignment `5cd5a043-9808-4551-94ff-36951770e3f5`,
+host 11. The original semantics and parser-nodes profiles, decoded with their
+own export map, have 1,062 and 928 direct samples whose stacks contain both
+`semantic_compile_budget` and `compiler_memory_reallocate`. Of these, 346
+and 331 also cross `sem_node_result`, `compiler_world_component_result`,
+`entity_component_add_result` and `compiler_buffer_allocate`. Each sample
+counts once. The archived comment traversal accounts for a separate 1,509
+and 1,234 frontend samples. These observations come from the producer's host.
+
+Both advertised remotes served main `c42c6cf4` and Pages `9cdf1b71` at
+preflight. PR 47 head `fffbabd9` and `cd60680a` have compiler subtree
+`3c1a89349519173e19d3f4afbe6d04a0311ab97d`. The post-index control uses
+the verified `b8ef6143…` reactor from the producer's archive, the immutable
+`28416f03…` project recipe and its recorded XOR edit. Replaying the SDK 34
+link with a map reproduced the control reactor byte for byte. On host 11,
+700 of 727 and 604 of 614 post-index attachment samples passing through
+`entity_storage_reserve` reach WASI libc `sbrk` below `dlmalloc`. The new
+profiles use their own symbol map. The leaf is heap growth during physical
+allocation of Foundation component pages.
+
+One hot stack runs from `sem_lift_value` through `sem_lift_snapshot`,
+`sem_control_local` and `sem_control_node`. The snapshot evaluates its
+initializer once. The new declaration entity owns a `CompilerFoundation`
+component. `foundation_node_init` initializes its stable slot, and
+`sem_node_result` writes kind and source range. `sem_control_local` borrows
+the initializer's payload across creation of the declaration, then sets the
+declaration's type, name and initializer. Block items and locals keep entity
+handles. The generated read points its binding at the declaration. These
+relationships remain live for formatting and backend code generation.
+
+The private or leased entity uses its stage's component pool. On wasm32 a
+four-row Foundation page requests 1,019 bytes including the compiler header.
+`work_buffer_resize` reserves the replacement, allocates and transfers its
+receipt to the page. The serial observer counted each successful physical
+allocation here, including the ordinary compiler header. Joined publication
+prepares indexes, installs type-instance entries
+and archetype rows, then transfers page ownership to the store. Publication
+and lease release preserve each payload address. The final consumer of a
+successful one-shot program is the backend. Closing the program releases its
+root. The Foundation finalizer disposes its vectors before the row is reused
+or the last row releases the page. Discarding a joined private stage runs the
+corresponding finalizers on its unpublished components.
+
+| Inside semantic compilation | Semantics grants | Cumulative bytes | Parser-nodes grants | Cumulative bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Foundation page, subject in a private stage | 105,928 | 107,940,632 | 90,214 | 91,928,066 |
+| Foundation page, direct published subject | 71 | 1,009,549 | 89 | 1,265,491 |
+| Private subject's component index during attachment | 113,025 | 9,946,216 | 102,386 | 9,009,968 |
+| Direct published subject's component index | 4,583 | 403,384 | 5,749 | 505,912 |
+| Direct published archetype preparation | 314 | 168,381 | 395 | 107,688 |
+| Direct published type-instance growth | 14 | 4,357,632 | 13 | 3,215,232 |
+
+On the two real units, 1,064 and 880 private Foundation page grants also
+increased Wasm linear memory by one 64-KiB page each. The full semantic
+publication scope includes every component kind and its preparation scratch.
+Its 32,977 and 31,488 grants requested 2,005,108,198 and 2,274,437,272
+cumulative bytes. Peak live memory and total bytes copied are different
+quantities. No new store or page policy was tested. The prior
+[four-row page measurements](compiler_foundation_pages_1e428ede.md) and
+[staged index comparison](compiler_buffer_owners_50e1a833.md) document their
+memory and time tradeoffs.
+
+The experiment reused the current subject's parser span and existing
+Foundation payload within one `sem_node_result` call. These borrows already
+had stable addresses and ended before returning. New components followed
+the same checked attachment path. The observer counted all
+`entity_component_get` requests for the subject between entry and return.
+A repeated read addressed the same subject and type earlier in that call.
+Across private and published subjects the repeated lookups fell from 688 to
+332 on the small input, from 1,681,546 to 840,386 on semantics and from
+1,427,424 to 713,376 on parser nodes. All site-specific physical counts and
+requested bytes matched across arms. The paired observers saw the same
+1,069 and 871 memory increases at private payload allocation in each arm.
+The initial observation build placed the heap boundary slightly differently.
+
+Fresh Node 24.22.3 processes with one compiler worker ran on CPU 2 of the
+Xeon E5-2676 v3, Debian 12, with both host timing locks. The filesystem was
+warm. The twelve observer-off invocations used control/candidate/candidate/control
+order on the same machine. The table reports the two-run mean for each arm
+and the highest process RSS in KiB. The frontend is the backend's parse clock.
+Unit time spans the complete object-producing compile call. CPU includes
+process setup. The control's matched SDK 34 link and the public bootstrap
+used the producer's exact tool hashes.
+
+| Unit | Frontend s, control → candidate | Whole unit s | Process CPU s | Peak RSS KiB |
+| --- | ---: | ---: | ---: | ---: |
+| Small import fixture | 0.450 → 0.455 | 0.632 → 0.634 | 1.330 → 1.322 | 188,996 → 189,164 |
+| Compiler semantics | 26.498 → 26.473 | 55.612 → 55.428 | 56.334 → 56.157 | 772,620 → 768,280 |
+| Compiler parser nodes | 21.570 → 21.867 | 45.915 → 46.312 | 46.648 → 47.047 | 711,052 → 716,056 |
+
+**Decision.** Reject the candidate. The small and parser-node means increased.
+The 25 ms difference in the semantics frontend is within the control spread.
+The first limiting operation identified on the attachment chain is Wasm heap
+growth under the four-row Foundation allocation. A decision about eliding
+a generated snapshot would require proving that its bound local and ordered
+evaluation survive in canonical Foundation. This experiment provides no
+such proof.
+
+Both real units reproduced the retained object hashes and ordered read
+receipts. The small, semantics and parser-nodes canonical outputs matched
+byte for byte across arms at 1,643, 10,363,868 and 8,168,369 bytes.
+The independent comment fixture reproduced `43479c7d…`. The invalid import
+retained the entry and byte 300. The unknown local in the small fixture
+retained byte 83. Slot 2's native TSan receipt for compiler `db05400c…`
+covers the reviewed PR 47 input with normal worker transport, canonical
+output at one and four workers, and the two-unit guest. The rejected read
+experiment has no new native sanitizer receipt or production code.
+
+A single-shot refusal on the small fixture exercised the private Foundation
+page, joined publication and direct archetype preparation separately. Both
+arms reported `Cannot allocate semantic storage` in `types.tower` at offsets
+0, 0 and 351 respectively. Each case counted one refusal and then reproduced
+the healthy object and read list on the same compiler instance. The packet
+contains the original and post-index profiles, checked link attribution,
+complete canonical bytes, observer patches, failure records, timestamps and
+commands. Production sources and the Pages build stay with the manager.
