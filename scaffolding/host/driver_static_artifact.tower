@@ -5,6 +5,7 @@ import driver_api;
 import driver_support;
 import driver_platform;
 import driver_shader_package;
+import driver_symbol;
 import driver_spirv;
 import .compiler.compiled_symbol;
 import .compiler.semantic_program_types;

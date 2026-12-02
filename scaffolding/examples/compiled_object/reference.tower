@@ -1,0 +1,6 @@
+import tower;
+
+extern fn transformed(value: i32): i32;
+print(transformed(0));
+print(transformed(7));
+print(transformed(-4));

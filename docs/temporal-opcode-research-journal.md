@@ -178876,6 +178876,149 @@ cross-compiled ARM object from x86. Edit a shared helper and check that its
 requested variants invalidate while unrelated artifacts remain reusable.
 Shader creation continues to consume code already in memory.
 
+### An AArch64 object selected from an x86-64 Linux build
+
+Rendering assignment `137e4d60-4963-43d3-b7b5-189d29b0bad9` on host 2 used
+`8f341138bc7b27e2fe36fed76af8b33c3e148e93`, based on `d50355be` and containing
+the `0323b8ae` selector released at `d2fede7b`. The [fixture and replay](../scaffolding/examples/compiled_object/README.md)
+use the Linux ARM64 triple from the existing target pack. The driver opens the
+producer target before semantic checking. A synchronous interpreter invocation
+resolves the exported selector, including a forward call and a module alias.
+Its invocation scratch closes after resolving the declaration. The request's
+semantic program keeps the declaration and function index live through LLVM
+emission. The existing Foundation execution walk starts from this one binding.
+It retains the same function slots and follows call and function-value bindings
+without changing the source entities. Shader emission still uses the checked
+selection. Ordinary library emission still starts at all public roots.
+
+The x86-64 Tower application packaged the 560-byte ELF64 little-endian
+AArch64 relocatable in a GNU archive. Extraction reproduced SHA-256
+`08215faae0a171a8ab358a091a92b0dec3ca4980b01e9463a14e714745670037`.
+The only defined global was `transformed`. LLVM inlined the multiply by three
+into a shifted add, added five and returned. All 12 instruction bytes and
+the raw LLVM function body matched ordinary AArch64 library compilation.
+At `--no-optimize` the selected object contained a local 44-byte
+`tower.fn.scale` and a 60-byte `transformed` with a resolved direct branch
+to the helper. Two `R_AARCH64_PREL32` unwind relocations referred to `.text`.
+There were no unresolved helper symbols. The optimized object had zero
+relocations. The selector and sibling export were absent in both objects.
+The x86-64 application's depfile, unstripped symbol table and archive round
+trip confirm that it packages the bytes without compiling the producer for x86.
+
+QEMU user-mode ran a statically linked Tower caller on the selected archive,
+the unoptimized member and the ordinary AArch64 object. Each printed 5, 26
+and -7, as did a separately requested x86-64 native reference on the host.
+Changing only the producer's additive constant rebuilt the object and archive
+and returned 7, 28 and -5. Subsequently editing only the helper multiplier
+returned 7, 35 and -9. The packager's executable digest stayed fixed. A second
+Make invocation was clean after each edit. Touching only the x86 link runtime
+rebuilt the packager once and left the AArch64 object current. These were fresh
+compiler requests with module depfiles. No document, semantic world or checked
+result was retained across edits.
+
+An absent object target, an incomplete triple, a non-GNU producer ABI, an
+unknown selector, a function with the wrong selector signature and hardware
+float lowering for the AArch64 producer all returned nonzero. Passing the
+artifact as an x86 link input reported `unsupported ELF profile or relocation:
+transformed.o`. The linker does not distinguish a machine mismatch in that
+message. The initial package fixture failed checking until it imported the
+Tower byte operations directly. Ordinary full-module objects matched the
+base byte-for-byte at both optimization settings. The shader comparison
+covered selected WGSL and Vulkan SPIR-V and their manifests, plus the direct
+WGSL entry. The SPIR-V passed the Vulkan 1.1 validator.
+
+Two four-lane builds from the checked-in Linux x64 bootstrap on the candidate
+sources produced driver SHA-256
+`8bc603b21845ea048d3123c3149012322c63d6a41efe26bdacd2425be11aff98`.
+The baseline build on the same machine and extracted Debian LLVM 19.1.7
+toolchain produced `d8e1bf99bc4ff42b4f38078f255b989236f3d9ff9f69dfdcc4ca0fb88f7a1e84`.
+The binary runpath contains the assignment's LLVM directory. For replay
+elsewhere use the matching LLVM DSO through the loader search path. The
+archive includes source and toolchain inventories, raw IR, objects, disassembly,
+executables, diagnostics and command logs.
+
+On an Intel Core Ultra 9 285K, 24 visible cores and 11.52 CPU quota, two host
+timing locks serialized the fresh compiler processes. Affinity was 0–3. Each
+case used warm file pages, one warm-up and three measured runs with output
+comparison. The larger input additionally imported the ordinary parser unit.
+The table shows median elapsed seconds, user plus system seconds and peak KiB.
+Base and candidate full-module output matched at both widths. Selected output
+matched the original small artifact even with the parser unit imported.
+
+| Input and jobs | Base full module | Candidate full module | Candidate selected |
+| --- | --- | --- | --- |
+| Small, 1 | 0.15 / 0.14 / 89292 | 0.15 / 0.14 / 89716 | 0.14 / 0.13 / 89596 |
+| Small, 4 | 0.20 / 0.20 / 93636 | 0.20 / 0.19 / 94940 | 0.20 / 0.19 / 93080 |
+| Parser, 1 | 8.85 / 8.83 / 789296 | 8.84 / 8.84 / 788988 | 5.00 / 4.99 / 700300 |
+| Parser, 4 | 8.43 / 10.18 / 803440 | 8.47 / 10.01 / 804892 | 4.59 / 6.37 / 704732 |
+
+The parser fixture's full object was 828,696 bytes. Selecting one declaration
+saved backend work while the frontend still checked the imported parser.
+Separate serial glibc heap measurements of the candidate reported 8,527,779,296
+cumulative bytes for full emission and 6,883,452,560 for selected emission.
+Both peaked at 643,572,328 heap bytes. At four jobs the small selection slowed
+down and recorded 506 median voluntary switches against one at width one.
+The parser selection improved from 5.00 to 4.59 s while using more CPU time.
+
+The Tower LLVM instrumentation tool instrumented the production driver, backend,
+host-services and Linux worker units for address and thread checks. Their link
+maps retain the `host.a(runtime-allocate.o)` allocator and Linux work transport.
+At widths one and four each instrumented compiler completed its normal CLI
+request and produced the same object bytes with no sanitizer diagnostic.
+Ordinary builds also reproduced the selected bytes in eight fresh runs each at
+one, four and eight jobs. Other compiler units and LLVM were uninstrumented in
+these focused checks. Source-level UBSan is unsupported. AArch64 execution used
+QEMU 7.2.22. Physical ARM, GPU execution, retained per-symbol caching and
+runtime compilation were outside this test.
+
+#### Extracting the actual object from the finished x86-64 consumer
+
+The first packager read an external object at runtime. Follow-up fixture
+`66245d83320090eded4eaf77f8a42d0126effd46` puts the selected bytes in a
+non-allocated, non-executable ELF section named `.tower.aarch64`. The running
+Linux program opens `/proc/self/exe` and borrows the bounded section span
+until the archive writer finishes. Copying only the executable to a fresh
+directory reproduced the archive. The x86-64 symbol table contains no
+function definitions for the producer, selector or shared helper.
+
+The finished executable SHA-256 was
+`9fedbe0daf83a1122cc9c7eb8df85678aa142e962473f76a45ceb3ea3084ca31`.
+Its section table gives file offset `0x7c63` and length `0x230` (560 bytes).
+The raw AArch64 object, LLVM's section dump, an independent `dd` slice at that
+offset and the member emitted by the isolated x86-64 process **each** had
+SHA-256 `08215faae0a171a8ab358a091a92b0dec3ca4980b01e9463a14e714745670037`.
+All byte comparisons passed. LLD linked the `dd` slice itself to the reference
+caller and guest runtime. QEMU AArch64 7.2.22 printed 5, 26 and -7 on
+separate lines. The same checks passed for the 992-byte unoptimized object
+and its extracted span, SHA-256
+`6204b983b15651ced36530b5767e217ab91fbfff7b536561e5e9a30a712a3cea`.
+A consumer missing its section exited 1. Changing the producer and then its
+helper rebuilt the final executable and archive. At each edit the extracted
+section and archive member again matched the new object and produced the
+previously checked edited outputs. The pre-embedding x86 executable stayed
+byte-identical.
+
+A numeric-array prototype first encountered an unresolved host import and
+then the library's restriction on executable initialization. Compiling the
+initializer in a complete program produced the right runtime bytes but put
+the array in BSS with startup stores. Its file contained zero contiguous
+copies of the object. Adding the ELF section provides the actual contiguous
+file span. This path uses no numeric array initializer.
+
+On the same host and LLVM toolchain, three warm samples after a warm-up gave
+median x86 consumer compile times of 0.43/0.61 s before/after at one job and
+0.49/0.70 s at four, with respective peak RSS of 98080/155960 and
+100732/159772 KiB. The new consumer imports the ELF section-reading code.
+In a separate single-process glibc measurement, cumulative/peak heap bytes
+were 11248/6472 before and 75664/70888 after. The consumer now reads the whole
+executable. A batch of 100 fresh invocations had median elapsed time 0.03 s
+for each version, with a 2.53 s baseline outlier. Output bytes were checked
+after each batch. The consumer and its guest runtime were also compiled with
+the Tower ASan and TSan passes. Both completed the native archive write with
+matching bytes and no diagnostics. The fixture is a single-threaded Linux
+file packager. Compiler and shader measurements above belong to the prior
+source commit.
+
 ### Default scalar floating-point instruction selection
 
 Prefer hardware instructions by default wherever the selected target can
@@ -191067,3 +191210,83 @@ For every global output coordinate x in [0,24) and y in [0,16), the manager calc
 The submitted branch includes a worker journal describing a successful trial composition with PR 100 at `4446722947670b21375356964177fd3e705eea97`. The manager reproduced the six source conflicts. The worker reports four identical compiler outputs and passing tile readbacks on the trial. Its separate supplemental archive is absent from the coordinator's primary packet. Job `df59fce3-b449-5c41-9ae9-60f0d90852f2` is assigned to the same Linux slot to recover the exact emitter and trial receipts, publish the reconciled compiler, and exercise tile source edit, refusal and restore through the normal Playground shader compiler. Draw's water-mip job is independent and its worker received the integration refs.
 
 At review, PR 102 had rebase auto-merge enabled and Jenkins pending. GitHub's test merge `5920e6a2c2a5b5cfd42f79aa09bd0006a5f7fcc2` and PR head had identical trees, `1d0e8bf59fc015835ffd00bb52e166f8f6e54ddf`. Main and the served Playground still identified `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90`, site archive `93b341039b3f701c9e3acb82ffd7f37b17d5b8277ddc7fd8f5b05696e74731d2`. This journal review changes no runtime code. The preceding worker measurements describe the tested implementation. [PR 102](https://github.com/TrevorSundberg/tower/pull/102) · [Hosted build receipt](https://tower-lang.org/kinmen-build.json)
+### Borrowing the selected AArch64 object from the loaded Linux executable
+
+Rendering assignment `fe60949e-4033-4b72-81f8-0ac96eeb7920` uses the
+reviewed fixture at `59038bbc84eae17a23f9be96fbfb84954c43f30d` on
+`d50355bed7ea0686f446a2bcf8e2e59f40221860`. The prerequisite evidence
+archive matched SHA-256 `af4cd0fb4b79e31196d2e53db33ef62783f531a71728efd63508f35f1cd9ed82`.
+Host 12 reproduced the original 34,520-byte executable byte for byte.
+Its packager opened `/proc/self/exe` and read the complete file into a
+heap buffer to reach an unallocated section. The revised fixture passes a
+read-only input section to Tower's ordinary x86-64 executable link. A
+Linux assembly accessor uses RIP-relative addressing and the assembler's
+label difference to return a process-lifetime borrow with its exact size.
+The selector, Arm object generation and archive writer are unchanged.
+
+Using the supplied candidate SDK (driver SHA-256
+`8bc603b21845ea048d3123c3149012322c63d6a41efe26bdacd2425be11aff98`),
+LLVM 19.1.7 and QEMU 7.2.22, the fixture's `make check` passed. For the
+second build, the same selector ran with `--no-optimize` in a fresh output
+directory. Both x86-64 PIEs had a single read-only `PT_LOAD` containing
+the entire `.tower.aarch64` section at virtual address/file offset
+`0xbd0`. The section had only `SHF_ALLOC`. Its lengths were 560 and 992.
+The defined host symbols included the accessor and a local data object.
+The producer, other export, helper and selector had no host function symbol.
+
+For each build, two ASLR-enabled GDB launches in a directory initially
+containing only the executable captured the actual returned pointer and
+the length written through its argument. Both address ranges lay within
+an `r--p` mapping. The addresses changed between launches. Each memory
+dump, ELF section dump and emitted member compared equal to the supplied
+Arm object. The optimized SHA-256 was
+`08215faae0a171a8ab358a091a92b0dec3ca4980b01e9463a14e714745670037`
+and the unoptimized SHA-256 was
+`6204b983b15651ced36530b5767e217ab91fbfff7b536561e5e9a30a712a3cea`.
+Linking each emitted member directly to the ordinary caller and guest
+runtime printed 5, 26 and -7 under QEMU. The archive link gave the same
+output. A copy stripped with `llvm-objcopy --strip-sections` produced the
+identical archive. The stripped prerequisite exited 1.
+
+The producer edit gave 7, 28 and -5. The subsequent helper edit gave 7,
+35 and -9. Each rebuilt the wrapper and executable, and its member
+matched the corresponding prior edit object. The next `make -q reference`
+exited 0. Single-file touches of the wrapper, startup object, libc and
+selected host runtime each rebuilt `package` once through its depfile.
+The Arm-only outputs stayed clean and each following `make -q package`
+exited 0. The return archive includes the commands and traces in
+`inspect`, `incremental` and their logs.
+
+On host 12 (Ryzen 5 5600X, Linux 6.8.0-151, 11.52 CPU quota), strace
+recorded one self-open, three reads totaling 34,520 bytes and one EOF read
+at the prerequisite. The revised process opened only its output after
+loader startup. glibc cumulative/peak heap bytes fell from 75,664/70,888
+to 5,560/5,352. Malloc/realloc calls fell from 4/11 to 2/8.
+With warm pages and the host timing lock, four measured batches after a
+warm-up gave these medians. Wall and combined user/system CPU are seconds.
+RSS is the maximum reported KiB across measured batches, including the
+launcher. Runtime used CPU 0. Build samples used CPUs 0–3, one warm-up and
+three measured rounds with the Arm object frozen. Both sides rebuilt the
+host executable and performed their embedding step.
+
+| Work | Prerequisite wall / CPU / RSS | Mapped span wall / CPU / RSS |
+| --- | --- | --- |
+| 1,000 fresh native packagers | 1.065 / 1.015 / 3,048 | 0.805 / 0.760 / 3,044 |
+| 12 fresh ASan packagers | 0.11 / 0.11 / 11,156 | 0.08 / 0.08 / 6,276 |
+| Host rebuild, 1 compiler job | 0.84 / 0.83 / 155,928 | 0.62 / 0.62 / 98,156 |
+| Host rebuild, 4 compiler jobs | 0.82 / 0.90 / 161,912 | 0.64 / 0.66 / 103,216 |
+
+The Tower LLVM ASan and TSan passes instrumented the consumer. Each linked
+to its checksummed, previously instrumented guest runtime and completed an
+archive write with exact output. The assembly accessor is outside compiler
+instrumentation. GDB recorded 16 Tower reallocation requests totaling
+4,178,912 bytes on both sanitized prerequisites and eight totaling 992
+bytes on both candidates. Only the prerequisite used input-mode `fopen`.
+The first TSan timing batch failed in startup. In a separate series of
+single launches, 36 prerequisite and 30 candidate starts failed at the
+runtime's denied `ADDR_NO_RANDOMIZE` request. Each binary completed five
+runs with matching archives. The four measured successes after a warm-up
+had median elapsed 18.70 and 13.47 ms including the timing wrapper. Those
+conditional times exclude startup failures. The generated-C UBSan route
+refused the packager's external name at emission. The Tower LLVM
+instrumenter supports address and thread modes.
