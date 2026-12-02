@@ -24,6 +24,7 @@ const resolved = new Set();
 const providerByEntry = new Map([
   ['examples/shader_package/perspective_entry.tower', 'webgpu_browser'],
   ['examples/shader_package/flat_browser.tower', 'webgpu_browser'],
+  ['examples/shader_compute/allocation/browser.tower', 'webgpu_browser'],
   ['examples/shader_compute/grid/webidl_entry.tower', 'webgpu_browser'],
   ['examples/shader_compute/indexed/browser/linked.tower', 'webgpu_browser'],
   ['examples/shader_compute/tile/webidl_entry.tower', 'webgpu_browser'],
