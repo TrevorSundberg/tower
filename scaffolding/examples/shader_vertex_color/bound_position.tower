@@ -1,0 +1,6 @@
+import tower;
+import vertex as shader;
+
+export fn bound_vertex(): decltype(shader.vertex) { return shader.vertex; }
+
+extern fn tower_shader_bound_vertex(output: u8*, capacity: usize): usize;

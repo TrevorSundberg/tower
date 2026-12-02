@@ -1,28 +1,9 @@
 import tower;
 import library.graphics.gpu;
-import library.graphics.gpu_readback;
 import .transforms;
+import examples.shader_compute.webgpu.word_batch;
 
-// The guards are copied through both buffers. Only words are visible to the shader.
-struct WordPacket { before: u8[256]; words: u32[9]; after: u8[12]; }
-var input: WordPacket = {words: {0, 1, 7, 42, 256, 2147483647, 2147483648, 4294967294, 4294967295}, ..default};
-for (var i: usize = 0; i < sizeof(decltype(input.before)); i++) { input.before[i] = 165; }
-for (var i: usize = 0; i < sizeof(decltype(input.after)); i++) { input.after[i] = 90; }
-var reference = input;
-var payload = sizeof(decltype(input.words));
-var count = payload / sizeof(u32);
-for (var i: usize = 0; i < count; i++) { reference.words[i] = mix_word(input.words[i]); }
+// The native fixture owners provide this logical asset at link or load time.
+fn native_word_shader(commands: GpuFrame*): GpuShader* { return gpu_shader(commands, "webgpu/mix_word"); }
 
-var commands = gpu_begin_commands();
-var shader = gpu_shader(commands, "webgpu/mix_word");
-var pipeline = gpu_compute_pipeline(commands, shader, "main");
-var data = gpu_buffer(commands, GpuStorage | GpuCopySource, sizeof(WordPacket), bits(void*, &input));
-var readback = gpu_buffer(commands, GpuCopyDestination | GpuMapRead, sizeof(WordPacket), null);
-var pass = gpu_begin_compute(commands);
-gpu_set_compute_pipeline(pass, pipeline);
-gpu_bind_compute_buffer(pass, pipeline, 0, 0, data, convert(u64, sizeof(decltype(input.before))), convert(u64, payload));
-gpu_dispatch(pass, convert(u32, count), 1, 1);
-gpu_end_compute(pass);
-gpu_copy_buffer(commands, data, 0, readback, 0, convert(u64, sizeof(WordPacket)));
-gpu_expect_bytes(commands, readback, 0, bits(void*, &reference), sizeof(WordPacket));
-gpu_submit(commands);
+run_word_batch(mix_word, native_word_shader);

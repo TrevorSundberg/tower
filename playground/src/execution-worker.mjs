@@ -1,3 +1,4 @@
+import {openScriptCompute} from './script-compute.mjs';
 import {createStreamHistory} from './stream-history.mjs';
 import {scriptImageKey} from './script-image-inputs.mjs';
 import {initialScriptImage, openProgramRecording, scriptImage} from './script-program.mjs';
@@ -11,6 +12,11 @@ import {projectDiagnostic} from './projects.mjs';
 // Compilation is coalesced across edits. The UI grants execution explicitly,
 // after which edits/cancellation can terminate the worker and an infinite loop.
 let desired, executionPermit, wasmProduct, download, streamHistory, retiring = false, programRecording, recordingKey, checkedScript;
+let computeSession;
+async function closeCompute() {
+  const owner = computeSession; computeSession = undefined;
+  await owner?.close();
+}
 async function permitExecution(event, graphics) {
   if (desired !== event) return false;
   return new Promise(resolve => {
@@ -20,6 +26,12 @@ async function permitExecution(event, graphics) {
 }
 async function receive(event) {
   const {command, id, source, foundation, bedrock, backend, stdin, testMode, testSuffix, pointerBytes=4, inputs={}, files, drive=[], builtins={}, entry='input.tower', bytecode, optimize=true, comments=true, compiler, library='.tower'} = event.data;
+  if (command === 'closeCompute') {
+    try { await closeCompute(); postMessage({closedCompute:true}); }
+    catch (error) { postMessage({closedCompute:true,error:error.message}); }
+    finally { self.close(); }
+    return;
+  }
   const changedCompiler = useCompiler(compiler);
   const temporal = event.data.scriptProgram;
   const streamKey = event.data.streamKey;
@@ -57,18 +69,36 @@ async function receive(event) {
   }
   const send = data => postMessage({ id, backend, ...(testMode ? {testCount} : {}), ...data,
     ...(data.result ? {result:projectDiagnostic(data.result, files)} : {}) }, data.graphicsFrame?.bitmap ? [data.graphicsFrame.bitmap] : []);
+  let declaration;
   async function openProjectGraphics() {
-    const project = {files:drive, builtins:{...builtins, foundation, bedrock}, library, entry, compiler, shaderPackage:event.data.shaderPackage};
-    return openGraphics(await resolveShaderAssets(project));
+    const project = {files:drive, builtins:{...builtins, foundation, bedrock}, library, entry, compiler, shaderPackage:event.data.shaderPackage, checkedShader:event.data.checkedShader};
+    const shaders = await resolveShaderAssets(project);
+    declaration = shaders[0]?.declaration;
+    return openGraphics(shaders);
   }
   async function finishGraphics(result) {
     if (!gpu) return;
     send({draining:true});
     const owner = gpu; gpu = undefined;
-    return owner.finish(result?.status === 'done');
+    const frame = await owner.finish(result?.status === 'done');
+    if (frame && declaration && result?.status === 'done') frame.declaration = declaration;
+    return frame;
   }
   try {
     requireTowerShaderSources(drive);
+    if (event.data.shaderPackage?.scriptSelector) {
+      if (backend !== 'llvm' || temporal) throw Error('Editable compute imports require WebAssembly with script recording off');
+      if (!await permitExecution(event,true)) return;
+      if (computeSession && !computeSession.matches(event.data)) await closeCompute();
+      const warm = !!computeSession;
+      computeSession ??= await openScriptCompute(event.data, llvm => send({llvm}));
+      if (desired !== event) return;
+      const start = performance.now();
+      send({phase:'Executing…',guestStarted:true});
+      const receipt = await computeSession.run(event.data, () => desired === event);
+      if (receipt) send({...receipt,timings:{execute:performance.now()-start,wasmBuild:warm ? 'Retained application' : 'Invoked LLVM'}});
+      return;
+    }
     send({ phase: 'Loading…' });
     let formatted = backend === 'interpreter' ? undefined : event.data.formatted;
     let bundle, reads, traceStages;
@@ -302,9 +332,10 @@ async function receive(event) {
       send({...finishStream(terminal),result:finish(diagnostic(terminal)), graphicsFrame:await finishGraphics(terminal), timings});
     }
   } catch (error) {
-    try { await finishGraphics(); }
+    try { await closeCompute(); await finishGraphics(); }
     catch (cleanup) { send({error:error.message + '\n' + cleanup.message,timings}); return; }
-    send({ error: error.message, timings });
+    if (event.data.shaderPackage?.scriptSelector && error.errorFile) send({result:{status:'error',error:error.message,errorFile:error.errorFile,errorOffset:error.errorOffset,output:''},timings});
+    else send({error:error.message,timings});
   } finally {
     if (temporal) programRecording?.discard();
     if (recording) { streamHistory.close(); streamHistory = undefined; }
@@ -330,6 +361,7 @@ async function drain() {
 }
 self.onmessage = event => {
   const {command,id} = event.data;
+  if (command === 'closeCompute') postMessage({closingCompute:true});
   if (command === 'retireGraphics') {
     retiring = true;
     postMessage({draining:true});

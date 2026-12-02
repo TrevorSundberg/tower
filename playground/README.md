@@ -330,32 +330,41 @@ npm run serve
 Choose **Guarded word transform** and press **Execute** to run nine compute
 workgroups. The Graphics panel reports **Compute submission complete** after
 the 304-byte readback matches the CPU calculation. In `transforms.tower`,
-change `x * 17` to `x * 19` and execute again to compile the edited stage.
+change `x * 17` to `x * 19` and execute again. The CPU reference and the
+`selected_mix` GPU selector both use that imported function. Save includes
+the selector, the project sources and the most recently completed shader.
 
-Choose **Compute and indirect draw** or **Bound vertex colors** in the project
+Choose **Compute and indirect draw** in the project
 selector. The file tree includes `main.tower`, `draw.shader.json` and the editable
 Tower stage sources. **Execute** compiles the Tower entry and displays the frame in the
 **Graphics** panel. Use a browser with a WebGPU adapter over HTTPS or loopback.
 In the indirect project, set `draw_triangle` to `false` to see the clear color.
-In the bound vertex project, set `swap_colors` to `true` to exchange the two
-triangles' colors. [Indirect draw source](../scaffolding/examples/playground_indirect/main.tower)
-and [bound vertex source](../scaffolding/examples/playground_vertex_color/main.tower)
+[Indirect draw source](../scaffolding/examples/playground_indirect/main.tower)
 
-Choose **Perspective triangle** in the same selector. In `main.tower`,
-change `vertex_one_red` from `0.5` to `0.75` and press **Execute**. The same
-64×32 triangle shows a brighter red near the second vertex. The Tower entry configures both vertex streams, selects the vertex and
-pixel stages, binds both buffers and issues the draw. The browser provider
-resolves each logical shader name through its `NAME.shader.json` stage list.
-Each stage names an editable Tower file and exported function. Full releases carry
-the compiler-generated WebGPU modules in project metadata, including in saved
-ZIPs. Execute verifies each module against the release's `shader-receipts.json`.
-The key covers the ordered project and library sources, library root, compiler,
-application triple, provider, output profile, stage, binding and entry points.
-A source edit, different compiler, missing asset or failed verification invokes
-the checked compiler on the current Tower stages before device submission. In `smooth_fragment.tower`,
-change `return *input;` to `return *input * 0.5;` to halve the interpolated red
-channel. Open and reload migrate recognized historical shader modules to Tower stages. Customized WGSL remains available for inspection and ZIP export. Execute identifies the archived file to replace with Tower source and a stage manifest. The reference
-renderer is part of the pixel comparison tests.
+Choose **Bound vertex colors** and press **Execute**. Set `swap_colors` to
+`true` in `webgpu.tower` to exchange the triangles' colors. The selectors
+import `vertex` and `pixel` from the same Tower modules as the native sample.
+In `flat_fragment.tower`, change the return value to `16711935` and execute
+again to turn both triangles magenta. [Bound vertex source](../scaffolding/examples/playground_vertex_color/webgpu.tower)
+
+Choose **Perspective triangle** and press **Execute**. In `smooth_fragment.tower`,
+change `return *input;` to `return *input * 0.75;` and execute again. The
+64×32 triangle now has three quarters of its original red intensity. Changing
+`vertex_one_red` in `main.tower` edits the second vertex's input independently.
+
+The two `perspective_*.tower` modules select imported Tower functions and
+declare the device modules consumed by the application. In this catalog recipe
+the WebIDL graphics provider targets WGSL for both shader stages. The shared
+GPU interface receives the compiled modules, vertex streams and device entry
+points. Full builds package the checked WGSL with the project. Execute can
+reuse a stage when the installed compiler receipt, target, namespace, library,
+read sources and WGSL digest match. A fragment edit recompiles that stage.
+Save includes the edited sources and the last successfully presented modules.
+Open checks each module against the installation or invokes the compiler again.
+
+Historical graphics projects retain the named-asset and stage-manifest reader.
+Open and reload can migrate recognized stock WGSL. Customized WGSL remains
+available for inspection and ZIP export.
 [Checked stages, vertex streams and pixel replay](../scaffolding/examples/shader_vertex_color/webgpu/README.md#unequal-clip-w-on-webgpu)
 
 Alternatively upload the **contents of `dist/`** to any ordinary static HTTP(S)
@@ -1566,3 +1575,30 @@ against the full dist to verify the first Rebuild on desktop and mobile.
 The test edits the interpreter, compares the three linked reactor hashes and
 sizes with a fresh full build, and executes a guest with the active compiler.
 The full builds exercise a 503 response and a rejected manifest fetch.
+
+### Editing a compute script on a running WebGPU device
+
+The full Playground build packages `editable-compute.zip` beside
+`indexed-words.zip`. Download `editable-compute.zip` from the Playground
+origin and use **Open**. Select **WebAssembly**, clear **Graph interpreter**,
+**Fast interpreter** and **Record ordinary script calls**, and turn off **Auto
+execute** to step through the example. The project opens on `controls.tower`.
+
+Press **Execute**. The application submits 16 packets and the project output
+reports revision 1 and 4608 mapped bytes. Change `count / 7` to `count / 32`,
+then to `count / 9`, executing each edit. The Wasm application asks the
+installed compiler for the declaration returned by `live/select.tower`.
+It replaces its pipeline once WebGPU accepts the new module. Auto execute
+also applies valid edits when enabled.
+
+A malformed expression reports its source location. A failed shader replacement
+leaves the accepted revision available. Press **Execute** again on the same
+text to dispatch that revision. The output identifies which revision ran.
+Restore `count / 7` and execute to recover the original packets. Switching
+projects retires the device after pending work drains. Reopening starts a new
+application with the saved source.
+
+From `playground`, run the release regression against a built Playground with
+`TOWER_TEST_URL=http://127.0.0.1:4173 npx playwright test script-compute.spec.mjs --workers 1`.
+The test records per-request WebGPU events and mapped buffers under its
+Playwright output directory.

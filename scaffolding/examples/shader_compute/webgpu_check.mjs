@@ -1,8 +1,9 @@
 // Hardware qualification through the stock project picker or Open / Execute.
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {mkdir, readFile, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import {chromium} from '../../../playground/node_modules/playwright/index.mjs';
+import {chromium, devices} from '../../../playground/node_modules/playwright/index.mjs';
 import {expect} from '../../../playground/node_modules/@playwright/test/index.mjs';
 import {savedProject} from '../../../playground/tests/browser/project-helpers.mjs';
 import {importProject} from '../../../playground/src/project-archive.mjs';
@@ -10,21 +11,28 @@ import {outputText} from '../../../playground/tests/browser/output-text.mjs';
 import {traceFrameResources} from '../../../playground/tests/browser/frame-readback-trace.mjs';
 import {traceAdapter} from '../../../playground/tests/browser/pending-graphics-draw.mjs';
 
-import {verifyHeaderReadback, checkCompilerGeneration} from './dispatch_header/editor_check.mjs';
+import {verifyHeaderReadback, checkCompilerGeneration, checkHeaderStage} from './dispatch_header/editor_check.mjs';
 
-const [url, archive, out, profile] = process.argv.slice(2);
+const [url, archive, out, profile, stageName, device, ...extra] = process.argv.slice(2);
 if (!out) throw Error('Usage: webgpu_check.mjs PLAYGROUND_URL --catalog|SOURCE.zip EVIDENCE_DIRECTORY');
-const header = profile === '--dispatch-header';
+const pinned = profile === '--pinned-compute-symbol';
+const selected = pinned || profile === '--compute-symbol';
+const historical = profile === '--dispatch-header';
+const header = selected || historical;
+if ((!historical && stageName) || (device && device !== '--pixel-7') || extra.length)
+  throw Error('Expected --dispatch-header [matching|successor [--pixel-7]]');
 const indexed = header || profile === '--indexed' || profile === '--edited-binding';
 const packaged = profile === '--indexed';
 if (profile && !indexed) throw Error('Unknown profile ' + profile);
 const shaderPath = header ? 'controls.tower' : indexed ? 'words.tower' : 'transforms.tower';
 const catalog = archive === '--catalog';
-let group = 0, binding = 0, saved;
+let group = 0, binding = 0, saved, headerStage;
 if (indexed) {
-  const project = saved = await importProject(new Blob([await readFile(archive)]));
-  const {stages} = JSON.parse(project.files.find(f => f.path === 'words.shader.json').text);
-  ({group, binding} = stages[0].indexedStorage);
+  const bytes = await readFile(archive);
+  if (historical) headerStage = await checkHeaderStage(url, bytes, stageName);
+  const project = saved = await importProject(new Blob([bytes]));
+  const stage = selected ? project.shaderPackage.request : JSON.parse(project.files.find(f => f.path === 'words.shader.json').text).stages[0];
+  ({group, binding} = stage.indexedStorage);
 }
 await mkdir(out, {recursive:true});
 const browser = await chromium.launch({executablePath:process.env.CHROMIUM, args:[
@@ -35,6 +43,23 @@ const browser = await chromium.launch({executablePath:process.env.CHROMIUM, args
 // the terminal worker reply. All dispatch and submission still come from the guest.
 function observeCompute() {
   const probe = {bindings:[], groups:[], dispatches:[], shaders:[], renders:0, submits:0};
+  probe.declarations = [];
+  const instantiate = WebAssembly.instantiate;
+  WebAssembly.instantiate = async function(...args) {
+    const instance = await instantiate(...args);
+    const emit = instance.exports?.tw_llvm_compute_symbol;
+    if (!emit) return instance;
+    const exports = {...instance.exports};
+    exports.tw_llvm_compute_symbol = (text, length, environment, symbol, group, binding) => {
+      const memory = new Uint8Array(exports.memory.buffer);
+      const decoder = new TextDecoder();
+      probe.declarations.push({entryPoint:'tw_llvm_compute_symbol', group, binding,
+        selector:decoder.decode(memory.subarray(symbol,memory.indexOf(0,symbol))),
+        source:decoder.decode(memory.subarray(text,text+length))});
+      return emit(text, length, environment, symbol, group, binding);
+    };
+    return {exports};
+  };
   function observe(type, name, call) {
     const original = type.prototype[name];
     type.prototype[name] = function(...args) {
@@ -72,7 +97,7 @@ function observeCompute() {
   self.postMessage = (data,...rest) => send(data.summary || data.error ? {...data,probe} : data,...rest);
 }
 try {
-  const page = await browser.newPage();
+  const page = await browser.newPage(device ? devices['Pixel 7'] : {});
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.context().route('**/graphics-worker.js', async route => {
     const response = await route.fetch();
@@ -98,6 +123,15 @@ try {
   }, shaderPath);
   await page.goto(url);
   await page.waitForFunction(() => document.querySelector('#status').textContent.includes('Complete'));
+  if (historical) {
+    const client = await page.evaluate(() => ({
+      userAgent:navigator.userAgent, touchPoints:navigator.maxTouchPoints, pixelRatio:devicePixelRatio,
+    }));
+    await writeFile(join(out,'stage.json'), JSON.stringify({
+      stage:stageName ?? 'matching', ...headerStage, browser:browser.version(),
+      profile:device ? 'Pixel 7' : 'desktop', viewport:page.viewportSize(), ...client,
+    }, null, 2));
+  }
   await page.locator('#auto-execute').uncheck();
   if (catalog) await page.locator('#project-kind').selectOption('example:gpu_compute');
   else await page.locator('#file').setInputFiles(archive);
@@ -109,17 +143,34 @@ try {
   const selectShader = () => page.locator('#file-tree button[data-path="' + shaderPath + '"]').click();
   await selectShader();
   const original = await outputText(page,'editor');
+  if (header) assert.equal(original, saved.files.find(file => file.path === shaderPath).text);
   const expression = header ? 'count / 7' : indexed ? 'input * 17' : 'x * 17';
   assert.ok(original.includes(expression));
   const edited = original.replace(expression, header ? 'count / 9' : expression.replace('17','19'));
   const invalid = original.replace(expression, header ? ')' : expression.replace('17',')'));
+  let accepted;
   const cases = [['original',original], ['edited',edited], ['malformed',invalid]];
   if (header) cases.push(['runtime-divisor',original.replace(expression, 'count / words[4]')]);
   cases.push(['restored',header ? edited : original]);
   if (indexed) cases.push(['reopened', header ? edited : original]);
-  if (header) cases.push(['stock-again',original]);
+  if (selected) cases.push(['saved-zip',edited]);
+  else if (header) cases.push(['stock-again',original]);
   for (const [index,[name,source]] of cases.entries()) {
-    if (name === 'reopened') {
+    if (name === 'saved-zip') {
+      const waiting = page.waitForEvent('download');
+      await page.locator('#save').click();
+      const zip = join(out,'edited.zip');
+      await (await waiting).saveAs(zip);
+      const exported = await importProject(new Blob([await readFile(zip)]));
+      assert.ok(exported.files.every(f => f.path.endsWith('.tower')));
+      assert.equal(exported.checkedShader,undefined);
+      assert.deepEqual(exported.shaderPackage.payload,accepted);
+      const previous = await page.locator('#project-kind').inputValue();
+      await page.locator('#file').setInputFiles(zip);
+      await expect(page.locator('#project-kind')).not.toHaveValue(previous);
+      await selectShader();
+      assert.equal(await outputText(page,'editor'),source);
+    } else if (name === 'reopened') {
       await page.reload();
       await selectShader();
       assert.equal(await outputText(page,'editor'), source);
@@ -128,7 +179,7 @@ try {
       for (const id of ['interpreter','fast','wasm']) await page.locator('#target-' + id).uncheck();
       await page.locator('#build-targets summary').click();
     } else if (index) {
-      if (header && name === 'malformed') await checkCompilerGeneration(page, out, saved.shaderPackage.compilerSha256);
+      if (historical && name === 'malformed') await checkCompilerGeneration(page, out, headerStage.llvm);
       await selectShader();
       await page.evaluate(text => navigator.clipboard.writeText(text),source);
       await page.locator('#editor .cm-content').focus();
@@ -148,10 +199,31 @@ try {
     const {probe,events} = receipt;
     if (header) {
       assert.equal(receipt.source, source);
-      const rebuilt = ['malformed','runtime-divisor','restored'].includes(name);
-      assert.equal(receipt.generation, rebuilt ? 'Compiler generation 1' : 'Original compiler');
-      assert.deepEqual((await savedProject(page)).shaderPackage, saved.shaderPackage);
-      assert.equal(receipt.compiles, source === original ? 0 : 2, name + ' checked shader invocations');
+      if (selected) {
+        if (receipt.error && !['malformed','runtime-divisor'].includes(name)) throw Error(receipt.error);
+        const refused = name === 'runtime-divisor' || name === 'malformed';
+        const cached = name === 'restored' || name === 'reopened';
+        assert.equal(receipt.compiles, cached || (pinned && name === 'original') ? 0 : 1, name + ' bound shader invocations');
+        const {request} = saved.shaderPackage;
+        assert.deepEqual(probe.declarations, Array(receipt.compiles).fill({
+          entryPoint:'tw_llvm_compute_symbol', selector:request.symbol, group, binding,
+          source:saved.files.find(file => file.path === request.source).text,
+        }));
+        const record = (await savedProject(page)).shaderPackage;
+        assert.deepEqual(record.request, saved.shaderPackage.request);
+        if (refused || cached) assert.deepEqual(record.payload, accepted);
+        else {
+          await expect.poll(async () => (await savedProject(page)).shaderPackage.payload.sha256)
+            .toBe(createHash('sha256').update(probe.shaders[0]).digest('hex'));
+          accepted = (await savedProject(page)).shaderPackage.payload;
+        }
+        await writeFile(join(out,name+'-package.json'),JSON.stringify((await savedProject(page)).shaderPackage));
+      } else {
+        const rebuilt = ['malformed','runtime-divisor','restored'].includes(name);
+        assert.equal(receipt.generation, rebuilt ? 'Compiler generation 1' : 'Original compiler');
+        assert.deepEqual((await savedProject(page)).shaderPackage, saved.shaderPackage);
+        assert.equal(receipt.compiles, source === original ? headerStage.stockCompiles : 2, name + ' checked shader invocations');
+      }
       if (name === 'runtime-divisor' || name === 'malformed') {
         assert.equal(receipt.file, shaderPath);
         assert.match(receipt.error, name === 'runtime-divisor' ? /nonzero u32 literal divisor/ : /controls\.tower:\d+:\d+/);
@@ -161,7 +233,7 @@ try {
         assert.equal(events.some(e => e.op === 'read'), false);
         continue;
       }
-    } else if (catalog || indexed) assert.equal(receipt.compiles, (catalog || packaged) && source === original ? 0 : 1, name + ' checked shader invocations');
+    } else if (catalog || indexed) assert.equal(receipt.compiles, (catalog && name === 'original') || (packaged && source === original) ? 0 : 1, name + ' checked shader invocations');
     if (name === 'malformed') {
       assert.equal(probe.submits,0);
       assert.equal(receipt.file,shaderPath);

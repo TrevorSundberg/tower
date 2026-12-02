@@ -1,0 +1,6 @@
+import tower;
+import flat_fragment as shader;
+
+export fn flat_fragment(): decltype(shader.pixel) { return shader.pixel; }
+
+extern fn tower_shader_flat_fragment(output: u8*, capacity: usize): usize;

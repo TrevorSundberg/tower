@@ -1,0 +1,12 @@
+import tower;
+import library.graphics.gpu;
+import library.graphics.webgpu.compiled_compute;
+import .transforms as kernel;
+import selected as stage;
+import word_batch;
+
+fn word_shader(commands: GpuFrame*): GpuShader* {
+    return browser_imported_compute(commands, stage.tower_shader_selected_mix);
+}
+
+run_word_batch(kernel.mix_word, word_shader);

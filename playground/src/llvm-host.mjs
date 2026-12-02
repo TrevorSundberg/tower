@@ -51,6 +51,7 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
     memoryCapacityBytes: () => e.memory.buffer.byteLength,
     configureModules: modules.configure,
     dependencies: modules.dependencies,
+    scriptRoots: modules.scriptRoots,
     objectReceipt:() => objectReceipt(),
     sparesObject(receipt,paths,namespaceChanged = false) {
       // A prefix ending at a name boundary is still a syntactically valid list.
@@ -92,7 +93,17 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
         return new Uint8Array(e.memory.buffer, e.backend_reactor_bytes(link), e.backend_reactor_size(link)).slice();
       } finally { e.backend_link_close(link); }
     },
-    compileShader(source, {entry, stage, deviceEntry = 'main', binding = 0, flipY = true, workgroupSize, indexedStorage}) {
+    compileComputeSymbol(source, {symbol, indexedStorage}) {
+      if (!e.tw_llvm_compute_symbol) throw Error('Selected compiler lacks checked compute declaration requests');
+      const encoder = new TextEncoder(), text = encoder.encode(source);
+      const result = withBytes(text, p => withBytes(encoder.encode(symbol + '\0'), n =>
+        JSON.parse(string(e.tw_llvm_compute_symbol(p, text.length, modules.environment, n,
+          indexedStorage.group, indexedStorage.binding)))));
+      if (result.status !== 'error') return result;
+      if (result.errorOffset === 0xffffffff) return {...result, errorFile:modules.entry, errorOffset:0};
+      return moduleDiagnostic(result, modules.sourceMap());
+    },
+    compileShader(source, {symbol, entry = symbol, stage, deviceEntry = 'main', binding = 0, flipY = true, workgroupSize, indexedStorage}) {
       if (!e.tw_llvm_wgsl) throw Error('Selected compiler has no checked WGSL target');
       const explicit = workgroupSize !== undefined;
       if (explicit && (stage !== 'compute' || !Array.isArray(workgroupSize) || workgroupSize.length !== 3 ||
@@ -103,7 +114,9 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
           n => Number.isInteger(n) && n >= 0 && n <= 0xffffffff)))
         throw Error('Invalid indexed storage descriptor');
       if (indexed && !e.tw_llvm_wgsl_indexed) throw Error('Selected compiler lacks indexed word storage support');
-      const emit = indexed ? e.tw_llvm_wgsl_indexed : explicit ? e.tw_llvm_wgsl_grid : e.tw_llvm_wgsl;
+      if (symbol && (explicit || indexed || !e.tw_llvm_graphics_symbol))
+        throw Error('Selected compiler lacks the requested graphics declaration profile');
+      const emit = symbol ? e.tw_llvm_graphics_symbol : indexed ? e.tw_llvm_wgsl_indexed : explicit ? e.tw_llvm_wgsl_grid : e.tw_llvm_wgsl;
       if (!emit) throw Error('Selected compiler lacks explicit compute workgroup size support');
       const stages = ['compute', 'fragment', 'vertex'];
       if (!stages.includes(stage) || typeof entry !== 'string' || !entry.length || entry.includes('\0') ||
@@ -164,7 +177,7 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
 
 // This host formats output and reports explicit Tower traps. It does not execute
 // the instruction graph; tower_main is the program compiled by LLVM and LLD.
-export async function executeWasm(compiled, update = () => {}, { imports = {}, stdin, onBytes } = {}) {
+export async function executeWasm(compiled, update = () => {}, { imports = {}, stdin, onBytes, onInstance } = {}) {
   let output = '', pending = '', outputBytes = 0, outputTruncated = false, lastUpdate = performance.now();
   let failure = null;
   const decoder = new TextDecoder();
@@ -223,6 +236,7 @@ export async function executeWasm(compiled, update = () => {}, { imports = {}, s
   // using this artifact's snapshot before the caller applies Foundation spans.
   const result = moduleDiagnostic({ status: failure ? 'error' : 'done', error: failure?.error ?? '', errorOffset: failure?.errorOffset ?? 0,
     output: pending, outputTruncated }, compiled.sourceMap);
+  if (!failure) onInstance?.(instance);
   update(result);
   return { ...result, output };
 }
