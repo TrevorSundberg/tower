@@ -81,7 +81,7 @@ fn driver_word_artifact(request: DriverRequest*, program: SemanticProgram*, sele
     defer driver_platform_remove(path.data);
     var data: ByteBuffer = default;
     defer bytes_dispose(&data);
-    if driver_shader_binary(request, ShaderArtifact.VulkanSpirv, WordShaderStage.Compute, &tools, &assembly, path.data) != 0
+    if driver_shader_binary(request, ShaderArtifact.VulkanSpirv, WordShaderStage.Compute, default, &tools, &assembly, path.data) != 0
         || !driver_read_file(path.data, &data) { return "Cannot finalize Vulkan target artifact"; }
     if !backend_static_bytes(backend, reference.binding, data.data, data.length, ".tower.spirv", convert(u32, sizeof(u32))) {
         return "Cannot install target artifact bytes (duplicate accessor, size or allocation failure)";
