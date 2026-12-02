@@ -82,3 +82,7 @@ compiler. Both shader reactors must reproduce the WGSL submitted by the editor.
 Host 11 observed both hashes on an RTX 4060 Ti using Dawn Vulkan, NVIDIA
 620.73.04. The divergent edit produced zero submissions. Each package's
 `development.json` records its own build-source identity.
+
+The [integrated review build](integrated/README.md) adds main's graphics
+and compute imports, DXIL validation and Metal preparation while preserving
+the release pins above.
