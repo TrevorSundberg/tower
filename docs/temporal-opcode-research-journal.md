@@ -181085,3 +181085,127 @@ Single-job builds finished sooner on these small selections. The evidence
 packet contains the command lines, individual samples, negative controls,
 module bytes, captures, disassemblies and Linux driver identity. The
 assignment PR stacks only on PR 21 and uses Jenkins-gated rebase publication.
+
+### Combining the fractional clip and nominal RGBA shader emitters
+
+Host 4, assignment `c92aa036-1ad0-4090-9b67-f755e6423b79`. Review PR 11
+(`3faa5343625d4f60dd77cc3febf9c7e4218ceaff`, head `8abb64e9ebe039d1c0407fffec0e31d915eac25f`)
+and PR 44 (`98e99eb80248ad5c99e88ca92bf2dbe43024a0d7`, head
+`a9b48768c35f81cb4d9d80560c61e18d5836d407`) before landing this integration.
+PR 44 includes PR 21 at `39154ff4ed79739aac4f3fe0e5e322470c812c2c`.
+Both topic heads and main `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90`
+were checked against the remote. Integration source `716e82cf67e1e7851ab4f2bb613b5b9d09bef1ff`
+contains both heads and main. The four conflicting hunks were all in the
+shared checked emitter. Its merged blob is `e4e08f01557741a6d3250ecf5ec799c6f32e91a9`.
+
+The vertex interface sets the clip scalar from the resolved output record.
+Only the f32 clip path admits its conversion, bitcast, local mutation and
+arithmetic. A vertex output store inside that selection still fails.
+The nominal fragment admits its f32 channel literals and bindings, follows
+the resolved output fields, and restores incoming channel state before the
+second arm. Every returning arm constructs a complete RGBA vector.
+Both paths use the existing stage packager and public selectors.
+
+**Acceptance.** One clean Linux development driver reproduced 21 packages
+and all 21 manifests plus four standalone SPIR-V modules at both one and
+four compiler jobs. All 13 SPIR-V products per matrix passed
+`spirv-val --target-env vulkan1.1`. Chromium 159.0.8154.6 also accepted
+all 12 WGSL products with no compilation messages or validation-scope
+errors using its Google SwiftShader fallback (SwANGLE driver 5.0.0).
+This was a module-creation check with zero queue submissions.
+
+| Case | Expected and observed SHA-256 for WGSL | Expected and observed SHA-256 for Vulkan |
+| --- | --- | --- |
+| Color position-only vertex, both editions | `0968966c7162b19240c54529e3cc6763d7bdfae8ca89836ec0de8919b7969b92` | `3fd5358ae13c61e808ed6364680f541c9bd772683e9a4f004ffd0c481509cec7` |
+| Color fragment | `b197c703f29ac0b9c144cc20a2e89a45f0d8fc24dd1c35ca683b14d819f04781` | `9f5f3a9205b78ef72653c8b6df0fdc0b20c2cdca90147b0d8b65506358de688a` |
+| Left blue 3/16 | `9871332d7dc1cf62a8c723263817da733ae24175428b9854b852990178fd9c23` | `fe2d1dca1921a7f1ccbff07c4345e24c27a4cc9331248e466e0f92c81660c95d` |
+| Fire vertex, remainder by four | `9d33ab7ed0439d5b66a996a6b782a23c686d3d7ecc48e3fdc2de5ca300cfda38` | `3b2226646a29a0ca74a598d969d305fa676844d036ca675a34f06470399492cc` |
+| Fire vertex, remainder by two | `f7806e0c8c5a4fa63601252f52e64f4497cc7c0e1219c3613b671cd8a33c811c` | `77473a228a327e976c9da7dd18b884ddfb0134637d7d47a87f0c1c61f58b7ba1` |
+| Flat location 15 fragment, both editions | `936f063bed5408b92a7dd2ebbbad841a24e6001854e2120f33179403ce417a23` | `26516043f953825a25143686d504dd24e1a84e846143c1bec7efa9c9f67310e0` |
+
+The fire pair uses a positive Vulkan viewport and direct WGSL with Y negated
+after the final addition. The two index builtins and flat location 15 matched
+the pinned receipts. With just the requested WGSL entry and output structure
+identifiers translated from `vs` to `main`, both vertex files also matched
+the two retained direct browser compiler outputs. There was no measured
+integration-induced numeric or interface difference. Each authored edit
+changed its intended stage and preserved the paired stage.
+
+The legacy i16 flat vertex matched both packages. All three smooth selector
+WGSL files and receipts matched. Vulkan pass-through, quarter scale,
+one-eighth offset and opaque packed u32 control bytes matched. On each
+target, mixed clip fields, a variable divisor, zero quotient divisor,
+zero remainder divisor, a subnormal literal and a conditional clip store
+produced PR 11's diagnostics. A missing false-path alpha and a structural
+lookalike produced PR 44's diagnostics. In each of the 16 rejections the
+previous output and receipt survived. The ordinary XY driver harness also
+passed its nine signature, four control and missing-return rejections.
+The CPU columns test, eight package tests and four Node tests passed.
+
+**Hardware evidence.** PR 44's recorded device-stage strings were compared
+with the combined compiler output for original and edited linear RGBA,
+sRGB RGBA and sRGB BGRA. All six captures recorded two submits, three
+completion observations and two readbacks matching the expected bytes.
+Both displayed frames matched their visible oracle. Its adapter was the
+discrete RTX 4070 Ti on Dawn Vulkan, NVIDIA 595.99.02. PR 11's retained
+stock and edit native fence/readbacks and browser clip words/pixels match
+its own oracles. The two 16×16 RGBA digests are `510c05d0b270…` and
+`3df753712ca8…`. The PR 11 qualification and downstream Draw results
+remain the device evidence for that path. This integration collected
+compiler products and module diagnostics only.
+
+**Replay.** The two assignment archives verified against the manifest.
+PR 11 producer `f421abf2-6294-48cd-9542-1a50c6a22237` has archive SHA-256
+`c596a8761b01d9b01265e27b8d0a906e555cc9a7f4a4fc91f00f22bde96456d8`.
+PR 44 producer `0b5e5d3c-af3c-4f33-8eca-a78238e1a37b` has
+`2ee65ff63507af0e3749338625cc77b45591a6632dd8dd929ca41841a9528bdb`.
+Both internal SHA256SUMS lists passed. From a clean checkout with the
+documented Debian LLVM 19 environment, set PR11 and PR44 to the extracted
+archive roots and SDK to a SPIRV-Tools prefix. Host 4 used Clang 19.1.7 and
+SPIRV-Tools v2026.4. The combined compiler links the host LLVM library.
+
+```bash
+unset TOWER_BOOTSTRAP_COMPILER
+TOWER_BUILD_JOBS=4 bash playground/scripts/build_linux_x64.sh build/combined-stages
+export TOWERC="$PWD/build/combined-stages/towerc" PR11 PR44 SDK
+for jobs in 1 4; do
+  JOBS="$jobs" OUT="$PWD/build/stage-check-$jobs" scaffolding/examples/shader_package/check_stage_emitters.sh
+done
+```
+
+The bootstrap was `022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`.
+Host 4's combined executable has SHA-256 `2b0abc598e23c31ad643fc5297d23b9fcb30cb9131e038fcee226cee15305588`.
+The PR 44 comparison driver is `a3fc9e3ffb72a9beb246091822ca0fb419015f0136c6a40c748e08123a00d1ee`.
+PR 11's distribution `86f0deb8a66057c592096ed86baa8708f9bf45c1711b9367db53dfbe34cf4c74`
+verified against its inventory, including Linux driver `fe3f7ab587dd99e11001e8013bb9f8572148d741b836af754cebb857110fcc63`
+and the paired reactors pinned above. The assignment packet contains the
+host-specific combined driver with resources, input and product hashes,
+commands, diagnostic logs, module checks and compiler measurements.
+
+Address- and thread-instrumented driver, worker and host units each
+reproduced the four primary stock module/receipt pairs at four jobs.
+Both link maps select host.a's runtime-allocate.o and tower_work_host.o.
+Disassembly of compute_statement confirms the respective instrumentation.
+Eight TSan launches failed inside its ASLR personality check before the
+four successful runs. The first instrumenter link trial duplicated main,
+and the next omitted tower_print. The library object with the guest host
+runtime resolved both. The partial sysroot lacked libmvec for the default
+Clang link, so the sanitizer links used the host shared libraries and the
+LLVM 19 compiler-rt shared objects in its Linux resource directory.
+Tower source-level UBSan is unavailable.
+
+**Compiler cost.** Host 4's i7-11700KF, affinity CPUs 0–3, CPU quota 7.68,
+both host timing locks held. One CLI process ran at a time. One warmup
+preceded four alternating comparisons per row. All timed WGSL bytes and
+receipts matched. Each cell gives predecessor / combined medians. GNU time
+reports wall and CPU to 10 ms per sample. RSS covers the process. Allocator
+counts and GPU timings were outside this measurement.
+
+| Input | Jobs | Wall ms | User + system ms | Peak RSS KiB |
+| --- | ---: | ---: | ---: | ---: |
+| Color fragment | 1 | 320 / 320 | 315 / 320 | 78078 / 78776 |
+| Color fragment | 4 | 345 / 345 | 345 / 350 | 84146 / 82858 |
+| Fire vertex | 1 | 320 / 320 | 315 / 310 | 77994 / 77936 |
+| Fire vertex | 4 | 340 / 340 | 340 / 340 | 82470 / 82452 |
+| PR 11 large clip fixture | 1 | 330 / 330 | 320 / 325 | 78670 / 77942 |
+| PR 11 large clip fixture | 4 | 355 / 355 | 360 / 360 | 85446 / 85936 |
