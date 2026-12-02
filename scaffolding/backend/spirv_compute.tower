@@ -1551,12 +1551,12 @@ fn bind_workgroup_tile(program: SemanticProgram*, selected: FoundationNode*, out
 fn emit_bound_word_shader(program: SemanticProgram*, selected: FoundationNode*, result: ByteBuffer*, stage: WordShaderStage,
     profile: ShaderProfile, entry_start: usize*, wgsl: WgslEntry*, local: WordWorkgroup, indexed: IndexedWordStorage*,
     package: PackageGraphicsInterface*): u8* {
-    return emit_parameter_shader(program, selected, result, stage, profile, entry_start, wgsl, local, indexed, package, null);
+    return emit_parameter_shader(program, selected, result, stage, profile, entry_start, wgsl, local, indexed, package, null, false);
 }
 
 fn emit_parameter_shader(program: SemanticProgram*, selected: FoundationNode*, result: ByteBuffer*, stage: WordShaderStage,
     profile: ShaderProfile, entry_start: usize*, wgsl: WgslEntry*, local: WordWorkgroup, indexed: IndexedWordStorage*,
-    package: PackageGraphicsInterface*, parameters: ComputeParameters*): u8* {
+    package: PackageGraphicsInterface*, parameters: ComputeParameters*, infer_storage: bool): u8* {
     if indexed != null && (stage != WordShaderStage.Compute || local.y != ScalarWordEdge) {
         return "indexed word storage requires the single-invocation compute profile";
     }
@@ -1571,7 +1571,9 @@ fn emit_parameter_shader(program: SemanticProgram*, selected: FoundationNode*, r
     defer vector_dispose(&out.local_addresses);
     var image_error = fragment_image_interface(program, selected, &out);
     if image_error != null { return image_error; }
-    var layout_error = parameter_interface(program, selected, &out);
+    var derived_storage: IndexedWordStorage;
+    var layout_error = parameter_interface(program, selected, &out, infer_storage ? &derived_storage : null);
+    indexed = out.indexed;
     if layout_error != null { return layout_error; }
     if parameters != null { *parameters = out.parameters; }
     if shader_scalar(selected, SF32) {
@@ -2081,7 +2083,7 @@ fn wgsl_module(out: ComputeEmission*, text: ByteBuffer*, xy: bool, uniform_color
 }
 
 // Resolve the protocol by nominal identity, including after Foundation reconstruction.
-fn parameter_interface(program: SemanticProgram*, selected: FoundationNode*, out: ComputeEmission*): u8* {
+fn parameter_interface(program: SemanticProgram*, selected: FoundationNode*, out: ComputeEmission*, derived: IndexedWordStorage*): u8* {
     if selected.attributes.length == 0 { return null; }
     foreach (var entity in &program.functions) {
         var witness = sem_get(entity);
@@ -2104,6 +2106,10 @@ fn parameter_interface(program: SemanticProgram*, selected: FoundationNode*, out
             uniform_binding: parameter_attribute_word(attr, 2), storage_group: parameter_attribute_word(attr, 3),
             storage_binding: parameter_attribute_word(attr, 4), storage_offset: parameter_attribute_word(attr, 5)
         };
+        if out.indexed == null && derived != null {
+            *derived = {group: layout.storage_group, binding: layout.storage_binding};
+            out.indexed = derived;
+        }
         if out.stage != WordShaderStage.Compute || out.indexed == null || out.local.y != ScalarWordEdge {
             return "compute parameters require single-invocation indexed storage";
         }

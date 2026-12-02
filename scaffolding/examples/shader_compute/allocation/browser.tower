@@ -1,0 +1,21 @@
+import tower;
+import allocate;
+import linked;
+import library.graphics.gpu;
+import library.graphics.shader_code;
+import selected_provider as provider;
+
+export fn create_module(device: provider.BrowserDevice*): GpuShader* {
+    var size: usize = 0;
+    var data = allocation_bytes(&size);
+    return provider.browser_device_module(device, {data: data, size: size});
+}
+
+// Layout belongs to the same checked producer as the executable shader.
+export fn storage_binding(): u32 { return allocation_layout().storage_binding; }
+export fn uniform_binding(): u32 { return allocation_layout().uniform_binding; }
+export fn storage_offset(): u32 { return allocation_layout().storage_offset; }
+export fn compatible_layout(): bool {
+    var layout = allocation_layout();
+    return layout.storage_group == 0 && layout.uniform_group == 0 && layout.push_bytes == convert(u32, sizeof(Frame));
+}

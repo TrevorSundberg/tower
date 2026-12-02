@@ -119,10 +119,19 @@ export fn gpu_begin_frame(width: u32, height: u32, format: u32): GpuFrame* {
         format: format, width: width, height: height};
     return browser_attach_frame(frame, frame.encoder);
 }
+fn browser_code_span(code: BrowserWgslCode): bool {
+    return code.data != null && code.size != 0 && code.size <= ~bits(usize, code.data);
+}
+
 // WebIDL consumes this immutable UTF-8 range during module creation.
 fn browser_compute_module(frame: GpuFrame*, code: BrowserWgslCode): GpuShader* {
-    if code.data == null || code.size == 0 || code.size > ~bits(usize, code.data) { return null; }
+    if !browser_code_span(code) { return null; }
     return webgpu_device_shader_module(browser_frame(frame).device, code.data, code.size);
+}
+
+fn browser_device_module(device: BrowserDevice*, code: BrowserWgslCode): GpuShader* {
+    if device == null || !browser_code_span(code) { return null; }
+    return webgpu_device_shader_module(device, code.data, code.size);
 }
 
 export fn gpu_shader(frame: GpuFrame*, asset: u8*): GpuShader* { browser_frame(frame); return browser_shader_asset(asset); }

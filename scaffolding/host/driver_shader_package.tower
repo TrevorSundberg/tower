@@ -262,7 +262,7 @@ fn driver_package_shader(request: DriverRequest*, program: SemanticProgram*): i3
     var graphics: PackageGraphicsInterface = default;
     var parameters: ComputeParameters = default;
     var error = emit_parameter_shader(program, selected, &code, stage,
-        browser ? ShaderProfile.WebGPU : ShaderProfile.Vulkan, &start, browser ? &wgsl : null, local, indexed, &graphics, &parameters);
+        browser ? ShaderProfile.WebGPU : ShaderProfile.Vulkan, &start, browser ? &wgsl : null, local, indexed, &graphics, &parameters, false);
     if error != null {
         if start == unknown {
             driver_message(2, options.source, ": ", false); driver_error(error, ""); return 1;

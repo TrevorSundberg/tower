@@ -1,0 +1,6 @@
+import tower;
+import allocate as kernel;
+import library.graphics.compute_parameters;
+
+[parameter_shader(kernel.allocate_effect_slot)]
+extern fn allocation_bytes(size: usize*): u8*;

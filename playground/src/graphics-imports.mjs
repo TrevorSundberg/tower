@@ -10,6 +10,13 @@ function bytes(context, pointer, size) {
   return memory.subarray(start, start + size);
 }
 
+// Decode exactly the immutable span passed across the guest WebIDL boundary.
+export function guestShaderSource(context, pointer, size) {
+  const source = bytes(context, pointer, integer(size));
+  try { return decodeBytes(decoder, source); }
+  catch (error) { if (error instanceof TypeError) return null; throw error; }
+}
+
 function string(context, pointer) {
   const memory = context.memory(), start = Number(pointer);
   bytes(context, pointer, 1);
@@ -307,10 +314,8 @@ async function graphicsSession(device, compiledShaders, ownsDevice) {
       return handle(get(id).createRenderPipeline(renderDescriptor(ctx,layout,get(vs),ve,get(fs),fe,...args)));
     },
     webgpu_device_shader_module(ctx,id,ptr,size) {
-      const device = get(id), source = bytes(ctx,ptr,integer(size));
-      let code;
-      try { code = decodeBytes(decoder,source); }
-      catch (error) { if (error instanceof TypeError) return 0; throw error; }
+      const device = get(id), code = guestShaderSource(ctx,ptr,size);
+      if (code === null) return 0;
       device.pushErrorScope('validation');
       let module;
       try { module = device.createShaderModule({code}); }

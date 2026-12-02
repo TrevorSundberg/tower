@@ -18,8 +18,12 @@ var ActiveWord: u32 = 117;
 var GenerationWord: u32 = 124;
 var SelectedWord: u32 = 123;
 
-[init(ComputeParameters){push_bytes: 128, uniform_group: 0, uniform_binding: 30,
-    storage_group: 0, storage_binding: 1, storage_offset: 0}]
+fn allocation_layout(): ComputeParameters {
+    return {push_bytes: 128, uniform_group: 0, uniform_binding: 30,
+        storage_group: 0, storage_binding: 1, storage_offset: 0};
+}
+
+[allocation_layout()]
 export fn allocate_effect_slot(frame: Frame*, words: u32*): void {
     var generation = frame.generation;
     if generation != words[GenerationWord] {

@@ -193681,3 +193681,34 @@ Concurrent main `120a20e1d9a462e14cec5b6764ad059757fe00a2` reconciled at `c0364a
 Rendering retired the PR inventory based on `c42c6cf4`. The 69-row [rendering snapshot](evidence/rendering_integration_20261202.tsv) at `9e74ffbf` remains available for its source refs, compositions and assignment IDs. Future work starts from current main. The [rendering release brief](../scaffolding/library/graphics/README.md#releasing-rendering-changes) follows the shared repository instructions for fast-forward pushes, matching Jenkins builds and hosted archive verification. The registered manager brief already specifies direct-main delivery by workers using their assigned credentials.
 
 At main `035bf2e5da6bae4367eef96caaed8b4a4e6bcf0f`, Rendering joined all 69 snapshot rows to the [final 125-PR ledger](evidence/direct_main_20261202.tsv) by PR number and original SHA. For each of the 124 rows marked integrated, `git merge-base --is-ancestor` passed from the original head to its recorded landing and from that landing to main. For PR 42, `git show -s --format='%T %P'` returned the same tree and parent for original `904b3ea1` and landing `c42c6cf4`. All 34 [earlier heads](evidence/direct_main_earlier_heads_20261202.tsv) are ancestors of the recorded final PR heads. The compiler manager reported zero open PRs, including drafts, in receipt `3ebdf61d-060c-4122-94b4-70582f4b624b`. This closes the source inventory. Provider device checks and site delivery retain their own receipts. This documentation update preserves worker refs and introduces no runtime or memory change.
+#### Rendering review of the two-resource ALLOCATE compiler
+
+Tower PR 122 head `17c3ed55d33695d3053830888d6c033dbe1c4fe5` includes the compiler at `26f7769f701d23a6242a2160d3e6f25af6742c0a`. Rendering fetched assignment `0dd9ea76-5d67-54f6-9381-7e3a6e1bdc41`, verified its 346 manifest entries and all three Git bundles, and downloaded the published 108-entry compiler kit through the repository reader. The evidence archive hashes to `5005bc9873672bda7bae3cd2f0e3bfefc27d59ba2d4b0c6ee6fe57ad72617ab2`. The downloaded kit matches the packet copy byte for byte (SHA-256 `243ca999fec98c61492daae0fa2463df38ad211cde728a43ed7b0a830a2da9b8`). The typed entry and standalone emission commands are in the [allocation example](https://github.com/TrevorSundberg/tower/blob/17c3ed55d33695d3053830888d6c033dbe1c4fe5/scaffolding/examples/shader_compute/allocation/README.md).
+
+From a fresh extraction, the manager built ordinary binding 1, compact binding 951 at member offset 126626256, and the arithmetic edit from 30 to 29. The three SPIR-V modules, three WGSL modules and six manifests matched the sealed files. Each SPIR-V module passed Vulkan 1.1 validation. The unchanged-generation branch skips both storage writes. The changed branch writes generation at word 124 before selected slot at word 123. Other stores in the disassembly update function-local variables. Vulkan receives a 128-byte push-constant range and WebGPU reads the frame at group 0 binding 30. [Compiler and example sources](https://github.com/TrevorSundberg/tower/commit/26f7769f701d23a6242a2160d3e6f25af6742c0a)
+
+The manager projected each of the 96 raw records into its guarded input and logical frame/control input, then independently reconstructed the expected output by copying the two little-endian trailer words into bytes 684–691 of the original guarded window. All 1,096,704 bytes matched the saved CPU output and the ordinary and compact outputs of both native Vulkan and Chromium WebGPU on host 11's RTX 4060 Ti, NVIDIA 620.73.04. Vulkan signaled the fence and reported zero validation warnings/errors. Browser queue completion preceded mapping. All four changed-trailer controls retained the original device output. The arithmetic edit produced the separate CPU digest on both devices. Native validation-layer leak checking remains open. The prior and updated harnesses each reported 16,196 bytes in 13 allocations with the layer loaded. Address-only and compiler sanitizer results have separate receipts.
+
+Draw received the public compiler and the exact binding contract under receipt `bb233a8f-813e-4dd0-bbb0-b5bde86996a3`. Its 336 directed/seeded and 22 captured island cases remain stock references. At review the two raw source paths at `36c311c7` returned 404, and the original sealed 336-case input was absent from the rendering packet. Draw publisher `24a11cc3` owns that handoff. The checked fixture above is a transcription of the shipping modules. At review PR 122 had rebase auto-merge enabled, Jenkins pending and the hosted site still at `c42c6cf4`.
+
+The current standalone qualification loads a named shader. The manager prepared a clean Git composition of PR 122 and the checked static Linux/Wasm compute import revision `ad392d31b5f4751fccc07deb9a6a66268fe34db4`. Its code tree before this journal is `4492cbc4041b4ef96a397aaae342826e805fcfec`. Static artifact selection already receives the checked declaration and indexed coordinates. The allocation provider also needs the producer's nominal parameter layout. Independent compiler tests on the two parents do not qualify their combined application build. Assignment `b0eaaa4c-794f-58cf-a984-5a826d9234f4` owns the ordinary application import and target-selected in-memory products, and can use the exact local fixtures without waiting for Draw's publication.
+
+### Imported parameter compute on Linux and Wasm
+
+Rendering assignment `b0eaaa4c-794f-58cf-a984-5a826d9234f4` started at
+`035bf2e5da6bae4367eef96caaed8b4a4e6bcf0f`, which already contains both reviewed
+parents of rendering handoff `f63acc480f92fcb5769d25300289dbb020badf66`.
+The preceding manager review is retained from that handoff. The second assignment
+input, the PR 111 indexed import packet, verified at SHA-256
+`71f1869ade07ab95eade28e63f385e0621fcd210f62fab7a8a0a20c4d722092b`.
+Both input manifest member maps were empty. PR 122's internal checksum list passed.
+The acceptance input is its final, ordered 96-case local stream. The Draw 336-record
+fixture is absent from the supplied packets.
+
+On host 10 the unmodified Linux driver built from the assigned base accepted the
+imported function with explicit indexed coordinates on both targets. A plain word
+compute selector failed with “compute parameters require single-invocation indexed
+storage”. The implementation derives those coordinates from the selected declaration
+during static emission. A typed accessor attribute binds the imported function
+directly and preserves its exact frame pointer type. Both the static selector and
+standalone shader command retain their explicit coordinate mismatch checks.

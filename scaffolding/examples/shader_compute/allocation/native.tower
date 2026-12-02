@@ -1,0 +1,16 @@
+import tower;
+import allocate;
+import linked;
+import vulkan_replay;
+import library.graphics.vulkan.readback_device;
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 3 { puts("usage: allocation cases.bin output"); return 2; }
+    var size: usize = 0;
+    var data = allocation_bytes(&size);
+    var layout = allocation_layout();
+    if layout.storage_group != 0 || layout.push_bytes != convert(u32, sizeof(Frame)) {
+        puts("fixture requires set zero and one Frame push range"); return 1;
+    }
+    return run_allocation({data: data, size: size}, layout.storage_binding, layout.storage_offset, argv[1], argv[2]);
+}
