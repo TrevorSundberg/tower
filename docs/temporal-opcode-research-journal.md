@@ -181993,3 +181993,95 @@ The manager compared the 16 emitted modules/texts and 16 corresponding manifests
 The software one-fence TSan control reported a race after the successful wait, with validation-layer offsets `0x6feb73` and `0xaf5be3`. The control with the layer disabled completed. Thirteen address-mapping refusals and an exit 139 preceded its completed run. A separate software API-dump run exited 139 at teardown. The layer's internal synchronization remains unresolved. Nothing in these traces warrants changing Tower's fence lifetime. At review the PR was open on base `c42c6cf4` with Jenkins pending and rebase auto-merge enabled. The hosted build still identified that base.
 
 For the next application, PR 96's native color Makefile still runs a selector command with a stage and `--symbol` twice, then generates two Tower sources for embedding. PR 94 at `56f3d36beb74c383aba0152bfd202f8eb2a047d7` already requests an imported indexed compute declaration in normal application source. Rendering prepared a follow-up tree from those two pins and resolved the single textual conflict in `vk_gpu_shader_memory`. The graphics entry keeps the position-only, flat and smooth interface choices and stream counts. The shared installer still owns allocation and module creation for graphics and compute. The checked outputs above cover PR 96. Build and device qualification of this combined tree belong to assignment `715bc7c8-bf77-5bc5-9417-570b8da66079`, which will request the two graphics stages from native application source. [Combined compiler and runtime](https://github.com/TrevorSundberg/tower/pull/96) · [Ordinary compute import](https://github.com/TrevorSundberg/tower/pull/94)
+
+### Ordinary Linux Vulkan requests for the native color pair
+
+Assignment `715bc7c8-bf77-5bc5-9417-570b8da66079` began at
+`c967d9abce4018592c83454171d27831a0f568bc`, integrating PR 96
+(`511d164e`) and PR 94 (`56f3d36b`) on `c42c6cf4`. The retained
+packets matched SHA-256 `9e2ab3c1fe4ef2a12a3101427f21b63792f2724475a69313b46a112cdd58e9eb`
+and `c605e625e8ddd1dd9710b47a722e66fb0e80fbeec6c2c710725390dd3e475ae4`.
+Both inner inventories passed (411 and 268 entries). A clean build with
+`playground/scripts/build_linux_x64.sh` and the checked-in predecessor
+ran the unmodified color `check-native` and indexed `check` targets on
+host 11. The two standalone color modules matched PR 96. The three
+fence-completed color captures matched its original hardware files and
+the Tower CPU Wasm. Both indexed layouts returned both pinned packets.
+The selected adapter was NVIDIA GeForce RTX 4060 Ti, driver 620.73.04.
+
+The native application now asks for the position-only vertex and the RGBA
+fragment through two values of the existing nominal `TargetArtifact` type.
+The interpreter resolves each alias-qualified function in the same checked
+program. The existing Vulkan emitter checks the stage and interface. The
+driver shares tool discovery and includes both producers, the catalog,
+provider, assembler and validator in the executable depfile. The backend
+copies each validated module into an aligned LLVM constant. The application
+pairs each bound byte accessor with its checked request to construct the
+provider descriptor. Vulkan consumes the borrow during module creation.
+The frame owns the resulting modules and pipelines through completion.
+
+For graphics requests the backend borrows selected declaration handles from
+the checked program until lowering finishes. An artifact-only export ceases
+to be an implicit CPU root in the application. An ordinary call or function
+value still reaches its definition. A library keeps its exported ABI.
+The compiler stages the linked image beside its destination and renames the
+complete executable after a successful link. The two products have a single
+publication point. The explicit package CLI and binary accessor ABI are
+unchanged.
+
+On host 11 the final clean Linux development driver hashed to
+`ca903716c11ad4f990e0719e99369f5b70dba3ccca21fe1d916c85e44e417325`.
+The adapter UUID was `b19c442c295158d9dda54afd59491e5c`, graphics queue
+family/index 0/0. At the loader call to `vkCreateShaderModule`, GDB read
+the actual code pointer and length for each of the three formats in both
+builds. Each vertex began at the mapped read-only ELF section start and
+each fragment immediately followed it. The fragment ended at the section
+boundary. Every dump passed `spirv-val --target-env vulkan1.1` and a full
+byte comparison against PR 96.
+
+| Product | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Vertex, both builds | 856 | `3fd5358ae13c61e808ed6364680f541c9bd772683e9a4f004ffd0c481509cec7` |
+| Original fragment | 740 | `9f5f3a9205b78ef72653c8b6df0fdc0b20c2cdca90147b0d8b65506358de688a` |
+| Edited fragment | 740 | `fe2d1dca1921a7f1ccbff07c4345e24c27a4cc9331248e466e0f92c81660c95d` |
+
+Each of the following rows occurred twice in its 2×2 capture. The values
+are hex bytes in storage order. Both runs signaled three fences and reported
+zero validation warnings/errors. All bytes matched the corresponding Tower
+CPU Wasm, native files and retained browser readbacks. File tracing the
+ordinary ELF-only launches recorded no shader source, package or module opens.
+
+| Format | Original row | Edited row |
+| --- | --- | --- |
+| RGBA8 UNORM | `40 ef 14 60  01 30 20 9f` | `40 ef 30 60  01 30 20 9f` |
+| RGBA8 sRGB | `89 f8 4f 60  0a 78 63 9f` | `89 f8 78 60  0a 78 63 9f` |
+| BGRA8 sRGB | `4f f8 89 60  63 78 0a 9f` | `78 f8 89 60  63 78 0a 9f` |
+
+Only `columns.tower` changed for the edit (SHA-256
+`3a5dc7dc38e165db7a611ce28592380336cbc33aa3269fb2c0e93e299245ee03`).
+Both builds passed the subsequent `make -q native_color`. Asking the
+second selector for a vertex failed with “Vulkan vertex shader entry
+columns: expected vertex indices (vertex: i16, instance: u32, position*):
+u32”. The edited ELF and depfile kept their original bytes. Restoring the
+sources reproduced the stock ELF. The ordinary ELF omitted both CPU
+definitions. A separate CPU call to `color.columns` retained that symbol
+and returned the expected alpha. An initial test spelling using a chained
+void call failed semantic checking. The direct call exercised the same
+declaration.
+
+Both indexed compute layouts returned their pinned A/B packets. The static
+indexed Wasm and its four standalone products matched PR 94 byte for byte.
+The explicit color CLI reproduced both original SPIR-V/WGSL modules and
+their four manifests. Both saved-project request tests passed. The smooth
+and flat installed applications ran on the same RTX 4060 Ti. Both smooth
+frames checked 2,048 pixels each. The two flat captures matched their
+documented hashes. A separate Tower control created resident smooth
+(two-stream) and flat (zero-stream, location 15) pipelines through the
+shared module installer before drawing the checked color frame.
+
+Run the [native project check](../scaffolding/examples/shader_package/README.md#native-readback-of-the-checked-color-stages)
+with the extracted PR 96 packet to reproduce the stage, edit, refusal and
+pixel checks. The assignment packet includes exact host commands, GDB
+commands, file traces, tool inputs, raw module and pixel captures.
+Browser device execution and the historical Draw island were outside this
+Linux request.

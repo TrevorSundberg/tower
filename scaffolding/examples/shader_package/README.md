@@ -337,7 +337,10 @@ Run the portable manifest regression from the checkout.
 ### Native readback of the checked color stages
 
 On x86-64 Linux, build the compiler from this checkout. The native target
-uses it to compile both color selectors and embed their SPIR-V and receipts.
+compiles `color/native.tower` once. Its private selectors return the imported
+`triangle.vertex` and `color.columns`. Each uses the generic target-artifact
+attribute with its stage and interface. The build selects Linux and the Vulkan
+provider. Both accessors and both SPIR-V modules live in the executable.
 The Vulkan SDK supplies SPIRV-Tools, the loader and the Khronos validation
 layer. Node runs the Tower Wasm pixel reference. Set `SDK` to the absolute
 SDK path and `VK_DRIVER_FILES` to the intended ICD manifest.
@@ -353,8 +356,9 @@ make -C build/color-native -j1 -f "$rules" TOWERC="$TOWERC" SDK="$SDK" \
 ```
 
 Set `SYSROOT` and `ATOMIC_LIBRARY` when the host uses a separate link
-sysroot. The two native descriptors embed the verified SPIR-V words in
-the executable. Each frame borrows the same selected physical device and
+sysroot. `make vulkan` still emits the standalone modules and their
+manifests. The native application wraps its accessor results in bounded
+`GpuGraphicsShaderInput` values and borrows them through module creation. Each frame borrows the same selected physical device and
 graphics queue. Set `VK_DRIVER_FILES` to select the ICD. The runner prints
 the actual device, driver and optimal-tiling feature masks.
 
@@ -375,3 +379,20 @@ The runner binds the accepted zero-stream pipeline for the draw. For a
 sealed browser receipt, add its directory as the final argument to
 `color/check_native.mjs reference.wasm CAPTURES BROWSER_RECEIPT`. This
 also checks the browser's two mapped textures and logical opaque pixels.
+
+To replay the native import regression, extract the PR 96 evidence packet
+(SHA-256 `9e2ab3c1fe4ef2a12a3101427f21b63792f2724475a69313b46a112cdd58e9eb`).
+With the same SDK, loader and validation environment as above, run
+
+```sh
+(cd "$PR96" && sha256sum --quiet --strict -c SHA256SUMS)
+TOWERC="$TOWERC" SDK="$SDK" CC=clang \
+  scaffolding/examples/shader_package/color/check_imports.sh "$PR96"
+```
+
+Export `SYSROOT`, `VULKAN_LOADER` and `ATOMIC_LIBRARY` for a private
+installation. The check edits only the fragment in a private source tree,
+compares each linked pair and all six mapped images with the retained
+products, and runs both Tower CPU oracles. A wrong-stage build must fail
+with a diagnostic naming the selected entry and preserve the edited ELF
+and its depfile.
