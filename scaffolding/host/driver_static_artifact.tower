@@ -59,7 +59,11 @@ fn driver_word_artifact(request: DriverRequest*, program: SemanticProgram*, sele
     var offset = selected.start;
     error = emit_bound_word_shader(program, selected, &assembly, WordShaderStage.Compute, ShaderProfile.Vulkan,
         &offset, null, local, null, null);
-    if error != null { return error; }
+    if error != null {
+        driver_message(2, "Vulkan word shader entry ", sem_name(selected), false);
+        driver_error(": ", error);
+        return "Cannot lower the requested entry under the scalar Vulkan word shader profile";
+    }
     var tools: ShaderTools = default;
     defer bytes_dispose(&tools.library_env);
     if !driver_shader_tools(request, ShaderArtifact.VulkanSpirv, &tools) { return "Unavailable Vulkan artifact tools"; }

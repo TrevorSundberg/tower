@@ -180933,3 +180933,13 @@ metadata retained a conversion node. The v1 attribute now stores a staged
 u32 kind constructed from the public nominal enum. The ordinary driver
 compiled the app source and both stock CPU/device packets matched on host
 12. The browser project and compiler profiles have separate assignments.
+
+At c7221367 the candidate and renamed module alias both reproduced the stock
+module and packet. Adding a second export with multiplier 19 and selecting
+it through that alias reproduced the edited module and packet while the
+original function remained intact. The direct multiplier edit produced the
+same result. Restoration reproduced the original executable, and the host
+object retained its inode and modification time throughout. Selecting
+`divide_word` initially reported only the unsupported operator at the
+request location. The driver now identifies the selected entry and explains
+the scalar word profile restriction there.
