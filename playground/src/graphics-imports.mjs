@@ -53,6 +53,7 @@ export async function openGraphics(compiledShaders) {
   const requiredFeatures = adapter.features.has('indirect-first-instance') ? ['indirect-first-instance'] : [];
   const device = await adapter.requestDevice({requiredFeatures});
   const shaders = new Map(), requests = new Map(), pipelines = new Map(), pending = new Set();
+  let selectedCompute;
   let objects = new Map();
   const stageVaryings = new WeakMap(), moduleChecks = new WeakMap();
   const pendingReads = [], buffers = [];
@@ -74,7 +75,11 @@ export async function openGraphics(compiledShaders) {
     return object;
   }
   try {
-    for (const {path,wgsl,varyings,symbol,copyBytes} of compiledShaders) {
+    for (const {path,wgsl,varyings,declaration,symbol,copyBytes} of compiledShaders) {
+      if (declaration) {
+        selectedCompute = new TextEncoder().encode(wgsl);
+        continue;
+      }
       if (symbol && copyBytes) continue;
       device.pushErrorScope('validation');
       let module, error;
@@ -139,6 +144,14 @@ export async function openGraphics(compiledShaders) {
     }),
     browser_frame_error(ctx,ptr) { throw Error(string(ctx,ptr)); },
     browser_device:raw(() => deviceId),
+    browser_compute_code(ctx, pointer, capacity) {
+      if (!selectedCompute) throw Error('Missing compiled compute declaration');
+      if (integer(capacity)) {
+        if (integer(capacity) < selectedCompute.length) throw Error('Compute code exceeds guest buffer');
+        bytes(ctx,pointer,selectedCompute.length).set(selectedCompute);
+      }
+      return selectedCompute.length;
+    },
     browser_shader_asset(ctx, pointer) {
       const path = string(ctx,pointer) + '.wgsl', asset = shaders.get(path);
       if (!asset) throw Error('Missing project shader ' + path);

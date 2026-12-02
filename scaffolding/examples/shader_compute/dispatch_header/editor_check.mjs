@@ -69,10 +69,13 @@ export async function checkCompilerGeneration(page, out, compilerSha256) {
 }
 
 export async function verifyHeaderReadback({out, name, stock, saved, probe, events, group, binding}) {
-  const expected = await readFile(join(out, stock ? 'original.cpu' : 'edited.cpu'));
-  const inputs = await readFile(join(out,'input.bin'));
+  const selected = !!saved.shaderPackage?.request;
+  const whole = await readFile(join(out, stock ? 'original.cpu' : 'edited.cpu'));
+  const allInputs = await readFile(join(out,'input.bin'));
+  const expected = selected ? whole.subarray(whole.length / 2) : whole;
+  const inputs = selected ? allInputs.subarray(allInputs.length / 2) : allInputs;
   const packetBytes = 288, storageBytes = 256, count = expected.length / packetBytes;
-  assert.equal(count, 32);
+  assert.equal(count, selected ? 16 : 32);
   assert.equal(inputs.length, expected.length);
   assert.equal(probe.uploads.length, count);
   const reads = events.filter(e => e.op === 'read');
@@ -90,6 +93,12 @@ export async function verifyHeaderReadback({out, name, stock, saved, probe, even
   const bytes = Buffer.concat(reads.map(e => Buffer.from(e.value)));
   await writeFile(join(out,name+'.webgpu'),bytes);
   assert.deepEqual(bytes,expected);
+  if (selected) {
+    assert.equal(probe.shaders.length,1);
+    if (stock) assert.equal(probe.shaders[0], saved.shaderPackage.payload.wgsl);
+    await writeFile(join(out,name+'.wgsl'),probe.shaders[0]);
+    return;
+  }
   assert.equal(probe.shaders.length,2);
   const [words,controls] = saved.shaderPackage.modules;
   assert.equal(probe.shaders[0],words.wgsl);

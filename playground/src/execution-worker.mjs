@@ -57,15 +57,20 @@ async function receive(event) {
   }
   const send = data => postMessage({ id, backend, ...(testMode ? {testCount} : {}), ...data,
     ...(data.result ? {result:projectDiagnostic(data.result, files)} : {}) }, data.graphicsFrame?.bitmap ? [data.graphicsFrame.bitmap] : []);
+  let declaration;
   async function openProjectGraphics() {
-    const project = {files:drive, builtins:{...builtins, foundation, bedrock}, library, entry, compiler, shaderPackage:event.data.shaderPackage};
-    return openGraphics(await resolveShaderAssets(project));
+    const project = {files:drive, builtins:{...builtins, foundation, bedrock}, library, entry, compiler, shaderPackage:event.data.shaderPackage, checkedShader:event.data.checkedShader};
+    const shaders = await resolveShaderAssets(project);
+    declaration = shaders[0]?.declaration;
+    return openGraphics(shaders);
   }
   async function finishGraphics(result) {
     if (!gpu) return;
     send({draining:true});
     const owner = gpu; gpu = undefined;
-    return owner.finish(result?.status === 'done');
+    const frame = await owner.finish(result?.status === 'done');
+    if (frame && declaration && result?.status === 'done') frame.declaration = declaration;
+    return frame;
   }
   try {
     requireTowerShaderSources(drive);

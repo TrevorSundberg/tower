@@ -84,7 +84,7 @@ export function runGraphicsProject({project, canvas, revision, signal:external})
         try {
           const summary = presentGraphicsFrame(canvas,data);
           if (cacheable && data.compiled) lastProducts.set(canvas, {project, revision, compiler, compiled:data.compiled});
-          resolve({summary,shaderModules:data.shaderModules,output:data.output,outputTruncated:data.outputTruncated});
+          resolve({summary,shaderModules:data.shaderModules,declaration:data.declaration,output:data.output,outputTruncated:data.outputTruncated});
         } catch (error) { reject(error); }
       }
     };
@@ -93,7 +93,7 @@ export function runGraphicsProject({project, canvas, revision, signal:external})
     try {
       worker.postMessage({files:project.files, stdin:project.stdin, ...(compiled ? {compiled} : {
         builtins:project.builtins, library:project.library ?? '.tower', entry:projectSources(project)[0]?.path,
-        compiler, inputs, cacheable, shaderPackage:project.shaderPackage,
+        compiler, inputs, cacheable, shaderPackage:project.shaderPackage, checkedShader:project.checkedShader,
       })});
     } catch (error) { stop(); reject(error); }
   });

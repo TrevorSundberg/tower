@@ -3,9 +3,9 @@ import {readFile, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {gunzipSync} from 'node:zlib';
 import {webcrypto} from 'node:crypto';
-import {compileShaderAssets, projectShaderCompiler, requireTowerShaderSources, shaderRequests} from '../src/shader-assets.mjs';
+import {compileShaderAssets, projectShaderCompiler, resolveComputeDeclaration, requireTowerShaderSources, shaderRequests} from '../src/shader-assets.mjs';
 import {shaderSourceDigest, packageShaderModule, shaderTarget, shaderReceiptsPath} from '../src/shader-package.mjs';
-import {exportProject} from '../src/project-archive.mjs';
+import {exportProject, importProject} from '../src/project-archive.mjs';
 import {sha256} from '../src/fetch-bytes.mjs';
 
 export async function packageShaders(dist, names) {
@@ -18,7 +18,7 @@ export async function packageShaders(dist, names) {
   const llvm = gunzipSync(compressed);
   const compilerSha256 = await sha256(llvm);
   const registry = {target:shaderTarget, compilerSha256, compilerAssetSha256:await sha256(compressed), modules:{}};
-  const compiler = {llvm:await WebAssembly.compile(llvm)};
+  const compiler = {llvm:await WebAssembly.compile(llvm), llvmSha256:compilerSha256};
   const indexedRoot = new URL('../../scaffolding/examples/shader_compute/indexed/', import.meta.url);
   const indexedFiles = await Promise.all(['main.tower', 'words.tower', 'words.shader.json'].map(async path =>
     ({path, text:await readFile(new URL(path, indexedRoot), 'utf8')})));
@@ -44,5 +44,15 @@ export async function packageShaders(dist, names) {
   const archive = await exportProject(indexed).arrayBuffer();
   await writeFile(join(dist, 'indexed-words.zip'), new Uint8Array(archive));
   await writeFile(catalogPath, JSON.stringify(catalog) + '\n');
+  // Issue the saved fixture's receipt with this distribution's compiler and library.
+  const fixture = new URL('../tests/fixtures/checked_compute.zip', import.meta.url);
+  const saved = await importProject(new Blob([await readFile(fixture)]));
+  saved.builtins = builtins;
+  const declaration = {...saved, compiler, entry:saved.files[0].path};
+  const backend = await projectShaderCompiler(declaration);
+  const payload = await resolveComputeDeclaration(declaration, backend);
+  saved.shaderPackage.payload = payload;
+  registry.modules[payload.key] = payload.sha256;
+  await writeFile(join(dist, 'checked-compute.zip'), new Uint8Array(await exportProject(saved).arrayBuffer()));
   await writeFile(join(dist, shaderReceiptsPath), JSON.stringify(registry, null, 2) + '\n');
 }
