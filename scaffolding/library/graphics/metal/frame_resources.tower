@@ -152,6 +152,10 @@ export fn gpu_compute_pipeline(handle: GpuFrame*, shader: GpuShader*, entry: u8*
     var kernel = metal_new_function(metal_native_library(shader), &frame.selectors, name);
     defer objc_release(bits(void*, kernel));
     if kernel == null { puts("Missing Metal compute entry"); return null; }
+    var MetalFunctionTypeKernel: usize = 3;
+    if metal_get(usize, MTLFunction, kernel, "functionType") != MetalFunctionTypeKernel {
+        puts("Expected a Metal kernel function"); return null;
+    }
     var error: NSError* = null;
     var state = metal_new_compute_pipeline(frame.device, &frame.selectors, kernel, &error);
     if state == null { metal_error(error, "Metal compute pipeline creation failed"); return null; }

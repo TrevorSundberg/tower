@@ -1,0 +1,28 @@
+import tower;
+import selected_provider;
+import library.graphics.gpu;
+import library.graphics.shader_code;
+import library.graphics.metal.frame_objects;
+import library.graphics.metal.frame_resources;
+import tests.metal_frame.word_readback;
+
+extern fn word_library_start(): u8*;
+extern fn word_library_end(): u8*;
+
+export fn linked_word_pipeline(frame: GpuFrame*): GpuComputePipeline* {
+    var start = word_library_start();
+    var size = bits(usize, word_library_end()) - bits(usize, start);
+    var code: MacMetalLibraryCode = {data: start, size: size};
+    var shader = metal_shader_from_memory(frame, &code);
+    metal_require(shader != null, "Cannot load linked Metal word library");
+    var pipeline = gpu_compute_pipeline(frame, shader, "main");
+    metal_require(pipeline != null, "Cannot create the linked Metal word pipeline");
+    return pipeline;
+}
+
+export fn gpu_begin_commands(): GpuFrame* {
+    var handle = metal_command_frame();
+    metal_require(handle != null, "Cannot open Metal word command batch");
+    word_log_device(metal_native_frame(handle));
+    return handle;
+}
