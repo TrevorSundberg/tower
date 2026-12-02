@@ -194209,3 +194209,13 @@ public Jenkins job endpoint because TLS negotiation failed. The live receipt
 still identified #237, source `5fb96e461245c069b064e4d7c0a8a731b9def301`
 and archive SHA-256 `ec837b051d1e54ca9b01f4ffb58483ecb20c1d8c351b60371711a2a5cd3accbe`.
 This journal-only change has no runtime or memory delta to measure.
+
+### Fetch the pinned macOS producer trees from a shallow Jenkins checkout
+
+The President's preflight at `51ea965adf965cd5b0ec0b62a4f387ebc4878b0f` passed Windows tooling and Metal. The ordinary and bound-vertex window producers stopped at their tools checkout with Git exit 128. On Debian 12 with Git 2.39.5, Rendering reproduced `fatal: reference is not a tree: dcd640ac37b163d1839406129ef1766ec4d32d09`. The depth-one parent contained that exact commit after a fetch by SHA. No parent ref advertised it. The detached stage's clone had copied the advertised tips from the shallow parent and did not contain the pinned commit.
+
+The [macOS producer](../playground/scripts/package-macos.sh) fetches a missing pin at depth one when the input repository is shallow. Each stage then fetches its exact SHA from that local parent before detaching HEAD. Full repositories continue to use a shared local clone. Each producer keeps its private working directory. No temporary branch or tag is published.
+
+Rendering ran the repaired recipe from three independent `git clone --no-tags --single-branch --depth=1 file://…` checkouts at `51ea965a`. Neither the tools nor the display commit existed in any parent initially. Each variant reached its first package download, where the checkout probe stopped. The application tree matched `c8ca3ad8ac3c7f228af52f61a01767d7268cb36f` and the tool tree matched `bf56a37f25a4ccd527a0bdf371eabd2f4d95af84` in all three variants. Display also checked out `b63a32f896a3dd8b9c00e6bf05b3751554fb891a` with tree `cf837c94818ffa497a9cad92af9066bf4af4f0e5`. All seven checkouts had a detached HEAD, a one-commit history, the requested index tree and a clean working tree. A missing SHA failed before stage creation. A full-repository control used its shared object database and selected both requested commits.
+
+For an end-to-end replay, use a fresh shallow clone whose checkout includes this repair and run `bash playground/scripts/check-platform-handoffs.sh window bound-vertex display`. Rendering assigned the complete Linux archive and per-file manifest checks to job `7175376b-2755-51f3-9254-24ecc6323c13`. The checkout probe covers Git selection only. The President's preserved Windows tooling and Metal receipts apply to their original preflight.

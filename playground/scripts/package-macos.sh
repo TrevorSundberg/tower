@@ -25,10 +25,15 @@ esac
 repo=$(git rev-parse --show-toplevel)
 tool_revision=dcd640ac37b163d1839406129ef1766ec4d32d09
 bound_revision=bb8ff1d45efaa8ac37dc4dd78da8fc69dddaf80a
+shallow=$(git -C "$repo" rev-parse --is-shallow-repository)
 require_commit() {
     [[ $1 =~ ^[a-f0-9]{40}$ ]] || die "Expected a full commit ID: $1"
     if ! git -C "$repo" cat-file -e "$1^{commit}" 2>/dev/null; then
-        git -C "$repo" fetch --no-tags origin "$1"
+        if [[ $shallow == true ]]; then
+            git -C "$repo" fetch --no-tags --depth=1 origin "$1"
+        else
+            git -C "$repo" fetch --no-tags origin "$1"
+        fi
     fi
     [[ $(git -C "$repo" cat-file -t "$1") == commit ]] || die "Expected commit $1"
 }
@@ -39,10 +44,16 @@ mkdir -- "$3"
 stage=$(cd "$3" && pwd -P)
 cd "$stage"
 
-# Shared local clones borrow only the object database. Each build gets clean,
-# detached files at its own revision and a private native compiler build tree.
+# A shallow clone only transfers advertised refs. A pin fetched by object ID
+# can exist solely in the parent's object store, so request that exact snapshot.
 checkout() {
-    git clone --quiet --shared --no-checkout -- "$repo" "$2"
+    if [[ $shallow == true ]]; then
+        git init --quiet "$2"
+        git -C "$2" remote add origin "$repo"
+        git -C "$2" fetch --quiet --no-tags --depth=1 origin "$1"
+    else
+        git clone --quiet --shared --no-checkout -- "$repo" "$2"
+    fi
     git -C "$2" checkout --quiet --detach "$1"
     [[ $(git -C "$2" rev-parse HEAD) == "$1" ]] || die "Checkout mismatch for $2"
 }
