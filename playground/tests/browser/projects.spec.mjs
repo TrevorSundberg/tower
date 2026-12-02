@@ -6,7 +6,7 @@ import {outputText} from './output-text.mjs';
 import {newProject} from '../../src/projects.mjs';
 import {exportProject} from '../../src/project-archive.mjs';
 import {legacyTestFiles} from '../fixtures/legacy-test-project.mjs';
-import {savedProject, downloadedProject} from './project-helpers.mjs';
+import {savedProject, downloadedProject, revealDiagnostics} from './project-helpers.mjs';
 async function edit(page,text) {
   const editor = page.getByRole('textbox',{name:'Tower source'});
   await editor.click(); await editor.press('ControlOrMeta+a'); await page.keyboard.insertText(text);
@@ -450,11 +450,19 @@ test('storage errors are visible and project download remains available',async({
   expect((await downloadedProject(await pending)).files[0].text).toBe('print(99);');
 });
 
+async function openImportProject(page, name, files) {
+  const project = newProject(name, (await savedProject(page)).builtins, files);
+  await page.locator('#file').setInputFiles({name:name + '.zip', mimeType:'application/zip',
+    buffer:Buffer.from(await exportProject(project).arrayBuffer())});
+  await expect(page.locator('#project-kind option:checked')).toHaveText(name);
+}
+
 test('import-only entry executes its closure and updates after a dependency edit', {tag:'@module-resolution'}, async({page}) => {
-  await prompt(page,'#new-project','Imports');
-  await edit(page,'import tower; import lib.effects;');
-  await prompt(page,'#new-file','lib/effects.tower');
-  await edit(page,'import tower; print(41);');
+  await openImportProject(page, 'Imports', [
+    {path:'main.tower', text:'import tower; import lib.effects;'},
+    {path:'lib/effects.tower', text:'import tower; print(41);'},
+  ]);
+  await page.locator('[data-path="lib/effects.tower"]').click();
   await page.locator('#auto-execute').check();
   await expect(page.locator('#execution-output')).toHaveText('41\n');
   await expect(page.locator('#llvm-output')).toHaveText('41\n');
@@ -467,14 +475,13 @@ test('import-only entry executes its closure and updates after a dependency edit
 });
 
 test('dotted imports share file identity and import names look different from keywords', {tag:'@module-resolution'}, async({page}) => {
-  await prompt(page,'#new-project','Dotted imports');
-  await edit(page,'import tower; import math.answer; import math.answer; print(answer());');
-  await prompt(page,'#new-file','math/answer.tower');
-  await edit(page,'import tower; print(7); fn answer(): i32 { return 42; }');
+  await openImportProject(page, 'Dotted imports', [
+    {path:'main.tower', text:'import tower; import math.answer; import math.answer; print(answer());'},
+    {path:'math/answer.tower', text:'import tower; print(7); fn answer(): i32 { return 42; }'},
+  ]);
   await page.locator('#auto-execute').check();
   await expect(page.locator('#execution-output')).toHaveText('7\n42\n');
   await expect(page.locator('#llvm-output')).toHaveText('7\n42\n');
-  await page.locator('[data-path="main.tower"]').click();
   const source = page.locator('#editor .cm-content');
   await expect(source.locator('.tw-identifier').filter({hasText:/^tower$/})).toHaveCount(1);
   // Both written imports retain highlighting even though the module runs once.
@@ -493,16 +500,14 @@ test('dotted imports share file identity and import names look different from ke
 });
 
 test('module aliases isolate names and dependency edits update both backends', {tag:'@module-resolution'}, async({page}) => {
-  await prompt(page,'#new-project','Module scopes');
-  await edit(page,'import tower; import left.tools as left; import right.tools as right; print(left.answer()); print(right.answer());');
-  await prompt(page,'#new-file','left/tools.tower');
-  await edit(page,'import tower; fn answer(): i32 { return hidden(); } fn hidden(): i32 { return 20; }');
-  await prompt(page,'#new-file','right/tools.tower');
-  await edit(page,'import tower; fn answer(): i32 { return hidden(); } fn hidden(): i32 { return 22; }');
+  await openImportProject(page, 'Module scopes', [
+    {path:'main.tower', text:'import tower; import left.tools as left; import right.tools as right; print(left.answer()); print(right.answer());'},
+    {path:'left/tools.tower', text:'import tower; fn answer(): i32 { return hidden(); } fn hidden(): i32 { return 20; }'},
+    {path:'right/tools.tower', text:'import tower; fn answer(): i32 { return hidden(); } fn hidden(): i32 { return 22; }'},
+  ]);
   await page.locator('#auto-execute').check();
   await expect(page.locator('#execution-output')).toHaveText('20\n22\n');
   await expect(page.locator('#llvm-output')).toHaveText('20\n22\n');
-  await page.locator('[data-path="main.tower"]').click();
   await expect(page.locator('#editor .tw-keyword').filter({hasText:/^as$/})).toHaveCount(2);
   await expect(page.locator('#editor .tw-keyword,.tw-rule').filter({hasText:/^(left|right)$/})).toHaveCount(0);
   await page.locator('[data-path="left/tools.tower"]').click();
@@ -511,9 +516,10 @@ test('module aliases isolate names and dependency edits update both backends', {
   await expect(page.locator('#llvm-output')).toHaveText('21\n22\n');
   await page.locator('[data-path="main.tower"]').click();
   await edit(page,'import tower; import left.tools as left; print(answer());');
+  await revealDiagnostics(page);
   await expect(page.locator('#execution-status')).toContainText('Failed');
   await expect(page.locator('#execution-error')).toContainText("Unknown function 'answer'");
-  await expect(page.locator('#execution-output')).not.toContainText('21');
+  await expect(page.locator('#execution-output')).toBeEmpty();
 });
 
 test('the picker retires the stock Tests fixture and keeps a saved edit', async ({page, request}) => {
