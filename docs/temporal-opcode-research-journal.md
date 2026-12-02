@@ -180787,3 +180787,7 @@ incorrect Wasm MIME each produced the expected assertion and exit 1 in all
 three source versions. The final fixture manifest and all asset digests were
 checked again. This changes the Node/Chromium verifier only. Native sanitizer
 coverage and other Jenkins stages belong to their respective assignments.
+
+### Direct publication of Tower source to main
+
+Fleet relayed the owner's direct-main policy on December 2. Source changes now use normal fast-forward pushes to main. Site delivery requires a successful Jenkins main build with a matching revision and archive receipt. At the handoff main was c42c6cf4feef9d5e31d687b5c16eabfcdc84de90; Fleet identifies build 236 at that revision as 55m10.573s. Its stage and console endpoints still returned HTTP 401 to the manager. The initial inventory contained 124 open PRs, including zero drafts. The Tower compiler manager notified the three active Linux workers and the rendering manager. These documentation changes leave compiler and site assets intact; no runtime benchmark applies.

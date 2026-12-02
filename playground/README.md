@@ -1226,11 +1226,11 @@ delivery after replacement and first active message-failure forwarding. The
 replacement must execute real Tower pool work, and both groups must retire.
 These controls do not claim reproduction of a native browser queued-error race.
 
-The `gh-pages` branch records the tested distribution. On pushes to `main`
-and scheduled runs, the [Pages workflow](../.github/workflows/pages.yml)
-selects a verified Jenkins `site.tar.gz` and checks its checksum and source
-ancestry before deployment. The build copies `playground/CNAME` into
-`dist/CNAME` and includes its checksum in the manifest.
+Push source revisions directly to main. Jenkins builds and tests each selected
+revision. The publication process obtains the site archive from a successful
+main build, checks its revision and SHA-256 receipt, and preserves the last
+verified site while a newer build is pending or failed. The build copies
+`playground/CNAME` into `dist/CNAME` and includes its checksum in the manifest.
 
 The domain configuration is:
 
@@ -1251,9 +1251,9 @@ The domain configuration is:
    | AAAA | @ | 2606:50c0:8003::153 |
    | CNAME | www | trevorsundberg.github.io |
 
-3. Fetch the latest `gh-pages` commit and preserve concurrent publications.
-   Publish the complete tested distribution, including `CNAME`, `.nojekyll`
-   and the manifest, with `git push --atomic origin main <deployment-commit>:refs/heads/gh-pages`.
+3. Verify that the selected Jenkins main build succeeded and its `site.tar.gz`
+   matches the revision and archive digest on its delivery receipt. The
+   configured publisher handles the site artifact separately from source pushes.
 4. GitHub manages the domain certificate. Enforce HTTPS with
    `gh api --method PUT repos/TrevorSundberg/tower/pages -F https_enforced=true`.
    Check the resulting Pages state with `gh api repos/TrevorSundberg/tower/pages`.

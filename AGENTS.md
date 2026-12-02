@@ -2,16 +2,18 @@ Do NOT modify todo.txt.
 
 ## Workflow and evidence
 
-- Work directly on `main`; never create or use feature branches. Start every
-  turn with `git pull --rebase`; preserve existing work through any rebase.
-- Finish independently: commit the turn's changes, pull/rebase again, resolve
-  conflicts, validate the merged result, deploy through
-  [the established process](playground/README.md#checks), verify the published
-  result, and push normally. This includes documentation-only turns. Report exact
-  blockers; never discard others' work, force-push, or claim unfinished steps passed.
-- Require deployment source/build commits to be reachable from the published
-  `main`; push both refs with `git push --atomic origin main
-  <deployment-commit>:refs/heads/gh-pages`, then verify the hosted result.
+- Work directly on main. Start with `git pull --rebase` and preserve local
+  commits. Fetch again before publishing. If main has advanced, reconcile
+  concurrent changes, validate the combined result, and retry a normal
+  fast-forward push to main. Preserve unpublished work and original evidence.
+- Jenkins verifies the pushed main revision. Only its successful matching
+  build may supply the site archive. Verify the revision and archive digest
+  in the [live receipt](https://tower-lang.org/kinmen-build.json) through the
+  [publication procedure](playground/README.md#checks). Leave the last
+  verified site in service while the next build is pending or failed.
+- For existing PRs, including drafts, record the PR number, reviewed head,
+  integration commit and validation or outstanding failure for each batch.
+  Coordinate semantic conflicts with the owning project manager.
 - Before work, read relevant entries in
   [the project journal](docs/temporal-opcode-research-journal.md) and applicable
   design/handoff docs. Maintain that journal throughout substantive work: sources,
