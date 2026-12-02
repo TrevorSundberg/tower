@@ -332,14 +332,18 @@ workgroups. The Graphics panel reports **Compute submission complete** after
 the 304-byte readback matches the CPU calculation. In `transforms.tower`,
 change `x * 17` to `x * 19` and execute again to compile the edited stage.
 
-Choose **Compute and indirect draw** or **Bound vertex colors** in the project
+Choose **Compute and indirect draw** in the project
 selector. The file tree includes `main.tower`, `draw.shader.json` and the editable
 Tower stage sources. **Execute** compiles the Tower entry and displays the frame in the
 **Graphics** panel. Use a browser with a WebGPU adapter over HTTPS or loopback.
 In the indirect project, set `draw_triangle` to `false` to see the clear color.
-In the bound vertex project, set `swap_colors` to `true` to exchange the two
-triangles' colors. [Indirect draw source](../scaffolding/examples/playground_indirect/main.tower)
-and [bound vertex source](../scaffolding/examples/playground_vertex_color/main.tower)
+[Indirect draw source](../scaffolding/examples/playground_indirect/main.tower)
+
+Choose **Bound vertex colors** and press **Execute**. Set `swap_colors` to
+`true` in `webgpu.tower` to exchange the triangles' colors. The selectors
+import `vertex` and `pixel` from the same Tower modules as the native sample.
+In `flat_fragment.tower`, change the return value to `16711935` and execute
+again to turn both triangles magenta. [Bound vertex source](../scaffolding/examples/playground_vertex_color/webgpu.tower)
 
 Choose **Perspective triangle** and press **Execute**. In `smooth_fragment.tower`,
 change `return *input;` to `return *input * 0.75;` and execute again. The
