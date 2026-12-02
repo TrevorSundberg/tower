@@ -1386,8 +1386,8 @@ async function loadExampleProjects() {
   return builtins;
 }
 
-async function loadCompilerRecipe() {
-  const response = await fetch('./compiler/project.json');
+async function loadCompilerRecipe(signal) {
+  const response = await fetch('./compiler/project.json', {signal});
   if (response.ok) return response.json();
 }
 
@@ -1399,9 +1399,13 @@ async function start() {
     for (const key of Object.keys(targetChoices)) $('target-'+key).checked=selectedTargets[key];
     updateColumns();
   }
-  // The recipe is independent of the catalog and saved projects. Drain both
-  // loads before reporting failures so stock reconciliation finishes first.
-  const [examples, compiler] = await Promise.allSettled([loadExampleProjects(), loadCompilerRecipe()]);
+  // Finish stock reconciliation before reporting a bad recipe. If the catalog
+  // itself fails, the recipe is no longer needed for this startup.
+  const recipeRequest = new AbortController();
+  const [examples, compiler] = await Promise.allSettled([
+    loadExampleProjects().catch(error => { recipeRequest.abort(); throw error; }),
+    loadCompilerRecipe(recipeRequest.signal),
+  ]);
   if (examples.status === 'rejected') throw examples.reason;
   if (compiler.status === 'rejected') throw compiler.reason;
   const builtins = examples.value, recipe = compiler.value;

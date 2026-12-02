@@ -180827,3 +180827,31 @@ The script printed `1\n20\n4\n99\n` in all three engines on every visit. Includi
 **Upgrade and persistence.** A separate release-change fixture served the real recipe with two extra old files. It checked all 19 example records against their input file order, text, active path, stdin, and builtin baselines, the selector order, and an unchanged compiler after reopening. It then made two private compiler edits in the editor, changed bundled text under one edit and one unedited file, removed one stock and one edited path from the recipe, and added a file. Both arms persisted the identical full ordered compiler file list (`27cac43c5f86…`) and new source baseline (`4e638e0b351e…`) across two fresh pages. The edited retired file remained active, the private stdin survived and the original compiler remained selected. Editing triggered ordinary rebuild detection with auto-rebuild disabled. Browsing did not launch a successor build. Eight existing desktop/mobile checks also passed for browsing, rebuild/cancel, edit and reload, pending save recovery, and quota-refusal diagnostics/export. The product change is confined to browser startup orchestration. The same compiler and worker binaries ran in both arms.
 
 The observed startup paths ran one readonly and 22 readwrite project transactions on the empty database, then one readonly and three readwrite transactions on each returning page. These counts were identical across bundles. Transaction completions can overlap UI work. The migration loop makes 94 builtin selections for each of 20 projects. On a separate marked candidate run, the first analysis posts were 935, 795, 731 and 785 ms for empty, reload, fresh script and edited compiler. These single instrumented samples are distinct from the alternating observer-off comparison. With the optional recipe absent, the app completed the foreach lesson with 19 saved examples. With malformed recipe JSON it reported startup failure after all 19 examples were durable. Further savings would require measuring the cost of listing the saved project records and the unconditional compiler write separately from the selected document's own save. There is no storage-format or compiler-generation change in this experiment.
+
+### Required catalog failure during an outstanding compiler recipe
+
+Windows assignment `fa8d1120-8705-4f3f-924c-b97103b8ab42` reproduced PR 99 at
+`3157945f606e0d307a487a3006bc378d143f71e0` with headed Chrome 158.0.8127.89,
+Playwright 1.65.1, Node 24.23.0 and esbuild 0.25.12. The loopback fixture used
+the 188-file Pages tree at `9cdf1b716b9e6d0ca683aea7b6ee2140a9428d84`, verified
+186 manifest entries, and replaced only the app bundle and its source map.
+It hashed the received JS on each page. The old bundle matched the prior
+qualification digest. The fix applies the manager patch with SHA-256
+`0103198ca0032b65fa168690b3ca9595354795e4896aaaf8e237e47aea43bf0f`.
+
+The fixture sent recipe headers and one body byte before returning HTTP 503 for
+builtins.json. The old bundle withheld the diagnostic while the gate was closed.
+It displayed “Unable to load builtins.json” after the recipe finished. The fix
+aborts the optional request on required catalog rejection so the join can settle
+and report the original error. Chrome reported ERR_ABORTED and the server saw
+the connection close before gate release and page cleanup. Neither run emitted
+an unhandled rejection.
+
+A malformed recipe produced its JSON diagnostic after 19 stock write
+transactions completed, and all 19 expected IDs were readable in IndexedDB.
+A recipe 404 opened the foreach example. The healthy Base64 example reopened
+with its private source comment, project and file selection, and stdin abc,
+and printed YWJj. The fixture released its gates in cleanup. Initial fixture
+runs corrected the root response MIME type, compared the complete CodeMirror
+document, and used the four-byte Base64 output. This run covered browser
+correctness without repeating the Linux timing matrix.
