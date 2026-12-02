@@ -1,0 +1,72 @@
+import tower;
+import host.driver_files;
+import compiler.host_text;
+import library.bytes;
+import library.bytes_types;
+import library.graphics.shader_package;
+import library.graphics.word_grid;
+
+extern fn getenv(name: u8*): u8*;
+extern fn puts(text: u8*): i32;
+extern fn exit(status: i32): void;
+extern fn memcmp(a: u8*, b: u8*, size: usize): i32;
+extern fn strcmp(a: u8*, b: u8*): i32;
+
+// WGSL lives in a Wasm data segment. The descriptor excludes the Tower
+// literal's terminator. Escape source delimiters without altering the bytes.
+fn wgsl_literal(out: ByteBuffer*, code: ByteBuffer*): bool {
+    if !bytes_push(out, *"\"") { return false; }
+    for (var i: usize = 0; i < code.length; i++) {
+        var c = code.data[i];
+        match c {
+            10 => { if !shader_field(out, "\\n") { return false; } }
+            13 => { if !shader_field(out, "\\r") { return false; } }
+            9 => { if !shader_field(out, "\\t") { return false; } }
+            34 => { if !shader_field(out, "\\\"") { return false; } }
+            92 => { if !shader_field(out, "\\\\") { return false; } }
+            _ => { if c == 0 || !bytes_push(out, c) { return false; } }
+        }
+    }
+    return bytes_push(out, *"\"");
+}
+
+// Reconstruct the expected package receipt before embedding its bytes.
+fn embed(path: u8*, manifest: u8*, entry: u8*, output: u8*): i32 {
+    if path == null || manifest == null || entry == null || output == null {
+        puts("expected ARTIFACT, MANIFEST, ENTRY and OUTPUT"); return 2;
+    }
+    var vertex = strcmp(entry, "vertex") == 0;
+    if !vertex && strcmp(entry, "columns") != 0 {
+        puts("unexpected color package entry"); return 1;
+    }
+    var asset: ShaderAsset = {format: ShaderArtifact.BrowserWgsl, target: "wasm32-unknown-unknown",
+        module: vertex ? "vertex" : "fragment", entry: entry};
+    var stage = vertex ? WordShaderStage.Vertex : WordShaderStage.Fragment;
+    var graphics: PackageGraphicsInterface = {position_only: true, ..default};
+    var code: ByteBuffer = default;
+    var receipt: ByteBuffer = default;
+    var canonical: ByteBuffer = default;
+    var module: ByteBuffer = default;
+    defer bytes_dispose(&code);
+    defer bytes_dispose(&receipt);
+    defer bytes_dispose(&canonical);
+    defer bytes_dispose(&module);
+    if !driver_read_file(path, &code) || !driver_read_file(manifest, &receipt) {
+        puts("cannot read graphics shader package"); return 1;
+    }
+    if !shader_package_manifest(&canonical, &asset, code.data, code.length, stage, {1,1,1}, null, graphics)
+        || receipt.length != canonical.length || memcmp(receipt.data, canonical.data, receipt.length) != 0 {
+        puts("graphics shader receipt does not match expected package and bytes"); return 1;
+    }
+    var ok = shader_field(&module, "import tower;\nimport library.graphics.graphics_shader_input;\nimport library.graphics.shader_package;\nimport library.graphics.word_grid;\n")
+        && shader_field(&module, "var length: usize = ") && host_json_unsigned(&module, convert(u64, code.length))
+        && shader_field(&module, ";\nvar input: GpuGraphicsShaderInput = {data: ") && wgsl_literal(&module, &code)
+        && shader_field(&module, ", capacity: length, offset: 0, size: length, format: ShaderArtifact.BrowserWgsl, stage: WordShaderStage.")
+        && shader_field(&module, vertex ? "Vertex" : "Fragment")
+        && shader_field(&module, ", device_entry: \"") && shader_field(&module, package_device_entry(stage, true, graphics))
+        && shader_field(&module, "\", graphics: {position_only: true, ..default}};\nfn package_input")
+        && shader_field(&module, "(): GpuGraphicsShaderInput* { return &input; }\n");
+    if !ok || !driver_write_file(output, module.data, module.length) { puts("cannot write graphics package module"); return 1; }
+    return 0;
+}
+exit(embed(getenv("ARTIFACT"), getenv("MANIFEST"), getenv("ENTRY"), getenv("OUTPUT")));

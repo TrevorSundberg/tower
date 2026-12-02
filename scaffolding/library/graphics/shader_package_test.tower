@@ -125,12 +125,12 @@ test() {
     var code = &sample[0];
     var size = sizeof(decltype(sample));
     var local: WordWorkgroup = {ScalarWordEdge, ScalarWordEdge, 1};
-    var output: PackageGraphicsInterface = {flat_indices: true, location: 15};
+    var output: PackageGraphicsInterface = {flat_indices: true, location: 15, ..default};
     var receipt: ByteBuffer = default;
     defer bytes_dispose(&receipt);
     var locations: u32[2] = {0, 15};
     foreach (var location in &locations) {
-        var input: PackageGraphicsInterface = {flat_indices: true, location: location};
+        var input: PackageGraphicsInterface = {flat_indices: true, location: location, ..default};
         receipt.length = 0;
         assert(shader_package_manifest(&receipt, &asset, code, size, WordShaderStage.Fragment, local, null, input));
         var pin: ShaderHex;
@@ -164,4 +164,21 @@ test() {
     }
     payload[0] = 4294967295;
     assert(!shader_dxil_uav(bytes, size, &layout));
+}
+
+test() {
+    var asset: ShaderAsset = {target: "wasm32-unknown-unknown", format: ShaderArtifact.BrowserWgsl, module: "color", entry: "columns"};
+    var code = "stage";
+    var size: usize = 5;
+    var receipt: ByteBuffer = default;
+    defer bytes_dispose(&receipt);
+    var graphics: PackageGraphicsInterface = {position_only: true, ..default};
+    var local: WordWorkgroup = {1, 1, 1};
+    assert(shader_package_manifest(&receipt, &asset, code, size, WordShaderStage.Fragment, local, null, graphics));
+    var pin: ShaderHex;
+    assert(shader_digest(receipt.data, receipt.length, &pin));
+    assert(shader_package_matches(&asset, &pin[0], receipt.data, receipt.length, code, size, WordShaderStage.Fragment, local, null, graphics));
+    assert(!shader_package_matches(&asset, &pin[0], receipt.data, receipt.length, code, size, WordShaderStage.Fragment, local, null, default));
+    graphics.flat_indices = true;
+    assert(!shader_package_manifest(&receipt, &asset, code, size, WordShaderStage.Fragment, local, null, graphics));
 }

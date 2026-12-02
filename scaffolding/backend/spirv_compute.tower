@@ -39,6 +39,7 @@ struct ComputeEmission {
     instance_index: bool;
     clip_scalar: u32;
     in_selection: bool;
+    rgba_output: bool;
     output_record: FoundationNode*;
     places: vector(ComputeBinding); // Output pointer aliases. ClipComponents denotes the whole record.
     clip: usize[ClipComponents];
@@ -62,7 +63,7 @@ fn compute_id(text: ByteBuffer*, id: usize): bool {
 }
 
 fn shader_word(out: ComputeEmission*, n: FoundationNode*): bool {
-    if (out.varying == ShaderVarying.SmoothF32 || out.clip_scalar == SF32) && shader_scalar(n, SF32) { return true; }
+    if (out.rgba_output || out.varying == ShaderVarying.SmoothF32 || out.clip_scalar == SF32) && shader_scalar(n, SF32) { return true; }
     if out.stage == WordShaderStage.Vertex {
         return shader_scalar(n, SI16) || ((out.clip_scalar == SF32 || out.varying == ShaderVarying.FlatU32) && shader_scalar(n, SU32));
     }
@@ -241,6 +242,13 @@ fn compute_expression(out: ComputeEmission*, entity: void*): usize {
         }
     }
     if shader_scalar(n, SF32) && out.clip_scalar != SF32 {
+        if out.rgba_output {
+            if n.kind != KOperand || !n.constant { out.error = "color channel requires an f32 literal or binding"; return 0; }
+            var id = out.next++;
+            if out.wgsl != null { return wgsl_literal(&out.constants, id, n.bits, true) ? id : 0; }
+            return compute_id(&out.constants, id) && shader_text(&out.constants, " = OpConstant %f32 !")
+                && host_json_unsigned(&out.constants, n.bits) && bytes_push(&out.constants, 10) ? id : 0;
+        }
         if out.stage != WordShaderStage.Fragment {
             out.error = "smooth f32 vertex supports only binding copies"; return 0;
         }
@@ -373,21 +381,35 @@ fn compute_statement(out: ComputeEmission*, entity: void*): bool {
         }
         if n.kind == KReturn && n.value == null { out.returned = 1; return true; }
     }
-    if out.stage == WordShaderStage.Vertex {
+    if out.stage == WordShaderStage.Vertex || out.rgba_output {
         if n.kind == KDeclare && n.type.pointers != 0 {
-            var lane = vertex_place(out, n.value);
-            if lane > ClipComponents { out.error = "expected a pointer into the vertex output"; return false; }
+            var lane = output_place(out, n.value);
+            if lane > ClipComponents { out.error = "expected a pointer into the stage output"; return false; }
             var place: ComputeBinding = {declaration: entity, id: lane};
             return vector_push(&out.places, place);
         }
         if n.kind == KAssign {
             var target = sem_get(n.target);
-            if out.in_selection { out.error = "conditional clip stores are unsupported"; return false; }
-            if target.kind != KLoad { out.error = "expected a clip component store"; return false; }
-            var lane = vertex_place(out, target.value);
-            if lane >= ClipComponents { out.error = "expected a clip component address"; return false; }
+            if out.stage == WordShaderStage.Vertex && out.in_selection { out.error = "conditional clip stores are unsupported"; return false; }
+            if target.kind != KLoad { out.error = "expected a stage output component store"; return false; }
+            var lane = output_place(out, target.value);
+            if lane >= ClipComponents { out.error = "expected a stage output component address"; return false; }
+            if out.rgba_output && !shader_scalar(sem_get(n.value), SF32) { out.error = "expected f32 color component"; return false; }
             out.clip[lane] = compute_expression(out, n.value);
             return out.clip[lane] != 0;
+        }
+        if out.rgba_output && n.kind == KReturn && n.value == null {
+            var id = out.next++;
+            var body = &out.body;
+            var ok = out.wgsl != null ? wgsl_let(body, id) && shader_text(body, "vec4<f32>(")
+                : compute_id(body, id) && shader_text(body, " = OpCompositeConstruct %rgba ");
+            for (var i: usize = 0; i < ClipComponents; i++) {
+                if out.clip[i] == 0 { out.error = "fragment must write all four color components on each return path"; return false; }
+                if out.wgsl != null { ok &&= (i == 0 || shader_text(body, ", ")) && wgsl_value(body, out.clip[i]); }
+                else { ok &&= (i == 0 || bytes_push(body, 32)) && compute_id(body, out.clip[i]); }
+            }
+            out.returned = id;
+            return ok && shader_text(body, out.wgsl != null ? ");\n" : "\n");
         }
         if n.kind == KReturn && n.value == null { out.returned = 1; return true; }
     }
@@ -457,6 +479,9 @@ fn word_predicate(out: ComputeEmission*, entity: void*): usize {
         if condition.op == OGt { opcode = out.wgsl != null ? " > " : " = OpUGreaterThan %bool "; }
     }
     if opcode == null { out.error = "expected an ordered comparison of u32 operands"; return 0; }
+    if !shader_scalar(sem_get(condition.left), SU32) || !shader_scalar(sem_get(condition.right), SU32) {
+        out.error = "expected an ordered comparison of u32 operands"; return 0;
+    }
     var left = compute_expression(out, condition.left);
     if left == 0 { return 0; }
     var right = compute_expression(out, condition.right);
@@ -509,13 +534,16 @@ fn fragment_selection(out: ComputeEmission*, block: FoundationNode*, index: usiz
     var yes_label = out.next++;
     var no_label = out.next++;
     var merge = out.next++;
-    if out.wgsl != null && !(shader_text(body, "var ") && wgsl_value(body, merge) && shader_text(body, ": u32;\n")) { return false; }
+    if out.wgsl != null && !(shader_text(body, "var ") && wgsl_value(body, merge) && shader_text(body, out.rgba_output ? ": vec4<f32>;\n" : ": u32;\n")) { return false; }
     if !word_selection_begin(out, test, yes_label, no_label, merge) { return false; }
 
     var outer = out.bindings.length;
+    var channels: usize[ClipComponents];
+    if out.rgba_output { copy(&channels[0], &out.clip[0], sizeof(decltype(channels))); }
     if !fragment_body(out, branch.body) { return false; }
     var yes = out.returned;
     var yes_exit = out.label;
+    if out.rgba_output { copy(&out.clip[0], &channels[0], sizeof(decltype(channels))); }
     if yes == 0 { out.error = "fragment if arm must return a color"; return false; }
     out.bindings.length = outer;
     out.returned = 0;
@@ -540,7 +568,7 @@ fn fragment_selection(out: ComputeEmission*, block: FoundationNode*, index: usiz
     }
     out.returned = out.next++;
     return word_jump(out, merge) && word_label(out, merge) && compute_id(body, out.returned)
-        && shader_text(body, " = OpPhi %u32 ") && compute_id(body, yes) && bytes_push(body, 32)
+        && shader_text(body, out.rgba_output ? " = OpPhi %rgba " : " = OpPhi %u32 ") && compute_id(body, yes) && bytes_push(body, 32)
         && compute_id(body, yes_exit) && bytes_push(body, 32) && compute_id(body, no)
         && bytes_push(body, 32) && compute_id(body, no_exit) && bytes_push(body, 10);
 }
@@ -567,13 +595,15 @@ fn fragment_body(out: ComputeEmission*, entity: void*): bool {
     var block = sem_get(entity);
     if block.kind != KBlock { return compute_statement(out, entity); }
     var outer = out.bindings.length;
+    var places = out.places.length;
     var ok = fragment_sequence(out, block, 0);
+    out.places.length = places;
     out.bindings.length = outer;
     return ok;
 }
 
 // Only parameter-derived pointer copies and addresses of its resolved fields are admissible.
-fn vertex_place(out: ComputeEmission*, entity: void*): usize {
+fn output_place(out: ComputeEmission*, entity: void*): usize {
     if entity != null {
         var n = sem_get(entity);
         if n.kind == KOperand && !n.constant {
@@ -581,7 +611,7 @@ fn vertex_place(out: ComputeEmission*, entity: void*): usize {
         }
         if n.kind == KAddress {
             var field = sem_get(n.value);
-            if field.kind == KField && field.indirect && vertex_place(out, field.left) == ClipComponents {
+            if field.kind == KField && field.indirect && output_place(out, field.left) == ClipComponents {
                 for (var i: usize = 0; i < out.output_record.items.length; i++) {
                     if field.binding == out.output_record.items.data[i] { return i; }
                 }
@@ -653,6 +683,36 @@ fn vertex_interface(out: ComputeEmission*, selected: FoundationNode*): u8* {
     return vector_push(&out.places, output) ? null : out.error;
 }
 
+// The witness names the protocol. Field and record handles come from the
+// selected program, including when a second module declares a lookalike.
+fn fragment_color_interface(program: SemanticProgram*, selected: FoundationNode*, out: ComputeEmission*): u8* {
+    var error = "expected fragment (x: u32, y: u32, color: FragmentColor*): void";
+    if selected.parameters.length != 3 || selected.body == null
+        || !shader_scalar(sem_get(selected.parameters.data[0]), SU32)
+        || !shader_scalar(sem_get(selected.parameters.data[1]), SU32) { return error; }
+    var param = selected.parameters.data[2];
+    var t = &sem_get(param).type;
+    if t.scalar != SStruct || t.pointers != 1 || t.record == null { return error; }
+    foreach (var entity in &program.functions) {
+        var witness = sem_get(entity);
+        if !witness.external || !sem_equal(sem_name(witness), "tower_shader_fragment_color_v1") { continue; }
+        if !shader_scalar(witness, SVoid) || witness.parameters.length != 1 { return error; }
+        var protocol = &sem_get(witness.parameters.data[0]).type;
+        if protocol.pointers != 1 || protocol.record != t.record { return error; }
+        var record = sem_get(t.record);
+        var names: u8*[ClipComponents] = {"r", "g", "b", "a"};
+        if record.items.length != ClipComponents { return error; }
+        for (var i: usize = 0; i < record.items.length; i++) {
+            var field = sem_get(record.items.data[i]);
+            if !shader_scalar(field, SF32) || !sem_equal(sem_name(field), names[i]) { return error; }
+        }
+        out.output_record = record;
+        var root: ComputeBinding = {declaration: param, id: ClipComponents};
+        return vector_push(&out.places, root) ? null : out.error;
+    }
+    return error;
+}
+
 fn word_shader(program: SemanticProgram*, name: u8*, result: ByteBuffer*, stage: WordShaderStage, profile: ShaderProfile, entry_start: usize*): u8* {
     return emit_word_shader(program, name, result, stage, profile, entry_start, null);
 }
@@ -695,8 +755,13 @@ fn emit_bound_word_shader(program: SemanticProgram*, selected: FoundationNode*, 
         var error = vertex_interface(&out, selected);
         if error != null { return error; }
     }
-    var draw_color = stage == WordShaderStage.Fragment && selected.parameters.length == 3;
-    var xy = draw_color || (stage == WordShaderStage.Fragment && selected.parameters.length == 2);
+    out.rgba_output = stage == WordShaderStage.Fragment && shader_scalar(selected, SVoid);
+    if out.rgba_output {
+        var error = fragment_color_interface(program, selected, &out);
+        if error != null { return error; }
+    }
+    var draw_color = !out.rgba_output && stage == WordShaderStage.Fragment && selected.parameters.length == 3;
+    var xy = out.rgba_output || draw_color || (stage == WordShaderStage.Fragment && selected.parameters.length == 2);
     if stage == WordShaderStage.Fragment && out.varying == ShaderVarying.SmoothF32 {
         if selected.parameters.length != 1 || selected.body == null { return "expected fragment (value: f32*): f32"; }
         var input = &sem_get(selected.parameters.data[0]).type;
@@ -712,7 +777,7 @@ fn emit_bound_word_shader(program: SemanticProgram*, selected: FoundationNode*, 
         var root: ComputeBinding = {declaration: parameter, id: 0};
         if !vector_push(&out.places, root) { return out.error; }
     }
-    if indexed == null && out.varying != ShaderVarying.SmoothF32 && stage != WordShaderStage.Vertex && (!shader_scalar(selected, SU32) || (!xy && selected.parameters.length != 1) || selected.body == null) {
+    if indexed == null && !out.rgba_output && out.varying != ShaderVarying.SmoothF32 && stage != WordShaderStage.Vertex && (!shader_scalar(selected, SU32) || (!xy && selected.parameters.length != 1) || selected.body == null) {
         return stage == WordShaderStage.Fragment ? "expected one, two or three scalar u32 fragment parameters and u32 result" : "expected exported fn(u32): u32";
     }
     var param = selected.parameters.data[0];
@@ -732,11 +797,12 @@ fn emit_bound_word_shader(program: SemanticProgram*, selected: FoundationNode*, 
     if location_error != null { return location_error; }
     if package != null && stage != WordShaderStage.Compute {
         var flat = out.varying == ShaderVarying.FlatU32;
-        if !flat && out.varying != ShaderVarying.SmoothF32
-            || stage == WordShaderStage.Vertex && !(flat ? out.instance_index : out.vertex_attributes) {
-            return "graphics packages require smooth f32 attributes or flat u32 with vertex and instance indices";
+        var position_only = out.rgba_output || (stage == WordShaderStage.Vertex && out.varying == ShaderVarying.None);
+        if !position_only && (!flat && out.varying != ShaderVarying.SmoothF32
+            || stage == WordShaderStage.Vertex && !(flat ? out.instance_index : out.vertex_attributes)) {
+            return "graphics packages require smooth f32 attributes or flat u32 with vertex and instance indices, or a position-only vertex and RGBA color fragment";
         }
-        *package = {flat_indices: flat, location: out.location};
+        *package = {flat_indices: flat, location: out.location, position_only: position_only};
         if wgsl != null { wgsl.name = package_device_entry(stage, true, *package); }
     }
     defer bytes_dispose(&out.constants);
@@ -745,7 +811,7 @@ fn emit_bound_word_shader(program: SemanticProgram*, selected: FoundationNode*, 
     // Shader prologues load consecutive SSA inputs. The final vertex parameter
     // denotes output storage and has already been registered by vertex_interface.
     var inputs = selected.parameters.length;
-    if stage == WordShaderStage.Vertex || indexed != null { inputs--; }
+    if stage == WordShaderStage.Vertex || out.rgba_output || indexed != null { inputs--; }
     for (var i: usize = 0; i < inputs; i++) {
         var input: ComputeBinding = {declaration: selected.parameters.data[i], id: out.next++};
         if !vector_push(&out.bindings, input) { return out.error; }
@@ -855,6 +921,10 @@ fn fragment_module(out: ComputeEmission*, result: ByteBuffer*, xy: bool, draw_co
     if xy { ok &&= shader_text(result, "%y = OpCompositeExtract %f32 %pixel 1\n%v2 = OpConvertFToU %u32 %y\n"); }
     if draw_color { ok &&= shader_text(result, "%address = OpAccessChain %word %draw %member\n%v3 = OpLoad %u32 %address\n"); }
     ok &&= bytes_append(result, out.body.data, out.body.length);
+    if out.rgba_output {
+        return ok && shader_text(result, "OpStore %color ") && compute_id(result, out.returned)
+            && shader_text(result, "\nOpReturn\nOpFunctionEnd\n") ? null : out.error;
+    }
     ok &&= shader_text(result, "%packed = OpBitwiseOr %u32 %opaque ") && compute_id(result, out.returned);
     ok &&= shader_text(result, "\n%value = OpExtInst %rgba %glsl UnpackUnorm4x8 %packed\nOpStore %color %value\nOpReturn\nOpFunctionEnd\n");
     return ok ? null : out.error;
@@ -1005,6 +1075,7 @@ fn wgsl_module(out: ComputeEmission*, text: ByteBuffer*, xy: bool, uniform_color
         if compute {
             ok &&= shader_text(text, "words_") && shader_text(text, name) && shader_text(text, tiled ? "[index] = " : "[gid.x] = ") && wgsl_value(text, out.returned);
         } else {
+            if out.rgba_output { return ok && shader_text(text, "return ") && wgsl_value(text, out.returned) && shader_text(text, ";\n}\n") ? null : out.error; }
             ok &&= shader_text(text, smooth ? "return vec4<f32>(" : "return unpack4x8unorm(0xff000000u | ")
                 && wgsl_value(text, out.returned) && shader_text(text, smooth ? ", 0, 0, 1)" : ")");
         }
