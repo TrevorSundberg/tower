@@ -150,6 +150,7 @@ test('ordinary Execute replaces an editable compute import on its live Wasm devi
       throw error;
     }
     const r = await page.evaluate(label=>window.observations.splice(window.observations.findIndex(r=>r.label===label),1)[0],label);
+    if (label === 'result') await expect(page.locator('#execution-panel')).toHaveAttribute('aria-busy','false');
     r.panel = await page.locator('#project-output').textContent();
     r.editorSha256 = hash(await outputText(page,'editor'));
     await writeFile(out+'/'+name+'.json',JSON.stringify(r)+'\n');
