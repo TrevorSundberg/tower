@@ -112,7 +112,7 @@ fn playground_examples(root: u8*, source: u8*): bool {
     var script: u8*[3] = {"main.tower", "scripts/score.tower", "scripts/points.tower"};
     var compute: u8*[4] = {"webgpu/guarded.tower", "transforms.tower", "webgpu/selected.tower", "webgpu/word_batch.tower"};
     var word: PlaygroundShaderImport = {source: "webgpu/selected.tower", symbol: "selected_mix", stage: WordShaderStage.Compute};
-    var word_imports: PlaygroundShaderImports = {entries: &word, count: 1};
+    var word_imports: PlaygroundShaderImports = {entries: &word, count: 1, ..default};
     var indirect: u8*[7] = {"main.tower", "draw.shader.json", "../shader_indirect/shaders/count.tower",
         "../shader_indirect/shaders/flat_vertex.tower", "../shader_indirect/shaders/flat_fragment.tower",
         "../shader_indirect/shaders/triangle.tower", "../shader_indirect/shaders/draw_color.tower"};
