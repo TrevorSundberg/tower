@@ -1,0 +1,24 @@
+import tower;
+import select;
+import .transforms as other;
+import library.target_artifact;
+
+extern fn second_bytes(size: usize*): u8*;
+extern fn memcmp(left: u8*, right: u8*, size: usize): i32;
+extern fn exit(code: i32): void;
+
+[target_artifact(TargetArtifactKind.WordComputeShader, second_bytes)]
+fn second(): function(u32, u32) { return other.twice_word; }
+
+// Identical field types on a separate nominal record do not claim the accessor.
+struct Comment { kind: u32; bytes: function(u8*, usize*); }
+fn comment(bytes: function(u8*, usize*)): Comment { return {kind: 1, bytes: bytes}; }
+[comment(second_bytes)]
+fn unrelated(): void {}
+
+var first_size: usize = 0;
+var second_size: usize = 0;
+var first = linked_mix_bytes(&first_size);
+var next = second_bytes(&second_size);
+var distinct = first_size != second_size || memcmp(first, next, first_size) != 0;
+exit(first_size != 0 && second_size != 0 && distinct && second()(7) == 14 ? 0 : 1);

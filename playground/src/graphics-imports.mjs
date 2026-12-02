@@ -103,13 +103,17 @@ async function graphicsSession(device, compiledShaders, ownsDevice) {
     if (!object) throw Error('Invalid or expired WebGPU handle');
     return object;
   }
+  const byteImports = new Map();
   try {
-    for (const {path,wgsl,varyings,declaration,symbol,copyBytes} of compiledShaders) {
+    for (const {path,wgsl,varyings,declaration,symbol,stage,copyBytes} of compiledShaders) {
       if (declaration) {
         selectedCompute = new TextEncoder().encode(wgsl);
         continue;
       }
-      if (symbol && copyBytes) continue;
+      if (symbol && (stage === 'compute' || copyBytes)) {
+        byteImports.set(symbol, new TextEncoder().encode(wgsl));
+        continue;
+      }
       device.pushErrorScope('validation');
       let module, error;
       try { module = device.createShaderModule({label:path, code:wgsl}); }
@@ -179,6 +183,15 @@ async function graphicsSession(device, compiledShaders, ownsDevice) {
     pending.add(done);
     done.then(() => pending.delete(done));
   }
+  function copyCode(code, ctx, pointer, capacity, kind) {
+    if (!code) throw Error('Missing compiled compute declaration');
+    const size = integer(capacity);
+    if (size) {
+      if (size < code.length) throw Error(kind + ' code exceeds guest buffer');
+      bytes(ctx,pointer,code.length).set(code);
+    }
+    return code.length;
+  }
   const imports = {
     browser_attach_frame:raw((pointer,encoder) => {
       requireProviderFrame();
@@ -193,12 +206,7 @@ async function graphicsSession(device, compiledShaders, ownsDevice) {
     browser_frame_error(ctx,ptr) { throw Error(string(ctx,ptr)); },
     browser_device:raw(() => deviceId),
     browser_compute_code(ctx, pointer, capacity) {
-      if (!selectedCompute) throw Error('Missing compiled compute declaration');
-      if (integer(capacity)) {
-        if (integer(capacity) < selectedCompute.length) throw Error('Compute code exceeds guest buffer');
-        bytes(ctx,pointer,selectedCompute.length).set(selectedCompute);
-      }
-      return selectedCompute.length;
+      return copyCode(selectedCompute,ctx,pointer,capacity,'Compute');
     },
     browser_shader_asset(ctx, pointer) {
       const path = string(ctx,pointer) + '.wgsl', asset = shaders.get(path);
@@ -424,18 +432,11 @@ async function graphicsSession(device, compiledShaders, ownsDevice) {
       inspect(buf, (bytes,frame) => { frame.count = new DataView(bytes.buffer).getUint32(offset,true); });
     }),
   };
-  for (const {symbol,path,wgsl,copyBytes} of compiledShaders) {
+  for (const {symbol,path,copyBytes} of compiledShaders) {
     if (!symbol) continue;
-    if (copyBytes) {
-      const code = new TextEncoder().encode(wgsl);
-      imports['tower_shader_' + symbol] = (ctx, pointer, capacity) => {
-        const size = integer(capacity);
-        if (size) {
-          if (size < code.length) throw Error('Shader code exceeds guest buffer');
-          bytes(ctx,pointer,code.length).set(code);
-        }
-        return code.length;
-      };
+    const code = byteImports.get(symbol);
+    if (code) {
+      imports['tower_shader_' + symbol] = (ctx, pointer, capacity) => copyCode(code, ctx, pointer, capacity, copyBytes ? 'Shader' : 'Compute');
       continue;
     }
     const asset = shaders.get(path);
@@ -520,8 +521,8 @@ async function graphicsSession(device, compiledShaders, ownsDevice) {
           } finally { buffer.unmap(); }
         }
       }
-      if (!bitmap) return {summary:'Compute submission complete'};
-      const frame = {bitmap, summary:presented.count + ' vertices · ' + bitmap.width + ' × ' + bitmap.height};
+      const frame = bitmap ? {bitmap, summary:presented.count + ' vertices · ' + bitmap.width + ' × ' + bitmap.height}
+        : {summary:'Compute submission complete'};
       if (compiledShaders.length && compiledShaders.every(s => s.artifact))
         frame.shaderModules = compiledShaders.map(s => s.artifact);
       bitmap = null;

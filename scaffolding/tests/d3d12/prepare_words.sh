@@ -16,6 +16,8 @@ word_provider() {
     "$tc" "$folder/word_sample.tower" "${flags[@]}" --library --depfile "$folder/word_sample.obj.d" -o "$folder/word_sample.obj"
 }
 
+# Keep the portable command batch alongside the prepared native guest objects.
+install -Dm644 "$site/webgpu/word_batch.tower" "$out/$site/webgpu/word_batch.tower"
 source_file=transforms.tower
 src=$site
 for variant in stock edited restored; do

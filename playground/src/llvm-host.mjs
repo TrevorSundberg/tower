@@ -113,7 +113,7 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
           n => Number.isInteger(n) && n >= 0 && n <= 0xffffffff)))
         throw Error('Invalid indexed storage descriptor');
       if (indexed && !e.tw_llvm_wgsl_indexed) throw Error('Selected compiler lacks indexed word storage support');
-      if (symbol && (explicit || indexed || stage === 'compute' || !e.tw_llvm_graphics_symbol))
+      if (symbol && (explicit || indexed || !e.tw_llvm_graphics_symbol))
         throw Error('Selected compiler lacks the requested graphics declaration profile');
       const emit = symbol ? e.tw_llvm_graphics_symbol : indexed ? e.tw_llvm_wgsl_indexed : explicit ? e.tw_llvm_wgsl_grid : e.tw_llvm_wgsl;
       if (!emit) throw Error('Selected compiler lacks explicit compute workgroup size support');

@@ -173,9 +173,6 @@ export fn tw_llvm_wgsl_indexed(text: u8*, length: usize, environment: void*, ent
 // interprets the application with a native pointer width.
 export fn tw_llvm_graphics_symbol(text: u8*, length: usize, environment: void*, selector: u8*,
     stage: u32, device_entry: u8*, binding: u32, flip_y: bool): u8* {
-    if stage != convert(u32, WordShaderStage.Vertex) && stage != convert(u32, WordShaderStage.Fragment) {
-        return backend_session_failure(llvm_worker().source.backend, "Expected a graphics stage", 0);
-    }
     return llvm_worker_wgsl(text, length, environment, selector, stage, device_entry, binding, flip_y, null, null, true);
 }
 

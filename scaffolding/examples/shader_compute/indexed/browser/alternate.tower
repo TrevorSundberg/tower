@@ -1,0 +1,6 @@
+import tower;
+import .alternate_words;
+import linked;
+import .linked_words;
+
+record_words(selected_words(), storage(), linked_shader);

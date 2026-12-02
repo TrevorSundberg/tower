@@ -1,0 +1,16 @@
+import tower;
+import linked;
+import library.graphics.gpu;
+import library.graphics.vulkan.word_shader;
+
+extern fn initialize_compute_host(): void;
+extern fn run_guarded_compute(): i32;
+extern fn exit(code: i32): void;
+
+export fn native_gpu_script(): void {
+    var short_code = linked_mix_code();
+    short_code.size--;
+    vk_gpu_word_shader_memory(gpu_begin_commands(), &short_code);
+}
+initialize_compute_host();
+exit(run_guarded_compute());

@@ -937,6 +937,24 @@ export fn backend_lower(b: Backend*, root: void*, functions: void**, count: usiz
     return backend_lower_partition(b, root, functions, count, pointer_bytes, library, &bindings, null, false);
 }
 
+extern fn LLVMGetArrayLength2(type: void*): u64;
+var LLVMPrivateLinkage: u32 = 9;
+
+// LLVM owns the copied initializer. The frozen program owns the accessor
+// entity until declarations and their bodies have been lowered.
+export fn backend_static_bytes(b: Backend*, accessor: void*, data: u8*, size: usize, section: u8*, alignment: u32): bool {
+    if b.source_root != null || size == 0 || size > convert(usize, ~convert(u32, 0))
+        || backend_find(&b.static_bytes, accessor) != null { return false; }
+    var bytes = LLVMConstStringInContext(b.context, data, convert(u32, size), 1);
+    var global = LLVMAddGlobal(b.module, LLVMTypeOf(bytes), "tower.artifact");
+    LLVMSetInitializer(global, bytes);
+    LLVMSetLinkage(global, LLVMPrivateLinkage);
+    LLVMSetGlobalConstant(global, 1);
+    LLVMSetAlignment(global, alignment);
+    LLVMSetSection(global, section);
+    return backend_associate(&b.static_bytes, accessor, global);
+}
+
 // The native loader owns bindings for one frozen program through the final
 // object build. Each backend owns only its LLVM declarations and private IR.
 export fn backend_lower_partition(b: Backend*, root: void*, functions: void**, count: usize, pointer_bytes: u32, library: bool,
@@ -1108,8 +1126,19 @@ export fn backend_lower_partition(b: Backend*, root: void*, functions: void**, c
             LLVMSetLinkage(function, 8);
         }
         backend_abi(b, function, n, false);
+        if n.external && b.static_bytes.length != 0 {
+            var bytes = backend_find(&b.static_bytes, functions[i]);
+            if bytes != null {
+                var block = LLVMAppendBasicBlockInContext(b.context, function, "entry");
+                LLVMPositionBuilderAtEnd(b.builder, block);
+                var length = LLVMGetArrayLength2(LLVMGlobalGetValueType(bytes));
+                LLVMBuildStore(b.builder, LLVMConstInt(b.size_type, length, 0), LLVMGetParam(function, 0));
+                LLVMBuildRet(b.builder, bytes);
+                symbol.external = false;
+            }
+        }
         if b.wasm {
-            if n.external {
+            if n.external && symbol.external {
                 backend_attribute(b, function, "wasm-import-module", "env");
                 backend_attribute(b, function, "wasm-import-name", name.data);
             }
@@ -1134,7 +1163,7 @@ export fn backend_lower_partition(b: Backend*, root: void*, functions: void**, c
         var n = sem_get(functions[i]);
         var function = b.functions.data[i];
         var omit = function == null;
-        if b.symbols.data[i].external {
+        if n.external || b.symbols.data[i].external {
             omit = true;
         }
         if omit {

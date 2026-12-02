@@ -10,7 +10,7 @@ triple=arm64-apple-macos11
 flags=(--target "$triple" --foundation scaffolding/foundation.tower --jobs 1)
 (
     cd "$site/webgpu"
-    for input in main.tower mix_word.shader.json ../transforms.tower ../guarded_words.tower input.bin expected.bin; do
+    for input in main.tower word_batch.tower mix_word.shader.json ../transforms.tower ../guarded_words.tower input.bin expected.bin; do
         record=$(sha256sum "$input")
         grep -Fxq -- "$record" SHA256SUMS || { echo "Word fixture checksum mismatch for $input" >&2; exit 1; }
     done

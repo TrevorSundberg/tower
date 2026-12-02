@@ -250,3 +250,76 @@ null and compile-time effect refusals. The checked-in bootstrap predates
 the option. This slice supports static shader packages. CPU symbol
 artifact production, live script requests and retained per-declaration
 artifact caching remain open.
+
+## Run the indexed application with resident Vulkan code on Linux
+
+Build the source compiler on Linux x86-64 with LLVM/Clang 19.1, GNU binutils,
+SPIRV-Tools, the Vulkan loader and the Khronos validation layer. From the
+checkout root run the following in a fresh build directory.
+
+```bash
+./playground/scripts/build_linux_x64.sh
+rules=$PWD/scaffolding/examples/shader_compute/indexed/native/Makefile
+out=$PWD/build/native-indexed
+mkdir -p "$out"
+make -C "$out" -j1 -f "$rules" check
+```
+
+The two application entries each return the imported `kernels.scatter_words`
+from a typed selector. Its `indexed_word_artifact` attribute supplies the
+bound accessor and the same `IndexedWordStorage` used for recording. The
+ordinary object build selects Linux GNU x86-64 and the Vulkan provider.
+The compiler evaluates the selector and compiles the returned declaration.
+Set `SDK` to the SPIRV-Tools prefix and `TOWERC` to the source-built driver
+if using custom paths. [Draw layout](native/main.tower) · [Alternate layout](native/alternate.tower)
+
+| Executable | Group | Binding | Expected .tower.spirv SHA-256 |
+| --- | ---: | ---: | --- |
+| linked | 3 | 23 | `975577b098f1afadc35300f793a458c53132dbb4131a501336da3e52c4bc0622` |
+| alternate | 1 | 7 | `966a47ee7116a73520a71e0454f9359ec2f482477aaa2bb062c4ec06eeca3613` |
+
+Copy either executable to an empty directory and launch it with packet
+argument `a` or `b`. The accessor borrows 644 read-only bytes from the
+process image. The provider creates the module synchronously and keeps
+the pipeline and descriptor layouts alive through the submission fence.
+The app dispatches one invocation, binds the first 16 bytes, compares all
+28 bytes with the selected CPU function, and writes `readback.bin`.
+The check target also validates the ELF section and compares both complete
+packet hashes against the archived CPU results. The standalone package
+build and the installed-project replay commands appear above.
+
+## Run the indexed application with resident WGSL
+
+Build the Linux compiler with the published bootstrap and compile the two
+ordinary wasm32 applications. Their selectors, CPU oracle call, descriptor
+layouts and command recording are shared with the native Vulkan application.
+The small backend-specific modules in `native/linked.tower` and
+`browser/linked.tower` pass the linked bytes to their respective in-memory
+constructors. Vulkan receives SPIR-V with the layout needed for its pipeline.
+WebGPU obtains the layout from the generated WGSL and binds the same range
+through the selected browser provider.
+
+```bash
+root=$PWD
+ex=$root/scaffolding/examples/shader_compute/indexed
+tc=$root/build/linux_x64/towerc
+playground/scripts/build_linux_x64.sh
+out=$root/build/browser-indexed
+mkdir -p "$out"/{main,alternate}
+make -C "$out" -f "$ex/browser/Makefile" TOWERC="$tc"
+"$tc" "$ex/cpu.tower" --target x86_64-pc-linux-gnu --library --emit object \
+  --foundation "$root/scaffolding/foundation.tower" -o "$out/oracle.o"
+clang --sysroot="${SYSROOT:-/}" -no-pie "$out/oracle.o" -o "$out/oracle"
+for packet in a b; do "$out/oracle" "$packet" expected > "$out/$packet.cpu"; done
+(cd playground && npm ci && npx playwright install chromium-headless-shell)
+node "$ex/browser/check.mjs" "$out/main.wasm" 3 23 "$out" "$out/main"
+node "$ex/browser/check.mjs" "$out/alternate.wasm" 1 7 "$out" "$out/alternate"
+```
+
+On Linux use a working hardware Vulkan ICD and Chromium WebGPU. Set
+`CHROMIUM` to a matching executable if needed. Each check captures the
+counted Wasm range, compares its text with the actual module descriptor and
+locates it in the finished binary. It observes the bind group layout,
+single buffer binding, pass group, dispatch, submission, completion and
+mapped readback. Both layouts must reproduce all seven CPU words for both
+inputs. The browser opens the ordinary graphics host with an empty asset list.
