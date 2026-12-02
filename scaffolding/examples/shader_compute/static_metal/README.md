@@ -18,13 +18,18 @@ examples. From the Tower root on Linux:
 playground/scripts/build_linux_x64.sh build/linux_x64
 mkdir -p build/static_metal
 make -C build/static_metal -f "$PWD/scaffolding/examples/shader_compute/static_metal/Makefile" TARGET=arm64-apple-macos11
-tar -C build/static_metal -czf build/static_metal_inputs.tar.gz words.metal app.o runtime.o section.o
+make -C build/static_metal -f "$PWD/scaffolding/examples/shader_compute/static_metal/sdk.mk" check-prepared
+tar -C build/static_metal -czf build/static_metal_inputs.tar.gz words.metal words.metal.manifest app.o runtime.o section.o
 ```
 
-The producer uses validated Vulkan 1.1 SPIR-V as the intermediate for the
-existing Metal translator. The module depfiles on both the guest and shader
+The Linux recipe (GNU Make 4.3 or later) passes the application triple and
+Metal provider to the shared shader command. It runs the pinned translator
+on validated intermediate SPIR-V. The resulting `tower.shader.prepare.v1`
+receipt identifies the selected Tower entry, MSL digest, SDK profile and
+expected final artifact `words.metallib`. Requesting final library bytes on
+Linux reports the missing Apple finalizer. The module depfiles on both the guest and shader
 include the selected Tower source. After an edit, repeat the make command.
-Transfer the four outputs from the same build to the Mac. Preserve unchanged
+Transfer the five outputs from the same build to the Mac. Preserve unchanged
 file timestamps for incremental builds. On the SDK host with Xcode's Metal
 tools and the same Tower checkout:
 
@@ -34,7 +39,7 @@ tar -C build/static_metal -xzf build/static_metal_inputs.tar.gz
 make -C build/static_metal -f "$PWD/scaffolding/examples/shader_compute/static_metal/sdk.mk" TARGET=arm64-apple-macos11
 ```
 
-The macOS producer compiles the generated MSL as macOS Metal 2.2 and links
+The macOS producer verifies the receipt against the target and MSL, compiles the generated MSL as macOS Metal 2.2 and links
 the AIR into a metallib. The application linker puts that whole file in
 `__TEXT,__tower_metallib`. The Darwin section-boundary symbols supply the
 address and length to `metal_shader_from_memory`. The image mapping lasts
