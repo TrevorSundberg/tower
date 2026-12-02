@@ -65,23 +65,23 @@ for (const selection of ['bundled', 'standard']) {
   });
 }
 
-test('the editable script example calls its imported function', async ({page}) => {
-  await page.goto('/');
-  await page.locator('#project-kind').selectOption('example:script_import');
-  await expect(page.locator('#execution-output')).toHaveText('1\n20\n4\n99\n');
-  await expect(page.locator('#fast-output')).toHaveText('1\n20\n4\n99\n');
-  await expect(page.locator('#llvm-output')).toHaveText('1\n20\n4\n99\n');
-  await expect(page.locator('#script-controls')).toBeHidden();
-});
-
 for (const grammar of ['ordinary', 'legacy']) {
   test(`the editor marks both ${grammar} script closures before startup and across selection and edits`, async ({page}, info) => {
     test.setTimeout(90000);
     await page.goto('/');
-    await expect(page.locator('#status')).toContainText('Complete');
+    const legacy = grammar === 'legacy';
+    await page.locator('#file-tree button').first().waitFor({state:'visible'});
+    if (!legacy) {
+      await test.step('the editable script example calls its imported function', async () => {
+        await page.locator('#project-kind').selectOption('example:script_import');
+        await expect(page.locator('#execution-output')).toHaveText('1\n20\n4\n99\n');
+        await expect(page.locator('#fast-output')).toHaveText('1\n20\n4\n99\n');
+        await expect(page.locator('#llvm-output')).toHaveText('1\n20\n4\n99\n');
+        await expect(page.locator('#script-controls')).toBeHidden();
+      });
+    }
     const fixture = new URL('../fixtures/script_closure/', import.meta.url);
     const builtins = (await savedProject(page)).builtins;
-    const legacy = grammar === 'legacy';
     if (legacy) builtins.bedrock = await readFile(new URL('../../../scaffolding/tests/script_project_legacy/bedrock.tower', import.meta.url), 'utf8');
     const pathsInProject = ['main.tower','scripts/score.tower','scripts/divider.tower','scripts/offset.tower','scripts/bonus.tower','static_only.tower'];
     const files = await Promise.all(pathsInProject.map(async path => ({
