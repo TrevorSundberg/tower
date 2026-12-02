@@ -1,0 +1,24 @@
+import tower;
+import library.graphics.vulkan.readback_device;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.primary_command;
+import library.graphics.vulkan.presentation_device;
+
+fn with_color_device(instance: VkInstanceHandle*, index: u32, render: function(bool, PresentDevice*)): bool {
+    var physical: VkPhysicalDeviceHandle*;
+    var props: VkPhysicalDeviceProperties;
+    if !readback_select_physical(instance, index, &props, &physical) { return false; }
+    var dynamic: VkPhysicalDeviceDynamicRenderingFeatures = {sType: VkDynamicRenderingTag, ..default};
+    var features: VkPhysicalDeviceFeatures2 = {sType: VkFeatures2Tag, pNext: bits(void*, &dynamic), ..default};
+    vkGetPhysicalDeviceFeatures2(physical, &features);
+    if dynamic.dynamicRendering == 0 { return vk_failure("device requires dynamic rendering"); }
+    var memory: ReadbackDevice = default;
+    if !readback_create_device(physical, VkGraphicsQueue, "no graphics queue", &dynamic, &memory) { return false; }
+    var device: PresentDevice = {physical: physical, device: memory.device, graphics: memory.queue,
+        graphics_flags: VkGraphicsQueue, graphics_family: memory.family, ..default};
+    defer present_close_device(&device);
+    var reset_command_buffer: u32 = 2;
+    if !vk_acquire_primary(device.device, memory.family, reset_command_buffer,
+        {create: "create color pool", allocate: "allocate color commands"}, &device.primary) { return false; }
+    return render(&device);
+}

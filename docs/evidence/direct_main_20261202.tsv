@@ -69,7 +69,7 @@ pr	original_head	state	first_containing_main_commit	title
 68	ec573d09d3a7899238e05624d2557b6ee845a554	integrated	49c7f511bb2d00fb85490d84224f06fb09dc6fd2	Record native D3D12 fire shader hardware readbacks
 69	1c93b8747df8271b58acf1895c3e0d96e0c04436	integrated	14f12d4e30bf64d2e7bcdd7bddbbb9ef62329623	Run decimal, TextMate and hosted ELF checks in the Linux release build
 70	179c82e41ad9ae8973b6840e5a60d48332d7a794	integrated	eddb1de1771dc4972e81128ee50fc94ce59358f8	Reuse editor sessions for cached hover assertions on both device profiles
-71	650d871310d2aea54e324d5f31d57550a6a5ab72	pending		Qualify edited script imports on one running WebGPU device
+71	650d871310d2aea54e324d5f31d57550a6a5ab72	integrated	1570321adbada51b83f38c0e234d6344d2fd5edc	Qualify edited script imports on one running WebGPU device
 72	48abcb58cd38c1d557572dc6dfc4df09eb784d22	integrated	562f6fe7a3d4d69dfb6ae159664f3b1ff5af562e	Record physical Vulkan color readbacks and validation controls
 73	e9d02bbd194f6a2f88e61f95bf57fa8edcf3ba24	integrated	d73e58fffa4a9fbc8ee87d8cb4c6ca15ac4a7b85	Verify integration of shader emitter PRs #11 and #44 against both published pins
 74	1ada51163c81b4ff3cbc646626ec113f65002847	integrated	147f7794db1da7b2b2e7ae48672c652d86776cb2	Reuse compiled examples in browser execution checks
@@ -96,7 +96,7 @@ pr	original_head	state	first_containing_main_commit	title
 95	1557015802b4067225429dfd44269b54e0c89373	integrated	82bc199050c52748a0a6ad428ca615a5e277c3ae	Record cold Wasm Foundation page costs and rejected lookup reuse
 96	511d164e9572c468194366e80ff1c804677aa556	integrated	9eb584bec5a3459776dff494cc5475969d71b4a6	Qualify the integrated fire and color compiler with native Vulkan readbacks
 97	4c04b77281ae9c530fe43caf603de336342fbeb1	integrated	3b251080fe5b6f6433b69ca391c6ca9aa47b81b9	Feed verified gzip assets directly to the browser decompressor
-98	e03345f54cfa5b87a91e90922d430d0b65b82786	pending		Record ordinary editor compute replacements and catalog integration evidence
+98	e03345f54cfa5b87a91e90922d430d0b65b82786	integrated	1570321adbada51b83f38c0e234d6344d2fd5edc	Record ordinary editor compute replacements and catalog integration evidence
 99	7f5e1530d342d8d5131661887b4efd27ec79c93b	integrated	a1e2678a84b4a2a9c2a76d13cd19c5736add0cb8	Load the editor compiler recipe alongside saved projects
 100	4446722947670b21375356964177fd3e705eea97	integrated	4c56b33a64104fed69265cff0b714c3b13d447e3	Qualify checked history grading on the RTX 4070 Ti
 101	f21f86058b9982c6c5e008ebd0ca7a1d2f99ec2a	integrated	0f8b9c006cb11afdc3723fa0ce5a24a5cb0444c9	Qualify automatic Base64 edits and retain the last displayed stdout across worker settlement
@@ -118,7 +118,7 @@ pr	original_head	state	first_containing_main_commit	title
 117	1d1e81744b76603bdad3755d63ba5c805083c1ca	integrated	f0001ff4fcb6433d98abc7d19764936c8e62ffbf	Share one editor across keyboard completion scenarios on each browser profile
 118	e8f48b5d81e5256215f0738930b621fd03e83dc3	integrated	0f8b9c006cb11afdc3723fa0ce5a24a5cb0444c9	Reconcile trusted Base64 Backspace and delayed Graph coverage on byte-accurate stdout
 119	4f6020eeddfbc599d4923d7e6b7e9fc10983a6ba	integrated	452db09e0328e0196b5d9c7d79a6e7797f3d7968	Read a bounded frame uniform in checked history fragments on Vulkan and WebGPU
-120	0d99784586134dc58f1a07ee96019b5ebf6f6161	pending		Record clean Playground build and on-device imported compute qualification
+120	0d99784586134dc58f1a07ee96019b5ebf6f6161	integrated	1570321adbada51b83f38c0e234d6344d2fd5edc	Record clean Playground build and on-device imported compute qualification
 121	fae2c8291244537c75387fab656db5d60b15af71	integrated	d07583c35090646dff4d08aee7696e81f2ef2c4b	Preserve both first-edit oracles in the combined browser selection
 122	17c3ed55d33695d3053830888d6c033dbe1c4fe5	integrated	08f67daa6d7dab2eb2d6978d14f4f694a3772e77	Publish the qualified ALLOCATE Linux compiler and device replay receipts
 123	10fb06acad57987db2f9fdd165c1ec3fab6b1a16	integrated	801a1cfd18e5f65055f2efc19b291b8d137da215	Record the paired Foundation profile and threaded Node suite regression

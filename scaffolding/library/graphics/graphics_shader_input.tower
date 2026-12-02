@@ -1,6 +1,7 @@
 import tower;
 import shader_package;
 import word_grid;
+import library.target_artifact;
 
 // Common graphics stage input. The producer supplies checked
 // interface metadata and owns capacity live bytes and the device-entry string.
@@ -8,4 +9,25 @@ struct GpuGraphicsShaderInput {
     data: u8*; capacity: usize; offset: usize; size: usize;
     format: ShaderArtifact; stage: WordShaderStage; device_entry: u8*;
     graphics: PackageGraphicsInterface;
+}
+
+// Linked stage packages carry their checked interface in a fixed little-endian
+// prefix. The code begins at a word boundary for Vulkan shader modules.
+var GraphicsHeaderBytes: usize = 8;
+var GraphicsHeaderVersion: u8 = 1;
+
+fn linked_graphics_input(product: TargetArtifact): GpuGraphicsShaderInput {
+    var size: usize = 0;
+    var data = product.bytes(&size);
+    if data == null || size <= GraphicsHeaderBytes || data[0] != GraphicsHeaderVersion { return default; }
+    var vertex = product.kind == convert(u32, TargetArtifactKind.VertexStagePackage);
+    var stage = vertex ? WordShaderStage.Vertex : WordShaderStage.Fragment;
+    var format = convert(ShaderArtifact, data[2]);
+    if data[1] != convert(u8, stage) || data[3] > 1 ||
+        (format != ShaderArtifact.BrowserWgsl && format != ShaderArtifact.VulkanSpirv) { return default; }
+    var graphics: PackageGraphicsInterface = {flat_rgb: data[3] == 1, position_only: data[3] == 0,
+        location: shader_little_word(data + 4), ..default};
+    return {data: data, capacity: size, offset: GraphicsHeaderBytes, size: size - GraphicsHeaderBytes,
+        stage: stage, format: format, graphics: graphics,
+        device_entry: package_device_entry(stage, format == ShaderArtifact.BrowserWgsl, graphics)};
 }

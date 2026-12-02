@@ -1,5 +1,6 @@
 import tower;
 import stages;
+import examples.shader_package.color.offscreen_device;
 import library.graphics.shader_package;
 import library.graphics.gpu as gpu;
 import library.graphics.vulkan.gpu_frame as vk;
@@ -57,22 +58,8 @@ fn draw(): void {
     vk.gpu_submit(frame);
 }
 
-fn run(instance: VkInstanceHandle*, index: u32): bool {
-    var physical: VkPhysicalDeviceHandle*;
-    var props: VkPhysicalDeviceProperties;
-    if !readback_select_physical(instance, index, &props, &physical) { return false; }
-    var dynamic: VkPhysicalDeviceDynamicRenderingFeatures = {sType: VkDynamicRenderingTag, ..default};
-    var features: VkPhysicalDeviceFeatures2 = {sType: VkFeatures2Tag, pNext: bits(void*, &dynamic), ..default};
-    vkGetPhysicalDeviceFeatures2(physical, &features);
-    if dynamic.dynamicRendering == 0 { return vk_failure("device requires dynamic rendering"); }
-    var memory: ReadbackDevice = default;
-    if !readback_create_device(physical, VkGraphicsQueue, "no graphics queue", &dynamic, &memory) { return false; }
-    var device: PresentDevice = {physical: physical, device: memory.device, graphics: memory.queue,
-        graphics_flags: VkGraphicsQueue, graphics_family: memory.family, ..default};
-    defer present_close_device(&device);
-    var reset_command_buffer: u32 = 2;
-    if !vk_acquire_primary(device.device, memory.family, reset_command_buffer,
-        {create: "create color pool", allocate: "allocate color commands"}, &device.primary) { return false; }
+fn render(device: PresentDevice*): bool {
+    var physical = device.physical;
     var formats: ColorCase[3] = {
         {gpu.GpuRgba8Unorm, VkRgba8Unorm, "rgba8unorm.bin"},
         {gpu.GpuRgba8UnormSrgb, VkRgba8Srgb, "rgba8unorm-srgb.bin"},
@@ -87,13 +74,15 @@ fn run(instance: VkInstanceHandle*, index: u32): bool {
         if !vk.vk_gpu_offscreen_supported(physical, {ReadbackWidth, ReadbackHeight}, selected.format) {
             puts("unsupported color attachment"); ok = false; continue;
         }
-        var frame: vk.VkGpuFrame = {device: &device, offscreen: true, script: draw, frame_failure: failed, pixels: save, ..default};
+        var frame: vk.VkGpuFrame = {device: device, offscreen: true, script: draw, frame_failure: failed, pixels: save, ..default};
         recording = &frame;
         defer recording = null;
         if !vk.vk_gpu_run_commands(&frame) { return false; }
     }
     return ok;
 }
+
+fn run(instance: VkInstanceHandle*, index: u32): bool { return with_color_device(instance, index, render); }
 
 var messages: u32 = 0;
 var ok = with_validation_instance("Tower native color", false, &messages, readback_validation_labels(), convert(u32, 0), run);

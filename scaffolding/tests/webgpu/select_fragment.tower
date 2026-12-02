@@ -1,0 +1,4 @@
+import tower;
+import indexed_fragment as shader;
+
+export fn selected_fragment(): decltype(shader.indexed_fragment) { return shader.indexed_fragment; }

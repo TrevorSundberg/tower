@@ -124,11 +124,13 @@ async function graphicsSession(device, compiledShaders, ownsDevice) {
       shaders.set(path, {module, error:messages.map(m => path + ':' + m.lineNum + ':' + m.linePos + ' ' + m.message).join('\n') || error?.message});
     }
   } catch (error) { if (ownsDevice) device.destroy(); throw error; }
-  if (ownsDevice) {
+  function pushScopes() {
     device.pushErrorScope('out-of-memory');
     device.pushErrorScope('internal');
     device.pushErrorScope('validation');
   }
+  const popScopes = () => Promise.all([device.popErrorScope(),device.popErrorScope(),device.popErrorScope()]);
+  if (ownsDevice) pushScopes();
   function renderDescriptor(ctx,layout,vs,ve,fs,fe,format,topology,ptr,count) {
     const vertex = {module:vs,entryPoint:string(ctx,ve),buffers:[]};
     const fragment = {module:fs,entryPoint:string(ctx,fe),targets:[{format:translate(formats,format).target}]};
@@ -159,9 +161,13 @@ async function graphicsSession(device, compiledShaders, ownsDevice) {
   const raw = wasm => ({wasm});
   const bind = raw((device, layout, binding, buffer, offset, size) => handle(get(device).createBindGroup({
     layout:get(layout), entries:[{binding, resource:{buffer:get(buffer), offset:integer(offset), size:integer(size)}}]})));
-  const layout = raw((pipeline, index) => handle(get(pipeline).getBindGroupLayout(index)));
+  const layout = raw((id,index) => handle((pipelines.get(Number(id)) ?? get(id)).getBindGroupLayout(index)));
   const group = raw((pass, index, group) => get(pass).setBindGroup(index, get(group)));
-  const pipeline = raw((pass, p) => get(pass).setPipeline(get(p)));
+  const pipeline = raw((pass,id) => {
+    const resident = pipelines.get(Number(id));
+    get(pass).setPipeline(resident ?? get(id));
+    if (resident) (current.pipelines ??= new Set()).add(resident);
+  });
   const end = raw(pass => get(pass).end());
   function requireProviderFrame() {
     if (recording) throw Error('Caller recording owns this command batch');
@@ -182,6 +188,22 @@ async function graphicsSession(device, compiledShaders, ownsDevice) {
     const done = promise.catch(error => { asynchronousError ??= error; });
     pending.add(done);
     done.then(() => pending.delete(done));
+  }
+  // Build the descriptor synchronously, while the guest arguments are live.
+  function requestPipeline(create, modules) {
+    const request = {};
+    async function build() {
+      let pipeline;
+      try { pipeline = await create(); }
+      finally {
+        const errors = await Promise.all(modules.map(module => moduleChecks.get(module)));
+        const error = errors.find(Boolean);
+        if (error) throw Error(error.message);
+      }
+      request.pipeline = pipeline;
+    }
+    track(build().catch(error => { request.error = error.message || String(error); }));
+    return handle(request,requests);
   }
   function copyCode(code, ctx, pointer, capacity, kind) {
     if (!code) throw Error('Missing compiled compute declaration');
@@ -233,10 +255,11 @@ async function graphicsSession(device, compiledShaders, ownsDevice) {
       if (current.pipelines || current.completion) {
         // Expire guest handles now. Retain submitted generations and their
         // frame resources until this specific submission has finished.
-        const frameObjects = objects, frame = current, owned = resources.splice(0);
+        const frameObjects = objects, frame = current;
+        const owned = resources.splice(0).filter(resource => !frame.reads.has(resource));
         objects = new Map();
         const retire = () => {
-          for (const resource of owned) if (!frame.reads.has(resource)) resource.destroy();
+          for (const resource of owned) resource.destroy();
           frame.pipelines?.clear();
           frameObjects.clear();
         };
@@ -299,25 +322,16 @@ async function graphicsSession(device, compiledShaders, ownsDevice) {
     },
     webgpu_request_pipeline(ctx,id,vs,ve,fs,fe,format,topology,ptr,count) {
       const vertex = get(vs), fragment = get(fs), device = get(id);
-      const request = {};
-      // Build the descriptor while all guest pointers are live. The promises
-      // retain WebIDL values only. Preserve the device's module diagnostic.
-      const build = async () => {
-        let pipeline;
-        try {
-          const descriptor = renderDescriptor(ctx,0,vertex,ve,fragment,fe,format,topology,ptr,count);
-          pipeline = await device.createRenderPipelineAsync(descriptor);
-        } finally {
-          const errors = await Promise.all([moduleChecks.get(vertex),moduleChecks.get(fragment)]);
-          const error = errors.find(Boolean);
-          if (error) throw Error(error.message);
-        }
-        request.pipeline = pipeline;
-      };
-      const done = build().catch(error => { request.error = error.message || String(error); });
-      track(done);
-      return handle(request,requests);
+      return requestPipeline(() => device.createRenderPipelineAsync(
+        renderDescriptor(ctx,0,vertex,ve,fragment,fe,format,topology,ptr,count)), [vertex,fragment]);
     },
+    webgpu_request_compute:raw((device,shader) => {
+      const module = get(shader);
+      // This request consumes the temporary module handle, including on rejection.
+      objects.delete(Number(shader));
+      return requestPipeline(() => get(device).createComputePipelineAsync({
+        layout:'auto',compute:{module,entryPoint:'main'}}), [module]);
+    }),
     webgpu_request_status:raw(id => {
       const request = get(id,requests);
       return request.pipeline ? 1 : request.error ? 2 : 0;
@@ -364,7 +378,7 @@ async function graphicsSession(device, compiledShaders, ownsDevice) {
         (current.pipelines ??= new Set()).add(resident);
       } else renderPass(pass).setPipeline(get(id));
     }), webgpu_compute_pipeline:pipeline,
-    webgpu_render_layout:raw((id,index) => handle((pipelines.get(Number(id)) ?? get(id)).getBindGroupLayout(index))),
+    webgpu_render_layout:layout,
     webgpu_compute_layout:layout,
     webgpu_device_group_entries(ctx,id,layout,ptr,count) {
       // BrowserGroupEntry has two u64s, three guest pointers and a u32 binding.
@@ -418,6 +432,9 @@ async function graphicsSession(device, compiledShaders, ownsDevice) {
         track(current.completion);
       }
     }),
+    browser_readback:raw(id => inspect(id, (bytes,frame) => {
+      (frame.packets ??= []).push(bytes.slice());
+    })),
     browser_expect_bytes(ctx,buf,start,ptr,size) {
       const offset = integer(start), expected = bytes(ctx,ptr,integer(size)).slice();
       inspect(buf, bytes => {
@@ -446,12 +463,52 @@ async function graphicsSession(device, compiledShaders, ownsDevice) {
       return handle(asset.module);
     });
   }
+  imports.webgpu_take_compute_pipeline = imports.webgpu_take_pipeline;
+  imports.webgpu_release_compute_pipeline = imports.webgpu_release_pipeline;
+  function releaseReadbacks(frames) {
+    for (const frame of frames) {
+      for (const buffer of frame.reads.keys()) buffer.destroy();
+      frame.reads.clear();
+    }
+  }
+  async function readFrames(frames) {
+    const packets = [];
+    for (const frame of frames) {
+      for (const [buffer,checks] of frame.reads) {
+        await buffer.mapAsync(GPUMapMode.READ);
+        try {
+          const bytes = new Uint8Array(buffer.getMappedRange());
+          for (const check of checks) check(bytes,frame);
+        } finally { buffer.unmap(); }
+      }
+      if (frame.packets) packets.push(...frame.packets);
+    }
+    return packets;
+  }
+  async function readSubmission(submit) {
+    requireOpen();
+    pushScopes();
+    let frames;
+    try {
+      let errors;
+      try { submit(); }
+      finally {
+        frames = pendingReads.splice(0);
+        try { errors = await popScopes(); }
+        finally { await queue.onSubmittedWorkDone(); }
+      }
+      const error = state.lost || asynchronousError || errors.find(Boolean);
+      if (error) throw Error(error.message);
+      return await readFrames(frames);
+    } finally { releaseReadbacks(frames); }
+  }
   function requireOpen() {
     if (closed) throw Error('WebGPU session is closed');
   }
   // Captured import functions must expire too, including during async drain.
   const session = {imports, finish};
-  if (!ownsDevice) {
+  if (ownsDevice) session.readSubmission = readSubmission;
+  else {
     session.openRecording = (encoder,view) => {
       requireOpen();
       if (recording || framePointer || current.submitted || current.reads.size || canvas)
@@ -504,7 +561,7 @@ async function graphicsSession(device, compiledShaders, ownsDevice) {
       if (pending.size) await Promise.all(pending);
       let errors = [];
       if (ownsDevice) {
-        try { errors = await Promise.all([device.popErrorScope(),device.popErrorScope(),device.popErrorScope()]); }
+        try { errors = await popScopes(); }
         finally { if (submitted) await queue.onSubmittedWorkDone(); }
       }
       if (state.lost || asynchronousError) throw state.lost || asynchronousError;
@@ -512,15 +569,7 @@ async function graphicsSession(device, compiledShaders, ownsDevice) {
       const error = errors.find(Boolean);
       if (error) throw Error(error.message);
       if (!presented) return;
-      for (const frame of pendingReads) {
-        for (const [buffer,checks] of frame.reads) {
-          await buffer.mapAsync(GPUMapMode.READ);
-          try {
-            const bytes = new Uint8Array(buffer.getMappedRange());
-            for (const check of checks) check(bytes,frame);
-          } finally { buffer.unmap(); }
-        }
-      }
+      await readFrames(pendingReads);
       const frame = bitmap ? {bitmap, summary:presented.count + ' vertices · ' + bitmap.width + ' × ' + bitmap.height}
         : {summary:'Compute submission complete'};
       if (compiledShaders.length && compiledShaders.every(s => s.artifact))
@@ -529,7 +578,7 @@ async function graphicsSession(device, compiledShaders, ownsDevice) {
       return frame;
     } finally {
       bitmap?.close();
-      for (const frame of pendingReads) for (const buffer of frame.reads.keys()) buffer.destroy();
+      releaseReadbacks(pendingReads);
       for (const resource of resources) resource.destroy();
       requests.clear();
       pipelines.clear();
