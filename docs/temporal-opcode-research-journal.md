@@ -180784,3 +180784,28 @@ initially lacked the source grammar root. With the explicit Foundation it
 compiled. Initial validation used mismatched loader search order and logged
 a procedure lookup warning. The final runs selected the matching SDK loader
 and layer and reported zero validation warnings/errors.
+
+**Development distribution.** Implementation `3faa5343625d4f60dd77cc3febf9c7e4218ceaff`
+is the source pin for the Linux compiler and two browser LLVM reactors.
+The 31,072,659-byte archive has SHA-256
+`86f0deb8a66057c592096ed86baa8708f9bf45c1711b9367db53dfbe34cf4c74`.
+It includes 117 checksummed members. The inventory SHA-256 is
+`e67b7a928785956a8814e55c04a5471dbf3a515620dfb088d8400aa72cae36b4`.
+The assembly/link support for the paired rebuild is pinned to Pages
+`014d037a77fde057e580b0182f11334864c0e1ce`. A second build from the
+packaged recipe reproduced both modules byte for byte.
+[Linux SDK, paired reactors and rebuild instructions](../distributions/tower-clip-3faa5343.tar.gz)
+
+| Distributed input | SHA-256 |
+| --- | --- |
+| Linux x64 towerc | `fe3f7ab587dd99e11001e8013bb9f8572148d741b836af754cebb857110fcc63` |
+| tower-llvm.wasm | `c5c0397cc5d6627c827310308986f3fb8c7084a331c63af79a855316f3afcc81` |
+| tower-cross.wasm | `5591b9452f58a36d146cf47e3c46257ad888d4a9883bc57c63c2dec9634fc4bc` |
+| Compiler project.json | `c4ace00e4192d335ecd8d49909d25fcd7c3dd192fe1155cd1c1ca9a13b7366c2` |
+
+The clean Linux build used the published bootstrap and four build lanes.
+A second compiler build retained the objects for sanitizer links. The
+ordinary executables matched before relinking the identical objects with
+the standard Debian LLVM library runpath for distribution. Twelve concurrent
+jobs-1/jobs-4 package checks reproduced stock and edited SPIR-V. The
+compatibility check also reproduced three smooth fragment modules bytewise.
