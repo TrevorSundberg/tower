@@ -88,10 +88,11 @@ const legacy = await readFile(new URL('../tests/fixtures/foundation_legacy.tower
 const program = 'import foundation; import types;\n// deployment C comment\nfn answer(): i32 { return state.value; }\nvar state: Later;\nstate.value = add(20, 22);\nvar result: i32 = answer();\nprint(result);\nstruct Later { value: i32; }\nfn add(a: i32, b: i32): i32 { var sum: i32 = a + b; return sum; }';
 const browser = await chromium.launch();
 try {
-  for (const [name, options] of [
+  const profiles = [
     ['desktop',{...devices['Desktop Chrome'],viewport:{width:1440,height:1000}}],
     ['mobile',{...devices['Pixel 7'],viewport:{width:393,height:851}}],
-  ]) {
+  ];
+  async function verifyProfile([name, options]) {
     const context = await browser.newContext(options);
     const page = await context.newPage();
     const errors = [];
@@ -394,17 +395,17 @@ try {
     await expect(page.locator('#active-compiler')).toHaveText('Original compiler');
     await page.screenshot({path:new URL(name+'-compiler-project.png',output).pathname.replace(/^\/([A-Za-z]:)/,'$1')});
     assert.deepEqual(errors, []);
-    report.browsers.push({name,output:'42\n',incrementOutput:'5\n6\n7\n7\n9\n',extraSemicolonDiagnostic:true,forwardModuleBindings:true,multiFileProject:true,projectArchive:true,migration:true,uniformExecutionUI:true,incrementalBedrock:true,emptyLiteralDiagnostic:true,restore:true,reload:true,nativeTargets:Object.entries(targets).filter(([key])=>key!=='wasm').map(([,target])=>target.label),equalColumns:true,errors});
+    const result = {name,output:'42\n',incrementOutput:'5\n6\n7\n7\n9\n',extraSemicolonDiagnostic:true,forwardModuleBindings:true,multiFileProject:true,projectArchive:true,migration:true,uniformExecutionUI:true,incrementalBedrock:true,emptyLiteralDiagnostic:true,restore:true,reload:true,nativeTargets:Object.entries(targets).filter(([key])=>key!=='wasm').map(([,target])=>target.label),equalColumns:true,errors};
     console.log(name + ': backends agree; forward module bindings, editable grammar, persistence, native builds/downloads and equal columns verified.');
-    report.browsers.at(-1).completion = true;
-    report.browsers.at(-1).contextualCompletion = true;
-    report.browsers.at(-1).typedCompletion = true;
-    report.browsers.at(-1).sharedTowerHighlighting = true;
-    report.browsers.at(-1).deferredDiagnostics = true;
-    report.browsers.at(-1).preparedDotCompletion = true;
-    report.browsers.at(-1).compilerProject = true;
+    result.completion = true;
+    result.contextualCompletion = true;
+    result.typedCompletion = true;
+    result.sharedTowerHighlighting = true;
+    result.deferredDiagnostics = true;
+    result.preparedDotCompletion = true;
+    result.compilerProject = true;
 
-    report.browsers.at(-1).cSource = {optional:true,order:true,download:true,highlighting:true,optimization:true,commentStripping:true};
+    result.cSource = {optional:true,order:true,download:true,highlighting:true,optimization:true,commentStripping:true};
     console.log(name + ': Tower/Wasm parser/type completion, Tab acceptance, struct fields and compiler-based output highlighting verified.');
     await context.close();
     const detectionContext = await browser.newContext(options);
@@ -431,10 +432,21 @@ try {
     else await expect(detectionPage.locator('#target-label-windows')).toContainText('Windows x64 (detected)');
     await detectionPage.screenshot({path:new URL(name+'-target-default.png',output).pathname.replace(/^\/([A-Za-z]:)/,'$1')});
     assert.deepEqual(errors,[]);
-    report.browsers.at(-1).defaultTargets=[...new Set(['interpreter','fast','wasm',detectedKey])];
-    report.browsers.at(-1).legacySelectionsIgnored=true;
+    result.defaultTargets=[...new Set(['interpreter','fast','wasm',detectedKey])];
+    result.legacySelectionsIgnored=true;
     await detectionContext.close();
     console.log(name+': legacy selections ignored; Wasm plus detected target defaults and detection marker verified.');
+    return result;
+  }
+
+  if (process.argv[3] === '--parallel-profiles') {
+    const outcomes = await Promise.allSettled(profiles.map(verifyProfile));
+    const errors = outcomes.filter(outcome => outcome.status === 'rejected').map(outcome => outcome.reason);
+    if (errors.length === 1) throw errors[0];
+    if (errors.length > 1) throw new AggregateError(errors, 'Both deployment profiles failed');
+    report.browsers.push(...outcomes.map(outcome => outcome.value));
+  } else {
+    for (const profile of profiles) report.browsers.push(await verifyProfile(profile));
   }
   if (process.platform === 'linux' && ['x64','arm64'].includes(process.arch)) {
     // Use Chromium's real Linux signals as well as the emulated platform cases.

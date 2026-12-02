@@ -193884,3 +193884,120 @@ Rendering reduced the branch condition to `fn raw_requested(flags: u32): bool { 
 Both successful SPIR-V modules passed `spirv-val --target-env vulkan1.1`. Each rejected target invocation exited 1 in a fresh directory and left no module or manifest. The new `raw_helper` probe and its existing inline control ran through the source harness on the published compiler. The immutable distribution at `035bf2e5` retains its original probe suite.
 
 For the next SDK, Rendering assignment `3f131cca-f060-5a72-8269-57f4fe2efe95` requires the helper as written, the branch that rejoins with one changed color channel, and all four glyph operations to compile and compose on both targets. Check the taken and untaken color paths after the common return. Check that the two raw flags still bypass both grading and HUD, and that a digit or table edit changes the overlay. Draw owns the comparison of the full shader against its captured pixels. This check produced compiler diagnostics and modules only.
+## Local deployment verifier with concurrent desktop and Pixel 7 profiles
+
+Assignment `b734c18d-9863-5d86-9be2-ffdb8a85dcb3` from the Tower distributed
+compiler manager concerns the last local verifier in the full Linux Jenkins job.
+The acceptance check was a repeatable reduction in whole-command wall time,
+with sufficient memory, equivalent report and artifact coverage, and both
+profiles drained before propagating failures. Each profile owns its contexts
+and result. One asset and shader pass precedes the profiles. The local wrapper
+passes `--parallel-profiles` to the verifier. After both promises settle, the
+verifier collects successful results in desktop/mobile order or propagates the
+rejection reasons. Real Linux detection follows successful profile verification.
+Calling the verifier directly defaults to serial.
+
+**Inputs and method.** Test and site source were
+`c42c6cf4feef9d5e31d687b5c16eabfcdc84de90`. Both input archives and all eight
+required members matched the assignment manifest. The unauthenticated artifact
+API returned 401. The existing nightly.link transport delivered the exact
+97,404,985-byte Pages ZIP for run 46837766514, artifact 15582088255. ZIP
+SHA-256 was `bb7577c75fdeb3b5a7478bedaadef51cc40648cea8c5933e5923c1afe02662ec`;
+the inner tar was `01d5f61d2d6fe08e5253c4e742ef30be1198e5f3a25897d00959a84a28de3e9f`.
+All 189 indexed assets, the manifest and the embedded build receipt verified.
+The supplied two-file patch SHA-256 was
+`396e6b7a114ae66fafc7b0b11dcf60c2911b8fbd905f728d1be1bd84420fb897`.
+
+Host 10 ran Debian 12 on a Ryzen 5 9600X with 6 cores, 12 threads, CPUs 0–11,
+an 11.52-CPU quota and a 31,950,110,720-byte memory limit. Node 24.22.3,
+npm 11.19.1, locked Playwright 1.65.1 and Chromium headless shell 159.0.8154.6
+(revision 1255) were common to all runs. Both host timing locks covered the
+crossover. The two preflight one-second idle samples were 99% and 100%.
+After an offline npm install and one complete baseline warm-up (27.13 s), each
+invocation ran `npm run test:deployment` in playground with pre-read site files,
+a fresh loopback server, browser and contexts, original waits and no retries.
+The Linux subreaper collected CPU including orphaned descendants. A 100 ms
+process-tree sampler measured simultaneous summed RSS. Shared mappings can
+count more than once and peaks between samples can be missed.
+
+| Run order | Wall (s) | Family CPU (s) | Peak family RSS (KiB) |
+| --- | ---: | ---: | ---: |
+| Baseline 1 | 26.70 | 62.09 | 2,882,488 |
+| Candidate 1 | 16.35 | 70.09 | 4,658,164 |
+| Candidate 2 | 16.48 | 71.20 | 4,705,416 |
+| Baseline 2 | 26.61 | 62.07 | 2,850,180 |
+
+The two pairs saved 10.34 and 10.14 seconds, averaging 38.4% less wall
+time. Concurrent compilation used more CPU and up to 4.49 GiB family RSS,
+within this worker's 29.76 GiB limit. These measurements cover this verifier
+on this host. The production executor's available memory and full-build
+duration require Jenkins evidence.
+
+**Coverage and failure behavior.** Every timed run produced the same 47 names
+as the retained loopback run. All 16 C, Roku and native downloads matched
+byte for byte. Removing only the ephemeral origin URL gave identical full
+reports, including the ordered 189 HTTP checks (114,676,001 bytes), five
+shader packages with six module digests, both profile records with empty
+page-error lists, and real Linux x64 Wasm/Linux defaults. The direct entry on
+loopback produced the same result. Its Playwright trace shows each of five
+contexts closed before the next opened.
+
+A desktop Tower fixture printing 8142 failed the original 42 assertion.
+Mobile completed all checks and wrote its final screenshot before exit 1.
+Making mobile print 9042 as well produced exit 1 with both distinct causes in
+the aggregate error. The runs retained one and two failure-page records
+respectively. Neither wrote a success report. The subreaper recorded exited
+Chromium children at command return and zero remaining descendants after drain.
+
+All thirty screenshot dimensions matched. In the two pairs, 18 and 23 PNGs
+were pixel-identical. Changed rows showed control outlines, focus/cursor
+paint and the timing of a diagnostic beside mobile completion. The largest
+difference was 254,533 pixels. Both suggestions were present. The candidate
+captured the preceding incomplete `import tower; print` diagnostic at column
+20 while the new edit ended at column 72. A separate serial probe waited for
+that preceding diagnostic before selecting the next edit. Its ordinary
+mobile completion screenshot then matched the candidate PNG byte for byte.
+A further probe let the current edit's diagnostic appear with both completion
+options still present. Serial and parallel runs then reported the expected
+identifier error. The ordinary candidate run after integration also captured
+the original serial PNG exactly. All original screenshots, reports, pixel
+counts, fault injections and per-run RSS samples are in the assignment packet.
+
+The production proposal is the supplied patch. Main advanced to
+`5fb96e461245c069b064e4d7c0a8a731b9def301` during qualification with changes
+to documentation and repository instructions. The rebased candidate passed the
+normal local command in 16.49 s against the frozen shipped distribution.
+A second rebase onto 7e1429c9e04c50fe431d673776198627a3e1a5b2 retained
+the exact two-file patch. The combined verifier passed in 16.32 s with all
+47 names, 16 downloads and report fields matching the same shipped fixture.
+The change is confined to Node browser-test orchestration. The installed
+Node and Chromium binaries provide no native sanitizer coverage for this
+JavaScript change. Full-build timing and release publication belong to the
+manager.
+
+Manager integration of the loopback verifier and December 2 timing receipts
+
+The two-file patch from d7560aa796 applies to the current verifier. Main added
+the live indexed compute shader and editable ZIP checks before the browser
+profiles start. Those checks still run once. The coordinator's archived
+comparison.log records all 47 names, 16 downloads and matching report fields
+for both crossover pairs and for the direct hosted entry. The packet SHA-256
+is 821a443f00b4ae35d29d293df60dacb5f060498ec5c550de2925c44d70da49a4.
+Both integrated Node entry points passed syntax checking. Jenkins measures the
+full gate separately. The two browser profiles use more peak memory together.
+
+The browser selection from 426e21ad is already in main through 3596d7587f.
+Its worker measured 18m21.08s on its frozen selection. Jenkins #252 took
+26.1 minutes for Playwright with 264 passes, two failures and two skips on
+a later revision. Neither is a five-minute full release. The second unchanged
+compiler Build from f5b0cdf1 landed in 8e7ba4c140. Manual-mode start timing
+f1f372fd is recorded in 2ee9bcebc6. The Foundation load grammar, public
+resource package and qualification from 015cbed0 landed by 6adb8413e3.
+The downstream raw linker hashes and cycle fixture offsets were reconciled in
+adea104252 and 2714a5618c.
+
+Worker c53be0e2 measured 26.49 to 9.79 seconds for private reuse of 25 shipped
+objects on the same inputs. Production reuse requires a verified cache that
+survives the Jenkins checkout and isolates writers. Worker f6ff416c eliminated
+two LLVM listings but increased mean compile time for the two real units by
+0.394 and 1.515 seconds. The original production emission path is retained.

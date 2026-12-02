@@ -17,7 +17,7 @@ try {
       if (match) { clearTimeout(timeout); resolve(match[1] + '/'); }
     });
   });
-  const verify = spawn(process.execPath, [fileURLToPath(new URL('./verify-deployment.mjs', import.meta.url)), url], {stdio: 'inherit'});
+  const verify = spawn(process.execPath, [fileURLToPath(new URL('./verify-deployment.mjs', import.meta.url)), url, '--parallel-profiles'], {stdio: 'inherit'});
   const [code] = await once(verify, 'exit');
   process.exitCode = code ?? 1;
 } finally {
