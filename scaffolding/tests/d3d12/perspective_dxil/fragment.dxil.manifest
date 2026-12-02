@@ -1,0 +1,16 @@
+tower.shader.v1
+target=x86_64-pc-windows-msvc
+provider=d3d12
+api=d3d12
+format=dxil
+profile=ps_6_0
+environment=d3d12
+module=fragment
+entry=pixel
+deviceEntry=main
+stage=fragment
+layout=color0:rgba8unorm
+interface=in:location0:f32:perspective-center,out:location0:vec4f
+workgroup=none
+specialization=none
+sha256=fc22957e8c90f451cd3a5e0c09ab3b83d87a7d3b454f7b396612bb0f30594a33

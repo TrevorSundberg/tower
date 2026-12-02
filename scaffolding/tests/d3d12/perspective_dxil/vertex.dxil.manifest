@@ -1,0 +1,16 @@
+tower.shader.v1
+target=x86_64-pc-windows-msvc
+provider=d3d12
+api=d3d12
+format=dxil
+profile=vs_6_0
+environment=d3d12
+module=vertex
+entry=perspective
+deviceEntry=main
+stage=vertex
+layout=buffer0:location0:sint16x2,buffer1:location1:float32,offset0,stride4,step-vertex
+interface=out:position:vec4f,out:location0:f32:perspective-center
+workgroup=none
+specialization=none
+sha256=3046a2fb82437f99bab014e97ede9c6289369b508c873dac37746c3ac599f4db

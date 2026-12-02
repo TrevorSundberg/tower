@@ -9,6 +9,8 @@ import descriptors;
 import device;
 import submission;
 import frame_binding;
+import memory_shader;
+import .word_grid;
 
 // A statically selected host supplies one owned device and compatible root,
 // immutable shader assets, and a synchronous consumer for completed RGBA8.
@@ -154,31 +156,62 @@ export fn gpu_compute_pipeline(frame: GpuFrame*, shader: GpuShader*, entry: u8*)
 export fn gpu_render_pipeline(frame: GpuFrame*, vertex: GpuShader*, ve: u8*, fragment: GpuShader*, pe: u8*,
         topology: u32, streams: GpuVertexStream*, stream_count: usize): GpuRenderPipeline* {
     var f = bits(D3D12Frame*, frame);
-    var MaxVertexSlots: usize = 32;
-    frame_require(topology == GpuTriangleList && stream_count <= MaxVertexSlots, "Unsupported D3D12 pipeline topology or stream count");
-    var p = frame_pipeline(f, D3D12PixelStage);
     var vs: ByteBuffer = default; defer bytes_dispose(&vs);
     var ps: ByteBuffer = default; defer bytes_dispose(&ps);
-    var d = d3d12_rgba8_triangle_pipeline(f.root, frame_code(vertex, ve, D3D12VertexStage, &vs, &p.vertex_info),
-        frame_code(fragment, pe, D3D12PixelStage, &ps, &p.binding));
+    var candidate: FramePipeline = {frame: f, stage: D3D12PixelStage, ..default};
+    var vertex_code = frame_code(vertex, ve, D3D12VertexStage, &vs, &candidate.vertex_info);
+    var pixel_code = frame_code(fragment, pe, D3D12PixelStage, &ps, &candidate.binding);
+    var out: GpuRenderPipeline* = null;
+    frame_hr(frame_create_render_pipeline(&candidate, vertex_code, pixel_code, topology, streams, stream_count, &out),
+        "CreateGraphicsPipelineState");
+    return out;
+}
+
+export fn d3d12_render_pipeline_memory(frame: GpuFrame*, vertex: D3D12GraphicsShader*, pixel: D3D12GraphicsShader*,
+        topology: u32, streams: GpuVertexStream*, count: usize, out: GpuRenderPipeline**): i32 {
+    if frame == null || vertex == null || pixel == null || out == null || *out != null
+        || vertex.data == null || vertex.stage != WordShaderStage.Vertex
+        || pixel.data == null || pixel.stage != WordShaderStage.Fragment { return D3D12InvalidArgument; }
+    var candidate: FramePipeline = {frame: bits(D3D12Frame*, frame), stage: D3D12PixelStage, ..default};
+    return frame_create_render_pipeline(&candidate, {pShaderBytecode: bits(void*, vertex.data), BytecodeLength: vertex.size},
+        {pShaderBytecode: bits(void*, pixel.data), BytecodeLength: pixel.size}, topology, streams, count, out);
+}
+
+fn frame_create_render_pipeline(p: FramePipeline*, vs: D3D12_SHADER_BYTECODE, ps: D3D12_SHADER_BYTECODE,
+        topology: u32, streams: GpuVertexStream*, stream_count: usize, out: GpuRenderPipeline**): i32 {
+    var MaxVertexSlots: usize = 32;
+    if topology != GpuTriangleList || stream_count > MaxVertexSlots || (stream_count != 0 && streams == null) {
+        return D3D12InvalidArgument;
+    }
+    var f = p.frame;
+    var d = d3d12_rgba8_triangle_pipeline(f.root, vs, ps);
     var elements: D3D12_INPUT_ELEMENT_DESC[MaxVertexSlots];
     if stream_count != 0 {
-        p.strides = alloc(u32, stream_count);
-        frame_require(p.strides != null && streams != null, "D3D12 vertex stream allocation");
-        p.streams = stream_count;
         for (var i: usize = 0; i < stream_count; i++) {
             var v = streams[i];
             var R16G16Sint: u32 = 38; var R32Uint: u32 = 42; var R32Float: u32 = 41;
             var format: u32 = v.format == GpuSint16x2 ? R16G16Sint : v.format == GpuUint32 ? R32Uint : v.format == GpuFloat32 ? R32Float : 0;
-            frame_require(format != 0 && v.offset <= v.stride && v.stride - v.offset >= 4, "Unsupported D3D12 vertex attribute");
-            p.strides[i] = v.stride;
+            if format == 0 || v.offset > v.stride || v.stride - v.offset < 4 { return D3D12InvalidArgument; }
             elements[i] = {SemanticName: "TEXCOORD", SemanticIndex: v.location, Format: format,
                 InputSlot: convert(u32, i), AlignedByteOffset: v.offset, ..default};
         }
         d.InputLayout = {pInputElementDescs: &elements[0], NumElements: convert(u32, stream_count)};
     }
-    frame_hr(d3d12_create_render_pipeline(f.device, &d, &p.state), "CreateGraphicsPipelineState");
-    return bits(GpuRenderPipeline*, p);
+    var result = d3d12_create_render_pipeline(f.device, &d, &p.state);
+    if result < 0 { return result; }
+    var owned = alloc(FramePipeline, 1);
+    var out_of_memory: i32 = -2147024882;
+    if owned == null { d3d12_release(&p.state); return out_of_memory; }
+    if stream_count != 0 {
+        p.strides = alloc(u32, stream_count);
+        if p.strides == null { free(owned); d3d12_release(&p.state); return out_of_memory; }
+        for (var i: usize = 0; i < stream_count; i++) { p.strides[i] = streams[i].stride; }
+        p.streams = stream_count;
+    }
+    *owned = *p;
+    owned.next = f.pipelines; f.pipelines = owned;
+    *out = bits(GpuRenderPipeline*, owned);
+    return result;
 }
 export fn gpu_begin_compute(frame: GpuFrame*): GpuComputePass* {
     var f = bits(D3D12Frame*, frame);

@@ -2,7 +2,7 @@ import tower;
 import shader_package;
 import word_grid;
 
-// Shared Vulkan and WebGPU graphics input. The producer supplies checked
+// Common graphics stage input. The producer supplies checked
 // interface metadata and owns capacity live bytes and the device-entry string.
 struct GpuGraphicsShaderInput {
     data: u8*; capacity: usize; offset: usize; size: usize;

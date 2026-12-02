@@ -1,0 +1,24 @@
+import tower;
+import examples.shader_package.embed_payload;
+import host.driver_files;
+import library.bytes;
+import library.graphics.shader_package;
+import library.graphics.word_grid;
+
+extern fn exit(code: i32): void;
+extern fn puts(message: u8*): i32;
+
+// The section extractor supplies the linked virtual extent, excluding PE file alignment padding.
+fn verify(span: u8*, manifest: u8*, module: u8*, entry: u8*, stage: WordShaderStage): bool {
+    var code: ByteBuffer = default; defer bytes_dispose(&code);
+    var receipt: ByteBuffer = default; defer bytes_dispose(&receipt);
+    var asset: ShaderAsset = {target: "x86_64-pc-windows-msvc", format: ShaderArtifact.D3D12Dxil, module: module, entry: entry};
+    if driver_read_file(span, &code) && driver_read_file(manifest, &receipt)
+        && package_receipt_matches(&receipt, &code, &asset, stage, null, default) { return true; }
+    puts("Linked DXIL does not match the selected perspective stage receipt");
+    puts(span);
+    return false;
+}
+
+exit(verify("linked.vertex", "vertex.dxil.manifest", "vertex", "perspective", WordShaderStage.Vertex)
+    && verify("linked.fragment", "fragment.dxil.manifest", "fragment", "pixel", WordShaderStage.Fragment) ? 0 : 1);

@@ -1,0 +1,37 @@
+import tower;
+import .graphics_shader_input;
+import .shader_package;
+import .word_grid;
+import .gpu;
+
+extern fn strcmp(a: u8*, b: u8*): i32;
+
+// A single owner for one resource-free perspective stage. After handoff the
+// producer can overwrite its entire input. Dispose after the last PSO create.
+struct D3D12GraphicsShader { data: u8*; size: usize; stage: WordShaderStage; }
+
+fn d3d12_shader_memory(input: GpuGraphicsShaderInput*, out: D3D12GraphicsShader*): bool {
+    if out == null || out.data != null || input == null || input.format != ShaderArtifact.D3D12Dxil
+        || (input.stage != WordShaderStage.Vertex && input.stage != WordShaderStage.Fragment)
+        || input.device_entry == null || strcmp(input.device_entry, "main") != 0
+        || input.graphics.flat_indices || input.graphics.location != 0 { return false; }
+    if input.data == null || input.capacity > ~bits(usize, input.data) || input.offset > input.capacity
+        || input.size > input.capacity - input.offset { return false; }
+    var data = input.data + input.offset;
+    if !shader_dxil_stage_layout(data, input.size, input.stage, null) { return false; }
+    var owned = alloc(u8, input.size);
+    if owned == null { return false; }
+    copy(owned, data, input.size);
+    *out = {data: owned, size: input.size, stage: input.stage};
+    return true;
+}
+
+fn d3d12_dispose_graphics_shader(shader: D3D12GraphicsShader*): void {
+    free(shader.data);
+    *shader = default;
+}
+
+// Set out to null before calling. Success publishes a frame-owned PSO.
+// Both shader owners may be used again, or disposed immediately on return.
+extern fn d3d12_render_pipeline_memory(frame: GpuFrame*, vertex: D3D12GraphicsShader*, pixel: D3D12GraphicsShader*,
+    topology: u32, streams: GpuVertexStream*, count: usize, out: GpuRenderPipeline**): i32;

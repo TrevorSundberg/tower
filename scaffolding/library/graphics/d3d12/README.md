@@ -429,3 +429,49 @@ The Windows check deserializes each root signature, checks its UAV table,
 dispatches one workgroup and compares each complete 28-byte readback with the
 CPU digest. Supplying the other package or changing just the guest register or
 space must exit 1 before dispatch. [Packets and CPU oracle](../../../examples/shader_compute/indexed/README.md#run-both-inputs)
+
+## Perspective pipelines from resident DXIL
+
+Import `library.graphics.d3d12.memory_shader`. Initialize two
+`D3D12GraphicsShader` owners with `default`. Pass each owner's address and
+a `GpuGraphicsShaderInput` to `d3d12_shader_memory`. The input describes
+a live allocation and a byte interval (capacity, offset, size), a D3D12Dxil
+format, a vertex or fragment stage and device entry `main`. This path accepts
+the resource-free perspective interface at varying location zero. The producer
+supplies checked interface metadata. Admission checks the DXBC part table,
+the SM6.0 DXIL program kind and the bounds of its bitcode. DXV validates the
+published shader programs during fixture preparation.
+
+Successful handoff copies the selected bytes once. The caller may overwrite
+or free the source immediately. Keep the two single-owner values alive across
+deferred or repeated calls to `d3d12_render_pipeline_memory`. Supply the
+ordinary frame, topology and vertex streams, and an empty output handle.
+Check the signed HRESULT before using the handle with `gpu_set_render_pipeline`.
+A failed call leaves existing pipelines usable. Dispose each shader once with
+`d3d12_dispose_graphics_shader` after the final create. The frame holds the
+native PSOs and strides through submission and fence retirement.
+
+The existing perspective Windows check exercises both file and resident inputs.
+From the Linux perspective build directory used above, reproduce the pinned
+stages with DXC v1.8.2505.1 and the stock SPIRV-Cross HLSL. Set `checkout`
+to the repository root and put that SDK's dxc and dxv on PATH.
+
+```sh
+set -eu
+make -f "$checkout/scaffolding/tests/d3d12/perspective.mk" -j1 stock
+dxc -T vs_6_0 -E main -Fo vertex.dxil vertex.hlsl
+dxc -T ps_6_0 -E main -Fo fragment.dxil fragment.hlsl
+dxv vertex.dxil
+dxv fragment.dxil
+sha256sum -c "$checkout/scaffolding/tests/d3d12/perspective_dxil/SHA256SUMS"
+```
+
+Run `check_perspective.ps1 -CheckLinkInputs` as above on Windows. The sample
+uses the same guest object with its pipeline request routed to the fixture.
+Each mode creates two PSOs on one frame and selects one for the ordinary draw.
+The memory cases release the producer buffers before PSO creation, reject bad
+inputs with the PSOs live and dispose both shader owners before recording the
+draw. Each of the four `captures/dxil_*.rgba` files must contain 8,192 bytes,
+pass the existing rational reference after fence 1 and match the file-backed
+capture on that adapter. QPC output reports host-side handoff and each PSO
+creation in ticks with the counter frequency.

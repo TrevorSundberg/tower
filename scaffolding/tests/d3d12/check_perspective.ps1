@@ -83,7 +83,39 @@ foreach ($pair in @(@('restored','original'),@('wrong_reference','three_quarters
     }
 }
 
+Link-Samples @('perspective_memory') 'memory_provider.obj' '../d3d12_runtime.obj' 'link.exe'
+$memoryExe = (Resolve-Path perspective_memory.exe).Path
+$inputs = Join-Path $PSScriptRoot 'perspective_dxil'
+$dxil = (New-Item -ItemType Directory -Force dxil).FullName
+foreach ($row in Get-Content "$inputs/SHA256SUMS") {
+    $hash, $name = $row -split '\s+'
+    $path = Join-Path $inputs $name
+    if ((Get-FileHash $path).Hash -ne $hash) { throw "Perspective DXIL digest differs for $name" }
+    Copy-Item $path (Join-Path $dxil ([IO.Path]::ChangeExtension($name, 'cso'))) -Force
+}
+$env:TOWER_D3D12_PERSPECTIVE = 'original'
+Push-Location $dxil
+try {
+    foreach ($mode in 'file_first','memory_first','memory_second','file_second') {
+        $env:TOWER_D3D12_INPUT = $mode
+        if (Test-Path d3d12_sample.rgba) { Remove-Item d3d12_sample.rgba }
+        & $memoryExe > "$captures/dxil_$mode.log"
+        $status = $LASTEXITCODE
+        Get-Content "$captures/dxil_$mode.log"
+        if ($status) { throw "Perspective DXIL $mode failed on $Adapter (exit $status)" }
+        if ((Get-Item d3d12_sample.rgba).Length -ne 64*32*4) { throw "Incomplete $mode capture" }
+        Move-Item d3d12_sample.rgba "$captures/dxil_$mode.rgba" -Force
+        if ((Get-FileHash "$captures/dxil_$mode.rgba").Hash -ne (Get-FileHash "$captures/dxil_file_first.rgba").Hash) {
+            throw "Perspective DXIL pixels differ for $mode"
+        }
+    }
+} finally {
+    Remove-Item Env:TOWER_D3D12_INPUT -ErrorAction SilentlyContinue
+    Pop-Location
+}
+
 if ($CheckLinkInputs) {
+    Check-SampleLinkInputs 'perspective_memory' @('memory_provider.obj') '../d3d12_runtime.obj'
     Check-SampleLinkInputs 'perspective' @('perspective_provider.obj') '../d3d12_runtime.obj'
 }
 $windowProvider = @('window_provider.obj','perspective_desktop.obj')
