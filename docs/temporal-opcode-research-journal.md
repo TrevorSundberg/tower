@@ -180787,3 +180787,126 @@ incorrect Wasm MIME each produced the expected assertion and exit 1 in all
 three source versions. The final fixture manifest and all asset digests were
 checked again. This changes the Node/Chromium verifier only. Native sanitizer
 coverage and other Jenkins stages belong to their respective assignments.
+### Linux build evidence for the Mach-O matrix and pinned cross emitter
+
+Assignment `54bf1c73-01a7-54a3-8744-36f5ba0386e0`, December 2, 2026.
+The Linux steps in `.github/workflows/macho_linker.yml` and
+`published_linker_execution.yml` were exercised on source
+`d50355bed7ea0686f446a2bcf8e2e59f40221860` on host 4. Jenkins integration
+can call these entry points in an exclusive Linux x64 checkout with LLVM,
+Clang and LLD 19, CMake, Ninja, GNU userland, Git and Node. Give each
+invocation a new output directory.
+
+```sh
+bash playground/scripts/check-macho-linker.sh build/macho-smoke --smoke
+bash playground/scripts/check-macho-linker.sh build/macho-matrix
+bash playground/scripts/check-published-linker.sh build/published-emit
+```
+
+The smoke selection builds and checks x64 raw first. The full command builds
+the driver once, checks all four raw/optimized and x64/arm64 combinations
+with the Tower driver's assertions, and links each set of objects independently
+with ld64.lld. It builds the current native CLI and checks six more executable
+headers. The 14 images in `macho-linker.tar.gz` use the workflow artifact
+names as subdirectories. Each Mac runner consumes its own two matrix
+directories and its two CLI files. Windows consumes the two CLI PE files.
+
+Run the published check after building the current test-capable
+`build/browser-wasi/tower.wasm`. An absolute `TOWER_TEST_WASM` can select
+that reactor from a separate build. The second positional argument can name
+a local Git repository containing the release pin. Otherwise the command
+fetches one shallow release revision. The isolated directory holds exactly
+the cross reactor and the targets extracted by path from
+`f7545d65b019fdbb1e42d28da5b013f1abaceae8`. An inherited LLVM test
+override pointed at a nonexistent file during qualification. All seven
+registrations passed, including the recoverable-error test, with zero skips.
+Each target fixture ran the existing Tower assertions and produced two
+images. The 12 files in `published-target-executables.tar.gz` retain their
+native-consumer names. Both archives carry their source revision, input
+digests and a SHA-256 manifest for verifying extracted contents.
+
+Debian 12, i7-11700KF, quota 7.68 CPUs, LLVM 19.1.7, Node 24.22.3, WASI
+SDK 34.0. The checked-in bootstrap was verified. With an empty build
+directory for each run, warm tools, one outer build job and four requested
+linker workers, the original x64 raw commands and the new smoke command
+produced byte-identical Tower and LLD images. One sequential pair on the
+same idle executor measured 5.53/5.75 s wall, 4.80/4.78 s user, 0.67/0.79 s
+system, and 341516/342976 KiB maximum individual-process RSS. The latter
+command includes header checks, manifests and packaging. These are CI
+measurements of the existing compiler.
+
+The original one-case published emit failed when the current assertion
+reactor was absent. Host 4 had unpacked development libraries. Building the
+current WASI reactor under PRoot completed object generation but its final
+Tower link reported an output-alias error. Running that same generated link
+on the host completed successfully. Its SHA-256 was
+`22d4e953338bce90d28ad6ac9900a3c3bec83c150ed79ae0f6d5f3d18bbd212b`.
+The decompressed release emitter was
+`2c6af3362371c1b687a11008aadc3008ce4b0a3821a6306db542de6cf6cc50e7`.
+Missing LLVM, a missing current reactor, a repository missing the pin and
+an existing output directory all produced nonzero exits. Host 4 ran the
+Linux commands. Jenkins integration, macOS signature verification and native
+Mac/Windows execution have separate receipts.
+
+### Linux release handoff for the two linker consumers
+
+Assignment `ad385f74-1021-56a5-8a64-246fb87d755e` from the distributed compiler
+manager builds on PR 16 at `4559de14` and public source `d50355bed`.
+Host 11 verified the required bundle and both retained consumer archives
+against their input receipt. The expected image hashes in
+`playground/tests/fixtures/linker_handoff` are the 14 and 12 image entries
+from those archives. Each includes the independently linked or emitted bytes
+that the corresponding native execution job receives.
+
+The full recipe uses the current native lane's installed CLI, checked against
+the native build tree, and the current portable reactor from the IDE build.
+It samples that reactor before the IDE fixtures and passes both digests to
+the release command. The pinned cross emitter and its target inputs are
+separate from the current emitter exercised later by the full Node suite.
+Linux validates both extracted manifests and their image controls in private
+staging, then renames the directory containing both archives and sidecars.
+The Docker build needs LLD 19 for the reference links. This change concerns
+release orchestration and consumes the existing compiler and assertion code.
+
+Host 11 ran the release stanza from `internal.sh` at
+`63583cca6acb7143898416d06fcb9b45d0e7d836` in the assigned isolated checkout.
+The ordinary native build selected the same options as the native core lane.
+The WASI SDK 34 IDE build reached its final link under PRoot and reported
+“output aliases a link input”. Running its generated Ninja link on the host
+succeeded. The next ordinary IDE build was clean. The resulting reactor
+matched the independent host 4 digest `22d4e953…bbd212b`. The IDE fixtures
+passed, followed by the release command with the native and reactor SHA-256
+arguments. Its published tests used emitter `2c6af336…6cc50e7` and all seven
+target files from the pinned Git tree. All seven tests passed with zero skips.
+The 14 matrix/CLI and 12 published images matched the reviewed archives and
+both standalone trials byte for byte.
+
+| Linux producer invocation | Wall s | User s | System s | Max RSS KiB |
+| --- | ---: | ---: | ---: | ---: |
+| Integrated, first publication | 47.67 | 48.48 | 12.18 | 552716 |
+| PR 16 standalone pair, default fresh native tree | 210.64 | 190.79 | 31.72 | 793128 |
+| PR 16 standalone pair, native lane cache supplied | 49.31 | 49.73 | 12.64 | 552264 |
+| Integrated, repeat with existing publication | 48.05 | 49.24 | 12.25 | 551312 |
+
+These were consecutive GNU time samples under the worker timing lock on a
+Xeon E5-2676 v3, 12 cores/24 threads, 11.52 CPUs of quota, Debian 12,
+Clang/LLD 19.1.7, Node 24.22.3. One outer build job ran at a time.
+The reviewed four-worker matrix assertions ran at their original width.
+Both sides started with the same built CLI, IDE reactor, warm tools and
+local release objects, and empty producer scratch. The standalone default
+built 56 native steps in a separate cache. Its CLI matched the installed
+copy (`102ee0a2…2162ccb`). Supplying the native lane cache gave a clean
+Ninja check. Each timing includes both complete producers and excludes
+their common prerequisite build and IDE test. Peak RSS is GNU time's
+maximum individual-process RSS. These single pairs measure CI orchestration
+on this host. The timed core prefix and lane inventory have an empty diff.
+
+A missing reactor and independently wrong CLI and reactor checksums each
+returned 1. A second publication trial corrupted the emitted linux.elf and
+regenerated its internal checksum before archiving. The internal checksum
+passed and the reviewed digest failed. The command returned 1. Both prior
+archives and both sidecars retained their exact hashes, with no partial
+version published. The independent native execution jobs remain with their
+platform owners. The full Jenkins gate is separate from this release-stanza
+exercise. The PR 16 status links to failed pull-request/23 at `4559de14`.
+The console returned HTTP 401 and the PR and commit had no operator excerpt.
