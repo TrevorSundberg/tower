@@ -333,3 +333,42 @@ Run the portable manifest regression from the checkout.
 "$TC" --test scaffolding/library/graphics/shader_package_test.tower \
   --foundation scaffolding/foundation.tower --jobs 1 --test-details
 ```
+
+### Native readback of the checked color stages
+
+On x86-64 Linux, use the same color selectors and the PR 44 Linux compiler
+with its adjacent resources. The Vulkan SDK supplies SPIRV-Tools, the loader
+and the Khronos validation layer. Node runs the Tower Wasm pixel reference.
+From a Tower checkout, use a private build directory and set the compiler
+and SDK to absolute paths.
+
+```sh
+rules="$PWD/scaffolding/examples/shader_package/color/Makefile"
+mkdir -p build/color-native
+make -C build/color-native -j1 -f "$rules" TOWERC="$TOWERC" SDK="$SDK" \
+  VULKAN_LOADER="$SDK/lib/libvulkan.so.1" CC=clang check-native
+```
+
+Set `SYSROOT` and `ATOMIC_LIBRARY` when the host uses a separate link
+sysroot. The two native descriptors embed the verified SPIR-V words in
+the executable. Each frame borrows the same selected physical device and
+graphics queue. Set `VK_DRIVER_FILES` to select the ICD. The runner prints
+the actual device, driver and optimal-tiling feature masks.
+
+The host sets `VkGpuFrame.offscreen` and supplies a pixel callback.
+`gpu_begin_frame` checks the requested format and image capabilities and
+owns a fresh, single-sample color attachment. A completed render pass
+followed by `gpu_submit` copies tightly packed rows and waits for a fence
+before mapping. The callback borrows the bytes only through return. The
+frame releases the image and staging allocation after the callback.
+Window callers use their acquired image and `gpu_present` as before.
+
+The runner requests Vulkan formats 37, 43 and 50 and writes their raw
+stored bytes to `rgba8unorm.bin`, `rgba8unorm-srgb.bin` and
+`bgra8unorm-srgb.bin`. It reports an unavailable format and returns
+failure if any required arm is missing. In each frame the provider rejects
+an extra vertex stream before the driver creates a replacement pipeline.
+The runner binds the accepted zero-stream pipeline for the draw. For a
+sealed browser receipt, add its directory as the final argument to
+`color/check_native.mjs reference.wasm CAPTURES BROWSER_RECEIPT`. This
+also checks the browser's two mapped textures and logical opaque pixels.

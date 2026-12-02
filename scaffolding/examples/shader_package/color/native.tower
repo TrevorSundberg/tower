@@ -1,0 +1,101 @@
+import tower;
+import vertex_native as vertex;
+import fragment_native as fragment;
+import library.graphics.gpu as gpu;
+import library.graphics.vulkan.gpu_frame as vk;
+import library.graphics.vulkan.gpu_commands as commands;
+import library.graphics.vulkan.presentation_device;
+import library.graphics.vulkan.primary_command;
+import library.graphics.vulkan.readback_device;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.counted_pipeline;
+import library.graphics.vulkan.validation_instance;
+import library.graphics.vulkan.swapchain;
+
+extern fn exit(code: i32): void;
+extern fn fwrite(data: u8*, size: usize, count: usize, file: void*): usize;
+
+// The CLI owns one recording thread. The frame and selection outlive the fence.
+struct ColorCase { request: u32; format: u32; path: u8*; }
+var selected: ColorCase;
+var recording: vk.VkGpuFrame*;
+export fn vk_gpu_current_frame(): vk.VkGpuFrame* { return recording; }
+fn failed(): void { exit(1); }
+
+fn save(extent: VkExtent2D, format: u32, bytes: u8*): bool {
+    if format != selected.format || extent.width != ReadbackWidth || extent.height != ReadbackHeight {
+        return vk_failure("capture extent or format differs from request");
+    }
+    var file = fopen(selected.path, "wb");
+    if file == null { return vk_failure("open native color capture"); }
+    var count = convert(usize, extent.width) * convert(usize, extent.height) * sizeof(u32);
+    var wrote = fwrite(bytes, 1, count, file);
+    return fclose(file) == 0 && wrote == count;
+}
+
+fn draw(): void {
+    var frame = vk.gpu_begin_frame(ReadbackWidth, ReadbackHeight, selected.request);
+    var vs = vertex.stage_input();
+    var fs = fragment.stage_input();
+    var v = vk.vk_gpu_shader_memory(frame, &vs);
+    var f = vk.vk_gpu_shader_memory(frame, &fs);
+    var accepted = vk.gpu_render_pipeline(frame, v, vs.device_entry, f, fs.device_entry, gpu.GpuTriangleList, null, 0);
+
+    // Probe the provider's recoverable creation routine with one extra stream.
+    // The host keeps the accepted frame-owned pipeline through the subsequent draw.
+    var owner = bits(vk.VkGpuPipelineOwner*, accepted);
+    var candidate: vk.VkGpuPipelineOwner = {vertex: owner.vertex, fragment: owner.fragment, ..default};
+    var extra: gpu.GpuVertexStream = {format: gpu.GpuFloat32, stride: convert(u32, sizeof(u32)), ..default};
+    var created = vk.vk_gpu_create_render(recording, &candidate, &extra, 1);
+    counted_destroy_pipelines(recording.device.device, &candidate.native);
+    vk.vk_gpu_require(!created, "provider accepted an unexpected vertex stream");
+
+    var pass = vk.gpu_begin_render(frame, 0);
+    vk.gpu_set_render_pipeline(pass, accepted);
+    commands.gpu_draw(pass, 3, 1, 0, 0);
+    vk.gpu_end_render(pass);
+    vk.gpu_submit(frame);
+}
+
+fn run(instance: VkInstanceHandle*, index: u32): bool {
+    var physical: VkPhysicalDeviceHandle*;
+    var props: VkPhysicalDeviceProperties;
+    if !readback_select_physical(instance, index, &props, &physical) { return false; }
+    var dynamic: VkPhysicalDeviceDynamicRenderingFeatures = {sType: VkDynamicRenderingTag, ..default};
+    var features: VkPhysicalDeviceFeatures2 = {sType: VkFeatures2Tag, pNext: bits(void*, &dynamic), ..default};
+    vkGetPhysicalDeviceFeatures2(physical, &features);
+    if dynamic.dynamicRendering == 0 { return vk_failure("device requires dynamic rendering"); }
+    var memory: ReadbackDevice = default;
+    if !readback_create_device(physical, VkGraphicsQueue, "no graphics queue", &dynamic, &memory) { return false; }
+    var device: PresentDevice = {physical: physical, device: memory.device, graphics: memory.queue,
+        graphics_flags: VkGraphicsQueue, graphics_family: memory.family, ..default};
+    defer present_close_device(&device);
+    var reset_command_buffer: u32 = 2;
+    if !vk_acquire_primary(device.device, memory.family, reset_command_buffer,
+        {create: "create color pool", allocate: "allocate color commands"}, &device.primary) { return false; }
+    var formats: ColorCase[3] = {
+        {gpu.GpuRgba8Unorm, VkRgba8Unorm, "rgba8unorm.bin"},
+        {gpu.GpuRgba8UnormSrgb, VkRgba8Srgb, "rgba8unorm-srgb.bin"},
+        {gpu.GpuBgra8UnormSrgb, VkBgra8Srgb, "bgra8unorm-srgb.bin"}};
+    var ok = true;
+    for (var i: usize = 0; i < sizeof(decltype(formats)) / sizeof(ColorCase); i++) {
+        selected = formats[i];
+        var properties: vk.VkFormatProperties;
+        vk.vkGetPhysicalDeviceFormatProperties(physical, selected.format, &properties);
+        readback_number("VkFormat", selected.format);
+        readback_number("optimalTilingFeatures", properties.optimalTilingFeatures);
+        if !vk.vk_gpu_offscreen_supported(physical, {ReadbackWidth, ReadbackHeight}, selected.format) {
+            puts("unsupported color attachment"); ok = false; continue;
+        }
+        var frame: vk.VkGpuFrame = {device: &device, offscreen: true, script: draw, frame_failure: failed, pixels: save, ..default};
+        recording = &frame;
+        defer recording = null;
+        if !vk.vk_gpu_run_commands(&frame) { return false; }
+    }
+    return ok;
+}
+
+var messages: u32 = 0;
+var ok = with_validation_instance("Tower native color", false, &messages, readback_validation_labels(), convert(u32, 0), run);
+readback_number("validation_warnings_errors", messages);
+exit(ok && messages == 0 ? 0 : 1);

@@ -180996,3 +180996,72 @@ incorrect Wasm MIME each produced the expected assertion and exit 1 in all
 three source versions. The final fixture manifest and all asset digests were
 checked again. This changes the Node/Chromium verifier only. Native sanitizer
 coverage and other Jenkins stages belong to their respective assignments.
+
+### Native readback of PR 44's checked color stages on host 12
+
+Rendering assignment `2bdb1a51-fed0-41f2-8e48-e818258a141f` starts with
+PR 44's qualified `a9b48768` (compiler source `98e99eb8`) and main
+`c42c6cf4`. PR 38's provider changes are on a separate topic. The supplied
+PR 44 and native resident-pair archives verified against SHA-256
+`2ee65ff63507af0e3749338625cc77b45591a6632dd8dd929ca41841a9528bdb`
+and `b22676a038bc1cb29bcfb7843f48c52c3f6680d27b27db4f710c176c5e6966ea`.
+Both internal checksum lists passed. The acceptance check compares all four
+stored pixels from an actual Vulkan draw with each sealed browser mapping
+and the matching CPU Wasm reference, across linear RGBA, sRGB RGBA and
+sRGB BGRA, before, during and after the edit.
+
+The native fixture reuses the aligned word emitter from PR 3 at
+`e2e7d703`. It reconstructs the complete position-only vertex and
+float-color fragment manifests using the PR 44 package interface.
+`qualify.sh` built the two imported selectors with the receipt's compiler
+(SHA-256 `a3fc9e3ffb72a9beb246091822ca0fb419015f0136c6a40c748e08123a00d1ee`)
+and compared each SPIR-V file and manifest with the corresponding archived
+file before embedding the archived pair. It changed only left blue from
+0.078125 to 0.1875 in the private source tree and then restored it. Both
+original and restored executables had SHA-256
+`f9ec1275877ee4ad4ba241bd549c86bd82e78044a0c4fa09ba093292608590ab`.
+The original CPU Wasm was `600ae7d3a8dc3ff02ebd261d51b09ba6ac35b6f4825ffd25459096d321b5f221`.
+The edited CPU Wasm was `ca7d10024349650fc7b2647295faeeb8bccb1bb88fda79e10aad662d5bf053e7`.
+
+**Measured stored bytes.** The actual device was NVIDIA GeForce RTX 4070 Ti,
+PCI 10de:2782, UUID baab6791-a76b-9540-0c20-849e9156e6ff, proprietary
+driver 595.99.02, Vulkan 1.4.329, graphics family 0 queue 0. Each cell below
+is one eight-byte row. Both rows of every mapped 2×2 image compared equal
+to the independent CPU Wasm and both sealed browser mappings.
+
+| Optimal single-sample attachment | Feature mask | Original and restored row | Edited row |
+| --- | ---: | --- | --- |
+| R8G8B8A8_UNORM (37) | 0x1dd83 | `40ef14600130209f` | `40ef30600130209f` |
+| R8G8B8A8_SRGB (43) | 0x1dd81 | `89f84f600a78639f` | `89f878600a78639f` |
+| B8G8R8A8_SRGB (50) | 0x1dd81 | `4ff8896063780a9f` | `78f8896063780a9f` |
+
+All three masks contain COLOR_ATTACHMENT (0x80) and TRANSFER_SRC
+(0x4000). The exact image-usage query also succeeded. The ordinary native
+frame created its image, view and dynamic-rendering pipeline with the same
+format and stored both alpha values (96 and 159). The archived browser
+screenshots compared equal to the CPU's logical RGBA with alpha 255.
+There was no native window or presentation operation in these nine draws.
+
+The driver trace included every word of all 18 successful shader-module
+creation calls. They matched the three archived pairs independently in all
+three formats. Every pipeline selected `main` for both stages. The vertex
+digest was `3fd5358ae13c61e808ed6364680f541c9bd772683e9a4f004ffd0c481509cec7`.
+The original/restored and edited fragment digests were
+`9f5f3a9205b78ef72653c8b6df0fdc0b20c2cdca90147b0d8b65506358de688a`
+and `fe2d1dca1921a7f1ccbff07c4345e24c27a4cc9331248e466e0f92c81660c95d`.
+The provider refused one surplus vertex stream before a driver pipeline
+call. The accepted pipeline then drew three vertices with one instance.
+Each readback followed undefined → color attachment → transfer source,
+a transfer-write to host-read barrier, a successful submit and fence wait.
+Every untraced and final API-dump hardware run recorded zero Khronos
+warning/error callbacks with synchronization validation enabled. File-open
+traces contained zero shader or manifest lookups.
+
+Two early API-dump invocations forced the layer through loader environment
+overrides. Each correctly failed on two loader warning callbacks. A private
+XDG implicit-layer manifest enabled the same SDK observer without those
+warnings. An intermediate embedder produced a different browser Wasm after
+adding a redundant default initializer. Restoring the original generated
+WGSL descriptor reproduced the sealed 9,516-byte browser guest. The initial
+native compile diagnosed an implicit usize-to-u32 stride conversion.
+[Reproduction commands](../scaffolding/examples/shader_package/README.md#native-readback-of-the-checked-color-stages)
