@@ -35,6 +35,17 @@ for i in "${!order[@]}"; do
   lane_args+=("${order[i]}" "$jobs")
 done
 printf 'Core build jobs: %s=%s %s=%s %s=%s\n' "${lane_args[@]}"
+# With two lanes the first returned slot starts native. With three, native
+# has its own reservation from launch. Each sanitizer returns its grant once.
+unset TOWER_CORE_CTEST_JOBS_FILE
+if (( lanes > 1 )); then
+  core_state=$(mktemp -d)
+  trap 'rm -rf -- "$core_state"' EXIT
+  export TOWER_CORE_CTEST_JOBS_FILE="$core_state/jobs"
+  available=0
+  if (( lanes == 3 )); then available=${lane_args[1]}; fi
+  printf '%d' "$available" >"$TOWER_CORE_CTEST_JOBS_FILE"
+fi
 # Include the preceding pin verification in the budget and allow five seconds
 # for the whole process group to stop before enforcing the ten-minute ceiling.
 remaining=$((core_budget - (SECONDS - started)))
@@ -47,6 +58,11 @@ else
   exit "$result"
 fi
 if [[ ${1:-} == --core ]]; then exit 0; fi
+if (( lanes > 1 )); then
+  rm -r -- "$core_state"
+  trap - EXIT
+  unset TOWER_CORE_CTEST_JOBS_FILE
+fi
 
 sdk="${WASI_SDK_PATH:-$HOME/.cache/tower/wasi-sdk/wasi-sdk-34.0-x86_64-linux}"
 llvm_bin="$("${LLVM_CONFIG:-llvm-config-19}" --bindir)"

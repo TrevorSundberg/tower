@@ -7,7 +7,32 @@ mode=${1:?expected native, address or thread}
 export TOWER_BUILD_JOBS=${2:-${TOWER_BUILD_JOBS:-2}}
 native="${TOWER_NATIVE_BUILD:-$HOME/.cache/tower/native}"
 start=$SECONDS
-trap 'rc=$?; printf "Core lane %s exited %d in %ds\n" "$mode" "$rc" "$((SECONDS - start))" >&2' EXIT
+trap 'printf "Core lane %s interrupted before completion\n" "$mode" >&2' EXIT
+
+return_slots() (
+  # Only the two writers serialize. CTest can open a complete snapshot at
+  # any time, including while the other lane is still building or testing.
+  flock -x 9 || return 1
+  local slots
+  slots=$(<"$TOWER_CORE_CTEST_JOBS_FILE") && [[ $slots =~ ^(0|[1-9][0-9]{0,8})$ ]] &&
+    printf '%d' "$((slots + TOWER_BUILD_JOBS))" >"$TOWER_CORE_CTEST_JOBS_FILE.new" &&
+    mv -- "$TOWER_CORE_CTEST_JOBS_FILE.new" "$TOWER_CORE_CTEST_JOBS_FILE"
+) 9>"${TOWER_CORE_CTEST_JOBS_FILE}.lock"
+
+finish_lane() {
+  local rc=$1
+  trap - ERR EXIT
+  if [[ -n ${TOWER_CORE_CTEST_JOBS_FILE:-} && ( $mode == address || $mode == thread ) ]] && ! return_slots; then
+    printf 'Failed to return %s core slots for %s\n' "$TOWER_BUILD_JOBS" "$mode" >&2
+    if (( rc == 0 )); then rc=1; fi
+  fi
+  printf 'Core lane %s exited %d in %ds\n' "$mode" "$rc" "$((SECONDS - start))" >&2
+  exit "$rc"
+}
+
+# Publish after a foreground command returns. EXIT alone can also run when
+# only the lane shell receives a signal and its child is still working.
+trap 'finish_lane "$?"' ERR
 
 if [[ $mode == native ]]; then
   bash playground/scripts/build-native.sh -DTOWER_DRIVER_TESTS=ON -DTOWER_FORMAT_TESTS=ON
@@ -17,13 +42,13 @@ if [[ $mode == native ]]; then
   "$tools/verify_compiler" --development-package "$repo/build/native/towerc" "$repo/scaffolding/tests" "$repo/build/distribution"
   core_tools="$(bash playground/scripts/build-bootstrap.sh --tools check_core)"
   "$core_tools/check_core" native "$repo" "${TOWER_CORE_TEST_BUILD:-$HOME/.cache/tower/core}" "$TOWER_BOOTSTRAP_COMPILER"
-  exit 0
+  finish_lane 0
 fi
 
 case $mode in
   address) export ASAN_OPTIONS="${ASAN_OPTIONS:+$ASAN_OPTIONS:}detect_leaks=1:halt_on_error=1" ;;
   thread) export TSAN_OPTIONS="${TSAN_OPTIONS:+$TSAN_OPTIONS:}halt_on_error=1" ;;
-  *) echo "Unknown core lane: $mode" >&2; exit 2 ;;
+  *) echo "Unknown core lane: $mode" >&2; finish_lane 2 ;;
 esac
 export TOWER_NATIVE_BUILD="$native-$mode"
 bash playground/scripts/build-native.sh --configure-only "-DTOWER_SANITIZER=$mode" -DTOWER_WORK_TESTS=ON -DTOWER_BACKEND_TESTS=ON
@@ -58,3 +83,4 @@ fi
 "$TOWER_NATIVE_BUILD/tower-work-tests"
 "$TOWER_NATIVE_BUILD/tower-entity-page-reuse-tests"
 "$TOWER_NATIVE_BUILD/tower-lr-work-tests" "$repo/scaffolding" alias-type-queries
+finish_lane 0
