@@ -1,6 +1,7 @@
 rules := $(abspath $(lastword $(MAKEFILE_LIST)))
 here := $(dir $(rules))
 src := $(abspath $(here)/../..)
+shader_dir ?= $(here)
 common := --foundation $(src)/foundation.tower --jobs 1
 package := $(common) --providers $(src)/library/graphics/providers/catalog.tower --emit shader --shader-asset vertex --shader-stage vertex --symbol selected_vertex
 web := --target wasm32-unknown-unknown
@@ -10,10 +11,10 @@ SYSROOT ?= /
 .PHONY: all
 all: caller.wasm vertex.spv
 
-vertex.wgsl vertex.wgsl.manifest &: $(here)select_vertex.tower $(here)indexed_vertex.tower $(TOWERC) $(rules)
+vertex.wgsl vertex.wgsl.manifest &: $(shader_dir)/select_vertex.tower $(shader_dir)/indexed_vertex.tower $(TOWERC) $(rules)
 	$(TOWERC) $< $(package) $(web) --webidl --depfile vertex.wgsl.d -o vertex.wgsl
 
-vertex.spv vertex.spv.manifest &: $(here)select_vertex.tower $(here)indexed_vertex.tower $(TOWERC) $(rules)
+vertex.spv vertex.spv.manifest &: $(shader_dir)/select_vertex.tower $(shader_dir)/indexed_vertex.tower $(TOWERC) $(rules)
 	$(TOWERC) $< $(package) --target x86_64-pc-linux-gnu --api vulkan --shader-tools $(SDK) --depfile vertex.spv.d -o vertex.spv
 
 embed: $(src)/examples/shader_package/color/embed.tower $(TOWERC) $(rules)
