@@ -25,7 +25,13 @@ function integer(value) {
   return n;
 }
 
-const formats = [null, 'rgba8unorm'];
+// The frame owns its render texture across async pipeline creation. At
+// presentation copy its stored bytes to a canvas with the same channel order.
+const formats = [null,
+  {target:'rgba8unorm', canvas:'rgba8unorm'},
+  {target:'rgba8unorm-srgb', canvas:'rgba8unorm'},
+  {target:'bgra8unorm-srgb', canvas:'bgra8unorm'},
+];
 const vertexFormats = [null, 'sint16x2', 'uint32', 'float32'];
 const topologies = [null, 'triangle-list'];
 function translate(table, index) {
@@ -84,7 +90,7 @@ export async function openGraphics(compiledShaders) {
   device.pushErrorScope('validation');
   function renderDescriptor(ctx,layout,vs,ve,fs,fe,format,topology,ptr,count) {
     const vertex = {module:vs,entryPoint:string(ctx,ve),buffers:[]};
-    const fragment = {module:fs,entryPoint:string(ctx,fe),targets:[{format:translate(formats,format)}]};
+    const fragment = {module:fs,entryPoint:string(ctx,fe),targets:[{format:translate(formats,format).target}]};
     const output = stageVaryings.get(vertex.module)?.get(vertex.entryPoint);
     const input = stageVaryings.get(fragment.module)?.get(fragment.entryPoint);
     if (input !== undefined && output !== undefined && input !== 'none' && input !== output)
@@ -141,7 +147,7 @@ export async function openGraphics(compiledShaders) {
     browser_surface:raw((id,width,height,format,usage) => {
       canvas = new OffscreenCanvas(width,height);
       const context = canvas.getContext('webgpu');
-      context.configure({device:get(id), format:translate(formats,format), usage, alphaMode:'opaque'});
+      context.configure({device:get(id), format:translate(formats,format).canvas, usage, alphaMode:'opaque'});
       return handle(context.getCurrentTexture());
     }),
     browser_capture:raw(() => {
@@ -173,7 +179,7 @@ export async function openGraphics(compiledShaders) {
       objects.set(deviceId,device);
     }),
     webgpu_device_texture:raw((id,width,height,format,usage) => handle(get(id).createTexture({
-      size:{width,height},format:translate(formats,format),usage}))),
+      size:{width,height},format:translate(formats,format).target,usage}))),
     webgpu_texture_view:raw(id => handle(get(id).createView())),
     webgpu_device_encoder:raw(id => handle(get(id).createCommandEncoder())),
     webgpu_device_buffer:raw((id,usage,size,mapped) => {

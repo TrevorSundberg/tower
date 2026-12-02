@@ -180719,3 +180719,82 @@ numeric initializer with the shader package imported, while 1,024 and 8,192
 elements produced a compile-time storage capture diagnostic at Sha256DigestBytes.
 The guarded UTF-8 text path worked for their test. That compiler observation
 is from Draw and remains unverified here.
+
+### Resident sRGB color on a browser canvas
+
+Rendering job `905ff20a-cb3c-43ab-a0af-64d3b91a8890` covers the color
+attachment request in Draw receipt `8c605933` on Tower main
+`d50355bed7ea0686f446a2bcf8e2e59f40221860`. The modern WebGPU bridge
+previously mapped only format 1. Two new constants in the common Tower
+frame API select the RGBA or BGRA sRGB attachment. The browser maps the
+selection to a render texture and a copy-compatible canvas format. The
+default texture view inherits the requested format. The resident and
+frame-scoped constructors both use it in the pipeline descriptor. Shader
+selection, replacement, binding and draw stay with the Tower caller.
+
+**Device evidence.** Chromium 159.0.8154.6 on host 12 used a discrete
+nonfallback NVIDIA RTX 4070 Ti, PCI 10de:2782, WebGPU Vulkan driver
+595.99.02, ANGLE Vulkan 1.4.329. The device exposed
+`core-features-and-limits` and `indirect-first-instance`. Its preferred
+canvas format was `rgba8unorm` and it also accepted `bgra8unorm`.
+Each arm issued two 3-vertex draws and two submissions. The observer saw
+the first accepted pipeline bound twice, and three queue completions
+including the final drain. Between draws the device rejected a valid
+Uint fragment for the Float target. The diagnostic named the mismatched
+types and the Tower slot retained its accepted handle.
+
+| Render texture, view and pipeline | Canvas base | Mapped left / right texels, hex | Visible left / right RGBA, hex |
+| --- | --- | --- | --- |
+| rgba8unorm | rgba8unorm | 40ef1460 / 0130209f | 40ef14ff / 013020ff |
+| rgba8unorm-srgb | rgba8unorm | 89f84f60 / 0a78639f | 89f84fff / 0a7863ff |
+| bgra8unorm-srgb | bgra8unorm | 4ff88960 / 63780a9f | 89f84fff / 0a7863ff |
+
+The observer recorded copies from the owned attachment into the current
+canvas texture. It added a texture-to-buffer copy to the same encoder
+and mapped both padded rows after submission. A separate screenshot
+captured the composited 2×2 HTML canvas after transfer of the replay
+bitmap. Every byte of both readbacks and the screenshot agreed with
+the independent f64 Tower transfer function and linear alpha quantization.
+The two sRGB screenshots shared SHA-256
+`667bae5084cfe80381f4879b655f38c693749a5ee7977978349afad3cbc56140`.
+Physical monitor scanout and Draw's mixed resource groups are outside
+this fixture. An initial linear probe at exactly 127.5 codes produced
+127 against a half-up reference of 128. The final vectors avoid half-code
+boundaries and exercise both branches of the sRGB transfer curve.
+
+**Retained control and cost.** Job `196b7d97` supplied archive SHA-256
+`9fe86f8393530fcb4796d8e3fe2dec870093cca9e154152120df02f52984d885`.
+All 321 checksums passed. Its saved guest and the current baseline rebuild
+differed in code bytes. Both reproduced the full original and edited
+8,192-byte perspective canvases and the edited rejection replay. Their
+image hashes were `c621b24236234dcfdc2edc82d40b107ad6b60cace7b3491d085113b98788f23d`
+and `39431a20defe4e82485544e3a593aa4a3b2077ea3b613c8a942aea57b8363810`.
+The rebuilt candidate also passed the delayed replacement, synchronous
+resident and named-asset controls with the same vertex and two fragment
+WGSL payloads. The retained observer checked exact device receivers,
+shader text, draws and retirements.
+
+On one idle Ryzen 5 5600X (6 cores, 12 threads, 11.52-CPU quota), one
+page, one application thread and one device ran at a time under the host
+timing lock. Six scored two-frame samples alternated parent and candidate
+bridge order after a warmup each. Both used the same baseline guest
+`45c827e9c348e7777f64532a08941ee253ad53d8cf93bf0c239ce9d08e6cff22`
+and both passed the two full-frame comparisons in every sample. Median
+ready-guest to completion was 12.6 ms on both (parent 12.2–12.7,
+candidate 12.4–13.5). Median renderer task CPU was 29.56 / 29.47 ms and
+median sampled browser-tree peak RSS was 662.1 / 661.9 MiB. RSS can
+double-count shared pages. Guest memory stayed at 4,259,840 bytes. These
+wall measurements include pipeline creation and browser capture. GPU-only
+time and multi-core scaling were unmeasured.
+
+**Reproduction.** The [fixture instructions](../scaffolding/examples/shader_package/README.md#srgb-color-attachments-on-a-browser-canvas)
+build both Wasm files with the checked-in Linux x64 bootstrap
+`022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`
+and run the WebIDL and compositor check. The color guest SHA-256 was
+`bd6420dfc5f04996608ee222493b0c2d7637ebc2f89d1c3e9f1de5118ba3cb21`,
+the reference `600ae7d3a8dc3ff02ebd261d51b09ba6ac35b6f4825ffd25459096d321b5f221`.
+`node --test playground/tests/webgpu-resident-handles.test.mjs playground/tests/shader-grid.test.mjs`
+passed all four cases. Browser Wasm/WebIDL has no registered source-level
+ASan, UBSan or TSan transport. The packet includes the hardware receipts,
+screenshots, rounding pilot, 196b7d97 checksum log, matched samples and replay
+scripts. The rendering manager owns Jenkins release and hosted verification.
