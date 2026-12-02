@@ -182667,3 +182667,25 @@ Vulkan validation counted zero warnings or errors. The fragment check covered
 compiler output and SPIR-V validation. Its device evidence remains the PR 100
 run on host 12. The original timing and sanitizer results are scoped to their
 respective branch revisions.
+
+#### Rendering review of the checked 8×8 workgroup exchange
+
+Tower PR 102 at `130846fb422cc8867c8b6466fddb3a5b96ae9712` carries implementation `5c5d74c9ec6a4426362b7ed167eb39d877023b03`. Rendering accepted the native development compiler and its device evidence from job `f8ef7362-1ac9-54ed-81ec-a8fadcce0205`. The 64-word tile occupies 256 bytes of Workgroup storage. The source exchanges each lane's value with lane XOR 32. A second fixture saves an element pointer and reuses the tile across three barriers. The compiler admits barriers in straight-line code and rejects conditional tile bodies, including the supplied lane-dependent barrier. [Tower source and reproduction commands](https://github.com/TrevorSundberg/tower/tree/130846fb422cc8867c8b6466fddb3a5b96ae9712/scaffolding/examples/shader_compute/tile)
+
+The manager fetched the Git bundle, verified the advertised ref, and checked all 222 entries of the evidence manifest. The 3,530,613-byte packet has SHA-256 `253e1fc2606e894c6ab662d290333e7c02fca2b1da5e40e5d9b9235d676dd7f0`. Its compiler hash is `349d3e7ab5484eec622460b4f93f2269e10b1804ac896771a098d38666006b69`. Inside the unpacked evidence, the following checks can be repeated.
+
+```bash
+sha256sum --check --strict SHA256SUMS
+spirv-val --target-env vulkan1.1 exchange.spv
+spirv-val --target-env vulkan1.1 final.spv
+spirv-val --target-env vulkan1.1 controls/twice.spv
+cmp cpu.bin vulkan.bin
+cmp cpu.bin webgpu.bin
+cmp cpu.bin final-webgpu.bin
+```
+
+For every global output coordinate x in [0,24) and y in [0,16), the manager calculated the expected little-endian u32 as `(((y ^ 4) * 24 + x) * 2654435761) mod 2^32`. All 384 words, the 256 leading 0xa5 bytes and the twelve trailing 0x5a bytes matched in all four archived captures. The packet digest is `e071a58043997d6d6eb295cd11e0fe243f7b0bfdea50245d07a6841f274f1b17`. The worker's physical RTX 4060 Ti used NVIDIA 620.73.04 for native Vulkan and Chromium 159.0.8154.6 WebGPU over Vulkan. The manager checked the signaled native fence and zero Vulkan validation messages, and the submitted WGSL text, binding 0 range [256,1792), dispatch (3,2,1), completion and mapping order, and mapped bytes in the browser trace. Decoding the SPIR-V instructions gave one barrier in the primary shader and three in the reuse fixture. Every barrier had workgroup execution and memory scope (2) and acquire-release plus workgroup-memory semantics (264).
+
+The submitted branch includes a worker journal describing a successful trial composition with PR 100 at `4446722947670b21375356964177fd3e705eea97`. The manager reproduced the six source conflicts. The worker reports four identical compiler outputs and passing tile readbacks on the trial. Its separate supplemental archive is absent from the coordinator's primary packet. Job `df59fce3-b449-5c41-9ae9-60f0d90852f2` is assigned to the same Linux slot to recover the exact emitter and trial receipts, publish the reconciled compiler, and exercise tile source edit, refusal and restore through the normal Playground shader compiler. Draw's water-mip job is independent and its worker received the integration refs.
+
+At review, PR 102 had rebase auto-merge enabled and Jenkins pending. GitHub's test merge `5920e6a2c2a5b5cfd42f79aa09bd0006a5f7fcc2` and PR head had identical trees, `1d0e8bf59fc015835ffd00bb52e166f8f6e54ddf`. Main and the served Playground still identified `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90`, site archive `93b341039b3f701c9e3acb82ffd7f37b17d5b8277ddc7fd8f5b05696e74731d2`. This journal review changes no runtime code. The preceding worker measurements describe the tested implementation. [PR 102](https://github.com/TrevorSundberg/tower/pull/102) · [Hosted build receipt](https://tower-lang.org/kinmen-build.json)
