@@ -45,6 +45,17 @@ if(TOWER_TOOLS_ONLY)
   set(tool_triple x86_64-unknown-linux-gnu)
   tower_guest_runtime(host-library "${tool_triple}" posix OFF UNINSTRUMENTED)
   get_property(tool_runtime GLOBAL PROPERTY TOWER_GUEST_host-library_OBJECT)
+  # The release script links these two objects in its private staging directory.
+  # Keep the driver's ordinary bootstrap language resources and import search.
+  set(macho_driver "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/macho_link_driver.tower")
+  set(macho_object "${CMAKE_CURRENT_BINARY_DIR}/macho_link_driver.o")
+  get_property(tool_llvm GLOBAL PROPERTY TOWER_RUNTIME_LLVM_LIBRARY)
+  add_custom_command(OUTPUT "${macho_object}"
+    COMMAND "${TOWER_BOOTSTRAP_COMPILER}" "${macho_driver}" --jobs "${TOWER_COMPILER_JOBS}"
+      --library --target "${tool_triple}" -o "${macho_object}" --depfile "${macho_object}.d"
+    DEPFILE "${macho_object}.d"
+    DEPENDS "${macho_driver}" "${TOWER_BOOTSTRAP_COMPILER}" "${tool_llvm}" VERBATIM)
+  add_custom_target(tower-macho-link-inputs DEPENDS "${macho_object}" "${tool_runtime}")
   if(TOWER_TOOL STREQUAL "instrument_llvm")
     tower_instrumentation_tool()
     add_custom_target(tower-tools DEPENDS tower-instrument-llvm)

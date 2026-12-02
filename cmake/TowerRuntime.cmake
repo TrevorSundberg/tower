@@ -97,7 +97,7 @@ function(tower_runtime_tools)
       --library --target "${host_triple}" -o "${object}" --depfile "${object}.d"
     COMMAND ${host_link} "${object}" "${llvm_libdir}/${llvm_libname}" -o "${program}"
     DEPFILE "${object}.d"
-    DEPENDS scaffolding/host/runtime_bind.tower "${TOWER_BOOTSTRAP_COMPILER}" VERBATIM)
+    DEPENDS scaffolding/host/runtime_bind.tower "${TOWER_BOOTSTRAP_COMPILER}" "${llvm_libdir}/${llvm_libname}" VERBATIM)
   add_custom_target(tower-runtime-bind DEPENDS "${program}")
   set_property(GLOBAL PROPERTY TOWER_RUNTIME_BIND "${program}")
 endfunction()

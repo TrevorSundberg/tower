@@ -87,7 +87,7 @@ function(tower_guest_runtime name triple profile entry)
     add_custom_command(OUTPUT "${base}.o"
       COMMAND "${TOWER_RUNTIME_HOST_CC}" --target=${triple} -O2 -ffreestanding -fno-builtin
         -fno-stack-protector -mllvm -disable-loop-idiom-all -c "${base}.ll" -o "${base}.o"
-      DEPENDS "${base}.ll" VERBATIM)
+      DEPENDS "${base}.ll" "${TOWER_RUNTIME_HOST_CC}" VERBATIM)
   endif()
   set_source_files_properties("${base}.o" PROPERTIES GENERATED TRUE EXTERNAL_OBJECT TRUE)
   add_custom_target(tower-guest-${name} DEPENDS "${base}.o")

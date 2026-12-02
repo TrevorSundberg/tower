@@ -26,12 +26,19 @@ git rev-parse HEAD > "$images/source-revision"
 sha256sum bootstrap/linux-x64/{towerc,SHA256SUMS} scaffolding/tests/{macho,pe}_link_{program,library}.tower \
   scaffolding/tests/macho_link_{driver,checks}.tower scaffolding/targets/libSystem.tbd > "$out/inputs.sha256"
 set -x
-cmake -S . -B "$host" -G Ninja -DTOWER_TOOLS_ONLY=ON -DTOWER_BOOTSTRAP_COMPILER="$bootstrap" \
+case $("$cc" -print-target-triple) in
+  x86_64-*-linux-gnu|x86_64-linux-gnu) ;;
+  *) echo "The Mach-O host driver requires an x86_64 Linux GNU toolchain" >&2; exit 1 ;;
+esac
+mkdir "$host"
+tools=$host
+if [[ ${2:-} == --use-built-cli ]]; then tools=${TOWER_TOOLS_BUILD:-$HOME/.cache/tower/tools}; fi
+cmake -S . -B "$tools" -G Ninja -DTOWER_TOOLS_ONLY=ON -DCMAKE_BUILD_TYPE=Release -DTOWER_BOOTSTRAP_COMPILER="$bootstrap" \
   -DCMAKE_C_COMPILER="$cc" -DCMAKE_CXX_COMPILER="$bin/clang++" -DTOWER_RUNTIME_HOST_CC="$cc"
-cmake --build "$host" --target tower-guest-host-library --parallel 1
+cmake --build "$tools" --target tower-macho-link-inputs --parallel 1
 driver=$host/driver
-"$bootstrap" scaffolding/tests/macho_link_driver.tower --library -o "$driver.o"
-"$cc" "$driver.o" "$host/guest-host-library.o" -pthread -ldl -Wl,--export-dynamic -o "$driver"
+# Resolve the host CRT, system libraries and linker again for each release.
+"$cc" "$tools/macho_link_driver.o" "$tools/guest-host-library.o" -pthread -ldl -Wl,--export-dynamic -o "$driver"
 "$driver" "$host/imports.tbd" --imports
 
 check_image() {
