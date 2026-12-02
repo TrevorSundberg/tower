@@ -7,7 +7,7 @@ function requireCheck(ok, message) {
 }
 const same = (a,b) => a.length === b.length && a.every((v,i) => v === b[i]);
 
-function observe() {
+export function observeResidentGroups(pair = false) {
   const ids = new WeakMap(), refs = new Map(), undo = [], releases = [], completions = [];
   const events = [], captures = [], mappings = [];
   const state = {events,captures,mappings,releases,completions,live: id => !!refs.get(id)?.deref(),restore() { undo.reverse().forEach(f => f()); }};
@@ -19,6 +19,7 @@ function observe() {
     }
     return ids.get(obj);
   };
+  state.id = id;
   const record = (name, object, fields) => events.push({name,object:id(object),...fields});
   function wrap(type, name, observeResult) {
     const proto = type.prototype, call = proto[name];
@@ -46,7 +47,27 @@ function observe() {
   wrap(GPUDevice,'createRenderPipelineAsync',([d],pipeline) => ({id:id(pipeline),format:d.fragment.targets[0].format}));
   wrap(GPURenderPipeline,'getBindGroupLayout',([index],layout) => ({index,id:id(layout)}));
   wrap(GPUDevice,'createBindGroup',([d],group) => ({id:id(group),layout:id(d.layout),
-    entries:d.entries.map(e => ({binding:e.binding,resource:id(e.resource.buffer ?? e.resource)}))}));
+    entries:d.entries.map(e => ({binding:e.binding,resource:id(e.resource.buffer ?? e.resource),offset:e.resource.offset,size:e.resource.size}))}));
+  if (pair) {
+    wrap(GPUDevice,'createCommandEncoder',(_,encoder) => ({id:id(encoder)}));
+    wrap(GPUDevice,'createComputePipeline',([d],p) => ({id:id(p),module:id(d.compute.module)}));
+    wrap(GPUDevice,'createRenderPipeline',([d],p) => ({id:id(p),vertex:id(d.vertex.module),fragment:id(d.fragment.module),format:d.fragment.targets[0].format}));
+    wrap(GPUDevice,'createShaderModule',([d],m) => ({id:id(m),label:d.label,code:d.code}));
+    wrap(GPUComputePipeline,'getBindGroupLayout',([index],layout) => ({index,id:id(layout)}));
+    wrap(GPUCommandEncoder,'beginComputePass',(_,pass) => ({id:id(pass)}));
+    wrap(GPUComputePassEncoder,'setPipeline',([p]) => ({pipeline:id(p)}));
+    wrap(GPUComputePassEncoder,'setBindGroup',([index,g]) => ({index,group:id(g)}));
+    wrap(GPUComputePassEncoder,'dispatchWorkgroups',args => ({args}));
+    wrap(GPUComputePassEncoder,'end',() => ({}));
+    wrap(GPURenderPassEncoder,'end',() => ({}));
+    wrap(GPUQueue,'writeTexture',([dst,data,layout,size]) => {
+      state.upload = new Uint8Array(data.buffer,data.byteOffset,data.byteLength).slice();
+      return {texture:id(dst.texture),bytes:data.byteLength,layout,size};
+    });
+    wrap(GPUQueue,'writeBuffer',([buffer,offset,data]) => ({buffer:id(buffer),offset,bytes:data.byteLength}));
+    wrap(GPUCommandEncoder,'copyBufferToBuffer',([src,from,dst,to,size]) => ({source:id(src),from,buffer:id(dst),to,size}));
+    wrap(GPUDevice,'destroy',() => ({}));
+  }
   wrap(GPUCommandEncoder,'copyBufferToTexture',([src,dst,size]) => ({buffer:id(src.buffer),texture:id(dst.texture),origin:dst.origin,size}));
   wrap(GPUCommandEncoder,'beginRenderPass',([d],pass) => ({id:id(pass),view:id(d.colorAttachments[0].view)}));
   wrap(GPURenderPassEncoder,'setPipeline',([p]) => ({pipeline:id(p)}));
@@ -71,7 +92,7 @@ function observe() {
   const wait = GPUQueue.prototype.onSubmittedWorkDone;
   GPUQueue.prototype.onSubmittedWorkDone = function() {
     const completed = wait.call(this);
-    if (!state.hold) return completed;
+    if (!state.hold) return pair ? completed.then(() => record('callerCompleted',this,{})) : completed;
     const index = releases.length;
     const gate = new Promise(resolve => releases.push(resolve));
     completions.push(completed.then(() => record('completed',this,{index})));
@@ -91,7 +112,7 @@ export async function checkResidentGroups(wasmURL) {
   }));
   const features = [...navigator.gpu.wgslLanguageFeatures].sort();
   requireCheck(features.includes('readonly_and_readwrite_storage_textures'),'Missing read-only storage feature');
-  const obs = observe(), frames = [];
+  const obs = observeResidentGroups(), frames = [];
   const {events,captures,mappings} = obs;
   const named = name => events.filter(e => e.name === name);
   const eventFor = (name,id) => named(name).find(e => e.id === id);
