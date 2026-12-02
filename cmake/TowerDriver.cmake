@@ -407,6 +407,18 @@ function(tower_driver_integrate)
           "$<TARGET_FILE:towerc>" --test "${environment_test}" --test-suffix _native_test.tower
           --jobs 1 --test-details --test-native-runtime "${test_runtime}" --link -lm)
         set_tests_properties(tower-driver-float-environment PROPERTIES LABELS "native;focused")
+        # A reference helper produces the same answers. Check the ordinary object too.
+        foreach(target IN ITEMS "${triple}" wasm32-unknown-unknown)
+          set(comparison_object "${CMAKE_CURRENT_BINARY_DIR}/scalar-comparisons-${target}.o")
+          set(check "tower-driver-scalar-comparisons-${target}")
+          add_test(NAME "${check}-object" COMMAND towerc
+            "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/scalar_comparisons.tower"
+            --library --target "${target}" --jobs 1 -o "${comparison_object}")
+          set_tests_properties("${check}-object" PROPERTIES FIXTURES_SETUP "${check}" LABELS "native;focused")
+          add_test(NAME "${check}-symbols" COMMAND "${LLVM_TOOLS_BINARY_DIR}/llvm-nm" "${comparison_object}")
+          set_tests_properties("${check}-symbols" PROPERTIES FIXTURES_REQUIRED "${check}" LABELS "native;focused"
+            FAIL_REGULAR_EXPRESSION "tower_strict_float_binary")
+        endforeach()
         # External C callers can link the four hardware conversions without a Tower runtime.
         set(width_object "${CMAKE_CURRENT_BINARY_DIR}/tower-float-width.o")
         add_test(NAME tower-driver-float-width-object COMMAND towerc

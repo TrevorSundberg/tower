@@ -1,5 +1,6 @@
 import library.testing;
 import f32_lowering;
+import scalar_comparisons;
 
 // glibc Linux x86-64 fenv_t ends with MXCSR, following the 28-byte x87 image.
 struct GnuFloatEnvironment { x87: u32[7]; mxcsr: u32; }
@@ -9,6 +10,7 @@ extern fn fegetround(): i32;
 extern fn fesetround(mode: i32): i32;
 
 var GnuUpward: i32 = 2048;
+var DenormalsAreZero: u32 = 64;
 var FlushToZero: u32 = 32768;
 var ExceptionMasks: u32 = 8064;
 var UnderflowFlag: u32 = 16;
@@ -22,7 +24,7 @@ test() {
     assert(fesetround(GnuUpward) == 0, "Set upward rounding");
     var altered: GnuFloatEnvironment;
     assert(fegetenv(&altered) == 0, "Read upward floating environment");
-    altered.mxcsr |= FlushToZero | UnderflowFlag;
+    altered.mxcsr |= FlushToZero | DenormalsAreZero | UnderflowFlag;
     altered.mxcsr &= ~ExceptionMasks;
     assert(fesetenv(&altered) == 0, "Install unmasked exceptions and flush-to-zero");
     // Get dynamic operands from the foreign environment even in an optimized test.
@@ -33,8 +35,14 @@ test() {
     var gradual = bits(u64, environment_update64(bits(f64, 2 + convert(u64, one)), 0.0, 2));
     var invalid = bits(u64, environment_update64(bits(f64, 9218868437227405313), 0.0, 0));
     var zero = bits(u64, environment_update64(-0.0, -0.0, 3));
+    var sub32 = f32_comparison_mask(bits(f32, one), -0.0);
+    var sub64 = f64_comparison_mask(bits(f64, convert(u64, one)), -0.0);
+    var nan32 = f32_comparison_mask(bits(f32, 2139095040 + one), 0.0);
+    var nan64 = f64_comparison_mask(0.0, bits(f64, 9218868437227405312 + convert(u64, one)));
     var observed: GnuFloatEnvironment;
     assert(fegetenv(&observed) == 0 && observed.mxcsr == altered.mxcsr, "Restore caller controls and sticky flags");
+    assert(sub32 == 50 && sub64 == 50, "Gradual comparisons with caller DAZ");
+    assert(nan32 == 2 && nan64 == 2, "Unordered signaling NaNs with caller exceptions unmasked");
     assert(midpoint == 1266679808 && gradual == 2, "Nearest-even conversion and subnormal division");
     assert(invalid == 9221120237041090560 && zero == 9223372036854775808, "Canonical NaN and negative zero");
 }

@@ -180719,3 +180719,98 @@ numeric initializer with the shader package imported, while 1,024 and 8,192
 elements produced a compile-time storage capture diagnostic at Sha256DigestBytes.
 The guarded UTF-8 text path worked for their test. That compiler observation
 is from Draw and remains unverified here.
+
+### Default scalar comparisons on GNU x86-64 and Wasm32
+
+The distributed compiler manager assigned `61b53c87-cbe9-4ed3-972b-0ba5b2b04518`
+against `d50355bed7ea0686f446a2bcf8e2e59f40221860`. The ordinary target
+already selected automatic lowering, but the comparison branch required explicit
+hardware mode and binary32. The same checked predicate lookup now supplies the
+enum for ordinary LLVM comparisons and the metadata spelling for constrained
+comparisons. The unit backend owns its LLVM module and reuses its existing
+MXCSR scope. The predicate for inequality is unordered-or-not-equal. The
+other five predicates are ordered. The earlier explicit modes keep their
+original target and operation coverage.
+
+**Reproduction.** Host 11 used Debian 12, LLVM 19.1.7 and the public Linux
+bootstrap `022e5350…`. A clean CMake/Ninja native build produced baseline
+driver `4289fed5…`. Recompiling the backend and linking the candidate produced
+`0b357826…`. Compile the packet's `probe.tower` (SHA-256 `7076cba4…`)
+with `towerc probe.tower --library --target TRIPLE --jobs 1 --optimized-ir probe.ll -o probe.o`.
+Inspect `llvm-objdump -dr probe.o` and `llvm-nm -u probe.o`. Each of the
+12 exports accepts two float parameters. For `x86_64-unknown-linux-gnu`
+each emits one constrained quiet comparison, one MXCSR save, two loads and a
+scalar `ucomiss` or `ucomisd`. For `wasm32-unknown-unknown`, each emits one
+of `eq/ne/lt/le/gt/ge` at the respective width. Both ordinary objects have
+zero undefined symbols. Omitting the option and spelling `--float-lowering auto`
+produced identical objects and optimized IR on each target. The baseline
+and explicit strict controls each called the integer helper twelve times.
+The explicit GNU hardware control emitted six binary32 comparisons and kept
+the six binary64 calls. The other two accepted GNU triples and Wasm32 WASI
+selected hardware. Win64, GNU AArch64 and Wasm64 kept the helper.
+
+**Results.** A separately compiled Tower caller (`corpus.tower`, SHA-256
+`8bb63272…`) passed runtime operands across the object boundary. All 256
+ordered pairs at each width matched their integer rank masks on native and
+Node 24.22.3 Wasm. The corpus contains both zeros, finite values, least and
+largest subnormals, normal boundaries, both infinities, quiet and signaling NaNs.
+The strict Wasm runtime declares a trap import. The runner throws if called.
+The candidate module instantiates with zero imports. The glibc foreign caller
+installed upward rounding, DAZ, FTZ, unmasked exceptions and a sticky flag.
+Both least subnormals compared greater than negative zero and signaling NaNs
+produced only the inequality bit. The caller read back its exact MXCSR.
+This exercises the GNU target's environment handling and Wasm's scalar numeric
+behavior separately. Staging and the integer reference still use the same code.
+A staged subnormal/NaN fixture reproduced byte-identical Foundation and
+bytecode across the two compilers. Source and package execution both printed
+true, true, false. Both temporal profiles kept their previous diagnostic
+for this fixture's strict helper call. Native affected-test receipts hash
+compiler bytes, target, lowering mode and inputs. External object caches
+must distinguish the compiler, target, execution profile and lowering mode.
+
+**Measurements.** Host 11, Xeon E5-2676 v3, 12 cores/24 threads, 11.52-CPU
+quota. One process at a time held the host timing lock and ran on logical
+CPU 8. That CPU and sibling 20 were idle in the preflight sample. The two
+versions used identical corpus objects. Each fresh process warmed up once,
+then checked 640,000 pairs (7,680,000 exported calls). Five interleaved
+samples per cell gave these medians. Process measurements include loading
+Python/ctypes or Node. The timed loop includes the rank check and, for Wasm,
+any engine tiering during the loop.
+
+| Target | Loop ms before → after | Process wall/user/system seconds before → after | Process peak KiB before → after | Object bytes before → after |
+| --- | --- | --- | --- | --- |
+| GNU x86-64 | 289.57 → 193.34 | 0.30/0.30/0.00 → 0.20/0.20/0.00 | 9040 → 9048 | 2432 → 1328 |
+| Wasm32 | 279.63 → 32.69 | 0.32/0.31/0.00 → 0.07/0.06/0.00 | 50996 → 51768 | 878 → 563 |
+
+For the 12 exports, warm-file, single-worker compiler process medians
+(wall/user/system seconds and peak KiB) were 0.38/0.35/0.03, 89144 before
+and 0.38/0.34/0.03, 89900 after on GNU. Wasm32 measured 0.38/0.35/0.02,
+87084 and 0.37/0.34/0.03, 87312. A three-unit native compile/link/run
+control across three samples printed 256 every time. Median compile/link
+wall time and peak KiB moved from 1.60 and 97828 to 1.61 and 97128. The
+fixture allocates its fixed-size corpus on the stack. Allocation counts and
+application-level rendering performance were unmeasured.
+
+**Validation and limits.** Fourteen focused CTest registrations passed,
+including ordinary object symbol checks at both widths/targets. Standalone
+interpreted tests passed. The 223-definition backend unit was rebuilt under
+LLVM ASan and TSan. Each instrumented driver reproduced both target objects
+at four workers. Three repeated four-worker, three-unit native compiles per
+driver ran the checked result. The maps identify `runtime-allocate.o` and
+`tower_work_host.o` in the compiler memory archive, and instrumentation sites
+in `tower.fn.backend_expression`. A separate LLVM bounds-checking build also
+ran the three-unit result. Tower source-level UBSan coverage is unavailable.
+Initial setup needed the extracted SDK's Linux CRT files for the bootstrap
+linker. The native test command rejected an explicit sysroot, the corpus
+initially used a reserved identifier, the package reader required the
+`.towerbc` suffix, and test modules needed a direct import of the f32 fixture.
+The packet retains these diagnostics and the final passing runs.
+
+Both widths of add, divide and conversion from u32 were already automatic.
+Rendering tip `e68f93bb1797770b5dd7564858a183fe402e6185` adds multiply and
+subtract for both widths in its own arithmetic dispatch. It has a separate
+SDK and qualification. Remaining automatic conversion work includes conversions
+between floating widths (including same-width NaN canonicalization), other
+integer-to-float inputs, and checked float-to-integer results. Decimal output
+still uses the Tower formatter. Fixed vectors and additional native targets
+need their own qualification. [Numeric contract](floating-point.md#native-scalar-lowering)
