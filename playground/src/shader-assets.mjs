@@ -149,7 +149,7 @@ export function compileShaderAssets(backend, project, requests = shaderRequests(
         const input = byPath.get(spec.source);
         const {deviceEntry} = spec;
         backend.configureModules({entry:input.path});
-        const computeDeclaration = spec.stage === 'compute' && spec.symbol;
+        const computeDeclaration = spec.indexedStorage && spec.symbol;
         const identity = computeDeclaration ? 'compute declaration ' + spec.symbol : spec.stage + ' ' + (spec.symbol ?? spec.entry) + ' → ' + path + '/' + deviceEntry;
         let result;
         try { result = computeDeclaration ? backend.compileComputeSymbol(input.text, spec) : backend.compileShader(input.text, spec); }
