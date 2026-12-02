@@ -80,7 +80,7 @@ journal for the vector direction and validation/publication receipts.
 
 The development driver built from this source defaults to `--float-lowering auto`.
 The [Linux x64 development compiler and probes](../distributions/tower-linux-x64-08668176.tar.gz)
-reproduce this behavior on both targets. Extract the archive, enter
+reproduce the addition, division and unsigned conversion rows below on both targets. Extract the archive, enter
 `tower-linux-x64` and run `sha256sum -c SHA256SUMS`. To inspect the
 default output for `(a + b) / convert(f32, span)` and its `f64` equivalent:
 
@@ -93,16 +93,16 @@ LLVM 19.1 on the Linux host. The archive SHA-256 is
 `6d8efcaed3cca7c36da236fb21643800110f06fd88ed17402c685556af79adbe`.
 
 For native objects, executables, LLVM output and native test executables,
-it selects these operations independently of the compiler host.
+the current source selects these operations independently of the compiler host.
 
 | Ordinary Tower operation | x86-64 Linux GNU | Wasm32 |
 | --- | --- | --- |
 | `f32` or `f64` addition and division | Constrained LLVM add or divide, followed by a canonical quiet NaN on an unordered result | LLVM add or divide with the same NaN selection |
+| Integer-to-float conversions from types other than `u32` whose entire range fits the destination significand | LLVM signed or unsigned conversion | LLVM signed or unsigned conversion |
 | `convert(f32, u32)` and `convert(f64, u32)` | Constrained unsigned conversion | LLVM unsigned conversion |
-| Other integer-to-float conversions where the entire source type fits the destination significand | LLVM signed or unsigned conversion | LLVM signed or unsigned conversion |
 | Other scalar operations | Existing reference lowering | Existing reference lowering |
 
-The exact conversions include all 8- and 16-bit integers to either float
+The exact conversions added since the archived compiler include all 8- and 16-bit integers to either float
 width, `i32` to `f64`, and 32-bit `usize` to `f64`. They produce the same
 bits under every rounding mode. Signed `i32` to `f32` and 64-bit integers
 to either float width use the integer reference.
