@@ -1,0 +1,13 @@
+import tower;
+import .linked_words;
+import library.graphics.gpu;
+import library.graphics.word_grid;
+import library.graphics.shader_code;
+import selected_provider as provider;
+
+fn linked_shader(commands: GpuFrame*, layout: IndexedWordStorage): GpuShader* {
+    var size: usize = 0;
+    var data = linked_words_bytes(&size);
+    var code: BrowserWgslCode = {data: data, size: size};
+    return provider.browser_compute_module(commands, code);
+}

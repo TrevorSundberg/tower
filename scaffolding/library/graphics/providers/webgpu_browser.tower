@@ -1,6 +1,7 @@
 import tower;
 import .gpu;
 import .gpu_readback;
+import .shader_code;
 
 // The browser retains the WebIDL objects through queue completion. These
 // opaque handles belong to one run and must never be dereferenced by Tower.
@@ -31,6 +32,7 @@ extern fn browser_frame_error(message: u8*): void;
 extern fn browser_expect_bytes(buffer: GpuBuffer*, offset: u64, contents: void*, size: usize): void;
 extern fn browser_report_vertex_count(buffer: GpuBuffer*, offset: u64): void;
 extern fn browser_device(): BrowserDevice*;
+extern fn webgpu_device_shader_module(device: BrowserDevice*, code: u8*, size: usize): GpuShader*;
 extern fn browser_shader_asset(asset: u8*): GpuShader*;
 extern fn browser_surface(device: BrowserDevice*, width: u32, height: u32, format: u32, usage: u32): BrowserTexture*;
 extern fn browser_capture(): void;
@@ -89,6 +91,12 @@ export fn gpu_begin_frame(width: u32, height: u32, format: u32): GpuFrame* {
         format: format, width: width, height: height};
     return browser_attach_frame(frame, frame.encoder);
 }
+// WebIDL consumes this immutable UTF-8 range during module creation.
+fn browser_compute_module(frame: GpuFrame*, code: BrowserWgslCode): GpuShader* {
+    if code.data == null || code.size == 0 || code.size > ~bits(usize, code.data) { return null; }
+    return webgpu_device_shader_module(browser_frame(frame).device, code.data, code.size);
+}
+
 export fn gpu_shader(frame: GpuFrame*, asset: u8*): GpuShader* { browser_frame(frame); return browser_shader_asset(asset); }
 export fn gpu_buffer(frame: GpuFrame*, usage: u32, size: usize, initial: void*): GpuBuffer* {
     var buffer = webgpu_device_buffer(browser_frame(frame).device, usage, size, initial != null);
@@ -158,8 +166,6 @@ fn browser_submit(f: BrowserFrame*): void {
     browser_capture();
     free(f);
 }
-
-extern fn webgpu_device_shader_module(device: BrowserDevice*, data: u8*, size: usize): GpuShader*;
 
 export fn browser_frame_shader_module(handle: GpuFrame*, data: u8*, size: usize): GpuShader* {
     return webgpu_device_shader_module(browser_frame(handle).device, data, size);

@@ -1,0 +1,4 @@
+import tower;
+import .webgpu.vulkan_runner;
+
+export fn run_guarded_compute(): i32 { return validate_compute_asset(null); }

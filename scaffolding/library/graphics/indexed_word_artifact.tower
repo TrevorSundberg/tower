@@ -1,0 +1,9 @@
+import tower;
+import word_grid;
+
+struct IndexedWordArtifact { group: u32; binding: u32; bytes: function(u8*, usize*); }
+
+fn indexed_word_artifact(layout: IndexedWordStorage, bytes: function(u8*, usize*)): IndexedWordArtifact {
+    return {group: layout.group, binding: layout.binding, bytes: bytes};
+}
+extern fn tower_indexed_word_artifact_v1(request: IndexedWordArtifact*): void;

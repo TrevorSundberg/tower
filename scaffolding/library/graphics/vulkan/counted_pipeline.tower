@@ -42,6 +42,7 @@ struct CountedPipelines {
     set: VkDescriptorSetHandle*;
     compute: VkPipelineHandle*;
     raster: VkPipelineHandle*;
+    empty_layout: VkDescriptorSetLayoutHandle*;
 }
 
 fn counted_destroy_pipelines(device: VkDeviceHandle*, p: CountedPipelines*): void {
@@ -50,6 +51,7 @@ fn counted_destroy_pipelines(device: VkDeviceHandle*, p: CountedPipelines*): voi
     vkDestroyDescriptorPool(device, p.pool, null);
     vkDestroyPipelineLayout(device, p.layout, null);
     vkDestroyDescriptorSetLayout(device, p.bindings, null);
+    if p.empty_layout != null { vkDestroyDescriptorSetLayout(device, p.empty_layout, null); }
 }
 
 fn checked_shader_file(create_shader: decltype(vk_create_shader_module), device: VkDeviceHandle*, path: u8*, size: usize, wanted: u8*, out: VkShaderModuleHandle**): bool {
@@ -103,23 +105,18 @@ fn counted_buffer_layout(device: VkDeviceHandle*, p: CountedPipelines*, group: u
     var info: VkPipelineLayoutCreateInfo = { sType: VkPipelineLayoutTag, setLayoutCount: 1, pSetLayouts: &p.bindings,
         pushConstantRangeCount: 1, pPushConstantRanges: &push, ..default };
     if !push_count { info.pushConstantRangeCount = 0; info.pPushConstantRanges = null; }
-    // All unused lower sets have the same empty layout. Vulkan consumes this
-    // array at creation. Only the populated layout is needed for allocation.
-    var empty: VkDescriptorSetLayoutHandle* = null;
+    // Lower sets share one layout. Keep that handle with the pipeline owner.
     var sets: VkDescriptorSetLayoutHandle** = null;
-    defer {
-        if sets != null { free(sets); }
-        if empty != null { vkDestroyDescriptorSetLayout(device, empty, null); }
-    }
+    defer { if sets != null { free(sets); } }
     if group != 0 {
         info.setLayoutCount = group + 1;
         sets = alloc(VkDescriptorSetLayoutHandle*, convert(usize, info.setLayoutCount));
         if sets == null { return vk_failure("allocate Vulkan pipeline set layouts"); }
         var empty_info: VkDescriptorSetLayoutCreateInfo = {sType: VkSetLayoutTag, ..default};
-        if !vk_ok("vkCreateDescriptorSetLayout (empty)", vkCreateDescriptorSetLayout(device, &empty_info, null, &empty)) {
-            empty = null; return false;
+        if !vk_ok("vkCreateDescriptorSetLayout (empty)", vkCreateDescriptorSetLayout(device, &empty_info, null, &p.empty_layout)) {
+            p.empty_layout = null; return false;
         }
-        for (var i: u32 = 0; i < group; i++) { sets[i] = empty; }
+        for (var i: u32 = 0; i < group; i++) { sets[i] = p.empty_layout; }
         sets[group] = p.bindings;
         info.pSetLayouts = sets;
     }
