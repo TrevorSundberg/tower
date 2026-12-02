@@ -180787,3 +180787,74 @@ incorrect Wasm MIME each produced the expected assertion and exit 1 in all
 three source versions. The final fixture manifest and all asset digests were
 checked again. This changes the Node/Chromium verifier only. Native sanitizer
 coverage and other Jenkins stages belong to their respective assignments.
+
+### Editor launches in the two-spec browser release selection
+
+On December 2, 2026 the Tower distributed compiler manager assigned host 4 job
+`4a3becd2-e977-4cfb-8b49-891201bdb74a`. The acceptance check was a shorter
+ordinary two-worker run of the playground and interaction specs that still
+rejects an incorrect UI result. The supplier's JSON and ledger agree on all
+36 selected registrations, with 98.073 summed seconds for playground and
+66.666 for interaction. Those durations come from a larger concurrent queue.
+
+Published main `c42c6cf4` had playground blob `4dfa23e1`. The control commit
+`0a4a2c5c` carries just PR 40's accepted playground blob `c86c040b`. Its
+interaction blob `5ca83680` was already identical on main and PR 40. Both
+profiles still wait for the 11.5-second deadline fixture, cancel the second
+marked request and supersede the third on its warm worker. All measurement
+arms use the same worker-release behavior.
+
+Each profile now opens 14 test contexts in place of 18. The edited shared-prefix
+lesson uses the existing foreach tree session. Empty-literal and conflict
+navigation share the inline diagnostic session, whose real ForEach ZIP checks
+both the proposed filename and the archived invalid source. The dedicated
+reload test still checks the selected file and latest edit in IndexedDB,
+CodeMirror and the exported ZIP, switches to Foundation, restores the example
+and reloads. Legacy migration now seeds the old storage before first navigation.
+The quiet-period test uses its visible semicolon error to check clearing while
+the real execution replies are held and after release. A manual compile of
+functions.tower supplies both the Wasm download assertion and the warm run for
+the pipeline timing display. Each of the four former standalone cases maps to a
+named step on both profiles. Worker hooks, clock control, infinite-loop
+cancellation, stale replies and persistence retain test-owned contexts.
+
+The Wasm lookahead fixture already checks the two shared-prefix alternatives
+and the rejected shift/reduce revision. The parse-reuse fixture compares
+retained and fresh parser records, including zero grammar builds on a value edit.
+The LLVM recursion fixture specifies the same 720/721 output, and the project
+archive service fixture round-trips Unicode file contents. One manual compile
+and one ForEach save now supply their respective UI assertions. The browser
+still checks rendered Unicode ranges, gutter geometry, editor focus, screenshots,
+the live download link and actual reloads on desktop and Pixel 7.
+
+All timed commands used `node node_modules/@playwright/test/cli.js test
+playground.spec.mjs interaction.spec.mjs --workers=2 --retries=0 --reporter=list,json`
+with separate artifact directories. Each verified the retained site's 188 file
+hashes before starting its own loopback server under both host timing locks.
+Site commit `2fd4775c` identifies the complete tree, with UI and compiler
+built from `01a73896`. Node 24.22.3, Playwright 1.65.1, Chromium headless
+shell 159.0.8154.6, and the warm installed tools and file cache were shared.
+Host 4 ran Linux on an i7-11700KF with eight cores and 16 threads, affinity
+0–15, a 7.68-CPU quota and an 80,060,874,752-byte cgroup memory limit.
+
+| Revision and order | Passed | Wall s | Sampled family CPU s | Peak summed RSS KiB |
+| --- | ---: | ---: | ---: | ---: |
+| baseline `0a4a2c5c` | 36 | 96.89 | 333.57 | 3,752,968 |
+| candidate `3b4965d6` | 28 | 80.80 | 277.14 | 3,638,028 |
+| final `89b755c9` | 28 | 77.16 | 265.58 | 3,579,716 |
+| control-repeat `0a4a2c5c` | 36 | 98.79 | 350.78 | 3,610,760 |
+
+The final test source saved 19.73 s (20.4%) against the first control and
+21.63 s (21.9%) against its repeat. The first candidate also passed before
+restoring the original LLVM completion wait and the post-release error check.
+
+The family observer samples descendants every 500 ms. Short-lived processes
+can escape CPU accounting and summed RSS can include shared pages more than
+once. The archive also retains GNU time and cgroup counters. A separate
+one-case control changed the filename written to the real LLVM download link
+to `wrong-program.wasm`. The merged download step reported the wrong value
+and exited 1. Both normal profiles passed with `functions-wasm.wasm`. The
+archive contains the fault patch, first failure trace, per-case results,
+case-to-step mapping, tool hashes, site inventory and reproduction commands.
+These timings cover the two selected specs. Native sanitizers do not exercise
+this Playwright change.
