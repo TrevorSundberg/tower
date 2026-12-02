@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {setImmediate} from 'node:timers/promises';
-import {openGraphics} from '../src/graphics-imports.mjs';
+import {openBorrowedGraphics, openGraphics} from '../src/graphics-imports.mjs';
 import {foreignArgument} from '../src/foreign.mjs';
 
 for (const width of [4, 8]) {
@@ -83,3 +83,51 @@ for (const width of [4, 8]) {
     assert.throws(() => api.webgpu_render_layout.wasm(active, 0), /expired WebGPU handle/);
   });
 }
+
+test('cancelling a shared-device session drains its submit and leaves the caller scope and objects live', async t => {
+  let complete;
+  const completion = new Promise(resolve => { complete = resolve; });
+  let waits = 0, retired = 0;
+  class GPUBuffer {
+    destroy() { assert.fail('destroyed the caller buffer'); }
+  }
+  class GPUDevice {
+    lost = new Promise(() => {});
+    queue = {
+      submit:commands => assert.deepEqual(commands, ['recorded']),
+      onSubmittedWorkDone() { waits++; return completion; },
+    };
+    createCommandEncoder() { return {finish:() => 'recorded'}; }
+    createBuffer() { return {destroy() { retired++; }}; }
+    destroy() { assert.fail('destroyed the caller device'); }
+    pushErrorScope() { assert.fail('opened a shared session scope'); }
+    popErrorScope() { assert.fail('popped the caller scope'); }
+  }
+  for (const type of [GPUDevice,GPUBuffer]) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis,type.name);
+    Object.defineProperty(globalThis,type.name,{value:type,configurable:true});
+    t.after(() => {
+      if (previous) Object.defineProperty(globalThis,type.name,previous);
+      else delete globalThis[type.name];
+    });
+  }
+  const session = await openBorrowedGraphics(new GPUDevice());
+  const buffer = new GPUBuffer(), handle = session.borrow(buffer);
+  const api = session.imports;
+  const dev = api.browser_device.wasm(), queue = api.webgpu_device_queue.wasm(dev);
+  // Borrowing is for binding. A borrowed buffer cannot reach staging cleanup.
+  assert.throws(() => api.browser_report_vertex_count.wasm(handle,0), /expired WebGPU handle/);
+  const enc = api.webgpu_device_encoder.wasm(dev);
+  api.webgpu_device_buffer.wasm(dev,4,16,false);
+  api.webgpu_queue_submit.wasm(queue,api.webgpu_encoder_finish.wasm(enc));
+  // Failure before capture. No later queue wait should include other submits.
+  const finish = session.finish(false);
+  assert.throws(() => session.borrow(buffer), /closed/);
+  assert.throws(() => api.browser_device.wasm(), /closed/);
+  await setImmediate();
+  assert.equal(retired,0);
+  complete();
+  await finish;
+  assert.equal(retired,1);
+  assert.equal(waits,1);
+});

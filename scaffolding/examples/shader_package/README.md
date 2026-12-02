@@ -312,3 +312,50 @@ Run the portable manifest regression from the checkout.
 "$TC" --test scaffolding/library/graphics/shader_package_test.tower \
   --foundation scaffolding/foundation.tower --jobs 1 --test-details
 ```
+
+## Use a caller-owned WebGPU device and bindings
+
+A WebIDL application in the same browser realm can open a resident session
+on its existing device with
+`await openBorrowedGraphics(device, compiledShaders = [])` from
+`graphics-imports.mjs`. Omit the second argument for Tower resident shader
+bytes. The session uses `device.queue`. Pass its ordinary `imports` to the
+Tower guest as for `openGraphics`.
+
+```js
+const session = await openBorrowedGraphics(device);
+const uniformHandle = session.borrow(uniformBuffer);
+const lutHandle = session.borrow(lutView);
+const samplerHandle = session.borrow(linearSampler);
+```
+
+`borrow(resource)` takes an existing GPUBuffer, GPUTextureView or GPUSampler
+and returns a numeric guest handle. Register each resource once. Pass the
+handles as arguments to the Tower guest. For a compiled wasm32 guest the
+arguments are Numbers. For a wasm64 pointer use BigInt. The
+[HDR fixture](../../tests/webgpu/borrowed_hdr.tower) accepts
+`hdr_draw(uniform: GpuBuffer*, lut: BrowserView*, filtering: BrowserSampler*)`.
+It chooses the shader bytes, looks up group zero on its accepted pipeline,
+builds a typed BrowserGroupEntry array and binds it on the same render pass.
+The browser resolves those handles only in the entries array. Ordinary
+readback buffers belong to the frame. Filtering and address modes come from
+the supplied sampler object.
+
+The caller owns the device, texture backing the view, buffer and sampler.
+Keep them valid through the submissions that use them. Binding through WebGPU
+validates device and layout compatibility. Reuse the handles across frames in
+one session. `finish(success)` immediately closes the session to new guest
+calls and invalidates its handles. Await its promise on every exit, including
+`finish(false)` after a trap or cancellation. It drains the queue completion
+captured at each Tower submit, releases the session's frame resources and
+leaves the caller's objects available.
+
+The caller manages the shared device's validation, internal and out-of-memory
+scopes. To attribute a recording error, push a scope, invoke the synchronous
+guest draw and pop the scope in a `finally` block on the same JavaScript turn.
+Await the returned diagnostic before accepting that frame. A borrowed session
+opens no session-wide scopes. Resident shader creation uses a nested scope
+pushed and popped during the module creation call. Poll the pipeline request
+for its result. Device loss, drain failures and failed staging comparisons
+propagate from `finish`. The existing `openGraphics(compiledShaders)` entry
+continues to acquire, scope and destroy its own device.
