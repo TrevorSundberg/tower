@@ -23,6 +23,11 @@ export function observePresentation() {
           (window.shaderCalls ??= {})[data.backend ?? 'graphics'] = [data.observedModules, data.observedSubmits];
         }
         const bitmap = data.graphicsFrame?.bitmap ?? data.bitmap;
+        if (bitmap && data.importTrace && window.captureImportPixels) {
+          const ctx = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d');
+          ctx.drawImage(bitmap, 0, 0);
+          (window.importPixels ??= {})[data.backend] = Array.from(ctx.getImageData(0, 0, bitmap.width, bitmap.height).data);
+        }
         if (bitmap && data.observedAdapter) devices.set(bitmap, data.observedAdapter);
       });
     }

@@ -1397,7 +1397,7 @@ async function start() {
       saved.stdin ??= stdin; saved.runtime ??= runtime; saved.temporalInput ??= temporalInput;
       const renamed = id === 'example:base64' && saved.name === 'Base64' && name === 'Temporal Base64';
       if (renamed) saved.name = name;
-      if (await refreshStockSources(saved,files) || renamed) {
+      if (await refreshStockSources(saved,files,example.shaderPackage) || renamed) {
         try { await storage.save(saved); }
         catch (error) { $('project-storage').textContent = 'Not saved: ' + error.message; }
       }

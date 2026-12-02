@@ -28,6 +28,8 @@ export async function projectShaderCompiler({compiler, files, builtins, entry, l
 export function shaderRequests(files, descriptor) {
   if (descriptor?.imports || descriptor?.profile === 'webidl-graphics-imports-v1') {
     if (descriptor.profile !== 'webidl-graphics-imports-v1') throw Error('Unsupported graphics import profile');
+    if (descriptor.importAbi !== undefined && descriptor.importAbi !== 'copy-bytes')
+      throw Error('Unsupported graphics import ABI');
     if (descriptor.target && JSON.stringify(descriptor.target) !== JSON.stringify(shaderTarget))
       throw Error('Graphics imports require the browser WebGPU WGSL target');
     if (!Array.isArray(descriptor.imports) || !descriptor.imports.length) throw Error('Missing graphics imports');
@@ -98,6 +100,8 @@ export async function resolveShaderAssets(project, backend) {
       modules.push(output);
     }
   }
+  if (project.shaderPackage?.importAbi === 'copy-bytes')
+    for (const module of modules) module.copyBytes = true;
   return modules;
 }
 
