@@ -188656,3 +188656,98 @@ The deployed-format stock package contained the checked-in provider (`ad9a3fbb6a
 **Warm Execute.** Host 2's Intel Core Ultra 9 285K had 24 logical CPUs and an 11.52-CPU quota. The idle-host locks covered one browser process tree at a time on CPUs 0–7. The timing control packaged the two PR 110 provider/host files against the same reconciled compiler and stock app. It had its own regenerated cache receipts. Eight fresh-browser blocks in ABBA/BAAB order each checked all three 8,192-byte backend frames and one completion before four warm clicks. Every warm click checked the displayed pixels. The median across 16 warm clicks per arm was 429.23 ms for the PR 110 files and 457.50 ms for the combined files, a 28.27 ms increase (6.6%). The four block medians were 443.79/421.07/444.57/425.50 and 486.38/438.58/457.04/457.50 ms respectively. Median whole-block wall/CPU/max RSS were 5.745 s/2.555 s/167,724 KiB and 6.245 s/2.655 s/172,330 KiB. Both arms recorded zero stock shader recompiles. These timings include guest compilation and browser presentation. They do not isolate a GPU operation. The comparison preceded the final main reconciliation, which left the worker bundles, installed provider, stock receipt and compiled assets byte-identical. Only saved script timing fields and their manifest digest changed between the two package builds.
 
 **Package identity.** The final local deployment manifest was `46e0aabc089f7082ab6d26b249aca5ef5babb10cea56267e193a0c32de81ad42`. A locally normalized archive of the checked distribution was 97,360,853 bytes, SHA-256 `e72b436433837ad99756ab0817e7a592e7f8720c84764c081775d97f941e824d`. The Jenkins publishing job supplies its own revision-bound archive receipt. The last observed live receipt during qualification identified `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90`, archive `93b341039b3f701c9e3acb82ffd7f37b17d5b8277ddc7fd8f5b05696e74731d2`. The assignment packet retains the normalized archive recipe, byte comparisons, host measurements, public gate and hosted receipt. [Published build receipt](https://tower-lang.org/kinmen-build.json)
+
+### Mixed resource groups on linear and sRGB WebGPU attachments
+
+Host 12 tested the actual composition for rendering assignment
+`e5317876-5ab6-4d2e-a77a-7f08fd9fd595`. Tower
+`cc9b4ca84b3ebbfc1bf4a11ee7af8d9b683f0a50` has PR 21
+`39154ff4ed79739aac4f3fe0e5e322470c812c2c` and PR 23
+`0811556cc50d063b5a80d04efbdf19fdfd975b97` as parents. Both PRs were
+open against `d50355bed7ea0686f446a2bcf8e2e59f40221860` before the run.
+The assigned archive manifests verified 199 color and 172 mixed files.
+Their SHA-256 digests were
+`d0e98d689d0f539a5461e39713b2e0770be722222f8c07ef7bf6fc121c3725a1`
+and `3ce6ae817f09530bdcdc81eea66c744ed004737b68321a03b958a0001e1b229f`.
+Both Git bundles verified against the common parent.
+
+The original PR 23 guest, bridge and shaders reproduced both retained
+32-byte linear packets on the assigned RTX 4070 Ti. The isolated mixed
+resource fixture still uses the archived fullscreen vertex and WebIDL
+fragment. The format selector affects the attachment and resident pipeline.
+The uploaded volume remains linear RGBA8. The CPU oracle applies the PR 21
+f64 transfer function to PR 23's independent row-major packets, swizzling
+only BGRA storage and observing logical RGBA at the opaque canvas.
+
+The first hardware run failed exact sRGB agreement for both uniforms. At
+(1,1) the linear blue byte is 89. The reference gives 159.48056185232423
+before quantization and 159 after rounding. The device stored 160 and the
+composited canvas displayed 160. The error shifts from byte offset 22 in
+RGBA storage to 20 in BGRA storage. Both screenshots place it at offset 22.
+The first run also reproduced the zero targets and the validation naming
+the missing sampler at binding 806. This result preserves the original
+fixture, the transfer function and the exact-byte acceptance criterion.
+
+**Repeated device observation.** Chromium 159.0.8154.6 selected the
+nonfallback NVIDIA GeForce RTX 4070 Ti (0x2782), Vulkan driver 595.99.02.
+Two independent browser launches with the final Tower byte comparator
+returned status 1. All corresponding raw frames and screenshots were
+byte-identical across launches. Linear RGBA matched 64/64 stored and
+64/64 visible bytes across both uniforms. Each sRGB format matched 62/64
+in each comparison. All alpha bytes were 255 on the positive draws.
+The sRGB screenshots agreed with each other for each uniform.
+
+| Attachment | Canvas copy destination | First raw frame SHA-256 | Edited raw frame SHA-256 |
+| --- | --- | --- | --- |
+| rgba8unorm | rgba8unorm | `1b91735e47a36838988da0159313ecf5c63bc74bc0ad8fabdbf5b3da56d3edb8` | `b8e39c7d9ccff8d493c2e593871caa0bf3a6f4bfe3d541110d7f025ae9051271` |
+| rgba8unorm-srgb | rgba8unorm | `17986fe2eb4a47c59cd0e08fddf1db656f969700ca9b884ef93dd4e2dd4383bc` | `891e4814d53d398fcc3f234fe708693e7cac29be176c0bd6334c7807c039cb1f` |
+| bgra8unorm-srgb | bgra8unorm | `608a9f480578ca529fd5224011ed643614cbb3e9dda63ed7807bfd5c1985c66e` | `bf49acdc4a20d5f99f1a8d3ba0f347521d20f65ac1261867b721ee5e13358960` |
+
+Each positive trace links the actual device, descriptors, 2×2×2 linear
+volume upload, texture view, nearest-repeat sampler, uniform range and
+group-0 entries to the accepted pipeline. Both passes bound that pipeline.
+The intervening Uint replacement targeting the selected Float attachment
+failed. The render pass used the requested view and copied to the actual
+opaque canvas texture. The queue received one draw and one independent
+staging copy per frame. The first queue notification was held through
+the second submit. Both uniforms and both volumes were destroyed after
+their respective notifications. The fresh-device controls on all three
+formats omitted 806. Dawn identified two entries where three were required.
+The independently submitted copy returned 32 zero bytes each time.
+
+**Checks and cost.** Node 24.22.3 passed four focused resident-handle and
+shader-grid checks. The checked Linux x64 bootstrap, LLVM 19 and one build
+job produced guest `c54192d8b7dc770496b068602db26387ff24ab59d78823c1c2e8d0b15d755b54`
+and CPU reference `3167eb6454a9f42720948e038b441d9f5c38339e4608cee7b72d42763ed53bc1`.
+An intermediate build diagnosed a reserved name in the comparator.
+The final run used an independent Wasm instance for the Tower reference.
+It compared every mapped and decoded screenshot byte in Tower and returned
+a mismatch bit for each differing byte. The two shader digests matched PR
+23's entries above. The evidence includes the compiler diagnostic, exact
+commands, unmodified frames, PNGs, receiver traces and both exit codes.
+[Build and observation commands](../scaffolding/tests/webgpu/README.md)
+
+After the linear pixel check, the retained PR 23 guest and bridge and the
+composed guest and bridge ran identical linear inputs with one live page
+and device at a time on the same idle Ryzen 5 5600X (6 cores, 12 threads)
+and GPU under the host timing lock. After one warmup each, six alternating
+samples per arm all passed. Median request through second mapping was
+17.4 ms (17.0–17.9) for PR 23 and 17.3 ms (17.0–17.8) for the composition.
+Median renderer task CPU was 31.07 and 30.70 ms. Median sampled peak
+browser-tree RSS was 601,366 and 602,848 KiB, including shared pages.
+Guest memory was 4,259,840 bytes in both arms. These serial fixture
+measurements include browser scheduling and independent copies. The sRGB
+pixel failure precludes accepting sRGB timings. Source-level ASan/UBSan
+and TSan coverage for Chromium's WebGPU/Wasm boundary is unavailable.
+
+At the pre-publication check, the original PRs remained open with Jenkins
+failures at PR builds 38 (PR 21) and 41 (PR 23). The rendering manager's
+exact-byte acceptance check fails on this device. The traces establish the
+byte difference at the attachment before presentation. They do not identify
+the internal driver conversion or establish behavior on another device.
+
+### Direct-main review of the mixed WebGPU fixture from PR 46
+
+Rendering reviewed the original PR head `e1d522c5fc9b5adfcc8102cd92dccad4809e4d36` against main `41c68f74f7486951f1bec633c848919f56f50960`. The earlier PR 23 resource implementation is present through `0edbbb285e`. The five remaining fixture files are byte-identical to the worker’s measured revision. No production source or package changed in this integration.
+
+The reviewer verified archive SHA-256 `31882111046423d081151073d65bf8369db58fc4471e73764792c40b6355fa01` and ran its `bash check-observation.sh`. It checked both retained Chromium runs from the RTX 4070 Ti, driver 595.99.02. The linear attachment matched all 64 stored bytes. Both sRGB formats matched 62 of 64 bytes, and the two differing bytes stored blue 160 where the ideal CPU conversion predicted 159. The observer retains its nonzero exit for that comparison. The later direct WebGPU and float attachment controls are in `scaffolding/tests/webgpu/srgb_attachment.md`. These checks replay worker evidence. No additional hardware timing was taken.

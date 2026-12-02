@@ -1,5 +1,6 @@
 import tower;
 import library.testing;
+import mixed_packet;
 import library.graphics.gpu;
 import library.graphics.providers.webgpu_browser as browser;
 import library.graphics.graphics_shader_input;
@@ -27,7 +28,9 @@ export fn mixed_reserve(is_vertex: bool, size: usize): u8* {
         stage: is_vertex ? WordShaderStage.Vertex : WordShaderStage.Fragment, device_entry: "main", ..default};
     return stage.data;
 }
-fn begin(): GpuFrame* { return gpu_begin_frame(edge * edge, edge, GpuRgba8Unorm); }
+var target_format: u32 = GpuRgba8Unorm;
+export fn mixed_target(format: u32): void { target_format = format; }
+fn begin(): GpuFrame* { return gpu_begin_frame(edge * edge, edge, target_format); }
 
 export fn mixed_request(): void {
     frame = begin();
@@ -71,18 +74,4 @@ export fn mixed_draw(edited: bool, omit_sampler: bool): void {
 
 export fn mixed_close(): void { browser_dispose_pipeline_slot(&slot); }
 
-// Independent row-major CPU packet. The sample order on the target is
-// 0,1,4,5 / 2,3,6,7. Add the uniform bias (11,23,37), then change red alone.
-var stock_packet: u8[32] = {
-    16,40,68,255, 23,68,44,255, 45,79,39,255, 12,61,97,255,
-    39,26,81,255, 72,32,89,255, 54,47,53,255, 21,86,64,255
-};
-var packet: decltype(stock_packet);
-export fn mixed_expected(edited: bool): u8* {
-    // Keep the two outputs independent across repeated checks.
-    for (var i: usize = 0; i < sizeof(decltype(stock_packet)); i++) {
-        packet[i] = stock_packet[i];
-        if edited && i % 4 == 0 { packet[i] += 30; }
-    }
-    return &packet[0];
-}
+export fn mixed_expected(edited: bool): u8* { return mixed_linear_packet(edited); }
