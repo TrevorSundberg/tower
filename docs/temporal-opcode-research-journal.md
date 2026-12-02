@@ -193597,3 +193597,30 @@ Draw received the checked interface and probe matrix under peer receipt `d425aa6
 ### Checked raw-history mask on host 10
 
 Assignment `3b88a178-8da4-5f63-a57f-751ea318cf17` starts at main `067b3f784a2e792d1de449c0676bd9d394539d1b`, which already contains PR 119. The rendering manager supplied its successor distribution and journal at `6db1a5f59baa139d23db35ce4624f5aa50a58c9a`. The worker verified both inner SHA-256 lists and both Git bundle prerequisites, replayed the camera and bias logs with exact byte comparisons, and reproduced the masked_ne rejection with both relocated SDK targets. The acceptance check requires the flag truth table, full stored attachments and protected frame bytes on hardware for each target. The earlier threshold camera executed on browser WebGPU. The earlier native camera evidence covers bias.
+### Dispatch the Pages publisher when Jenkins has a successful archive
+
+Removed the main push and twice-hourly schedule from the Pages publisher.
+Jenkins dispatches it after a successful build. An operator can retry the same
+workflow on main. Kinmen's health watch compares the live and Jenkins receipts.
+
+GitHub recorded successful artifact upload and deployment in
+[dispatched run 46952383970](https://github.com/TrevorSundberg/tower/actions/runs/46952383970).
+The public receipt names Jenkins #237's source
+`5fb96e461245c069b064e4d7c0a8a731b9def301` and archive SHA-256
+`ec837b051d1e54ca9b01f4ffb58483ecb20c1d8c351b60371711a2a5cd3accbe`.
+Parsed the edited and previous workflows and compared all fields after removing
+the two triggers. Both jobs, including the archive and ancestry checks, matched.
+This changes when GitHub allocates a preparation runner. It has no effect on
+compiler runtime or memory.
+
+### Linux link diagnostic in the stock bound-color result panes
+
+Jenkins #252 ran the desktop pane test at `2714a5618cb67ba1eb061ceb853c533c56483d74`. At line 120 the Linux pane showed `Link failed: undefined ELF symbol: gpu_begin_frame` on all 24 polls. The stock pixels, six disassembly views and three 6-vertex frame receipts had passed. Adapter refusal and cancellation follow the failing assertion. The same build passed the separate bound-color edit, repair and ZIP case. The President retrieved the pane diagnostic from the executor while the suite was running.
+
+The stock browser guest calls the common frame API and imports a bounded WGSL producer. The standalone Linux target has neither provider for this fixture. Its worker returns the linker diagnostic and the disassembly of the emitted object. The app clears the executable download and marks the Linux pane complete. In Rendering assignment `db734bce-7aa3-4888-a8a4-644ecab1d8ed`, `proof/browser-validated.log` records the inverse mismatch on both profiles: the guest reported `tower_shader_bound_vertex` when the test expected `gpu_begin_frame`. The order in which the linker encounters unresolved references is incidental to this pane contract.
+
+The test now matches the entire diagnostic for either of those two imports. It also requires the object-emitted/link-failed phase and a hidden Linux download. Pixel, per-backend, refusal, cancel, device retirement and subsequent Base64 checks still execute through the original test. `node --check playground/tests/browser/graphics-projects.spec.mjs` and positive/negative diagnostic comparisons passed before publication. This changes test expectations only. Browser verification uses the existing Linux hardware route and the following command from `playground/` against the normally built site:
+
+```sh
+npx playwright test graphics-projects.spec.mjs --project=desktop --workers=1 --grep 'the stock bound-color draw keeps its selected result panes through refusal and cancel'
+```

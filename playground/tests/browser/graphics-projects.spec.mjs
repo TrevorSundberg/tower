@@ -117,7 +117,11 @@ test('the stock bound-color draw keeps its selected result panes through refusal
     await expect(summary).toBeVisible();
     await expect(summary).toHaveText('6 vertices · 64 × 32');
   }
-  await expect(page.locator('#linux-error')).toContainText('undefined ELF symbol: tower_shader_bound_vertex');
+  // The Linux object can reference either missing provider import first.
+  await expect(page.locator('#linux-error')).toHaveText(
+    /^Link failed: undefined ELF symbol: (?:gpu_begin_frame|tower_shader_bound_vertex)$/);
+  await expect(page.locator('#linux-phase')).toHaveText('Object emitted · link failed');
+  await expect(page.locator('#linux-downloads')).toBeHidden();
   await expect(page.locator('#linux-column')).toHaveAttribute('aria-busy','false');
   await page.screenshot({path:info.outputPath('bound-results.png')});
 
