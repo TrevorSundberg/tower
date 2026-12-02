@@ -26,7 +26,10 @@ async function point(page,text,last=true) {
 }
 
 async function ready(page,text) {
-  await page.waitForFunction(text=>window.documentQueries.some(query=>query.source===text&&query.done),text);
+  await page.waitForFunction(text=>{
+    const latest=window.documentQueries.at(-1);
+    return latest?.source===text && latest.done;
+  },text);
 }
 
 test.beforeEach(async({page})=>{
@@ -90,306 +93,331 @@ test('Foundation completion and declaration range follow the Bedrock keyword thr
   await checkFoundation(bedrock,'parse',[]);
 });
 
-test('cached mouse hover shows resolved types and declaration locations without debug metadata or a worker round trip',async({page},info)=>{
-  const text='import tower;\nvar value = 42;\nprint(value);';await source(page,text);await ready(page,text);
-  const count=await page.evaluate(()=>window.documentQueries.length);
-  const position=await point(page,'value');await page.mouse.move(position.x,position.y);
-  const tip=page.locator('.tw-language-hover');await expect(tip).toBeVisible();
-  await expect(tip.locator('code')).toHaveText('var value: i32');
-  await expect(tip).toContainText('global variable');await expect(tip).toContainText('4 bytes');
-  await expect(tip).toContainText('Type: i32');await expect(tip).toContainText('foreach.tower:2:1');
-  await expect(tip).not.toContainText(/entity|components|Syntax|CoreLocation/);
-  expect(await page.evaluate(()=>window.documentQueries.length)).toBe(count);
-  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-  await page.screenshot({path:'../build/hover-'+info.project.name+'.png'});
-  await page.mouse.move(0,0);await expect(tip).toHaveCount(0);
-});
+test('Cached types, declarations and documentation across editor edits',async({page},info)=>{
+  await test.step('cached mouse hover shows resolved types and declaration locations without debug metadata or a worker round trip',async()=>{
+    const text='import tower;\nvar value = 42;\nprint(value);';await source(page,text);await ready(page,text);
+    const count=await page.evaluate(()=>window.documentQueries.length);
+    const position=await point(page,'value');await page.mouse.move(position.x,position.y);
+    const tip=page.locator('.tw-language-hover');await expect(tip).toBeVisible();
+    await expect(tip.locator('code')).toHaveText('var value: i32');
+    await expect(tip).toContainText('global variable');await expect(tip).toContainText('4 bytes');
+    await expect(tip).toContainText('Type: i32');await expect(tip).toContainText('foreach.tower:2:1');
+    await expect(tip).not.toContainText(/entity|components|Syntax|CoreLocation/);
+    expect(await page.evaluate(()=>window.documentQueries.length)).toBe(count);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    await page.screenshot({path:'../build/hover-'+info.project.name+'.png'});
+    await page.mouse.move(0,0);await expect(tip).toHaveCount(0);
+  });
 
-test('template hover explains symbolic types, compile-time parameters and docs from the cached tree',async({page},info)=>{
-  const text='import tower;\n// Builds fixed-size arrays.\nfn buffer(T:type, size:usize):type {\n  struct Result {\n    // The stored elements.\n    data:T[size];\n  }\n  return Result;\n}';
-  await source(page,text);await ready(page,text);
-  const count=await page.evaluate(()=>window.documentQueries.length),tip=page.locator('.tw-language-hover');
-  for(const [token,last,expected] of [
-    ['buffer',false,['fn buffer(T: type, size: usize): type','Runs during compilation','Builds fixed-size arrays.']],
-    ['T',true,['T: type','A type you supply']],
-    ['size',true,['size: usize','compile-time parameter','Type: usize']],
-    ['data',false,['data: T[size]','Type: T[size]','Depends on the arguments','The stored elements.']],
-    ['Result',true,['struct Result { data: T[size]; }','struct type']],
-  ]) {
-    await page.mouse.move(0,0);const position=await point(page,token,last);await page.mouse.move(position.x,position.y);
-    await expect(tip).toBeVisible();
-    for(const value of expected)await expect(tip).toContainText(value);
-    await expect(tip).not.toContainText(/Matched rule|Capture:|entity|components|function specialization/);
-    if(token==='data' || token==='Result')await expect(tip).not.toContainText('bytes');
-    if(token==='data')await page.screenshot({path:'../build/generic-template-hover-'+info.project.name+'.png'});
-  }
-  expect(await page.evaluate(()=>window.documentQueries.length)).toBe(count);
-});
-
-test('type constructor calls and grammar attributes show the hovered part',async({page},info)=>{
-  const text='import foundation;\n// 雪🚀\nfn unsigned_integer(width: address_type()): type {\n  return integer_type(width, 0);\n}';
-  await source(page,text);await ready(page,text);
-  const tip=page.locator('.tw-language-hover');
-  for(const [token,kind,type,location] of [
-    ['integer_type','primitive type constructor','type','foreach.tower:4:10'],
-    ['0','value','i32','foreach.tower:4:30'],
-    ['width','parameter','usize','foreach.tower:3:21'],
-  ]) {
-    await page.mouse.move(0,0);const position=await point(page,token);await page.mouse.move(position.x,position.y);
-    await expect(tip.getByText(kind,{exact:true})).toBeVisible();
-    await expect(tip.getByText('Type: '+type,{exact:true})).toBeVisible();
-    await expect(tip.getByText(location,{exact:true})).toBeVisible();
-    if(token==='integer_type') {
-      await expect(tip.locator('code')).toHaveText('integer_type(width, 0)');
-      await expect(tip).toContainText('Constructs an integer type');
+  await test.step('template hover explains symbolic types, compile-time parameters and docs from the cached tree',async()=>{
+    const text='import tower;\n// Builds fixed-size arrays.\nfn buffer(T:type, size:usize):type {\n  struct Result {\n    // The stored elements.\n    data:T[size];\n  }\n  return Result;\n}';
+    await source(page,text);await ready(page,text);
+    const count=await page.evaluate(()=>window.documentQueries.length),tip=page.locator('.tw-language-hover');
+    for(const [token,last,expected] of [
+      ['buffer',false,['fn buffer(T: type, size: usize): type','Runs during compilation','Builds fixed-size arrays.']],
+      ['T',true,['T: type','A type you supply']],
+      ['size',true,['size: usize','compile-time parameter','Type: usize']],
+      ['data',false,['data: T[size]','Type: T[size]','Depends on the arguments','The stored elements.']],
+      ['Result',true,['struct Result { data: T[size]; }','struct type']],
+    ]) {
+      await page.mouse.move(0,0);const position=await point(page,token,last);await page.mouse.move(position.x,position.y);
+      await expect(tip).toBeVisible();
+      for(const value of expected)await expect(tip).toContainText(value);
+      await expect(tip).not.toContainText(/Matched rule|Capture:|entity|components|function specialization/);
+      if(token==='data' || token==='Result')await expect(tip).not.toContainText('bytes');
+      if(token==='data')await page.screenshot({path:'../build/generic-template-hover-'+info.project.name+'.png'});
     }
-    if(token==='width')await expect(tip.locator('code')).toHaveText('width: usize');
-    await expect(tip).not.toContainText('fn unsigned_integer');
-  }
-  await page.screenshot({path:'../build/constructor-hover-'+info.project.name+'.png'});
-  const grammar='[comment] skip Remark = /#[^\\n]*/;\n[precedence(10, left)] parse Choice = \'x\';';
-  await source(page,grammar);await ready(page,grammar);
-  await expect(page.locator('#editor .tw-attribute').filter({hasText:'comment'})).toHaveCount(1);
-  const position=await point(page,'comment');await page.mouse.move(position.x,position.y);
-  await expect(tip.getByText('grammar attribute',{exact:true})).toBeVisible();
-  await expect(tip).toContainText('highlighted');
-  await page.screenshot({path:'../build/attribute-hover-'+info.project.name+'.png'});
+    expect(await page.evaluate(()=>window.documentQueries.length)).toBe(count);
+  });
+
+  await test.step('type constructor calls and grammar attributes show the hovered part',async()=>{
+    const text='import foundation;\n// 雪🚀\nfn unsigned_integer(width: address_type()): type {\n  return integer_type(width, 0);\n}';
+    await source(page,text);await ready(page,text);
+    const tip=page.locator('.tw-language-hover');
+    for(const [token,kind,type,location] of [
+      ['integer_type','primitive type constructor','type','foreach.tower:4:10'],
+      ['0','value','i32','foreach.tower:4:30'],
+      ['width','parameter','usize','foreach.tower:3:21'],
+    ]) {
+      await page.mouse.move(0,0);const position=await point(page,token);await page.mouse.move(position.x,position.y);
+      await expect(tip.getByText(kind,{exact:true})).toBeVisible();
+      await expect(tip.getByText('Type: '+type,{exact:true})).toBeVisible();
+      await expect(tip.getByText(location,{exact:true})).toBeVisible();
+      if(token==='integer_type') {
+        await expect(tip.locator('code')).toHaveText('integer_type(width, 0)');
+        await expect(tip).toContainText('Constructs an integer type');
+      }
+      if(token==='width')await expect(tip.locator('code')).toHaveText('width: usize');
+      await expect(tip).not.toContainText('fn unsigned_integer');
+    }
+    await page.screenshot({path:'../build/constructor-hover-'+info.project.name+'.png'});
+    const grammar='[comment] skip Remark = /#[^\\n]*/;\n[precedence(10, left)] parse Choice = \'x\';';
+    await source(page,grammar);await ready(page,grammar);
+    await expect(page.locator('#editor .tw-attribute').filter({hasText:'comment'})).toHaveCount(1);
+    const position=await point(page,'comment');await page.mouse.move(position.x,position.y);
+    await expect(tip.getByText('grammar attribute',{exact:true})).toBeVisible();
+    await expect(tip).toContainText('highlighted');
+    await page.screenshot({path:'../build/attribute-hover-'+info.project.name+'.png'});
+  });
+
+  await test.step('member hover uses the resolved field and comments have no tooltip',async()=>{
+    const text='import tower;\nstruct P { x:i32; ready:bool; }\nvar p:P;\np.ready = true;\n// comment';
+    await source(page,text);await ready(page,text);
+    let position=await point(page,'ready');await page.mouse.move(position.x,position.y);
+    const tip=page.locator('.tw-language-hover');await expect(tip.locator('code')).toHaveText('ready: bool');
+    await expect(tip).toContainText('field offset 4');
+    position=await point(page,'comment');await page.mouse.move(position.x,position.y);
+    await expect(tip).toHaveCount(0);
+  });
+
+  await test.step('editing dismisses hover and the next snapshot contains the new type',async()=>{
+    let text='import tower;\nvar value:i32 = 42;\nprint(value);';await source(page,text);await ready(page,text);
+    let position=await point(page,'value');await page.mouse.move(position.x,position.y);
+    await expect(page.locator('.tw-hover-signature')).toHaveText('var value: i32');
+    text='import tower;\nvar value:bool = true;\nprint(value);';await source(page,text);
+    await expect(page.locator('.tw-language-hover')).toHaveCount(0);await ready(page,text);
+    position=await point(page,'value');await page.mouse.move(position.x,position.y);
+    await expect(page.locator('.tw-hover-signature')).toHaveText('var value: bool');
+  });
+
+  await test.step('hover shows attached documentation and typed signatures, suppressing name-only syntax',async()=>{
+    const text='import tower;\n// Doubles the input. <b>This is plain text.</b>\nfn twice(value:i32):i32 { var result = value + value; return result; }\nprint(twice(21));';
+    await source(page,text);await ready(page,text);
+    const position=await point(page,'twice'),tip=page.locator('.tw-language-hover');
+    await page.mouse.move(position.x,position.y);
+    await expect(tip.locator('code')).toHaveText('fn twice(value: i32): i32');
+    await expect(tip).not.toContainText('Returns:');await expect(tip.getByText('function',{exact:true})).toHaveCount(0);await expect(tip).toContainText('Result: 4 bytes');
+    await expect(tip).toContainText('Doubles the input. <b>This is plain text.</b>');
+    await expect(tip.locator('b')).toHaveCount(0);
+    await expect(tip).not.toContainText(/entity|components|Syntax/);
+    await tip.screenshot({path:`../build/ide-function-hover-${info.project.name}.png`});
+    await page.keyboard.press('Escape');
+    const keyword=await point(page,'return');await page.mouse.move(keyword.x,keyword.y);
+    await expect(tip).toContainText('sends this value back to the code that called it');
+    const broken='import tower; var unknown = missing;';await source(page,broken);await ready(page,broken);
+    const missing=await point(page,'missing');await page.mouse.move(missing.x,missing.y);
+    await expect(tip).toContainText('This code matches the pattern shown below.');await expect(tip).not.toContainText('Type:');
+  });
 });
 
-test('bundled Templates hovers survive an unrelated document error',async({page},info)=>{
+test('Cached hovers in the bundled Templates document',async({page},info)=>{
   await selectDocument(page,'templates.tower');
   await expect(page.locator('#filename')).toHaveText('templates.tower');
-  const original=await savedSource(page),tip=page.locator('.tw-language-hover');
-  for(const text of [original,original+'\nmissing();']) {
-    const editor=await source(page,text);await editor.press('ControlOrMeta+Home');await ready(page,text);
-    const count=await page.evaluate(()=>window.documentQueries.length);
-    for(const [token,expected] of [['buffer','fn buffer(T: type, size: usize): type'],['data','data: T[size]']]) {
-      await page.mouse.move(0,0);const position=await point(page,token,false);await page.mouse.move(position.x,position.y);
-      await expect(tip).toBeVisible();await expect(tip).toContainText(expected);
-      await expect(tip).not.toContainText(/Matched rule|Capture:|matches the pattern/);
-      if(token==='buffer') {
-        await expect(tip).toContainText('Type and integer arguments determine the fields');
-        await expect(tip).toContainText('templates.tower:4:1');
-        if(text!==original)await page.screenshot({path:'../build/template-error-hover-'+info.project.name+'.png'});
-      }
-    }
-    expect(await page.evaluate(()=>window.documentQueries.length)).toBe(count);
-  }
-});
+  const bundled=await savedSource(page);
 
-test('Templates pop body exposes field, operator and dependent element types from the cached query',async({page},info)=>{
-  await selectDocument(page,'templates.tower');
-  // Keep explicit binary/assignment coverage while the example teaches --.
-  const original=(await savedSource(page)).replace('values.count--;','values.count = values.count - 1;'),tip=page.locator('.tw-language-hover');
-  async function token(lineText,text) {
-    const scroller=page.locator('#editor .cm-scroller');
-    await scroller.evaluate(el=>el.scrollTop=0);
-    // Let CodeMirror replace the previous viewport before testing line presence.
-    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-    const line=page.locator('#editor .cm-line').filter({hasText:lineText});
-    for(let i=0;i<50&&!await line.count();i++) {
-      await scroller.evaluate(el=>el.scrollTop+=el.clientHeight/2);
+  await test.step('bundled Templates hovers survive an unrelated document error',async()=>{
+    const original=bundled,tip=page.locator('.tw-language-hover');
+    for(const text of [original,original+'\nmissing();']) {
+      const editor=await source(page,text);await editor.press('ControlOrMeta+Home');await ready(page,text);
+      const count=await page.evaluate(()=>window.documentQueries.length);
+      for(const [token,expected] of [['buffer','fn buffer(T: type, size: usize): type'],['data','data: T[size]']]) {
+        await page.mouse.move(0,0);const position=await point(page,token,false);await page.mouse.move(position.x,position.y);
+        await expect(tip).toBeVisible();await expect(tip).toContainText(expected);
+        await expect(tip).not.toContainText(/Matched rule|Capture:|matches the pattern/);
+        if(token==='buffer') {
+          await expect(tip).toContainText('Type and integer arguments determine the fields');
+          await expect(tip).toContainText('templates.tower:4:1');
+          if(text!==original)await page.screenshot({path:'../build/template-error-hover-'+info.project.name+'.png'});
+        }
+      }
+      expect(await page.evaluate(()=>window.documentQueries.length)).toBe(count);
+    }
+  });
+
+  await test.step('Templates pop body exposes field, operator and dependent element types from the cached query',async()=>{
+    // Keep explicit binary/assignment coverage while the example teaches --.
+    const original=bundled.replace('values.count--;','values.count = values.count - 1;'),tip=page.locator('.tw-language-hover');
+    async function token(lineText,text) {
+      const scroller=page.locator('#editor .cm-scroller');
+      await scroller.evaluate(el=>el.scrollTop=0);
+      // Let CodeMirror replace the previous viewport before testing line presence.
       await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-    }
-    await line.scrollIntoViewIfNeeded();
-    const position=await line.evaluate((line,text)=>{
-      let offset=line.textContent.indexOf(text);const walker=document.createTreeWalker(line,NodeFilter.SHOW_TEXT);
-      while(walker.nextNode()) {
-        const node=walker.currentNode;if(offset>=node.length){offset-=node.length;continue;}
-        const range=document.createRange();range.setStart(node,offset);range.setEnd(node,offset+1);
-        const rect=range.getBoundingClientRect();return {x:rect.x+rect.width/2,y:rect.y+rect.height/2};
+      const line=page.locator('#editor .cm-line').filter({hasText:lineText});
+      for(let i=0;i<50&&!await line.count();i++) {
+        await scroller.evaluate(el=>el.scrollTop+=el.clientHeight/2);
+        await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
       }
-    },text);
-    await page.mouse.move(0,0);await page.mouse.move(position.x,position.y);
-  }
-  for(const text of [original,original+'\nmissing();']) {
+      await line.scrollIntoViewIfNeeded();
+      const position=await line.evaluate((line,text)=>{
+        let offset=line.textContent.indexOf(text);const walker=document.createTreeWalker(line,NodeFilter.SHOW_TEXT);
+        while(walker.nextNode()) {
+          const node=walker.currentNode;if(offset>=node.length){offset-=node.length;continue;}
+          const range=document.createRange();range.setStart(node,offset);range.setEnd(node,offset+1);
+          const rect=range.getBoundingClientRect();return {x:rect.x+rect.width/2,y:rect.y+rect.height/2};
+        }
+      },text);
+      await page.mouse.move(0,0);await page.mouse.move(position.x,position.y);
+    }
+    for(const text of [original,original+'\nmissing();']) {
+      await source(page,text);await ready(page,text);
+      const count=await page.evaluate(()=>window.documentQueries.length);
+      for(const [line,tokenText,signature,type] of [
+        ['values.count = values.count - 1;','count','count: usize','usize'],
+        ['values.count = values.count - 1;','-','values.count - 1','usize'],
+        ['return values.storage.data[values.count];','data','data: T[4]','T[4]'],
+        ['return values.storage.data[values.count];','[','values.storage.data[values.count]','T'],
+      ]) {
+        await token(line,tokenText);await expect(tip).toBeVisible();
+        await expect(tip.locator('code')).toHaveText(signature);await expect(tip).toContainText('Type: '+type);
+        await expect(tip).not.toContainText(/fn pop|function template|Matched rule|Capture:/);
+        if(tokenText==='count'||tokenText==='-')await page.screenshot({path:'../build/template-path-'+(tokenText==='-'?'operator':'field')+'-'+info.project.name+'.png'});
+      }
+      expect(await page.evaluate(()=>window.documentQueries.length)).toBe(count);
+    }
+  });
+
+  await test.step('Templates call type arguments display their own type from the cached query',async()=>{
+    // The example now infers T; this fixture still exercises a written type argument.
+    const original=bundled.replaceAll('pop(&values)','pop(i32, &values)'),tip=page.locator('.tw-language-hover');
+    for(const text of [original,original+'\nmissing();']) {
+      const editor=await source(page,text);await editor.press('ControlOrMeta+End');await ready(page,text);
+      const count=await page.evaluate(()=>window.documentQueries.length);
+      const position=await point(page,'i32');await page.mouse.move(position.x,position.y);
+      await expect(tip).toBeVisible();await expect(tip).toContainText('Type: i32');
+      // The renderer intentionally omits a signature identical to the hovered text.
+      await expect(tip.locator('code')).toHaveCount(0);
+      await expect(tip).toContainText('4 bytes');await expect(tip).toContainText('whole number');
+      await expect(tip).not.toContainText(/fn pop|function template|Runs the function/);
+      expect(await page.evaluate(()=>window.documentQueries.length)).toBe(count);
+      await page.screenshot({path:'../build/type-argument-hover-'+info.project.name+'.png'});
+    }
+  });
+});
+
+test('Cached grammar, operations and captures across editor edits',async({page},info)=>{
+  await test.step('grammar hover follows each parsed part and shows referenced types without a hover-time worker query',async()=>{
+    const text='import foundation;\n// Increment a location.\nfn increment(p:i32*):i32 { var result = *p; return result; }\n// Match an assignable location.\nparse CoreCall |= $target:CoreLocation \'++\'\n    => replace { increment(&$target) };\nvar value:i32 = 2;\nprint(value++);';
     await source(page,text);await ready(page,text);
-    const count=await page.evaluate(()=>window.documentQueries.length);
-    for(const [line,tokenText,signature,type] of [
-      ['values.count = values.count - 1;','count','count: usize','usize'],
-      ['values.count = values.count - 1;','-','values.count - 1','usize'],
-      ['return values.storage.data[values.count];','data','data: T[4]','T[4]'],
-      ['return values.storage.data[values.count];','[','values.storage.data[values.count]','T'],
+    const count=await page.evaluate(()=>window.documentQueries.length),tip=page.locator('.tw-language-hover');
+    for(const [name,last,expected] of [
+      ['target',false,'capture binding'],['CoreLocation',true,'grammar reference'],
+      ['++',false,'literal token'],['increment',true,'fn increment(p: i32*): i32'],
+      ['target',true,'capture substitution'],
     ]) {
-      await token(line,tokenText);await expect(tip).toBeVisible();
-      await expect(tip.locator('code')).toHaveText(signature);await expect(tip).toContainText('Type: '+type);
-      await expect(tip).not.toContainText(/fn pop|function template|Matched rule|Capture:/);
-      if(tokenText==='count'||tokenText==='-')await page.screenshot({path:'../build/template-path-'+(tokenText==='-'?'operator':'field')+'-'+info.project.name+'.png'});
-    }
-    expect(await page.evaluate(()=>window.documentQueries.length)).toBe(count);
-  }
-});
-
-test('Templates call type arguments display their own type from the cached query',async({page},info)=>{
-  await selectDocument(page,'templates.tower');
-  // The example now infers T; this fixture still exercises a written type argument.
-  const original=(await savedSource(page)).replaceAll('pop(&values)','pop(i32, &values)'),tip=page.locator('.tw-language-hover');
-  for(const text of [original,original+'\nmissing();']) {
-    const editor=await source(page,text);await editor.press('ControlOrMeta+End');await ready(page,text);
-    const count=await page.evaluate(()=>window.documentQueries.length);
-    const position=await point(page,'i32');await page.mouse.move(position.x,position.y);
-    await expect(tip).toBeVisible();await expect(tip).toContainText('Type: i32');
-    // The renderer intentionally omits a signature identical to the hovered text.
-    await expect(tip.locator('code')).toHaveCount(0);
-    await expect(tip).toContainText('4 bytes');await expect(tip).toContainText('whole number');
-    await expect(tip).not.toContainText(/fn pop|function template|Runs the function/);
-    expect(await page.evaluate(()=>window.documentQueries.length)).toBe(count);
-    await page.screenshot({path:'../build/type-argument-hover-'+info.project.name+'.png'});
-  }
-});
-
-test('grammar hover follows each parsed part and shows referenced types without a hover-time worker query',async({page},info)=>{
-  const text='import foundation;\n// Increment a location.\nfn increment(p:i32*):i32 { var result = *p; return result; }\n// Match an assignable location.\nparse CoreCall |= $target:CoreLocation \'++\'\n    => replace { increment(&$target) };\nvar value:i32 = 2;\nprint(value++);';
-  await source(page,text);await ready(page,text);
-  const count=await page.evaluate(()=>window.documentQueries.length),tip=page.locator('.tw-language-hover');
-  for(const [name,last,expected] of [
-    ['target',false,'capture binding'],['CoreLocation',true,'grammar reference'],
-    ['++',false,'literal token'],['increment',true,'fn increment(p: i32*): i32'],
-    ['target',true,'capture substitution'],
-  ]) {
-    await page.mouse.move(0,0);const position=await point(page,name,last);await page.mouse.move(position.x,position.y);
-    await expect(tip).toBeVisible();await expect(tip).toContainText(expected);
-    await expect(tip).not.toContainText(/entity|components/);
-    if(expected==='capture substitution') {
-      await expect(tip).toContainText('Capture: $target:CoreLocation');
-      await expect(tip).not.toContainText('Grammar category:');
-      await expect(tip).not.toContainText('Type:');
-    }
-    if(expected==='grammar reference') {
-      await expect(tip.locator('.tw-hover-definition')).toContainText('$name:Identifier');
-      await page.screenshot({path:'../build/grammar-hover-'+info.project.name+'.png'});
-    }
-  }
-  expect(await page.evaluate(()=>window.documentQueries.length)).toBe(count);
-  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-});
-
-test('member hover uses the resolved field and comments have no tooltip',async({page})=>{
-  const text='import tower;\nstruct P { x:i32; ready:bool; }\nvar p:P;\np.ready = true;\n// comment';
-  await source(page,text);await ready(page,text);
-  let position=await point(page,'ready');await page.mouse.move(position.x,position.y);
-  const tip=page.locator('.tw-language-hover');await expect(tip.locator('code')).toHaveText('ready: bool');
-  await expect(tip).toContainText('field offset 4');
-  position=await point(page,'comment');await page.mouse.move(position.x,position.y);
-  await expect(tip).toHaveCount(0);
-});
-
-test('keywords, operators and function braces use Tower services and one location spelling',async({page})=>{
-  const text='import foundation;\nfn increment(p:i32*):i32 {\n  var old:i32 = *p;\n  *p = old + 1;\n  return old;\n}';
-  await source(page,text);await ready(page,text);
-  await expect(page.locator('#position')).toHaveText('foreach.tower:6:2');
-  const tip=page.locator('.tw-language-hover');
-  for(const [lineText,token,description] of [
-    ['fn increment','fn','Parameters are the named inputs you supply'],
-    ['var old','var','change it later by assigning a new value'],
-    ['var old','=','change it later by assigning a new value'],
-    ['var old','*','reads the value stored at that address'],
-    ['*p =','*','changes the value at that address'],
-    ['*p =','=','previous value is overwritten'],
-    ['*p =','+','Type: i32'],
-    ['return old','return','sends this value back'],
-    ['}','}','statements run when this function is called'],
-  ]) {
-    const line=page.locator('#editor .cm-line').filter({hasText:lineText});
-    await line.scrollIntoViewIfNeeded();
-    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-    const position=await line.evaluate((line,token)=>{
-      let offset=line.textContent.indexOf(token);const walker=document.createTreeWalker(line,NodeFilter.SHOW_TEXT);
-      while(walker.nextNode()) {
-        const node=walker.currentNode;
-        if(offset>=node.length){offset-=node.length;continue;}
-        const range=document.createRange();range.setStart(node,offset);range.setEnd(node,offset+token.length);
-        const box=range.getBoundingClientRect();return {x:box.x+box.width/2,y:box.y+box.height/2};
+      await page.mouse.move(0,0);const position=await point(page,name,last);await page.mouse.move(position.x,position.y);
+      await expect(tip).toBeVisible();await expect(tip).toContainText(expected);
+      await expect(tip).not.toContainText(/entity|components/);
+      if(expected==='capture substitution') {
+        await expect(tip).toContainText('Capture: $target:CoreLocation');
+        await expect(tip).not.toContainText('Grammar category:');
+        await expect(tip).not.toContainText('Type:');
       }
-    },token);
-    await page.mouse.move(position.x,position.y);await expect(tip).toContainText(description);
-    await expect(tip).not.toContainText(/Declared at|Defined in|Returns:|\nfunction\n/);
-    if(['fn','return','}'].includes(token)) {
-      await expect(tip).toContainText('fn increment(p: i32*): i32');
-      await expect(tip).toContainText('Result: 4 bytes');
-      await expect(tip).toContainText('foreach.tower:2:1');
+      if(expected==='grammar reference') {
+        await expect(tip.locator('.tw-hover-definition')).toContainText('$name:Identifier');
+        await page.screenshot({path:'../build/grammar-hover-'+info.project.name+'.png'});
+      }
     }
-    await page.mouse.move(0,0);await expect(tip).toHaveCount(0);
-  }
-});
+    expect(await page.evaluate(()=>window.documentQueries.length)).toBe(count);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  });
 
-test('custom surface keywords and punctuation use the same component presenters',async({page})=>{
-  const text=`import foundation;\nparse CoreDeclare = 'let' $name:Identifier ':' $type:CoreType ':=' $value:CoreValue '!';
+  await test.step('keywords, operators and function braces use Tower services and one location spelling',async()=>{
+    const text='import foundation;\nfn increment(p:i32*):i32 {\n  var old:i32 = *p;\n  *p = old + 1;\n  return old;\n}';
+    await source(page,text);await ready(page,text);
+    await expect(page.locator('#position')).toHaveText('foreach.tower:6:2');
+    const tip=page.locator('.tw-language-hover');
+    for(const [lineText,token,description] of [
+      ['fn increment','fn','Parameters are the named inputs you supply'],
+      ['var old','var','change it later by assigning a new value'],
+      ['var old','=','change it later by assigning a new value'],
+      ['var old','*','reads the value stored at that address'],
+      ['*p =','*','changes the value at that address'],
+      ['*p =','=','previous value is overwritten'],
+      ['*p =','+','Type: i32'],
+      ['return old','return','sends this value back'],
+      ['}','}','statements run when this function is called'],
+    ]) {
+      const line=page.locator('#editor .cm-line').filter({hasText:lineText});
+      await line.scrollIntoViewIfNeeded();
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+      const position=await line.evaluate((line,token)=>{
+        let offset=line.textContent.indexOf(token);const walker=document.createTreeWalker(line,NodeFilter.SHOW_TEXT);
+        while(walker.nextNode()) {
+          const node=walker.currentNode;
+          if(offset>=node.length){offset-=node.length;continue;}
+          const range=document.createRange();range.setStart(node,offset);range.setEnd(node,offset+token.length);
+          const box=range.getBoundingClientRect();return {x:box.x+box.width/2,y:box.y+box.height/2};
+        }
+      },token);
+      await page.mouse.move(position.x,position.y);await expect(tip).toContainText(description);
+      await expect(tip).not.toContainText(/Declared at|Defined in|Returns:|\nfunction\n/);
+      if(['fn','return','}'].includes(token)) {
+        await expect(tip).toContainText('fn increment(p: i32*): i32');
+        await expect(tip).toContainText('Result: 4 bytes');
+        await expect(tip).toContainText('foreach.tower:2:1');
+      }
+      await page.mouse.move(0,0);await expect(tip).toHaveCount(0);
+    }
+  });
+
+  await test.step('custom surface keywords and punctuation use the same component presenters',async()=>{
+    const text=`import foundation;\nparse CoreDeclare = 'let' $name:Identifier ':' $type:CoreType ':=' $value:CoreValue '!';
 parse CoreReturn = 'give' $value:CoreOperand? '!';
 fn answer():i32 {
   let result:i32 := 42!
   give result!
 }`;
-  await source(page,text);await ready(page,text);
-  const requests=await page.evaluate(()=>window.documentQueries.length),tip=page.locator('.tw-language-hover');
-  for(const [token,line,signature] of [['let','let result','var result: i32'],[':=','let result','var result: i32'],['give','give result','fn answer(): i32']]) {
-    await page.locator('#editor .cm-line').filter({hasText:line}).scrollIntoViewIfNeeded();
-    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-    const position=await point(page,token);await page.mouse.move(position.x,position.y);
-    await expect(tip.locator('.tw-hover-signature')).toHaveText(signature);
-    await expect(tip).toContainText('i32');
-    await page.mouse.move(0,0);await expect(tip).toHaveCount(0);
-  }
-  expect(await page.evaluate(()=>window.documentQueries.length)).toBe(requests);
-});
+    await source(page,text);await ready(page,text);
+    const requests=await page.evaluate(()=>window.documentQueries.length),tip=page.locator('.tw-language-hover');
+    for(const [token,line,signature] of [['let','let result','var result: i32'],[':=','let result','var result: i32'],['give','give result','fn answer(): i32']]) {
+      await page.locator('#editor .cm-line').filter({hasText:line}).scrollIntoViewIfNeeded();
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+      const position=await point(page,token);await page.mouse.move(position.x,position.y);
+      await expect(tip.locator('.tw-hover-signature')).toHaveText(signature);
+      await expect(tip).toContainText('i32');
+      await page.mouse.move(0,0);await expect(tip).toHaveCount(0);
+    }
+    expect(await page.evaluate(()=>window.documentQueries.length)).toBe(requests);
+  });
 
-test('foreach imports, compact alternatives and syntax-only loop tokens have useful cached hovers',async({page},info)=>{
-  const text=await readFile(new URL('../../../scaffolding/examples/foreach.tower',import.meta.url),'utf8');
-  const editor=await source(page,text);await ready(page,text);
-  const count=await page.evaluate(()=>window.documentQueries.length),tip=page.locator('.tw-language-hover');
-  for(const [token,last,expected] of [
-    ['bedrock',false,'Module: bedrock'],['Expression',false,'Identifier | Number'],
-    ['for',false,'Matched rule: ForEach'],['item',false,'Capture: $Variable'],
-    ['items',true,'Capture: $Expression'],['child',false,'Capture: $Variable'],
-    ['children',true,'Capture: $Expression'],
-  ]) {
-    await page.mouse.move(0,0);
-    await editor.press(token==='bedrock'||token==='Expression'?'ControlOrMeta+Home':'ControlOrMeta+End');
-    const lineText=token==='bedrock'?'import bedrock':token==='Expression'?'parse Expression':
-      token==='child'||token==='children'?'for (child in children)':'for (item in items)';
-    await page.locator('#editor .cm-line').filter({hasText:lineText}).scrollIntoViewIfNeeded();
-    // Scroll events deliberately dismiss hover. Let the programmatic scroll
-    // finish before sending the mouse movement that this assertion exercises.
-    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-    // Select source-use tokens without matching a grammar literal or a substring.
-    const position=token==='for'||token==='item'||token==='child'
-      ?await page.locator('#editor .cm-line').filter({hasText:token==='for'?'for (item in items)':`for (${token} in`}).evaluate((line,token)=>{
-        const walker=document.createTreeWalker(line,NodeFilter.SHOW_TEXT);
-        while(walker.nextNode()) {const node=walker.currentNode,at=node.textContent.indexOf(token);if(at<0)continue;
-          const range=document.createRange();range.setStart(node,at);range.setEnd(node,at+token.length);
-          const box=range.getBoundingClientRect();return {x:box.x+box.width/2,y:box.y+box.height/2};}
-        throw Error('Token not rendered: '+token);
-      },token):await point(page,token,last);
-    await page.mouse.move(position.x,position.y);await expect(tip,`Hovering ${token}`).toBeVisible();
-    await expect(tip).toContainText(expected);
-    await expect(tip).not.toContainText(/active alternative|entity|components/);
-    await expect(tip).not.toContainText(/matched syntax|captured syntax|C\+\+/);
-    if(['item','items','child','children'].includes(token))await expect(tip).not.toContainText(/Matched rule:|Grammar category:/);
-    if(token==='bedrock')await expect(tip).not.toContainText('Grammar category');
-    if(token==='Expression')await expect(tip.locator('.tw-hover-definition')).toHaveText('Identifier | Number');
-    if(token==='items')await page.screenshot({path:`../build/foreach-hover-${info.project.name}.png`});
-  }
-  expect(await page.evaluate(()=>window.documentQueries.length)).toBe(count);
-});
+  await test.step('foreach imports, compact alternatives and syntax-only loop tokens have useful cached hovers',async()=>{
+    const text=await readFile(new URL('../../../scaffolding/examples/foreach.tower',import.meta.url),'utf8');
+    const editor=await source(page,text);await ready(page,text);
+    const count=await page.evaluate(()=>window.documentQueries.length),tip=page.locator('.tw-language-hover');
+    for(const [token,last,expected] of [
+      ['bedrock',false,'Module: bedrock'],['Expression',false,'Identifier | Number'],
+      ['for',false,'Matched rule: ForEach'],['item',false,'Capture: $Variable'],
+      ['items',true,'Capture: $Expression'],['child',false,'Capture: $Variable'],
+      ['children',true,'Capture: $Expression'],
+    ]) {
+      await page.mouse.move(0,0);
+      await editor.press(token==='bedrock'||token==='Expression'?'ControlOrMeta+Home':'ControlOrMeta+End');
+      const lineText=token==='bedrock'?'import bedrock':token==='Expression'?'parse Expression':
+        token==='child'||token==='children'?'for (child in children)':'for (item in items)';
+      await page.locator('#editor .cm-line').filter({hasText:lineText}).scrollIntoViewIfNeeded();
+      // Scroll events deliberately dismiss hover. Let the programmatic scroll
+      // finish before sending the mouse movement that this assertion exercises.
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+      // Select source-use tokens without matching a grammar literal or a substring.
+      const position=token==='for'||token==='item'||token==='child'
+        ?await page.locator('#editor .cm-line').filter({hasText:token==='for'?'for (item in items)':`for (${token} in`}).evaluate((line,token)=>{
+          const walker=document.createTreeWalker(line,NodeFilter.SHOW_TEXT);
+          while(walker.nextNode()) {const node=walker.currentNode,at=node.textContent.indexOf(token);if(at<0)continue;
+            const range=document.createRange();range.setStart(node,at);range.setEnd(node,at+token.length);
+            const box=range.getBoundingClientRect();return {x:box.x+box.width/2,y:box.y+box.height/2};}
+          throw Error('Token not rendered: '+token);
+        },token):await point(page,token,last);
+      await page.mouse.move(position.x,position.y);await expect(tip,`Hovering ${token}`).toBeVisible();
+      await expect(tip).toContainText(expected);
+      await expect(tip).not.toContainText(/active alternative|entity|components/);
+      await expect(tip).not.toContainText(/matched syntax|captured syntax|C\+\+/);
+      if(['item','items','child','children'].includes(token))await expect(tip).not.toContainText(/Matched rule:|Grammar category:/);
+      if(token==='bedrock')await expect(tip).not.toContainText('Grammar category');
+      if(token==='Expression')await expect(tip.locator('.tw-hover-definition')).toHaveText('Identifier | Number');
+      if(token==='items')await page.screenshot({path:`../build/foreach-hover-${info.project.name}.png`});
+    }
+    expect(await page.evaluate(()=>window.documentQueries.length)).toBe(count);
+  });
 
-test('editing dismisses hover and the next snapshot contains the new type',async({page})=>{
-  let text='import tower;\nvar value:i32 = 42;\nprint(value);';await source(page,text);await ready(page,text);
-  let position=await point(page,'value');await page.mouse.move(position.x,position.y);
-  await expect(page.locator('.tw-hover-signature')).toHaveText('var value: i32');
-  text='import tower;\nvar value:bool = true;\nprint(value);';await source(page,text);
-  await expect(page.locator('.tw-language-hover')).toHaveCount(0);await ready(page,text);
-  position=await point(page,'value');await page.mouse.move(position.x,position.y);
-  await expect(page.locator('.tw-hover-signature')).toHaveText('var value: bool');
-});
-
-test('capture details combine aliases and retain a different nested matched rule',async({page})=>{
-  const text="parse Inner = Identifier; parse Outer = Inner; parse Statement = 'use' $value:Outer ';'; use example;";
-  await source(page,text);await ready(page,text);
-  const position=await point(page,'example'),tip=page.locator('.tw-language-hover');
-  await page.mouse.move(position.x,position.y);
-  await expect(tip).toContainText('Capture: $value:Outer in Statement');
-  await expect(tip).toContainText('Matched rule: Inner');
-  await expect(tip).not.toContainText(/Grammar category:|matched syntax|captured syntax/);
+  await test.step('capture details combine aliases and retain a different nested matched rule',async()=>{
+    const text="parse Inner = Identifier; parse Outer = Inner; parse Statement = 'use' $value:Outer ';'; use example;";
+    await source(page,text);await ready(page,text);
+    const position=await point(page,'example'),tip=page.locator('.tw-language-hover');
+    await page.mouse.move(position.x,position.y);
+    await expect(tip).toContainText('Capture: $value:Outer in Statement');
+    await expect(tip).toContainText('Matched rule: Inner');
+    await expect(tip).not.toContainText(/Grammar category:|matched syntax|captured syntax/);
+  });
 });
 
 test('saved foreach copies lose the retired explanation while preserving edits',async({page})=>{
@@ -401,17 +429,38 @@ test('saved foreach copies lose the retired explanation while preserving edits',
 });
 
 test('late document replies cannot show a tooltip from the previous source',async({page})=>{
-  await page.route('**/language-worker.js',async route=>{
-    const response=await route.fetch();
-    await route.fulfill({response,body:await response.text()+'\nconst post=self.postMessage.bind(self);self.postMessage=data=>setTimeout(()=>post(data),500);'});
-  });
-  // Reload so the route also delays the first language worker.
+  const old='import tower;\nvar previous:i32 = 42;\nprint(previous);';
+  await page.addInitScript(old=>{
+    const post=Worker.prototype.postMessage;
+    Worker.prototype.postMessage=function(request,...rest) {
+      if(request.method==='document' && request.source===old) {
+        const hold=event=>{
+          if(event.data.id!==request.id)return;
+          event.stopImmediatePropagation();
+          this.removeEventListener('message',hold,true);
+          // Keep the real reply deliverable even if editing retires its worker.
+          const delay=new Promise(resolve=>setTimeout(resolve,500));
+          window.deliverOldHover=async()=>{
+            await delay;
+            this.dispatchEvent(new MessageEvent('message',{data:event.data}));
+            return event.data.result?.entries.map(entry=>entry.signature);
+          };
+        };
+        this.addEventListener('message',hold,true);
+      }
+      return post.call(this,request,...rest);
+    };
+  },old);
   await page.reload();await expect(page.locator('#status')).toContainText('Complete');
-  const old='import tower;\nvar previous:i32 = 42;\nprint(previous);';await source(page,old);
-  await page.waitForFunction(text=>window.documentQueries.some(query=>query.source===text),old);
+  await source(page,old);
+  await page.waitForFunction(()=>typeof window.deliverOldHover==='function');
   let position=await point(page,'previous');await page.mouse.move(position.x,position.y);
   const text='import tower;\nvar current:bool = true;\nprint(current);';await source(page,text);await ready(page,text);
   position=await point(page,'current');await page.mouse.move(position.x,position.y);
+  await expect(page.locator('.tw-hover-signature')).toHaveText('var current: bool');
+  expect(await page.evaluate(()=>window.deliverOldHover())).toContain('var previous: i32');
+  await page.mouse.move(0,0);await expect(page.locator('.tw-language-hover')).toHaveCount(0);
+  await page.mouse.move(position.x,position.y);
   await expect(page.locator('.tw-hover-signature')).toHaveText('var current: bool');
   await expect(page.locator('.tw-language-hover')).not.toContainText('previous');
 });
@@ -421,12 +470,24 @@ test('a slow background inspection yields the worker when typing needs completio
     window.retiredWorkers=0;const terminate=Worker.prototype.terminate;
     Worker.prototype.terminate=function(){window.retiredWorkers++;return terminate.call(this);};
   });
-  await page.route('**/language-worker.js',async route=>{
+  const text='import tower;\nvar value:i32 = 42;';
+  // The isolation service worker can fetch this script on behalf of the page.
+  await page.context().route('**/language-worker.js',async route=>{
     const response=await route.fetch();
-    await route.fulfill({response,body:await response.text()+'\nconst receive=self.onmessage;self.onmessage=event=>{if(event.data.method===\'document\')setTimeout(()=>receive(event),2500);else receive(event);};'});
+    const delay=`
+const receive=self.onmessage;
+self.onmessage=event=>{
+  if(event.data.method!=='document')return receive(event);
+  setTimeout(()=>receive(event),2500);
+  if(event.data.source===${JSON.stringify(text)})console.debug('Delaying hover fixture document');
+};`;
+    await route.fulfill({response,body:await response.text()+'\n'+delay});
   });
   await page.reload();await expect(page.locator('#status')).toContainText('Complete');
-  const text='import tower;\nvar value:i32 = 42;';await source(page,text);
+  await Promise.all([
+    page.waitForEvent('console',message=>message.text()==='Delaying hover fixture document'),
+    source(page,text),
+  ]);
   await page.waitForFunction(text=>window.documentQueries.some(query=>query.source===text&&!query.done),text);
   const retired=await page.evaluate(()=>window.retiredWorkers);
   await source(page,'import tower; pri');await page.keyboard.press('Control+Space');
@@ -533,25 +594,6 @@ test('another symbol inside the margin dims the border and replaces the pinned t
   await expect(panel.locator('code')).toHaveText('var target: i32');
   await expect(panel).toHaveClass(/tw-hover-pinned/);await expect(panel).not.toHaveClass(/tw-hover-pending/);
   await expect(panel).toHaveCSS('opacity','1');
-});
-
-test('hover shows attached documentation and typed signatures, suppressing name-only syntax',async({page},info)=>{
-  const text='import tower;\n// Doubles the input. <b>This is plain text.</b>\nfn twice(value:i32):i32 { var result = value + value; return result; }\nprint(twice(21));';
-  await source(page,text);await ready(page,text);
-  const position=await point(page,'twice'),tip=page.locator('.tw-language-hover');
-  await page.mouse.move(position.x,position.y);
-  await expect(tip.locator('code')).toHaveText('fn twice(value: i32): i32');
-  await expect(tip).not.toContainText('Returns:');await expect(tip.getByText('function',{exact:true})).toHaveCount(0);await expect(tip).toContainText('Result: 4 bytes');
-  await expect(tip).toContainText('Doubles the input. <b>This is plain text.</b>');
-  await expect(tip.locator('b')).toHaveCount(0);
-  await expect(tip).not.toContainText(/entity|components|Syntax/);
-  await tip.screenshot({path:`../build/ide-function-hover-${info.project.name}.png`});
-  await page.keyboard.press('Escape');
-  const keyword=await point(page,'return');await page.mouse.move(keyword.x,keyword.y);
-  await expect(tip).toContainText('sends this value back to the code that called it');
-  const broken='import tower; var unknown = missing;';await source(page,broken);await ready(page,broken);
-  const missing=await point(page,'missing');await page.mouse.move(missing.x,missing.y);
-  await expect(tip).toContainText('This code matches the pattern shown below.');await expect(tip).not.toContainText('Type:');
 });
 
 test('changing symbols restarts dwell and blank space or Escape dismisses the preview',async({page})=>{
