@@ -190284,6 +190284,26 @@ streams, checked pixels, a source edit and a rejected incompatible stage.
 This entry records source inspection and the queued implementation.
 It changes documentation only.
 
+The owner's proposed call site uses an ordinary module import. In this
+sketch, `my_vertex_shader.tower` exports a function named
+`my_vertex_shader`, and `data` has the function's input type.
+
+```tower
+import my_vertex_shader;
+
+var shader = gpu_shader(frame, my_vertex_shader);
+var result = my_vertex_shader(&data);
+```
+
+The first use requests the imported declaration for the graphics target.
+The second calls its CPU implementation. An application that only creates
+the module needs no CPU body solely for this import. A check for the
+existing assignment is to edit the shared function and compare the
+CPU return value and GPU output, then remove the CPU use and inspect
+the executable for an unused host body. A target-qualified parameter
+on the GPU API is one way to carry the requirement. Its type spelling
+remains open. The direct call shown here is proposed.
+
 ### Reconciliation of the native Vulkan requests
 
 At main candidate `87ac9fddf2d8c431641e5979969339183a0b3566` the original heads of PRs 38, 65, 67 and 116 are reachable. Reconstructing the merge of PRs 65 and 67 matched the already-landed tree `bfb774f4` in every file including the journal after selecting PR 65's scalar makefile. The combined tree retains PR 67's assembler fixture. PR 38 is a parent of both. PR 116 uses Rendering's `5c65cef9` composition with the current script-partition and stage-emitter signatures. Source checks on this batch covered all seven changed Tower files for merge markers, the shell recipe for syntax and both shader-emitter call sites. The original device receipts identify their own revisions. Full integrated compiler and device validation remains separate.
