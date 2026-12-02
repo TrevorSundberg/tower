@@ -1,0 +1,13 @@
+import tower;
+import allocate;
+
+var GuardWords: usize = 8;
+var ControlWords: usize = 2800;
+struct Window {
+    leading: u32[GuardWords];
+    frame: Frame;
+    middle: u32[GuardWords];
+    control: u32[ControlWords];
+    trailing: u32[GuardWords];
+}
+struct Case { window: Window; expected_slot: u32; expected_generation: u32; }

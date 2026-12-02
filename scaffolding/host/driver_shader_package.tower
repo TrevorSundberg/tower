@@ -1,6 +1,7 @@
 import tower;
 import driver_spirv;
 import .library.graphics.word_grid;
+import .library.graphics.compute_parameters;
 import .library.graphics.shader_package;
 import driver_platform;
 import driver_paths;
@@ -246,8 +247,9 @@ fn driver_package_shader(request: DriverRequest*, program: SemanticProgram*): i3
     var unknown = ~convert(usize, 0);
     var start = unknown;
     var graphics: PackageGraphicsInterface = default;
-    var error = emit_bound_word_shader(program, selected, &code, stage,
-        browser ? ShaderProfile.WebGPU : ShaderProfile.Vulkan, &start, browser ? &wgsl : null, local, indexed, &graphics);
+    var parameters: ComputeParameters = default;
+    var error = emit_parameter_shader(program, selected, &code, stage,
+        browser ? ShaderProfile.WebGPU : ShaderProfile.Vulkan, &start, browser ? &wgsl : null, local, indexed, &graphics, &parameters);
     if error != null {
         if start == unknown {
             driver_message(2, options.source, ": ", false); driver_error(error, ""); return 1;
@@ -256,6 +258,9 @@ fn driver_package_shader(request: DriverRequest*, program: SemanticProgram*): i3
         driver_report(error, start, input.data, input.length, options.source, request.modules); return 1;
     }
 
+    if parameters.push_bytes != 0 && asset.format == ShaderArtifact.D3D12Dxil {
+        driver_error("Compute parameter blocks require Vulkan or WebGPU", ""); return 1;
+    }
     var binary: ByteBuffer = default; var manifest: ByteBuffer = default;
     var metadata: ByteBuffer = default; var data: ByteBuffer = default;
     defer bytes_dispose(&binary); defer bytes_dispose(&manifest);
@@ -264,7 +269,7 @@ fn driver_package_shader(request: DriverRequest*, program: SemanticProgram*): i3
     defer driver_platform_remove(binary.data);
     var status = driver_shader_binary(request, asset.format, &tools, &code, binary.data);
     if status != 0 { driver_error("Cannot finalize shader ", asset.module); return status; }
-    if !driver_read_file(binary.data, &data) || !shader_package_manifest(&metadata, &asset, data.data, data.length, stage, local, indexed, graphics) {
+    if !driver_read_file(binary.data, &data) || !shader_parameter_manifest(&metadata, &asset, data.data, data.length, stage, local, indexed, graphics, parameters.push_bytes == 0 ? null : &parameters) {
         if asset.format == ShaderArtifact.D3D12Dxil && indexed != null {
             driver_error("Expected cs_6_0 DXIL with one raw UAV at group:binding ", options.indexed_storage);
         } else { driver_error("Invalid finalized shader for ", asset.module); }

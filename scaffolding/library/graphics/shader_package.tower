@@ -1,5 +1,6 @@
 import tower;
 import word_grid;
+import compute_parameters;
 import library.bytes_interface;
 import library.sha256;
 
@@ -128,6 +129,13 @@ fn shader_workgroup_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, s
 
 fn shader_package_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, size: usize, stage: WordShaderStage,
     local: WordWorkgroup, indexed: IndexedWordStorage*, graphics: PackageGraphicsInterface): bool {
+    return shader_parameter_manifest(out, asset, data, size, stage, local, indexed, graphics, null);
+}
+
+fn shader_parameter_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, size: usize, stage: WordShaderStage,
+    local: WordWorkgroup, indexed: IndexedWordStorage*, graphics: PackageGraphicsInterface, parameters: ComputeParameters*): bool {
+    if parameters != null && (stage != WordShaderStage.Compute || indexed == null || asset.format == ShaderArtifact.D3D12Dxil
+        || parameters.storage_group != indexed.group || parameters.storage_binding != indexed.binding) { return false; }
     if graphics.flat_indices && stage == WordShaderStage.Compute { return false; }
     if !word_workgroup_supported(local) { return false; }
     if local.y != ScalarWordEdge && (indexed != null || asset.format == ShaderArtifact.D3D12Dxil || stage != WordShaderStage.Compute) { return false; }
@@ -166,6 +174,15 @@ fn shader_package_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, siz
                 && shader_coordinate_text(out, indexed == null ? 0 : indexed.group) && shader_field(out, ",binding")
                 && shader_coordinate_text(out, indexed == null ? 0 : indexed.binding) && shader_field(out, ",stride4\n");
             if indexed != null { ok &&= shader_field(out, "addressing=indexed\n"); }
+            if parameters != null {
+                ok &&= shader_field(out, "storageMemberOffset=") && shader_coordinate_text(out, parameters.storage_offset)
+                    && shader_field(out, "\nparameters=");
+                if asset.format == ShaderArtifact.BrowserWgsl {
+                    ok &&= shader_field(out, "uniform,group") && shader_coordinate_text(out, parameters.uniform_group)
+                        && shader_field(out, ",binding") && shader_coordinate_text(out, parameters.uniform_binding);
+                } else { ok &&= shader_field(out, "push-constant,offset0"); }
+                ok &&= shader_field(out, ",bytes") && shader_coordinate_text(out, parameters.push_bytes) && bytes_push(out, 10);
+            }
             ok &&= shader_field(out, "workgroup=") && shader_coordinate_text(out, local.x)
                 && bytes_push(out, *",") && shader_coordinate_text(out, local.y)
                 && bytes_push(out, *",") && shader_coordinate_text(out, local.z) && bytes_push(out, *"\n");
