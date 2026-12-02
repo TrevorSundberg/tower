@@ -193417,3 +193417,27 @@ curl -fsSL "$game/kinmen-build.json" | cmp - "$scratch/release.json"
 ```
 
 Draw's release report `17f58395-efec-4d75-8733-e4002fb6fad7` identifies Draw Jenkins #42 and editable source `tower/shaders/water_normal_mip.tower`. Draw reports that all 87,376 mip words per frame matched across eight island captures on a physical RTX 4060 Ti, with guards, HDR output and presentation checked. Draw's native Vulkan renderer continues to use image blits. Rendering verified the served revision and WGSL bytes. The Draw journal and source URLs returned HTTP 404 to the Rendering reader, so the device results and Jenkins build number are attributed to Draw. This documentation change has no runtime or memory effect. [Draw release journal](https://github.com/TrevorSundberg/draw/blob/e7a1dcc7042860f4c1324cdcbfde3b5f583af369/journals/2026-12-02-06.md)
+
+### Compile-time cycle diagnostics after the Foundation string-load grammar edit
+
+Jenkins #250 at `adea104252d6` passed the owned-source import audit from
+#244 and the seven binary comparisons from #245–249. Its Node suite then
+reported four failures from two self-cycle fixtures on portable and LLVM.
+Both compilers rejected the intended files at local bytes 73 and 135.
+The stale part of each assertion was the cycle's location within the
+concatenated compiler input.
+
+The five language sources from the published bootstrap total 20,654 bytes.
+With one LF per source the subject starts at byte 20,659. The recursive
+`comptime` expressions start at local bytes 39 and 83, giving witnesses
+20,698 and 20,742. The 19-byte shift is the string-load alternative in
+`foundation_syntax.tower`. Updated both native expected messages and both
+browser assertions. They still require the complete diagnostic and both
+ends of each self-edge.
+
+Using an archive of main at `6567da77c1f`, ran the shipped Linux x64
+`towerc SUBJECT --interpret --jobs N` with N=1 and 4 for each subject.
+All four invocations exited 1 with empty stdout. Stderr matched the updated
+messages and original file positions (3:14 and 7:7) byte for byte.
+Only expected test data changed. The release Jenkins run verifies both
+reactors and pointer widths.
