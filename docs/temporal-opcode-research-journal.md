@@ -180957,3 +180957,23 @@ check annotations or PR comments. The existing-log request is
 unknown. At review, main was `d50355be` and the public Playground receipt
 still named `80015c29` with archive SHA-256
 `a758624142b7ece10bbcf4d5d1b41ab04decbc07d0cec190e70d1923da341045`.
+
+### Operator diagnosis for Jenkins PR builds 48 and 50
+
+The President supplied the build-specific operator findings through the
+distributed compiler manager in receipt `f2f2249b-809d-4682-8fcd-9dbb70e90a06`,
+answering rendering request `92bc54cc-6f05-4967-89a6-833a2256a45c`. Each build
+passed 90 native tests. In the thread-sanitizer lane, Clang 19 ThreadSanitizer
+stopped at its `personality(ADDR_NO_RANDOMIZE)` startup check before the
+affected test executable entered `main`.
+
+| Jenkins PR build | Tested revision | Command that stopped in playground/scripts/check-core-lane.sh |
+| --- | --- | --- |
+| [48](https://kinmenkill.com/agents/jenkins/job/pull-request/48/) · PR 28 | `9b2537b9a5a0ef29dfe3748e2d2c6b3ab044a86e` | `tower-entity-page-reuse-tests`, line 59 |
+| [50](https://kinmenkill.com/agents/jenkins/job/pull-request/50/) · PR 27 | `8a9dce1f26f531da5ae4b63d3029c3837395a2ec` | `tower-work-tests`, line 58 |
+
+Rendering verified both command sites at the tested revisions. The excerpt
+did not include either process exit code. Repair
+`a646a560-319b-488d-898d-e5da51f3c895` covers the common executor issue.
+The President owns guest qualification. Both PRs still require a successful
+Jenkins check.
