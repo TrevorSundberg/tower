@@ -180924,7 +180924,8 @@ node playground/scripts/verify-deployment.mjs "$TOWER_TEST_URL/"
 
 All 16 Node cases passed. The first retirement replay expected the historical
 entry path. Correcting that assertion produced two passing desktop/mobile
-retirement runs alongside the other 12 passing cases. Native consumers still
+retirement runs. A fresh run of the complete selection passed all 14 cases
+in 3.0 minutes, with zero retries or skips. Native consumers still
 use the portable `playground_vertex_color/main.tower`. Their actual Make rules
 compiled bound and swapped Linux Vulkan guest IR, Metal arm64 guest IR and
 original/swapped/restored Windows D3D12 objects. The restored COFF object
@@ -180936,8 +180937,9 @@ the expected pixels, but Fast/Wasm rejected a Foundation character literal
 when recompiling the formatted dependency. The final guest uses the existing
 typed WebIDL byte-span call and imports just the GPU API and provider. The
 native catalog serializer emitted the same catalog under LLVM 19 bounds checks
-and ASan with leak detection. The browser runtime has ordinary Wasm memory
-checks. Native sanitizer results do not cover Chromium's device threads.
+and ASan with leak detection. The TSan-instrumented serializer also ran to
+completion and emitted the same catalog. The browser runtime has ordinary
+Wasm memory checks. Native sanitizer results do not cover Chromium's device threads.
 
 **Cost on host 2.** A paired desktop trial used the same site and matching
 compiler with either the original named-asset project or the new imported
@@ -180956,3 +180958,13 @@ processes used 2.33/2.39 s user+system and 146748/146220 KiB peak RSS for
 the original, 2.42/2.37 s and 145512/147308 KiB for the imported project.
 This comparison includes application compilation, allocation, pipeline setup
 and editor scheduling. It does not isolate GPU duration.
+
+**Publication check.** The source tip initially entered Jenkins queue item 829.
+Rebase auto-merge was enabled on PR 63. The hosted build receipt during the
+worker run identified main `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90`,
+archive `93b341039b3f701c9e3acb82ffd7f37b17d5b8277ddc7fd8f5b05696e74731d2`.
+The verified candidate was served on host 2. Its PR gate and subsequent main
+deployment are separate from the worker's successful local checks. The handoff
+contains the installed manifest, compiler and catalog overlay against the
+supplied PR 8 archive, its full file checksums, the raw frames and both
+Chromium profiles' receipts.
