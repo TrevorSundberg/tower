@@ -74,7 +74,7 @@ fn shader_sdk_input(inputs: DriverArguments*, sdk: u8*, suffix: u8*): u8* {
     driver_error("Missing shader SDK input: ", path); return null;
 }
 
-fn driver_shader_tools(request: DriverRequest*, format: ShaderArtifact, tools: ShaderTools*): bool {
+fn driver_shader_tools(request: DriverRequest*, format: ShaderArtifact, stage: WordShaderStage, tools: ShaderTools*): bool {
     var inputs = &request.provider_inputs;
     var compiler: ByteBuffer = default;
     defer bytes_dispose(&compiler);
@@ -101,6 +101,16 @@ fn driver_shader_tools(request: DriverRequest*, format: ShaderArtifact, tools: S
         tools.dxv = shader_sdk_input(inputs, sdk.data, "/bin/dxv");
         if tools.cross == null || tools.dxc == null || tools.dxv == null
             || shader_sdk_input(inputs, sdk.data, "/lib/libdxcompiler.so") == null { return false; }
+        // The pinned SDK loads a separate validator. Compute also supports
+        // SDKs with an integrated validator and no libdxil.so.
+        driver_argument(inputs, sdk.data, "/lib/libdxil.so");
+        if !inputs.ok { return false; }
+        var validator_library = inputs.values.data[inputs.values.length - 1];
+        if !driver_platform_regular(validator_library) {
+            if stage != WordShaderStage.Compute { driver_error("Missing shader SDK input: ", validator_library); return false; }
+            inputs.values.length--;
+            free(validator_library);
+        }
         // Run DXC with the library from the same declared SDK.
         driver_argument(inputs, "", "/usr/bin/env");
         if !inputs.ok || strstr(sdk.data, ":") != null || strstr(sdk.data, ";") != null
@@ -140,7 +150,7 @@ fn driver_shader_outputs(request: DriverRequest*, paths: u8**, count: usize): bo
     return true;
 }
 
-fn driver_shader_binary(request: DriverRequest*, format: ShaderArtifact, tools: ShaderTools*, code: ByteBuffer*, binary: u8*): i32 {
+fn driver_shader_binary(request: DriverRequest*, format: ShaderArtifact, stage: WordShaderStage, graphics: PackageGraphicsInterface, tools: ShaderTools*, code: ByteBuffer*, binary: u8*): i32 {
     if format == ShaderArtifact.BrowserWgsl {
         return driver_write_file(binary, code.data, code.length) ? 0 : 1;
     }
@@ -158,10 +168,13 @@ fn driver_shader_binary(request: DriverRequest*, format: ShaderArtifact, tools: 
     defer driver_platform_remove(hlsl.data);
     // HLSL 5.0 drops descriptor sets. Register spaces require 5.1.
     var model = request.options.indexed_storage == null ? "50" : "51";
-    var cross: u8*[8] = {tools.cross, spv.data, "--hlsl", "--shader-model", model, "--output", hlsl.data, null};
+    var cross: u8*[13] = {tools.cross, spv.data, "--hlsl", "--shader-model", model, "--output", hlsl.data,
+        stage == WordShaderStage.Vertex ? "--flip-vert-y" : null,
+        stage == WordShaderStage.Vertex && graphics.flat_indices ? "--hlsl-support-nonzero-basevertex-baseinstance" : null,
+        "--hlsl-basevertex-baseinstance-binding", "1", "0", null};
     status = driver_platform_run_status(&cross[0]);
     if status != 0 { driver_error("SPIRV-Cross failed for ", source); return status; }
-    var compile: u8*[11] = {"/usr/bin/env", tools.library_env.data, tools.dxc, "-T", "cs_6_0", "-E", "main", "-Fo", binary, hlsl.data, null};
+    var compile: u8*[11] = {"/usr/bin/env", tools.library_env.data, tools.dxc, "-T", shader_dxil_profile(stage), "-E", "main", "-Fo", binary, hlsl.data, null};
     status = driver_platform_run_status(&compile[0]);
     if status != 0 { driver_error("DXC failed for ", source); return status; }
     var validate: u8*[5] = {"/usr/bin/env", tools.library_env.data, tools.dxv, binary, null};
@@ -215,9 +228,6 @@ fn driver_package_shader(request: DriverRequest*, program: SemanticProgram*): i3
     var local = driver_word_workgroup(options);
     if !driver_shader_format(request, &asset, local) { return 1; }
     var stage = driver_shader_stage(options.shader_stage);
-    if stage != WordShaderStage.Compute && asset.format == ShaderArtifact.D3D12Dxil {
-        driver_error("D3D12 project finalization supports cs_6_0 only; use the native FXC graphics package for ", asset.target); return 1;
-    }
     var layout: IndexedWordStorage;
     var indexed: IndexedWordStorage* = null;
     var coordinates = options.indexed_storage;
@@ -230,7 +240,7 @@ fn driver_package_shader(request: DriverRequest*, program: SemanticProgram*): i3
         }
         indexed = &layout;
     }
-    if !driver_shader_tools(request, asset.format, &tools) { return 1; }
+    if !driver_shader_tools(request, asset.format, stage, &tools) { return 1; }
     var receipt: ByteBuffer = default;
     defer bytes_dispose(&receipt);
     if !driver_text(&receipt, options.output) || !driver_text(&receipt, ".manifest") || !host_text_terminate(&receipt) {
@@ -262,7 +272,7 @@ fn driver_package_shader(request: DriverRequest*, program: SemanticProgram*): i3
     defer bytes_dispose(&metadata); defer bytes_dispose(&data);
     if !driver_spirv_stage(options.output, &binary) { return 1; }
     defer driver_platform_remove(binary.data);
-    var status = driver_shader_binary(request, asset.format, &tools, &code, binary.data);
+    var status = driver_shader_binary(request, asset.format, stage, graphics, &tools, &code, binary.data);
     if status != 0 { driver_error("Cannot finalize shader ", asset.module); return status; }
     if !driver_read_file(binary.data, &data) || !shader_package_manifest(&metadata, &asset, data.data, data.length, stage, local, indexed, graphics) {
         if asset.format == ShaderArtifact.D3D12Dxil && indexed != null {

@@ -180787,3 +180787,65 @@ incorrect Wasm MIME each produced the expected assertion and exit 1 in all
 three source versions. The final fixture manifest and all asset digests were
 checked again. This changes the Node/Chromium verifier only. Native sanitizer
 coverage and other Jenkins stages belong to their respective assignments.
+
+### Fractional indexed clip positions in the Linux D3D12 package command
+
+Tower rendering manager assignment `229c7bd6-9042-4cb9-8409-973c7f07c02b`,
+host 11, started from `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90`.
+The producer comes from [PR 28 at 9b2537b9](https://github.com/TrevorSundberg/tower/pull/28/commits/9b2537b9a5a0ef29dfe3748e2d2c6b3ab044a86e).
+The shared emitter, fire vertex and CPU oracle come from
+[PR 11 at 8abb64e9](https://github.com/TrevorSundberg/tower/pull/11/commits/8abb64e9ebe039d1c0407fffec0e31d915eac25f).
+Both published refs remain independent. A clean Linux bootstrap build of the
+composed sources reproduced PR 28's smooth-location-zero requirement on
+both flat stages. Both package commands exited 1.
+
+**Acceptance.** Request the 16-instance, three-vertex fixture through the
+Windows D3D12 target of the Linux compiler. Validate and inspect each DXIL,
+link the two stages, reject a real location-zero replacement while retaining
+the working pixel shader, and compare fenced readbacks against the original
+CPU oracle before and after changing the single X remainder from four to two.
+[Commands and artifact pins](../scaffolding/examples/shader_indirect/clip/d3d12.md)
+
+The assignment manifest specified two archives with empty per-member maps.
+The Vulkan reference packet (15f429a7, 2381143 bytes) matched
+`f6cc71dadce60898fa0f65d57f91d8634271fae1e27b6291a24802cd78864dfb`.
+The DXIL tooling packet (a647ab3f, 261267 bytes) matched
+`fef20d710c4cd00ad6f20806ba636d12995ecded84ef0180f582286a89819d1f`.
+All 136 and 138 internally indexed files verified. The three relevant
+ordinary Vulkan stages matched the archived oracle modules. The readback
+oracle and row copier matched `3dd5f11f`, a descendant of `a580e70a`. Its
+2×2 RGBA8 test passed with row pitch 12, guards and short-input refusals.
+
+The driver carries the checked graphics interface into SPIRV-Cross.
+Only the flat vertex requests nonzero draw bases at b1 in space 0. The
+vertex conversion negates the finished Y once. The manifest records the
+two signed 32-bit base fields at offsets zero and four. The package gate
+checks the bounded DXIL program and looks up the actual uint scalar
+TEXCOORD index in OSG1 or ISG1 before publishing a flat interface.
+DXV validates the complete emitted file. DXC disassembly showed
+SV_VertexID and SV_InstanceID, the two base additions, float4 SV_Position,
+nointerpolation uint TEXCOORD15 on both stages, and float4 SV_Target0.
+Independent translation of the retained SPIR-V reproduced all three DXIL
+files byte for byte. The two smooth modules and receipts reproduced PR 28.
+
+Wine 8, DXVK 2.5.3 and vkd3d-proton 2.14.1 selected hardware DXGI adapter
+zero, NVIDIA GeForce RTX 4060 Ti, 10de:2805, flags zero, NVIDIA 620.73.04.
+Both sources completed fence 1 and matched all 256 RGBA8 pixels. Splitting
+each draw at instance eight and using first vertex 65536 reproduced both
+frames. The consumer accepted the independently compiled TEXCOORD0 pixel
+shader at zero and rejected it at 15. The subsequent draw used the
+previously accepted shader. The edited shader against the stock image
+exited 1 after readback and wrote the exact edited image. This qualifies
+the translated hardware path. Native Windows, other drivers and the full
+Draw scene have separate qualification.
+
+The checked selector's depfile named the imported fire vertex. Make rebuilt
+after its arithmetic edit, became clean, and retained the module, manifest
+and depfile after a zero-divisor refusal. Restoring the source rebuilt the
+original bytes once and the next Make query was clean. Eight package tests
+passed, including malformed signature lengths, name offsets, types and masks.
+The first readback test assumed a tight source pitch. The final consumer
+copies 64 active bytes from each 256-byte D3D12 row before comparison.
+An initial retained-object build used a checkout-relative unit name and
+failed after compilation. The ordinary clean build succeeded with the
+published Linux x64 bootstrap, Debian LLVM 19.1.7 and four build lanes.

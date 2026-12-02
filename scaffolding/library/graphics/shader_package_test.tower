@@ -165,3 +165,22 @@ test() {
     payload[0] = 4294967295;
     assert(!shader_dxil_uav(bytes, size, &layout));
 }
+
+// One scalar uint TEXCOORD15 row in the SM6 signature encoding.
+test() {
+    var payload: u32[13] = {1, 8, 0, 40, 15, 0, 1, 0, 1, 0, 0, 0, 0};
+    var data = bits(u8*, &payload[0]);
+    var size = sizeof(decltype(payload));
+    copy(data + payload[3], "TEXCOORD", 9);
+    assert(shader_dxil_flat_location(data, size, 15));
+    assert(!shader_dxil_flat_location(data, size, 0));
+    for (var n: usize = 0; n < 49; n++) { assert(!shader_dxil_flat_location(data, n, 15)); }
+    payload[3] = 4294967295;
+    assert(!shader_dxil_flat_location(data, size, 15));
+    payload[3] = 40; payload[6] = 3;
+    assert(!shader_dxil_flat_location(data, size, 15));
+    payload[6] = 1; payload[8] = 15;
+    assert(!shader_dxil_flat_location(data, size, 15));
+    payload[8] = 1; payload[0] = 4294967295;
+    assert(!shader_dxil_flat_location(data, size, 15));
+}
