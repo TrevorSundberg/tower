@@ -2,7 +2,7 @@ import {test, expect} from '@playwright/test';
 import png from 'pngjs';
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
-import {loadPerspectiveReference, renderPerspectiveReference} from './perspective-reference.mjs';
+import {loadPerspectiveReference} from './perspective-reference.mjs';
 import {observeFareReplies} from './pending-fare-reply.mjs';
 import {expectRows, openTemporalFixture} from './temporal-rows.mjs';
 import {observePendingDraw, observePresentation, traceAdapter} from './pending-graphics-draw.mjs';
@@ -271,8 +271,8 @@ async function captureFrame(canvas, path) {
   return frame;
 }
 
-async function comparePerspectiveFrame(canvas, info, name, inputs, edited) {
-  const reference = Buffer.from(await canvas.evaluate(renderPerspectiveReference, {inputs, edited}));
+async function comparePerspectiveFrame(canvas, info, name, referenceFrame, edited) {
+  const reference = await referenceFrame(canvas, edited);
   await info.attach(name + '-reference.rgba', {body:reference, contentType:'application/octet-stream'});
   const shot = await captureFrame(canvas, info.outputPath(name + '.png'));
   await info.attach(name + '-editor.rgba', {body:shot.data, contentType:'application/octet-stream'});
@@ -283,7 +283,7 @@ async function comparePerspectiveFrame(canvas, info, name, inputs, edited) {
 
 test('perspective edit reproduces the reference frames on the editor canvas', async ({page}, info) => {
   test.setTimeout(120000);
-  const inputs = await loadPerspectiveReference();
+  const referenceFrame = await loadPerspectiveReference();
   const requests = [];
   const otherPages = [];
   page.context().on('page', other => otherPages.push(other));
@@ -304,7 +304,7 @@ test('perspective edit reproduces the reference frames on the editor canvas', as
     await expect(page.locator('#project-output')).toHaveText('3 vertices · 64 × 32', {timeout:45000});
     await expect(page.locator('#execution-status')).toContainText('Finished · backends match');
     info.annotations.push({type:name + '-execute-ms', description:String(performance.now() - start)});
-    const shot = await comparePerspectiveFrame(canvas, info, name, inputs, edited);
+    const shot = await comparePerspectiveFrame(canvas, info, name, referenceFrame, edited);
     expect(controls.map(([x,y]) => shot.data[4*(y * shot.width + x)]))
       .toEqual(edited ? [39,81,38,68] : [29,60,34,58]);
     await canvas.screenshot({scale:'device', path:info.outputPath(name + '-device.png')});
@@ -368,7 +368,7 @@ test('perspective edit reproduces the reference frames on the editor canvas', as
 
 test('switching directly between fare and perspective drains the previous project', async ({page}, info) => {
   test.setTimeout(180000);
-  const inputs = await loadPerspectiveReference();
+  const referenceFrame = await loadPerspectiveReference();
   const picker = page.locator('#project-kind'), canvas = page.locator('#graphics-canvas');
   const input = page.getByLabel('Input', {exact:true}), output = page.locator('#project-output');
   const execute = page.locator('#execute');
@@ -398,7 +398,7 @@ test('switching directly between fare and perspective drains the previous projec
     await checkPresentedDevice(canvas);
     await expect(output).toHaveText('3 vertices · 64 × 32');
     await expect(page.locator('#execution-status')).toContainText('Finished · backends match');
-    await comparePerspectiveFrame(canvas, info, name, inputs, edited);
+    await comparePerspectiveFrame(canvas, info, name, referenceFrame, edited);
     await observe(name);
   }
 

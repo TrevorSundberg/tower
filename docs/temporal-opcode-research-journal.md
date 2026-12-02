@@ -180719,3 +180719,44 @@ numeric initializer with the shader package imported, while 1,024 and 8,192
 elements produced a compile-time storage capture diagnostic at Sha256DigestBytes.
 The guarded UTF-8 text path worked for their test. That compiler observation
 is from Draw and remains unverified here.
+
+### Host 4 common-editor graphics fixture cost
+
+Assignment `ec1c4601-fbeb-5a1a-b93b-3c3bbaa3b2b0` from the Tower distributed compiler manager tested whether the shared-canvas edit and the direct fare/perspective switch finish sooner with equivalent presentation and failure checks. The receipt for `9e42df1f` and all six required files verified. Its 38 graphics registrations summed to 379.541 and 408.983 case seconds in the two full queues. The paired tests in that packet took 37.554/25.279 s (desktop/mobile edit) and 37.803/21.288 s (switch) before reordering, then 28.323/32.811 and 24.704/25.762 s. These overlap other work.
+
+The new control uses public source `d50355bed7ea0686f446a2bcf8e2e59f40221860`, before the PR 4 scheduler change. The loopback server uses Pages tree `e03286da6001e9f2c69c54b77b4de58c5e3da794` at `2fd4775c05f8ac82bfa307629dbc853bd689473c`. Each run checked its 186 asset digests. Compiler build source is `01a73896daea62051e6b90579cb38c84e3f97dee`. The i7-11700KF host had 16 logical CPUs, a 7.68-CPU quota and one RTX 3070 (PCI 10de:2484, UUID 8f08ad2e-1f6a-cbf5-aa78-c93c1d182e93, driver 615.71.09). Node 24.22.3, Playwright 1.65.1 and Headless Shell 159.0.8154.6 used the packet's three hashed loader libraries. The two configured workers ran one profile each, in source order, under both host timing locks. DOM viewport measurements were 1440×1000 at DPR 1 and 393×851 at DPR 2.625. All four cases reported nonfallback NVIDIA Ampere canvas devices.
+
+A separate diagnostic run recorded page and worker events, Playwright step durations and PNG decoder timings. Each draw/edit produced ten bitmap presentations, ten first-attempt pixel samples and one additional device-scale screenshot. Each switch produced three non-null presentations and seven captures, including five independent full-image comparisons. Per-case measurements below are seconds. Worker phase durations accumulate across overlapping requests/backends. Present delivery runs from the received frame message to the instrumented bitmap transfer. Capture includes Playwright scrolling, stability and transport. A readiness tail measures elapsed time from the later of assertion entry and the final observed idle mutation to assertion return, using browser and controller time origins on the same host.
+
+| Case | Navigation to first Complete | Worker Tower / LLVM / optimize | Screenshots / PNG decode | Idle assertion tail | Independent reference draws |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Desktop edit | 1.729 | 2.785 / 2.325 / 6.490 | 0.996 / 0.037 | 3.262 | 0 |
+| Mobile edit | 1.800 | 2.212 / 5.192 / 6.700 | 0.950 / 0.025 | 2.289 | 0 |
+| Desktop switch | 1.823 | 6.432 / 4.536 / 6.076 | 0.609 / 0.009 | 0.303 | 0.873 |
+| Mobile switch | 1.317 | 6.869 / 13.911 / 8.153 | 0.652 / 0.009 | 0.426 | 0.613 |
+
+Frame-message delivery to transfer took 0.14–1.86 ms across the 26 non-null frames. This interval excludes worker-side GPU execution and display scanout. Each set of five reference draws returned two distinct 8192-byte RGBA images. The original digest was `c621b24236234dcfdc2edc82d40b107ad6b60cace7b3491d085113b98788f23d` and the edited digest was `bf6569a90ff5f3a7109918f94ef334577addd777664d376c44f741bda84749df`.
+
+The first experimental patch waits for the same unique execution panel and idle attribute in the renderer on a 50 ms timer, with the original 45 s deadline. It keeps the existing device check, screenshot polling and expected pixel values. The four uninstrumented tests ran with `node node_modules/@playwright/test/cli.js test graphics-projects.spec.mjs -g 'edited Tower draws appear|switching directly between fare'`, list/JSON reporters and separate output directories. The packet's 500 ms Linux process-family sampler supplies observed CPU seconds and peak summed resident pages. These sampled counters include shared pages in each resident process and can miss short-lived processes. GNU time, cgroup deltas, GPU samples, screenshots and per-case receipts are retained separately.
+
+| Four registrations, in run order | Wall s | Observed family CPU s | Peak family RSS KiB |
+| --- | ---: | ---: | ---: |
+| Control | 90.38 | 590.57 | 6,044,288 |
+| Renderer poll | 90.76 | 606.67 | 6,185,928 |
+| Renderer poll | 98.72 | 662.07 | 6,059,640 |
+| Control | 88.54 | 577.21 | 6,054,632 |
+
+All 16 passed on their first attempt. The byte comparisons of all 20 RGBA attachments per invocation matched across arms. Each invocation reported 30 nonfallback presentations and two project-switch traces. Neither ordering showed elapsed savings, so the renderer-poll experiment was reverted. The second experiment kept the original wait and rendered each verified immutable perspective reference once per edit state inside its owning test. It continued to capture and compare the whole presented editor image every time, including both sides of the held reply.
+
+With reference reuse, the same four cases passed in 83.77 s wall, 543.35 s observed family CPU and 6,333,088 KiB peak family RSS. The desktop/mobile switch took 37.663/37.511 s, versus 45.715/47.185 s in the immediately preceding control. The unaffected draw/edit took 45.008/44.171 s, versus 41.281/40.287 s. All 20 RGBA attachment digests matched. Variation in compiler and other application work exceeds the subsecond reference cost measured in each switch. The full current spec adds the retired Bound-frame case in both profiles to the retained 38 registrations. Both full-group arms use `bash run.sh ARM graphics-projects.spec.mjs` with the same two concurrent profile lanes.
+
+| Complete graphics group | Pass / fail / skip | Wall s | Observed family CPU s | Peak family RSS KiB | Summed case s |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Control | 40 / 0 / 0 | 290.89 | 1837.83 | 7,757,668 | 578.834 |
+| Test-local reference reuse | 40 / 0 / 0 | 251.24 | 1563.13 | 7,722,796 | 497.481 |
+
+The 40 registered IDs, statuses, retry indices and profile lanes matched. Both runs reported 80 nonfallback NVIDIA adapter observations. Across the two perspective tests in both profiles, all 40 reference/editor RGBA attachments matched between arms. The other graphics cases' control flow, imports used for worker instrumentation and screenshots were untouched. The group comparison has one sample per arm. It records a 39.65 s wall difference. The unaffected draw/edit moved from 45.362/44.661 to 36.312/36.150 s. Host or run variability therefore accounts for part of the group difference. The change directly removes three independently rendered references per affected case and profile. The owning test retains at most two 8192-byte oracle buffers. Each test still opens its own project, workers and GPU reference devices, verifies the four input hashes and captures every actual frame.
+
+An intentional negative changed only the oracle's edited argument to false. The desktop perspective edit failed at the full-image comparison with the original reference and actual edited pixels attached. Playwright returned exit 1 and retained the editor state, screenshot and failure trace. The mutation was removed. This change involves the Node/browser test boundary and does not change native compiler or runtime code. Native sanitizers do not exercise this path.
+
+After restoring the correct oracle, a second instrumented pair passed. The switch made two reference evaluations per profile, down from five. Total reference evaluation time fell from 873 to 245 ms on desktop and from 613 to 351 ms on mobile. All seven screenshot/decode operations per switch remained. All 52 PNGs from the two complete group runs matched by relative path and SHA-256. These counts and bytes support adopting the test-local cache independently of the larger one-sample elapsed difference. Raw step events, worker timings, both candidate patches, original JSON reports, failure artifacts, resource samples and the reproduction commands are in `/home/agent/tower-evidence/ec1c4601-fbeb-5a1a-b93b-3c3bbaa3b2b0.tar.gz`.
