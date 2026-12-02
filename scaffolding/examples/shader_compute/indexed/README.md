@@ -250,3 +250,38 @@ null and compile-time effect refusals. The checked-in bootstrap predates
 the option. This slice supports static shader packages. CPU symbol
 artifact production, live script requests and retained per-declaration
 artifact caching remain open.
+
+## Run the indexed application with resident Vulkan code on Linux
+
+On a Linux x86-64 Vulkan executor with Clang 19, GNU binutils, SPIRV-Tools,
+the Vulkan loader and the Khronos validation layer, run from the checkout root:
+
+```bash
+set -eu
+rules=$PWD/scaffolding/examples/shader_compute/indexed/native/Makefile
+for layout in 3:23 1:7; do
+    out=$PWD/build/native-indexed/${layout/:/_}
+    mkdir -p "$out"
+    printf '%s\n' "$layout" > "$out/storage.layout"
+    make -C "$out" -j1 -f "$rules" check
+done
+```
+
+The build extracts the pinned 0323b8ae shader compiler. Set `SDK` to the
+prefix containing `bin/spirv-as` and `bin/spirv-val`, and `SYSROOT` for
+the build-time Tower packager if using a separate Linux toolchain.
+`TOWERC` and its adjacent runtime build the application. The shader request
+uses the existing `selected_words` selector and the same imported
+`words.scatter_words` declaration that produces the guest's CPU expectation.
+The compiler selects Vulkan for the `x86_64-pc-linux-gnu` shader package.
+The native guest targets `x86_64-unknown-linux-gnu`.
+
+The packager checks the complete compute receipt against the selected layout
+and the SPIR-V digest before linking. The ELF holds the aligned code in a
+read-only segment. The guest checks its length against the verified size and
+borrows it with the typed layout during module creation. The provider copies the
+layout into the frame-owned shader entry. The ordinary compute pipeline selects
+device entry `main` and binds 16 bytes of a 28-byte allocation. The frame waits
+for its submission fence before checking the complete readback and releasing
+the Vulkan objects. Copy just `linked` to an empty directory and run
+`./linked a` or `./linked b` to write `readback.bin`.

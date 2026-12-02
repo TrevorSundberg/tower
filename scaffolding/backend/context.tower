@@ -100,6 +100,7 @@ struct Backend {
     execution_profile: BackendExecutionProfile;
     resource_error: WorkBudgetError;
     uses_constrained_float: bool;
+    static_bytes: vector(BackendAssociation); // Bound extern accessor -> LLVM array global.
 }
 
 fn backend_observe(b: Backend*, phase: BackendPhase, entering: bool): void {
@@ -261,6 +262,7 @@ export fn backend_close(b: Backend*): void {
     vector_dispose(&b.symbols);
     vector_dispose(&b.functions);
     vector_dispose(&b.source_functions);
+    vector_dispose(&b.static_bytes);
     vector_dispose(&b.locals);
     vector_dispose(&b.globals);
     vector_dispose(&b.strings);

@@ -1,0 +1,8 @@
+import tower;
+import library.target_artifact;
+import .transforms as kernels;
+
+extern fn linked_mix_bytes(size: usize*): u8*;
+
+[target_artifact(TargetArtifactKind.WordComputeShader, linked_mix_bytes)]
+export fn selected_mix(): function(u32, u32) { return kernels.mix_word; }

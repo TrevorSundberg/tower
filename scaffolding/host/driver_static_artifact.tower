@@ -1,0 +1,125 @@
+import tower;
+import driver_request;
+import driver_types;
+import driver_api;
+import driver_support;
+import driver_platform;
+import driver_shader_package;
+import driver_spirv;
+import .compiler.compiled_symbol;
+import .compiler.semantic_program_types;
+import .compiler.interpreter_context_types;
+import .compiler.foundation_types;
+import .compiler.foundation_tags;
+import .backend.spirv_compute;
+import .backend.codegen_types;
+import .library.bytes_types;
+import .library.bytes_interface;
+import .library.graphics.shader_package;
+import .library.graphics.word_grid;
+import .library.target_artifact;
+
+extern fn backend_static_bytes(backend: void*, accessor: void*, data: u8*, size: usize, section: u8*, alignment: u32): bool;
+extern fn driver_output_name(emit: u8*, wasm: bool, windows: bool): u8*;
+
+fn driver_word_artifact(request: DriverRequest*, program: SemanticProgram*, selector: void*, value: FoundationNode*, backend: void*): u8* {
+    if value.items.length != 2 { return "Invalid target artifact v1 metadata"; }
+    var kind = sem_get(sem_get(value.items.data[0]).value);
+    if kind.type.scalar != SU32 || kind.type.pointers != 0 || !kind.constant || kind.bits != convert(u64, TargetArtifactKind.WordComputeShader) {
+        return "Unavailable target artifact kind";
+    }
+    var reference = sem_get(sem_get(value.items.data[1]).value);
+    if reference.kind != KFunctionReference || reference.binding == null {
+        return "Target artifact requires a bound byte accessor";
+    }
+    var accessor = sem_get(reference.binding);
+    if !accessor.external || accessor.type.scalar != SU8 || accessor.type.pointers != 1 || accessor.parameters.length != 1 {
+        return "Target artifact accessor must be extern fn(usize*): u8*";
+    }
+    var size = &sem_get(accessor.parameters.data[0]).type;
+    if size.scalar != SUSize || size.pointers != 1 { return "Target artifact accessor requires a usize* length"; }
+    var options = request.options;
+    if request.provider_path.data == null || !backend_x64_gnu_target(options.target)
+        || !driver_same(request.provider_path.data + shader_basename(request.provider_path.data), "vulkan.tower") {
+        return "Word compute artifact requires the x86-64 Linux GNU Vulkan provider";
+    }
+    var invocation: IMInvocation = default;
+    defer interpreter_invocation_dispose(&invocation);
+    var entry: void* = null;
+    // The invocation owns its diagnostic. Consume it before releasing scratch.
+    var error = compiled_symbol_binding(selector, &invocation, &entry);
+    if error != null { driver_error(error, ""); return "Cannot resolve target artifact selector"; }
+    var selected = sem_get(entry);
+    if !selected.exported || selected.external || selected.body == null {
+        return "Word compute artifact requires a defined exported entry";
+    }
+    var assembly: ByteBuffer = default;
+    defer bytes_dispose(&assembly);
+    var local = driver_word_workgroup(options);
+    var offset = selected.start;
+    error = emit_bound_word_shader(program, selected, &assembly, WordShaderStage.Compute, ShaderProfile.Vulkan,
+        &offset, null, local, null, null);
+    if error != null {
+        driver_message(2, "Vulkan word shader entry ", sem_name(selected), false);
+        driver_error(": ", error);
+        return "Cannot lower the requested entry under the scalar Vulkan word shader profile";
+    }
+    var tools: ShaderTools = default;
+    defer bytes_dispose(&tools.library_env);
+    if !driver_shader_tools(request, ShaderArtifact.VulkanSpirv, &tools) { return "Unavailable Vulkan artifact tools"; }
+    var path: ByteBuffer = default;
+    defer bytes_dispose(&path);
+    var output = options.output[0] == 0 ? driver_output_name(options.emit, false, false) : options.output;
+    if !driver_spirv_stage(output, &path) { return "Cannot stage Vulkan target artifact"; }
+    defer driver_platform_remove(path.data);
+    var data: ByteBuffer = default;
+    defer bytes_dispose(&data);
+    if driver_shader_binary(request, ShaderArtifact.VulkanSpirv, &tools, &assembly, path.data) != 0
+        || !driver_read_file(path.data, &data) { return "Cannot finalize Vulkan target artifact"; }
+    if !backend_static_bytes(backend, reference.binding, data.data, data.length, ".tower.spirv", convert(u32, sizeof(u32))) {
+        return "Cannot install target artifact bytes (duplicate accessor, size or allocation failure)";
+    }
+    return null;
+}
+
+extern fn foundation_attribute_get(declaration: FoundationNode*, type: void*): FoundationNode*;
+
+// The foreign protocol witness also survives canonical Foundation flattening.
+// Only its bound record can identify requests. Match the v1 field ABI before
+// consuming metadata, including the accessor signature on the actual binding.
+fn driver_artifact_record(f: FoundationNode*): void* {
+    if !f.external || !driver_same(sem_name(f), "tower_target_artifact_v1")
+        || f.type.scalar != SVoid || f.type.pointers != 0 || f.parameters.length != 1 { return null; }
+    var parameter = &sem_get(f.parameters.data[0]).type;
+    if parameter.scalar != SStruct || parameter.pointers != 1 || parameter.record == null { return null; }
+    var fields = &sem_get(parameter.record).items;
+    if fields.length != 2 { return null; }
+    var kind = sem_get(fields.data[0]);
+    var bytes = sem_get(fields.data[1]);
+    if !driver_same(sem_name(kind), "kind") || kind.type.scalar != SU32 || kind.type.pointers != 0
+        || !driver_same(sem_name(bytes), "bytes") || bytes.type.scalar != SFunction || bytes.type.pointers != 0 { return null; }
+    return parameter.record;
+}
+
+fn driver_static_artifacts(request: DriverRequest*, program: SemanticProgram*, backend: void*, requested: bool*): bool {
+    var record: void* = null;
+    foreach (var binding in &program.functions) {
+        record = driver_artifact_record(sem_get(binding));
+        if record != null { break; }
+    }
+    if record == null { return true; }
+    foreach (var entity in &sem_get(program.root).items) {
+        var declaration = sem_get(entity);
+        var value = foundation_attribute_get(declaration, record);
+        if value == null { continue; }
+        *requested = true;
+        var error = declaration.kind == KFunction && !declaration.external
+            ? driver_word_artifact(request, program, entity, value, backend) : "Target artifact requires a defined selector function";
+        if error != null {
+            var input = &request.text[DriverSourceText];
+            driver_report(error, declaration.start, input.data, input.length, request.options.source, request.modules);
+            return false;
+        }
+    }
+    return true;
+}

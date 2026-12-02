@@ -180787,3 +180787,383 @@ incorrect Wasm MIME each produced the expected assertion and exit 1 in all
 three source versions. The final fixture manifest and all asset digests were
 checked again. This changes the Node/Chromium verifier only. Native sanitizer
 coverage and other Jenkins stages belong to their respective assignments.
+### A linked compute stage for the guarded Linux word application
+
+Host 2 assignment bdb6954b-c400-46f5-b022-9056821eff50 started at
+d50355bed7ea0686f446a2bcf8e2e59f40221860. The supplied graphics-memory
+and mapped-object evidence archives matched SHA-256 b22676a038bc1cb29bcfb7843f48c52c3f6680d27b27db4f710c176c5e6966ea
+and a278ec8eaf988730c50841a25766f73cabbd4738ab6b556fd89e6e4fa18e3c27.
+The native path reuses the package receipt comparison from e2e7d703 and
+the ELF borrow pattern from 546f2c3e. The retained graphics readback and
+Arm object evidence describe different programs. The acceptance case here
+is the guarded nine-word compute dispatch, with an independently checked
+packet after changing and restoring one Tower declaration.
+[Build, run and edit commands](../scaffolding/examples/shader_compute/native_vulkan/README.md)
+
+**Implementation and test revision.** Host 2 tested an archive of
+e60b277a38cf376a0b0f952eaf09fae361cfa80c. The application bootstrap
+(022e5350…) compiled the ordinary CPU guest and Vulkan provider. The
+published compiler at 0323b8ae (41480b1f…) compiled the selector for
+x86_64-pc-linux-gnu with the Vulkan provider and SPIRV-Tools. The verifier
+used its own SDK link runtime. The stock transform was e4499243… and the
+single multiplier edit was 0d4cf12c…. The CPU packet writer was 68368278…
+and its input packet was 758a2668…. The fixture inventory also had a stale
+browser check digest left by earlier browser edits. The inventory now
+matches the tracked browser file and all thirteen checksum checks pass.
+
+| Multiplier | Compiler SPIR-V SHA-256, 588 bytes | CPU and device packet SHA-256, 304 bytes |
+| --- | --- | --- |
+| 17 | 0eca6fd3812c2a70c198308bad644a521028027afbc65149685f9e4d9a2dafd1 | d8c1664cce6b95e98a467528ee35cd26581f3a7272985190d45204df8869215b |
+| 19 | ea4f68a583dc96b6106fc25a3b8d93daeba81326b696d46a060edf2af3c70de2 | 000ce322b2ba7f428bf261af3fa0bbedd84c5b636d70e579912f2dc9f69099de |
+| Restored 17 | 0eca6fd3812c2a70c198308bad644a521028027afbc65149685f9e4d9a2dafd1 | d8c1664cce6b95e98a467528ee35cd26581f3a7272985190d45204df8869215b |
+
+The dispatch ran on device 0, discrete NVIDIA GeForce RTX 5060 Ti,
+10de:2d04, UUID aa7ef29608a0ef5b60b6f2f5ea324314, NVIDIA 590.48.01,
+Vulkan 1.4.325, family 0 queue 0. The API dump recorded one module and
+compute pipeline, a storage descriptor at binding 0 offset 256 range 36,
+dispatch (9,1,1), the whole-buffer copy, one submit, a successful fence
+wait and module destruction. The staging allocation was host coherent.
+The guard and payload comparisons used all bytes. Each variant also ran
+in a PRoot with just its executable in the app directory, device and system
+runtime mounts, no compiler or external shader package. Independent path
+traces recorded no source, shader, manifest or compiler opens. Both the
+original file-backed runner at d50355be and its rebuilt current version
+passed with the stock compiler module. The CPU checks used the separately
+linked guarded packet writer and the three previously published digests.
+
+For each build, `objcopy --dump-section .tower.spirv=span.spv linked /dev/null`
+and `cmp` matched the symbol-request output and a separate bootstrap compile
+of transforms.tower with `--target vulkan1.1 --shader-stage compute --entry mix_word`.
+`spirv-val --target-env vulkan1.1` passed. The disassembly shows GLCompute
+main, LocalSize 1×1×1, set 0, binding 0, stride 4 and the selected multiply.
+The full section at file offset 33000 belonged to a single read-only
+PT_LOAD. GDB at vkCreateShaderModule observed pCode equal to the ELF
+payload symbol (0x4080e8), codeSize 588. The source edit rebuilt guest.o,
+the selected module, embedded.o and the executable. Host.o stayed
+byte-identical. Restoration reproduced the first executable, SHA-256
+751a157fe5e1f24beb1226b3b24fabf53a5e623827a05dcbf85c06e053cf96fa.
+The next ordinary make at each stage did no work and the query exited 0.
+
+A wrong target, format, stage or storage binding in the checked receipt
+made the build verifier exit 1. The short-range control returned the real
+ELF address with a 587-byte span. The provider rejected it, exit 1, with
+zero module creations and queue submissions in the API dump. Enabling the
+dump through VK_INSTANCE_LAYERS initially produced two loader warnings and
+exit 1 on the positive case. The implicit-layer replay passed with zero
+validation warnings/errors. Independent touches of the four app objects,
+Vulkan loader, atomic library and guest runtime each relinked the app once.
+Touching the guest runtime left the shader package, guest and provider
+objects untouched. Touches of the host tool's Scrt1.o, libc and SDK runtime
+each rebuilt the verifier once. The next queries were clean. The first
+host setup needed GNU binutils and the EGL loader to exercise the device.
+
+**Instrumentation.** LLVM 19.1.7 instrumented the guest, Vulkan owner and
+runtime IR through their normal executable entries. The link maps identify
+the libc allocator and native Vulkan loader. The recording path uses one
+application thread. LLVM bounds checks passed, as did ASan including leak
+detection with Khronos validation 1.4.328 and the full packet comparison.
+With Debian validation 1.3.239, both the baseline and linked path reported
+3,688 bytes in nine allocations. Retaining the layer identified all nine
+allocation sites inside its shared library. The initial address run had
+the sanitizer runtime later in the library list and required preloading.
+Device TSan terminated on a secondary-thread read at 0x1048 on both paths.
+The newer layer reproduced it. Device TSan and source-level UBSan remain
+unqualified. The verifier passed ASan/LSan, bounds and TSan. ASan and TSan
+also exercised the receipt refusal.
+
+**Measured execution.** One isolated host 2 timing session held both host
+timing locks. Before sampling, CPU idle was 95.7% and GPU utilization 0%.
+The Intel Core Ultra 9 285K exposes 24 logical CPUs. Both arms used Clang
+19.1.7 -O2, the same 588-byte shader, one recording thread, validation
+1.3.239 and a checked packet per run. Six alternating pairs followed a
+warmup, using fresh processes and warm filesystem caches. Measurements
+include device setup, submission, wait, comparison and teardown.
+
+| CPU affinity | Path | Median wall/user/system seconds | Peak RSS median, KiB |
+| --- | --- | --- | ---: |
+| 2 | File | 0.135 / 0.010 / 0.120 | 114450 |
+| 2 | Linked | 0.140 / 0.005 / 0.125 | 114466 |
+| 0–3 | File | 0.160 / 0.020 / 0.130 | 114354 |
+| 0–3 | Linked | 0.160 / 0.015 / 0.135 | 114272 |
+
+Separate single-CPU jemalloc runs counted 128677 small and 308 large
+allocations on the file path, and 128274 small and 307 large on the linked
+path. Process-wide allocated bytes at exit were 554960 and 543168. These
+counts include the driver and validation layer. Raw commands, link maps,
+negative results, paths, ELF load records and both CPU and GPU captures
+are in the assignment evidence packet.
+
+### Native Linux resident indexed compute
+
+Rendering assignment `44d669a8-70ec-43d2-87ba-a3ae3c54d83a` integrated
+main `c42c6cf4` with PR 38 code `e60b277a` and receipt `bae693a7`.
+The installed indexed guest already binds the layout in the selected entry.
+The resident scalar constructor supplied a zero-initialized layout. The
+[native indexed build](../scaffolding/examples/shader_compute/indexed/native/Makefile)
+uses the indexed static selector and checked package at build time and passes
+the verified coordinates with the ELF's borrowed code to the existing frame.
+The acceptance check compares all four fenced 28-byte captures to the CPU,
+installed Vulkan and D3D12 packets, including the input seed and three guards.
+
+Host 4 verified the three assigned input archives with SHA-256. PR 38
+`bdb6954b` was `93e2a349dc730330edbc7ff544520ce9fec95392e1ca82c6c4c66c1bf577d5e1`,
+installed Vulkan `eb059490` was `1fd133b7eb099d3b1f9995ead8690ff03eabb7f76ce817f707e62e46de1eb6db`
+and the Metal preparation return `e95ba12f` was
+`6395e260c84eb478d8bdbefe5f056b47aed3096988ee2fb54be1196f9ba26949`.
+Each installed capture matched its CPU and retained D3D12 comparison before
+the native change. The host selected physical device zero, NVIDIA GeForce
+RTX 3070, proprietary driver 615.71.09, UUID
+`8f08ad2e1f6acbf5aa78c93c1d182e93`. The first installed and resident A
+runs at 3:23 completed on queue family/index 0/0 with zero validation messages.
+
+**Device result at `4bf5fefa7b636f3babc747f50ea9242cb108a370`.** All four
+ELF-only launches passed on the RTX 3070. Each readback matched all 28 bytes
+from the guest CPU expectation, the `eb059490` CPU and device files, and
+the `e95ba12f` CPU and D3D12 files. The retained installed executables and
+freshly rebuilt installed executables also returned the same four packets.
+
+| Packet | Four storage words (hex) | Three guards (hex) | SHA-256 at both layouts |
+| --- | --- | --- | --- |
+| A | fffffff1 ffffff0f fffffef0 fffffff0 | deadbeef a5a5a5a5 5a5a5a5a | `42109dece82f475fa1dd6d34fc120b201409f4be7a2c9f9ca36d0954814906d9` |
+| B | 12345679 12345687 3579bdf8 12345678 | deadbeef a5a5a5a5 5a5a5a5a | `888bcc640485c6b0f5f18f88b0c6decec2ad4a1b4403534da9c291a04a2a4b6e` |
+
+All nine crossover runs exited zero. They produced identical ordered records
+for 114,687,595 served bytes, five shader packages with six modules and identical
+desktop, Pixel 7 and real Linux x64 results after excluding the ephemeral
+loopback URL. Each device exercised a project ZIP import/export, cached
+execution, completion, diagnostics and real downloads. All sixteen saved C,
+Roku and native artifacts matched byte for byte. All thirty PNGs had matching
+names and headers. Fifteen PNG hashes varied even between two baseline runs.
+Reports and file hashes were compared independently of screenshots.
+A same-size served-byte substitution, a bad local manifest digest and an
+incorrect Wasm MIME each produced the expected assertion and exit 1 in all
+three source versions. The final fixture manifest and all asset digests were
+checked again. This changes the Node/Chromium verifier only. Native sanitizer
+coverage and other Jenkins stages belong to their respective assignments.
+
+### A source-declared word shader in the native guarded application
+
+Rendering assignment 79b116df-f04f-497c-8080-43ddd618acf5 on Linux host 12.
+The prerequisite was PR 38 at bae693a7656a50da33b869aa6acfa20f68c81db7,
+implementation e60b277a38cf376a0b0f952eaf09fae361cfa80c. Main c42c6cf4
+merged cleanly. All 13 entries in the guarded fixture inventory passed.
+The bdb6954b evidence archive matched
+`93e2a349dc730330edbc7ff544520ce9fec95392e1ca82c6c4c66c1bf577d5e1`.
+All three inner inventories passed, including the independent 304-byte CPU
+packets and 588-byte ELF spans. The predecessor measured on this executor
+also completed on the NVIDIA device. Its build still generated guest source
+and selected a separate shader by three command-line names.
+
+**Implementation.** The app imports a selector and calls its returned
+function on the CPU. The selector imports the producer under a module alias.
+Its ordinary nominal attribute binds the accessor and names the requested
+output kind. The driver locates the attribute by the bound standard library
+witness, invokes the strict `compiled_symbol_binding` query from 0323b8ae,
+and passes the resulting function entity directly to the configured Vulkan
+emitter. Selector signatures remain independent of the bytes accessor ABI.
+The unchanged explicit shader producer can still select this exported
+selector by name. See the [application and commands](../scaffolding/examples/shader_compute/native_vulkan/README.md).
+
+The application request owns the checked module graph. Attribute, selector,
+accessor and entry handles belong to that graph through lowering. The
+interpreter releases its invocation after selection. The assembler and
+validator finish before the driver copies the validated file into an LLVM
+constant and removes temporary files. The backend maps the accessor entity
+to that constant and defines its body before LLVM verification and both IR
+dumps. The constant owns its bytes independently of build scratch. The
+process image supplies the runtime pointer and length. The Vulkan module
+belongs to the encoding frame through submission and fence completion.
+
+The bootstrap already supports the attribute grammar and its relocated
+function references. An initial build rejected a narrowing comparison in
+the size bound. The first application invocation also exposed that enum
+metadata retained a conversion node. The v1 attribute now stores a staged
+u32 kind constructed from the public nominal enum. The ordinary driver
+compiled the app source and both stock CPU/device packets matched on host
+12. The browser project and compiler profiles have separate assignments.
+
+At c7221367 the candidate and renamed module alias both reproduced the stock
+module and packet. Adding a second export with multiplier 19 and selecting
+it through that alias reproduced the edited module and packet while the
+original function remained intact. The direct multiplier edit produced the
+same result. Restoration reproduced the original executable, and the host
+object retained its inode and modification time throughout. Selecting
+`divide_word` initially reported only the unsupported operator at the
+request location. The driver now identifies the selected entry and explains
+the scalar word profile restriction there.
+
+**Foundation reconstruction.** The selector's canonical Foundation preserved
+both function references but flattened the nominal witness out of its library
+file. A source-path restriction consequently lost the artifact on recompile.
+As in the existing shader attribute protocol, the driver now identifies the
+versioned external witness by its signature and bound record. It checks the
+v1 fields and the resolved accessor ABI. A structurally similar attribute
+on a different nominal record cannot claim an accessor. The full graphics
+guest's Foundation also exposed an independent parser/formatter mismatch
+on a dereferenced one-character string in the imported shader-package code.
+
+The scalar guest previously imported the combined graphics/compute memory
+header. That import brought receipt serialization and string parsing into
+the guest even though the provider lives in another object. A word-only
+header now declares the same external memory ABI. The combined header
+remains source compatible. This reduced the app's canonical Foundation
+from 236151 to 43358 bytes. The entire formatted app then compiled and ran
+on device with all 304 stock bytes. The focused check target also reparses
+two requests and a same-shaped unrelated annotation and compares the two
+resident spans. The larger graphics formatter issue is outside this slice.
+
+**Hardware verification at deeb1f10c8dfd3300741b576488f6e0b1b1c3cc6.**
+Host 12 built the Linux driver using `./playground/scripts/build_linux_x64.sh`
+with the checked-in 022e5350 bootstrap and LLVM 19.1.7. The driver digest
+was `a5b35c06319486f620178991042c4cdbd9bb172ad08da56747ae88b24978f03a`.
+The app entry digest was `e7504fab875842e285c505477b772991f2b77d6cc60d2c22b352b05e6b0cadba`
+for all five runs. Each used the ordinary Make invocation documented above
+and a fresh launch directory containing only the executable. Independent
+`objcopy --dump-section .tower.spirv=module.spv linked /dev/null`,
+`spirv-val --target-env vulkan1.1 module.spv` and `cmp` checked the linked
+module and the entire packet against the retained PR 38 results.
+
+| Selection | Extracted SPIR-V SHA-256 (588 bytes) | CPU and fenced GPU packet SHA-256 (304 bytes) |
+| --- | --- | --- |
+| Stock, renamed alias, restored | 0eca6fd3812c2a70c198308bad644a521028027afbc65149685f9e4d9a2dafd1 | d8c1664cce6b95e98a467528ee35cd26581f3a7272985190d45204df8869215b |
+| Alternate export through renamed alias, edited original producer | ea4f68a583dc96b6106fc25a3b8d93daeba81326b696d46a060edf2af3c70de2 | 000ce322b2ba7f428bf261af3fa0bbedd84c5b636d70e579912f2dc9f69099de |
+
+Device 0 was the discrete NVIDIA GeForce RTX 4070 Ti, 10de:2782, UUID
+baab6791a76b95400c20849e9156e6ff, NVIDIA 595.99.02, Vulkan 1.4.329,
+family 0 queue 0. Every accepted run reported submission, signaled fence,
+host-coherent staging and zero validation warnings/errors. The SPIR-V
+section was 4-byte aligned in a read-only LOAD segment. Runtime file-open
+traces contained no shader, manifest or Tower source reads. The short-span
+program refused a one-byte truncation before submission. The rejected
+division entry, duplicate accessor and incompatible provider each pointed
+to the selector source. Full Foundation reparse and eight concurrent-build
+outputs (four pairs of four-job processes) matched their checks. The old
+explicit selector command reproduced both stock code and its receipt.
+The existing portable guest produced identical Foundation with both drivers.
+
+The ordinary depfile includes the app's transitive source files, provider
+catalog and selection, validated tools, host object, Vulkan/atomic libraries,
+system start object, libc and the selected link runtime. After each edit
+the next Make query was clean. Touching each of the six persistent link
+inputs independently rebuilt only the executable once. Restoration and the
+module alias rename both yielded the stock executable
+`481e7a027c4b40f85aa50f37a1df6d477bb017f23c3ba39d59326b56439d5052`.
+Invalidation here is at module/object granularity. Edits within a producer
+module can rebuild the app even when another declaration is selected.
+
+**Measured cost.** The Ryzen 5 5600X has six cores and twelve logical CPUs.
+The timing lock covered the before/after session with 99–100% sampled CPU
+idle and 0% GPU utilization before timing. Runs used warm filesystem caches,
+fresh processes, one compiler job and five alternating pairs per affinity.
+The build comparison forces just the transform dependency on PR 38 and the
+candidate. Runtime measurements include initialization, validation, submit,
+fence, packet comparison and teardown. Every measured packet matched.
+
+| Phase and affinity | PR 38 median wall/user/system seconds, peak RSS KiB | Source request median wall/user/system seconds, peak RSS KiB |
+| --- | --- | --- |
+| Rebuild, CPU 2 | 0.73 / 0.57 / 0.15, 101692 | 0.65 / 0.58 / 0.06, 97476 |
+| Rebuild, CPUs 0–3 | 0.73 / 0.58 / 0.15, 101932 | 0.65 / 0.58 / 0.07, 97588 |
+| Launch, CPU 2 | 0.19 / 0.01 / 0.17, 120360 | 0.19 / 0.01 / 0.18, 120644 |
+| Launch, CPUs 0–3 | 0.18 / 0.01 / 0.17, 120340 | 0.18 / 0.01 / 0.16, 120252 |
+
+A separate jemalloc run counted 42057 small and 314 large requests for
+both launches, including driver and layer allocations. Cached exit totals
+varied (1453680 and 1715048 allocated bytes). Three repeats per arm with
+one arena and thread caches disabled each finished with 177568 allocated
+and 417792 active bytes. These measurements cover this guarded Linux app.
+
+LLVM bounds and ASan/LSan passed for the compiler request and device
+application. Compiler TSan exercised the changed driver/backend and native
+worker transport with four jobs. It passed on launch 13 after eleven
+mapping refusals and one startup segfault. Each completed compiler check
+produced the exact executable and fenced stock packet. Both the candidate
+and predecessor device applications under TSan died on a secondary-thread
+read at 0x1048. Device TSan and source-level UBSan remain unqualified.
+Link maps, instrumented function IR, startup logs, before/after inputs,
+runtime file traces, full ELF modules and packets accompany the assignment.
+The native application targets `x86_64-unknown-linux-gnu`. Both the CPU
+and `selected_words` refer to the imported `scatter_words` declaration.
+The checked package targets `x86_64-pc-linux-gnu`, Vulkan SPIR-V 1.3,
+with a GLCompute entry named `main`, local size 1×1×1, word stride 4.
+Each 644-byte ELF section, its independent direct-entry build and both
+retained packages agreed byte-for-byte, including both retained manifests.
+The pinned shader compiler archive at `0323b8ae` has SHA-256
+`adbcc68cc67e7994a4b2088005bc707691192b4efbc489cae4b3e24211b64269`.
+
+| DescriptorSet / Binding | SPIR-V SHA-256 | Manifest SHA-256 |
+| --- | --- | --- |
+| 3 / 23 | `975577b098f1afadc35300f793a458c53132dbb4131a501336da3e52c4bc0622` | `53d9fc9a8fe6211aab7480b4ac525ef66e37d535cc209567bbd8551704c2c74b` |
+| 1 / 7 | `966a47ee7116a73520a71e0454f9359ec2f482477aaa2bb062c4ec06eeca3613` | `9a2e72a500e53968c0387d199264641a94bbfd827ef41430e2dce385511a84cc` |
+
+After `spirv-val --target-env vulkan1.1`, disassembly showed both decorations
+on the same storage variable in each module. The real module create call in
+each observer-linked ELF received the exact address of its read-only
+`.tower.spirv` section, `0x40b0a8`, and length `0x284`. One compute pipeline
+bind, a descriptor write at offset 0 with range 16, a bind at the selected
+first set, one 1×1×1 dispatch, queue submission and successful wait on the
+same fence preceded the complete mapped copy. All four ordinary and observed
+runs reported zero validation warnings/errors. File traces recorded no shader
+or manifest opens. The caller owns the ELF bytes for process lifetime. The
+provider copies the layout, creates its module during the borrow and releases
+frame-owned pipelines and modules after completion.
+
+**Reproduction.** The [native commands](../scaffolding/examples/shader_compute/indexed/README.md#run-the-indexed-application-with-resident-vulkan-code-on-linux)
+build both layouts and check both packet digests. The assignment archive
+contains the expanded commands, generated inputs, ELF images, disassemblies,
+link maps, raw packets and per-run traces. From the repo root, with the three
+verified input archives extracted and the recorded environment selected:
+
+```bash
+source build/resident-indexed/evidence/environment.sh
+bash "$E/matrix.sh"
+bash "$E/trace.sh"
+bash "$E/refusals.sh"
+bash "$E/installed-regression.sh"
+bash "$E/links.sh"
+make -C "$W/regress-scalar" -j1 -f "$SITE/native_vulkan/Makefile" CC="$CC" check
+```
+
+Changing stage, requested layout, swapping complete packages or shortening
+the artifact failed package admission. After the build, a same-length
+wrong execution model and a four-byte-short accessor failed before module
+creation. A wrong guest bind failed before dispatch. For all device-side
+refusals the observer saw no submission. Each of the four objects, loader,
+atomic library and Tower link runtime individually triggered one relink,
+then a clean make. Editing the layout from 3:23 to 1:7 and back in one build
+directory reproduced both packages. The scalar regression matched PR 38's
+304-byte reference and rejected its short span. Seven package tests and one
+workgroup test passed. The static Wasm build returned its original WGSL and
+SPIR-V byte ranges in a Node host check. Saved-project execution was outside
+this Linux qualification.
+
+Initial checks caught an uninitialized seed in the native host entry. CPU
+and GPU agreed for that launch but the independent A digest failed. Assigning
+the seed in the exported host main fixed the full packet. The first build
+attempts also exposed a misplaced import, the explicit-pointer requirement
+at a foreign struct boundary and a missing `strcmp` declaration. The
+private GNU linker needed its `ld.bfd` name. The evidence retains those logs.
+
+**Serial timing.** Host 4, Intel i7-11700KF, Linux 7.0.0-42, LLVM 19.1.7,
+one Tower job and Clang -O2. The timing run held both host timing locks, pinned
+fresh processes to CPU 2, and started with 0% GPU utilization and no active
+compute clients. After checking A at 3:23, one warm-up and seven alternating
+paired launches compared installed and resident paths on the same hardware.
+Median elapsed was 0.15 s installed and 0.14 s resident. Median user/system
+was 0.01/0.13 s for each. Maximum process RSS was 120100 KiB installed
+and 120156 KiB resident. Each timed process returned the frozen packet.
+These whole-process samples include device and validation-layer startup.
+
+**Instrumentation.** LLVM bounds checks passed for the build-time packager
+and A on device. ASan with leak checking passed for the packager. The
+instrumented native app returned A and B with a matched 1.4.313 Vulkan
+loader and validation layer, with leak checking enabled. With Debian
+1.3.239 the process returned correct bytes but LSan found 4144 bytes in
+nine allocations, with stacks in the retained Khronos validation library.
+Leak-disabled ASan passed on that stack. A mixed 1.3.239 loader / 1.4.313
+layer caused a device-proc lookup warning. The initial sanitizer link also
+needed the ASan runtime first. The final TSan packager completed once after
+two startup failures. All three final native-app TSan attempts exited 139
+in compiler-rt's denied `personality(ADDR_NO_RANDOMIZE)` startup call.
+Race coverage on the device path remains open. The Metal return supplies
+the Linux-side comparisons and calibrated interface. Apple device execution
+is a separate rendering gate.

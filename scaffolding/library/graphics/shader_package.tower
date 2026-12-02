@@ -108,6 +108,21 @@ fn shader_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, size: usize
     return shader_storage_manifest(out, asset, data, size, null);
 }
 
+fn shader_coordinate(cursor: u8**, delimiter: u8, result: u32*): bool {
+    var p = *cursor;
+    if *p < *"0" || *p > *"9" { return false; }
+    var value: u64 = 0;
+    while *p >= *"0" && *p <= *"9" {
+        value = value * 10 + convert(u64, *p - *"0");
+        if value > convert(u64, ~convert(u32, 0)) { return false; }
+        p++;
+    }
+    if *p != delimiter { return false; }
+    *result = convert(u32, value);
+    *cursor = p + 1;
+    return true;
+}
+
 fn shader_coordinate_text(out: ByteBuffer*, value: u32): bool {
     return (value < 10 || shader_coordinate_text(out, value / 10)) && bytes_push(out, *"0" + convert(u8, value % 10));
 }
