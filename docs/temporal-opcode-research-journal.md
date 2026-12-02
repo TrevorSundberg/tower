@@ -182327,6 +182327,18 @@ Draw Windows job `aa95d415`, reported in peer receipt `89bb7d19-550d-4f97-88aa-6
 
 Rendering rehashed its retained released WGSL payloads against the ordinary and compact hashes above. The device captures and full mip comparisons are Draw's evidence. They establish expected output for the pending checked `.tower` port. Draw retains island integration under `bdcee2a3`.
 
+#### Production water mip reference for the checked Tower entry
+
+Rendering assignment `29517d6f-6b05-5f4a-b59d-b306f0bc0eb8` produces the checked Tower shader. Draw owns its island integration in `bdcee2a3`. Draw supplied the following archived results in peer receipt `d7cf2369-e757-4177-9cd5-7df4a3446954`.
+
+| Reference | What the digest identifies | Reported result |
+| --- | --- | --- |
+| Production island, Intel D3D12 | Source mip 0, SHA-256 `497b774aba726985af4545cc6440defea087e9df7c657b31f16407bb90edc6a0` | Ordinary and compact layouts used identical input. Each matched all 87,376 output words against its input-derived oracle. |
+| Synthetic v2, Draw `02855a9a` | First generated 64×64×4 mip, SHA-256 `e8d9903390b6473ec7b83de2a458b8dc648f614185007bcc45f852ef91366d44` | The red cancellation footprint yields exactly 0.25 with sequential binary32 additions. |
+| Production island, RTX 4070 Ti through Dawn/Vulkan | Driver-bound compute SPIR-V, 2,724 bytes, SHA-256 `e6a67ec0cc86c853051e47ac692bf1b85f742c798473986edd8d4b2b2f3f693d` | The historical C and Tower applications used identical module bytes in both indirect modes. Draw observed four level-zero `OpImageFetch` operations, three dependent `OpFAdd` operations, `OpVectorTimesScalar` by 0.25 and an `OpImageWrite`. The module declares no sampler type. |
+
+The output count follows from four layers, four f32 channels and square output extents 64 through 1, halving each time. Rendering checked that arithmetic and the four level-zero loads, left-associated sum and single store in the retained shipping WGSL. The driver disassembly and Intel output comparisons come from Draw's captures. For the Tower candidate, compare observable output and reduction order. The historical module digest identifies an input to the comparison. The compiled candidate will have its own producer and digest.
+
 ### Texel-center control for the checked history-to-LUT fragment
 
 Draw peer receipt `9b776fad-517e-4976-a79c-6fd765d7a72a` adds pixel (190,186) from a retained RTX 3070 scene to rendering assignment `8b6dcfa7-fdaf-5dd8-b7bc-6a213d73fa8e`. Draw reports RGBA16Float history (0.1502685546875, 0.2166748046875, 0.320556640625, 8156) and captured RGBA8 (85, 106, 132, 255). The history alpha carries depth. The presentation stage writes alpha 1.
