@@ -194723,3 +194723,9 @@ changes touched only the journal and platform handoff documentation.
 At qualification the Jenkins job endpoint returned HTTP 401 and the live
 receipt identified `5fb96e461245c069b064e4d7c0a8a731b9def301`, archive
 `ec837b051d1e54ca9b01f4ffb58483ecb20c1d8c351b60371711a2a5cd3accbe`.
+
+### Draw island presentation with the paired-storage particle shader on Intel WebGPU
+
+Draw reported a full-island comparison for the authored `PARTICLE_FINAL` entry compiled with Tower `fed9d073`. On physical Windows Intel `8086:7d67`, WebGPU over D3D12 driver `32.0.101.9175`, each of the ordinary and compact layouts dispatched the stage six times. Draw restored the same downstream island state for the ordinary, compact and same-source controls. Each layout passed 68 guarded readbacks. The complete command buffers, indirect copies, particle color and all 691,200 final RGB bytes per arm matched. Across separate launches even the stock shader produced different later particle pixels. The byte comparison therefore applies to the restored-state runs.
+
+For the ordinary layout at 640×360, Draw measured 80 completed intervals per launch in stock/candidate/candidate/stock order. Median intervals were 33.40, 33.30, 33.45 and 33.35 ms respectively, with a 33.30 ms browser cadence. This comparison resolved no throughput gain. Draw supplied peer receipt `1acd8bfa-a8ef-404b-bd9a-7f9d8b3598f1` and downstream receipts `65f7fab2`, `91215c09` and `fbfd6fdd-96a4-5e67-bfd5-2ca23af24a60`. Rendering recorded Draw's results without rerunning the captures. The earlier 196-dispatch Intel fixture and the Tower RTX fixture retain their original scopes. At the time of this report Draw Jenkins 49 served `4553e516` with the original particle stage. Draw's Linux integration remains on slot 9.
