@@ -191538,3 +191538,85 @@ All six original/edited/recovered application binaries matched the
 ### Jenkins 238 TextMate gate on the production Node runtime
 
 The first run of the integrated Linux recipe on linux-1-vast-63629315 stopped at the editor version check after all eight decimal registrations passed. The executor uses Node 24.22.3. On the control host a clean extraction of the exact editor package, npm ci and npm test using Node 24.22.3 passed both grammar.tower and highlighting.tower. The package lock and command are unchanged. The release recipe now prints the selected Node version and uses the grammar test exit status. TOWER_EDITOR_NODE_BIN still selects an alternate installation. The release fix changes no compiler or runtime behavior.
+## Auto execute during manual Linux browser setup
+
+Assignment `f1f372fd-c82b-41f2-9f40-3ef4aedb51a3` uses host 10 and PR 117 at
+`1d1e81744b76603bdad3755d63ba5c805083c1ca`, integrated as
+`f0001ff4fcb6433d98abc7d19764936c8e62ffbf`. The host 4 evidence from
+`3684c480` counted eleven worker starts on each grouped keyboard page. Its
+request projection omitted the value of the execution command. For this
+experiment both arms use its 188-file site, matched Playwright packages and
+Chromium, original completion assertions and two workers. The second command
+selects the compile/runtime error case in execution.spec.mjs on both profiles.
+The sole experimental setting is a second origin-localStorage entry in
+Playwright storageState, `tower-auto-execute-v1=false`, applied at context
+creation. The site performs its ordinary isolation reload. All tests retain
+their original navigation, Complete wait, uncheck and manual Execute actions.
+
+The decision requires repeatable command wall savings on both selections and
+evidence of avoided setup work. After warmup the preset order for each was
+on/off, off/on, off/on, on/off. The observational replays add a Worker
+transport listener, marks around uncheck and the existing browser lifecycle
+fixture. They run separately from the timed commands.
+
+Host 10 used an AMD Ryzen 5 9600X (6 cores/12 threads, CPUs 0–11,
+11.52-CPU quota), a 31,950,110,720-byte memory limit and an RTX 4060 Ti,
+driver 595.91.07. Node 24.22.3, Playwright 1.65.1, Chromium headless shell
+1255 and the three GPU loader hashes matched the supplier. Both commands
+ran on the idle allocation under the two host timing locks. From playground
+the runner was `node node_modules/@playwright/test/cli.js test`, selecting
+`completion.spec.mjs` or `execution.spec.mjs -g 'compile and runtime errors appear inline and clear after editing'`,
+with `--workers=2 --retries=0 --reporter=list,json`. Each command brought
+up its own server and browser processes. Site and tool caches were warm.
+
+| Selection | Stock / stored-off wall, seconds in pair order | Mean wall saved | Mean family CPU, s (stock / off) | Mean peak family RSS, KiB (stock / off) |
+| --- | --- | ---: | ---: | ---: |
+| Completion | 16.41/17.07, 16.68/16.37, 16.11/16.21, 17.93/16.29 | 0.298 s | 65.02 / 64.51 | 3,277,965 / 3,249,360 |
+| Manual errors and execution | 2.79/2.78, 2.80/2.76, 2.79/2.79, 2.80/2.79 | 0.015 s | 12.76 / 12.68 | 3,550,470 / 3,478,447 |
+
+GNU time's mean user/system seconds were 17.10/4.52 (stock) and
+17.22/4.64 (off) for completion, 4.30/1.25 and 4.30/1.22 for manual
+errors. Its mean maximum process RSS was 401,227/416,197 KiB for completion
+and 330,759/327,996 KiB for manual errors. The 500 ms family sampler can
+miss short-lived processes and sums shared resident pages for each process.
+
+On the stock `foreach.tower` landing, analysis classified the source as
+“Syntax only”. Stored-off opened at “Ready”. Each of the 16 observed pages
+per arm posted exactly one LLVM warm command before uncheck. Through the end
+of uncheck there were zero Graph, Fast or LLVM program requests, execution
+permits, cancellations or explicit worker terminations in either arm. Across
+the 14 completion pages, 2/4/8 stock warm replies arrived before/during/after
+the measured uncheck. All 14 stored-off warm replies arrived afterward.
+Both manual pages in each arm received their warm reply afterward. The
+mean instrumented uncheck span fell from 29.7 to 8.6 ms for completion,
+and from 29.8 to 10.6 ms for manual errors. The latter call in each pair
+already had an unchecked box and dispatched no change event.
+
+Before uncheck, completion opened 14 execution, 14 analysis, 14 language
+and 104 compiler-thread workers in each arm. The two manual pages each
+opened one of each top-level kind and eight compiler threads. During the
+entire completion selection CDP observed 206 stock versus 191 stored-off
+dedicated worker starts. The difference arose after uncheck in language
+and compiler-thread workers. Completion posted zero backend program
+requests throughout. CDP recorded every target's destruction by context
+teardown, including all 60 starts in each arm of the manual selection.
+On each manual page three explicit clicks submitted nine backend requests
+and the UI issued five execute permits. The type mismatch failed on all
+three backends before entry. Graph and LLVM reported division by zero,
+one pending run received cancel after an edit, and all three backends
+returned `1\n` for the corrected program.
+
+All runs passed without retries or skips. Each completion command covered
+the supplier's 18 profile/scenario rows in 14 registrations, including the
+held stale reply. Sixteen independent stock-control registrations passed
+on desktop and Pixel 7, including the script watcher's real closure edits
+and refusal, default auto-on execution, persisted preference, LLVM warm
+reuse, interaction timing, temporal callbacks and the graphics readback.
+The packet contains the worker messages, per-target lifecycle records,
+stock watcher assertions, uninstrumented reports and raw time/RSS samples.
+
+**Decision.** Keep the ordinary manual test setups. Stored-off won two of
+four completion pairs, and the independent manual selection saved 15 ms on
+average. No unrelated guest execution ran during setup. LLVM warming is a
+separate startup action. The checked-in change records the experiment in
+the journal. The experiment covered these Linux browser selections only.
