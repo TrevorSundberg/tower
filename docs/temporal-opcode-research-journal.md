@@ -180800,3 +180800,46 @@ Linux validates both extracted manifests and their image controls in private
 staging, then renames the directory containing both archives and sidecars.
 The Docker build needs LLD 19 for the reference links. This change concerns
 release orchestration and consumes the existing compiler and assertion code.
+
+Host 11 ran the release stanza from `internal.sh` at
+`63583cca6acb7143898416d06fcb9b45d0e7d836` in the assigned isolated checkout.
+The ordinary native build selected the same options as the native core lane.
+The WASI SDK 34 IDE build reached its final link under PRoot and reported
+“output aliases a link input”. Running its generated Ninja link on the host
+succeeded. The next ordinary IDE build was clean. The resulting reactor
+matched the independent host 4 digest `22d4e953…bbd212b`. The IDE fixtures
+passed, followed by the release command with the native and reactor SHA-256
+arguments. Its published tests used emitter `2c6af336…6cc50e7` and all seven
+target files from the pinned Git tree. All seven tests passed with zero skips.
+The 14 matrix/CLI and 12 published images matched the reviewed archives and
+both standalone trials byte for byte.
+
+| Linux producer invocation | Wall s | User s | System s | Max RSS KiB |
+| --- | ---: | ---: | ---: | ---: |
+| Integrated, first publication | 47.67 | 48.48 | 12.18 | 552716 |
+| PR 16 standalone pair, default fresh native tree | 210.64 | 190.79 | 31.72 | 793128 |
+| PR 16 standalone pair, native lane cache supplied | 49.31 | 49.73 | 12.64 | 552264 |
+| Integrated, repeat with existing publication | 48.05 | 49.24 | 12.25 | 551312 |
+
+These were consecutive GNU time samples under the worker timing lock on a
+Xeon E5-2676 v3, 12 cores/24 threads, 11.52 CPUs of quota, Debian 12,
+Clang/LLD 19.1.7, Node 24.22.3. One outer build job ran at a time.
+The reviewed four-worker matrix assertions ran at their original width.
+Both sides started with the same built CLI, IDE reactor, warm tools and
+local release objects, and empty producer scratch. The standalone default
+built 56 native steps in a separate cache. Its CLI matched the installed
+copy (`102ee0a2…2162ccb`). Supplying the native lane cache gave a clean
+Ninja check. Each timing includes both complete producers and excludes
+their common prerequisite build and IDE test. Peak RSS is GNU time's
+maximum individual-process RSS. These single pairs measure CI orchestration
+on this host. The timed core prefix and lane inventory have an empty diff.
+
+A missing reactor and independently wrong CLI and reactor checksums each
+returned 1. A second publication trial corrupted the emitted linux.elf and
+regenerated its internal checksum before archiving. The internal checksum
+passed and the reviewed digest failed. The command returned 1. Both prior
+archives and both sidecars retained their exact hashes, with no partial
+version published. The independent native execution jobs remain with their
+platform owners. The full Jenkins gate is separate from this release-stanza
+exercise. The PR 16 status links to failed pull-request/23 at `4559de14`.
+The console returned HTTP 401 and the PR and commit had no operator excerpt.
