@@ -180734,8 +180734,9 @@ link time and releases overwritten caller storage before pipeline creation.
 
 The producer archive SHA-256 was
 `b573daeb8e347a36a463727b3db5088cfec3e1b2785122d51fba93b6caa919f0`.
-Both manifests verified. The unchanged baseline reproduced all 27 word
-artifacts. The SDK ZIP from named revision
+Both manifests verified. Rebuilding the unchanged baseline reproduced 24 of
+27 files byte for byte. Each of the three ASan LLVM listings differed only
+in its first-line ModuleID comment, which contains the absolute build path. The SDK ZIP from named revision
 `73f2f7b315aa4e2c3b1d7739f5820539ecaef640` verified against
 `6a21d0cdf8f8dbd0ad01f6ba5b6f504529615479a9c2ec3fefb56fd92798d6f4`
 and its internal manifest. Each library was 3,578 bytes. The six previous
@@ -180756,7 +180757,9 @@ On Debian 12 x86-64, Ryzen 5 9600X, the checked-in Linux bootstrap, LLVM
 three guests at one Tower job. The source, MSL, validated SPIR-V, input and
 expected packets matched the producer in every variant. Stock and restored
 reproduced the same Mach-O. All three arm64 ASan objects contained
-instrumented loads and stores. The bounded-header, digest, readback-layout
+instrumented loads and stores. A Linux ASan/LSan probe passed on all three
+real SDK libraries, checking unaligned input, one-byte truncation, wrong
+magic and short spans at the heap redzone. The bounded-header, digest, readback-layout
 and raw-device Tower tests passed. An attempted Vulkan descriptor at the
 new entry failed with `Expected MacMetalLibraryCode*, got VulkanSpirvCode*`.
 
@@ -180776,3 +180779,7 @@ It exited 2 on host 10 at the OS check. Acceptance requires six completed
 memory-path packets, the rejection controls in both builds, caller storage
 reuse and the paired loader measurements. These device results and hardware
 timings are open at this revision. Window presentation has a separate receipt.
+
+[Rendering PR 14](https://github.com/TrevorSundberg/tower/pull/14) was opened
+through the assignment publisher with rebase auto-merge enabled. Jenkins
+initially reported "Waiting for serial Jenkins verification" on the PR.
