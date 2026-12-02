@@ -180719,3 +180719,16 @@ numeric initializer with the shader package imported, while 1,024 and 8,192
 elements produced a compile-time storage capture diagnostic at Sha256DigestBytes.
 The guarded UTF-8 text path worked for their test. That compiler observation
 is from Draw and remains unverified here.
+
+### A linked compute stage for the guarded Linux word application
+
+Host 2 assignment bdb6954b-c400-46f5-b022-9056821eff50 started at
+d50355bed7ea0686f446a2bcf8e2e59f40221860. The supplied graphics-memory
+and mapped-object evidence archives matched SHA-256 b22676a038bc1cb29bcfb7843f48c52c3f6680d27b27db4f710c176c5e6966ea
+and a278ec8eaf988730c50841a25766f73cabbd4738ab6b556fd89e6e4fa18e3c27.
+The native path reuses the package receipt comparison from e2e7d703 and
+the ELF borrow pattern from 546f2c3e. The retained graphics readback and
+Arm object evidence describe different programs. The acceptance case here
+is the guarded nine-word compute dispatch, with an independently checked
+packet after changing and restoring one Tower declaration.
+[Build, run and edit commands](../scaffolding/examples/shader_compute/native_vulkan/README.md)

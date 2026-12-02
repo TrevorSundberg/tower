@@ -1,0 +1,11 @@
+import tower;
+
+extern fn __real_linked_mix_bytes(size: usize*): u8*;
+
+// Shorten the real linked range at its accessor. The recording path must
+// reject the non-word length before creating a module or submitting work.
+export fn __wrap_linked_mix_bytes(size: usize*): u8* {
+    var data = __real_linked_mix_bytes(size);
+    *size -= 1;
+    return data;
+}
