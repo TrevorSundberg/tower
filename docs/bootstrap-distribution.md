@@ -517,3 +517,9 @@ work for each host.
 The [Windows x64 Vulkan shader kit](../scaffolding/examples/shader_compiler_windows/README.md)
 packages the Tower frontend and Vulkan emitter with adjacent Windows SPIRV-Tools.
 Its source revision and payload hashes travel with the ZIP.
+
+The [fractional fire-atlas kit](../distributions/tower-vulkan-fire-win64.zip)
+uses Tower source `85ab219100a38a7909153c54695b54c7e50dd58a` and has ZIP
+SHA-256 `e969fed6690f136ec096e360fb56ecf68f62548e10754a2dbdc6136f3a2f6440`.
+The [integer kit](../distributions/tower-vulkan-compiler-win64.zip) targets
+the earlier source `58511c5f085723f8bdbced727d05dde490206594`.

@@ -180953,3 +180953,81 @@ The four reference modules are acceptance/{stock,edit}/vertex.spv,
 acceptance/legacy.spv and acceptance/stock/fragment.spv.
 The original integer kit remains at its published path and SHA-256
 `5fe735cd3e7364a5cefb3e7b92d70b47fdaed8239785b428803e269292e86b50`.
+
+**Build and replay.** Two clean invocations of the Windows package recipe from
+`85ab219100a38a7909153c54695b54c7e50dd58a` reproduced the 2,056,578-byte
+[ZIP](../distributions/tower-vulkan-fire-win64.zip) with SHA-256
+`e969fed6690f136ec096e360fb56ecf68f62548e10754a2dbdc6136f3a2f6440`.
+All 23 manifest entries verified after extraction. The inventory hashes to
+`361049f9bfafdc927f693a4eb726a528424aed2afcb0d3661caf992bd22b4c61`.
+The PE compiler hashes to `0e50057c0376ea228534d3b710a86aa8192de1c5e5dd2016ee694465fc3def69`
+and imports KERNEL32 and MSVCRT. The PE entry source hashes to
+`76a0770e31b9f4964d95235bdfb75d3626a13dfdbf2494596909e69aa9d8d967`,
+the common emitter to `970c7896c5a6cf615d941562dee67aa2885f829d1e8f1d1dd8042730e01872ab`.
+Each build used the repository bootstrap and Debian 12 x64 LLVM/Clang/LLD
+19.1.7, MinGW-w64 10.0.0-3 and POSIX GCC 12 with four build jobs.
+The first private sysroot build lacked a host linker. A second built the
+PEs but lacked the GCC package copyright symlink target. Installing the
+matching gcc-mingw-w64-base package and selecting LLD completed packaging.
+Wine bootstrap also needed its private wineserver64 and x64 zlib DLL.
+The checked-in recipes from this source pin are
+
+```sh
+bash playground/scripts/build_linux_x64.sh build/fire-linux
+bash scaffolding/examples/shader_compiler_windows/package.sh spirv-install.zip tower-vulkan-fire-win64.zip
+```
+
+[Upstream tool URL, command lines and Windows prerequisites](../scaffolding/examples/shader_compiler_windows/README.md).
+From a fresh extraction and another working directory on the same volume,
+set KIT to the extracted directory and run
+
+```bat
+call "%KIT%\fixtures\check.cmd" "%KIT%" "shader check results"
+```
+
+Wine 8.0 cmd.exe exited 0 with spaces in both absolute paths. All rows
+matched the expected Linux file byte for byte and validated for Vulkan 1.1.
+The clean ordinary Linux CLI produced the same four files via
+`--target vulkan1.1 --shader-stage STAGE --entry ENTRY --jobs 4 -o OUTPUT`.
+
+| Input and entry | Expected and observed SPIR-V SHA-256 |
+| --- | --- |
+| Fractional stock, fire_vertex | `3b2226646a29a0ca74a598d969d305fa676844d036ca675a34f06470399492cc` |
+| Single % 2 edit, fire_vertex | `77473a228a327e976c9da7dd18b884ddfb0134637d7d47a87f0c1c61f58b7ba1` |
+| Integer, vertex | `d16fd4ee99021bf9a7736a23d292b445835dbed685179200bd17c50c884c8426` |
+| Shared fragment, pixel | `26516043f953825a25143686d504dd24e1a84e846143c1bec7efa9c9f67310e0` |
+
+The % 0 edit exited 1 with “vertex quotient or remainder requires a nonzero
+u32 literal divisor”. The same output path still held the % 2 bytes.
+The original PE rejected the stock fire source with “expected x,y,z,w i16
+fields”. The existing fragment edit, hard-link, import and validator failure
+controls passed. Three rounds per fractional source with four concurrent
+Wine compiler processes at jobs 1, 2, 3 and 4 replaced one path, matched
+the corresponding Linux bytes and left zero temporary files.
+
+**Driver cost under Wine.** AMD Ryzen 5 5600X, Linux x64, 12 logical CPUs,
+11.52 CPU quota, 99.7% host idle before the run. The host timing lock
+covered the comparison. Each compiler invocation ran on CPUs 0–3 with
+the production allocator, warm files and a fresh process. Three measured
+pairs per row alternated order after one warm-up pair. The large fixture
+adds 256 stores. Every output matched the independently built Linux CLI.
+Columns give median wall seconds / user + system seconds / peak KiB as
+reported by GNU time for the Wine invocation. The Wine server runs outside
+that process measurement.
+
+| Input | Jobs | Original kit | Fractional kit |
+| --- | ---: | --- | --- |
+| Integer | 1 | 0.27 / 0.22 / 30972 | 0.27 / 0.21 / 30964 |
+| Large | 1 | 0.29 / 0.23 / 31628 | 0.29 / 0.23 / 31536 |
+| Integer | 4 | 0.33 / 0.32 / 41904 | 0.33 / 0.32 / 42704 |
+| Large | 4 | 0.36 / 0.34 / 42552 | 0.36 / 0.34 / 42536 |
+
+The Tower address/thread instrumentation tool refused the Windows checker
+IR for both modes with its Linux x64 target requirement. Source-level
+Tower UBSan and native Windows sanitizer coverage remain open. The
+instrumentation tool's standalone link first failed with duplicate main,
+and an archive link lacked the host allocation symbols. The existing
+host tool produced the two target refusals. PR 11's Linux sanitizer
+results cover its earlier emitter build. This run covers compiler byte
+production under Wine. Native Windows execution requires the external
+queue, and Draw owns device and scene qualification.
