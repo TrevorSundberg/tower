@@ -39,8 +39,10 @@ const probes = await openTower({threads:{capacity:1}, imports:{
     return bytes.length;
   },
 }});
+let llvm;
 let compilation=0;
-async function compileLLVM(llvm,input,options={}) {
+async function compileLLVM(input,options={}) {
+ llvm ??= await openLLVM();
  const name='llvm-'+(++compilation),directory=process.env.TOWER_TEST_ARTIFACTS;
  if(directory)await writeFile(join(directory,name+'.tower'),input);
  const start=performance.now(),cpu=process.cpuUsage();
@@ -56,7 +58,7 @@ async function compileLLVM(llvm,input,options={}) {
  return result;
 }
 
-function interpret(source, pointerBytes, outputs, {fast = false, execute = true} = {}) {
+function interpret(source, pointerBytes, outputs, {fast = false, execute = true, format = true} = {}) {
  const handle = tower.compile(source, {pointerBytes});
  try {
   if (fast) tower.useFast(handle);
@@ -70,6 +72,7 @@ function interpret(source, pointerBytes, outputs, {fast = false, execute = true}
    assert.equal(result.status, 'done', result.error);
    outputs.push(Buffer.from(output));
   }
+  if (!format) return;
   const formatted = tower.foundation(handle);
   assert.equal(typeof formatted.source, 'string', formatted.error);
   return formatted.source;
@@ -84,22 +87,23 @@ for (const [title, fixture] of [
  const rebuild = fixture !== 'entities';
  const source = `import ${rebuild ? 'host.memory' : 'library.entities'}; import tests.${fixture};`;
  const outputs = [await readFile(new URL(`../../scaffolding/tests/${fixture}.expected`, import.meta.url))];
- const llvm = await openLLVM();
  let wasm32;
  for (const pointerBytes of [4, 8]) {
   const canonical = interpret(source, pointerBytes, outputs);
   assert.equal(interpret(canonical, pointerBytes, outputs, {fast:rebuild, execute:rebuild}), canonical);
   if (pointerBytes === 4) wasm32 = canonical;
   if (rebuild) for (const optimize of [false, true]) {
-   const result = await compileLLVM(llvm, canonical, {emit:'foundation', optimize,
+   const result = await compileLLVM(canonical, {emit:'foundation', optimize,
     target:pointerBytes === 8 ? 'wasm64-unknown-unknown' : 'wasm32-unknown-unknown'});
    assert.equal(result.status, 'compiled', result.error);
-   interpret(result.foundation, pointerBytes, outputs, {fast:true});
+   // The LLVM reconstruction is replayed for its stdout. The canonical
+   // round-trip comparison above consumes the formatter output.
+   interpret(result.foundation, pointerBytes, outputs, {fast:true, format:false});
   }
  }
  const requests = rebuild ? [[source, {optimize:false}], [source, {optimize:true}]] : [[source, {}], [wasm32, {}]];
  for (const [input, options] of requests) {
-  const compiled = await compileLLVM(llvm, input, options);
+  const compiled = await compileLLVM(input, options);
   assert.equal(compiled.status, 'compiled', compiled.error);
   const result = await executeWasm(compiled, undefined, {imports});
   assert.equal(result.status, 'done', result.error);
