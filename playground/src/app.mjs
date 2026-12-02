@@ -14,7 +14,7 @@ import { selectFoundation } from './foundation-storage.mjs';
 import { targets, sourceTargets, targetChoices, nativeTargetKeys, emptySelection, savedTargetSelection, targetSelectionKey, linkInputsForTarget } from './targets.mjs';
 import { detectBrowserTarget, defaultTargetSelection } from './browser-target.mjs';
 import { OutputPane } from './output-pane.mjs';
-import {filePath, newProject, projectStore, validateProject, isRetiredExample, migrateStockGpuShaders, refreshStockSources, projectSources, refreshCompilerSources} from './projects.mjs';
+import {liveComputeProject, filePath, newProject, projectStore, validateProject, isRetiredExample, migrateStockGpuShaders, refreshStockSources, projectSources, refreshCompilerSources} from './projects.mjs';
 import {exportProject, importProject} from './project-archive.mjs';
 import {compilerLinkReceipts, compilerObjectTransfers, compilerSelection, selectCompiler, onCompilerSelection} from './compiler-selection.mjs';
 import { LanguageService } from './language-service.mjs';
@@ -127,7 +127,7 @@ const editorLanguage = new LanguageService();
 let editor, source = '', offsets = [0], result = null, generation = 0;
 let frame = 0, queued = null, dirty = true, busy = false;
 let executionId = 0, executionError = null, runners = {};
-let temporalHost, graphicsRun, projectRunError, projectRunPending = false;
+let computeSourceRevision = 0, computeWorker, temporalHost, graphicsRun, projectRunError, projectRunPending = false;
 const idleExecutionWorkers = new Map();
 const settlingExecutionWorkers = new Map();
 let linkInputs = {}, llvmViews = {};
@@ -338,7 +338,7 @@ function scheduleAutoExecution() {
   clearTimeout(autoTimer); autoTimer = 0;
   if (project?.compilerProject) return;
   if (!$('auto-execute').checked || dirty || executedRevision === documentRevision) return;
-  if (standaloneScript(activePath)) {
+  if (standaloneScript(activePath) && !liveComputeProject(project.shaderPackage)) {
     if (!isExecuting()) setExecutionStatus('Finished');
     return;
   }
@@ -407,6 +407,27 @@ function clearSourceTrace() {
 function stopExecution(message, preserveCompilation = false) {
   clearSourceTrace();
   clearTimeout(autoTimer); autoTimer = 0; ++executionId;
+  if (computeWorker) {
+    const worker = computeWorker, runner = runners.llvm;
+    if (runner?.worker === worker) {
+      worker.postMessage({command:'cancel',id:runner.id});
+      runner.worker = null;
+    }
+    if (!preserveCompilation) {
+      computeWorker = undefined;
+      // A synchronous guest may never yield. Once the worker acknowledges
+      // close, let it drain all submitted work before releasing its group.
+      const timer = setTimeout(() => worker.terminate(),1000);
+      worker.onmessage = ({data}) => {
+        if (data.closingCompute || data.closedCompute) clearTimeout(timer);
+        if (data.closedCompute) {
+          if (data.error) console.error('Compute session close failed',data.error);
+          worker.terminate();
+        }
+      };
+      worker.postMessage({command:'closeCompute'});
+    }
+  }
   if (projectRunPending) temporalHost?.cancel();
   graphicsRun?.dispose(); graphicsRun = undefined;
   projectRunPending = false; projectRunError = undefined;
@@ -532,6 +553,7 @@ async function runEditorProject(id) {
   $('execution-panel').setAttribute('aria-busy', 'true');
   try {
     if (project.runtime === 'graphics') {
+      if (liveComputeProject(project.shaderPackage)) throw Error('Select WebAssembly to execute the editable compute import');
       graphicsRun = startGraphicsProject({project, canvas, revision:documentRevision});
       const result = await graphicsRun.done;
       if (id !== executionId) return;
@@ -579,7 +601,8 @@ function execute(freshProgram = true) {
   $('execute').disabled = true; $('cancel-execution').disabled = false;
   const id = executionId, text = editor.state.doc.toString();
   const scriptProgram = recordingOrdinaryScript() && !editingModule ? project.id : undefined;
-  const backends = selectedBackends(), frontendBackend = backends[0];
+  const backends = selectedBackends(), compute = liveComputeProject(project.shaderPackage);
+  const frontendBackend = compute && backends.includes('llvm') ? 'llvm' : backends[0];
   const graphics = project.runtime === 'graphics';
   const panel = $('project-output');
   panel.replaceChildren();
@@ -595,8 +618,9 @@ function execute(freshProgram = true) {
     }
   };
   for (const backend of backends) {
-    const worker = idleExecutionWorkers.get(backend) ?? createCompilerWorker(new URL('./execution-worker.js', import.meta.url), { type: 'module' });
-    idleExecutionWorkers.delete(backend);
+    const retained = compute && backend === 'llvm';
+    const worker = (retained ? computeWorker : idleExecutionWorkers.get(backend)) ?? createCompilerWorker(new URL('./execution-worker.js', import.meta.url), { type: 'module' });
+    if (retained) computeWorker = worker; else idleExecutionWorkers.delete(backend);
     const runner = runners[backend] = { id, worker, output: '', timings: {} };
     if (graphics) {
       reportProblem(errorId(backend),null);
@@ -609,7 +633,10 @@ function execute(freshProgram = true) {
       // diagnostic through the ordinary request path instead of stranding them.
       if (backend === frontendBackend) dispatchDependents();
       worker.onmessage = worker.onerror = null;
-      if (runner.failure && (!scriptProgram || runner.crashed)) worker.terminate(); else { worker.cancelledCompilation=false; idleExecutionWorkers.set(backend, worker); }
+      if (retained) {
+        if (runner.crashed) { computeWorker = undefined; worker.terminate(); }
+        else worker.onerror = () => { if (computeWorker === worker) computeWorker = undefined; };
+      } else if (runner.failure && (!scriptProgram || runner.crashed)) worker.terminate(); else { worker.cancelledCompilation=false; idleExecutionWorkers.set(backend, worker); }
       runner.worker = null; showTimings(); updateComparison();
     };
     const fail = message => {
@@ -743,7 +770,7 @@ function execute(freshProgram = true) {
         if (graphics && backend === frontendBackend) panel.textContent = answer.error;
         if (backend === 'fast' && !runner.formatted) { outputPanes.get('fast-disassembly').clearDownload(); showCode('fast-disassembly',''); }
         if (backend === selectedBackends()[0] && !runner.formatted) showCode('core-instructions','');
-        if (backend === 'llvm' && !data.llvm && !runner.compiled) { clearWasm(); renderLLVM(); }
+        if (backend === 'llvm' && !data.llvm && !runner.compiled && data.accepted === undefined) { clearWasm(); renderLLVM(); }
         reportProblem(errorId(backend),answer.error);
         if (!executionError) { executionError = answer; executionDiagnostic(answer); }
       }
@@ -754,7 +781,11 @@ function execute(freshProgram = true) {
       request.displayedStreamId = worker.displayedStreamId;
       request.streamKey = JSON.stringify([project.id,documentRevision,request.entry,request.pointerBytes,request.optimize,request.comments]);
     }
-    if (backend === frontendBackend) worker.postMessage(request);
+    if (compute) {
+      request.entry = projectSources(project)[0].path;
+      request.sourceRevision = computeSourceRevision;
+    }
+    if (compute || backend === frontendBackend) worker.postMessage(request);
     // Editing mutates project sources before the next compilation is admitted.
     // Installed reactor/link buffers are immutable; keep those borrowed until
     // postMessage rather than copying large compiler binaries an extra time.
@@ -1006,7 +1037,7 @@ function changed(deferDiagnostics = editor.hasFocus) {
   ++documentRevision;
   if (deferDiagnostics) diagnosticDelay.edit(documentRevision);
   else diagnosticDelay.reset(documentRevision);
-  if (standaloneScript(activePath)) clearSourceTrace();
+  if (standaloneScript(activePath) && !liveComputeProject(project.shaderPackage)) clearSourceTrace();
   else stopExecution($('auto-execute').checked ? 'Updating…' : isExecuting() ? 'Cancelled by edit' : 'Ready',true);
   executionError = null; captureDocument();
   ++generation;
@@ -1119,7 +1150,7 @@ function selectFile(path, fresh = false) {
   $('filename').textContent = editingModule ? editingModule + '.tower' : path;
   editor.setState(fileStates.get(path) ?? EditorState.create({doc:text, extensions:editorExtensions}));
   showPosition(editor.state);
-  if (fresh || (!recordingOrdinaryScript() && !standaloneScript(path))) { stopExecution(); clearCompiled(); }
+  if (fresh || (!recordingOrdinaryScript() && !standaloneScript(path))) { stopExecution(undefined,!!computeWorker); clearCompiled(); }
   clearInspection(); renderFiles(); changed(false); schedule();
 }
 function showPosition(state) {
@@ -1325,7 +1356,7 @@ $('auto-execute').onchange = () => {
     executedRevision = -1;
     if (!dirty && !result?.end) perform('analyze');
     else scheduleAutoExecution();
-  } else stopExecution('Auto off');
+  } else stopExecution('Auto off',!!computeWorker);
 };
 $('restore').onclick = () => replaceSource(editingModule ? bundledBuiltins[editingModule] : restoreSources().get(activePath));
 $('open').onclick = () => $('file').click();
@@ -1496,6 +1527,7 @@ async function start() {
     EditorView.domEventHandlers({blur: () => { queueMicrotask(() => diagnosticDelay.reveal()); }}),
     EditorView.updateListener.of(update => {
       if (update.docChanged) {
+        if (liveComputeProject(project.shaderPackage)) ++computeSourceRevision;
         changed();
       }
       else if (update.selectionSet && !update.startState.selection.eq(update.state.selection) && !update.view.composing)

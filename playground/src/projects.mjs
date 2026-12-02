@@ -1,5 +1,9 @@
 // Project files are plain source text. IndexedDB stores whole project snapshots
 // atomically; localStorage is only used for the small last-project preference.
+export function liveComputeProject(shaderPackage) {
+  return shaderPackage?.profile === 'webidl-live-indexed-compute-v1' || !!shaderPackage?.scriptSelector;
+}
+
 export function filePath(path) {
   if (typeof path !== 'string' || !path || path.length > 1024 || /[\\\x00-\x1f:]/.test(path) || path.split('/').some(p => !p || p === '.' || p === '..') || path === '.tower' || path.startsWith('.tower/'))
     throw new Error('Use a relative file path, such as src/main.tower.');

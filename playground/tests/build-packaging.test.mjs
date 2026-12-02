@@ -122,6 +122,16 @@ test('deployment bundles remove stale backends, require complete packs and check
       gpu_vertex_color:['playground_vertex_color/webgpu.tower','shader_vertex_color/bound_position.tower','shader_indirect/shaders/bound_color.tower',
         'shader_vertex_color/vertex.tower','shader_indirect/shaders/flat_fragment.tower'],
     };
+    const editable = catalog.find(project => project.id === 'example:editable_compute');
+    assert.deepEqual(editable.shaderPackage,{profile:'webidl-live-indexed-compute-v1'});
+    assert.deepEqual(editable.files.map(file => file.path),['live/app.tower','live/select.tower','controls.tower','packet.tower','cases.tower']);
+    const tile = catalog.find(project => project.id === 'example:gpu_workgroup_tile');
+    assert.deepEqual(tile.files.map(file => file.path), ['tile/editor.tower','tile/exchange.tower','tile/exchange.shader.json',
+      'grid/dispatch.tower','grid/packet.tower','transforms.tower']);
+    for (const [project, directory] of [[editable, 'dispatch_header'], [tile, '']]) {
+      for (const file of project.files)
+        assert.equal(file.text, await readFile(path.join(fixture, 'scaffolding/examples/shader_compute', directory, file.path), 'utf8'));
+    }
     const compute = catalog.find(project => project.id === 'example:gpu_compute');
     assert.equal(compute.runtime, 'graphics');
     const computePaths = ['webgpu/guarded.tower', 'transforms.tower', 'webgpu/selected.tower', 'webgpu/word_batch.tower'];
