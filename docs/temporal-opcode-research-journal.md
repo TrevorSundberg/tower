@@ -189442,3 +189442,24 @@ The WebGPU implementation at `3833b3254cb26be7cd3b28521407eeaa2f79226e` passed t
 The separate two-storage compiler receipt `b176663d-b3c0-58c9-a9f0-31fa74c2eabc` includes 201 verified file checksums, archive SHA-256 `043391ae4b0310bad6cb4dc9829763096942d9ba596def9c2dd0d3f564ed9b3e`. The worker compared all 196 guarded particle cases on both APIs on an RTX 5070 Ti with driver 595.91.07, at `85936fbcb1f6000e937eaa07bf1a7ae21e8a571a`. The worker’s direct-main credential preflight returned HTTP 409. Rendering retained the Git bundle ending at `bd44edb8` and owns its integration with the image and parameter-block emitters. Documentation and artifact transport changed in this receipt. Runtime timing does not apply.
 
 The Linux release script now prints elapsed seconds for each phase after the core verdict. The Pipeline for #236 used a single shell step, which left roughly 12m 49s outside the three reported suite durations. The boundaries use Bash's elapsed-seconds counter. Removing only the reporting statements reproduced the previous script byte for byte. A shell fixture reported successive three- and eight-second phases and preserved exit 42 from a failed command without printing a completion for that phase. The change adds no subprocess or cache read to the release. A full production timing with the new boundaries is pending.
+
+#### Temporal halo emitter handoff for shared shader reconciliation
+
+Rendering owns the old PR reconciliation with the compiler manager. Assignment `19ab452f-5d15-5e32-ae0b-5c662168e4f7` tested the temporal change at `d12f14864c9013797da04e392949bc3c59cb424b`, a direct child of the reviewed PR #108/#113 emitter `d35ca2af50bc68485ffaab74f77dc3fe27539f0d`. The two sides of the overlapping graphics-interface declaration required both `flat_rgb` and `plane_compute`. Main `a820abde7cbb272923c156ccaeddbfea449495f5` has SPIR-V emitter blob `e4e08f01557741a6d3250ecf5ec799c6f32e91a9`; the tested base has `e02660ec13df660373e200f9fe3f912a70bb4ed2`. Main still awaits the shared workgroup and array-image modules. Review of the #100/#102 prerequisites belongs to `df59fce3`; #108/#122/#125 belong to `a7c95aa1`.
+
+The [emitter review bundle](../distributions/tower-halo-d12f1486-emitter.bundle) carries both the reviewed base and its tested temporal child. Its 54,179 bytes hash to `3e69fabb6675d46783bd5ddd906c9b452483d69121cb58985bb6f1bae6655d8a`. In a fresh repository, the worker fetched only the two prerequisite heads, checked the base and candidate were absent, verified the bundle, fetched both advertised refs and ran `git fsck --connectivity-only`. Both ref identities and the parent relationship matched. From a Tower clone with the registered repository at `origin`:
+
+```bash
+set -eu
+bundle=distributions/tower-halo-d12f1486-emitter.bundle
+echo "3e69fabb6675d46783bd5ddd906c9b452483d69121cb58985bb6f1bae6655d8a  $bundle" | sha256sum --check -
+git fetch origin refs/pull/108/head refs/pull/113/head
+git bundle verify "$bundle"
+git fetch "./$bundle" 'refs/kinmen/verified-halo/*:refs/kinmen/verified-halo/*'
+base=d35ca2af50bc68485ffaab74f77dc3fe27539f0d
+head=d12f14864c9013797da04e392949bc3c59cb424b
+test "$(git rev-parse "$head^")" = "$base"
+git diff --stat "$base" "$head" -- scaffolding/backend scaffolding/library scaffolding/builtin_modules.txt
+```
+
+The six paths in that diff carry the compiler and library changes. The example and oracle already landed in `5b2e7e2e`; `d4ad9c5b` adds the case-qualified WebGPU mismatch. At the bundled head, the stock and edited shaders, their manifests and the resized WGSL reproduced all nine qualified files byte-for-byte. PR #113 also reproduced its WGSL and Vulkan vertex hashes. The 17 fence-completed Vulkan and 18 queue-completed WebGPU runs were performed at `6c858842c4ddec488d6c860818dc4a4679a149e7`. The bundle check reused those shader bytes and existing hardware results. When the owners publish the validated shared emitter, use the bounded compile and regression commands in the [fixture](../scaffolding/examples/shader_compute/temporal_halo/README.md) on that exact source and record its revision before landing the six paths. This handoff changes the journal and the Git transport artifact. Runtime performance measurements do not apply.
