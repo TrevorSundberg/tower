@@ -6,18 +6,22 @@ import {openGraphics} from './graphics-imports.mjs';
 
 export async function openScriptCompute(request, publishArtifact) {
   const {drive:files, builtins, library, entry, compiler, shaderPackage, optimize, inputs, stdin} = request;
-  const selector = files.find(file => file.path === shaderPackage.scriptSelector);
-  if (!selector) throw Error('Missing compute selector ' + shaderPackage.scriptSelector);
+  const legacy = shaderPackage.scriptSelector;
+  let selectorPath = legacy ?? entry;
+  if (!files.some(file => file.path === selectorPath)) throw Error('Missing compute selector ' + selectorPath);
   const backend = await projectShaderCompiler({files, builtins, library, entry, compiler});
   const compiled = backend.compile(files.find(file => file.path === entry).text, {optimize,inputs});
   if (compiled.status === 'error') throw Object.assign(Error(compiled.error),compiled);
   const roots = backend.scriptRoots();
-  if (roots.length !== 1 || !files.some(file => file.path === roots[0])) throw Error('Expected one editable compute script import');
-  const [root] = roots;
+  let root;
+  if (legacy) {
+    if (roots.length !== 1 || !files.some(file => file.path === roots[0])) throw Error('Expected one editable compute script import');
+    [root] = roots;
+  }
   const {before, after, disassembly, wasm} = compiled;
   publishArtifact({before, after, disassembly, wasm});
   const gpu = await openGraphics([]);
-  let guest, code, diagnostic, observedRevision, revision = 0;
+  let selector, guest, code, diagnostic, observedRevision, revision = 0;
   function string(memory, pointer) {
     const end = memory.indexOf(0,pointer);
     if (pointer <= 0 || end < pointer) throw Error('Invalid guest compute string');
@@ -27,10 +31,24 @@ export async function openScriptCompute(request, publishArtifact) {
     const started = await executeWasm(compiled, undefined, {stdin, onInstance:instance => { guest = instance.exports; },
       imports:{...gpu.imports,
         browser_compile_compute(context, pointer, group, binding) {
-          const result = backend.compileComputeSymbol(selector.text, {symbol:string(context.memory(),pointer), indexedStorage:{group,binding}});
+          const symbol = legacy ? string(context.memory(),pointer) : 'selected_compute';
+          const result = backend.compileComputeSymbol(selector.text, {symbol, indexedStorage:{group,binding}, locate:!legacy});
           if (result.status === 'error') { diagnostic = result; return 0; }
           const selected = backend.scriptRoots();
-          if (selected.length !== 1 || selected[0] !== root) throw Error('Compute selector resolved a different script');
+          if (legacy) {
+            if (selected.length !== 1 || selected[0] !== root) throw Error('Compute selector resolved a different script');
+          } else {
+            if (!files.some(file => file.path === result.selectorFile) ||
+                !roots.includes(result.declarationFile) || !selected.includes(result.declarationFile)) {
+              diagnostic = {error:'Expected an application selector returning a function from an editable script import',
+                errorFile:entry, errorOffset:0};
+              return 0;
+            }
+            root = result.declarationFile;
+            // This owner came from the checked application. matches() freezes
+            // its source and imports across edits to the selected script.
+            if (result.selectorFile !== root) selectorPath = result.selectorFile;
+          }
           code = new TextEncoder().encode(result.wgsl);
           return code.length;
         },
@@ -56,7 +74,7 @@ export async function openScriptCompute(request, publishArtifact) {
       // Link-input and compiler changes retire the worker at the editor. Keep
       // non-script source changes, including renames and removals, observable.
       return next.entry === entry && next.library === library && next.optimize === optimize && next.stdin === stdin &&
-        next.compiler?.revision === compiler?.revision && next.shaderPackage.scriptSelector === selector.path &&
+        next.compiler?.revision === compiler?.revision && next.shaderPackage.profile === shaderPackage.profile && next.shaderPackage.scriptSelector === legacy &&
         next.drive.length === files.length && files.every(({path,text},i) =>
           next.drive[i].path === path && (path === root || next.drive[i].text === text)) &&
         Object.keys(next.builtins).length === Object.keys(builtins).length &&
@@ -65,7 +83,8 @@ export async function openScriptCompute(request, publishArtifact) {
     async run(next, current) {
       if (next.sourceRevision !== observedRevision || (diagnostic && !guest.active_pipeline() && next.freshProgram)) {
         diagnostic = undefined;
-        backend.configureModules({entry:selector.path,files:next.drive});
+        selector = next.drive.find(file => file.path === selectorPath);
+        backend.configureModules({entry:selectorPath, files:next.drive});
         let requested;
         try { requested = guest.replace_compute(++revision); }
         finally { code = undefined; }

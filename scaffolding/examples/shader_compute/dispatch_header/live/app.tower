@@ -13,7 +13,7 @@ var message: u8[1024];
 
 export fn replace_compute(revision: u32): bool {
     message[0] = 0;
-    return live.request_compute(&slot, revision, "selected_compute", group, binding);
+    return live.request_imported_compute(&slot, revision, group, binding);
 }
 export fn poll_compute(): u32 { return convert(u32, live.poll_compute(&slot, &message[0], sizeof(decltype(message)))); }
 export fn pipeline_message(): u8* { return &message[0]; }

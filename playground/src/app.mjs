@@ -14,7 +14,7 @@ import { selectFoundation } from './foundation-storage.mjs';
 import { targets, sourceTargets, targetChoices, nativeTargetKeys, emptySelection, savedTargetSelection, targetSelectionKey, linkInputsForTarget } from './targets.mjs';
 import { detectBrowserTarget, defaultTargetSelection } from './browser-target.mjs';
 import { OutputPane } from './output-pane.mjs';
-import {filePath, newProject, projectStore, validateProject, isRetiredExample, migrateStockGpuShaders, refreshStockSources, projectSources, refreshCompilerSources} from './projects.mjs';
+import {liveComputeProject, filePath, newProject, projectStore, validateProject, isRetiredExample, migrateStockGpuShaders, refreshStockSources, projectSources, refreshCompilerSources} from './projects.mjs';
 import {exportProject, importProject} from './project-archive.mjs';
 import {compilerLinkReceipts, compilerObjectTransfers, compilerSelection, selectCompiler, onCompilerSelection} from './compiler-selection.mjs';
 import { LanguageService } from './language-service.mjs';
@@ -338,7 +338,7 @@ function scheduleAutoExecution() {
   clearTimeout(autoTimer); autoTimer = 0;
   if (project?.compilerProject) return;
   if (!$('auto-execute').checked || dirty || executedRevision === documentRevision) return;
-  if (standaloneScript(activePath) && !project.shaderPackage?.scriptSelector) {
+  if (standaloneScript(activePath) && !liveComputeProject(project.shaderPackage)) {
     if (!isExecuting()) setExecutionStatus('Finished');
     return;
   }
@@ -553,7 +553,7 @@ async function runEditorProject(id) {
   $('execution-panel').setAttribute('aria-busy', 'true');
   try {
     if (project.runtime === 'graphics') {
-      if (project.shaderPackage?.scriptSelector) throw Error('Select WebAssembly to execute the editable compute import');
+      if (liveComputeProject(project.shaderPackage)) throw Error('Select WebAssembly to execute the editable compute import');
       graphicsRun = startGraphicsProject({project, canvas, revision:documentRevision});
       const result = await graphicsRun.done;
       if (id !== executionId) return;
@@ -601,7 +601,7 @@ function execute(freshProgram = true) {
   $('execute').disabled = true; $('cancel-execution').disabled = false;
   const id = executionId, text = editor.state.doc.toString();
   const scriptProgram = recordingOrdinaryScript() && !editingModule ? project.id : undefined;
-  const backends = selectedBackends(), compute = !!project.shaderPackage?.scriptSelector;
+  const backends = selectedBackends(), compute = liveComputeProject(project.shaderPackage);
   const frontendBackend = compute && backends.includes('llvm') ? 'llvm' : backends[0];
   const graphics = project.runtime === 'graphics';
   const panel = $('project-output');
@@ -1033,7 +1033,7 @@ function changed(deferDiagnostics = editor.hasFocus) {
   ++documentRevision;
   if (deferDiagnostics) diagnosticDelay.edit(documentRevision);
   else diagnosticDelay.reset(documentRevision);
-  if (standaloneScript(activePath) && !project.shaderPackage?.scriptSelector) clearSourceTrace();
+  if (standaloneScript(activePath) && !liveComputeProject(project.shaderPackage)) clearSourceTrace();
   else stopExecution($('auto-execute').checked ? 'Updating…' : isExecuting() ? 'Cancelled by edit' : 'Ready',true);
   executionError = null; captureDocument();
   ++generation;
@@ -1506,7 +1506,7 @@ async function start() {
     EditorView.domEventHandlers({blur: () => { queueMicrotask(() => diagnosticDelay.reveal()); }}),
     EditorView.updateListener.of(update => {
       if (update.docChanged) {
-        if (project.shaderPackage?.scriptSelector) ++computeSourceRevision;
+        if (liveComputeProject(project.shaderPackage)) ++computeSourceRevision;
         changed();
       }
       else if (update.selectionSet && !update.startState.selection.eq(update.state.selection) && !update.view.composing)

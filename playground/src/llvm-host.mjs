@@ -93,12 +93,17 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
         return new Uint8Array(e.memory.buffer, e.backend_reactor_bytes(link), e.backend_reactor_size(link)).slice();
       } finally { e.backend_link_close(link); }
     },
-    compileComputeSymbol(source, {symbol, indexedStorage}) {
+    compileComputeSymbol(source, {symbol, indexedStorage, locate = false}) {
       if (!e.tw_llvm_compute_symbol) throw Error('Selected compiler lacks checked compute declaration requests');
       const encoder = new TextEncoder(), text = encoder.encode(source);
       const result = withBytes(text, p => withBytes(encoder.encode(symbol + '\0'), n =>
         JSON.parse(string(e.tw_llvm_compute_symbol(p, text.length, modules.environment, n,
           indexedStorage.group, indexedStorage.binding)))));
+      if (locate && result.status !== 'error') {
+        const {files} = modules.sourceMap();
+        const owner = offset => files.find(f => offset >= f.base && offset <= f.base + f.length)?.path;
+        return {...result, selectorFile:owner(result.selectorOffset), declarationFile:owner(result.declarationOffset)};
+      }
       if (result.status !== 'error') return result;
       if (result.errorOffset === 0xffffffff) return {...result, errorFile:modules.entry, errorOffset:0};
       return moduleDiagnostic(result, modules.sourceMap());

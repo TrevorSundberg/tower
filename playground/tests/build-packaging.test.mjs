@@ -122,6 +122,9 @@ test('deployment bundles remove stale backends, require complete packs and check
       gpu_vertex_color:['playground_vertex_color/webgpu.tower','shader_vertex_color/bound_position.tower','shader_indirect/shaders/bound_color.tower',
         'shader_vertex_color/vertex.tower','shader_indirect/shaders/flat_fragment.tower'],
     };
+    const editable = catalog.find(project => project.id === 'example:editable_compute');
+    assert.deepEqual(editable.shaderPackage,{profile:'webidl-live-indexed-compute-v1'});
+    assert.deepEqual(editable.files.map(file => file.path),['live/app.tower','live/select.tower','controls.tower','packet.tower','cases.tower']);
     const compute = catalog.find(project => project.id === 'example:gpu_compute');
     assert.equal(compute.runtime, 'graphics');
     const computePaths = ['webgpu/guarded.tower', 'transforms.tower', 'webgpu/selected.tower', 'webgpu/word_batch.tower'];

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {test,expect} from '@playwright/test';
+import {exportProject, importProject} from '../../src/project-archive.mjs';
 import {outputText} from './output-text.mjs';
 
 // The release suite opens the ZIP emitted by packageShaders on this server.
@@ -26,7 +27,7 @@ function observeCompute() {
   const send = self.postMessage.bind(self);
   const emit = (label,data={}) => send({computeObservation:{worker,label,log:log.splice(0),...data}});
   self.addEventListener('message',({data}) => {
-    if (data.shaderPackage?.scriptSelector) { fault = data.testFault; record('execute',{id:data.id,temporal:!!data.scriptProgram}); }
+    if (data.sourceRevision !== undefined) { fault = data.testFault; record('execute',{id:data.id,temporal:!!data.scriptProgram}); }
     if (data.command === 'cancel' || data.command === 'closeCompute') { record(data.command); release?.(); }
   });
   const instantiate = WebAssembly.instantiate.bind(WebAssembly);
@@ -37,9 +38,10 @@ function observeCompute() {
     const names = e.dispatch_compute ? ['tower_main','dispatch_compute','discard_compute','close_compute'] : ['tw_llvm_compute_symbol'];
     for (const name of names) exports[name] = (...args) => {
       if (name === 'tw_llvm_compute_symbol') {
-        const [, , environment, ptr, group, binding] = args;
+        const [source, length, environment, ptr, group, binding] = args;
         const memory = new Uint8Array(e.memory.buffer);
         record(name,{instance:id(instance),environment,group,binding,
+          source:new TextDecoder().decode(memory.subarray(source,source+length)),
           symbol:new TextDecoder().decode(memory.subarray(ptr,memory.indexOf(0,ptr)))});
       } else record(name,{instance:id(instance)});
       return e[name](...args);
@@ -99,9 +101,6 @@ test('ordinary Execute replaces an editable compute import on its live Wasm devi
   test.setTimeout(120000);
   const out = info.outputPath('compute');
   await mkdir(out,{recursive:true});
-  const response = await page.request.get('/editable-compute.zip');
-  expect(response.status()).toBe(200);
-  const zip = {name:'editable-compute.zip',mimeType:'application/zip',buffer:await response.body()};
   await page.context().route('**/execution-worker.js',async route => {
     const response = await route.fetch();
     await route.fulfill({response,body:'('+observeCompute+')();\n'+await response.text()});
@@ -115,7 +114,7 @@ test('ordinary Execute replaces an editable compute import on its live Wasm devi
         this.addEventListener('message',({data}) => { if (data.computeObservation) window.observations.push(data.computeObservation); });
       }
       postMessage(data,...args) {
-        if (data.shaderPackage?.scriptSelector) { data.testFault = window.computeFault; window.computeFault = undefined; }
+        if (data.sourceRevision !== undefined) { data.testFault = window.computeFault; window.computeFault = undefined; }
         super.postMessage(data,...args);
       }
     };
@@ -127,11 +126,20 @@ test('ordinary Execute replaces an editable compute import on its live Wasm devi
     await box.setChecked(await box.getAttribute('id') === 'target-wasm');
   await page.locator('#record-script').uncheck();
   await page.locator('#build-targets summary').click();
-  const chooser = page.waitForEvent('filechooser');
-  await page.locator('#open').click();
-  await (await chooser).setFiles(zip);
-  await page.waitForFunction(()=>document.querySelector('#filename').textContent === 'controls.tower');
-  const project = await page.locator('#project-kind').inputValue();
+  const project = 'example:editable_compute';
+  await page.locator('#project-kind').selectOption(project);
+  await page.locator('#file-tree button[data-path="controls.tower"]').click();
+  async function open(zip) {
+    const old = await page.locator('#project-kind').inputValue();
+    const chooser = page.waitForEvent('filechooser');
+    await page.locator('#open').click();
+    await (await chooser).setFiles(zip);
+    await expect(page.locator('#project-kind')).not.toHaveValue(old);
+  }
+  const published = await page.request.get('/editable-compute.zip');
+  assert.equal(published.status(),200);
+  const stock = await importProject(new Blob([await published.body()]));
+  let appText = stock.files[0].text, selectorText = stock.files.find(f => f.path === 'live/select.tower').text;
   const original = await outputText(page,'editor');
   const divide = by => original.replace('count / 7','count / '+by);
   assert.notEqual(divide(9),original);
@@ -183,6 +191,7 @@ test('ordinary Execute replaces an editable compute import on its live Wasm devi
       const [call] = ops(r,'tw_llvm_compute_symbol');
       assert.deepEqual([call.instance,call.environment,call.symbol,call.group,call.binding],
         [compiler,environment,'selected_compute',3,23]);
+      assert.equal(call.source,ops(r,'tower_main').length ? appText : selectorText);
       const [p] = ops(r,'pipeline');
       assert.equal(p.device,device); assert.notEqual(p.pipeline,pipeline); pipeline = p.pipeline;
     }
@@ -237,6 +246,40 @@ test('ordinary Execute replaces an editable compute import on its live Wasm devi
   assert.equal(await outputText(page,'editor'),divide(9));
   await run('reopened','edited');
   assert.notEqual(retired,worker);
-  await page.locator('#project-kind').selectOption('example:memory');
-  assert.equal((await reply('final-close','closed')).error,undefined);
+  const download = page.waitForEvent('download');
+  await page.locator('#save').click();
+  const zip = out + '/saved.zip';
+  await (await download).saveAs(zip);
+  const saved = await importProject(new Blob([await readFile(zip)]));
+  assert.equal(saved.shaderPackage.scriptSelector,undefined);
+  assert.equal(saved.files.find(f => f.path === saved.active).text,divide(9));
+  async function retire(label) {
+    await page.locator('#project-kind').selectOption('example:memory');
+    assert.equal((await reply(label,'closed')).error,undefined);
+    worker = pipeline = undefined;
+  }
+  await retire('saved-close'); await open(zip); await run('zip-reopened','edited');
+
+  // Keep a second script with the old producer name in the checked program.
+  await retire('zip-close');
+  const app = saved.files[0], moved = 'variants/relocated.tower';
+  const selector = saved.files.find(f => f.path === 'live/select.tower');
+  selector.path = 'live/choice.tower';
+  app.text = app.text.replace('import select;', 'import choice;');
+  selector.text = selector.text.replace('as kernel;', 'as decoy;\nimport script "../' + moved + '" as moved;')
+    .replace('kernel.branch_effect','moved.branch_effect');
+  saved.files.find(f => f.path === saved.active).text = 'import tower;\nfn branch_effect(words: u32*): void { words[0] = 0; }';
+  appText = app.text; selectorText = selector.text;
+  saved.active = moved;
+  saved.files.push({path:moved,text:divide(32)});
+  await open({name:'relocated.zip',mimeType:'application/zip',buffer:Buffer.from(await exportProject(saved).arrayBuffer())});
+  await run('relocated','div32');
+  await edit(divide(32).replace('fn branch_effect(', 'fn removed('));
+  await click();
+  const missing = await reply('missing-declaration');
+  assert.ok(missing.error?.includes('branch_effect'),missing.error);
+  assert.equal(missing.file,selector.path);
+  assert.equal(ops(missing,'submit').length,0);
+  await edit(divide(9)); await run('repaired','edited');
+  await retire('final-close');
 });

@@ -7,7 +7,7 @@ import {resolveShaderAssets, requireTowerShaderSources} from './shader-assets.mj
 import {graphicsEntry, openGraphics} from './graphics-imports.mjs';
 import { originalDiagnostic, projectExecutionTrace } from './foundation-source.mjs';
 import { getTower, getCanonicalTower, getCompiler, warmCompiler, useCompiler } from './compiler-runtime.mjs';
-import {projectDiagnostic} from './projects.mjs';
+import {liveComputeProject, projectDiagnostic} from './projects.mjs';
 
 // Compilation is coalesced across edits. The UI grants execution explicitly,
 // after which edits/cancellation can terminate the worker and an infinite loop.
@@ -86,7 +86,7 @@ async function receive(event) {
   }
   try {
     requireTowerShaderSources(drive);
-    if (event.data.shaderPackage?.scriptSelector) {
+    if (liveComputeProject(event.data.shaderPackage)) {
       if (backend !== 'llvm' || temporal) throw Error('Editable compute imports require WebAssembly with script recording off');
       if (!await permitExecution(event,true)) return;
       if (computeSession && !computeSession.matches(event.data)) await closeCompute();
@@ -334,7 +334,7 @@ async function receive(event) {
   } catch (error) {
     try { await closeCompute(); await finishGraphics(); }
     catch (cleanup) { send({error:error.message + '\n' + cleanup.message,timings}); return; }
-    if (event.data.shaderPackage?.scriptSelector && error.errorFile) send({result:{status:'error',error:error.message,errorFile:error.errorFile,errorOffset:error.errorOffset,output:''},timings});
+    if (liveComputeProject(event.data.shaderPackage) && error.errorFile) send({result:{status:'error',error:error.message,errorFile:error.errorFile,errorOffset:error.errorOffset,output:''},timings});
     else send({error:error.message,timings});
   } finally {
     if (temporal) programRecording?.discard();

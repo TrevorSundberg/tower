@@ -5,6 +5,7 @@ import {gunzipSync} from 'node:zlib';
 import {webcrypto} from 'node:crypto';
 import {compileShaderAssets, projectShaderCompiler, resolveComputeDeclaration, requireTowerShaderSources, shaderRequests} from '../src/shader-assets.mjs';
 import {shaderSourceDigest, packageShaderModule, shaderTarget, shaderReceiptsPath} from '../src/shader-package.mjs';
+import {liveComputeProject} from '../src/projects.mjs';
 import {exportProject, importProject} from '../src/project-archive.mjs';
 import {sha256} from '../src/fetch-bytes.mjs';
 
@@ -26,6 +27,11 @@ export async function packageShaders(dist, names) {
     files:indexedFiles, builtins, links:{}};
   for (const example of [...catalog.filter(example => example.runtime === 'graphics'), indexed]) {
     requireTowerShaderSources(example.files);
+    if (liveComputeProject(example.shaderPackage)) {
+      const editable = {...example, version:1, builtins, links:{}, active:'controls.tower'};
+      await writeFile(join(dist,'editable-compute.zip'), new Uint8Array(await exportProject(editable).arrayBuffer()));
+      continue;
+    }
     const requests = shaderRequests(example.files, example.shaderPackage);
     if (!requests.length) throw Error(example.id + ': missing shader stage manifest');
     const project = {files:example.files, builtins, entry:example.files[0].path, library:'.tower', compiler};
@@ -43,13 +49,6 @@ export async function packageShaders(dist, names) {
   }
   const archive = await exportProject(indexed).arrayBuffer();
   await writeFile(join(dist, 'indexed-words.zip'), new Uint8Array(archive));
-  // The editable script is compiled against this installation on Execute.
-  const liveRoot = new URL('../../scaffolding/examples/shader_compute/dispatch_header/', import.meta.url);
-  const files = await Promise.all(['live/app.tower','live/select.tower','controls.tower','packet.tower','cases.tower']
-    .map(async path => ({path, text:await readFile(new URL(path,liveRoot),'utf8')})));
-  const editable = {version:1, name:'Editable compute import', runtime:'graphics', files, builtins, links:{},
-    active:'controls.tower', shaderPackage:{scriptSelector:'live/select.tower'}};
-  await writeFile(join(dist,'editable-compute.zip'), new Uint8Array(await exportProject(editable).arrayBuffer()));
   await writeFile(catalogPath, JSON.stringify(catalog) + '\n');
   // Issue the saved fixture's receipt with this distribution's compiler and library.
   const fixture = new URL('../tests/fixtures/checked_compute.zip', import.meta.url);

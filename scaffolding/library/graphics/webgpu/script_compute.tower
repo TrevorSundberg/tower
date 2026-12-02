@@ -32,6 +32,11 @@ fn request_compute(slot: ScriptComputeSlot*, revision: u32, selector: u8*, group
     return slot.pending != null;
 }
 
+// The application exports selected_compute() returning its bound producer.
+fn request_imported_compute(slot: ScriptComputeSlot*, revision: u32, group: u32, binding: u32): bool {
+    return request_compute(slot, revision, null, group, binding);
+}
+
 // The resident handle table owns both WebGPU pipeline kinds. A submitted
 // frame keeps its own reference until the queue signals completion.
 extern fn webgpu_take_compute_pipeline(request: memory.BrowserPipelineRequest*): GpuComputePipeline*;
