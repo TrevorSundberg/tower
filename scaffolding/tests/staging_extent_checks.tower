@@ -109,6 +109,35 @@ fn staging_extent_observe(root: u8*, bedrock: u8*, foundation: u8*, width: u32, 
     puts(text.text.data);
 }
 
+fn staging_extent_long_initializer(root: u8*, bedrock: u8*, foundation: u8*, escape: bool): void {
+    var entries: usize = 1024;
+    var text: FormatResult = default;
+    defer format_dispose(&text);
+    var out: FormatEngine = {result: &text, ..default};
+    format_text(&out, "import tower; import tests.semantic_capture_module; var Row:type=u8[Captured*2+1]; var data:u8[");
+    format_unsigned(&out, convert(u64, entries));
+    format_text(&out, escape ? "]={convert(u8,*(&Captured))" : "]={42");
+    for(var i: usize = 1; i < entries; i++) { format_text(&out, ",42"); }
+    format_text(&out, "}; fn answer():usize {return sizeof(Row);}");
+    units_check(!text.failed && vector_push(&text.text, 0), "Large initializer source");
+    if escape {
+        var offset: usize = 0;
+        integer_argument_failure(root, bedrock, foundation, text.text.data,
+            "Compile-time expression cannot capture runtime storage: binding is mutable, escaped or lacks an initializer",
+            8, 1, &offset);
+        return;
+    }
+    var batch = frontend_units_create(1, StagingExtentWorkers, 8, 81, 23, bedrock, foundation, root);
+    units_check(batch != null, "Large initializer batch");
+    defer frontend_units_close(batch);
+    units_check(units_source(batch, 1, root, "/large_extent.tower", text.text.data, text.text.length - 1),
+        "Large initializer input");
+    while !frontend_units_step(batch, true) {}
+    if frontend_units_failed(batch) != 0 { puts(frontend_units_error(batch)); }
+    units_check(frontend_units_failed(batch) == 0, "Flat initializer preserves imported extent proof");
+    dependency_unit_answer(frontend_units_program(batch, 1), 15);
+}
+
 fn staging_flat_initializer(root: u8*, bedrock: u8*, foundation: u8*): void {
     var count: usize = 1024;
     var source: FormatResult = default;
@@ -145,6 +174,8 @@ fn staging_extent_checks(root: u8*): void {
     defer vector_dispose(&invalid); defer vector_dispose(&computed); defer vector_dispose(&source);
     defer vector_dispose(&foundation); defer vector_dispose(&bedrock);
     units_read(root, "/bedrock.tower", &bedrock); units_read(root, "/foundation.tower", &foundation);
+    staging_extent_long_initializer(root, bedrock.data, foundation.data, false);
+    staging_extent_long_initializer(root, bedrock.data, foundation.data, true);
     staging_flat_initializer(root, bedrock.data, foundation.data);
     units_read(root, "/tests/staging_extent_helpers.tower", &source);
     dependency_unit_append(&source, "\nprint(check_extents());");

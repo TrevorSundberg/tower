@@ -180798,3 +180798,69 @@ probe extern, enabling the supported target and reusing the test's formatter
 resolved these issues. The fresh default CLI differs from the work-test CLI
 in parser/test objects. Their changed semantics object is byte-identical.
 Successor qualification and pin adoption remain with the release owners.
+
+### Shader-package byte arrays and combined staging-extents regression
+
+Assignment `513f9b36-b5dd-548b-ae99-12e6dd85361a`, Linux host 4. The
+two-file reduction in `4d3598c7` isolates an imported size. Its parent
+`d50355bed` also records Draw's separate observation with a shader package
+and an enum. The producer archive from `f93c2b89` matched the coordinator's
+SHA-256, its five required members and all 1,109 internal checksums. The
+sealed Release drivers were built from `d50355bed` and `038753977`.
+Their SHA-256 values are `0ae8944372a711c8d50e73e54fe35a2cd579eb2ab9e8e3af1134bc25540e30cf`
+and `7debd9a079abca1bc7fb8f6363c8e58cb8a4dec900fe4712cd3754730f53f62a`.
+Each ran next to its matching share tree with the same explicit
+`038753977:scaffolding/foundation.tower`.
+
+Draw's exact numeric source was unavailable in the supplied evidence and
+local Draw checkout. The equivalent consumer takes decimal bytes from the
+frozen `scaffolding/examples/playground_indirect/draw.wgsl` (Git blob
+`d0d9d1cca5a82cf73c2822acdb0cf30402296238`), repeating or truncating
+its 1,376 bytes to each count. Only the byte spans matter to this compiler
+test. It imports `library.graphics.shader_package`, declares a module-scope
+`u8[N]` initializer and exports an indexed byte read, the real
+`ShaderArtifact.BrowserWgsl` and `sizeof(ShaderHex)`. The package defines
+that type from the ordinary imported `Sha256DigestBytes * 2 + 1`. Depfiles
+record the resolved modules. The plain control removes the package and
+the two exports that use it. A separate negative input uses a parameter as
+the bound of a local byte array.
+
+Seven inputs at two driver revisions and two worker counts gave 28 CLI
+invocations. All 20 successful outputs were compiled with LLVM 19
+`llc` and `wasm-ld`. Node called `tower_main` and read every element
+through the exported accessor. Each readback matched the independent WGSL
+byte span. Every successful package returned enum value 1 and extent 65.
+For every successful same-input pair, the complete optimized IR matched.
+Both compilers accepted all three plain sizes. The baseline rejected the
+two larger package inputs in frontend capture checking at
+`library/sha256.tower:9:1`, the declaration of `Sha256DigestBytes`.
+Both drivers rejected the runtime control at `runtime.tower:2:19` in both
+widths of the worker pool. All eight refusals exited 1 with
+`Compile-time expression cannot capture runtime storage: binding is mutable, escaped or lacks an initializer`.
+
+| Package bytes | Baseline wall s, 1 / 4 jobs | Successor wall s, 1 / 4 jobs | Successor peak KiB, 1 / 4 jobs |
+| ---: | ---: | ---: | ---: |
+| 256 | 0.22 / 0.24 | 0.23 / 0.24 | 99,804 / 105,280 |
+| 1,024 | 0.18 / 0.21 to diagnostic | 0.32 / 0.34 | 113,684 / 118,088 |
+| 8,192 | 0.21 / 0.23 to diagnostic | 3.34 / 3.38 | 286,436 / 290,892 |
+
+One fresh process per cell on an Intel Core i7-11700KF, Linux x64, affinity
+0–3, both timing locks held, sequential runs, ordinary filesystem cache.
+The command used `--target wasm32-unknown-unknown --emit llvm-optimized
+--jobs N --foundation PATH --timings --depfile PATH -o PATH`. The packet
+contains the commands, fixtures, first logs, readbacks, IR, hashes and
+per-process wall, user, system and peak RSS measurements.
+
+A distinct native run used the supported `tower-lr-work-tests` target at
+the scanner revision with only the supplied test-module patch. The resulting
+Git blob was `c81c9560705b3380b3e2aebf16a0248896041236`. The selector
+ran the 64-bit first-element address escape and 32-bit last-element
+mutation together with their positive controls and existing checks.
+`tower-lr-work-tests scaffolding staging-extents` exited 0 in 6.26 s,
+6.49 s CPU, 92,840 KiB peak RSS. The overlap observers reported peaks 1/4
+on both target widths. The linked semantics object matched the producer's
+successor hash. The first four-job build stopped at the separate
+semantic-receipt-checks object without a compiler diagnostic. A one-job
+retry with a 64 MiB stack completed using the same build tree. The cause
+of the first build failure is undetermined. PR 9 retains the separate
+sanitizer and two-build qualification at the scanner revision.
