@@ -180985,3 +180985,84 @@ job budgets returned 2. The core/full caller, both leaf producers, test
 inventory and native consumer workflows match PR 37. Local validation
 covers this shell orchestration. Native execution and the full Jenkins
 gate have separate owners and receipts.
+
+### Reusing the Linux Mach-O qualification driver's host objects
+
+The Tower distributed compiler manager assigned host 4 to measure the release
+handoff after the native CLI and IDE reactor are available (assignment
+`a35ec8fa-8e26-4696-888b-a95b03911985`). Main was `c42c6cf4`. PR 64 at
+`564659bc` and the linear base `757143c1` have the same tree
+`0f9f59d49af6d94dd251ab720614fbd282edef78`. Both original host 11 serial
+samples show a 7.28 s span for the bootstrap driver compilation. The preceding
+CMake build was last observed at 6.39 and 6.25 s from sampler start. Host 11's
+overlapping full handoffs took 31.814 and 32.253 s. Host 4 reproduced both
+of PR 64's versioned archives byte for byte before changing the recipe.
+
+The Mach-O matrix runs a Linux x64 GNU executable. Its bootstrap library
+object includes the release assertions, Mach-O backend, allocator and Linux
+workers. Its depfile names 51 inputs, including the packaged language files
+and source imports. The tools-only CMake tree already produces the POSIX
+guest host object from generated Tower source, bound LLVM IR and Clang.
+The accepted release now requests both objects from that tree. Standalone
+and smoke calls build them under their new output directory. Each call still
+uses the selected Clang to resolve startup files, pthread, dl, the host linker
+and its system libraries, and links a new private executable. The driver is
+run with the original fixture generation, assertions and reference linker.
+The earlier normal tools build, Mach-O matrix and published-emitter branch
+keep their existing entry points.
+
+The new target uses the verified bootstrap and explicit Linux x64 target.
+The producer checks Clang's GNU/Linux x64 triple and supplies the selected
+LLVM 19 configuration. Ninja tracks the driver's Tower depfile, compiler and
+LLVM shared library. The guest chain tracks the binder's seven Tower inputs,
+its actual LLVM library, fifteen guest IR inputs and Clang. In the tools
+profile the binder's executable rule also tracks its explicit object and the
+four system inputs opened by Tower's Linux object linker. This uses the
+bootstrap's directory search order. A private PRoot overlay tested Scrt1.o,
+crti.o, libc.so.6 and crtn.o separately. Each individual touch relinked the
+binder once with its object clean. Touching the binder object independently
+also relinked once. Each following build was clean.
+
+Host 4 used Debian 12, i7-11700KF, LLVM 19.1.7, CMake 3.25.1, Ninja and
+PRoot with unpacked Debian packages. All samples used affinity 0–3 (four
+physical cores), a 7.68-CPU quota and both host timing locks. The retained
+CLI `102ee0a2…2162ccb` and reactor `22d4e953…bbd212b` were shared read-only
+across both checkouts. Git supplied `f7545d65` locally. All eight blob IDs
+matched the retained inventory. Each trial used a fresh release stage.
+The exact-source comparison ran PR 64 and implementation `87c29af1` in
+old/new/new/old order, then one outer job on each. Wall and child CPU include
+bootstrap and receipt checks through verification of both archives and their
+sidecars. Peak is the highest sampled sum of session RSS, including shared
+pages in each mapping. The separate tools-only rows time configure and
+target build, before linking the private driver.
+
+| Invocation | Wall s | User s | System s | Sampled peak KiB |
+| --- | ---: | ---: | ---: | ---: |
+| Four jobs, PR 64 A | 13.304 | 17.766 | 3.951 | 847916 |
+| Four jobs, reused A | 9.050 | 13.653 | 3.177 | 718736 |
+| Four jobs, reused B | 9.046 | 13.485 | 3.132 | 710204 |
+| Four jobs, PR 64 B | 13.252 | 17.758 | 3.977 | 862312 |
+| One job, PR 64 | 17.958 | 17.387 | 3.884 | 504348 |
+| One job, reused | 13.312 | 13.158 | 3.057 | 525712 |
+| Four jobs, empty tools tree, complete handoff | 13.065 | 17.607 | 3.596 | 851180 |
+| Empty tools tree, configure and build only | 4.847 | 4.007 | 0.752 | 355568 |
+| Unchanged tools tree, configure and build only | 0.135 | 0.045 | 0.082 | 27300 |
+
+Changing the success message in the imported `macho_link_checks.tower`
+rebuilt only the driver object. The relinked executable printed the new
+message and emitted the original x64 image. Changing an allocation expression
+in the imported `guest_libc.tower` rebuilt only the guest IR/object. Each
+next build was clean. Repair reproduced both original object hashes. Adding
+an invalid token to the driver's import failed the accepted release with
+exit 1. The published sibling completed all seven tests, the stage drained
+and disappeared, and every prior archive and sidecar kept its hash.
+
+The 14 Mach-O/CLI images and 12 published-emitter images, input manifests
+and seven TAP outcomes matched the retained handoff. The standalone smoke
+also matched both x64 raw fixture hashes. Full-matrix runs exercised the
+accepted CLI path. The standalone native rebuild, complete release, browser
+and native Apple/Windows execution have separate owners or receipts.
+These timings cover reuse on one stable toolchain and checkout. CMake build
+trees remain tied to their configured source, SDK and host installation.
+The change affects build rules and shell orchestration. Compiler and runtime
+source instrumentation was outside this comparison.
