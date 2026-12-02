@@ -181007,3 +181007,77 @@ host checks the actual extracted sections against both complete receipts.
 The application passes these ranges to PR 12's copying shader API and
 releases both owners after PSO creation. The file-versus-memory comparison
 fixture keeps its original entry points. [Build and replay](../scaffolding/examples/shader_package/README.md#check-the-d3d12-perspective-package)
+
+**Build and readback.** Host 12 tested the sources at
+`08266fe8632ebd4ee71ccb3c23af882bc1fff2ac`. The checked-in bootstrap
+built the Linux compiler with LLVM 19.1.7 and four build lanes. Its SHA-256
+was `71288d26af741cfad01cf6c798adcc52e69b7585707f804c1da9d50f18d809ec`.
+All seven SDK files matched PR 28's tool hashes. Each stage used one compiler
+lane. The stock and restored stages and full receipts matched the signed
+references. The linked vertex SHA-256 in all three was
+`3046a2fb82437f99bab014e97ede9c6289369b508c873dac37746c3ac599f4db`.
+
+| Imported pixel return | Linked pixel DXIL SHA-256 | Verified PE SHA-256 | 8,192-byte framebuffer SHA-256 |
+| --- | --- | --- | --- |
+| Stock and restored `*input` | `fc22957e8c90f451cd3a5e0c09ab3b83d87a7d3b454f7b396612bb0f30594a33` | `30af1b73f498a088c1ecd1dfdbb308c4709d1c42150bcab1e1e151e808f6171d` | `c621b24236234dcfdc2edc82d40b107ad6b60cace7b3491d085113b98788f23d` |
+| Edited `*input * 0.75` | `1c89886d694470e7b38efc7eef656cf1b4826d7de09454583ed27d3cd0a53c24` | `0f1eafd7009211642180fb4d8b22184891229f0885786b820acc65ad7cb428b7` | `39431a20defe4e82485544e3a593aa4a3b2077ea3b613c8a942aea57b8363810` |
+
+In each PE, `llvm-readobj --sections` reported flags 0x40000040
+(initialized, read-only data). Disassembly gave the address and extent
+of the vertex at RVA 0xd000, length 3,208, and the pixel at RVA 0xe000,
+length 2,812 stock and 2,836 edited. GNU objcopy extracted each virtual
+extent without the PE disk padding. Replacing the linked pixel section
+with valid edited DXIL under its stock receipt failed verification.
+Changing the vertex receipt's interpolation also failed.
+
+Each run started in a directory containing only the installed PE. The
+private Wine 8 prefix supplied DXVK 2.5.3 and vkd3d-proton 2.14.1. DXGI
+selected hardware adapter 0, NVIDIA GeForce RTX 4070 Ti, PCI 10de:2782,
+flags 0, LUID 0:1013 decimal. The Vulkan driver was NVIDIA 595.99.02.
+All three runs completed fence 1. The independent oracle accepted all
+2,048 pixels, including 1,888 clear pixels. The stock and restored red
+probes were 29, 60, 34, 58. The edit produced 22, 45, 26, 44. Every byte
+matched the corresponding PR 28 retained frame. The wrong oracle exited
+1 after saving the edited frame at the usual path. Wine file tracing and
+Linux pathname traces found zero shader or shader-manifest accesses. Wine
+probed for a Windows activation manifest named `perspective.exe.manifest`
+and received ENOENT. The trace control detected both CSO reads in PR 28's
+retained PE. All four input/order modes in the freshly rebuilt PR 12
+comparison fixture produced the stock frame. Native Windows and WARP
+execution of these two specific PEs remain open for the Windows station.
+
+The ordinary Ninja build after the imported edit and after restoration
+ran four commands each: fragment selection, COFF embedding, PE link and
+linked-section verification/copy. All three next builds were clean.
+A second clean output directory reproduced the stock PE byte for byte.
+Independent touches of each of the four objects, six import archives
+and target runtime triggered one link followed by a clean build. The
+runtime-only touch rebuilt its object and left the three other objects
+clean. The host verifier independently tracked Scrt1.o, libc.so.6 and
+its own Tower runtime. The shader-package, submission failure and asset
+lookup suites passed nine tests. The Linux verifier passed ASan/LSan and
+LLVM bounds checks including the substituted pixel. The bounds-instrumented
+Windows provider completed the stock draw. LLVM 19 TSan linked with the
+matching compiler-rt but aborted during startup when personality was denied.
+The Windows driver and concurrent access remain outside instrumentation.
+
+**Process measurements.** On the Ryzen 5 5600X (6 cores, 12 logical CPUs)
+the host timing lock covered warmup and four alternating pairs per affinity.
+CPU idle sampled above 99% and GPU utilization was 0% before sampling. The
+file-backed and linked single-PSO paths used the same compiler, libraries,
+DXIL and checked stock output. Each sample ran the whole Wine process,
+including device creation and checked readback. At affinity 2 the file
+and linked median wall times were 0.65 and 0.66 s and median peak RSS was
+392652 and 392734 KiB. At affinity 0–3 the medians were 0.655 and 0.65 s
+and 392284 and 392316 KiB. Median user/sys times were 0.090/0.530 and
+0.085/0.540 s at affinity 2, and 0.090/0.540 and 0.085/0.535 s at 0–3.
+The copying API requests 6,020 stock DXIL bytes in two allocations and
+releases them on return from PSO creation. Driver allocations were unmeasured.
+
+Initial setup required the private Wine prefix's x64 zlib DLL and the Linux
+Vulkan loader. Clang needed its joined target option, and the cross-link
+needed the MSVC stack probe import from KernelBase. The first timing-free
+stock trace interleaved Wine diagnostics with guest stdout. Separate streams
+retained both records. A build-directory comparison exposed the MinGW
+archive name in COFF symbols. Giving dlltool a stable local archive name and
+temporary prefix reproduced the second-directory PE.
