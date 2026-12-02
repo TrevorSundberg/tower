@@ -181005,3 +181005,113 @@ incorrect Wasm MIME each produced the expected assertion and exit 1 in all
 three source versions. The final fixture manifest and all asset digests were
 checked again. This changes the Node/Chromium verifier only. Native sanitizer
 coverage and other Jenkins stages belong to their respective assignments.
+
+### Borrowing a caller's WebGPU device and HDR LUT
+
+Rendering assignment `132d391f-0b13-4d30-ae1c-1c0eb6c89234` implements
+the Draw use case from `275ecde7` and peer receipt
+`0e1f5e15-bbd0-42ff-876a-3698df2deba6`. The provider and Tower fixture
+are at `a25cdbfc6ec26e84e85f11f9b240ca71b1ab2855`, built on the format
+reconciliation `cc9b4ca84b3ebbfc1bf4a11ee7af8d9b683f0a50` with main
+`c42c6cf4feef9d5e31d687b5c16eabfcdc84de90`. The supplying manifest
+listed the mixed-group archive (SHA-256
+`3ce6ae817f09530bdcdc81eea66c744ed004737b68321a03b958a0001e1b229f`)
+and the sRGB archive
+(`d0e98d689d0f539a5461e39713b2e0770be722222f8c07ef7bf6fc121c3725a1`).
+Both receipts and their 172 and 199 inner checksums passed. The retained
+mixed-group trace created a new volume, view, sampler and buffer for each
+frame. The shipping Draw LUT bytes and their provenance were absent from
+these inputs. The measured consumer is the Tower HDR fixture. Draw's
+shipping tonemap, HUD, direct canvas integration, group one and the separate
+sRGB matrix have their own qualification.
+
+**Ownership.** The caller opens a session with its same-realm GPUDevice
+and registers its actual GPUBuffer, GPUTextureView and GPUSampler. The
+bridge returns numeric handles usable across frame submissions within that
+session. Tower selects resident code, entries, slots and byte ranges. The
+browser obtains the layout from the accepted pipeline. It resolves borrows
+only for the typed bind-group entries. Frame-owned readback, mapping and
+disposal keep their ordinary ownership. A borrowed session snapshots queue
+completion at submit, including when cancellation intervenes before capture.
+Finish invalidates the handles, drains pending work and disposes owned
+resources. The caller keeps its device and the resources behind the handles.
+The caller owns device error scopes around its synchronous recordings.
+Nested module-validation scopes are popped before returning control to the
+caller. The Playground-owned session keeps its acquisition and run-wide
+scopes. [Borrow API and usage](../scaffolding/examples/shader_package/README.md#use-a-caller-owned-webgpu-device-and-bindings)
+
+**Hardware result.** Chrome for Testing 159.0.8154.6 on Linux/X11 selected
+the nonfallback RTX 4060 Ti, PCI 10de:2803, NVIDIA 595.91.07, ANGLE Vulkan
+1.4.329. The test saw one adapter/device request from the caller. Its device
+3 created one 32×32×32 rgba16float texture with one mip and view 7.
+Queue 4 received one 262,144-byte LUT upload with SHA-256
+`da521fb325994b6ef5a4f8c765f30f6bbab80127a6b33f3b21999733b3a98e5c`.
+The mixed groups used the caller's 10,240-byte buffer 10 at binding 30,
+offset zero, size 128, view 7 at 298 and sampler 8 (linear) or 9 (nearest)
+at 806. Both samplers clamp U/V/W. Each filter uses its respective mode
+for minification, magnification and mip filtering. The fragment uses LOD
+zero. Passes 19, 31 and 43 each set pipeline 16, its own group zero and
+drew three vertices. All three submits completed before session finish.
+Each frame also checked a frame-owned buffer copy through mapped staging.
+
+The fixture generates an asymmetric binary16 volume with RGB in [1,2).
+It subtracts one after sampling and writes a 2×2 linear RGBA8 texture.
+The CPU oracle weights eight neighbours using integer arithmetic at
+fractions (1/4,3/4,1/4). The edited uniform moves three Z slices. In
+scan order, the following RGB triples are hexadecimal and every alpha
+byte was ff. Independent staged copies with row pitch 256 matched all
+16 bytes for each frame, including the caller draw after provider finish.
+
+| Input and sampler | Four mapped RGB triples | SHA-256 of RGBA bytes |
+| --- | --- | --- |
+| Stock, linear | 30b18b 40c944 50b97c 604240 | `7bd4dbce0135037a1d60b475ca999e23bb80b0990b4f78391e19a2a548d6ba8c` |
+| Edited, linear | 44c974 30b17c 40428f 504a8f | `d24458661ad36e44252bc8aec8b5621fbfae848198ce2d92b3bd968cbd2c88d9` |
+| Stock, nearest | 20b79f 30cf00 40efbf 500820 | `82562a972c6358f5428164b86d06fc65627f2d31a119a03137cf58096dab8427` |
+| Caller replay, edited linear | 44c974 30b17c 40428f 504a8f | `d24458661ad36e44252bc8aec8b5621fbfae848198ce2d92b3bd968cbd2c88d9` |
+
+A fresh session on the same device rejected the expired uniform handle
+before creating its group. A malformed resident shader produced Dawn's
+line 1, column 2 parser diagnostic. The caller recovered its own deliberately
+invalid buffer diagnostic from the scope opened before session creation.
+A second cancellation came between submit and capture. The queue completed,
+the observer held delivery, and finish waited until delivery resumed. A
+caller scope opened during that drain received its own labelled error.
+After these closures the caller created a group, submitted a draw and
+reproduced the edited frame with the original uniform, view and sampler.
+The final trace includes five completion notifications, including this
+cancelled submit and caller replay. One observer trial retained a discarded
+render target and attempted an extra read when the empty batch submitted.
+The corrected observer clears the target on texture destruction.
+
+**Reproduction and cost.** With the pinned development bootstrap, Debian
+LLVM/Clang/LLD 19.1.7, one compiler job and Node 24, the commands below
+build the guest and run the focused regressions. The assignment packet
+contains the loopback browser driver, startup commands, actual shader
+bytes, input volume, both uniforms, raw mappings and method trace.
+`proof/hdr-check.jq` checks resource identities, ranges, pass bindings and
+completion. `proof/oracle.mjs` recomputes all four reference packets in a
+separate CPU-only instance. The guest SHA-256 is
+`432efd40e0df4cc7e485957d0b70ba8102ae5e2702e7b3eab4edb7f04839bcf7`.
+
+```sh
+bootstrap/linux-x64/towerc scaffolding/tests/webgpu/borrowed_hdr.tower --jobs 1 --foundation scaffolding/foundation.tower --target wasm32-unknown-unknown -o .hdr/serve/hdr.wasm
+node --test playground/tests/webgpu-resident-handles.test.mjs playground/tests/shader-grid.test.mjs
+bootstrap/linux-x64/towerc --test scaffolding/tests/gpu_recording/webgpu.tower --jobs 1 --test-details
+bootstrap/linux-x64/towerc --test scaffolding/library/graphics/webgpu/shader_module.tower --jobs 1 --test-details
+(cd .hdr && node proof/observe.mjs final hdr && jq -e -f proof/hdr-check.jq proof/final.json && node proof/oracle.mjs)
+bash .hdr/proof/matched.sh
+```
+
+The five Node tests and both Tower raw tests passed. The wasm32 compile took
+0.43 s wall, 0.38 s user, 0.03 s system and 111,324 KiB peak RSS. Under
+the host timing locks, an idle Ryzen 5 9600X (6 cores/12 hardware threads,
+11.52-CPU quota) ran the retained perspective guest on both bridges with one
+device and one recording thread per document. Its original, edit and rejection
+replay pixel and completion gates passed before timing. One warmup preceded
+six alternating two-frame samples per arm. Median ready-to-finish was 11.30 ms
+before and 11.40 ms after. Renderer CPU medians were 20 and 10 ms, sampled
+browser-tree peak RSS medians 2,719 and 2,784 MiB, including shared pages.
+Both guests used 4,259,840 bytes of linear memory. These are compatibility
+measurements of the existing perspective path. GPU execution time and
+native sanitizer coverage of browser WebIDL remain unmeasured. The manager
+owns integration through main and Pages publication.
