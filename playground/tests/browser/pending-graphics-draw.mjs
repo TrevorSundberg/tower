@@ -45,7 +45,7 @@ export function traceAdapter() {
     const instance = await instantiate(...args);
     if (!instance.exports?.tw_llvm_wgsl) return instance;
     const exports = {...instance.exports};
-    for (const name of ['tw_llvm_wgsl','tw_llvm_wgsl_grid','tw_llvm_wgsl_indexed','tw_llvm_graphics_symbol']) {
+    for (const name of ['tw_llvm_wgsl','tw_llvm_wgsl_grid','tw_llvm_wgsl_indexed','tw_llvm_graphics_symbol','tw_llvm_compute_symbol']) {
       const emit = exports[name];
       if (emit) exports[name] = (...stage) => {
         ++compiles;

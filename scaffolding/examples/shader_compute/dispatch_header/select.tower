@@ -1,0 +1,6 @@
+import tower;
+import controls as kernel;
+
+export fn selected_compute(): function(void, u32*) {
+    return kernel.branch_effect;
+}

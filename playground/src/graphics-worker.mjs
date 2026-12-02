@@ -3,9 +3,9 @@ import {resolveShaderAssets, projectShaderCompiler, requireTowerShaderSources} f
 import {graphicsEntry, openGraphics} from './graphics-imports.mjs';
 
 let retiring = false;
-async function compileProject({files, builtins, library, entry, compiler, shaderPackage, inputs}) {
+async function compileProject({files, builtins, library, entry, compiler, shaderPackage, checkedShader, inputs}) {
   const root = graphicsEntry(files, entry);
-  const project = {files, builtins, library, entry:root.path, compiler, shaderPackage};
+  const project = {files, builtins, library, entry:root.path, compiler, shaderPackage, checkedShader};
   const backend = await projectShaderCompiler(project);
   const shaders = await resolveShaderAssets(project, backend);
   if (retiring) throw Error('Graphics run cancelled');
@@ -37,7 +37,7 @@ self.onmessage = async ({data}) => {
     if (!frame) throw Error('The program finished without submitting WebGPU commands');
     const transfers = frame.bitmap ? [frame.bitmap] : [];
     if (data.cacheable) transfers.push(compiled.wasm.buffer);
-    postMessage({...frame, output:result.output, outputTruncated:result.outputTruncated,
+    postMessage({...frame, declaration:compiled.shaders[0]?.declaration, output:result.output, outputTruncated:result.outputTruncated,
       compiled:data.cacheable ? compiled : undefined}, transfers);
   } catch (error) {
     postMessage({error:error.message, errorFile:error.errorFile, errorOffset:error.errorOffset});

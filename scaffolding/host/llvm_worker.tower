@@ -179,6 +179,15 @@ export fn tw_llvm_graphics_symbol(text: u8*, length: usize, environment: void*, 
     return llvm_worker_wgsl(text, length, environment, selector, stage, device_entry, binding, flip_y, null, null, true);
 }
 
+// The browser host selects this producer for a WebIDL compute declaration.
+export fn tw_llvm_compute_symbol(text: u8*, length: usize, environment: void*, selector: u8*,
+    group: u32, binding: u32): u8* {
+    var local: WordWorkgroup = {ScalarWordEdge, ScalarWordEdge, 1};
+    var indexed: IndexedWordStorage = {group: group, binding: binding};
+    return llvm_worker_wgsl(text, length, environment, selector, convert(u32, WordShaderStage.Compute),
+        "main", binding, true, &local, &indexed, true);
+}
+
 fn wgsl_varying_contract(out: vector(u8)*, entry: WgslEntry*): bool {
     if entry.varying == ShaderVarying.None { return backend_text(out, "none"); }
     return backend_text(out, entry.varying == ShaderVarying.FlatU32 ? "flat u32 at " : "smooth f32 at ")
