@@ -180812,3 +180812,11 @@ changes, an abandoned write, and disabling and re-enabling tracing. An initial
 control for catdoge to catdogx expected [8,9). The independent Base64 values
 ZQ== and eA== establish [8,10), which the original run returned.
 Desktop/mobile execution and release qualification belong to ac12fe66.
+
+The native fixture subsequently passed end to end. It linked the current
+ordinary Base64 entry, the previously captured instrumented Foundation
+(f6d727a4, evidence 3384df2d), and the changed stdout history. Its short
+reads and writes split quartets at two bytes, including the changed Hd range.
+The fixture checked both implementations against independent expected output,
+checked encoder entry and reuse counts, printed 42 and exited 0.
+The rebuilt wasm32 history module was 488393a3 (SHA-256 prefix).

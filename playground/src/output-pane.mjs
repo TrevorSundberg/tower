@@ -67,29 +67,31 @@ export class OutputPane {
       + (previousBytes > bytes ? ' · '+(previousBytes-bytes)+' bytes removed' : '');
     this.streamStatus(summary);
     this.output.dataset.stream = JSON.stringify(receipt);
-    const calls = receipt.outputChanges;
-    const offsets = calls?.length && byteOffsets(text);
-    if (offsets && offsets.length === receipt.displayBytes + 1) {
-      let cursor = 0;
-      const parts = [];
-      for (const {id,site,outputStart:first,outputEnd:limit} of calls) {
-        // A write can split a UTF-8 character shared with the next write.
-        let end = limit;
-        while (end < receipt.displayBytes && offsets[end] === offsets[limit-1]) end++;
-        const start = Math.max(cursor, offsets[first]);
-        if (start > cursor) parts.push(text.slice(cursor,start));
-        if (offsets[end] > start) {
-          const mark = element('mark','stdout-change','',text.slice(start,offsets[end]));
-          mark.dataset.invocation = String(id);
-          mark.title = 'Changed temporal stdout bytes · Graph write #' + id
-            + (site ? ' · ' + site.file + ' bytes [' + site.start + ', ' + site.end + ')' : '');
-          parts.push(mark);
-        }
-        cursor = Math.max(cursor,offsets[end]);
-      }
-      parts.push(text.slice(cursor));
-      this.output.replaceChildren(...parts);
+    const changes = receipt.outputChanges;
+    const offsets = changes?.length && byteOffsets(text);
+    if (!offsets || offsets.length !== receipt.displayBytes + 1) {
+      this.output.textContent = text;
+      return;
     }
+    let cursor = 0;
+    const parts = [];
+    for (const {id,site,outputStart:first,outputEnd:limit} of changes) {
+      // A write can split a UTF-8 character shared with the next write.
+      let end = limit;
+      while (end < receipt.displayBytes && offsets[end] === offsets[limit-1]) end++;
+      const start = Math.max(cursor, offsets[first]);
+      if (start > cursor) parts.push(text.slice(cursor,start));
+      if (offsets[end] > start) {
+        const mark = element('mark','stdout-change','',text.slice(start,offsets[end]));
+        mark.dataset.invocation = String(id);
+        mark.title = 'Changed temporal stdout bytes · Graph write #' + id
+          + (site ? ' · ' + site.file + ' bytes [' + site.start + ', ' + site.end + ')' : '');
+        parts.push(mark);
+      }
+      cursor = Math.max(cursor,offsets[end]);
+    }
+    parts.push(text.slice(cursor));
+    this.output.replaceChildren(...parts);
   }
   setPhase(text = '') {
     if (text === this.phase.textContent) return;
