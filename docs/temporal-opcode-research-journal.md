@@ -180787,3 +180787,86 @@ incorrect Wasm MIME each produced the expected assertion and exit 1 in all
 three source versions. The final fixture manifest and all asset digests were
 checked again. This changes the Node/Chromium verifier only. Native sanitizer
 coverage and other Jenkins stages belong to their respective assignments.
+
+## Sharing example executions in the two-device browser suite
+
+Assignment `95697296-1b0e-40dd-a929-59aacb331b22` from the Tower distributed
+compiler manager, December 2, 2026. The acceptance check is a reduction in
+elapsed time for the entire `execution.spec.mjs` file on host 11, with the
+same two workers, devices, real backends and observable assertions. The
+retained `final.cases` at `5414d9f9185bd84b7f73e0e4a01affa042e5c8c0`
+matches discovery at `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90`.
+Its 17 desktop cases sum to 84.837 s and its 17 Pixel 7 cases to 88.436 s.
+Those times overlap in the original gate.
+
+The Node execution fixture checks typed lowering and guest output. The LLVM
+differential suite runs replacements/loops, factorial, increment and traps.
+The increment fixture also recompiles canonical Foundation. The deployment
+verifier at this base checks execution.tower after reload, increment and
+inference output and lowering, and a separate cached memory.tower execution.
+These cover compiler semantics and some rendered results. The execution
+suite also drives real editor input, measures the viewport, prohibits UI-thread
+Wasm and observes worker identity. Those checks need a browser on each profile.
+
+| Former registration, on both devices | Surviving test and observable assertions |
+| --- | --- |
+| executes replacements and displays typed core instructions | The viewport test opens execution.tower once. The named step checks default auto-execute, filename, finished status, `15\n16\n`, lowered comparison, hidden execution error, editor End key, full-page screenshot, page width and page errors. The same output stays open for all three sizes per device, panel bounds, screenshots and the scrolled inline-error check. |
+| functions compile and execute off the UI thread with matching backends | The idle-worker reuse test first runs functions.tower under the UI-thread Wasm guard and heartbeat. The named step checks all three exact stdout panes, factorial Foundation, pre/post LLVM IR, steps, optimization timing, page errors, editor End key, screenshot and viewport. After restoring the probe, the same three workers must serve memory.tower, share only the intended frontend results, survive incremental typing and return `43\n44\n` in all three panes without reloading Wasm. |
+
+Both former titles are Playwright steps in the report. Thirteen other tests
+per profile retain their own contexts, including the held UI permit and
+obsolete ready reply, manual and automatic cancellation, delayed LLVM load,
+inline traps, persisted auto-execute, syntax-only prewarm and disabled-target
+migration. Discovery changes from 34 to 30 registrations. No test, assertion
+or project timeout changed.
+
+The matched runs use the installed Linux headless shell 159.0.8154.6 (1255),
+locked Playwright 1.65.1 installed with npm ci --offline, and Node 24.22.3.
+The worktree's assigned remote had Pages `9cdf1b716b9e6d0ca683aea7b6ee2140a9428d84`
+and did not have the former runner's Pages commit `2fd4775c`. Exporting the
+available tree and bundling src/app.mjs from the test base with the locked
+esbuild produced the original app and source map byte for byte. SHA-256
+agreed with the retained list for 187/188 files, including every served
+program and worker. The local deployment manifest has the updated app
+hashes and different publication metadata. All 188 files and the lockfile
+were frozen and rechecked for each arm. No hosted requests were needed.
+
+Host 11 was Linux x64 on an Intel Xeon E5-2676 v3, 12 cores / 24 threads,
+cpuset 0–23, cgroup quota 11.52 CPUs and 45,652,901,888 bytes of memory.
+Both host timing locks were acquired; process snapshots accompany each run.
+From playground the command was
+`npm run test:browser -- '/execution\.spec\.mjs$' --workers=2 --reporter=list,json`.
+The leading slash excludes retained-execution.spec.mjs. Each invocation
+started its own loopback server and Playwright processes after hashing
+all local inputs; browser contexts were fresh and the OS file cache warm.
+The first timing attempt exited 127 before npm started because /usr/bin/time
+was absent. The four measured runs used the same local GNU time binary.
+
+| Run order | Spec | Passes | Wall s | User s | System s | Max process RSS KiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | Original | 34 | 152.49 | 269.40 | 66.01 | 455744 |
+| 2 | Shared setup | 30 | 138.79 | 246.04 | 58.83 | 454884 |
+| 3 | Original | 34 | 154.39 | 272.48 | 67.62 | 454444 |
+| 4 | Shared setup | 30 | 139.80 | 249.59 | 59.43 | 455256 |
+
+Both pairs improved (13.70 and 14.59 s), averaging 14.15 s or 9.2% of the
+focused suite. Across the affected registrations, summed case-seconds fell
+from 71.339 to 48.795 and from 74.109 to 47.312. All four reports had zero
+skips, retries and unexpected failures. The 30 surviving test/device IDs
+matched the prior receipt; each of the other four occurred as a successful
+named step. Replacing only the local manifest's provenance with the retained
+provenance also reproduced the reference manifest SHA-256 exactly.
+GNU time reports largest process RSS. No aggregate browser heap or Tower
+allocator instrumentation ran. The change only affects Playwright setup;
+the measurements cover the selected suite, with no native code to sanitize.
+
+As a negative control, the two moved steps expected 17 instead of 16 in
+the second Graph stdout line and 722 instead of 721 in the second Fast
+stdout line respectively. The other factorial panes kept their real
+expectations. On both profiles each failure named its step, locator,
+expected and actual value. The ordinary runner exited 1 with four failed
+cases. The report reader initially missed the values split by ANSI diff
+colors; stripping the colors verified all four saved errors. After restoring
+the measured spec its digest matched both passing candidate arms. Raw logs,
+per-case JSON, discovery, fixture hashes and failure traces are in the
+assignment evidence packet.

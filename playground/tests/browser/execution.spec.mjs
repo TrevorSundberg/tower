@@ -15,23 +15,6 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/'); await expect(page.locator('#status')).toContainText('Complete');
 });
 
-test('executes replacements and displays typed core instructions', async ({ page }, info) => {
-  const errors = []; page.on('pageerror', error => errors.push(error.message));
-  await expect(page.locator('#auto-execute')).toBeChecked();
-  await selectDocument(page, 'execution.tower');
-  await expect(page.locator('#filename')).toHaveText('execution.tower');
-  await expect(page.locator('#execution-status')).toContainText('Finished');
-  await expect(page.locator('#execution-output')).toHaveText('15\n16\n');
-  await expect.poll(()=>outputText(page,'core-instructions')).toContain(' < 5;');
-  await expect(page.locator('#execution-error')).toBeHidden();
-  // Show executable source near the bottom, not just the editable core grammar.
-  const editor = page.getByRole('textbox', { name: 'Tower source' });
-  await editor.click(); await editor.press('ControlOrMeta+End');
-  await page.screenshot({ path: `../build/playground-execution-${info.project.name}.png`, fullPage: true });
-  expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
-  expect(errors).toEqual([]);
-});
-
 test('initializer inference shows explicit checked types and clear dependency errors', async ({page},info) => {
   await selectDocument(page, 'inference.tower');
   await expect(page.locator('#execution-status')).toHaveText('Finished \u00b7 backends match',{timeout:30000});
@@ -226,8 +209,22 @@ test('auto execution can be disabled, persisted and enabled again', async ({ pag
 });
 
 test('workspace fits the viewport with output, instructions and errors', async ({ page }, info) => {
-  await selectDocument(page, 'execution.tower');
-  await expect(page.locator('#execution-output')).toHaveText('15\n16\n');
+  await test.step('executes replacements and displays typed core instructions', async () => {
+    const errors = []; page.on('pageerror', error => errors.push(error.message));
+    await expect(page.locator('#auto-execute')).toBeChecked();
+    await selectDocument(page, 'execution.tower');
+    await expect(page.locator('#filename')).toHaveText('execution.tower');
+    await expect(page.locator('#execution-status')).toContainText('Finished');
+    await expect(page.locator('#execution-output')).toHaveText('15\n16\n');
+    await expect.poll(()=>outputText(page,'core-instructions')).toContain(' < 5;');
+    await expect(page.locator('#execution-error')).toBeHidden();
+    // Show executable source near the bottom, not just the editable core grammar.
+    const editor = page.getByRole('textbox', { name: 'Tower source' });
+    await editor.click(); await editor.press('ControlOrMeta+End');
+    await page.screenshot({ path: `../build/playground-execution-${info.project.name}.png`, fullPage: true });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+    expect(errors).toEqual([]);
+  });
   const sizes = info.project.name === 'mobile' ? [[393,851],[360,640],[320,568]] : [[1440,900],[1280,720],[1024,600]];
   for (const [width, height] of sizes) {
     await page.setViewportSize({ width, height });
@@ -257,37 +254,40 @@ test('workspace fits the viewport with output, instructions and errors', async (
   await expectWorkspaceViewport(page);
 });
 
-test('functions compile and execute off the UI thread with matching backends', async ({ page, request }, info) => {
+test('projects and edits reuse idle execution workers with replaced environments', async ({ page, request }, info) => {
   test.skip(!(await (await request.get('/capabilities.json')).json()).llvm);
-  const errors = []; page.on('pageerror', error => errors.push(error.message));
-  // Any accidental compilation/instantiation on the UI thread fails this test.
-  await page.evaluate(() => {
-    WebAssembly.compile = WebAssembly.instantiate = () => { throw new Error('WASM ran on the UI thread'); };
-    window.__ticks = 0; setInterval(() => ++window.__ticks, 10);
+  await test.step('functions compile and execute off the UI thread with matching backends', async () => {
+    const errors = []; page.on('pageerror', error => errors.push(error.message));
+    // Any accidental compilation/instantiation on the UI thread fails this test.
+    const stopProbe = await page.evaluateHandle(() => {
+      const {compile, instantiate} = WebAssembly;
+      WebAssembly.compile = WebAssembly.instantiate = () => { throw new Error('WASM ran on the UI thread'); };
+      let ticks = 0;
+      const timer = setInterval(() => ++ticks, 10);
+      return () => {
+        clearInterval(timer);
+        Object.assign(WebAssembly, {compile, instantiate});
+        return ticks;
+      };
+    });
+    await selectDocument(page, 'functions.tower');
+    await expect(page.locator('#execution-status')).toHaveText('Finished · backends match', { timeout: 30000 });
+    for (const id of ['execution-output', 'fast-output', 'llvm-output']) {
+      await expect(page.locator('#' + id)).toHaveJSProperty('textContent', '720\n721\n');
+    }
+    await expect.poll(()=>outputText(page,'core-instructions')).toContain('fn factorial(n: i32): i32');
+    await expect.poll(()=>outputText(page,'llvm-before')).toContain('alloca');
+    await expect.poll(()=>outputText(page,'llvm-after')).toContain('define void @tower_main');
+    await expect.poll(()=>outputText(page,'llvm-after')).not.toContain('alloca');
+    await expect(page.locator('#steps')).toContainText('steps');
+    await expect(page.locator('#timings')).toContainText('LLVM optimize');
+    expect(await stopProbe.evaluate(stop => stop())).toBeGreaterThan(5);
+    expect(errors).toEqual([]);
+    await page.locator('#editor').click({ position: { x: 80, y: 20 } });
+    await page.getByRole('textbox', { name: 'Tower source' }).press('ControlOrMeta+End');
+    await page.screenshot({ path: `../build/playground-functions-${info.project.name}.png` });
+    await expectWorkspaceViewport(page);
   });
-  await selectDocument(page, 'functions.tower');
-  await expect(page.locator('#execution-status')).toHaveText('Finished · backends match', { timeout: 30000 });
-  for (const id of ['execution-output', 'fast-output', 'llvm-output']) {
-    await expect(page.locator('#' + id)).toHaveJSProperty('textContent', '720\n721\n');
-  }
-  await expect.poll(()=>outputText(page,'core-instructions')).toContain('fn factorial(n: i32): i32');
-  await expect.poll(()=>outputText(page,'llvm-before')).toContain('alloca');
-  await expect.poll(()=>outputText(page,'llvm-after')).toContain('define void @tower_main');
-  await expect.poll(()=>outputText(page,'llvm-after')).not.toContain('alloca');
-  await expect(page.locator('#steps')).toContainText('steps');
-  await expect(page.locator('#timings')).toContainText('LLVM optimize');
-  expect(await page.evaluate(() => window.__ticks)).toBeGreaterThan(5);
-  expect(errors).toEqual([]);
-  await page.locator('#editor').click({ position: { x: 80, y: 20 } });
-  await page.getByRole('textbox', { name: 'Tower source' }).press('ControlOrMeta+End');
-  await page.screenshot({ path: `../build/playground-functions-${info.project.name}.png` });
-  await expectWorkspaceViewport(page);
-});
-
-test('projects and edits reuse idle execution workers with replaced environments', async ({ page, request }) => {
-  test.skip(!(await (await request.get('/capabilities.json')).json()).llvm);
-  await selectDocument(page, 'functions.tower');
-  await expect(page.locator('#execution-status')).toContainText('backends match');
   const workers = page.workers().filter(worker => worker.url().includes('execution-worker'));
   expect(workers).toHaveLength(3);
   for (const worker of workers) await worker.evaluate(() => {
