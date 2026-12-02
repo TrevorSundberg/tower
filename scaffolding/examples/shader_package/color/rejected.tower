@@ -1,0 +1,23 @@
+import tower;
+import library.graphics.fragment_color;
+
+struct OtherColor { r: f32; g: f32; b: f32; a: f32; }
+
+export fn lookalike(x: u32, y: u32, color: OtherColor*): void {
+    color.r = 0.25;
+    color.g = 0.5;
+    color.b = 0.75;
+    color.a = 1.0;
+    return;
+}
+
+export fn missing_alpha(x: u32, y: u32, color: FragmentColor*): void {
+    color.r = 0.25;
+    color.g = 0.5;
+    color.b = 0.75;
+    if x < y {
+        color.a = 1.0;
+        return;
+    }
+    return;
+}
