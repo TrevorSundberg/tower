@@ -1,0 +1,14 @@
+import tower;
+import tests.webgpu.mixed_group as mixed;
+import library.graphics.gpu;
+
+// Use the pinned mixed guest's pipeline request, frame and presentation.
+// A checked constant fragment needs no texture, sampler or uniform group.
+export fn draw_unbound(): void {
+    var pass = gpu_begin_render(mixed.frame, 16711935);
+    gpu_set_render_pipeline(pass, mixed.slot.active);
+    gpu_draw(pass, 3, 1, 0, 0);
+    gpu_end_render(pass);
+    gpu_present(mixed.frame);
+    mixed.frame = null;
+}

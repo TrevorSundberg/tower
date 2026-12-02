@@ -1,0 +1,43 @@
+import tower;
+import library.graphics.fragment_color;
+
+// Stock sampled pixel (1,1) measured in rgba32float. Broadcast all four
+// lanes so the eight coordinates exercise the same input word.
+export fn constant(x: u32, y: u32, color: FragmentColor*): void {
+    color.r = 0.28235295;
+    color.g = 0.1254902;
+    color.b = 0.34901962;
+    color.a = 1.0;
+    return;
+}
+
+// Linear f32 controls for the 159/160 storage transition, repeated by row.
+// Decimal inputs are verified from the float texture before comparison.
+export fn boundary(x: u32, y: u32, color: FragmentColor*): void {
+    if x < 1 {
+        color.r = 0.3467040658;
+        color.g = 0.3486307859;
+        color.b = 0.3488720655;
+        color.a = 1.0;
+        return;
+    }
+    if x < 2 {
+        color.r = 0.3489686251;
+        color.g = 0.34901962;
+        color.b = 0.3490651846;
+        color.a = 1.0;
+        return;
+    }
+    if x < 3 {
+        color.r = 0.3491134644;
+        color.g = 0.3491134942;
+        color.b = 0.3491617441;
+        color.a = 1.0;
+        return;
+    }
+    color.r = 0.3495965004;
+    color.g = 0.3515326083;
+    color.b = 1.0;
+    color.a = 1.0;
+    return;
+}

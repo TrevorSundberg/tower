@@ -1,0 +1,20 @@
+import tower;
+import examples.shader_package.color_reference as color;
+
+export fn summed_blue(): u32 {
+    var texel: f32 = 52.0;
+    var bias: f32 = 37.0;
+    var denominator: f32 = 255.0;
+    return bits(u32, texel / denominator + bias / denominator);
+}
+
+export fn packet_blue(): u32 {
+    var blue: f32 = 89.0;
+    var denominator: f32 = 255.0;
+    return bits(u32, blue / denominator);
+}
+
+// Keep the ideal reference tied to the measured linear word of each lane.
+export fn ideal_byte(word: u32, srgb: bool): u32 {
+    return color.channel(convert(f64, bits(f32, word)), srgb);
+}
