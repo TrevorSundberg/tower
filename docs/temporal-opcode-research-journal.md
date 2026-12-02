@@ -180831,3 +180831,101 @@ build adapts PR 15's Tower receipt verifier and byte embedding step for
 these interfaces. The Wasm caller borrows the two generated spans for
 device module creation. A raw foreign integer fragment still exercises
 device rejection. Resource-group work belongs to separate topics.
+
+**Qualification at source `98e99eb80248ad5c99e88ca92bf2dbe43024a0d7`.**
+The unchanged fullscreen vertex, authored fragment and independent reference
+have SHA-256 `c4e715d758fcff0542714191adba9d03c74f742553f02f2b99dd3f251ef0ae0f`,
+`e16d3bde92fe4bd2d8969b9aa91d4f474da3abd186beb61655ede5f40a0dc0ae`
+and `93b20fdbf8bdb7148379a2e4cdab85c5b54d155447e761a82b506003dfde409c`.
+The documented Linux build used bootstrap `022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`,
+LLVM 19, four build lanes and the existing Linux SDK. The clean development
+driver SHA-256 was `a3fc9e3ffb72a9beb246091822ca0fb419015f0136c6a40c748e08123a00d1ee`.
+The sample built with one job. Its 9,516-byte restored guest hash was
+`1c329d47a31e0969e89beaa2f9e0dcbfe1f566529e8f948bae85b2bb5a41e3fd`.
+The final run also used PR 21's original reference Wasm
+`600ae7d3a8dc3ff02ebd261d51b09ba6ac35b6f4825ffd25459096d321b5f221`.
+[Build and observer commands](../scaffolding/examples/shader_package/README.md#srgb-color-attachments-on-a-browser-canvas)
+
+Chromium 159.0.8154.6 selected discrete nonfallback NVIDIA RTX 4070 Ti,
+vendor 10de, device 2782, WebGPU Vulkan driver 595.99.02. On each page
+the observer captured the two guest byte spans, device module text, two
+draws with the same accepted pipeline, two submissions, three queue
+completions, two mapped textures and both opaque canvas screenshots. Dawn
+rejected the raw Uint replacement for the Float target. The two rows were
+identical in every capture.
+
+| Attachment | Original and restored left / right bytes | Edited left / right bytes |
+| --- | --- | --- |
+| Linear RGBA | `40ef1460 / 0130209f` | `40ef3060 / 0130209f` |
+| sRGB RGBA | `89f84f60 / 0a78639f` | `89f87860 / 0a78639f` |
+| sRGB BGRA | `4ff88960 / 63780a9f` | `78f88960 / 63780a9f` |
+
+Both original and restored PNGs for each format compared byte-for-byte
+with PR 21. The edited reference used left blue 3/16 in a private copy.
+Every screenshot had logical RGBA channel order and alpha 255. Changing
+the single source literal rebuilt the fragment, both receipts, its generated
+span and the guest. The vertex remained clean. Every shader product, both
+manifests per target and the guest reproduced after restoration. An early
+trial crossed an indentation edit in an imported library and six Wasm
+bytes differed. Repeating with frozen sources gave exact equality.
+Touching only the selected Wasm runtime relinked both guests once.
+Touching the host runtime rebuilt the embedder and its dependents once.
+The next Make was clean in each case.
+
+`spirv-val --target-env vulkan1.1` accepted both stages in all three
+builds. Disassembly shows FragCoord, unsigned coordinate comparison, two
+four-f32 constructs, a vector phi and one location-zero store. The vertex
+and original/edited fragment SPIR-V SHA-256 values were respectively
+`3fd5358ae13c61e808ed6364680f541c9bd772683e9a4f004ffd0c481509cec7`,
+`9f5f3a9205b78ef72653c8b6df0fdc0b20c2cdca90147b0d8b65506358de688a`
+and `fe2d1dca1921a7f1ccbff07c4345e24c27a4cc9331248e466e0f92c81660c95d`.
+The raw Vulkan modules received static validation. Device pixels here
+qualify the WebGPU browser path.
+
+The CPU fixture and eight package tests passed. Both targets rejected a
+lookalike output record and a missing false-arm alpha, preserving the prior
+artifact and receipt. PR 15's three smooth WGSL files and manifests matched
+exactly. The legacy packed fragment reproduced the bootstrap SPIR-V bytes,
+including the opaque mask. The existing XY harness passed the nine
+signature, four control and missing-return rejections. Building that harness
+first exposed a duplicate main and then missing allocator symbols. Its
+documented library-object link with guest-host-library.o passed. Four
+Playground Node regression cases passed.
+
+At `--jobs 4`, ASan and TSan Linux driver runs reproduced both fragment
+products. The maps identify runtime-allocate.o and tower_work_host.o.
+Disassembly of compute_statement contains the corresponding sanitizer
+calls. TSan encountered 28 address-mapping startup refusals and one exit
+139 without diagnostic before the successful trials. Tower's instrumenter
+provides address and thread modes. Browser execution and source-level
+undefined-behavior checks lack this instrumentation.
+
+**Cost on host 12.** One Ryzen 5 5600X (6 cores, 12 threads), 11.52-CPU
+quota, one browser, one guest and one device at a time under the host
+timing lock. An excluded warmup preceded four alternating pairs with
+identical observer and pixel assertions. Median parent / candidate time
+from color_begin through the second mapping was 19.90 / 20.40 ms for
+linear RGBA, 11.70 / 11.90 ms for sRGB RGBA and 16.45 / 16.45 ms for
+sRGB BGRA. Whole three-format observer wall was 1.545 / 1.565 s,
+reported user plus system CPU 0.723 / 0.742 s, and sampled process-tree
+peak RSS 728.1 / 735.7 MiB. RSS includes shared mappings multiple times.
+Guest memory stayed at 4,259,840 bytes. These small samples include
+pipeline creation, observation and mapping. GPU-only time, allocation
+counts and application-scale performance remain unmeasured.
+
+The same executor compared a clean PR 21 driver (`d7798f01b45d6f32cd1f107234ea8750a7837ffc0988fc3b995d6c5cc90e356e`)
+with the clean source driver, using the retained PR 15 selector, frozen
+sources, explicit WebIDL target and exact product/receipt comparisons.
+After one warmup, four alternating pairs gave the following medians.
+
+| Selected stage and jobs | Parent / candidate wall ms | Parent / candidate CPU ms | Parent / candidate sampled peak RSS MiB |
+| --- | --- | --- | --- |
+| Smooth fragment, 1 | 340 / 343.5 | 340 / 343.5 | 74.2 / 74.5 |
+| Smooth fragment, 4 | 363.5 / 364.5 | 375 / 375.5 | 79.5 / 80.0 |
+| Vertex, 1 | 341.5 / 340.5 | 341.5 / 340.0 | 74.2 / 74.3 |
+| Vertex, 4 | 363.5 / 361.5 | 375.5 / 372.5 | 79.4 / 79.1 |
+
+Single-job builds finished sooner on these small selections. The evidence
+packet contains the command lines, individual samples, negative controls,
+module bytes, captures, disassemblies and Linux driver identity. The
+assignment PR stacks only on PR 21 and uses Jenkins-gated rebase publication.
