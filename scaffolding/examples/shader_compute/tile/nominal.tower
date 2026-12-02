@@ -1,0 +1,8 @@
+import tower;
+import library.graphics.workgroup_tile;
+
+struct OtherTile { words: u32[64]; }
+export fn exchange(word: u32, lane: u32, tile: OtherTile*): u32 {
+    tile.words[lane] = word;
+    return tile.words[lane ^ 32];
+}

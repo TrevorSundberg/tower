@@ -25,6 +25,7 @@ const providerEntries = new Set([
   'examples/shader_package/perspective_entry.tower',
   'examples/shader_package/flat_browser.tower',
   'examples/shader_compute/grid/webidl_entry.tower',
+  'examples/shader_compute/tile/webidl_entry.tower',
 ]);
 const check = selectedCases('module_path_names_cases', {
   path_count: () => paths.length,

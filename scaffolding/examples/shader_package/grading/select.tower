@@ -1,0 +1,5 @@
+import tower;
+import examples.shader_package.grading.grading as pass;
+
+export fn selected_fragment(): decltype(pass.grade) { return pass.grade; }
+export fn selected_edit(): decltype(pass.edited) { return pass.edited; }

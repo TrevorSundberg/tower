@@ -1,0 +1,20 @@
+import tower;
+import .grid.packet;
+import reference;
+
+extern fn write(fd: i32, bytes: u8*, size: usize): i64;
+extern fn strcmp(a: u8*, b: u8*): i32;
+export fn main(argc: i32, argv: u8**): i32 {
+    var result: GridPacket;
+    if argc == 1 {
+        exchange_reference(&result);
+    } else {
+        if argc != 2 { return 2; }
+        if strcmp(argv[1], "adjacent") == 0 { exchange_adjacent_reference(&result); }
+        else {
+            if strcmp(argv[1], "input") != 0 { return 2; }
+            grid_packet(&result, false);
+        }
+    }
+    return write(1, bits(u8*, &result), sizeof(GridPacket)) == convert(i64, sizeof(GridPacket)) ? 0 : 1;
+}
