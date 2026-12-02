@@ -25,7 +25,13 @@ function integer(value) {
   return n;
 }
 
-const formats = [null, 'rgba8unorm'];
+// The frame owns its render texture across async pipeline creation. At
+// presentation copy its stored bytes to a canvas with the same channel order.
+const formats = [null,
+  {target:'rgba8unorm', canvas:'rgba8unorm'},
+  {target:'rgba8unorm-srgb', canvas:'rgba8unorm'},
+  {target:'bgra8unorm-srgb', canvas:'bgra8unorm'},
+];
 const vertexFormats = [null, 'sint16x2', 'uint32', 'float32'];
 const topologies = [null, 'triangle-list'];
 function translate(table, index) {
@@ -49,7 +55,7 @@ export async function openGraphics(compiledShaders) {
   const shaders = new Map(), requests = new Map(), pipelines = new Map(), pending = new Set();
   let objects = new Map();
   const stageVaryings = new WeakMap(), moduleChecks = new WeakMap();
-  const pendingReads = [], buffers = [];
+  const pendingReads = [], resources = [];
   const newFrame = () => ({reads:new Map(), count:0});
   let current = newFrame(), presented;
   const queue = device.queue;
@@ -84,7 +90,7 @@ export async function openGraphics(compiledShaders) {
   device.pushErrorScope('validation');
   function renderDescriptor(ctx,layout,vs,ve,fs,fe,format,topology,ptr,count) {
     const vertex = {module:vs,entryPoint:string(ctx,ve),buffers:[]};
-    const fragment = {module:fs,entryPoint:string(ctx,fe),targets:[{format:translate(formats,format)}]};
+    const fragment = {module:fs,entryPoint:string(ctx,fe),targets:[{format:translate(formats,format).target}]};
     const output = stageVaryings.get(vertex.module)?.get(vertex.entryPoint);
     const input = stageVaryings.get(fragment.module)?.get(fragment.entryPoint);
     if (input !== undefined && output !== undefined && input !== 'none' && input !== output)
@@ -141,7 +147,7 @@ export async function openGraphics(compiledShaders) {
     browser_surface:raw((id,width,height,format,usage) => {
       canvas = new OffscreenCanvas(width,height);
       const context = canvas.getContext('webgpu');
-      context.configure({device:get(id), format:translate(formats,format), usage, alphaMode:'opaque'});
+      context.configure({device:get(id), format:translate(formats,format).canvas, usage, alphaMode:'opaque'});
       return handle(context.getCurrentTexture());
     }),
     browser_capture:raw(() => {
@@ -155,17 +161,17 @@ export async function openGraphics(compiledShaders) {
       if (current.pipelines) {
         // Expire guest handles now. Retain submitted generations and their
         // frame resources until this specific submission has finished.
-        const frameObjects = objects, frame = current, owned = buffers.splice(0);
+        const frameObjects = objects, frame = current, owned = resources.splice(0);
         objects = new Map();
         const retire = () => {
-          for (const buffer of owned) if (!frame.reads.has(buffer)) buffer.destroy();
+          for (const resource of owned) if (!frame.reads.has(resource)) resource.destroy();
           frame.pipelines.clear();
           frameObjects.clear();
         };
         track(queue.onSubmittedWorkDone().finally(retire));
       } else {
-        for (const buffer of buffers) if (!current.reads.has(buffer)) buffer.destroy();
-        buffers.length = 0;
+        for (const resource of resources) if (!current.reads.has(resource)) resource.destroy();
+        resources.length = 0;
         objects.clear();
       }
       current = newFrame();
@@ -173,12 +179,25 @@ export async function openGraphics(compiledShaders) {
       objects.set(deviceId,device);
     }),
     webgpu_device_texture:raw((id,width,height,format,usage) => handle(get(id).createTexture({
-      size:{width,height},format:translate(formats,format),usage}))),
+      size:{width,height},format:translate(formats,format).target,usage}))),
+    webgpu_device_texture_3d:raw((id,width,height,depth,format,usage) => {
+      const texture = get(id).createTexture({dimension:'3d',size:{width,height,depthOrArrayLayers:depth},
+        format:translate(formats,format).target,usage});
+      resources.push(texture);
+      return handle(texture);
+    }),
+    webgpu_queue_write_texture_3d(ctx,id,texture,ptr,size,bytesPerRow,rowsPerImage,width,height,depth) {
+      get(id).writeTexture({texture:get(texture)},bytes(ctx,ptr,integer(size)),{bytesPerRow,rowsPerImage},
+        {width,height,depthOrArrayLayers:depth});
+    },
+    webgpu_device_nearest_sampler:raw((id,addressU) => handle(get(id).createSampler({
+      addressModeU:translate(['clamp-to-edge','repeat','mirror-repeat'],addressU)
+    }))),
     webgpu_texture_view:raw(id => handle(get(id).createView())),
     webgpu_device_encoder:raw(id => handle(get(id).createCommandEncoder())),
     webgpu_device_buffer:raw((id,usage,size,mapped) => {
       const buffer = get(id).createBuffer({size:integer(size),usage,mappedAtCreation:!!mapped});
-      buffers.push(buffer);
+      resources.push(buffer);
       return handle(buffer);
     }),
     webgpu_buffer_write_mapped(ctx,id,source,size) { new Uint8Array(get(id).getMappedRange()).set(bytes(ctx,source,integer(size))); },
@@ -240,6 +259,17 @@ export async function openGraphics(compiledShaders) {
     },
     webgpu_release_request:raw(id => { requests.delete(Number(id)); }),
     webgpu_release_pipeline:raw(id => { pipelines.delete(Number(id)); }),
+    webgpu_device_texture_2d(ctx,id,width,height,format,usage) {
+      const texture = get(id).createTexture({size:{width,height},format:string(ctx,format),usage});
+      resources.push(texture);
+      return handle(texture);
+    },
+    webgpu_device_view_group:raw((id,layout,binding,view) => handle(get(id).createBindGroup({
+      layout:get(layout),entries:[{binding,resource:get(view)}]}))),
+    webgpu_copy_buffer_to_texture:raw((encoder,buffer,bytesPerRow,texture,x,y,width,height) =>
+      get(encoder).copyBufferToTexture({buffer:get(buffer),bytesPerRow},{texture:get(texture),origin:{x,y}},{width,height})),
+    webgpu_copy_texture_to_buffer:raw((encoder,texture,x,y,buffer,bytesPerRow,width,height) =>
+      get(encoder).copyTextureToBuffer({texture:get(texture),origin:{x,y}},{buffer:get(buffer),bytesPerRow},{width,height})),
     webgpu_encoder_copy_buffer:raw((id,src,from,dst,to,size) => get(id).copyBufferToBuffer(get(src),integer(from),get(dst),integer(to),integer(size))),
     webgpu_encoder_copy_texture:raw((id,src,dst,width,height) => get(id).copyTextureToTexture({texture:get(src)},{texture:get(dst)},{width,height})),
     webgpu_encoder_render:raw((id,view,load,store,rgb) => handle(get(id).beginRenderPass({colorAttachments:[{view:get(view),
@@ -254,6 +284,28 @@ export async function openGraphics(compiledShaders) {
     }), webgpu_compute_pipeline:pipeline,
     webgpu_render_layout:raw((id,index) => handle((pipelines.get(Number(id)) ?? get(id)).getBindGroupLayout(index))),
     webgpu_compute_layout:layout,
+    webgpu_device_group_entries(ctx,id,layout,ptr,count) {
+      // BrowserGroupEntry has two u64s, three guest pointers and a u32 binding.
+      // Both guest ABIs align the complete row to eight bytes.
+      const width = ctx.pointerBytes ?? 4;
+      const stride = width === 8 ? 48 : 32;
+      const entries = [];
+      if (integer(count)) {
+        const source = bytes(ctx,ptr,integer(count)*stride);
+        const data = new DataView(source.buffer,source.byteOffset,source.byteLength);
+        const pointer = offset => width === 8 ? data.getBigUint64(offset,true) : data.getUint32(offset,true);
+        for (let i = 0; i < source.length; i += stride) {
+          const buffer = pointer(i+16), view = pointer(i+16+width), sampler = pointer(i+16+2*width);
+          if (Number(!!buffer)+Number(!!view)+Number(!!sampler) !== 1)
+            throw Error('A WebGPU bind group entry requires exactly one resource');
+          const binding = data.getUint32(i+16+3*width,true);
+          const resource = buffer ? {buffer:get(buffer),offset:integer(data.getBigUint64(i,true)),
+            size:integer(data.getBigUint64(i+8,true))} : get(view || sampler);
+          entries.push({binding,resource});
+        }
+      }
+      return handle(get(id).createBindGroup({layout:get(layout),entries}));
+    },
     webgpu_device_group:bind, webgpu_render_group:group, webgpu_compute_group:group,
     webgpu_render_vertex_buffer:raw((pass,slot,buffer) => get(pass).setVertexBuffer(slot,get(buffer))),
     webgpu_render_viewport:raw((pass,x,y,width,height,minDepth,maxDepth) => get(pass).setViewport(x,y,width,height,minDepth,maxDepth)),
@@ -309,7 +361,7 @@ export async function openGraphics(compiledShaders) {
     } finally {
       bitmap?.close();
       for (const frame of pendingReads) for (const buffer of frame.reads.keys()) buffer.destroy();
-      for (const buffer of buffers) buffer.destroy();
+      for (const resource of resources) resource.destroy();
       requests.clear();
       pipelines.clear();
       device.destroy();
