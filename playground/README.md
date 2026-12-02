@@ -1021,8 +1021,9 @@ and recording limits](../scaffolding/examples/editable_program/README.md).
 ## Checks
 
 The full Linux build runs the eight decimal CTest registrations using its
-existing driver build and the locked TextMate suite with the Node executable on
-`PATH`. Set `TOWER_EDITOR_NODE_BIN` to select a particular Node installation.
+existing driver build and the locked TextMate suite using Node 22. Jenkins sets
+`TOWER_EDITOR_NODE_BIN` to the Node 22 bin directory so other stages can use
+their usual Node installation.
 Both checks and the hosted linker matrix run after the timed core gate.
 
 The x64 linker check needs Clang/LLD 19 and the AArch64 GNU cross sysroot
