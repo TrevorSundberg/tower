@@ -181070,3 +181070,36 @@ device evidence used a private WGSL textureLoad fragment. Rendering still
 needs target-selected output for this operation from ordinary Tower source,
 and a two-group device run with alternating history views. The caller-owned
 HDR LUT borrow remains separate from frame-owned texture retirement.
+
+### Draw history ownership across TAA, presentation and resize
+
+Draw's report `79c84661-ead5-4c46-b512-4cd1fff91d9a` identifies the same
+resource sequence in the ordinary and compact renderers at Draw `373fe492`.
+In group 1, TAA samples the previous 2D history at binding 196 and writes
+the other history at binding 4 through a write-only `rgba16float` storage
+layout. The immediately following presentation pass binds that exact output
+view at binding 4 through its own read-only storage layout. Both passes
+use one command encoder and one queue submission. Parity flips after
+completion. On the next frame the two histories exchange roles.
+
+Draw owns the device, both textures and their views. A submitted frame's
+Tower handles can expire while those objects stay live. Resizing from
+1920×1080 to 913×547 keeps the device and replaces both histories. Rebuild
+cached groups and render bundles that reference either old view. Keep old
+resources live for submissions that still reference them.
+
+* Existing qualification `c6261671-62b0-4422-aac9-a036e427735f` owns the
+  two-group device check on Tower `afbe152d2936ba7190e0832adf3a4db90ed6fa58`.
+  Capture both frames' sampled, writable and presented view identities,
+  their layouts, submission and completion, and the pixels for both parities.
+  Distinguishable histories make a stale or swapped view observable.
+* Existing qualification `132d391f-0b13-4d30-ae1c-1c0eb6c89234` owns
+  borrowing from the caller's device. Check that retirement of a frame
+  preserves the caller's histories. At resize, verify that the new groups
+  and bundles use the replacement views on the same device and that the
+  previous submission can complete safely. Draw owns full-island validation.
+
+Draw reports source-level parity and resize checks in both layouts and three
+passing Node handle tests on Tower `afbe152d`. The combined on-device
+pixels and lifetimes above await the worker receipts. This entry records
+the acceptance criteria and changes no executable code.
