@@ -194219,3 +194219,98 @@ The [macOS producer](../playground/scripts/package-macos.sh) fetches a missing p
 Rendering ran the repaired recipe from three independent `git clone --no-tags --single-branch --depth=1 file://…` checkouts at `51ea965a`. Neither the tools nor the display commit existed in any parent initially. Each variant reached its first package download, where the checkout probe stopped. The application tree matched `c8ca3ad8ac3c7f228af52f61a01767d7268cb36f` and the tool tree matched `bf56a37f25a4ccd527a0bdf371eabd2f4d95af84` in all three variants. Display also checked out `b63a32f896a3dd8b9c00e6bf05b3751554fb891a` with tree `cf837c94818ffa497a9cad92af9066bf4af4f0e5`. All seven checkouts had a detached HEAD, a one-commit history, the requested index tree and a clean working tree. A missing SHA failed before stage creation. A full-repository control used its shared object database and selected both requested commits.
 
 For an end-to-end replay, use a fresh shallow clone whose checkout includes this repair and run `bash playground/scripts/check-platform-handoffs.sh window bound-vertex display`. Rendering assigned the complete Linux archive and per-file manifest checks to job `7175376b-2755-51f3-9254-24ecc6323c13`. The checkout probe covers Git selection only. The President's preserved Windows tooling and Metal receipts apply to their original preflight.
+
+### Device replay of the five landed WebGPU resource PRs on host 10
+
+Tower rendering assigned `f424c444-949e-4c0b-86a1-7ffefed1e3e1` to
+qualify PRs 23, 46, 49, 53 and 81. At published main
+`904b84a244e3e31d599d59a37b05c2af0e93c208`, all five fetched PR heads passed
+`git merge-base --is-ancestor`. The provider had since gained bounded shader
+imports, caller recording and per-submit completion. Replaying the old trees
+would overwrite those changes. This delivery adds device evidence to the journal.
+
+| PR | Original head | Integration on published main | Path and behavior verified |
+| --- | --- | --- | --- |
+| 23 | `0811556cc50d063b5a80d04efbdf19fdfd975b97` | `cc9b4ca84b3ebbfc1bf4a11ee7af8d9b683f0a50` reached main through `0edbbb285e83ef43fb0e8e7434fa683e0d33ee7e` | In `playground/src/graphics-imports.mjs`, the resident pipeline supplies the layout. The typed entry array binds the uniform, 3D view and sampler at 30, 298 and 806. The original single-buffer entry still works. The 2D and 3D texture constructors each select the requested target format. |
+| 46 | `e1d522c5fc9b5adfcc8102cd92dccad4809e4d36` | `e3fc2fb20672225526e14dcc201961c9af3e2f2e` on the publication line through `56a09e297d7470a7a62fa8b07d2304bb1dce50a1` | In `scaffolding/tests/webgpu/mixed_group.tower`, the standalone draw still honors the attachment selector after factoring out the shared pipeline request and volume group. The mixed fragment, independent packet, transfer function and observer match the original head byte for byte. |
+| 49 | `3d8709ff410a0af05b0760b75f96f6a727dccf78` | `6e691c11ccbb67312978271335f3412ca6c6e28a` through `452db09e0328e0196b5d9c7d79a6e7797f3d7968` | `resident_groups.tower` and its WGSL match the PR. Group 0 and the group 1 read-only history at binding 4 are set on the same pass. The provider retires frame-owned textures after completion or on abandonment. |
+| 53 | `52b93cf85e528bacc8ba87f0e20659b79c623f38` | `0edbbb285e83ef43fb0e8e7434fa683e0d33ee7e` | `borrowed_hdr.tower` matches the PR. The shared-device path scopes handles to their session, preserves caller error scopes, drains the queue and leaves caller resources usable. |
+| 81 | `0c4a1bc73c8e891090d1ec366374615c943e9d80` | `6e691c11ccbb67312978271335f3412ca6c6e28a` through `452db09e0328e0196b5d9c7d79a6e7797f3d7968` | The producer and presentation WGSL match the PR. The current `borrowed_history.tower` also accepts bounded frame parameters and a memory-supplied stage. The original two-argument observer exercised parity, resize and retirement of caller-owned histories. |
+
+**Build and host controls.** On Debian 12 x64, all 100 entries in
+`bootstrap/linux-x64/SHA256SUMS` verified. The checked-in towerc SHA-256 was
+`022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`.
+The following command built each of `mixed_group`, `mixed_color_reference`,
+`resident_groups`, `borrowed_hdr` and `borrowed_history` with LLVM 19.1.7.
+A second build on `0aa889b5fe41a90ffeaf7a63e1cbfe7d07d072bc` added the IR
+options below. All five Wasm files matched the device inputs, and LLVM
+verified both IR outputs for every guest. The intervening commit changed the
+macOS producer and its journal entry.
+
+```sh
+bootstrap/linux-x64/towerc "scaffolding/tests/webgpu/$guest.tower" --jobs 1 \
+  --foundation scaffolding/foundation.tower --target wasm32-unknown-unknown \
+  --raw-ir "$out/$guest.ll" --optimized-ir "$out/$guest.opt.ll" -o "$out/$guest.wasm"
+opt -passes=verify -disable-output "$out/$guest.ll"
+opt -passes=verify -disable-output "$out/$guest.opt.ll"
+node --test playground/tests/{webgpu-resident-handles,webgpu-active-pass,shader-grid}.test.mjs
+```
+
+Node 24.22.3 passed all eight tests, including four- and eight-byte pointers,
+old and mixed binding entries, range errors, bounded shader copies, expired
+handles and cancellation with a pending submit. The graphics host SHA-256 was
+`89d371b4085690a2339e4f06b66a0b7a1698d7d98b1d6964f7581400de480602`.
+
+**Hardware observations.** Chromium 159.0.8154.6 used the nonfallback
+NVIDIA GeForce RTX 4060 Ti, PCI device 0x2803, Vulkan driver 595.91.07.
+The replay used the repository's observer flags, headless Ozone, native
+Vulkan and the NVIDIA ICD. Raw frames, trace JSON, input and output hashes
+and commands accompany the assignment evidence.
+
+- For 23/46, the documented `observe_mixed_group.mjs` invocation matched all
+  64 linear mapped bytes and 64 canvas bytes. Three missing-sampler controls
+  returned zeroed 32-byte mappings. Both positive sRGB cases matched 62/64
+  mapped and 62/64 visible bytes. The mismatch on each frame was blue at
+  (1,1), expected 159 and observed 160, raw offset 22 in RGBA or 20 in BGRA
+  and visible offset 22 in both. The observer checked the delayed completion
+  and rejected replacement, then returned 1 for the ideal-byte comparison.
+  [PR 75's independent attachment control](../scaffolding/tests/webgpu/srgb_attachment.md)
+  at `74c5be6588658050ed386680b67ef17a7db2c665` measured the correct
+  linear blue word `3eb2b2b3` and the same byte through direct WebGPU.
+- For 49, `checkResidentGroups('/groups.wasm')` matched all 32 pixels in four
+  canvas captures and in the active rows of four 256-byte-pitch mappings.
+  Its held completion, abandonment and wrong-format binding assertions passed.
+- For 53, the original observer and page came from the verified assignment
+  packet with SHA-256 `0a70dad3237427c053926bd04ab3092c3a9c652ad3f9492908fa23075fc9b125`.
+  Serving the rebuilt HDR guest and current bridge, running
+  `node proof/observe.mjs native hdr` with the two loopback ports adjusted,
+  and applying `jq -e -f proof/hdr-check.jq proof/native.json` returned
+  `true`. All 64 bytes from four draws matched the Tower oracle. The caller
+  performed the fourth draw after session finish and cancellation. Five
+  completion notifications, the expired handle and both caller error scopes
+  passed the original receiver assertions.
+- For 81, `checkBorrowedHistory('/history.wasm','/lut.bin')` used the 262144
+  bytes at `./site/lut.bin` in the published raw-history evidence archive.
+  The input and the captured GPU upload both hashed to
+  `614c7033034d8832e88022b6f9041adaf03aa6d15a2947b85101fc5d7c6f26b3`.
+  Eight frames covered both parities and filters at 2×2 and 5×3. All 76
+  mapped and captured pixels matched. Each producer and consumer shared
+  an encoder. The check held completion before releasing each frame, read
+  the caller's two histories after finish and rejected the expired handle
+  after resize. Padding and tail guards passed.
+
+The initial mixed launch selected SwiftShader and failed during completion.
+It contributes no hardware result. A separate Vulkan inventory command
+failed to load the Wayland client library. The hardware traces above identify
+the adapter through WebGPU. The initial group and HDR pages received no
+adapter on browser startup. Reading Chromium's GPU inventory before opening
+the fresh test page allowed both to run. A trial of the archived HDR observer
+with its additional `gate` mode timed out waiting for that extra notification.
+The passing run used the archived receipt's `hdr` mode, which gates its own
+cancellation test. No performance comparison applies to this journal change.
+
+At review the hosted receipt still named `5fb96e461245c069b064e4d7c0a8a731b9def301`
+and archive SHA-256 `ec837b051d1e54ca9b01f4ffb58483ecb20c1d8c351b60371711a2a5cd3accbe`.
+Host 10 could not complete TLS negotiation with the Jenkins job or the
+rendering progress endpoint. A matching successful main build and hosted
+archive remain unverified.
