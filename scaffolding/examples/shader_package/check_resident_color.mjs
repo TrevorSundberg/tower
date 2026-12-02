@@ -11,6 +11,8 @@ async function draw(which) {
   const program = await WebAssembly.compileStreaming(fetch('./color.wasm'));
   const trace = {views:[], attachments:[], targets:[], bound:[], draws:[], copies:[], canvas:[], submitted:0, completed:0};
   const reads = [], pipelines = [], views = new WeakMap();
+  const guestStages = [], deviceStages = [];
+  let firstPresentation;
   let device;
   function after(type, method, inspect) {
     const original = type.prototype[method];
@@ -24,6 +26,14 @@ async function draw(which) {
     device = await promise;
     trace.features = [...device.features];
     return device;
+  });
+  after(GPUDevice, 'createShaderModule', (_, [desc], module) => {
+    deviceStages.push(desc.code);
+    return module;
+  });
+  after(OffscreenCanvas, 'transferToImageBitmap', (_, args, bitmap) => {
+    firstPresentation ??= createImageBitmap(bitmap);
+    return bitmap;
   });
   after(GPUTexture, 'createView', (texture, [desc], view) => {
     const format = desc?.format ?? texture.format;
@@ -65,8 +75,14 @@ async function draw(which) {
   try {
     const env = Object.fromEntries(Object.entries(graphics.imports).map(([name, method]) =>
       [name, method.wasm ?? ((...args) => method({memory}, ...args))]));
+    const submitModule = env.webgpu_device_shader_module;
+    env.webgpu_device_shader_module = (id, ptr, size) => {
+      guestStages.push([...memory().slice(ptr, ptr + size)]);
+      return submitModule(id, ptr, size);
+    };
     api = (await WebAssembly.instantiate(program, {env, tower:{trap(ptr, offset) { throw Error(cstring(ptr)+' at '+offset); }}})).exports;
     api.tower_main();
+    const start = performance.now();
     api.color_begin(which);
     const deadline = performance.now() + 10000;
     while (!api.color_tick()) {
@@ -83,11 +99,16 @@ async function draw(which) {
       trace.readbacks.push(rows);
       buffer.unmap();
     }
+    Object.assign(trace, {guestStages, deviceStages, drawReadbackMs:performance.now() - start, memoryBytes:memory().length});
     success = true;
   } finally {
     try {
       const frame = await graphics.finish(success);
       if (frame) {
+        const first = document.body.appendChild(document.createElement('canvas'));
+        first.width = frame.bitmap.width;
+        first.height = frame.bitmap.height;
+        first.getContext('bitmaprenderer').transferFromImageBitmap(await firstPresentation);
         const canvas = document.body.appendChild(document.createElement('canvas'));
         canvas.width = frame.bitmap.width;
         canvas.height = frame.bitmap.height;
@@ -98,7 +119,9 @@ async function draw(which) {
   return trace;
 }
 
-const [url, reference, output] = process.argv.slice(2);
+const [url, reference, output, vertexPath, fragmentPath] = process.argv.slice(2);
+const vertex = await readFile(vertexPath);
+const fragment = await readFile(fragmentPath);
 await mkdir(output, {recursive:true});
 const {instance} = await WebAssembly.instantiate(await readFile(reference), {
   env:{pow:Math.pow}, tower:{trap() { throw Error('Tower pixel reference trapped'); }},
@@ -119,16 +142,27 @@ try {
     try {
       await page.goto(url);
       const trace = await page.evaluate(draw, which);
-      const shot = png.PNG.sync.read(await page.locator('canvas').screenshot({path:join(output, target+'.png')}));
+      const shot = png.PNG.sync.read(await page.locator('canvas').last().screenshot({path:join(output, target+'.png')}));
+      const first = png.PNG.sync.read(await page.locator('canvas').first().screenshot({path:join(output, target+'-first.png')}));
       function expected(visible) {
         const bytes = Buffer.alloc(16);
         for (let i = 0; i < 4; ++i) bytes.writeUInt32LE(
           instance.exports.reference_pixel(i%2, which !== 0, which === 2 && !visible, visible) >>> 0, i*4);
         return [...bytes];
       }
-      Object.assign(trace, {visible:[...shot.data], expectedVisible:expected(true), expectedRaw:expected(false)});
+      Object.assign(trace, {firstVisible:[...first.data], visible:[...shot.data], expectedVisible:expected(true), expectedRaw:expected(false)});
       await writeFile(join(output, target+'.json'), JSON.stringify(trace, null, 2)+'\n');
       assert.equal(trace.adapter.isFallbackAdapter, false);
+      for (const [i, bytes] of [vertex, fragment, vertex].entries()) {
+        assert.deepEqual(Buffer.from(trace.guestStages[i]), bytes);
+      }
+      assert.equal(trace.guestStages.length, 4);
+      assert.equal(trace.deviceStages.length, 4);
+      for (const [i, text] of trace.deviceStages.entries()) {
+        assert.deepEqual(Buffer.from(text), Buffer.from(trace.guestStages[i]));
+      }
+      assert.match(trace.deviceStages[3], /@location\(0\) vec4u/);
+      assert.deepEqual(trace.firstVisible, trace.expectedVisible);
       const base = target.replace('-srgb','');
       assert.deepEqual(trace.views, [target, target]);
       assert.deepEqual(trace.attachments, trace.views);

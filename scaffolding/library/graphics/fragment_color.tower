@@ -1,0 +1,8 @@
+import tower;
+
+// A linear color at fragment output location zero. Target storage applies
+// transfer and channel ordering after the shader has returned.
+struct FragmentColor { r: f32; g: f32; b: f32; a: f32; }
+
+// Bind the nominal output record in checked source and canonical Foundation.
+extern fn tower_shader_fragment_color_v1(color: FragmentColor*): void;

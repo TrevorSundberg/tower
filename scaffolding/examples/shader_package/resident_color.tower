@@ -7,10 +7,14 @@ import library.graphics.graphics_shader_input;
 import library.graphics.shader_package;
 import library.graphics.word_grid;
 
-// Two columns cover the linear and power portions of the sRGB transfer curve.
-// The incompatible fragment is valid WGSL with an integer color output.
-var vertex_text = "@vertex fn main(@builtin(vertex_index) i:u32) -> @builtin(position) vec4f { let xy=array(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3)); return vec4f(xy[i],0,1); }";
-var color_text = "@fragment fn main(@builtin(position) p:vec4f) -> @location(0) vec4f { return select(vec4f(0.25,0.9375,0.078125,0.375),vec4f(0.003,0.1875,0.125,0.625),p.x>1); }";
+// Foreign negative control. The device must reject this integer output after
+// accepting the two checked, floating-point color stages supplied by the app.
+var vertex: GpuGraphicsShaderInput*;
+var color: GpuGraphicsShaderInput*;
+fn color_stages(v: GpuGraphicsShaderInput*, f: GpuGraphicsShaderInput*): void {
+    vertex = v;
+    color = f;
+}
 var integer_text = "@fragment fn main() -> @location(0) vec4u { return vec4u(1); }";
 var formats: u32[3] = {GpuRgba8Unorm, GpuRgba8UnormSrgb, GpuBgra8UnormSrgb};
 var slot: BrowserPipelineSlot;
@@ -19,24 +23,15 @@ var frame: GpuFrame*;
 var format: u32;
 var message: u8[1024];
 
-fn stage(code: u8*, kind: WordShaderStage): GpuGraphicsShaderInput {
-    var length: usize = 0;
-    while code[length] != 0 { ++length; }
-    return {data: code, capacity: length, size: length, format: ShaderArtifact.BrowserWgsl,
-        stage: kind, device_entry: "main", ..default};
-}
-
-fn request(fragment_code: u8*): void {
+fn request(fragment: GpuGraphicsShaderInput*): void {
     frame = gpu_begin_frame(2, 2, format);
-    var vertex = stage(vertex_text, WordShaderStage.Vertex);
-    var fragment = stage(fragment_code, WordShaderStage.Fragment);
-    assert(browser_request_replacement(&slot, frame, &vertex, &fragment, GpuTriangleList, null, 0) == null);
+    assert(browser_request_replacement(&slot, frame, vertex, fragment, GpuTriangleList, null, 0) == null);
 }
 
 export fn color_begin(which: usize): void {
     assert(which < sizeof(decltype(formats)) / sizeof(u32));
     format = formats[which];
-    request(color_text);
+    request(color);
 }
 export fn color_message(): u8* { return &message[0]; }
 
@@ -58,6 +53,13 @@ export fn color_tick(): bool {
     gpu_end_render(pass);
     gpu_present(frame);
     if replay { browser_dispose_pipeline_slot(&slot); active = null; return true; }
-    request(integer_text);
+    var size: usize = 0;
+    while integer_text[size] != 0 { ++size; }
+    var control = *color;
+    control.data = integer_text;
+    control.offset = 0;
+    control.size = size;
+    control.capacity = size;
+    request(&control);
     return false;
 }

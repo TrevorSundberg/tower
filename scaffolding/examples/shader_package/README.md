@@ -219,34 +219,55 @@ frame texture while an asynchronous replacement is pending. The existing
 `GpuRgba8Unorm` value 1 selects linear storage. Other providers validate
 their own supported formats. [WebGPU texture copy compatibility](https://www.w3.org/TR/webgpu/#copy-compatible)
 
-The two-column Tower fixture requests a normalized color pipeline, draws,
-then requests an incompatible integer fragment and draws again with the
-accepted pipeline. To run it from the repository root on Linux with the
-bootstrap's LLVM tools and the Playground's locked Playwright dependencies:
+The sample selects the existing position-only `triangle.vertex` and the
+two-column `columns.columns` through separate checked function selectors.
+The latter takes integer pixel coordinates and a pointer to the library's
+nominal `FragmentColor`. Each returning path writes four independent linear
+f32 channels. The supported channel expressions are f32 literals and copies
+of initialized scalar bindings. Ordered u32 comparisons choose returning
+paths. Formats apply transfer and storage order after the fragment runs.
+
+From the repository root, build the Linux development driver and use GNU
+Make 4.3 or later in a private directory. Set `SDK` to the SPIRV-Tools
+installation prefix and `SYSROOT` to the Linux linker sysroot.
 
 ```sh
-sample=scaffolding/examples/shader_package
+sample="$PWD/scaffolding/examples/shader_package"
 out=$(mktemp -d)
-tc=bootstrap/linux-x64/towerc
-"$tc" "$sample/resident_color.tower" --foundation scaffolding/foundation.tower \
-  --jobs 1 --target wasm32-unknown-unknown -o "$out/color.wasm"
-"$tc" "$sample/color_reference.tower" --foundation scaffolding/foundation.tower \
-  --jobs 1 --target wasm32-unknown-unknown -o "$out/reference.wasm"
-cp playground/src/graphics-imports.mjs playground/src/host-bytes.mjs "$out/"
+bash playground/scripts/build_linux_x64.sh "$out/compiler"
+tc="$out/compiler/towerc"
+make -C "$out" -f "$sample/color/Makefile" TOWERC="$tc" CC=clang \
+  SYSROOT="${SYSROOT:-/}" SDK="${SDK:-/usr}" all vulkan
+"${SDK:-/usr}/bin/spirv-val" --target-env vulkan1.1 "$out/vertex.spv"
+"${SDK:-/usr}/bin/spirv-val" --target-env vulkan1.1 "$out/fragment.spv"
+"$tc" --test "$sample/color/columns_test.tower" --foundation scaffolding/foundation.tower --jobs 1
 echo '<!doctype html><title>Color check</title><body></body>' > "$out/color.html"
 python3 -m http.server 18494 --bind 127.0.0.1 --directory "$out" &
 server=$!
 trap 'kill "$server"' EXIT
 node "$sample/check_resident_color.mjs" http://127.0.0.1:18494/color.html \
-  "$out/reference.wasm" "$out/results"
+  "$out/reference.wasm" "$out/results" "$out/vertex.wgsl" "$out/fragment.wgsl"
 ```
 
-Set `CHROMIUM` to use an installed Chromium executable. Each passing arm
-writes the actual descriptors, adapter, mapped bytes, independent CPU
-reference and a screenshot of the presented HTML canvas. Stored sRGB
-logical RGBA must be `89 f8 4f 60` and `0a 78 63 9f`. BGRA exchanges
-the first and third stored lanes. The opaque canvas uses alpha 255 for
-both pixels. [Device results](../../../docs/temporal-opcode-research-journal.md#resident-srgb-color-on-a-browser-canvas)
+The default build creates a browser guest with the verified WGSL byte spans
+embedded. The observer reads the two selected products from the build
+directory for comparison. The extra `vulkan` target uses the same selectors
+and emits SPIR-V 1.3. Each stage's depfile includes its imported sources.
+For an edit trial, change left blue from `0.078125` to `0.1875`, run the
+same Make command, and compile a private copy of `color_reference.tower`
+with its left-blue fraction changed from `5.0 / 64.0` to `3.0 / 16.0`.
+Pass that reference Wasm to the observer. Restore the shader source, rebuild
+and repeat with the original reference.
+
+Set `CHROMIUM` to the installed Chromium executable and install the
+Playground's locked Playwright dependencies. The observer checks the
+device's shader text against each guest span, captures both raw readbacks
+and screenshots, and checks the raw integer-output rejection between them.
+Stored sRGB logical RGBA must be `89 f8 4f 60` and `0a 78 63 9f`. BGRA
+exchanges the first and third stored lanes. The opaque canvas uses alpha
+255 for both pixels. The edit changes the left blue code from 20 to 48 in
+linear storage and from 79 to 120 in sRGB storage.
+[Device results](../../../docs/temporal-opcode-research-journal.md#checked-color-stages-for-the-resident-srgb-sample)
 
 ## Build and draw a flat u32 pair
 
