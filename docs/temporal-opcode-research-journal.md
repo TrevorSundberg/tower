@@ -180892,3 +180892,124 @@ path. Process-wide allocated bytes at exit were 554960 and 543168. These
 counts include the driver and validation layer. Raw commands, link maps,
 negative results, paths, ELF load records and both CPU and GPU captures
 are in the assignment evidence packet.
+
+### Native Linux resident indexed compute
+
+Rendering assignment `44d669a8-70ec-43d2-87ba-a3ae3c54d83a` integrated
+main `c42c6cf4` with PR 38 code `e60b277a` and receipt `bae693a7`.
+The installed indexed guest already binds the layout in the selected entry.
+The resident scalar constructor supplied a zero-initialized layout. The
+[native indexed build](../scaffolding/examples/shader_compute/indexed/native/Makefile)
+uses the indexed static selector and checked package at build time and passes
+the verified coordinates with the ELF's borrowed code to the existing frame.
+The acceptance check compares all four fenced 28-byte captures to the CPU,
+installed Vulkan and D3D12 packets, including the input seed and three guards.
+
+Host 4 verified the three assigned input archives with SHA-256. PR 38
+`bdb6954b` was `93e2a349dc730330edbc7ff544520ce9fec95392e1ca82c6c4c66c1bf577d5e1`,
+installed Vulkan `eb059490` was `1fd133b7eb099d3b1f9995ead8690ff03eabb7f76ce817f707e62e46de1eb6db`
+and the Metal preparation return `e95ba12f` was
+`6395e260c84eb478d8bdbefe5f056b47aed3096988ee2fb54be1196f9ba26949`.
+Each installed capture matched its CPU and retained D3D12 comparison before
+the native change. The host selected physical device zero, NVIDIA GeForce
+RTX 3070, proprietary driver 615.71.09, UUID
+`8f08ad2e1f6acbf5aa78c93c1d182e93`. The first installed and resident A
+runs at 3:23 completed on queue family/index 0/0 with zero validation messages.
+
+**Device result at `4bf5fefa7b636f3babc747f50ea9242cb108a370`.** All four
+ELF-only launches passed on the RTX 3070. Each readback matched all 28 bytes
+from the guest CPU expectation, the `eb059490` CPU and device files, and
+the `e95ba12f` CPU and D3D12 files. The retained installed executables and
+freshly rebuilt installed executables also returned the same four packets.
+
+| Packet | Four storage words (hex) | Three guards (hex) | SHA-256 at both layouts |
+| --- | --- | --- | --- |
+| A | fffffff1 ffffff0f fffffef0 fffffff0 | deadbeef a5a5a5a5 5a5a5a5a | `42109dece82f475fa1dd6d34fc120b201409f4be7a2c9f9ca36d0954814906d9` |
+| B | 12345679 12345687 3579bdf8 12345678 | deadbeef a5a5a5a5 5a5a5a5a | `888bcc640485c6b0f5f18f88b0c6decec2ad4a1b4403534da9c291a04a2a4b6e` |
+
+The native application targets `x86_64-unknown-linux-gnu`. Both the CPU
+and `selected_words` refer to the imported `scatter_words` declaration.
+The checked package targets `x86_64-pc-linux-gnu`, Vulkan SPIR-V 1.3,
+with a GLCompute entry named `main`, local size 1×1×1, word stride 4.
+Each 644-byte ELF section, its independent direct-entry build and both
+retained packages agreed byte-for-byte, including both retained manifests.
+The pinned shader compiler archive at `0323b8ae` has SHA-256
+`adbcc68cc67e7994a4b2088005bc707691192b4efbc489cae4b3e24211b64269`.
+
+| DescriptorSet / Binding | SPIR-V SHA-256 | Manifest SHA-256 |
+| --- | --- | --- |
+| 3 / 23 | `975577b098f1afadc35300f793a458c53132dbb4131a501336da3e52c4bc0622` | `53d9fc9a8fe6211aab7480b4ac525ef66e37d535cc209567bbd8551704c2c74b` |
+| 1 / 7 | `966a47ee7116a73520a71e0454f9359ec2f482477aaa2bb062c4ec06eeca3613` | `9a2e72a500e53968c0387d199264641a94bbfd827ef41430e2dce385511a84cc` |
+
+After `spirv-val --target-env vulkan1.1`, disassembly showed both decorations
+on the same storage variable in each module. The real module create call in
+each observer-linked ELF received the exact address of its read-only
+`.tower.spirv` section, `0x40b0a8`, and length `0x284`. One compute pipeline
+bind, a descriptor write at offset 0 with range 16, a bind at the selected
+first set, one 1×1×1 dispatch, queue submission and successful wait on the
+same fence preceded the complete mapped copy. All four ordinary and observed
+runs reported zero validation warnings/errors. File traces recorded no shader
+or manifest opens. The caller owns the ELF bytes for process lifetime. The
+provider copies the layout, creates its module during the borrow and releases
+frame-owned pipelines and modules after completion.
+
+**Reproduction.** The [native commands](../scaffolding/examples/shader_compute/indexed/README.md#run-the-indexed-application-with-resident-vulkan-code-on-linux)
+build both layouts and check both packet digests. The assignment archive
+contains the expanded commands, generated inputs, ELF images, disassemblies,
+link maps, raw packets and per-run traces. From the repo root, with the three
+verified input archives extracted and the recorded environment selected:
+
+```bash
+source build/resident-indexed/evidence/environment.sh
+bash "$E/matrix.sh"
+bash "$E/trace.sh"
+bash "$E/refusals.sh"
+bash "$E/installed-regression.sh"
+bash "$E/links.sh"
+make -C "$W/regress-scalar" -j1 -f "$SITE/native_vulkan/Makefile" CC="$CC" check
+```
+
+Changing stage, requested layout, swapping complete packages or shortening
+the artifact failed package admission. After the build, a same-length
+wrong execution model and a four-byte-short accessor failed before module
+creation. A wrong guest bind failed before dispatch. For all device-side
+refusals the observer saw no submission. Each of the four objects, loader,
+atomic library and Tower link runtime individually triggered one relink,
+then a clean make. Editing the layout from 3:23 to 1:7 and back in one build
+directory reproduced both packages. The scalar regression matched PR 38's
+304-byte reference and rejected its short span. Seven package tests and one
+workgroup test passed. The static Wasm build returned its original WGSL and
+SPIR-V byte ranges in a Node host check. Saved-project execution was outside
+this Linux qualification.
+
+Initial checks caught an uninitialized seed in the native host entry. CPU
+and GPU agreed for that launch but the independent A digest failed. Assigning
+the seed in the exported host main fixed the full packet. The first build
+attempts also exposed a misplaced import, the explicit-pointer requirement
+at a foreign struct boundary and a missing `strcmp` declaration. The
+private GNU linker needed its `ld.bfd` name. The evidence retains those logs.
+
+**Serial timing.** Host 4, Intel i7-11700KF, Linux 7.0.0-42, LLVM 19.1.7,
+one Tower job and Clang -O2. The timing run held both host timing locks, pinned
+fresh processes to CPU 2, and started with 0% GPU utilization and no active
+compute clients. After checking A at 3:23, one warm-up and seven alternating
+paired launches compared installed and resident paths on the same hardware.
+Median elapsed was 0.15 s installed and 0.14 s resident. Median user/system
+was 0.01/0.13 s for each. Maximum process RSS was 120100 KiB installed
+and 120156 KiB resident. Each timed process returned the frozen packet.
+These whole-process samples include device and validation-layer startup.
+
+**Instrumentation.** LLVM bounds checks passed for the build-time packager
+and A on device. ASan with leak checking passed for the packager. The
+instrumented native app returned A and B with a matched 1.4.313 Vulkan
+loader and validation layer, with leak checking enabled. With Debian
+1.3.239 the process returned correct bytes but LSan found 4144 bytes in
+nine allocations, with stacks in the retained Khronos validation library.
+Leak-disabled ASan passed on that stack. A mixed 1.3.239 loader / 1.4.313
+layer caused a device-proc lookup warning. The initial sanitizer link also
+needed the ASan runtime first. The final TSan packager completed once after
+two startup failures. All three final native-app TSan attempts exited 139
+in compiler-rt's denied `personality(ADDR_NO_RANDOMIZE)` startup call.
+Race coverage on the device path remains open. The Metal return supplies
+the Linux-side comparisons and calibrated interface. Apple device execution
+is a separate rendering gate.
