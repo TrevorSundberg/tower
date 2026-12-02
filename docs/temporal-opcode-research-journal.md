@@ -180963,3 +180963,73 @@ from 236151 to 43358 bytes. The entire formatted app then compiled and ran
 on device with all 304 stock bytes. The focused check target also reparses
 two requests and a same-shaped unrelated annotation and compares the two
 resident spans. The larger graphics formatter issue is outside this slice.
+
+**Hardware verification at deeb1f10c8dfd3300741b576488f6e0b1b1c3cc6.**
+Host 12 built the Linux driver using `./playground/scripts/build_linux_x64.sh`
+with the checked-in 022e5350 bootstrap and LLVM 19.1.7. The driver digest
+was `a5b35c06319486f620178991042c4cdbd9bb172ad08da56747ae88b24978f03a`.
+The app entry digest was `e7504fab875842e285c505477b772991f2b77d6cc60d2c22b352b05e6b0cadba`
+for all five runs. Each used the ordinary Make invocation documented above
+and a fresh launch directory containing only the executable. Independent
+`objcopy --dump-section .tower.spirv=module.spv linked /dev/null`,
+`spirv-val --target-env vulkan1.1 module.spv` and `cmp` checked the linked
+module and the entire packet against the retained PR 38 results.
+
+| Selection | Extracted SPIR-V SHA-256 (588 bytes) | CPU and fenced GPU packet SHA-256 (304 bytes) |
+| --- | --- | --- |
+| Stock, renamed alias, restored | 0eca6fd3812c2a70c198308bad644a521028027afbc65149685f9e4d9a2dafd1 | d8c1664cce6b95e98a467528ee35cd26581f3a7272985190d45204df8869215b |
+| Alternate export through renamed alias, edited original producer | ea4f68a583dc96b6106fc25a3b8d93daeba81326b696d46a060edf2af3c70de2 | 000ce322b2ba7f428bf261af3fa0bbedd84c5b636d70e579912f2dc9f69099de |
+
+Device 0 was the discrete NVIDIA GeForce RTX 4070 Ti, 10de:2782, UUID
+baab6791a76b95400c20849e9156e6ff, NVIDIA 595.99.02, Vulkan 1.4.329,
+family 0 queue 0. Every accepted run reported submission, signaled fence,
+host-coherent staging and zero validation warnings/errors. The SPIR-V
+section was 4-byte aligned in a read-only LOAD segment. Runtime file-open
+traces contained no shader, manifest or Tower source reads. The short-span
+program refused a one-byte truncation before submission. The rejected
+division entry, duplicate accessor and incompatible provider each pointed
+to the selector source. Full Foundation reparse and eight concurrent-build
+outputs (four pairs of four-job processes) matched their checks. The old
+explicit selector command reproduced both stock code and its receipt.
+The existing portable guest produced identical Foundation with both drivers.
+
+The ordinary depfile includes the app's transitive source files, provider
+catalog and selection, validated tools, host object, Vulkan/atomic libraries,
+system start object, libc and the selected link runtime. After each edit
+the next Make query was clean. Touching each of the six persistent link
+inputs independently rebuilt only the executable once. Restoration and the
+module alias rename both yielded the stock executable
+`481e7a027c4b40f85aa50f37a1df6d477bb017f23c3ba39d59326b56439d5052`.
+Invalidation here is at module/object granularity. Edits within a producer
+module can rebuild the app even when another declaration is selected.
+
+**Measured cost.** The Ryzen 5 5600X has six cores and twelve logical CPUs.
+The timing lock covered the before/after session with 99–100% sampled CPU
+idle and 0% GPU utilization before timing. Runs used warm filesystem caches,
+fresh processes, one compiler job and five alternating pairs per affinity.
+The build comparison forces just the transform dependency on PR 38 and the
+candidate. Runtime measurements include initialization, validation, submit,
+fence, packet comparison and teardown. Every measured packet matched.
+
+| Phase and affinity | PR 38 median wall/user/system seconds, peak RSS KiB | Source request median wall/user/system seconds, peak RSS KiB |
+| --- | --- | --- |
+| Rebuild, CPU 2 | 0.73 / 0.57 / 0.15, 101692 | 0.65 / 0.58 / 0.06, 97476 |
+| Rebuild, CPUs 0–3 | 0.73 / 0.58 / 0.15, 101932 | 0.65 / 0.58 / 0.07, 97588 |
+| Launch, CPU 2 | 0.19 / 0.01 / 0.17, 120360 | 0.19 / 0.01 / 0.18, 120644 |
+| Launch, CPUs 0–3 | 0.18 / 0.01 / 0.17, 120340 | 0.18 / 0.01 / 0.16, 120252 |
+
+A separate jemalloc run counted 42057 small and 314 large requests for
+both launches, including driver and layer allocations. Cached exit totals
+varied (1453680 and 1715048 allocated bytes). Three repeats per arm with
+one arena and thread caches disabled each finished with 177568 allocated
+and 417792 active bytes. These measurements cover this guarded Linux app.
+
+LLVM bounds and ASan/LSan passed for the compiler request and device
+application. Compiler TSan exercised the changed driver/backend and native
+worker transport with four jobs. It passed on launch 13 after eleven
+mapping refusals and one startup segfault. Each completed compiler check
+produced the exact executable and fenced stock packet. Both the candidate
+and predecessor device applications under TSan died on a secondary-thread
+read at 0x1048. Device TSan and source-level UBSan remain unqualified.
+Link maps, instrumented function IR, startup logs, before/after inputs,
+runtime file traces, full ELF modules and packets accompany the assignment.
