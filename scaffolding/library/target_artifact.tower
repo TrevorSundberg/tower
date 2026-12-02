@@ -1,0 +1,13 @@
+import tower;
+
+// The selector supplies a declaration. Its signature belongs to the producer.
+// The accessor borrows immutable bytes from the linked application image.
+enum TargetArtifactKind: u32 { WordComputeShader = 1 }
+struct TargetArtifact {
+    kind: u32;
+    bytes: function(u8*, usize*);
+}
+fn target_artifact(kind: TargetArtifactKind, bytes: function(u8*, usize*)): TargetArtifact {
+    return {kind: convert(u32, kind), bytes: bytes};
+}
+extern fn tower_target_artifact_v1(request: TargetArtifact*): void;

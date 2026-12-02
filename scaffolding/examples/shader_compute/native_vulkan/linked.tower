@@ -1,14 +1,17 @@
 import tower;
+import select;
 import library.graphics.gpu;
 import library.graphics.shader_code;
 import library.graphics.vulkan.memory_shader;
 
 // The ELF section owns the aligned code for the lifetime of this process.
-extern fn linked_mix_bytes(size: usize*): u8*;
-
-fn linked_mix_shader(frame: GpuFrame*): GpuShader* {
+fn linked_mix_code(): VulkanSpirvCode {
     var size: usize = 0;
     var data = linked_mix_bytes(&size);
-    var code: VulkanSpirvCode = {data: data, size: size};
+    return {data: data, size: size};
+}
+
+fn linked_mix_shader(frame: GpuFrame*): GpuShader* {
+    var code = linked_mix_code();
     return vk_gpu_word_shader_memory(frame, &code);
 }

@@ -180892,3 +180892,44 @@ incorrect Wasm MIME each produced the expected assertion and exit 1 in all
 three source versions. The final fixture manifest and all asset digests were
 checked again. This changes the Node/Chromium verifier only. Native sanitizer
 coverage and other Jenkins stages belong to their respective assignments.
+
+### A source-declared word shader in the native guarded application
+
+Rendering assignment 79b116df-f04f-497c-8080-43ddd618acf5 on Linux host 12.
+The prerequisite was PR 38 at bae693a7656a50da33b869aa6acfa20f68c81db7,
+implementation e60b277a38cf376a0b0f952eaf09fae361cfa80c. Main c42c6cf4
+merged cleanly. All 13 entries in the guarded fixture inventory passed.
+The bdb6954b evidence archive matched
+`93e2a349dc730330edbc7ff544520ce9fec95392e1ca82c6c4c66c1bf577d5e1`.
+All three inner inventories passed, including the independent 304-byte CPU
+packets and 588-byte ELF spans. The predecessor measured on this executor
+also completed on the NVIDIA device. Its build still generated guest source
+and selected a separate shader by three command-line names.
+
+**Implementation.** The app imports a selector and calls its returned
+function on the CPU. The selector imports the producer under a module alias.
+Its ordinary nominal attribute binds the accessor and names the requested
+output kind. The driver locates the attribute by the bound standard library
+witness, invokes the strict `compiled_symbol_binding` query from 0323b8ae,
+and passes the resulting function entity directly to the configured Vulkan
+emitter. Selector signatures remain independent of the bytes accessor ABI.
+The unchanged explicit shader producer can still select this exported
+selector by name. See the [application and commands](../scaffolding/examples/shader_compute/native_vulkan/README.md).
+
+The application request owns the checked module graph. Attribute, selector,
+accessor and entry handles belong to that graph through lowering. The
+interpreter releases its invocation after selection. The assembler and
+validator finish before the driver copies the validated file into an LLVM
+constant and removes temporary files. The backend maps the accessor entity
+to that constant and defines its body before LLVM verification and both IR
+dumps. The constant owns its bytes independently of build scratch. The
+process image supplies the runtime pointer and length. The Vulkan module
+belongs to the encoding frame through submission and fence completion.
+
+The bootstrap already supports the attribute grammar and its relocated
+function references. An initial build rejected a narrowing comparison in
+the size bound. The first application invocation also exposed that enum
+metadata retained a conversion node. The v1 attribute now stores a staged
+u32 kind constructed from the public nominal enum. The ordinary driver
+compiled the app source and both stock CPU/device packets matched on host
+12. The browser project and compiler profiles have separate assignments.

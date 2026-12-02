@@ -1,11 +1,16 @@
 import tower;
+import linked;
+import library.graphics.gpu;
+import library.graphics.vulkan.memory_shader;
 
-extern fn __real_linked_mix_bytes(size: usize*): u8*;
+extern fn initialize_compute_host(): void;
+extern fn run_guarded_compute(): i32;
+extern fn exit(code: i32): void;
 
-// Shorten the real linked range at its accessor. The recording path must
-// reject the non-word length before creating a module or submitting work.
-export fn __wrap_linked_mix_bytes(size: usize*): u8* {
-    var data = __real_linked_mix_bytes(size);
-    *size -= 1;
-    return data;
+export fn native_gpu_script(): void {
+    var short_code = linked_mix_code();
+    short_code.size--;
+    vk_gpu_word_shader_memory(gpu_begin_commands(), &short_code);
 }
+initialize_compute_host();
+exit(run_guarded_compute());
