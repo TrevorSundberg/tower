@@ -182499,3 +182499,129 @@ PR 81 at `0c4a1bc73c8e891090d1ec366374615c943e9d80` tested a caller-owned
 This experiment adds typed scalar reads before LogC. Acceptance requires
 distinct-channel buffer updates on a live pipeline, checked stored pixels on
 both physical backends and retention of the caller's queue and resources.
+
+**Implementation and inputs.** Source `217c486ca5380b538277cb97bc065b0662a46d4b`
+adds a nominal uniform-binding attribute. The fragment emitter borrows the
+selected semantic program's checked parameter, record, field entities and
+byte offsets for the synchronous emission. A field read must resolve to the
+bound parameter. WGSL emits a host-shareable struct. SPIR-V decorates its
+members with checked offsets and uses Uniform storage. An aligned run of
+four-float slots reserves each array field. The checked subset supports
+scalar f32 reads. A collision and an unsupported array element type were
+rejected by both writers. Reparsed Foundation with four jobs regenerated
+both artifacts and manifests exactly. The original three-resource entry
+and both legacy single-word target profiles reproduced PR 100's bytes.
+The initial compatibility invocation tried the modern color package on the
+legacy scalar signature and failed. The legacy `vulkan1.1` and
+`webgpu-spirv` entry points exercised its actual ABI.
+
+The retained PR 100 and PR 81 archives verified 292 and 153 members,
+respectively. Replaying their CPU comparisons produced the retained rows
+byte for byte. Archive SHA-256 values were
+`40d1e1b05111ac14e40dccdfec6f36e92a366e3c55b2651b98a1dde98d2fa8dd`
+and `7694306734e86f02e0e22994655a7851ec10006b1499caee7629c02248d88f0b`.
+The actual LUT upload matched
+`614c7033034d8832e88022b6f9041adaf03aa6d15a2947b85101fc5d7c6f26b3`.
+Both histories copied back after the last draw matched the 48-byte input
+`26c14b2e0b68b65a7d23d90a4d2b6b9eddd32a1ee85cc957cef7ab09b065eb5d`.
+
+| Product | SHA-256 |
+| --- | --- |
+| Clean Linux x64 development compiler | `583c54f8f1f00aa3d32b1078f0abbd9b6a8c07b3c3682723b64f9e0065ed57bc` |
+| Checked fragment SPIR-V | `0945bae1b2081d2be3abf89b7e6b0530d95a1f95d4a00673540aa59d7f4f82b2` |
+| Checked fragment WGSL | `c2eb828ee1050d054d2ff026ab14d7eb357007f2cf88dd853b60686242fbaa66` |
+| Relocated red/blue swap SPIR-V | `35dbadd5f1a7bf93968bbc7a83453ca035be6e826c7e5089a8c4d9c6c5918803` |
+| Relocated red/blue swap WGSL | `cb960940d5de0369444613aa9440c5ff29d6a1e8478a9b6bf235ecb6fcd524f5` |
+| Borrowed application Wasm | `3df566e180320ede4d038341a64f038f4b52d3706780d4d1f5ca50e39a9f567b` |
+| CPU frame coordinate Wasm | `a9eeafff1ada7ec9a48c52def97d49c1f76c983b390a5b9263d086a536876842` |
+
+**Device results.** Both Linux Vulkan and Chromium 159.0.8154.6 Dawn/Vulkan
+selected the physical NVIDIA GeForce RTX 4070 Ti, PCI 10de:2782, driver
+595.99.02. Native device UUID was `baab6791a76b95400c20849e9156e6ff`,
+graphics queue family/index 0/0. The Vulkan validator accepted all new
+modules and the device validation layer reported no errors. The 20 native
+submissions completed at their fences. Native constant-add references built
+with PR 100 on its three-resource interface used the same VkDevice. Every
+RGBA32Float and RGBA8 sRGB byte matched. On WebGPU the independent PR 81
+vector calculation ran on the same GPUDevice. The 64 standalone captures
+included both filters, both parities, zero and nonzero updates, both formats
+and the relocated field-swap discriminator. All reference comparisons
+matched exactly. Guards after the 128-byte range survived on both APIs.
+
+| Scene or contrast input | Zero bias nearest / linear | Tower bias nearest / linear |
+| --- | --- | --- |
+| Scene (836,0) | 135 135 156 / 141 147 162 | 158 136 196 / 162 135 189 |
+| Contrast | 121 158 196 / 126 166 190 | 142 158 212 / 150 157 206 |
+| Scene (190,186) | 92 112 133 / 85 106 132 | 112 92 177 / 122 86 173 |
+
+All alphas were 255. The Tower variation uses RGB bias (0.125, −0.0625,
+0.25). Its zero and nonzero 128-byte uploads hashed to
+`d9412f2919dcc6e0fb1e4822f803873e8c8b764e982c121a4e16ae0120645567` and
+`20b3c8d61f53f4428109ea047255f7c1cb551131884f01c96735ad3886ef4f39`.
+The CPU used the same typed field reads and f32 LogC calculation followed
+by the independent LUT sampler. Nearest floats matched exactly. At zero bias
+the sensitive texel retained hardware red 92 versus ideal sRGB red 93.
+Every biased sRGB code matched the CPU. The initial float comparison reused
+the zero-bias interpolation bound and failed for biased contrast green.
+The full survey found a maximum absolute difference of 0.000606282 across
+the 48 RGB sample rows, with exact corresponding device control bytes.
+The test retains the original zero-bias bound and checks the biased
+linear float difference against 1/1024.
+
+The borrowed fixture completed 32 producer/presentation pairs on one device
+and queue. It used the PR 81 diagnostic and then the in-memory application
+on fresh 2×2 and 5×3 history pairs. Both parities and filters ran at both
+bias settings. Observed module identity tied the application pipeline to the
+generated WGSL bytes. One resident presentation pipeline per extent served
+all eight draws across the uniform update. The histories, LUT, uniform and
+tail guard remained readable after each session. The recorded generation
+checks rejected a retired handle and a 3D view in the 2D history slot. An
+initial test left the mode flag implicit and the diagnostic path attempted
+an empty memory-stage request. Explicitly initializing and selecting the mode
+corrected the run. The two-argument PR 81 caller also passed.
+
+**Timing and instrumentation.** Host 12, Ryzen 5 5600X (6 cores, 12 threads),
+11.52-CPU quota, LLVM 19.1.7, used both timing locks and an idle GPU. Timings
+followed successful pixel checks. The table shows medians of four warm
+samples after a warmup, with maximum process RSS in KiB. The matched compiler
+arms alternated on identical three-resource WGSL inputs and checked bytes.
+
+| WGSL compiler and input | Jobs | Wall s | User s | System s | RSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| PR 100, three resources | 1 | .342 | .304 | .037 | 78268 |
+| Candidate, same input | 1 | .339 | .305 | .033 | 78356 |
+| Candidate, bounded uniform | 1 | .343 | .312 | .032 | 77928 |
+| PR 100, three resources | 4 | .362 | .332 | .042 | 84188 |
+| Candidate, same input | 4 | .362 | .330 | .046 | 84040 |
+| Candidate, bounded uniform | 4 | .367 | .341 | .040 | 84784 |
+
+The full native harness took .249 s wall, .036 s user, .215 s system,
+102136 KiB peak RSS. In one warm Chromium process with fresh documents
+and devices, the original eight-frame borrowed checks took 122.90 ms wall
+and 19.01 ms renderer-thread CPU. The updated guest on the same workload
+took 123.05 ms and 18.50 ms. The 32-frame comparison took 208.55 ms and
+33.89 ms. Peak sampled browser-tree RSS was 695420, 695964 and 699648 KiB,
+respectively. Final live JS heaps were 1.131, 1.164 and 1.408 MiB.
+These end-to-end measurements cover submission, mapping and verification.
+GPU timestamps and per-allocation retention were unmeasured.
+
+Eight shader package tests and six Node checks passed. Touching only the
+linked loader, then only the target runtime, forced one executable relink
+each followed by a clean make query. Compiler ASan and TSan instrumented
+the field reader and ran both ordinary emissions with four jobs. Outputs
+and receipts matched release. Final ASan passed on the first attempt for
+each target. TSan passed on the third attempt for each target following
+startup failures. The ASan native device harness completed all 20 fences
+and reproduced the release bytes. Native device TSan selected the physical
+GPU and faulted in a secondary thread before queue creation, exit 66.
+PR 100 and the independent empty-device control recorded the same device
+creation boundary. Browser WebIDL and Tower source-level UBSan coverage
+remain unavailable.
+
+**Publication.** Rendering PR 119 submitted the implementation against main
+`c42c6cf4feef9d5e31d687b5c16eabfcdc84de90`. The assignment helper requested
+rebase auto-merge. The initial PR receipt reported a mergeable head blocked
+on checks, and the hosted receipt still identified that main revision.
+The Jenkins job API returned HTTP 401 to the assigned host. Final PR status
+and the hosted receipt accompany the raw assignment archive.
+[Fixture and reproduction commands](../scaffolding/examples/shader_package/history_lut/README.md#bounded-frame-input)
