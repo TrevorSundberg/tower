@@ -180719,3 +180719,70 @@ numeric initializer with the shader package imported, while 1,024 and 8,192
 elements produced a compile-time storage capture diagnostic at Sha256DigestBytes.
 The guarded UTF-8 text path worked for their test. That compiler observation
 is from Draw and remains unverified here.
+
+### Entity fixture Foundation replay cost on host 11
+
+Assignment f41083c5. The comparison starts at public f3db97d6 with the complete
+verified Linux x64 packet from assignment 97612831. The topic base d50355be
+adds only a journal entry. Each views/registry case executes its importing
+source under Graph and its canonical text under Fast at both pointer widths.
+The canonical reformat at each width is compared byte for byte. Four LLVM
+reconstructions use both widths and both optimization settings. All eight
+reconstructed Foundation texts across the two fixtures have distinct SHA-256s.
+Each also runs source-compiled Wasm with optimization off and on. The entities
+case has four outputs and two canonical reformat comparisons. Its Wasm
+compilations use distinct source and canonical inputs.
+
+The experiment keeps every compilation and guest execution. It omits the
+formatter call after replaying LLVM-reconstructed Foundation, whose only
+consumer checked that the returned source was a string, including an empty
+one. The Tower oracle compares 4/10/10 real stdout observations to fixture
+bytes. The fourth Node case independently checks the compiler's query counts.
+
+In the first ordinary Node pair, the formatter-only arm took 378.71 s versus
+377.57 s at baseline. The eight discarded formats produced 18,636,731 bytes
+of Foundation in 1.347 s of isolated formatter wall time. Across both widths,
+the 12 source/canonical formats still produce text used by the test. The
+complete compiler-entities fixture also opened the same 35,573,819-byte LLVM
+reactor three times and initialized the same module inputs on each instance.
+The first diagnostic measured 494, 523 and 617 ms in those opens.
+
+A second candidate opens the LLVM host on the first LLVM request in the file
+and reuses it for the sequential cases. Each request sets its target and
+clears link inputs in llvm-host.mjs. Each guest still receives a fresh Tower
+execution handle or a newly instantiated Wasm module. With phase recording,
+the four-case file took 154.88 s at baseline, 152.47 s with formatting alone
+removed and 141.31 s with the single LLVM host. The last arm retained all 20
+portable compilations, 18 portable executions, all 14 LLVM calls and all six
+Wasm executions. The per-request input, width, mode, LLVM options, emitted
+Foundation and Wasm hashes, retained formatter bytes and guest transcripts
+matched. Both compiler-export query counts were 300 then 150. Changing just
+the byte 0 to 1 in the views stdout oracle caused the Tower byte comparison
+to fail at offset 962, exit 1. The original expected file was restored before
+release timing.
+
+Release command on the Xeon E5-2676 v3, Linux x64, Node 24.22.3/npm 11.19.1:
+`TOWER_REQUIRE_THREADS=1 npm run test:node --prefix playground`, fresh
+processes and TMPDIR, warmed sources/reactors, nine physical cores in affinity
+and Node's default eight-file concurrency. All seven full runs matched the
+transferred 522 TAP dispositions (520 passes, two optional exports skipped,
+four required thread passes). All 126 transferred build files matched again
+after timing. The store-only selection passed with an unavailable LLVM path.
+
+| Ordinary full stage | Wall s | User + system CPU s | Peak sampled family RSS KiB | Views / registry s |
+| --- | ---: | ---: | ---: | ---: |
+| Baseline | 377.57 | 1460.61 | 6,378,624 | 99.14 / 79.05 |
+| Single LLVM host, replay without reformat | 377.15 | 1414.13 | 6,413,848 | 93.87 / 71.51 |
+| Baseline repeated | 376.99 | 1460.65 | 6,389,144 | 98.86 / 78.42 |
+
+The separate subprocess exit-traced baseline/candidate pair took 443.92/439.96 s
+wall, 1712.40/1657.85 s CPU and 6,128,628/6,229,804 KiB peak family RSS. Each
+recorded 73 successful and eight nonzero subprocess exit-group calls; the suite
+includes expected failing packager children. No OOM kill or memory limit
+failure counter increased. The 0.2 s samples include cgroup-v1 usage and
+inactive file bytes. All three ordinary measurements used the same executor
+and the repeat brackets the candidate wall time. Retain the change for the
+46.5 CPU-seconds saved and shorter fixture executions. Full-stage wall time
+remains within baseline variation. RSS is a sampled process-family sum,
+distinct from live guest allocations. The experiment used the release Wasm
+binaries; native ASan/UBSan/TSan instrumentation did not run.
