@@ -180787,3 +180787,51 @@ incorrect Wasm MIME each produced the expected assertion and exit 1 in all
 three source versions. The final fixture manifest and all asset digests were
 checked again. This changes the Node/Chromium verifier only. Native sanitizer
 coverage and other Jenkins stages belong to their respective assignments.
+
+### A running WebGPU application adopts an edited Tower script import
+
+Rendering manager assignment `52a3a47c-721d-4cca-8fa7-d82438c9c212`, Linux host 2. At source `ddf86107c7611376d4d0d0893abc257a752d3165` one application adopted two edits, kept dispatching its accepted compute shader after two different refusals, and restored the original mapped bytes. Temporal recording was disabled. The [example and replay](../scaffolding/examples/shader_compute/dispatch_header/README.md#edit-the-compute-shader-on-a-live-webgpu-device) run in a dedicated browser worker.
+
+**Inputs and boundary.** Main was `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90`. Both supplied archives passed size, SHA-256 and internal inventory checks. The saved-project replay archive from d5c89301 hashes to `98c30ead8f3ecf56cc0a5f39debb7d456287130eb1e9d851d39d6259b24477d3`. Its source `20193635eeedce13a9043373ac5ed254a8d334df` contains the original ZIP `0f60ff77064743e5b241addb24a466eafaeba1bcfa5508b999580bcf5df35e4d` and the checked compute-symbol service used here. Its device runs each open a fresh device. The 8fe04260 render-pipeline archive hashes to `a08c5ef5fd8a2dcc60c2e96e4eba7c78db5c58f0c8ae24e6430d1316abda86fb` and uses precompiled stages. The integrated static distribution `f1f6d0fdbccf7ba297775ea73bb66ef5f2947218` and stock migration `b86ee99b91fcf79ac86f497a908987ec101184f2` retain their separate scopes. Inspection of the saved ZIP and CPU files identified 7 as the original divisor. The run includes an additional independently checked 32 arm for the requested 32-to-9 edit.
+
+The running Tower app imports a selector that declares `import script "../controls.tower" as kernel;` and returns `kernel.branch_effect`. The worker reads the lexical root from the app's checked module graph. Tower issues the target-specific request, checks its observed revision, copies the counted result into temporary guest storage, and holds the request until WebGPU validates the replacement. The worker drives the compiler VFS, WebIDL and asynchronous polling. The old pipeline remains reachable through the active slot on refusal and through the owning frame until its submitted work completes. Close interrupts publication and drains the device request. The selector and group 3, binding 23 come from the application. All authored shader code is Tower. The worker fetched its inputs on Open. The edit traces contain zero file fetches.
+
+**Device and compiler.** Chromium 159.0.8154.6 selected a hardware NVIDIA GeForce RTX 5060 Ti, device `0x2d04`, Vulkan, driver `NVIDIA: 590.48.01 590.48.1.0`. Host driver 590.48.01. Worker `90544dd2-3e79-4cf5-9733-8f58cbc96faa` observed one device (object 1), application instance 2, compiler instance 3 and environment 10583440. Guest Wasm SHA-256 was `8c642021a0a17863c39718c74a76c885a89ca5585552e97d538fa21432e7ded5`. The existing rendering release candidate from 9ec3977c supplied the Wasm compiler `03c26c6973f80488e8a169500024afef5c8dc8bfe2ed7a64617d7527c78b52f4`, restored from its delta against Pages `9cdf1b716b9e6d0ca683aea7b6ee2140a9428d84`. Each edit called the actual `tw_llvm_compute_symbol` export once with the selector source, `selected_compute`, 3 and 23. Dispatch alone made zero compiler calls.
+
+| Observation | Accepted revision | Guest / WebGPU pipeline | Queue result |
+| --- | ---: | --- | --- |
+| Original, divide by 7 | 1 | 4 / 5 | Completed, original CPU bytes |
+| Edit to 32 | 2 | 106 / 24 | Completed, divide-by-32 CPU bytes |
+| Edit 32 to 9 | 3 | 208 / 42 | Completed, edited CPU bytes |
+| Malformed imported source | 3 | 208 / 42 | Zero modules, pipelines and submissions. Unexpected right parenthesis in controls.tower at byte 317 |
+| Explicit dispatch after compiler refusal | 3 | 208 / 42 | Completed, edited CPU bytes |
+| Injected invalid WebGPU module after successful Tower compile | 3 | 208 / 42 | Pipeline creation rejected, zero submissions |
+| Explicit dispatch after device refusal | 3 | 208 / 42 | Completed, edited CPU bytes |
+| Restore original Tower text | 6 | 510 / 93 | Completed, original CPU bytes |
+| Close with seventh edit held in the pipeline request | 6 | 510 / 93 | No publication or submission. Queue completion preceded device destruction |
+
+Each positive row dispatched 16 workgroups in 16 passes, submitted once, observed completion and mapped 16 whole 288-byte packets. Each packet contains the 256-byte storage allocation and the separate 32-byte indirect allocation with guards at both ends. The original and edited files from the prior packet hash to `87d0b06df357f9695321102e0d3150577fa5fc805332e5de1f1766fb0747d2e8` and `a71402eb30af869b25d9261374f2cfe5949cafe592aded0b5378fb0f81b3dd1f`. The control half of each 9,216-byte CPU file matched every mapped byte. The 4,608-byte device hashes for divisors 7, 32 and 9 were `0de2670c4ec9d3ff8a01b5a1d6830690139d96eb32a27118be243b1e54a99ac9`, `f460741ebf6f327c7ac34850ba481a11bb32d83ce672b5937147a20932818267` and `48821ef817888447399ab2ba4f069c830ae0f42dc514eac7a4e546455f9c2431`. For 32 the native Tower CPU oracle and guest also agreed across all 160 generated cases before freezing the first 16. The 7 and 9 WGSL hashes matched d5c89301.
+
+**Checks and costs.** The evidence contains the exact replay command, input/output manifests, source and binary hashes, worker requests, whole mappings, isolation settings and samples. From the checkout:
+
+```sh
+dir=scaffolding/examples/shader_compute/dispatch_header/live
+node "$dir/check.mjs" "http://127.0.0.1:45182/$dir/" .qualification/proof .qualification/proof/run
+bash .qualification/cpu32.sh
+bash .qualification/sanitize.sh
+bash .qualification/sanitizer-targets.sh
+bash .qualification/bounds.sh
+node .qualification/bounds-check.mjs "http://127.0.0.1:45182/$dir/" .qualification/proof .qualification/proof/bounds-run
+TOWER_TEST_WASM="$PWD/.qualification/compat/dist/tower.wasm" node --test playground/tests/{webgpu-resident-handles,projects}.test.mjs
+TOWER_TEST_URL=http://127.0.0.1:45183 playground/node_modules/.bin/playwright test --config .qualification/pw-config.mjs graphics-projects.spec.mjs --project desktop --workers 1 --grep 'an ordinary saved graphics program|a retired compute readback error|cancelling a two-frame Execute|reload migrates stock shaders'
+bash .qualification/compile-cost.sh
+bash .qualification/cost.sh
+```
+
+All 13 Node checks and four desktop compatibility checks passed. The latter used the three locally bundled application and execution workers with the published 9cdf1b71 assets and exercised normal Execute, archive export, late compute readback and two-frame cancellation. The bounds-instrumented Wasm guest repeated all hardware checks. LLVM 19 ASan with leak detection and bounds instrumentation passed the native Tower slot lifecycle fixture, including short copy, stale revision, allocation lifetime, rejection, replacement and pending close. The same single-owner fixture passed native TSan. The link maps identify the runtimes. Wasm Clang rejects address and thread sanitizers. Browser/WebGPU driver race instrumentation and allocation counts were unavailable.
+
+The native executable packaging driver initially refused a script package for wasm32. The browser compiler compiled the full app and reported its resolved script root. A first native oracle link included two main functions. The documented library-object link with the runtime main localized passed. The sanitizer fixture needed an executable entry to initialize its globals, and the TSan link needed libgcc_s for unwinding. The Node project suite first lacked its default Wasm fixture path, then passed with the published module selected explicitly.
+
+On the idle Core Ultra 9 285K executor both host timing locks were held. CPU-only forced compilation alternated fixed 7 and 9 sources, one Node process pinned to core 2, two processes per arm, one cold and eight warm requests per process, order static/script/script/static. Each WGSL digest was checked. Using the same reactor, warm median wall/CPU times in ms were 5.43/5.44 for the 20193635 static selector and 5.27/5.28 for the script selector and checked-root lookup. Maximum process RSS was 170960/171624 KiB. Both kept 32 MiB Wasm capacity.
+
+After hardware readback qualification, a separate comparison used one Chromium, one active application worker at a time, CPU affinity 2–5, alternating the same 7 and 9 inputs. Each fresh arm opened this example's VFS, compiler, application and device before replacement and readback. The retained arm reused the open session. There were eight measured requests per arm after one warm-up per block, in fresh/retained/retained/fresh order. Median wall time was 915.9/28.7 ms and median sampled process-tree CPU was 1980/40 ms (10 ms ticks). Sampled peak process-tree RSS was 1425032/1393940 KiB, counting shared pages in each process. Opening the fresh project accounted for a median 894 ms and included loopback source and compiler loading. These are end-to-end host costs. They do not measure shader execution time or the historical Playground's cache-hit latency. Desktop Linux WebGPU is the hardware coverage for this change. Jenkins publication and any hosted build have independent revisions and receipts.
