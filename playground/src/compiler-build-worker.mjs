@@ -1,8 +1,8 @@
 import {compilerObjectTransfers} from './compiler-selection.mjs';
 import {getCompiler, loadCompilerWithBuiltins, useCompiler} from './compiler-runtime.mjs';
 import {fetchBytes, sha256} from './fetch-bytes.mjs';
-import {compileUnits, linkCompiler} from './compiler-build.mjs';
-import {compilerUnitMessages, objectHost} from './compiler-unit.mjs';
+import {compilerResources, compileUnits, linkCompiler} from './compiler-build.mjs';
+import {compilerUnitMessages, loadUnitCompiler, objectHost} from './compiler-unit.mjs';
 import {receiptIndex, shippedObjectKey, downloadSparedObjects, maxObjectBytes} from './compiler-object-download.mjs';
 // A single transferred object set. The page owns it only between Builds.
 const maxObjectCount = 64;
@@ -40,12 +40,19 @@ self.onmessage = async ({data}) => {
     const common = samePaths ? undefined : files.filter(f => originals.has(f.path));
     const ordered = samePaths || recipe.files.filter(f => current.has(f.path)).every(
       (f,i) => f.path === common[i]?.path);
+    // Only extend a transferred set by one ordinary root module. The direct
+    // loadLLVM inputs must already be present, with their original bytes.
+    const addedRoot = compiler?.llvm && data.retained && files.length === recipe.files.length + 1 &&
+      common?.length === originals.size &&
+      ['bedrock.tower','foundation.tower','tower.tower'].every(path => originals.has(path)) &&
+      changedPaths.find(path => !path.includes('/') && !originals.has(path));
     const eligible = samePaths
       ? changedPaths.every(path => /^compiler\/(?:[a-zA-Z0-9_]+\/)*[a-zA-Z0-9_]+\.tower$/.test(path))
       : ordered && originals.size === recipe.files.length && current.size === files.length &&
         recipe.files.every(f => canonical(f.path)) && files.every(f => canonical(f.path)) &&
         recipe.units.every(u => current.has(u.entry)) &&
-        changedPaths.every(path => path.includes('/') && path.endsWith('.tower') && !path.startsWith('types/'));
+        changedPaths.every(path => path.endsWith('.tower') && !path.startsWith('types/') &&
+          (path.includes('/') || path === addedRoot));
     const generator = compiler?.llvm && compiler.revision === data.previousLinks?.revision
       ? data.previousLinks?.generator : undefined;
     const key = generator && objectHost && eligible && recipe.units.length <= maxObjectCount
@@ -104,7 +111,19 @@ self.onmessage = async ({data}) => {
         linkInputs = {assets,host:objectHost,generator,selected:{}};
       }
     }
-    const builder = shippedCompiler ?? (await getCompiler('./tower-llvm.wasm.gz')).compiler;
+    // Foundation installation precedes the per-object trace. Replay the actual
+    // unit setup on the extended resource VFS. For a pure addition, the first
+    // changed bootstrap resolution must now select the newly registered file.
+    const checkRoot = prior && addedRoot;
+    const builder = checkRoot ? await loadUnitCompiler(compiler.llvm,compilerResources(files))
+      : shippedCompiler ?? (await getCompiler('./tower-llvm.wasm.gz')).compiler;
+    let setupUnchanged = true;
+    if (checkRoot) {
+      const installed = builder.dependencies?.();
+      const mirror = '.tower/' + addedRoot;
+      setupUnchanged = installed?.length > 0 && !installed.includes(mirror);
+      differences.push(mirror);
+    }
     if (shippedKey && !producing) {
       builder.configureModules({entry:recipe.entry,files,library:'.'});
       try {
@@ -124,7 +143,7 @@ self.onmessage = async ({data}) => {
     const slots = new Map(recipe.units.map(({object},i) => [object,i]));
     const units = recipe.units.filter(({object},i) => {
       if (sparedInputs?.has(object)) inputs[object] = sparedInputs.get(object);
-      else if (prior && (!differences.length || builder.sparesObject(receipts[i],differences,!samePaths)))
+      else if (prior && setupUnchanged && (!differences.length || builder.sparesObject(receipts[i],differences,!samePaths)))
         inputs[object] = prior.objects[i];
       else {
         if (prior && receipts[i]?.raw)

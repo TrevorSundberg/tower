@@ -50,7 +50,7 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
     module,
     memoryCapacityBytes: () => e.memory.buffer.byteLength,
     configureModules: modules.configure,
-    dependencies: modules.dependencies,
+    dependencies: e.frontend_modules_used_count && e.frontend_modules_used_name ? modules.dependencies : undefined,
     objectReceipt:() => objectReceipt(),
     sparesObject(receipt,paths,namespaceChanged = false) {
       // A prefix ending at a name boundary is still a syntactically valid list.

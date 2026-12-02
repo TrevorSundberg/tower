@@ -2,6 +2,10 @@ import {loadLLVM} from './llvm-host.mjs';
 
 export const objectHost = typeof TOWER_OBJECT_HOST === 'string' ? TOWER_OBJECT_HOST : undefined;
 
+export function loadUnitCompiler(module, grammar) {
+  return loadLLVM(module,undefined,grammar.foundation,undefined,grammar.bedrock,{tower:grammar.tower,builtins:grammar});
+}
+
 // A worker owns one complete compiler instance, allocator and in-memory FS.
 // Only immutable inputs and owned output bytes cross this boundary. The parent
 // controls dispatch through the Tower coordinator, not through this adapter.
@@ -13,7 +17,7 @@ export function compilerUnitMessages(send) {
         if (compiler) throw new Error('Compiler worker is already initialized');
         ({files,grammar,revision,profile} = data);
         sources = new Map(files.map(file => [file.path,file.text]));
-        compiler = await loadLLVM(data.module,undefined,grammar.foundation,undefined,grammar.bedrock,{tower:grammar.tower,builtins:grammar});
+        compiler = await loadUnitCompiler(data.module,grammar);
         send({type:'ready',revision,profile});
         return;
       }

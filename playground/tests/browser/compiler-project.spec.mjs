@@ -203,7 +203,7 @@ test('editable compiler reuses a converged object set and rejects a new shadowin
     if (cold.error) throw new Error(cold.error);
     const successor = (result,revision) => ({compiler:{...result.modules,revision},
       previousLinks:{revision,generator:result.hashes.llvm,reactors:result.links,verification:result.verification}});
-    let result = await build(successor(cold,1));
+    let result = await build({...successor(cold,1),buildWorkers:'4'});
     if (result.error) throw new Error(result.error);
     const misses = result.stats.timings.length;
     const warm = [];
@@ -238,25 +238,48 @@ test('editable compiler reuses a converged object set and rejects a new shadowin
       const receiptAt = entry => recipe.units.findIndex(unit => unit.entry === entry);
       const receipts = result.retained.receipts;
       receipts[receiptAt('units/compiler_ide.tower')] = undefined;
-      const truncated = receipts[receiptAt('units/compiler_parser_nodes.tower')];
+      const truncated = receipts[receiptAt('units/compiler_bytes.tower')];
       const prefix = truncated.reads.indexOf(0) + 1;
       if (!prefix || prefix === truncated.reads.length) throw new Error('Expected multiple resolved names');
       truncated.reads = truncated.reads.slice(0,prefix);
+      // Force object emission even when this small unit fits the retained IR budget.
+      truncated.raw = undefined;
     }
     result = await build({...successor(result,5),files:batchFiles},result.retained);
     if (result.error) throw new Error(result.error);
     const batch = {links:result.linkStats.calls,hashes:result.hashes,hits:result.stats.objectHits,
+      emitted:result.stats.timings.filter(unit => !unit.irHit).map(unit => unit.entry),
       compiled:result.stats.timings.map(unit => unit.entry)};
     const shadow = {path:'units/tower.tower',text:'import missing_shadow_dependency;'};
     const failed = await build({...successor(result,6),files:[...batchFiles,shadow]},result.retained);
     const repaired = await build({...successor(result,6),files:batchFiles},failed.returnedInputs);
     if (repaired.error) throw new Error(repaired.error);
+    // Retry the same importing source after the missing root arrives. Its own
+    // unresolved import distinguishes entering that module from a stale object.
+    const requiring = batchFiles.map(f => f.path === 'compiler/utf8.tower'
+      ? {...f,text:'import extra_resource;\n'+f.text} : f);
+    const waiting = await build({...successor(repaired,7),files:requiring},repaired.retained);
+    if (!waiting.error?.includes('Cannot read imported module: extra_resource') || !waiting.returnedInputs)
+      throw new Error('Expected a missing root and returned compiler inputs: '+waiting.error);
+    const consulted = await build({...successor(repaired,7),files:[...requiring,
+      {path:'extra_resource.tower',text:'import missing_inside_resource;'}]},waiting.returnedInputs);
+    if (!consulted.error?.includes('extra_resource.tower: Cannot read imported module: missing_inside_resource') ||
+        consulted.modules || !consulted.returnedInputs) throw new Error('Expected the new root diagnostic: '+consulted.error);
+    const root = {path:'extra_resource.tower',text:'import tower;'};
+    const valid = await build({...successor(repaired,7),buildWorkers:'4',files:[...requiring,root]},
+      structuredClone(consulted.returnedInputs));
+    if (valid.error) throw new Error(valid.error);
     // An unused root resource is installed in the verification VFS. It
     // changes none of the linked objects, but requires a new candidate check.
-    const resource = await build({...successor(repaired,7),files:[...recipe.files,
-      {path:'extra_resource.tower',text:'import tower;'}]},repaired.retained);
+    const resource = await build({...successor(repaired,7),buildWorkers:'4',files:[...batchFiles,root]},consulted.returnedInputs);
     if (resource.error) throw new Error(resource.error);
-    return {units:recipe.units.length,hashes:cold.hashes,misses,warm,supportsReads,comment,batch,
+    const exports = new Set(WebAssembly.Module.exports(repaired.modules.llvm).map(item => item.name));
+    const supportsLookup = ['frontend_modules_used_count','frontend_modules_used_name','frontend_object_spares',
+      'frontend_object_trace_open','frontend_object_trace_reads','frontend_object_trace_close']
+      .every(name => exports.has(name));
+    return {units:recipe.units.length,hashes:cold.hashes,misses,warm,supportsReads,supportsLookup,comment,batch,
+      valid:{entries:valid.stats.timings.map(unit => unit.entry),links:valid.linkStats.calls,hashes:valid.hashes,
+        verifiedEarlier:valid.linkStats.verificationReused},resourceEntries:resource.stats.timings.length,
       resource:{hashes:resource.hashes,links:resource.linkStats.calls,verifiedEarlier:resource.linkStats.verificationReused},
       repair:{hits:repaired.stats.objectHits,compiles:repaired.stats.timings.length,links:repaired.linkStats.calls,hashes:repaired.hashes},
       error:failed.error,published:!!(failed.retained || failed.modules)};
@@ -266,6 +289,12 @@ test('editable compiler reuses a converged object set and rejects a new shadowin
     expect(generation).toEqual({links:[],verifiedEarlier:true,workers:0,hits:receipt.units,compiles:0,hashes:receipt.hashes});
   }
   expect(receipt.resource).toEqual({links:[],verifiedEarlier:false,hashes:receipt.hashes});
+  expect(receipt.valid.links).toEqual([]);
+  expect(receipt.valid.hashes).toEqual(receipt.hashes);
+  expect(receipt.valid.verifiedEarlier).toBe(false);
+  if (receipt.supportsLookup) expect(receipt.valid.entries).toEqual(['units/compiler_utf8.tower']);
+  else expect(receipt.valid.entries).toHaveLength(receipt.units);
+  expect(receipt.resourceEntries).toBe(receipt.supportsLookup ? 0 : receipt.units);
   expect(receipt.comment.verifiedEarlier).toBe(true);
   expect(receipt.comment.links).toEqual([]);
   expect(receipt.comment.hashes).toEqual(receipt.hashes);
@@ -276,7 +305,9 @@ test('editable compiler reuses a converged object set and rejects a new shadowin
     expect(receipt.comment.hits).toBe(receipt.units - readers.length);
     expect(receipt.comment.compiled).toEqual(readers);
     expect(receipt.comment.equalIR).toEqual(readers);
-    const rechecked = ['units/compiler_utf8.tower','units/compiler_ide.tower','units/compiler_parser_nodes.tower'].sort();
+    const damaged = ['units/compiler_ide.tower','units/compiler_bytes.tower'];
+    const rechecked = ['units/compiler_utf8.tower',...damaged].sort();
+    expect(receipt.batch.emitted).toEqual(expect.arrayContaining(damaged));
     expect(receipt.batch.compiled.sort()).toEqual(rechecked);
     expect(receipt.batch.hits).toBe(receipt.units - rechecked.length);
   } else {
