@@ -184764,6 +184764,12 @@ comparisons, the desktop and mobile browser checks and the Linux x64 target
 selection. The full manifest includes .nojekyll. The HTTP verifier excludes
 that hosting marker and checks the manifest itself.
 
+### Draw presentation guest using Tower's caller-owned WebGPU pass
+
+Draw reported that its pinned application compiler produced a 665-byte guest at local Draw revision `d1a16745`, based on game revision `06ea8951`. The candidate integrates the active-pass API from Tower PR 112 at `5468b0cc8c00fdda7cc26e037d26f7e476018686`. In Draw's receiver tests, the five provider imports reproduced the released call sequence in the ordinary and compact layouts, through both the counted indexed draw and the cached render bundle. Draw checked the identities of the borrowed objects, selection of the history for each frame parity, and invalidation of the cached bundle on resize. The compact layout applied its arena base once. Its five-word indexed command starts at byte 126641344 and its draw count at byte 126641364 in the same buffer. Draw peer receipt `238b11ad-595f-452a-96b8-4a6f9d484788` identifies this comparison.
+
+Rendering checked the pinned provider dispatch and the documented six-word buffer layout. The counted path passes the argument and count offsets to the caller's active pass. The bundle path calls `executeBundles` with the borrowed bundle. The existing Tower device receipt covers a separate fixture on an RTX 4060 Ti with NVIDIA 620.73.04, including counted draws and bundles at both offset pairs. Draw's original slot 10 job `2c35782a-9fab-59d6-a084-bffd6845b922` owns the hardware and software island comparison. Candidate device pixels and a Draw release remain pending. This entry records a downstream integration result and changes no runtime code. [Tower provider](https://github.com/TrevorSundberg/tower/blob/5468b0cc8c00fdda7cc26e037d26f7e476018686/playground/src/graphics-imports.mjs) · [Active-pass contract](https://github.com/TrevorSundberg/tower/blob/5468b0cc8c00fdda7cc26e037d26f7e476018686/scaffolding/examples/shader_package/README.md#record-into-an-applications-active-webgpu-pass)
+
 ### Shader imports and in-memory creation on December 2
 
 At `d50355bed7ea0686f446a2bcf8e2e59f40221860` the stock perspective example
