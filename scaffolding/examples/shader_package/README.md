@@ -207,6 +207,68 @@ perspective reference. The next two match the edited reference, including the
 draw after rejection. The [device report](../../../docs/temporal-opcode-research-journal.md#webgpu-replacement-from-resident-tower-shader-code-on-host-11)
 identifies the captures, browser transport and observer commands.
 
+### sRGB color attachments on a browser canvas
+
+Pass `GpuRgba8UnormSrgb` or `GpuBgra8UnormSrgb` to `gpu_begin_frame`.
+Both take linear RGBA fragment output. The frame texture and its default
+view have the requested sRGB format, as does the resident pipeline. On
+presentation the provider copies the encoded texels to an opaque canvas
+configured with the matching `rgba8unorm` or `bgra8unorm` base. The canvas
+is a copy destination, so it needs no alternate view. This preserves the
+frame texture while an asynchronous replacement is pending. The existing
+`GpuRgba8Unorm` value 1 selects linear storage. Other providers validate
+their own supported formats. [WebGPU texture copy compatibility](https://www.w3.org/TR/webgpu/#copy-compatible)
+
+The sample selects the existing position-only `triangle.vertex` and the
+two-column `columns.columns` through separate checked function selectors.
+The latter takes integer pixel coordinates and a pointer to the library's
+nominal `FragmentColor`. Each returning path writes four independent linear
+f32 channels. The supported channel expressions are f32 literals and copies
+of initialized scalar bindings. Ordered u32 comparisons choose returning
+paths. Formats apply transfer and storage order after the fragment runs.
+
+From the repository root, build the Linux development driver and use GNU
+Make 4.3 or later in a private directory. Set `SDK` to the SPIRV-Tools
+installation prefix and `SYSROOT` to the Linux linker sysroot.
+
+```sh
+sample="$PWD/scaffolding/examples/shader_package"
+out=$(mktemp -d)
+bash playground/scripts/build_linux_x64.sh "$out/compiler"
+tc="$out/compiler/towerc"
+make -C "$out" -f "$sample/color/Makefile" TOWERC="$tc" CC=clang \
+  SYSROOT="${SYSROOT:-/}" SDK="${SDK:-/usr}" all vulkan
+"${SDK:-/usr}/bin/spirv-val" --target-env vulkan1.1 "$out/vertex.spv"
+"${SDK:-/usr}/bin/spirv-val" --target-env vulkan1.1 "$out/fragment.spv"
+"$tc" --test "$sample/color/columns_test.tower" --foundation scaffolding/foundation.tower --jobs 1
+echo '<!doctype html><title>Color check</title><body></body>' > "$out/color.html"
+python3 -m http.server 18494 --bind 127.0.0.1 --directory "$out" &
+server=$!
+trap 'kill "$server"' EXIT
+node "$sample/check_resident_color.mjs" http://127.0.0.1:18494/color.html \
+  "$out/reference.wasm" "$out/results" "$out/vertex.wgsl" "$out/fragment.wgsl"
+```
+
+The default build creates a browser guest with the verified WGSL byte spans
+embedded. The observer reads the two selected products from the build
+directory for comparison. The extra `vulkan` target uses the same selectors
+and emits SPIR-V 1.3. Each stage's depfile includes its imported sources.
+For an edit trial, change left blue from `0.078125` to `0.1875`, run the
+same Make command, and compile a private copy of `color_reference.tower`
+with its left-blue fraction changed from `5.0 / 64.0` to `3.0 / 16.0`.
+Pass that reference Wasm to the observer. Restore the shader source, rebuild
+and repeat with the original reference.
+
+Set `CHROMIUM` to the installed Chromium executable and install the
+Playground's locked Playwright dependencies. The observer checks the
+device's shader text against each guest span, captures both raw readbacks
+and screenshots, and checks the raw integer-output rejection between them.
+Stored sRGB logical RGBA must be `89 f8 4f 60` and `0a 78 63 9f`. BGRA
+exchanges the first and third stored lanes. The opaque canvas uses alpha
+255 for both pixels. The edit changes the left blue code from 20 to 48 in
+linear storage and from 79 to 120 in sRGB storage.
+[Device results](../../../docs/temporal-opcode-research-journal.md#checked-color-stages-for-the-resident-srgb-sample)
+
 ## Build and draw a flat u32 pair
 
 Configure the same project with `-DSCENE=flat`. The default sources are
@@ -271,3 +333,42 @@ Run the portable manifest regression from the checkout.
 "$TC" --test scaffolding/library/graphics/shader_package_test.tower \
   --foundation scaffolding/foundation.tower --jobs 1 --test-details
 ```
+
+### Native readback of the checked color stages
+
+On x86-64 Linux, use the same color selectors and the PR 44 Linux compiler
+with its adjacent resources. The Vulkan SDK supplies SPIRV-Tools, the loader
+and the Khronos validation layer. Node runs the Tower Wasm pixel reference.
+From a Tower checkout, use a private build directory and set the compiler
+and SDK to absolute paths.
+
+```sh
+rules="$PWD/scaffolding/examples/shader_package/color/Makefile"
+mkdir -p build/color-native
+make -C build/color-native -j1 -f "$rules" TOWERC="$TOWERC" SDK="$SDK" \
+  VULKAN_LOADER="$SDK/lib/libvulkan.so.1" CC=clang check-native
+```
+
+Set `SYSROOT` and `ATOMIC_LIBRARY` when the host uses a separate link
+sysroot. The two native descriptors embed the verified SPIR-V words in
+the executable. Each frame borrows the same selected physical device and
+graphics queue. Set `VK_DRIVER_FILES` to select the ICD. The runner prints
+the actual device, driver and optimal-tiling feature masks.
+
+The host sets `VkGpuFrame.offscreen` and supplies a pixel callback.
+`gpu_begin_frame` checks the requested format and image capabilities and
+owns a fresh, single-sample color attachment. A completed render pass
+followed by `gpu_submit` copies tightly packed rows and waits for a fence
+before mapping. The callback borrows the bytes only through return. The
+frame releases the image and staging allocation after the callback.
+Window callers use their acquired image and `gpu_present` as before.
+
+The runner requests Vulkan formats 37, 43 and 50 and writes their raw
+stored bytes to `rgba8unorm.bin`, `rgba8unorm-srgb.bin` and
+`bgra8unorm-srgb.bin`. It reports an unavailable format and returns
+failure if any required arm is missing. In each frame the provider rejects
+an extra vertex stream before the driver creates a replacement pipeline.
+The runner binds the accepted zero-stream pipeline for the draw. For a
+sealed browser receipt, add its directory as the final argument to
+`color/check_native.mjs reference.wasm CAPTURES BROWSER_RECEIPT`. This
+also checks the browser's two mapped textures and logical opaque pixels.

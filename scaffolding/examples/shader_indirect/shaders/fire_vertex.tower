@@ -1,0 +1,15 @@
+import tower;
+import library.graphics.flat_location;
+
+struct ClipPosition { x: f32; y: f32; z: f32; w: f32; }
+
+[flat_location(15)]
+export fn fire_vertex(index: i16, instance: u32, position: ClipPosition*): u32 {
+    var x: f32 = index == 2 ? 0.0 : -1.0;
+    var y: f32 = index == 1 ? 0.0 : -1.0;
+    position.x = x + convert(f32, instance % 4) * 0.5;
+    position.y = y + convert(f32, instance / 4) * 0.5;
+    position.z = 0.0;
+    position.w = 1.0;
+    return instance;
+}

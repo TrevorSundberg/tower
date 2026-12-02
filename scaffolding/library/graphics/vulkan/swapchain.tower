@@ -174,12 +174,16 @@ fn present_record_color(T: type, ctx: PresentDevice*, swap: WindowSwapchain*, in
 }
 
 fn present_begin_color(cmd: VkCommandBufferHandle*, swap: WindowSwapchain*, index: u32, color: VkClearValue): void {
-    var barrier: VkImageMemoryBarrier = { sType: VkImageBarrierTag, image: swap.images[index],
+    vk_begin_color_image(cmd, swap.images[index], swap.views[index], swap.extent, color);
+}
+
+fn vk_begin_color_image(cmd: VkCommandBufferHandle*, image: VkImageHandle*, view: VkImageViewHandle*, extent: VkExtent2D, color: VkClearValue): void {
+    var barrier: VkImageMemoryBarrier = { sType: VkImageBarrierTag, image: image,
         subresourceRange: { aspectMask: VkColorAspect, levelCount: 1, layerCount: 1, ..default },
         srcQueueFamilyIndex: VkNoFamily, dstQueueFamilyIndex: VkNoFamily,
         newLayout: VkColorLayout, dstAccessMask: VkColorWrite, ..default };
     vkCmdPipelineBarrier(cmd, VkStageTop, VkStageColor, 0, 0, null, 0, null, 1, &barrier);
-    vk_begin_clear_attachment(cmd, swap.views[index], swap.extent, color);
+    vk_begin_clear_attachment(cmd, view, extent, color);
 }
 
 fn present_finish_image(cmd: VkCommandBufferHandle*, image: VkImageHandle*, layout: u32, access: u32, stage: u32): void {

@@ -1,0 +1,75 @@
+import tower;
+import .embed_payload;
+import host.driver_files;
+import compiler.host_text;
+import library.bytes;
+import library.bytes_types;
+import library.graphics.shader_package;
+import library.graphics.word_grid;
+
+extern fn getenv(name: u8*): u8*;
+extern fn puts(text: u8*): i32;
+extern fn exit(status: i32): void;
+extern fn strcmp(a: u8*, b: u8*): i32;
+
+// WGSL lives in a Wasm data segment. The descriptor excludes the Tower
+// literal's terminator. Escape source delimiters without altering the bytes.
+fn wgsl_literal(out: ByteBuffer*, code: ByteBuffer*): bool {
+    if !bytes_push(out, *"\"") { return false; }
+    for (var i: usize = 0; i < code.length; i++) {
+        var c = code.data[i];
+        match c {
+            10 => { if !shader_field(out, "\\n") { return false; } }
+            13 => { if !shader_field(out, "\\r") { return false; } }
+            9 => { if !shader_field(out, "\\t") { return false; } }
+            34 => { if !shader_field(out, "\\\"") { return false; } }
+            92 => { if !shader_field(out, "\\\\") { return false; } }
+            _ => { if c == 0 || !bytes_push(out, c) { return false; } }
+        }
+    }
+    return bytes_push(out, *"\"");
+}
+
+// Reconstruct the expected package receipt before embedding its bytes.
+fn embed(native: bool, path: u8*, manifest: u8*, entry: u8*, output: u8*): i32 {
+    if path == null || manifest == null || entry == null || output == null {
+        puts("expected ARTIFACT, MANIFEST, ENTRY and OUTPUT"); return 2;
+    }
+    var vertex = strcmp(entry, "vertex") == 0;
+    if !vertex && strcmp(entry, "columns") != 0 {
+        puts("unexpected color package entry"); return 1;
+    }
+    var asset: ShaderAsset = {format: ShaderArtifact.BrowserWgsl, target: "wasm32-unknown-unknown",
+        module: vertex ? "vertex" : "fragment", entry: entry};
+    if native { asset.format = ShaderArtifact.VulkanSpirv; asset.target = "x86_64-pc-linux-gnu"; }
+    var stage = vertex ? WordShaderStage.Vertex : WordShaderStage.Fragment;
+    var graphics: PackageGraphicsInterface = {position_only: true, ..default};
+    var code: ByteBuffer = default;
+    var receipt: ByteBuffer = default;
+    var module: ByteBuffer = default;
+    defer bytes_dispose(&code);
+    defer bytes_dispose(&receipt);
+    defer bytes_dispose(&module);
+    if !driver_read_file(path, &code) || !driver_read_file(manifest, &receipt) {
+        puts("cannot read graphics shader package"); return 1;
+    }
+    if !package_receipt_matches(&receipt, &code, &asset, stage, null, graphics) {
+        puts("graphics shader receipt does not match expected package and bytes"); return 1;
+    }
+    var ok = shader_field(&module, "import tower;\nimport library.graphics.graphics_shader_input;\nimport library.graphics.shader_package;\nimport library.graphics.word_grid;\n");
+    if native {
+        ok = ok && embed_payload(&module, &code, true)
+            && shader_field(&module, "fn stage_input(): GpuGraphicsShaderInput { return {data: bits(u8*, &payload[0]), capacity: sizeof(decltype(payload)), offset: 0, size: sizeof(decltype(payload)), format: ShaderArtifact.VulkanSpirv, stage: WordShaderStage.");
+    } else {
+        ok = ok && shader_field(&module, "var length: usize = ") && host_json_unsigned(&module, convert(u64, code.length))
+            && shader_field(&module, ";\nvar input: GpuGraphicsShaderInput = {data: ") && wgsl_literal(&module, &code)
+            && shader_field(&module, ", capacity: length, offset: 0, size: length, format: ShaderArtifact.BrowserWgsl, stage: WordShaderStage.");
+    }
+    ok = ok && shader_field(&module, vertex ? "Vertex" : "Fragment")
+        && shader_field(&module, ", device_entry: \"") && shader_field(&module, package_device_entry(stage, !native, graphics))
+        && shader_field(&module, "\", graphics: {position_only: true, ..default}};")
+        && shader_field(&module, native ? " }\n" : "\nfn package_input(): GpuGraphicsShaderInput* { return &input; }\n");
+    if !ok || !driver_write_file(output, module.data, module.length) { puts("cannot write graphics package module"); return 1; }
+    return 0;
+}
+exit(embed(getenv("EMBED_SPIRV") != null, getenv("ARTIFACT"), getenv("MANIFEST"), getenv("ENTRY"), getenv("OUTPUT")));

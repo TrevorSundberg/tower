@@ -1,0 +1,4 @@
+import tower;
+import examples.shader_package.color.columns as color;
+
+export fn selected_fragment(): decltype(color.columns) { return color.columns; }

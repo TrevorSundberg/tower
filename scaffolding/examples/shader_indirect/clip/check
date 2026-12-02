@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# Run from any directory. OUT receives the modules, receipts and readbacks.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+S=$(cd "$here/../../.." && pwd)
+F="$here/../shaders"
+tc=$(realpath "${TOWERC:?path to the qualified development compiler}")
+VKSDK=$(realpath "${SDK:-/usr}")
+reactors=$(realpath "${REACTORS:?directory containing tower-llvm.wasm and tower-cross.wasm}")
+out=$(realpath -m "${OUT:?fresh output directory}")
+mkdir "$out"
+export PATH="$VKSDK/bin:$PATH"
+export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation VK_LAYER_VALIDATE_SYNC=1
+unset FLIP_Y CAPTURE_WORDS DAWN_REPLAY WRAP_I16
+
+check_validation() {
+ if grep -Eq 'Validation (Error|Warning)' "$1"; then cat "$1"; return 1; fi
+}
+for tool in vulkan oracle feedback; do
+ links=()
+ if [[ $tool = vulkan ]]; then links=(--link "${VULKAN_LOADER:-$VKSDK/lib/libvulkan.so.1}"); fi
+ "$tc" "$here/$tool.tower" --target x86_64-pc-linux-gnu --cc "${CC:-clang-19}" --sysroot "${SYSROOT:-/}" \
+    --foundation "$S/foundation.tower" "${links[@]}" -o "$out/$tool"
+done
+
+for case in stock edit; do
+ dir="$out/$case"; mkdir -p "$dir"; cd "$dir"
+ cp "$F/fire_vertex.tower" vertex.tower
+ if [[ $case = edit ]]; then sed -i 's/instance % 4/instance % 2/' vertex.tower; export EDIT=1; else unset EDIT; fi
+ for ext in spv wgsl; do
+  args=(--target x86_64-pc-linux-gnu --api vulkan --shader-tools "$VKSDK"); if [[ $ext = wgsl ]]; then args=(--target wasm32-unknown-unknown --api webgpu_browser --webidl); fi
+  for stage in vertex fragment; do
+   file=vertex.tower; entry=fire_vertex
+   if [[ $stage = fragment ]]; then file="$F/location_fragment.tower"; entry=pixel; fi
+   "$tc" "$file" --providers "$S/library/graphics/providers/catalog.tower" --emit shader --shader-asset "$stage" --entry "$entry" --shader-stage "$stage" "${args[@]}" -o "$stage.$ext"
+  done
+ done
+ for stage in vertex fragment; do spirv-val --target-env vulkan1.1 "$stage.spv"; done
+ spirv-dis --raw-id vertex.spv -o vertex.spvasm
+ "$out/feedback"
+ spirv-val --target-env vulkan1.1 feedback.spv
+ "$out/oracle"
+ "$out/vulkan" > original.log 2>&1
+ cp device.rgba original.rgba
+ CAPTURE_WORDS=1 "$out/vulkan" > capture.log 2>&1
+ check_validation original.log
+ check_validation capture.log
+ cmp device.words oracle.words
+ cmp device.rgba original.rgba
+ cmp original.rgba oracle.rgba
+ WRAP_I16=1 CAPTURE_WORDS=1 "$out/vulkan" > high-index.log 2>&1
+ check_validation high-index.log
+ cmp device.words oracle.words
+ cmp device.rgba original.rgba
+ mv oracle.words native.expected
+ FLIP_Y=1 "$out/oracle"; mv oracle.words flipped.expected
+done
+
+cmp -s "$out/edit/device.words" "$out/stock/device.words" && { echo 'Arithmetic edit had no effect' >&2; exit 1; }
+DAWN_DUMP=1 node "$here/browser.mjs" "$reactors" "$out" "$(dirname "$tc")/share/tower"
+for dir in "$out/stock" "$out/edit"; do
+ for label in llvm-flip llvm-native cross-flip cross-native; do
+  mkdir -p "$dir/$label"; cd "$dir/$label"
+  sed -E '/OpEntryPoint /s/"[^"]+"/"main"/' "../$label-Fragment.spvasm" > fragment.spvasm
+  sed -E '/OpEntryPoint /s/"[^"]+"/"main"/' "../$label-Vertex.spvasm" > vertex.spvasm
+  for stage in vertex fragment; do
+   spirv-as --target-env spv1.4 "$stage.spvasm" -o "$stage.spv"; spirv-val --target-env vulkan1.2 "$stage.spv"
+  done
+  "$out/feedback"
+  spirv-val --target-env vulkan1.2 feedback.spv
+  CAPTURE_WORDS=1 DAWN_REPLAY=1 "$out/vulkan" > replay.log 2>&1
+  case $label in *flip) expected=flipped;; *) expected=native;; esac
+  cmp device.words "../$expected.expected"
+  check_validation replay.log
+ done
+done
+
+for ext in spv wgsl; do
+ args=(--target x86_64-pc-linux-gnu --api vulkan --shader-tools "$VKSDK")
+ if [[ $ext = wgsl ]]; then args=(--target wasm32-unknown-unknown --api webgpu_browser --webidl); fi
+ cd "$out"
+ flags=(--providers "$S/library/graphics/providers/catalog.tower" --emit shader --shader-asset vertex --shader-stage vertex)
+ "$tc" "$F/location_vertex.tower" "${flags[@]}" "${args[@]}" --entry vertex -o "legacy.$ext"
+ for entry in mixed nonliteral quotient_zero remainder_zero subnormal conditional_store; do
+  case $entry in
+   mixed) reason='x,y,z,w i16 or f32';;
+   subnormal) reason='normal f32 literal';;
+   conditional_store) reason='conditional clip stores';;
+   *) reason='nonzero u32 literal divisor';;
+  esac
+  if "$tc" "$here/controls.tower" "${flags[@]}" "${args[@]}" --entry "$entry" -o "refused.$ext" > "$entry-$ext.log" 2>&1; then
+   echo "Unexpected acceptance of $entry for $ext" >&2; exit 1
+  fi
+  grep -F "$reason" "$entry-$ext.log"
+  test ! -e "refused.$ext"
+  test ! -e "refused.$ext.manifest"
+ done
+done
