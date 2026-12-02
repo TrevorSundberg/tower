@@ -40,8 +40,8 @@ reject() {
 }
 reject 'uniform binding collides'
 cp "$here/frame_present.tower" "$copy/"
-sed -i 's/padding: f32\[20\]/padding: u32[20]/' "$copy/frame_inputs.tower"
-reject 'uniform array needs aligned four-float slots'
+sed -i 's/padding: f32\[20\]/padding: i32[20]/' "$copy/frame_inputs.tower"
+reject 'uniform array needs aligned four-lane f32 or u32 slots'
 
 # Independent of the uniform ABI: the PR 100 compiler can emit these two
 # constant-add controls directly from its three-resource entry.

@@ -182625,3 +182625,48 @@ on checks, and the hosted receipt still identified that main revision.
 The Jenkins job API returned HTTP 401 to the assigned host. Final PR status
 and the hosted receipt accompany the raw assignment archive.
 [Fixture and reproduction commands](../scaffolding/examples/shader_package/history_lut/README.md#bounded-frame-input)
+#### Draw presentation flags and fragment compiler coverage
+
+Draw peer receipt `3141d91b-3a14-4b0a-944d-fb72eb0c9350` identifies the next read in its presentation shader. The frame block is 128 bytes at group 0 binding 30. Its final vec4<u32> begins at byte 112, so frame.info.w occupies bytes [124,128). At the Draw release `06ea8951355614a640dbd156e695d18447255e31`, Rendering verified the ordinary and compact shader files between equal release stamps. Their respective SHA-256 digests are `fd8f8c67634dc07eefbe93758430e776fc13105297d68b1b54ec3b9d1757de86` and `5945314baf46b4ecf5bcd6dd1aab4d26f594cac61ab04da537cf4b37c47f744e`. Both implement the same precedence. If either bit in 0x10040000 is set, clamp history RGB and return alpha one before the LUT and HUD. Otherwise grade the color. Bit 0x10000 bypasses the HUD and returns the graded result. When the HUD is enabled its FPS value is the low 16 bits capped at 9999. A digit uses a column-selected divisor, remainder ten, a bounded index into 13 glyph words, and a variable shift. Draw reported that its CPU/Wasm helpers match all 693 glyph pixels in each of two GPU captures. [Shipping ordinary shader](https://kinmenkill.com/game/shaders/present.frag.wgsl) · [Shipping compact shader](https://kinmenkill.com/game/compact/shaders/present.frag.wgsl)
+
+Rendering tested the actual PR 100 Linux driver `17c28cd7564b999094b8e562088319eba6b721b26138279deb24e8ebc0f98cad` at `4446722947670b21375356964177fd3e705eea97` using its adjacent resources. The checked declaration takes x and y, a read-only 2D RGBA16Float history, a filterable 3D volume, a filtering sampler and a four-channel output. The binding attributes are `[storage_image_binding(1, 4)]`, `[image_binding(0, 298)]` and `[sampler_binding(0, 806)]`. This revision has no fourth resource for the 128-byte frame block in this entry. Its original fragment outputs reproduced byte for byte, SPIR-V `47796467a33823e51b2e86fa2715abfd8798e475619f321131a26b0ff82c4c09` and WGSL `50ee55888132939aa18c48ccd2bd9ca72f70f1faf0abcf50dd0a298223d9bbf6`. [Checked declaration](https://github.com/TrevorSundberg/tower/blob/4446722947670b21375356964177fd3e705eea97/scaffolding/examples/shader_package/history_lut/present.tower)
+
+For the admission probes, copy present.tower and its sibling logc.tower from that revision. Insert the tested statement immediately after `load_rgba16float_texel`. Use the fragment compiler commands from the linked build script, one worker, the same entry and shader asset, and a separate directory per output pair. For each predicate row the body was `if P { color.a = 1.0; return; }`, followed by the existing grading path. Every positive SPIR-V module passed `spirv-val --target-env vulkan1.1`. These are compiler tests. [Both compiler commands](https://github.com/TrevorSundberg/tower/blob/4446722947670b21375356964177fd3e705eea97/scaffolding/examples/shader_package/history_lut/build.sh)
+
+| Operation on the checked RGBA fragment | Vulkan SPIR-V and direct WebGPU output |
+| --- | --- |
+| Original shader, returning `x < y`, nested returning `x < 3` inside that branch | Accepted on both targets |
+| `if x < y { color.r = 1.0; }` followed by grading | Both reject the arm that falls through |
+| `x == y`, `x != y` | Both require an ordered u32 comparison |
+| `(x / 10) < y`, `(x / y) < 10`, `(x % 10) < y` | Both reject these integer operations in the fragment |
+| `(x >> y) < 2`, `(x & 65535) < y` | Both reject the expressions |
+| Read `glyphs[x]` in a nested returning comparison after checking `x < 13`; module array initialized with the shipping 13 glyph words | Both report an unsupported Foundation expression |
+
+Rendering task `b07e0c08-cb26-5832-aceb-87b98ab0e32a` was still queued at this review. On its returned compiler, repeat the admission probes, record the checked declaration and import for the fourth binding, and distinguish the production u32 at byte 124 from the existing fixture's f32 bias at bytes 32, 36 and 40. Verify that changing the last word, independently of its neighbors, reaches the declared read. Report the exact source and compiler pin to Draw with the supported and rejected operations at that pin. Draw owns the complete HUD and island comparison. Draw received the current matrix under peer receipt `9a70c93a-6ddf-4c10-aaac-b7fb60e307a2`. This documentation and compiler replay change no runtime code.
+
+### Draw's presentation body reads the last word of the frame uniform
+
+Draw reported its application source at local commit `5d34ec0467b7adfb4bdef990278792525f3aaf94`, `tower/web_present_fragment.tower`, in peer receipt `17f4ca5d-fcc5-4c4a-a6de-aca68d0a3af8`. The entry accepts Draw's production `CameraFrame*`, reads `frame.info[3]`, and uses Draw's HUD and the three existing resource operations. Draw reports 54 passing CPU/Wasm resource, flag and guard cases. Moving the load from byte 124 to 120 fails the suite. Replaying the captured histories and shipping LUT for two 913×547 NVIDIA frames gave exact colors for all 1,386 glyph pixels and at most one sRGB code of difference elsewhere. These are Draw's CPU replay results against previously captured pixels. Tower has no independently built shader from that local revision.
+
+Rendering checked the served ordinary and compact presentation shaders at Draw release `06ea8951355614a640dbd156e695d18447255e31`. Both declare the frame uniform at group 0 binding 30. A 64-byte matrix followed by three 16-byte float vectors puts the four-word `info` field at byte 112, so `info[3]` is a u32 at bytes [124,128). Both the raw-history branch and the HUD read that word. The raw-history test uses mask `0x10040000` before grading. Its early return forces output alpha to one. The fetched file hashes from `curl -fsSL URL | sha256sum` were `fd8f8c67634dc07eefbe93758430e776fc13105297d68b1b54ec3b9d1757de86` (ordinary) and `5945314baf46b4ecf5bcd6dd1aab4d26f594cac61ab04da537cf4b37c47f744e` (compact). [Ordinary shader](https://kinmenkill.com/game/shaders/present.frag.wgsl) · [Compact shader](https://kinmenkill.com/game/compact/shaders/present.frag.wgsl)
+
+The existing Tower assignment `b07e0c08-cb26-5832-aceb-87b98ab0e32a` was queued at review time. Its acceptance check for the Draw layout is to vary the u32 at byte 124 independently of the word at 120, including a case where only the neighbor changes. Preserve the original Tower bias fixture at bytes 32, 36 and 40. Return the checked Tower declaration, the compiler pin, commands for both outputs and the fragment control-flow and integer-operation results documented above. Draw can then apply that declaration to its own typed parameter. Draw job `cba16416` owns executing the full body on a device. This entry records a source check and an application reference. It changes no runtime code.
+
+### Intel reference for a frame uniform bound at byte 256
+
+Draw peer receipt `332907f3-14c4-4f8e-881d-abbda29d169a` reports a comparison on a Windows Intel Xe-LPG 8086:7d67 using D3D12 driver 32.0.101.9175. The device ran the shipping ordinary and compact WebGPU presentation fragments identified above. Using the measured LUT sample with the HUD disabled and the recorded stored colors, the CPU-compiled Tower body matched all 17 complete 156×41 float and sRGB frame cases in each layout. The cases cover all 13 glyphs and raw-mask priorities. Draw's device receipts are `8b09f5b1` and `6f695cec`. These observations belong to Draw. Device execution of the Tower-generated presentation fragment is pending.
+
+At group 0 binding 30, the 128-byte uniform occupied [256,384) of its backing buffer. The flag word occupies [380,384), with the independent neighbor at [376,380). Draw reports that changing only the neighbor preserved the image. Moving both shader reads to the neighbor produced the image with the HUD disabled, and restoring the reads recovered the displayed value 1234. For raw history RGBA `[-0.5, 0.25, 2, 8156]`, the stored float result was `[0, 0.25, 1, 1]`.
+
+Rendering rechecked both retained shipping shader hashes and both flag reads against the preceding source review. The PR 100 WebGPU control creates its uniform bind group with `{buffer: frame}`, which tests offset zero. For Tower assignment `b07e0c08-cb26-5832-aceb-87b98ab0e32a`, bind the same 128-byte layout at offset 256, give the absolute byte-124 word a distinguishable value, then change the two in-range words independently without changing the pipeline. This distinguishes ignoring the binding offset from selecting the adjacent member. Reuse the recorded Draw references for later comparison. The assignment was queued at review. [PR 100 WebGPU control](https://github.com/TrevorSundberg/tower/blob/4446722947670b21375356964177fd3e705eea97/scaffolding/examples/shader_package/history_lut/webgpu.mjs)
+
+### Returned frame-word qualification
+
+Rendering request from Draw receipts `3141d91b`, `17f4ca5d` and `332907f3`.
+The original frame-bias fixture at PR 119 remains the compatibility control.
+The additional declaration uses a separate production-layout camera record,
+a 128-byte view starting at byte 256 and independent words at absolute
+124, 376 and 380. The acceptance check is an unsigned load from relative
+byte 124 and an output change on the same pipeline only for the selected
+word. The integer and control-flow matrix records compile outcomes at the
+returned driver. Draw owns full presentation and island validation.

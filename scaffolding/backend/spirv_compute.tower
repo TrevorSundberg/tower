@@ -46,6 +46,7 @@ struct ComputeEmission {
     uniform_group: u32;
     uniform_binding: u32;
     uniform_read: bool;
+    uniform_u32_slots: bool;
     storage_parameter: void*; // Additional read-only view alongside the sampled volume.
     storage_group: u32;
     storage_binding: u32;
@@ -307,30 +308,50 @@ fn sample_extent(out: ComputeEmission*, call: FoundationNode*, callee: Foundatio
 
 // A field read must belong to this parameter's checked record. Member IDs
 // are ordinal so source identifiers never leak into a target language.
-fn uniform_field(out: ComputeEmission*, n: FoundationNode*): usize {
+fn uniform_field(out: ComputeEmission*, field: FoundationNode*, subscript: FoundationNode*): usize {
     var fields = &out.uniform_record.items;
     for (var i: usize = 0; i < fields.length; i++) {
-        if n.binding != fields.data[i] { continue; }
+        if field.binding != fields.data[i] { continue; }
+        var component: u64 = 0;
+        var unsigned = false;
+        if subscript != null {
+            var member = sem_get(fields.data[i]);
+            if member.type.scalar != SArray || member.type.record == null { out.error = "expected a uniform array field"; return 0; }
+            var array = sem_get(member.type.record);
+            if subscript.kind != KOperand || !subscript.constant || subscript.bits >= convert(u64, array.length) {
+                out.error = "uniform array read requires an in-range literal index"; return 0;
+            }
+            component = subscript.bits;
+            unsigned = array.element.scalar == SU32;
+        }
         out.uniform_read = true;
         var id = out.next++;
         var body = &out.body;
         if out.wgsl != null {
-            return wgsl_let(body, id) && shader_text(body, "uniform_data.m")
-                && host_json_unsigned(body, convert(u64, i)) && shader_text(body, ";\n") ? id : 0;
+            var ok = wgsl_let(body, id) && shader_text(body, "uniform_data.m") && host_json_unsigned(body, convert(u64, i));
+            if subscript != null {
+                ok &&= bytes_push(body, *"[") && host_json_unsigned(body, component / UniformSlotWords)
+                    && shader_text(body, "][") && host_json_unsigned(body, component % UniformSlotWords) && bytes_push(body, *"]");
+            }
+            return ok && shader_text(body, ";\n") ? id : 0;
         }
         var index = shader_integer_literal(out, convert(u64, i));
         var address = out.next++;
-        return index != 0 && compute_id(body, address) && shader_text(body, " = OpAccessChain %uniform_float %uniform_data ")
-            && compute_id(body, index) && bytes_push(body, 10) && compute_id(body, id)
-            && shader_text(body, " = OpLoad %f32 ") && compute_id(body, address) && bytes_push(body, 10) ? id : 0;
+        var ok = index != 0 && compute_id(body, address)
+            && shader_text(body, unsigned ? " = OpAccessChain %uniform_uint %uniform_data " : " = OpAccessChain %uniform_float %uniform_data ")
+            && compute_id(body, index);
+        if subscript != null {
+            var slot = shader_integer_literal(out, component / UniformSlotWords);
+            var lane = shader_integer_literal(out, component % UniformSlotWords);
+            ok &&= slot != 0 && lane != 0 && bytes_push(body, 32) && compute_id(body, slot) && bytes_push(body, 32) && compute_id(body, lane);
+        }
+        return ok && bytes_push(body, 10) && compute_id(body, id)
+            && shader_text(body, unsigned ? " = OpLoad %u32 " : " = OpLoad %f32 ") && compute_id(body, address) && bytes_push(body, 10) ? id : 0;
     }
     out.error = "field outside the bound uniform record"; return 0;
 }
 
 fn color_expression(out: ComputeEmission*, n: FoundationNode*): usize {
-    if out.uniform_parameter != null && n.kind == KField && n.indirect && resource_parameter_copy(out.uniform_parameter, n.left) {
-        return uniform_field(out, n);
-    }
     if n.kind == KField && n.indirect && output_place(out, n.left) == ClipComponents {
         for (var lane: usize = 0; lane < ClipComponents; lane++) {
             if n.binding == out.output_record.items.data[lane] && out.clip[lane] != 0 { return out.clip[lane]; }
@@ -366,6 +387,12 @@ fn compute_expression(out: ComputeEmission*, entity: void*): usize {
             : out.clip_scalar == SF32 ? "unsupported f32 clip stage operand"
             : out.stage == WordShaderStage.Vertex ? "expected a scalar i16 operand" : "expected a scalar u32 operand";
         return 0;
+    }
+    if out.uniform_parameter != null && (n.kind == KField || n.kind == KIndex) {
+        var field = n.kind == KIndex ? sem_get(n.left) : n;
+        if field.kind == KField && field.indirect && resource_parameter_copy(out.uniform_parameter, field.left) {
+            return uniform_field(out, field, n.kind == KIndex ? sem_get(n.right) : null);
+        }
     }
     if n.kind == KOperand && !n.constant {
         var value = compute_binding(out, n.binding);
@@ -986,8 +1013,9 @@ fn resource_matches(operation: FoundationNode*, operand: usize, selected: Founda
 }
 
 // Both uniform ABIs can share a scalar f32 field and an aligned run of
-// four-lane f32 slots. Array members reserve layout; scalar fields are readable.
-var UniformSlotBytes: usize = 4 * sizeof(f32);
+// four-lane f32 or u32 slots. A literal element read selects a slot and lane.
+var UniformSlotWords: u64 = 4;
+var UniformSlotBytes = convert(usize, UniformSlotWords) * sizeof(f32);
 fn uniform_layout(out: ComputeEmission*, parameter: void*): u8* {
     var t = &sem_get(parameter).type;
     if t.scalar != SStruct || t.pointers != 1 || t.record == null { return "expected a uniform record pointer before fragment color"; }
@@ -998,10 +1026,11 @@ fn uniform_layout(out: ComputeEmission*, parameter: void*): u8* {
         if shader_scalar(field, SF32) { continue; }
         if field.type.scalar != SArray || field.type.pointers != 0 || field.type.record == null { return "unsupported uniform member"; }
         var array = sem_get(field.type.record);
-        if array.element.scalar != SF32 || array.element.pointers != 0 || array.element.record != null
+        if (array.element.scalar != SF32 && array.element.scalar != SU32) || array.element.pointers != 0 || array.element.record != null
             || field.byte_offset % UniformSlotBytes != 0 || array.size % UniformSlotBytes != 0 {
-            return "uniform array needs aligned four-float slots";
+            return "uniform array needs aligned four-lane f32 or u32 slots";
         }
+        if array.element.scalar == SU32 { out.uniform_u32_slots = true; }
     }
     out.uniform_record = record;
     out.uniform_parameter = parameter;
@@ -1341,6 +1370,9 @@ fn uniform_types(out: ComputeEmission*, text: ByteBuffer*): bool {
     var wgsl = out.wgsl != null;
     var fields = &out.uniform_record.items;
     var ok = !wgsl || shader_text(text, "struct UniformBlock {\n");
+    if !wgsl && out.uniform_u32_slots {
+        ok &&= shader_text(text, "%uniform_lanes = OpTypeVector %u32 4\n%uniform_uint = OpTypePointer Uniform %u32\n");
+    }
     for (var i: usize = 0; i < fields.length; i++) {
         var field = sem_get(fields.data[i]);
         if wgsl { ok &&= shader_text(text, "  m") && host_json_unsigned(text, convert(u64, i)) && shader_text(text, ": "); }
@@ -1348,14 +1380,16 @@ fn uniform_types(out: ComputeEmission*, text: ByteBuffer*): bool {
             if wgsl { ok &&= shader_text(text, "f32,\n"); }
             continue;
         }
-        var slots = sem_get(field.type.record).size / UniformSlotBytes;
+        var array = sem_get(field.type.record);
+        var slots = array.size / UniformSlotBytes;
+        var unsigned = array.element.scalar == SU32;
         if wgsl {
-            ok &&= shader_text(text, "array<vec4<f32>, ") && host_json_unsigned(text, convert(u64, slots)) && shader_text(text, ">,\n");
+            ok &&= shader_text(text, unsigned ? "array<vec4<u32>, " : "array<vec4<f32>, ") && host_json_unsigned(text, convert(u64, slots)) && shader_text(text, ">,\n");
         } else {
             ok &&= shader_text(text, "%len") && host_json_unsigned(text, convert(u64,i))
                 && shader_text(text, " = OpConstant %u32 ") && host_json_unsigned(text, convert(u64,slots))
                 && shader_text(text, "\n%slots") && host_json_unsigned(text, convert(u64,i))
-                && shader_text(text, " = OpTypeArray %rgba %len") && host_json_unsigned(text, convert(u64,i)) && bytes_push(text, 10);
+                && shader_text(text, unsigned ? " = OpTypeArray %uniform_lanes %len" : " = OpTypeArray %rgba %len") && host_json_unsigned(text, convert(u64,i)) && bytes_push(text, 10);
         }
     }
     if wgsl {

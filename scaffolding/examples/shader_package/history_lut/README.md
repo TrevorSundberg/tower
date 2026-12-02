@@ -82,8 +82,8 @@ diagnostic fixture. Draw's production frame has its own layout and semantics.
 
 A checked RGBA fragment can put a pointer to a uniform record immediately
 before its color output and attach `[uniform_binding(group, binding)]`.
-This subset reads scalar f32 fields and reserves aligned f32 arrays in units
-of four floats. The record size must be a multiple of 16 bytes. Both writers
+This subset reads scalar f32 fields and literal elements of aligned f32
+or u32 arrays packed into four-lane slots. The record size must be a multiple of 16 bytes. Both writers
 use the checked record, member identities and descriptor attributes.
 
 The following commands use the extracted PR 100 and PR 81 evidence directories
@@ -137,3 +137,69 @@ compiler. WebGPU uses the independent vector calculation from PR 81.
 The borrowed application copies vertex and fragment bytes to guest memory,
 requests one resident render pipeline per generation, and retains it until
 the final submit completes. The production shader has no probe binding.
+
+## Camera frame word
+
+The camera fixture uses the same four descriptor bindings as the diagnostic
+bias fixture. Its separate `CameraFrame` matches the byte layout of Draw's
+shipping frame. The final field starts at byte 112. The read
+`frame.info[3]` selects an unsigned 32-bit value at byte 124.
+[Record and CPU reader](camera_frame.tower) · [Checked fragment](camera_present.tower)
+
+| Field | Tower type | Byte offset |
+| --- | --- | ---: |
+| `vp` | `f32[16]` | 0 |
+| `eye_time` | `f32[4]` | 64 |
+| `right_aspect` | `f32[4]` | 80 |
+| `up_fov` | `f32[4]` | 96 |
+| `info` | `u32[4]` | 112 |
+
+The following imports and declaration are from `camera_present.tower`. Its
+body loads the history, reads `var flags = frame.info[3];`, and compares
+the word to an unsigned diagnostic threshold. Draw's shipping mask and
+HUD have the separate compile results recorded below.
+
+```tower
+import tower;
+import library.graphics.storage_image;
+import library.graphics.sampled_image;
+import library.graphics.fragment_color;
+import logc;
+import camera_frame;
+import library.graphics.uniform_block;
+
+[uniform_binding(0, 30)]
+[storage_image_binding(1, 4)]
+[image_binding(0, 298)]
+[sampler_binding(0, 806)]
+export fn present(x: u32, y: u32, history: ReadOnlyRgba16Float2D*,
+    volume: FilterableFloat3D*, state: FilteringSampler*, frame: CameraFrame*,
+    color: FragmentColor*): void
+```
+
+From the source checkout, use the clean Linux x64 build above and its adjacent
+resources. The evidence archive's `frame_word/compiler/towerc` has SHA-256
+`a489413e09be009191c16c26e8cf5b05f39dcabddce8ffccd8063c5ca7abf00a`.
+
+```bash
+src=$PWD/scaffolding
+f=$src/examples/shader_package/history_lut
+common=(--foundation "$src/foundation.tower" --providers "$src/library/graphics/providers/catalog.tower"
+        --jobs 1 --emit shader --shader-stage fragment --entry present --shader-asset camera)
+"$TOWERC" "$f/camera_present.tower" "${common[@]}" --target wasm32-unknown-unknown --webidl -o camera.wgsl
+"$TOWERC" "$f/camera_present.tower" "${common[@]}" --target x86_64-pc-linux-gnu --api vulkan --shader-tools "$SDK" -o camera.spv
+"$SDK/bin/spirv-val" --target-env vulkan1.1 camera.spv
+bash "$f/camera_probes.sh" "$out/camera"
+```
+
+To replay the offset check, copy `camera_frame.wasm` and the `camera`,
+`slot_lane` and `nested` WGSL files and manifests from `$out/camera` into
+the served site directory prepared above. Copy the verified PR 100
+`site/control.wgsl` there and serve the current `webgpu.mjs`.
+Capture `await (await import('/webgpu.mjs')).capture('camera')` as
+`camera.json`, then run `node "$f/compare_camera.mjs" camera.json`.
+Both the generated fragment and the independent shipping fragment use
+[256,384) on the same GPUDevice. The signed-range and adjacent-word
+discriminators exercise the selected word at 380 across four-byte writes.
+See the project journal for all probe outcomes, CPU and device evidence,
+and the two Draw reference receipts.
