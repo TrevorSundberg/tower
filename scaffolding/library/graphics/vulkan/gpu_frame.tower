@@ -190,6 +190,7 @@ export fn vk_gpu_shader_memory(frame: GpuFrame*, input: VkGraphicsShaderInput*):
     vk_gpu_require(input.stage == WordShaderStage.Vertex || input.stage == WordShaderStage.Fragment,
         "Vulkan graphics shader requires a vertex or fragment stage");
     vk_gpu_require(input.device_entry != null && strcmp(input.device_entry, "main") == 0, "unsupported Vulkan device entry");
+    vk_gpu_require(!(input.graphics.position_only && input.graphics.flat_indices), "conflicting Vulkan graphics interfaces");
     vk_gpu_require(input.graphics.flat_indices || input.graphics.location == 0, "unsupported perspective varying location");
     vk_gpu_require(input.data != null && input.capacity <= ~bits(usize, input.data)
         && input.offset <= input.capacity && input.size <= input.capacity - input.offset
@@ -203,9 +204,9 @@ export fn vk_gpu_shader_memory(frame: GpuFrame*, input: VkGraphicsShaderInput*):
     *owner = {next: f.shaders, ..default}; f.shaders = owner;
     var vertex = input.stage == WordShaderStage.Vertex;
     owner.entry = {name: "main", stage: vertex ? VkVertexShader : VkFragmentShader,
-        varying: input.graphics.flat_indices ? VkGpuVarying.FlatWord : VkGpuVarying.SmoothFloat,
+        varying: input.graphics.position_only ? VkGpuVarying.None : input.graphics.flat_indices ? VkGpuVarying.FlatWord : VkGpuVarying.SmoothFloat,
         varying_location: input.graphics.location, ..default};
-    if vertex && !input.graphics.flat_indices {
+    if vertex && !input.graphics.flat_indices && !input.graphics.position_only {
         owner.entry.formats = {GpuSint16x2, GpuFloat32};
         owner.entry.stream_count = convert(u32, sizeof(decltype(owner.entry.formats)) / sizeof(u32));
     }

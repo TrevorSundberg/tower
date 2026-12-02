@@ -180798,3 +180798,36 @@ passed all four cases. Browser Wasm/WebIDL has no registered source-level
 ASan, UBSan or TSan transport. The packet includes the hardware receipts,
 screenshots, rounding pilot, 196b7d97 checksum log, matched samples and replay
 scripts. The rendering manager owns Jenkins release and hosted verification.
+
+### Checked color stages for the resident sRGB sample
+
+Rendering assignment `0b5e5d3c-af3c-4f33-8eca-a78238e1a37b` runs on Linux
+host 12. Its prerequisite is PR 21 at `39154ff4ed79739aac4f3fe0e5e322470c812c2c`,
+over Tower main `d50355bed7ea0686f446a2bcf8e2e59f40221860`. Both supplied
+packets matched the assignment manifest. PR 21 packet SHA-256
+`d0e98d689d0f539a5461e39713b2e0770be722222f8c07ef7bf6fc121c3725a1`
+verified 199 members. The PR 15 packet for `8a2d0fa8265951742dfc6cf3f6e5d7d24f20a265`
+verified 203 members at SHA-256
+`a08c5ef5fd8a2dcc60c2e96e4eba7c78db5c58f0c8ae24e6430d1316abda86fb`.
+The original PR 21 Jenkins build 38 reported failure. The captured status
+supplied no failing command. Its immutable color guest passed all three
+device arms again before implementation.
+
+The checked-in Linux bootstrap rejected the exported `columns` entry for
+Vulkan with “expected one, two or three scalar u32 fragment parameters and
+u32 result”. Current main's smooth profile returned red and its packed
+profile forced opaque alpha. The new path uses the ordinary output-pointer
+ABI and a nominal library record bound by a foreign protocol declaration.
+The shared emitter follows resolved field identities, saves the written
+channels across a branch and requires all four at each return. Vulkan
+merges the constructed vectors with a typed phi. WebGPU assigns the same
+two branch results to a vector local. Coordinates come from fragment
+position. The existing position-only vertex supplies clip coordinates.
+Each target's package records the vertex index, position and location-zero
+color interfaces with no application streams or user varyings.
+
+Each stage has its own checked selector and compiler depfile. The sample
+build adapts PR 15's Tower receipt verifier and byte embedding step for
+these interfaces. The Wasm caller borrows the two generated spans for
+device module creation. A raw foreign integer fragment still exercises
+device rejection. Resource-group work belongs to separate topics.
