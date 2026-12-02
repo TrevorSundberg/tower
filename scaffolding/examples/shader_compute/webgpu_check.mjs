@@ -122,6 +122,7 @@ try {
   const selectShader = () => page.locator('#file-tree button[data-path="' + shaderPath + '"]').click();
   await selectShader();
   const original = await outputText(page,'editor');
+  if (header) assert.equal(original, saved.files.find(file => file.path === shaderPath).text);
   const expression = header ? 'count / 7' : indexed ? 'input * 17' : 'x * 17';
   assert.ok(original.includes(expression));
   const edited = original.replace(expression, header ? 'count / 9' : expression.replace('17','19'));

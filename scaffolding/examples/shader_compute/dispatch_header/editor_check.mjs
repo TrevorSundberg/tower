@@ -1,5 +1,6 @@
 // Observe the compiler controls and the completed WebGPU maps through the editor.
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {readFile, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {expect} from '../../../../playground/node_modules/@playwright/test/index.mjs';
@@ -27,8 +28,18 @@ export async function checkHeaderStage(url, archiveBytes, name = 'matching') {
   const {assets} = JSON.parse(new TextDecoder().decode(manifest));
   const registry = await fetchBytes(new URL('shader-receipts.json', url), assets['shader-receipts.json']);
   assert.equal(JSON.parse(new TextDecoder().decode(registry)).compilerSha256, stage.llvm, 'registry compiler');
-  const compiler = await fetchBytes(new URL('tower-llvm.wasm.gz', url), assets['tower-llvm.wasm.gz']);
-  assert.equal(await sha256(compiler), stage.llvm, 'installed LLVM');
+  const response = await fetch(new URL('tower-llvm.wasm.gz', url));
+  assert.ok(response.ok, 'installed LLVM HTTP ' + response.status);
+  const compressed = createHash('sha256'), raw = createHash('sha256');
+  const gzip = response.body.pipeThrough(new TransformStream({
+    transform(chunk, controller) {
+      compressed.update(chunk);
+      controller.enqueue(chunk);
+    },
+  }));
+  for await (const chunk of gzip.pipeThrough(new DecompressionStream('gzip'))) raw.update(chunk);
+  assert.equal(compressed.digest('hex'), assets['tower-llvm.wasm.gz'], 'installed LLVM gzip');
+  assert.equal(raw.digest('hex'), stage.llvm, 'installed LLVM');
   return stage;
 }
 
