@@ -8,6 +8,7 @@ root=$PWD/build/platform-handoffs
 mkdir -p "$root/$revision"
 scratch=$(mktemp -d "$root/.package.XXXXXXXX")
 trap 'rm -rf -- "$scratch"' EXIT
+source playground/scripts/stage-spirv-tools.sh
 verify() (
     cd "$1"
     if [[ $2 == windows-tooling ]]; then
@@ -38,6 +39,7 @@ for variant in "${variants[@]}"; do
         echo "Verified unchanged $variant inputs at $previous"
         continue
     fi
+    stage_spirv_tools "$scratch/shader-tools" "$variant"
     stage=$scratch/$variant
     case $variant in
         windows-tooling) bash playground/scripts/package-windows-tooling.sh "$stage" ;;

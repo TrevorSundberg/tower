@@ -194088,3 +194088,35 @@ For ordinary binding 1, compact binding 951, an arithmetic edit and restoration,
 Both leak-enabled ASan processes returned the expected readback before exiting 1 with 16,144 bytes in 11 allocations. The SDK event control signaled its fence and reported 3,560 bytes in 11 allocations. It reproduced the 3,040-byte stack at layer offset `+0xb4a289`. The 12,288-byte indirect allocation at `libVkLayer_khronos_validation.so+0xb7cff8` still requires a matched compute control. Both logs identify layer build `67b0604436b0d20906f68530e5a6e9015cc979f9`. Assignment `ebef346a-9515-4bed-9e93-27309568577a` owns isolating that allocation and correcting any Tower lifetime defect it establishes. Native GPU TSan still lacks a completed readback.
 
 The raw-history receipt `3b88a178-8da4-5f63-a57f-751ea318cf17` had already been accepted at `035bf2e5`. Its saved comparisons cover 480 readbacks per API. The complete FPS overlay is tracked separately under `3f131cca`. These closure checks reused the original captures.
+
+### Linux shader tools for the Windows and Apple package handoffs
+
+Jenkins #253 ran 120a20e1d9a462e14cec5b6764ad059757fe00a2 on
+linux-1-vast-63629315. All 528 main Node checks that ran passed. Playwright
+ran 266 cases in 26.0 minutes with two skips. The loopback verifier checked
+205 assets, desktop, mobile and the real Linux target defaults. The Windows
+producer then passed its C output matrix and the D3D12 sample-assets test.
+The first HLSL translation in prepare_indirect.sh exited 127 because the
+executor lacked spirv-cross. The job ended after 43m 27s, before site archival.
+
+The Dockerfile already installs spirv-cross and spirv-tools. For direct Linux
+x64 builds, the handoff runner now checks for the required commands after
+checking existing artifacts and before starting each producer. Missing tools
+come from the Debian Bookworm amd64 packages previously used for perspective
+qualification. The runner checks each package SHA-256 before extracting it
+inside the job's own scratch directory. Subsequent producers use the same
+tools. The indexed Metal producer can use the extracted SDK bin directory,
+and an explicit SPIRV_SDK still takes precedence.
+
+On Debian 12 x64 without either package installed, the staged tools validated
+the five checked-in indirect shaders for Vulkan 1.1. Running both commands
+from prepare_indirect.sh on each shader reproduced all five HLSL files and
+all five reflection files byte for byte against an independent extraction.
+The vertex shaders retained the base-vertex and base-instance buffer at b1.
+The count shader disassembled, reassembled and passed spirv-val. A damaged
+download failed its checksum before extraction. With tools already available,
+both Windows and Metal setup completed without downloading a package. A
+partial installation kept its existing CROSS executable and explicit SDK.
+The focused smoke covered tool discovery, translation and reflection. The
+complete Linux producer and native Windows and Apple device checks retain
+their existing assignments. This repair does not change compiler code.
