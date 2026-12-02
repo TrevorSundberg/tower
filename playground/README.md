@@ -1071,6 +1071,19 @@ pass the full Linux build continues through WASI, bootstrap IR/object agreement,
 linking, Node, Playwright and deployment validation.
 See [compiler sanitizer checks](../docs/compiler_sanitizer_checks.md).
 
+The full Linux recipe runs the linker handoff after the IDE test. With one
+build job it runs the Mach-O checks first, then the published emitter. With
+two or more jobs the checks run together. Both finish before the handoff
+verifies and publishes the archives. Each
+archive in `build/linux-linker/<source-commit>/` has an adjacent SHA-256
+file. From that directory run `sha256sum -c *.sha256`, then extract each
+archive in a separate directory and run `sha256sum -c SHA256SUMS` there.
+The two archives carry the matrix/CLI images and the pinned-emitter images
+respectively. To produce both from a clean checkout with the Linux build
+tools, run `bash playground/scripts/check-linux-linkers.sh`. An offline
+worker can set `TOWER_LINKER_RELEASE_REPOSITORY` to a local Git repository
+containing the emitter release `f7545d65b019fdbb1e42d28da5b013f1abaceae8`.
+
 At CTest entry the native lane uses its reservation plus slots already returned
 by finished sanitizer lanes. At width two the first returned slot starts native.
 Standalone `check_core native` uses `TOWER_BUILD_JOBS`. A case with a named

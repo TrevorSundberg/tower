@@ -88,8 +88,11 @@ bash playground/scripts/setup-wasi.sh
 tools="$(bash playground/scripts/build-bootstrap.sh --tools verify_bootstrap_symbols)"
 "$tools/verify_bootstrap_symbols" --compare "$bootstrap" "$native/towerc" "$repo/scaffolding" "$native" "$llvm_bin/llvm-nm" "$repo/build/bootstrap-check" --jobs "$budget"
 bash playground/scripts/build-wasm.sh --ide-test-only
+native_sha=$(sha256sum "$native/towerc")
+reactor_sha=$(sha256sum build/browser-wasi/tower.wasm)
 npm ci --prefix playground
-npm run test:ide --prefix playground
+TOWER_TEST_WASM="$repo/build/browser-wasi/tower.wasm" npm run test:ide --prefix playground
+bash playground/scripts/check-linux-linkers.sh --accepted "${native_sha%% *}" "${reactor_sha%% *}"
 # The compiler project and the static site both consume build/browser-wasi.
 bash playground/scripts/build-wasm.sh --with-llvm -DTOWER_IDE_TESTS=OFF
 TOWER_WORK_TESTS=ON bash playground/scripts/build-threads.sh
