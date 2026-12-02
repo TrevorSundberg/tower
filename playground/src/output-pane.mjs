@@ -67,7 +67,7 @@ export class OutputPane {
       + (previousBytes > bytes ? ' · '+(previousBytes-bytes)+' bytes removed' : '');
     this.streamStatus(summary);
     this.output.dataset.stream = JSON.stringify(receipt);
-    const calls = receipt.outputCalls;
+    const calls = receipt.outputChanges;
     const offsets = calls?.length && byteOffsets(text);
     if (offsets && offsets.length === receipt.displayBytes + 1) {
       let cursor = 0;
@@ -81,7 +81,7 @@ export class OutputPane {
         if (offsets[end] > start) {
           const mark = element('mark','stdout-change','',text.slice(start,offsets[end]));
           mark.dataset.invocation = String(id);
-          mark.title = 'Graph stdout write · invocation #' + id
+          mark.title = 'Changed temporal stdout bytes · Graph write #' + id
             + (site ? ' · ' + site.file + ' bytes [' + site.start + ', ' + site.end + ')' : '');
           parts.push(mark);
         }

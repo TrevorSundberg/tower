@@ -28,7 +28,7 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
   const available = {...platformImports((stream, data, context) => context.output(data,stream)),...imports};
   const wasi = new TowerWASI({ log });
   const stdinReaders = new Map();
-  let stderrRanges, observeStdoutWrite;
+  let outputEffects, traceStdout;
   const executionImports = new Map();
   const module = bytes instanceof WebAssembly.Module ? bytes : await WebAssembly.compile(bytes);
   const foreignCall = (handle, request) => {
@@ -49,14 +49,15 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
             const copy=bytes.slice(), pointer=exports.tw_alloc(copy.length || 1);
             if(!pointer)throw new Error('Unable to allocate host output');
             try {
-              const exclude = stream === 2 && stderrRanges;
-              const first = exclude && exports.tw_exec_pending_output_size(handle);
+              const capture = outputEffects && (stream === 2 || (traceStdout && stream === 1 && name === 'platform_write'));
+              const first = capture && exports.tw_exec_pending_output_size(handle);
+              const displayStart = capture && stream === 1 ? exports.tw_exec_output_count(handle) : undefined;
               new Uint8Array(exports.memory.buffer).set(copy,pointer);
-              const traceWrite = stream === 1 && name === 'platform_write' && observeStdoutWrite;
-              const start = traceWrite && exports.tw_exec_output_count(handle);
               exports.tw_exec_output(handle,pointer,copy.length);
-              if (traceWrite) traceWrite(start,exports.tw_exec_output_count(handle));
-              if (exclude) stderrRanges.push([first,exports.tw_exec_pending_output_size(handle)]);
+              if (capture) {
+                const end = exports.tw_exec_pending_output_size(handle);
+                if (end > first) outputEffects.push({first,end,displayStart});
+              }
             } finally { exports.tw_free(pointer); }
           },
         };
@@ -249,20 +250,22 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
       modules.configure({entry:files[0].path, files});
       return remember(withSource(files[0].text, (pointer, length) => exports.tw_exec_create_target(pointer, length, pointerBytes)));
     },
-    execute(handle, budget = 10000, onBytes, onStdoutWrite) {
+    execute(handle, budget = 10000, onBytes, traceWrites = false) {
       let result;
-      const excluded = onBytes ? [] : undefined;
-      stderrRanges = excluded;
-      observeStdoutWrite = exports.tw_exec_output_count && onStdoutWrite;
+      const effects = onBytes ? [] : undefined;
+      outputEffects = effects;
+      traceStdout = traceWrites && !!exports.tw_exec_output_count;
       try { result=JSON.parse(string(exports.tw_exec_step(handle,budget))); }
-      finally { stderrRanges=undefined; observeStdoutWrite=undefined; }
+      finally { outputEffects=undefined; traceStdout=false; }
       let outputDecoder=outputDecoders.get(handle);
       if(!outputDecoder){outputDecoder=new TextDecoder();outputDecoders.set(handle,outputDecoder);}
       const raw = new Uint8Array(result.outputBytes??[]);
       if (onBytes && raw.length) {
         let first = 0;
-        for (const [start,end] of excluded) {
-          if (start > first) onBytes(raw.subarray(first,start));
+        for (const effect of effects) {
+          if (effect.first > first) onBytes(raw.subarray(first,effect.first));
+          const {end, displayStart} = effect;
+          if (displayStart !== undefined) onBytes(raw.subarray(effect.first,end), displayStart);
           first=end;
         }
         if (first < raw.length) onBytes(raw.subarray(first));

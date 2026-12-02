@@ -29,7 +29,7 @@ struct StreamHistory {
     table: u64;
     replay_stores: usize;
     snapshot: vector(u8);
-    upload: vector(u8);
+    pending_stdout: vector(u8);
     changes: vector(usize);
 }
 export fn stream_open(): StreamHistory* {
@@ -46,16 +46,48 @@ fn stream_trim(h: StreamHistory*, size: usize): void {
 }
 export fn stream_close(h: StreamHistory*): void {
     stream_trim(h,0); vector_dispose(&h.slots); vector_dispose(&h.snapshot);
-    vector_dispose(&h.upload); vector_dispose(&h.changes);
+    vector_dispose(&h.pending_stdout); vector_dispose(&h.changes);
     free(h);
 }
 export fn stream_begin(h: StreamHistory*): void {
     h.ordinal = 0; h.entered = 0; h.reused = 0; h.reads = 0; h.writes = 0; h.replay_stores = 0;
+    h.pending_stdout.length = 0; h.changes.length = 0;
 }
-export fn stream_buffer(h: StreamHistory*, size: usize): u8* {
-    if size > StreamCaptureLimit || !vector_reserve(&h.upload, size + 1) { return null; }
-    h.upload.length = size;
-    return h.upload.data;
+// Reserve the destination of one accepted stdout effect. The host copies
+// only the bytes of that effect before calling stream_stdout_store.
+export fn stream_stdout_buffer(h: StreamHistory*, size: usize): u8* {
+    var at = h.pending_stdout.length;
+    if size == 0 || size > StreamCaptureLimit - at || !vector_reserve(&h.pending_stdout, at + size) { return null; }
+    return h.pending_stdout.data + at;
+}
+export fn stream_stdout_store(h: StreamHistory*, size: usize): bool {
+    var at = h.pending_stdout.length;
+    if size > h.pending_stdout.capacity - at || size > StreamCaptureLimit - at { return false; }
+    var end = at + size;
+    while at < end {
+        var width = end - at;
+        var prior: u8[8] = default;
+        if width > sizeof(decltype(prior)) { width = sizeof(decltype(prior)); }
+        if at < h.snapshot.length {
+            var known = h.snapshot.length - at;
+            if known > width { known = width; }
+            copy(&prior[0], h.snapshot.data + at, known);
+        }
+        // The source is outside this stdout region. The Copy event records
+        // the destination XOR lanes against the last committed revision.
+        var event: TemporalMemoryEvent = default;
+        var region: TemporalRegion = { base: convert(u64,at), size: convert(u32,width), events: &event, capacity: 1, ..default };
+        if !temporal_record(&region,TemporalAccess.Copy,region.base,&prior[0],convert(u64,StreamCaptureLimit),
+            h.pending_stdout.data + at,0,width) { return false; }
+        for (var lane: usize = 0; lane < width; lane++) {
+            var offset = at + lane;
+            var changed = offset >= h.snapshot.length || ((event.payload >> (lane * 8)) & 255) != 0;
+            if changed != (h.changes.length % 2 != 0) && !vector_push(&h.changes,offset) { return false; }
+        }
+        at += width;
+    }
+    h.pending_stdout.length = end;
+    return true;
 }
 fn stream_contains(base: u64, size: u64, address: u64): bool {
     return address >= base && address - base < size;
@@ -128,17 +160,8 @@ export fn stream_replay_stores(h: StreamHistory*): usize { return h.replay_store
 // Commit the actual successful stream's stdout bytes. Deleted suffixes have
 // no range in the new image. The old length remains in the receipt.
 export fn stream_finish(h: StreamHistory*): bool {
-    h.changes.length = 0;
-    var changed = false;
-    for (var i: usize = 0; i < h.upload.length; i++) {
-        var different = i >= h.snapshot.length || h.snapshot.data[i] != h.upload.data[i];
-        if different != changed {
-            if !vector_push(&h.changes, i) { return false; }
-            changed = different;
-        }
-    }
-    if changed && !vector_push(&h.changes, h.upload.length) { return false; }
-    var old = h.snapshot; h.snapshot = h.upload; h.upload = old;
+    if h.changes.length % 2 != 0 && !vector_push(&h.changes,h.pending_stdout.length) { return false; }
+    var old = h.snapshot; h.snapshot = h.pending_stdout; h.pending_stdout = old;
     stream_trim(h,h.ordinal);
     return true;
 }
@@ -146,7 +169,7 @@ export fn stream_entries(h: StreamHistory*): usize { return h.entered; }
 export fn stream_reused(h: StreamHistory*): usize { return h.reused; }
 export fn stream_reads(h: StreamHistory*): usize { return h.reads; }
 export fn stream_writes(h: StreamHistory*): usize { return h.writes; }
-export fn stream_previous_size(h: StreamHistory*): usize { return h.upload.length; }
+export fn stream_previous_size(h: StreamHistory*): usize { return h.pending_stdout.length; }
 export fn stream_edge_count(h: StreamHistory*): usize { return h.changes.length; }
 export fn stream_edge(h: StreamHistory*, i: usize): usize { return h.changes.data[i]; }
 export fn stream_retained_bytes(h: StreamHistory*): usize {
@@ -155,5 +178,5 @@ export fn stream_retained_bytes(h: StreamHistory*): usize {
         event_bytes += (s.input_reads.capacity + s.table_reads.capacity + s.stores.capacity) * sizeof(StreamEvent);
     }
     return event_bytes + sizeof(StreamHistory) + h.slots.capacity * sizeof(StreamSlot) + h.changes.capacity * sizeof(usize)
-        + h.snapshot.capacity + h.upload.capacity;
+        + h.snapshot.capacity + h.pending_stdout.capacity;
 }

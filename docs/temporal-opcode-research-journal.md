@@ -180787,3 +180787,28 @@ incorrect Wasm MIME each produced the expected assertion and exit 1 in all
 three source versions. The final fixture manifest and all asset digests were
 checked again. This changes the Node/Chromium verifier only. Native sanitizer
 coverage and other Jenkins stages belong to their respective assignments.
+
+### Temporal stdout bytes in the Graph output pane
+
+On December 2, 2026, the deployed editor at c42c6cf4 marked every accepted
+Graph platform_write in Temporal Base64. Its driver writes every group even
+when its encoder stores are replayed. This made equal bytes look changed.
+
+The candidate records each stdout effect in logical stdout order through
+TemporalRegion. A store's XOR payload identifies changed byte lanes against
+the last successful run. Appended zero bytes count as new. The Graph worker
+intersects those ranges with the originating platform_write call and the
+actual displayed byte offsets. stderr stays outside the stdout history.
+The first traced run establishes the baseline. Unmatched calls have no marks.
+The ordinary source trace still includes writes of unchanged bytes.
+
+With the published 022e5350 bootstrap and Debian LLVM 19.1.7, the stream
+module compiled for wasm32 and the native stream fixture compiled for GNU
+x64. Node 24.22.3 exercised the rebuilt stream_history.wasm via the editor's
+stream-history.mjs bridge. For catdoge to catdwge, the new bytes at [5,7)
+are Hd. Deleting the suffix to leave cat produced no changed surviving byte.
+Other controls covered short write boundaries, appended zero bytes, separated
+changes, an abandoned write, and disabling and re-enabling tracing. An initial
+control for catdoge to catdogx expected [8,9). The independent Base64 values
+ZQ== and eA== establish [8,10), which the original run returned.
+Desktop/mobile execution and release qualification belong to ac12fe66.

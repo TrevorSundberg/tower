@@ -48,12 +48,12 @@ async function receive(event) {
     recording = false;
     return {stream};
   }
-  async function beginStream(source) {
+  async function beginStream(source, traceWrites = false) {
     if (!admitted) return;
     if (streamHistory && streamHistory.source !== source) { streamHistory.close(); streamHistory = undefined; }
     streamHistory ??= await createStreamHistory(streamKey, source);
     recording = true;
-    streamHistory.begin();
+    streamHistory.begin(traceWrites);
   }
   const send = data => postMessage({ id, backend, ...(testMode ? {testCount} : {}), ...data,
     ...(data.result ? {result:projectDiagnostic(data.result, files)} : {}) }, data.graphicsFrame?.bitmap ? [data.graphicsFrame.bitmap] : []);
@@ -209,7 +209,7 @@ async function receive(event) {
       const tracing = backend === 'interpreter' && (traceStages ? !!tower.exports.tw_exec_trace_enable :
         event.data.trace && !admitted && !temporal);
       if (tracing) tower.enableSourceTrace(handle, id);
-      await beginStream(formatted?.source);
+      await beginStream(formatted?.source,tracing && !!tower.exports.tw_exec_output_count);
       tower.setStdin(handle, stdin);
       if (formatted?.graphics) {
         gpu = await openProjectGraphics();
@@ -221,12 +221,13 @@ async function receive(event) {
       // Join accepted stdout writes to this Graph machine's temporal run.
       // The stream may share the displayed pane with stderr and ordinary prints.
       const writes = tracing && admitted ? new Map() : undefined;
-      const onStdoutWrite = writes && ((start,end) => {
-        if (end > start) writes.set(start,end);
-      });
+      const capture = writes ? (data,displayStart) => {
+        const start = streamHistory.output(data);
+        if (displayStart !== undefined) writes.set(displayStart,{start, length:data.length});
+      } : temporal ? programRecording.capture : streamHistory?.output;
       let pending = '', lastUpdate = execution;
       for (;;) {
-        const result = tower.execute(handle, 10000,temporal ? programRecording.capture : streamHistory?.output,onStdoutWrite); pending += result.output;
+        const result = tower.execute(handle, 10000, capture, !!writes); pending += result.output;
         const now = performance.now();
         if (result.status !== 'executing' || now - lastUpdate >= 50) {
           timings.execute = now - execution;
@@ -238,8 +239,23 @@ async function receive(event) {
           if (streamResult.stream && trace && trace.omitted === 0 && writes && tower.exports.tw_exec_output_count) {
             const parents = new Set(trace.calls.map(call => call.parent));
             streamResult.stream.displayBytes = tower.exports.tw_exec_output_count(handle);
-            streamResult.stream.outputCalls = trace.calls.filter(call => call.name === 'platform_write'
-              && !parents.has(call.id) && call.outputEnd > call.outputStart && writes.get(call.outputStart) === call.outputEnd);
+            const calls = trace.calls.filter(call => call.name === 'platform_write'
+              && !parents.has(call.id) && call.outputEnd > call.outputStart
+              && writes.get(call.outputStart)?.length === call.outputEnd - call.outputStart);
+            streamResult.stream.outputCalls = calls;
+            const edges = streamResult.stream.stdoutEdges ?? [];
+            const changes = [];
+            let edge = 0;
+            for (const call of calls) {
+              const {start,length} = writes.get(call.outputStart);
+              while (edge < edges.length && edges[edge+1] <= start) edge += 2;
+              for (let i=edge; i < edges.length && edges[i] < start+length; i+=2) {
+                changes.push({id:call.id,site:call.site,
+                  outputStart:call.outputStart + Math.max(0, edges[i]-start),
+                  outputEnd:call.outputStart + Math.min(length, edges[i+1]-start)});
+              }
+            }
+            streamResult.stream.outputChanges = changes;
           }
           send({ graphicsFrame, ...streamResult, result: { ...finish(located), output: pending }, timings,
             trace, ...(backend === 'fast' ? {cache:tower.fastStats(handle)} : {}) }); pending = ''; lastUpdate = now;

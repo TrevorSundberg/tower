@@ -13,6 +13,7 @@ var stdin_at: usize;
 var stdout_bytes: u8[256];
 var stdout_at: usize;
 var io_chunk: usize = 2;
+var recording_stdout: bool;
 
 export fn stream_fixture_read(fd: u32, dst: u8*, size: usize): i64 {
     if fd != 0 { return -1; }
@@ -27,6 +28,12 @@ export fn stream_fixture_write(fd: u32, src: u8*, size: usize): i64 {
     if fd != 1 { return -1; }
     var n = size > io_chunk ? io_chunk : size;
     if n > sizeof(decltype(stdout_bytes)) - stdout_at { return -1; }
+    if recording_stdout && n != 0 {
+        var dst = stream_stdout_buffer(history,n);
+        if dst == null { trap("stdout reservation",0); }
+        copy(dst,src,n);
+        if !stream_stdout_store(history,n) { trap("stdout store",0); }
+    }
     copy(&stdout_bytes[stdout_at], src, n);
     stdout_at += n;
     return convert(i64, n);
@@ -49,10 +56,9 @@ fn check_stream(input: u8*, size: usize, oracle: u8*, length: usize, entered: us
         stdin_at = 0; stdout_at = 0;
         if mode == 0 { stream_project_fresh(); } else {
             stream_begin(history);
+            recording_stdout = true;
             stream_project_recorded();
-            var snapshot = stream_buffer(history,stdout_at);
-            if snapshot == null { trap("snapshot upload",0); }
-            copy(snapshot, &stdout_bytes[0], stdout_at);
+            recording_stdout = false;
             if !stream_finish(history) { trap("snapshot publication",0); }
         }
         if stdin_at != size || stdout_at != length { trap("stream extent",0); }
@@ -67,6 +73,12 @@ fn check_stream(input: u8*, size: usize, oracle: u8*, length: usize, entered: us
 
 history = stream_open();
 if history == null { trap("history allocation",0); }
+check_stream("catdoge",7,"Y2F0ZG9nZQ==",12,3,0);
+check_stream("catdwge",7,"Y2F0ZHdnZQ==",12,1,2);
+if stream_edge_count(history) != 2 || stream_edge(history,0) != 5 || stream_edge(history,1) != 7 { trap("single edit inside quartet",0); }
+check_stream("cat",3,"Y2F0",4,0,1);
+if stream_edge_count(history) != 0 { trap("retained prefix after deletion",0); }
+check_stream("",0,"",0,0,0);
 check_stream("catdogx",7,"Y2F0ZG9neA==",12,3,0);
 check_stream("catdogxy",8,"Y2F0ZG9neHk=",12,1,2);
 if stream_edge_count(history) != 2 || stream_edge(history,0) != 9 || stream_edge(history,1) != 11 { trap("stdout edit",0); }
@@ -83,9 +95,7 @@ check_stream("x",1,"eA==",4,1,0);
 // An input-derived load one byte beyond its declared span coincides with
 // the first literal byte. It must never establish a reusable literal read.
 stream_begin(history);
-var image = stream_buffer(history,2);
-if image == null { trap("span upload",0); }
-image[0] = 97; image[1] = 98;
+var image: u8[2] = {97, 98};
 if stream_enter(history,1,10,1,20,11,1) != 0 { trap("span admission",0); }
 stream_observe(history,11,image[1],false,false);
 if history.slots.data[0].valid { trap("read attributed to coincident literal",0); }

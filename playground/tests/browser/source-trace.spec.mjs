@@ -82,17 +82,19 @@ for (const profile of ['bundled', 'standard']) {
     await run('catdogx',[0,1,2]);
     await run('catdogxy',[2]);
     const writtenOutput = page.locator('#execution-output .stdout-change');
-    await expect(writtenOutput).toHaveText(['Y2F0','ZG9n','eHk=']);
+    await expect(writtenOutput).toHaveText(['Hk']);
     await run('catdogxy',[]);
-    await expect(writtenOutput).toHaveText(['Y2F0','ZG9n','eHk=']);
+    await expect(writtenOutput).toHaveCount(0);
     for (const [text,changed] of [
       ['catdogowl',[2]], ['catdigowl',[1]], ['catdogx',[1,2]], ['catdogxy',[2]],
       ['catdogxyz',[2]], ['catdogxyz',[]], ['catXdogxyz',[1,2,3]],
     ]) await run(text,changed);
     await run('catdoge',[1,2]);
+    await run('catdwge',[1]);
+    await expect(writtenOutput).toHaveText(['Hd']);
     for (let request = 0; request < 2; ++request) {
       await run('cat',[]);
-      await expect(writtenOutput).toHaveText(['Y2F0']);
+      await expect(writtenOutput).toHaveCount(0);
       await select.selectOption('0');
       await expectMarkAt('read_group(&input',true);
       await expectMarkAt('write_group(&output',true);
@@ -198,8 +200,8 @@ for (const profile of ['bundled', 'standard']) {
           writes:4*entered,replayedStores:4*(groups.length-entered)});
         const marks = await pane.locator('mark').evaluateAll(elements => elements.map(mark =>
           ({text:mark.textContent,invocation:mark.dataset.invocation})));
-        if (previous !== undefined) expect(marks).toEqual(id === 'execution-output'
-          ? groups.map((text,i) => ({text,invocation:writeIds[i]})) : []);
+        if (previous !== undefined) expect(marks).toEqual(id === 'execution-output' && entered
+          ? [{text:encoded[3],invocation:writeIds[0]}, {text:encoded[19],invocation:writeIds[4]}] : []);
         panes[id] = {encoded,stream,marks};
       }
       observations.push({revision,text,markCounts,panes});
