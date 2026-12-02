@@ -190168,3 +190168,38 @@ compiler and combined compiler were 5.84/5.62 ms for the small shader and
 8.99/7.50 and 53.33/52.55 ms. Maximum process RSS was 176716/176756 KiB
 and 184124/184004 KiB respectively. The editor stage API handles one request
 at a time. These samples exclude device time.
+
+#### Reconciliation with the static Vulkan and Metal driver
+
+A normal push from host 11 lost a main ref update to 0f467369. Its
+Linux x64 bootstrap then reported a missing graphics-interface argument
+at `scaffolding/host/driver_static_artifact.tower:84`. Rendering tested
+the default compute interface at 1b165b3c21f17482a0a98ee168bc7cb13a2be0dd.
+The compiler manager had independently corrected the same call in accd390b.
+The combined tree at 359e082ebf428958a32ee31f6a863b4d916aff01 retains
+the compiler manager's fix and compares equal across all compiler, backend,
+host, builtin, library, CMake and Playground build inputs.
+
+On that combined code, the Linux driver rebuilt from the pinned bootstrap.
+The indexed native Makefile's `check` target extracted and validated both
+embedded SPIR-V sections. Both linked applications signaled their fences for
+both packets, produced the four pinned GPU maps and reported zero Vulkan
+validation warnings or errors. All eleven shader-package tests passed.
+The color, texel-load, sample, history and tile fixture builds reproduced
+the preceding hardware-qualified stages and manifests. The two D3D12
+shader binaries and manifests again matched their checked-in pins.
+
+The full Playground build compiled 25 units, linked and verified all three
+reactors. The installed and editor-built generations each reproduced the
+prior tile edit and restoration maps. Both divergent cases returned the
+original diagnostic before GPU submission. The explicit LLVM and cross
+replays passed all ten actions. The new package uses the updated builtin
+inventory and records its own deployment manifest. The Linux driver,
+201 browser files and exact build source can be restored from the
+[integrated review kit](../distributions/workgroup_tile/integrated/README.md).
+Its authoring and release inputs retain the measured compiler changes.
+The first full import audit on 48d7dcd2 failed in the previously installed
+static Metal fixture. A clean baseline run on 9e74ffbf reported the earlier
+indexed/browser/linked.tower import first. The eight focused Node checks
+passed on the combined checkout. Jenkins main verification and public
+hosting have their own revision receipts.
