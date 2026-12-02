@@ -1,0 +1,35 @@
+import tower;
+import mixed_packet;
+import library.graphics.gpu;
+import ..examples.shader_package.color_reference as color;
+
+// Start with the PR 23 CPU packet. The sRGB transfer applies only to RGB.
+// The opaque compositor exposes logical RGBA even for native BGRA storage.
+var output: decltype(stock_packet);
+var observed: decltype(stock_packet);
+export fn mixed_observed(): u8* { return &observed[0]; }
+export fn mixed_packet_size(): usize { return sizeof(decltype(observed)); }
+export fn mixed_reference(edited: bool, format: u32, visible: bool): u8* {
+    var linear = mixed_linear_packet(edited);
+    var srgb = format != GpuRgba8Unorm;
+    var bgra = format == GpuBgra8UnormSrgb && !visible;
+    for (var i: usize = 0; i < sizeof(decltype(output)); i += 4) {
+        for (var c: usize = 0; c < 3; ++c) {
+            var value = convert(f64, linear[i + c]) / 255.0;
+            output[i + (bgra ? 2 - c : c)] = convert(u8, color.channel(value, srgb));
+        }
+        output[i + 3] = visible ? 255 : linear[i + 3];
+    }
+    return &output[0];
+}
+
+// One bit per byte in this 4x2 packet. A rejected submission leaves its
+// fresh attachment zero, including alpha.
+export fn mixed_differences(edited: bool, format: u32, visible: bool, missing: bool): u32 {
+    var reference = mixed_reference(edited, format, visible);
+    var differences: u32 = 0;
+    for (var i: usize = 0; i < mixed_packet_size(); ++i) {
+        if observed[i] != (missing ? 0 : reference[i]) { differences |= 1 << convert(u32, i); }
+    }
+    return differences;
+}
