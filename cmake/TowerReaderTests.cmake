@@ -18,9 +18,17 @@ if(NOT CMAKE_CROSSCOMPILING AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND reader_tr
     tower-compiler-entities tower-compiler-utilities tower-compiler-memory tower-compiler-evaluation)
   target_link_options(tower-reader-test-services PRIVATE "LINKER:-z,defs")
   add_dependencies(tower-reader-test-services tower-guest-native-test tower-selected-test-count)
-  tower_native_test_selections(structure-reuse parser_structure_reuse "13 tests" "6 tests"
-    --test-native-runtime "${reader_runtime}" --link "$<TARGET_FILE:tower-reader-test-services>"
+  option(TOWER_FULL_PARSER_SELECTIONS "Run all direct LR analysis and structure reuse selections at jobs 1 and 4" OFF)
+  set(structure_direct_jobs 4)
+  if(TOWER_FULL_PARSER_SELECTIONS)
+    set(structure_direct_jobs "1;4")
+  endif()
+  set(structure_links --test-native-runtime "${reader_runtime}" --link "$<TARGET_FILE:tower-reader-test-services>"
     --link "-Wl,-rpath,$<TARGET_FILE_DIR:tower-reader-test-services>")
+  # Both owner compilations discover the six structure cases. Keep a direct
+  # four-worker compile to exercise the single-companion selection as well.
+  tower_native_test_selection(structure-reuse-owner parser_structure_reuse "13 tests" "1;4" ${structure_links})
+  tower_native_test_selection(structure-reuse-direct parser_structure_reuse_test "6 tests" "${structure_direct_jobs}" ${structure_links})
   foreach(selection IN ITEMS owner direct)
     set(reader_file syntax_reader_test)
     set(reader_count 7)

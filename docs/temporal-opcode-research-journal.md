@@ -179851,6 +179851,78 @@ Assignment `b3c32c63` returned the original combined warm evidence on `85c989076
 Jenkins #220 ran on `linux-1-vast-63373646` at `b296f7397`. The build log records reuse of native outputs and compilation of WASI objects. Browser cache state was unrecorded. The formatting and core suites passed 2/2 in 3.59 s and 90/90 in 124.27 s. Node took 522.36 s with 518 passes and two skips. The completed desktop and mobile Playwright stage took 37.9 min with two workers, 348 passes, ten failures and two skips. Total job time was 3599.954 s with a failed result. The agent disconnects in #218, #219 and #221 leave incomplete job durations. Keep them out of the timing comparison.
 
 The ordinary full build now requests Playwright's list reporter to retain timing for passing cases as well as individual failures. The pinned 1.65.1 CLI ran a small reporter fixture without launching browsers. Two passes, two failures and two skips returned exit 1, and the control with both failures filtered returned exit 0. The shell command-flow fixture also preserved the failed-browser deployment gate. Browser timing changes go through the existing slot 4 assignment on a frozen site and test inventory, one trial at a time. The separate loopback Freestyle reconnect canary is queued as `485692cc-147c-4b33-9c47-ac5a75ec402d` on that slot. Standard Shell baseline is pending. The candidate needs its owner-supplied revision.
+
+### LR analysis and structure reuse in the regular native language gate
+
+Assignment `128b4677-3993-52d4-b18d-8a2150cf8726` started from
+`d50355bed7ea0686f446a2bcf8e2e59f40221860`. The slot 9 archive from
+`c19c1e7d` and its three required members matched the supplied SHA-256
+receipts. Its direct LR companions reported 3 tree, 9 failure, 3 precedence,
+6 comparison, 2 graph and 1 control locations. All 24 ran in the LR owner
+alongside five budget cases at both compiler widths. The six direct structure
+cases ran with five budget and two temporal region cases in their owner.
+
+A direct companion selection derives its owner path and limits the discovery
+walk to that root. An owner selection probes companions throughout the lexical
+import graph. The regular registrations keep both owners and direct LR tree
+selection at jobs 1 and 4. The direct structure selection retains jobs 4.
+All use the existing checked final summary, per-case diagnostics, native trap
+runtime and reader service with the serial fault allocator. The compiler gets
+its requested worker width independently of the linked guest allocator.
+The aggregate parser suites keep their own registrations.
+
+To reproduce an individual omitted selection, reconfigure the parser-only
+build with `cmake -S . -B "$build" -DTOWER_FULL_PARSER_SELECTIONS=ON` and run,
+for example, `ctest --test-dir "$build" --no-tests=error --output-on-failure -R '^tower-lr-analysis-direct-failures-jobs-4$'`.
+Set the option to `OFF` to restore the regular gate.
+
+Host 11 ran the pinned Linux x64 bootstrap (SHA-256 prefix `022e5350`),
+LLVM/Clang 19.1.7, CMake 3.25.1 and Ninja 1.11.1 on Debian 12 and a Xeon
+E5-2676 v3. Affinity covered four distinct cores (CPU 0–3) of 24 logical CPUs
+with an 11.52-CPU cgroup quota. Each arm used the same warm RelWithDebInfo
+parser-only build, PRoot SDK/CRT mappings and OS page cache. All seven
+frozen executable, object and library hashes matched after reconfiguration.
+Samples ran one at a time under the host timing lock, two baseline then two
+candidate, with CTest cost history cleared each time. Compiler jobs 1/4
+and CTest `--parallel 2 --output-on-failure --no-tests=error` match the
+ordinary native lane at the default shared build budget.
+
+| Measured invocation | CTests | Wall seconds, both runs | User + system CPU seconds | Peak individual RSS, KiB |
+| --- | ---: | --- | --- | --- |
+| Affected, baseline | 18 | 46.08, 46.71 | 61.62, 62.41 | 293156, 292708 |
+| Affected, regular | 7 | 25.41, 24.76 | 34.11, 33.51 | 291356, 292108 |
+| `check_core native`, baseline | 90 | 139.14, 138.36 | 185.80, 184.71 | 292572, 293732 |
+| `check_core native`, regular | 79 | 120.01, 119.50 | 157.58, 157.37 | 293036, 292188 |
+
+Mean core wall time fell 19.00 s (13.7%). The affected CTest durations
+summed to 57.33/58.27 s on baseline and 31.10/30.49 s on the regular
+selection. Two jobs-1 compilations can overlap, while CTest schedules a
+jobs-4 selection alone. The measured focused wall saving was 21.31 s.
+These samples cover the warm native core command, including configure and
+no-op build. The full Jenkins pipeline, clean builds, aggregate resident
+memory and allocator counts need separate measurements.
+
+The opt-in generated the same 90 test names, commands, properties and order
+as the frozen baseline. All 79 regular transcripts matched their baseline
+counterparts in both repeats, including output order within each case.
+The affected location reports fell from 144 to 96. All 37 distinct file,
+line and column triples still ran at each compiler width, including the five
+budget cases shared by the owners. A separate glibc loader trace of the
+affected selections recorded one CTest process plus 18 wrappers, 18 compilers
+and 18 guests in full mode, versus one plus 7 of each in regular mode.
+Across the whole core, compiler test selections fell from 74 to 63.
+
+Reversing the expected sorted range endpoint at
+`lr_analysis_failures_test.tower:55` failed both LR owners. Reversing the token
+expectation at `parser_structure_reuse_test.tower:387` failed both structure
+owners and its direct jobs-4 selection. All five reported the original
+assertion message and source location. CTest returned 8. After restoring both
+fixture hashes the five selections passed. The evidence archive holds the
+per-selection location sets at each width, full CTest transcripts, process IDs,
+registration inventories, fixture patch and timing records. Sanitizer, memory
+and browser gates retain their existing commands. The local runs exercise
+the native language gate only.
+
 ### Dispatch-header Playground qualification on host 10
 
 Assignment a59801b1 started at 593fc12d, which contains rendering integration

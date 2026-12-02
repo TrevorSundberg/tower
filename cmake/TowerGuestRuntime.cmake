@@ -105,22 +105,20 @@ function(tower_selected_test_count triple)
   set_target_properties(tower-selected-test-count PROPERTIES LINKER_LANGUAGE C)
 endfunction()
 
-function(tower_native_test_selections suite unit owner_summary direct_summary)
-  foreach(selection IN ITEMS owner direct)
-    set(entry "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/${unit}.tower")
-    set(summary "${owner_summary}")
-    if(selection STREQUAL "direct")
-      set(entry "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/${unit}_test.tower")
-      set(summary "${direct_summary}")
-    endif()
-    foreach(jobs IN ITEMS 1 4)
-      set(name "tower-${suite}-${selection}-jobs-${jobs}")
-      add_test(NAME "${name}" COMMAND tower-selected-test-count "${summary} passed for ${entry}"
-        "${TOWER_BOOTSTRAP_COMPILER}" --test "${entry}" --jobs "${jobs}" --test-details
-        ${ARGN})
-      set_tests_properties("${name}" PROPERTIES LABELS "native;focused" TIMEOUT 60)
-    endforeach()
+function(tower_native_test_selection suite unit summary widths)
+  set(entry "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/${unit}.tower")
+  foreach(jobs IN LISTS widths)
+    set(name "tower-${suite}-jobs-${jobs}")
+    add_test(NAME "${name}" COMMAND tower-selected-test-count "${summary} passed for ${entry}"
+      "${TOWER_BOOTSTRAP_COMPILER}" --test "${entry}" --jobs "${jobs}" --test-details
+      ${ARGN})
+    set_tests_properties("${name}" PROPERTIES LABELS "native;focused" TIMEOUT 60)
   endforeach()
+endfunction()
+
+function(tower_native_test_selections suite unit owner_summary direct_summary)
+  tower_native_test_selection("${suite}-owner" "${unit}" "${owner_summary}" "1;4" ${ARGN})
+  tower_native_test_selection("${suite}-direct" "${unit}_test" "${direct_summary}" "1;4" ${ARGN})
 endfunction()
 
 function(tower_guest_native_resources triple)
