@@ -180831,3 +180831,41 @@ checks need arm64 Xcode and a working Metal device and queue. Visible drawable
 checks independently require an accelerated display, a WindowServer login
 session and a passing SDK drawable control. Manager integration owns Jenkins
 selection and native consumer cutover.
+
+#### Indexed Metal handoff verification for PR 18
+
+Rendering handoff `966179e7` identified a gap at the Linux handoff boundary.
+At PR 17 source `3edb5a3c783ea1c3c037a1eab36e0abc0b731115`, the root
+package hashes the indexed manifest, the six indexed ASan IR files, and the
+root runtime object and ASan IR. The indexed manifest hashes its revision,
+the descriptors and compiled inputs for coordinates `3_23` and `1_7`,
+including each provider and both packet objects. The previous Linux verifier
+checked the indexed manifest's digest without reading its entries.
+
+The presence of `scaffolding/tests/metal_frame/check_indexed.sh` in the
+requested checkout now selects the extra check. Before archiving, Linux
+compares both `revision` files with the requested commit and verifies
+`indexed/SHA256SUMS` from its own directory. The same recursive archive
+feeds the arm64 consumer's `check_indexed.sh build/metal-package` invocation.
+Rendering owns native release/ASan and composition at
+`847a4a2e91a0def550235f2f2c391af4c9a660c5`.
+
+Host 4 replayed the packaging shell with the sealed prior payload and
+distinct marker files for the indexed layouts in place of compiler output.
+The published checkout, SHA checks, archive and handoff publication ran
+through the normal Linux entry. Previously a modified `1_7/provider.o`
+and a self-consistently hashed stale indexed revision passed. The follow-up
+rejected both, a missing `3_23/a/words.o`, damaged `3_23/b/words.asan.ll`,
+missing root `runtime.o`, and an independently stale root revision. Each
+failure exited before creating `handoff/`. The valid fixture's 132 file
+digests matched across versions and passed after extraction. The legacy
+checkout passed with its original 94 digests. The sealed d50355be evidence
+archive still hashes to
+`d85d16341508b0b18bd9055c54c9a99914a86a5fe5a61a137afc1877c2bf08af`.
+
+One serial valid fixture run per script on the i7-11700KF, 7.68-CPU quota,
+used fresh stage directories and warm local Git objects. Before/after wall
+times were 0.98/1.00 s, user 0.66/0.71 s, system 0.25/0.23 s, and peak
+process RSS 223444/223236 KiB. Those samples include checkout and transport.
+The indexed hardware results and compiler outputs belong to rendering's
+separate qualification.

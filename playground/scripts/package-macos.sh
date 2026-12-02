@@ -72,6 +72,12 @@ if [[ $mode == metal ]]; then
     for dir in "$payload" "$payload/window" "$payload/words"; do
         (cd "$dir" && sha256sum -c SHA256SUMS)
     done
+    if [[ -f $app/scaffolding/tests/metal_frame/check_indexed.sh ]]; then
+        for dir in "$payload" "$payload/indexed"; do
+            printf '%s\n' "$revision" | cmp - "$dir/revision" || die "Expected Metal revision $revision in $dir/revision"
+        done
+        (cd "$payload/indexed" && sha256sum -c SHA256SUMS)
+    fi
 else
     checkout "$tool_revision" tools
     if [[ $display ]]; then
