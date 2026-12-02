@@ -1031,7 +1031,10 @@ pass the full Linux build continues through WASI, bootstrap IR/object agreement,
 linking, Node, Playwright and deployment validation.
 See [compiler sanitizer checks](../docs/compiler_sanitizer_checks.md).
 
-The full Linux recipe runs the linker handoff after the IDE test. Each
+The full Linux recipe runs the linker handoff after the IDE test. With one
+build job it runs the Mach-O checks first, then the published emitter. With
+two or more jobs the checks run together. Both finish before the handoff
+verifies and publishes the archives. Each
 archive in `build/linux-linker/<source-commit>/` has an adjacent SHA-256
 file. From that directory run `sha256sum -c *.sha256`, then extract each
 archive in a separate directory and run `sha256sum -c SHA256SUMS` there.

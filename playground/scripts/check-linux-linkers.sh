@@ -3,6 +3,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 repo=$PWD
+jobs=${TOWER_BUILD_JOBS:-4}
+if ! [[ $jobs =~ ^[1-9][0-9]{0,8}$ ]]; then
+  echo 'TOWER_BUILD_JOBS must be a positive integer' >&2
+  exit 2
+fi
 cli=build/native/towerc
 export TOWER_TEST_WASM="$repo/build/browser-wasi/tower.wasm"
 if (( $# == 0 )); then
@@ -20,13 +25,23 @@ revision=$(git rev-parse --verify HEAD)
 root=$repo/build/linux-linker
 mkdir -p "$root"
 stage=$(mktemp -d "$root/.stage.XXXXXXXX")
-trap 'rm -rf -- "$stage"' EXIT
+# A failed foreground producer may leave its sibling using the stage.
+trap 'wait; rm -rf -- "$stage"' EXIT
 release=()
 if [[ -n ${TOWER_LINKER_RELEASE_REPOSITORY:-} ]]; then
   release+=("$TOWER_LINKER_RELEASE_REPOSITORY")
 fi
+published=(bash playground/scripts/check-published-linker.sh "$stage/published-target-executables" "${release[@]}")
+if (( jobs > 1 )); then
+  "${published[@]}" &
+  published_pid=$!
+fi
 bash playground/scripts/check-macho-linker.sh "$stage/macho-linker" --use-built-cli
-bash playground/scripts/check-published-linker.sh "$stage/published-target-executables" "${release[@]}"
+if (( jobs > 1 )); then
+  wait "$published_pid"
+else
+  "${published[@]}"
+fi
 
 mkdir "$stage/verified"
 for name in macho-linker published-target-executables; do
