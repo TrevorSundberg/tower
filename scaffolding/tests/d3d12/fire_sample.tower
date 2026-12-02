@@ -1,0 +1,64 @@
+import tower;
+import sample_device;
+import sample_assets;
+import library.graphics.gpu;
+import library.graphics.shader_package;
+import library.graphics.word_grid;
+import library.graphics.d3d12.frame;
+import library.graphics.d3d12.frame_binding;
+import library.graphics.d3d12.frame_commands;
+import library.bytes;
+import host.driver_files;
+
+extern fn getenv(name: u8*): u8*;
+extern fn memcmp(a: void*, b: void*, n: usize): i32;
+export fn fire_split_draw(): bool { return getenv("FIRE_SPLIT_DRAW") != null; }
+
+export fn d3d12_host_shader(asset: u8*): GpuShader* {
+    return bits(GpuShader*, sample_lookup(asset, null, 0, null));
+}
+
+fn accept_stage(file: u8*, stage: WordShaderStage, location: u32, accepted: ByteBuffer*): bool {
+    var candidate: ByteBuffer = default;
+    defer bytes_dispose(&candidate);
+    if !driver_read_file(file, &candidate) || !shader_dxil_package_layout(candidate.data, candidate.length,
+        stage, null, {flat_indices: true, location: location}) { return false; }
+    var previous = *accepted;
+    *accepted = candidate;
+    candidate = previous;
+    return true;
+}
+
+export fn d3d12_host_shader_entry(shader: GpuShader*, entry: u8*, stage: u32, out: ByteBuffer*, binding: FrameBinding*): bool {
+    var file = sample_lookup(bits(u8*, shader), entry, stage, binding);
+    if file == null { return false; }
+    var LinkedLocation: u32 = 15;
+    if stage == D3D12VertexStage { return accept_stage(file, WordShaderStage.Vertex, LinkedLocation, out); }
+    if stage != D3D12PixelStage || !accept_stage(file, WordShaderStage.Fragment, LinkedLocation, out) { return false; }
+    var control: ByteBuffer = default;
+    defer bytes_dispose(&control);
+    frame_require(accept_stage("location0.dxil", WordShaderStage.Fragment, 0, &control), "Invalid location-zero control");
+    frame_require(!accept_stage("location0.dxil", WordShaderStage.Fragment, LinkedLocation, out), "Mismatched pixel input accepted");
+    puts("Rejected TEXCOORD0 replacement for TEXCOORD15");
+    return true;
+}
+
+export fn d3d12_host_count_readback(packet: u8*, size: usize, offset: usize): void {
+    frame_require(false, "Unexpected indirect draw readback");
+}
+
+export fn d3d12_host_pixels(data: u8*, width: u32, height: u32, pitch: usize): void {
+    var active = convert(usize, width) * sizeof(u32);
+    frame_require(width == 16 && height == 16 && pitch >= active, "Wrong RGBA8 footprint");
+    var pixels: ByteBuffer = default;
+    defer bytes_dispose(&pixels);
+    for (var row: usize = 0; row < convert(usize, height); row++) {
+        frame_require(bytes_append(&pixels, data + row * pitch, active), "Cannot pack completed row");
+    }
+    frame_require(driver_write_file("device.rgba", pixels.data, pixels.length), "Cannot write completed capture");
+    var reference: ByteBuffer = default;
+    defer bytes_dispose(&reference);
+    frame_require(driver_read_file("oracle.rgba", &reference) && reference.length == pixels.length
+        && memcmp(bits(void*, pixels.data), bits(void*, reference.data), pixels.length) == 0, "Completed frame differs from CPU oracle");
+    puts("Fence 1 complete, all 256 RGBA8 pixels matched");
+}

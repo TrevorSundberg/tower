@@ -40,7 +40,7 @@ Ninja tracks recipe changes and uses the depfile for file dependencies.
 | --- | --- |
 | Wasm32 WebIDL, `webgpu_browser` | `.wgsl`, profile `tw_llvm_wgsl-v1`. The checked body goes to the same writer as the browser reactor. |
 | Desktop, `vulkan` | `.spv`, SPIR-V 1.3. Both SPIRV-Tools commands use `--target-env vulkan1.1`. |
-| Windows x64, `d3d12` | `.dxil`, shader model 6.0. SPIRV-Cross translates validated Vulkan output with HLSL model 50 for scalar words and 51 for indexed register spaces. DXC uses `cs_6_0` for compute, `vs_6_0` for the smooth vertex and `ps_6_0` for the smooth fragment. All enter at `main`. SPIRV-Cross flips clip Y for the D3D12 vertex. DXV validates each container. The loader checks the DXIL program part and requested stage profile, plus the single raw UAV range in PSV0 for indexed packages. The SDK additionally supplies `bin/spirv-cross`, `bin/dxc`, `bin/dxv` and `lib/libdxcompiler.so`. The pinned graphics SDK also requires `lib/libdxil.so`. The existing Windows FXC sample has its own SM5 DXBC contract. |
+| Windows x64, `d3d12` | `.dxil`, shader model 6.0. SPIRV-Cross translates validated Vulkan output with HLSL model 50 for scalar words and 51 for indexed register spaces. DXC runs `-T cs_6_0 -E main` for compute, `vs_6_0` for vertices and `ps_6_0` for fragments. DXV validates each container. Graphics packages also require `lib/libdxil.so`. The loader checks the DXIL program part and compute profile, plus the single raw UAV range in PSV0 for indexed packages. The SDK additionally supplies `bin/spirv-cross`, `bin/dxc`, `bin/dxv` and `lib/libdxcompiler.so`. The existing Windows FXC sample has its own SM5 DXBC contract. |
 | Apple arm64, `metal` | Scalar compute for `arm64-apple-macos11` prepares `.metal` with `--metal-translator` and the SPIRV-Tools SDK. The prepared-source receipt identifies the expected metallib. Requesting `.metallib` on Linux reports the missing Apple SDK finalizer. [Two-host recipe](../shader_compute/static_metal/README.md) |
 
 Vulkan and WebIDL WebGPU also accept `--workgroup-size 8x8x1` for the checked word transform. The indexed and D3D12 compute profiles require a scalar workgroup. Both smooth and flat graphics stages use `workgroup=none`. The existing
@@ -222,7 +222,11 @@ configured scene, so the original oracle reports 22 at its first expected
 
 The Windows resident perspective fixture accepts the SM6 DXIL pair from the
 Linux project command. The native Windows FXC recipe also builds its SM5 DXBC
-fixtures. On macOS the Apple toolchain finalizes MSL into SDK-specific libraries.
+fixtures.
+The Linux package command can also emit D3D12 SM6 graphics stages. The
+fractional instance fixture uses zero vertex streams and a flat uint at location 15.
+[Package and run the DXIL pair](../shader_indirect/clip/d3d12.md).
+On macOS the Apple toolchain finalizes MSL into SDK-specific libraries.
 The checked artifacts and their pixel receipts are described in the
 [Windows qualification](../../../docs/temporal-opcode-research-journal.md#native-d3d12-perspective-readback-and-shader-package)
 and the [Metal SDK recipe](../native_metal/README.md#native-acceptance).

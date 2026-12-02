@@ -1,0 +1,20 @@
+import tower;
+import library.graphics.gpu;
+
+extern fn fire_split_draw(): bool;
+
+var frame = gpu_begin_frame(16, 16, GpuRgba8Unorm);
+var pipeline = gpu_render_pipeline(frame, gpu_shader(frame, "flat_vertex"), "main",
+    gpu_shader(frame, "flat_fragment"), "main", GpuTriangleList, null, 0);
+var clear_rgb: u32 = 3351057;
+var pass = gpu_begin_render(frame, clear_rgb);
+gpu_set_render_pipeline(pass, pipeline);
+if fire_split_draw() {
+    // Same low 16 vertex bits. The second call must add the b1 instance base.
+    gpu_draw(pass, 3, 8, 65536, 0);
+    gpu_draw(pass, 3, 8, 65536, 8);
+} else {
+    gpu_draw(pass, 3, 16, 0, 0);
+}
+gpu_end_render(pass);
+gpu_present(frame);

@@ -187735,3 +187735,117 @@ bash "$PACKET/apple.sh" "$PACKET" "$PWD/build/native-cc7f1d69"
 ```
 
 At review the external registry listed Windows executors. The Jenkins node catalogue returned HTTP 401 to Rendering. The Metal device result remains open. Linux address, leak and bounds instrumentation passed on the worker. Linux TSan stopped during startup. No native performance timing was taken.
+
+### Fractional indexed clip positions in the Linux D3D12 package command
+
+Tower rendering manager assignment `229c7bd6-9042-4cb9-8409-973c7f07c02b`,
+host 11, started from `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90`.
+The producer comes from [PR 28 at 9b2537b9](https://github.com/TrevorSundberg/tower/pull/28/commits/9b2537b9a5a0ef29dfe3748e2d2c6b3ab044a86e).
+The shared emitter, fire vertex and CPU oracle come from
+[PR 11 at 8abb64e9](https://github.com/TrevorSundberg/tower/pull/11/commits/8abb64e9ebe039d1c0407fffec0e31d915eac25f).
+Both published refs remain independent. A clean Linux bootstrap build of the
+composed sources reproduced PR 28's smooth-location-zero requirement on
+both flat stages. Both package commands exited 1.
+
+**Acceptance.** Request the 16-instance, three-vertex fixture through the
+Windows D3D12 target of the Linux compiler. Validate and inspect each DXIL,
+link the two stages, reject a real location-zero replacement while retaining
+the working pixel shader, and compare fenced readbacks against the original
+CPU oracle before and after changing the single X remainder from four to two.
+[Commands and artifact pins](../scaffolding/examples/shader_indirect/clip/d3d12.md)
+
+The assignment manifest specified two archives with empty per-member maps.
+The Vulkan reference packet (15f429a7, 2381143 bytes) matched
+`f6cc71dadce60898fa0f65d57f91d8634271fae1e27b6291a24802cd78864dfb`.
+The DXIL tooling packet (a647ab3f, 261267 bytes) matched
+`fef20d710c4cd00ad6f20806ba636d12995ecded84ef0180f582286a89819d1f`.
+All 136 and 138 internally indexed files verified. The three relevant
+ordinary Vulkan stages matched the archived oracle modules. The readback
+oracle and row copier matched `3dd5f11f`, a descendant of `a580e70a`. Its
+2×2 RGBA8 test passed with row pitch 12, guards and short-input refusals.
+
+The driver carries the checked graphics interface into SPIRV-Cross.
+Only the flat vertex requests nonzero draw bases at b1 in space 0. The
+vertex conversion negates the finished Y once. The manifest records the
+two signed 32-bit base fields at offsets zero and four. The package gate
+checks the bounded DXIL program and looks up the actual uint scalar
+TEXCOORD index in OSG1 or ISG1 before publishing a flat interface.
+DXV validates the complete emitted file. DXC disassembly showed
+SV_VertexID and SV_InstanceID, the two base additions, float4 SV_Position,
+nointerpolation uint TEXCOORD15 on both stages, and float4 SV_Target0.
+Independent translation of the retained SPIR-V reproduced all three DXIL
+files byte for byte. The two smooth modules and receipts reproduced PR 28.
+
+Wine 8, DXVK 2.5.3 and vkd3d-proton 2.14.1 selected hardware DXGI adapter
+zero, NVIDIA GeForce RTX 4060 Ti, 10de:2805, flags zero, NVIDIA 620.73.04.
+Both sources completed fence 1 and matched all 256 RGBA8 pixels. Splitting
+each draw at instance eight and using first vertex 65536 reproduced both
+frames. The consumer accepted the independently compiled TEXCOORD0 pixel
+shader at zero and rejected it at 15. The subsequent draw used the
+previously accepted shader. The edited shader against the stock image
+exited 1 after readback and wrote the exact edited image. This qualifies
+the translated hardware path. Native Windows, other drivers and the full
+Draw scene have separate qualification.
+
+The checked selector's depfile named the imported fire vertex. Make rebuilt
+after its arithmetic edit, became clean, and retained the module, manifest
+and depfile after a zero-divisor refusal. Restoring the source rebuilt the
+original bytes once and the next Make query was clean. Eight package tests
+passed, including malformed signature lengths, name offsets, types and masks.
+The first readback test assumed a tight source pitch. The final consumer
+copies 64 active bytes from each 256-byte D3D12 row before comparison.
+An initial retained-object build used a checkout-relative unit name and
+failed after compilation. The ordinary clean build succeeded with the
+published Linux x64 bootstrap, Debian LLVM 19.1.7 and four build lanes.
+
+**Publication and verification.** [PR 54](https://github.com/TrevorSundberg/tower/pull/54)
+published implementation `6f32e754001729246e192ba2cd9d03a1d1a762a4` with
+rebase auto-merge enabled. Jenkins queued that revision at item 813. At
+submission the hosted receipt named `c42c6cf4` and archive `93b34103…`.
+Subsequent PR status, final head and hosted observations belong to the
+assignment packet. Source pins (SHA-256) are
+`12dd335eed267d052c25bc089d3ea94baeee51a12dc42e783bd1d42db6574dee`
+(stock), `d640cb80b2fc99b8ffe5e2cb097ed2fd827d2fc0625d82da60b8ea428d563513`
+(edit), and `eb81640b2b7eec24eaabd30fdde331409d1c498c9716bd930890203ed0e3f1b5`
+(pixel). The clip oracle hashes to
+`0049ccddd8dc95ab7443afaed034371844f056dc8357253228dd3c88e341e5e3`.
+Its flipped 48-record buffers matched the PR 11 reference hashes for both
+variants. D3D12 returned pixels. Per-vertex words came from the CPU oracle.
+Removing only the SPIRV-Cross Y flip also produced DXV-valid code. The
+fenced hardware image `964eeb8ef7765079df3fc16e8cd23d0e24bf5bb402e5cc3868a7ff699ccb8df5`
+failed the stock comparison.
+
+The address-, bounds- and thread-instrumented Linux driver unit packaged
+both stages at four jobs with exact DXIL matches. Maps identify
+host.a(runtime-allocate.o) and host.a(tower_work_host.o). The packet
+includes the instrumented signature reader disassemblies. The first TSan
+link failed on LLVM memory intrinsics with the GCC runtime. The LLVM 19
+runtime linked and completed both cases. These runs cover the instrumented
+Tower driver unit, with external compiler tools, worker transport and device
+driver outside instrumentation. Three rounds of four simultaneous ordinary
+stock/edited package writers each produced a coherent stage, manifest and
+depfile after all writers joined.
+
+One Linux x64 executor on the Xeon E5-2676 v3 used both host timing locks
+and CPU affinity 4–7. Preflight measured 99.5–100% idle on those CPUs and
+zero GPU utilization. Baseline emits a Vulkan package then invokes the
+same HLSL, DXC and DXV commands. Candidate emits the Windows package. Every
+DXIL matched and every baseline SPIR-V matched the retained input. The
+larger input is the packet's 10,096-byte repeated-store integer vertex
+(export `vertex`); the first warm-up used the fire export name there and
+exited 1. The corrected series uses a warm-up and three alternating
+samples per case. Entries give median wall seconds / CPU seconds / maximum
+process RSS KiB. The measurements cover compiler invocations, filesystem
+output and external tools.
+
+| Vertex and jobs | Baseline | Candidate |
+| --- | --- | --- |
+| Stock, 1 | 0.78 / 0.78 / 77708 | 0.73 / 0.72 / 78352 |
+| Stock, 4 | 0.81 / 0.84 / 84416 | 0.79 / 0.82 / 81980 |
+| Large, 1 | 0.87 / 0.87 / 77944 | 0.93 / 0.93 / 78092 |
+| Large, 4 | 0.94 / 0.97 / 83472 | 0.94 / 0.97 / 85220 |
+
+The large serial pairs changed sign across samples. The signature reader
+uses a bounded scan of the existing container and allocates no scratch.
+The packet records process RSS; per-allocator counts and GPU timings were
+unmeasured.

@@ -55,9 +55,34 @@ fn shader_dxil_uav(payload: u8*, length: usize, layout: IndexedWordStorage*): bo
         && shader_little_word(entry + 2 * word) == layout.binding && shader_little_word(entry + 3 * word) == layout.binding;
 }
 
+// DXC writes 32-byte D3D12 signature parameter records in ISG1 and OSG1.
+fn shader_dxil_flat_location(payload: u8*, length: usize, location: u32): bool {
+    var word = sizeof(u32);
+    var stride = 8 * word;
+    if length < 2 * word { return false; }
+    var count = convert(usize, shader_little_word(payload));
+    var offset = convert(usize, shader_little_word(payload + word));
+    if offset < 2 * word || offset > length || count > (length - offset) / stride { return false; }
+    var UInt32Component: u32 = 1;
+    var semantic = "TEXCOORD";
+    for (var i: usize = 0; i < count; i++) {
+        var row = payload + offset + i * stride;
+        var name = convert(usize, shader_little_word(row + word));
+        if name < offset + count * stride || name >= length { return false; }
+        if shader_little_word(row) != 0 || shader_little_word(row + 2 * word) != location
+            || shader_little_word(row + 3 * word) != 0 || shader_little_word(row + 4 * word) != UInt32Component
+            || row[6 * word] != 1 { continue; }
+        for (var j: usize = 0; j < length - name && payload[name + j] == semantic[j]; j++) {
+            if semantic[j] == 0 { return true; }
+        }
+    }
+    return false;
+}
+
 // FXC SHDR/SHEX and DXC DXIL share the outer DXBC signature. Require the
 // DXIL program part, requested SM6.0 stage and bounded LLVM bitcode.
-fn shader_dxil_stage_layout(data: u8*, size: usize, stage: WordShaderStage, indexed: IndexedWordStorage*): bool {
+fn shader_dxil_package_layout(data: u8*, size: usize, stage: WordShaderStage, indexed: IndexedWordStorage*,
+    graphics: PackageGraphicsInterface): bool {
     var container_size: usize = 24;
     var count_offset = container_size + sizeof(u32);
     var header = count_offset + sizeof(u32);
@@ -72,7 +97,8 @@ fn shader_dxil_stage_layout(data: u8*, size: usize, stage: WordShaderStage, inde
     var shader_model_major: u32 = 6;
     var kind = stage == WordShaderStage.Vertex ? vertex_kind : stage == WordShaderStage.Fragment ? pixel_kind : compute_kind;
     var version = kind << 16 | shader_model_major << 4;
-    var found = false; var binding = false;
+    var found = false; var binding = false; var varying = false;
+    var signature = stage == WordShaderStage.Vertex ? "OSG1" : "ISG1";
     for (var i: usize = 0; i < parts; i++) {
         var at = convert(usize, shader_little_word(data + header + i * word));
         if at < header + parts * word || at > size - chunk_header { return false; }
@@ -92,12 +118,20 @@ fn shader_dxil_stage_layout(data: u8*, size: usize, stage: WordShaderStage, inde
                 || shader_little_word(bitcode + offset) != llvm_magic { return false; }
             found = true;
         }
+        if graphics.flat_indices && shader_little_word(data + at) == shader_little_word(signature) {
+            if varying || !shader_dxil_flat_location(data + at + chunk_header, length, graphics.location) { return false; }
+            varying = true;
+        }
         if indexed != null && shader_little_word(data + at) == shader_little_word("PSV0") {
             if binding || !shader_dxil_uav(data + at + chunk_header, length, indexed) { return false; }
             binding = true;
         }
     }
-    return found && (indexed == null || binding);
+    return found && (indexed == null || binding) && (!graphics.flat_indices || varying);
+}
+
+fn shader_dxil_stage_layout(data: u8*, size: usize, stage: WordShaderStage, indexed: IndexedWordStorage*): bool {
+    return shader_dxil_package_layout(data, size, stage, indexed, default);
 }
 
 fn shader_dxil_profile(stage: WordShaderStage): u8* {
@@ -195,8 +229,8 @@ fn shader_package_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, siz
         }
         ShaderArtifact.D3D12Dxil => {
             dxil_profile = shader_dxil_profile(stage);
-            if dxil_profile == null || stage != WordShaderStage.Compute && (graphics.flat_indices || graphics.location != 0)
-                || !shader_dxil_stage_layout(data, size, stage, indexed) { return false; }
+            if dxil_profile == null || !graphics.flat_indices && graphics.location != 0
+                || !shader_dxil_package_layout(data, size, stage, indexed, graphics) { return false; }
             profile = "\nprovider=d3d12\napi=d3d12\nformat=dxil\nprofile=";
         }
         _ => { return false; }
@@ -229,6 +263,7 @@ fn shader_package_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, siz
             } else {
                 if graphics.flat_indices {
                     ok &&= shader_field(out, "vertex\nlayout=streams:none,builtin:vertex_index:u32,builtin:instance_index:u32\n")
+                        && (asset.format != ShaderArtifact.D3D12Dxil || shader_field(out, "drawBases=cbv:b1,space0,firstVertex:i32@0,firstInstance:i32@4\n"))
                         && shader_field(out, "interface=out:position:vec4f,out:location")
                         && shader_coordinate_text(out, graphics.location) && shader_field(out, ":u32:flat\nworkgroup=none\n");
                 } else {

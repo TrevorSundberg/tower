@@ -179,7 +179,7 @@ fn driver_shader_outputs(request: DriverRequest*, paths: u8**, count: usize): bo
     return true;
 }
 
-fn driver_shader_binary(request: DriverRequest*, format: ShaderArtifact, stage: WordShaderStage, tools: ShaderTools*, code: ByteBuffer*, binary: u8*): i32 {
+fn driver_shader_binary(request: DriverRequest*, format: ShaderArtifact, stage: WordShaderStage, graphics: PackageGraphicsInterface, tools: ShaderTools*, code: ByteBuffer*, binary: u8*): i32 {
     if format == ShaderArtifact.BrowserWgsl {
         return driver_write_file(binary, code.data, code.length) ? 0 : 1;
     }
@@ -203,8 +203,10 @@ fn driver_shader_binary(request: DriverRequest*, format: ShaderArtifact, stage: 
     defer driver_platform_remove(hlsl.data);
     // HLSL 5.0 drops descriptor sets. Register spaces require 5.1.
     var model = request.options.indexed_storage == null ? "50" : "51";
-    var cross: u8*[9] = {tools.cross, spv.data, "--hlsl", "--shader-model", model, "--output", hlsl.data,
-        stage == WordShaderStage.Vertex ? "--flip-vert-y" : null, null};
+    var cross: u8*[13] = {tools.cross, spv.data, "--hlsl", "--shader-model", model, "--output", hlsl.data,
+        stage == WordShaderStage.Vertex ? "--flip-vert-y" : null,
+        stage == WordShaderStage.Vertex && graphics.flat_indices ? "--hlsl-support-nonzero-basevertex-baseinstance" : null,
+        "--hlsl-basevertex-baseinstance-binding", "1", "0", null};
     status = driver_platform_run_status(&cross[0]);
     if status != 0 { driver_error("SPIRV-Cross failed for ", source); return status; }
     var compile: u8*[11] = {"/usr/bin/env", tools.library_env.data, tools.dxc, "-T", shader_dxil_profile(stage), "-E", "main", "-Fo", binary, hlsl.data, null};
@@ -308,7 +310,7 @@ fn driver_package_shader(request: DriverRequest*, program: SemanticProgram*): i3
     defer bytes_dispose(&metadata); defer bytes_dispose(&data);
     if !driver_spirv_stage(options.output, &binary) { return 1; }
     defer driver_platform_remove(binary.data);
-    var status = driver_shader_binary(request, asset.format, stage, &tools, &code, binary.data);
+    var status = driver_shader_binary(request, asset.format, stage, graphics, &tools, &code, binary.data);
     if status != 0 { driver_error("Cannot produce shader ", asset.module); return status; }
     if !driver_read_file(binary.data, &data) || !shader_package_manifest(&metadata, &asset, data.data, data.length, stage, local, indexed, graphics) {
         if asset.format == ShaderArtifact.D3D12Dxil && indexed != null {
