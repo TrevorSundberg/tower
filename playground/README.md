@@ -1020,6 +1020,9 @@ and recording limits](../scaffolding/examples/editable_program/README.md).
 
 ## Checks
 
+The [platform check inventory](../docs/ci/platform-checks.md) lists the Jenkins
+producers, Windows consumers and outstanding native hardware checks.
+
 The full Linux build runs the eight decimal CTest registrations using its
 existing driver build and the locked TextMate suite using Node 22. Jenkins sets
 `TOWER_EDITOR_NODE_BIN` to the Node 22 bin directory so other stages can use

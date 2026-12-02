@@ -150,5 +150,7 @@ release_phase_boundary 'Playwright'
 TOWER_REQUIRE_BACKENDS=1 npm run test:browser --prefix playground -- --reporter=list
 release_phase_boundary 'deployment verification'
 npm run test:deployment --prefix playground
+release_phase_boundary 'Windows and Apple package handoffs'
+bash playground/scripts/check-platform-handoffs.sh
 release_phase_boundary
 printf 'Linux build and local deployment validation passed. Website: playground/dist/\n'

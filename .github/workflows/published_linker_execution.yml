@@ -2,59 +2,39 @@ name: Published Tower byte linker execution
 
 on:
   workflow_dispatch:
+    inputs:
+      revision:
+        description: Full Tower main commit tested by Jenkins
+        required: true
+        type: string
+      asset_id:
+        description: Same-repository release asset ID for the Jenkins handoff
+        required: true
+        type: string
+      sha256:
+        description: Archive SHA-256 from the successful Jenkins build
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 jobs:
-  emit:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
-        with:
-          ref: f7545d65b019fdbb1e42d28da5b013f1abaceae8
-          path: published
-          sparse-checkout: |
-            tower-cross.wasm.gz
-            targets
-          sparse-checkout-cone-mode: false
-      - run: mkdir -p build/browser-wasi-llvm build/targets
-      - run: gzip -dc published/tower-cross.wasm.gz > build/browser-wasi-llvm/tower-cross.wasm
-      - run: cp published/targets/* build/targets/
-      - run: node --test playground/tests/cross-compilation.test.mjs
-      - uses: actions/upload-artifact@v4
-        with:
-          name: published-target-executables
-          path: build/cross/
-
-  mac:
-    needs: emit
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { key: mac, runner: macos-15-intel }
-          - { key: mac-arm, runner: macos-15 }
-    runs-on: ${{ matrix.runner }}
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: published-target-executables
-          path: images
-      - run: chmod +x images/${{ matrix.key }}.macho images/library-${{ matrix.key }}.macho
-      - run: codesign --verify --strict --verbose=2 images/${{ matrix.key }}.macho
-      - run: codesign --verify --strict --verbose=2 images/library-${{ matrix.key }}.macho
-      - run: images/${{ matrix.key }}.macho
-      - run: images/library-${{ matrix.key }}.macho
-
   windows:
-    needs: emit
+    if: github.ref == 'refs/heads/main'
     runs-on: windows-2025
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v4
         with:
-          name: published-target-executables
-          path: images
+          sparse-checkout: playground/scripts
+          persist-credentials: false
+      - name: Verify the Jenkins handoff and select its source
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVISION: ${{ inputs.revision }}
+          ASSET_ID: ${{ inputs.asset_id }}
+          ARCHIVE_SHA256: ${{ inputs.sha256 }}
+        run: bash playground/scripts/receive-windows-ci.sh published-target-executables 'images'
       - run: ./images/windows.exe
       - run: ./images/library-windows.exe

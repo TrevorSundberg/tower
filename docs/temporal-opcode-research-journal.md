@@ -193306,3 +193306,39 @@ Rendering reviewed the four worker receipts against main `7ddb174a7e478fc07cb3a7
 The [two-storage compiler](../scaffolding/examples/shader_compute/storage_pair/README.md) was recovered to main at `793acf2889` after the original publisher returned HTTP 409. Rendering compared the archived Vulkan and WebGPU results for all five variants on the worker's RTX 5070 Ti, driver 595.91.07. The 196-case structured variant matched across all 2,930,592 bytes, SHA-256 `06cc9acd13b991318d525d66e34d96497f4c6ed72c2f4a58d1c23b5c2ed6777f`. Its Vulkan log records a signaled fence and the browser log records queue completion and mapping. The [10×10 halo handoff](../scaffolding/examples/shader_compute/temporal_halo/README.md) at `5032f12e` contains the reviewed emitter bundle, SHA-256 `3e69fabb6675d46783bd5ddd906c9b452483d69121cb58985bb6f1bae6655d8a`. Rendering verified both emitter bundles with `git bundle verify` and all 128 tile, 316 water, 201 paired-storage and 148 halo entries in the four coordinator evidence manifests with `sha256sum --check --strict`.
 
 At the reviewed main revision the ordinary compiler's graphics library has the plane-image declarations and the parameter-block interface. The two-storage attribute and full halo emitter are supplied by their development kits. Rendering assignment `7d8f6f13-c484-5e1c-8cc6-46ca2d3b0f62` owns integrating both into the default driver. Its acceptance check is a clean compiler from main that emits the paired-storage and halo fixtures to both targets, preserves the existing binding and barrier diagnostics, and reproduces the qualified artifacts or verifies changed outputs on device. Water-mip and parameter-block regression coverage stays with `a7c95aa1`. This receipt records existing captures and a queued assignment. It changes no runtime code.
+### Linux platform checks and the Windows handoff on direct main
+
+The President confirmed the 124 original PRs had landed and disabled future
+starts of the ten non-Windows build workflows. At `7ddb174a` the checked-in
+Mach-O, published linker and Windows tooling workflows still downloaded
+artifacts from Linux jobs in the same Actions run. Removing only their Linux
+jobs would strand all three Windows consumers.
+
+The Linux release already runs the decimal, Node 22 grammar, hosted ELF and
+two cross-link producers. Its platform packaging stage now calls the existing
+four Metal/Cocoa variants and the former Linux MSVC/D3D12 preparation steps.
+It uses the compiler and driver from the ordinary native lane. It verifies
+completed handoffs before reuse and keeps their original producer revision.
+The three dependent Windows jobs take a selected Jenkins archive via a
+same-repository release asset and check its producer digest, member manifest
+and source before native execution. The other three Windows jobs and the
+verified Pages publisher retain their original definitions. The native Apple
+recipes, including their archived-fixture pins and partial-result steps, are
+in `docs/ci/apple/`. The architecture, SDK, device and display requirements
+and the source-to-consumer paths are in `docs/ci/platform-checks.md`.
+
+On the Linux control host a YAML inventory compared all six Windows job
+commands and report steps with their predecessors. It checked the Pages file
+and five Apple recipe copies byte for byte. Bash syntax passed for the six
+touched shell entries. A local transport fixture accepted the matching archive
+and rejected a wrong digest, embedded revision, member checksum and unrelated
+commit before exposing the destination. Its GitHub transport was simulated.
+There is no new native Apple or Windows result or end-to-end timing from these
+checks. Historical Linux package timings are recorded under “Linux Jenkins
+packaging for the two macOS native workflows”.
+
+Jenkins #245 and #246 each stopped in the earlier linker handoff stage. Seven
+raw CLI, Tower and LLD images disagreed with the independent reference digest
+list. The fresh member manifests and optimized image digests passed. The
+existing #245 repair is 4a44dad9-e350-448c-82ed-b35d6bd4d47b; these failures
+precede this workflow migration.

@@ -27,7 +27,10 @@ tool_revision=dcd640ac37b163d1839406129ef1766ec4d32d09
 bound_revision=bb8ff1d45efaa8ac37dc4dd78da8fc69dddaf80a
 require_commit() {
     [[ $1 =~ ^[a-f0-9]{40}$ ]] || die "Expected a full commit ID: $1"
-    [[ $(git -C "$repo" cat-file -t "$1") == commit ]] || die "Fetch commit $1 into the Jenkins checkout"
+    if ! git -C "$repo" cat-file -e "$1^{commit}" 2>/dev/null; then
+        git -C "$repo" fetch --no-tags origin "$1"
+    fi
+    [[ $(git -C "$repo" cat-file -t "$1") == commit ]] || die "Expected commit $1"
 }
 require_commit "$revision"
 if [[ $display ]]; then require_commit "$display"; fi

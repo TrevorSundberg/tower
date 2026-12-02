@@ -1,0 +1,76 @@
+# Tower platform checks
+
+Jenkins builds Tower on Linux from the selected main commit. The native,
+ASan and TSan verdict is available before release packaging. The public Pages
+workflow continues to consume the successful Jenkins site archive.
+
+| Check | Producer or runner | Native execution |
+| --- | --- | --- |
+| Decimal parser and formatter, TextMate grammar | `internal.sh` invokes `check-language-ci.sh`, including all eight CTest registrations and the Node 22 editor tests | Linux x64 |
+| Hosted ELF | `check-hosted-elf.sh` links the Tower and LLD images for both CPUs | Four x64 runs in Jenkins. The four AArch64 runs require a native arm64 Linux executor with the matching archive. |
+| Mach-O and CLI PE, raw and optimized | `check-linux-linkers.sh` uses the already built compiler | Windows CLI exception. Native signing and execution on both Mac architectures are pending. |
+| Published cross linker, standalone and library | The same Jenkins stage runs `check-published-linker.sh` using the pinned `f7545d65` resources | Windows execution exception. Native signing and execution on both Mac architectures are pending. |
+| MSVC tooling, C output and D3D12/WARP | `package-windows-tooling.sh` uses the native lane's driver and compiler, the existing shader recipes, and the digest-pinned DXC | Existing Windows tooling checks consume its archive. |
+| Metal, ordinary Cocoa window, bound vertex, display and monitor selection | `package-macos.sh` builds four distinct handoffs on Linux | The Apple hardware requirements below apply. |
+
+The platform packaging stage runs through `internal.sh` after the local site
+checks. It uses the Linux compiler from the native lane, Clang/LLVM 19, GCC and
+G++, Make, SPIRV-Tools, spirv-cross and the pinned SDK inputs. The first run in
+a new workspace produces all five packages. A preserved workspace verifies a
+completed package's checksums before reusing it. The console identifies the
+actual producer revision. To produce a handoff for the current commit even
+after an unrelated edit, run the corresponding variant explicitly in the
+prepared release checkout, for example
+`bash playground/scripts/check-platform-handoffs.sh windows-tooling`.
+The other variants are `metal`, `window`, `bound-vertex` and `display`.
+
+## Windows handoff
+
+The standalone window, transitions and display-mode workflows keep their
+existing Windows triggers and inputs. The three Windows jobs that previously
+depended on a Linux Actions job can be dispatched after the Linux build
+succeeds. Transfer the following files from that build's workspace or Jenkins
+artifacts. Keep the source revision in the filename.
+
+| Windows workflow | Jenkins output relative to the checkout |
+| --- | --- |
+| `macho_linker.yml` | `build/linux-linker/<rev>/macho-linker-<rev>.tar.gz` |
+| `published_linker_execution.yml` | `build/linux-linker/<rev>/published-target-executables-<rev>.tar.gz` |
+| `windows_tooling.yml` | `build/platform-handoffs/<rev>/windows-tooling/windows-tooling-inputs-<rev>.tar.gz` |
+
+Verify the adjacent `.sha256` from the successful producer. To transfer a
+selected archive to a hosted Windows runner, attach those exact bytes to a
+release in the Tower repository, retain the numeric release asset ID, and
+dispatch the existing workflow on main with `revision`, `asset_id` and the
+producer's `sha256`. The runner's read-only repository token fetches that
+specific asset. The receiver checks ancestry, archive name, digest, embedded
+source revision and member manifest before using the matching checkout's
+test scripts. These handoffs are separate from the Pages archive.
+
+## Apple and arm64 Linux executors
+
+* **Headless Intel and arm64 macOS** are needed for native Mach-O signing and
+  execution. Verify the outer digest, unpack either linker archive, and run
+  `bash playground/scripts/check-apple-linkers.sh SOURCE_REVISION UNPACKED_DIR`
+  on each architecture. This executes the raw, optimized and CLI controls or
+  both published images, depending on the archive.
+* **Headless arm64 macOS with Metal** needs Xcode's `metal` and `metallib`,
+  Metal.framework and a functioning device and command queue for release and
+  ASan. Restore the full Metal handoff including the indexed manifest. Use
+  the matching checkout's `check_native.sh`, `check_words.sh` and
+  `check_indexed.sh` under `scaffolding/tests/metal_frame`. The static word
+  case has its own `static_words/check_apple.sh CASES RESULTS` entry point.
+* **Visible Cocoa, MoltenVK and Metal presentation** need a logged-in,
+  accelerated WindowServer session where the SDK control actually presents.
+  Keep Intel and Apple silicon results separate. Collect partial results and
+  failures as well as successful frames. Offscreen readbacks do not qualify a
+  drawable. The [original native recipes](apple/) retain the commands, app and
+  observer pins, native controls, and inventory of results to preserve. The
+  display fixture uses `b63a32f896a3dd8b9c00e6bf05b3751554fb891a` with
+  monitor selection enabled.
+* **Native arm64 Linux** consumes the hosted ELF handoff using
+  `check-hosted-elf.sh execute` at the source revision. See the
+  [restoration and execution commands](../../playground/README.md#checks).
+
+The Linux archive and its manifests establish the producer result. An Apple
+Jenkins executor and a native arm64 Linux execution receipt remain outstanding.

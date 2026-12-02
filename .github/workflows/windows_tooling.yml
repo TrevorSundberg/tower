@@ -2,144 +2,39 @@ name: Tower Windows tooling
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - 'scaffolding/tests/driver*.tower'
-      - 'scaffolding/tests/fixture_json_rows.tower'
-      - 'scaffolding/tests/guest_windows_library.tower'
-      - 'scaffolding/tests/d3d12/**'
-      - 'scaffolding/library/graphics/d3d12/**'
-      - 'scaffolding/library/graphics/gpu*.tower'
-      - 'scaffolding/library/graphics/shader_package.tower'
-      - 'scaffolding/examples/shader_compute/webgpu/main.tower'
-      - 'scaffolding/examples/shader_compute/indexed/main.tower'
-      - 'scaffolding/examples/shader_compute/indexed/words.tower'
-      - 'scaffolding/examples/shader_compute/indexed/static/select.tower'
-      - 'scaffolding/examples/shader_compute/transforms.tower'
-      - 'scaffolding/host/driver_shader_package.tower'
-      - 'scaffolding/library/graphics/providers/catalog.tower'
-      - 'scaffolding/examples/shader_indirect/shaders/count.tower'
-      - 'scaffolding/examples/playground_vertex_color/main.tower'
-      - 'scaffolding/examples/shader_vertex_color/vertex.tower'
-      - 'scaffolding/examples/shader_vertex_color/smooth_vertex.tower'
-      - 'scaffolding/examples/shader_vertex_color/smooth_fragment.tower'
-      - 'scaffolding/examples/shader_vertex_color/literal_factors.tower'
-      - 'scaffolding/examples/shader_vertex_color/webgpu/perspective/main.tower'
-      - 'scaffolding/examples/vulkan_generated_draw/vertex_desktop.tower'
-      - 'scaffolding/examples/shader_vertex_color/window_reference.tower'
-      - 'scaffolding/examples/shader_vertex_color/smooth_oracle.tower'
-      - 'scaffolding/examples/shader_vertex_color/raster_oracle.tower'
-      - 'scaffolding/examples/shader_vertex_color/webgpu/fixture.tower'
-      - 'scaffolding/examples/shader_vertex_color/webgpu/*.bin'
-      - 'scaffolding/backend/spirv_compute.tower'
-      - 'scaffolding/examples/shader_indirect/shaders/instance_vertex.tower'
-      - 'scaffolding/examples/shader_indirect/shaders/flat_fragment.tower'
-      - 'scaffolding/examples/playground_indirect/main.tower'
-      - 'scaffolding/examples/shader_indirect/shaders/*.spv'
-      - 'scaffolding/examples/shader_indirect/shaders/draw_color.tower'
-      - 'scaffolding/examples/shader_indirect/fixture.tower'
-      - 'scaffolding/examples/shader_indirect/data/*.bin'
-      - 'scaffolding/examples/native_gpu_indirect/Makefile'
-      - 'scaffolding/compiler/c_emitter.tower'
-      - '.github/workflows/windows_tooling.yml'
+    inputs:
+      revision:
+        description: Full Tower main commit tested by Jenkins
+        required: true
+        type: string
+      asset_id:
+        description: Same-repository release asset ID for the Jenkins handoff
+        required: true
+        type: string
+      sha256:
+        description: Archive SHA-256 from the successful Jenkins build
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 jobs:
-  prepare:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - run: sudo apt-get update
-      - run: sudo apt-get install -y clang-19 llvm-19-dev lld-19 ninja-build spirv-cross spirv-tools
-      - run: bash playground/scripts/build-native.sh -DTOWER_DRIVER_TESTS=ON
-        env:
-          TOWER_NATIVE_BUILD: ${{ github.workspace }}/build/native_host
-      - run: cmake --build build/native_host --target tower-driver-tests --parallel 2
-      - run: mkdir -p build/msvc_cases
-      - run: ../native_host/tower-driver-tests --c-backend ../native_host/towerc ../../scaffolding /usr/bin/clang-19 /usr/bin/gcc /usr/bin/clang++-19 /usr/bin/g++
-        working-directory: build/msvc_cases
-      - run: bootstrap/linux-x64/towerc scaffolding/tests/driver_windows_unit.tower --foundation scaffolding/foundation.tower --bedrock scaffolding/bedrock.tower --library --target x86_64-pc-windows-msvc -o build/msvc_cases/driver.obj
-      - run: bootstrap/linux-x64/towerc scaffolding/tests/driver_standalone.tower --foundation scaffolding/foundation.tower --bedrock scaffolding/bedrock.tower --library --target x86_64-pc-windows-msvc -o build/msvc_cases/standalone.obj
-      - run: bootstrap/linux-x64/towerc scaffolding/library/bytes.tower --foundation scaffolding/foundation.tower --bedrock scaffolding/bedrock.tower --library --target x86_64-pc-windows-msvc -o build/msvc_cases/bytes.obj
-      - run: bootstrap/linux-x64/towerc scaffolding/tests/guest_windows_library.tower --foundation scaffolding/foundation.tower --bedrock scaffolding/bedrock.tower --library --target x86_64-pc-windows-msvc --emit llvm -o build/msvc_cases/runtime_unbound.ll
-      - run: build/native_host/runtime_bind build/msvc_cases/runtime_unbound.ll build/msvc_cases/runtime.ll guest_runtime_allocate tower_allocate guest_runtime_reallocate tower_reallocate guest_runtime_deallocate tower_deallocate guest_runtime_float_binary tower_strict_float_binary guest_runtime_float_convert tower_strict_float_convert guest_runtime_float_from_integer tower_strict_float_from_integer guest_runtime_float_to_integer tower_strict_float_to_integer guest_runtime_float_print tower_strict_float_print --declare guest_runtime_output tower_print guest_runtime_print tower_print guest_runtime_trap tower_trap guest_runtime_copy memcpy guest_runtime_move memmove guest_runtime_fill memset --exports private
-      - run: clang-19 --target=x86_64-pc-windows-msvc -O2 -ffreestanding -fno-builtin -fno-stack-protector -mllvm -disable-loop-idiom-all -c build/msvc_cases/runtime.ll -o build/msvc_cases/runtime.obj
-      - name: Compile the D3D12 conformance program for Windows x64
-        run: |
-          bootstrap/linux-x64/towerc scaffolding/tests/d3d12/clear.tower --emit object --jobs 1 --foundation scaffolding/foundation.tower --target x86_64-pc-windows-msvc -o build/msvc_cases/d3d12_clear.obj
-          clang-19 --target=x86_64-pc-windows-msvc -O2 -ffreestanding -fno-builtin -mllvm -disable-loop-idiom-all -c bootstrap/linux-x64/share/tower/runtime-windows-x64.ll -o build/msvc_cases/d3d12_runtime.obj
-      - name: Prepare the D3D12 indirect samples, shaders and CPU references
-        run: PATH="/usr/lib/llvm-19/bin:$PATH" bash scaffolding/tests/d3d12/prepare_indirect.sh build/msvc_cases
-      - name: Prepare interleaved direct and indirect draw cases
-        run: PATH="/usr/lib/llvm-19/bin:$PATH" bash scaffolding/tests/d3d12/prepare_direct.sh build/msvc_cases
-      - name: Prepare the two-stream D3D12 guests and full-image references
-        run: |
-          mkdir -p build/msvc_cases/vertex
-          make -C build/msvc_cases/vertex -f "$PWD/scaffolding/tests/d3d12/vertex.mk"
-      - name: Package the guarded word project for Windows D3D12
-        run: |
-          sdk="$RUNNER_TEMP/word-shader-sdk"
-          mkdir -p "$sdk"
-          curl -fLsS --retry 3 https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.8.2505.1/linux_dxc_2025_07_14.x86_64.tar.gz -o "$sdk/dxc.tar.gz"
-          echo "f2213da1fc99dc8778c8823078e16ba97c7f80f86a1d4520ab1adf4b462bc48c  $sdk/dxc.tar.gz" | sha256sum -c -
-          tar -xf "$sdk/dxc.tar.gz" -C "$sdk"
-          chmod +x "$sdk/bin/dxv"
-          for tool in spirv-as spirv-val spirv-cross; do ln -s "$(command -v "$tool")" "$sdk/bin/$tool"; done
-          bash scaffolding/tests/d3d12/prepare_words.sh build/msvc_cases/words "$sdk"
-      - name: Prepare the pinned DXIL count guest and provider
-        run: |
-          out=build/msvc_cases/dxil
-          mkdir -p "$out"
-          flags=(--target x86_64-pc-windows-msvc --jobs 1 --foundation scaffolding/foundation.tower --emit object)
-          bootstrap/linux-x64/towerc scaffolding/tests/d3d12/count_dispatch.tower "${flags[@]}" --depfile "$out/count_dispatch.obj.d" -o "$out/count_dispatch.obj"
-          bootstrap/linux-x64/towerc scaffolding/tests/d3d12/count_sample.tower "${flags[@]}" --library --depfile "$out/count_sample.obj.d" -o "$out/count_sample.obj"
-      - name: Prepare the checked perspective shader stages and guest
-        run: |
-          mkdir -p build/msvc_cases/perspective
-          make -C build/msvc_cases/perspective -f "$PWD/scaffolding/tests/d3d12/perspective.mk" -j2 stock
-          make -C build/msvc_cases/perspective -f "$PWD/scaffolding/tests/d3d12/perspective.mk" \
-            -q -W "$PWD/bootstrap/linux-x64/share/tower/runtime-windows-x64.ll" perspective.obj perspective_provider.obj perspective_window.obj window_provider.obj perspective_desktop.obj
-      - uses: actions/upload-artifact@v4
-        with:
-          name: windows-tooling-inputs
-          path: |
-            build/msvc_cases/*.obj
-            build/msvc_cases/*.c
-            build/msvc_cases/*.hlsl
-            build/msvc_cases/instance_vertex.spv
-            build/msvc_cases/*.reflect.json
-            build/msvc_cases/oracles/*.rgba
-            build/msvc_cases/oracles/*.bin
-            build/msvc_cases/guests/*.tower
-            build/msvc_cases/cases.csv
-            build/msvc_cases/expected.json
-            build/msvc_cases/words/**/*.tower
-            build/msvc_cases/words/**/*.obj
-            build/msvc_cases/words/**/*.dxil
-            build/msvc_cases/words/**/*.manifest
-            build/msvc_cases/words/**/reflection.txt
-            build/msvc_cases/dxil/*.obj
-            build/msvc_cases/vertex/*.obj
-            build/msvc_cases/vertex/*.hlsl
-            build/msvc_cases/vertex/*.spv
-            build/msvc_cases/vertex/*.tower
-            build/msvc_cases/vertex/oracles/*.rgba
-            build/msvc_cases/perspective/*.obj
-            build/msvc_cases/perspective/**/*.spv
-            build/msvc_cases/perspective/**/*.hlsl
-
   execute:
-    needs: prepare
+    if: github.ref == 'refs/heads/main'
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
         with:
-          name: windows-tooling-inputs
-          path: MSVC cases
+          persist-credentials: false
+      - name: Verify the Jenkins handoff and select its source
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVISION: ${{ inputs.revision }}
+          ASSET_ID: ${{ inputs.asset_id }}
+          ARCHIVE_SHA256: ${{ inputs.sha256 }}
+        run: bash playground/scripts/receive-windows-ci.sh windows-tooling-inputs 'MSVC cases'
       - shell: cmd
         working-directory: MSVC cases
         run: |
