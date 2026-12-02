@@ -393,13 +393,16 @@ Run the portable manifest regression from the checkout.
 
 ### Native readback of the checked color stages
 
-On x86-64 Linux, use the same color selectors and the PR 44 Linux compiler
-with its adjacent resources. The Vulkan SDK supplies SPIRV-Tools, the loader
-and the Khronos validation layer. Node runs the Tower Wasm pixel reference.
-From a Tower checkout, use a private build directory and set the compiler
-and SDK to absolute paths.
+On x86-64 Linux, build the compiler from this checkout. The native target
+uses it to compile both color selectors and embed their SPIR-V and receipts.
+The Vulkan SDK supplies SPIRV-Tools, the loader and the Khronos validation
+layer. Node runs the Tower Wasm pixel reference. Set `SDK` to the absolute
+SDK path and `VK_DRIVER_FILES` to the intended ICD manifest.
 
 ```sh
+unset TOWER_BOOTSTRAP_COMPILER
+bash playground/scripts/build_linux_x64.sh build/color-compiler
+TOWERC="$PWD/build/color-compiler/towerc"
 rules="$PWD/scaffolding/examples/shader_package/color/Makefile"
 mkdir -p build/color-native
 make -C build/color-native -j1 -f "$rules" TOWERC="$TOWERC" SDK="$SDK" \

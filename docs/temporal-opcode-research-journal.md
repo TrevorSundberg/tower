@@ -186786,3 +186786,204 @@ records device identity, completion and all 304 bytes for each case. The
 Jenkins node inventory returned HTTP 401 and the external worker inventory
 lists Windows. Previous Apple readbacks qualify only the named loader.
 This integration changes no tested runtime file or performance input.
+The fire pair uses a positive Vulkan viewport and direct WGSL with Y negated
+after the final addition. The two index builtins and flat location 15 matched
+the pinned receipts. With just the requested WGSL entry and output structure
+identifiers translated from `vs` to `main`, both vertex files also matched
+the two retained direct browser compiler outputs. There was no measured
+integration-induced numeric or interface difference. Each authored edit
+changed its intended stage and preserved the paired stage.
+
+The legacy i16 flat vertex matched both packages. All three smooth selector
+WGSL files and receipts matched. Vulkan pass-through, quarter scale,
+one-eighth offset and opaque packed u32 control bytes matched. On each
+target, mixed clip fields, a variable divisor, zero quotient divisor,
+zero remainder divisor, a subnormal literal and a conditional clip store
+produced PR 11's diagnostics. A missing false-path alpha and a structural
+lookalike produced PR 44's diagnostics. In each of the 16 rejections the
+previous output and receipt survived. The ordinary XY driver harness also
+passed its nine signature, four control and missing-return rejections.
+The CPU columns test, eight package tests and four Node tests passed.
+
+**Hardware evidence.** PR 44's recorded device-stage strings were compared
+with the combined compiler output for original and edited linear RGBA,
+sRGB RGBA and sRGB BGRA. All six captures recorded two submits, three
+completion observations and two readbacks matching the expected bytes.
+Both displayed frames matched their visible oracle. Its adapter was the
+discrete RTX 4070 Ti on Dawn Vulkan, NVIDIA 595.99.02. PR 11's retained
+stock and edit native fence/readbacks and browser clip words/pixels match
+its own oracles. The two 16×16 RGBA digests are `510c05d0b270…` and
+`3df753712ca8…`. The PR 11 qualification and downstream Draw results
+remain the device evidence for that path. This integration collected
+compiler products and module diagnostics only.
+
+**Replay.** The two assignment archives verified against the manifest.
+PR 11 producer `f421abf2-6294-48cd-9542-1a50c6a22237` has archive SHA-256
+`c596a8761b01d9b01265e27b8d0a906e555cc9a7f4a4fc91f00f22bde96456d8`.
+PR 44 producer `0b5e5d3c-af3c-4f33-8eca-a78238e1a37b` has
+`2ee65ff63507af0e3749338625cc77b45591a6632dd8dd929ca41841a9528bdb`.
+Both internal SHA256SUMS lists passed. From a clean checkout with the
+documented Debian LLVM 19 environment, set PR11 and PR44 to the extracted
+archive roots and SDK to a SPIRV-Tools prefix. Host 4 used Clang 19.1.7 and
+SPIRV-Tools v2026.4. The combined compiler links the host LLVM library.
+
+```bash
+unset TOWER_BOOTSTRAP_COMPILER
+TOWER_BUILD_JOBS=4 bash playground/scripts/build_linux_x64.sh build/combined-stages
+export TOWERC="$PWD/build/combined-stages/towerc" PR11 PR44 SDK
+for jobs in 1 4; do
+  JOBS="$jobs" OUT="$PWD/build/stage-check-$jobs" scaffolding/examples/shader_package/check_stage_emitters.sh
+done
+```
+
+The bootstrap was `022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`.
+Host 4's combined executable has SHA-256 `2b0abc598e23c31ad643fc5297d23b9fcb30cb9131e038fcee226cee15305588`.
+The PR 44 comparison driver is `a3fc9e3ffb72a9beb246091822ca0fb419015f0136c6a40c748e08123a00d1ee`.
+PR 11's distribution `86f0deb8a66057c592096ed86baa8708f9bf45c1711b9367db53dfbe34cf4c74`
+verified against its inventory, including Linux driver `fe3f7ab587dd99e11001e8013bb9f8572148d741b836af754cebb857110fcc63`
+and the paired reactors pinned above. The assignment packet contains the
+host-specific combined driver with resources, input and product hashes,
+commands, diagnostic logs, module checks and compiler measurements.
+
+Address- and thread-instrumented driver, worker and host units each
+reproduced the four primary stock module/receipt pairs at four jobs.
+Both link maps select host.a's runtime-allocate.o and tower_work_host.o.
+Disassembly of compute_statement confirms the respective instrumentation.
+Eight TSan launches failed inside its ASLR personality check before the
+four successful runs. The first instrumenter link trial duplicated main,
+and the next omitted tower_print. The library object with the guest host
+runtime resolved both. The partial sysroot lacked libmvec for the default
+Clang link, so the sanitizer links used the host shared libraries and the
+LLVM 19 compiler-rt shared objects in its Linux resource directory.
+Tower source-level UBSan is unavailable.
+
+**Compiler cost.** Host 4's i7-11700KF, affinity CPUs 0–3, CPU quota 7.68,
+both host timing locks held. One CLI process ran at a time. One warmup
+preceded four alternating comparisons per row. All timed WGSL bytes and
+receipts matched. Each cell gives predecessor / combined medians. GNU time
+reports wall and CPU to 10 ms per sample. RSS covers the process. Allocator
+counts and GPU timings were outside this measurement.
+
+| Input | Jobs | Wall ms | User + system ms | Peak RSS KiB |
+| --- | ---: | ---: | ---: | ---: |
+| Color fragment | 1 | 320 / 320 | 315 / 320 | 78078 / 78776 |
+| Color fragment | 4 | 345 / 345 | 345 / 350 | 84146 / 82858 |
+| Fire vertex | 1 | 320 / 320 | 315 / 310 | 77994 / 77936 |
+| Fire vertex | 4 | 340 / 340 | 340 / 340 | 82470 / 82452 |
+| PR 11 large clip fixture | 1 | 330 / 330 | 320 / 325 | 78670 / 77942 |
+| PR 11 large clip fixture | 4 | 355 / 355 | 360 / 360 | 85446 / 85936 |
+
+### Clean fire and color compiler with the native Vulkan consumer
+
+Tower rendering assignment `1b8bb2a5-4e23-5338-ab14-a2bb0a9a8d06`, Linux
+host 12. The tested tree is `14759eacf28739cbc26bcc7d6cd1adea52547ffb`,
+a single commit on `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90`. Its native
+color directory and Vulkan library match PR 72 (`48abcb58`). The shader
+backend, indirect examples and release distribution match PR 73
+(`e9d02bbd`), which qualified fire PR 11 (`8abb64e9`) and color PR 44
+(`a9b48768`). Both assignment receipts verified. PR 72 has 195 checked
+members, archive SHA-256 `4a199f43d670835c228557a95db1d31e2c834bde33df617c30effab19c51cce0`.
+PR 73 has 254, archive SHA-256 `61c8ea94bb6897a9677a91f9a3f71c0a1961ff6112f3537760a081bf44f231d2`.
+
+**Compiler and pixels.** With the bootstrap override unset,
+`TOWER_BUILD_JOBS=4 bash playground/scripts/build_linux_x64.sh /tmp/render-1b8/clean-compiler`
+built a development compiler using the checked Linux pin `022e5350…` and
+Debian Clang 19.1.7. Its executable SHA-256 is
+`5ef58d41cc60df268b63150a72422650a9e700159ede189678aedff3999810d3`.
+One compiler job emitted fire stock/edit and color original/edit from the
+authored sources. All 16 WGSL/SPIR-V products and 16 manifests matched the
+PR 73 pins. SPIRV-Tools v2025.5 validated all eight modules for Vulkan 1.1.
+The archived fixtures for the edits matched the PR 73 source hashes
+`d640cb80…` and `3a5dc7dc…`. PR 73 retains the negative and four-job
+compiler controls. PR 72 retains the clear oracle, guards, dependency
+rebuilds, edit/restoration, bounds and address-sanitized frame checks.
+
+The ordinary color Makefile built each native executable directly from its
+own newly compiled stage pair. The two vertex modules matched `3fd5358a…`,
+and the original and edited fragments matched `9f5f3a92…` and `fe2d1dca…`.
+On each device, each executable submitted three frames, observed three
+signaled fences, and returned zero validation warnings/errors. The
+discrete NVIDIA RTX 4070 Ti used driver 595.99.02, PCI 10de:2782, UUID
+`baab6791a76b95400c20849e9156e6ff`. SwiftShader (Subzero) used its CPU
+device, driver 20971520, UUID `53776966745368616465725555494400`. Both
+selected queue 0 in family 0. All 16 bytes of every capture matched
+the corresponding PR 72 file, CPU Wasm reference and both archived browser
+mappings. Each row below gives the first two pixels in memory order.
+The second row of each 2×2 image repeats the first.
+
+| Stored format | Original | Edited |
+| --- | --- | --- |
+| RGBA8 UNORM | `40ef14600130209f` | `40ef30600130209f` |
+| RGBA8 sRGB | `89f84f600a78639f` | `89f878600a78639f` |
+| BGRA8 sRGB | `4ff8896063780a9f` | `78f8896063780a9f` |
+
+**Software fence report.** PR 72's first SwiftShader conflict was an
+eight-byte delete inside the validation layer's `DestroyFence` (+0x6feb73)
+and a one-byte intercepted rwlock unlock from `vvl::Queue::ThreadFunc`
+(+0xaf5be3). The application's single recording thread borrows one device
+and queue. Each call to `gpu_submit` creates a fresh unsignaled fence,
+submits once, waits on that handle, destroys it once and then maps the
+result. A device-lost result, refusal and failed wait have separate recovery
+paths in `vk_complete_submission`. The three successful waits in the driver
+trace took the ordinary completion path. Each handle matched across its
+create, submit, wait and destroy. No fence was reset. The hardware trace
+also matched all six shader module payloads to the generated stage words.
+See the [Vulkan fence destruction requirements](https://docs.vulkan.org/refpages/latest/refpages/source/vkDestroyFence.html).
+
+The reduced Tower control created one fence, submitted one empty batch,
+waited successfully and called destroy directly. It used the same
+SwiftShader ICD, loader 1.4.335, GCC libtsan and instrumented executable
+in both arms. With explicit Khronos synchronization validation it emitted
+`single fence signaled`, then exited 66 with the same two layer offsets
+and access sizes as the archived frame. The control has no frame, command
+buffer, readback, fence reuse or second destruction. With external layer
+selection and no layer requested it retired the fence, destroyed the
+device and exited 0. Thirteen address-mapping refusals and one empty
+exit-139 launch preceded that completed control. The layer-enabled control
+remains a TSan failure.
+
+The matched report localizes the conflict to validation-layer fence
+retirement as observed by TSan. The layer's queue worker retires the fence
+under a write lock and its fence code signals a promise within that lock.
+The distributed layer has no dynamic TSan instrumentation symbols. The
+stacks alone cannot distinguish a layer lifetime defect from synchronization
+that the instrumenter cannot observe. This evidence supports retaining
+Tower's fence ownership. A diagnosis of the layer internals would require
+an instrumented layer. The earlier physical TSan diagnosis belongs to
+assignment `1d4038f9`. [Validation queue worker](https://github.com/KhronosGroup/Vulkan-ValidationLayers/blob/vulkan-sdk-1.4.335.0/layers/state_tracker/queue_state.cpp)
+and [fence retirement](https://github.com/KhronosGroup/Vulkan-ValidationLayers/blob/vulkan-sdk-1.4.335.0/layers/state_tracker/fence_state.cpp).
+
+An optional SwiftShader API-dump execution produced three files and
+recorded all three fence lifecycles, then exited 139. Its trace ends at
+device destruction. The packet preserves that failed run separately. The
+ordinary software pixel checks and the hardware API-dump run completed.
+
+**Cost and replay.** One warmup and five alternating process samples per
+arm compared the checksummed original PR 72 executable with the integrated
+one. Both host timing locks were held. The Ryzen 5 5600X (6 cores, 12
+threads, quota 11.52 CPUs) measured 100% CPU idle and 0% GPU busy before
+sampling. Every sample checked all three hardware captures. Times include
+process startup, validation, device creation, three submissions, fence waits
+and file output.
+
+| CPU affinity | Executable | Median wall s | Median user + system s | Median peak RSS KiB |
+| --- | --- | ---: | ---: | ---: |
+| 2 | PR 72 | 0.18 | 0.17 | 120800 |
+| 2 | Integrated | 0.18 | 0.18 | 120928 |
+| 0–3 | PR 72 | 0.18 | 0.17 | 120924 |
+| 0–3 | Integrated | 0.18 | 0.17 | 120848 |
+
+Separate single-CPU jemalloc samples recorded 28,344 / 28,337 allocations
+and 1,777,664 / 1,908,736 retained bytes at exit for PR 72 / integrated.
+The timer's resolution was 10 ms. These process measurements do not measure
+GPU kernel time. The assignment packet contains the compiled distribution,
+full product pins, both native executables, unfiltered diagnostics, device
+traces and the one-fence Tower source. It records the exact runs in
+`products.sh`, `san/instrument.sh`, `san/control.sh` and `perf/measure.sh`.
+[Native target and pixel comparison](../scaffolding/examples/shader_package/README.md#native-readback-of-the-checked-color-stages)
+
+The documented `check-native` target also passed from an empty directory.
+Its generated CPU reference matched PR 44's 7,402-byte original product
+(`7f9c71ea…`). Comparing that Wasm binary to PR 21's older 7,631-byte
+observer (`600ae7d3…`) found a byte difference. Both observers returned
+the expected pixels for the same hardware captures.
