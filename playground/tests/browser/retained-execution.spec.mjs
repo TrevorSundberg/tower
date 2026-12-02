@@ -43,7 +43,7 @@ test('byte edits report actual callback entries and fresh runs', async ({page, i
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
-test('import edits update the retained compiler and restart stdout at guest entry', async ({page}, info) => {
+test('import edits update the retained compiler and restart stdout at guest entry', {tag:'@mobile-only'}, async ({page}, info) => {
   test.setTimeout(90000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -90,7 +90,7 @@ test('import edits update the retained compiler and restart stdout at guest entr
   expect(errors).toEqual([]);
 });
 
-test('file tree marks only targets of checked script descriptors', async ({page}) => {
+test('file tree marks only targets of checked script descriptors', {tag:'@desktop-only'}, async ({page}) => {
   test.setTimeout(90000);
   await openArchiveEditor(page);
   const host = 'import library.script_import;\nscript import "scripts/score.tower" as score;\n';
@@ -296,7 +296,7 @@ test('ordinary script calls publish ordered stdout per engine', async ({page}, i
   await writeFile(info.outputPath('script-generations.json'),JSON.stringify(receipts,null,2));
 });
 
-test('script input cache tracks the imported closure of an archived project', async ({page}) => {
+test('script input cache tracks the imported closure of an archived project', {tag:'@desktop-only'}, async ({page}) => {
   await openArchiveEditor(page);
   const project = newProject('Invoice', (await savedProject(page)).builtins, [
     {path:'invoice.tower',text:'import tower; import script cost; print(9); print(cost.cost(3));'},

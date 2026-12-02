@@ -15,7 +15,7 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/'); await expect(page.locator('#status')).toContainText('Complete');
 });
 
-test('initializer inference shows explicit checked types and clear dependency errors', async ({page},info) => {
+test('initializer inference shows explicit checked types and clear dependency errors', {tag:'@desktop-only'}, async ({page},info) => {
   await selectDocument(page, 'inference.tower');
   await expect(page.locator('#execution-status')).toHaveText('Finished \u00b7 backends match',{timeout:30000});
   for (const id of ['execution-output', 'fast-output', 'llvm-output']) {
@@ -112,7 +112,7 @@ test('infinite execution stays responsive, cancels, and rejects results after ed
   await expect(page.locator('#execution-output')).toHaveText('42\n');
 });
 
-test('compile and runtime errors appear inline and clear after editing', async ({ page }, info) => {
+test('compile and runtime errors appear inline and clear after editing', {tag:'@mobile-only'}, async ({ page }, info) => {
   await page.locator('#auto-execute').uncheck();
   await setSource(page, grammar + '\nvar a: i32; var b: u32; a = b;');
   await page.locator('#execute').click();
@@ -406,7 +406,7 @@ test('LLVM loading can be cancelled without obsolete results replacing a new run
   await expect(page.locator('#llvm-download')).toBeVisible();
 });
 
-test('LLVM warms on a syntax-only document and the first program reuses that worker',async({page,request})=>{
+test('LLVM warms on a syntax-only document and the first program reuses that worker', {tag:'@desktop-only'}, async({page,request})=>{
   test.skip(!(await (await request.get('/capabilities.json')).json()).llvm);
   const foundation=await (await request.get('/foundation.tower')).text();
   await page.addInitScript(source=>{
@@ -430,7 +430,7 @@ test('LLVM warms on a syntax-only document and the first program reuses that wor
   await expect(page.locator('#timings [data-label="LLVM load"]')).toContainText('(cached)');
 });
 
-test('saved disabled Wasm is reenabled and warmed even for syntax-only source',async({page,request})=>{
+test('saved disabled Wasm is reenabled and warmed even for syntax-only source', {tag:'@mobile-only'}, async({page,request})=>{
   test.skip(!(await (await request.get('/capabilities.json')).json()).llvm);
   const source=await (await request.get('/foundation.tower')).text();
   await page.addInitScript(source=>{

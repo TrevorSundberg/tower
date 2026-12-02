@@ -29,7 +29,7 @@ test('the static playground establishes isolation and loads the threaded compile
   expect(errors).toEqual([]);
 });
 
-test('blocking isolation retains the portable compiler', async ({browser, baseURL}) => {
+test('blocking isolation retains the portable compiler', {tag:'@desktop-only'}, async ({browser, baseURL}) => {
   test.setTimeout(120000);
   const context = await browser.newContext({serviceWorkers:'block'});
   try {

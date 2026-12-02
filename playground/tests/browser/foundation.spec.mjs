@@ -99,7 +99,7 @@ test('source and foundation undo independently and a broken definition clears ou
   await expectOutput(page, '42\n');
 });
 
-test('a backend mismatch is reported automatically and does not survive an edit', async ({ page }) => {
+test('a backend mismatch is reported automatically and does not survive an edit', {tag:'@desktop-only'}, async ({ page }) => {
   // The isolation service worker can fetch this script on the page's behalf.
   await page.context().route('**/execution-worker.js', async route => {
     const response = await route.fetch();

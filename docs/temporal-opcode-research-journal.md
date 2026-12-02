@@ -188878,3 +188878,173 @@ the internal driver conversion or establish behavior on another device.
 Rendering reviewed the original PR head `e1d522c5fc9b5adfcc8102cd92dccad4809e4d36` against main `41c68f74f7486951f1bec633c848919f56f50960`. The earlier PR 23 resource implementation is present through `0edbbb285e`. The five remaining fixture files are byte-identical to the worker’s measured revision. No production source or package changed in this integration.
 
 The reviewer verified archive SHA-256 `31882111046423d081151073d65bf8369db58fc4471e73764792c40b6355fa01` and ran its `bash check-observation.sh`. It checked both retained Chromium runs from the RTX 4070 Ti, driver 595.99.02. The linear attachment matched all 64 stored bytes. Both sRGB formats matched 62 of 64 bytes, and the two differing bytes stored blue 160 where the ideal CPU conversion predicted 159. The observer retains its nonzero exit for that comparison. The later direct WebGPU and float attachment controls are in `scaffolding/tests/webgpu/srgb_attachment.md`. These checks replay worker evidence. No additional hardware timing was taken.
+### Browser release coverage across desktop Chromium and Pixel 7 on PR 124
+
+December 2, 2026. The distributed compiler manager assigned host 4 the default
+Playwright selection (426e21ad-995b-4e75-b912-e7f0b7aca798). The acceptance
+measurement covers the full browser command at two workers. The release enters
+through internal.sh and playground's test:browser script. Both projects keep
+the default selection for untagged tests.
+
+The control was the successful 5574b63d trial on PR 40, commit
+`5414d9f9185bd84b7f73e0e4a01affa042e5c8c0`, plus the verified three-file
+patch for projects, hover and execution. Applying the patch to the index
+reproduced tree `ffdf1b2290fd91b16026a21b2f4669c4a656c019`. Of its 148
+case titles passing on both projects, the mobile executions contributed
+860.614 case seconds. A title hid several distinct contracts, including a
+touch selection versus a mouse click, six viewport sizes across the two
+projects, short and EOF reads in Graph, and two different adapter failures.
+
+The initial PR 124 trial assigned 47 compiler and backend scenarios to one profile each.
+Both optimizer settings, both script grammars and both compiler transports
+still run. Each device executes Base64 source edits and displays real Graph
+invocation highlights. Pixel 7 also exercises coalesced source/input refusal,
+file moves and reopening an edited grammar. On both devices the existing
+three-runner functions example now checks highlighted text in all five
+output documents against the same compiled program. The new step scrolls
+each pane, checks a visible keyword and its document length, and checks page
+errors. The original evidence archive contains the 49 trial mappings in
+`registration-map.tsv`. The integrated selection below preserves ten of
+those device obligations after the peer changes.
+
+The Node inference suite checks source/Foundation/LLVM outputs, and the
+native stream fixture checks fresh and recorded outputs, including insert,
+delete and unchanged groups. Neither observes the editor's cycle diagnostic
+or the invocation IDs on actual stdout marks. Those checks still execute in
+Playwright. Node cross-compilation checks executable magic, disassembly,
+repeat emission and linking. Native driver tests execute the exported Linux
+programs. The browser still checks the five selected targets' links, filenames,
+downloaded bytes, visible disassembly and worker reuse. The native check
+consumes the cross-compilation fixture's ELF files.
+
+Matched trials used site `2fd4775c05f8ac82bfa307629dbc853bd689473c` with
+all 188 files hash-checked, the same host and boot, i7-11700KF (8 cores,
+16 threads), RTX 3070, NVIDIA 615.71.09, CPUs 0–15 and a 7.68-CPU cgroup
+quota. Node 24.22.3, Playwright 1.65.1 and Chromium Headless Shell
+159.0.8154.6 used warm installed tools and filesystem cache, stock list
+discovery, a fresh server/process and ordinary isolated browser contexts.
+Both timing locks covered the full command. From playground the command was
+`TOWER_REQUIRE_BACKENDS=1 node node_modules/@playwright/test/cli.js test --workers=2 --reporter=list,json`
+with separate output paths, loopback URL and the verified Vulkan loader.
+One preparation attempt still listed 318 registrations after a context patch
+failed against PR 74. It was interrupted, drained and excluded. The rerun
+used the same case declarations applied to the retained assertion bodies.
+
+| Full Playwright trial | Wall s | Passed | Skipped | Failed | User / system s | Peak process / sampled family KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Retained control | 1213.34 | 316 | 2 | 0 | 1184.85 / 381.93 | 557504 / 7273976 |
+| Profile selection | 1060.07 | 267 | 2 | 0 | 1001.48 / 328.44 | 549652 / 7210032 |
+
+One observation per arm gives a 153.27 s (12.63%) improvement and a 760.07 s
+gap to five minutes. Both skips were the existing desktop-only browser
+compiler generation cases. Neither run retried a case. All 40 RGBA
+attachments matched the control digest. The largest remaining suites by
+summed case time were graphics (394.300 s), compiler projects (210.139 s)
+and first edits (169.566 s). The single longest case was compiler object
+convergence and import shadowing at 144.331 s. These durations overlap at
+width two. End-to-end Linux build timing belongs to assignment 570cc934.
+
+The standalone branch starts at `c42c6cf4`. Its project filters match PR
+104. Default discovery lists 313 registrations on this base and 269 on the
+supplied combined control with our changes. PR 74 and the supplied project
+and hover consolidations account for part of the inventory difference. The
+timed replay preserves PR 40's original desktop first-edit selection so its
+control is comparable. PR 121 reconciles PR 40 with 104. Applying our spec
+changes to 121 registered its comment edit only on desktop and operation edit
+only on Pixel 7. Both passed against the frozen site, including fallback
+versus healthy reactor hashes and guest outputs 4 and 7.
+
+PR 101's automatic Base64 edits and PR 106's grammar setup retain their own
+assertions. The changes to those test files here are registration metadata.
+The graphics frame variants, compiler convergence, touch completion, slow
+parser and repaired-script Graph replay keep their device coverage. The
+retained-execution assignment's touch/reopen branch and desktop refusal
+branch both remain selected.
+
+On the standalone branch 51 focused cases passed with the stock blob reporter.
+The 49 mapped rows exercised 2,814 expectation calls, including repeated
+checks across inputs and backends. The packet records the call site, matcher,
+parameters and count, together with the 318-row control reconciliation.
+Two temporary mutations each produced one expected failure. Returning 41
+from the corrected inference program failed the displayed stdout check for
+42. Suppressing the trusted touchstart on the Pixel completion option left
+the editor at `loc` and failed the check for `local`. Both mutations were
+removed and the test sources rehashed. Production compiler, native allocator
+and runtime code were outside this change.
+
+### Release browser selection after the script, Graph and first-edit changes
+
+The manager supplied the completed slot 2 ledger and PR 109 receipts. At
+`41c68f74` the ordinary `npm run test:browser -- --list` command registered
+305 cases. The integrated selection registers 266, with 143 on desktop and
+123 on emulated Pixel 7. Both include the newly integrated guarded word
+transform that executes a checked import and reopens the saved packet. Thirty-seven duplicate profile registrations have a
+surviving executable body. The other two fold the five-pane highlighting
+check into the existing three-runner test on each device. The [current
+registration map](evidence/browser_gate_426e21ad.tsv) gives each removed
+registration, surviving test or step and its assertions. The numeric expect
+column refers to the original instrumented PR 124 qualifier. On that source
+the 39 surviving checks produced 2,414 expect calls. Current source adds
+byte-range and invocation assertions in the Graph cases.
+
+All 310 slot 2 results map to this inventory. Of them, 244 retain their
+profile and title, 37 use the opposite profile and two use the five-pane
+step. Previously integrated projects account for the other 27 rows. PR 117
+moved six keyboard completion rows into named steps. PR 106 combined four
+undo and refusal rows into two bodies while preserving independent undo,
+the broken grammar diagnostic and three cleared outputs on both devices.
+PR 107 moved two dropdown checks into the ordinary script closure case.
+PR 109 moved 14 frames into four containers. PR 121 moved the semantic
+first edit to Pixel 7. The raw packet records the target of every row in
+`integration/slot2-to-current.json` and the executed peer outcomes in
+`integration/peer-assertions.json`.
+
+* PR 107 at `8191a097` retains three overlap trials per device. Fresh pages
+  recover S4 at 11, Q1 at 6 and Q1 after refusal at 22. The last case
+  continues through coalesced refusal and repair at 29. Both ordinary
+  closure tests still check 1, 20, 4 and 99 on Graph, Fast and LLVM.
+* PR 109 at `e18b9f06` retains five main-execution and two dedicated
+  graphics variants on each device. All 34 backend replies, displayed
+  mismatch bytes and frame events match the peer's normalized receipts in
+  both baseline and candidate trials. Its two-worker focused mean wall
+  saving was 10.74 s with an additional 794,430 KiB peak family RSS.
+  PR 107 measured 10.45 s across its own two specs.
+* PR 114 at `33dcf397` keeps the desktop compiler convergence test. The
+  missing root and its missing nested import issue distinct diagnostics.
+  Adding the valid root recompiles only `units/compiler_utf8.tower`,
+  reuses 24 objects, relinks zero reactors and runs a fresh verifier.
+  All three reactor hashes match the 25-unit independent rebuild. Both
+  guests print 43. Bypassing reader invalidation failed the nested
+  diagnostic check. The unrelated-root edit reused all 25 objects.
+* PR 121 at `fae2c829` retains a desktop comment edit and a Pixel 7
+  XOR-to-OR edit. HTTP 503 and missing-index probes each compiled 25
+  units. Healthy requests compiled two, hit 23 and matched all three
+  reference hashes. The fresh guest outputs were 4 and 7 respectively.
+* PR 118 at `e8f48b5d` retains four delayed-deletion registrations. All
+  12 trusted-Backspace trials preserved the published editor state after
+  delivery of the old Graph reply. Both devices keep real source marks
+  and output-byte highlights in the complementary bundled and standard
+  source-trace tests.
+
+The slot 2 full browser stage was 987.524 s with 308 passes and two skips,
+on a Core Ultra 9 285K, RTX 5060 Ti and 11.52-CPU quota. Its largest suites
+were graphics (343.5 case seconds) and projects (185.5 case seconds).
+The PR-specific timings use separate selections. Only the matched full-gate
+comparison on host 4 measures the effect of this assignment's selection.
+
+The revised 39-removal selection was also replayed on the original frozen
+control tree. The full two-worker Playwright command took 1101.08 s
+from process start through exit (277 passed, 2 existing
+mobile skips, 0 failures, 0 retries). Compared with the
+same-host control at 1213.34 s, it saved 112.26 s
+(9.25%). The remaining gap to five minutes was
+801.08 s. GNU time recorded 1046.28 user and
+341.75 system seconds and 560,548 KiB
+maximum process RSS. The sampled process family peaked at
+7,128,012 KiB. The three largest summed case totals were
+graphics-projects.spec.mjs (397.323 s), compiler-project.spec.mjs (214.485 s)
+and compiler-first-edit.spec.mjs (178.017 s). The longest individual case was
+“editable compiler reuses a converged object set and rejects a new shadowing import” on desktop at 147.628 s.
+All 40 GPU RGBA attachments matched the control byte-for-byte. The 279-case
+replay keeps the supplied control's original compiler and suite bodies;
+the registration comparison for integrated main uses its 266-case selection.
