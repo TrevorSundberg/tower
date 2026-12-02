@@ -179011,6 +179011,95 @@ compiled probes, raw IR and disassembly, sanitizer link maps, per-run logs
 and timing rows. The manager owns integration, the release build, hosted
 verification and any Draw end-to-end measurement.
 
+### Exact integer-to-float lowering on GNU x86-64 and Wasm32
+
+The distributed compiler manager supplied assignment
+`a393079e-0ddc-41ca-80b9-bb3a13fc2a06` against
+`d50355bed7ea0686f446a2bcf8e2e59f40221860`. After the existing u32
+dispatch, the ordinary backend compares the integer width with the
+destination significand width. Every value of a qualifying type is exactly
+representable under any rounding mode. The unit's existing LLVM builder
+emits the conversion for the checked Foundation operand.
+
+**Generated code.** Host 9 used the public Linux bootstrap and LLVM 19.1.7.
+The normal native baseline and candidate compiler hashes start with
+`9f33d02b` and `6c036433`. The incremental build regenerated the backend
+object, native script archive and driver. For each target we ran
+`towerc exact.tower --library --jobs 1 --target TRIPLE --raw-ir raw.ll --optimized-ir opt.ll -o exact.o`.
+Both IR forms, disassemblies and undefined symbol inventories are in the packet.
+
+| Export | Raw and optimized LLVM | Linux instruction | Wasm instruction |
+| --- | --- | --- | --- |
+| narrow_widen | sitofp i8 to double | cvtsi2sd | f64.convert_i32_s |
+| word_to_double | sitofp i32 to double | cvtsi2sd | f64.convert_i32_s |
+| short_to_float | sitofp i16 to float | cvtsi2ss | f32.convert_i32_s |
+| unsigned_short_to_float | uitofp i16 to float | cvtsi2ss | f32.convert_i32_u |
+
+**Results.** The candidate exact objects have zero undefined symbols. The
+baseline and explicit strict objects each call `tower_strict_float_from_integer`
+four times. A separately compiled Tower caller passed dynamic operands across
+the object boundary. Strict and both defaults agreed on signed endpoints,
+positive zero bits, 65535, the exact f64 value 16777217, and a million iterations
+of a seeded four-call checksum. Non-exact signed conversions retained their
+helper calls and even-rounded ties on both sides of zero. Both u32 IR bodies
+matched the baseline. The GNU caller exercised MXCSR 1f80, 3f80, 5f80, 7f80,
+dfc0 and 6050 and read back every incoming bit after the boundary tests.
+
+The full narrow fixture printed zero in native code and under Node 24.22.3
+on Wasm, in default and strict modes. Graph and Fast did likewise at both
+pointer widths. Foundation and bytecode matched the baseline byte for byte.
+The native narrow suite and 11 focused CTests passed. The registered Node
+narrow test also passed with cached browser reactors. Candidate Wasm code
+was produced by the new Linux-hosted driver. Win64, Arm64 Linux and Wasm64
+objects, explicit GNU hardware mode and both temporal diagnostics matched
+the baseline.
+
+**Measurement.** Debian 12 on Intel Core i7-12700KF, 20 logical CPUs,
+9.6-CPU quota. Five alternating samples followed a discarded warm-up
+under the host timing lock on CPU 8. Each guest process warmed 10,000
+iterations, then ran ten million with the same caller object and runtime
+for both arms. The resulting checksum was 5348815277213808128. The table
+gives whole-process medians from GNU time. The four-unit native compile/link
+used CPUs 4, 6, 8 and 10, one warm-up and three alternating samples. Every
+linked guest printed 6719939141689996288.
+
+| Workload | Wall seconds before → after | User/system seconds before → after | Peak RSS KiB before → after |
+| --- | --- | --- | --- |
+| Native guest | 0.93 → 0.03 | 0.93/0.00 → 0.03/0.00 | 1500 → 1500 |
+| Node/Wasm guest | 0.92 → 0.06 | 0.92/0.00 → 0.05/0.00 | 53856 → 53448 |
+| Native object compile, one worker | 0.15 → 0.15 | 0.14/0.01 → 0.13/0.01 | 89260 → 88852 |
+| Wasm object compile, one worker | 0.15 → 0.15 | 0.13/0.02 → 0.13/0.01 | 87136 → 87264 |
+| Four units, one worker | 0.80 → 0.79 | 0.76/0.03 → 0.75/0.04 | 98532 → 98652 |
+| Four units, four workers | 0.62 → 0.61 | 0.99/0.08 → 1.01/0.08 | 165700 → 167908 |
+
+The exact native object shrank from 1360 to 688 bytes and Wasm from 504
+to 359. The conversion loop allocates no guest heap storage. LLVM internal
+allocations and rendering performance were outside the measurement.
+
+**Combined bootstrap gate.** One matched driver used comparison job
+`e76a08d30994919f65812ba8370d168dfb124f95` plus the supplied conversion
+patch, with common native objects and the generated CMake link command.
+Its SHA-256 was `437992d78c14db6731953f0e7122619753fb41f2f1f29821770d0c007924658b`.
+It reproduced both conversion-only target objects. The unchanged
+`verify_bootstrap_symbols --compare` with the public pin `022e5350…`
+passed all 29 object/IR rows, symbol policy and explicit grammar checks.
+The packet contains the source patch, backend depfile, link command, binary
+hashes and gate manifest for this source combination.
+
+**Instrumentation.** LLVM ASan and TSan instrumented the 224 definitions
+of the backend unit. Each driver reproduced both target objects and ran
+three four-worker, four-unit compile/link trials with checked guest output.
+Link maps identify the production allocator and pthread transport. The packet
+includes instrumentation sites in `backend_expression`, which contains the
+inlined conversion. The TSan PIE binary failed 40 startup attempts at the
+container's personality restriction. Relinking the same backend as non-PIE
+allowed the tests to run after startup retries. LLVM bounds instrumentation
+also completed both target emissions and the four-unit trials. Tower has
+no source-level UBSan mode. Early harness failures included runtime
+entry-point collisions, an incomplete sysroot and the driver's rejection
+of multi-unit object output. Final runs used the library runtime, local
+CRT inputs and executable output for multiple units.
+
 ### Guarded word transform on the staged desktop and mobile Playground
 
 Worker receipt `477a9126-b1dd-4320-9472-67c81ec7076d` returned a checkout

@@ -99,10 +99,16 @@ it selects these operations independently of the compiler host.
 | --- | --- | --- |
 | `f32` or `f64` addition and division | Constrained LLVM add or divide, followed by a canonical quiet NaN on an unordered result | LLVM add or divide with the same NaN selection |
 | `convert(f32, u32)` and `convert(f64, u32)` | Constrained unsigned conversion | LLVM unsigned conversion |
+| Other integer-to-float conversions where the entire source type fits the destination significand | LLVM signed or unsigned conversion | LLVM signed or unsigned conversion |
 | Other scalar operations | Existing reference lowering | Existing reference lowering |
 
+The exact conversions include all 8- and 16-bit integers to either float
+width, `i32` to `f64`, and 32-bit `usize` to `f64`. They produce the same
+bits under every rounding mode. Signed `i32` to `f32` and 64-bit integers
+to either float width use the integer reference.
+
 The accepted native triples are `x86_64-linux-gnu`, `x86_64-pc-linux-gnu`
-and `x86_64-unknown-linux-gnu`. Generated code saves the calling thread's
+and `x86_64-unknown-linux-gnu`. For constrained operations, generated code saves the calling thread's
 MXCSR, selects nearest-even rounding with gradual underflow and masked
 exceptions, and restores the saved value, including status flags. Adjacent
 qualified operations in one basic block share the save and restore. Calls
