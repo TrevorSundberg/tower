@@ -1,0 +1,22 @@
+import tower;
+import frame_inputs;
+import logc;
+
+var frame: FrameInputs;
+export fn reference_frame(biased: bool): FrameInputs* {
+    frame = history_frame();
+    frame_bias(&frame, biased);
+    return &frame;
+}
+export fn reference_frame_bytes(): usize { return sizeof(FrameInputs); }
+
+export fn frame_coordinate(inputs: FrameInputs*, channel: u32, history: f32, extent: f32): f32 {
+    var bias = channel == 0 ? inputs.bias_r : channel == 1 ? inputs.bias_g : inputs.bias_b;
+    return coordinate(history + bias, extent);
+}
+
+export fn swap_reference_bias(inputs: FrameInputs*): void {
+    var red = inputs.bias_r;
+    inputs.bias_r = inputs.bias_b;
+    inputs.bias_b = red;
+}
