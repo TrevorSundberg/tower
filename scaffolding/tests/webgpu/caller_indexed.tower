@@ -1,0 +1,51 @@
+import tower;
+import library.graphics.gpu;
+import library.graphics.indexed_indirect;
+import library.graphics.providers.webgpu_browser as browser;
+
+var compact_arena_one: u64 = 126641344;
+var records: IndexedIndirectArguments[2] = {
+    {index_count: 3, instance_count: 1, ..default},
+    {index_count: 3, instance_count: 1, first_index: 3, base_vertex: -3, ..default}
+};
+var indices: u16[8] = {99,99,0,1,2,6,7,8};
+var params: f32[4] = {1.0,1.0,1.0,1.0};
+export fn argument_data(): IndexedIndirectArguments* { return &records[0]; }
+export fn index_data(): u16* { return &indices[0]; }
+
+// This export is synchronous while the caller's current texture is live.
+export fn append_indexed(scope: browser.BrowserRecording*, index: GpuBuffer*, indirect: GpuBuffer*,
+    lut: browser.BrowserView*, sampler: browser.BrowserSampler*, history: browser.BrowserView*,
+    compact: bool, wrong_offset: bool): void {
+    var device = browser.browser_device();
+    var shader = browser.browser_shader_asset("caller_indexed");
+    var pipeline = browser.webgpu_device_render_pipeline(device,null,shader,"vertex_main",shader,"fragment_main",
+        GpuRgba8UnormSrgb,GpuTriangleList,null,0);
+    var size = sizeof(decltype(params));
+    var uniform = browser.webgpu_device_buffer(device,GpuUniform,size,true);
+    browser.webgpu_buffer_write_mapped(uniform,bits(void*,&params[0]),size);
+    browser.webgpu_buffer_unmap(uniform);
+    var entries: browser.BrowserGroupEntry[3] = {
+        {binding: 30, buffer: uniform, size: convert(u64,size), ..default},
+        {binding: 298, view: lut, ..default},
+        {binding: 806, sampler: sampler, ..default}
+    };
+    var previous: browser.BrowserGroupEntry = {binding: 4, view: history, ..default};
+    var material = browser.webgpu_device_group_entries(device,browser.webgpu_render_layout(pipeline,0),
+        &entries[0],sizeof(decltype(entries))/sizeof(browser.BrowserGroupEntry));
+    var images = browser.webgpu_device_group_entries(device,browser.webgpu_render_layout(pipeline,1),&previous,1);
+    var pass = browser.webgpu_recording_render(scope,browser.BrowserLoad.Load,browser.BrowserStore.Store,0);
+    gpu_set_render_pipeline(pass,pipeline);
+    browser.webgpu_render_group(pass,0,material);
+    browser.webgpu_render_group(pass,1,images);
+    var prefix = convert(u64,2 * sizeof(u16));
+    browser.webgpu_render_index_buffer(pass,index,browser.BrowserIndexFormat.Uint16,prefix,
+        convert(u64,sizeof(decltype(indices))) - prefix);
+    var base: u64 = compact ? compact_arena_one : 0;
+    for (var i: u32 = 0; i < convert(u32,sizeof(decltype(records))/sizeof(IndexedIndirectArguments)); i++) {
+        browser.webgpu_render_scissor_rect(pass,i,0,1,1);
+        var slot: u64 = wrong_offset ? 0 : convert(u64,i);
+        browser.webgpu_render_draw_indexed_indirect(pass,indirect,base + slot * convert(u64,sizeof(IndexedIndirectArguments)));
+    }
+    gpu_end_render(pass);
+}

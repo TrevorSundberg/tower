@@ -182236,3 +182236,152 @@ dependency and made the application round-trip. An early full-Chrome launch
 on host 10 returned no adapter. The hardware qualification used the matching
 headless shell and native Vulkan loader. The unoptimized Wasm additionally
 imports the ordinary Tower trap hook, supplied by the check harness.
+
+### Recording an indexed Tower pass in the caller's current WebGPU canvas
+
+The Tower rendering manager assigned `840dc35a-d22a-4837-ac2b-5132ea0ae95c` to host 12. Draw's ordinary postCommands uses bytes 0-19 for its indexed command and bytes 20-23 for its count. Compact arena 1 starts at 126641344. This PR 92 fixture placed a second complete command at the count's offset to qualify two independent draws. Draw's binding contract uses group 0 bindings 30, 298 and 806 and a history view at group 1 binding 4. The retained PR 53 archive from assignment `132d391f-0b13-4d30-ae1c-1c0eb6c89234` matched SHA-256 `0a70dad3237427c053926bd04ab3092c3a9c652ad3f9492908fa23075fc9b125`. All inner SHA256SUMS entries passed. Its device trace verified mixed borrowed bindings on a provider-created encoder. The provider-created shipping history qualification is tracked independently in PR 81. Neither trace exercises the application's current encoder and canvas view.
+
+Main was `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90`. Commit `d2f0b170` takes the browser import table, two Tower provider/format declarations and handle regressions from `8d7557c65bdaf97068c335e42904f64fe43ec091`, which includes PR 53 at `52b93cf85e528bacc8ba87f0e20659b79c623f38`. At that revision the frame table supplied both operands to beginRenderPass and the indirect command used drawIndirect. A caller encoder was ineligible for borrow, and a borrowed view could only participate in a bind group. The implementation uses one opaque, one-pass recording scope. It keeps both caller objects outside the general handle tables. Tower chooses the load/store operations, pipeline, groups, index format and byte ranges. The caller reports its submit or irrevocable abandonment. Session cancellation closes captured imports immediately and defers resource destruction until that disposition. The provider-owned frame path uses its existing completion contract.
+
+**Hardware acceptance.** Source `8d838f6a81d6445be3b15989287f5b6075f727cf` built guest SHA-256 `108668520857ffbd2b45e44e6294ae1f9b272879ddf3bc1bb09c618971a05e96` twice with the checksummed Linux x64 bootstrap, LLVM 19 and one compiler job. The Tower fixture SHA-256 is `2f7a4a40bb03e78233ecf4ef869c4083f977e101581bdbf35607d8e0a5a69c63`. The WGSL is `d1aa04b73fef836a45b371af07b394b5e95306620c491ffcfd297eb9a1fa9810`. The first guest build reported a u32/usize loop-bound mismatch. Converting the derived record count to u32 fixed it.
+
+Chrome headless shell 159.0.8154.6 selected the nonfallback NVIDIA GeForce RTX 4070 Ti, PCI 10de:2782, Vulkan via ANGLE, driver 595.99.02. On one caller-requested device and queue, each run acquired an rgba8unorm-srgb view of its current 3×1 canvas texture. The caller cleared it opaque blue. Tower loaded the same view, set groups 0 and 1 and bound 12 bytes of uint16 indices at byte 4. In the ordinary guest run, producer pass 19 and guest pass 24 used encoder 18 and view 20. Both indexed draws used indirect buffer 13 and index buffer 12. In the compact run, passes 51 and 56 used encoder 50 and view 52, index buffer 45 and indirect buffer 46. The consumer bindings used synthetic values. The recorded uniform was session-owned and the LUT, sampler and history were caller-owned. After pass end, the caller copied the acquired texture and 40 argument bytes, finished the original encoder and submitted its one command buffer once. Queue 17 completed all six independent runs. WebGPU reported no validation errors.
+
+| Actual drawIndexedIndirect byte offsets | GPU records copied back (five 32-bit words each) | Direct and guest mapped RGBA bytes, hex | Reuse first record twice |
+| --- | --- | --- | --- |
+| 0, 20 | (3,1,0,0,0), (3,1,3,-3,0) | ff0000ff 00ff00ff 0000ffff | ff0000ff ff0000ff 0000ffff |
+| 126641344, 126641364 | (3,1,0,0,0), (3,1,3,-3,0) | ff0000ff 00ff00ff 0000ffff | ff0000ff ff0000ff 0000ffff |
+
+The device exposed maxBufferSize 268435456. Both compact records ran in a real 126641384-byte allocation. Cancellation began before encoder finish. Each owned uniform was destroyed after its caller submit completed. A separate caller discarded an unsubmitted encoder with an open pass. A captured import refused with “WebGPU session is closed”, and abandonment ended the pass, released its buffer and generated zero submits. The Node regression held completion pending, checked destruction counts before and after release, and exercised double end, repeated disposition, stale scope and pass handles, wrong buffer type and refused attempts to finish or submit through the recording capability. All seven tests in the existing handle/graphics selection passed (six baseline tests). Both raw Tower WebGPU regressions passed.
+
+```sh
+bootstrap/linux-x64/towerc --test scaffolding/tests/gpu_recording/webgpu.tower --jobs 1 --foundation scaffolding/foundation.tower --test-details
+bootstrap/linux-x64/towerc --test scaffolding/library/graphics/webgpu/shader_module.tower --jobs 1 --foundation scaffolding/foundation.tower --test-details
+node --test --test-reporter=tap playground/tests/webgpu-resident-handles.test.mjs playground/tests/shader-grid.test.mjs
+```
+
+[Guest build, caller entry point, browser reproduction and expected pixels](../scaffolding/examples/shader_package/README.md#append-a-pass-to-an-applications-webgpu-encoder)
+
+**Existing-frame cost.** With both host timing locks held on the idle Ryzen 5 5600X (6 cores, 12 threads, 11.52-CPU quota), the retained PR 53 resident Wasm guest ran against the pinned and revised bridges. Each side passed its hardware pixel and queue-completion checks before warmup and six alternating-order two-frame samples. One Chromium process tree and one recording thread per document ran at a time. Median ready-to-finish wall time was 12.40 / 12.45 ms, renderer CPU was 25 / 25 ms and sampled browser-tree peak RSS including shared pages was 642.375 / 642.641 MiB. Both guests used 4,259,840 linear-memory bytes. These measurements cover the existing provider-owned perspective guest. The caller-recording check establishes correctness with WebGPU validation and Wasm bounds checks. No instrumented ASan/UBSan/TSan browser or WebIDL driver coverage was available. Draw retains the shipping whole-island integration and its performance qualification.
+
+### Six-word postCommands in the application's active WebGPU pass
+
+The Tower rendering manager assigned host 11 work `fa1052d8-45a2-59e9-a6b1-3431a0062136`.
+Draw receipt `2f6d2696-a4d6-4762-b833-bdf31067bf09` describes Draw
+`06ea8951355614a640dbd156e695d18447255e31`. The rendering history at
+`f5ef2b25dd50c7494a044f593c82ed80b5f28899` records its six-word layout
+and the Windows control that distinguishes the index count from the draw
+count. Tower PR 92 head `d7b6f26bfdb642c48cafddc977325a316290a8b7`
+descends from main `c42c6cf4feef9d5e31d687b5c16eabfcdc84de90`.
+The input manifest named one 77,809-byte archive and zero mandatory
+individual members. SHA-256 `fce0f191674da7a27e44895790f8b8f5cf7ddd90c0586187633dfe55ca49c956`,
+119 inner checksums and the source bundle prerequisite verified. The retained
+PR 92 trace establishes two distinct indexed draws, caller submission and
+uniform retirement. Its 40-byte readback and three-pixel test remain attributed
+to that revision. The flat shader port and whole Draw island are separate tasks.
+
+**Acceptance.** Compare the guest with a direct recording on the same device,
+encoder policy, accepted layout and resources. For each pair the compute pass
+GPU-writes three indices, one instance, zero first index, signed baseVertex
+zero, first instance zero and draw count zero or one. The caller opens its
+`present` pass with an acquired sRGB view, timestamp writes, clear/store and
+omitted clearValue. The application presents either by counted MDI or by
+executing its cached one-command bundle. A stored-pixel readback follows
+the final caller submit and queue completion.
+
+**Implementation.** A separate synchronous `createCallerPassRecorder(device)`
+exposes six typed imports. Per-call handles register only a caller render
+pipeline, group, buffer or bundle. Each call returns to the caller's still-open
+pass and expires its registrations on return or exception. The caller owns
+all completion and retirement. The pass descriptor stays with its profiler.
+The Tower guest selects its path from the device grant and adds each logical
+offset to the arena base once. The earlier raw/provider-owned and PR 92
+recording entry points retain their implementations. An initial guest build
+diagnosed a usize/u64 mismatch at the index range. An initial working guest
+also imported the full provider through its type declarations. Scoping the
+opaque resource types to this interface reduced the emitted Wasm import list
+to exactly the six recording operations. A first browser trial attempted
+two requestDevice calls on one consumed adapter. The final run requested a
+fresh adapter for the second grant and matched its adapter identity.
+A native test double initially conflicted with the foreign symbol's nominal
+parameter type. The passing control uses the public active-pass type at the ABI.
+
+**Observed on device.** Headless Chrome 159.0.8154.6 selected the nonfallback
+NVIDIA RTX 4060 Ti (10de:2805), Vulkan, NVIDIA 620.73.04. The first device
+granted timestamp-query. The second also granted
+chromium-experimental-multi-draw-indirect. Each device completed 28 direct
+and 28 guest frames. Each case used one encoder, one submit and one completed
+readback of stored RGBA and six words. Ordinary offsets were (0,20). Compact
+offsets were (126641344,126641364), both on the same 126641388-byte arena.
+The last 20 bytes are a zero-command control. With the normal command the
+mapped words were [3,1,0,0,0,count]. There was no CPU count read during recording.
+
+| GPU input or address control | Native MDI, max 1 | Cached bundle |
+| --- | --- | --- |
+| Live command, count 1 | Parity color | Parity color |
+| Live command, count 0 | Transparent black | Parity color |
+| indexCount 0, count 1 | Transparent black | Transparent black |
+| Count address points at zero baseVertex | Transparent black | Parity color |
+| Command offset points at zero control record | Transparent black | Transparent black |
+
+The two histories gave stored red bytes 137 and 255, green/blue zero and alpha
+255 on drawn pixels. Untouched bytes, including alpha, were zero. Resizing the
+canvas from 2×1 to 3×1 reversed the history colors and replaced the parity
+groups and bundles. Bundle builds recorded one indirect draw on the actual
+bundle encoder. Repeated frames executed the same cached object for the same
+size, parity and command offset. The trace covers all receiver IDs, buffer
+and attachment identities and both bindings. For example, compact count zero
+on MDI used pass 290, buffer 175 for both arguments, max 1, encoder 288 and
+queue 14. The matching disabled-feature run executed bundle 259. The caller
+ended the pass and discarded a cancelled encoder once per size and layout per
+device. Late calls and resource reuse through expired handles failed. A caller
+validation scope caught a foreign-device pipeline while finishing the encoder.
+
+**Validation and reproduction.** The Linux x64 bootstrap manifest verified.
+LLVM 19, one job, target wasm32-unknown-unknown produced
+`7b9dde6f846fcee6d36b5af6e562178eafe428e60eec9cf95f229a272a2221a7`.
+The guest source hashes to `bda893edda3d5bf57e484a37fbc534b691004b26b0db0be7c7c61d0a66f8f033`,
+the GPU producer to `f22eb134ab0b54c130129c0928966d3e90407f1cd36bfcdd3fd3bdb0c94251df`,
+and the reused shader to `d1aa04b73fef836a45b371af07b394b5e95306620c491ffcfd297eb9a1fa9810`.
+The public example gives the exact compile and loopback commands. The assignment
+archive includes proof/webgpu.json, performance blocks, launcher and native
+sanitizer control. All eight Node tests passed (seven on the PR 92 base).
+Both raw Tower tests passed. On Linux x64 the same guest recording export
+ran through both branches against typed transport doubles with LLVM 19
+address + bounds and thread + bounds instrumentation. Wasm bounds checks,
+WebGPU validation and real readback cover the browser path. Browser/driver
+sanitizer builds and other adapter backends remain unverified.
+[Public API and replay](../scaffolding/examples/shader_package/README.md#record-into-an-applications-active-webgpu-pass)
+
+```sh
+node --test playground/tests/{webgpu-active-pass,webgpu-resident-handles,shader-grid}.test.mjs
+bootstrap/linux-x64/towerc --test scaffolding/tests/gpu_recording/webgpu.tower --jobs 1 --foundation scaffolding/foundation.tower --test-details
+bootstrap/linux-x64/towerc --test scaffolding/library/graphics/webgpu/shader_module.tower --jobs 1 --foundation scaffolding/foundation.tower --test-details
+```
+
+**Recording cost.** Both device paths passed their on-device pixel gates
+before timing. The comparison used the same caller's direct commands as the
+baseline for this new API. Host 11 held both timing locks on the idle Xeon
+E5-2676 v3, pinned the single browser tree and driver to CPUs 0–7, and used
+one render-recording thread. One warmup and six alternating-order blocks per
+arm and size replayed the same inputs. Each block covered 56 frames across
+both paths, both bases and both sizes, with checked words and pixels. Each
+frame recorded its operation once or 256 times into the same live pass.
+The recorder registered six external objects per invocation. The timed
+fixture disabled receiver tracing and expired-handle probes. Raw blocks
+include individual frame recording times and heap measurements. The browser
+clock's resolution limits single-call measurements.
+
+| Repeats per frame | Arm | Block wall ms | Renderer CPU ms | Sampled browser-tree peak MiB | Bundle recording µs/call | MDI recording µs/call |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | Direct | 316.3 | 45 | 627.5 | 3.57 | 5.36 |
+| 1 | Tower | 299.9 | 50 | 627.5 | 44.64 | 51.79 |
+| 256 | Direct | 479.6 | 70 | 631.2 | 0.80 | 1.61 |
+| 256 | Tower | 516.0 | 140 | 641.1 | 2.44 | 5.86 |
+
+Values are block medians. RSS includes shared pages. Recording time measures
+synchronous CPU-side calls including registration and Wasm dispatch. Aggregate
+wall time includes device setup, GPU completion and readback. Short scopes
+allocate a Map and release it on callback exit. The 256-repeat Tower arm had
+9.9 MiB more sampled peak RSS and 70 ms more renderer CPU per block. These
+figures characterize this small fixture on one hardware/browser combination.
