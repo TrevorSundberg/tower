@@ -204903,6 +204903,43 @@ focused provider checks passed under Node 24.22.3 with
 `node --test playground/tests/{script-compute,webgpu-active-pass,webgpu-resident-handles}.test.mjs`.
 [Recorder contract and physical reproduction](../scaffolding/examples/shader_compute/scene_mip/README.md#reproduce-recorder-replacement)
 
+**Publication and sealed replay.** The assigned publisher rebased onto the
+native mip evidence at `83a0a6da35f8423ffe828c2d00d8cefe7805d4c2`. It
+built a clean kit, ran the focused comparison and standalone physical
+controls, then pushed and read back
+`9ec8fb3950474b2bf9b4f5ff647d804babac2cbc`. Rendering received the
+source report. On the combined revision, each arm also ran individually
+under both timing locks. Renderer, driver, worker count and 12-sample
+protocol matched the qualification above. Entry GPU utilization was 0%.
+The second vmstat intervals reported 100% and 99% CPU idle respectively.
+
+| Arm | Prepare / record / release (µs) | Survivor first / repeat (µs) | Wall / user / system (s) | Peak child RSS (KiB) |
+| --- | --- | --- | --- | ---: |
+| Sealed | 30 / 50 / — | 27.5 / 25 | 4.307 / 3.719 / 0.341 | 482376 |
+| Released | 35 / 47.5 / 5 | 25 / 22.5 | 4.253 / 3.607 / 0.357 | 483064 |
+
+All four replacements again retired exactly five IDs and preserved every
+submitted pixel and guard. Releasing the last survivor gave live counts
+`[0,0,0,0,0,5]` across the original recorder, four replacements and the
+new control. The [evidence packet](evidence/scene_mip_recorder_2678108b.tar.gz)
+contains the initial observation, both qualification arms, publication
+runs, controls, commands, actual shaders and mappings, source receipt and
+input hashes. The assigned return copy and Git copy each contain 723,672
+bytes with SHA-256 `23accbf4a78cefecd1f4f6665475de8e3f548702e2d5c53839f0b09f092d0764`.
+All 343 member digests passed. This follow-up adds the sealed evidence and
+journal only. Runtime measurements belong to the source revision above.
+
+At 15:11 UTC the Jenkins API returned HTTP 401 to host 12. GitHub reported
+zero status contexts and check runs for the pushed source. The live receipt
+named Jenkins #310's previously verified revision
+`3c9226666580437846654fae2aa8e7d043a686ed` and archive
+`be6301caafe1dbc71997ab02c37dd4cdd7a2cd4f14d21b72e7d56348637c2592`.
+The served manifest matched #310's SHA-256
+`a560fa9b0caaf4bf77c4f938894e93303e3115e88b550dc1df4c42aea5c230a3`.
+Both served CNAME and app.js matched their manifest entries. Matching
+Jenkins success and site publication for this change are still unverified.
+[Live receipt](https://tower-lang.org/kinmen-build.json)
+
 ### Jenkins 311 and the scene-plane WebGPU import audit
 
 Assignment `710aaf76-6663-4e02-827e-1616ef90884f`, host 11, December 3.
