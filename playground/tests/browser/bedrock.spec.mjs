@@ -72,6 +72,7 @@ test('editing bedrock updates its next declarations and downstream modules while
   const bedrock = await (await request.get('/bedrock.tower')).text();
   const foundation = await (await request.get('/foundation.tower')).text();
   const syntax = await (await request.get('/foundation_syntax.tower')).text();
+  const types = await (await request.get('/types.tower')).text();
   await openIncrement(page);
   await setSource(page, 'import foundation;\nprint(7);');
   await expectOutput(page, '7\n');
@@ -87,6 +88,9 @@ test('editing bedrock updates its next declarations and downstream modules while
   await expect.poll(() => outputText(page, 'editor')).toBe(foundation);
   await expect(page.locator('#status')).toContainText('Stopped');
   await expect(page.locator('.tw-inline-error-message')).toContainText(".tower/foundation_syntax.tower: Unexpected 'parse'.");
+  await openFile(page, '.tower/types.tower');
+  const adaptedTypes = types.replace(/^parse /gm, 'rule ');
+  await setSource(page, adaptedTypes);
   await openFile(page, '.tower/foundation_syntax.tower');
   const adapted = syntax.replace(/^parse /gm, 'rule ');
   await setSource(page, adapted);
@@ -108,6 +112,10 @@ test('editing bedrock updates its next declarations and downstream modules while
   await expect.poll(() => outputText(page, 'editor')).toBe(adapted);
   await page.getByRole('textbox',{name:'Tower source'}).press('ControlOrMeta+z');
   await expect.poll(() => outputText(page, 'editor')).toBe(syntax);
+  await openFile(page, '.tower/types.tower');
+  await expect.poll(() => outputText(page, 'editor')).toBe(adaptedTypes);
+  await page.getByRole('textbox',{name:'Tower source'}).press('ControlOrMeta+z');
+  await expect.poll(() => outputText(page, 'editor')).toBe(types);
   await openFile(page, '.tower/foundation.tower');
   await expect(page.locator('#status')).toContainText('Complete');
   await openFile(page, 'increment.tower');
