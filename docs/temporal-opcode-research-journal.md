@@ -203770,6 +203770,50 @@ Direct provider alias lookup also failed for the non-exported pass helper.
 The corrected source uses nested Tower control flow and the public module
 import used by the mip recorder.
 
+**Integration, costs and receipts.** The assigned publisher rebased onto
+`3c9226666580437846654fae2aa8e7d043a686ed` and read back main at
+`cc24fe0bc63aff4e8ed48add945e0a9d357a96ce`. Its clean bootstrap from the
+public pin produced compiler SHA-256
+`69f7626163a593a07aca5c575f055edfe57dc9349ccff28f6a05aef5d8c78d87`.
+It repeated the twelve physical replays, nine debugger comparisons and
+accepted WebGPU product checks. The stock/restored ELF hashes to
+`61e6a1b6d491dee86dca0c7b4705d969056af8a522437b56c949c7d5ff1459af`,
+edit `73b3952aff9dee93a4892df1c15ff15017f384c1457f96b00d4027991eea1e16`.
+The resulting loader and link-runtime depfile entries each forced one
+rebuild when touched independently in a private copy. The next Make check
+was clean, and both rebuilds reproduced the stock executable.
+
+On the same isolated host, three warm-file build samples per arm followed
+one warmup at each worker count. With one compiler job on CPU 2, sequential
+standalone emission plus host build took median 2.29 s wall, 2.28 s CPU
+and peaked at 139,272 KiB. One resident build took 1.98 s, 1.97 s and
+151,500 KiB. With four jobs on CPUs 2–5 those figures were 2.51/2.72 s,
+146,972 KiB and 2.13/2.34 s, 160,024 KiB. Every sample reproduced the
+qualified products for its arm. The ordinary build saved a compiler
+invocation at increased peak RSS on this input.
+
+The [sealed replay archive](evidence/scene_planes_vulkan_cc24fe0b.tar.gz)
+has SHA-256 `7be2b06a468db5ae61dfbc69e63f5baf78fdb85998f779ec3a3509946d89c4bb`.
+A fresh extraction verified 578 files, including the integrated Linux kit,
+source receipt, complete guarded captures, shader modules and disassembly,
+binding traces, retained compiler errors, prior device receipts, timing
+samples, sanitizer link maps and platform control logs. The debugger and
+toolchain commands are included. The d9ac76da SDK and previous WebGPU
+evidence hashes are respectively
+`af927c8eb70c9232e2b54ff68254a127e96497d89e1bb0cf56f2cffeb31f7d7a` and
+`bc668a4b244bce4d5ca71d9673d1d3d69756084e5c3f3e5436547d02db756947`.
+
+At 13:50 UTC on December 3 the Jenkins job API returned HTTP 401 on host
+11. GitHub reported zero status contexts and zero check runs for the
+source revision. The live receipt identified
+`65a27171935945f6a239b60386c6c8dfcbf70efa` with archive SHA-256
+`58aab20f27818b161a8562ec0a283f9a36af4761a289cfb4e032a65da338f36e`.
+The live manifest hashed to
+`3c8679165da31c9363ef2203c7a979e8d1130d764f45bf9ae25b1622cadb67e6`.
+Matching Jenkins success and hosted publication remained unverified.
+Manager receipt `8a777206-2f6f-41e2-a440-a69432652c77` records source
+delivery. [Live receipt](https://tower-lang.org/kinmen-build.json)
+
 ### Repeated binding of the two scene planes on host 12
 
 Rendering assignment `eac39c53-a9e9-47d7-be63-c46d16d99aef` started on
