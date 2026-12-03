@@ -143117,6 +143117,23 @@ the packet. TSan had 35 startup refusals before all 25 configurations completed.
 Whole-program opcode qualification and production range-index integration
 remain with their respective owners.
 
+### Whole-program Graph with the dense bulk input
+
+Slot 4 repeated the 4,096-byte explicit native profile from `11759dbe`
+and ran a whole-program stdin guest on the published Graph reactor
+`07adde6ca`. Each of the six timed processes per arm ran 320 edits on
+one i7-11700KF core. The earlier hot-byte load and the later unaligned
+load dispatched on different input edits. A bulk edit took 2.896 ms on
+Graph, dispatched eight guest opcodes and inspected 344,184 recorder
+entries. An identical edit took 224.26 µs, dispatched zero guest opcodes
+and inspected 4,097 input bytes. The native bulk and identical phases
+took 25.02 and 25.27 µs on this host. Graph's retained index capacity was
+45,449,376 bytes throughout. The separately supplied input-head prototype
+does not represent that index or its inverse subscriptions.
+Assignment `b9380abd-1ea7-4daa-b721-963c8d1852ef` retained all process
+logs and the complete selected load edges. [Timing boundaries, memory
+accounting and reproduction packet](temporal_bulk_storage_0dd5ddb3.md#whole-program-graph-comparison-on-slot-4)
+
 ## File-backed property guest on the borrowed frame
 
 Assignment 79d0d893, host 2. Starting from 56aef337, the three old history
