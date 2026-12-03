@@ -197142,3 +197142,17 @@ The [checksummed qualification packet](../distributions/tower-direct-shader-65a1
 The assigned publisher read back application and pin commit `f9c19d5e80c5bc75ba6a399c26e29f50f560af36` on main after rebasing onto `b95c6910`. Its publication check built the integrated compiler with the checked-in bootstrap, repeated the seven variants on the real devices and passed the packaging and module path tests. The external pin retains its original compiler source identity. The focused archive SHA-256 is `84ff10903c8357c0d1e613dc95c8fe0ad6f477580d9f5a2dbe86eb0af683830b` with 125 hashed files. The ordinary native `tower-lr-work-tests scaffolding type-smoke` runner passed the 32/64-bit, one/four-worker cases and canonical/alias controls on the frozen checker revision. A second unfiltered instrumented Vulkan run reached device setup. Its loader map and `addr2line -Cfe libtsan.so.2 0x84866` localized the faulting instruction to the TSan allocator's local cache at `sanitizer_allocator_local_cache.h:38`. That run produced no completed readback. The underlying cause remains unresolved.
 
 At 03:40:56 UTC on December 3, the hosted receipt still served `24a3dd979b82331b3aeaf78072abc56fb02a0c9b` with archive SHA-256 `8c40f1a8e8ede02d068b4b7498e198a8bb3f62049476674325346c60289cae05`. The Jenkins API returned 401, and GitHub reported zero statuses and zero check runs for the exact application revision. Matching Jenkins success and deployment remain unverified. This follow-up records existing measurements and receipts and changes only the journal.
+
+**Main receipt.** The assigned publisher initially stopped when main advanced
+past the local integration merge. Rendering fetched again, preserved the
+direct-shader package and nominal vector changes through `93ea84c1`, and ran
+the publisher's `--check` on the combined source. The default-seed build,
+three guest builds, nine physical readbacks, standalone checks and native
+embedded SPIR-V comparison passed on
+`187a89ca5e9c101935f907ff33bacc60345bb166`. The publisher and a separate
+`git ls-remote origin refs/heads/main` returned that exact revision. The
+matching Jenkins result was unavailable to host 9 (job API HTTP 401, zero
+GitHub commit statuses and zero check runs). The live receipt still served
+`24a3dd979b82331b3aeaf78072abc56fb02a0c9b`, archive SHA-256
+`8c40f1a8e8ede02d068b4b7498e198a8bb3f62049476674325346c60289cae05`.
+[Published source](https://github.com/TrevorSundberg/tower/commit/187a89ca5e9c101935f907ff33bacc60345bb166) · [Live receipt](https://tower-lang.org/kinmen-build.json)
