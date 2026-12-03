@@ -174,39 +174,32 @@ fn driver_test_process(self: u8*): void {
     driver_check(check4, "nonzero tool exit becomes one");
     driver_arguments_dispose(&args);
 
-    var link = driver_link_open("x86_64-unknown-linux-gnu", "tower-deliberately-missing-tool-239482", "", "", "out", "resources", false, false, null, false);
-    var check5 = link != null;
-    driver_check(check5, "failure link allocation");
-    if link == null {
+    // The missing compiler must be reached after the external link has prepared real files.
+    var missing_tool = "tower-deliberately-missing-tool-239482";
+    var link = driver_link_open("x86_64-unknown-linux-gnu", missing_tool, missing_tool, "", "out", "resources", false, false, null, false);
+    driver_check(link != null, "failure link allocation");
+    var input = "test";
+    if !driver_link_prepare(link, input, strlen(input)) {
+        driver_link_close(link);
+        driver_check(false, "prepare missing-tool cleanup fixture");
         return;
     }
-    var check6 = driver_link_execute(link, "test", 4) == 1;
-    driver_check(check6, "missing tool fails");
-    var path: ByteBuffer;
-    fill(&path, 0, sizeof(ByteBuffer));
-    driver_text(&path, link.program.data);
-    host_text_terminate(&path);
-    var other: ByteBuffer;
-    fill(&other, 0, sizeof(ByteBuffer));
-    driver_text(&other, link.runtime.data);
-    host_text_terminate(&other);
-    var check7 = driver_same(path.data, other.data) == false;
-    driver_check(check7, "unique temporary names");
+    var paths: DriverArguments;
+    driver_arguments_init(&paths);
+    defer driver_arguments_dispose(&paths);
+    driver_argument(&paths, "", link.program.data);
+    driver_argument(&paths, "", link.runtime.data);
+    driver_argument(&paths, "", link.allowed.data);
+    driver_check(paths.ok, "retain temporary paths across link cleanup");
+    driver_check(!driver_same(link.program.data, link.runtime.data)
+        && !driver_same(link.program.data, link.allowed.data)
+        && !driver_same(link.runtime.data, link.allowed.data), "unique temporary names");
+    driver_test_read(link.program.data, input, true);
+    foreach (var path in &paths.values) { driver_check(driver_platform_exists(path), path); }
+    var status = driver_link_finish(link);
     driver_link_close(link);
-    var file = fopen(path.data, "rb");
-    var check8 = file == null;
-    driver_check(check8, "program temporary removed after failure");
-    if file != null {
-        fclose(file);
-    }
-    file = fopen(other.data, "rb");
-    var check9 = file == null;
-    driver_check(check9, "runtime temporary removed after failure");
-    if file != null {
-        fclose(file);
-    }
-    bytes_dispose(&path);
-    bytes_dispose(&other);
+    driver_check(status == 1, "missing tool fails");
+    foreach (var path in &paths.values) { driver_check(!driver_platform_exists(path), path); }
 }
 
 fn driver_test_read(path: u8*, wanted: u8*, exact: bool): void {
@@ -414,6 +407,19 @@ fn driver_test_errors(compiler: u8*, source: u8*): void {
     driver_check(ok, "Roku mode validation");
     driver_test_read("driver stderr.txt", "Roku target emits BrightScript source", false);
     var args: DriverArguments;
+    driver_arguments_init(&args);
+    driver_argument(&args, "", compiler);
+    driver_argument(&args, "", source);
+    driver_argument(&args, "", "--target");
+    driver_argument(&args, "", "x86_64-unknown-linux-gnu");
+    driver_argument(&args, "", "--sysroot");
+    // An existing regular file cannot contain the target SDK on any host.
+    driver_argument(&args, "", source);
+    driver_argument(&args, "", "-o");
+    driver_argument(&args, "", "driver failed");
+    driver_check(driver_test_capture_status(&args) == 1, "missing Linux startup object exits 1");
+    driver_test_read("driver stderr.txt", "Cannot find Linux target SDK input: Scrt1.o", false);
+    driver_arguments_dispose(&args);
     driver_arguments_init(&args);
     driver_argument(&args, "", compiler);
     driver_argument(&args, "", "--help");
