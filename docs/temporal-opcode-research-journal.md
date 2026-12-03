@@ -197488,6 +197488,70 @@ before adopting those aliases. The independent Windows consumer assignment is
 `c7608c97`. This integration changes type binding only. The complete operator
 toolchain and device measurements for the new operations are pending.
 
+### Linux consumer boundary for fixed f32 vectors at 12242f2c
+
+The distributed compiler manager assigned host 2
+`c58ce148-e682-4f5a-9f62-ff5013f5709d`. Source revision
+`12242f2c459a8a9176ef886dca83f6d34fcaf1d2` contains the integration above.
+The registered module's shorter RG and RGB records and the generic XY and XYZ
+records still have separate nominal identities. A function taking the math
+module's pointer rejected each shorter compatibility record. The four-lane
+pointer crossed the same boundary successfully. The existing consumer syntax
+is `vec_add(p, q)`, `vec_scale(p, factor)` and the physical field names.
+
+**Protocol dependency.** The owner requires every existing type family to own
+its operation policy through ordinary definitions before fixed-vector
+implementation. In this revision `types.tower` binds `f32` to
+`float_type(32)`. `semantic_numeric_binary` selects operators by scalar tag,
+`sem_operand_impl` chooses unconstrained literal types, and
+`sem_surface_binary` rejects aggregate operands. Declaration attributes retain
+typed values, but the surface checker has no source-defined numeric policy to
+dispatch here. The prerequisite and its migration scope were escalated to the
+manager. The layout regression in `scaffolding/tests/fixed_float_vectors.tower`
+can run on the existing compiler. Operator implementation, swizzle rules,
+alias adoption and the matching Linux/Playground pin remain open.
+[Owner's language plan](tower-language-plan.md#core-vector-direction-requested-2026-11-21)
+
+**Reproduction.** Built `bash playground/scripts/build_linux_x64.sh OUTPUT`
+from a fresh directory with the checked-in predecessor `022e5350…7688`,
+Debian LLVM 19.1.7, the extracted GNU x64 SDK and four build lanes. The first
+SDK's libc symlink was broken. The complete SDK produced
+`26aff0fc30c77269d8af9d51189e3ffe67e4b3ac6390f47738b16f2f6f86b592`.
+Verified all 123 installed files after relocation. In a fresh consumer
+directory, `towerc fixed_float_vectors.tower --test` passed both tests.
+The added test checked 8/12/16-byte sizes and strides, every physical lane
+after out-of-order named construction, and negative-zero bits through the
+image alias. Reversing the two field declarations in the installed RG producer
+failed the memory-order assertion. Restoring the producer passed. Separate
+Graph and Fast CLI requests observed an imported alpha writer edit from 7 to 9.
+Each CLI process opened a new world and module snapshots.
+
+The frozen Windows team's scalar control printed `1` from Graph, Fast,
+reparsed unoptimized Foundation, x86-64 GNU and Node Wasm. All 13 intended
+positive expression probes failed on Linux. The four invalid probes failed
+with existing aggregate or unknown-field diagnostics. All 17 diagnostics
+matched byte for byte at one and four jobs. Both `pixel.xy` and the mixed
+spelling `pixel.xg` currently fail field lookup. Mixed-alphabet acceptance
+remains undecided. A scalar swap-and-negate control returned the binary32 word
+`1073741824` at compile time and runtime. Its vector counterpart stopped at
+`pixel.xy`. The packet retains the original errors and both controls.
+[Frozen inputs and word predictions](../scaffolding/tests/cpu_vector_oracle/README.md)
+
+Ran both layout test bodies as ordinary statements on Graph, Fast, native and
+Wasm. The native guest passed LLVM ASan, TSan and bounds-checking runs. The
+project's instrumenter tagged nine guest function definitions. The guest was
+single-threaded. These runs cover the fixtures and their memory accesses.
+Compiler-worker instrumentation and source-level UBSan coverage for the
+requested feature remain open.
+
+On host 2 (Core Ultra 9 285K), timed the frozen control on CPUs 2,3,6,7,
+one process at a time under the host timing locks. All four CPUs met the
+preflight idle threshold of at most one busy tick in one second. Each width
+had one warmup and three warm-filesystem, fresh-process samples. Median
+wall/user/system seconds and peak KiB were 0.22/0.18/0.04 and 89,520 at one
+job, and 0.36/0.32/0.06 and 99,300 at four. These are baseline CLI times.
+Allocation counts and a successor comparison are pending.
+
 ### Dedicated graphics worker startup after opening a ZIP without shader metadata
 
 Jenkins #271 at `2b60772101f1e5aa1eb6de609666e2070a85546e` passed the

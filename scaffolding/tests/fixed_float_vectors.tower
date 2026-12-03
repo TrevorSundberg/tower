@@ -38,3 +38,28 @@ test() {
     assert(type_value(Texel4) != type_value(OtherColor), "a separate RGBA record has its own type");
     assert(sizeof(f32_4) == 4 * sizeof(f32), "RGBA32F storage");
 }
+
+test() {
+    var pairs: fixed.f32_2[2];
+    var triples: fixed.f32_3[2];
+    var pixels: Texel4[2];
+    assert(sizeof(fixed.f32_2) == 2 * sizeof(f32), "pair size");
+    assert(sizeof(fixed.f32_3) == 3 * sizeof(f32), "triple size");
+    assert(bits(usize, &pairs[1]) - bits(usize, &pairs[0]) == 2 * sizeof(f32), "pair stride");
+    assert(bits(usize, &triples[1]) - bits(usize, &triples[0]) == 3 * sizeof(f32), "triple stride");
+    assert(bits(usize, &pixels[1]) - bits(usize, &pixels[0]) == 4 * sizeof(f32), "pixel stride");
+
+    // Use color labels out of order to test field binding independently of layout.
+    pairs[1] = {g: 2.0, r: 1.0};
+    triples[1] = {b: 3.0, r: 1.0, g: 2.0};
+    pixels[1] = {a: 4.0, b: 3.0, g: 2.0, r: 1.0};
+    var pair = bits(f32*, &pairs[1]);
+    var triple = bits(f32*, &triples[1]);
+    var pixel = bits(f32*, &pixels[1]);
+    assert(pair[0] == 1.0 && pair[1] == 2.0, "RG memory order");
+    assert(triple[0] == 1.0 && triple[1] == 2.0 && triple[2] == 3.0, "RGB memory order");
+    assert(pixel[0] == 1.0 && pixel[1] == 2.0 && pixel[2] == 3.0 && pixel[3] == 4.0, "RGBA memory order");
+    var rgba: fixed.f32_4* = &pixels[1];
+    set_alpha(rgba, -0.0);
+    assert(bits(u32, pixels[1].a) == 2147483648, "alias write preserves negative zero");
+}
