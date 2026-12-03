@@ -201187,6 +201187,18 @@ previous UVs and compare filtered alpha and the stored decision under linear and
 nearest sampling. Record actual sampler settings, completion and readbacks for
 Vulkan and WebGPU. The two nearest results above are host predictions.
 
+Draw replayed Tower's `accepts_history` from `d832d53a` against all 5,927
+captured island decisions using measured history alpha and recorded previous
+clip W. All decisions matched, with 3,656 accepting history and 2,271 bypassing it.
+Draw also matched the five six-word inputs bit for bit, passed the two host
+tests at that pin and reproduced both decision reversals in the table.
+The full capture remains with Draw (receipt `12d4b2ea-b3c4-40ad-ac96-577fab7fd2a0`).
+Rendering verified that the [predicate source](../scaffolding/examples/shader_compute/temporal_halo/history/acceptance.tower)
+at both `d832d53a` and `27ef9e93` has SHA-256
+`695b8b212c76848f596f457dbbf72e15d0786a0fba1bdc95014fde3b1511e046`.
+The remaining device check exercises filtered sampling, computation of previous
+clip W and the acceptance branch together on each backend.
+
 ### Active-effect temporal surface depth
 
 Draw receipt `010c2aff-dc23-45c3-8ae4-59ee26b1ed99`, revision `45c2e0f1cbedd3ce3d8d933781cc2850f6927341`, identifies a four-image workgroup compute requirement. Rendering rehashed the ordinary TAA WGSL (`212082d6ea050c40970c0b118962a0b8d823d1614e97b9f5841e5302b68125a8`). Both halo and center use an integer optics load and a normalized filtered front-alpha sample. Each preserves raw depth at the strict quarter threshold. The [resource table and minimal edit](../scaffolding/examples/shader_compute/temporal_halo/scene_planes/README.md#active-effect-surface-depth) give the coordinates and bindings.
