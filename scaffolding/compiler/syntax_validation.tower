@@ -338,8 +338,9 @@ fn syntax_validation_imports(value: SyntaxValidation*): bool {
             var selected = false;
             for(; item < sequence.items.length; item++) {
                 var term = syntax_validation_node(value, sequence.items.data[item]);
+                // Editable grammars may also use braces around ordinary paths.
+                selected ||= !term.literal && syntax_bytes_compare(term.text.data, term.text.length, "ImportFrom", 10) == 0;
                 if term.literal {
-                    selected ||= syntax_bytes_compare(term.text.data, term.text.length, "{", 1) == 0;
                     if syntax_bytes_compare(term.text.data, term.text.length, "as", 2) == 0 {
                         aliased = true;
                     }

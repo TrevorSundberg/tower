@@ -323,16 +323,17 @@ for all remaining stages, including parallel execution at large project sizes.
    is implemented using existing Foundation blocks at structured exits; this does
    not implement implicit destruction or the future ownership system.
 2. **Bindings and dependency queries.** Make a file's canonical module identity
-   its namespace. Add `import "path" as alias;` and selective imports (proposed
-   `import {Name, Other as Local} from "path";`). Bare filenames alone are not
+   its namespace. Module aliases and `import {Name} from "path";` are implemented.
+   Multiple selections and per-name renaming remain proposals. Bare filenames alone are not
    identities: two directories may contain the same basename. The API supplies
    identities and display names. Separate source visibility from foreign-symbol
    `export`; preserve explicit runtime initialization order. Track declaration,
    type, layout, body, specialization and evaluation dependencies separately.
    Unused declarations need not instantiate or execute, but syntax/grammar reads
    and ordered module effects remain dependencies. The 2026-11-20 binding slice implements module ownership, aliases, direct
-   import visibility and the compiler import migration. Selective imports,
-   re-exports and declaration-level dependency queries remain pending.
+   import visibility and the compiler import migration. Single-name imports now
+   use the same declaration tables. Re-exports and declaration-level dependency
+   queries remain pending.
 3. **Nominal enums and exact resolution.** `enum State: u32 { Idle, Busy = 4 }`
    should create a distinct reflected type, named members and a specified integer
    representation. `State.Idle` is a value. Reject implicit integer/enum and

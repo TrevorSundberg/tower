@@ -226,6 +226,20 @@ test('editing import grammar cannot silently discard the alias capture', () => {
   } finally { compiler.destroy(handle); }
 });
 
+test('editable braced paths remain valid and the selection grammar retains its identifier', () => {
+  configure([]);
+  const parse = rule => {
+    const handle = compiler.create('import tower; parse ImportDeclaration = ' + rule + ';');
+    try { return runToEnd(compiler, handle).end; }
+    finally { compiler.destroy(handle); }
+  };
+  const braced = parse("'import' '{' $name:ImportPath '}' ';'");
+  assert.equal(braced.status, 'done', braced.error);
+  const missing = parse("'import' '{' Identifier '}' ImportFrom $name:ImportPath ';'");
+  assert.equal(missing.status, 'error');
+  assert.match(missing.error, /ImportDeclaration.*selected/);
+});
+
 function complete(source, files) {
   configure(files);
   const cursor = source.indexOf('|');
