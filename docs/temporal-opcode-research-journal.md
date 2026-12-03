@@ -207333,3 +207333,63 @@ descriptors, guarded buffers, push values, dispatches, barriers, fence, mapping
 and release sequence are independently recorded in Tower. The caller and the
 ordinary app both built using the archived ASan recipe. Device results follow
 separately. This diagnostic adds no production rendering path.
+
+**Binding 1 on slot 10.** The independent caller reproduced the ordinary
+application's 12,288-byte indirect allocation at
+`libVkLayer_khronos_validation.so+0xb7cff8`. The SDK and application each
+reported 16,144 bytes in 11 allocations. All eleven byte-count and first
+validation-frame pairs matched. The 3,040-byte allocation at `+0xb4a289`
+also appeared in the historical event-only control, which reported 3,560 bytes
+in total and did not exhibit the 12,288-byte stack. The new pair establishes
+that the SDK compute workload reproduces the larger stack without Tower's
+rendering implementation. LSan identifies allocation sites. Which layer state
+retains the allocations at process exit remains open.
+
+| Ordinary binding 1, 96 records | Tower application | Independent SDK caller |
+| --- | --- | --- |
+| Physical device UUID | `fbac6a9277f67486b8c7d36cdb886099` | Same |
+| ELF build ID | `0ac4ceb685650be1a067da2caf4f111e649d2d6c` | `3be7a06cff5cbbd2ce6ace9c3bf6848b9212c5bf` |
+| Submit, fence, coherent staging | Completed | Completed |
+| CPU oracle comparison | 1,096,704 bytes identical | 1,096,704 bytes identical |
+| Validation warnings and errors | 0 | 0 |
+| Leak-enabled process exit | 1 | 1 |
+
+Each process selected NVIDIA 595.91.07 on the discrete RTX 4060 Ti at
+`00000000:01:00.0`. Both loaded the Debian Vulkan loader with build ID
+`a4f6aca2e4d3d2fdc32e1313da263a4002f1066d`, Khronos validation
+`67b0604436b0d20906f68530e5a6e9015cc979f9`, and Clang 19 ASan
+`93aab1c9fd9bd5acace2c5a8f6f43a97106b05f1`. Both enabled synchronization
+validation through the instance creation chain and used
+`ASAN_OPTIONS=detect_leaks=1` with no suppressions. The kit rebuilt the
+ordinary application at `bf3819846aa04fa0a948963374fddcfc8d5e5da1`.
+The 2,788-byte embedded shader matched packet SHA-256
+`1b6ead2de003c3d511fc41dd9808a2cafd8e534062dcfacb1d2476427d5bed33`.
+Input SHA-256 was `250cdd7a878cecb9eca65225288eac8eec503e087ba5e24de5c4240d661915c1`.
+Both output hashes were `555892fc97457b6bededa2e616460ae6b0c951a6ae6ddede86992b11d9c24b7a`.
+
+A separate SDK API dump matched the archived application's ordered list of
+726 Vulkan calls and its entire submitted SPIR-V word array. One setup
+difference is visible in the second queue-family query. The SDK read family
+zero, and the application read all six. Both used queue zero in family zero.
+The command stream included 96 guarded updates, 96 pushes of 128 bytes,
+96 dispatches of 1×1×1, 96 copies and 289 buffer barriers. Both callers
+mapped after their fence and unmapped before destroying the resources,
+device, messenger and instance. The packet includes the SDK trace, original
+binary outputs, unfiltered leak reports, link maps, and the SDK executable's
+symbol table.
+
+One warm-file cost sample per arm used CPU 2 on the 6-core Ryzen 5 9600X,
+with both host timing locks, two 100% CPU-idle preflight intervals and 0%
+GPU utilization. Wall/user/system seconds and peak KiB were .52/.09/.38
+and 395856 for the application, .54/.08/.41 and 404504 for the control.
+These whole-process samples include sanitizer exit reporting. Both matched
+the guarded stream and reproduced the 11 allocations. The experiment did
+not measure GPU timestamps or establish a speed difference.
+
+The first comparison transfer hashed to
+`f373825a45445a2cc5a44d59c5435dea7fdffe3101df7b140aa8e4df2b9aefad`.
+The expanded Git packet includes the separate trace and cost runs. Its 44
+manifest entries verified and its SHA-256 is
+`0e071605ec97e2c0bc53a4ee139a79feceaa812bcc9df0ca2c2194d700738c84`.
+[Build and run commands](../scaffolding/examples/shader_compute/allocation/sdk_control/README.md)
+· [Raw comparison](evidence/allocate_sdk_pair_9ba04e28.tar.gz)
