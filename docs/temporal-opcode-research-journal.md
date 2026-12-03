@@ -209953,3 +209953,31 @@ lane comparison and fixture driver all contained instrumented memory
 accesses. TSan's first three launches stopped before guest execution at
 `ADDR_NO_RANDOMIZE`; launch four completed. This fixture exercises serial
 guest repair. Generated-code UBSan was outside the available coverage.
+
+### Original packed packet comparison fixture
+
+Added paired Tower and Burst C# packet codecs with a fixed seven-byte wire
+format, bounds checks before publication, an unaligned start, guard bytes,
+sequence wrap and verification of each decoded field. The public sample
+provenance and lockfile hashes are in [the fixture index](../scaffolding/benchmarks/intgine/README.md).
+The [packet instructions](../scaffolding/benchmarks/intgine/packet_codec/README.md)
+give both command lines and the output oracle.
+
+On Debian 13 x86-64 the manager used the checked-in Tower executable SHA-256
+`fd5d62e608a20b2ac3dc9980312bbe87d21e8c597eabba2ab96b943b2fae298c`.
+The host was missing LLVM 19 and the development CRT. Extracted Debian LLVM
+and Clang 19.1.7 packages and libc6-dev into a private temporary directory,
+supplied its library search path, `--cc` and `--sysroot`. Initial validation
+caught a checked narrowing trap on the payload's low byte. Masking before
+conversion implements the specified byte extraction. Both optimized and
+unoptimized x86-64 native runs now produce five checksum lines with SHA-256
+`99c72ed6f8c7510279407a4ebb113285347c9e212b87753fe881849bba3ea4c3`.
+Optimized x86-64 and cross-compiled AArch64 objects hash to
+`3369d244bc49eb47ee4c4057724bb91405a718219a34b039e690366a0948f274`
+and `5e6a1dd8ec157d9afe90b9621ea6b7edfe127d7c6e25a3f9c9bca65b4041804b`.
+Captured disassembly and both IRs. A separate LLVM 19 default O2 diagnostic
+pass reported cost and loop-carried reduction limits on x86-64. ARM hardware,
+Unity execution, matched safety settings and isolated performance measurements
+remain open. Jenkins #350 on the scoped policy commit
+`504029c3a9f00c7b362a9fe0d1b2a89985dfa54e` reproduced #349's Wasm
+bootstrap failure and supplied no site archive.

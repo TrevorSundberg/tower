@@ -1,0 +1,28 @@
+import tower;
+
+// The wire format has no padding. Both operations reject a short buffer
+// before publishing any part of the record.
+var PacketBytes: usize = 7;
+struct Packet { tag: u8; sequence: u16; payload: u32; }
+
+fn encode_packet(bytes: u8*, available: usize, packet: Packet): bool {
+    if available < PacketBytes { return false; }
+    bytes[0] = packet.tag;
+    bytes[1] = convert(u8, packet.sequence & 255);
+    bytes[2] = convert(u8, packet.sequence >> 8);
+    for (var lane: u32 = 0; lane < convert(u32, sizeof(u32)); lane++) {
+        bytes[3 + lane] = convert(u8, (packet.payload >> (8 * lane)) & 255);
+    }
+    return true;
+}
+
+fn decode_packet(bytes: u8*, available: usize, result: Packet*): bool {
+    if available < PacketBytes { return false; }
+    var sequence = convert(u16, bytes[1]) | (convert(u16, bytes[2]) << 8);
+    var payload: u32 = 0;
+    for (var lane: u32 = 0; lane < convert(u32, sizeof(u32)); lane++) {
+        payload |= convert(u32, bytes[3 + lane]) << (8 * lane);
+    }
+    *result = { tag: bytes[0], sequence: sequence, payload: payload };
+    return true;
+}

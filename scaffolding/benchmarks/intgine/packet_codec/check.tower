@@ -1,0 +1,67 @@
+import tower;
+import packet_codec;
+
+var FnvOffset: u32 = 2166136261;
+var FnvPrime: u32 = 16777619;
+var Seed: u32 = 2309737967; // 0x89abcdef
+var Step: u32 = 2654435761;
+
+fn packet_for(index: u32): Packet {
+    return { tag: convert(u8, (254 + index) & 255), sequence: convert(u16, (4660 + index) & 65535),
+        payload: Seed + index * Step };
+}
+
+fn same_packet(a: Packet, b: Packet): bool {
+    return a.tag == b.tag && a.sequence == b.sequence && a.payload == b.payload;
+}
+
+fn check_bounds(): bool {
+    var bytes: u8[7];
+    var probe = packet_for(0);
+    var sentinel = packet_for(1);
+    var decoded = sentinel;
+    for (var length: usize = 0; length < PacketBytes; length++) {
+        fill(&bytes[0], 165, PacketBytes);
+        if encode_packet(&bytes[0], length, probe)
+            || decode_packet(&bytes[0], length, &decoded) { return false; }
+        for (var i: usize = 0; i < PacketBytes; i++) {
+            if bytes[i] != 165 { return false; }
+        }
+        if !same_packet(decoded, sentinel) { return false; }
+    }
+    var known_bytes: u8[7] = {254, 52, 18, 239, 205, 171, 137};
+    if !encode_packet(&bytes[0], PacketBytes, probe) { return false; }
+    for (var i: usize = 0; i < PacketBytes; i++) {
+        if bytes[i] != known_bytes[i] { return false; }
+    }
+    return decode_packet(&known_bytes[0], PacketBytes, &decoded) && same_packet(decoded, probe);
+}
+
+fn check_batch(count: u32): bool {
+    var length = convert(usize, count) * PacketBytes;
+    var storage = alloc(u8, length + 2);
+    if storage == null { return false; }
+    defer free(storage);
+    storage[0] = 90;
+    storage[length + 1] = 90;
+    var wire = &storage[1];
+    for (var i: u32 = 0; i < count; i++) {
+        var offset = convert(usize, i) * PacketBytes;
+        if !encode_packet(&wire[offset], length - offset, packet_for(i)) { return false; }
+    }
+    var hash = FnvOffset;
+    for (var offset: usize = 0; offset < length; offset++) {
+        hash = (hash ^ convert(u32, wire[offset])) * FnvPrime;
+    }
+    for (var i: u32 = 0; i < count; i++) {
+        var offset = convert(usize, i) * PacketBytes;
+        var packet: Packet = default;
+        if !decode_packet(&wire[offset], length - offset, &packet)
+            || !same_packet(packet, packet_for(i)) { return false; }
+    }
+    print(hash);
+    return storage[0] == 90 && storage[length + 1] == 90;
+}
+
+if !check_bounds() || !check_batch(0) || !check_batch(1) || !check_batch(17)
+    || !check_batch(1025) || !check_batch(65537) { trap("Packet codec check failed", 1); }
