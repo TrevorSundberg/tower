@@ -844,7 +844,7 @@ test('frozen WebGPU modules survive ZIP Open and both workers recompile stale or
   const reference = await readFile(new URL('../fixtures/perspective/perspective.rgba',import.meta.url));
   const canvas = page.locator('#graphics-canvas');
   async function run(label, expected) {
-    await page.evaluate(() => { window.shaderCompiles = {}; window.shaderCalls = {}; });
+    await page.evaluate(() => { window.shaderCompiles = {}; window.shaderCalls = {}; window.presentedAdapter = null; });
     await page.locator('#execute').click();
     await checkPresentedDevice(canvas);
     await expect.poll(async () => (await captureFrame(canvas)).data.equals(reference),{timeout:45000}).toBe(true);
@@ -871,32 +871,39 @@ test('frozen WebGPU modules survive ZIP Open and both workers recompile stale or
   await page.locator('#build-targets summary').click();
   await open(stock, 'Frozen ZIP');
   await run('zip', {graphics:0});
-  const forged = structuredClone(stock);
-  const module = forged.shaderPackage.modules[0];
-  module.wgsl = 'archived text must never reach WebGPU';
-  module.sha256 = createHash('sha256').update(module.wgsl).digest('hex');
-  await open(forged, 'Forged ZIP');
-  await run('forged', {graphics:1});
-  const otherApi = structuredClone(stock);
-  otherApi.shaderPackage.target.graphicsApi = 'vulkan';
-  await open(otherApi, 'Different API');
-  await page.locator('#execute').click();
-  await expect(page.locator('#project-output')).toContainText('Graphics imports require the browser WebGPU WGSL target');
-  const receiptRoute = '**/shader-receipts.json';
-  await page.context().route(receiptRoute, route => route.fulfill({contentType:'application/json', body:'{}'}));
-  await open(stock, 'Damaged receipt');
-  await run('receiptMismatch', {graphics:2});
-  await page.context().unroute(receiptRoute);
-  await page.locator('#build-targets summary').click();
-  for (const id of ['interpreter','fast','wasm']) await page.locator('#target-' + id).check();
-  await page.locator('#build-targets summary').click();
-  const edited = structuredClone(stock);
-  edited.builtins['library/graphics/gpu'] += '\n// Edited project library.\n';
-  await open(edited, 'Edited import');
-  await run('importEdit', {interpreter:2, fast:2, llvm:2});
-  delete stock.shaderPackage.modules;
-  await open(stock, 'Missing package');
-  await run('missing', {interpreter:2, fast:2, llvm:2});
+  // Both viewports present the reopened ZIP. Archive invalidation depends on
+  // the worker transport, so exercise each set of invalid inputs once.
+  if (info.project.use.isMobile) {
+    const forged = structuredClone(stock);
+    const module = forged.shaderPackage.modules[0];
+    module.wgsl = 'archived text must never reach WebGPU';
+    module.sha256 = createHash('sha256').update(module.wgsl).digest('hex');
+    await open(forged, 'Forged ZIP');
+    await run('forged', {graphics:1});
+    const otherApi = structuredClone(stock);
+    otherApi.shaderPackage.target.graphicsApi = 'vulkan';
+    await open(otherApi, 'Different API');
+    await page.locator('#execute').click();
+    const output = page.locator('#project-output');
+    await expect(output).toContainText('Graphics imports require the browser WebGPU WGSL target');
+    receipts.wrongApi = await output.innerText();
+    const receiptRoute = '**/shader-receipts.json';
+    await page.context().route(receiptRoute, route => route.fulfill({contentType:'application/json', body:'{}'}));
+    await open(stock, 'Damaged receipt');
+    await run('receiptMismatch', {graphics:2});
+    await page.context().unroute(receiptRoute);
+  } else {
+    await page.locator('#build-targets summary').click();
+    for (const id of ['interpreter','fast','wasm']) await page.locator('#target-' + id).check();
+    await page.locator('#build-targets summary').click();
+    const edited = structuredClone(stock);
+    edited.builtins['library/graphics/gpu'] += '\n// Edited project library.\n';
+    await open(edited, 'Edited import');
+    await run('importEdit', {interpreter:2, fast:2, llvm:2});
+    delete stock.shaderPackage.modules;
+    await open(stock, 'Missing package');
+    await run('missing', {interpreter:2, fast:2, llvm:2});
+  }
   await info.attach('frozen-shader-paths.json', {body:JSON.stringify(receipts), contentType:'application/json'});
 });
 
