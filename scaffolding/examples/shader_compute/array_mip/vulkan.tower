@@ -2,10 +2,6 @@ import tower;
 import fixture;
 import vulkan_level;
 import library.graphics.vulkan.gpu_commands as vulkan;
-import reduce as kernel;
-import library.target_artifact;
-import library.graphics.word_grid;
-import library.graphics.shader_code;
 import library.graphics.vulkan.readback_clear;
 import library.graphics.vulkan.synchronization2_abi;
 import library.graphics.vulkan.counted_abi;
@@ -19,21 +15,12 @@ import library.graphics.vulkan.readback_mapping;
 import library.graphics.vulkan.readback_oracle;
 import library.graphics.vulkan.bound_buffer;
 import library.graphics.vulkan.primary_command;
-import library.graphics.vulkan.shader_module;
 import examples.shader_package.grading.sample_device;
 
-extern fn reduce_bytes(size: usize*): u8*;
+import vulkan_reduction;
 
-[compute_workgroup(TiledWordEdge, TiledWordEdge, 1)]
-[target_artifact(TargetArtifactKind.WordComputeShader, reduce_bytes)]
-fn selected_reduce(): decltype(kernel.reduce) { return kernel.reduce; }
-
-var General: u32 = 1;
 var ArrayView: u32 = 5;
-var StorageDescriptor: u32 = 3;
 var StorageUsage: u32 = 8;
-var SrcSlot: u32 = 740;
-var DstSlot: u32 = 21;
 
 fn image_barrier(cmd: VkCommandBufferHandle*, image: ReadbackImage*, old_layout: u32, new_layout: u32,
     from_stage: u32, from_access: u32, to_stage: u32, to_access: u32): void {
@@ -67,21 +54,7 @@ fn execute(ctx: ReadbackDevice*, c: MipCase): bool {
         }
     }
     var p: CountedPipelines = default; defer counted_destroy_pipelines(device, &p);
-    var bindings: VkDescriptorSetLayoutBinding[2] = {
-        {binding: SrcSlot, descriptorType: SampledImage, descriptorCount: 1, stageFlags: VkComputeShader, ..default},
-        {binding: DstSlot, descriptorType: StorageDescriptor, descriptorCount: 1, stageFlags: VkComputeShader, ..default}};
-    if !counted_set_layout(device, &p, 0, &bindings[0], 2, false) { return false; }
-    var module: VkShaderModuleHandle* = null;
-    var code: VulkanSpirvCode = default;
-    code.data = reduce_bytes(&code.size);
-    if code.size % sizeof(u32) != 0 { return vk_failure("partial SPIR-V word"); }
-    var created = vk_create_shader_module(device, bits(u32*, code.data), code.size / sizeof(u32), &module);
-    if !created.called { return vk_failure("invalid resident SPIR-V"); }
-    if !vk_ok("create resident compute module", created.result) { return false; }
-    defer vkDestroyShaderModule(device, module, null);
-    var pi: VkComputePipelineCreateInfo = {sType: VkComputePipelineTag, layout: p.layout,
-        stage: {sType: VkShaderStageTag, stage: VkComputeShader, module: module, pName: "main", ..default}, ..default};
-    if !vk_ok("compute pipeline", vkCreateComputePipelines(device, null, 1, &pi, null, &p.compute)) { return false; }
+    if !prepare_reduction(device, &p) { return false; }
     var primary: PrimaryCommand = default;
     if !vk_acquire_primary(device, ctx.family, 0, {create: "pool", allocate: "command"}, &primary) { return false; }
     defer vk_release_primary(&primary);
@@ -101,17 +74,8 @@ fn execute(ctx: ReadbackDevice*, c: MipCase): bool {
     vkCmdCopyBufferToImage(cmd, stage.handle, image.image, VkTransferDstOptimal, c.levels, &regions[0]);
     image_barrier(cmd, &image, VkTransferDstOptimal, General, VkStageTransfer, VkTransferWrite, VkStageCompute, ShaderRead | VkShaderWrite);
     for (var i: u32 = 1; i < c.levels; i++) {
-        var counts: VkDescriptorPoolSize[2] = {{descriptorType: SampledImage, descriptorCount: 1}, {descriptorType: StorageDescriptor, descriptorCount: 1}};
         var set: VkDescriptorSetHandle*;
-        if !counted_allocate_typed_set(device, p.bindings, &counts[0], 2, &pools[i], &set) { return false; }
-        var infos: VkDescriptorImageInfo[2] = {{imageView: views[i-1], imageLayout: General, ..default},
-            {imageView: views[i], imageLayout: General, ..default}};
-        var writes: VkWriteDescriptorSet[2];
-        for (var k: usize = 0; k < 2; k++) {
-            writes[k] = {sType: VkWriteDescriptorTag, dstSet: set, dstBinding: bindings[k].binding, descriptorCount: 1,
-                descriptorType: bindings[k].descriptorType, pImageInfo: &infos[k], ..default};
-        }
-        vkUpdateDescriptorSets(device, 2, &writes[0], 0, null);
+        if !bind_reduction(device, &p, views[i-1], views[i], &pools[i], &set) { return false; }
         record_level(vulkan.vk_gpu_compute_pass(cmd), p.compute, p.layout, set, c.width >> i, c.height >> i, Layers);
         image_barrier(cmd, &image, General, General, VkStageCompute, VkShaderWrite, VkStageCompute, ShaderRead | VkShaderWrite);
     }

@@ -8,7 +8,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 sources=$(realpath "$here/../../..")
 src=$out/source
 mkdir "$src" "$out/build"
-cp "$here"/{fixture,oracle,reduce,vulkan,vulkan_level}.tower "$src/"
+cp "$here"/{fixture,oracle,reduce,vulkan,vulkan_level,vulkan_reduction}.tower "$src/"
 make_app=(make -C "$out/build" -f "$here/Makefile" "example=$src/" "sources=$sources")
 export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation VK_LAYER_VALIDATE_SYNC=1
 export VK_LAYER_ENABLES=${VK_LAYER_ENABLES:+$VK_LAYER_ENABLES,}VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT

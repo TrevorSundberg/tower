@@ -1,0 +1,163 @@
+import tower;
+import .temporal_halo.fixture as scene;
+import .temporal_halo.scene_planes.vulkan_scene;
+import .array_mip.fixture as mip;
+import .array_mip.vulkan_reduction;
+import .array_mip.vulkan_level;
+import library.graphics.vulkan.gpu_commands as vulkan;
+import library.graphics.vulkan.readback_clear;
+import library.graphics.vulkan.synchronization2_abi;
+import library.graphics.vulkan.counted_abi;
+import library.graphics.vulkan.counted_pipeline;
+import library.graphics.vulkan.counted_record;
+import library.graphics.vulkan.counted_device;
+import library.graphics.vulkan.readback_device;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.readback_image;
+import library.graphics.vulkan.readback_mapping;
+import library.graphics.vulkan.readback_oracle;
+import library.graphics.vulkan.bound_buffer;
+import library.graphics.vulkan.primary_command;
+import examples.shader_package.grading.sample_device;
+
+var Levels: u32 = 2;
+var RowPitch: u32 = 256;
+var Prefix: u32 = 256;
+var Suffix: u32 = 32;
+var GuardBytes: u32 = 2779096485; // 0xa5 in every byte.
+var ArrayView: u32 = 5;
+var PlaneView: u32 = 1;
+var StorageUsage: u32 = 8;
+
+extern fn vkCmdFillBuffer(command: VkCommandBufferHandle*, buffer: VkBufferHandle*, offset: u64, size: u64, data: u32): void;
+
+fn barrier(cmd: VkCommandBufferHandle*, image: VkImageHandle*, range: VkImageSubresourceRange,
+    old_layout: u32, new_layout: u32, src_stage: u32, src_access: u32, dst_stage: u32, dst_access: u32): void {
+    var dependency: VkImageMemoryBarrier = {sType: VkImageBarrierTag, image: image, subresourceRange: range,
+        srcQueueFamilyIndex: VkNoFamily, dstQueueFamilyIndex: VkNoFamily, oldLayout: old_layout, newLayout: new_layout,
+        srcAccessMask: src_access, dstAccessMask: dst_access, ..default};
+    vkCmdPipelineBarrier(cmd, src_stage, dst_stage, 0, 0, null, 0, null, 1, &dependency);
+}
+
+fn create_view(device: VkDeviceHandle*, image: VkImageHandle*, kind: u32, level: u32, layer: u32,
+    layers: u32, view: VkImageViewHandle**): bool {
+    var info: VkImageViewCreateInfo = {sType: VkImageViewCreateTag, image: image, viewType: kind, format: Rgba32F,
+        subresourceRange: {aspectMask: VkColorAspect, baseMipLevel: level, levelCount: 1,
+            baseArrayLayer: layer, layerCount: layers}, ..default};
+    return vk_ok("create subresource view", vkCreateImageView(device, &info, null, view));
+}
+
+fn record_chain(cmd: VkCommandBufferHandle*, image: VkImageHandle*, producer: ScenePipeline*, planes: VkDescriptorSetHandle*,
+    reduction: CountedPipelines*, levels: VkDescriptorSetHandle*, omit: bool): void {
+    var pass = vulkan.vk_gpu_compute_pass(cmd);
+    if !omit {
+        record_scene(pass, producer, planes, scene.Width, scene.Height);
+        barrier(cmd, image, {aspectMask: VkColorAspect, baseArrayLayer: scene.ResultLayer, layerCount: 1, levelCount: 1, ..default},
+            General, General, VkStageCompute, VkShaderWrite, VkStageCompute, ShaderRead);
+    }
+    record_level(pass, reduction.compute, reduction.layout, levels, scene.Width / 2, scene.Height / 2, mip.Layers);
+}
+
+fn execute(ctx: ReadbackDevice*, max_sets: u32): bool {
+    var device = ctx.device;
+    var uploads: VkBufferImageCopy[Levels];
+    var copies: VkBufferImageCopy[Levels];
+    var upload_size: usize = 0;
+    var capture_size: usize = 0;
+    var texel = scene.Channels * convert(u32, sizeof(f32));
+    for (var i: u32 = 0; i < Levels; i++) {
+        var width = scene.Width >> i;
+        var height = scene.Height >> i;
+        uploads[i] = {bufferOffset: convert(u64, upload_size), imageExtent: {width: width, height: height, depth: 1},
+            imageSubresource: {aspectMask: VkColorAspect, mipLevel: i, layerCount: mip.Layers, ..default}, ..default};
+        copies[i] = uploads[i];
+        copies[i].bufferOffset = convert(u64, capture_size + convert(usize, Prefix));
+        copies[i].bufferRowLength = RowPitch / texel;
+        upload_size += convert(usize, width * height * mip.Layers * texel);
+        capture_size += convert(usize, Prefix + RowPitch * height * mip.Layers + Suffix);
+    }
+    var upload: BoundBuffer = default;
+    if !vk_create_bound_buffer(ctx, &upload, convert(u64, upload_size), VkTransferSrcUsage, VkHostVisible | VkHostCoherent,
+        {create: "create upload", bind: "bind upload"}) { return false; }
+    defer vk_release_bound_buffer(device, &upload);
+    if !upload_buffer(device, &upload, "initial.bin", upload_size) { return vk_failure("expected complete two-level upload"); }
+    var result: BoundBuffer = default;
+    if !vk_create_bound_buffer(ctx, &result, convert(u64, capture_size), VkTransferDstUsage, VkHostVisible,
+        {create: "create readback", bind: "bind readback"}) { return false; }
+    defer vk_release_bound_buffer(device, &result);
+    var image: ReadbackImage = default;
+    if !vk_acquire_image_levels(ctx, uploads[0].imageExtent, VkImage2D, ArrayView, Rgba32F,
+        SampledUsage | StorageUsage | VkTransferSrcUsage | VkTransferDstUsage, DeviceLocal, Levels, mip.Layers, &image) { return false; }
+    defer vk_release_readback_image(&image);
+    var planes: SceneViews = default;
+    var views: VkImageViewHandle*[Levels] = default;
+    defer {
+        foreach (var view in &views) { vkDestroyImageView(device, view, null); }
+        vkDestroyImageView(device, planes.output, null);
+        vkDestroyImageView(device, planes.depth, null);
+        vkDestroyImageView(device, planes.color, null);
+    }
+    if !create_view(device, image.image, PlaneView, 0, scene.SourceLayer, 1, &planes.color)
+        || !create_view(device, image.image, PlaneView, 0, scene.DepthLayer, 1, &planes.depth)
+        || !create_view(device, image.image, PlaneView, 0, scene.ResultLayer, 1, &planes.output) { return false; }
+    for (var i: u32 = 0; i < Levels; i++) {
+        if !create_view(device, image.image, ArrayView, i, 0, mip.Layers, &views[i]) { return false; }
+    }
+    var producer: ScenePipeline = default;
+    defer counted_destroy_pipelines(device, &producer.handles);
+    var reduction: CountedPipelines = default;
+    defer counted_destroy_pipelines(device, &reduction);
+    if !prepare_scene(device, max_sets, &producer) || !prepare_reduction(device, &reduction) { return false; }
+    var plane_pool: VkDescriptorPoolHandle* = null;
+    var level_pool: VkDescriptorPoolHandle* = null;
+    defer { vkDestroyDescriptorPool(device, level_pool, null); vkDestroyDescriptorPool(device, plane_pool, null); }
+    var plane_set: VkDescriptorSetHandle*;
+    var level_set: VkDescriptorSetHandle*;
+    if !bind_scene_views(device, &producer, planes, &plane_pool, &plane_set)
+        || !bind_reduction(device, &reduction, views[0], views[1], &level_pool, &level_set) { return false; }
+
+    var primary: PrimaryCommand = default;
+    if !vk_acquire_primary(device, ctx.family, 0, {create: "pool", allocate: "command"}, &primary) { return false; }
+    defer vk_release_primary(&primary);
+    var cmd = primary.command;
+    var begin: VkCommandBufferBeginInfo = {sType: VkCommandBeginTag, ..default};
+    if !vk_ok("begin", vkBeginCommandBuffer(cmd, &begin)) { return false; }
+    barrier(cmd, image.image, image.range, 0, VkTransferDstOptimal, VkStageTop, 0, VkStageTransfer, VkTransferWrite);
+    vkCmdCopyBufferToImage(cmd, upload.handle, image.image, VkTransferDstOptimal, Levels, &uploads[0]);
+    barrier(cmd, image.image, image.range, VkTransferDstOptimal, General, VkStageTransfer, VkTransferWrite,
+        VkStageCompute, ShaderRead | VkShaderWrite);
+    if getenv("SCENE_MIP_DISCARD") != null {
+        var unused: PrimaryCommand = default;
+        if !vk_acquire_primary(device, ctx.family, 0, {create: "discard pool", allocate: "discard primary"}, &unused) { return false; }
+        defer vk_release_primary(&unused);
+        if !vk_ok("begin discarded primary", vkBeginCommandBuffer(unused.command, &begin)) { return false; }
+        record_chain(unused.command, image.image, &producer, plane_set, &reduction, level_set, false);
+        if !vk_ok("end discarded primary", vkEndCommandBuffer(unused.command)) { return false; }
+    } else {
+        record_chain(cmd, image.image, &producer, plane_set, &reduction, level_set, getenv("SCENE_MIP_OMIT") != null);
+    }
+    barrier(cmd, image.image, image.range, General, VkCopyLayout, VkStageTransfer | VkStageCompute,
+        VkTransferWrite | VkShaderWrite, VkStageTransfer, VkTransferRead);
+    vkCmdFillBuffer(cmd, result.handle, 0, convert(u64, capture_size), GuardBytes);
+    counted_buffer_barrier(cmd, result.handle, VkStageTransfer, VkStageTransfer, VkTransferWrite, VkTransferWrite);
+    vkCmdCopyImageToBuffer(cmd, image.image, VkCopyLayout, result.handle, Levels, &copies[0]);
+    counted_buffer_barrier(cmd, result.handle, VkStageTransfer, VkStageHost, VkTransferWrite, VkHostRead);
+    var capture: Capture = {path: "vulkan.bin", size: capture_size};
+    return finish(ctx, cmd) && vk_read_mapped(device, result.memory, result.flags,
+        {map: "map readback", invalidate: "invalidate readback", report_visibility: true}, capture, save);
+}
+
+fn check(): bool {
+    var app: VkApplicationInfo = {pApplicationName: "scene and mip readback", apiVersion: VkApi13, ..default};
+    var info: VkInstanceCreateInfo = {sType: 1, pApplicationInfo: &app, ..default};
+    var instance: VkInstanceHandle*; if !vk_ok("instance", vkCreateInstance(&info, null, &instance)) { return false; }
+    defer vkDestroyInstance(instance, null);
+    var physical: VkPhysicalDeviceHandle*; var props: VkPhysicalDeviceProperties;
+    if !readback_select_physical(instance, 0, &props, &physical) { return false; }
+    var ctx: ReadbackDevice = default;
+    if !readback_create_device(physical, VkComputeQueue, "compute queue required", null, &ctx) { return false; }
+    defer vkDestroyDevice(ctx.device, null);
+    return execute(&ctx, props.limits.maxBoundDescriptorSets);
+}
+
+exit(check() ? 0 : 1);

@@ -1,0 +1,57 @@
+import tower;
+import reduce as kernel;
+import library.target_artifact;
+import library.graphics.word_grid;
+import library.graphics.shader_code;
+import library.graphics.vulkan.readback_clear;
+import library.graphics.vulkan.counted_abi;
+import library.graphics.vulkan.counted_pipeline;
+import library.graphics.vulkan.counted_device;
+import library.graphics.vulkan.readback_device;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.shader_module;
+import examples.shader_package.grading.sample_device;
+
+extern fn reduce_bytes(size: usize*): u8*;
+
+[compute_workgroup(TiledWordEdge, TiledWordEdge, 1)]
+[target_artifact(TargetArtifactKind.WordComputeShader, reduce_bytes)]
+fn selected_reduce(): decltype(kernel.reduce) { return kernel.reduce; }
+
+var General: u32 = 1;
+var StorageDescriptor: u32 = 3;
+var SrcSlot: u32 = 740;
+var DstSlot: u32 = 21;
+
+fn prepare_reduction(device: VkDeviceHandle*, p: CountedPipelines*): bool {
+    var bindings: VkDescriptorSetLayoutBinding[2] = {
+        {binding: SrcSlot, descriptorType: SampledImage, descriptorCount: 1, stageFlags: VkComputeShader, ..default},
+        {binding: DstSlot, descriptorType: StorageDescriptor, descriptorCount: 1, stageFlags: VkComputeShader, ..default}};
+    if !counted_set_layout(device, p, 0, &bindings[0], 2, false) { return false; }
+    var module: VkShaderModuleHandle* = null;
+    var code: VulkanSpirvCode = default;
+    code.data = reduce_bytes(&code.size);
+    if code.size % sizeof(u32) != 0 { return vk_failure("partial SPIR-V word"); }
+    var created = vk_create_shader_module(device, bits(u32*, code.data), code.size / sizeof(u32), &module);
+    if !created.called { return vk_failure("invalid resident SPIR-V"); }
+    if !vk_ok("create resident compute module", created.result) { return false; }
+    defer vkDestroyShaderModule(device, module, null);
+    var pi: VkComputePipelineCreateInfo = {sType: VkComputePipelineTag, layout: p.layout,
+        stage: {sType: VkShaderStageTag, stage: VkComputeShader, module: module, pName: "main", ..default}, ..default};
+    return vk_ok("compute pipeline", vkCreateComputePipelines(device, null, 1, &pi, null, &p.compute));
+}
+
+fn bind_reduction(device: VkDeviceHandle*, p: CountedPipelines*, previous: VkImageViewHandle*, next: VkImageViewHandle*,
+    pool: VkDescriptorPoolHandle**, set: VkDescriptorSetHandle**): bool {
+    var counts: VkDescriptorPoolSize[2] = {{descriptorType: SampledImage, descriptorCount: 1}, {descriptorType: StorageDescriptor, descriptorCount: 1}};
+    if !counted_allocate_typed_set(device, p.bindings, &counts[0], 2, pool, set) { return false; }
+    var infos: VkDescriptorImageInfo[2] = {{imageView: previous, imageLayout: General, ..default},
+        {imageView: next, imageLayout: General, ..default}};
+    var writes: VkWriteDescriptorSet[2];
+    for (var k: usize = 0; k < 2; k++) {
+        writes[k] = {sType: VkWriteDescriptorTag, dstSet: *set, dstBinding: k == 0 ? SrcSlot : DstSlot, descriptorCount: 1,
+            descriptorType: counts[k].descriptorType, pImageInfo: &infos[k], ..default};
+    }
+    vkUpdateDescriptorSets(device, 2, &writes[0], 0, null);
+    return true;
+}

@@ -203841,6 +203841,18 @@ started on the later WebGPU composition at `3c922666`. The Vulkan scene
 recorder at `cc24fe0b` follows both build revisions and still awaits its
 integrated release. [Hosted manifest](https://tower-lang.org/deployment-manifest.json)
 
+### Native Vulkan composition of the scene and first mip
+
+Rendering host 11 assignment `5bf487f1-bf3d-44d8-8e51-72a46412b361`
+started from `ac6ba7d0f239dca602065213aeb9c0cac4ea521c`.
+The accepted scene and mip recorders are `cc24fe0b` and `c29b775b`.
+The WebGPU evidence at `3c922666` hashes to
+`6053146a4bcbd4312cf28d381101457068a49e2fb040ab36a23ad345f0d20f5f`.
+Its member checks passed. The proposed caller owns a two-level image,
+overlapping views, one upload, both dispatches, their memory dependency
+and one fenced readback. Compare both guarded mappings to the retained
+physical WebGPU bytes and independently computed Tower oracle.
+
 ### Repeated binding of the two scene planes on host 12
 
 Rendering assignment `eac39c53-a9e9-47d7-be63-c46d16d99aef` started on
