@@ -210849,3 +210849,22 @@ batches, which limits small performance comparisons. Separate default-tier
 probes showed dynamic PGO Tier1-OSR in both managed loops. The change
 adds evidence only and leaves compiler and fixture behavior unchanged.
 See the [commands, CSVs and hashes](../scaffolding/benchmarks/intgine/standalone/evidence/e01f1ef7_wsl/README.md).
+
+The Intgine comparison index now links the same-program spring correction
+and the revised forward timings. The medians reproduced from the final
+11 default-tier samples were 17,748,528 ns for C# and 6,360,038 ns for
+Tower. Graph's one-body late correction took 5,024,251 ns and Fast took
+4,547,442 ns in individual samples. These refer to different workloads
+and measurement intervals. This documentation update introduces no
+runtime or memory change.
+
+Jenkins #362 and #363 passed the new standalone native checks. The
+`__table_base` failure continued through #366. Build #367 at
+`2095ed183b0200cf79f06317d281b8d0c73f0313` passed bootstrap comparison
+and reached site packaging. That gate measured 4,218,175 bytes across
+25 first-edit objects, 23,871 bytes over the 4 MiB budget. The live
+receipt still identified `83438234bb7a3776a1fc6d4345eea2ab684fda67`.
+The compiler failures and the nine-body temporal recording limit are
+recorded here for the owning compiler manager. Direct delivery to the
+President through the project peer endpoint returned HTTP 403 because
+the two manager registrations are unlinked.

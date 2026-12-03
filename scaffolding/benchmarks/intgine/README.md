@@ -13,6 +13,30 @@ the pinned Editor, package lock, Windows checksums and native samples.
 Other reference fixtures cover the [packet codec](packet_codec/README.md)
 and [prefab hierarchy](prefab/README.md).
 
+## Standalone results
+
+On a Core Ultra 9 285K, 16,385 bodies over 128 serial spring ticks took
+**6.360 ms through the Tower native ABI and 17.749 ms in optimized C#**.
+These are the medians of the last 11 paired samples with default .NET 8
+tiering on one WSL guest CPU. Each implementation produced the same state
+bytes. C# used exact signed integer division for the two constant spring
+coefficients. With tiering disabled, the paired medians were 6.181 ms and
+29.027 ms. The [forward comparison](standalone/evidence/e01f1ef7_wsl/README.md)
+includes the general Int128 reference, repeat runs and memory counters.
+
+On the **same Q32.32 spring program**, changing the third tick of a one-body
+trace changed nine stdout bytes across three writes. In one sample, Graph
+repaired it in 5.02 ms and Fast in 4.55 ms. The engines dispatched 4,288
+and 4,281 guest operations, respectively. Identical input dispatched zero.
+Both recorded eight bodies for one full-output tick and failed at nine.
+Both rejected tick insertion and deletion at the EOF branch. A 17-body
+initial tick failed before the independent ring could be tested.
+The [spring correction and Windows DLL evidence](standalone/evidence/48cd94a1_windows_temporal/README.md)
+gives the commands, memory use, source locations and write identities.
+
+These are public, reproducible workloads. Comparing private Intgine's original
+stress and rewind tests requires its pinned source and input recordings.
+
 ## Public workload sources
 
 The comparison uses revision
