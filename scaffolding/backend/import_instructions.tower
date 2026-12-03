@@ -234,6 +234,12 @@ fn bi_float_binary_call(c: BackendImport*, descriptor: void*, left: void*, right
         }
         return bi_float_operation(c, op, left, right, scalar);
     }
+    // bi_value materializes undefined scalars as zero. For a descriptor that
+    // would silently turn a missing operation into floating-point addition.
+    if LLVMIsUndef(descriptor) != 0 || LLVMIsPoison(descriptor) != 0 {
+        backend_fail(c.backend, "Undefined floating operation descriptor");
+        return null;
+    }
 
     // LLVM may merge helper calls across control flow. Read its SSA selector
     // once and execute just the selected typed operation at the merged call.

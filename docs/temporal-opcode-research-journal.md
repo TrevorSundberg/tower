@@ -205029,6 +205029,20 @@ launch. The LLVM function bounds pass on the backend unit also completed
 both runs. It inserted three traps in that unit, zero in the new dispatcher.
 Tower source-level UBSan is unavailable in this build.
 
+The checked publisher rebased the first fix onto 0b37fe27, rebuilt it and
+confirmed main at `e779a44d8a766b85b3d9481df1b7c83ceadfbb5b`.
+Review of malformed LLVM inputs found that the generic value reader chooses
+zero for undef and poison. At the helper call an undefined descriptor would
+therefore select add. The follow-up rejects those two literal descriptors
+before value import. The Tower probes in the packet called the importer
+with i32 operations 4 and 14, a 64-bit selector, undef and poison. Each
+returned the expected diagnostic and source offset. Repeated optimized Fast
+on the original raw byte with the guard took median 0.14 s wall and
+0.13/0.01 s user/system, maximum 90,260 KiB. The five production and ASan
+CTest selections passed again, along with the three ASan four-worker checks.
+Both LLVM bounds and non-PIE TSan completed at one and four workers. Four
+non-PIE attempts failed at runtime startup across the two worker counts.
+
 Win32 source `c6f1a626` measured its 10 MHz, 60 Hz phase accumulating 20 excess ticks per second because the period was rounded once and then multiplied. The shared `library.frame_clock` now computes each deadline from the origin and inverts that mapping to skip missed frames. Its rational cycle supports rates such as 60000/1001. Overflow and rates finer than the supplied clock return false and preserve the output. `frame_run` uses the same functions for the requested cap and monitor-rate fallback, and honors the compositor anchor when available. The fixture independently checks each callback against its actual elapsed QPC time.
 
 The Linux bootstrap passed all three `scaffolding/tests/frame_clock.tower` tests. At 10 MHz the first three 60 Hz deadlines are 166667, 333334, 500000 ticks. After 5,184,000 frames the deadline was exactly 864,000,000,000 ticks. A separate 180-deadline replay passed Graph and Fast. The documented Windows object command compiled the integrated pump and fixture as AMD64 COFF. Its hash in this workspace was `5d840a729b4e752f9a5b8208029f89a98d8659a36e54109de32d7ab886a86c2e`. Physical wake lateness, actual idle CPU and completed device output on the revised pump belong to Windows follow-up `f53b4c10-b533-4adf-a0b7-83cdd88db639`; the preceding measurements remain attributed to the earlier implementation.
