@@ -3,7 +3,7 @@ import {getCompiler, loadCompilerWithBuiltins, useCompiler} from './compiler-run
 import {fetchBytes, sha256} from './fetch-bytes.mjs';
 import {compilerResources, compileUnits, linkCompiler} from './compiler-build.mjs';
 import {compilerUnitMessages, loadUnitCompiler, objectHost} from './compiler-unit.mjs';
-import {receiptIndex, shippedObjectKey, downloadSparedObjects, maxObjectBytes} from './compiler-object-download.mjs';
+import {receiptIndex, shippedObjectKey, downloadSparedObjects, objectsFitTransferBudget} from './compiler-object-download.mjs';
 // A single transferred object set. The page owns it only between Builds.
 const maxObjectCount = 64;
 const maxReceiptBytes = 32 * 1024 * 1024;
@@ -191,7 +191,7 @@ self.onmessage = async ({data}) => {
           else receiptBytes += receipt.raw?.byteLength ?? 0;
         }
       }
-      if (objects.reduce((sum,bytes) => sum+bytes.buffer.byteLength,0) <= maxObjectBytes) {
+      if (objectsFitTransferBudget(objects, producing)) {
         if (producing) {
           const published = {key:shippedKey,objects,receipts};
           postMessage({id,published,hashes:result.hashes}, compilerObjectTransfers(published));
@@ -202,7 +202,7 @@ self.onmessage = async ({data}) => {
           retained.addedRootIndex = addedRootIndex;
           retained.verificationKey = result.verification.key;
         }
-      } else if (producing) throw new Error('Shipped object size exceeds package contract');
+      }
     }
     postMessage({id,...result,stats,retained},compilerObjectTransfers(retained));
   } catch (error) {

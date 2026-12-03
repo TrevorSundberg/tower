@@ -197788,6 +197788,30 @@ The assignment publisher rebased the size fix over Rendering's checked compute f
 
 The host-9 bundle head `abd4d72069a1b1f51c72c9960b8e037060cb09e3` contains the reviewed cache implementation `5bcb6e67f36622925f959f281960863eb28f3987` and its subsequent historical failure record. On the size-fix revision plus that implementation, the old producer, uncached new producer and warm cached producer matched all twelve package digests. Both ordinary full-site builds matched the deployment manifest byte for byte (`8e11f0495aa2298d779bfa87fca6eae513ab0f0fc72d3664184ac9cd50d35302`), including first-edit index `debfaec4ffa27be75253b558bb9293979b6ede666c5bdbea2952e62871f246f7` and recipe `4e63180cf1e0281036a922fa024998a633ba3db54afbf7efa03cc27b675aa2ff`. All 63 input LLVM archives matched the host-9 inventory. One warm matched packager run per arm on CPU 2 took 6.78 / 6.78 / 1.93 s wall, 6.71 / 6.72 / 1.88 s CPU and 319,984 / 319,992 / 318,912 KiB peak RSS for original / uncached / cached. The runs use the checked-in compiler, release scripts and SDK 34. The worker's separate cache failure, concurrency and native sanitizer evidence remains attributable to its tested executable. Local site hashes identify qualification. The public Jenkins archive requires its own successful matching build and receipt.
 
+#### Byte counts in the first-edit collector refusal
+
+Distributed compiler manager assignment `d16e579e-dbd5-46ae-8ac9-0542bb6d0189`, Linux host 11, diagnostic source base `93fc665e05e267edc634b3c665a102f4d8ca0afc`. Jenkins #277 at `2ced3c61` stopped during `collectFirstEdit`. The producer summed each typed array's `buffer.byteLength`, the size transferred to the page, then discarded the sum on refusal. Its catch handler sends `error.message` to the page. The collector rejects with `new Error(data.error)`, so the ordinary build console already carries the complete producer message.
+
+The worker now uses the same sum for the inclusive 4 MiB guard, the reported byte count and the subtraction on refusal. It counts the actual object array. Oversized optional retained sets still fall through to the build result. The download checks, receipt layout and compiler inputs keep their existing behavior.
+
+Host 11 verified both required JSON members and input archive SHA-256 `dc148458d7dabfc7ed7ba093b83b535baa9640b4e351465b71c2104600502174`. The retained per-object rows sum to 4,199,611 bytes at `2ced3c61` and 4,206,318 at `1e7e0745`, with 25 objects in each. The three deltas (2,089 + 2,309 + 2,309) account for the 6,707-byte difference. For the refusal replay, restore the packet's 211-file `3cb178ce` site against Pages `9cdf1b71`, then replace the six existing recipe files changed through `1e7e074573ea00f3e8b79225ed1130c5775849a7` with their Git bytes. The resulting recipe hashes to `8ede28bc00d62b41c74f432312874c16e511f60527f3afea704399714775ce53`. Both runs used packaged LLVM gzip `d89a241b28796084d0c6fe772327fd417f42799ea0f95276087fadd5cf95292e`. An initial launch lacked Chromium's shared libraries. Using the host's existing SDK resolved that. Substituting the shader emitter alone failed earlier on the missing `second_image` field. The complete recipe includes its library types.
+
+The unchanged collector ran from the repository root on an x86-64 Xeon E5-2676 v3 with Node 24.22.3, Playwright's Chromium headless shell 1255 and its ordinary four-worker request. With `CHROME` set to that executable and `LD_LIBRARY_PATH` to the SDK libraries, the command was
+
+```sh
+node --input-type=module -e 'import {collectFirstEdit} from "./playground/scripts/package-first-edit.mjs"; await collectFirstEdit()'
+```
+
+With the original worker, the command exited 1 with the bare phrase. With the candidate, it exited 1 and produced no first-edit directory. Its stderr included the following line at `worker.onmessage` in `collectFirstEdit`.
+
+```text
+page.evaluate: Error: Shipped object size exceeds package contract: objects=25, bytes=4206318, limit=4194304, excess=12014
+```
+
+The same candidate and command with the original `3cb178ce` recipe exited 0 at 4,180,275 bytes. All 25 index rows, including observed reads and object digests, matched the frozen index. Each written object passed its SHA-256 check. The host stamp in the index key identifies the rebuilt worker.
+
+`node --test playground/tests/compiler_object_budget.test.mjs` exercised both publication and optional retention one byte below, exactly at and one byte above the limit. A one-byte view into a larger buffer distinguishes backing capacity from view length. The checks cover the JavaScript worker transport. Compiler code and native sanitizer targets are outside this change. The assignment requested a functional replay without a timing matrix. Successful release packaging belongs to the separate object-size assignment.
+
 ### FragmentColor output helper calls in the HDR fragment
 
 Rendering assignment 93703454-dd04-52df-9f22-846c7ba0ac28 follows Draw receipt

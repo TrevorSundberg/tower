@@ -7,6 +7,15 @@ export const maxObjectBytes = 4 * 1024 * 1024;
 export const maxReadSize = 64 * 1024;
 const digest = /^[0-9a-f]{64}$/;
 
+export function objectsFitTransferBudget(objects, producing) {
+  // Transferring a typed array transfers its entire backing buffer.
+  const total = objects.reduce((sum, bytes) => sum + bytes.buffer.byteLength, 0);
+  if (total <= maxObjectBytes) return true;
+  if (producing) throw new Error('Shipped object size exceeds package contract: ' +
+    `objects=${objects.length}, bytes=${total}, limit=${maxObjectBytes}, excess=${total - maxObjectBytes}`);
+  return false;
+}
+
 export async function shippedObjectKey(host, generator, recipeBytes) {
   return sha256(new TextEncoder().encode(JSON.stringify([
     'tower-first-edit-v1', host, generator, 'wasm32-unknown-unknown', 3, await sha256(recipeBytes),
