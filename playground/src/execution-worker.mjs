@@ -126,8 +126,9 @@ async function receive(event) {
       tower.mountFiles(drive);
       handle = testMode ? tower.compileTests({pointerBytes, suffix:testSuffix}) : tower.compile(files?.[0]?.text ?? source,{pointerBytes});
       const graphics = !testMode && tower.dependencies().some(path => path.endsWith('/library/graphics/gpu.tower'));
+      const stageArtifacts = graphics && tower.dependencies().some(path => path.endsWith('/library/graphics/stage_artifact.tower'));
       if (graphics) {
-        const root = graphicsEntry(drive, entry);
+        const root = graphicsEntry(drive, entry, stageArtifacts);
         tower.destroyExecution(handle); handle = undefined;
         tower.configureModules({entry:root.path});
         handle = tower.compile(root.text, {pointerBytes});
@@ -139,7 +140,13 @@ async function receive(event) {
       if (!testMode) {
         at = performance.now();
         if (!comments) tower.stripComments(handle);
-        formatted = tower.foundation(handle,!!temporal);
+        formatted = stageArtifacts ? tower.webgpuFoundation(handle) : tower.foundation(handle,!!temporal);
+        if (stageArtifacts && backend === 'interpreter') {
+          tower.destroyExecution(handle); handle = undefined;
+          ({tower} = await getCanonicalTower());
+          handle = tower.compile(formatted.source,{pointerBytes});
+          traceStages = [formatted];
+        }
         formatted.graphics = graphics;
         if (streamKey !== undefined && !graphics) {
           formatted.stream = tower.exports.tw_exec_stream_foundation
@@ -261,7 +268,7 @@ async function receive(event) {
         const now = performance.now();
         if (result.status !== 'executing' || now - lastUpdate >= 50) {
           timings.execute = now - execution;
-          const located=backend==='fast' || recording?originalDiagnostic(result,formatted.spans,formatted.sourceMap):result;
+          const located=backend==='fast' || recording || traceStages?originalDiagnostic(result,formatted.spans,formatted.sourceMap):result;
           const graphicsFrame = result.status !== 'executing' ? await finishGraphics(result) : undefined;
           const trace = tracing && result.status === 'done' ? tower.sourceTrace(handle) : undefined;
           if (trace && traceStages) projectExecutionTrace(trace,traceStages);
@@ -350,7 +357,7 @@ async function receive(event) {
   } catch (error) {
     try { await closeCompute(); await finishGraphics(); }
     catch (cleanup) { send({error:error.message + '\n' + cleanup.message,timings}); return; }
-    if (liveComputeProject(event.data.shaderPackage) && error.errorFile) send({result:{status:'error',error:error.message,errorFile:error.errorFile,errorOffset:error.errorOffset,output:''},timings});
+    if (error.errorFile) send({result:{status:'error',error:error.message,errorFile:error.errorFile,errorOffset:error.errorOffset,output:''},timings});
     else send({error:error.message,timings});
   } finally {
     if (temporal) programRecording?.discard();

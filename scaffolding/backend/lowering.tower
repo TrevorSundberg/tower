@@ -798,9 +798,21 @@ fn backend_statement(b: Backend*, entity: void*): void {
     }
     `match` = n.kind == KDeclare;
     if `match` {
-        if n.value != null {
-            backend_assign(b, entity, n.value);
+        var bytes = backend_find(&b.static_bytes, entity);
+        if bytes != null {
+            var span = backend_address(b, entity);
+            var header = sem_get(sem_get(n.type.record).items.data[2]);
+            var prefix = semantic_size(&header.type);
+            LLVMBuildStore(b.builder, backend_gep(b, bytes, backend_size_value(b, prefix)), span);
+            LLVMBuildMemMove(b.builder, backend_gep(b, span, backend_size_value(b, header.byte_offset)), 1,
+                bytes, 1, backend_size_value(b, prefix));
+            var fields = &sem_get(n.type.record).items;
+            var length = LLVMGetArrayLength2(LLVMGlobalGetValueType(bytes));
+            LLVMBuildStore(b.builder, LLVMConstInt(b.size_type, length - convert(u64, prefix), 0),
+                backend_gep(b, span, backend_size_value(b, sem_get(fields.data[1]).byte_offset)));
+            return;
         }
+        if n.value != null { backend_assign(b, entity, n.value); }
         return;
     }
     `match` = n.kind == KAssign;

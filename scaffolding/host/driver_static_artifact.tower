@@ -13,9 +13,11 @@ import .compiler.interpreter_context_types;
 import .compiler.foundation_types;
 import .compiler.foundation_tags;
 import .backend.spirv_compute;
+import .backend.graphics_requests;
 import .backend.wgsl;
 import .backend.codegen_types;
 import .library.bytes_types;
+import .library.vector;
 import .library.bytes_interface;
 import .library.graphics.shader_package;
 import .library.graphics.compute_parameters;
@@ -33,11 +35,7 @@ fn driver_install_shader(backend: void*, accessor: void*, code: ByteBuffer*, sta
     defer bytes_dispose(&package);
     if packaged {
         var header: u8[GraphicsHeaderBytes];
-        header[0] = GraphicsHeaderVersion;
-        header[1] = convert(u8, stage);
-        header[2] = convert(u8, browser ? ShaderArtifact.BrowserWgsl : ShaderArtifact.VulkanSpirv);
-        header[3] = graphics.flat_rgb ? 1 : 0;
-        for (var i: usize = 4; i < GraphicsHeaderBytes; i++) { header[i] = convert(u8, graphics.location >> convert(u32, (i - 4) * 8)); }
+        graphics_package_header(&header[0], stage, graphics, browser);
         if !bytes_append(&package, &header[0], sizeof(decltype(header))) || !bytes_append(&package, code.data, code.length) { return false; }
         code = &package;
     }
@@ -48,11 +46,14 @@ fn driver_install_shader(backend: void*, accessor: void*, code: ByteBuffer*, sta
 fn driver_shader_artifact(request: DriverRequest*, program: SemanticProgram*, selector: void*, entry: void*, accessor_binding: void*,
     stage: WordShaderStage, indexed: IndexedWordStorage*, packaged: bool, tools: ShaderTools*, backend: void*): u8* {
     var accessor = sem_get(accessor_binding);
-    if !accessor.external || accessor.type.scalar != SU8 || accessor.type.pointers != 1 || accessor.parameters.length != 1 {
+    var span = accessor.kind == KDeclare;
+    if !span && (!accessor.external || accessor.type.scalar != SU8 || accessor.type.pointers != 1 || accessor.parameters.length != 1) {
         return "Target artifact accessor must be extern fn(usize*): u8*";
     }
-    var size = &sem_get(accessor.parameters.data[0]).type;
-    if size.scalar != SUSize || size.pointers != 1 { return "Target artifact accessor requires a usize* length"; }
+    if !span {
+        var size = &sem_get(accessor.parameters.data[0]).type;
+        if size.scalar != SUSize || size.pointers != 1 { return "Target artifact accessor requires a usize* length"; }
+    }
     var options = request.options;
     if request.provider_path.data == null { return "Shader artifact requires a selected provider"; }
     var provider = request.provider_path.data + shader_basename(request.provider_path.data);
@@ -76,7 +77,7 @@ fn driver_shader_artifact(request: DriverRequest*, program: SemanticProgram*, se
     var wgsl: WgslEntry = {name: "main", flip_y: stage == WordShaderStage.Vertex, ..default};
     var parameters: ComputeParameters = default;
     var error = emit_parameter_shader(program, selected, &assembly, stage, browser ? ShaderProfile.WebGPU : ShaderProfile.Vulkan,
-        &offset, browser ? &wgsl : null, local, indexed, &graphics, &parameters, true);
+        &offset, browser ? &wgsl : null, local, indexed, &graphics, &parameters, true, span);
     if error != null {
         if browser {
             var input = &request.text[DriverSourceText];
@@ -88,9 +89,9 @@ fn driver_shader_artifact(request: DriverRequest*, program: SemanticProgram*, se
         driver_error(": ", error);
         return "Cannot lower the requested entry under the requested Vulkan shader profile";
     }
-    if selector == null && parameters.push_bytes == 0 { return "Parameter shader import requires a checked ComputeParameters declaration"; }
+    if selector == null && !span && parameters.push_bytes == 0 { return "Parameter shader import requires a checked ComputeParameters declaration"; }
     if packaged && (graphics.uniform || graphics.image || graphics.storage || graphics.sampled
-        || !(graphics.position_only || graphics.flat_rgb)) {
+        || !(graphics.position_only || graphics.flat_rgb || span && graphics.flat_indices)) {
         return "Linked graphics package requires a resource-free position or flat RGB stage";
     }
     if !packaged && stage != WordShaderStage.Compute && (!graphics.position_only || graphics.image || graphics.storage || graphics.sampled) {
@@ -252,6 +253,20 @@ fn driver_static_artifacts(request: DriverRequest*, program: SemanticProgram*, b
     foreach (var binding in &program.functions) {
         var f = sem_get(binding);
         if !f.external { continue; }
+        if driver_same(sem_name(f), "tower_graphics_artifact_v1") {
+            var stages: vector(GraphicsRequest) = default;
+            defer vector_dispose(&stages);
+            var error = graphics_requests(program, f, &stages);
+            if error == null {
+                foreach (var &stage in &stages) {
+                    *requested = true;
+                    error = driver_shader_artifact(request, program, null, stage.entry, stage.destination, stage.stage, null, true, &tools, backend);
+                    if error != null { break; }
+                }
+            }
+            if error != null { driver_error(error, ""); return false; }
+            continue;
+        }
         if driver_same(sem_name(f), "tower_parameter_shader_import_v1") {
             var error = driver_parameter_imports(request, program, f, &tools, backend, requested);
             if error != null { driver_error(error, ""); return false; }

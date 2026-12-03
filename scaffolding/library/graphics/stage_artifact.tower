@@ -1,0 +1,34 @@
+import tower;
+import gpu;
+import graphics_shader_input;
+import word_grid;
+
+// The compiler initializes this span from a checked stage declaration. The
+// linked image owns the package and remains live through module creation.
+struct GpuStageArtifact { data: u8*; size: usize; header: u8[GraphicsHeaderBytes]; }
+extern fn tower_graphics_artifact_v1(span: GpuStageArtifact*): void;
+
+fn GraphicsStageRequest(T: type): type {
+    struct Request { protocol: GpuStageArtifact; stage: u32; entry: T; }
+    return Request;
+}
+
+fn gpu_vertex(T: type, entry: T): GraphicsStageRequest(T) {
+    return {protocol: default, stage: convert(u32, WordShaderStage.Vertex), entry: entry};
+}
+fn gpu_fragment(T: type, entry: T): GraphicsStageRequest(T) {
+    return {protocol: default, stage: convert(u32, WordShaderStage.Fragment), entry: entry};
+}
+
+extern fn gpu_graphics_module(frame: GpuFrame*, input: GpuGraphicsShaderInput*): GpuShader*;
+
+fn gpu_shader_artifact(frame: GpuFrame*, product: GpuStageArtifact*): GpuShaderStage {
+    if product == null || product.data == null || product.size == 0 {
+        trap("Missing compiled graphics artifact", 0);
+    }
+    var input = graphics_code_input(&product.header[0], product.data, product.size, 0, convert(WordShaderStage, product.header[1]));
+    if input.data == null { trap("Invalid compiled graphics artifact", 0); }
+    var shader = gpu_graphics_module(frame, &input);
+    if shader == null { trap("Graphics provider rejected the compiled stage", 0); }
+    return {module: shader, entry: input.device_entry};
+}

@@ -1,0 +1,52 @@
+import tower;
+import spirv_compute;
+import .compiler.foundation_tags;
+import .compiler.foundation_types;
+import .compiler.semantic_program_types;
+import .library.graphics.word_grid;
+import .library.graphics.graphics_shader_input;
+import .library.vector;
+
+struct GraphicsRequest { destination: void*; entry: void*; stage: WordShaderStage; }
+
+fn graphics_requests(program: SemanticProgram*, witness: FoundationNode*, results: vector(GraphicsRequest)*): u8* {
+    var invalid = "Invalid graphics artifact protocol";
+    if !shader_scalar(witness, SVoid) || witness.parameters.length != 1 { return invalid; }
+    var span = &sem_get(witness.parameters.data[0]).type;
+    if span.scalar != SStruct || span.pointers != 1 || span.record == null { return invalid; }
+    var fields = &sem_get(span.record).items;
+    if fields.length != 3 || !sem_equal(sem_name(sem_get(fields.data[0])), "data")
+        || !sem_equal(sem_name(sem_get(fields.data[1])), "size") || !sem_equal(sem_name(sem_get(fields.data[2])), "header") { return invalid; }
+    var data = &sem_get(fields.data[0]).type;
+    var size = &sem_get(fields.data[1]).type;
+    if data.scalar != SU8 || data.pointers != 1 || size.scalar != SUSize || size.pointers != 0 { return invalid; }
+    var header = &sem_get(fields.data[2]).type;
+    if header.scalar != SArray || header.pointers != 0 || header.record == null { return invalid; }
+    var array = sem_get(header.record);
+    if array.length != GraphicsHeaderBytes || array.element.scalar != SU8 || array.element.pointers != 0 { return invalid; }
+    foreach (var entity in &sem_get(program.root).items) {
+        var declaration = sem_get(entity);
+        var found = false;
+        foreach (var metadata in &declaration.attributes) {
+            var value = sem_get(metadata);
+            if value.type.record == null { continue; }
+            var fields = &sem_get(value.type.record).items;
+            if fields.length == 0 || sem_get(fields.data[0]).type.record != span.record || sem_get(fields.data[0]).type.pointers != 0 { continue; }
+            if found { return "Duplicate graphics artifact request on the same declaration"; }
+            found = true;
+            if fields.length != 3 || value.items.length != fields.length { return invalid; }
+            if declaration.kind != KDeclare || declaration.type.record != span.record || declaration.type.pointers != 0 || declaration.value != null {
+                return "Graphics artifact requires an uninitialized GpuStageArtifact declaration";
+            }
+            var stage_value = sem_get(sem_get(value.items.data[1]).value);
+            var stage = convert(WordShaderStage, stage_value.bits);
+            if !shader_scalar(stage_value, SU32) || !stage_value.constant || (stage != WordShaderStage.Vertex && stage != WordShaderStage.Fragment) { return invalid; }
+            var entry = sem_get(sem_get(value.items.data[2]).value);
+            if entry.kind != KFunctionReference || entry.binding == null { return "Graphics artifact requires a bound function"; }
+            if !vector_push(results, init(GraphicsRequest){destination: entity, entry: entry.binding, stage: stage}) {
+                return "Cannot retain graphics artifact request";
+            }
+        }
+    }
+    return null;
+}

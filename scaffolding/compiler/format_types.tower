@@ -45,7 +45,12 @@ struct FormatSubstitution {
     next: FormatSubstitution*;
 }
 
+// Target-owned UTF-8 resources borrowed for one Foundation emission.
+struct FormatStageLiteral { declaration: void*; text: u8*; length: usize; header: u8*; header_size: usize; }
+
 struct FormatEngine {
+    stage_literals: FormatStageLiteral*;
+    stage_count: usize;
     result: FormatResult*;
     syntax_kind: void*;
     foundation_kind: void*;

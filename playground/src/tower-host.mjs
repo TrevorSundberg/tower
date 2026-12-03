@@ -351,6 +351,13 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
       if (!ptr) throw new Error(string(exports.tw_last_error()) || 'Cannot instrument this checked program');
       return {...JSON.parse(string(ptr)),sourceMap:sourceMaps.get(handle)};
     },
+    webgpuFoundation(handle) {
+      if (!exports.tw_exec_webgpu_foundation) throw Error('Selected compiler lacks WebGPU stage artifacts');
+      const sourceMap = sourceMaps.get(handle);
+      const result = JSON.parse(string(exports.tw_exec_webgpu_foundation(handle)));
+      if (result.status === 'error') throw Object.assign(Error(result.error), moduleDiagnostic(result, sourceMap));
+      return {...result, sourceMap};
+    },
     foundation(handle, mapped = false) {
       const format = mapped && exports.tw_exec_mapped_foundation || exports.tw_exec_foundation;
       return {...JSON.parse(string(format(handle))),sourceMap:sourceMaps.get(handle)};

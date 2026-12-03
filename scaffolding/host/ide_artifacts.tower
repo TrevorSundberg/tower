@@ -3,6 +3,8 @@ import .library.work_vector;
 import ide_types;
 import .compiler.execution_session;
 import ide_api;
+import ide_graphics;
+import .compiler.component_kinds;
 import ide_state;
 import ide_text;
 import ide_parser;
@@ -253,16 +255,45 @@ export fn tw_exec_stream_foundation(handle: u32): u8* {
     return ide_result(out);
 }
 
-export fn tw_exec_foundation(handle: u32): u8* { return ide_foundation_output(handle, false); }
-export fn tw_exec_mapped_foundation(handle: u32): u8* { return ide_foundation_output(handle, true); }
+export fn tw_exec_foundation(handle: u32): u8* { return ide_foundation_output(handle, false, false); }
+export fn tw_exec_mapped_foundation(handle: u32): u8* { return ide_foundation_output(handle, true, false); }
 
-fn ide_foundation_output(handle: u32, map_execution: bool): u8* {
+export fn tw_exec_webgpu_foundation(handle: u32): u8* { return ide_foundation_output(handle, true, true); }
+
+extern fn format_entity_stages(result: FormatResult*, entity: void*, syntax: void*, foundation: void*, match_kind: void*,
+    stages: FormatStageLiteral*, count: usize): void;
+
+fn ide_foundation_output(handle: u32, map_execution: bool, webgpu: bool): u8* {
     var session = ide_execution(handle);
     if session != null && session.program.resource.error != WorkBudgetError.None {
         return "{\"status\":\"error\",\"error\":\"Compiler resource request failed\"}";
     }
-    var formatted: FormatResult;
-    ide_program_format_mapped(session, &formatted, map_execution);
+    var formatted: FormatResult = default;
+    if webgpu && session != null && session.program.error.length == 0 {
+        var stages: vector(WebGpuStageLiteral) = default;
+        var literals: vector(FormatStageLiteral) = default;
+        defer {
+            foreach (var &stage in &stages) { bytes_dispose(&stage.code); }
+            vector_dispose(&stages); vector_dispose(&literals);
+        }
+        var offset: usize = 0;
+        var error = ide_graphics_literals(&session.program, &stages, &literals, &offset);
+        if error != null {
+            var output = &ide_state().execution;
+            ide_assign(output, "{\"status\":\"error\"");
+            ide_string(output, "error", error); ide_field(output, "errorOffset", offset); ide_text(output, "}");
+            return ide_result(output);
+        }
+        format_storage_begin(&formatted, session.machine.budget);
+        formatted.map_execution = map_execution;
+        var root = session.program.root;
+        format_entity_stages(&formatted, root, compiler_node_type(root, CompilerSyntax), null,
+            compiler_node_type(root, CompilerParserMatch), literals.data, literals.length);
+        if formatted.failed {
+            format_dispose(&formatted);
+            return "{\"status\":\"error\",\"error\":\"Cannot format linked graphics artifacts\"}";
+        }
+    } else { ide_program_format_mapped(session, &formatted, map_execution); }
     var state = ide_state();
     var out = &state.execution;
     ide_assign(out, "{\"source\":");

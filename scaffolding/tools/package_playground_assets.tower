@@ -72,10 +72,13 @@ fn playground_example(json: ByteBuffer*, source: u8*, root: u8*, stem: u8*, titl
 }
 
 struct PlaygroundShaderImport { source: u8*; symbol: u8*; stage: WordShaderStage; }
-struct PlaygroundShaderImports { entries: PlaygroundShaderImport*; count: usize; copy_bytes: bool; live_indexed: bool; }
+struct PlaygroundShaderImports { entries: PlaygroundShaderImport*; count: usize; declared_stages: bool; live_indexed: bool; }
 
 fn playground_shader_imports(json: ByteBuffer*, imports: PlaygroundShaderImports*): bool {
     if imports == null { return true; }
+    if imports.declared_stages {
+        return playground_asset_text(json, ",\"shaderPackage\":{\"profile\":\"webidl-stage-artifacts-v1\"}");
+    }
     if imports.live_indexed {
         return playground_asset_text(json, ",\"shaderPackage\":{\"profile\":\"webidl-live-indexed-compute-v1\"}");
     }
@@ -92,7 +95,7 @@ fn playground_shader_imports(json: ByteBuffer*, imports: PlaygroundShaderImports
             || !host_json_quote(json, item.symbol, strlen(item.symbol)) || !playground_asset_text(json, ",\"stage\":")
             || !host_json_quote(json, stage, strlen(stage)) || !playground_asset_text(json, "}") { return false; }
     }
-    return playground_asset_text(json, imports.copy_bytes ? "],\"importAbi\":\"copy-bytes\"}" : "]}");
+    return playground_asset_text(json, "]}");
 }
 
 fn playground_project(json: ByteBuffer*, source: u8*, folder: u8*, id: u8*, title: u8*,
@@ -123,12 +126,9 @@ fn playground_examples(root: u8*, source: u8*): bool {
     var indirect: u8*[7] = {"main.tower", "draw.shader.json", "../shader_indirect/shaders/count.tower",
         "../shader_indirect/shaders/flat_vertex.tower", "../shader_indirect/shaders/flat_fragment.tower",
         "../shader_indirect/shaders/triangle.tower", "../shader_indirect/shaders/draw_color.tower"};
-    var bound: u8*[5] = {"playground_vertex_color/webgpu.tower", "shader_vertex_color/bound_position.tower",
-        "shader_indirect/shaders/bound_color.tower", "shader_vertex_color/vertex.tower", "shader_indirect/shaders/flat_fragment.tower"};
-    var bound_stages: PlaygroundShaderImport[2] = {
-        {source: bound[1], symbol: "bound_vertex", stage: WordShaderStage.Vertex},
-        {source: bound[2], symbol: "flat_fragment", stage: WordShaderStage.Fragment}};
-    var bound_imports: PlaygroundShaderImports = {entries: &bound_stages[0], count: sizeof(decltype(bound_stages)) / sizeof(PlaygroundShaderImport), copy_bytes: true, ..default};
+    var bound: u8*[4] = {"playground_vertex_color/webgpu.tower", "playground_vertex_color/linked_stages.tower",
+        "shader_vertex_color/vertex.tower", "shader_indirect/shaders/flat_fragment.tower"};
+    var bound_imports: PlaygroundShaderImports = {declared_stages: true, ..default};
     var perspective: u8*[5] = {"main.tower", "perspective_vertex.tower", "perspective_fragment.tower",
         "smooth_vertex.tower", "smooth_fragment.tower"};
     var selectors: PlaygroundShaderImport[2] = {

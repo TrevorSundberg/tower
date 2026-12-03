@@ -419,7 +419,12 @@ export fn format_stream_program(result: FormatResult*, root: void*): bool {
 }
 
 export fn format_entity(result: FormatResult*, entity: void*, syntax: void*, foundation: void*, `match`: void*): void {
-    var f: FormatEngine = default;
+    format_entity_stages(result, entity, syntax, foundation, `match`, null, 0);
+}
+
+export fn format_entity_stages(result: FormatResult*, entity: void*, syntax: void*, foundation: void*, `match`: void*,
+    stages: FormatStageLiteral*, count: usize): void {
+    var f: FormatEngine = {stage_literals: stages, stage_count: count, ..default};
     f.source_names = false;
     f.result = result;
     f.syntax_kind = syntax;

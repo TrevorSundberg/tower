@@ -254,6 +254,10 @@ fn vk_gpu_storage_shader_memory(frame: GpuFrame*, code: VulkanSpirvCode*, storag
     return vk_gpu_install_shader(f, entry, words, count, "create resident Vulkan compute shader");
 }
 
+export fn gpu_graphics_module(frame: GpuFrame*, input: VkGraphicsShaderInput*): GpuShader* {
+    return vk_gpu_shader_memory(frame, input);
+}
+
 export fn vk_gpu_shader_memory(frame: GpuFrame*, input: VkGraphicsShaderInput*): GpuShader* {
     var f = vk_gpu_frame(frame, VkGpuPhase.Encoding);
     vk_gpu_require(input != null && input.format == ShaderArtifact.VulkanSpirv, "Vulkan graphics shader requires SPIR-V");
@@ -275,6 +279,11 @@ export fn vk_gpu_shader_memory(frame: GpuFrame*, input: VkGraphicsShaderInput*):
     var entry: VkGpuEntry = {name: "main", stage: vertex ? VkVertexShader : VkFragmentShader,
         varying: input.graphics.flat_rgb ? VkGpuVarying.FlatRgb : input.graphics.position_only ? VkGpuVarying.None : input.graphics.flat_indices ? VkGpuVarying.FlatWord : VkGpuVarying.SmoothFloat,
         varying_location: input.graphics.location, ..default};
+    if input.graphics.bound_words {
+        vk_gpu_require(vertex && input.graphics.flat_indices, "invalid bound vertex interface");
+        entry.formats = {GpuSint16x2, GpuUint32};
+        entry.stream_count = convert(u32, sizeof(decltype(entry.formats)) / sizeof(u32));
+    }
     if vertex && !input.graphics.flat_rgb && !input.graphics.flat_indices && !input.graphics.position_only {
         entry.formats = {GpuSint16x2, GpuFloat32};
         entry.stream_count = convert(u32, sizeof(decltype(entry.formats)) / sizeof(u32));

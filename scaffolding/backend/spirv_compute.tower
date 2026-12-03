@@ -1551,12 +1551,12 @@ fn bind_workgroup_tile(program: SemanticProgram*, selected: FoundationNode*, out
 fn emit_bound_word_shader(program: SemanticProgram*, selected: FoundationNode*, result: ByteBuffer*, stage: WordShaderStage,
     profile: ShaderProfile, entry_start: usize*, wgsl: WgslEntry*, local: WordWorkgroup, indexed: IndexedWordStorage*,
     package: PackageGraphicsInterface*): u8* {
-    return emit_parameter_shader(program, selected, result, stage, profile, entry_start, wgsl, local, indexed, package, null, false);
+    return emit_parameter_shader(program, selected, result, stage, profile, entry_start, wgsl, local, indexed, package, null, false, false);
 }
 
 fn emit_parameter_shader(program: SemanticProgram*, selected: FoundationNode*, result: ByteBuffer*, stage: WordShaderStage,
     profile: ShaderProfile, entry_start: usize*, wgsl: WgslEntry*, local: WordWorkgroup, indexed: IndexedWordStorage*,
-    package: PackageGraphicsInterface*, parameters: ComputeParameters*, infer_storage: bool): u8* {
+    package: PackageGraphicsInterface*, parameters: ComputeParameters*, infer_storage: bool, allow_bound_words: bool): u8* {
     if indexed != null && (stage != WordShaderStage.Compute || local.y != ScalarWordEdge) {
         return "indexed word storage requires the single-invocation compute profile";
     }
@@ -1639,10 +1639,10 @@ fn emit_parameter_shader(program: SemanticProgram*, selected: FoundationNode*, r
         var flat = out.varying == ShaderVarying.FlatU32;
         var position_only = (out.rgba_output && out.rgb_parameter == null) || (stage == WordShaderStage.Vertex && out.varying == ShaderVarying.None);
         if out.varying != ShaderVarying.FlatRgb && !position_only && (!flat && out.varying != ShaderVarying.SmoothF32
-            || stage == WordShaderStage.Vertex && !(flat ? out.instance_index : out.vertex_attributes)) {
+            || stage == WordShaderStage.Vertex && !(flat ? out.instance_index || allow_bound_words && out.vertex_attributes : out.vertex_attributes)) {
             return "graphics packages require smooth f32 attributes or flat u32 with vertex and instance indices, or a position-only vertex and RGBA color fragment";
         }
-        *package = {flat_indices: flat, location: out.location, position_only: position_only, flat_rgb: out.varying == ShaderVarying.FlatRgb,
+        *package = {flat_indices: flat, bound_words: flat && out.vertex_attributes, location: out.location, position_only: position_only, flat_rgb: out.varying == ShaderVarying.FlatRgb,
             image: out.image_parameter != null, image_group: out.image_group, image_binding: out.image_binding,
             uniform: out.uniform_record != null, uniform_group: out.uniform_group, uniform_binding: out.uniform_binding,
             uniform_bytes: out.uniform_record?.size ?? 0,

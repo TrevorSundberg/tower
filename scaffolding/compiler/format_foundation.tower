@@ -741,6 +741,22 @@ fn format_statement_body(f: FormatEngine*, entity: void*): void {
             format_expression(f, n.value);
         }
         format_text(f, ";");
+        if f.stage_count != 0 && n.attributes.length != 0 {
+            for (var i: usize = 0; i < f.stage_count; i++) {
+                var stage = &f.stage_literals[i];
+                if stage.declaration != entity { continue; }
+                format_text(f, "\n"); format_identifier(f, &n.name); format_text(f, ".data = ");
+                format_escape(f, stage.text, stage.length, 39); format_text(f, ";\n");
+                format_identifier(f, &n.name); format_text(f, ".size = ");
+                format_unsigned(f, convert(u64, stage.length)); format_text(f, ";");
+                for (var j: usize = 0; j < stage.header_size; j++) {
+                    format_text(f, "\n"); format_identifier(f, &n.name); format_text(f, ".header[");
+                    format_unsigned(f, convert(u64, j)); format_text(f, "] = ");
+                    format_unsigned(f, convert(u64, stage.header[j])); format_text(f, ";");
+                }
+                break;
+            }
+        }
         return;
     }
     if format_is_Assign(n) {

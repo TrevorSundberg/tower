@@ -1,0 +1,45 @@
+import tower;
+import linked_stages;
+import examples.shader_package.color.offscreen_device;
+import library.graphics.vulkan.gpu_frame as vk;
+import library.graphics.vulkan.gpu_commands as commands;
+import library.graphics.vulkan.presentation_device;
+import library.graphics.vulkan.readback_device;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.counted_pipeline;
+import library.graphics.vulkan.validation_instance;
+
+extern fn exit(code: i32): void;
+extern fn fwrite(data: u8*, size: usize, count: usize, file: void*): usize;
+
+// The CLI owns one recording thread. The frame and selection outlive the fence.
+var recording: vk.VkGpuFrame*;
+export fn vk_gpu_current_frame(): vk.VkGpuFrame* { return recording; }
+fn failed(): void { exit(1); }
+
+fn save(extent: VkExtent2D, format: u32, bytes: u8*): bool {
+    if format != VkRgba8Unorm || extent.width != canvas_width || extent.height != canvas_height {
+        return vk_failure("unexpected bound-color capture");
+    }
+    var file = fopen("bound.rgba", "wb");
+    if file == null { return vk_failure("open bound.rgba"); }
+    var size = convert(usize, extent.width) * convert(usize, extent.height) * sizeof(u32);
+    var count = fwrite(bytes, 1, size, file);
+    return fclose(file) == 0 && count == size;
+}
+
+fn draw(): void { vk.gpu_submit(draw_bound_colors(false)); }
+
+fn render(device: PresentDevice*): bool {
+    var frame: vk.VkGpuFrame = {device: device, offscreen: true, script: draw, frame_failure: failed, pixels: save, ..default};
+    recording = &frame;
+    defer recording = null;
+    return vk.vk_gpu_run_commands(&frame);
+}
+
+fn run(instance: VkInstanceHandle*, index: u32): bool { return with_color_device(instance, index, render); }
+
+var messages: u32 = 0;
+var ok = with_validation_instance("Tower bound colors", false, &messages, readback_validation_labels(), convert(u32, 0), run);
+readback_number("validation_warnings_errors", messages);
+exit(ok && messages == 0 ? 0 : 1);

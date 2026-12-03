@@ -45,6 +45,12 @@ fn browser_gpu_shader_memory(frame: GpuFrame*, input: GpuGraphicsShaderInput*): 
     return browser_create_checked_module(browser.browser_frame(frame).device, input);
 }
 
+export fn gpu_graphics_module(frame: GpuFrame*, input: GpuGraphicsShaderInput*): GpuShader* {
+    var error = browser_shader_input_error(input);
+    if error != null { browser.browser_frame_error(error); return null; }
+    return browser_create_checked_module(browser.browser_frame(frame).device, input);
+}
+
 fn browser_create_checked_module(device: browser.BrowserDevice*, input: GpuGraphicsShaderInput*): GpuShader* {
     return webgpu_device_shader_module(device, input.data + input.offset, input.size);
 }

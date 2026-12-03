@@ -46,12 +46,12 @@ function translate(table, index) {
   return table[index];
 }
 
-export function graphicsEntry(files, entry) {
+export function graphicsEntry(files, entry, stageArtifacts = false) {
   // A separate root preserves the path and offsets of every editable module.
   let path = 'browser_entry.tower';
   while (files.some(file => file.path === path)) path = '_' + path;
-  return {path, text:'import tower; import library.graphics.providers.webgpu_browser as provider; import ' +
-    JSON.stringify(entry) + ' as application;'};
+  return {path, text:'import tower; import library.graphics.providers.webgpu_browser as provider; ' +
+    (stageArtifacts ? 'import library.graphics.webgpu.memory_shader as modules; ' : '') + 'import ' + JSON.stringify(entry) + ' as application;'};
 }
 
 export async function openGraphics(compiledShaders) {

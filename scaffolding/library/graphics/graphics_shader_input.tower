@@ -19,15 +19,39 @@ var GraphicsHeaderVersion: u8 = 1;
 fn linked_graphics_input(product: TargetArtifact): GpuGraphicsShaderInput {
     var size: usize = 0;
     var data = product.bytes(&size);
-    if data == null || size <= GraphicsHeaderBytes || data[0] != GraphicsHeaderVersion { return default; }
     var vertex = product.kind == convert(u32, TargetArtifactKind.VertexStagePackage);
     var stage = vertex ? WordShaderStage.Vertex : WordShaderStage.Fragment;
-    var format = convert(ShaderArtifact, data[2]);
-    if data[1] != convert(u8, stage) || data[3] > 1 ||
+    return graphics_package_input(data, size, stage);
+}
+
+enum GraphicsPackageLayout: u8 { Position, FlatRgb, FlatWord, BoundWord }
+
+fn graphics_package_input(data: u8*, size: usize, stage: WordShaderStage): GpuGraphicsShaderInput {
+    if data == null || size <= GraphicsHeaderBytes { return default; }
+    return graphics_code_input(data, data, size, GraphicsHeaderBytes, stage);
+}
+
+fn graphics_code_input(header: u8*, data: u8*, capacity: usize, offset: usize, stage: WordShaderStage): GpuGraphicsShaderInput {
+    if header == null || data == null || capacity <= offset || header[0] != GraphicsHeaderVersion ||
+        (stage != WordShaderStage.Vertex && stage != WordShaderStage.Fragment) { return default; }
+    var layout = convert(GraphicsPackageLayout, header[3]);
+    var format = convert(ShaderArtifact, header[2]);
+    if header[1] != convert(u8, stage) || header[3] > convert(u8, GraphicsPackageLayout.BoundWord) ||
+        (layout == GraphicsPackageLayout.BoundWord && stage != WordShaderStage.Vertex) ||
         (format != ShaderArtifact.BrowserWgsl && format != ShaderArtifact.VulkanSpirv) { return default; }
-    var graphics: PackageGraphicsInterface = {flat_rgb: data[3] == 1, position_only: data[3] == 0,
-        location: shader_little_word(data + 4), ..default};
-    return {data: data, capacity: size, offset: GraphicsHeaderBytes, size: size - GraphicsHeaderBytes,
+    var graphics: PackageGraphicsInterface = {flat_rgb: layout == GraphicsPackageLayout.FlatRgb, position_only: layout == GraphicsPackageLayout.Position,
+        flat_indices: layout == GraphicsPackageLayout.FlatWord || layout == GraphicsPackageLayout.BoundWord, bound_words: layout == GraphicsPackageLayout.BoundWord,
+        location: shader_little_word(header + 4), ..default};
+    return {data: data, capacity: capacity, offset: offset, size: capacity - offset,
         stage: stage, format: format, graphics: graphics,
         device_entry: package_device_entry(stage, format == ShaderArtifact.BrowserWgsl, graphics)};
+}
+
+fn graphics_package_header(header: u8*, stage: WordShaderStage, graphics: PackageGraphicsInterface, browser: bool): void {
+    header[0] = GraphicsHeaderVersion;
+    header[1] = convert(u8, stage);
+    header[2] = convert(u8, browser ? ShaderArtifact.BrowserWgsl : ShaderArtifact.VulkanSpirv);
+    header[3] = convert(u8, graphics.bound_words ? GraphicsPackageLayout.BoundWord : graphics.flat_indices ? GraphicsPackageLayout.FlatWord
+        : graphics.flat_rgb ? GraphicsPackageLayout.FlatRgb : GraphicsPackageLayout.Position);
+    for (var i: usize = 4; i < GraphicsHeaderBytes; i++) { header[i] = convert(u8, graphics.location >> convert(u32, (i - 4) * 8)); }
 }

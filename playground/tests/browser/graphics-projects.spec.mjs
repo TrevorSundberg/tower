@@ -258,7 +258,8 @@ test('bound vertex colors executes imported stages through edits, repair and ZIP
     clear: 'ac79b5393b5ef7a9ba5f84a08e7c63e0faf228bfcc092f6d927fcf4fe50ae1d4',
   };
   const file = path => page.locator('#file-tree button[data-path="' + path + '"]');
-  async function draw(label, colors, reference, selectors) {
+  const previous = new Map();
+  async function draw(label, colors, reference, changedStage) {
     await page.evaluate(() => { window.importTraces = {}; window.importPixels = {}; });
     await execute.click();
     await expect(page.locator('#execution-status')).toContainText('Finished · backends match', {timeout:45000});
@@ -276,13 +277,19 @@ test('bound vertex colors executes imported stages through edits, repair and ZIP
       expect(bytes.equals(frame.data), backend + ' bitmap vs presented frame').toBe(true);
       await info.attach(label + '-' + backend + '.rgba', {body:bytes, contentType:'application/octet-stream'});
       expect(trace.adapter.isFallbackAdapter).toBe(false);
-      expect(trace.selectors).toEqual(selectors);
-      expect(trace.pipeline.map(s => s.entry)).toEqual(['main','main']);
+      expect(trace.selectors).toEqual([]);
+      expect(trace.pipeline.map(s => s.entry)).toEqual(['vs','fs']);
+      const codes = trace.pipeline.map(s => s.wgsl);
+      if (previous.has(backend)) {
+        const before = previous.get(backend);
+        expect(codes.map((code,i) => code !== before[i])).toEqual([changedStage === 'vertex', changedStage === 'fragment']);
+      }
+      previous.set(backend,codes);
       expect(trace.submits).toBe(1);
       expect(trace.completed).toBeGreaterThan(0);
     }
   }
-  await draw('stock', [red,blue,clear], frames.stock, []);
+  await draw('stock', [red,blue,clear], frames.stock);
   for (const id of ['core-instructions','fast-disassembly','llvm-before','llvm-after','wasm-disassembly']) {
     await expect(page.locator('#'+id)).toBeVisible();
     await expect.poll(() => outputText(page,id)).toMatch(/\S/);
@@ -295,13 +302,13 @@ test('bound vertex colors executes imported stages through edits, repair and ZIP
   for (const id of ['interpreter-column','fast-column','wasm-column'])
     await expect(page.locator('#'+id)).toBeVisible();
   await changeSource(page, 'swap_colors = false', 'swap_colors = true');
-  await draw('swapped', [blue,red,clear], frames.swapped, []);
+  await draw('swapped', [blue,red,clear], frames.swapped);
   await changeSource(page, 'swap_colors = true', 'swap_colors = false');
   const fragment = 'shader_indirect/shaders/flat_fragment.tower', vertex = 'shader_vertex_color/vertex.tower';
   const expression = '*flat * 2365747 + 5942056';
   await file(fragment).click();
   await changeSource(page, expression, '16711935');
-  await draw('fragment', [magenta,magenta,clear], frames.magenta, ['flat_fragment']);
+  await draw('fragment', [magenta,magenta,clear], frames.magenta, 'fragment');
   const download = page.waitForEvent('download');
   await page.locator('#save').click();
   const zip = info.outputPath('magenta.zip');
@@ -316,20 +323,20 @@ test('bound vertex colors executes imported stages through edits, repair and ZIP
   expect(await page.evaluate(() => window.observedSubmits)).toBe(0);
   expect(createHash('sha256').update((await captureFrame(canvas)).data).digest('hex')).toBe(frames.magenta);
   await changeSource(page, 'return flat;', 'return ' + expression + ';');
-  await draw('repaired', [red,blue,clear], frames.stock, ['flat_fragment']);
+  await draw('repaired', [red,blue,clear], frames.stock, 'fragment');
   await file(vertex).click();
   await changeSource(page, 'position.x = x;', 'position.x = 0;');
-  await draw('collapsed', [clear,clear,clear], frames.clear, ['bound_vertex']);
+  await draw('collapsed', [clear,clear,clear], frames.clear, 'vertex');
   await changeSource(page, 'position.x = 0;', 'position.x = x;');
-  await draw('restored', [red,blue,clear], frames.stock, ['bound_vertex']);
-  await file('playground_vertex_color/webgpu.tower').click();
-  await changeSource(page, 'read_code(data, size)', 'read_code(data, size - 1)');
+  await draw('restored', [red,blue,clear], frames.stock, 'vertex');
+  await file('playground_vertex_color/linked_stages.tower').click();
+  await changeSource(page, 'gpu_vertex(positions_stage.vertex)', 'gpu_vertex(colors_stage.pixel)');
   await execute.click();
-  await expect(page.locator('#project-output')).toContainText('Shader code exceeds guest buffer');
+  await expect(page.locator('#project-output')).toContainText('expected vertex index and position output');
   expect(await page.evaluate(() => window.observedSubmits)).toBe(0);
   await page.locator('#file').setInputFiles(zip);
   await expect(page.locator('#project-kind')).not.toHaveValue('example:gpu_vertex_color');
-  await draw('reopened', [magenta,magenta,clear], frames.magenta, ['flat_fragment']);
+  await draw('reopened', [magenta,magenta,clear], frames.magenta, 'fragment');
 });
 
 // Playwright encloses fractional CSS bounds. Chromium snaps the presented
@@ -808,12 +815,14 @@ test('frozen WebGPU modules survive ZIP Open and both workers recompile stale or
   await page.goto('/');
   await expect(page.locator('#status')).toContainText('Complete');
   await page.locator('#auto-execute').uncheck();
-  await select(page, 'gpu_vertex_color');
+  await select(page, 'gpu_perspective');
+  const reference = await readFile(new URL('../fixtures/perspective/perspective.rgba',import.meta.url));
   const canvas = page.locator('#graphics-canvas');
   async function run(label, expected) {
     await page.evaluate(() => { window.shaderCompiles = {}; window.shaderCalls = {}; });
     await page.locator('#execute').click();
-    await checkPixels(canvas, [[0.20,0.25],[0.80,0.75]], ['c50b39ff','119bf5ff']);
+    await checkPresentedDevice(canvas);
+    await expect.poll(async () => (await captureFrame(canvas)).data.equals(reference),{timeout:45000}).toBe(true);
     await expect.poll(() => page.evaluate(() => window.shaderCompiles)).toEqual(expected);
     receipts[label] = await page.evaluate(() => ({
       shaderCompiles:window.shaderCompiles, webgpu:window.shaderCalls, adapter:window.presentedAdapter,

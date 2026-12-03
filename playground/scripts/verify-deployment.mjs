@@ -1,3 +1,5 @@
+import {loadTower} from '../src/tower-host.mjs';
+import {stageArtifactProfile, stageFoundation} from '../src/stage-artifacts.mjs';
 import assert from 'node:assert/strict';
 import {readFile, mkdir, writeFile} from 'node:fs/promises';
 import {liveComputeProject, newProject} from '../src/projects.mjs';
@@ -58,6 +60,16 @@ report.shaderPackages = [];
 for (const project of catalog.filter(project => project.runtime === 'graphics')) {
   requireTowerShaderSources(project.files);
   const requests = shaderRequests(project.files, project.shaderPackage);
+  if (project.shaderPackage?.profile === stageArtifactProfile) {
+    const tower = await loadTower(await readFile(new URL('../dist/tower.wasm',import.meta.url)),undefined,
+      builtins.foundation,undefined,builtins.bedrock,{tower:builtins.tower,builtins});
+    try {
+      const result = stageFoundation(tower,project.files,project.files[0].path);
+      assert.equal(digest(result.source),project.shaderPackage.foundationSha256);
+      report.shaderPackages.push({project:project.id,foundationSha256:project.shaderPackage.foundationSha256});
+    } finally { tower.close(); }
+    continue;
+  }
   if (liveComputeProject(project.shaderPackage)) {
     assert.deepEqual(project.shaderPackage,{profile:'webidl-live-indexed-compute-v1'});
     assert.equal(requests.length,0);

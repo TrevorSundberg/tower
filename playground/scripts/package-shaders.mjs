@@ -1,3 +1,5 @@
+import {loadTower} from '../src/tower-host.mjs';
+import {stageArtifactProfile, stageFoundation} from '../src/stage-artifacts.mjs';
 // Run the distributed reactor over the catalog produced by the Tower packager.
 import {readFile, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -27,6 +29,15 @@ export async function packageShaders(dist, names) {
     files:indexedFiles, builtins, links:{}};
   for (const example of [...catalog.filter(example => example.runtime === 'graphics'), indexed]) {
     requireTowerShaderSources(example.files);
+    if (example.shaderPackage?.profile === stageArtifactProfile) {
+      const tower = await loadTower(await readFile(join(dist,'tower.wasm')), undefined, builtins.foundation,
+        undefined, builtins.bedrock, {tower:builtins.tower,builtins});
+      try {
+        const formatted = stageFoundation(tower,example.files,example.files[0].path);
+        example.shaderPackage.foundationSha256 = await sha256(new TextEncoder().encode(formatted.source));
+      } finally { tower.close(); }
+      continue;
+    }
     if (liveComputeProject(example.shaderPackage)) {
       const editable = {...example, version:1, builtins, links:{}, active:'controls.tower'};
       await writeFile(join(dist,'editable-compute.zip'), new Uint8Array(await exportProject(editable).arrayBuffer()));

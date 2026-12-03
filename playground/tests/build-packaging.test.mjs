@@ -119,7 +119,7 @@ test('deployment bundles remove stale backends, require complete packs and check
         .map(name => 'shader_vertex_color/' + name + '.tower'),
       gpu_indirect:['playground_indirect/main.tower','playground_indirect/draw.shader.json',
         ...['count','flat_vertex','flat_fragment','triangle','draw_color'].map(name => 'shader_indirect/shaders/' + name + '.tower')],
-      gpu_vertex_color:['playground_vertex_color/webgpu.tower','shader_vertex_color/bound_position.tower','shader_indirect/shaders/bound_color.tower',
+      gpu_vertex_color:['playground_vertex_color/webgpu.tower','playground_vertex_color/linked_stages.tower',
         'shader_vertex_color/vertex.tower','shader_indirect/shaders/flat_fragment.tower'],
     };
     const editable = catalog.find(project => project.id === 'example:editable_compute');
@@ -156,7 +156,7 @@ test('deployment bundles remove stale backends, require complete packs and check
       }
     }
     const bound = catalog.find(p => p.id === 'example:gpu_vertex_color');
-    assert.equal(bound.shaderPackage.importAbi, 'copy-bytes');
+    assert.equal(bound.shaderPackage.profile, 'webidl-stage-artifacts-v1');
     const legacyFiles = [{path:'main.tower', text:await readFile(path.join(fixture,
       'scaffolding/examples/playground_vertex_color/main.tower'), 'utf8')},
       ...JSON.parse(await readFile(path.join(dist, 'legacy-bound-stages.json'))).map(([path,text]) => ({path,text}))];
