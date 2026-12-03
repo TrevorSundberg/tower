@@ -205960,6 +205960,69 @@ seconds. All four transcripts matched. These samples describe these
 fixtures on this host. Allocation counters were unavailable on the
 release generator. The packet retains user/system time and every peak.
 
+#### First-edit transfer verification on host 4
+
+The distributed compiler manager assigned `21dcf01d-289b-4ea3-b8a0-4041ae97e55c`
+to continue the #316 investigation. Main already contained the shared-emitter
+repair at `6e2afe98fbce2a1b302e65f625ef2aa3da11fdfb`. The predecessor's
+archive passed its checksum inventory. Its #313 hosted index accounts for
+4,159,002 bytes. A local Chromium replay of the #315 source window at
+`709de0c87161d67becdd10dd30873c63b8d48bd0` accounts for 4,191,162.
+The original #315 index and its exact SCM revision were unavailable.
+
+Between that control and the reproduction of #317, only the IDE (+47,107),
+evaluation (+5,035) and interpreter (+4,317) grew. LLVM 19.1.7
+`llvm-size -A -d` on the Wasm objects attributed 37,232 bytes of the IDE
+increase to code, 1,466 to data, 4,507 to linking and 3,202 to code
+relocations. The remaining 700 bytes cover other sections and object
+framing. The new IDE symbols include the Graph temporal begin, step,
+receipt and stdin functions. Both other objects gained
+`im_copy_continuation` and its vector copies. Their code sections grew by
+4,485 and 3,961 bytes respectively. The four per-unit differences from
+#317 to exact #318 at `cc52471b74b793193280586b1d77e98c5dc1f329`
+added another 833 bytes. The repair brings the 4,248,454-byte inventory
+back under the existing 4,194,304-byte limit by removing duplicate WGSL
+emission from the two callers. All 25 objects and the Graph temporal
+entry points remain available.
+
+On host 4 the required-backends, required-threads site replay used a clean
+checkout of the repair and the checksum-verified build products from its
+original release. The normal Chromium collector rebuilt the first-edit
+objects. Its index matched the original SHA-256
+`231bb249b79baedca47fcd29817ae4c21eae33b11802174b16f61583bf5310b6`.
+All 25 objects totalled 4,009,276 bytes, with 185,028 bytes to spare.
+With dependencies installed inside the checkout, all 215 asset hashes and
+the entire release manifest reproduced. An earlier symlink to the same
+dependencies changed the paths in `app.js.map`.
+All four registered first-edit browser cases passed at one Playwright
+worker. The desktop comment edit and mobile operation edit each matched
+the forced full build for the Graph, LLVM and cross reactor hashes and
+sizes, and ran the edited compiler's guest.
+
+At `675ee4eed6a8c353a1b08e3d384ce0fe1c21f0f5` the only changed source
+in the recorded recipe was `backend/spirv_compute.tower`. For a separate
+replay, all 956 source texts were compared with that checkout. The 26
+generated entries and the unit and link plans came from the repaired
+release. With its generator and four ordinary compile workers, 24 objects
+matched the repair byte for byte. The parser format object shrank by
+16 bytes to 317,872. All three successor reactors linked and passed the
+project linker's compiler check. The 25 backing buffers totalled 4,009,260
+bytes. This measurement uses the retained recipe layout and generator.
+
+A fresh native build from the same containing revision passed all 37
+configured CTest cases labelled `temporal`, including Graph stdin, file
+repair, native code edits and pool drain. The first attempts exposed
+missing host startup objects, linker search paths and unbuilt pool test
+targets. The successful run used the extracted Linux x64 SDK and LLD
+19.1.7 and built the fixture executables before running
+`ctest -L '^temporal$' --no-tests=error -j1`.
+The matched performance samples above remain the comparison for the
+existing code change. This follow-up adds verification evidence only.
+The project journal records that Jenkins #323 reached the browser suite.
+The #323 and latest-build APIs returned HTTP 401 to host 4. At the
+verification time the live receipt still identified #313 at
+`4270a9a0434a0a7cb181992010bba53703bb822b`.
+
 #### Graph stdout call attribution and browser contract migration
 
 Assignment `7068e139-65d3-426f-8778-f3a2e810f08c`, Linux host 11.
