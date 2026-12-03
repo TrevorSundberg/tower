@@ -982,6 +982,10 @@ fn sem_add_local(c: SemanticContext*, n: void*): void {
 fn sem_value_binding(c: SemanticContext*, n: void*): void* {
     n = sem_surface_unwrap(n);
     var name = sem_identifier(c, n);
+    return sem_value_binding_named(c, n, name);
+}
+
+fn sem_value_binding_named(c: SemanticContext*, n: void*, name: u8*): void* {
     if !sem_ok(c) { return default; }
     var module = sem_namespace(c, n);
     if module != null { return sem_owned(c.globals, module, sem_identifier(c, sem_member(n, "field"))); }

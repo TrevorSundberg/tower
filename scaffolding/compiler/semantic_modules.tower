@@ -244,6 +244,12 @@ fn sem_owned(table: SemanticTable*, module: void*, name: u8*): void* {
     return null;
 }
 
+// Tower masks shift counts to the word width. Colliding initial bytes keep
+// the full lookup. Only a missing bit can rule out a global declaration.
+fn sem_global_name_bit(name: u8*): u64 {
+    return convert(u64, 1) << convert(u64, name[0]);
+}
+
 fn sem_define(c: SemanticContext*, table: SemanticTable*, node: void*, name: u8*): bool {
     var owner = sem_owner(c, node);
     var entry = sem_entry(c, table, name, owner);
@@ -252,6 +258,7 @@ fn sem_define(c: SemanticContext*, table: SemanticTable*, node: void*, name: u8*
         return false;
     }
     entry.value = node;
+    if table == c.globals { c.global_name_initials |= sem_global_name_bit(name); }
     return true;
 }
 

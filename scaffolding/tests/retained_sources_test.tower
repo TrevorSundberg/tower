@@ -222,6 +222,23 @@ fn retained_world_diamond(session: ExecutionSession*, world: void*, modules: voi
     retained_world_expect(session, world, modules, budget, source, repaired_output, false);
 }
 
+fn retained_world_type_operand(session: ExecutionSession*, world: void*, modules: void*, budget: WorkBudget*): void {
+    var provider = "retained_operand.tower";
+    var source = "import tower;import retained_operand as cfg;fn bytes():usize{return sizeof(cfg.reflected);}print(bytes());";
+    retained_world_source(modules, provider, "import tower;var reflected=type_value(i16);");
+    retained_world_expect(session, world, modules, budget, source, "2\n", false);
+    retained_world_source(modules, provider, "import tower;var reflected=type_value(i64);");
+    retained_world_expect(session, world, modules, budget, source, "8\n", true);
+    retained_world_source(modules, provider, "import tower;var reflected=type_value(MissingOperand);");
+    execution_check(!execution_session_compile(session, source, strlen(source), 8, modules)
+        && session.program.resource.error == WorkBudgetError.None && execution_text(&session.error, "Unknown type 'MissingOperand'")
+        && session.machine.failed && session.machine.steps == 0 && session.output.length == 0,
+        "Failed type operand producer retires the previous result");
+    retained_world_drained(world, budget);
+    retained_world_source(modules, provider, "import tower;var reflected=type_value(u8);");
+    retained_world_expect(session, world, modules, budget, source, "1\n", true);
+}
+
 fn retained_world_field_address(session: ExecutionSession*, world: void*, modules: void*, budget: WorkBudget*): void {
     var provider = "retained_word.tower";
     var first = "import tower;struct Word{a:u8;b:u8;}";
@@ -337,6 +354,7 @@ fn execution_retained_sources(request: DriverRequest*, workers: usize): void {
     retained_world_escaped_type(&session, world, modules, &budget);
     retained_world_float_policy(&session, world, modules, &budget, request.root);
     retained_world_diamond(&session, world, modules, &budget);
+    retained_world_type_operand(&session, world, modules, &budget);
     retained_world_scalar_type(&session, world, modules, &budget);
     retained_world_capture_escape(&session, world, modules, &budget);
     retained_world_field_address(&session, world, modules, &budget);

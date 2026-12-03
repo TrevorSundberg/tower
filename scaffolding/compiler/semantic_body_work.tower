@@ -311,6 +311,21 @@ fn sem_body_type_name(c: SemanticContext*, node: void*, names: SemanticTable*): 
     return binding != null && sem_get(binding) != null && sem_get(binding).type.scalar == SType;
 }
 
+// Discovery has cleared lexical scope. An unqualified spelling whose initial
+// is absent from the frozen globals index cannot denote a value binding.
+fn sem_body_query_syntax(c: SemanticContext*, node: void*): bool {
+    if sem_array_syntax(node) { return true; }
+    var unwrapped = sem_surface_unwrap(node);
+    var name = sem_identifier(c, unwrapped);
+    if !sem_ok(c) { return false; }
+    var value: void* = null;
+    if (c.global_name_initials & sem_global_name_bit(name)) != 0
+        || sem_member(sem_name_node(unwrapped), "field") != null {
+        value = sem_value_binding_named(c, unwrapped, name);
+    }
+    return sem_type_query_binding(c, node, value);
+}
+
 fn sem_body_type_structure(c: SemanticContext*, n: void*, names: SemanticTable*): bool {
     if n == null {
         return false;
@@ -324,7 +339,7 @@ fn sem_body_type_structure(c: SemanticContext*, n: void*, names: SemanticTable*)
         // This walk is only for a type-role operand. Ordinary callable type
         // producers need the same query frontier as annotations and arrays;
         // their value-position calls remain execution-driven in sem_body_tree.
-        if sem_type_query_syntax(c, node) { return true; }
+        if sem_body_query_syntax(c, node) { return true; }
         if sem_member(node, "index") != null || sem_member(node, "count") != null {
             return true;
         }

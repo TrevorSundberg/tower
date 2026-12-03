@@ -145,6 +145,7 @@ struct SemanticContext {
     functions: SemanticTable*;
     types: SemanticTable*;
     globals: SemanticTable*;
+    global_name_initials: u64;
     templates: SemanticTable*;
     type_functions: SemanticTable*;
     type_results: SemanticTable*;

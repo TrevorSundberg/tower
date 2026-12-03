@@ -134,7 +134,10 @@ fn sem_constructor_prepared(c: SemanticContext*, node: void*): FoundationType* {
 
 fn sem_type_query_syntax(c: SemanticContext*, node: void*): bool {
     if sem_array_syntax(node) { return true; }
-    var value = sem_value_binding(c, node);
+    return sem_type_query_binding(c, node, sem_value_binding(c, node));
+}
+
+fn sem_type_query_binding(c: SemanticContext*, node: void*, value: void*): bool {
     if value != null {
         // Classification can use an already typed value. The declaration worker
         // owns its mutable type until the coordinator completes the producer.
