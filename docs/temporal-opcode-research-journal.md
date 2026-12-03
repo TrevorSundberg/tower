@@ -199767,6 +199767,45 @@ reach 800×450, and a raw path that bypasses bloom. The stock reflection,
 push layout, sampler state and exact tap pattern were requested for ABI and
 pixel verification. Draw owns the full scene and its existing captures.
 
+#### Stock Vulkan descriptors, buffers and push constants
+
+Draw receipt `eb2876da-c1a9-4584-8a97-45f8fc9afa60` pairs shader reflection
+with the descriptor writes and sampler creation at Draw `fa5de465`.
+Draw disassembled the 9,608-byte SPIR-V 1.6 module and ran
+`spirv-val --target-env vulkan1.4` with SPIRV-Tools v2025.1. The module
+SHA-256 is `feaeb75cab974b0501cbecc791a8d356c467a2d1a42676ddf38161506a0e7a64`.
+Its fragment entry `main` uses `OriginUpperLeft` and writes four floats to
+location zero.
+
+| Set, binding | Vulkan descriptor and host binding |
+| --- | --- |
+| 0, 6 | Ten combined floating-point 3D image samplers. The shader uses constant descriptor index 6 for the 32³ RGBA16F LUT in `SHADER_READ_ONLY_OPTIMAL`. There is no shader-side byte stride between descriptors. |
+| 1, 6 | One combined floating-point 2D image sampler for the RGBA16F `bloomUp[0]` view in `GENERAL`. It exposes one mip and one layer. Its extent on each axis is `max(1, ceil(screenDimension / 2))`. |
+| 1, 4 | One read-only RGBA16F 2D storage image in `GENERAL`, selected by history parity. The load uses truncated `FragCoord.xy`. |
+| 1, 5 | Read-only std430 storage buffer, descriptor offset zero. The host binds the allocated command-buffer size. The declared record occupies 64 bytes. |
+| 0, 14 | Read-only std430 temporal buffer with a 176-byte record. The fragment reads `screen.x` and `screen.y` at bytes 96 and 100. |
+
+All offsets below are in bytes from the start of their block.
+
+| Block | Members in declaration order |
+| --- | --- |
+| Commands, 64 B | The 20-byte indexed indirect command contains u32 indexCount@0, u32 instanceCount@4, u32 firstIndex@8, i32 vertexOffset@12, u32 firstInstance@16. Then u32 count@20, padding [24,32), four f32 controls@32 (x threshold, y strength), and four f32 tint@48 (rgb used). |
+| Temporal, 176 B | Column-major f32 mat4 previousVP@0 (matrix stride 16), then four-f32 vectors previousEyeTime@64, jitter@80, screen@96, taa@112, taaExtra@128, previousRightAspect@144 and previousUpFov@160. |
+| Native push constants, [0,128) | Column-major f32 mat4 vp@0 (matrix stride 16), then four-f32 vectors eyeTime@64, rightAspect@80 and upFov@96. The final four-u32 vector info@112 contains the flags in its last lane at byte 124. |
+
+Bloom and LUT element 6 share the atmosphere sampler. Coordinates are
+normalized. Minification, magnification and mip filtering are linear, all
+three address modes clamp to edge, LOD bias is zero, and the LOD range is
+[0,1000]. Anisotropy is disabled (max 1), and comparison is disabled.
+Both sampling operations request explicit LOD zero. LUT element 4 has a
+different repeat-U sampler. A nonzero raw mask test against `0x10040000`
+bypasses bloom and grading, clamps history RGB to [0,1] and writes alpha 1.
+On the graded path `0x10000` disables the HUD.
+
+These are stock Draw observations for Rendering assignment `6334bc7e`.
+The exact UVs, tap offsets and weights, threshold dimension source and
+bloom/color combination remain open for the stock-pixel comparison.
+
 ### Draw application replay with fragment output helpers and separate scene depth
 
 Draw report `84d34d1f-5aa0-491b-b3d5-caf4c51b16a0` used [Draw
