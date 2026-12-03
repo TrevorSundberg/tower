@@ -56,7 +56,7 @@ test.beforeEach(async({page})=>{
   await page.locator('#auto-execute').uncheck();
 });
 
-test('Foundation completion and declaration range follow the Bedrock keyword through undo',async({page,request})=>{
+test('Foundation completion and declaration range follow the Bedrock keyword through undo', {tag:'@desktop-only'}, async({page,request})=>{
   const bedrock=await (await request.get('/bedrock.tower')).text();
   const renamed=renameBedrockKeyword(bedrock);
   const text='import bedrock;\nrule ReviewEdge = Identifier;';
@@ -93,7 +93,7 @@ test('Foundation completion and declaration range follow the Bedrock keyword thr
   await checkFoundation(bedrock,'parse',[]);
 });
 
-test('Cached types, declarations and documentation across editor edits',async({page},info)=>{
+test('Variable and grammar hovers fit the viewport',async({page},info)=>{
   await test.step('cached mouse hover shows resolved types and declaration locations without debug metadata or a worker round trip',async()=>{
     const text='import tower;\nvar value = 42;\nprint(value);';await source(page,text);await ready(page,text);
     const count=await page.evaluate(()=>window.documentQueries.length);
@@ -109,6 +109,34 @@ test('Cached types, declarations and documentation across editor edits',async({p
     await page.mouse.move(0,0);await expect(tip).toHaveCount(0);
   });
 
+  await test.step('grammar hover follows each parsed part and shows referenced types without a hover-time worker query',async()=>{
+    const text='import foundation;\n// Increment a location.\nfn increment(p:i32*):i32 { var result = *p; return result; }\n// Match an assignable location.\nparse CoreCall |= $target:CoreLocation \'++\'\n    => replace { increment(&$target) };\nvar value:i32 = 2;\nprint(value++);';
+    await source(page,text);await ready(page,text);
+    const count=await page.evaluate(()=>window.documentQueries.length),tip=page.locator('.tw-language-hover');
+    for(const [name,last,expected] of [
+      ['target',false,'capture binding'],['CoreLocation',true,'grammar reference'],
+      ['++',false,'literal token'],['increment',true,'fn increment(p: i32*): i32'],
+      ['target',true,'capture substitution'],
+    ]) {
+      await page.mouse.move(0,0);const position=await point(page,name,last);await page.mouse.move(position.x,position.y);
+      await expect(tip).toBeVisible();await expect(tip).toContainText(expected);
+      await expect(tip).not.toContainText(/entity|components/);
+      if(expected==='capture substitution') {
+        await expect(tip).toContainText('Capture: $target:CoreLocation');
+        await expect(tip).not.toContainText('Grammar category:');
+        await expect(tip).not.toContainText('Type:');
+      }
+      if(expected==='grammar reference') {
+        await expect(tip.locator('.tw-hover-definition')).toContainText('$name:Identifier');
+        await page.screenshot({path:'../build/grammar-hover-'+info.project.name+'.png'});
+      }
+    }
+    expect(await page.evaluate(()=>window.documentQueries.length)).toBe(count);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  });
+});
+
+test('Cached types, declarations and documentation across editor edits', {tag:'@desktop-only'}, async({page},info)=>{
   await test.step('template hover explains symbolic types, compile-time parameters and docs from the cached tree',async()=>{
     const text='import tower;\n// Builds fixed-size arrays.\nfn buffer(T:type, size:usize):type {\n  struct Result {\n    // The stored elements.\n    data:T[size];\n  }\n  return Result;\n}';
     await source(page,text);await ready(page,text);
@@ -200,7 +228,7 @@ test('Cached types, declarations and documentation across editor edits',async({p
   });
 });
 
-test('Cached hovers in the bundled Templates document',async({page},info)=>{
+test('Cached hovers in the bundled Templates document', {tag:'@mobile-only'}, async({page},info)=>{
   await selectDocument(page,'templates.tower');
   await expect(page.locator('#filename')).toHaveText('templates.tower');
   const bundled=await savedSource(page);
@@ -284,33 +312,7 @@ test('Cached hovers in the bundled Templates document',async({page},info)=>{
   });
 });
 
-test('Cached grammar, operations and captures across editor edits',async({page},info)=>{
-  await test.step('grammar hover follows each parsed part and shows referenced types without a hover-time worker query',async()=>{
-    const text='import foundation;\n// Increment a location.\nfn increment(p:i32*):i32 { var result = *p; return result; }\n// Match an assignable location.\nparse CoreCall |= $target:CoreLocation \'++\'\n    => replace { increment(&$target) };\nvar value:i32 = 2;\nprint(value++);';
-    await source(page,text);await ready(page,text);
-    const count=await page.evaluate(()=>window.documentQueries.length),tip=page.locator('.tw-language-hover');
-    for(const [name,last,expected] of [
-      ['target',false,'capture binding'],['CoreLocation',true,'grammar reference'],
-      ['++',false,'literal token'],['increment',true,'fn increment(p: i32*): i32'],
-      ['target',true,'capture substitution'],
-    ]) {
-      await page.mouse.move(0,0);const position=await point(page,name,last);await page.mouse.move(position.x,position.y);
-      await expect(tip).toBeVisible();await expect(tip).toContainText(expected);
-      await expect(tip).not.toContainText(/entity|components/);
-      if(expected==='capture substitution') {
-        await expect(tip).toContainText('Capture: $target:CoreLocation');
-        await expect(tip).not.toContainText('Grammar category:');
-        await expect(tip).not.toContainText('Type:');
-      }
-      if(expected==='grammar reference') {
-        await expect(tip.locator('.tw-hover-definition')).toContainText('$name:Identifier');
-        await page.screenshot({path:'../build/grammar-hover-'+info.project.name+'.png'});
-      }
-    }
-    expect(await page.evaluate(()=>window.documentQueries.length)).toBe(count);
-    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-  });
-
+test('Cached grammar, operations and captures across editor edits', {tag:'@mobile-only'}, async({page},info)=>{
   await test.step('keywords, operators and function braces use Tower services and one location spelling',async()=>{
     const text='import foundation;\nfn increment(p:i32*):i32 {\n  var old:i32 = *p;\n  *p = old + 1;\n  return old;\n}';
     await source(page,text);await ready(page,text);
@@ -420,7 +422,7 @@ fn answer():i32 {
   });
 });
 
-test('saved foreach copies lose the retired explanation while preserving edits',async({page})=>{
+test('saved foreach copies lose the retired explanation while preserving edits', {tag:'@mobile-only'}, async({page})=>{
   const text="// My own explanation.\n// This feature is defined here, not in the C++ parser.\nparse Kept = 'custom';\n";
   await source(page,text);await expect.poll(()=>savedSource(page)).toBe(text);
   await page.reload();await expect(page.locator('#status')).toContainText('Complete');
@@ -428,7 +430,7 @@ test('saved foreach copies lose the retired explanation while preserving edits',
   await expect(page.getByRole('textbox',{name:'Tower source'})).not.toContainText('C++');
 });
 
-test('late document replies cannot show a tooltip from the previous source',async({page})=>{
+test('late document replies cannot show a tooltip from the previous source', {tag:'@desktop-only'}, async({page})=>{
   const old='import tower;\nvar previous:i32 = 42;\nprint(previous);';
   await page.addInitScript(old=>{
     const post=Worker.prototype.postMessage;
@@ -465,7 +467,7 @@ test('late document replies cannot show a tooltip from the previous source',asyn
   await expect(page.locator('.tw-language-hover')).not.toContainText('previous');
 });
 
-test('a slow background inspection yields the worker when typing needs completion',async({page})=>{
+test('a slow background inspection yields the worker when typing needs completion', {tag:'@desktop-only'}, async({page})=>{
   await page.addInitScript(()=>{
     window.retiredWorkers=0;const terminate=Worker.prototype.terminate;
     Worker.prototype.terminate=function(){window.retiredWorkers++;return terminate.call(this);};
@@ -564,7 +566,7 @@ test('above and below bubbles keep at least two pixels of grace around the point
   }
 });
 
-test('another symbol inside the margin dims the border and replaces the pinned tooltip after continuous dwell',async({page},info)=>{
+test('another symbol inside the margin dims the border and replaces the pinned tooltip after continuous dwell', {tag:'@mobile-only'}, async({page},info)=>{
   const text='import tower;\n\n\n\nvar original:i32 = 1;\nvar target:i32 = 2;\nvar third:i32 = 3;\noriginal = target + third;';
   await source(page,text);await ready(page,text);
   await page.clock.install({time:new Date('2030-01-01T00:00:00Z')});
@@ -596,7 +598,7 @@ test('another symbol inside the margin dims the border and replaces the pinned t
   await expect(panel).toHaveCSS('opacity','1');
 });
 
-test('changing symbols restarts dwell and blank space or Escape dismisses the preview',async({page})=>{
+test('changing symbols restarts dwell and blank space or Escape dismisses the preview', {tag:'@desktop-only'}, async({page})=>{
   const text='import tower;\nvar first:i32 = 1;\nvar second:bool = true;\nprint(first);\nprint(second);';
   await source(page,text);await ready(page,text);
   await page.clock.install({time:new Date('2030-01-01T00:00:00Z')});
@@ -614,7 +616,7 @@ test('changing symbols restarts dwell and blank space or Escape dismisses the pr
   await page.mouse.move(editor.x+editor.width-2,first.y);await expect(panel).toHaveCount(0);
 });
 
-test('scrolling or editing closes a pinned panel and discards its dwell timer',async({page})=>{
+test('scrolling or editing closes a pinned panel and discards its dwell timer', {tag:'@mobile-only'}, async({page})=>{
   const text='import tower;\nvar pinned:i32 = 1;\nprint(pinned);';await source(page,text);await ready(page,text);
   const position=await point(page,'pinned'),panel=page.locator('.tw-hover-panel');
   await page.mouse.move(position.x,position.y);await expect(panel).toHaveClass(/tw-hover-pinned/);

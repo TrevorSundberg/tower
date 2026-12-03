@@ -183744,6 +183744,83 @@ Host 11 has one Intel Xeon E5-2676 v3 socket, 12 cores, 24 hardware threads, aff
 | mobile | candidate | 13 | 100.048 | 102.374 | 278.22 | 1910644 |
 
 One complete control and one final measurement per profile gave wall savings of 39.052 s (27.6%) on desktop and 40.552 s (28.4%) on mobile. Comparing the JSON test results and named steps to the two retained ledgers matched every original title on both profiles, including status and retry. All four runs passed with zero skips. A browser context and editor setup occurred once per registration. Each profile also executed the same three reloads. The full Jenkins queue and its scheduling are outside this measurement. Native sanitizer builds do not exercise the changed JavaScript browser fixture. The assignment archive includes the per-case JSON, process-family samples, failed and successful fault-injection controls, site reconstruction recipe and failure trace.
+### Selecting hover contracts across desktop and Pixel 7
+
+The Tower distributed compiler manager assigned host 11 job
+`c166a660-e0d3-4592-88df-387445516d2f`. The starting pull advanced
+`957ba5e1` to `82ec4d628d0a85a2e89c05e8575795f29ddedf06`.
+The 13 registrations per device include the 14 named steps grouped by
+`179c82e4`. Jenkins #253's 84.2 desktop and 82.5 mobile seconds sum case
+durations within each profile. The trial runs the entire file with the
+ordinary two-worker config, both devices and seed 26.
+
+Both profiles still perform the width checks on the cached variable and
+the multiline grammar reference. These two named steps share an editor.
+Preview tracking (including horizontal clamping), panel hit testing,
+double-click selection, the five-pixel margin, and both above/below
+placements with their eight grace probes also run in each viewport.
+
+| Named step or standalone control | Retained observations | Profile |
+| --- | --- | --- |
+| Symbolic template, constructor/attribute, resolved member | Compile-time parameters and dependent sizes, UTF-8 source locations, grammar highlighting, field offset and comment dismissal | Desktop |
+| Edited type, attached documentation | The old panel disappears, the next snapshot changes i32 to bool, markup stays plain text, and unresolved syntax omits a type | Desktop |
+| Foundation undo, stale reply, busy inspection | Grammar edit/undo changes real ranges and completion, a held old worker reply cannot replace the new type, typing retires the busy worker and completes | Desktop |
+| Dwell restart | Switching symbols restarts the full interval, Escape and blank space dismiss the preview | Desktop |
+| Three bundled Templates steps | Cached declarations through an unrelated error, scrolling the virtualized pop body to fields/operators/indexes, End to reach the explicit type argument, valid and broken inputs | Pixel 7 |
+| Keywords/operators/braces, custom punctuation, foreach, capture aliases | Canonical signatures and source location, presenter on custom spelling, Home/End and scrolling to offscreen loop tokens, nested matched rule | Pixel 7 |
+| Saved foreach, pinned retarget, scroll/edit dismissal | Reload preserves user edits, continuous dwell at the margin changes the border and target, scrolling and keyboard selection retire the timer | Pixel 7 |
+
+The stock config's tags select these registrations before execution. The
+hover fixture uses a mouse on both profiles. Actual touch selection in
+`completion.spec.mjs` and link tapping in `isolation-navigation.spec.mjs`
+have their own registrations. All 14 named step bodies and all ten
+standalone control bodies are preserved.
+
+Host 11 ran Linux x64 on an Intel Xeon E5-2676 v3 (12 cores, 24 threads,
+11.52-CPU quota). Node 24.22.3, Playwright 1.65.1 and Chromium headless
+shell 159.0.8154.6 drove the stock 1440×1000 and Pixel 7 393×851
+contexts. The local site was packaged from the frozen main sources,
+including the app, editor, examples, builtins, serial and threaded
+reactors. The unchanged LLVM and cross compiler inputs used the two
+published `822adaaf` reactors and target files from the verified
+selected-import package. This local browser build has all three backend
+capabilities. The release-only first-edit and shader packaging stages
+were outside this fixture. The host needed the SDK startup objects
+bound for the Linux tool links. Running the Wasm link inside PRoot
+reported an aliased output. The ordinary host Wasm link then passed.
+The site manifest digest was
+`3eb44cefe0727d7a8921fc4998c7a7e39563b2fc15fcd32b6ced088d4d49dcbe`.
+All 165 asset entries verified, and each trial checked all 166 files,
+including the manifest, before starting.
+
+From `playground`, each trial ran
+`node node_modules/@playwright/test/cli.js test hover.spec.mjs --shuffle=26 --workers=2 --retries=0 --reporter=list,json`
+on loopback. Both timing locks covered one full spec at a time. Discovery
+and site bytes were warm. Each run used a fresh XDG cache, server and
+browser processes. GNU time measured the command with its waited children.
+RSS is the maximum for an individual process. The raw reports record each
+case, named step, duration, status and retry.
+
+| Complete spec, in run order | Passed | Wall s | Desktop / Pixel 7 summed case s | User / system CPU s | Peak RSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Original | 26 | 95.64 | 93.231 / 93.050 | 143.24 / 33.01 | 452432 |
+| Candidate | 18 | 60.83 | 57.032 / 58.601 | 89.11 / 20.95 | 431264 |
+| Candidate | 18 | 62.27 | 55.842 / 60.117 | 90.84 / 21.20 | 435660 |
+| Original | 26 | 92.34 | 89.935 / 90.040 | 139.02 / 30.71 | 455604 |
+
+Mean complete-spec wall time fell from 93.99 to 61.55 seconds, saving
+**32.44 seconds (34.5%)** across the two matched pairs. Each candidate
+ran nine cases per profile, including seven desktop and nine Pixel 7
+named steps. All four runs had zero skips, retries and failures.
+In a private copy of the site, the renderer displayed the real pop
+field signature `data: T[4]` as `data: T[8]`. Stock selection registered
+only the Pixel 7 Templates case. It exited 1 at the offscreen pop-body
+step with the expected and received signatures. The raw packet includes
+the failing trace, source-body hashes, site hashes, case and step ledgers.
+The complete Jenkins queue, release wall time and distance to a five-minute
+release remain unmeasured for this change. Native sanitizer builds do
+not exercise Playwright test registration.
+
 ## Sharing example executions in the two-device browser suite
 
 Assignment `95697296-1b0e-40dd-a929-59aacb331b22` from the Tower distributed
