@@ -53,6 +53,18 @@ The stock and edited hashes are respectively
 `3b2226646a29a0ca74a598d969d305fa676844d036ca675a34f06470399492cc` and
 `77473a228a327e976c9da7dd18b884ddfb0134637d7d47a87f0c1c61f58b7ba1`.
 
+## Vulkan compute authoring on Windows
+
+The published Win64 shader kits cover the raster examples above. As of Tower
+`2ced3c61`, source edits using `ComputeParameters` or `WordStoragePair` have
+a qualified Vulkan compiler on Linux x64. Follow the [allocation build](../shader_compute/allocation/README.md#emit-with-the-pinned-compiler)
+or the [two-buffer build](../shader_compute/storage_pair/README.md#build-and-inspect).
+For unchanged PARTICLE_FINAL sources, the latter also documents a checksummed
+shader ZIP that a Windows build can consume offline.
+
+The Windows producer and native edit/restore qualification are tracked in
+the [rendering journal](../../../docs/temporal-opcode-research-journal.md#windows-host-vulkan-compilation-of-edited-compute-sources).
+
 ## Rebuild from the source revision
 
 On Debian 12 x64, use the checked-in Linux bootstrap, LLVM/Clang/LLD 19.1.7,
