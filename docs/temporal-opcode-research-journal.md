@@ -201022,6 +201022,17 @@ contains the commands, old failure, corrected descriptor records, modules,
 packets, timings and sanitizer reports. Its SHA-256 is
 `a4643fc65380abc87f10d5dc581009b003feb4b7ab13aeb64ed1415f0b14f3b0`.
 
+The checked publisher reconciled two concurrent Draw handoff updates.
+The descriptor and handle fixes reached main as `b36f9ba9` and
+`20e744d3`. It reran the installed application checks against the archived
+stock bytes and the owned-path audit, then read back
+`b5de183de3d42857785d4f5aad44b2555c04682c` as remote main.
+At the subsequent check Jenkins returned HTTP 401 and GitHub listed zero
+statuses and check runs for that revision. The live receipt still reported
+`7b373bf58c630e687f7cd2f7a44fe30bdcf41c50` and site archive SHA-256
+`5818920fc9a0e0274c16932fee1b899e595c5d14ff6f01b6f7fd86ecce78f538`.
+Matching Jenkins and hosted delivery remain open.
+
 ### DXC archive acquisition in a fresh two-job Windows tooling package
 
 The distributed compiler manager assigned host 2 experiment
