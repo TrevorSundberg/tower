@@ -205789,6 +205789,24 @@ entries in its checksum manifest and all three Playwright trace ZIPs passed
 integrity checks. Browser results and timings in the archive belong to the
 original runs.
 
+Rendering received the Git blob at `d66187054d57847d3285abe21047ca937166926a`
+and independently verified its size, digest and 36 member checksums. In each
+of the three trace ZIPs, the original Foundation and LLVM shader strings
+matched both files under `shaders/`, including their final newlines.
+`cmp` also matched the files against the pre-fix CLI `before/bound.wasm` in
+[the CLI packet](evidence/flat_entry_fdc8bea5.tar.gz), at offsets 6600 and
+7112 for the 504-byte vertex and 204-byte fragment shaders, respectively.
+
+Rendering compared those same bytes with the module payloads and pipeline
+descriptors in `perf/{1,2,3}-r314.json` from [the device packet](evidence/bound_webgpu_1e4dd0b2.tar.gz).
+All 18 pipeline requests (Graph, Fast and LLVM, three cold/repeat pairs each)
+selected `vs` and `fs` while the shaders exported `main`. In the matching
+`abfix` captures, all 18 requests selected the entry names exported by the
+496-byte and 202-byte shaders, which matched the corresponding CLI Wasm spans.
+The receiving receipt is `a491548a-e906-4309-a2ed-2a6792086b0b`. This closes
+archive pickup `29ffcb95`. The Jenkins #314 Markdown file is tracked separately
+under `553fe6ba`. This comparison used the saved traces.
+
 **Linux CLI qualification of the placement fix.** Rendering assignment
 `fdc8bea5-1c54-4420-9f3b-079674b27af2` qualified compiler source
 `d2dd1b48369b97af5631da9bd792920149bf276d` on host 11. The clean Linux
