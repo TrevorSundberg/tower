@@ -206023,6 +206023,15 @@ The #323 and latest-build APIs returned HTTP 401 to host 4. At the
 verification time the live receipt still identified #313 at
 `4270a9a0434a0a7cb181992010bba53703bb822b`.
 
+The distributed compiler manager subsequently confirmed the authenticated
+result for the repair revision `6e2afe98fbce2a1b302e65f625ef2aa3da11fdfb`.
+Jenkins #323 completed site packaging in 51 seconds and completed the full
+Node and browser exports. The build later failed in Playwright. Those
+failures have separate owners. The passing packaging stage and the
+retained first-edit comparisons close the packaging qualification for
+assignment `21dcf01d-289b-4ea3-b8a0-4041ae97e55c`.
+[Jenkins #323](https://kinmenkill.com/agents/jenkins/job/tower/323/)
+
 #### Graph stdout call attribution and browser contract migration
 
 Assignment `7068e139-65d3-426f-8778-f3a2e810f08c`, Linux host 11.
