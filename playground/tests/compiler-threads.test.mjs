@@ -1,10 +1,12 @@
 import {test} from 'node:test';
 import {Worker} from 'node:worker_threads';
+import {readFileSync} from 'node:fs';
 import {readFile} from 'node:fs/promises';
 import {compilerThreads} from '../src/compiler-threads.mjs';
 import {TowerWASI} from '../src/wasi-host.mjs';
-import {loadTower as loadChecks} from '../src/tower-host.mjs';
+import {loadTower} from '../src/tower-host.mjs';
 import {copyText, guestString} from './guest_text.mjs';
+import {generatedSource} from './generated_source.mjs';
 import {selectedTestSteps} from './selected_test.mjs';
 
 const phase = (name, details = {}) => {
@@ -17,15 +19,19 @@ catch (error) {
   if (error.code !== 'ENOENT' || process.env.TOWER_REQUIRE_THREADS === '1') throw error;
 }
 
+async function readModules(modules) {
+  return Object.fromEntries(await Promise.all(modules.map(async path =>
+    [path, await readFile('scaffolding/' + path + '.tower', 'utf8')])));
+}
+
 async function selected(name, imports, settle) {
   const entry = 'compiler_threads.tower', suffix = '_' + name + '_test.tower';
   const files = await Promise.all([entry, 'compiler_threads' + suffix].map(async path =>
     ({path, text:await readFile(new URL(path, import.meta.url), 'utf8')})));
   const modules = ['bedrock','foundation_syntax','types','foundation','tower','library/testing','library/test_data','backend/text','library/vector'];
-  const builtins = Object.fromEntries(await Promise.all(modules.map(async path =>
-    [path, await readFile('scaffolding/' + path + '.tower', 'utf8')])));
+  const builtins = await readModules(modules);
   const image = await readFile(process.env.TOWER_TEST_WASM || 'build/browser-wasi/tower.wasm');
-  const checks = await loadChecks(image, undefined, builtins.foundation, undefined, builtins.bedrock,
+  const checks = await loadTower(image, undefined, builtins.foundation, undefined, builtins.bedrock,
     {tower:builtins.tower, builtins, imports, threads:{capacity:1}});
   try {
     for (const _ of selectedTestSteps(checks, entry, 65536, {files, suffix}, 2048)) {
@@ -105,19 +111,29 @@ test('a worker trap interrupts a blocked coordinator through shared failure stat
 });
 
 test('declaration, body checking, lowering and staging are deterministic at 1/2/4/8 workers', {skip:!bytes, timeout:120000}, async () => {
-  const {builtins, files, loadTower, loadTowerBytes, generatedSource} = await import('./compiler-fixtures.mjs');
-  const compiler = await readFile('build/browser-wasi-threads/tower.wasm');
-  const lrFixture = process.env.TOWER_TEST_LR_WASM && await readFile(process.env.TOWER_TEST_LR_WASM);
-  const sources = new Map(files.map(file => [file.path, file.text]));
+  // In a split release the portable checker override belongs only to selected().
+  const lrPath = process.env.TOWER_TEST_LR_WASM;
+  const shared = 'build/browser-wasi-threads/tower.wasm';
+  const compiler = await WebAssembly.compile(await readFile(lrPath ? shared : process.env.TOWER_TEST_WASM || shared));
+  const lrFixture = lrPath && await WebAssembly.compile(await readFile(lrPath));
+  const grammar = await readModules(['bedrock','foundation_syntax','types','foundation','tower']);
+  // Inputs imported by the fixture programs and their four Tower source producers.
+  const libraries = await readModules(['library/vector','tests/generic_body_cases','tests/stress_sources',
+    'tests/utility_checks','library/bytes','library/bytes_interface','library/bytes_types','library/platform','compiler/host_text']);
+  const files = Object.entries(libraries).map(([name, text]) => ({path:'.tower/' + name + '.tower', text}));
+  const sources = new Map();
+  const fixturePath = path => {
+    if (!/^[a-z0-9_]+(?:\/[a-z0-9_]+)*$/.test(path)) throw new Error('Invalid compiler thread fixture ' + path);
+    return 'scaffolding/tests/' + path + '.tower';
+  };
   const fixture = path => {
-    const source = sources.get('.tower/tests/' + path + '.tower');
-    if (source === undefined) throw new Error('Missing compiler thread fixture ' + path);
-    return source;
+    if (!sources.has(path)) sources.set(path, readFileSync(fixturePath(path), 'utf8'));
+    return sources.get(path);
   };
   let tower, capacity, pending, lrCode, result, foundationSize;
   const live = new Set(), mounted = [];
-  const open = image => (lrFixture ? loadTowerBytes : loadTower)(image, undefined,
-    builtins.foundation, undefined, undefined, {threads:{capacity}});
+  const open = image => loadTower(image, undefined, grammar.foundation, undefined, grammar.bedrock,
+    {tower:grammar.tower, builtins:grammar, project:{files}, threads:{capacity}});
   function start(operation) {
     if (pending) throw new Error('Overlapping compiler test requests');
     pending = operation();
@@ -138,8 +154,8 @@ test('declaration, body checking, lowering and staging are deterministic at 1/2/
     request_source(ctx, key) {
       const path = guestString(ctx, key);
       start(async () => {
-        const source = await generatedSource(tower, 'scaffolding/tests/' + path + '.tower');
-        sources.set('.tower/tests/' + path + '.tower', source);
+        const source = await generatedSource(tower, fixturePath(path));
+        sources.set(path, source);
       });
     },
     request_lr() {

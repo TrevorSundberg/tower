@@ -107501,6 +107501,96 @@ override. The default single-reactor configuration still honors its existing
 override. The split and single configurations and the unfiltered command
 require verification together on the updated fixture tree.
 
+### Fixture inputs for the four-capacity Node determinism check
+
+The distributed compiler manager assigned `bbe5fe43-a621-44cb-9e69-f0bf42434e20`
+after Jenkins #272 reported 45,104.794273 ms at
+`3ddde9544953eeb6426180b54c9f4337f8f6d15a`. The Node registration and its
+[Tower driver](../playground/tests/compiler_threads_determinism_test.tower)
+had the same blobs at the measurement freeze
+`02dea3f608cc2b26c65b03a08f17c647271c1d75`.
+The driver makes 102 independent compiler requests per capacity. Twenty
+rejections exercise diagnostics, including precedence, offsets across worker
+counts and the empty output on a rejected generic body. Of the 82 accepted
+requests, 42 use four-byte pointers and 40 use eight-byte pointers. The 20
+Graph/Fast pairs at each pointer size include the imported project. The window
+and iteration cases add two four-byte Graph requests. Capacity one also runs
+the four Tower source generators once for the matrix.
+
+The control read all 3,053 scaffolding Tower files into Node. Each fresh
+compiler received 3,063 source uploads totaling 12,267,559 bytes, including
+the loader's initial grammar inputs. The change reads fixture entry text by
+the path supplied by the Tower driver, caches that text, and installs five
+grammar modules and nine imported support files (14 uploads, 48,251 bytes per
+pool). The shared source-generator transport has its own module so this test
+can use it without importing the recursive directory reader. Node compiles
+each selected Wasm module once. Each capacity still opens and closes its own
+compiler instance, shared memory and worker group.
+
+One instrumented control run gave these wall times in ms. Pool ready is inside
+open. Foundation transport includes formatting, decoding and copying to the
+checker. Guest Foundation time runs from the length callback until fixture
+destruction begins, including baseline capture or comparison, forbidden-text
+checks and temporary release. Close measures the synchronous close call. The
+packet also records the subsequent exit of every worker.
+
+| Capacity | Open (pool ready) | Generate | LR | Semantic at 4 / 8 bytes | Compile at 4 / 8 bytes | Execute at 4 / 8 bytes | Foundation transport at 4 / 8 bytes | Guest Foundation at 4 / 8 bytes | Destroy | Close |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 167.5 (32.9) | 352 | 210 | 33 / 29 | 647 / 463 | 11 / 8 | 24 / 19 | 47 / 48 | 98 | 0.2 |
+| 2 | 140.0 (21.9) | 0 | 474 | 34 / 34 | 891 / 521 | 10 / 8 | 21 / 18 | 88 / 81 | 105 | 0.1 |
+| 4 | 138.4 (21.2) | 0 | 425 | 36 / 37 | 967 / 571 | 10 / 8 | 21 / 19 | 89 / 82 | 108 | 0.1 |
+| 8 | 148.7 (31.1) | 0 | 528 | 37 / 36 | 1282 / 815 | 11 / 8 | 21 / 19 | 94 / 83 | 113 | 0.1 |
+
+Candidate opens took 124.7 / 100.2 / 106.4 / 108.1 ms. The 408 compilations
+account for the largest measured cost and supply independent results for the
+determinism oracle. Both diagnostic traces recorded 416 execution steps, 328
+full Foundation transfers (9,637,352 bytes), four LR calls, eight semantic
+calls, four post-close rejections and exits for all 15 subject workers. The
+1,172 ordered records of generated and compiled inputs, status, stdout,
+diagnostic sites, Foundation byte counts and hashes, LR/semantic returns and
+closed-compiler responses compared equal. The Tower driver still compares
+every Foundation byte. Substituting the final byte at capacity two failed on
+`stress/workers`. Withholding `tests/generic_body_cases` failed at the import.
+
+Host 9 used one i7-12700KF, 12 cores / 20 logical CPUs, affinity 0–19,
+9.6-CPU cgroup quota, Node 24.22.3, WASI SDK 34, Release, one bootstrap job
+per object and four build jobs. The initial configure needed the installed
+host Clang path. The host linker needed the SDK's three glibc startup objects
+bound with PRoot for its helper tools. Node ran natively. The checked-in
+bootstrap SHA-256 was `022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`.
+The portable, work-enabled shared and worker-test reactor hashes were
+`c64ed1a376f1f657ef93e8a32269f612214b40afc374542660b1967678a3807a`,
+`977c7de00d959221340bd1bcbf4c117e0e3f905145d1ca2fcf82a83cf5e55152` and
+`eb3679e9a5c0462ec309472c45220add3a783de59e741ae765783e6bc883ed7c`.
+
+With the host timing lock held, each sample used a fresh Node process on a
+warm filesystem with the ordinary release flags, no reactor overrides and
+`TOWER_REQUIRE_THREADS=1 node --test --test-reporter=tap --test-name-pattern='declaration, body checking' playground/tests/compiler-threads.test.mjs`.
+Four control/candidate pairs ran in AB, BA, AB, BA order.
+
+| Pair | Control / candidate wall s | Control / candidate user + system CPU s | Control / candidate peak RSS KiB |
+| ---: | ---: | ---: | ---: |
+| 1 | 10.98 / 10.66 | 20.86 / 20.48 | 783888 / 561180 |
+| 2 | 10.86 / 10.48 | 20.53 / 19.96 | 787924 / 467348 |
+| 3 | 10.87 / 10.56 | 20.61 / 20.24 | 767300 / 461416 |
+| 4 | 10.82 / 10.53 | 20.42 / 20.11 | 768184 / 560424 |
+
+Median process wall fell 2.95%, CPU 1.92% and peak RSS 33.78%. The Node case
+itself fell from 10,753.75 to 10,447.55 ms. These samples cover the isolated
+registration. Jenkins runs other Node files concurrently.
+
+After integrating `e3f162469a25a7ecb86608f79b6dbd16bd869074`, the IDE
+objects relinked the portable and shared compilers (SHA-256
+`e17d9bc31a2bfa1251281f33d4627ed9fa73369944086282fee7bdb3c58865f6` and
+`9fd94259a7a28311cedf5ecdd53df25b1a5404d018b948f3319575165401007e`).
+Two more AB / BA process wall pairs took 10.90 / 10.47 and 10.86 / 10.57 s.
+The complete Node file passed all four registrations with zero skips in
+11.83 s TAP time. The focused case also passed with a shared checker override
+and with a portable checker plus an explicit shared LR image. Native
+sanitizer coverage does not apply to this Node-side test input change.
+The assignment packet contains build logs, input hashes, traces and GNU time
+records. Main Jenkins and site delivery are manager-owned.
+
 ### 2026-11-26 — Gzip publication and the independent decoder
 
 Host 8 started at `fbfdabf8`. The native inventory identifies the standalone
