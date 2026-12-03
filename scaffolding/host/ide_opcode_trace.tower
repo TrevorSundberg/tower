@@ -1,0 +1,78 @@
+import tower;
+import .compiler.execution_session;
+import .compiler.execution_graph_temporal;
+import .compiler.temporal_opcode_types;
+import .compiler.temporal_opcodes;
+import .compiler.interpreter_types;
+import .compiler.interpreter_trace;
+import .library.work_vector;
+import .library.work_vector_types;
+
+fn ide_opcode_event(kind: TemporalOpcode, value: u64, called: bool): IMTraceEvent {
+    if called { return IMTraceEvent.TraceCall; }
+    if kind == TemporalOpcode.Guard { return value == 0 ? IMTraceEvent.TraceOtherwise : IMTraceEvent.TraceTaken; }
+    if kind == TemporalOpcode.Address { return IMTraceEvent.TraceAddress; }
+    if kind == TemporalOpcode.Store || kind == TemporalOpcode.Print || kind == TemporalOpcode.Control
+        || kind == TemporalOpcode.Write { return IMTraceEvent.TraceStatement; }
+    return IMTraceEvent.TraceValue;
+}
+
+// Replay marks come exclusively from the accepted candidate's dispatch list.
+// Include an enclosing call as provenance without synthesizing a call event.
+fn ide_opcode_trace(session: ExecutionSession*, t: IMTrace*, run: GraphTemporalRun*): bool {
+    var graph = session.graph_temporal;
+    var prior = graph.accepted;
+    var preview = run == graph.candidate && run.had_prior;
+    var owner = preview ? prior : run;
+    var h = &owner.history;
+    if t.limit == 0 { return false; }
+    im_trace_reset(t, convert(u32, run.input.file.identity));
+    if run.had_prior && run.repair.dispatched.length == 0 { return true; }
+    var ids: work_vector(usize) = default;
+    defer work_vector_dispose(&ids);
+    if !work_vector_reserve(&ids, session.machine.budget, h.rows.length+1) { return false; }
+    ids.length = h.rows.length+1;
+    fill(ids.data, 0, ids.length*sizeof(usize));
+    var needed = ~convert(usize, 0);
+    if run.had_prior {
+        foreach (var dispatched in &run.repair.dispatched) {
+            var row = &h.rows.data[dispatched-1];
+            var call = row.called == null ? row.invocation : dispatched;
+            while call != 0 && ids.data[call] == 0 {
+                ids.data[call] = needed;
+                call = h.rows.data[call-1].invocation;
+            }
+        }
+    }
+    var m = &session.machine;
+    var root = im_trace_call(m, graph.request.entry, null, 0, 1, 0, run.had_prior);
+    ids.data[0] = root;
+    for (var i: usize = 0; i < h.rows.length; i++) {
+        var row = &h.rows.data[i];
+        if row.called != null && (!run.had_prior || ids.data[i+1] == needed) {
+            var parent = ids.data[row.invocation];
+            ids.data[i+1] = parent == 0 ? 0 : im_trace_call(m, row.called, row.node, parent,
+                convert(u64, row.detail), 0, run.had_prior);
+        }
+    }
+    foreach (var &call in &t.calls) { call.output_start = 0; call.output_end = 0; call.returned = true; }
+    for (var i: usize = 0; i < run.writes.length; i++) {
+        var row = &h.rows.data[owner.effect_rows.data[i]-1];
+        var invocation = ids.data[row.invocation];
+        if invocation != 0 && row.kind == TemporalOpcode.Write {
+            var call = &t.calls.data[invocation-1];
+            call.output_start = run.writes.data[i].offset;
+            call.output_end = call.output_start + run.writes.data[i].length;
+        }
+    }
+    var count = run.had_prior ? run.repair.dispatched.length : h.rows.length;
+    for (var i: usize = 0; i < count; i++) {
+        var id = run.had_prior ? run.repair.dispatched.data[i] : i+1;
+        var row = &h.rows.data[id-1];
+        if row.node != null && !opcode_is_recorder(row) {
+            var value = preview && run.repair.values.length != 0 ? run.repair.values.data[id-1] : row.value;
+            im_trace_occurrence(t, row.node, ide_opcode_event(row.kind, value, row.called != null), ids.data[row.invocation]);
+        }
+    }
+    return true;
+}

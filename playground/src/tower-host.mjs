@@ -124,10 +124,11 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
     close,
     configureModules: modules.configure,
     inputReceipt: modules.inputReceipt,
-    openGraphInput(handle, sourceRevision) {
+    openGraphInput(handle, sourceRevision, {opcodes = false} = {}) {
       if (!exports.tw_exec_graph_temporal_preview || !exports.tw_exec_graph_temporal_trace)
         throw new Error('Selected Graph compiler lacks whole-program temporal stdin');
-      if (!exports.tw_exec_graph_temporal_enable(handle, sourceRevision))
+      const enable = opcodes ? exports.tw_exec_graph_opcode_enable : exports.tw_exec_graph_temporal_enable;
+      if (!enable?.(handle, sourceRevision))
         throw new Error('Cannot enable temporal stdin on this Graph execution');
       let accepted, pending, running = false;
       function cancel() {

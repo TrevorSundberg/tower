@@ -203,8 +203,98 @@ fn opcode_test_heap(req: DriverRequest*, width: u32): void {
     execution_check(session.graph_temporal.accepted.repair.dispatched.length == 0, "retry uses last displayed input");
 }
 
+fn opcode_test_filter(req: DriverRequest*, width: u32, path: u8*, renamed: bool): void {
+    var full: ByteBuffer = default;
+    var source: ByteBuffer = default;
+    defer bytes_dispose(&full); defer bytes_dispose(&source);
+    execution_check(driver_request_path(&full, "", req.root, path) && driver_read_file(full.data, &source), "load stdin filter");
+    if renamed {
+        var found = strstr(source.data, "encode_group");
+        var count: usize = 0;
+        while found != null {
+            copy(found, "encode_block", strlen("encode_block")); count++;
+            found = strstr(found+strlen("encode_block"), "encode_group");
+        }
+        execution_check(count == 2, "rename both helper binding and call");
+    }
+    execution_fixture_input(req, "ordinary_stdin_entry.tower");
+    var session: ExecutionSession = default;
+    defer execution_session_close(&session);
+    execution_compile(&session, source.data, width, req.modules);
+    var request: TemporalOpcodeRequest = default;
+    execution_check(temporal_opcode_request(&session.program, session.program.root, 9, &request)
+        && execution_session_opcode_enable(&session, request), "request checked filter");
+    var images: u8*[6] = {"abcdefghi", "xbcdefghi", "xbcdyfghi", "xbcdyfghz", "xbcdyfghz", "abcdefghi"};
+    for (var at: usize = 0; at < sizeof(decltype(images))/sizeof(u8*); at++) {
+        var text = images[at];
+        execution_check(graph_test_begin(&session, 9, convert(u32, at+1), text), "begin filter edit");
+        graph_test_finish(&session);
+        var run = session.graph_temporal.accepted;
+        var clean: ExecutionSession = default;
+        defer execution_session_close(&clean);
+        execution_compile(&clean, source.data, width, req.modules);
+        var input = init(GraphCleanInput){image: init(SourceSnapshot){data: text, size: strlen(text)}, cursor: 0};
+        clean.foreign_call = graph_clean_platform; clean.output_context = bits(void*, &input);
+        execution_run(&clean, 31, 70000);
+        execution_check(clean.machine.done && !clean.machine.failed && execution_equal(&clean.output, &run.output)
+            && clean.machine.entry_result == run.result
+            && execution_bytes_equal(clean.machine.memory.data, clean.machine.memory.length, session.machine.memory.data, session.machine.memory.length),
+            "filter matches clean output, result and guest bytes");
+        if at == 4 { execution_check(run.changes.length == 0 && run.repair.dispatched.length == 0, "identical filter input"); }
+        if at > 0 && at < 4 { execution_check(run.changes.length == 1, "beginning, middle and end change one write"); }
+    }
+}
+
+fn opcode_test_selection(req: DriverRequest*, width: u32): void {
+    var source = "import tower; import library.platform; var buf: u8[3]; platform_read(0, &buf[0], 3); var value = buf[1 + (buf[0] & 1)]; platform_write(1, &value, 1);";
+    execution_fixture_input(req, "selected_load_input.tower");
+    var session: ExecutionSession = default;
+    defer execution_session_close(&session);
+    execution_compile(&session, source, width, req.modules);
+    var request: TemporalOpcodeRequest = default;
+    execution_check(temporal_opcode_request(&session.program, session.program.root, 9, &request)
+        && execution_session_opcode_enable(&session, request), "bind selected load");
+    var images: u8*[5] = {"0aa", "1aa", "1za", "1zb", "0zb"};
+    var results: u8*[5] = {"a", "a", "a", "b", "z"};
+    var load: usize = 0;
+    for (var at: usize = 0; at < sizeof(decltype(images))/sizeof(u8*); at++) {
+        if at == 1 {
+            execution_check(graph_test_begin(&session, 9, 2, "1aa"), "begin speculative selection");
+            while !session.machine.done { execution_session_graph_step(&session, 13); }
+            execution_check(graph_prepare_result(session.graph_temporal)
+                && session.graph_temporal.candidate.repair.selections.length != 0
+                && execution_session_graph_cancel(&session), "discard completed equal-valued selection before acceptance");
+            execution_check(graph_test_begin(&session, 9, 3, "0za"), "edit previously selected lane after cancellation");
+            graph_test_finish(&session);
+            execution_check(execution_text(&session.graph_temporal.accepted.output, "z"), "cancel retained original load subscription");
+            execution_check(graph_test_begin(&session, 9, 4, "0aa"), "restore initial lane value");
+            graph_test_finish(&session);
+        }
+        execution_check(graph_test_begin(&session, 9, convert(u32, at == 0 ? 1 : at+4), images[at]), "begin selected load edit");
+        graph_test_finish(&session);
+        var run = session.graph_temporal.accepted;
+        execution_check(execution_text(&run.output, results[at]), "selected output");
+        if at == 1 {
+            foreach (var id in &run.repair.dispatched) {
+                var row = &run.history.rows.data[id-1];
+                if row.kind == TemporalOpcode.Load && row.detail == run.history.rows.data[run.history.input.data[2]-1].address { load = id; }
+            }
+            execution_check(load != 0 && run.changes.length == 0, "equal-valued address change updates producer");
+        }
+        if at == 2 || at == 3 {
+            var seen = false;
+            foreach (var id in &run.repair.dispatched) { if load == id { seen = true; } }
+            execution_check(seen == (at == 3) && run.changes.length == convert(usize, at == 3),
+                "former lane no longer wakes the load and selected lane does");
+        }
+    }
+}
+
 fn temporal_opcode_graph_tests(request: DriverRequest*): void {
     for (var width: u32 = 4; width <= 8; width += 4) {
+        opcode_test_selection(request, width);
+        opcode_test_filter(request, width, "examples/base64/main.tower", true);
+        opcode_test_filter(request, width, "tests/whole_program_rot13_fixture.tower", false);
         opcode_test_heap(request, width);
         for (var i: usize = 0; i < 2; i++) {
             opcode_test_fixture(request, width, "tests/whole_program_bulk_expression_fixture.tower", false, i == 0);

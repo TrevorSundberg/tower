@@ -206795,3 +206795,67 @@ Debian sysroot to the generated hosted link commands. Both native builds
 used the repository's published bootstrap. At source publication
 the public commit status had no Jenkins result, the Jenkins endpoint
 required authentication and the site still served revision 4270a9a0.
+### Graph loads across changing byte producers and repair source traces
+
+Host 4 continued assignment b9380abd-1ea7-4daa-b721-963c8d1852ef from
+published main bd65c3f3 and integrated 83438234. Base64 uses an ordinary
+indexed load from an interned string. Changing a sextet changes that load's
+address. Its previous byte edges alone cannot recover the value at the new
+address, and the final guest memory can contain writes made after the load.
+The recorder now retains a per-address chain of preceding byte versions,
+including literal initialization. A repaired load selects each version
+strictly before its own occurrence and finds the allocation then live.
+The candidate owns the new operand selection until acceptance. A test
+changes the address between two equal bytes, cancels a finished preview,
+edits the previously selected byte, then accepts the address change and
+edits the old and new bytes independently.
+
+The version-2 Graph host derives source events from the guest occurrence IDs
+dispatched in the prepared revision. The cold trace uses recorded guest
+rows. The replay trace includes the checked function and enclosing call
+path for each dispatched row. A call-site counter local to its caller records
+the original invocation ordinal. No-op repair produces an empty trace.
+A portable host using openGraphInput with the opcode option recorded six
+revisions apiece of ordinary ROT13 and renamed-helper Base64. For the
+beginning, middle and end substitutions Base64 dispatched 320, 248 and 102
+guest occurrences. Each ROT13 substitution dispatched 33. The Base64 write
+ranges were [0,2), [5,7) and [11,12). Undo reported all three. Both programs
+produced zero marks on identical input. The native test compares each with
+fresh Graph output, return value and every guest memory byte on 4- and
+8-byte guests. The browser worker still selects version 1. A branch change,
+a changed store address and a changed read extent remain open.
+
+The matched expression profile used the pinned integer-policy bootstrap,
+LLVM 19, CPU 8 of the same i7-11700KF, one lane, both host timing locks and
+the same paired order and 65-revision fixture described above. The timer
+ends at acceptance and excludes source serialization. Independent wall/CPU
+medians in microseconds follow. The two cold samples per mode include
+session setup. Each edit category has 32 samples.
+
+| Input | Ordinary wall / CPU | Checkpoint wall / CPU | Opcode wall / CPU |
+| --- | ---: | ---: | ---: |
+| Cold | 1150 / 1156 | 1738 / 1744 | 1320 / 1326 |
+| Identical | 194.5 / 195.5 | 2.11 / 2.33 | 1.26 / 1.47 |
+| Left | 193.9 / 195.0 | 220.0 / 220.4 | 8.93 / 9.16 |
+| Both sides | 193.7 / 194.9 | 220.0 / 220.4 | 10.20 / 10.44 |
+| Undo | 194.2 / 195.3 | 220.0 / 220.4 | 11.24 / 11.48 |
+
+The byte-version chains and added occurrence fields bring the retained
+opcode vectors to 692,608 bytes for 1,241 guest occurrences (558 bytes
+per occurrence). Capacity was constant over all 65 revisions and is
+released at session close. Candidate selections are released at accept
+or cancel. Identical, left, both-sided and undo edits dispatched 0, 65,
+123 and 167 guest operations, respectively, and changed 0, 9, 22 and 24
+final guest bytes. Ordinary peak RSS was 75,848–75,852 KiB, checkpoint
+76,580–77,364 KiB and opcode 75,720–76,348 KiB. No repair workers overlap.
+These measurements cover this expression and omit compiler self-application.
+
+The combined source passed tower-execution, tower-graph-temporal and
+tower-temporal-opcodes. The unmodified pinned compiler also linked the SDK
+native compiler and execution test and completed the focused test. Portable
+reactor ea4cc174fa0ab2a7b6642a43aef563fc437a0878318dadaa512eeb0138b3dc55
+returned nine paged occurrence/edge receipts and twelve source traces. ASan
+passed. TSan failed six times before guest startup at ADDR_NO_RANDOMIZE,
+then completed the same focused test on the seventh launch. The runs used
+the project's instrumented Tower IR and native worker transport. Each opcode
+history in these tests has one execution owner.

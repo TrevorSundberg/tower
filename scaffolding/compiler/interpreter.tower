@@ -560,6 +560,13 @@ fn ix_read_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset: us
         }
         var terminator = index + n.name.length;
         memory[terminator] = 0;
+        if m.state.opcodes != null {
+            var h = m.state.opcodes;
+            for (var i: usize = 0; !h.failed && i < count; i++) {
+                var literal = opcode_row(h, TemporalOpcode.LiteralByte, node, convert(u64, memory[index+i]), i);
+                opcode_binding(h, index+i, opcode_word(literal));
+            }
+        }
         if !im_strings_set(m.state, im_key(node), at) {
             ix_fail(m, "Cannot allocate interpreter string storage", offset);
             return 0;
@@ -1203,9 +1210,17 @@ fn ix_call(m: IMExecution*, node: void*, offset: usize, task: IMTask*): void {
     var function = im_cached_node(m.state, binding);
     var history = m.state.opcodes;
     if history != null {
-        var id = opcode_row(history, TemporalOpcode.Fixed, node, 0, 0);
+        var key = im_key(node);
+        var calls = &im_frame(m.state).call_counts;
+        var found: bool;
+        var ordinal = im_map_get(calls, key, &found) + 1;
+        var id = opcode_row(history, TemporalOpcode.Fixed, node, 0, convert(usize, ordinal));
+        if id == 0 || !im_map_set(m.state, calls, key, ordinal) {
+            ix_fail(m, "Cannot retain temporal call occurrence", offset); return;
+        }
+        history.rows.data[id-1].called = binding;
         if n.value != null { opcode_arg(history, id, im_producer(m.state, n.value, false)); }
-        if !function.external && !work_vector_push(&history.calls, history.budget, id) { history.failed = true; }
+        if !work_vector_push(&history.calls, history.budget, id) { history.failed = true; }
     }
     var base: usize = 0;
     {
@@ -1249,7 +1264,10 @@ fn ix_call(m: IMExecution*, node: void*, offset: usize, task: IMTask*): void {
             if m.state.trace != null { invocation = im_trace_enter_call(m.state, binding, node); }
             var result = m.state.graph == null ? ix_foreign(m, binding, args, n.items.length)
                 : m.state.graph.foreign(m.state, binding, task, args, n.items.length);
-            if history != null && ix_ok(m) { im_publish_producer(m.state, node, false, history.last_result); }
+            if history != null && !history.failed {
+                history.calls.length--;
+                if ix_ok(m) { im_publish_producer(m.state, node, false, history.last_result); }
+            }
             if m.state.trace != null && ix_ok(m) { im_trace_return(m.state, invocation); }
             if ix_ok(m) && !im_values_set(m.state, im_key(node), result) {
                 ix_fail(m, "Cannot allocate interpreter value storage", offset);

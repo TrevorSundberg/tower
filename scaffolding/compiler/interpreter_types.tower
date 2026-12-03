@@ -37,6 +37,7 @@ struct IMFrame {
     tasks: work_vector(IMTask);
     values: work_vector(IMEntry);
     addresses: work_vector(IMEntry);
+    call_counts: work_vector(IMEntry);
     value_producers: work_vector(IMEntry);
     address_producers: work_vector(IMEntry);
 }

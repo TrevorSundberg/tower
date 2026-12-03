@@ -49,6 +49,7 @@ export fn interpreter_storage_dispose(m: IMState*): void {
         work_vector_dispose(&frame.tasks);
         work_vector_dispose(&frame.values);
         work_vector_dispose(&frame.addresses);
+        work_vector_dispose(&frame.call_counts);
         work_vector_dispose(&frame.value_producers);
         work_vector_dispose(&frame.address_producers);
     }
@@ -246,6 +247,7 @@ export fn im_frame_pop(m: IMState*): void {
     // Reuse a depth's contiguous scheduling buffers across calls. No allocations
     // in steady-state recursion/calls once each depth has reached its high water.
     frame.tasks.length = 0;
+    frame.call_counts.length = 0;
     frame.values.length = 0;
     frame.addresses.length = 0;
     if m.opcodes != null { frame.value_producers.length = 0; frame.address_producers.length = 0; }

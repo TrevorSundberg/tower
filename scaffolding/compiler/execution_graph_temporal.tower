@@ -506,6 +506,7 @@ fn graph_opcode_publish(graph: ExecutionGraphTemporal*, run: GraphTemporalRun*, 
         prior.history = default;
         run.effect_rows = prior.effect_rows;
         prior.effect_rows = default;
+        opcode_publish_selections(&run.history, &run.repair);
         var values = &run.repair.values;
         for (var i: usize = 0; i < values.length; i++) { run.history.rows.data[i].value = values.data[i]; }
         if values.length != 0 {

@@ -42,7 +42,10 @@ fn im_trace_reset(t: IMTrace*, revision: u32): void {
 fn im_trace_event(m: IMState*, node: void*, event: IMTraceEvent): u64 {
     var t = m.trace;
     if t.pending_root { im_trace_begin_root(m); }
-    var id = m.frames.data[m.frame_count - 1].invocation;
+    return im_trace_occurrence(t, node, event, m.frames.data[m.frame_count - 1].invocation);
+}
+
+fn im_trace_occurrence(t: IMTrace*, node: void*, event: IMTraceEvent, id: usize): u64 {
     if id == 0 { t.omitted++; return 0; }
     var mask = t.slots.length - 1;
     var hash = (bits(usize, node) >> 3) ^ (id * 2654435761) ^ convert(usize, event);

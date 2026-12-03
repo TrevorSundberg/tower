@@ -14,7 +14,10 @@ extern fn semantic_signed(type: FoundationType*): bool;
 extern fn im_binary_values(m: IMState*, op: u32, x: u64, y: u64, type: FoundationType*, right: FoundationType*, offset: usize): u64;
 extern fn im_convert_value(m: IMState*, x: u64, from: FoundationType*, to: FoundationType*, offset: usize): u64;
 
+struct TemporalLoadSelection { row: usize; address: usize; allocation: usize; first: usize; }
 struct TemporalOpcodeRepair {
+    selections: work_vector(TemporalLoadSelection);
+    sources: work_vector(TemporalOperand);
     values: work_vector(u64);
     dirty: work_vector(u8);
     dispatched: work_vector(usize);
@@ -29,6 +32,8 @@ struct TemporalOpcodeRepair {
 }
 
 fn opcode_repair_close(r: TemporalOpcodeRepair*): void {
+    work_vector_dispose(&r.selections);
+    work_vector_dispose(&r.sources);
     work_vector_dispose(&r.values);
     work_vector_dispose(&r.dirty);
     work_vector_dispose(&r.dispatched);
@@ -77,9 +82,23 @@ fn opcode_dispatch(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepa
     if row.kind == TemporalOpcode.Write { value = row.value; }
     if row.kind == TemporalOpcode.Fixed || row.kind == TemporalOpcode.AccessShape { return "Temporal repair requires a changed call or range"; }
     if row.kind == TemporalOpcode.Load {
-        if a != convert(u64, row.detail) { return "Temporal repair requires a new load address"; }
+        var width = row.count-1;
+        if a > convert(u64, row.extent) || convert(u64, width) > convert(u64, row.extent)-a { return "Address outside interpreter memory"; }
+        var address = convert(usize, a);
+        var selected = address != row.detail;
+        if selected && !work_vector_push(&r.selections, h.budget, init(TemporalLoadSelection){
+            row: id, address: address, allocation: opcode_allocation_before(h, address, id), first: r.sources.length }) {
+            return "Cannot retain temporal load selection";
+        }
         value = 0;
-        for (var i: usize = 1; i < row.count; i++) { value |= opcode_read_operand(h, r, first+i) << ((i-1)*8); }
+        for (var i: usize = 0; i < width; i++) {
+            var operand = h.edges.data[first+i+1].operand;
+            if selected {
+                operand = opcode_memory_before(h, address+i, id);
+                if !work_vector_push(&r.sources, h.budget, operand) { return "Cannot retain selected byte producer"; }
+            }
+            value |= opcode_projection(r.values.data[operand.producer-1], operand.lane) << (i*8);
+        }
     }
     if row.kind == TemporalOpcode.Store && row.count == 2 {
         if a != convert(u64, row.detail) { return "Temporal repair requires a new store address"; }
@@ -117,4 +136,30 @@ fn opcode_dispatch(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepa
     }
     opcode_change(h, r, id, value);
     return null;
+}
+
+// The selection was made against versions strictly before the load. The
+// candidate owns these edits until acceptance, including equal-valued rewires.
+fn opcode_publish_selections(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*): void {
+    foreach (var &selection in &r.selections) {
+        var row = &h.rows.data[selection.row-1];
+        row.detail = selection.address;
+        row.allocation = selection.allocation;
+        for (var i: usize = 1; i < row.count; i++) {
+            var index = row.first+i;
+            var edge = &h.edges.data[index];
+            var next = r.sources.data[selection.first+i-1];
+            if next.producer != edge.operand.producer {
+                var owner = &h.rows.data[edge.operand.producer-1].users;
+                while *owner != index+1 { owner = &h.edges.data[*owner-1].next; }
+                *owner = edge.next;
+                owner = &h.rows.data[next.producer-1].users;
+                edge.next = *owner;
+                *owner = index+1;
+            }
+            edge.operand = next;
+        }
+    }
+    work_vector_dispose(&r.selections);
+    work_vector_dispose(&r.sources);
 }

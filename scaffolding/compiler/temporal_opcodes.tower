@@ -23,6 +23,7 @@ fn opcode_history_close(h: TemporalOpcodeHistory*): void {
     work_vector_dispose(&h.edges);
     work_vector_dispose(&h.memory);
     work_vector_dispose(&h.live);
+    work_vector_dispose(&h.versions);
     work_vector_dispose(&h.input);
     work_vector_dispose(&h.calls);
     *h = default;
@@ -84,12 +85,16 @@ fn opcode_binding(h: TemporalOpcodeHistory*, address: usize, value: TemporalOper
     if h.failed { return; }
     var at = opcode_byte_slot(h, address);
     var map = &h.memory;
+    var previous: usize = 0;
     if at == map.length || map.data[at].address != address {
         if !work_vector_reserve(map, h.budget, map.length + 1) { h.failed = true; return; }
         if at < map.length { copy(map.data + at + 1, map.data + at, (map.length - at) * sizeof(TemporalByteVersion)); }
         map.length++;
+    } else { previous = map.data[at].version; }
+    if !work_vector_push(&h.versions, h.budget, init(TemporalVersionLink){source: value, previous: previous}) {
+        h.failed = true; return;
     }
-    map.data[at] = { address: address, source: value, allocation: opcode_allocation(h, address) };
+    map.data[at] = { address: address, source: value, allocation: opcode_allocation(h, address), version: h.versions.length };
 }
 
 fn opcode_memory_operand(h: TemporalOpcodeHistory*, address: usize): TemporalOperand {
@@ -142,8 +147,7 @@ fn opcode_birth(h: TemporalOpcodeHistory*, site: void*, start: usize, size: usiz
         if h.failed { return; }
         h.rows.data[id-1].allocation = birth;
         opcode_edge(h, id, old);
-        cell.allocation = birth;
-        cell.source = opcode_word(id);
+        opcode_binding(h, cell.address, opcode_word(id));
     }
 }
 
@@ -175,7 +179,34 @@ fn opcode_move(h: TemporalOpcodeHistory*, node: void*, to: usize, from: usize, s
 }
 
 fn opcode_is_recorder(row: TemporalOccurrence*): bool {
-    return row.kind == TemporalOpcode.AccessShape || row.kind == TemporalOpcode.InputByte || row.kind == TemporalOpcode.TransferByte
+    return row.kind == TemporalOpcode.LiteralByte || row.kind == TemporalOpcode.AccessShape || row.kind == TemporalOpcode.InputByte || row.kind == TemporalOpcode.TransferByte
         || row.kind == TemporalOpcode.Lifetime || row.kind == TemporalOpcode.LifetimeByte
         || (row.kind == TemporalOpcode.Constant && row.node == null);
+}
+
+fn opcode_memory_before(h: TemporalOpcodeHistory*, address: usize, occurrence: usize): TemporalOperand {
+    var at = opcode_byte_slot(h, address);
+    if at < h.memory.length && h.memory.data[at].address == address {
+        var version = h.memory.data[at].version;
+        while version != 0 {
+            var link = &h.versions.data[version-1];
+            if link.source.producer < occurrence { return link.source; }
+            version = link.previous;
+        }
+    }
+    return opcode_word(1);
+}
+
+fn opcode_allocation_before(h: TemporalOpcodeHistory*, address: usize, occurrence: usize): usize {
+    var i = occurrence-1;
+    while i != 0 {
+        var row = &h.rows.data[i-1];
+        if row.kind == TemporalOpcode.Lifetime && address >= row.detail {
+            var size = row.value;
+            if size == 0 { size = h.rows.data[h.edges.data[row.first].operand.producer-1].value; }
+            if convert(u64, address-row.detail) < size { return row.value == 0 ? 0 : i; }
+        }
+        i--;
+    }
+    return 0;
 }

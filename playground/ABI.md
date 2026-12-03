@@ -442,10 +442,14 @@ can bind the checked top-level entry before its first step. The native
 equivalent is `temporal_opcode_request` followed by
 `execution_session_opcode_enable`. Use the existing Graph input begin, step,
 preview, accept and cancel operations. The opcode request emits version 2.
-It supports ordinary stdin on the recorded control and memory-access path.
-A shape change fails the candidate and leaves the last accepted history
-available. The Playground display's existing version-1 path has a different
-counter and source-trace contract.
+`host.openGraphInput(handle, sourceRevision, {opcodes:true})` selects this
+request and supplies the corresponding trace through the usual host API.
+Loads can select a different address. Each selected byte reads the last
+version written before that load, including bytes from interned string
+literals. Acceptance updates the producer even when the new byte is equal.
+Changes to control topology, store addresses or platform buffer extents
+currently fail the candidate and preserve the last accepted history.
+The Playground worker's existing version-1 path still selects checkpoints.
 
 Version 2 exposes accepted `occurrences` and `operandEdges`. Page
 `tw_exec_graph_opcode_rows(handle, first, count)` (up to 128) and
@@ -465,3 +469,7 @@ guest occurrences are the non-recorder rows. On an identical edit the
 dispatch list is empty. Each returned JSON string borrows the IDE text
 buffer until the next serialization. Copy the receipt and output bytes
 before accepting another display revision or destroying its handle.
+The version-2 source trace aggregates actual guest dispatches by checked
+node, invocation and event. During repair the call table includes ancestors
+of dispatched operations and retains each call's original occurrence number.
+An ancestor's presence in that table does not produce a source mark.

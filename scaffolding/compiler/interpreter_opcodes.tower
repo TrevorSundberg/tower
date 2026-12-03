@@ -56,7 +56,7 @@ fn im_record_value(m: IMState*, node: void*, n: FoundationNode*, value: u64): vo
         if n.left != null { b = im_producer(m, n.left, false); }
     }
     if kind == TemporalOpcode.Constant && n.kind != KSizeOf && n.kind != KAlignOf && n.kind != KOperand && n.kind != KFunctionReference
-        && n.kind != KTypeReference {
+        && n.kind != KTypeReference && n.kind != KString {
         im_fail(m, "Unsupported temporal value operation", n.start); return;
     }
     if h.failed { return; }
@@ -70,6 +70,7 @@ fn im_record_value(m: IMState*, node: void*, n: FoundationNode*, value: u64): vo
             im_fail(m, "Unsupported temporal scalar load width", n.start); return;
         }
         h.rows.data[id-1].allocation = opcode_allocation(h, address);
+        h.rows.data[id-1].extent = m.memory.length;
         for (var i: usize = 0; i < im_type_size(&n.type); i++) { opcode_edge(h, id, opcode_memory_operand(h, address+i)); }
     }
     im_publish_producer(m, node, false, id);

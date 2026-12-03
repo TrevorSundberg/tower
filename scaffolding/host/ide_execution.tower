@@ -1,5 +1,6 @@
 import tower;
 import ide_types;
+import ide_opcode_trace;
 import ide_format_cases;
 import .compiler.execution_session;
 import .compiler.execution_graph_temporal;
@@ -482,7 +483,7 @@ export fn tw_exec_graph_temporal_trace(handle: u32, limit: u32): bool {
     var session = ide_execution(handle);
     if session == null || session.graph_temporal == null { return false; }
     var run = session.graph_temporal.candidate;
-    if run == null || session.machine.steps != convert(u64, run.reused) { return false; }
+    if run == null || (session.graph_temporal.request.entry == null && session.machine.steps != convert(u64, run.reused)) { return false; }
     var t = &bits(IdeExecution*, session).trace;
     var revision = convert(u32, run.input.file.identity);
     if t.limit == 0 {
@@ -491,6 +492,7 @@ export fn tw_exec_graph_temporal_trace(handle: u32, limit: u32): bool {
         if t.limit != convert(usize, limit) { return false; }
         im_trace_reset(t, revision);
     }
+    if session.graph_temporal.request.entry != null { return true; }
     session.machine.trace = t;
     t.pending_root = false;
     var parent: usize = 0;
@@ -716,7 +718,18 @@ export fn tw_exec_graph_opcode_dispatches(handle: u32, first: u32, count: u32): 
 
 export fn tw_exec_trace(handle: u32): u8* {
     var session = ide_execution(handle);
-    if session == null || session.machine.trace == null { return "null"; }
+    if session == null { return "null"; }
+    if session.graph_temporal != null && session.graph_temporal.request.entry != null {
+        var graph = session.graph_temporal;
+        var run = graph.candidate ?? graph.accepted;
+        if run == null || !run.prepared { return "null"; }
+        var trace = &bits(IdeExecution*, session).trace;
+        session.machine.trace = trace;
+        defer session.machine.trace = null;
+        if !ide_opcode_trace(session, trace, run) { return "null"; }
+        return ide_source_trace_json(trace, &ide_state().execution);
+    }
+    if session.machine.trace == null { return "null"; }
     return ide_source_trace_json(session.machine.trace, &ide_state().execution);
 }
 
