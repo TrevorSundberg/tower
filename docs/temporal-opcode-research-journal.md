@@ -202730,3 +202730,28 @@ reported `158c4c18e741f8eb70a19c0ca336813b069e8f8c` with archive SHA-256
 `b6bc1509ed267bd2e42abdb0cf0e1ae9907638e67713f6119dfe0cb65799d7a7`.
 Matching Jenkins and site publication remain unverified. This journal
 receipt adds no executable changes.
+
+### Installing the array mip WebGPU bindings with the Wasm
+
+Rendering assignment `9146c85d-ba37-48be-8fad-b19ed7f2b89e` owns the
+WebGPU application on slot 12. Slot 11 owns the Vulkan recorder. The
+starting main was `6065743a95b55ad0090796d48883ccde6c5d8906`.
+The fresh documented compiler build reproduced SHA-256
+`706a0ffac81d954560f6baec87d3e3de24bbe899d3d0fff40261e6a7e7345bb9`.
+The `0da8724e` recorder packet and its member inventory passed SHA-256
+verification. Rebuilding the unchanged canonical quarter reproduced its
+Wasm. Withholding the sidecar from that application produced a GET for
+`/reduce.wgsl.manifest` and `page.evaluate: Error: reduce.wgsl.manifest: 404`
+during open. The proposed installation uses the compiler's checked resource
+records from the same selector. The historical canonical supplier has
+evaluated attribute values and no source-level layout getters.
+
+**Device experiment.** An exported selector in the application brought
+the CPU texture operations into the Wasm import table. A separate query
+root can call the original private selector and keeps those imports out
+of the installed guest. A private layout function in a separate module
+also remained unresolved at the Wasm boundary. An exported definition
+resolved the application reference. The installed root uses that form.
+The editable fixture's former worker cache had retired its eighth files.
+The verified canonical packet and regenerated quarter oracle supplied all
+six matching editable outputs for the device replay.

@@ -1,0 +1,18 @@
+import tower;
+import library.graphics.gpu;
+import library.graphics.providers.webgpu_browser as provider;
+
+// Both definitions belong to the same installed Wasm. Keep the existing
+// explicit-layout entry callable for hosts which already use that ABI.
+extern fn mip_group(sampled: u32*, storage: u32*): u32;
+extern fn record_level(device: provider.BrowserDevice*, pass: GpuComputePass*, pipeline: GpuComputePipeline*,
+    previous: provider.BrowserView*, next: provider.BrowserView*, group_index: u32,
+    sampled_binding: u32, storage_binding: u32, width: u32, height: u32, layers: u32): void;
+
+export fn record_selected_level(device: provider.BrowserDevice*, pass: GpuComputePass*, pipeline: GpuComputePipeline*,
+    previous: provider.BrowserView*, next: provider.BrowserView*, width: u32, height: u32, layers: u32): void {
+    var sampled: u32;
+    var storage: u32;
+    var group = mip_group(&sampled, &storage);
+    record_level(device, pass, pipeline, previous, next, group, sampled, storage, width, height, layers);
+}

@@ -1,0 +1,63 @@
+import tower;
+import host.driver_files;
+import library.bytes;
+import library.graphics.shader_package;
+import library.graphics.storage_image;
+
+extern fn getenv(name: u8*): u8*;
+extern fn strstr(text: u8*, needle: u8*): u8*;
+extern fn strlen(text: u8*): usize;
+extern fn strncmp(left: u8*, right: u8*, length: usize): i32;
+extern fn puts(message: u8*): i32;
+extern fn exit(code: i32): void;
+
+fn resource(text: u8*, role: u8*, group: u32*, binding: u32*): bool {
+    var row = strstr(text, role);
+    if row == null { return false; }
+    var cursor = row + strlen(role);
+    if strstr(cursor, role) != null || !shader_coordinate(&cursor, *",", group)
+        || strncmp(cursor, "binding", strlen("binding")) != 0 { return false; }
+    cursor += strlen("binding");
+    return shader_coordinate(&cursor, 10, binding);
+}
+
+fn install(): i32 {
+    var path = getenv("MANIFEST");
+    var shader = getenv("SHADER");
+    var code: ByteBuffer = default;
+    defer bytes_dispose(&code);
+    var receipt: ByteBuffer = default;
+    defer bytes_dispose(&receipt);
+    if path == null || !driver_read_file(path, &receipt) { puts("Cannot read mip resource manifest"); return 1; }
+    if strlen(receipt.data) != receipt.length { puts("Unexpected NUL in mip resource manifest"); return 1; }
+    var sampled: ImageBinding;
+    var storage: StorageImageBinding;
+    if !resource(receipt.data, "\nresource=sampled-2d-array-float,group", &sampled.group, &sampled.binding)
+        || !resource(receipt.data, "\nresource=storage-write-2d-array-rgba32float,group", &storage.group, &storage.binding)
+        || sampled.group != storage.group || sampled.binding == storage.binding {
+        puts("Mip recorder requires one sampled and one storage array binding in the same group"); return 1;
+    }
+    var digest: ShaderHex;
+    var pin = strstr(receipt.data, "\nsha256=");
+    if shader == null || !driver_read_file(shader, &code) || !shader_digest(code.data, code.length, &digest) || pin == null {
+        puts("Missing mip shader or digest"); return 1;
+    }
+    pin += strlen("\nsha256=");
+    var digits = sizeof(ShaderHex) - 1;
+    if strlen(pin) != digits + 1 || pin[digits] != 10 || strncmp(pin, &digest[0], digits) != 0 {
+        puts("Mip resource manifest digest differs from shader"); return 1;
+    }
+    var output = getenv("OUTPUT");
+    var module: ByteBuffer = default;
+    defer bytes_dispose(&module);
+    if output == null || !shader_field(&module, "import tower;\nexport fn mip_group(sampled: u32*, storage: u32*): u32 { *sampled = ")
+        || !shader_coordinate_text(&module, sampled.binding) || !shader_field(&module, "; *storage = ")
+        || !shader_coordinate_text(&module, storage.binding) || !shader_field(&module, "; return ")
+        || !shader_coordinate_text(&module, sampled.group) || !shader_field(&module, "; }\nexport fn mip_digest(): u8* { return \"")
+        || !shader_field(&module, &digest[0]) || !shader_field(&module, "\"; }\n")
+        || !driver_write_file(output, module.data, module.length) {
+        puts("Cannot write installed mip layout"); return 1;
+    }
+    return 0;
+}
+exit(install());

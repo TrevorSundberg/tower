@@ -150,9 +150,18 @@ WGSL in the Wasm data. At execution, `create_module(device)` borrows the
 accessor's byte range and calls the selected provider on the caller's device.
 The browser checks the range against guest memory before decoding it.
 The caller uses the provider's asynchronous pipeline request for this module.
-It matches the module digest to `reduce.wgsl.manifest` and passes the emitted
-sampled and storage binding numbers to `record_level`. This recorder expects
-two distinct bindings in one group. For each caller-opened compute pass,
+The Wasm Make target asks the compiler for the resource records of that
+same selector. A native Tower build tool checks the digest and the two
+roles, then installs their common group, individual slots and shader digest
+in the guest. The build directory keeps these intermediate files in
+`.mip/`. Install `mip.wasm`, `webgpu.mjs`, `graphics-imports.mjs` and
+`host-bytes.mjs` together. The fixture also reads its input and CPU
+expectation files. The browser verifies the shader digest against the
+installed value before it prepares the pipeline.
+
+For each caller-opened compute pass, `record_selected_level` receives the
+pipeline, adjacent view handles and destination extent. It calls the
+existing explicit-slot `record_level` entry using the installed layout.
 Tower binds the previous and next single-mip array views and dispatches
 ceil(width/8) × ceil(height/8) × layers for the destination extent. The caller
 ends the pass, finishes and submits the encoder, awaits completion and maps
@@ -219,10 +228,13 @@ bash "$m/check_canonical_browser.sh" "$PWD/build/mip_canonical_webidl"
 The script verifies the 79-member WebIDL packet from `fd1e3a70` and its
 two canonical shader references. It rebuilds the quarter CPU chains with
 `oracle.tower`, verifies their pinned digests, and reads the eighth uploads
-and expectations from the packet. For the quarter, one-eighth edit and
+and expectations from the packet. For the quarter, one-eighth edit, 13/9 binding edit and
 quarter restoration, the receiver compares the submitted shader with the
 Wasm span and direct emission, checks each actual pipeline, binding, mip
-view and dispatch, and saves all three fully mapped chains. The discard run
+view handle and dispatch, and saves all three fully mapped chains. Its
+installation directory contains only the Wasm and three JavaScript modules.
+The receiver asserts the complete HTTP request list. The standalone shader
+and manifest stay on the test runner's side. The discard run
 ends the recorded passes and submits copies on a fresh encoder. All mapped
 bytes must match the initial uploads. A colliding binding must still fail
 and preserve the last accepted Wasm and depfile. The restored Wasm and

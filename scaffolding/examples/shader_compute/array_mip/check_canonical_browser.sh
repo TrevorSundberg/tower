@@ -57,13 +57,13 @@ check() {
         --jobs 1 --target wasm32-unknown-unknown --webidl --emit shader --shader-stage compute --entry reduce \
         --shader-asset array_mip --workgroup-size 8x8x1 --depfile "$out/$phase.d" -o "$wgsl"
     cmp "$reference" "$wgsl"
-    sed "s/^sha256=.*/sha256=$(sha256sum "$reference" | cut -d' ' -f1)/" "$out/reference.manifest" | cmp - "$wgsl.manifest"
+    sed "s/^sha256=.*/sha256=$(sha256sum "$reference" | cut -d' ' -f1)/" "${4:-$out/reference.manifest}" | cmp - "$wgsl.manifest"
     for dep in "$out/build/mip.wasm.d" "$out/$phase.d"; do
         grep -F "$supplier" "$dep" > /dev/null || { echo "Missing supplier in $dep" >&2; return 1; }
     done
     "${app[@]}" -q mip.wasm
     "${app[@]}" mip.wasm
-    node "$here/check_browser.mjs" "$out/build/mip.wasm" "$cases" "$wgsl" "$out/$phase" --trace
+    node "$here/check_browser.mjs" "$out/build/mip.wasm" "$cases" "$wgsl" "$out/$phase" "${5:---trace}"
     cp "$out/build/"mip.wasm{,.d} "$out/$phase/"
 }
 
@@ -78,6 +78,21 @@ if "${app[@]}" mip.wasm > "$out/collision.log" 2>&1; then echo 'Accepted collidi
 grep -F 'sampled and storage array bindings collide' "$out/collision.log"
 cmp "$out/eighth/mip.wasm" "$out/build/mip.wasm"
 cmp "$out/eighth/mip.wasm.d" "$out/build/mip.wasm.d"
+
+# Distinct groups are valid shader metadata but unsupported by this recorder.
+sed 's/StorageImageBinding, { group: 0, binding: 21/StorageImageBinding, { group: 1, binding: 21/' "$out/original.tower" > "$supplier"
+if "${app[@]}" mip.wasm > "$out/groups.log" 2>&1; then echo 'Accepted split mip groups' >&2; exit 1; fi
+grep -F 'Mip recorder requires one sampled and one storage array binding in the same group' "$out/groups.log"
+cmp "$out/eighth/mip.wasm" "$out/build/mip.wasm"
+cmp "$out/eighth/mip.wasm.d" "$out/build/mip.wasm.d"
+
+# Replay the independently qualified 13/9 edit with the identical application.
+recorder=$evidence/array_mip_webgpu_recorder_7d150b94.tar.gz
+printf '%s  %s\n' 74e7224c4f5639e1b6aa033aac544953b89845d89c39a22e302398feb85b4b19 "$recorder" | sha256sum --strict -c -
+tar -xOf "$recorder" ./controls/slots.wgsl > "$out/remap.reference.wgsl"
+tar -xOf "$recorder" ./controls/slots.wgsl.manifest > "$out/remap.reference.manifest"
+sed -e 's/binding: 740 })/binding: 13 })/' -e 's/binding: 21 })/binding: 9 })/' "$out/original.tower" > "$supplier"
+check remap "$out/remap.reference.wgsl" "$quarter_cases" "$out/remap.reference.manifest" --remap
 
 cp "$out/original.tower" "$supplier"
 check restored "$out/quarter.reference.wgsl" "$quarter_cases"

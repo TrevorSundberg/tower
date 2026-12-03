@@ -10,7 +10,7 @@ async function digest(bytes) {
     b => b.toString(16).padStart(2, '0')).join('');
 }
 
-async function replay(device, app, variant, width, height, levels, saveReadback, discard) {
+async function replay(device, app, variant, width, height, levels, saveReadback, discard, observeBorrow) {
   const layers = 5, pixelBytes = 16;
   const [initial, expected] = await Promise.all(['initial', 'expected'].map(
     name => file(`${variant}/${name}.bin`)));
@@ -28,7 +28,11 @@ async function replay(device, app, variant, width, height, levels, saveReadback,
     }
     if (offset !== expected.length || offset !== initial.length) throw Error('fixture size');
     let encoder = device.createCommandEncoder();
-    const handles = views.map(view => app.borrow(view));
+    const handles = views.map(view => {
+      const handle = app.borrow(view);
+      observeBorrow?.(view, handle);
+      return handle;
+    });
     for (let level = 1; level < levels; ++level) {
       const pass = encoder.beginComputePass();
       try {
@@ -76,24 +80,6 @@ async function replay(device, app, variant, width, height, levels, saveReadback,
   } finally { for (const {buffer} of outputs) buffer.destroy(); texture.destroy(); }
 }
 
-// The compiler emits these two role-specific records from the imported
-// declaration attributes. The digest ties them to the live Wasm byte span.
-function mipBindings(manifest) {
-  function resource(role) {
-    const rows = manifest.split('\n').filter(line => line.startsWith('resource=' + role + ','));
-    const match = rows.length === 1 && /,group(\d+),binding(\d+)$/.exec(rows[0]);
-    if (!match) throw Error('Missing or ambiguous mip resource ' + role);
-    const group = Number(match[1]), binding = Number(match[2]);
-    if (group > 0xffffffff || binding > 0xffffffff) throw Error('Mip resource exceeds u32');
-    return {group, binding};
-  }
-  const sampled = resource('sampled-2d-array-float');
-  const storage = resource('storage-write-2d-array-rgba32float');
-  if (sampled.group !== storage.group || sampled.binding === storage.binding)
-    throw Error('Mip recorder requires distinct bindings in one group');
-  return [sampled.group, sampled.binding, storage.binding];
-}
-
 // The borrowed provider owns the pending request and takes the module handle.
 // Yield to the browser while Dawn builds the pipeline and checks the module.
 async function preparePipeline(imports, device, shader) {
@@ -112,10 +98,7 @@ async function preparePipeline(imports, device, shader) {
 }
 
 async function openMip(session) {
-  const [binary, manifestBytes] = await Promise.all([
-    WebAssembly.compileStreaming(fetch('mip.wasm')), file('reduce.wgsl.manifest')]);
-  const manifest = new TextDecoder().decode(manifestBytes);
-  const bindings = mipBindings(manifest);
+  const binary = await WebAssembly.compileStreaming(fetch('mip.wasm'));
   let app, code, offset;
   const env = {};
   const ctx = {memory: () => new Uint8Array(app.memory.buffer)};
@@ -135,16 +118,17 @@ async function openMip(session) {
   const shader = app.create_module(device);
   if (!shader || !code) throw Error('Missing guest module');
   const sha256 = await digest(code);
-  if (!manifest.split('\n').includes('sha256=' + sha256)) throw Error('Mip shader digest differs from manifest');
+  const pin = new Uint8Array(app.memory.buffer, app.mip_digest(), sha256.length);
+  if (new TextDecoder().decode(pin) !== sha256) throw Error('Installed mip layout digest differs from guest shader');
   const pipeline = await preparePipeline(session.imports, device, shader);
   return {borrow:session.borrow, sha256, span:{offset, size:code.length},
     record(pass, previous, next, width, height, layers) {
       session.recordComputePass(pass, id =>
-        app.record_level(device, id, pipeline, previous, next, ...bindings, width, height, layers));
+        app.record_selected_level(device, id, pipeline, previous, next, width, height, layers));
     }};
 }
 
-export async function capture({saveReadback, moduleOnly = false, discard = false, physicalOnly = false, observeDevice} = {}) {
+export async function capture({saveReadback, moduleOnly = false, discard = false, physicalOnly = false, observeDevice, observeBorrow} = {}) {
   const {openBorrowedGraphics} = await import('./graphics-imports.mjs');
   const adapter = await navigator.gpu.requestAdapter();
   if (!adapter) throw Error('WebGPU adapter unavailable');
@@ -161,7 +145,7 @@ export async function capture({saveReadback, moduleOnly = false, discard = false
       const cases = [];
       if (!moduleOnly) {
         for (const [id,w,h,n] of [[0,128,128,8],[1,128,128,8],[2,19,15,2]])
-          cases.push(await replay(device, app, id, w, h, n, saveReadback, discard));
+          cases.push(await replay(device, app, id, w, h, n, saveReadback, discard, observeBorrow));
       }
       const validation = await device.popErrorScope();
       if (validation || errors.length) throw Error(validation?.message ?? errors.join('\n'));

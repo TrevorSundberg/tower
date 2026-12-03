@@ -10,7 +10,8 @@ ifneq ($(webidl_entry),$(notdir $(filter %.tower,$(webidl_entry))))
 $(error $(webidl_binding) must name one sibling Tower entry)
 endif
 
-$(webidl_guest): $(example)$(webidl_entry) $(TOWERC) $(rules) $(webidl_binding) $(webidl_rule)
+webidl_root ?= $(example)$(webidl_entry)
+$(webidl_guest): $(webidl_root) $(example)$(webidl_entry) $(TOWERC) $(rules) $(webidl_binding) $(webidl_rule)
 	$(TOWERC) $< --jobs $(JOBS) --foundation $(sources)/foundation.tower --target wasm32-unknown-unknown \
 	    --webidl --providers $(sources)/library/graphics/providers/catalog.tower --depfile $@.d -o $@
 
