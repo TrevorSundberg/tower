@@ -2,14 +2,35 @@ import tower;
 import reduce as kernel;
 import library.target_artifact;
 import library.graphics.word_grid;
+import library.graphics.shader_code;
 import library.graphics.gpu;
 import selected_provider as provider;
 
-extern fn reduce_bytes(size: usize*): u8*;
+extern fn reduce_package(size: usize*): u8*;
 
 [compute_workgroup(TiledWordEdge, TiledWordEdge, 1)]
-[target_artifact(TargetArtifactKind.WordComputeShader, reduce_bytes)]
+[target_artifact(TargetArtifactKind.WebGpuArrayComputePackage, reduce_package)]
 fn selected_reduce(): decltype(kernel.reduce) { return kernel.reduce; }
+
+fn reduce_bytes(size: usize*): u8* {
+    var package = reduce_package(size);
+    var header = bits(WebGpuArrayComputeHeader*, package);
+    *size -= convert(usize, header.code_offset);
+    return package + convert(usize, header.code_offset);
+}
+
+export fn mip_digest(): u8* {
+    var size: usize;
+    return reduce_package(&size) + sizeof(WebGpuArrayComputeHeader);
+}
+
+export fn mip_group(sampled: u32*, storage: u32*): u32 {
+    var size: usize;
+    var header = bits(WebGpuArrayComputeHeader*, reduce_package(&size));
+    *sampled = header.sampled_binding;
+    *storage = header.storage_binding;
+    return header.group;
+}
 
 export fn create_module(device: provider.BrowserDevice*): GpuShader* {
     var size: usize = 0;

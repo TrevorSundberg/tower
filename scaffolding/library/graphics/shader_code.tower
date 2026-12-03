@@ -11,3 +11,12 @@ struct MacMetalLibraryCode { data: u8*; size: usize; }
 
 // One checked compute package with indexed read/write word storage.
 struct VulkanIndexedWordShader { code: VulkanSpirvCode; storage: IndexedWordStorage; }
+
+// WebGpuArrayComputePackage begins with four aligned little-endian words,
+// followed by the NUL-terminated SHA-256 hex digest and the WGSL bytes.
+struct WebGpuArrayComputeHeader {
+    group: u32;
+    sampled_binding: u32;
+    storage_binding: u32;
+    code_offset: u32;
+}

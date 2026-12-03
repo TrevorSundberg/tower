@@ -202896,3 +202896,62 @@ five canonical captures, three editable captures and instrumented capture
 all reported completion and zero validation errors. This receipt adds
 documentation and reuses the recorded device and performance measurements.
 [Original device captures](evidence/array_mip_installed_bindings_9146c85d.tar.gz)
+
+### Single-pass WebGPU array mip installation
+
+Rendering assignment `0e838136-e6d3-482d-a5c6-e210d13c813c`, slot 12,
+started from `ca54f85737bbefc67d4dbb8e16c76d029ad4fa7e`. The control
+rebuild used the checked-in Linux bootstrap and reproduced compiler SHA-256
+`706a0ffac81d954560f6baec87d3e3de24bbe899d3d0fff40261e6a7e7345bb9`.
+The accepted packet at `fa08ffef` and all its members verified. Its serial
+0.667 s installer build and 0.442 s separate query explain most of the
+difference between the 0.739 s guest baseline and 1.875 s installed build.
+
+**Proposal.** In the ordinary guest compile, `driver_artifact_request`
+evaluates the selector to its bound declaration. `emit_parameter_shader`
+returns the WGSL bytes and a `PackageGraphicsInterface` with the sampled
+and storage coordinates from the nominally checked parameters. Install the
+coordinates and digest with those bytes under a distinct artifact kind.
+The standalone manifest writer already consumes the same interface.
+
+**Experiments.** The pinned bootstrap rejected an `else if` spelling in
+the driver. After nesting the branch, the first canonical build caught a
+checked narrowing of slot 740 while writing the little-endian prefix.
+Masking each shifted word to its low byte preserves the upper bytes for
+subsequent iterations. Both failures occurred before device qualification.
+
+**Implementation and device check.** The opt-in
+`TargetArtifactKind.WebGpuArrayComputePackage` carries four little-endian
+u32s, a NUL-terminated hex digest of the emitted WGSL and that same WGSL.
+The driver checks for one sampled array and one writable RGBA32Float array
+in a common group before copying the package into backend-owned static
+storage. The executable exposes the existing `mip_group`, `mip_digest`
+and explicit-slot `record_level` ABI. Its build-local root binds the entry
+and recorder. Standalone emission still produces the independently
+checked manifest. Upgrading an existing output tree exposed a stale third
+import of the generated layout and a duplicate `mip_group` export.
+Comparing the entire expected import list regenerated that root. The
+upgraded image then matched a fresh build and its next Make query was clean.
+
+A clean Linux kit built with `bash playground/scripts/build_linux_x64.sh
+NEW_DIR` reproduced candidate ELF SHA-256
+`ca45d0c92e4eae285c46275937f3149ce507dfdf4620032f9f8bba2c06d8b1fa`.
+The historical canonical supplier in the accepted packet has SHA-256
+`454dc5906022e67e28ceb482ce1e6bcd7e990233d3c2c4dde46561bede0f48b0`.
+The canonical quarter Wasm grew from 7,940 to 7,959 bytes. New SHA-256
+digests for quarter/restored, eighth and remapped quarter respectively
+are `96a20f55ab0db570fe6565a6ca250278eac03b11b7ec051a5f3cd8f1b17aec7f`,
+`480d3ad21ec8b782b477ccb2de9275378d410244e4648622e1b5b9552e96259b`
+and `b196ba22290883e914b7dcc0e8684775767b8c4d5bba263ed609d4c2a62abadc`.
+The common package prefix moved the submitted quarter from memory offset
+4194304 to 4194385. Chromium 159.0.8154.6 selected the physical NVIDIA
+GeForce RTX 4070 Ti (0x2782, Lovelace), Vulkan, driver 595.99.02.
+All eight canonical and editable captures completed with zero validation
+errors. Their 24 mapped chains, submitted modules, borrowed views, binding
+records, four installed paths and 14 HTTP requests per capture matched
+the prior physical records. This includes the 13/9 edit, restoration to
+740/21 and discard. Corrupting only the embedded digest failed during
+browser open. Both binding collision and split group preserved the last
+accepted Wasm and depfile. Both matching historical SDK/source pairs
+(`5c166149` and `d9ac76da`) reproduced their original WGSL, SPIR-V and
+manifests. The second archive carries its executable at its root.

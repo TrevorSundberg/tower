@@ -143,21 +143,22 @@ driver-module receipts belong to Draw. [Pinned water-mip journal](https://github
 
 ## Resident WebGPU application
 
-`browser.tower` selects `kernel.reduce` with the same two attributes as the
-Vulkan application. The provider catalog selects WebGPU for wasm32 WebIDL.
-The compiler reads the workgroup from the checked selector and embeds the
-WGSL in the Wasm data. At execution, `create_module(device)` borrows the
-accessor's byte range and calls the selected provider on the caller's device.
-The browser checks the range against guest memory before decoding it.
-The caller uses the provider's asynchronous pipeline request for this module.
-The Wasm Make target asks the compiler for the resource records of that
-same selector. A native Tower build tool checks the digest and the two
-roles, then installs their common group, individual slots and shader digest
-in the guest. The build directory keeps these intermediate files in
-`.mip/`. Install `mip.wasm`, `webgpu.mjs`, `graphics-imports.mjs` and
-`host-bytes.mjs` together. The fixture also reads its input and CPU
-expectation files. The browser verifies the shader digest against the
-installed value before it prepares the pipeline.
+`browser.tower` selects `kernel.reduce` and requests a
+`WebGpuArrayComputePackage`. In one guest compile, the compiler resolves
+the selector, checks its workgroup and the nominal sampled and storage array
+parameters, and emits WGSL. The package starts with four little-endian u32
+fields for the common group, sampled slot, storage slot and WGSL offset.
+The NUL-terminated SHA-256 hex digest follows the header, then the WGSL.
+The linked package lives in immutable, four-byte-aligned Wasm data.
+
+At execution, `create_module(device)` passes the WGSL range to the provider
+on the caller's device. The browser checks the range against guest memory
+before decoding it and verifies its digest before requesting the pipeline.
+Standalone shader emission still writes the shader and its resource manifest.
+GNU Make needs only the two-import root in `.mip/` to build the application.
+Install `mip.wasm`, `webgpu.mjs`, `graphics-imports.mjs` and `host-bytes.mjs`
+together. The fixture also reads its input and CPU
+expectation files.
 
 For each caller-opened compute pass, `record_selected_level` receives the
 pipeline, adjacent view handles and destination extent. It calls the

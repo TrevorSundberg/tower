@@ -20,6 +20,7 @@ import .library.bytes_types;
 import .library.vector;
 import .library.bytes_interface;
 import .library.graphics.shader_package;
+import .library.graphics.shader_code;
 import .library.graphics.compute_parameters;
 import .library.graphics.graphics_shader_input;
 import .library.graphics.word_grid;
@@ -28,6 +29,24 @@ import .library.target_artifact;
 extern fn backend_static_bytes(backend: void*, accessor: void*, data: u8*, size: usize, section: u8*, alignment: u32): bool;
 extern fn backend_graphics_artifact_entry(backend: void*, entry: void*): bool;
 extern fn driver_output_name(emit: u8*, wasm: bool, windows: bool): u8*;
+
+fn driver_install_array_compute(backend: void*, accessor: void*, code: ByteBuffer*, graphics: PackageGraphicsInterface): bool {
+    var digest: ShaderHex;
+    if !shader_digest(code.data, code.length, &digest) { return false; }
+    var package: ByteBuffer = default;
+    defer bytes_dispose(&package);
+    var words: u32[sizeof(WebGpuArrayComputeHeader) / sizeof(u32)] = {
+        graphics.image_group, graphics.image_binding, graphics.storage_binding,
+        convert(u32, sizeof(WebGpuArrayComputeHeader) + sizeof(ShaderHex))
+    };
+    for (var i: usize = 0; i < sizeof(decltype(words)) / sizeof(u32); i++) {
+        for (var j: u32 = 0; j < convert(u32, sizeof(u32)); j++) {
+            if !bytes_push(&package, convert(u8, (words[i] >> (j * 8)) & 255)) { return false; }
+        }
+    }
+    return bytes_append(&package, &digest[0], sizeof(ShaderHex)) && bytes_append(&package, code.data, code.length)
+        && backend_static_bytes(backend, accessor, package.data, package.length, ".rodata.tower.wgsl", convert(u32, sizeof(u32)));
+}
 
 fn driver_install_shader(backend: void*, accessor: void*, code: ByteBuffer*, stage: WordShaderStage,
     graphics: PackageGraphicsInterface, browser: bool, packaged: bool): bool {
@@ -50,7 +69,7 @@ fn driver_shader_artifact(request: DriverRequest*, program: SemanticProgram*, se
     }
     if request.options.timings { driver_message(2, "shaderRequest ", sem_name(sem_get(entry)), true); }
     if request.options.shader_object {
-        if !packaged || selector == null || sem_get(accessor_binding).kind != KFunction || request.shader_accessor != null {
+        if !packaged || stage == WordShaderStage.Compute || selector == null || sem_get(accessor_binding).kind != KFunction || request.shader_accessor != null {
             return "Shader object requires exactly one typed graphics package accessor";
         }
         request.shader_accessor = accessor_binding;
@@ -102,7 +121,15 @@ fn driver_shader_artifact(request: DriverRequest*, program: SemanticProgram*, se
     }
     if selector == null && !span && parameters.push_bytes == 0 { return "Parameter shader import requires a checked ComputeParameters declaration"; }
     var native_combined = span && !browser && stage == WordShaderStage.Fragment && graphics.volume_count != 0;
-    if packaged && !native_combined && (graphics.uniform || graphics.image || graphics.storage || graphics.sampled
+    var array_package = packaged && stage == WordShaderStage.Compute;
+    if array_package {
+        if !browser { return "WebGPU array compute package requires the wasm32 WebIDL WebGPU provider"; }
+        if !graphics.array_compute || graphics.plane_compute || !graphics.image || graphics.second_image || !graphics.storage
+            || graphics.image_group != graphics.storage_group || graphics.image_binding == graphics.storage_binding {
+            return "Mip recorder requires one sampled and one storage array binding in the same group";
+        }
+    }
+    if packaged && !array_package && !native_combined && (graphics.uniform || graphics.image || graphics.storage || graphics.sampled
         || !(graphics.position_only || graphics.flat_rgb || span && graphics.flat_indices)) {
         return "Linked graphics package requires a resource-free position or flat RGB stage";
     }
@@ -111,8 +138,12 @@ fn driver_shader_artifact(request: DriverRequest*, program: SemanticProgram*, se
     }
     if browser {
         if !driver_shader_tools(request, ShaderArtifact.BrowserWgsl, stage, tools) { return "Invalid WebGPU artifact tools"; }
-        if !driver_install_shader(backend, accessor_binding, &assembly, stage, graphics, true, packaged) {
-            return "Cannot install WGSL target artifact bytes (duplicate accessor, size or allocation failure)";
+        if array_package {
+            if !driver_install_array_compute(backend, accessor_binding, &assembly, graphics) { return "Cannot install WebGPU array compute package"; }
+        } else {
+            if !driver_install_shader(backend, accessor_binding, &assembly, stage, graphics, true, packaged) {
+                return "Cannot install WGSL target artifact bytes (duplicate accessor, size or allocation failure)";
+            }
         }
     } else {
         if tools.assembler == null && !driver_shader_tools(request, ShaderArtifact.VulkanSpirv, stage, tools) { return "Unavailable Vulkan artifact tools"; }
@@ -207,6 +238,7 @@ fn driver_artifact_request(request: DriverRequest*, program: SemanticProgram*, e
         if kind.type.scalar != SU32 || kind.type.pointers != 0 || !kind.constant { return "Expected a constant target artifact kind"; }
         match convert(TargetArtifactKind, kind.bits) {
             TargetArtifactKind.WordComputeShader => {}
+            TargetArtifactKind.WebGpuArrayComputePackage => { packaged = true; }
             TargetArtifactKind.VertexStagePackage => { stage = WordShaderStage.Vertex; packaged = true; }
             TargetArtifactKind.FragmentStagePackage => { stage = WordShaderStage.Fragment; packaged = true; }
             TargetArtifactKind.PositionVertexShader => { stage = WordShaderStage.Vertex; }
