@@ -201922,3 +201922,112 @@ Every entry passed its inventory. The native readback owns the VkDevice,
 descriptor layouts and completion fence. The application packaging path
 already resolves a GpuStageArtifact declaration and emits SPIR-V, but
 rejects all sampled descriptor layouts before installing the span.
+
+The readback now declares `[gpu_fragment(native_present.present)]` on its
+`GpuStageArtifact`. The Linux driver accepts the checked combined descriptor
+interface on a declared span. The eight-byte header marks the caller-owned
+Vulkan layout. The readback passes the separate code pointer and word count
+to the existing checked module creator. Its vertex keeps the file control.
+The stock executable renders four boundary cases and raw. Rebuilding after
+the element edit supplies the alternate module to the same device code.
+
+The initial Linux build used `bash playground/scripts/build_linux_x64.sh`,
+the public bootstrap, Debian LLVM 19.1.7 and six build lanes. The compiler
+built on `57cc88e0` plus the rendering change had SHA-256
+`29f42ea7d9a8a044c9a8955d7875563b60ed3fbd97a5b6f4d175dc8b03a5f5ca`.
+All 74 prior packet entries and 142 SDK entries verified. The readback,
+supplier, block and LogC file hashes are respectively
+`ba211ddac9a05ecbb161dda59f837c81061aa61de6c3f65947de4341bdd9d96a`,
+`1ec96c51069db1b193b278c6cc4090683fe2581519013a967bd8b0f6b0ebc2a0`,
+`76bf353dca99a5fe21f54a53fa37c29b412c5f721a84a7b2290774f4ccc7ec72`
+and `e2ceb7d1101a6a0d27d75398ff8fd25ab0d45336d21b36b29e55c6ca6028e292`.
+The [application recipe](../scaffolding/examples/shader_package/history_lut/README.md#import-the-fragment-in-a-linux-application)
+uses one native executable request with the Vulkan catalog, SPIRV-Tools,
+the loader, libm and an executable depfile.
+
+| Supplier LUT index | SPIR-V passed to Vulkan, 12,960 bytes | Installed executable SHA-256, 75,680 bytes | Saved RGBA32F bytes |
+| --- | --- | --- | ---: |
+| 6 | `a2d67962863d43bc3d55ddcaed5e8fd3e292239ea25bc48c5a0c37a99e66e034` | `18091be75395141a0941d8b7d49bcfa8c2843ff2f01ddc1504bc5f9da3cf616b` | 816,080 |
+| 2 | `886d6b3292e4f3d8276f3ca52d6829099ab1879eb7c70b8093ddb8269a84bcdc` | `e5dac685fdf35f451d948a8d2ac224a0152363ffeeab717c32bc1b3dd94baac0` | 163,216 |
+
+The tested install directories started with the executable and the 856-byte
+vertex control. The fragment sidecars and their digest and length variables
+were absent. The ELF observer copied each Vulkan call's `pCode[0..codeSize)`
+and forwarded the same arguments. Each submitted fragment matched the
+direct emission from that supplier and the prior SDK reference. Physical
+RTX 4060 Ti, PCI 10de:2805, UUID `b19c442c295158d9dda54afd59491e5c`,
+NVIDIA 620.73.04, graphics family 0 queue 0, signaled one fence per process
+before coherent readback. The loader logged insertion of the Khronos instance
+and device layers and two environment-layer notices. Neither device log
+contained a validation warning, error or VUID.
+
+At (100,100) the four graded RGB results were (0.06201172, 0.48681641,
+0.62207031) for each 799-wide case, (0.06201172, 0.48095703, 0.62207031)
+for 800×449 and (0.28808594, 0.46582031, 0.62548828) for 800×450.
+The graded checks kept the original absolute tolerances of 0.002 for
+four-tap red and 0.0007 for the other graded channels. Raw produced exactly
+(0, 0.125, 1, 1) and the edited supplier exactly (0.5, 0, 1, 1).
+Alpha was exactly 1 in every checked pixel. Concatenating the five and
+one saved frames reproduced all 979,296 sealed bytes, SHA-256
+`4a9f8c6a755588707b6340d15a83da09e0a8e0240db40f07e0d178b0b021fe1a`.
+These are the synthetic pre-HUD inputs. Draw owns its application and scene.
+
+Changing the supplier rebuilt the application through its depfile. Touching
+only the block module, LogC module, Vulkan loader, libm or selected host
+runtime independently forced one rebuild. Each next `make -q` was clean.
+Restoration reproduced the stock executable. Changing the volume to set 1
+binding 6 failed with `combined fragment descriptor bindings collide`,
+preserved the executable and depfile, and repairing it rebuilt cleanly.
+
+On idle host 11 (Xeon E5-2676 v3), four alternating warm-filesystem pairs
+used fresh compiler processes, CPU 2 at one job and CPUs 2–5 at four jobs.
+The first pair was warmup. The parent SDK and pre-rebase candidate built
+the same ordinary resource-free fragment declaration control with identical
+object SHA-256 `b82309967e053342049ca7b42193a2ab5b71918e3b66ba2f44f1c76d794fbb08`.
+
+| Build | Jobs | Median wall s | Median user + system CPU s | Largest RSS KiB |
+| --- | ---: | ---: | ---: | ---: |
+| Prior / changed control | 1 | 0.93 / 0.95 | 0.93 / 0.94 | 128,900 / 128,828 |
+| Prior / changed control | 4 | 1.09 / 1.05 | 1.21 / 1.18 | 136,936 / 137,052 |
+| Changed combined application | 1 | 2.41 | 2.40 | 193,764 |
+| Changed combined application | 4 | 2.64 | 3.00 | 203,472 |
+
+The prior SDK refused the combined application during packaging. All eight
+timed candidate application builds reproduced the same executable. These
+fresh-process measurements had no allocation-retention counter. Four jobs
+cost more wall time on this input. GPU timing was outside this qualification.
+
+On the pre-rebase compiler inputs, address, LLVM bounds-checking and thread
+instrumentation of the Linux driver, host and pthread work units each built
+the exact stock application at four jobs on the first attempt. The link maps
+resolved `host.a(runtime-allocate.o)` and `host.a(tower_work_host.o)`.
+Disassembly showed the ASan and TSan access checks in
+`driver_shader_artifact`. Separate address/leak and LLVM bounds passes over
+the application and host runtime completed the stock-device fence and saved
+the identical five frames. The proprietary driver, other compiler units
+and full undefined-behavior instrumentation were outside those checks.
+
+An unaliased import initially failed to bind the qualified supplier. The
+explicit alias resolved it. A browser-only timing entry requested the
+WebGPU provider in a Vulkan compilation and was replaced with a standalone
+resource-free declaration control. An early test observer with incorrect
+qualified type references crashed both the predecessor and the changed
+compiler at exit 139. The assignment packet retains the failing source.
+The checked observer imports the Vulkan ABI types from their owning
+modules and forwards the original structure. This separate diagnostic
+defect remains open.
+
+Concurrent main added the canonical mip work and its receipts through
+`158c4c18e741f8eb70a19c0ca336813b069e8f8c`. Rendering implementation
+`6194d213809675f519aa251473a53aaad17ab2a0` includes that parent.
+A second clean bootstrap build produced compiler SHA-256
+`c8405f32a0014f81b7dd4927005f5c921c45054424f12ca0b1dc5429908a862e`.
+With that compiler, `bash native_import_check/check.sh NEW_DIR SDK/reference`
+repeated the module, executable, dependency, collision, fence and saved
+frame checks. Both executables reproduced the hashes above. At the
+prepublication check host 11 received HTTP 401 from the Jenkins Tower
+build API. The live receipt reported revision
+`7b373bf58c630e687f7cd2f7a44fe30bdcf41c50` and archive
+`5818920fc9a0e0274c16932fee1b899e595c5d14ff6f01b6f7fd86ecce78f538`.
+The assignment packet records the publisher's returned revision and the
+subsequent Jenkins and live-receipt checks.
