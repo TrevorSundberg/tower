@@ -202276,3 +202276,17 @@ check runs for this revision. The live site reported Jenkins #302's
 Manager progress receipt `13babcf0-5206-41ff-92b1-e1a7978a9c6f` requests
 the scheduled build result. A matching build and hosted archive for this
 regression remain unverified. This receipt adds no executable changes.
+The assigned publisher retained the initial commit `adcb58e1` after a
+competing push and replayed it over `fd1e3a70`. The rechecked rendering
+implementation and verified remote main were
+`422319436874d20a696ee56a74155fe78aed0cff`. The publisher's normal Make
+replay on that revision reproduced both submitted modules, coverage
+controls, refusal diagnostics and restored executable. At 10:12 UTC on
+December 3, 2026, the worker's Jenkins build query returned HTTP 401.
+GitHub listed zero status contexts and zero check runs for the revision.
+The live site still served Jenkins 302 at
+`597c02995ca23d6d5d36a150bec5be0b5a684137`, archive SHA-256
+`c7e45ee6624b658fad4748e9f7af782cce63e93b721434e853df9b5a89c49755`.
+A successful matching Jenkins build and site archive for the new rendering
+revision remain unverified. This receipt records source and deployment
+state and reuses the application measurements above.
