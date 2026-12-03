@@ -223,6 +223,15 @@ fn shader_package_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, siz
 
 fn shader_parameter_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, size: usize, stage: WordShaderStage,
     local: WordWorkgroup, indexed: IndexedWordStorage*, graphics: PackageGraphicsInterface, parameters: ComputeParameters*): bool {
+    return shader_resource_manifest(out, asset, data, size, stage, local, indexed, graphics, parameters, null);
+}
+
+fn shader_resource_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, size: usize, stage: WordShaderStage,
+    local: WordWorkgroup, indexed: IndexedWordStorage*, graphics: PackageGraphicsInterface, parameters: ComputeParameters*, pair: WordStoragePair*): bool {
+    if pair != null && (stage != WordShaderStage.Compute || parameters != null || indexed == null
+        || (asset.format != ShaderArtifact.VulkanSpirv && asset.format != ShaderArtifact.BrowserWgsl)
+        || pair.first_group != indexed.group || pair.first_binding != indexed.binding
+        || pair.first_group == pair.second_group && pair.first_binding == pair.second_binding) { return false; }
     if parameters != null && (stage != WordShaderStage.Compute || indexed == null
         || (asset.format != ShaderArtifact.VulkanSpirv && asset.format != ShaderArtifact.BrowserWgsl)
         || parameters.storage_group != indexed.group || parameters.storage_binding != indexed.binding) { return false; }
@@ -280,9 +289,9 @@ fn shader_parameter_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, s
     match stage {
         WordShaderStage.Compute => {
             if graphics.array_compute {
-                ok &&= shader_field(out, "compute\nlayout=global-invocation-xyz\nresource=sampled-2d-array-float,group")
+                ok &&= shader_field(out, graphics.plane_compute ? "compute\nlayout=global-local-workgroup-xyz-local-index\nresource=sampled-2d-float,group" : "compute\nlayout=global-invocation-xyz\nresource=sampled-2d-array-float,group")
                     && shader_coordinate_text(out, graphics.image_group) && shader_field(out, ",binding") && shader_coordinate_text(out, graphics.image_binding)
-                    && shader_field(out, "\nresource=storage-write-2d-array-rgba32float,group")
+                    && shader_field(out, graphics.plane_compute ? "\nresource=storage-write-2d-rgba32float,group" : "\nresource=storage-write-2d-array-rgba32float,group")
                     && shader_coordinate_text(out, graphics.storage_group) && shader_field(out, ",binding") && shader_coordinate_text(out, graphics.storage_binding)
                     && bytes_push(out, 10);
             } else {
@@ -290,6 +299,10 @@ fn shader_parameter_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, s
                 && shader_coordinate_text(out, indexed == null ? 0 : indexed.group) && shader_field(out, ",binding")
                 && shader_coordinate_text(out, indexed == null ? 0 : indexed.binding) && shader_field(out, ",stride4\n");
                 if indexed != null { ok &&= shader_field(out, "addressing=indexed\n"); }
+                if pair != null {
+                    ok &&= shader_field(out, "parameter1=storage-rw-u32,group") && shader_coordinate_text(out, pair.second_group)
+                        && shader_field(out, ",binding") && shader_coordinate_text(out, pair.second_binding) && shader_field(out, ",stride4\n");
+                }
                 if parameters != null {
                     ok &&= shader_field(out, "storageMemberOffset=") && shader_coordinate_text(out, parameters.storage_offset)
                         && shader_field(out, "\nparameters=");

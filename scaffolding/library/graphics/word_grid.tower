@@ -6,6 +6,7 @@ enum WordShaderStage: u32 { Compute, Fragment, Vertex }
 // vertex_index and instance_index with no application vertex buffers.
 struct PackageGraphicsInterface {
     array_compute: bool;
+    plane_compute: bool;
     flat_indices: bool; position_only: bool; bound_words: bool; location: u32; flat_rgb: bool;
     storage: bool; storage_group: u32; storage_binding: u32;
     sampled: bool; sampler_group: u32; sampler_binding: u32;

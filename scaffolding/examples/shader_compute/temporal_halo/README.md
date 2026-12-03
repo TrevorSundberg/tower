@@ -102,3 +102,17 @@ The 13×11 fixture dispatches four groups. Before the edit, (2,2) keeps its tied
 The other 15 dispatches use the reviewed reference bytes in the neighboring `temporal_neighborhood` directory. The fixture reads image samples from the tile centers, tags blue with the source index and obtains every expected winning index from the recorded motion stream. Each adapter checks all 990 indices and both guard layers. This comparison covers the neighborhood selection in the five recorded extents. Draw owns full temporal rendering and its Intel baseline.
 
 The offline controls validate both modules, change the tile extent to 107 while retaining the same workgroup, and pass an invocation-private `Texel4` through the same load and arithmetic protocol. The resized WGSL also runs on the browser device. Both compilers refuse a lane-dependent barrier, an exit that bypasses it and a loop containing a break. After each refusal the preceding module and manifest compare byte-for-byte, and restoring the source reproduces the original pair.
+
+## Check the ordinary compiler
+
+Run from the repository root with LLVM 19 and SPIRV-Tools. The same driver
+and resource tree can also run the [paired-storage package check](../storage_pair/README.md#check-the-ordinary-compiler).
+
+```bash
+set -eu
+out=$(mktemp -d)
+bash playground/scripts/build_linux_x64.sh "$out/compiler"
+export TOWERC="$out/compiler/towerc" SDK=${VULKAN_SDK:-/usr}
+export TOWER_SHADER_RESOURCES="$out/compiler/share/tower"
+bash scaffolding/examples/shader_compute/temporal_halo/check.sh "$out/halo"
+```

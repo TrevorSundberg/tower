@@ -4,11 +4,22 @@ set -euo pipefail
 : "${TC:?set TC to the absolute path to towerc}" "${SDK:?set SDK to the SPIRV-Tools prefix}"
 d=$(cd "$(dirname "$0")" && pwd)
 s=$(realpath "$d/../../..")
-src=$(realpath "${1:?usage: check.sh DRAW_SOURCE DRAW_ORACLE NEW_OUTPUT_DIR}")
-oracle=$(realpath "${2:?}")
-mkdir "${3:?}"
-cd "$3"
-echo "c612a1c8ff44e8e28b5a0b97a6e908a958e3eb8df83995e22b948a6a98af7f8d  $src" | sha256sum -c
+# The offline form takes an optional, already annotated and checksummed source.
+packages=false
+structured=
+shaders=(paired edited reused)
+if [[ ${1:-} == --packages ]]; then
+    packages=true
+    out=${2:?usage: check.sh --packages NEW_OUTPUT_DIR [STRUCTURED_SOURCE]}
+    if [[ -n ${3:-} ]]; then structured=$(realpath "$3"); fi
+else
+    src=$(realpath "${1:?usage: check.sh DRAW_SOURCE DRAW_ORACLE NEW_OUTPUT_DIR}")
+    oracle=$(realpath "${2:?}")
+    out=${3:?}
+    echo "c612a1c8ff44e8e28b5a0b97a6e908a958e3eb8df83995e22b948a6a98af7f8d  $src" | sha256sum -c
+fi
+mkdir "$out"
+cd "$out"
 export LC_ALL=C
 opts=(--shader-stage compute --shader-asset words --workgroup-size 1x1x1 --emit shader
       --providers "$(dirname "$TC")/share/tower/library/graphics/providers/catalog.tower")
@@ -29,8 +40,19 @@ reject() {
 }
 entry=finalize_particle_commands
 cp "$d/words.tower" paired.tower
-sed -e '/^import tower;/a import library.graphics.compute_parameters;' \
-    -e '/^export fn finalize/i [init(WordStoragePair){first_group: 0, first_binding: 1, second_group: 1, second_binding: 2}]' "$src" >structured.tower
+grep '  paired.tower$' "$d/receipt.sha256" | sha256sum -c
+if ! "$packages"; then
+    sed -e '/^import tower;/a import library.graphics.compute_parameters;' \
+        -e '/^export fn finalize/i [init(WordStoragePair){first_group: 0, first_binding: 1, second_group: 1, second_binding: 2}]' "$src" >structured.tower
+elif [[ -n $structured ]]; then
+    cp "$structured" structured.tower
+fi
+if [[ -f structured.tower ]]; then
+    grep '  structured.tower$' "$d/receipt.sha256" | sha256sum -c
+    shaders+=(structured)
+else
+    echo "Checking published word-pointer sources. Structured source was not supplied."
+fi
 sed 's/= 1024;/= 1025;/' paired.tower >edited.tower
 sed 's/second_binding: 2/second_binding: 1/' paired.tower >reused.tower
 sed -e 's/first_group: 0, first_binding: 1, second_group: 1, second_binding: 2/second_binding: 1, second_group: 0, first_binding: 2, first_group: 1/' \
@@ -38,8 +60,10 @@ sed -e 's/first_group: 0, first_binding: 1, second_group: 1, second_binding: 2/s
 sed 's/second_group: 1, second_binding: 2/second_group: 0, second_binding: 1/' paired.tower >duplicate.tower
 sed 's/commands: u32\*/commands: u32**/; /var pass: u32/,$d' paired.tower >bad.tower
 echo '}' >>bad.tower
+sed 's/, commands: u32\*//; /var pass: u32/,$d' paired.tower >arity.tower
+echo '}' >>arity.tower
 for ext in wgsl spv; do
-    for shader in paired structured edited reused; do
+    for shader in "${shaders[@]}"; do
         emit "$ext" "$shader.tower" "$shader" 0:1 "$entry" 1
     done
     emit "$ext" swapped.tower swapped 1:2 pack 1
@@ -47,10 +71,20 @@ for ext in wgsl spv; do
     cmp "paired.$ext" "wide.$ext"
     cmp "paired.$ext.manifest" "wide.$ext.manifest"
     reject duplicate.tower 'duplicate storage descriptor coordinates' 0:1
+    reject arity.tower 'two word-addressable storage pointers' 0:1
     reject bad.tower 'two word-addressable storage pointers' 0:1
     reject paired.tower 'first storage parameter differs' 0:2
 done
 for module in *.spv; do "$SDK/bin/spirv-val" --target-env vulkan1.1 "$module"; done
+
+if "$packages"; then
+    for shader in "${shaders[@]}" swapped wide; do
+        for ext in spv wgsl spv.manifest wgsl.manifest; do
+            awk -v file="$shader.$ext" '$2 == file' "$d/receipt.sha256" | sha256sum -c
+        done
+    done
+    exit 0
+fi
 
 wasm() {
     "$TC" "$1" --jobs 1 --library --emit llvm-optimized --target wasm32-unknown-unknown -o "$2.ll"

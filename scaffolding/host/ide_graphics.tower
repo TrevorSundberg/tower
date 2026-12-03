@@ -32,7 +32,7 @@ fn ide_graphics_literals(program: SemanticProgram*, owned: vector(WebGpuStageLit
         var wgsl: WgslEntry = {name: "main", flip_y: request.stage == WordShaderStage.Vertex, ..default};
         var graphics: PackageGraphicsInterface = default;
         var error = emit_parameter_shader(program, selected, &artifact.code, request.stage, ShaderProfile.WebGPU, offset, &wgsl,
-            {ScalarWordEdge, ScalarWordEdge, 1}, null, &graphics, null, false, true);
+            {ScalarWordEdge, ScalarWordEdge, 1}, null, &graphics, null, null, false, true);
         if error != null { return error; }
         if graphics.uniform || graphics.image || graphics.storage || graphics.sampled || !(graphics.flat_indices || graphics.flat_rgb || graphics.position_only) {
             return "Expected a resource-free linked graphics stage";

@@ -95,3 +95,20 @@ The two device harnesses upload each 11,200-byte control span and 3,624-byte com
 Draw owns the compact projection (g0/b951, byte bases 126626256 and 126637456), scene integration and island measurements. This compiler emits the ordinary two-descriptor form. The checkout's detailed hardware, regression and sanitizer results are in the [rendering journal](../../../../docs/temporal-opcode-research-journal.md#two-word-addressable-storage-parameters-on-linux-host-9).
 
 For the pinned compiler and fixture, run `(cd "$kit/replay" && sha256sum -c "$published_receipt")` to compare source, packages, manifests and all ten device streams against the [worker receipt](receipt.sha256).
+
+## Check the ordinary compiler
+
+Build the current driver from the repository root. The package check covers
+the word-pointer source, cross-group binding reuse, swapped parameters,
+the 1025 edit, one and four jobs, and rejection with the last output intact.
+It checks both target modules and their manifests against `receipt.sha256`.
+To include the original structured entry, append the absolute path to the
+annotated `structured.tower` from the worker receipt.
+
+```bash
+set -eu
+out=$(mktemp -d)
+bash playground/scripts/build_linux_x64.sh "$out/compiler"
+export TC="$out/compiler/towerc" SDK=${VULKAN_SDK:-/usr}
+bash scaffolding/examples/shader_compute/storage_pair/check.sh --packages "$out/packages"
+```

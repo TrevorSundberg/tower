@@ -15,14 +15,15 @@ var ArrayCoordinateCount: usize = 3;
 struct ArrayTexelProtocol {
     load: void*; store: void*; extent: void*; add: void*; scale: void*;
     record: void*;
+    plane: bool;
     locals: ByteBuffer;
     decorations: ByteBuffer;
 }
 
 fn array_protocol_function(protocol: ArrayTexelProtocol*, entity: void*, name: u8*): void {
-    if sem_equal(name, "array_load_zero") { protocol.load = entity; }
-    if sem_equal(name, "array_store") { protocol.store = entity; }
-    if sem_equal(name, "array_extent") { protocol.extent = entity; }
+    if sem_equal(name, protocol.plane ? "plane_load_zero" : "array_load_zero") { protocol.load = entity; }
+    if sem_equal(name, protocol.plane ? "plane_store" : "array_store") { protocol.store = entity; }
+    if sem_equal(name, protocol.plane ? "plane_extent" : "array_extent") { protocol.extent = entity; }
     if sem_equal(name, "texel_add") { protocol.add = entity; }
     if sem_equal(name, "texel_scale") { protocol.scale = entity; }
 }
@@ -42,17 +43,18 @@ fn array_operation(entity: void*, count: usize, scalar: u32): bool {
 fn array_param(entity: void*, index: usize): FoundationNode* { return sem_get(sem_get(entity).parameters.data[index]); }
 
 fn array_protocol_valid(p: ArrayTexelProtocol*, source: void*, destination: void*): bool {
-    if !array_operation(p.load, 5, SVoid) || !array_operation(p.store, 5, SVoid) || !array_operation(p.extent, 2, SU32)
+    var coords: usize = p.plane ? 2 : ArrayCoordinateCount;
+    if !array_operation(p.load, coords + 2, SVoid) || !array_operation(p.store, coords + 2, SVoid) || !array_operation(p.extent, 2, SU32)
         || !array_operation(p.add, 3, SVoid) || !array_operation(p.scale, 3, SVoid) { return false; }
-    p.record = array_param(p.load, 4).type.record;
+    p.record = array_param(p.load, coords + 1).type.record;
     if p.record == null || source == destination || p.record == source || p.record == destination
         || !array_pointer(array_param(p.load, 0), source) || !array_pointer(array_param(p.store, 0), destination)
         || !array_pointer(array_param(p.extent, 0), destination) || !array_scalar(array_param(p.extent, 1), SU32)
-        || !array_pointer(array_param(p.load, 4), p.record) || !array_pointer(array_param(p.store, 4), p.record)
+        || !array_pointer(array_param(p.load, coords + 1), p.record) || !array_pointer(array_param(p.store, coords + 1), p.record)
         || !array_pointer(array_param(p.scale, 0), p.record) || !array_scalar(array_param(p.scale, 1), SF32)
         || !array_pointer(array_param(p.scale, 2), p.record) { return false; }
     for (var i: usize = 0; i < 3; i++) {
-        if !array_scalar(array_param(p.load, i + 1), SU32) || !array_scalar(array_param(p.store, i + 1), SU32)
+        if (i < coords && (!array_scalar(array_param(p.load, i + 1), SU32) || !array_scalar(array_param(p.store, i + 1), SU32)))
             || !array_pointer(array_param(p.add, i), p.record) { return false; }
     }
     var fields = &sem_get(p.record).items;

@@ -261,8 +261,9 @@ fn driver_package_shader(request: DriverRequest*, program: SemanticProgram*): i3
     var start = unknown;
     var graphics: PackageGraphicsInterface = default;
     var parameters: ComputeParameters = default;
+    var pair: WordStoragePair = default;
     var error = emit_parameter_shader(program, selected, &code, stage,
-        browser ? ShaderProfile.WebGPU : ShaderProfile.Vulkan, &start, browser ? &wgsl : null, local, indexed, &graphics, &parameters, false, false);
+        browser ? ShaderProfile.WebGPU : ShaderProfile.Vulkan, &start, browser ? &wgsl : null, local, indexed, &graphics, &parameters, &pair, false, false);
     if error != null {
         if start == unknown {
             driver_message(2, options.source, ": ", false); driver_error(error, ""); return 1;
@@ -271,8 +272,9 @@ fn driver_package_shader(request: DriverRequest*, program: SemanticProgram*): i3
         driver_report(error, start, input.data, input.length, options.source, request.modules); return 1;
     }
 
-    if parameters.push_bytes != 0 && (asset.format != ShaderArtifact.VulkanSpirv && asset.format != ShaderArtifact.BrowserWgsl) {
-        driver_error("Compute parameter blocks require Vulkan or WebGPU", ""); return 1;
+    var paired = pair.first_group != pair.second_group || pair.first_binding != pair.second_binding;
+    if (parameters.push_bytes != 0 || paired) && (asset.format != ShaderArtifact.VulkanSpirv && asset.format != ShaderArtifact.BrowserWgsl) {
+        driver_error(paired ? "Compute resource pairs require Vulkan or WebGPU" : "Compute parameter blocks require Vulkan or WebGPU", ""); return 1;
     }
     var binary: ByteBuffer = default; var manifest: ByteBuffer = default;
     var metadata: ByteBuffer = default; var data: ByteBuffer = default;
@@ -282,7 +284,7 @@ fn driver_package_shader(request: DriverRequest*, program: SemanticProgram*): i3
     defer driver_platform_remove(binary.data);
     var status = driver_shader_binary(request, asset.format, stage, graphics, &tools, &code, binary.data);
     if status != 0 { driver_error("Cannot produce shader ", asset.module); return status; }
-    if !driver_read_file(binary.data, &data) || !shader_parameter_manifest(&metadata, &asset, data.data, data.length, stage, local, indexed, graphics, parameters.push_bytes == 0 ? null : &parameters) {
+    if !driver_read_file(binary.data, &data) || !shader_resource_manifest(&metadata, &asset, data.data, data.length, stage, local, indexed, graphics, parameters.push_bytes == 0 ? null : &parameters, paired ? &pair : null) {
         if asset.format == ShaderArtifact.D3D12Dxil && indexed != null {
             driver_error("Expected cs_6_0 DXIL with one raw UAV at group:binding ", options.indexed_storage);
         } else { driver_error(asset.format == ShaderArtifact.MacMetalSource ? "Invalid prepared MSL for " : "Invalid finalized shader for ", asset.module); }

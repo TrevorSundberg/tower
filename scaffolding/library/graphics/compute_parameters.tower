@@ -12,6 +12,15 @@ struct ComputeParameters {
 }
 extern fn tower_shader_compute_parameters_v1(layout: ComputeParameters*): void;
 
+// Storage variables follow the order of the two u32 pointer parameters.
+struct WordStoragePair {
+    first_group: u32;
+    first_binding: u32;
+    second_group: u32;
+    second_binding: u32;
+}
+extern fn tower_shader_word_storage_pair_v1(layout: WordStoragePair*): void;
+
 // Nominal witness shared by all frame-specific import attributes.
 struct ParameterShaderImport {}
 extern fn tower_parameter_shader_import_v1(protocol: ParameterShaderImport*): void;

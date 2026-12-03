@@ -77,7 +77,7 @@ fn driver_shader_artifact(request: DriverRequest*, program: SemanticProgram*, se
     var wgsl: WgslEntry = {name: "main", flip_y: stage == WordShaderStage.Vertex, ..default};
     var parameters: ComputeParameters = default;
     var error = emit_parameter_shader(program, selected, &assembly, stage, browser ? ShaderProfile.WebGPU : ShaderProfile.Vulkan,
-        &offset, browser ? &wgsl : null, local, indexed, &graphics, &parameters, true, span);
+        &offset, browser ? &wgsl : null, local, indexed, &graphics, &parameters, null, true, span);
     if error != null {
         if browser {
             var input = &request.text[DriverSourceText];
