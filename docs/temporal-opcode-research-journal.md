@@ -195950,3 +195950,58 @@ Host 2's read-only requests for the registered job configuration, #246 console, 
 | Private unchanged restore | 9.79 | 9.39 + 1.01 | 570,732 | 0 |
 
 The private restore saved 16.70 s against the unchanged stock run. A compiler source edit, collector edit, corrupt object and missing index each forced 25 units through the producer. A contradictory preliminary manifest failed. The private numbers include local verification and copy. They exclude fetching a Jenkins archive into a fresh release job. The evidence supplies no qualified production hit, matched cold/hit pair, or simultaneous or interrupted writer trial at the requested boundary. A new runtime, sanitizer or timing run would give no evidence about who may supply that generation. This entry records an investigation only. Acceptance remains blocked on a launcher-provided checked previous archive or a demonstrated writer-isolated persistent first-edit cache.
+### Immutable selected-import compiler packages for Rendering
+
+The compiler manager requested both receiver packages for Rendering `d30df451`
+under assignment `71470b6f-d072-4c45-880d-98ebf7c7716a`. Both compilers come
+from `822adaaf25ab5a1510e52c8a108ed9854cf27c53`, Git tree
+`7986e7c54d76f16b15d7c6bf19ac0e086d6e061f`. Host 11 recovered the three
+previously tested reactor binaries from the original evidence archive (SHA-256
+`297cf624bcea502e72b3a4343f33b8a94ebbfcf04adcb1613acdeb802c60d6f6`)
+and verified its 259 manifest entries. The Linux archive was already published
+at `4d2b529796f2977b9b394d9aa665944dae4dbbcf`. The table gives compressed
+archive digests and separate manifests covering every regular file from the
+extraction root, including internal manifests and native provenance.
+
+| Package | Compressed bytes | Archive SHA-256 | Member manifest SHA-256 |
+| --- | ---: | --- | --- |
+| [Linux x64](../distributions/tower-selected-import-822adaaf-linux-x64.tar.gz) | 3,495,087 | `b7a186bc4bd583ff46495a2ae522fb103fd297a9e3a866b9938901350fa27e57` | [`c8c47a82168af901728be751887cae0e667cf38b74d8b0a997d9b9111be484c1`](../distributions/tower-selected-import-822adaaf-linux-x64.members.sha256) |
+| [Playground](../distributions/tower-selected-import-822adaaf-playground.tar.gz) | 28,738,551 | `7bca99b89cb3daad64be512e0919718e820a3b44b4cac9a49abbd0e509e58b83` | [`cca3b4a00adbd0101a1fe9459c250bbdabb002cd1180091a4629924ab4cdb500`](../distributions/tower-selected-import-822adaaf-playground.members.sha256) |
+
+All 108 catalogued builtin files matched the frozen Playground project and the
+unpacked Linux resources byte for byte. The Playground archive contains the
+three reactors, the 108 modules and their catalog, the pinned compiler host
+and receiver fixtures, and the exact compiler project used for the reactor
+links (`9a9693ed9b49217f04892760d81c55a42ade39c2607236e8b598cb1ffb087fc7`).
+The five native target runtime objects, `kernel32.lib` and `libSystem.tbd`
+matched the original `4cd25e6f` distribution manifest independently. LLVM's
+Wasm guest runtime is embedded. The Rendering harness can set `REACTORS` to
+`selected-playground/build/browser-wasi-llvm`. This package redistributes
+existing compiler binaries, so the timing measurements above still apply.
+
+From a Git checkout containing the packages, set `packages` to its absolute
+`distributions` path and run the following in an empty directory. Linux needs
+`libLLVM.so.19.1` on the loader path. Host 11 used Debian LLVM 19.1.7 and
+Node v24.22.3.
+
+```sh
+set -eu
+for kind in linux-x64 playground; do
+  tar xzf "$packages/tower-selected-import-822adaaf-$kind.tar.gz"
+  sha256sum --quiet -c "$packages/tower-selected-import-822adaaf-$kind.members.sha256"
+done
+case_dir=$PWD/selected-playground/scaffolding/compiler/semantic_module_cases/selected
+linux-x64/towerc "$case_dir/consumer.tower" --interpret > native.stdout
+cmp "$case_dir/consumer.expected" native.stdout
+(cd selected-playground && env -u TOWER_TEST_WASM -u TOWER_TEST_LLVM_WASM -u TOWER_CROSS_BUILD \
+  node --test --test-concurrency=1 playground/tests/module-scopes.test.mjs \
+  playground/tests/cross-compilation.test.mjs)
+```
+
+Fresh extraction verified 123 Linux and 219 Playground files. The native
+consumer printed `42`, `42`, `7`, `5` on successive lines and matched the
+fixture bytes. The packaged source revision's 23 module-scope and seven cross
+checks passed, with zero failures, skips or cancellations. The edit test took
+the selected producer through 31, 51 and 31 on retained and cold inputs. The
+cross checks exercised all six target profiles with the packaged link inputs.
+Rendering owns GPU acceptance and the manager is tracking Jenkins.
