@@ -203023,3 +203023,22 @@ ASan and TSan for wasm32. Source-level Tower UBSan, instrumentation of the
 other compiler units and browser/driver instrumentation remain open.
 
 The [raw build and device packet](evidence/array_mip_single_pass_0e838136.tar.gz) has SHA-256 `49135d6413b6284425d4d9234494dfd566b0166ecd908bdfbed85f929de70381`. Its README gives the commands and source revisions.
+
+**Publication receipt.** The assignment publisher fast-forwarded main to
+`3c6419f1405783e5dcd6de1c31ec4be31a2ef221` after rebuilding the compiler
+from the repository bootstrap and repeating both physical receiver checks.
+Its remote-head receipt and an independent `git ls-remote kinmen
+refs/heads/main` agreed. The returned packet was 6,711,384 bytes and
+matched the Git copy's SHA-256. The rendering manager acknowledged report
+`47d99b34-6804-4f7a-aa62-faeb51960182`.
+
+At 12:12 UTC on December 3, 2026 the Jenkins job API returned HTTP 401
+to slot 12. GitHub exposed zero status contexts and zero check runs for
+the published revision. The hosted receipt still named Jenkins #305's
+`0da8724e5898bb22c0b407f56399fdec108b581d` and archive SHA-256
+`9fd9aa3b51b260b16d6bbc695a65954955665308329c41a71ee40703330b34fb`.
+The live manifest hashed to
+`56998a253cb852fd7417ede107f664055ab845673706679a1f868f3b8aed5fb9`.
+Matching Jenkins success and hosted archive verification remain open with
+the rendering manager. This receipt adds documentation to the measured and
+device-tested revision. [Hosted build receipt](https://tower-lang.org/kinmen-build.json)
