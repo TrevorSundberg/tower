@@ -1,0 +1,106 @@
+import tower;
+import fast_interpreter_types;
+import .library.work_vector_types;
+import .library.work_vector;
+
+fn fm_decode(f: FMState*, pc: usize): FMInstruction {
+    var w = f.words.data[pc];
+    var op = convert(usize, w & 255);
+    if op == FMWideInstruction {
+        return { op: convert(usize, f.words.data[pc+1]), a: convert(usize, f.words.data[pc+2]),
+            b: convert(usize, f.words.data[pc+3]), c: convert(usize, f.words.data[pc+4]), next: pc+5 };
+    }
+    var i: FMInstruction = { op: op, a: convert(usize, (w >> 8) & 255), b: convert(usize, (w >> 16) & 255),
+        c: convert(usize, w >> 24), next: pc+1 };
+    if op == FMJump { i.a = convert(usize, f.words.data[i.next]); i.next++; }
+    if op == FMBranch { i.b = convert(usize, f.words.data[i.next]); i.next++; }
+    return i;
+}
+
+// Compute immediate postdominators on the packed control-flow graph. All
+// return and trap instructions connect to a synthetic exit. Calls fall through
+// in this graph because each dynamic invocation has its own guard stack.
+struct FMPredecessor { pc: usize; next: usize; }
+struct FMVisit { pc: usize; next: usize; }
+struct FMBlock { predecessors: usize; rank: usize; parent: usize; }
+
+fn fm_successor(i: FMInstruction, exit_pc: usize): usize {
+    if i.op == FMReturn || i.op == FMTrap { return exit_pc; }
+    return i.op == FMJump ? i.a : i.next;
+}
+
+fn fm_prepare_joins(f: FMState*): bool {
+    var exit_pc = f.words.length;
+    var blocks: work_vector(FMBlock) = default;
+    var edges: work_vector(FMPredecessor) = default;
+    var stack: work_vector(FMVisit) = default;
+    var order: work_vector(usize) = default;
+    defer work_vector_dispose(&blocks);
+    defer work_vector_dispose(&edges);
+    defer work_vector_dispose(&stack);
+    defer work_vector_dispose(&order);
+    if !work_vector_reserve(&blocks, f.budget, exit_pc+1) { return false; }
+    blocks.length = exit_pc+1;
+    fill(blocks.data, 0, blocks.length*sizeof(FMBlock));
+    for (var pc: usize = 0; pc < exit_pc;) {
+        var i = fm_decode(f, pc);
+        var successor = fm_successor(i, exit_pc);
+        var count: usize = i.op == FMBranch && i.b != successor ? 2 : 1;
+        for (var k: usize = 0; k < count; k++) {
+            var block = &blocks.data[k == 0 ? successor : i.b];
+            if !work_vector_push(&edges, f.budget, init(FMPredecessor){pc: pc, next: block.predecessors}) { return false; }
+            block.predecessors = edges.length;
+        }
+        pc = i.next;
+    }
+    blocks.data[exit_pc].rank = 1;
+    if !work_vector_push(&stack, f.budget, init(FMVisit){pc: exit_pc, next: blocks.data[exit_pc].predecessors}) { return false; }
+    while stack.length != 0 {
+        var visit = &stack.data[stack.length-1];
+        if visit.next == 0 {
+            if !work_vector_push(&order, f.budget, visit.pc) { return false; }
+            blocks.data[visit.pc].rank = order.length;
+            stack.length--;
+        } else {
+            var edge = edges.data[visit.next-1];
+            visit.next = edge.next;
+            var pred = &blocks.data[edge.pc];
+            if pred.rank == 0 {
+                pred.rank = 1;
+                if !work_vector_push(&stack, f.budget, init(FMVisit){pc: edge.pc, next: pred.predecessors}) { return false; }
+            }
+        }
+    }
+    // Parent zero denotes an unsolved block. Every installed link points to
+    // a higher postorder rank, including across loop backedges.
+    blocks.data[exit_pc].parent = exit_pc+1;
+    var changed = true;
+    while changed {
+        changed = false;
+        for (var at = order.length-1; at != 0; at--) {
+            var pc = order.data[at-1];
+            var i = fm_decode(f, pc);
+            var parent = fm_successor(i, exit_pc);
+            if i.op == FMBranch && blocks.data[i.b].parent != 0 {
+                var other = i.b;
+                if blocks.data[parent].parent == 0 { parent = other; }
+                while parent != other {
+                    if blocks.data[parent].rank < blocks.data[other].rank { parent = blocks.data[parent].parent-1; }
+                    else { other = blocks.data[other].parent-1; }
+                }
+            }
+            if blocks.data[parent].parent != 0 && blocks.data[pc].parent != parent+1 {
+                blocks.data[pc].parent = parent+1;
+                changed = true;
+            }
+        }
+    }
+    var joins = &f.recording.joins;
+    if !work_vector_reserve(joins, f.budget, exit_pc) { return false; }
+    joins.length = exit_pc;
+    for (var pc: usize = 0; pc < exit_pc; pc++) {
+        // A non-returning path cannot publish a completed run.
+        joins.data[pc] = blocks.data[pc].parent == 0 ? exit_pc : blocks.data[pc].parent-1;
+    }
+    return true;
+}

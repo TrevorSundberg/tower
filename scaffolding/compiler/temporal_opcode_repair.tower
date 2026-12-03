@@ -187,6 +187,9 @@ fn opcode_dispatch(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepa
         var right = left.pointers == 0 ? left : &sem_get(n.right).type;
         value = im_binary_values(m, n.op, a, opcode_read_operand(h, r, first+1), left, right, n.start) & semantic_mask(&n.type);
     }
+    if row.kind == TemporalOpcode.BackendScalar {
+        value = m.graph.scalar(m, m.graph.backend, row.detail, a, row.count > 1 ? opcode_read_operand(h, r, first+1) : 0);
+    }
     if row.kind == TemporalOpcode.Convert { value = im_convert_value(m, a, &sem_get(n.value).type, &n.type, n.start) & semantic_mask(&n.type); }
     if row.kind == TemporalOpcode.Forward && n != null && n.kind == KBits { value &= semantic_mask(&n.type); }
     var dispatched = id;

@@ -206,6 +206,13 @@ fn graph_platform_signature(function: FoundationNode*, count: usize): bool {
         && graph_platform_type(&sem_get(function.parameters.data[2]).type, SUSize, 0);
 }
 
+fn graph_call_edges(machine: IMState*, id: usize, site: void*, count: usize): void {
+    var arguments = machine.graph.arguments;
+    for (var i: usize = 0; i < count; i++) {
+        opcode_arg(machine.opcodes, id, arguments == null ? interpreter_value_producer(machine, sem_get(site).items.data[i]) : arguments[i]);
+    }
+}
+
 fn graph_foreign(machine: IMState*, binding: void*, task: IMTask*, args: u64*, count: usize): u64 {
     var graph = bits(ExecutionGraphTemporal*, machine.graph.owner);
     var function = sem_get(binding);
@@ -219,9 +226,8 @@ fn graph_foreign(machine: IMState*, binding: void*, task: IMTask*, args: u64*, c
     var stream = convert(u32, args[0]);
     var h = machine.opcodes;
     if h != null && (read || (stream != 1 && stream != 2)) {
-        var call = sem_get(task.node);
         var fixed = opcode_row(h, TemporalOpcode.AccessShape, task.node, 0, 0);
-        foreach (var arg in &call.items) { opcode_arg(h, fixed, interpreter_value_producer(machine, arg)); }
+        graph_call_edges(machine, fixed, task.node, count);
     }
     if (read && stream != 0) || (write && stream != 1 && stream != 2) {
         var failure = ~convert(u64, 0);
@@ -239,11 +245,10 @@ fn graph_foreign(machine: IMState*, binding: void*, task: IMTask*, args: u64*, c
         if write {
             var effect = opcode_row(h, TemporalOpcode.Write, task.node, args[2], graph.candidate.writes.length);
             if !h.failed {
-                var call = sem_get(task.node);
                 h.rows.data[effect-1].address = convert(usize, args[1]);
                 h.rows.data[effect-1].extent = machine.memory.length;
                 h.rows.data[effect-1].allocation = opcode_allocation(h, convert(usize, args[1]));
-                foreach (var arg in &call.items) { opcode_arg(h, effect, interpreter_value_producer(machine, arg)); }
+                graph_call_edges(machine, effect, task.node, count);
             }
             for (var i: usize = 0; !h.failed && i < length; i++) {
                 opcode_edge(h, effect, opcode_memory_operand(h, convert(usize, args[1])+i));
@@ -309,7 +314,7 @@ fn graph_open(machine: IMState*, error: work_vector(u8)*, revision: u32): Execut
     graph.machine = machine;
     graph.error = error;
     graph.revision = revision;
-    graph.observer = { owner: bits(void*, graph), step: graph_step_location, foreign: graph_foreign, output: graph_print };
+    graph.observer = { owner: bits(void*, graph), step: graph_step_location, foreign: graph_foreign, output: graph_print, ..default };
     return graph;
 }
 

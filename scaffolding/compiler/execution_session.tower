@@ -40,6 +40,7 @@ struct ExecutionSession {
     foreign_call: function(bool, ExecutionSession*, void*, u64*, usize, u64*);
     write_output: function(bool, void*, i32, u8*, usize);
     graph_temporal: ExecutionGraphTemporal*;
+    fast_opcodes: bool;
 }
 
 extern fn compiler_node_world(node: void*): void*;
@@ -68,6 +69,7 @@ extern fn interpreter_storage_dispose(machine: IMState*): void;
 extern fn interpreter_step(machine: IMState*, budget: usize): void;
 
 extern fn fast_interpreter_create(machine: IMState*): void*;
+extern fn fast_interpreter_create_recording(machine: IMState*, prepared: void*): void*;
 
 extern fn fast_interpreter_dispose(fast: void*): void;
 
@@ -256,8 +258,12 @@ fn execution_session_step(execution: ExecutionSession*, budget: usize): void {
 }
 
 fn execution_session_graph_enable(execution: ExecutionSession*, revision: u32): bool {
+    return execution_session_bind_input(execution, revision, false);
+}
+
+fn execution_session_bind_input(execution: ExecutionSession*, revision: u32, fast: bool): bool {
     var machine = &execution.machine;
-    if execution.graph_temporal != null || execution.fast != null || execution.program.test_mode
+    if execution.graph_temporal != null || (execution.fast != null && !fast) || execution.program.test_mode
         || machine.trace != null || machine.temporal != null || machine.selective != null
         || machine.steps != 0 || !execution_session_start(execution) { return false; }
     execution.graph_temporal = graph_open(machine, &execution.error, revision);
@@ -271,6 +277,14 @@ fn execution_session_opcode_enable(execution: ExecutionSession*, request: Tempor
     return true;
 }
 
+fn execution_session_fast_opcode_enable(execution: ExecutionSession*, request: TemporalOpcodeRequest): bool {
+    if request.program != &execution.program || request.entry == null || request.entry != execution.program.root
+        || !execution_session_bind_input(execution, request.revision, true) { return false; }
+    execution.graph_temporal.request = request;
+    execution.fast_opcodes = true;
+    return true;
+}
+
 fn execution_session_graph_cancel(execution: ExecutionSession*): bool {
     var graph = execution.graph_temporal;
     if graph == null || graph.candidate == null { return false; }
@@ -281,8 +295,16 @@ fn execution_session_graph_cancel(execution: ExecutionSession*): bool {
         machine.done = graph.accepted != null;
         execution.error.length = 0;
         if graph.accepted == null {
+            if execution.fast != null {
+                fast_interpreter_dispose(execution.fast);
+                execution.fast = null;
+                graph.observer.backend = null;
+                graph.observer.scalar = null;
+            }
+            var budget = machine.budget;
             interpreter_storage_dispose(machine);
             *machine = default;
+            machine.budget = budget;
             machine.stack = InterpreterRootBase;
             machine.heap = InterpreterStackBytes;
             execution.started = false;
@@ -342,6 +364,16 @@ fn execution_session_graph_step(execution: ExecutionSession*, budget: usize): vo
     var graph = execution.graph_temporal;
     if graph == null || graph.candidate == null { return; }
     if graph.request.entry != null && graph.accepted != null { graph_opcode_step(graph, budget); return; }
+    if execution.fast_opcodes {
+        if execution.machine.done || execution.machine.failed { return; }
+        if graph.observer.backend == null {
+            var prepared = fast_interpreter_create_recording(&execution.machine, execution.fast);
+            if prepared == null { return; }
+            execution.fast = prepared;
+        }
+        fast_interpreter_step(&execution.machine, execution.fast, budget);
+        return;
+    }
     interpreter_step(&execution.machine, budget);
 }
 

@@ -208008,3 +208008,22 @@ evidence. The integration check rebuilt the branch's browser worker and
 regenerated its index with the frozen compiler project. The targeted desktop
 regression and transfer-budget unit test passed. Native sanitizers do not
 instrument this JavaScript worker change.
+### Fast and LLVM checked opcode handoff on host 11
+
+Assignment `1f84c1c1-9628-41f1-b539-e869185fa215` from the Tower distributed
+compiler manager began at `d38b8497619af61377d0dd79c1abd6774f3bd0a4`.
+The ordinary bulk-expression and parity fixtures are the controls from
+assignment `01197987`. The shared ABI at this revision validates a checked
+program and entry in `temporal_opcode_request`. Its session enable path
+excludes a prepared Fast cache. Native LLVM frame/scalar profiles instrument
+a bounded guest's memory accesses. The browser worker compiles canonical
+Foundation through LLVM for an optimized Fast package, or emits and runs a
+Wasm module for LLVM. Both ordinary whole-program runs report full execution.
+Neither path supplies occurrence-level repair for these controls at this base.
+
+The Fast implementation under test uses the packed PC and register producers
+at the real dispatch boundary. It borrows the checked entry and shares the
+accepted-history coordinator's byte versions, candidate input and ordered
+writes. The cold path and any repaired Fast scalar operation must use the same
+packed operation semantics. The Graph checkpoint route has no role in this
+request. Host LLVM and optimized Wasm qualification are separate.

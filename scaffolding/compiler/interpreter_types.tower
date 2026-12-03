@@ -56,6 +56,11 @@ struct IMGraphObserver {
     step: function(void, IMState*, void*);
     foreign: function(u64, IMState*, void*, IMTask*, u64*, usize);
     output: function(void, IMState*, u8*, usize);
+    // The retained backend owns its decoded sites until the session closes.
+    backend: void*;
+    scalar: function(u64, IMState*, void*, usize, u64, u64);
+    arguments: usize*; // borrowed for one synchronous external call
+
 }
 
 var InterpreterAlignment: usize = 16;

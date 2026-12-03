@@ -20,6 +20,7 @@ fn temporal_opcode_request(program: SemanticProgram*, entry: void*, revision: u3
 
 fn opcode_history_close(h: TemporalOpcodeHistory*): void {
     work_vector_dispose(&h.rows);
+    work_vector_dispose(&h.instructions);
     work_vector_dispose(&h.edges);
     work_vector_dispose(&h.memory);
     work_vector_dispose(&h.live);
@@ -36,7 +37,7 @@ fn opcode_index_bytes(h: TemporalOpcodeHistory*): usize {
     return h.rows.capacity*sizeof(TemporalOccurrence) + h.edges.capacity*sizeof(TemporalUse)
         + h.memory.capacity*sizeof(TemporalByteVersion) + h.live.capacity*sizeof(TemporalAllocation)
         + h.versions.capacity*sizeof(TemporalVersionLink)
-        + (h.reads.capacity + h.input.capacity + h.calls.capacity)*sizeof(usize);
+        + (h.reads.capacity + h.input.capacity + h.calls.capacity + h.instructions.capacity)*sizeof(usize);
 }
 
 fn opcode_projection(word: u64, lane: u32): u64 {
@@ -190,7 +191,7 @@ fn opcode_move(h: TemporalOpcodeHistory*, node: void*, to: usize, from: usize, s
 }
 
 fn opcode_is_recorder(row: TemporalOccurrence*): bool {
-    return row.kind == TemporalOpcode.StdinObservation || row.kind == TemporalOpcode.RetainedByte || row.kind == TemporalOpcode.LiteralByte || row.kind == TemporalOpcode.AccessShape || row.kind == TemporalOpcode.InputByte || row.kind == TemporalOpcode.TransferByte
+    return row.kind == TemporalOpcode.ArgumentStore || row.kind == TemporalOpcode.StdinObservation || row.kind == TemporalOpcode.RetainedByte || row.kind == TemporalOpcode.LiteralByte || row.kind == TemporalOpcode.AccessShape || row.kind == TemporalOpcode.InputByte || row.kind == TemporalOpcode.TransferByte
         || row.kind == TemporalOpcode.Lifetime || row.kind == TemporalOpcode.LifetimeByte
         || (row.kind == TemporalOpcode.Constant && row.node == null);
 }

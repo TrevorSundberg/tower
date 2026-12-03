@@ -6,8 +6,11 @@ import interpreter_abi;
 import interpreter_storage;
 import interpreter;
 import type_objects;
+import temporal_opcode_types;
+import temporal_opcodes;
 import type_object_index_types;
 import fast_interpreter_types;
+import fast_opcode_control;
 import .library.work_vector_types;
 import .library.work_buffer;
 import .library.work_buffer_types;
@@ -101,6 +104,12 @@ fn fm_word(f: FMState*, value: usize): void {
 fn fm_emit(f: FMState*, op: usize, a: usize, b: usize, c: usize): usize {
     if !fm_build_ok(f) { return 0; }
     var at = f.words.length;
+    if f.recording != null {
+        var sites = &f.recording.sites;
+        if !fm_reserve(f, sites, at+1) { return 0; }
+        sites.data[at] = f.recording.current_node;
+        sites.length = at+1;
+    }
     var mark = true;
     if f.sources.length != 0 {
         var last = f.sources.length -1;
@@ -395,6 +404,9 @@ fn fm_pin_locals(f: FMState*, index: usize, body: void*): void {
 }
 
 fn fm_address(f: FMState*, node: void*): usize {
+    var previous: void* = null;
+    if f.recording != null { previous = f.recording.current_node; f.recording.current_node = node ?? previous; }
+    defer { if f.recording != null { f.recording.current_node = previous; } }
     if !fm_build_ok(f) { return 0; }
     var n = im_node(node);
     if n.kind == KLoad {
@@ -449,6 +461,9 @@ fn fm_address(f: FMState*, node: void*): usize {
 }
 
 fn fm_value(f: FMState*, node: void*): usize {
+    var previous: void* = null;
+    if f.recording != null { previous = f.recording.current_node; f.recording.current_node = node ?? previous; }
+    defer { if f.recording != null { f.recording.current_node = previous; } }
     if !fm_build_ok(f) { return 0; }
     if node == null {
         return fm_constant(f, 0);
@@ -615,6 +630,9 @@ fn fm_value(f: FMState*, node: void*): usize {
 }
 
 fn fm_statement(f: FMState*, node: void*, breaks: work_vector(usize)*, continue_pc: usize): void {
+    var previous: void* = null;
+    if f.recording != null { previous = f.recording.current_node; f.recording.current_node = node ?? previous; }
+    defer { if f.recording != null { f.recording.current_node = previous; } }
     if !fm_build_ok(f) { return; }
     var n = im_node(node);
     f.current_offset = n.start;
@@ -743,14 +761,19 @@ fn fm_statement(f: FMState*, node: void*, breaks: work_vector(usize)*, continue_
 }
 
 export fn fast_interpreter_prepare(root: void*, pointer_bytes: usize, budget: WorkBudget*, failure: FMPreparationError*): FMState* {
+    return fm_prepare(root, pointer_bytes, budget, failure, false);
+}
+
+fn fm_prepare(root: void*, pointer_bytes: usize, budget: WorkBudget*, failure: FMPreparationError*, record: bool): FMState* {
     var storage: WorkBuffer = default;
-    var result = work_buffer_resize(&storage, budget, sizeof(FMState), 0);
+    var result = work_buffer_resize(&storage, budget, sizeof(FMState) + (record ? sizeof(FMRecording) : 0), 0);
     if result != WorkBudgetError.None {
         *failure = { kind: result, message: "Cannot allocate interpreter execution cache", offset: 0 };
         return null;
     }
     var f = bits(FMState*, storage.data);
     *f = { budget: budget, pointer_bytes: pointer_bytes, storage: storage, ..default };
+    if record { f.recording = bits(FMRecording*, f + 1); *f.recording = default; }
     var published = false;
     defer { if !published { fast_interpreter_dispose(f); } }
     fm_function(f, root);
@@ -758,6 +781,7 @@ export fn fast_interpreter_prepare(root: void*, pointer_bytes: usize, budget: Wo
         var node = f.functions.data[i].node;
         var n = im_node(node);
         f.current_offset = n.start;
+        if record { f.recording.current_node = node; }
         f.functions.data[i].entry = f.words.length;
         f.max_register = 1;
         f.next_register = 0;
@@ -839,6 +863,28 @@ export fn fast_interpreter_create(m: IMState*): FMState* {
     return f;
 }
 
+// A package has already transferred the root activation from the interpreter
+// to its verified packed cache. Keep that activation when requesting sites.
+export fn fast_interpreter_create_recording(m: IMState*, prepared: FMState*): FMState* {
+    var failure: FMPreparationError = default;
+    var f = fm_prepare(im_root(m), im_pointer_bytes(m), m.budget, &failure, true);
+    if f == null { fm_fail(m, failure); return null; }
+    if !fm_prepare_joins(f) || !fm_init_producers(f, 0, f.functions.data[0].registers) {
+        im_fail(m, "Cannot prepare temporal Fast control and register dependencies", 0);
+        fast_interpreter_dispose(f); return null;
+    }
+    if prepared != null {
+        f.activation = prepared.activation;
+        prepared.activation = default;
+        fast_interpreter_dispose(prepared);
+    } else {
+        if !fm_start(m, f, &f.activation) { fast_interpreter_dispose(f); return null; }
+    }
+    m.graph.backend = bits(void*, f);
+    m.graph.scalar = fm_repair_scalar;
+    return f;
+}
+
 // A historical callback borrows only the prepared tables. Every entry starts
 // with a fresh activation and imports parameters from its own Graph frame.
 export fn fast_interpreter_invoke(m: IMState*, prepared: FMState*, fuel: usize): void {
@@ -847,6 +893,8 @@ export fn fast_interpreter_invoke(m: IMState*, prepared: FMState*, fuel: usize):
     if !m.failed && fm_start(m, prepared, &run) { fm_step(m, prepared, &run, fuel); }
 }
 export fn fast_interpreter_dispose(f: FMState*): void {
+    if f.recording != null { work_vector_dispose(&f.recording.sites); work_vector_dispose(&f.recording.producers);
+        work_vector_dispose(&f.recording.joins); work_vector_dispose(&f.recording.guards); }
     work_vector_dispose(&f.escaped);
     work_vector_dispose(&f.labels);
     work_vector_dispose(&f.jumps);
@@ -919,6 +967,7 @@ fn fm_binary(m: IMState*, opcode: usize, x: u64, y: u64): u64 {
 }
 
 export fn fast_interpreter_step(m: IMState*, f: FMState*, budget: usize): void {
+    if f.recording != null { fm_record_steps(m, f, budget); return; }
     fm_step(m, f, &f.activation, budget);
 }
 
@@ -933,41 +982,12 @@ fn fm_step(m: IMState*, f: FMState*, run: FMActivation*, budget: usize): void {
             break;
         }
         var pc = run.pc;
-        var word = f.words.data[pc];
-        run.pc++;
-        var fm_condition_28 = word &255;
-
-        var op = convert(usize, fm_condition_28);
-        var unpacked = word / 256;
-        var a = convert(usize, unpacked);
-        a = a & 255;
-        unpacked = word / 65536;
-        var b = convert(usize, unpacked);
-        b = b & 255;
-        unpacked = word / 16777216;
-        var c = convert(usize, unpacked);
-        if op == 255 {
-            var at = pc + 1;
-            op = convert(usize, f.words.data[at]);
-            at++;
-            a = convert(usize, f.words.data[at]);
-            at++;
-            b = convert(usize, f.words.data[at]);
-            at++;
-            c = convert(usize, f.words.data[at]);
-            run.pc = at + 1;
-        } else {
-            var jump = op == 13;
-            var branch = op == 14;
-            if jump {
-                a = convert(usize, f.words.data[run.pc]);
-                run.pc++;
-            }
-            if branch {
-                b = convert(usize, f.words.data[run.pc]);
-                run.pc++;
-            }
-        }
+        var instruction = fm_decode(f, pc);
+        var op = instruction.op;
+        var a = instruction.a;
+        var b = instruction.b;
+        var c = instruction.c;
+        run.pc = instruction.next;
         var r = &run.registers.data[run.register_base];
         count++;
         m.steps++;
@@ -1179,6 +1199,13 @@ fn fm_call(m: IMState*, f: FMState*, run: FMActivation*, dest: usize, index: usi
     var function = &f.functions.data[index];
     var arg_index = run.register_base + first;
     if function.external {
+        if f.recording != null {
+            var task = init(IMTask){node: f.recording.current_node, offset: im_node(f.recording.current_node).start, ..default};
+            m.graph.arguments = &f.recording.producers.data[arg_index];
+            run.registers.data[run.register_base+dest] = m.graph.foreign(m, function.node, &task, &run.registers.data[arg_index], function.parameter_count);
+            m.graph.arguments = null;
+            return;
+        }
         if m.temporal != null {
             im_fail(m, "Temporal region cannot observe a foreign call", offset);
             run.preserve_error_offset = true;
@@ -1299,6 +1326,188 @@ export fn fast_interpreter_stat(f: FMState*, key: usize): usize {
     bytes = bytes + extra;
     extra = f.activation.registers.capacity * sizeof(u64);
     bytes = bytes + extra;
-    bytes = bytes + sizeof(FMState);
+    bytes += f.storage.capacity;
+    if f.recording != null {
+        bytes += f.recording.sites.capacity*sizeof(void*) + f.recording.producers.capacity*sizeof(usize)
+            + f.recording.guards.capacity*sizeof(FMGuard) + f.recording.joins.capacity*sizeof(usize);
+    }
     return bytes;
+}
+
+// Register producer slots follow the active Fast register window. A fresh
+// activation initializes its pinned slots to the machine's initial zero word.
+fn fm_init_producers(f: FMState*, start: usize, count: usize): bool {
+    var ids = &f.recording.producers;
+    if !work_vector_reserve(ids, f.budget, start+count) { return false; }
+    ids.length = start+count;
+    for (var i = start; i < ids.length; i++) { ids.data[i] = 1; }
+    return true;
+}
+
+fn fm_repair_scalar(m: IMState*, engine: void*, pc: usize, left: u64, right: u64): u64 {
+    var f = bits(FMState*, engine);
+    var i = fm_decode(f, pc);
+    if i.op >= FMIntegerBinaryBase { return fm_binary(m, i.op, left, right); }
+    if i.op == FMConvert {
+        var conversion = &f.conversions.data[i.c];
+        return im_convert_value(m, left, conversion.from, conversion.to, fm_offset(f, pc)) & im_type_mask(conversion.to);
+    }
+    if i.op == FMSignExtend { return bits(u64, fm_sign(left, i.b)); }
+    return left; // FMMove
+}
+
+// Cold recording surrounds one normal dispatch. Save producer IDs before the
+// instruction overwrites its operands or changes the register window.
+fn fm_record_steps(m: IMState*, f: FMState*, budget: usize): void {
+    var h = m.opcodes;
+    var run = &f.activation;
+    var recording = f.recording;
+    for (var tick: usize = 0; tick < budget && !m.done && !m.failed; tick++) {
+        var pc = run.pc;
+        var depth = run.frames.length;
+        var guards = &recording.guards;
+        while guards.length != 0 {
+            var guard = &guards.data[guards.length-1];
+            if guard.depth != depth || guard.join != pc { break; }
+            h.control = guard.previous;
+            guards.length--;
+        }
+        var site = recording.sites.data[pc];
+        recording.current_node = site;
+        var i = fm_decode(f, pc);
+        var op = i.op;
+        var caller = run.register_base;
+        var reg = run.registers.data + caller;
+        var ids = recording.producers.data + caller;
+        var left: usize = 0;
+        var right: usize = 0;
+        var row: usize = 0;
+        var address: usize = 0;
+        var kind = TemporalOpcode.Constant;
+        var function: FMFunction* = null;
+        var destination: usize = 0;
+        var frame_base = run.base;
+        var frame_size: usize = 0;
+        if op == FMMove || op == FMConvert || op == FMSignExtend || op >= FMIntegerBinaryBase {
+            kind = TemporalOpcode.BackendScalar;
+            left = ids[op == FMSignExtend ? i.a : i.b];
+            if op >= FMIntegerBinaryBase { right = ids[i.c]; }
+        }
+        if op == FMLoad || op == FMLocalLoad || op == FMGlobalLoad {
+            kind = TemporalOpcode.Load;
+            if op == FMLoad { address = convert(usize, reg[i.b]); left = ids[i.b]; }
+            else {
+                address = (op == FMLocalLoad ? frame_base : InterpreterRootBase)+i.b;
+                left = opcode_row(h, TemporalOpcode.Constant, null, convert(u64, address), 0);
+            }
+        }
+        if op == FMStore {
+            row = opcode_store(h, site, convert(usize, reg[i.a]), i.c, ids[i.a], ids[i.b]);
+        }
+        if op == FMPrint || op == FMBranch {
+            kind = op == FMPrint ? TemporalOpcode.Print : TemporalOpcode.Guard;
+            row = opcode_row(h, kind, site, reg[i.a], 0);
+            opcode_arg(h, row, ids[i.a]);
+            h.last_result = row;
+        }
+        if op == FMJump {
+            row = opcode_row(h, TemporalOpcode.Control, site, 0, 0);
+        }
+        if op == FMDirectCall {
+            function = &f.functions.data[i.b];
+            if !function.external {
+                row = opcode_row(h, TemporalOpcode.Control, site, 0, 0);
+                if !h.failed { h.rows.data[row-1].called = function.node; }
+                if !work_vector_push(&h.calls, h.budget, row) { h.failed = true; }
+            }
+        }
+        if op == FMReturn {
+            frame_size = m.stack-frame_base;
+            left = ids[i.a];
+            if run.frames.length != 0 {
+                var frame = &run.frames.data[run.frames.length-1];
+                destination = frame.registers+frame.result;
+            }
+        }
+        if op == FMCopy || op == FMFill {
+            row = opcode_row(h, TemporalOpcode.Fixed, site, 0, 0);
+            if !h.failed { h.rows.data[row-1].extent = m.memory.length; }
+            opcode_arg(h, row, ids[i.a]);
+            opcode_arg(h, row, ids[i.c]);
+            if op == FMCopy { opcode_arg(h, row, ids[i.b]); }
+            var to = reg[i.a];
+            var from = reg[i.b];
+            var size = reg[i.c];
+            var limit = convert(u64, m.memory.length);
+            if size <= limit && to <= limit-size && (op == FMFill || from <= limit-size) {
+                opcode_move(h, site, convert(usize, to), convert(usize, from), convert(usize, size),
+                    op == FMFill ? ids[i.b] : 0, row);
+            }
+        }
+        if op == FMAllocate || op == FMReallocate || op == FMFree {
+            kind = TemporalOpcode.Fixed;
+            left = ids[op == FMFree ? i.a : i.b];
+            if op == FMReallocate { right = ids[i.a]; }
+        }
+        if kind == TemporalOpcode.Constant && row == 0 && function == null && op != FMReturn
+            && op != FMConstant && op != FMLocalAddress && op != FMGlobalAddress && op != FMString && op != 22 {
+            im_fail(m, "Unsupported temporal Fast instruction", fm_offset(f, pc)); return;
+        }
+        if h.failed { im_fail(m, "Cannot retain Fast instruction inputs", fm_offset(f, pc)); return; }
+        fm_step(m, f, run, 1);
+        if m.failed { return; }
+        if op == FMPrint && m.output_truncated { im_fail(m, "Temporal Fast output limit exceeded", fm_offset(f, pc)); return; }
+        if function != null {
+            if function.external { row = h.last_result; recording.producers.data[caller+i.a] = row; }
+            else {
+                opcode_birth(h, site, run.base, function.frame_size);
+                if !fm_init_producers(f, run.register_base, run.register_count) { h.failed = true; }
+                for (var p: usize = 0; !h.failed && p < function.parameter_count; p++) {
+                    var param = &f.parameters.data[function.parameters+p];
+                    var id = recording.producers.data[caller+i.c+p];
+                    if param.register_slot != 0 { recording.producers.data[run.register_base+param.register_slot-1] = id; }
+                    else {
+                        var store = opcode_store(h, site, run.base+param.offset, param.size, 0, id);
+                        if !h.failed { h.rows.data[store-1].kind = TemporalOpcode.ArgumentStore; h.guest_rows--; }
+                    }
+                }
+            }
+        }
+        if op == FMReturn {
+            opcode_death(h, site, frame_base, frame_size);
+            row = opcode_row(h, TemporalOpcode.Result, site, h.rows.data[left-1].value, 0);
+            opcode_arg(h, row, left);
+            while guards.length != 0 && guards.data[guards.length-1].depth == depth { guards.length--; }
+            if !m.done {
+                var call = h.calls.data[h.calls.length-1];
+                h.control = h.rows.data[call-1].control;
+                h.calls.length--;
+                recording.producers.length = run.registers.length;
+                recording.producers.data[destination] = row;
+            }
+        }
+        if function == null && op != FMReturn && row == 0 {
+            var value = op == FMFree ? 0 : run.registers.data[caller+i.a];
+            row = opcode_row(h, kind, site, value, kind == TemporalOpcode.Load ? address : pc);
+            if left != 0 { opcode_arg(h, row, left); }
+            if right != 0 { opcode_arg(h, row, right); }
+            if kind == TemporalOpcode.Load && !h.failed {
+                h.rows.data[row-1].extent = m.memory.length;
+                h.rows.data[row-1].allocation = opcode_allocation(h, address);
+                for (var lane: usize = 0; lane < i.c; lane++) { opcode_edge(h, row, opcode_memory_operand(h, address+lane)); }
+            }
+            if op != FMFree { recording.producers.data[caller+i.a] = row; }
+        }
+        if h.failed { im_fail(m, "Cannot retain Fast instruction output", fm_offset(f, pc)); return; }
+        var pcs = &h.instructions;
+        if !work_vector_reserve(pcs, h.budget, row) { im_fail(m, "Cannot retain Fast dispatch PC", fm_offset(f, pc)); return; }
+        while pcs.length < row { pcs.data[pcs.length] = 0; pcs.length++; }
+        pcs.data[row-1] = pc+1;
+        if op == FMBranch {
+            if !work_vector_push(guards, h.budget, init(FMGuard){depth: depth, join: recording.joins.data[pc], previous: h.control}) {
+                im_fail(m, "Cannot retain Fast control decision", fm_offset(f, pc)); return;
+            }
+            h.control = row;
+        }
+    }
 }

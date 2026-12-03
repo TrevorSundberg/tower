@@ -463,6 +463,15 @@ export fn tw_exec_graph_opcode_enable(handle: u32, revision: u32): bool {
         && execution_session_opcode_enable(session, request);
 }
 
+// Select the packed Fast backend on the checked source or a prepared, unstarted package.
+export fn tw_exec_fast_opcode_enable(handle: u32, revision: u32): bool {
+    var session = ide_execution(handle);
+    if session == null { return false; }
+    var request: TemporalOpcodeRequest = default;
+    return temporal_opcode_request(&session.program, session.program.root, revision, &request)
+        && execution_session_fast_opcode_enable(session, request);
+}
+
 export fn tw_exec_graph_temporal_begin(handle: u32, revision: u32, input: u32, bytes: u8*, length: usize): bool {
     var session = ide_execution(handle);
     return session != null && execution_session_graph_begin(session, revision, convert(u64, input),
@@ -561,6 +570,7 @@ fn ide_graph_receipt(handle: u32, run: GraphTemporalRun*, prior: GraphTemporalRu
     if !opcodes { executed = run.locations.length - run.reused; }
     ide_assign(out, opcodes ? "{\"version\":2" : "{\"version\":1");
     if opcodes {
+        ide_string(out, "backend", ide_execution(handle).fast_opcodes ? "fast" : "graph");
         ide_field(out, "occurrences", h.rows.length);
         ide_field(out, "operandEdges", preview && run.repair.resized ? run.repair.edges.length : h.edges.length);
         ide_field(out, "indexBytes", opcode_index_bytes(h));
@@ -568,7 +578,7 @@ fn ide_graph_receipt(handle: u32, run: GraphTemporalRun*, prior: GraphTemporalRu
         ide_field(out, "consumerEdgesChecked", run.repair.edges_checked);
         ide_field(out, "changedInputBytes", run.repair.changed_bytes);
         ide_field(out, "recorderDispatches", run.repair.recorder_dispatches);
-        ide_field(out, "recordingTasks", run.repair.tasks);
+        ide_field(out, "recordingTasks", ide_execution(handle).fast_opcodes && !run.had_prior ? convert(usize, graph.machine.steps) : run.repair.tasks);
     }
     ide_field(out, "revision", convert(usize, graph.revision));
     ide_field(out, "input", convert(usize, run.input.file.identity));
@@ -730,6 +740,9 @@ fn ide_opcode_rows(h: TemporalOpcodeHistory*, candidate: GraphTemporalRun*, firs
             }
         }
         ide_comma(out, i); ide_text(out, "{\"id\":"); ide_number(out, id);
+        if i < run.history.instructions.length && run.history.instructions.data[i] != 0 {
+            ide_field(out, "pc", run.history.instructions.data[i]-1);
+        }
         ide_field(out, "kind", convert(usize, row.kind));
         ide_text(out, opcode_is_recorder(&row) ? ",\"recorder\":true" : ",\"recorder\":false");
         ide_field(out, "invocation", row.invocation); ide_field(out, "allocation", row.allocation);
