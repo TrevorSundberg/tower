@@ -191,11 +191,18 @@ function values. It is a planned architecture migration, not implemented behavio
 
 #### Core vector direction requested 2026-11-21
 
+The owner selected `f32_2`, `f32_3` and `f32_4` for fixed floating-point vectors. The first library implementation is in [float_vectors.tower](../scaffolding/library/float_vectors.tower).
+
+- [x] Define the three widths as ordinary Tower types. Provide typed by-value addition and scalar multiplication for CPU callers.
+- [x] Collapse the four-channel `Texel4` record into `f32_4`. Keep the old spelling as a type alias for existing shaders. Use `f32_4` in the sampled/storage image APIs and the water-mip source.
+- [ ] Bind ordinary vector arithmetic and component access (including coordinate and color aliases and swizzles) through the shared type/checking path. Exercise the same expressions on CPU, Vulkan SPIR-V and WebGPU WGSL.
+- [ ] Move the four-tap mip average off the foreign `texel_add` and `texel_scale` operations when shared expressions produce the checked outputs. Verify the operation order and guard pixels. Rendering assignment `c7608c97` owns this GPU adoption.
+
+
 Make fixed-size numeric vectors part of the language's core value/type model,
 usable in ordinary CPU programs, portable interpretation and GPU code. The user
 wants convenient float3/float4-style math and Burst-like SIMD optimization to
-share this model, including swizzles on every supported vector family. `f32_4`
-is their suggested Tower-style spelling, not a finalized syntax decision.
+share this model, including swizzles on every supported vector family.
 
 Proposed naming: ordinary type aliases `f32_1`, `f32_2`, `f32_3`, `f32_4`, `i32_4`,
 `u32_4`, and corresponding boolean masks, backed by a single type-producing

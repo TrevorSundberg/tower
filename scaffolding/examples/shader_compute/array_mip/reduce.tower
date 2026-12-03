@@ -10,13 +10,13 @@ export fn reduce(x: u32, y: u32, layer: u32, source: SampledFloat2DArray*, desti
             if layer < 4 {
                 var sx = x * 2;
                 var sy = y * 2;
-                var tl: Texel4;
+                var tl: f32_4;
                 array_load_zero(source, sx, sy, layer, &tl);
-                var tr: Texel4;
+                var tr: f32_4;
                 array_load_zero(source, sx + 1, sy, layer, &tr);
-                var bl: Texel4;
+                var bl: f32_4;
                 array_load_zero(source, sx, sy + 1, layer, &bl);
-                var br: Texel4;
+                var br: f32_4;
                 array_load_zero(source, sx + 1, sy + 1, layer, &br);
                 texel_add(&tl, &tr, &tl);
                 texel_add(&tl, &bl, &tl);

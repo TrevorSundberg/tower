@@ -4,6 +4,6 @@ import library.graphics.array_image;
 struct SampledFloat2D {}
 struct WriteRgba32Float2D {}
 
-extern fn plane_load_zero(image: SampledFloat2D*, x: u32, y: u32, result: Texel4*): void;
-extern fn plane_store(image: WriteRgba32Float2D*, x: u32, y: u32, value: Texel4*): void;
+extern fn plane_load_zero(image: SampledFloat2D*, x: u32, y: u32, result: f32_4*): void;
+extern fn plane_store(image: WriteRgba32Float2D*, x: u32, y: u32, value: f32_4*): void;
 extern fn plane_extent(image: WriteRgba32Float2D*, axis: u32): u32;

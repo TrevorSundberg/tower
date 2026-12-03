@@ -1,0 +1,34 @@
+import tower;
+import library.float_vectors;
+import library.graphics.array_image;
+import library.testing;
+
+fn advance(position: f32_3, velocity: f32_3, dt: f32): f32_3 {
+    return vec_add(position, vec_scale(velocity, dt));
+}
+
+fn set_alpha(value: f32_4*, alpha: f32): void { value.a = alpha; }
+
+export fn lane_sum(x: f32, y: f32, z: f32, w: f32, dt: f32): f32 {
+    var v: f32_4 = {r: x, g: y, b: z, a: w};
+    var value = vec_add(v, vec_scale(v, dt));
+    return (value.r - value.g) + value.b * value.a;
+}
+
+test() {
+    assert(lane_sum(1.0, 2.0, 3.0, 4.0, 1.0) == 46.0, "add and scale four lanes");
+    var uv: f32_2 = {x: 0.25, y: 0.75};
+    var p: f32_3 = {x: 1.0, y: 2.0, z: 3.0};
+    var v: f32_3 = {x: 0.5, y: -1.0, z: 2.0};
+    var next = advance(p, v, 2.0);
+    assert(next.x == 2.0 && next.y == 0.0 && next.z == 7.0, "three lanes");
+    var pixel: Texel4 = {r: uv.y, g: uv.x, b: next.z, a: 0.0};
+    var doubled = vec_add(uv, uv);
+    assert(doubled.x == 0.5 && doubled.y == 1.5, "two lanes");
+    set_alpha(&pixel, 1.0);
+    var color: f32_4 = pixel;
+    assert(color.r == 0.75 && color.g == 0.25 && color.b == 7.0 && color.a == 1.0, "four lanes");
+    var half = vec_scale(color, 0.5);
+    assert(half.r == 0.375 && half.g == 0.125 && half.b == 3.5 && half.a == 0.5, "scale RGBA");
+    assert(sizeof(f32_4) == 4 * sizeof(f32), "RGBA32F storage");
+}

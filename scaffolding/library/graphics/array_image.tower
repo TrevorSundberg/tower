@@ -1,12 +1,13 @@
 import tower;
+import library.float_vectors;
 import library.graphics.storage_image;
 
 struct SampledFloat2DArray {}
 struct WriteRgba32Float2DArray {}
-struct Texel4 { r: f32; g: f32; b: f32; a: f32; }
+var Texel4: type = f32_4;
 
-extern fn array_load_zero(image: SampledFloat2DArray*, x: u32, y: u32, layer: u32, result: Texel4*): void;
+extern fn array_load_zero(image: SampledFloat2DArray*, x: u32, y: u32, layer: u32, result: f32_4*): void;
 extern fn array_extent(image: WriteRgba32Float2DArray*, axis: u32): u32;
-extern fn array_store(image: WriteRgba32Float2DArray*, x: u32, y: u32, layer: u32, value: Texel4*): void;
-extern fn texel_add(left: Texel4*, right: Texel4*, result: Texel4*): void;
-extern fn texel_scale(value: Texel4*, scale: f32, result: Texel4*): void;
+extern fn array_store(image: WriteRgba32Float2DArray*, x: u32, y: u32, layer: u32, value: f32_4*): void;
+extern fn texel_add(left: f32_4*, right: f32_4*, result: f32_4*): void;
+extern fn texel_scale(value: f32_4*, scale: f32, result: f32_4*): void;
