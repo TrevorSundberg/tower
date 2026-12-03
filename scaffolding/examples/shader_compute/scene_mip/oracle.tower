@@ -1,0 +1,51 @@
+import tower;
+import .temporal_halo.fixture as scene;
+import .array_mip.fixture as mip;
+
+extern fn read(fd: i32, data: u8*, count: usize): i64;
+extern fn write(fd: i32, data: u8*, count: usize): i64;
+extern fn strcmp(left: u8*, right: u8*): i32;
+extern fn strlen(message: u8*): usize;
+
+fn fail(code: i32, message: u8*): i32 {
+    write(2, message, strlen(message));
+    return code;
+}
+
+// Read one complete frozen scene packet from a regular file. Produce mip 1
+// in physical layer order, including the guard outside the shader's writes.
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 2 { return fail(2, "usage: oracle upload|quarter|eighth < scene.bin\n"); }
+    var upload = strcmp(argv[1], "upload") == 0;
+    var eighth = strcmp(argv[1], "eighth") == 0;
+    if !upload && !eighth && strcmp(argv[1], "quarter") != 0 { return fail(2, "Unknown mip oracle variant\n"); }
+    var input: f32[mip.Layers * scene.Width * scene.Height * scene.Channels];
+    var size = sizeof(decltype(input));
+    var extra: u8;
+    if read(0, bits(u8*, &input), size) != convert(i64, size) || read(0, &extra, 1) != 0 {
+        return fail(3, "Expected one complete 13x11 five-layer scene packet on stdin\n");
+    }
+    var output: f32[mip.Layers * (scene.Width / 2) * (scene.Height / 2) * scene.Channels];
+    var scale: f32 = eighth ? 0.125 : 0.25;
+    var index: usize = 0;
+    for (var layer: u32 = 0; layer < mip.Layers; layer++) {
+        for (var y: u32 = 0; y < scene.Height / 2; y++) {
+            for (var x: u32 = 0; x < scene.Width / 2; x++) {
+                for (var lane: u32 = 0; lane < scene.Channels; lane++) {
+                    var value: f32 = -9876.0;
+                    if !upload && layer < mip.ActiveLayers {
+                        var first = scene.pixel(layer, 2 * x, 2 * y) + lane;
+                        var lower = first + scene.Width * scene.Channels;
+                        var upper = input[first] + input[first + scene.Channels];
+                        value = ((upper + input[lower]) + input[lower + scene.Channels]) * scale;
+                    }
+                    output[index] = value;
+                    index++;
+                }
+            }
+        }
+    }
+    var bytes = sizeof(decltype(output));
+    if write(1, bits(u8*, &output), bytes) != convert(i64, bytes) { return fail(4, "Incomplete mip output\n"); }
+    return 0;
+}

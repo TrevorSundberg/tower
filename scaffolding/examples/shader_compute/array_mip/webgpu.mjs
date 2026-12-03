@@ -82,8 +82,8 @@ async function replay(device, app, variant, width, height, levels, saveReadback,
   } finally { for (const {buffer} of outputs) buffer.destroy(); texture.destroy(); }
 }
 
-async function openMip(session) {
-  const {app, device, pipeline, sha256, span} = await openComputeGuest(session, 'mip.wasm', 'mip_digest');
+export async function openMip(session, url = 'mip.wasm') {
+  const {app, device, pipeline, sha256, span} = await openComputeGuest(session, url, 'mip_digest');
   return {borrow:session.borrow, sha256, span,
     record(pass, previous, next, width, height, layers) {
       session.recordComputePass(pass, id =>

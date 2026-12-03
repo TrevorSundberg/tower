@@ -1,0 +1,77 @@
+# Reduce the two-plane scene on the same WebGPU encoder
+
+The caller supplies a device and a 13×11×5 `rgba32float` texture with two
+mip levels and sampled, storage, copy-source and copy-destination usage.
+Upload the scene packet to level 0 and initialize level 1 before recording.
+Level 0 contains a guard, color, scene output, depth and a trailing guard
+in layers 0 through 4. The mip guest reads the whole level through a
+2D-array view. It writes the first four layers of level 1 (6×5) and
+preserves the fifth. The scene's 2D output view and the mip input view
+refer to the same level and overlap at layer 2.
+
+Serve this directory's `webgpu.mjs` as `scene_mip.mjs`, the scene and mip
+applications' respective `webgpu.mjs` files as `scene_planes.mjs` and
+`array_mip.mjs`, and the playground's `graphics-imports.mjs` and
+`host-bytes.mjs` alongside them. The installed `scene.wasm` and
+`mip.wasm` contain their shaders and binding metadata. Given the uploaded
+texture and two caller-owned MAP_READ | COPY_DST buffers of at least
+14,080 and 6,400 bytes, respectively, use:
+
+```js
+import {openBorrowedGraphics} from './graphics-imports.mjs';
+import {openSceneMip} from './scene_mip.mjs';
+
+const session = await openBorrowedGraphics(device);
+try {
+  const record = await openSceneMip(session, texture);
+  const encoder = device.createCommandEncoder();
+  record(encoder);
+  for (const [level, size] of [[13,11,5], [6,5,5]].entries()) {
+    encoder.copyTextureToBuffer({texture, mipLevel:level},
+      {buffer:buffers[level], bytesPerRow:256, rowsPerImage:size[1]}, size);
+  }
+  device.queue.submit([encoder.finish()]);
+  await device.queue.onSubmittedWorkDone();
+  // Both buffers can now be mapped for reading.
+} finally {
+  await session.finish(false);
+}
+```
+
+Open once and reuse the recorder while the session and texture are live.
+The scene and mip run in separate compute passes so the storage write to
+layer 2 ends before the overlapping sampled read begins. The caller owns
+submission, completion, readback and resource disposal. Ending the passes
+on an encoder that is subsequently discarded leaves both uploads intact.
+
+## Reproduce the device check
+
+Use an idle physical WebGPU adapter, the Linux development build
+prerequisites, Playwright installed in `playground/node_modules`, and
+`CHROMIUM` pointing to its matching headless shell. From the checkout root:
+
+```bash
+set -euo pipefail
+out=$(mktemp -d)
+bash playground/scripts/build_linux_x64.sh "$out/kit"
+export TOWERC="$out/kit/towerc"
+bash scaffolding/examples/shader_compute/scene_mip/check.sh "$out/check"
+```
+
+The check verifies both retained single-stage archives and their member
+hashes, rebuilds the scene and mip guests, and edits the mip supplier from
+0.25 to 0.125. Each Wasm must reproduce its published binary. The browser
+receives only the uploads, host modules and guests. The Node receiver checks
+the actual submitted shader texts, dispatched pipelines, ordered bindings,
+view ranges, workgroup counts, copies and submission.
+
+For each replay the receiver compares both complete mappings, including
+the 256-byte prefix and 32-byte suffix of each buffer and the padding
+in every 256-byte row. Each level-zero texel must match the frozen Tower
+scene packet. A scalar Tower oracle computes level one from that packet
+and again from the original upload for the omitted-producer control.
+`physical/device.json` contains the adapter, driver, command trace, byte
+counts, digests and raw clock samples. The `*.mapped` files contain the
+original mapped bytes. The two retained standalone checks are documented in
+the [scene example](../temporal_halo/scene_planes/README.md#installed-webgpu-application)
+and the [mip example](../array_mip/README.md#resident-webgpu-application).

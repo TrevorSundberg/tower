@@ -203830,3 +203830,115 @@ The hosted manifest hashed to
 Matching Jenkins success and hosted publication remain unverified. Rendering
 manager report `a7691e82-42c8-498c-9c69-491409f657a6` carries the
 source receipt and access blocker. [Live receipt](https://tower-lang.org/kinmen-build.json)
+
+### Recording the two-plane scene and its first mip on one WebGPU encoder
+
+Assignment `5667ed65-98b3-48bf-966e-3e84a053cbd5`, rendering host 12.
+The starting main was `84f3cf0da33a73b15188c7015f2ea065e71849e4`.
+The two public packages already record into a borrowed pass. The scene
+exports its opener and the mip standalone calls a private opener. The
+proposed caller uses one session, two passes and two copies on one encoder.
+The scene's 2D layer 2 output must lie inside the mip's level-zero sampled
+array view. Compare the entire level against the frozen scene packet and
+the next level against scalar Tower reads of that packet. Use the original
+upload as a second oracle input for a missing producer and check discard
+with a fresh copy-only encoder.
+
+**Implementation.** The caller opens the two installed guests on its
+borrowed session. The mip opener now exports its existing recorder and
+accepts a guest URL with the standalone default. The example creates the
+2D and 2D-array views on the caller's texture and ends each pass before
+opening the next. The compiler, shaders, provider, Wasm entry points and
+package formats needed no changes. The device check builds the stock
+scene, stock mip and eighth mip, compares their Wasm to the retained
+products, and compares the text received by the device to each single-stage
+product. The only edited shader input is the scalar in the mip supplier.
+[Caller, build and replay commands](../scaffolding/examples/shader_compute/scene_mip/README.md)
+
+**Inputs.** The two archives came from Tower `203f767665ab7112e535abe10699b1ad41ed720e`
+and `3c6419f1405783e5dcd6de1c31ec4be31a2ef221`. Their SHA-256 digests
+are `bc668a4b244bce4d5ca71d9673d1d3d69756084e5c3f3e5436547d02db756947`
+and `49135d6413b6284425d4d9234494dfd566b0166ecd908bdfbed85f929de70381`.
+Both member inventories passed. A clean documented Linux build from the
+starting revision produced compiler
+`f9e2408193b108ef4c8840591a4dc3fe04ede54ab5a3e8853a2f0c142081e27c`.
+The original and edited Tower mip suppliers hashed to
+`e38ffea03690b25149a86a4380d5eeea3d555ed3bfe1f15fb671c42f1f1e2f34` and
+`7bea020b5a1be644585e753f8352f0112af94e06cc8333f32fa50154ae350621`.
+The scene Wasm reproduced `94ba9532…`, the quarter `8d7aa78e…` and the
+eighth `6ad68ea2…`. The 3,352-byte scene WGSL matched `4718fab1…`;
+the 2,328-byte mip WGSL matched `0cbe56f6…` and `4cc5ec69…` respectively.
+
+**Physical readback.** Chromium 159.0.8154.6 selected Vulkan on NVIDIA
+GeForce RTX 4070 Ti, Lovelace, device 0x2782, driver 595.99.02. The
+trace observed group 1 slots 100/164/1 on layers 1/3/2 of mip 0,
+dispatch 2×2×1, pass end, then group 0 slots 740/21 on mips 0/1 of
+the same texture, dispatch 1×1×5 and pass end. Both array views covered
+layers 0–4. The caller appended both texture copies, submitted one
+command buffer and waited for completion before mapping. For discard it
+submitted both copies on a fresh encoder. Each replay checked 11,440 +
+2,400 texel bytes, 2,640 + 4,000 row-padding bytes and 576 prefix/suffix
+bytes across the two buffers. Level 0 matched the complete frozen result
+`6a0c980430db983cad769ec2f3688acc530cd15237df6337c6ff99de7e18abaa`
+in both composed runs.
+
+| Run | Complete level 1 SHA-256 | First red in reduced layer 2 |
+| --- | --- | ---: |
+| Quarter | `a8859f82c3697b00e398ac150a28927f406dfc3c04a4bfb16302b82e2d604e1a` | 0.5 |
+| Eighth | `a90671b8f0912c7094d9c7c51c2e901bf056f6a18e4d32141e6b907bbe7d7a65` | 0.25 |
+| Omitted producer, quarter | `8c73d9841db84293d5e2b124f74d71fd891d6ecd3cc0635fd9df2cfe415690fb` | -12345 |
+| Discarded pair | `327ef3df5d2228e21d1e70ecd788dd120893330ff50232257b804fb331092964` | -9876 |
+
+The omitted and discarded intermediate matched the upload
+`1a5d3135b5bb2a8321601875979c6b0a421aca604c96bde2404e6fcf0b6d3512`.
+The scalar CPU oracle reads the scene packet from a regular file, sums
+each 2×2 texel footprint in shader order per channel, and preserves the
+last layer's upload. Only the two input packets, two Wasm URLs per pair,
+and host modules were available to the browser. The independent receiver
+held the expected bytes and checked every measured replay.
+
+**Recording measurements.** Linux x64, Ryzen 5 5600X, LLVM 19.1.7,
+Node 24.22.3, both host timing locks held, CPUs 0–5, one compiler job,
+one browser caller and one GPU queue. Before exposing the helper, the
+direct caller used a private copy of the old mip module with an appended
+export. It passed the full quarter pixel check. On the final source the
+direct and example callers each kept their own borrowed session on the
+same device. After validated pixels, one warmup per arm and 12 alternating
+warm samples measured one pair and one submit apiece. The native call
+observer was removed before timing. Each fresh pair requested two layouts
+and two groups. Reusing the quarter pair for discard needed one of each.
+
+| Caller | CPU pass recording (ms) | Submit through queue completion (ms) | Mapping both buffers (ms) |
+| --- | ---: | ---: | ---: |
+| Direct | 0.0500 | 1.2125 | 0.1000 |
+| Example | 0.0475 | 1.0025 | 0.0875 |
+
+The first interval covers both begin/record/end calls. The queue interval
+includes earlier queued uploads and the copies. The mapping interval
+ends when both map promises resolve. In a separate alternating run the
+recording medians were 0.0450 and 0.0525 ms. Variation across runs
+exceeds the difference between callers. There is no GPU timestamp or
+scaling claim. The final complete build and device receiver took 5.428 s
+wall, 4.552 s user, 0.615 s system and 337,436 KiB peak child RSS.
+
+**Instrumentation and limits.** WebGPU validation, internal and allocation
+error scopes drained before timing and at close, with zero device errors.
+All eight focused provider tests passed. AddressSanitizer and the LLVM
+local-bounds trap instrumented the new native Tower oracle's main entry.
+Both produced all four expected packets and rejected a short packet with
+exit 3. The first ASan link missed `tower_trap`; linking the kit's host
+runtime resolved it. Bounds coverage applies to LLVM-recognized accesses.
+The caller uses one JS thread. The retained Wasm receipts document LLVM's
+unsupported ASan/TSan options for this guest target.
+
+An additional Khronos-layer check **failed** during physical adapter
+enumeration. Chromium redirected layer lookup into its own `angledata`
+directory. A private browser copy and an absolute validation-library
+path enabled the installed SDK layer (1.4.335). With full Dawn backend
+validation the log reports `VUID-VkPhysicalDeviceProperties2-pNext-pNext`
+for a maintenance-9 feature struct in the properties query. A page calling
+only `navigator.gpu.requestAdapter()` reproduced that diagnostic before
+requesting a device or loading Tower. The layer then attached to the
+physical device in the composition run. Both dispatched products and
+all readbacks passed, with no further VUID. A clean enumeration under
+this browser/driver/validation-layer combination remains open.
