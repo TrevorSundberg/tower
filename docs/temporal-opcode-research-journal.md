@@ -206564,6 +206564,54 @@ on CPU 8 with both host timing locks took 0.29 s wall, 0.28 s CPU and
 suite measurement cannot establish per-edit performance. Raw inputs,
 commands, test output and further measurements belong to the assignment
 packet.
+
+#### Occurrence IDs at the first source publication
+
+Host 4 reproduced published main `91f0fe1ced036e0277a2fae89d44fe3e925d9027`
+at the distributed compiler manager's request. Both guest fixtures have the
+same Git blobs as `bde3ee75257c82614e7b146d5be7b7f315fad066`. Two clean
+Linux LLVM 19 builds of the first revision produced byte-identical native
+occurrence transcripts. Across six revisions, 4-byte and 8-byte guest
+pointers on the native Graph engine gave identical scoped IDs.
+
+| Expression revision | Output including LF | Whole repair dispatches | Direct parser dispatch IDs | Parent multiply |
+| --- | --- | ---: | --- | --- |
+| Record `(2+3)*(7-4)` | `15\n` | initial recording, 1,254 history rows | both calls recorded | 1245 produced 15 |
+| Left `3→8` | `30\n` | 65 | first call 221, 279, 351, 358 | 1245 produced 30 |
+| Identical | `30\n` | 0 | none | 1245 reused |
+| Undo left | `15\n` | 65 | first call 221, 279, 351, 358 | 1245 produced 15 |
+| Right `7→9` | `25\n` | 65 | second call 711, 769, 929, 936 | 1245 produced 25 |
+| Undo right | `15\n` | 65 | second call 711, 769, 929, 936 | 1245 produced 15 |
+
+The first and second `parse_group` invocations own IDs 65–425 and
+663–1023 including nested calls. Each edited invocation dispatched 30 and
+reused 331. The independent invocation reused all 361. Four operations
+ran in the edited evaluation body. The complete expression repair also
+includes work outside those scopes. On the parity `3→5` edit and undo,
+19 operations dispatched across the program, including three directly in
+`parity` (83, 89, 95). Modulo 95 returned 1 again, return 99 stayed reusable
+and all formatter IDs 104–118 were reused. Stdout was one ASCII `1` with
+no newline throughout. The identical parity revision dispatched zero.
+
+Candidate 7 replaced the expression's minus with a question mark. Both
+widths diagnosed `Temporal repair requires a new control path`. Acceptance
+failed and cancellation retained the same history object, input revision 6
+and stdout `15\n`. The restored input at revision 8 dispatched zero.
+Fresh Graph checked exit value, stdout and all guest memory bytes at each
+accepted revision. Independently executed Fast at both guest widths and
+LLVM native x86-64 at 8 bytes matched stdout and exited successfully.
+Temporal occurrence counts here belong to Graph.
+
+The first-publication evidence supplement for assignment
+`b9380abd-1ea7-4daa-b721-963c8d1852ef` contains the Tower probe, raw rows
+and repair dispatches, both fixture sources, explicit per-scope dispatch and
+reuse ID lists, and the tested `reproduce-host4.sh` command. Its archive
+SHA-256 is `880993f05eae536b842ecc4fe609273a440d768f9e11e64bd6cd1735ae6b5361`.
+The native transcript digest is
+`214949d0a2353224b2d52c825baced94af6564441462b506c961307b71b9ebca`.
+This documentation records completed checks on the frozen executable.
+Runtime performance measurement is inapplicable to the journal addition.
+
 ### Compiler source edits through the native parser's UTF-8 reads
 
 The Tower distributed compiler manager assigned host 12
