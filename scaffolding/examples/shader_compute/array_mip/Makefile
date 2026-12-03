@@ -12,9 +12,8 @@ ifneq ($(API),webgpu)
 $(error The wasm32 array mip application requires API=webgpu)
 endif
 
-mip.wasm: $(example)browser.tower $(TOWERC) $(rules)
-	$(TOWERC) $< --foundation $(sources)/foundation.tower --jobs $(JOBS) --target $(TARGET) \
-	    --webidl --providers $(sources)/library/graphics/providers/catalog.tower --depfile $@.d -o $@
+webidl_guest := mip.wasm
+include $(dir $(rules))../webidl_guest.mk
 
 -include mip.wasm.d
 else

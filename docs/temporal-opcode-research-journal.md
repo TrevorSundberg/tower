@@ -195288,6 +195288,79 @@ both commands. The failing run stopped early at 3.21 s wall, 4.30 s CPU and
 and 205744 KiB. The change affects test fixture configuration only.
 Jenkins #273 stopped before the Playwright graphics replay.
 
+### Build-declared WebIDL guests in the owned-source audit
+
+Assignment `127dbde2-f3ad-4a3d-ab97-d78b186dec5e`, starting at
+`c2e13f55` on host 2. The `5f1a4654` audit map repeated three direct
+build inputs. Allocation and paired storage expand `$(common)` to include
+the graphics catalog. Array mip selects its browser rule only for the
+wasm32 target and rejects a conflicting API. All three pass WebIDL and
+let the checked Tower catalog select its single applicable provider.
+The driver installs the selected marker's sibling module as
+`selected_provider`. The Node host previously chose the same module by
+maintaining a separate list of paths.
+
+The indexed browser's static pattern rule compiles main and alternate,
+both of which import linked. Grid and tile document direct WebIDL CLI
+entries. Bound vertex color documents different browser and Vulkan roots.
+Shader package CMake expands the scene-specific draw source and provider
+flags. Static Metal expands its host rule with the Metal target, catalog
+and API. These contexts cannot all be reconstructed from a Make entry
+prerequisite. Keep their existing explicit scopes. Share the three direct
+Make declarations, and surface unresolved imports at the source line.
+
+The direct guest Makefiles now read their exact sibling source from
+`webgpu_browser.entry` through [the shared rule](../scaffolding/examples/shader_compute/webidl_guest.mk).
+The rule owns the target triple, WebIDL flag and graphics catalog argument.
+Keep the source basename in that declaration when renaming or adding a
+direct guest. The audit reads the same declaration during its existing
+file walk. An entry already bound in another context fails at registration.
+Indirect imports and recipes outside the shared rule still need explicit
+audit configuration. A resolution failure reports the source, import text,
+loader diagnostic and, for a selected-provider import, the current binding.
+
+**Tests.** On parent `f2cc45d5663dae9099933bf3433cd2d4d327108a` and
+implementation `acd1ab68c496d268d88d8896029d681c30f4468a`, recording the
+actual Bedrock loader dependencies produced the same eleven entry/path pairs
+(nine WebGPU, one Vulkan, one Metal). Both audits inventoried 3,146 paths,
+including the same 3,065 resolver inputs. Both registrations in
+`node --test playground/tests/module-path-names.test.mjs` passed.
+In private copies, a renamed mip entry and a second application with its
+own declaration built via the normal `mip.wasm` rule, matched the original
+bytes and passed the audit. Restoring the old basename as an undeclared
+sibling failed on its alias. Removing the declaration and naming a missing
+source each failed in Make and the audit. Declaring the existing Vulkan
+entry as WebGPU failed on the conflicting registration. An ordinary missing
+import in a configured guest still failed in the loader.
+
+The normal `allocation.wasm`, `mip.wasm` and `particle.wasm` targets
+produced byte-identical Wasm and depfiles using the checked
+`1dfde64d` Linux kit. Each depfile named the catalog, the real entry and
+`providers/webgpu_browser.tower`. Touching only the declaration, then only
+the shared rule, each caused exactly one rebuild followed by a clean
+`make -q`. The relocated-source/installed-resource allocation build also
+passed. Separate paired builds of the other contexts matched seven Wasm
+guests, the linked offscreen Vulkan ELF and the optimized Metal host LLVM
+text. The indexed rule builds two guests from one alias-bearing module.
+No guest execution, device, compiler source or runtime change was required.
+Host test transport and build metadata are the changed paths; no new
+native memory or threaded code is available for sanitizer instrumentation.
+
+**Measurement.** Linux x64 host 2, Intel Core Ultra 9 285K, Node 24.22.3,
+GNU Make 4.3, published selective-import reactor SHA-256 `b1c5d555…a9d88`,
+registry `7a4f7275…dab01fe`. The complete two-test Node command ran in
+fresh processes on a warm filesystem with both host timing locks,
+affinity 0,5, a one-second idle check before each run, one warm-up per arm
+and three interleaved observations per arm. Median wall/user+system CPU
+seconds and peak process RSS KiB were **2.04 / 2.39 / 203788** before and
+**1.97 / 2.39 / 207180** after. These measures cover the audit and upgrade
+test in one process family. Allocation counters are unavailable on this path.
+Preliminary timings reused busy lanes and were excluded. The older
+`cbdb906b` reactor failed on selective import syntax in linked stages and
+the `5c166149` compiler failed on the current mip shader. The packet retains
+both errors, exact input hashes, commands, depfiles and matched samples.
+The requested host-2 packet is `127dbde2-f3ad-4a3d-ab97-d78b186dec5e.tar.gz`.
+
 ### Provider selection for the allocation browser import audit
 
 Jenkins #254 at `51ea965adf965cd5b0ec0b62a4f387ebc4878b0f` recorded

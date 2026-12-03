@@ -24,7 +24,7 @@ allocation: allocation.o runtime.o $(runtime) $(VULKAN_LOADER) $(ATOMIC_LIBRARY)
 	$(CC) -Wl,--gc-sections,--dependency-file=$@.d allocation.o runtime.o $(VULKAN_LOADER) $(ATOMIC_LIBRARY) -o $@
 	@printf '%s: %s\n' '$@' '$(runtime)' >> $@.d
 
-allocation.wasm: $(example)browser.tower $(TOWERC) $(rules)
-	$(TOWERC) $< $(common) --target wasm32-unknown-unknown --webidl --depfile $@.d -o $@
+webidl_guest := allocation.wasm
+include $(dir $(rules))../webidl_guest.mk
 
 -include allocation.wasm.d allocation.o.d allocation.d

@@ -14,9 +14,9 @@ SUMS
 )
 mkdir "$out"
 mkdir "$out/src" "$out/build"
-cp "$d"/*.tower "$d/Makefile" "$out/src/"
+cp "$d"/*.tower "$out/src/"
 check_make() {
-    make -C "$out/build" -f "$out/src/Makefile" sources="$sources" TOWERC="$TC" \
+    make -C "$out/build" -f "$d/Makefile" example="$out/src/" sources="$sources" TOWERC="$TC" \
         CC="${CC:-clang}" "$@"
 }
 check_run() {

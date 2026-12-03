@@ -24,7 +24,7 @@ particle: particle.o runtime.o $(runtime) $(VULKAN_LOADER) $(ATOMIC_LIBRARY) $(r
 	$(CC) $(LDFLAGS) -Wl,--gc-sections,--dependency-file=$@.d particle.o runtime.o $(VULKAN_LOADER) $(ATOMIC_LIBRARY) -o $@
 	@printf '%s: %s\n' '$@' '$(runtime)' >> $@.d
 
-particle.wasm: $(example)browser.tower $(TOWERC) $(rules)
-	$(TOWERC) $< $(common) --target wasm32-unknown-unknown --webidl --depfile $@.d -o $@
+webidl_guest := particle.wasm
+include $(dir $(rules))../webidl_guest.mk
 
 -include particle.wasm.d particle.o.d particle.d

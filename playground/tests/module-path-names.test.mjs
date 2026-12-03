@@ -14,23 +14,28 @@ function towerFiles(root, dir = '') {
     const name = dir + entry.name;
     if (entry.isDirectory()) files.push(...towerFiles(root, name + '/'));
     else if (name.endsWith('.tower')) files.push(name);
+    else if (root === scaffolding && entry.name === 'webgpu_browser.entry') {
+      const source = readFileSync(new URL(name, root), 'utf8').trim();
+      if (!/^[A-Za-z_][A-Za-z0-9_]*\.tower$/.test(source)) {
+        throw new Error(name + ' must name one sibling Tower entry');
+      }
+      if (providerByEntry.has(dir + source)) throw new Error('Duplicate provider binding for ' + dir + source);
+      providerByEntry.set(dir + source, 'webgpu_browser');
+    }
   }
   return files;
 }
 
 let paths, available, source, offsets, project, recipe, parser, projectFiles;
 const resolved = new Set();
-// These entry points receive selected_provider from their build's target catalog.
+// CLI, CMake and indirect entry modules with build-scoped provider bindings.
 const providerByEntry = new Map([
   ['examples/playground_vertex_color/linked.tower', 'webgpu_browser'],
   ['examples/playground_vertex_color/offscreen.tower', 'vulkan'],
   ['examples/shader_package/perspective_entry.tower', 'webgpu_browser'],
   ['examples/shader_package/flat_browser.tower', 'webgpu_browser'],
-  ['examples/shader_compute/allocation/browser.tower', 'webgpu_browser'],
-  ['examples/shader_compute/array_mip/browser.tower', 'webgpu_browser'],
   ['examples/shader_compute/grid/webidl_entry.tower', 'webgpu_browser'],
   ['examples/shader_compute/indexed/browser/linked.tower', 'webgpu_browser'],
-  ['examples/shader_compute/storage_pair/browser.tower', 'webgpu_browser'],
   ['examples/shader_compute/tile/webidl_entry.tower', 'webgpu_browser'],
   ['examples/shader_compute/static_metal/host.tower', 'metal'],
 ]);
@@ -76,7 +81,14 @@ const check = selectedCases('module_path_names_cases', {
     try {
       const step = loader.step(handle), root = step.nodes?.[0];
       if (root?.label !== 'ImportDeclaration' ||
-          !loader.dependencies().every(input => available.has(input) || generatedPaths?.includes(input))) return false;
+          !loader.dependencies().every(input => available.has(input) || generatedPaths?.includes(input))) {
+        const detail = step.error || 'Import did not resolve to an owned or generated module';
+        console.error(file + ': ' + line + '\n' + detail);
+        if (line.includes('selected_provider')) {
+          console.error('selected_provider for this entry: ' + (providerByEntry.get(file) ?? 'unconfigured'));
+        }
+        return false;
+      }
       const name = step.nodes.find(node => node.role === 'name');
       if (!name) return false;
       if (name.production === null) {
@@ -110,6 +122,9 @@ const check = selectedCases('module_path_names_cases', {
 test('every owned Tower source path has an ordinary dotted import spelling', async () => {
   const files = towerFiles(scaffolding);
   available = new Map(files.map(name => [name, new URL(name, scaffolding)]));
+  for (const file of providerByEntry.keys()) {
+    if (!available.has(file)) throw new Error('Missing configured provider entry ' + file);
+  }
   // The Linux backend imports this module from the native build's import root.
   const registry = 'tower_backend_native_targets.tower';
   const native = process.env.TOWER_NATIVE_BUILD || path.join(homedir(), '.cache', 'tower', 'native');
