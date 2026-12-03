@@ -203581,3 +203581,35 @@ on the device. Clang rejected ASan and TSan for wasm32; this run provides
 no source-level Tower UBSan, browser/driver sanitizer or general race coverage.
 The host lacked GNU time at /usr/bin/time, so the existing rusage-based
 measurement wrapper recorded process CPU, wall and peak child RSS.
+
+**Integration and publication.** The checked publisher pushed source
+`b534613dc3cd0588b3ed8db44f0b398df6fdab3f` on top of concurrent main
+`cade12feaf076fc8cf5738a2308990d16a9ccbfb`. Remote main read back at
+that exact source revision. A fresh installed build reproduced the two
+guest hashes, current CPU packets, all four physical variants and the
+three-arm comparison. A final run of the bounds-linked guest reproduced
+its archived device receipt and mapped packet contents.
+
+The [replay and raw evidence](evidence/scene_planes_reuse_eac39c53.tar.gz)
+is 167,039 bytes, SHA-256
+`bc668a4b244bce4d5ca71d9673d1d3d69756084e5c3f3e5436547d02db756947`.
+Its manifest and assigned handoff copy verified. In an independent receiver
+the SHA-256 of the entire mapped buffer, including padding, was
+`137dbb05165f4fe8063917cb91ca4827b633d1775f9677e850235eaeb751ad2b`
+for both ordinary passes,
+`1f525b3a17c40e49ca6b01db26a4882ce5a956fb3b1e47e742253b07edf298d9`
+for the swap and
+`40a76543bbee43395c2572638ab6d80f6485b6c8f1b86eabc7f98333124ed66f`
+for discard. The packet holds the complete mappings for the ordinary,
+edited, preserved and restored applications.
+
+At 13:09 UTC on December 3 the Jenkins job API returned HTTP 401 to host
+12. GitHub reported zero status contexts and zero check runs for the
+source revision. The hosted receipt named
+`0da8724e5898bb22c0b407f56399fdec108b581d`, archive SHA-256
+`9fd9aa3b51b260b16d6bbc695a65954955665308329c41a71ee40703330b34fb`.
+The hosted manifest hashed to
+`56998a253cb852fd7417ede107f664055ab845673706679a1f868f3b8aed5fb9`.
+Matching Jenkins success and hosted publication remain unverified. Rendering
+manager report `a7691e82-42c8-498c-9c69-491409f657a6` carries the
+source receipt and access blocker. [Live receipt](https://tower-lang.org/kinmen-build.json)
