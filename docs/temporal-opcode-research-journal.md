@@ -195826,6 +195826,24 @@ Rendering fetched the [Linux HUD SDK](../distributions/tower-presentation-hud-d2
 
 From the extracted evidence root, `(cd site && node compare_hud.mjs ../proof/webgpu.json) | cmp - proof/pixels-final.json` reproduced the saved comparison using the independent Tower/Wasm oracle. The RTX 3070, driver 615.71.09, had returned 440 attachments on each API. The glyph edit affected x=2 on steps 1, 6, 8, 9 and 10. This was a receiving-side replay of the saved device outputs. Draw received the pin through handoff `fa816c69-7543-4307-9a7b-56e7e39308c4` for its full presentation entry at Draw `86e74259`. The SDK's tested example covers three pixels. Jenkins item 1070 (request `92632ff4-47e7-4fa7-8eb7-36ee7c027a0d`) was queued for exact package commit `e2624f63`. The hosted revision at handoff was `24a3dd97` from #259.
 
+### Passing the fragment output to a Tower helper
+
+Draw report `f68b616b-ad93-480b-8920-ec9c3cb0bd4f` tested the complete `web_present_fragment` (source SHA-256 prefix `af4ea598` at Draw `19c461dd`). Draw reports that both GPU targets rejected it with `unsupported Foundation statement`. Rendering reproduced that diagnostic with two independent changes to the [public HUD fragment](../scaffolding/examples/shader_package/history_lut/hud_present.tower), using the [published compiler](../distributions/tower-presentation-hud-d2741e03-linux-x64.tar.gz) at `e2624f63`. Its executable SHA-256 is `a87786f53b914a700a55db5acda8b56e3c5f2ecf086629e7a009cd705e72cb04`. The shared fragment emitter source was unchanged between that package commit and main `37bcfc79`.
+
+Use the compilation commands in `example/hud_products.sh` from the extracted kit, with `--entry present --shader-stage fragment --shader-asset camera --jobs 1`. Preserve the adjacent `camera_frame.tower` and `logc.tower` and the same output paths between runs.
+
+| Source in `example/hud_present.tower` | Direct WGSL | Vulkan SPIR-V |
+| --- | --- | --- |
+| As published | Matches `3618d671` | Matches `c302136a` and passes `spirv-val --target-env vulkan1.1` |
+| Add `fn opaque(color: FragmentColor*): void { color.a = 1.0; }` above the entry attributes. Replace only the final alpha store with `opaque(color);`. | Exit 1, unsupported Foundation statement | Same |
+| Starting from the published source, move the three raw RGB clamps and its alpha store into `fn clamp_raw(color: FragmentColor*): void`. Call it immediately before the raw branch's existing return. | Exit 1, unsupported Foundation statement | Same |
+
+All four unsuccessful requests preserved the previous module and manifest byte for byte. For the CPU comparison, compile each source with `--target wasm32-unknown-unknown --emit llvm-optimized`, compile the IR with Clang 19 and link with wasm-ld 19, exporting `tower_main`, `present`, memory and `__heap_base`. Library-only mode refused the fixture's top-level glyph table initialization. Program mode emitted all three functions. Call `tower_main` to initialize that table. The Node host supplied the texture and math imports, including `fminf` and `fmaxf`, and guarded the four-float output.
+
+Rendering exercised frame flags `0x10000000`, `0x40000`, `0x10000`, and FPS 9 at x=1 and x=2. With a history texel of `[-0.5, 0.25, 2, 8156]`, both raw cases returned `[0, 0.25, 1, 1]` with zero LUT samples. With HUD hidden the LUT supplied `[0.375, 0.5, 0.75, -2]` and the fragment returned `[0.375, 0.5, 0.75, 1]`. Both visible glyph cases returned the authored ink color and alpha one. Each helper variant matched the inline code on all five cases, including guard bytes and sample counts.
+
+Rendering follow-up `93703454-dd04-52df-9f22-846c7ba0ac28` owns the shared lowering, regression and verified successor package for both graphics targets. Draw owns the complete authored entry and island comparison. The previous GPU readbacks cover the published inline fragment.
+
 ## Exact Draw particle source through the ordinary compiler
 
 Rendering recovered both original input files from the already sealed assignment `b176663d-b3c0-58c9-a9f0-31fa74c2eabc` (archive SHA-256 `043391ae4b0310bad6cb4dc9829763096942d9ba596def9c2dd0d3f564ed9b3e`). Host 12 had qualified the [public record fixture](../scaffolding/examples/shader_compute/storage_pair/record.tower). To close its remaining source question, Rendering extracted `source/draw.tower` (SHA-256 `c612a1c8ff44e8e28b5a0b97a6e908a958e3eb8df83995e22b948a6a98af7f8d`) and `device/replay/structured.tower` (`0ae0db3597f6e25289c0529ceef84a940b6e66fab1daf469459d9a589e07e63c`) into a private scratch directory. Applying just the compute parameters import and the existing WordStoragePair annotation with the [fixture's transformation](../scaffolding/examples/shader_compute/storage_pair/check.sh) reproduced the archived annotated file byte for byte.
