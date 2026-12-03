@@ -197147,6 +197147,40 @@ Two earlier controls took 106.67 and 107.12 seconds. The reverse pair saved 3.16
 
 The original Jenkins #259 console on `24a3dd97` records 35.5 and 33.5 seconds for the two profiles of the shared-canvas indirect draw edit scenario. Assignment `b4e12746-d228-4799-b40d-96566add4207` covers that case. The two durations are per-test elapsed times and can overlap. These Node trials and the browser assignment establish no change to full Jenkins elapsed time.
 
+### Shared-canvas indirect edit on the released browser site
+
+The distributed compiler manager assigned `b4e12746-d228-4799-b40d-96566add4207` to host 2. The test freeze was `251a43fb7b3a705b668bbe4b4168059878028aea`. The earlier picker optimization in `5daf9082` concerned the fare/perspective switch. The live receipt identified the site built from `24a3dd979b82331b3aeaf78072abc56fb02a0c9b`, archive SHA-256 `8c40f1a8e8ede02d068b4b7498e198a8bb3f62049476674325346c60289cae05`. Host 2 copied that site, matched the hosted manifest and checked its 206 asset hashes before each run.
+
+In the first desktop trace 485 ms elapsed between the fast worker returning the edited zero-count frame and the screenshot sampling both clear pixels. Playwright observed the panel during its backoff after the workers had finished. Each Execute requested the interpreter, fast and LLVM workers. The trial starts with the manual-execution preference, selects the stock indirect example through the picker, and waits for the execution panel on animation frames before reading the vertex count and the composited canvas. The preference setup expires on first navigation so reload exercises the editor's own storage.
+
+The first trial passed in both orders. Its target case took 14.02–14.38 s desktop and 14.04–14.14 s mobile. The original took 16.30–16.37 s and 16.08–16.35 s. For the final comparison we restored the initial Complete assertion and manual toggle. The only change under test was the local draw helper, which waits for completion on animation frames and checks the exact vertex summary on each successful run.
+
+Host 2 ran Chromium 159.0.8154.6 and Playwright 1.65.1 with Node 24.22.3 on Debian 12. The Core Ultra 9 285K exposed 24 cores with an allowance of 11.52 CPUs. The RTX 5060 Ti used NVIDIA Vulkan 590.48.01. Each invocation held both host timing locks and started one worker on a new server and private XDG cache, with warm asset files. Across the four neighboring-case runs the pre-run samples were 95–96% CPU idle and 0% GPU utilization. The desktop profile used a 1440×1000 viewport and the Pixel 7 profile used 393×851 on that same adapter. Each invocation ran six cases, all passed with zero retries or skips.
+
+| Run in order | Command wall s | User + system s | Peak family RSS KiB | Edited draw desktop/mobile s | Borrowed render pass desktop/mobile s | Missing adapter desktop / refusal mobile s |
+| --- | ---: | ---: | ---: | --- | --- | --- |
+| Changed | 53.42 | 179.06 | 3,252,300 | 14.454 / 14.476 | 6.259 / 5.549 | 7.558 / 3.614 |
+| Original | 58.26 | 185.49 | 3,274,048 | 15.793 / 16.801 | 6.561 / 6.517 | 7.473 / 3.623 |
+| Original | 57.85 | 180.05 | 3,216,800 | 17.093 / 16.588 | 5.892 / 5.498 | 7.720 / 3.662 |
+| Changed | 56.82 | 187.46 | 3,289,032 | 15.027 / 15.594 | 6.598 / 6.156 | 8.110 / 3.834 |
+
+The paired target savings were 1.339 and 2.066 s desktop, 2.325 and 0.994 s mobile. Neighbor times varied in both directions. The group saved 4.84 and 1.03 s wall. Its CPU and sampled memory moved in both directions. GNU time peak single-process RSS was 1,785,720, 1,783,268, 1,814,604 and 1,681,868 KiB in table order. The 500 ms family sample sums RSS and can count shared pages more than once.
+
+Each profile issued seven manual Executes, seven drive requests per backend (interpreter, fast and LLVM), and eleven editor analysis requests in each traced arm. Six successful presentations transferred a 720×450 bitmap to the canvas. Summed time from the last graphics reply to the screen sample across those six draws fell from 2.957 to 1.035 s desktop and 3.054 to 1.098 s mobile. The interval includes the screenshot and PNG decode. Reload navigation took 101/104 ms desktop/mobile in the original and 109/99 ms in the candidate. From the edited zero frame's screenshot to the next Execute, including restoration of count.tower and its edited source, the respective intervals were 1.062/1.137 and 1.095/1.106 s. Reload and the backend work still run in full.
+
+The six PNGs matched byte for byte between the two traced arms on each profile. Their checked vertices were 3, 0, 0 after reload, 3 after restoring count and setting first vertex to 4, 3 with interpolated color, and 0 with drawing disabled. With clear RGBA `112233ff`, the stock covered pixel was `f59136ff`, first vertex 4 gave `c1f6c6ff`, and the two interpolated samples were `e15428ff` and `1464b4ff`. The final real device error reported that CopySrc|Storage did not include BufferUsage::Indirect while encoding DrawIndirect at byte offset 256. A separate desktop run deliberately expected the stock pixel after changing first vertex. The screenshot check exhausted its original 45 s timeout, reported expected `f59136ff` and received `c1f6c6ff`, and exited 1.
+
+With just the edited test and both device profiles, each command ran two cases with one Playwright worker. The exact filter from `playground/` was `node_modules/.bin/playwright test graphics-projects.spec.mjs -g 'edited Tower draws' --workers=1 --retries=0 --reporter=list,json`. The six-case comparison added the borrowed WebIDL render pass, unavailable WebGPU adapter and perspective refusal title filters. Warmed site files and a fresh browser cache were used for both series.
+
+| Run in order | Desktop s | Mobile s | Command wall s | User + system s | Peak family RSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Original | 17.643 | 16.880 | 35.97 | 109.34 | 3,157,704 |
+| Changed | 14.363 | 15.119 | 30.94 | 106.72 | 3,283,920 |
+| Changed | 15.420 | 14.248 | 30.98 | 106.71 | 3,053,684 |
+| Original | 17.411 | 17.004 | 37.98 | 108.65 | 3,204,460 |
+
+The changed test reduced mean case wall time by 15.0% on desktop and 13.3% on mobile. Sampled peak memory increased in one order and decreased in the other. The raw packet `b4e12746-d228-4799-b40d-96566add4207.tar.gz` includes the command lines, process samples, per-edit traces, screenshots and sensitivity failure. These tests used a stock Chromium binary against the published site. The change affects a JavaScript test wait, with no native compiler, allocator or synchronization implementation to instrument. A matching main build and site receipt are separate Jenkins checks.
+
 ### Jenkins #263 raw CLI linker references after selective imports
 
 Build #263 on `27957023f5793dc3f2e5d36fe82861838c886317` stopped in `playground/scripts/check-linux-linkers.sh` at the independent SHA-256 comparison. The generated archive verified against its own manifest. Eleven of the fourteen pinned images matched. The three failures came from the newly built CLI with `--no-optimize` for x86-64 macOS, arm64 macOS and x86-64 Windows. The separately bootstrapped Mach-O producer and its LLD references passed in both modes.

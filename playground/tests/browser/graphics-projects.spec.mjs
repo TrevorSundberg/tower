@@ -209,30 +209,31 @@ test('edited Tower draws appear on the shared canvas', async ({page}) => {
   const execute = page.locator('#execute');
   const clear = '112233ff';
   await select(page, 'gpu_indirect');
-  await execute.click();
+  async function draw(vertices, points, colors) {
+    await execute.click();
+    // The canvas can present before the other backends finish this edit.
+    await page.waitForFunction(() => document.querySelector('#execution-panel').getAttribute('aria-busy') === 'false',
+      undefined, {timeout:45000});
+    await expect(page.locator('#project-output')).toHaveText(vertices + ' vertices · 720 × 450');
+    await checkPixels(canvas, points, colors);
+  }
   const triangle = [[0.25,0.25],[0.75,0.75]];
-  await checkPixels(canvas, triangle, ['f59136ff', clear]);
+  await draw(3, triangle, ['f59136ff', clear]);
   await page.locator('#file-tree button[data-path="count.tower"]').click();
   await changeSource(page, 'enabled * 3', 'enabled * 0');
-  await execute.click();
-  await checkPixels(canvas, triangle, [clear, clear]);
-  await expect(page.locator('#project-output')).toContainText('0 vertices');
+  await draw(0, triangle, [clear, clear]);
   await page.reload();
   await expect(page.locator('#filename')).toHaveText('count.tower');
   await expect.poll(() => outputText(page, 'editor')).toContain('enabled * 0');
-  await execute.click();
-  await checkPixels(canvas, triangle, [clear, clear]);
+  await draw(0, triangle, [clear, clear]);
   await changeSource(page, 'enabled * 0', 'enabled * 3');
   await page.locator('#file-tree button[data-path="main.tower"]').click();
   await changeSource(page, 'first_vertex: u32 = 0', 'first_vertex: u32 = 4');
-  await execute.click();
-  await checkPixels(canvas, triangle, ['c1f6c6ff', clear]);
+  await draw(3, triangle, ['c1f6c6ff', clear]);
   await changeSource(page, 'flat_color = true', 'flat_color = false');
-  await execute.click();
-  await checkPixels(canvas, [triangle[0],[0.1,0.4],triangle[1]], ['e15428ff', '1464b4ff', clear]);
+  await draw(3, [triangle[0],[0.1,0.4],triangle[1]], ['e15428ff', '1464b4ff', clear]);
   await changeSource(page, 'draw_triangle = true', 'draw_triangle = false');
-  await execute.click();
-  await checkPixels(canvas, triangle, [clear, clear]);
+  await draw(0, triangle, [clear, clear]);
   await changeSource(page, 'test_missing_indirect = false', 'test_missing_indirect = true');
   await execute.click();
   await expect(page.locator('#project-output')).toContainText(/indirect.*usage|usage.*indirect/i, {timeout:45000});
