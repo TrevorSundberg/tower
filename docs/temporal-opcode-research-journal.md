@@ -200515,6 +200515,38 @@ assertion. This is a CPU test of the authored shader helpers. The separate
 six-case Vulkan qualification below covers the published pre-HUD module
 `a2d67962`; Draw owns the native island comparison.
 
+#### Preserve the stock order of the third cubic bloom weight
+
+Draw receipt `8b830a30` traced `w2` in native fragment `feaeb75c`.
+The rendering manager compared the authored helper in the immutable
+`3f787714` SDK with that order using f32 intermediates for each operation.
+For `f = n / 1024`, 47 of 1,024 result words differed. At `n = 274` the
+SDK produced `0x3ea7420b` and the stock order produced `0x3ea7420a`.
+Computing `3*f`, multiplying by `f` twice, subtracting the cube from the
+square, then adding `3*f` and one before multiplying by the rounded
+reciprocal of six matched the reference at every phase.
+
+The imported-helper test above now includes the 274 witness and a word-wise
+hash over the full sweep. The expected fold is `263822859` (initial value
+2166136261, XOR each u32 then multiply by 16777619 modulo 2³²). The
+original helper failed the new witness. With the SDK compiler, the corrected
+source passed at one and four jobs. Standalone Vulkan emission using the
+README command with the checkout's `native_present.tower` produced
+`689a8791bf63167e770d1c0b88e35753feab976f669b2946726271221a37d9fc`
+for LUT element 6 and
+`776507b66b68039fe48a391a612c7c1a9d51563d58686c4c68d24cbea674a82a`
+for element 2. Both passed SPIRV-Tools 2023.1 validation for Vulkan 1.1 and
+1.3. Disassembly shows three successive multiplies, the subtraction, the two
+additions and the final reciprocal multiply for each axis. Recompiling the
+SDK's own source still reproduced its archived module byte for byte.
+
+The native import replay checks the updated module hashes and only reuses
+a saved alternate frame when its submitted modules match. Physical results
+for the corrected Tower fixture are pending. Draw independently validated
+its full candidate `d6d6a4e3` for Vulkan 1.1 and 1.4 and reproduced 14
+historical frame digests with its host model. Its existing island job owns
+the physical comparison.
+
 #### Native combined fragment qualification on host 11
 
 Rendering assignment `6334bc7e-2d7f-46da-b44b-fe315d62ddc0` rebuilt the

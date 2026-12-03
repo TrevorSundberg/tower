@@ -412,9 +412,11 @@ expectation for an application rebuilt with LUT element 2. Both modules
 are fixed at build time.
 
 On RTX 4060 Ti with NVIDIA 620.73.04, replay the stock and edited vertex
-against the SDK products and the saved alternate-LUT result from the
-accepted `5a2f0874` packet. Omitting the third argument runs the alternate
-application on the adapter too.
+with the current fragment. The optional third argument supplies a saved
+alternate-LUT capture. The replay reuses it when both submitted stages
+match. For the older `5a2f0874` capture it verifies the saved evidence
+and runs the corrected alternate on the adapter. Omitting the argument
+also runs the alternate on the adapter.
 
 ```bash
 bash "$f/native_import_check/check.sh" "$kit/import-check" "$kit/reference" \
@@ -423,8 +425,10 @@ bash "$f/native_import_check/check.sh" "$kit/import-check" "$kit/reference" \
 
 Each install starts with only the executable. The Tower observer captures
 both spans passed to Vulkan and forwards the original arguments. The replay
-compares both spans with direct emissions and the stock shaders with the SDK
-references. The five stock frames and the alternate frame must reproduce
+compares both spans with direct emissions. The vertex matches the SDK
+reference. The stock and alternate fragment hashes include the corrected
+operation order for the third cubic bloom weight (`w2`). The five stock
+frames and the alternate frame must reproduce
 the sealed six-frame payload. The vertex edit moves the left clip edge to
 zero. On all five frames the first 50 columns must contain the attachment
 clear color, and the remaining 51 columns must match the stock bytes.

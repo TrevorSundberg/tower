@@ -4,7 +4,17 @@ import native_present as bloom;
 
 test() {
     var f1: f32 = 423.0 / 1024.0;
+    var f2: f32 = 274.0 / 1024.0;
     var f3: f32 = 417.0 / 1024.0;
     assert(bits(u32, bloom.w1(f1)) == 1057489252); // 0x3f080164
+    assert(bits(u32, bloom.w2(f2)) == 1051148810); // 0x3ea7420a
     assert(bits(u32, bloom.w3(f3)) == 1010329638); // 0x3c386826
+
+    // Fold the 1,024 stock result words in phase order.
+    var hash: u32 = 2166136261;
+    for (var n: u32 = 0; n < 1024; n++) {
+        var phase = convert(f32, n) / 1024.0;
+        hash = (hash ^ bits(u32, bloom.w2(phase))) * 16777619;
+    }
+    assert(hash == 263822859);
 }

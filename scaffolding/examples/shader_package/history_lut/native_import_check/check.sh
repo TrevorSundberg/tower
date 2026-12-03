@@ -65,7 +65,8 @@ make_app -q
 emit "$triangle" vertex vertex vertex.spv
 cmp vertex.spv "$ref/vertex.spv"
 emit "$app/native_present.tower" fragment present stock.spv
-cmp stock.spv "$ref/present.spv"
+# The published SDK predates the stock-order w2 correction.
+echo '689a8791bf63167e770d1c0b88e35753feab976f669b2946726271221a37d9fc  stock.spv' | sha256sum -c -
 run stock vertex.spv stock.spv
 tr ' ' '\n' < build/native_readback.d | grep -Fx "$triangle"
 sed -i 's/position.x = (index \& 1) \* 4 - 1;/position.x = (index \& 1) * 4;/' "$triangle"
@@ -95,16 +96,22 @@ sed -i 's/sample_combined_volume_zero(volume, 6/sample_combined_volume_zero(volu
 make_app
 make_app -q
 emit "$app/native_present.tower" fragment present alternate.spv
-cmp alternate.spv "$ref/other.spv"
+echo '776507b66b68039fe48a391a612c7c1a9d51563d58686c4c68d24cbea674a82a  alternate.spv' | sha256sum -c -
 if [[ -n $prior ]]; then
     cmp vertex.spv "$prior/vertex.submitted"
-    cmp alternate.spv "$prior/fragment.submitted"
-    cat stock/native.rgba32f "$prior/native.rgba32f" | cmp - sealed.rgba32f
-else
+    if ! cmp -s alternate.spv "$prior/fragment.submitted"; then
+        cmp "$ref/other.spv" "$prior/fragment.submitted"
+        cat stock/native.rgba32f "$prior/native.rgba32f" | cmp - sealed.rgba32f
+        echo 'Saved alternate uses the historical SDK fragment. Running the corrected fragment.'
+        prior=
+    fi
+fi
+if [[ -z $prior ]]; then
     mkdir alternate
     run alternate vertex.spv alternate.spv
-    cat stock/native.rgba32f alternate/native.rgba32f | cmp - sealed.rgba32f
+    prior=alternate
 fi
+cat stock/native.rgba32f "$prior/native.rgba32f" | cmp - sealed.rgba32f
 
 cp "$here/native_present.tower" "$app/"
 make_app

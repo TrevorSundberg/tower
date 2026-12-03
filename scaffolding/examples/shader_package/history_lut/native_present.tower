@@ -10,7 +10,12 @@ extern fn floorf(value: f32): f32;
 
 fn w0(f: f32): f32 { var a = 1.0 - f; return ((a*a)*a) * (1.0/6.0); }
 fn w1(f: f32): f32 { return (f * (((3.0*f)*f) - (6.0*f)) + 4.0) * (1.0/6.0); }
-fn w2(f: f32): f32 { return (f * (f * (3.0 - 3.0*f) + 3.0) + 1.0) * (1.0/6.0); }
+fn w2(f: f32): f32 {
+    var three_f = 3.0 * f;
+    var square = three_f * f;
+    var cube = square * f;
+    return (((square - cube) + three_f) + 1.0) * (1.0 / 6.0);
+}
 fn w3(f: f32): f32 { return ((f*f)*f) * (1.0/6.0); }
 
 fn highlighted(m: f32, threshold: f32): f32 {
