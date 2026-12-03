@@ -543,6 +543,14 @@ tw_exec_graph_opcode_preview_edges(handle, sourceRevision, inputId, first, count
 tw_exec_graph_opcode_preview_dispatches(handle, sourceRevision, inputId, first, count)
 ```
 
+In the optional host transport, after `session.step(inputId,budget)` returns a
+result, call `session.inspectCandidate({sourceRevision,inputId,table,first,count})`.
+It returns `{version:2,sourceRevision,inputId,table,first,items}`. Its row spans
+use the compiled source map. Inspection leaves the displayed ticket live.
+The result's `trace` was copied from `tw_exec_trace(handle)` while the same
+candidate was prepared. Its repaired source rows come from the candidate's
+actual guest dispatch list. A mismatched step ticket fails before dispatch.
+
 Use the pending input ticket. A stale ticket, unprepared candidate,
 version-1 handle, zero count or count above the page limit returns a null
 pointer. A valid page beyond the table returns the JSON string `[]`.

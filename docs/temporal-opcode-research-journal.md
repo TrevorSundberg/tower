@@ -206658,6 +206658,41 @@ Fast independently refused the moving-store edit because its packed
 store recorder did not supply the original memory bound. Its displayed
 output and next identical-input receipt remained usable.
 
+### Optional host transport for undisplayed Graph opcode pages
+
+Host 4, assignment `b9380abd-1ea7-4daa-b721-963c8d1852ef`, starting at
+`07adde6ca`. The optional openGraphInput transport and its actual source
+trace originated at `45b8145d2`. Its displayed-page command accepts an
+explicit display acknowledgment. The separate inspectCandidate method
+reads the ticketed Tower preview exports from `dc3fcdc349`. It checks
+the source revision and pending input identity, copies JSON immediately
+and maps row spans to project files. The host also checks each step's
+input ticket before dispatch. The binding and the existing Chromium
+execution-worker tests passed for both Graph guest pointer widths with
+the `07adde6ca` serial reactor e289d79f32b0c21e66e36ea3bbf249574f398abf66529604eb8d097dc0539463.
+The producer used CMake Release, WASI SDK 34 Preview 1,
+TOWER_BROWSER=ON and the default serial tower-browser target. A
+superseded candidate had source marks and 65 dispatch IDs, but the next
+edit repeated the displayed bytes with zero guest work. A stale step,
+invalid page and refused input kept the displayed history available.
+
+Two serial Node runs per arm on logical CPU 8 of the i7-11700KF used
+the same frozen bulk parser and reactor in forward and reverse arm order.
+Excluding the first four inputs per process, the 76 sparse repairs had
+median wall/CPU 0.114/0.114 ms before and 0.108/0.109 ms after.
+The 38 identical edits measured 0.033/0.034 and 0.034/0.035 ms.
+Paging the candidate dispatch IDs added median 0.007 and 0.003 ms
+respectively. This host-only change introduces no guest operations.
+The project UI and output presentation remain independently owned.
+
+At `bd65c3f3` the exact host 4 serial binary was ecd8f44261787ffa0e2598bf0f7fa15d46e0fd0a14ec0da222a8db9ce06189ba,
+bootstrap fd5d62e608a20b2ac3dc9980312bbe87d21e8c597eabba2ab96b943b2fae298c,
+tree d2a992277bca92911ca6e74fb6c266a53e4f2cfd. Its prior clean rebuild
+log SHA-256 is e9a3607656450db31bf1457c0f3e30f968b11f8b0d0aef4b988079d3846e09a1.
+The Windows consumer reported 36 passing revisions on its c358e141
+reactor. The available Windows record does not identify the differing
+input, so its digest remains a separate build pin.
+
 ### Inspecting a Graph candidate before display acknowledgment
 
 Host 4, assignment `b9380abd-1ea7-4daa-b721-963c8d1852ef`. The checkbox

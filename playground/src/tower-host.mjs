@@ -131,11 +131,11 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
       if (opcodes && !enable) throw new Error('Selected Graph compiler lacks tw_exec_graph_opcode_enable');
       if (!enable?.(handle, sourceRevision))
         throw new Error('Cannot enable temporal stdin on this Graph execution');
-      let accepted, pending, running = false;
+      let accepted, pending, running;
       function cancel() {
         if ((running || pending) && !exports.tw_exec_graph_temporal_cancel(handle))
           throw new Error('Cannot cancel temporal Graph candidate');
-        running = false; pending = undefined;
+        running = undefined; pending = undefined;
       }
       function acceptDisplayed() {
         if (!exports.tw_exec_graph_temporal_accept(handle)) throw new Error('Cannot acknowledge displayed temporal result');
@@ -146,29 +146,44 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
         if (opcodes && accepted) error.graphInputRejected = {version:2,sourceRevision,acceptedRevision:accepted.id};
         return error;
       }
+      function readPage(table, first, count, input, acknowledge) {
+        const limit = table === 'rows' ? 128 : table === 'edges' || table === 'dispatches' ? 512 : 0;
+        if (!limit || !Number.isInteger(first) || first < 0 || first > 0xffffffff ||
+            !Number.isInteger(count) || count < 1 || count > limit) throw new Error('Invalid opcode page');
+        const candidate = input !== undefined;
+        const read = exports['tw_exec_graph_opcode_' + (candidate ? 'preview_' : '') + table];
+        if (!read) throw new Error('Selected Graph compiler lacks opcode page ' + table);
+        if (acknowledge) acceptDisplayed();
+        const ptr = candidate ? read(handle,sourceRevision,input,first,count) : read(handle,first,count);
+        if (!ptr) throw new Error('Opcode page is unavailable for the requested revision');
+        const items = JSON.parse(string(ptr));
+        if (table === 'rows') {
+          const files = sourceMaps.get(handle).files;
+          for (const row of items) row.source = locateSpan(row.source,files);
+        }
+        return items;
+      }
+      function matches(displayed) {
+        if (displayed == null) return !accepted;
+        return displayed === accepted?.id || displayed === pending?.id;
+      }
       return {
-        matches(displayed) {
-          if (displayed == null) return !accepted;
-          return displayed === accepted?.id || displayed === pending?.id;
+        matches,
+        inspectCandidate({sourceRevision: source, inputId, table, first, count}) {
+          if (!opcodes || source !== sourceRevision || !pending || inputId !== pending.id)
+            throw new Error('No matching prepared opcode revision');
+          const items = readPage(table,first,count,inputId,false);
+          return {version:2,sourceRevision,inputId,table,first,items};
         },
         inspect({sourceRevision: source, displayedStreamId, table, first, count}) {
-          if (!opcodes || source !== sourceRevision || displayedStreamId == null || running ||
-              (displayedStreamId !== accepted?.id && displayedStreamId !== pending?.id))
+          if (!opcodes || source !== sourceRevision || displayedStreamId == null || running || !matches(displayedStreamId))
             throw new Error('No matching displayed opcode revision');
-          const limit = table === 'rows' ? 128 : table === 'edges' || table === 'dispatches' ? 512 : 0;
-          if (!limit || !Number.isInteger(first) || first < 0 || first > 0xffffffff ||
-              !Number.isInteger(count) || count < 1 || count > limit) throw new Error('Invalid opcode page');
-          const read = exports['tw_exec_graph_opcode_' + table];
-          if (!read) throw new Error('Selected Graph compiler lacks opcode page ' + table);
-          if (pending?.id === displayedStreamId) acceptDisplayed();
-          const page = JSON.parse(string(read(handle, first, count)));
-          if (table === 'rows') {
-            const files = sourceMaps.get(handle).files;
-            for (const row of page) row.source = locateSpan(row.source, files);
-          }
-          return {version:2,sourceRevision,displayedStreamId,table,first,items:page};
+          const items = readPage(table,first,count,undefined,pending?.id === displayedStreamId);
+          return {version:2,sourceRevision,displayedStreamId,table,first,items};
         },
         begin(stdin, id, displayed) {
+          if (!Number.isInteger(id) || id < 1 || id > 0xffffffff || !matches(displayed))
+            throw rejection('Invalid temporal input or displayed revision');
           if (pending && pending.id === displayed) acceptDisplayed();
           else cancel();
           withSource(stdin ?? '', (data,size) => {
@@ -176,10 +191,11 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
               throw rejection('Cannot begin temporal Graph input (stale identity, input limit or allocation failure)');
             return 1;
           });
-          running = true;
+          running = id;
           if (!exports.tw_exec_graph_temporal_trace(handle,4096)) throw new Error('Cannot start temporal Graph source trace');
         },
         step(id, budget) {
+          if (running === undefined || running !== id) throw rejection('No matching running temporal input');
           const status = exports.tw_exec_graph_temporal_step(handle,budget);
           if (status === 1) return;
           if (status === 3) {
@@ -203,7 +219,7 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
           }
           receipt.rewindSource = locateSpan(receipt.rewindSource,files);
           const {display,stream} = graphInputDisplay(receipt,trace,output,accepted,accepted?.id);
-          pending = {...display,id}; running = false;
+          pending = {...display,id}; running = undefined;
           return {stream,trace,...(opcodes && {opcodeReceipt:receipt}),result:{status:'done',error:'',output:new TextDecoder().decode(output),
             steps:receipt.reexecuted,outputTruncated:receipt.truncated}};
         },
