@@ -205354,3 +205354,43 @@ This host change supplies an input boundary. Ordinary program rewind and its
 source and stdout receipts still require the runtime integration in 7068e139.
 The browser acceptance case keeps the user's ROT13 entry intact and includes
 an independent stateful program. A matching end-to-end pass is pending.
+### Temporal stdin run service
+
+Assignment 5c12d6c1-212a-4d8d-96b6-77beff69c19c started at
+709de0c8. The Linux worker can bind the ordinary platform read ABI to
+`temporal_stdin_read(run, stream, destination, requested)`. Default-initialize
+a `TemporalStdin` and call `temporal_stdin_open` with a distinct nonzero
+lifetime identity and a counted `SourceSnapshot`. Each successful read
+exposes its starting cursor, request, returned count and EOF in `run.reads`.
+The ending cursor is `run.cursor`. `temporal_stdin_bytes` borrows the exact
+returned span until close. A positive read records the shared file length
+and returned byte lanes in `TemporalHistory`. EOF is a positive read
+returning zero. A zero request records the ordinal without file dependencies.
+
+The controller retains the accepted run and closes any rejected candidate.
+Open fits capacity to the current image, so growing an edit leaves the old
+history and its borrows intact. `temporal_stdin_first_affected` runs the
+accepted request sequence on a temporary file history only through the
+first differing observation. `temporal_stdin_compare` also detects changed
+requests and missing reads between actual runs. Both use exact input bytes
+and report zero-based read ordinals. The probe opens the entire proposed
+image, costs one file lane per input byte plus recorder storage for observed
+bytes, and may fail on allocation or shared history row limits. The file
+seed bound is (2,147,483,647 / 2) minus four bytes before stricter platform,
+allocation and trace limits. Runs are single-controller and synchronous.
+The controller owns acceptance, cancellation, guest execution and any
+output replay.
+
+The checked-in 236d0917 compiler bootstrap passed checksum verification under
+Windows x64 with Ubuntu WSL2 on an Intel Core Ultra 9 285K. With one compiler
+job, the direct `--interpret-fast` check passed and emitted a separate ELF
+object containing the platform-read ABI symbol. The companion selection
+passed ten tests including the stdin fixture and the imported source-diff
+suite. The fixture includes a 131,073-byte binary image and a request of
+maximum usize. The first implicit-test version failed when module initializers
+ran ahead of prior read statements. Wrapping the scenario in a function
+preserved the intended execution order and both entry paths passed.
+`build/temporal-stdin-evidence` retains the local logs and object hash.
+There is no old temporal stdin service for a before/after comparison.
+No Clang or Valgrind was installed in this WSL environment. Native executable
+sanitizers were not qualified.

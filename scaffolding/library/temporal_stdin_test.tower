@@ -1,0 +1,90 @@
+import platform;
+import temporal_source_diff;
+import temporal_stdin;
+import temporal_history;
+import testing;
+
+var active_stdin: TemporalStdin* = null;
+fn temporal_stdin_test_bind(run: TemporalStdin*): void { active_stdin = run; }
+export fn platform_read(stream: u32, bytes: u8*, count: usize): i64 {
+    return temporal_stdin_read(active_stdin, stream, bytes, count);
+}
+
+fn expect_edit(run: TemporalStdin*, image: SourceSnapshot, changed: bool, index: usize): void {
+    var result = temporal_stdin_first_affected(run, 99, image);
+    assert(result.ok && result.changed == changed && result.first == index);
+}
+
+fn temporal_stdin_checks(): void {
+    var original: u8[5] = {97, 240, 159, 152, 128};
+    var appended: u8[7] = {97, 240, 159, 152, 128, 0, 122};
+    var changed: u8[5] = {97, 240, 158, 152, 128};
+    var image = init(SourceSnapshot) { data: &original[0], size: sizeof(decltype(original)) };
+    var baseline: TemporalStdin = default;
+    assert(temporal_stdin_open(&baseline, 1, image));
+    temporal_stdin_test_bind(&baseline);
+    var bytes: u8[8] = default;
+    bytes[4] = 123;
+    assert(platform_read(2, &bytes[0], 1) == -1);
+    assert(platform_read(0, null, 1) == -1);
+    assert(platform_read(0, null, 0) == 0);
+    assert(baseline.file.history.calls.length == 0 && baseline.file.history.reads.length == 0);
+    assert(platform_read(0, &bytes[0], 3) == 3);
+    assert(bytes[0] == 97 && bytes[1] == 240 && bytes[2] == 159);
+    assert(baseline.cursor == 3 && baseline.reads.data[1].cursor == 0);
+    expect_edit(&baseline, init(SourceSnapshot) { data: &appended[0], size: 7 }, false, 2);
+    expect_edit(&baseline, init(SourceSnapshot) { data: &changed[0], size: 5 }, true, 1);
+    assert(platform_read(0, &bytes[0], 4) == 2);
+    assert(bytes[0] == 152 && bytes[1] == 128 && bytes[2] == 159 && bytes[4] == 123);
+    assert(baseline.cursor == 5 && baseline.reads.data[2].cursor == 3 && !baseline.reads.data[2].eof);
+    assert(platform_read(0, &bytes[0], 4) == 0);
+    assert(baseline.reads.data[3].eof && baseline.reads.data[3].cursor == 5);
+    expect_edit(&baseline, image, false, 4);
+    expect_edit(&baseline, init(SourceSnapshot) { data: &appended[0], size: 7 }, true, 2);
+    expect_edit(&baseline, init(SourceSnapshot) { data: &original[0], size: 4 }, true, 2);
+    expect_edit(&baseline, default, true, 1);
+
+    var candidate: TemporalStdin = default;
+    assert(temporal_stdin_open(&candidate, 2, image));
+    temporal_stdin_test_bind(&candidate);
+    assert(platform_read(0, null, 0) == 0);
+    assert(platform_read(0, &bytes[0], 2) == 2);
+    var comparison = temporal_stdin_compare(&baseline, &candidate);
+    assert(comparison.ok && comparison.changed && comparison.first == 1);
+    temporal_stdin_test_bind(null);
+    assert(platform_read(0, &bytes[0], 1) == -1);
+    assert(temporal_stdin_close(&candidate));
+    assert(candidate.file.history == null && candidate.reads.data == null);
+    expect_edit(&baseline, image, false, 4);
+
+    assert(temporal_stdin_open(&candidate, 3, default));
+    temporal_stdin_test_bind(&candidate);
+    assert(platform_read(0, null, 0) == 0);
+    assert(!candidate.reads.data[0].eof);
+    assert(platform_read(0, &bytes[0], 1) == 0);
+    assert(candidate.cursor == 0 && candidate.reads.data[1].eof);
+    expect_edit(&candidate, image, true, 1);
+    temporal_stdin_test_bind(null);
+    assert(temporal_stdin_close(&candidate));
+
+    var large_size: usize = 131073;
+    var large = alloc(u8, large_size);
+    assert(large != null);
+    for (var i: usize = 0; i < large_size; i++) { large[i] = convert(u8, i & 255); }
+    var large_image = init(SourceSnapshot) { data: large, size: large_size };
+    expect_edit(&baseline, large_image, true, 1);
+    assert(temporal_stdin_open(&candidate, 4, large_image));
+    temporal_stdin_test_bind(&candidate);
+    var received = alloc(u8, large_size);
+    assert(received != null);
+    assert(platform_read(0, received, ~convert(usize, 0)) == convert(i64, large_size));
+    for (var i: usize = 0; i < large_size; i++) { assert(received[i] == large[i]); }
+    assert(platform_read(0, &bytes[0], 1) == 0);
+    free(received);
+    free(large);
+    temporal_stdin_test_bind(null);
+    assert(temporal_stdin_close(&candidate));
+    assert(temporal_stdin_close(&baseline));
+}
+
+temporal_stdin_checks();

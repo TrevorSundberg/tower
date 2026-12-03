@@ -1,0 +1,125 @@
+import temporal_file;
+import temporal_history;
+import temporal_source_diff;
+import vector;
+
+// One controller owns each run from open through close. Do not copy a live
+// handle or mutate its file. Open a separate candidate for every input image;
+// a larger image gets its own capacity without relocating the accepted run.
+struct TemporalStdinRead {
+    cursor: usize;
+    requested: usize;
+    count: usize;
+    eof: bool; // Positive request returning zero.
+}
+struct TemporalStdin {
+    file: TemporalFile;
+    cursor: usize;
+    reads: vector(TemporalStdinRead);
+}
+struct TemporalStdinComparison {
+    ok: bool;
+    changed: bool;
+    first: usize; // Zero-based read ordinal, or common length when equal.
+}
+struct TemporalStdinRequest { capacity: usize; cursor: usize; count: usize; }
+
+fn temporal_stdin_open(run: TemporalStdin*, identity: u64, image: SourceSnapshot): bool {
+    if run == null { return false; }
+    return temporal_file_open(&run.file, identity, image.size, 0, image);
+}
+
+fn temporal_stdin_close(run: TemporalStdin*): bool {
+    if run == null || run.file.history == null || !temporal_file_close(&run.file) { return false; }
+    vector_dispose(&run.reads);
+    *run = default;
+    return true;
+}
+
+fn temporal_stdin_record(frame: TemporalFrame*, arguments: u8*): usize {
+    var read = bits(TemporalStdinRequest*, arguments);
+    var base = frame.history.bytes;
+    var length = convert(usize, temporal_record_load(frame, base + read.capacity, sizeof(u32)));
+    var count = read.cursor < length ? length - read.cursor : 0;
+    if count > read.count { count = read.count; }
+    for (var i: usize = 0; i < count; i++) {
+        temporal_record_load(frame, base + read.cursor + i, 1);
+    }
+    return count;
+}
+
+// The paused file is immutable, so the ABI can copy the exact recorded span
+// after the callback succeeds. The callback retains no caller buffer pointer.
+fn temporal_stdin_observe(run: TemporalStdin*, requested: usize): bool {
+    var reads = &run.reads;
+    if !vector_reserve(reads, reads.length + 1) { return false; }
+    var count: usize = 0;
+    if requested != 0 {
+        var request = init(TemporalStdinRequest) {
+            capacity: run.file.capacity, cursor: run.cursor, count: requested
+        };
+        var history = run.file.history;
+        count = temporal_run(history, temporal_stdin_record, bits(u8*, &request), sizeof(TemporalStdinRequest));
+        if history.status != TemporalStatus.Ok { return false; }
+    }
+    reads.data[reads.length] = { cursor: run.cursor, requested: requested,
+        count: count, eof: requested != 0 && count == 0 };
+    reads.length++;
+    run.cursor += count;
+    return true;
+}
+
+// Synchronous implementation of platform_read for a controller-bound run.
+// Only successful stream-0 calls enter the transcript. A zero-length call
+// accepts null, records its ordinal, and reads neither length nor bytes.
+fn temporal_stdin_read(run: TemporalStdin*, stream: u32, bytes: u8*, requested: usize): i64 {
+    if stream != 0 || run == null || run.file.history == null
+        || (requested != 0 && bytes == null) { return -1; }
+    if !temporal_stdin_observe(run, requested) { return -1; }
+    var read = &run.reads.data[run.reads.length - 1];
+    if read.count != 0 { copy(bytes, run.file.history.bytes + read.cursor, read.count); }
+    return convert(i64, read.count);
+}
+
+// Only the recorded byte span is meaningful. The borrow lasts until close.
+fn temporal_stdin_bytes(run: TemporalStdin*, read: TemporalStdinRead): u8* {
+    return run.file.history.bytes + read.cursor;
+}
+
+fn temporal_stdin_same_read(left: TemporalStdin*, right: TemporalStdin*, index: usize): bool {
+    var a = left.reads.data[index];
+    var b = right.reads.data[index];
+    if a.cursor != b.cursor || a.requested != b.requested || a.count != b.count || a.eof != b.eof { return false; }
+    var a_bytes = temporal_stdin_bytes(left, a);
+    var b_bytes = temporal_stdin_bytes(right, b);
+    for (var i: usize = 0; i < a.count; i++) {
+        if a_bytes[i] != b_bytes[i] { return false; }
+    }
+    return true;
+}
+
+// Compare real runs, including a changed request size or a missing read.
+fn temporal_stdin_compare(prior: TemporalStdin*, next: TemporalStdin*): TemporalStdinComparison {
+    if prior == null || prior.file.history == null || next == null || next.file.history == null { return default; }
+    var i: usize = 0;
+    while i < prior.reads.length && i < next.reads.length {
+        if !temporal_stdin_same_read(prior, next, i) { return { ok: true, changed: true, first: i }; }
+        i++;
+    }
+    return { ok: true, changed: prior.reads.length != next.reads.length, first: i };
+}
+
+// Probe an input edit against the accepted request sequence. Replay only
+// through the first affected read. Up to that point the cursor and all bytes
+// match, so no guest behavior after the divergence has to be predicted.
+fn temporal_stdin_first_affected(prior: TemporalStdin*, identity: u64, image: SourceSnapshot): TemporalStdinComparison {
+    if prior == null || prior.file.history == null || identity == prior.file.identity { return default; }
+    var probe: TemporalStdin = default;
+    if !temporal_stdin_open(&probe, identity, image) { return default; }
+    defer temporal_stdin_close(&probe);
+    for (var i: usize = 0; i < prior.reads.length; i++) {
+        if !temporal_stdin_observe(&probe, prior.reads.data[i].requested) { return default; }
+        if !temporal_stdin_same_read(prior, &probe, i) { return { ok: true, changed: true, first: i }; }
+    }
+    return { ok: true, changed: false, first: prior.reads.length };
+}
