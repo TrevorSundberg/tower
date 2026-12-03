@@ -36,21 +36,21 @@ flags=(--jobs 1 --foundation scaffolding/foundation.tower)
 "$pin" "$p/decoder.tower" "${flags[@]}" --library --execution-profile scaffolding/tests/temporal_frame/execution.profile --raw-ir "$p/decoder.ll" -o "$p/frame.o"
 "$pin" "$t/session.tower" "${flags[@]}" --emit object -o "$p/session.o"
 "$pin" "$t/source_opcodes.tower" "${flags[@]}" --library -o "$p/scan.o"
-llvm-objcopy --keep-global-symbol=source_opcode_run --keep-global-symbol=source_opcode_open --keep-global-symbol=source_opcode_close "$p/scan.o" "$p/graph.o"
-hooks=(parser_validate session_source_nul main syntax_source_create syntax_source_release parser_decode __wrap_frontend_compile_sources __wrap_backend_emit __wrap_syntax_next)
+llvm-objcopy --keep-global-symbol=source_opcode_run --keep-global-symbol=source_opcode_location --keep-global-symbol=source_opcode_open --keep-global-symbol=source_opcode_close "$p/scan.o" "$p/graph.o"
+hooks=(parser_validate session_source_nul main syntax_source_create syntax_source_release syntax_source_location parser_decode __wrap_frontend_compile_sources __wrap_backend_emit __wrap_syntax_next)
 llvm-objcopy "${hooks[@]/#/--keep-global-symbol=}" "$p/session.o" "$p/entry.o"
 "$pin" "$t/kernels.tower" "${flags[@]}" --library --emit llvm -o "$p/kernels.ll"
 opt -passes='internalize,globaldce,default<O2>' -internalize-public-api-list=__wrap_work_kernel_execute "$p/kernels.ll" -o "$p/kernels.bc"
 llc -relocation-model=pic -filetype=obj "$p/kernels.bc" -o "$p/kernels.o"
 "$pin" scaffolding/compiler/units/parser.tower "${flags[@]}" --library --emit llvm -o "$p/parser.ll"
 # Leave calls within this object visible across source creation and final release.
-symbols=(syntax_source_create syntax_source_release)
+symbols=(syntax_source_create syntax_source_release syntax_source_location)
 llvm-extract --delete "${symbols[@]/#/--func=}" "$p/parser.ll" -o "$p/caller.bc"
 opt -passes='default<O2>' "$p/caller.bc" -o "$p/opt.bc"
 llc -relocation-model=pic -filetype=obj "$p/opt.bc" -o "$p/caller.o"
 llvm-objcopy --redefine-sym=tower_utf8_validate=parser_validate --redefine-sym=tower_utf8_decode=parser_decode "$p/caller.o" "$p/parser.o"
 llvm-objcopy "${symbols[@]/#/--keep-global-symbol=}" "$b/tower-compiler-parser-nodes.o" "$p/sources.o"
-llvm-objcopy --redefine-sym=syntax_source_create=native_source_create --redefine-sym=syntax_source_release=native_source_release "$p/sources.o" "$p/native.o"
+llvm-objcopy --redefine-sym=syntax_source_create=native_source_create --redefine-sym=syntax_source_release=native_source_release --redefine-sym=syntax_source_location=native_source_location "$p/sources.o" "$p/native.o"
 llvm-objcopy --redefine-sym=main=native_driver --redefine-sym=frontend_source_nul=session_source_nul "$b/tower-driver.o" "$p/driver.o"
 "$pin" "$t/checks.tower" "${flags[@]}" --library -o "$p/checks.o"
 clang --sysroot="$sysroot" -fuse-ld=lld "$p/checks.o" "$b/runtime-allocate.o" "$b/runtime-trap.o" "$b/memory.o" -o "$p/checks"

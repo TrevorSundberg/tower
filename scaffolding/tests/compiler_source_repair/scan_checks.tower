@@ -4,14 +4,47 @@ import .execution_support;
 import ..host.driver_request;
 import ..host.driver_support;
 import ..compiler.execution_session;
+import ..compiler.execution_graph_temporal;
 import ..compiler.temporal_opcode_repair;
 import ..library.bytes_interface;
 import ..library.temporal_source_diff;
 import ..library.testing;
+import ..library.work_budget;
+import ..library.work_budget_types;
+import ..library.work_vector;
+import ..library.work_vector_types;
 
 // The Jenkins control uses the same checked entries and runtime as the native
 // CLI interposition experiment. The artifact matrix uses the native client.
 extern fn strstr(text: u8*, part: u8*): u8*;
+
+// Deny the candidate's output allocations after begin. The accepted run and
+// its history keep their original owners. Reserve space for the diagnostic
+// before exhausting the serial test budget.
+fn check_output_refusal(owner: SourceOpcodeOwner*, image: SourceSnapshot): void {
+    var session = &owner.session;
+    var accepted = session.graph_temporal.accepted;
+    owner.input++;
+    assert(execution_session_graph_begin(session, 1, owner.input, image));
+    var budget: WorkBudget = default;
+    assert(work_budget_init(&budget, 1, 4096, 1));
+    var previous = session.machine.budget;
+    var previous_error: work_vector(u8) = default;
+    work_vector_move(&previous_error, &session.error);
+    session.machine.budget = &budget;
+    var failure = "Cannot retain reusable temporal output";
+    assert(work_vector_reserve(&session.error, &budget, strlen(failure) + 1));
+    var held: WorkReservation = default;
+    assert(work_budget_reserve(&budget, 0, 0, budget.bytes - budget.used_bytes, &held));
+    execution_session_graph_step(session, 1);
+    assert(session.machine.failed && execution_text(&session.error, failure)
+        && !graph_accept(session.graph_temporal), "Cannot publish a candidate without output storage");
+    assert(execution_session_graph_cancel(session) && session.graph_temporal.accepted == accepted);
+    puts("candidate_output=denied cancelled=1");
+    session.machine.budget = previous;
+    work_vector_move(&session.error, &previous_error);
+    assert(work_budget_release(&budget, &held) && work_budget_dispose(&budget));
+}
 
 fn check_scan(root: u8*, program: u8*, fixture: u8*, original: u8*, change: u8,
     operand_offset: usize, reruns: usize, entry: bool): void {
@@ -46,29 +79,60 @@ fn check_scan(root: u8*, program: u8*, fixture: u8*, original: u8*, change: u8,
     assert(execution_session_graph_begin(session, 1, owner.input,
         init(SourceSnapshot){data: file.data, size: file.length}));
     while !session.machine.done && !session.machine.failed { execution_session_graph_step(session, 1024); }
-    assert(session.machine.failed
-        && execution_text(&session.error, "Temporal repair requires a new control path"),
-        "Changed validation path must report its actual repair limit");
-    // The failed step advanced its cursor past the attempted occurrence.
-    // Read the old guard from accepted history and its new input from the
-    // candidate before cancellation releases that candidate's value vector.
-    var repair = &session.graph_temporal.candidate.repair;
-    var history = &accepted.history;
-    var id = repair.cursor;
-    assert(id > 0 && id <= history.rows.length);
-    var guard = &history.rows.data[id - 1];
-    assert(guard.kind == TemporalOpcode.Guard && guard.count == 1);
-    var producer = history.edges.data[guard.first].operand.producer;
-    var proposed = opcode_read_operand(history, repair, guard.first);
-    assert(producer > 0 && producer < id && (guard.value != 0) != (proposed != 0),
-        "Refused guard must consume a changed control decision");
-    printf("refused_guard=%zu producer=%zu before=%zu proposed=%zu file_byte=%zu entry=%zu\n",
-        id, producer, convert(usize, guard.value), convert(usize, proposed),
-        bits(usize, match_at) - bits(usize, file.data) + operand_offset, convert(usize, entry));
-    assert(execution_session_graph_cancel(session) && session.graph_temporal.accepted == accepted);
+    var refused = session.machine.failed;
+    if refused {
+        assert(execution_text(&session.error, "Temporal repair requires a new control path"),
+            "Unexpected reason for refusing the NUL edit");
+        var repair = &session.graph_temporal.candidate.repair;
+        var history = &accepted.history;
+        var id = repair.cursor;
+        assert(id > 0 && id <= history.rows.length);
+        var guard = &history.rows.data[id - 1];
+        assert(guard.kind == TemporalOpcode.Guard && guard.count == 1);
+        var producer = history.edges.data[guard.first].operand.producer;
+        var proposed = opcode_read_operand(history, repair, guard.first);
+        assert(producer > 0 && producer < id && (guard.value != 0) != (proposed != 0));
+        printf("refused_guard=%zu producer=%zu before=%zu proposed=%zu file_byte=%zu entry=%zu\n",
+            id, producer, convert(usize, guard.value), convert(usize, proposed),
+            bits(usize, match_at) - bits(usize, file.data) + operand_offset, convert(usize, entry));
+        assert(execution_session_graph_cancel(session) && session.graph_temporal.accepted == accepted);
+    } else {
+        var changed = session.graph_temporal.candidate;
+        var wanted = entry ? bits(usize, match_at) - bits(usize, file.data) + operand_offset : 0;
+        var actual: usize;
+        assert(graph_prepare_result(session.graph_temporal) && changed.checkpoints.length == 0
+            && changed.output.length == sizeof(usize) && changed.repair.dispatched.length > 0);
+        copy(&actual, changed.output.data, sizeof(usize));
+        assert(actual == wanted && graph_accept(session.graph_temporal), "Changed NUL position or validity");
+        puts("branch_outcome=accepted");
+    }
     match_at[operand_offset] = old;
     assert(source_opcode_run(handle, file.data, file.length) == result
-        && session.graph_temporal.accepted.repair.dispatched.length == 0, "Cancelled edit preserves reuse");
+        && (!refused || session.graph_temporal.accepted.repair.dispatched.length == 0), "Restore after branch edit");
+    check_output_refusal(owner, init(SourceSnapshot){data: file.data, size: file.length});
+    assert(source_opcode_run(handle, file.data, file.length) == result
+        && session.graph_temporal.accepted.repair.dispatched.length == 0, "Output denial preserves reuse");
+}
+
+fn check_coordinates(root: u8*): void {
+    var path: ByteBuffer = default;
+    defer bytes_dispose(&path);
+    assert(driver_request_path(&path, "", root, "tests/compiler_source_repair/location_scan.tower"));
+    var handle = source_opcode_open(root, path.data, false);
+    defer source_opcode_close(handle);
+    var session = &bits(SourceOpcodeOwner*, handle).session;
+    var file: u8[6] = {195, 169, 10, 97, 98, 99};
+    var line: usize;
+    var column: usize;
+    for (var i: usize = 0; i < 4; i++) {
+        if i == 2 { file[3] = 100; }
+        if i == 3 { file[5] = 101; }
+        source_opcode_location(handle, &file[0], sizeof(decltype(file)), 4, &line, &column);
+        var run = session.graph_temporal.accepted;
+        assert(line == 2 && column == 2 && run.checkpoints.length == 0 && run.history.rows.length > 0);
+        assert(run.repair.changed_bytes == (i >= 2 ? 1 : 0)
+            && (run.repair.dispatched.length != 0) == (i == 2), "Reached diagnostic prefix");
+    }
 }
 
 export fn main(argc: i32, argv: u8**): i32 {
@@ -78,5 +142,6 @@ export fn main(argc: i32, argv: u8**): i32 {
         "+ 3;", *"8", 2, 4, true);
     check_scan(root, "tests/compiler_source_repair/import_scan.tower", "tests/compiler_source_repair/producer.tower",
         "2;", *"4", 0, 12, false);
+    check_coordinates(root);
     return 0;
 }

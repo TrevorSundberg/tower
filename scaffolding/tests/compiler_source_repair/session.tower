@@ -34,6 +34,7 @@ struct Document {
     path: u8*;
     offered: u8*;
     validator: void*;
+    locator: void*;
     file: TemporalFile;
     windows: vector(Window);
     heads: usize*;
@@ -48,6 +49,8 @@ var active: Session* = null;
 extern fn source_opcode_open(root: u8*, program: u8*, baseline: bool): void*;
 extern fn source_opcode_close(owner: void*): void;
 extern fn source_opcode_run(owner: void*, data: u8*, length: usize): usize;
+extern fn source_opcode_location(owner: void*, data: u8*, length: usize, offset: usize, line: usize*, column: usize*): void;
+extern fn native_source_location(source: SyntaxSource*, offset: usize, line: usize*, column: usize*): void;
 extern fn frontend_source_nul(data: u8*, length: usize): usize;
 
 // This symbol replaces only the native CLI execution session's preflight import.
@@ -58,6 +61,26 @@ export fn session_source_nul(data: u8*, length: usize): usize {
 }
 
 fn workspace(file: TemporalFile*): usize { return file.capacity + sizeof(u32); }
+
+export fn syntax_source_location(source: SyntaxSource*, offset: usize, line: usize*, column: usize*): void {
+    if !active.serving || (active.documents[0].locator == null && active.documents[1].locator == null) {
+        native_source_location(source, offset, line, column);
+        return;
+    }
+    work_gate_enter(active.gate);
+    defer work_gate_leave(active.gate);
+    foreach (var &doc in &active.documents) {
+        if doc.locator == null { continue; }
+        foreach (var live in &doc.sources) {
+            if live == source {
+                source_opcode_location(doc.locator, source.text.data, source.text.length, offset, line, column);
+                printf("location file=%s offset=%zu line=%zu column=%zu\n", bits(usize, doc.path), offset, *line, *column, 0, 0);
+                return;
+            }
+        }
+    }
+    native_source_location(source, offset, line, column);
+}
 
 extern fn __real_frontend_compile_sources(program: void*, sources: FrontendSource*, count: usize, environment: void*): void;
 extern fn frontend_modules_observe_disk(environment: void*, context: void*,
@@ -293,9 +316,16 @@ export fn main(argc: i32, argv: u8**): i32 {
         var imported = getenv("IMPORT_SCAN");
         assert(imported != null);
         session.documents[1].validator = source_opcode_open(resources, imported, baseline);
+        var locator = getenv("LOCATION_SCAN");
+        if locator != null {
+            foreach (var &doc in &session.documents) { doc.locator = source_opcode_open(resources, locator, baseline); }
+        }
     }
     defer {
-        foreach (var &doc in &session.documents) { if doc.validator != null { source_opcode_close(doc.validator); } }
+        foreach (var &doc in &session.documents) {
+            if doc.locator != null { source_opcode_close(doc.locator); }
+            if doc.validator != null { source_opcode_close(doc.validator); }
+        }
     }
     var args: u8*[9] = {argv[0], argv[4], "--jobs", argv[2], "--emit", argv[3], "-o", null, null};
     for (var i: usize = 6; i < convert(usize, argc); i += 4) {

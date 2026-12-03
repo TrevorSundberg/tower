@@ -7,6 +7,8 @@ import ..compiler.execution_graph_temporal;
 import ..compiler.temporal_opcode_types;
 import ..compiler.temporal_opcodes;
 import ..library.temporal_source_diff;
+import ..library.bytes_interface;
+import ..library.bytes_types;
 import ..library.testing;
 
 extern fn getenv(key: u8*): u8*;
@@ -56,7 +58,8 @@ export fn source_opcode_close(opaque: void*): void {
     free(owner);
 }
 
-export fn source_opcode_run(opaque: void*, data: u8*, length: usize): usize {
+fn source_opcode_execute(opaque: void*, data: u8*, length: usize, words: usize*, word_count: usize,
+    receipt: u8*): void {
     var owner = bits(SourceOpcodeOwner*, opaque);
     var s = &owner.session;
     owner.input++;
@@ -83,20 +86,19 @@ export fn source_opcode_run(opaque: void*, data: u8*, length: usize): usize {
             }
         }
     }
-    assert(candidate.input.cursor == length && graph_accept(s.graph_temporal));
+    assert(candidate.input.cursor == length && graph_prepare_result(s.graph_temporal)
+        && candidate.output.length == word_count * sizeof(usize) && graph_accept(s.graph_temporal));
     var run = s.graph_temporal.accepted;
-    assert(run.output.length == sizeof(usize));
     if owner.baseline {
         printf("checkpoint revision=%zu executed=%zu reused=%zu checkpoints=%zu bytes=%zu\n",
             convert(usize, owner.input), run.locations.length - run.reused, run.reused,
             run.checkpoints.length, run.checkpoint_bytes, 0);
     } else { assert(run.checkpoints.length == 0); }
-    var result: usize;
-    copy(&result, run.output.data, sizeof(usize));
+    copy(words, run.output.data, run.output.length);
     if !owner.baseline {
-        printf("source_check revision=%zu rows=%zu dispatched=%zu input_changes=%zu inspected=%zu value=%zu\n",
+        printf(receipt,
             convert(usize, owner.input), run.history.rows.length, run.repair.dispatched.length, run.repair.changed_bytes,
-            run.repair.inspected, result);
+            run.repair.inspected, words[0]);
         var h = &run.history;
         var storage = opcode_index_bytes(h);
         printf("graph_index_bytes=%zu converged=%zu consumer_edges_checked=%zu\n",
@@ -104,5 +106,22 @@ export fn source_opcode_run(opaque: void*, data: u8*, length: usize): usize {
         printf("guest_rows=%zu guest_reused=%zu interpreter_tasks=%zu recorder_dispatches=%zu memory_bytes_changed=%zu\n",
             h.guest_rows, run.reused, run.repair.tasks, run.repair.recorder_dispatches, run.repair.memory_bytes_changed, 0);
     }
+}
+
+export fn source_opcode_run(opaque: void*, data: u8*, length: usize): usize {
+    var result: usize;
+    source_opcode_execute(opaque, data, length, &result, 1,
+        "source_check revision=%zu rows=%zu dispatched=%zu input_changes=%zu inspected=%zu value=%zu\n");
     return result;
+}
+
+export fn source_opcode_location(opaque: void*, data: u8*, length: usize, offset: usize, line: usize*, column: usize*): void {
+    var input: ByteBuffer = default;
+    defer bytes_dispose(&input);
+    assert(bytes_append(&input, bits(u8*, &offset), sizeof(usize)) && bytes_append(&input, data, length));
+    var words: usize[2];
+    source_opcode_execute(opaque, input.data, input.length, &words[0], sizeof(decltype(words)) / sizeof(usize),
+        "location_check revision=%zu rows=%zu dispatched=%zu input_changes=%zu inspected=%zu line=%zu\n");
+    *line = words[0];
+    *column = words[1];
 }

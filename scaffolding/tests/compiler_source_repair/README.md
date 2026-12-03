@@ -75,3 +75,14 @@ Cancelling must preserve the prior accepted history and permit a zero-dispatch
 retry. This test and the native client qualify a compiler experiment on Graph.
 The ordinary released editor, retained semantic and lowering workers, and
 foreign LLVM emission still need integration.
+
+The same native client can service the resolver's diagnostic coordinate
+request on each live document. The runner sets `LOCATION_SCAN` for six
+erroneous saves per document at one and four workers. The checked entry
+receives the actual byte offset followed by the snapshot. Its two-word
+output feeds the compiler's rendered diagnostic. The native CLI supplies
+independent stderr and artifact-presence oracles. Replacing an ASCII byte
+before the error reaches the location loop and reconverges. Replacing
+one after the error leaves every location opcode reusable. The focused
+CTest also denies candidate output storage and checks cancellation and
+reuse with the last accepted input independently of branch support.

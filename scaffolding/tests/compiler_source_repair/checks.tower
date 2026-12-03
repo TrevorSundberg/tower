@@ -14,7 +14,45 @@ fn field(line: u8*, name: u8*): usize {
     return strtoul(strchr(start, 61) + 1, null, 10);
 }
 
+// Cold, identical, prefix, suffix, undo suffix, undo prefix. The runner
+// independently compares every rendered diagnostic to the ordinary CLI.
+fn check_locations(path: u8*, document: u8*): i32 {
+    var trace: ByteBuffer = default;
+    defer bytes_dispose(&trace);
+    if !driver_read_file(path, &trace) || !bytes_push(&trace, 0) { return 1; }
+    var at = trace.data;
+    var revision: usize = 0;
+    var coords: usize = 0;
+    var offset: usize;
+    var line: usize;
+    var column: usize;
+    while *at != 0 {
+        var next = strchr(at, 10);
+        if next == null { return 1; }
+        *next = 0;
+        if strstr(at, "location_check revision=") == at {
+            if coords != revision || revision >= 6 { return 1; }
+            var inside = revision == 2 || revision == 5;
+            if field(at, "rows=") == 0 || field(at, "revision=") != revision + 1
+                || field(at, "input_changes=") != (revision < 2 ? 0 : 1)
+                || (field(at, "dispatched=") != 0) != inside { puts("Unexpected location dispatches"); return 1; }
+            revision++;
+        }
+        if strstr(at, "location file=") == at {
+            if coords + 1 != revision || strstr(at, document) == null { return 1; }
+            if coords == 0 {
+                offset = field(at, "offset="); line = field(at, "line="); column = field(at, "column=");
+            }
+            if offset != field(at, "offset=") || line != field(at, "line=") || column != field(at, "column=") { return 1; }
+            coords++;
+        }
+        at = next + 1;
+    }
+    return coords == 6 && revision == coords ? 0 : 1;
+}
+
 export fn main(argc: i32, argv: u8**): i32 {
+    if argc == 4 && strcmp(argv[1], "location") == 0 { return check_locations(argv[2], argv[3]); }
     if argc != 3 { return 2; }
     var require_body = strcmp(argv[1], "minimal") == 0;
     if !require_body && strcmp(argv[1], "decoder") != 0 { return 2; }

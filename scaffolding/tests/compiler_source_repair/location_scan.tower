@@ -1,0 +1,19 @@
+import tower;
+import library.platform;
+import ..compiler.syntax_source;
+import ..compiler.syntax_types;
+
+var offset: usize;
+var bytes: u8[1024];
+var extra: u8;
+if platform_read(0, bits(u8*, &offset), sizeof(usize)) != convert(i64, sizeof(usize)) {
+    trap("Missing compiler source offset", 0);
+}
+var length = platform_read(0, &bytes[0], sizeof(decltype(bytes)));
+if length < 0 || platform_read(0, &extra, sizeof(u8)) != 0 { trap("Location exceeds the control buffer", 0); }
+var source: SyntaxSource = default;
+source.text.data = &bytes[0];
+source.text.length = convert(usize, length);
+var position: usize[2];
+syntax_source_location(&source, offset, &position[0], &position[1]);
+platform_write(1, bits(u8*, &position[0]), sizeof(decltype(position)));

@@ -207255,6 +207255,99 @@ path only writes zero, while temporal_repair requires the previous fixed
 access sequence to end. This is a separate, earlier limit for this valid
 save. A parser-owned repair must retire the decoder occurrence at 54 when
 the new cursor advances from 53 to 55.
+
+### Compiler diagnostic coordinates from checked source reads
+
+Host 12, assignment dc153592-c70c-4bb3-afbf-d1385846e87f. Base
+4b16b1e6 contains the shared opcode_index_bytes measurement, including
+the indexes for byte versions. The existing graph_index_bytes receipt
+measured 6,521,152 bytes for the root preflight and 1,802,560 for
+the imported validator on the original operand fixture.
+
+The Linux compiler-source client now also selects syntax_source_location
+on a live SyntaxSource owned by the root or imported document. The
+parser constructs that source from the actual compiler input. The resolver
+requests coordinates for a byte offset while its diagnostic and source
+owner are live. The checked entry receives the offset and the original
+source bytes, calls the ordinary Tower implementation and returns its
+two native-size words to that resolver. Each document owns a separate
+Graph session. The compiler's existing line/column semantics, including
+the byte-offset clamp and UTF-8 width, determine what the entry reads.
+The client currently admits at most 1,024 source bytes in this entry
+and fixes each submitted file's extent. The native CLI remains the oracle.
+
+The additional CLI control submits six invalid saves per document. It
+compares every diagnostic byte and checks for absence of an object. The
+first differential run caught different installed grammar paths printed by
+the two executables for the imported error. The runner now places both
+executables beside one grammar resource directory. It compares stderr
+verbatim, including the rule's path. All 24 diagnostic comparisons and
+the existing 32 Foundation/object comparisons passed at one and four
+workers. Successful objects also produced the expected native stdout.
+The existing independent-body minimality check remains red. On the operand
+edit four body/lowering workers actually overlapped, and both kernels
+still entered the independent function. Syntax/AST construction, binding
+and lowering do not yet retain opcode histories. Native and foreign LLVM
+object emission still run across the existing whole backend call.
+
+For the root error the resolver requested offset 108, line 5, column 37.
+Its cold history held 16,596 rows, including 14,466 guest rows.
+For the imported error the corresponding values were 45, 4, 12, 8,298
+and 6,168. In both documents the five repairs dispatched 0, 12, 0,
+0 and 12 location guest occurrences (identical, prefix, suffix, undo
+suffix, undo prefix). The root prefix reached IDs 8161–8188 in invocation
+2315. Six loads, four stores and two binary operations dispatched. The
+newline comparison still returned 0 and the high-bit mask still returned
+64. These equal outputs stopped propagation. The suffix had no load in
+the visited prefix. It cost one recorder dispatch, one changed memory byte
+and zero guest dispatches. The root inspected 225/8,413/557 entries on
+identical/prefix/suffix saves. The import inspected 58/4,832/232.
+The root location index retained 6,521,152 bytes (451 per guest row) and the
+import 2,785,600 (452 per guest row), constant across these six saves.
+The accepted history survives a failed candidate. An independent native
+control denies the output allocation after beginning a reusable candidate.
+Acceptance fails; cancellation leaves the old history live, and the next
+identical revision dispatches zero guest occurrences. The NUL branch
+still stops at root guard 10085 or import guard 6076 in this build.
+
+Six saves of the root diagnostic through the native compiler, on Ryzen
+5 5600X Linux x86-64, LLVM 19.1.7, three interleaved process samples per
+mode on one locked, idle executor. One worker was pinned to CPU 2 and
+four to CPUs 2–5. The direct mode uses native source operations, the prior
+client at 4b16b1e6 uses both checked preflights, and the new Graph and
+checkpoint samples include the diagnostic request. Each process owns its
+histories. Times include compiling the checked entries and shutting down.
+
+| Workers | Mode | Median elapsed s | Median user + system s | Median peak KiB |
+| --- | --- | ---: | ---: | ---: |
+| 1 | Direct | 0.98 | 0.98 | 83,540 |
+| 1 | Prior client | 1.35 | 1.34 | 119,284 |
+| 1 | Graph opcodes | 1.79 | 1.79 | 168,252 |
+| 1 | Checkpoint baseline | 1.78 | 1.77 | 164,832 |
+| 4 | Direct | 1.11 | 1.18 | 92,196 |
+| 4 | Prior client | 1.48 | 1.55 | 132,136 |
+| 4 | Graph opcodes | 1.91 | 1.97 | 179,696 |
+| 4 | Checkpoint baseline | 1.89 | 1.96 | 172,280 |
+
+The new one-worker driver call alone took median 178.59 ms cold,
+162.88 identical, 162.56 prefix and 161.82 suffix. Location guest reuse
+does not recover the cost of opening two checked programs and retaining
+their sessions. Diagnostics run before semantic body admission on these
+invalid saves. The serial location history itself has no worker overlap.
+Build and reproduce with the compiler_source_repair README's clean
+build, run.sh and focused CTest. The next input boundary for valid
+operand edits is the parsed integer token and its syntax entity consumed
+by semantic lowering. Its owner must persist the actual producer edges
+across a new parse before a body job can reuse the value.
+
+LLVM bounds and ASan builds of the client passed all 56 comparisons,
+including the concurrent service. The changed hook and location caller both
+contain ASan checks in the linked IR. Three TSan launches stopped before
+main at the host's denied personality(ADDR_NO_RANDOMIZE) call. The native
+CTest independently passed the UTF-8 diagnostic, branch and cancellation
+controls. These runs instrumented the experimental units. The prebuilt
+compiler and foreign LLVM objects retain their original instrumentation.
+
 ### Short reads, EOF and changing ordered writes on the Graph opcode path
 
 Host 4 continued the checked Graph request from published 45b8145d on

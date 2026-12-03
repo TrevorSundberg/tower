@@ -7,6 +7,13 @@ out=$(realpath "${3:?empty output directory}")
 t=$(cd "$(dirname "$0")" && pwd)
 llvm=${TOWER_LLVM_ROOT:-/usr/lib/llvm-19}
 sysroot=${TOWER_SYSROOT:-/}
+# Both drivers locate grammar resources relative to their executable. Keep
+# the lexical resource paths identical, including rule paths printed on errors.
+mkdir "$out/drivers"
+cp "$c" "$b/compiler-source-session" "$out/drivers/"
+ln -s "$(dirname "$c")/share" "$out/drivers/share"
+c="$out/drivers/$(basename "$c")"
+session="$out/drivers/compiler-source-session"
 export IMPORT_SCAN="$t/import_scan.tower" SOURCE_SCAN="$t/source_scan.tower" SOURCE_RESOURCES="$b/share/tower"
 cd "$out"
 mkdir inputs project
@@ -40,7 +47,7 @@ for width in 1 4; do
             fi
             args+=("$a" "$p" "$dir/$i.frame" "$wanted")
         done
-        TRACE_BODIES=1 TRACE_READS=1 "$b/compiler-source-session" frame "$width" "$emit" "$root" "$lib" "${args[@]}" >"$dir/trace" 2>"$dir/frame.err"
+        TRACE_BODIES=1 TRACE_READS=1 "$session" frame "$width" "$emit" "$root" "$lib" "${args[@]}" >"$dir/trace" 2>"$dir/frame.err"
         "$b/checks" decoder "$dir/trace"
         cat "$dir/"[0-7].err > "$dir/cold.err"
         cmp "$dir/cold.err" "$dir/frame.err"
@@ -55,5 +62,42 @@ for width in 1 4; do
             cmp "$dir/$i.expected" "$dir/$i.stdout"
         done
         cmp "$dir/0.frame" "$dir/7.frame"
+    done
+done
+
+# Exercise the compiler's live diagnostic request in both source owners.
+export LOCATION_SCAN="$t/location_scan.tower"
+for document in entry producer; do
+    inputs="$out/inputs/$document"
+    mkdir "$inputs"
+    if [[ $document == entry ]]; then
+        cp "$out/inputs/invalid.tower" "$inputs/base"
+        sed 's/fn adjusted/fn bdjusted/' "$inputs/base" > "$inputs/prefix"
+        sed 's/fn independent/fn independenz/' "$inputs/prefix" > "$inputs/suffix"
+    else
+        sed 's/return 2;/return );/' "$out/inputs/producer.tower" > "$inputs/base"
+        sed 's/fn factor/fn gactor/' "$inputs/base" > "$inputs/prefix"
+        sed 's/^}/ /' "$inputs/prefix" > "$inputs/suffix"
+    fi
+    saves=(base base prefix suffix prefix base)
+    for width in 1 4; do
+        dir="$out/location-$document-$width"
+        mkdir "$dir"
+        args=()
+        for i in "${!saves[@]}"; do
+            a="$out/inputs/entry.tower"
+            p="$out/inputs/producer.tower"
+            if [[ $document == entry ]]; then a="$inputs/${saves[i]}"; else p="$inputs/${saves[i]}"; fi
+            cp "$a" "$root"; cp "$p" "$lib"
+            status=0
+            "$c" "$root" --jobs "$width" --emit object -o "$dir/$i.cold" 2>"$dir/$i.err" || status=$?
+            test "$status" = 1 && test ! -e "$dir/$i.cold" && test -s "$dir/$i.err" || exit 1
+            args+=("$a" "$p" "$dir/$i.frame" invalid)
+        done
+        TRACE_READS=1 "$session" frame "$width" object "$root" "$lib" "${args[@]}" >"$dir/trace" 2>"$dir/frame.err"
+        "$b/checks" location "$dir/trace" "$out/project/$document.tower"
+        cat "$dir/"[0-5].err > "$dir/cold.err"
+        cmp "$dir/cold.err" "$dir/frame.err"
+        for i in "${!saves[@]}"; do test ! -e "$dir/$i.frame"; done
     done
 done
