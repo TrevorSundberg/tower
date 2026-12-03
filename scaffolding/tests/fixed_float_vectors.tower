@@ -4,6 +4,8 @@ import library.fixed_vectors as fixed;
 import library.graphics.array_image;
 import library.testing;
 
+struct OtherColor { r: f32; g: f32; b: f32; a: f32; }
+
 fn advance(position: f32_3, velocity: f32_3, dt: f32): f32_3 {
     return vec_add(position, vec_scale(velocity, dt));
 }
@@ -32,5 +34,7 @@ test() {
     assert(color.r == 0.75 && color.g == 0.25 && color.b == 7.0 && color.a == 1.0, "four lanes");
     var half = vec_scale(color, 0.5);
     assert(half.r == 0.375 && half.g == 0.125 && half.b == 3.5 && half.a == 0.5, "scale RGBA");
+    assert(type_value(Texel4) == type_value(fixed.f32_4), "image and shared vector binding");
+    assert(type_value(Texel4) != type_value(OtherColor), "a separate RGBA record has its own type");
     assert(sizeof(f32_4) == 4 * sizeof(f32), "RGBA32F storage");
 }

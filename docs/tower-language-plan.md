@@ -191,7 +191,7 @@ function values. It is a planned architecture migration, not implemented behavio
 
 #### Core vector direction requested 2026-11-21
 
-The owner selected `f32_2`, `f32_3` and `f32_4` for fixed floating-point vectors. The first library implementation is in [float_vectors.tower](../scaffolding/library/float_vectors.tower).
+The owner selected `f32_2`, `f32_3` and `f32_4` for fixed floating-point vectors. [library.float_vectors](../scaffolding/library/float_vectors.tower) provides the by-value math functions. The image APIs use the same four-lane type through [library.fixed_vectors](../scaffolding/library/fixed_vectors.tower).
 
 - [x] Define the three widths as ordinary Tower types. Provide typed by-value addition and scalar multiplication for CPU callers.
 - [x] Collapse the four-channel `Texel4` record into `f32_4`. Keep the old spelling as a type alias for existing shaders. Use `f32_4` in the sampled/storage image APIs and the water-mip source.

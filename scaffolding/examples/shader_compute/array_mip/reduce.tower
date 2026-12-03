@@ -1,4 +1,5 @@
 import tower;
+import library.fixed_vectors as fv;
 import library.graphics.array_image;
 import library.graphics.storage_image;
 
@@ -10,13 +11,13 @@ export fn reduce(x: u32, y: u32, layer: u32, source: SampledFloat2DArray*, desti
             if layer < 4 {
                 var sx = x * 2;
                 var sy = y * 2;
-                var tl: f32_4;
+                var tl: fv.f32_4;
                 array_load_zero(source, sx, sy, layer, &tl);
-                var tr: f32_4;
+                var tr: fv.f32_4;
                 array_load_zero(source, sx + 1, sy, layer, &tr);
-                var bl: f32_4;
+                var bl: fv.f32_4;
                 array_load_zero(source, sx, sy + 1, layer, &bl);
-                var br: f32_4;
+                var br: fv.f32_4;
                 array_load_zero(source, sx + 1, sy + 1, layer, &br);
                 texel_add(&tl, &tr, &tl);
                 texel_add(&tl, &bl, &tl);
