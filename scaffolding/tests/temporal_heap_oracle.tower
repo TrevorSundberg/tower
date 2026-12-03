@@ -3,6 +3,7 @@ import execution_support;
 import execution_semantics;
 import execution_fixture_input;
 import execution_graph_temporal_test;
+import temporal_opcode_graph_test;
 import .compiler.execution_session;
 import .compiler.execution_graph_temporal;
 import .compiler.temporal_opcodes;
@@ -111,7 +112,10 @@ fn heap_producers(run: GraphTemporalRun*): void {
     printf("marker_store=%zu marker_write=%zu\n", final_store, run.writes.data[run.writes.length-1].occurrence);
 }
 
-fn heap_revisions(req: DriverRequest*, source: u8*, width: u32, checkpoint: bool, retirement: bool): bool {
+enum HeapEngine: u32 { Graph, Fast, Checkpoint }
+fn heap_revisions(req: DriverRequest*, source: u8*, width: u32, engine: HeapEngine, retirement: bool): bool {
+    var checkpoint = engine == HeapEngine.Checkpoint;
+    var fast = engine == HeapEngine.Fast;
     var session: ExecutionSession = default;
     defer execution_session_close(&session);
     execution_compile(&session, source, width, req.modules);
@@ -135,6 +139,7 @@ fn heap_revisions(req: DriverRequest*, source: u8*, width: u32, checkpoint: bool
         var clean: ExecutionSession = default;
         defer execution_session_close(&clean);
         execution_compile(&clean, source, width, req.modules);
+        if fast { execution_check(execution_session_fast(&clean), "ordinary Fast heap interpreter"); }
         var obs: HeapObservation = default;
         obs.input.image.data = text; obs.input.image.size = strlen(text);
         clean.foreign_call = heap_platform;
@@ -155,7 +160,7 @@ fn heap_revisions(req: DriverRequest*, source: u8*, width: u32, checkpoint: bool
         if rev == 0 {
             execution_check(checkpoint ? execution_session_graph_enable(&session, 1) :
                 (temporal_opcode_request(&session.program, session.program.root, 1, &request)
-                    && execution_session_opcode_enable(&session, request)), "enable checked heap entry");
+                    && opcode_test_enable(&session, request, fast)), "enable checked heap entry");
         }
         var ticket = convert(u32, 2*rev+1);
         execution_check(graph_test_begin(&session, 1, ticket, text), "admit heap edit");
@@ -210,11 +215,16 @@ fn heap_revisions(req: DriverRequest*, source: u8*, width: u32, checkpoint: bool
             if rev == 0 {
                 for (var i: usize = 0; i < run.history.rows.length; i++) {
                     var row = &run.history.rows.data[i];
+                    if fast && !opcode_is_recorder(row) {
+                        execution_check(i < run.history.instructions.length && run.history.instructions.data[i] != 0,
+                            "fresh Fast occurrence has a packed instruction");
+                    }
                     if !opcode_is_recorder(row) && row.node != null && sem_get(row.node).start >= tail {
                         independent++;
                         printf("independent_id=%zu source=%zu\n", i+1, sem_get(row.node).start-base);
                     }
                 }
+                if fast { execution_check(run.history.guest_rows == convert(usize,clean.machine.steps), "one Fast row per packed step"); }
                 execution_check(independent != 0, "fresh recording contains the independent tail");
             }
             foreach (var id in &run.repair.dispatched) {
@@ -222,6 +232,7 @@ fn heap_revisions(req: DriverRequest*, source: u8*, width: u32, checkpoint: bool
                 execution_check(retirement || id <= removed.occurrence, "fixed-path edit dispatched inside the independent allocation tail");
                 if row.node != null && sem_get(row.node).start >= tail { independent++; }
                 if rev == 1 {
+                    if fast { printf("packed_pc=%zu occurrence=%zu ", run.history.instructions.data[id-1]-1, id); }
                     printf("dispatch=%zu kind=%zu ", id, convert(usize,row.kind));
                     printf("absolute_source=%zu width=%zu\n", row.node == null ? 0 : sem_get(row.node).start, convert(usize,width));
                 }
@@ -274,10 +285,12 @@ fn temporal_heap_oracle(req: DriverRequest*, suite: u8*): i32 {
         && driver_read_file(path.data, &source), "load ordinary heap program");
     execution_fixture_input(req, "heap_oracle.tower");
     var checkpoint = strcmp(suite, "heap-checkpoint") == 0 || strcmp(suite, "heap-checkpoint-retirement") == 0;
-    var retirement = strcmp(suite, "heap-retirement") == 0 || strcmp(suite, "heap-checkpoint-retirement") == 0;
+    var fast = strcmp(suite, "heap-fast") == 0 || strcmp(suite, "heap-fast-retirement") == 0;
+    var engine = checkpoint ? HeapEngine.Checkpoint : (fast ? HeapEngine.Fast : HeapEngine.Graph);
+    var retirement = strstr(suite, "-retirement") != null;
     var ok = true;
     for (var width: u32 = 4; width <= 8; width += 4) {
-        if !heap_revisions(req, source.data, width, checkpoint, retirement) { ok = false; }
+        if !heap_revisions(req, source.data, width, engine, retirement) { ok = false; }
     }
     return ok ? 0 : 1;
 }
