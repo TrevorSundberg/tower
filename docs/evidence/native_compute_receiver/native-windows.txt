@@ -1,0 +1,114 @@
+Tower HEAD: e248f9d859d975ce3880da376300f8da0379fb65
+Host: Microsoft Windows NT 10.0.26200.0, AMD64; PowerShell 5.1.26100.9168
+Working directory is a fresh path with spaces. Commands below are relative to it.
+2ced3c61d02d58293a91c7d899fcd09ddee1b7ea 0bcbe5bb7395a6e8fea2ca05b382e4ddc67d829eadbf943fb8353c73ed3e52a9 scaffolding/examples/shader_compute/allocation/allocate.tower
+2ced3c61d02d58293a91c7d899fcd09ddee1b7ea 22875006fed221ef5bb16f35a7e3768a0b4103c87e4d029c87ccb76fd1797d04 scaffolding/examples/shader_compute/storage_pair/record.tower
+
+49e21f3fca9136ee9d82cadf9e7cf95cc20c13ba82d1e7bdf970a4ce18ccf34d distributions/tower-vulkan-fire-eb7ef074-win64.zip
+SOURCE: eb7ef0746b9eb34d201cb6f0e7fe431a61c1ed04
+Verified members: 23; manifest SHA256: f55f6ec4ec14b670113975f5b52f74bfd0a6bf43952f8244939b73674ad0d802
+98b34bc9ac22675431f275e48a97aab20f58dd38e5506426b6b968e3fd0e6dfa  ./share/tower/bedrock.tower
+e0caac02144c79f1e255160fd6eae8d0219218ea15967e5cd7730dc6ea2c96a5  ./share/tower/foundation.tower
+7f856537d641e1e1c78b9781c98b18727bfc1210ff60381927dc7f4500fb66e9  ./share/tower/tower.tower
+46e75f71df37c326f2daa33c326249ce0535822c7293863a0a75ac899dfa0b51  ./spirv-as.exe
+8af5f38d0b3522dea80a1a9aad60786d0dffd2a11aa9bf10bfc83ca35ad4ec9b  ./spirv-val.exe
+212df69759baa60753bd55519bb5ed1c54a1127762aec9a91918e5d7db6101f9  ./towerc.exe
+"tower-vulkan-fire-eb7ef074-win64/towerc.exe" "scaffolding/examples/shader_compute/allocation/allocate.tower" "--target" "vulkan1.1" "--shader-stage" "compute" "--entry" "allocate_effect_slot" "-o" "tower-vulkan-fire-eb7ef074-win64-allocation-plain.spv"
+exit=1
+<scratch>/scaffolding/examples/shader_compute/allocation/allocate.tower:2:44: <scratch>/scaffolding/examples/shader_compute/allocation/allocate.tower: Cannot read imported module: library/graphics/compute_parameters
+output absent
+"tower-vulkan-fire-eb7ef074-win64/towerc.exe" "scaffolding/examples/shader_compute/allocation/allocate.tower" "--target" "vulkan1.1" "--shader-stage" "compute" "--entry" "allocate_effect_slot" "--indexed-storage" "0:1" "-o" "tower-vulkan-fire-eb7ef074-win64-allocation-indexed.spv"
+exit=1
+--indexed-storage requires --emit shader with --shader-stage compute
+output absent
+"tower-vulkan-fire-eb7ef074-win64/towerc.exe" "scaffolding/examples/shader_compute/allocation/allocate.tower" "--target" "vulkan1.1" "--shader-stage" "compute" "--entry" "allocate_effect_slot" "--indexed-storage" "0:1" "--emit" "shader" "-o" "tower-vulkan-fire-eb7ef074-win64-allocation-emit-indexed.spv"
+exit=1
+--emit shader requires --providers, --shader-asset, --shader-stage and -o
+output absent
+"tower-vulkan-fire-eb7ef074-win64/towerc.exe" "scaffolding/examples/shader_compute/storage_pair/record.tower" "--target" "vulkan1.1" "--shader-stage" "compute" "--entry" "finalize_particle_commands" "-o" "tower-vulkan-fire-eb7ef074-win64-storage_pair-plain.spv"
+exit=1
+<scratch>/scaffolding/examples/shader_compute/storage_pair/record.tower:2:44: <scratch>/scaffolding/examples/shader_compute/storage_pair/record.tower: Cannot read imported module: library/graphics/compute_parameters
+output absent
+"tower-vulkan-fire-eb7ef074-win64/towerc.exe" "scaffolding/examples/shader_compute/storage_pair/record.tower" "--target" "vulkan1.1" "--shader-stage" "compute" "--entry" "finalize_particle_commands" "--indexed-storage" "0:1" "-o" "tower-vulkan-fire-eb7ef074-win64-storage_pair-indexed.spv"
+exit=1
+--indexed-storage requires --emit shader with --shader-stage compute
+output absent
+"tower-vulkan-fire-eb7ef074-win64/towerc.exe" "scaffolding/examples/shader_compute/storage_pair/record.tower" "--target" "vulkan1.1" "--shader-stage" "compute" "--entry" "finalize_particle_commands" "--indexed-storage" "0:1" "--emit" "shader" "-o" "tower-vulkan-fire-eb7ef074-win64-storage_pair-emit-indexed.spv"
+exit=1
+--emit shader requires --providers, --shader-asset, --shader-stage and -o
+output absent
+
+e969fed6690f136ec096e360fb56ecf68f62548e10754a2dbdc6136f3a2f6440 distributions/tower-vulkan-fire-win64.zip
+SOURCE: 85ab219100a38a7909153c54695b54c7e50dd58a
+Verified members: 23; manifest SHA256: 361049f9bfafdc927f693a4eb726a528424aed2afcb0d3661caf992bd22b4c61
+98b34bc9ac22675431f275e48a97aab20f58dd38e5506426b6b968e3fd0e6dfa  ./share/tower/bedrock.tower
+e0caac02144c79f1e255160fd6eae8d0219218ea15967e5cd7730dc6ea2c96a5  ./share/tower/foundation.tower
+7f856537d641e1e1c78b9781c98b18727bfc1210ff60381927dc7f4500fb66e9  ./share/tower/tower.tower
+46e75f71df37c326f2daa33c326249ce0535822c7293863a0a75ac899dfa0b51  ./spirv-as.exe
+8af5f38d0b3522dea80a1a9aad60786d0dffd2a11aa9bf10bfc83ca35ad4ec9b  ./spirv-val.exe
+0e50057c0376ea228534d3b710a86aa8192de1c5e5dd2016ee694465fc3def69  ./towerc.exe
+"tower-vulkan-fire-win64/towerc.exe" "scaffolding/examples/shader_compute/allocation/allocate.tower" "--target" "vulkan1.1" "--shader-stage" "compute" "--entry" "allocate_effect_slot" "-o" "tower-vulkan-fire-win64-allocation-plain.spv"
+exit=1
+<scratch>/scaffolding/examples/shader_compute/allocation/allocate.tower:2:44: <scratch>/scaffolding/examples/shader_compute/allocation/allocate.tower: Cannot read imported module: library/graphics/compute_parameters
+output absent
+"tower-vulkan-fire-win64/towerc.exe" "scaffolding/examples/shader_compute/allocation/allocate.tower" "--target" "vulkan1.1" "--shader-stage" "compute" "--entry" "allocate_effect_slot" "--indexed-storage" "0:1" "-o" "tower-vulkan-fire-win64-allocation-indexed.spv"
+exit=1
+--indexed-storage requires --emit shader with --shader-stage compute
+output absent
+"tower-vulkan-fire-win64/towerc.exe" "scaffolding/examples/shader_compute/allocation/allocate.tower" "--target" "vulkan1.1" "--shader-stage" "compute" "--entry" "allocate_effect_slot" "--indexed-storage" "0:1" "--emit" "shader" "-o" "tower-vulkan-fire-win64-allocation-emit-indexed.spv"
+exit=1
+--emit shader requires --providers, --shader-asset, --shader-stage and -o
+output absent
+"tower-vulkan-fire-win64/towerc.exe" "scaffolding/examples/shader_compute/storage_pair/record.tower" "--target" "vulkan1.1" "--shader-stage" "compute" "--entry" "finalize_particle_commands" "-o" "tower-vulkan-fire-win64-storage_pair-plain.spv"
+exit=1
+<scratch>/scaffolding/examples/shader_compute/storage_pair/record.tower:2:44: <scratch>/scaffolding/examples/shader_compute/storage_pair/record.tower: Cannot read imported module: library/graphics/compute_parameters
+output absent
+"tower-vulkan-fire-win64/towerc.exe" "scaffolding/examples/shader_compute/storage_pair/record.tower" "--target" "vulkan1.1" "--shader-stage" "compute" "--entry" "finalize_particle_commands" "--indexed-storage" "0:1" "-o" "tower-vulkan-fire-win64-storage_pair-indexed.spv"
+exit=1
+--indexed-storage requires --emit shader with --shader-stage compute
+output absent
+"tower-vulkan-fire-win64/towerc.exe" "scaffolding/examples/shader_compute/storage_pair/record.tower" "--target" "vulkan1.1" "--shader-stage" "compute" "--entry" "finalize_particle_commands" "--indexed-storage" "0:1" "--emit" "shader" "-o" "tower-vulkan-fire-win64-storage_pair-emit-indexed.spv"
+exit=1
+--emit shader requires --providers, --shader-asset, --shader-stage and -o
+output absent
+
+5fe735cd3e7364a5cefb3e7b92d70b47fdaed8239785b428803e269292e86b50 distributions/tower-vulkan-compiler-win64.zip
+SOURCE: 58511c5f085723f8bdbced727d05dde490206594
+Verified members: 22; manifest SHA256: d65479fb897f7160031a01bcdd8f3ed4b0e8bc733f34ba4aea28aae726f38417
+98b34bc9ac22675431f275e48a97aab20f58dd38e5506426b6b968e3fd0e6dfa  ./share/tower/bedrock.tower
+e0caac02144c79f1e255160fd6eae8d0219218ea15967e5cd7730dc6ea2c96a5  ./share/tower/foundation.tower
+7f856537d641e1e1c78b9781c98b18727bfc1210ff60381927dc7f4500fb66e9  ./share/tower/tower.tower
+46e75f71df37c326f2daa33c326249ce0535822c7293863a0a75ac899dfa0b51  ./spirv-as.exe
+8af5f38d0b3522dea80a1a9aad60786d0dffd2a11aa9bf10bfc83ca35ad4ec9b  ./spirv-val.exe
+686ae7c4329f5d3e7386ca5e1cfba7c67e0db2172ebbd23ad1836dc64541ecf1  ./towerc.exe
+"tower-vulkan-compiler-win64/towerc.exe" "scaffolding/examples/shader_compute/allocation/allocate.tower" "--target" "vulkan1.1" "--shader-stage" "compute" "--entry" "allocate_effect_slot" "-o" "tower-vulkan-compiler-win64-allocation-plain.spv"
+exit=1
+<scratch>/scaffolding/examples/shader_compute/allocation/allocate.tower:2:44: <scratch>/scaffolding/examples/shader_compute/allocation/allocate.tower: Cannot read imported module: library/graphics/compute_parameters
+output absent
+"tower-vulkan-compiler-win64/towerc.exe" "scaffolding/examples/shader_compute/allocation/allocate.tower" "--target" "vulkan1.1" "--shader-stage" "compute" "--entry" "allocate_effect_slot" "--indexed-storage" "0:1" "-o" "tower-vulkan-compiler-win64-allocation-indexed.spv"
+exit=1
+--indexed-storage requires --emit shader with --shader-stage compute
+output absent
+"tower-vulkan-compiler-win64/towerc.exe" "scaffolding/examples/shader_compute/allocation/allocate.tower" "--target" "vulkan1.1" "--shader-stage" "compute" "--entry" "allocate_effect_slot" "--indexed-storage" "0:1" "--emit" "shader" "-o" "tower-vulkan-compiler-win64-allocation-emit-indexed.spv"
+exit=1
+--emit shader requires --providers, --shader-asset, --shader-stage and -o
+output absent
+"tower-vulkan-compiler-win64/towerc.exe" "scaffolding/examples/shader_compute/storage_pair/record.tower" "--target" "vulkan1.1" "--shader-stage" "compute" "--entry" "finalize_particle_commands" "-o" "tower-vulkan-compiler-win64-storage_pair-plain.spv"
+exit=1
+<scratch>/scaffolding/examples/shader_compute/storage_pair/record.tower:2:44: <scratch>/scaffolding/examples/shader_compute/storage_pair/record.tower: Cannot read imported module: library/graphics/compute_parameters
+output absent
+"tower-vulkan-compiler-win64/towerc.exe" "scaffolding/examples/shader_compute/storage_pair/record.tower" "--target" "vulkan1.1" "--shader-stage" "compute" "--entry" "finalize_particle_commands" "--indexed-storage" "0:1" "-o" "tower-vulkan-compiler-win64-storage_pair-indexed.spv"
+exit=1
+--indexed-storage requires --emit shader with --shader-stage compute
+output absent
+"tower-vulkan-compiler-win64/towerc.exe" "scaffolding/examples/shader_compute/storage_pair/record.tower" "--target" "vulkan1.1" "--shader-stage" "compute" "--entry" "finalize_particle_commands" "--indexed-storage" "0:1" "--emit" "shader" "-o" "tower-vulkan-compiler-win64-storage_pair-emit-indexed.spv"
+exit=1
+--emit shader requires --providers, --shader-asset, --shader-stage and -o
+output absent
+
+Raster startup control
+"tower-vulkan-fire-eb7ef074-win64/towerc.exe" "tower-vulkan-fire-eb7ef074-win64/fixtures/fire_vertex.tower" "--target" "vulkan1.1" "--shader-stage" "vertex" "--entry" "fire_vertex" "-o" "raster.spv"
+exit=0
+output SHA256: 3b2226646a29a0ca74a598d969d305fa676844d036ca675a34f06470399492cc
+"tower-vulkan-fire-eb7ef074-win64/spirv-val.exe" "--target-env" "vulkan1.1" "raster.spv"
+exit=0

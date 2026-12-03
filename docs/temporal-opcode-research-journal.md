@@ -97165,7 +97165,7 @@ L1 nativecandidate peer final integration: review7a601ea0 preserves published096
 
 ### L1 empty capture-edge experiment rejected (2026-11-24)
 
-Frozen708d4fbf/public31a; [receipt](capture_empty_work_708d4fbf.md) records the four-caller audit and one explicit policy candidate. Capture alone omitted null edges; KnownScan retained ordinal slots, with a focused ordinal7 assertion. Separate Tower observer matched exact live visitation order: small497/2500 and large110657/577780 live/null entries, no within-walk revisits. Query/capture-policy, six known-scan trials and nine admission/continuation CTests passed, as did16 counterbalanced uninstrumented dependency-uniform samples and four separate observer runs with full source/import/Foundation equality and42 oracles. Measured n2 mean gains0.76–1.09% were too small/variable to establish useful end-to-end improvement; serial pairs reversed direction. Rejected the sole candidate, restored exact five source blobs and baseline ELF67a5b2fb, preserved patch/observer/candidate and all failures in external L1/capture_empty_708d4fbf. No second candidate or broader matrix. Resource/retained/grant and actual child wall/CPU/RSS evidence remain source-bound; docs-only final publication needs no new runtime profile. ROOT owns release; public pin/todo untouched and jobs drained.
+Frozen708d4fbf/public31a; [receipt](capture_empty_work_708d4fbf.md) records the four-caller audit and one explicit policy candidate. Capture alone omitted null edges; KnownScan retained ordinal slots, with a focused ordinal7 assertion. Separate Tower observer matched exact live visitation order: small497/2500 and large110657/577780 live/null entries, no within-walk revisits. Query/capture-policy, six known-scan trials and nine admission/continuation CTests passed, as did16 counterbalanced uninstrumented dependency-uniform samples and four separate observer runs with full source/import/Foundation equality and42 oracles. Measured n2 mean gains0.76ï¿½1.09% were too small/variable to establish useful end-to-end improvement; serial pairs reversed direction. Rejected the sole candidate, restored exact five source blobs and baseline ELF67a5b2fb, preserved patch/observer/candidate and all failures in external L1/capture_empty_708d4fbf. No second candidate or broader matrix. Resource/retained/grant and actual child wall/CPU/RSS evidence remain source-bound; docs-only final publication needs no new runtime profile. ROOT owns release; public pin/todo untouched and jobs drained.
 L2 cursor rejection integration: 11e40142 joined708d4fbf at b5718f4f2ef4fbfb3cb1939b4b223988fd4058e4, complete histories/journal entries preserved. Empty scaffolding delta; incoming bootstrap6c83 is a separate adoption boundary, not a relabel of frozen public44ae measurements. No candidate remains; original ELF/source proof and failed raw artifacts retained.
 
 ### L2 rejected cursor mechanism check (2026-11-24)
@@ -97220,7 +97220,7 @@ Freeze0a87f7b0/treef7b27dc1/public31a385c6. [Read-only audit and concrete milest
 Read actual ASan/TSan memory-access symbol references and final links for old layout/arena providers; retained fixed-build/identity statuses0 cover37 selected objects/four executables, not execution of the prepared script. Mapped current40B component receipt/page/stage ownership, semantic1024B scratch joins, WorkGraph cancellation and pool drain to existing finite tests. Proposed ROOT-owned unprivileged Linux/WSL address/thread caches and14/7 selected checks plus separate backend gate, unchanged30/180s bounds and fixture budgets, exact object/link/worker proof, no security accommodation. Negative race control remains explicitly held/unvalidated after its missing compiler_buffer provider link; source-language UBSan/other hosts unsupported. Historical backend458.83s/raw134/internal30s failure remains pending, not TSan acceptance. Source-only: no production/test edits, build, execution, sanitizer, profiler, security change or deployment; current release/adoption remains ROOT's decision. Disk/drain/status checked, todo unchanged; runtime cost measurements inapplicable.
 ### L1 complete component-first native candidate (2026-11-24)
 
-Frozen0a87f7b0/tree f7b27dc1 includes published75eba778/bb72b8c5. [Generation receipt](compiler_generation_0a87f7b0.md): three actual53-action builds from default public31a then complete verified predecessors; all39 binaries and Gen2/3 all57 payloads/checksum bytes match, raw ModuleID/command-path differences preserved. All21×3+14=77 package checks, ten exact symbol closures/policy negatives, independent15/999 objects/native output and imported grammar/ABI42 pass. Compiler0f9220ed,2299088B/0755; immutable2671813B archive SHA0fffb93b33831ac1396e60a4d5896ff0146fdab34042edede74a6dbed00b7d02 at external L1/current_generation_0a87f7b0/generation3.tar.gz. All1285 provenance source hashes verified against LF archive; empty patches,1368 broader inputs frozen. CPU0–3/4GiB/no swap/outer2/compiler1; build wall57.41/57.65/54.14s and max group1909878784B are acceptance costs, not speedups. Original metadata quoting failure retained/corrected before builds; no build/check failure or skip. No runtime edits, pin, deployment, A2 pages/native64 or B2 browser duplication; ROOT owns adoption and later inputs remain excluded. Raw logs/cache/evidence retained, jobs drained, todo/public pin unchanged.
+Frozen0a87f7b0/tree f7b27dc1 includes published75eba778/bb72b8c5. [Generation receipt](compiler_generation_0a87f7b0.md): three actual53-action builds from default public31a then complete verified predecessors; all39 binaries and Gen2/3 all57 payloads/checksum bytes match, raw ModuleID/command-path differences preserved. All21ï¿½3+14=77 package checks, ten exact symbol closures/policy negatives, independent15/999 objects/native output and imported grammar/ABI42 pass. Compiler0f9220ed,2299088B/0755; immutable2671813B archive SHA0fffb93b33831ac1396e60a4d5896ff0146fdab34042edede74a6dbed00b7d02 at external L1/current_generation_0a87f7b0/generation3.tar.gz. All1285 provenance source hashes verified against LF archive; empty patches,1368 broader inputs frozen. CPU0ï¿½3/4GiB/no swap/outer2/compiler1; build wall57.41/57.65/54.14s and max group1909878784B are acceptance costs, not speedups. Original metadata quoting failure retained/corrected before builds; no build/check failure or skip. No runtime edits, pin, deployment, A2 pages/native64 or B2 browser duplication; ROOT owns adoption and later inputs remain excluded. Raw logs/cache/evidence retained, jobs drained, todo/public pin unchanged.
 ### D2 original twelve-requirement completion reconciliation (2026-11-24)
 
 Freeze0a87f7b0832a58158da9677c51b9799775f382f8; [compact completion receipt](compiler_completion_scope_0a87f7b0.md) preserves the same twelve scopes and separates measured implementation efficiency from current-ABI/final publication gates. All16 traced concurrency/dependency/session production blobs equal dec17663; accepted full/delta and40-byte peer evidence reused, not re-audited. No new concrete required-language/ownership/refill defect found. Native64 registrations and bd860 current-input pages/native/Wasm are closed at their freezes; latest Windows7 controls are scoped actual execution, while new40-byte native/browser and final combined efficiency remain separate. Rejected cursor/highlight/empty-edge candidates remain restored. Retained owners recompile semantics; executed-value dependency discovery, conservative mutation proofs, exact ticket identity and structural joins retain their explicit limits. Source-only/no build/runtime/profile/heavy lock, profiling inapplicable; no blocked-operation retry. Raw freeze/source/receipt map in build/d2_ecs/completion_scope_0a87f7b0/. ROOT/owners retain final adoption/instrumentation/hosted gates.
@@ -197796,3 +197796,58 @@ passed both original and edited shapes and the coordinate/rejection checks.
 The pinned driver emits the authored tile store, direct barrier call and
 indexed load in a single native LLVM block. Its CLI lacks the later GPU
 workgroup-size option. The CPU experiment uses that native representation.
+### Native Windows receiver for the allocation and particle-final edits
+
+Rendering request `0ba8819c`, Draw request `0f6f9476`, assignment
+`d45e2bbf-a319-5f62-8ecc-eec4f1497aa8`. Inspected Tower main at
+`e248f9d859d975ce3880da376300f8da0379fb65`. The checked-in development bootstrap
+and the newer compute-authoring SDKs ship Linux x64 executables. The Windows
+tooling handoff archives contain object files and CI inputs. The Win64
+presentation ZIPs ship demos and runtime libraries. The selected-import
+Playground handoff is a reactor deployment. The PARTICLE_FINAL shader ZIP from
+`c6711ad1dcd21cde124a58be83fe354691008379` contains stock SPIR-V, WGSL and their
+manifests. The three Win64 Vulkan compiler ZIPs were the available native
+authoring candidates.
+
+On Windows AMD64 build 26200, extracted the three ZIPs and the two exact source
+blobs from `2ced3c61d02d58293a91c7d899fcd09ddee1b7ea` into a fresh scratch path
+with spaces. The source hashes and all 68 listed kit members matched. The
+[raster-qualified ZIP](../distributions/tower-vulkan-fire-eb7ef074-win64.zip)
+has source `eb7ef0746b9eb34d201cb6f0e7fe431a61c1ed04` and SHA-256
+`49e21f3fca9136ee9d82cadf9e7cf95cc20c13ba82d1e7bdf970a4ce18ccf34d`.
+
+For both `allocate_effect_slot` and `finalize_particle_commands`, each kit
+returned exit 1 with no output under all three argument sets:
+
+| Probe | First diagnostic |
+| --- | --- |
+| `--target vulkan1.1 --shader-stage compute --entry NAME -o stage.spv` | Cannot read imported module: library/graphics/compute_parameters |
+| Add `--indexed-storage 0:1` | --indexed-storage requires --emit shader with --shader-stage compute |
+| Also add `--emit shader` | --emit shader requires --providers, --shader-asset, --shader-stage and -o |
+
+The bundled resources lack both the compute parameter module and provider
+catalog. The same newest PE compiled the kit's stock `fire_vertex` with exit
+0, SHA-256 `3b2226646a29a0ca74a598d969d305fa676844d036ca675a34f06470399492cc`.
+Its bundled `spirv-val --target-env vulkan1.1` returned 0. Keep the adjacent
+`share/tower` tree and SPIRV-Tools with the executable. The SPIRV-Tools require
+the Microsoft Visual C++ v14 x64 redistributable and Universal CRT. Use a
+writable Windows path representable in the active ANSI code page, with a short
+enough temp path for GetTempFileNameA and filesystem support for FileIdInfo.
+The native control used no device, display, Linux LLVM or browser.
+
+From the Tower root on native Windows, run
+`powershell.exe -NoProfile -ExecutionPolicy Bypass -File docs/evidence/native_compute_receiver/receive.ps1`.
+The [transcript](evidence/native_compute_receiver/native-windows.txt) records
+the commands, binary/resource identities, exits and first diagnostics. This
+evidence-only change has no runtime performance comparison.
+
+The producer's complete native or portable source-to-Vulkan compute kit remains
+the dependency for authoring qualification. A follow-up should use its actual
+CLI, require local size 1x1x1 and indexed binding 0:1 for both fixtures, the
+128-byte push block for allocation and the separate buffer at 1:2 for
+particle final. Run stock, change the multiplier from 30.0 to 29.0 or the
+dispatch X from 1024 to 1025, then restore the original source. Validate each
+successful module with `spirv-val --target-env vulkan1.1`, require hash prefixes
+`1b6ead2d` / `9e8e7fd1` and `17660dec` / `edcdceda`, and require the restored
+hashes to equal stock. A rejected invocation must preserve the last valid
+output. This run ends at the baseline with no qualified compute pin.
