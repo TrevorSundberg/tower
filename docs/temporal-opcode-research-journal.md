@@ -204078,6 +204078,40 @@ and [standalone mip](../scaffolding/examples/shader_compute/array_mip/README.md#
 instructions. Run array_mip/check_canonical.sh with a fresh output
 directory in the same environment for the bare shader checks.
 
+**Publication and verification.** Main advanced to 02bf490c with
+the WebGPU caller-encoder implementation and receipt from host 12.
+The native source rebased cleanly. The assigned publisher ran
+`publish --check bash /tmp/vk-array-c978/ev/commands/check-main`, pushed
+and read back main `db2cb83a6c3c9cf54fa3eaaefceff54de6385efc`.
+The combined revision rebuilt from the checked-in pin, repeated the
+installed compositions, full standalone chains, Foundation comparisons,
+device traces, packed scalar comparisons and word selector checks.
+It reproduced the stock and restored ELF
+`3c81da17b4139e12493a1324e0d76c2633459901e1dc875e79b4c41201cce34c`
+and the set-2 ELF
+`99b026d0606d1d918a173102e6dd7bab8f58b4c410bf971d343ab49af283e707`.
+All six installed WebGPU files matched the newer 3dcc3205 receiver,
+including Wasm `0ca90d50aa3ae348eb23198971805fb86c5ccdcbced7ef8d1ef7a2b249d2c68a`.
+
+The [sealed device and build evidence](evidence/vulkan_array_bindings_db2cb83a.tar.gz)
+contains 536 checksummed files in 10,103,309 archive bytes, SHA-256
+`9232be41afc8c29471d3758a02bb7b61f0184a6c30ae8c783f76bd3d03b64686`.
+A fresh extraction passed every member check. The assigned handoff archive
+matched the Git copy. The source report reached Rendering under receipt
+`fe4f6e8a-7173-4b6d-b1e8-307b7caa16ee`.
+
+At 14:36 UTC on December 3 the worker received HTTP 401 from the Jenkins
+job API and zero status contexts and check runs for the source revision.
+The hosted receipt identified Jenkins #310's verified revision
+`3c9226666580437846654fae2aa8e7d043a686ed` and archive
+`be6301caafe1dbc71997ab02c37dd4cdd7a2cd4f14d21b72e7d56348637c2592`.
+The served manifest matched the #310 archive's manifest SHA-256
+`a560fa9b0caaf4bf77c4f938894e93303e3115e88b550dc1df4c42aea5c230a3`.
+Matching Jenkins success and site publication for the binding change remain
+unverified. This evidence follow-up changes documentation and archives.
+The source revision above owns the runtime measurements.
+[Hosted receipt](https://tower-lang.org/kinmen-build.json)
+
 ### Repeated binding of the two scene planes on host 12
 
 Rendering assignment `eac39c53-a9e9-47d7-be63-c46d16d99aef` started on
