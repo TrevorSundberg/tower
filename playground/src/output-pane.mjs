@@ -69,11 +69,11 @@ export class OutputPane {
   }
   showStream(text, receipt) {
     const {entered, reused, reads, writes, replayedStores, bytes, previousBytes} = receipt;
-    const summary = receipt.mode === 'wholeProgramTemporal'
+    const wholeProgram = receipt.mode === 'wholeProgramTemporal';
+    const summary = wholeProgram
       ? `Graph · ${receipt.newSteps} new steps · ${receipt.reusedSteps} reused · ${reads} stdin reads · ${writes} stdout writes`
-      : `Driver from entry · ${entered} group entries · ${reused} reused · ${reads} loads · ${writes} body stores · ${replayedStores} replayed stores`
-      + (previousBytes > bytes ? ' · '+(previousBytes-bytes)+' bytes removed' : '');
-    this.streamStatus(summary);
+      : `Driver from entry · ${entered} group entries · ${reused} reused · ${reads} loads · ${writes} body stores · ${replayedStores} replayed stores`;
+    this.streamStatus(summary + (previousBytes > bytes ? ' · '+(previousBytes-bytes)+' bytes removed' : ''));
     this.output.dataset.stream = JSON.stringify(receipt);
     this.removal?.remove();
     if (receipt.stdoutRemoval) {
@@ -102,7 +102,7 @@ export class OutputPane {
       if (offsets[end] > start) {
         const mark = element('mark','stdout-change','',text.slice(start,offsets[end]));
         if (id !== undefined) mark.dataset.invocation = String(id);
-        mark.title = 'Changed temporal stdout bytes · Graph platform_write'
+        mark.title = (wholeProgram ? 'Changed temporal stdout bytes · Graph output' : 'Changed temporal stdout bytes · Graph platform_write')
           + (id === undefined ? '' : ' #' + id)
           + (site ? ' · ' + site.file + ' bytes [' + site.start + ', ' + site.end + ')' : '');
         parts.push(mark);
