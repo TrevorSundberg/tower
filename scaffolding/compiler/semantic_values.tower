@@ -1,6 +1,7 @@
 import tower;
 import semantic_context_types;
 import semantic_attributes;
+import semantic_shader_call;
 import semantic_work_ids;
 import foundation_tags;
 import foundation_types;
@@ -1005,6 +1006,7 @@ fn sem_call(c: SemanticContext*, n: void*): void* {
         for(var i: usize = 0; i < values.length && sem_ok(c); i++) {
             if !sem_push_checked(c, &value.items, sem_operand(c, values.data[i], &sem_get(callee.parameters.data[i]).type)) { return default; }
         }
+        if sem_ok(c) && definition == c.shader.template { sem_direct_shader_call(c, n); }
         return n;
     }
     var value: FoundationNode* = sem_node_result(c, n, KCall);

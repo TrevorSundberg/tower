@@ -196728,3 +196728,25 @@ In the retained ordinary Draw TAA WGSL `212082d6`, the halo reads scene RGB from
 Draw receipt `c651492c-5073-46cb-b6c7-272eaae762cc` records compilation of [the Draw halo at `b85bfd58`](https://github.com/TrevorSundberg/draw/commit/b85bfd58ccfbc16cea5f562a3e3fbf72b45d7bcb) with the 168-member Tower kit at `4a8d1be8`. Both scene RGB loads use the same coordinate, luminance and chroma helpers as the CPU. The workgroup preserves effective depth across all 100 tile slots, including the 36 border slots. Draw expressed the helper's conditional with an early return after the original ternary was refused. Draw reports direct WGSL SHA-256 `f7374026dbdce5f152f6ef346a821fbf8bc2e0075a41848628ca75019cbfe74d` (validated with Naga 30.2.0) and validated Vulkan SPIR-V SHA-256 `3ee999f19d019a376693205fdf925f14f3ef651769c378224d7d769b6317f065`. Its replay of saved island operands matched the prior oracle stream, 18,900 addresses and 7,484 motion choices.
 
 Draw assignment `574b4fd1` owns the physical run of these new modules against the existing raw captures. The extra sampled-plane and custom tile-pointer probes still failed on both targets. Tower's queued `194fc0aa` covers independent color and depth bindings. The full temporal history pass remains open.
+### Direct GPU calls to imported stage declarations
+
+Rendering assignment `d30df451-4f6c-436d-967b-e882137d0317`, host 12, began on
+`b53ffca7` with the published selective-import parser and the earlier
+`a38a69df` bound-color qualification. The existing GPU API checks an asset
+string. Its artifact consumer takes a typed span, and the backend already
+retains a device entry on the CPU when an ordinary executable call reaches it.
+The experiment binds the library template and its consumer in the defining
+module. The coordinator derives one span per checked stage declaration and
+uses its evaluated nominal metadata with the existing target packager.
+
+The first worker-local list lost both requests when the body context retired.
+The next run found both packages in raw LLVM, but the optimized Wasm entry
+was unreachable. The Vulkan executable stopped in shader module creation.
+Known-value publication still held row indices into the original module
+statements. Inserting globals ahead of those rows discarded unrelated
+initialization. The joined implementation records each use on its own
+new ECS entity and publishes globals after known-value storage compaction.
+On host 12, Vulkan then signaled its fence with zero validation messages.
+Chromium 159 selected NVIDIA 595.99.02 on the same RTX 4070 Ti and
+submitted six vertices once. Both 8,192-byte captures matched the stock
+digest. An immutable alias of the imported function also reproduced it.

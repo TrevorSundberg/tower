@@ -126,6 +126,8 @@ struct SemanticLowerSelection {
     profile: u64;
 }
 
+struct SemanticShaderProtocol { template: void*; asset: void*; materialize: void*; uses: void*; }
+
 struct SemanticContext {
     integer_arguments: bool;
     editor: SemanticEditor*;
@@ -224,4 +226,5 @@ struct SemanticContext {
     flow_count: usize;
     flow_dependencies: vector(void*);
     attribute_sources: vector(void*)*;
+    shader: SemanticShaderProtocol;
 }

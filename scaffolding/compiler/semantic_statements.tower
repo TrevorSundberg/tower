@@ -2,6 +2,7 @@ import tower;
 import semantic_context_types;
 import semantic_declaration_types;
 import semantic_attributes;
+import semantic_shader_call;
 import semantic_control;
 import semantic_defer;
 import semantic_iteration;
@@ -1063,6 +1064,7 @@ fn sem_run(c: SemanticContext*): void {
         if sem_is(n, "TowerTest") { sem_declare_test(c, n); }
         i++;
     }
+    sem_direct_shader_protocol(c);
     sem_validate_selections(c);
     sem_declarations(c, statements);
     sem_link_functions(c);

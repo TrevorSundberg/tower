@@ -1,0 +1,141 @@
+import tower;
+import foundation_types;
+import foundation_tags;
+import semantic_context_types;
+import semantic_context;
+import semantic_control;
+import semantic_support;
+import semantic_modules;
+import semantic_types;
+import semantic_known_types;
+import semantic_evaluation_types;
+import semantic_query_api;
+import .library.work_budget_types;
+
+extern fn entity_query_count(kind: void*): usize;
+extern fn entity_query_at(kind: void*, index: usize): void*;
+
+struct SemanticShaderUse { source: void*; product: void*; read: void*; }
+
+// Resolve the protocol once, after declaration registration and before body
+// dispatch. Only the exact registered template receives this call treatment.
+fn sem_direct_shader_protocol(c: SemanticContext*): void {
+    var registration = sem_find(c.source_names, "tower_direct_shader_v1", null);
+    if !sem_ok(c) || registration == null { return; }
+    var witness = registration.value;
+    var f = sem_get(witness);
+    if f == null || !f.external { return; }
+    var owner = sem_owner(c, witness);
+    c.shader.template = sem_owned(c.templates, owner, "gpu_shader");
+    if c.shader.template == null { return; } // A flattened Foundation input already contains the resolved calls.
+    c.shader.asset = sem_owned(c.functions, owner, "asset_shader");
+    c.shader.materialize = sem_owned(c.functions, owner, "compiled_shader");
+    var error: WorkBudgetError;
+    c.shader.uses = sem_kind_result(c.program.root, sizeof(SemanticShaderUse), alignof(SemanticShaderUse), &error);
+    if c.shader.uses == null { sem_type_resource(c, witness, error); }
+}
+
+fn sem_direct_shader_call(c: SemanticContext*, use: void*): void {
+    var call = sem_get(use);
+    if call.items.length != 2 { sem_fail(c, use, "Invalid direct shader call signature"); return; }
+    var source = sem_get(call.items.data[1]);
+    var asset = source.type.scalar == SU8 && source.type.pointers == 1;
+    var target = asset ? c.shader.asset : c.shader.materialize;
+    var helper = sem_get(target);
+    if helper == null || helper.parameters.length != 2 || !semantic_type_equal(&helper.type, &call.type)
+        || !semantic_type_equal(&sem_get(helper.parameters.data[0]).type, &sem_get(call.items.data[0]).type) {
+        sem_fail(c, use, "Invalid direct shader consumer signature"); return;
+    }
+    var parameter = &sem_get(helper.parameters.data[1]).type;
+    if asset {
+        if !semantic_type_equal(parameter, &source.type) { sem_fail(c, use, "Invalid shader asset consumer"); return; }
+    } else {
+        if source.type.scalar != SFunction || source.type.pointers != 0 || source.binding == null
+            || (source.kind != KFunctionReference && source.kind != KOperand) {
+            sem_fail(c, call.items.data[1], "A direct shader requires a bound stage declaration or an asset string"); return;
+        }
+        if parameter.scalar != SStruct || parameter.pointers != 1 || parameter.record == null {
+            sem_fail(c, use, "Expected a stage artifact pointer in the shader consumer"); return;
+        }
+        // A body worker writes only its own new children. The coordinator
+        // interns their destinations after every body and its stage have joined.
+        var product = sem_control_node(c, use, KDeclare);
+        if product == null { return; }
+        var global = sem_get(product);
+        global.global = true;
+        global.type = *parameter;
+        global.type.pointers = 0;
+        var address = sem_control_node(c, use, KAddress);
+        if address == null { return; }
+        sem_get(address).type = *parameter;
+        var read = sem_control_read(c, address, product);
+        if read == null { return; }
+        sem_get(address).value = read;
+        var error: WorkBudgetError;
+        var request = bits(SemanticShaderUse*, entity_component_data(entity_component_add_result(product, c.shader.uses, &error)));
+        if request == null { sem_type_resource(c, use, error); return; }
+        *request = {source: call.items.data[1], product: product, read: read};
+        call.items.data[1] = address;
+    }
+    call.binding = target;
+}
+
+// Attributes now contain evaluated, nominal metadata. Project the matching
+// stage request onto its image-owned span, for the existing target consumers.
+fn sem_direct_shader_globals(c: SemanticContext*): void {
+    if !sem_ok(c) || c.shader.uses == null { return; }
+    var count = entity_query_count(c.shader.uses);
+    if count == 0 { return; }
+    var products = sem_table(c);
+    var globals = sem_list(c);
+    if !sem_ok(c) { return; }
+    for (var i: usize = 0; i < count; i++) {
+        var request = bits(SemanticShaderUse*, entity_component_data(entity_query_at(c.shader.uses, i)));
+        var ref = sem_get(request.source);
+        if ref.kind == KOperand {
+            var fixed = sem_known_binding(c, ref.binding);
+            if fixed != null && fixed.immutable && fixed.ordered && fixed.evaluation != null {
+                var evaluation = sem_evaluation_get(c, fixed.evaluation);
+                if evaluation.ready.ready && !evaluation.ready.failed && evaluation.literal != null { ref = sem_get(evaluation.literal); }
+            }
+        }
+        if ref.kind != KFunctionReference || ref.binding == null {
+            sem_fail(c, request.source, "A direct shader requires a statically bound stage declaration"); return;
+        }
+        var slot = sem_state(c, products, ref.binding);
+        if slot == null { return; }
+        if slot.value == null { slot.value = request.product; }
+        sem_get(request.read).binding = slot.value;
+    }
+    var root = sem_get(c.program.root);
+    var previous = c.current;
+    c.current = c.program.root;
+    defer c.current = previous;
+    foreach (var entry in &c.program.functions) {
+        var slot = sem_find(products, null, entry);
+        if slot == null { continue; }
+        var product = slot.value;
+        var global = sem_get(product);
+        if !sem_set_name(c, global, sem_control_name(c)) { return; }
+        foreach (var attribute in &sem_get(entry).attributes) {
+            var value = sem_get(attribute);
+            if value.type.record == null { continue; }
+            var fields = &sem_get(value.type.record).items;
+            if fields.length != 3 { continue; }
+            var marker = &sem_get(fields.data[0]).type;
+            if marker.record != global.type.record || marker.pointers != 0 { continue; }
+            if value.items.length != 3 || sem_get(sem_get(value.items.data[2]).value).binding != entry {
+                sem_fail(c, entry, "Shader stage metadata must reference its owning function"); return;
+            }
+            if !sem_push_checked(c, &global.attributes, attribute) { return; }
+        }
+        if global.attributes.length != 1 { sem_fail(c, entry, "A direct shader requires one vertex or fragment stage attribute"); return; }
+        sem_add_local(c, product);
+        if !sem_push_checked(c, globals, product) || !sem_push_checked(c, &root.items, product) { return; }
+    }
+    // Literal initializers in editor Foundation must precede application
+    // statements, including a draw issued at module scope.
+    count = globals.length;
+    for (var i = root.items.length - count; i != 0; i--) { root.items.data[i + count - 1] = root.items.data[i - 1]; }
+    for (var i: usize = 0; i < count; i++) { root.items.data[i] = globals.data[i]; }
+}

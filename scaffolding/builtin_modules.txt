@@ -46,6 +46,7 @@ library/graphics/providers/vulkan.tower
 library/graphics/providers/webgpu_browser.tower
 library/graphics/providers/webgpu_native.tower
 library/graphics/stage_artifact.tower
+library/graphics/direct_shader.tower
 library/graphics/shader_code.tower
 library/graphics/shader_package.tower
 library/graphics/vulkan/command_submission_types.tower

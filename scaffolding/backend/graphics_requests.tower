@@ -35,14 +35,18 @@ fn graphics_requests(program: SemanticProgram*, witness: FoundationNode*, result
             if found { return "Duplicate graphics artifact request on the same declaration"; }
             found = true;
             if fields.length != 3 || value.items.length != fields.length { return invalid; }
-            if declaration.kind != KDeclare || declaration.type.record != span.record || declaration.type.pointers != 0 || declaration.value != null {
-                return "Graphics artifact requires an uninitialized GpuStageArtifact declaration";
-            }
             var stage_value = sem_get(sem_get(value.items.data[1]).value);
             var stage = convert(WordShaderStage, stage_value.bits);
             if !shader_scalar(stage_value, SU32) || !stage_value.constant || (stage != WordShaderStage.Vertex && stage != WordShaderStage.Fragment) { return invalid; }
             var entry = sem_get(sem_get(value.items.data[2]).value);
             if entry.kind != KFunctionReference || entry.binding == null { return "Graphics artifact requires a bound function"; }
+            if declaration.kind == KFunction {
+                if entry.binding != entity { return "Shader stage metadata must reference its owning function"; }
+                continue;
+            }
+            if declaration.kind != KDeclare || declaration.type.record != span.record || declaration.type.pointers != 0 || declaration.value != null {
+                return "Graphics artifact requires an uninitialized GpuStageArtifact declaration";
+            }
             if !vector_push(results, init(GraphicsRequest){destination: entity, entry: entry.binding, stage: stage}) {
                 return "Cannot retain graphics artifact request";
             }
