@@ -205488,6 +205488,81 @@ LC_ALL=C rg -ao '@(vertex|fragment) fn [[:alnum:]_]+' bound.wasm
 
 In the failing Wasm above, the 504-byte vertex WGSL starts at file offset 6600 (SHA-256 `23e82151abd9d759e25c205f3815ac751ed8ef0b37b1f502059ca7a872fd6b75`). The 204-byte fragment starts at 7112 (`7b515d0643b7f06b4595e1ad7cd036e1ec4820e2dd1a821f535f775a8c52d347`). Rendering extracted both spans and verified both entry declarations. Compiler receipt `e3b9fcd2-6235-41df-ad7a-3153590b6ff8` reports the same lengths and names on host 11 and a pipeline request for vertex entry `vs`. Host 11 sealed its pre-fix traces as `7068e139-65d3-426f-8778-f3a2e810f08c-draw-before-f09fa022.tar.gz`, SHA-256 `739dbafa8839e1f6be5966971be6b49b2e44ed20277e9acfaad58c3580fda6c3`. Rendering has requested that archive for a byte comparison with the independently extracted spans.
 
+**Linux CLI qualification of the placement fix.** Rendering assignment
+`fdc8bea5-1c54-4420-9f3b-079674b27af2` qualified compiler source
+`d2dd1b48369b97af5631da9bd792920149bf276d` on host 11. The clean Linux
+self-build used the checked-in predecessor, four build lanes and LLVM 19.
+The installed compiler SHA-256 was
+`3c1dc24a79465ce34e52e9c167adeeff826cae7269b90e8ce16ef98b09979ae8`.
+All compilers received the same `31bf97cffcc45a1f7a1a7da507402452adaa6162`
+scaffolding tree. The linked WebIDL application imported the vertex
+declaration `vs` and fragment declaration `pixel` through its normal
+graphics provider. At both one and four jobs the complete Wasm matched
+the pre-atlas SDK digest above. First-pair receipt
+`fb4887d2-22f2-4bf0-9a42-3c63880425e2` went to the rendering manager.
+
+| Embedded product | File offset | Bytes | SHA-256 | Preceding interface header (hex) |
+| --- | ---: | ---: | --- | --- |
+| Vertex WGSL, `vs` | 6600 | 496 | `867816b6579096df915d8ae4f5be7c71287feda8a5705bc78a9a841b97634ee2` | `0102010300000000` |
+| Fragment WGSL, `fs` | 7104 | 202 | `7bc07224bbbd7b39d6b6efc6c7a5e4effb4df40ee21f36ce17ca2d57c16ae0af` | `0101010200000000` |
+
+The headers encode a bound-word vertex output and a flat-word fragment input
+at location zero. Both shaders declare flat interpolation there. The
+pre-fix atlas SDK reproduced both failing module digests above and the
+same headers. A standalone `--entry vs` request on the provider's source
+file rejected its bound-stream signature. The evidence comes from the
+linked application, which requests this interface through `gpu_shader`.
+
+The sealed `8f16abe5` SDK and the fixed compiler each ran the public
+`atlas_mip/check.sh` on these sources. Both reproduced all six full
+modules and their manifests from `dea74c68`, including the 41,408-byte
+read-only block at group 0 binding 24 on both targets and the additional
+128-byte Vulkan push-constant block. Changing the direct alpha scale
+from 0.25 to 0.5 changed both modules. Restoring the source reproduced
+stock. All sixteen invalid binding, type and access cases per compiler
+returned the expected diagnostics and preserved the preceding products.
+
+| Product | Vulkan SPIR-V SHA-256 | WebGPU WGSL SHA-256 |
+| --- | --- | --- |
+| Stock and restored atlas | `b8a0cb6cb2db3293e5e6a266cf65f0e61e55c740cae82b0bfdfe3fd711d2ea7b` | `dbdf25b1018f01f29d291438307c112d5fff419a3d387897198a413e547b7645` |
+| Alpha edit | `3e8944f7ab1da76e9b13074e7cba703f7ff021525f7dd14f6a23fd7c54f410d3` | `d83101a8e4a109bba8da9d8f241a645e99db55dbdfaaafd4f3dda3a7b50f33cc` |
+| Array-mip compute, zero parameter blocks | `e639f0e8813da87ee61d3e210eca8c25329dedac80c4ddcfbd20f59bc827968c` | `0cbe56f6ba8b5e7848fc1d033ef83faa450191c522201e2774b0af03c3b2e785` |
+| Position-only vertex | `3fd5358ae13c61e808ed6364680f541c9bd772683e9a4f004ffd0c481509cec7` | `0968966c7162b19240c54529e3cc6763d7bdfae8ca89836ec0de8919b7969b92` |
+
+The array-mip module and manifest matched the sealed single-pair control
+on each target. The position-only vertex and manifest matched both SDKs,
+including device entry `main` and the position-only output interface.
+SPIRV-Tools validated every positive Vulkan product against Vulkan 1.1.
+
+**CPU cost.** The exact parent `bde3ee75257c82614e7b146d5be7b7f315fad066`
+and fix used independent clean builds. Each timed CLI process consumed the
+same frozen input. Host 11 used a Xeon E5-2676 v3 at 2.40 GHz, with both
+timing locks held and a final pre-run vmstat interval of 100% idle.
+Affinity was CPU 2 for one job and CPUs 2–5 for four. One warm-up preceded
+four samples per arm, alternating which compiler ran first. Every sample
+checked the full Wasm or the shader and manifest against its reference.
+
+| Product | Jobs | Median wall s, parent / fix | Median user + system s | Median peak RSS KiB |
+| --- | ---: | --- | --- | --- |
+| Linked Bound Wasm | 1 | 1.675 / 1.685 | 1.665 / 1.675 | 142,682 / 142,460 |
+| Linked Bound Wasm | 4 | 1.850 / 1.830 | 2.010 / 1.990 | 151,654 / 151,732 |
+| Stock atlas SPIR-V | 1 | 0.790 / 0.795 | 0.790 / 0.795 | 80,052 / 80,762 |
+| Stock atlas SPIR-V | 4 | 0.915 / 0.940 | 0.960 / 0.990 | 89,400 / 88,364 |
+| Stock atlas WGSL | 1 | 0.780 / 0.785 | 0.770 / 0.780 | 80,654 / 80,462 |
+| Stock atlas WGSL | 4 | 0.900 / 0.925 | 0.945 / 0.965 | 89,038 / 87,546 |
+
+Four jobs took longer on these short CLI invocations. The sample contains
+process timings and peak RSS. Per-worker overlap and allocator counts were
+unmeasured. The Linux check reuses the public product drivers and includes
+a comparison of both complete linked WGSL packages. The independent
+browser and hardware qualification belongs to slot 12.
+
+The [185-file evidence bundle](evidence/flat_entry_fdc8bea5.tar.gz)
+has SHA-256 `541fce86eda8bbd00aee483d7ee6529bb4612afad1a772b15b5a67d982e5704c`.
+Its README gives the Git extraction, Linux bootstrap, product and timing
+commands. It includes the SDK and tool digests, depfiles, complete Wasm,
+separate headers and stages, manifests, diagnostics and original samples.
+
 Rendering assignment `1e4dd0b2-dcb7-4d6a-8eec-8e040ad2415e` tracks
 the submitted modules, pixels and the four existing desktop/mobile
 Bound project cases on the corrected compiler. The two builds above are
