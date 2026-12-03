@@ -198693,3 +198693,106 @@ receipt identified `24a3dd979b82331b3aeaf78072abc56fb02a0c9b` with
 archive SHA-256 `8c40f1a8e8ede02d068b4b7498e198a8bb3f62049476674325346c60289cae05`.
 Matching Jenkins and hosted verification remain open on the normal release
 schedule. [Hosted receipt](https://tower-lang.org/kinmen-build.json)
+
+### Four release browser workers during compiler edits and convergence on host 11
+
+The Tower distributed compiler manager assigned host 11
+`0d5a7c51-f88f-44ce-9c91-7094ecfb0aba` after Jenkins #271 reported
+17.1 minutes for the browser stage. Its 2.6-minute desktop convergence and
+comment cases and 2.2-minute Pixel 7 operation case can overlap. The
+previous 4/2 first-edit comparison ran two Playwright workers. The
+whole-suite four-worker comparison used a different roster. Neither
+establishes the effect of changing the inner widths in this schedule.
+
+Host 11 froze the release selector and both complete compiler spec files
+at `7c45277d60a87c65556d17ec8607fe4524fa02d1`. The live #259 receipt
+and deployment manifest verified a local copy of all 206 assets. Its
+recipe SHA-256 is
+`3ef83497ffcc29d61c2a87dc85dbcd33ee5f68c161c4d95ed189765eab4ae610`.
+The later graphics-only replay on this host reached its 4 MiB package
+limit before first-edit objects could be collected. Host 11 used the
+complete #259 site for every compiler comparison.
+
+The first release-selected four-worker run completed all eight runnable
+cases and the two existing mobile skips. Desktop reset asked for four
+workers and admitted one for its changed semantic unit. The cold
+convergence call omitted the setting and admitted two. Its full successor
+admitted four. Across the four observed cases, completed unit intervals
+showed up to eight simultaneous units, with 118.60 s of overlap between
+at least two cases and 28.14 s between three. The complete command took
+265.79 s and 1,754.65 CPU s. These measurements motivated trying just
+two workers for the desktop comment test. The comparison keeps the
+Pixel 7 setting at two and leaves both project generation cases intact.
+
+The Xeon E5-2676 v3 had 12 cores, 24 logical CPUs, an 11.52-CPU
+cgroup quota and a 45,652,901,888-byte memory limit. The runs held both
+host timing locks, used Node 24.22.3, Playwright 1.65.1, Chromium
+headless shell 159.0.8154.6 and shuffle seed 26. Both release requirements
+were enabled. Each command started fresh Chromium processes and contexts
+and reverified the same on-disk assets. A passive page observer recorded
+coordinator messages. The production workers supplied the unit intervals
+and prepare/link and verify spans. A Linux subreaper drained the command
+family and sampled resident pages every 0.5 s. RSS counts shared mappings
+in each resident process. Per-case CPU and RSS use the subtree of the
+Playwright worker hosting the case over its actual reported test interval.
+
+| Outer workers | Desktop/mobile inner | Command wall s | Family CPU s | Peak family KiB | Comment / operation / reset / convergence wall s |
+| ---: | --- | ---: | ---: | ---: | --- |
+| 4 | 4/2 | 265.79 | 1,754.65 | 9,142,812 | 169.56 / 148.74 / 76.97 / 162.76 |
+| 2 | 4/2 | 330.57 | 1,746.39 | 6,350,136 | 151.32 / 129.31 / 76.76 / 160.48 |
+| 4 | 2/2 | 267.09 | 1,735.66 | 8,952,176 | 229.15 / 145.39 / 75.41 / 165.59 |
+| 4 | 2/2 | 266.39 | 1,739.40 | 8,757,052 | 229.63 / 145.96 / 74.57 / 166.57 |
+| 4 | 4/2 | 266.55 | 1,762.03 | 9,114,200 | 170.43 / 150.59 / 77.60 / 163.02 |
+
+At four outer workers, 2/2 increased command wall by 1.29 s in the
+first pair and saved 0.16 s in the reversed pair. Mean family CPU
+fell 20.81 s (1.18%) and peak RSS fell 273,892 KiB (3.00%).
+Minimum sampled cgroup headroom across all runs was 27.60 GiB.
+The first 4/2 run was throttled in 498 of 2,659 periods, versus
+186 of 3,307 in the two-outer control and 392 of 2,670 in the
+first 2/2 run. The control admitted up to six simultaneous observed
+units across two cases. Both four-outer 4/2 runs peaked at eight
+units. Both 2/2 runs peaked at six, but kept at least two cases
+compiling together for 154.31 and 152.46 s, versus 118.60 and
+119.32 s at 4/2. The observer counts completed unit intervals.
+The retained phase messages also cover failed builds.
+
+In the first pair the desktop 503 reference's unit, prepare/link
+and verify spans moved from 52.50/5.48/1.74 s to 82.85/6.80/1.81 s.
+The operation reference moved from 86.09/7.32/2.34 s to
+82.18/7.34/2.05 s. The desktop successor also used the narrowed
+width. The complete comment case took 59.39 s longer on average.
+Operation and reset finished 3.99 s and 2.29 s sooner on average,
+while convergence took 3.19 s longer. Reset and convergence ran
+successively in one worker. Convergence finished last in all four
+four-worker trials. The mean selection elapsed increased 0.56 s.
+
+All five commands passed eight registrations with the two existing
+mobile project skips and zero retries. Both edits independently
+compiled all 25 cold units and compared all three reactor hashes and
+sizes to their healthy builds. Each healthy edit compiled two units
+and reused 23. The comment and operation guests produced 4 and 7 in
+both execution paths. The desktop warm generation reused its checks.
+Convergence retained its omitted cold choice and explicit one- and
+multi-worker controls, recompiled the damaged receipts, failed the
+shadow import and recovered from the returned inputs. Reset executed
+the edited diagnostic, rejected the broken rebuild and restored the
+original diagnostic. All five runs matched on normalized outputs,
+submitted sources, fallback diagnostics, unit identities, links and
+hashes. The raw reports include every case start/end, per-case usage
+sample window, submitted and admitted width and phase spans.
+
+Retain the existing 4/2 fixture and release selector. The paired
+whole-selection result gives no reproducible wall saving. Jenkins
+#271's 257-registration suite ran on a different site and schedule.
+The repaired host 11 graphics fixture lacks the first-edit cache, and
+read-only requests for #271 and the latest successful Jenkins artifact
+metadata returned HTTP 401. The live receipt still identifies #259.
+A full-suite paired result requires a complete repaired release. The
+experiment produced no editor, compiler, graphics or CI code change.
+
+The assignment evidence archive is 510,596 bytes, SHA-256
+`58ed39e8c1b4a746bc2b3ae60798f6fccc82c6490db3a14357a5e11d4695f52f`.
+All 129 checksummed members verified after extraction. It contains both
+fixture variants, the measurement commands, whole-command CPU, case and
+phase tables, the original Playwright reports and the site identities.
