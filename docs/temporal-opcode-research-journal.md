@@ -203814,6 +203814,33 @@ Matching Jenkins success and hosted publication remained unverified.
 Manager receipt `8a777206-2f6f-41e2-a440-a69432652c77` records source
 delivery. [Live receipt](https://tower-lang.org/kinmen-build.json)
 
+**Rendering manager verification, December 3.** At `4653036e962dad82c626b84bb78896ea2465c11b`
+the assignment download matched the Git evidence archive byte for byte.
+All 578 member digests passed. Against the original inputs at `ed22c7a5`,
+all twelve 11,440-byte Vulkan mappings matched the expected scene,
+exchanged-view or untouched upload bytes, including the guards. In the
+nine loader traces, the submitted module matched standalone SPIR-V and
+the descriptor writes selected the expected color, depth and output
+views. Each submit used the upload and copy primary and waited on its
+fence. In each discard control the dispatch targeted a different primary.
+The next native assignment `5bf487f1-bf3d-44d8-8e51-72a46412b361` uses
+the scene output as the mip input in the same command buffer.
+
+**Integrated release.** Jenkins #309, item 1342, passed in 37m39s at
+`203f767665ab7112e535abe10699b1ad41ed720e`. This revision contains
+the caller-owned Vulkan mip recorder, WebGPU two-plane recorder and
+bind-group reuse. Node passed 532 cases and Playwright passed 255, with
+two skips in each suite. Rendering fetched the release using
+`kinmen-jobs --manager 2eb15084-1c7a-4d8e-ac8c-3b9653b274e8 builds artifact 309 site.tar.gz`.
+The hosted receipt named the same revision and archive SHA-256
+`400612cb25779bf077b6106b818758349f52e33c5ab056a82abc249b04bdb88a`.
+The archived and served manifests were byte-identical (SHA-256
+`512ce09edd99fa75c3a067563a52fecd3de23fb1d08bef428d932284f037a8bc`).
+All 214 archived assets matched their manifest digests. Jenkins #310
+started on the later WebGPU composition at `3c922666`. The Vulkan scene
+recorder at `cc24fe0b` follows both build revisions and still awaits its
+integrated release. [Hosted manifest](https://tower-lang.org/deployment-manifest.json)
+
 ### Repeated binding of the two scene planes on host 12
 
 Rendering assignment `eac39c53-a9e9-47d7-be63-c46d16d99aef` started on
