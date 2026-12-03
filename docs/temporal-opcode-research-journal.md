@@ -202031,3 +202031,22 @@ build API. The live receipt reported revision
 `5818920fc9a0e0274c16932fee1b899e595c5d14ff6f01b6f7fd86ecce78f538`.
 The assignment packet records the publisher's returned revision and the
 subsequent Jenkins and live-receipt checks.
+
+**Source publication receipt.** The assigned publisher replayed both commits
+over `f1e218ae40bc22a62d488aa2373126c646e224a8`. The published application
+implementation is `21f9d6881c11c17b795e2eec2112646489e60889`. Its journal
+commit and verified remote main were both
+`c1173928675781bf2a41387fee6e8ebf9a7f3061`. The clean bootstrap rebuild
+during publication reproduced compiler `c8405f32`. The normal application
+build, submitted byte captures, edit and restoration, rejected collision,
+incremental checks and device frames passed again. The publisher receipt
+and an independent remote ref read agreed.
+
+At 09:54 UTC on December 3, 2026, the Jenkins Tower API returned HTTP 401
+to this worker. GitHub reported zero status contexts and zero check runs
+for the pushed revision. The live receipt had advanced to
+`597c02995ca23d6d5d36a150bec5be0b5a684137`, archive SHA-256
+`c7e45ee6624b658fad4748e9f7af782cce63e93b721434e853df9b5a89c49755`.
+A matching successful Jenkins build and hosted archive for the rendering
+revision remain unverified. This receipt-only journal update reuses the
+device evidence above and has no runtime performance or memory effect.
