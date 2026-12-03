@@ -2440,7 +2440,7 @@ fn emit_parameter_shader(program: SemanticProgram*, selected: FoundationNode*, r
     profile: ShaderProfile, entry_start: usize*, wgsl: WgslEntry*, local: WordWorkgroup, indexed: IndexedWordStorage*,
     package: PackageGraphicsInterface*, parameters: ComputeParameters*, pair: WordStoragePair*, infer_storage: bool, allow_bound_words: bool): u8* {
     if indexed != null && (stage != WordShaderStage.Compute || local.y != ScalarWordEdge) {
-        return "indexed word storage requires the single-invocation compute profile";
+        return "indexed word storage requires a one-dimensional compute workgroup";
     }
     if !word_workgroup_supported(local) && !two_lane_workgroup(local) { return "expected compute workgroup size 1x1x1, 2x1x1 or 8x8x1"; }
     if local.y != ScalarWordEdge && stage != WordShaderStage.Compute { return "workgroup size requires compute stage"; }
@@ -3139,7 +3139,7 @@ fn parameter_interface(program: SemanticProgram*, selected: FoundationNode*, out
             out.indexed = derived;
         }
         if out.stage != WordShaderStage.Compute || out.indexed == null || out.local.y != ScalarWordEdge {
-            return "compute parameters require single-invocation indexed storage";
+            return "compute parameters require one-dimensional indexed compute storage";
         }
         if out.profile == ShaderProfile.WebGPU && out.wgsl == null { return "compute parameters require direct WGSL for WebGPU"; }
         if layout.storage_binding != out.indexed.binding || layout.storage_group != out.indexed.group {
@@ -3185,17 +3185,10 @@ fn parameter_interface(program: SemanticProgram*, selected: FoundationNode*, out
     if out.float4_record != null && (!out.paired || out.parameter_record == null) { return "read-only float4 storage requires compute parameters and a word storage pair"; }
     if out.invocation != null && (out.indexed == null || out.stage != WordShaderStage.Compute) { return "IndexedInvocation requires indexed compute storage"; }
     if out.paired && out.parameter_record != null {
-        if out.parameters.storage_offset != 0 { return "paired parameter storage requires zero member offset"; }
-        var uniform = init(IndexedWordStorage){group: out.parameters.uniform_group, binding: out.parameters.uniform_binding};
-        if (out.profile == ShaderProfile.WebGPU && same_storage(out.second, uniform)) || (out.float4_record != null && (same_storage(out.float4_layout, *out.indexed)
-            || same_storage(out.float4_layout, out.second) || (out.profile == ShaderProfile.WebGPU && same_storage(out.float4_layout, uniform)))) {
-            return "overlapping compute resource bindings";
-        }
+        return paired_frame_error(&out.parameters, out.second, out.float4_record == null ? null : &out.float4_layout, out.profile == ShaderProfile.WebGPU);
     }
     return null;
 }
-
-fn same_storage(a: IndexedWordStorage, b: IndexedWordStorage): bool { return a.group == b.group && a.binding == b.binding; }
 
 fn parameter_attribute_word(attr: FoundationNode*, index: usize): u32 {
     return convert(u32, sem_get(sem_get(attr.items.data[index]).value).bits);

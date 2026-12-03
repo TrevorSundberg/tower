@@ -1,7 +1,7 @@
 // Dawn transport. CPU inputs and expected bytes come from cases.tower.
 import assert from 'node:assert/strict';
 import {readFile, writeFile} from 'node:fs/promises';
-import {create, globals} from 'webgpu';
+const {create, globals} = await import(process.env.DAWN_MODULE ?? 'webgpu');
 
 const [wasm, wgsl, inputFile, expectedFile, resultFile] = process.argv.slice(2);
 const input = await readFile(inputFile);

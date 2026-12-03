@@ -235,6 +235,13 @@ fn shader_resource_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, si
     if parameters != null && (stage != WordShaderStage.Compute || indexed == null
         || (asset.format != ShaderArtifact.VulkanSpirv && asset.format != ShaderArtifact.BrowserWgsl)
         || parameters.storage_group != indexed.group || parameters.storage_binding != indexed.binding) { return false; }
+    if graphics.indexed_invocation && (stage != WordShaderStage.Compute || indexed == null
+        || (asset.format != ShaderArtifact.VulkanSpirv && asset.format != ShaderArtifact.BrowserWgsl)) { return false; }
+    if pair != null && parameters != null {
+        var second = init(IndexedWordStorage){group: pair.second_group, binding: pair.second_binding};
+        var extra = init(IndexedWordStorage){group: graphics.float4_group, binding: graphics.float4_binding};
+        if paired_frame_error(parameters, second, graphics.read_only_float4 ? &extra : null, asset.format == ShaderArtifact.BrowserWgsl) != null { return false; }
+    }
     if graphics.array_compute {
         if stage != WordShaderStage.Compute || !graphics.image || !graphics.storage || graphics.sampled || indexed != null
             || asset.format == ShaderArtifact.D3D12Dxil || (graphics.image_group == graphics.storage_group && graphics.image_binding == graphics.storage_binding) { return false; }
@@ -303,7 +310,7 @@ fn shader_resource_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, si
                 && shader_coordinate_text(out, indexed == null ? 0 : indexed.binding) && shader_field(out, ",stride4\n");
                 if indexed != null { ok &&= shader_field(out, "addressing=indexed\n"); }
                 if pair != null {
-                    ok &&= shader_field(out, "parameter1=storage-rw-u32,group") && shader_coordinate_text(out, pair.second_group)
+                    ok &&= shader_field(out, parameters == null ? "parameter1=storage-rw-u32,group" : "parameter2=storage-rw-u32,group") && shader_coordinate_text(out, pair.second_group)
                         && shader_field(out, ",binding") && shader_coordinate_text(out, pair.second_binding) && shader_field(out, ",stride4\n");
                 }
                 if graphics.read_only_float4 {

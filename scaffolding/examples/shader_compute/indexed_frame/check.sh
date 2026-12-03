@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# Run with a clean Linux SDK, clang/LLD, SPIRV-Tools, SPIRV-Cross, jq,
+# the Vulkan validation layer and Dawn's Node WebGPU transport.
+set -euo pipefail
+example=$(cd "$(dirname "$0")" && pwd)
+src=$(cd "$example/../../.." && pwd)
+out=$(realpath -m "${1:?usage: check.sh NEW_OUTPUT_DIRECTORY}")
+mkdir "$out"
+cp "$example"/*.tower "$out"
+tc=$(realpath -e "${TC:?set TC to the development compiler}")
+res=$(dirname "$tc")/share/tower
+sdk=${SDK:-/usr}
+cc=( "${CC:-clang}" -fuse-ld=lld )
+if [[ -n ${TOWER_SYSROOT:-} ]]; then cc+=("--sysroot=$TOWER_SYSROOT"); fi
+provider=(--providers "$res/library/graphics/providers/catalog.tower")
+native=(--target x86_64-pc-linux-gnu --api vulkan --shader-tools "$sdk")
+web=(--target wasm32-unknown-unknown --webidl)
+shared=(--jobs 1 --entry write_component --emit shader --shader-stage compute --shader-asset component
+        --indexed-storage 0:1 --workgroup-size 2x1x1)
+stage() {
+    local dest=$1 target=$2
+    if [[ $target == spv ]]; then
+        "$tc" "$out/words.tower" "${shared[@]}" "${provider[@]}" "${native[@]}" -o "$dest/module.spv"
+    else
+        "$tc" "$out/words.tower" "${shared[@]}" "${provider[@]}" "${web[@]}" -o "$dest/module.wgsl"
+    fi
+}
+"${cc[@]}" -O2 -ffunction-sections -fdata-sections -c "$res/runtime-host-linux-x64.ll" -o "$out/runtime.o"
+"${OBJCOPY:-objcopy}" --localize-symbol main "$out/runtime.o"
+run() {
+    local variant=$1 oracle=$2
+    local dest="$out/$variant"
+    mkdir "$dest"
+    stage "$dest" spv
+    stage "$dest" wgsl
+    "$sdk/bin/spirv-val" --target-env vulkan1.1 "$dest/module.spv"
+    "$sdk/bin/spirv-dis" "$dest/module.spv" -o "$dest/module.spvasm"
+    "$sdk/bin/spirv-cross" "$dest/module.spv" --reflect >"$dest/reflect.json"
+    jq -e '. as $m | .entryPoints[0].workgroup_size == [2,1,1] and
+        ([.ssbos[] | [.set,.binding,(.readonly // false),$m.types[.type].members[0].type,$m.types[.type].members[0].array_stride]] | sort)
+         == [[0,1,false,"uint",4],[1,2,false,"uint",4],[1,3,true,"vec4",16]] and
+         ([.push_constants[] | $m.types[.type].members[] | [.type,.offset]] == [range(32) | ["uint", .*4]])' "$dest/reflect.json"
+    for op in 'BuiltIn LocalInvocationIndex' 'BuiltIn WorkgroupId' 'OpBitcast %uint'; do grep -F "$op" "$dest/module.spvasm"; done
+    for ext in wgsl spv; do
+        local receipt="$dest/module.$ext.manifest"
+        for line in 'layout=storage-rw-u32,group0,binding1,stride4' 'parameter2=storage-rw-u32,group1,binding2,stride4' \
+            'resource=storage-read-f32x4,group1,binding3,stride16' 'builtins=local-invocation-index,workgroup-id-z' 'workgroup=2,1,1'; do
+            grep -Fx "$line" "$receipt"
+        done
+    done
+    grep -Fx 'parameters=push-constant,offset0,bytes128' "$dest/module.spv.manifest"
+    grep -Fx 'parameters=uniform,group0,binding30,bytes128' "$dest/module.wgsl.manifest"
+    "$tc" "$out/cases.tower" --target x86_64-pc-linux-gnu --library --jobs 1 -o "$dest/cases.o"
+    "${cc[@]}" -Wl,--gc-sections "$dest/cases.o" "$out/runtime.o" -o "$dest/cases"
+    "$dest/cases" input >"$dest/input.bin"
+    "$dest/cases" "$oracle" >"$dest/expected.bin"
+    "$dest/cases" guest >"$dest/cpu.bin"
+    cmp "$dest/cpu.bin" "$dest/expected.bin"
+    "$tc" "$out/selected.tower" --jobs 1 "${web[@]}" "${provider[@]}" -o "$dest/app.wasm"
+    "$tc" "$out/vulkan.tower" --jobs 1 "${native[@]}" --library --foundation "$src/foundation.tower" \
+        --providers "$src/library/graphics/providers/catalog.tower" -o "$dest/vulkan.o"
+    "${OBJCOPY:-objcopy}" --dump-section ".tower.spirv=$dest/selected.spv" "$dest/vulkan.o" /dev/null
+    cmp "$dest/selected.spv" "$dest/module.spv"
+    "${cc[@]}" -Wl,--gc-sections "$dest/vulkan.o" "$out/runtime.o" \
+        "${VULKAN_LOADER:-/usr/lib/x86_64-linux-gnu/libvulkan.so.1}" "${ATOMIC_LIBRARY:-/usr/lib/x86_64-linux-gnu/libatomic.so.1}" -o "$dest/vulkan"
+    "$dest/vulkan" "$dest/input.bin" "$dest/vulkan.bin" | tee "$dest/vulkan.log"
+    grep -F 'discrete GPU (hardware)' "$dest/vulkan.log" || grep -F 'integrated GPU (hardware)' "$dest/vulkan.log"
+    cmp "$dest/expected.bin" "$dest/vulkan.bin"
+    node "$example/webgpu.mjs" "$dest/app.wasm" "$dest/module.wgsl" "$dest/input.bin" "$dest/expected.bin" "$dest/webgpu.bin" | tee "$dest/webgpu.log"
+}
+run ordinary expected
+sed -i 's/+ lane].b/+ lane].a/' "$out/words.tower"
+run edited edited
+if cmp -s "$out/ordinary/expected.bin" "$out/edited/expected.bin"; then echo 'edit did not change expected words' >&2; exit 1; fi
+cp "$example/words.tower" "$out/words.tower"
+run restored expected
+for file in module.wgsl module.wgsl.manifest module.spv module.spv.manifest app.wasm expected.bin vulkan.bin webgpu.bin; do
+    cmp "$out/ordinary/$file" "$out/restored/$file"
+done
+reject() {
+    local reason=$1 diagnostic=$2
+    for ext in spv wgsl; do
+        local log="$out/$reason-$ext.log"
+        if stage "$out/restored" "$ext" >"$log" 2>&1; then echo "unexpected $reason success on $ext" >&2; exit 1; fi
+        grep -F "$diagnostic" "$log"
+        cmp "$out/restored/module.$ext" "$out/ordinary/module.$ext"
+        cmp "$out/restored/module.$ext.manifest" "$out/ordinary/module.$ext.manifest"
+    done
+}
+sed -i '/var sample/i\    var component = \&assets[lane].b;\n    *component = 1.0;' "$out/words.tower"
+reject store 'cannot store to read-only float4 storage'
+sed 's/Storage){group: 1, binding: 3/Storage){group: 1, binding: 2/' "$example/words.tower" >"$out/words.tower"
+reject binding 'overlapping compute resource bindings'
+cp "$example/words.tower" "$out/words.tower"
