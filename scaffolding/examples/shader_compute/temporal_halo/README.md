@@ -56,6 +56,21 @@ args=(--foundation "$src/foundation.tower" --providers "$src/library/graphics/pr
 
 At compiler `0fc04d68` the stage produces Wasm-targeted LLVM IR. Both GPU requests exit 1 with `unsupported Foundation expression`. To check host values, enumerate extents 1x1, 8x8, 9x1, 1x9 and 19x13 in that order. Walk workgroups with X advancing fastest, then slots 0 through 99. Each returned index must select the clamped image pixel at the workgroup origin plus the tile offset minus one texel on both axes. SHA-256 of the resulting 1,200 little-endian u32 indices is `17e738165378fecc515da1138684b7753faf0ef8543ac269413bda09dbec117f`.
 
+With the [successor kit from Tower `c3327e2c`](working/README.md#use-the-published-development-pin), the same recipe exits 0 on both targets. The generated stage hashes to `3e79afe16ebe69b805c4dc29723225618e8b5ca57e3b54b4833e42d54baf833b`. Validate and compare the products in the recipe directory:
+
+```bash
+(cd "$case_dir" && "$SDK/bin/spirv-val" --target-env vulkan1.1 neighborhood.spv &&
+    naga neighborhood.wgsl && sha256sum --strict -c <<'HASH'
+ccf1416ce3e071c0865f4e1eefcb48f83065676f0547c44f7daca0b4de9e6cc0  neighborhood.wgsl
+82afc873b038ce52485c0bf3997350b1e048be3427764198d064e69e51793b0e  neighborhood.spv
+bcb544d70cf0cada73b33fe1e83ed1efe76a834fce204c969ea1ba44a233ce9c  neighborhood.wgsl.manifest
+9c20de9b77ca25d627f45e4477eda6a8ae9a9b53f1e1d766b1c99b60e2382266  neighborhood.spv.manifest
+HASH
+)
+```
+
+The successor's host Wasm produced the same 1,200-index stream. These checks cover compilation of the exact first-load edit and host execution of its helper. Draw owns replay of the private stage and its 18,900 captured tap addresses.
+
 ### Four captured working-color texels
 
 [draw_working_color.bin](draw_working_color.bin) contains four 36-byte records from Draw's ordinary WebGPU temporal pass on an RTX 4060 Ti. They correspond, in order, to shared tile slots 0, 63, 64 and 99. Each record contains nine little-endian binary32 words in this order.

@@ -196567,3 +196567,20 @@ Linux x86-64 host 12, Ryzen 5 5600X, LLVM 19.1.7, one idle executor under the ho
 Focused four-worker compiler checks on `c3327e2c` passed with LLVM bounds instrumentation, ASan and TSan on the driver, host and worker units. Each produced the expected module on both targets. The link maps identify the production heap and pthread transport. The instrumented IR includes the changed component binding. The initial ASan probe omitted the required providers argument and failed at option validation. TSan also encountered startup mapping failures, including a 32-attempt run on the earlier source. With unlimited stack on the published source it completed WGSL on attempt 3 and Vulkan on attempt 17. These runs cover the CPU compiler process. Hardware qualification of the working-color stage and the private full-island integration remain with Draw assignment `7434179a`.
 
 At the source push, GitHub exposed zero combined statuses and zero check runs for `c3327e2c`. The Jenkins job API returned HTTP 401 on host 12. The live receipt still served `24a3dd979b82331b3aeaf78072abc56fb02a0c9b` with archive `8c40f1a8e8ede02d068b4b7498e198a8bb3f62049476674325346c60289cae05`. No matching Jenkins success or site archive was visible for the new source.
+
+### Successor replay of the public first-load reduction
+
+The rendering manager confirmed that Draw assignment `7434179a` will run its private acceptance probe on the returned pin. For `f39039e8`, host 12 extracted the 168 verified kit members from Tower `4a8d1be8a84aa064f597e4d390cb6a815026afa5`. It read the original selector, stage, helper and README directly with `git show 2714d9ee38f5b7afa769825d89bee36b306d8909:PATH`. Running the [published first-load recipe](../scaffolding/examples/shader_compute/temporal_halo/README.md#reproduce-the-imported-halo-address-call) with the kit's ordinary driver `68a58cdb` and adjacent resources produced stage source `3e79afe1`, direct WGSL `ccf1416c` and Vulkan SPIR-V `82afc873`. Both compiles returned 0. Naga 0.1.0 validated the WGSL, and SPIRV-Tools 2025.5 validated the SPIR-V for Vulkan 1.1 and disassembled it. The recipe gives all four module and manifest hashes. This replay used the single first-load substitution by itself.
+
+An ordinary Tower wrapper imported the exact helper (`0c5a3e3d`) under an alias and enumerated the five extents in the recipe, workgroups in row-major order, then slots 0 through 99. The successor emitted optimized wasm32 LLVM with one compiler job. Clang and wasm-ld 19.1.7 linked the exported wrapper, and Node 24.22.3 wrote the results from Wasm memory. The 4,800 bytes matched the published independent stream `17e738165378fecc515da1138684b7753faf0ef8543ac269413bda09dbec117f`. The 18,900-tap comparison in receipt `09b155fa-94b6-4dbf-9763-d65b1c65ec5f` remains Draw's.
+
+The four 36-byte records from Tower `666bbf95c3cd14802de4dcdee26897e515d9043a` matched the kit input byte-for-byte, SHA-256 `5adfc53ba88c3cca243146aa0e0c84eaf22d3278825055108611f82fcb4c2c38`. Reading the result layer from byte 128 of the retained working-color packet gave these exact u32 words.
+
+| Tile slot | Raw scene depth | Effective depth, captured tile depth and retained result alpha | Captured Cg | Retained result Cg |
+| ---: | --- | --- | --- | --- |
+| 0 | `3bbec073` | `3bbec073` | `3bdc6abc` | `3bdc6abc` |
+| 63 | `00000000` | `3c0cf613` | `beff0749` | `beff0749` |
+| 64 | `00000000` | `3cbc9dab` | `befd2e62` | `befd2e62` |
+| 99 | `00000000` | `3c1aba87` | `bf00de89` | `bf00de88` |
+
+The saved Vulkan packet compared equal to the expected packet and hashed to the completed WebGPU receipt `bbe1fabd5e5869394a548996ac63c064826a2d78b8ffb686d5ac43e4ed23dfc3`. The sole differing color word versus Draw's hardware capture is slot 99 Cg, as reported by its host Wasm control. This follow-up adds offline verification and documentation. No additional device execution or runtime performance measurement was needed.
