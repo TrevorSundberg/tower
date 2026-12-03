@@ -193688,6 +193688,22 @@ The raw timing rows include context switches and per-sample peak RSS.
 These process-level measurements cover package compilation. They do
 not measure GPU speed or the full Jenkins release.
 
+**Source publication.** On December 3 the registered direct-main publisher
+returned commit and remote head `a787a491d22812a43373f0e44f85559b2dbf9cef`.
+An independent `git ls-remote origin refs/heads/main` returned the same SHA.
+It includes implementation `0018dcd3`, the single WGSL prologue correction
+`df2f0f67` and Tower record fixture `a7ca4dab`, rebased onto `14fc82de`.
+The normal bootstrap build after reconciliation matched all 120 files of
+the tested compiler and resource tree. The installed-file checksum list hashes
+to `60b1d4243e26a82018713e8c955e66779b7a9ca2cf6d45cbb9c26528a7fe1156`.
+The publisher's mandatory check for this push compared the seven fixture
+families at one and four jobs and all 24 ALLOCATE/mip variant outputs.
+At 01:11 UTC the Jenkins build-list request returned HTTP 401. GitHub
+returned zero statuses and zero check runs for the pushed commit.
+The hosted receipt identified `4cd25e6f6667edeb9f210e69dd0f3996d5af392b`
+and archive `e5bc01d0ce36bfd44446677cdd95c8d04fdd61b563ddbec1044ee1c5fa813066`.
+Matching Jenkins success and site publication remain unverified.
+
 ### Linux platform checks and the Windows handoff on direct main
 
 The President confirmed the 124 original PRs had landed and disabled future
