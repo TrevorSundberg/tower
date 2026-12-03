@@ -207891,6 +207891,136 @@ identify the instrumented client/hook objects and the native compiler and
 foreign LLVM dependencies outside that coverage. The archive retains
 startup stderr separately from completed runs.
 
+### Compiler source histories at the Wasm object emission boundary
+
+Host 12, assignment dc153592-c70c-4bb3-afbf-d1385846e87f. The manager's
+47479604 review asked whether the checked compiler service could authorize
+reusing the presentation object after editing a nested shader emitter. The
+ordinary project maps `tower-compiler-parser-format.o` to
+`compiler/units/browser_presentation.tower`. That entry imports
+`host/llvm_worker_shader.tower`. The control builds this actual unit at
+`--library --target wasm32-unknown-unknown --emit object`. It copies
+the source tree into a private directory and preserves the lexical paths
+across revisions. An ordinary compiler built with the pinned Linux x64
+bootstrap supplies a fresh object, diagnostic and depfile on each save.
+
+The experimental native session now forwards options after the save list
+to its ordinary driver. In the experimental link only, observers forward
+LLVMBuildCall2 and LLVMTargetMachineEmitToMemoryBuffer and return the
+original results. TRACE_IR_CALLER selects the enclosing IR function to
+observe. Each recorded constant comes from an actual LLVM argument.
+The emission observer reads the module's target and the returned buffer
+size. The client always runs lowering, optimization and emission. The
+logged LLVM events cannot declare earlier compiler work reusable.
+
+The identical save and an import whitespace edit produced the original
+319,285 bytes. Editing the first ShaderProfile.WebGPU to ShaderProfile.Vulkan
+changed six source bytes. The root preflight dispatched zero guest rows.
+Import validation dispatched 72, reused 74,642, checked 78 consumer edges,
+reported six recorder dispatches and changed six memory bytes. Its result
+remained true. The sole recorded literal in the nested file, at byte 819,
+reused all 590 guest rows and remained one. The native caller
+llvm_worker_emit_shader constructed a ten-argument call to
+tower.fn.emit_bound_word_shader with i32 argument four changed from one to
+zero. Emission produced 319,489 bytes. The unchanged depfile and equal
+semantic literal therefore admit both an unchanged and a changed object.
+
+Replacing the entire call by the manager's string return, with padding
+to preserve the source extent, removed the LLVM call and produced 319,094
+bytes. Undo restored the previous call and original object. Both worker
+widths matched fresh outputs for all seven fixed-extent saves. The exact
+shorter source produced the same 319,094 bytes in the fresh driver. The
+initial retained client stopped at a file-size equality check even though
+the smaller file fit its lane allocation. Admitting temporal edits up to
+that existing capacity exposed the actual Graph control-path refusal in
+the import validator. For 867 to 783 bytes, one-based guard 69511
+consumed producer 69510 and changed from false to true. The client
+reports these values before exiting. Outgrowing the initial
+lane allocation still requires a history-preserving growth mechanism.
+Both prior initial objects survived.
+The earlier two-body/import regression continues to check clean Foundation,
+diagnostics, artifact bytes and guest behavior, including invalid/repair.
+
+A separate checked Graph request executes the real Linux backend_open for
+the Wasm target. Its foreign observer delegates to the original Graph
+handler and reads the refused callee's binding. Dynamic lookup of
+backend_register_targets reached dlsym after 752 recorded rows. Graph
+refused the external effect. Cancel discarded the candidate and the
+session had no accepted history. The ordinary interpreter also diagnosed
+a missing dlsym binding. This is target setup alone. The finished native
+object runs include LLVM optimization and machine emission.
+
+The missing value connection on the profiled edit is the enum field name
+and definition read by sem_enum_operand. It resolves the member through
+sem_lookup_table and writes its binding, type and constant bits to the
+semantic result. The subsequent native Foundation lowering constructs
+the LLVM call. None of those edges from the edited spelling to the LLVM
+module is in the accepted opcode histories. The driver passes its lowered
+module and target machine through backend_optimize and backend_emit. A
+consumer would need dependencies covering module construction, target
+and pipeline inputs and a versioned foreign effect with ordered output
+before reusing the object's bytes. The separate backend_frame_bitcode
+capture provides module data for another caller. Serializing that data
+does not establish which compiler producers remain valid. No emitted-object
+validity interface is available to the Playground cache.
+
+The reproducible entry points are `compiler_source_repair/build.sh --clean`,
+`run.sh`, `object.sh`, and the two CTests `tower-compiler-source-opcodes`
+and `tower-temporal-opcodes`. The evidence contains each checked source
+revision, compiler/link commands, both sets of depfiles, LLVM call and
+size receipts and independent object hashes. Initial measurements use main
+14fff2cab00dca442bff63160d45dfdf8b448c2d with the experimental changes.
+
+Host 12 used a Ryzen 5 5600X (six cores, twelve hardware threads), LLVM
+19.1.7 and the pinned Linux x64 compiler. Comparisons ran one process
+at a time under both executor timing locks. CPU 2 was used for one worker
+and CPUs 2–5 for four. Sampled idle fractions before measurement were
+99.0–100 percent on those CPUs. The table gives mean wall/CPU seconds
+over two runs and the highest process RSS in KiB. Cold runs compiled the
+profile edit once. Each retained run processed base, identical, profile,
+undo. The checkpoint row is the preflight measurement baseline. All
+four objects from each session matched their cold oracle.
+
+| Compiler path | One worker wall / CPU / KiB | Four workers wall / CPU / KiB |
+| --- | --- | --- |
+| Ordinary cold, one object | 2.805 / 2.795 / 354248 | 2.585 / 2.965 / 369708 |
+| Direct native, four saves | 10.760 / 10.750 / 358864 | 9.935 / 11.340 / 379744 |
+| Checked regions | 11.290 / 11.285 / 426348 | 10.500 / 11.890 / 448044 |
+| Checked regions and LLVM observer | 11.320 / 11.320 / 426396 | 10.515 / 11.915 / 442740 |
+| Checkpoint baseline | 11.365 / 11.360 / 408996 | 10.475 / 11.890 / 429668 |
+
+The three graph indexes retained 28,828,736 bytes for 85,663 occurrence
+rows (337 bytes per row including edges and reserved capacity). Their
+capacities stayed constant through the seven saves. The separate decoder
+history for the imported file grew from 751,272 to 754,792 bytes and the
+root retained 86,232 bytes. A separate cold trace measured 915 body and
+lowering callbacks at each width. Peak overlap was one and four
+respectively, with 67.071 ms covered by at least two callbacks at width
+four. Every save reran native frontend and emission. On the earlier
+two-body input with tracing disabled, four-save checked sessions before
+and after interposition took 1.22/1.21 s at one worker and 1.30/1.29 s
+at four. Two samples do not establish a speedup. The shorter-source
+refusal was outside these fixed-extent timing runs.
+
+In a separate matched initial-plus-shorter run, the size check exited
+after 3.53 s wall / 3.52 s CPU / 423,584 KiB at one worker. Submitting
+the edit to Graph and reporting its refused guard took 3.68 / 3.68 /
+423,348. At four workers the two runs took 3.14 / 3.53 / 437,704 and
+3.46 / 3.86 / 438,588 respectively. Each result includes a complete
+initial compilation. This measures a refusal, with one sample per arm.
+
+Bounds instrumentation and ASan passed the seven-save four-worker
+object, observer and receipt checks. The focused scan executable, which
+includes the target-open probe, also passed both modes. These LLVM passes
+instrument the named Tower objects in the link maps. The ordinary native
+compiler objects and libLLVM are outside the observer sanitizer claim.
+TSan denied personality(ADDR_NO_RANDOMIZE) before the focused probe ran
+and on all eight launches of the instrumented client. The archive keeps
+startup stderr separately. Before the final clean build, one private
+relink omitted TOWER_RESOURCE_ROOT. Its clients failed to locate resources;
+linking to the verified distribution restored both matrices. The clean
+build entry exports that root itself.
+
 ### Short reads, EOF and changing ordered writes on the Graph opcode path
 
 Host 4 continued the checked Graph request from published 45b8145d on

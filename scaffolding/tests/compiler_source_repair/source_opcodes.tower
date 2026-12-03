@@ -5,6 +5,7 @@ import ..compiler.frontend_revision_types;
 import ..compiler.execution_session;
 import ..compiler.interpreter_types;
 import ..compiler.execution_graph_temporal;
+import ..compiler.temporal_opcode_repair;
 import ..compiler.temporal_opcode_types;
 import ..compiler.temporal_opcodes;
 import ..library.temporal_source_diff;
@@ -98,7 +99,23 @@ fn source_opcode_execute(opaque: void*, data: u8*, length: usize, words: usize*,
     owner.input++;
     assert(execution_session_graph_begin(s, 1, owner.input, init(SourceSnapshot){data: data, size: length}));
     while !s.machine.done && !s.machine.failed { execution_session_graph_step(s, 1024); }
-    if s.machine.failed { puts(s.error.data ?? "Source scan failed"); trap("Source scan rejected", 0); }
+    if s.machine.failed {
+        var graph = s.graph_temporal;
+        var repair = &graph.candidate.repair;
+        if s.error.data != null && driver_same(s.error.data, "Temporal repair requires a new control path")
+            && graph.accepted != null && repair.values.length == graph.accepted.history.rows.length
+            && repair.cursor > 0 && repair.cursor <= repair.values.length {
+            var history = &graph.accepted.history;
+            var row = &history.rows.data[repair.cursor-1];
+            if row.kind == TemporalOpcode.Guard && row.count == 1 {
+                printf("source_refusal request=%s guard=%zu producer=%zu before=%zu proposed=%zu input_bytes=%zu\n",
+                    bits(usize, owner.options.source), repair.cursor, history.edges.data[row.first].operand.producer,
+                    convert(usize, row.value), convert(usize, opcode_read_operand(history, repair, row.first)), length);
+                fflush(null);
+            }
+        }
+        trap(s.error.data ?? "Source scan rejected", convert(u32, s.machine.error_offset));
+    }
     var candidate = s.graph_temporal.candidate;
     if owner.detail { printf("source_check_entry=%s\n", bits(usize, owner.options.source), 0, 0, 0, 0, 0); }
     var prior = s.graph_temporal.accepted;

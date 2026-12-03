@@ -10,6 +10,7 @@ import ..library.testing;
 import ..library.bytes_interface;
 import ..library.bytes_types;
 
+extern fn strlen(text: u8*): usize;
 extern fn native_driver(argc: i32, argv: u8**): i32;
 extern fn native_source_create(name: u8*, data: u8*, size: usize): SyntaxSource*;
 extern fn native_source_release(source: SyntaxSource*): void;
@@ -45,7 +46,7 @@ struct Document {
     visits: usize;
     dispatches: usize;
 }
-struct Session { literal_program: void*; environment: void*; documents: Document[2]; gate: void*; framed: bool; detail: bool; serving: bool; read_key: u32; scans: usize; frontend: usize; parsed: usize; emits: usize; }
+struct Session { ir_caller: u8*; ir_caller_length: usize; literal_program: void*; environment: void*; documents: Document[2]; gate: void*; framed: bool; detail: bool; serving: bool; read_key: u32; scans: usize; frontend: usize; parsed: usize; emits: usize; }
 var active: Session* = null;
 
 extern fn source_opcode_open(root: u8*, program: u8*, baseline: bool): void*;
@@ -66,6 +67,12 @@ export fn session_source_nul(data: u8*, length: usize): usize {
     if !active.serving || active.documents[0].validator == null { return frontend_source_nul(data, length); }
     active.scans++;
     return source_opcode_run(active.documents[0].validator, data, length);
+}
+
+export fn session_ir_caller(length: usize*): u8* {
+    if active == null || !active.serving { return null; }
+    *length = active.ir_caller_length;
+    return active.ir_caller;
 }
 
 export fn session_literal_active(): bool {
@@ -301,13 +308,13 @@ fn submit(doc: Document*, path: u8*, identity: u64): void {
     var image: SourceSnapshot = {data: input.data, size: input.length};
     var file = &doc.file;
     if file.history == null {
-        // This fixed-extent control admits equal-length edits, including syntax errors.
+        // The file owns a stable lane array up to the original allocation.
         doc.heads = alloc(usize, image.size);
         assert(doc.heads != null || image.size == 0);
         fill(doc.heads, 0, image.size * sizeof(usize));
         assert(temporal_file_open(file, identity, image.size, sizeof(u32), image));
     } else {
-        assert(image.size == file.capacity, "Decoder control requires fixed file extent");
+        assert(image.size <= file.capacity, "Source edit exceeds the decoder lane allocation");
         var repair = temporal_file_update(file, temporal_file_ticket(file), image, ~convert(usize, 0));
         doc.changed = repair.changed_bytes;
         assert(repair.status == FileRepairStatus.Ok, "Temporal source edit rejected");
@@ -331,8 +338,12 @@ fn history_bytes(doc: Document*): usize {
 }
 
 export fn main(argc: i32, argv: u8**): i32 {
-    if argc < 10 || (argc - 6) % 4 != 0 { return 2; }
+    var end: i32 = 6;
+    while end < argc && strcmp(argv[end], "--") != 0 { end++; }
+    if end < 10 || (end - 6) % 4 != 0 { return 2; }
     var session: Session = {framed: strcmp(argv[1], "frame") == 0, detail: getenv("TRACE_READS") != null, ..default};
+    session.ir_caller = getenv("TRACE_IR_CALLER");
+    if session.ir_caller != null { session.ir_caller_length = strlen(session.ir_caller); }
     var baseline = strcmp(argv[1], "checkpoint") == 0;
     session.framed ||= baseline;
     if !session.framed && strcmp(argv[1], "direct") != 0 { return 2; }
@@ -379,8 +390,17 @@ export fn main(argc: i32, argv: u8**): i32 {
         }
         if session.literal_program != null { source_opcode_close(session.literal_program); }
     }
-    var args: u8*[9] = {argv[0], argv[4], "--jobs", argv[2], "--emit", argv[3], "-o", null, null};
-    for (var i: usize = 6; i < convert(usize, argc); i += 4) {
+    var standard: u8*[8] = {argv[0], argv[4], "--jobs", argv[2], "--emit", argv[3], "-o", null};
+    var standard_count = sizeof(decltype(standard)) / sizeof(u8*);
+    var additional = end < argc ? convert(usize, argc-end-1) : 0;
+    var count = standard_count + additional;
+    var args = alloc(u8*, count+1);
+    assert(args != null);
+    defer free(args);
+    copy(args, &standard[0], sizeof(decltype(standard)));
+    if additional != 0 { copy(args + standard_count, argv + end + 1, additional * sizeof(u8*)); }
+    args[count] = null;
+    for (var i: usize = 6; i < convert(usize, end); i += 4) {
         var submission = driver_clock();
         for (var j: usize = 0; j < 2; j++) {
             var doc = &session.documents[j];
@@ -395,7 +415,7 @@ export fn main(argc: i32, argv: u8**): i32 {
         var start = driver_clock();
         session.serving = true;
         session.scans = 0;
-        var status = native_driver(8, &args[0]);
+        var status = native_driver(convert(i32, count), args);
         session.serving = false;
         if session.documents[0].validator != null { assert(session.scans == 1, "Missing execution session preflight"); }
         printf("submit_ns=%zu\n", convert(usize, start - submission), 0, 0, 0, 0, 0);

@@ -34,10 +34,11 @@ flags=(--jobs 1 --foundation scaffolding/foundation.tower)
 # Include only this definition: the frame profile rejects validate's private stack borrow.
 { head -1 scaffolding/compiler/utf8.tower; sed -n '/^export fn tower_utf8_decode(/,/^}/p' scaffolding/compiler/utf8.tower; } > "$p/decoder.tower"
 "$pin" "$p/decoder.tower" "${flags[@]}" --library --execution-profile scaffolding/tests/temporal_frame/execution.profile --raw-ir "$p/decoder.ll" -o "$p/frame.o"
+"$pin" "$t/object_trace.tower" "${flags[@]}" --library -o "$p/object_trace.o"
 "$pin" "$t/session.tower" "${flags[@]}" --emit object -o "$p/session.o"
 "$pin" "$t/source_opcodes.tower" "${flags[@]}" --library -o "$p/scan.o"
 llvm-objcopy --keep-global-symbol=source_opcode_site --keep-global-symbol=source_opcode_literal --keep-global-symbol=source_opcode_run --keep-global-symbol=source_opcode_location --keep-global-symbol=source_opcode_open --keep-global-symbol=source_opcode_close "$p/scan.o" "$p/graph.o"
-hooks=(session_literal session_literal_active parser_validate session_source_nul main syntax_source_create syntax_source_release syntax_source_location parser_decode __wrap_frontend_compile_sources __wrap_backend_emit __wrap_syntax_next)
+hooks=(session_ir_caller session_literal session_literal_active parser_validate session_source_nul main syntax_source_create syntax_source_release syntax_source_location parser_decode __wrap_frontend_compile_sources __wrap_backend_emit __wrap_syntax_next)
 llvm-objcopy "${hooks[@]/#/--keep-global-symbol=}" "$p/session.o" "$p/entry.o"
 "$pin" "$t/kernels.tower" "${flags[@]}" --library --emit llvm -o "$p/kernels.ll"
 opt -passes='internalize,globaldce,default<O2>' -internalize-public-api-list=__wrap_work_kernel_execute "$p/kernels.ll" -o "$p/kernels.bc"
@@ -75,8 +76,9 @@ for file in tower-compiler-*.o tower-shared-*.o tower-backend-*.o; do
 done
 clang --sysroot="$sysroot" -fuse-ld=lld \
     -Wl,--wrap=frontend_compile_sources,--wrap=work_kernel_execute,--wrap=backend_emit,--wrap=syntax_next \
+    -Wl,--wrap=LLVMBuildCall2,--wrap=LLVMTargetMachineEmitToMemoryBuffer \
     -Wl,--export-dynamic-symbol=work_thread_entry,--export-dynamic-symbol=backend_register_targets,--export-dynamic-symbol=backend_thread_entry \
-    -Wl,-Map,"$p/link.map" "$p/entry.o" "$p/graph.o" "$p/kernels.o" "$p/literal_hook.o" "$p/semantics.o" "$p/parser.o" "$p/driver.o" "$p/native.o" "$p/frame.o" \
+    -Wl,-Map,"$p/link.map" "$p/entry.o" "$p/object_trace.o" "$p/graph.o" "$p/kernels.o" "$p/literal_hook.o" "$p/semantics.o" "$p/parser.o" "$p/driver.o" "$p/native.o" "$p/frame.o" \
     "${objects[@]}" backend_registry_runtime.o runtime-legacy-storage.o host.a "$llvm/lib/libLLVM.so.19.1" \
     -ldl -Wl,-rpath,"$llvm/lib" -o "$p/compiler-source-session"
 ln -s "${TOWER_RESOURCE_ROOT:-$b/package/share}" "$p/share"

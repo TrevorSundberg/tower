@@ -164,6 +164,43 @@ fn check_literal_sites(root: u8*): void {
     assert(!valid && number == 1844674407370955161, "Magnitude overflow preserves its valid prefix");
 }
 
+// Start the same Linux target setup used to compile the Wasm presentation
+// object. Report the first foreign dependency reached before any LLVM object
+// can be produced; the native CLI object is independently exercised by object.sh.
+fn observe_target_foreign(machine: IMState*, binding: void*, task: IMTask*, args: u64*, count: usize): u64 {
+    var result = graph_foreign(machine, binding, task, args, count);
+    if machine.failed {
+        var name = &sem_get(binding).name;
+        puts(name.data);
+        assert(name.length == 5 && memcmp(name.data, "dlsym", 5) == 0, "Unexpected target setup boundary");
+    }
+    return result;
+}
+
+fn check_target_open(root: u8*): void {
+    var path: ByteBuffer = default;
+    defer bytes_dispose(&path);
+    assert(driver_request_path(&path, "", root, "tests/compiler_source_repair/target_open.tower"));
+    var handle = source_opcode_open(root, path.data, false);
+    defer source_opcode_close(handle);
+    var session = &bits(SourceOpcodeOwner*, handle).session;
+    assert(execution_session_graph_begin(session, 1, 1, init(SourceSnapshot){data: "", size: 0}));
+    session.graph_temporal.observer.foreign = observe_target_foreign;
+    while !session.machine.done && !session.machine.failed { execution_session_graph_step(session, 1024); }
+    if session.machine.failed {
+        assert(execution_text(&session.error, "Temporal Graph supports only platform_read and platform_write external effects")
+            && session.graph_temporal.candidate.history.rows.length > 0, "Unexpected checked target setup failure");
+        puts(session.error.data);
+        printf("target_open_rows=%zu error_offset=%zu\n", session.graph_temporal.candidate.history.rows.length,
+            session.machine.error_offset, 0, 0, 0, 0);
+        assert(!graph_accept(session.graph_temporal) && execution_session_graph_cancel(session)
+            && session.graph_temporal.accepted == null, "Refused target setup cannot supply an object history");
+    } else {
+        assert(graph_accept(session.graph_temporal) && session.graph_temporal.accepted.checkpoints.length == 0);
+        puts("Checked target setup completed");
+    }
+}
+
 export fn main(argc: i32, argv: u8**): i32 {
     if argc != 2 { return 2; }
     var root = argv[1];
@@ -173,5 +210,6 @@ export fn main(argc: i32, argv: u8**): i32 {
         "2;", *"4", 0, 12, false);
     check_coordinates(root);
     check_literal_sites(root);
+    check_target_open(root);
     return 0;
 }

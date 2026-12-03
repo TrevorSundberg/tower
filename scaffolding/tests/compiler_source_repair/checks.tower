@@ -130,7 +130,78 @@ fn check_literals(path: u8*): i32 {
     return revision == saves && !pending ? 0 : 1;
 }
 
+// Observe the actual Wasm presentation unit. The compiler runs its native
+// backend on every save. The selected foreign call and each emitted object
+// are independent observations outside the checked integer site.
+fn check_object_coverage(path: u8*, outputs: u8**, count: usize): i32 {
+    var trace: ByteBuffer = default;
+    defer bytes_dispose(&trace);
+    if !driver_read_file(path, &trace) || !bytes_push(&trace, 0) { return 1; }
+    var revision: usize = 0;
+    var scans: usize = 0;
+    var literals: usize = 0;
+    var sites: usize = 0;
+    var calls: usize = 0;
+    var constants: usize = 0;
+    var emits: usize = 0;
+    var offset: usize = 0;
+    var at = trace.data;
+    while *at != 0 {
+        var next = strchr(at, 10);
+        if next == null || revision > count { return 1; }
+        *next = 0;
+        if strstr(at, "source_check revision=") == at {
+            if scans >= 2 || field(at, "revision=") != revision+1 { return 1; }
+            var dirty = scans == 1 && revision >= 2;
+            if (field(at, "input_changes=") != 0) != dirty || (field(at, "dispatched=") != 0) != dirty
+                || (scans == 1 && field(at, "value=") != 1) { return 1; }
+            scans++;
+        }
+        if strstr(at, "literal_check revision=") == at {
+            if field(at, "revision=") != revision+1 || field(at, "magnitude=") != 1
+                || field(at, "input_changes=") != 0 || field(at, "dispatched=") != 0 { return 1; }
+            literals++;
+        }
+        if strstr(at, "literal file=") == at {
+            if strstr(at, "/host/llvm_worker_shader.tower offset=") == null
+                || field(at, "length=") != 1 || field(at, "valid=") != 1 { return 1; }
+            if revision == 0 { offset = field(at, "offset="); }
+            if field(at, "offset=") != offset { return 1; }
+            sites++;
+        }
+        if strstr(at, "llvm_call caller=llvm_worker_emit_shader callee=tower.fn.emit_bound_word_shader ") == at {
+            if field(at, "arguments=") != 10 { return 1; }
+            calls++;
+        }
+        if strstr(at, "llvm_constant callee=tower.fn.emit_bound_word_shader argument=4 ") == at {
+            if field(at, "width=") != 32 || field(at, "bits=") != (revision == 3 ? 0 : 1) { return 1; }
+            constants++;
+        }
+        if strstr(at, "llvm_emit ") == at {
+            if revision >= count || strstr(at, "target=wasm32-unknown-unknown ") == null
+                || field(at, "type=") != 1 || field(at, "status=") != 0 { return 1; }
+            var object: ByteBuffer = default;
+            defer bytes_dispose(&object);
+            if !driver_read_file(outputs[revision], &object) || object.length < 8
+                || field(at, "bytes=") != object.length { return 1; }
+            emits++;
+        }
+        if strstr(at, "revision=") == at && field(at, "file=") == 1 {
+            var reached: usize = revision == 4 ? 0 : 1;
+            if revision >= count || field(at, "revision=") != revision || field(at, "status=") != 0
+                || scans != 2 || literals != 1 || sites != 1 || calls != reached || constants != reached || emits != 1 {
+                puts("Unexpected presentation-unit emission receipt"); return 1;
+            }
+            scans = 0; literals = 0; sites = 0; calls = 0; constants = 0; emits = 0;
+            revision++;
+        }
+        at = next+1;
+    }
+    return revision == count ? 0 : 1;
+}
+
 export fn main(argc: i32, argv: u8**): i32 {
+    if argc == 10 && strcmp(argv[1], "object-coverage") == 0 { return check_object_coverage(argv[2], argv+3, convert(usize, argc-3)); }
     if argc == 4 && strcmp(argv[1], "location") == 0 { return check_locations(argv[2], argv[3]); }
     if argc != 3 { return 2; }
     if strcmp(argv[1], "literals") == 0 { return check_literals(argv[2]); }

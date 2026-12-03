@@ -1,0 +1,8 @@
+import tower;
+import ..backend.target;
+import ..backend.target_once_linux;
+import ..backend.context;
+
+var target = backend_open("wasm32-unknown-unknown");
+if target == null || backend_failed(target) { trap("Cannot open Wasm object target", 0); }
+backend_close(target);

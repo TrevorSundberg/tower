@@ -1,0 +1,57 @@
+import tower;
+
+// Linux experimental link. The function name limits logging only. The real
+// foreign call always receives the original module, builder and arguments.
+extern fn __real_LLVMBuildCall2(builder: void*, type: void*, callee: void*, args: void**, count: u32, name: u8*): void*;
+extern fn __real_LLVMTargetMachineEmitToMemoryBuffer(machine: void*, module: void*, output: u32, message: u8**, buffer: void**): i32;
+extern fn LLVMGetInsertBlock(builder: void*): void*;
+extern fn LLVMGetBasicBlockParent(block: void*): void*;
+extern fn LLVMGetValueName2(value: void*, length: usize*): u8*;
+extern fn LLVMIsAConstantInt(value: void*): void*;
+extern fn LLVMTypeOf(value: void*): void*;
+extern fn LLVMGetIntTypeWidth(type: void*): u32;
+extern fn LLVMConstIntGetZExtValue(value: void*): u64;
+extern fn LLVMGetTarget(module: void*): u8*;
+extern fn LLVMGetBufferSize(buffer: void*): usize;
+extern fn memcmp(a: u8*, b: u8*, size: usize): i32;
+extern fn printf(format: u8*, a: usize, b: usize, c: usize, d: usize, e: usize): i32;
+
+extern fn session_ir_caller(length: usize*): u8*;
+
+export fn __wrap_LLVMBuildCall2(builder: void*, type: void*, callee: void*, args: void**, count: u32, name: u8*): void* {
+    var instruction = __real_LLVMBuildCall2(builder, type, callee, args, count, name);
+    var caller_length: usize;
+    var caller_name = session_ir_caller(&caller_length);
+    if caller_name == null { return instruction; }
+    var block = LLVMGetInsertBlock(builder);
+    if block == null { return instruction; }
+    var length: usize;
+    var spelling = LLVMGetValueName2(LLVMGetBasicBlockParent(block), &length);
+    if length != caller_length || memcmp(spelling, caller_name, length) != 0 { return instruction; }
+    var called = LLVMGetValueName2(callee, &length) ?? "";
+    // printf's string precision is a C int.
+    if length > 2147483647 { length = 2147483647; }
+    printf("llvm_call caller=%s callee=%.*s arguments=%zu\n", bits(usize, caller_name), length, bits(usize, called), convert(usize, count), 0);
+    for (var i: u32 = 0; i < count; i++) {
+        if LLVMIsAConstantInt(args[i]) != null {
+            var width = LLVMGetIntTypeWidth(LLVMTypeOf(args[i]));
+            if width <= 64 {
+                printf("llvm_constant callee=%.*s argument=%zu width=%zu bits=%zu\n",
+                    length, bits(usize, called), convert(usize, i), convert(usize, width), convert(usize, LLVMConstIntGetZExtValue(args[i])));
+            }
+        }
+    }
+    return instruction;
+}
+
+export fn __wrap_LLVMTargetMachineEmitToMemoryBuffer(machine: void*, module: void*, output: u32, message: u8**, buffer: void**): i32 {
+    var result = __real_LLVMTargetMachineEmitToMemoryBuffer(machine, module, output, message, buffer);
+    var caller_length: usize;
+    if session_ir_caller(&caller_length) != null {
+        var size: usize = 0;
+        if result == 0 { size = LLVMGetBufferSize(*buffer); }
+        printf("llvm_emit target=%s type=%zu status=%zu bytes=%zu\n", bits(usize, LLVMGetTarget(module)),
+            convert(usize, output), convert(usize, result), size, 0);
+    }
+    return result;
+}
