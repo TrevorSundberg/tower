@@ -1,0 +1,50 @@
+import tower;
+import library.graphics.compute_parameters;
+
+var SlotCount: u32 = 16;
+var EmittersPerSlot: u32 = 2;
+
+struct Command {
+    index_count: u32; instance_count: u32; first_index: u32; base_vertex: u32;
+    first_instance: u32; enabled: u32; reserved: u32[2];
+}
+struct Slot { emitters: Command[EmittersPerSlot]; reserved: u32[24]; }
+struct Dispatch { x: u32; y: u32; z: u32; }
+struct CommandBuffer {
+    slots: Slot[SlotCount];
+    active: Command[SlotCount * EmittersPerSlot];
+    count: u32;
+    dispatch: Dispatch[3];
+}
+
+[init(WordStoragePair){first_group: 0, first_binding: 1, second_group: 1, second_binding: 2}]
+export fn finalize_particle_commands(control: u32*, commands: CommandBuffer*): void {
+    var pass: u32 = 0;
+    while pass < 3 {
+        var list: u32 = pass == 0 ? 31 : (pass == 1 ? 0 : 29);
+        commands.dispatch[pass].x = 1024;
+        commands.dispatch[pass].y = 1;
+        commands.dispatch[pass].z = control[6 + list * 3] / 24;
+        pass++;
+    }
+    var count: u32 = 0;
+    var slot: u32 = 0;
+    while slot < SlotCount {
+        var emitter: u32 = 0;
+        while emitter < EmittersPerSlot {
+            var source = &commands.slots[slot].emitters[emitter];
+            if source.enabled != 0 {
+                var dest = &commands.active[count];
+                dest.index_count = source.index_count;
+                dest.instance_count = source.instance_count;
+                dest.first_index = source.first_index;
+                dest.base_vertex = source.base_vertex;
+                dest.first_instance = (slot * 2 + emitter) * 65536;
+                count++;
+            }
+            emitter++;
+        }
+        slot++;
+    }
+    commands.count = count;
+}

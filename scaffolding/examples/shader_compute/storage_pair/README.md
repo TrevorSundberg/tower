@@ -101,7 +101,9 @@ For the pinned compiler and fixture, run `(cd "$kit/replay" && sha256sum -c "$pu
 Build the current driver from the repository root. The package check covers
 the word-pointer source, cross-group binding reuse, swapped parameters,
 the 1025 edit, one and four jobs, and rejection with the last output intact.
-It checks both target modules and their manifests against `receipt.sha256`.
+The [Tower record fixture](record.tower) exercises nested record and array offsets
+and reproduces the published structured particle shader on both targets.
+The check compares each module and manifest against `receipt.sha256`.
 To include the original structured entry, append the absolute path to the
 annotated `structured.tower` from the worker receipt.
 

@@ -7,7 +7,6 @@ s=$(realpath "$d/../../..")
 # The offline form takes an optional, already annotated and checksummed source.
 packages=false
 structured=
-shaders=(paired edited reused)
 if [[ ${1:-} == --packages ]]; then
     packages=true
     out=${2:?usage: check.sh --packages NEW_OUTPUT_DIR [STRUCTURED_SOURCE]}
@@ -49,9 +48,10 @@ elif [[ -n $structured ]]; then
 fi
 if [[ -f structured.tower ]]; then
     grep '  structured.tower$' "$d/receipt.sha256" | sha256sum -c
-    shaders+=(structured)
+    record_source=structured.tower
 else
-    echo "Checking published word-pointer sources. Structured source was not supplied."
+    record_source="$d/record.tower"
+    echo "Checking the Tower record fixture against the published Draw shader and manifest hashes."
 fi
 sed 's/= 1024;/= 1025;/' paired.tower >edited.tower
 sed 's/second_binding: 2/second_binding: 1/' paired.tower >reused.tower
@@ -63,9 +63,10 @@ echo '}' >>bad.tower
 sed 's/, commands: u32\*//; /var pass: u32/,$d' paired.tower >arity.tower
 echo '}' >>arity.tower
 for ext in wgsl spv; do
-    for shader in "${shaders[@]}"; do
+    for shader in paired edited reused; do
         emit "$ext" "$shader.tower" "$shader" 0:1 "$entry" 1
     done
+    emit "$ext" "$record_source" structured 0:1 "$entry" 1
     emit "$ext" swapped.tower swapped 1:2 pack 1
     emit "$ext" paired.tower wide 0:1 "$entry" 4
     cmp "paired.$ext" "wide.$ext"
@@ -78,7 +79,7 @@ done
 for module in *.spv; do "$SDK/bin/spirv-val" --target-env vulkan1.1 "$module"; done
 
 if "$packages"; then
-    for shader in "${shaders[@]}" swapped wide; do
+    for shader in paired structured edited reused swapped wide; do
         for ext in spv wgsl spv.manifest wgsl.manifest; do
             awk -v file="$shader.$ext" '$2 == file' "$d/receipt.sha256" | sha256sum -c
         done
