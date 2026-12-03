@@ -201101,6 +201101,65 @@ The public game still serves the stock TAA shaders. Rendering downloaded
 checked their SHA-256 digests, `212082d6ea050c40970c0b118962a0b8d823d1614e97b9f5841e5302b68125a8`
 and `9b82406fd80dd11e9d81b9b47a99444973dfb0b0f85ee4a26df5a0cb5014df7f`.
 
+### Temporal history reprojection and acceptance
+
+Draw reported its history-alpha compute reduction at `e8ce47e0a9ccb62cc94d1374889b03b829a617e6`
+(receipt `a36f4018-fff7-4b69-b51a-db9dddc5945b`). Rendering queued
+`d7442bb8-d0c6-40a6-8040-2de6ca859bfe` for a common authored 8×8 entry,
+a compiler/resources pin and both target invocations. The four-image depth
+assignment `8fd6198f` tracks the inputs for effective depth, and `06b8778a` covers the
+jittered neighborhood. Draw owns its compact layout, scene comparison and
+the subsequent five-tap history RGB work.
+
+Rendering fetched the ordinary shipping WGSL, SHA-256
+`212082d6ea050c40970c0b118962a0b8d823d1614e97b9f5841e5302b68125a8`.
+It loads motion from the selected pixel at group 1 binding 132, subtracts
+motion from current pixel-center UV, and samples prior RGBA16F history at
+explicit LOD zero using group 1 bindings 196 and 803. The sample executes
+before the bounds decision. Its alpha and previous VP clip W feed the test.
+The opposite history output is group 1 binding 4. Camera, temporal and
+environment inputs are group 0 bindings 30, 14 and 5. Draw reports native
+set 1 bindings 1, 3 (combined sampler) and 4 with camera push constants and
+a 176-byte temporal block. Its compact offsets for temporal and environment
+are 2062368 and 2018320 in binding 953. [Stock shader](https://kinmenkill.com/game/shaders/taa.comp.wgsl)
+
+At Tower `9d651379`, the Linux bootstrap (`fd5d62e6`) reproduced the
+public `temporal_halo/scene_planes/select.tower` control (SPIR-V
+`631c91a0`, WGSL `4718fab1`). In `scene_planes/neighborhood.tower`,
+import `library.graphics.sampled_image` and insert `sampler: FilteringSampler*`
+before `destination`. Both writers rejected the new signature at 19:1 with
+`second_image_binding requires two sampled workgroup image parameters`.
+For the independent predicate probe, copy `tile.texels[lane]` into a local
+`picked: f32_4` and pass its address to the final store. This control emits
+on both targets. Adding `if picked.r == picked.a { picked.r = 0.5; }`
+before the store makes both writers refuse at 18:1 with
+`expected an ordered comparison of u32 operands`. Use the two commands in
+[build.sh](../scaffolding/examples/shader_compute/temporal_halo/build.sh)
+independently. Each refusal returned 1 and preserved the previous module
+and manifest. The two Vulkan control modules passed `spirv-val --target-env vulkan1.1`.
+Both edited sources passed host lowering on the same bootstrap with
+`--library --target x86_64-pc-linux-gnu --emit llvm-optimized`.
+
+The [host predicate and tests](../scaffolding/examples/shader_compute/temporal_halo/history/acceptance_test.tower)
+take the already sampled alpha, previous UV, motion in pixels, current
+linear depth and expected clip W. The test file's SHA-256 is
+`455901b49ca0031b3021bc804328a27787fbeb3a0b129593c2f9454225977367`.
+Run the host checks from the repository root.
+
+```sh
+bootstrap/linux-x64/towerc --test scaffolding/examples/shader_compute/temporal_halo/history/acceptance_test.tower \
+  --foundation scaffolding/foundation.tower --jobs 1 --test-details
+```
+
+The two tests passed. Draw's sky, UV-outside, depth-accepted, depth-rejected
+and subpixel captures returned 1, 0, 1, 0 and 1. Changing either strict
+threshold to inclusive failed its boundary check. Draw reports 11,854
+matching UV words on RTX 4060 Ti 595.91.07 and a host replay with 3,656
+accepted and 2,271 bypassed lanes using device-sampled alpha. Physical
+execution of the full Tower candidate, including filtered alpha from a
+nonconstant image and a matrix that distinguishes clip W from Z, remains
+open on both backends.
+
 ### Active-effect temporal surface depth
 
 Draw receipt `010c2aff-dc23-45c3-8ae4-59ee26b1ed99`, revision `45c2e0f1cbedd3ce3d8d933781cc2850f6927341`, identifies a four-image workgroup compute requirement. Rendering rehashed the ordinary TAA WGSL (`212082d6ea050c40970c0b118962a0b8d823d1614e97b9f5841e5302b68125a8`). Both halo and center use an integer optics load and a normalized filtered front-alpha sample. Each preserves raw depth at the strict quarter threshold. The [resource table and minimal edit](../scaffolding/examples/shader_compute/temporal_halo/scene_planes/README.md#active-effect-surface-depth) give the coordinates and bindings.

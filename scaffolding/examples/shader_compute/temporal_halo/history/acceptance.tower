@@ -1,0 +1,17 @@
+import tower;
+import library.float_vectors;
+
+// previous_alpha is the LOD-zero filtered history sample. expected_w is
+// the previous projection's clip W for the reconstructed world position.
+fn accepts_history(uv: f32_2, motion_pixels: f32, current_depth: f32,
+    previous_alpha: f32, expected_w: f32): bool {
+    if !(uv.x >= 0.0 && uv.y >= 0.0 && uv.x <= 1.0 && uv.y <= 1.0) { return false; }
+    if motion_pixels < 0.5 || (current_depth == 0.0 && previous_alpha == 0.0) { return true; }
+    if !(current_depth > 0.0 && previous_alpha > 0.0) { return false; }
+
+    var delta = previous_alpha - expected_w;
+    var distance = delta < 0.0 ? -delta : delta;
+    var relative = expected_w * 0.025;
+    var tolerance = relative > 0.25 ? relative : 0.25;
+    return distance < tolerance;
+}

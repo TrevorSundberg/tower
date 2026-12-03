@@ -1,0 +1,31 @@
+import tower;
+import library.testing;
+import library.float_vectors;
+import acceptance;
+
+// Six captured f32 words per case from Draw e8ce47e0, before any host conversion.
+fn captured(u: u32, v: u32, motion: u32, depth: u32, alpha: u32, clip_w: u32): bool {
+    var uv: f32_2 = {x: bits(f32, u), y: bits(f32, v)};
+    return accepts_history(uv, bits(f32, motion), bits(f32, depth), bits(f32, alpha), bits(f32, clip_w));
+}
+
+test() {
+    assert(captured(1011571098, 1003558320, 1080166391, 0, 0, 1066082048), "sky");
+    assert(!captured(1065126784, 3122549372, 1078938009, 0, 0, 1066082048), "outside previous UV");
+    assert(captured(1031636582, 1064591281, 1100933768, 1107006849, 1107558400, 1107519344), "depth accepted");
+    assert(!captured(1032137114, 1064591281, 1100933768, 1108888803, 1107984384, 1109273432), "depth rejected");
+    assert(captured(1013342823, 1065026957, 973146746, 1108289525, 1108901888, 1108289528), "subpixel motion");
+}
+
+test() {
+    var corner: f32_2 = {x: 0.0, y: 1.0};
+    assert(accepts_history(corner, 0.499, 0.0, 1.0, 4.0), "subpixel accepts at the UV edges");
+    assert(!accepts_history(corner, 0.5, 0.0, 1.0, 4.0), "half a pixel requires a depth check");
+    corner = {x: 1.0, y: 0.0};
+    assert(accepts_history(corner, 0.5, 0.0, 0.0, 4.0), "two zero depths at opposite edges");
+    assert(!accepts_history(corner, 0.5, 1.0, 0.0, 0.1), "zero old alpha rejects even inside the tolerance");
+    assert(accepts_history(corner, 0.5, 1.0, 0.8, 1.0), "difference inside the minimum tolerance");
+    assert(!accepts_history(corner, 0.5, 1.0, 0.75, 1.0), "exact minimum tolerance rejects");
+    assert(accepts_history(corner, 0.5, 1.0, 40.5, 40.0), "relative tolerance above the minimum");
+    assert(!accepts_history(corner, 0.5, 1.0, 41.0, 40.0), "exact relative tolerance rejects");
+}
