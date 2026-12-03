@@ -194363,6 +194363,97 @@ by two, and global array initialization as typed pointer copies and stores.
 The retained compact WGSL at `5945314b` returns the graded color when bit 16
 is set. When clear, the HUD uses the low 16 bits as FPS.
 
+#### Host 4 SDK and pixel replay
+
+The source publisher verified Tower main `d2741e036e739b39b6ddfa65431106bd097fcae8`
+for assignment `3f131cca-f060-5a72-8269-57f4fe2efe95`. A clean Linux build
+at `59e69a6208e3a0dc3ae7145e56699f848196dbc0` used the checked-in bootstrap
+and Debian LLVM 19.1.7 with five build lanes. A subsequent main edit changed
+the Playground's packaged timing data. The compiler, bootstrap, libraries and
+build recipe compared identical at the pushed source revision. The assigned
+publisher rechecked the combined tree before the fast-forward push.
+
+The [Linux x86-64 SDK](../distributions/tower-presentation-hud-d2741e03-linux-x64.tar.gz)
+has SHA-256 `53304c583403177a15ac88aa4a16f9ae909716ce5733857a0f5b6bf8972a50bb`.
+The executable is `a87786f53b914a700a55db5acda8b56e3c5f2ecf086629e7a009cd705e72cb04`.
+After extraction, `bash check.sh "$PWD/results"` verified all 149 hashes.
+Both writers accepted 19 camera probes and rejected six. The denials include
+a zero remainder divisor, an unrestricted runtime divisor, a helper returning
+zero on one edge, a runtime uniform index and two unbounded table reads.
+The branch-local index proof expired at its merge. An invalid uniform edit
+preserved the last valid module and manifest for both targets.
+The original camera, vertex and ALLOCATE stages retained their qualified bytes.
+Recompiling the HUD's emitted Foundation with four jobs reproduced the modules
+and manifests from the one-job authored entry. All ten shader-package tests
+passed. [Build, device and replay commands](../scaffolding/examples/shader_package/history_lut/README.md#editable-fps-glyph-fragment)
+
+| Checked fixture or product | SHA-256 |
+| --- | --- |
+| hud_present.tower | `5b75c200ac0b98bcc721608ae08ad9243b1123137bae20a9ad665bd6ca4352f2` |
+| camera_frame.tower | `7aeba5bbf648e554cc60f48fda1652325016c72350ba53a1c5ddb4c6b5a04af7` |
+| logc.tower | `e2ceb7d1101a6a0d27d75398ff8fd25ab0d45336d21b36b29e55c6ca6028e292` |
+| HUD Vulkan 1.1 SPIR-V | `c302136a59aafdbeda07bccf838d410a21964b7991133ba6d84c12d75d4bda7c` |
+| HUD direct WebGPU WGSL | `3618d671c64e63c654cffaee96fc3dff1a8ef9fc70048aa3f409399356051015` |
+
+The implementation follows checked declarations and runtime values. The table
+reader verifies top-level pointer provenance and the ordered literal stores.
+SSA bounds establish a nonzero divisor or a valid subscript. A helper's
+two positive return values bound the runtime decimal place. Each open color
+branch joins its changed f32 lanes. The original raw branch runs before
+LogC, sampling and glyph lookup. The original 128-byte frame and the
+0:30, 1:4, 0:298 and 0:806 bindings passed reflection again.
+
+Native Vulkan selected the discrete NVIDIA GeForce RTX 3070 (10de:2484),
+driver 615.71.09, graphics queue family/index 0/0. Fences signaled with
+coherent mapped readback. Chromium 159.0.8154.6 selected the non-fallback
+NVIDIA Ampere adapter 0x2484 through Vulkan, driver 615.71.09. Every
+submitted row completed and mapped. Each backend returned 440 attachments
+covering 1,320 RGBA pixels across eleven frame words, two histories, two
+filters, two formats and five modules. The native and browser bytes matched
+throughout. Raw and alpha matched the Tower CPU oracle exactly. Graded RGB
+used the camera suite's float tolerance (zero for nearest, 1/2048 for linear)
+and one sRGB code. Editing 31695 to 31694 changed only x=2 at steps
+1, 6, 8, 9 and 10. Both raw bits bypassed the HUD, and bit 16 hid it on
+the graded path. Restoring the source reproduced both modules and manifests.
+Adding 32 to the shift count reproduced all stock readback bytes.
+
+Host 4 used the i7-11700KF, 16 logical CPUs and a 7.68-CPU cgroup quota.
+Under both host timing locks, the next vmstat interval reported 99% idle
+before each camera arm. Each target/job count used one warmup and three
+sequential CLI samples. With frozen 666bbf95 source inputs and only the
+emitter changed, median wall seconds for camera WGSL/SPIR-V were 0.32/0.33
+at one job and 0.35/0.36 at four jobs, before and after. Median user+system
+seconds were 0.32/0.32 in both one-job arms and 0.35/0.36 before versus
+0.35/0.37 after at four. Peak RSS was 78,428/78,440 KiB before and
+78,468/78,508 after at one job, 85,000/84,124 before and 84,856/84,288
+after at four. On the reconciled SDK the complete HUD took median 0.33/0.34
+seconds wall (0.33/0.33 CPU, peak 79,276/78,864 KiB) at one job and
+0.36/0.37 seconds wall (0.36/0.38 CPU, peak 84,972/85,104 KiB) at four.
+The packet measures process memory and compiler time. GPU execution timing
+and allocation-site counts were outside this measurement.
+
+The ordinary CLI with LLVM ASan, TSan and bounds-checking instrumentation
+in the driver and host/worker units reproduced both HUD modules at one and
+four jobs. The link maps identify the runtime allocator and worker transport.
+TSan encountered ten startup failures when the container denied its ASLR
+personality request; all four runs completed on retry. The initial evidence
+check looked only for aligned TSan reads; instrumented LLVM IR for the changed range
+function shows unaligned reads. LLVM bounds checking supplied partial
+undefined-behavior coverage. Other units, system LLVM and full source-level
+UBSan remain outside these passes. Initial CLI link setup needed system
+LLVM dependencies on the linker's search path. Device setup needed the
+Debian WSI libraries to load the NVIDIA ICD.
+
+The [replay evidence](../distributions/tower-presentation-hud-d2741e03-evidence.tar.gz)
+has SHA-256 `bfcc7536970e351ab7a0edf8747a507d48c7fb774df6bf5049367787d3a1a837`.
+Extraction verified all 502 checksums. With Bash pipefail enabled,
+`(cd site && node compare_hud.mjs ../proof/webgpu.json) | cmp - proof/pixels-final.json`
+replayed the comparison. Draw's private entry and imported overlay at
+`86e74259` still need a run against this SDK. Draw owns the full-island
+comparison. At SDK packaging the live site reported `24a3dd979b82331b3aeaf78072abc56fb02a0c9b`
+and archive `8c40f1a8e8ede02d068b4b7498e198a8bb3f62049476674325346c60289cae05`.
+The Jenkins API returned HTTP 401 to this worker.
+
 ## Local deployment verifier with concurrent desktop and Pixel 7 profiles
 
 Assignment `b734c18d-9863-5d86-9be2-ffdb8a85dcb3` from the Tower distributed
