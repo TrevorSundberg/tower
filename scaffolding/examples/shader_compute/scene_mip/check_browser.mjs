@@ -20,12 +20,15 @@ const browser = await chromium.launch({executablePath:process.env.CHROMIUM,args:
 
 async function check(variant, compare = false) {
   const page = await browser.newPage();
-  const install = join(out,'install',variant);
+  const alternate = variant === 'extent';
+  const levels = alternate ? [[8,19,5],[4,9,5]] : [[13,11,5],[6,5,5]];
+  const input = alternate ? join(out,'extent') : pin;
+  const install = join(out,'install',alternate ? 'stock' : variant);
   const inventory = [...hostFiles,'scene_mip.wasm'];
   assert.deepEqual((await readdir(install)).sort(),inventory.sort());
   const files = Object.fromEntries(inventory.map(name => [name,join(install,name)]));
   Object.assign(files,{
-    'device.mjs':here('device.mjs'), 'initial.bin':join(pin,'initial.bin'), 'upload.bin':join(pin,'upload.bin'),
+    'device.mjs':here('device.mjs'), 'initial.bin':join(input,'initial.bin'), 'upload.bin':join(input,'upload.bin'),
   });
   if (compare) {
     for (const name of inventory) files['baseline/'+name] = join(out,'prior/install/stock',name);
@@ -45,7 +48,7 @@ async function check(variant, compare = false) {
     return route.fulfill({path:files[name],contentType});
   });
   await page.goto('http://localhost');
-  const adapter = await page.evaluate(async compare => (await import('./device.mjs')).setup(compare),compare);
+  const adapter = await page.evaluate(async args => (await import('./device.mjs')).setup(...args),[compare,levels]);
   let moduleIndex = 0;
   async function open(legacy, observed) {
     const start = requests.length;
@@ -55,7 +58,7 @@ async function check(variant, compare = false) {
     if (observed) {
       assert.equal(viewCount,5);
       const expected = [variant === 'depth' ? join(out,'depth.wgsl') : join(pin,'scene.wgsl'),
-        join(pin,variant === 'eighth' ? 'eighth.wgsl' : 'stock.wgsl')];
+        variant === 'group' ? join(out,'group.wgsl') : join(pin,variant === 'eighth' ? 'eighth.wgsl' : 'stock.wgsl')];
       const modules = [];
       assert.equal(shaders.length,moduleIndex+2);
       for (const [i,file] of expected.entries()) {
@@ -70,21 +73,21 @@ async function check(variant, compare = false) {
   }
 
   async function checkBuffers(bytes,expected,control,legacy,save) {
-    const {name,discard} = expected, omitted = control === 'omitted', swapped = control === 'swapped';
+    const {name,discard} = expected, omitted = name === 'omitted', swapped = control === 'swapped';
     const buffers = [];
     for (const [i,ref] of expected.buffers.entries()) {
       const data = Buffer.from(bytes[i]);
-      const priorPhysical = await readFile(join(reference,ref.file));
-      const size = i ? [6,5] : [13,11];
+      const size = levels[i];
       const cpuFile = swapped ? join(out,i ? 'swap-quarter.bin' : 'swap.bin') :
-        join(pin,i ? (discard ? 'upload' : name)+'.bin' : (discard || omitted ? 'initial.bin' : 'expected.bin'));
+        join(input,i ? (discard ? 'upload' : name)+'.bin' : (discard || omitted ? 'initial.bin' : 'expected.bin'));
       const cpu = await readFile(cpuFile);
-      const wanted = Buffer.alloc(priorPhysical.length,0xa5);
+      const wanted = Buffer.alloc(256+256*size[1]*size[2]+32,0xa5);
       const stride = size[0]*16;
-      for (let row=0; row<size[1]*5; row++)
+      assert.equal(cpu.length,stride*size[1]*size[2]);
+      for (let row=0; row<size[1]*size[2]; row++)
         cpu.copy(wanted,256+row*256,row*stride,(row+1)*stride);
       assert.deepEqual(data,wanted,variant+' '+control+' CPU level '+i);
-      if (!swapped) assert.deepEqual(data,priorPhysical,variant+' '+control+' prior device level '+i);
+      if (!swapped && !alternate) assert.deepEqual(data,await readFile(join(reference,ref.file)),variant+' '+control+' prior device level '+i);
       if (save) {
         const file = [label,legacy?'js':'tower',control,i].join('-')+'.mapped';
         await writeFile(join(evidence,file),data);
@@ -96,7 +99,7 @@ async function check(variant, compare = false) {
 
   async function replay(control, legacy, traced) {
     const omitted = control === 'omitted', discard = control === 'discard';
-    const name = omitted ? 'omitted' : variant === 'eighth' ? 'eighth' : 'quarter';
+    const name = omitted || variant === 'without_scene' ? 'omitted' : variant === 'eighth' ? 'eighth' : 'quarter';
     const expected = frozen.receipts.find(r => r.name===name && r.discard===discard);
     const swapped = control === 'swapped';
     const {bytes,calls,events,construction,...times} = await page.evaluate(
@@ -114,7 +117,12 @@ async function check(variant, compare = false) {
         if ('encoder' in event) event.encoder += encoder-oldEncoder;
         if (event.encoders) event.encoders = event.encoders.map(id => id+encoder-oldEncoder);
         if (event.op === 'dispatch') {
+          if (alternate) event.grid = event.index===1 ? [1,3,1] : [1,2,5];
           event.shader = moduleIndex+(event.index===0 ? 1 : 0);
+          if (variant==='group' && event.index===0) {
+            event.index = 2;
+            [event.bindings[0].binding,event.bindings[1].binding] = [13,9];
+          }
           if (swapped && event.index===1)
             [event.bindings[0].view.baseArrayLayer,event.bindings[1].view.baseArrayLayer] = [3,1];
           if (variant==='depth' && event.index===1) event.bindings[1].binding = 173;
@@ -218,9 +226,10 @@ const mode = ['--recorder-baseline','--recorder-release'].includes(process.argv[
 try {
   const runs = [];
   const stockOnly = mode || process.argv[3] === '--stock-only';
-  for (const variant of stockOnly ? ['stock'] : ['stock','eighth','depth','restored'])
+  const extentOnly = process.argv[3] === '--extent';
+  for (const variant of extentOnly ? ['extent'] : stockOnly ? ['stock'] : ['stock','eighth','depth','group','without_scene','restored'])
     runs.push(await check(variant));
-  if (!stockOnly) runs.push(await check('stock',true));
+  if (!stockOnly && !extentOnly) runs.push(await check('stock',true));
   await writeFile(join(evidence,'device.json'),JSON.stringify({chromium:browser.version(),runs},null,2)+'\n');
   console.log('Verified both installed compute stages and complete mappings on '+runs[0].adapter.description);
 } finally { await browser.close(); }

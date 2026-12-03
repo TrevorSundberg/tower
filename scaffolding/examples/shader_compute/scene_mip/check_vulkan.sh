@@ -12,7 +12,7 @@ printf '%s  %s\n' 6053146a4bcbd4312cf28d381101457068a49e2fb040ab36a23ad345f0d20f
 tar xf "$packet" -C "$out/reference"
 (cd "$out/reference" && sha256sum --strict --quiet -c SHA256SUMS)
 src=$out/source
-cp "$here/vulkan.tower" "$src/scene_mip/"
+cp "$here/"{vulkan,sequence}.tower "$src/scene_mip/"
 cp "$examples/array_mip/"{fixture,reduce,vulkan_level,vulkan_reduction}.tower "$src/array_mip/"
 cp "$examples/temporal_halo/"{halo_address,fixture}.tower "$src/temporal_halo/"
 cp "$examples/temporal_halo/working/"{math,working_color}.tower "$src/temporal_halo/working/"
@@ -30,12 +30,10 @@ for phase in quarter eighth omitted upload; do
 done
 cat "$input/initial.bin" "$out/upload.bin" > "$out/initial.bin"
 app=(make -C "$out/build" -f "$here/Makefile" "example=$src/scene_mip/" "sources=$sources" TARGET=x86_64-pc-linux-gnu)
-export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation VK_LAYER_VALIDATE_SYNC=1
-export VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT
 build() {
     "${app[@]}" --trace install-vulkan "DESTDIR=$out/$1-install"
     "${app[@]}" -q vulkan
-    for dep in "$src/temporal_halo/scene_planes/neighborhood.tower" "$src/array_mip/reduce.tower"; do
+    for dep in "$src/scene_mip/sequence.tower" "$src/temporal_halo/scene_planes/neighborhood.tower" "$src/array_mip/reduce.tower"; do
         grep -Fq "$dep" "$out/build/vulkan.d"
     done
     cp "$out/$1-install/bin/scene_mip" "$out/bin/$1"
@@ -47,13 +45,7 @@ run() (
     cp "$out/initial.bin" .
     unset SCENE_MIP_OMIT SCENE_MIP_DISCARD
     case $name in omitted) export SCENE_MIP_OMIT=1;; discard) export SCENE_MIP_DISCARD=1;; esac
-    strace -f -qq -e trace=%file -o files.trace "$out/bin/$binary" >device.log 2>&1
-    grep -F '(hardware)' device.log
-    grep -Fx 'submitted=1' device.log
-    grep -Fx 'fence=signaled' device.log
-    grep -Eq 'openat\(.*libVkLayer_khronos_validation\.so".* = [0-9]+' files.trace
-    if grep -Ei 'VUID-|SYNC-HAZARD|validation (warning|error)|failed to find layer' device.log ||
-        grep -Ei '\.(tower|spv|wgsl|manifest)"' files.trace; then exit 1; fi
+    bash "$here/check_submission.sh" "$out/bin/$binary"
     cat "$out/reference/physical/$reference-"{0,1}.mapped > expected.mapped
     cmp expected.mapped vulkan.bin
     sha256sum vulkan.bin
@@ -62,6 +54,12 @@ supplier=$src/array_mip/reduce.tower
 cmp "$supplier" "$input/quarter.tower"
 build quarter
 run quarter quarter quarter
+sed -i 's/if include_scene {/if !include_scene {/' "$src/scene_mip/sequence.tower"
+build without_scene
+run without_scene without_scene omitted
+cp "$here/sequence.tower" "$src/scene_mip/"
+build restored_sequence
+cmp "$out/bin/quarter" "$out/bin/restored_sequence"
 run quarter omitted omitted
 run quarter discard discard
 cp "$input/eighth.tower" "$supplier"

@@ -3,7 +3,6 @@
 import {openBorrowedGraphics} from './graphics-imports.mjs';
 import {openInstalledSceneMip} from './scene_mip.mjs';
 
-const levels = [[13,11,5], [6,5,5]];
 const prefix = 256, suffix = 32, pitch = 256;
 
 // Correlate native pipeline, bind group and view identities at dispatch.
@@ -57,7 +56,7 @@ function observe(device, texture) {
   return {shaders, events, construction, stop() { for (const restore of undo.reverse()) restore(); }};
 }
 
-export async function setup(compare) {
+export async function setup(compare, levels) {
   const adapter = await navigator.gpu.requestAdapter();
   if (!adapter || adapter.info.isFallbackAdapter !== false) throw Error('Physical WebGPU adapter required');
   const device = await adapter.requestDevice();

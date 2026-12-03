@@ -35,7 +35,7 @@ halo=$examples/temporal_halo
 scene=$halo/scene_planes
 mip=$examples/array_mip
 src=$out/src
-cp "$here/browser.tower" "$src/scene_mip/"
+cp "$here/"{browser,sequence}.tower "$src/scene_mip/"
 cp "$mip/"{reduce,browser,installed_level}.tower "$src/array_mip/"
 cp "$scene/"{scene_package,scene_record,neighborhood}.tower "$src/temporal_halo/scene_planes/"
 cp "$halo/"{halo_address,fixture}.tower "$src/temporal_halo/"
@@ -55,14 +55,25 @@ build stock
 cmp "$out/original.wasm" "$out/install/stock/scene_mip.wasm"
 scale=$src/array_mip/reduce.tower
 depth=$src/temporal_halo/scene_planes/neighborhood.tower
-for input in "$scale" "$depth"; do
+for input in "$src/scene_mip/sequence.tower" "$scale" "$depth"; do
     grep -Fq "$input" "$guest.d" || { echo "Missing supplier in $guest.d: $input" >&2; exit 1; }
 done
+# Only change the shared recording decision in the relocated application.
+sed -i 's/if include_scene {/if !include_scene {/' "$src/scene_mip/sequence.tower"
+build without_scene
+cp "$here/sequence.tower" "$src/scene_mip/"
+build restored_sequence
+cmp "$guest" "$out/original.wasm"
 sed -i 's/0\.25/0.125/' "$scale"
 build eighth
 cp "$mip/reduce.tower" "$scale"
 build reset
 cmp "$out/install/stock/scene_mip.wasm" "$out/install/reset/scene_mip.wasm"
+sed -i 's/image_binding(0, 740)/image_binding(2, 13)/;s/storage_image_binding(0, 21)/storage_image_binding(2, 9)/' "$scale"
+build group
+sed 's/@group(0) @binding(740)/@group(2) @binding(13)/;s/@group(0) @binding(21)/@group(2) @binding(9)/' \
+    "$pin/stock.wgsl" > "$out/group.wgsl"
+cp "$mip/reduce.tower" "$scale"
 sed -i 's/second_image_binding(1, 164)/second_image_binding(1, 173)/' "$depth"
 build depth
 scene_pin=$root/docs/evidence/scene_planes_reuse_eac39c53.tar.gz

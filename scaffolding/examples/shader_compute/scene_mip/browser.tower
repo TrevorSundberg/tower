@@ -1,4 +1,5 @@
 import tower;
+import sequence;
 import .temporal_halo.fixture as fixture;
 import .temporal_halo.scene_planes.scene_package as scene;
 import .temporal_halo.scene_planes.scene_record;
@@ -20,16 +21,34 @@ export fn select_scene_mip_views(texture: browser.BrowserTexture*, layers: u32):
     browser.webgpu_borrow_layer_view(texture, 1, 0, layers, true);
 }
 
+struct BrowserRecording {
+    device: browser.BrowserDevice*;
+    encoder: browser.BrowserEncoder*;
+    scene_pipeline: GpuComputePipeline*;
+    mip_pipeline: GpuComputePipeline*;
+    color: browser.BrowserView*;
+    depth: browser.BrowserView*;
+    output: browser.BrowserView*;
+    previous: browser.BrowserView*;
+    next: browser.BrowserView*;
+}
+
+fn record_scene_pass(r: BrowserRecording*, width: u32, height: u32): void {
+    var pass = browser.webgpu_encoder_compute(r.encoder);
+    record_scene(r.device, pass, r.scene_pipeline, r.color, r.depth, r.output, width, height);
+    browser.gpu_end_compute(pass);
+}
+
+fn record_mip_pass(r: BrowserRecording*, width: u32, height: u32, layers: u32): void {
+    var pass = browser.webgpu_encoder_compute(r.encoder);
+    record_selected_level(r.device, pass, r.mip_pipeline, r.previous, r.next, width, height, layers);
+    browser.gpu_end_compute(pass);
+}
+
 export fn record_scene_mip(device: browser.BrowserDevice*, encoder: browser.BrowserEncoder*,
     scene_pipeline: GpuComputePipeline*, mip_pipeline: GpuComputePipeline*, color: browser.BrowserView*,
     depth: browser.BrowserView*, output: browser.BrowserView*, previous: browser.BrowserView*,
     next: browser.BrowserView*, width: u32, height: u32, layers: u32): void {
-    var scene_pass = browser.webgpu_encoder_compute(encoder);
-    record_scene(device, scene_pass, scene_pipeline, color, depth, output, width, height);
-    browser.gpu_end_compute(scene_pass);
-
-    var mip_pass = browser.webgpu_encoder_compute(encoder);
-    record_selected_level(device, mip_pass, mip_pipeline, previous, next,
-        width > 1 ? width / 2 : 1, height > 1 ? height / 2 : 1, layers);
-    browser.gpu_end_compute(mip_pass);
+    var prepared: BrowserRecording = {device, encoder, scene_pipeline, mip_pipeline, color, depth, output, previous, next};
+    record_scene_then_mip(&prepared, width, height, layers, true, record_scene_pass, record_mip_pass);
 }

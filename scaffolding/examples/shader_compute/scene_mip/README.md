@@ -1,6 +1,6 @@
 # Reduce the two-plane scene on Vulkan and WebGPU
 
-The caller supplies a device and a 13×11×5 `rgba32float` texture with two
+The stock example supplies a device and a 13×11×5 `rgba32float` texture with two
 mip levels and sampled, storage, copy-source and copy-destination usage.
 Upload the scene packet to level 0 and initialize level 1 before recording.
 Level 0 contains a guard, color, scene output, depth and a trailing guard
@@ -184,7 +184,7 @@ a 256-byte output row pitch. Each has its own 256-byte prefix and 32-byte
 suffix. Texels begin at offsets 256 and 14,624 in the 21,056-byte file.
 Every unused byte retains 0xa5.
 
-The caller owns the image, its five descriptor views, descriptor pools,
+The Vulkan caller owns the image, its five descriptor views, descriptor pools,
 pipelines, command pool and buffers. It records scene groups 2×2×1 on
 level 0, then a GENERAL-to-GENERAL compute shader write-to-read barrier on
 level 0 layer 2. On the same primary the mip recorder dispatches 1×1×5,
@@ -199,3 +199,44 @@ at set 0 and then at set 2. Both installations must reproduce all 21,056
 stock bytes. The split-group and colliding-binding edits must fail and
 preserve the preceding ELF, installed executable and depfile. Restoring the
 supplier must reproduce the original ELF.
+
+
+## Qualify the shared recording sequence
+
+Both installed applications import `sequence.tower`. Its synchronous
+`record_scene_then_mip` takes the caller's width, height, layer count
+and a typed borrow of its prepared resources. The scene callback records
+at full extent and orders the write to layer 2 before the mip read.
+The mip callback records at half width and height, clamped to at least one.
+The installed WebGPU export and the two independent stage recorders keep
+their existing signatures. The native example chooses its extent in
+`check()` and builds matching views, upload regions and copies in `execute`.
+
+On a Linux host with both physical backends, run from the checkout root
+with the SDK, loader and Chromium environment described above.
+
+```bash
+set -euo pipefail
+app=$PWD/scaffolding/examples/shader_compute/scene_mip
+out=$(mktemp -d)
+bash playground/scripts/build_linux_x64.sh "$out/kit"
+export TOWERC="$out/kit/towerc"
+bash "$app/check.sh" "$out/web"
+bash "$app/check_vulkan.sh" "$out/vk"
+bash "$app/check_extent.sh" "$out/extent" "$out/web" "$out/vk"
+```
+
+Each default-extent check reverses the producer condition in its relocated
+copy of the shared file, rebuilds through Make and exercises the installed
+application. Its only dispatch must reduce the original upload. Restoring
+the source must reproduce the stock Wasm or ELF byte for byte. Both
+applications also exercise a mip at group 2 with sampled slot 13 and
+storage slot 9.
+
+The extent check uses the same installed Wasm with an 8×19×5 texture. It
+edits the native example's caller to request that extent while keeping the
+application's fixture constants at 13×11. Separate copies of the existing
+Tower scene packet generator and scalar reduction oracle supply the
+expected levels from their 8×19 layout. The expected dispatches are
+1×3×1 and 1×2×5. Each backend submits once and returns 24,608 and 11,808
+bytes including guards and row padding.

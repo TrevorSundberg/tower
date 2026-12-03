@@ -1,0 +1,12 @@
+import tower;
+
+fn mip_dimension(extent: u32): u32 { return extent > 1 ? extent / 2 : 1; }
+
+// Both callbacks borrow the caller's prepared bindings and command recorder
+// for the duration of this call. The scene callback makes its writes readable
+// by the following mip pass on the same texture.
+fn record_scene_then_mip(T: type, prepared: T*, width: u32, height: u32, layers: u32, include_scene: bool,
+    scene_pass: function(void, T*, u32, u32), mip_pass: function(void, T*, u32, u32, u32)): void {
+    if include_scene { scene_pass(prepared, width, height); }
+    mip_pass(prepared, mip_dimension(width), mip_dimension(height), layers);
+}

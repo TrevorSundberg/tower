@@ -205038,6 +205038,95 @@ Both served CNAME and app.js matched their manifest entries. Matching
 Jenkins success and site publication for this change are still unverified.
 [Live receipt](https://tower-lang.org/kinmen-build.json)
 
+### Sharing the scene and mip recording sequence on host 12
+
+Rendering assignment `f653dbb1-6e80-473d-b26c-3be234528549` started
+from `9509db00687b79162646c2f97ea33b2550b9dccc` after the recorder
+retirement landed. The native composition, installed WebGPU encoder and
+native array-binding packets at `212c2c55`, `b0d3a6d4` and `204e37b8`
+passed their internal manifests. Both adapters already accept prepared
+resources. The proposed seam is a synchronous Tower function with two
+typed callbacks. It chooses the producer, passes the caller's extent to
+the scene and halves it for the first mip. The caller retains completion
+and resource ownership. The native scene callback issues the existing
+level-zero layer-2 dependency, and the WebGPU callbacks end each pass.
+
+**Initial implementation and evidence.** `sequence.tower` specializes on
+the target's prepared record type and uses synchronous function arguments.
+A reversible edit to the one producer condition changed both normal builds.
+The WebGPU guest was entered once, dispatched only the mip and returned
+both complete omitted-producer references. The native trace saw the same
+single dispatch without a scene dependency. Restoring reproduced stock Wasm
+`0ca90d50aa3ae348eb23198971805fb86c5ccdcbced7ef8d1ef7a2b249d2c68a`
+and ELF `84093302753cac9e8886933a18ea97ce6a781b2fa451befc9f3017b1024db8e6`.
+The original and restored Wasm also matched the sealed pre-change binary.
+
+The Vulkan ABI observations used the binding packet's GDB assertions
+against the installed ELF. The probes followed each actual module to its
+pipeline, descriptor writes to the selected views and set, the layer-2
+write/read dependency to the second dispatch and both copies to the
+caller's sole submit and signaled fence. The dynamic WebGPU receiver
+observed the WGSL passed to the device, the pipeline, group, view and
+encoder identities, completion and both complete mappings. Stock scene
+group 1 used slots 100/164/1 and mip group 0 used 740/21. Both targets
+passed group 2 slots 13/9. Eighth-scale, restored and discarded commands
+passed, as did WebGPU depth slot 173, swapped and expired views, recovery
+and recorder replacement. Native split-group and collision refusals
+preserved the working files. The no-copy overlap is level 0 layer 2.
+
+Stock returned 14,368 and 6,688 bytes, with joined SHA-256
+`95188664a4d6c256d0711dc8e900b9621943b73f3ab7245faad3cdfcd18ce062`.
+At 8×19×5 the caller dispatched 1×3×1 then 1×2×5. The native caller
+retained the default fixture definitions and supplied dimensions to
+`execute`. Separate 8×19 copies of the closed-form CPU scene and scalar
+mip oracle supplied both references. The complete 24,608 and 11,808 byte
+mappings, including padding and guards, matched on both devices' APIs.
+Joined SHA-256 was
+`84216cd3b706e0260e016e642b26679b97cd7d8e3433847e098b0a896420263d`.
+
+**Measured costs on the initial base.** Linux 6.8.0-151, Ryzen 5 5600X
+(6 cores, 12 threads), RTX 4070 Ti device 0x2782, NVIDIA 595.99.02,
+Vulkan family/queue 0/0 and Chromium 159.0.8154.6 using Vulkan. Both
+timing locks held, GPU 0%, CPU 99% idle on entry. The 13×11×5 workload
+used warm files, one device at a time and CPU affinity 0–5. After pixel
+qualification and one warmup, 12 samples per arm gave median native CPU
+record time 37.46 µs before and 37.02 µs after. Arms alternated for native
+measurements. Whole native process wall, total CPU and peak RSS were
+0.179 s / 0.178 s / 101,370 KiB and 0.178 s / 0.178 s / 101,478 KiB.
+WebGPU ran the baseline arm first. Median preparation / first recording
+on a new texture / survivor / repeat were 35 / 50 / 25 / 22.5 µs for
+both. Every timed call passed its full pixel comparison. GPU timestamps,
+driver allocations and contention inside the driver were unmeasured.
+
+Forced ordinary Make build medians (three alternating samples after one
+warmup, LLVM 19) give wall seconds / CPU seconds / peak child RSS in KiB.
+
+| Target | Jobs (affinity) | Before | Shared sequence |
+| --- | --- | --- | --- |
+| WebGPU | 1 (2) | .762 / .762 / 103640 | .766 / .765 / 104188 |
+| WebGPU | 4 (2–5) | .779 / .810 / 112124 | .784 / .815 / 111844 |
+| Vulkan | 1 (2) | 1.125 / 1.125 / 161652 | 1.135 / 1.134 / 162112 |
+| Vulkan | 4 (2–5) | 1.121 / 1.216 / 170540 | 1.129 / 1.224 / 170340 |
+
+**Controls and limitations.** The first native baseline used the kit as
+its Foundation root and missed the native counted-pipeline sources. The
+ordinary native build uses the checkout's scaffolding root. The first
+device replay found the requested validator missing from the loader search
+path. Adding the installed SDK lib directory loaded it. Its 1.4.335
+validator reported a warning when the older and current synchronization
+settings were both set. The launcher now selects a single setting and
+checks the opened layer, device messages and runtime inputs. Native
+ASan/LSan and local-bounds builds matched the stock mapping. Native
+TSan exited 66 on unexpected mappings during startup. The enlarged-stack
+retry also exited 139 before producing device output. A Wasm local-bounds
+build passed physical readback. Clang rejected wasm32 ASan and TSan.
+Full source UBSan and instrumented browser internals remain uncovered.
+
+Both Node import registrations passed with the 822adaaf reactor and
+generated Linux registry after a first invocation lacked the default
+reactor. Source, installation and qualification commands are in the
+[application instructions](../scaffolding/examples/shader_compute/scene_mip/README.md#qualify-the-shared-recording-sequence).
+
 ### Jenkins 311 and the scene-plane WebGPU import audit
 
 Assignment `710aaf76-6663-4e02-827e-1616ef90884f`, host 11, December 3.
