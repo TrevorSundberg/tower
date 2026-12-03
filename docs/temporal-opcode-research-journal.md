@@ -197324,6 +197324,8 @@ The assigned publisher rebased onto `5f1a46547059cf6cf9d15234b49154f49801eeb9`. 
 
 For source commit `d9ac76da`, GitHub returned zero statuses and zero check runs. The Jenkins job API returned HTTP 401 on host 12. The live HTTPS receipt reported `24a3dd979b82331b3aeaf78072abc56fb02a0c9b` and archive SHA-256 `8c40f1a8e8ede02d068b4b7498e198a8bb3f62049476674325346c60289cae05`. The compiler kit is available through Tower Git. A matching Jenkins site archive remains unverified.
 
+The publisher read back the kit on Tower main at `d1400d9d2e44fac8641e6893dcd55a8f3ffa49dd`. Reading its archive from fetched origin/main reproduced `af927c8eb70c9232e2b54ff68254a127e96497d89e1bb0cf56f2cffeb31f7d7a`. In two further WebGPU runs, Chromium's debugging session returned the graphics driver string alongside all six completed and byte-checked dispatches. The physical run reported NVIDIA 595.99.2.0, Vulkan 1.4.329 and the RTX 4070 Ti. The software run reported SwiftShader 5.0.0, Vulkan 1.3.0 and Subzero. The WebGPU adapter identities and all twelve packet hashes matched their respective original receipts. Comparing the physical Vulkan uploads confirmed that the color edit changed only the color layer and the depth edit changed only the depth layer. Their respective destination changes were exactly 143 Co words and 143 alpha words. GitHub returned zero statuses and zero check runs at the kit revision. The Jenkins API continued to require authentication and the live revision and archive SHA-256 remained as recorded above.
+
 ### Direct GPU calls to imported stage declarations
 
 Rendering assignment `d30df451-4f6c-436d-967b-e882137d0317`, host 12, began on
