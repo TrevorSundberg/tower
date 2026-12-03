@@ -200145,3 +200145,80 @@ handle. Scope exit revokes that handle and the temporary group and layout
 handles. The caller owns the buffers, encoder and queue disposition.
 The first unit build diagnosed an unavailable assertion function. The final
 entry uses the existing provider diagnostic for incompatible group pairs.
+
+#### Published WebGPU application and installed replay on host 2
+
+The assignment publisher read back source main
+`14f51bf3768ffe9339a15a0cad64d67412b8d7a6` after integrating the
+Windows packaging changes and the compiler's bound-type floating policy at
+`b06881e6d0aea3eb493dfe54bee99e7e46dbdc40`. A fresh
+`bash playground/scripts/build_linux_x64.sh NEW_DIRECTORY` using the
+repository bootstrap and Debian LLVM 19.1.7 produced towerc SHA-256
+`bec522d1470256cf0cbc79d4be9c9402b56a64405323e9ba16f8a3047e28e26e`.
+With that compiler, run `bash scaffolding/examples/shader_compute/indexed_frame/check.sh NEW_DIRECTORY`.
+The [qualification archive](evidence/indexed_frame_webgpu_14f51bf3.tar.gz)
+contains exact commands, tool hashes, depfiles, apps, comparisons and
+complete mapped bytes. The independent inputs and expectations also matched
+the archived `1dfde64d` fixture byte for byte.
+
+Dawn Node WebGPU 0.6.2 selected the Vulkan backend, nonfallback NVIDIA
+Blackwell GeForce RTX 5060 Ti, PCI `10de:2d04`, driver 590.48.01. The
+observed device descriptor consumed the 1,320 WGSL bytes in Wasm, SHA-256
+`222787c45a2d8d140b024ddd3f0c61ecaf18f281a7c7f6c3cdc656c98b4f60ab`
+for stock and restore. The component edit supplied
+`c446183e4dd00f124864d44c2b8532f8e2bac32cc6ad2fda3e0add4ae821d283`.
+The receiver checked the identity and byte ranges of all four bound buffers.
+Group 0 bound frame 0+128 at 30 and control 0+12 at 1. Group 1 bound
+commands 256+3624 at 2 and assets 0+96 at 3. After one (1,1,3) dispatch
+of (2,1,1) groups and one caller submit per run, the queue completed and
+all 3,884 mapped bytes matched, including both guard pairs, eight padding
+bytes, assets, frame and control.
+
+| Installed application | SHA-256 of the completed 3,884-byte packet |
+| --- | --- |
+| Stock and restored | `f9318930e2c67cfbe56a181f338e3d2a2d94c43beb065cf15632ae3905f4e84c` |
+| Edited and replayed after binding rejection | `90c59aea277ee8ba4f00a83f80a661d1bc038bb3d352c5e84dd1ce14a17f2331` |
+| Cancelled, inspected by a separate copy-only submission | `9359c3cc31b625f97a181395a51e978895e7a52b9dd99cf2d21b9314c320b9be` |
+
+Make rebuilt on the producer edit and restore. Each following `make -q`
+was clean. Moving assets onto the command binding failed with
+`overlapping compute resource bindings` and preserved both the edited app
+and its depfile. The last good executable still ran from the install
+directory without a shader file. Restore reproduced the stock Wasm.
+The receiver refused guest pass-end and rejected a stale dispatch handle
+after both return and cancellation. Native Vulkan selected the same GPU,
+API 1.4.325, queue family/index 0/0. All three fences signaled, host-coherent
+storage readbacks matched and validation reported zero warnings/errors.
+
+The owned-path test used the checksummed parser from the `822adaaf` Playground
+distribution and the fixture's `webgpu_browser.entry`. It passed along with
+all six active-pass and resident-handle Node regressions. V8 explicit Wasm
+bounds checks and heap verification completed the stock device replay.
+The changed entry runs synchronously in Wasm and JS. Native ASan, UBSan
+and TSan instrumentation of the Dawn/driver binaries was unavailable.
+
+On the Intel Core Ultra 9 285K and checked RTX 5060 Ti, one executor held both
+host timing locks. Cores 0,1,2,4 were sampled idle, and GPU utilization was
+0% before measurement. The same reconciled compiler built the old and new
+entries. After one warm-up, three fresh processes per cell alternated order.
+Medians are wall seconds, user plus system seconds and peak RSS KiB.
+
+| Operation | Previous installed path | Tower-recorded path |
+| --- | --- | --- |
+| Build Wasm, one compiler worker | 0.49 / 0.48 / 97,448 | 0.52 / 0.51 / 98,944 |
+| Build Wasm, four compiler workers | 0.55 / 0.55 / 99,352 | 0.59 / 0.60 / 104,944 |
+| Node startup through checked device readback | 0.30 / 0.25 / 187,164 | 0.21 / 0.20 / 175,696 |
+
+The selected provider increases the installed module from 1,725 to 6,566
+bytes. The receiver retains the device, shader, pipeline and borrowed buffer
+identities for the session. Each recording creates two layouts and two group
+lookup handles which expire on scope exit. The process measurements include
+the old receiver's asynchronous pipeline creation or the new provider's
+synchronous pipeline creation. Kernel-only timings and per-allocation heap
+counts were not measured.
+
+At source publication the Jenkins job endpoint returned HTTP 401. GitHub
+listed zero statuses and zero check runs for the pushed revision. The live
+site still reported `859fcf9f84d46c584b234667e7803e80f294b02e` and archive
+`c333d262056f9975cf34c94d33c69ba9e1156ad034275b496d8761c34150c707`.
+Matching Jenkins build and hosted publication remain unverified.
