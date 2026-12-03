@@ -5,15 +5,16 @@ import foundation_syntax;
 fn signed_integer(width: address_type()): type { return integer_type(width, 1); }
 fn unsigned_integer(width: address_type()): type { return integer_type(width, 0); }
 
-var i8: type = signed_integer(8);
-var u8: type = unsigned_integer(8);
-var i16: type = signed_integer(16);
-var u16: type = unsigned_integer(16);
-var i32: type = signed_integer(32);
-var u32: type = unsigned_integer(32);
-var i64: type = signed_integer(64);
-var u64: type = unsigned_integer(64);
 parse CoreDeclare |= 'var' $name:Identifier ':' $type:CoreType '=' $value:CoreValue ':' $binary_arithmetic:CoreOperand ';';
+
+var i8: type = signed_integer(8) : 15;
+var u8: type = unsigned_integer(8) : 15;
+var i16: type = signed_integer(16) : 15;
+var u16: type = unsigned_integer(16) : 15;
+var i32: type = signed_integer(32) : 15;
+var u32: type = unsigned_integer(32) : 15;
+var i64: type = signed_integer(64) : 15;
+var u64: type = unsigned_integer(64) : 15;
 var f32: type = float_type(32) : 15;
 var f64: type = float_type(64) : 15;
 var bool: type = boolean_type();

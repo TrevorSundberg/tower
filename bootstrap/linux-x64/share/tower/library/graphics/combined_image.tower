@@ -1,0 +1,29 @@
+import tower;
+import library.graphics.plane_image;
+import library.graphics.fragment_color;
+
+struct CombinedVolumeArray {}
+
+// Vulkan combined descriptors carry the sampler with the view. All coordinates
+// are normalized. Filtering, addressing and format follow the bound resources.
+extern fn sample_plane_zero(image: SampledFloat2D*, u: f32, v: f32, color: FragmentColor*): void;
+extern fn sampled_plane_extent(image: SampledFloat2D*, axis: u32): f32;
+// Base-level width, height or depth. Both descriptor index and axis must be literals.
+extern fn combined_volume_extent(images: CombinedVolumeArray*, index: u32, axis: u32): f32;
+extern fn sample_combined_volume_zero(images: CombinedVolumeArray*, index: u32, u: f32, v: f32, w: f32, color: FragmentColor*): void;
+
+struct CombinedVolumeBinding { group: u32; binding: u32; count: u32; }
+fn combined_volume_binding(group: u32, binding: u32, count: u32): CombinedVolumeBinding {
+    return {group: group, binding: binding, count: count};
+}
+extern fn tower_shader_combined_volume_binding_v1(value: CombinedVolumeBinding*): void;
+
+// Bind tagged record parameters by their nominal declaration. Four-word arrays
+// are shader vectors and f32[16] is a column-major mat4. A u8 array reserves
+// host-side padding. The fragment may read scalar members and vector lanes.
+struct FragmentStorageBinding { group: u32; binding: u32; }
+fn fragment_storage(group: u32, binding: u32): FragmentStorageBinding { return {group: group, binding: binding}; }
+struct FragmentPush {}
+fn fragment_push(): FragmentPush { return default; }
+extern fn tower_fragment_storage_v1(value: FragmentStorageBinding*): void;
+extern fn tower_fragment_push_v1(value: FragmentPush*): void;
