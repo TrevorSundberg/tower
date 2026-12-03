@@ -163,6 +163,7 @@ function downloadName(key, extension) { return $('filename').textContent.replace
 const selectedNativeKeys = () => nativeTargetKeys.filter(key => selectedTargets[key]);
 const buildKeys = () => [...selectedNativeKeys(), ...Object.keys(sourceTargets).filter(key=>selectedTargets[key])];
 let autoTimer = 0, documentRevision = 0, executedRevision = -1;
+let temporalSessionRevision = 0;
 const compositionRetryMs = 200;
 let diagnosticPhase = null;
 const diagnosticDelay = new DiagnosticDelay((channel, value) => {
@@ -777,9 +778,10 @@ function execute(freshProgram = true) {
       finish();
     };
     const request = {scriptProgram, freshProgram, trace:backend === 'interpreter' && $('trace-source').checked, compiler:compilerSelection(), library:project.library ?? '.tower',  id, source: text, foundation, bedrock, backend, files:editingModule ? undefined : projectSources(project), drive:project.files, shaderPackage:project.shaderPackage, checkedShader:project.checkedShader, builtins:project.builtins, stdin:project.stdin ?? '', entry:editingModule ? activePath : projectSources(project)[0]?.path, pointerBytes:selectedTargets.wasm || !selectedNativeKeys().length ? 4 : 8, inputs:linkInputsForTarget(linkInputs,'wasm') ,optimize:$('optimize').checked,comments:$('preserve-comments').checked};
-    if (!scriptProgram && project.temporalInput && !editingModule && !Object.keys(request.inputs).length) {
+    request.wholeProgramTemporal = project.temporalInput === true && !scriptProgram;
+    if (request.wholeProgramTemporal) {
       request.displayedStreamId = worker.displayedStreamId;
-      request.streamKey = JSON.stringify([project.id,documentRevision,request.entry,request.pointerBytes,request.optimize,request.comments]);
+      request.streamKey = JSON.stringify([project.id,documentRevision,temporalSessionRevision,request.entry,request.pointerBytes,request.optimize,request.comments]);
     }
     if (compute) {
       request.entry = projectSources(project)[0].path;
@@ -808,6 +810,7 @@ function empty(container, title, description) {
 function controls() {
   cancelState();
   $('auto-execute').disabled = !editor;
+  $('whole-program-temporal').disabled = !editor || !project || !!project.compilerProject;
   $('execute').disabled = !editor || isExecuting();
   for (const id of ['open', 'save', 'new-project', 'new-file', 'project-kind']) $(id).disabled = !editor;
   $('restore').disabled = !editor || !editingModule && !restoreSources().has(activePath);
@@ -1169,6 +1172,7 @@ function selectProject(id) {
   cancelCompilerBuild();
   scriptRoots.clear(); descriptorRoots.clear(); ordinaryScriptRoots.clear(); pendingScriptCommand = undefined; renderScript(); project = next;
   $('program-input').disabled = false;
+  $('whole-program-temporal').checked = project.temporalInput === true;
   project.stdin ??= '';
   $('program-input').value = project.stdin; linkInputs = project.links; activePath = '';
   try { localStorage.setItem('tower-project-selected-v1', id); } catch {}
@@ -1261,6 +1265,15 @@ $('program-input').oninput = () => {
   executedRevision = -1;
   scheduleAutoExecution();
 };
+$('whole-program-temporal').onchange = event => {
+  project.temporalInput = event.target.checked;
+  ++temporalSessionRevision;
+  stopExecution('Temporal execution setting changed', true);
+  for (const backend of backendIds) runnerPanes.get(backend).clearStreamActivity();
+  executedRevision = -1;
+  persist();
+  scheduleAutoExecution();
+};
 $('record-script').onchange = $('trace-source').onchange = event => {
   if (event.target.id === 'trace-source' && descriptorRoots.size) {
     ++generation;
@@ -1338,6 +1351,7 @@ $('preserve-comments').onchange = () => {
 };
 $('link-files').onclick = () => $('link-input').click();
 function updateLinkFiles() {
+  ++temporalSessionRevision;
   if (project) { project.links = linkInputs; persist(); }
   const names = Object.keys(linkInputs);
   $('link-files').textContent = names.length ? `Link files (${names.length})` : 'Link files';

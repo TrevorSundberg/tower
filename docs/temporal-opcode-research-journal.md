@@ -205484,3 +205484,13 @@ must remain cancellable until the worker learns which result the pane displayed.
 The worker previews the candidate output and write changes before committing
 that acknowledgment. The source collector attaches to the restored call stack
 and records only the instructions that the interpreter actually dispatches.
+The editor integration adds a per-project “Whole-program temporal execution”
+checkbox under Targets. It uses the existing validated `temporalInput`
+property, so source replacement preserves the selection and project ZIPs and
+browser storage carry it. An ordinary execution request includes the explicit
+`wholeProgramTemporal` selection, independently of source text, call signature
+or link-file count. The retained-history key changes when a link input or the
+mode changes. A toggle cancels pending work and clears the last execution
+marks. Script-call recording still has its own execution path. Project ZIP
+round trips with the option on, off and absent passed on Node 24.22.3.
+Publication of the checkbox awaits the integrated worker and browser replay.
