@@ -196679,7 +196679,7 @@ personality restriction; successful process starts completed all four cases.
 Bounds coverage is LLVM's statically sized object coverage.
 
 Host 4's i7-11700KF had 100% sampled idle before the isolated compiler runs.
-One unmeasured warmup preceded three recorded invocations per fixture,
+One warmup preceded three timed comparison samples per fixture,
 target and worker count on compiler base `971c23c2` with the driver as
 the only changed unit. Median wall seconds for WGSL / Vulkan were
 0.33 / 0.34 (one job) and 0.36 / 0.37 (four), for the original compiler
@@ -196689,6 +196689,35 @@ for both targets, system 0.01-0.02 s; maximum serial RSS was 78,828 KiB
 before and 78,900 KiB after. Four-job maximum RSS was 84,388 / 84,908 KiB.
 Timing files retain each sample, including warmup. This comparison measures
 compiler process time. Allocation counters were not instrumented.
+
+**Published source and receiver.** The assigned publisher reconciled the change
+with `b45d349c5adef1f5fd2eb6a51de021d63f396ddf`, repeated the clean Linux
+build and received main `2f8b8450a3c29b349cddae1dfbe57b48e89ecf01`.
+The [Linux compiler and resources](../distributions/tower-fragment-output-2f8b8450-linux-x64.tar.gz)
+have archive SHA-256 `6d18a28d10cc763f80914fa02767c66f77ad4ad71666aa04f2f85167337c336c`
+and executable SHA-256 `1a79ce78613c1e494d2c575f22cb2b10ad36f1ad95fe1f476f3d6f1e56d22167`.
+The [device and compiler evidence](../distributions/tower-fragment-output-2f8b8450-evidence.tar.gz)
+has SHA-256 `bf9f305d2dadd47938573db485eb800f0734854c94c8d6022941f919bc76a1ea`.
+Clean extraction verified 171 kit entries and regenerated all 40 reference
+products and manifests. A second extraction verified all 587 evidence entries
+and replayed the saved attachments. Nested forwarding matched the original
+helper bytes. Both targets also refused an output missing alpha on one branch
+and preserved the previously valid files. The kit includes a two-target
+compile script for Draw's source at reported pin `19c461dd`:
+
+```bash
+mkdir sdk
+tar -xzf distributions/tower-fragment-output-2f8b8450-linux-x64.tar.gz -C sdk
+export SDK=/usr
+bash sdk/check.sh "$PWD/results"
+bash sdk/compile.sh "$DRAW/tower/web_present_fragment.tower" web_present_fragment "$PWD/draw"
+```
+
+Only Draw has checked its private source. Its separate predicate refusal
+remains open here. At SDK preparation, Jenkins returned HTTP 401 to this
+worker. The public site still identified `24a3dd979b82331b3aeaf78072abc56fb02a0c9b`
+and archive `8c40f1a8e8ede02d068b4b7498e198a8bb3f62049476674325346c60289cae05`.
+The Rendering manager owns the scoped queue receipt for the package revision.
 
 ### Full Draw HUD candidate and the short-circuit condition
 
