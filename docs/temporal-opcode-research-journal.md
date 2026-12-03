@@ -198529,6 +198529,25 @@ runs. Full source UBSan and GPU driver instrumentation were unavailable.
 
 [Commands, original and repaired products, GPU receipts, Wasm inventories and measurement samples](evidence/canonical_mip_c02a39b1.tar.gz)
 
+**Publication.** The assignment publisher rebased onto
+`e20df32f0d1756544641fd091cb4504710055cfc` and read back the implementation
+at `9168bfd6b3c34ff6ee647807adf1d7d16ef78ed1` from Tower main. The clean
+Linux build reproduced compiler SHA-256
+`bd91ebba4f902c8350bfd55a76c799fab728891ec6adb5d7f93e08b3a7105fa6`.
+The four-job differential on the combined revision matched both device
+modules and the retained manifest. The ordinary four phases and package
+controls passed. The Git evidence archive contains 170 checked members and
+has SHA-256 `62572bc1c899dba28348536d01e0d00283b4b01609772a9e3aa3f95b371aec0a`.
+
+At 09:29 UTC on December 3, host 12 received HTTP 401 from the Jenkins
+job API. GitHub returned zero statuses and zero check runs for the pushed
+source. The live site receipt reported
+`7b373bf58c630e687f7cd2f7a44fe30bdcf41c50` and archive SHA-256
+`5818920fc9a0e0274c16932fee1b899e595c5d14ff6f01b6f7fd86ecce78f538`.
+Rendering received the request for matching Jenkins evidence under receipt
+`52487105-97bd-4f3a-bf5d-9df3ccc600ab`. Runtime measurements above belong
+to the implementation.
+
 #### GPU controls for the compiler team's frozen CPU vector oracle
 
 The rendering manager identified the CPU oracle at
