@@ -98,9 +98,10 @@ fn replay(instance: VkInstanceHandle*, r: Replay*): bool {
     if !vk_ok("pipeline layout", vkCreatePipelineLayout(device, &layout, null, &p.layout)) { return false; }
     var size: usize = 0;
     var code = module_address(&size);
-    var module: VkShaderModuleHandle*;
+    var module: VkShaderModuleHandle* = null;
     var made = vk_create_shader_module(device, bits(u32*, code), size / sizeof(u32), &module);
-    if !made.called || !vk_ok("module", made.result) { return false; }
+    if !made.called { return vk_failure("invalid indexed-frame shader module input"); }
+    if !vk_ok("module", made.result) { return false; }
     defer vkDestroyShaderModule(device, module, null);
     var pipe: VkComputePipelineCreateInfo = {sType: VkComputePipelineTag, layout: p.layout,
         stage: {sType: VkShaderStageTag, stage: VkComputeShader, module: module, pName: "main", ..default}, ..default};
