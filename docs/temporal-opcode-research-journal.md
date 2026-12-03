@@ -209358,6 +209358,68 @@ exercises the actual generation. The initial independent oracle launch
 stopped before compilation because this container lacks /usr/bin/time.
 The producer's existing GNU time executable measured the successful retries.
 
+#### Clean reactor controls after the compiler unit reorganization
+
+The distributed compiler manager supplied President receipt `de21b283-37d8`
+for the #330 worker on the #327 fixture. That healthy first edit reused 24
+objects and matched the missing-index control once the test identified
+`compiler-parser-format.o` as its reader. Both executions printed `4\n`.
+This is an ordinary compiler correctness control. The dc153592 handoff
+at `a43e103c` exposes no complete emitted-object verdict. The production
+worker correction at `533ecbbf` therefore applies to both materialization
+paths.
+
+Assignment `27da7fb3-3b1d-4f98-853e-e36c5a228e5a` repeated the Linux
+test on host 10 using the 215 deployed assets identified by #327's verified
+manifest (`af9f70cd503e8140d1da7e29afec3fee4fa2f5d27e63f876e631fae0c6adfaf1`).
+Every asset matched. The compiler recipe hashes to
+`86e5cb0c90431715aa784c2c93cb9ff371bc0917c40dca84af76cb8f8726113d`.
+The original read index hashes to
+`743820362a500be8676d2264c2190411cd24136d478cabbe56e7d70b27096d07`.
+Bundling the corrected worker and invoking the ordinary first-edit
+collector changed the worker, its source map and the index key. All
+25 index rows including object digests and lookup lists matched.
+
+This recipe puts the emitter's reader in **all three** reactor link plans.
+The earlier Linux fixture put its reader in LLVM and cross. The first
+run on #327 failed an additional assumption in the new test at `533ecbbf`:
+it expected the Graph reactor digest to survive restoration. A separately
+compiled all-object pair confirmed that all three reactor sizes increase
+by 164 bytes on restoring the emitter. The revised regression compares
+each candidate with a fresh ordinary `buildCompiler` call that receives
+the selected generator, the same editor files and the full recipe. It
+checks the ordered units, actual link calls, complete hashes and byte
+lengths and runs the arithmetic probe through Graph and LLVM/Wasm.
+The previous and current object names have no role in these assertions.
+
+| Reactor | Edited bytes | Restored bytes |
+| --- | ---: | ---: |
+| Graph | 2,069,429 | 2,069,593 |
+| LLVM | 35,802,997 | 35,803,161 |
+| Cross | 56,954,659 | 56,954,823 |
+
+Two independent Node runs (`oracle.mjs ROOT edited 4` and `restored 4`)
+compiled every unit and linked every reactor. Both LLVM shader targets
+returned the probe diagnostic at source byte zero for the edit. Restoration
+reproduced the original 5,955 shader bytes. The packet contains the six
+reactor hashes, both full shader responses and the per-object rows.
+
+The #327 desktop browser run passed in 101.03 s. Four ordinary Builds
+each compiled all 25 units, with zero object hits. The last received 25
+retained read receipts. Two additional fresh browser builds matched all
+three digests and sizes at the edit and restoration. All six results
+matched their separate Node link controls. Graph and LLVM/Wasm each
+executed the probe to completion with `4\n` on all four editor Builds.
+The temporal worker requests still reported the missing producer before
+any ordinary build phase.
+
+The two Node controls ran one at a time under the host 10 timing locks,
+at four workers on the Ryzen 5 9600X. GNU time reported 17.30 and 17.09 s
+wall, 68.88 and 67.86 s CPU, and peak RSS of 2,054,680 and 2,054,236 KiB
+for edit and restore respectively. These costs cover fresh compilation,
+linking and the shader checks. This follow-up changes the test harness
+and its observations. The production worker is the one from `533ecbbf`.
+
 ### Fast and LLVM checked opcode handoff on host 11
 
 Assignment `1f84c1c1-9628-41f1-b539-e869185fa215` from the Tower distributed

@@ -229,7 +229,12 @@ test('shader emitter edit requires fresh objects with both shipped and retained 
     const dir = name === 'branch' ? '../fixtures/shader_emitter/' : '../../../scaffolding/examples/shader_package/history_lut/';
     return {path:name+'.tower',text:await readFile(new URL(dir+name+'.tower',import.meta.url),'utf8')};
   }));
-  const host = await build({stdin:{contents:"import * as host from './compiler-runtime.mjs'; window.shaderHost = host;",
+  const host = await build({stdin:{contents:`
+    import * as host from './compiler-runtime.mjs';
+    import {executeWasm} from './llvm-host.mjs';
+    import {buildCompiler} from './compiler-build.mjs';
+    import {fetchBytes} from './fetch-bytes.mjs';
+    window.shaderHost = {...host,executeWasm,buildCompiler,fetchBytes};`,
     resolveDir:fileURLToPath(new URL('../../src/',import.meta.url))},bundle:true,format:'esm',write:false});
   const downloads = [];
   page.context().on('request', req => { if (req.url().includes(optional)) downloads.push(req.url()); });
@@ -248,13 +253,14 @@ test('shader emitter edit requires fresh objects with both shipped and retained 
         super(url, options);
         this.isBuild = new URL(url,document.baseURI).pathname.endsWith('/compiler-build-worker.js');
         if (this.isBuild) this.addEventListener('message', ({data}) => {
-          if (data.modules) window.candidate = {modules:data.modules, hashes:data.hashes, stats:data.stats,
+          if (data.modules) window.candidate = {modules:data.modules, hashes:data.hashes, sizes:data.sizes, stats:data.stats,
             retainedCount:data.retained?.objects.length, calls:data.linkStats.calls};
           if (data.phase) window.buildPhases.push(data.phase);
         });
       }
       postMessage(data, transfer) {
-        if (this.isBuild && data.files) {
+        if (this.isBuild && data.files && !data.type) {
+          window.buildInputs = {files:data.files,generator:data.compiler?.llvm};
           window.buildPhases = [];
           window.offeredReads = data.retained?.receipts.filter(row => row?.lookupVersion === 1).length ?? 0;
           if (window.temporalBuild) data = {...data,wholeProgramTemporal:true};
@@ -281,7 +287,7 @@ test('shader emitter edit requires fresh objects with both shipped and retained 
   function observeCandidate() {
     return page.evaluate(async ({files,generation}) => {
       const {useCompiler,getCompiler,getTower,getCanonicalSources} = window.shaderHost;
-      const {modules,hashes,stats,retainedCount,calls} = window.candidate ?? {};
+      const {modules,hashes,sizes,stats,retainedCount,calls} = window.candidate ?? {};
       useCompiler({...modules,revision:generation});
       const builtins = await getCanonicalSources();
       const shaders = {};
@@ -290,21 +296,46 @@ test('shader emitter edit requires fresh objects with both shipped and retained 
         compiler.configureModules({entry:files[0].path,files,builtins,library:'.tower'});
         shaders[name] = compiler.compileShader(files[0].text,{entry:'present',stage:'fragment',flipY:false});
       }
-      let graph;
+      let graph, wasm;
       if (modules) {
         const source = 'import tower; print(comptime(7 ^ 3));';
-        const {tower} = await getTower(undefined,undefined,{entry:'probe.tower',files:[{path:'probe.tower',text:source}],builtins});
+        const probe = {entry:'probe.tower',files:[{path:'probe.tower',text:source}],builtins};
+        const {tower} = await getTower(undefined,undefined,probe);
         const handle = tower.compile(source);
-        try { graph = tower.execute(handle).output; } finally { tower.destroyExecution(handle); }
+        try {
+          graph = tower.execute(handle);
+          const {compiler} = await getCompiler('./tower-llvm.wasm.gz');
+          compiler.configureModules(probe);
+          wasm = await window.shaderHost.executeWasm(compiler.compile(tower.foundation(handle).source));
+        } finally { tower.destroyExecution(handle); }
       }
-      return {hashes,stats,retainedCount,calls,shaders,graph,offeredReads:window.offeredReads};
+      return {hashes,sizes,stats,retainedCount,calls,shaders,graph,wasm,offeredReads:window.offeredReads};
     }, {files:shaderFiles,generation});
+  }
+  async function checkFreshLinks(candidate) {
+    const fresh = await page.evaluate(async () => {
+      const {files,generator} = window.buildInputs;
+      const {buildCompiler,fetchBytes,loadCompilerWithBuiltins} = window.shaderHost;
+      const recipe = await (await fetch('./compiler/project.json')).json();
+      const compiler = await loadCompilerWithBuiltins(generator ?? fetchBytes('./tower-llvm.wasm.gz'));
+      const {hashes,sizes,stats,linkStats} = await buildCompiler({compiler,recipe,files,
+        workers:Math.min(4,navigator.hardwareConcurrency || 1,recipe.units.length),
+        createWorker:() => new Worker('./compiler-build-worker.js',{type:'module'}),
+        support:name => fetchBytes('./compiler/'+name)});
+      return {hashes,sizes,entries:stats.timings.map(row => row.entry),links:linkStats.calls};
+    });
+    await info.attach('all-object-'+generation,{body:JSON.stringify(fresh),contentType:'application/json'});
+    expect(fresh.entries).toEqual(entries);
+    expect(fresh.links.sort()).toEqual(['cross','llvm','tower']);
+    expect(candidate.hashes).toEqual(fresh.hashes);
+    expect(candidate.sizes).toEqual(fresh.sizes);
   }
   async function ordinaryBuild() {
     await button.click();
     await expect(active).toHaveText('Compiler generation '+(++generation),{timeout:240000});
     const result = await observeCandidate();
-    expect(result.graph).toBe('4\n');
+    for (const execution of [result.graph,result.wasm])
+      expect(execution).toMatchObject({status:'done',output:'4\n'});
     await info.attach('generation-'+generation,{body:JSON.stringify(result),contentType:'application/json'});
     expect(result.stats.objectHits).toBe(0);
     expect(result.stats.timings.map(row => row.entry)).toEqual(entries);
@@ -320,18 +351,19 @@ test('shader emitter edit requires fresh objects with both shipped and retained 
   await refuseTemporal(0);
   const edited = await ordinaryBuild();
   expect(edited.calls.sort()).toEqual(['cross','llvm','tower']);
+  await checkFreshLinks(edited);
   for (const shader of Object.values(edited.shaders))
     expect(shader).toEqual({status:'error',error:'first-edit checked emitter probe',errorOffset:0,errorFile:'branch.tower'});
 
   await replaceSource(page,edit,original);
   const restored = await ordinaryBuild();
   expect(restored.shaders).toEqual(clean.shaders);
-  expect(restored.hashes.tower).toBe(edited.hashes.tower);
-  for (const reactor of ['llvm','cross']) expect(restored.hashes[reactor]).not.toBe(edited.hashes[reactor]);
+  await checkFreshLinks(restored);
 
   // The restored generator must reproduce itself to offer an actual retained set.
   const repeated = await ordinaryBuild();
   expect(repeated.hashes).toEqual(restored.hashes);
+  expect(repeated.sizes).toEqual(restored.sizes);
   expect(repeated.shaders).toEqual(restored.shaders);
   expect(repeated.retainedCount).toBe(entries.length);
   await replaceSource(page,original,edit);
@@ -339,5 +371,6 @@ test('shader emitter edit requires fresh objects with both shipped and retained 
   const fromRetained = await ordinaryBuild();
   expect(fromRetained.offeredReads).toBe(entries.length);
   expect(fromRetained.hashes).toEqual(edited.hashes);
+  expect(fromRetained.sizes).toEqual(edited.sizes);
   expect(fromRetained.shaders).toEqual(edited.shaders);
 });
