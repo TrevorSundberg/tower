@@ -196972,3 +196972,101 @@ ordinary WebIDL build of the browser consumer embeds a 1×1×1 shader despite
 the 8×8×1 selector attribute, and retains the array intrinsics as guest imports.
 The driver reads the selector's workgroup and excludes the selected array
 entry from implicit CPU roots only in the Vulkan path.
+
+**Device qualification.** Compiler change `5c16614936eb2f0841c9061409005128377597f0`
+reads the existing typed workgroup on both static compute targets. Its checked
+array declaration has the same execution-root rule as the native array
+artifact. An explicitly referenced CPU function still enters through the
+ordinary reachability walk. The new Wasm has no array intrinsic or shader
+accessor imports. The [consumer and reproduction commands](../scaffolding/examples/shader_compute/array_mip/README.md#resident-webgpu-application)
+are at `612906e818ce13f3e56e82386d35275910884713`. Concurrent main
+`b95c691022658cc4d278d230236fdcd5546b0486` joined at
+`3a5df5897add77347c68c00649022cb9b5c71e20`, retaining both the package
+source commit and the bootstrap-row and direct-call verification records.
+
+The checked-in Linux bootstrap (`022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`)
+built the affected driver unit first. Clean `bash playground/scripts/build_linux_x64.sh NEW_DIR`
+runs with its default predecessor, Debian 12, LLVM 19.1.7 and four outer lanes
+built the reference and corrected compiler. The reconciled build reproduced
+the corrected executable (`75ec71162e4652d96ad8ae3ec5ab05a172a3cc2eff30f9fc4c8c784cf85945d9`)
+and its resource tree. The distribution uses the same Tower builder with
+the standard `/usr/lib/llvm-19/lib` runpath. The initial attempt to bind the
+extracted LLVM tree at that location through PRoot failed the launcher's SDK
+check. Setting the builder's `LLVM_RUNPATH` explicitly at link time removed
+the private build path from the distributed executable.
+`package_bootstrap` recorded source, predecessor, host and all resource
+hashes. Extraction verified all 122 members. The relocated executable is
+`8b51fcc1e998b7bc19704a56b7bb259657cbfd338f3571aef292bee3068a8ea6`.
+The repository-wide seed and Playground compiler have their own release cycle.
+
+With `TOWERC` set to the relocated executable, run
+`bash "$f/check_browser.sh" "$members" "$out"`, where `f` is
+`scaffolding/examples/shader_compute/array_mip` and `members` is the sealed
+input root. Chromium headless shell 159.0.8154.6, system NVIDIA ICD, selected
+a physical GeForce RTX 5070 Ti, PCI device 0x2c05, Blackwell, Vulkan backend,
+driver 595.91.07. Full Chromium initially returned no adapter. The headless
+shell reported `isFallbackAdapter=false`. Each application created one module
+on its borrowed device. The actual descriptor text was byte-identical to the
+sealed WGSL, the 1,305-byte guest range starting at 4194304, and the Wasm
+file range starting at 4368. The stock and restored Wasm SHA-256 was
+`e361ece698cf5574fb4dbfad628f111373d09901bcf7714c9e8099feaa3f0caa`.
+The edited Wasm was `84e8dfd2c213d61092b454b88c43074221499eb00a35ee0ebc36db10554be860`.
+The stock shader was `7649ae2cf0a143e5aae1e41e6210940d609c161b45fc52d5a680301bc1394a4b`.
+The edited shader was `5dc0478fefa09dd8be5e75293b14848539e0d166fde0222091d4b9cdba15248e`.
+The checked eighth binding manifest was
+`2b03fa8fc74e6dd690c4eb2052efadc0a79f5569acee86a5709e708ebd7c2866`.
+It specifies sampled group 0 binding 740, storage group 0 binding 21 and
+workgroup 8×8×1. The collision edit produced `sampled and storage array bindings collide`
+and preserved the last accepted Wasm and depfile. Restoring the supplier
+reproduced both the original Wasm and its three device outputs.
+
+| Input | Tightly packed bytes (all five layers) | One-eighth WebGPU, retained CPU and retained Vulkan SHA-256 |
+| --- | ---: | --- |
+| Seed, 128×128 through 1×1 | 1,747,600 | `cb145883eb534c35fa15ce39a8827eba2ecd05b52407fb94fb8fe3e9ced5740e` |
+| Layer 2 edited, same extents | 1,747,600 | `c5b2def56f1176eb88812b938e8e4b23d7e11f1b159e0df56342011b0bc8c157` |
+| Odd, 19×15 to 9×7 | 27,840 | `4c41c945dab72fec130561819312761a1a7728047c0cbc56bfccd7b0316c6098` |
+
+All nine submissions completed and every map and byte comparison succeeded
+with zero validation errors. Each reduction exercises four writable layers,
+including the cancellation footprint (first stored red word 0x3e000000 for
+eighth and 0x3e800000 for stock). The fifth layer and level-zero upload
+matched in every case. The separate copy-padding canary 0xa5 survived
+12,400, 12,400 and 19,520 bytes respectively per shader. The existing
+standalone WebGPU run also matched all three stock chains. Both original
+package scripts passed, including the two-target rejection, relocation and
+restoration controls. The ordinary Vulkan ELF's extracted SPIR-V matched
+the standalone and archived `f5bc5ff991d3762aed413d8c8f77a6aa8c741c5a74002fa77c375990c0f69724`.
+The archived native device was the RTX 4060 Ti / 620.73.04. This replay
+compares compute bytes and source identity only.
+
+**Compile cost.** The reference at `15a8c333` and corrected compiler used
+the same caller, producer and catalog on an idle i7-12700KF, 12 cores / 20
+logical CPUs, 9.6-CPU container quota. Host 9's timing lock covered a single
+CLI process at a time on CPUs 2, 4, 6 and 8. Warm files, one warm-up per arm,
+three fresh processes per measured arm and worker count. The first timing
+command gave standalone output the wrong extension and failed before the
+sample series. GNU time medians below are wall seconds / summed user and
+system CPU seconds / peak RSS in KiB. Standalone outputs match byte for
+byte. The ordinary application reference embeds the incorrect 1×1×1 text.
+The corrected application passed the separate pixel test. This short compile
+does not establish a throughput change. Allocation counts were unavailable.
+
+| Compile, jobs | Reference | Corrected |
+| --- | --- | --- |
+| Standalone WGSL, 1 | 0.31 / 0.31 / 78,304 | 0.31 / 0.30 / 78,380 |
+| Standalone WGSL, 4 | 0.34 / 0.35 / 82,412 | 0.33 / 0.34 / 83,716 |
+| Application, 1 | 0.57 / 0.56 / 96,264 | 0.57 / 0.56 / 96,660 |
+| Application, 4 | 0.59 / 0.60 / 102,732 | 0.59 / 0.61 / 102,328 |
+
+LLVM 19 address instrumentation with leak detection and the function bounds
+pass both completed the ordinary application build at one and four jobs
+with byte-identical Wasm. The actual changed driver function contained ASan
+and TSan memory checks. The bounds pass added no trap in that function.
+TSan completed at one job. At four jobs the PIE launches failed during
+TSan startup on the denied `ADDR_NO_RANDOMIZE` personality. The non-PIE
+driver completed on its third launch and reproduced the same Wasm. The maps
+identify the production allocator and worker transport as `host.a(runtime-allocate.o)`
+and `host.a(tower_work_host.o)`. Instrumentation covered the native driver
+unit. The other compiler units, the browser process, GPU shader and driver
+were outside this sanitizer run. The assignment archive contains the maps,
+diagnostics, raw samples, complete mapped files, device receipts and commands.
