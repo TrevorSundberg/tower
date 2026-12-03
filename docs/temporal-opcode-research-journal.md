@@ -205051,6 +205051,15 @@ CTest cases. The follow-up includes those cases with the existing native
 driver checks in the Jenkins lane, using its already-built production
 compiler. The CTest selection alone changes no compiler artifact.
 
+Rendering checked the five `tower-strict-float-selector-*` results in the
+Jenkins #347 and #348 consoles. Encode, Graph, Fast, raw Fast and reload all
+passed. The compiler manager verified that optimized Fast and the reloaded
+program returned the fixture's expected f32 bits for the upper wall, lower
+wall and interior. This closes the original two-branch Pong reproducer.
+The game continues to use the tested `wall_y` implementation. Both builds
+later stopped at the Wasm bootstrap check for `__table_base`. The live
+receipt still identified #327 at `83438234` when Rendering checked.
+
 Win32 source `c6f1a626` measured its 10 MHz, 60 Hz phase accumulating 20 excess ticks per second because the period was rounded once and then multiplied. The shared `library.frame_clock` now computes each deadline from the origin and inverts that mapping to skip missed frames. Its rational cycle supports rates such as 60000/1001. Overflow and rates finer than the supplied clock return false and preserve the output. `frame_run` uses the same functions for the requested cap and monitor-rate fallback, and honors the compositor anchor when available. The fixture independently checks each callback against its actual elapsed QPC time.
 
 The Linux bootstrap passed all three `scaffolding/tests/frame_clock.tower` tests. At 10 MHz the first three 60 Hz deadlines are 166667, 333334, 500000 ticks. After 5,184,000 frames the deadline was exactly 864,000,000,000 ticks. A separate 180-deadline replay passed Graph and Fast. The documented Windows object command compiled the integrated pump and fixture as AMD64 COFF. Its hash in this workspace was `5d840a729b4e752f9a5b8208029f89a98d8659a36e54109de32d7ab886a86c2e`. Physical wake lateness, actual idle CPU and completed device output on the revised pump belong to Windows follow-up `f53b4c10-b533-4adf-a0b7-83cdd88db639`; the preceding measurements remain attributed to the earlier implementation.
