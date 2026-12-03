@@ -201757,6 +201757,47 @@ and 40 of 448 guest executable hashes from that older packet. Both
 inventories and every difference are recorded in the assignment evidence.
 Native Windows execution belongs to the separate receiver.
 
+#### Retrying a first DXC transfer after curl exit 56
+
+The distributed compiler manager assigned host 4
+`55f39847-1a75-4ebd-8e50-e1819eb4b476`. At stock main
+`e4cb1fb17d881095fd2aef1d994f32a661206789`, I rechecked the prior
+`139a547b` handoff against its published hash and all 202 manifest rows.
+The release URL still supplied 12,648,060 bytes matching the original
+pin `f2213da1fc99dc8778c8823078e16ba97c7f80f86a1d4520ab1adf4b462bc48c`.
+The historical exit 56 is documented in `944e3653`. The clean live GET
+here supplied fixture bytes. The transfer interruptions below were local.
+
+A process-private HTTPS proxy on loopback accepted the real release URL
+and sent the first 65,536 bytes with the complete Content-Length, then
+reset the socket. The fixture could serve the full response on the next
+request. Debian curl 7.88.1 with the stock producer arguments
+(`-fLsS --retry 3`) made one GET and printed
+`curl: (56) Recv failure: Connection reset by peer`. The stage retained the
+65,536-byte prefix and the DXC cache contained no files. The producer now
+allows one more invocation on exit 56. Both invocations keep curl's original
+retry policy. A second exit 56 reaches the caller with both errors logged.
+
+Single samples below execute the acquisition subshell from the producer.
+They ran sequentially on the i7-11700KF, CPUs 4 and 5, with both host timing
+locks held. OS file caches were warm. Each stage was fresh. GNU time reports
+seconds and largest individual process RSS in KiB, excluding the server.
+
+| Path | Initial DXC cache | GETs | Exit | Wall | User | Sys | Peak KiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Stock, clean | Empty | 1 | 0 | .08 | .05 | .02 | 12468 |
+| Stock, reset once | Empty | 1 | 56 | .13 | .01 | .02 | 12460 |
+| Revised, clean | Empty | 1 | 0 | .10 | .05 | .03 | 12492 |
+| Revised, reset once | Empty | 2 | 0 | .23 | .07 | .03 | 12652 |
+| Revised, reuse | Verified | 0 | 0 | .09 | .06 | .02 | 3168 |
+| Revised, repeated reset | Empty | 2 | 56 | .26 | .03 | .03 | 12520 |
+| Revised, equal-length mutation | Empty | 1 | 1 | .09 | .05 | .02 | 12672 |
+
+Every successful stage and cached archive matched the pin. Both negative
+controls retained their failed stage for inspection and left their cache
+empty. The recovered cache passed its final recheck. The change is confined
+to shell transport. Compiler and rendering sanitizer coverage is unaffected.
+
 ### Merged bound-color and perspective checks on the RTX 3070
 
 The distributed compiler manager assigned host 4 `851de90d-b765-4276-9228-4d0ebf4ef635`. The supplied archive matched SHA-256 `dc148458d7dabfc7ed7ba093b83b535baa9640b4e351465b71c2104600502174`, all three required members and all 325 internal checksums. Its Git bundle supplies `9752786dc3d4ecd6bba88ca65d1e62ce4aa8156d` on `1e7e074573ea00f3e8b79225ed1130c5775849a7`. On that parent the ordinary publisher rejected 25 objects totalling 4,206,318 bytes against the 4,194,304-byte limit. Host 10 separately ran the rebased source against the historical site, passing 31 cases after the retired-reply change. The paired measurements, independent frame references and deliberate wrong-stage failure above belong to host 10.

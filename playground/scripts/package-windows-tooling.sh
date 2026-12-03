@@ -55,7 +55,12 @@ prepare_graphics() (
         if [[ -f $archive ]]; then
             cp -- "$archive" "$sdk/dxc.tar.gz"
         else
-            curl -fLsS --retry 3 https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.8.2505.1/linux_dxc_2025_07_14.x86_64.tar.gz -o "$sdk/dxc.tar.gz"
+            for attempt in 1 2; do
+                curl -fLsS --retry 3 https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.8.2505.1/linux_dxc_2025_07_14.x86_64.tar.gz -o "$sdk/dxc.tar.gz" && break
+                status=$?
+                if (( status != 56 || attempt == 2 )); then exit "$status"; fi
+                echo 'DXC download failed with curl exit 56. Retrying once.' >&2
+            done
         fi
         (cd "$sdk" && echo "$pin  dxc.tar.gz" | sha256sum --check)
         if [[ ! -f $archive ]]; then
