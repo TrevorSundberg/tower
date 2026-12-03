@@ -71,7 +71,7 @@ export class OutputPane {
     const {entered, reused, reads, writes, replayedStores, bytes, previousBytes} = receipt;
     const wholeProgram = receipt.mode === 'wholeProgramTemporal';
     const summary = wholeProgram
-      ? `Graph · ${receipt.newSteps} new steps · ${receipt.reusedSteps} reused · ${reads} stdin reads · ${writes} stdout writes`
+      ? `Whole-program temporal · ${receipt.newSteps} steps executed · ${receipt.reusedSteps} steps reused`
       : `Driver from entry · ${entered} group entries · ${reused} reused · ${reads} loads · ${writes} body stores · ${replayedStores} replayed stores`;
     this.streamStatus(summary + (previousBytes > bytes ? ' · '+(previousBytes-bytes)+' bytes removed' : ''));
     this.output.dataset.stream = JSON.stringify(receipt);

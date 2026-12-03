@@ -205735,3 +205735,41 @@ performance and memory comparisons do not apply. The focused check ends at
 IDE unit collection. At verification the Jenkins status API returned HTTP
 401 and the live receipt identified `4270a9a0434a0a7cb181992010bba53703bb822b`.
 [Site receipt](https://tower-lang.org/kinmen-build.json)
+
+#### Exact editor and output pane patches for temporal stdin
+
+On main through `cfcb4d04`, the editor already matched both file postimages
+from the manager's `29507cd5` patch. The output pane at `ee59d47d` differed
+from the separate supplied patch in one tooltip string. The reconciled
+`playground/src/output-pane.mjs` has Git blob
+`0faace28fb2c18f8ef8447e8c29946ee78c18220`. Both patches reverse-apply
+cleanly to their UI files. The supplied patch digests are
+`d011fc2fe9f6789416a1be7fe848e83ca8a693d46bb45b96ba2d7e55422863c5`
+(editor) and `f8756af54e75c23d43cca83385b4aadb776e2bed9fc25672028bc31a87aea55a`
+(output pane). The recorder still supplies read and write counts in the
+receipt. The tooltip reports the actual guest steps executed and reused.
+
+On Linux host 11, Chromium 159 ran 21 UI states with **Trace Graph execution**
+unchecked. Changing ROT13 input from `cat` to `car` displayed
+“Whole-program temporal · 74 steps executed · 141 steps reused.” Only the
+changed `e` was marked. Its tooltip reported Graph output invocation 3 at
+`main.tower` bytes [484, 511). A second `car` displayed zero steps executed
+and 215 reused with zero source or stdout marks. Fast and Wasm matched stdout
+and reported a full run. Script-call recording with both options enabled
+continued to report script generations. The independent desktop Playwright
+test from `cfcb4d04` passed with the Graph trace selector enabled (28.0 s).
+The qualifier used the pinned `7bec3a71` reactors and the normal static
+site builder. The earlier release-suite finding for the legacy byte-group
+assertion in `recording-coexistence.spec.mjs` remains separate.
+
+A DOM microbenchmark called `OutputPane.showStream` on identical real
+3-byte and 256-byte ROT13 receipts with one and 256 changed output marks.
+Node 24.22.3 and Chromium ran on logical CPU 6 of the Xeon E5-2676 v3.
+Each profile had one warm-up and five alternating measured batches of 350
+small or 20 large calls. Median wall time per call was 0.0123 → 0.0117 ms
+and 1.160 → 1.165 ms respectively. Renderer CPU counters resolve to 10 ms
+per batch. Renderer process peak RSS sampled across the large batches was
+180,660 KiB before and 177,380 KiB after. These samples share a browser
+process and include its DOM and JavaScript allocations. They measure UI
+rendering. The feature's guest dispatch and native sanitizer evidence
+continues to belong to the pinned runtime source.
