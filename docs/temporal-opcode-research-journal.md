@@ -202671,3 +202671,18 @@ passed again. The twelve canonical and discard chains, submitted shaders
 and Wasm images reproduced the qualification run. The [device captures and
 measurement packet](evidence/array_mip_webgpu_recorder_7d150b94.tar.gz)
 has SHA-256 `74e7224c4f5639e1b6aa033aac544953b89845d89c39a22e302398feb85b4b19`.
+
+**Publication.** The assignment publisher retained the original rendering
+commits, rebased them over `e39066809383f217b9a8e7ba1ca33775e295263b`,
+and ran the checks on the combined revision. The rebuilt compiler SHA-256
+was `706a0ffac81d954560f6baec87d3e3de24bbe899d3d0fff40261e6a7e7345bb9`.
+The physical canonical and editable runs passed with the same captured bytes.
+Both the publisher's remote receipt and an independent ref read observed
+`0da8724e5898bb22c0b407f56399fdec108b581d` on Tower main, including
+the recorder at `a25a322a`. At 10:42 UTC on December 3, 2026 the Jenkins
+job API returned HTTP 401. GitHub reported zero status contexts and check
+runs at this revision. The [live receipt](https://tower-lang.org/kinmen-build.json)
+reported `158c4c18e741f8eb70a19c0ca336813b069e8f8c` with archive SHA-256
+`b6bc1509ed267bd2e42abdb0cf0e1ae9907638e67713f6119dfe0cb65799d7a7`.
+Matching Jenkins and site publication remain unverified. This journal
+receipt adds no executable changes.
