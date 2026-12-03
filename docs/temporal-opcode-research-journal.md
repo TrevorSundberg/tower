@@ -194904,6 +194904,14 @@ and WARP execution and the Jenkins site receipt require their own runs.
 
 The external Windows worker can retrieve the [exact producer archive](evidence/windows_tooling_ed94b020.tar.gz) from Git. Its previous assignment `a7c445b2` could not receive files through the managed Linux worker transfer. The manager independently matched the 201 payload names against the old workflow selection, verified the 202 checksums and embedded source revision, and read the AMD64 machine field in all 54 COFF objects. Use the archived inputs with the native checks from `ed94b020`. For comparison, Jenkins #257 completed Windows package production on the later revision `0aa889b5`.
 
+#### Native MSVC and WARP consumption of the archived Windows package
+
+The compiler manager reported Windows assignment `74bca281` against `ed94b020` (receipt `9d1d28ee-8925-48f4-907e-37a2b47823ba`). On Windows 11 with MSVC 19.44 and the WARP software adapter, all 224 MSVC cases passed. The D3D12 clear, indirect, direct, vertex, words and count groups passed. The standard perspective command exited 1. Supplemental native checks passed five visible phases and 25 link-input checks.
+
+Rendering rehashed the [archived inputs](evidence/windows_tooling_ed94b020.tar.gz) at `fd91d5cf` and matched SHA-256 `60bff0c2d4a70c0db583e2afa285b4be116811916711d839f952361c0dd04ea3`. Source inspection at `ed94b020` confirms that `Link-Samples` rewrites `samples.ninja` for each target. The perspective script writes the memory target's manifest, then queries both the memory and ordinary perspective executables against that manifest. Windows assignment `087c4603` owns the correction and verification through the standard command. Linux assignment `208407b3` owns a separate standalone no-argument access violation.
+
+The five-package cache landed at `f794632e` with same-host restores of the Windows and Metal packages. Native Apple execution remains open.
+
 ### Platform handoff reuse after Jenkins clears the build directory
 
 Assignment `db923950-8c2c-49bf-89a7-313705569508` began at
