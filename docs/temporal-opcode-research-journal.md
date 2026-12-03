@@ -202863,3 +202863,36 @@ served `0da8724e5898bb22c0b407f56399fdec108b581d` with archive SHA-256
 Manager progress receipt `3903885c-ded6-4750-b051-c734bad65d7c` records
 the outstanding matching Jenkins and hosted archive check. This journal
 update reuses the device evidence for the published rendering change.
+
+**Jenkins #305 and the installed request trace.** The Tower rendering
+manager verified Jenkins #305 (queue item 1317) as SUCCESS for the
+preceding integrated recorder, `0da8724e5898bb22c0b407f56399fdec108b581d`.
+The manager downloaded `site.tar.gz`, verified SHA-256
+`9fd9aa3b51b260b16d6bbc695a65954955665308329c41a71ee40703330b34fb`
+and checked all 213 archived assets. On December 3, slot 12 independently
+read the same revision and archive digest from the hosted receipt and
+hashed the 213-entry live deployment manifest to
+`56998a253cb852fd7417ede107f664055ab845673706679a1f868f3b8aed5fb9`.
+At handoff the manager reported #306 testing journal revision
+`6065743a95b55ad0090796d48883ccde6c5d8906`. The installed-bindings
+publication at `9f65fcdd8ec1acb04af046b90e72d538fbd98380` still awaited
+its own matching Jenkins and hosted receipt. [Hosted receipt](https://tower-lang.org/kinmen-build.json) · [Deployment manifest](https://tower-lang.org/deployment-manifest.json)
+
+For the installed application, slot 12 rechecked all nine `device.json`
+captures in the existing evidence packet. Each installation contained
+`mip.wasm`, `webgpu.mjs`, `graphics-imports.mjs` and `host-bytes.mjs`.
+Each capture recorded the following 14 requests to `http://localhost`,
+once per listed path and method.
+
+| Capture step | GET | POST |
+| --- | --- | --- |
+| Load the test page and application | `/`, `/webgpu.mjs`, `/graphics-imports.mjs`, `/host-bytes.mjs`, `/mip.wasm` | — |
+| Fixture 0 | `/0/initial.bin`, `/0/expected.bin` | `/0/mapped.bin` |
+| Fixture 1 | `/1/initial.bin`, `/1/expected.bin` | `/1/mapped.bin` |
+| Fixture 2 | `/2/initial.bin`, `/2/expected.bin` | `/2/mapped.bin` |
+
+Both `/reduce.wgsl` and `/reduce.wgsl.manifest` had zero requests. The
+five canonical captures, three editable captures and instrumented capture
+all reported completion and zero validation errors. This receipt adds
+documentation and reuses the recorded device and performance measurements.
+[Original device captures](evidence/array_mip_installed_bindings_9146c85d.tar.gz)
