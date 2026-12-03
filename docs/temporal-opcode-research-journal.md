@@ -210580,6 +210580,8 @@ changes. Code, fixtures, raw passes and failures, device reports, images,
 command lines, timing samples and receipts are indexed in assignment
 `c31a689d-c1d6-4b3d-b536-21ec5c99aad8.tar.gz`.
 
+### Standalone fixed-point Jenkins check and native execution profiles
+
 Jenkins' Linux language check now runs the native part of the standalone
 fixture with the current checkout's built compiler. It verifies the ABI
 failure cases and two frozen SHA-256 oracles established by the independent
@@ -210596,6 +210598,18 @@ private borrows at `fixed_math.tower:70`. The scalar profile rejected the
 `tower_trap` call at `fixed_math.tower:23`. Those bounded profiles provide no
 optimized native repair receipt for this scene. The Graph and Fast retained
 opcode sessions have separate acceptance paths.
+
+The standalone distribution uses a single framework-dependent .NET 8
+assembly. The Linux x64 host loaded the packaged Tower shared object from
+its application directory. The predicted and corrected 17-body inputs
+matched the managed state after each of 33 ticks. The corrected output
+SHA-256 was `906bd91e87f0f964a7acb8dd8327cb71ac34d5cdb01f1f89c22aab915c1efe4b`.
+The optimized Windows x64 COFF object linked using LLVM 19.1.7 with
+`lld-link /dll /noentry /nodefaultlib /Brepro`. Inspection found the three
+fixture exports and no imports. Windows loader execution is checked on the
+external worker separately. The packaging step does not change the simulation
+or its measured interval. Reproduce from the repository root with
+`bash scaffolding/benchmarks/intgine/standalone/package.sh NEW_DIRECTORY`.
 ## Standalone Intgine prediction corrections
 
 Assignment 87b3108c-033a-4f02-8a9c-8741e22a36c8 started from

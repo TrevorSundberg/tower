@@ -95,3 +95,26 @@ Jenkins runs `check.sh NEW_DIRECTORY --native` in the Linux language check.
 It uses that build's Tower compiler, verifies ABI bounds and compares arithmetic
 and a complete clamped frame to the frozen .NET results. The default check
 also builds the C# project and compares all revisions.
+
+## Run the standalone host
+
+From the repository root, `bash scaffolding/benchmarks/intgine/standalone/package.sh NEW_DIRECTORY`
+checks the paired Linux builds and writes a relocatable .NET 8 host to
+`NEW_DIRECTORY/app`. It includes the Linux x64 shared object, the cross-linked
+Windows x64 DLL and two binary inputs. The same managed assembly loads either
+library through the three exported fixture ABI functions. The Windows DLL
+has no import dependencies. Linking and checking its export table can run
+on Linux. Windows execution requires a Windows x64 .NET 8 runtime.
+
+From the extracted directory, use a Linux shell or Windows **cmd.exe** for
+binary input and output redirection.
+
+```
+dotnet Standalone.dll native-check < 17.in > 17.bin
+dotnet Standalone.dll native-check < corrected.in > corrected.bin
+```
+
+Both commands compare every body's position and velocity with C# at each
+tick and exit on the first mismatch. The complete state traces have the
+SHA-256 digests in `outputs.sha256`. Check them with `sha256sum -c outputs.sha256`
+on Linux or `Get-FileHash 17.bin,corrected.bin` in PowerShell.
