@@ -193942,6 +193942,14 @@ Rendering independently matched the last digest with `git show 035bf2e5:scaffold
 
 Draw report `a9838602-5ee5-472b-9d54-eb2d8c77963d` records 54 host resource and flag cases, 89,544 HUD pixel checks and five raw flag cases. Both island reports and all 17 retained Intel digests replayed byte for byte. The private device note `e54c554494544f8b198071b70b9d024afe99aba3` at `5d34ec04` identifies archive SHA-256 `a4cc99fae3ce879684234083e8a9becc880670e53f0585006de95c8c0467e165`. At `f41032e8` Draw's full fragment still fails for both Vulkan and WebGPU with “expected an ordered comparison of u32 operands” in the helper condition. The retained Tower helper probe recorded the same diagnostic on both targets. The next acceptance is compilation of the unchanged full entry on both targets with a versioned successor. Draw assignment `8d3f5060` owns the direct raw and graded device comparison.
 
+#### Expected pixel changes after editing digit 9
+
+For assignment `3f131cca`, Draw changed the glyph-9 word from 31695 to 31694 at `86e742597375dd2c565ac852190743f48cdff71a`. Rendering checked the retained shipping WGSL (SHA-256 `fd8f8c67634dc07eefbe93758430e776fc13105297d68b1b54ec3b9d1757de86`). Its table has 31695 at index 9. The shift index `(4 - row) * 3 + 2 - column` puts bit zero in the bottom-right cell.
+
+Draw reports that the edited host Wasm fragment changed exactly 135 of 108,732 pixels across the 17 first-history cases (156×41 each). Six images changed, with one 3×3 ink cell removed per visible 9, or 15 cells in total. Float and calibrated sRGB outputs changed at the same coordinates. Both raw-flag cases and all HUD-hidden cases matched their original outputs exactly. Restoring the table reproduced the original module. Compare the successor's edited output against these positions and the retained per-case hashes when the full entry compiles. The edited reference comes from host Wasm; the retained Intel checks cover the unedited shader.
+
+Draw receipt `82324d41-6dfd-4532-9fd3-7b44f99f6ed5` identifies the private Git note `0b3c7747749f63bb5034360970c33cd8821d8374` in `refs/notes/presentation-hud-digit-edit-86e74259` and the reference ZIP SHA-256 `d79b9559d2dea2a357ec1fc99dff768de883ca94c45f1627ef4564b011b63cc7`.
+
 ## Local deployment verifier with concurrent desktop and Pixel 7 profiles
 
 Assignment `b734c18d-9863-5d86-9be2-ffdb8a85dcb3` from the Tower distributed
