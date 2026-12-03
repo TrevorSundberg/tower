@@ -205557,3 +205557,105 @@ changed byte range [2, 3) from `g` to `e`. A second `car` request executed
 zero steps and produced no source or output marks. This replay exercised
 the worker protocol. The headed editor and hosted release are tracked
 separately.
+
+#### Linux worker and package qualification at 7bec3a71
+
+The source publisher confirmed main at
+`7bec3a71ca896c0785605cc4ff2a5b7ff1d76e5d`. The manager owns the editor
+option and independent acceptance test. The worker contract and receipt fields
+are in [the Playground ABI](../playground/ABI.md#whole-program-temporal-stdin).
+The manager's caller supplies a stable program key and acknowledges the last
+displayed request. A source or project change starts a fresh Graph run.
+An ignored candidate or a rejected external effect leaves the acknowledged
+revision available. Fast and Wasm use their ordinary engines.
+
+Linux Chromium 159.0.8154.6 ran the same pasted ROT13 source as the native
+fixture (SHA-256 `4602ce6ba021d9cb29ba7221bf083fe392eadadd4a9019f492f582cc6328b08f`).
+The real execution worker returned the following Graph counts. The other two
+engines independently produced the listed outputs for all six requests.
+
+| Input | Stdout | Dispatched | Reused |
+| --- | --- | ---: | ---: |
+| cat | png | 215 | 0 |
+| car | pne | 74 | 141 |
+| car again | pne | 0 | 215 |
+| ca! | pn! | 61 | 141 |
+| ca | pn | 11 | 141 |
+| empty | empty | 11 | 15 |
+
+On the first edit only stdout byte interval [2,3) changed. The repeated
+input produced zero source rows and zero changed writes. Emptying the last
+two bytes produced a deletion in previous-display coordinates. The
+[two-byte running-total program](../scaffolding/examples/temporal_input/running_total.tower)
+changed its reset branch on `ab0c` → `ab!c`. It emitted `TNV` → `TNUP`
+with 138 dispatched and 149 reused. Removing the middle byte produced
+`TNI` with a short read before EOF. Editing the Base64 program's input
+from `catdogx` to `catdogxy` changed `Y2F0ZG9neA==` to `Y2F0ZG9neHk=`
+with 713 dispatched and 1,396 reused. Ten worker requests separately exercised
+an ignored candidate, source and project replacement, disabling the option
+and recovery after an unsupported foreign effect.
+
+A clean extraction of the [Linux development compiler](../distributions/tower-temporal-input-7bec3a71-linux-x64.tar.gz)
+verified 131 member digests. Its adjacent resources include every builtin and
+generated runtime. Its `--test scaffolding/library/temporal_stdin.tower
+--test-details --jobs 1` run passed all ten discovered tests. The
+[execution worker package](../distributions/tower-temporal-input-7bec3a71-playground.tar.gz)
+verified 132 member digests. The extracted worker and its own complete builtin
+inventory produced 48 matching serial-frontend outputs across Graph, Fast
+and Wasm, plus three shared-frontend Graph outputs. The shared receiver used
+the browser's normal page-owned worker factory and cross-origin isolation.
+An earlier harness started the threaded worker directly and timed out at the
+pool handshake. The production factory supplies the required message port.
+The frozen [archive digests](../distributions/tower-temporal-input-7bec3a71.sha256)
+cover the qualified packages. The unchanged LLVM guest compiler retains its
+822adaaf source identity. All four script image hashes match their assets.
+The checked-in Linux bootstrap built the successor with system LLVM 19.1.7.
+There is no syntax migration. The host SDK supplies libLLVM and startup objects.
+
+Native CTest `tower-graph-temporal` compared clean and repaired output, guest
+state and effects at guest widths 4 and 8. The same test passed with ASan and
+leak checking (4.48 s) and TSan (14.60 s). The linked TSan binary uses the
+Tower allocation and native worker transport. Its changed receipt function
+contains instrumented memory accesses. These fixtures use a single Graph
+controller. This run covers that controller and leaves parallel compiler race
+coverage to the corresponding workload. The build exposes address and thread
+sanitizer modes. An independent Tower UBSan run remains unavailable.
+
+Host 11 had an Intel Xeon E5-2676 v3 at 2.40 GHz, 12 cores and 24 logical
+CPUs. The serving benchmark used Node 24.22.3 and one process at a time,
+pinned to logical CPU 6, with one Graph interpreter. One- and five-minute
+host loads before the measurement were 0.54 and 1.40. Each process compiled
+the same unmodified ROT13 fixture. Times start after frontend compilation
+and include the host ABI, Graph dispatch, and, when enabled, checkpoint and
+receipt generation. Fresh columns have one sample. Edit and identical-input
+columns give medians of five and three warm samples. Values are wall time in
+milliseconds. The evidence records process CPU time for every sample.
+
+| Input bytes | Frontend / mode | Fresh | Last-byte edit | Identical | Peak RSS KiB |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 3 | ad7b8bc4 ordinary | 2.544 | 0.470 | 0.392 | 91,692 |
+| 3 | 7bec3a71 ordinary | 2.670 | 0.461 | 0.427 | 89,836 |
+| 3 | 7bec3a71 temporal | 14.834 | 6.264 | 0.190 | 86,892 |
+| 256 | ad7b8bc4 ordinary | 43.632 | 10.439 | 8.599 | 98,756 |
+| 256 | 7bec3a71 ordinary | 43.630 | 10.153 | 8.525 | 93,220 |
+| 256 | 7bec3a71 temporal | 685.974 | 7.710 | 0.873 | 86,980 |
+
+The predecessor reactor included IDE test exports. Current measurements use
+the release reactor. The 256-byte repair retained 16,080 dispatches and ran
+74. Unchanged input ran zero guest steps. The controller still validates
+retained observations and constructs a receipt. The fresh temporal run
+saves the continuation and scans guest memory at every read to retain its
+nonzero pages. This dominates the 256-byte cold cost. Wasm linear memory's
+high-water mark for that temporal sequence was 23,003,136 bytes, against
+18,087,936 bytes in the current ordinary run. The process RSS figure includes
+the Node host, compilation allocations and the Wasm engine. Guest execution
+has a serial dependency through the cursor and program state. This experiment
+makes no multicore execution speed claim.
+
+The worker evidence for assignment `7068e139-65d3-426f-8778-f3a2e810f08c`
+includes the frozen fixture, full dispatch/write/source receipts, worker
+and sanitizer logs, package inventory verification, timing samples and source
+publication receipt. At qualification the live receipt still identified
+`4270a9a0434a0a7cb181992010bba53703bb822b`. The Jenkins API required
+authentication and the GitHub commit had zero Jenkins statuses or check runs.
+The assigning manager owns hosted UI acceptance and the matching site receipt.
