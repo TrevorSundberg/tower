@@ -17,6 +17,7 @@ import examples.shader_package.grading.sample_device;
 import frame_inputs;
 import camera_frame;
 import camera_cases;
+import hud_cases;
 
 var UniformDescriptor: u32 = 6;
 var UniformUsage: u32 = 16;
@@ -81,7 +82,8 @@ fn read_frames(ctx: ReadbackDevice*, volume: ReadbackImage*, histories: Readback
     defer vkDestroyPipeline(device, raster, null);
     var frame = convert(usize, Extent.width * Extent.height) * bytes;
     var result: BoundBuffer = default;
-    var updates: usize = camera ? camera_steps() : bounded ? 2 : 1;
+    var hud = getenv("HUD_SIZE") != null;
+    var updates: usize = hud ? hud_steps() : camera ? camera_steps() : bounded ? 2 : 1;
     var total = frame * Filters * Histories * updates;
     if !vk_create_bound_buffer(ctx, &result, convert(u64, total), VkTransferDstUsage, VkHostVisible, {create: "create capture", bind: "bind capture"}) { return false; }
     defer vk_release_bound_buffer(device, &result);
@@ -127,8 +129,8 @@ fn read_frames(ctx: ReadbackDevice*, volume: ReadbackImage*, histories: Readback
     for (var update: usize = 0; update < updates; update++) {
         if camera {
             if update != 0 { counted_buffer_barrier(cmd, uniform.handle, FragmentStage | VkStageTransfer, VkStageTransfer, UniformRead | VkTransferWrite, VkTransferWrite); }
-            var offset = camera_update(&camera_buffer, update);
-            if camera_flags(&camera_buffer.frame) != expected_flags(update) { return vk_failure("CPU camera word mismatch"); }
+            var offset = hud ? hud_update(&camera_buffer, update) : camera_update(&camera_buffer, update);
+            if camera_flags(&camera_buffer.frame) != (hud ? hud_flags(update) : expected_flags(update)) { return vk_failure("CPU camera word mismatch"); }
             var size = update == 0 ? sizeof(CameraBuffer) : sizeof(u32);
             vkCmdUpdateBuffer(cmd, uniform.handle, convert(u64,offset), convert(u64,size), bits(void*,bits(u8*,&camera_buffer) + offset));
             counted_buffer_barrier(cmd, uniform.handle, VkStageTransfer, FragmentStage, VkTransferWrite, UniformRead);
@@ -255,10 +257,17 @@ fn exercise(ctx: ReadbackDevice*): bool {
         {"complement.spv", "COMPLEMENT_SIZE", "COMPLEMENT_SHA", "complement.float", "complement.srgb", VolumeSlot, FilterSlot, 30},
         {"edited_mask.spv", "EDITED_MASK_SIZE", "EDITED_MASK_SHA", "edited_mask.float", "edited_mask.srgb", VolumeSlot, FilterSlot, 30},
         {"restored_mask.spv", "RESTORED_MASK_SIZE", "RESTORED_MASK_SHA", "restored_mask.float", "restored_mask.srgb", VolumeSlot, FilterSlot, 30}};
+    var overlay: FragmentCase[5] = {
+        {"camera.spv", "CAMERA_SIZE", "CAMERA_SHA", "camera.float", "camera.srgb", VolumeSlot, FilterSlot, 30},
+        {"hud.spv", "HUD_SIZE", "HUD_SHA", "hud.float", "hud.srgb", VolumeSlot, FilterSlot, 30},
+        {"edited.spv", "EDITED_SIZE", "EDITED_SHA", "edited.float", "edited.srgb", VolumeSlot, FilterSlot, 30},
+        {"wrapped.spv", "WRAPPED_SIZE", "WRAPPED_SHA", "wrapped.float", "wrapped.srgb", VolumeSlot, FilterSlot, 30},
+        {"restored.spv", "RESTORED_SIZE", "RESTORED_SHA", "restored.float", "restored.srgb", VolumeSlot, FilterSlot, 30}};
+    var hud = getenv("HUD_SIZE") != null;
     var camera = getenv("CAMERA_SIZE") != null;
-    var count = (camera ? sizeof(decltype(cameras)) : sizeof(decltype(variants))) / sizeof(FragmentCase);
+    var count = (hud ? sizeof(decltype(overlay)) : camera ? sizeof(decltype(cameras)) : sizeof(decltype(variants))) / sizeof(FragmentCase);
     for (var i: usize = 0; i < count; i++) {
-        var variant = camera ? &cameras[i] : &variants[i];
+        var variant = hud ? &overlay[i] : camera ? &cameras[i] : &variants[i];
         if !camera && variant.uniform_slot != 0 && getenv("FRAME_SIZE") == null { break; }
         var fs: VkShaderModuleHandle* = null;
         if !module_file(ctx.device, variant.module, getenv(variant.size_key), getenv(variant.hash_key), &fs) { return false; }

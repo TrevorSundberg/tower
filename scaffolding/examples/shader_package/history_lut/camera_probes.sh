@@ -27,17 +27,13 @@ probe() {
             [[ $status == 1 && ! -e $dir/$name.$ext && ! -e $dir/$name.$ext.manifest ]] || {
                 echo "Unexpected failure status or stale product for $name.$ext ($status)" >&2; return 1;
             }
-            local diagnostic=$expected
-            case "$expected" in
-                '/'|'%') if [[ $ext == wgsl ]]; then diagnostic='unsupported binary operator in integer shader expression'; fi ;;
-            esac
-            grep -F "$dir/source.tower:" "$dir/$ext.log" | grep -F ": $diagnostic" || return "$status"
+            grep -F "$dir/source.tower:" "$dir/$ext.log" | grep -F ": $expected" || return "$status"
             echo "$name $ext rejected ($status)"
         fi
     done
 }
 probe camera '' pass
-probe raw_helper '' 'expected an ordered comparison of u32 operands' \
+probe raw_helper '' pass \
     'fn raw_requested(flags: u32): bool { return (flags & 268697600) != 0; }' 'raw_requested(flags)'
 probe complement '' pass '' '(flags & 268697600) == 0'
 work_source="$out/mask_edit"
@@ -53,18 +49,27 @@ return_color='color.a = 1.0; return;'
 probe slot_lane 'color.r = color.r + frame.vp[7];' pass
 probe uniform_runtime 'var other = frame.info[x];' 'uniform array read requires an in-range literal index'
 probe nested "if flags < y { if x < 3 { $return_color } $return_color }" pass
-probe open_arm 'if flags < y { color.r = 1.0; }' 'fragment if arm must return a color'
+probe open_arm 'if flags < y { color.r = 1.0; }' pass
 probe masked_ne "if (flags & 268697600) != 0 { $return_color }" pass
 probe bare_ne "if flags != 0 { $return_color }" pass
 probe equality "if flags == x { $return_color }" pass
-probe div_literal "if (flags / 10) < y { $return_color }" '/'
-probe div_runtime "if (flags / y) < 10 { $return_color }" '/'
-probe remainder "if (flags % 10) < y { $return_color }" '%'
-probe shift "if (flags >> x) < y { $return_color }" 'unsupported Foundation statement'
+probe div_literal "if (flags / 10) < y { $return_color }" pass
+probe div_runtime "if (flags / y) < 10 { $return_color }" 'fragment divisor must be provably nonzero'
+probe remainder "if (flags % 10) < y { $return_color }" pass
+probe guarded_div "if y != 0 { if (flags / y) < 10 { $return_color } $return_color }" pass
+probe zero_rem "if (flags % 0) < x { $return_color }" 'fragment divisor must be provably nonzero'
+probe shift "if (flags >> x) < y { $return_color }" pass
 probe runtime_and "if (flags & y) == x { $return_color }" pass
 probe bit_and "if (flags & 65535) < y { $return_color }" pass
-probe glyphs "if x < 13 { if glyphs[x] < flags { $return_color } $return_color }" 'unsupported Foundation expression' \
+probe glyphs "if x < 13 { if glyphs[x] < flags { $return_color } $return_color }" pass \
     'var glyphs: u32[13] = {31599,11415,29671,29647,23497,31183,31215,29257,31727,31695,31140,31716,31183};'
+probe unbounded_table "if glyphs[x] == 1 { $return_color }" 'fragment word table index must be provably in range' \
+    'var glyphs: u32[2] = {3,4};'
+probe outside_guard "if x < 2 { color.b = 1.0; } if glyphs[x] == 1 { $return_color }" 'fragment word table index must be provably in range' \
+    'var glyphs: u32[2] = {3,4};'
+probe unsafe_place "if (flags / place(x)) < y { $return_color }" 'fragment divisor must be provably nonzero' \
+    'fn place(x: u32): u32 { if x < 2 { return 2; } return 0; }'
+probe both_open 'if x < y { color.r = 1.0; } else { color.b = 1.0; }' pass
 "$SDK/bin/spirv-cross" "$out/camera.spv" --reflect > "$out/camera.reflect.json"
 jq -e '.ubos[0] as $u | $u.set==0 and $u.binding==30 and $u.block_size==128 and
     ([.types[$u.type].members[].offset]==[0,64,80,96,112]) and

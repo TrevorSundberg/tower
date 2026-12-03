@@ -1,7 +1,7 @@
 // Browser boundary for the offscreen presentation check. Read back the
 // attachment on the queue that owns the two histories and the one LUT upload.
 export async function capture(mode = false) {
-  const frames = mode === true, camera = mode === 'camera';
+  const frames = mode === true, hud = mode === 'hud', camera = hud || mode === 'camera';
   const adapter = await navigator.gpu.requestAdapter({powerPreference:'high-performance'});
   if (!adapter || adapter.info.isFallbackAdapter !== false) throw Error('hardware adapter required');
   const device = await adapter.requestDevice();
@@ -76,7 +76,7 @@ export async function capture(mode = false) {
     let mirror, cpu, framePtr;
     if (camera) {
       mirror = new Uint8Array(frameSize);
-      const {instance} = await WebAssembly.instantiate(await bytes('camera_cases.wasm'),{tower:{trap(){throw Error('CPU camera read trapped');}}});
+      const {instance} = await WebAssembly.instantiate(await bytes(hud ? 'hud_cases.wasm' : 'camera_cases.wasm'),{tower:{trap(){throw Error('CPU camera read trapped');}}});
       cpu = instance.exports;
       cpu.tower_main();
       framePtr = cpu.memory.grow(1)*65536;
@@ -87,7 +87,7 @@ export async function capture(mode = false) {
       }
     }
     if (frames) queue.writeBuffer(frame,128,new Uint8Array(128).fill(0xa5));
-    const variants = camera ? ['control','camera','complement','edited_mask','restored_mask'] :
+    const variants = hud ? ['camera','hud','edited','restored','wrapped'] : camera ? ['control','camera','complement','edited_mask','restored_mask'] :
       frames ? ['probeControl','probeControlSwapped','frame','swapped'] : ['control','present','edit','editControl','restored'];
     for (const name of variants) {
       const fragment = await module(name);
@@ -110,16 +110,16 @@ export async function capture(mode = false) {
           const entries=[{binding:298,resource:view},{binding:806,resource:sampler}];
           if (frames || camera || name==='control' || name==='editControl') entries.push({binding:name==='swapped'?19:30,resource:{buffer:frame,offset,size:128}});
           const group=device.createBindGroup({layout:pipeline.getBindGroupLayout(0), entries});
-          const steps = camera ? cpu.camera_steps() : inputs.length;
+          const steps = hud ? cpu.hud_steps() : camera ? cpu.camera_steps() : inputs.length;
           for (let update=0;update<steps;update++) {
             const input=inputs[update];
             if (camera) {
               const view=new DataView(mirror.buffer);
-              const at=cpu.camera_update(framePtr,update);
+              const at=hud ? cpu.hud_update(framePtr,update) : cpu.camera_update(framePtr,update);
               mirror.set(new Uint8Array(cpu.memory.buffer,framePtr,frameSize));
               queue.writeBuffer(frame,at,update===0 ? mirror : mirror.subarray(at,at+4));
               const flags=cpu.camera_flags(framePtr+offset)>>>0;
-              if (flags!==(cpu.expected_flags(update)>>>0)) throw Error('CPU frame.info[3] mismatch');
+              if (flags!==((hud ? cpu.hud_flags(update) : cpu.expected_flags(update))>>>0)) throw Error('CPU frame.info[3] mismatch');
               report.camera.words.push({name,format,filter,update,flags,neighbor:view.getUint32(376,true),decoy:view.getUint32(124,true)});
             } else if (input) {
               if (input.byteLength !== 128) throw Error('Wrong frame size');

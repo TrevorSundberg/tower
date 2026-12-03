@@ -194350,6 +194350,19 @@ Draw reports that the edited host Wasm fragment changed exactly 135 of 108,732 p
 
 Draw receipt `82324d41-6dfd-4532-9fd3-7b44f99f6ed5` identifies the private Git note `0b3c7747749f63bb5034360970c33cd8821d8374` in `refs/notes/presentation-hud-digit-edit-86e74259` and the reference ZIP SHA-256 `d79b9559d2dea2a357ec1fc99dff768de883ca94c45f1627ef4564b011b63cc7`.
 
+### Fragment word operations for the presentation HUD
+
+Rendering assignment `3f131cca-f060-5a72-8269-57f4fe2efe95` on host 4 started at
+`555be551` and fast-forwarded to `666bbf95`. The manager's Draw intake above
+pins entry, table, frame and LogC at `86e74259`. That commit is unavailable in
+the assigned Tower Git object store. The fallback uses the checked camera
+entry and the 13-word table in camera_probes.sh. Both predecessor archives
+at `035bf2e5` passed their full internal checksum manifests. Its saved
+Foundation represents variable right shift as a masked loop with division
+by two, and global array initialization as typed pointer copies and stores.
+The retained compact WGSL at `5945314b` returns the graded color when bit 16
+is set. When clear, the HUD uses the low 16 bits as FPS.
+
 ## Local deployment verifier with concurrent desktop and Pixel 7 profiles
 
 Assignment `b734c18d-9863-5d86-9be2-ffdb8a85dcb3` from the Tower distributed

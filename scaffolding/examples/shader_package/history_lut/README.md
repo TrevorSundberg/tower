@@ -220,3 +220,66 @@ both APIs, parities and filters. It also compares each channel with the
 Tower CPU clamp, LogC and nearest/trilinear LUT reference. Raw color and
 alpha match exactly. For graded RGB the CPU bounds are 1/2048 linear float
 and one sRGB code. Nearest float matches exactly.
+
+## Editable FPS glyph fragment
+
+[hud_present.tower](hud_present.tower) is a three-pixel camera consumer. It
+uses the production descriptor layout, raw bypass, LogC and volume lookup.
+Bit 16 hides the overlay. With that bit clear, the first pixel displays
+the left cell of the tens digit and the next two display the center and
+right cells of the units digit. Each comes from the bottom row. Draw's
+full panel geometry and its private entry remain a separate qualification.
+
+The fragment writer inlines checked scalar word helpers. A runtime quotient
+or remainder needs a divisor with a proven lower bound above zero. A literal,
+a branching helper returning positive places, or a dominating comparison of
+the same SSA value can establish this. A global u32 table needs a complete
+ordered sequence of literal stores and an index proven in range. Remainder
+by the digit count or a dominating upper-bound check can establish the index.
+The writer follows Tower's checked, width-masked loop for a variable shift.
+Color components updated on open branches rejoin individually. Loops support
+word locals and loop branches. Arbitrary pointer helpers, effectful table
+setup and general mixed helper exits are outside this profile.
+
+From a Tower checkout, use Debian x86-64 LLVM 19 and set `SDK` to a
+SPIRV-Tools and SPIRV-Cross prefix containing the executables in `bin/`.
+Use a fresh output directory.
+
+```bash
+set -euo pipefail
+f=$PWD/scaffolding/examples/shader_package/history_lut
+out=$PWD/build/presentation_hud
+bash playground/scripts/build_linux_x64.sh "$out/compiler"
+export TOWERC=$out/compiler/towerc
+bash "$f/camera_probes.sh" "$out/matrix"
+bash "$f/hud_products.sh" "$out/products"
+mkdir -p "$out/prior" "$out/site"
+tar xzf distributions/tower-raw-history-f41032e8-evidence.tar.gz -C "$out/prior"
+(cd "$out/prior" && sha256sum -c --quiet SHA256SUMS)
+cd "$out/site"
+cp "$out/prior/site"/{index.html,even.bin,odd.bin,lut.bin,vertex.wgsl,vertex.spv} .
+cp "$out/prior/site"/vertex.{spv,wgsl}.manifest .
+cp "$out/matrix"/camera.{spv,wgsl}{,.manifest} .
+cp "$out/matrix"/{nested,slot_lane}.wgsl{,.manifest} .
+cp "$out/products"/{hud,edited,restored,wrapped}.{spv,wgsl}{,.manifest} .
+cp "$f/webgpu.mjs" .
+for name in hud_cases hud_reference; do
+    "$TOWERC" "$f/$name.tower" --jobs 1 --foundation "$f/../../../foundation.tower" \
+        --target wasm32-unknown-unknown -o "$name.wasm"
+done
+make -f "$f/Makefile" TOWERC="$TOWERC" CC="$CC" SDK="$SDK" \
+    SYSROOT="${TOWER_SYSROOT:-/}" LOADER="${LOADER:-$SDK/lib/libvulkan.so.1}"
+VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation bash "$f/hud_native.sh" >native.log 2>&1
+if grep -E 'VUID-|Validation Error' native.log; then exit 1; fi
+python3 -m http.server 19132 --bind 127.0.0.1
+```
+
+In a fresh hardware WebGPU browser document on the loopback origin, save
+the JSON result of `await (await import('/webgpu.mjs')).capture('hud')`.
+Run `node "$f/compare_hud.mjs" capture.json` in the site directory. Both
+hardware APIs must complete 440 readbacks, with the same bytes on each API.
+The independent [Tower oracle](hud_reference.tower) uses decimal bottom-row
+pixels, the CPU raw/grade functions and the captured histories and LUT.
+For digit 9 the edit from 31695 to 31694 removes only the rightmost
+cell. Steps 1, 6, 8, 9 and 10 must change at x=2. Restoration and adding
+32 to every shift count must reproduce the original pixels.

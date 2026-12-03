@@ -1,0 +1,22 @@
+import tower;
+import camera_reference;
+
+// Bottom rows of the decimal digits, transcribed as left/center/right pixels.
+// This oracle uses no shader glyph words or shifting arithmetic.
+var bottom_rows: u8[30] = {
+    1,1,1, 1,1,1, 1,1,1, 1,1,1, 0,0,1,
+    1,1,1, 1,1,1, 0,0,1, 1,1,1, 1,1,1
+};
+export fn hud_channel(lut: u16*, texel: u16*, flags: u32, linear: bool, x: u32, c: i32, overlay: bool, edit: bool): f64 {
+    var raw = (flags & 268697600) != 0;
+    if overlay && !raw && (flags & 65536) == 0 {
+        var fps = flags % 65536;
+        var digit = (x == 0 ? fps / 10 : fps) % 10;
+        if bottom_rows[digit * 3 + x] != 0 && !(edit && digit == 9 && x == 2) {
+            if c == 0 { return convert(f64, convert(f32, 0.85)); }
+            if c == 2 { return convert(f64, convert(f32, 0.65)); }
+            return 1.0;
+        }
+    }
+    return expected_channel(lut, texel, raw, linear, c);
+}

@@ -1,0 +1,13 @@
+import tower;
+import camera_cases;
+
+// Same bound range and guard layout as the camera suite. Index 9's
+// bottom-right cell distinguishes the one-bit table edit.
+var hud_words: u32[11] = {0, 19, 65555, 262163, 268435475, 268763155, 79, 17, 99, 2147483667, 19};
+export fn hud_steps(): usize { return sizeof(decltype(hud_words)) / sizeof(u32); }
+export fn hud_flags(step: usize): u32 { return hud_words[step]; }
+export fn hud_update(buffer: CameraBuffer*, step: usize): usize {
+    if step == 0 { return camera_update(buffer, 0); }
+    buffer.frame.info[3] = hud_flags(step);
+    return CameraOffset + sizeof(CameraFrame) - sizeof(u32);
+}
