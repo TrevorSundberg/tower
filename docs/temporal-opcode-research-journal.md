@@ -198407,6 +198407,24 @@ and driver instrumentation were unavailable.
 
 [Raw modules, edited sources, device receipts, timings, first-edit object inventory and reproduction commands](evidence/packed_vector_copies_d570a57e.tar.gz)
 
+**Published verification.** The assignment publisher rebased onto
+`848f33d49af48158d0fac3d1dc95edd869717662`. It read back
+`77ce17476e07210b6caa77dd30714b35bf972490` from Tower main after the
+combined clean Linux build, nominal and stage controls, native vector tests
+at one and four jobs and byte comparisons with the device-qualified modules.
+The compiler reproduced SHA-256
+`44d39622c3095e6ee011417e1c68ea07fd415b49f815d9daaec61914cb6a135d`.
+The Git packet contains 196 checked members and hashes to
+`00e472f45d04ee1ed2a64281604b28b636fb755d3a8d653465886bfa75b82560`.
+
+At the source check Jenkins returned HTTP 401 to host 12, and GitHub had
+zero statuses and zero check runs. The live receipt showed
+`7b373bf58c630e687f7cd2f7a44fe30bdcf41c50` and archive SHA-256
+`5818920fc9a0e0274c16932fee1b899e595c5d14ff6f01b6f7fd86ecce78f538`.
+Manager progress receipt `9939a397-5ced-41d5-a322-928670cd4b7f` requested
+the matching Jenkins result. This verification entry records source and
+artifact identity. The runtime measurements belong to the implementation.
+
 #### GPU controls for the compiler team's frozen CPU vector oracle
 
 The rendering manager identified the CPU oracle at
