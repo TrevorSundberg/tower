@@ -6,18 +6,22 @@ with the platform `sha256sum` command and returns the compiler path. There is
 no installer, unpacking step, bootstrap cache or Python dependency on this path.
 `TOWER_BOOTSTRAP_COMPILER` remains an explicit development override.
 
-The current Linux x64 pin supports ordinary script imports, their resolved
-file identities and their compiler-service package dependencies. It was built
-from `99d122f4952bdaeda0bf8459a5da892ca5825237` on Debian 12 with LLVM 19.1.7.
-The 2,391,456-byte executable has SHA-256
-`022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`.
-The packaged Foundation syntax resource comes from `06e6ef65` and accepts
-loads from string literals in canonical Foundation. In `development.json`,
-`build` and `source_files` describe the original executable build.
-`resource_sources` identifies the later grammar shipped beside it.
-The 100 checked package members include the editable Bedrock grammar and the Linux x64
-script service archives. The ELF runpath points to `/usr/lib/llvm-19/lib`.
-See [module imports](../docs/modules.md) for the declaration and binding rules.
+The Linux x64 development compiler was built from
+`236d0917dc574e861ae657d18f483d9662b8a92d` on Debian 12 with LLVM 19.1.7.
+It checks source-defined floating arithmetic through declaration aliases and
+reparses the canonical Foundation representation of restricted floating types.
+The 2,616,464-byte executable has SHA-256
+`1dd3f099ba90fa6347e688d2da9b3eef8f983af27befd62001a458ed0c12072f`.
+The package checks 126 members including editable grammar, standard types,
+target runtimes and Linux script service archives. The ELF runpath points to
+`/usr/lib/llvm-19/lib`. The complete inventory and build provenance are
+in [development.json](development.json). See [type values](../docs/type-values.md)
+for the policy contract and [module imports](../docs/modules.md) for binding rules.
+
+The preceding executable, built from `99d122f4952bdaeda0bf8459a5da892ca5825237`,
+has SHA-256 `022e5350fc8a6682faca7d51b5e40923b387544cdbfd5ccae7f85572d0fd7688`.
+Its 100-member distribution includes the later Foundation syntax from
+`06e6ef65` for loads from string literals.
 
 The predecessor includes the Tower hosted ELF linker and `--link-executable`,
 world-owned compiler work, dependency scheduling and the published ECS storage

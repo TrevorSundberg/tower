@@ -200344,6 +200344,101 @@ at one and four jobs. The immutable predecessor also read the default source
 declarations and executed the unchanged consumer. Retained-session and
 broader validation follow this initial CLI check.
 
+#### Published source, clean bootstrap and validation
+
+The registered publisher rebased the first source commit `a86f2b17` onto
+`139a547b` and verified main `b06881e6d0aea3eb493dfe54bee99e7e46dbdc40`.
+The recheck used a fresh default Linux build, both vms, Foundation reparse
+and one/four-job edit and restore. Foundation SHA-256 was
+`ec3c5d5bdb9d0b2049725ade98c7f1db36dd97e99895d506f95bdaf4e78bcb2a`.
+
+One further control applied the same generic addition to raw binary32 and a
+restricted binary32 declaration. The first increment reused the unrestricted
+specialization and printed both sums. The follow-up includes restrictions in
+descriptor equality and in canonical type lookup. A restricted descriptor
+has the explicit Foundation spelling `float_type(width, allowed)`; the
+one-argument constructor keeps the original raw representation. Both
+static and executed constructor paths check the mask. The corrected control
+rejects the second instantiation. A positive input multiplied negative zero
+through the restricted alias and printed the binary32 word 2147483648,
+false for equality to raw binary32, and true for equality to the producer.
+Reparsed Foundation reproduced the three lines. These inputs are in the
+assignment evidence packet.
+
+The formatter suite caught three explanatory comments from the new grammar
+clause in every legacy canonical program. Removing those comments from the
+prelude restored the existing scalar goldens. The bit assignments live in
+the type-values contract. The editor's earlier floating-constructor
+description prefix remains available with the optional argument documented.
+
+The source receipt is `236d0917dc574e861ae657d18f483d9662b8a92d`.
+The predecessor built that revision from a fresh output directory with
+`bash playground/scripts/build_linux_x64.sh OUTPUT`, with its complete resources
+and Debian LLVM 19.1.7. After normalizing the ELF runpath to
+`/usr/lib/llvm-19/lib`, the hosted Tower packager verified 126 members.
+The executable SHA-256 is
+`1dd3f099ba90fa6347e688d2da9b3eef8f983af27befd62001a458ed0c12072f`.
+The checksum inventory SHA-256 is
+`a9a12db63c1f99befe5189379d10f144960cb06c719105dc5338d830570b89c7`.
+The LLVM license from the pinned vendor revision matched the predecessor's
+license byte for byte. The relocated compiler and a fresh default build
+using the new checked-in package both exercised the alias and restricted
+Foundation consumers. The unrelocated executables built from both generations
+on this host matched SHA-256
+`00477e70a85fcaaa3352cc48824c6f2dec8691bda012c2938489564d1aace66c`.
+
+In one execution session the retained-sources test updates the imported
+`types` document, checks the alias failure, exercises multiplication on the
+restricted type, restores the document and obtains 1082130432 again.
+It runs at widths one and two. The latter observed two concurrent LR workers.
+The existing ownership counters returned to zero. Running the stock f64
+consumer with a single bit removed in each of four trials rejected its matching
+binary and compound operator at widths one and four. Unmodified i32 arithmetic
+printed 3. Graph, fast VM, Foundation reparse and native Linux execution under
+both numeric profiles agreed on all four scalar control words, including
+binary32 and binary64 negative zero. The existing floating, types, formatter,
+retained source and type-smoke selections passed. The rebuilt Playground reactor
+produced output 1082130432, then the policy error at byte 91 with zero guest
+steps, then the original output. All 18 frozen vector cases retained their
+expected status, diagnostic, position, output and step count.
+
+For the native tests only, a compiler launcher supplied the Debian SDK
+sysroot to the link commands. The address-instrumented retained-sources
+selection passed with leak detection, as did the thread-instrumented
+selection with overlap two. PIE TSan initially failed at startup when the host
+denied its ASLR personality request. Linking the instrumented objects without
+PIE ran the test to completion. The link maps show the native allocator and
+pthread transport in `libtower-compiler-memory.a`. The instrumented policy
+function contains ASan load checks and TSan read hooks. The build exposes
+address and thread sanitizer lanes. Source-level undefined-behavior
+instrumentation remains unverified.
+
+#### Cost of the floating prelude on host 10
+
+One AMD Ryzen 5 9600X, Debian 12, Linux x64, LLVM 19.1.7. Both arms used the
+graph interpreter, the same fixture bytes and the same CPUs (0, 1, 3, 4)
+with idle SMT siblings. The host timing locks covered the entire comparison.
+Each cell below is the median of five fresh processes after one warmup.
+Baseline is `ad0e56eb`, candidate is `236d0917`. Output was checked in every
+sample. CPU includes user and system. The larger input has 300 independent
+floating function bodies and prints 1087373312.
+
+| Input | Jobs | Wall seconds, baseline → candidate | CPU seconds | Peak RSS KiB | Compile ms |
+| --- | ---: | --- | --- | --- | --- |
+| Alias | 1 | 0.11 → 0.11 | 0.10 → 0.11 | 82912 → 84292 | 71.048 → 72.951 |
+| Alias | 4 | 0.13 → 0.13 | 0.12 → 0.13 | 88284 → 92036 | 86.075 → 86.519 |
+| 300 bodies | 1 | 0.13 → 0.13 | 0.13 → 0.13 | 95880 → 96376 | 92.597 → 92.203 |
+| 300 bodies | 4 | 0.14 → 0.15 | 0.15 → 0.16 | 100340 → 103200 | 98.363 → 101.594 |
+
+At four jobs the alias's separate glibc allocation trace grew from 417,678,508
+to 432,040,299 cumulative bytes and from 25,289,342 to 29,791,617 peak live
+bytes. Running the same candidate executable with only the predecessor
+`types.tower` substituted brought these back to 417,678,727 and 25,289,447.
+The extra allocation is attributable to processing the changed prelude on
+this fixture. Four workers cost more wall time than one on both inputs.
+The [type-values contract](type-values.md#floating-binary-arithmetic-policy)
+lists the unported operations. Integer binary policy is the next migration.
+
 ### Indexed frame recording on a caller-owned WebGPU compute pass
 
 Rendering assignment `c7a72496-f1c6-423c-9e33-3af75f8b67ec`, host 2.
@@ -200489,27 +200584,3 @@ The final integrated local manifest is `87228194d7612dc8a0f70fe11ceaaad5418e0d97
 The coordinator's Linux producer receipt `a603864e-13be-4ad9-ad2d-09d21bee9164` retains two independent packages for Tower `139a547b0366a7d041dfda70006f546e90b9a0cb`. I verified the evidence archive (SHA-256 `b7bf1432ab67c32502e9a071288261df66c8454eaeabb9ce1a2d77f3ddadf189`) and all 206 entries in its manifest, compared the two compressed packages byte for byte, and recomputed all 202 inner checksums in each. Both archives are 626,740 bytes, SHA-256 `c56b9d2ade013f2399fb1398f5071c17568a8fcfa271775d2c12b8f62e7187f5`. For both runtime objects, bytes outside the four-byte COFF timestamp agree with both stock builds. The repaired timestamp is zero.
 
 The Wine run recorded the expected CPU buffers and then stopped at `CreateDXGIFactory2` with HRESULT `0x887a0004`. Native Windows assignment `39b5a2c1-485d-4cc8-9a8d-969822783f84` owns the WARP readback on this package. The coordinator's upload endpoint returned `Unknown assignment` for the external worker, so the [original Linux producer archive](evidence/windows-tooling-inputs-139a547b.tar.gz) is available through Git. Its internal `source-revision` remains the tested producer commit. This handoff copies verified bytes and changes no executable or build rule.
-The registered publisher rebased the first source commit `a86f2b17` onto
-`139a547b` and verified main `b06881e6d0aea3eb493dfe54bee99e7e46dbdc40`.
-The recheck used a fresh default Linux build, both vms, Foundation reparse
-and one/four-job edit and restore. Foundation SHA-256 was
-`ec3c5d5bdb9d0b2049725ade98c7f1db36dd97e99895d506f95bdaf4e78bcb2a`.
-
-One further control applied the same generic addition to raw binary32 and a
-restricted binary32 declaration. The first increment reused the unrestricted
-specialization and printed both sums. The follow-up includes restrictions in
-descriptor equality and in canonical type lookup. A restricted descriptor
-has the explicit Foundation spelling `float_type(width, allowed)`; the
-one-argument constructor keeps the original raw representation. Both
-static and executed constructor paths check the mask. The corrected control
-rejects the second instantiation. A positive input multiplied negative zero
-through the restricted alias and printed the binary32 word 2147483648,
-false for equality to raw binary32, and true for equality to the producer.
-Reparsed Foundation reproduced the three lines. These inputs are in the
-assignment evidence packet.
-
-The formatter suite caught three explanatory comments from the new grammar
-clause in every legacy canonical program. Removing those comments from the
-prelude restored the existing scalar goldens. The bit assignments live in
-the type-values contract. The editor's earlier floating-constructor
-description prefix remains available with the optional argument documented.

@@ -1,0 +1,35 @@
+import tower;
+
+// Function attribute for a read-only scalar parameter record and indexed words.
+// The storage descriptor binds the arena. storage_offset locates its word array.
+struct ComputeParameters {
+    push_bytes: u32;
+    uniform_group: u32;
+    uniform_binding: u32;
+    storage_group: u32;
+    storage_binding: u32;
+    storage_offset: u32;
+}
+extern fn tower_shader_compute_parameters_v1(layout: ComputeParameters*): void;
+
+// Storage variables follow the order of the two u32 pointer parameters.
+struct WordStoragePair {
+    first_group: u32;
+    first_binding: u32;
+    second_group: u32;
+    second_binding: u32;
+}
+extern fn tower_shader_word_storage_pair_v1(layout: WordStoragePair*): void;
+
+// Nominal witness shared by all frame-specific import attributes.
+struct ParameterShaderImport {}
+extern fn tower_parameter_shader_import_v1(protocol: ParameterShaderImport*): void;
+
+fn ParameterShader(FrameType: type): type {
+    struct Request { protocol: ParameterShaderImport; entry: function(void, FrameType*, u32*); }
+    return Request;
+}
+
+fn parameter_shader(FrameType: type, entry: function(void, FrameType*, u32*)): ParameterShader(FrameType) {
+    return {protocol: default, entry: entry};
+}

@@ -1,0 +1,56 @@
+import tower;
+
+fn lanes2(T: type): type {
+    struct Result { x: T; y: T; }
+    return Result;
+}
+
+fn lanes3(T: type): type {
+    struct Result { x: T; y: T; z: T; }
+    return Result;
+}
+
+fn lanes4(T: type): type {
+    struct Result { r: T; g: T; b: T; a: T; }
+    return Result;
+}
+
+fn vec(T: type, width: usize): type {
+    if width == 2 { return lanes2(T); }
+    if width == 3 { return lanes3(T); }
+    if width == 4 { return lanes4(T); }
+    trap("Expected two, three or four vector lanes", 0);
+    return T;
+}
+
+var f32_2: type = vec(f32, 2);
+var f32_3: type = vec(f32, 3);
+var f32_4: type = vec(f32, 4);
+
+// Resolve the lane count before admitting any access to the packed f32 fields.
+fn f32_lane_count(V: type): usize {
+    if type_value(V) == type_value(f32_2) { return 2; }
+    if type_value(V) == type_value(f32_3) { return 3; }
+    if type_value(V) == type_value(f32_4) { return 4; }
+    trap("Expected a fixed f32 vector", 0);
+    return 0;
+}
+
+fn vec_add(V: type, left: V, right: V): V {
+    var count = comptime(f32_lane_count(V));
+    var result: V;
+    var output = bits(f32*, &result);
+    var lhs = bits(f32*, &left);
+    var rhs = bits(f32*, &right);
+    for (var i: usize = 0; i < count; i++) { output[i] = lhs[i] + rhs[i]; }
+    return result;
+}
+
+fn vec_scale(V: type, value: V, scale: f32): V {
+    var count = comptime(f32_lane_count(V));
+    var result: V;
+    var output = bits(f32*, &result);
+    var input = bits(f32*, &value);
+    for (var i: usize = 0; i < count; i++) { output[i] = input[i] * scale; }
+    return result;
+}

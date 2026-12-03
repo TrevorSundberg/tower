@@ -1,0 +1,17 @@
+import tower;
+import library.fixed_vectors as fv;
+import library.graphics.array_image;
+
+struct SampledFloat2D {}
+struct WriteRgba32Float2D {}
+
+extern fn plane_load_zero(image: SampledFloat2D*, x: u32, y: u32, result: fv.f32_4*): void;
+extern fn plane_store(image: WriteRgba32Float2D*, x: u32, y: u32, value: fv.f32_4*): void;
+extern fn plane_extent(image: WriteRgba32Float2D*, axis: u32): u32;
+
+// Coordinates for the second sampled parameter of a workgroup-image entry.
+struct SecondImageBinding { group: u32; binding: u32; }
+fn second_image_binding(group: u32, binding: u32): SecondImageBinding {
+    return {group: group, binding: binding};
+}
+extern fn tower_shader_second_image_binding_v1(value: SecondImageBinding*): void;

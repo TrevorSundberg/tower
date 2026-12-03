@@ -13,8 +13,9 @@ var i32: type = signed_integer(32);
 var u32: type = unsigned_integer(32);
 var i64: type = signed_integer(64);
 var u64: type = unsigned_integer(64);
-var f32: type = float_type(32);
-var f64: type = float_type(64);
+parse CoreDeclare |= 'var' $name:Identifier ':' $type:CoreType '=' $value:CoreValue ':' $binary_arithmetic:CoreOperand ';';
+var f32: type = float_type(32) : 15;
+var f64: type = float_type(64) : 15;
 var bool: type = boolean_type();
 var void: type = empty_type();
 // This representation takes its width from the explicit target description.

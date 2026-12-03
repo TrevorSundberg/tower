@@ -1,2 +1,209 @@
-// The Playground supplies these imports at its WebIDL command bridge.
+import tower;
 import .gpu;
+import .gpu_readback;
+import .shader_code;
+
+// The browser retains the WebIDL objects through queue completion. These
+// opaque handles belong to one run and must never be dereferenced by Tower.
+struct BrowserDevice {}
+struct BrowserQueue {}
+struct BrowserEncoder {}
+struct BrowserCommands {}
+struct BrowserTexture {}
+struct BrowserView {}
+struct BrowserPipelineLayout {}
+struct BrowserLayout {}
+struct BrowserGroup {}
+struct BrowserSampler {}
+
+// Exactly one resource per entry. Buffer ranges are bytes. Entries and upload
+// bytes are borrowed during the call. Resource handles expire at frame submit.
+struct BrowserGroupEntry {
+    offset: u64; size: u64;
+    buffer: GpuBuffer*; view: BrowserView*; sampler: BrowserSampler*;
+    binding: u32;
+}
+
+enum BrowserAddressMode: u32 { ClampToEdge, Repeat, MirrorRepeat }
+var BrowserTextureBinding: u32 = 4;
+struct BrowserFrame {
+    device: BrowserDevice*; encoder: BrowserEncoder*; target: BrowserTexture*;
+    view: BrowserView*; format: u32; width: u32; height: u32;
+}
+
+enum BrowserLoad: u32 { Clear, Load }
+enum BrowserStore: u32 { Store, Discard }
+// One pass on the encoder and attachment supplied by the caller. Only the
+// caller may finish or submit the encoder. End the pass before returning.
+struct BrowserRecording {}
+enum BrowserIndexFormat: u32 { Uint16, Uint32 }
+extern fn webgpu_recording_render(scope: BrowserRecording*, load: BrowserLoad, store: BrowserStore,
+    clear_rgb: u32): GpuRenderPass*;
+extern fn webgpu_render_index_buffer(pass: GpuRenderPass*, buffer: GpuBuffer*, format: BrowserIndexFormat,
+    offset_bytes: u64, size_bytes: u64): void;
+extern fn webgpu_render_draw_indexed_indirect(pass: GpuRenderPass*, buffer: GpuBuffer*, offset_bytes: u64): void;
+var BrowserCopySource: u32 = 1;
+var BrowserCopyDestination: u32 = 2;
+var BrowserRenderAttachment: u32 = 16;
+
+// Register one guest-owned descriptor against its unique encoder handle.
+extern fn browser_attach_frame(frame: BrowserFrame*, encoder: BrowserEncoder*): GpuFrame*;
+extern fn browser_frame(handle: GpuFrame*): BrowserFrame*;
+extern fn browser_frame_error(message: u8*): void;
+extern fn browser_expect_bytes(buffer: GpuBuffer*, offset: u64, contents: void*, size: usize): void;
+extern fn browser_report_vertex_count(buffer: GpuBuffer*, offset: u64): void;
+extern fn browser_device(): BrowserDevice*;
+extern fn webgpu_device_shader_module(device: BrowserDevice*, code: u8*, size: usize): GpuShader*;
+extern fn browser_shader_asset(asset: u8*): GpuShader*;
+extern fn browser_surface(device: BrowserDevice*, width: u32, height: u32, format: u32, usage: u32): BrowserTexture*;
+extern fn browser_capture(): void;
+extern fn webgpu_device_encoder(device: BrowserDevice*): BrowserEncoder*;
+extern fn webgpu_device_texture(device: BrowserDevice*, width: u32, height: u32, format: u32, usage: u32): BrowserTexture*;
+extern fn webgpu_device_texture_3d(device: BrowserDevice*, width: u32, height: u32, depth: u32,
+    format: u32, usage: u32): BrowserTexture*;
+extern fn webgpu_queue_write_texture_3d(queue: BrowserQueue*, texture: BrowserTexture*, data: u8*, size: usize,
+    bytes_per_row: u32, rows_per_image: u32, width: u32, height: u32, depth: u32): void;
+extern fn webgpu_device_nearest_sampler(device: BrowserDevice*, address_u: BrowserAddressMode): BrowserSampler*;
+extern fn webgpu_texture_view(texture: BrowserTexture*): BrowserView*;
+extern fn webgpu_device_buffer(device: BrowserDevice*, usage: u32, size: usize, mapped: bool): GpuBuffer*;
+extern fn webgpu_buffer_write_mapped(buffer: GpuBuffer*, source: void*, size: usize): void;
+extern fn webgpu_buffer_unmap(buffer: GpuBuffer*): void;
+extern fn webgpu_device_compute_pipeline(device: BrowserDevice*, layout: BrowserPipelineLayout*, shader: GpuShader*, entry: u8*): GpuComputePipeline*;
+extern fn webgpu_device_render_pipeline(device: BrowserDevice*, layout: BrowserPipelineLayout*, vertex: GpuShader*, vertex_entry: u8*,
+    fragment: GpuShader*, fragment_entry: u8*, format: u32, topology: u32,
+    streams: GpuVertexStream*, count: usize): GpuRenderPipeline*;
+extern fn webgpu_encoder_copy_buffer(encoder: BrowserEncoder*, source: GpuBuffer*, offset: u64,
+    destination: GpuBuffer*, destination_offset: u64, size: u64): void;
+extern fn webgpu_encoder_copy_texture(encoder: BrowserEncoder*, source: BrowserTexture*, destination: BrowserTexture*, width: u32, height: u32): void;
+extern fn webgpu_encoder_render(encoder: BrowserEncoder*, view: BrowserView*, load: BrowserLoad, store: BrowserStore, clear_rgb: u32): GpuRenderPass*;
+extern fn webgpu_encoder_compute(encoder: BrowserEncoder*): GpuComputePass*;
+extern fn webgpu_render_pipeline(pass: GpuRenderPass*, pipeline: GpuRenderPipeline*): void;
+extern fn webgpu_compute_pipeline(pass: GpuComputePass*, pipeline: GpuComputePipeline*): void;
+extern fn webgpu_render_vertex_buffer(pass: GpuRenderPass*, slot: u32, buffer: GpuBuffer*): void;
+extern fn webgpu_render_scissor_rect(pass: GpuRenderPass*, x: u32, y: u32, width: u32, height: u32): void;
+extern fn webgpu_render_viewport(pass: GpuRenderPass*, x: f32, y: f32, width: f32, height: f32, min_depth: f32, max_depth: f32): void;
+extern fn webgpu_render_layout(pipeline: GpuRenderPipeline*, group: u32): BrowserLayout*;
+extern fn webgpu_compute_layout(pipeline: GpuComputePipeline*, group: u32): BrowserLayout*;
+extern fn webgpu_device_group(device: BrowserDevice*, layout: BrowserLayout*, binding: u32,
+    buffer: GpuBuffer*, offset: u64, size: u64): BrowserGroup*;
+extern fn webgpu_device_group_entries(device: BrowserDevice*, layout: BrowserLayout*, entries: BrowserGroupEntry*,
+    count: usize): BrowserGroup*;
+extern fn webgpu_render_group(pass: GpuRenderPass*, index: u32, group: BrowserGroup*): void;
+extern fn webgpu_compute_group(pass: GpuComputePass*, index: u32, group: BrowserGroup*): void;
+extern fn webgpu_render_draw(pass: GpuRenderPass*, vertices: u32, instances: u32, first: u32, base: u32): void;
+extern fn webgpu_render_draw_indirect(pass: GpuRenderPass*, buffer: GpuBuffer*, offset: u64): void;
+extern fn webgpu_compute_dispatch(pass: GpuComputePass*, x: u32, y: u32, z: u32): void;
+extern fn webgpu_render_end(pass: GpuRenderPass*): void;
+extern fn webgpu_compute_end(pass: GpuComputePass*): void;
+extern fn webgpu_encoder_finish(encoder: BrowserEncoder*): BrowserCommands*;
+extern fn webgpu_device_queue(device: BrowserDevice*): BrowserQueue*;
+extern fn webgpu_queue_submit(queue: BrowserQueue*, commands: BrowserCommands*): void;
+
+// Borrow the very same encoder used by the shared commands for a raw call.
+fn browser_native_encoder(handle: GpuFrame*): BrowserEncoder* { return browser_frame(handle).encoder; }
+
+export fn gpu_begin_commands(): GpuFrame* {
+    var frame = alloc(BrowserFrame, 1);
+    if frame == null { browser_frame_error("Cannot allocate GPU command batch"); }
+    var device = browser_device();
+    *frame = {device: device, encoder: webgpu_device_encoder(device), ..default};
+    return browser_attach_frame(frame, frame.encoder);
+}
+export fn gpu_begin_frame(width: u32, height: u32, format: u32): GpuFrame* {
+    var frame = alloc(BrowserFrame, 1);
+    if frame == null { browser_frame_error("Cannot allocate GPU frame"); }
+    if width == 0 || height == 0 { browser_frame_error("Canvas extent must be positive"); }
+    var device = browser_device();
+    var texture = webgpu_device_texture(device, width, height, format, BrowserRenderAttachment | BrowserCopySource);
+    *frame = {device: device, encoder: webgpu_device_encoder(device), target: texture, view: webgpu_texture_view(texture),
+        format: format, width: width, height: height};
+    return browser_attach_frame(frame, frame.encoder);
+}
+fn browser_code_span(code: BrowserWgslCode): bool {
+    return code.data != null && code.size != 0 && code.size <= ~bits(usize, code.data);
+}
+
+// WebIDL consumes this immutable UTF-8 range during module creation.
+fn browser_compute_module(frame: GpuFrame*, code: BrowserWgslCode): GpuShader* {
+    if !browser_code_span(code) { return null; }
+    return webgpu_device_shader_module(browser_frame(frame).device, code.data, code.size);
+}
+
+fn browser_device_module(device: BrowserDevice*, code: BrowserWgslCode): GpuShader* {
+    if device == null || !browser_code_span(code) { return null; }
+    return webgpu_device_shader_module(device, code.data, code.size);
+}
+
+export fn gpu_shader(frame: GpuFrame*, asset: u8*): GpuShader* { browser_frame(frame); return browser_shader_asset(asset); }
+export fn gpu_buffer(frame: GpuFrame*, usage: u32, size: usize, initial: void*): GpuBuffer* {
+    var buffer = webgpu_device_buffer(browser_frame(frame).device, usage, size, initial != null);
+    if initial != null { webgpu_buffer_write_mapped(buffer, initial, size); webgpu_buffer_unmap(buffer); }
+    return buffer;
+}
+export fn gpu_compute_pipeline(frame: GpuFrame*, shader: GpuShader*, entry: u8*): GpuComputePipeline* {
+    return webgpu_device_compute_pipeline(browser_frame(frame).device, null, shader, entry);
+}
+export fn gpu_render_pipeline(frame: GpuFrame*, vertex: GpuShader*, vertex_entry: u8*, fragment: GpuShader*,
+    fragment_entry: u8*, topology: u32, streams: GpuVertexStream*, count: usize): GpuRenderPipeline* {
+    var f = browser_frame(frame);
+    return webgpu_device_render_pipeline(f.device, null, vertex, vertex_entry, fragment, fragment_entry, f.format, topology, streams, count);
+}
+export fn gpu_copy_buffer(frame: GpuFrame*, source: GpuBuffer*, offset: u64, destination: GpuBuffer*, destination_offset: u64, size: u64): void {
+    webgpu_encoder_copy_buffer(browser_native_encoder(frame), source, offset, destination, destination_offset, size);
+}
+export fn gpu_begin_compute(frame: GpuFrame*): GpuComputePass* { return webgpu_encoder_compute(browser_native_encoder(frame)); }
+export fn gpu_begin_render(frame: GpuFrame*, clear_rgb: u32): GpuRenderPass* {
+    var f = browser_frame(frame);
+    if f.view == null { browser_frame_error("Render pass requires a frame target"); }
+    return webgpu_encoder_render(f.encoder, f.view, BrowserLoad.Clear, BrowserStore.Store, clear_rgb);
+}
+export fn gpu_set_render_pipeline(pass: GpuRenderPass*, pipeline: GpuRenderPipeline*): void { webgpu_render_pipeline(pass, pipeline); }
+export fn gpu_set_compute_pipeline(pass: GpuComputePass*, pipeline: GpuComputePipeline*): void { webgpu_compute_pipeline(pass, pipeline); }
+export fn gpu_set_vertex_buffer(pass: GpuRenderPass*, slot: u32, buffer: GpuBuffer*): void { webgpu_render_vertex_buffer(pass, slot, buffer); }
+export fn gpu_bind_compute_buffer(pass: GpuComputePass*, pipeline: GpuComputePipeline*, group: u32,
+    binding: u32, buffer: GpuBuffer*, offset: u64, size: u64): void {
+    var layout = webgpu_compute_layout(pipeline, group);
+    webgpu_compute_group(pass, group, webgpu_device_group(browser_device(), layout, binding, buffer, offset, size));
+}
+export fn gpu_bind_render_buffer(pass: GpuRenderPass*, pipeline: GpuRenderPipeline*, group: u32,
+    binding: u32, buffer: GpuBuffer*, offset: u64, size: u64): void {
+    var layout = webgpu_render_layout(pipeline, group);
+    webgpu_render_group(pass, group, webgpu_device_group(browser_device(), layout, binding, buffer, offset, size));
+}
+export fn gpu_dispatch(pass: GpuComputePass*, x: u32, y: u32, z: u32): void { webgpu_compute_dispatch(pass, x, y, z); }
+export fn gpu_draw(pass: GpuRenderPass*, vertices: u32, instances: u32, first: u32, base: u32): void {
+    webgpu_render_draw(pass, vertices, instances, first, base);
+}
+export fn gpu_draw_indirect(pass: GpuRenderPass*, buffer: GpuBuffer*, offset: u64): void { webgpu_render_draw_indirect(pass, buffer, offset); }
+export fn gpu_end_compute(pass: GpuComputePass*): void { webgpu_compute_end(pass); }
+export fn gpu_end_render(pass: GpuRenderPass*): void { webgpu_render_end(pass); }
+// WebGPU establishes the storage-to-indirect dependency between passes.
+export fn gpu_compute_to_indirect(frame: GpuFrame*, buffer: GpuBuffer*): void {}
+export fn gpu_expect_bytes(frame: GpuFrame*, buffer: GpuBuffer*, offset: u64, contents: void*, size: usize): void {
+    browser_frame(frame); browser_expect_bytes(buffer, offset, contents, size);
+}
+export fn gpu_report_vertex_count(frame: GpuFrame*, buffer: GpuBuffer*, offset: u64): void {
+    browser_frame(frame); browser_report_vertex_count(buffer, offset);
+}
+export fn gpu_present(handle: GpuFrame*): void {
+    var f = browser_frame(handle);
+    if f.target == null { browser_frame_error("Presentation requires a frame target"); }
+    var surface = browser_surface(f.device, f.width, f.height, f.format, BrowserCopyDestination | BrowserRenderAttachment);
+    webgpu_encoder_copy_texture(f.encoder, f.target, surface, f.width, f.height);
+    browser_submit(f);
+}
+export fn gpu_submit(handle: GpuFrame*): void {
+    var f = browser_frame(handle);
+    if f.target != null { browser_frame_error("Use gpu_present for a presentation frame"); }
+    browser_submit(f);
+}
+fn browser_submit(f: BrowserFrame*): void {
+    var commands = webgpu_encoder_finish(f.encoder);
+    webgpu_queue_submit(webgpu_device_queue(f.device), commands);
+    browser_capture();
+    free(f);
+}
+
+export fn browser_frame_shader_module(handle: GpuFrame*, data: u8*, size: usize): GpuShader* {
+    return webgpu_device_shader_module(browser_frame(handle).device, data, size);
+}

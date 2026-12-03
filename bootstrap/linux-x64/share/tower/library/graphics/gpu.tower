@@ -33,6 +33,10 @@ var GpuUint32: u32 = 2;
 var GpuFloat32: u32 = 3;
 var GpuTriangleList: u32 = 1;
 var GpuRgba8Unorm: u32 = 1;
+// sRGB attachments encode fragment RGB on store. Alpha stays linear.
+// The browser provider supports both byte orders.
+var GpuRgba8UnormSrgb: u32 = 2;
+var GpuBgra8UnormSrgb: u32 = 3;
 
 var GpuMapRead: u32 = 1;
 var GpuCopySource: u32 = 4;
@@ -42,6 +46,10 @@ var GpuUniform: u32 = 64;
 var GpuStorage: u32 = 128;
 var GpuIndirect: u32 = 256;
 
+// A command batch has no surface. Submit closes recording and schedules its
+// registered readbacks for validation after queue completion.
+extern fn gpu_begin_commands(): GpuFrame*;
+extern fn gpu_submit(commands: GpuFrame*): void;
 extern fn gpu_begin_frame(width: u32, height: u32, format: u32): GpuFrame*;
 // Asset names identify shader modules in the project. The provider resolves
 // the target representation. Entry points are specified at pipeline creation.
@@ -71,3 +79,24 @@ extern fn gpu_end_compute(pass: GpuComputePass*): void;
 // providers record the barrier. WebGPU orders usages at the pass boundary.
 extern fn gpu_compute_to_indirect(frame: GpuFrame*, buffer: GpuBuffer*): void;
 extern fn gpu_present(frame: GpuFrame*): void;
+
+// Tower-side pipeline descriptions. Foreign providers receive the existing
+// scalar ABI. The stream array is borrowed only during pipeline creation.
+struct GpuShaderStage { module: GpuShader*; entry: u8*; }
+struct GpuRenderPipelineDescriptor {
+    vertex: GpuShaderStage;
+    fragment: GpuShaderStage;
+    topology: u32;
+    streams: GpuVertexStream*;
+    stream_count: usize;
+}
+
+fn gpu_create_render_pipeline(frame: GpuFrame*, descriptor: GpuRenderPipelineDescriptor): GpuRenderPipeline* {
+    return gpu_render_pipeline(frame, descriptor.vertex.module, descriptor.vertex.entry,
+        descriptor.fragment.module, descriptor.fragment.entry, descriptor.topology,
+        descriptor.streams, descriptor.stream_count);
+}
+
+fn gpu_create_compute_pipeline(frame: GpuFrame*, stage: GpuShaderStage): GpuComputePipeline* {
+    return gpu_compute_pipeline(frame, stage.module, stage.entry);
+}

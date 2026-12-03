@@ -1,0 +1,428 @@
+import tower;
+import compute_bindings;
+import word_grid;
+import shader_code;
+import compute_parameters;
+import library.bytes_interface;
+import library.sha256;
+
+// Version 1 describes one checked stage of the application pipeline.
+enum ShaderArtifact: u8 { VulkanSpirv, BrowserWgsl, D3D12Dxil, MacMetalSource }
+struct ShaderAsset {
+    target: u8*;
+    format: ShaderArtifact;
+    module: u8*;
+    entry: u8*;
+}
+
+fn shader_field(out: ByteBuffer*, text: u8*): bool {
+    var size: usize = 0;
+    while text[size] != 0 { size++; }
+    return bytes_append(out, text, size);
+}
+
+fn shader_token(text: u8*): bool {
+    if text == null || text[0] == 0 { return false; }
+    for (var i: usize = 0; text[i] != 0; i++) {
+        var c = text[i];
+        if !(c >= *"a" && c <= *"z" || c >= *"A" && c <= *"Z" || c >= *"0" && c <= *"9"
+            || c == *"_" || c == *"-" || c == *".") { return false; }
+    }
+    return true;
+}
+
+fn shader_little_word(data: u8*): u32 {
+    return convert(u32, data[0]) | convert(u32, data[1]) << 8
+        | convert(u32, data[2]) << 16 | convert(u32, data[3]) << 24;
+}
+
+var D3D12SystemReservedSpaceStart: u32 = 4294967280;
+
+// The PSV0 resource table follows a length-prefixed runtime info record.
+// Read the common PSVResourceBindInfo0 prefix of its one sized entry.
+fn shader_dxil_uav(payload: u8*, length: usize, layout: IndexedWordStorage*): bool {
+    var word = sizeof(u32);
+    if layout.group >= D3D12SystemReservedSpaceStart || length < word { return false; }
+    var info_bytes = convert(usize, shader_little_word(payload));
+    var PsvRuntimeInfo0Bytes: usize = 24;
+    if info_bytes < PsvRuntimeInfo0Bytes || info_bytes > length - word { return false; }
+    var table = payload + word + info_bytes;
+    var remaining = length - word - info_bytes;
+    if remaining < 2 * word || shader_little_word(table) != 1 { return false; }
+    var entry_bytes = convert(usize, shader_little_word(table + word));
+    if entry_bytes < 4 * word || entry_bytes > remaining - 2 * word { return false; }
+    var entry = table + 2 * word;
+    var PsvUavRaw: u32 = 7;
+    return shader_little_word(entry) == PsvUavRaw && shader_little_word(entry + word) == layout.group
+        && shader_little_word(entry + 2 * word) == layout.binding && shader_little_word(entry + 3 * word) == layout.binding;
+}
+
+// DXC writes 32-byte D3D12 signature parameter records in ISG1 and OSG1.
+fn shader_dxil_flat_location(payload: u8*, length: usize, location: u32): bool {
+    var word = sizeof(u32);
+    var stride = 8 * word;
+    if length < 2 * word { return false; }
+    var count = convert(usize, shader_little_word(payload));
+    var offset = convert(usize, shader_little_word(payload + word));
+    if offset < 2 * word || offset > length || count > (length - offset) / stride { return false; }
+    var UInt32Component: u32 = 1;
+    var semantic = "TEXCOORD";
+    for (var i: usize = 0; i < count; i++) {
+        var row = payload + offset + i * stride;
+        var name = convert(usize, shader_little_word(row + word));
+        if name < offset + count * stride || name >= length { return false; }
+        if shader_little_word(row) != 0 || shader_little_word(row + 2 * word) != location
+            || shader_little_word(row + 3 * word) != 0 || shader_little_word(row + 4 * word) != UInt32Component
+            || row[6 * word] != 1 { continue; }
+        for (var j: usize = 0; j < length - name && payload[name + j] == semantic[j]; j++) {
+            if semantic[j] == 0 { return true; }
+        }
+    }
+    return false;
+}
+
+// FXC SHDR/SHEX and DXC DXIL share the outer DXBC signature. Require the
+// DXIL program part, requested SM6.0 stage and bounded LLVM bitcode.
+fn shader_dxil_package_layout(data: u8*, size: usize, stage: WordShaderStage, indexed: IndexedWordStorage*,
+    graphics: PackageGraphicsInterface): bool {
+    var container_size: usize = 24;
+    var count_offset = container_size + sizeof(u32);
+    var header = count_offset + sizeof(u32);
+    var word = sizeof(u32);
+    var chunk_header = 2 * word;
+    var program_header = 6 * word;
+    if data == null || size < header || shader_little_word(data) != shader_little_word("DXBC")
+        || convert(usize, shader_little_word(data + container_size)) != size { return false; }
+    var parts = convert(usize, shader_little_word(data + count_offset));
+    if parts > (size - header) / word { return false; }
+    var pixel_kind: u32 = 0; var vertex_kind: u32 = 1; var compute_kind: u32 = 5;
+    var shader_model_major: u32 = 6;
+    var kind = stage == WordShaderStage.Vertex ? vertex_kind : stage == WordShaderStage.Fragment ? pixel_kind : compute_kind;
+    var version = kind << 16 | shader_model_major << 4;
+    var found = false; var binding = false; var varying = false;
+    var signature = stage == WordShaderStage.Vertex ? "OSG1" : "ISG1";
+    for (var i: usize = 0; i < parts; i++) {
+        var at = convert(usize, shader_little_word(data + header + i * word));
+        if at < header + parts * word || at > size - chunk_header { return false; }
+        var length = convert(usize, shader_little_word(data + at + word));
+        if length > size - at - chunk_header { return false; }
+        if shader_little_word(data + at) == shader_little_word("DXIL") {
+            var program = data + at + chunk_header;
+            if found || length < program_header || length % word != 0
+                || shader_little_word(program) != version || convert(usize, shader_little_word(program + word)) != length / word
+                || shader_little_word(program + 2 * word) != shader_little_word("DXIL") { return false; }
+            var bitcode = program + 2 * word;
+            var available = length - 2 * word;
+            var offset = convert(usize, shader_little_word(bitcode + 2 * word));
+            var bytes = convert(usize, shader_little_word(bitcode + 3 * word));
+            var llvm_magic: u32 = 3737142082;
+            if offset < 4 * word || offset > available || bytes < word || bytes > available - offset
+                || shader_little_word(bitcode + offset) != llvm_magic { return false; }
+            found = true;
+        }
+        if graphics.flat_indices && shader_little_word(data + at) == shader_little_word(signature) {
+            if varying || !shader_dxil_flat_location(data + at + chunk_header, length, graphics.location) { return false; }
+            varying = true;
+        }
+        if indexed != null && shader_little_word(data + at) == shader_little_word("PSV0") {
+            if binding || !shader_dxil_uav(data + at + chunk_header, length, indexed) { return false; }
+            binding = true;
+        }
+    }
+    return found && (indexed == null || binding) && (!graphics.flat_indices || varying);
+}
+
+fn shader_dxil_stage_layout(data: u8*, size: usize, stage: WordShaderStage, indexed: IndexedWordStorage*): bool {
+    return shader_dxil_package_layout(data, size, stage, indexed, default);
+}
+
+fn shader_dxil_profile(stage: WordShaderStage): u8* {
+    match stage {
+        WordShaderStage.Compute => { return "cs_6_0"; }
+        WordShaderStage.Vertex => { return "vs_6_0"; }
+        WordShaderStage.Fragment => { return "ps_6_0"; }
+        _ => { return null; }
+    }
+}
+
+fn shader_dxil_compute_layout(data: u8*, size: usize, indexed: IndexedWordStorage*): bool {
+    return shader_dxil_stage_layout(data, size, WordShaderStage.Compute, indexed);
+}
+
+fn shader_dxil_compute(data: u8*, size: usize): bool { return shader_dxil_compute_layout(data, size, null); }
+
+var ShaderHex: type = u8[Sha256DigestBytes * 2 + 1];
+fn shader_digest(data: u8*, size: usize, hex: ShaderHex*): bool {
+    var hash: Sha256;
+    sha256_init(&hash);
+    if !sha256_update(&hash, data, size) { return false; }
+    var digest = sha256_finish(&hash);
+    sha256_hex(&digest, &(*hex)[0]);
+    return true;
+}
+
+// Canonical UTF-8 key=value lines, LF terminated. Both the writer and a
+// project's runtime gate derive the expected interface from this contract.
+fn shader_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, size: usize): bool {
+    return shader_storage_manifest(out, asset, data, size, null);
+}
+
+fn shader_coordinate(cursor: u8**, delimiter: u8, result: u32*): bool {
+    var p = *cursor;
+    if *p < *"0" || *p > *"9" { return false; }
+    var value: u64 = 0;
+    while *p >= *"0" && *p <= *"9" {
+        value = value * 10 + convert(u64, *p - *"0");
+        if value > convert(u64, ~convert(u32, 0)) { return false; }
+        p++;
+    }
+    if *p != delimiter { return false; }
+    *result = convert(u32, value);
+    *cursor = p + 1;
+    return true;
+}
+
+fn shader_coordinate_text(out: ByteBuffer*, value: u32): bool {
+    return (value < 10 || shader_coordinate_text(out, value / 10)) && bytes_push(out, *"0" + convert(u8, value % 10));
+}
+
+fn shader_storage_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, size: usize, indexed: IndexedWordStorage*): bool {
+    return shader_stage_manifest(out, asset, data, size, WordShaderStage.Compute, indexed);
+}
+
+fn shader_stage_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, size: usize, stage: WordShaderStage,
+    indexed: IndexedWordStorage*): bool {
+    return shader_workgroup_manifest(out, asset, data, size, stage, {ScalarWordEdge, ScalarWordEdge, 1}, indexed);
+}
+
+fn shader_workgroup_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, size: usize, stage: WordShaderStage,
+    local: WordWorkgroup, indexed: IndexedWordStorage*): bool {
+    return shader_package_manifest(out, asset, data, size, stage, local, indexed, default);
+}
+
+fn shader_metal_source_target(target: u8*): bool {
+    var supported = "arm64-apple-macos11";
+    var i: usize = 0;
+    while supported[i] != 0 && target[i] == supported[i] { i++; }
+    return target[i] == supported[i];
+}
+
+// The pinned translator emits this header. SDK compilation checks the full MSL.
+fn shader_metal_source(code: MacMetalSourceCode): bool {
+    if code.data == null { return false; }
+    var header = "#include <metal_stdlib>\n";
+    for (var i: usize = 0; header[i] != 0; i++) {
+        if i >= code.size || code.data[i] != header[i] { return false; }
+    }
+    return true;
+}
+
+fn shader_package_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, size: usize, stage: WordShaderStage,
+    local: WordWorkgroup, indexed: IndexedWordStorage*, graphics: PackageGraphicsInterface): bool {
+    return shader_parameter_manifest(out, asset, data, size, stage, local, indexed, graphics, null);
+}
+
+fn shader_parameter_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, size: usize, stage: WordShaderStage,
+    local: WordWorkgroup, indexed: IndexedWordStorage*, graphics: PackageGraphicsInterface, parameters: ComputeParameters*): bool {
+    return shader_resource_manifest(out, asset, data, size, stage, local, indexed, graphics, parameters, null);
+}
+
+fn shader_resource_manifest(out: ByteBuffer*, asset: ShaderAsset*, data: u8*, size: usize, stage: WordShaderStage,
+    local: WordWorkgroup, indexed: IndexedWordStorage*, graphics: PackageGraphicsInterface, parameters: ComputeParameters*, pair: WordStoragePair*): bool {
+    if pair != null && (stage != WordShaderStage.Compute || indexed == null
+        || (asset.format != ShaderArtifact.VulkanSpirv && asset.format != ShaderArtifact.BrowserWgsl)
+        || pair.first_group != indexed.group || pair.first_binding != indexed.binding
+        || pair.first_group == pair.second_group && pair.first_binding == pair.second_binding) { return false; }
+    if parameters != null && (stage != WordShaderStage.Compute || indexed == null
+        || (asset.format != ShaderArtifact.VulkanSpirv && asset.format != ShaderArtifact.BrowserWgsl)
+        || parameters.storage_group != indexed.group || parameters.storage_binding != indexed.binding) { return false; }
+    if graphics.indexed_invocation && (stage != WordShaderStage.Compute || indexed == null
+        || (asset.format != ShaderArtifact.VulkanSpirv && asset.format != ShaderArtifact.BrowserWgsl)) { return false; }
+    if pair != null && parameters != null {
+        var second = init(IndexedWordStorage){group: pair.second_group, binding: pair.second_binding};
+        var extra = init(IndexedWordStorage){group: graphics.float4_group, binding: graphics.float4_binding};
+        if paired_frame_error(parameters, second, graphics.read_only_float4 ? &extra : null, asset.format == ShaderArtifact.BrowserWgsl) != null { return false; }
+    }
+    if graphics.array_compute {
+        if stage != WordShaderStage.Compute || !graphics.image || !graphics.storage || graphics.sampled || indexed != null
+            || asset.format == ShaderArtifact.D3D12Dxil || (graphics.image_group == graphics.storage_group && graphics.image_binding == graphics.storage_binding) { return false; }
+    }
+    if !graphics.array_compute && graphics.image && (!graphics.position_only || stage != WordShaderStage.Fragment) { return false; }
+    if graphics.position_only && (graphics.flat_indices || graphics.location != 0 || stage == WordShaderStage.Compute) { return false; }
+    if graphics.flat_rgb && (graphics.position_only || graphics.flat_indices || stage == WordShaderStage.Compute) { return false; }
+    if graphics.flat_indices && stage == WordShaderStage.Compute { return false; }
+    if !word_workgroup_supported(local) && !(two_lane_workgroup(local) && graphics.indexed_invocation && indexed != null) { return false; }
+    if graphics.read_only_float4 && (pair == null || parameters == null) { return false; }
+    if local.y != ScalarWordEdge && (indexed != null || asset.format == ShaderArtifact.D3D12Dxil || stage != WordShaderStage.Compute) { return false; }
+    if stage != WordShaderStage.Compute && indexed != null { return false; }
+    if data == null || size == 0 || !shader_token(asset.target) || !shader_token(asset.module)
+        || !shader_token(asset.entry) { return false; }
+    var profile: u8* = null;
+    var dxil_profile: u8* = null;
+    match asset.format {
+        ShaderArtifact.VulkanSpirv => {
+            var magic: u32 = 119734787;
+            var version: u32 = 66304;
+            if size < 5 * sizeof(u32) || size % sizeof(u32) != 0 || shader_little_word(data) != magic
+                || shader_little_word(data + sizeof(u32)) != version { return false; }
+            profile = "\nprovider=vulkan\napi=vulkan\nformat=spirv\nprofile=spv1.3\nenvironment=vulkan1.1\n";
+        }
+        ShaderArtifact.BrowserWgsl => {
+            profile = "\nprovider=webgpu_browser\napi=webgpu\nformat=wgsl\nprofile=tw_llvm_wgsl-v1\nenvironment=webidl\n";
+        }
+        ShaderArtifact.MacMetalSource => {
+            if stage != WordShaderStage.Compute || local.y != ScalarWordEdge || indexed != null
+                || !shader_metal_source_target(asset.target) || !shader_metal_source({data: data, size: size}) { return false; }
+            profile = "\nprovider=metal\napi=metal\nformat=msl\nprofile=macos-metal2.2\nsdk=macosx\nfinalArtifact=";
+        }
+        ShaderArtifact.D3D12Dxil => {
+            dxil_profile = shader_dxil_profile(stage);
+            if dxil_profile == null || graphics.flat_rgb || !graphics.flat_indices && graphics.location != 0
+                || !shader_dxil_package_layout(data, size, stage, indexed, graphics) { return false; }
+            profile = "\nprovider=d3d12\napi=d3d12\nformat=dxil\nprofile=";
+        }
+        _ => { return false; }
+    }
+    var hex: ShaderHex;
+    if !shader_digest(data, size, &hex) { return false; }
+    var prepared = asset.format == ShaderArtifact.MacMetalSource;
+    var ok = shader_field(out, prepared ? "tower.shader.prepare.v1\ntarget=" : "tower.shader.v1\ntarget=")
+        && shader_field(out, asset.target) && shader_field(out, profile);
+    if prepared { ok &&= shader_field(out, asset.module) && shader_field(out, ".metallib\n"); }
+    if dxil_profile != null { ok &&= shader_field(out, dxil_profile) && shader_field(out, "\nenvironment=d3d12\n"); }
+    ok &&= shader_field(out, "module=") && shader_field(out, asset.module)
+        && shader_field(out, "\nentry=") && shader_field(out, asset.entry)
+        && shader_field(out, "\ndeviceEntry=")
+        && shader_field(out, package_device_entry(stage, asset.format == ShaderArtifact.BrowserWgsl, graphics))
+        && shader_field(out, "\nstage=");
+    match stage {
+        WordShaderStage.Compute => {
+            if graphics.array_compute {
+                ok &&= shader_field(out, graphics.plane_compute ? "compute\nlayout=global-local-workgroup-xyz-local-index\nresource=sampled-2d-float,group" : "compute\nlayout=global-invocation-xyz\nresource=sampled-2d-array-float,group")
+                    && shader_coordinate_text(out, graphics.image_group) && shader_field(out, ",binding") && shader_coordinate_text(out, graphics.image_binding)
+                    && (!graphics.second_image || shader_field(out, "\nresource=sampled-2d-float,group")
+                        && shader_coordinate_text(out, graphics.second_image_group) && shader_field(out, ",binding") && shader_coordinate_text(out, graphics.second_image_binding))
+                    && shader_field(out, graphics.plane_compute ? "\nresource=storage-write-2d-rgba32float,group" : "\nresource=storage-write-2d-array-rgba32float,group")
+                    && shader_coordinate_text(out, graphics.storage_group) && shader_field(out, ",binding") && shader_coordinate_text(out, graphics.storage_binding)
+                    && bytes_push(out, 10);
+            } else {
+                ok &&= shader_field(out, "compute\nlayout=storage-rw-u32,group")
+                && shader_coordinate_text(out, indexed == null ? 0 : indexed.group) && shader_field(out, ",binding")
+                && shader_coordinate_text(out, indexed == null ? 0 : indexed.binding) && shader_field(out, ",stride4\n");
+                if indexed != null { ok &&= shader_field(out, "addressing=indexed\n"); }
+                if pair != null {
+                    ok &&= shader_field(out, parameters == null ? "parameter1=storage-rw-u32,group" : "parameter2=storage-rw-u32,group") && shader_coordinate_text(out, pair.second_group)
+                        && shader_field(out, ",binding") && shader_coordinate_text(out, pair.second_binding) && shader_field(out, ",stride4\n");
+                }
+                if graphics.read_only_float4 {
+                    ok &&= shader_field(out, "resource=storage-read-f32x4,group") && shader_coordinate_text(out, graphics.float4_group)
+                        && shader_field(out, ",binding") && shader_coordinate_text(out, graphics.float4_binding) && shader_field(out, ",stride16\n");
+                }
+                if graphics.indexed_invocation { ok &&= shader_field(out, "builtins=local-invocation-index,workgroup-id-z\n"); }
+                if parameters != null {
+                    ok &&= shader_field(out, "storageMemberOffset=") && shader_coordinate_text(out, parameters.storage_offset)
+                        && shader_field(out, "\nparameters=");
+                    if asset.format == ShaderArtifact.BrowserWgsl {
+                        ok &&= shader_field(out, "uniform,group") && shader_coordinate_text(out, parameters.uniform_group)
+                            && shader_field(out, ",binding") && shader_coordinate_text(out, parameters.uniform_binding);
+                    } else { ok &&= shader_field(out, "push-constant,offset0"); }
+                    ok &&= shader_field(out, ",bytes") && shader_coordinate_text(out, parameters.push_bytes) && bytes_push(out, 10);
+                }
+            }
+            ok &&= shader_field(out, "workgroup=") && shader_coordinate_text(out, local.x)
+                && bytes_push(out, *",") && shader_coordinate_text(out, local.y)
+                && bytes_push(out, *",") && shader_coordinate_text(out, local.z) && bytes_push(out, *"\n");
+        }
+        WordShaderStage.Vertex => {
+            if graphics.position_only {
+                ok &&= shader_field(out, "vertex\nlayout=streams:none,builtin:vertex_index:u32\ninterface=out:position:vec4f\nworkgroup=none\n");
+            } else {
+                if graphics.flat_rgb || graphics.flat_indices {
+                    ok &&= shader_field(out, "vertex\nlayout=streams:none,builtin:vertex_index:u32")
+                        && (!graphics.flat_indices || shader_field(out, ",builtin:instance_index:u32"))
+                        && (asset.format != ShaderArtifact.D3D12Dxil || shader_field(out, "\ndrawBases=cbv:b1,space0,firstVertex:i32@0,firstInstance:i32@4"))
+                        && shader_field(out, "\ninterface=out:position:vec4f,out:location")
+                        && shader_coordinate_text(out, graphics.location)
+                        && shader_field(out, graphics.flat_rgb ? ":vec3f:flat\nworkgroup=none\n" : ":u32:flat\nworkgroup=none\n");
+                } else {
+                    ok &&= shader_field(out, "vertex\nlayout=buffer0:location0:sint16x2,buffer1:location1:float32,offset0,stride4,step-vertex\n")
+                        && shader_field(out, "interface=out:position:vec4f,out:location0:f32:perspective-center\nworkgroup=none\n");
+                }
+            }
+        }
+        WordShaderStage.Fragment => {
+            if graphics.position_only {
+                ok &&= shader_field(out, "fragment\nlayout=color0:float\ninterface=in:position:vec4f");
+            } else {
+                ok &&= shader_field(out, "fragment\nlayout=color0:rgba8unorm\ninterface=in:location");
+                if graphics.flat_rgb || graphics.flat_indices {
+                    ok &&= shader_coordinate_text(out, graphics.location)
+                        && shader_field(out, graphics.flat_rgb ? ":vec3f:flat" : ":u32:flat");
+                } else { ok &&= shader_field(out, "0:f32:perspective-center"); }
+            }
+            ok &&= shader_field(out, ",out:location0:vec4f\nworkgroup=none\n");
+            if graphics.uniform {
+                ok &&= shader_field(out, "resource=uniform,group") && shader_coordinate_text(out, graphics.uniform_group)
+                    && shader_field(out, ",binding") && shader_coordinate_text(out, graphics.uniform_binding)
+                    && shader_field(out, ",bytes") && shader_coordinate_text(out, convert(u32, graphics.uniform_bytes)) && bytes_push(out, 10);
+            }
+            if graphics.storage {
+                ok &&= shader_field(out, "resource=storage-read-2d-rgba16float,group")
+                    && shader_coordinate_text(out, graphics.storage_group) && shader_field(out, ",binding")
+                    && shader_coordinate_text(out, graphics.storage_binding) && bytes_push(out, 10);
+            }
+            if graphics.image {
+                ok &&= shader_field(out, graphics.sampled ? "resource=sampled-3d-filterable-float,group" : "resource=storage-read-2d-rgba16float,group")
+                    && shader_coordinate_text(out, graphics.image_group) && shader_field(out, ",binding")
+                    && shader_coordinate_text(out, graphics.image_binding) && bytes_push(out, 10);
+                if graphics.sampled {
+                    ok &&= shader_field(out, "resource=filtering-sampler,group") && shader_coordinate_text(out, graphics.sampler_group)
+                        && shader_field(out, ",binding") && shader_coordinate_text(out, graphics.sampler_binding) && bytes_push(out, 10);
+                }
+            }
+        }
+        _ => { return false; }
+    }
+    return ok && shader_field(out, "specialization=none\nsha256=")
+        && shader_field(out, &hex[0]) && bytes_push(out, *"\n");
+}
+
+// The build pins the manifest SHA-256 in its application. On success the
+// caller may pass these same live data bytes to its device. No filesystem or
+// device calls occur here.
+fn shader_asset_matches(asset: ShaderAsset*, manifest_pin: u8*, manifest: u8*, manifest_size: usize, data: u8*, size: usize): bool {
+    return shader_storage_matches(asset, manifest_pin, manifest, manifest_size, data, size, null);
+}
+
+fn shader_storage_matches(asset: ShaderAsset*, manifest_pin: u8*, manifest: u8*, manifest_size: usize, data: u8*,
+    size: usize, indexed: IndexedWordStorage*): bool {
+    return shader_stage_matches(asset, manifest_pin, manifest, manifest_size, data, size, WordShaderStage.Compute, indexed);
+}
+
+fn shader_stage_matches(asset: ShaderAsset*, manifest_pin: u8*, manifest: u8*, manifest_size: usize, data: u8*,
+    size: usize, stage: WordShaderStage, indexed: IndexedWordStorage*): bool {
+    return shader_workgroup_matches(asset, manifest_pin, manifest, manifest_size, data, size, stage, {ScalarWordEdge, ScalarWordEdge, 1}, indexed);
+}
+
+fn shader_workgroup_matches(asset: ShaderAsset*, manifest_pin: u8*, manifest: u8*, manifest_size: usize,
+    data: u8*, size: usize, stage: WordShaderStage, local: WordWorkgroup, indexed: IndexedWordStorage*): bool {
+    return shader_package_matches(asset, manifest_pin, manifest, manifest_size, data, size, stage, local, indexed, default);
+}
+
+fn shader_package_matches(asset: ShaderAsset*, manifest_pin: u8*, manifest: u8*, manifest_size: usize,
+    data: u8*, size: usize, stage: WordShaderStage, local: WordWorkgroup, indexed: IndexedWordStorage*,
+    graphics: PackageGraphicsInterface): bool {
+    var hex: ShaderHex;
+    if asset.format == ShaderArtifact.MacMetalSource { return false; }
+    if manifest_pin == null || manifest == null || !shader_digest(manifest, manifest_size, &hex) { return false; }
+    for (var i: usize = 0; i < sizeof(ShaderHex); i++) {
+        if hex[i] != manifest_pin[i] { return false; }
+    }
+    var computed: ByteBuffer = default;
+    defer bytes_dispose(&computed);
+    if !shader_package_manifest(&computed, asset, data, size, stage, local, indexed, graphics) || manifest_size != computed.length { return false; }
+    for (var i: usize = 0; i < manifest_size; i++) {
+        if manifest[i] != computed.data[i] { return false; }
+    }
+    return true;
+}
