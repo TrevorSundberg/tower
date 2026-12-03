@@ -235,6 +235,8 @@ fn work_batch_execute(payload: void*): void {
         work_signal_post(batch.claim);
         if next == batch.count { return; }
         work_batch_run(batch, next);
+        // The last successful claim exhausted this frozen batch.
+        if next + 1 == batch.count { return; }
     }
 }
 

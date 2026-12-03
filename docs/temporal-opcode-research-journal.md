@@ -107591,6 +107591,125 @@ sanitizer coverage does not apply to this Node-side test input change.
 The assignment packet contains build logs, input hashes, traces and GNU time
 records. Main Jenkins and site delivery are manager-owned.
 
+### Host 9 compiler determinism at reversed worker capacities
+
+The Tower distributed compiler manager assigned `28d51cfd-5a0c-426f-a7e2-324fc558fd3f`
+to check whether capacity eight costs more than one for the same 102 compiler requests.
+The source freeze was `c2e13f55dc579e2f03d8f7cca376f9888865ddff`.
+The input archive and its seven required members matched the manager's manifest.
+The published portable and shared compiler images had SHA-256 prefixes
+`e17d9bc3` and `9fd94259`. The preceding detailed trace used `c64ed1a3`
+and `977c7de0` from `02dea3f608cc2b26c65b03a08f17c647271c1d75`
+with the candidate Node fixture. Both used the same worker-test image
+`eb3679e9`. Rebuilding the two threaded control targets with WASI SDK 34
+and the published Linux bootstrap reproduced their supplied bytes.
+
+One fresh Node 24.22.3 process at a time held `/tmp/tower-host9-timing.lock`
+on the i7-12700KF (12 cores, 20 logical CPUs, affinity 0–19, quota 9.6 CPUs).
+The ordinary test selector was `declaration, body checking` with
+`TOWER_REQUIRE_THREADS=1`. The reversed Tower driver opened capacities
+8/4/2/1, generating the four sources on the first pool. It retained all
+408 requests and the same complete Foundation comparisons. Four traced
+runs used forward, reverse, reverse, forward order.
+
+| Order | Capacity 1 compile ms, 4 / 8 byte pointers | Capacity 8 compile ms, 4 / 8 byte pointers | Total excess ms |
+| --- | ---: | ---: | ---: |
+| Forward | 655 / 460 | 1286 / 818 | 989 |
+| Reverse | 764 / 457 | 1144 / 816 | 738 |
+| Reverse | 779 / 461 | 1145 / 828 | 733 |
+| Forward | 658 / 468 | 1295 / 813 | 981 |
+
+Both forward projections matched all 1,172 supplied records byte for byte.
+For reverse, the comparison grouped requests by capacity and compared
+generation separately. It discarded the stale previous-fixture labels on
+LR and semantic-world events. The ordered input hashes, status, output,
+errors, offsets, imports, Foundation hashes and close errors agreed.
+The ordinary full Node file passed its four tests, including trap and
+physical-slot handoff. Pool startup, the separate LR and semantic-world
+tests, source generation, execution and Foundation transport fall outside
+the table's compile intervals.
+
+The supplied trace attributed 211 ms of the 947 ms gap to `stress/workers`,
+117 ms to `body_continuation`, 50 ms to `computed_type_arguments`, 49 ms
+to `stress/generic_workers`, 44 ms to `stress/type_fields` and 42 ms to
+`stress/window`. The first fixture was order-sensitive. It cost 210–217 ms
+more at eight going forward and 73–83 ms less going backward. Source generation
+warms only the first pool. Body continuation still cost 121–150 ms more at
+eight across all four runs. The packet ranks every fixture. With only a clock
+around the compile call, the two forward excesses were 926 and 965 ms. The
+two reverse excesses were 709 and 699 ms. The first forward trace spent
+125/113 ms opening the one/eight pools, including 33/34 ms to ready their
+Node workers.
+
+A diagnostic host adapter timed the real indirect `work_kernel_execute`
+callback on each isolate. At capacity one the caller executed 74,705 callbacks.
+At eight the coordinator executed 29,521 and seven child slots executed
+45,522. A separate Tower observer at pool open recorded 102 requests for eight
+slots, four for five, 46 for three and 30 for two. The transport granted each
+request in full. It started and joined 1,034 pthreads inside the 102 compiles.
+The eight-worker trace spent 712 ms inside at least one kernel and 370 ms
+inside two or more, out of 2,094 ms total compile time. There was 265 ms of
+overlap between the caller and a child. The largest inclusive kernel totals
+across lanes were generic bodies (502 ms), declarations (461 ms), declaration
+types (226 ms) and lowering (207 ms). These are elapsed spans and can include
+preemption and blocking. Direct serial frontend work falls outside the
+indirect callback trace.
+
+The coordinator made 35,670 timed semaphore calls at eight. The interval from
+deadline lookup to the next host check totaled 395 ms. Children accumulated
+10,114 ms in that interval across lanes, including time waiting for jobs.
+The transport also made 240,504 zero-page refresh calls at semaphore checks.
+Those counters overlap kernel and thread lifetimes. The code keeps the refresh
+and trapped-worker checks on every semaphore wait. The packet retains complete
+lane spans, per-fixture overlap and separate observer-off timings.
+
+**Implementation.** Each participating lane claims one job under the batch
+semaphore. The lane that took the final job used to reacquire the semaphore
+after its callback solely to read the exhausted count. The [pool
+owner](../scaffolding/library/work_pool.tower) now returns after that callback.
+The count is frozen until every participant joins. Other lanes still refill
+one job at a time. At each of widths two, four and eight the matrix dispatched
+5,353 nonempty parallel batches, removing one acquisition per batch. The
+frozen candidate trace still used seven child slots at eight and reached eight
+overlapping kernels. A private two-job claim trial shortened the matrix but
+reserved a second job before executing the first. We discarded it to preserve
+refill on uneven jobs. [Earlier clustered-work comparison](work_pool_resolution_146d3f66.md)
+
+| Uninstrumented command | Before / after wall s | Before / after CPU s | Before / after peak RSS KiB |
+| --- | ---: | ---: | ---: |
+| Four-width determinism, median of four AB/BA pairs | 10.525 / 10.450 | 20.185 / 19.800 | 555,860 / 552,264 |
+| All four Node file registrations, pair 1 | 11.80 / 11.70 | 22.42 / 21.96 | 559,680 / 563,964 |
+| All four Node file registrations, pair 2, reverse arm order | 11.78 / 11.70 | 22.30 / 21.99 | 565,544 / 566,652 |
+| 300 independent functions, pair 1 | 2.15 / 2.10 | 5.05 / 4.86 | 325,580 / 327,520 |
+| 300 independent functions, pair 2, reverse arm order | 2.14 / 2.08 | 5.10 / 4.75 | 326,600 / 325,052 |
+
+The larger control ran the existing `stress/llvm_functions` generator in fresh
+pools at 1/8/8/1, with 12 independent requests per pool across both pointer
+sizes and Graph/Fast execution. Each result printed 299 and 0 and matched the
+full canonical text. At eight, callbacks overlapped for 144 ms across 24 compiles
+and reached eight concurrent lanes. Baseline compile totals in the two separate
+idle traces were 303/642 and 305/640 ms at one/eight. The final variant took
+306/601 and 303/630 ms. The change saves dispatch work. Capacity one remains
+faster for this workload. The frozen four-width checks compared all 1,172
+records and 9,637,352 Foundation bytes. Pool allocation, the number of lanes
+and the storage per job are unchanged.
+
+**Native cross-check.** Kernel admission, including the clustered-cost barrier
+and repeated pool reuse, and dispatch failure/retry passed normally, with
+LLVM 19 ASan/LSan and with TSan. Each TSan executable completed on its sixth
+launch after five container personality startup failures. The instrumented
+function bodies and link maps identify the real Linux pthread and allocator
+paths. LLVM bounds checking and verification passed on kernel admission.
+C/C++ frontend UBSan does not instrument Tower source. In the first two
+unpinned native microbenchmark pairs the eight-lane 1,024-job case regressed
+from 22.03/21.65 to 34.21/25.08 ms. A separate ten-pair AB/BA cohort on eight
+distinct P-cores (CPUs 0,2,…,14) gave median wall/CPU of 19.75/142.71 ms
+before and 19.61/142.45 ms after. For 32 jobs at eight the pinned medians
+were 6.42/28.45 and 5.86/23.42 ms. These short native trials do not establish
+a general speedup. All comparisons used fresh processes and warm files.
+The frozen release kit and the compiler built from the integration checkout
+have separate hash receipts. This probe ran only the affected build targets.
+
 ### 2026-11-26 — Gzip publication and the independent decoder
 
 Host 8 started at `fbfdabf8`. The native inventory identifies the standalone
