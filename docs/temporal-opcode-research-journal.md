@@ -201798,6 +201798,34 @@ controls retained their failed stage for inspection and left their cache
 empty. The recovered cache passed its final recheck. The change is confined
 to shell transport. Compiler and rendering sanitizer coverage is unaffected.
 
+Host 4 then ran `bash playground/scripts/package-windows-tooling.sh NEW_STAGE`
+at `8aed92f51b50f34428b66da6fa85557ef0f64122` three times with two jobs,
+a fresh stage at the same path, Debian LLVM 19.1.7, GCC 12.2.0 and the
+release SPIR-V tools. The verified checked-in bootstrap built the three
+native tools from the common stock compiler sources. Each package reported
+448 C comparisons. The three compressed archives were identical at 626,854
+bytes, SHA-256 `a0bb27044d031e58273ed1706ea949f235a677dd74bbaa7b9c7b35dea56c15a5`.
+All 202 manifest rows verified in each extraction, and all 203 member hashes
+matched, including the manifest. Timing covered the complete producer.
+
+| Full package | GETs | Wall s | User s | Sys s | Peak KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Empty cache, complete first response | 1 | 82.11 | 84.07 | 27.04 | 240356 |
+| Empty cache, first response reset | 2 | 82.05 | 84.46 | 27.17 | 240772 |
+| Verified recovered cache | 0 | 81.42 | 84.20 | 26.80 | 241184 |
+
+The full stock producer reproduced exit 56, one GET, a 65,536-byte private
+prefix, an empty DXC cache and no handoff. At the revised freeze, the ordinary
+`check-platform-handoffs.sh windows-tooling` entry ran with a cold DXC cache
+and the previously verified `139a547b` handoff installed in both destinations.
+Repeated resets propagated 56 after two GETs. An equal-length mutation
+propagated checksum exit 1 after one GET. Each failure left the current
+handoff absent, removed the scratch stage and left the previous archive,
+receipt, last marker and persistent handoff tar byte-identical. The separate
+verified DXC cache and recovered handoff also retained their hashes. A timed
+stock cold acquisition from the live CDN completed in 0.69 s wall, 0.15 s
+user, 0.05 s system and 14,576 KiB peak RSS with the expected pin.
+
 ### Merged bound-color and perspective checks on the RTX 3070
 
 The distributed compiler manager assigned host 4 `851de90d-b765-4276-9228-4d0ebf4ef635`. The supplied archive matched SHA-256 `dc148458d7dabfc7ed7ba093b83b535baa9640b4e351465b71c2104600502174`, all three required members and all 325 internal checksums. Its Git bundle supplies `9752786dc3d4ecd6bba88ca65d1e62ce4aa8156d` on `1e7e074573ea00f3e8b79225ed1130c5775849a7`. On that parent the ordinary publisher rejected 25 objects totalling 4,206,318 bytes against the 4,194,304-byte limit. Host 10 separately ran the rebased source against the historical site, passing 31 cases after the retired-reply change. The paired measurements, independent frame references and deliberate wrong-stage failure above belong to host 10.
