@@ -1,0 +1,66 @@
+import tower;
+import library.testing;
+import library.graphics.word_grid;
+import library.graphics.cpu_word_grid;
+import packet;
+import .transforms as shader;
+
+struct GridTrace {
+    packet: GridPacket*;
+    visits: u32[GridWidth * GridHeight];
+    width: u32;
+    height: u32;
+    edge: u32;
+}
+
+fn trace_word(id: CpuWordInvocation*, seed: u32, trace: GridTrace*): u32 {
+    // The original word gives the physical destination independently of the
+    // coordinates supplied by the dispatcher. A second visit reads a marker.
+    var count = sizeof(decltype(trace.visits)) / sizeof(u32);
+    assert(convert(usize, seed) < count, "repeated or invalid grid destination");
+    var x = seed % trace.width;
+    var y = seed / trace.width;
+    assert(id.extent.x == trace.width && id.extent.y == trace.height && id.extent.z == 1, "wrong dispatch extent");
+    assert(id.group_id.x == x / trace.edge && id.group_id.y == y / trace.edge && id.group_id.z == 0, "wrong group ID");
+    assert(id.local_id.x == x % trace.edge && id.local_id.y == y % trace.edge && id.local_id.z == 0, "wrong local ID");
+    assert(id.global_id.x == x && id.global_id.y == y && id.global_id.z == 0, "wrong global ID");
+    assert(id.storage.words == &trace.packet.words[0] && id.storage.bytes == sizeof(decltype(trace.packet.words)), "wrong binding");
+    assert(cpu_bound_word(id.storage, convert(usize, seed)) == &trace.packet.words[seed], "wrong bound word");
+    assert(cpu_bound_word(id.storage, count) == null, "binding includes trailing guard");
+    trace.visits[seed]++;
+    return seed + convert(u32, count);
+}
+
+fn check_trace(local: WordWorkgroup, groups: WordWorkgroup): void {
+    var packet: GridPacket = default;
+    var count = sizeof(decltype(packet.words)) / sizeof(u32);
+    for (var i: usize = 0; i < count; i++) { packet.words[i] = convert(u32, i); }
+    var trace: GridTrace = {packet: &packet, width: groups.x * local.x, height: groups.y * local.y, edge: local.x, ..default};
+    var binding: CpuWordStorage = {&packet.words[0], sizeof(decltype(packet.words))};
+    assert(cpu_visit_words(local, groups, binding, &trace, trace_word) == null, "valid dispatch rejected");
+    for (var i: usize = 0; i < count; i++) {
+        assert(trace.visits[i] == 1 && packet.words[i] == convert(u32, i + count), "missing or misplaced visit");
+    }
+}
+
+fn check_rejection(local: WordWorkgroup, groups: WordWorkgroup, short_binding: bool): void {
+    var packet: GridPacket = default;
+    grid_packet(&packet, false);
+    var original = packet;
+    var binding: CpuWordStorage = {&packet.words[0], sizeof(decltype(packet.words))};
+    if short_binding { binding.bytes -= sizeof(u32); }
+    assert(cpu_dispatch_words(local, groups, binding, shader.mix_word) != null, "invalid dispatch accepted");
+    var before = bits(u8*, &original);
+    var after = bits(u8*, &packet);
+    for (var i: usize = 0; i < sizeof(GridPacket); i++) { assert(before[i] == after[i], "rejected dispatch wrote to packet"); }
+}
+
+fn check_cpu_grid(): void {
+    var local: WordWorkgroup = {TiledWordEdge, TiledWordEdge, 1};
+    var groups: WordWorkgroup = {convert(u32, GridWidth) / local.x, convert(u32, GridHeight) / local.y, 1};
+    check_trace(local, groups);
+    check_trace({1, 1, 1}, {convert(u32, GridWidth * GridHeight), 1, 1});
+    check_rejection(local, groups, true);
+    check_rejection({local.x, 1, 1}, groups, false);
+}
+check_cpu_grid();

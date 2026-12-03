@@ -1,0 +1,52 @@
+import tower;
+import word_grid;
+
+// Borrow one aligned, live range for the duration of a synchronous dispatch.
+struct CpuWordStorage { words: u32*; bytes: usize; }
+// Look up a complete word in an admitted binding. The owner keeps the
+// allocation live until the dispatch returns.
+fn cpu_bound_word(storage: CpuWordStorage, index: usize): u32* {
+    if index >= storage.bytes / sizeof(u32) { return null; }
+    return &storage.words[index];
+}
+
+struct CpuWordInvocation {
+    group_id: WordWorkgroup;
+    local_id: WordWorkgroup;
+    global_id: WordWorkgroup;
+    extent: WordWorkgroup;
+    storage: CpuWordStorage;
+}
+
+// The callback receives the word at global_id in row-major order. It returns
+// its replacement. State may carry a typed operation or caller-owned trace.
+fn cpu_visit_words(State: type, local: WordWorkgroup, groups: WordWorkgroup,
+    storage: CpuWordStorage, state: State, visit: function(u32, CpuWordInvocation*, u32, State)): u8* {
+    var error = word_dispatch_error(local, groups, convert(u64, storage.bytes));
+    if error != null { return error; }
+    if storage.words == null || bits(usize, storage.words) % sizeof(u32) != 0 { return "invalid CPU word storage address"; }
+    if visit == null { return "missing CPU word invocation"; }
+
+    var extent: WordWorkgroup = {local.x * groups.x, local.y * groups.y, 1};
+    for (var y: u32 = 0; y < extent.y; y++) {
+        for (var x: u32 = 0; x < extent.x; x++) {
+            var invocation: CpuWordInvocation = {
+                group_id: {x / local.x, y / local.y, 0}, local_id: {x % local.x, y % local.y, 0},
+                global_id: {x, y, 0}, extent: extent, storage: storage
+            };
+            var index = y * extent.x + x;
+            storage.words[index] = visit(&invocation, storage.words[index], state);
+        }
+    }
+    return null;
+}
+
+fn cpu_transform_word(invocation: CpuWordInvocation*, word: u32, operation: function(u32, u32)): u32 {
+    return operation(word);
+}
+
+fn cpu_dispatch_words(local: WordWorkgroup, groups: WordWorkgroup,
+    storage: CpuWordStorage, operation: function(u32, u32)): u8* {
+    if operation == null { return "missing CPU word operation"; }
+    return cpu_visit_words(local, groups, storage, operation, cpu_transform_word);
+}

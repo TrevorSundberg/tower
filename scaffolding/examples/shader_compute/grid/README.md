@@ -109,3 +109,24 @@ binding and dispatch, waits for queue completion, and saves all mapped bytes.
 It also exercises a four-byte-short binding, a requested scalar local size
 and a changed manifest. The expected packet digest is
 `9a044b55e8aa19e2d2f3eabc1100dcbff61734f00f12696b9636084bc9e9d9d5`.
+
+## Run the same word function on the CPU
+
+The native example passes the imported `transforms.tower::mix_word` to the CPU dispatcher as a `function(u32, u32)`. The shader manifest selects that same source declaration. The CPU entry borrows only the payload at byte 256 and replaces each word with the result of the operation. [CPU caller](cpu_dispatch.tower) · [Device manifest](mix_word.shader.json) · [CPU library](../../../library/graphics/cpu_word_grid.tower)
+
+```tower
+var binding: CpuWordStorage = {&packet.words[0], sizeof(decltype(packet.words))};
+return cpu_dispatch_words(local, groups, binding, shader.mix_word);
+```
+
+For a coordinate-aware operation, call `cpu_visit_words(local, groups, binding, state, visit)`. Tower infers the state type. The callback takes a `CpuWordInvocation*`, the current word and the typed state, and returns the replacement word. Group, local and global IDs are zero-based. On each axis, global ID equals group ID × local size + local ID. The extent is the total number of invocations along each axis. Z IDs are zero and the Z extent is one. Scalar dispatch uses one row. The tiled profile uses whole 8×8 tiles. Both index the binding in words with `global_id.y * extent.x + global_id.x`.
+
+The owner supplies an aligned, live allocation covering the declared byte count and keeps it exclusively available through return. Within a callback, `cpu_bound_word(id.storage, index)` returns a borrowed word pointer or null outside the binding. The invocation pointer lives for that callback. The dispatcher checks the complete shape and span before its first callback or store, returns a diagnostic on rejection, and returns null on success. Device equivalence covers independent, barrier-free per-word operations using defined Tower u32 arithmetic. Callers must avoid inter-invocation dependencies. There is one CPU thread and no simulated shared workgroup memory, barriers or atomics.
+
+On Linux x64 with the bootstrap's LLVM 19 and GNU target prerequisites, run the check from the repository root.
+
+```bash
+bash scaffolding/examples/shader_compute/grid/check_cpu.sh
+```
+
+The check uses the checked-in bootstrap and the `x86_64-pc-linux-gnu` target. It prints its output directory. Set `TOWER_SYSROOT` and `CC` for an extracted GNU sysroot and Clang 19. Running either `stock-cpu scalar` or `stock-cpu tiled` writes the full packet to stdout. Both outputs matched the direct oracle at `9a044b55e8aa19e2d2f3eabc1100dcbff61734f00f12696b9636084bc9e9d9d5`. Changing the imported multiplier to 19 in a disposable copy produced `4b38cfca3c7dd2f4950547e1fe296fbdabe84853b155a55fb8f91b92849b1649` for both shapes from identical input. The coordinate test checks each destination exactly once and compares every byte across each rejected submission. [Acceptance fixture](cpu_dispatch_test.tower)
