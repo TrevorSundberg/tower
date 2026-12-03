@@ -194044,6 +194044,53 @@ survives the Jenkins checkout and isolates writers. Worker f6ff416c eliminated
 two LLVM listings but increased mean compile time for the two real units by
 0.394 and 1.515 seconds. The original production emission path is retained.
 
+### Imported stages in the bound-color application
+
+Rendering assignment `1868ccd6-b302-582a-a5d6-54a82f752247`, Linux host 9. The starting application at `24b848a38d3bf52262a37349ec9fcaec6aed5cfe` copied WGSL through two host imports. The color application at `c1bba16d68f3ff835059dbb4c5cc14a50017273a` already selected a target and consumed linked shader packages. Implementation `d71bee417b285bdef6464a4f4d3ddb5d86de9431` uses that target selection for the original two-stream application. ZIP regression `515fd24312911feb8db82ae01d10d7c993543344` also exercises an uncatalogued project in the dedicated graphics worker.
+
+The application imports `library.graphics.stage_artifact` alongside `library.graphics.gpu`. From [the shared draw](../scaffolding/examples/playground_vertex_color/linked_stages.tower):
+
+```tower
+import .shader_vertex_color.vertex as positions_stage;
+import .shader_indirect.shaders.flat_fragment as colors_stage;
+
+[gpu_vertex(positions_stage.vertex)]
+var vertex_code: GpuStageArtifact;
+[gpu_fragment(colors_stage.pixel)]
+var fragment_code: GpuStageArtifact;
+
+// Inside draw_bound_colors, after gpu_begin_frame:
+var vertex = gpu_shader_artifact(frame, &vertex_code);
+var fragment = gpu_shader_artifact(frame, &fragment_code);
+```
+
+The attribute carries the bound, typed function and requested stage. The public variant leaves the existing `gpu_shader(frame, asset)` signature available. The compiler checks the function body and stage interface and writes the target code and eight-byte header. The linked guest borrows that code from its image. The frame's device creates and owns the module. The selected vertex and fragment share flat u32 at location zero. Vertex inputs are signed i16×2 at location zero and u32 at location one, each with four-byte stride. The existing device entries are `vs/fs` for this WGSL interface and `main` for SPIR-V. The application supplies neither name.
+
+**Reproduction.** Build a fresh native driver with `bash playground/scripts/build_linux_x64.sh build/imported-stages` using the checked-in bootstrap and LLVM 19. From the repository root, with a Vulkan loader, SPIR-V tools, Khronos validation and a configured GCC/Clang sysroot:
+
+```bash
+tc=build/imported-stages/towerc
+ex=scaffolding/examples/playground_vertex_color
+common=(--foundation scaffolding/foundation.tower --providers scaffolding/library/graphics/providers/catalog.tower --jobs 1)
+"$tc" "$ex/linked.tower" "${common[@]}" --target wasm32-unknown-unknown --webidl -o bound.wasm
+"$tc" "$ex/offscreen.tower" "${common[@]}" --target x86_64-pc-linux-gnu --api vulkan \
+  --shader-tools /usr --link /usr/lib/x86_64-linux-gnu/libvulkan.so.1 \
+  --link /usr/lib/x86_64-linux-gnu/libatomic.so.1 -o bound
+./bound && sha256sum bound.rgba
+(cd playground && npx playwright test --project desktop --workers 1 graphics-projects.spec.mjs \
+  --grep 'bound vertex colors executes imported stages')
+```
+
+The stock vertex and fragment sources have SHA-256 `ef2b58ae47f8c9da3394d1b1f65cb13b23c94886fee2d029cef636b5a0c56cd1` and `cbb56ae09240593be0186ee8a76f1995cf4b2183f7298fca54c3f709951488c3`. The CPU reference is [fixture.tower](../scaffolding/examples/shader_vertex_color/webgpu/fixture.tower), SHA-256 `6a021e56540b73bb8cce04610bbc56a080ca8d65c125de38cda91aa2fa55676f`. The offscreen capture and standalone WebGPU guest matched every byte of the 64×32 stock image (`dbd33a51a2f6a24bea0dbbf5c6c1192dd4cb03f94a1a751d38bb8b8aa359272c`). Setting `position.x = 0;` in the original vertex produced the all-clear image on both (`ac79b5393b5ef7a9ba5f84a08e7c63e0faf228bfcc092f6d927fcf4fe50ae1d4`). Both selected NVIDIA GeForce RTX 5070 Ti, PCI 10de:2c05, NVIDIA 595.91.07. The Vulkan fence signaled with zero validation warnings/errors. Chromium reported a nonfallback Blackwell adapter, one submission and completed readback. No software timing is included.
+
+In the stock Wasm the actual WGSL passed to the device occurs at byte offsets 6419 and 6923 (496 and 202 bytes). In the stock ELF the SPIR-V occurs at 1008 and 1872 (856 and 472 bytes). The vertex edit changed only the vertex payload on each target. The fragment stayed identical, SHA-256 `7bc07224bbbd7b39d6b6efc6c7a5e4effb4df40ee21f36ce17ca2d57c16ae0af` for WGSL and `cd6708d5765719ac37ee7e2b838c243b1fc0ac23f5c6f453481e686059b6e447` for SPIR-V. A fresh compilation visits both declarations. This path has no persistent per-stage compilation cache. The editor compiler emits WGSL literals into canonical Foundation for the selected runners; a catalog digest records the stock build, and saved projects compile from their own sources. Legacy ZIPs can still receive previously checked WGSL from their host.
+
+The editor's Graph, Fast and Wasm runs checked stock, swapped, edited fragment, collapsed vertex, repair, restoration and reopened ZIP across all 8,192 bytes. An invalid fragment returned a source diagnostic with zero submissions. Binding `colors_stage.pixel` as a vertex produced `expected vertex index and position output` in the editor and CLI. The dedicated worker reproduced magenta from a ZIP without a shader descriptor. The deterministic packaging, existing byte-copy boundary, frozen legacy module, migration and ordinary saved-project checks passed. An initial trace lacked execution ranges; retaining them in the generated Foundation fixed projection onto authored source. Desktop tests used the rebuilt serial IDE reactor and the deployed LLVM reactor with compressed SHA-256 `726ae853d49ba5e87b10bded04af3cb26af5ab86e8f40a075d680b44338802a1`. Threaded browser deployment and other GPUs need Jenkins or their respective hardware.
+
+**Measurements.** On the idle i7-12700KF (20 logical CPUs), three warm-filesystem samples after a warm-up, separate compiler processes, old and new alternating. At one worker the old host-supplied bound guest compiled in median 0.56 s wall, 0.52 s user, 0.04 s system, 96,672 KiB peak RSS. The typed guest compiled in 0.65 s, 0.59 s, 0.05 s, 123,456 KiB. At four workers the medians were 0.60 and 0.68 s wall. The new compile includes both stage producers and the memory-module provider. The guest grew from 7,148 to 8,090 bytes. With identical frozen legacy inputs both compilers produced identical guests in 0.57 s at one worker and 0.60 s at four. The larger unchanged packaging tool produced identical objects in 0.60/0.62 s at one worker and 0.62/0.63 s at four (old/new). No per-component allocator counts were collected. After a checked frame for each guest, four further submit-through-readback wall samples ranged from 3.4–4.6 ms for the legacy guest and 3.2–4.5 ms for the typed guest. These include browser scheduling and provide no isolated GPU execution time.
+
+LLVM 19 instrumented the Vulkan application/provider and hosted Tower runtime (139 and 44 functions). ASan reached fence completion and stock pixels. Unfiltered LeakSanitizer reported 3,711 bytes in ten allocations; loader ranges locate their immediate C++ allocation callers in the Khronos validation layer. The separate address-only run exited zero. TSan stopped before guest entry at the denied `personality(ADDR_NO_RANDOMIZE)` check. Tower source-level UBSan and driver instrumentation remain open. The packet retains the unfiltered logs, loader and linker maps, original device bytes, frames, comparisons and commands. Before the push the live receipt served `0aa889b5fe41a90ffeaf7a63e1cbfe7d07d072bc`, archive SHA-256 `0cc319dcdb5bf3bc62e250be533c2d4056ffd6bf4c51514508295a14eea78ee2`. The Jenkins job API returned HTTP 401.
+
 ### Selective import and GPU stage binding assignments
 
 Compiler assignment `71470b6f-d072-4c45-880d-98ebf7c7716a` starts at `f7fd36485cf33c2e79f37044f8c7479c3b12ff30` and covers selective value imports through the shared loader, declaration binding, native compiler and Playground. The compiler manager confirmed the scope in receipt `db76bb62-2006-4774-bae0-2c8fe54fbae1`. Rendering assignment `1868ccd6-b302-582a-a5d6-54a82f752247` consumes the resulting declaration in the public GPU API. Acceptance uses the same authored name for a CPU call and a build-time GPU request. The frame supplies the device for creating the module from its compiled bytes. The compiler adoption pin and the working public call remain pending.
