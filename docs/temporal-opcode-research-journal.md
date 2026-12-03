@@ -196793,3 +196793,50 @@ On host 12, Vulkan then signaled its fence with zero validation messages.
 Chromium 159 selected NVIDIA 595.99.02 on the same RTX 4070 Ti and
 submitted six vertices once. Both 8,192-byte captures matched the stock
 digest. An immutable alias of the imported function also reproduced it.
+
+### Frozen external floating-point callers on the integrated d5621095 compiler
+
+Host 9 closed the three external-caller checks left open by receipt
+`7c895e2c`. Assignment `5811548b-3a7c-485c-af6b-53890f455e06` used
+the driver built from `d5621095d629eb6ea889a1d35d61ef4d096b336a`,
+SHA-256 `8c3584d21d05cf35a4163f4dc1a10baf529cc0362093c1d91e1b196276585084`.
+All five incoming archives, 17 named members and 395 entries in the prior
+qualification ledger verified. The table gives results **per target and mode**
+on `x86_64-unknown-linux-gnu` and `wasm32-unknown-unknown`, with no lowering
+flag and with `--float-lowering strict`.
+
+| PR | Reviewed head | Main integration | External oracle result |
+| --- | --- | --- | --- |
+| 32 | `e76a08d3` | `8884c7e7` | All 256 ordered pairs matched the six-predicate integer rank mask at both widths. Each GNU mode also ran the frozen 16-state MXCSR replay to exit 0, checking the entire corpus and exact readback in each state. |
+| 58 | `5128d88e` | `f1b00819` | The frozen ABI caller reported 524,528 comparisons and zero mismatches. Its stdout matched the independent expectation byte for byte. The GNU glibc reference provider reproduced that output. |
+| 87 | `1026b03a` | `d5621095` | All 77 signed/unsigned conversion words matched the frozen table derived from glibc strtof/strtod. The direct u64-to-f32 result for 9223372586610589697 was 1593835521. |
+
+Each of the twelve ordinary runs exited 0. Each rebuilt callee object also
+matched its original PR's object byte for byte in the corresponding mode.
+The default objects had empty undefined-symbol lists. Strict objects referenced
+the comparison, width or integer conversion helper for their operation.
+PR 58's faulty provider exited 1 on both targets with the same 633 mismatches
+and the same diagnostic words as the archived GNU run. The original width
+runner displayed high-bit i64 diagnostics as signed decimal. Replaying with
+the retained PR 87 unsigned word printer reproduced the original faulty
+stdout byte for byte. PR 87's double-rounding control exited 0 on both
+targets and printed 1593835521 directly and 1593835520 through binary64.
+
+The packet's `results/replay.sh` compiles only the callees and controls using
+`towerc SOURCE --target TRIPLE --jobs 1 --library --optimized-ir IR -o OBJECT`
+for the library exports. It links the frozen callers from `61b53c87`,
+`22115c75`, `379aeb5d` and `42aa2894` with the prior qualification's
+GNU and Wasm32 runtime objects (SHA-256 prefixes `0c141f1c` and `ec7cd865`).
+The initial GNU entry adapter hit Tower's reserved-symbol diagnostic.
+The successful GNU links for top-level Tower callers used the driver's
+packaged `guest_runtime_main` entry extracted with LLVM and named `main`
+for the C runtime. Host 9 used the i7-12700KF, Debian LLVM/Clang/LLD
+19.1.7 and Node 24.22.3. Full hashes, commands, per-run exits, IR,
+linked artifacts, stdout and failed setup logs accompany the packet.
+
+The earlier receipt supplies the 16 focused CTests, 208 return-word/MXCSR
+checks, nine target filters, PR 33 (`ef8cc2fb` integrated at `997e52ec`),
+and staging and bootstrap comparisons. This replay found no compiler failure.
+It qualifies the frozen Linux-hosted compiler on the two named execution
+targets. The journal is the only project change, so timing, allocation
+and sanitizer measurements do not apply to this commit.
