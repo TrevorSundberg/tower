@@ -199631,3 +199631,46 @@ At handoff the exact kit commit had zero GitHub statuses and check runs.
 The Jenkins job API returned HTTP 401. The live site still reported
 `24a3dd979b82331b3aeaf78072abc56fb02a0c9b` with archive SHA-256
 `8c40f1a8e8ede02d068b4b7498e198a8bb3f62049476674325346c60289cae05`.
+
+### Native Windows qualification of the pinned Vulkan compute kit
+
+Rendering assignment `d45e2bbf-a319-5f62-8ecc-eec4f1497aa8` passed on the
+Skytech Gaming Legacy 4 station with Intel Core Ultra 9 285K, Windows 11 Home
+x64 build 26200 and PowerShell 5.1.26100.9168. The package came from Tower
+`4770b4feae13b0b09ca43ef337aea82cb79685fa`, with producer source
+`7b384742078cbfb047dde9858ddbae0a21b94a9b`. The ZIP SHA-256 was
+`013656956d5b67cb6df1db6cdaa8d358513334728bad993a10ff2741ae228a31`.
+All 26 payload hashes and the complete extracted file list matched the
+manifest. The manifest SHA-256 was
+`33d964db7abb08c3149d0f6923525e419a725fd55d514e9e10b6aaffa52bfcf4`.
+The compiler reports Tower Vulkan shader compiler for Windows x64, with
+the producer revision supplied by SOURCE. Both adjacent tools report
+SPIRV-Tools v2026.5, `v2026.5.rc1-6-gce1291d6`.
+
+From the repository root, run
+`powershell.exe -NoProfile -ExecutionPolicy Bypass -File docs/evidence/native_compute_receiver/receive_compute.ps1`.
+The [native transcript](evidence/native_compute_receiver/native-compute-windows.txt)
+records the commands, checksums, depfile contents, process exits and diagnostics.
+Both shader sources lived outside the spaced installation path. All six
+stock, edited and restored compiles and adjacent Vulkan 1.1 validations
+exited 0. The module hashes matched the pinned README:
+
+| Entry | Stock and restored SHA-256 | Edited SHA-256 |
+| --- | --- | --- |
+| allocate_effect_slot | `1b6ead2de003c3d511fc41dd9808a2cafd8e534062dcfacb1d2476427d5bed33` | `9e8e7fd141a90e6acda03dcb84076ffaa2b571a4d52a65fa054ab28864f0d5f3` |
+| finalize_particle_commands | `17660dec5a802bd9790c9dd4696383a5fa5659a35cda099a2be1d343c109e6bd` | `edcdceda0f3a78105a3897c36c1dc69c2b8f24d6d2d2fe16399f759f90fe957a` |
+
+In a separate kit copy, each undefined local was diagnosed with exit 1.
+Replacing the adjacent validator with the installed assembler made both
+edited compiles fail at validation with signed exit -5. All four failures
+preserved the preceding module and depfile byte for byte by SHA-256.
+The receiver harness initially compared the manifest's ./-prefixed names
+directly with extracted relative paths, then normalized those prefixes.
+It also initially expected exit 1 from the forced validator failure and was
+corrected to require a nonzero exit and validator diagnostic. The kit bytes
+were identical throughout.
+
+The existing Debian 12 x64 producer qualification under Wine 8.0 also
+passed at this package pin. This entry adds native authoring evidence.
+GPU and Draw execution were outside this run. Only evidence changed, so
+runtime performance and memory measurements are inapplicable.

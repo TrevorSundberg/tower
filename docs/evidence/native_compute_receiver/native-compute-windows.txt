@@ -1,0 +1,155 @@
+Tower HEAD 93fc665e05e267edc634b3c665a102f4d8ca0afc
+Host Microsoft Windows 11 Home 10.0.26200 64-bit, Skytech Gaming Legacy 4, Intel(R) Core(TM) Ultra 9 285K, process AMD64, PowerShell 5.1.26100.9168
+Scratch C:\Users\Trevo\AppData\Local\Temp\Tower rx c5704552
+git archive --format=tar --output=kit.tar 4770b4feae13b0b09ca43ef337aea82cb79685fa -- distributions/tower-vulkan-compute-7b384742-win64.zip
+tar -xf kit.tar
+013656956d5b67cb6df1db6cdaa8d358513334728bad993a10ff2741ae228a31 distributions/tower-vulkan-compute-7b384742-win64.zip
+2320fee76ea7e3d9f10b5f3ed7f5b4a9656382e493bc02629b8f3992064ed569  ./README.md
+bc5b0493b4a7e74f43c2976950fa1e7f803100d369621f4135e180fdb7db4630  ./SOURCE
+0bcbe5bb7395a6e8fea2ca05b382e4ddc67d829eadbf943fb8353c73ed3e52a9  ./fixtures/allocate.tower
+e21a63c82575a49391bfbdd4765f50b77e444a4c84bbd47122aa78711649f9e5  ./fixtures/check.cmd
+c2848e19f7601a277f94a748bfe75e44c4b9e22689155bf4b3831eff0a92208c  ./fixtures/check.exe
+12dd335eed267d052c25bc089d3ea94baeee51a12dc42e783bd1d42db6574dee  ./fixtures/fire_vertex.tower
+eb81640b2b7eec24eaabd30fdde331409d1c498c9716bd930890203ed0e3f1b5  ./fixtures/location_fragment.tower
+013905f0db644196a092d3ba774215da7b32f4a40e4bcf1cdf5716587fa7da46  ./fixtures/location_vertex.tower
+22875006fed221ef5bb16f35a7e3768a0b4103c87e4d029c87ccb76fd1797d04  ./fixtures/record.tower
+a481f772f7a53335f13b32c6c54eb1c8577ce97704edd3757ab7ed4287a8e96a  ./licenses/GCC-runtime.txt
+3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986  ./licenses/GPL-3.txt
+8d85c1057d742e597985c7d4e6320b015a9139385cff4cbae06ffc0ebe89afee  ./licenses/LLVM-LICENSE.txt
+f27a58667538b6913ea23cb9e07e270922761ebf7c22d94bda7f819aaf08ea08  ./licenses/MinGW-w64.txt
+44d710693a9f06706c60cab349ac68a5a6c30c0ec814d6e87a9bd85ba7b0d400  ./licenses/SPIRV-Headers.txt
+7d52847928f607914a1218a7afd40d8d0fe1570dcf094205c276c8aa52d5a816  ./licenses/SPIRV-Tools.txt
+82ade5d7d9b029044b5fbbc326207fc47c2d44ee4dd71e8a559c36d728217de9  ./licenses/mimalloc.txt
+dccdefbac233e60c3b9d2b0644b919ddd5a06b7b98e72ac821af68a3a6f67c5f  ./share/tower/bedrock.tower
+e0caac02144c79f1e255160fd6eae8d0219218ea15967e5cd7730dc6ea2c96a5  ./share/tower/foundation.tower
+cf9fcb35085bfc7ae767a40348befeffbfca9fd89920460977586e4bae33f28b  ./share/tower/foundation_syntax.tower
+7f577b3b6bd558ccb45fc42785e7ce4c29497fec25135927e79d47113f18c083  ./share/tower/library/graphics/compute_parameters.tower
+7659ef714b89a7ff1c5c310418af84b1b3ddfaa9bde2bd3105648388034353e7  ./share/tower/library/graphics/flat_location.tower
+7f856537d641e1e1c78b9781c98b18727bfc1210ff60381927dc7f4500fb66e9  ./share/tower/tower.tower
+7683478fa002ecec079f1ddf2d7232bacdda249307ba6951b60a831f68e9acc9  ./share/tower/types.tower
+46e75f71df37c326f2daa33c326249ce0535822c7293863a0a75ac899dfa0b51  ./spirv-as.exe
+8af5f38d0b3522dea80a1a9aad60786d0dffd2a11aa9bf10bfc83ca35ad4ec9b  ./spirv-val.exe
+c4e1355255675aace2a78f91eab28746c316349413489746583fdffb3822114f  ./towerc.exe
+Verified 26 members; manifest SHA256 33d964db7abb08c3149d0f6923525e419a725fd55d514e9e10b6aaffa52bfcf4
+SOURCE 7b384742078cbfb047dde9858ddbae0a21b94a9b
+"Installed Kit/towerc.exe" "--version"
+exit=0
+Tower Vulkan shader compiler for Windows x64
+"Installed Kit/spirv-as.exe" "--version"
+exit=0
+SPIRV-Tools v2026.5 v2026.5.rc1-6-gce1291d6
+Target: SPIR-V 1.6
+"Installed Kit/spirv-val.exe" "--version"
+exit=0
+SPIRV-Tools v2026.5 v2026.5.rc1-6-gce1291d6
+Targets:
+  SPIR-V 1.0
+  SPIR-V 1.1
+  SPIR-V 1.2
+  SPIR-V 1.3
+  SPIR-V 1.4
+  SPIR-V 1.5
+  SPIR-V 1.6
+  SPIR-V 1.2 (under OpenCL 2.2 Full Profile semantics)
+  SPIR-V 1.0 (under Vulkan 1.0 semantics)
+  SPIR-V 1.3 (under Vulkan 1.1 semantics)
+  SPIR-V 1.4 (under Vulkan 1.1 semantics)
+  SPIR-V 1.5 (under Vulkan 1.2 semantics)
+  SPIR-V 1.6 (under Vulkan 1.3 semantics) SPIR-V 1.6 (under Vulkan 1.4 semantics)
+External Project: Stock
+allocate.tower SHA256 0bcbe5bb7395a6e8fea2ca05b382e4ddc67d829eadbf943fb8353c73ed3e52a9
+"Installed Kit/towerc.exe" "allocate.tower" "--target" "vulkan1.1" "--shader-stage" "compute" "--workgroup-size" "1x1x1" "--indexed-storage" "0:1" "--jobs" "1" "--entry" "allocate_effect_slot" "--depfile" "allocate.d" "-o" "allocate.spv"
+exit=0
+"Installed Kit/spirv-val.exe" "--target-env" "vulkan1.1" "allocate.spv"
+exit=0
+allocate.spv SHA256 1b6ead2de003c3d511fc41dd9808a2cafd8e534062dcfacb1d2476427d5bed33
+allocate.d SHA256 ac23d04a0fc19bdd2a0330404cc7f391f97f37dc117fdefa8766563da4382755
+allocate.spv: C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Installed\ Kit/share/tower/bedrock.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Installed\ Kit/share/tower/foundation_syntax.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Installed\ Kit/share/tower/types.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Installed\ Kit/share/tower/foundation.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Installed\ Kit/share/tower/tower.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Installed\ Kit/share/tower/library/graphics/compute_parameters.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/External\ Project/allocate.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Installed\ Kit/spirv-as.exe C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Installed\ Kit/spirv-val.exe
+record.tower SHA256 22875006fed221ef5bb16f35a7e3768a0b4103c87e4d029c87ccb76fd1797d04
+"Installed Kit/towerc.exe" "record.tower" "--target" "vulkan1.1" "--shader-stage" "compute" "--workgroup-size" "1x1x1" "--indexed-storage" "0:1" "--jobs" "1" "--entry" "finalize_particle_commands" "--depfile" "record.d" "-o" "record.spv"
+exit=0
+"Installed Kit/spirv-val.exe" "--target-env" "vulkan1.1" "record.spv"
+exit=0
+record.spv SHA256 17660dec5a802bd9790c9dd4696383a5fa5659a35cda099a2be1d343c109e6bd
+record.d SHA256 5882b90393f13f490b1979c9a09284787c1935848d11766855d658bd50b2eaf4
+record.spv: C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Installed\ Kit/share/tower/bedrock.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Installed\ Kit/share/tower/foundation_syntax.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Installed\ Kit/share/tower/types.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Installed\ Kit/share/tower/foundation.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Installed\ Kit/share/tower/tower.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Installed\ Kit/share/tower/library/graphics/compute_parameters.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/External\ Project/record.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Installed\ Kit/spirv-as.exe C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Installed\ Kit/spirv-val.exe
+External Project: Edited
+Replace '* 30.0' with '* 29.0' in allocate.tower
+allocate.tower SHA256 fcc9e1c98a40f0cdcb8dec5b81ce200591daf9502a024a884f0f45e3ffd2a665
+"Installed Kit/towerc.exe" "allocate.tower" "--target" "vulkan1.1" "--shader-stage" "compute" "--workgroup-size" "1x1x1" "--indexed-storage" "0:1" "--jobs" "1" "--entry" "allocate_effect_slot" "--depfile" "allocate.d" "-o" "allocate.spv"
+exit=0
+"Installed Kit/spirv-val.exe" "--target-env" "vulkan1.1" "allocate.spv"
+exit=0
+allocate.spv SHA256 9e8e7fd141a90e6acda03dcb84076ffaa2b571a4d52a65fa054ab28864f0d5f3
+allocate.d SHA256 ac23d04a0fc19bdd2a0330404cc7f391f97f37dc117fdefa8766563da4382755
+allocate.spv: C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Installed\ Kit/share/tower/bedrock.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Installed\ Kit/share/tower/foundation_syntax.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Installed\ Kit/share/tower/types.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Installed\ Kit/share/tower/foundation.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Installed\ Kit/share/tower/tower.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Installed\ Kit/share/tower/library/graphics/compute_parameters.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/External\ Project/allocate.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Installed\ Kit/spirv-as.exe C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Installed\ Kit/spirv-val.exe
+Replace '.x = 1024;' with '.x = 1025;' in record.tower
+record.tower SHA256 024e5e2889104980b8c34ab88b8d1839d9ab767c301cdb75b7a6e73d226439aa
+"Installed Kit/towerc.exe" "record.tower" "--target" "vulkan1.1" "--shader-stage" "compute" "--workgroup-size" "1x1x1" "--indexed-storage" "0:1" "--jobs" "1" "--entry" "finalize_particle_commands" "--depfile" "record.d" "-o" "record.spv"
+exit=0
+"Installed Kit/spirv-val.exe" "--target-env" "vulkan1.1" "record.spv"
+exit=0
+record.spv SHA256 edcdceda0f3a78105a3897c36c1dc69c2b8f24d6d2d2fe16399f759f90fe957a
+record.d SHA256 5882b90393f13f490b1979c9a09284787c1935848d11766855d658bd50b2eaf4
+record.spv: C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Installed\ Kit/share/tower/bedrock.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Installed\ Kit/share/tower/foundation_syntax.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Installed\ Kit/share/tower/types.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Installed\ Kit/share/tower/foundation.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Installed\ Kit/share/tower/tower.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Installed\ Kit/share/tower/library/graphics/compute_parameters.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/External\ Project/record.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Installed\ Kit/spirv-as.exe C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Installed\ Kit/spirv-val.exe
+External Project: Restored
+allocate.tower SHA256 0bcbe5bb7395a6e8fea2ca05b382e4ddc67d829eadbf943fb8353c73ed3e52a9
+"Installed Kit/towerc.exe" "allocate.tower" "--target" "vulkan1.1" "--shader-stage" "compute" "--workgroup-size" "1x1x1" "--indexed-storage" "0:1" "--jobs" "1" "--entry" "allocate_effect_slot" "--depfile" "allocate.d" "-o" "allocate.spv"
+exit=0
+"Installed Kit/spirv-val.exe" "--target-env" "vulkan1.1" "allocate.spv"
+exit=0
+allocate.spv SHA256 1b6ead2de003c3d511fc41dd9808a2cafd8e534062dcfacb1d2476427d5bed33
+allocate.d SHA256 ac23d04a0fc19bdd2a0330404cc7f391f97f37dc117fdefa8766563da4382755
+allocate.spv: C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Installed\ Kit/share/tower/bedrock.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Installed\ Kit/share/tower/foundation_syntax.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Installed\ Kit/share/tower/types.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Installed\ Kit/share/tower/foundation.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Installed\ Kit/share/tower/tower.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Installed\ Kit/share/tower/library/graphics/compute_parameters.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/External\ Project/allocate.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Installed\ Kit/spirv-as.exe C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Installed\ Kit/spirv-val.exe
+record.tower SHA256 22875006fed221ef5bb16f35a7e3768a0b4103c87e4d029c87ccb76fd1797d04
+"Installed Kit/towerc.exe" "record.tower" "--target" "vulkan1.1" "--shader-stage" "compute" "--workgroup-size" "1x1x1" "--indexed-storage" "0:1" "--jobs" "1" "--entry" "finalize_particle_commands" "--depfile" "record.d" "-o" "record.spv"
+exit=0
+"Installed Kit/spirv-val.exe" "--target-env" "vulkan1.1" "record.spv"
+exit=0
+record.spv SHA256 17660dec5a802bd9790c9dd4696383a5fa5659a35cda099a2be1d343c109e6bd
+record.d SHA256 5882b90393f13f490b1979c9a09284787c1935848d11766855d658bd50b2eaf4
+record.spv: C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Installed\ Kit/share/tower/bedrock.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Installed\ Kit/share/tower/foundation_syntax.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Installed\ Kit/share/tower/types.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Installed\ Kit/share/tower/foundation.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Installed\ Kit/share/tower/tower.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Installed\ Kit/share/tower/library/graphics/compute_parameters.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/External\ Project/record.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Installed\ Kit/spirv-as.exe C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Installed\ Kit/spirv-val.exe
+"Failure Kit/towerc.exe" "allocate.tower" "--target" "vulkan1.1" "--shader-stage" "compute" "--workgroup-size" "1x1x1" "--indexed-storage" "0:1" "--jobs" "1" "--entry" "allocate_effect_slot" "--depfile" "allocate.d" "-o" "allocate.spv"
+exit=0
+"Failure Kit/spirv-val.exe" "--target-env" "vulkan1.1" "allocate.spv"
+exit=0
+allocate.spv SHA256 1b6ead2de003c3d511fc41dd9808a2cafd8e534062dcfacb1d2476427d5bed33
+allocate.d SHA256 72e45a61e84409e1a3af446b30630cdce82d96f796eb2c559be7788258e6ea6f
+allocate.spv: C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Failure\ Kit/share/tower/bedrock.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Failure\ Kit/share/tower/foundation_syntax.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Failure\ Kit/share/tower/types.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Failure\ Kit/share/tower/foundation.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Failure\ Kit/share/tower/tower.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Failure\ Kit/share/tower/library/graphics/compute_parameters.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Failure\ Project/allocate.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Failure\ Kit/spirv-as.exe C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Failure\ Kit/spirv-val.exe
+"Failure Kit/towerc.exe" "record.tower" "--target" "vulkan1.1" "--shader-stage" "compute" "--workgroup-size" "1x1x1" "--indexed-storage" "0:1" "--jobs" "1" "--entry" "finalize_particle_commands" "--depfile" "record.d" "-o" "record.spv"
+exit=0
+"Failure Kit/spirv-val.exe" "--target-env" "vulkan1.1" "record.spv"
+exit=0
+record.spv SHA256 17660dec5a802bd9790c9dd4696383a5fa5659a35cda099a2be1d343c109e6bd
+record.d SHA256 8183dd4f9b17bc7967a5c42de1f97b6501614c4b0bbd2b963ac21c270dac2f8e
+record.spv: C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Failure\ Kit/share/tower/bedrock.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Failure\ Kit/share/tower/foundation_syntax.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Failure\ Kit/share/tower/types.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Failure\ Kit/share/tower/foundation.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Failure\ Kit/share/tower/tower.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Failure\ Kit/share/tower/library/graphics/compute_parameters.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Failure\ Project/record.tower C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Failure\ Kit/spirv-as.exe C\:/Users/Trevo/AppData/Local/Temp/Tower\ rx\ c5704552/Failure\ Kit/spirv-val.exe
+Failure Project: Invalid source
+Append var native_receiver_invalid = native_receiver_undefined;
+allocate.tower SHA256 656d510ec327527ea6045fe6be3461624bf60dfc4146173dbacf4f4bd1c00a8d
+"Failure Kit/towerc.exe" "allocate.tower" "--target" "vulkan1.1" "--shader-stage" "compute" "--workgroup-size" "1x1x1" "--indexed-storage" "0:1" "--jobs" "1" "--entry" "allocate_effect_slot" "--depfile" "allocate.d" "-o" "allocate.spv"
+exit=1
+C:/Users/Trevo/AppData/Local/Temp/Tower rx c5704552/Failure Project/allocate.tower:55:31: Unknown local 'native_receiver_undefined'
+Preserved allocate.spv 1b6ead2de003c3d511fc41dd9808a2cafd8e534062dcfacb1d2476427d5bed33 and allocate.d 72e45a61e84409e1a3af446b30630cdce82d96f796eb2c559be7788258e6ea6f
+Append var native_receiver_invalid = native_receiver_undefined;
+record.tower SHA256 c7361fb2ad9b7dbce5ab508a09aec2698579cc958e63147344bbb5a1b468bb61
+"Failure Kit/towerc.exe" "record.tower" "--target" "vulkan1.1" "--shader-stage" "compute" "--workgroup-size" "1x1x1" "--indexed-storage" "0:1" "--jobs" "1" "--entry" "finalize_particle_commands" "--depfile" "record.d" "-o" "record.spv"
+exit=1
+C:/Users/Trevo/AppData/Local/Temp/Tower rx c5704552/Failure Project/record.tower:56:31: Unknown local 'native_receiver_undefined'
+Preserved record.spv 17660dec5a802bd9790c9dd4696383a5fa5659a35cda099a2be1d343c109e6bd and record.d 8183dd4f9b17bc7967a5c42de1f97b6501614c4b0bbd2b963ac21c270dac2f8e
+Failure Project: Failing validator
+Replacement spirv-val.exe SHA256 46e75f71df37c326f2daa33c326249ce0535822c7293863a0a75ac899dfa0b51
+Replace '* 30.0' with '* 29.0' in allocate.tower
+allocate.tower SHA256 fcc9e1c98a40f0cdcb8dec5b81ce200591daf9502a024a884f0f45e3ffd2a665
+"Failure Kit/towerc.exe" "allocate.tower" "--target" "vulkan1.1" "--shader-stage" "compute" "--workgroup-size" "1x1x1" "--indexed-storage" "0:1" "--jobs" "1" "--entry" "allocate_effect_slot" "--depfile" "allocate.d" "-o" "allocate.spv"
+exit=-5
+error: 1: 1: Expected <opcode> or <result-id> at the beginning of an instruction, found '\x03\x02#\x07'.
+spirv-val failed for allocate.tower
+Preserved allocate.spv 1b6ead2de003c3d511fc41dd9808a2cafd8e534062dcfacb1d2476427d5bed33 and allocate.d 72e45a61e84409e1a3af446b30630cdce82d96f796eb2c559be7788258e6ea6f
+Replace '.x = 1024;' with '.x = 1025;' in record.tower
+record.tower SHA256 024e5e2889104980b8c34ab88b8d1839d9ab767c301cdb75b7a6e73d226439aa
+"Failure Kit/towerc.exe" "record.tower" "--target" "vulkan1.1" "--shader-stage" "compute" "--workgroup-size" "1x1x1" "--indexed-storage" "0:1" "--jobs" "1" "--entry" "finalize_particle_commands" "--depfile" "record.d" "-o" "record.spv"
+exit=-5
+error: 1: 1: Expected <opcode> or <result-id> at the beginning of an instruction, found '\x03\x02#\x07'.
+spirv-val failed for record.tower
+Preserved record.spv 17660dec5a802bd9790c9dd4696383a5fa5659a35cda099a2be1d343c109e6bd and record.d 8183dd4f9b17bc7967a5c42de1f97b6501614c4b0bbd2b963ac21c270dac2f8e
+PASS native Windows receiver
