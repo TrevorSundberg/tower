@@ -217,7 +217,6 @@ fn driver_shader_binary(request: DriverRequest*, format: ShaderArtifact, stage: 
     return status;
 }
 
-// Consume two complete decimal u32 fields. The device owns its binding limits.
 fn driver_package_shader(request: DriverRequest*, program: SemanticProgram*): i32 {
     var options = request.options;
     var declaration = driver_select_function(request, program);
@@ -234,11 +233,8 @@ fn driver_package_shader(request: DriverRequest*, program: SemanticProgram*): i3
     var stage = driver_shader_stage(options.shader_stage);
     var layout: IndexedWordStorage;
     var indexed: IndexedWordStorage* = null;
-    var coordinates = options.indexed_storage;
-    if coordinates != null {
-        if !shader_coordinate(&coordinates, *":", &layout.group) || !shader_coordinate(&coordinates, 0, &layout.binding) {
-            driver_error("Expected --indexed-storage group:binding as decimal u32 values, got ", options.indexed_storage); return 1;
-        }
+    if options.indexed_storage != null {
+        if !driver_storage_coordinates(options.indexed_storage, &layout) { return 1; }
         if asset.format == ShaderArtifact.D3D12Dxil && layout.group >= D3D12SystemReservedSpaceStart {
             driver_error("D3D12 register space reserved for the system: ", options.indexed_storage); return 1;
         }

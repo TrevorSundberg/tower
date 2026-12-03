@@ -96,8 +96,9 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
         || options.shader_stage == null) {
         driver_error("--emit shader requires --providers, --shader-asset, --shader-stage and -o", ""); return 1;
     }
-    if options.indexed_storage != null && (!package || !driver_same(options.shader_stage, "compute")) {
-        driver_error("--indexed-storage requires --emit shader with --shader-stage compute", ""); return 1;
+    if options.indexed_storage != null && ((!package && !driver_same(options.target, "vulkan1.1"))
+        || options.shader_stage == null || !driver_same(options.shader_stage, "compute")) {
+        driver_error("--indexed-storage requires --shader-stage compute with --target vulkan1.1 or --emit shader", ""); return 1;
     }
     if options.metal_translator != null && !package {
         driver_error("--metal-translator requires a Metal shader package", ""); return 1;

@@ -199251,3 +199251,19 @@ The assignment evidence archive is 510,596 bytes, SHA-256
 All 129 checksummed members verified after extraction. It contains both
 fixture variants, the measurement commands, whole-command CPU, case and
 phase tables, the original Playwright reports and the site identities.
+
+### Win64 authoring of allocation and particle commands
+
+Rendering follow-up `0ba8819c-1baa-554b-8b37-b679120be358` started at
+`1dfde64d2ecdcfd2ef50270f9dc1335e1954083d`. The PE from `eb7ef074`
+rejected the allocation invocation at the package-only indexed-storage guard.
+The pinned Linux reference archive `tower-fragment-output-2f8b8450-linux-x64.tar.gz`
+matched SHA-256 `6d18a28d10cc763f80914fa02767c66f77ad4ad71666aa04f2f85167337c336c`.
+The raw Vulkan writer now passes the requested binding to
+`emit_word_shader_layout`. This resolves the export and calls the same
+`emit_parameter_shader` as package emission. Both routes parse the two
+decimal coordinates through the same helper. The kit installs the nominal
+resource declarations and both public Tower fixtures. The existing Win64
+file checks, adjacent tool invocation and staged writes serve both compute
+and raster stages. A bootstrap build of the changed PE unit and a full PE
+link passed. Both stock sources compiled under Wine to the Linux hashes.

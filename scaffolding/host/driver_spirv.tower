@@ -1,5 +1,6 @@
 import tower;
 import .library.graphics.word_grid;
+import .library.graphics.shader_package;
 import driver_request;
 import driver_paths;
 import driver_support;
@@ -71,6 +72,13 @@ fn driver_shader_stage(name: u8*): WordShaderStage {
         : driver_same(name, "fragment") ? WordShaderStage.Fragment : WordShaderStage.Compute;
 }
 
+fn driver_storage_coordinates(text: u8*, layout: IndexedWordStorage*): bool {
+    var cursor = text;
+    if shader_coordinate(&cursor, *":", &layout.group) && shader_coordinate(&cursor, 0, &layout.binding) { return true; }
+    driver_error("Expected --indexed-storage group:binding as decimal u32 values, got ", text);
+    return false;
+}
+
 fn driver_spirv_output(request: DriverRequest*, program: SemanticProgram*, assembler: u8*, validator: u8*): i32 {
     var options = request.options;
     var output = options.output[0] == 0 ? "tower.spv" : options.output;
@@ -86,7 +94,13 @@ fn driver_spirv_output(request: DriverRequest*, program: SemanticProgram*, assem
     var profile = driver_same(options.target, "webgpu-spirv") ? ShaderProfile.WebGPU : ShaderProfile.Vulkan;
     var entry_start: usize = 0;
     var local = driver_word_workgroup(options);
-    var error = emit_word_shader_grid(program, options.entry, &assembly, stage, profile, &entry_start, null, local);
+    var layout: IndexedWordStorage;
+    var indexed: IndexedWordStorage* = null;
+    if options.indexed_storage != null {
+        if !driver_storage_coordinates(options.indexed_storage, &layout) { return 1; }
+        indexed = &layout;
+    }
+    var error = emit_word_shader_layout(program, options.entry, &assembly, stage, profile, &entry_start, null, local, indexed, null);
     if error != null {
         if profile == ShaderProfile.WebGPU {
             driver_message(2, "WebGPU cannot lower entry: ", options.entry, true);

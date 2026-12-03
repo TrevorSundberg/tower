@@ -55,15 +55,55 @@ The stock and edited hashes are respectively
 
 ## Vulkan compute authoring on Windows
 
-The published Win64 shader kits cover the raster examples above. As of Tower
-`2ced3c61`, source edits using `ComputeParameters` or `WordStoragePair` have
-a qualified Vulkan compiler on Linux x64. Follow the [allocation build](../shader_compute/allocation/README.md#emit-with-the-pinned-compiler)
-or the [two-buffer build](../shader_compute/storage_pair/README.md#build-and-inspect).
-For unchanged PARTICLE_FINAL sources, the latter also documents a checksummed
-shader ZIP that a Windows build can consume offline.
+This kit compiles edited Tower files in an ordinary Windows checkout using the
+adjacent grammar, compute parameter module, assembler and validator. Authoring
+runs locally on the CPU. From a writable project directory in PowerShell,
+copy the two public examples and build them with the same flags you would
+use for your own source. Set `$kit` to an absolute extraction path.
 
-The Windows producer and native edit/restore qualification are tracked in
-the [rendering journal](../../../docs/temporal-opcode-research-journal.md#windows-host-vulkan-compilation-of-edited-compute-sources).
+```powershell
+$kit = 'C:\Tools\Tower shader compiler'
+$flags = '--target','vulkan1.1','--shader-stage','compute','--workgroup-size','1x1x1','--indexed-storage','0:1','--jobs','1'
+function Build-Compute($name, $entry) {
+    & "$kit\towerc.exe" "$name.tower" @flags --entry $entry --depfile "$name.d" -o "$name.spv"
+    if ($LASTEXITCODE -ne 0) { throw "towerc failed for $name" }
+    & "$kit\spirv-val.exe" --target-env vulkan1.1 "$name.spv"
+    if ($LASTEXITCODE -ne 0) { throw "Validation failed for $name" }
+    (Get-FileHash "$name.spv" -Algorithm SHA256).Hash
+}
+Copy-Item "$kit\fixtures\allocate.tower","$kit\fixtures\record.tower" .
+Build-Compute allocate allocate_effect_slot
+Build-Compute record finalize_particle_commands
+```
+
+Both Vulkan entry points are `main`, with local size 1×1×1. Allocation reads
+a 128-byte push constant block and accesses storage at set 0 binding 1.
+Particle final binds control at set 0 binding 1 and commands at set 1 binding 2.
+The first storage coordinate must agree with the source declaration. Each
+successful depfile lists the imported Tower files and the two installed tools.
+A rejected source or validator failure leaves the prior module and depfile intact.
+
+Edit the copies, rebuild at the same paths, then restore the distributed sources.
+
+```powershell
+$ascii = [Text.Encoding]::ASCII
+$p = (Resolve-Path allocate.tower).Path
+[IO.File]::WriteAllText($p, [IO.File]::ReadAllText($p).Replace('* 30.0','* 29.0'), $ascii)
+$p = (Resolve-Path record.tower).Path
+[IO.File]::WriteAllText($p, [IO.File]::ReadAllText($p).Replace('.x = 1024;','.x = 1025;'), $ascii)
+Build-Compute allocate allocate_effect_slot
+Build-Compute record finalize_particle_commands
+Copy-Item "$kit\fixtures\allocate.tower","$kit\fixtures\record.tower" . -Force
+Build-Compute allocate allocate_effect_slot
+Build-Compute record finalize_particle_commands
+```
+
+| Module | Original and restored SHA-256 | Edited SHA-256 |
+| --- | --- | --- |
+| allocate.spv | `1b6ead2de003c3d511fc41dd9808a2cafd8e534062dcfacb1d2476427d5bed33` | `9e8e7fd141a90e6acda03dcb84076ffaa2b571a4d52a65fa054ab28864f0d5f3` |
+| record.spv | `17660dec5a802bd9790c9dd4696383a5fa5659a35cda099a2be1d343c109e6bd` | `edcdceda0f3a78105a3897c36c1dc69c2b8f24d6d2d2fe16399f759f90fe957a` |
+
+
 
 ## Rebuild from the source revision
 
@@ -75,7 +115,7 @@ links COFF with the MinGW x64 CRT. Only the worker callback needs a PE export.
 
 ```sh
 curl -fL https://storage.googleapis.com/spirv-tools/artifacts/prod/graphics_shader_compiler/spirv_tools/windows-vs2022-amd64-release/continuous/310/20261130-114933/install.zip -o spirv-install.zip
-bash scaffolding/examples/shader_compiler_windows/package.sh spirv-install.zip tower-vulkan-fire-win64.zip
+bash scaffolding/examples/shader_compiler_windows/package.sh spirv-install.zip tower-vulkan-compute-win64.zip
 ```
 
 The packager checks the upstream ZIP, SHA-256

@@ -26,7 +26,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     var options: DriverOptions = default;
     defer driver_dispose(&options);
     var parsed = driver_prepare_cli(&options, convert(usize, argc), argv, "x86_64-pc-windows-msvc",
-        "towerc SOURCE --target vulkan1.1 --shader-stage vertex|fragment|compute --entry NAME -o OUTPUT\n",
+        "towerc SOURCE --target vulkan1.1 --shader-stage vertex|fragment|compute --entry NAME [--indexed-storage group:binding (compute)] [--depfile FILE] -o OUTPUT\n",
         "Tower Vulkan shader compiler for Windows x64\n");
     if parsed != 0 { return parsed == 2 ? 0 : 1; }
     if !driver_same(options.target, "vulkan1.1") || !driver_same(options.emit, "spirv")

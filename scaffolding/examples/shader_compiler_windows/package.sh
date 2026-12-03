@@ -23,8 +23,9 @@ mkdir -p kit/{fixtures,licenses,share/tower/library/graphics}
 cp build/towerc.exe kit/
 cp build/check.exe "$recipe/check.cmd" reference/qualified/source/location_{vertex,fragment}.tower kit/fixtures/
 cp "$root/scaffolding/examples/shader_indirect/shaders/fire_vertex.tower" kit/fixtures/
+cp "$root"/scaffolding/examples/shader_compute/{allocation/allocate,storage_pair/record}.tower kit/fixtures/
 cp "$root"/scaffolding/{bedrock,foundation,foundation_syntax,tower,types}.tower kit/share/tower/
-cp "$root/scaffolding/library/graphics/flat_location.tower" kit/share/tower/library/graphics/
+cp "$root"/scaffolding/library/graphics/{flat_location,compute_parameters}.tower kit/share/tower/library/graphics/
 unzip -j "$tools" install/bin/spirv-as.exe install/bin/spirv-val.exe -d kit
 cp "$recipe/README.md" kit/
 printf '%s\n' "$revision" > kit/SOURCE
