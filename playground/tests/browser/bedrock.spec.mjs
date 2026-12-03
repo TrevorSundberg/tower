@@ -88,12 +88,16 @@ test('editing bedrock updates its next declarations and downstream modules while
   await expect.poll(() => outputText(page, 'editor')).toBe(foundation);
   await expect(page.locator('#status')).toContainText('Stopped');
   await expect(page.locator('.tw-inline-error-message')).toContainText(".tower/foundation_syntax.tower: Unexpected 'parse'.");
+  await openFile(page, '.tower/foundation_syntax.tower');
+  const adapted = syntax.replace(/^parse /gm, 'rule ');
+  await setSource(page, adapted);
+  // Foundation reaches its types import once its syntax import parses.
+  await openFile(page, '.tower/foundation.tower');
+  await expect(page.locator('.tw-inline-error-message')).toContainText(".tower/types.tower: Unexpected 'CoreDeclare'.");
   await openFile(page, '.tower/types.tower');
   const adaptedTypes = types.replace(/^parse /gm, 'rule ');
   await setSource(page, adaptedTypes);
   await openFile(page, '.tower/foundation_syntax.tower');
-  const adapted = syntax.replace(/^parse /gm, 'rule ');
-  await setSource(page, adapted);
   await expect(page.locator('#status')).toContainText('Complete');
   await openFile(page, '.tower/foundation.tower');
   await expect(page.locator('#status')).toContainText('Complete');
@@ -112,6 +116,7 @@ test('editing bedrock updates its next declarations and downstream modules while
   await expect.poll(() => outputText(page, 'editor')).toBe(adapted);
   await page.getByRole('textbox',{name:'Tower source'}).press('ControlOrMeta+z');
   await expect.poll(() => outputText(page, 'editor')).toBe(syntax);
+  await openFile(page, '.tower/foundation.tower');
   await openFile(page, '.tower/types.tower');
   await expect.poll(() => outputText(page, 'editor')).toBe(adaptedTypes);
   await page.getByRole('textbox',{name:'Tower source'}).press('ControlOrMeta+z');
