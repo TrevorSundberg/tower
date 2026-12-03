@@ -194652,6 +194652,25 @@ At `51ea965adf965cd5b0ec0b62a4f387ebc4878b0f`, Rendering checked the Linux x64 b
 
 The last diagnostic comes from the existing [asset parameter](../scaffolding/library/graphics/gpu.tower). The rendering acceptance requires the compiler to request the shader artifact by declaration identity and the API to consume the artifact in memory. A pointer cast cannot implement that dependency. These were compile checks only.
 
+#### Named imports in the Linux shader toolchain
+
+Rendering tested the corrected Linux x86-64 compiler from `4d2b529796f2977b9b394d9aa665944dae4dbbcf`, built from `822adaaf25ab5a1510e52c8a108ed9854cf27c53`. On extraction, all 121 checksums passed. The tarball SHA-256 is `b7a186bc4bd583ff46495a2ae522fb103fd297a9e3a866b9938901350fa27e57` and the executable SHA-256 is `3350b5b42caf4762c10c1a38ad6956da0748ff2412fef21d6804ea65a451d589`. [Package and install recipe](https://github.com/TrevorSundberg/tower/blob/4d2b529796f2977b9b394d9aa665944dae4dbbcf/bootstrap/README.md)
+
+Copy `scaffolding/examples/shader_vertex_color/vertex.tower` to `my_vertex_shader.tower` and rename its exported function `vertex` to `vs`. The following consumer ran with `towerc cpu.tower --interpret`. Printing the return value and four output fields gave `73, -3, 2, 0, 4`.
+
+```tower
+import tower;
+import {vs} from my_vertex_shader;
+import {ClipPosition} from my_vertex_shader;
+
+var position: ClipPosition;
+var color = vs(-3, 2, 73, &position);
+```
+
+With the same import and `library.graphics.gpu`, an exported function returning `gpu_shader(frame, vs)` failed at the second argument. The Linux library compile used `--jobs 1 --target x86_64-pc-linux-gnu --library --emit llvm-optimized` and reported `Expected u8*, got function(u32, i16, i16, u32, ClipPosition*)`. Replacing only `vs` with `"draw"` emitted LLVM successfully. The checked-in bound-color application uses `[gpu_vertex(...)]`, `GpuStageArtifact` and `gpu_shader_artifact(frame, &vertex_code)`. Rendering assignment `d30df451-4f6c-436d-967b-e882137d0317` owns direct use of the function in the common API.
+
+For a build-time control, copy `scaffolding/examples/shader_fragment/triangle.tower` beside the selector. Import `{vertex} from triangle` and export `fn selected_vertex(): decltype(vertex) { return vertex; }`. Use the two `scaffolding/examples/shader_package/color/Makefile` vertex recipes with `--symbol selected_vertex --shader-stage vertex --shader-asset vertex` and the packaged Foundation and provider catalog. Direct WGSL was 524 bytes (SHA-256 `0968966c7162b19240c54529e3cc6763d7bdfae8ca89836ec0de8919b7969b92`). Vulkan SPIR-V was 856 bytes (`3fd5358ae13c61e808ed6364680f541c9bd772683e9a4f004ffd0c481509cec7`) and passed `spirv-val --target-env vulkan1.1`. Using the bound-color `vs` in this standalone packaging route reached its source declaration and failed the graphics signature check for both targets. A qualified whole-module import gave the same diagnostic. These checks cover CPU interpretation, shader emission and library type checking. This journal update changes no executable code. The matched downloadable Playground reactors were still pending at the time of the check.
+
 ### Ordered Draw allocation vectors from the original host oracle
 
 Draw receipt `8d7868a8-4649-4bf3-84cd-2bb6803d7376` identifies the 336-case producer at Draw `b4113b817800b576ba4dae93d2e9b79a2365335c`. Draw ran the original publisher's CPU Wasm with an instrumented copy of its unmodified oracle, retained every full-buffer assertion and compared the resulting 3,841,152-byte file with the input used for Intel and NVIDIA. Draw reports a byte-for-byte match with SHA-256 `a9f2342d38fb0ce4db3fc8ace432ad3a1773a8ad3b78d5d2bb6a753f3c06a216`. The [allocation replay instructions](../scaffolding/examples/shader_compute/allocation/README.md#replay-and-inspect) now include the peer's recipe and checksums for the host Wasm, oracle and output.
