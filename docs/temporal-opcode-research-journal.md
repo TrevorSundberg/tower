@@ -197318,6 +197318,18 @@ pointer argument. The caller also used two- and three-lane color initializers
 in `library.fixed_vectors`; the checked-in fixture uses coordinate initializers
 in `library.float_vectors`. Both continue to compile.
 
+Rendering independently checked the four spellings in the array mip kernel
+at `2ced3c61` (peer receipt `736057ed-2f4e-49d0-a074-aab96b11a454`).
+In a copy of `array_mip/reduce.tower`, they declared `tl` as
+`fixed_vectors.f32_4`, `tr` as `float_vectors.f32_4`, `bl` as
+`array_image.Texel4`, and `br` as `float_vectors.vec(f32, 4)`.
+The kernel kept the original array loads, additions, scale and store.
+Both modules and their manifests matched the originals byte for byte
+(SPIR-V `f5bc5ff9`, WGSL `7649ae2c`), and Vulkan 1.1 validation passed.
+In their stock-bootstrap CPU check, a callee taking `array_image.Texel4*`
+set the caller's `fixed_vectors.f32_4` alpha to 7. Adding the value to itself
+through `float_vectors.vec_add` produced (2, 4, 6, 14).
+
 Compiler assignment `c58ce148-e682-4f5a-9f62-ff5013f5709d` should use
 the bound types produced by `library.float_vectors` for ordinary operators,
 lanes and swizzles. Supersede the original separate-record assumption from
