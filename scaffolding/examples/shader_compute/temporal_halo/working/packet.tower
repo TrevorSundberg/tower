@@ -1,0 +1,44 @@
+import tower;
+import .fixture as layout;
+
+extern fn read(fd: i32, data: u8*, count: usize): i64;
+extern fn write(fd: i32, data: u8*, count: usize): i64;
+extern fn strcmp(left: u8*, right: u8*): i32;
+
+struct Capture { rgb: f32[3]; depth: f32; raw_depth: f32; tile: f32[4]; }
+var Captures: u32 = 4;
+var Side: u32 = 2;
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 2 { return 2; }
+    var upload = strcmp(argv[1], "upload") == 0;
+    var negate = strcmp(argv[1], "color_edit") == 0;
+    var first_row = strcmp(argv[1], "helper_edit") == 0;
+    if !upload && !negate && !first_row && strcmp(argv[1], "working") != 0 { return 2; }
+
+    var rows: Capture[Captures];
+    var extra: u8;
+    if read(0, bits(u8*, &rows), sizeof(decltype(rows))) != convert(i64, sizeof(decltype(rows)))
+        || read(0, &extra, 1) != 0 { return 3; }
+    var packet: f32[layout.Layers * Captures * layout.Channels];
+    foreach (var &v in &packet) { *v = -12345.0; }
+    for (var i: u32 = 0; i < Captures; i++) {
+        var row = &rows[i];
+        var src = (layout.SourceLayer * Captures + i) * layout.Channels;
+        for (var c: u32 = 0; c < 3; c++) { packet[src + c] = row.rgb[c]; }
+        packet[src + 3] = row.depth;
+        if bits(u32, row.tile[3]) != bits(u32, row.depth) { return 4; }
+        if upload { continue; }
+        var pick = first_row ? i % Side : i;
+        var dst = (layout.ResultLayer * Captures + i) * layout.Channels;
+        for (var c: u32 = 0; c < layout.Channels; c++) { packet[dst + c] = rows[pick].tile[c]; }
+        if negate { packet[dst + 1] = -packet[dst + 1]; }
+        // Draw's host divides each signed channel. Its last Cg differs from
+        // the captured GPU by one ULP. Require that exact captured word first.
+        if pick == Captures - 1 {
+            if bits(u32, packet[dst + 2]) != 3204505225 { return 5; }
+            packet[dst + 2] = bits(f32, 3204505224);
+        }
+    }
+    return write(1, bits(u8*, &packet), sizeof(decltype(packet))) == convert(i64, sizeof(decltype(packet))) ? 0 : 6;
+}

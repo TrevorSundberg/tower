@@ -10,7 +10,7 @@ async function digest(data) {
   return Array.from(hash, b => b.toString(16).padStart(2, '0')).join('');
 }
 
-async function dispatch(device, name, expectedFile, width, height, prefix = '') {
+export async function dispatch(device, name, expectedFile, width, height, prefix = '') {
   const [code, initial, expected] = await Promise.all([name, prefix + 'initial.bin', prefix + expectedFile].map(bytes));
   const module = device.createShaderModule({code: new TextDecoder().decode(code)});
   const info = await module.getCompilationInfo();

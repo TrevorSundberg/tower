@@ -26,6 +26,7 @@ extern fn semantic_operator(operation: u32): u8*;
 // The compiler's SemanticProgram and all entity handles are borrowed by this
 // synchronous traversal. Only per-emission text and binding IDs are owned here.
 struct ComputeBinding { declaration: void*; id: usize; }
+struct TexelComponent { declaration: void*; slot: usize; lane: usize; }
 struct WordAddress { index: usize; second: bool; }
 struct StorageAlias { declaration: void*; address: WordAddress; }
 enum ShaderProfile: u32 { Vulkan, WebGPU }
@@ -46,6 +47,8 @@ struct ComputeEmission {
     fragment_locals: ByteBuffer;
     helper_result: u32; // Non-void while emitting an inlined integer or Boolean helper.
     array: ArrayTexelProtocol;
+    components: vector(TexelComponent);
+    uses_component_address: bool;
     stage: WordShaderStage;
     profile: ShaderProfile;
     wgsl: WgslEntry*;
@@ -396,6 +399,39 @@ fn color_call(out: ComputeEmission*, call: FoundationNode*): usize {
     out.error = "missing fragment helper return"; return 0;
 }
 
+// Inline a defined function from the checked call binding. Evaluate the arguments
+// in the caller before entering the callee, including nested calls to the same helper.
+fn plane_call(out: ComputeEmission*, call: FoundationNode*): usize {
+    var callee = call.binding == null ? null : sem_get(call.binding);
+    if call.value != null || callee == null || callee.kind != KFunction || callee.external || callee.body == null
+        || !shader_word(out, callee) || callee.parameters.length != call.items.length {
+        out.error = "workgroup image requires a direct defined f32 or u32 scalar helper"; return 0;
+    }
+    foreach (var active in &out.helpers) {
+        if active == call.binding { out.error = "recursive workgroup image helper"; return 0; }
+    }
+    var arguments: vector(ComputeBinding) = default;
+    defer vector_dispose(&arguments);
+    var saved = out.bindings.length;
+    defer { out.bindings.length = saved; }
+    for (var i: usize = 0; i < call.items.length; i++) {
+        var parameter = callee.parameters.data[i];
+        if !shader_word(out, sem_get(parameter)) { out.error = "compute helper requires scalar parameters"; return 0; }
+        var value = compute_expression(out, call.items.data[i]);
+        if value == 0 || !vector_push(&arguments, init(ComputeBinding){declaration: parameter, id: value}) { return 0; }
+    }
+    foreach (var &argument in &arguments) { if !vector_push(&out.bindings, *argument) { return 0; } }
+    if !vector_push(&out.helpers, call.binding) { return 0; }
+    var result = out.helper_result;
+    var returned = out.returned;
+    defer { out.helpers.length--; out.helper_result = result; out.returned = returned; }
+    out.helper_result = callee.type.scalar;
+    out.returned = 0;
+    if !fragment_body(out, callee.body) { return 0; }
+    if out.returned == 0 { out.error = "missing compute helper return"; }
+    return out.returned;
+}
+
 fn color_math(out: ComputeEmission*, call: FoundationNode*, name: u8*): usize {
     var wgsl = out.wgsl != null;
     var operation: u8* = null;
@@ -517,6 +553,10 @@ fn color_expression(out: ComputeEmission*, n: FoundationNode*): usize {
         if lane < ClipComponents && out.clip[lane] != 0 { return out.clip[lane]; }
     }
     if n.kind == KCall { return color_call(out, n); }
+    return scalar_arithmetic(out, n);
+}
+
+fn scalar_arithmetic(out: ComputeEmission*, n: FoundationNode*): usize {
     if n.kind == KBinary {
         var op: u8* = null;
         var wgsl = out.wgsl != null;
@@ -528,10 +568,14 @@ fn color_expression(out: ComputeEmission*, n: FoundationNode*): usize {
             var left = compute_expression(out, n.left);
             if left == 0 { return 0; }
             var right = compute_expression(out, n.right);
-            return right == 0 ? 0 : shader_binary(out, out.next++, left, op, right);
+            if right == 0 { return 0; }
+            var id = out.next++;
+            if out.array.plane && !wgsl && !(shader_text(&out.array.decorations, "OpDecorate ")
+                && compute_id(&out.array.decorations, id) && shader_text(&out.array.decorations, " NoContraction\n")) { return 0; }
+            return shader_binary(out, id, left, op, right);
         }
     }
-    out.error = "unsupported f32 fragment expression"; return 0;
+    out.error = out.array.plane ? "unsupported workgroup image f32 expression" : "unsupported f32 fragment expression"; return 0;
 }
 
 fn compute_expression(out: ComputeEmission*, entity: void*): usize {
@@ -541,6 +585,17 @@ fn compute_expression(out: ComputeEmission*, entity: void*): usize {
         if n.kind == KOperand && n.constant && shader_scalar(n, SF32) {
             return shader_float_literal(out, convert(u32, n.bits), "expected a finite normal scale or positive zero");
         }
+    }
+    if out.array.plane && n.kind == KCall { return plane_call(out, n); }
+    if out.array.plane && n.kind == KLoad && shader_scalar(n, SF32) {
+        var field = saved_component(out, n.value);
+        if field == null { out.error = "expected a saved compute texel component"; return 0; }
+        var id = out.next++;
+        if out.wgsl != null {
+            return wgsl_let(&out.body, id) && wgsl_component(&out.body, field) && shader_text(&out.body, ";\n") ? id : 0;
+        }
+        return compute_id(&out.body, id) && shader_text(&out.body, " = OpLoad %f32 ") && compute_id(&out.body, field.slot)
+            && bytes_push(&out.body, 10) ? id : 0;
     }
     if out.array.plane && n.kind == KField && shader_scalar(n, SF32) {
         return plane_component(out, n);
@@ -594,11 +649,11 @@ fn compute_expression(out: ComputeEmission*, entity: void*): usize {
     if !out.rgba_output && out.varying != ShaderVarying.None && out.stage == WordShaderStage.Fragment && n.kind == KLoad {
         return varying_input_binding(out, n.value);
     }
-    if out.clip_scalar == SF32 {
+    if out.clip_scalar == SF32 || out.array.plane {
         var floating = shader_scalar(n, SF32);
         var source = n.kind == KBits || n.kind == KConvert ? sem_get(n.value) : null;
         if (n.kind == KBits && ((floating && shader_scalar(source, SU32)) || (shader_scalar(n, SU32) && shader_scalar(source, SF32))))
-            || (n.kind == KConvert && floating && shader_scalar(source, SU32)) {
+            || (out.clip_scalar == SF32 && n.kind == KConvert && floating && shader_scalar(source, SU32)) {
             var input = compute_expression(out, n.value);
             if input == 0 { return 0; }
             var id = out.next++;
@@ -611,6 +666,9 @@ fn compute_expression(out: ComputeEmission*, entity: void*): usize {
             return compute_id(&out.body, id) && shader_text(&out.body, cast) && compute_id(&out.body, input)
                 && bytes_push(&out.body, 10) ? id : 0;
         }
+    }
+    if out.clip_scalar == SF32 {
+        var floating = shader_scalar(n, SF32);
         if floating && n.kind == KOperand && n.constant {
             return shader_float_literal(out, convert(u32, n.bits), "clip requires a normal f32 literal or positive zero");
         }
@@ -618,6 +676,7 @@ fn compute_expression(out: ComputeEmission*, entity: void*): usize {
             out.error = "unsupported f32 clip expression"; return 0;
         }
     }
+    if out.array.plane && shader_scalar(n, SF32) { return scalar_arithmetic(out, n); }
     if out.parameter_record == null && shader_scalar(n, SF32) && out.clip_scalar != SF32 {
         if out.rgba_output {
             if n.kind != KOperand || !n.constant { return color_expression(out, n); }
@@ -706,8 +765,9 @@ fn compute_expression(out: ComputeEmission*, entity: void*): usize {
             if declaration.kind != KDeclare || declaration.value == null { break; }
             divisor = sem_get(declaration.value);
         }
-        if !shader_scalar(divisor, SU32) || divisor.kind != KOperand || !divisor.constant || divisor.bits == 0 {
-            out.error = plane_divisor ? "workgroup image quotient or remainder requires a nonzero u32 literal divisor" : vertex_divisor ? "vertex quotient or remainder requires a nonzero u32 literal divisor" : "indexed u32 division requires a nonzero u32 literal divisor"; return 0;
+        var extent = plane_divisor && divisor.kind == KCall && divisor.binding == out.array.extent;
+        if !extent && (!shader_scalar(divisor, SU32) || divisor.kind != KOperand || !divisor.constant || divisor.bits == 0) {
+            out.error = plane_divisor ? "workgroup image quotient or remainder requires a nonzero u32 literal or image extent" : vertex_divisor ? "vertex quotient or remainder requires a nonzero u32 literal divisor" : "indexed u32 division requires a nonzero u32 literal divisor"; return 0;
         }
         opcode = n.op == ODiv ? (out.wgsl != null ? " / " : " = OpUDiv %u32 ") : (out.wgsl != null ? " % " : " = OpUMod %u32 ");
     }
@@ -882,6 +942,49 @@ fn plane_component(out: ComputeEmission*, field: FoundationNode*): usize {
     out.error = "expected a checked texel component"; return 0;
 }
 
+// WGSL cannot take the address of a vector component. Save the evaluated
+// vector address and checked lane. SPIR-V can address the scalar directly.
+fn bind_component(out: ComputeEmission*, declaration: void*, field: FoundationNode*): bool {
+    var owner = sem_get(field.left);
+    var slot = owner.kind == KIndex ? plane_texel_address(out, owner) : array_texel_local(out, field.left);
+    if slot == 0 { return false; }
+    var fields = &sem_get(out.array.record).items;
+    for (var lane: usize = 0; lane < fields.length; lane++) {
+        if fields.data[lane] != field.binding { continue; }
+        if out.wgsl == null {
+            while owner.kind == KOperand && owner.type.pointers == 1 && !owner.constant {
+                var decl = sem_get(owner.binding);
+                if decl.kind != KDeclare || decl.value == null { out.error = "unknown compute texel address"; return false; }
+                owner = sem_get(decl.value);
+            }
+            if owner.kind == KAddress { owner = sem_get(owner.value); }
+            var address = out.next++;
+            var index = shader_integer_literal(out, convert(u64, lane));
+            if index == 0 || !compute_id(&out.body, address) || !shader_text(&out.body, owner.kind == KIndex
+                ? " = OpAccessChain %tile_channel " : " = OpAccessChain %local_channel ")
+                || !compute_id(&out.body, slot) || !bytes_push(&out.body, 32) || !compute_id(&out.body, index)
+                || !bytes_push(&out.body, 10) { return false; }
+            slot = address;
+            out.uses_component_address = true;
+        }
+        return vector_push(&out.components, init(TexelComponent){declaration: declaration, slot: slot, lane: lane});
+    }
+    out.error = "expected a checked compute texel field"; return false;
+}
+
+fn saved_component(out: ComputeEmission*, pointer: void*): TexelComponent* {
+    var place = sem_get(pointer);
+    if place.kind == KOperand && !place.constant {
+        foreach (var &field in &out.components) { if field.declaration == place.binding { return field; } }
+    }
+    return null;
+}
+
+fn wgsl_component(body: ByteBuffer*, field: TexelComponent*): bool {
+    return shader_text(body, "(*") && wgsl_value(body, field.slot) && shader_text(body, ")[")
+        && host_json_unsigned(body, convert(u64, field.lane)) && bytes_push(body, *"]");
+}
+
 fn array_dimension(out: ComputeEmission*, call: FoundationNode*): usize {
     var axis = sem_get(call.items.data[1]);
     if !resource_parameter_copy(out.storage_parameter, call.items.data[0]) || axis.kind != KOperand || !axis.constant || axis.bits > 1 {
@@ -1004,6 +1107,9 @@ fn array_compute_module(out: ComputeEmission*, text: ByteBuffer*): u8* {
             && shader_text(text, plane ? "%sampled = OpTypeImage %f32 2D 0 0 0 1 Unknown\n%storage = OpTypeImage %f32 2D 0 0 0 2 Rgba32f\n" : "%sampled = OpTypeImage %f32 2D 0 1 0 1 Unknown\n%storage = OpTypeImage %f32 2D 0 1 0 2 Rgba32f\n")
             && shader_text(text, "%p_src = OpTypePointer UniformConstant %sampled\n%p_dst = OpTypePointer UniformConstant %storage\n%array_src = OpVariable %p_src UniformConstant\n%array_dst = OpVariable %p_dst UniformConstant\n%zero = OpConstant %u32 0\n");
         if plane {
+            if out.uses_component_address {
+                ok &&= shader_text(text, "%local_channel = OpTypePointer Function %f32\n%tile_channel = OpTypePointer Workgroup %f32\n");
+            }
             ok &&= shader_text(text, "%xy = OpTypeVector %u32 2\n%count = OpConstant %u32 ")
                 && host_json_unsigned(text, convert(u64, out.tile_count))
                 && shader_text(text, "\n%tile_array = OpTypeArray %rgba %count\n%tile_ptr = OpTypePointer Workgroup %tile_array\n%tile = OpVariable %tile_ptr Workgroup\n%tile_word = OpTypePointer Workgroup %rgba\n%workgroup = OpConstant %u32 2\n%acq_rel_shared = OpConstant %u32 264\n")
@@ -1033,15 +1139,22 @@ fn compute_statement(out: ComputeEmission*, entity: void*): bool {
         var aliases = out.storage_aliases.length;
         var roots = out.parameter_roots.length;
         var addresses = out.local_addresses.length;
+        var components = out.components.length;
         defer {
             out.bindings.length = bindings; out.places.length = places; out.storage_aliases.length = aliases;
-            out.parameter_roots.length = roots; out.local_addresses.length = addresses;
+            out.parameter_roots.length = roots; out.local_addresses.length = addresses; out.components.length = components;
         }
         foreach (var child in &n.items) { if !compute_statement(out, child) { return false; } }
         return true;
     }
     if out.returned != 0 { out.error = "statements after entry return"; return false; }
     if out.terminated { out.error = "statements after unconditional branch"; return false; }
+    if out.array.plane && out.helpers.length != 0 {
+        if !(n.kind == KReturn && n.value != null || n.kind == KDeclare && n.value != null
+            && (shader_word(out, n) || shader_scalar(n, SBool))) {
+            out.error = "compute helper requires initialized scalar locals and returning branches"; return false;
+        }
+    }
     if out.rgba_output && out.loop_merge != 0 {
         if n.kind == KReturn || n.kind == KCall || (n.kind == KAssign && sem_get(n.target).kind != KOperand) {
             out.error = "fragment loops support local word updates and loop branches"; return false;
@@ -1099,6 +1212,17 @@ fn compute_statement(out: ComputeEmission*, entity: void*): bool {
             return slot != 0 && vector_push(&out.bindings, binding);
         }
         if out.array.plane {
+            if n.kind == KDeclare && n.type.pointers == 1 && n.type.scalar == SF32 && n.value != null {
+                var address = sem_get(n.value);
+                if address.kind == KAddress && sem_get(address.value).kind == KField {
+                    return bind_component(out, entity, sem_get(address.value));
+                }
+                var field = saved_component(out, n.value);
+                if field != null {
+                    var alias = *field; alias.declaration = entity;
+                    return vector_push(&out.components, alias);
+                }
+            }
             if n.kind == KLoop || n.kind == KBreak || n.kind == KContinue {
                 out.error = "workgroup image control flow supports structured if and return"; return false;
             }
@@ -1117,6 +1241,14 @@ fn compute_statement(out: ComputeEmission*, entity: void*): bool {
     if (out.indexed != null || out.array.plane || out.clip_scalar == SF32 || out.rgba_output) && n.kind == KAssign {
         var target = sem_get(n.target);
         if out.array.plane && target.kind == KLoad {
+            var field = saved_component(out, target.value);
+            if field != null {
+                var dest = *field;
+                var rhs = compute_expression(out, n.value);
+                if rhs == 0 { return false; }
+                if out.wgsl == null { return write_word_local(out, dest.slot, rhs, false); }
+                return wgsl_component(&out.body, &dest) && shader_text(&out.body, " = ") && wgsl_value(&out.body, rhs) && shader_text(&out.body, ";\n");
+            }
             var owner = plane_local_owner(target.value);
             if owner != null { target = sem_get(owner); }
         }
@@ -1275,7 +1407,7 @@ fn word_predicate(out: ComputeEmission*, entity: void*): usize {
     }
     var opcode: u8* = null;
     if condition.kind == KBinary && shader_scalar(condition, SBool) {
-        var word_equality = out.stage == WordShaderStage.Fragment || out.parameter_record != null || out.paired;
+        var word_equality = out.array.plane || out.stage == WordShaderStage.Fragment || out.parameter_record != null || out.paired;
         if condition.op == OEq && (out.stage == WordShaderStage.Vertex || word_equality) { opcode = out.wgsl != null ? " == " : " = OpIEqual %bool "; }
         if condition.op == ONe && word_equality { opcode = out.wgsl != null ? " != " : " = OpINotEqual %bool "; }
         if condition.op == OLt { opcode = out.wgsl != null ? " < " : " = OpULessThan %bool "; }
@@ -1360,7 +1492,7 @@ fn fragment_selection(out: ComputeEmission*, block: FoundationNode*, index: usiz
     var merge = out.next++;
     var color = out.rgba_output && out.helper_result == SVoid;
     if out.wgsl != null {
-        var type_text = color ? ": vec4<f32>;\n" : out.helper_result == SBool ? ": bool;\n" : ": u32;\n";
+        var type_text = color ? ": vec4<f32>;\n" : out.helper_result == SBool ? ": bool;\n" : out.helper_result == SF32 ? ": f32;\n" : ": u32;\n";
         if !shader_text(body, "var ") || !wgsl_value(body, merge) || !shader_text(body, type_text) { return false; }
     }
     if !word_selection_begin(out, test, yes_label, no_label, merge) { return false; }
@@ -1381,7 +1513,7 @@ fn fragment_selection(out: ComputeEmission*, block: FoundationNode*, index: usiz
         return joined && fragment_sequence(out, block, index + 1);
     }
     if out.rgba_output { copy(&out.clip[0], &channels[0], sizeof(decltype(channels))); }
-    if yes == 0 { out.error = "fragment if arm must return a color"; return false; }
+    if yes == 0 { out.error = out.array.plane ? "compute helper if arm must return a scalar" : "fragment if arm must return a color"; return false; }
     out.bindings.length = outer;
     out.returned = 0;
     if out.wgsl != null {
@@ -1390,14 +1522,14 @@ fn fragment_selection(out: ComputeEmission*, block: FoundationNode*, index: usiz
     }
     if out.wgsl == null && (!word_jump(out, merge) || !word_label(out, no_label)) { return false; }
     if branch.otherwise != null {
-        if index + 1 != block.items.length { out.error = "statements after returning fragment if/else"; return false; }
+        if index + 1 != block.items.length { out.error = out.array.plane ? "statements after returning compute helper if/else" : "statements after returning fragment if/else"; return false; }
         if !fragment_body(out, branch.otherwise) { return false; }
     } else {
         if !fragment_sequence(out, block, index + 1) { return false; }
     }
     var no = out.returned;
     var no_exit = out.label;
-    if no == 0 { out.error = "fragment false path must return a color"; return false; }
+    if no == 0 { out.error = out.array.plane ? "compute helper false path must return a scalar" : "fragment false path must return a color"; return false; }
     out.bindings.length = outer;
     if out.helper_result == SU32 {
         var no_range = fragment_range(out, no);
@@ -1412,7 +1544,7 @@ fn fragment_selection(out: ComputeEmission*, block: FoundationNode*, index: usiz
     }
     out.returned = out.next++;
     return word_jump(out, merge) && word_label(out, merge) && compute_id(body, out.returned)
-        && shader_text(body, color ? " = OpPhi %rgba " : out.helper_result == SBool ? " = OpPhi %bool " : " = OpPhi %u32 ") && compute_id(body, yes) && bytes_push(body, 32)
+        && shader_text(body, color ? " = OpPhi %rgba " : out.helper_result == SBool ? " = OpPhi %bool " : out.helper_result == SF32 ? " = OpPhi %f32 " : " = OpPhi %u32 ") && compute_id(body, yes) && bytes_push(body, 32)
         && compute_id(body, yes_exit) && bytes_push(body, 32) && compute_id(body, no)
         && bytes_push(body, 32) && compute_id(body, no_exit) && bytes_push(body, 10);
 }
@@ -2043,6 +2175,7 @@ fn emit_parameter_shader(program: SemanticProgram*, selected: FoundationNode*, r
     if entry_start != null { *entry_start = selected.start; }
     var out: ComputeEmission = {root: program.root, helper_result: SVoid, stage: stage, profile: profile, wgsl: wgsl, local: local, indexed: indexed, next: 1, error: "shader emission allocation failed", ..default};
     defer vector_dispose(&out.helpers);
+    defer vector_dispose(&out.components);
     defer vector_dispose(&out.ranges);
     defer vector_dispose(&out.tests);
     defer vector_dispose(&out.guards);
