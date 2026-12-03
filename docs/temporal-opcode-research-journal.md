@@ -200413,6 +200413,17 @@ function contains ASan load checks and TSan read hooks. The build exposes
 address and thread sanitizer lanes. Source-level undefined-behavior
 instrumentation remains unverified.
 
+The publisher rebased the package onto `49bdcd14`, rebuilt the compiler with
+the default checked-in bootstrap and repeated the positive, denial, restoration,
+generic and Foundation checks. Main receipt
+`3578f53351c5dd2e63f894f7f47e49bf735b1176` identifies the complete package.
+The installer fetched all 126 members from that immutable revision into an empty
+prefix. Running from a separate consumer directory printed 1082130432 in both
+VMs and after Foundation reparse. Dropping the addition bit in the downloaded
+prelude produced the diagnostic at 3:54. Restoring that file reproduced the
+output and a repeat install verified the entire package. The downloadable
+installer blob is `daf1498324f2548ef954d5ce950e081c8c66a86d`.
+
 #### Cost of the floating prelude on host 10
 
 One AMD Ryzen 5 9600X, Debian 12, Linux x64, LLVM 19.1.7. Both arms used the

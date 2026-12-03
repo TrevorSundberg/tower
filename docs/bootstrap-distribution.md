@@ -132,7 +132,15 @@ Keep explicit prerequisites for generated inputs that must exist before compilat
 
 ### Install the Linux x64 development compiler as a normal user
 
-The current installer pins package `53139653e6e2a0b6696fec8ff491a021816bf0ec`.
+The current installer pins package `3578f53351c5dd2e63f894f7f47e49bf735b1176`.
+The Debian 12 Linux x64 compiler from `236d0917` checks floating arithmetic
+through a bound type and reparses restricted types in canonical Foundation.
+The [installation instructions](../README.md#install-the-linux-x64-development-compiler)
+give the immutable installer and a fresh prefix.
+
+### Historical installer for Foundation string loads
+
+Package `53139653e6e2a0b6696fec8ff491a021816bf0ec` remains available.
 It pairs the Debian Linux x64 executable from the ordinary script-import pin
 with the updated Foundation grammar. The [install instructions](../README.md#install-the-linux-x64-development-compiler)
 include the immutable installer and a versioned prefix.

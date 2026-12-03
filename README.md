@@ -48,6 +48,21 @@ For repeated saves to one compiler unit, see [linked Linux edits](scaffolding/te
 
 ## Install the Linux x64 development compiler
 
+### Development compiler with source-defined floating arithmetic
+
+On Debian 12 x86-64 with LLVM and Clang 19, Bash, curl, CA certificates and
+GNU coreutils, run the immutable installer below. It verifies the 126 members
+of package `3578f53351c5dd2e63f894f7f47e49bf735b1176` built from
+`236d0917dc574e861ae657d18f483d9662b8a92d`. A second run verifies the
+existing installation. See the [floating arithmetic policy](docs/type-values.md#floating-binary-arithmetic-policy)
+for an alias consumer and the supported operations.
+
+```sh
+installer=$(curl -qfsS -H 'Accept: application/vnd.github.raw+json' \
+  https://api.github.com/repos/TrevorSundberg/tower/git/blobs/daf1498324f2548ef954d5ce950e081c8c66a86d) &&
+  bash -c "$installer" -- "$HOME/.local/Tower Dev 3578f533"
+```
+
 ### Development compiler with Foundation string loads
 
 On Debian 12 x86-64 with LLVM and Clang 19, Bash, curl, CA certificates and
