@@ -204516,3 +204516,14 @@ The served manifest matched #309's verified SHA-256
 Matching Jenkins success and hosted publication of the encoder change
 remain unverified. The evidence follow-up adds the recorded source run and
 documentation only. [Live receipt](https://tower-lang.org/kinmen-build.json)
+
+At 14:29 UTC the publisher read back the sealed evidence commit
+`2a116bd0ad4622032878e18363cce4e910993bcc`. The hosted receipt had
+advanced to `3c9226666580437846654fae2aa8e7d043a686ed`, the revision
+selected for Jenkins #310, with archive SHA-256
+`be6301caafe1dbc71997ab02c37dd4cdd7a2cd4f14d21b72e7d56348637c2592`.
+The served manifest hashed to
+`a560fa9b0caaf4bf77c4f938894e93303e3115e88b550dc1df4c42aea5c230a3`.
+Both served CNAME and app.js matched their manifest entries. The Jenkins
+job API still required authentication. Host 12 could verify neither a
+matching successful build nor a site archive for the WebGPU encoder source.
