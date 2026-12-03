@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {loadTower} from '../src/tower-host.mjs';
 import {loadLLVM, executeWasm} from '../src/llvm-host.mjs';
+import {stdinReader} from '../src/platform.mjs';
 import {guestString} from './guest_text.mjs';
 import {runSelectedTest} from './selected_test.mjs';
 
@@ -75,7 +76,8 @@ async function runPlatformChecks(entry, programs, {expected, independent, canoni
     platform_open(context, name, width, fast) {
       const fixture = program(context, name);
       openExecution(tower, fixture.source, width, fast);
-      if (fixture.stdin !== undefined) owner.setStdin(handle, fixture.stdin);
+      if (fixture.openStdin) owner.setStdin(handle, fixture.openStdin());
+      else if (fixture.stdin !== undefined) owner.setStdin(handle, fixture.stdin);
     },
     platform_reopen(context, text, width, fast) {
       openExecution(independent, guestString(context, text), width, fast);
@@ -146,6 +148,8 @@ test('platform reads UTF-8 stdin independently for each execution', async () => 
   for (const [name, stdin] of [['bytes', 'λ\0'], ['unread', 'abcdefgh'], ['omitted', undefined]]) {
     programs.set(name, {source:text, stdin, llvm:await executeWasm(compiled, undefined, {stdin})});
   }
+  const openStdin = () => stdinReader('λ\0');
+  programs.set('reader', {source:text, openStdin, llvm:await executeWasm(compiled, undefined, {stdin:openStdin()})});
   await runPlatformChecks('platform_reads_test', programs);
 });
 test('pure Wasm exports bind directly as external imports, and tables can supply the function', async () => {

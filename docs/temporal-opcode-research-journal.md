@@ -205325,3 +205325,32 @@ observation. Rendering received the SDK pin and device results in
 receipt `47418290-8f63-40c5-8a49-e1312e51f0f2`. This follow-up restores
 the hash literals lost to shell quoting in the journal. The source,
 binary and device receipts belong to the two published revisions above.
+
+### Whole-program temporal execution for ordinary stdin programs
+
+The owner replaced the Temporal Base64 entry with a top-level ROT13 loop that
+calls `platform_read` and `platform_write` directly. In headed Chrome
+159.0.8154.6 on Windows 11, assignment d222e7b1 observed `cat` → `png` and
+`car` → `pne` on Graph, Fast and Wasm. On hosted revision 4270a9a0 each
+Base64 pane reported “Full run · no eligible byte-group instrumentation.”
+The same source in a new project also produced the correct output. Neither
+run supplied a temporal repair receipt. The existing formatter admits a
+restricted three-parameter byte-group function. Replacing the entry removed
+the only candidate in that project.
+
+The common browser platform binding now accepts a synchronous reader owned
+by an execution session as well as UTF-8 text. This lets a temporal file
+supply bytes through the same stdin ABI used by ordinary Tower source.
+The reader receives the requested guest buffer and returns a byte count or
+the platform error result. The host checks the count before returning it to
+the guest. The portable and Wasm host adapters already use this common binding.
+The existing Tower platform-read regression now includes a fresh reader per
+engine and handle, with a split UTF-8 character, embedded NUL, short read
+and EOF. Direct Node 24.22.3 boundary checks also exercised a zero-length
+request, invalid stream, untouched destination bytes, error return and
+invalid reader counts.
+
+This host change supplies an input boundary. Ordinary program rewind and its
+source and stdout receipts still require the runtime integration in 7068e139.
+The browser acceptance case keeps the user's ROT13 entry intact and includes
+an independent stateful program. A matching end-to-end pass is pending.

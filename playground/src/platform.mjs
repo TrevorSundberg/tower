@@ -18,7 +18,10 @@ const abort = {
 };
 // One UTF-8 cursor per execution. Reads can split a character across calls.
 export function stdinReader(stdin = '') {
-  if (typeof stdin !== 'string') throw new TypeError('stdin must be a string');
+  // A recording session owns its cursor across rewind. Borrow its synchronous
+  // file reader for this execution, including reads at EOF.
+  if (typeof stdin === 'function') return stdin;
+  if (typeof stdin !== 'string') throw new TypeError('stdin must be a string or a synchronous reader');
   if (!stdin.length) return undefined;
   const input = new TextEncoder().encode(stdin);
   let offset = 0;
@@ -43,7 +46,11 @@ export function platformImports(write) {
     platform_read(context, stream, pointer, length) {
       if (stream !== 0) return -1n;
       const destination = guestBuffer('platform_read', context, pointer, length);
-      return BigInt(context.stdin?.(destination) ?? 0);
+      if (!context.stdin) return 0n;
+      const count = context.stdin(destination);
+      if (!Number.isSafeInteger(count) || count < -1 || count > destination.length)
+        throw new Error('stdin reader returned an invalid byte count');
+      return BigInt(count);
     },
     platform_write(context, stream, pointer, length) {
       if (stream !== 1 && stream !== 2) return -1n;
