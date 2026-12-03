@@ -306,3 +306,70 @@ set -o pipefail
 sha256sum -c --quiet SHA256SUMS
 (cd site && node compare_hud.mjs ../proof/webgpu.json output-helpers) | cmp - proof/pixels.json
 ```
+
+## Native combined presentation
+
+The Linux x86-64 development SDK builds the pre-HUD native fragment from
+ordinary Tower source. Its compiler inputs are at Tower
+`739a4b9345059cd1f52303e38c676e134e5f932d`. Draw's native application
+baseline is `d19afe96`. Draw reported the immutable stock fragment SHA-256
+`feaeb75cab974b0501cbecc791a8d356c467a2d1a42676ddf38161506a0e7a64`
+from its Vulkan disassembly and descriptor writes at `fa5de465`. The
+separate-sampler HUD entry remains available in the earlier SDKs.
+
+| Entry parameter | Vulkan resource | Fragment access |
+| --- | --- | --- |
+| `bloom: SampledFloat2D*` | Set 1 binding 6, combined sampler2D, RGBA16F in GENERAL | Normalized UV, explicit LOD 0, base extent by axis |
+| `volume: CombinedVolumeArray*` | Set 0 binding 6, ten combined sampler3D descriptors | Constant element 6, normalized LogC texel-center coordinates, explicit LOD 0 |
+| `history: ReadOnlyRgba16Float2D*` | Set 1 binding 4, readonly storage image in GENERAL | RGBA16F texel at truncated fragment XY |
+| `commands: Commands*` | Set 1 binding 5, readonly storage buffer | Indexed command at 0, u32 count at 20, vec4 controls at 32, vec4 tint at 48 |
+| `temporal: Temporal*` | Set 0 binding 14, readonly storage buffer, 176 bytes | vec4 screen at 96 supplies width and height |
+| `frame: NativeFrame*` | Fragment push range [0,128) | uvec4 info at 112, flags at 124 |
+
+The LUT array counts descriptors. Its SPIR-V type carries no byte stride.
+The push and temporal matrices are column-major with matrix stride 16.
+The fragment uses the integer pixel plus 0.5 for normalized bloom coordinates.
+The host supplies a linear min/mag/mip sampler with normalized coordinates,
+clamp-to-edge on U/V/W, bias 0, LOD [0,1000], anisotropy and comparison
+disabled. The [checked layouts](native_blocks.tower) and [entry](native_present.tower)
+show each field and call.
+
+On Linux x86-64 with libLLVM.so.19.1, Bash, jq, spirv-as, spirv-val,
+spirv-dis and SPIRV-Cross, run from the Tower repository root. Set `SDK`
+to the absolute Vulkan tools prefix and optionally `SPIRV_CROSS` to the
+SPIRV-Cross executable.
+
+```bash
+set -eu
+archive=distributions/tower-native-combined-739a4b93-linux-x64.tar.gz
+echo "a1b1dee18293709a42a5bbd773c0e8dff346699758ef91f07a48042d94dd5ddb  $archive" | sha256sum -c -
+kit=$(mktemp -d)
+tar xzf "$archive" -C "$kit"
+bash "$kit/check.sh" "$kit/products"
+export TOWERC="$kit/compiler/towerc"
+res="$kit/compiler/share/tower"
+"$TOWERC" "$kit/example/native_present.tower" --foundation "$res/foundation.tower" \
+  --providers "$res/library/graphics/providers/catalog.tower" --jobs 1 \
+  --emit shader --shader-stage fragment --entry present --shader-asset camera \
+  --target x86_64-pc-linux-gnu --api vulkan --shader-tools "$SDK" -o "$kit/native.spv"
+cmp "$kit/native.spv" "$kit/reference/present.spv"
+```
+
+For the device check set `CC` to the Linux Clang 19 path, `VULKAN_LOADER`
+and `MATH_LIBRARY` to the Vulkan loader and C math shared libraries, and
+`VK_DRIVER_FILES` to the selected hardware ICD. Set `TOWER_SYSROOT` when
+using a separate sysroot. From the same shell run
+
+```bash
+VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation \
+  bash scaffolding/examples/shader_package/history_lut/native_device.sh "$kit/products"
+```
+
+The checked fragment is `a2d67962863d43bc3d55ddcaed5e8fd3e292239ea25bc48c5a0c37a99e66e034`.
+The readback fixture binds all ten LUT descriptors, uploads its images, orders
+transfer writes before fragment reads, waits on the submission fence, then
+maps staging memory. It keeps the images, backing buffers, layouts and sampler
+live through completion. On RTX 4060 Ti with driver 620.73.04, all six
+boundary, raw and LUT controls passed. The fixture uses synthetic color
+inputs and LUTs. Raw captures, tolerances and the scope of the device and
+sanitizer checks are in the [project journal](../../../../docs/temporal-opcode-research-journal.md#native-combined-fragment-qualification-on-host-11).

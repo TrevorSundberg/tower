@@ -59,3 +59,15 @@ refuse short_array 's/combined_volume_binding(0, 6, 10)/combined_volume_binding(
 refuse extent_axis 's/sampled_plane_extent(bloom, 1)/sampled_plane_extent(bloom, 2)/' 'literal axis 0 or 1'
 refuse readonly '/var strength =/a\    commands.controls[1] = 0.0;' 'stage output'
 refuse wrong_type 's/bloom: SampledFloat2D\*/bloom: ReadOnlyRgba16Float2D*/' 'Expected SampledFloat2D*'
+sed -e 's/combined_volume_binding(0, 6, 10)/combined_volume_binding(2, 3, 8)/' \
+    -e 's/export fn present(/export fn shade(/' \
+    -e 's/bloom: SampledFloat2D\*, commands: Commands\*/commands: Commands*, bloom: SampledFloat2D*/' native_present.tower > moved.tower
+emit moved.tower moved.spv fragment shade
+"$SDK/bin/spirv-val" --target-env vulkan1.1 moved.spv
+grep -Fx 'resource=combined-3d-filterable-float-array,group2,binding3,count8' moved.spv.manifest
+cp native_blocks.tower original_blocks.tower
+sed 's/fragment_storage(1, 5)/fragment_storage(1, 4)/' original_blocks.tower > native_blocks.tower
+refuse block_collision '' 'native block descriptor bindings collide'
+sed 's/padding: u8\[8\]/padding: u8[4]/' original_blocks.tower > native_blocks.tower
+refuse misaligned '' 'misaligned native fragment block member'
+mv original_blocks.tower native_blocks.tower

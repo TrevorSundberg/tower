@@ -200194,6 +200194,21 @@ Disassembly of `sample_combined` shows the ASan and TSan access checks.
 Instrumentation covers the driver, host and pthread work translation units.
 The device driver and the other compiler objects ran without instrumentation.
 
+The assigned publisher reconciled concurrent main and repeated the native
+object, reflection, negative and on-device checks. Its source receipt
+identified main `7368a056730125031fbaa621f837ee7350780148`, including
+implementation `739a4b9345059cd1f52303e38c676e134e5f932d`. The
+[Linux SDK](../distributions/tower-native-combined-739a4b93-linux-x64.tar.gz)
+has archive SHA-256 `a1b1dee18293709a42a5bbd773c0e8dff346699758ef91f07a48042d94dd5ddb`
+and compiler SHA-256 `377cbaa8d10dc9680305fd3c0991a52c51fd26961111e3d007937c9ec729b892`.
+Its replay also moved and renamed the entry, reordered two resources,
+changed the LUT set, slot and array count, and rejected a buffer collision
+and a misaligned vector. At source publication Jenkins' Tower API returned
+HTTP 401 to host 11. The public receipt still identified `7b373bf58c630e687f7cd2f7a44fe30bdcf41c50`
+and archive `5818920fc9a0e0274c16932fee1b899e595c5d14ff6f01b6f7fd86ecce78f538`.
+The [device replay and invocation](../scaffolding/examples/shader_package/history_lut/README.md#native-combined-presentation)
+pin the pre-HUD entry for downstream qualification.
+
 ### Draw application replay with fragment output helpers and separate scene depth
 
 Draw report `84d34d1f-5aa0-491b-b3d5-caf4c51b16a0` used [Draw
