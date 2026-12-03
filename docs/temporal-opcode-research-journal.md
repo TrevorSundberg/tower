@@ -197431,3 +197431,24 @@ driver thread. GDB located the calloc caller in libnvidia-eglcore.so.595.99.02.
 Physical-device TSan coverage remains open. The browser check covers the
 ordinary production provider and device validation. It has no sanitizer
 instrumentation of Chromium or the proprietary driver.
+
+**Publication.** Rendering rebased the application onto concurrent main
+`251a43fb7b3a705b668bbe4b4168059878028aea`, including the fixed-vector
+library and platform handoff changes. The assignment publisher's checked
+push and remote readback both identified
+`6eae3fc9dff95efd07f996d9ef9fcdf11e2bf1d1`. Its clean bootstrap compiler
+reproduced SHA-256 `0d8c39140b73d4c7f0f69456143abe9ca3e05371ec65c14e89efb72fb83c267a`.
+The public fixture archive was extracted into a fresh directory. Both this
+compiler and the published pin completed the package/application comparison
+(the standalone 24-hash suite ran on the rebuilt compiler). Stock ELF
+`1a2e1c076329dffb1490b57722bea5910852f3fa3a0e886f2d2d7503e232063d`
+and Wasm `13d09e53134cb55db1b6b8809f19c4a1b95f7cff63ab4e70683d65c57e5a253d`
+matched across the builds. The publisher checked both linked replays
+before its fast-forward push. At 04:00 UTC on December 3 GitHub showed zero
+statuses and zero check runs on the pushed SHA. The Jenkins API returned
+HTTP 401. The live receipt identified revision
+`24a3dd979b82331b3aeaf78072abc56fb02a0c9b` and archive SHA-256
+`8c40f1a8e8ede02d068b4b7498e198a8bb3f62049476674325346c60289cae05`.
+Matching site publication remains unverified. This follow-up records the
+source receipt and reuses the device evidence above.
+[Source](https://github.com/TrevorSundberg/tower/commit/6eae3fc9dff95efd07f996d9ef9fcdf11e2bf1d1) · [Hosted receipt](https://tower-lang.org/kinmen-build.json)
