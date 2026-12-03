@@ -33,7 +33,11 @@ evict the affected variant's tar and any damaged workspace copy before retry.
 Automatic reuse requires a verified ancestor with unchanged producer inputs.
 The Windows packaging script, its workflow and `scaffolding/tests/d3d12/clear.tower`
 invalidate Windows tooling. An edit to `package-macos.sh` invalidates all four
-Apple handoffs. Changes to the rest of the tracked producer paths, including
+Apple handoffs. Metal and bound vertex each track their one-line compiler
+checksum file in `distributions/handoffs/` and the archive it names. Windows, window
+and display use no distributions from the triggering checkout. The window
+toolchain and display application come from immutable commits selected by
+the Apple recipe and dispatcher. Changes to the other shared paths, including
 compiler sources, bootstrap resources and shared tool staging, invalidate all
 five. If a recipe starts reading another platform's input, update the path
 selection in `check-platform-handoffs.sh` with that recipe.

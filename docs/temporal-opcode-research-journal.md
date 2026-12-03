@@ -196344,6 +196344,105 @@ Private host tool setup needed cc1, an assembler, cc and libatomic.
 The completed timings use the corrected environment.
 
 
+### Distribution inputs to the five Linux platform handoffs
+
+The distributed compiler manager assigned host 2 job
+`85ed503a-4606-4203-9a5f-e366a5811580`. Main at
+`7c45277d60a87c65556d17ec8607fe4524fa02d1` still compared the entire
+`distributions` tree for every producer. The supplied packet from
+`98f93953` matched SHA-256
+`3a61e0a9f574de4980a94c9a25a2e54fa61d698e0b0f615483c9e0786d381c36`
+and both required members matched. Its Windows-only child rebuilt 1/5,
+a shared Foundation edit rebuilt 5/5 and a documentation edit rebuilt
+0/5 after the previous repair. None of those children isolated a
+distribution edit. The new fixture restores only the 2,294,156-byte
+storage-pair replay from `6eae3fc9` to a parent missing that file.
+
+The traced cold default command on parent
+`f5af1f6c7661f2ea6f7c26110be495b3c395f676` verified five real packages.
+A read-capable open trace and the reachable recipes agreed on two
+distribution file reads. Indexed Metal verified and extracted
+`tower-linux-x64-0323b8ae.tar.gz` in the triggering application.
+Bound vertex verified and extracted `bb8ff1d4-linux-x64.tar.gz` there.
+Windows requested the native GPU indirect Makefile's `reference` target.
+The bound shader targets of that same Makefile use another distribution
+but are outside the reference prerequisites. Windows' globstar selects
+generated files under its cases directory. Metal's wildcard depfiles,
+shader source globs and payload manifests also range over other directories.
+Window gets the SDK fetcher and native build from immutable `dcd640ac`.
+Display gets its window and geometry recipe from `b63a32f8` and its
+inventory source and Foundation from the triggering revision. Checking out
+those trees enumerates directories. Neither pinned recipe selects a
+distribution from the triggering checkout.
+
+The implementation puts each of the two existing archive pins in a
+one-line checksum file. Both the producer and the dispatcher's Git
+pathspec read that pin. Changing either its selection or the bytes at
+the selected path invalidates its consumer. The remaining shared and
+platform-specific inputs keep their prior scope.
+
+Unmodified child `d49f0aae4258d7fa8524f9adb03afb15b3e2a589`
+rebuilt and verified five handoffs in 172.45 s wall, 141.29 s user,
+50.86 s system and 790,032 KiB maximum process RSS. The five parent
+transports occupied 21,340,160 bytes. Windows used the cold recipe from
+assignment `103f84e8` at `7f8ef4ea`, including the single-source C
+compiler wrapper and the graphics job that the producer joins. The cold
+log passed all 56 C output variants. Its 56-row MSVC expectation file and
+16 indirect cases matched the supplied real seed byte for byte. The
+Windows inner manifest contained 202 verified entries.
+
+The retained failure fixture passed shallow ancestry, explicit selection,
+sibling rejection, a failed producer, concurrent retry, interrupted cache
+replacement and retry from verified local output. In 17 isolated edit
+cases the stand-ins counted actual calls. Adding, changing and deleting
+the replay launched zero. Updating the indexed compiler launched Metal.
+Deleting or adding the bound compiler launched bound vertex. Changing each
+pin to an archive named `*-evidence.tar.gz` launched its consumer. A
+subsequent edit to the old file launched zero, and editing the newly
+selected file launched the consumer. Apple and Windows recipe edits
+launched four and one respectively. Dispatcher, shader staging and shared
+source edits each launched five.
+
+The matched comparison used fixture parent
+`0a357ec7135d06fcb0e378b9aa8b12bfd3a17923` and replay-only child
+`c15d875891f1ebb25c767c848d4f39f4fce05dac`. The parent contains the new
+selectors and recipes. Each arm used identical copies of its five real
+transports and an empty build directory in the same checkout. Only the
+dispatcher was overlaid with the original version for the baseline.
+A Bash startup hook counted actual entries to the Windows packaging script
+and the four Apple payload scripts. Verification separately extracted every
+archive, checked every member manifest and compared producer markers.
+
+| Default command, one run per arm | Producer entries | Verified restores | Wall s | User s | System s | Max process RSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Original dispatcher | 5 | 0 | 155.14 | 138.43 | 45.76 | 790372 |
+| Candidate dispatcher | 0 | 5 | 0.54 | 0.28 | 0.28 | 5088 |
+
+The five restored outer transports and their embedded archives matched the
+seed bytes. All 384 member checks passed, and each marker named the parent.
+The machine was an Intel Core Ultra 9 285K with 24 logical CPUs. The two
+commands held both host timing locks, used CPUs 4 and 5, a two-job budget,
+Debian LLVM 19.1.7 and GCC 12.2 under PRoot. Host preflights sampled
+95–96% idle. The native tools, downloaded vendor SDK zip and system
+dependencies were warm. Each cold window still extracted and prepared its
+SDK. Network and OS page-cache latency varied. GNU time measured the
+whole command, with RSS for the largest individual process. The measured
+interval ends at verified Linux handoffs. Compiler sanitizers do not
+instrument the changed shell selection logic. The held-lock concurrency
+and interrupted-publication tests exercise its shared cache.
+
+With the real packages, altering Metal's archived `fixture.o` and
+regenerating its outer checksums failed at that member. Reinstalling the
+verified transport restored the parent. An explicit Metal request then
+built the exact child. Redirecting its pin to the replay filename with
+identical compiler bytes rebuilt only Metal. Appending a byte to that
+selected archive failed the producer digest. Separately, damaging the
+bound compiler failed its digest. Both failures preserved every saved
+transport. After repairing the bytes, the default command restored the
+last valid producer for each. The raw assignment archive contains the
+fixture commits, original and candidate logs, pin and member hashes,
+transport bytes, command traces and the publication recheck.
+
 ### Cold Linux window, bound-vertex and display handoffs in one invocation
 
 Distributed compiler assignment `9a682101-e037-4c22-8de3-bbfcee12f2e7`

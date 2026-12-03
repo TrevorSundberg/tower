@@ -47,7 +47,7 @@ verify() (
     rm -r members
 )
 
-shared_inputs=(scaffolding bootstrap cmake CMakeLists.txt distributions third_party .gitmodules
+shared_inputs=(scaffolding bootstrap cmake CMakeLists.txt third_party .gitmodules
                playground/scripts internal.sh)
 may_deepen=$(git rev-parse --is-shallow-repository)
 has_ancestor() {
@@ -66,6 +66,12 @@ for variant in "${variants[@]}"; do
             inputs+=(':(exclude)playground/scripts/package-windows-tooling.sh'
                      ':(exclude)scaffolding/tests/d3d12/clear.tower') ;;
         *) echo "Unknown handoff: $variant" >&2; exit 2 ;;
+    esac
+    case $variant in
+        metal|bound-vertex)
+            pin=distributions/handoffs/$variant.sha256
+            read -r _ archive < "$pin"
+            inputs+=("$pin" ":(literal)$archive") ;;
     esac
     saved=$cache/$variant.tar
     previous=

@@ -123,8 +123,9 @@ else
         compiler_revision=$bound_revision
         kit=$stage/bound-compiler
         mkdir "$kit"
-        archive=$app/distributions/bb8ff1d4-linux-x64.tar.gz
-        printf '%s  %s\n' 1448e04120b9b3e6918282878556b77f4a6cd9d8d541a1085c56b36079c3fe07 "$archive" | sha256sum -c -
+        read -r digest archive < "$repo/distributions/handoffs/bound-vertex.sha256"
+        archive=$app/$archive
+        printf '%s  %s\n' "$digest" "$archive" | sha256sum -c -
         tar -xzf "$archive" -C "$kit"
         (cd "$kit" && sha256sum -c --quiet SHA256SUMS)
         export TOWERC=$kit/towerc

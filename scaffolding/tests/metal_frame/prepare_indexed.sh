@@ -10,8 +10,8 @@ sdk=${SPIRV_SDK:-/usr}
 mkdir -p "$out"
 stage=$(mktemp -d "$out/compiler.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
-archive=distributions/tower-linux-x64-0323b8ae.tar.gz
-echo "adbcc68cc67e7994a4b2088005bc707691192b4efbc489cae4b3e24211b64269  $archive" | sha256sum -c -
+read -r digest archive < distributions/handoffs/metal.sha256
+printf '%s  %s\n' "$digest" "$archive" | sha256sum -c -
 tar xzf "$archive" -C "$stage"
 driver=$stage/tower-linux-x64/towerc
 (cd "$(dirname "$driver")" && sha256sum --quiet -c SHA256SUMS)
