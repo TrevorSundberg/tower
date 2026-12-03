@@ -49,6 +49,8 @@ export fn interpreter_storage_dispose(m: IMState*): void {
         work_vector_dispose(&frame.tasks);
         work_vector_dispose(&frame.values);
         work_vector_dispose(&frame.addresses);
+        work_vector_dispose(&frame.value_producers);
+        work_vector_dispose(&frame.address_producers);
     }
     work_vector_dispose(&m.frames);
     work_vector_dispose(&m.node_cache);
@@ -65,6 +67,7 @@ export fn interpreter_storage_dispose(m: IMState*): void {
 // Copy a continuation without its guest bytes. The caller supplies those
 // separately on restore. All node keys borrow the same checked program.
 export fn im_copy_continuation(out: IMState*, input: IMState*): bool {
+    if input.opcodes != null { return false; }
     *out = *input;
     out.memory = default;
     out.allocations = default;
@@ -245,6 +248,7 @@ export fn im_frame_pop(m: IMState*): void {
     frame.tasks.length = 0;
     frame.values.length = 0;
     frame.addresses.length = 0;
+    if m.opcodes != null { frame.value_producers.length = 0; frame.address_producers.length = 0; }
     m.frames.length--;
     m.frame_count = m.frames.length;
     m.task_count = 0;
@@ -281,6 +285,7 @@ export fn im_cache_clear(m: IMState*): void {
     var frame = im_frame(m);
     frame.values.length = 0;
     frame.addresses.length = 0;
+    if m.opcodes != null { frame.value_producers.length = 0; frame.address_producers.length = 0; }
 }
 
 export fn im_free_neighbor(m: IMState*, key: u64, previous: bool, count: u64*): u64 {

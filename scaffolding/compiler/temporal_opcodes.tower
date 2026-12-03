@@ -1,0 +1,105 @@
+import tower;
+import temporal_opcode_types;
+import semantic_program_types;
+import foundation_types;
+import foundation_tags;
+import .library.work_vector;
+
+extern fn sem_get(node: void*): FoundationNode*;
+
+fn temporal_opcode_request(program: SemanticProgram*, entry: void*, revision: u32, out: TemporalOpcodeRequest*): bool {
+    if program == null || program.root == null || program.error.length != 0 || entry == null { return false; }
+    if entry != program.root {
+        var member = false;
+        foreach (var function in &program.functions) { if function == entry { member = true; break; } }
+        if !member || sem_get(entry).external { return false; }
+    }
+    *out = {program: program, entry: entry, revision: revision};
+    return true;
+}
+
+fn opcode_history_close(h: TemporalOpcodeHistory*): void {
+    work_vector_dispose(&h.rows);
+    work_vector_dispose(&h.edges);
+    work_vector_dispose(&h.memory);
+    work_vector_dispose(&h.input);
+    work_vector_dispose(&h.calls);
+    *h = default;
+}
+
+fn opcode_word(id: usize): TemporalOperand { return { producer: id, lane: TemporalWholeWord }; }
+
+fn opcode_projection(word: u64, lane: u32): u64 {
+    if lane == TemporalWholeWord { return word; }
+    return (word >> (lane * 8)) & 255;
+}
+
+// IDs are one-based and topologically ordered. Each use also belongs to a
+// reverse chain on the producer. A partial append poisons only the candidate.
+fn opcode_row(h: TemporalOpcodeHistory*, kind: TemporalOpcode, node: void*, value: u64, detail: usize): usize {
+    if h.failed { return 0; }
+    var call: usize = 0;
+    if h.calls.length != 0 { call = h.calls.data[h.calls.length - 1]; }
+    if h.rows.length >= h.limit || !work_vector_push(&h.rows, h.budget, init(TemporalOccurrence) {
+        kind: kind, node: node, invocation: call, value: value, detail: detail, first: h.edges.length, ..default }) {
+        h.failed = true;
+        return 0;
+    }
+    return h.rows.length;
+}
+
+fn opcode_edge(h: TemporalOpcodeHistory*, id: usize, operand: TemporalOperand): void {
+    if h.failed { return; }
+    if operand.producer == 0 || operand.producer >= id { h.failed = true; return; }
+    var producer = &h.rows.data[operand.producer - 1];
+    if !work_vector_push(&h.edges, h.budget, init(TemporalUse) { operand: operand, consumer: id, next: producer.users }) {
+        h.failed = true; return;
+    }
+    producer.users = h.edges.length;
+    h.rows.data[id-1].count++;
+}
+
+fn opcode_arg(h: TemporalOpcodeHistory*, id: usize, producer: usize): void {
+    opcode_edge(h, id, opcode_word(producer));
+}
+
+fn opcode_byte_slot(h: TemporalOpcodeHistory*, address: usize): usize {
+    var lo: usize = 0;
+    var hi = h.memory.length;
+    while lo < hi {
+        var mid = lo + (hi - lo) / 2;
+        if h.memory.data[mid].address < address { lo = mid + 1; } else { hi = mid; }
+    }
+    return lo;
+}
+
+fn opcode_binding(h: TemporalOpcodeHistory*, address: usize, value: TemporalOperand): void {
+    if h.failed { return; }
+    var at = opcode_byte_slot(h, address);
+    var map = &h.memory;
+    if at == map.length || map.data[at].address != address {
+        if !work_vector_reserve(map, h.budget, map.length + 1) { h.failed = true; return; }
+        if at < map.length { copy(map.data + at + 1, map.data + at, (map.length - at) * sizeof(TemporalByteVersion)); }
+        map.length++;
+    }
+    map.data[at] = { address: address, source: value };
+}
+
+fn opcode_memory_operand(h: TemporalOpcodeHistory*, address: usize): TemporalOperand {
+    var at = opcode_byte_slot(h, address);
+    if at < h.memory.length && h.memory.data[at].address == address { return h.memory.data[at].source; }
+    // An untouched guest byte has the interpreter's initial zero version.
+    return opcode_word(1);
+}
+
+fn opcode_store(h: TemporalOpcodeHistory*, node: void*, address: usize, size: usize,
+    place: usize, value: usize): usize {
+    if h.failed || value == 0 { h.failed = true; return 0; }
+    var id = opcode_row(h, TemporalOpcode.Store, node, h.rows.data[value-1].value, address);
+    if place != 0 { opcode_arg(h, id, place); }
+    opcode_arg(h, id, value);
+    for (var i: usize = 0; i < size; i++) {
+        opcode_binding(h, address + i, init(TemporalOperand) { producer: id, lane: convert(u32, i) });
+    }
+    return id;
+}

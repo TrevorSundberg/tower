@@ -5,6 +5,7 @@ import .library.work_vector;
 import .library.work_budget_types;
 import foundation_types;
 import interpreter_trace_types;
+import temporal_opcode_types;
 import type_object_index_types;
 import .library.temporal_region;
 
@@ -35,6 +36,8 @@ struct IMFrame {
     tasks: work_vector(IMTask);
     values: work_vector(IMEntry);
     addresses: work_vector(IMEntry);
+    value_producers: work_vector(IMEntry);
+    address_producers: work_vector(IMEntry);
 }
 
 // Borrowed only while one historical entry runs. Offsets below the guest
@@ -93,6 +96,7 @@ struct IMState {
     selective: IMSelectiveMemory*;
     trace: IMTrace*;
     graph: IMGraphObserver*;
+    opcodes: TemporalOpcodeHistory*;
     entry_result: u64;
 }
 

@@ -206331,3 +206331,66 @@ This recovers 0.17 s (4.2%) and 5.7 MiB in the measured medians. Peak
 ranges overlap. The primary repeatable improvement was CPU and wall time.
 The raw assignment archive contains the original receipt, exact inputs,
 phase probes, per-process logs, ordered traces, controls and native products.
+
+### Graph occurrence repair on checked top-level code
+
+December 3, 2026. Assignment `b9380abd-1ea7-4daa-b721-963c8d1852ef`
+from the Tower distributed compiler manager began on host 4 at
+`dbb91dd9ef1f3f8d7974cda877290d7996d2ee08`. The direct shader checker
+resolves the bound declaration in its checked world. ExecutionSession already
+owns that world and the root that executes module statements. CompilerWork's
+ready-unit jobs have a different lifetime from each occurrence of a checked
+node in one invocation. This implementation borrows node identity from the
+session and allocates the recording and reverse edges against the world budget.
+The session coordinator publishes a completed candidate at accept.
+
+`temporal_opcode_request(program, entry, revision, out)` binds a member of a
+checked program. `execution_session_opcode_enable(session, request)` admits
+the top-level entry on Graph. Use the existing graph begin, step, preview and
+accept/cancel lifecycle on the Tower service. The fixed-path representation
+lives in the accepted run's `history.rows` and `history.edges`. IDs are
+one-based, edge slices use zero-based offsets, and `repair.dispatched` lists
+the occurrences evaluated during an edit. `invocation` identifies the call
+occurrence. Whole-word and projected little-endian byte operands distinguish
+a scalar store from its independently consumed lanes. An ordinary bulk read
+connects its delivered input offsets to individual destination versions.
+Recording uses the Graph interpreter's finish-value and finish-address
+dispatch, parameter writes and actual returned values. Candidate evaluation
+uses the same binary, conversion and print formatting functions as Graph.
+
+On a byte edit, compare the observed stdin lanes and enqueue their consumers.
+An ordered dirty bitmap coalesces multiple incoming changes. Only a changed
+projection wakes its users. Each accepted revision currently retains the full
+fixed topology. Repair allocates candidate words and a bitmap, inspects the
+ordered prefix up to the last dirty row, and materializes the output and final
+memory. These are recorder costs. Initial row counts include recorder rows.
+The old checkpoint request remains the comparison control. The new request
+takes zero checkpoints and rejects a changed read extent, guard outcome,
+load/store address or unsupported operation. Explicit region execution,
+branch creation/retirement, heap lifetimes, service self-application and UI
+receipt integration require further work. Fast and LLVM have independent
+qualification requirements.
+
+The native CTest selection `tower-temporal-opcodes` ran the checked-in bulk
+expression and parity sources at guest pointer widths 4 and 8. Six revisions
+per fixture included edits on each expression side, undo and identical input.
+Every revision matched ordinary Graph result, output and all guest memory
+bytes. Expression recording produced 1,254 rows. The left edit dispatched 65
+rows including four left-body and zero right-body operations. The right edit
+reversed the body counts. Each checked 92 consumer edges. Parity recorded
+160 rows. The 3→5 edit dispatched 19, including three parity-body operations
+and zero formatter operations. Identical edits dispatched zero. The stock
+path separately failed the skip predicate, executing both bodies with 434
+tasks on the expression edit and 66 on parity. Its fresh totals were 451 and
+83. The two services count different units on initial recording.
+
+The Linux x64 host has an i7-11700KF with 8 cores/16 threads. The pinned Linux
+compiler verified against its SHA256SUMS. The first native CMake build failed
+linking runtime_bind because the host root lacks Scrt1.o. The successful link
+used the same pinned compiler with the extracted Linux SDK supplied to
+`--link-executable`, LLVM 19, and four build lanes. The baseline Graph suite
+on CPU 8 with both host timing locks took 0.29 s wall, 0.28 s CPU and
+77,056 KiB maximum RSS including compilation and fresh comparisons. That
+suite measurement cannot establish per-edit performance. Raw inputs,
+commands, test output and further measurements belong to the assignment
+packet.

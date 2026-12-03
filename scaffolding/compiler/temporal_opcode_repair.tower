@@ -1,0 +1,107 @@
+import tower;
+import temporal_opcode_types;
+import temporal_opcodes;
+import interpreter_types;
+import foundation_types;
+import foundation_tags;
+import .library.work_vector;
+import .library.work_vector_types;
+
+extern fn sem_get(node: void*): FoundationNode*;
+extern fn semantic_mask(type: FoundationType*): u64;
+extern fn semantic_size(type: FoundationType*): usize;
+extern fn semantic_signed(type: FoundationType*): bool;
+extern fn im_binary_values(m: IMState*, op: u32, x: u64, y: u64, type: FoundationType*, right: FoundationType*, offset: usize): u64;
+extern fn im_convert_value(m: IMState*, x: u64, from: FoundationType*, to: FoundationType*, offset: usize): u64;
+
+struct TemporalOpcodeRepair {
+    values: work_vector(u64);
+    dirty: work_vector(u8);
+    dispatched: work_vector(usize);
+    cursor: usize;
+    tasks: usize;
+    inspected: usize;
+    edges_checked: usize;
+    changed_bytes: usize;
+    pending: usize;
+}
+
+fn opcode_repair_close(r: TemporalOpcodeRepair*): void {
+    work_vector_dispose(&r.values);
+    work_vector_dispose(&r.dirty);
+    work_vector_dispose(&r.dispatched);
+}
+
+fn opcode_repair_open(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*): bool {
+    var count = h.rows.length;
+    if !work_vector_reserve(&r.values, h.budget, count) || !work_vector_reserve(&r.dirty, h.budget, count) { return false; }
+    r.values.length = count;
+    r.dirty.length = count;
+    fill(r.dirty.data, 0, count);
+    for (var i: usize = 0; i < count; i++) { r.values.data[i] = h.rows.data[i].value; }
+    return true;
+}
+
+fn opcode_change(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize, value: u64): void {
+    var previous = r.values.data[id-1];
+    if previous == value { return; }
+    r.values.data[id-1] = value;
+    var next = h.rows.data[id-1].users;
+    while next != 0 {
+        var edge = &h.edges.data[next-1];
+        r.edges_checked++;
+        var lane = edge.operand.lane;
+        if opcode_projection(previous, lane) != opcode_projection(value, lane) && r.dirty.data[edge.consumer-1] == 0 {
+            r.dirty.data[edge.consumer-1] = 1; r.pending++;
+        }
+        next = edge.next;
+    }
+}
+
+fn opcode_read_operand(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, at: usize): u64 {
+    var op = h.edges.data[at].operand;
+    return opcode_projection(r.values.data[op.producer-1], op.lane);
+}
+
+// Reevaluate one ready dynamic occurrence through the ordinary scalar rules.
+// A changed access shape requires structural repair. Refusal leaves the
+// accepted topology and every accepted value live.
+fn opcode_dispatch(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize): u8* {
+    var row = &h.rows.data[id-1];
+    var first = row.first;
+    var a = opcode_read_operand(h, r, first);
+    var value = a;
+    var n = row.node == null ? null : sem_get(row.node);
+    if row.kind == TemporalOpcode.Fixed { return "Temporal repair requires a changed call or range"; }
+    if row.kind == TemporalOpcode.Load {
+        if a != convert(u64, row.detail) { return "Temporal repair requires a new load address"; }
+        value = 0;
+        for (var i: usize = 1; i < row.count; i++) { value |= opcode_read_operand(h, r, first+i) << ((i-1)*8); }
+    }
+    if row.kind == TemporalOpcode.Store && row.count == 2 {
+        if a != convert(u64, row.detail) { return "Temporal repair requires a new store address"; }
+        value = opcode_read_operand(h, r, first+1);
+    }
+    if row.kind == TemporalOpcode.Guard && (row.value != 0) != (value != 0) { return "Temporal repair requires a new control path"; }
+    if row.kind == TemporalOpcode.Address {
+        if n.kind == KField { value += convert(u64, n.byte_offset); }
+        if n.kind == KIndex {
+            var index = opcode_read_operand(h, r, first+1);
+            var type = &sem_get(n.right).type;
+            var mask = semantic_mask(type);
+            if semantic_signed(type) && (index & (mask/2+1)) != 0 { index |= ~mask; }
+            value += index * convert(u64, semantic_size(&n.type));
+        }
+        if n.type.pointer_bytes == 4 { value &= 4294967295; }
+    }
+    if row.kind == TemporalOpcode.Binary {
+        var left = &sem_get(n.left).type;
+        var right = left.pointers == 0 ? left : &sem_get(n.right).type;
+        value = im_binary_values(m, n.op, a, opcode_read_operand(h, r, first+1), left, right, n.start) & semantic_mask(&n.type);
+    }
+    if row.kind == TemporalOpcode.Convert { value = im_convert_value(m, a, &sem_get(n.value).type, &n.type, n.start) & semantic_mask(&n.type); }
+    if row.kind == TemporalOpcode.Forward && n != null && n.kind == KBits { value &= semantic_mask(&n.type); }
+    if !work_vector_push(&r.dispatched, h.budget, id) { return "Temporal dispatch receipt allocation failed"; }
+    opcode_change(h, r, id, value);
+    return null;
+}

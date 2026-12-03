@@ -1,0 +1,127 @@
+import tower;
+import execution_support;
+import execution_semantics;
+import execution_fixture_input;
+import execution_graph_temporal_test;
+import .compiler.execution_session;
+import .compiler.execution_graph_temporal;
+import .compiler.temporal_opcodes;
+import .compiler.temporal_opcode_types;
+import .library.temporal_source_diff;
+import .library.bytes_types;
+import .library.bytes_interface;
+import .host.driver_support;
+import .host.driver_request;
+
+fn opcode_test_number(out: ByteBuffer*, label: u8*, number: usize): void {
+    execution_check(execution_append_text(out, label) && host_json_unsigned(out, convert(u64, number)), "write evidence count");
+}
+
+fn opcode_test_body(node: void*, base: usize, source: u8*, declaration: u8*): bool {
+    if node == null { return false; }
+    var function = strstr(source, declaration);
+    execution_check(function != null, "expected fixture declaration");
+    var start = strstr(function, "{");
+    var end = strstr(start, "\n}");
+    var offset = sem_get(node).start;
+    return offset > base + bits(usize, start)-bits(usize, source) && offset < base + bits(usize, end)-bits(usize, source);
+}
+
+fn opcode_test_count(run: GraphTemporalRun*, source: u8*, base: usize, label: u8*, fresh: bool): usize {
+    var count: usize = 0;
+    if fresh {
+        foreach (var &row in &run.history.rows) { if opcode_test_body(row.node, base, source, label) { count++; } }
+    } else {
+        foreach (var id in &run.repair.dispatched) {
+            if opcode_test_body(run.history.rows.data[id-1].node, base, source, label) { count++; }
+        }
+    }
+    return count;
+}
+
+fn opcode_test_fixture(req: DriverRequest*, width: u32, path: u8*, parity: bool, baseline: bool): void {
+    var full: ByteBuffer = default;
+    var src: ByteBuffer = default;
+    defer bytes_dispose(&full);
+    defer bytes_dispose(&src);
+    execution_check(driver_request_path(&full, "", req.root, path) && driver_read_file(full.data, &src), "read ordinary stdin fixture");
+    execution_fixture_input(req, "temporal_opcode_graph_input.tower");
+    var session: ExecutionSession = default;
+    defer execution_session_close(&session);
+    execution_compile(&session, src.data, width, req.modules);
+    var checked: TemporalOpcodeRequest = default;
+    execution_check(temporal_opcode_request(&session.program, session.program.root, 1, &checked), "bind checked top-level entry");
+    execution_check(baseline ? execution_session_graph_enable(&session, 1) : execution_session_opcode_enable(&session, checked), "enable checked entry");
+    var base = execution_semantic_entry_base(req.modules);
+    var text = "(2+3)*(7-4)";
+    var output = "15\n";
+    for (var rev: u32 = 1; rev <= 6; rev++) {
+        if parity { text = rev == 2 || rev == 3 ? "5" : "3"; output = "1"; }
+        else {
+            text = rev == 2 || rev == 3 ? "(2+8)*(7-4)" : (rev == 5 ? "(2+3)*(9-4)" : "(2+3)*(7-4)");
+            output = rev == 2 || rev == 3 ? "30\n" : (rev == 5 ? "25\n" : "15\n");
+        }
+        execution_check(graph_test_begin(&session, 1, rev, text), "begin opcode input");
+        graph_test_finish(&session);
+        var run = session.graph_temporal.accepted;
+        execution_check(execution_text(&run.output, output), "expected temporal output");
+        var clean: ExecutionSession = default;
+        execution_compile(&clean, src.data, width, req.modules);
+        var input = init(GraphCleanInput) { image: init(SourceSnapshot){data: text, size: strlen(text)}, cursor: 0 };
+        clean.output_context = bits(void*, &input);
+        clean.foreign_call = graph_clean_platform;
+        execution_run(&clean, 13, 70000);
+        execution_check(clean.machine.done && !clean.machine.failed && clean.machine.entry_result == run.result
+            && execution_equal(&clean.output, &run.output)
+            && execution_bytes_equal(clean.machine.memory.data, clean.machine.memory.length, session.machine.memory.data, session.machine.memory.length),
+            "fresh output, result and every guest byte");
+        execution_session_close(&clean);
+        var fresh = rev == 1;
+        var left_name = parity ? "fn parity(" : "fn evaluate_left(";
+        var right_name = parity ? "fn format_parity(" : "fn evaluate_right(";
+        var left: usize = 0;
+        var right: usize = 0;
+        if baseline {
+            for (var i = run.reused; i < run.locations.length; i++) {
+                if opcode_test_body(run.locations.data[i], base, src.data, left_name) { left++; }
+                if opcode_test_body(run.locations.data[i], base, src.data, right_name) { right++; }
+            }
+        } else {
+            left = opcode_test_count(run, src.data, base, left_name, fresh);
+            right = opcode_test_count(run, src.data, base, right_name, fresh);
+        }
+        var line: ByteBuffer = default;
+        defer bytes_dispose(&line);
+        opcode_test_number(&line, baseline ? "checkpoint width " : "opcode width ", convert(usize, width));
+        opcode_test_number(&line, " revision ", convert(usize, rev));
+        opcode_test_number(&line, " left/parity ", left); opcode_test_number(&line, " right/format ", right);
+        opcode_test_number(&line, " dispatch ", baseline ? run.locations.length-run.reused :
+            (fresh ? run.history.rows.length : run.repair.dispatched.length));
+        opcode_test_number(&line, " changed input bytes ", run.repair.changed_bytes);
+        opcode_test_number(&line, " consumer edges checked ", run.repair.edges_checked);
+        execution_check(host_text_terminate(&line), "finish count evidence"); puts(line.data);
+        if baseline {
+            if rev == 2 { execution_check(left != 0 && right != 0, "checkpoint fails independent-body cutoff"); return; }
+        } else {
+            if fresh { execution_check(left != 0 && right != 0 && run.checkpoints.length == 0, "record both checked bodies without checkpoints"); }
+            if rev == 3 || (parity && rev >= 5) {
+                execution_check(run.repair.dispatched.length == 0 && run.changes.length == 0, "identical input executes zero opcodes");
+            } else {
+                if !fresh {
+                    var left_changed = parity || rev <= 4;
+                    execution_check((left != 0) == left_changed && (right != 0) == !left_changed, "only dependent body reruns");
+                    if !parity { execution_check(opcode_test_count(run, src.data, base, "fn evaluate_product(", false) != 0, "parent reruns"); }
+                }
+            }
+        }
+    }
+}
+
+fn temporal_opcode_graph_tests(request: DriverRequest*): void {
+    for (var width: u32 = 4; width <= 8; width += 4) {
+        for (var i: usize = 0; i < 2; i++) {
+            opcode_test_fixture(request, width, "tests/whole_program_bulk_expression_fixture.tower", false, i == 0);
+            opcode_test_fixture(request, width, "tests/whole_program_parity_fixture.tower", true, i == 0);
+        }
+    }
+}

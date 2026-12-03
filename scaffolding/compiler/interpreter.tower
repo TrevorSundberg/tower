@@ -6,6 +6,9 @@ import foundation_types;
 import interpreter_abi;
 import interpreter_storage;
 import interpreter_trace;
+import interpreter_opcodes;
+import temporal_opcodes;
+import temporal_opcode_types;
 import interpreter_context;
 import interpreter_context_types;
 import .library.vector;
@@ -1140,7 +1143,16 @@ fn ix_returned(m: IMExecution*, value: u64): void {
         if m.state.trace.pending_root { im_trace_begin_root(m.state); }
         im_trace_return(m.state, im_frame(m.state).invocation);
     }
+    var history = m.state.opcodes;
+    if history != null && history.calls.length != 0 { history.calls.length--; }
     im_frame_pop(m.state);
+    if history != null {
+        if m.state.frame_count == 0 {
+            var result = opcode_row(history, TemporalOpcode.Result, call, value, 0);
+            opcode_arg(history, result, history.last_result);
+        }
+        if m.state.frame_count != 0 && call != null { im_publish_producer(m.state, call, false, history.last_result); }
+    }
     if m.state.frame_count == 0 { m.state.entry_result = value; }
     if m.state.frame_count == 0 && m.context != null {
         m.context.result = value;
@@ -1180,6 +1192,12 @@ fn ix_call(m: IMExecution*, node: void*, offset: usize, task: IMTask*): void {
         binding = input.function;
     }
     var function = im_cached_node(m.state, binding);
+    var history = m.state.opcodes;
+    if history != null {
+        var id = opcode_row(history, TemporalOpcode.Fixed, node, 0, 0);
+        if n.value != null { opcode_arg(history, id, im_producer(m.state, n.value, false)); }
+        if !function.external && !work_vector_push(&history.calls, history.budget, id) { history.failed = true; }
+    }
     var base: usize = 0;
     {
         var small_args: InterpreterInlineArgumentStorage;
@@ -1222,6 +1240,7 @@ fn ix_call(m: IMExecution*, node: void*, offset: usize, task: IMTask*): void {
             if m.state.trace != null { invocation = im_trace_enter_call(m.state, binding, node); }
             var result = m.state.graph == null ? ix_foreign(m, binding, args, n.items.length)
                 : m.state.graph.foreign(m.state, binding, task, args, n.items.length);
+            if history != null && ix_ok(m) { im_publish_producer(m.state, node, false, history.last_result); }
             if m.state.trace != null && ix_ok(m) { im_trace_return(m.state, invocation); }
             if ix_ok(m) && !im_values_set(m.state, im_key(node), result) {
                 ix_fail(m, "Cannot allocate interpreter value storage", offset);
@@ -1253,6 +1272,8 @@ fn ix_call(m: IMExecution*, node: void*, offset: usize, task: IMTask*): void {
             }
             var parameter = im_cached_node(m.state, function.parameters.data[i]);
             var at = base + parameter.byte_offset;
+            if history != null { opcode_store(history, function.parameters.data[i], at,
+                im_type_size(&parameter.type), 0, im_producer(m.state, n.items.data[i], false)); }
             ix_write(m, convert(u64, at), args[i], &parameter.type, offset);
             i++;
         }
@@ -1352,15 +1373,13 @@ fn ix_print(m: IMExecution*, node: void*, offset: usize): void {
     ix_print_value(m, value, &n.type);
 }
 
-fn ix_print_value(m: IMExecution*, value: u64, type: FoundationType*): void {
-    if m.state.selective != null { ix_fail(m, "Unsupported historical entry effect", 0); return; }
-    var text: u8[80];
+export fn interpreter_format_scalar(value: u64, type: FoundationType*, pointer_bytes: usize, text: u8*): usize {
     var length: usize = 0;
     if type.pointers != 0 {
         text[0] = 48;
         text[1] = 120;
         length = 2;
-        var digits = ix_pointer_bytes(m) * 2;
+        var digits = pointer_bytes * 2;
         var hex = "0123456789abcdef";
         loop {
             if digits == 0 {
@@ -1423,6 +1442,13 @@ fn ix_print_value(m: IMExecution*, value: u64, type: FoundationType*): void {
     }
     text[length] = 10;
     length++;
+    return length;
+}
+
+fn ix_print_value(m: IMExecution*, value: u64, type: FoundationType*): void {
+    if m.state.selective != null { ix_fail(m, "Unsupported historical entry effect", 0); return; }
+    var text: u8[80];
+    var length = interpreter_format_scalar(value, type, ix_pointer_bytes(m), &text[0]);
     var total = m.state.output_bytes + length;
     if total <= InterpreterOutputLimit {
         ix_append(m, &text[0], length);
@@ -1437,6 +1463,7 @@ export fn ix_step(m: IMExecution*, budget: usize): void {
     }
     var count: usize = 0;
     loop {
+        if m.state.opcodes != null && m.state.opcodes.failed { ix_fail(m, "Temporal opcode history exhausted or missing a producer", 0); break; }
         if count == budget {
             break;
         }
@@ -1456,6 +1483,7 @@ export fn ix_step(m: IMExecution*, budget: usize): void {
         if m.state.task_count == 0 {
             if m.state.graph != null { m.state.graph.step(m.state, null); }
             if !ix_ok(m) { break; }
+            if m.state.opcodes != null { m.state.opcodes.last_result = 1; }
             ix_returned(m, 0);
             continue;
         }
@@ -1489,7 +1517,8 @@ export fn ix_step(m: IMExecution*, budget: usize): void {
         }
         if task.phase == 0 {
             im_cache_clear(m.state);
-            var needs = ix_needs(m, task.node, offset);
+            var operands = m.state.opcodes != null && (n.value != null || n.left != null || n.right != null);
+            var needs = operands || ix_needs(m, task.node, offset);
             if !ix_ok(m) { break; }
             if needs {
                 var resume = task.loop_resume != 0;
@@ -1608,6 +1637,7 @@ export fn ix_step(m: IMExecution*, budget: usize): void {
                 } else {
                     if task.phase == InterpreterFinishAddressPhase {
                         var address = ix_address(m, task.node, task.offset);
+                        if m.state.opcodes != null && ix_ok(m) { im_record_address(m.state, task.node, n, address); }
                         if ix_ok(m) && !im_addresses_set(m.state, im_key(task.node), address) {
                             ix_fail(m, "Cannot allocate interpreter address storage", task.offset);
                         }
@@ -1628,6 +1658,7 @@ export fn ix_step(m: IMExecution*, budget: usize): void {
                                 // Value tasks already checked this node's cache before scheduling
                                 // FinishValue; completing its children cannot evaluate the parent.
                                 var result = ix_evaluate_uncached(m, task.node, n, task.offset);
+                                if m.state.opcodes != null && ix_ok(m) { im_record_value(m.state, task.node, n, result); }
                                 if m.context != null && m.context.waiting_type {
                                     if !ix_schedule(m, task.node, task.loop_resume != 0, task.phase, task.offset) { break; }
                                     m.state.steps--;
@@ -1643,7 +1674,8 @@ export fn ix_step(m: IMExecution*, budget: usize): void {
                 }
             }
         }
-        ix_statement(m, &task, n);
+        if m.state.opcodes != null { im_record_statement(m.state, task.node, n); }
+        if ix_ok(m) { ix_statement(m, &task, n); }
     }
     var done = ix_ok(m) == false;
     var empty = m.state.frame_count == 0;
@@ -2065,7 +2097,7 @@ fn im_evaluate_uncached(m: IMState*, node: void*, n: FoundationNode*, offset: us
     return ix_evaluate_uncached(&execution, node, n, offset);
 }
 
-fn im_convert_value(m: IMState*, a: u64, input: FoundationType*, type: FoundationType*, offset: usize): u64 {
+export fn im_convert_value(m: IMState*, a: u64, input: FoundationType*, type: FoundationType*, offset: usize): u64 {
     var execution: IMExecution;
     execution.state = m;
     execution.context = null;
@@ -2079,7 +2111,7 @@ fn im_binary(m: IMState*, n: FoundationNode*, x: u64, offset: usize): u64 {
     return ix_binary(&execution, n, x, offset);
 }
 
-fn im_binary_values(m: IMState*, op: u32, x: u64, y: u64, type: FoundationType*, right_type: FoundationType*, offset: usize): u64 {
+export fn im_binary_values(m: IMState*, op: u32, x: u64, y: u64, type: FoundationType*, right_type: FoundationType*, offset: usize): u64 {
     var execution: IMExecution;
     execution.state = m;
     execution.context = null;

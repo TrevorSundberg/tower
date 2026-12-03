@@ -2,12 +2,16 @@ import tower;
 import foundation_types;
 import foundation_tags;
 import interpreter_types;
+import temporal_opcode_types;
+import temporal_opcodes;
+import temporal_opcode_repair;
 import interpreter_text;
 import .library.temporal_stdin;
 import .library.temporal_source_diff;
 import .library.work_vector;
 import .library.work_vector_types;
 
+extern fn interpreter_value_producer(machine: IMState*, node: void*): usize;
 extern fn sem_get(node: void*): FoundationNode*;
 extern fn memcmp(a: u8*, b: u8*, length: usize): i32;
 extern fn strlen(text: u8*): usize;
@@ -34,6 +38,10 @@ struct GraphWrite { stream: u32; offset: usize; length: usize; node: void*; }
 struct GraphWriteChange { ordinal: usize; before: bool; after: bool; previous: GraphWrite; }
 struct GraphTemporalRun {
     input: TemporalStdin;
+    history: TemporalOpcodeHistory;
+    repair: TemporalOpcodeRepair;
+    effect_rows: work_vector(usize);
+    result_row: usize;
     checkpoints: work_vector(GraphCheckpoint);
     checkpoint_bytes: usize;
     locations: work_vector(void*);
@@ -53,6 +61,7 @@ struct ExecutionGraphTemporal {
     accepted: GraphTemporalRun*;
     candidate: GraphTemporalRun*;
     observer: IMGraphObserver;
+    request: TemporalOpcodeRequest;
     machine: IMState*;
     error: work_vector(u8)*;
     revision: u32;
@@ -69,6 +78,9 @@ fn graph_checkpoint_close(checkpoint: GraphCheckpoint*): void {
 
 fn graph_run_close(run: GraphTemporalRun*): void {
     if run == null { return; }
+    opcode_history_close(&run.history);
+    opcode_repair_close(&run.repair);
+    work_vector_dispose(&run.effect_rows);
     if run.input.file.history != null { temporal_stdin_close(&run.input); }
     for (var i: usize = 0; i < run.checkpoints.length; i++) {
         graph_checkpoint_close(&run.checkpoints.data[i]);
@@ -84,6 +96,7 @@ fn graph_run_close(run: GraphTemporalRun*): void {
 fn execution_graph_temporal_close(graph: ExecutionGraphTemporal*): void {
     if graph == null { return; }
     graph.machine.graph = null;
+    graph.machine.opcodes = null;
     if graph.saved_live { interpreter_storage_dispose(&graph.saved); }
     graph_run_close(graph.candidate);
     graph_run_close(graph.accepted);
@@ -142,6 +155,7 @@ fn graph_stop(graph: ExecutionGraphTemporal*, message: u8*, offset: usize): void
 
 fn graph_step_location(machine: IMState*, node: void*): void {
     var graph = bits(ExecutionGraphTemporal*, machine.graph.owner);
+    if machine.opcodes != null { graph.candidate.repair.tasks++; return; }
     var locations = &graph.candidate.locations;
     if locations.length >= GraphStepLimit || !work_vector_push(locations, machine.budget, node) {
         graph_stop(graph, "Temporal Graph instruction receipt limit exceeded", 0);
@@ -166,6 +180,15 @@ fn graph_write(graph: ExecutionGraphTemporal*, stream: u32, data: u8*, length: u
 
 fn graph_print(machine: IMState*, data: u8*, length: usize): void {
     var graph = bits(ExecutionGraphTemporal*, machine.graph.owner);
+    if machine.opcodes != null {
+        var h = machine.opcodes;
+        if h.failed || h.last_result == 0 { graph_stop(graph, "Missing temporal print producer", 0); return; }
+        if !work_vector_push(&graph.candidate.effect_rows, machine.budget, h.last_result) {
+            graph_stop(graph, "Cannot retain temporal print effect", 0); return;
+        }
+        graph_write(graph, 1, data, length, h.rows.data[h.last_result-1].node);
+        return;
+    }
     var locations = &graph.candidate.locations;
     graph_write(graph, 1, data, length, locations.data[locations.length - 1]);
 }
@@ -201,6 +224,35 @@ fn graph_foreign(machine: IMState*, binding: void*, task: IMTask*, args: u64*, c
     }
     var address = machine.memory.data + convert(usize, args[1]);
     var length = convert(usize, args[2]);
+    var h = machine.opcodes;
+    if h != null {
+        // The actual call arguments have finished in this frame. The checked
+        // signature and stream choose the host effect, independent of source names.
+        var call = sem_get(task.node);
+        var fixed = opcode_row(h, TemporalOpcode.Fixed, task.node, 0, 0);
+        foreach (var arg in &call.items) { opcode_arg(h, fixed, interpreter_value_producer(machine, arg)); }
+        if write {
+            var first = opcode_row(h, TemporalOpcode.Fixed, task.node, args[2], 0);
+            for (var i: usize = 0; i < length; i++) {
+                var id = opcode_row(h, TemporalOpcode.WriteByte, task.node, convert(u64, address[i]), i);
+                opcode_edge(h, id, opcode_memory_operand(h, convert(usize, args[1])+i));
+            }
+            if !work_vector_push(&graph.candidate.effect_rows, machine.budget, first) { h.failed = true; }
+            h.last_result = first;
+        } else {
+            var run = graph.candidate;
+            var start = run.input.cursor;
+            var n = temporal_stdin_read(&run.input, stream, address, length);
+            if n < 0 { graph_stop(graph, "Cannot record temporal stdin observation", task.offset); return 0; }
+            h.last_result = opcode_row(h, TemporalOpcode.ReadCount, task.node, bits(u64, n), run.input.reads.length-1);
+            for (var i: usize = 0; i < convert(usize, n); i++) {
+                var id = opcode_row(h, TemporalOpcode.InputByte, task.node, convert(u64, address[i]), start+i);
+                if !work_vector_push(&h.input, h.budget, id) { h.failed = true; break; }
+                opcode_binding(h, convert(usize, args[1])+i, opcode_word(id));
+            }
+            return bits(u64, n);
+        }
+    }
     if write {
         graph_write(graph, stream, address, length, task.node);
         return args[2];
@@ -236,6 +288,7 @@ fn graph_prepare(graph: ExecutionGraphTemporal*, identity: u64, image: SourceSna
     graph.candidate = run;
     if !temporal_stdin_open(&run.input, identity, image) { return false; }
     graph.last_input = identity;
+    if graph.request.entry != null { return graph_opcode_prepare(graph, run); }
     var prior = graph.accepted;
     if prior == null { return true; }
     run.had_prior = true;
@@ -281,7 +334,8 @@ fn graph_prepare_result(graph: ExecutionGraphTemporal*): bool {
     var machine = graph.machine;
     if run == null || !machine.done || machine.failed { return false; }
     if run.prepared { return true; }
-    run.result = machine.entry_result;
+    if graph.request.entry == null || prior == null { run.result = machine.entry_result; }
+    if run.history.failed { graph_stop(graph, "Temporal recording failed", 0); return false; }
     run.truncated = machine.output_truncated;
     run.result_changed = prior == null || prior.result != run.result;
     var old_count: usize = 0;
@@ -311,7 +365,8 @@ fn graph_accept(graph: ExecutionGraphTemporal*): bool {
     if !graph_prepare_result(graph) { return false; }
     var run = graph.candidate;
     var prior = graph.accepted;
-    for (var i: usize = 0; i < run.reused_reads; i++) {
+    if graph.request.entry != null { graph_opcode_publish(graph, run, prior); }
+    for (var i: usize = 0; graph.request.entry == null && i < run.reused_reads; i++) {
         run.checkpoints.data[i] = prior.checkpoints.data[i];
         prior.checkpoints.data[i] = default;
     }
@@ -324,4 +379,118 @@ fn graph_accept(graph: ExecutionGraphTemporal*): bool {
     }
     graph_run_close(prior);
     return true;
+}
+
+extern fn interpreter_format_scalar(value: u64, type: FoundationType*, pointer_bytes: usize, text: u8*): usize;
+
+fn graph_opcode_prepare(graph: ExecutionGraphTemporal*, run: GraphTemporalRun*): bool {
+    var prior = graph.accepted;
+    var m = graph.machine;
+    if prior == null {
+        run.history.budget = m.budget;
+        run.history.limit = GraphStepLimit;
+        m.opcodes = &run.history;
+        m.graph = &graph.observer;
+        return opcode_row(&run.history, TemporalOpcode.Constant, null, 0, 0) == 1;
+    }
+    run.had_prior = true;
+    var h = &prior.history;
+    var r = &run.repair;
+    if !opcode_repair_open(h, r) { return false; }
+    m.done = false;
+    m.failed = false;
+    graph.error.length = 0;
+    foreach (var &read in &prior.input.reads) {
+        if !temporal_stdin_observe(&run.input, read.requested) { return false; }
+        var next = &run.input.reads.data[run.input.reads.length-1];
+        if next.count != read.count { graph_stop(graph, "Temporal repair requires a changed stdin extent", 0); return true; }
+        if temporal_stdin_same_read(&run.input, &prior.input, run.input.reads.length-1) { run.reused_reads++; }
+    }
+    foreach (var id in &h.input) {
+        var row = &h.rows.data[id-1];
+        var byte = convert(u64, run.input.file.history.bytes[row.detail]);
+        r.inspected++;
+        if byte != row.value {
+            r.changed_bytes++;
+            opcode_change(h, r, id, byte);
+        }
+    }
+    return true;
+}
+
+fn graph_opcode_finish(graph: ExecutionGraphTemporal*): void {
+    var run = graph.candidate;
+    var prior = graph.accepted;
+    var h = &prior.history;
+    var r = &run.repair;
+    var machine = graph.machine;
+    var at: usize = 0;
+    foreach (var &write in &prior.writes) {
+        var id = prior.effect_rows.data[at];
+        var row = &h.rows.data[id-1];
+        var old = prior.output.data + write.offset;
+        var size = write.length;
+        var formatted: u8[80];
+        if row.kind == TemporalOpcode.Print && row.value != r.values.data[id-1] {
+            var type = &sem_get(sem_get(row.node).value).type;
+            size = interpreter_format_scalar(r.values.data[id-1], type, convert(usize, type.pointer_bytes), &formatted[0]);
+            old = &formatted[0];
+        }
+        if size > InterpreterOutputLimit-run.output.length || !work_vector_reserve(&run.output, machine.budget, run.output.length+size+1)
+            || !work_vector_push(&run.writes, machine.budget, init(GraphWrite) {
+                stream: write.stream, offset: run.output.length, length: size, node: write.node }) {
+            graph_stop(graph, "Cannot materialize temporal output", 0); return;
+        }
+        if row.kind == TemporalOpcode.Print {
+            copy(run.output.data + run.output.length, old, size);
+        } else {
+            for (var i: usize = 0; i < size; i++) { run.output.data[run.output.length+i] = convert(u8, r.values.data[id+i]); }
+        }
+        run.output.length += size;
+        run.output.data[run.output.length] = 0;
+        at++;
+    }
+    run.result = r.values.data[h.rows.length-1];
+    run.reused = h.rows.length-r.dispatched.length;
+    machine.done = true;
+}
+
+fn graph_opcode_step(graph: ExecutionGraphTemporal*, budget: usize): void {
+    var run = graph.candidate;
+    var r = &run.repair;
+    var prior = graph.accepted;
+    if prior == null || graph.machine.done { return; }
+    var h = &prior.history;
+    for (var tick: usize = 0; tick < budget && r.pending != 0; tick++) {
+        var i = r.cursor;
+        if i >= h.rows.length { graph_stop(graph, "Temporal input has an invalid consumer", 0); return; }
+        r.cursor++;
+        r.inspected++;
+        if r.dirty.data[i] != 0 {
+            r.pending--;
+            var error = opcode_dispatch(graph.machine, h, r, i+1);
+            if error != null { graph_stop(graph, error, h.rows.data[i].node == null ? 0 : sem_get(h.rows.data[i].node).start); }
+            if graph.machine.failed { return; }
+        }
+    }
+    if r.pending == 0 { graph_opcode_finish(graph); }
+}
+
+fn graph_opcode_publish(graph: ExecutionGraphTemporal*, run: GraphTemporalRun*, prior: GraphTemporalRun*): void {
+    if prior != null {
+        run.history = prior.history;
+        prior.history = default;
+        run.effect_rows = prior.effect_rows;
+        prior.effect_rows = default;
+        var values = &run.repair.values;
+        for (var i: usize = 0; i < values.length; i++) { run.history.rows.data[i].value = values.data[i]; }
+        foreach (var &byte in &run.history.memory) {
+            graph.machine.memory.data[byte.address] = convert(u8, opcode_projection(values.data[byte.source.producer-1], byte.source.lane));
+        }
+        work_vector_dispose(values);
+        work_vector_dispose(&run.repair.dirty);
+    }
+    graph.machine.entry_result = run.result;
+    graph.machine.output_bytes = run.output.length;
+    graph.machine.opcodes = null;
 }

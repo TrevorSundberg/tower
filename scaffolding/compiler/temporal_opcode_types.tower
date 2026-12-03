@@ -1,0 +1,37 @@
+import tower;
+import .library.work_vector_types;
+import .library.work_budget_types;
+import semantic_program_types;
+
+// The request borrows the checked program and its exact entry until close.
+struct TemporalOpcodeRequest { program: SemanticProgram*; entry: void*; revision: u32; }
+
+enum TemporalOpcode: u32 {
+    Constant, InputByte, ReadCount, Address, Load, Store, Convert, Binary,
+    Forward, Guard, Print, WriteByte, Fixed, Result
+}
+var TemporalWholeWord: u32 = 8;
+struct TemporalOperand { producer: usize; lane: u32; }
+struct TemporalUse { operand: TemporalOperand; consumer: usize; next: usize; }
+struct TemporalOccurrence {
+    node: void*;
+    invocation: usize;
+    kind: TemporalOpcode;
+    value: u64;
+    detail: usize;
+    first: usize;
+    count: usize;
+    users: usize;
+}
+struct TemporalByteVersion { address: usize; source: TemporalOperand; }
+struct TemporalOpcodeHistory {
+    rows: work_vector(TemporalOccurrence);
+    edges: work_vector(TemporalUse);
+    memory: work_vector(TemporalByteVersion);
+    input: work_vector(usize);
+    calls: work_vector(usize);
+    budget: WorkBudget*;
+    limit: usize;
+    last_result: usize;
+    failed: bool;
+}

@@ -12,6 +12,8 @@ import .library.work_vector;
 import .library.work_vector_types;
 import .library.temporal_region;
 import execution_graph_temporal;
+import temporal_opcode_types;
+import temporal_opcodes;
 import .library.temporal_source_diff;
 
 struct ExecutionFixtureAccess {
@@ -262,9 +264,31 @@ fn execution_session_graph_enable(execution: ExecutionSession*, revision: u32): 
     return execution.graph_temporal != null;
 }
 
+fn execution_session_opcode_enable(execution: ExecutionSession*, request: TemporalOpcodeRequest): bool {
+    if request.program != &execution.program || request.entry == null || request.entry != execution.program.root
+        || !execution_session_graph_enable(execution, request.revision) { return false; }
+    execution.graph_temporal.request = request;
+    return true;
+}
+
 fn execution_session_graph_cancel(execution: ExecutionSession*): bool {
     var graph = execution.graph_temporal;
     if graph == null || graph.candidate == null { return false; }
+    if graph.request.entry != null {
+        var machine = &execution.machine;
+        machine.opcodes = null;
+        machine.failed = false;
+        machine.done = graph.accepted != null;
+        execution.error.length = 0;
+        if graph.accepted == null {
+            interpreter_storage_dispose(machine);
+            *machine = default;
+            machine.stack = InterpreterRootBase;
+            machine.heap = InterpreterStackBytes;
+            execution.started = false;
+            execution_session_start(execution);
+        }
+    }
     graph_run_close(graph.candidate);
     graph.candidate = null;
     if graph.saved_live {
@@ -287,6 +311,7 @@ fn execution_session_graph_begin(execution: ExecutionSession*, revision: u32,
         execution_session_graph_cancel(execution);
         return false;
     }
+    if graph.request.entry != null { return true; }
     var run = graph.candidate;
     var prior = graph.accepted;
     if prior != null && run.reused_reads == prior.checkpoints.length { return true; }
@@ -316,6 +341,7 @@ fn execution_session_graph_begin(execution: ExecutionSession*, revision: u32,
 fn execution_session_graph_step(execution: ExecutionSession*, budget: usize): void {
     var graph = execution.graph_temporal;
     if graph == null || graph.candidate == null { return; }
+    if graph.request.entry != null && graph.accepted != null { graph_opcode_step(graph, budget); return; }
     interpreter_step(&execution.machine, budget);
 }
 

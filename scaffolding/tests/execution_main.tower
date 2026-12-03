@@ -17,6 +17,7 @@ import .compiler.execution_session;
 import .compiler.execution_session_test;
 import execution_support;
 import execution_graph_temporal_test;
+import temporal_opcode_graph_test;
 import execution_fixture_input;
 import execution_suite;
 import execution_core;
@@ -85,7 +86,8 @@ export fn main(argc: i32, argv: u8**): i32 {
     var declarations = strcmp(suite, "test-declarations") == 0;
     var forward = strcmp(suite, "forward-references") == 0;
     var graph_temporal = strcmp(suite, "graph-temporal") == 0;
-    execution_check(all || graph_temporal || forward || declarations || retained || known || bodies || type_smoke || capture_policy || editor || rejection || source_rejection || encoder_rejection || type_construction || type_staging || floating || oracle || negation || narrow || functions || semantics || core || core_static || attributes || aggregates || type_bindings, "known execution suite");
+    var opcodes = strcmp(suite, "temporal-opcodes") == 0;
+    execution_check(all || opcodes || graph_temporal || forward || declarations || retained || known || bodies || type_smoke || capture_policy || editor || rejection || source_rejection || encoder_rejection || type_construction || type_staging || floating || oracle || negation || narrow || functions || semantics || core || core_static || attributes || aggregates || type_bindings, "known execution suite");
     if all || editor { editor_observation_tests(argv[1]); }
     if editor { return 0; }
     if bodies || type_smoke || capture_policy {
@@ -113,6 +115,8 @@ export fn main(argc: i32, argv: u8**): i32 {
     defer syntax_version_diagnostic_dispose(&result);
     execution_check(syntax_host_install(compiler_host_world(), request.text[DriverBedrockText].data, false, &result), "install Bedrock" );
     execution_check(syntax_host_install(compiler_host_world(), request.text[DriverFoundationText].data, true, &result), "install Foundation" );
+    if all || opcodes { temporal_opcode_graph_tests(&request); }
+    if opcodes { return 0; }
     if all || graph_temporal { execution_graph_temporal_tests(&request); }
     if graph_temporal { return 0; }
     if all || forward { forward_reference_tests(argv[1], request.modules); }
