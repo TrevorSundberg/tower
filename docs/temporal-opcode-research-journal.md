@@ -200712,6 +200712,16 @@ distinct extracted files. An abrupt kill can leave an unused temporary file.
 These controls exercise shell and filesystem boundaries. The change adds
 no native compiler/runtime code for sanitizer instrumentation.
 
+The distributed compiler manager reported a real reset while host 11 fetched
+the same pinned DXC archive in COFF assignment
+`a603864e-13be-4ad9-ad2d-09d21bee9164`. Its `main-2.log` and
+`main-2.graphics.status` recorded curl exit 56. That attempt produced no
+handoff. Host 2 independently checked the URL and pin in both producer
+revisions and reverified the subsequent clean package at `139a547b` against
+its recorded outer digest and all 202 inner checksums. A verified cache hit
+avoids this request on later fresh packages. First acquisition still depends
+on the network. [Clean handoff archive](evidence/windows-tooling-inputs-139a547b.tar.gz)
+
 All nine successful packages returned 448 host comparisons and the supplied
 56 ordered MSVC rows and 16 indirect fixtures. Their 448 host executable
 hashes, 54 packaged objects, all 202 manifest rows and outer archive
