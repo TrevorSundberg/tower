@@ -1,0 +1,282 @@
+import tower;
+import execution_support;
+import execution_semantics;
+import execution_fixture_input;
+import execution_graph_temporal_test;
+import .compiler.execution_session;
+import .compiler.execution_graph_temporal;
+import .compiler.temporal_opcodes;
+import .compiler.temporal_opcode_types;
+import .compiler.interpreter_types;
+import .host.driver_request;
+import .host.driver_support;
+import .host.driver_platform;
+import .library.bytes_types;
+import .library.bytes_interface;
+
+extern fn printf(format: u8*, a: usize, b: usize): i32;
+
+// Record the actual foreign calls of the fresh interpreter in guest order.
+// The shared platform hook owns stdin delivery and output byte capture.
+struct HeapObservation {
+    input: GraphCleanInput;
+    streams: u32[3];
+    sizes: usize[3];
+    reads: usize;
+    writes: usize;
+}
+fn heap_platform(session: ExecutionSession*, node: void*, args: u64*, count: usize, result: u64*): bool {
+    var obs = bits(HeapObservation*, session.output_context);
+    if !graph_clean_platform(session, node, args, count, result) { return false; }
+    if args[0] == 0 {
+        obs.reads++;
+        execution_check(args[2] == convert(u64, obs.input.image.size) && *result == args[2], "one complete bulk stdin observation");
+    } else {
+        execution_check(obs.writes < sizeof(decltype(obs.streams))/sizeof(u32), "extra guest write");
+        obs.streams[obs.writes] = convert(u32, args[0]);
+        obs.sizes[obs.writes] = convert(usize, *result);
+        obs.writes++;
+    }
+    return true;
+}
+
+// Compare both moves to producers selected before the corresponding move,
+// including lanes whose source lies inside the destination of that move.
+fn heap_producers(run: GraphTemporalRun*): void {
+    var h = &run.history;
+    var right: usize[6];
+    var before_growth: usize[8];
+    var grown_bytes: usize[8];
+    var copied: usize = 0;
+    var moved: usize = 0;
+    var births: usize[3];
+    var born: usize = 0;
+    var deaths: usize = 0;
+    execution_check(h.input.length == 8, "eight bulk byte producers");
+    for (var i: usize = 0; i < h.rows.length; i++) {
+        var row = &h.rows.data[i];
+        if row.kind == TemporalOpcode.Lifetime && row.detail >= InterpreterStackBytes {
+            if row.value != 0 {
+                execution_check(born < 3, "three heap births");
+                births[born++] = i+1;
+            } else {
+                execution_check(deaths < born && row.count == 1 && h.edges.data[row.first].operand.producer == births[deaths++],
+                    "free closes the correct heap birth");
+            }
+        }
+        if row.kind != TemporalOpcode.TransferByte { continue; }
+        if row.operation == 0 {
+            var observed = sizeof(decltype(before_growth))/sizeof(usize);
+            if copied < observed {
+                execution_check(born == 2 && row.count == 1
+                    && row.address == h.rows.data[births[0]-1].detail+copied
+                    && row.detail == h.rows.data[births[1]-1].detail+copied
+                    && h.edges.data[row.first].operand.producer == before_growth[copied], "realloc preserves each initialized source version");
+                grown_bytes[copied] = i+1;
+            }
+            copied++;
+            continue;
+        }
+        var width = sizeof(decltype(right))/sizeof(usize);
+        var lane = moved % width;
+        execution_check(moved < 2*width && row.count == 1, "two six-byte moves");
+        var wanted = h.input.data[lane];
+        if moved < width { right[lane] = i+1; before_growth[2+lane] = i+1; }
+        else { wanted = lane == 0 ? h.input.data[1] : right[lane-1]; before_growth[lane] = i+1; }
+        execution_check(h.edges.data[row.first].operand.producer == wanted && wanted < row.operation,
+            "overlap consumed an unexpected source version");
+        moved++;
+    }
+    execution_check(moved == 12 && copied == 16 && born == 3 && deaths == born && h.live.length == 0, "all moves and heap lifetimes");
+    var out = &h.rows.data[run.writes.data[0].occurrence-1];
+    var marker = &h.rows.data[run.writes.data[run.writes.length-1].occurrence-1];
+    execution_check(out.allocation == births[1] && marker.allocation == births[2]
+        && marker.address == h.rows.data[births[0]-1].detail && births[0] != births[2],
+        "same physical address in distinct allocation lifetimes");
+    execution_check(out.count == 3+8 && marker.count == 3+1, "write argument and byte edges");
+    for (var i: usize = 0; i < out.count-3; i++) {
+        if i != 1 && i != 2 { execution_check(h.edges.data[out.first+3+i].operand.producer == grown_bytes[i],
+            "untouched output byte retains the realloc transfer"); }
+    }
+    var lo = h.edges.data[out.first+3+1].operand;
+    var hi = h.edges.data[out.first+3+2].operand;
+    var alias = &h.rows.data[lo.producer-1];
+    var final_store = h.edges.data[marker.first+3].operand.producer;
+    execution_check(lo.producer == hi.producer && lo.lane == 0 && hi.lane == 1
+        && alias.kind == TemporalOpcode.Store && alias.detail == out.address+1 && alias.allocation == births[1]
+        && h.rows.data[final_store-1].kind == TemporalOpcode.Store && h.rows.data[final_store-1].allocation == births[2],
+        "equal-value unaligned store and new-lifetime marker are the observed producers");
+    printf("first_birth=%zu grown_birth=%zu ", births[0], births[1]);
+    printf("reused_birth=%zu alias_store=%zu ", births[2], lo.producer);
+    printf("marker_store=%zu marker_write=%zu\n", final_store, run.writes.data[run.writes.length-1].occurrence);
+}
+
+fn heap_revisions(req: DriverRequest*, source: u8*, width: u32, checkpoint: bool, retirement: bool): bool {
+    var session: ExecutionSession = default;
+    defer execution_session_close(&session);
+    execution_compile(&session, source, width, req.modules);
+    var request: TemporalOpcodeRequest = default;
+    var base = execution_semantic_entry_base(req.modules);
+    var free_site = strstr(source, "free(grown);");
+    execution_check(free_site != null, "independent free and allocation tail");
+    var tail = base + bits(usize, free_site) - bits(usize, source);
+    var removed: GraphWrite = default;
+    var marker: usize = 0;
+    var history_bytes: usize = 0;
+    // Sparse edit, identical replacement, broad edit, undo. The last edit
+    // changes only the guard. Run it in the explicit retirement qualification.
+    var images: u8*[4] = {"abcdefg!", "axcdefg!", "axcdefg!", "1234567!"};
+    var stdout: u8*[4] = {"babcdeef", "xaxcdeef", "xaxcdeef", "21234556"};
+    var count: usize = retirement ? 3 : 17;
+    for (var rev: usize = 0; rev < count; rev++) {
+        var slot = retirement ? 0 : rev % (sizeof(decltype(images))/sizeof(u8*));
+        var taken = !retirement || rev != 1;
+        var text = taken ? images[slot] : "abcdefgh";
+        var clean: ExecutionSession = default;
+        defer execution_session_close(&clean);
+        execution_compile(&clean, source, width, req.modules);
+        var obs: HeapObservation = default;
+        obs.input.image.data = text; obs.input.image.size = strlen(text);
+        clean.foreign_call = heap_platform;
+        clean.output_context = bits(void*, &obs);
+        var fresh = driver_clock();
+        execution_run(&clean, 7, 70000);
+        fresh = driver_clock()-fresh;
+        var writes: usize = taken ? 3 : 2;
+        var main_size = strlen(stdout[slot]);
+        var extra: usize = taken ? 2 : 0;
+        execution_check(clean.machine.done && !clean.machine.failed && obs.reads == 1 && obs.writes == writes
+            && obs.streams[0] == 1 && obs.sizes[0] == main_size && obs.streams[writes-1] == 2 && obs.sizes[writes-1] == 1
+            && (!taken || (obs.streams[1] == 2 && obs.sizes[1] == extra))
+            && clean.output.length == main_size+extra+1 && memcmp(clean.output.data, stdout[slot], main_size) == 0
+            && (!taken || memcmp(clean.output.data+main_size, stdout[slot]+1, extra) == 0)
+            && clean.output.data[main_size+extra] == 33, "fresh literal memory bytes and ordered stdout/stderr");
+        var start = driver_clock();
+        if rev == 0 {
+            execution_check(checkpoint ? execution_session_graph_enable(&session, 1) :
+                (temporal_opcode_request(&session.program, session.program.root, 1, &request)
+                    && execution_session_opcode_enable(&session, request)), "enable checked heap entry");
+        }
+        var ticket = convert(u32, 2*rev+1);
+        execution_check(graph_test_begin(&session, 1, ticket, text), "admit heap edit");
+        if retirement && !checkpoint && !taken {
+            var displayed = session.graph_temporal.accepted;
+            for (var steps: usize = 0; steps < 10000 && !session.machine.done && !session.machine.failed; steps++) {
+                execution_session_graph_step(&session, 7);
+            }
+            if session.machine.failed {
+                puts(session.error.data ?? "Missing repair diagnostic");
+                execution_check(!graph_accept(session.graph_temporal) && execution_session_graph_cancel(&session)
+                    && session.graph_temporal.accepted == displayed && execution_text(&displayed.output, "babcdeefab!")
+                    && displayed.writes.data[1].occurrence == removed.occurrence, "failed retirement preserves accepted effects");
+                execution_check(graph_test_begin(&session, 1, ticket+1, images[0]), "retry displayed heap image");
+                graph_test_finish(&session);
+                execution_check(session.graph_temporal.accepted.repair.dispatched.length == 0, "retry sees the displayed history");
+                printf("retirement failed width=%zu rev=%zu\n", convert(usize,width), rev);
+                return false;
+            }
+        }
+        graph_test_finish(&session);
+        var elapsed = driver_clock()-start;
+        var run = session.graph_temporal.accepted;
+        execution_check(clean.machine.entry_result == run.result && execution_equal(&clean.output, &run.output)
+            && execution_bytes_equal(clean.machine.memory.data, clean.machine.memory.length, session.machine.memory.data, session.machine.memory.length)
+            && run.writes.length == writes, "result, entire terminal memory and effects match fresh run");
+        var offset: usize = 0;
+        for (var i: usize = 0; i < writes; i++) {
+            var w = &run.writes.data[i];
+            execution_check(w.offset == offset && w.length == obs.sizes[i] && w.stream == obs.streams[i] && w.node != null,
+                "write offset, stream, source and extent");
+            offset += w.length;
+        }
+        var guest = run.locations.length-run.reused;
+        var bytes = run.checkpoint_bytes;
+        var reused = run.reused;
+        var independent: usize = 0;
+        if checkpoint {
+            execution_check(run.checkpoints.length == 1, "stock checkpoint control");
+            for (var i = run.reused; i < run.locations.length; i++) {
+                var node = run.locations.data[i];
+                if node != null && sem_get(node) != null && sem_get(node).start >= tail { independent++; }
+            }
+            if rev > 0 && (retirement || slot != 2) { execution_check(independent != 0, "checkpoint reexecutes later independent work"); }
+        } else {
+            execution_check(run.checkpoints.length == 0, "opcode request recorded no checkpoints");
+            guest = rev == 0 ? run.history.guest_rows : run.repair.dispatched.length;
+            reused = run.history.guest_rows-guest;
+            bytes = opcode_index_bytes(&run.history);
+            if rev == 0 { history_bytes = bytes; removed = run.writes.data[1]; marker = run.writes.data[writes-1].occurrence; heap_producers(run); }
+            if !retirement { execution_check(bytes == history_bytes, "fixed-topology index capacity does not grow across edits"); }
+            if rev == 0 {
+                for (var i: usize = 0; i < run.history.rows.length; i++) {
+                    var row = &run.history.rows.data[i];
+                    if !opcode_is_recorder(row) && row.node != null && sem_get(row.node).start >= tail {
+                        independent++;
+                        printf("independent_id=%zu source=%zu\n", i+1, sem_get(row.node).start-base);
+                    }
+                }
+                execution_check(independent != 0, "fresh recording contains the independent tail");
+            }
+            foreach (var id in &run.repair.dispatched) {
+                var row = &run.history.rows.data[id-1];
+                if row.node != null && sem_get(row.node).start >= tail { independent++; }
+                if rev == 1 {
+                    printf("dispatch=%zu kind=%zu ", id, convert(usize,row.kind));
+                    printf("absolute_source=%zu width=%zu\n", row.node == null ? 0 : sem_get(row.node).start, convert(usize,width));
+                }
+            }
+            execution_check((rev == 0 || independent == 0) && run.writes.data[writes-1].occurrence == marker, "independent tail retained");
+            if slot == 2 { execution_check(guest == 0 && run.changes.length == 0, "identical input leaves no marks"); }
+            if !retirement && rev != 0 && slot != 2 {
+                execution_check(run.changes.length == 2, "main and alias writes changed");
+                for (var i: usize = 0; i < run.changes.length; i++) {
+                    var change = &run.changes.data[i];
+                    execution_check(change.before && change.after && change.ordinal == i
+                        && change.previous.occurrence == run.writes.data[i].occurrence, "sparse write retains its occurrence");
+                }
+            }
+            if !taken {
+                execution_check(run.changes.length == 1, "only the retired write marked");
+                var change = &run.changes.data[0];
+                execution_check(change.before && !change.after && change.previous.occurrence == removed.occurrence
+                    && change.previous.stream == removed.stream && change.previous.offset == removed.offset
+                    && change.previous.length == removed.length && change.previous.node == removed.node, "exact removed write coordinates and identity");
+            }
+        }
+        printf("width=%zu rev=%zu ", convert(usize,width), rev);
+        printf("ordinary_ns=%zu retained_ns=%zu ", convert(usize,fresh), convert(usize,elapsed));
+        printf("dispatch=%zu reused=%zu ", guest, reused);
+        if checkpoint { printf("checkpoint_bytes=%zu checkpoints=%zu ", bytes, run.checkpoints.length); }
+        else {
+            printf("index_bytes=%zu guest_rows=%zu ", bytes, run.history.guest_rows);
+            if rev != 0 { printf("recorder=%zu changed_memory=%zu ", run.repair.recorder_dispatches, run.repair.memory_bytes_changed); }
+        }
+        printf("independent=%zu input_reads=%zu ", independent, run.input.reads.length);
+        printf("ordinary_steps=%zu writes=%zu\n", convert(usize,clean.machine.steps), writes);
+        if rev == 0 {
+            execution_check(graph_test_begin(&session, 1, ticket+1, "1234567!"), "speculative heap edit");
+            execution_session_graph_step(&session, 1);
+            execution_check(execution_session_graph_cancel(&session) && !graph_test_begin(&session, 1, ticket+1, "1234567!")
+                && session.graph_temporal.accepted == run && execution_equal(&clean.output, &run.output), "cancel and stale ticket retain displayed history");
+        }
+    }
+    return true;
+}
+
+fn temporal_heap_oracle(req: DriverRequest*, suite: u8*): i32 {
+    var path: ByteBuffer = default;
+    var source: ByteBuffer = default;
+    defer bytes_dispose(&path); defer bytes_dispose(&source);
+    execution_check(driver_request_path(&path, "", req.root, "tests/whole_program_heap_move_fixture.tower")
+        && driver_read_file(path.data, &source), "load ordinary heap program");
+    execution_fixture_input(req, "heap_oracle.tower");
+    var checkpoint = strcmp(suite, "heap-checkpoint") == 0;
+    var ok = true;
+    for (var width: u32 = 4; width <= 8; width += 4) {
+        if strcmp(suite, "heap-retirement") != 0 { execution_check(heap_revisions(req, source.data, width, checkpoint, false), "fixed-path repair"); }
+        if checkpoint || strcmp(suite, "heap-retirement") == 0 {
+            if !heap_revisions(req, source.data, width, checkpoint, true) { ok = false; }
+        }
+    }
+    return ok ? 0 : 1;
+}

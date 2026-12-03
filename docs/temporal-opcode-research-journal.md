@@ -206998,6 +206998,18 @@ has no native interpreter binding for `driver_read_file`. This is an owner
 entry-point limitation, not a policy result. The focused CLI, Foundation
 reparse and wasm32 object checks above use ordinary compiler entry points.
 
+#### Independent heap lifetime and ordered write oracle
+
+Assignment `2331fb1c-3401-4c9f-8db5-381610f069be` started at
+`14fff2cab00dca442bff63160d45dfdf8b448c2d`, which contains `bde3ee75`.
+The existing heap fixture covered moves, equal-value aliasing, growth and
+reuse. The existing guard rejection fixture used a separate stack byte.
+The combined experiment gates one write on the original eighth input byte,
+which both moves otherwise overwrite. Its later allocation writes a constant
+marker at the first allocation's address. The reference byte lineage after
+the two moves is [1,0,1,2,3,4,4,5]. The alias store and realloc must preserve
+those values while establishing their own recorded producers.
+
 #### Heap lifetimes, portable inspection and fixed-path measurements
 
 The first checked publisher receipt named
